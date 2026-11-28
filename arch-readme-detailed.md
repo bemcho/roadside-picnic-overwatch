@@ -105,7 +105,7 @@ messages.
 | **Pause is an overlay** | `InGamePhase` sub-state; Running gates simulation, InGame gates streaming | Nothing despawns on pause; the view stays complete (`states.rs:28-31`) |
 | **States, not booleans** | `AppState`, `SplashPhase`, `InGamePhase`, `Shroud`, enums for every mode | CLAUDE.md; run conditions stay declarative |
 | **Collision is pillars** | Upright cylinders, `Weight`, `Crusher`, `Unclimbable`; no physics crate | Answers block, step, pass under, stand on, climb, crush with no solver or compile cost (section 6.5) |
-| **Messages are events** | `Respawn`, `TreeBreak`, `CreatureSound`, `GunSound`, `ProgressSaved` | "A message is an event, not storage" (`arch-readme.md`) |
+| **Messages are events** | `Respawn`, `TreeBreak`, `CreatureSound`, `GunSound`, `Blast`, `ProgressSaved` | "A message is an event, not storage" (`arch-readme.md`) |
 | **Text in one place** | `ui/text.rs` | Localization later (`ui/text.rs:3-4`) |
 | **WASM stays possible** | No threads or sockets in game code; native-only paths are `cfg`-gated | Project goal (CLAUDE.md); the RAM source and VRAM probe are native-only |
 
@@ -1883,7 +1883,7 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 
 | Group | Schedule, gate | Order |
 |---|---|---|
-| `(launch_machines, move_wildlife, move_mutants, march_machines, fell_downed)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs:232-254`); `launch_machines` waits for `SavedProgress` to be gone |
+| `(launch_machines, move_wildlife, move_mutants, march_machines, fell_downed)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs:237-258`); `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
 | `patrol_guards -> animate_guards`; townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running | chains as listed (`world/mod.rs:247-264`) |
 
@@ -1960,7 +1960,30 @@ flowchart LR
     MA -->|"x >= PERIMETER_X - 4"| DW["Downed (powers down)"]
     GUN["fire_turrets"] -->|"hit"| DW
     DW --> FD["fell_downed: fall, lie, sink, despawn"]
+    FD -->|"Downed::shot, first frame"| BL["Blast message"]
+    BL --> SO["set_off_blasts: flash + particles under a BlastRoot"]
+    SO --> BU["burn_blasts: age, swap stage materials, despawn at 9.5 s"]
+    BL --> BOOM["audio/blasts.rs: play_blast_sounds"]
 ```
+
+- **Why a shot machine blows up and one at the wall does not.** The guns'
+  hit inserts `Downed::shot`; a machine that powers down at the wall gets
+  `Downed::new`. `fell_downed` writes the `Blast` once, while the fall has not
+  come to rest.
+- **Why entity particles from one `BlastKit`.** Bevy 0.20 has no built-in
+  particle system and the project adds no crates for one. About 70 parts per
+  blast share two meshes and a handful of materials (`prepare_blast_kit` on
+  entering the game), so a blast adds no assets; a fireball or smoke puff
+  changes look by swapping to the next stage's material as it ages. The parts
+  are rolled from the blast's position with `lattice_hash`, deterministic like
+  everything else in the world.
+- **Why glow is lit black with additive blending.** An unlit material shows
+  its black base colour alone; a lit, black, matte one with an emissive adds
+  only the glow to what is behind it.
+- **The yard's mecha stag.** `yard_mecha` gives one `Mechastag` an ordinary
+  wildlife `Route` in the hangar yard, so `move_wildlife` walks it like a
+  deer. It has no `Machine` marker and stands in Harmont, so neither the
+  waves nor the guns touch it.
 
 - **Why the wave number seeds them.** Every run sends the same machines in the
   same order: placements stay deterministic, as everywhere else in the world.
@@ -2065,6 +2088,7 @@ flowchart TD
         LS["load_sounds: 150 s ambience, steps per footing and gait, jump, doors, engine"]
         LC["load_creature_sounds: 26 clips"]
         LG["load_gun_sounds: gatling, naval"]
+        LR["load_rotor_sound, load_blast_sound"]
     end
     subgraph LAST["Last, after Bevy's audio in PostUpdate"]
         TM["toggle_mute, no state gate"] --> GROUP["InGame only, unordered among themselves"]
@@ -2072,7 +2096,11 @@ flowchart TD
         GROUP --> SE["sync_engine"]
         GROUP --> PC["play_creature_sounds"]
         GROUP --> PG["play_gun_sounds"]
+        GROUP --> SR["sync_rotor_sounds"]
+        GROUP --> PB["play_blast_sounds"]
     end
+    LR --> SR
+    LR --> PB
     LS --> PA
     LS --> SE
     LC --> PC
@@ -2089,6 +2117,8 @@ flowchart TD
 | Engine | `sync_engine` (`:269`): speed `0.82 + 0.95 load`, volume `0.30 + 0.45 load`; paused with the game |
 | Creatures | `CreatureSound` cues, sorted by (priority, distance), at most 20 voices and 11 of them steps, each alive 2.4 s (`audio/creatures.rs:9-10, 156-172`) |
 | Guns | `GunSound` at each burst; heard to 650 m, spatial scale 0.02 (`audio/guns.rs:16-20, 74-110`) |
+| Rotors | `sync_rotor_sounds` (`audio/rotors.rs`): one looping spatial voice per `Helicopter` whose `rotor()` is above 0, moved onto it each frame; speed `0.35 + 0.65 r`, volume `r^0.7`; despawned when the rotor rests; paused with the game. The 2 s loop holds whole blade passes (11/s) and pre-warms its filters, so it repeats without a click |
+| Blasts | `play_blast_sounds` (`audio/blasts.rs`) on each `Blast`: a 2.6 s boom, full within 120 m, fading out by 900 m |
 
 **Why `Last`.** Bevy turns an `AudioPlayer` into a sink in `PostUpdate`.
 Running after that lets `toggle_mute` reach this frame's new sinks, and lets the

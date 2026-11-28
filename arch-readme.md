@@ -130,12 +130,13 @@ flowchart LR
 | Harmont traffic | `src/player/vehicle/traffic.rs` | Sweeper, sedans, ambulance, fire engine and panel van on `roads::traffic_routes`: right-hand lanes, U-turns, right of way, flashing roof beacons |
 | Institute carrier | `src/player/vehicle/carrier.rs` | Tracked carrier's expedition cycle (bay → Zone → pivot → home → back in), `InstitutePass`, counter-rolling track wheels (sprocket and idler at the belt's wrap radius from `carrier_track.rs`) and scanned track links (`CarrierLink`, `run_carrier_tracks`, loops in `carrier_track.rs`); patrols and traffic stop for it. The stalker can take it standing still (`Leg::Taken`, `steer_carrier`): tracked driving that fords 1.5 m, climbs 45° and rides over low rocks (`Footing`), its expedition over for the run; lamps lit out on an expedition or driven |
 | Institute helicopters | `src/world/helicopters.rs` | Two helicopters: rotor spin-up, climb from the Institute's roof pads, survey passes over the Zone, landing; `fly_helicopters` → `run_rescue` → `spin_rotors` in PostUpdate before propagation |
-| Rescue helicopter | `src/world/rescue.rs` | The yard's helipad and an on-call `Helicopter` (`on_call`, `fly_to`, `Hover`): `offer_rescue` (Update) fills `RescueMenu` for the HUD and dispatches on 1-9 or H; `run_rescue` works the winch, carries a `Slung` load (the `Recoverable` car or the stalker) and sets it down. `Slung` keeps the stalker's movement, orders, E, the car's driving and the guns off the load; `save.rs` saves it where it is taken |
-| Wildlife | `src/world/wildlife/` | Shared rigs, gaits, flyers, predator/mutant AI, spatial cues, the Perimeter herd, the machine waves, `Downed` creatures |
+| Rescue helicopter | `src/world/rescue.rs` | The yard's helipad and an on-call `Helicopter` (`on_call`, `fly_to`, `Hover`): `offer_rescue` (Update) fills `RescueMenu` for the HUD and dispatches on 1-9 or H; `run_rescue` works the winch, carries a `Slung` load (the `Recoverable` car or the stalker) and sets it down. `Slung` keeps the stalker's movement, orders, E, the car's driving and the guns off the load; `save.rs` saves it where it is taken. `rescue/lights.rs`: the pad's green studs, flashing corner beacons (`flash_pad_beacons`, Update) and floodlight |
+| Wildlife | `src/world/wildlife/` | Shared rigs, gaits, flyers, predator/mutant AI, spatial cues, the Perimeter herd, the machine waves, the yard's mecha stag, `Downed` creatures |
+| Explosions | `src/world/explosions.rs` | A shot machine's `Blast` message: flash light, fireballs, sparks, debris and smoke as entity particles from a shared `BlastKit`; `set_off_blasts` → `burn_blasts` in PostUpdate after the wildlife |
 | Perimeter guns | `src/world/turrets.rs`, `turrets/{scan,fire,beam}.rs` | `TurretPlugin`: twelve guns on the Perimeter wall, Lissajous green laser scan (`LaserMaterial`), beam-touch detection (60% in ground fog), `Trespasser` marking, lock/spin/burst fire, pooled tracers, `GunSound` |
 | Collision | `src/world/collision.rs`, `world/pillars/` | Static `Pillar` colliders, push-out, climbing, `Weight`/`Crusher`/`Unclimbable` |
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
-| Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks |
+| Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast` |
 | UI | `src/ui/` | Splash, entry curtain, HUD, FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
 | Zone loop | `src/zone/` | Current placeholder anomalies, collectible markers, run counters |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
@@ -244,8 +245,10 @@ Update, only while InGamePhase::Running
 
 PostUpdate, before Transform propagation
   machine waves set out; wildlife route/mutant AI and the machines' blind march
-  (Downed creatures skip them), downed creatures fall (machines despawn)
+  (Downed creatures skip them), downed creatures fall (machines despawn; a
+  shot one sends a Blast first)
   shared creature rig pose
+  blasts set off -> particles burn out
   trample plants, knock down lighter solids
   artifact idle motion
   tree fall
@@ -742,7 +745,11 @@ entry and every 12 in-game hours (`WorldClock`, after a save is restored), kept
 under one `MachineYard` root with the shared `WildlifeModels` resource;
 `march_machines` walks each blindly east on one heading, with `apply_travel`
 and `MotionSound`, until the guns down it or it meets the wall and powers down
-(`Downed`). `fell_downed` despawns a machine once it has sunk.
+(`Downed`). `fell_downed` despawns a machine once it has sunk; one the guns
+shot (`Downed::shot`) writes a `Blast` as it starts to fall, which
+`world/explosions.rs` turns into particles and `audio/blasts.rs` into a boom.
+`yard_mecha` adds one mecha stag on an ordinary wildlife `Route` in the hangar
+yard, outside the guns' reach.
 
 Mutant patrols are prechecked for dry/flat ground, road clearance, route
 separation, and habitat bias, and stay in the Zone (`cordon::in_zone`), off the

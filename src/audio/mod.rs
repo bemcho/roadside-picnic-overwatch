@@ -1,10 +1,12 @@
 //! Game audio, synthesized once and played through the system's default output.
 
 mod ambience;
+mod blasts;
 mod creatures;
 mod effects;
 mod footsteps;
 mod guns;
+mod rotors;
 
 use std::sync::Arc;
 
@@ -17,7 +19,9 @@ use crate::player::{
     vehicle::{Carrier, Driving, Vehicle},
 };
 use crate::states::{AppState, InGamePhase, SplashPhase};
-use crate::world::{Collider, CreatureSound, Footing, GunSound, Terrain, Underfoot, footing_under};
+use crate::world::{
+    Blast, Collider, CreatureSound, Footing, GunSound, Terrain, Underfoot, footing_under,
+};
 
 const SAMPLE_RATE: u32 = 22_050;
 
@@ -42,12 +46,15 @@ impl Plugin for GameAudioPlugin {
         app.init_resource::<AudioMode>()
             .add_message::<CreatureSound>()
             .add_message::<GunSound>()
+            .add_message::<Blast>()
             .add_systems(
                 Startup,
                 (
                     load_sounds,
                     creatures::load_creature_sounds,
                     guns::load_gun_sounds,
+                    rotors::load_rotor_sound,
+                    blasts::load_blast_sound,
                 ),
             )
             .add_systems(OnEnter(AppState::Loading), start_hangar_audio)
@@ -62,6 +69,8 @@ impl Plugin for GameAudioPlugin {
                         sync_engine,
                         creatures::play_creature_sounds,
                         guns::play_gun_sounds,
+                        rotors::sync_rotor_sounds,
+                        blasts::play_blast_sounds,
                     )
                         .run_if(in_state(AppState::InGame)),
                 )

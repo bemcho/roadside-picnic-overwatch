@@ -74,7 +74,7 @@ pub(super) enum Phase {
 }
 
 #[derive(Component)]
-pub(super) struct Helicopter {
+pub(crate) struct Helicopter {
     pad: Vec3,
     /// Where this flight ends: the pad, or a spot to hover over.
     dest: Vec3,
@@ -137,6 +137,11 @@ impl Helicopter {
 
     pub(super) fn phase(&self) -> Phase {
         self.phase
+    }
+
+    /// The rotor's speed, 0 at rest to 1 at full turn, and where the helicopter is.
+    pub(crate) fn rotor(&self) -> (f32, Vec3) {
+        (self.rotor, self.at)
     }
 
     /// Sends it to hover at `dest` (or home, when that is its pad): it lifts

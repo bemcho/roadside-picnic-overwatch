@@ -1,7 +1,9 @@
 //! Creatures a Perimeter gun brought down: they tip onto their side, lie a
 //! while, sink out of sight and later return to the start of their route as a
 //! fresh animal, so the belt along the wall stays populated. A machine
-//! (`machines.rs`) does not return: once sunk, it is gone.
+//! (`machines.rs`) does not return: once sunk, it is gone. One a gun shot
+//! blows up as it falls (`explosions.rs`); one that walked into the wall only
+//! powers down.
 
 use bevy::prelude::*;
 
@@ -9,6 +11,7 @@ use super::Terrain;
 use super::machines::Machine;
 use super::movement::{Wildlife, smooth};
 use super::mutants::Mutant;
+use crate::world::explosions::Blast;
 
 /// Seconds to tip over, to lie on the ground and to sink out of sight.
 const FALL: f32 = 0.6;
@@ -27,6 +30,8 @@ pub(in crate::world) struct Downed {
     side: f32,
     /// Where it stood when hit, taken on its first downed frame.
     rest: Option<Transform>,
+    /// Whether a gun brought it down, rather than it powering down.
+    shot: bool,
 }
 
 impl Downed {
@@ -35,6 +40,15 @@ impl Downed {
             elapsed: 0.0,
             side: side.signum(),
             rest: None,
+            shot: false,
+        }
+    }
+
+    /// One a gun's fire brought down, falling away from the gun.
+    pub(in crate::world) fn shot(side: f32) -> Self {
+        Self {
+            shot: true,
+            ..Self::new(side)
         }
     }
 }
@@ -63,15 +77,22 @@ type Fallen<'w, 's> = Query<
 >;
 
 /// Tips downed creatures over and sinks them, then sends them back to their route
-/// or, for a machine, despawns it.
+/// or, for a machine, despawns it. A machine a gun shot blows up as it starts to fall.
 pub(in crate::world) fn fell_downed(
     mut commands: Commands,
     time: Res<Time>,
     terrain: Res<Terrain>,
     mut downed: Fallen,
+    mut blasts: MessageWriter<Blast>,
 ) {
     let dt = time.delta_secs();
     for (entity, mut down, mut pose, mut motion, mutant, mut visibility, machine) in &mut downed {
+        if machine && down.shot && down.rest.is_none() {
+            blasts.write(Blast {
+                at: pose.translation + Vec3::Y * pose.scale.y * 0.45,
+                size: pose.scale.y,
+            });
+        }
         let rest = *down.rest.get_or_insert(*pose);
         down.elapsed += dt;
         if machine && down.elapsed >= FALL + LIE + SINK {
@@ -128,6 +149,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(Time::<()>::default())
             .insert_resource(terrain.clone())
+            .add_message::<Blast>()
             .add_systems(Update, fell_downed);
         let id = app
             .world_mut()
@@ -149,6 +171,61 @@ mod tests {
     }
 
     #[test]
+    fn only_a_shot_machine_blows_up_and_only_once() {
+        #[derive(Resource, Default)]
+        struct Heard(Vec<Blast>);
+        let terrain = Terrain::new();
+        let route = Route {
+            center: Vec2::new(-400.0, 300.0),
+            radius: Vec2::ZERO,
+            phase: 0.2,
+            speed: 0.0,
+        };
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .insert_resource(terrain.clone())
+            .init_resource::<Heard>()
+            .add_message::<Blast>()
+            .add_systems(
+                Update,
+                (
+                    fell_downed,
+                    |mut blasts: MessageReader<Blast>, mut heard: ResMut<Heard>| {
+                        heard.0.extend(blasts.read().copied());
+                    },
+                )
+                    .chain(),
+            );
+        let down = [
+            (Kind::Mechastag, Downed::shot(1.0), true),
+            (Kind::Clawdrone, Downed::new(1.0), true),
+            (Kind::Hexadeer, Downed::shot(1.0), false),
+        ];
+        for (kind, downed, machine) in down {
+            let motion = Wildlife::new(kind, route, None);
+            let mut body = app.world_mut().spawn((
+                motion.initial_pose(&terrain),
+                motion,
+                Visibility::default(),
+                downed,
+            ));
+            if machine {
+                body.insert(Machine::marching(Vec2::X, 1.2));
+            }
+        }
+        for _ in 0..20 {
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_millis(50));
+            app.update();
+        }
+        let heard = &app.world().resource::<Heard>().0;
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        let stag = Wildlife::new(Kind::Mechastag, route, None).initial_pose(&terrain);
+        assert!(heard[0].at.y > stag.translation.y && heard[0].size == stag.scale.y);
+    }
+
+    #[test]
     fn a_downed_deer_falls_on_its_side_vanishes_and_returns_to_its_route() {
         let terrain = Terrain::new();
         let route = Route {
@@ -162,6 +239,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(Time::<()>::default())
             .insert_resource(terrain.clone())
+            .add_message::<Blast>()
             .add_systems(Update, fell_downed);
         let mut moved = start;
         moved.translation += Vec3::new(3.0, 0.0, 2.0);

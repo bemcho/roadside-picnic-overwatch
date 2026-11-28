@@ -309,7 +309,9 @@ the stalker stands still.
   (`hole_depth`, applied in `land_height`), and over it the wall's pillars
   start just below ground, so only a crawling stalker fits under. A dense
   bush thicket (`thicket`) lines both sides of the wall 45 m either way of
-  it, and its tooltip shows only within 8 m. A belt of weeds and bushes
+  it, and its tooltip shows only within 8 m. Its shrubs and thornbushes grow
+  1 to 2.5 m tall (`plants::THICKET_BUSH`, sized by where each bush stands),
+  tall enough to hide a stalker crawling to the hole. A belt of weeds and bushes
   (`PERIMETER_BELT`) lines both sides of the Perimeter, clear of the patrol
   track and the gate; along the patrolled stretch it grows thicker, mostly
   bushes (`bushy`), with trees on both sides (`tree_belt`,
@@ -1104,6 +1106,18 @@ the stalker stands still.
   model's split, slim and pillars recipe is in `tools/split_moving_parts.py`
   (`--model rescue_heli`, 1.9M triangles slimmed to 322k, maps capped at
   2048 px).
+  *Pad lights* (`src/world/rescue/lights.rs`): 32 lamps ring the slab 0.45 m
+  in from its edge, green studs (emissive 20k) with an amber beacon at each
+  corner flashing 0.8 times a second (60k while lit, one shared material
+  switched only when it flips), and a warm shadowless spotlight 16 m over the
+  middle (the hangar pendants' power per m² at that height) floods the
+  plates. They burn day and night; the night's lower exposure makes them
+  glow.
+  *Rotor sound* (`src/audio/rotors.rs`): every `Helicopter` (the Institute's
+  too) carries a synthesized 2 s loop, blade slap at 11 passes a second over
+  rotor wash, a turbine whine and the tail rotor, while its rotor turns. It
+  follows the helicopter, rises in pitch (0.35 to 1 times) and swells as the
+  rotor spins up, and stops when it rests; full within about 30 m.
 - **Perimeter guns** (`src/world/turrets.rs`, `turrets/{scan,fire,beam}.rs`): twelve
   automatic guns stand on top of the Perimeter wall (`cordon::perimeter_top`,
   about 9 m up), alternating a gatling and a naval mount, evenly spread
@@ -1241,7 +1255,18 @@ the stalker stands still.
   shoot them on the way; one that reaches the wall (`WALL_STOP`, 4 m short of
   `PERIMETER_X`, about 15 minutes' walk) powers down there. Either way it
   falls as a `Downed` creature does, sinks and is despawned instead of
-  returning. They show from 450 m (as the Perimeter herd), hum servo calls
+  returning. One the guns shoot (`Downed::shot`) blows up as it falls
+  (`src/world/explosions.rs`, a `Blast` message): a flash light (fading in
+  0.7 s), 16 fireballs that swell and cool from white to deep orange, 28
+  sparks that arc and streak, 9 tumbling metal shards that bounce and settle,
+  and 14 smoke puffs that rise and thin for up to 9.5 s; all of it is
+  deterministic per blast and shares one `BlastKit` of meshes and materials.
+  The boom (`src/audio/blasts.rs`, a falling thump, roar and crackle) is full
+  within 120 m and fades out by 900 m. One that powers down at the wall does
+  not blow up.
+  One mecha stag (`yard_mecha`) paces the hangar yard instead: a 10 by 5 m
+  loop centred 30 m from the helipad (`BASE + (40, -12)`), clear of the pad, the parked machines and
+  the driveway. Being in Harmont, the guns never see it. They show from 450 m (as the Perimeter herd), hum servo calls
   and step like the other walkers, and their tooltip names them a Machine
   (`text::KIND_MACHINE`). A log line notes each wave.
   *Machine models:* the sources (Tripo generations, from the user's downloads)
@@ -1357,7 +1382,8 @@ the stalker stands still.
   with distance. Footfalls follow accepted travel and attack sounds follow
   chase, lunge, and hit events. Each Perimeter gun burst (`GunSound`) plays a
   synthesized gatling or naval burst at the muzzle (`audio/guns.rs`), full
-  within 90 m and fading out by 650 m. N mutes both positional and non-positional audio.
+  within 90 m and fading out by 650 m. Helicopter rotors and machine blasts
+  have their own voices (see Rescue helicopter and Machines). N mutes both positional and non-positional audio.
   Playback follows the system's default audio output.
   *Footsteps* (`audio/footsteps.rs`) sound the ground underfoot: weeds, earth,
   mud, gravel (crushed stone), asphalt, rock, stepping stones and metal, each

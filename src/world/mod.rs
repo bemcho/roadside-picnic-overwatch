@@ -5,6 +5,7 @@ mod canopy;
 mod collision;
 mod cordon;
 mod crush;
+mod explosions;
 mod footing;
 mod golden_sphere;
 mod ground_fog;
@@ -45,9 +46,11 @@ pub use collision::{
 };
 pub(crate) use cordon::in_zone;
 pub(crate) use cordon::{Boom, InstitutePass, PATROL_RADIUS, PATROL_TURNS};
+pub(crate) use explosions::Blast;
 pub use footing::{Footing, Underfoot, footing_under};
 pub(crate) use golden_sphere::{SPHERE_LAYER, SPHERE_SHADOW_LAYER};
 pub(crate) use ground_fog::{CAMERA_FAR, camera_distance_fog, camera_fog};
+pub(crate) use helicopters::Helicopter;
 #[cfg(test)]
 pub(crate) use hydrology::SWAMP;
 pub(crate) use map::{MAP_SIZE, METERS_PER_PIXEL, map, map_pixel};
@@ -137,6 +140,7 @@ impl Plugin for WorldPlugin {
         .init_resource::<RescueMenu>()
         .insert_resource(UhdFiles(uhd_files()))
         .add_message::<tree_fall::TreeBreak>()
+        .add_message::<Blast>()
         .add_systems(
             Startup,
             (
@@ -176,8 +180,8 @@ impl Plugin for WorldPlugin {
                 marsh::spawn_marsh,
                 rocks::spawn_rocks,
                 guards::spawn_guards,
-                helicopters::spawn_helicopters,
-                rescue::spawn_rescue,
+                (helicopters::spawn_helicopters, rescue::spawn_rescue),
+                explosions::prepare_blast_kit,
                 townsfolk::spawn_townsfolk,
             ),
         )
@@ -198,6 +202,7 @@ impl Plugin for WorldPlugin {
                 weather::light_the_sky,
                 places::survey_around_stalker,
                 rescue::offer_rescue,
+                rescue::flash_pad_beacons,
                 ground_fog::update_ground_fog,
                 ground_fog::follow_terrain_fog,
                 ground_fog::update_distance_fog,
@@ -240,6 +245,7 @@ impl Plugin for WorldPlugin {
                     wildlife::march_machines,
                     wildlife::fell_downed,
                 ),
+                (explosions::set_off_blasts, explosions::burn_blasts).chain(),
                 wildlife::pose_wildlife,
                 (
                     helicopters::fly_helicopters,

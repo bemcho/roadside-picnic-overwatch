@@ -208,7 +208,9 @@ pub(super) fn fire_turrets(
             }
             Some(target) => {
                 let side = fall_side(&target, muzzle);
-                commands.entity(target.entity).try_insert(Downed::new(side));
+                commands
+                    .entity(target.entity)
+                    .try_insert(Downed::shot(side));
             }
             None => {}
         }
