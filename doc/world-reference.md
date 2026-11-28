@@ -302,7 +302,10 @@ the stalker stands still.
   stays down. Click orders route a stalker walking out through it. A second
   checkpoint guards it. The
   old breach on the Chapter 4 track is walled up. The only other way through
-  is the crawl hole (`CRAWL_HOLE`): the ground is dug a metre under the wall
+  is the crawl hole (`CRAWL_HOLE`, z -316), dug under the walled-up breach
+  where the Harmont map draws the "Illegal Breach" gap (map px y 506 to 518)
+  and its dashed route crosses the wall, 11 m south of the old track's end so
+  the thicket can grow over it: the ground is dug a metre under the wall
   (`hole_depth`, applied in `land_height`), and over it the wall's pillars
   start just below ground, so only a crawling stalker fits under. A dense
   bush thicket (`thicket`) lines both sides of the wall 45 m either way of

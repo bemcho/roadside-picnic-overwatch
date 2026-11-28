@@ -5,8 +5,8 @@
 //! roads through two gates: the hangar yard's, beside its checkpoint, lifts for
 //! the stalker and their car, and the Institute gate's only for someone on
 //! Institute business (`InstitutePass`). The stalkers' old breach is walled up,
-//! and the way into the Zone on foot is a crawl hole dug under the wall south
-//! of it, hidden in a thicket (`CRAWL_HOLE`).
+//! and the way into the Zone on foot is a crawl hole dug under it, where the
+//! Harmont map draws the "Illegal Breach", hidden in a thicket (`CRAWL_HOLE`).
 
 use std::f32::consts::PI;
 
@@ -76,10 +76,12 @@ pub(super) const PERIMETER_CHECKPOINT: Vec2 = Vec2::new(PERIMETER_X + 14.0, 61.0
 /// The stalkers' old breach in the Perimeter, south of the gate (map px 410,
 /// 510), now walled up; the Chapter 4 track still leads to it.
 pub(super) const BREACH: Vec2 = Vec2::new(PERIMETER_X, -305.0);
-/// A crawl hole dug under the Perimeter south of the old breach: `HOLE_DEPTH`
-/// deep on its floor, which reaches `HOLE_FLOOR` across and along the wall,
-/// easing up to the ground at `HOLE_RIM`.
-pub(crate) const CRAWL_HOLE: Vec2 = Vec2::new(PERIMETER_X, -335.0);
+/// A crawl hole dug under the walled-up breach, in the gap the Harmont map draws
+/// there (map px 506 to 518 down, so z -295 to -324) where its dashed route
+/// crosses the wall, clear of the old track's end so the thicket can hide it:
+/// `HOLE_DEPTH` deep on its floor, which reaches `HOLE_FLOOR` across and along
+/// the wall, easing up to the ground at `HOLE_RIM`.
+pub(crate) const CRAWL_HOLE: Vec2 = Vec2::new(PERIMETER_X, -316.0);
 const HOLE_DEPTH: f32 = 1.0;
 const HOLE_FLOOR: Vec2 = Vec2::new(2.0, 1.5);
 const HOLE_RIM: Vec2 = Vec2::new(4.5, 4.0);
