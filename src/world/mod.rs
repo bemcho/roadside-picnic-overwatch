@@ -225,8 +225,12 @@ impl Plugin for WorldPlugin {
             PostUpdate,
             (
                 (
+                    // Not before a saved clock is restored, or that jump would send a second wave.
+                    wildlife::launch_machines
+                        .run_if(not(resource_exists::<crate::save::SavedProgress>)),
                     wildlife::move_wildlife,
                     wildlife::move_mutants,
+                    wildlife::march_machines,
                     wildlife::fell_downed,
                 ),
                 wildlife::pose_wildlife,

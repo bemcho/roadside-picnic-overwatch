@@ -90,7 +90,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | New Harmont; Railway; Marsh props; Rocks | `world/{town,railway,marsh,rocks}.rs` |
 | Guards; UN patrol; Harmont traffic; Institute carrier; Institute helicopters | `world/{guards,helicopters}.rs`, `player/vehicle/{patrol,traffic,carrier,carrier_track,track_loop}.rs` |
 | Townsfolk (New Harmont pedestrians, scientists at the Institute) | `world/townsfolk.rs` |
-| Wildlife; Mutants | `world/wildlife.rs`, `wildlife/{rig,mutants}.rs` |
+| Wildlife; Mutants (and the Zone's machines) | `world/wildlife.rs`, `wildlife/{rig,mutants,machines}.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle | `player/vehicle.rs` |
 | Collision, crushing, climbing | `world/{collision,crush}.rs` |

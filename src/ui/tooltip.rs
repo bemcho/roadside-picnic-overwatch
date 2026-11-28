@@ -203,6 +203,7 @@ fn describe(place: Place) -> (&'static str, &'static Entry) {
                 | CreatureKind::Chimera
                 | CreatureKind::Fleshdeer
                 | CreatureKind::Mutt => text::KIND_MUTANT,
+                machine if machine.is_machine() => text::KIND_MACHINE,
                 _ => text::KIND_WILDLIFE,
             };
             (label, &creatures[kind as usize])
@@ -266,6 +267,10 @@ mod tests {
         assert_eq!(
             describe(Place::Creature(CreatureKind::Mutt)).0,
             text::KIND_MUTANT
+        );
+        assert_eq!(
+            describe(Place::Creature(CreatureKind::Discdrone)).0,
+            text::KIND_MACHINE
         );
         assert_eq!(
             describe(Place::Artifact(3)).1.title,

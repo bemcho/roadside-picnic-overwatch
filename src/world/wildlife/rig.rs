@@ -56,6 +56,49 @@ mod tests {
     }
 
     #[test]
+    fn machines_walk_on_planted_feet_and_lift_each_in_turn() {
+        let terrain = Terrain::new();
+        for kind in super::super::machines::MODELS {
+            let mut motion = Wildlife::new(kind, route(), None);
+            motion.pace = 1.0;
+            let at = motion.initial_pose(&terrain);
+            let feet: Vec<_> = bones(kind)
+                .into_iter()
+                .filter(|bone| matches!(bone, Bone::Foot { .. }))
+                .collect();
+            assert_eq!(feet.len(), if kind == Kind::Mechastag { 4 } else { 2 });
+            let mut highest = vec![0.0_f32; feet.len()];
+            for step in 0..20 {
+                motion.gait = step as f32 / 20.0;
+                let clearances: Vec<f32> = feet
+                    .iter()
+                    .map(|&bone| {
+                        let Bone::Foot { tip, .. } = bone else {
+                            unreachable!()
+                        };
+                        let foot = bone_pose(bone, &motion, &at, Transform::IDENTITY, &terrain);
+                        let posed = at.transform_point(foot.translation);
+                        posed.y - terrain.mesh_height_at(posed.xz()) - tip.y * at.scale.y
+                    })
+                    .collect();
+                // On this slope a short drone leg's stride slack holds a stance foot 1-2 cm up.
+                assert!(
+                    clearances.iter().any(|clearance| *clearance < 0.035),
+                    "{kind:?} has no foot down at {}: {clearances:?}",
+                    motion.gait
+                );
+                for (high, clearance) in highest.iter_mut().zip(clearances) {
+                    *high = high.max(clearance);
+                }
+            }
+            assert!(
+                highest.iter().all(|high| *high > 0.06),
+                "{kind:?}: {highest:?}"
+            );
+        }
+    }
+
+    #[test]
     fn grazing_mutants_lift_their_muzzles_clear_of_uphill_ground() {
         let terrain = Terrain::new();
         let routes = super::super::mutants::routes(&terrain);
@@ -309,6 +352,23 @@ fn bones(kind: Kind) -> Vec<Bone> {
             foot([0.100, 0.022, -0.270], [0.072, 0.36, -0.213], 0.25, 0.106),
             Bone::Head(Vec3::new(-0.02, 0.42, 0.28)),
         ]),
+        // Measured on the prepared machines (tools/prepare_zone_machine.py): hoof or claw
+        // contacts, and the hip (the drones' knee) where each leg meets what it carries.
+        Kind::Mechastag => bones.extend([
+            foot([-0.098, 0.0, 0.093], [-0.078, 0.40, 0.074], 0.00, 0.07),
+            foot([0.100, 0.0, 0.094], [0.080, 0.40, 0.077], 0.50, 0.07),
+            foot([-0.131, 0.003, -0.346], [-0.104, 0.40, -0.271], 0.75, 0.07),
+            foot([0.131, 0.003, -0.324], [0.105, 0.40, -0.271], 0.25, 0.07),
+            Bone::Head(Vec3::new(0.0, 0.58, 0.16)),
+        ]),
+        Kind::Clawdrone => bones.extend([
+            foot([-0.40, 0.035, 0.05], [-0.25, 0.42, -0.08], 0.0, 0.24),
+            foot([0.39, 0.0, 0.23], [0.25, 0.42, 0.08], 0.5, 0.24),
+        ]),
+        Kind::Discdrone => bones.extend([
+            foot([-0.134, 0.005, -0.086], [-0.11, 0.33, -0.15], 0.0, 0.11),
+            foot([0.118, 0.0, -0.086], [0.10, 0.33, -0.15], 0.5, 0.11),
+        ]),
     }
     bones
 }
@@ -504,6 +564,8 @@ pub(super) fn stride(kind: Kind, run: f32) -> f32 {
         Kind::Bovine => 0.16,
         Kind::Fleshdeer => 0.19,
         Kind::Mutt | Kind::Chimera => 0.19 + 0.27 * run,
+        Kind::Clawdrone => 0.22,
+        Kind::Discdrone => 0.14,
         _ => 0.19,
     }
 }

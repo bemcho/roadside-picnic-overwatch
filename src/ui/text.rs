@@ -103,6 +103,7 @@ pub const KIND_LAKE: &str = "Lake";
 pub const KIND_COAST: &str = "Coast";
 pub const KIND_WILDLIFE: &str = "Wildlife";
 pub const KIND_MUTANT: &str = "Mutant";
+pub const KIND_MACHINE: &str = "Machine";
 pub const KIND_VEHICLE: &str = "Vehicle";
 pub const KIND_AIRCRAFT: &str = "Aircraft";
 pub const KIND_GUARD: &str = "Cordon guard";
@@ -327,7 +328,7 @@ pub const TURRET: Entry = Entry {
 };
 
 /// Indexed like the world's creature kinds.
-pub const CREATURE_COPY: [Entry; 13] = [
+pub const CREATURE_COPY: [Entry; 16] = [
     Entry {
         title: "Frostwolf",
         description: "A pale wolf whose breath fogs even in summer. It hunts the hexadeer near the hangar.",
@@ -379,6 +380,18 @@ pub const CREATURE_COPY: [Entry; 13] = [
     Entry {
         title: "Mutt",
         description: "A feral mutant dog. It chases, so keep the car close.",
+    },
+    Entry {
+        title: "Mecha stag",
+        description: "A stag of plates and servos that walks out of the middle of the Zone. Nobody built it. It looks at nothing and turns for nothing, east toward the wall.",
+    },
+    Entry {
+        title: "Claw drone",
+        description: "A walker on two clawed feet, its sensor head swept back. It comes from the Zone's heart in a file with others and marches on the Perimeter until the guns stop it.",
+    },
+    Entry {
+        title: "Disc walker",
+        description: "A flat disc carried on two thin legs. It strides blindly for the wall, through water and over stone, as if something beyond it were calling.",
     },
 ];
 

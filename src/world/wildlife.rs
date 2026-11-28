@@ -1,6 +1,7 @@
 //! Sparse, decorative wildlife using shared skinned meshes.
 
 mod downed;
+mod machines;
 mod movement;
 mod mutants;
 mod rig;
@@ -25,6 +26,7 @@ use super::{WorldRoot, detail_range};
 const SKY_FLOCK_MULTIPLIER: usize = 5;
 
 pub(super) use downed::{Downed, fell_downed};
+pub(super) use machines::{launch_machines, march_machines};
 pub(super) use movement::move_wildlife;
 pub(super) use mutants::move_mutants;
 pub(super) use rig::pose_wildlife;
@@ -45,10 +47,13 @@ pub(crate) enum Kind {
     Chimera,
     Fleshdeer,
     Mutt,
+    Mechastag,
+    Clawdrone,
+    Discdrone,
 }
 
 impl Kind {
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 16] = [
         Self::Frostwolf,
         Self::Hexadeer,
         Self::Skyglider,
@@ -62,6 +67,9 @@ impl Kind {
         Self::Chimera,
         Self::Fleshdeer,
         Self::Mutt,
+        Self::Mechastag,
+        Self::Clawdrone,
+        Self::Discdrone,
     ];
 
     pub(crate) fn is_bird(self) -> bool {
@@ -69,6 +77,11 @@ impl Kind {
             self,
             Self::Skyglider | Self::Hawk | Self::Heron | Self::Owl | Self::Raven | Self::Sparrow
         )
+    }
+
+    /// The Zone's machines, marching on the Perimeter (`machines.rs`).
+    pub(crate) fn is_machine(self) -> bool {
+        machines::MODELS.contains(&self)
     }
 
     fn model(self) -> (&'static str, f32, f32) {
@@ -86,14 +99,24 @@ impl Kind {
             Self::Chimera => (assets::CHIMERA, 3.10, 0.96),
             Self::Fleshdeer => (assets::FLESHDEER, 2.45, -0.34),
             Self::Mutt => (assets::MUTT, 1.92, -0.94),
+            // Prepared facing +Z with their tallest side 1 (antlers, sensor head, disc).
+            Self::Mechastag => (assets::MECHASTAG, 2.3, 0.0),
+            Self::Clawdrone => (assets::CLAWDRONE, 2.0, 0.0),
+            Self::Discdrone => (assets::DISCDRONE, 2.6, 0.0),
         }
     }
 }
 
 pub(super) fn preload_wildlife(server: Res<AssetServer>, mut preloaded: ResMut<PreloadedAssets>) {
     for kind in Kind::ALL {
-        let (mesh, paint) = assets::load_single_primitive(&server, kind.model().0);
-        preloaded.0.extend([mesh.untyped(), paint.untyped()]);
+        let (path, ..) = kind.model();
+        let (mesh, paint) = assets::load_single_primitive(&server, path);
+        // The whole file too: its dependencies take in an external texture (the machines'
+        // shared one), which the material's own do not, so the Zone opens with it drawn.
+        let file = server.load::<bevy::gltf::Gltf>(path);
+        preloaded
+            .0
+            .extend([mesh.untyped(), paint.untyped(), file.untyped()]);
     }
 }
 
@@ -119,7 +142,9 @@ impl Route {
     }
 }
 
-struct WildlifeModels {
+/// The creatures' rigged models, kept for the machines that set out later.
+#[derive(Resource)]
+pub(in crate::world) struct WildlifeModels {
     bodies: [(Rig, Handle<StandardMaterial>); Kind::ALL.len()],
     wings: [Handle<Mesh>; 2],
     feathers: [Handle<StandardMaterial>; 2],
@@ -197,7 +222,13 @@ pub(super) fn spawn_wildlife(
                 spawn_creature(wildlife, &models, &terrain, kind, route, None)
                     .insert(mutants::Mutant::new(kind, route));
             }
+            wildlife.spawn((
+                machines::MachineYard,
+                Transform::IDENTITY,
+                Visibility::default(),
+            ));
         });
+    commands.insert_resource(models);
 }
 
 fn ground_routes(terrain: &Terrain) -> Vec<(Kind, Route)> {

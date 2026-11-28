@@ -75,6 +75,10 @@ pub const BOVINE: &str = "models/mutants/medium/bovine.glb";
 pub const CHIMERA: &str = "models/mutants/medium/chimera.glb";
 pub const FLESHDEER: &str = "models/mutants/medium/fleshdeer.glb";
 pub const MUTT: &str = "models/mutants/medium/mutt.glb";
+/// Zone machines (`tools/prepare_zone_machine.py`), sharing `textures/zone_machine_basecolor.ktx2`.
+pub const MECHASTAG: &str = "models/mutants/medium/mechastag.glb";
+pub const CLAWDRONE: &str = "models/mutants/medium/clawdrone.glb";
+pub const DISCDRONE: &str = "models/mutants/medium/discdrone.glb";
 pub const BASE_HANGAR: &str = "models/hangar/medium/hangar.glb";
 pub const BASE_VEHICLE: &str = "models/vehicles/medium/armored_vehicle.glb";
 /// The stalkers' car repainted white with a UN roof marking, for the Perimeter patrol.

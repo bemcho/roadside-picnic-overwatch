@@ -127,7 +127,7 @@ flowchart LR
 | Harmont traffic | `src/player/vehicle/traffic.rs` | Sweeper, sedans, ambulance, fire engine and panel van on `roads::traffic_routes`: right-hand lanes, U-turns, right of way, flashing roof beacons |
 | Institute carrier | `src/player/vehicle/carrier.rs` | Tracked carrier's expedition cycle (bay → Zone → pivot → home → back in), `InstitutePass`, counter-rolling track wheels (sprocket and idler at the belt's wrap radius from `carrier_track.rs`) and scanned track links (`CarrierLink`, `run_carrier_tracks`, loops in `carrier_track.rs`); patrols and traffic stop for it. The stalker can take it standing still (`Leg::Taken`, `steer_carrier`): tracked driving that fords 1.5 m, climbs 45° and rides over low rocks (`Footing`), its expedition over for the run; lamps lit out on an expedition or driven |
 | Institute helicopters | `src/world/helicopters.rs` | Two helicopters: rotor spin-up, climb from the Institute's roof pads, survey passes over the Zone, landing; `fly_helicopters` → `spin_rotors` in PostUpdate before propagation |
-| Wildlife | `src/world/wildlife/` | Shared rigs, gaits, flyers, predator/mutant AI, spatial cues, the Perimeter herd, `Downed` creatures |
+| Wildlife | `src/world/wildlife/` | Shared rigs, gaits, flyers, predator/mutant AI, spatial cues, the Perimeter herd, the machine waves, `Downed` creatures |
 | Perimeter guns | `src/world/turrets.rs`, `turrets/{scan,fire,beam}.rs` | `TurretPlugin`: twelve guns on the Perimeter wall, Lissajous green laser scan (`LaserMaterial`), beam-touch detection (60% in ground fog), `Trespasser` marking, lock/spin/burst fire, pooled tracers, `GunSound` |
 | Collision | `src/world/collision.rs`, `world/pillars/` | Static `Pillar` colliders, push-out, climbing, `Weight`/`Crusher`/`Unclimbable` |
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
@@ -239,7 +239,8 @@ Update, only while InGamePhase::Running
     -> gather_stand_ins (modest GPUs) -> stream_uhd_sphere (exceptional GPUs)
 
 PostUpdate, before Transform propagation
-  wildlife route/mutant AI (Downed creatures skip it), downed creatures fall
+  machine waves set out; wildlife route/mutant AI and the machines' blind march
+  (Downed creatures skip them), downed creatures fall (machines despawn)
   shared creature rig pose
   trample plants, knock down lighter solids
   artifact idle motion
@@ -731,6 +732,14 @@ rig samples the terrain under each foot and keeps the body and head off slopes.
 - fleshdeer: curious; turns, approaches, and inspects,
 - mutt/chimera: aggressive; notices, chases, braces, lunges, impacts, then recovers.
 
+`world/wildlife/machines.rs` owns the Zone's machines (mecha stag, claw drone,
+disc walker): `launch_machines` sends a wave of five from the Zone's middle on
+entry and every 12 in-game hours (`WorldClock`, after a save is restored), kept
+under one `MachineYard` root with the shared `WildlifeModels` resource;
+`march_machines` walks each blindly east on one heading, with `apply_travel`
+and `MotionSound`, until the guns down it or it meets the wall and powers down
+(`Downed`). `fell_downed` despawns a machine once it has sunk.
+
 Mutant patrols are prechecked for dry/flat ground, road clearance, route
 separation, and habitat bias, and stay in the Zone (`cordon::in_zone`), off the
 Perimeter wall. `move_mutants` can send a `Respawn` message after a valid
@@ -1113,7 +1122,8 @@ than stretching `sites.rs` into a universal object registry.
 2. Add the species to `wildlife::Kind::ALL` and its model/scale/yaw tuple.
 3. Add measured foot/head/wing bones to `wildlife/rig.rs`.
 4. Confirm the source's +Z-forward orientation and scale in `Kind::model`.
-5. Add routes to normal wildlife, `mutants::routes`, or `flight_routes`.
+5. Add routes to normal wildlife, `mutants::routes`, or `flight_routes` (or,
+   for a machine, add it to `machines::MODELS`: it marches instead).
 6. For a mutant, select exactly one temperament:
    - `Neutral`,
    - `Curious`,

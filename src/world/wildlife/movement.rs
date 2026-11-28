@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 
 use super::downed::Downed;
+use super::machines::Machine;
 use super::mutants::Mutant;
 use super::sound::MotionSound;
 use super::{BASE, CreatureSound, Cue, HALF_SIZE, Kind, Route, Terrain};
@@ -307,12 +308,12 @@ pub(in crate::world) struct Animal {
     hunt: Hunt,
 }
 
-/// The animals on their routes: not mutants, nor any a gun brought down.
+/// The animals on their routes: not mutants or machines, nor any a gun brought down.
 type Animals<'w, 's> = Query<
     'w,
     's,
     (Entity, &'static mut Transform, &'static mut Wildlife),
-    (Without<Mutant>, Without<Downed>),
+    (Without<Mutant>, Without<Machine>, Without<Downed>),
 >;
 
 pub(in crate::world) fn move_wildlife(
@@ -392,7 +393,7 @@ fn land_step(terrain: &Terrain, from: Vec2, delta: Vec2) -> Vec2 {
         .unwrap_or(from)
 }
 
-fn heading(facing: Vec2) -> Quat {
+pub(super) fn heading(facing: Vec2) -> Quat {
     Quat::from_rotation_y(facing.x.atan2(facing.y))
 }
 

@@ -1,10 +1,12 @@
 //! Creatures a Perimeter gun brought down: they tip onto their side, lie a
 //! while, sink out of sight and later return to the start of their route as a
-//! fresh animal, so the belt along the wall stays populated.
+//! fresh animal, so the belt along the wall stays populated. A machine
+//! (`machines.rs`) does not return: once sunk, it is gone.
 
 use bevy::prelude::*;
 
 use super::Terrain;
+use super::machines::Machine;
 use super::movement::{Wildlife, smooth};
 use super::mutants::Mutant;
 
@@ -56,10 +58,12 @@ type Fallen<'w, 's> = Query<
         &'static mut Wildlife,
         Option<&'static mut Mutant>,
         &'static mut Visibility,
+        Has<Machine>,
     ),
 >;
 
-/// Tips downed creatures over and sinks them, then sends them back to their route.
+/// Tips downed creatures over and sinks them, then sends them back to their route
+/// or, for a machine, despawns it.
 pub(in crate::world) fn fell_downed(
     mut commands: Commands,
     time: Res<Time>,
@@ -67,9 +71,13 @@ pub(in crate::world) fn fell_downed(
     mut downed: Fallen,
 ) {
     let dt = time.delta_secs();
-    for (entity, mut down, mut pose, mut motion, mutant, mut visibility) in &mut downed {
+    for (entity, mut down, mut pose, mut motion, mutant, mut visibility, machine) in &mut downed {
         let rest = *down.rest.get_or_insert(*pose);
         down.elapsed += dt;
+        if machine && down.elapsed >= FALL + LIE + SINK {
+            commands.entity(entity).despawn();
+            continue;
+        }
         if down.elapsed >= RETURN {
             *motion = motion.reborn();
             if let Some(mut mutant) = mutant {
@@ -105,6 +113,39 @@ mod tests {
         assert_eq!(fall(FALL + LIE).1, 0.0);
         assert!(fall(FALL + LIE + SINK * 0.5).1 > 0.4);
         assert_eq!(fall(FALL + LIE + SINK), (1.0, 1.0));
+    }
+
+    #[test]
+    fn a_downed_machine_sinks_and_is_gone() {
+        let terrain = Terrain::new();
+        let route = Route {
+            center: Vec2::new(-400.0, 300.0),
+            radius: Vec2::ZERO,
+            phase: 0.2,
+            speed: 0.0,
+        };
+        let drone = Wildlife::new(Kind::Discdrone, route, None);
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .insert_resource(terrain.clone())
+            .add_systems(Update, fell_downed);
+        let id = app
+            .world_mut()
+            .spawn((
+                drone.initial_pose(&terrain),
+                drone,
+                Visibility::default(),
+                Downed::new(-1.0),
+                Machine::marching(Vec2::X, 1.2),
+            ))
+            .id();
+        for _ in 0..((FALL + LIE + SINK) / 0.05).round() as u32 + 2 {
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_millis(50));
+            app.update();
+        }
+        assert!(app.world().get_entity(id).is_err(), "the machine came back");
     }
 
     #[test]

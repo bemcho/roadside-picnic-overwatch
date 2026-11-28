@@ -128,7 +128,7 @@ fn numbers<const N: usize>(text: &str) -> Option<[f32; N]> {
 
 /// Progress read at startup, waiting for the Zone to be spawned.
 #[derive(Resource)]
-struct SavedProgress(Progress);
+pub(crate) struct SavedProgress(Progress);
 
 fn read_progress(mut commands: Commands, launch: Res<LaunchOptions>) {
     if launch.new {

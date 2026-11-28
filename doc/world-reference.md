@@ -1152,7 +1152,8 @@ the stalker stands still.
   grazes 100 to 400 m west of the Perimeter along the guns' stretch, shown
   from 450 m (others 100 m) so they can be seen from the wall; the Perimeter
   guns shoot them, and a `Downed` creature stops moving and posing until it
-  returns. Wildlife is otherwise decorative and has no collision.
+  returns (a machine does not return; see Mutants). Wildlife is otherwise
+  decorative and has no collision.
 - **Artifact showcase** (`src/world/base/artifacts.rs`): all 14 supplied
   artifacts sit on individual lit pedestals in two seven-table rows inside the
   hangar. The west row stays outside the aisle and the east row hugs the wall,
@@ -1183,6 +1184,53 @@ the stalker stands still.
   The original textured models use the shared wildlife rig, with species-specific
   foot and head weights. Rebuild the GLBs in `assets/models/mutants/medium/` with the
   wildlife pipeline above, using `simplify --ratio 0.003 --error 0.009`.
+  *Machines* (`src/world/wildlife/machines.rs`): a mecha stag (`Mechastag`, 2.3 m
+  to the antler tips), a claw drone (`Clawdrone`, 2.0 m, two clawed feet) and a
+  disc walker (`Discdrone`, 2.6 m, a flat disc on two thin legs). A wave of
+  `WAVE_SIZE` 5 sets out from the middle of the Zone (`ZONE_MIDDLE`, halfway
+  from the map's west edge to the Perimeter, x ≈ -510, z 0) on entering the
+  Zone, then every `WAVE_HOURS` 12 in-game hours (12 real minutes; the T
+  time-lapse runs them 40 times faster), not before a saved clock is restored.
+  No new machines set out while `MOST` 15 are about. The wave number fixes
+  each machine (`lattice_hash`): its kind, its start on dry ground within
+  `SCATTER` 28 m of the middle, its heading within `STRAY` ±0.17 rad of due
+  east and its speed, 1.1 to 1.5 m/s. They march blindly: one heading, over
+  water beds, slopes and ruins alike, no route, no turning, no collision.
+  Every heading meets the wall inside the guns' stretch, so the Perimeter guns
+  shoot them on the way; one that reaches the wall (`WALL_STOP`, 4 m short of
+  `PERIMETER_X`, about 15 minutes' walk) powers down there. Either way it
+  falls as a `Downed` creature does, sinks and is despawned instead of
+  returning. They show from 450 m (as the Perimeter herd), hum servo calls
+  and step like the other walkers, and their tooltip names them a Machine
+  (`text::KIND_MACHINE`). A log line notes each wave.
+  *Machine models:* the sources (Tripo generations, from the user's downloads)
+  are in the workspace's `models/mutants/uhd/{mechastag,clawdrone,discdrone}.glb`,
+  the prepared ones in `models/mutants/medium/`. The stag carries a 4K base
+  colour; the drones came without UVs or textures and wear the stag's, unwrapped
+  by Smart UV Project, so all three share one texture
+  (`assets/models/mutants/medium/textures/zone_machine_basecolor.ktx2`). Rebuild:
+
+  ```bash
+  npx @gltf-transform/cli simplify uhd/mechastag.glb stag-s.glb --ratio 0.075 --error 0.001
+  blender -b --factory-startup --python-exit-code 1 -P tools/prepare_zone_machine.py -- \
+      stag-s.glb stag-p.glb --yaw -90
+  blender ... -P tools/prepare_zone_machine.py -- uhd/clawdrone.glb claw-p.glb \
+      --yaw 180 --texture-from stag-s.glb
+  blender ... -P tools/prepare_zone_machine.py -- uhd/discdrone.glb disc-p.glb \
+      --yaw 0 --texture-from stag-s.glb
+  npx @gltf-transform/cli resize X-p.glb assets/models/mutants/medium/<name>.glb \
+      --width 2048 --height 2048          # each of the three
+  python3 tools/compress_glb_textures.py --external-images \
+      assets/models/mutants/medium/textures assets/models/mutants/medium/{mechastag,clawdrone,discdrone}.glb
+  ```
+
+  The tool turns each to face +Z, scales its tallest side to 1 and stands it on
+  y = 0 (the stag: 60k triangles, the drones keep their 26k and 42k). The rig's
+  feet and hips in `rig.rs` are measured on the prepared models; the drones'
+  "hips" are their knees. The stag's atlas is mostly light grey plates, so it
+  reads pale in full sun. `preload_wildlife` also preloads each creature's
+  whole `Gltf`: a material's dependencies do not take in an external texture,
+  and without it the machines showed white for their first seconds.
 - **Base** (`src/world/base.rs`): the imported steel hangar
   (`assets/models/hangar/medium/hangar.glb`) sits on a levelled pad at `terrain::BASE`.
   The north (+Z) door stays open for the vehicle, and runs and respawns start at

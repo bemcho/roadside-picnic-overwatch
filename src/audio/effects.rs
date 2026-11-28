@@ -179,6 +179,18 @@ pub(super) fn creature_call(kind: Kind) -> Arc<[u8]> {
             15.0,
         ),
         Kind::Chameleon => (&[(0.0, 0.25, 1268.0, 730.0)], 0.98, 31.0),
+        // The machines: servo whines over a mains buzz.
+        Kind::Mechastag => (
+            &[(0.0, 0.42, 310.0, 880.0), (0.47, 0.30, 880.0, 520.0)],
+            0.38,
+            50.0,
+        ),
+        Kind::Clawdrone => (
+            &[(0.0, 0.16, 190.0, 420.0), (0.21, 0.16, 190.0, 420.0)],
+            0.55,
+            60.0,
+        ),
+        Kind::Discdrone => (&[(0.0, 0.62, 1480.0, 1120.0)], 0.22, 47.0),
     };
     voice(0x700D + kind as u64, notes, rough, tremolo)
 }
