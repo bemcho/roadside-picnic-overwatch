@@ -92,9 +92,9 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Quarry ramp (haul road, `Surface::Ramp`, collision off the cut, scan cut, `tools/plan_quarry_ramp.py`); Golden Sphere's crater road (on through the Quarry rim) | `world/{quarry_ramp,ramp_cut}.rs`, `world/{roads,terrain,sites}.rs`, `shaders/ramp_cut.wesl`, `tools/trace_crater_backdrop.py`, generated `world/pillars/{quarry_ramp,golden_crater_ramp,golden_crater_backdrop}.rs` |
 | Golden Sphere (hover, pool, ferrofluid, reflections and UHD scan per GPU tier) | `world/golden_sphere.rs`, `world/golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `shaders/{ferrofluid,golden_sphere}.wesl`, `tools/smooth_golden_sphere.py` |
 | New Harmont; Railway; Marsh props; Rocks | `world/{town,railway,marsh,rocks}.rs` |
-| Guards; UN patrol; Harmont traffic; Institute carrier; Institute helicopters; Rescue helicopter (helipad, extraction) | `world/{guards,helicopters,rescue}.rs`, `tools/bake_helipad.py`, `player/vehicle/{patrol,traffic,carrier,carrier_track,track_loop}.rs` |
+| Guards; UN patrol; Harmont traffic; Institute carrier; Institute helicopters; Rescue helicopter (helipad, pad lights, extraction, rotor sound) | `world/{guards,helicopters,rescue}.rs`, `world/rescue/lights.rs`, `audio/rotors.rs`, `tools/bake_helipad.py`, `player/vehicle/{patrol,traffic,carrier,carrier_track,track_loop}.rs` |
 | Townsfolk (New Harmont pedestrians, scientists at the Institute) | `world/townsfolk.rs` |
-| Wildlife; Mutants (and the Zone's machines) | `world/wildlife.rs`, `wildlife/{rig,mutants,machines}.rs`, `tools/prepare_zone_machine.py` |
+| Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,mutants,machines,downed}.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle | `player/vehicle.rs` |
 | Collision, crushing, climbing | `world/{collision,crush}.rs` |

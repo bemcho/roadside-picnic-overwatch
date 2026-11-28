@@ -6,7 +6,10 @@
 //! Institute's helicopters (`helicopters.rs`): out to a hover over the load,
 //! where it lowers its winch cable and lifts. A car is carried home on the
 //! cable and set down beside the pad; the stalker is winched aboard and flown
-//! home. Then it lands on its pad and spins down.
+//! home. Then it lands on its pad and spins down. The pad's lights are in
+//! `rescue/lights.rs`.
+
+mod lights;
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -23,6 +26,8 @@ use super::helicopters::{Helicopter, Phase, attach_rotors};
 use super::places::{Describe, Place};
 use super::terrain::{BASE, Terrain};
 use super::turrets::Trespasser;
+
+pub(super) use lights::flash_pad_beacons;
 
 /// The pad's middle: east of the hangar, between its wall and the yard's,
 /// clear of the driveway to the gate and of the row of parked machines.
@@ -250,6 +255,7 @@ pub(super) fn spawn_rescue(
         Transform::from_xyz(PAD.x, top - depth / 2.0, PAD.y),
         NotShadowCaster,
     ));
+    lights::spawn_pad_lights(&mut commands, &mut meshes, &mut materials, top);
 
     let pad = PAD.extend(top).xzy();
     let helicopter = Helicopter::on_call(pad, PAD_YAW, top + CRUISE);

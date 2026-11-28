@@ -53,6 +53,11 @@ const FULL_RANGE: f32 = 8.0;
 const PLANTS_PER_FRAME: usize = 150;
 /// Brightens glowweed's own emission enough to show at dusk.
 const GLOW_GAIN: f32 = 30.0;
+/// The scale of the bushes seeding the crawl hole's thicket, and the share of
+/// its low end the rest of their patch may shrink to. The bush models stand 0.68 (`shrub`) to 1.0 of
+/// their scale tall, so the thicket's bushes grow 1 to 2.5 m tall.
+const THICKET_BUSH: (f32, f32) = (1.95, 2.5);
+const THICKET_PATCH_SHARE: f32 = 0.75;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
@@ -91,6 +96,11 @@ impl Kind {
             Self::Shrub => &assets::SHRUBS,
             Self::Thornbush => &assets::THORNBUSHES,
         }
+    }
+
+    /// Whether this kind grows as one of the crawl hole's tall thicket bushes at `at`.
+    fn thicket_bush(self, at: Vec2) -> bool {
+        matches!(self, Self::Shrub | Self::Thornbush) && thicket(at)
     }
 
     fn patch(self) -> usize {
@@ -312,7 +322,10 @@ impl PlantSite {
         size: f32,
         angle: f32,
     ) -> Option<Self> {
-        let (small, big, roots) = kind.size_and_roots();
+        let (mut small, mut big, roots) = kind.size_and_roots();
+        if kind.thicket_bush(at) {
+            (small, big) = THICKET_BUSH;
+        }
         let scale = lerp(small, big, size);
         let base = root_height(terrain, at, y, angle, scale * roots);
         if y - base > 0.22 * scale {
@@ -357,6 +370,7 @@ fn expand_patches<'a>(
             seed.kind.patch()
         };
         let radius = if in_belt { 1.05 } else { 1.35 } * (patch_size as f32).sqrt();
+
         std::iter::once(seed).chain((1..patch_size).filter_map(move |i| {
             let roll = |n| lattice_hash(id.x, id.y, SEED + i as u32 * 17 + n);
             let angle = i as f32 * 2.399_963 + roll(0) * 0.50;
@@ -386,11 +400,21 @@ fn expand_patches<'a>(
                     && (in_belt || seed.kind != Kind::Glowweed || wet.wetness() > 0.28)
                     && (ground - seed.pose.translation.y).abs() < reach * factor * 0.54 + 0.22)
                     .then(|| {
+                        // A bush in the crawl hole's thicket grows tall wherever its seed stood.
+                        let scale = if in_belt && seed.kind.thicket_bush(at) {
+                            lerp(
+                                THICKET_BUSH.0 * THICKET_PATCH_SHARE,
+                                THICKET_BUSH.1,
+                                roll(3),
+                            )
+                        } else {
+                            seed.pose.scale.x * lerp(0.55, 1.0, roll(3))
+                        };
                         PlantSite::new(
                             seed.kind,
                             Transform::from_xyz(at.x, ground - 0.055, at.y)
                                 .with_rotation(Quat::from_rotation_y(roll(2) * TAU))
-                                .with_scale(seed.pose.scale * lerp(0.55, 1.0, roll(3))),
+                                .with_scale(Vec3::splat(scale)),
                         )
                     })
             })
@@ -1123,6 +1147,19 @@ mod tests {
             .filter(|site| site.pose.translation.xz().distance(CRAWL_HOLE) < 7.0)
             .count();
         assert!(around_hole >= 12, "{around_hole} plants hide the hole");
+        // The thicket's bushes stand 1 to 2.5 m tall (their models 0.68 to 1.0 of their scale).
+        let bushes: Vec<_> = sites
+            .iter()
+            .filter(|site| site.kind.thicket_bush(site.pose.translation.xz()))
+            .collect();
+        assert!(bushes.len() > 100, "{} thicket bushes", bushes.len());
+        for bush in bushes {
+            let scale = bush.pose.scale.x;
+            assert!(
+                scale * 0.68 >= 0.99 && scale <= 2.5 + 1e-4,
+                "bush scale {scale}"
+            );
+        }
         for site in &sites {
             let at = site.pose.translation.xz();
             assert!(

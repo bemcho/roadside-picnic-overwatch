@@ -209,7 +209,7 @@ pub(super) fn spawn_wildlife(
     commands
         .spawn((WorldRoot, Transform::IDENTITY, Visibility::default()))
         .with_children(|wildlife| {
-            for (kind, route) in ground_routes(&terrain) {
+            for (kind, route) in ground_routes(&terrain).into_iter().chain([yard_mecha()]) {
                 spawn_creature(wildlife, &models, &terrain, kind, route, None);
             }
             for (kind, route) in perimeter_herd(&terrain) {
@@ -305,6 +305,19 @@ fn ground_routes(terrain: &Terrain) -> Vec<(Kind, Route)> {
         }
     }
     routes
+}
+
+/// A mechastag the Institute keeps in the hangar yard, pacing a loop between the
+/// helipad and the row of parked machines: clear of both, of the hangar and of the
+/// driveway, and far out of the Perimeter guns' sight. It is no `Machine`: it never marches.
+fn yard_mecha() -> (Kind, Route) {
+    let route = Route {
+        center: Vec2::from(BASE) + Vec2::new(40.0, -12.0),
+        radius: Vec2::new(10.0, 5.0),
+        phase: 0.0,
+        speed: 0.11,
+    };
+    (Kind::Mechastag, route)
 }
 
 /// How far from the camera the herd by the Perimeter shows: its guns pick them out from the wall.
@@ -643,6 +656,29 @@ mod tests {
                 route
                     .circuit()
                     .all(|at| flight.cruise - terrain.mesh_height_at(at) >= 11.9)
+            );
+        }
+    }
+
+    #[test]
+    fn the_yard_mechastag_paces_clear_of_the_pad_vehicles_and_driveway() {
+        use crate::world::cordon::inside_yard;
+        use crate::world::rescue::{PAD, on_pad};
+        let terrain = Terrain::new();
+        let (kind, route) = yard_mecha();
+        assert_eq!(kind, Kind::Mechastag);
+        let others = ground_routes(&terrain);
+        let base = Vec2::from(BASE);
+        for at in route.circuit() {
+            assert!(inside_yard(at - Vec2::splat(4.0)) && inside_yard(at + Vec2::splat(4.0)));
+            assert!(!on_pad(at) && (at - PAD).abs().max_element() > 16.0, "{at}");
+            // The parked row stands 34 m south of the hangar, the gate in its north wall.
+            assert!(at.y > base.y - 26.0 && at.y < base.y, "{at}");
+            assert!(dry_ground(&terrain, at) && terrain.road_mask(at.x, at.y) < 0.025);
+            assert!(
+                others
+                    .iter()
+                    .all(|(_, other)| other.center.distance(at) > 20.0)
             );
         }
     }
