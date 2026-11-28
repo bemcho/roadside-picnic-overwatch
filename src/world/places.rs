@@ -9,6 +9,7 @@ use crate::player::Player;
 
 use super::cordon;
 use super::hydrology::{Water, Wetlands};
+use super::rescue;
 use super::sites::{self, Kind as SiteKind};
 use super::terrain::{self, BASE, HALF_SIZE, Terrain};
 use super::town;
@@ -40,6 +41,9 @@ pub enum Place {
     Carrier,
     /// An Institute helicopter flying over the Zone.
     Helicopter,
+    /// The yard's rescue helicopter, and the pad it stands on.
+    RescueHelicopter,
+    Helipad,
     /// Harmont's street sweeper.
     Sweeper,
     /// A Harmont sedan in town traffic.
@@ -100,6 +104,9 @@ pub fn place_at(at: Vec2) -> Option<Place> {
             Water::Swamp => Place::Swamp,
             Water::Coast => Place::Coast,
         });
+    }
+    if rescue::on_pad(at) {
+        return Some(Place::Helipad);
     }
     if cordon::inside_yard(at) {
         return Some(Place::Yard);

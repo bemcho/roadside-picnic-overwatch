@@ -11,6 +11,7 @@ use crate::player::{Gait, Locomotion, Player, Respawn, vehicle::Driving};
 use super::super::cordon::{CRAWL_HOLE, in_zone};
 use super::super::ground_fog::{fog_tendency, in_ground_fog};
 use super::super::places::{Describe, Place};
+use super::super::rescue::Slung;
 use super::super::terrain::{Terrain, lattice_hash};
 use super::super::weather::{Weather, WorldClock};
 use super::super::wildlife::Downed;
@@ -218,7 +219,8 @@ type Stalkers<'w, 's> = Query<
         Has<Trespasser>,
         Has<Driving>,
     ),
-    With<Player>,
+    // Not one the rescue helicopter has in hand: aboard, out of the guns' sight.
+    (With<Player>, Without<Slung>),
 >;
 
 /// Sweeps each gun's beam, locks onto what it touches and turns locked guns after their target.

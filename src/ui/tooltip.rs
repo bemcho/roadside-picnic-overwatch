@@ -179,6 +179,11 @@ fn enter_sphere(ray: Ray3d, center: Vec3, radius: f32) -> Option<f32> {
 }
 
 /// The kind label and copy for a place.
+/// The display name of a place or thing, as its tooltip titles it.
+pub(super) fn title(place: Place) -> &'static str {
+    describe(place).1.title
+}
+
 fn describe(place: Place) -> (&'static str, &'static Entry) {
     let sites: &'static [Entry] = &text::SITE_COPY;
     let creatures: &'static [Entry] = &text::CREATURE_COPY;
@@ -213,6 +218,8 @@ fn describe(place: Place) -> (&'static str, &'static Entry) {
         Place::Patrol => (text::KIND_VEHICLE, &text::PATROL),
         Place::Carrier => (text::KIND_VEHICLE, &text::CARRIER),
         Place::Helicopter => (text::KIND_AIRCRAFT, &text::HELICOPTER),
+        Place::RescueHelicopter => (text::KIND_AIRCRAFT, &text::RESCUE_HELICOPTER),
+        Place::Helipad => (text::KIND_SITE, &text::HELIPAD),
         Place::Sweeper => (text::KIND_VEHICLE, &text::SWEEPER),
         Place::Sedan => (text::KIND_VEHICLE, &text::SEDAN),
         Place::Ambulance => (text::KIND_VEHICLE, &text::AMBULANCE),

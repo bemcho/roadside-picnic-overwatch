@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::states::AppState;
-use crate::world::{Body, Boom, Collider, InstitutePass, Terrain, Weight, in_zone};
+use crate::world::{Body, Boom, Collider, InstitutePass, Slung, Terrain, Weight, in_zone};
 
 use super::path::{Mobility, Reach, find_path};
 use super::vehicle::{CAR, CARRIER_ROUTING, Carrier, Driving, FORD_DEPTH, MAX_GRIP_GRADE};
@@ -171,7 +171,7 @@ impl MoveOrder {
         self.waypoints.last().copied()
     }
 
-    pub(super) fn cancel(&mut self) {
+    pub(crate) fn cancel(&mut self) {
         *self = Self::default();
     }
 
@@ -315,6 +315,18 @@ type Solids<'w, 's> = Query<
 /// Turns a left click on the ground into a pathfound move order for the stalker,
 /// or for the vehicle while the stalker drives it. A Shift-click on a mover
 /// standing still starts a held route that sets off once Shift is released.
+/// The stalker taking orders: not while the rescue helicopter has them.
+type Orderable<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Transform,
+        &'static mut MoveOrder,
+        Option<&'static Driving>,
+    ),
+    (With<Player>, Without<Slung>),
+>;
+
 pub(super) fn issue_move_order(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -322,7 +334,7 @@ pub(super) fn issue_move_order(
     window: Single<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
     (colliders, carriers): (Solids, Query<(), With<Carrier>>),
-    mut players: Query<(&Transform, &mut MoveOrder, Option<&Driving>), With<Player>>,
+    mut players: Orderable,
 ) {
     let Ok((stalker, mut order, driving)) = players.single_mut() else {
         return;

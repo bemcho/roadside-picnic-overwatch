@@ -20,6 +20,7 @@ mod plants;
 mod quarry_ramp;
 mod railway;
 mod ramp_cut;
+mod rescue;
 mod roads;
 mod rocks;
 mod scenery;
@@ -54,6 +55,7 @@ pub use places::{Describe, Explored, Place, SURVEY_CELL, place_at, structure_on_
 pub(crate) use plants::PlantsGrowing;
 #[cfg(test)]
 pub(crate) use quarry_ramp::CutScan;
+pub(crate) use rescue::{Errand, Recoverable, RescueMenu, Slung, drop_spot, landing_spot};
 pub(crate) use roads::{expedition_route, traffic_routes};
 #[cfg(test)]
 pub(crate) use sites::{crater_ramp, cut_scan, quarry_ramp};
@@ -132,6 +134,7 @@ impl Plugin for WorldPlugin {
         .init_resource::<Terrain>()
         .init_resource::<crush::Trampled>()
         .init_resource::<PlantsGrowing>()
+        .init_resource::<RescueMenu>()
         .insert_resource(UhdFiles(uhd_files()))
         .add_message::<tree_fall::TreeBreak>()
         .add_systems(
@@ -174,6 +177,7 @@ impl Plugin for WorldPlugin {
                 rocks::spawn_rocks,
                 guards::spawn_guards,
                 helicopters::spawn_helicopters,
+                rescue::spawn_rescue,
                 townsfolk::spawn_townsfolk,
             ),
         )
@@ -193,6 +197,7 @@ impl Plugin for WorldPlugin {
                 plants::sway_full_plants,
                 weather::light_the_sky,
                 places::survey_around_stalker,
+                rescue::offer_rescue,
                 ground_fog::update_ground_fog,
                 ground_fog::follow_terrain_fog,
                 ground_fog::update_distance_fog,
@@ -236,7 +241,12 @@ impl Plugin for WorldPlugin {
                     wildlife::fell_downed,
                 ),
                 wildlife::pose_wildlife,
-                (helicopters::fly_helicopters, helicopters::spin_rotors).chain(),
+                (
+                    helicopters::fly_helicopters,
+                    rescue::run_rescue,
+                    helicopters::spin_rotors,
+                )
+                    .chain(),
             )
                 .chain()
                 .before(TransformSystems::Propagate)

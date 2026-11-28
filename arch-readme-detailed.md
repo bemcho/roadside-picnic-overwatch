@@ -1774,8 +1774,8 @@ and `TrackLinkL/R`. A re-export that renames a node silently freezes it.
 ```mermaid
 flowchart LR
     C["advance_clock"] --> W["blow_wind"] --> PL["bend_plants and canopy motion"]
-    PL --> L["light_the_sky"] --> SV["survey_around_stalker"]
-    SV --> GF["update_ground_fog"] --> TF["follow_terrain_fog"] --> DF["update_distance_fog"] --> CU["update_cutaway"]
+    PL --> L["light_the_sky"] --> SV["survey_around_stalker"] --> OR["offer_rescue"]
+    OR --> GF["update_ground_fog"] --> TF["follow_terrain_fog"] --> DF["update_distance_fog"] --> CU["update_cutaway"]
 ```
 
 `update_ground_fog` must follow `light_the_sky`: it reads the exposure the sky
@@ -1883,7 +1883,7 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 
 | Group | Schedule, gate | Order |
 |---|---|---|
-| `(launch_machines, move_wildlife, move_mutants, march_machines, fell_downed)` -> `pose_wildlife` -> `(fly_helicopters -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs:224-240`); `launch_machines` waits for `SavedProgress` to be gone |
+| `(launch_machines, move_wildlife, move_mutants, march_machines, fell_downed)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs:232-254`); `launch_machines` waits for `SavedProgress` to be gone |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
 | `patrol_guards -> animate_guards`; townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running | chains as listed (`world/mod.rs:247-264`) |
 
@@ -2013,7 +2013,26 @@ flowchart LR
   painted material; `follow_near_animators` animates only the near ones.
 - **Helicopters** (`world/helicopters.rs`): `Landed -> SpinUp (8 s) -> Climb ->
   Cruise -> Descend -> SpinDown -> Landed (120 s)`, two of them staggered by 20
-  and 110 s, with a look-ahead altitude so they clear the ridges.
+  and 110 s, with a look-ahead altitude so they clear the ridges. Each keeps
+  its own cruise altitude and destination (`dest`, the pad unless sent).
+- **Rescue helicopter** (`world/rescue.rs`): the same flight model built
+  `Helicopter::on_call` (no survey route, it waits on its pad forever) and sent
+  with `fly_to(dest)`: a destination off its pad ends the `Descend` in `Hover`
+  instead of `SpinDown`, and `fly_to` from `Hover` climbs again (never down:
+  `Climb` keeps a hover that is already higher). `offer_rescue` (Update, after
+  `survey_around_stalker`) rebuilds `RescueMenu` every frame from the stalker
+  (on foot, near the pad, `Has<Trespasser>`) and the `Recoverable` things in
+  the Zone, and starts a `Mission` on 1-9 or H. `run_rescue` runs between
+  `fly_helicopters` and `spin_rotors`, so the load and the cable follow the
+  helicopter's pose of the same frame: `Outbound -> Lowering -> Lifting ->
+  Carrying -> SettingDown -> Reeling -> Returning` for a car, `Outbound ->
+  Lowering -> Lifting -> Returning` for the stalker. At the lift it inserts
+  `Slung`, which `move_player`, `issue_move_order`, `interact_vehicle`,
+  `drive_vehicle` and the guns' stalker query filter out, so nothing else
+  writes the load's transform; it is removed at the set-down. A `Respawn`, the
+  load being driven before the lift, or the stalker leaving the Zone ends the
+  mission and sends it home. The cable is one unit cylinder scaled to the paid
+  out length under the hook.
 
 ### 9.6 Pitfalls
 
@@ -2025,6 +2044,10 @@ flowchart LR
   which is invisible at that range but shows if the draw distance grows.
 - `GunSound` is registered twice (audio and turrets); `add_message` ignores the
   second, so it is harmless.
+- A new system that moves the stalker or a vehicle must skip one the rescue
+  helicopter holds (`Without<Slung>`), or it fights `run_rescue` over the
+  transform; a new kind of thing it may fetch needs `Recoverable` and a
+  `Describe` (its menu line is the tooltip's title).
 
 ## 10. Audio, UI, the Zone loop and messages
 
@@ -2107,7 +2130,7 @@ frame; the precalculate-once inventory lists it as not baked yet.
 | `toggle_map` -> `update_map` -> `fly_map_birds` | Update, Running | Map marker and fog texture |
 | `update_hud_stats`, `update_hud_weather` | Update, Running | Zone counters, clock and weather line |
 | `update_fps`, `update_hud_position` | Update, InGame (also paused) | Upper-right FPS and X/Y/Z |
-| `update_vehicle_prompt`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, tooltip panel, ring vertices |
+| `update_vehicle_prompt`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, tooltip panel, ring vertices |
 | `spawn_pause_menu` / `despawn_pause_menu` | OnEnter/OnExit(Paused) | Pause overlay |
 
 Every displayed string lives in `ui/text.rs`: "Kept in one place so they can

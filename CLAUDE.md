@@ -41,6 +41,10 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **Ctrl** (hold) — crawl prone
 - **E** — enter or exit the armored vehicle, or the Institute carrier while it stands
   still; **W/S** to accelerate/reverse, **A/D** to steer, **Space** to brake
+- **1–9** — by the rescue helicopter on its pad east of the hangar: send it to
+  extract that item (for now the armored car) from the Zone
+- **H** — out in the Zone on Institute business (not through the crawl hole):
+  call the rescue helicopter to winch you up and fly you home
 - **Mouse wheel** — zoom from over the shoulder out to the whole map; pitch steepens with zoom
 - **Right mouse drag** — rotate the camera
 - **Arrow keys / middle drag / screen edges** — roam the camera freely
@@ -88,7 +92,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Quarry ramp (haul road, `Surface::Ramp`, collision off the cut, scan cut, `tools/plan_quarry_ramp.py`); Golden Sphere's crater road (on through the Quarry rim) | `world/{quarry_ramp,ramp_cut}.rs`, `world/{roads,terrain,sites}.rs`, `shaders/ramp_cut.wesl`, `tools/trace_crater_backdrop.py`, generated `world/pillars/{quarry_ramp,golden_crater_ramp,golden_crater_backdrop}.rs` |
 | Golden Sphere (hover, pool, ferrofluid, reflections and UHD scan per GPU tier) | `world/golden_sphere.rs`, `world/golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `shaders/{ferrofluid,golden_sphere}.wesl`, `tools/smooth_golden_sphere.py` |
 | New Harmont; Railway; Marsh props; Rocks | `world/{town,railway,marsh,rocks}.rs` |
-| Guards; UN patrol; Harmont traffic; Institute carrier; Institute helicopters | `world/{guards,helicopters}.rs`, `player/vehicle/{patrol,traffic,carrier,carrier_track,track_loop}.rs` |
+| Guards; UN patrol; Harmont traffic; Institute carrier; Institute helicopters; Rescue helicopter (helipad, extraction) | `world/{guards,helicopters,rescue}.rs`, `tools/bake_helipad.py`, `player/vehicle/{patrol,traffic,carrier,carrier_track,track_loop}.rs` |
 | Townsfolk (New Harmont pedestrians, scientists at the Institute) | `world/townsfolk.rs` |
 | Wildlife; Mutants (and the Zone's machines) | `world/wildlife.rs`, `wildlife/{rig,mutants,machines}.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |

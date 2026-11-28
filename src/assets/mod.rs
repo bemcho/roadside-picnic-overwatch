@@ -102,6 +102,12 @@ pub const TRAFFIC_EMERGENCY_ATLAS: &str =
 pub const INSTITUTE_CARRIER: &str = "models/vehicles/medium/institute_carrier.glb";
 pub const INSTITUTE_HELICOPTER: &str = "models/vehicles/medium/institute_helicopter.glb";
 pub const MILITARY_HELICOPTER: &str = "models/vehicles/medium/military_helicopter.glb";
+/// The yard's rescue helicopter (`world/rescue.rs`), split the same way, and
+/// its pad's steel plates and markings (`tools/bake_helipad.py`).
+pub const RESCUE_HELICOPTER: &str = "models/vehicles/medium/rescue_helicopter.glb";
+pub const HELIPAD_ALBEDO: &str = "textures/helipad/pad_albedo.png";
+pub const HELIPAD_NORMAL: &str = "textures/helipad/pad_normal.png";
+pub const HELIPAD_SURFACE: &str = "textures/helipad/pad_surface.png";
 /// The Perimeter guns (`world/turrets.rs`): a static `Base`, a `Head` yawing
 /// about +Y with the `Barrels` (spinning about +Z) and an empty `Muzzle`
 /// (`tools/split_moving_parts.py`). The `_FAR` tiers show beyond 150 m.
@@ -289,6 +295,7 @@ pub(crate) fn preload_game_assets(server: Res<AssetServer>, mut assets: ResMut<P
         TERRAIN_OLD_ROAD_ALBEDO,
         TERRAIN_ROCK_ALBEDO,
         HANGAR_FLOOR_ALBEDO,
+        HELIPAD_ALBEDO,
     ];
     let data_maps = [
         TERRAIN_GRASS_NORMAL,
@@ -304,6 +311,8 @@ pub(crate) fn preload_game_assets(server: Res<AssetServer>, mut assets: ResMut<P
         TERRAIN_ROCK_SURFACE,
         HANGAR_FLOOR_NORMAL,
         HANGAR_FLOOR_SURFACE,
+        HELIPAD_NORMAL,
+        HELIPAD_SURFACE,
     ];
     assets.0.extend(scenes.map(|path| {
         server
@@ -330,6 +339,7 @@ pub(crate) fn preload_game_assets(server: Res<AssetServer>, mut assets: ResMut<P
         INSTITUTE_CARRIER,
         INSTITUTE_HELICOPTER,
         MILITARY_HELICOPTER,
+        RESCUE_HELICOPTER,
         GATLING_TURRET,
         NAVAL_TURRET,
         GATLING_TURRET_FAR,

@@ -37,6 +37,7 @@ use super::terrain::{BASE, Terrain};
 use super::{WorldRoot, range_scene_meshes};
 
 pub(crate) use fire::GunSound;
+pub(crate) use scan::Trespasser;
 
 /// How far the guarded stretch reaches past the hangar and past the Institute: 50 map tiles.
 pub(super) const REACH_PAST: f32 = 50.0 * METERS_PER_PIXEL;

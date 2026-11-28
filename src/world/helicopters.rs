@@ -4,7 +4,8 @@
 //! and forth across it west of the Perimeter, a different stretch each sortie.
 //! It flies home, hovers over its pad, sets down and spins down. Rotors are
 //! separate nodes (`tools/split_moving_parts.py`); the airframe banks into turns
-//! and dips its nose with speed.
+//! and dips its nose with speed. The yard's rescue helicopter (`rescue.rs`)
+//! flies the same way, on call: out to a hover over one spot and home.
 
 use std::f32::consts::{PI, TAU};
 
@@ -61,20 +62,28 @@ const MAX_BANK: f32 = 0.35;
 const MAX_PITCH: f32 = 0.12;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Phase {
+pub(super) enum Phase {
     Landed,
     SpinUp,
     Climb,
     Cruise,
     Descend,
+    /// Holding over a spot away from its pad until sent on.
+    Hover,
     SpinDown,
 }
 
 #[derive(Component)]
 pub(super) struct Helicopter {
     pad: Vec3,
+    /// Where this flight ends: the pad, or a spot to hover over.
+    dest: Vec3,
+    /// Whether it flies survey sorties on its own, or waits on its pad to be sent.
+    surveys: bool,
+    /// Its cruising altitude, in world meters.
+    cruise: f32,
     phase: Phase,
-    at: Vec3,
+    pub(super) at: Vec3,
     /// Heading as a yaw about +Y (0 faces +Z), and how fast it is turning.
     yaw: f32,
     turning: f32,
@@ -91,9 +100,12 @@ pub(super) struct Helicopter {
 }
 
 impl Helicopter {
-    fn new(pad: Vec3, seed: u32, wait: f32) -> Self {
+    fn new(pad: Vec3, seed: u32, wait: f32, cruise: f32) -> Self {
         Self {
             pad,
+            dest: pad,
+            surveys: true,
+            cruise,
             phase: Phase::Landed,
             at: pad,
             yaw: -PI / 2.0,
@@ -109,8 +121,38 @@ impl Helicopter {
         }
     }
 
-    /// Advances it by `dt` seconds at `cruise` altitude over `ground`.
-    fn advance(&mut self, dt: f32, cruise: f32, ground: impl Fn(Vec2) -> f32) {
+    /// One that waits on its pad until sent somewhere, cruising at `cruise`.
+    pub(super) fn on_call(pad: Vec3, yaw: f32, cruise: f32) -> Self {
+        Self {
+            surveys: false,
+            yaw,
+            ..Self::new(pad, 0, f32::INFINITY, cruise)
+        }
+    }
+
+    /// Sends it home to land on its pad.
+    pub(super) fn fly_home(&mut self) {
+        self.fly_to(self.pad);
+    }
+
+    pub(super) fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    /// Sends it to hover at `dest` (or home, when that is its pad): it lifts
+    /// off or climbs away from a hover, or turns there in flight.
+    pub(super) fn fly_to(&mut self, dest: Vec3) {
+        self.dest = dest;
+        match self.phase {
+            Phase::Landed | Phase::SpinDown => self.phase = Phase::SpinUp,
+            Phase::Hover | Phase::Descend => self.phase = Phase::Climb,
+            Phase::SpinUp | Phase::Climb | Phase::Cruise => {}
+        }
+    }
+
+    /// Advances it by `dt` seconds over `ground`.
+    fn advance(&mut self, dt: f32, ground: impl Fn(Vec2) -> f32) {
+        let cruise = self.cruise;
         match self.phase {
             Phase::Landed => {
                 self.wait -= dt;
@@ -121,14 +163,19 @@ impl Helicopter {
             Phase::SpinUp => {
                 self.rotor = (self.rotor + dt / SPIN_UP).min(1.0);
                 if self.rotor >= 1.0 {
-                    self.route = sortie(self.pad.xz(), self.sortie, self.seed);
-                    self.sortie += 1;
+                    self.route = if self.surveys {
+                        self.sortie += 1;
+                        sortie(self.pad.xz(), self.sortie - 1, self.seed)
+                    } else {
+                        Vec::new()
+                    };
                     self.next = 0;
                     self.phase = Phase::Climb;
                 }
             }
             Phase::Climb => {
-                self.at.y = (self.at.y + CLIMB * dt).min(cruise);
+                // Never down: a hover over high ground may already be above it.
+                self.at.y = (self.at.y + CLIMB * dt).min(cruise.max(self.at.y));
                 self.steer(dt, 0.0);
                 if self.at.y >= cruise {
                     self.phase = Phase::Cruise;
@@ -136,17 +183,23 @@ impl Helicopter {
             }
             Phase::Cruise => self.cruise(dt, cruise, ground),
             Phase::Descend => {
-                let left = self.at.y - self.pad.y;
-                let rate = DESCENT.min(0.3 + left * 0.5);
-                self.at.y = (self.at.y - rate * dt).max(self.pad.y);
-                if self.at.y <= self.pad.y {
-                    self.phase = Phase::SpinDown;
+                let left = self.at.y - self.dest.y;
+                let rate = DESCENT.min(0.3 + left.abs() * 0.5);
+                self.at.y -= left.clamp(-rate * dt, rate * dt);
+                if (self.at.y - self.dest.y).abs() < 1e-3 {
+                    self.at.y = self.dest.y;
+                    self.phase = if self.dest == self.pad {
+                        Phase::SpinDown
+                    } else {
+                        Phase::Hover
+                    };
                 }
             }
+            Phase::Hover => {}
             Phase::SpinDown => {
                 self.rotor = (self.rotor - dt / SPIN_UP).max(0.0);
                 if self.rotor <= 0.0 {
-                    self.wait = LANDED;
+                    self.wait = if self.surveys { LANDED } else { f32::INFINITY };
                     self.phase = Phase::Landed;
                 }
             }
@@ -155,11 +208,11 @@ impl Helicopter {
     }
 
     /// Flies the route at `cruise`, never lower than `CLEARANCE` over the
-    /// ground, and ends over its pad.
+    /// ground, and ends over its destination.
     fn cruise(&mut self, dt: f32, cruise: f32, ground: impl Fn(Vec2) -> f32) {
         let home = self.next >= self.route.len();
         let target = if home {
-            self.pad.xz()
+            self.dest.xz()
         } else {
             self.route[self.next]
         };
@@ -180,8 +233,8 @@ impl Helicopter {
             let step = (self.speed * dt).min(distance);
             self.at += (to.normalize_or_zero() * step).extend(0.0).xzy();
             if distance < 0.05 {
-                self.at.x = self.pad.x;
-                self.at.z = self.pad.z;
+                self.at.x = self.dest.x;
+                self.at.z = self.dest.z;
                 self.speed = 0.0;
                 self.phase = Phase::Descend;
             }
@@ -195,10 +248,10 @@ impl Helicopter {
         self.at.y += (height - self.at.y).clamp(-CLIMB * dt, CLIMB * dt);
     }
 
-    /// Turns toward the next waypoint (or the pad) and eases its speed toward
-    /// `limit`, slower while it is turning hard.
+    /// Turns toward the next waypoint (or its destination) and eases its speed
+    /// toward `limit`, slower while it is turning hard.
     fn steer(&mut self, dt: f32, limit: f32) {
-        let target = self.route.get(self.next).copied().unwrap_or(self.pad.xz());
+        let target = self.route.get(self.next).copied().unwrap_or(self.dest.xz());
         let to = target - self.at.xz();
         let error = if to.length_squared() > 1.0 {
             self.facing().angle_to(to.normalize())
@@ -218,7 +271,7 @@ impl Helicopter {
     }
 
     /// Its pose: banked into turns, nose dipped with speed.
-    fn pose(&self) -> Quat {
+    pub(super) fn pose(&self) -> Quat {
         let bank = -MAX_BANK * (self.turning / TURN_RATE).clamp(-1.0, 1.0);
         let pitch = MAX_PITCH * self.speed / CRUISE;
         Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(pitch) * Quat::from_rotation_z(bank)
@@ -261,8 +314,9 @@ pub(super) struct Rotor {
 }
 
 pub(super) fn spawn_helicopters(mut commands: Commands, server: Res<AssetServer>) {
+    let cruise = institute_top() + ABOVE_ROOF;
     for (i, (pad, (model, scale))) in institute_helipads().into_iter().zip(MODELS).enumerate() {
-        let helicopter = Helicopter::new(pad, 0x4e11 + i as u32, FIRST_WAIT[i]);
+        let helicopter = Helicopter::new(pad, 0x4e11 + i as u32, FIRST_WAIT[i], cruise);
         commands
             .spawn((
                 Name::new("Institute helicopter"),
@@ -282,7 +336,7 @@ pub(super) fn spawn_helicopters(mut commands: Commands, server: Res<AssetServer>
     }
 }
 
-fn attach_rotors(
+pub(super) fn attach_rotors(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
     children: Query<&Children>,
@@ -311,10 +365,8 @@ pub(super) fn fly_helicopters(
     mut helicopters: Query<(&mut Helicopter, &mut Transform), Without<Rotor>>,
 ) {
     let dt = time.delta_secs();
-    // The cruise height depends only on the Institute's fixed pose.
-    let cruise = institute_top() + ABOVE_ROOF;
     for (mut helicopter, mut transform) in &mut helicopters {
-        helicopter.advance(dt, cruise, |at| terrain.mesh_height_at(at));
+        helicopter.advance(dt, |at| terrain.mesh_height_at(at));
         transform.translation = helicopter.at;
         transform.rotation = helicopter.pose();
     }
@@ -364,11 +416,11 @@ mod tests {
     fn a_helicopter_lifts_off_surveys_the_zone_and_lands_on_its_pad() {
         let pad = Vec3::new(850.0, 30.0, 510.0);
         let cruise = 52.0;
-        let mut helicopter = Helicopter::new(pad, 3, 5.0);
+        let mut helicopter = Helicopter::new(pad, 3, 5.0, cruise);
         let (mut highest, mut over_zone, mut seconds) = (0.0_f32, false, 0.0);
         let dt = 0.05;
         while seconds < 30.0 || helicopter.phase != Phase::Landed {
-            helicopter.advance(dt, cruise, |_| 0.0);
+            helicopter.advance(dt, |_| 0.0);
             highest = highest.max(helicopter.at.y);
             over_zone |= in_zone(helicopter.at.xz());
             seconds += dt;
@@ -388,10 +440,10 @@ mod tests {
     #[test]
     fn it_keeps_clear_of_high_ground() {
         let pad = Vec3::new(850.0, 30.0, 510.0);
-        let mut helicopter = Helicopter::new(pad, 3, 0.0);
+        let mut helicopter = Helicopter::new(pad, 3, 0.0, 52.0);
         let hill = |at: Vec2| if at.x < 600.0 { 60.0 } else { 0.0 };
         for _ in 0..(400.0 / 0.05) as usize {
-            helicopter.advance(0.05, 52.0, hill);
+            helicopter.advance(0.05, hill);
             if helicopter.at.x < 560.0 && helicopter.phase == Phase::Cruise {
                 assert!(
                     helicopter.at.y > 60.0 + CLEARANCE - 5.0,
