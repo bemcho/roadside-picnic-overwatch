@@ -20,7 +20,7 @@ use crate::player::{
 };
 use crate::save::ProgressSaved;
 use crate::states::{AppState, InGamePhase};
-use crate::world::{ArtifactDisplay, Sky, Weather, WorldClock};
+use crate::world::{ArtifactDisplay, Errand, RescueMenu, Sky, Weather, WorldClock};
 use crate::zone::ZoneRun;
 
 const ARTIFACT_READ_RANGE: f32 = 3.2;
@@ -48,6 +48,10 @@ struct HudWeather;
 
 #[derive(Component)]
 struct VehiclePrompt;
+
+/// The rescue helicopter's menu, call hint or errand, over the vehicle prompt.
+#[derive(Component)]
+struct RescuePanel;
 
 #[derive(Component)]
 struct HudControls;
@@ -107,6 +111,7 @@ impl Plugin for UiPlugin {
             PostUpdate,
             (
                 update_vehicle_prompt,
+                update_rescue_panel,
                 update_artifact_readout,
                 update_free_camera_banner,
                 show_saved_notice,
@@ -304,6 +309,27 @@ fn spawn_hud(mut commands: Commands) {
             },
         ));
 
+        hud.spawn((
+            RescuePanel,
+            Text::default(),
+            TextFont {
+                font_size: FontSize::Px(20.0),
+                ..default()
+            },
+            TextColor(Color::srgb(0.97, 0.9, 0.66)),
+            TextShadow {
+                offset: Vec2::splat(1.0),
+                ..default()
+            },
+            TextLayout::justify(Justify::Center),
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                bottom: Val::Percent(19.0),
+                ..default()
+            },
+        ));
+
         tooltip::spawn_tooltip(hud);
 
         hud.spawn((
@@ -418,6 +444,55 @@ fn update_hud_position(
     let line = text::hud_position(player.translation.to_array());
     if position.0 != line {
         position.0 = line;
+    }
+}
+
+/// The rescue helicopter's lines: its errand while away, its menu by its pad,
+/// else the call hint out in the Zone on Institute business.
+fn rescue_lines(menu: &RescueMenu) -> String {
+    if let Some(errand) = menu.errand {
+        return match errand {
+            Errand::FlyingOut => text::RESCUE_FLYING_OUT,
+            Errand::Winching => text::RESCUE_WINCHING,
+            Errand::FlyingHome => text::RESCUE_FLYING_HOME,
+            Errand::SettingDown => text::RESCUE_SETTING_DOWN,
+        }
+        .to_owned();
+    }
+    if menu.open {
+        let mut lines = vec![text::RESCUE_MENU_TITLE.to_owned()];
+        if menu.options.is_empty() {
+            lines.push(text::RESCUE_NOTHING.to_owned());
+        }
+        lines.extend(
+            menu.options
+                .iter()
+                .enumerate()
+                .map(|(i, &(_, place))| text::rescue_option(i + 1, tooltip::title(place))),
+        );
+        return lines.join("\n");
+    }
+    if menu.can_call {
+        return text::RESCUE_CALL.to_owned();
+    }
+    String::new()
+}
+
+fn update_rescue_panel(
+    phase: Res<State<InGamePhase>>,
+    menu: Res<RescueMenu>,
+    mut panels: Query<&mut Text, With<RescuePanel>>,
+) {
+    let Ok(mut panel) = panels.single_mut() else {
+        return;
+    };
+    let lines = if *phase.get() == InGamePhase::Paused {
+        String::new()
+    } else {
+        rescue_lines(&menu)
+    };
+    if panel.0 != lines {
+        panel.0 = lines;
     }
 }
 

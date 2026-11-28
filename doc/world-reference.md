@@ -1066,6 +1066,44 @@ the stalker stands still.
   +X (`tools/split_moving_parts.py`); both are slimmed with
   `tools/slim_dense_model.py` (the Institute's from 2M to 295k triangles, maps
   capped at 2048 px) and finished with `tools/compress_glb_textures.py`.
+- **Rescue helicopter** (`src/world/rescue.rs`): the hangar's own heavy
+  lifter stands on a helipad in the yard, east of the hangar: a 26 m square of
+  steel plates centred at `BASE + (35, 18)` (`PAD`), between the hangar's east
+  wall and the yard's, clear of the driveway to the gate and of the row of
+  parked machines. The slab's top lies 3 cm over the highest ground under it
+  and its bottom under the lowest, so no edge shows a gap; it is metal
+  underfoot (`Terrain::footing_at`) and its own tooltip (`Place::Helipad`).
+  Its maps, `textures/helipad/pad_{albedo,normal,surface}.png`, are the
+  hangar floor's plates tiled 8 by 8 into 1024 px with worn paint baked on (a
+  white border, a yellow touchdown ring and a white H, matte, chipped by seeded
+  wear): `python3 tools/bake_helipad.py assets/textures/hangar
+  assets/textures/helipad`.
+  The helicopter (`RESCUE_HELICOPTER`, 22 m per model unit: a 19 m fuselage
+  under a 21 m rotor) faces north on the pad. It flies with the Institute
+  helicopters' model (`Helicopter::on_call`): no survey, it waits on its pad
+  until sent, cruises 45 m over the pad and stops in a `Hover` 22 m over the
+  ground at its destination. Standing within 16 m of it while it rests, on
+  foot, the stalker sees its menu (**Extract from the Zone**): what of theirs
+  is out in the Zone (`Recoverable` and `in_zone`; for now the armored car),
+  numbered for keys 1-9. Out in the Zone on Institute business (on foot, and
+  not a `Trespasser` who came in through the crawl hole), **H** calls it to
+  fly them out. Over a car it pays its winch cable out at 3 m/s from its belly
+  (a dark 5 cm cable) to the roof, lifts the car to hang 6 m under it, carries
+  it home and sets it down 28 m north of the pad (`drop_spot`), unlocked.
+  Over the stalker it lowers the cable to the ground until they stand within
+  8 m under it (walking off more than 60 m sends it after them), winches them
+  up and aboard (hidden, riding at the cabin) and sets them down off the pad's
+  south edge (`landing_spot`). While it holds something (`Slung`), the
+  stalker's own movement, orders, E and the car's driving leave it alone and
+  the guns do not see the stalker; the save keeps it where the helicopter
+  takes it. It turns back if the stalker drives the car off before it lifts,
+  takes the wheel or leaves the Zone while it comes for them, or dies (a
+  respawn lets them go). The HUD's line over the vehicle prompt shows the
+  menu, the call or the errand (flying out, winching, flying home, setting
+  down). Its collision is the Body's alone, `--cell 0.04` (116 pillars); the
+  model's split, slim and pillars recipe is in `tools/split_moving_parts.py`
+  (`--model rescue_heli`, 1.9M triangles slimmed to 322k, maps capped at
+  2048 px).
 - **Perimeter guns** (`src/world/turrets.rs`, `turrets/{scan,fire,beam}.rs`): twelve
   automatic guns stand on top of the Perimeter wall (`cordon::perimeter_top`,
   about 9 m up), alternating a gatling and a naval mount, evenly spread

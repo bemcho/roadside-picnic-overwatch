@@ -25,6 +25,19 @@ pub const HUD_DRIVER_MUTED: &str = "Click: drive | Shift+Click: waypoint | W/S: 
 /// Shown while the view roams away from the stalker.
 pub const HUD_FREE_CAMERA: &str = "FREE CAMERA - F or C: follow the stalker";
 pub const HUD_ENTER_VEHICLE: &str = "Press E to enter vehicle";
+/// The rescue helicopter's menu by its pad, and the call out in the Zone.
+pub const RESCUE_MENU_TITLE: &str = "EXTRACT FROM THE ZONE";
+pub const RESCUE_NOTHING: &str = "Nothing of ours is out in the Zone.";
+pub const RESCUE_CALL: &str = "H: call the rescue helicopter to fly you out";
+pub const RESCUE_FLYING_OUT: &str = "Rescue helicopter: flying out";
+pub const RESCUE_WINCHING: &str = "Rescue helicopter: winching";
+pub const RESCUE_FLYING_HOME: &str = "Rescue helicopter: flying home";
+pub const RESCUE_SETTING_DOWN: &str = "Rescue helicopter: setting down";
+
+/// One numbered line of the rescue helicopter's menu.
+pub fn rescue_option(number: usize, title: &str) -> String {
+    format!("{number}  {title}")
+}
 pub const HUD_EXIT_VEHICLE: &str = "Press E to exit vehicle";
 
 /// A described thing: its name and a line or two about it.
@@ -282,6 +295,14 @@ pub const CARRIER: Entry = Entry {
 pub const HELICOPTER: Entry = Entry {
     title: "Institute helicopter",
     description: "An Institute helicopter on survey, flying back and forth over the Zone from the Institute's roof. The pilots keep high: nobody wants to learn what hangs in the air down there.",
+};
+pub const RESCUE_HELICOPTER: Entry = Entry {
+    title: "Rescue helicopter",
+    description: "The hangar's own heavy lifter. Stand by it to send it for anything of ours stuck in the Zone; out there on Institute business, press H and it comes for you.",
+};
+pub const HELIPAD: Entry = Entry {
+    title: "Helipad",
+    description: "Steel plates laid east of the hangar for the rescue helicopter. What it brings back on the cable is set down just north of it.",
 };
 pub const SWEEPER: Entry = Entry {
     title: "Street sweeper",

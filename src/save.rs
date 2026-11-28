@@ -13,7 +13,7 @@ use crate::launch::LaunchOptions;
 use crate::player::Player;
 use crate::player::vehicle::{Carrier, Driving, Seat, Vehicle};
 use crate::states::AppState;
-use crate::world::{Explored, Terrain, WorldClock};
+use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot};
 
 const HEADER: &str = "roadside-picnic progress 1";
 const AUTOSAVE_SECONDS: f32 = 60.0;
@@ -200,19 +200,29 @@ fn save_due(
     due && pending.is_none()
 }
 
+/// The stalker as saved: at the wheel, or in the rescue helicopter's hands.
+type SavedStalker<'w, 's> =
+    Query<'w, 's, (&'static Transform, Option<&'static Driving>, Has<Slung>), With<Player>>;
+
 fn save_progress(
     terrain: Res<Terrain>,
     (explored, clock): (Option<Res<Explored>>, Option<Res<WorldClock>>),
-    stalkers: Query<(&Transform, Option<&Driving>), With<Player>>,
-    cars: Query<&Transform, (With<Vehicle>, Without<Player>)>,
+    stalkers: SavedStalker,
+    cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
     seats: Query<(&Transform, &Seat), Without<Player>>,
     carriers: Query<&Carrier>,
     mut saved: MessageWriter<ProgressSaved>,
 ) {
-    let (Some(explored), Some(clock), Ok((stalker, driving)), Ok(car)) =
+    let (Some(explored), Some(clock), Ok((stalker, driving, aboard)), Ok((car, slung))) =
         (explored, clock, stalkers.single(), cars.single())
     else {
         return;
+    };
+    // Whatever the rescue helicopter has in hand is saved where it brings it.
+    let car_at = if slung {
+        drop_spot(&terrain)
+    } else {
+        car.translation
     };
     // Saved at the wheel, the stalker comes back standing beside what they
     // drove.
@@ -224,13 +234,14 @@ fn save_progress(
                 .extend(terrain.height_at(beside.x, beside.z))
                 .xzy()
         }
+        None if aboard => landing_spot(&terrain),
         None => stalker.translation,
     };
     let forward = car.rotation * Vec3::Z;
     let progress = Progress {
         hours: clock.hours(),
         stalker,
-        car: car.translation,
+        car: car_at,
         car_yaw: forward.x.atan2(forward.z),
         carrier: carriers.single().ok().and_then(Carrier::left_at),
         surveyed: explored.cells().collect(),

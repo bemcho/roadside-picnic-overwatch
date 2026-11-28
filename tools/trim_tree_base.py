@@ -18,7 +18,9 @@ includes it for collision and for grounding the stand.
 Pass --split-columns after the output path to preserve gaps under roofs, and
 --cell <units> for a coarser column grid (default 0.03): a scattered prop such as
 a rock (tools/trim_tree_base.py -- rock.glb - 0 pillars/rock.rs --cell 0.2) needs
-a handful of pillars, not hundreds.
+a handful of pillars, not hundreds. --only <node> measures that one mesh node and
+drops the rest, e.g. a vehicle's Body without the rotors or wheels split off it
+(tools/split_moving_parts.py), which turn and must not block.
 """
 import bpy, bmesh, math, sys
 
@@ -27,12 +29,13 @@ OPTIONS = sys.argv[sys.argv.index('--') + 5:]
 SPLIT_COLUMNS = "--split-columns" in OPTIONS
 CUT = float(CUT)
 PILLAR_CELL = float(OPTIONS[OPTIONS.index("--cell") + 1]) if "--cell" in OPTIONS else 0.03
+ONLY = OPTIONS[OPTIONS.index("--only") + 1] if "--only" in OPTIONS else None
 # Columns whose geometry never rises above this (model units) are only litter.
 MIN_TOP = 0.025
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=SRC)
-meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH' and ONLY in (None, o.name)]
 mesh = meshes[0]
 if len(meshes) > 1:
     bpy.ops.object.select_all(action='DESELECT')

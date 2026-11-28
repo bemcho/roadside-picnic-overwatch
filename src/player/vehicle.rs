@@ -23,8 +23,8 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets;
 use crate::world::{
-    Collider, Crusher, Describe, Footing, InstitutePass, Pillar, Place, STEP_HEIGHT,
-    TERRAIN_HALF_SIZE, Terrain, Underfoot, Weight, push_out, support_height,
+    Collider, Crusher, Describe, Footing, InstitutePass, Pillar, Place, Recoverable, STEP_HEIGHT,
+    Slung, TERRAIN_HALF_SIZE, Terrain, Underfoot, Weight, push_out, support_height,
 };
 
 use super::{
@@ -205,7 +205,7 @@ impl Vehicle {
         (self.speed.abs() / scale).min(1.0)
     }
 
-    pub(super) fn park(&mut self) {
+    pub(crate) fn park(&mut self) {
         self.speed = 0.0;
         self.throttle = 0.0;
         self.steer = 0.0;
@@ -226,6 +226,8 @@ pub(crate) fn spawn_vehicle(
         CAR,
         // The stalkers' car runs on Institute papers: the gate's boom lifts for it.
         InstitutePass,
+        // Stuck in the Zone, the rescue helicopter fetches it home.
+        Recoverable,
         Describe {
             place: Place::Vehicle,
             radius: 2.4,
@@ -376,16 +378,20 @@ fn attach_wheels(
 
 /// Gets the stalker into the nearest open seat they can reach, or out of the
 /// one they drive, on E.
+/// The stalker on the rescue helicopter's cable or aboard it.
+type SlungStalker<'w, 's> = Query<'w, 's, (), (With<Player>, With<Slung>)>;
+
 pub(super) fn interact_vehicle(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     terrain: Res<Terrain>,
-    colliders: Solids,
+    (colliders, slung): (Solids, SlungStalker),
     mut seats: Query<(Entity, &Seat, &Transform, Option<&mut Vehicle>), Without<Player>>,
     mut players: Driver,
     mut cameras: Query<&mut OrbitCamera>,
 ) {
-    if !keys.just_pressed(KeyCode::KeyE) {
+    // Not on the rescue helicopter's cable or aboard it.
+    if !keys.just_pressed(KeyCode::KeyE) || !slung.is_empty() {
         return;
     }
     let Ok((player, mut feet, mut locomotion, mut visibility, driving)) = players.single_mut()
@@ -538,12 +544,21 @@ fn key_input(keys: &ButtonInput<KeyCode>) -> DriveInput {
     }
 }
 
+/// The vehicles that drive themselves: not one on the rescue helicopter's
+/// cable, which hangs where the helicopter takes it.
+type Driven<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static mut Vehicle, &'static mut Transform),
+    (Without<Player>, Without<Slung>),
+>;
+
 pub(crate) fn drive_vehicle(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     terrain: Res<Terrain>,
     colliders: Solids,
-    mut vehicles: Query<(Entity, &mut Vehicle, &mut Transform), Without<Player>>,
+    mut vehicles: Driven,
     mut players: Query<(&Driving, &mut Transform, &mut MoveOrder), With<Player>>,
     mut cameras: Query<&mut OrbitCamera>,
 ) {

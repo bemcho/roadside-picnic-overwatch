@@ -14,12 +14,14 @@ Output contracts (top-level nodes unless noted; spin axes are local):
                       belt's mid-line, travel -Z (the belts themselves are cut out of Hull and dropped);
                       --track-out writes each belt's loop, x, link count and the sprocket's and idler's roll
                       radius (the belt's wrap radius about their hubs) to carrier_track.rs
-  civil/military heli Body; Rotor (on the mast at hub height, spins Y); TailRotor (hub, axle X)
+  civil/military/rescue heli Body; Rotor (on the mast at hub height, spins Y); TailRotor (hub, axle X;
+                      the rescue heli's, on the fin's +Z side, axle Z)
   gatling/naval       Base; Head (yaw axis at the joint, yaws Y) with children
                       Barrels (barrel axis, spins Z, points +Z) and the empty Muzzle (tip centre)
 
 Rebuild. The full-quality (medium) models keep every triangle of the welded scan and its
-native textures, except the carrier, which slim_dense_model.py slims (see its sequence below):
+native textures, except the carrier and the rescue helicopter (1.9M triangles), which
+slim_dense_model.py slims (see its sequence below):
 no simplify setting tried (down to --error 0.0001) was indistinguishable up
 close, since the scans carry their fine detail (scratches, panel lines) in geometry. Only the
 far turret LODs (props/low, beyond ~150 m) are reduced: simplified as a whole, then split, so
@@ -40,6 +42,13 @@ tangent perpendicular to the vertex normal there, in place (`repair_tangents`).
   $B $T/heli_weld.glb assets/models/vehicles/medium/institute_helicopter.glb --model civil_heli
   $B $W/vehicles/uhd/military-helicopter.glb assets/models/vehicles/medium/military_helicopter.glb \
       --model military_heli
+  $G weld $W/vehicles/uhd/rescue-helicopter.glb $T/rescue_weld.glb
+  $B $T/rescue_weld.glb $T/rescue_split.glb --model rescue_heli
+  python3 tools/slim_dense_model.py $T/rescue_split.glb assets/models/vehicles/medium/rescue_helicopter.glb
+  # Its collision, from the Body alone (the rotors turn), before the textures are compressed:
+  blender -b --factory-startup --python-exit-code 1 --python tools/trim_tree_base.py -- \
+      assets/models/vehicles/medium/rescue_helicopter.glb - 0 src/world/pillars/rescue_helicopter.rs \
+      --cell 0.04 --only Body
 
   for m in gatling naval; do
       $G weld $W/props/uhd/$m-turret.glb $T/${m}_weld.glb
@@ -134,6 +143,10 @@ def any_of(*regions):
 
 def all_of(*regions):
     return lambda faces: np.logical_and.reduce([region(faces) for region in regions])
+
+
+def outside(region):
+    return lambda faces: ~region(faces)
 
 
 def flood(seed, barrier):
@@ -281,6 +294,8 @@ class Track:
 
 CIVIL_MAST = (-0.0105, 0.0, 0.0003)
 MILITARY_MAST = (-0.075, 0.0, -0.0007)
+RESCUE_MAST = (-0.0645, 0.0, -0.0045)  # the hub cap's middle
+RESCUE_TAIL_HUB = (0.441, 0.225, 0.05)  # the tail rotor sits on the fin's +Z side
 NAVAL_ELEVATION = math.degrees(math.atan(0.1512))
 NAVAL_AXIS = (0.0, math.sin(math.radians(NAVAL_ELEVATION)), math.cos(math.radians(NAVAL_ELEVATION)))
 NAVAL_MANTLET = (0.0, 0.3503 + 0.1512 * 0.2, 0.2)
@@ -338,6 +353,32 @@ MODELS = {
                 "name": "TailRotor",
                 "select": cylinder((0.4271, 0.1762, 0.0), Z, 0.037, (-0.0205, 0.0205)),  # inside the duct, off the fin skin
                 "pivot": (0.4271, 0.1762, 0.0),
+                "spin": Z,
+            },
+        ],
+    },
+    "rescue_heli": {
+        "root": "Body",
+        "turn_degrees": 90.0,  # nose -X to +Z
+        "center": (RESCUE_MAST[0], RESCUE_MAST[2]),
+        "parts": [
+            {
+                "name": "Rotor",
+                # Five drooping blades over a raised cowling: flood out from the hub cap, cut
+                # off at the mast below the hub and anywhere lower than the blades' tips.
+                "select": flood(
+                    cylinder(RESCUE_MAST, Y, 0.03, (0.27, INF)),
+                    any_of(cylinder(RESCUE_MAST, Y, 0.045, (-INF, 0.245)), box((-INF, -INF, -INF), (INF, 0.212, INF))),
+                ),
+                "pivot": (RESCUE_MAST[0], 0.262, RESCUE_MAST[2]),
+                "spin": Y,
+            },
+            {
+                "name": "TailRotor",
+                # The hub and blades only: a stabilizer stub also reaches into the disc, unjoined.
+                "select": flood(cylinder(RESCUE_TAIL_HUB, Z, 0.012, (-0.018, 0.022)),
+                                outside(cylinder(RESCUE_TAIL_HUB, Z, 0.08, (-0.018, 0.022)))),
+                "pivot": RESCUE_TAIL_HUB,
                 "spin": Z,
             },
         ],

@@ -31,7 +31,9 @@ transforms) and removes it, and `save_progress` runs in `Last` when
 `save_due` says so: on F5, every 60 s, or on an `AppExit` message. It writes
 a plain text file atomically (temporary file, then rename) and sends
 `ProgressSaved` for the HUD notice. A stalker saved at the wheel is restored
-on foot beside the car. The web build reads and writes nothing.
+on foot beside the car; what the rescue helicopter holds (`Slung`) is saved
+where it takes it (`rescue::drop_spot`, `rescue::landing_spot`). The web build
+reads and writes nothing.
 
 ## Bird's-eye runtime graph
 
@@ -127,7 +129,8 @@ flowchart LR
 | UN patrol | `src/player/vehicle/patrol.rs` | Four white armored cars lapping the Perimeter wall, flank plates, shared `CarWheel`/`in_the_way` |
 | Harmont traffic | `src/player/vehicle/traffic.rs` | Sweeper, sedans, ambulance, fire engine and panel van on `roads::traffic_routes`: right-hand lanes, U-turns, right of way, flashing roof beacons |
 | Institute carrier | `src/player/vehicle/carrier.rs` | Tracked carrier's expedition cycle (bay → Zone → pivot → home → back in), `InstitutePass`, counter-rolling track wheels (sprocket and idler at the belt's wrap radius from `carrier_track.rs`) and scanned track links (`CarrierLink`, `run_carrier_tracks`, loops in `carrier_track.rs`); patrols and traffic stop for it. The stalker can take it standing still (`Leg::Taken`, `steer_carrier`): tracked driving that fords 1.5 m, climbs 45° and rides over low rocks (`Footing`), its expedition over for the run; lamps lit out on an expedition or driven |
-| Institute helicopters | `src/world/helicopters.rs` | Two helicopters: rotor spin-up, climb from the Institute's roof pads, survey passes over the Zone, landing; `fly_helicopters` → `spin_rotors` in PostUpdate before propagation |
+| Institute helicopters | `src/world/helicopters.rs` | Two helicopters: rotor spin-up, climb from the Institute's roof pads, survey passes over the Zone, landing; `fly_helicopters` → `run_rescue` → `spin_rotors` in PostUpdate before propagation |
+| Rescue helicopter | `src/world/rescue.rs` | The yard's helipad and an on-call `Helicopter` (`on_call`, `fly_to`, `Hover`): `offer_rescue` (Update) fills `RescueMenu` for the HUD and dispatches on 1-9 or H; `run_rescue` works the winch, carries a `Slung` load (the `Recoverable` car or the stalker) and sets it down. `Slung` keeps the stalker's movement, orders, E, the car's driving and the guns off the load; `save.rs` saves it where it is taken |
 | Wildlife | `src/world/wildlife/` | Shared rigs, gaits, flyers, predator/mutant AI, spatial cues, the Perimeter herd, the machine waves, `Downed` creatures |
 | Perimeter guns | `src/world/turrets.rs`, `turrets/{scan,fire,beam}.rs` | `TurretPlugin`: twelve guns on the Perimeter wall, Lissajous green laser scan (`LaserMaterial`), beam-touch detection (60% in ground fog), `Trespasser` marking, lock/spin/burst fire, pooled tracers, `GunSound` |
 | Collision | `src/world/collision.rs`, `world/pillars/` | Static `Pillar` colliders, push-out, climbing, `Weight`/`Crusher`/`Unclimbable` |

@@ -290,8 +290,9 @@ impl Terrain {
     }
 
     /// What a foot lands on at `at`, from the layers the terrain shader paints
-    /// there: water, the road mask, paving, rock on steep ground, then the
-    /// vertex weights (wetness, exposed earth), else grass.
+    /// there: water, the road mask, the helipad's steel plates, paving, rock
+    /// on steep ground, then the vertex weights (wetness, exposed earth), else
+    /// grass.
     pub(crate) fn footing_at(&self, at: Vec2) -> Footing {
         let (x, z) = (at.x, at.y);
         if self.water_depth_at(x, z) > 0.03 {
@@ -299,6 +300,9 @@ impl Terrain {
         }
         if let Some(footing) = self.roads.sample(at).and_then(|road| road.footing()) {
             return footing;
+        }
+        if super::rescue::on_pad(at) {
+            return Footing::Metal;
         }
         if super::town::paved(at) || self.base_mask(x, z) > 0.5 {
             return Footing::Asphalt;

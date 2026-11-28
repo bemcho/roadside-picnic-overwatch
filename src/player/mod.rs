@@ -21,9 +21,9 @@ use bevy::render::render_resource::TextureUsages;
 use crate::assets::STALKER_MODEL;
 use crate::states::{AppState, InGamePhase};
 use crate::world::{
-    Body, CAMERA_FAR, Collider, Crusher, SPAWN, SPHERE_LAYER, StreamAnchor, TERRAIN_HALF_SIZE,
-    Terrain, Unclimbable, Weight, camera_distance_fog, camera_fog, climb_top, fence_out, push_out,
-    support_height,
+    Body, CAMERA_FAR, Collider, Crusher, SPAWN, SPHERE_LAYER, Slung, StreamAnchor,
+    TERRAIN_HALF_SIZE, Terrain, Unclimbable, Weight, camera_distance_fog, camera_fog, climb_top,
+    fence_out, push_out, support_height,
 };
 
 pub(crate) use animation::Gait;
@@ -36,10 +36,8 @@ use camera::{
     Ears, LOOK_HEIGHT, fit_view_to_zoom, follow_player, grab_cursor_while_orbiting, orbit_camera,
     pan_camera,
 };
-pub(crate) use orders::cast_to_ground;
-use orders::{
-    MoveOrder, Turning, issue_move_order, prepare_order_markers, replan_order, sync_order_markers,
-};
+pub(crate) use orders::{MoveOrder, cast_to_ground};
+use orders::{Turning, issue_move_order, prepare_order_markers, replan_order, sync_order_markers};
 use vehicle::{
     Driver, Driving, Patrol, Vehicle, drive_carrier, drive_patrol, drive_traffic, drive_vehicle,
     flash_beacons, interact_vehicle, pose_wheels, run_carrier_tracks, spawn_carrier, spawn_patrol,
@@ -130,6 +128,16 @@ pub struct Locomotion {
     pub vertical_speed: f32,
     pub grounded: bool,
     pub gait: Gait,
+}
+
+impl Locomotion {
+    /// Standing at rest: as the stalker is once winched up or set down.
+    pub(crate) fn stand_still(&mut self) {
+        *self = Self {
+            grounded: true,
+            ..default()
+        };
+    }
 }
 
 /// Sends the stalker back to base, as after dying in the Zone.
@@ -316,6 +324,19 @@ fn respawn_player(
     }
 }
 
+/// The stalker on their own feet: not at a wheel or in the rescue helicopter's hands.
+type Walker<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Player,
+        &'static mut Locomotion,
+        &'static mut Transform,
+        &'static mut MoveOrder,
+    ),
+    (Without<Driving>, Without<Slung>),
+>;
+
 /// WASD movement relative to where the camera looks, Shift to run, Space to
 /// jump, Ctrl to crawl; without WASD input the stalker follows its
 /// point-and-click [`MoveOrder`]. The stalker turns to face the direction of
@@ -328,10 +349,7 @@ fn move_player(
     terrain: Res<Terrain>,
     colliders: Solids,
     cameras: Query<&OrbitCamera>,
-    mut players: Query<
-        (&Player, &mut Locomotion, &mut Transform, &mut MoveOrder),
-        Without<Driving>,
-    >,
+    mut players: Walker,
 ) {
     let Ok((player, mut locomotion, mut transform, mut order)) = players.single_mut() else {
         return;
