@@ -1318,6 +1318,20 @@ the stalker stands still.
   synthesized gatling or naval burst at the muzzle (`audio/guns.rs`), full
   within 90 m and fading out by 650 m. N mutes both positional and non-positional audio.
   Playback follows the system's default audio output.
+  *Footsteps* (`audio/footsteps.rs`) sound the ground underfoot: weeds, earth,
+  mud, gravel (crushed stone), asphalt, rock, stepping stones and metal, each
+  synthesized for walking, running and crawling (24 clips); a landing plays
+  the surface's running step. `world/footing.rs` decides it when a step lands.
+  Standing more than 8 cm above the rendered ground, the stalker is on a solid:
+  its `Underfoot` tag (vehicles, wagons and wrecks are metal, boulders and the
+  roadside rocks rock, the marsh's rocks stepping stones and its mud mounds
+  mud), or concrete (the asphalt step) for an untagged one such as a building.
+  Otherwise `Terrain::footing_at` reads the layers the terrain shader paints:
+  water over 3 cm deep is mud; a road's bed is asphalt (its tar), gravel (the
+  railway's ballast) or earth (dirt roads, ramps and shoulders); the plaza and
+  the hangar yard are concrete; ground steeper than halfway into the shader's
+  rock blend (1 - normal.y > 0.36) is rock; then wetness over 0.5 is mud, the
+  quarry floor gravel, exposed earth over 0.5 earth, and the rest weeds.
 - **Stalker model** (`STALKER_MODEL`: `assets/models/soldier/uhd/soldier_rigged.glb`)
   is the UHD Tripo soldier scan (~2M triangles, 4K normal-mapped PBR) rigged in
   headless Blender by `tools/rig_stalker.py` (its docstring has the soldier command).

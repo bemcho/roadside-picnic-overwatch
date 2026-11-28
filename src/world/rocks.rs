@@ -16,6 +16,7 @@ use crate::assets::{self, PreloadedAssets};
 
 use super::collision::{Collider, Pillar};
 use super::cordon::reserve_scenery;
+use super::footing::{Footing, Underfoot};
 use super::roads::{self, SHOULDER};
 use super::terrain::{HALF_SIZE, Terrain, lattice_hash, lerp, smoothstep};
 use super::{WorldRoot, canopy, detail_range, sites};
@@ -273,6 +274,7 @@ pub(super) fn spawn_rocks(
             placed.pose,
             near,
             Collider(KIT[placed.rock].pillars),
+            Underfoot(Footing::Rock),
             ChildOf(root),
         ));
         commands.spawn((simple.clone(), placed.pose, far, ChildOf(root)));

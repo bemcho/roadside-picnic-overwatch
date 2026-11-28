@@ -12,7 +12,8 @@ use bevy::prelude::*;
 
 use crate::assets;
 use crate::world::{
-    Collider, Describe, Pedestrian, Pillar, Place, Terrain, Unclimbable, traffic_routes,
+    Collider, Describe, Footing, Pedestrian, Pillar, Place, Terrain, Unclimbable, Underfoot,
+    traffic_routes,
 };
 
 use super::super::Player;
@@ -314,6 +315,7 @@ pub(crate) fn spawn_traffic(
                     roll: 0.0,
                 },
                 Collider(model.collider),
+                Underfoot(Footing::Metal),
                 Describe {
                     place: model.place,
                     radius: 0.5 * model.scale,

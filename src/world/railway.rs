@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use crate::assets::{self, PreloadedAssets};
 
 use super::collision::{Collider, Pillar, STEP_HEIGHT};
+use super::footing::{Footing, Underfoot};
 use super::map::RAILWAY;
 use super::terrain::{Terrain, lattice_hash};
 use super::{WorldRoot, detail_range};
@@ -266,7 +267,10 @@ pub(super) fn spawn_railway(
             .checked_sub(WRECKAGE_INDEX)
             .and_then(|wreck| WRECK_PILLARS[wreck].as_ref());
         if let Some(pillar) = pillar {
-            piece.insert(Collider(std::slice::from_ref(pillar)));
+            piece.insert((
+                Collider(std::slice::from_ref(pillar)),
+                Underfoot(Footing::Metal),
+            ));
         }
     }
 }

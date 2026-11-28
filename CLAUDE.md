@@ -94,7 +94,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle | `player/vehicle.rs` |
 | Collision, crushing, climbing | `world/{collision,crush}.rs` |
-| Audio | `audio/` |
+| Audio (footsteps by ground: `Footing`, `Underfoot`) | `audio/`, `world/footing.rs` |
 | Stalker model (rig, clips) | `player/animation.rs`, `tools/rig_stalker.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
 | RAM and GPU (UHD scans from RAM, GPU scan budget, `--vram`, `GpuTier` and `--gpu-tier`, CPU light clustering) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/mod.rs` |

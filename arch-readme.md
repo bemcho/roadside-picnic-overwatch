@@ -13,7 +13,8 @@ Roadside-Picnic is a Bevy 0.20 ECS application. The top-level composition root
 is [`src/main.rs`](./src/main.rs). It installs Bevy's default plugins, the
 state machine, shared asset preloading, and six project plugins:
 
-- `GameAudioPlugin`: synthesized audio, footsteps, engine, mute, and creature cues.
+- `GameAudioPlugin`: synthesized audio, footsteps by the ground underfoot
+  (`world::footing_under`), engine, mute, and creature cues.
 - `WorldPlugin`: terrain, water, roads, scenery, base, sites, wildlife, and lighting.
 - `PlayerPlugin`: stalker, animation, camera, input, collision, and armored vehicle.
 - `ZonePlugin`: the current run's anomaly and collectible-object loop.

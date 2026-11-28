@@ -3,11 +3,13 @@
 mod ambience;
 mod creatures;
 mod effects;
+mod footsteps;
 mod guns;
 
 use std::sync::Arc;
 
 use bevy::audio::{AudioSink, AudioSinkPlayback, PlaybackSettings, SpatialAudioSink, Volume};
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::player::{
@@ -15,7 +17,7 @@ use crate::player::{
     vehicle::{Carrier, Driving, Vehicle},
 };
 use crate::states::{AppState, InGamePhase, SplashPhase};
-use crate::world::{CreatureSound, GunSound};
+use crate::world::{Collider, CreatureSound, Footing, GunSound, Terrain, Underfoot, footing_under};
 
 const SAMPLE_RATE: u32 = 22_050;
 
@@ -71,9 +73,9 @@ impl Plugin for GameAudioPlugin {
 #[derive(Resource)]
 struct Sounds {
     ambience: Handle<AudioSource>,
-    steps: [Handle<AudioSource>; 3],
+    /// A footstep per kind of ground (`Footing as usize`) and gait (walk, run, crawl).
+    steps: [[Handle<AudioSource>; 3]; Footing::ALL.len()],
     jump: Handle<AudioSource>,
-    land: Handle<AudioSource>,
     enter: Handle<AudioSource>,
     exit: Handle<AudioSource>,
     engine: Handle<AudioSource>,
@@ -117,13 +119,10 @@ fn load_sounds(mut commands: Commands, mut bank: ResMut<Assets<AudioSource>>) {
     let mut clip = |bytes| bank.add(AudioSource { bytes });
     commands.insert_resource(Sounds {
         ambience: clip(ambience::synth_ambience_wav()),
-        steps: [
-            clip(effects::step(0xBE07, 0.16, 105.0, 0.36)),
-            clip(effects::step(0xB007, 0.21, 86.0, 0.52)),
-            clip(effects::step(0xC2A1, 0.38, 42.0, 0.26)),
-        ],
+        steps: Footing::ALL.map(|footing| {
+            footsteps::TREADS.map(|tread| clip(footsteps::footstep(footing, tread)))
+        }),
         jump: clip(effects::step(0xA13, 0.12, 144.0, 0.29)),
-        land: clip(effects::step(0x313, 0.23, 80.0, 0.43)),
         enter: clip(effects::door(true)),
         exit: clip(effects::door(false)),
         engine: clip(effects::engine()),
@@ -224,16 +223,38 @@ type AudioPlayerState<'w, 's> = Query<
     With<Player>,
 >;
 
+/// The stalker and what their feet can land on: the ground and the solids on it.
+#[derive(SystemParam)]
+struct Walker<'w, 's> {
+    player: AudioPlayerState<'w, 's>,
+    terrain: Res<'w, Terrain>,
+    solids: Query<
+        'w,
+        's,
+        (
+            &'static Collider,
+            &'static GlobalTransform,
+            Option<&'static Underfoot>,
+        ),
+    >,
+}
+
+impl Walker<'_, '_> {
+    fn underfoot(&self, feet: Vec3) -> Footing {
+        footing_under(&self.terrain, feet, self.solids.iter())
+    }
+}
+
 fn play_actions(
     mut commands: Commands,
     sounds: Res<Sounds>,
     mode: Res<AudioMode>,
     phase: Res<State<InGamePhase>>,
-    player: AudioPlayerState,
     ambience: Query<(), (With<Ambience>, With<AudioSink>)>,
+    walker: Walker,
     mut clock: Local<StepClock>,
 ) {
-    let Ok((at, locomotion, driving)) = player.single() else {
+    let Ok((at, locomotion, driving)) = walker.player.single() else {
         return;
     };
     let running = *phase.get() == InGamePhase::Running;
@@ -254,14 +275,14 @@ fn play_actions(
         if seated || changed_seat {
             clock.previous = None;
         } else if let Some((clip, speed)) = clock.advance(at.translation, locomotion.gait) {
-            one_shot(
-                match clip {
-                    3 => &sounds.jump,
-                    4 => &sounds.land,
-                    _ => &sounds.steps[clip],
-                },
-                speed,
-            );
+            // Only when a step lands: what is underfoot is looked up a few times a second.
+            let underfoot = || &sounds.steps[walker.underfoot(at.translation) as usize];
+            match clip {
+                3 => one_shot(&sounds.jump, speed),
+                // A landing is a heavy running step on whatever it lands on.
+                4 => one_shot(&underfoot()[1], 0.86),
+                _ => one_shot(&underfoot()[clip], speed),
+            }
         }
     }
 }

@@ -17,7 +17,9 @@ use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets;
-use crate::world::{Collider, Describe, PATROL_RADIUS, PATROL_TURNS, Place, Terrain};
+use crate::world::{
+    Collider, Describe, Footing, PATROL_RADIUS, PATROL_TURNS, Place, Terrain, Underfoot,
+};
 
 use super::super::Player;
 use super::carrier::Carrier;
@@ -125,6 +127,7 @@ pub(crate) fn spawn_patrol(
             Name::new("UN patrol"),
             Patrol { along, ..default() },
             Collider(COLLISION),
+            Underfoot(Footing::Metal),
             CAR,
             Describe {
                 place: Place::Patrol,

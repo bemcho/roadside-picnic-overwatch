@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use super::cordon::{BREACH, GATE, PERIMETER_GATE};
+use super::footing::Footing;
 use super::map::{RAILWAY, map};
 use super::sites::{self, LANDMARKS};
 use super::terrain::{BASE, TILE_SIZE, lerp, smoothstep};
@@ -335,6 +336,20 @@ impl RoadSample {
 
     pub fn is_ramp(&self) -> bool {
         self.surface == Surface::Ramp
+    }
+
+    /// What a foot lands on, where the road's bed shows (`surface`'s mask).
+    pub(super) fn footing(&self) -> Option<Footing> {
+        let [gravel, _, asphalt, _] = self.surface();
+        if asphalt >= 128 {
+            Some(Footing::Asphalt)
+        } else if gravel < 128 {
+            None
+        } else if self.surface == Surface::Ballast {
+            Some(Footing::Gravel)
+        } else {
+            Some(Footing::Earth)
+        }
     }
 
     /// The material mask: gravel, tire ruts, asphalt, and the share of that asphalt

@@ -23,8 +23,8 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets;
 use crate::world::{
-    Collider, Crusher, Describe, InstitutePass, Pillar, Place, STEP_HEIGHT, TERRAIN_HALF_SIZE,
-    Terrain, Weight, push_out, support_height,
+    Collider, Crusher, Describe, Footing, InstitutePass, Pillar, Place, STEP_HEIGHT,
+    TERRAIN_HALF_SIZE, Terrain, Underfoot, Weight, push_out, support_height,
 };
 
 use super::{
@@ -222,6 +222,7 @@ pub(crate) fn spawn_vehicle(
     let mut vehicle = commands.spawn((
         Vehicle::default(),
         Collider(COLLISION),
+        Underfoot(Footing::Metal),
         CAR,
         // The stalkers' car runs on Institute papers: the gate's boom lifts for it.
         InstitutePass,

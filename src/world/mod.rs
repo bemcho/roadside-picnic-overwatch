@@ -5,6 +5,7 @@ mod canopy;
 mod collision;
 mod cordon;
 mod crush;
+mod footing;
 mod golden_sphere;
 mod ground_fog;
 mod guards;
@@ -43,6 +44,7 @@ pub use collision::{
 };
 pub(crate) use cordon::in_zone;
 pub(crate) use cordon::{Boom, InstitutePass, PATROL_RADIUS, PATROL_TURNS};
+pub use footing::{Footing, Underfoot, footing_under};
 pub(crate) use golden_sphere::{SPHERE_LAYER, SPHERE_SHADOW_LAYER};
 pub(crate) use ground_fog::{CAMERA_FAR, camera_distance_fog, camera_fog};
 #[cfg(test)]

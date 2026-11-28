@@ -18,6 +18,7 @@ use crate::assets::{self, PreloadedAssets};
 
 use super::collision::{Collider, Pillar};
 use super::cordon;
+use super::footing::{Footing, Underfoot};
 use super::map::map;
 use super::places::Place;
 use super::quarry_ramp::CutScan;
@@ -1110,7 +1111,11 @@ pub(super) fn spawn_solids(parent: &mut ChildSpawnerCommands, tile: IVec2) {
         }
     }
     if (DERAILED_TRAIN_CENTER / TILE_SIZE).floor().as_ivec2() == tile {
-        parent.spawn((train_pose(), Collider(TRAIN_PILLARS)));
+        parent.spawn((
+            train_pose(),
+            Collider(TRAIN_PILLARS),
+            Underfoot(Footing::Metal),
+        ));
     }
 }
 

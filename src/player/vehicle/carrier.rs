@@ -27,7 +27,7 @@ use bevy::world_serialization::WorldInstanceReady;
 use crate::assets;
 use crate::world::{
     BASE, Body, Collider, Crusher, Describe, InstitutePass, Pedestrian, Pillar, Place,
-    TERRAIN_HALF_SIZE, Terrain, Unclimbable, expedition_route,
+    TERRAIN_HALF_SIZE, Terrain, Unclimbable, Underfoot, expedition_route,
 };
 
 use super::super::Player;
@@ -584,6 +584,7 @@ pub(crate) fn spawn_carrier(
         Name::new("Institute carrier"),
         carrier,
         Collider(COLLISION),
+        Underfoot(crate::world::Footing::Metal),
         BODY,
         InstitutePass,
         Describe {

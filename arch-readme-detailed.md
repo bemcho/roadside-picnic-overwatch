@@ -2039,13 +2039,13 @@ flowchart LR
 ```mermaid
 flowchart TD
     subgraph STARTUP["Startup"]
-        LS["load_sounds: 150 s ambience, steps, jump, land, doors, engine"]
+        LS["load_sounds: 150 s ambience, steps per footing and gait, jump, doors, engine"]
         LC["load_creature_sounds: 26 clips"]
         LG["load_gun_sounds: gatling, naval"]
     end
     subgraph LAST["Last, after Bevy's audio in PostUpdate"]
         TM["toggle_mute, no state gate"] --> GROUP["InGame only, unordered among themselves"]
-        GROUP --> PA["play_actions: steps, jump, land, doors"]
+        GROUP --> PA["play_actions: steps and landings by footing_under, jump, doors"]
         GROUP --> SE["sync_engine"]
         GROUP --> PC["play_creature_sounds"]
         GROUP --> PG["play_gun_sounds"]
@@ -2062,7 +2062,7 @@ flowchart TD
 |---|---|
 | Ambience | 150 s at 22,050 Hz: wind, drone, birds, moans and pings from a seeded `XorShift64`, 0.5 s edge fades, RMS 0.19, `tanh` soft clip (`ambience.rs:45-70`); looped from `OnEnter(InGame)` |
 | Hangar hum, ready chime | 8 s loop on `OnEnter(Loading)`, two notes on `OnEnter(SplashPhase::Ready)`; both `DespawnOnExit(Loading)` |
-| Footsteps | `StepClock::advance` (`audio/mod.rs:179`) counts planar travel: a step every 0.64 m walking, 1.20 running, 0.39 crawling; pitch cycles 0.93/1.06/0.98/1.11; over 1.5 m in one frame counts as a teleport and resets |
+| Footsteps | `StepClock::advance` (`audio/mod.rs:179`) counts planar travel: a step every 0.64 m walking, 1.20 running, 0.39 crawling; pitch cycles 0.93/1.06/0.98/1.11; over 1.5 m in one frame counts as a teleport and resets. Each step plays the clip for `footing_under` (`world/footing.rs`): the solid's `Underfoot` tag when the feet are 8 cm or more above the ground, else `Terrain::footing_at`; a landing plays the running clip at 0.86 speed |
 | Engine | `sync_engine` (`:269`): speed `0.82 + 0.95 load`, volume `0.30 + 0.45 load`; paused with the game |
 | Creatures | `CreatureSound` cues, sorted by (priority, distance), at most 20 voices and 11 of them steps, each alive 2.4 s (`audio/creatures.rs:9-10, 156-172`) |
 | Guns | `GunSound` at each burst; heard to 650 m, spatial scale 0.02 (`audio/guns.rs:16-20, 74-110`) |
@@ -2081,6 +2081,13 @@ on entities without a sink yet, and every later spawn goes through
 forever; a respawn would play a burst. The test name says it:
 `steps_follow_distance_instead_of_keys_and_do_not_play_on_teleport`
 (`audio/mod.rs:335`).
+
+**Why the ground is read when a step lands.** `footing_under` walks every
+collider and samples the terrain and road mask, a few times a second only;
+`Terrain::footing_at` mirrors the terrain shader's layer order (water, road
+mask, paving, steep rock, wetness, exposed earth) on the CPU, so what is heard
+matches what is drawn. The 24 clips are synthesized once with the rest of the
+sounds.
 
 **Why the voice limits.** Fight cues must survive a herd's footsteps: steps
 sort last and have their own budget (test

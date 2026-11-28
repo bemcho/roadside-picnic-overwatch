@@ -17,6 +17,7 @@ use super::{StreamAnchor, anchor_distance, anchor_tiles, near_anchor, neighborho
 use super::canopy::{self, ForestTree};
 use super::collision::{Collider, Pillar, Unclimbable};
 use super::cordon::{reserve_scenery, shelterbelt};
+use super::footing::{Footing, Underfoot};
 use super::hydrology::Wetlands;
 use super::plants::{GrownPlants, PendingPlants};
 use super::sites;
@@ -287,7 +288,7 @@ fn spawn_tile_objects(
     server: &AssetServer,
 ) {
     for site in &sites.solids {
-        objects.spawn((site.pose, site.solid()));
+        objects.spawn((site.pose, site.solid(), Underfoot(Footing::Rock)));
     }
     for tree in &sites.canopies {
         objects.spawn((

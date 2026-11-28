@@ -142,19 +142,32 @@ pub fn support_height<'a>(
     radius: f32,
     colliders: impl IntoIterator<Item = (&'a Collider, &'a GlobalTransform)>,
 ) -> Option<f32> {
+    let tagged = colliders
+        .into_iter()
+        .map(|(collider, pose)| (collider, pose, ()));
+    support(point, feet, radius, tagged).map(|(top, ())| top)
+}
+
+/// [`support_height`] with what the supporting collider was tagged with.
+pub fn support<'a, T: Copy>(
+    point: Vec2,
+    feet: f32,
+    radius: f32,
+    colliders: impl IntoIterator<Item = (&'a Collider, &'a GlobalTransform, T)>,
+) -> Option<(f32, T)> {
     colliders
         .into_iter()
-        .flat_map(|(collider, transform)| {
+        .flat_map(|(collider, transform, tag)| {
             let (scale, _, _) = transform.to_scale_rotation_translation();
             collider.0.iter().filter_map(move |pillar| {
                 let center = transform.transform_point(Vec3::new(pillar.x, 0.0, pillar.z));
                 let top = center.y + pillar.top * scale.y;
                 let reach = pillar.radius * scale.x + radius;
                 let under = point.distance_squared(center.xz()) < reach * reach;
-                (under && top <= feet + STEP_HEIGHT).then_some(top)
+                (under && top <= feet + STEP_HEIGHT).then_some((top, tag))
             })
         })
-        .reduce(f32::max)
+        .reduce(|a, b| if b.0 > a.0 { b } else { a })
 }
 
 /// The top of the highest pillar that blocks `body` at `point` (feet at

@@ -17,6 +17,7 @@ use crate::assets::{self, PreloadedAssets};
 
 use super::collision::{Collider, Pillar, STEP_HEIGHT, Unclimbable, Weight};
 use super::cordon::reserve_scenery;
+use super::footing::{Footing, Underfoot};
 use super::hydrology::SWAMP;
 use super::terrain::{MARSH_RADII, Terrain, lattice_hash, lerp, marsh_distance};
 use super::{WorldRoot, detail_range};
@@ -52,6 +53,15 @@ enum Group {
 }
 
 impl Group {
+    /// What a prop is underfoot: the loose stones step from one to the next.
+    fn footing(self) -> Option<Footing> {
+        match self {
+            Group::Rock => Some(Footing::SteppingStones),
+            Group::Mound => Some(Footing::Mud),
+            _ => None,
+        }
+    }
+
     const ALL: [Self; 10] = [
         Self::Tree,
         Self::Trunk,
@@ -335,6 +345,9 @@ pub(super) fn spawn_marsh(
         if let Some(pillar) = &prop.pillar {
             let mut solid = commands.entity(close);
             solid.insert(Collider(std::slice::from_ref(pillar)));
+            if let Some(footing) = prop.group.footing() {
+                solid.insert(Underfoot(footing));
+            }
             if let Some(weight) = prop.group.weight() {
                 solid.insert(weight);
             }

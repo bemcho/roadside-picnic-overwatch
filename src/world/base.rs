@@ -16,6 +16,7 @@ use crate::player::vehicle::{parked_vehicle, spawn_vehicle};
 
 use super::WorldRoot;
 use super::collision::{Collider, Pillar};
+use super::footing::{Footing, Underfoot};
 use super::terrain::{BASE, Terrain};
 
 pub(crate) use artifacts::ArtifactDisplay;
@@ -198,6 +199,7 @@ fn spawn_yard_vehicles(commands: &mut Commands, server: &AssetServer, terrain: &
             WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(vehicle.path))),
             yard_vehicle_pose(terrain, vehicle),
             Collider(vehicle.pillars),
+            Underfoot(Footing::Metal),
         ));
     }
 }

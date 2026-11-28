@@ -9,6 +9,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
+use super::footing::Footing;
 use super::hydrology::Wetlands;
 use super::roads::{RoadNetwork, RoadSample};
 
@@ -288,6 +289,39 @@ impl Terrain {
         outside_quarry * soil * dry * alpine * off_road * off_base * (1.0 - 0.85 * ash)
     }
 
+    /// What a foot lands on at `at`, from the layers the terrain shader paints
+    /// there: water, the road mask, paving, rock on steep ground, then the
+    /// vertex weights (wetness, exposed earth), else grass.
+    pub(crate) fn footing_at(&self, at: Vec2) -> Footing {
+        let (x, z) = (at.x, at.y);
+        if self.water_depth_at(x, z) > 0.03 {
+            return Footing::Mud;
+        }
+        if let Some(footing) = self.roads.sample(at).and_then(|road| road.footing()) {
+            return footing;
+        }
+        if super::town::paved(at) || self.base_mask(x, z) > 0.5 {
+            return Footing::Asphalt;
+        }
+        let normal = self.normal_at(x, z);
+        // Halfway into the shader's rock blend (ROCK_FROM 0.3 to ROCK_FULL 0.42).
+        if 1.0 - normal.y > 0.36 {
+            return Footing::Rock;
+        }
+        let (h, wetlands) = self.sample(x, z);
+        let slope = normal.xz().length() / normal.y;
+        let [exposed, wetness, ..] = self.surface_weights_at(x, z, h, slope, &wetlands);
+        if wetness > 0.5 {
+            Footing::Mud
+        } else if quarry_distance(x, z) < 0.85 {
+            Footing::Gravel
+        } else if exposed > 0.5 {
+            Footing::Earth
+        } else {
+            Footing::Weeds
+        }
+    }
+
     /// Shader data, not a tint: exposed earth, wetness, ash, macro variation.
     fn surface_weights_at(
         &self,
@@ -297,9 +331,7 @@ impl Terrain {
         slope: f32,
         wetlands: &Wetlands,
     ) -> [f32; 4] {
-        let qdx = (x - QUARRY_CENTER.0) / QUARRY_RADII.0;
-        let qdz = (z - QUARRY_CENTER.1) / QUARRY_RADII.1;
-        let quarry = smoothstep(1.12, 0.85, (qdx * qdx + qdz * qdz).sqrt());
+        let quarry = smoothstep(1.12, 0.85, quarry_distance(x, z));
 
         let marsh = smoothstep(1.0, 0.6, marsh_distance(x, z));
 
@@ -626,6 +658,13 @@ pub(super) fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
 }
 
 /// Deterministic integer-lattice hash in `[0, 1)`.
+/// The quarry's elliptical distance: 1.0 on its rim.
+fn quarry_distance(x: f32, z: f32) -> f32 {
+    let qdx = (x - QUARRY_CENTER.0) / QUARRY_RADII.0;
+    let qdz = (z - QUARRY_CENTER.1) / QUARRY_RADII.1;
+    (qdx * qdx + qdz * qdz).sqrt()
+}
+
 pub(crate) fn lattice_hash(ix: i32, iz: i32, seed: u32) -> f32 {
     let mut h = (ix as u32).wrapping_mul(0x8da6_b343)
         ^ (iz as u32).wrapping_mul(0xd816_3841)
