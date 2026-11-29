@@ -70,6 +70,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - `cargo run --release -- --gpu-tier <modest|strong|exceptional>` forces the
   effects tier (normally decided from the card's size, and on 6 GB+ cards
   whether it has hardware ray tracing). See **RAM and GPU**.
+- `cargo run --profile playtest -- --trace-frames <FILE>` writes one CSV row per
+  in-game frame (time, camera height, scans admitted, evicted and landed on the
+  GPU) for hunting hitches; TraceLab reads it. See **RAM and GPU**.
 
 ## World reference
 
@@ -103,7 +106,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Audio (footsteps by ground: `Footing`, `Underfoot`) | `audio/`, `world/footing.rs` |
 | Stalker model (rig, clips) | `player/animation.rs`, `tools/rig_stalker.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
-| RAM and GPU (UHD scans from RAM, GPU scan budget, `--vram`, `GpuTier` and `--gpu-tier`, CPU light clustering) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/mod.rs` |
+| RAM and GPU (UHD scans from RAM, GPU scan budget, `--vram`, `GpuTier` and `--gpu-tier`, CPU light clustering, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/mod.rs`, `frame_trace.rs` |
 | Entering the Zone (curtain) | `ui/curtain.rs` |
 | Death splash (gray-out, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
 

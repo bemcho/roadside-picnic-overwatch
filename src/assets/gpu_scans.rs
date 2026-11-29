@@ -19,8 +19,9 @@ use std::collections::{BTreeMap, HashSet};
 use bevy::log::warn;
 use bevy::prelude::*;
 
-pub use streaming::GpuScansPlugin;
 use streaming::ScanHandles;
+pub(crate) use streaming::admit_scans;
+pub use streaming::{GpuScansPlugin, ScanTraffic};
 pub use tier::{GpuTier, TierLevel};
 pub use vram::settle_gpu_tier;
 

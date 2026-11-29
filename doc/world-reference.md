@@ -1547,6 +1547,20 @@ the stalker stands still.
   `the_tier_is_decided_once`,
   `without_a_reading_the_fallback_settles_and_a_forced_tier_wins`,
   `an_integrated_gpu_stays_modest_unless_forced` (`tier.rs`), `a_gpu_tier_can_be_forced` (`launch.rs`).
+  *Frame trace* (`src/frame_trace.rs`, native only): `--trace-frames <FILE>`
+  writes one CSV row per in-game frame, flushed at once so a killed run keeps
+  it, with no header:
+  `frame_index,elapsed_s,camera_height_y,admitted,evicted,landed`.
+  `elapsed_s` is `Time<Real>`. The last three list scan paths (`;`-joined) from
+  the `ScanTraffic` message: `admitted` started loading this frame, `evicted`
+  left the GPU, `landed` showed up on it, so the time gap before a `landed`
+  row is the frame that uploaded the scan. TraceLab
+  (`~/Projects/Hobby/julia-projects`, `--frames`) reads the first five
+  columns. On the RTX 2060 by the hangar each landing is a 115-200 ms gap at
+  full clocks and 1.1-2.4 s while the driver holds the GPU at P3/P5. Tests:
+  `a_row_lists_each_kind_of_scan_traffic_in_its_column`,
+  `a_quiet_frame_leaves_the_scan_columns_empty` (`frame_trace.rs`),
+  `frames_trace_to_the_named_file` (`launch.rs`).
   *Light clustering* (`src/render/mod.rs`): `RenderTuningPlugin` sets Bevy's
   `GlobalClusterSettings::gpu_clustering` to `None` in its `finish`, after
   `PbrPlugin`'s, so lamps are assigned to clusters on the CPU (0.2 ms a frame).

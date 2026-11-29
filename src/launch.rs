@@ -2,7 +2,10 @@
 //!
 //! `--new` ignores the saved progress; `--vram <GB>` caps the GPU memory the
 //! game may use; `--gpu-tier modest|strong|exceptional` forces the GPU level
-//! effects scale to, for testing. Unknown arguments are ignored.
+//! effects scale to, for testing; `--trace-frames <FILE>` writes one CSV row
+//! per frame for hitch hunts (`frame_trace`). Unknown arguments are ignored.
+
+use std::path::PathBuf;
 
 use bevy::prelude::*;
 
@@ -21,6 +24,8 @@ pub struct LaunchOptions {
     pub vram_gb: Option<f32>,
     /// `--gpu-tier`: the GPU level to assume, whatever the card.
     pub gpu_tier: Option<TierLevel>,
+    /// `--trace-frames`: the CSV file to log every in-game frame to.
+    pub trace_frames: Option<PathBuf>,
 }
 
 impl LaunchOptions {
@@ -40,6 +45,13 @@ impl LaunchOptions {
                     options.gpu_tier = value.as_deref().and_then(TierLevel::parse);
                     if options.gpu_tier.is_none() {
                         warn!("--gpu-tier needs modest, strong or exceptional; ignoring it");
+                    }
+                }
+                "--trace-frames" => {
+                    let value = args.next_if(|next| !next.starts_with("--"));
+                    options.trace_frames = value.map(PathBuf::from);
+                    if options.trace_frames.is_none() {
+                        warn!("--trace-frames needs a file to write; ignoring it");
                     }
                 }
                 _ => {}
@@ -83,6 +95,7 @@ mod tests {
                 new: false,
                 vram_gb: None,
                 gpu_tier: None,
+                trace_frames: None,
             }
         );
     }
@@ -95,6 +108,7 @@ mod tests {
                 new: true,
                 vram_gb: Some(12.0),
                 gpu_tier: None,
+                trace_frames: None,
             }
         );
         assert_eq!(
@@ -103,6 +117,7 @@ mod tests {
                 new: true,
                 vram_gb: Some(7.5),
                 gpu_tier: None,
+                trace_frames: None,
             }
         );
     }
@@ -128,6 +143,7 @@ mod tests {
                 new: true,
                 vram_gb: None,
                 gpu_tier: None,
+                trace_frames: None,
             }
         );
     }
@@ -145,5 +161,16 @@ mod tests {
         );
         assert_eq!(parse(&["--gpu-tier", "huge", "--new"]).gpu_tier, None);
         assert!(parse(&["--gpu-tier", "huge", "--new"]).new);
+    }
+
+    #[test]
+    fn frames_trace_to_the_named_file() {
+        assert_eq!(
+            parse(&["--trace-frames", "frames.csv"]).trace_frames,
+            Some(PathBuf::from("frames.csv"))
+        );
+        let missing = parse(&["--trace-frames", "--new"]);
+        assert_eq!(missing.trace_frames, None);
+        assert!(missing.new);
     }
 }

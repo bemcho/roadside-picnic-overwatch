@@ -155,6 +155,9 @@ mod tests {
     use super::*;
     use crate::states::AppState;
 
+    // The words are in before the stalker wakes.
+    const _: () = assert!(TITLE_AT < LINE_AT && LINE_AT + FADE_IN < MOURNING);
+
     #[test]
     fn the_view_drains_to_gray_under_a_red_flush_that_settles_to_black() {
         assert_eq!(drained(0.0), 0.0);
@@ -165,7 +168,6 @@ mod tests {
         let settled = veil(DRAIN).to_srgba();
         assert_eq!((settled.red, settled.green, settled.blue), (0.0, 0.0, 0.0));
         assert!((settled.alpha - VEIL).abs() < 1e-6);
-        assert!(TITLE_AT < LINE_AT && LINE_AT + FADE_IN < MOURNING);
     }
 
     #[test]
