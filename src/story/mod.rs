@@ -208,7 +208,6 @@ impl Plugin for StoryPlugin {
         .add_systems(
             Update,
             (
-                temp_jump_to_epilogue,
                 restart_on_respawn,
                 advance_chapter,
                 enter_stage,
@@ -629,13 +628,5 @@ mod tests {
             ..default()
         };
         assert_eq!(at(Stage::Outbound, facts), Some(Stage::Unmarked));
-    }
-}
-
-// TEMP playtest hook: F9 jumps to the epilogue. Remove before merging.
-fn temp_jump_to_epilogue(keys: Res<ButtonInput<KeyCode>>, mut chapter: ResMut<Chapter>) {
-    if keys.just_pressed(KeyCode::F9) {
-        chapter.stage = Stage::Done;
-        chapter.entered = None;
     }
 }

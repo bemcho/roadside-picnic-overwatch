@@ -135,6 +135,8 @@ const T1_BOOTH: Vec2 = v(-1.66, -1.30);
 const T2_CHAIR: Vec2 = v(-0.49, -0.32);
 const PHONE: Vec2 = v(0.0, -1.22);
 const DOOR: Vec2 = v(-2.3, -0.75);
+/// Where Dick stands to tell Red, across the corner of the table.
+const DICK_BY_RED: Vec2 = v(0.35, -0.6);
 /// The aisle between the tables' chairs and the bar's.
 const AISLE: f32 = 0.08;
 
@@ -171,9 +173,8 @@ const NOONAN: &[Beat] = &[
     stay(70.0, BOOTH_RIGHT, 0.0, TO_BAR, Clip::SitDrink),
     walk(76.5, v(1.4, -0.6), v(0.2, -1.0)),
     stay(80.0, PHONE, 0.0, TO_ROOM, Clip::Idle),
-    walk(85.0, v(0.3, -0.9), v(1.45, -0.55)),
-    stay(87.0, v(1.45, -0.55), 0.0, TO_DOOR, Clip::Idle),
-    stay(96.0, v(1.45, -0.55), 0.0, TO_DOOR, Clip::Idle),
+    walk(85.0, v(0.1, -1.1), DICK_BY_RED),
+    stay(87.0, DICK_BY_RED, 0.0, v(0.9, 0.45), Clip::Idle),
     gone(110.0),
 ];
 
@@ -213,13 +214,13 @@ const WAITRESS: &[Beat] = &[
 // The street, in meters from the Borscht's middle toward the junction.
 const RED_HOME: &[Beat] = &[
     walk(STREET, v(1.5, 9.0), v(1.0, 13.0)),
-    stay(119.0, v(1.0, 13.0), 0.0, v(1.0, 0.0), Clip::Idle),
+    stay(119.0, v(1.0, 13.0), 0.0, v(-1.0, 0.0), Clip::Idle),
     gone(132.0),
 ];
 
 const GUTA: &[Beat] = &[
     stay(STREET, v(-1.5, 14.0), 0.0, v(1.0, -0.6), Clip::Idle),
-    stay(119.0, v(-0.2, 13.0), 0.0, v(-1.0, 0.0), Clip::Idle),
+    stay(119.0, v(-0.2, 13.0), 0.0, v(1.0, 0.0), Clip::Idle),
     gone(132.0),
 ];
 
@@ -243,7 +244,7 @@ pub(super) const COBWEB: [(Vec3, Vec3); 12] = {
     [
         (HUB, Vec3::new(0.9, 1.05, -0.32)),
         (HUB, Vec3::new(0.45, 0.95, -1.3)),
-        (HUB, Vec3::new(1.45, 1.5, -0.55)),
+        (HUB, Vec3::new(0.35, 1.5, -0.6)),
         (HUB, Vec3::new(0.2, 1.45, 0.92)),
         (HUB, Vec3::new(-1.66, 1.0, -1.3)),
         (HUB, Vec3::new(2.35, 1.4, 0.3)),
@@ -323,8 +324,8 @@ pub(super) fn shots(cast: &Cast) -> Vec<Shot> {
         // Ernest's long look, the sun going.
         Shot::moving(
             6.0,
-            [set(0.5, 1.5, 2.8), set(0.35, 1.5, 2.5)],
-            [set(0.2, 1.45, 0.92); 2],
+            [set(0.95, 1.55, 2.6), set(0.8, 1.5, 2.4)],
+            [set(0.2, 1.5, 0.92); 2],
         )
         .saying(look),
     ];
@@ -358,8 +359,8 @@ pub(super) fn shots(cast: &Cast) -> Vec<Shot> {
         Shot::held(5.0, set(1.4, 1.5, 0.2), set(0.0, 1.5, -1.3)),
         Shot::moving(
             6.0,
-            [set(-0.3, 1.45, 0.25), set(-0.1, 1.45, 0.15)],
-            [set(1.2, 1.35, -0.45); 2],
+            [set(2.1, 1.45, -0.1), set(1.9, 1.45, -0.2)],
+            [set(0.6, 1.35, -0.5); 2],
         )
         .saying(died)
         .drained(0.6),
@@ -377,7 +378,7 @@ pub(super) fn shots(cast: &Cast) -> Vec<Shot> {
             [set(0.3, 1.3, -0.2), set(0.6, 1.3, -0.2)],
         )
         .drained(1.0),
-        Shot::held(6.0, set(0.4, 1.35, -1.0), set(1.3, 1.3, 0.0))
+        Shot::held(6.0, set(2.1, 1.45, -0.9), set(0.9, 1.3, -0.05))
             .saying(malta)
             .drained(1.0),
         Shot::card(3.0, "", borscht).drained(1.0),

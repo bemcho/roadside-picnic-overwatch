@@ -106,7 +106,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
 | Anomalies; Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,tells,nuts,markers,garage}.rs`, `audio/nuts.rs` |
-| Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots) | `story/{mod,crew,scene,hud,cutscene,shots}.rs`, `ui/text.rs` |
+| Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Collision, crushing, climbing | `world/{collision,crush}.rs` |
 | Audio (footsteps by ground: `Footing`, `Underfoot`) | `audio/`, `world/footing.rs` |
 | Stalker model (rig, clips) | `player/animation.rs`, `tools/rig_stalker.py` |

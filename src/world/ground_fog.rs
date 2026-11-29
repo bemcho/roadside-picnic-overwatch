@@ -97,6 +97,13 @@ pub(crate) fn camera_fog() -> GroundFog {
     }
 }
 
+/// A camera outdoors: the view's focus has no fog, and a camera in an
+/// interior set keeps its fog cleared.
+type OutdoorView = (Without<ViewFocus>, Without<Indoors>);
+
+/// The player's camera while it is outdoors.
+pub(super) type OutdoorCamera = (With<PlayerCamera>, Without<Indoors>);
+
 /// Clears a camera's ground fog and clouds, for an interior set: no extinction
 /// in the low layer, Harmont's or the clouds'.
 pub(super) fn clear_ground_fog(fog: &mut GroundFog) {
@@ -124,10 +131,7 @@ pub(super) fn update_ground_fog(
     (weather, wind): (Res<Weather>, Res<Wind>),
     terrain: Res<Terrain>,
     focus: Query<&Transform, With<ViewFocus>>,
-    mut cameras: Query<
-        (&mut GroundFog, &Transform, &Exposure),
-        (Without<ViewFocus>, Without<Indoors>),
-    >,
+    mut cameras: Query<(&mut GroundFog, &Transform, &Exposure), OutdoorView>,
 ) {
     let Ok(focus) = focus.single() else {
         return;
@@ -176,7 +180,7 @@ pub(super) fn update_distance_fog(
     focus: Query<&Transform, With<ViewFocus>>,
     terrain: Res<Terrain>,
     weather: Res<Weather>,
-    mut cameras: Query<(&mut DistanceFog, &Transform), (With<PlayerCamera>, Without<Indoors>)>,
+    mut cameras: Query<(&mut DistanceFog, &Transform), OutdoorCamera>,
 ) {
     let Ok(focus) = focus.single() else {
         return;

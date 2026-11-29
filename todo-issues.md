@@ -8,7 +8,6 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
-_No open entries._
 ## No `dump pillars` — the collider coverage auditor cannot run
 
 - **What:** every solid in the game is approximated by upright `Pillar` cylinders
@@ -91,3 +90,54 @@ _No open entries._
   `canopy_wood`, `site_clearance`. Same convention as the other dumps in
   `~/Projects/agentic/roadside-picnic-overwatch/specs/2026-11-29-world-dump-example.md`:
   read-only, nothing in the game reads it back.
+
+## `rig_stalker.py`: the Idle clip's head snaps as the loop wraps
+
+- **What:** Idle turns the head with `sin(TAU*t*0.5 + 1)`, half the clip's
+  frequency, so the head jumps about 3.4° each time the loop restarts.
+- **How it shows:** a small head twitch every Idle cycle on every rigged person
+  (stalker, guards, townsfolk, the Borscht people).
+- **Where:** `tools/rig_stalker.py:699` (the Idle clip's `head`).
+- **Found:** 2026-11-29, rigging the eight Borscht people (`--tavern`).
+- **Fix:** `sin(TAU*t + 1)`, then rebuild every rig (it changes every shipped GLB,
+  so do it as one rebuild).
+
+## `rig_stalker.py --weights-from` builds are not reproducible
+
+- **What:** two runs of the same `--weights-from` build give different skin weights
+  (seen on the scientist with the tool unchanged), so a rebuild can't be checked by
+  comparing bytes.
+- **Where:** `tools/rig_stalker.py`, the weight copy.
+- **Found:** 2026-11-29, Borscht rigging.
+- **Fix:** find what makes the copy nondeterministic (iteration order, BVH ties), or
+  compare skeleton and clips instead of bytes.
+
+## `rig_stalker.py` cannot fit arms held out in an A-pose
+
+- **What:** the joint fit reads hanging arms or a T-pose only; arms held out at an
+  angle need joints read by hand into `tools/rig_joints/*.json`.
+- **Where:** `tools/rig_stalker.py`; the hand-read files `tools/rig_joints/borscht-*.json`.
+- **Found:** 2026-11-29, Borscht rigging (all eight Tripo people are A-pose).
+- **Fix:** fit the arm along its own direction (principal axis of the arm's
+  vertices) so the joint files become unnecessary.
+
+## Compressed GLBs fail `gltf-transform validate` on `image/ktx2`
+
+- **What:** after `tools/compress_glb_textures.py`, every GLB, the shipped ones
+  included, fails validation on the `image/ktx2` MIME type, so CLAUDE.md's
+  "Validate a changed GLB" step reports errors on a correct file.
+- **Where:** CLAUDE.md (Build & Run), `tools/compress_glb_textures.py`.
+- **Found:** 2026-11-29, Borscht rigging.
+- **Fix:** document validating before compression (or which error to expect after),
+  or have the script run the validator itself with that error filtered.
+
+## Rigged cloth and long hair swing through the body when seated
+
+- **What:** bone heat gives aprons, coat skirts, scarf ends and long hair to the
+  chest, head or hips bones, so bent and seated poses push them through the body.
+- **How it shows:** Ernest's apron, Gutalin's coat and Creon's scarf in the Borscht
+  evening's seated and leaning shots.
+- **Where:** `tools/rig_stalker.py` (`--tavern` builds).
+- **Found:** 2026-11-29, Borscht rigging and the epilogue playtests.
+- **Fix:** a lighter variant of the existing `--coat` cloth bones for skirts, aprons
+  and scarves.

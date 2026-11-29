@@ -366,24 +366,23 @@ fn take_input(keys: &mut ButtonInput<KeyCode>, mouse: &mut ButtonInput<MouseButt
     mouse.reset_all();
 }
 
+/// The camera a shot moves, grades and takes indoors.
+type FilmingCamera = (
+    Entity,
+    &'static mut Transform,
+    Option<&'static mut ColorGrading>,
+    Option<&'static Indoors>,
+);
+
 /// Rolls the reel: moves the camera and the view's focus along the shot,
 /// takes the camera in and out of interior sets and grades the colour; ends
 /// the scene when it runs out.
 pub(super) fn roll_cutscene(
     mut commands: Commands,
-    time: Res<Time>,
-    terrain: Res<Terrain>,
+    (time, terrain): (Res<Time>, Res<Terrain>),
     mut reel: ResMut<Reel>,
     marks: Query<&GlobalTransform>,
-    mut cameras: Query<
-        (
-            Entity,
-            &mut Transform,
-            Option<&mut ColorGrading>,
-            Option<&Indoors>,
-        ),
-        With<PlayerCamera>,
-    >,
+    mut cameras: Query<FilmingCamera, With<PlayerCamera>>,
     mut focus: Query<&mut Transform, (With<ViewFocus>, Without<PlayerCamera>)>,
     mut next: ResMut<NextState<CutScene>>,
 ) {

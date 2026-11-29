@@ -71,9 +71,10 @@ const THREAD_RADIUS: f32 = 0.004;
 /// The lamp over the Borscht's door, for Red and Guta in the street: meters
 /// from the Borscht's middle (toward the junction, and to the left), its
 /// height and lumens.
-const DOOR_LAMP: Vec2 = Vec2::new(0.5, 10.5);
-const DOOR_LAMP_HEIGHT: f32 = 3.2;
-const DOOR_LAMP_LUMENS: f32 = 15_000.0;
+/// The camera holds EV 9 at night, so it hangs close over where they meet.
+const DOOR_LAMP: Vec2 = Vec2::new(0.4, 12.0);
+const DOOR_LAMP_HEIGHT: f32 = 2.8;
+const DOOR_LAMP_LUMENS: f32 = 30_000.0;
 
 /// Who is in the Borscht that evening; the index into `BORSCHT_PEOPLE`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -246,7 +247,8 @@ pub(super) fn raise_evening(
             ..default()
         },
         Transform::from_translation(
-            lamp.extend(terrain.mesh_height_at(lamp) + DOOR_LAMP_HEIGHT).xzy(),
+            lamp.extend(terrain.mesh_height_at(lamp) + DOOR_LAMP_HEIGHT)
+                .xzy(),
         ),
         ChildOf(street),
     ));
@@ -444,12 +446,10 @@ fn attach_regular_animator(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
     evening: Option<Res<Evening>>,
-    gltfs: Res<Assets<Gltf>>,
-    mut graphs: ResMut<Assets<AnimationGraph>>,
-    models: Query<&ChildOf>,
-    regulars: Query<&Regular>,
+    (gltfs, mut graphs): (Res<Assets<Gltf>>, ResMut<Assets<AnimationGraph>>),
+    (models, regulars): (Query<&ChildOf>, Query<&Regular>),
     children: Query<&Children>,
-    mut players: Query<&mut AnimationPlayer>,
+    players: Query<(), With<AnimationPlayer>>,
 ) {
     let Some(evening) = evening else {
         return;
@@ -478,7 +478,7 @@ fn attach_regular_animator(
     let graph = graphs.add(graph);
     let nodes: [AnimationNodeIndex; CLIPS.len()] = nodes.try_into().expect("one node per clip");
     for entity in children.iter_descendants(ready.entity) {
-        if players.get_mut(entity).is_ok() {
+        if players.contains(entity) {
             commands.entity(entity).insert((
                 AnimationGraphHandle(graph.clone()),
                 AnimationTransitions::new(),

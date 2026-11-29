@@ -25,7 +25,9 @@ state machine, shared asset preloading, and seven project plugins:
   galosh in the yard, Kirill and Tender, the full empty and canisters, the
   shimmer's crossing, the clock hold, its HUD lines, and the cut scenes that
   open its stages (`CutScene` sub-state, `cutscene.rs` plays, `shots.rs`
-  frames each scene).
+  frames each scene; the epilogue's evening at the Borscht is scripted in
+  `evening.rs` and filmed on a hidden set, `borscht.rs`, on its own render
+  layer, with the camera switched in by `world::Indoors`).
 - `UiPlugin`: splash, loading state, entry curtain, death splash, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
 - `SavePlugin` (`src/save.rs`): saved progress (survey, clock, stalker, car, a taken carrier, the anomalies found and a finished Chapter 1).
 
@@ -269,11 +271,12 @@ Update, only while InGamePhase::Running
   anomaly checks (`trigger_anomalies`: Died / HeartFailure), nuts, finds
   Chapter 1, after the player chain: restart on Respawn -> advance_chapter ->
   enter_stage (course recorder, the clock's jump; StageBegan) ->
-  cue_cutscene -> hold_clock -> cross_shimmer -> walk_crew -> HUD (not
+  cue_cutscene -> raise_evening (the Borscht set, on Done) -> hold_clock -> cross_shimmer -> walk_crew -> HUD (not
   during a cut scene); PostUpdate seats the crew and carries the full empty
   Cut scene (CutScene::Playing): PreUpdate swallows input; roll_cutscene
-    (camera, ViewFocus, colour drain) -> show_letterbox; the follow camera
-    systems stand aside
+    (camera, ViewFocus, colour drain, Indoors for set shots) -> show_letterbox;
+    the follow camera systems stand aside; the Borscht evening: dress_set ->
+    follow_beats -> light_the_set -> animate_regulars, struck on exit
   Perimeter guns: mark trespassers -> sweep beams / lock on -> spin, fire
     bursts (tracers, Downed, Respawn, GunSound) -> fly tracers
     -> beams, spots, muzzle flashes + head yaw / barrel spin
