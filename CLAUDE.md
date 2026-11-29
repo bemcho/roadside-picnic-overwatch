@@ -104,8 +104,8 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Townsfolk (New Harmont pedestrians, scientists at the Institute) | `world/townsfolk.rs` |
 | Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,mutants,machines,downed}.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
-| Armored vehicle; Galosh | `player/vehicle.rs`, `player/vehicle/galosh.rs` |
-| Anomalies; Nuts; Marked road | `zone/{anomalies,tells,nuts,markers,garage}.rs` |
+| Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
+| Anomalies; Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,tells,nuts,markers,garage}.rs`, `audio/nuts.rs` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots) | `story/{mod,crew,scene,hud,cutscene,shots}.rs`, `ui/text.rs` |
 | Collision, crushing, climbing | `world/{collision,crush}.rs` |
 | Audio (footsteps by ground: `Footing`, `Underfoot`) | `audio/`, `world/footing.rs` |

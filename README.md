@@ -395,3 +395,10 @@ repository, or a local copy of it, before they can install the optional skills.
   testing.
 - **WESL or asset changes do not appear:** restart for procedural content and
   synthesized audio; file watching does not rebuild every runtime path.
+
+## License
+
+The code in this repository is released under the [MIT License](LICENSE).
+*Roadside Picnic*, its characters and any lines quoted from it belong to the
+Strugatsky brothers' rights holders; the game is a fan work set in its world.
+Third-party assets (scans, textures, models) keep their own terms.

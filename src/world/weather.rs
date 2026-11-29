@@ -59,6 +59,11 @@ impl WorldClock {
         Self { hours, held: false }
     }
 
+    /// 0.0 at night to 1.0 once the sun is well clear of the horizon.
+    pub(crate) fn daylight(&self) -> f32 {
+        daylight(self.hour())
+    }
+
     /// Stops the clock until `release`.
     pub(crate) fn hold(&mut self) {
         self.held = true;

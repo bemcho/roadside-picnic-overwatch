@@ -1398,6 +1398,14 @@ the stalker stands still.
   Perimeter boom. Hull collision is four 1 m pillars along its keel. Tests:
   `the_course_recorder_flies_the_way_back_in_reverse`,
   `it_turns_toward_its_target_before_flying_ahead`.
+- **Night lamps** (`src/player/lamps.rs`): once the daylight drops below 0.3
+  (`WorldClock::daylight`, from about half an hour after sunset) the stalker
+  wears a head lamp, a warm 2·10⁶ lm spot at brow height looking 3 m ahead
+  wherever they face (on foot or on the galosh's deck; hidden with them in the
+  car), and the galosh lights a 4·10⁷ lm searchlight over its bow while it is
+  flown or flies itself home. Both cast shadows. The car keeps its own lamps,
+  lit whenever it is driven (`sync_spotlight`). Test
+  `lamps_shine_only_in_the_dark_and_the_bow_lamp_only_in_flight`.
 - **Anomalies** (`src/zone/{anomalies,tells}.rs`): the novel's ten kinds
   (`AnomalyKind`), in a fixed table (`placements`): nine on open ground in the
   Zone, the Garage's witch's jelly pit, silver cobweb and shadow, and a
@@ -1439,7 +1447,17 @@ the stalker stands still.
   it `Found`: a bald yanks it down hard, an active ghost flings it up,
   lightning strikes at it, a cobweb thread tears, the jelly swallows it on
   landing, a heat patch makes it glow; a grinder lets it pass. Nuts stay
-  where they fall; past 60 the oldest is picked up. The story throws one
+  where they fall; past 60 the oldest is picked up. To read from the
+  tactical camera a nut (3.5 cm) glints with a display-referred emissive, the
+  same by day and night, and flies nose-first trailing a 1.2 m faint streak.
+  Landing sends `NutLanded` (`Landing::Ground`, `Water` over 5 cm of water or
+  the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce
+  (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and
+  the nut's crunch (heard to 160 m). A bald presses the nut flat as a coin and
+  sends a ring of pressed grass out to its 4.5 m edge in 0.7 s
+  (`BaldSlam`, `spread_slams`), showing how far it reaches; the found bald's
+  stakes follow. Tests `a_slam_runs_out_to_the_balds_edge_and_fades`,
+  `a_bald_slam_carries_farther_than_a_clink`. The story throws one
   too (`ThrowNut { from, to }`, the bald's cut scene).
 - **Marked road** (`src/zone/markers.rs`, `roads::CHAPTER_ONE`): the road
   from the yard over the Perimeter gate to the Garage (`chapter_one_road`, the
@@ -1540,7 +1558,8 @@ the stalker stands still.
   chase, lunge, and hit events. Each Perimeter gun burst (`GunSound`) plays a
   synthesized gatling or naval burst at the muzzle (`audio/guns.rs`), full
   within 90 m and fading out by 650 m. Helicopter rotors and machine blasts
-  have their own voices (see Rescue helicopter and Machines). N mutes both positional and non-positional audio.
+  have their own voices (see Rescue helicopter and Machines); a landing nut
+  clinks, plops or, in a bald, slams (see Nuts). N mutes both positional and non-positional audio.
   Playback follows the system's default audio output.
   *Footsteps* (`audio/footsteps.rs`) sound the ground underfoot: weeds, earth,
   mud, gravel (crushed stone), asphalt, rock, stepping stones and metal, each

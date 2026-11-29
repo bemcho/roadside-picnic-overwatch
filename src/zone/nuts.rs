@@ -5,7 +5,15 @@
 //! swallows it; a cobweb's thread tears; on a heat patch it glows. A grinder
 //! lets it pass. The nuts stay where they fall, as the novel's did, a
 //! breadcrumb trail of the way tried.
+//!
+//! So that a nut reads from the tactical camera, it glints wherever it lies
+//! and trails a faint streak in flight. It clinks down (`NutLanded`, heard in
+//! `audio/nuts.rs`); a bald slams it flat as a coin, and a ring of pressed
+//! grass runs out to the bald's edge, showing how far it reaches.
 
+use std::f32::consts::FRAC_PI_2;
+
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
@@ -18,10 +26,14 @@ use crate::world::Terrain;
 const RANGE: f32 = 12.0;
 /// The oldest nut on the ground is picked up past this many.
 const MAX_NUTS: usize = 60;
-const NUT_SIZE: f32 = 0.025;
+const NUT_SIZE: f32 = 0.035;
 const GRAVITY: f32 = 9.81;
 /// How a bald takes a nut: toward its middle and down, hard.
 const BALD_PULL: f32 = 40.0;
+/// The streak behind a nut in flight, in meters.
+const STREAK: f32 = 1.2;
+/// How long a bald's ring of pressed grass takes to reach its edge, in seconds.
+const SLAM_SPREAD: f32 = 0.7;
 
 #[derive(Component)]
 pub(crate) struct Nut {
@@ -31,6 +43,29 @@ pub(crate) struct Nut {
     order: u32,
     /// The anomaly it has shown, so it reacts once.
     shown: Option<Entity>,
+}
+
+/// What a nut came down on, for its sound.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Landing {
+    Ground,
+    Water,
+    /// Slammed flat by a mosquito bald.
+    Bald,
+}
+
+/// A nut came down at `at`.
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct NutLanded {
+    pub at: Vec3,
+    pub on: Landing,
+}
+
+/// The ring of pressed grass a bald's slam sends out, born at `born` seconds.
+#[derive(Component)]
+pub(super) struct BaldSlam {
+    born: f32,
+    reach: f32,
 }
 
 /// A nut the story throws for the stalker, in a cut scene.
@@ -45,6 +80,8 @@ pub(super) struct NutLook {
     mesh: Handle<Mesh>,
     steel: Handle<StandardMaterial>,
     glowing: Handle<StandardMaterial>,
+    streak: (Handle<Mesh>, Handle<StandardMaterial>),
+    ring: Handle<Mesh>,
 }
 
 pub(super) fn prepare_nuts(
@@ -54,10 +91,13 @@ pub(super) fn prepare_nuts(
 ) {
     commands.insert_resource(NutLook {
         mesh: meshes.add(Extrusion::new(RegularPolygon::new(NUT_SIZE, 6), NUT_SIZE)),
+        // The glint is display-referred (no exposure weight), so a nut shows
+        // as a bright speck by day and by night alike.
         steel: materials.add(StandardMaterial {
             base_color: Color::srgb(0.55, 0.55, 0.57),
             metallic: 0.9,
             perceptual_roughness: 0.35,
+            emissive: LinearRgba::rgb(1.1, 1.05, 0.95),
             ..default()
         }),
         glowing: materials.add(StandardMaterial {
@@ -65,6 +105,16 @@ pub(super) fn prepare_nuts(
             emissive: LinearRgba::rgb(40.0, 8.0, 1.0),
             ..default()
         }),
+        streak: (
+            meshes.add(Cuboid::new(0.03, 0.03, STREAK)),
+            materials.add(StandardMaterial {
+                base_color: Color::srgba(1.0, 0.97, 0.88, 0.8),
+                alpha_mode: AlphaMode::Add,
+                unlit: true,
+                ..default()
+            }),
+        ),
+        ring: meshes.add(Annulus::new(0.8, 1.0)),
     });
 }
 
@@ -157,6 +207,13 @@ fn nut(look: &NutLook, from: Vec3, to: Vec3, order: u32) -> impl Bundle {
         Mesh3d(look.mesh.clone()),
         MeshMaterial3d(look.steel.clone()),
         Transform::from_translation(from),
+        // Behind the nut, which faces the way it flies (-Z).
+        children![(
+            Mesh3d(look.streak.0.clone()),
+            MeshMaterial3d(look.streak.1.clone()),
+            Transform::from_xyz(0.0, 0.0, STREAK * 0.5),
+            NotShadowCaster,
+        )],
     )
 }
 
@@ -187,11 +244,12 @@ fn react(kind: AnomalyKind, calm: bool, offset: Vec2) -> Reaction {
 /// Flies the nuts, lets anomalies take them, and lays them down where they fall.
 pub(super) fn fly_nuts(
     mut commands: Commands,
-    time: Res<Time>,
-    terrain: Res<Terrain>,
+    (time, terrain): (Res<Time>, Res<Terrain>),
     look: Res<NutLook>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
     mut nuts: Query<(Entity, &mut Nut, &mut Transform)>,
     mut anomalies: Query<(Entity, &Anomaly, &GlobalTransform, &mut Cycle)>,
+    mut landed: MessageWriter<NutLanded>,
 ) {
     let dt = time.delta_secs();
     let now = time.elapsed_secs();
@@ -201,7 +259,7 @@ pub(super) fn fly_nuts(
         }
         flight.velocity.y -= GRAVITY * dt;
         pose.translation += flight.velocity * dt;
-        pose.rotate_local_x(12.0 * dt);
+        pose.look_to(flight.velocity, Vec3::Y);
         let at = pose.translation;
         let over = anomalies.iter_mut().find(|(_, anomaly, center, _)| {
             let offset = at - center.translation();
@@ -211,20 +269,8 @@ pub(super) fn fly_nuts(
             && flight.shown != Some(entity)
         {
             let offset = (at - center.translation()).xz();
-            let calm = phase(&cycle, now).calm;
-            let shown = match react(anomaly.kind, calm, offset) {
-                Reaction::None => false,
-                Reaction::Velocity(velocity) => {
-                    flight.velocity = velocity;
-                    true
-                }
-                Reaction::Strike => {
-                    cycle.next_strike = cycle.next_strike.min(now + STRIKE_WARNING);
-                    true
-                }
-                Reaction::Tear => true,
-            };
-            if shown {
+            let reaction = react(anomaly.kind, phase(&cycle, now).calm, offset);
+            if show(reaction, &mut flight, &mut cycle, now) {
                 flight.shown = Some(entity);
                 commands.entity(entity).insert(Found);
             }
@@ -235,21 +281,147 @@ pub(super) fn fly_nuts(
         }
         pose.translation.y = ground + NUT_SIZE;
         flight.resting = true;
-        let landed_in = anomalies.iter().find(|(_, anomaly, center, _)| {
-            (at - center.translation()).xz().length() < anomaly.kind.radius()
+        let landed_in = anomalies
+            .iter()
+            .find(|(_, anomaly, center, _)| {
+                (at - center.translation()).xz().length() < anomaly.kind.radius()
+            })
+            .map(|(entity, anomaly, ..)| (entity, anomaly.kind));
+        let wet = terrain.water_depth_at(at.x, at.z) > 0.05;
+        let on = land_nut(
+            (&mut commands, &mut materials),
+            &look,
+            nut,
+            &mut pose,
+            landed_in,
+            wet,
+            now,
+        );
+        landed.write(NutLanded {
+            at: pose.translation,
+            on,
         });
-        match landed_in.map(|(entity, anomaly, ..)| (entity, anomaly.kind)) {
-            Some((entity, AnomalyKind::WitchsJelly)) => {
-                commands.entity(entity).insert(Found);
-                commands.entity(nut).despawn();
-            }
-            Some((entity, AnomalyKind::HeatPatch)) => {
-                commands.entity(entity).insert(Found);
-                commands
-                    .entity(nut)
-                    .insert(MeshMaterial3d(look.glowing.clone()));
-            }
-            _ => {}
+    }
+}
+
+/// Lets an anomaly do `reaction` to a nut flying over it; true if that gave
+/// the anomaly away.
+fn show(reaction: Reaction, flight: &mut Nut, cycle: &mut Cycle, now: f32) -> bool {
+    match reaction {
+        Reaction::None => false,
+        Reaction::Velocity(velocity) => {
+            flight.velocity = velocity;
+            true
+        }
+        Reaction::Strike => {
+            cycle.next_strike = cycle.next_strike.min(now + STRIKE_WARNING);
+            true
+        }
+        Reaction::Tear => true,
+    }
+}
+
+/// Lays a nut down in what it `landed_in`, and says what it came down on.
+fn land_nut(
+    (commands, materials): (&mut Commands, &mut Assets<StandardMaterial>),
+    look: &NutLook,
+    nut: Entity,
+    pose: &mut Transform,
+    landed_in: Option<(Entity, AnomalyKind)>,
+    wet: bool,
+    now: f32,
+) -> Landing {
+    // The streak goes; the nut lies still now.
+    commands.entity(nut).despawn_children();
+    match landed_in {
+        Some((anomaly, AnomalyKind::WitchsJelly)) => {
+            commands.entity(anomaly).insert(Found);
+            commands.entity(nut).despawn();
+            Landing::Water
+        }
+        Some((anomaly, AnomalyKind::HeatPatch)) => {
+            commands.entity(anomaly).insert(Found);
+            commands
+                .entity(nut)
+                .insert(MeshMaterial3d(look.glowing.clone()));
+            Landing::Ground
+        }
+        Some((_, AnomalyKind::MosquitoBald)) => {
+            // Pressed flat as a coin, face up.
+            *pose = Transform::from_translation(
+                pose.translation.with_y(pose.translation.y - NUT_SIZE * 0.8),
+            )
+            .with_rotation(Quat::from_rotation_x(FRAC_PI_2))
+            .with_scale(Vec3::new(1.7, 1.7, 0.2));
+            let ring = materials.add(StandardMaterial {
+                base_color: slam_tint(1.0),
+                alpha_mode: AlphaMode::Add,
+                unlit: true,
+                double_sided: true,
+                cull_mode: None,
+                ..default()
+            });
+            commands.spawn(slam(look, ring, pose.translation, now));
+            Landing::Bald
+        }
+        _ if wet => Landing::Water,
+        _ => Landing::Ground,
+    }
+}
+
+fn slam_tint(strength: f32) -> Color {
+    Color::srgba(0.85, 0.82, 0.7, 0.6 * strength)
+}
+
+/// The ring of pressed grass a bald sends out from where it slams a nut down,
+/// with a material of its own to fade.
+fn slam(look: &NutLook, ring: Handle<StandardMaterial>, at: Vec3, now: f32) -> impl Bundle {
+    (
+        MeshMaterial3d(ring),
+        BaldSlam {
+            born: now,
+            reach: AnomalyKind::MosquitoBald.radius(),
+        },
+        Mesh3d(look.ring.clone()),
+        Transform::from_translation(at + Vec3::Y * 0.04)
+            .with_rotation(Quat::from_rotation_x(-FRAC_PI_2))
+            .with_scale(Vec3::splat(0.2)),
+        NotShadowCaster,
+        ZoneRoot,
+    )
+}
+
+/// How far a slam's ring has run out (0 to 1) and how strongly it still
+/// shows, `age` seconds after the slam.
+fn slam_spread(age: f32) -> (f32, f32) {
+    let run = (age / SLAM_SPREAD).clamp(0.0, 1.0);
+    let eased = 1.0 - (1.0 - run).powi(3);
+    (eased, (1.0 - run).powf(0.7))
+}
+
+/// Runs each slam's ring out to the bald's edge, fading it as it goes.
+pub(super) fn spread_slams(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut slams: Query<(
+        Entity,
+        &BaldSlam,
+        &mut Transform,
+        &MeshMaterial3d<StandardMaterial>,
+    )>,
+) {
+    let now = time.elapsed_secs();
+    for (entity, slam, mut pose, material) in &mut slams {
+        let age = now - slam.born;
+        if age > SLAM_SPREAD {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let (run, strength) = slam_spread(age);
+        pose.scale = Vec3::splat((slam.reach * run).max(0.2));
+        if let Some(mut ring) = materials.get_mut(&material.0) {
+            ring.base_color = slam_tint(strength);
         }
     }
 }
@@ -279,6 +451,16 @@ mod tests {
         let far = Vec3::new(40.0, 0.0, 0.0);
         let landed = landing(hand, lob(hand, far), 0.0);
         assert!((landed.x - RANGE).abs() < 0.2, "{landed}");
+    }
+
+    #[test]
+    fn a_slam_runs_out_to_the_balds_edge_and_fades() {
+        let (start, bright) = slam_spread(0.0);
+        let (half, _) = slam_spread(SLAM_SPREAD * 0.5);
+        let (end, gone) = slam_spread(SLAM_SPREAD);
+        assert_eq!((start, bright), (0.0, 1.0));
+        assert!(half > 0.8, "it races out first, then slows");
+        assert_eq!((end, gone), (1.0, 0.0));
     }
 
     #[test]

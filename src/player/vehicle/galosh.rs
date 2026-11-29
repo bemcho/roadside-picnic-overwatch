@@ -15,6 +15,7 @@ use crate::world::{
     Underfoot,
 };
 
+use super::super::lamps;
 use super::super::orders::MoveOrder;
 use super::super::path::Mobility;
 use super::{Driving, Player, Seat, axis};
@@ -130,13 +131,16 @@ pub(crate) fn spawn_galosh(
             },
             Transform::from_xyz(at.x, ground, at.y).with_rotation(Quat::from_rotation_y(yaw)),
             Visibility::default(),
-            children![(
-                // Bow from model +X to the seat's forward, +Z; keel on the origin.
-                Transform::from_xyz(0.0, KEEL, 0.0)
-                    .with_rotation(Quat::from_rotation_y(-FRAC_PI_2))
-                    .with_scale(Vec3::splat(MODEL_SCALE)),
-                WorldAssetRoot(assets::load_vehicle_scene(assets, assets::GALOSH)),
-            )],
+            children![
+                lamps::bow_lamp(DECK, HALF_EXTENTS.y - 0.3),
+                (
+                    // Bow from model +X to the seat's forward, +Z; keel on the origin.
+                    Transform::from_xyz(0.0, KEEL, 0.0)
+                        .with_rotation(Quat::from_rotation_y(-FRAC_PI_2))
+                        .with_scale(Vec3::splat(MODEL_SCALE)),
+                    WorldAssetRoot(assets::load_vehicle_scene(assets, assets::GALOSH)),
+                )
+            ],
         ))
         .id()
 }
