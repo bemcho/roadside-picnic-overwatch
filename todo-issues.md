@@ -8,16 +8,4 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
-## No built-in frame-time log for hitch hunts
-
-- **What:** measuring a hitch needs either a `bevy/trace_chrome` build
-  (multi-GB traces) or a temporary system that logs each frame's
-  `Time<Real>` delta and the stalker's position, which must be added and
-  removed again (done for the hangar stutter, 2026-11-29).
-  `RenderDiagnosticsPlugin` stretches stalls to over 1 s, so it can't time hitches.
-- **How it shows:** every stutter investigation edits game code just to log,
-  and risks committing the temporary system.
-- **Fix:** a small system behind an env var (e.g. `RP_LOG_FRAMES=1`) that logs
-  frames over a threshold with the stalker's position, documented under
-  **RAM and GPU** in `doc/world-reference.md`. Pairs with the frame-hitch
-  correlator queued in agentic-tooling's `todo-issues.md`.
+_No open entries._

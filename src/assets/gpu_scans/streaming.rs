@@ -28,6 +28,17 @@ use super::{GpuScans, GpuTier, State, gb, scan_budget};
 /// keeps the budget on the driver's live VRAM reading.
 pub struct GpuScansPlugin;
 
+/// A scan moving on or off the GPU, for the `--trace-frames` log.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub enum ScanTraffic {
+    /// Admitted: its file starts loading, seconds before it lands.
+    Loading(&'static str),
+    /// Dropped from the GPU.
+    Left(&'static str),
+    /// First frame on the GPU: the frame before paid its upload.
+    Landed(&'static str),
+}
+
 impl Plugin for GpuScansPlugin {
     fn build(&self, app: &mut App) {
         // The budget until the first live reading, and for good where the
@@ -43,6 +54,7 @@ impl Plugin for GpuScansPlugin {
             .insert_resource(GpuTier::fallback(vram_gb, launch.gpu_tier))
             .insert_resource(residency.clone())
             .insert_resource(RenderErrorHandler(handle_render_error))
+            .add_message::<ScanTraffic>()
             .add_systems(
                 First,
                 (track_vram_budget, note_resident_scans).run_if(in_state(AppState::InGame)),
@@ -166,20 +178,23 @@ fn estimate_scans(fill: Res<RamFill>, mut scans: ResMut<GpuScans>) {
 /// Applies this frame's plan: evicted scans drop their handles, which frees
 /// their GPU copy, and admitted ones start loading. It runs only in game, so
 /// no `ram://` load starts before the fill is full.
-fn admit_scans(
+pub(crate) fn admit_scans(
     mut scans: ResMut<GpuScans>,
     server: Res<AssetServer>,
     time: Res<Time<Real>>,
     residency: Res<ScanResidency>,
+    mut traffic: MessageWriter<ScanTraffic>,
 ) {
     let admission = scans.plan(time.elapsed_secs());
     for path in admission.evict {
         scans.unload(path);
         residency.lock().forget(path);
         info!("UHD scan {path} left the GPU");
+        traffic.write(ScanTraffic::Left(path));
     }
     for path in admission.load {
         scans.load(path, &server);
+        traffic.write(ScanTraffic::Loading(path));
     }
 }
 
@@ -293,7 +308,11 @@ fn measure_scans(
 
 /// Copies the render world's confirmations into `GpuScans` and logs each
 /// scan's first frame on the GPU.
-fn note_resident_scans(mut scans: ResMut<GpuScans>, residency: Res<ScanResidency>) {
+fn note_resident_scans(
+    mut scans: ResMut<GpuScans>,
+    residency: Res<ScanResidency>,
+    mut traffic: MessageWriter<ScanTraffic>,
+) {
     let residency = residency.lock();
     for &path in &residency.ready {
         if let Some(bytes) = scans.mark_resident(path) {
@@ -302,6 +321,7 @@ fn note_resident_scans(mut scans: ResMut<GpuScans>, residency: Res<ScanResidency
                 "UHD scan {path} on the GPU ({} MB); {used:.1} of {budget:.1} GB",
                 bytes >> 20
             );
+            traffic.write(ScanTraffic::Landed(path));
         }
     }
 }

@@ -4,6 +4,8 @@
 
 mod assets;
 mod audio;
+#[cfg(not(target_arch = "wasm32"))]
+mod frame_trace;
 mod launch;
 mod player;
 mod render;
@@ -69,7 +71,7 @@ fn main() {
         .add_systems(Update, toggle_pause.run_if(in_state(AppState::InGame)))
         .add_systems(Update, quit_on_q.run_if(in_state(AppState::InGame)));
     #[cfg(not(target_arch = "wasm32"))]
-    app.add_plugins(RamSourcePlugin);
+    app.add_plugins((RamSourcePlugin, frame_trace::FrameTracePlugin));
     app.run();
 }
 

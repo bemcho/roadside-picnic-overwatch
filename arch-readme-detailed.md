@@ -126,7 +126,7 @@ messages.
 | 6 | `PreloadedAssets` + `Startup: preload_game_assets` (`main.rs:59-60`) | The splash's readiness list |
 | 7 | the six project plugins (`main.rs:61-68`) | Audio, World, Player, Zone, Ui, Save |
 | 8 | `toggle_pause`, `quit_on_q` in `Update` while `InGame` (`main.rs:69-70`) | App-wide keys |
-| 9 | `RamSourcePlugin` (native only, `main.rs:71-72`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts |
+| 9 | `RamSourcePlugin` and `FrameTracePlugin` (native only, `main.rs:73-74`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `FrameTracePlugin` does nothing without `--trace-frames`, and otherwise reads `GpuScansPlugin`'s `ScanTraffic` and runs after `admit_scans` in `Last` |
 
 ```mermaid
 flowchart LR
