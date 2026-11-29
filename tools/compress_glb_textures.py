@@ -6,7 +6,9 @@ occlusion) linear BC7, all zstd-supercompressed. Bevy reads embedded `image/ktx2
 and the textures take a quarter of the VRAM and bandwidth.
 
 Run it as the last step of an asset's pipeline: Blender and glTF Transform cannot read the converted
-textures. Images that are already KTX2 are left alone, so re-running is safe.
+textures. Validate before it: `gltf-transform validate` then reports every embedded KTX2 image as
+TEXTURE_INVALID_IMAGE_MIME_TYPE ('image/ktx2' is not core glTF), the one error expected after it.
+Images that are already KTX2 are left alone, so re-running is safe.
 
     python3 tools/compress_glb_textures.py assets/models/base/hangar.glb [more.glb ...]
 

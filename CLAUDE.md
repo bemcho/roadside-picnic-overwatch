@@ -183,7 +183,9 @@ cargo test world::base::artifacts::tests::idle_motion_bobs_and_turns_from_a_stab
 # Format check (CI-style)
 cargo fmt -- --check
 
-# Validate a changed GLB
+# Validate a changed GLB, before compress_glb_textures.py: the game's embedded
+# KTX2 is not core glTF, so a compressed GLB always reports
+# TEXTURE_INVALID_IMAGE_MIME_TYPE ('image/ktx2'), and only that error is expected
 npx @gltf-transform/cli validate path/to/model.glb
 
 # Offline meshlet preprocessing of dense UHD scans (slow, opt-in feature)
