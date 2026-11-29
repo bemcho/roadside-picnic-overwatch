@@ -8,6 +8,9 @@ mod path;
 mod route;
 pub(crate) mod vehicle;
 
+#[cfg(test)]
+pub(crate) use orders::ON_FOOT_MAX_GRADE;
+
 use std::f32::consts::PI;
 
 use bevy::camera::Exposure;

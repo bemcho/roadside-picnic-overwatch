@@ -180,6 +180,11 @@ cargo test
 cargo test world::base::artifacts -- --nocapture
 cargo test world::base::artifacts::tests::idle_motion_bobs_and_turns_from_a_stable_rest_pose -- --exact --nocapture
 
+# World dumps for the Julia tools (TerrainLab, RouteLab), no window needed:
+# masks/ (TerrainLab's field.bin + meta.json, plus masks.bin), turrets.csv and
+# routes.json in target/world-dump/ (or $WORLD_DUMP_DIR); see src/dump.rs
+cargo test --release dump_ -- --ignored --nocapture
+
 # Format check (CI-style)
 cargo fmt -- --check
 
@@ -270,6 +275,7 @@ src/
 ├── states.rs        # AppState + InGamePhase, state transitions, pause toggle
 ├── save.rs          # saved progress: survey, clock, stalker and car positions
 ├── frame_trace.rs   # --trace-frames: one CSV row per frame (native only)
+├── dump.rs          # world dumps for the offline tools (ignored tests; tests only)
 ├── assets/          # asset path constants + startup preload handles
 ├── audio/           # synthesized ambience, effects, positional creature cues
 ├── player/          # stalker, animation, camera, orders/pathfinding, vehicle

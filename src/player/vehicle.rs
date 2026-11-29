@@ -4,6 +4,8 @@
 mod carrier;
 mod carrier_track;
 mod contact;
+#[cfg(test)]
+mod dump;
 mod galosh;
 mod patrol;
 mod track_loop;

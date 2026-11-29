@@ -965,6 +965,33 @@ pub(crate) fn steer_carrier(
     }
 }
 
+/// The carrier's expedition, out and home, for the routes dump.
+#[cfg(test)]
+pub(super) fn dumped_routes() -> Vec<crate::dump::Route> {
+    use crate::dump::{Mover, Route};
+    let Paths { out, home, .. } = Paths::new();
+    let road = expedition_route().to_vec();
+    let mut back = road.clone();
+    back.reverse();
+    [
+        ("expedition_out", road, out),
+        ("expedition_home", back, home),
+    ]
+    .into_iter()
+    .map(|(name, waypoints, path)| Route {
+        name,
+        closed: false,
+        movers: vec![Mover {
+            name: "carrier",
+            half_size: BODY.half_size,
+        }],
+        lane_offset: KEEP_RIGHT,
+        waypoints,
+        points: path.points,
+    })
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -34,6 +34,13 @@ state machine, shared asset preloading, and seven project plugins:
 Native builds also add `FrameTracePlugin` (`src/frame_trace.rs`), which does
 nothing unless `--trace-frames <FILE>` names a CSV to log every frame to.
 
+World dumps for the offline Julia tools are ignored tests, not game code
+(`src/dump.rs`, `world/dump.rs`, `player/vehicle/dump.rs`): each sits beside
+the data it reads and calls the functions the game itself runs (`Terrain`,
+`turrets::posts`, the fleet's lanes, the carrier's paths), so a dump cannot
+disagree with what is on screen. Run them with
+`cargo test --release dump_ -- --ignored`.
+
 There is deliberately no separate engine, physics crate or networking layer.
 Most runtime state is local ECS data, and the world is rebuilt
 deterministically from fixed seeds and placements. Only the player's progress

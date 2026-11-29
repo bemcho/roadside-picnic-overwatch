@@ -1,0 +1,127 @@
+//! World dumps for the offline analysis tools (the Julia labs): the world's
+//! data as the game builds it, written by ignored tests so that a dump reads
+//! the same functions and constants the game runs, private ones included,
+//! with no window or GPU.
+//!
+//! ```text
+//! cargo test --release dump_ -- --ignored             # every dump
+//! cargo test --release dump_turrets -- --ignored      # one of them
+//! ```
+//!
+//! Files land in `target/world-dump/` (or `$WORLD_DUMP_DIR`):
+//!
+//! - `masks/`: `field.bin` and `meta.json` in TerrainLab's format (rendered
+//!   height, water depth, road mask), with the placement masks in
+//!   `masks.bin` (`world::dump::dump_masks`);
+//! - `turrets.csv`: each gun's post and scan (`world::dump::dump_turrets`);
+//! - `routes.json`: every driven route and its movers' footprints
+//!   (`player::vehicle::dump::dump_routes`).
+//!
+//! Every file names the commit it was dumped from, so an analysis can be tied
+//! to a build. Nothing in the game reads a dump back.
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+use bevy::prelude::*;
+
+/// The directory dumps go to, created if missing.
+pub(crate) fn out_dir() -> PathBuf {
+    let dir = std::env::var_os("WORLD_DUMP_DIR").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/world-dump"),
+        PathBuf::from,
+    );
+    fs::create_dir_all(&dir).expect("create the dump directory");
+    dir
+}
+
+/// The commit the checkout is at, with `-dirty` when it has uncommitted
+/// changes, or `unknown` without git.
+pub(crate) fn source() -> String {
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(args)
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    match git(&["rev-parse", "HEAD"]) {
+        Some(commit) if git(&["status", "--porcelain"]).is_some_and(|s| !s.is_empty()) => {
+            format!("{commit}-dirty")
+        }
+        Some(commit) => commit,
+        None => "unknown".to_owned(),
+    }
+}
+
+/// Writes `rows` under a `# source <commit>` line and a header row.
+pub(crate) fn write_csv(name: &str, header: &str, rows: &[String]) -> PathBuf {
+    let path = out_dir().join(name);
+    let mut text = format!("# source {}\n{header}\n", source());
+    for row in rows {
+        text.push_str(row);
+        text.push('\n');
+    }
+    fs::write(&path, text).expect("write the dump");
+    path
+}
+
+/// A body that drives a route, and the half extents of its footprint in
+/// meters (across, along).
+pub(crate) struct Mover {
+    pub(crate) name: &'static str,
+    pub(crate) half_size: Vec2,
+}
+
+/// A route as its movers drive it: the path they follow, in driving order.
+pub(crate) struct Route {
+    pub(crate) name: &'static str,
+    /// Whether the path closes on itself.
+    pub(crate) closed: bool,
+    pub(crate) movers: Vec<Mover>,
+    /// How far right of the route's centerline the path keeps, in meters.
+    pub(crate) lane_offset: f32,
+    /// The waypoints the route is placed by, before lane keeping and corners
+    /// (the patrol's: the centers of its two turns).
+    pub(crate) waypoints: Vec<Vec2>,
+    /// The path driven, in world meters (x, z).
+    pub(crate) points: Vec<Vec2>,
+}
+
+/// The routes as JSON, each point with the ground height under it
+/// (`height(x, z)`) as `[x, z, y]`.
+pub(crate) fn routes_json(routes: &[Route], height: impl Fn(Vec2) -> f32) -> String {
+    let xz = |p: &Vec2| format!("[{:.3}, {:.3}]", p.x, p.y);
+    let xzy = |p: &Vec2| format!("[{:.3}, {:.3}, {:.3}]", p.x, p.y, height(*p));
+    let list = |items: Vec<String>| items.join(", ");
+    let mut out = format!(
+        "{{\n  \"source\": \"{}\",\n  \"y\": \"Terrain::height_at\",\n  \"routes\": [\n",
+        source()
+    );
+    for (i, route) in routes.iter().enumerate() {
+        let movers = route.movers.iter().map(|m| {
+            format!(
+                "{{\"name\": \"{}\", \"half_width_m\": {:.3}, \"half_length_m\": {:.3}}}",
+                m.name, m.half_size.x, m.half_size.y
+            )
+        });
+        let _ = write!(
+            out,
+            "    {{\n      \"name\": \"{}\",\n      \"closed\": {},\n      \"movers\": [{}],\n      \
+             \"lane_offset_m\": {:.3},\n      \"waypoints\": [{}],\n      \"points\": [{}]\n    }}{}\n",
+            route.name,
+            route.closed,
+            list(movers.collect()),
+            route.lane_offset,
+            list(route.waypoints.iter().map(xz).collect()),
+            list(route.points.iter().map(xzy).collect()),
+            if i + 1 < routes.len() { "," } else { "" },
+        );
+    }
+    out.push_str("  ]\n}\n");
+    out
+}
