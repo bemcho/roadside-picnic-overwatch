@@ -325,8 +325,8 @@ Every weed and bush is an imported model (`assets::PlantModel`): an entity with
 the textured `medium/` mesh within 30 m of the camera and a child with the
 texture-free `low/` mesh (same material) out to the scenery range, so plants
 sharing a model draw as one GPU instance batch. `stream_full_plants` wants the
-full `uhd/` scans of plants within `UPLOAD_LEAD` (40 m) of the stalker from
-`GpuScans`, and once the scan of the one plant nearest the stalker within 8 m
+full `uhd/` scans of the three species nearest the stalker within `UPLOAD_LEAD`
+(40 m) from `GpuScans` (`SCAN_SPECIES`: only the nearest plant ever shows one), and once the scan of the one plant nearest the stalker within 8 m
 is on the GPU, puts it in place of that plant and hides the plant. If the scan
 leaves the GPU the instance goes (that is when the GPU frees it) and the plant
 shows again.

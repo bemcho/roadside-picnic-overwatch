@@ -1090,7 +1090,9 @@ full scan     uhd/ scene via GpuScans    the one nearest plant within 8 m
   leaves the materials unchanged, where changing a material would re-specialize
   every plant drawn with it" (`:107-109`), which once cut 26 FPS to 7.
 - **Full scan** (`stream_full_plants`, `:671`; `want_plant_scans`, `:718`)
-  asks `GpuScans` for plants within 40 m (at distance - 8), spawns the nearest
+  asks `GpuScans` for the `SCAN_SPECIES` (3) species nearest the stalker
+  within 40 m (each at its nearest plant's distance - 8; every species in
+  reach filled the scan budget by the hangar and thrashed it), spawns the nearest
   one's scene hidden as a child of its tile, and `reveal_full_plant` (`:748`)
   swaps it in. `sway_full_plants` (`:242`) rotates that scene about its root,
   since it keeps the scan's own materials.

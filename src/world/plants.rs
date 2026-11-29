@@ -48,6 +48,12 @@ const FAR: f32 = 66.0;
 const FAR_FADE: f32 = 10.0;
 /// The plant nearest the stalker within this distance shows its full scan.
 const FULL_RANGE: f32 = 8.0;
+/// How many species' full scans are wanted at once: the nearest ones, as only
+/// the nearest plant ever shows its scan. Wanting every species within
+/// `UPLOAD_LEAD` filled the whole scan budget by the hangar (a dozen species,
+/// 70-140 MB each), dropping and reloading scans as the stalker walked, each
+/// upload a 120-200 ms frame.
+const SCAN_SPECIES: usize = 3;
 /// Plants spawned per frame at most: a tile's thousands at once stalled the
 /// frame in Bevy's per-entity material and visibility bookkeeping.
 const PLANTS_PER_FRAME: usize = 150;
@@ -746,14 +752,16 @@ pub(super) fn stream_full_plants(
         .observe(reveal_full_plant);
 }
 
-/// Wants the full scan of every plant within `UPLOAD_LEAD` of `player`, and
-/// returns the nearest plant within `FULL_RANGE` that has one.
+/// Wants the full scans of the `SCAN_SPECIES` species nearest `player` within
+/// `UPLOAD_LEAD`, and returns the nearest plant within `FULL_RANGE` that has
+/// one.
 fn want_plant_scans<'a>(
     scans: &mut GpuScans,
     player: Vec2,
     plants: &'a PlantsQuery,
 ) -> Option<NearPlant<'a>> {
     let mut nearest: Option<(f32, NearPlant)> = None;
+    let mut species = NearestSpecies::default();
     for (entity, plant, pose, tile) in plants {
         let Some(full) = plant.model.full else {
             continue;
@@ -762,7 +770,7 @@ fn want_plant_scans<'a>(
         if distance > UPLOAD_LEAD {
             continue;
         }
-        scans.want(full, distance - FULL_RANGE);
+        species.note(full, distance);
         let closer = nearest.as_ref().is_none_or(|(best, _)| distance < *best);
         if distance <= FULL_RANGE && closer {
             let near = NearPlant {
@@ -774,7 +782,29 @@ fn want_plant_scans<'a>(
             nearest = Some((distance, near));
         }
     }
+    for (full, distance) in species.nearest() {
+        scans.want(full, distance - FULL_RANGE);
+    }
     nearest.map(|(_, near)| near)
+}
+
+/// Each species' full scan and how far its nearest plant stands.
+#[derive(Default)]
+struct NearestSpecies(Vec<(&'static str, f32)>);
+
+impl NearestSpecies {
+    fn note(&mut self, full: &'static str, distance: f32) {
+        match self.0.iter_mut().find(|(scan, _)| *scan == full) {
+            Some((_, nearest)) => *nearest = nearest.min(distance),
+            None => self.0.push((full, distance)),
+        }
+    }
+
+    /// The `SCAN_SPECIES` nearest species, nearest first.
+    fn nearest(mut self) -> impl Iterator<Item = (&'static str, f32)> {
+        self.0.sort_by(|a, b| a.1.total_cmp(&b.1));
+        self.0.into_iter().take(SCAN_SPECIES)
+    }
 }
 
 /// Shows a loaded full scan and hides the plant it stands in for.
@@ -1256,6 +1286,24 @@ mod tests {
         assert!(full_plants(&mut app).is_empty(), "too far to show");
         let plan = app.world_mut().resource_mut::<GpuScans>().plan(0.0);
         assert_eq!(plan.load, [shrub_scan()]);
+    }
+
+    #[test]
+    fn only_the_nearest_species_ask_for_their_scans() {
+        let mut species = NearestSpecies::default();
+        for (full, distance) in [
+            ("a", 30.0),
+            ("b", 12.0),
+            ("a", 9.0),
+            ("c", 20.0),
+            ("d", 15.0),
+            ("e", 39.0),
+        ] {
+            species.note(full, distance);
+        }
+        let wanted: Vec<_> = species.nearest().collect();
+        assert_eq!(wanted, [("a", 9.0), ("b", 12.0), ("d", 15.0)]);
+        assert_eq!(wanted.len(), SCAN_SPECIES);
     }
 
     #[test]

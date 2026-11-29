@@ -254,8 +254,11 @@ the stalker stands still.
   with the near model's material out to 66 m (plus the camera's reach), the
   textured `medium/` model within 30 m of the camera, and the full `uhd/` scan
   for the plant nearest the stalker within 8 m (henbane and ragweed have no
-  textured scan). `stream_full_plants` asks `GpuScans` for the scans of plants
-  within 40 m (`UPLOAD_LEAD`) and shows one only once it is on the GPU; the
+  textured scan). `stream_full_plants` asks `GpuScans` for the scans of the three
+  species nearest the stalker within 40 m (`UPLOAD_LEAD`, `SCAN_SPECIES`) and
+  shows one only once it is on the GPU (asking for every species in reach, a
+  dozen by the hangar at 70-140 MB each, filled the scan budget there: scans
+  left and came back as the stalker walked, each upload a 120-200 ms frame); the
   plant's own model stays until then, and shows again if the scan leaves the
   GPU. The multipart UHD scans differ in shape from their medium
   models, so their swap shows. Plants sharing a model draw as one GPU
