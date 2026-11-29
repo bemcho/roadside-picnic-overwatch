@@ -124,7 +124,7 @@ messages.
 | 4a | `render::RenderTuningPlugin` (`main.rs:55`) | After `DefaultPlugins`: its `finish` runs after `PbrPlugin`'s, which inserts the `GlobalClusterSettings` it switches to CPU clustering |
 | 5 | `init_state::<AppState>`, `add_sub_state::<SplashPhase>`, `add_sub_state::<InGamePhase>` (`main.rs:56-58`) | States before any plugin that uses `in_state` |
 | 6 | `PreloadedAssets` + `Startup: preload_game_assets` (`main.rs:59-60`) | The splash's readiness list |
-| 7 | the six project plugins (`main.rs:61-68`) | Audio, World, Player, Zone, Ui, Save |
+| 7 | the seven project plugins (`main.rs`) | Audio, World, Player, Zone, Story, Ui, Save |
 | 8 | `toggle_pause`, `quit_on_q` in `Update` while `InGame` (`main.rs:69-70`) | App-wide keys |
 | 9 | `RamSourcePlugin` and `FrameTracePlugin` (native only, `main.rs:73-74`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `FrameTracePlugin` does nothing without `--trace-frames`, and otherwise reads `GpuScansPlugin`'s `ScanTraffic` and runs after `admit_scans` in `Last` |
 
@@ -2223,16 +2223,60 @@ segments laid on `mesh_height_at + water_depth_at` every frame, never under 34
 px across, with a depth bias that puts it over the road and stones but behind
 the stalker (`locator.rs:1-4, 32-34`). It pulses once the stalker stands still.
 
-### 10.3 The Zone loop (placeholder)
+### 10.3 The Zone: anomalies, nuts and Chapter 1
 
-`ZonePlugin` (`zone/mod.rs`) spawns, on entry, a `ZoneRoot` with 7 artifact
-spheres and 3 anomaly cylinders, "placeholder geometry for now"
-(`zone/mod.rs:3-4`). `trigger_anomalies` (`:113`, Running) counts a touch
-within 0.85 m horizontally and 1.5 m vertically and writes `Respawn`.
+`ZonePlugin` (`zone/mod.rs`) spawns, on entry under a `ZoneRoot`, the
+placeholder collectible spheres, every anomaly in `anomalies::placements` (a
+fixed table: nine on open ground, the Garage's three, and the bald past the
+27th marker) and the marked road's 27 poles (`markers.rs`). It then runs one
+chain in `Running`:
 
-There is no pickup yet: `ZoneRun.artifacts_collected` is never incremented, so
-the HUD always shows 0. These collectibles are not the hangar showcase
-(section 6.8): don't conflate them.
+```mermaid
+flowchart LR
+    RD["restore_discoveries<br/>(save's found list -> Found)"] --> DR["dress_anomalies<br/>(Added&lt;Anomaly&gt;: code-built tell)"]
+    DR --> CY["cycle_anomalies<br/>(grinder rest, ghost, bolts)"]
+    CY --> DS["drift_shimmers"] --> TR["trigger_anomalies<br/>effect(kind, phase, victim)"]
+    TR --> SH["stop_hearts<br/>(HeartFailure timer -> Died)"]
+    SH --> TN["throw_nut (G)"] --> FN["fly_nuts<br/>(reactions insert Found)"]
+    FN --> RF["record_found<br/>(Describe, KeepOut, Discoveries)"] --> SF["stake_found"]
+```
+
+Why it is built this way:
+
+- **One pure rule.** What an anomaly does is `effect(kind, Phase, Victim)`
+  returning `None`, `Kill`, `Touch` or `Scorch`, so each kind's behaviour is a
+  unit test with no world (`anomalies.rs` tests). The systems only gather the
+  victim (the stalker on foot; aboard the galosh, the galosh, not living) and
+  act on the result.
+- **Found is a component.** A nut's reaction, a death or an obvious kind
+  (grinder, fluff, ghost, shadow, heat) inserts `Found`; `record_found` reacts
+  to `Added<Found>` once: tooltip, a `KeepOut` for kinds that kill where they
+  stand, and the save's `Discoveries`. `KeepOut` is not a `Collider`, so it
+  steers routes (`orders::Routing`) without pushing bodies out.
+- **Tells are code-built** (`tells.rs`): meshes and materials made once per
+  anomaly, animated by small systems (flames at night, fluff on `Wind`,
+  cobweb threads near the stalker, the shadow from the `Sun` transform).
+
+`StoryPlugin` (`story/`) plays Chapter 1 over this. `Chapter { stage, since, entered }`
+is a resource; `advance_chapter` gathers `Facts` (aboard, positions, E by the
+full empty, Kirill arrived, homing, the shimmer clear, seconds in the stage)
+and asks the pure `next_stage`; `enter_stage` acts once per change and keeps
+the stage it acted on in `Chapter`, so a restart clears it (`Galosh::fly_home`
+on the return, the `WorldClock` released 5 h 10 min on at the end);
+`hold_clock` holds the clock while the run is under way and the stalker
+within 60 m of the galosh. The chain runs `.after(fly_galosh)`, the end of
+the player chain, so a boarding, exit or respawn that frame is already seen. `cross_shimmer` replaces the nearest shimmer's
+`Drift` with a one-way `Drift::crossing` over the road by marker 17, from
+where it is, so it never jumps and never crosses again; the stage waits
+until `Drift::past(25 m)`. Kirill and Tender (`crew.rs`) are townsfolk rigs
+with their own idle/walk graph; `walk_crew` walks Kirill on foot in the
+Garage stages, and in `PostUpdate` `seat_crew` puts them on the deck and
+`carry_full_empty` places the empty (floor, between the two, deck, gone).
+A `Respawn` restarts the chapter unless it is done; the save keeps only
+`chapter1 done`.
+
+The collectible spheres are not the hangar showcase (section 6.8): don't
+conflate them. `ZoneRun.artifacts_collected` is still never incremented.
 
 ### 10.4 Messages
 
@@ -2241,8 +2285,8 @@ production (test-only `add_message` calls left out):
 
 | Message | Declared | Registered by | Writers | Readers |
 |---|---|---|---|---|
-| `Died` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies` (`zone/mod.rs:115`), `fire_turrets` (`turrets/fire.rs:178`), `move_mutants` (`wildlife/mutants.rs:365`) | `die` (`ui/death.rs`): sets `InGamePhase::Dead` |
-| `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`) |
+| `Died` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies`, `stop_hearts` (`zone/anomalies.rs`), `fire_turrets` (`turrets/fire.rs:178`), `move_mutants` (`wildlife/mutants.rs:365`) | `die` (`ui/death.rs`): sets `InGamePhase::Dead` |
+| `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`) |
 | `CreatureSound` | `wildlife/sound.rs:18-23` | `GameAudioPlugin` (`audio/mod.rs:41`) | `move_wildlife` (`wildlife/movement.rs:323`), `move_mutants`, via `MotionSound::emit` (`sound.rs:48`) | `play_creature_sounds` (`audio/creatures.rs:129`) |
 | `GunSound` | `turrets/fire.rs:30-34` | Audio (`audio/mod.rs:42`) and turrets (`turrets.rs:82`) | `fire_turrets` | `play_gun_sounds` (`audio/guns.rs:85`) |
 | `TreeBreak` | `tree_fall.rs:46-52` | `WorldPlugin` (`world/mod.rs:131`) | `pick_tree_to_break` (`tree_fall.rs:54`), `knock_down_light_solids` (`crush.rs:73`) | `break_selected_trees` (`tree_fall.rs:104`) |
@@ -2436,8 +2480,10 @@ so the next change in the area can fix it.
    for a sink).
 8. `update_hud_stats` writes its `Text` every frame; the other HUD systems write
    only on a change.
-9. *(hypothesis, not verified)* `trigger_anomalies` is unordered against
-   `respawn_player`, so one touch could be counted on two frames.
+9. *(hypothesis, not verified)* `trigger_anomalies` writes `Died` and counts
+   the trigger every frame the stalker stands in a killing anomaly until the
+   phase turns `Dead` on the next transition, so one death could be counted
+   twice.
 10. The fog's wind offset accumulates without wrapping; over a very long session
     its float precision falls and the drift could start to step *(inferred)*.
 11. Audio is re-synthesized at every launch (382-456 ms of the first frame), an

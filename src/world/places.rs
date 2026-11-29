@@ -61,6 +61,16 @@ pub enum Place {
     /// A New Harmont townsperson walking the streets.
     Townsfolk(TownsfolkRole),
     Artifact(usize),
+    /// The Institute's hover platform.
+    Galosh,
+    /// A found anomaly, or one whose tell shows.
+    Anomaly(crate::zone::AnomalyKind),
+    /// Kirill Panov, the Institute's man on Chapter 1's run.
+    Kirill,
+    /// Tender, the lab assistant along for the ride.
+    Tender,
+    /// A pole of the Institute's marked road into the Zone.
+    Marker,
 }
 
 /// Describes its entity where it stands, within an upright span of `height`

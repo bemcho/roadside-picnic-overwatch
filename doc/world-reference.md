@@ -1372,6 +1372,102 @@ the stalker stands still.
   The vehicle uses mipmaps and anisotropic filtering to keep angled armor sharp.
   Regenerate `src/world/pillars/armored_vehicle.rs` with `tools/trim_tree_base.py`
   after mesh changes.
+- **Galosh** (`src/player/vehicle/galosh.rs`): the Institute's open hover
+  platform (калоша) from Chapter 1, a Tripo model (`assets::GALOSH`, task
+  `galosh-4f98cba4` in the workspace's `models/tripo-out/`, 4K textures,
+  compressed with `tools/compress_glb_textures.py`) scaled 7× to a 7 by 2 m
+  hull, bow along the entity's +Z. It is boarded and left with E like the car
+  (`Seat`, deck at `DECK` 1.25 m), but only while it stands (`seat.open`):
+  settled at 0.6 m and still. Under way it climbs at 1.2 m/s to `CRUISE`
+  (5 m, Red's "five meters, no higher") before moving, cruises at 6 m/s,
+  turns at 0.7 rad/s and settles back when idle. A click flies it straight
+  (`HOVER_ROUTING`: over solids, water and any grade) around only the found
+  anomalies' `KeepOut`s; WASD steers it and cancels the order; Space stops
+  it and drops the order, so it settles. Its course
+  recorder (курсограф) keeps a point every 5 m while the stalker is aboard;
+  `fly_home` flies that course back, point by point within 3 m, ahead of any
+  click or key. Metal underfoot, unclimbable, `InstitutePass` for the
+  Perimeter boom. Hull collision is four 1 m pillars along its keel. Tests:
+  `the_course_recorder_flies_the_way_back_in_reverse`,
+  `it_turns_toward_its_target_before_flying_ahead`.
+- **Anomalies** (`src/zone/{anomalies,tells}.rs`): the novel's ten kinds
+  (`AnomalyKind`), in a fixed table (`placements`): nine on open ground in the
+  Zone, the Garage's witch's jelly pit, silver cobweb and shadow, and a
+  mosquito bald 45% of the way from the 27th marker to the Garage. Each is
+  invisible or near so until `Found`; one pure rule (`effect`) says what it
+  does to a victim (offset, height, moving, prone, living), tested without a
+  world. Radius and reach (m): bald 4.5 / 25 (it kills anything under it,
+  the galosh too); meat grinder 3 / 3 (kills the living, then lies spent
+  600 s); witch's jelly 1.6 / 0.6; burning fluff 10 / 3 (harmless to a
+  suited stalker); silver cobweb 1 / 3 (a touch starts `HeartFailure`: the
+  stalker drops dead 180 s later, wherever they are, every other anomaly
+  still taking them meanwhile; dying of anything else clears it,
+  `heal_on_respawn`); merry ghost 3.5 / 3
+  (active 14 s of every 45); shadow 1.5 (harmless); lightning 4 / 12 (a bolt
+  every 9 s after 1.5 s of sparks; prone bodies are spared); heat patch
+  12 / 3 (scorches after 2.5 s); crawling shimmer 6 / 8 (takes only what
+  moves). The stalker on foot is the victim; aboard the galosh, the galosh is
+  (not living, moving while under way); the car and the carrier are safe.
+  A kill writes `Died`. Tells are code-built (no imported models): a glossy
+  flat star for a bald, candles and tar by a grinder, a puddle with blue
+  flames at night (outside 05:30–20:30) for the jelly, 18 drifting tufts on
+  the `Wind`, threads that show for 1.5 s within 6 m, a dust devil over
+  planks, a tyre whose shadow falls toward the sun, lilac sparks and a bolt,
+  an ash disc, and a transmissive sphere for the shimmer. The shimmer drifts
+  ±45 m over 150 s along a line parallel to the marked road, 38 m off it
+  (`Drift`; test `the_shimmer_keeps_off_the_marked_road_until_it_is_sent`),
+  until Chapter 1 sends it across once (`Drift::crossing`). Kinds that are
+  not obvious get red-and-white stakes once found; found ones that kill
+  where they stand get a `KeepOut` (pillars, not a `Collider`, so bodies
+  are not pushed) that every route avoids (`orders::Routing`). Found
+  indices are saved (`found` line, `Discoveries`).
+- **Nuts** (`src/zone/nuts.rs`): G throws a nut toward the pointer on a
+  ballistic lob (flight 0.45–1.3 s, at most 12 m), on foot or from the
+  galosh's deck, not from the car. Over an anomaly it gives it away and marks
+  it `Found`: a bald yanks it down hard, an active ghost flings it up,
+  lightning strikes at it, a cobweb thread tears, the jelly swallows it on
+  landing, a heat patch makes it glow; a grinder lets it pass. Nuts stay
+  where they fall; past 60 the oldest is picked up.
+- **Marked road** (`src/zone/markers.rs`, `roads::CHAPTER_ONE`): the road
+  from the yard over the Perimeter gate to the Garage (`chapter_one_road`, the
+  first route of `roads.rs`). From the Perimeter gate it carries 27 numbered
+  iron poles (2.6 m, red disc, the last one larger) on the right shoulder
+  9.5 m off its line, evenly spaced so the last stands 122 m short of the
+  Garage (test `the_last_marker_stands_122_m_short_of_the_garage`).
+  The Garage's spots (`zone/garage.rs`) are in its scan's model units, placed
+  by its pose: the canisters at the bay's mouth (the cobweb strung from them
+  to the eave at 3.4 m), the full empty 2 m from them, the jelly pit, the
+  tyre and the galosh's landing on the old road past the apron.
+- **Chapter 1** (`src/story/`): the novel's first run, for the full empty.
+  `Chapter` moves through `Stage`s on a pure rule (`next_stage`, tested):
+  Briefing (Kirill and Tender wait beside the galosh at `BERTH`, 805, -75 in
+  the yard) → Outbound once the stalker boards (the `WorldClock` stops while
+  the run is under way and the stalker within 60 m of the galosh, so one
+  who walks off has the day back) →
+  Shimmer within 15 m of marker 16 (the shimmer is sent across the road by
+  marker 17 and passes in about a minute; moving into it kills) → Markers →
+  Unmarked at the 27th marker (nuts, the bald) → Landing within 40 m of the
+  Garage's landing → Garage once the stalker is off (Kirill follows two paces
+  behind; Tender stays aboard) → Lifting on E within 2 m of the full empty,
+  on foot (an E that boards the galosh lifts nothing)
+  (Kirill comes round by way of the canisters, through the cobweb's threads,
+  which the game never remarks on) → Carry (the empty rides between them;
+  Kirill keeps 1.4 m off Red's elbow) → Return on boarding, 2 s or more
+  into Carry (the course
+  recorder flies the way back) → Done once home: the clock jumps 5 h 10 min,
+  and the epilogue runs (decontamination, the bonus, Dick Noonan's news that
+  Kirill died of heart failure). The crew are the townsfolk's rigged
+  scientist and factory-worker models (1.84×, idle and walk clips) with
+  tooltips and no collider. The full empty is `ARTIFACT_PREVIEWS[11]`, true to
+  the novel at scale 1 (its discs 46 cm apart); the canisters are a Tripo
+  model (`assets::CANISTERS`, task `canisters-f6e031e0`) at 1.6×. The HUD
+  panel (`story/hud.rs`) shows the chapter's title, the objective and, for
+  9 s after each stage begins, Red's line (all in `ui/text.rs`); the
+  epilogue's lines run 8 s each. Dying restarts the chapter from the yard;
+  the save keeps only whether it is done (`chapter1 done`), so a save made
+  mid-run puts the stalker back at the hangar spawn. The story's systems
+  run after the player chain (`.after(fly_galosh)`), so a boarding, exit
+  or respawn is seen the frame it happens.
 - **Collision** (`src/world/collision.rs`): every solid model carries a `Collider`, a
   set of upright `Pillar`s posed by its `GlobalTransform`; `push_out` moves bodies out
   of them. Pillars under `STEP_HEIGHT` are stepped over, ones above the body are passed

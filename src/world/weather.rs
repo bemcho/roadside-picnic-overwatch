@@ -43,6 +43,9 @@ const NIGHT_EV: f32 = 9.0;
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct WorldClock {
     hours: f32,
+    /// Stopped while the story holds it (Chapter 1's run, which the novel
+    /// tells as one breath).
+    held: bool,
 }
 
 impl Default for WorldClock {
@@ -53,7 +56,20 @@ impl Default for WorldClock {
 
 impl WorldClock {
     pub fn at(hours: f32) -> Self {
-        Self { hours }
+        Self { hours, held: false }
+    }
+
+    /// Stops the clock until `release`.
+    pub(crate) fn hold(&mut self) {
+        self.held = true;
+    }
+
+    /// Starts it again, `skipped` hours later than it stopped.
+    pub(crate) fn release(&mut self, skipped: f32) {
+        if self.held {
+            self.held = false;
+            self.hours += skipped;
+        }
     }
 
     /// Hours since midnight before the first day.
@@ -324,7 +340,9 @@ pub(super) fn advance_clock(
     } else {
         1.0
     };
-    clock.hours += time.delta_secs() * rate / SECONDS_PER_HOUR;
+    if !clock.held {
+        clock.hours += time.delta_secs() * rate / SECONDS_PER_HOUR;
+    }
     *weather = Weather::at(*clock);
 }
 

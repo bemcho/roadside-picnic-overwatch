@@ -38,9 +38,11 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - Walk into a rock, building or other solid to **climb** onto it; the cordon walls,
   checkpoints, trees and guards can't be climbed
 - **Space** — jump
+- **G** — throw a nut toward the pointer (on foot or from the galosh's deck): an
+  anomaly under it gives itself away
 - **Ctrl** (hold) — crawl prone
-- **E** — enter or exit the armored vehicle, or the Institute carrier while it stands
-  still; **W/S** to accelerate/reverse, **A/D** to steer, **Space** to brake
+- **E** — enter or exit the armored vehicle, the galosh while it stands, or the
+  Institute carrier while it stands still; in Chapter 1, by the full empty, lift it; **W/S** to accelerate/reverse, **A/D** to steer, **Space** to brake
 - **1–9** — by the rescue helicopter on its pad east of the hangar: send it to
   extract that item (for now the armored car) from the Zone
 - **H** — out in the Zone on Institute business (not through the crawl hole):
@@ -101,7 +103,9 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Townsfolk (New Harmont pedestrians, scientists at the Institute) | `world/townsfolk.rs` |
 | Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,mutants,machines,downed}.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
-| Armored vehicle | `player/vehicle.rs` |
+| Armored vehicle; Galosh | `player/vehicle.rs`, `player/vehicle/galosh.rs` |
+| Anomalies; Nuts; Marked road | `zone/{anomalies,tells,nuts,markers,garage}.rs` |
+| Chapter 1 (stages, crew, the full empty, clock hold, epilogue) | `story/{mod,crew,scene,hud}.rs`, `ui/text.rs` |
 | Collision, crushing, climbing | `world/{collision,crush}.rs` |
 | Audio (footsteps by ground: `Footing`, `Underfoot`) | `audio/`, `world/footing.rs` |
 | Stalker model (rig, clips) | `player/animation.rs`, `tools/rig_stalker.py` |
@@ -254,8 +258,8 @@ This project follows idiomatic Bevy ECS. Read these before adding code:
 
 ### Module layout
 
-`src/main.rs` composes Bevy with six project plugins: `GameAudioPlugin`,
-`WorldPlugin`, `PlayerPlugin`, `ZonePlugin`, `UiPlugin` and `SavePlugin`.
+`src/main.rs` composes Bevy with seven project plugins: `GameAudioPlugin`,
+`WorldPlugin`, `PlayerPlugin`, `ZonePlugin`, `StoryPlugin`, `UiPlugin` and `SavePlugin`.
 
 ```
 src/
@@ -267,7 +271,9 @@ src/
 ├── audio/           # synthesized ambience, effects, positional creature cues
 ├── player/          # stalker, animation, camera, orders/pathfinding, vehicle
 ├── render/          # renderer tuning (CPU light clustering)
-├── zone/            # per-run loop: anomalies and artifacts (placeholder geometry so far)
+├── zone/            # anomalies and their tells, nuts, the marked road, the Garage's
+│                    #   spots; placeholder gameplay artifacts
+├── story/           # Chapter 1: stages, Kirill and Tender, the full empty, HUD lines
 ├── world/           # terrain, water, roads, scenery, base, sites, wildlife, weather, fog
 │   └── pillars/     # generated collision and relief data (tools/trim_tree_base.py,
 │                    #   tools/sample_landmark_ground.py) — regenerate, don't hand-edit
@@ -276,8 +282,8 @@ src/
 
 The world is rebuilt deterministically from fixed seeds and placements; there is
 no physics crate or networking. `save.rs` keeps the player's progress: the
-`Explored` survey, the clock and where the stalker, their car and (once taken)
-the Institute carrier stand, in a
+`Explored` survey, the clock, where the stalker, their car and (once taken)
+the Institute carrier stand, the anomalies found and whether Chapter 1 is done, in a
 plain text file (`progress.txt` in `$XDG_DATA_HOME/roadside-picnic`,
 `~/.local/share/roadside-picnic`, `%APPDATA%` or `~/Library/Application
 Support`), written atomically on F5, every minute and on quitting, and restored

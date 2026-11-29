@@ -59,7 +59,8 @@ pub(crate) use plants::PlantsGrowing;
 #[cfg(test)]
 pub(crate) use quarry_ramp::CutScan;
 pub(crate) use rescue::{Errand, Recoverable, RescueMenu, Slung, drop_spot, landing_spot};
-pub(crate) use roads::{expedition_route, traffic_routes};
+pub(crate) use roads::{chapter_one_road, expedition_route, traffic_routes};
+pub(crate) use sites::garage_pose;
 #[cfg(test)]
 pub(crate) use sites::{crater_ramp, cut_scan, quarry_ramp};
 pub(crate) use terrain::BASE;
@@ -102,9 +103,9 @@ pub struct WorldPlugin;
 #[derive(Component)]
 struct WorldRoot;
 
-/// Directional light standing in for the sun.
+/// Directional light standing in for the sun; its translation points at it.
 #[derive(Component)]
-struct Sun;
+pub(crate) struct Sun;
 
 /// Dim, cool directional light for the full moon, opposite the sun.
 #[derive(Component)]

@@ -755,6 +755,12 @@ pub(crate) fn institute_helipads() -> [Vec3; 2] {
     [-1.0, 1.0].map(|side| pose.transform_point(Vec3::new(0.255 * side, 0.70, -0.10)))
 }
 
+/// The Garage's pose: its scan in model units (x toward its open bay, y up)
+/// placed in the world, where Chapter 1 lays out the full empty's scene.
+pub(crate) fn garage_pose() -> Transform {
+    landmark(Garage).pose()
+}
+
 /// The height of the Institute's highest point, in world meters.
 pub(crate) fn institute_top() -> f32 {
     let site = institute();

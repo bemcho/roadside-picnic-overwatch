@@ -126,6 +126,8 @@ pub const KIND_GUARD: &str = "Cordon guard";
 pub const KIND_TOWNSFOLK: &str = "Townsperson";
 pub const KIND_PASSAGE: &str = "Hidden passage";
 pub const KIND_ARTIFACT: &str = "Recovered artifact";
+pub const KIND_ANOMALY: &str = "Anomaly";
+pub const KIND_EXPEDITION: &str = "Institute expedition";
 
 pub const UNEXPLORED_DESCRIPTION: &str =
     "Not surveyed yet. Get within 150 m on foot or by car to learn what it is.";
@@ -351,6 +353,67 @@ pub const TURRET: Entry = Entry {
     description: "An automatic UN gun on top of the Perimeter wall. Its green laser sweeps the Zone, and whatever it touches without leave to be there, beast or stalker, it shoots. Near the wall the beam passes overhead; further out, lie flat under it.",
 };
 
+pub const GALOSH: Entry = Entry {
+    title: "Galosh",
+    description: "The Institute's hover platform: an open deck that floats over the Zone at a man's height and more, slow ahead along the marked road. Its course recorder keeps the way it came, so it can fly the same way home.",
+};
+pub const KIRILL: Entry = Entry {
+    title: "Kirill Panov",
+    description: "A Soviet physicist at the Institute, and Red's friend. He trusts the Zone a little more than a stalker would.",
+};
+pub const TENDER: Entry = Entry {
+    title: "Tender",
+    description: "A lab assistant, along for the ride and sweating in his suit. He stays aboard the galosh.",
+};
+pub const MARKER: Entry = Entry {
+    title: "Marker",
+    description: "An iron pole with a red disc: the Institute's marked road into the Zone. Between the markers the way has been tried; past the last one, nobody vouches for anything.",
+};
+
+/// Indexed like `zone::AnomalyKind`.
+pub const ANOMALY_COPY: [Entry; 10] = [
+    Entry {
+        title: "Mosquito bald",
+        description: "A patch of crushing gravity. The ground on it lies smooth and glossy, starfish-shaped; a nut thrown over it is yanked down and sticks. It reaches high: it once crushed a helicopter flat.",
+    },
+    Entry {
+        title: "Meat grinder",
+        description: "Black twisted candles and tar stains in the shade: what is left of those it took. It wrings whatever lives that walks in, then lies spent a while. A nut tells nothing; only the living set it off.",
+    },
+    Entry {
+        title: "Witch's jelly",
+        description: "A colloid that settles in pits and cellars. At night blue tongues of flame play over it and light nothing. What it touches goes soft, bone and all.",
+    },
+    Entry {
+        title: "Burning fluff",
+        description: "White tufts drifting on the wind, never over the Perimeter. A suit keeps it off.",
+    },
+    Entry {
+        title: "Silver cobweb",
+        description: "Fine silver threads strung in a dim corner. They tear with a dry crackle and nothing happens. Nothing at all.",
+    },
+    Entry {
+        title: "Merry ghost",
+        description: "A whirl of dust over a heap of boards: dangerous turbulence while it plays, calm and spent after.",
+    },
+    Entry {
+        title: "Shadow",
+        description: "A shadow that falls toward the sun. Harmless, as far as anyone knows.",
+    },
+    Entry {
+        title: "Green lightning",
+        description: "Pale lilac sparks and a buzz, then a bolt into the ground. Get down when the air starts to crackle.",
+    },
+    Entry {
+        title: "Heat patch",
+        description: "Ground that scalds: the grass on it has crumbled to ash. A few seconds on it are enough.",
+    },
+    Entry {
+        title: "Crawling shimmer",
+        description: "A trembling in the air that ticks like a clock and drifts where it pleases. It takes whatever moves; stand still and let it pass.",
+    },
+];
+
 /// Indexed like the world's creature kinds.
 pub const CREATURE_COPY: [Entry; 16] = [
     Entry {
@@ -459,3 +522,43 @@ pub fn hud_position(at: [f32; 3]) -> String {
     let [x, y, z] = at;
     format!("X: {x:.1} Y: {y:.1} Z: {z:.1}")
 }
+
+/// Chapter 1's title, over its objective line.
+pub const CHAPTER_ONE_TITLE: &str = "Chapter 1: The full empty";
+
+/// What to do now in Chapter 1, indexed like `story::Stage`.
+pub const CHAPTER_ONE_OBJECTIVES: [&str; 11] = [
+    "Kirill and Tender wait by the galosh in the yard. Board it (E).",
+    "Fly slow ahead along the markers into the Zone (click ahead on the road).",
+    "Stop and hold still until it passes.",
+    "Keep along the markers to the last one, the twenty-seventh.",
+    "Past the last marker nobody vouches for the way. Throw nuts (G) toward the Garage, find the bald and fly around it.",
+    "Set the galosh down by the Garage and climb off (E).",
+    "Find the full empty in the Garage. Mind the pit, and keep Kirill close.",
+    "Lift it with Kirill.",
+    "Carry the full empty to the galosh, slowly, and load it (E).",
+    "Kirill has set the course recorder: the galosh flies the same way home.",
+    "Chapter 1 is done.",
+];
+
+/// What Red says on reaching each stage, indexed like `story::Stage`.
+pub const CHAPTER_ONE_LINES: [&str; 11] = [
+    "Red: \"Suits on, visors down. Kirill, you fly. Tender, sit and don't touch anything.\"",
+    "Red: \"Slow ahead along the markers. Five meters, no higher.\"",
+    "Red: \"Stop. Nobody moves. Not a finger.\"",
+    "Red: \"It's gone. Slow ahead.\"",
+    "Red: \"Kirill, stop here. From now on, nuts.\"",
+    "Red: \"There it is. Down, slowly. Tender stays aboard.\"",
+    "Red: \"Step where I step, Kirill. Not a pace to the side.\"",
+    "Red: \"Careful. Take your side... lift.\"",
+    "Red: \"Heavy devil. Sideways, sideways. Don't hurry.\"",
+    "Red: \"Course recorder on. Same way back, same speed.\"",
+    "",
+];
+
+/// The epilogue, shown one after another once the galosh is home.
+pub const CHAPTER_ONE_EPILOGUE: [&str; 3] = [
+    "Decontamination: three boiling waters, three lyes. Five hours and ten minutes in the Zone, by the clock outside.",
+    "A full empty for the Institute, and a double bonus for the run.",
+    "That evening at the Borscht, Dick Noonan sits down beside Red: \"Kirill Panov is dead. His heart. They found him in the shower.\"",
+];

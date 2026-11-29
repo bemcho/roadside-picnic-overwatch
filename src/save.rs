@@ -1,6 +1,7 @@
 //! Saved progress: the ground the stalker has surveyed, the time of day and
 //! where the stalker and their car stand, and the Institute's carrier once
-//! they have taken it. It is saved on F5, every minute and
+//! they have taken it, the anomalies found and whether Chapter 1 is done.
+//! It is saved on F5, every minute and
 //! on quitting, and restored on entering the Zone; `--new` on the command line
 //! starts afresh. The save is a small text file in the platform's data folder
 //! (`progress_path`); the web build keeps none.
@@ -13,7 +14,9 @@ use crate::launch::LaunchOptions;
 use crate::player::vehicle::{Carrier, Driving, Seat, Vehicle};
 use crate::player::{Player, spawn_transform};
 use crate::states::{AppState, InGamePhase};
+use crate::story::Chapter;
 use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot};
+use crate::zone::Discoveries;
 
 const HEADER: &str = "roadside-picnic progress 1";
 const AUTOSAVE_SECONDS: f32 = 60.0;
@@ -52,6 +55,10 @@ struct Progress {
     /// Where the stalker left the carrier (x, z) and its yaw; none while it
     /// keeps to the Institute's schedule.
     carrier: Option<(Vec2, f32)>,
+    /// The anomalies found by nuts, by index; none until one is.
+    found: Vec<u16>,
+    /// Chapter 1 has been played through.
+    chapter_one: bool,
     surveyed: Vec<bool>,
 }
 
@@ -68,8 +75,19 @@ impl Progress {
             .carrier
             .map(|(at, yaw)| format!("carrier {} {} {yaw}\n", at.x, at.y))
             .unwrap_or_default();
+        let found = if self.found.is_empty() {
+            String::new()
+        } else {
+            let indices: Vec<String> = self.found.iter().map(u16::to_string).collect();
+            format!("found {}\n", indices.join(" "))
+        };
+        let chapter = if self.chapter_one {
+            "chapter1 done\n"
+        } else {
+            ""
+        };
         format!(
-            "{HEADER}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}surveyed {surveyed}\n",
+            "{HEADER}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{chapter}surveyed {surveyed}\n",
             self.hours, self.car_yaw
         )
     }
@@ -98,6 +116,17 @@ impl Progress {
             }
             None => None,
         };
+        let found = match field("found", true).flatten() {
+            Some(value) => value
+                .split_whitespace()
+                .map(|index| index.parse().ok())
+                .collect::<Option<_>>()?,
+            None => Vec::new(),
+        };
+        let chapter_one = match field("chapter1", true).flatten() {
+            Some(value) => (value == "done").then_some(true)?,
+            None => false,
+        };
         let surveyed = field("surveyed", false)??
             .chars()
             .map(|cell| match cell {
@@ -112,6 +141,8 @@ impl Progress {
             car: Vec3::new(cx, cy, cz),
             car_yaw,
             carrier,
+            found,
+            chapter_one,
             surveyed,
         })
     }
@@ -153,12 +184,21 @@ type Carriers<'w, 's> = Query<
     (Without<Player>, Without<Vehicle>),
 >;
 
+/// The resources a save restores: the survey, the clock, the anomalies found
+/// and the chapter.
+type RestoredResources<'w> = (
+    Option<ResMut<'w, Explored>>,
+    Option<ResMut<'w, WorldClock>>,
+    Option<ResMut<'w, Discoveries>>,
+    Option<ResMut<'w, Chapter>>,
+);
+
 /// Puts the saved progress into the freshly spawned Zone.
 fn restore_progress(
     mut commands: Commands,
     saved: Res<SavedProgress>,
     terrain: Res<Terrain>,
-    (explored, clock): (Option<ResMut<Explored>>, Option<ResMut<WorldClock>>),
+    (explored, clock, discoveries, chapter): RestoredResources,
     mut stalkers: Stalker,
     mut cars: Car,
     mut carriers: Carriers,
@@ -178,6 +218,12 @@ fn restore_progress(
     car.rotation = Quat::from_rotation_y(progress.car_yaw);
     if let (Some(left), Ok((mut carrier, mut pose))) = (progress.carrier, carriers.single_mut()) {
         carrier.leave(left, &mut pose, &terrain);
+    }
+    if let Some(mut discoveries) = discoveries {
+        discoveries.0 = progress.found.iter().copied().collect();
+    }
+    if let (Some(mut chapter), true) = (chapter, progress.chapter_one) {
+        *chapter = Chapter::finished();
     }
     commands.remove_resource::<SavedProgress>();
 }
@@ -204,9 +250,17 @@ fn save_due(
 type SavedStalker<'w, 's> =
     Query<'w, 's, (&'static Transform, Option<&'static Driving>, Has<Slung>), With<Player>>;
 
+/// The resources the save reads, as [`RestoredResources`] restores them.
+type SavedResources<'w> = (
+    Option<Res<'w, Explored>>,
+    Option<Res<'w, WorldClock>>,
+    Option<Res<'w, Discoveries>>,
+    Option<Res<'w, Chapter>>,
+);
+
 fn save_progress(
     (terrain, phase): (Res<Terrain>, Option<Res<State<InGamePhase>>>),
-    (explored, clock): (Option<Res<Explored>>, Option<Res<WorldClock>>),
+    (explored, clock, discoveries, chapter): SavedResources,
     stalkers: SavedStalker,
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
     seats: Query<(&Transform, &Seat, Has<Slung>), Without<Player>>,
@@ -225,9 +279,13 @@ fn save_progress(
         car.translation
     };
     // Saved while dead, the stalker comes back where they wake: at the
-    // hangar. Saved at the wheel, they come back standing beside what they
+    // hangar; so too mid-chapter, which is not saved and starts over in the
+    // yard. Saved at the wheel, they come back standing beside what they
     // drove.
-    let dead = phase.is_some_and(|phase| *phase.get() == InGamePhase::Dead);
+    let dead = phase.is_some_and(|phase| *phase.get() == InGamePhase::Dead)
+        || chapter
+            .as_ref()
+            .is_some_and(|chapter| chapter.in_progress());
     let stalker = match driving.and_then(|driving| seats.get(driving.0).ok()) {
         _ if dead => spawn_transform(&terrain).translation,
         Some((at, seat, slung)) => {
@@ -256,6 +314,10 @@ fn save_progress(
         car: car_at,
         car_yaw: forward.x.atan2(forward.z),
         carrier: carriers.single().ok().and_then(Carrier::left_at),
+        found: discoveries
+            .map(|found| found.0.iter().copied().collect())
+            .unwrap_or_default(),
+        chapter_one: chapter.is_some_and(|chapter| chapter.done()),
         surveyed: explored.cells().collect(),
     };
     match write(&progress.to_text()) {
@@ -324,6 +386,8 @@ mod tests {
             car: Vec3::new(-12.0, 0.5, 400.125),
             car_yaw: -1.5,
             carrier: Some((Vec2::new(-356.0, -588.5), 4.75)),
+            found: vec![3, 9, 12],
+            chapter_one: true,
             surveyed: Explored::default().cells().map(|_| false).collect(),
         }
     }
@@ -337,7 +401,13 @@ mod tests {
         // The carrier's line is there only once the stalker has taken it.
         saved.carrier = None;
         assert!(!saved.to_text().contains("carrier"));
-        assert_eq!(Progress::from_text(&saved.to_text()), Some(saved));
+        assert_eq!(Progress::from_text(&saved.to_text()), Some(saved.clone()));
+        // So are the found anomalies' and the finished chapter's.
+        saved.found.clear();
+        saved.chapter_one = false;
+        let text = saved.to_text();
+        assert!(!text.contains("found") && !text.contains("chapter1"));
+        assert_eq!(Progress::from_text(&text), Some(saved));
     }
 
     #[test]
@@ -358,6 +428,8 @@ mod tests {
         world.insert_resource(Terrain::new());
         world.insert_resource(Explored::default());
         world.insert_resource(WorldClock::default());
+        world.insert_resource(Discoveries::default());
+        world.insert_resource(Chapter::default());
         let stalker = world.spawn((Player::default(), Transform::default())).id();
         let car = world.spawn((Vehicle::default(), Transform::default())).id();
         let carrier = world.spawn((Carrier::new(), Transform::default())).id();
@@ -383,5 +455,8 @@ mod tests {
         assert_eq!(left, saved.carrier);
         let pose = world.get::<Transform>(carrier).copied().unwrap_or_default();
         assert_eq!(pose.translation.xz(), Vec2::new(-356.0, -588.5));
+        let found: Vec<u16> = world.resource::<Discoveries>().0.iter().copied().collect();
+        assert_eq!(found, saved.found);
+        assert!(world.resource::<Chapter>().done());
     }
 }

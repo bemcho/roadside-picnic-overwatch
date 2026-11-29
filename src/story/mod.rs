@@ -1,0 +1,427 @@
+//! The story: Chapter 1 of *Roadside Picnic*, the run for the full empty.
+//! Red takes the Institute's galosh into the Zone with Kirill Panov and the
+//! lab assistant Tender, along the marked road to the Garage, past a crawling
+//! shimmer and a mosquito bald, and brings the full empty home. In the Garage
+//! Kirill backs into the silver cobweb; the game never says so. The chapter
+//! moves through `Stage`s on what the stalker does (`next_stage`, a pure rule);
+//! the crew (`crew.rs`), the Garage's props and the full empty (`scene.rs`)
+//! and the HUD lines (`hud.rs`) follow the stage. Dying starts it over; the
+//! save keeps only whether it is done.
+
+mod crew;
+mod hud;
+mod scene;
+
+use bevy::prelude::*;
+
+use crate::player::{Driving, Galosh, Player, Respawn, fly_galosh, spawn_galosh};
+use crate::states::{AppState, InGamePhase};
+use crate::world::{Terrain, WorldClock};
+use crate::zone::{garage, markers};
+
+pub struct StoryPlugin;
+
+/// Where Chapter 1 stands.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Stage {
+    /// Kirill and Tender wait by the galosh in the yard.
+    #[default]
+    Briefing,
+    /// Flying the marked road.
+    Outbound,
+    /// A crawling shimmer crosses the road ahead: hold still.
+    Shimmer,
+    /// On along the markers.
+    Markers,
+    /// Past the last marker: nuts to find the bald.
+    Unmarked,
+    /// By the Garage: set down and climb off.
+    Landing,
+    /// On foot in the Garage, Kirill following.
+    Garage,
+    /// Kirill comes round to lift the full empty, by way of the cobweb.
+    Lifting,
+    /// Carrying it to the galosh.
+    Carry,
+    /// The course recorder flies them home.
+    Return,
+    Done,
+}
+
+/// Chapter 1's progress: its stage, when it was reached, and the stage
+/// whose start `enter_stage` has acted on.
+#[derive(Resource, Default, Debug)]
+pub struct Chapter {
+    pub stage: Stage,
+    since: f32,
+    entered: Option<Stage>,
+}
+
+impl Chapter {
+    /// A chapter starting over at `now`, in elapsed seconds.
+    fn starting(now: f32) -> Self {
+        Self {
+            since: now,
+            ..default()
+        }
+    }
+
+    pub fn done(&self) -> bool {
+        self.stage == Stage::Done
+    }
+
+    /// Under way: boarded and not yet home.
+    pub fn in_progress(&self) -> bool {
+        !matches!(self.stage, Stage::Briefing | Stage::Done)
+    }
+
+    /// A finished chapter, as a save restores it: no epilogue left to show.
+    pub fn finished() -> Self {
+        Self {
+            stage: Stage::Done,
+            since: f32::NEG_INFINITY,
+            entered: Some(Stage::Done),
+        }
+    }
+}
+
+/// What the stalker has done, as the stage rule sees it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Facts {
+    pub aboard: bool,
+    pub galosh: Vec2,
+    pub stalker: Vec2,
+    /// Within reach of the full empty and pressing E.
+    pub lifting: bool,
+    /// Kirill stands at the full empty's other side.
+    pub kirill_ready: bool,
+    pub homing: bool,
+    /// The shimmer has drifted clear of the road.
+    pub shimmer_clear: bool,
+    /// Seconds in the current stage.
+    pub seconds: f32,
+}
+
+/// The marker past which the shimmer crosses the road.
+pub(crate) const SHIMMER_MARKER: usize = 16;
+/// How near a marker or spot counts as reaching it, in meters.
+const REACH: f32 = 15.0;
+/// Within this of the Garage's landing spot, the stalker is at the Garage.
+const AT_GARAGE: f32 = 40.0;
+/// The epilogue's hours: five hours and ten minutes in the Zone.
+const RUN_HOURS: f32 = 5.0 + 10.0 / 60.0;
+/// The clock stops for the run only while the stalker keeps this near the
+/// galosh: one who walks off and plays on has the day back.
+const ON_THE_RUN: f32 = 60.0;
+
+/// Where the galosh waits in the hangar yard, west of the hangar, bow to the gate.
+pub(crate) const BERTH: Vec2 = Vec2::new(805.0, -75.0);
+
+/// The stage the chapter moves on to, if any.
+pub(crate) fn next_stage(stage: Stage, facts: Facts) -> Option<Stage> {
+    let near = |a: Vec2, b: Vec2| a.distance(b) < REACH;
+    let last_marker = markers::marker(markers::MARKERS).0;
+    let past_markers = facts.aboard && near(facts.galosh, last_marker);
+    match stage {
+        Stage::Briefing if facts.aboard => Some(Stage::Outbound),
+        Stage::Outbound | Stage::Shimmer | Stage::Markers if past_markers => Some(Stage::Unmarked),
+        Stage::Outbound if near(facts.galosh, markers::marker(SHIMMER_MARKER).0) => {
+            Some(Stage::Shimmer)
+        }
+        Stage::Shimmer if facts.shimmer_clear && facts.seconds > 6.0 => Some(Stage::Markers),
+        Stage::Unmarked if facts.galosh.distance(garage::landing()) < AT_GARAGE => {
+            Some(Stage::Landing)
+        }
+        Stage::Landing
+            if !facts.aboard && facts.stalker.distance(garage::landing()) < AT_GARAGE =>
+        {
+            Some(Stage::Garage)
+        }
+        // On foot: an E that also boarded the galosh lifts nothing.
+        Stage::Garage if facts.lifting && !facts.aboard => Some(Stage::Lifting),
+        Stage::Lifting if facts.kirill_ready && !facts.aboard => Some(Stage::Carry),
+        Stage::Carry if facts.aboard && facts.seconds > 2.0 => Some(Stage::Return),
+        Stage::Return if facts.aboard && !facts.homing && facts.seconds > 2.0 => Some(Stage::Done),
+        _ => None,
+    }
+}
+
+impl Plugin for StoryPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Chapter>()
+            .init_resource::<scene::ShimmerCrossing>()
+            .add_systems(Startup, crew::preload_crew)
+            .add_systems(
+                OnEnter(AppState::InGame),
+                (
+                    spawn_story,
+                    crew::spawn_crew,
+                    scene::spawn_scene,
+                    hud::spawn_story_hud,
+                )
+                    .chain(),
+            )
+            .add_systems(
+                OnExit(AppState::InGame),
+                (despawn_story, hud::despawn_story_hud),
+            )
+            .add_systems(
+                Update,
+                (
+                    restart_on_respawn,
+                    advance_chapter,
+                    enter_stage,
+                    hold_clock,
+                    scene::cross_shimmer,
+                    crew::walk_crew,
+                    hud::update_story_hud,
+                )
+                    .chain()
+                    // After the stalker has boarded, left or respawned this frame.
+                    .after(fly_galosh)
+                    .run_if(in_state(InGamePhase::Running)),
+            )
+            .add_systems(
+                Update,
+                crew::animate_crew.run_if(in_state(InGamePhase::Running)),
+            )
+            .add_systems(
+                PostUpdate,
+                (crew::seat_crew, scene::carry_full_empty)
+                    .before(TransformSystems::Propagate)
+                    .run_if(in_state(InGamePhase::Running)),
+            );
+    }
+}
+
+/// Root of everything the story spawns.
+#[derive(Component)]
+pub(crate) struct StoryRoot;
+
+/// The galosh of Chapter 1.
+#[derive(Component)]
+pub(crate) struct ChapterGalosh;
+
+fn spawn_story(
+    mut commands: Commands,
+    time: Res<Time>,
+    server: Res<AssetServer>,
+    terrain: Res<Terrain>,
+    mut chapter: ResMut<Chapter>,
+) {
+    let root = commands
+        .spawn((StoryRoot, Transform::default(), Visibility::default()))
+        .id();
+    // Red's first line shows from entering the Zone; a save restores a
+    // finished chapter after this.
+    *chapter = Chapter::starting(time.elapsed_secs());
+    let galosh = spawn_galosh(&mut commands, &server, BERTH, 0.0, &terrain);
+    commands
+        .entity(galosh)
+        .insert((ChapterGalosh, ChildOf(root)));
+}
+
+fn despawn_story(mut commands: Commands, roots: Query<Entity, With<StoryRoot>>) {
+    for root in &roots {
+        commands.entity(root).despawn();
+    }
+}
+
+/// Moves the chapter on when the stalker has done what its stage asks.
+fn advance_chapter(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut chapter: ResMut<Chapter>,
+    stalkers: Query<(&Transform, Option<&Driving>), With<Player>>,
+    galoshes: Query<(Entity, &Transform, &Galosh), With<ChapterGalosh>>,
+    kirill: Query<&crew::Walker, With<crew::Kirill>>,
+    crossing: Res<scene::ShimmerCrossing>,
+) {
+    let (Ok((stalker, driving)), Ok((entity, galosh_at, galosh))) =
+        (stalkers.single(), galoshes.single())
+    else {
+        return;
+    };
+    let now = time.elapsed_secs();
+    let facts = Facts {
+        aboard: driving.is_some_and(|driving| driving.0 == entity),
+        galosh: galosh_at.translation.xz(),
+        stalker: stalker.translation.xz(),
+        lifting: keys.just_pressed(KeyCode::KeyE)
+            && stalker.translation.xz().distance(garage::full_empty().xz()) < 2.0,
+        kirill_ready: kirill.single().is_ok_and(crew::Walker::arrived),
+        homing: galosh.homing(),
+        shimmer_clear: crossing.0.is_some_and(|clear| now > clear),
+        seconds: now - chapter.since,
+    };
+    if let Some(stage) = next_stage(chapter.stage, facts) {
+        chapter.stage = stage;
+        chapter.since = now;
+    }
+}
+
+/// What a stage does as it begins: setting the course recorder, and the
+/// clock's jump at the end.
+fn enter_stage(
+    mut chapter: ResMut<Chapter>,
+    mut clock: ResMut<WorldClock>,
+    mut galoshes: Query<&mut Galosh, With<ChapterGalosh>>,
+) {
+    if chapter.entered == Some(chapter.stage) {
+        return;
+    }
+    chapter.entered = Some(chapter.stage);
+    match chapter.stage {
+        Stage::Return => {
+            for mut galosh in &mut galoshes {
+                galosh.fly_home();
+            }
+        }
+        Stage::Done => clock.release(RUN_HOURS),
+        _ => {}
+    }
+}
+
+/// Holds the clock from boarding to decontamination, as the novel tells the
+/// run in one breath, while the stalker stays with the galosh.
+fn hold_clock(
+    chapter: Res<Chapter>,
+    mut clock: ResMut<WorldClock>,
+    stalkers: Query<&Transform, With<Player>>,
+    galoshes: Query<&Transform, (With<ChapterGalosh>, Without<Player>)>,
+) {
+    let on_the_run = chapter.in_progress()
+        && stalkers
+            .single()
+            .ok()
+            .zip(galoshes.single().ok())
+            .is_some_and(|(stalker, galosh)| {
+                stalker.translation.xz().distance(galosh.translation.xz()) < ON_THE_RUN
+            });
+    if on_the_run {
+        clock.hold();
+    } else {
+        clock.release(0.0);
+    }
+}
+
+/// Dying in the chapter starts it over: everyone back in the yard.
+fn restart_on_respawn(
+    time: Res<Time>,
+    mut respawns: MessageReader<Respawn>,
+    terrain: Res<Terrain>,
+    mut chapter: ResMut<Chapter>,
+    mut clock: ResMut<WorldClock>,
+    mut galoshes: Query<(&mut Galosh, &mut Transform), With<ChapterGalosh>>,
+) {
+    if respawns.read().count() == 0 || chapter.done() {
+        return;
+    }
+    *chapter = Chapter::starting(time.elapsed_secs());
+    clock.release(0.0);
+    for (mut galosh, mut pose) in &mut galoshes {
+        galosh.reset();
+        *pose = Transform::from_translation(BERTH.extend(terrain.mesh_height_at(BERTH)).xzy())
+            .with_rotation(pose.rotation);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(stage: Stage, facts: Facts) -> Option<Stage> {
+        next_stage(stage, facts)
+    }
+
+    #[test]
+    fn the_run_goes_marker_by_marker_to_the_garage_and_home() {
+        let aboard = |galosh: Vec2| Facts {
+            aboard: true,
+            galosh,
+            stalker: galosh,
+            ..default()
+        };
+        assert_eq!(at(Stage::Briefing, Facts::default()), None);
+        assert_eq!(at(Stage::Briefing, aboard(BERTH)), Some(Stage::Outbound));
+        let shimmer = markers::marker(SHIMMER_MARKER).0;
+        assert_eq!(at(Stage::Outbound, aboard(shimmer)), Some(Stage::Shimmer));
+        let still = Facts {
+            seconds: 10.0,
+            ..aboard(shimmer)
+        };
+        assert_eq!(at(Stage::Shimmer, still), None, "until it has passed");
+        let passed = Facts {
+            shimmer_clear: true,
+            ..still
+        };
+        assert_eq!(at(Stage::Shimmer, passed), Some(Stage::Markers));
+        let last = markers::marker(markers::MARKERS).0;
+        assert_eq!(at(Stage::Markers, aboard(last)), Some(Stage::Unmarked));
+        let landing = garage::landing();
+        assert_eq!(at(Stage::Unmarked, aboard(landing)), Some(Stage::Landing));
+        let off = Facts {
+            aboard: false,
+            ..aboard(landing)
+        };
+        assert_eq!(at(Stage::Landing, off), Some(Stage::Garage));
+        let lift = Facts {
+            lifting: true,
+            ..off
+        };
+        assert_eq!(at(Stage::Garage, lift), Some(Stage::Lifting));
+        let boarding = Facts {
+            aboard: true,
+            ..lift
+        };
+        assert_eq!(
+            at(Stage::Garage, boarding),
+            None,
+            "an E that boards lifts nothing"
+        );
+        let ready = Facts {
+            kirill_ready: true,
+            ..off
+        };
+        assert_eq!(at(Stage::Lifting, ready), Some(Stage::Carry));
+        assert_eq!(
+            at(
+                Stage::Lifting,
+                Facts {
+                    aboard: true,
+                    ..ready
+                }
+            ),
+            None,
+            "on foot"
+        );
+        assert_eq!(at(Stage::Carry, aboard(landing)), None, "not on the same E");
+        let loaded = Facts {
+            seconds: 5.0,
+            ..aboard(landing)
+        };
+        assert_eq!(at(Stage::Carry, loaded), Some(Stage::Return));
+        let flying = Facts {
+            homing: true,
+            seconds: 30.0,
+            ..aboard(landing)
+        };
+        assert_eq!(at(Stage::Return, flying), None);
+        let home = Facts {
+            seconds: 300.0,
+            ..aboard(BERTH)
+        };
+        assert_eq!(at(Stage::Return, home), Some(Stage::Done));
+    }
+
+    #[test]
+    fn a_run_that_skips_the_shimmer_still_reaches_the_last_marker() {
+        let last = markers::marker(markers::MARKERS).0;
+        let facts = Facts {
+            aboard: true,
+            galosh: last,
+            ..default()
+        };
+        assert_eq!(at(Stage::Outbound, facts), Some(Stage::Unmarked));
+    }
+}
