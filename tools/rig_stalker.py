@@ -83,7 +83,7 @@ Noonan 1.62, Red and the stalker 1.80, Gutalin 2.00, Creon 1.72, Guta 1.68, the 
     IFS=: read n id h <<< "$p"
     blender -b --factory-startup --python-exit-code 1 --python tools/rig_stalker.py -- \
         $S/borscht-$n-$id/model.glb assets/models/borscht/medium/$n.glb --yaw-degrees -90 \
-        --height $h --joints tools/rig_joints/borscht-$n.json --hang-arms --tavern --image-format AUTO
+        --height $h --joints tools/rig_joints/borscht-$n.json --hang-arms --tavern --drape --image-format AUTO
   done
   python3 tools/compress_glb_textures.py assets/models/borscht/medium/*.glb
 
@@ -116,6 +116,10 @@ Blender coords: Z up, model front faces -Y, character's left is +X (glTF: front 
                   the 1.84 scale. The hips' drop, the thighs, the slump onto the table and the
                   lean onto the bar are fitted to each rig. The twelve clips then sort as Asleep
                   0 ... Wipe 11, so the game must look them up by name, not index.
+  --drape         move the body's hold on whatever hangs below the hip joints (an apron,
+                  coat tails, a scarf end, a strap) to the thighs, and below the knees to
+                  the shins, so it lies on the lap and falls over the knees when seated
+                  instead of hanging through the seat. For seated people; not with --coat.
 """
 import argparse
 import json
@@ -144,6 +148,7 @@ def parse_args():
     p.add_argument('--joints')
     p.add_argument('--hang-arms', action='store_true')
     p.add_argument('--tavern', action='store_true')
+    p.add_argument('--drape', action='store_true')
     args = p.parse_args(sys.argv[sys.argv.index('--') + 1:])
     if args.armature and (args.joints or args.hang_arms or args.center):
         p.error('--armature keeps the source\'s own joints')
@@ -153,6 +158,8 @@ def parse_args():
         p.error('--coat needs --weights proximity')
     if args.weights_from and args.weights != 'heat':
         p.error('--weights-from computes heat weights')
+    if args.drape and (args.armature or args.coat):
+        p.error('--drape reweights a fitted rig without coat chains')
     if args.armature and (args.coat or args.weights_from):
         p.error('--armature keeps the source\'s own skeleton and weights')
     return args
@@ -412,6 +419,10 @@ def fit_rig():
         return w / w.sum(1, keepdims=True)
 
 
+    # Bones whose skin ends above the hip joints: below them, what they hold is cloth.
+    # Forearms and hands keep theirs, as a hanging hand reaches past the hips.
+    UPPER_BODY = {'hips', 'spine', 'chest', 'shoulder', 'upper_arm'}
+
     def smoothstep(e0, e1, x):
         t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
         return t * t * (3 - 2 * t)
@@ -489,12 +500,51 @@ def fit_rig():
         print('TRANSFERRED', len(mesh.vertex_groups), 'bone weights onto', len(mesh.data.vertices), 'vertices')
 
 
+    def drape_on_legs():
+        """Hand the body's hold on whatever hangs below the hip joints to the legs.
+
+        Bone heat gives an apron, coat tails, a scarf end or a strap hanging past the hips to
+        the hips, the chest or even a shoulder, so a seated pose leaves them hanging through the
+        seat and a lean swings them out behind. Moved to the thighs (left of the middle to the
+        left one) and, below the knee, to the shins, they lie on the lap and fall over the
+        knees when seated, are sat on behind, and hang straight while the thighs stay upright
+        under a lean.
+        """
+        hip_z, knee_z = segments['thigh.L'][0].z, segments['shin.L'][0].z
+        names = {g.index: g.name for g in mesh.vertex_groups}
+        legs = {f'{b}.{side}': mesh.vertex_groups.get(f'{b}.{side}') or mesh.vertex_groups.new(name=f'{b}.{side}')
+                for b in ('thigh', 'shin') for side in ('L', 'R')}
+        moved = 0
+        for v in mesh.data.vertices:
+            s = smoothstep(hip_z, hip_z - 0.05 * H, v.co.z)
+            if s <= 0:
+                continue
+            held = [g for g in v.groups if g.weight > 0 and names[g.group].split('.')[0] in UPPER_BODY]
+            share = s * sum(g.weight for g in held)
+            if share <= 1e-4:
+                continue
+            for g in held:
+                g.weight *= 1 - s
+            left = smoothstep(-0.02 * H, 0.02 * H, v.co.x)
+            below = smoothstep(knee_z + 0.02 * H, knee_z - 0.02 * H, v.co.z)
+            for name, part in ((f'thigh.L', left * (1 - below)), (f'thigh.R', (1 - left) * (1 - below)),
+                               (f'shin.L', left * below), (f'shin.R', (1 - left) * below)):
+                if part > 0:
+                    group = legs[name]
+                    current = next((g.weight for g in v.groups if g.group == group.index), 0.0)
+                    group.add([v.index], current + share * part, 'REPLACE')
+            moved += 1
+        print('DRAPED', moved, 'vertices below the hips onto the legs')
+
+
     if A.weights_from:
         transfer_heat_weights()
     elif A.weights == 'heat':
         heat_weights(mesh)
     else:
         apply_proximity_weights()
+    if A.drape:
+        drape_on_legs()
     return rig, mesh
 
 

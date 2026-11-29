@@ -121,23 +121,15 @@ suggested fix.
 - **Fix:** fit the arm along its own direction (principal axis of the arm's
   vertices) so the joint files become unnecessary.
 
-## Compressed GLBs fail `gltf-transform validate` on `image/ktx2`
+## Long hair rides the head bone stiffly in bowed poses
 
-- **What:** after `tools/compress_glb_textures.py`, every GLB, the shipped ones
-  included, fails validation on the `image/ktx2` MIME type, so CLAUDE.md's
-  "Validate a changed GLB" step reports errors on a correct file.
-- **Where:** CLAUDE.md (Build & Run), `tools/compress_glb_textures.py`.
-- **Found:** 2026-11-29, Borscht rigging.
-- **Fix:** document validating before compression (or which error to expect after),
-  or have the script run the validator itself with that error filtered.
-
-## Rigged cloth and long hair swing through the body when seated
-
-- **What:** bone heat gives aprons, coat skirts, scarf ends and long hair to the
-  chest, head or hips bones, so bent and seated poses push them through the body.
-- **How it shows:** Ernest's apron, Gutalin's coat and Creon's scarf in the Borscht
-  evening's seated and leaning shots.
-- **Where:** `tools/rig_stalker.py` (`--tavern` builds).
-- **Found:** 2026-11-29, Borscht rigging and the epilogue playtests.
-- **Fix:** a lighter variant of the existing `--coat` cloth bones for skirts, aprons
-  and scarves.
+- **What:** long hair is held by the head bone alone, so when the head bows (the
+  `--tavern` Asleep clip: neck 40°, head 45°) the hair turns with it and stands out
+  behind the head like a slab instead of falling.
+- **How it shows:** Guta's Asleep renders (`glb_preview.py ... --action Asleep`). Not
+  seen in the game: no one with long hair plays Asleep in the Borscht evening.
+- **Where:** `tools/rig_stalker.py` (weights; the `--drape` reweighting covers cloth
+  below the hips only).
+- **Found:** 2026-11-29, fixing cloth through the body with `--drape`.
+- **Fix:** a hair chain under the head (like the `--coat` chains), keyed in the bowed
+  clips to counter the head's turn so the hair keeps hanging.
