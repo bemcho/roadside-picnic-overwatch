@@ -157,6 +157,40 @@ fn stations() -> [Station; GUNS] {
     })
 }
 
+/// A gun as it is spawned: which it is, the foot of its yaw axis on the wall
+/// top and the phase its scan starts from.
+pub(super) struct Post {
+    pub(super) gun: Gun,
+    pub(super) base: Vec3,
+    pub(super) phase: f32,
+}
+
+/// Every gun's post, from south to north.
+pub(super) fn posts(terrain: &Terrain) -> impl Iterator<Item = Post> + '_ {
+    stations().into_iter().enumerate().map(|(i, station)| Post {
+        gun: station.gun,
+        base: Vec3::new(PERIMETER_X, perimeter_top(terrain, station.z), station.z),
+        phase: i as f32 * 2.39,
+    })
+}
+
+#[cfg(test)]
+impl Post {
+    /// Where the gun's muzzle is as it is spawned, read from the `Turret` itself.
+    pub(super) fn muzzle_at_spawn(&self) -> Vec3 {
+        let none = Entity::PLACEHOLDER;
+        let effects = Effects {
+            beam: none,
+            spot: none,
+            flash: none,
+        };
+        Turret::new(self.gun, self.base, self.phase, effects).muzzle_at()
+    }
+
+    /// The beam's nearest and farthest reach along the ground, in meters.
+    pub(super) const REACH: (f32, f32) = scan::REACH;
+}
+
 /// The gun's effects: its laser beam, the spot where it meets the ground and the muzzle flash.
 #[derive(Clone, Copy)]
 struct Effects {
@@ -324,14 +358,13 @@ fn spawn_turrets(
         end_margin: FAR..FAR + FADE,
         use_aabb: true,
     };
-    for (i, station) in stations().into_iter().enumerate() {
-        let base = Vec3::new(PERIMETER_X, perimeter_top(&terrain, station.z), station.z);
+    for Post { gun, base, phase } in posts(&terrain) {
         let effects = spawn_effects(&mut commands, &looks, &far, base);
         let root = commands
             .spawn((
                 WorldRoot,
                 Name::new("Perimeter gun"),
-                Turret::new(station.gun, base, i as f32 * 2.39, effects),
+                Turret::new(gun, base, phase, effects),
                 Collider(PILLARS),
                 Describe {
                     place: Place::Turret,
@@ -344,7 +377,7 @@ fn spawn_turrets(
                 OnWall::at(base.xz()),
             ))
             .id();
-        for (path, range) in station.gun.models().into_iter().zip([&near, &far]) {
+        for (path, range) in gun.models().into_iter().zip([&near, &far]) {
             commands
                 .spawn((
                     ChildOf(root),

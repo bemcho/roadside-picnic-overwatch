@@ -255,6 +255,27 @@ pub(crate) fn drive_patrol(
     }
 }
 
+/// The UN patrol's loop, sampled every meter, for the routes dump.
+#[cfg(test)]
+pub(super) fn dumped_routes() -> Vec<crate::dump::Route> {
+    use crate::dump::{Mover, Route};
+    let [south, north] = PATROL_TURNS;
+    let steps = lap().round() as usize;
+    vec![Route {
+        name: "patrol",
+        closed: true,
+        movers: vec![Mover {
+            name: "patrol car",
+            half_size: CAR.half_size,
+        }],
+        lane_offset: 0.0,
+        waypoints: vec![south, north],
+        points: (0..steps)
+            .map(|i| on_loop(lap() * i as f32 / steps as f32).0)
+            .collect(),
+    }]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

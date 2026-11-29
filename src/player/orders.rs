@@ -42,6 +42,10 @@ const ON_FOOT: Mobility = Mobility {
     max_depth: WADE_DEPTH,
     max_grade: 1.0,
 };
+/// The steepest ground the stalker walks up, for the terrain dump's TerrainLab
+/// metadata (`world::dump`).
+#[cfg(test)]
+pub(crate) const ON_FOOT_MAX_GRADE: f32 = ON_FOOT.max_grade;
 /// How click orders route the car: through water it fords, on ground no
 /// steeper than its tires grip (it slides down anything steeper).
 const BY_CAR: Mobility = Mobility {

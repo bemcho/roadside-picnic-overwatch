@@ -25,7 +25,7 @@ const SWEEP: f32 = PI / 3.0;
 const SWEEP_RATE: f32 = TAU / 26.0;
 const NOD_RATE: f32 = TAU / 37.0;
 /// The beam's reach along the ground: nearest and farthest.
-const REACH: (f32, f32) = (60.0, 400.0);
+pub(super) const REACH: (f32, f32) = (60.0, 400.0);
 /// A locked gun lets a target go beyond this range or this far outside the Zone's heading.
 const RANGE: f32 = 450.0;
 const SECTOR: f32 = SWEEP + 0.26;

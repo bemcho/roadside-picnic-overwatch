@@ -6,6 +6,8 @@ mod canopy;
 mod collision;
 mod cordon;
 mod crush;
+#[cfg(test)]
+mod dump;
 mod explosions;
 mod footing;
 mod golden_sphere;

@@ -4,6 +4,8 @@
 
 mod assets;
 mod audio;
+#[cfg(test)]
+mod dump;
 #[cfg(not(target_arch = "wasm32"))]
 mod frame_trace;
 mod launch;

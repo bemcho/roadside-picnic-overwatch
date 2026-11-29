@@ -495,6 +495,48 @@ pub(crate) fn drive_traffic(
     }
 }
 
+/// Harmont's traffic routes as the fleet drives them, for the routes dump.
+#[cfg(test)]
+pub(super) fn dumped_routes() -> Vec<crate::dump::Route> {
+    use crate::dump::{Mover, Route};
+    let names = ["traffic_ring", "traffic_avenue", "traffic_main"];
+    traffic_routes()
+        .into_iter()
+        .zip(names)
+        .enumerate()
+        .map(|(i, ((waypoints, closed), name))| {
+            let mut movers: Vec<Mover> = Vec::new();
+            for (model, _, _) in FLEET.iter().filter(|(_, route, _)| *route == i) {
+                let file = model.path.rsplit('/').next().unwrap_or(model.path);
+                let name = file.split('.').next().unwrap_or(file);
+                if movers.iter().all(|mover| mover.name != name) {
+                    movers.push(Mover {
+                        name,
+                        half_size: footprint(model.collider) * model.scale,
+                    });
+                }
+            }
+            Route {
+                name,
+                // An open route is driven there and back, as one closed lap.
+                closed: true,
+                movers,
+                lane_offset: KEEP_RIGHT,
+                points: Lane::new(&waypoints, closed).points,
+                waypoints,
+            }
+        })
+        .collect()
+}
+
+/// The half extents (across, along) of the box round a set of pillars.
+#[cfg(test)]
+fn footprint(pillars: &[Pillar]) -> Vec2 {
+    pillars.iter().fold(Vec2::ZERO, |half, pillar| {
+        half.max(Vec2::new(pillar.x.abs(), pillar.z.abs()) + pillar.radius)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
