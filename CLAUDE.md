@@ -322,6 +322,10 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 - `README.md` — per-OS system dependencies (ALSA etc.) and troubleshooting.
 - `doc/` — lore, map layout and landmark references (`harmont_zone_landmarks.csv`,
   `Roadside_map.jpg`) and `to-do.txt`.
+- `todo-issues.md` — the work queue of defects in this repo's tooling (`tools/`,
+  pipeline, build and playtest setup). Record any you find there, read it before
+  using or changing that tooling, and delete an entry in the commit that fixes it.
+  Game features and bugs stay in `doc/to-do.txt`.
 - `agent-skills.json` pins the agent skills for this repo; install them with
   `python3 tools/setup_agent_skills.py` (`--source-dir` or
   `ROADSIDE_PICNIC_AGENTIC_TOOLING` for a local agentic-tooling checkout).
