@@ -5,8 +5,8 @@
 //! than the crawl hole, they can call it to fly them out. It flies like the
 //! Institute's helicopters (`helicopters.rs`): out to a hover over the load,
 //! where it lowers its winch cable and lifts. A car is carried home on the
-//! cable and set down beside the pad; the stalker is winched aboard and flown
-//! home. Then it lands on its pad and spins down. The pad's lights are in
+//! cable and set down beside the pad, with the stalker in it if they called
+//! from its wheel; a stalker on foot is winched aboard and flown home. Then it lands on its pad and spins down. The pad's lights are in
 //! `rescue/lights.rs`.
 
 mod lights;
@@ -64,10 +64,11 @@ const CABIN: f32 = 1.2;
 const PARKED: f32 = 0.035;
 /// How near the helicopter on its pad the stalker opens its menu.
 const MENU_REACH: f32 = 16.0;
-/// How near under the hook the stalker must stand to be winched up, and how
-/// far they may walk off before it flies after them.
+/// How near under the hook the stalker must stand to be winched up.
 const WINCH_REACH: f32 = 8.0;
-const FOLLOW: f32 = 60.0;
+/// How far the stalker (or the car they drive) may move from where it is
+/// headed before it heads for where they are instead.
+const RETARGET: f32 = 3.0;
 /// The menu's option keys, in order.
 const OPTION_KEYS: [KeyCode; 9] = [
     KeyCode::Digit1,
@@ -93,6 +94,13 @@ struct Mission {
     load: Entity,
     /// The stalker, winched aboard, or a vehicle, carried on the cable.
     stalker: bool,
+    /// The stalker at the vehicle's wheel, carried home in it.
+    crew: Option<Entity>,
+    /// The car to fetch once the stalker is aboard: they called from its
+    /// wheel and stepped out.
+    then: Option<Entity>,
+    /// The stalker riding in the cabin while it fetches their car.
+    rider: Option<Entity>,
     stage: Stage,
     /// Cable paid out under the hook, in meters.
     cable: f32,
@@ -118,10 +126,52 @@ impl Mission {
         Self {
             load,
             stalker,
+            crew: None,
+            then: None,
+            rider: None,
             stage: Stage::Outbound,
             cable: 0.0,
             swing: Vec2::ZERO,
         }
+    }
+
+    /// Fetching `car` with the stalker at its wheel.
+    fn crewed(car: Entity, stalker: Entity) -> Self {
+        Self {
+            crew: Some(stalker),
+            ..Self::new(car, false)
+        }
+    }
+
+    /// Who it is after now that the stalker who called from the car's wheel
+    /// has stepped out of it or back in, before the lift: the stalker first,
+    /// then the car; or the car with them at its wheel. `driving` is what the
+    /// stalker drives.
+    fn regroup(self, driving: Option<Entity>) -> Self {
+        if self.stage > Stage::Lowering {
+            return self;
+        }
+        let keep = |next: Self| Self {
+            stage: self.stage,
+            cable: self.cable,
+            ..next
+        };
+        match (self.crew, self.then) {
+            (Some(crew), _) if driving != Some(self.load) => Self {
+                then: Some(self.load),
+                ..keep(Self::new(crew, true))
+            },
+            (_, Some(car)) if self.stalker && driving == Some(car) => {
+                keep(Self::crewed(car, self.load))
+            }
+            _ => self,
+        }
+    }
+
+    /// Whether it follows the load when it moves: the stalker, or the car
+    /// they drive.
+    fn follows(&self) -> bool {
+        self.stalker || self.crew.is_some()
     }
 
     fn errand(&self) -> Errand {
@@ -329,8 +379,13 @@ pub(super) fn offer_rescue(
     let at = feet.translation.xz();
     let idle = rescue.mission.is_none() && helicopter.phase() == Phase::Landed;
     let on_foot = driving.is_none() && !slung;
+    // At the wheel of a car it can fetch, it lifts the car with them in it.
+    let car = driving
+        .map(|driving| driving.0)
+        .filter(|car| recoverables.contains(*car));
     menu.open = idle && on_foot && at.distance(helicopter.at.xz()) < MENU_REACH;
-    menu.can_call = idle && on_foot && on_institute_business(at, trespassing);
+    menu.can_call =
+        idle && !slung && (on_foot || car.is_some()) && on_institute_business(at, trespassing);
     menu.options.clear();
     if menu.open {
         menu.options.extend(
@@ -346,8 +401,13 @@ pub(super) fn offer_rescue(
         .and_then(|i| menu.options.get(i))
         .and_then(|&(entity, _)| recoverables.get(entity).ok())
         .map(|(entity, pose, _)| (Mission::new(entity, false), pose.translation.xz()));
-    let called = (menu.can_call && keys.just_pressed(KeyCode::KeyH))
-        .then_some((Mission::new(stalker, true), at));
+    let called = (menu.can_call && keys.just_pressed(KeyCode::KeyH)).then(|| {
+        let mission = match car {
+            Some(car) => Mission::crewed(car, stalker),
+            None => Mission::new(stalker, true),
+        };
+        (mission, at)
+    });
     if let Some((mission, spot)) = picked.or(called) {
         rescue.mission = Some(mission);
         helicopter.fly_to(hover_over(&terrain, spot));
@@ -387,27 +447,19 @@ pub(super) fn run_rescue(
     let Ok((mut helicopter, mut rescue)) = helicopters.single_mut() else {
         return;
     };
-    // The stalker it came for died and woke at base: the errand is off, and
-    // they are no longer its to hold or hide.
-    let respawned = respawns.read().count() > 0;
-    if let Some(mission) = rescue
-        .mission
-        .filter(|mission| mission.stalker && respawned)
-    {
-        if let Ok((_, mut visibility, ..)) = loads.get_mut(mission.load) {
-            *visibility = Visibility::Inherited;
-        }
-        commands.entity(mission.load).remove::<Slung>();
-        helicopter.fly_home();
-        rescue.mission = None;
+    if respawns.read().count() > 0 {
+        let_go_on_respawn(&mut rescue, &mut helicopter, &mut loads, &mut commands);
     }
     let hook = helicopter.at + Vec3::Y * HOOK;
     let mut cable = 0.0;
-    if let Some(mut mission) = rescue.mission {
-        // Someone drives the car, or the stalker to be fetched took the wheel.
-        let driven = drivers
-            .iter()
-            .any(|(driver, driving)| driving.0 == mission.load || driver == mission.load);
+    if let Some(mission) = rescue.mission {
+        let stalker = mission.crew.unwrap_or(mission.load);
+        let driving = drivers.get(stalker).ok().map(|(_, driving)| driving.0);
+        let mut mission = mission.regroup(driving);
+        // Someone else drives the car, or the stalker to be fetched took the wheel.
+        let driven = drivers.iter().any(|(driver, driving)| {
+            (driving.0 == mission.load && Some(driver) != mission.crew) || driver == mission.load
+        });
         rescue.mission = match loads.get_mut(mission.load) {
             Ok(load) if !driven || mission.stage > Stage::Lowering => {
                 let step = Step {
@@ -415,7 +467,11 @@ pub(super) fn run_rescue(
                     hook,
                     terrain: &terrain,
                 };
+                let before = mission.stage;
                 let done = step.advance(&mut mission, &mut helicopter, load, &mut commands);
+                carry_crew(&mission, before, &mut loads, &mut commands);
+                step.go_for_the_car(&mut mission, &mut helicopter, &loads);
+                step.carry_rider(&mission, done, helicopter.at, &mut loads, &mut commands);
                 cable = mission.cable;
                 (!done).then_some(mission)
             }
@@ -437,6 +493,63 @@ pub(super) fn run_rescue(
     }
 }
 
+/// The stalker died and woke at base: whoever of them it holds is let go. An
+/// errand for them is off; a car on the cable still comes home.
+fn let_go_on_respawn(
+    rescue: &mut RescueHelicopter,
+    helicopter: &mut Helicopter,
+    loads: &mut Loads,
+    commands: &mut Commands,
+) {
+    // Riding in the car on the cable, or in the cabin while it fetches the car.
+    if let Some(mission) = rescue.mission.as_mut() {
+        for held in [mission.crew.take(), mission.rider.take()]
+            .into_iter()
+            .flatten()
+        {
+            if let Ok((_, mut visibility, ..)) = loads.get_mut(held) {
+                *visibility = Visibility::Inherited;
+            }
+            commands.entity(held).remove::<Slung>();
+        }
+    }
+    if let Some(mission) = rescue.mission.filter(|mission| mission.stalker) {
+        if let Ok((_, mut visibility, ..)) = loads.get_mut(mission.load) {
+            *visibility = Visibility::Inherited;
+        }
+        commands.entity(mission.load).remove::<Slung>();
+        helicopter.fly_home();
+        rescue.mission = None;
+    }
+}
+
+/// Keeps the stalker at the wheel of the car on the cable with it: held from
+/// the lift, carried where the car hangs, and let go once it is set down.
+fn carry_crew(mission: &Mission, before: Stage, loads: &mut Loads, commands: &mut Commands) {
+    let Some(crew) = mission.crew else {
+        return;
+    };
+    let car = loads.get(mission.load).map(|(pose, ..)| pose.translation);
+    let Ok((mut pose, _, _, _, _, order)) = loads.get_mut(crew) else {
+        return;
+    };
+    if before < Stage::Lifting && mission.stage >= Stage::Lifting {
+        commands.entity(crew).insert(Slung);
+        if let Some(mut order) = order {
+            order.cancel();
+        }
+    }
+    if mission.stage >= Stage::Lifting
+        && before <= Stage::SettingDown
+        && let Ok(car) = car
+    {
+        pose.translation = car;
+    }
+    if before < Stage::Reeling && mission.stage >= Stage::Reeling {
+        commands.entity(crew).remove::<Slung>();
+    }
+}
+
 type Load<'a> = (
     Mut<'a, Transform>,
     Mut<'a, Visibility>,
@@ -454,6 +567,62 @@ struct Step<'a> {
 }
 
 impl Step<'_> {
+    /// Once the stalker who stepped out of their car is aboard, it goes on to
+    /// lift the car, with them riding in the cabin.
+    fn go_for_the_car(&self, mission: &mut Mission, helicopter: &mut Helicopter, loads: &Loads) {
+        if !mission.stalker || mission.stage != Stage::Returning {
+            return;
+        }
+        let Some(car) = mission.then.take() else {
+            return;
+        };
+        let Ok((pose, ..)) = loads.get(car) else {
+            // The car is gone: it flies the stalker home.
+            helicopter.fly_home();
+            return;
+        };
+        *mission = Mission {
+            rider: Some(mission.load),
+            ..Mission::new(car, false)
+        };
+        helicopter.retarget(hover_over(self.terrain, pose.translation.xz()));
+    }
+
+    /// Keeps the stalker riding in the cabin while it fetches their car, and
+    /// lets them out by the pad once it has landed.
+    fn carry_rider(
+        &self,
+        mission: &Mission,
+        done: bool,
+        cabin: Vec3,
+        loads: &mut Loads,
+        commands: &mut Commands,
+    ) {
+        let Some(rider) = mission.rider else {
+            return;
+        };
+        let Ok((mut pose, mut visibility, _, _, locomotion, _)) = loads.get_mut(rider) else {
+            return;
+        };
+        if !done {
+            pose.translation = cabin + Vec3::Y * CABIN;
+            return;
+        }
+        pose.translation = landing_spot(self.terrain);
+        *visibility = Visibility::Inherited;
+        if let Some(mut locomotion) = locomotion {
+            locomotion.stand_still();
+        }
+        commands.entity(rider).remove::<Slung>();
+    }
+
+    /// Heads the helicopter for the stalker (or their car) at `at` once they
+    /// have moved from where it is headed; true if it climbs away from a hover.
+    fn follow(&self, helicopter: &mut Helicopter, at: Vec2) -> bool {
+        let spot = hover_over(self.terrain, at);
+        spot.xz().distance(helicopter.dest().xz()) > RETARGET && helicopter.retarget(spot)
+    }
+
     /// Advances `mission` a frame; true once it is over.
     fn advance(
         &self,
@@ -468,8 +637,22 @@ impl Step<'_> {
             _ => STALKER_TOP,
         };
         let at = pose.translation.xz();
+        if mission.stage <= Stage::Lowering && mission.follows() && self.follow(helicopter, at) {
+            // Too far from its hover to slide over: it reels in and flies after them.
+            *mission = Mission {
+                stage: Stage::Outbound,
+                cable: 0.0,
+                ..*mission
+            };
+            return false;
+        }
         match mission.stage {
-            Stage::Outbound if helicopter.phase() == Phase::Hover => {
+            // Over the load: a car it waits to be right over, as it may still
+            // be sliding over to it.
+            Stage::Outbound
+                if helicopter.phase() == Phase::Hover
+                    && (mission.follows() || at.distance(self.hook.xz()) < WINCH_REACH) =>
+            {
                 mission.stage = Stage::Lowering;
             }
             Stage::Outbound => {}
@@ -479,15 +662,9 @@ impl Step<'_> {
                     helicopter.fly_home();
                     return true;
                 }
-                if at.distance(under) > if mission.stalker { FOLLOW } else { WINCH_REACH } {
-                    if !mission.stalker {
-                        helicopter.fly_home();
-                        return true;
-                    }
-                    // The stalker walked off: it reels in and flies after them.
-                    *mission = Mission::new(mission.load, true);
-                    helicopter.fly_to(hover_over(self.terrain, at));
-                    return false;
+                if !mission.follows() && at.distance(under) > WINCH_REACH {
+                    helicopter.fly_home();
+                    return true;
                 }
                 let near = at.distance(under) < WINCH_REACH;
                 let bottom = if near {
@@ -525,7 +702,10 @@ impl Step<'_> {
                     if mission.stalker {
                         *visibility = Visibility::Hidden;
                         mission.stage = Stage::Returning;
-                        helicopter.fly_home();
+                        // Home, unless their car is next (`go_for_the_car`).
+                        if mission.then.is_none() {
+                            helicopter.fly_home();
+                        }
                     } else {
                         mission.stage = Stage::Carrying;
                         helicopter.fly_to(hover_over(self.terrain, DROP));
@@ -814,6 +994,169 @@ mod tests {
         assert!(world.get::<Slung>(yard.stalker).is_none());
         assert_eq!(
             world.get::<Visibility>(yard.stalker),
+            Some(&Visibility::Inherited)
+        );
+    }
+
+    #[test]
+    fn called_from_the_wheel_it_lifts_the_car_with_the_stalker_in_it() {
+        let mut yard = Yard::new(IN_ZONE, IN_ZONE);
+        let (stalker, car) = (yard.stalker, yard.car);
+        let seat = yard.at(car);
+        let world = yard.app.world_mut();
+        world.entity_mut(stalker).insert(Driving(car));
+        world
+            .entity_mut(stalker)
+            .insert(Transform::from_translation(seat));
+        yard.step();
+        assert!(yard.menu().can_call);
+        yard.press(KeyCode::KeyH);
+        yard.step();
+        assert!(
+            yard.mission()
+                .is_some_and(|mission| !mission.stalker && mission.crew == Some(stalker))
+        );
+        let mut carried = 0;
+        while yard.mission().is_some() {
+            yard.step();
+            if yard.app.world().get::<Slung>(car).is_some() {
+                carried += 1;
+                assert!(yard.app.world().get::<Slung>(stalker).is_some());
+                assert_eq!(yard.at(stalker), yard.at(car), "rides in the car");
+            }
+        }
+        assert!(carried > 100, "{carried}");
+        let home = yard.at(car);
+        assert!(home.xz().distance(DROP) < 0.5, "{home}");
+        assert_eq!(yard.at(stalker), home);
+        let world = yard.app.world();
+        assert!(world.get::<Slung>(stalker).is_none() && world.get::<Slung>(car).is_none());
+        assert_eq!(world.get::<Driving>(stalker).map(|d| d.0), Some(car));
+    }
+
+    #[test]
+    fn it_heads_for_where_the_stalker_moves_after_calling_it() {
+        let terrain = Terrain::new();
+        let mut yard = Yard::new(IN_ZONE, DROP);
+        let move_to = |yard: &mut Yard, at: Vec2| {
+            let ground = at.extend(terrain.height_at(at.x, at.y)).xzy();
+            yard.app
+                .world_mut()
+                .entity_mut(yard.stalker)
+                .insert(Transform::from_translation(ground));
+        };
+        let hovering = |yard: &Yard| {
+            let helicopter = yard.app.world().get::<Helicopter>(yard.helicopter);
+            helicopter.is_some_and(|helicopter| helicopter.phase() == Phase::Hover)
+        };
+        yard.step();
+        yard.press(KeyCode::KeyH);
+        yard.step();
+        // On its way out, it turns for where they went.
+        let moved = IN_ZONE + Vec2::new(0.0, 40.0);
+        move_to(&mut yard, moved);
+        while !hovering(&yard) {
+            yard.step();
+        }
+        assert!(yard.at(yard.helicopter).xz().distance(moved) < RETARGET);
+        // Hovering, it slides over to them rather than climbing away.
+        let near = moved + Vec2::new(25.0, 0.0);
+        move_to(&mut yard, near);
+        while yard.at(yard.helicopter).xz().distance(near) > 1.0 {
+            yard.step();
+            assert!(hovering(&yard), "it climbed away");
+        }
+        assert!(yard.app.world().get::<Slung>(yard.stalker).is_none());
+        // Far off, it climbs and flies after them, then winches them up.
+        let far = near + Vec2::new(-150.0, 0.0);
+        move_to(&mut yard, far);
+        yard.step();
+        assert!(!hovering(&yard));
+        assert!(
+            yard.mission()
+                .is_some_and(|mission| mission.stage == Stage::Outbound)
+        );
+        while yard.app.world().get::<Slung>(yard.stalker).is_none() {
+            yard.step();
+        }
+        assert!(yard.at(yard.helicopter).xz().distance(far) < WINCH_REACH);
+        yard.fly_out();
+        assert!(yard.at(yard.stalker).distance(landing_spot(&terrain)) < 0.01);
+    }
+
+    #[test]
+    fn stepping_out_of_the_car_it_takes_the_stalker_first_then_the_car() {
+        let mut world = World::new();
+        let (stalker, car) = (world.spawn_empty().id(), world.spawn_empty().id());
+        let crewed = Mission {
+            stage: Stage::Lowering,
+            cable: 5.0,
+            ..Mission::crewed(car, stalker)
+        };
+        assert_eq!(
+            crewed.regroup(Some(car)).crew,
+            Some(stalker),
+            "still at the wheel"
+        );
+        let out = crewed.regroup(None);
+        assert!(out.stalker && out.load == stalker && out.then == Some(car));
+        assert_eq!((out.stage, out.cable), (Stage::Lowering, 5.0));
+        let back = out.regroup(Some(car));
+        assert!(!back.stalker && back.load == car && back.crew == Some(stalker));
+        let lifted = Mission {
+            stage: Stage::Lifting,
+            ..crewed
+        };
+        assert_eq!(
+            lifted.regroup(None).crew,
+            Some(stalker),
+            "too late to step out"
+        );
+
+        let terrain = Terrain::new();
+        let mut yard = Yard::new(IN_ZONE, IN_ZONE);
+        let (stalker, car) = (yard.stalker, yard.car);
+        let seat = yard.at(car);
+        let world = yard.app.world_mut();
+        world.entity_mut(stalker).insert(Driving(car));
+        world
+            .entity_mut(stalker)
+            .insert(Transform::from_translation(seat));
+        yard.step();
+        yard.press(KeyCode::KeyH);
+        yard.step();
+        // They step out beside the car while it flies out.
+        let beside = IN_ZONE + Vec2::new(4.0, 0.0);
+        let world = yard.app.world_mut();
+        world.entity_mut(stalker).remove::<Driving>();
+        world
+            .entity_mut(stalker)
+            .insert(Transform::from_translation(
+                beside.extend(terrain.height_at(beside.x, beside.y)).xzy(),
+            ));
+        yard.step();
+        assert!(
+            yard.mission()
+                .is_some_and(|m| m.stalker && m.then == Some(car))
+        );
+        let mut rode = false;
+        while yard.mission().is_some() {
+            yard.step();
+            let world = yard.app.world();
+            if world.get::<Slung>(car).is_some() {
+                // The stalker rides in the cabin while the car hangs on the cable.
+                rode = true;
+                assert!(world.get::<Slung>(stalker).is_some());
+                assert_eq!(world.get::<Visibility>(stalker), Some(&Visibility::Hidden));
+            }
+        }
+        assert!(rode, "the car was never lifted");
+        assert!(yard.at(car).xz().distance(DROP) < 0.5);
+        assert!(yard.at(stalker).distance(landing_spot(&terrain)) < 0.01);
+        let world = yard.app.world();
+        assert!(world.get::<Slung>(stalker).is_none());
+        assert_eq!(
+            world.get::<Visibility>(stalker),
             Some(&Visibility::Inherited)
         );
     }

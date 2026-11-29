@@ -1087,19 +1087,27 @@ the stalker stands still.
   ground at its destination. Standing within 16 m of it while it rests, on
   foot, the stalker sees its menu (**Extract from the Zone**): what of theirs
   is out in the Zone (`Recoverable` and `in_zone`; for now the armored car),
-  numbered for keys 1-9. Out in the Zone on Institute business (on foot, and
-  not a `Trespasser` who came in through the crawl hole), **H** calls it to
-  fly them out. Over a car it pays its winch cable out at 3 m/s from its belly
+  numbered for keys 1-9. Out in the Zone on Institute business (on foot or at
+  the wheel of their car, and not a `Trespasser` who came in through the crawl
+  hole), **H** calls it to fly them out. Called from the car's wheel, it lifts
+  the car with the stalker in it and sets both down by the pad; if they step
+  out before the lift, it winches them aboard first, then lifts the car and
+  lets them out off the pad once it lands (back in before the lift, it takes
+  the car with them again). Until the lift it heads for wherever the stalker
+  or their car is now: in flight it turns toward them, hovering it slides over
+  to them within 60 m at up to 8 m/s, and farther off it climbs and flies
+  after them (`Helicopter::retarget`). Over a car it pays its winch cable out at 3 m/s from its belly
   (a dark 5 cm cable) to the roof, lifts the car to hang 6 m under it, carries
   it home and sets it down 28 m north of the pad (`drop_spot`), unlocked.
   Over the stalker it lowers the cable to the ground until they stand within
-  8 m under it (walking off more than 60 m sends it after them), winches them
+  8 m under it, winches them
   up and aboard (hidden, riding at the cabin) and sets them down off the pad's
   south edge (`landing_spot`). While it holds something (`Slung`), the
   stalker's own movement, orders, E and the car's driving leave it alone and
   the guns do not see the stalker; the save keeps it where the helicopter
-  takes it. It turns back if the stalker drives the car off before it lifts,
-  takes the wheel or leaves the Zone while it comes for them, or dies (a
+  takes it. It turns back if the stalker drives the car off before it lifts
+  (one fetched from the menu), takes the wheel of another vehicle or leaves the
+  Zone while it comes for them, or dies (a
   respawn lets them go). The HUD's line over the vehicle prompt shows the
   menu, the call or the errand (flying out, winching, flying home, setting
   down). Its collision is the Body's alone, `--cell 0.04` (116 pillars); the
