@@ -2044,8 +2044,9 @@ flowchart LR
   instead of `SpinDown`, and `fly_to` from `Hover` climbs again (never down:
   `Climb` keeps a hover that is already higher). `offer_rescue` (Update, after
   `survey_around_stalker`) rebuilds `RescueMenu` every frame from the stalker
-  (on foot, near the pad, `Has<Trespasser>`) and the `Recoverable` things in
-  the Zone, and starts a `Mission` on 1-9 or H. `run_rescue` runs between
+  (on foot or at a `Recoverable` car's wheel, near the pad, `Has<Trespasser>`)
+  and the `Recoverable` things in the Zone, and starts a `Mission` on 1-9 or
+  H: H at the wheel starts a crewed car mission (`Mission::crewed`). `run_rescue` runs between
   `fly_helicopters` and `spin_rotors`, so the load and the cable follow the
   helicopter's pose of the same frame: `Outbound -> Lowering -> Lifting ->
   Carrying -> SettingDown -> Reeling -> Returning` for a car, `Outbound ->
@@ -2054,7 +2055,19 @@ flowchart LR
   `drive_vehicle` and the guns' stalker query filter out, so nothing else
   writes the load's transform; it is removed at the set-down. A `Respawn`, the
   load being driven before the lift, or the stalker leaving the Zone ends the
-  mission and sends it home. The cable is one unit cylinder scaled to the paid
+  mission and sends it home.
+  Until the lift, a mission after the stalker or their car (`follows`) calls
+  `Step::follow` every frame: once they are 3 m off the helicopter's `dest`,
+  `Helicopter::retarget` moves it there (turning in flight, sliding a hover
+  over within 60 m, climbing away from a hover farther off, which resets the
+  mission to `Outbound`). `Mission::regroup` swaps a crewed car mission for
+  "the stalker, `then` the car" when they step out before the lift, and back
+  when they get in again. A crewed car carries its driver (`carry_crew`:
+  `Slung` from the lift to the set-down, the driver's transform on the car's);
+  after the stalker is aboard, `go_for_the_car` turns the mission into a car
+  mission with the stalker as `rider`, kept at the cabin by `carry_rider` and
+  let out at `landing_spot` once it lands. Save keeps a driver of a slung car
+  beside it at `drop_spot`. The cable is one unit cylinder scaled to the paid
   out length under the hook.
 
 ### 9.6 Pitfalls

@@ -209,7 +209,7 @@ fn save_progress(
     (explored, clock): (Option<Res<Explored>>, Option<Res<WorldClock>>),
     stalkers: SavedStalker,
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
-    seats: Query<(&Transform, &Seat), Without<Player>>,
+    seats: Query<(&Transform, &Seat, Has<Slung>), Without<Player>>,
     carriers: Query<&Carrier>,
     mut saved: MessageWriter<ProgressSaved>,
 ) {
@@ -227,8 +227,17 @@ fn save_progress(
     // Saved at the wheel, the stalker comes back standing beside what they
     // drove.
     let stalker = match driving.and_then(|driving| seats.get(driving.0).ok()) {
-        Some((at, seat)) => {
-            let beside = seat.beside(at);
+        Some((at, seat, slung)) => {
+            // At the wheel of the car on the rescue helicopter's cable: where it sets it down.
+            let at = if slung {
+                Transform {
+                    translation: car_at,
+                    ..*at
+                }
+            } else {
+                *at
+            };
+            let beside = seat.beside(&at);
             beside
                 .xz()
                 .extend(terrain.height_at(beside.x, beside.z))

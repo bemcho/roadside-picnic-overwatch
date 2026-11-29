@@ -49,6 +49,10 @@ const FIRST_WAIT: [f32; 2] = [20.0, 110.0];
 const PASSED: f32 = 40.0;
 /// Within this of its pad it slides straight over it.
 const HOVER_IN: f32 = 30.0;
+/// From a hover it slides over to a new spot this near at hover height,
+/// at up to `SLIDE` m/s; a farther one it climbs away and flies to.
+const SLIDE_REACH: f32 = 60.0;
+const SLIDE: f32 = 8.0;
 /// Its passes: how many, how far apart, and where across the Zone they run.
 const PASSES: usize = 3;
 const PASS_SPACING: f32 = 160.0;
@@ -155,6 +159,24 @@ impl Helicopter {
         }
     }
 
+    /// Where this flight ends.
+    pub(super) fn dest(&self) -> Vec3 {
+        self.dest
+    }
+
+    /// Moves its destination along with what it flies to: in flight it turns
+    /// toward the new spot, and hovering near it slides over. True if it has
+    /// to leave a hover and climb away to get there.
+    pub(super) fn retarget(&mut self, dest: Vec3) -> bool {
+        let hovering = matches!(self.phase, Phase::Hover | Phase::Descend);
+        if hovering && dest.xz().distance(self.at.xz()) < SLIDE_REACH {
+            self.dest = dest;
+            return false;
+        }
+        self.fly_to(dest);
+        hovering
+    }
+
     /// Advances it by `dt` seconds over `ground`.
     fn advance(&mut self, dt: f32, ground: impl Fn(Vec2) -> f32) {
         let cruise = self.cruise;
@@ -200,7 +222,7 @@ impl Helicopter {
                     };
                 }
             }
-            Phase::Hover => {}
+            Phase::Hover => self.slide(dt),
             Phase::SpinDown => {
                 self.rotor = (self.rotor - dt / SPIN_UP).max(0.0);
                 if self.rotor <= 0.0 {
@@ -210,6 +232,14 @@ impl Helicopter {
             }
         }
         self.rotor_turns = (self.rotor_turns + self.rotor * MAIN_ROTOR * dt).fract();
+    }
+
+    /// Slides a hover over to its destination, easing in as it nears it.
+    fn slide(&mut self, dt: f32) {
+        let to = self.dest.xz() - self.at.xz();
+        let step = (SLIDE.min(to.length()) * dt).min(to.length());
+        self.at += (to.normalize_or_zero() * step).extend(0.0).xzy();
+        self.at.y += (self.dest.y - self.at.y).clamp(-DESCENT * dt, DESCENT * dt);
     }
 
     /// Flies the route at `cruise`, never lower than `CLEARANCE` over the

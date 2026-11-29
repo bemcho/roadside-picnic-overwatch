@@ -44,7 +44,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **1–9** — by the rescue helicopter on its pad east of the hangar: send it to
   extract that item (for now the armored car) from the Zone
 - **H** — out in the Zone on Institute business (not through the crawl hole):
-  call the rescue helicopter to winch you up and fly you home
+  call the rescue helicopter to winch you up and fly you home, or, at the
+  wheel of the car, to lift the car home with you in it; it follows you if
+  you move
 - **Mouse wheel** — zoom from over the shoulder out to the whole map; pitch steepens with zoom
 - **Right mouse drag** — rotate the camera
 - **Arrow keys / middle drag / screen edges** — roam the camera freely
