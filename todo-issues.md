@@ -28,10 +28,14 @@ suggested fix.
   as-is. About 40 call sites spawn `Collider`s (`grep -rn 'Collider(' src`), most
   posed under a parent at spawn time, and trees, rocks and scan collision stream in
   by tile near a `StreamAnchor`, so neither a pure function nor one in-game frame
-  holds them all. Two ways, to choose between: (a) give each spawner a pure
-  `placed_colliders()` the spawn system and the dump both call (sites, town, rocks,
-  canopy, cordon, base first: the static world), or (b) a native `--dump-colliders`
-  launch option that walks every tile once in game and writes what it spawned. A
-  partial dump must say what it left out. Spec (section 1):
+  holds them all. **Decided 2026-11-29: (b)**, a native `--dump-colliders` launch
+  option that walks every tile once in game and writes what it spawned. The audit
+  exists to catch gaps in the *streamed* population — trees, rocks, scan collision —
+  so a static-only dump (a) would omit the part that matters, and 40 refactored
+  spawners risk changing what they place. (a) stays the follow-up if the walk proves
+  too slow to repeat, and then the spawner must *call* the pure function, never
+  mirror it. The dump writes a `#` coverage block naming the tiles visited, the tiles
+  that settled, and the static/streamed counts; a dump without a complete block must
+  not be read as whole. Spec section 1, revised. Spec (section 1):
   `~/Projects/agentic/roadside-picnic-overwatch/specs/2026-11-29-world-dump-example.md`.
   Read-only: nothing in the game reads it back.
