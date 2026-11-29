@@ -1,16 +1,15 @@
 //! Chapter 1's lines on the HUD, top centre under the stats: the chapter's
 //! title, what to do now and, for a while after each stage begins, what Red
-//! says. Once the galosh is home the epilogue runs line by line, then the
-//! panel goes.
+//! says. While a cut scene plays the panel steps aside for its letterbox;
+//! once the galosh is home (the epilogue is a cut scene) it goes.
 
 use bevy::prelude::*;
 
 use super::{Chapter, Stage};
 use crate::ui::text;
 
-/// How long Red's line stays up, and each epilogue line.
+/// How long Red's line stays up.
 const LINE_SECONDS: f32 = 9.0;
-const EPILOGUE_SECONDS: f32 = 8.0;
 
 #[derive(Component)]
 pub(super) struct StoryHud;
@@ -64,12 +63,11 @@ pub(super) fn spawn_story_hud(mut commands: Commands) {
         });
 }
 
-/// What the panel shows `seconds` into a stage: the objective and Red's line,
-/// or, once done, the epilogue line due (none when it has run).
+/// What the panel shows `seconds` into a stage: the objective and Red's
+/// line; nothing once the chapter is done.
 fn panel_text(stage: Stage, seconds: f32) -> Option<(&'static str, &'static str)> {
     if stage == Stage::Done {
-        let line = (seconds / EPILOGUE_SECONDS) as usize;
-        return text::CHAPTER_ONE_EPILOGUE.get(line).map(|line| (*line, ""));
+        return None;
     }
     let index = stage as usize;
     let said = if seconds < LINE_SECONDS {
@@ -110,6 +108,13 @@ pub(super) fn update_story_hud(
     }
 }
 
+/// Steps aside for a cut scene's letterbox; `update_story_hud` brings it back.
+pub(super) fn hide_story_hud(mut panels: Query<&mut Visibility, With<StoryHud>>) {
+    for mut panel in &mut panels {
+        panel.set_if_neq(Visibility::Hidden);
+    }
+}
+
 pub(super) fn despawn_story_hud(mut commands: Commands, panels: Query<Entity, With<StoryHud>>) {
     for panel in &panels {
         commands.entity(panel).despawn();
@@ -121,7 +126,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn red_speaks_as_a_stage_begins_and_the_epilogue_runs_out() {
+    fn red_speaks_as_a_stage_begins_and_the_panel_goes_when_done() {
         let Some((_, said)) = panel_text(Stage::Unmarked, 1.0) else {
             panic!("shown");
         };
@@ -130,11 +135,7 @@ mod tests {
             panel_text(Stage::Unmarked, 60.0).map(|(_, said)| said),
             Some("")
         );
-        let Some((first, _)) = panel_text(Stage::Done, 0.0) else {
-            panic!("epilogue");
-        };
-        assert!(first.starts_with("Decontamination"));
-        assert!(panel_text(Stage::Done, 100.0).is_none());
+        assert!(panel_text(Stage::Done, 0.0).is_none());
     }
 
     #[test]

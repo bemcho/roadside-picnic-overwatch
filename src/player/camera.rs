@@ -96,6 +96,13 @@ impl OrbitCamera {
         self.pending_yaw = 0.0;
     }
 
+    /// Back to following the stalker, snapping to them: after a cut scene.
+    pub(crate) fn recall(&mut self) {
+        self.free_focus = None;
+        self.cancel_assist();
+        self.reset_follow = true;
+    }
+
     pub(super) fn reset_heading(&mut self, yaw: f32) {
         self.yaw = yaw;
         self.free_focus = None;

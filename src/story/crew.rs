@@ -14,7 +14,7 @@ use super::{BERTH, Chapter, ChapterGalosh, Stage, StoryRoot, scene};
 use crate::assets::{PreloadedAssets, TOWNSFOLK};
 use crate::player::{DECK, Player};
 use crate::world::{Describe, Place, Terrain};
-use crate::zone::garage;
+use crate::zone::{Brushes, garage};
 
 const MODEL_SCALE: f32 = 1.84;
 /// The townsfolk rigs' clip indices.
@@ -24,10 +24,15 @@ const BLEND: Duration = Duration::from_millis(300);
 const WALK_SPEED: f32 = 1.6;
 /// Kirill quickens, up to this, to keep his place at Red's elbow.
 const CATCH_UP_SPEED: f32 = 4.0;
+/// Lifting, Kirill steps round the empty slowly, his eyes on it, and so
+/// backs into the cobweb by the canisters without seeing it.
+const STEP_SPEED: f32 = 0.7;
 /// How far behind Red Kirill keeps on foot, and how far apart they carry.
 const FOLLOW: f32 = 2.0;
 const CARRY_SPAN: f32 = 1.4;
 const ARRIVED: f32 = 0.15;
+/// How wide Kirill steps round the full empty.
+const ROUND_EMPTY: f32 = 1.0;
 
 #[derive(Component)]
 pub(crate) struct Kirill;
@@ -40,6 +45,8 @@ pub(crate) struct Tender;
 pub(crate) struct Walker {
     path: Vec<Vec2>,
     walking: bool,
+    /// How fast they walk now, in m/s; the walk clip keeps step with it.
+    pace: f32,
 }
 
 impl Walker {
@@ -104,7 +111,7 @@ pub(super) fn spawn_crew(
             ChildOf(root),
         ));
         if look == 0 {
-            member.insert((Kirill, describe(Place::Kirill)));
+            member.insert((Kirill, Brushes, describe(Place::Kirill)));
         } else {
             member.insert((Tender, describe(Place::Tender)));
         }
@@ -181,17 +188,18 @@ pub(super) fn animate_crew(
     )>,
 ) {
     for (mut animator, mut player, mut transitions) in &mut animators {
-        let walking = walkers
-            .get(animator.owner)
-            .is_ok_and(|walker| walker.walking);
-        if walking == animator.walking {
-            continue;
-        }
+        let walker = walkers.get(animator.owner).ok();
+        let walking = walker.is_some_and(|walker| walker.walking);
         let [idle, walk] = looks.0[animator.look].1;
-        transitions
-            .play(&mut player, if walking { walk } else { idle }, BLEND)
-            .repeat();
-        animator.walking = walking;
+        if walking != animator.walking {
+            transitions
+                .play(&mut player, if walking { walk } else { idle }, BLEND)
+                .repeat();
+            animator.walking = walking;
+        }
+        if let (Some(walker), Some(stride)) = (walker, player.animation_mut(walk)) {
+            stride.set_speed(walker.pace / WALK_SPEED);
+        }
     }
 }
 
@@ -205,9 +213,13 @@ fn kirill_goal(stage: Stage, kirill: Vec2, red: Vec2, entered: bool) -> Option<V
         // into the threads strung above them, which tear without a sound.
         Stage::Lifting if entered => {
             let canisters = garage::canisters().xz();
-            let web = canisters + (empty - canisters).normalize_or(Vec2::X) * scene::CANISTER_REACH;
+            let out = (empty - canisters).normalize_or(Vec2::X);
+            // Past the empty on his own side of it, never through it.
+            let side = out.perp() * (kirill - empty).dot(out.perp()).signum();
+            let round = empty + side * ROUND_EMPTY;
+            let web = canisters + out * scene::CANISTER_REACH;
             let across = empty + (empty - red).normalize_or(Vec2::X) * 0.9;
-            Some(vec![web, across])
+            Some(vec![round, web, across])
         }
         Stage::Carry => Some(vec![
             red + (kirill - red).normalize_or(Vec2::X) * CARRY_SPAN,
@@ -242,7 +254,12 @@ pub(super) fn walk_crew(
         return;
     };
     let offset = next - at;
-    let step = (offset.length() * 1.2).clamp(WALK_SPEED, CATCH_UP_SPEED) * time.delta_secs();
+    walker.pace = if chapter.stage == Stage::Lifting {
+        STEP_SPEED
+    } else {
+        (offset.length() * 1.2).clamp(WALK_SPEED, CATCH_UP_SPEED)
+    };
+    let step = walker.pace * time.delta_secs();
     walker.walking = offset.length() > ARRIVED;
     if !walker.walking {
         walker.path.remove(0);
@@ -313,11 +330,21 @@ mod tests {
         let Some(path) = kirill_goal(Stage::Lifting, red + Vec2::Y * 2.0, red, true) else {
             panic!("a way round");
         };
-        let web = garage::canisters().xz();
-        assert!(path[0].distance(web) < 1.5, "past the cobweb at {web}");
-        assert!(path[1].distance(empty) < 1.0, "beside the empty");
+        let [round, web, across] = path[..] else {
+            panic!("round, by the cobweb and across: {path:?}");
+        };
         assert!(
-            path[1].distance(red) > empty.distance(red),
+            (round.distance(empty) - ROUND_EMPTY).abs() < 1e-3,
+            "round it"
+        );
+        let canisters = garage::canisters().xz();
+        assert!(
+            web.distance(canisters) < 1.5,
+            "past the cobweb at {canisters}"
+        );
+        assert!(across.distance(empty) < 1.0, "beside the empty");
+        assert!(
+            across.distance(red) > empty.distance(red),
             "across from Red"
         );
         // Once on his way, he keeps to it.

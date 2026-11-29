@@ -707,6 +707,15 @@ impl Landmark {
 
 use Kind::*;
 
+/// The Borscht, where Chapter 1 ends: its middle and the junction it faces.
+pub(crate) fn borscht() -> (Vec2, Vec2) {
+    LANDMARKS
+        .iter()
+        .find(|site| site.kind == Borscht)
+        .map(|site| (site.center, site.junction))
+        .expect("the Borscht is on the map")
+}
+
 /// Every site where the Harmont map shows it (`map` pixels), facing the road
 /// it is reached from. New Harmont itself is the town (`town.rs`).
 pub(super) const LANDMARKS: [Landmark; 32] = [

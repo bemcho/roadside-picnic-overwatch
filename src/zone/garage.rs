@@ -54,10 +54,14 @@ pub(crate) fn yaw() -> f32 {
     garage_pose().rotation.to_euler(EulerRot::YXZ).0
 }
 
-/// The cobweb's threads, from the canisters' tops fanning up to the eave.
+/// The cobweb's threads: from the canister pile's top front edge (1 m up,
+/// 0.75 m out toward the full empty) fanning up and out to the eave, so they
+/// hang over the spot in front of the pile, where whoever steps back from
+/// the empty walks into them.
 pub(crate) fn cobweb_threads() -> Vec<(Vec3, Vec3)> {
     let foot = canisters();
-    let rotation = Quat::from_rotation_y(yaw());
+    let out = (full_empty() - foot).xz().normalize_or(Vec2::X);
+    let (out, side) = (out.extend(0.0).xzy(), out.perp().extend(0.0).xzy());
     [
         (-0.35, 0.0),
         (-0.1, 0.15),
@@ -67,10 +71,10 @@ pub(crate) fn cobweb_threads() -> Vec<(Vec3, Vec3)> {
     ]
     .into_iter()
     .enumerate()
-    .map(|(i, (along, out))| {
-        let low = foot + rotation * Vec3::new(-0.15 + out * 0.5, 0.55, along);
-        let high = foot + rotation * Vec3::new(-0.6 + out, EAVE - 0.2 * i as f32, along * 1.6);
-        (low, high)
+    .map(|(i, (along, lean))| {
+        let low = foot + out * 0.75 + side * along + Vec3::Y;
+        let high = foot + out * (1.2 + lean) + side * along * 1.6;
+        (low, high + Vec3::Y * (EAVE - 0.2 * i as f32))
     })
     .collect()
 }

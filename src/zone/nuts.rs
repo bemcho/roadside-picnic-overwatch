@@ -33,6 +33,13 @@ pub(crate) struct Nut {
     shown: Option<Entity>,
 }
 
+/// A nut the story throws for the stalker, in a cut scene.
+#[derive(Message)]
+pub(crate) struct ThrowNut {
+    pub from: Vec3,
+    pub to: Vec3,
+}
+
 #[derive(Resource)]
 pub(super) struct NutLook {
     mesh: Handle<Mesh>,
@@ -108,24 +115,49 @@ pub(super) fn throw_nut(
         return;
     };
     let hand = stalker.translation + Vec3::Y * 1.5;
+    pick_up_oldest(&mut commands, &nuts);
+    *thrown += 1;
+    commands.spawn((nut(&look, hand, target, *thrown), ChildOf(root)));
+}
+
+/// Throws the nuts the story asks for. They count as the oldest, so they are
+/// picked up first.
+pub(super) fn throw_asked_nuts(
+    mut commands: Commands,
+    mut asked: MessageReader<ThrowNut>,
+    look: Res<NutLook>,
+    roots: Query<Entity, With<ZoneRoot>>,
+    nuts: Query<(Entity, &Nut)>,
+) {
+    let Ok(root) = roots.single() else {
+        return;
+    };
+    for throw in asked.read() {
+        pick_up_oldest(&mut commands, &nuts);
+        commands.spawn((nut(&look, throw.from, throw.to, 0), ChildOf(root)));
+    }
+}
+
+fn pick_up_oldest(commands: &mut Commands, nuts: &Query<(Entity, &Nut)>) {
     if nuts.iter().count() >= MAX_NUTS
         && let Some((oldest, _)) = nuts.iter().min_by_key(|(_, nut)| nut.order)
     {
         commands.entity(oldest).despawn();
     }
-    *thrown += 1;
-    commands.spawn((
+}
+
+fn nut(look: &NutLook, from: Vec3, to: Vec3, order: u32) -> impl Bundle {
+    (
         Nut {
-            velocity: lob(hand, target),
+            velocity: lob(from, to),
             resting: false,
-            order: *thrown,
+            order,
             shown: None,
         },
         Mesh3d(look.mesh.clone()),
         MeshMaterial3d(look.steel.clone()),
-        Transform::from_translation(hand),
-        ChildOf(root),
-    ));
+        Transform::from_translation(from),
+    )
 }
 
 /// What a nut in flight does over an anomaly.

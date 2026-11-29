@@ -42,6 +42,18 @@ pub enum InGamePhase {
     Dead,
 }
 
+/// Who has the view: the player, or one of the story's cut scenes, which
+/// take the camera and the controls while the Zone goes on (`story/cutscene.rs`).
+/// A sub-state of [`AppState::InGame`] rather than of `Running`, so pausing
+/// does not end a scene.
+#[derive(SubStates, Debug, Clone, PartialEq, Eq, Hash, Default)]
+#[source(AppState = AppState::InGame)]
+pub enum CutScene {
+    #[default]
+    Off,
+    Playing,
+}
+
 /// Toggles [`InGamePhase`] between `Running` and `Paused` on Escape.
 pub fn toggle_pause(
     keys: Res<ButtonInput<KeyCode>>,

@@ -15,7 +15,7 @@ use bevy::prelude::*;
 
 use super::anomalies::{Anomaly, AnomalyKind, Cycle, Found, STRIKE_FLASH, STRIKE_WARNING, phase};
 use super::garage;
-use crate::player::Player;
+use crate::player::{Player, Respawn};
 use crate::world::{Sun, Terrain, Wind, WorldClock, lattice_hash};
 
 /// Blue flames over the jelly, shown only at night.
@@ -28,6 +28,15 @@ pub(super) struct Tuft(Vec3);
 
 #[derive(Component)]
 pub(super) struct Thread;
+
+/// A thread a body has walked through: torn, and gone until the stalker
+/// wakes from a death (`mend_cobwebs`).
+#[derive(Component)]
+pub(super) struct Torn;
+
+/// A body that tears the cobweb's threads it walks through, unaware.
+#[derive(Component)]
+pub(crate) struct Brushes;
 
 #[derive(Component)]
 pub(super) struct DustDevil;
@@ -505,7 +514,7 @@ pub(super) fn reveal_cobwebs(
     time: Res<Time>,
     stalkers: Query<&Transform, With<Player>>,
     anomalies: Query<(&Anomaly, &GlobalTransform, &Children)>,
-    mut threads: Query<&mut Visibility, With<Thread>>,
+    mut threads: Query<&mut Visibility, (With<Thread>, Without<Torn>)>,
     mut near: Local<f32>,
 ) {
     let Ok(stalker) = stalkers.single() else {
@@ -531,6 +540,63 @@ pub(super) fn reveal_cobwebs(
                 thread.set_if_neq(shown);
             }
         }
+    }
+}
+
+/// How near a thread passes a body to be torn (a shoulder's width), and how
+/// tall the body is.
+const BRUSH_REACH: f32 = 0.45;
+const BRUSH_HEIGHT: f32 = 1.9;
+
+/// Whether a thread from `low` to `high` passes through a body standing at `feet`.
+fn brushed(low: Vec3, high: Vec3, feet: Vec3) -> bool {
+    (0..=8).any(|step| {
+        let point = low.lerp(high, step as f32 / 8.0);
+        let rise = point.y - feet.y;
+        point.xz().distance(feet.xz()) < BRUSH_REACH && (0.0..BRUSH_HEIGHT).contains(&rise)
+    })
+}
+
+/// The cobweb's threads not yet torn.
+type WholeThreads<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static GlobalTransform, &'static mut Visibility),
+    (With<Thread>, Without<Torn>),
+>;
+
+/// Tears the threads a body walks through. They part without a sound.
+pub(super) fn tear_threads(
+    mut commands: Commands,
+    bodies: Query<&GlobalTransform, With<Brushes>>,
+    mut threads: WholeThreads,
+) {
+    for body in &bodies {
+        let feet = body.translation();
+        for (thread, pose, mut shown) in &mut threads {
+            let (low, high) = (
+                pose.transform_point(Vec3::NEG_Y * 0.5),
+                pose.transform_point(Vec3::Y * 0.5),
+            );
+            if brushed(low, high, feet) {
+                shown.set_if_neq(Visibility::Hidden);
+                commands.entity(thread).insert(Torn);
+            }
+        }
+    }
+}
+
+/// A stalker who wakes from a death finds the cobweb whole again.
+pub(super) fn mend_cobwebs(
+    mut commands: Commands,
+    mut respawns: MessageReader<Respawn>,
+    torn: Query<Entity, With<Torn>>,
+) {
+    if respawns.read().count() == 0 {
+        return;
+    }
+    for thread in &torn {
+        commands.entity(thread).remove::<Torn>();
     }
 }
 
@@ -623,6 +689,30 @@ pub(super) fn drift_shimmers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_body_backing_against_the_canisters_tears_their_threads() {
+        let canisters = garage::canisters();
+        let out = (garage::full_empty() - canisters).xz().normalize();
+        let backing = canisters + (out * 1.0).extend(0.0).xzy();
+        let torn = garage::cobweb_threads()
+            .into_iter()
+            .filter(|&(low, high)| brushed(low, high, backing))
+            .count();
+        assert!(torn >= 3, "most threads part: {torn}");
+        // Whoever stands at the full empty itself is clear of them.
+        assert!(
+            garage::cobweb_threads()
+                .into_iter()
+                .all(|(low, high)| !brushed(low, high, garage::full_empty()))
+        );
+        let clear = canisters + (out * 3.0).extend(0.0).xzy();
+        assert!(
+            garage::cobweb_threads()
+                .into_iter()
+                .all(|(low, high)| !brushed(low, high, clear))
+        );
+    }
 
     #[test]
     fn the_shimmer_keeps_off_the_marked_road_until_it_is_sent() {

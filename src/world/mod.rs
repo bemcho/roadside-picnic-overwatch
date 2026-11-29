@@ -60,7 +60,7 @@ pub(crate) use plants::PlantsGrowing;
 pub(crate) use quarry_ramp::CutScan;
 pub(crate) use rescue::{Errand, Recoverable, RescueMenu, Slung, drop_spot, landing_spot};
 pub(crate) use roads::{chapter_one_road, expedition_route, traffic_routes};
-pub(crate) use sites::garage_pose;
+pub(crate) use sites::{borscht, garage_pose};
 #[cfg(test)]
 pub(crate) use sites::{crater_ramp, cut_scan, quarry_ramp};
 pub(crate) use terrain::BASE;
