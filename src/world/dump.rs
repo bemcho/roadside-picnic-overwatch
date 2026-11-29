@@ -86,7 +86,9 @@ fn dump_masks() {
 }
 
 /// `turrets.csv`: one row per gun, south to north, posed as the game spawns
-/// it. `x, z, muzzle_y` is TerrainLab's observer list (`--observers`).
+/// it: the foot of its yaw axis (`x, z`), its muzzle's world height and that
+/// height above the rendered ground under the foot, which with `x, z` is
+/// TerrainLab's observer list (`--observers`: x, z, eye height above ground).
 #[test]
 #[ignore = "writes a world dump for the offline analysis tools"]
 fn dump_turrets() {
@@ -101,12 +103,16 @@ fn dump_turrets() {
             };
             let muzzle = post.muzzle_at_spawn();
             format!(
-                "{i},{kind},{:.3},{:.3},{:.3},{:.3},{near},{far}",
-                post.base.x, post.base.z, muzzle.y, post.phase
+                "{i},{kind},{:.3},{:.3},{:.3},{:.3},{near},{far},{:.3}",
+                post.base.x,
+                post.base.z,
+                muzzle.y,
+                post.phase,
+                muzzle.y - terrain.mesh_height_at(post.base.xz())
             )
         })
         .collect();
-    let header = "gun,kind,x,z,muzzle_y,sweep_phase,reach_min_m,reach_max_m";
+    let header = "gun,kind,x,z,muzzle_y,sweep_phase,reach_min_m,reach_max_m,muzzle_above_ground_m";
     let path = write_csv("turrets.csv", header, &rows);
     println!("wrote {} guns to {}", rows.len(), path.display());
 }
