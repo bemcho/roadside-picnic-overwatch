@@ -23,7 +23,9 @@ state machine, shared asset preloading, and seven project plugins:
 - `StoryPlugin` (`src/story/`): Chapter 1, the run for the full empty: a
   `Chapter` resource moved through `Stage`s by a pure rule (`next_stage`), the
   galosh in the yard, Kirill and Tender, the full empty and canisters, the
-  shimmer's crossing, the clock hold, and its HUD lines.
+  shimmer's crossing, the clock hold, its HUD lines, and the cut scenes that
+  open its stages (`CutScene` sub-state, `cutscene.rs` plays, `shots.rs`
+  frames each scene).
 - `UiPlugin`: splash, loading state, entry curtain, death splash, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
 - `SavePlugin` (`src/save.rs`): saved progress (survey, clock, stalker, car, a taken carrier, the anomalies found and a finished Chapter 1).
 
@@ -151,7 +153,7 @@ flowchart LR
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast` |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD, FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
 | Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals, `Drift`), nuts (`nuts.rs`), the marked road (`markers.rs`), Garage spots (`garage.rs`), `Discoveries`, placeholder collectibles, run counters |
-| Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`) |
+| Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut-scene player (`cutscene.rs`: `Reel`, `Shot`, `Mark`, letterbox) and each stage's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
 | Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points |
 
@@ -266,9 +268,12 @@ Update, only while InGamePhase::Running
   stalker animation, body pitch, coat swing
   anomaly checks (`trigger_anomalies`: Died / HeartFailure), nuts, finds
   Chapter 1, after the player chain: restart on Respawn -> advance_chapter ->
-  enter_stage (course recorder, the clock's jump) -> hold_clock ->
-  cross_shimmer -> walk_crew -> HUD; PostUpdate seats the crew and carries
-    the full empty
+  enter_stage (course recorder, the clock's jump; StageBegan) ->
+  cue_cutscene -> hold_clock -> cross_shimmer -> walk_crew -> HUD (not
+  during a cut scene); PostUpdate seats the crew and carries the full empty
+  Cut scene (CutScene::Playing): PreUpdate swallows input; roll_cutscene
+    (camera, ViewFocus, colour drain) -> show_letterbox; the follow camera
+    systems stand aside
   Perimeter guns: mark trespassers -> sweep beams / lock on -> spin, fire
     bursts (tracers, Downed, Respawn, GunSound) -> fly tracers
     -> beams, spots, muzzle flashes + head yaw / barrel spin

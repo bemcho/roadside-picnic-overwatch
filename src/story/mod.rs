@@ -186,7 +186,7 @@ impl Plugin for StoryPlugin {
                     restart_on_respawn,
                     advance_chapter,
                     enter_stage,
-                    cue_cutscene,
+                    cue_cutscene.after(cutscene::roll_cutscene),
                     hold_clock,
                     scene::cross_shimmer,
                     crew::walk_crew,

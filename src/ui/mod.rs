@@ -125,7 +125,7 @@ impl Plugin for UiPlugin {
         .add_systems(OnEnter(InGamePhase::Dead), death::spawn_death_splash)
         .add_systems(Update, death::mourn.run_if(in_state(InGamePhase::Dead)))
         .add_systems(OnExit(InGamePhase::Dead), death::restore_colour)
-        .add_systems(OnEnter(CutScene::Playing), hide_hud)
+        .add_systems(OnEnter(CutScene::Playing), (hide_hud, map::close_map))
         .add_systems(OnExit(CutScene::Playing), show_hud)
         .add_systems(OnEnter(InGamePhase::Paused), spawn_pause_menu)
         .add_systems(OnExit(InGamePhase::Paused), despawn_pause_menu);

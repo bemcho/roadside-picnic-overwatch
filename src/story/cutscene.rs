@@ -167,7 +167,8 @@ pub(super) fn play(commands: &mut Commands, next: &mut NextState<CutScene>, shot
         return;
     }
     commands.insert_resource(Reel::new(shots));
-    next.set(CutScene::Playing);
+    // Never re-entered: that would run OnExit, dropping the new reel.
+    next.set_if_different(CutScene::Playing);
 }
 
 pub(super) struct CutscenePlugin;
@@ -177,7 +178,12 @@ impl Plugin for CutscenePlugin {
         let playing = || in_state(CutScene::Playing);
         app.add_systems(
             PreUpdate,
-            swallow_input.after(InputSystems).run_if(playing()),
+            // Not while paused, so Esc can still resume a game paused
+            // just as a scene began.
+            swallow_input
+                .after(InputSystems)
+                .run_if(playing())
+                .run_if(in_state(InGamePhase::Running)),
         )
         .add_systems(OnEnter(CutScene::Playing), begin_cutscene)
         .add_systems(OnExit(CutScene::Playing), end_cutscene)
@@ -204,13 +210,17 @@ struct Card;
 #[derive(Component)]
 struct CardText;
 
-/// Takes the controls: drops the stalker's order, readies the colour
-/// grading and draws the letterbox.
+/// Takes the controls: drops the stalker's order and this frame's input
+/// (the scene began after `swallow_input` ran), readies the colour grading
+/// and draws the letterbox.
 fn begin_cutscene(
     mut commands: Commands,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut orders: Query<&mut MoveOrder, With<Player>>,
     cameras: Query<Entity, With<PlayerCamera>>,
 ) {
+    take_input(&mut keys, &mut mouse);
     for mut order in &mut orders {
         order.cancel();
     }
@@ -318,6 +328,11 @@ fn swallow_input(
     {
         reel.skipped = true;
     }
+    take_input(&mut keys, &mut mouse);
+}
+
+/// Resets every key but the kept ones, and every mouse button.
+fn take_input(keys: &mut ButtonInput<KeyCode>, mouse: &mut ButtonInput<MouseButton>) {
     let swallowed: Vec<KeyCode> = keys
         .get_pressed()
         .chain(keys.get_just_released())
@@ -332,7 +347,7 @@ fn swallow_input(
 
 /// Rolls the reel: moves the camera and the view's focus along the shot and
 /// grades the colour; ends the scene when it runs out.
-fn roll_cutscene(
+pub(super) fn roll_cutscene(
     time: Res<Time>,
     terrain: Res<Terrain>,
     mut reel: ResMut<Reel>,

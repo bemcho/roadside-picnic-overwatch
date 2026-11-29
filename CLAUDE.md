@@ -57,7 +57,8 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **Mouse pointer** — hover over a site, landmark, building, water, creature,
   the car or an exhibit for its description (unsurveyed places show only their kind)
 - **T** (hold) — time-lapse the day/night cycle (40× speed)
-- **Esc** — pause / resume
+- **Esc** — pause / resume; during a Chapter 1 cut scene, **Esc** or
+  **Enter** skips it
 - **M** — open / close the Harmont map
 - **N** — mute / unmute game audio
 - **V** — lift / restore the fog of war (for testing)
@@ -105,7 +106,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh | `player/vehicle.rs`, `player/vehicle/galosh.rs` |
 | Anomalies; Nuts; Marked road | `zone/{anomalies,tells,nuts,markers,garage}.rs` |
-| Chapter 1 (stages, crew, the full empty, clock hold, epilogue) | `story/{mod,crew,scene,hud}.rs`, `ui/text.rs` |
+| Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots) | `story/{mod,crew,scene,hud,cutscene,shots}.rs`, `ui/text.rs` |
 | Collision, crushing, climbing | `world/{collision,crush}.rs` |
 | Audio (footsteps by ground: `Footing`, `Underfoot`) | `audio/`, `world/footing.rs` |
 | Stalker model (rig, clips) | `player/animation.rs`, `tools/rig_stalker.py` |
@@ -227,7 +228,7 @@ This project follows idiomatic Bevy ECS. Read these before adding code:
   Each plugin owns its related components, resources, and systems.
 - **States:** use Bevy `States` for top-level flow (`AppState::Loading` → `AppState::InGame`)
   and `SubStates` for gameplay overlays (`InGamePhase::Running`/`Paused`, toggled with Esc; `Dead` while
-  the death splash runs).
+  the death splash runs; `CutScene::Off`/`Playing` while a story cut scene has the camera).
   Never use boolean resources for state. Pausing must never despawn the Zone.
 - **Spawn objects in `OnEnter` schedules** rather than `Startup`, and despawn them in `OnExit`.
   `Startup` only loads handles (`preload_game_assets`, the plugins' `preload_*`/`load_*`

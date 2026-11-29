@@ -184,6 +184,13 @@ pub(super) fn toggle_map(
     }
 }
 
+/// A cut scene has the screen: an open map closes.
+pub(super) fn close_map(mut maps: Query<&mut Visibility, With<MapOverlay>>) {
+    for mut map in &mut maps {
+        map.set_if_neq(Visibility::Hidden);
+    }
+}
+
 /// Moves the stalker's marker and redraws the fog when the map has just opened
 /// or the survey has grown.
 pub(super) fn update_map(

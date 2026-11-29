@@ -1413,7 +1413,9 @@ the stalker stands still.
   flames at night (outside 05:30–20:30) for the jelly, 18 drifting tufts on
   the `Wind`, threads that show for 1.5 s within 6 m, a dust devil over
   planks, a tyre whose shadow falls toward the sun, lilac sparks and a bolt,
-  an ash disc, and a transmissive sphere for the shimmer. The shimmer drifts
+  an ash disc, and a transmissive sphere for the shimmer (the
+  `PlayerCamera` carries `ScreenSpaceTransmission`; without it Bevy 0.20
+  draws a transmissive material opaque black). The shimmer drifts
   ±45 m over 150 s along a line parallel to the marked road, 38 m off it
   (`Drift`; test `the_shimmer_keeps_off_the_marked_road_until_it_is_sent`),
   until Chapter 1 sends it across once (`Drift::crossing`). Kinds that are
@@ -1427,7 +1429,8 @@ the stalker stands still.
   it `Found`: a bald yanks it down hard, an active ghost flings it up,
   lightning strikes at it, a cobweb thread tears, the jelly swallows it on
   landing, a heat patch makes it glow; a grinder lets it pass. Nuts stay
-  where they fall; past 60 the oldest is picked up.
+  where they fall; past 60 the oldest is picked up. The story throws one
+  too (`ThrowNut { from, to }`, the bald's cut scene).
 - **Marked road** (`src/zone/markers.rs`, `roads::CHAPTER_ONE`): the road
   from the yard over the Perimeter gate to the Garage (`chapter_one_road`, the
   first route of `roads.rs`). From the Perimeter gate it carries 27 numbered
@@ -1435,9 +1438,14 @@ the stalker stands still.
   9.5 m off its line, evenly spaced so the last stands 122 m short of the
   Garage (test `the_last_marker_stands_122_m_short_of_the_garage`).
   The Garage's spots (`zone/garage.rs`) are in its scan's model units, placed
-  by its pose: the canisters at the bay's mouth (the cobweb strung from them
-  to the eave at 3.4 m), the full empty 2 m from them, the jelly pit, the
-  tyre and the galosh's landing on the old road past the apron.
+  by its pose: the canisters at the bay's mouth, the full empty 2 m from
+  them, the jelly pit, the tyre and the galosh's landing on the old road past
+  the apron. The cobweb's five threads (`cobweb_threads`) run from the pile's
+  top front edge (1 m up, 0.75 m toward the empty) up and out to the eave
+  at 3.4 m, over the spot in front of the pile. A body with `Brushes`
+  (Kirill) tears every thread passing within 0.45 m of it between its feet
+  and 1.9 m up (`tear_threads`; 4 of 5 for one standing 1 m out, none at the
+  empty); torn ones hide until a `Respawn` (`mend_cobwebs`).
 - **Chapter 1** (`src/story/`): the novel's first run, for the full empty.
   `Chapter` moves through `Stage`s on a pure rule (`next_stage`, tested):
   Briefing (Kirill and Tender wait beside the galosh at `BERTH`, 805, -75 in
@@ -1446,28 +1454,56 @@ the stalker stands still.
   who walks off has the day back) →
   Shimmer within 15 m of marker 16 (the shimmer is sent across the road by
   marker 17 and passes in about a minute; moving into it kills) → Markers →
-  Unmarked at the 27th marker (nuts, the bald) → Landing within 40 m of the
-  Garage's landing → Garage once the stalker is off (Kirill follows two paces
+  Unmarked at the 27th marker (nuts) → Bald within 15 m of the barring
+  bald, aboard (`barring_bald`; the galosh stops in 4.5 m) → Landing within
+  40 m of the Garage's landing (from Unmarked too) → Garage once the stalker is off (Kirill follows two paces
   behind; Tender stays aboard) → Lifting on E within 2 m of the full empty,
   on foot (an E that boards the galosh lifts nothing)
-  (Kirill comes round by way of the canisters, through the cobweb's threads,
-  which the game never remarks on) → Carry (the empty rides between them;
+  (Kirill steps round the empty at 0.7 m/s, 1 m wide of it on his own side,
+  his walk clip slowed to match, then backs in by the canisters through the
+  cobweb's threads, which the game never remarks on) → Carry (the empty rides between them;
   Kirill keeps 1.4 m off Red's elbow) → Return on boarding, 2 s or more
   into Carry (the course
   recorder flies the way back) → Done once home: the clock jumps 5 h 10 min,
-  and the epilogue runs (decontamination, the bonus, Dick Noonan's news that
-  Kirill died of heart failure). The crew are the townsfolk's rigged
+  and the epilogue runs as a cut scene (decontamination, the bonus, Dick
+  Noonan's news that Kirill died of heart failure). The crew are the townsfolk's rigged
   scientist and factory-worker models (1.84×, idle and walk clips) with
   tooltips and no collider. The full empty is `ARTIFACT_PREVIEWS[11]`, true to
   the novel at scale 1 (its discs 46 cm apart); the canisters are a Tripo
   model (`assets::CANISTERS`, task `canisters-f6e031e0`) at 1.6×. The HUD
   panel (`story/hud.rs`) shows the chapter's title, the objective and, for
-  9 s after each stage begins, Red's line (all in `ui/text.rs`); the
-  epilogue's lines run 8 s each. Dying restarts the chapter from the yard;
+  9 s after each stage begins, Red's line (all in `ui/text.rs`); it hides
+  during cut scenes and goes once the chapter is done. Dying restarts the chapter from the yard;
   the save keeps only whether it is done (`chapter1 done`), so a save made
   mid-run puts the stalker back at the hangar spawn. The story's systems
   run after the player chain (`.after(fly_galosh)`), so a boarding, exit
   or respawn is seen the frame it happens.
+- **Chapter 1 cut scenes** (`src/story/{cutscene,shots}.rs`): `enter_stage`
+  writes `StageBegan` once per stage change (never for a restored save), and
+  `cue_cutscene` plays that stage's scene (`shots::scene`, a pure function of
+  the stage and a `Cast` of who stands where). Shots are in-engine over the
+  running world: the camera eases (smoothstep) between two eye and two look
+  `Mark`s, each a point or an offset kept on a moving entity, at least 0.4 m
+  above the ground; a shot can be a black card with its caption centred, and
+  can drain the colour (`ColorGrading` saturation 1 → 0, exposure to -0.8,
+  easing at 1.2/s; cards fade at 4/s). Outbound: behind the galosh, then up
+  over the wall toward the Zone (10.5 s). Shimmer: from the galosh to the
+  road, then pushing in on the shimmer over the weeds (10.5 s). Bald: Red
+  throws a nut that drops like a stone, over his shoulder, then from the
+  side (7.5 s). Garage: low over the jelly pit, then close on the full empty
+  (9.5 s). Lifting: silent, from beside the canisters, on Kirill as the
+  threads part on him (6 s), then 3 s where they were. Done: two cards (6 s,
+  5 s), the Borscht in the evening light (7 s), Dick's line as the colour
+  drains (6 s), 4 s of grey silence, 3 s of black; the epilogue surveys the
+  Borscht (`Explored`), since Red spends the evening there. While a scene
+  plays (`CutScene::Playing`, a sub-state of `InGame`) the follow camera
+  stands aside, the stalker's order is cancelled and every key and click is
+  swallowed in `PreUpdate` but Q, N and F5; Esc or Enter skips; the HUD and
+  the story panel hide behind 11% and 15% letterbox bars, captions in the
+  lower one. The `ViewFocus` follows the shot's look point, so the place
+  streams in (the epilogue's cards cover the Borscht's). A `Respawn` ends a
+  scene; on its end the colour returns and the camera snaps back to the
+  stalker (`OrbitCamera::recall`). Rolling pauses with the game.
 - **Collision** (`src/world/collision.rs`): every solid model carries a `Collider`, a
   set of upright `Pillar`s posed by its `GlobalTransform`; `push_out` moves bodies out
   of them. Pillars under `STEP_HEIGHT` are stepped over, ones above the body are passed
