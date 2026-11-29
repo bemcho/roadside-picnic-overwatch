@@ -121,6 +121,8 @@ const REACH: f32 = 15.0;
 const AT_GARAGE: f32 = 40.0;
 /// The epilogue's hours: five hours and ten minutes in the Zone.
 const RUN_HOURS: f32 = 5.0 + 10.0 / 60.0;
+/// "Passes at nine, out at ten": the run sets off at this hour.
+const SETTING_OFF: f32 = 10.0;
 /// "That evening at the Borscht": a run home by day waits until this hour.
 const EVENING: f32 = 19.5;
 /// The clock stops for the run only while the stalker keeps this near the
@@ -313,8 +315,8 @@ fn advance_chapter(
     }
 }
 
-/// What a stage does as it begins: setting the course recorder, and the
-/// clock's jump at the end.
+/// What a stage does as it begins: the morning the run sets off in, setting
+/// the course recorder, and the clock's jump at the end.
 fn enter_stage(
     mut chapter: ResMut<Chapter>,
     mut clock: ResMut<WorldClock>,
@@ -327,6 +329,8 @@ fn enter_stage(
     chapter.entered = Some(chapter.stage);
     began.write(StageBegan(chapter.stage));
     match chapter.stage {
+        // The novel's run is by day, whenever the stalker boards.
+        Stage::Outbound => clock.skip_to(SETTING_OFF),
         Stage::Return => {
             for mut galosh in &mut galoshes {
                 galosh.fly_home();
