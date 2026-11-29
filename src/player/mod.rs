@@ -2,6 +2,7 @@
 
 mod animation;
 mod camera;
+mod lamps;
 mod orders;
 mod path;
 mod route;
@@ -190,6 +191,7 @@ impl Plugin for PlayerPlugin {
                     fly_galosh,
                     pose_wheels,
                     sync_spotlight,
+                    lamps::light_night_lamps,
                     follow_player.run_if(in_state(CutScene::Off)),
                     fit_view_to_zoom,
                     sync_order_markers,
@@ -246,6 +248,7 @@ fn spawn_player(mut commands: Commands, asset_server: Res<AssetServer>, terrain:
             },
             STALKER,
             start,
+            children![lamps::head_lamp()],
         ))
         .id();
     commands
