@@ -27,7 +27,7 @@ use assets::{PreloadedAssets, preload_game_assets};
 use launch::LaunchOptions;
 use player::PlayerPlugin;
 use save::SavePlugin;
-use states::{AppState, InGamePhase, SplashPhase, toggle_pause};
+use states::{AppState, CutScene, InGamePhase, SplashPhase, toggle_pause};
 use story::StoryPlugin;
 use ui::UiPlugin;
 use world::WorldPlugin;
@@ -60,6 +60,7 @@ fn main() {
         .init_state::<AppState>()
         .add_sub_state::<SplashPhase>()
         .add_sub_state::<InGamePhase>()
+        .add_sub_state::<CutScene>()
         .init_resource::<PreloadedAssets>()
         .add_systems(Startup, preload_game_assets)
         .add_plugins((

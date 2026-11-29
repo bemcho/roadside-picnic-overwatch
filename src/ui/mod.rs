@@ -20,7 +20,7 @@ use crate::player::{
     vehicle::{Driving, Seat},
 };
 use crate::save::ProgressSaved;
-use crate::states::{AppState, InGamePhase};
+use crate::states::{AppState, CutScene, InGamePhase};
 use crate::world::{ArtifactDisplay, Errand, RescueMenu, Sky, Weather, WorldClock};
 use crate::zone::ZoneRun;
 
@@ -125,8 +125,23 @@ impl Plugin for UiPlugin {
         .add_systems(OnEnter(InGamePhase::Dead), death::spawn_death_splash)
         .add_systems(Update, death::mourn.run_if(in_state(InGamePhase::Dead)))
         .add_systems(OnExit(InGamePhase::Dead), death::restore_colour)
+        .add_systems(OnEnter(CutScene::Playing), (hide_hud, map::close_map))
+        .add_systems(OnExit(CutScene::Playing), show_hud)
         .add_systems(OnEnter(InGamePhase::Paused), spawn_pause_menu)
         .add_systems(OnExit(InGamePhase::Paused), despawn_pause_menu);
+    }
+}
+
+/// A cut scene has the screen: the HUD, prompts and tooltips step aside.
+fn hide_hud(mut roots: Query<&mut Visibility, With<UiRoot>>) {
+    for mut root in &mut roots {
+        root.set_if_neq(Visibility::Hidden);
+    }
+}
+
+fn show_hud(mut roots: Query<&mut Visibility, With<UiRoot>>) {
+    for mut root in &mut roots {
+        root.set_if_neq(Visibility::Inherited);
     }
 }
 

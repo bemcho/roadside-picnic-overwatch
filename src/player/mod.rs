@@ -13,13 +13,13 @@ use bevy::camera::Exposure;
 use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::AtmosphereEnvironmentMapLight;
-use bevy::pbr::AtmosphereSettings;
+use bevy::pbr::{AtmosphereSettings, ScreenSpaceTransmission};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureUsages;
 
 use crate::assets::STALKER_MODEL;
-use crate::states::{AppState, InGamePhase};
+use crate::states::{AppState, CutScene, InGamePhase};
 use crate::world::{
     Body, CAMERA_FAR, Collider, Crusher, SPAWN, SPHERE_LAYER, Slung, StreamAnchor,
     TERRAIN_HALF_SIZE, Terrain, Unclimbable, Weight, camera_distance_fog, camera_fog, climb_top,
@@ -179,8 +179,8 @@ impl Plugin for PlayerPlugin {
             .add_systems(
                 Update,
                 (
-                    orbit_camera,
-                    pan_camera,
+                    orbit_camera.run_if(in_state(CutScene::Off)),
+                    pan_camera.run_if(in_state(CutScene::Off)),
                     issue_move_order,
                     replan_order,
                     respawn_player,
@@ -191,7 +191,7 @@ impl Plugin for PlayerPlugin {
                     fly_galosh,
                     pose_wheels,
                     sync_spotlight,
-                    follow_player,
+                    follow_player.run_if(in_state(CutScene::Off)),
                     fit_view_to_zoom,
                     sync_order_markers,
                     animate_stalker,
@@ -289,6 +289,10 @@ fn spawn_player(mut commands: Commands, asset_server: Res<AssetServer>, terrain:
         RenderLayers::from_layers(&[0, SPHERE_LAYER]),
         Tonemapping::AcesFitted,
         Bloom::NATURAL,
+        // The crawling shimmer bends the view behind it; without this the
+        // transmissive air renders opaque black. Bevy copies the frame for it
+        // only while a transmissive object is in view.
+        ScreenSpaceTransmission::default(),
     ));
     commands.spawn((Ears, Transform::from_translation(focus)));
 }

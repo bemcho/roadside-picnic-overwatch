@@ -257,8 +257,6 @@ const OPEN_GROUND: [(AnomalyKind, Vec2); 9] = [
 /// the bald barring the straight way from the last marker to the Garage.
 pub(crate) fn placements(terrain: &Terrain) -> Vec<Placement> {
     let on_ground = |at: Vec2| at.extend(terrain.mesh_height_at(at)).xzy();
-    let (last_marker, _) = markers::marker(markers::MARKERS);
-    let bald = last_marker.lerp(garage::landing(), 0.45);
     OPEN_GROUND
         .iter()
         .map(|&(kind, at)| (kind, on_ground(at)))
@@ -266,10 +264,16 @@ pub(crate) fn placements(terrain: &Terrain) -> Vec<Placement> {
             (AnomalyKind::WitchsJelly, garage::jelly_pit()),
             (AnomalyKind::SilverCobweb, garage::canisters()),
             (AnomalyKind::Shadow, garage::gate_tyre()),
-            (AnomalyKind::MosquitoBald, on_ground(bald)),
+            (AnomalyKind::MosquitoBald, on_ground(barring_bald())),
         ])
         .map(|(kind, at)| Placement { kind, at })
         .collect()
+}
+
+/// The bald barring the straight way from the last marker to the Garage.
+pub(crate) fn barring_bald() -> Vec2 {
+    let (last_marker, _) = markers::marker(markers::MARKERS);
+    last_marker.lerp(garage::landing(), 0.45)
 }
 
 /// The anomaly's tell, drawn under its entity (`tells.rs`).

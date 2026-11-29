@@ -12,8 +12,10 @@ mod nuts;
 mod tells;
 
 pub(crate) use anomalies::KeepOut;
+pub(crate) use anomalies::barring_bald;
 pub use anomalies::{Anomaly, AnomalyKind, Discoveries};
-pub(crate) use tells::Drift;
+pub(crate) use nuts::ThrowNut;
+pub(crate) use tells::{Brushes, Drift};
 
 use bevy::prelude::*;
 
@@ -44,6 +46,7 @@ impl Plugin for ZonePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ZoneRun>()
             .init_resource::<Discoveries>()
+            .add_message::<ThrowNut>()
             .add_systems(
                 OnEnter(AppState::InGame),
                 (
@@ -66,6 +69,7 @@ impl Plugin for ZonePlugin {
                     anomalies::heal_on_respawn,
                     anomalies::stop_hearts,
                     nuts::throw_nut,
+                    nuts::throw_asked_nuts,
                     nuts::fly_nuts,
                     anomalies::record_found,
                     tells::stake_found,
@@ -79,6 +83,8 @@ impl Plugin for ZonePlugin {
                     tells::flicker_flames,
                     tells::drift_fluff,
                     tells::reveal_cobwebs,
+                    tells::tear_threads.after(tells::reveal_cobwebs),
+                    tells::mend_cobwebs,
                     tells::whirl_dust,
                     tells::turn_shadows,
                     tells::crackle_lightning,

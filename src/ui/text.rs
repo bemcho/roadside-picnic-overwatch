@@ -527,12 +527,13 @@ pub fn hud_position(at: [f32; 3]) -> String {
 pub const CHAPTER_ONE_TITLE: &str = "Chapter 1: The full empty";
 
 /// What to do now in Chapter 1, indexed like `story::Stage`.
-pub const CHAPTER_ONE_OBJECTIVES: [&str; 11] = [
+pub const CHAPTER_ONE_OBJECTIVES: [&str; 12] = [
     "Kirill and Tender wait by the galosh in the yard. Board it (E).",
     "Fly slow ahead along the markers into the Zone (click ahead on the road).",
     "Stop and hold still until it passes.",
     "Keep along the markers to the last one, the twenty-seventh.",
     "Past the last marker nobody vouches for the way. Throw nuts (G) toward the Garage, find the bald and fly around it.",
+    "A bald lies across the way. Fly round it, wide, to the Garage.",
     "Set the galosh down by the Garage and climb off (E).",
     "Find the full empty in the Garage. Mind the pit, and keep Kirill close.",
     "Lift it with Kirill.",
@@ -542,12 +543,13 @@ pub const CHAPTER_ONE_OBJECTIVES: [&str; 11] = [
 ];
 
 /// What Red says on reaching each stage, indexed like `story::Stage`.
-pub const CHAPTER_ONE_LINES: [&str; 11] = [
+pub const CHAPTER_ONE_LINES: [&str; 12] = [
     "Red: \"Suits on, visors down. Kirill, you fly. Tender, sit and don't touch anything.\"",
     "Red: \"Slow ahead along the markers. Five meters, no higher.\"",
     "Red: \"Stop. Nobody moves. Not a finger.\"",
     "Red: \"It's gone. Slow ahead.\"",
     "Red: \"Kirill, stop here. From now on, nuts.\"",
+    "Red: \"See that? Like a stone. That's a bald. Round it, Kirill, wide.\"",
     "Red: \"There it is. Down, slowly. Tender stays aboard.\"",
     "Red: \"Step where I step, Kirill. Not a pace to the side.\"",
     "Red: \"Careful. Take your side... lift.\"",
@@ -556,9 +558,22 @@ pub const CHAPTER_ONE_LINES: [&str; 11] = [
     "",
 ];
 
-/// The epilogue, shown one after another once the galosh is home.
-pub const CHAPTER_ONE_EPILOGUE: [&str; 3] = [
+/// The epilogue's cut scene, once the galosh is home: two cards, then the
+/// Borscht, then Dick's news.
+pub const CHAPTER_ONE_EPILOGUE: [&str; 4] = [
     "Decontamination: three boiling waters, three lyes. Five hours and ten minutes in the Zone, by the clock outside.",
     "A full empty for the Institute, and a double bonus for the run.",
-    "That evening at the Borscht, Dick Noonan sits down beside Red: \"Kirill Panov is dead. His heart. They found him in the shower.\"",
+    "That evening at the Borscht, Dick Noonan sits down beside Red.",
+    "Dick: \"Kirill Panov is dead. His heart. They found him in the shower.\"",
 ];
+
+/// The cut scenes' other captions.
+pub const SCENE_THE_ZONE: &str =
+    "Beyond the wall, the Zone. Whoever goes in comes back changed, or not at all.";
+pub const SCENE_THE_SHIMMER: &str =
+    "Over the grass the air trembles, and crawls toward the road. Whatever moves in it dies.";
+pub const SCENE_THE_NUT: &str = "Red: \"Wait. Nut.\"";
+pub const SCENE_THE_JELLY: &str = "By the door, a pit of witch's jelly. It eats through anything it touches: boots, bone, concrete.";
+pub const SCENE_THE_EMPTY: &str = "And three steps from the canisters: a full empty.";
+/// Shown in the letterbox while a cut scene plays.
+pub const SCENE_SKIP: &str = "Esc / Enter: skip";

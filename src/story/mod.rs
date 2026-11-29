@@ -5,19 +5,24 @@
 //! Kirill backs into the silver cobweb; the game never says so. The chapter
 //! moves through `Stage`s on what the stalker does (`next_stage`, a pure rule);
 //! the crew (`crew.rs`), the Garage's props and the full empty (`scene.rs`)
-//! and the HUD lines (`hud.rs`) follow the stage. Dying starts it over; the
-//! save keeps only whether it is done.
+//! and the HUD lines (`hud.rs`) follow the stage, and the stages that open
+//! on danger, Kirill's moment and the epilogue open with a cut scene
+//! (`shots.rs`, played by `cutscene.rs`). Dying starts it over; the save
+//! keeps only whether it is done.
 
 mod crew;
+mod cutscene;
 mod hud;
 mod scene;
+mod shots;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::player::{Driving, Galosh, Player, Respawn, fly_galosh, spawn_galosh};
-use crate::states::{AppState, InGamePhase};
-use crate::world::{Terrain, WorldClock};
-use crate::zone::{garage, markers};
+use crate::states::{AppState, CutScene, InGamePhase};
+use crate::world::{Explored, Terrain, WorldClock, borscht};
+use crate::zone::{Anomaly, AnomalyKind, ThrowNut, barring_bald, garage, markers};
 
 pub struct StoryPlugin;
 
@@ -35,6 +40,8 @@ pub enum Stage {
     Markers,
     /// Past the last marker: nuts to find the bald.
     Unmarked,
+    /// Near the bald barring the way: a nut shows it.
+    Bald,
     /// By the Garage: set down and climb off.
     Landing,
     /// On foot in the Garage, Kirill following.
@@ -47,6 +54,10 @@ pub enum Stage {
     Return,
     Done,
 }
+
+/// A stage has begun (once per stage change, never for a restored save).
+#[derive(Message, Clone, Copy, Debug)]
+struct StageBegan(Stage);
 
 /// Chapter 1's progress: its stage, when it was reached, and the stage
 /// whose start `enter_stage` has acted on.
@@ -129,9 +140,10 @@ pub(crate) fn next_stage(stage: Stage, facts: Facts) -> Option<Stage> {
             Some(Stage::Shimmer)
         }
         Stage::Shimmer if facts.shimmer_clear && facts.seconds > 6.0 => Some(Stage::Markers),
-        Stage::Unmarked if facts.galosh.distance(garage::landing()) < AT_GARAGE => {
+        Stage::Unmarked | Stage::Bald if facts.galosh.distance(garage::landing()) < AT_GARAGE => {
             Some(Stage::Landing)
         }
+        Stage::Unmarked if facts.aboard && near(facts.galosh, barring_bald()) => Some(Stage::Bald),
         Stage::Landing
             if !facts.aboard && facts.stalker.distance(garage::landing()) < AT_GARAGE =>
         {
@@ -148,8 +160,10 @@ pub(crate) fn next_stage(stage: Stage, facts: Facts) -> Option<Stage> {
 
 impl Plugin for StoryPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Chapter>()
+        app.add_plugins(cutscene::CutscenePlugin)
+            .init_resource::<Chapter>()
             .init_resource::<scene::ShimmerCrossing>()
+            .add_message::<StageBegan>()
             .add_systems(Startup, crew::preload_crew)
             .add_systems(
                 OnEnter(AppState::InGame),
@@ -165,16 +179,18 @@ impl Plugin for StoryPlugin {
                 OnExit(AppState::InGame),
                 (despawn_story, hud::despawn_story_hud),
             )
+            .add_systems(OnEnter(CutScene::Playing), hud::hide_story_hud)
             .add_systems(
                 Update,
                 (
                     restart_on_respawn,
                     advance_chapter,
                     enter_stage,
+                    cue_cutscene.after(cutscene::roll_cutscene),
                     hold_clock,
                     scene::cross_shimmer,
                     crew::walk_crew,
-                    hud::update_story_hud,
+                    hud::update_story_hud.run_if(in_state(CutScene::Off)),
                 )
                     .chain()
                     // After the stalker has boarded, left or respawned this frame.
@@ -266,11 +282,13 @@ fn enter_stage(
     mut chapter: ResMut<Chapter>,
     mut clock: ResMut<WorldClock>,
     mut galoshes: Query<&mut Galosh, With<ChapterGalosh>>,
+    mut began: MessageWriter<StageBegan>,
 ) {
     if chapter.entered == Some(chapter.stage) {
         return;
     }
     chapter.entered = Some(chapter.stage);
+    began.write(StageBegan(chapter.stage));
     match chapter.stage {
         Stage::Return => {
             for mut galosh in &mut galoshes {
@@ -279,6 +297,75 @@ fn enter_stage(
         }
         Stage::Done => clock.release(RUN_HOURS),
         _ => {}
+    }
+}
+
+/// Someone in the story, and where.
+type Placed<'w, 's, F> = Query<'w, 's, (Entity, &'static GlobalTransform), F>;
+
+/// Finds the cast for a cut scene.
+#[derive(SystemParam)]
+struct Casting<'w, 's> {
+    terrain: Res<'w, Terrain>,
+    stalkers: Placed<'w, 's, With<Player>>,
+    galoshes: Placed<'w, 's, With<ChapterGalosh>>,
+    kirill: Placed<'w, 's, With<crew::Kirill>>,
+    anomalies: Query<'w, 's, (Entity, &'static Anomaly, &'static GlobalTransform)>,
+}
+
+impl Casting<'_, '_> {
+    fn cast(&self) -> Option<shots::Cast> {
+        let placed = |(entity, pose): (Entity, &GlobalTransform)| (entity, pose.translation());
+        let ground = |at: Vec2| at.extend(self.terrain.mesh_height_at(at)).xzy();
+        let crossing = ground(markers::marker(SHIMMER_MARKER + 1).0);
+        let shimmer = self
+            .anomalies
+            .iter()
+            .filter(|(_, anomaly, _)| anomaly.kind == AnomalyKind::CrawlingShimmer)
+            .map(|(entity, _, pose)| (entity, pose.translation()))
+            .min_by(|(_, a), (_, b)| a.distance(crossing).total_cmp(&b.distance(crossing)));
+        let (middle, junction) = borscht();
+        Some(shots::Cast {
+            stalker: placed(self.stalkers.single().ok()?),
+            galosh: placed(self.galoshes.single().ok()?),
+            kirill: placed(self.kirill.single().ok()?),
+            shimmer,
+            crossing,
+            zone_way: ground(markers::marker(1).0),
+            bald: ground(barring_bald()),
+            borscht: (ground(middle), ground(junction)),
+        })
+    }
+}
+
+/// Opens a stage with its cut scene. At the bald, Red throws the nut; for
+/// the epilogue he spends the evening at the Borscht, so it is surveyed.
+fn cue_cutscene(
+    mut commands: Commands,
+    mut began: MessageReader<StageBegan>,
+    casting: Casting,
+    mut next: ResMut<NextState<CutScene>>,
+    mut nuts: MessageWriter<ThrowNut>,
+    mut explored: ResMut<Explored>,
+) {
+    for &StageBegan(stage) in began.read() {
+        let Some(cast) = casting.cast() else {
+            continue;
+        };
+        match stage {
+            Stage::Bald => {
+                nuts.write(ThrowNut {
+                    from: cast.stalker.1 + Vec3::Y * 1.5,
+                    to: cast.bald,
+                });
+            }
+            Stage::Done => {
+                explored.survey(cast.borscht.0.xz());
+                explored.survey(cast.borscht.1.xz());
+            }
+            _ => {}
+        }
+        cutscene::play(&mut commands, &mut next, shots::scene(stage, &cast));
     }
 }
 
@@ -358,7 +445,12 @@ mod tests {
         assert_eq!(at(Stage::Shimmer, passed), Some(Stage::Markers));
         let last = markers::marker(markers::MARKERS).0;
         assert_eq!(at(Stage::Markers, aboard(last)), Some(Stage::Unmarked));
+        assert_eq!(
+            at(Stage::Unmarked, aboard(barring_bald())),
+            Some(Stage::Bald)
+        );
         let landing = garage::landing();
+        assert_eq!(at(Stage::Bald, aboard(landing)), Some(Stage::Landing));
         assert_eq!(at(Stage::Unmarked, aboard(landing)), Some(Stage::Landing));
         let off = Facts {
             aboard: false,

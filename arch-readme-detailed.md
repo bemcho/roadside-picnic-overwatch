@@ -166,6 +166,7 @@ stateDiagram-v2
 | `AppState {Loading, InGame}` | `states.rs:11` | `continue_from_splash` (`ui/splash.rs:260`) |
 | `SplashPhase {Loading, Ready, Failed}`, a sub-state of `Loading` | `states.rs:21` | `finish_loading` (`ui/splash.rs:217`) |
 | `InGamePhase {Running, Paused, Dead}`, a sub-state of `InGame` | `states.rs:34` | `toggle_pause` (`states.rs`; Esc does nothing while `Dead`), `die` and `mourn` (`ui/death.rs`) |
+| `CutScene {Off, Playing}`, a sub-state of `InGame` | `states.rs` | `cutscene::play` (from `cue_cutscene`, `story/mod.rs`); `roll_cutscene` (reel over or skipped) and `cut_on_respawn` set it back (`story/cutscene.rs`) |
 
 **Why sub-states.** Pausing is an overlay: "world, player, and HUD stay spawned
 while paused, so this is a sub-state rather than a top-level one"
@@ -2275,6 +2276,34 @@ Garage stages, and in `PostUpdate` `seat_crew` puts them on the deck and
 A `Respawn` restarts the chapter unless it is done; the save keeps only
 `chapter1 done`.
 
+**Cut scenes.** `enter_stage` writes `StageBegan(stage)` when it acts, so a
+restored save (which sets `entered`) never replays one. `cue_cutscene` reads
+it, gathers a `shots::Cast` through the `Casting` system param (stalker,
+galosh, Kirill, the nearest crawling shimmer, the crossing, marker 1, the
+bald, the Borscht, all grounded on `Terrain`) and calls the pure
+`shots::scene(stage, &cast)`, then `cutscene::play`, which inserts a `Reel`
+and sets `CutScene::Playing`; an empty scene plays nothing. For the bald it
+also writes `ThrowNut`; for the epilogue it surveys the Borscht, so the fog of
+war does not hide it. `CutScene` is a state, not a flag, because three
+plugins gate on it: `PlayerPlugin` runs `orbit_camera`, `pan_camera` and
+`follow_player` only while `Off`, so `roll_cutscene` alone writes the camera
+and `ViewFocus` transforms; `UiPlugin` hides and shows `UiRoot` on its
+transitions; the story panel hides on entry and `update_story_hud` waits for
+`Off`. `swallow_input` runs in `PreUpdate` after `InputSystems` and resets
+every pressed key but Q, N, F5 (and all mouse buttons), so Update-time
+readers, `toggle_pause` included, never see them; Esc or Enter just pressed
+sets `Reel.skipped` first. A scene begins a frame after it is cued (the
+transition runs after `PreUpdate`), so `begin_cutscene` takes that frame's
+input too, or a click there would give an order the scene never cancels.
+`swallow_input`, `roll_cutscene` and `show_letterbox` run only in
+`InGamePhase::Running`: a scene holds while paused, and Esc still resumes a
+game paused the frame a scene was cued (swallowing it while paused would lock
+the pause). `play` uses `set_if_different` and `cue_cutscene` runs after
+`roll_cutscene`, because re-entering `Playing` would run `OnExit` and drop
+the new `Reel`. An open map closes on entry (`close_map`). On exit `end_cutscene`
+removes the `Reel`, despawns the letterbox, restores `post_saturation` and
+`exposure`, and `OrbitCamera::recall` snaps the follow camera back.
+
 The collectible spheres are not the hangar showcase (section 6.8): don't
 conflate them. `ZoneRun.artifacts_collected` is still never incremented.
 
@@ -2286,7 +2315,9 @@ production (test-only `add_message` calls left out):
 | Message | Declared | Registered by | Writers | Readers |
 |---|---|---|---|---|
 | `Died` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies`, `stop_hearts` (`zone/anomalies.rs`), `fire_turrets` (`turrets/fire.rs:178`), `move_mutants` (`wildlife/mutants.rs:365`) | `die` (`ui/death.rs`): sets `InGamePhase::Dead` |
-| `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`) |
+| `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` (`zone/tells.rs`), `cut_on_respawn` (`story/cutscene.rs`) |
+| `StageBegan` | `story/mod.rs` | `StoryPlugin` | `enter_stage`, once per stage change | `cue_cutscene` (`story/mod.rs`) |
+| `ThrowNut` | `zone/nuts.rs` | `ZonePlugin` | `cue_cutscene` (the bald's scene) | `throw_asked_nuts` (`zone/nuts.rs`) |
 | `CreatureSound` | `wildlife/sound.rs:18-23` | `GameAudioPlugin` (`audio/mod.rs:41`) | `move_wildlife` (`wildlife/movement.rs:323`), `move_mutants`, via `MotionSound::emit` (`sound.rs:48`) | `play_creature_sounds` (`audio/creatures.rs:129`) |
 | `GunSound` | `turrets/fire.rs:30-34` | Audio (`audio/mod.rs:42`) and turrets (`turrets.rs:82`) | `fire_turrets` | `play_gun_sounds` (`audio/guns.rs:85`) |
 | `TreeBreak` | `tree_fall.rs:46-52` | `WorldPlugin` (`world/mod.rs:131`) | `pick_tree_to_break` (`tree_fall.rs:54`), `knock_down_light_solids` (`crush.rs:73`) | `break_selected_trees` (`tree_fall.rs:104`) |
