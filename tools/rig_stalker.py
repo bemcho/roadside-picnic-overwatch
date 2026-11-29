@@ -125,6 +125,10 @@ Blender coords: Z up, model front faces -Y, character's left is +X (glTF: front 
                   the shins, so it lies on the lap and falls over the knees when seated
                   instead of hanging through the seat. For seated people; not with --coat.
 
+Long hair hanging below the neck (a fitted scan's head and neck hold it there) gets a
+`hair` bone under the head, which every clip keeps hanging as the head bows (Asleep), instead
+of the hair turning with the head and standing out behind it. Scans without it get no bone.
+
 A rebuild is reproducible in skeleton, skin weights, positions and clips, but not byte for
 byte: Blender's glTF round trip reorders a few tiny triangles and their normals and tangents
 from run to run. Check what a change moved with agentic-tooling's media/glb-diff, e.g.
@@ -242,6 +246,10 @@ def import_scan(path):
         obj.location.z = -z.min() * s
         apply_transform(obj)
     return obj
+
+
+HAIR_MIN = 0.05  # in heights below the neck joint: hair reaching no further is short
+HAIR_FADE = 0.04  # in heights below the neck joint: the head hands the hair over to its bone
 
 
 def fit_rig():
@@ -571,8 +579,46 @@ def fit_rig():
         heat_weights(mesh)
     else:
         apply_proximity_weights()
+    def hang_hair():
+        """Hand long hair to a `hair` bone under the head that the clips keep hanging.
+
+        Bone heat holds long hair by the head, so a bowed head swings it out behind like a
+        slab. Hair is what the head and neck hold below the neck joint and behind it; past
+        the first HAIR_FADE below the joint it belongs to the hair bone alone.
+        """
+        names = {g.index: g.name for g in mesh.vertex_groups}
+        neck = segments['neck'][0]
+        hair = []
+        for v in mesh.data.vertices:
+            held = [g for g in v.groups if names[g.group] in ('head', 'neck') and g.weight > 0]
+            total = sum(g.weight for g in v.groups)
+            if v.co.z < neck.z and v.co.y > neck.y and total > 0 and sum(g.weight for g in held) > 0.5 * total:
+                hair.append((v, held))
+        if not hair or neck.z - min(v.co.z for v, _ in hair) < HAIR_MIN * H:
+            return
+        bottom = min(v.co.z for v, _ in hair)
+        nape = [v.co.y for v, _ in hair if v.co.z > neck.z - HAIR_FADE * H]
+        bpy.context.view_layer.objects.active = rig
+        bpy.ops.object.mode_set(mode='EDIT')
+        b = rig.data.edit_bones.new('hair')
+        b.head = Vector((0, float(np.mean(nape)) if nape else neck.y, neck.z))
+        b.tail = Vector((0, float(np.mean([v.co.y for v, _ in hair])), bottom))
+        b.parent = rig.data.edit_bones['head']
+        b.roll = 0
+        bpy.ops.object.mode_set(mode='OBJECT')
+        group = mesh.vertex_groups.new(name='hair')
+        for v, held in hair:
+            s = float(smoothstep(neck.z, neck.z - HAIR_FADE * H, v.co.z))
+            share = s * sum(g.weight for g in held)
+            for g in held:
+                g.weight *= 1 - s
+            group.add([v.index], share, 'REPLACE')
+        print('HAIR', len(hair), 'vertices down to', round(bottom / H, 3), 'of the height')
+
+
     if A.drape:
         drape_on_legs()
+    hang_hair()
     return rig, mesh
 
 
@@ -695,7 +741,10 @@ def solve(delta):
             Rp = Gp = Hp = Matrix.Identity(3)
         else:
             Rp, Hp, Gp = rest[p], hanging_rest(p), G[p]
-        G[name] = Gp @ Hp.inverted() @ delta.get(name, Matrix.Identity(3)) @ Hb
+        d = delta.get(name, Matrix.Identity(3))
+        if name == 'hair':  # hangs: keeps its rest orientation however the head turns
+            d = Hp @ Gp.inverted()
+        G[name] = Gp @ Hp.inverted() @ d @ Hb
         quats[name] = (Rb.inverted() @ Rp @ Gp.inverted() @ G[name]).to_quaternion()
     return quats
 
