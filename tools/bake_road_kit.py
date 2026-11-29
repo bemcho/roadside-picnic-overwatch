@@ -9,9 +9,9 @@ originals with the same UVs and JPEG colour. Run it from the repository root (Bl
 
     BLENDER=~/.local/blender-4.5.16-linux-x64/blender
     "$BLENDER" -b --factory-startup --python-exit-code 1 --python tools/bake_road_kit.py -- \
-        ~/Projects/agentic/RoadSide-Picnic/archived/roadside-picnic-unused-assets-2026-11-22.zip \
-        ~/Projects/agentic/RoadSide-Picnic/models/road/uhd assets/textures/terrain \
-        --sources ~/Projects/agentic/RoadSide-Picnic/textures/old-road
+        ~/Projects/agentic/archive/RoadSide-Picnic/archived/roadside-picnic-unused-assets-2026-11-22.zip \
+        ~/Projects/agentic/archive/RoadSide-Picnic/models/road/uhd assets/textures/terrain \
+        --sources ~/Projects/agentic/archive/RoadSide-Picnic/textures/old-road
 
 Arguments: the zip, the folder of the JPEG originals, the folder for the maps. The PNGs the maps
 are encoded from go to --sources (the assets workspace, not the game repo).

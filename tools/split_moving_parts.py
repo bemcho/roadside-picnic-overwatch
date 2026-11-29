@@ -31,7 +31,7 @@ triangles with degenerate UVs (glTF validation rejects it); the tool then writes
 tangent perpendicular to the vertex normal there, in place (`repair_tangents`).
 
   G="npx @gltf-transform/cli@4"
-  W=~/Projects/agentic/RoadSide-Picnic/models
+  W=~/Projects/agentic/archive/RoadSide-Picnic/models
   T=<scratchpad>/fleet
   B="blender -b --factory-startup --python-exit-code 1 --python tools/split_moving_parts.py --"
 

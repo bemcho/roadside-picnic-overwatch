@@ -7,9 +7,9 @@ about 3 minutes with a GPU):
 
     BLENDER=~/.local/blender-4.5.16-linux-x64/blender
     "$BLENDER" -b --factory-startup --python-exit-code 1 --python tools/bake_cordon_wall.py -- \
-        ~/Projects/agentic/RoadSide-Picnic/models/sites/uhd/site-cordon-wall.glb \
+        ~/Projects/agentic/archive/RoadSide-Picnic/models/sites/uhd/site-cordon-wall.glb \
         assets/models/sites/medium assets/textures/cordon \
-        [--sources ~/Projects/agentic/RoadSide-Picnic/textures/cordon-wall] [--span-px 2048] [--only sandbags]
+        [--sources ~/Projects/agentic/archive/RoadSide-Picnic/textures/cordon-wall] [--span-px 2048] [--only sandbags]
 
 Arguments: the UHD scan, the folder for the GLBs and the folder for the depth map. Every
 intermediate PNG goes to --sources (the assets workspace, not the game repo). `--only sandbags` bakes
@@ -166,7 +166,7 @@ DEPTH_BIAS = 0.1  # the depth shader emits depth + this (it cannot emit less tha
 DEPTH_PERCENTILE = 99  # share of the long faces' detrended depth below white
 VALIDATE_IGNORE = "TEXTURE_INVALID_IMAGE_MIME_TYPE,VALUE_NOT_IN_LIST,IMAGE_UNRECOGNIZED_FORMAT"  # KTX2 in a GLB
 TANGENT_BAKER = Path("~/Projects/agentic/agentic-tooling/media/glb-bake-tangents/glb_bake_tangents.py").expanduser()
-DEFAULT_SOURCES = Path("~/Projects/agentic/RoadSide-Picnic/textures/cordon-wall").expanduser()
+DEFAULT_SOURCES = Path("~/Projects/agentic/archive/RoadSide-Picnic/textures/cordon-wall").expanduser()
 
 
 # ---------------------------------------------------------------- measuring (numpy only)

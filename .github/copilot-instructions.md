@@ -71,11 +71,13 @@ cannot add or reshape components, resources, messages, or system signatures.
 ## Runtime architecture
 
 `src/main.rs` composes Bevy with `GameAudioPlugin`, `WorldPlugin`,
-`PlayerPlugin`, `ZonePlugin`, and `UiPlugin`.
+`PlayerPlugin`, `ZonePlugin`, `UiPlugin`, and `SavePlugin` (plus, on native
+builds, `FrameTracePlugin` for `--trace-frames`).
 
 - `AppState::Loading -> AppState::InGame` is the world lifecycle.
-- `InGamePhase::Running/Paused` is an overlay substate. Pausing must keep the
-  Zone, player, and HUD spawned.
+- `InGamePhase::Running/Paused/Dead` is an overlay substate (`Dead` while the
+  death splash runs). Pausing and dying must keep the Zone, player, and HUD
+  spawned.
 - Startup preloads `src/assets/mod.rs` handles and computes the coarse
   `Landscape` asynchronously. `ui/splash.rs` watches recursive asset load
   state and only becomes Ready after the preload contract is complete.
@@ -121,8 +123,8 @@ Mutant decision state lives in `src/world/wildlife/mutants.rs`, movement in
 - Spawn state-owned content in `OnEnter`, despawn it in `OnExit`, and gate
   gameplay with `run_if(in_state(InGamePhase::Running))`.
 - Do not model lifecycle state with an ad hoc boolean resource.
-- Use Bevy messages for one-shot events (`Respawn`, `CreatureSound`,
-  `TreeBreak`); components/resources hold persistent state.
+- Use Bevy messages for one-shot events (`Died`, `Respawn`, `CreatureSound`,
+  `TreeBreak`, `ScanTraffic`); components/resources hold persistent state.
 - Use `.chain()` or explicit ordering when a system consumes another system's
   changes. Systems that update local transforms must run before
   `TransformSystems::Propagate` when children must render correctly in the same
@@ -196,3 +198,10 @@ Mutant decision state lives in `src/world/wildlife/mutants.rs`, movement in
 - When a change alters the plugin graph, schedule, source-of-truth ownership,
   or an important integration pitfall, update `arch-readme.md` in the same
   change.
+
+## Tooling issues
+
+`todo-issues.md` is the work queue of defects in this repo's tooling (`tools/`,
+pipeline, build and playtest setup). Record any you find, read it before using
+or changing that tooling, and delete an entry in the commit that fixes it. Game
+features and bugs stay in `doc/to-do.txt`.

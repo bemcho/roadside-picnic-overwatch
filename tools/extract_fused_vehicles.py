@@ -11,7 +11,7 @@ and so is the scan's texture: nothing is simplified or resized.
 The output is one mesh, ready for tools/split_vehicle_wheels.py:
 
   B="blender -b --factory-startup --python-exit-code 1"
-  SRC=~/Projects/agentic/RoadSide-Picnic/models/vehicles/uhd/vintage-emergency-vehicles.glb
+  SRC=~/Projects/agentic/archive/RoadSide-Picnic/models/vehicles/uhd/vintage-emergency-vehicles.glb
   T=<scratchpad>/emergency
   for v in ambulance fire-truck panel-van; do
     $B --python tools/extract_fused_vehicles.py -- $SRC $T/$v.glb --vehicle $v

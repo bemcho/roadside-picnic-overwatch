@@ -10,8 +10,8 @@ stone above it in the same colour. Each map ships as KTX2 with a full mip chain 
 mip is the map's average); the PNGs they were encoded from stay in the assets workspace.
 
     python3 tools/prepare_rock_textures.py \
-        ~/Projects/agentic/RoadSide-Picnic/models/rocks/uhd/rock-17m.glb \
-        assets/textures/terrain --sources ~/Projects/agentic/RoadSide-Picnic/textures/rock
+        ~/Projects/agentic/archive/RoadSide-Picnic/models/rocks/uhd/rock-17m.glb \
+        assets/textures/terrain --sources ~/Projects/agentic/archive/RoadSide-Picnic/textures/rock
 
 Output maps (the same layout as the asphalt grain maps):
   rock_albedo   sRGB colour, tileable

@@ -277,6 +277,15 @@ another.
   cargo run --release -- --gpu-tier modest
   ```
 
+- `--trace-frames <FILE>` writes one CSV line per in-game frame: its time, the
+  camera height, and the detailed models that started loading, left the GPU
+  or arrived on it that frame. Use it to find what causes a stutter (the time
+  gap before a line with an arrival is that model's upload):
+
+  ```bash
+  cargo run --profile playtest -- --trace-frames frames.csv
+  ```
+
 ## Development
 
 ```bash

@@ -37,7 +37,7 @@ New Harmont townsfolk (the Tripo workspace's townsfolk/: uhd/ the raw Tripo scan
 front, 4096 px textures kept native). The two ~2M-triangle scans are simplified at a sub-
 millimetre error that renders identical to the source up close: ~100k triangles in medium/,
 and ~13k in low/ for bone heat, whose weights are copied onto the medium mesh:
-  W=~/Projects/agentic/RoadSide-Picnic/models/townsfolk
+  W=~/Projects/agentic/archive/RoadSide-Picnic/models/townsfolk
   npx @gltf-transform/cli@4 simplify $W/uhd/scientist.glb $W/medium/scientist.glb --ratio 0 --error 0.0002
   npx @gltf-transform/cli@4 simplify $W/uhd/scientist.glb $W/low/scientist.glb --ratio 0 --error 0.001
   (the same for factory-worker)
