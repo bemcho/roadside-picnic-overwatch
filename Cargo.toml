@@ -2,6 +2,7 @@
 name = "roadside-picnic"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 # Game engine — the only engine in this project.
