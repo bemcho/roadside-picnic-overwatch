@@ -339,7 +339,7 @@ the stalker stands still.
 
   ```bash
   "$BLENDER" -b --factory-startup --python-exit-code 1 --python tools/bake_cordon_wall.py -- \
-    ~/Projects/agentic/RoadSide-Picnic/models/sites/uhd/site-cordon-wall.glb \
+    ~/Projects/agentic/archive/RoadSide-Picnic/models/sites/uhd/site-cordon-wall.glb \
     assets/models/sites/medium assets/textures/cordon
   ```
 
@@ -615,7 +615,7 @@ the stalker stands still.
       dropped pillars cover it alike and the terrain shows there instead:
       ```
       python3 tools/trace_crater_backdrop.py \
-          ~/Projects/agentic/RoadSide-Picnic/models/landmarks/uhd/landmark-core.glb \
+          ~/Projects/agentic/archive/RoadSide-Picnic/models/landmarks/uhd/landmark-core.glb \
           src/world/pillars/golden_crater_backdrop.rs
       ```
       Click orders reach the crater's
@@ -790,7 +790,7 @@ the stalker stands still.
     1,002,049 vertices move; afterwards nothing stands more than 0.71% proud:
     ```
     python3 tools/smooth_golden_sphere.py \
-        ~/Projects/agentic/RoadSide-Picnic/models/artifacts/uhd/artifact-golden-sphere.glb \
+        ~/Projects/agentic/archive/RoadSide-Picnic/models/artifacts/uhd/artifact-golden-sphere.glb \
         assets/models/artifacts/uhd/artifact-golden-sphere.glb
     python3 tools/compress_glb_textures.py assets/models/artifacts/uhd/artifact-golden-sphere.glb
     ```
@@ -864,8 +864,8 @@ the stalker stands still.
 
   ```bash
   python3 tools/prepare_asphalt_textures.py \
-    ~/Projects/agentic/RoadSide-Picnic/textures/asphalt/image_5b974df1.jpg \
-    assets/textures/terrain --sources ~/Projects/agentic/RoadSide-Picnic/textures/asphalt
+    ~/Projects/agentic/archive/RoadSide-Picnic/textures/asphalt/image_5b974df1.jpg \
+    assets/textures/terrain --sources ~/Projects/agentic/archive/RoadSide-Picnic/textures/asphalt
   ```
 
   - *Grain:* tiled every `ASPHALT_TILE` (1.2 m). Each lattice point of the
@@ -922,9 +922,9 @@ the stalker stands still.
 
     ```bash
     "$BLENDER" -b --factory-startup --python-exit-code 1 --python tools/bake_road_kit.py -- \
-      ~/Projects/agentic/RoadSide-Picnic/archived/roadside-picnic-unused-assets-2026-11-22.zip \
-      ~/Projects/agentic/RoadSide-Picnic/models/road/uhd assets/textures/terrain \
-      --sources ~/Projects/agentic/RoadSide-Picnic/textures/old-road
+      ~/Projects/agentic/archive/RoadSide-Picnic/archived/roadside-picnic-unused-assets-2026-11-22.zip \
+      ~/Projects/agentic/archive/RoadSide-Picnic/models/road/uhd assets/textures/terrain \
+      --sources ~/Projects/agentic/archive/RoadSide-Picnic/textures/old-road
     ```
 
     It prints the strip's width and period; copy them into
@@ -968,7 +968,7 @@ the stalker stands still.
   guards'. Asset rebuild: `tools/rig_stalker.py`'s docstring (the scans are
   simplified at a sub-millimetre error to ~100k triangles, 4096 px textures
   kept; the scientist's gesturing arms get `--joints` and `--hang-arms`).
-  Traffic does not yet stop for pedestrians.
+  Traffic stops for pedestrians in its way (`Others` in `traffic.rs`).
 - **UN patrol** (`src/player/vehicle/patrol.rs`): four white armored cars
   (`UN_VEHICLE`, the stalkers' car repainted with a UN marking in its roof
   atlas; the flank plates are separate quads with `textures/decals/un_flank.png`)

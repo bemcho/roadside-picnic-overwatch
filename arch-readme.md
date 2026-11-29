@@ -21,6 +21,9 @@ state machine, shared asset preloading, and six project plugins:
 - `UiPlugin`: splash, loading state, entry curtain, death splash, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
 - `SavePlugin` (`src/save.rs`): saved progress (survey, clock, stalker, car and a taken carrier).
 
+Native builds also add `FrameTracePlugin` (`src/frame_trace.rs`), which does
+nothing unless `--trace-frames <FILE>` names a CSV to log every frame to.
+
 There is deliberately no separate engine, physics crate or networking layer.
 Most runtime state is local ECS data, and the world is rebuilt
 deterministically from fixed seeds and placements. Only the player's progress
@@ -93,6 +96,7 @@ flowchart LR
     SPHERE -->|"want UHD scan (exceptional GPUs)"| SCANS
     SCANS -->|"GpuTier"| SPHERE
     SCANS -->|"settled"| UI
+    SCANS -->|"ScanTraffic"| TRACE["frame_trace\n--trace-frames CSV"]
 
     PLAYER --> UI
     PLAYER --> AUDIO
@@ -216,6 +220,11 @@ and returns to `Running`.
 ### 3. Per-frame schedule
 
 ```text
+First, while InGame (paused too)
+  track_vram_budget (live VRAM reading)
+  note_resident_scans (scans the render world finished: "on the GPU",
+    ScanTraffic::Landed)
+
 PreUpdate
   stream_scenery -> unload_stale_tiles -> finish_growing_plants
     -> spawn_grown_plants -> note_growing_plants
@@ -223,12 +232,16 @@ PreUpdate
   stream_wall_view -> stream_wall_solids -> show_with_wall
   stream_full_sites
 
+Update, always
+  measure_scans (a scan whose load finished, before extract takes its data)
+  survey mask repaint (paint_shroud_mask)
+
 Update, only while InGamePhase::Running
   clock + weather -> wind gusts -> ground-cover wind uniform, bush sway
     -> sun/moon, exposure, distance-fog color
   survey around the stalker
   ground-fog uniforms, terrain fog ceiling, distance-fog range, cutaway
-  shroud toggle (V) and survey mask repaint
+  shroud toggle (V)
   map overlay toggle (M), marker, fog and birds
   player/camera input
   click orders (Shift holds a new route), leg replanning
@@ -244,7 +257,8 @@ Update, only while InGamePhase::Running
   Perimeter guns: mark trespassers -> sweep beams / lock on -> spin, fire
     bursts (tracers, Downed, Respawn, GunSound) -> fly tracers
     -> beams, spots, muzzle flashes + head yaw / barrel spin
-  Golden Sphere: pose_golden_sphere -> pull_ferrofluid -> reflect_surroundings
+  Golden Sphere: pose_golden_sphere -> pull_ferrofluid -> light_probe_faces
+    -> reflect_surroundings
     -> gather_stand_ins (modest GPUs) -> stream_uhd_sphere (exceptional GPUs)
 
 PostUpdate, before Transform propagation
@@ -254,6 +268,7 @@ PostUpdate, before Transform propagation
   shared creature rig pose
   blasts set off -> particles burn out
   trample plants, knock down lighter solids
+  full plant and artifact scans (want and swap in)
   artifact idle motion
   tree fall
   canopy motion, UHD tree scan streaming
@@ -266,15 +281,78 @@ Last
   mute processing
   footsteps / door / engine
   spatial creature sounds, Perimeter gunfire
+  save_progress (F5, every 60 s, AppExit)
+  admit_scans -> prefill_scans (after every want this frame; ScanTraffic::Loading
+    and Left), then trace_frame (only with --trace-frames)
 ```
 
 The transform-changing creature, tree, artifact, and player chains intentionally
 run before `TransformSystems::Propagate`. If a new system writes local
 transforms after propagation, descendants can appear one frame behind.
 
-Streaming systems run in `PreUpdate` whenever the top-level state is `InGame`,
-including while paused. Gameplay and animal motion run only in
-`InGamePhase::Running`.
+Tile, ground, wall and site streaming run in `PreUpdate` whenever the
+top-level state is `InGame`, including while paused. The plant, artifact and
+tree scan wants run in `PostUpdate`, and the Golden Sphere's in `Update`, only
+while `Running`, like gameplay and animal motion.
+
+### 4. Frame lifecycle
+
+Native builds render pipelined (Bevy's `PipelinedRenderingPlugin`, on with the
+`multi_threaded` feature): the render thread draws frame N while the main
+thread already runs frame N+1, and extract is the only point where they wait
+for each other. So a long render frame (a UHD scan's upload) shows up as the
+*next* main frame starting late, which is what `Time<Real>`, the FPS readout
+and the `--trace-frames` CSV measure. The web build renders on the main
+thread, one frame after the other.
+
+```mermaid
+flowchart TB
+    subgraph MAINW["Main thread: main world, frame N"]
+        direction TB
+        FIRST["First\nTime advances: a stall in the render thread lands here\ntrack_vram_budget, note_resident_scans (ScanTraffic::Landed)"]
+        PRE["PreUpdate\ninput, then tile, plant, wall and site streaming, site scan wants"]
+        STATE["StateTransition\nLoading / InGame, Running / Paused / Dead"]
+        UPD["Update\nmeasure_scans, player chain, atmosphere, guns, Golden Sphere scan\n(gameplay only while Running)"]
+        POST["PostUpdate\ncreature, crush, tree and artifact transforms, plant, tree and artifact scan wants\nthen TransformSystems::Propagate, visibility, cull_shrouded"]
+        LAST["Last\naudio, save_progress\nadmit_scans, prefill_scans (ScanTraffic::Loading / Left)\ntrace_frame (--trace-frames)"]
+        FIRST --> PRE --> STATE --> UPD --> POST --> LAST
+    end
+    EXTRACT{{"Extract: the sync point\nwaits for the render thread to finish frame N-1,\nthen copies frame N into the render world"}}
+    subgraph RENDERW["Render thread: render world, frame N (beside main frame N+1)"]
+        direction TB
+        PA["PrepareAssets\nallocate_and_free_meshes, prepare_assets (GpuImage)\na new UHD scan uploads here: 115-200 ms on the RTX 2060 at P0"]
+        QS["Queue, PhaseSort"]
+        PR["PrepareResources, PrepareBindGroups\npublish_scan_residency, fog pipelines"]
+        RG["Render graph\nprobe cameras, prepass, shadows, main pass, sky,\ntransparents, ground fog, post-process"]
+        PRES["Present"]
+        PA --> QS --> PR --> RG --> PRES
+    end
+    LAST --> EXTRACT
+    EXTRACT -->|"frame N's render data"| PA
+    EXTRACT -->|"main frame N+1 starts"| FIRST
+    PR -.->|"ScanResidency: scans fully on the GPU"| FIRST
+```
+
+One UHD scan's trip through that loop (see `arch-readme-detailed.md` §3.2):
+
+1. A caller (`stream_full_sites`, `stream_full_plants`, `stream_close_trees`,
+   `stream_uhd_sphere`) calls `GpuScans::want` every frame it would show the
+   scan.
+2. `admit_scans` (`Last`) admits it when it fits or can make room:
+   `ScanTraffic::Loading`, and the file starts loading from `ram://` on the IO
+   threads, seconds of wall time.
+3. `measure_scans` (`Update`) measures it in the frame its load finishes,
+   before extract hands the vertex data to the render world.
+4. The next render frame uploads every mesh and image of the scan at once in
+   `PrepareAssets`. That frame is the hitch: Bevy's mesh allocator ignores
+   `RenderAssetBytesPerFrame`, and a multipart plant scan carries 11-78 meshes.
+   `publish_scan_residency` then marks it ready.
+5. `note_resident_scans` (`First`, a frame or two later) logs `UHD scan … on
+   the GPU`, sends `ScanTraffic::Landed`, and `GpuScans::scene` starts
+   returning the scene, so the caller swaps it in.
+6. When the budget needs the room, `admit_scans` drops it
+   (`ScanTraffic::Left`), and a later want starts the trip again with a fresh
+   upload: that churn was the hangar stutter.
 
 ## Terrain, roads, water, and streaming
 
@@ -1052,6 +1130,23 @@ Important paths:
     back to `TierLevel::default()`; build anything sized by it (the pool's
     grid, the probe's faces) at entering the Zone, after `settle_gpu_tier`.
 
+## Where new things go
+
+The recipes below say where each piece of a new thing lives, and why it lives
+there. Two rules decide most of it:
+
+- **The owning plugin keeps the logic.** A thing's components, spawn and
+  systems live in the module of the plugin that owns it (the Module map
+  above), never in a shared registry. Other systems learn about it
+  through components (`Collider`, `Describe`, `StreamAnchor`, `Crusher`) and
+  messages (`Died`, `GunSound`, `CreatureSound`).
+- **Shared tables keep the data.** Asset paths go in `src/assets/mod.rs`,
+  player-facing text in `src/ui/text.rs`, generated collision in
+  `src/world/pillars/`, measured numbers and behaviour in
+  `doc/world-reference.md`. Source models stay in the assets workspace
+  (`~/Projects/agentic/archive/RoadSide-Picnic`); only runtime files go in
+  `assets/`.
+
 ## How to add a static site model
 
 Use this path for factories, railway scenes, landmarks, and other fixed props
@@ -1203,6 +1298,8 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
 - `CreatureSound`: written by movement/AI, read by the audio plugin.
 - `GunSound`: written when a Perimeter gun starts a burst, read by the audio plugin.
 - `TreeBreak`: read by tree-fall systems.
+- `ScanTraffic`: written by `admit_scans` and `note_resident_scans` as UHD
+  scans start loading, leave the GPU or land on it; read by `trace_frame`.
 
 Rules:
 
@@ -1211,6 +1308,252 @@ Rules:
 - a resource owns shared state/configuration,
 - player-facing text belongs in `ui/text.rs`,
 - state transitions belong in the existing `States`/`SubStates`.
+
+## How to add a bush or weed species
+
+Plants are imported models with three tiers, no collider and no hover text.
+A new look for an existing habitat is one table row; a new habitat or
+behaviour is a new `Kind`. (Trees are different: see the end.)
+
+| What | Where | Why |
+|---|---|---|
+| Source scan | workspace `models/{bushes,weeds}/{medium,uhd}/` | pipeline input, never shipped |
+| Full scan | `assets/models/plants/uhd/<name>.glb` | shown for the plant nearest the stalker within 8 m (`FULL_RANGE`); multipart allowed; streamed through `GpuScans`, so it costs VRAM only near the stalker |
+| Near model | `assets/models/plants/medium/<name>.glb` | drawn within 30 m; one primitive (`load_single_primitive`), KTX2 textures; its material also paints the far mesh |
+| Far mesh | `assets/models/plants/low/<name>.glb` | drawn 30-66 m; texture-free, 400-600 triangles, so thousands of plants stay cheap |
+| `plant!("<name>")` row | its kind's table in `src/assets/mod.rs` (`DRY_WEEDS`, `GLOWWEEDS`, `DAMP_WEEDS`, `SHRUBS`, `THORNBUSHES`; fix the array length) | the macro builds the three paths, and preload, the RAM fill and scan streaming iterate these tables, so no other file lists them; `plant!("<name>", None)` ships no scan |
+| New kind (only if needed) | `src/world/plants.rs`: `Kind` and `Kind::ALL`, `size_and_roots`, `models`, `patch`, plus its weight in `grow_plant_layer` and in the shelterbelt weights | habitat rules (wetness, water depth, glow) are per kind |
+| Plaque removal or glow | a branch on the file stem in `tools/prepare_plant_asset.py` | the bake fixes the asset once instead of the game at every load |
+| Nothing for wind, trampling or collision | - | `PlantWind` bends every plant by its height above the root, `trample_plants` takes every `Plant`, plants never collide |
+
+Build the tiers in this order:
+
+1. glTF Transform `simplify`, `resize` and `tangents --vertex-layout separate`
+   for `medium/` and `uhd/`.
+2. `python3 tools/prepare_plant_asset.py in.glb out.glb` on each. It moves the
+   root to y = 0, which the wind shader needs, and repairs zero tangents.
+3. The far mesh, from the near model:
+   `"$BLENDER" -b --factory-startup --python-exit-code 1 -P tools/build_far_lod.py -- assets/models/plants/medium/<name>.glb assets/models/plants/low/<name>.glb --triangles 450`.
+4. `python3 tools/compress_glb_textures.py` on each file, last.
+
+Adding a model to an existing kind reshuffles which variant every plant of
+that kind shows (`PlantSite::new` picks by `hash * count`). A UHD plant scan is
+70-110 MB on disk and about 1.65 times that on the GPU. Only the 3 nearest
+species ask for theirs (`SCAN_SPECIES`), and each first upload is one long
+frame (see Frame lifecycle above), so keep the species mix near busy spots
+small.
+
+Check with `cargo test world::plants`:
+
+- `every_plant_model_ships_all_three_tiers`;
+- `patches_respect_habitats_and_clearances`: at least 12 plants of each kind
+  over six tiles;
+- `denser_shelterbelt_keeps_a_clear_yard_and_favors_the_rear`: at least 45 of
+  each kind in the belt;
+
+and `cargo test world::tests::uhd_files` (each scan listed once, trees first).
+
+Then update the species lists under Plants in `doc/world-reference.md`.
+
+**A tree instead** goes in `src/world/canopy.rs` (`Species` and `MODELS`, with
+named path constants in `src/assets/mod.rs`). Trees have trunk `Pillar`s and a
+`Weight`, so they block, crush and fall (`tree_fall.rs`). Their close scans are
+pinned, and they grow only in landmark groves and the dense woods. Follow the
+Scenery section of `doc/world-reference.md`.
+
+## How to add a gun
+
+The only guns are the 12 Perimeter guns (`TurretPlugin`); nobody else carries
+a weapon. A new Perimeter gun type plugs into `turrets/`. A gun anywhere else
+reuses their message and damage contracts.
+
+| What | Where | Why |
+|---|---|---|
+| Model, near and far | `assets/models/props/{medium,low}/`, path constants beside `GATLING_TURRET` in `src/assets/mod.rs`, preloaded with the vehicle scenes | the far model keeps 700 m views cheap |
+| Named nodes `Base`, `Head`, `Barrels`, `Muzzle` | in the GLB | `attach_turret_parts` finds them by name: the head yaws about Y, the barrels spin about Z, tracers leave the muzzle; no bone math |
+| `Gun` variant and its `models()` | `src/world/turrets.rs` | one enum for every type keeps placement and stats exhaustive |
+| Ballistics: traverse, rounds per second, speed, spread, barrel spin, tracer size | the per-gun stats in `src/world/turrets/fire.rs` | balance changes touch one table |
+| Placement | `stations()` in `turrets.rs` (`GUNS`, alternating types, stepping clear of the Institute gate) | positions derive from the wall and the gate, so the guns follow if either moves |
+| Collider | `PILLARS` in `turrets.rs` (hand-measured) | the gun blocks walkers on the wall |
+| Who it sees and locks onto | `src/world/turrets/scan.rs` (`creature_target`, `stalker_target`, `Trespasser`) | detection is the laser's swept ground track, not a raycast, so fog and the sweep decide it |
+| Hits | `fire.rs` writes `Died` for the stalker and inserts `Downed::shot` on a creature (`wildlife/downed.rs`) | death and the fall stay with their owners |
+| Sound | a clip per `Gun` in `src/audio/guns.rs`, played from `GunSound` | audio stays in `GameAudioPlugin`, and mute works for free |
+| Hover text | `Place::Turret` and `TURRET` in `src/ui/text.rs` | localization |
+| Pause | every turret system `run_if(in_state(InGamePhase::Running))` | pausing freezes the guns |
+
+**A gun elsewhere** (a guard's rifle, a vehicle mount, a stalker weapon) goes
+in its owner's plugin: guards in `world/guards.rs`, a stalker weapon in a new
+`player/` module with its input next to `move_player`. Reuse the turrets'
+pieces rather than copying them:
+
+- write `Died` or insert `Downed` for hits;
+- send `GunSound` for the shots;
+- draw tracers from the shared pool (`TRACERS`: 64 in all, and a shot with no
+  idle tracer is dropped, so raise it if a new gun fires often).
+
+Check with `cargo test world::turrets` and `cargo test wildlife::downed`.
+Update Perimeter guns in `doc/world-reference.md`.
+
+## How to add a character type
+
+Characters are rigged GLBs that share one clip set. Pick the case first:
+
+- **An NPC** (guard, townsperson, scientist) is its own entity with its own
+  marker. Copy the nearest of `world/guards.rs` (fixed posts and beats) or
+  `world/townsfolk.rs` (roles walking routes).
+- **A playable type** is not a second `Player`. Well over a dozen systems take
+  `Query<…, With<Player>>::single()`: the camera, orders, save, trespass and
+  the vehicle. The save also holds one stalker position. Vary the one stalker
+  instead.
+
+| What | Where | Why |
+|---|---|---|
+| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, `--armature`, `--weights-from`), then `compress_glb_textures.py` | every rig gets the same five clips, sorted by name: Crawl 0, Idle 1, Jump 2, Run 3, Walk 4 |
+| Clip contract | `CLIPS` in `src/player/animation.rs`; `IDLE_CLIP`/`WALK_CLIP` in `guards.rs` and `townsfolk.rs` | indices, not names, pick the clips: a rig with other clips breaks them |
+| NPC model paths | `GUARDS` or `TOWNSFOLK`/`TOWNSFOLK_FAR` in `src/assets/mod.rs` (the far tier shares the near clips) | preload and the far swap iterate these tables |
+| NPC role or post | `Role` and `WALKERS` in `townsfolk.rs`, or the posts and sentries in `guards.rs` | one table per population keeps placement deterministic |
+| NPC marker | `#[derive(Component)] #[require(Unclimbable)]`, a `Collider` with a thin body pillar, a `Describe` | walkers can't climb people, and a person blocks without a generated pillar file |
+| NPC hover text | a `Place` variant (`world/places.rs`), its text in `ui/text.rs`, its arm in `describe` (`ui/tooltip.rs`) | the tooltip match is exhaustive, so the compiler finds the missing arm |
+| NPC systems | preload in `Startup`, spawn in `OnEnter(AppState::InGame)`, walk and animate in `Update` with `run_if(in_state(InGamePhase::Running))`, all registered in `world/mod.rs` | pause freezes them; despawn on exit comes from the world's ownership |
+| Playable look | `STALKER_MODEL` (`src/assets/mod.rs`) and `MODEL_SCALE` (`player/mod.rs`) | one model per stalker |
+| Playable abilities | `Player` speeds, the `STANDING`/`PRONE` bodies and the `STALKER` crusher mass in `player/mod.rs`, which gait plays which clip in `clip()` (`animation.rs`), how long a gun needs to hit (`STALKER_HITS`, `turrets/fire.rs`) | a selectable type would be a component on the one stalker, set from a table, not a second entity |
+
+Check with `cargo test player::tests` (crawl, climb, jump, respawn),
+`cargo test world::guards` and `cargo test world::townsfolk`. Update Stalker model, Guards or Townsfolk in
+`doc/world-reference.md`.
+
+## How to add a building
+
+Pick the kind by what the building is. Each kind already owns its grounding,
+collision, level of detail and hover text:
+
+| The building is | Kind | Where |
+|---|---|---|
+| A named place on the Harmont map, with its own hover copy and road junction | landmark or site | "How to add a static site model" above (`sites.rs`) |
+| Another New Harmont house | town piece | `src/world/town.rs` |
+| Part of the yard, the Perimeter or a gate | cordon | `src/world/cordon.rs` |
+| Inside the hangar | hangar prop | "How to add a new hangar prop" above |
+| Unnamed clutter (a shed, a wreck) | seeded scatter | the nearest of `marsh.rs`, `rocks.rs`, `railway.rs` |
+
+A New Harmont house:
+
+| What | Where | Why |
+|---|---|---|
+| Full model and far model | `assets/models/harmont/{uhd,medium}/harmont_<NN>.glb` | the near scan shows within 230 m and fades over 30 m, the medium beyond; houses are always loaded, not streamed |
+| Collision | `src/world/pillars/harmont_<NN>.rs`, from `tools/sample_landmark_ground.py` (as in step 4 of the site recipe) | measured once from the model, never at load |
+| `piece!(NN, half_x, half_z, height)` | `PIECES` in `town.rs` (fix the array length) | the macro builds both paths and includes the pillars, so one row registers the model |
+| `Building::new(piece, x, z, yaw)` | `BUILDINGS` in `town.rs`: a yaw of 0, 90, 180 or 270, more than 2 m from its neighbours along one axis, facing its street | the layout is hand-placed like a real town; `half` swaps axes for 90 and 270 |
+| Nothing for ground, roads or scatter | - | houses stand on the plaza pad (`pad_level`, through `sites::foundation`), and `town::clear_footprint` already keeps trees, rocks and plants off every house |
+| Nothing for hover | - | every house is `Place::Town` with one shared copy (`text::TOWN`); a house that needs its own name and copy is a landmark |
+
+Houses and landmarks are climbable. Mark a solid `Unclimbable` only if it is
+a wall people must not cross, like the checkpoints and the Perimeter. Only the
+hangar has a roof cutaway: `update_cutaway` queries `Hall`, and its half
+extents are constants in `base/cutaway.rs`. A second cut-away building needs
+that query widened, not a copy of the system. Fog of war needs nothing:
+`cull_shrouded` hides any shrouded mesh by its bounds.
+
+Ground rule: the plaza pad and landmark pads use `landform_height`, because
+`Terrain` is built from them. Anything placed after the terrain exists (a
+checkpoint, the hangar, scatter) samples `Terrain` (`height_at`,
+`mesh_height_at`).
+
+Check with `cargo test world::town` (streets, plaza, no overlaps, every piece
+used) and `cargo test world::sites`. Look at the street in a playtest build,
+near and far, and update New Harmont in `doc/world-reference.md`.
+
+## How to add an environment quantity (pressure, radiation, …)
+
+Weather is a pure function of the clock: `Weather::at(clock)` derives the day
+from a seeded hash and the hour from smooth curves, and only `WorldClock.hours`
+is saved. A new quantity follows the same path, so it is deterministic, needs
+no save change and freezes with the pause.
+
+| What | Where | Why |
+|---|---|---|
+| The day's setting (a mean, a swing, a seeded offset) | a field on `Day`, set in `Day::of` (per sky like `cloud`, or from a new salt with `lattice_hash`) in `src/world/weather.rs` | days differ from each other but each day replays the same |
+| The value at an hour | `Day::weather` | one formula per quantity, beside temperature and humidity |
+| Midnight blend | the same `lerp` in `Weather::at`'s 22:00-02:00 blend | without it the value jumps at midnight |
+| The current value | a field on `Weather`, documented with its unit | systems already read `Res<Weather>`; a new resource would duplicate the clock |
+| HUD label and units | constants in `src/ui/text.rs` beside `SKY_*`, and an argument to `hud_weather` | localization; `update_hud_weather` (`src/ui/mod.rs`) passes it |
+| Its effects | the consumer's own module: `ground_fog.rs` (fog), `light_the_sky` (light), `turrets/scan.rs` (what the guns see), an anomaly in `src/zone/` | the quantity says nothing about its effects; each owner reads `Weather` |
+| A quantity that varies by place, not only time | a pure function of `(Weather, position)` in the module that uses it, like `fog_tendency` | keeps `Weather` one value for the whole map |
+
+Don't:
+
+- add a resource that counts real time, as `Wind` does: it resets each run and
+  isn't saved;
+- add a boolean resource for a state: use a `States` enum (see `Shroud`);
+- brighten the scene with ambient light: steer it with the clock, `HAZE` and
+  the weather.
+
+Check with `cargo test world::weather`. Add a test for the new curve, and
+extend `weather_changes_smoothly_across_midnight` to cover it.
+Update Day/night and weather in `doc/world-reference.md` and §8.2 of
+`arch-readme-detailed.md`.
+
+## How to add a vehicle
+
+Pick the kind first. Each copies a working template:
+
+| The vehicle | Template | Where |
+|---|---|---|
+| Drivable on wheels | the armored car | `src/player/vehicle.rs` (`Vehicle`) |
+| Drivable on tracks, or with its own errands | the Institute carrier | `src/player/vehicle/carrier.rs` |
+| Driving a closed loop, stopping only for the stalker, their car and the carrier | the UN patrol | `src/player/vehicle/patrol.rs` |
+| Driving Harmont's roads, yielding | Harmont traffic | `FLEET` and `Model` in `src/player/vehicle/traffic.rs` |
+| Parked for good | the yard vehicles | `YARD_VEHICLES` in `src/world/base.rs` |
+| Flying | the helicopters | `src/world/helicopters.rs` (rotors in `PostUpdate`, before propagation) |
+
+The model comes first, for every kind:
+
+| What | Where | Why |
+|---|---|---|
+| Named moving parts: `Chassis`, `WheelFrontLeft`/`Right` and `WheelRearLeft`/`Right` (tracked: `WheelL*`/`WheelR*` and `TrackLinkL`/`R`; flying: `Rotor`, `TailRotor`) | in the GLB, split by `tools/split_vehicle_wheels.py`, `tools/split_moving_parts.py` or `tools/prepare_vehicle_asset.py` (`split_vehicle_wheels.py`'s docstring gives the axes: +Z front, +Y up, wheels at their axle centres) | systems find the parts by name when the scene is ready: renaming one breaks it |
+| Collision | `src/world/pillars/<name>.rs` from `tools/trim_tree_base.py` (`--only Body` measures just the body, not the rotors) | measured once; traffic's simple bodies are the one hand-written exception |
+| Runtime file | `assets/models/vehicles/...`, path constant and preload in `src/assets/mod.rs` (`load_vehicle_scene`), `compress_glb_textures.py` last | |
+
+A **drivable** vehicle then needs these pieces. Several systems match the
+car's type exactly, so grep for `Vehicle` and `Carrier` to find each place:
+
+| What | Where | Why |
+|---|---|---|
+| Marker with `#[require(Seat)]`, spawned in `OnEnter(AppState::InGame)` | its own module under `player/vehicle/` | `Seat` is the shared contract: `interact_vehicle` (E), the HUD prompt and the Golden Sphere's reflections take any `Seat` |
+| Size, speeds, steering, ford depth, grip grade | constants beside the marker (the car's are at the top of `vehicle.rs`) | one place to tune |
+| Tyre contact points | `TIRE_POINTS` in `vehicle/contact.rs` for a new wheeled chassis | the car's are hard-coded there |
+| Mass | a `Crusher` constant, like `CAR` | it flattens plants and knocks down anything lighter (`world/crush.rs`); without a `Weight` it never moves when hit |
+| Click-to-drive footprint | its arm in the router choice in `player/orders.rs` (`CAR` or `CARRIER_ROUTING`) | the A* grid depends on the hull's width and turning |
+| Engine sound | its arm in `sync_engine` (`src/audio/mod.rs`) and an `engine_load` | the engine loop pitches with load |
+| Saving | a field in `Progress` (`src/save.rs`), optional like `carrier` | the save holds only poses; `save_progress` expects exactly one `Vehicle`, so a second wheeled car needs its own marker or a list |
+| Rescue | `Recoverable` and a `Describe` on the entity (`world/rescue.rs`) | the helicopter lists every `Recoverable` on its 1-9 menu, named by its `Describe`, and winches it with `Slung` |
+| Hover text | `Place` variant, text in `ui/text.rs`, arm in `ui/tooltip.rs` | localization; the compiler finds the missing arm |
+
+An **ambient** vehicle needs a marker (with `#[require(Unclimbable)]` if
+walkers must not climb it, as on traffic; the patrol has none), a route, and its own drive system in `PlayerPlugin`, gated on
+`InGamePhase::Running`. Routes:
+
+- patrol: `PATROL_TURNS` in `cordon.rs`, where the lane is also reserved from
+  scenery;
+- traffic: `roads.rs` routes 0-2, plus a `FLEET` row.
+
+What it stops for is a query filter (`Others` in `traffic.rs`, `InTheWay` in
+`patrol.rs`). Add the new marker to the other vehicles' filters too, or they
+drive through it.
+
+Keep clear: the hangar aisle, the parked car's bay route out of the hangar,
+the yard's staging area and driveway, and the roads. Ground parked vehicles
+with `Terrain::mesh_height_at`. Light beacons and lamps in physical units.
+Compute tracks and routes once, at spawn or in a `LazyLock`.
+
+Check with:
+
+- `cargo test player::vehicle`;
+- `cargo test world::base` (the bay route, yard vehicles grounded);
+- `cargo test world::cordon` (the car through the checkpoint);
+- `cargo test save`, `cargo test world::rescue` and `cargo test world::crush`.
+
+Drive it in a playtest build: enter, exit on both sides, ford, a steep bank,
+click-to-drive. Update its section in `doc/world-reference.md`.
 
 ## Development workflow
 
@@ -1301,6 +1644,7 @@ Before declaring a visual or gameplay feature complete:
 | Mutant looks static | `Mutant` component, `move_mutants`, `Wildlife`, `Rig::build`, `pose_wildlife` schedule |
 | Vehicle is stuck at bay | collider route test, wheel/chassis height, site/prop collision, blocked-wheel acceptance |
 | Mute does not silence a cue | live sink plus pending `PlaybackSettings`; global volume alone is insufficient |
+| Stutter in one area, with or without fog | a frame trace: `--trace-frames` (or agentic-tooling's `roadside-playtest-walk -f -g`), where the time gap before a `landed` row is a scan upload; `left the GPU` then `on the GPU` for the same scan in `game.log` (budget churn); the GPU's P-state (P3/P5 makes each upload 1-2 s); then `bevy-trace-summary` for the spans |
 | Pause still moves content | missing `run_if(in_state(InGamePhase::Running))` on the gameplay system |
 | Shader change did not apply | only file-backed assets hot reload; procedural material rebuild may need restart |
 | A camera-driven system acts on the wrong view, or its `single()` fails | a `Camera3d` query; filter `PlayerCamera` (the Golden Sphere's probe adds six cameras) |

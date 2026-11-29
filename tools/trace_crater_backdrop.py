@@ -16,7 +16,7 @@ to within TOLERANCE. Coordinates stay in the model's units (x, z).
 Needs the scan with its source texture (the workspace's
 models/landmarks/uhd/landmark-core.glb): the runtime copy's is KTX2, which PIL cannot read.
 
-    python3 tools/trace_crater_backdrop.py ~/Projects/agentic/RoadSide-Picnic/models/landmarks/uhd/landmark-core.glb \
+    python3 tools/trace_crater_backdrop.py ~/Projects/agentic/archive/RoadSide-Picnic/models/landmarks/uhd/landmark-core.glb \
         src/world/pillars/golden_crater_backdrop.rs
 """
 

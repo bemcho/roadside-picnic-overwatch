@@ -7,8 +7,8 @@ as KTX2 with a full mip chain (`ctt` presets from compress_glb_textures.py); the
 were encoded from stay in the assets workspace.
 
     python3 tools/prepare_asphalt_textures.py \
-        ~/Projects/agentic/RoadSide-Picnic/textures/asphalt/image_5b974df1.jpg \
-        assets/textures/terrain --sources ~/Projects/agentic/RoadSide-Picnic/textures/asphalt
+        ~/Projects/agentic/archive/RoadSide-Picnic/textures/asphalt/image_5b974df1.jpg \
+        assets/textures/terrain --sources ~/Projects/agentic/archive/RoadSide-Picnic/textures/asphalt
 
 Output maps. Tangent x runs along u (right) and y UP the texture, against the image rows
 (OpenGL), so a normal's green is +dh/drow. The crack's RG uses the same frame, so one

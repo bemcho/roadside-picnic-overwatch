@@ -11,8 +11,8 @@ primitive with one material, as the site's stand-in loader needs (assets::load_s
 A roughness map from the panes' blue tint lets the glass catch the sun. The geometry is unchanged.
 
   blender -b --factory-startup --python-exit-code 1 --python tools/prepare_institute_asset.py -- \\
-      ~/Projects/agentic/RoadSide-Picnic/models/landmarks/uhd/institute.glb \\
-      ~/Projects/agentic/RoadSide-Picnic/images/institute-b420a284/generated_image.png \\
+      ~/Projects/agentic/archive/RoadSide-Picnic/models/landmarks/uhd/institute.glb \\
+      ~/Projects/agentic/archive/RoadSide-Picnic/images/institute-b420a284/generated_image.png \\
       assets/models/landmarks/uhd/institute.glb
   npx @gltf-transform/cli simplify assets/models/landmarks/uhd/institute.glb /tmp/institute-low.glb \\
       --ratio 0.02 --error 0.002

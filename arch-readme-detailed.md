@@ -346,6 +346,10 @@ stateDiagram-v2
      unwanted or wanted farther away (`making_way`, `:642`), and failing that
      `try_stuck_room` (`:666`);
    - still no room: the scan is marked `waiting`.
+
+   `admit_scans` sends `ScanTraffic::Left` for each scan it drops and
+   `ScanTraffic::Loading` for each it admits (`streaming.rs`), for the
+   `--trace-frames` log.
 3. **Load** (`GpuScans::load`, `streaming.rs:78`) loads `assets::uhd(path)`
    with `RenderAssetUsages::RENDER_WORLD` on meshes and materials
    (`:146-149`). The main world keeps no CPU copy.
@@ -361,7 +365,7 @@ stateDiagram-v2
    `ready` once every mesh is in `RenderAssets<RenderMesh>` and every image in
    `RenderAssets<GpuImage>` (`settle`, `:64`). Next frame
    `note_resident_scans` (`First`) calls `mark_resident` (`streaming.rs:293,
-   137`) and logs `UHD scan X on the GPU`. The two worlds talk through
+   137`), logs `UHD scan X on the GPU` and sends `ScanTraffic::Landed`. The two worlds talk through
    `ScanResidency(Arc<Mutex<Residency>>)` (`residency.rs:36`).
 6. **Evict** (`unload`, `streaming.rs:89`) drops the strong handles, which
    frees the GPU copy; `drop_scan` (`gpu_scans.rs:487`) books the bytes in
@@ -1747,7 +1751,7 @@ stateDiagram-v2
 
 ### 7.8 Patrol and traffic
 
-- **UN patrol** (`vehicle/patrol.rs`) drives a fixed `track_loop` at 7 m/s,
+- **UN patrol** (`vehicle/patrol.rs`) drives a fixed loop (`on_loop`, closed-form arcs and straights) at 7 m/s,
   4 m/s on bends, ignoring traffic and pedestrians.
 - **Harmont traffic** (`vehicle/traffic.rs`): cars keep 2.5 m right of the road
   centre, round corners on 9 m Bezier arcs, and stop when something is
@@ -2243,6 +2247,7 @@ production (test-only `add_message` calls left out):
 | `GunSound` | `turrets/fire.rs:30-34` | Audio (`audio/mod.rs:42`) and turrets (`turrets.rs:82`) | `fire_turrets` | `play_gun_sounds` (`audio/guns.rs:85`) |
 | `TreeBreak` | `tree_fall.rs:46-52` | `WorldPlugin` (`world/mod.rs:131`) | `pick_tree_to_break` (`tree_fall.rs:54`), `knock_down_light_solids` (`crush.rs:73`) | `break_selected_trees` (`tree_fall.rs:104`) |
 | `ProgressSaved` | `save.rs:24-25` | `SavePlugin` (`save.rs:29`) | `save_progress` | `show_saved_notice` (`ui/mod.rs:466`) |
+| `ScanTraffic` | `gpu_scans/streaming.rs` | `GpuScansPlugin` | `admit_scans` (`Loading`, `Left`), `note_resident_scans` (`Landed`) | `trace_frame` (`frame_trace.rs`, only with `--trace-frames`) |
 | `AppExit` (Bevy) | | Bevy | `quit_on_q` (`main.rs:74-76`), GPU recovery (`gpu_scans/recovery.rs:66`) | `save_due` (`save.rs:190-194`) |
 
 ```mermaid
@@ -2264,6 +2269,9 @@ flowchart LR
     TB --> BT["break_selected_trees"]
     SP["save_progress"] --> PS(["ProgressSaved"])
     PS --> SN["show_saved_notice"]
+    AS["admit_scans"] --> ST(["ScanTraffic"])
+    NR["note_resident_scans"] --> ST
+    ST --> TF["trace_frame"]
     Q["quit_on_q"] --> AX(["AppExit"])
     AX --> SD["save_due"]
 ```
@@ -2276,7 +2284,9 @@ the write:
 - `TreeBreak` is written and read in one `PostUpdate` chain;
 - `move_mutants` writes `Respawn` in `PostUpdate`; `respawn_player` reads it in
   the next frame's `Update`;
-- `ProgressSaved` is written in `Last` and read in the next `PostUpdate`.
+- `ProgressSaved` is written in `Last` and read in the next `PostUpdate`;
+- `ScanTraffic` is written in `First` and `Last` and read by `trace_frame` in
+  `Last` after `admit_scans`, so each frame's row holds that frame's traffic.
 
 **Lopsided registration.** `CreatureSound` is registered only by the audio
 plugin, `Respawn` only by the player plugin, while other plugins write them. An
@@ -2321,7 +2331,7 @@ flowchart TD
     end
     subgraph LAST["Last"]
         L1["toggle_mute -> G: actions, engine, creatures, guns"]
-        L2["G: admit_scans -> prefill_scans"]
+        L2["G: admit_scans -> prefill_scans; trace_frame after admit_scans (--trace-frames only)"]
         L3["save_progress when due"]
     end
     subgraph RW["Render world"]
@@ -2358,7 +2368,13 @@ flowchart TD
   frame's position: harmless at the 15 m reach of its mirror. Its probe
   cameras are the only cameras in the Zone besides the player's, and run
   before the main view (orders -10 to -5).
-- **Render world.** Bevy's extraction copies the fog, shroud and scan state;
+- **Render world, a frame behind.** Native builds render pipelined: the
+  render world draws frame N on its own thread while the main world runs
+  frame N+1, and extract (the arrow above) waits for the render thread. A long
+  render frame, such as a UHD scan's upload in `allocate_and_free_meshes`,
+  therefore delays the next main frame, which is how it reaches `Time<Real>`
+  and the `--trace-frames` CSV (diagram: `arch-readme.md` "Frame lifecycle").
+  Bevy's extraction copies the fog, shroud and scan state;
   two project systems publish back to the main world through atomics or shared
   resources (the pipeline backlog for the curtain, the scan residency for
   `GpuScans`).
@@ -2367,7 +2383,7 @@ flowchart TD
 
 While paused only the G and ungated systems run: streaming, the shroud mask,
 the curtain, the HUD's FPS and position, `draw_order_route`, the UI's
-PostUpdate prompts, scan admission and the save. Nothing simulates, nothing is
+PostUpdate prompts, scan admission, the frame trace and the save. Nothing simulates, nothing is
 despawned, and `Time<Virtual>` is not paused: the ambience and sounds already
 playing continue, the engine pauses and creature voices are dropped.
 
@@ -2465,6 +2481,6 @@ so the next change in the area can fix it.
 | **Sphere layer** | `SPHERE_LAYER` (1): the render layer only the Golden Sphere is on, seen by the player's camera, not by the probe; its shadow twin is on `SPHERE_SHADOW_LAYER` (2), seen by the Sun alone |
 | **Stand-in** | A site's `low/` model, drawn everywhere the full scan is not; also the capsule or box the Golden Sphere's mirror traces for the stalker or a vehicle on modest GPUs |
 | **Tile** | A 128 m square of terrain, the unit of scenery and collider streaming |
-| **The workspace** | `~/Projects/agentic/RoadSide-Picnic`, the asset sources |
+| **The workspace** | `~/Projects/agentic/archive/RoadSide-Picnic`, the asset sources |
 | **The Zone** | Everything on the -X side of the Perimeter (`in_zone`) |
 

@@ -19,7 +19,7 @@ the source's UVs; Blender re-exports tangents for normal maps):
   T=<scratchpad>/traffic
 
   # sedan: the UHD scan (its nose points to -Z, so it is turned here)
-  $G weld ~/Projects/agentic/RoadSide-Picnic/models/vehicles/uhd/vehicle-sedan.glb $T/sedan_weld.glb
+  $G weld ~/Projects/agentic/archive/RoadSide-Picnic/models/vehicles/uhd/vehicle-sedan.glb $T/sedan_weld.glb
   $G simplify $T/sedan_weld.glb $T/sedan_simp.glb --ratio 0.01 --error 0.002
   $G resize $T/sedan_simp.glb $T/sedan_small.glb --width 1024 --height 1024
   blender -b --factory-startup --python-exit-code 1 --python tools/split_vehicle_wheels.py -- \
@@ -36,7 +36,7 @@ the source's UVs; Blender re-exports tangents for normal maps):
   # ambulance, fire truck and panel van: three vehicles fused in one Tripo scan,
   # first pulled apart by tools/extract_fused_vehicles.py. Nothing is simplified
   # or resized: every face and the native 4096 texture are kept.
-  SRC=~/Projects/agentic/RoadSide-Picnic/models/vehicles/uhd/vintage-emergency-vehicles.glb
+  SRC=~/Projects/agentic/archive/RoadSide-Picnic/models/vehicles/uhd/vintage-emergency-vehicles.glb
   for v in ambulance fire-truck panel-van; do
     blender -b --factory-startup --python-exit-code 1 --python tools/extract_fused_vehicles.py -- \
         $SRC $T/$v.glb --vehicle $v

@@ -262,6 +262,7 @@ src/
 ├── main.rs          # App entry point: default plugins + state setup
 ├── states.rs        # AppState + InGamePhase, state transitions, pause toggle
 ├── save.rs          # saved progress: survey, clock, stalker and car positions
+├── frame_trace.rs   # --trace-frames: one CSV row per frame (native only)
 ├── assets/          # asset path constants + startup preload handles
 ├── audio/           # synthesized ambience, effects, positional creature cues
 ├── player/          # stalker, animation, camera, orders/pathfinding, vehicle
@@ -297,13 +298,13 @@ artifact scenes within 8 m).
 ones included, is a string in the release binary). Unused tiers and pipeline
 sources (reference boards, hangar parts, the old stalker, the soldier's
 unrigged scans, the 4K artifact scans) are in
-`~/Projects/agentic/RoadSide-Picnic/archived/roadside-picnic-unused-assets-2026-11-22.zip`, with sha256 sums in its `MANIFEST.txt`, and in the Git LFS
+`~/Projects/agentic/archive/RoadSide-Picnic/archived/roadside-picnic-unused-assets-2026-11-22.zip`, with sha256 sums in its `MANIFEST.txt`, and in the Git LFS
 history. Restore them from the repo root before re-running a pipeline that
 needs them: `unzip -n <zip> 'assets/*' -d .`.
 
 ### Assets workspace
 
-`~/Projects/agentic/RoadSide-Picnic` is the **assets workspace**, or just **the
+`~/Projects/agentic/archive/RoadSide-Picnic` is the **assets workspace**, or just **the
 workspace**: whenever a request says "workspace", it means this folder. It holds
 the Tripo generations (task records in `models/tripo-out/`, their concept and
 preview images in `images/<name>-<id8>/`), every source model by category and
@@ -313,10 +314,13 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 
 ### Further reading
 
-- `arch-readme.md` — runtime graph, per-frame schedule, coupling pitfalls, and
-  step-by-step recipes ("How to add a static site model / hangar prop / artifact /
-  creature / terrain feature / shader / gameplay event"). Read the relevant recipe
-  before adding such content, and keep it in sync with architectural changes.
+- `arch-readme.md` — runtime graph, per-frame schedule and frame lifecycle,
+  coupling pitfalls, and recipes saying where each piece of new content goes and
+  why ("Where new things go", then "How to add a static site model / hangar prop /
+  artifact / creature / terrain feature / shader / gameplay event / bush or weed /
+  gun / character type / building / environment quantity / vehicle"). Read the
+  relevant recipe before adding such content, and keep it in sync with
+  architectural changes.
 - `arch-readme-detailed.md` — each subsystem's code paths end to end, with
   mermaid diagrams, constants and the why behind each design (cited to comments,
   tests and commits). Keep it in sync with the code paths it describes.
