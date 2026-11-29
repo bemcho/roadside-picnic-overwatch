@@ -1558,7 +1558,9 @@ the stalker stands still.
   The eight people (`models/borscht/medium/*.glb`, Tripo models rigged by
   `tools/rig_stalker.py --a-pose --tavern --drape`, 1.62-2.00 m at 1.84×;
   `--a-pose` fits their held-out arms from the front silhouette
-  (`tools/fit_held_out_arms.py`, each side on its own); `--drape`
+  (`tools/fit_held_out_arms.py`, each side on its own); long hair below
+  the neck (Guta's) gets a `hair` bone under the head that every clip keeps
+  hanging, so it falls over her back in Asleep; `--drape`
   hands aprons, coat tails and scarf ends below the hips to the thighs and,
   past the knees, the shins, so they lie on the lap when seated) follow `Beat`s on
   the reel's clock (`Reel::elapsed`): a place in the hall or in the street
