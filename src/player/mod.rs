@@ -140,6 +140,10 @@ impl Locomotion {
     }
 }
 
+/// The stalker died in the Zone: the death splash runs, then a [`Respawn`].
+#[derive(Message)]
+pub struct Died;
+
 /// Sends the stalker back to base, as after dying in the Zone.
 #[derive(Message)]
 pub struct Respawn;
@@ -156,6 +160,7 @@ type PlayerEntities<'w, 's> =
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Respawn>()
+            .add_message::<Died>()
             .add_plugins(route::RoutePlugin)
             .add_systems(Startup, load_stalker_animations)
             .add_systems(
@@ -208,6 +213,8 @@ impl Plugin for PlayerPlugin {
             )
             .add_systems(OnEnter(InGamePhase::Paused), pause_stalker_animation)
             .add_systems(OnExit(InGamePhase::Paused), resume_stalker_animation)
+            .add_systems(OnEnter(InGamePhase::Dead), pause_stalker_animation)
+            .add_systems(OnExit(InGamePhase::Dead), resume_stalker_animation)
             .add_systems(Update, grab_cursor_while_orbiting);
     }
 }
@@ -218,7 +225,7 @@ const SPAWN_YAW: f32 = PI;
 
 /// Where the stalker stands at the start of a run and after respawning:
 /// inside the base, facing out (model +Z) and away from the camera.
-fn spawn_transform(terrain: &Terrain) -> Transform {
+pub(crate) fn spawn_transform(terrain: &Terrain) -> Transform {
     let spawn = Vec3::new(SPAWN.0, terrain.mesh_height_at(Vec2::from(SPAWN)), SPAWN.1);
     Transform::from_translation(spawn)
 }

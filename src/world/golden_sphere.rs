@@ -161,7 +161,8 @@ impl Plugin for GoldenSpherePlugin {
         )
         .add_systems(
             Update,
-            hold_ferrofluid.run_if(in_state(InGamePhase::Paused)),
+            hold_ferrofluid
+                .run_if(in_state(InGamePhase::Paused).or_else(in_state(InGamePhase::Dead))),
         );
     }
 }

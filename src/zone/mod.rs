@@ -5,7 +5,7 @@
 
 use bevy::prelude::*;
 
-use crate::player::{Player, Respawn};
+use crate::player::{Died, Player};
 use crate::states::{AppState, InGamePhase};
 use crate::world::{Collider, Pillar, Terrain};
 
@@ -112,7 +112,7 @@ fn spawn_zone_objects(
 /// Touching an anomaly kills the stalker, who wakes up back at base.
 fn trigger_anomalies(
     mut run: ResMut<ZoneRun>,
-    mut respawns: MessageWriter<Respawn>,
+    mut deaths: MessageWriter<Died>,
     players: Query<&Transform, With<Player>>,
     anomalies: Query<&GlobalTransform, With<Anomaly>>,
 ) {
@@ -126,7 +126,7 @@ fn trigger_anomalies(
     });
     if touched {
         run.anomalies_triggered += 1;
-        respawns.write(Respawn);
+        deaths.write(Died);
     }
 }
 
@@ -151,7 +151,7 @@ mod tests {
     fn touching_an_anomaly_sends_the_stalker_back_to_base() {
         let mut app = App::new();
         app.init_resource::<ZoneRun>()
-            .add_message::<Respawn>()
+            .add_message::<Died>()
             .add_systems(Update, trigger_anomalies);
         let anomaly = GlobalTransform::from_xyz(0.0, 0.6, 0.0);
         app.world_mut().spawn((Anomaly, anomaly));
@@ -169,7 +169,7 @@ mod tests {
             .x = 0.75;
         app.update();
         assert_eq!(app.world().resource::<ZoneRun>().anomalies_triggered, 1);
-        let respawns = app.world().resource::<Messages<Respawn>>();
-        assert_eq!(respawns.len(), 1);
+        let deaths = app.world().resource::<Messages<Died>>();
+        assert_eq!(deaths.len(), 1);
     }
 }

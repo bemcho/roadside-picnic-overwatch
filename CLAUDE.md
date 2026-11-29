@@ -105,6 +105,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
 | RAM and GPU (UHD scans from RAM, GPU scan budget, `--vram`, `GpuTier` and `--gpu-tier`, CPU light clustering) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/mod.rs` |
 | Entering the Zone (curtain) | `ui/curtain.rs` |
+| Death splash (gray-out, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
 
 Rules that hold everywhere:
 
@@ -218,7 +219,8 @@ This project follows idiomatic Bevy ECS. Read these before adding code:
 - **Group systems into plugins** via `Plugin` impls (`WorldPlugin`, `ZonePlugin`, `PlayerPlugin`, etc.).
   Each plugin owns its related components, resources, and systems.
 - **States:** use Bevy `States` for top-level flow (`AppState::Loading` → `AppState::InGame`)
-  and `SubStates` for gameplay overlays (`InGamePhase::Running`/`Paused`, toggled with Esc).
+  and `SubStates` for gameplay overlays (`InGamePhase::Running`/`Paused`, toggled with Esc; `Dead` while
+  the death splash runs).
   Never use boolean resources for state. Pausing must never despawn the Zone.
 - **Spawn objects in `OnEnter` schedules** rather than `Startup`, and despawn them in `OnExit`.
   `Startup` only loads handles (`preload_game_assets`, the plugins' `preload_*`/`load_*`
@@ -232,7 +234,7 @@ This project follows idiomatic Bevy ECS. Read these before adding code:
 - **Queries:** keep systems lean and precise — filter with `With`/`Without`, use `Query` data access
   over `Commands` mutations when possible.
 - **Messages** for one-shot communication (Bevy 0.20: `#[derive(Message)]`, `add_message`,
-  `MessageWriter`/`MessageReader`; e.g. `Respawn`, `CreatureSound`, `TreeBreak`). Avoid
+  `MessageWriter`/`MessageReader`; e.g. `Died`, `Respawn`, `CreatureSound`, `TreeBreak`). Avoid
   sending messages via resources. Scene-ready hooks are `On<WorldInstanceReady>` observers.
 - **Assets:** runtime paths are constants in `src/assets/mod.rs`, loaded via `AssetServer`;
   startup handles are held in `PreloadedAssets`. `load_single_primitive` takes exactly mesh 0,
@@ -265,7 +267,7 @@ src/
 ├── world/           # terrain, water, roads, scenery, base, sites, wildlife, weather, fog
 │   └── pillars/     # generated collision and relief data (tools/trim_tree_base.py,
 │                    #   tools/sample_landmark_ground.py) — regenerate, don't hand-edit
-└── ui/              # splash, curtain, HUD, tooltips; ui/text.rs holds display strings
+└── ui/              # splash, curtain, death splash, HUD, tooltips; ui/text.rs holds display strings
 ```
 
 The world is rebuilt deterministically from fixed seeds and placements; there is

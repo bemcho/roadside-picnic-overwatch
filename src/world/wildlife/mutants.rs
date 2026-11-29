@@ -2,7 +2,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 
-use crate::player::{Player, Respawn, vehicle::Driving};
+use crate::player::{Died, Player, vehicle::Driving};
 use crate::world::{
     Body, Collider,
     cordon::{PERIMETER_GATE, PERIMETER_X, in_zone, inside_yard, near_wall_or_checkpoint},
@@ -362,7 +362,7 @@ pub(in crate::world) fn move_mutants(
     player: Query<(&Transform, Option<&Driving>), With<Player>>,
     mut mutants: Mutants,
     colliders: Query<(&Collider, &GlobalTransform)>,
-    (mut respawns, mut sounds): (MessageWriter<Respawn>, MessageWriter<CreatureSound>),
+    (mut deaths, mut sounds): (MessageWriter<Died>, MessageWriter<CreatureSound>),
 ) {
     let dt = time.delta_secs().min(0.050);
     let Ok((player, driving)) = player.single() else {
@@ -460,7 +460,7 @@ pub(in crate::world) fn move_mutants(
         }
     }
     if caught {
-        respawns.write(Respawn);
+        deaths.write(Died);
     }
 }
 
@@ -649,7 +649,7 @@ mod tests {
             let mut app = App::new();
             app.insert_resource(Time::<()>::default())
                 .insert_resource(terrain.clone())
-                .add_message::<Respawn>()
+                .add_message::<Died>()
                 .add_message::<CreatureSound>()
                 .add_systems(Update, move_mutants);
             let player = app
@@ -693,7 +693,7 @@ mod tests {
             self.hits += self
                 .app
                 .world_mut()
-                .resource_mut::<Messages<Respawn>>()
+                .resource_mut::<Messages<Died>>()
                 .drain()
                 .count();
             let pose = self.app.world().get::<Transform>(self.mutant).unwrap();

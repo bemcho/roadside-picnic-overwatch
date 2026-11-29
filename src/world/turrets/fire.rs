@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 
-use crate::player::Respawn;
+use crate::player::Died;
 
 use super::super::terrain::lattice_hash;
 use super::super::wildlife::Downed;
@@ -175,7 +175,7 @@ pub(super) fn fire_turrets(
     mut commands: Commands,
     mut turrets: Query<&mut Turret>,
     mut tracers: Query<(&mut Tracer, &mut Transform, &mut Visibility)>,
-    (mut respawns, mut sounds): (MessageWriter<Respawn>, MessageWriter<GunSound>),
+    (mut deaths, mut sounds): (MessageWriter<Died>, MessageWriter<GunSound>),
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -204,7 +204,7 @@ pub(super) fn fire_turrets(
         }
         match volley.hit {
             Some(target) if target.stalker => {
-                respawns.write(Respawn);
+                deaths.write(Died);
             }
             Some(target) => {
                 let side = fall_side(&target, muzzle);

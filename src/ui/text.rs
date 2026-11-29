@@ -8,6 +8,9 @@ pub const SPLASH_LOADING: &str = "Loading the Zone...";
 pub const SPLASH_READY: &str = "Press any key to continue";
 pub const SPLASH_FAILED: &str = "Could not load the Zone. Close the game and try again.";
 pub const ENTERING_ZONE: &str = "Entering the Zone...";
+/// The death splash.
+pub const DEATH_TITLE: &str = "THE ZONE TOOK YOU";
+pub const DEATH_LINE: &str = "You wake at the hangar, alive and empty-handed.";
 
 /// Title shown in the HUD corner.
 pub const HUD_TITLE: &str = "THE ZONE";

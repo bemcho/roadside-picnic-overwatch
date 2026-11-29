@@ -4,6 +4,7 @@
 //! never hardcode display strings in systems.
 
 mod curtain;
+mod death;
 mod locator;
 mod map;
 mod splash;
@@ -120,6 +121,10 @@ impl Plugin for UiPlugin {
             )
                 .run_if(in_state(AppState::InGame)),
         )
+        .add_systems(Update, death::die.run_if(in_state(InGamePhase::Running)))
+        .add_systems(OnEnter(InGamePhase::Dead), death::spawn_death_splash)
+        .add_systems(Update, death::mourn.run_if(in_state(InGamePhase::Dead)))
+        .add_systems(OnExit(InGamePhase::Dead), death::restore_colour)
         .add_systems(OnEnter(InGamePhase::Paused), spawn_pause_menu)
         .add_systems(OnExit(InGamePhase::Paused), despawn_pause_menu);
     }
