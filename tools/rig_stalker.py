@@ -120,6 +120,11 @@ Blender coords: Z up, model front faces -Y, character's left is +X (glTF: front 
                   coat tails, a scarf end, a strap) to the thighs, and below the knees to
                   the shins, so it lies on the lap and falls over the knees when seated
                   instead of hanging through the seat. For seated people; not with --coat.
+
+A rebuild is reproducible in skeleton, skin weights, positions and clips, but not byte for
+byte: Blender's glTF round trip reorders a few tiny triangles and their normals and tangents
+from run to run. Check what a change moved with agentic-tooling's media/glb-diff, e.g.
+  glb_diff.py old.glb new.glb --ignore NORMAL,TANGENT,indices
 """
 import argparse
 import json
@@ -746,7 +751,7 @@ def idle(t):
     b = math.sin(TAU * t)
     return {
         'chest': rot(x=-1.5 * b),
-        'head': rot(x=1.0 * b, z=2.0 * math.sin(TAU * t * 0.5 + 1)),
+        'head': rot(x=1.0 * b, z=2.0 * math.sin(TAU * t + 1)),
         'upper_arm.L': rot(x=1.5 * b),
         'upper_arm.R': rot(x=1.5 * b),
         'forearm.L': rot(x=-8), 'forearm.R': rot(x=-8),
