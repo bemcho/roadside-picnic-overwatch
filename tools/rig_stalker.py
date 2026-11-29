@@ -72,9 +72,8 @@ mesh skinned as-is:
 
 The Borscht's people for the cut scenes (the Tripo workspace's tripo-out/borscht-<name>-<id>/
 model.glb: glTF +X front, A-pose with the arms out at 0-60 degrees, ~5k triangles, one native
-4096 px texture, no normal map). The slice fit cannot read arms held out at an angle, so their
-joints are given (tools/rig_joints/borscht-<name>.json, read off front renders) and the clips
-hang the arms. --height is the in-game height over the game's 1.84 scale: Ernest 1.75 m,
+4096 px texture, no normal map). --a-pose fits their arms from the front silhouette and the
+clips hang them. --height is the in-game height over the game's 1.84 scale: Ernest 1.75 m,
 Noonan 1.62, Red and the stalker 1.80, Gutalin 2.00, Creon 1.72, Guta 1.68, the waitress 1.65:
   S=~/Projects/agentic/archive/RoadSide-Picnic/models/tripo-out
   for p in ernest:3a88506d:0.951087 noonan:e1969b24:0.880435 red:94a086df:0.977325 \
@@ -83,7 +82,7 @@ Noonan 1.62, Red and the stalker 1.80, Gutalin 2.00, Creon 1.72, Guta 1.68, the 
     IFS=: read n id h <<< "$p"
     blender -b --factory-startup --python-exit-code 1 --python tools/rig_stalker.py -- \
         $S/borscht-$n-$id/model.glb assets/models/borscht/medium/$n.glb --yaw-degrees -90 \
-        --height $h --joints tools/rig_joints/borscht-$n.json --hang-arms --tavern --drape --image-format AUTO
+        --height $h --a-pose --tavern --drape --image-format AUTO
   done
   python3 tools/compress_glb_textures.py assets/models/borscht/medium/*.glb
 
@@ -116,6 +115,11 @@ Blender coords: Z up, model front faces -Y, character's left is +X (glTF: front 
                   the 1.84 scale. The hips' drop, the thighs, the slump onto the table and the
                   lean onto the bar are fitted to each rig. The twelve clips then sort as Asleep
                   0 ... Wipe 11, so the game must look them up by name, not index.
+  --a-pose        the bind pose holds the arms out at an angle (Tripo's A-pose, up to a
+                  T-pose): fit their joints from the front silhouette
+                  (tools/fit_held_out_arms.py, each side on its own) instead of reading
+                  them by hand into --joints, and hang them in the clips (--hang-arms).
+                  A side --joints gives overrides the fit.
   --drape         move the body's hold on whatever hangs below the hip joints (an apron,
                   coat tails, a scarf end, a strap) to the thighs, and below the knees to
                   the shins, so it lies on the lap and falls over the knees when seated
@@ -130,10 +134,14 @@ import argparse
 import json
 import math
 import sys
+from pathlib import Path
 
 import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fit_held_out_arms  # noqa: E402
 
 
 def parse_args():
@@ -154,7 +162,11 @@ def parse_args():
     p.add_argument('--hang-arms', action='store_true')
     p.add_argument('--tavern', action='store_true')
     p.add_argument('--drape', action='store_true')
+    p.add_argument('--a-pose', action='store_true')
     args = p.parse_args(sys.argv[sys.argv.index('--') + 1:])
+    if args.a_pose and (args.t_pose or args.armature):
+        p.error('--a-pose fits arms held out at an angle on an unrigged scan')
+    args.hang_arms = args.hang_arms or args.a_pose
     if args.armature and (args.joints or args.hang_arms or args.center):
         p.error('--armature keeps the source\'s own joints')
     if args.hang_arms and args.t_pose:
@@ -175,6 +187,13 @@ FPS = 30
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
 sc.render.fps = FPS
+
+
+def triangles(obj):
+    obj.data.calc_loop_triangles()
+    tris = np.empty(len(obj.data.loop_triangles) * 3, dtype=np.int64)
+    obj.data.loop_triangles.foreach_get('vertices', tris)
+    return tris.reshape(-1, 3)
 
 
 def vertex_array(obj):
@@ -256,6 +275,10 @@ def fit_rig():
 
 
     given = json.load(open(A.joints)) if A.joints else {}
+    if A.a_pose:
+        given = {**fit_held_out_arms.fit_arms(V, triangles(mesh)), **given}  # --joints sides win
+        print('A-POSE ARMS', json.dumps({side: {k: [round(c, 3) for c in p] for k, p in arm.items()}
+                                         for side, arm in given.items()}))
     if A.t_pose:
         shoulder, elbow = arm_joint(0.175), arm_joint(0.31)
         wrist, hand_end = arm_joint(0.40), arm_joint(0.44)

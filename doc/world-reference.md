@@ -1556,7 +1556,9 @@ the stalker stands still.
   `update_ground_fog` and `update_distance_fog` skip an `Indoors` camera; a
   view that lost its `DistanceFog` mid-scene failed pipeline validation).
   The eight people (`models/borscht/medium/*.glb`, Tripo models rigged by
-  `tools/rig_stalker.py --tavern --drape`, 1.62-2.00 m at 1.84×; `--drape`
+  `tools/rig_stalker.py --a-pose --tavern --drape`, 1.62-2.00 m at 1.84×;
+  `--a-pose` fits their held-out arms from the front silhouette
+  (`tools/fit_held_out_arms.py`, each side on its own); `--drape`
   hands aprons, coat tails and scarf ends below the hips to the thighs and,
   past the knees, the shins, so they lie on the lap when seated) follow `Beat`s on
   the reel's clock (`Reel::elapsed`): a place in the hall or in the street

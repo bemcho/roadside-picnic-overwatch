@@ -91,15 +91,6 @@ suggested fix.
   `~/Projects/agentic/roadside-picnic-overwatch/specs/2026-11-29-world-dump-example.md`:
   read-only, nothing in the game reads it back.
 
-## `rig_stalker.py` cannot fit arms held out in an A-pose
-
-- **What:** the joint fit reads hanging arms or a T-pose only; arms held out at an
-  angle need joints read by hand into `tools/rig_joints/*.json`.
-- **Where:** `tools/rig_stalker.py`; the hand-read files `tools/rig_joints/borscht-*.json`.
-- **Found:** 2026-11-29, Borscht rigging (all eight Tripo people are A-pose).
-- **Fix:** fit the arm along its own direction (principal axis of the arm's
-  vertices) so the joint files become unnecessary.
-
 ## Long hair rides the head bone stiffly in bowed poses
 
 - **What:** long hair is held by the head bone alone, so when the head bows (the
