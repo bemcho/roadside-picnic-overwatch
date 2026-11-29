@@ -334,7 +334,7 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 - `doc/world-reference.md` — every system's behaviour, numbers and asset
   pipelines (indexed under World reference above).
 - `README.md` — per-OS system dependencies (ALSA etc.) and troubleshooting.
-- `doc/` — lore, map layout and landmark references (`harmont_zone_landmarks.csv`,
+- `doc/` — the README's showcase video and GIF (`media/`), lore, map layout and landmark references (`harmont_zone_landmarks.csv`,
   `Roadside_map.jpg`) and `to-do.txt`.
 - `todo-issues.md` — the work queue of defects in this repo's tooling (`tools/`,
   pipeline, build and playtest setup). Record any you find there, read it before

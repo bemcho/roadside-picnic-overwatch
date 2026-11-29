@@ -1,5 +1,12 @@
 # Roadside-Picnic
 
+[![The Golden Sphere over its ferrofluid pool](doc/media/roadside-picnic-sphere.gif)](doc/media/roadside-picnic-showcase.webm)
+
+**[Watch the 2:20 showcase (WebM)](doc/media/roadside-picnic-showcase.webm)**: the
+hangar, the galosh's departure, the Garage at dusk, New Harmont from the
+plaza to the whole map, a flight over the Perimeter and the Zone, and the
+Golden Sphere at the bottom of the quarry.
+
 Roadside-Picnic is a 3D sci-fi survival/exploration prototype built with Rust
 and Bevy 0.20. Inspired by the atmosphere of the Strugatsky brothers' *Roadside
 Picnic*, it drops a stalker into a dangerous Zone of anomalies, artifacts,
