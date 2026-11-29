@@ -1542,8 +1542,8 @@ the stalker stands still.
   the Borscht's ground on render layer 3 (`SET_LAYER`, put on every
   descendant by `HierarchyPropagatePlugin::<RenderLayers>`), struck on the
   reel's end or skip: the hall scan (`models/borscht/uhd/hall.glb`, 300,879
-  triangles, native 8K texture, 97 MB on the GPU, streamed through
-  `GpuScans` behind the cards), an unlit black 40 m box past its open sides,
+  triangles, native 8K texture, 97 MB on the GPU, prefilled into spare
+  room on the flight home and wanted through `GpuScans` behind the cards), an unlit black 40 m box past its open sides,
   six bare bulbs (1800 lm, warm; one casts shadows: every shadowed point
   light adds six views with buffers sized to the whole world's meshes, and
   six of them ran a 6 GB card out of memory), four window spots (9000 lm,
