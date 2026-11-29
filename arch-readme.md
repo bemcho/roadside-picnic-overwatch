@@ -1433,7 +1433,7 @@ Characters are rigged GLBs that share one clip set. Pick the case first:
 
 | What | Where | Why |
 |---|---|---|
-| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, `--armature`, `--weights-from`), then `compress_glb_textures.py` | every rig gets the same five clips, sorted by name: Crawl 0, Idle 1, Jump 2, Run 3, Walk 4 |
+| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, `--armature`, `--weights-from`), then `compress_glb_textures.py` | every rig gets the same five clips, sorted by name: Crawl 0, Idle 1, Jump 2, Run 3, Walk 4; `--tavern` (the Borscht's people) adds Asleep, Lean, Pour, Sit, SitDrink, SitTalk and Wipe, which shifts every index, so those rigs are looked up by name |
 | Clip contract | `CLIPS` in `src/player/animation.rs`; `IDLE_CLIP`/`WALK_CLIP` in `guards.rs` and `townsfolk.rs` | indices, not names, pick the clips: a rig with other clips breaks them |
 | NPC model paths | `GUARDS` or `TOWNSFOLK`/`TOWNSFOLK_FAR` in `src/assets/mod.rs` (the far tier shares the near clips) | preload and the far swap iterate these tables |
 | NPC role or post | `Role` and `WALKERS` in `townsfolk.rs`, or the posts and sentries in `guards.rs` | one table per population keeps placement deterministic |

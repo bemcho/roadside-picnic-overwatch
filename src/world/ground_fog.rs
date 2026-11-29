@@ -19,6 +19,7 @@ use bevy::prelude::*;
 
 use crate::player::PlayerCamera;
 
+use super::indoors::Indoors;
 use super::terrain::{BASE, Terrain};
 use super::terrain_material::{TerrainMaterial, update_terrain_fog_settings};
 use super::weather::{self, Weather, Wind, WorldClock};
@@ -96,6 +97,16 @@ pub(crate) fn camera_fog() -> GroundFog {
     }
 }
 
+/// Clears a camera's ground fog and clouds, for an interior set: no extinction
+/// in the low layer, Harmont's or the clouds'.
+pub(super) fn clear_ground_fog(fog: &mut GroundFog) {
+    fog.shape.z = 0.0;
+    fog.shape.w = 0.0;
+    fog.harmont.z = 0.0;
+    fog.harmont.w = 0.0;
+    fog.clouds = Vec4::ZERO;
+}
+
 pub(crate) fn camera_distance_fog() -> DistanceFog {
     DistanceFog {
         color: Color::linear_rgb(0.72, 0.80, 0.76),
@@ -113,7 +124,10 @@ pub(super) fn update_ground_fog(
     (weather, wind): (Res<Weather>, Res<Wind>),
     terrain: Res<Terrain>,
     focus: Query<&Transform, With<ViewFocus>>,
-    mut cameras: Query<(&mut GroundFog, &Transform, &Exposure), Without<ViewFocus>>,
+    mut cameras: Query<
+        (&mut GroundFog, &Transform, &Exposure),
+        (Without<ViewFocus>, Without<Indoors>),
+    >,
 ) {
     let Ok(focus) = focus.single() else {
         return;
@@ -162,7 +176,7 @@ pub(super) fn update_distance_fog(
     focus: Query<&Transform, With<ViewFocus>>,
     terrain: Res<Terrain>,
     weather: Res<Weather>,
-    mut cameras: Query<(&mut DistanceFog, &Transform), With<PlayerCamera>>,
+    mut cameras: Query<(&mut DistanceFog, &Transform), (With<PlayerCamera>, Without<Indoors>)>,
 ) {
     let Ok(focus) = focus.single() else {
         return;

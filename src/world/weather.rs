@@ -13,6 +13,7 @@ use bevy::prelude::*;
 
 use crate::player::PlayerCamera;
 
+use super::indoors::Indoors;
 use super::terrain::{lattice_hash, lerp, smoothstep};
 use super::{Moon, Sun};
 
@@ -373,7 +374,7 @@ pub(super) fn light_the_sky(
     weather: Res<Weather>,
     mut suns: SkyLight<Sun, Moon>,
     mut moons: SkyLight<Moon, Sun>,
-    mut cameras: Query<(&mut Exposure, &mut DistanceFog), With<PlayerCamera>>,
+    mut cameras: Query<(&mut Exposure, &mut DistanceFog), (With<PlayerCamera>, Without<Indoors>)>,
 ) {
     let hour = clock.hour();
     let sun = sun_direction(hour);

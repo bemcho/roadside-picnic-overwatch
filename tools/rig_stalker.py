@@ -1,4 +1,5 @@
-"""Auto-rig a Tripo stalker and bake the Crawl/Idle/Jump/Run/Walk clips into a GLB.
+"""Auto-rig a Tripo stalker and bake the Crawl/Idle/Jump/Run/Walk clips into a GLB
+(with --tavern, also seven sitting and bar clips).
 
 The unrigged sources below (soldier/uhd/soldier.glb, soldier/medium, stalker/*) are
 not in assets/ any more; restore them from the asset archive first (CLAUDE.md, Asset
@@ -69,6 +70,23 @@ mesh skinned as-is:
   python3 tools/compress_glb_textures.py assets/models/stalker/uhd/stalker_rigged.glb
 (the compression step must run last; Blender cannot read the KTX2 output)
 
+The Borscht's people for the cut scenes (the Tripo workspace's tripo-out/borscht-<name>-<id>/
+model.glb: glTF +X front, A-pose with the arms out at 0-60 degrees, ~5k triangles, one native
+4096 px texture, no normal map). The slice fit cannot read arms held out at an angle, so their
+joints are given (tools/rig_joints/borscht-<name>.json, read off front renders) and the clips
+hang the arms. --height is the in-game height over the game's 1.84 scale: Ernest 1.75 m,
+Noonan 1.62, Red and the stalker 1.80, Gutalin 2.00, Creon 1.72, Guta 1.68, the waitress 1.65:
+  S=~/Projects/agentic/archive/RoadSide-Picnic/models/tripo-out
+  for p in ernest:3a88506d:0.951087 noonan:e1969b24:0.880435 red:94a086df:0.977325 \
+           gutalin:34ee649a:1.086957 creon:c1390ec3:0.934783 guta:124850ed:0.913043 \
+           stalker:3777aebf:0.977325 waitress:51badca0:0.896739; do
+    IFS=: read n id h <<< "$p"
+    blender -b --factory-startup --python-exit-code 1 --python tools/rig_stalker.py -- \
+        $S/borscht-$n-$id/model.glb assets/models/borscht/medium/$n.glb --yaw-degrees -90 \
+        --height $h --joints tools/rig_joints/borscht-$n.json --hang-arms --tavern --image-format AUTO
+  done
+  python3 tools/compress_glb_textures.py assets/models/borscht/medium/*.glb
+
 Blender coords: Z up, model front faces -Y, character's left is +X (glTF: front +Z).
   --yaw-degrees   rotate the import about Z into that convention before fitting joints.
   --height        ground the feet at z=0 and scale uniformly to this height (m).
@@ -93,6 +111,11 @@ Blender coords: Z up, model front faces -Y, character's left is +X (glTF: front 
                   pose the slice fit cannot read; a side left out is fitted and mirrored.
   --hang-arms     the bind pose's arms are bent (a gesture): the clips turn every arm bone
                   to hang straight down, as --t-pose does for outstretched arms.
+  --tavern        also bake Sit, SitTalk, SitDrink and Asleep (on a 0.43 m seat, at a 0.91 m
+                  table) and Wipe, Pour and Lean (standing at a 0.94 m bar), in game meters at
+                  the 1.84 scale. The hips' drop, the thighs, the slump onto the table and the
+                  lean onto the bar are fitted to each rig. The twelve clips then sort as Asleep
+                  0 ... Wipe 11, so the game must look them up by name, not index.
 """
 import argparse
 import json
@@ -120,6 +143,7 @@ def parse_args():
     p.add_argument('--center', action='store_true')
     p.add_argument('--joints')
     p.add_argument('--hang-arms', action='store_true')
+    p.add_argument('--tavern', action='store_true')
     args = p.parse_args(sys.argv[sys.argv.index('--') + 1:])
     if args.armature and (args.joints or args.hang_arms or args.center):
         p.error('--armature keeps the source\'s own joints')
@@ -219,9 +243,12 @@ def fit_rig():
         return Vector((xk, y[m].mean(), z[m].mean()))
 
 
+    given = json.load(open(A.joints)) if A.joints else {}
     if A.t_pose:
         shoulder, elbow = arm_joint(0.175), arm_joint(0.31)
         wrist, hand_end = arm_joint(0.40), arm_joint(0.44)
+    elif {'L', 'R'} <= given.keys():
+        shoulder = elbow = wrist = hand_end = None  # both arms given: nothing to fit
     else:
         # Limb joints: fitted from slices of the mesh on the character's left (+X).
         shoulder = at(center(0.74, 0.78, 0.10, 0.20), 0.775)
@@ -242,7 +269,10 @@ def fit_rig():
         knee, hip = along(0.28), along(0.50)
     else:
         hip = at(center(0.40, 0.44, 0.01, 0.15), 0.50)
-        knee = at(center(0.26, 0.30, 0.0, 0.15), 0.28)
+        try:
+            knee = at(center(0.26, 0.30, 0.0, 0.15), 0.28)
+        except ValueError:  # a low-poly scan may have no vertex at knee height: a straight leg
+            knee = hip + (ankle - hip) * (0.22 / 0.415)
     low = (V[:, 2] < 0.05 * H) & (V[:, 0] > 0)
     toe = Vector((ankle.x, V[low, 1].min(), 0.015 * H))
     print('JOINTS', dict(shoulder=shoulder, elbow=elbow, wrist=wrist, hip=hip, knee=knee, ankle=ankle, toe=toe))
@@ -271,7 +301,6 @@ def fit_rig():
     bone('chest', spine(0.68), spine(0.79), 'spine', True)
     bone('neck', spine(0.79), spine(0.84), 'chest', True)
     bone('head', spine(0.84), spine(0.99), 'neck', True)
-    given = json.load(open(A.joints)) if A.joints else {}
 
     def arm(side, m):
         """The arm's joints: as --joints gives them (fractions of the height), or the
@@ -720,6 +749,159 @@ def crawl(t):
 
 
 key('Crawl', 40, crawl)
+
+# --- Tavern clips (--tavern) ---------------------------------------------------
+# The game scales people by 1.84 (MODEL_SCALE in src/story/crew.rs) and stands their root
+# on the floor, so the Borscht's furniture heights (m) become model units through it.
+GAME_SCALE = 1.84
+SEAT, TABLE, BAR = (m / GAME_SCALE for m in (0.43, 0.91, 0.94))
+HIP_ABOVE_SEAT = 0.09 / GAME_SCALE  # the hip joint sits this far above the seat
+ELBOW_ABOVE = 0.04 / GAME_SCALE     # a forearm lying on a top: its bone runs this far above it
+
+
+def smooth(e0, e1, x):
+    k = min(1.0, max(0.0, (x - e0) / (e1 - e0)))
+    return k * k * (3 - 2 * k)
+
+
+def seat_fit():
+    """The hips' lift onto SEAT, and how far the thighs swing forward (degrees) to keep
+    each knee at its standing height: the shins then hang as they stand and the feet stay
+    on the floor. A long shin raises the knee above the hip, a short one drops it."""
+    thigh, shin = bones[bone_name('thigh.L')], bones[bone_name('shin.L')]
+    hip_z = SEAT + HIP_ABOVE_SEAT
+    pitch = math.asin(max(-0.6, min(0.6, (shin.head_local.z - hip_z) / thigh.length)))
+    d = thigh.tail_local - thigh.head_local
+    slant = math.atan2(-d.y, -d.z)  # the standing thigh's own lean forward
+    return hip_z - thigh.head_local.z, math.degrees(math.pi / 2 + pitch - slant)
+
+
+def breathing(t):
+    """Standing still: the chest rises and falls, the head with it."""
+    b = math.sin(TAU * t)
+    return {'chest': rot(x=-1.5 * b), 'head': rot(x=1.0 * b), '_lift': -0.002 * (1 + b)}
+
+
+def shoulder_rise(tilts):
+    """Height of the shoulder joint above the hips' head with the hips, spine and chest
+    tipped forward by these angles (degrees, each on top of its parent's)."""
+    z = [bones[bone_name(n)].head_local.z for n in ('hips', 'spine', 'chest', 'upper_arm.L')]
+    rise, tilt = 0.0, 0.0
+    for z0, z1, t in zip(z, z[1:], tilts):
+        tilt += t
+        rise += (z1 - z0) * math.cos(math.radians(tilt))
+    return rise
+
+
+def slump_fit():
+    """How far below level (degrees) the upper arms reach from the slumped shoulders
+    (spine 8, chest 10 degrees forward) to lay the forearms on the table."""
+    hips_z = bones[bone_name('hips')].head_local.z + SIT_LIFT
+    drop = hips_z + shoulder_rise((0, 8, 10)) - (TABLE + ELBOW_ABOVE)
+    return math.degrees(math.asin(max(-1.0, min(1.0, drop / bones[bone_name('upper_arm.L')].length))))
+
+
+# Shares of the lean at the hips, spine and chest. The hips take little: whatever hangs
+# below them (an apron, coat tails, a scarf end) swings back between the legs as they tip.
+LEAN_SHARES = (0.2, 0.4, 0.4)
+
+
+def lean_fit():
+    """The forward lean (degrees) that brings the elbows, under upright upper arms,
+    down onto the bar."""
+    hips_z = bones[bone_name('hips')].head_local.z
+    upper = bones[bone_name('upper_arm.L')].length
+    tilts = lambda a: [a * k for k in LEAN_SHARES]
+    return next((a for a in range(90) if hips_z + shoulder_rise(tilts(a)) - upper <= BAR + ELBOW_ABOVE), 89)
+
+
+def seated(t):
+    """On the seat, thighs forward, shins down, hands on the thighs, breathing slowly."""
+    b = math.sin(TAU * t)
+    q = {'_lift': SIT_LIFT, 'chest': rot(x=-1.2 * b), 'head': rot(x=0.8 * b)}
+    for side, m in (('L', 1), ('R', -1)):
+        q[f'thigh.{side}'] = rot(x=-SIT_SWING)
+        q[f'shin.{side}'] = rot(x=SIT_SWING)
+        q[f'upper_arm.{side}'] = rot(x=-15 + 1.5 * b, y=6 * m)
+        q[f'forearm.{side}'] = rot(x=-40)
+    return q
+
+
+def sit_talk(t):
+    """Seated, the right forearm up and gesturing, the head nodding along."""
+    p = TAU * t
+    return {**seated(t),
+            'upper_arm.R': rot(x=-30 + 6 * math.sin(p), y=-10),
+            'forearm.R': rot(x=-95 + 15 * math.sin(2 * p), z=10 * math.sin(p)),
+            'hand.R': rot(x=10 * math.sin(2 * p + 1)),
+            'head': rot(x=4 * math.sin(2 * p), z=3 * math.sin(p))}
+
+
+def sit_drink(t):
+    """Seated, the right hand lifts a glass to the mouth and sets it down again."""
+    d = smooth(0.15, 0.32, t) - smooth(0.55, 0.72, t)
+    return {**seated(t),
+            'upper_arm.R': rot(x=-15 - 35 * d, y=-6 + 6 * d),
+            'forearm.R': rot(x=-40 - 95 * d, y=45 * d),  # raised, the forearm turns in to the mouth
+            'head': rot(x=-8 * smooth(0.3, 0.4, t) * d)}
+
+
+def asleep(t):
+    """Seated, slumped over the table: forearms folded on its top, head down on them."""
+    b = math.sin(TAU * t)
+    q = {**seated(t), 'spine': rot(x=8), 'chest': rot(x=10 + 1.5 * b), 'neck': rot(x=40), 'head': rot(x=45)}
+    for side, m in (('L', 1), ('R', -1)):
+        # Level is 90 degrees forward past the chest's 18: from there SLUMP down onto the table.
+        q[f'upper_arm.{side}'] = rot(x=-108 + SLUMP, y=15 * m)
+        q[f'forearm.{side}'] = rot(x=15, y=85 * m)  # folded inward along the top
+    return q
+
+
+def wipe(t):
+    """Standing behind the bar, wiping a glass at chest height: the right hand circles."""
+    p = TAU * t
+    q = breathing(t)
+    for side, m in (('L', 1), ('R', -1)):
+        q[f'upper_arm.{side}'] = rot(x=-25, y=20 * m)
+        q[f'forearm.{side}'] = rot(x=-95, z=-40 * m)
+    q['upper_arm.R'] = rot(x=-25 + 5 * math.sin(p), y=-20 - 5 * math.cos(p))
+    return q
+
+
+def pour(t):
+    """Standing, the right arm lifts a bottle forward, tips it to pour, and lowers it."""
+    d = smooth(0.05, 0.25, t) - smooth(0.7, 0.9, t)
+    tip = smooth(0.3, 0.4, t) - smooth(0.55, 0.65, t)
+    q = breathing(t)
+    q['upper_arm.R'] = rot(x=-60 * d, y=-10 * d)
+    q['forearm.R'] = rot(x=-8 - 25 * d)
+    q['hand.R'] = rot(x=-20 * tip, z=70 * tip)  # the wrist turns the bottle over
+    q['upper_arm.L'] = rot(x=-20, y=10)
+    q['forearm.L'] = rot(x=-70, z=-30)
+    return q
+
+
+def lean(t):
+    """Standing, bent forward over the bar with both forearms on its top."""
+    b = math.sin(TAU * t)
+    hips, spine, chest = (LEAN * k for k in LEAN_SHARES)
+    q = {'hips': rot(x=hips), 'spine': rot(x=spine), 'chest': rot(x=chest - 1.5 * b),
+         'neck': rot(x=-0.4 * LEAN), 'head': rot(x=-0.4 * LEAN + b)}
+    for side, m in (('L', 1), ('R', -1)):
+        q[f'thigh.{side}'] = rot(x=-hips)              # the legs stay upright under the bent hips
+        q[f'upper_arm.{side}'] = rot(x=-LEAN, y=5 * m)  # upright under the leaning chest
+        q[f'forearm.{side}'] = rot(x=-90, z=-20 * m)   # flat on the counter, turned in
+    return q
+
+
+if A.tavern:
+    SIT_LIFT, SIT_SWING = seat_fit()
+    SLUMP, LEAN = slump_fit(), lean_fit()
+    print('SEAT lift', round(SIT_LIFT, 4), 'thigh swing', round(SIT_SWING, 1), 'slump', round(SLUMP, 1), 'lean', LEAN)
+    for clip, frames, pose in (('Sit', 120, seated), ('SitTalk', 90, sit_talk), ('SitDrink', 150, sit_drink),
+                               ('Asleep', 150, asleep), ('Wipe', 60, wipe), ('Pour', 120, pour),
+                               ('Lean', 120, lean)):
+        key(clip, frames, pose)
 
 # Rest pose as the default: the bind pose (outstretched arms in --t-pose builds).
 for pb in rig.pose.bones:
