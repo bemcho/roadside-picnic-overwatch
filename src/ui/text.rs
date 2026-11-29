@@ -558,13 +558,30 @@ pub const CHAPTER_ONE_LINES: [&str; 12] = [
     "",
 ];
 
-/// The epilogue's cut scene, once the galosh is home: two cards, then the
-/// Borscht, then Dick's news.
-pub const CHAPTER_ONE_EPILOGUE: [&str; 4] = [
+/// The epilogue's opening cards, once the galosh is home.
+pub const CHAPTER_ONE_EPILOGUE: [&str; 2] = [
     "Decontamination: three boiling waters, three lyes. Five hours and ten minutes in the Zone, by the clock outside.",
     "A full empty for the Institute, and a double bonus for the run.",
-    "That evening at the Borscht, Dick Noonan sits down beside Red.",
-    "Dick: \"Kirill Panov is dead. His heart. They found him in the shower.\"",
+];
+
+/// The epilogue's evening at the Borscht (`story/evening.rs`), in order:
+/// the afternoon, Gutalin and Dick's hint, the news, and Guta in the street.
+pub const BORSCHT_EVENING: [&str; 15] = [
+    "The Borscht, the afternoon after the run.",
+    "Ernest pours without being asked. Red is buying today.",
+    "Red: \"Wipe the bar with this stuff, Ernest, and the varnish comes off.\"",
+    "Red: \"Kirill says the Zone is a hole into the future. We carry out what falls through.\"",
+    "Ernest looks at him a long time, and says nothing.",
+    "Evening. Dick Noonan steers Gutalin in, already drunk.",
+    "Gutalin: \"The Devil's own goods! Leave them in the Zone, every last one!\"",
+    "Gutalin: \"...What was I saying. Ernest! One more, for the love of God.\"",
+    "Dick: \"A man at the Metropole is asking about witch's jelly. He'd pay anything.\"",
+    "Red: \"Nobody carries that out. Nobody, Dick.\"",
+    "Ernest: \"Noonan! Telephone!\"",
+    "Dick: \"Kirill Panov died. His heart. They found him in the shower.\"",
+    "Red: \"Creon. Go home to Malta. Tonight.\"",
+    "Guta: \"My mother says I should see the doctor and be rid of it.\"",
+    "Guta: \"What are we going to do now, Red?\"",
 ];
 
 /// The cut scenes' other captions.

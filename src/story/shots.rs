@@ -3,13 +3,12 @@
 //! road, a nut taken by the bald, the jelly pit by the Garage's door. In the
 //! Garage the camera holds, silent, on Kirill backing past the canisters
 //! while the threads part on him; it never says what that means. The last
-//! scene is the epilogue: two cards, then the Borscht, where the colour
-//! drains out as Dick gives Red the news.
+//! scene, the epilogue's evening at the Borscht, is scripted in `evening.rs`.
 
 use bevy::prelude::*;
 
-use super::Stage;
 use super::cutscene::{Mark, Shot};
+use super::{Stage, evening};
 use crate::ui::text;
 use crate::zone::garage;
 
@@ -44,7 +43,7 @@ pub(super) fn scene(stage: Stage, cast: &Cast) -> Vec<Shot> {
         Stage::Bald => the_bald(cast),
         Stage::Garage => the_garage(),
         Stage::Lifting => the_cobweb(cast),
-        Stage::Done => the_news(cast),
+        Stage::Done => evening::shots(cast),
         _ => Vec::new(),
     }
 }
@@ -177,25 +176,6 @@ fn the_cobweb(cast: &Cast) -> Vec<Shot> {
     ]
 }
 
-/// The epilogue: decontamination and the bonus on cards, then the Borscht,
-/// drained grey for Dick's news, a silence, and black.
-fn the_news(cast: &Cast) -> Vec<Shot> {
-    let (borscht, junction) = cast.borscht;
-    let at = |toward: f32, rise: f32| Mark::at(junction.lerp(borscht, toward) + UP * rise);
-    let front = Mark::at(borscht + UP * 3.0);
-    let [cleaned, paid, evening, news] = text::CHAPTER_ONE_EPILOGUE;
-    vec![
-        Shot::card(6.0, cleaned, borscht),
-        Shot::card(5.0, paid, borscht),
-        Shot::moving(7.0, [at(0.0, 5.0), at(0.12, 4.0)], [front; 2]).saying(evening),
-        Shot::moving(6.0, [at(0.12, 4.0), at(0.18, 3.6)], [front; 2])
-            .saying(news)
-            .drained(1.0),
-        Shot::held(4.0, at(0.18, 3.6), front).drained(1.0),
-        Shot::card(3.0, "", borscht).drained(1.0),
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,7 +195,7 @@ mod tests {
     }
 
     #[test]
-    fn the_danger_scenes_and_the_epilogue_play_and_others_do_not() {
+    fn the_danger_scenes_play_and_others_do_not() {
         let cast = cast();
         for stage in [
             Stage::Outbound,
@@ -223,7 +203,6 @@ mod tests {
             Stage::Bald,
             Stage::Garage,
             Stage::Lifting,
-            Stage::Done,
         ] {
             let shots = scene(stage, &cast);
             let seconds: f32 = shots.iter().map(|shot| shot.seconds).sum();
@@ -237,12 +216,5 @@ mod tests {
     fn the_cobweb_is_shown_and_never_named() {
         let shots = scene(Stage::Lifting, &cast());
         assert!(shots.iter().all(|shot| shot.caption.is_empty()));
-        // The news drains the colour; nothing before it does.
-        let news = scene(Stage::Done, &cast());
-        let first_grey = news.iter().position(|shot| shot.drain > 0.0);
-        assert_eq!(
-            first_grey.map(|i| news[i].caption),
-            Some(text::CHAPTER_ONE_EPILOGUE[3])
-        );
     }
 }

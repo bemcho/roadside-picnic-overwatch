@@ -13,7 +13,7 @@ use bevy::render::view::ColorGrading;
 use crate::player::{MoveOrder, OrbitCamera, Player, PlayerCamera, Respawn};
 use crate::states::{CutScene, InGamePhase};
 use crate::ui::text;
-use crate::world::{Terrain, ViewFocus};
+use crate::world::{Indoors, Terrain, ViewFocus};
 
 /// Keys a cut scene leaves to the player: quit, mute, save.
 const KEPT: [KeyCode; 3] = [KeyCode::KeyQ, KeyCode::KeyN, KeyCode::F5];
@@ -62,6 +62,9 @@ pub(super) struct Shot {
     pub card: bool,
     /// How much of the colour drains out of the view, 0 to 1.
     pub drain: f32,
+    /// Filmed in an interior set: the camera sees only the set, ignores the
+    /// ground, and leaves the view's focus where the last outdoor shot put it.
+    pub indoors: Option<Indoors>,
 }
 
 impl Shot {
@@ -73,6 +76,7 @@ impl Shot {
             caption: "",
             card: false,
             drain: 0.0,
+            indoors: None,
         }
     }
 
@@ -99,6 +103,13 @@ impl Shot {
 
     pub(super) fn drained(self, drain: f32) -> Self {
         Self { drain, ..self }
+    }
+
+    pub(super) fn inside(self, indoors: Indoors) -> Self {
+        Self {
+            indoors: Some(indoors),
+            ..self
+        }
     }
 }
 
@@ -128,6 +139,15 @@ impl Reel {
 
     fn shot(&self) -> Option<&Shot> {
         self.shots.get(self.index)
+    }
+
+    /// Seconds since the reel began.
+    pub(super) fn elapsed(&self) -> f32 {
+        self.shots[..self.index.min(self.shots.len())]
+            .iter()
+            .map(|shot| shot.seconds)
+            .sum::<f32>()
+            + self.age
     }
 
     /// Moves `dt` seconds on; false once the reel has run out or was skipped.
@@ -302,13 +322,14 @@ fn begin_cutscene(
 fn end_cutscene(
     mut commands: Commands,
     boxes: Query<Entity, With<Letterbox>>,
-    mut cameras: Query<(&mut OrbitCamera, Option<&mut ColorGrading>)>,
+    mut cameras: Query<(Entity, &mut OrbitCamera, Option<&mut ColorGrading>)>,
 ) {
     commands.remove_resource::<Reel>();
     for frame in &boxes {
         commands.entity(frame).despawn();
     }
-    for (mut orbit, grading) in &mut cameras {
+    for (camera, mut orbit, grading) in &mut cameras {
+        commands.entity(camera).remove::<Indoors>();
         orbit.recall();
         if let Some(mut grading) = grading {
             grading.global.post_saturation = 1.0;
@@ -345,14 +366,24 @@ fn take_input(keys: &mut ButtonInput<KeyCode>, mouse: &mut ButtonInput<MouseButt
     mouse.reset_all();
 }
 
-/// Rolls the reel: moves the camera and the view's focus along the shot and
-/// grades the colour; ends the scene when it runs out.
+/// Rolls the reel: moves the camera and the view's focus along the shot,
+/// takes the camera in and out of interior sets and grades the colour; ends
+/// the scene when it runs out.
 pub(super) fn roll_cutscene(
+    mut commands: Commands,
     time: Res<Time>,
     terrain: Res<Terrain>,
     mut reel: ResMut<Reel>,
     marks: Query<&GlobalTransform>,
-    mut cameras: Query<(&mut Transform, Option<&mut ColorGrading>), With<PlayerCamera>>,
+    mut cameras: Query<
+        (
+            Entity,
+            &mut Transform,
+            Option<&mut ColorGrading>,
+            Option<&Indoors>,
+        ),
+        With<PlayerCamera>,
+    >,
     mut focus: Query<&mut Transform, (With<ViewFocus>, Without<PlayerCamera>)>,
     mut next: ResMut<NextState<CutScene>>,
 ) {
@@ -373,16 +404,29 @@ pub(super) fn roll_cutscene(
     let t = reel.progress();
     let mut eye = place(shot.eye[0]).lerp(place(shot.eye[1]), t);
     let look = place(shot.look[0]).lerp(place(shot.look[1]), t);
-    eye.y = eye.y.max(terrain.mesh_height_at(eye.xz()) + CLEARANCE);
-    for (mut camera, grading) in &mut cameras {
+    if shot.indoors.is_none() {
+        eye.y = eye.y.max(terrain.mesh_height_at(eye.xz()) + CLEARANCE);
+    }
+    for (entity, mut camera, grading, indoors) in &mut cameras {
+        match shot.indoors {
+            Some(set) if indoors != Some(&set) => {
+                commands.entity(entity).insert(set);
+            }
+            None if indoors.is_some() => {
+                commands.entity(entity).remove::<Indoors>();
+            }
+            _ => {}
+        }
         *camera = Transform::from_translation(eye).looking_at(look, Vec3::Y);
         if let Some(mut grading) = grading {
             grading.global.post_saturation = 1.0 - reel.drain;
             grading.global.exposure = DIM * reel.drain;
         }
     }
-    for mut focus in &mut focus {
-        focus.translation = look;
+    if shot.indoors.is_none() {
+        for mut focus in &mut focus {
+            focus.translation = look;
+        }
     }
 }
 

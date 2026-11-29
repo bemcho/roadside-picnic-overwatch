@@ -13,6 +13,7 @@ mod ground_fog;
 mod guards;
 mod helicopters;
 mod hydrology;
+mod indoors;
 mod institute;
 mod landscape;
 mod map;
@@ -54,6 +55,7 @@ pub(crate) use ground_fog::{CAMERA_FAR, camera_distance_fog, camera_fog};
 pub(crate) use helicopters::Helicopter;
 #[cfg(test)]
 pub(crate) use hydrology::SWAMP;
+pub(crate) use indoors::Indoors;
 pub(crate) use map::{MAP_SIZE, METERS_PER_PIXEL, map, map_pixel};
 pub use places::{Describe, Explored, Place, SURVEY_CELL, place_at, structure_on_ray};
 pub(crate) use plants::PlantsGrowing;
@@ -135,6 +137,8 @@ impl Plugin for WorldPlugin {
             turrets::TurretPlugin,
             golden_sphere::GoldenSpherePlugin,
         ))
+        .add_observer(indoors::go_indoors)
+        .add_observer(indoors::go_outdoors)
         .init_asset::<Landscape>()
         .init_resource::<Terrain>()
         .init_resource::<crush::Trampled>()

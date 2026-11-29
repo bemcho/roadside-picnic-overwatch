@@ -10,12 +10,16 @@
 //! (`shots.rs`, played by `cutscene.rs`). Dying starts it over; the save
 //! keeps only whether it is done.
 
+mod borscht;
 mod crew;
 mod cutscene;
+mod evening;
 mod hud;
 mod scene;
 mod shots;
 
+use bevy::app::HierarchyPropagatePlugin;
+use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
@@ -164,61 +168,83 @@ pub(crate) fn next_stage(stage: Stage, facts: Facts) -> Option<Stage> {
 
 impl Plugin for StoryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(cutscene::CutscenePlugin)
-            .init_resource::<Chapter>()
-            .init_resource::<scene::ShimmerCrossing>()
-            .add_message::<StageBegan>()
-            .add_message::<LiftEmpty>()
-            .add_systems(Startup, crew::preload_crew)
-            .add_systems(
-                OnEnter(AppState::InGame),
+        app.add_plugins((
+            cutscene::CutscenePlugin,
+            // Puts the Borscht's set, its lamps and its people on the set's layer.
+            HierarchyPropagatePlugin::<RenderLayers>::new(PostUpdate),
+        ))
+        .init_resource::<Chapter>()
+        .init_resource::<scene::ShimmerCrossing>()
+        .add_message::<StageBegan>()
+        .add_message::<LiftEmpty>()
+        .add_systems(Startup, crew::preload_crew)
+        .add_systems(
+            OnEnter(AppState::InGame),
+            (
+                spawn_story,
+                crew::spawn_crew,
+                scene::spawn_scene,
+                hud::spawn_story_hud,
+            )
+                .chain(),
+        )
+        .add_systems(
+            OnExit(AppState::InGame),
+            (
+                despawn_story,
+                hud::despawn_story_hud,
+                borscht::strike_evening,
+            ),
+        )
+        .add_systems(OnEnter(CutScene::Playing), hud::hide_story_hud)
+        .add_systems(OnExit(CutScene::Playing), borscht::strike_evening)
+        .add_systems(
+            Update,
+            claim_lift
+                .before(interact_vehicle)
+                .run_if(in_state(InGamePhase::Running))
+                .run_if(in_state(CutScene::Off)),
+        )
+        .add_systems(
+            Update,
+            (
+                temp_jump_to_epilogue,
+                restart_on_respawn,
+                advance_chapter,
+                enter_stage,
+                cue_cutscene.after(cutscene::roll_cutscene),
+                borscht::raise_evening,
+                hold_clock,
+                scene::cross_shimmer,
+                crew::walk_crew,
+                hud::update_story_hud.run_if(in_state(CutScene::Off)),
+            )
+                .chain()
+                // After the stalker has boarded, left or respawned this frame.
+                .after(fly_galosh)
+                .run_if(in_state(InGamePhase::Running)),
+        )
+        .add_systems(
+            Update,
+            (
+                crew::animate_crew,
                 (
-                    spawn_story,
-                    crew::spawn_crew,
-                    scene::spawn_scene,
-                    hud::spawn_story_hud,
-                )
-                    .chain(),
-            )
-            .add_systems(
-                OnExit(AppState::InGame),
-                (despawn_story, hud::despawn_story_hud),
-            )
-            .add_systems(OnEnter(CutScene::Playing), hud::hide_story_hud)
-            .add_systems(
-                Update,
-                claim_lift
-                    .before(interact_vehicle)
-                    .run_if(in_state(InGamePhase::Running))
-                    .run_if(in_state(CutScene::Off)),
-            )
-            .add_systems(
-                Update,
-                (
-                    restart_on_respawn,
-                    advance_chapter,
-                    enter_stage,
-                    cue_cutscene.after(cutscene::roll_cutscene),
-                    hold_clock,
-                    scene::cross_shimmer,
-                    crew::walk_crew,
-                    hud::update_story_hud.run_if(in_state(CutScene::Off)),
+                    borscht::dress_set,
+                    borscht::follow_beats,
+                    borscht::light_the_set,
+                    borscht::animate_regulars,
                 )
                     .chain()
-                    // After the stalker has boarded, left or respawned this frame.
-                    .after(fly_galosh)
-                    .run_if(in_state(InGamePhase::Running)),
+                    .after(cutscene::roll_cutscene),
             )
-            .add_systems(
-                Update,
-                crew::animate_crew.run_if(in_state(InGamePhase::Running)),
-            )
-            .add_systems(
-                PostUpdate,
-                (crew::seat_crew, scene::carry_full_empty)
-                    .before(TransformSystems::Propagate)
-                    .run_if(in_state(InGamePhase::Running)),
-            );
+                .run_if(in_state(InGamePhase::Running)),
+        )
+        .add_systems(
+            PostUpdate,
+            (crew::seat_crew, scene::carry_full_empty)
+                .before(TransformSystems::Propagate)
+                .run_if(in_state(InGamePhase::Running)),
+        );
     }
 }
 
@@ -603,5 +629,13 @@ mod tests {
             ..default()
         };
         assert_eq!(at(Stage::Outbound, facts), Some(Stage::Unmarked));
+    }
+}
+
+// TEMP playtest hook: F9 jumps to the epilogue. Remove before merging.
+fn temp_jump_to_epilogue(keys: Res<ButtonInput<KeyCode>>, mut chapter: ResMut<Chapter>) {
+    if keys.just_pressed(KeyCode::F9) {
+        chapter.stage = Stage::Done;
+        chapter.entered = None;
     }
 }

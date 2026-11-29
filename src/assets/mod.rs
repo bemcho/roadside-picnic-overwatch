@@ -207,6 +207,20 @@ pub const TOWNSFOLK_FAR: [&str; 3] = [
     "models/townsfolk/low/factory-worker.glb",
     "models/townsfolk/medium/construction-worker.glb",
 ];
+/// The Borscht's hall, a cut-scene set for Chapter 1's evening (`story/borscht.rs`):
+/// a streamed UHD scan, asked for only while the evening plays.
+pub const BORSCHT_HALL: &str = "models/borscht/uhd/hall.glb";
+/// The Borscht's people that evening, in `story::borscht::Who` order.
+pub const BORSCHT_PEOPLE: [&str; 8] = [
+    "models/borscht/medium/red.glb",
+    "models/borscht/medium/ernest.glb",
+    "models/borscht/medium/noonan.glb",
+    "models/borscht/medium/gutalin.glb",
+    "models/borscht/medium/creon.glb",
+    "models/borscht/medium/guta.glb",
+    "models/borscht/medium/stalker.glb",
+    "models/borscht/medium/waitress.glb",
+];
 pub const ARTIFACTS: [&str; 14] = [
     "models/artifacts/medium/artifact-death-lamp.glb",
     "models/artifacts/medium/artifact-golden-sphere.glb",
