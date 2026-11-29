@@ -776,6 +776,11 @@ pub(crate) fn institute_top() -> f32 {
     site.pose().transform_point(Vec3::Y * site.model().top).y
 }
 
+/// The Borscht's model-to-world pose, scale included.
+pub(super) fn borscht_pose() -> Transform {
+    landmark(Borscht).pose()
+}
+
 /// The Institute's model-to-world pose, scale included.
 pub(super) fn institute_pose() -> Transform {
     institute().pose()

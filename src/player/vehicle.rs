@@ -385,7 +385,7 @@ fn attach_wheels(
 /// The stalker on the rescue helicopter's cable or aboard it.
 type SlungStalker<'w, 's> = Query<'w, 's, (), (With<Player>, With<Slung>)>;
 
-pub(super) fn interact_vehicle(
+pub(crate) fn interact_vehicle(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     terrain: Res<Terrain>,

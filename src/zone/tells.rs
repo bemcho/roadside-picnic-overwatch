@@ -1,6 +1,6 @@
 //! What gives each anomaly away, built in code under its entity: the glossy
-//! starfish of a bald, a grinder's black candles, the jelly's puddle and its
-//! cold blue flames at night, drifting fluff, cobweb threads that show only to
+//! starfish of a bald, a grinder's black candles, the jelly's heaving skin
+//! and its cold blue flames at night, drifting fluff, cobweb threads that show only to
 //! someone standing a while in the dim, a ghost's dust devil, a shadow that
 //! falls toward the sun, lilac sparks and the bolt, ash-grey ground, and the
 //! shimmer's refracting tremor. Found anomalies that kill get a ring of
@@ -21,6 +21,21 @@ use crate::world::{Sun, Terrain, Wind, WorldClock, lattice_hash};
 /// Blue flames over the jelly, shown only at night.
 #[derive(Component)]
 pub(super) struct Flame(f32);
+
+/// The jelly's skin, heaving slowly; its phase.
+#[derive(Component)]
+pub(super) struct JellySkin(f32);
+
+/// A bubble swelling in the jelly until it bursts; its phase.
+#[derive(Component)]
+pub(super) struct Bubble(f32);
+
+/// The jelly heaves once in this many seconds; a bubble swells and bursts in
+/// `BUBBLE_SECONDS`.
+const BREATH_SECONDS: f32 = 4.5;
+const BUBBLE_SECONDS: f32 = 3.7;
+/// The skin's rise over the pit's middle.
+const JELLY_DOME: f32 = 0.09;
 
 /// A tuft of burning fluff: its drift phase and height.
 #[derive(Component)]
@@ -152,6 +167,45 @@ fn star_patch(radius: f32, arms: usize) -> Mesh {
     .with_inserted_indices(Indices::U32(indices))
 }
 
+/// The jelly's skin, `radius` across: a low dome, lumpy so that it does not
+/// mirror the sky, meeting the ground at its edge. `seed` varies the lumps.
+fn jelly_skin(radius: f32, seed: f32) -> Mesh {
+    const RINGS: u32 = 10;
+    const SEGMENTS: u32 = 36;
+    let height = |r: f32, angle: f32| {
+        let lumps = (angle * 3.0 + seed).sin() * (r * 8.0 + seed * 0.7).sin()
+            + 0.5 * (angle * 7.0 - seed).cos() * (r * 13.0).sin();
+        JELLY_DOME * (1.0 - r * r) + 0.02 * lumps * r * (1.0 - r)
+    };
+    let mut positions = vec![[0.0, height(0.0, 0.0), 0.0]];
+    for ring in 1..=RINGS {
+        let r = ring as f32 / RINGS as f32;
+        for segment in 0..SEGMENTS {
+            let angle = segment as f32 * TAU / SEGMENTS as f32;
+            let (sin, cos) = angle.sin_cos();
+            positions.push([cos * r * radius, height(r, angle), sin * r * radius]);
+        }
+    }
+    let at = |ring: u32, segment: u32| 1 + (ring - 1) * SEGMENTS + segment % SEGMENTS;
+    let mut indices: Vec<u32> = (0..SEGMENTS)
+        .flat_map(|j| [0, at(1, j + 1), at(1, j)])
+        .collect();
+    for ring in 1..RINGS {
+        for j in 0..SEGMENTS {
+            let (a, b) = (ring, ring + 1);
+            indices.extend([at(a, j), at(b, j + 1), at(b, j)]);
+            indices.extend([at(a, j), at(a, j + 1), at(b, j + 1)]);
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_indices(Indices::U32(indices))
+    .with_computed_smooth_normals()
+}
+
 fn flat(radius: f32) -> Mesh {
     Circle::new(radius)
         .mesh()
@@ -173,7 +227,7 @@ pub(super) fn dress_anomalies(
         match anomaly.kind {
             AnomalyKind::MosquitoBald => bald(&mut parent, looks),
             AnomalyKind::MeatGrinder => grinder(&mut parent, looks, seed),
-            AnomalyKind::WitchsJelly => jelly(&mut parent, looks),
+            AnomalyKind::WitchsJelly => jelly(&mut parent, looks, seed),
             AnomalyKind::BurningFluff => fluff(&mut parent, looks, seed),
             AnomalyKind::SilverCobweb => cobweb(&mut parent, looks, pose.translation),
             AnomalyKind::MerryGhost => ghost(&mut parent, looks),
@@ -237,20 +291,40 @@ fn grinder(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
     }
 }
 
-fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks) {
+/// By day a dark, lumpy colloid that heaves and bubbles; by night, cold blue
+/// tongues over it.
+fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
     let radius = AnomalyKind::WitchsJelly.radius();
+    let seed = seed as f32 * 1.3;
+    // Oily, blue-green-black and wet: the lumps break up the sky in it, so
+    // it shows as a heaving skin rather than a mirror.
     let colloid = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.06, 0.08, 0.06),
-        perceptual_roughness: 0.04,
-        reflectance: 0.6,
+        base_color: Color::srgb(0.05, 0.075, 0.08),
+        perceptual_roughness: 0.16,
+        reflectance: 0.35,
+        clearcoat: 0.5,
+        clearcoat_perceptual_roughness: 0.25,
         ..default()
     });
     parent.with_child((
-        Mesh3d(meshes.add(flat(radius))),
-        MeshMaterial3d(colloid),
+        JellySkin(seed),
+        Mesh3d(meshes.add(jelly_skin(radius, seed))),
+        MeshMaterial3d(colloid.clone()),
         Transform::from_xyz(0.0, 0.03, 0.0),
         NotShadowCaster,
     ));
+    let bubble = meshes.add(Sphere::new(0.12).mesh().uv(12, 8));
+    for i in 0..3 {
+        let angle = seed + i as f32 * 2.3;
+        let reach = radius * (0.3 + 0.2 * i as f32);
+        parent.with_child((
+            Bubble(i as f32 * 0.37 + seed * 0.1),
+            Mesh3d(bubble.clone()),
+            MeshMaterial3d(colloid.clone()),
+            Transform::from_xyz(angle.cos() * reach, 0.03, angle.sin() * reach),
+            NotShadowCaster,
+        ));
+    }
     // Spirit-blue tongues that light nothing: emissive only, no light.
     let flame = materials.add(glow(
         Color::srgb(0.3, 0.5, 1.0),
@@ -487,6 +561,26 @@ pub(super) fn flicker_flames(
         });
         let lick = 0.7 + 0.3 * (t * 7.0 + flame.0).sin() * (t * 3.1 + flame.0).cos();
         pose.scale = Vec3::new(1.0, lick, 1.0);
+    }
+}
+
+/// Heaves the jelly's skin and swells its bubbles until they burst.
+pub(super) fn heave_jelly(
+    time: Res<Time>,
+    mut skins: Query<(&JellySkin, &mut Transform), Without<Bubble>>,
+    mut bubbles: Query<(&Bubble, &mut Transform), Without<JellySkin>>,
+) {
+    let t = time.elapsed_secs();
+    for (skin, mut pose) in &mut skins {
+        let breath = (t * TAU / BREATH_SECONDS + skin.0).sin();
+        pose.scale = Vec3::new(1.0 + 0.01 * breath, 1.0 + 0.4 * breath, 1.0 + 0.01 * breath);
+    }
+    for (bubble, mut pose) in &mut bubbles {
+        let age = (t / BUBBLE_SECONDS + bubble.0).fract();
+        // Swells slowly out of the skin, then bursts.
+        let swell = if age < 0.9 { age / 0.9 } else { 0.0 };
+        pose.scale = Vec3::new(swell, swell * 0.7, swell);
+        pose.translation.y = 0.03 + JELLY_DOME * 0.6 * swell;
     }
 }
 

@@ -19,7 +19,7 @@ mod shots;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use crate::player::{Driving, Galosh, Player, Respawn, fly_galosh, spawn_galosh};
+use crate::player::{Driving, Galosh, Player, Respawn, fly_galosh, interact_vehicle, spawn_galosh};
 use crate::states::{AppState, CutScene, InGamePhase};
 use crate::world::{Explored, Terrain, WorldClock, borscht};
 use crate::zone::{Anomaly, AnomalyKind, ThrowNut, barring_bald, garage, markers};
@@ -121,6 +121,8 @@ const REACH: f32 = 15.0;
 const AT_GARAGE: f32 = 40.0;
 /// The epilogue's hours: five hours and ten minutes in the Zone.
 const RUN_HOURS: f32 = 5.0 + 10.0 / 60.0;
+/// "That evening at the Borscht": a run home by day waits until this hour.
+const EVENING: f32 = 19.5;
 /// The clock stops for the run only while the stalker keeps this near the
 /// galosh: one who walks off and plays on has the day back.
 const ON_THE_RUN: f32 = 60.0;
@@ -149,7 +151,7 @@ pub(crate) fn next_stage(stage: Stage, facts: Facts) -> Option<Stage> {
         {
             Some(Stage::Garage)
         }
-        // On foot: an E that also boarded the galosh lifts nothing.
+        // On foot (`claim_lift` keeps that E from boarding a galosh beside it).
         Stage::Garage if facts.lifting && !facts.aboard => Some(Stage::Lifting),
         Stage::Lifting if facts.kirill_ready && !facts.aboard => Some(Stage::Carry),
         Stage::Carry if facts.aboard && facts.seconds > 2.0 => Some(Stage::Return),
@@ -164,6 +166,7 @@ impl Plugin for StoryPlugin {
             .init_resource::<Chapter>()
             .init_resource::<scene::ShimmerCrossing>()
             .add_message::<StageBegan>()
+            .add_message::<LiftEmpty>()
             .add_systems(Startup, crew::preload_crew)
             .add_systems(
                 OnEnter(AppState::InGame),
@@ -180,6 +183,13 @@ impl Plugin for StoryPlugin {
                 (despawn_story, hud::despawn_story_hud),
             )
             .add_systems(OnEnter(CutScene::Playing), hud::hide_story_hud)
+            .add_systems(
+                Update,
+                claim_lift
+                    .before(interact_vehicle)
+                    .run_if(in_state(InGamePhase::Running))
+                    .run_if(in_state(CutScene::Off)),
+            )
             .add_systems(
                 Update,
                 (
@@ -243,10 +253,38 @@ fn despawn_story(mut commands: Commands, roots: Query<Entity, With<StoryRoot>>) 
     }
 }
 
+/// How near the full empty an E on foot lifts it.
+const LIFT_REACH: f32 = 2.0;
+
+/// An E by the full empty in the Garage (`claim_lift`).
+#[derive(Message)]
+struct LiftEmpty;
+
+/// In the Garage an E on foot by the full empty lifts it: the key is taken
+/// before `interact_vehicle` reads it, or a galosh parked beside the empty
+/// would take the stalker aboard instead.
+fn claim_lift(
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    chapter: Res<Chapter>,
+    stalkers: Query<&Transform, (With<Player>, Without<Driving>)>,
+    mut lifts: MessageWriter<LiftEmpty>,
+) {
+    if chapter.stage != Stage::Garage || !keys.just_pressed(KeyCode::KeyE) {
+        return;
+    }
+    let Ok(stalker) = stalkers.single() else {
+        return;
+    };
+    if stalker.translation.xz().distance(garage::full_empty().xz()) < LIFT_REACH {
+        keys.clear_just_pressed(KeyCode::KeyE);
+        lifts.write(LiftEmpty);
+    }
+}
+
 /// Moves the chapter on when the stalker has done what its stage asks.
 fn advance_chapter(
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
+    mut lifts: MessageReader<LiftEmpty>,
     mut chapter: ResMut<Chapter>,
     stalkers: Query<(&Transform, Option<&Driving>), With<Player>>,
     galoshes: Query<(Entity, &Transform, &Galosh), With<ChapterGalosh>>,
@@ -263,8 +301,7 @@ fn advance_chapter(
         aboard: driving.is_some_and(|driving| driving.0 == entity),
         galosh: galosh_at.translation.xz(),
         stalker: stalker.translation.xz(),
-        lifting: keys.just_pressed(KeyCode::KeyE)
-            && stalker.translation.xz().distance(garage::full_empty().xz()) < 2.0,
+        lifting: lifts.read().count() > 0,
         kirill_ready: kirill.single().is_ok_and(crew::Walker::arrived),
         homing: galosh.homing(),
         shimmer_clear: crossing.0.is_some_and(|clear| now > clear),
@@ -295,8 +332,21 @@ fn enter_stage(
                 galosh.fly_home();
             }
         }
-        Stage::Done => clock.release(RUN_HOURS),
+        Stage::Done => {
+            let home = clock.hour() + RUN_HOURS;
+            clock.release(RUN_HOURS + until_evening(home));
+        }
         _ => {}
+    }
+}
+
+/// Hours from `hour` to the evening, if the run came home by day.
+fn until_evening(hour: f32) -> f32 {
+    let hour = hour.rem_euclid(24.0);
+    if (6.0..EVENING).contains(&hour) {
+        EVENING - hour
+    } else {
+        0.0
     }
 }
 
@@ -417,8 +467,42 @@ fn restart_on_respawn(
 mod tests {
     use super::*;
 
+    #[test]
+    fn an_e_by_the_full_empty_lifts_it_and_boards_nothing() {
+        let mut app = App::new();
+        app.add_message::<LiftEmpty>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(Chapter {
+                stage: Stage::Garage,
+                ..Chapter::starting(0.0)
+            })
+            .add_systems(Update, claim_lift);
+        app.world_mut().spawn((
+            Player::default(),
+            Transform::from_translation(garage::full_empty() + Vec3::X),
+        ));
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyE);
+        app.update();
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        assert!(
+            !keys.just_pressed(KeyCode::KeyE),
+            "the galosh never sees it"
+        );
+        let lifts = app.world().resource::<Messages<LiftEmpty>>();
+        assert_eq!(lifts.len(), 1);
+    }
+
     fn at(stage: Stage, facts: Facts) -> Option<Stage> {
         next_stage(stage, facts)
+    }
+
+    #[test]
+    fn a_run_home_by_day_waits_for_the_evening_and_a_late_one_does_not() {
+        assert_eq!(until_evening(14.0), EVENING - 14.0);
+        assert_eq!(until_evening(21.0), 0.0);
+        assert_eq!(until_evening(26.0), 0.0);
     }
 
     #[test]
