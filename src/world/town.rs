@@ -313,7 +313,12 @@ pub(super) fn spawn_town(
 pub(super) fn spawn_solids(parent: &mut ChildSpawnerCommands, tile: IVec2) {
     for building in BUILDINGS {
         if (building.at / TILE_SIZE).floor().as_ivec2() == tile {
-            parent.spawn((building.pose(), Collider(building.piece().pillars)));
+            let piece = building.piece();
+            parent.spawn((
+                Name::new(piece.near),
+                building.pose(),
+                Collider(piece.pillars),
+            ));
         }
     }
 }

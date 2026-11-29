@@ -127,6 +127,7 @@ fn spawn_zone_objects(
         commands.entity(root).with_children(|zone| {
             zone.spawn((
                 Artifact,
+                Name::new("artifact"),
                 Collider(ARTIFACT_SHAPE),
                 Mesh3d(meshes.add(Sphere::new(0.2))),
                 MeshMaterial3d(artifact_material.clone()),

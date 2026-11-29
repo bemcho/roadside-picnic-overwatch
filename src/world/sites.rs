@@ -1127,11 +1127,16 @@ fn reveal_full_site(
 pub(super) fn spawn_solids(parent: &mut ChildSpawnerCommands, tile: IVec2) {
     for site in LANDMARKS {
         if (site.center / TILE_SIZE).floor().as_ivec2() == tile {
-            parent.spawn((site.pose(), Collider(site.solids())));
+            parent.spawn((
+                Name::new(site.model().path),
+                site.pose(),
+                Collider(site.solids()),
+            ));
         }
     }
     if (DERAILED_TRAIN_CENTER / TILE_SIZE).floor().as_ivec2() == tile {
         parent.spawn((
+            Name::new("derailed train"),
             train_pose(),
             Collider(TRAIN_PILLARS),
             Underfoot(Footing::Metal),

@@ -71,6 +71,8 @@ pub(crate) use sites::{crater_ramp, cut_scan, quarry_ramp};
 pub(crate) use terrain::BASE;
 pub(crate) use terrain::lattice_hash;
 pub use terrain::{HALF_SIZE as TERRAIN_HALF_SIZE, SPAWN, Terrain};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use terrain::{TILE_RADIUS, TILE_SIZE};
 pub(crate) use townsfolk::Pedestrian;
 pub(crate) use turrets::{Gun, GunSound};
 pub use weather::{Sky, Weather, Wind, WorldClock};
@@ -318,6 +320,12 @@ const STRATEGY_REACH: f32 = 75.0;
 /// around every anchor: the stalker, and the camera focus when zoomed in.
 #[derive(Component, Default)]
 pub struct StreamAnchor;
+
+/// A group of entities spawned and dropped by tile as anchors move (a scenery
+/// tile, a stretch of the wall's posts), so tools can tell the streamed world
+/// from what stands for the whole game.
+#[derive(Component, Default)]
+pub struct Streamed;
 
 /// The point the camera looks at; the fog layers follow its ground height.
 #[derive(Component, Default)]

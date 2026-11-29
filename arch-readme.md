@@ -32,14 +32,22 @@ state machine, shared asset preloading, and seven project plugins:
 - `SavePlugin` (`src/save.rs`): saved progress (survey, clock, stalker, car, a taken carrier, the anomalies found and a finished Chapter 1).
 
 Native builds also add `FrameTracePlugin` (`src/frame_trace.rs`), which does
-nothing unless `--trace-frames <FILE>` names a CSV to log every frame to.
+nothing unless `--trace-frames <FILE>` names a CSV to log every frame to,
+and `ColliderDumpPlugin` (`src/collider_dump.rs`), which does nothing unless
+`--dump-colliders <FILE>` asks it to sweep the map and write every collider.
 
 World dumps for the offline Julia tools are ignored tests, not game code
 (`src/dump.rs`, `world/dump.rs`, `player/vehicle/dump.rs`): each sits beside
 the data it reads and calls the functions the game itself runs (`Terrain`,
 `turrets::posts`, the fleet's lanes, the carrier's paths), so a dump cannot
 disagree with what is on screen. Run them with
-`cargo test --release dump_ -- --ignored`.
+`cargo test --release dump_ -- --ignored`. The colliders are the exception:
+rocks, trees, site and building solids and the wall's posts stream in by tile
+near a `StreamAnchor`, so no function or frame holds them all, and
+`--dump-colliders` measures them in the running game instead: it steps its own
+anchor over the map and records what spawns (groups spawned by tile carry the
+`Streamed` marker, and the dump labels them so). It reads pillars through
+`Collider::posed`, the same posing every collision query uses.
 
 There is deliberately no separate engine, physics crate or networking layer.
 Most runtime state is local ECS data, and the world is rebuilt

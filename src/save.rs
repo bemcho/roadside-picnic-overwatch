@@ -41,6 +41,7 @@ impl Plugin for SavePlugin {
                 Last,
                 save_progress
                     .run_if(in_state(AppState::InGame))
+                    .run_if(|launch: Res<LaunchOptions>| launch.keeps_progress())
                     .run_if(save_due),
             );
     }
@@ -162,7 +163,7 @@ fn numbers<const N: usize>(text: &str) -> Option<[f32; N]> {
 pub(crate) struct SavedProgress(Progress);
 
 fn read_progress(mut commands: Commands, launch: Res<LaunchOptions>) {
-    if launch.new {
+    if launch.new || !launch.keeps_progress() {
         return;
     }
     match read() {

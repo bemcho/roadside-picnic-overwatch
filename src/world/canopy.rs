@@ -232,6 +232,10 @@ impl ForestTree {
         })
     }
 
+    pub(super) fn name(self) -> Name {
+        Name::new(self.species.model().path)
+    }
+
     pub(super) fn collider(self) -> Collider {
         Collider(self.species.model().trunks)
     }
