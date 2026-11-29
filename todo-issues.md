@@ -8,19 +8,6 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
-## Compiled Python caches are tracked
-
-- **What:** `tools/__pycache__/compress_glb_textures.cpython-310.pyc` and
-  `sample_landmark_ground.cpython-310.pyc` were committed with the first import
-  (7cfb8d9), although `.gitignore` lists `__pycache__/`.
-- **How it shows:** any run that imports these tools (pipeline scripts, the
-  playtest helpers) rewrites the `.pyc` files and dirties the tree. Every
-  playtest has to end with `git checkout -- tools/__pycache__/`.
-- **Found:** 2026-11-29, during the hangar-stutter playtests (it has been the
-  case for every playtest).
-- **Fix:** `git rm --cached -r tools/__pycache__` on a branch, then drop the
-  checkout step from the playtest notes.
-
 ## No built-in frame-time log for hitch hunts
 
 - **What:** measuring a hitch needs either a `bevy/trace_chrome` build
