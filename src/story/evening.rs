@@ -171,7 +171,7 @@ const NOONAN: &[Beat] = &[
     stay(50.0, BOOTH_RIGHT, 0.0, TO_BAR, Clip::Sit),
     stay(62.0, BOOTH_RIGHT, 0.0, TO_BAR, Clip::SitTalk),
     stay(70.0, BOOTH_RIGHT, 0.0, TO_BAR, Clip::SitDrink),
-    walk(76.5, v(1.4, -0.6), v(0.2, -1.0)),
+    walk(76.5, BOOTH_RIGHT, v(0.2, -1.0)),
     stay(80.0, PHONE, 0.0, TO_ROOM, Clip::Idle),
     walk(85.0, v(0.1, -1.1), DICK_BY_RED),
     stay(87.0, DICK_BY_RED, 0.0, v(0.9, 0.45), Clip::Idle),
@@ -189,7 +189,7 @@ const GUTALIN: &[Beat] = &[
 
 const CREON: &[Beat] = &[
     stay(EVENING, T2_CHAIR, 0.0, TO_ROOM, Clip::SitDrink),
-    walk(97.0, v(-0.5, AISLE), v(1.5, 0.15)),
+    walk(97.0, T2_CHAIR, v(1.5, 0.15)),
     stay(103.0, v(1.5, 0.15), 0.0, v(-0.6, -0.8), Clip::Idle),
     gone(110.0),
 ];

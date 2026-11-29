@@ -20,7 +20,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::cutscene::Reel;
 use super::evening::{self, Beat};
-use super::{Stage, StageBegan};
+use super::{Chapter, Stage, StageBegan};
 use crate::assets::gpu_scans::GpuScans;
 use crate::assets::{BORSCHT_HALL, BORSCHT_PEOPLE};
 use crate::world::{Indoors, Terrain, borscht};
@@ -210,12 +210,13 @@ pub(super) struct PaneGlow(Handle<StandardMaterial>);
 pub(super) fn raise_evening(
     mut commands: Commands,
     mut began: MessageReader<StageBegan>,
-    server: Res<AssetServer>,
-    terrain: Res<Terrain>,
+    (server, terrain, reel): (Res<AssetServer>, Res<Terrain>, Option<Res<Reel>>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    if !began.read().any(|&StageBegan(stage)| stage == Stage::Done) {
+    let done = began.read().any(|&StageBegan(stage)| stage == Stage::Done);
+    // Only under a reel: its end is what strikes the set.
+    if !done || reel.is_none() {
         return;
     }
     let ground = |at: Vec2| at.extend(terrain.mesh_height_at(at)).xzy();
@@ -420,11 +421,17 @@ pub(super) fn strike_evening(mut commands: Commands, roots: Query<Entity, With<E
 /// once it is on the GPU.
 pub(super) fn dress_set(
     mut commands: Commands,
-    evening: Option<Res<Evening>>,
+    (evening, chapter): (Option<Res<Evening>>, Res<Chapter>),
     mut scans: ResMut<GpuScans>,
     sets: Query<Entity, With<Undressed>>,
 ) {
     if evening.is_none() {
+        // On the way home, into spare room only, so the hall is usually in
+        // before the epilogue's cards end.
+        if chapter.stage == Stage::Return {
+            scans.estimate(BORSCHT_HALL, HALL_FILE_BYTES);
+            scans.prefill(BORSCHT_HALL);
+        }
         return;
     }
     scans.estimate(BORSCHT_HALL, HALL_FILE_BYTES);
@@ -575,19 +582,31 @@ pub(super) fn light_the_set(
         .iter_mut()
         .filter(|(lamp, _)| matches!(lamp, SetLamp::Bulb))
     {
-        bulb.intensity = BULB_LUMENS * lamps;
+        let intensity = BULB_LUMENS * lamps;
+        if bulb.intensity != intensity {
+            bulb.intensity = intensity;
+        }
     }
     for (_, mut window) in windows
         .iter_mut()
         .filter(|(lamp, _)| matches!(lamp, SetLamp::Window))
     {
-        window.intensity = WINDOW_LUMENS * sun;
+        let intensity = WINDOW_LUMENS * sun;
+        if window.intensity != intensity {
+            window.intensity = intensity;
+        }
     }
-    if let Some(mut pane) = materials.get_mut(&glow.0) {
-        // The glass goes from the sun's gold to the dusk's blue.
-        let gold = LinearRgba::from(SUN_COLOR) * sun;
-        let dusk = LinearRgba::rgb(0.12, 0.16, 0.3) * (1.0 - sun) * 0.5;
-        pane.emissive = (gold + dusk) * WINDOW_NITS * INDOORS_EXPOSURE;
+    // The glass goes from the sun's gold to the dusk's blue. Touching the
+    // material re-uploads it, so only when the light has changed.
+    let gold = LinearRgba::from(SUN_COLOR) * sun;
+    let dusk = LinearRgba::rgb(0.12, 0.16, 0.3) * (1.0 - sun) * 0.5;
+    let emissive = (gold + dusk) * WINDOW_NITS * indoor_exposure();
+    if materials
+        .get(&glow.0)
+        .is_some_and(|pane| pane.emissive != emissive)
+        && let Some(mut pane) = materials.get_mut(&glow.0)
+    {
+        pane.emissive = emissive;
     }
     let cobweb = evening::cobweb_shows(now);
     for mut thread in &mut threads {
@@ -600,4 +619,9 @@ pub(super) fn light_the_set(
 }
 
 /// The indoor exposure as a multiplier, for emissive values given in nits.
-const INDOORS_EXPOSURE: f32 = 1.0 / (1.2 * 32.0);
+fn indoor_exposure() -> f32 {
+    bevy::camera::Exposure {
+        ev100: INDOORS.ev100,
+    }
+    .exposure()
+}
