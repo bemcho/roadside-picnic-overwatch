@@ -75,13 +75,13 @@ pub(crate) fn lob(from: Vec3, to: Vec3) -> Vec3 {
 /// The stalker throwing a nut: on foot, or from the galosh's deck.
 type Thrower<'w, 's> = Query<'w, 's, (&'static Transform, Option<&'static Driving>), With<Player>>;
 
+/// The camera the pointer aims through.
+type Aim<'w, 's> = Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<PlayerCamera>>;
+
 pub(super) fn throw_nut(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
-    terrain: Res<Terrain>,
-    look: Res<NutLook>,
-    window: Single<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
+    (keys, terrain, look): (Res<ButtonInput<KeyCode>>, Res<Terrain>, Res<NutLook>),
+    (window, cameras): (Single<&Window, With<PrimaryWindow>>, Aim),
     (stalkers, galoshes): (Thrower, Query<(), With<Galosh>>),
     roots: Query<Entity, With<ZoneRoot>>,
     nuts: Query<(Entity, &Nut)>,

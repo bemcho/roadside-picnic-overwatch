@@ -33,6 +33,12 @@ foot or in an armored vehicle; progress is saved and restored.
 - New Harmont with townsfolk and traffic, the Institute with its carrier and
   helicopters, and the Perimeter: cordon walls, guards, a UN patrol and
   scanning guns.
+- The novel's anomalies (mosquito bald, meat grinder, witch's jelly, burning
+  fluff, silver cobweb, merry ghost, shadow, lightning, heat patch, crawling
+  shimmer), mostly unseen until a thrown nut gives them away, and the
+  Institute's marked road to the Garage.
+- Chapter 1: the run for the full empty with Kirill and Tender aboard the
+  Institute's galosh hover platform, after the novel.
 - Day/night cycle and weather with wind, ground fog and clouds.
 - Procedurally rigged wildlife with grounded gait animation, flight, calls, and
   positional sound.
@@ -56,8 +62,9 @@ This is an active prototype rather than a finished campaign.
 | `Shift` | Run |
 | `Space` | Jump; while driving, brake |
 | `Ctrl` | Hold to crawl |
+| `G` | Throw a nut toward the pointer (on foot or from the galosh) |
 | Walk into a solid | Climb onto a rock, building or other solid |
-| `E` | Enter or exit the armored vehicle, or the Institute carrier while it stands still |
+| `E` | Enter or exit the armored vehicle, the galosh while it stands, or the Institute carrier while it stands still; in Chapter 1, lift the full empty |
 | `W/S`, `A/D` (vehicle) | Accelerate/reverse, steer |
 | Right mouse drag | Rotate the camera |
 | Mouse wheel | Zoom from over the shoulder out to the whole map |

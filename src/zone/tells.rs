@@ -42,13 +42,52 @@ pub(super) struct Spark(Vec3);
 #[derive(Component)]
 pub(super) struct Bolt;
 
-/// The shimmer's tremor, and where it drifts: back and forth across `across`.
-#[derive(Component)]
+/// Where a shimmer drifts: back and forth through `home`, `across` times
+/// `DRIFT_REACH` either side, until `until` (it stops there).
+#[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct Drift {
-    pub home: Vec2,
-    pub across: Vec2,
-    /// When it set off from `home`, in elapsed seconds.
-    pub since: f32,
+    home: Vec2,
+    across: Vec2,
+    /// When it passed `home` heading along `across`, in elapsed seconds.
+    since: f32,
+    until: f32,
+}
+
+impl Drift {
+    /// Back and forth along `across`, for good.
+    fn swinging(home: Vec2, across: Vec2) -> Self {
+        Self {
+            home,
+            across,
+            since: 0.0,
+            until: f32::INFINITY,
+        }
+    }
+
+    /// Once from `from` across `through` to as far beyond, where it stops:
+    /// a quarter swing to reach `through`, another to stop.
+    pub(crate) fn crossing(from: Vec2, through: Vec2, now: f32) -> Self {
+        let quarter = DRIFT_PERIOD / 4.0;
+        Self {
+            home: through,
+            across: (through - from) / DRIFT_REACH,
+            since: now + quarter,
+            until: now + 2.0 * quarter,
+        }
+    }
+
+    /// Where it is at elapsed second `t`.
+    pub(crate) fn at(&self, t: f32) -> Vec2 {
+        let t = t.min(self.until);
+        let swing = ((t - self.since) / DRIFT_PERIOD * TAU).sin() * DRIFT_REACH;
+        self.home + self.across * swing
+    }
+
+    /// When it is first `distance` past `home` on its way, in elapsed seconds.
+    pub(crate) fn past(&self, distance: f32) -> f32 {
+        let reach = self.across.length() * DRIFT_REACH;
+        self.since + (distance / reach).clamp(0.0, 1.0).asin() / TAU * DRIFT_PERIOD
+    }
 }
 
 const TUFTS: usize = 18;
@@ -56,6 +95,8 @@ const SPARKS: usize = 7;
 /// How far the shimmer drifts either side of home, and in what time.
 const DRIFT_REACH: f32 = 45.0;
 const DRIFT_PERIOD: f32 = 150.0;
+/// The open-ground shimmer's line: parallel to the marked road beside it.
+const SHIMMER_ALONG: Vec2 = Vec2::new(0.939, 0.344);
 /// Seconds in a cobweb's dim before its threads show.
 const COBWEB_REVEAL: f32 = 1.5;
 const COBWEB_SIGHT: f32 = 6.0;
@@ -132,11 +173,9 @@ pub(super) fn dress_anomalies(
             AnomalyKind::HeatPatch => heat(&mut parent, looks),
             AnomalyKind::CrawlingShimmer => {
                 shimmer(&mut parent, looks);
-                parent.insert(Drift {
-                    home: pose.translation.xz(),
-                    across: Vec2::new(0.6, 0.8),
-                    since: 0.0,
-                });
+                // Along the marked road, well off it, until Chapter 1
+                // sends it across.
+                parent.insert(Drift::swinging(pose.translation.xz(), SHIMMER_ALONG));
             }
         }
     }
@@ -576,8 +615,7 @@ pub(super) fn drift_shimmers(
 ) {
     let t = time.elapsed_secs();
     for (drift, mut pose) in &mut shimmers {
-        let swing = ((t - drift.since) / DRIFT_PERIOD * TAU).sin() * DRIFT_REACH;
-        let at = drift.home + drift.across * swing;
+        let at = drift.at(t);
         pose.translation = at.extend(terrain.mesh_height_at(at)).xzy();
     }
 }
@@ -585,6 +623,54 @@ pub(super) fn drift_shimmers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shimmer_keeps_off_the_marked_road_until_it_is_sent() {
+        let terrain = crate::world::Terrain::new();
+        let Some(shimmer) = super::super::anomalies::placements(&terrain)
+            .into_iter()
+            .find(|placement| placement.kind == AnomalyKind::CrawlingShimmer)
+        else {
+            panic!("a shimmer by the road");
+        };
+        let drift = Drift::swinging(shimmer.at.xz(), SHIMMER_ALONG);
+        let road = super::super::markers::marked_road();
+        let off_road = |at: Vec2| {
+            road.windows(2)
+                .map(|leg| {
+                    let (a, b) = (leg[0], leg[1]);
+                    let t = ((at - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+                    at.distance(a.lerp(b, t))
+                })
+                .fold(f32::INFINITY, f32::min)
+        };
+        let nearest = (0..300)
+            .map(|second| off_road(drift.at(second as f32)))
+            .fold(f32::INFINITY, f32::min);
+        assert!(nearest > 25.0, "{nearest} m off the road at its nearest");
+        let sent_from = off_road(drift.at(0.0));
+        assert!(sent_from > 30.0, "far enough to clear it beyond");
+    }
+
+    #[test]
+    fn a_sent_shimmer_crosses_once_and_stops_as_far_beyond() {
+        let (from, through) = (Vec2::new(0.0, 40.0), Vec2::ZERO);
+        let drift = Drift::crossing(from, through, 100.0);
+        assert!(
+            drift.at(100.0).distance(from) < 1e-3,
+            "sets off from where it is"
+        );
+        let crossed = 100.0 + DRIFT_PERIOD / 4.0;
+        assert!(drift.at(crossed).distance(through) < 1e-3);
+        let beyond = Vec2::new(0.0, -40.0);
+        assert!(drift.at(crossed + DRIFT_PERIOD / 4.0).distance(beyond) < 1e-3);
+        assert!(
+            drift.at(crossed + DRIFT_PERIOD).distance(beyond) < 1e-3,
+            "and stays"
+        );
+        let clear = drift.past(25.0);
+        assert!((drift.at(clear).length() - 25.0).abs() < 1e-2);
+    }
 
     #[test]
     fn a_bald_patch_is_a_flat_star() {

@@ -11,15 +11,21 @@ read [`arch-readme-detailed.md`](./arch-readme-detailed.md).
 
 Roadside-Picnic is a Bevy 0.20 ECS application. The top-level composition root
 is [`src/main.rs`](./src/main.rs). It installs Bevy's default plugins, the
-state machine, shared asset preloading, and six project plugins:
+state machine, shared asset preloading, and seven project plugins:
 
 - `GameAudioPlugin`: synthesized audio, footsteps by the ground underfoot
   (`world::footing_under`), engine, mute, and creature cues.
 - `WorldPlugin`: terrain, water, roads, scenery, base, sites, wildlife, and lighting.
 - `PlayerPlugin`: stalker, animation, camera, input, collision, and armored vehicle.
-- `ZonePlugin`: the current run's anomaly and collectible-object loop.
+- `ZonePlugin`: the novel's anomalies (`AnomalyKind`, one pure `effect` rule,
+  code-built tells), thrown nuts (G), the marked road's 27 poles, the Garage's
+  spots, and the placeholder collectibles.
+- `StoryPlugin` (`src/story/`): Chapter 1, the run for the full empty: a
+  `Chapter` resource moved through `Stage`s by a pure rule (`next_stage`), the
+  galosh in the yard, Kirill and Tender, the full empty and canisters, the
+  shimmer's crossing, the clock hold, and its HUD lines.
 - `UiPlugin`: splash, loading state, entry curtain, death splash, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
-- `SavePlugin` (`src/save.rs`): saved progress (survey, clock, stalker, car and a taken carrier).
+- `SavePlugin` (`src/save.rs`): saved progress (survey, clock, stalker, car, a taken carrier, the anomalies found and a finished Chapter 1).
 
 Native builds also add `FrameTracePlugin` (`src/frame_trace.rs`), which does
 nothing unless `--trace-frames <FILE>` names a CSV to log every frame to.
@@ -54,6 +60,7 @@ flowchart LR
     MAIN --> PLAYER["PlayerPlugin"]
     MAIN --> AUDIO["GameAudioPlugin"]
     MAIN --> ZONE["ZonePlugin"]
+    MAIN --> STORY["StoryPlugin"]
     MAIN --> UI["UiPlugin"]
 
     ASSETS --> SPLASH
@@ -143,7 +150,8 @@ flowchart LR
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast` |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD, FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
-| Zone loop | `src/zone/` | Current placeholder anomalies, collectible markers, run counters |
+| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals, `Drift`), nuts (`nuts.rs`), the marked road (`markers.rs`), Garage spots (`garage.rs`), `Discoveries`, placeholder collectibles, run counters |
+| Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
 | Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points |
 
@@ -207,7 +215,10 @@ is not preloaded, the splash can report ready before that asset is available.
   atmosphere, `GroundFog` and distance-fog settings. The camera's depth texture
   is bound for sampling, because the fog pass reads it.
 - `GameAudioPlugin` starts the Zone ambience.
-- `ZonePlugin` spawns its per-run anomaly and collectible placeholders.
+- `ZonePlugin` spawns the anomalies (dressed on the next frame by
+  `dress_anomalies`), the marked road's poles and the placeholder collectibles.
+- `StoryPlugin` spawns its `StoryRoot` (the galosh at its berth, the crew, the
+  canisters and the full empty) and its HUD panel.
 - `UiPlugin` creates the HUD.
 
 Most persistent roots are tagged and despawned on leaving `InGame`. Pausing does
@@ -253,7 +264,10 @@ Update, only while InGamePhase::Running
   camera follow
   order rings (pulsing) and route line
   stalker animation, body pitch, coat swing
-  anomaly checks
+  anomaly checks (`trigger_anomalies`: Died / HeartFailure), nuts, finds
+  Chapter 1: restart on Respawn -> advance_chapter -> enter_stage (clock hold,
+  course recorder) -> cross_shimmer -> walk_crew -> HUD; PostUpdate seats the
+    crew and carries the full empty
   Perimeter guns: mark trespassers -> sweep beams / lock on -> spin, fire
     bursts (tracers, Downed, Respawn, GunSound) -> fly tracers
     -> beams, spots, muzzle flashes + head yaw / barrel spin
@@ -1291,10 +1305,15 @@ than stretching `sites.rs` into a universal object registry.
 
 Use Bevy messages for one-shot communication, matching the existing patterns:
 
-- `Died`: sent by anomaly/mutant attacks and the Perimeter guns, read by the
+- `Died`: sent by anomalies (`zone/anomalies.rs`, at once or when a cobweb's
+  `HeartFailure` runs out), mutant attacks and the Perimeter guns, read by the
   death splash (`ui/death.rs`), which stops the Zone (`InGamePhase::Dead`).
 - `Respawn`: sent by the death splash when it ends, read by `PlayerPlugin` (and
-  by the guns, to clear `Trespasser`, and the rescue helicopter, to let go).
+  by the guns, to clear `Trespasser`, the rescue helicopter, to let go, and
+  Chapter 1, to start over from the yard).
+- A story stage is not a message: `Chapter` is a resource that systems read,
+  and `enter_stage` acts once on each change. Add a stage to `Stage`, its rule
+  to `next_stage` (with a test), and its objective and line to `ui/text.rs`.
 - `CreatureSound`: written by movement/AI, read by the audio plugin.
 - `GunSound`: written when a Perimeter gun starts a burst, read by the audio plugin.
 - `TreeBreak`: read by tree-fall systems.

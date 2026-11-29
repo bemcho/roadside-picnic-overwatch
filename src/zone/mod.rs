@@ -11,8 +11,8 @@ pub(crate) mod markers;
 mod nuts;
 mod tells;
 
+pub(crate) use anomalies::KeepOut;
 pub use anomalies::{Anomaly, AnomalyKind, Discoveries};
-pub(crate) use anomalies::{Found, HEART_FAILURE_SECONDS, HeartFailure, KeepOut};
 pub(crate) use tells::Drift;
 
 use bevy::prelude::*;

@@ -11,6 +11,7 @@ mod player;
 mod render;
 mod save;
 mod states;
+mod story;
 mod ui;
 mod world;
 mod zone;
@@ -27,6 +28,7 @@ use launch::LaunchOptions;
 use player::PlayerPlugin;
 use save::SavePlugin;
 use states::{AppState, InGamePhase, SplashPhase, toggle_pause};
+use story::StoryPlugin;
 use ui::UiPlugin;
 use world::WorldPlugin;
 use zone::ZonePlugin;
@@ -65,6 +67,7 @@ fn main() {
             WorldPlugin,
             PlayerPlugin,
             ZonePlugin,
+            StoryPlugin,
             UiPlugin,
             SavePlugin,
         ))

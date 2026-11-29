@@ -522,3 +522,43 @@ pub fn hud_position(at: [f32; 3]) -> String {
     let [x, y, z] = at;
     format!("X: {x:.1} Y: {y:.1} Z: {z:.1}")
 }
+
+/// Chapter 1's title, over its objective line.
+pub const CHAPTER_ONE_TITLE: &str = "Chapter 1: The full empty";
+
+/// What to do now in Chapter 1, indexed like `story::Stage`.
+pub const CHAPTER_ONE_OBJECTIVES: [&str; 11] = [
+    "Kirill and Tender wait by the galosh in the yard. Board it (E).",
+    "Fly slow ahead along the markers into the Zone (click ahead on the road).",
+    "Stop and hold still until it passes.",
+    "Keep along the markers to the last one, the twenty-seventh.",
+    "Past the last marker nobody vouches for the way. Throw nuts (G) toward the Garage, find the bald and fly around it.",
+    "Set the galosh down by the Garage and climb off (E).",
+    "Find the full empty in the Garage. Mind the pit, and keep Kirill close.",
+    "Lift it with Kirill.",
+    "Carry the full empty to the galosh, slowly, and load it (E).",
+    "Kirill has set the course recorder: the galosh flies the same way home.",
+    "Chapter 1 is done.",
+];
+
+/// What Red says on reaching each stage, indexed like `story::Stage`.
+pub const CHAPTER_ONE_LINES: [&str; 11] = [
+    "Red: \"Suits on, visors down. Kirill, you fly. Tender, sit and don't touch anything.\"",
+    "Red: \"Slow ahead along the markers. Five meters, no higher.\"",
+    "Red: \"Stop. Nobody moves. Not a finger.\"",
+    "Red: \"It's gone. Slow ahead.\"",
+    "Red: \"Kirill, stop here. From now on, nuts.\"",
+    "Red: \"There it is. Down, slowly. Tender stays aboard.\"",
+    "Red: \"Step where I step, Kirill. Not a pace to the side.\"",
+    "Red: \"Careful. Take your side... lift.\"",
+    "Red: \"Heavy devil. Sideways, sideways. Don't hurry.\"",
+    "Red: \"Course recorder on. Same way back, same speed.\"",
+    "",
+];
+
+/// The epilogue, shown one after another once the galosh is home.
+pub const CHAPTER_ONE_EPILOGUE: [&str; 3] = [
+    "Decontamination: three boiling waters, three lyes. Five hours and ten minutes in the Zone, by the clock outside.",
+    "A full empty for the Institute, and a double bonus for the run.",
+    "That evening at the Borscht, Dick Noonan sits down beside Red: \"Kirill Panov is dead. His heart. They found him in the shower.\"",
+];

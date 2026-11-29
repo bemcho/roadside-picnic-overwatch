@@ -73,6 +73,7 @@ pub(crate) enum Effect {
 }
 
 impl AnomalyKind {
+    #[cfg(test)]
     pub const ALL: [Self; 10] = [
         Self::MosquitoBald,
         Self::MeatGrinder,
@@ -248,7 +249,8 @@ const OPEN_GROUND: [(AnomalyKind, Vec2); 9] = [
     (AnomalyKind::Lightning, map(860.0, 425.0)),
     (AnomalyKind::HeatPatch, map(600.0, 420.0)),
     (AnomalyKind::WitchsJelly, map(700.0, 300.0)),
-    (AnomalyKind::CrawlingShimmer, map(655.0, 340.0)),
+    // 38 m off the marked road by its sixteenth and seventeenth markers.
+    (AnomalyKind::CrawlingShimmer, Vec2::new(179.0, 104.0)),
 ];
 
 /// Every anomaly, in save order: the open ground's, then the Garage's, then
