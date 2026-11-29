@@ -91,27 +91,6 @@ suggested fix.
   `~/Projects/agentic/roadside-picnic-overwatch/specs/2026-11-29-world-dump-example.md`:
   read-only, nothing in the game reads it back.
 
-## `rig_stalker.py`: the Idle clip's head snaps as the loop wraps
-
-- **What:** Idle turns the head with `sin(TAU*t*0.5 + 1)`, half the clip's
-  frequency, so the head jumps about 3.4° each time the loop restarts.
-- **How it shows:** a small head twitch every Idle cycle on every rigged person
-  (stalker, guards, townsfolk, the Borscht people).
-- **Where:** `tools/rig_stalker.py:699` (the Idle clip's `head`).
-- **Found:** 2026-11-29, rigging the eight Borscht people (`--tavern`).
-- **Fix:** `sin(TAU*t + 1)`, then rebuild every rig (it changes every shipped GLB,
-  so do it as one rebuild).
-
-## `rig_stalker.py --weights-from` builds are not reproducible
-
-- **What:** two runs of the same `--weights-from` build give different skin weights
-  (seen on the scientist with the tool unchanged), so a rebuild can't be checked by
-  comparing bytes.
-- **Where:** `tools/rig_stalker.py`, the weight copy.
-- **Found:** 2026-11-29, Borscht rigging.
-- **Fix:** find what makes the copy nondeterministic (iteration order, BVH ties), or
-  compare skeleton and clips instead of bytes.
-
 ## `rig_stalker.py` cannot fit arms held out in an A-pose
 
 - **What:** the joint fit reads hanging arms or a T-pose only; arms held out at an

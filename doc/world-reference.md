@@ -1627,7 +1627,11 @@ the stalker stands still.
   `swing_coat` drives) is no longer loaded; it and the soldier's unrigged sources
   are in the asset archive (see Asset tiers). Edit motion in the script and regenerate
   rather than hand-editing the GLB. Preview clips with
-  `~/Projects/agentic/agentic-tooling/media/glb-preview`.
+  `~/Projects/agentic/agentic-tooling/media/glb-preview`; check what a rebuild moved
+  with `media/glb-diff` there (`--ignore NORMAL,TANGENT,indices`: Blender's glTF round
+  trip reorders a few tiny triangles from run to run, while skeleton, weights,
+  positions and clips rebuild identically). Every clip loops on whole cycles of its
+  length, so no bone jumps as a clip wraps.
 - **Sky & lighting** (`src/world/mod.rs`, `weather.rs`) use Bevy's physical `Atmosphere` with
   a `SunDisk` lit at `lux::RAW_SUNLIGHT` and a moon at `MOON_LUX`; the camera runs HDR at
   `Exposure { ev100: 13.0 }` by day, eased toward 9.0 at night by `light_the_sky`. Tune light
