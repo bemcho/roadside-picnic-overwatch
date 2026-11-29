@@ -2257,12 +2257,15 @@ Why it is built this way:
   anomaly, animated by small systems (flames at night, fluff on `Wind`,
   cobweb threads near the stalker, the shadow from the `Sun` transform).
 
-`StoryPlugin` (`story/`) plays Chapter 1 over this. `Chapter { stage, since }`
+`StoryPlugin` (`story/`) plays Chapter 1 over this. `Chapter { stage, since, entered }`
 is a resource; `advance_chapter` gathers `Facts` (aboard, positions, E by the
 full empty, Kirill arrived, homing, the shimmer clear, seconds in the stage)
-and asks the pure `next_stage`; `enter_stage` acts once per change (hold the
-`WorldClock` on boarding, `Galosh::fly_home` on the return, release it 5 h
-10 min later at the end). `cross_shimmer` replaces the nearest shimmer's
+and asks the pure `next_stage`; `enter_stage` acts once per change and keeps
+the stage it acted on in `Chapter`, so a restart clears it (`Galosh::fly_home`
+on the return, the `WorldClock` released 5 h 10 min on at the end);
+`hold_clock` holds the clock while the run is under way and the stalker
+within 60 m of the galosh. The chain runs `.after(fly_galosh)`, the end of
+the player chain, so a boarding, exit or respawn that frame is already seen. `cross_shimmer` replaces the nearest shimmer's
 `Drift` with a one-way `Drift::crossing` over the road by marker 17, from
 where it is, so it never jumps and never crosses again; the stage waits
 until `Drift::past(25 m)`. Kirill and Tender (`crew.rs`) are townsfolk rigs

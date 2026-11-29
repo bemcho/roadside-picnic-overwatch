@@ -63,6 +63,7 @@ impl Plugin for ZonePlugin {
                     anomalies::cycle_anomalies,
                     tells::drift_shimmers,
                     anomalies::trigger_anomalies,
+                    anomalies::heal_on_respawn,
                     anomalies::stop_hearts,
                     nuts::throw_nut,
                     nuts::fly_nuts,

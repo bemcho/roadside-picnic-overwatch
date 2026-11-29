@@ -14,7 +14,7 @@ mod scene;
 
 use bevy::prelude::*;
 
-use crate::player::{Driving, Galosh, Player, Respawn, spawn_galosh};
+use crate::player::{Driving, Galosh, Player, Respawn, fly_galosh, spawn_galosh};
 use crate::states::{AppState, InGamePhase};
 use crate::world::{Terrain, WorldClock};
 use crate::zone::{garage, markers};
@@ -48,23 +48,39 @@ pub enum Stage {
     Done,
 }
 
-/// Chapter 1's progress: its stage, and when it was reached.
+/// Chapter 1's progress: its stage, when it was reached, and the stage
+/// whose start `enter_stage` has acted on.
 #[derive(Resource, Default, Debug)]
 pub struct Chapter {
     pub stage: Stage,
     since: f32,
+    entered: Option<Stage>,
 }
 
 impl Chapter {
+    /// A chapter starting over at `now`, in elapsed seconds.
+    fn starting(now: f32) -> Self {
+        Self {
+            since: now,
+            ..default()
+        }
+    }
+
     pub fn done(&self) -> bool {
         self.stage == Stage::Done
     }
 
-    /// A finished chapter, as a save restores it.
+    /// Under way: boarded and not yet home.
+    pub fn in_progress(&self) -> bool {
+        !matches!(self.stage, Stage::Briefing | Stage::Done)
+    }
+
+    /// A finished chapter, as a save restores it: no epilogue left to show.
     pub fn finished() -> Self {
         Self {
             stage: Stage::Done,
-            since: 0.0,
+            since: f32::NEG_INFINITY,
+            entered: Some(Stage::Done),
         }
     }
 }
@@ -94,6 +110,9 @@ const REACH: f32 = 15.0;
 const AT_GARAGE: f32 = 40.0;
 /// The epilogue's hours: five hours and ten minutes in the Zone.
 const RUN_HOURS: f32 = 5.0 + 10.0 / 60.0;
+/// The clock stops for the run only while the stalker keeps this near the
+/// galosh: one who walks off and plays on has the day back.
+const ON_THE_RUN: f32 = 60.0;
 
 /// Where the galosh waits in the hangar yard, west of the hangar, bow to the gate.
 pub(crate) const BERTH: Vec2 = Vec2::new(805.0, -75.0);
@@ -118,9 +137,10 @@ pub(crate) fn next_stage(stage: Stage, facts: Facts) -> Option<Stage> {
         {
             Some(Stage::Garage)
         }
-        Stage::Garage if facts.lifting => Some(Stage::Lifting),
-        Stage::Lifting if facts.kirill_ready => Some(Stage::Carry),
-        Stage::Carry if facts.aboard => Some(Stage::Return),
+        // On foot: an E that also boarded the galosh lifts nothing.
+        Stage::Garage if facts.lifting && !facts.aboard => Some(Stage::Lifting),
+        Stage::Lifting if facts.kirill_ready && !facts.aboard => Some(Stage::Carry),
+        Stage::Carry if facts.aboard && facts.seconds > 2.0 => Some(Stage::Return),
         Stage::Return if facts.aboard && !facts.homing && facts.seconds > 2.0 => Some(Stage::Done),
         _ => None,
     }
@@ -151,11 +171,14 @@ impl Plugin for StoryPlugin {
                     restart_on_respawn,
                     advance_chapter,
                     enter_stage,
+                    hold_clock,
                     scene::cross_shimmer,
                     crew::walk_crew,
                     hud::update_story_hud,
                 )
                     .chain()
+                    // After the stalker has boarded, left or respawned this frame.
+                    .after(fly_galosh)
                     .run_if(in_state(InGamePhase::Running)),
             )
             .add_systems(
@@ -179,10 +202,19 @@ pub(crate) struct StoryRoot;
 #[derive(Component)]
 pub(crate) struct ChapterGalosh;
 
-fn spawn_story(mut commands: Commands, server: Res<AssetServer>, terrain: Res<Terrain>) {
+fn spawn_story(
+    mut commands: Commands,
+    time: Res<Time>,
+    server: Res<AssetServer>,
+    terrain: Res<Terrain>,
+    mut chapter: ResMut<Chapter>,
+) {
     let root = commands
         .spawn((StoryRoot, Transform::default(), Visibility::default()))
         .id();
+    // Red's first line shows from entering the Zone; a save restores a
+    // finished chapter after this.
+    *chapter = Chapter::starting(time.elapsed_secs());
     let galosh = spawn_galosh(&mut commands, &server, BERTH, 0.0, &terrain);
     commands
         .entity(galosh)
@@ -216,7 +248,7 @@ fn advance_chapter(
         galosh: galosh_at.translation.xz(),
         stalker: stalker.translation.xz(),
         lifting: keys.just_pressed(KeyCode::KeyE)
-            && stalker.translation.distance(garage::full_empty()) < 2.0,
+            && stalker.translation.xz().distance(garage::full_empty().xz()) < 2.0,
         kirill_ready: kirill.single().is_ok_and(crew::Walker::arrived),
         homing: galosh.homing(),
         shimmer_clear: crossing.0.is_some_and(|clear| now > clear),
@@ -228,20 +260,18 @@ fn advance_chapter(
     }
 }
 
-/// What a stage does as it begins: holding the clock from boarding to
-/// decontamination, setting the course recorder, and the clock's jump at the end.
+/// What a stage does as it begins: setting the course recorder, and the
+/// clock's jump at the end.
 fn enter_stage(
-    chapter: Res<Chapter>,
+    mut chapter: ResMut<Chapter>,
     mut clock: ResMut<WorldClock>,
     mut galoshes: Query<&mut Galosh, With<ChapterGalosh>>,
-    mut entered: Local<Option<Stage>>,
 ) {
-    if *entered == Some(chapter.stage) {
+    if chapter.entered == Some(chapter.stage) {
         return;
     }
-    *entered = Some(chapter.stage);
+    chapter.entered = Some(chapter.stage);
     match chapter.stage {
-        Stage::Outbound => clock.hold(),
         Stage::Return => {
             for mut galosh in &mut galoshes {
                 galosh.fly_home();
@@ -252,8 +282,32 @@ fn enter_stage(
     }
 }
 
+/// Holds the clock from boarding to decontamination, as the novel tells the
+/// run in one breath, while the stalker stays with the galosh.
+fn hold_clock(
+    chapter: Res<Chapter>,
+    mut clock: ResMut<WorldClock>,
+    stalkers: Query<&Transform, With<Player>>,
+    galoshes: Query<&Transform, (With<ChapterGalosh>, Without<Player>)>,
+) {
+    let on_the_run = chapter.in_progress()
+        && stalkers
+            .single()
+            .ok()
+            .zip(galoshes.single().ok())
+            .is_some_and(|(stalker, galosh)| {
+                stalker.translation.xz().distance(galosh.translation.xz()) < ON_THE_RUN
+            });
+    if on_the_run {
+        clock.hold();
+    } else {
+        clock.release(0.0);
+    }
+}
+
 /// Dying in the chapter starts it over: everyone back in the yard.
 fn restart_on_respawn(
+    time: Res<Time>,
     mut respawns: MessageReader<Respawn>,
     terrain: Res<Terrain>,
     mut chapter: ResMut<Chapter>,
@@ -263,7 +317,7 @@ fn restart_on_respawn(
     if respawns.read().count() == 0 || chapter.done() {
         return;
     }
-    *chapter = Chapter::default();
+    *chapter = Chapter::starting(time.elapsed_secs());
     clock.release(0.0);
     for (mut galosh, mut pose) in &mut galoshes {
         galosh.reset();
@@ -316,12 +370,37 @@ mod tests {
             ..off
         };
         assert_eq!(at(Stage::Garage, lift), Some(Stage::Lifting));
+        let boarding = Facts {
+            aboard: true,
+            ..lift
+        };
+        assert_eq!(
+            at(Stage::Garage, boarding),
+            None,
+            "an E that boards lifts nothing"
+        );
         let ready = Facts {
             kirill_ready: true,
             ..off
         };
         assert_eq!(at(Stage::Lifting, ready), Some(Stage::Carry));
-        assert_eq!(at(Stage::Carry, aboard(landing)), Some(Stage::Return));
+        assert_eq!(
+            at(
+                Stage::Lifting,
+                Facts {
+                    aboard: true,
+                    ..ready
+                }
+            ),
+            None,
+            "on foot"
+        );
+        assert_eq!(at(Stage::Carry, aboard(landing)), None, "not on the same E");
+        let loaded = Facts {
+            seconds: 5.0,
+            ..aboard(landing)
+        };
+        assert_eq!(at(Stage::Carry, loaded), Some(Stage::Return));
         let flying = Facts {
             homing: true,
             seconds: 30.0,

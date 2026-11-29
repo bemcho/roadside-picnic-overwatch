@@ -231,8 +231,11 @@ pub(super) fn walk_crew(
     let entered = *planned != Some(chapter.stage);
     *planned = Some(chapter.stage);
     let at = pose.translation.xz();
-    if let Some(path) = kirill_goal(chapter.stage, at, red.translation.xz(), entered) {
-        walker.path = path;
+    match kirill_goal(chapter.stage, at, red.translation.xz(), entered) {
+        Some(path) => walker.path = path,
+        // A stage with nowhere to walk (aboard, or after a restart) stands him still.
+        None if entered => walker.path.clear(),
+        None => {}
     }
     let Some(&next) = walker.path.first() else {
         walker.walking = false;

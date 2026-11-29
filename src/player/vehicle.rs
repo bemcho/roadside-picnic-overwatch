@@ -13,8 +13,9 @@ pub(crate) use carrier::Carrier;
 pub(super) use carrier::{
     CARRIER_ROUTING, drive_carrier, run_carrier_tracks, spawn_carrier, steer_carrier,
 };
+pub(super) use galosh::HOVER_ROUTING;
+pub(crate) use galosh::fly_galosh;
 pub(crate) use galosh::{DECK, Galosh, spawn_galosh};
-pub(super) use galosh::{HOVER_ROUTING, fly_galosh};
 pub(super) use patrol::{Patrol, drive_patrol, spawn_patrol};
 pub(super) use traffic::{drive_traffic, flash_beacons, spawn_traffic};
 

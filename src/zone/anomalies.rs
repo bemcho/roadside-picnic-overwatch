@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use bevy::prelude::*;
 
 use super::{ZoneRoot, garage, markers};
-use crate::player::{Died, Driving, Gait, Galosh, Locomotion, Player};
+use crate::player::{Died, Driving, Gait, Galosh, Locomotion, Player, Respawn};
 use crate::world::{Collider, Describe, Pillar, Place, Terrain, map};
 
 /// The kinds of anomaly the Zone holds.
@@ -378,8 +378,9 @@ type Movers<'w, 's> = Query<
         &'static Transform,
         &'static Locomotion,
         Option<&'static Driving>,
+        Has<HeartFailure>,
     ),
-    (With<Player>, Without<HeartFailure>),
+    With<Player>,
 >;
 
 /// Kills, scorches or marks the stalker where an anomaly takes them. At the
@@ -394,7 +395,7 @@ pub(super) fn trigger_anomalies(
     galoshes: Query<(&GlobalTransform, &Galosh)>,
     mut anomalies: Query<(Entity, &Anomaly, &GlobalTransform, &mut Cycle)>,
 ) {
-    let Ok((stalker, pose, locomotion, driving)) = movers.single() else {
+    let Ok((stalker, pose, locomotion, driving, touched)) = movers.single() else {
         return;
     };
     let (at, moving, living) = match driving.map(|driving| galoshes.get(driving.0)) {
@@ -419,6 +420,8 @@ pub(super) fn trigger_anomalies(
                 cycle.exposure = (cycle.exposure - time.delta_secs()).max(0.0);
                 continue;
             }
+            // A heart already failing fails no faster.
+            Effect::Touch if touched => continue,
             Effect::Touch => {
                 commands
                     .entity(stalker)
@@ -447,6 +450,20 @@ pub(super) fn trigger_anomalies(
     }
 }
 
+/// A stalker who wakes in the hangar after dying wakes whole.
+pub(super) fn heal_on_respawn(
+    mut commands: Commands,
+    mut respawns: MessageReader<Respawn>,
+    stalkers: Query<Entity, With<HeartFailure>>,
+) {
+    if respawns.read().count() == 0 {
+        return;
+    }
+    for stalker in &stalkers {
+        commands.entity(stalker).remove::<HeartFailure>();
+    }
+}
+
 /// The heart of a stalker who brushed the cobweb stops when its time is up.
 pub(super) fn stop_hearts(
     mut commands: Commands,
@@ -465,6 +482,21 @@ pub(super) fn stop_hearts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stalker_who_died_otherwise_wakes_with_a_sound_heart() {
+        let mut world = World::new();
+        world.init_resource::<Messages<Respawn>>();
+        let stalker = world
+            .spawn(HeartFailure(Timer::from_seconds(1.0, TimerMode::Once)))
+            .id();
+        world.write_message(Respawn);
+        world
+            .run_system_cached(heal_on_respawn)
+            .expect("the system runs");
+        world.flush();
+        assert!(!world.entity(stalker).contains::<HeartFailure>());
+    }
 
     fn standing(at: Vec2) -> Victim {
         Victim {

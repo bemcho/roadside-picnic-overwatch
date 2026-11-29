@@ -265,9 +265,10 @@ Update, only while InGamePhase::Running
   order rings (pulsing) and route line
   stalker animation, body pitch, coat swing
   anomaly checks (`trigger_anomalies`: Died / HeartFailure), nuts, finds
-  Chapter 1: restart on Respawn -> advance_chapter -> enter_stage (clock hold,
-  course recorder) -> cross_shimmer -> walk_crew -> HUD; PostUpdate seats the
-    crew and carries the full empty
+  Chapter 1, after the player chain: restart on Respawn -> advance_chapter ->
+  enter_stage (course recorder, the clock's jump) -> hold_clock ->
+  cross_shimmer -> walk_crew -> HUD; PostUpdate seats the crew and carries
+    the full empty
   Perimeter guns: mark trespassers -> sweep beams / lock on -> spin, fire
     bursts (tracers, Downed, Respawn, GunSound) -> fly tracers
     -> beams, spots, muzzle flashes + head yaw / barrel spin

@@ -221,8 +221,9 @@ struct Command {
     brake: bool,
 }
 
-/// What the galosh is told this frame: its course home first, then the
-/// stalker's click order, then WASD (which cancels the order).
+/// What the galosh is told this frame: its course home first, then Space (a
+/// full stop that cancels the order), then WASD (which cancels it too), then
+/// the stalker's click order.
 fn command(
     galosh: &mut Galosh,
     order: &mut MoveOrder,
@@ -244,22 +245,25 @@ fn command(
             None => Command::default(),
         };
     }
+    if keys.pressed(KeyCode::Space) {
+        order.cancel();
+        return Command {
+            brake: true,
+            ..default()
+        };
+    }
     let steered = [KeyCode::KeyW, KeyCode::KeyS, KeyCode::KeyA, KeyCode::KeyD];
     if keys.any_pressed(steered) {
         order.cancel();
         return Command {
             throttle: axis(keys, KeyCode::KeyW, KeyCode::KeyS),
             turn: axis(keys, KeyCode::KeyA, KeyCode::KeyD),
-            brake: keys.pressed(KeyCode::Space),
+            brake: false,
         };
     }
-    let brake = keys.pressed(KeyCode::Space);
     match order.steer(at) {
-        Some(direction) => Command {
-            brake,
-            ..toward(direction, facing, order.remaining(at))
-        },
-        None => Command { brake, ..default() },
+        Some(direction) => toward(direction, facing, order.remaining(at)),
+        None => Command::default(),
     }
 }
 
@@ -304,6 +308,23 @@ mod tests {
         assert_eq!(galosh.homing.first(), Some(&Vec2::new(20.0, 0.0)));
         assert_eq!(galosh.homing.last(), Some(&Vec2::ZERO));
         assert!(galosh.course.is_empty());
+    }
+
+    #[test]
+    fn space_stops_the_galosh_and_drops_its_order() {
+        let mut galosh = Galosh::default();
+        let mut order = MoveOrder::default();
+        order.give(vec![Vec2::new(0.0, 100.0)], Vec2::ZERO, false, 1.0);
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::Space);
+        let stop = command(&mut galosh, &mut order, &keys, Vec2::ZERO, Vec2::Y);
+        assert!(stop.brake);
+        assert_eq!(
+            (stop.throttle, stop.turn),
+            (0.0, 0.0),
+            "no thrust, so it settles"
+        );
+        assert!(order.steer(Vec2::ZERO).is_none(), "the click order is gone");
     }
 
     #[test]

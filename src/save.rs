@@ -279,9 +279,13 @@ fn save_progress(
         car.translation
     };
     // Saved while dead, the stalker comes back where they wake: at the
-    // hangar. Saved at the wheel, they come back standing beside what they
+    // hangar; so too mid-chapter, which is not saved and starts over in the
+    // yard. Saved at the wheel, they come back standing beside what they
     // drove.
-    let dead = phase.is_some_and(|phase| *phase.get() == InGamePhase::Dead);
+    let dead = phase.is_some_and(|phase| *phase.get() == InGamePhase::Dead)
+        || chapter
+            .as_ref()
+            .is_some_and(|chapter| chapter.in_progress());
     let stalker = match driving.and_then(|driving| seats.get(driving.0).ok()) {
         _ if dead => spawn_transform(&terrain).translation,
         Some((at, seat, slung)) => {

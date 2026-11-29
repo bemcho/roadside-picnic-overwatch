@@ -38,7 +38,7 @@ use camera::{
 };
 pub(crate) use orders::{MoveOrder, cast_to_ground};
 use orders::{Turning, issue_move_order, prepare_order_markers, replan_order, sync_order_markers};
-use vehicle::fly_galosh;
+pub(crate) use vehicle::fly_galosh;
 pub(crate) use vehicle::{DECK, Driving, Galosh, spawn_galosh};
 use vehicle::{
     Driver, Patrol, Vehicle, drive_carrier, drive_patrol, drive_traffic, drive_vehicle,

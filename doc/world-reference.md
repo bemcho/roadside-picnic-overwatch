@@ -1382,7 +1382,8 @@ the stalker stands still.
   (5 m, Red's "five meters, no higher") before moving, cruises at 6 m/s,
   turns at 0.7 rad/s and settles back when idle. A click flies it straight
   (`HOVER_ROUTING`: over solids, water and any grade) around only the found
-  anomalies' `KeepOut`s; WASD steers it and cancels the order. Its course
+  anomalies' `KeepOut`s; WASD steers it and cancels the order; Space stops
+  it and drops the order, so it settles. Its course
   recorder (курсограф) keeps a point every 5 m while the stalker is aboard;
   `fly_home` flies that course back, point by point within 3 m, ahead of any
   click or key. Metal underfoot, unclimbable, `InstitutePass` for the
@@ -1399,7 +1400,9 @@ the stalker stands still.
   the galosh too); meat grinder 3 / 3 (kills the living, then lies spent
   600 s); witch's jelly 1.6 / 0.6; burning fluff 10 / 3 (harmless to a
   suited stalker); silver cobweb 1 / 3 (a touch starts `HeartFailure`: the
-  stalker drops dead 180 s later, wherever they are); merry ghost 3.5 / 3
+  stalker drops dead 180 s later, wherever they are, every other anomaly
+  still taking them meanwhile; dying of anything else clears it,
+  `heal_on_respawn`); merry ghost 3.5 / 3
   (active 14 s of every 45); shadow 1.5 (harmless); lightning 4 / 12 (a bolt
   every 9 s after 1.5 s of sparks; prone bodies are spared); heat patch
   12 / 3 (scorches after 2.5 s); crawling shimmer 6 / 8 (takes only what
@@ -1438,15 +1441,19 @@ the stalker stands still.
 - **Chapter 1** (`src/story/`): the novel's first run, for the full empty.
   `Chapter` moves through `Stage`s on a pure rule (`next_stage`, tested):
   Briefing (Kirill and Tender wait beside the galosh at `BERTH`, 805, -75 in
-  the yard) → Outbound once the stalker boards (the `WorldClock` stops) →
+  the yard) → Outbound once the stalker boards (the `WorldClock` stops while
+  the run is under way and the stalker within 60 m of the galosh, so one
+  who walks off has the day back) →
   Shimmer within 15 m of marker 16 (the shimmer is sent across the road by
   marker 17 and passes in about a minute; moving into it kills) → Markers →
   Unmarked at the 27th marker (nuts, the bald) → Landing within 40 m of the
   Garage's landing → Garage once the stalker is off (Kirill follows two paces
-  behind; Tender stays aboard) → Lifting on E within 2 m of the full empty
+  behind; Tender stays aboard) → Lifting on E within 2 m of the full empty,
+  on foot (an E that boards the galosh lifts nothing)
   (Kirill comes round by way of the canisters, through the cobweb's threads,
   which the game never remarks on) → Carry (the empty rides between them;
-  Kirill keeps 1.4 m off Red's elbow) → Return on boarding (the course
+  Kirill keeps 1.4 m off Red's elbow) → Return on boarding, 2 s or more
+  into Carry (the course
   recorder flies the way back) → Done once home: the clock jumps 5 h 10 min,
   and the epilogue runs (decontamination, the bonus, Dick Noonan's news that
   Kirill died of heart failure). The crew are the townsfolk's rigged
@@ -1457,7 +1464,10 @@ the stalker stands still.
   panel (`story/hud.rs`) shows the chapter's title, the objective and, for
   9 s after each stage begins, Red's line (all in `ui/text.rs`); the
   epilogue's lines run 8 s each. Dying restarts the chapter from the yard;
-  the save keeps only whether it is done (`chapter1 done`).
+  the save keeps only whether it is done (`chapter1 done`), so a save made
+  mid-run puts the stalker back at the hangar spawn. The story's systems
+  run after the player chain (`.after(fly_galosh)`), so a boarding, exit
+  or respawn is seen the frame it happens.
 - **Collision** (`src/world/collision.rs`): every solid model carries a `Collider`, a
   set of upright `Pillar`s posed by its `GlobalTransform`; `push_out` moves bodies out
   of them. Pillars under `STEP_HEIGHT` are stepped over, ones above the body are passed
