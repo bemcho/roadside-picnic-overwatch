@@ -6,6 +6,7 @@ mod creatures;
 mod effects;
 mod footsteps;
 mod guns;
+mod nuts;
 mod rotors;
 
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use crate::states::{AppState, InGamePhase, SplashPhase};
 use crate::world::{
     Blast, Collider, CreatureSound, Footing, GunSound, Terrain, Underfoot, footing_under,
 };
+use crate::zone::NutLanded;
 
 const SAMPLE_RATE: u32 = 22_050;
 
@@ -47,6 +49,7 @@ impl Plugin for GameAudioPlugin {
             .add_message::<CreatureSound>()
             .add_message::<GunSound>()
             .add_message::<Blast>()
+            .add_message::<NutLanded>()
             .add_systems(
                 Startup,
                 (
@@ -55,6 +58,7 @@ impl Plugin for GameAudioPlugin {
                     guns::load_gun_sounds,
                     rotors::load_rotor_sound,
                     blasts::load_blast_sound,
+                    nuts::load_nut_sounds,
                 ),
             )
             .add_systems(OnEnter(AppState::Loading), start_hangar_audio)
@@ -71,6 +75,7 @@ impl Plugin for GameAudioPlugin {
                         guns::play_gun_sounds,
                         rotors::sync_rotor_sounds,
                         blasts::play_blast_sounds,
+                        nuts::play_nut_sounds,
                     )
                         .run_if(in_state(AppState::InGame)),
                 )

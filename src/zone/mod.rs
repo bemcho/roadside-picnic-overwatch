@@ -14,7 +14,7 @@ mod tells;
 pub(crate) use anomalies::KeepOut;
 pub(crate) use anomalies::barring_bald;
 pub use anomalies::{Anomaly, AnomalyKind, Discoveries};
-pub(crate) use nuts::ThrowNut;
+pub(crate) use nuts::{Landing, NutLanded, ThrowNut};
 pub(crate) use tells::{Brushes, Drift};
 
 use bevy::prelude::*;
@@ -47,6 +47,7 @@ impl Plugin for ZonePlugin {
         app.init_resource::<ZoneRun>()
             .init_resource::<Discoveries>()
             .add_message::<ThrowNut>()
+            .add_message::<NutLanded>()
             .add_systems(
                 OnEnter(AppState::InGame),
                 (
@@ -71,6 +72,7 @@ impl Plugin for ZonePlugin {
                     nuts::throw_nut,
                     nuts::throw_asked_nuts,
                     nuts::fly_nuts,
+                    nuts::spread_slams,
                     anomalies::record_found,
                     tells::stake_found,
                 )
