@@ -65,3 +65,29 @@ _No open entries._
   `stations()` and the muzzle from the `Turret` component it already computes —
   **not** a re-derived copy, or the dump can disagree with the guns on screen.
   `x,z,muzzle_y` converts straight into TerrainLab's observer list. Spec section 3.
+
+## No `dump masks` — placement tools cannot evaluate the terrain offline
+
+- **What:** rock, plant, canopy and wildlife placement all test candidates against
+  the same pure terrain mathematics, which exists only in Rust:
+  `Terrain::height_at` / `mesh_height_at` (`src/world/terrain.rs:113,118`),
+  `road_mask` (:251), `water_depth_at` (:181), `base_mask` (:246),
+  `sites::clear_footprint` (:929) and `canopy::wood` (:63). Nothing writes those
+  as data, so any offline placement study has to reimplement them and then argue
+  with the game about the difference — the existing research already records one
+  such trap (`mesh_height_at` differs from `height_at` by up to 0.11 m on the bed
+  and by metres on the crater banks).
+- **How it shows:** `src/world/rocks.rs:120` rejects candidates one at a time
+  against those predicates, with per-cell densities that are hand-tuned to whatever
+  the rejection sampler happens to accept. Whether a density target is *met* is
+  only observable by running the game and counting; a placement search cannot be
+  built or graded offline at all.
+- **Found:** 2026-11-29, picking optimisation candidates for the Julia tooling
+  (the rock-placement search is blocked without it).
+- **Fix:** `cargo run --release --example dump -- masks <out.bin> --start X,Z --cells N --spacing M`
+  writing a header plus `Float32` planes in the format `TerrainLab` already reads
+  (`field.bin` + `meta.json`): `height` (from `mesh_height_at`, the *rendered*
+  mesh — say in the header which one), `road_mask`, `water_depth`, `base_mask`,
+  `canopy_wood`, `site_clearance`. Same convention as the other dumps in
+  `~/Projects/agentic/roadside-picnic-overwatch/specs/2026-11-29-world-dump-example.md`:
+  read-only, nothing in the game reads it back.
