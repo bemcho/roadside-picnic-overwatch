@@ -1459,7 +1459,9 @@ the stalker stands still.
 - **Chapter 1** (`src/story/`): the novel's first run, for the full empty.
   `Chapter` moves through `Stage`s on a pure rule (`next_stage`, tested):
   Briefing (Kirill and Tender wait beside the galosh at `BERTH`, 805, -75 in
-  the yard) → Outbound once the stalker boards (the `WorldClock` stops while
+  the yard) → Outbound once the stalker boards (the clock moves on to the
+  next 10:00, `WorldClock::skip_to`, since the novel's run sets off "out at
+  ten" by day; then the `WorldClock` stops while
   the run is under way and the stalker within 60 m of the galosh, so one
   who walks off has the day back) →
   Shimmer within 15 m of marker 16 (the shimmer is sent across the road by

@@ -2263,8 +2263,9 @@ is a resource; `advance_chapter` gathers `Facts` (aboard, positions, a `LiftEmpt
 `claim_lift`, which takes an E by the full empty off the input
 `.before(interact_vehicle)` so the galosh beside it cannot board the stalker, Kirill arrived, homing, the shimmer clear, seconds in the stage)
 and asks the pure `next_stage`; `enter_stage` acts once per change and keeps
-the stage it acted on in `Chapter`, so a restart clears it (`Galosh::fly_home`
-on the return, the `WorldClock` released 5 h 10 min on at the end, and on to
+the stage it acted on in `Chapter`, so a restart clears it (the clock skipped
+on to the next 10:00 on boarding, `WorldClock::skip_to`, so the run is by day
+as in the novel; `Galosh::fly_home` on the return, the `WorldClock` released 5 h 10 min on at the end, and on to
 19:30 if the run came home by day, `until_evening`, since the epilogue is
 "that evening");
 `hold_clock` holds the clock while the run is under way and the stalker

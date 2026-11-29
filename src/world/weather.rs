@@ -72,6 +72,13 @@ impl WorldClock {
         }
     }
 
+    /// Moves the clock on to the next `hour` of the day: today's if it is
+    /// still to come, else tomorrow's. It never runs back, so the days (and
+    /// their weather) keep their order.
+    pub(crate) fn skip_to(&mut self, hour: f32) {
+        self.hours += (hour - self.hour()).rem_euclid(24.0);
+    }
+
     /// Hours since midnight before the first day.
     pub fn hours(&self) -> f32 {
         self.hours
@@ -399,6 +406,19 @@ pub(super) fn light_the_sky(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skipping_to_an_hour_only_moves_the_clock_on() {
+        let mut night = WorldClock::at(24.0 * 10.0 + 3.5);
+        night.skip_to(10.0);
+        assert_eq!(night.hours(), 24.0 * 10.0 + 10.0, "the same morning");
+        let mut afternoon = WorldClock::at(24.0 * 10.0 + 15.0);
+        afternoon.skip_to(10.0);
+        assert_eq!(afternoon.hours(), 24.0 * 11.0 + 10.0, "the next morning");
+        let mut already = WorldClock::at(10.0);
+        already.skip_to(10.0);
+        assert_eq!(already.hours(), 10.0);
+    }
 
     #[test]
     fn the_sun_rises_in_the_east_peaks_south_and_sets_in_the_west() {
