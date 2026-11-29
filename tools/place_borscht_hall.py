@@ -3,7 +3,8 @@
 The source (the assets workspace's tripo-out/borscht-hall-aaaa8c2a/model.glb) is one fused mesh
 about one unit long with its floor at z = -0.222. At 5.7 m per unit its door is 1.97 m tall, the bar
 counter 0.94 m, the tables 0.91 m and the booth seats 0.43 m: the scale that keeps a 1.8 m person
-plausible beside both the door and the furniture. The texture is kept native (8192 px).
+plausible beside both the door and the furniture. The texture is kept native (8192 px); the
+simplify's 0.0002 error (0.7 mm on the hall's 3.5 m radius) leaves 300,879 of 1.82M triangles.
 
   blender -b --factory-startup --python-exit-code 1 --python tools/place_borscht_hall.py -- \
       model.glb placed.glb

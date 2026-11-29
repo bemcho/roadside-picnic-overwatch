@@ -1497,8 +1497,8 @@ the stalker stands still.
   into Carry (the course
   recorder flies the way back) → Done once home: the clock jumps 5 h 10 min
   and, if that is still day, on to 19:30 ("That evening at the Borscht",
-  `until_evening`), and the epilogue runs as a cut scene (decontamination, the bonus, Dick
-  Noonan's news that Kirill died of heart failure). The crew are the townsfolk's rigged
+  `until_evening`), and the epilogue runs as a cut scene: decontamination and
+  the bonus on cards, then the evening inside the Borscht (below). The crew are the townsfolk's rigged
   scientist and factory-worker models (1.84×, idle and walk clips) with
   tooltips and no collider. The full empty is `ARTIFACT_PREVIEWS[11]`, true to
   the novel at scale 1 (its discs 46 cm apart); the canisters are a Tripo
@@ -1510,7 +1510,7 @@ the stalker stands still.
   mid-run puts the stalker back at the hangar spawn. The story's systems
   run after the player chain (`.after(fly_galosh)`), so a boarding, exit
   or respawn is seen the frame it happens.
-- **Chapter 1 cut scenes** (`src/story/{cutscene,shots}.rs`): `enter_stage`
+- **Chapter 1 cut scenes** (`src/story/{cutscene,shots,evening,borscht}.rs`, `src/world/indoors.rs`): `enter_stage`
   writes `StageBegan` once per stage change (never for a restored save), and
   `cue_cutscene` plays that stage's scene (`shots::scene`, a pure function of
   the stage and a `Cast` of who stands where). Shots are in-engine over the
@@ -1524,10 +1524,46 @@ the stalker stands still.
   throws a nut that drops like a stone, over his shoulder, then from the
   side (7.5 s). Garage: low over the jelly pit, then close on the full empty
   (9.5 s). Lifting: silent, from beside the canisters, on Kirill as the
-  threads part on him (6 s), then 3 s where they were. Done: two cards (6 s,
-  5 s), the Borscht in the evening light (7 s), Dick's line as the colour
-  drains (6 s), 4 s of grey silence, 3 s of black; the epilogue surveys the
-  Borscht (`Explored`), since Red spends the evening there. While a scene
+  threads part on him (6 s), then 3 s where they were. Done, the epilogue
+  (`evening.rs`, 135 s, captions `text::BORSCHT_EVENING`, our own short
+  lines): two cards (11 s); the afternoon (11-44 s: Red on a bar stool
+  buying, Ernest wiping and pouring, a veteran stalker drinking in a booth,
+  "a hole into the future", Ernest's long look while the window sun fades);
+  the evening (44-80 s: Dick steers Gutalin in, Gutalin preaches at the
+  window table and falls asleep, Dick's hint about the Metropole buyer,
+  Ernest calls Dick to the telephone); the news (80-113 s: Dick at the
+  phone, "Kirill Panov died" as the colour drains, Red drinks to him, 8 s of
+  silver threads strung across the room from Creon, Red sends Creon home to
+  Malta, 3 s of black for the fight); the street (113-135 s, drained 0.4:
+  Red walks out under a door lamp, 30,000 lm at 2.8 m, as the camera holds
+  EV 9 at night; Guta's two lines; black). The epilogue surveys the Borscht
+  (`Explored`), since Red spends the evening there.
+  The hall is a set (`borscht.rs`) raised on `StageBegan(Done)` 60 m under
+  the Borscht's ground on render layer 3 (`SET_LAYER`, put on every
+  descendant by `HierarchyPropagatePlugin::<RenderLayers>`), struck on the
+  reel's end or skip: the hall scan (`models/borscht/uhd/hall.glb`, 300,879
+  triangles, native 8K texture, 97 MB on the GPU, prefilled into spare
+  room on the flight home and wanted through `GpuScans` behind the cards), an unlit black 40 m box past its open sides,
+  six bare bulbs (1800 lm, warm; one casts shadows: every shadowed point
+  light adds six views with buffers sized to the whole world's meshes, and
+  six of them ran a 6 GB card out of memory), four window spots (9000 lm,
+  the afternoon sun) and pane glows. `evening::light` fades the sun out and
+  the bulbs from 30% to full between 38 and 52 s. Interior shots
+  (`Shot::inside`) put `world::Indoors` on the camera: only layer 3 (the
+  sun, the moon and the town stay out, as Bevy keeps a view's lights to its
+  layers), EV 5, no terrain clamp, the `ViewFocus` left outdoors so Harmont
+  keeps streaming, and the fogs kept on but cleared (`light_the_sky`,
+  `update_ground_fog` and `update_distance_fog` skip an `Indoors` camera; a
+  view that lost its `DistanceFog` mid-scene failed pipeline validation).
+  The eight people (`models/borscht/medium/*.glb`, Tripo models rigged by
+  `tools/rig_stalker.py --tavern`, 1.62-2.00 m at 1.84×) follow `Beat`s on
+  the reel's clock (`Reel::elapsed`): a place in the hall or in the street
+  (meters from the Borscht's middle toward its junction), a rise (0.27 m on
+  a stool), a facing and a clip looked up by name (Sit, SitTalk, SitDrink,
+  Asleep, Wipe, Pour, Lean, Idle, Walk; a `--tavern` rig's clip indices
+  differ from the townsfolk's). Hall marks are set-local meters: x along the
+  window wall (-Z), z toward the bar, floor 0; the measured seats and spots
+  are constants in `evening.rs`. Every part begins on a cut (tested). While a scene
   plays (`CutScene::Playing`, a sub-state of `InGame`) the follow camera
   stands aside, the stalker's order is cancelled and every key and click is
   swallowed in `PreUpdate` but Q, N and F5; Esc or Enter skips; the HUD and

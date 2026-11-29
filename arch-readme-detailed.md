@@ -2306,7 +2306,34 @@ the pause). `play` uses `set_if_different` and `cue_cutscene` runs after
 `roll_cutscene`, because re-entering `Playing` would run `OnExit` and drop
 the new `Reel`. An open map closes on entry (`close_map`). On exit `end_cutscene`
 removes the `Reel`, despawns the letterbox, restores `post_saturation` and
-`exposure`, and `OrbitCamera::recall` snaps the follow camera back.
+`exposure`, takes `Indoors` off the camera, and `OrbitCamera::recall` snaps
+the follow camera back.
+
+**The Borscht evening.** The epilogue's reel is `evening::shots(cast)`; the
+same file holds every person's `Beat`s, the cobweb's threads and the light
+curve, all on the reel's clock (`Reel::elapsed`: the finished shots' seconds
+plus the current shot's age), so a shot and the beat it films change on the
+same second (`each_part_of_the_evening_begins_on_a_cut`). `borscht.rs` builds
+the set: `raise_evening` reads `StageBegan(Done)` on its own reader and spawns
+an `EveningRoot` 60 m under the Borscht with `Propagate(RenderLayers::layer(3))`
+(the hall, a black box, bulbs, window spots and panes, the threads, the
+people), plus a street root on layer 0 (Red and Guta, a door lamp);
+`dress_set` asks `GpuScans` for the hall each frame (`estimate` from its file
+size, `want(.., 0.0)`) and adds its scene once resident; `follow_beats` places
+and faces everyone (the rigs face +Z), `light_the_set` sets the lamps, the
+pane glow and the threads' visibility, `animate_regulars` cross-fades to the
+beat's clip (a graph built by clip name from the `Gltf` in
+`attach_regular_animator`); `strike_evening` runs `OnExit(CutScene::Playing)`
+and `OnExit(AppState::InGame)`. A shot built with `.inside(INDOORS)` makes
+`roll_cutscene` skip the terrain clamp and the `ViewFocus`, and insert
+`world::Indoors { layer, ev100 }` on the camera; its observers
+(`world/indoors.rs`) stash the camera's layers and fogs in `Outdoors`, switch
+the layers, set the exposure and clear the fogs in place, and give everything
+back on removal. The fogs stay on the camera because the fog pass's
+pipelines are specialised to the view's bind group layout: removing
+`DistanceFog` mid-scene drew `ground_fog_pipeline` against a layout without
+it and failed validation. `light_the_sky`, `update_ground_fog` and
+`update_distance_fog` filter `Without<Indoors>`.
 
 The collectible spheres are not the hangar showcase (section 6.8): don't
 conflate them. `ZoneRun.artifacts_collected` is still never incremented.
@@ -2320,7 +2347,7 @@ production (test-only `add_message` calls left out):
 |---|---|---|---|---|
 | `Died` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies`, `stop_hearts` (`zone/anomalies.rs`), `fire_turrets` (`turrets/fire.rs:178`), `move_mutants` (`wildlife/mutants.rs:365`) | `die` (`ui/death.rs`): sets `InGamePhase::Dead` |
 | `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` (`zone/tells.rs`), `cut_on_respawn` (`story/cutscene.rs`) |
-| `StageBegan` | `story/mod.rs` | `StoryPlugin` | `enter_stage`, once per stage change | `cue_cutscene` (`story/mod.rs`) |
+| `StageBegan` | `story/mod.rs` | `StoryPlugin` | `enter_stage`, once per stage change | `cue_cutscene` (`story/mod.rs`), `raise_evening` (`story/borscht.rs`) |
 | `ThrowNut` | `zone/nuts.rs` | `ZonePlugin` | `cue_cutscene` (the bald's scene) | `throw_asked_nuts` (`zone/nuts.rs`) |
 | `NutLanded` | `zone/nuts.rs` | `ZonePlugin` and `GameAudioPlugin` | `fly_nuts`, as a nut comes to rest (`Landing::Ground`, `Water`, `Bald`) | `play_nut_sounds` (`audio/nuts.rs`) |
 | `CreatureSound` | `wildlife/sound.rs:18-23` | `GameAudioPlugin` (`audio/mod.rs:41`) | `move_wildlife` (`wildlife/movement.rs:323`), `move_mutants`, via `MotionSound::emit` (`sound.rs:48`) | `play_creature_sounds` (`audio/creatures.rs:129`) |
