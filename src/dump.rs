@@ -17,13 +17,16 @@
 //! - `routes.json`: every driven route and its movers' footprints
 //!   (`player::vehicle::dump::dump_routes`).
 //!
+//! The colliders cannot be dumped this way: much of them stream in by tile
+//! in the running game, so `--dump-colliders <FILE>` sweeps the world in game
+//! instead (`crate::collider_dump`).
+//!
 //! Every file names the commit it was dumped from, so an analysis can be tied
 //! to a build. Nothing in the game reads a dump back.
 
 use std::fmt::Write as _;
 use std::fs;
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 
@@ -40,22 +43,7 @@ pub(crate) fn out_dir() -> PathBuf {
 /// The commit the checkout is at, with `-dirty` when it has uncommitted
 /// changes, or `unknown` without git.
 pub(crate) fn source() -> String {
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .args(args)
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-    };
-    match git(&["rev-parse", "HEAD"]) {
-        Some(commit) if git(&["status", "--porcelain"]).is_some_and(|s| !s.is_empty()) => {
-            format!("{commit}-dirty")
-        }
-        Some(commit) => commit,
-        None => "unknown".to_owned(),
-    }
+    crate::collider_dump::source(Path::new(env!("CARGO_MANIFEST_DIR")))
 }
 
 /// Writes `rows` under a `# source <commit>` line and a header row.

@@ -3,7 +3,9 @@
 //! `--new` ignores the saved progress; `--vram <GB>` caps the GPU memory the
 //! game may use; `--gpu-tier modest|strong|exceptional` forces the GPU level
 //! effects scale to, for testing; `--trace-frames <FILE>` writes one CSV row
-//! per frame for hitch hunts (`frame_trace`). Unknown arguments are ignored.
+//! per frame for hitch hunts (`frame_trace`); `--dump-colliders <FILE>` sweeps
+//! the world, writes every collider to a CSV and quits (`collider_dump`).
+//! Unknown arguments are ignored.
 
 use std::path::PathBuf;
 
@@ -26,6 +28,8 @@ pub struct LaunchOptions {
     pub gpu_tier: Option<TierLevel>,
     /// `--trace-frames`: the CSV file to log every in-game frame to.
     pub trace_frames: Option<PathBuf>,
+    /// `--dump-colliders`: the CSV to write every collider to, before quitting.
+    pub dump_colliders: Option<PathBuf>,
 }
 
 impl LaunchOptions {
@@ -54,10 +58,23 @@ impl LaunchOptions {
                         warn!("--trace-frames needs a file to write; ignoring it");
                     }
                 }
+                "--dump-colliders" => {
+                    let value = args.next_if(|next| !next.starts_with("--"));
+                    options.dump_colliders = value.map(PathBuf::from);
+                    if options.dump_colliders.is_none() {
+                        warn!("--dump-colliders needs a file to write; ignoring it");
+                    }
+                }
                 _ => {}
             }
         }
         options
+    }
+
+    /// Whether the player's progress is read and written: not by a dump run,
+    /// which starts afresh and quits on its own.
+    pub fn keeps_progress(&self) -> bool {
+        self.dump_colliders.is_none()
     }
 
     pub fn from_env() -> Self {
@@ -96,6 +113,7 @@ mod tests {
                 vram_gb: None,
                 gpu_tier: None,
                 trace_frames: None,
+                dump_colliders: None,
             }
         );
     }
@@ -109,6 +127,7 @@ mod tests {
                 vram_gb: Some(12.0),
                 gpu_tier: None,
                 trace_frames: None,
+                dump_colliders: None,
             }
         );
         assert_eq!(
@@ -118,6 +137,7 @@ mod tests {
                 vram_gb: Some(7.5),
                 gpu_tier: None,
                 trace_frames: None,
+                dump_colliders: None,
             }
         );
     }
@@ -144,6 +164,7 @@ mod tests {
                 vram_gb: None,
                 gpu_tier: None,
                 trace_frames: None,
+                dump_colliders: None,
             }
         );
     }
@@ -172,5 +193,14 @@ mod tests {
         let missing = parse(&["--trace-frames", "--new"]);
         assert_eq!(missing.trace_frames, None);
         assert!(missing.new);
+    }
+
+    #[test]
+    fn a_collider_dump_leaves_the_save_alone() {
+        assert!(parse(&[]).keeps_progress());
+        let dump = parse(&["--dump-colliders", "colliders.csv"]);
+        assert_eq!(dump.dump_colliders, Some(PathBuf::from("colliders.csv")));
+        assert!(!dump.keeps_progress());
+        assert!(parse(&["--dump-colliders"]).keeps_progress());
     }
 }

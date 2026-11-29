@@ -1592,6 +1592,22 @@ the stalker stands still.
   its pillars' tops (`support_height`). `Unclimbable` solids (cordon walls and
   checkpoints, trees, guards, vegetation clusters, marsh trees) fence bodies
   out at any height (`fence_out`).
+  Every query poses pillars through `Collider::posed`.
+  `--dump-colliders <FILE>` (`src/collider_dump.rs`, native only) writes them all
+  for sealing audits: the run enters the Zone by itself without touching the save,
+  steps its own `StreamAnchor` over the 28 x 28 playable tiles in 100 stops three
+  tiles apart (each stays until 20 frames pass with no new collider, 30 to 600
+  frames), and quits. It writes `# source`, `# settled` and `# complete: yes|no`
+  lines, then `model,pillar_index,x,z,radius,bottom,top,collider,moving`, one row
+  per posed pillar. `model` is the `Describe` place, else the nearest `Name` or
+  scene file up the parents, prefixed `streamed:` under a `Streamed` group (scenery
+  tiles, wall post chunks). Re-streamed statics are written once; bodies that moved
+  during the sweep are marked `moving`, posed where first seen. Measured
+  2026-11-29 (playtest build, RTX 2060 on Xvfb): 2-5 minutes, about 35,600
+  colliders and 139,600 rows (11 MB). Of those, 880 are static, 34,703 streamed
+  (23,840 wall posts, 9,011 boulders, 1,557 trees, 209 vegetation clusters, the
+  site and building solids) and about 39 moving. Anything left without a name
+  is written as `unnamed:<n>` and counted on stderr.
 - **Audio** (`src/audio/`) is synthesized at startup: looping Zone ambience,
   gait-dependent footsteps, jump and landing, vehicle doors, and a speed-driven
   engine. Wildlife calls, footfalls, takeoff/landing, and fight cues originate

@@ -17,8 +17,8 @@ const PLAYABLE_HALF_METRES: u32 = 1720;
 /// The traversal limit; visible terrain extends past it.
 pub const HALF_SIZE: f32 = PLAYABLE_HALF_METRES as f32;
 
-pub(super) const TILE_SIZE: f32 = 128.0;
-pub(super) const TILE_RADIUS: i32 = PLAYABLE_HALF_METRES.div_ceil(TILE_SIZE as u32) as i32;
+pub(crate) const TILE_SIZE: f32 = 128.0;
+pub(crate) const TILE_RADIUS: i32 = PLAYABLE_HALF_METRES.div_ceil(TILE_SIZE as u32) as i32;
 pub(super) const CELLS: usize = 64;
 pub(super) const SPACING: f32 = TILE_SIZE / CELLS as f32;
 pub(super) const SCENIC_TILE_RADIUS: i32 = 16;

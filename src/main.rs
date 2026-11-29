@@ -4,6 +4,8 @@
 
 mod assets;
 mod audio;
+#[cfg(not(target_arch = "wasm32"))]
+mod collider_dump;
 #[cfg(test)]
 mod dump;
 #[cfg(not(target_arch = "wasm32"))]
@@ -77,7 +79,11 @@ fn main() {
         .add_systems(Update, toggle_pause.run_if(in_state(AppState::InGame)))
         .add_systems(Update, quit_on_q.run_if(in_state(AppState::InGame)));
     #[cfg(not(target_arch = "wasm32"))]
-    app.add_plugins((RamSourcePlugin, frame_trace::FrameTracePlugin));
+    app.add_plugins((
+        RamSourcePlugin,
+        frame_trace::FrameTracePlugin,
+        collider_dump::ColliderDumpPlugin,
+    ));
     app.run();
 }
 

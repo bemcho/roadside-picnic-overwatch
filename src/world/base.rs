@@ -155,6 +155,7 @@ pub(super) fn spawn_base(
     let hall = commands
         .spawn((
             Hall,
+            Name::new("hangar"),
             CutawayShell(shell.clone()),
             WorldRoot,
             Transform::from_translation(pad),

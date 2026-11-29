@@ -76,6 +76,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - `cargo run --profile playtest -- --trace-frames <FILE>` writes one CSV row per
   in-game frame (time, camera height, scans admitted, evicted and landed on the
   GPU) for hunting hitches; TraceLab reads it. See **RAM and GPU**.
+- `cargo run --profile playtest -- --dump-colliders <FILE>` enters the Zone on
+  its own, sweeps a stream anchor over the whole map, writes every posed
+  collider pillar to a CSV and quits, leaving the save alone. See **Collision**.
 
 ## World reference
 
@@ -107,7 +110,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
 | Anomalies; Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,tells,nuts,markers,garage}.rs`, `audio/nuts.rs` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
-| Collision, crushing, climbing | `world/{collision,crush}.rs` |
+| Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs` |
 | Audio (footsteps by ground: `Footing`, `Underfoot`) | `audio/`, `world/footing.rs` |
 | Stalker model (rig, clips) | `player/animation.rs`, `tools/rig_stalker.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
@@ -184,6 +187,8 @@ cargo test world::base::artifacts::tests::idle_motion_bobs_and_turns_from_a_stab
 # masks/ (TerrainLab's field.bin + meta.json, plus masks.bin), turrets.csv and
 # routes.json in target/world-dump/ (or $WORLD_DUMP_DIR); see src/dump.rs
 cargo test --release dump_ -- --ignored --nocapture
+# The colliders stream by tile, so they are dumped by the running game instead
+cargo run --profile playtest -- --dump-colliders target/world-dump/colliders.csv
 
 # Format check (CI-style)
 cargo fmt -- --check
@@ -275,6 +280,7 @@ src/
 ├── states.rs        # AppState + InGamePhase, state transitions, pause toggle
 ├── save.rs          # saved progress: survey, clock, stalker and car positions
 ├── frame_trace.rs   # --trace-frames: one CSV row per frame (native only)
+├── collider_dump.rs # --dump-colliders: sweep the map, write every collider (native only)
 ├── dump.rs          # world dumps for the offline tools (ignored tests; tests only)
 ├── assets/          # asset path constants + startup preload handles
 ├── audio/           # synthesized ambience, effects, positional creature cues

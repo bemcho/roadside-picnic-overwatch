@@ -12,7 +12,7 @@ use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-use super::{StreamAnchor, anchor_distance, anchor_tiles, near_anchor, neighborhoods};
+use super::{StreamAnchor, Streamed, anchor_distance, anchor_tiles, near_anchor, neighborhoods};
 
 use super::canopy::{self, ForestTree};
 use super::collision::{Collider, Pillar, Unclimbable};
@@ -252,6 +252,7 @@ pub(super) fn stream_scenery(
             Transform::default(),
             Visibility::default(),
             ChildOf(scenery.root),
+            Streamed,
             PendingPlants::grow(shared_terrain.clone(), tile),
         ))
         .with_children(|objects| spawn_tile_objects(objects, &scenery.sites[&tile], tile, &server))
@@ -288,10 +289,16 @@ fn spawn_tile_objects(
     server: &AssetServer,
 ) {
     for site in &sites.solids {
-        objects.spawn((site.pose, site.solid(), Underfoot(Footing::Rock)));
+        objects.spawn((
+            Name::new("boulder"),
+            site.pose,
+            site.solid(),
+            Underfoot(Footing::Rock),
+        ));
     }
     for tree in &sites.canopies {
         objects.spawn((
+            tree.name(),
             tree.pose,
             tree.collider(),
             tree.weight(),

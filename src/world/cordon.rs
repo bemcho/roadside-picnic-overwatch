@@ -28,7 +28,7 @@ use super::hydrology::{WATER_LEVEL, Wetlands};
 use super::places::{Describe, Place};
 use super::terrain::{BASE, HALF_SIZE, SPACING, TILE_SIZE, Terrain, lerp, smoothstep};
 use super::{
-    StreamAnchor, WorldRoot, anchor_distance, anchor_tiles, detail_range, near_anchor,
+    StreamAnchor, Streamed, WorldRoot, anchor_distance, anchor_tiles, detail_range, near_anchor,
     neighborhoods,
 };
 
@@ -1023,6 +1023,7 @@ fn spawn_wall_posts(
         .spawn((
             ChildOf(root),
             Name::new("Cordon posts"),
+            Streamed,
             Transform::from_xyz(origin.x, 0.0, origin.y),
         ))
         .with_children(|posts| {

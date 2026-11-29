@@ -35,11 +35,36 @@ impl Pillar {
             top: height / 2.0,
         }
     }
+
+    /// Where its axis stands on the ground plane.
+    pub fn xz(&self) -> Vec2 {
+        Vec2::new(self.x, self.z)
+    }
 }
 
 /// The solid shape of a model, posed by the entity's `GlobalTransform`.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Collider(pub &'static [Pillar]);
+
+impl Collider {
+    /// The pillars in world space as `transform` poses them: each axis moved,
+    /// its radius scaled by x and its bottom and top by y. The collision
+    /// queries below and the collider dump all read the pillars this way.
+    pub fn posed(&self, transform: &GlobalTransform) -> impl Iterator<Item = Pillar> + '_ {
+        let (scale, _, _) = transform.to_scale_rotation_translation();
+        let transform = *transform;
+        self.0.iter().map(move |pillar| {
+            let center = transform.transform_point(Vec3::new(pillar.x, 0.0, pillar.z));
+            Pillar {
+                x: center.x,
+                z: center.z,
+                radius: pillar.radius * scale.x,
+                bottom: center.y + pillar.bottom * scale.y,
+                top: center.y + pillar.top * scale.y,
+            }
+        })
+    }
+}
 
 /// What a solid object weighs, in kilograms. A heavier [`Crusher`] runs
 /// through it and knocks it down; a collider without one is anchored and never
@@ -99,15 +124,11 @@ pub fn push_out<'a>(
     colliders
         .into_iter()
         .fold(point, |point, (collider, transform)| {
-            let (scale, _, _) = transform.to_scale_rotation_translation();
-            collider.0.iter().fold(point, |point, pillar| {
-                let center = transform.transform_point(Vec3::new(pillar.x, 0.0, pillar.z));
-                let top = center.y + pillar.top * scale.y;
-                let bottom = center.y + pillar.bottom * scale.y;
-                if top <= feet + STEP_HEIGHT || bottom >= feet + body.height {
+            collider.posed(transform).fold(point, |point, pillar| {
+                if pillar.top <= feet + STEP_HEIGHT || pillar.bottom >= feet + body.height {
                     return point;
                 }
-                separate(point, center.xz(), pillar.radius * scale.x + body.radius)
+                separate(point, pillar.xz(), pillar.radius + body.radius)
             })
         })
 }
@@ -123,13 +144,11 @@ pub fn fence_out<'a>(
     colliders
         .into_iter()
         .fold(point, |point, (collider, transform)| {
-            let (scale, _, _) = transform.to_scale_rotation_translation();
-            collider.0.iter().fold(point, |point, pillar| {
-                let center = transform.transform_point(Vec3::new(pillar.x, 0.0, pillar.z));
-                if center.y + pillar.bottom * scale.y >= feet + body.height {
+            collider.posed(transform).fold(point, |point, pillar| {
+                if pillar.bottom >= feet + body.height {
                     return point;
                 }
-                separate(point, center.xz(), pillar.radius * scale.x + body.radius)
+                separate(point, pillar.xz(), pillar.radius + body.radius)
             })
         })
 }
@@ -158,13 +177,10 @@ pub fn support<'a, T: Copy>(
     colliders
         .into_iter()
         .flat_map(|(collider, transform, tag)| {
-            let (scale, _, _) = transform.to_scale_rotation_translation();
-            collider.0.iter().filter_map(move |pillar| {
-                let center = transform.transform_point(Vec3::new(pillar.x, 0.0, pillar.z));
-                let top = center.y + pillar.top * scale.y;
-                let reach = pillar.radius * scale.x + radius;
-                let under = point.distance_squared(center.xz()) < reach * reach;
-                (under && top <= feet + STEP_HEIGHT).then_some((top, tag))
+            collider.posed(transform).filter_map(move |pillar| {
+                let reach = pillar.radius + radius;
+                let under = point.distance_squared(pillar.xz()) < reach * reach;
+                (under && pillar.top <= feet + STEP_HEIGHT).then_some((pillar.top, tag))
             })
         })
         .reduce(|a, b| if b.0 > a.0 { b } else { a })
@@ -183,16 +199,12 @@ pub fn climb_top<'a>(
     colliders
         .into_iter()
         .flat_map(|(collider, transform)| {
-            let (scale, _, _) = transform.to_scale_rotation_translation();
-            collider.0.iter().filter_map(move |pillar| {
-                let center = transform.transform_point(Vec3::new(pillar.x, 0.0, pillar.z));
-                let top = center.y + pillar.top * scale.y;
-                let bottom = center.y + pillar.bottom * scale.y;
-                let offset = center.xz() - point;
-                let reach = pillar.radius * scale.x + body.radius;
-                let blocks = top > feet + STEP_HEIGHT && bottom < feet + body.height;
+            collider.posed(transform).filter_map(move |pillar| {
+                let offset = pillar.xz() - point;
+                let reach = pillar.radius + body.radius;
+                let blocks = pillar.top > feet + STEP_HEIGHT && pillar.bottom < feet + body.height;
                 let ahead = offset.dot(toward) > 0.7 * offset.length();
-                (blocks && ahead && offset.length_squared() < reach * reach).then_some(top)
+                (blocks && ahead && offset.length_squared() < reach * reach).then_some(pillar.top)
             })
         })
         .reduce(f32::max)
