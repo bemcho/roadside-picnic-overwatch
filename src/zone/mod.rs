@@ -1,11 +1,22 @@
 //! The Zone: anomalies, artifacts, and per-run state.
 //!
-//! Anomalies are dangerous; artifacts are valuable. Both are spawned as
-//! placeholder geometry for now, to be replaced with generated content.
+//! Anomalies (`anomalies.rs`) lie where the novel's would: mostly unseen, each
+//! with its own tell (`tells.rs`), found with thrown nuts (`nuts.rs`). The
+//! Institute's marked road (`markers.rs`) leads to the Garage (`garage.rs`),
+//! where Chapter 1 goes. Artifacts are still placeholder geometry.
+
+mod anomalies;
+pub(crate) mod garage;
+pub(crate) mod markers;
+mod nuts;
+mod tells;
+
+pub use anomalies::{Anomaly, AnomalyKind, Discoveries};
+pub(crate) use anomalies::{Found, HEART_FAILURE_SECONDS, HeartFailure, KeepOut};
+pub(crate) use tells::Drift;
 
 use bevy::prelude::*;
 
-use crate::player::{Died, Player};
 use crate::states::{AppState, InGamePhase};
 use crate::world::{Collider, Pillar, Terrain};
 
@@ -22,30 +33,56 @@ pub struct ZoneRun {
 #[derive(Component)]
 pub struct Artifact;
 
-/// A dangerous anomaly — deadly to touch.
-#[derive(Component)]
-pub struct Anomaly;
-
-/// Solid shapes of the placeholder artifact sphere and anomaly cylinder.
+/// Solid shape of the placeholder artifact sphere.
 const ARTIFACT_SHAPE: &[Pillar] = &[Pillar::centered(0.2, 0.4)];
-const ANOMALY_SHAPE: &[Pillar] = &[Pillar::centered(0.4, 1.2)];
-
-/// Horizontal distance between the stalker and an anomaly's axis at which
-/// it is touched: anomaly radius, body radius, and a hand's breadth.
-const ANOMALY_TOUCH: f32 = 0.4 + 0.35 + 0.1;
 
 /// Root marker for everything spawned by this plugin's OnEnter.
 #[derive(Component)]
-struct ZoneRoot;
+pub(crate) struct ZoneRoot;
 
 impl Plugin for ZonePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ZoneRun>()
-            .add_systems(OnEnter(AppState::InGame), spawn_zone_objects)
+            .init_resource::<Discoveries>()
+            .add_systems(
+                OnEnter(AppState::InGame),
+                (
+                    spawn_zone_objects,
+                    anomalies::spawn_anomalies,
+                    markers::spawn_markers,
+                    nuts::prepare_nuts,
+                )
+                    .chain(),
+            )
             .add_systems(OnExit(AppState::InGame), despawn_zone_objects)
             .add_systems(
                 Update,
-                trigger_anomalies.run_if(in_state(InGamePhase::Running)),
+                (
+                    anomalies::restore_discoveries,
+                    tells::dress_anomalies,
+                    anomalies::cycle_anomalies,
+                    tells::drift_shimmers,
+                    anomalies::trigger_anomalies,
+                    anomalies::stop_hearts,
+                    nuts::throw_nut,
+                    nuts::fly_nuts,
+                    anomalies::record_found,
+                    tells::stake_found,
+                )
+                    .chain()
+                    .run_if(in_state(InGamePhase::Running)),
+            )
+            .add_systems(
+                Update,
+                (
+                    tells::flicker_flames,
+                    tells::drift_fluff,
+                    tells::reveal_cobwebs,
+                    tells::whirl_dust,
+                    tells::turn_shadows,
+                    tells::crackle_lightning,
+                )
+                    .run_if(in_state(InGamePhase::Running)),
             );
     }
 }
@@ -63,11 +100,6 @@ fn spawn_zone_objects(
     let artifact_material = materials.add(StandardMaterial {
         base_color: Color::srgb(0.2, 1.0, 0.6),
         emissive: LinearRgba::rgb(2.0, 6.0, 2.0),
-        ..default()
-    });
-    let anomaly_material = materials.add(StandardMaterial {
-        base_color: Color::srgb(1.0, 0.1, 0.1),
-        emissive: LinearRgba::rgb(6.0, 1.0, 1.0),
         ..default()
     });
 
@@ -92,42 +124,6 @@ fn spawn_zone_objects(
             ));
         });
     }
-
-    // A couple of placeholder anomalies: one in the flats, one at the very
-    // bottom of the quarry, where the Zone is said to be meanest.
-    for (x, z) in [(-13.0, 10.0), (21.0, -12.0), (70.0, 40.0)] {
-        let y = terrain.height_at(x, z) + 0.6;
-        commands.entity(root).with_children(|zone| {
-            zone.spawn((
-                Anomaly,
-                Collider(ANOMALY_SHAPE),
-                Mesh3d(meshes.add(Cylinder::new(0.4, 1.2))),
-                MeshMaterial3d(anomaly_material.clone()),
-                Transform::from_xyz(x, y, z),
-            ));
-        });
-    }
-}
-
-/// Touching an anomaly kills the stalker, who wakes up back at base.
-fn trigger_anomalies(
-    mut run: ResMut<ZoneRun>,
-    mut deaths: MessageWriter<Died>,
-    players: Query<&Transform, With<Player>>,
-    anomalies: Query<&GlobalTransform, With<Anomaly>>,
-) {
-    let Ok(player) = players.single() else {
-        return;
-    };
-    let feet = player.translation;
-    let touched = anomalies.iter().any(|anomaly| {
-        let center = anomaly.translation();
-        feet.xz().distance(center.xz()) <= ANOMALY_TOUCH && (feet.y - center.y).abs() < 1.5
-    });
-    if touched {
-        run.anomalies_triggered += 1;
-        deaths.write(Died);
-    }
 }
 
 fn despawn_zone_objects(mut commands: Commands, roots: Query<Entity, With<ZoneRoot>>) {
@@ -145,31 +141,5 @@ mod tests {
         let run = ZoneRun::default();
         assert_eq!(run.artifacts_collected, 0);
         assert_eq!(run.anomalies_triggered, 0);
-    }
-
-    #[test]
-    fn touching_an_anomaly_sends_the_stalker_back_to_base() {
-        let mut app = App::new();
-        app.init_resource::<ZoneRun>()
-            .add_message::<Died>()
-            .add_systems(Update, trigger_anomalies);
-        let anomaly = GlobalTransform::from_xyz(0.0, 0.6, 0.0);
-        app.world_mut().spawn((Anomaly, anomaly));
-        let player = app
-            .world_mut()
-            .spawn((Player::default(), Transform::from_xyz(5.0, 0.0, 0.0)))
-            .id();
-        app.update();
-        assert_eq!(app.world().resource::<ZoneRun>().anomalies_triggered, 0);
-
-        app.world_mut()
-            .get_mut::<Transform>(player)
-            .expect("player")
-            .translation
-            .x = 0.75;
-        app.update();
-        assert_eq!(app.world().resource::<ZoneRun>().anomalies_triggered, 1);
-        let deaths = app.world().resource::<Messages<Died>>();
-        assert_eq!(deaths.len(), 1);
     }
 }

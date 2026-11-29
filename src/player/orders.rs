@@ -6,14 +6,18 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::states::AppState;
 use crate::world::{Body, Boom, Collider, InstitutePass, Slung, Terrain, Weight, in_zone};
+use crate::zone::KeepOut;
 
 use super::path::{Mobility, Reach, find_path};
-use super::vehicle::{CAR, CARRIER_ROUTING, Carrier, Driving, FORD_DEPTH, MAX_GRIP_GRADE};
+use super::vehicle::{
+    CAR, CARRIER_ROUTING, Carrier, Driving, FORD_DEPTH, Galosh, HOVER_ROUTING, MAX_GRIP_GRADE,
+};
 use super::{Player, PlayerCamera, STALKER, STANDING};
 
 /// Orders farther than this make the stalker run instead of walk.
@@ -312,6 +316,16 @@ type Solids<'w, 's> = Query<
     ),
 >;
 
+/// Everything a route is planned around: the solids, which driven vehicle is
+/// the carrier or the galosh, and the anomalies the stalker has found.
+#[derive(SystemParam)]
+pub(super) struct Routing<'w, 's> {
+    solids: Solids<'w, 's>,
+    carriers: Query<'w, 's, (), With<Carrier>>,
+    galoshes: Query<'w, 's, (), With<Galosh>>,
+    keep_out: Query<'w, 's, (&'static KeepOut, &'static GlobalTransform)>,
+}
+
 /// Turns a left click on the ground into a pathfound move order for the stalker,
 /// or for the vehicle while the stalker drives it. A Shift-click on a mover
 /// standing still starts a held route that sets off once Shift is released.
@@ -333,7 +347,7 @@ pub(super) fn issue_move_order(
     terrain: Res<Terrain>,
     window: Single<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
-    (colliders, carriers): (Solids, Query<(), With<Carrier>>),
+    routing: Routing,
     mut players: Orderable,
 ) {
     let Ok((stalker, mut order, driving)) = players.single_mut() else {
@@ -363,13 +377,7 @@ pub(super) fn issue_move_order(
         _ => from,
     };
     let vehicle = driving.map(|driving| driving.0);
-    let Some(path) = route(
-        &terrain,
-        (&colliders, &carriers),
-        vehicle,
-        start,
-        target.xz(),
-    ) else {
+    let Some(path) = route(&terrain, &routing, vehicle, start, target.xz()) else {
         return;
     };
     if start == from {
@@ -391,7 +399,7 @@ pub(super) fn issue_move_order(
 /// that the scenery colliders around it have streamed in.
 pub(super) fn replan_order(
     terrain: Res<Terrain>,
-    (colliders, carriers): (Solids, Query<(), With<Carrier>>),
+    routing: Routing,
     mut players: Query<(&Transform, &mut MoveOrder, Option<&Driving>), With<Player>>,
 ) {
     let Ok((stalker, mut order, driving)) = players.single_mut() else {
@@ -401,13 +409,7 @@ pub(super) fn replan_order(
         return;
     };
     let vehicle = driving.map(|driving| driving.0);
-    match route(
-        &terrain,
-        (&colliders, &carriers),
-        vehicle,
-        stalker.translation.xz(),
-        stop,
-    ) {
+    match route(&terrain, &routing, vehicle, stalker.translation.xz(), stop) {
         Some(leg) => order.replace_leg(leg),
         None => order.cancel(),
     }
@@ -420,12 +422,15 @@ pub(super) fn replan_order(
 /// and stops there.
 fn route(
     terrain: &Terrain,
-    (colliders, carriers): (&Solids, &Query<(), With<Carrier>>),
+    routing: &Routing,
     vehicle: Option<Entity>,
     from: Vec2,
     to: Vec2,
 ) -> Option<Vec<Vec2>> {
+    let (colliders, carriers) = (&routing.solids, &routing.carriers);
+    let hover = vehicle.is_some_and(|galosh| routing.galoshes.contains(galosh));
     let (mobility, mover) = match vehicle {
+        _ if hover => (HOVER_ROUTING, CAR),
         Some(carrier) if carriers.contains(carrier) => CARRIER_ROUTING,
         Some(_) => (BY_CAR, CAR),
         None => (ON_FOOT, STALKER),
@@ -433,18 +438,22 @@ fn route(
     // The driven vehicle must not block its own route, nor anything lighter,
     // nor a gate's boom that lifts for it (the yard's always does; the
     // Institute's for its vehicles and for the stalker walking out of the Zone).
+    // The galosh flies over all of it.
     let pass = match vehicle {
         Some(car) => colliders.get(car).is_ok_and(|(.., pass)| pass),
         None => in_zone(from),
     };
+    let found = routing.keep_out.iter().map(|(keep, pose)| (&keep.0, pose));
     let obstacles: Vec<_> = colliders
         .iter()
         .filter(|&(entity, _, _, weight, boom, _)| {
-            Some(entity) != vehicle
+            !hover
+                && Some(entity) != vehicle
                 && mover.blocked_by(weight)
                 && !boom.is_some_and(|boom| boom.opens_for(pass))
         })
         .map(|(_, collider, pose, ..)| (collider, pose))
+        .chain(found)
         .collect();
     let find = |mobility, reach| {
         find_path(
@@ -573,12 +582,11 @@ mod tests {
         }
         let car = world.spawn_empty().id();
         let carrier = world.spawn(Carrier::new()).id();
-        let mut state = SystemState::<(Solids, Query<(), With<Carrier>>)>::new(&mut world);
-        let (colliders, carriers) = state.get(&world).expect("valid queries");
+        let mut state = SystemState::<Routing>::new(&mut world);
+        let routing = state.get(&world).expect("valid queries");
         let (from, to) = (gap - Vec2::X * 18.0, gap + Vec2::X * 18.0);
         let widest = |vehicle| {
-            let path = route(&terrain, (&colliders, &carriers), Some(vehicle), from, to)
-                .expect("a way across");
+            let path = route(&terrain, &routing, Some(vehicle), from, to).expect("a way across");
             path.iter().map(|p| (p.y - gap.y).abs()).fold(0.0, f32::max)
         };
         assert!(widest(car) < 2.0, "the car takes the gap");
@@ -660,11 +668,15 @@ mod tests {
         };
         let (mut streamed, car, carrier) = world_of(&CutScan::ALL);
         let (mut unstreamed, ..) = world_of(&[CutScan::Quarry]);
-        let mut both = SystemState::<(Solids, Query<(), With<Carrier>>)>::new(&mut streamed);
-        let mut quarry = SystemState::<(Solids, Query<(), With<Carrier>>)>::new(&mut unstreamed);
-        let (solids, carriers) = both.get(&streamed).expect("valid queries");
+        let mut both = SystemState::<Routing>::new(&mut streamed);
+        let mut quarry = SystemState::<Routing>::new(&mut unstreamed);
+        let routing = both.get(&streamed).expect("valid queries");
         let early = quarry.get(&unstreamed).expect("valid queries");
-        let stone: Vec<_> = solids.iter().map(|(_, c, pose, ..)| (c, pose)).collect();
+        let stone: Vec<_> = routing
+            .solids
+            .iter()
+            .map(|(_, c, pose, ..)| (c, pose))
+            .collect();
         let crater = crater_ramp();
         let floor = crater.last().copied().expect("a road");
         let junction = quarry_ramp()[0];
@@ -677,7 +689,7 @@ mod tests {
             );
         };
         let reaches_the_floor = |mover: &str, from: Vec2, vehicle, mobility: Mobility, stalled| {
-            let path = route(&terrain, (&solids, &carriers), vehicle, from, floor)
+            let path = route(&terrain, &routing, vehicle, from, floor)
                 .unwrap_or_else(|| panic!("no route for the {mover} from {from}"));
             assert_eq!(path.last(), Some(&floor), "the {mover} from {from}");
             let contact = first_contact(&terrain, &stone, mobility.body, from, &path);
@@ -703,7 +715,7 @@ mod tests {
             for from in [crater[1], junction, Vec2::new(-844.8, 156.0)] {
                 reaches_the_floor(mover, from, vehicle, mobility, false);
             }
-            let planned = route(&terrain, (&early.0, &early.1), vehicle, junction, floor)
+            let planned = route(&terrain, &early, vehicle, junction, floor)
                 .unwrap_or_else(|| panic!("no route for the {mover} before the crater streams in"));
             match first_contact(&terrain, &stone, mobility.body, junction, &planned) {
                 Some(stalled) => reaches_the_floor(mover, stalled, vehicle, mobility, true),
@@ -719,8 +731,8 @@ mod tests {
         }
         // Up on the stone it climbed, the stalker first steps down off it.
         let rim = Vec2::new(-1172.4, 99.3);
-        let path = route(&terrain, (&solids, &carriers), None, rim, floor)
-            .expect("a route from the crater's rim");
+        let path =
+            route(&terrain, &routing, None, rim, floor).expect("a route from the crater's rim");
         assert_eq!(path.last(), Some(&floor));
         assert!(rim.distance(path[0]) < 3.0, "steps off at {}", path[0]);
         assert_eq!(
@@ -767,9 +779,9 @@ mod tests {
                     .with_rotation(Quat::from_rotation_y(heading.x.atan2(heading.y))),
             ))
             .id();
-        let mut state = SystemState::<(Solids, Query<(), With<Carrier>>)>::new(app.world_mut());
-        let (solids, carriers) = state.get(app.world()).expect("valid queries");
-        let path = route(&terrain, (&solids, &carriers), Some(car), from, floor)
+        let mut state = SystemState::<Routing>::new(app.world_mut());
+        let routing = state.get(app.world()).expect("valid queries");
+        let path = route(&terrain, &routing, Some(car), from, floor)
             .expect("a route down the crater road");
         let player = app
             .world_mut()
@@ -808,8 +820,8 @@ mod tests {
         use bevy::ecs::system::SystemState;
         let terrain = Terrain::new();
         let mut world = World::new();
-        let mut state = SystemState::<(Solids, Query<(), With<Carrier>>)>::new(&mut world);
-        let (solids, carriers) = state.get(&world).expect("valid queries");
+        let mut state = SystemState::<Routing>::new(&mut world);
+        let routing = state.get(&world).expect("valid queries");
         let trips = [
             (Vec2::new(-797.0, -550.0), Vec2::new(-837.0, -662.0)),
             (Vec2::new(-660.0, 434.0), Vec2::new(-547.0, 427.0)),
@@ -819,7 +831,7 @@ mod tests {
                 find_path(&terrain, [], from, to, ON_FOOT, Reach::Goal).is_none(),
                 "a graded route joins {from} and {to}"
             );
-            let path = route(&terrain, (&solids, &carriers), None, from, to)
+            let path = route(&terrain, &routing, None, from, to)
                 .unwrap_or_else(|| panic!("no foot route from {from} to {to}"));
             assert_eq!(path.last(), Some(&to));
         }
@@ -833,11 +845,11 @@ mod tests {
         let terrain = Terrain::new();
         let mut world = World::new();
         let car = world.spawn_empty().id();
-        let mut state = SystemState::<(Solids, Query<(), With<Carrier>>)>::new(&mut world);
-        let (solids, carriers) = state.get(&world).expect("valid queries");
+        let mut state = SystemState::<Routing>::new(&mut world);
+        let routing = state.get(&world).expect("valid queries");
         let (from, to) = (Vec2::new(-797.0, -550.0), Vec2::new(-837.0, -662.0));
-        let path = route(&terrain, (&solids, &carriers), Some(car), from, to)
-            .expect("a route toward the click");
+        let path =
+            route(&terrain, &routing, Some(car), from, to).expect("a route toward the click");
         let end = *path.last().expect("waypoints");
         assert!(
             end.distance(to) > VEHICLE_ARRIVAL && end.distance(to) < from.distance(to),

@@ -135,29 +135,33 @@ const MAIN_ROAD: &[Vec2] = &[
     OLD_BORSCHT,
 ];
 
+/// Chapter 1's road: out of the hangar yard, through the Institute gate in the
+/// Perimeter and along the broken asphalt highway to the Garage.
+const CHAPTER_ONE: &[Vec2] = &[
+    Vec2::new(BASE.0, BASE.1 + 18.0),
+    GATE,
+    YARD_TURN,
+    map(397.0, 348.0),
+    PERIMETER_GATE,
+    map(442.0, 353.0),
+    map(487.0, 348.0),
+    NORTH_SUBURBS_FORK,
+    map(562.0, 342.0),
+    HIGHWAY,
+    INDUSTRY_FORK,
+    map(667.0, 373.0),
+    map(697.0, 362.0),
+    RED_LINK,
+    map(757.0, 333.0),
+    GARAGE,
+];
+
 /// The tracks of the Harmont map (`doc/Roadside_map.jpg`). Each route after
 /// the first starts on an earlier one.
 const ROUTES: &[Route] = &[
     // Chapter 1: out of the hangar yard, through the Institute gate in the
     // Perimeter and along the broken asphalt highway to the Garage.
-    asphalt(&[
-        Vec2::new(BASE.0, BASE.1 + 18.0),
-        GATE,
-        YARD_TURN,
-        map(397.0, 348.0),
-        PERIMETER_GATE,
-        map(442.0, 353.0),
-        map(487.0, 348.0),
-        NORTH_SUBURBS_FORK,
-        map(562.0, 342.0),
-        HIGHWAY,
-        INDUSTRY_FORK,
-        map(667.0, 373.0),
-        map(697.0, 362.0),
-        RED_LINK,
-        map(757.0, 333.0),
-        GARAGE,
-    ]),
+    asphalt(CHAPTER_ONE),
     asphalt(MAIN_ROAD),
     // North past the motor pool to the Institute, and the avenue through
     // New Harmont's plaza.
@@ -238,6 +242,11 @@ pub(crate) fn traffic_routes() -> [(Vec<Vec2>, bool); 3] {
         .chain([BORSCHT_LANE, BORSCHT])
         .collect();
     [(ring, true), (avenue, false), (main, false)]
+}
+
+/// Chapter 1's road, from the hangar yard to the Garage's gate (`story`).
+pub(crate) fn chapter_one_road() -> &'static [Vec2] {
+    CHAPTER_ONE
 }
 
 /// The Institute carrier's expedition (`player/vehicle/carrier.rs`): from the

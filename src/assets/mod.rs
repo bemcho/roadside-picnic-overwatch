@@ -83,6 +83,10 @@ pub const BASE_HANGAR: &str = "models/hangar/medium/hangar.glb";
 pub const BASE_VEHICLE: &str = "models/vehicles/medium/armored_vehicle.glb";
 /// The stalkers' car repainted white with a UN roof marking, for the Perimeter patrol.
 pub const UN_VEHICLE: &str = "models/vehicles/medium/un_armored_vehicle.glb";
+/// The Institute's hover platform (Tripo, 4K), bow along model +X (`player/vehicle/galosh.rs`).
+pub const GALOSH: &str = "models/vehicles/medium/galosh.glb";
+/// The Garage's canisters, under the silver cobweb in Chapter 1 (Tripo, 4K).
+pub const CANISTERS: &str = "models/props/medium/canisters.glb";
 /// Harmont's traffic (`player/vehicle/traffic.rs`): the wheels are separate
 /// nodes (`tools/split_vehicle_wheels.py`).
 pub const STREET_SWEEPER: &str = "models/vehicles/medium/street-sweeper.glb";
@@ -344,6 +348,8 @@ pub(crate) fn preload_game_assets(server: Res<AssetServer>, mut assets: ResMut<P
         NAVAL_TURRET,
         GATLING_TURRET_FAR,
         NAVAL_TURRET_FAR,
+        GALOSH,
+        CANISTERS,
     ] {
         assets
             .0

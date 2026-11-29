@@ -4,6 +4,7 @@
 mod carrier;
 mod carrier_track;
 mod contact;
+mod galosh;
 mod patrol;
 mod track_loop;
 mod traffic;
@@ -12,6 +13,8 @@ pub(crate) use carrier::Carrier;
 pub(super) use carrier::{
     CARRIER_ROUTING, drive_carrier, run_carrier_tracks, spawn_carrier, steer_carrier,
 };
+pub(crate) use galosh::{CRUISE, DECK, Galosh};
+pub(super) use galosh::{HOVER_ROUTING, fly_galosh, spawn_galosh};
 pub(super) use patrol::{Patrol, drive_patrol, spawn_patrol};
 pub(super) use traffic::{drive_traffic, flash_beacons, spawn_traffic};
 
@@ -406,7 +409,10 @@ pub(super) fn interact_vehicle(
             .get(entity)
             .ok()
             .and_then(|(_, collider, _, _)| roof_spot(at, collider));
-        if vehicle.as_ref().is_none_or(|vehicle| vehicle.grounded)
+        // Out of the car once it is on its wheels; out of anything else (the
+        // galosh) only while it stands open.
+        if seat.open
+            && vehicle.as_ref().is_none_or(|vehicle| vehicle.grounded)
             && let Some(exit) = exit_position(at, seat.half_extents, &terrain, roof, |point| {
                 push_out(
                     point.xz(),

@@ -232,6 +232,11 @@ fn describe(place: Place) -> (&'static str, &'static Entry) {
             text::KIND_ARTIFACT,
             &artifacts[index.min(artifacts.len() - 1)],
         ),
+        Place::Galosh => (text::KIND_VEHICLE, &text::GALOSH),
+        Place::Anomaly(kind) => (text::KIND_ANOMALY, &text::ANOMALY_COPY[kind as usize]),
+        Place::Kirill => (text::KIND_EXPEDITION, &text::KIRILL),
+        Place::Tender => (text::KIND_EXPEDITION, &text::TENDER),
+        Place::Marker => (text::KIND_SITE, &text::MARKER),
     }
 }
 

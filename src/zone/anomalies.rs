@@ -1,0 +1,582 @@
+//! The Zone's anomalies, after the novel: mostly invisible, each with its own
+//! tell, and deadly in its own way. A fixed table places them; what each does
+//! to whoever comes near is one pure rule (`effect`), so it can be tested
+//! without a world. A thrown nut (`nuts.rs`) or a death reveals one: it is
+//! then `Found`, staked out, described on hover and routed around.
+
+use std::collections::BTreeSet;
+
+use bevy::prelude::*;
+
+use super::{ZoneRoot, garage, markers};
+use crate::player::{Died, Driving, Gait, Galosh, Locomotion, Player};
+use crate::world::{Collider, Describe, Pillar, Place, Terrain, map};
+
+/// The kinds of anomaly the Zone holds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum AnomalyKind {
+    /// Комариная плешь: a patch of crushing gravity, reaching high above it.
+    MosquitoBald,
+    /// Мясорубка: wrings whatever lives that walks in, then lies spent a while.
+    MeatGrinder,
+    /// Ведьмин студень: a colloid in low ground; blue flames over it at night.
+    WitchsJelly,
+    /// Жгучий пух: white fluff drifting on the wind. A suit keeps it off.
+    BurningFluff,
+    /// Серебристая паутина: silver threads in dim corners. Touching them seems harmless.
+    SilverCobweb,
+    /// Весёлый призрак: a whirl of dust over a heap of boards, then calm.
+    MerryGhost,
+    /// A shadow that falls toward the sun. Harmless.
+    Shadow,
+    /// Lilac sparks and a buzz, then a bolt into the ground.
+    Lightning,
+    /// Ground that scalds; the grass on it has crumbled to ash.
+    HeatPatch,
+    /// A ticking tremor in the air that drifts, and takes whatever moves.
+    CrawlingShimmer,
+}
+
+/// How a mover stands relative to an anomaly.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Victim {
+    /// From the anomaly's center, on the ground plane.
+    pub offset: Vec2,
+    /// Feet above the anomaly's ground.
+    pub height: f32,
+    /// Walking, running, crawling or flying under power.
+    pub moving: bool,
+    /// Lying or crawling flat.
+    pub low: bool,
+    /// A living body (not a vehicle without its crew's bodies in reach).
+    pub living: bool,
+}
+
+/// What an anomaly is doing right now.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Phase {
+    /// Spent: a meat grinder after feeding, a ghost between whirls.
+    pub calm: bool,
+    /// A bolt is striking this instant.
+    pub striking: bool,
+}
+
+/// What it does to the victim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Effect {
+    None,
+    Kill,
+    /// Brushed the cobweb.
+    Touch,
+    /// Standing on scalding ground.
+    Scorch,
+}
+
+impl AnomalyKind {
+    pub const ALL: [Self; 10] = [
+        Self::MosquitoBald,
+        Self::MeatGrinder,
+        Self::WitchsJelly,
+        Self::BurningFluff,
+        Self::SilverCobweb,
+        Self::MerryGhost,
+        Self::Shadow,
+        Self::Lightning,
+        Self::HeatPatch,
+        Self::CrawlingShimmer,
+    ];
+
+    /// How far it reaches across the ground, in meters.
+    pub(crate) fn radius(self) -> f32 {
+        match self {
+            Self::MosquitoBald => 4.5,
+            Self::MeatGrinder => 3.0,
+            Self::WitchsJelly => 1.6,
+            Self::BurningFluff => 10.0,
+            Self::SilverCobweb => 1.0,
+            Self::MerryGhost => 3.5,
+            Self::Shadow => 1.5,
+            Self::Lightning => 4.0,
+            Self::HeatPatch => 12.0,
+            Self::CrawlingShimmer => 6.0,
+        }
+    }
+
+    /// How high above its ground it reaches. A bald crushed a helicopter.
+    pub(crate) fn reach(self) -> f32 {
+        match self {
+            Self::MosquitoBald => 25.0,
+            Self::WitchsJelly => 0.6,
+            Self::CrawlingShimmer => 8.0,
+            Self::Lightning => 12.0,
+            _ => 3.0,
+        }
+    }
+
+    /// Its tell shows from afar, so it is known from the start.
+    pub(crate) fn obvious(self) -> bool {
+        matches!(
+            self,
+            Self::MeatGrinder
+                | Self::BurningFluff
+                | Self::MerryGhost
+                | Self::Shadow
+                | Self::HeatPatch
+        )
+    }
+
+    /// Whether a stalker who knows of it keeps clear: everything that kills
+    /// where it stands. The shimmer drifts, so no route can keep out of it.
+    pub(crate) fn kept_out(self) -> bool {
+        !matches!(
+            self,
+            Self::BurningFluff | Self::Shadow | Self::SilverCobweb | Self::CrawlingShimmer
+        )
+    }
+
+    /// The ground routes keep off once it is found.
+    fn keep_out(self) -> &'static [Pillar] {
+        const fn ring(radius: f32) -> Pillar {
+            Pillar {
+                x: 0.0,
+                z: 0.0,
+                radius,
+                bottom: -2.0,
+                top: 30.0,
+            }
+        }
+        const BALD: &[Pillar] = &[ring(4.5)];
+        const GRINDER: &[Pillar] = &[ring(3.0)];
+        const JELLY: &[Pillar] = &[ring(1.6)];
+        const GHOST: &[Pillar] = &[ring(3.5)];
+        const LIGHTNING: &[Pillar] = &[ring(4.0)];
+        const HEAT: &[Pillar] = &[ring(12.0)];
+        match self {
+            Self::MosquitoBald => BALD,
+            Self::MeatGrinder => GRINDER,
+            Self::WitchsJelly => JELLY,
+            Self::MerryGhost => GHOST,
+            Self::Lightning => LIGHTNING,
+            Self::HeatPatch => HEAT,
+            _ => &[],
+        }
+    }
+}
+
+/// What `kind`, in `phase`, does to `victim`.
+pub(crate) fn effect(kind: AnomalyKind, phase: Phase, victim: Victim) -> Effect {
+    let inside = victim.offset.length() < kind.radius() && victim.height < kind.reach();
+    if !inside {
+        return Effect::None;
+    }
+    match kind {
+        AnomalyKind::MosquitoBald | AnomalyKind::WitchsJelly => Effect::Kill,
+        AnomalyKind::MeatGrinder if victim.living && !phase.calm => Effect::Kill,
+        AnomalyKind::MerryGhost if !phase.calm => Effect::Kill,
+        AnomalyKind::Lightning if phase.striking && !victim.low => Effect::Kill,
+        AnomalyKind::CrawlingShimmer if victim.moving => Effect::Kill,
+        AnomalyKind::SilverCobweb if victim.living => Effect::Touch,
+        AnomalyKind::HeatPatch if victim.living => Effect::Scorch,
+        _ => Effect::None,
+    }
+}
+
+/// One anomaly in the Zone; `index` is its row in `placements`, which the
+/// save keeps for the found ones.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Anomaly {
+    pub kind: AnomalyKind,
+    pub index: u16,
+}
+
+/// The stalker knows of it: by a nut, by its tell, or the hard way.
+#[derive(Component)]
+pub(crate) struct Found;
+
+/// Keeps routes off a found anomaly's ground. Not a `Collider`, so bodies
+/// are not pushed out of it: walking in stays possible, and deadly.
+#[derive(Component, Clone, Copy)]
+pub(crate) struct KeepOut(pub Collider);
+
+/// Its clock: when a grinder or ghost is spent until, the next bolt, and how
+/// long the stalker has stood on a heat patch.
+#[derive(Component, Default)]
+pub(crate) struct Cycle {
+    pub calm_until: f32,
+    pub next_strike: f32,
+    pub exposure: f32,
+}
+
+/// Anomalies the stalker has found, by index: kept by the save.
+#[derive(Resource, Default, Clone, Debug, PartialEq)]
+pub struct Discoveries(pub BTreeSet<u16>);
+
+/// The stalker brushed a silver cobweb: their heart stops when this runs out.
+/// The game never says why.
+#[derive(Component)]
+pub(crate) struct HeartFailure(pub Timer);
+
+/// Kirill's three minutes in the novel are an evening; the game keeps them short.
+pub(crate) const HEART_FAILURE_SECONDS: f32 = 180.0;
+/// A grinder lies spent this long after feeding.
+const GRINDER_REST: f32 = 600.0;
+/// A merry ghost whirls this long of every `GHOST_PERIOD` seconds.
+const GHOST_ACTIVE: f32 = 14.0;
+const GHOST_PERIOD: f32 = 45.0;
+/// Seconds between bolts, and the sparks' warning before one.
+const STRIKE_PERIOD: f32 = 9.0;
+pub(crate) const STRIKE_WARNING: f32 = 1.5;
+/// How long a bolt lasts.
+pub(crate) const STRIKE_FLASH: f32 = 0.2;
+/// Seconds on a heat patch that kill.
+const SCORCH_LIMIT: f32 = 2.5;
+
+/// Where an anomaly lies and what it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Placement {
+    pub kind: AnomalyKind,
+    pub at: Vec3,
+}
+
+/// The fixed spots, in world xz, of the anomalies not tied to the Garage.
+const OPEN_GROUND: [(AnomalyKind, Vec2); 9] = [
+    (AnomalyKind::MosquitoBald, Vec2::new(-13.0, 10.0)),
+    (AnomalyKind::MosquitoBald, map(640.0, 352.0)),
+    (AnomalyKind::MeatGrinder, Vec2::new(70.0, 40.0)),
+    (AnomalyKind::MerryGhost, Vec2::new(21.0, -12.0)),
+    (AnomalyKind::BurningFluff, map(645.0, 300.0)),
+    (AnomalyKind::Lightning, map(860.0, 425.0)),
+    (AnomalyKind::HeatPatch, map(600.0, 420.0)),
+    (AnomalyKind::WitchsJelly, map(700.0, 300.0)),
+    (AnomalyKind::CrawlingShimmer, map(655.0, 340.0)),
+];
+
+/// Every anomaly, in save order: the open ground's, then the Garage's, then
+/// the bald barring the straight way from the last marker to the Garage.
+pub(crate) fn placements(terrain: &Terrain) -> Vec<Placement> {
+    let on_ground = |at: Vec2| at.extend(terrain.mesh_height_at(at)).xzy();
+    let (last_marker, _) = markers::marker(markers::MARKERS);
+    let bald = last_marker.lerp(garage::landing(), 0.45);
+    OPEN_GROUND
+        .iter()
+        .map(|&(kind, at)| (kind, on_ground(at)))
+        .chain([
+            (AnomalyKind::WitchsJelly, garage::jelly_pit()),
+            (AnomalyKind::SilverCobweb, garage::canisters()),
+            (AnomalyKind::Shadow, garage::gate_tyre()),
+            (AnomalyKind::MosquitoBald, on_ground(bald)),
+        ])
+        .map(|(kind, at)| Placement { kind, at })
+        .collect()
+}
+
+/// The anomaly's tell, drawn under its entity (`tells.rs`).
+pub(super) fn spawn_anomalies(
+    mut commands: Commands,
+    terrain: Res<Terrain>,
+    roots: Query<Entity, With<ZoneRoot>>,
+) {
+    let Ok(root) = roots.single() else {
+        return;
+    };
+    for (index, placement) in placements(&terrain).into_iter().enumerate() {
+        let kind = placement.kind;
+        let mut anomaly = commands.spawn((
+            Anomaly {
+                kind,
+                index: index as u16,
+            },
+            Cycle {
+                next_strike: STRIKE_PERIOD * (1.0 + index as f32 * 0.37),
+                ..default()
+            },
+            Transform::from_translation(placement.at),
+            Visibility::default(),
+            ChildOf(root),
+        ));
+        if kind.obvious() {
+            anomaly.insert(Found);
+        }
+    }
+}
+
+/// Marks the anomalies a restored save had found.
+pub(super) fn restore_discoveries(
+    mut commands: Commands,
+    discoveries: Res<Discoveries>,
+    anomalies: Query<(Entity, &Anomaly), Without<Found>>,
+) {
+    if !discoveries.is_changed() {
+        return;
+    }
+    for (entity, anomaly) in &anomalies {
+        if discoveries.0.contains(&anomaly.index) {
+            commands.entity(entity).insert(Found);
+        }
+    }
+}
+
+/// A newly found anomaly gets its hover text and, if it kills where it
+/// stands, a keep-out for routes; the save learns of it.
+pub(super) fn record_found(
+    mut commands: Commands,
+    mut discoveries: ResMut<Discoveries>,
+    found: Query<(Entity, &Anomaly), Added<Found>>,
+) {
+    for (entity, anomaly) in &found {
+        let kind = anomaly.kind;
+        let mut marked = commands.entity(entity);
+        marked.insert(Describe {
+            place: Place::Anomaly(kind),
+            radius: kind.radius(),
+            height: kind.reach().min(4.0),
+        });
+        if kind.kept_out() {
+            marked.insert(KeepOut(Collider(kind.keep_out())));
+        }
+        if !kind.obvious() {
+            discoveries.0.insert(anomaly.index);
+        }
+    }
+}
+
+/// Spends grinders and ghosts, and times the bolts.
+pub(super) fn cycle_anomalies(time: Res<Time>, mut anomalies: Query<(&Anomaly, &mut Cycle)>) {
+    let now = time.elapsed_secs();
+    for (anomaly, mut cycle) in &mut anomalies {
+        match anomaly.kind {
+            AnomalyKind::MerryGhost if now >= cycle.calm_until => {
+                // Whirls for `GHOST_ACTIVE`, then calm for the rest of the period.
+                if now - cycle.calm_until >= GHOST_ACTIVE {
+                    cycle.calm_until = now + GHOST_PERIOD - GHOST_ACTIVE;
+                }
+            }
+            AnomalyKind::Lightning if now >= cycle.next_strike + STRIKE_FLASH => {
+                cycle.next_strike = now + STRIKE_PERIOD;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What the anomaly is doing at `now`.
+pub(crate) fn phase(cycle: &Cycle, now: f32) -> Phase {
+    Phase {
+        calm: now < cycle.calm_until,
+        striking: (cycle.next_strike..cycle.next_strike + STRIKE_FLASH).contains(&now),
+    }
+}
+
+/// The stalker, or what they fly: whatever the anomalies act on.
+type Movers<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Transform,
+        &'static Locomotion,
+        Option<&'static Driving>,
+    ),
+    (With<Player>, Without<HeartFailure>),
+>;
+
+/// Kills, scorches or marks the stalker where an anomaly takes them. At the
+/// wheel they are safe, except in the galosh, which a bald
+/// crushes and a shimmer takes as it would a walker.
+pub(super) fn trigger_anomalies(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut run: ResMut<super::ZoneRun>,
+    mut deaths: MessageWriter<Died>,
+    movers: Movers,
+    galoshes: Query<(&GlobalTransform, &Galosh)>,
+    mut anomalies: Query<(Entity, &Anomaly, &GlobalTransform, &mut Cycle)>,
+) {
+    let Ok((stalker, pose, locomotion, driving)) = movers.single() else {
+        return;
+    };
+    let (at, moving, living) = match driving.map(|driving| galoshes.get(driving.0)) {
+        None => (pose.translation, locomotion.gait != Gait::Idle, true),
+        Some(Ok((pose, galosh))) => (pose.translation(), galosh.under_way, false),
+        // Any other vehicle keeps its crew safe.
+        Some(Err(_)) => return,
+    };
+    let now = time.elapsed_secs();
+    let low = matches!(locomotion.gait, Gait::Crawl | Gait::Prone);
+    for (entity, anomaly, center, mut cycle) in &mut anomalies {
+        let center = center.translation();
+        let victim = Victim {
+            offset: at.xz() - center.xz(),
+            height: at.y - center.y,
+            moving,
+            low,
+            living,
+        };
+        match effect(anomaly.kind, phase(&cycle, now), victim) {
+            Effect::None => {
+                cycle.exposure = (cycle.exposure - time.delta_secs()).max(0.0);
+                continue;
+            }
+            Effect::Touch => {
+                commands
+                    .entity(stalker)
+                    .insert(HeartFailure(Timer::from_seconds(
+                        HEART_FAILURE_SECONDS,
+                        TimerMode::Once,
+                    )));
+                continue;
+            }
+            Effect::Scorch => {
+                cycle.exposure += time.delta_secs();
+                if cycle.exposure < SCORCH_LIMIT {
+                    continue;
+                }
+                cycle.exposure = 0.0;
+            }
+            Effect::Kill => {}
+        }
+        if anomaly.kind == AnomalyKind::MeatGrinder {
+            cycle.calm_until = now + GRINDER_REST;
+        }
+        commands.entity(entity).insert(Found);
+        run.anomalies_triggered += 1;
+        deaths.write(Died);
+        return;
+    }
+}
+
+/// The heart of a stalker who brushed the cobweb stops when its time is up.
+pub(super) fn stop_hearts(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut deaths: MessageWriter<Died>,
+    mut stalkers: Query<(Entity, &mut HeartFailure)>,
+) {
+    for (stalker, mut heart) in &mut stalkers {
+        if heart.0.tick(time.delta()).just_finished() {
+            commands.entity(stalker).remove::<HeartFailure>();
+            deaths.write(Died);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn standing(at: Vec2) -> Victim {
+        Victim {
+            offset: at,
+            height: 0.0,
+            moving: false,
+            low: false,
+            living: true,
+        }
+    }
+
+    #[test]
+    fn a_bald_crushes_anything_over_it_up_to_twenty_five_meters() {
+        let calm = Phase::default();
+        let bald = AnomalyKind::MosquitoBald;
+        assert_eq!(effect(bald, calm, standing(Vec2::X)), Effect::Kill);
+        let galosh = Victim {
+            height: 5.0,
+            living: false,
+            moving: true,
+            ..standing(Vec2::ZERO)
+        };
+        assert_eq!(effect(bald, calm, galosh), Effect::Kill);
+        let high = Victim {
+            height: 26.0,
+            ..galosh
+        };
+        assert_eq!(effect(bald, calm, high), Effect::None);
+        assert_eq!(effect(bald, calm, standing(Vec2::X * 5.0)), Effect::None);
+    }
+
+    #[test]
+    fn a_grinder_takes_only_the_living_and_only_when_not_spent() {
+        let grinder = AnomalyKind::MeatGrinder;
+        let victim = standing(Vec2::ZERO);
+        assert_eq!(effect(grinder, Phase::default(), victim), Effect::Kill);
+        let spent = Phase {
+            calm: true,
+            ..default()
+        };
+        assert_eq!(effect(grinder, spent, victim), Effect::None);
+        let empty = Victim {
+            living: false,
+            ..victim
+        };
+        assert_eq!(effect(grinder, Phase::default(), empty), Effect::None);
+    }
+
+    #[test]
+    fn lying_flat_saves_the_stalker_from_a_bolt() {
+        let striking = Phase {
+            striking: true,
+            ..default()
+        };
+        let lightning = AnomalyKind::Lightning;
+        let standing = standing(Vec2::Y);
+        assert_eq!(effect(lightning, Phase::default(), standing), Effect::None);
+        assert_eq!(effect(lightning, striking, standing), Effect::Kill);
+        let flat = Victim {
+            low: true,
+            ..standing
+        };
+        assert_eq!(effect(lightning, striking, flat), Effect::None);
+    }
+
+    #[test]
+    fn the_shimmer_takes_only_what_moves() {
+        let shimmer = AnomalyKind::CrawlingShimmer;
+        let still = standing(Vec2::X * 2.0);
+        assert_eq!(effect(shimmer, Phase::default(), still), Effect::None);
+        let walking = Victim {
+            moving: true,
+            ..still
+        };
+        assert_eq!(effect(shimmer, Phase::default(), walking), Effect::Kill);
+    }
+
+    #[test]
+    fn harmless_anomalies_harm_no_one_and_the_cobweb_only_touches() {
+        let anyone = standing(Vec2::ZERO);
+        for kind in [AnomalyKind::BurningFluff, AnomalyKind::Shadow] {
+            assert_eq!(effect(kind, Phase::default(), anyone), Effect::None);
+        }
+        let web = effect(AnomalyKind::SilverCobweb, Phase::default(), anyone);
+        assert_eq!(web, Effect::Touch);
+        let heat = effect(AnomalyKind::HeatPatch, Phase::default(), anyone);
+        assert_eq!(heat, Effect::Scorch);
+    }
+
+    #[test]
+    fn every_anomaly_lies_in_the_zone() {
+        let terrain = Terrain::new();
+        let all = placements(&terrain);
+        assert!(
+            all.iter()
+                .all(|anomaly| crate::world::in_zone(anomaly.at.xz()))
+        );
+        // Every kind is somewhere.
+        for kind in AnomalyKind::ALL {
+            assert!(all.iter().any(|anomaly| anomaly.kind == kind), "{kind:?}");
+        }
+        // The bald guards the straight way from marker 27 to the Garage.
+        let (last, _) = markers::marker(markers::MARKERS);
+        let bald = all.last().expect("the Garage's bald");
+        assert_eq!(bald.kind, AnomalyKind::MosquitoBald);
+        assert!(bald.at.xz().distance(last) < 122.0);
+    }
+
+    #[test]
+    fn a_ghost_whirls_then_lies_calm() {
+        let mut cycle = Cycle::default();
+        assert!(!phase(&cycle, 5.0).calm);
+        cycle.calm_until = 20.0 + GHOST_PERIOD - GHOST_ACTIVE;
+        assert!(phase(&cycle, 30.0).calm);
+        assert!(!phase(&cycle, cycle.calm_until + 1.0).calm);
+    }
+}
