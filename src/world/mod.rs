@@ -1,6 +1,7 @@
 //! World environment: terrain, lighting, atmosphere, ambience.
 
 mod base;
+mod borscht;
 mod canopy;
 mod collision;
 mod cordon;
@@ -168,7 +169,10 @@ impl Plugin for WorldPlugin {
                 (weather::start_clock, spawn_sky).chain(),
                 places::start_survey,
                 base::spawn_base,
-                institute::spawn_institute_lights,
+                (
+                    institute::spawn_institute_lights,
+                    borscht::spawn_borscht_windows,
+                ),
                 plants::prepare_plant_looks,
                 tree_fall::start_break_clock,
                 wildlife::spawn_wildlife,
@@ -204,6 +208,7 @@ impl Plugin for WorldPlugin {
                 places::survey_around_stalker,
                 rescue::offer_rescue,
                 rescue::flash_pad_beacons,
+                borscht::light_borscht_windows,
                 ground_fog::update_ground_fog,
                 ground_fog::follow_terrain_fog,
                 ground_fog::update_distance_fog,

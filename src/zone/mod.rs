@@ -81,6 +81,7 @@ impl Plugin for ZonePlugin {
                 Update,
                 (
                     tells::flicker_flames,
+                    tells::heave_jelly,
                     tells::drift_fluff,
                     tells::reveal_cobwebs,
                     tells::tear_threads.after(tells::reveal_cobwebs),

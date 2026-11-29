@@ -2259,11 +2259,14 @@ Why it is built this way:
   cobweb threads near the stalker, the shadow from the `Sun` transform).
 
 `StoryPlugin` (`story/`) plays Chapter 1 over this. `Chapter { stage, since, entered }`
-is a resource; `advance_chapter` gathers `Facts` (aboard, positions, E by the
-full empty, Kirill arrived, homing, the shimmer clear, seconds in the stage)
+is a resource; `advance_chapter` gathers `Facts` (aboard, positions, a `LiftEmpty` from
+`claim_lift`, which takes an E by the full empty off the input
+`.before(interact_vehicle)` so the galosh beside it cannot board the stalker, Kirill arrived, homing, the shimmer clear, seconds in the stage)
 and asks the pure `next_stage`; `enter_stage` acts once per change and keeps
 the stage it acted on in `Chapter`, so a restart clears it (`Galosh::fly_home`
-on the return, the `WorldClock` released 5 h 10 min on at the end);
+on the return, the `WorldClock` released 5 h 10 min on at the end, and on to
+19:30 if the run came home by day, `until_evening`, since the epilogue is
+"that evening");
 `hold_clock` holds the clock while the run is under way and the stalker
 within 60 m of the galosh. The chain runs `.after(fly_galosh)`, the end of
 the player chain, so a boarding, exit or respawn that frame is already seen. `cross_shimmer` replaces the nearest shimmer's

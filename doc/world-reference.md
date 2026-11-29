@@ -418,6 +418,14 @@ the stalker stands still.
   stand-in as below. Build a stand-in from the JPEG source
   with glTF Transform `simplify --ratio 0.02 --error 0.002` and `resize --width
   1024 --height 1024`, then compress; never ground or recenter it.
+  The Borscht's four front windows (`src/world/borscht.rs`) glow warm from
+  dusk: an additive pane (`AlphaMode::Add`, 700 nits of lamplight with
+  `emissive_exposure_weight` 1, so the evening exposure scales it) just over
+  each window's glass, in model units measured from an orthographic Blender
+  render of `tavern-harmont.glb`'s +Z side (the workspace's JPEG copy) and a
+  raycast for the glass's depth, posed with `sites::borscht_pose`. Their glow
+  is `1 - daylight` (`light_borscht_windows`, touching the shared material
+  only when it moves).
 - **Quarry ramp** (`src/world/{quarry_ramp,ramp_cut}.rs`, `roads.rs`, `terrain.rs`,
   `sites.rs`, `assets/shaders/ramp_cut.wesl`, `tools/plan_quarry_ramp.py`): a haul
   road winds down the Quarry rim diorama's pit (48 m deep) to its floor, walkable
@@ -1409,8 +1417,10 @@ the stalker stands still.
   moves). The stalker on foot is the victim; aboard the galosh, the galosh is
   (not living, moving while under way); the car and the carrier are safe.
   A kill writes `Died`. Tells are code-built (no imported models): a glossy
-  flat star for a bald, candles and tar by a grinder, a puddle with blue
-  flames at night (outside 05:30–20:30) for the jelly, 18 drifting tufts on
+  flat star for a bald, candles and tar by a grinder, a dark, lumpy, wet
+  dome that heaves (0.09 m high, ±40% every 4.5 s) and swells three bubbles
+  that burst (3.7 s) for the jelly (`heave_jelly`), with blue flames over it
+  at night (outside 05:30–20:30), 18 drifting tufts on
   the `Wind`, threads that show for 1.5 s within 6 m, a dust devil over
   planks, a tyre whose shadow falls toward the sun, lilac sparks and a bolt,
   an ash disc, and a transmissive sphere for the shimmer (the
@@ -1458,14 +1468,16 @@ the stalker stands still.
   bald, aboard (`barring_bald`; the galosh stops in 4.5 m) → Landing within
   40 m of the Garage's landing (from Unmarked too) → Garage once the stalker is off (Kirill follows two paces
   behind; Tender stays aboard) → Lifting on E within 2 m of the full empty,
-  on foot (an E that boards the galosh lifts nothing)
+  on foot (`claim_lift` takes that E before the galosh's boarding reads it,
+  so a galosh parked beside the empty does not take the stalker aboard)
   (Kirill steps round the empty at 0.7 m/s, 1 m wide of it on his own side,
   his walk clip slowed to match, then backs in by the canisters through the
   cobweb's threads, which the game never remarks on) → Carry (the empty rides between them;
   Kirill keeps 1.4 m off Red's elbow) → Return on boarding, 2 s or more
   into Carry (the course
-  recorder flies the way back) → Done once home: the clock jumps 5 h 10 min,
-  and the epilogue runs as a cut scene (decontamination, the bonus, Dick
+  recorder flies the way back) → Done once home: the clock jumps 5 h 10 min
+  and, if that is still day, on to 19:30 ("That evening at the Borscht",
+  `until_evening`), and the epilogue runs as a cut scene (decontamination, the bonus, Dick
   Noonan's news that Kirill died of heart failure). The crew are the townsfolk's rigged
   scientist and factory-worker models (1.84×, idle and walk clips) with
   tooltips and no collider. The full empty is `ARTIFACT_PREVIEWS[11]`, true to

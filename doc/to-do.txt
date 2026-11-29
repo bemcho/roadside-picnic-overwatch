@@ -12,3 +12,4 @@ Intro scene Earth globe showing zones
 Scene 1 trip 1
 Scene 2 need second for the trap in Quary
 Scene 3 trip 2
+Intermittent segfault on quitting (Q) a playtest build: seen once in ~5 walk.sh runs on 2026-11-29 (chapter-one-polish), after the save was written; did not reproduce. Next time: run with RUST_BACKTRACE=1 and catch a core dump.
