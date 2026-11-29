@@ -37,6 +37,9 @@ pub enum InGamePhase {
     Running,
     /// Pause menu overlay on top of the Zone.
     Paused,
+    /// The stalker died: the Zone stands still under the death splash until
+    /// they wake at the hangar.
+    Dead,
 }
 
 /// Toggles [`InGamePhase`] between `Running` and `Paused` on Escape.
@@ -51,5 +54,6 @@ pub fn toggle_pause(
     match phase.get() {
         InGamePhase::Running => next_phase.set(InGamePhase::Paused),
         InGamePhase::Paused => next_phase.set(InGamePhase::Running),
+        InGamePhase::Dead => {}
     }
 }

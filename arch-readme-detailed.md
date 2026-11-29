@@ -155,6 +155,8 @@ stateDiagram-v2
         [*] --> Running
         Running --> Paused : Esc
         Paused --> Running : Esc
+        Running --> Dead : Died
+        Dead --> Running : after 4.5 s, with Respawn
     }
     InGame --> [*] : AppExit (Q, window close, render failure)
 ```
@@ -163,7 +165,7 @@ stateDiagram-v2
 |---|---|---|
 | `AppState {Loading, InGame}` | `states.rs:11` | `continue_from_splash` (`ui/splash.rs:260`) |
 | `SplashPhase {Loading, Ready, Failed}`, a sub-state of `Loading` | `states.rs:21` | `finish_loading` (`ui/splash.rs:217`) |
-| `InGamePhase {Running, Paused}`, a sub-state of `InGame` | `states.rs:34` | `toggle_pause` (`states.rs:43`) |
+| `InGamePhase {Running, Paused, Dead}`, a sub-state of `InGame` | `states.rs:34` | `toggle_pause` (`states.rs`; Esc does nothing while `Dead`), `die` and `mourn` (`ui/death.rs`) |
 
 **Why sub-states.** Pausing is an overlay: "world, player, and HUD stay spawned
 while paused, so this is a sub-state rather than a top-level one"
@@ -178,7 +180,9 @@ Two consequences follow everywhere in the code:
   and keep working while paused, so the view stays complete;
 - systems that **simulate** (`Update`, `PostUpdate`) run under
   `in_state(InGamePhase::Running)`, so pause freezes motion without despawning
-  anything.
+  anything. `Dead` freezes the Zone the same way while the death splash runs:
+  the stalker's clips and the ferrofluid hold as in `Paused`, and the sounds
+  gated on `Running` stop as they do in a pause.
 
 ### 2.3 Startup to "Press any key"
 
@@ -1944,7 +1948,7 @@ stateDiagram-v2
 - **Where they may go.** A mutant never leaves `LEASH` 37 m of its home
   (`:20`), keeps out of `SANCTUARY` 40 m around the hangar (`:19, 250`), and
   stays in the Zone; Harmont, the yard and an occupied vehicle are safe.
-- A hit writes `Respawn` (section 10.4).
+- A hit writes `Died` (section 10.4).
 
 ### 9.3a Machines
 
@@ -2010,7 +2014,7 @@ flowchart LR
     MT["mark_trespassers: Trespasser on whoever crosses, cleared on Respawn or leaving via the hole"] --> AT["aim_turrets: sweep +-60 deg, swept-arc touches, 450 m"]
     AT --> FT["fire_turrets: spin 1 s, within 3 deg, 0.6 s bursts, 0.35 s pause"]
     FT --> HIT{"hit after 0.3 s creature or 0.5 s stalker, plus flight"}
-    HIT -- "stalker" --> RS["Respawn"]
+    HIT -- "stalker" --> RS["Died"]
     HIT -- "creature" --> DW["Downed: 0.6 s fall, 8 s down, 2.5 s fade, reborn at 45 s"]
     FT --> GS["GunSound"]
     FT --> TR["tracers from a pool of 64"]
@@ -2231,7 +2235,8 @@ production (test-only `add_message` calls left out):
 
 | Message | Declared | Registered by | Writers | Readers |
 |---|---|---|---|---|
-| `Respawn` | `player/mod.rs:135-136` | `PlayerPlugin` (`:149`) | `trigger_anomalies` (`zone/mod.rs:115`), `fire_turrets` (`turrets/fire.rs:178`), `move_mutants` (`wildlife/mutants.rs:365`) | `respawn_player` (`player/mod.rs:284`), `mark_trespassers` (`turrets/scan.rs:177`) |
+| `Died` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies` (`zone/mod.rs:115`), `fire_turrets` (`turrets/fire.rs:178`), `move_mutants` (`wildlife/mutants.rs:365`) | `die` (`ui/death.rs`): sets `InGamePhase::Dead` |
+| `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`) |
 | `CreatureSound` | `wildlife/sound.rs:18-23` | `GameAudioPlugin` (`audio/mod.rs:41`) | `move_wildlife` (`wildlife/movement.rs:323`), `move_mutants`, via `MotionSound::emit` (`sound.rs:48`) | `play_creature_sounds` (`audio/creatures.rs:129`) |
 | `GunSound` | `turrets/fire.rs:30-34` | Audio (`audio/mod.rs:42`) and turrets (`turrets.rs:82`) | `fire_turrets` | `play_gun_sounds` (`audio/guns.rs:85`) |
 | `TreeBreak` | `tree_fall.rs:46-52` | `WorldPlugin` (`world/mod.rs:131`) | `pick_tree_to_break` (`tree_fall.rs:54`), `knock_down_light_solids` (`crush.rs:73`) | `break_selected_trees` (`tree_fall.rs:104`) |
@@ -2240,9 +2245,11 @@ production (test-only `add_message` calls left out):
 
 ```mermaid
 flowchart LR
-    TA["trigger_anomalies"] --> MR(["Respawn"])
-    FT["fire_turrets"] --> MR
-    MU["move_mutants"] --> MR
+    TA["trigger_anomalies"] --> MD(["Died"])
+    FT["fire_turrets"] --> MD
+    MU["move_mutants"] --> MD
+    MD --> DS["die, then mourn: InGamePhase::Dead, 4.5 s"]
+    DS --> MR(["Respawn"])
     MR --> RP["respawn_player"]
     MR --> MT["mark_trespassers"]
     WL["move_wildlife"] --> MC(["CreatureSound"])

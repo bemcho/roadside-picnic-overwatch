@@ -580,7 +580,7 @@ mod tests {
     fn a_gun_finds_a_deer_in_its_beam_shoots_it_and_brings_it_down() {
         use std::time::Duration;
 
-        use crate::player::Respawn;
+        use crate::player::{Died, Respawn};
         use crate::world::CreatureKind;
         use crate::world::weather::{Weather, WorldClock};
         use crate::world::wildlife::Downed;
@@ -597,6 +597,7 @@ mod tests {
                 ..Weather::at(noon)
             })
             .insert_resource(terrain.clone())
+            .add_message::<Died>()
             .add_message::<Respawn>()
             .add_message::<GunSound>()
             .add_systems(
@@ -660,6 +661,6 @@ mod tests {
             "the deer was not shot"
         );
         assert!(bursts >= 1 && traced, "{bursts} bursts, tracers {traced}");
-        assert!(app.world().resource::<Messages<Respawn>>().is_empty());
+        assert!(app.world().resource::<Messages<Died>>().is_empty());
     }
 }

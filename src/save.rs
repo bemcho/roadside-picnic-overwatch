@@ -10,9 +10,9 @@ use std::io;
 use bevy::prelude::*;
 
 use crate::launch::LaunchOptions;
-use crate::player::Player;
 use crate::player::vehicle::{Carrier, Driving, Seat, Vehicle};
-use crate::states::AppState;
+use crate::player::{Player, spawn_transform};
+use crate::states::{AppState, InGamePhase};
 use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot};
 
 const HEADER: &str = "roadside-picnic progress 1";
@@ -205,7 +205,7 @@ type SavedStalker<'w, 's> =
     Query<'w, 's, (&'static Transform, Option<&'static Driving>, Has<Slung>), With<Player>>;
 
 fn save_progress(
-    terrain: Res<Terrain>,
+    (terrain, phase): (Res<Terrain>, Option<Res<State<InGamePhase>>>),
     (explored, clock): (Option<Res<Explored>>, Option<Res<WorldClock>>),
     stalkers: SavedStalker,
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
@@ -224,9 +224,12 @@ fn save_progress(
     } else {
         car.translation
     };
-    // Saved at the wheel, the stalker comes back standing beside what they
+    // Saved while dead, the stalker comes back where they wake: at the
+    // hangar. Saved at the wheel, they come back standing beside what they
     // drove.
+    let dead = phase.is_some_and(|phase| *phase.get() == InGamePhase::Dead);
     let stalker = match driving.and_then(|driving| seats.get(driving.0).ok()) {
+        _ if dead => spawn_transform(&terrain).translation,
         Some((at, seat, slung)) => {
             // At the wheel of the car on the rescue helicopter's cable: where it sets it down.
             let at = if slung {

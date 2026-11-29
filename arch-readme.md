@@ -18,7 +18,7 @@ state machine, shared asset preloading, and six project plugins:
 - `WorldPlugin`: terrain, water, roads, scenery, base, sites, wildlife, and lighting.
 - `PlayerPlugin`: stalker, animation, camera, input, collision, and armored vehicle.
 - `ZonePlugin`: the current run's anomaly and collectible-object loop.
-- `UiPlugin`: splash, loading state, entry curtain, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
+- `UiPlugin`: splash, loading state, entry curtain, death splash, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
 - `SavePlugin` (`src/save.rs`): saved progress (survey, clock, stalker, car and a taken carrier).
 
 There is deliberately no separate engine, physics crate or networking layer.
@@ -45,7 +45,7 @@ flowchart LR
     ASSETS --> RAM["ram:// source\nUHD files read into RAM"]
     ASSETS --> SCANS["GpuScans\nwant / pin / prefill\nlive VRAM budget"]
     RAM --> SCANS
-    MAIN --> STATES["states\nLoading -> InGame\nRunning / Paused"]
+    MAIN --> STATES["states\nLoading -> InGame\nRunning / Paused / Dead"]
     MAIN --> SPLASH["ui/splash\nloading gate"]
     MAIN --> WORLD["WorldPlugin"]
     MAIN --> PLAYER["PlayerPlugin"]
@@ -69,7 +69,8 @@ flowchart LR
     WORLD --> WILDLIFE["Wildlife + mutants\nrigging and AI"]
     WORLD --> TURRETS["Perimeter guns\nlaser scan, fire"]
     TURRETS -->|"Downed"| WILDLIFE
-    TURRETS -->|"Respawn"| PLAYER
+    TURRETS -->|"Died"| UI
+    UI -->|"Respawn"| PLAYER
     TURRETS -->|"GunSound"| AUDIO
     WORLD --> BASE["Base\nhangar, props, vehicles, artifacts"]
     WORLD --> SPHERE["Golden Sphere\npool, ferrofluid, reflection probe"]
@@ -105,7 +106,7 @@ flowchart LR
 |---|---|---|
 | Entry point | `src/main.rs` | App composition, global pause and quit |
 | Saved progress | `src/save.rs` | `SavePlugin`: the progress file, F5/autosave/quit saves, restore on entry |
-| States | `src/states.rs` | `AppState::Loading/InGame`, `InGamePhase::Running/Paused` |
+| States | `src/states.rs` | `AppState::Loading/InGame`, `InGamePhase::Running/Paused/Dead` |
 | Asset paths | `src/assets/` | Canonical paths, preload handles, shared GLB loader helpers |
 | Render tuning | `src/render/mod.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s) |
 | RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,residency,vram,tier}.rs`, `src/launch.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScans` budget, admission, prefill and eviction, render-world residency, live `VK_EXT_memory_budget` reading, `GpuTier` (modest, strong or exceptional from the card's size, or forced by `--gpu-tier`) |
@@ -137,7 +138,7 @@ flowchart LR
 | Collision | `src/world/collision.rs`, `world/pillars/` | Static `Pillar` colliders, push-out, climbing, `Weight`/`Crusher`/`Unclimbable` |
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast` |
-| UI | `src/ui/` | Splash, entry curtain, HUD, FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
+| UI | `src/ui/` | Splash, entry curtain, death splash, HUD, FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
 | Zone loop | `src/zone/` | Current placeholder anomalies, collectible markers, run counters |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
 | Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points |
@@ -207,7 +208,10 @@ is not preloaded, the splash can report ready before that asset is available.
 
 Most persistent roots are tagged and despawned on leaving `InGame`. Pausing does
 not leave `AppState::InGame`; it switches the `InGamePhase` substate, so the
-world stays alive.
+world stays alive. Dying works the same way: `Died` switches to
+`InGamePhase::Dead`, `ui/death.rs` drains the player camera's `ColorGrading`
+to gray under a dark veil and the death words for 4.5 s, then writes `Respawn`
+and returns to `Running`.
 
 ### 3. Per-frame schedule
 
@@ -753,7 +757,7 @@ yard, outside the guns' reach.
 
 Mutant patrols are prechecked for dry/flat ground, road clearance, route
 separation, and habitat bias, and stay in the Zone (`cordon::in_zone`), off the
-Perimeter wall. `move_mutants` can send a `Respawn` message after a valid
+Perimeter wall. `move_mutants` can send a `Died` message after a valid
 strike. Harmont, the sanctuary near the hangar and an occupied vehicle prevent
 the hostile loop from targeting the player there.
 
@@ -1192,8 +1196,10 @@ than stretching `sites.rs` into a universal object registry.
 
 Use Bevy messages for one-shot communication, matching the existing patterns:
 
-- `Respawn`: sent by anomaly/mutant attacks and the Perimeter guns, read by
-  `PlayerPlugin` (and by the guns, to clear `Trespasser`).
+- `Died`: sent by anomaly/mutant attacks and the Perimeter guns, read by the
+  death splash (`ui/death.rs`), which stops the Zone (`InGamePhase::Dead`).
+- `Respawn`: sent by the death splash when it ends, read by `PlayerPlugin` (and
+  by the guns, to clear `Trespasser`, and the rescue helicopter, to let go).
 - `CreatureSound`: written by movement/AI, read by the audio plugin.
 - `GunSound`: written when a Perimeter gun starts a burst, read by the audio plugin.
 - `TreeBreak`: read by tree-fall systems.

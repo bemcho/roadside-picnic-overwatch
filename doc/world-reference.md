@@ -1575,3 +1575,13 @@ the stalker stands still.
   12 s), so shaders compile and spawn and upload hitches happen behind it
   instead of as pop-in. NVIDIA's driver caches compiled pipelines on
   disk; Bevy 0.20 itself has no persistent pipeline cache.
+- **Death splash** (`src/ui/death.rs`): an anomaly, a mutant's strike or a
+  Perimeter gun writes `Died`, and the Zone stops (`InGamePhase::Dead`, held
+  like a pause: the world stays spawned, its sounds stop as in a pause and
+  only the ambience plays on; Esc does nothing). Over
+  1.4 s the player camera's `ColorGrading` drains to gray (`post_saturation`
+  1 to 0) and dims by 1.2 stops, while a full-screen veil flushes dark red and
+  settles to 45 % black. "THE ZONE TOOK YOU" fades in at 0.6 s and "You wake
+  at the hangar, alive and empty-handed." at 1.8 s (`ui/text.rs`). At 4.5 s
+  the splash writes `Respawn`, the stalker wakes at the hangar and the colour
+  returns at once. A save made while dead puts the stalker at the hangar.
