@@ -1,21 +1,24 @@
 //! Saved progress: the ground the stalker has surveyed, the time of day and
 //! where the stalker and their car stand, and the Institute's carrier once
-//! they have taken it, the anomalies found and whether Chapter 1 is done.
-//! It is saved on F5, every minute and
-//! on quitting, and restored on entering the Zone; `--new` on the command line
-//! starts afresh. The save is a small text file in the platform's data folder
-//! (`progress_path`); the web build keeps none.
+//! they have taken it, the anomalies found and the chapters finished.
+//! Seven slots (`slots.rs`): the autosave, written every minute, after
+//! danger (`autosave.rs`) and on quitting, and six the player saves into
+//! from the F5 list (`ui/saves.rs`). A save is restored on entering the
+//! Zone from the splash's load list, or loaded in place over the Zone under
+//! way. Each is a small text file (`progress.rs`) in the platform's data
+//! folder; the web build keeps none.
 
 use bevy::prelude::*;
 
 use crate::launch::LaunchOptions;
 use crate::player::vehicle::{Carrier, Driving, Seat, Vehicle};
 use crate::player::{Player, Respawn, spawn_transform};
-use crate::states::{AppState, InGamePhase};
+use crate::states::{AppState, CutScene, InGamePhase};
 use crate::story::{Chapter, Finished};
 use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot, parked_car};
 use crate::zone::Discoveries;
 
+mod autosave;
 mod progress;
 pub(crate) mod slots;
 
@@ -43,6 +46,7 @@ impl Plugin for SavePlugin {
             .add_message::<SaveTo>()
             .add_systems(Startup, prepare_saves);
         add_load_systems(app);
+        autosave::add_autosave_systems(app);
         app.add_systems(
             Last,
             (request_autosave, save_progress.run_if(on_message::<SaveTo>))
@@ -192,19 +196,33 @@ fn restore_progress(
     commands.remove_resource::<SavedProgress>();
 }
 
-/// Asks for the autosave every `AUTOSAVE_SECONDS` and when the game
+/// Asks for the autosave every `AUTOSAVE_SECONDS`, after danger (held
+/// while the stalker is dead or a cut scene plays) and when the game
 /// quits (the plugin holds it back until a save being loaded is restored).
 fn request_autosave(
     time: Res<Time>,
     mut exits: MessageReader<AppExit>,
     mut since: Local<f32>,
+    mut danger: ResMut<autosave::Autosave>,
+    phase: Option<Res<State<InGamePhase>>>,
+    scene: Option<Res<State<CutScene>>>,
     mut saves: MessageWriter<SaveTo>,
 ) {
     *since += time.delta_secs();
     let quitting = exits.read().count() > 0;
-    let due = quitting || *since >= AUTOSAVE_SECONDS;
-    if due {
+    let allowed = match (phase, scene) {
+        (Some(phase), Some(scene)) => {
+            autosave::autosave_allowed(&danger, phase.get().clone(), scene.get().clone())
+        }
+        _ => false,
+    };
+    if quitting || allowed || *since >= AUTOSAVE_SECONDS {
+        // Any write restarts the minute; only one the moment allows pays a
+        // held trigger (written mid-scene, it still owes one after).
         *since = 0.0;
+        if allowed {
+            danger.written();
+        }
         saves.write(SaveTo(Slot::Autosave));
     }
 }
@@ -363,6 +381,48 @@ fn save_progress(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_timer_save_in_a_cut_scene_keeps_the_danger_save_owed() {
+        use std::time::Duration;
+
+        use bevy::state::app::StatesPlugin;
+        use bevy::time::TimeUpdateStrategy;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<AppState>()
+            .add_sub_state::<InGamePhase>()
+            .add_sub_state::<CutScene>()
+            .add_message::<SaveTo>()
+            .init_resource::<autosave::Autosave>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(61)))
+            .add_systems(Update, request_autosave);
+        app.world_mut()
+            .resource_mut::<Time<Virtual>>()
+            .set_max_delta(Duration::from_secs(120));
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        app.update();
+        app.world_mut().resource_mut::<autosave::Autosave>().pending = true;
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Playing);
+        app.update();
+        app.update();
+        let writes = |app: &App| app.world().resource::<Messages<SaveTo>>().len();
+        assert!(writes(&app) > 0, "the minute still saves");
+        assert!(app.world().resource::<autosave::Autosave>().pending);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            16,
+        )));
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Off);
+        app.update();
+        assert!(!app.world().resource::<autosave::Autosave>().pending);
+    }
 
     fn progress() -> Progress {
         progress::sample()
