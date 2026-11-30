@@ -36,42 +36,16 @@ suggested fix.
   frames that upload (fewer bytes, or every other frame, when an upload frame runs long),
   so the paced mode cannot pin every frame at 600 ms.
 
-## LOD tiers are uneven and unmeasured, and some classes have no chain
+## Far plant LODs get a flat 450-triangle budget whatever their size
 
-- **What:** the tier choices come from three different decimators with three different error
-  metrics, and nothing measures what each tier delivers on screen:
-  - far LODs use a flat absolute budget of 450 triangles regardless of the asset's size
-    (`tools/build_far_lod.py:61,67,85`), so a 0.5 m grass tuft and a 2.5 m thornbush get the same
-    allowance, with no screen-size or silhouette term;
-  - `gltf-transform simplify` is position-only (`--ratio 0.0015` for wildlife, i.e. 0.15 %, 0.02
-    for the Institute stand-in) and `tools/slim_dense_model.py` itself records that this path
-    "crumples the shading on these scans";
-  - animals, mutants, vehicles, artifacts, hangar props, guards and Borscht people ship a single
-    mesh at every distance (asset tables in `src/assets/mod.rs`).
-- **How it shows:** exactly the "some models look low quality" complaint — worst on wildlife at
-  0.15 % seen close, and traffic vehicles. (Trees had the worst gap, a 500-triangle card out to
-  8 m; they got a 38k-triangle middle tier from 8 to 25-30 m on 2026-11-30, branch
-  `tree-middle-tier`.)
-- **Found:** 2026-11-29, quality research pass; `LODLab` (Julia) measures triangles against
-  screen-projected pixels per tier at each class's own swap distance, and flags assets more than
-  4x off the median.
-- **Fix:** one error metric instead of three — budget triangles proportional to screen-projected
-  area at the tier's swap distance, decimate with a normal-weighted collapse, and add the missing
-  middle tiers where `LODLab` flags a gap. Keep the deterministic asset paths.
-
-## Texture resolution is fixed per class and ignores how large an asset gets on screen
-
-- **What:** resolution is an authoring choice per class (1024 wildlife/props, 2048 hangar/machines,
-  4K Tripo heroes, 8K sphere/Borscht) with nothing tying it to maximum on-screen size. Two
-  extremes are measured: a 4096 squared traffic atlas (~22 MB of VRAM) stays resident for three
-  4-6k-triangle cars never seen close, and the 14 artifact 4K PBR scans are archived and unused
-  while `ARTIFACTS` names the medium files.
-- **How it shows:** VRAM spent where it cannot be seen (traffic atlas), and detail paid for and
-  thrown away (artifact scans); `GPU_BYTES_PER_FILE_BYTE` pressure and scan admission are both
-  affected.
-- **Found:** 2026-11-29, quality research pass.
-- **Fix:** size each class's textures by the largest projected pixels it can occupy from the
-  highest camera it is seen from, then shrink the traffic atlas to 2048 with island padding and
-  re-pack (a mip-bleed risk without padding), and either ship or delete the archived artifact 4K
-  scans. `VramLab` and `TextureLab` can grade the result: VRAM cost before and after, sharpness of
-  the rendered frame.
+- **What:** `tools/build_far_lod.py:61,67,85` budgets every far LOD at 450 triangles, so a 0.5 m
+  grass tuft and a 2.5 m thornbush get the same allowance, with no screen-size or silhouette term.
+- **How it shows:** large bushes thin out between 30 m (where the textured model hands over) and
+  66 m, while small weeds carry more triangles than they can show.
+- **Found:** 2026-11-29, quality research pass (`LODLab`, Julia, measures triangles against
+  screen-projected pixels at each class's swap distance). Narrowed 2026-11-30: trees got a middle
+  tier (branch `tree-middle-tier`); wildlife ships 38-40k triangles (the 0.0015 ratio never binds,
+  the error bound does), and a normal-weighted rebuild at that budget renders the same, so it
+  stays; the other single-mesh classes are not a tooling defect.
+- **Fix:** budget triangles proportional to the asset's projected area at `NEAR` (30 m), then
+  regenerate `assets/models/plants/low/` and compare renders before and after.
