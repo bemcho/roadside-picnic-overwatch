@@ -173,7 +173,7 @@ pub(super) fn spawn_base(
     let vehicle = spawn_vehicle(
         &mut commands,
         &server,
-        parked_vehicle(pad),
+        parked_car(&terrain),
         &mut meshes,
         &mut materials,
     );
@@ -328,6 +328,11 @@ fn spawn_lamps(
             ChildOf(hall),
         ));
     }
+}
+
+/// Where the armored car stands parked in the yard at the start of a game.
+pub(crate) fn parked_car(terrain: &Terrain) -> Transform {
+    parked_vehicle(Vec3::new(BASE.0, terrain.height_at(BASE.0, BASE.1), BASE.1))
 }
 
 #[cfg(test)]

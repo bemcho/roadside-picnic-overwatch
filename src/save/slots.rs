@@ -1,0 +1,257 @@
+//! The seven save slots: the autosave, which overwrites itself, and the
+//! player's six, each its own file in the `saves` folder.
+
+use std::io;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::Path;
+
+use super::progress::Progress;
+
+/// How many slots the player saves into by hand.
+pub(crate) const PLAYER_SLOTS: u8 = 6;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub(crate) enum Slot {
+    Autosave,
+    /// The player's slots, `1..=PLAYER_SLOTS`.
+    Player(u8),
+}
+
+impl Slot {
+    pub fn file_name(self) -> String {
+        match self {
+            Self::Autosave => "autosave.txt".into(),
+            Self::Player(number) => format!("save-{number}.txt"),
+        }
+    }
+
+    /// Every slot, the autosave first.
+    fn all() -> impl Iterator<Item = Self> {
+        std::iter::once(Self::Autosave).chain((1..=PLAYER_SLOTS).map(Self::Player))
+    }
+}
+
+/// A slot with a file in it; `progress` is `None` when the file is damaged.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SlotInfo {
+    pub slot: Slot,
+    pub progress: Option<Progress>,
+}
+
+/// The slots that hold a file, newest first and damaged ones last.
+pub(crate) fn list() -> Vec<SlotInfo> {
+    folder().map(|dir| list_in(&dir)).unwrap_or_default()
+}
+
+pub(crate) fn write(slot: Slot, progress: &Progress) -> io::Result<()> {
+    write_in(&folder()?, slot, progress)
+}
+
+pub(crate) fn delete(slot: Slot) -> io::Result<()> {
+    delete_in(&folder()?, slot)
+}
+
+/// The most recently saved progress, from whichever slot holds it.
+#[expect(dead_code, reason = "--continue loads the newest save")]
+pub(crate) fn newest() -> Option<Progress> {
+    list().into_iter().find_map(|info| info.progress)
+}
+
+/// Moves the single save from before the slots into the autosave.
+pub(crate) fn migrate() {
+    if let Ok(data) = data_folder() {
+        migrate_in(&data);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn list_in(dir: &Path) -> Vec<SlotInfo> {
+    let mut slots: Vec<SlotInfo> = Slot::all()
+        .filter_map(|slot| {
+            let text = std::fs::read_to_string(dir.join(slot.file_name())).ok()?;
+            Some(SlotInfo {
+                slot,
+                progress: Progress::from_text(&text),
+            })
+        })
+        .collect();
+    // Newest first; a damaged save (None) sorts last.
+    slots.sort_by_key(|info| {
+        std::cmp::Reverse(info.progress.as_ref().map(|progress| progress.saved_at))
+    });
+    slots
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+fn read_in(dir: &Path, slot: Slot) -> io::Result<Progress> {
+    let text = std::fs::read_to_string(dir.join(slot.file_name()))?;
+    Progress::from_text(&text)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "a damaged save"))
+}
+
+/// Writes beside the slot's file, then swaps it in, so a crash never leaves
+/// half a file.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_in(dir: &Path, slot: Slot, progress: &Progress) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(slot.file_name());
+    let fresh = path.with_extension("tmp");
+    std::fs::write(&fresh, progress.to_text())?;
+    std::fs::rename(fresh, path)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn delete_in(dir: &Path, slot: Slot) -> io::Result<()> {
+    std::fs::remove_file(dir.join(slot.file_name()))
+}
+
+/// `data` is the game's own data folder, which holds `saves/`.
+#[cfg(not(target_arch = "wasm32"))]
+fn migrate_in(data: &Path) {
+    let old = data.join("progress.txt");
+    let saves = data.join(SAVES);
+    if !old.exists() || saves.join(Slot::Autosave.file_name()).exists() {
+        return;
+    }
+    let moved = std::fs::create_dir_all(&saves)
+        .and_then(|()| std::fs::rename(&old, saves.join(Slot::Autosave.file_name())));
+    if let Err(error) = moved {
+        bevy::log::warn!("Could not move the old save into the autosave: {error}");
+    }
+}
+
+const SAVES: &str = "saves";
+
+fn folder() -> io::Result<std::path::PathBuf> {
+    Ok(data_folder()?.join(SAVES))
+}
+
+/// The game's data folder: in `$XDG_DATA_HOME` (or `~/.local/share`) on
+/// Linux, `%APPDATA%` on Windows and `~/Library/Application Support` on macOS.
+#[cfg(not(target_arch = "wasm32"))]
+fn data_folder() -> io::Result<std::path::PathBuf> {
+    use std::path::PathBuf;
+
+    let var = |name| std::env::var_os(name).map(PathBuf::from);
+    let data = if cfg!(target_os = "windows") {
+        var("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        var("HOME").map(|home| home.join("Library/Application Support"))
+    } else {
+        var("XDG_DATA_HOME")
+            .filter(|path| path.is_absolute())
+            .or_else(|| var("HOME").map(|home| home.join(".local/share")))
+    };
+    data.map(|dir| dir.join("roadside-picnic"))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no data folder"))
+}
+
+// The web build keeps no saves.
+#[cfg(target_arch = "wasm32")]
+fn data_folder() -> io::Result<std::path::PathBuf> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn list_in(_: &std::path::Path) -> Vec<SlotInfo> {
+    Vec::new()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn write_in(_: &std::path::Path, _: Slot, _: &Progress) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn delete_in(_: &std::path::Path, _: Slot) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn migrate_in(_: &std::path::Path) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::save::progress::sample;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("rp-saves-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn saved_at(at: u64) -> Progress {
+        Progress {
+            saved_at: at,
+            ..sample()
+        }
+    }
+
+    #[test]
+    fn slots_list_newest_first_and_damaged_last() {
+        let dir = scratch("list");
+        write_in(&dir, Slot::Player(2), &saved_at(10)).expect("written");
+        write_in(&dir, Slot::Autosave, &saved_at(30)).expect("written");
+        write_in(&dir, Slot::Player(1), &saved_at(20)).expect("written");
+        std::fs::write(dir.join("save-3.txt"), "garbage").expect("written");
+        let listed: Vec<(Slot, Option<u64>)> = list_in(&dir)
+            .into_iter()
+            .map(|info| (info.slot, info.progress.map(|p| p.saved_at)))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (Slot::Autosave, Some(30)),
+                (Slot::Player(1), Some(20)),
+                (Slot::Player(2), Some(10)),
+                (Slot::Player(3), None),
+            ]
+        );
+        assert_eq!(read_in(&dir, Slot::Player(1)).ok(), Some(saved_at(20)));
+        assert!(read_in(&dir, Slot::Player(3)).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn deleting_a_slot_removes_only_its_file() {
+        let dir = scratch("delete");
+        write_in(&dir, Slot::Player(1), &saved_at(1)).expect("written");
+        write_in(&dir, Slot::Player(2), &saved_at(2)).expect("written");
+        delete_in(&dir, Slot::Player(1)).expect("deleted");
+        let left: Vec<Slot> = list_in(&dir).into_iter().map(|info| info.slot).collect();
+        assert_eq!(left, [Slot::Player(2)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_old_progress_file_becomes_the_autosave() {
+        let data = scratch("migrate");
+        std::fs::create_dir_all(&data).expect("made");
+        std::fs::write(data.join("progress.txt"), saved_at(0).to_text()).expect("written");
+        migrate_in(&data);
+        let saves = data.join("saves");
+        assert!(!data.join("progress.txt").exists());
+        assert_eq!(read_in(&saves, Slot::Autosave).ok(), Some(saved_at(0)));
+        // With an autosave already there, a stray old file is left alone.
+        std::fs::write(data.join("progress.txt"), "old").expect("written");
+        migrate_in(&data);
+        assert!(data.join("progress.txt").exists());
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_failed_write_reports_an_error() {
+        let dir = scratch("blocked");
+        std::fs::create_dir_all(dir.parent().expect("a parent")).expect("made");
+        std::fs::write(&dir, "a file, not a folder").expect("written");
+        assert!(write_in(&dir, Slot::Autosave, &sample()).is_err());
+        let _ = std::fs::remove_file(&dir);
+    }
+
+    #[test]
+    fn slot_files_are_named_for_their_slot() {
+        assert_eq!(Slot::Autosave.file_name(), "autosave.txt");
+        assert_eq!(Slot::Player(PLAYER_SLOTS).file_name(), "save-6.txt");
+    }
+}

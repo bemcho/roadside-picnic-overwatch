@@ -1,0 +1,677 @@
+//! The save menu: the load list on the splash and in the pause menu, and
+//! the save list on F5. One list of rows, driven by the `SaveMenu` state.
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+
+use crate::save::{
+    LoadSave, PLAYER_SLOTS, Progress, SaveTo, SavedProgress, Slot, SlotInfo, chapter_start,
+    new_game, slots,
+};
+use crate::states::{AppState, InGamePhase, SaveMenu, SplashPhase};
+use crate::story::Chapter;
+use crate::world::{Terrain, in_zone, place_at};
+
+#[cfg(test)]
+use crate::world::BASE;
+
+use super::{text, tooltip};
+
+pub(super) struct SavesPlugin;
+
+impl Plugin for SavesPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<MenuInput>()
+            .add_systems(OnEnter(SplashPhase::Ready), offer_saves)
+            .add_systems(OnEnter(SaveMenu::Load), open_menu)
+            .add_systems(OnEnter(SaveMenu::Save), open_menu)
+            .add_systems(OnEnter(SaveMenu::Closed), close_menu)
+            .add_systems(
+                Update,
+                (
+                    read_menu_keys,
+                    act_on_menu,
+                    draw_menu.run_if(resource_exists_and_changed::<Menu>),
+                    style_rows,
+                )
+                    .chain()
+                    .run_if(resource_exists::<Menu>),
+            );
+    }
+}
+
+/// One line of the menu.
+#[derive(Clone, Debug)]
+enum Row {
+    /// The newest loadable save, and the slot it is in.
+    Continue(Progress, Slot),
+    /// A slot with a file; its progress is `None` when the file is damaged.
+    Saved(SlotInfo),
+    /// A finished chapter to replay from its start.
+    Chapter(u8),
+    NewGame,
+    /// An empty player slot in the save list.
+    EmptySlot(Slot),
+}
+
+impl Row {
+    fn loadable(&self) -> bool {
+        !matches!(
+            self,
+            Row::EmptySlot(_) | Row::Saved(SlotInfo { progress: None, .. })
+        )
+    }
+}
+
+/// The rows of the load or save list, given the slots newest first.
+fn rows(mode: SaveMenu, slots: &[SlotInfo]) -> Vec<Row> {
+    if mode == SaveMenu::Save {
+        return (1..=PLAYER_SLOTS)
+            .map(Slot::Player)
+            .map(|slot| match slots.iter().find(|info| info.slot == slot) {
+                Some(info) => Row::Saved(info.clone()),
+                None => Row::EmptySlot(slot),
+            })
+            .collect();
+    }
+    let mut rows = Vec::new();
+    let newest = slots
+        .iter()
+        .find_map(|info| info.progress.as_ref().map(|progress| (progress, info.slot)));
+    if let Some((progress, slot)) = newest {
+        rows.push(Row::Continue(progress.clone(), slot));
+    }
+    rows.extend(slots.iter().cloned().map(Row::Saved));
+    let replayable = slots
+        .iter()
+        .filter_map(|info| info.progress.as_ref())
+        .any(|progress| progress.finished.contains(&1));
+    if replayable {
+        rows.push(Row::Chapter(1));
+    }
+    rows.push(Row::NewGame);
+    rows
+}
+
+fn slot_name(slot: Slot) -> String {
+    match slot {
+        Slot::Autosave => text::SAVE_AUTOSAVE.to_owned(),
+        Slot::Player(number) => text::save_slot(number),
+    }
+}
+
+/// A row's name and its detail, the menu's two columns.
+fn columns(row: &Row) -> (String, String) {
+    match row {
+        Row::Continue(progress, slot) => (
+            text::SAVE_CONTINUE.to_owned(),
+            format!("{} | {}", slot_name(*slot), detail(progress)),
+        ),
+        Row::Saved(info) => (
+            slot_name(info.slot),
+            info.progress
+                .as_ref()
+                .map_or_else(|| text::SAVE_DAMAGED.to_owned(), detail),
+        ),
+        Row::Chapter(number) => (
+            text::save_chapter(*number),
+            text::SAVE_CHAPTER_DETAIL.to_owned(),
+        ),
+        Row::NewGame => (text::SAVE_NEW_GAME.to_owned(), String::new()),
+        Row::EmptySlot(slot) => (slot_name(*slot), text::SAVE_EMPTY.to_owned()),
+    }
+}
+
+/// When it was saved (UTC: the game keeps no time zone), the game's clock,
+/// and where the stalker stands.
+fn detail(progress: &Progress) -> String {
+    let minutes = (progress.hours.rem_euclid(24.0) * 60.0).round() as u32 % (24 * 60);
+    let clock = format!("{:02}:{:02}", minutes / 60, minutes % 60);
+    let at = progress.stalker.xz();
+    let place = place_at(at).map(tooltip::title).unwrap_or(if in_zone(at) {
+        text::SAVE_PLACE_ZONE
+    } else {
+        text::SAVE_PLACE_HARMONT
+    });
+    if progress.saved_at == 0 {
+        return format!("{clock} | {place}");
+    }
+    let (_, month, day) = civil_date(progress.saved_at / 86_400);
+    let time = progress.saved_at % 86_400;
+    let month = text::MONTHS[(month - 1) as usize];
+    format!(
+        "{day} {month} {:02}:{:02} | {clock} | {place}",
+        time / 3600,
+        time / 60 % 60
+    )
+}
+
+/// The (year, month, day) of a count of days since 1970-01-01, by Howard
+/// Hinnant's civil-from-days algorithm.
+fn civil_date(days: u64) -> (i64, u32, u32) {
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted = (5 * day_of_year + 2) / 153;
+    let day = (day_of_year - (153 * shifted + 2) / 5 + 1) as u32;
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    } as u32;
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    (year, month, day)
+}
+
+/// A step asked of the menu, by key or by pointer.
+#[derive(Message, Clone, Copy, Debug)]
+enum MenuInput {
+    Up,
+    Down,
+    Pick,
+    Delete,
+    Back,
+    Hover(usize),
+}
+
+/// What an Enter now would confirm.
+#[derive(Clone, Copy, Debug)]
+enum Confirm {
+    Delete(Slot),
+    Overwrite(Slot),
+    NewGame,
+}
+
+/// The open menu: its list, the row under the cursor, a question waiting
+/// for an answer.
+#[derive(Resource)]
+struct Menu {
+    mode: SaveMenu,
+    rows: Vec<Row>,
+    confirm: Option<Confirm>,
+    /// A chapter under way: a save made now restarts it.
+    chapter_under_way: bool,
+}
+
+/// The row under the cursor, kept apart from [`Menu`] so moving it restyles
+/// the rows without rebuilding them.
+#[derive(Resource, Default)]
+struct Cursor(usize);
+
+#[derive(Component)]
+struct MenuRoot;
+
+#[derive(Component)]
+struct MenuRow(usize);
+
+/// On the splash, once the Zone is ready: the load list. The web build keeps
+/// no saves and enters on any key instead.
+fn offer_saves(mut menu: ResMut<NextState<SaveMenu>>) {
+    if cfg!(not(target_arch = "wasm32")) {
+        menu.set(SaveMenu::Load);
+    }
+}
+
+fn open_menu(mut commands: Commands, mode: Res<State<SaveMenu>>, chapter: Option<Res<Chapter>>) {
+    let mode = *mode.get();
+    commands.insert_resource(Menu {
+        mode,
+        rows: rows(mode, &slots::list()),
+        confirm: None,
+        chapter_under_way: chapter.is_some_and(|chapter| chapter.in_progress()),
+    });
+    commands.insert_resource(Cursor::default());
+}
+
+fn close_menu(mut commands: Commands, roots: Query<Entity, With<MenuRoot>>) {
+    commands.remove_resource::<Menu>();
+    commands.remove_resource::<Cursor>();
+    for root in &roots {
+        commands.entity(root).despawn();
+    }
+}
+
+fn read_menu_keys(keys: Res<ButtonInput<KeyCode>>, mut input: MessageWriter<MenuInput>) {
+    let bindings = [
+        (KeyCode::ArrowUp, MenuInput::Up),
+        (KeyCode::ArrowDown, MenuInput::Down),
+        (KeyCode::Enter, MenuInput::Pick),
+        (KeyCode::NumpadEnter, MenuInput::Pick),
+        (KeyCode::Delete, MenuInput::Delete),
+        (KeyCode::Escape, MenuInput::Back),
+    ];
+    for (key, step) in bindings {
+        if keys.just_pressed(key) {
+            input.write(step);
+        }
+    }
+}
+
+/// What a pick can change: the game it loads or saves, and the menu's state.
+#[derive(SystemParam)]
+struct MenuEffects<'w, 's> {
+    commands: Commands<'w, 's>,
+    terrain: Res<'w, Terrain>,
+    app: Res<'w, State<AppState>>,
+    next_app: ResMut<'w, NextState<AppState>>,
+    next_menu: ResMut<'w, NextState<SaveMenu>>,
+    next_phase: Option<ResMut<'w, NextState<InGamePhase>>>,
+    loads: MessageWriter<'w, LoadSave>,
+    saves: MessageWriter<'w, SaveTo>,
+}
+
+impl MenuEffects<'_, '_> {
+    fn on_splash(&self) -> bool {
+        *self.app.get() == AppState::Loading
+    }
+
+    /// Loads `progress` (`None`: a new game, as the defaults have it).
+    fn load(&mut self, progress: Option<Progress>) {
+        if self.on_splash() {
+            if let Some(progress) = progress {
+                self.commands.insert_resource(SavedProgress(progress));
+            }
+            self.next_app.set(AppState::InGame);
+        } else {
+            let progress = progress.unwrap_or_else(|| new_game(&self.terrain));
+            self.loads.write(LoadSave(progress));
+        }
+        self.next_menu.set(SaveMenu::Closed);
+    }
+
+    /// Saves into `slot` and goes back to the game.
+    fn save(&mut self, slot: Slot) {
+        self.saves.write(SaveTo(slot));
+        self.next_menu.set(SaveMenu::Closed);
+        if let Some(next_phase) = self.next_phase.as_mut() {
+            next_phase.set(InGamePhase::Running);
+        }
+    }
+
+    fn back(&mut self) {
+        if !self.on_splash() {
+            self.next_menu.set(SaveMenu::Closed);
+        }
+    }
+}
+
+fn act_on_menu(
+    mut input: MessageReader<MenuInput>,
+    mut menu: ResMut<Menu>,
+    mut cursor: ResMut<Cursor>,
+    mut effects: MenuEffects,
+) {
+    for &step in input.read() {
+        let last = menu.rows.len().saturating_sub(1);
+        match step {
+            MenuInput::Up => cursor.0 = cursor.0.saturating_sub(1),
+            MenuInput::Down => cursor.0 = (cursor.0 + 1).min(last),
+            MenuInput::Hover(row) => {
+                if cursor.0 != row && row <= last {
+                    cursor.0 = row;
+                }
+            }
+            MenuInput::Back if menu.confirm.is_some() => menu.confirm = None,
+            MenuInput::Back => effects.back(),
+            MenuInput::Delete => {
+                if let Some(Row::Saved(info)) = menu.rows.get(cursor.0) {
+                    menu.confirm = Some(Confirm::Delete(info.slot));
+                }
+            }
+            MenuInput::Pick => match menu.confirm.take() {
+                Some(confirm) => answer(confirm, &mut menu, &mut cursor, &mut effects),
+                None => pick(cursor.0, &mut menu, &mut effects),
+            },
+        }
+    }
+}
+
+/// Enter on a row: load or save it, or ask first.
+fn pick(row: usize, menu: &mut Menu, effects: &mut MenuEffects) {
+    let Some(picked) = menu.rows.get(row).cloned() else {
+        return;
+    };
+    if menu.mode == SaveMenu::Save {
+        match picked {
+            Row::EmptySlot(slot) => effects.save(slot),
+            Row::Saved(info) => menu.confirm = Some(Confirm::Overwrite(info.slot)),
+            _ => {}
+        }
+        return;
+    }
+    match picked {
+        Row::Continue(progress, _)
+        | Row::Saved(SlotInfo {
+            progress: Some(progress),
+            ..
+        }) => {
+            effects.load(Some(progress));
+        }
+        Row::Chapter(number) => {
+            let newest = menu.rows.iter().find_map(|row| match row {
+                Row::Continue(progress, _) => Some(progress),
+                _ => None,
+            });
+            if let Some(newest) = newest {
+                let start = chapter_start(number, newest, &effects.terrain);
+                effects.load(Some(start));
+            }
+        }
+        Row::NewGame if effects.on_splash() => effects.load(None),
+        Row::NewGame => menu.confirm = Some(Confirm::NewGame),
+        Row::Saved(_) | Row::EmptySlot(_) => {}
+    }
+}
+
+/// Enter on a question: yes.
+fn answer(confirm: Confirm, menu: &mut Menu, cursor: &mut Cursor, effects: &mut MenuEffects) {
+    match confirm {
+        Confirm::Overwrite(slot) => effects.save(slot),
+        Confirm::NewGame => effects.load(None),
+        Confirm::Delete(slot) => {
+            if let Err(error) = slots::delete(slot) {
+                warn!("Could not delete the save: {error}");
+            }
+            menu.rows = rows(menu.mode, &slots::list());
+            cursor.0 = cursor.0.min(menu.rows.len().saturating_sub(1));
+        }
+    }
+}
+
+const ROW_COLOR: Color = Color::srgb(0.85, 0.84, 0.80);
+const CHOSEN_COLOR: Color = Color::srgb(1.0, 0.89, 0.63);
+const DIM_COLOR: Color = Color::srgb(0.55, 0.54, 0.50);
+const CHOSEN_BACKGROUND: Color = Color::srgba(0.61, 0.48, 0.27, 0.35);
+
+/// The menu's title line: the mode, a question waiting, or the chapter note.
+fn heading(menu: &Menu) -> (String, &'static str) {
+    let name = |slot| slot_name(slot);
+    match menu.confirm {
+        Some(Confirm::Delete(slot)) => (
+            text::save_confirm_delete(&name(slot)),
+            text::SAVE_CONFIRM_HINT,
+        ),
+        Some(Confirm::Overwrite(slot)) => (
+            text::save_confirm_overwrite(&name(slot)),
+            text::SAVE_CONFIRM_HINT,
+        ),
+        Some(Confirm::NewGame) => (
+            text::SAVE_CONFIRM_NEW_GAME.to_owned(),
+            text::SAVE_CONFIRM_HINT,
+        ),
+        None if menu.mode == SaveMenu::Save => {
+            let title = if menu.chapter_under_way {
+                format!("{}\n{}", text::SAVE_SAVE_TITLE, text::SAVE_CHAPTER_RESTARTS)
+            } else {
+                text::SAVE_SAVE_TITLE.to_owned()
+            };
+            (title, text::SAVE_SAVE_HINT)
+        }
+        None => (text::SAVE_LOAD_TITLE.to_owned(), text::SAVE_LOAD_HINT),
+    }
+}
+
+fn label(content: impl Into<String>, size: f32, color: Color) -> impl Bundle {
+    (
+        Text::new(content),
+        TextFont {
+            font_size: FontSize::VMin(size),
+            ..default()
+        },
+        TextColor(color),
+    )
+}
+
+/// Builds the menu afresh whenever its list or question changes.
+fn draw_menu(mut commands: Commands, menu: Res<Menu>, roots: Query<Entity, With<MenuRoot>>) {
+    for root in &roots {
+        commands.entity(root).despawn();
+    }
+    let (title, hint) = heading(&menu);
+    let root = commands
+        .spawn((
+            MenuRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            GlobalZIndex(20),
+        ))
+        .id();
+    let panel = commands
+        .spawn((
+            Node {
+                min_width: Val::VMin(96.0),
+                max_width: Val::Percent(92.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::VMin(0.6),
+                padding: UiRect::all(Val::VMin(2.4)),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BorderColor::all(Color::srgb(0.61, 0.48, 0.27)),
+            BackgroundColor(Color::srgba(0.035, 0.04, 0.047, 0.94)),
+            ChildOf(root),
+        ))
+        .id();
+    commands.spawn((label(title, 3.4, CHOSEN_COLOR), ChildOf(panel)));
+    for (index, row) in menu.rows.iter().enumerate() {
+        spawn_row(&mut commands, panel, index, row);
+    }
+    commands.spawn((label(hint, 2.2, DIM_COLOR), ChildOf(panel)));
+    if menu.confirm.is_none() && menu.rows.iter().any(|row| matches!(row, Row::Saved(_))) {
+        commands
+            .spawn((
+                Node {
+                    align_self: AlignSelf::FlexStart,
+                    padding: UiRect::axes(Val::VMin(1.2), Val::VMin(0.3)),
+                    border: UiRect::all(Val::Px(1.0)),
+                    ..default()
+                },
+                BorderColor::all(DIM_COLOR),
+                ChildOf(panel),
+            ))
+            .with_child(label(text::SAVE_DELETE, 2.2, ROW_COLOR))
+            .observe(|_: On<PointerClick>, mut input: MessageWriter<MenuInput>| {
+                input.write(MenuInput::Delete);
+            });
+    }
+}
+
+fn spawn_row(commands: &mut Commands, panel: Entity, index: usize, row: &Row) {
+    let (name, detail) = columns(row);
+    let color = if row.loadable() { ROW_COLOR } else { DIM_COLOR };
+    commands
+        .spawn((
+            MenuRow(index),
+            Node {
+                column_gap: Val::VMin(2.0),
+                padding: UiRect::axes(Val::VMin(1.0), Val::VMin(0.4)),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+            ChildOf(panel),
+        ))
+        .with_children(|line| {
+            line.spawn((
+                label(name, 2.8, color),
+                Node {
+                    width: Val::VMin(22.0),
+                    ..default()
+                },
+            ));
+            line.spawn((label(detail, 2.8, color), TextLayout::no_wrap()));
+        })
+        .observe(
+            // On moving, not on entering: a row rebuilt under a resting pointer
+            // must not steal the cursor from the keys.
+            move |_: On<PointerMove>, mut input: MessageWriter<MenuInput>| {
+                input.write(MenuInput::Hover(index));
+            },
+        )
+        .observe(
+            move |_: On<PointerClick>, mut input: MessageWriter<MenuInput>| {
+                input.write(MenuInput::Hover(index));
+                input.write(MenuInput::Pick);
+            },
+        );
+}
+
+/// Lights the row under the cursor.
+fn style_rows(cursor: Res<Cursor>, mut rows: Query<(&MenuRow, &mut BackgroundColor)>) {
+    for (row, mut background) in &mut rows {
+        let lit = if row.0 == cursor.0 {
+            CHOSEN_BACKGROUND
+        } else {
+            Color::NONE
+        };
+        background.set_if_neq(BackgroundColor(lit));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::save::progress_sample;
+
+    fn info(slot: Slot, saved_at: u64, finished: &[u8]) -> SlotInfo {
+        SlotInfo {
+            slot,
+            progress: Some(Progress {
+                saved_at,
+                finished: finished.iter().copied().collect(),
+                chapter_one: false,
+                ..progress_sample()
+            }),
+        }
+    }
+
+    fn damaged(slot: Slot) -> SlotInfo {
+        SlotInfo {
+            slot,
+            progress: None,
+        }
+    }
+
+    #[test]
+    fn the_load_list_offers_continue_saves_chapters_and_new_game() {
+        let slots = [
+            info(Slot::Autosave, 30, &[1]),
+            info(Slot::Player(2), 10, &[]),
+        ];
+        let rows = rows(SaveMenu::Load, &slots);
+        assert!(matches!(&rows[0], Row::Continue(p, Slot::Autosave) if p.saved_at == 30));
+        assert!(matches!(&rows[1], Row::Saved(i) if i.slot == Slot::Autosave));
+        assert!(matches!(&rows[2], Row::Saved(i) if i.slot == Slot::Player(2)));
+        assert!(matches!(rows[3], Row::Chapter(1)));
+        assert!(matches!(rows[4], Row::NewGame));
+        assert_eq!(rows.len(), 5);
+    }
+
+    #[test]
+    fn no_saves_leave_only_new_game() {
+        let rows = rows(SaveMenu::Load, &[]);
+        assert!(matches!(rows[..], [Row::NewGame]));
+    }
+
+    #[test]
+    fn deleting_the_newest_moves_continue_to_the_next() {
+        let slots = [
+            info(Slot::Player(1), 30, &[]),
+            info(Slot::Player(2), 10, &[]),
+        ];
+        let after = rows(SaveMenu::Load, &slots[1..]);
+        assert!(matches!(&after[0], Row::Continue(p, _) if p.saved_at == 10));
+    }
+
+    #[test]
+    fn a_damaged_save_is_listed_but_not_loadable() {
+        let slots = [damaged(Slot::Player(3))];
+        let rows = rows(SaveMenu::Load, &slots);
+        assert!(matches!(&rows[0], Row::Saved(i) if i.slot == Slot::Player(3)));
+        assert!(!rows[0].loadable());
+        assert!(matches!(rows[1], Row::NewGame));
+        assert_eq!(
+            columns(&rows[0]),
+            ("Save 3".into(), text::SAVE_DAMAGED.into())
+        );
+    }
+
+    #[test]
+    fn the_save_list_shows_six_player_slots_and_no_autosave() {
+        let slots = [
+            info(Slot::Autosave, 30, &[]),
+            info(Slot::Player(4), 10, &[]),
+        ];
+        let rows = rows(SaveMenu::Save, &slots);
+        assert_eq!(rows.len(), 6);
+        assert!(matches!(rows[0], Row::EmptySlot(Slot::Player(1))));
+        assert!(matches!(&rows[3], Row::Saved(i) if i.slot == Slot::Player(4)));
+        assert!(matches!(rows[5], Row::EmptySlot(Slot::Player(6))));
+    }
+
+    #[test]
+    fn labels_show_kind_date_clock_and_place() {
+        let terrain = Terrain::new();
+        let mut saved = info(Slot::Player(2), 1_764_535_860, &[]);
+        if let Some(progress) = saved.progress.as_mut() {
+            progress.hours = 38.0 + 5.0 / 60.0;
+            progress.stalker = Vec3::new(BASE.0, terrain.height_at(BASE.0, BASE.1), BASE.1);
+        }
+        // 1 764 535 860 s is 30 Nov 2025, 20:51 UTC.
+        let detail = format!("30 Nov 20:51 | 14:05 | {}", text::HANGAR.title);
+        assert_eq!(
+            columns(&Row::Saved(saved.clone())),
+            ("Save 2".into(), detail.clone())
+        );
+        let newest = saved.progress.clone().expect("a progress");
+        assert_eq!(
+            columns(&Row::Continue(newest, Slot::Player(2))),
+            (text::SAVE_CONTINUE.into(), format!("Save 2 | {detail}"))
+        );
+        assert_eq!(
+            columns(&Row::EmptySlot(Slot::Player(5))),
+            ("Save 5".into(), text::SAVE_EMPTY.into())
+        );
+    }
+
+    #[test]
+    fn the_chapter_entry_needs_a_finished_save() {
+        let unfinished = [info(Slot::Autosave, 30, &[])];
+        let rows = rows(SaveMenu::Load, &unfinished);
+        assert!(!rows.iter().any(|row| matches!(row, Row::Chapter(_))));
+    }
+
+    #[test]
+    fn dates_count_days_from_1970() {
+        assert_eq!(civil_date(0), (1970, 1, 1));
+        assert_eq!(civil_date(1_764_535_860 / 86_400), (2025, 11, 30));
+        assert_eq!(civil_date(11_016), (2000, 2, 29));
+    }
+
+    #[test]
+    fn the_menu_runs_with_no_menu_open() {
+        use bevy::state::app::StatesPlugin;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, SavesPlugin))
+            .init_state::<AppState>()
+            .init_state::<SaveMenu>()
+            .add_sub_state::<SplashPhase>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(Terrain::new());
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<SaveMenu>>().get(),
+            SaveMenu::Closed
+        );
+    }
+}

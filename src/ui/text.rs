@@ -6,6 +6,8 @@
 pub const SPLASH_TITLE: &str = "ROADSIDE PICNIC";
 pub const SPLASH_LOADING: &str = "Loading the Zone...";
 pub const SPLASH_READY: &str = "Press any key to continue";
+/// The splash's status once the save menu is up.
+pub const SPLASH_CHOOSE: &str = "Choose a game";
 pub const SPLASH_FAILED: &str = "Could not load the Zone. Close the game and try again.";
 pub const ENTERING_ZONE: &str = "Entering the Zone...";
 /// The death splash.
@@ -491,6 +493,49 @@ pub const MAP_BIRD: [&str; 2] = ["v", "-"];
 
 /// Hint shown in the pause menu.
 pub const PAUSE_HINT: &str = "ESC: resume";
+
+// The save menu (`ui/saves.rs`).
+pub const SAVE_LOAD_TITLE: &str = "LOAD GAME";
+pub const SAVE_SAVE_TITLE: &str = "SAVE GAME";
+pub const SAVE_LOAD_HINT: &str = "Up/Down: choose | Enter: load | Del: delete | Esc: back";
+pub const SAVE_SAVE_HINT: &str = "Up/Down: choose | Enter: save | Del: delete | Esc: back";
+pub const SAVE_CONFIRM_HINT: &str = "Enter: yes | Esc: no";
+pub const SAVE_DELETE: &str = "Delete";
+pub const SAVE_CONTINUE: &str = "Continue";
+pub const SAVE_AUTOSAVE: &str = "Autosave";
+pub const SAVE_NEW_GAME: &str = "New game";
+/// An empty slot in the save list.
+pub const SAVE_EMPTY: &str = "New save";
+/// A slot whose file cannot be read.
+pub const SAVE_DAMAGED: &str = "Damaged save";
+pub const SAVE_CHAPTER_DETAIL: &str = "replay from the briefing";
+/// Where a save stands, when it is at no named place.
+pub const SAVE_PLACE_ZONE: &str = "the Zone";
+pub const SAVE_PLACE_HARMONT: &str = "Harmont";
+pub const SAVE_CONFIRM_NEW_GAME: &str = "Start a new game? Anything not saved is lost.";
+/// The save list's note while a chapter is under way.
+pub const SAVE_CHAPTER_RESTARTS: &str = "A chapter under way is saved from its start";
+pub const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// A player's save slot, by number.
+pub fn save_slot(number: u8) -> String {
+    format!("Save {number}")
+}
+
+/// A finished chapter, offered to replay.
+pub fn save_chapter(number: u8) -> String {
+    format!("Chapter {number}")
+}
+
+pub fn save_confirm_delete(name: &str) -> String {
+    format!("Delete {name}?")
+}
+
+pub fn save_confirm_overwrite(name: &str) -> String {
+    format!("Save over {name}?")
+}
 
 /// Formats the per-run Zone statistics line for the HUD.
 pub fn hud_zone_stats(artifacts: u32, anomalies: u32) -> String {

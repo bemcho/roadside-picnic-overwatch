@@ -18,6 +18,8 @@ mod hud;
 mod scene;
 mod shots;
 
+use std::collections::BTreeSet;
+
 use bevy::app::HierarchyPropagatePlugin;
 use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::system::SystemParam;
@@ -72,9 +74,14 @@ pub struct Chapter {
     entered: Option<Stage>,
 }
 
+/// Every chapter the stalker has ever finished, by number; a replay never
+/// clears it (the save's `finished` line).
+#[derive(Resource, Default, Debug)]
+pub struct Finished(pub BTreeSet<u8>);
+
 impl Chapter {
     /// A chapter starting over at `now`, in elapsed seconds.
-    fn starting(now: f32) -> Self {
+    pub(crate) fn starting(now: f32) -> Self {
         Self {
             since: now,
             ..default()
@@ -174,6 +181,7 @@ impl Plugin for StoryPlugin {
             HierarchyPropagatePlugin::<RenderLayers>::new(PostUpdate),
         ))
         .init_resource::<Chapter>()
+        .init_resource::<Finished>()
         .init_resource::<scene::ShimmerCrossing>()
         .add_message::<StageBegan>()
         .add_message::<LiftEmpty>()
@@ -344,6 +352,7 @@ fn advance_chapter(
 /// the course recorder, and the clock's jump at the end.
 fn enter_stage(
     mut chapter: ResMut<Chapter>,
+    mut finished: ResMut<Finished>,
     mut clock: ResMut<WorldClock>,
     mut galoshes: Query<&mut Galosh, With<ChapterGalosh>>,
     mut began: MessageWriter<StageBegan>,
@@ -362,6 +371,7 @@ fn enter_stage(
             }
         }
         Stage::Done => {
+            finished.0.insert(1);
             let home = clock.hour() + RUN_HOURS;
             clock.release(RUN_HOURS + until_evening(home));
         }

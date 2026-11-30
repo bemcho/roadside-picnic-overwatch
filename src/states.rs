@@ -54,6 +54,17 @@ pub enum CutScene {
     Playing,
 }
 
+/// The save menu (`ui/saves.rs`): the load list on the splash and in the
+/// pause menu, and the save list on F5. A top-level state, since it serves
+/// both the splash and the Zone.
+#[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SaveMenu {
+    #[default]
+    Closed,
+    Load,
+    Save,
+}
+
 /// Toggles [`InGamePhase`] between `Running` and `Paused` on Escape.
 pub fn toggle_pause(
     keys: Res<ButtonInput<KeyCode>>,

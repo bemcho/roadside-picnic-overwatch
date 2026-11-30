@@ -7,6 +7,7 @@ mod curtain;
 mod death;
 mod locator;
 mod map;
+mod saves;
 mod splash;
 pub mod text;
 mod tooltip;
@@ -86,6 +87,7 @@ impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             splash::SplashPlugin,
+            saves::SavesPlugin,
             curtain::CurtainPlugin,
             FrameTimeDiagnosticsPlugin::new(20),
         ))
