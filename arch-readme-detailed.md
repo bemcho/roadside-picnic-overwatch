@@ -167,7 +167,7 @@ stateDiagram-v2
 | `SplashPhase {Loading, Ready, Failed}`, a sub-state of `Loading` | `states.rs:21` | `finish_loading` (`ui/splash.rs:217`) |
 | `InGamePhase {Running, Paused, Dead}`, a sub-state of `InGame` | `states.rs:34` | `toggle_pause` (`states.rs`; Esc does nothing while `Dead`), `die` and `mourn` (`ui/death.rs`) |
 | `CutScene {Off, Playing}`, a sub-state of `InGame` | `states.rs` | `cutscene::play` (from `cue_cutscene`, `story/mod.rs`); `roll_cutscene` (reel over or skipped) and `cut_on_respawn` set it back (`story/cutscene.rs`) |
-| `Expedition {Off, UnderWay}`, a sub-state of `InGame` | `states.rs` | `enter_leg` (`UnderWay` on the briefing, `Off` on `Leg::Done`) and `end_on_restore` (any `SaveRestored`) (`story/expedition/mod.rs`); section 10.3a |
+| `Expedition {Off, UnderWay}`, a sub-state of `InGame` | `states.rs` | `enter_leg` (`UnderWay` on the briefing, `Off` on `Leg::Done`) and `end_on_restore` (any `SaveRestored` or `Respawn`) (`story/expedition/mod.rs`); section 10.3a |
 
 **Why sub-states.** Pausing is an overlay: "world, player, and HUD stay spawned
 while paused, so this is a sub-state rather than a top-level one"
@@ -2425,8 +2425,11 @@ flowchart TD
         MO -->|"UnderWay and a newest save"| LS(["LoadSave(retry(newest, found, explored))"])
         MO -->|"otherwise"| RS(["Respawn"])
         LS --> AL["apply_load: Respawn, SavedProgress"] --> RP["restore_progress:<br/>Walk starting or finished, clock, Red at the door"] --> SR(["SaveRestored"])
-        SR --> EO["end_on_restore: Expedition::Off"]
-        SR --> KA["keep_arthur: Arthur back at the door"]
+        AL --> RS
+        RS --> EO["end_on_restore: Expedition::Off, trail cut;<br/>a bare Respawn: Walk starting"]
+        RS --> KA["keep_arthur: a fresh Arthur at the door"]
+        SR --> EO
+        SR --> KA
     end
     RI -.->|"an unheeded bolt, a sleeper, a linked bolt, the guns"| D
     EO -.->|"the walk starts over"| W
@@ -2448,8 +2451,11 @@ boolean resource. It begins in `enter_leg(Staging)` and ends in
 `7b1f6fa`.)
 
 **One chain, in this order** (`ExpeditionPlugin::build`, `.chain()` in
-`Running`): `end_on_restore` first, so a load clears `UnderWay` before the walk
-reads anything; `advance_walk` (the pure `next_leg` over `WalkFacts`: Red's
+`Running`): `end_on_restore` first, so a load or a respawn clears `UnderWay`
+and cuts the trail before the walk reads anything (a load puts Red at the door,
+so the walk re-enters `Staging` within a frame and `record_trail`, which cuts
+only off the walk, would otherwise keep the fatal try's points for the new
+Arthur to walk to; a respawn with no save to load also sets `Walk::starting()`); `advance_walk` (the pure `next_leg` over `WalkFacts`: Red's
 position, Arthur's if he is there, whether Chapter 1 is done, whether the leg's
 scene is over); `enter_leg` (once per leg, keyed by `Walk::entered`, so a
 restored save never replays a scene: `Walk::finished()` sets `entered`);
@@ -2515,8 +2521,9 @@ the stalker and from `Companions` (`Mortal`, `Stride`, `Transform`, without
 off the anomaly onto the body (`Scorched` and `HeartFailure` are components of
 the body). The deliberate differences between Red and Arthur are three data-only
 behaviours, none of them in `effect`: a `Sleep` component that the phase reads
-as `dormant` (so `wake` arms 2 s after a living body crosses, and Red crosses
-safely), a `Link` that turns the victim's offset into `segment_offset` along the
+as `dormant` (so `wake` holds at `Crossing` while a living body is inside and
+arms 2 s after the last is out, and Red crosses safely however slowly; a
+respawn puts every sleeper back to `Dormant`), a `Link` that turns the victim's offset into `segment_offset` along the
 lightning pair, and a `Sends` that swaps a resting shimmer's `Drift` for
 `Drift::crossing` once Red passes its trigger (`send_shimmers`; a respawn
 restores it, so a load or a death resets it). A nut's `show` spends a sleeper

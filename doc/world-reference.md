@@ -1687,11 +1687,16 @@ the stalker stands still.
     is lost." Where a death off the walk writes `Respawn`, one on the walk writes `LoadSave`
     of the newest save (`NewestSave`, `slots::newest`) through `save::retry`, which keeps
     what the fatal try found and surveyed, so the anomaly that killed, Red or Arthur, stays
-    marked (it is `Found` on killing); with no save it respawns as before. The load runs the
-    usual way (`apply_load` → `Respawn`, `restore_progress`, `SaveRestored`):
-    `end_on_restore` sets `Expedition::Off`, the save's `chapter_four` sets
-    `Walk::finished()` or `Walk::starting()` and `keep_arthur` puts a fresh Arthur at the
-    door, so the walk starts over from the briefing. A save made while `UnderWay` (F5, the
+    marked (it is `Found` on killing); with no save (the web, or none yet) it writes
+    `Respawn`. The load runs the usual way (`apply_load` → `Respawn`, `restore_progress`,
+    `SaveRestored`): `end_on_restore` sets `Expedition::Off` and cuts the trail (on a bare
+    `Respawn` it also sets `Walk::starting()`), the save's `chapter_four` sets
+    `Walk::finished()` or `Walk::starting()` and `keep_arthur` puts a fresh, calm Arthur at
+    the door, so the walk starts over from the briefing either way
+    (`a_respawn_on_the_walk_starts_it_over_from_the_door`). The splash's end and the load
+    land a frame apart (`StateTransition` runs after `PreUpdate`), so `trigger_anomalies`
+    judges no one in a frame that carries `LoadSave` or `Respawn`: the dead are still where
+    they fell (`a_body_being_brought_home_is_not_judged`). A save made while `UnderWay` (F5, the
     minute's, on quitting) is taken from the walk's start (`on_the_walk`): Red at the door,
     `chapter_four` false, the clock's hour kept (the briefing's jump to 23:00 brings the
     night back). The F5 list's note about a chapter saved from its start is Chapter 1's
@@ -1734,11 +1739,15 @@ the stalker stands still.
     from the quarry junction to the crater floor (`the_walk_is_passable`).
   - *Anomaly behaviours* (`anomalies.rs`, `tells.rs`, `nuts.rs`): the four the rows need.
     **Sleepers** (`Temper::Sleeper`, `Sleep`): dormant, so harmless, until a living body
-    crosses their reach; they arm `WAKE_DELAY` 2 s later, so Red, who crossed first, is safe
-    and Arthur, ten steps behind, is not. An awake sleeper goes off once, on a body or on a
-    nut thrown into it, and is dormant again (the nut over a dormant one gives it away and
-    leaves it dormant: nuts still protect), so a second crossing wakes it again
-    (`a_sleeper_spares_the_first_and_takes_the_second`, `a_nut_spends_a_sleeper`). **Linked
+    has crossed their reach (`Crossing` while one is inside, however slowly it crawls);
+    they arm `WAKE_DELAY` 2 s after the last body is out, so Red, who crossed first, is
+    safe and Arthur, ten steps behind, is not. An awake sleeper goes off once, on a body or
+    on a nut thrown into it, and is dormant again (the nut over a dormant one gives it away
+    and leaves it dormant: nuts still protect), so a second crossing wakes it again; a
+    respawn or a load puts every sleeper back to sleep, for the same layout on every attempt
+    (`a_sleeper_wakes_only_once_the_body_has_crossed`,
+    `a_sleeper_spares_the_first_and_takes_the_second`, `a_nut_spends_a_sleeper`,
+    `a_respawn_puts_every_sleeper_back_to_sleep`). **Linked
     bolts** (`Link`): a lightning with a partner strikes together with it (both keep the
     lower index's clock) and its bolt arcs along the ground between them, a body's height
     up, so the strike kills within reach of the segment, not only of each centre

@@ -1606,7 +1606,7 @@ permanent and save-keyed; a leg is a stage of `Walk`.
 | The two rules | the tests in `chapter_four.rs`: a close pair hides a third or is linked, `OPENINGS` (85% trapped), every hazard within 40 m of the route | a new hazard is held to the layout rules by tests, not by eye |
 | Still passable | `the_walk_is_passable` (`player/orders.rs`) puts a ring past each row's reach and routes the track | a hazard must leave the walk open on foot |
 | A leg | a variant of `Leg` (`legs.rs`: `GATES` for a route-metre gate, or a rule in `next_leg`; `hour`), its line in `CHAPTER_FOUR_OBJECTIVES` and `CHAPTER_FOUR_LINES` (indexed by `Leg as usize`), a scene in `shots::scene` | `enter_leg` acts once per leg on `LegBegan`; the HUD and the scenes read the same index |
-| A thing Arthur must not follow Red into | a sleeper (it wakes 2 s after the first body) or a sent shimmer | the trail makes him step where Red stepped; only a delay or a drift can differ |
+| A thing Arthur must not follow Red into | a sleeper (it wakes 2 s after the first body is out of it) or a sent shimmer | the trail makes him step where Red stepped; only a delay or a drift can differ |
 
 Check with `cargo test zone::chapter_four`, `cargo test story::expedition`
 and `cargo test player::orders`. Update **Chapter 4** in

@@ -13,6 +13,7 @@ use super::{ZoneRoot, chapter_four, crater_seal, garage, markers};
 use crate::player::{
     Died, Driving, Gait, Galosh, Locomotion, Mortal, Player, Respawn, Stride, Who,
 };
+use crate::save::LoadSave;
 use crate::world::{Collider, Describe, Pillar, Place, Terrain, map};
 
 /// The kinds of anomaly the Zone holds.
@@ -229,26 +230,29 @@ pub(crate) enum Temper {
     Sleeper,
 }
 
-/// A sleeper's state: dormant, woken by a body crossing it and arming in
-/// `WAKE_DELAY`, or awake until it goes off once (on a body or a nut).
+/// A sleeper's state: dormant, crossed by a body, arming in `WAKE_DELAY`
+/// once the body is out, or awake until it goes off once (on a body or a nut).
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Sleep {
     Dormant,
+    /// A living body is in its reach: the fuse waits for it to leave.
+    Crossing,
     /// Awake from this elapsed second.
     Waking(f32),
     Awake,
 }
 
-/// Seconds a sleeper takes to wake once crossed: the one ten steps behind
-/// arrives about then.
+/// Seconds a sleeper takes to wake once the body that crossed it is out: the
+/// one ten steps behind arrives about then.
 pub(crate) const WAKE_DELAY: f32 = 2.0;
 
-/// The sleeper's next state at `now`: `crossed` by a living body this
+/// The sleeper's next state at `now`: a living body `inside` its reach this
 /// frame, or `discharged` (it went off, or a nut set it off).
-pub(crate) fn wake(sleep: Sleep, crossed: bool, discharged: bool, now: f32) -> Sleep {
+pub(crate) fn wake(sleep: Sleep, inside: bool, discharged: bool, now: f32) -> Sleep {
     match sleep {
         _ if discharged => Sleep::Dormant,
-        Sleep::Dormant if crossed => Sleep::Waking(now + WAKE_DELAY),
+        Sleep::Dormant if inside => Sleep::Crossing,
+        Sleep::Crossing if !inside => Sleep::Waking(now + WAKE_DELAY),
         Sleep::Waking(at) if now >= at => Sleep::Awake,
         other => other,
     }
@@ -622,13 +626,16 @@ fn bodies(
 /// frame is the only one: the Zone stops for it.
 pub(super) fn trigger_anomalies(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, homeward): (Res<Time>, Homeward),
     (mut run, mut deaths): (ResMut<super::ZoneRun>, MessageWriter<Died>),
     (stalkers, companions): (Stalkers, Companions),
     mut scorched: Query<&mut Scorched>,
     galoshes: Query<(&GlobalTransform, &Galosh)>,
     mut anomalies: Query<Watch>,
 ) {
+    if bringing_home(homeward) {
+        return;
+    }
     let now = time.elapsed_secs();
     let dt = time.delta_secs();
     for body in bodies(&stalkers, &companions, &galoshes) {
@@ -691,6 +698,19 @@ pub(super) fn trigger_anomalies(
     }
 }
 
+/// A load or a respawn on its way: the bodies are about to be moved home.
+type Homeward<'w, 's> = (
+    MessageReader<'w, 's, LoadSave>,
+    MessageReader<'w, 's, Respawn>,
+);
+
+/// Whether the bodies are being brought home this frame. The first frame
+/// after the death splash still has the dead where they fell (a load lands a
+/// frame late), so judging them then would kill them twice.
+fn bringing_home((mut loads, mut respawns): Homeward) -> bool {
+    loads.read().count() + respawns.read().count() > 0
+}
+
 /// What the anomalies' watch reads of each: its linked partner and its sleep.
 type Watch = (
     Entity,
@@ -701,23 +721,32 @@ type Watch = (
     Option<&'static mut Sleep>,
 );
 
-/// Wakes the sleepers a living body crosses, and arms the woken ones.
+/// Wakes the sleepers a living body crosses, and arms the woken ones; a
+/// respawn or a load puts them all back to sleep, for the same layout on
+/// every attempt.
 pub(super) fn wake_sleepers(
     time: Res<Time>,
+    mut respawns: MessageReader<Respawn>,
     (stalkers, companions): (Stalkers, Companions),
     galoshes: Query<(&GlobalTransform, &Galosh)>,
     mut sleepers: Query<(&Anomaly, &GlobalTransform, &mut Sleep)>,
 ) {
+    if respawns.read().count() > 0 {
+        for (_, _, mut sleep) in &mut sleepers {
+            *sleep = Sleep::Dormant;
+        }
+        return;
+    }
     let now = time.elapsed_secs();
     let bodies = bodies(&stalkers, &companions, &galoshes);
     for (anomaly, center, mut sleep) in &mut sleepers {
         let center = center.translation();
-        let crossed = bodies.iter().any(|body| {
+        let inside = bodies.iter().any(|body| {
             body.living
                 && (body.at.xz() - center.xz()).length() < anomaly.radius
                 && body.at.y - center.y < anomaly.kind.reach()
         });
-        let next = wake(*sleep, crossed, false, now);
+        let next = wake(*sleep, inside, false, now);
         if next != *sleep {
             *sleep = next;
         }
@@ -808,6 +837,8 @@ mod tests {
         world.insert_resource(Time::<()>::default());
         world.init_resource::<super::super::ZoneRun>();
         world.init_resource::<Messages<Died>>();
+        world.init_resource::<Messages<Respawn>>();
+        world.init_resource::<Messages<crate::save::LoadSave>>();
         world.spawn((
             Anomaly::new(kind, 0),
             Cycle::default(),
@@ -857,6 +888,22 @@ mod tests {
     }
 
     #[test]
+    // The first frame after the death splash still has the dead where they
+    // fell: a load or a respawn about to move them is not judged again.
+    fn a_body_being_brought_home_is_not_judged() {
+        let mut world = zone_with(AnomalyKind::MosquitoBald);
+        arthur_at(&mut world, 1.0, Gait::Idle);
+        world.write_message(crate::save::LoadSave(crate::save::progress_sample()));
+        assert!(judge_for(&mut world, 0.1).is_empty(), "a load is coming");
+        world.write_message(Respawn);
+        assert!(
+            judge_for(&mut world, 0.1).is_empty(),
+            "a respawn is moving him"
+        );
+        assert_eq!(judge_for(&mut world, 0.1), vec![Who::Arthur]);
+    }
+
+    #[test]
     fn two_bodies_in_one_bald_die_once() {
         let mut world = zone_with(AnomalyKind::MosquitoBald);
         arthur_at(&mut world, 1.0, Gait::Walk);
@@ -882,8 +929,52 @@ mod tests {
     }
 
     #[test]
+    // A crawl across a bald takes far longer than the fuse: it only starts
+    // once the body is out, for the one ten steps behind.
+    fn a_sleeper_wakes_only_once_the_body_has_crossed() {
+        let mut sleep = Sleep::Dormant;
+        for tenth in 0..100 {
+            sleep = wake(sleep, true, false, tenth as f32 * 0.1);
+        }
+        assert_ne!(sleep, Sleep::Awake, "still crossing after 10 s");
+        sleep = wake(sleep, false, false, 10.0);
+        assert_eq!(sleep, Sleep::Waking(10.0 + WAKE_DELAY));
+        assert_eq!(wake(sleep, true, false, 12.1), Sleep::Awake);
+    }
+
+    #[test]
+    // The layout is the same on every attempt: a retry finds every sleeper
+    // asleep again, whatever the fatal try woke.
+    fn a_respawn_puts_every_sleeper_back_to_sleep() {
+        let mut world = zone_with(AnomalyKind::MosquitoBald);
+        let sleepers: Vec<Entity> = [Sleep::Awake, Sleep::Waking(5.0), Sleep::Crossing]
+            .into_iter()
+            .map(|sleep| {
+                world
+                    .spawn((
+                        Anomaly::new(AnomalyKind::MosquitoBald, 1),
+                        GlobalTransform::from_xyz(500.0, 0.0, 0.0),
+                        sleep,
+                    ))
+                    .id()
+            })
+            .collect();
+        world.write_message(Respawn);
+        world
+            .run_system_cached(wake_sleepers)
+            .expect("the system runs");
+        for sleeper in sleepers {
+            assert_eq!(world.get::<Sleep>(sleeper), Some(&Sleep::Dormant));
+        }
+    }
+
+    #[test]
     fn a_sleeper_spares_the_first_and_takes_the_second() {
-        assert_eq!(wake(Sleep::Dormant, true, false, 10.0), Sleep::Waking(12.0));
+        assert_eq!(wake(Sleep::Dormant, true, false, 9.0), Sleep::Crossing);
+        assert_eq!(
+            wake(Sleep::Crossing, false, false, 10.0),
+            Sleep::Waking(12.0)
+        );
         assert_eq!(wake(Sleep::Dormant, false, false, 10.0), Sleep::Dormant);
         assert_eq!(
             wake(Sleep::Waking(12.0), false, false, 11.9),
