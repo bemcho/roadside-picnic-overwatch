@@ -8,28 +8,6 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
-## Player collision scans every spawned pillar, every frame
-
-- **What:** `solids()` (`src/player/mod.rs:95`) filters colliders by climbability only — not by
-  distance — and `push_out`, `fence_out`, `support_height` and `climb_top`
-  (`src/world/collision.rs:118,138,158,192`) each iterate every collider in the world and call
-  `collider.posed(transform)` (`collision.rs:53`), which transforms **every pillar** of that
-  collider before any test. The player runs three of these unconditionally and a fourth when
-  climbing (`player/mod.rs:438-452`).
-- **How it shows:** cost scales with the whole spawned world, not with what is near the player.
-  The collider dump measures 139,628 pillars in 35,622 lists, so a frame moves ~420k-560k pillar
-  positions per player query set. In the captures that matches the two regimes: 34.7 ms median in
-  the sparse hangar walk, 76.8 ms in the Zone. This is the largest steady-state CPU lever found
-  by code reading.
-- **Found:** 2026-11-29, ranking optimisation candidates from `target/playtest` captures and the
-  code (research pass, no profile taken yet).
-- **Fix:** a uniform grid or spatial hash over pillar AABBs with broadphase-then-narrowphase, keyed
-  by the collider's world AABB so the `posed()` transform is also skipped for distant colliders,
-  and updated incrementally as tiles stream in and out. `BroadphaseLab` (Julia, in
-  ~/Projects/Hobby/julia-projects) measures the exact transform and test counts the current code
-  does versus a grid on the real dump — run it first to size the win. A profile should confirm the
-  split before the work starts: the captures cannot say CPU from GPU.
-
 ## A UHD scan uploads all its meshes in one frame, stalling 1.2-2.6 s
 
 - **What:** a multipart scan carries 11-78 meshes and they become resident in the frame that

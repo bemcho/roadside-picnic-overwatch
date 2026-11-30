@@ -1821,7 +1821,13 @@ the stalker stands still.
   its pillars' tops (`support_height`). `Unclimbable` solids (cordon walls and
   checkpoints, trees, guards, vegetation clusters, marsh trees) fence bodies
   out at any height (`fence_out`).
-  Every query poses pillars through `Collider::posed`.
+  Every query poses pillars through `Collider::posed` and scans every spawned
+  collider; there is no broadphase on purpose. Measured 2026-11-30 (traced playtest
+  build, RTX 2060 on Xvfb): `move_player` with its four queries costs 0.27 ms a
+  frame on a Zone walk and 0.30 ms in the hangar yard, the densest collider area
+  (about 3,500 pillars within 60 m), so a grid kept in step with tile streaming,
+  moving bodies and crushed solids would save at most ~0.2 ms. Add one only if a
+  trace shows these queries grow.
   `--dump-colliders <FILE>` (`src/collider_dump.rs`, native only) writes them all
   for sealing audits: the run enters the Zone by itself without touching the save,
   steps its own `StreamAnchor` over the 28 x 28 playable tiles in 100 stops three
