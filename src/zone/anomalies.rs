@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use bevy::prelude::*;
 
 use super::{ZoneRoot, garage, markers};
-use crate::player::{Died, Driving, Gait, Galosh, Locomotion, Player, Respawn};
+use crate::player::{Died, Driving, Gait, Galosh, Locomotion, Player, Respawn, Who};
 use crate::world::{Collider, Describe, Pillar, Place, Terrain, map};
 
 /// The kinds of anomaly the Zone holds.
@@ -458,7 +458,7 @@ pub(super) fn trigger_anomalies(
         }
         commands.entity(entity).insert(Found);
         run.anomalies_triggered += 1;
-        deaths.write(Died);
+        deaths.write(Died(Who::Stalker));
         return;
     }
 }
@@ -487,7 +487,7 @@ pub(super) fn stop_hearts(
     for (stalker, mut heart) in &mut stalkers {
         if heart.0.tick(time.delta()).just_finished() {
             commands.entity(stalker).remove::<HeartFailure>();
-            deaths.write(Died);
+            deaths.write(Died(Who::Stalker));
         }
     }
 }

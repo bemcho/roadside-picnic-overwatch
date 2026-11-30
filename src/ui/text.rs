@@ -13,6 +13,10 @@ pub const ENTERING_ZONE: &str = "Entering the Zone...";
 /// The death splash.
 pub const DEATH_TITLE: &str = "THE ZONE TOOK YOU";
 pub const DEATH_LINE: &str = "You wake at the hangar, alive and empty-handed.";
+/// The death splash when the Zone takes Arthur on Chapter 4's walk.
+pub const DEATH_TITLE_ARTHUR: &str = "ARTHUR IS GONE";
+/// The line under either title while the walk is under way: it starts over.
+pub const DEATH_LINE_WALK: &str = "The walk is lost.";
 
 /// Title shown in the HUD corner.
 pub const HUD_TITLE: &str = "THE ZONE";

@@ -54,6 +54,18 @@ pub enum CutScene {
     Playing,
 }
 
+/// Whether Chapter 4's walk is under way (`story/expedition/`). Other plugins
+/// read it instead of the story: a death then loads the newest save, a save
+/// puts the stalker back at the Borscht's door, foot orders stop routing
+/// round found anomalies, and the vehicles stay parked.
+#[derive(SubStates, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[source(AppState = AppState::InGame)]
+pub enum Expedition {
+    #[default]
+    Off,
+    UnderWay,
+}
+
 /// The save menu (`ui/saves.rs`): the load list on the splash and in the
 /// pause menu, and the save list on F5. A top-level state, since it serves
 /// both the splash and the Zone.

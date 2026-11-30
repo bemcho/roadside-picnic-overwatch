@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 
-use crate::player::Died;
+use crate::player::{Died, Who};
 
 use super::super::terrain::lattice_hash;
 use super::super::wildlife::Downed;
@@ -204,7 +204,7 @@ pub(super) fn fire_turrets(
         }
         match volley.hit {
             Some(target) if target.stalker => {
-                deaths.write(Died);
+                deaths.write(Died(Who::Stalker));
             }
             Some(target) => {
                 let side = fall_side(&target, muzzle);
