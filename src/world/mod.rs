@@ -73,6 +73,7 @@ pub(crate) use terrain::lattice_hash;
 pub use terrain::{HALF_SIZE as TERRAIN_HALF_SIZE, SPAWN, Terrain};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use terrain::{TILE_RADIUS, TILE_SIZE};
+pub(crate) use townsfolk::BODY as TOWNSFOLK_BODY;
 pub(crate) use townsfolk::Pedestrian;
 pub(crate) use turrets::{Gun, GunSound};
 pub use weather::{Sky, Weather, Wind, WorldClock};

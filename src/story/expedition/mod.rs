@@ -6,19 +6,25 @@
 //! holds the clock, and while it is under way (`Expedition::UnderWay`) the
 //! vehicles and the rescue helicopter stay out of it.
 
+mod arthur;
 mod legs;
+mod trail;
 
 pub(crate) use legs::{Leg, Walk};
 
+use bevy::gizmos::AppGizmoBuilder;
+use bevy::gizmos::config::{GizmoConfig, GizmoLineConfig};
 use bevy::prelude::*;
+use bevy::transform::TransformSystems;
 
 use crate::player::Player;
 use crate::save::SaveRestored;
-use crate::states::{CutScene, Expedition, InGamePhase};
+use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::world::WorldClock;
 
 use super::{Chapter, Finished};
 use legs::{WalkFacts, hour, next_leg};
+use trail::Trail;
 
 pub(crate) struct ExpeditionPlugin;
 
@@ -28,16 +34,54 @@ pub(crate) struct LegBegan(pub Leg);
 
 /// Seconds a leg's cut scene has to start before the leg counts it over.
 const SCENE_START: f32 = 1.0;
+/// The trail line's width in pixels, and its pull toward the camera so a
+/// shallow view does not bury it (as the order route's).
+const TRAIL_WIDTH: f32 = 1.5;
+const TRAIL_DEPTH_BIAS: f32 = -0.01;
 
 impl Plugin for ExpeditionPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Walk>()
+            .init_resource::<Trail>()
             .add_message::<LegBegan>()
+            .insert_gizmo_config(
+                arthur::TrailGizmos,
+                GizmoConfig {
+                    line: GizmoLineConfig {
+                        width: TRAIL_WIDTH,
+                        ..default()
+                    },
+                    depth_bias: TRAIL_DEPTH_BIAS,
+                    ..default()
+                },
+            )
+            .add_systems(Startup, arthur::preload_arthur)
             .add_systems(
                 Update,
-                (end_on_restore, advance_walk, enter_leg)
+                (
+                    end_on_restore,
+                    advance_walk,
+                    enter_leg,
+                    arthur::keep_arthur,
+                    arthur::order_arthur,
+                    arthur::record_trail,
+                    arthur::startle_arthur,
+                    arthur::move_arthur,
+                )
                     .chain()
                     .run_if(in_state(InGamePhase::Running)),
+            )
+            // Not only while running: under the pause menu he keeps his pose
+            // and the trail its line.
+            .add_systems(
+                Update,
+                (arthur::animate_arthur, arthur::draw_trail).run_if(in_state(AppState::InGame)),
+            )
+            .add_systems(
+                PostUpdate,
+                arthur::pose_arthur
+                    .before(TransformSystems::Propagate)
+                    .run_if(in_state(AppState::InGame)),
             );
     }
 }

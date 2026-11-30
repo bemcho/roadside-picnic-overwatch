@@ -66,7 +66,7 @@ const CROSSING_CLEAR: f32 = 90.0;
 const VEHICLE_RADIUS: f32 = 1.5;
 /// Higher above or below a pedestrian than this (a helicopter) is not in the way.
 const IN_THE_WAY_HEIGHT: f32 = 3.0;
-const BODY: &[Pillar] = &[Pillar {
+pub(crate) const BODY: &[Pillar] = &[Pillar {
     x: 0.0,
     z: 0.0,
     radius: 0.17,

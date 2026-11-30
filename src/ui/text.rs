@@ -371,6 +371,10 @@ pub const TENDER: Entry = Entry {
     title: "Tender",
     description: "A lab assistant, along for the ride and sweating in his suit. He stays aboard the galosh.",
 };
+pub const ARTHUR: Entry = Entry {
+    title: "Arthur",
+    description: "Vulture Burbridge's son, young and sure of himself, along to see the Golden Sphere. He walks where Red walked, ten paces back. Down! (X) drops him flat; Wait (Z) holds him until Z again.",
+};
 pub const MARKER: Entry = Entry {
     title: "Marker",
     description: "An iron pole with a red disc: the Institute's marked road into the Zone. Between the markers the way has been tried; past the last one, nobody vouches for anything.",
