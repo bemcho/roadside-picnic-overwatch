@@ -42,7 +42,11 @@ impl Plugin for SplashPlugin {
             Update,
             (
                 finish_loading.run_if(in_state(SplashPhase::Loading)),
-                continue_from_splash.run_if(in_state(SplashPhase::Ready)),
+                // The web build keeps no saves: any key enters, as there is no
+                // save menu to choose from.
+                continue_from_splash
+                    .run_if(in_state(SplashPhase::Ready))
+                    .run_if(|| cfg!(target_arch = "wasm32")),
             ),
         )
         .add_systems(OnEnter(SplashPhase::Ready), show_ready)
@@ -249,7 +253,12 @@ fn finish_loading(
 
 fn show_ready(status: Single<(&mut Text, &mut TextColor), With<SplashStatus>>) {
     let (mut label, mut color) = status.into_inner();
-    label.0 = text::SPLASH_READY.to_owned();
+    label.0 = if cfg!(target_arch = "wasm32") {
+        text::SPLASH_READY
+    } else {
+        text::SPLASH_CHOOSE
+    }
+    .to_owned();
     color.0 = Color::srgb(1.0, 0.89, 0.63);
 }
 

@@ -43,21 +43,16 @@ pub(crate) fn list() -> Vec<SlotInfo> {
     folder().map(|dir| list_in(&dir)).unwrap_or_default()
 }
 
-#[expect(dead_code, reason = "the save menu loads and deletes slots")]
-pub(crate) fn read(slot: Slot) -> io::Result<Progress> {
-    read_in(&folder()?, slot)
-}
-
 pub(crate) fn write(slot: Slot, progress: &Progress) -> io::Result<()> {
     write_in(&folder()?, slot, progress)
 }
 
-#[expect(dead_code, reason = "the save menu loads and deletes slots")]
 pub(crate) fn delete(slot: Slot) -> io::Result<()> {
     delete_in(&folder()?, slot)
 }
 
 /// The most recently saved progress, from whichever slot holds it.
+#[expect(dead_code, reason = "--continue loads the newest save")]
 pub(crate) fn newest() -> Option<Progress> {
     list().into_iter().find_map(|info| info.progress)
 }
@@ -87,7 +82,7 @@ fn list_in(dir: &Path) -> Vec<SlotInfo> {
     slots
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 fn read_in(dir: &Path, slot: Slot) -> io::Result<Progress> {
     let text = std::fs::read_to_string(dir.join(slot.file_name()))?;
     Progress::from_text(&text)
@@ -160,11 +155,6 @@ fn data_folder() -> io::Result<std::path::PathBuf> {
 #[cfg(target_arch = "wasm32")]
 fn list_in(_: &std::path::Path) -> Vec<SlotInfo> {
     Vec::new()
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read_in(_: &std::path::Path, _: Slot) -> io::Result<Progress> {
-    Err(io::ErrorKind::Unsupported.into())
 }
 
 #[cfg(target_arch = "wasm32")]

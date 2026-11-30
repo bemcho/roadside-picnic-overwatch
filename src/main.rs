@@ -31,7 +31,7 @@ use assets::{PreloadedAssets, preload_game_assets};
 use launch::LaunchOptions;
 use player::PlayerPlugin;
 use save::SavePlugin;
-use states::{AppState, CutScene, InGamePhase, SplashPhase, toggle_pause};
+use states::{AppState, CutScene, InGamePhase, SaveMenu, SplashPhase, toggle_pause};
 use story::StoryPlugin;
 use ui::UiPlugin;
 use world::WorldPlugin;
@@ -62,6 +62,7 @@ fn main() {
         // After `DefaultPlugins`: its `finish` edits what `PbrPlugin`'s inserted.
         .add_plugins(render::RenderTuningPlugin)
         .init_state::<AppState>()
+        .init_state::<SaveMenu>()
         .add_sub_state::<SplashPhase>()
         .add_sub_state::<InGamePhase>()
         .add_sub_state::<CutScene>()

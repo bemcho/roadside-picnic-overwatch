@@ -17,10 +17,12 @@ use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot
 use crate::zone::Discoveries;
 
 mod progress;
-mod slots;
+pub(crate) mod slots;
 
-use progress::Progress;
-use slots::Slot;
+pub(crate) use progress::Progress;
+#[cfg(test)]
+pub(crate) use progress::sample as progress_sample;
+pub(crate) use slots::{PLAYER_SLOTS, Slot, SlotInfo};
 
 const AUTOSAVE_SECONDS: f32 = 60.0;
 
@@ -30,18 +32,25 @@ pub struct SavePlugin;
 #[derive(Message)]
 pub struct ProgressSaved;
 
+/// Save the game into this slot at the end of the frame.
+#[derive(Message, Clone, Copy)]
+pub(crate) struct SaveTo(pub Slot);
+
 impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ProgressSaved>()
             .add_message::<LoadSave>()
-            .add_systems(Startup, read_progress);
+            .add_message::<SaveTo>()
+            .add_systems(Startup, prepare_saves);
         add_load_systems(app);
         app.add_systems(
             Last,
-            save_progress
+            (request_autosave, save_progress.run_if(on_message::<SaveTo>))
+                .chain()
                 .run_if(in_state(AppState::InGame))
                 .run_if(|launch: Res<LaunchOptions>| launch.keeps_progress())
-                .run_if(save_due),
+                .run_if(not(resource_exists::<SavedProgress>))
+                .run_if(not(resource_exists::<PendingLoad>)),
         );
     }
 }
@@ -108,17 +117,16 @@ fn apply_load(
     commands.remove_resource::<PendingLoad>();
 }
 
-/// Progress read at startup, waiting for the Zone to be spawned.
+/// Progress to put into the Zone: picked in the save menu, it waits for the
+/// Zone to be spawned, or for a load's respawn to run.
 #[derive(Resource)]
-pub(crate) struct SavedProgress(Progress);
+pub(crate) struct SavedProgress(pub Progress);
 
-fn read_progress(mut commands: Commands, launch: Res<LaunchOptions>) {
-    if launch.new || !launch.keeps_progress() {
-        return;
-    }
-    slots::migrate();
-    if let Some(progress) = slots::newest() {
-        commands.insert_resource(SavedProgress(progress));
+/// Moves a save from before the slots into the autosave. The save menu,
+/// not startup, picks what to load.
+fn prepare_saves(launch: Res<LaunchOptions>) {
+    if launch.keeps_progress() {
+        slots::migrate();
     }
 }
 
@@ -184,32 +192,28 @@ fn restore_progress(
     commands.remove_resource::<SavedProgress>();
 }
 
-/// Whether to save this frame: on F5, every `AUTOSAVE_SECONDS` and when the
-/// game quits, but not before a save read at startup has been restored.
-fn save_due(
+/// Asks for the autosave on F5, every `AUTOSAVE_SECONDS` and when the game
+/// quits (the plugin holds it back until a save being loaded is restored).
+fn request_autosave(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mut exits: MessageReader<AppExit>,
     mut since: Local<f32>,
-    pending: Option<Res<SavedProgress>>,
-) -> bool {
+    mut saves: MessageWriter<SaveTo>,
+) {
     *since += time.delta_secs();
     let quitting = exits.read().count() > 0;
     let due = quitting || keys.just_pressed(KeyCode::F5) || *since >= AUTOSAVE_SECONDS;
     if due {
         *since = 0.0;
+        saves.write(SaveTo(Slot::Autosave));
     }
-    due && pending.is_none()
 }
 
 /// A replay of `chapter` from its start: the stalker and car back in the
 /// yard and the carrier at the Institute, keeping the ground surveyed, the
 /// anomalies found and the chapters finished in `newest`. Only Chapter 1
 /// exists so far, so `chapter` picks nothing yet.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the save menu offers chapter replays")
-)]
 pub(crate) fn chapter_start(chapter: u8, newest: &Progress, terrain: &Terrain) -> Progress {
     /// The hour a replay begins at: the run passes the Perimeter at nine.
     const CHAPTER_START_HOUR: f32 = 9.0;
@@ -223,10 +227,6 @@ pub(crate) fn chapter_start(chapter: u8, newest: &Progress, terrain: &Terrain) -
 }
 
 /// A game from the beginning: nothing surveyed, found or finished.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the save menu offers a new game")
-)]
 pub(crate) fn new_game(terrain: &Terrain) -> Progress {
     let car = parked_car(terrain);
     let forward = car.rotation * Vec3::Z;
@@ -290,7 +290,7 @@ fn save_progress(
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
     seats: Query<(&Transform, &Seat, Has<Slung>), Without<Player>>,
     carriers: Query<&Carrier>,
-    mut saved: MessageWriter<ProgressSaved>,
+    (mut requests, mut saved): (MessageReader<SaveTo>, MessageWriter<ProgressSaved>),
 ) {
     let (Some(explored), Some(clock), Ok((stalker, driving, aboard)), Ok((car, slung))) =
         (explored, clock, stalkers.single(), cars.single())
@@ -349,11 +349,15 @@ fn save_progress(
         saved_at: now(),
         surveyed: explored.cells().collect(),
     };
-    match slots::write(Slot::Autosave, &progress) {
-        Ok(()) => {
-            saved.write(ProgressSaved);
+    let mut slots_asked: Vec<Slot> = requests.read().map(|SaveTo(slot)| *slot).collect();
+    slots_asked.dedup();
+    for slot in slots_asked {
+        match slots::write(slot, &progress) {
+            Ok(()) => {
+                saved.write(ProgressSaved);
+            }
+            Err(error) => warn!("Could not save progress: {error}"),
         }
-        Err(error) => warn!("Could not save progress: {error}"),
     }
 }
 
