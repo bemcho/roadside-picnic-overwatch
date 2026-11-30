@@ -6,8 +6,6 @@
 //! starts afresh. The save is a small text file in the platform's data folder
 //! (`progress_path`); the web build keeps none.
 
-use std::io;
-
 use bevy::prelude::*;
 
 use crate::launch::LaunchOptions;
@@ -18,7 +16,12 @@ use crate::story::Chapter;
 use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot};
 use crate::zone::Discoveries;
 
-const HEADER: &str = "roadside-picnic progress 1";
+mod progress;
+mod slots;
+
+use progress::Progress;
+use slots::Slot;
+
 const AUTOSAVE_SECONDS: f32 = 60.0;
 
 pub struct SavePlugin;
@@ -47,117 +50,6 @@ impl Plugin for SavePlugin {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-struct Progress {
-    hours: f32,
-    stalker: Vec3,
-    car: Vec3,
-    car_yaw: f32,
-    /// Where the stalker left the carrier (x, z) and its yaw; none while it
-    /// keeps to the Institute's schedule.
-    carrier: Option<(Vec2, f32)>,
-    /// The anomalies found by nuts, by index; none until one is.
-    found: Vec<u16>,
-    /// Chapter 1 has been played through.
-    chapter_one: bool,
-    surveyed: Vec<bool>,
-}
-
-impl Progress {
-    fn to_text(&self) -> String {
-        let surveyed: String = self
-            .surveyed
-            .iter()
-            .map(|&seen| if seen { '1' } else { '0' })
-            .collect();
-        let [x, y, z] = self.stalker.to_array();
-        let [cx, cy, cz] = self.car.to_array();
-        let carrier = self
-            .carrier
-            .map(|(at, yaw)| format!("carrier {} {} {yaw}\n", at.x, at.y))
-            .unwrap_or_default();
-        let found = if self.found.is_empty() {
-            String::new()
-        } else {
-            let indices: Vec<String> = self.found.iter().map(u16::to_string).collect();
-            format!("found {}\n", indices.join(" "))
-        };
-        let chapter = if self.chapter_one {
-            "chapter1 done\n"
-        } else {
-            ""
-        };
-        format!(
-            "{HEADER}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{chapter}surveyed {surveyed}\n",
-            self.hours, self.car_yaw
-        )
-    }
-
-    fn from_text(text: &str) -> Option<Self> {
-        let mut lines = text.lines().peekable();
-        if lines.next()? != HEADER {
-            return None;
-        }
-        let mut field = |key: &str, optional: bool| {
-            let (name, value) = lines.peek()?.split_once(' ')?;
-            if name != key {
-                // A missing optional line leaves the next for its own field.
-                return (!optional).then_some(None)?;
-            }
-            lines.next();
-            Some(Some(value))
-        };
-        let [hours] = numbers(field("hours", false)??)?;
-        let [x, y, z] = numbers(field("stalker", false)??)?;
-        let [cx, cy, cz, car_yaw] = numbers(field("car", false)??)?;
-        let carrier = match field("carrier", true).flatten() {
-            Some(value) => {
-                let [ax, az, yaw] = numbers(value)?;
-                Some((Vec2::new(ax, az), yaw))
-            }
-            None => None,
-        };
-        let found = match field("found", true).flatten() {
-            Some(value) => value
-                .split_whitespace()
-                .map(|index| index.parse().ok())
-                .collect::<Option<_>>()?,
-            None => Vec::new(),
-        };
-        let chapter_one = match field("chapter1", true).flatten() {
-            Some(value) => (value == "done").then_some(true)?,
-            None => false,
-        };
-        let surveyed = field("surveyed", false)??
-            .chars()
-            .map(|cell| match cell {
-                '0' => Some(false),
-                '1' => Some(true),
-                _ => None,
-            })
-            .collect::<Option<_>>()?;
-        Some(Self {
-            hours,
-            stalker: Vec3::new(x, y, z),
-            car: Vec3::new(cx, cy, cz),
-            car_yaw,
-            carrier,
-            found,
-            chapter_one,
-            surveyed,
-        })
-    }
-}
-
-/// `N` finite numbers separated by spaces.
-fn numbers<const N: usize>(text: &str) -> Option<[f32; N]> {
-    let values: Vec<f32> = text
-        .split_whitespace()
-        .map(|value| value.parse().ok().filter(|value: &f32| value.is_finite()))
-        .collect::<Option<_>>()?;
-    values.try_into().ok()
-}
-
 /// Progress read at startup, waiting for the Zone to be spawned.
 #[derive(Resource)]
 pub(crate) struct SavedProgress(Progress);
@@ -166,13 +58,9 @@ fn read_progress(mut commands: Commands, launch: Res<LaunchOptions>) {
     if launch.new || !launch.keeps_progress() {
         return;
     }
-    match read() {
-        Ok(text) => match Progress::from_text(&text) {
-            Some(progress) => commands.insert_resource(SavedProgress(progress)),
-            None => warn!("Ignoring an unreadable save; starting afresh"),
-        },
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => warn!("Could not read the save: {error}"),
+    slots::migrate();
+    if let Some(progress) = slots::newest() {
+        commands.insert_resource(SavedProgress(progress));
     }
 }
 
@@ -247,6 +135,20 @@ fn save_due(
     due && pending.is_none()
 }
 
+/// Seconds since 1970, by the wall clock; 0 on the web, which keeps no saves.
+fn now() -> u64 {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        0
+    }
+}
+
 /// The stalker as saved: at the wheel, or in the rescue helicopter's hands.
 type SavedStalker<'w, 's> =
     Query<'w, 's, (&'static Transform, Option<&'static Driving>, Has<Slung>), With<Player>>;
@@ -318,10 +220,16 @@ fn save_progress(
         found: discoveries
             .map(|found| found.0.iter().copied().collect())
             .unwrap_or_default(),
-        chapter_one: chapter.is_some_and(|chapter| chapter.done()),
+        chapter_one: chapter.as_ref().is_some_and(|chapter| chapter.done()),
+        finished: if chapter.is_some_and(|chapter| chapter.done()) {
+            [1].into()
+        } else {
+            Default::default()
+        },
+        saved_at: now(),
         surveyed: explored.cells().collect(),
     };
-    match write(&progress.to_text()) {
+    match slots::write(Slot::Autosave, &progress) {
         Ok(()) => {
             saved.write(ProgressSaved);
         }
@@ -329,98 +237,12 @@ fn save_progress(
     }
 }
 
-/// The save file: in `$XDG_DATA_HOME` (or `~/.local/share`) on Linux,
-/// `%APPDATA%` on Windows and `~/Library/Application Support` on macOS.
-#[cfg(not(target_arch = "wasm32"))]
-fn progress_path() -> io::Result<std::path::PathBuf> {
-    use std::path::PathBuf;
-
-    let var = |name| std::env::var_os(name).map(PathBuf::from);
-    let data = if cfg!(target_os = "windows") {
-        var("APPDATA")
-    } else if cfg!(target_os = "macos") {
-        var("HOME").map(|home| home.join("Library/Application Support"))
-    } else {
-        var("XDG_DATA_HOME")
-            .filter(|path| path.is_absolute())
-            .or_else(|| var("HOME").map(|home| home.join(".local/share")))
-    };
-    data.map(|dir| dir.join("roadside-picnic").join("progress.txt"))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no data folder"))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn read() -> io::Result<String> {
-    std::fs::read_to_string(progress_path()?)
-}
-
-/// Writes beside the save, then swaps it in, so a crash never leaves half a file.
-#[cfg(not(target_arch = "wasm32"))]
-fn write(text: &str) -> io::Result<()> {
-    let path = progress_path()?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let fresh = path.with_extension("tmp");
-    std::fs::write(&fresh, text)?;
-    std::fs::rename(fresh, path)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read() -> io::Result<String> {
-    Err(io::ErrorKind::NotFound.into())
-}
-
-#[cfg(target_arch = "wasm32")]
-fn write(_: &str) -> io::Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn progress() -> Progress {
-        Progress {
-            hours: 31.25,
-            stalker: Vec3::new(840.5, 2.25, -113.0),
-            car: Vec3::new(-12.0, 0.5, 400.125),
-            car_yaw: -1.5,
-            carrier: Some((Vec2::new(-356.0, -588.5), 4.75)),
-            found: vec![3, 9, 12],
-            chapter_one: true,
-            surveyed: Explored::default().cells().map(|_| false).collect(),
-        }
-    }
-
-    #[test]
-    fn progress_reads_back_as_written() {
-        let mut saved = progress();
-        saved.surveyed[7] = true;
-        saved.surveyed[1000] = true;
-        assert_eq!(Progress::from_text(&saved.to_text()), Some(saved.clone()));
-        // The carrier's line is there only once the stalker has taken it.
-        saved.carrier = None;
-        assert!(!saved.to_text().contains("carrier"));
-        assert_eq!(Progress::from_text(&saved.to_text()), Some(saved.clone()));
-        // So are the found anomalies' and the finished chapter's.
-        saved.found.clear();
-        saved.chapter_one = false;
-        let text = saved.to_text();
-        assert!(!text.contains("found") && !text.contains("chapter1"));
-        assert_eq!(Progress::from_text(&text), Some(saved));
-    }
-
-    #[test]
-    fn a_damaged_or_foreign_save_is_ignored() {
-        let text = progress().to_text();
-        assert!(Progress::from_text(&text.replace("progress 1", "progress 2")).is_none());
-        assert!(Progress::from_text(&text.replace("hours 31.25", "hours lots")).is_none());
-        assert!(Progress::from_text(&text.replace("hours 31.25", "hours NaN")).is_none());
-        assert!(Progress::from_text(&text.replace("surveyed 0", "surveyed x")).is_none());
-        let cut = &text[..text.len() / 2];
-        let restored = Progress::from_text(cut).map(|progress| progress.surveyed);
-        assert!(restored.is_none_or(|cells| Explored::from_cells(cells).is_none()));
+        progress::sample()
     }
 
     #[test]
