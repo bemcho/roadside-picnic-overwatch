@@ -106,7 +106,7 @@ fn solids<'a>(
 
 /// The stalker. Movement speeds are data, not magic numbers in systems.
 #[derive(Component)]
-#[require(Locomotion, MoveOrder, StreamAnchor, Visibility)]
+#[require(Locomotion, MoveOrder, Mortal, StreamAnchor, Visibility)]
 pub struct Player {
     pub walk_speed: f32,
     pub run_speed: f32,
@@ -145,9 +145,27 @@ impl Locomotion {
     }
 }
 
-/// The stalker died in the Zone: the death splash runs, then a [`Respawn`].
-#[derive(Message)]
-pub struct Died;
+/// Who the Zone can kill: the stalker, or Arthur on Chapter 4's walk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Who {
+    #[default]
+    Stalker,
+    Arthur,
+}
+
+/// A living body the Zone's anomalies and the Perimeter's guns judge.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Mortal(pub Who);
+
+/// The gait of a mortal body that is not the stalker (Arthur), for the
+/// anomalies and the guns; the stalker's is in [`Locomotion`].
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Stride(pub Gait);
+
+/// Someone died in the Zone: the death splash runs, then a [`Respawn`] (or,
+/// on Chapter 4's walk, the newest save loads).
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Died(pub Who);
 
 /// Sends the stalker back to base, as after dying in the Zone.
 #[derive(Message)]

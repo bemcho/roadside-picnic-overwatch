@@ -9,7 +9,7 @@ use bevy::prelude::*;
 
 use crate::player::Player;
 use crate::player::vehicle::Driving;
-use crate::states::{AppState, CutScene, InGamePhase};
+use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::story::Chapter;
 use crate::world::in_zone;
 use crate::zone::Anomaly;
@@ -101,6 +101,7 @@ fn watch_danger(
     driven: Query<&Transform, Without<Player>>,
     anomalies: Query<(&Anomaly, &Transform), Without<Player>>,
     chapter: Option<Res<Chapter>>,
+    expedition: Option<Res<State<Expedition>>>,
 ) {
     let Ok((stalker, driving)) = stalkers.single() else {
         return;
@@ -126,12 +127,13 @@ fn watch_danger(
         at,
         anomalies
             .iter()
-            .map(|(anomaly, place)| (anomaly.index, place.translation.xz(), anomaly.kind.radius())),
+            .map(|(anomaly, place)| (anomaly.index, place.translation.xz(), anomaly.radius)),
     );
     let crossed = crossed(&mut autosave.was_in_zone, in_zone(at));
     let under_way = chapter
         .as_ref()
-        .is_some_and(|chapter| chapter.in_progress());
+        .is_some_and(|chapter| chapter.in_progress())
+        || expedition.is_some_and(|state| *state.get() == Expedition::UnderWay);
     let done = chapter.as_ref().is_some_and(|chapter| chapter.done());
     let finished = autosave.was_done.replace(done) == Some(false) && done;
     if finished || ((passed || crossed) && !under_way) {
@@ -239,10 +241,7 @@ mod tests {
         app.world_mut()
             .spawn((Player::default(), Transform::from_xyz(at.x, 0.0, at.y)));
         app.world_mut().spawn((
-            Anomaly {
-                kind: AnomalyKind::MosquitoBald,
-                index: 0,
-            },
+            Anomaly::new(AnomalyKind::MosquitoBald, 0),
             Transform::default(),
         ));
         app.update();

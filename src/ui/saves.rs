@@ -76,6 +76,9 @@ impl Row {
     }
 }
 
+/// The chapters a finished one can be replayed from (`chapter_start`).
+const REPLAYABLE: [u8; 2] = [1, 4];
+
 /// The rows of the load or save list, given the slots newest first.
 fn rows(mode: SaveMenu, slots: &[SlotInfo]) -> Vec<Row> {
     if mode == SaveMenu::Save {
@@ -95,12 +98,14 @@ fn rows(mode: SaveMenu, slots: &[SlotInfo]) -> Vec<Row> {
         rows.push(Row::Continue(progress.clone(), slot));
     }
     rows.extend(slots.iter().cloned().map(Row::Saved));
-    let replayable = slots
-        .iter()
-        .filter_map(|info| info.progress.as_ref())
-        .any(|progress| progress.finished.contains(&1));
-    if replayable {
-        rows.push(Row::Chapter(1));
+    for chapter in REPLAYABLE {
+        let finished = slots
+            .iter()
+            .filter_map(|info| info.progress.as_ref())
+            .any(|progress| progress.finished.contains(&chapter));
+        if finished {
+            rows.push(Row::Chapter(chapter));
+        }
     }
     rows.push(Row::NewGame);
     rows
@@ -729,6 +734,24 @@ mod tests {
             columns(&Row::EmptySlot(Slot::Player(5))),
             ("Save 5".into(), text::SAVE_EMPTY.into())
         );
+    }
+
+    #[test]
+    fn the_load_list_offers_chapter_four_once_finished() {
+        let slots = [
+            info(Slot::Autosave, 30, &[1]),
+            info(Slot::Player(2), 10, &[1, 4]),
+        ];
+        let chapters: Vec<u8> = rows(SaveMenu::Load, &slots)
+            .iter()
+            .filter_map(|row| match row {
+                Row::Chapter(number) => Some(*number),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(chapters, [1, 4]);
+        let only_one = rows(SaveMenu::Load, &slots[..1]);
+        assert!(!only_one.iter().any(|row| matches!(row, Row::Chapter(4))));
     }
 
     #[test]

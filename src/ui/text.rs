@@ -13,6 +13,10 @@ pub const ENTERING_ZONE: &str = "Entering the Zone...";
 /// The death splash.
 pub const DEATH_TITLE: &str = "THE ZONE TOOK YOU";
 pub const DEATH_LINE: &str = "You wake at the hangar, alive and empty-handed.";
+/// The death splash when the Zone takes Arthur on Chapter 4's walk.
+pub const DEATH_TITLE_ARTHUR: &str = "ARTHUR IS GONE";
+/// The line under either title while the walk is under way: it starts over.
+pub const DEATH_LINE_WALK: &str = "The walk is lost.";
 
 /// Title shown in the HUD corner.
 pub const HUD_TITLE: &str = "THE ZONE";
@@ -367,6 +371,10 @@ pub const TENDER: Entry = Entry {
     title: "Tender",
     description: "A lab assistant, along for the ride and sweating in his suit. He stays aboard the galosh.",
 };
+pub const ARTHUR: Entry = Entry {
+    title: "Arthur",
+    description: "Vulture Burbridge's son, young and sure of himself, along to see the Golden Sphere. He walks where Red walked, ten paces back. Down! (X) drops him flat; Wait (Z) holds him until Z again.",
+};
 pub const MARKER: Entry = Entry {
     title: "Marker",
     description: "An iron pole with a red disc: the Institute's marked road into the Zone. Between the markers the way has been tried; past the last one, nobody vouches for anything.",
@@ -606,6 +614,49 @@ pub const CHAPTER_ONE_LINES: [&str; 12] = [
     "Red: \"Course recorder on. Same way back, same speed.\"",
     "",
 ];
+
+/// Chapter 4's title, over its objective line.
+pub const CHAPTER_FOUR_TITLE: &str = "Chapter 4: The Golden Sphere";
+
+/// What to do now in Chapter 4, indexed like `story::expedition::Leg`.
+pub const CHAPTER_FOUR_OBJECTIVES: [&str; 10] = [
+    "Arthur waits at the Borscht's door after dark. Go to him.",
+    "Listen to the plan.",
+    "Crawl through the hole under the Perimeter (Ctrl) and stay low under the guns' beams.",
+    "Through the dead suburbs. Nuts (G) before every step; never pass between two things.",
+    "Over the railway embankment. Whatever drifts behind you, keep going.",
+    "Along the marsh. The dry line through the reeds looks easy: that is why it is not.",
+    "Over the ridge. If Arthur bolts, drop him at once: Down! (X).",
+    "To the quarry's rim, where the way down begins.",
+    "Down the ramp to the Sphere.",
+    "",
+];
+
+/// What Red says on reaching each leg, indexed like `story::expedition::Leg`.
+pub const CHAPTER_FOUR_LINES: [&str; 10] = [
+    "",
+    "Red: \"You walk where I walked, ten paces back. I say down, you drop. I say wait, you wait.\"",
+    "Red: \"Flat on your belly, Arthur. The guns see anything taller than a dog.\"",
+    "Red: \"Nobody has lived here for thirteen years. Don't touch the walls.\"",
+    "Red: \"Up over the rails, and don't look back. Whatever is behind us, let it be.\"",
+    "Red: \"It's getting light. Mind the pools: that green shine is jelly.\"",
+    "Red: \"Hot here. Feel it on your face? Step where I step.\"",
+    "Red: \"There's the quarry. Easy now. Easy.\"",
+    "",
+    "",
+];
+
+/// Arthur, on seeing the Sphere, as he runs for it.
+pub const ARTHUR_SHOUT: &str = "Arthur: \"Happiness for everyone... for nothing!\"";
+/// Red's words before the Sphere, on a black card.
+pub const RED_LAST_WORDS: &str =
+    "\"Happiness for everybody, for nothing, and let nobody walk away cheated!\"";
+/// The title card as the walk reaches the marsh.
+pub const DAWN: &str = "Dawn";
+/// Red's prompt while Arthur bolts for a hazard.
+pub const SHOUT_DOWN: &str = "Down! (X)";
+/// Said when a vehicle or the rescue helicopter is asked for on the walk.
+pub const ON_FOOT: &str = "The walk is on foot.";
 
 /// The epilogue's opening cards, once the galosh is home.
 pub const CHAPTER_ONE_EPILOGUE: [&str; 2] = [

@@ -6,8 +6,11 @@
 use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
 
-use crate::player::{Died, PlayerCamera, Respawn};
-use crate::states::InGamePhase;
+use crate::player::{Died, PlayerCamera, Respawn, Who};
+use crate::save::{LoadSave, NewestSave, Progress, retry};
+use crate::states::{Expedition, InGamePhase};
+use crate::world::Explored;
+use crate::zone::Discoveries;
 
 use super::text;
 
@@ -37,23 +40,51 @@ pub(super) struct FadeIn {
     color: Color,
 }
 
-/// Stops the Zone when the stalker dies.
-pub(super) fn die(mut died: MessageReader<Died>, mut next: ResMut<NextState<InGamePhase>>) {
-    if died.read().count() > 0 {
+/// Who the splash mourns: the first to die this time.
+#[derive(Resource, Clone, Copy, Default)]
+pub(super) struct Fallen(pub Who);
+
+/// Stops the Zone when the stalker, or Arthur, dies.
+pub(super) fn die(
+    mut died: MessageReader<Died>,
+    mut fallen: ResMut<Fallen>,
+    mut next: ResMut<NextState<InGamePhase>>,
+) {
+    if let Some(&Died(who)) = died.read().next() {
+        fallen.0 = who;
         next.set(InGamePhase::Dead);
     }
 }
 
+/// The splash's title and line for `who`, and whether Chapter 4's walk was
+/// under way (it is then lost, whoever died).
+fn words(who: Who, walking: bool) -> (&'static str, &'static str) {
+    let title = match who {
+        Who::Stalker => text::DEATH_TITLE,
+        Who::Arthur => text::DEATH_TITLE_ARTHUR,
+    };
+    let line = if walking {
+        text::DEATH_LINE_WALK
+    } else {
+        text::DEATH_LINE
+    };
+    (title, line)
+}
+
 pub(super) fn spawn_death_splash(
     mut commands: Commands,
+    fallen: Res<Fallen>,
+    expedition: Option<Res<State<Expedition>>>,
     cameras: Query<Entity, With<PlayerCamera>>,
 ) {
+    let walking = expedition.is_some_and(|state| *state.get() == Expedition::UnderWay);
+    let (title, line) = words(fallen.0, walking);
     for camera in &cameras {
         commands
             .entity(camera)
             .insert_if_new(ColorGrading::default());
     }
-    let words = |text: &'static str, size: f32, delay: f32, color: Color| {
+    let fading = |text: &'static str, size: f32, delay: f32, color: Color| {
         (
             Text::new(text),
             TextFont {
@@ -79,18 +110,8 @@ pub(super) fn spawn_death_splash(
         GlobalZIndex(i32::MAX - 1),
         DespawnOnExit(InGamePhase::Dead),
         children![
-            words(
-                text::DEATH_TITLE,
-                7.0,
-                TITLE_AT,
-                Color::srgb(0.86, 0.84, 0.80)
-            ),
-            words(
-                text::DEATH_LINE,
-                2.8,
-                LINE_AT,
-                Color::srgb(0.66, 0.65, 0.62)
-            ),
+            fading(title, 7.0, TITLE_AT, Color::srgb(0.86, 0.84, 0.80)),
+            fading(line, 2.8, LINE_AT, Color::srgb(0.66, 0.65, 0.62)),
         ],
     ));
 }
@@ -110,14 +131,34 @@ fn veil(age: f32) -> Color {
     Color::srgba(red.x, red.y, red.z, alpha)
 }
 
+/// What a death on Chapter 4's walk knows: whether it was under way, the
+/// newest save, and what the fatal try found and surveyed.
+type WalkLost<'w> = (
+    Option<Res<'w, State<Expedition>>>,
+    Option<Res<'w, NewestSave>>,
+    Option<Res<'w, Discoveries>>,
+    Option<Res<'w, Explored>>,
+);
+
+/// The save a death loads: on the walk, the newest, keeping its killer
+/// marked; `None` off the walk, or with no save, and the stalker wakes at
+/// the hangar instead.
+fn walk_retry((expedition, newest, found, explored): WalkLost) -> Option<Progress> {
+    let walking = expedition.is_some_and(|walk| *walk.get() == Expedition::UnderWay);
+    let (found, explored) = found.zip(explored)?;
+    let newest = newest.filter(|_| walking).and_then(|newest| (newest.0)())?;
+    Some(retry(newest, &found, &explored))
+}
+
 /// Drains the view, darkens the veil and fades the words in, then wakes the
-/// stalker at the hangar.
+/// stalker at the hangar, or, on Chapter 4's walk, loads the newest save.
 pub(super) fn mourn(
     time: Res<Time>,
     mut splash: Single<(&mut DeathSplash, &mut BackgroundColor)>,
     mut words: Query<(&FadeIn, &mut TextColor)>,
     mut gradings: Query<&mut ColorGrading, With<PlayerCamera>>,
-    mut respawns: MessageWriter<Respawn>,
+    (mut respawns, mut loads): (MessageWriter<Respawn>, MessageWriter<LoadSave>),
+    walk: WalkLost,
     mut next: ResMut<NextState<InGamePhase>>,
 ) {
     let (death, background) = &mut *splash;
@@ -133,7 +174,14 @@ pub(super) fn mourn(
         grading.global.exposure = DIM * drained(age);
     }
     if age >= MOURNING {
-        respawns.write(Respawn);
+        match walk_retry(walk) {
+            Some(progress) => {
+                loads.write(LoadSave(progress));
+            }
+            None => {
+                respawns.write(Respawn);
+            }
+        }
         next.set(InGamePhase::Running);
     }
 }
@@ -153,7 +201,104 @@ mod tests {
     use bevy::state::app::StatesPlugin;
 
     use super::*;
+    use crate::save::{LoadSave, NewestSave, Progress, progress_sample};
     use crate::states::AppState;
+    use crate::world::Explored;
+    use crate::zone::Discoveries;
+
+    fn a_save() -> Option<Progress> {
+        Some(progress_sample())
+    }
+
+    fn no_save() -> Option<Progress> {
+        None
+    }
+
+    /// A Zone where the stalker can die and wake: on the walk or not, with
+    /// `newest` standing in for the newest save on disk.
+    fn dying_app(walking: bool, newest: fn() -> Option<Progress>) -> App {
+        let mut app = App::new();
+        app.add_plugins(StatesPlugin)
+            .insert_resource(Time::<()>::default())
+            .insert_state(AppState::InGame)
+            .add_sub_state::<InGamePhase>()
+            .add_sub_state::<Expedition>()
+            .add_message::<Died>()
+            .init_resource::<Fallen>()
+            .add_message::<Respawn>()
+            .add_message::<LoadSave>()
+            .insert_resource(NewestSave(newest))
+            .insert_resource(Discoveries([27].into()))
+            .insert_resource(Explored::default())
+            .add_systems(Update, die.run_if(in_state(InGamePhase::Running)))
+            .add_systems(OnEnter(InGamePhase::Dead), spawn_death_splash)
+            .add_systems(Update, mourn.run_if(in_state(InGamePhase::Dead)))
+            .add_systems(OnExit(InGamePhase::Dead), restore_colour);
+        app.update();
+        if walking {
+            app.world_mut()
+                .resource_mut::<NextState<Expedition>>()
+                .set(Expedition::UnderWay);
+        }
+        app
+    }
+
+    fn step(app: &mut App, seconds: f32) {
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f32(seconds));
+        app.update();
+    }
+
+    fn phase(app: &App) -> InGamePhase {
+        app.world().resource::<State<InGamePhase>>().get().clone()
+    }
+
+    /// The stalker dies, and the splash mourns until the Zone runs again.
+    fn die_and_mourn(app: &mut App) {
+        step(app, 0.1);
+        app.world_mut().write_message(Died(Who::Stalker));
+        step(app, 0.1);
+        step(app, 0.1);
+        assert_eq!(phase(app), InGamePhase::Dead);
+        for _ in 0..80 {
+            step(app, 0.1);
+            if phase(app) == InGamePhase::Running {
+                break;
+            }
+        }
+        assert_eq!(phase(app), InGamePhase::Running);
+    }
+
+    #[test]
+    fn a_death_on_the_walk_loads_the_newest_save_keeping_its_killer() {
+        let mut app = dying_app(true, a_save);
+        die_and_mourn(&mut app);
+        assert!(app.world().resource::<Messages<Respawn>>().is_empty());
+        let loads = app.world().resource::<Messages<LoadSave>>();
+        let mut reader = loads.get_cursor();
+        let loaded: Vec<&LoadSave> = reader.read(loads).collect();
+        assert_eq!(loaded.len(), 1);
+        let LoadSave(progress) = loaded[0];
+        assert_eq!(progress.stalker, progress_sample().stalker);
+        assert!(progress.found.contains(&27), "{:?}", progress.found);
+    }
+
+    #[test]
+    fn a_death_on_the_walk_without_a_save_respawns() {
+        let mut app = dying_app(true, no_save);
+        die_and_mourn(&mut app);
+        assert!(!app.world().resource::<Messages<Respawn>>().is_empty());
+        assert!(app.world().resource::<Messages<LoadSave>>().is_empty());
+    }
+
+    #[test]
+    fn a_death_off_the_walk_respawns_whatever_is_saved() {
+        let mut app = dying_app(false, a_save);
+        die_and_mourn(&mut app);
+        assert!(!app.world().resource::<Messages<Respawn>>().is_empty());
+        assert!(app.world().resource::<Messages<LoadSave>>().is_empty());
+    }
 
     // The words are in before the stalker wakes.
     const _: () = assert!(TITLE_AT < LINE_AT && LINE_AT + FADE_IN < MOURNING);
@@ -171,28 +316,47 @@ mod tests {
     }
 
     #[test]
-    fn dying_stops_the_zone_and_wakes_the_stalker_after_mourning() {
+    fn the_splash_line_says_the_walk_is_lost_while_under_way() {
+        assert_eq!(
+            words(Who::Arthur, true),
+            (text::DEATH_TITLE_ARTHUR, text::DEATH_LINE_WALK)
+        );
+        assert_eq!(
+            words(Who::Stalker, false),
+            (text::DEATH_TITLE, text::DEATH_LINE)
+        );
+        assert_eq!(
+            words(Who::Stalker, true),
+            (text::DEATH_TITLE, text::DEATH_LINE_WALK)
+        );
+    }
+
+    #[test]
+    fn an_arthur_death_titles_the_splash_with_his_name() {
         let mut app = App::new();
         app.add_plugins(StatesPlugin)
-            .insert_resource(Time::<()>::default())
             .insert_state(AppState::InGame)
             .add_sub_state::<InGamePhase>()
+            .init_resource::<Fallen>()
             .add_message::<Died>()
-            .add_message::<Respawn>()
-            .add_systems(Update, die.run_if(in_state(InGamePhase::Running)))
-            .add_systems(OnEnter(InGamePhase::Dead), spawn_death_splash)
-            .add_systems(Update, mourn.run_if(in_state(InGamePhase::Dead)))
-            .add_systems(OnExit(InGamePhase::Dead), restore_colour);
+            .add_systems(Update, die);
+        app.update();
+        app.world_mut().write_message(Died(Who::Arthur));
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<Fallen>().0, Who::Arthur);
+        assert_eq!(
+            *app.world().resource::<State<InGamePhase>>().get(),
+            InGamePhase::Dead
+        );
+    }
+
+    #[test]
+    fn dying_stops_the_zone_and_wakes_the_stalker_after_mourning() {
+        let mut app = dying_app(false, no_save);
         let camera = app.world_mut().spawn(PlayerCamera).id();
-        let step = |app: &mut App, seconds: f32| {
-            app.world_mut()
-                .resource_mut::<Time>()
-                .advance_by(Duration::from_secs_f32(seconds));
-            app.update();
-        };
-        let phase = |app: &App| app.world().resource::<State<InGamePhase>>().get().clone();
         step(&mut app, 0.1);
-        app.world_mut().write_message(Died);
+        app.world_mut().write_message(Died(Who::Stalker));
         step(&mut app, 0.1);
         step(&mut app, 0.1);
         assert_eq!(phase(&app), InGamePhase::Dead);

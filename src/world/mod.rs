@@ -64,8 +64,8 @@ pub(crate) use plants::PlantsGrowing;
 #[cfg(test)]
 pub(crate) use quarry_ramp::CutScan;
 pub(crate) use rescue::{Errand, Recoverable, RescueMenu, Slung, drop_spot, landing_spot};
-pub(crate) use roads::{chapter_one_road, expedition_route, traffic_routes};
-pub(crate) use sites::{borscht, garage_pose};
+pub(crate) use roads::{chapter_four_track, chapter_one_road, expedition_route, traffic_routes};
+pub(crate) use sites::{borscht, garage_pose, golden_sphere_spot};
 #[cfg(test)]
 pub(crate) use sites::{crater_ramp, cut_scan, quarry_ramp};
 pub(crate) use terrain::BASE;
@@ -73,6 +73,7 @@ pub(crate) use terrain::lattice_hash;
 pub use terrain::{HALF_SIZE as TERRAIN_HALF_SIZE, SPAWN, Terrain};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use terrain::{TILE_RADIUS, TILE_SIZE};
+pub(crate) use townsfolk::BODY as TOWNSFOLK_BODY;
 pub(crate) use townsfolk::Pedestrian;
 pub(crate) use turrets::{Gun, GunSound};
 pub use weather::{Sky, Weather, Wind, WorldClock};

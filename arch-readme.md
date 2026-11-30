@@ -19,7 +19,8 @@ state machine, shared asset preloading, and seven project plugins:
 - `PlayerPlugin`: stalker, animation, camera, input, collision, and armored vehicle.
 - `ZonePlugin`: the novel's anomalies (`AnomalyKind`, one pure `effect` rule,
   code-built tells), thrown nuts (G), the marked road's 27 poles, the Garage's
-  spots, and the placeholder collectibles.
+  spots, Chapter 4's hazards (`chapter_four.rs`, `crater_seal.rs`) and the
+  placeholder collectibles.
 - `StoryPlugin` (`src/story/`): Chapter 1, the run for the full empty: a
   `Chapter` resource moved through `Stage`s by a pure rule (`next_stage`), the
   galosh in the yard, Kirill and Tender, the full empty and canisters, the
@@ -27,7 +28,13 @@ state machine, shared asset preloading, and seven project plugins:
   open its stages (`CutScene` sub-state, `cutscene.rs` plays, `shots.rs`
   frames each scene; the epilogue's evening at the Borscht is scripted in
   `evening.rs` and filmed on a hidden set, `borscht.rs`, on its own render
-  layer, with the camera switched in by `world::Indoors`).
+  layer, with the camera switched in by `world::Indoors`). Chapter 4, the last
+  walk to the Golden Sphere with Arthur, is `ExpeditionPlugin`
+  (`src/story/expedition/`), added by `StoryPlugin` and run beside Chapter 1's
+  machinery rather than through it: its own `Walk` resource and `Leg` stages
+  (`legs.rs`, a pure `next_leg`), Arthur and the trail he follows (`arthur.rs`,
+  `trail.rs`), and its cut scenes (`shots.rs`, played by Chapter 1's
+  `cutscene.rs`). The `Expedition` sub-state is what the other plugins read.
 - `UiPlugin`: splash, the save menu (`ui/saves.rs`, `SaveMenu` state), loading state, entry curtain, death splash, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
 - `SavePlugin` (`src/save/`): seven save slots (survey, clock, stalker, car, a taken carrier, the anomalies found and the chapters finished), loading in place and the danger autosave.
 
@@ -142,7 +149,7 @@ flowchart LR
 |---|---|---|
 | Entry point | `src/main.rs` | App composition, global pause and quit |
 | Saved progress | `src/save/`, `src/ui/saves.rs` | `SavePlugin`: slots and format, loading in place, autosave (minute, danger, quit); the save/load menu (`SaveMenu`) |
-| States | `src/states.rs` | `AppState::Loading/InGame`, `InGamePhase::Running/Paused/Dead` |
+| States | `src/states.rs` | `AppState::Loading/InGame`, `InGamePhase::Running/Paused/Dead`, `CutScene::Off/Playing`, `Expedition::Off/UnderWay` |
 | Asset paths | `src/assets/` | Canonical paths, preload handles, shared GLB loader helpers |
 | Render tuning | `src/render/mod.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s) |
 | RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,residency,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScans` budget, admission, prefill and eviction, render-world residency, live `VK_EXT_memory_budget` reading, `GpuTier` (modest, strong or exceptional from the card's size, or forced by `--gpu-tier`), the `ScanTraffic` message and the `--trace-frames` CSV (`FrameTracePlugin`) |
@@ -175,8 +182,9 @@ flowchart LR
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast` |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD, FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
-| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals, `Drift`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring), the marked road (`markers.rs`), Garage spots (`garage.rs`), `Discoveries`, placeholder collectibles, run counters |
+| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals, `Drift`; sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring), the marked road (`markers.rs`), Garage spots (`garage.rs`), `Discoveries`, placeholder collectibles, run counters |
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut-scene player (`cutscene.rs`: `Reel`, `Shot`, `Mark`, letterbox) and each stage's shots (`shots.rs`) |
+| Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur, his orders (X, Z) and the trail line (`arthur.rs`, `arthur/look.rs`), the recorded `Trail` (`trail.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
 | Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points |
 
@@ -254,7 +262,21 @@ not leave `AppState::InGame`; it switches the `InGamePhase` substate, so the
 world stays alive. Dying works the same way: `Died` switches to
 `InGamePhase::Dead`, `ui/death.rs` drains the player camera's `ColorGrading`
 to gray under a dark veil and the death words for 4.5 s, then writes `Respawn`
-and returns to `Running`.
+and returns to `Running`. `Died` carries who died (`Died(Who)`, `Who::{Stalker,
+Arthur}`): every body the anomalies and the guns may kill is a `Mortal(Who)`.
+
+Chapter 4's walk is a third overlay of `InGame`, the `Expedition` sub-state
+(`Off`/`UnderWay`). It is a state, not a `bool` on the story's resource,
+because plugins that know nothing of the story gate on it: a death loads the
+newest save instead of respawning (`ui/death.rs`), a save puts Red back at the
+Borscht's door (`save/mod.rs`), the danger autosave stays quiet, a click order
+ignores found anomalies (`player/orders.rs`), and E and H do nothing
+(`interact_vehicle`, `offer_rescue`); a `bool` resource would have each of them
+import `story::expedition`, and the rule never to use one for state forbids it.
+`enter_leg` sets it on the briefing and clears it as Red reaches the Sphere's
+pool (`Leg::Done`); any `SaveRestored` clears it (`end_on_restore`). It is a
+separate machine beside Chapter 1's `Chapter`/`Stage`, not a generalisation of
+it, so Chapter 1's tested stage logic and its save flag stay as they are.
 
 ### 3. Per-frame schedule
 
@@ -292,11 +314,18 @@ Update, only while InGamePhase::Running
   camera follow
   order rings (pulsing) and route line
   stalker animation, body pitch, coat swing
-  anomaly checks (`trigger_anomalies`: Died / HeartFailure), nuts, finds
+  anomaly checks (`wake_sleepers`, `send_shimmers`, then `trigger_anomalies`
+  judging every `Mortal` body: `Died(Who)` / HeartFailure), nuts, finds
   Chapter 1, after the player chain: restart on Respawn -> advance_chapter ->
   enter_stage (course recorder, the clock's jump; StageBegan) ->
   cue_cutscene -> raise_evening (the Borscht set, on Done) -> hold_clock -> cross_shimmer -> walk_crew -> HUD (not
   during a cut scene); PostUpdate seats the crew and carries the full empty
+  Chapter 4 (ExpeditionPlugin, one chain): end_on_restore -> advance_walk ->
+  enter_leg (the clock, Expedition; LegBegan) -> keep_arthur -> order_arthur (X, Z)
+  -> record_trail -> startle_arthur -> move_arthur -> cue_leg_scene ->
+  cue_sacrifice; animate_arthur and draw_trail run in any InGame phase;
+  PostUpdate pose_arthur before Propagate; OnExit(CutScene::Playing)
+  close_walk_scene
   Cut scene (CutScene::Playing): PreUpdate swallows input; roll_cutscene
     (camera, ViewFocus, colour drain, Indoors for set shots) -> show_letterbox;
     the follow camera systems stand aside; the Borscht evening: dress_set ->
@@ -1338,24 +1367,33 @@ than stretching `sites.rs` into a universal object registry.
 
 Use Bevy messages for one-shot communication, matching the existing patterns:
 
-- `Died`: sent by anomalies (`zone/anomalies.rs`, at once or when a cobweb's
+- `Died(Who)`: sent by anomalies (`zone/anomalies.rs`, at once or when a cobweb's
   `HeartFailure` runs out), mutant attacks and the Perimeter guns, read by the
-  death splash (`ui/death.rs`), which stops the Zone (`InGamePhase::Dead`).
-- `Respawn`: sent by the death splash when it ends and by `apply_load` (a save
-  loaded in place), read by `PlayerPlugin` (and by the guns, to clear
+  death splash (`ui/death.rs`), which stops the Zone (`InGamePhase::Dead`) and
+  names who died. The victim is the `Mortal` body's `Who`: a new body the Zone
+  may kill gets `Mortal(Who)` and a `Stride` (its gait, for the rules that spare
+  a body lying low or standing still), a `Who` variant and a title in
+  `ui/text.rs`; the anomalies (`Companions`) and the guns
+  (`scan::companion_target`) then judge it with no change.
+- `Respawn`: sent by the death splash when it ends, by `apply_load` (a save
+  loaded in place) and by Chapter 4 after Red's last words, read by `PlayerPlugin` (and by the guns, to clear
   `Trespasser`, the rescue helicopter, to let go, Chapter 1, to start over from
   the yard). A new reader must run in Update: a load writes it in PreUpdate
   and restores the save in PostUpdate.
-- `LoadSave(Progress)`: load a save in place (`ui/saves.rs`; Chapter 4's
-  death will send it with the newest save). `SaveTo(Slot)`: write a slot.
+- `LoadSave(Progress)`: load a save in place (`ui/saves.rs`; a death on Chapter
+  4's walk sends it with the newest save, `ui/death.rs`). `SaveTo(Slot)`: write
+  a slot.
 - `SaveRestored`: written by `restore_progress` once a save is back, read the
   next frame where a load must differ from a death's respawn: the rescue
   helicopter drops its whole errand (a death lets a car on the cable come
-  home), and Chapter 1 berths its galosh when the save's chapter is not done
-  (a respawn leaves a finished chapter alone).
+  home), Chapter 1 berths its galosh when the save's chapter is not done
+  (a respawn leaves a finished chapter alone), and Chapter 4 ends its walk
+  (`end_on_restore`) and sets Arthur at the door again (`keep_arthur`).
 - A story stage is not a message: `Chapter` is a resource that systems read,
   and `enter_stage` acts once on each change. Add a stage to `Stage`, its rule
   to `next_stage` (with a test), and its objective and line to `ui/text.rs`.
+  Chapter 4's `Walk` and `Leg` are the same pattern (`next_leg`, `enter_leg`);
+  `LegBegan` is the one message, read by `cue_leg_scene` to play a leg's scene.
 - `CreatureSound`: written by movement/AI, read by the audio plugin.
 - `GunSound`: written when a Perimeter gun starts a burst, read by the audio plugin.
 - `TreeBreak`: read by tree-fall systems.
@@ -1436,8 +1474,8 @@ reuses their message and damage contracts.
 | Ballistics: traverse, rounds per second, speed, spread, barrel spin, tracer size | the per-gun stats in `src/world/turrets/fire.rs` | balance changes touch one table |
 | Placement | `stations()` in `turrets.rs` (`GUNS`, alternating types, stepping clear of the Institute gate) | positions derive from the wall and the gate, so the guns follow if either moves |
 | Collider | `PILLARS` in `turrets.rs` (hand-measured) | the gun blocks walkers on the wall |
-| Who it sees and locks onto | `src/world/turrets/scan.rs` (`creature_target`, `stalker_target`, `Trespasser`) | detection is the laser's swept ground track, not a raycast, so fog and the sweep decide it |
-| Hits | `fire.rs` writes `Died` for the stalker and inserts `Downed::shot` on a creature (`wildlife/downed.rs`) | death and the fall stay with their owners |
+| Who it sees and locks onto | `src/world/turrets/scan.rs` (`creature_target`, `stalker_target`, `companion_target`, `Trespasser`) | detection is the laser's swept ground track, not a raycast, so fog and the sweep decide it |
+| Hits | `fire.rs` writes `Died(who)` for the stalker or Arthur and inserts `Downed::shot` on a creature (`wildlife/downed.rs`) | death and the fall stay with their owners |
 | Sound | a clip per `Gun` in `src/audio/guns.rs`, played from `GunSound` | audio stays in `GameAudioPlugin`, and mute works for free |
 | Hover text | `Place::Turret` and `TURRET` in `src/ui/text.rs` | localization |
 | Pause | every turret system `run_if(in_state(InGamePhase::Running))` | pausing freezes the guns |
@@ -1462,6 +1500,10 @@ Characters are rigged GLBs that share one clip set. Pick the case first:
 - **An NPC** (guard, townsperson, scientist) is its own entity with its own
   marker. Copy the nearest of `world/guards.rs` (fixed posts and beats) or
   `world/townsfolk.rs` (roles walking routes).
+- **A companion** that the anomalies and the guns may kill (Arthur) is an NPC
+  with `Mortal(Who)` and a `Stride`, not a second `Player`; Chapter 4's
+  (`story/expedition/arthur.rs`) follows the stalker's recorded footstep trail
+  (`Trail`) instead of pathfinding, so a line safe for Red is safe for him.
 - **A playable type** is not a second `Player`. Well over a dozen systems take
   `Query<…, With<Player>>::single()`: the camera, orders, save, trespass and
   the vehicle. The save also holds one stalker position. Vary the one stalker
@@ -1552,6 +1594,23 @@ Check with `cargo test world::weather`. Add a test for the new curve, and
 extend `weather_changes_smoothly_across_midnight` to cover it.
 Update Day/night and weather in `doc/world-reference.md` and §8.2 of
 `arch-readme-detailed.md`.
+
+## How to add to Chapter 4's walk
+
+The walk is `Leg`s over a hazard table. Hazards are anomalies, so they are
+permanent and save-keyed; a leg is a stage of `Walk`.
+
+| What | Where | Why |
+|---|---|---|
+| A hazard | a `Row` (`Row::new(kind, x, z)`, then `.sleeper()`, `.linked(i)`, `.reaching(r)` or `.sends(trigger, through)`; the builders are private to `chapter_four.rs`, so make one `pub(super)` for a table elsewhere) in a table appended to `placements()` after `crater_seal::SEAL`; never into `ROWS` or before it | an anomaly's index is the save's `found` key, so every row keeps its place (`old_indices_keep_their_rows`); a row added to `ROWS` would shift the seal's |
+| The two rules | the tests in `chapter_four.rs`: a close pair hides a third or is linked, `OPENINGS` (85% trapped), every hazard within 40 m of the route | a new hazard is held to the layout rules by tests, not by eye |
+| Still passable | `the_walk_is_passable` (`player/orders.rs`) puts a ring past each row's reach and routes the track | a hazard must leave the walk open on foot |
+| A leg | a variant of `Leg` (`legs.rs`: `GATES` for a route-metre gate, or a rule in `next_leg`; `hour`), its line in `CHAPTER_FOUR_OBJECTIVES` and `CHAPTER_FOUR_LINES` (indexed by `Leg as usize`), a scene in `shots::scene` | `enter_leg` acts once per leg on `LegBegan`; the HUD and the scenes read the same index |
+| A thing Arthur must not follow Red into | a sleeper (it wakes 2 s after the first body is out of it) or a sent shimmer | the trail makes him step where Red stepped; only a delay or a drift can differ |
+
+Check with `cargo test zone::chapter_four`, `cargo test story::expedition`
+and `cargo test player::orders`. Update **Chapter 4** in
+`doc/world-reference.md`.
 
 ## How to add a vehicle
 
@@ -1708,6 +1767,7 @@ Before declaring a visual or gameplay feature complete:
 | Vehicle is stuck at bay | collider route test, wheel/chassis height, site/prop collision, blocked-wheel acceptance |
 | Mute does not silence a cue | live sink plus pending `PlaybackSettings`; global volume alone is insufficient |
 | Stutter in one area, with or without fog | a frame trace: `--trace-frames` (or agentic-tooling's `roadside-playtest-walk -f -g`), where the time gap before a `landed` row is a scan upload; `left the GPU` then `on the GPU` for the same scan in `game.log` (budget churn); the GPU's P-state (P3/P5 makes each upload 1-2 s); then `bevy-trace-summary` for the spans |
+| Arthur stands still, or dies unseen | `Order::Wait`/`Down`, the trail caught up within `FOLLOW_GAP` (it is empty), `Spared`, a woken sleeper behind Red, a shimmer the trail sent (`Sends`) |
 | Pause still moves content | missing `run_if(in_state(InGamePhase::Running))` on the gameplay system |
 | Shader change did not apply | only file-backed assets hot reload; procedural material rebuild may need restart |
 | A camera-driven system acts on the wrong view, or its `single()` fails | a `Camera3d` query; filter `PlayerCamera` (the Golden Sphere's probe adds six cameras) |

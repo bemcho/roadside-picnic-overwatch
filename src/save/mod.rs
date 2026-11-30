@@ -13,7 +13,8 @@ use bevy::prelude::*;
 use crate::launch::LaunchOptions;
 use crate::player::vehicle::{Carrier, Driving, Seat, Vehicle};
 use crate::player::{Player, Respawn, spawn_transform};
-use crate::states::{AppState, CutScene, InGamePhase};
+use crate::states::{AppState, CutScene, Expedition, InGamePhase};
+use crate::story::expedition::{Leg, Walk, borscht_door};
 use crate::story::{Chapter, Finished};
 use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot, parked_car};
 use crate::zone::Discoveries;
@@ -47,7 +48,8 @@ pub(crate) struct SaveTo(pub Slot);
 
 impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<ProgressSaved>()
+        app.init_resource::<NewestSave>()
+            .add_message::<ProgressSaved>()
             .add_message::<LoadSave>()
             .add_message::<SaveTo>()
             .add_message::<SaveRestored>()
@@ -70,6 +72,39 @@ impl Plugin for SavePlugin {
 /// after a death).
 #[derive(Message)]
 pub(crate) struct LoadSave(pub Progress);
+
+/// Where a death on Chapter 4's walk finds the save it loads: the newest on
+/// disk (tests stand one in).
+#[derive(Resource)]
+pub(crate) struct NewestSave(pub fn() -> Option<Progress>);
+
+impl Default for NewestSave {
+    fn default() -> Self {
+        Self(slots::newest)
+    }
+}
+
+/// The walk tried again after a death: `newest`, keeping what the fatal try
+/// found and surveyed, so the anomaly that killed stays marked.
+pub(crate) fn retry(newest: Progress, found: &Discoveries, explored: &Explored) -> Progress {
+    let mut marked: std::collections::BTreeSet<u16> = newest.found.iter().copied().collect();
+    marked.extend(found.0.iter().copied());
+    let saved = newest
+        .surveyed
+        .iter()
+        .copied()
+        .chain(std::iter::repeat(false));
+    let surveyed = explored
+        .cells()
+        .zip(saved)
+        .map(|(live, saved)| live || saved)
+        .collect();
+    Progress {
+        found: marked.into_iter().collect(),
+        surveyed,
+        ..newest
+    }
+}
 
 /// A load waiting for the game to run again, so that every `Respawn`
 /// reader (most run only in `InGamePhase::Running`) clears what the load
@@ -158,6 +193,7 @@ type RestoredResources<'w> = (
     Option<ResMut<'w, Discoveries>>,
     Option<ResMut<'w, Chapter>>,
     Option<ResMut<'w, Finished>>,
+    Option<ResMut<'w, Walk>>,
 );
 
 /// Puts the saved progress into the Zone: everything the save holds is set,
@@ -166,7 +202,7 @@ type RestoredResources<'w> = (
 fn restore_progress(
     mut commands: Commands,
     (saved, terrain, time): (Res<SavedProgress>, Res<Terrain>, Res<Time>),
-    (explored, clock, discoveries, chapter, finished): RestoredResources,
+    (explored, clock, discoveries, chapter, finished, walk): RestoredResources,
     mut stalkers: Stalker,
     mut cars: Car,
     mut carriers: Carriers,
@@ -203,6 +239,14 @@ fn restore_progress(
     }
     if let Some(mut finished) = finished {
         finished.0 = progress.finished.clone();
+    }
+    // A walk is never saved under way: it waits at the Borscht's door again.
+    if let Some(mut walk) = walk {
+        *walk = if progress.chapter_four {
+            Walk::finished()
+        } else {
+            Walk::starting()
+        };
     }
     restored.write(SaveRestored);
     commands.remove_resource::<SavedProgress>();
@@ -241,18 +285,46 @@ fn request_autosave(
 
 /// A replay of `chapter` from its start: the stalker and car back in the
 /// yard and the carrier at the Institute, keeping the ground surveyed, the
-/// anomalies found and the chapters finished in `newest`. Only Chapter 1
-/// exists so far, so `chapter` picks nothing yet.
+/// anomalies found and the chapters finished in `newest`. Chapter 4 starts
+/// at the Borscht's door in the evening, with Chapter 1 behind it.
 pub(crate) fn chapter_start(chapter: u8, newest: &Progress, terrain: &Terrain) -> Progress {
-    /// The hour a replay begins at: the run passes the Perimeter at nine.
-    const CHAPTER_START_HOUR: f32 = 9.0;
-    debug_assert_eq!(chapter, 1, "only Chapter 1 can be replayed");
+    /// The hour Chapter 1 begins at: the run passes the Perimeter at nine.
+    const CHAPTER_ONE_HOUR: f32 = 9.0;
+    /// The hour Chapter 4 begins at: Arthur waits at the door before the
+    /// briefing at eleven.
+    const CHAPTER_FOUR_HOUR: f32 = 22.5;
+    debug_assert!(matches!(chapter, 1 | 4), "only Chapters 1 and 4 replay");
+    let start = new_game(terrain);
+    let start = match chapter {
+        4 => Progress {
+            hours: CHAPTER_FOUR_HOUR,
+            stalker: at_the_door(terrain),
+            chapter_one: true,
+            ..start
+        },
+        _ => Progress {
+            hours: CHAPTER_ONE_HOUR,
+            chapter_one: false,
+            ..start
+        },
+    };
+    start.keeping(newest)
+}
+
+/// The ground before the Borscht's door, where Chapter 4's walk begins.
+fn at_the_door(terrain: &Terrain) -> Vec3 {
+    let door = borscht_door();
+    door.extend(terrain.height_at(door.x, door.y)).xzy()
+}
+
+/// Progress saved while the walk is under way: the walk is lost if the game
+/// stops, so the stalker comes back at the Borscht's door, the walk not done.
+fn on_the_walk(progress: Progress, terrain: &Terrain) -> Progress {
     Progress {
-        hours: CHAPTER_START_HOUR,
-        chapter_one: false,
-        ..new_game(terrain)
+        stalker: at_the_door(terrain),
+        chapter_four: false,
+        ..progress
     }
-    .keeping(newest)
 }
 
 /// A game from the beginning: nothing surveyed, found or finished.
@@ -267,6 +339,7 @@ pub(crate) fn new_game(terrain: &Terrain) -> Progress {
         carrier: None,
         found: Vec::new(),
         chapter_one: false,
+        chapter_four: false,
         finished: Default::default(),
         saved_at: 0,
         surveyed: Explored::default().cells().collect(),
@@ -310,11 +383,19 @@ type SavedResources<'w> = (
     Option<Res<'w, Discoveries>>,
     Option<Res<'w, Chapter>>,
     Option<Res<'w, Finished>>,
+    Option<Res<'w, Walk>>,
+);
+
+/// The states the save reads: whether the stalker is dead, whether the walk
+/// is under way.
+type SavedStates<'w> = (
+    Option<Res<'w, State<InGamePhase>>>,
+    Option<Res<'w, State<Expedition>>>,
 );
 
 fn save_progress(
-    (terrain, phase): (Res<Terrain>, Option<Res<State<InGamePhase>>>),
-    (explored, clock, discoveries, chapter, finished): SavedResources,
+    (terrain, (phase, expedition)): (Res<Terrain>, SavedStates),
+    (explored, clock, discoveries, chapter, finished, walk): SavedResources,
     stalkers: SavedStalker,
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
     seats: Query<(&Transform, &Seat, Has<Slung>), Without<Player>>,
@@ -372,11 +453,18 @@ fn save_progress(
             .map(|found| found.0.iter().copied().collect())
             .unwrap_or_default(),
         chapter_one: chapter.as_ref().is_some_and(|chapter| chapter.done()),
+        chapter_four: walk.is_some_and(|walk| walk.leg == Leg::Done),
         finished: finished
             .map(|finished| finished.0.clone())
             .unwrap_or_default(),
         saved_at: now(),
         surveyed: explored.cells().collect(),
+    };
+    let walking = expedition.is_some_and(|walk| *walk.get() == Expedition::UnderWay);
+    let progress = if walking {
+        on_the_walk(progress, &terrain)
+    } else {
+        progress
     };
     let mut slots_asked: Vec<Slot> = requests.read().map(|SaveTo(slot)| *slot).collect();
     slots_asked.dedup();
@@ -597,6 +685,75 @@ mod tests {
         assert!(fresh.surveyed.iter().all(|seen| !seen));
         assert_eq!(fresh.hours, WorldClock::default().hours());
         assert_eq!(fresh.stalker, spawn_transform(&terrain).translation);
+    }
+
+    #[test]
+    fn a_save_mid_walk_puts_red_at_the_borscht_door() {
+        let terrain = Terrain::new();
+        let saved = on_the_walk(
+            Progress {
+                chapter_four: true,
+                ..progress()
+            },
+            &terrain,
+        );
+        let door = borscht_door();
+        assert!(
+            saved.stalker.xz().distance(door) < 1e-3,
+            "{}",
+            saved.stalker
+        );
+        assert!((saved.stalker.y - terrain.height_at(door.x, door.y)).abs() < 1e-3);
+        assert!(!saved.chapter_four, "a walk saved under way is not done");
+        assert_eq!(saved.found, progress().found);
+    }
+
+    #[test]
+    fn a_retry_keeps_what_the_fatal_walk_found() {
+        let mut newest = progress();
+        newest.found = vec![3, 9];
+        newest.surveyed[5] = true;
+        let mut explored: Vec<bool> = progress().surveyed;
+        explored[8] = true;
+        let explored = Explored::from_cells(explored).expect("a survey");
+        let retried = retry(newest.clone(), &Discoveries([9, 27].into()), &explored);
+        assert_eq!(retried.found, vec![3, 9, 27], "the killer stays marked");
+        assert!(retried.surveyed[5] && retried.surveyed[8]);
+        assert_eq!(retried.stalker, newest.stalker);
+        assert_eq!(retried.hours, newest.hours);
+    }
+
+    #[test]
+    fn a_chapter_four_replay_starts_at_the_borscht_door_at_night() {
+        let terrain = Terrain::new();
+        let newest = Progress {
+            chapter_four: true,
+            finished: [1, 4].into(),
+            ..progress()
+        };
+        let start = chapter_start(4, &newest, &terrain);
+        assert!(start.stalker.xz().distance(borscht_door()) < 1e-3);
+        assert_eq!(start.hours, 22.5);
+        assert!(start.chapter_one && !start.chapter_four);
+        assert_eq!(start.finished, newest.finished);
+        assert_eq!(start.found, newest.found);
+    }
+
+    #[test]
+    fn restoring_sets_the_walk_done_or_waiting() {
+        let mut world = restorable();
+        world.insert_resource(Walk::default());
+        restore(
+            &mut world,
+            Progress {
+                chapter_four: true,
+                ..progress()
+            },
+        );
+        assert_eq!(world.resource::<Walk>().leg, Leg::Done);
+        world.resource_mut::<Walk>().leg = Leg::Ridge;
+        restore(&mut world, progress());
+        assert_eq!(world.resource::<Walk>().leg, Leg::Waiting);
     }
 
     /// Stands in for `respawn_player`: a respawn puts the stalker back at the hangar.

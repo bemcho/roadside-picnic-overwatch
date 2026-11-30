@@ -123,6 +123,7 @@ impl Plugin for UiPlugin {
             )
                 .run_if(in_state(AppState::InGame)),
         )
+        .init_resource::<death::Fallen>()
         .add_systems(Update, death::die.run_if(in_state(InGamePhase::Running)))
         .add_systems(OnEnter(InGamePhase::Dead), death::spawn_death_splash)
         .add_systems(Update, death::mourn.run_if(in_state(InGamePhase::Dead)))

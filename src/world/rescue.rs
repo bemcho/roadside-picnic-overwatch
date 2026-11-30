@@ -18,6 +18,7 @@ use crate::assets;
 use crate::player::vehicle::{Driving, Seat, Vehicle};
 use crate::player::{Locomotion, MoveOrder, Player, Respawn};
 use crate::save::SaveRestored;
+use crate::states::Expedition;
 
 use super::WorldRoot;
 use super::collision::{Collider, Pillar};
@@ -364,7 +365,7 @@ type Stalker<'w, 's> = Query<
 /// Fills the HUD's [`RescueMenu`] and sends the helicopter on the errand the
 /// stalker picks: a number key by its pad, H out in the Zone.
 pub(super) fn offer_rescue(
-    keys: Res<ButtonInput<KeyCode>>,
+    (keys, expedition): (Res<ButtonInput<KeyCode>>, Option<Res<State<Expedition>>>),
     terrain: Res<Terrain>,
     mut menu: ResMut<RescueMenu>,
     mut helicopters: Query<(&mut Helicopter, &mut RescueHelicopter)>,
@@ -385,8 +386,13 @@ pub(super) fn offer_rescue(
         .map(|driving| driving.0)
         .filter(|car| recoverables.contains(*car));
     menu.open = idle && on_foot && at.distance(helicopter.at.xz()) < MENU_REACH;
-    menu.can_call =
-        idle && !slung && (on_foot || car.is_some()) && on_institute_business(at, trespassing);
+    // Chapter 4's walk has no way home but its end.
+    let walking = expedition.is_some_and(|state| *state.get() == Expedition::UnderWay);
+    menu.can_call = idle
+        && !slung
+        && !walking
+        && (on_foot || car.is_some())
+        && on_institute_business(at, trespassing);
     menu.options.clear();
     if menu.open {
         menu.options.extend(

@@ -8,8 +8,12 @@ use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 
-use super::{ZoneRoot, garage, markers};
-use crate::player::{Died, Driving, Gait, Galosh, Locomotion, Player, Respawn};
+use super::tells::Drift;
+use super::{ZoneRoot, chapter_four, crater_seal, garage, markers};
+use crate::player::{
+    Died, Driving, Gait, Galosh, Locomotion, Mortal, Player, Respawn, Stride, Who,
+};
+use crate::save::LoadSave;
 use crate::world::{Collider, Describe, Pillar, Place, Terrain, map};
 
 /// The kinds of anomaly the Zone holds.
@@ -59,6 +63,8 @@ pub(crate) struct Phase {
     pub calm: bool,
     /// A bolt is striking this instant.
     pub striking: bool,
+    /// A sleeper that has not woken: harmless for now.
+    pub dormant: bool,
 }
 
 /// What it does to the victim.
@@ -164,10 +170,10 @@ impl AnomalyKind {
     }
 }
 
-/// What `kind`, in `phase`, does to `victim`.
-pub(crate) fn effect(kind: AnomalyKind, phase: Phase, victim: Victim) -> Effect {
-    let inside = victim.offset.length() < kind.radius() && victim.height < kind.reach();
-    if !inside {
+/// What `kind`, reaching `radius` across the ground, in `phase`, does to `victim`.
+pub(crate) fn effect(kind: AnomalyKind, radius: f32, phase: Phase, victim: Victim) -> Effect {
+    let inside = victim.offset.length() < radius && victim.height < kind.reach();
+    if !inside || phase.dormant {
         return Effect::None;
     }
     match kind {
@@ -183,12 +189,108 @@ pub(crate) fn effect(kind: AnomalyKind, phase: Phase, victim: Victim) -> Effect 
 }
 
 /// One anomaly in the Zone; `index` is its row in `placements`, which the
-/// save keeps for the found ones.
+/// save keeps for the found ones; `radius` how far it reaches across the
+/// ground (its kind's, but for the grinder spanning the crater's ramp).
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Anomaly {
     pub kind: AnomalyKind,
     pub index: u16,
+    pub radius: f32,
 }
+
+impl Anomaly {
+    /// The usual one of `kind`, reaching as far as its kind does.
+    #[cfg(test)]
+    pub(crate) fn new(kind: AnomalyKind, index: u16) -> Self {
+        Self {
+            kind,
+            index,
+            radius: kind.radius(),
+        }
+    }
+}
+
+/// The grinder at the head of the Golden Sphere's crater ramp spans the 9 m
+/// bed, so no walker slips past it; vehicles it ignores.
+pub(crate) const RAMP_GRINDER_RADIUS: f32 = 4.8;
+/// Routes keep off the ramp grinder's whole span once it is known.
+const RAMP_GRINDER_KEEP_OUT: &[Pillar] = &[Pillar {
+    x: 0.0,
+    z: 0.0,
+    radius: RAMP_GRINDER_RADIUS,
+    bottom: -2.0,
+    top: 30.0,
+}];
+
+/// How an anomaly keeps watch: always, or (a sleeper) only once a living
+/// body has crossed it, so the first through walks on and the next dies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Temper {
+    Always,
+    Sleeper,
+}
+
+/// A sleeper's state: dormant, crossed by a body, arming in `WAKE_DELAY`
+/// once the body is out, or awake until it goes off once (on a body or a nut).
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Sleep {
+    Dormant,
+    /// A living body is in its reach: the fuse waits for it to leave.
+    Crossing,
+    /// Awake from this elapsed second.
+    Waking(f32),
+    Awake,
+}
+
+/// Seconds a sleeper takes to wake once the body that crossed it is out: the
+/// one ten steps behind arrives about then.
+pub(crate) const WAKE_DELAY: f32 = 2.0;
+
+/// The sleeper's next state at `now`: a living body `inside` its reach this
+/// frame, or `discharged` (it went off, or a nut set it off).
+pub(crate) fn wake(sleep: Sleep, inside: bool, discharged: bool, now: f32) -> Sleep {
+    match sleep {
+        _ if discharged => Sleep::Dormant,
+        Sleep::Dormant if inside => Sleep::Crossing,
+        Sleep::Crossing if !inside => Sleep::Waking(now + WAKE_DELAY),
+        Sleep::Waking(at) if now >= at => Sleep::Awake,
+        other => other,
+    }
+}
+
+/// Links a bolt to its partner's spot: the two strike together and the
+/// bolt arcs along the ground between them, so the gap is the trap.
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct Link(pub Vec2);
+
+/// From the nearest point of the segment `a`-`b` to `point`.
+pub(crate) fn segment_offset(point: Vec2, a: Vec2, b: Vec2) -> Vec2 {
+    let along = b - a;
+    let t = ((point - a).dot(along) / along.length_squared().max(1e-6)).clamp(0.0, 1.0);
+    point - (a + along * t)
+}
+
+/// A shimmer the stalker sends: once they come within `SEND_REACH` of
+/// `trigger`, it drifts once across `through`, onto the line just walked.
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct Sends {
+    pub trigger: Vec2,
+    pub through: Vec2,
+}
+
+/// How near the trigger the stalker comes to send a shimmer.
+const SEND_REACH: f32 = 4.0;
+
+impl Sends {
+    pub(crate) fn tripped(&self, stalker: Vec2) -> bool {
+        stalker.distance(self.trigger) < SEND_REACH
+    }
+}
+
+/// A sent shimmer, and how it drifted before: crossing, until a respawn or
+/// a load sets it back.
+#[derive(Component)]
+pub(crate) struct Sent(Drift);
 
 /// The stalker knows of it: by a nut, by its tell, or the hard way.
 #[derive(Component)]
@@ -199,14 +301,21 @@ pub(crate) struct Found;
 #[derive(Component, Clone, Copy)]
 pub(crate) struct KeepOut(pub Collider);
 
-/// Its clock: when a grinder or ghost is spent until, the next bolt, and how
-/// long the stalker has stood on a heat patch.
+/// Its clock: when a grinder or ghost is spent until, and the next bolt.
 #[derive(Component, Default)]
 pub(crate) struct Cycle {
     pub calm_until: f32,
     pub next_strike: f32,
-    pub exposure: f32,
 }
+
+/// How long a body has stood on heat patches lately, in seconds; it cools
+/// off as fast once clear.
+#[derive(Component, Default)]
+pub(crate) struct Scorched(pub f32);
+
+/// A body the anomalies leave be: Arthur while a scene has him.
+#[derive(Component)]
+pub(crate) struct Spared;
 
 /// Anomalies the stalker has found, by index: kept by the save.
 #[derive(Resource, Default, Clone, Debug, PartialEq)]
@@ -220,7 +329,7 @@ pub(crate) struct HeartFailure(pub Timer);
 /// Kirill's three minutes in the novel are an evening; the game keeps them short.
 pub(crate) const HEART_FAILURE_SECONDS: f32 = 180.0;
 /// A grinder lies spent this long after feeding.
-const GRINDER_REST: f32 = 600.0;
+pub(crate) const GRINDER_REST: f32 = 600.0;
 /// A merry ghost whirls this long of every `GHOST_PERIOD` seconds.
 const GHOST_ACTIVE: f32 = 14.0;
 const GHOST_PERIOD: f32 = 45.0;
@@ -237,6 +346,26 @@ const SCORCH_LIMIT: f32 = 2.5;
 pub(crate) struct Placement {
     pub kind: AnomalyKind,
     pub at: Vec3,
+    pub radius: f32,
+    pub temper: Temper,
+    /// The placement index of a lightning's partner.
+    pub link: Option<u16>,
+    /// A shimmer's trigger and the line it is sent across.
+    pub sends: Option<(Vec2, Vec2)>,
+}
+
+impl Placement {
+    /// The usual one: its kind's radius, always on watch, alone.
+    pub(crate) fn new(kind: AnomalyKind, at: Vec3) -> Self {
+        Self {
+            kind,
+            at,
+            radius: kind.radius(),
+            temper: Temper::Always,
+            link: None,
+            sends: None,
+        }
+    }
 }
 
 /// The fixed spots, in world xz, of the anomalies not tied to the Garage.
@@ -257,7 +386,8 @@ const OPEN_GROUND: [(AnomalyKind, Vec2); 9] = [
 /// the bald barring the straight way from the last marker to the Garage.
 pub(crate) fn placements(terrain: &Terrain) -> Vec<Placement> {
     let on_ground = |at: Vec2| at.extend(terrain.mesh_height_at(at)).xzy();
-    OPEN_GROUND
+    // Chapter 4's rows come last: the indices are the save's keys.
+    let mut old = OPEN_GROUND
         .iter()
         .map(|&(kind, at)| (kind, on_ground(at)))
         .chain([
@@ -266,8 +396,13 @@ pub(crate) fn placements(terrain: &Terrain) -> Vec<Placement> {
             (AnomalyKind::Shadow, garage::gate_tyre()),
             (AnomalyKind::MosquitoBald, on_ground(barring_bald())),
         ])
-        .map(|(kind, at)| Placement { kind, at })
-        .collect()
+        .map(|(kind, at)| Placement::new(kind, at))
+        .collect::<Vec<_>>();
+    let first = old.len();
+    old.extend(chapter_four::rows(terrain, chapter_four::ROWS, first));
+    let first = old.len();
+    old.extend(chapter_four::rows(terrain, crater_seal::SEAL, first));
+    old
 }
 
 /// The bald barring the straight way from the last marker to the Garage.
@@ -285,15 +420,22 @@ pub(super) fn spawn_anomalies(
     let Ok(root) = roots.single() else {
         return;
     };
-    for (index, placement) in placements(&terrain).into_iter().enumerate() {
+    let all = placements(&terrain);
+    for (index, placement) in all.iter().enumerate() {
         let kind = placement.kind;
+        let partner = placement.link.and_then(|link| all.get(usize::from(link)));
+        // A linked pair strikes together: both keep the lower index's clock.
+        let clock = placement
+            .link
+            .map_or(index, |link| index.min(usize::from(link)));
         let mut anomaly = commands.spawn((
             Anomaly {
                 kind,
                 index: index as u16,
+                radius: placement.radius,
             },
             Cycle {
-                next_strike: STRIKE_PERIOD * (1.0 + index as f32 * 0.37),
+                next_strike: STRIKE_PERIOD * (1.0 + clock as f32 * 0.37),
                 ..default()
             },
             Transform::from_translation(placement.at),
@@ -302,6 +444,15 @@ pub(super) fn spawn_anomalies(
         ));
         if kind.obvious() {
             anomaly.insert(Found);
+        }
+        if placement.temper == Temper::Sleeper {
+            anomaly.insert(Sleep::Dormant);
+        }
+        if let Some(partner) = partner {
+            anomaly.insert(Link(partner.at.xz()));
+        }
+        if let Some((trigger, through)) = placement.sends {
+            anomaly.insert(Sends { trigger, through });
         }
     }
 }
@@ -343,11 +494,16 @@ pub(super) fn record_found(
         let mut marked = commands.entity(entity);
         marked.insert(Describe {
             place: Place::Anomaly(kind),
-            radius: kind.radius(),
+            radius: anomaly.radius,
             height: kind.reach().min(4.0),
         });
         if kind.kept_out() {
-            marked.insert(KeepOut(Collider(kind.keep_out())));
+            let ring = if anomaly.radius == RAMP_GRINDER_RADIUS {
+                RAMP_GRINDER_KEEP_OUT
+            } else {
+                kind.keep_out()
+            };
+            marked.insert(KeepOut(Collider(ring)));
         }
         if !kind.obvious() {
             discoveries.0.insert(anomaly.index);
@@ -379,11 +535,12 @@ pub(crate) fn phase(cycle: &Cycle, now: f32) -> Phase {
     Phase {
         calm: now < cycle.calm_until,
         striking: (cycle.next_strike..cycle.next_strike + STRIKE_FLASH).contains(&now),
+        dormant: false,
     }
 }
 
-/// The stalker, or what they fly: whatever the anomalies act on.
-type Movers<'w, 's> = Query<
+/// The stalker, or what they fly.
+type Stalkers<'w, 's> = Query<
     'w,
     's,
     (
@@ -396,70 +553,233 @@ type Movers<'w, 's> = Query<
     With<Player>,
 >;
 
-/// Kills, scorches or marks the stalker where an anomaly takes them. At the
-/// wheel they are safe, except in the galosh, which a bald
-/// crushes and a shimmer takes as it would a walker.
+/// The other mortal bodies: Arthur, unless a scene spares him.
+type Companions<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Mortal,
+        &'static Stride,
+        &'static Transform,
+        Has<HeartFailure>,
+    ),
+    (Without<Player>, Without<Spared>),
+>;
+
+/// A body the anomalies judge this frame: who it is, the entity that takes a
+/// cobweb's touch or a heat patch's scorch, and how it stands.
+struct Body {
+    who: Who,
+    entity: Entity,
+    at: Vec3,
+    moving: bool,
+    low: bool,
+    living: bool,
+    touched: bool,
+}
+
+/// Every body the anomalies act on: the stalker (at the wheel they are safe,
+/// except in the galosh, which a bald crushes and a shimmer takes as it
+/// would a walker) and the companions on foot.
+fn bodies(
+    stalkers: &Stalkers,
+    companions: &Companions,
+    galoshes: &Query<(&GlobalTransform, &Galosh)>,
+) -> Vec<Body> {
+    let stalker =
+        stalkers
+            .single()
+            .ok()
+            .and_then(|(entity, pose, locomotion, driving, touched)| {
+                let (at, moving, living) = match driving.map(|driving| galoshes.get(driving.0)) {
+                    None => (pose.translation, locomotion.gait != Gait::Idle, true),
+                    Some(Ok((pose, galosh))) => (pose.translation(), galosh.under_way, false),
+                    // Any other vehicle keeps its crew safe.
+                    Some(Err(_)) => return None,
+                };
+                Some(Body {
+                    who: Who::Stalker,
+                    entity,
+                    at,
+                    moving,
+                    low: locomotion.gait.is_prone(),
+                    living,
+                    touched,
+                })
+            });
+    let others = companions
+        .iter()
+        .map(|(entity, mortal, stride, pose, touched)| Body {
+            who: mortal.0,
+            entity,
+            at: pose.translation,
+            moving: stride.0 != Gait::Idle,
+            low: stride.0.is_prone(),
+            living: true,
+            touched,
+        });
+    stalker.into_iter().chain(others).collect()
+}
+
+/// Kills, scorches or marks whoever an anomaly takes. The first death in a
+/// frame is the only one: the Zone stops for it.
 pub(super) fn trigger_anomalies(
     mut commands: Commands,
-    time: Res<Time>,
-    mut run: ResMut<super::ZoneRun>,
-    mut deaths: MessageWriter<Died>,
-    movers: Movers,
+    (time, homeward): (Res<Time>, Homeward),
+    (mut run, mut deaths): (ResMut<super::ZoneRun>, MessageWriter<Died>),
+    (stalkers, companions): (Stalkers, Companions),
+    mut scorched: Query<&mut Scorched>,
     galoshes: Query<(&GlobalTransform, &Galosh)>,
-    mut anomalies: Query<(Entity, &Anomaly, &GlobalTransform, &mut Cycle)>,
+    mut anomalies: Query<Watch>,
 ) {
-    let Ok((stalker, pose, locomotion, driving, touched)) = movers.single() else {
+    if bringing_home(homeward) {
         return;
-    };
-    let (at, moving, living) = match driving.map(|driving| galoshes.get(driving.0)) {
-        None => (pose.translation, locomotion.gait != Gait::Idle, true),
-        Some(Ok((pose, galosh))) => (pose.translation(), galosh.under_way, false),
-        // Any other vehicle keeps its crew safe.
-        Some(Err(_)) => return,
-    };
+    }
     let now = time.elapsed_secs();
-    let low = matches!(locomotion.gait, Gait::Crawl | Gait::Prone);
-    for (entity, anomaly, center, mut cycle) in &mut anomalies {
-        let center = center.translation();
-        let victim = Victim {
-            offset: at.xz() - center.xz(),
-            height: at.y - center.y,
-            moving,
-            low,
-            living,
-        };
-        match effect(anomaly.kind, phase(&cycle, now), victim) {
-            Effect::None => {
-                cycle.exposure = (cycle.exposure - time.delta_secs()).max(0.0);
-                continue;
-            }
-            // A heart already failing fails no faster.
-            Effect::Touch if touched => continue,
-            Effect::Touch => {
-                commands
-                    .entity(stalker)
-                    .insert(HeartFailure(Timer::from_seconds(
-                        HEART_FAILURE_SECONDS,
-                        TimerMode::Once,
-                    )));
-                continue;
-            }
-            Effect::Scorch => {
-                cycle.exposure += time.delta_secs();
-                if cycle.exposure < SCORCH_LIMIT {
+    let dt = time.delta_secs();
+    for body in bodies(&stalkers, &companions, &galoshes) {
+        let mut scorching = false;
+        for (entity, anomaly, center, mut cycle, link, mut sleep) in &mut anomalies {
+            let center = center.translation();
+            let offset = match link {
+                Some(Link(partner)) => segment_offset(body.at.xz(), center.xz(), *partner),
+                None => body.at.xz() - center.xz(),
+            };
+            let victim = Victim {
+                offset,
+                height: body.at.y - center.y,
+                moving: body.moving,
+                low: body.low,
+                living: body.living,
+            };
+            let phase = Phase {
+                dormant: sleep.as_deref().is_some_and(|sleep| *sleep != Sleep::Awake),
+                ..phase(&cycle, now)
+            };
+            match effect(anomaly.kind, anomaly.radius, phase, victim) {
+                Effect::None => continue,
+                // A heart already failing fails no faster.
+                Effect::Touch if body.touched => continue,
+                Effect::Touch => {
+                    commands
+                        .entity(body.entity)
+                        .insert(HeartFailure(Timer::from_seconds(
+                            HEART_FAILURE_SECONDS,
+                            TimerMode::Once,
+                        )));
                     continue;
                 }
-                cycle.exposure = 0.0;
+                Effect::Scorch => {
+                    scorching = true;
+                    let exposure = scorched.get(body.entity).map_or(0.0, |s| s.0) + dt;
+                    if exposure < SCORCH_LIMIT {
+                        commands.entity(body.entity).insert(Scorched(exposure));
+                        continue;
+                    }
+                    commands.entity(body.entity).insert(Scorched(0.0));
+                }
+                Effect::Kill => {}
             }
-            Effect::Kill => {}
+            if anomaly.kind == AnomalyKind::MeatGrinder {
+                cycle.calm_until = now + GRINDER_REST;
+            }
+            if let Some(sleep) = sleep.as_deref_mut() {
+                *sleep = wake(*sleep, false, true, now);
+            }
+            commands.entity(entity).insert(Found);
+            run.anomalies_triggered += 1;
+            deaths.write(Died(body.who));
+            return;
         }
-        if anomaly.kind == AnomalyKind::MeatGrinder {
-            cycle.calm_until = now + GRINDER_REST;
+        if !scorching && let Ok(mut exposure) = scorched.get_mut(body.entity) {
+            exposure.0 = (exposure.0 - dt).max(0.0);
         }
-        commands.entity(entity).insert(Found);
-        run.anomalies_triggered += 1;
-        deaths.write(Died);
+    }
+}
+
+/// A load or a respawn on its way: the bodies are about to be moved home.
+type Homeward<'w, 's> = (
+    MessageReader<'w, 's, LoadSave>,
+    MessageReader<'w, 's, Respawn>,
+);
+
+/// Whether the bodies are being brought home this frame. The first frame
+/// after the death splash still has the dead where they fell (a load lands a
+/// frame late), so judging them then would kill them twice.
+fn bringing_home((mut loads, mut respawns): Homeward) -> bool {
+    loads.read().count() + respawns.read().count() > 0
+}
+
+/// What the anomalies' watch reads of each: its linked partner and its sleep.
+type Watch = (
+    Entity,
+    &'static Anomaly,
+    &'static GlobalTransform,
+    &'static mut Cycle,
+    Option<&'static Link>,
+    Option<&'static mut Sleep>,
+);
+
+/// Wakes the sleepers a living body crosses, and arms the woken ones; a
+/// respawn or a load puts them all back to sleep, for the same layout on
+/// every attempt.
+pub(super) fn wake_sleepers(
+    time: Res<Time>,
+    mut respawns: MessageReader<Respawn>,
+    (stalkers, companions): (Stalkers, Companions),
+    galoshes: Query<(&GlobalTransform, &Galosh)>,
+    mut sleepers: Query<(&Anomaly, &GlobalTransform, &mut Sleep)>,
+) {
+    if respawns.read().count() > 0 {
+        for (_, _, mut sleep) in &mut sleepers {
+            *sleep = Sleep::Dormant;
+        }
         return;
+    }
+    let now = time.elapsed_secs();
+    let bodies = bodies(&stalkers, &companions, &galoshes);
+    for (anomaly, center, mut sleep) in &mut sleepers {
+        let center = center.translation();
+        let inside = bodies.iter().any(|body| {
+            body.living
+                && (body.at.xz() - center.xz()).length() < anomaly.radius
+                && body.at.y - center.y < anomaly.kind.reach()
+        });
+        let next = wake(*sleep, inside, false, now);
+        if next != *sleep {
+            *sleep = next;
+        }
+    }
+}
+
+/// Sends a shimmer across the line the stalker just walked once they trip
+/// its trigger; a respawn or a load sets it swinging again.
+pub(super) fn send_shimmers(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut respawns: MessageReader<Respawn>,
+    stalkers: Query<&Transform, With<Player>>,
+    mut shimmers: Query<(Entity, &Sends, &mut Drift, Option<&Sent>)>,
+) {
+    let now = time.elapsed_secs();
+    if respawns.read().count() > 0 {
+        for (entity, _, mut drift, sent) in &mut shimmers {
+            if let Some(Sent(before)) = sent {
+                *drift = *before;
+                commands.entity(entity).remove::<Sent>();
+            }
+        }
+        return;
+    }
+    let Ok(stalker) = stalkers.single() else {
+        return;
+    };
+    for (entity, sends, mut drift, sent) in &mut shimmers {
+        if sent.is_none() && sends.tripped(stalker.translation.xz()) {
+            commands.entity(entity).insert(Sent(*drift));
+            *drift = Drift::crossing(drift.at(now), sends.through, now);
+        }
     }
 }
 
@@ -477,17 +797,17 @@ pub(super) fn heal_on_respawn(
     }
 }
 
-/// The heart of a stalker who brushed the cobweb stops when its time is up.
+/// The heart of whoever brushed the cobweb stops when its time is up.
 pub(super) fn stop_hearts(
     mut commands: Commands,
     time: Res<Time>,
     mut deaths: MessageWriter<Died>,
-    mut stalkers: Query<(Entity, &mut HeartFailure)>,
+    mut hearts: Query<(Entity, &Mortal, &mut HeartFailure)>,
 ) {
-    for (stalker, mut heart) in &mut stalkers {
+    for (body, mortal, mut heart) in &mut hearts {
         if heart.0.tick(time.delta()).just_finished() {
-            commands.entity(stalker).remove::<HeartFailure>();
-            deaths.write(Died);
+            commands.entity(body).remove::<HeartFailure>();
+            deaths.write(Died(mortal.0));
         }
     }
 }
@@ -511,6 +831,224 @@ mod tests {
         assert!(!world.entity(stalker).contains::<HeartFailure>());
     }
 
+    /// A world with one anomaly of `kind` at the origin, ready to judge.
+    fn zone_with(kind: AnomalyKind) -> World {
+        let mut world = World::new();
+        world.insert_resource(Time::<()>::default());
+        world.init_resource::<super::super::ZoneRun>();
+        world.init_resource::<Messages<Died>>();
+        world.init_resource::<Messages<Respawn>>();
+        world.init_resource::<Messages<crate::save::LoadSave>>();
+        world.spawn((
+            Anomaly::new(kind, 0),
+            Cycle::default(),
+            GlobalTransform::default(),
+        ));
+        world
+    }
+
+    fn arthur_at(world: &mut World, x: f32, gait: Gait) -> Entity {
+        world
+            .spawn((
+                Mortal(Who::Arthur),
+                Stride(gait),
+                Transform::from_xyz(x, 0.0, 0.0),
+            ))
+            .id()
+    }
+
+    /// Judges for `seconds` in tenths, and returns who died.
+    fn judge_for(world: &mut World, seconds: f32) -> Vec<Who> {
+        for _ in 0..(seconds * 10.0).round() as usize {
+            world
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_millis(100));
+            world
+                .run_system_cached(trigger_anomalies)
+                .expect("the system runs");
+            world.flush();
+        }
+        world
+            .resource_mut::<Messages<Died>>()
+            .drain()
+            .map(|Died(who)| who)
+            .collect()
+    }
+
+    #[test]
+    fn a_companion_walking_into_a_bald_dies_by_name() {
+        let mut world = zone_with(AnomalyKind::MosquitoBald);
+        arthur_at(&mut world, 1.0, Gait::Walk);
+        assert_eq!(judge_for(&mut world, 0.1), vec![Who::Arthur]);
+        let found = world
+            .query_filtered::<(), (With<Anomaly>, With<Found>)>()
+            .iter(&world)
+            .count();
+        assert_eq!(found, 1, "the bald gave itself away");
+    }
+
+    #[test]
+    // The first frame after the death splash still has the dead where they
+    // fell: a load or a respawn about to move them is not judged again.
+    fn a_body_being_brought_home_is_not_judged() {
+        let mut world = zone_with(AnomalyKind::MosquitoBald);
+        arthur_at(&mut world, 1.0, Gait::Idle);
+        world.write_message(crate::save::LoadSave(crate::save::progress_sample()));
+        assert!(judge_for(&mut world, 0.1).is_empty(), "a load is coming");
+        world.write_message(Respawn);
+        assert!(
+            judge_for(&mut world, 0.1).is_empty(),
+            "a respawn is moving him"
+        );
+        assert_eq!(judge_for(&mut world, 0.1), vec![Who::Arthur]);
+    }
+
+    #[test]
+    fn two_bodies_in_one_bald_die_once() {
+        let mut world = zone_with(AnomalyKind::MosquitoBald);
+        arthur_at(&mut world, 1.0, Gait::Walk);
+        world.spawn((Player::default(), Transform::from_xyz(-1.0, 0.0, 0.0)));
+        assert_eq!(judge_for(&mut world, 0.1).len(), 1);
+    }
+
+    #[test]
+    fn heat_exposure_counts_per_body() {
+        let mut world = zone_with(AnomalyKind::HeatPatch);
+        arthur_at(&mut world, 3.0, Gait::Idle);
+        world.spawn((Player::default(), Transform::from_xyz(-3.0, 0.0, 0.0)));
+        // Together 3 s of scorching, each 1.5 s: short of `SCORCH_LIMIT`.
+        assert!(judge_for(&mut world, 1.5).is_empty());
+    }
+
+    #[test]
+    fn a_spared_body_walks_through() {
+        let mut world = zone_with(AnomalyKind::MeatGrinder);
+        let arthur = arthur_at(&mut world, 0.5, Gait::Walk);
+        world.entity_mut(arthur).insert(Spared);
+        assert!(judge_for(&mut world, 0.5).is_empty());
+    }
+
+    #[test]
+    // A crawl across a bald takes far longer than the fuse: it only starts
+    // once the body is out, for the one ten steps behind.
+    fn a_sleeper_wakes_only_once_the_body_has_crossed() {
+        let mut sleep = Sleep::Dormant;
+        for tenth in 0..100 {
+            sleep = wake(sleep, true, false, tenth as f32 * 0.1);
+        }
+        assert_ne!(sleep, Sleep::Awake, "still crossing after 10 s");
+        sleep = wake(sleep, false, false, 10.0);
+        assert_eq!(sleep, Sleep::Waking(10.0 + WAKE_DELAY));
+        assert_eq!(wake(sleep, true, false, 12.1), Sleep::Awake);
+    }
+
+    #[test]
+    // The layout is the same on every attempt: a retry finds every sleeper
+    // asleep again, whatever the fatal try woke.
+    fn a_respawn_puts_every_sleeper_back_to_sleep() {
+        let mut world = zone_with(AnomalyKind::MosquitoBald);
+        let sleepers: Vec<Entity> = [Sleep::Awake, Sleep::Waking(5.0), Sleep::Crossing]
+            .into_iter()
+            .map(|sleep| {
+                world
+                    .spawn((
+                        Anomaly::new(AnomalyKind::MosquitoBald, 1),
+                        GlobalTransform::from_xyz(500.0, 0.0, 0.0),
+                        sleep,
+                    ))
+                    .id()
+            })
+            .collect();
+        world.write_message(Respawn);
+        world
+            .run_system_cached(wake_sleepers)
+            .expect("the system runs");
+        for sleeper in sleepers {
+            assert_eq!(world.get::<Sleep>(sleeper), Some(&Sleep::Dormant));
+        }
+    }
+
+    #[test]
+    fn a_sleeper_spares_the_first_and_takes_the_second() {
+        assert_eq!(wake(Sleep::Dormant, true, false, 9.0), Sleep::Crossing);
+        assert_eq!(
+            wake(Sleep::Crossing, false, false, 10.0),
+            Sleep::Waking(12.0)
+        );
+        assert_eq!(wake(Sleep::Dormant, false, false, 10.0), Sleep::Dormant);
+        assert_eq!(
+            wake(Sleep::Waking(12.0), false, false, 11.9),
+            Sleep::Waking(12.0)
+        );
+        assert_eq!(wake(Sleep::Waking(12.0), false, false, 12.1), Sleep::Awake);
+        assert_eq!(wake(Sleep::Awake, true, false, 20.0), Sleep::Awake);
+        assert_eq!(wake(Sleep::Awake, false, true, 20.0), Sleep::Dormant);
+        assert_eq!(wake(Sleep::Waking(30.0), false, true, 20.0), Sleep::Dormant);
+    }
+
+    #[test]
+    fn a_dormant_bald_kills_no_one() {
+        let bald = AnomalyKind::MosquitoBald;
+        let dormant = Phase {
+            dormant: true,
+            ..default()
+        };
+        assert_eq!(
+            effect(bald, bald.radius(), dormant, standing(Vec2::X)),
+            Effect::None
+        );
+    }
+
+    #[test]
+    fn a_linked_bolt_kills_between_its_poles() {
+        let lightning = AnomalyKind::Lightning;
+        let striking = Phase {
+            striking: true,
+            ..default()
+        };
+        let (a, b) = (Vec2::ZERO, Vec2::new(10.0, 0.0));
+        let between = segment_offset(Vec2::new(5.0, 1.0), a, b);
+        let aside = segment_offset(Vec2::new(5.0, 6.0), a, b);
+        let past = segment_offset(Vec2::new(16.0, 0.0), a, b);
+        let radius = lightning.radius();
+        assert_eq!(
+            effect(lightning, radius, striking, standing(between)),
+            Effect::Kill
+        );
+        assert_eq!(
+            effect(lightning, radius, striking, standing(aside)),
+            Effect::None
+        );
+        assert_eq!(
+            effect(lightning, radius, striking, standing(past)),
+            Effect::None
+        );
+    }
+
+    #[test]
+    fn the_ramp_grinder_spans_a_9_m_bed() {
+        let grinder = AnomalyKind::MeatGrinder;
+        let edge = standing(Vec2::X * 4.5);
+        assert_eq!(
+            effect(grinder, RAMP_GRINDER_RADIUS, Phase::default(), edge),
+            Effect::Kill
+        );
+        assert_eq!(
+            effect(grinder, grinder.radius(), Phase::default(), edge),
+            Effect::None
+        );
+    }
+
+    #[test]
+    fn a_sent_shimmer_waits_for_the_stalker() {
+        let sends = Sends {
+            trigger: Vec2::new(10.0, 0.0),
+            through: Vec2::ZERO,
+        };
+        assert!(!sends.tripped(Vec2::new(15.0, 0.0)));
+        assert!(sends.tripped(Vec2::new(12.0, 1.0)));
+    }
+
     fn standing(at: Vec2) -> Victim {
         Victim {
             offset: at,
@@ -525,37 +1063,52 @@ mod tests {
     fn a_bald_crushes_anything_over_it_up_to_twenty_five_meters() {
         let calm = Phase::default();
         let bald = AnomalyKind::MosquitoBald;
-        assert_eq!(effect(bald, calm, standing(Vec2::X)), Effect::Kill);
+        assert_eq!(
+            effect(bald, bald.radius(), calm, standing(Vec2::X)),
+            Effect::Kill
+        );
         let galosh = Victim {
             height: 5.0,
             living: false,
             moving: true,
             ..standing(Vec2::ZERO)
         };
-        assert_eq!(effect(bald, calm, galosh), Effect::Kill);
+        assert_eq!(effect(bald, bald.radius(), calm, galosh), Effect::Kill);
         let high = Victim {
             height: 26.0,
             ..galosh
         };
-        assert_eq!(effect(bald, calm, high), Effect::None);
-        assert_eq!(effect(bald, calm, standing(Vec2::X * 5.0)), Effect::None);
+        assert_eq!(effect(bald, bald.radius(), calm, high), Effect::None);
+        assert_eq!(
+            effect(bald, bald.radius(), calm, standing(Vec2::X * 5.0)),
+            Effect::None
+        );
     }
 
     #[test]
     fn a_grinder_takes_only_the_living_and_only_when_not_spent() {
         let grinder = AnomalyKind::MeatGrinder;
         let victim = standing(Vec2::ZERO);
-        assert_eq!(effect(grinder, Phase::default(), victim), Effect::Kill);
+        assert_eq!(
+            effect(grinder, grinder.radius(), Phase::default(), victim),
+            Effect::Kill
+        );
         let spent = Phase {
             calm: true,
             ..default()
         };
-        assert_eq!(effect(grinder, spent, victim), Effect::None);
+        assert_eq!(
+            effect(grinder, grinder.radius(), spent, victim),
+            Effect::None
+        );
         let empty = Victim {
             living: false,
             ..victim
         };
-        assert_eq!(effect(grinder, Phase::default(), empty), Effect::None);
+        assert_eq!(
+            effect(grinder, grinder.radius(), Phase::default(), empty),
+            Effect::None
+        );
     }
 
     #[test]
@@ -566,36 +1119,64 @@ mod tests {
         };
         let lightning = AnomalyKind::Lightning;
         let standing = standing(Vec2::Y);
-        assert_eq!(effect(lightning, Phase::default(), standing), Effect::None);
-        assert_eq!(effect(lightning, striking, standing), Effect::Kill);
+        assert_eq!(
+            effect(lightning, lightning.radius(), Phase::default(), standing),
+            Effect::None
+        );
+        assert_eq!(
+            effect(lightning, lightning.radius(), striking, standing),
+            Effect::Kill
+        );
         let flat = Victim {
             low: true,
             ..standing
         };
-        assert_eq!(effect(lightning, striking, flat), Effect::None);
+        assert_eq!(
+            effect(lightning, lightning.radius(), striking, flat),
+            Effect::None
+        );
     }
 
     #[test]
     fn the_shimmer_takes_only_what_moves() {
         let shimmer = AnomalyKind::CrawlingShimmer;
         let still = standing(Vec2::X * 2.0);
-        assert_eq!(effect(shimmer, Phase::default(), still), Effect::None);
+        assert_eq!(
+            effect(shimmer, shimmer.radius(), Phase::default(), still),
+            Effect::None
+        );
         let walking = Victim {
             moving: true,
             ..still
         };
-        assert_eq!(effect(shimmer, Phase::default(), walking), Effect::Kill);
+        assert_eq!(
+            effect(shimmer, shimmer.radius(), Phase::default(), walking),
+            Effect::Kill
+        );
     }
 
     #[test]
     fn harmless_anomalies_harm_no_one_and_the_cobweb_only_touches() {
         let anyone = standing(Vec2::ZERO);
         for kind in [AnomalyKind::BurningFluff, AnomalyKind::Shadow] {
-            assert_eq!(effect(kind, Phase::default(), anyone), Effect::None);
+            assert_eq!(
+                effect(kind, kind.radius(), Phase::default(), anyone),
+                Effect::None
+            );
         }
-        let web = effect(AnomalyKind::SilverCobweb, Phase::default(), anyone);
+        let web = effect(
+            AnomalyKind::SilverCobweb,
+            AnomalyKind::SilverCobweb.radius(),
+            Phase::default(),
+            anyone,
+        );
         assert_eq!(web, Effect::Touch);
-        let heat = effect(AnomalyKind::HeatPatch, Phase::default(), anyone);
+        let heat = effect(
+            AnomalyKind::HeatPatch,
+            AnomalyKind::HeatPatch.radius(),
+            Phase::default(),
+            anyone,
+        );
         assert_eq!(heat, Effect::Scorch);
     }
 
@@ -613,7 +1194,8 @@ mod tests {
         }
         // The bald guards the straight way from marker 27 to the Garage.
         let (last, _) = markers::marker(markers::MARKERS);
-        let bald = all.last().expect("the Garage's bald");
+        // The last of the 13 rows before Chapter 4's.
+        let bald = all.get(12).expect("the Garage's bald");
         assert_eq!(bald.kind, AnomalyKind::MosquitoBald);
         assert!(bald.at.xz().distance(last) < 122.0);
     }
@@ -633,10 +1215,7 @@ mod tests {
         world.insert_resource(Discoveries::default());
         let hidden = world
             .spawn((
-                Anomaly {
-                    kind: AnomalyKind::MosquitoBald,
-                    index: 7,
-                },
+                Anomaly::new(AnomalyKind::MosquitoBald, 7),
                 Found,
                 Describe {
                     place: Place::Anomaly(AnomalyKind::MosquitoBald),
@@ -647,13 +1226,7 @@ mod tests {
             ))
             .id();
         let plain = world
-            .spawn((
-                Anomaly {
-                    kind: AnomalyKind::MeatGrinder,
-                    index: 8,
-                },
-                Found,
-            ))
+            .spawn((Anomaly::new(AnomalyKind::MeatGrinder, 8), Found))
             .id();
         // A first run settles the finds: one made this very frame is kept.
         world

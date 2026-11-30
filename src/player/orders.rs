@@ -10,7 +10,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::states::AppState;
+use crate::states::{AppState, Expedition};
 use crate::world::{Body, Boom, Collider, InstitutePass, Slung, Terrain, Weight, in_zone};
 use crate::zone::KeepOut;
 
@@ -321,13 +321,17 @@ type Solids<'w, 's> = Query<
 >;
 
 /// Everything a route is planned around: the solids, which driven vehicle is
-/// the carrier or the galosh, and the anomalies the stalker has found.
+/// the carrier or the galosh, and the anomalies the stalker has found (on
+/// foot or in the galosh).
 #[derive(SystemParam)]
 pub(super) struct Routing<'w, 's> {
     solids: Solids<'w, 's>,
     carriers: Query<'w, 's, (), With<Carrier>>,
     galoshes: Query<'w, 's, (), With<Galosh>>,
     keep_out: Query<'w, 's, (&'static KeepOut, &'static GlobalTransform)>,
+    /// Chapter 4's walk: orders then go where they are told, found
+    /// anomalies or not (the player picks every step).
+    expedition: Option<Res<'w, State<Expedition>>>,
 }
 
 /// Turns a left click on the ground into a pathfound move order for the stalker,
@@ -447,7 +451,18 @@ fn route(
         Some(car) => colliders.get(car).is_ok_and(|(.., pass)| pass),
         None => in_zone(from),
     };
-    let found = routing.keep_out.iter().map(|(keep, pose)| (&keep.0, pose));
+    let walking = routing
+        .expedition
+        .as_ref()
+        .is_some_and(|state| *state.get() == Expedition::UnderWay);
+    // Found anomalies steer only those they can hurt: the car and the
+    // carrier keep their crews safe (`zone::anomalies`).
+    let exposed = vehicle.is_none() || hover;
+    let found = routing
+        .keep_out
+        .iter()
+        .filter(|_| exposed && !walking)
+        .map(|(keep, pose)| (&keep.0, pose));
     let obstacles: Vec<_> = colliders
         .iter()
         .filter(|&(entity, _, _, weight, boom, _)| {
@@ -561,6 +576,7 @@ pub(crate) fn cast_to_ground(terrain: &Terrain, ray: Ray3d) -> Option<Vec3> {
 mod tests {
     use super::*;
     use crate::world::{CutScan, crater_ramp, cut_scan, push_out, quarry_ramp};
+    use crate::zone::RAMP_GRINDER_RADIUS;
 
     #[test]
     fn the_carrier_is_routed_around_a_gap_the_car_takes() {
@@ -595,6 +611,114 @@ mod tests {
         };
         assert!(widest(car) < 2.0, "the car takes the gap");
         assert!(widest(carrier) > 15.0, "the carrier goes round the wall");
+    }
+
+    #[test]
+    fn a_foot_order_walks_through_a_found_bald_during_the_walk() {
+        use crate::world::{Pillar, chapter_four_track};
+        use bevy::ecs::system::SystemState;
+        // A found bald's keep-out ring, 7 m across.
+        const RING: [Pillar; 1] = [Pillar {
+            x: 0.0,
+            z: 0.0,
+            radius: 3.5,
+            bottom: -2.0,
+            top: 4.0,
+        }];
+        let terrain = Terrain::new();
+        let track = chapter_four_track();
+        let (a, b) = (track[7], track[8]);
+        let across = (b - a).normalize();
+        let bald = a.lerp(b, 0.5);
+        let (from, to) = (bald - across * 20.0, bald + across * 20.0);
+        let widest = |state: Expedition| {
+            let mut world = World::new();
+            world.insert_resource(State::new(state));
+            let y = terrain.height_at(bald.x, bald.y);
+            world.spawn((
+                KeepOut(Collider(&RING)),
+                GlobalTransform::from_xyz(bald.x, y, bald.y),
+            ));
+            let mut routing = SystemState::<Routing>::new(&mut world);
+            let routing = routing.get(&world).expect("valid queries");
+            let path = route(&terrain, &routing, None, from, to).expect("a way");
+            path.iter()
+                .map(|p| (*p - from).perp_dot(across).abs())
+                .fold(0.0, f32::max)
+        };
+        assert!(widest(Expedition::Off) > 3.5, "round the found bald");
+        assert!(
+            widest(Expedition::UnderWay) < 1.0,
+            "straight through on the walk"
+        );
+    }
+
+    #[test]
+    // Chapter 4's hazards leave the walk open on foot: every row stands as a
+    // solid ring 0.5 m past its reach, and the stalker still gets along the
+    // whole track in 100 m stretches, then from the quarry's junction down to
+    // the crater's floor past the crater's solids and its seal. The ramp
+    // grinder is left out: Red walks that lap only after Arthur has spent it.
+    fn the_walk_is_passable() {
+        use crate::world::{Pillar, chapter_four_track};
+        use crate::zone::chapter_four::{ROWS, ramp_grinder};
+        use crate::zone::crater_seal::SEAL;
+        use bevy::ecs::system::SystemState;
+        let terrain = Terrain::new();
+        let mut world = World::new();
+        world.spawn_batch(crater_solids(&terrain, &CutScan::ALL));
+        for row in ROWS
+            .iter()
+            .chain(SEAL)
+            .filter(|row| row.at != ramp_grinder())
+        {
+            let ring: &'static [Pillar] = Box::leak(Box::new([Pillar {
+                x: 0.0,
+                z: 0.0,
+                radius: row.reach() + 0.5,
+                bottom: -10.0,
+                top: 10.0,
+            }]));
+            let y = terrain.height_at(row.at.x, row.at.y);
+            world.spawn((
+                Collider(ring),
+                GlobalTransform::from_xyz(row.at.x, y, row.at.y),
+            ));
+        }
+        let mut state = SystemState::<Routing>::new(&mut world);
+        let routing = state.get(&world).expect("valid queries");
+        let walk = |from: Vec2, to: Vec2| {
+            let path = route(&terrain, &routing, None, from, to)
+                .unwrap_or_else(|| panic!("no way on foot from {from} to {to}"));
+            assert_eq!(path.last(), Some(&to), "from {from}");
+        };
+        let track = chapter_four_track();
+        let mut stops = vec![track[0]];
+        for pair in track.windows(2) {
+            let steps = (pair[0].distance(pair[1]) / 100.0).ceil();
+            stops.extend((1..=steps as usize).map(|i| pair[0].lerp(pair[1], i as f32 / steps)));
+        }
+        // A stop on a hazard moves on along the track until it is clear.
+        let clear = |at: Vec2, ahead: Vec2| {
+            let toward = (ahead - at).normalize_or_zero();
+            (0..40)
+                .map(|step| at + toward * step as f32)
+                .find(|&at| {
+                    ROWS.iter()
+                        .all(|row| row.at.distance(at) > row.reach() + 2.0)
+                })
+                .expect("clear ground near every stop")
+        };
+        let stops: Vec<_> = stops
+            .windows(2)
+            .map(|pair| clear(pair[0], pair[1]))
+            .chain(stops.last().copied())
+            .collect();
+        for pair in stops.windows(2) {
+            walk(pair[0], pair[1]);
+        }
+        let floor = crater_ramp().last().copied().expect("a road");
+        walk(quarry_ramp()[0], floor);
     }
 
     /// Where a mover of `body` walking `path` from `from` first runs into
@@ -647,6 +771,96 @@ mod tests {
         steepest
     }
 
+    /// The crater's solids: the stone of the cut scans streamed in and the
+    /// excavator.
+    fn crater_solids(terrain: &Terrain, scans: &[CutScan]) -> Vec<(Collider, GlobalTransform)> {
+        use crate::zone::chapter_four::{EXCAVATOR_SHAPE, excavator_pose};
+        scans
+            .iter()
+            .map(|&scan| {
+                let (pose, _) = cut_scan(scan);
+                (Collider(scan.pillars()), GlobalTransform::from(pose))
+            })
+            .chain([(
+                Collider(EXCAVATOR_SHAPE),
+                GlobalTransform::from(excavator_pose(terrain)),
+            )])
+            .collect()
+    }
+
+    /// Every place a walker on foot (no steeper than 45 degrees) reaches
+    /// the Golden Sphere's pool from, round the crater 160 m out, with the
+    /// crater's solids and every sealing hazard (as a ring past its reach)
+    /// in the way; with `grinder` also the ramp grinder's. Each as its start
+    /// and its path.
+    fn ways_to_the_sphere(grinder: bool) -> Vec<(Vec2, Vec<Vec2>)> {
+        use crate::world::{Pillar, golden_sphere_spot};
+        use crate::zone::chapter_four::ramp_grinder;
+        use crate::zone::crater_seal::SEAL;
+        let terrain = Terrain::new();
+        let mut solids = crater_solids(&terrain, &CutScan::ALL);
+        let ring = |at: Vec2, radius: f32| {
+            let ring: &'static [Pillar] = Box::leak(Box::new([Pillar {
+                x: 0.0,
+                z: 0.0,
+                radius,
+                bottom: -10.0,
+                top: 10.0,
+            }]));
+            let y = terrain.height_at(at.x, at.y);
+            (Collider(ring), GlobalTransform::from_xyz(at.x, y, at.y))
+        };
+        solids.extend(SEAL.iter().map(|row| ring(row.at, row.reach() + 0.5)));
+        if grinder {
+            solids.extend([ring(ramp_grinder(), RAMP_GRINDER_RADIUS + 0.5)]);
+        }
+        let pool = golden_sphere_spot();
+        (0..24)
+            .filter_map(|i| {
+                let from = pool + Vec2::from_angle(i as f32 * 15f32.to_radians()) * 160.0;
+                let solids = solids.iter().map(|(collider, pose)| (collider, pose));
+                find_path(&terrain, solids, from, pool, ON_FOOT, Reach::Goal)
+                    .map(|path| (from, path))
+            })
+            .collect()
+    }
+
+    /// How near `path` from `from` comes to `at`, in 1 m steps.
+    fn nearest_pass(from: Vec2, path: &[Vec2], at: Vec2) -> f32 {
+        let mut nearest = from.distance(at);
+        let mut previous = from;
+        for &point in path {
+            let steps = previous.distance(point).ceil().max(1.0);
+            for i in 0..=steps as usize {
+                nearest = nearest.min(previous.lerp(point, i as f32 / steps).distance(at));
+            }
+            previous = point;
+        }
+        nearest
+    }
+
+    #[test]
+    // The crater is sealed on foot but for the ramp: every walk to the
+    // Sphere from round the crater passes through the ramp grinder's reach,
+    // and with it in the way too, none gets within 15 m of the pool.
+    fn the_sphere_is_reached_only_past_the_ramp_grinder() {
+        use crate::world::golden_sphere_spot;
+        use crate::zone::chapter_four::ramp_grinder;
+        let ways = ways_to_the_sphere(false);
+        assert!(!ways.is_empty(), "the ramp is open");
+        for (from, path) in &ways {
+            let pass = nearest_pass(*from, path, ramp_grinder());
+            assert!(
+                pass <= RAMP_GRINDER_RADIUS,
+                "from {from} the walk passes the grinder {pass} m off: {path:?}"
+            );
+        }
+        for (from, path) in ways_to_the_sphere(true) {
+            let nearest = nearest_pass(from, &path, golden_sphere_spot());
+            assert!(nearest > 15.0, "from {from} past the grinder: {path:?}");
+        }
+    }
+
     #[test]
     // Click orders for the stalker, the car and the carrier, through the
     // game's own `route`, to the crater's floor: with both cut scans streamed
@@ -656,7 +870,11 @@ mod tests {
     // planned again from there, as `replan_order` does). Each route keeps
     // clear of the scans' stone at the height each leg is walked on, and to
     // ground no steeper than its mover climbs: down the crater's spiral road,
-    // not its walls (up to a 1.64 grade).
+    // not its walls (up to a 1.64 grade). Once the ramp grinder and the
+    // seal's bald are known, a foot order no longer walks down (the grinder's
+    // keep-out spans the only way; what is left is a scramble down the
+    // walls), while the car and the carrier, whose crews they spare, still
+    // drive through.
     fn click_orders_reach_the_crater_floor() {
         use bevy::ecs::system::SystemState;
         let terrain = Terrain::new();
@@ -664,10 +882,7 @@ mod tests {
             let mut world = World::new();
             let car = world.spawn_empty().id();
             let carrier = world.spawn(Carrier::new()).id();
-            for &scan in scans {
-                let (pose, _) = cut_scan(scan);
-                world.spawn((Collider(scan.pillars()), GlobalTransform::from(pose)));
-            }
+            world.spawn_batch(crater_solids(&terrain, scans));
             (world, car, carrier)
         };
         let (mut streamed, car, carrier) = world_of(&CutScan::ALL);
@@ -744,6 +959,44 @@ mod tests {
             None
         );
         keeps_to_its_grade("stalker", path[0], &path[1..], ON_FOOT);
+        // Until the bald is known, the easy way off the road crosses it.
+        let (mut known, car, carrier) = world_of(&CutScan::ALL);
+        let grinder = crate::zone::chapter_four::ramp_grinder();
+        let seal = crate::zone::crater_seal::SEAL.iter();
+        for (at, radius) in seal
+            .map(|row| (row.at, row.reach()))
+            .chain([(grinder, RAMP_GRINDER_RADIUS)])
+        {
+            let span: &'static [crate::world::Pillar] =
+                Box::leak(Box::new([crate::world::Pillar {
+                    x: 0.0,
+                    z: 0.0,
+                    radius,
+                    bottom: -2.0,
+                    top: 30.0,
+                }]));
+            let y = terrain.mesh_height_at(at);
+            known.spawn((
+                KeepOut(Collider(span)),
+                GlobalTransform::from_xyz(at.x, y, at.y),
+            ));
+        }
+        let mut state = SystemState::<Routing>::new(&mut known);
+        let routing = state.get(&known).expect("valid queries");
+        for from in [crater[1], junction] {
+            if let Some(path) = route(&terrain, &routing, None, from, floor) {
+                let (grade, at) = steepest_grade(&terrain, STANDING, from, &path);
+                assert!(
+                    grade > ON_FOOT.max_grade,
+                    "a foot order from {from} walks past the known grinder (a {grade} grade at {at})"
+                );
+            }
+            for vehicle in [car, carrier] {
+                let driven = route(&terrain, &routing, Some(vehicle), from, floor);
+                let end = driven.as_ref().and_then(|path| path.last());
+                assert_eq!(end, Some(&floor), "a vehicle from {from} stops short");
+            }
+        }
     }
 
     #[test]

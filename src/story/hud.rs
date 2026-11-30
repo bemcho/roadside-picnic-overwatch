@@ -1,18 +1,28 @@
-//! Chapter 1's lines on the HUD, top centre under the stats: the chapter's
-//! title, what to do now and, for a while after each stage begins, what Red
-//! says. While a cut scene plays the panel steps aside for its letterbox;
-//! once the galosh is home (the epilogue is a cut scene) it goes.
+//! The story's lines on the HUD, top centre under the stats: the title of
+//! the chapter under way (Chapter 1 until it is done, then Chapter 4 until
+//! its walk is), what to do now and, for a while after each stage begins,
+//! what Red says. On the walk, Red's line gives way to "Down! (X)" while
+//! Arthur bolts, and to "on foot" when a vehicle is asked for. While a cut
+//! scene plays the panel steps aside for its letterbox; with both chapters
+//! done it goes.
 
 use bevy::prelude::*;
 
+use super::expedition::{Arthur, Leg, Walk};
 use super::{Chapter, Stage};
+use crate::states::Expedition;
 use crate::ui::text;
 
 /// How long Red's line stays up.
 const LINE_SECONDS: f32 = 9.0;
+/// How long "The walk is on foot." stays up after E or H.
+const ON_FOOT_SECONDS: f32 = 3.0;
 
 #[derive(Component)]
 pub(super) struct StoryHud;
+
+#[derive(Component)]
+pub(super) struct Title;
 
 #[derive(Component)]
 pub(super) struct Objective;
@@ -53,39 +63,109 @@ pub(super) fn spawn_story_hud(mut commands: Commands) {
             Pickable::IGNORE,
         ))
         .with_children(|panel| {
-            panel.spawn(line(
-                text::CHAPTER_ONE_TITLE,
-                16.0,
-                Color::srgb(0.75, 0.75, 0.7),
+            panel.spawn((
+                Title,
+                line(text::CHAPTER_ONE_TITLE, 16.0, Color::srgb(0.75, 0.75, 0.7)),
             ));
             panel.spawn((Objective, line("", 19.0, Color::srgb(0.97, 0.9, 0.66))));
             panel.spawn((RedSays, line("", 17.0, Color::srgb(0.85, 0.88, 0.95))));
         });
 }
 
-/// What the panel shows `seconds` into a stage: the objective and Red's
-/// line; nothing once the chapter is done.
-fn panel_text(stage: Stage, seconds: f32) -> Option<(&'static str, &'static str)> {
-    if stage == Stage::Done {
-        return None;
-    }
-    let index = stage as usize;
-    let said = if seconds < LINE_SECONDS {
-        text::CHAPTER_ONE_LINES[index]
-    } else {
-        ""
-    };
-    Some((text::CHAPTER_ONE_OBJECTIVES[index], said))
+/// The chapter the panel speaks for, and where it stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Told {
+    One(Stage),
+    Four(Leg),
 }
+
+/// Chapter 1 until it is done, then Chapter 4 until its walk is; `None`
+/// once both are.
+fn told(stage: Stage, leg: Leg) -> Option<Told> {
+    if stage != Stage::Done {
+        Some(Told::One(stage))
+    } else if leg != Leg::Done {
+        Some(Told::Four(leg))
+    } else {
+        None
+    }
+}
+
+/// The panel `seconds` into a stage or leg: the title, the objective and
+/// Red's line.
+fn panel_text(told: Told, seconds: f32) -> (&'static str, &'static str, &'static str) {
+    let (title, objective, said) = match told {
+        Told::One(stage) => (
+            text::CHAPTER_ONE_TITLE,
+            text::CHAPTER_ONE_OBJECTIVES[stage as usize],
+            text::CHAPTER_ONE_LINES[stage as usize],
+        ),
+        Told::Four(leg) => (
+            text::CHAPTER_FOUR_TITLE,
+            text::CHAPTER_FOUR_OBJECTIVES[leg as usize],
+            text::CHAPTER_FOUR_LINES[leg as usize],
+        ),
+    };
+    (
+        title,
+        objective,
+        if seconds < LINE_SECONDS { said } else { "" },
+    )
+}
+
+/// Red's line, or what he has to say now: "Down!" while Arthur bolts, and
+/// that the walk is on foot for a while after a vehicle was asked for
+/// (`asked` seconds ago).
+fn shouted(said: &'static str, bolting: bool, asked: Option<f32>) -> &'static str {
+    if bolting {
+        text::SHOUT_DOWN
+    } else if asked.is_some_and(|ago| ago < ON_FOOT_SECONDS) {
+        text::ON_FOOT
+    } else {
+        said
+    }
+}
+
+/// When E or H was last pressed on the walk, in elapsed seconds: the
+/// vehicles and the rescue helicopter stay out of it.
+pub(super) fn note_ride_asked(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    expedition: Res<State<Expedition>>,
+    mut asked: ResMut<RideAsked>,
+) {
+    let riding = keys.any_just_pressed([KeyCode::KeyE, KeyCode::KeyH]);
+    if riding && *expedition.get() == Expedition::UnderWay {
+        asked.0 = Some(time.elapsed_secs());
+    }
+}
+
+/// When a ride was last asked for on the walk (`note_ride_asked`).
+#[derive(Resource, Default)]
+pub(super) struct RideAsked(Option<f32>);
+
+/// The texts the panel shows.
+type PanelTexts<'w, 's> = (
+    Query<'w, 's, &'static mut Text, (With<Title>, Without<Objective>, Without<RedSays>)>,
+    Query<'w, 's, &'static mut Text, (With<Objective>, Without<Title>, Without<RedSays>)>,
+    Query<'w, 's, &'static mut Text, (With<RedSays>, Without<Title>, Without<Objective>)>,
+);
 
 pub(super) fn update_story_hud(
     time: Res<Time>,
-    chapter: Res<Chapter>,
+    (chapter, walk, asked): (Res<Chapter>, Res<Walk>, Res<RideAsked>),
+    arthurs: Query<&Arthur>,
     mut panels: Query<&mut Visibility, With<StoryHud>>,
-    mut objectives: Query<&mut Text, (With<Objective>, Without<RedSays>)>,
-    mut lines: Query<&mut Text, (With<RedSays>, Without<Objective>)>,
+    (mut titles, mut objectives, mut lines): PanelTexts,
 ) {
-    let shown = panel_text(chapter.stage, time.elapsed_secs() - chapter.since);
+    let now = time.elapsed_secs();
+    let shown = told(chapter.stage, walk.leg).map(|told| {
+        let since = match told {
+            Told::One(_) => chapter.since,
+            Told::Four(_) => walk.since(),
+        };
+        panel_text(told, now - since)
+    });
     for mut panel in &mut panels {
         panel.set_if_neq(if shown.is_some() {
             Visibility::Inherited
@@ -93,17 +173,20 @@ pub(super) fn update_story_hud(
             Visibility::Hidden
         });
     }
-    let Some((objective, said)) = shown else {
+    let Some((title, objective, said)) = shown else {
         return;
     };
-    for mut text in &mut objectives {
-        if text.0 != objective {
-            objective.clone_into(&mut text.0);
-        }
-    }
-    for mut text in &mut lines {
-        if text.0 != said {
-            said.clone_into(&mut text.0);
+    let bolting = arthurs.iter().any(Arthur::panicking);
+    let said = shouted(said, bolting, asked.0.map(|at| now - at));
+    set_texts(&mut titles, title);
+    set_texts(&mut objectives, objective);
+    set_texts(&mut lines, said);
+}
+
+fn set_texts<'a>(texts: impl IntoIterator<Item = Mut<'a, Text>>, shown: &str) {
+    for mut text in texts {
+        if text.0 != shown {
+            shown.clone_into(&mut text.0);
         }
     }
 }
@@ -126,21 +209,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn red_speaks_as_a_stage_begins_and_the_panel_goes_when_done() {
-        let Some((_, said)) = panel_text(Stage::Unmarked, 1.0) else {
-            panic!("shown");
-        };
-        assert!(said.contains("nuts"));
-        assert_eq!(
-            panel_text(Stage::Unmarked, 60.0).map(|(_, said)| said),
-            Some("")
-        );
-        assert!(panel_text(Stage::Done, 0.0).is_none());
+    fn both_chapters_have_a_line_per_stage() {
+        assert_eq!(text::CHAPTER_ONE_OBJECTIVES.len(), Stage::Done as usize + 1);
+        assert_eq!(text::CHAPTER_ONE_LINES.len(), Stage::Done as usize + 1);
+        assert_eq!(text::CHAPTER_FOUR_OBJECTIVES.len(), Leg::Done as usize + 1);
+        assert_eq!(text::CHAPTER_FOUR_LINES.len(), Leg::Done as usize + 1);
     }
 
     #[test]
-    fn every_stage_has_an_objective() {
-        assert_eq!(text::CHAPTER_ONE_OBJECTIVES.len(), Stage::Done as usize + 1);
-        assert_eq!(text::CHAPTER_ONE_LINES.len(), Stage::Done as usize + 1);
+    fn the_panel_tells_whichever_chapter_is_under_way() {
+        assert_eq!(
+            told(Stage::Unmarked, Leg::Waiting),
+            Some(Told::One(Stage::Unmarked))
+        );
+        assert_eq!(told(Stage::Done, Leg::Ridge), Some(Told::Four(Leg::Ridge)));
+        assert_eq!(told(Stage::Done, Leg::Done), None);
+        let (title, objective, said) = panel_text(Told::Four(Leg::Ridge), 1.0);
+        assert_eq!(title, text::CHAPTER_FOUR_TITLE);
+        assert_eq!(
+            objective,
+            text::CHAPTER_FOUR_OBJECTIVES[Leg::Ridge as usize]
+        );
+        assert_eq!(said, text::CHAPTER_FOUR_LINES[Leg::Ridge as usize]);
+        assert_eq!(panel_text(Told::Four(Leg::Ridge), 60.0).2, "");
+    }
+
+    #[test]
+    fn red_speaks_as_a_stage_begins() {
+        let (title, _, said) = panel_text(Told::One(Stage::Unmarked), 1.0);
+        assert_eq!(title, text::CHAPTER_ONE_TITLE);
+        assert!(said.contains("nuts"));
+        assert_eq!(panel_text(Told::One(Stage::Unmarked), 60.0).2, "");
+    }
+
+    #[test]
+    fn red_shouts_down_while_arthur_bolts_and_says_the_walk_is_on_foot() {
+        let line = text::CHAPTER_FOUR_LINES[Leg::Ridge as usize];
+        assert_eq!(shouted(line, true, None), text::SHOUT_DOWN);
+        assert_eq!(shouted(line, false, Some(1.0)), text::ON_FOOT);
+        assert_eq!(shouted(line, false, Some(ON_FOOT_SECONDS + 0.1)), line);
+        assert_eq!(shouted(line, false, None), line);
     }
 }

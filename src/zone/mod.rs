@@ -6,14 +6,18 @@
 //! where Chapter 1 goes. Artifacts are still placeholder geometry.
 
 mod anomalies;
+pub(crate) mod chapter_four;
+pub(crate) mod crater_seal;
 pub(crate) mod garage;
 pub(crate) mod markers;
 mod nuts;
 mod tells;
 
-pub(crate) use anomalies::KeepOut;
+#[cfg(test)]
+pub(crate) use anomalies::RAMP_GRINDER_RADIUS;
 pub(crate) use anomalies::barring_bald;
 pub use anomalies::{Anomaly, AnomalyKind, Discoveries};
+pub(crate) use anomalies::{Cycle, GRINDER_REST, KeepOut, Spared};
 pub(crate) use nuts::{Landing, NutLanded, ThrowNut};
 pub(crate) use tells::{Brushes, Drift};
 
@@ -52,6 +56,7 @@ impl Plugin for ZonePlugin {
                 OnEnter(AppState::InGame),
                 (
                     spawn_zone_objects,
+                    chapter_four::spawn_excavator,
                     anomalies::spawn_anomalies,
                     markers::spawn_markers,
                     nuts::prepare_nuts,
@@ -66,7 +71,9 @@ impl Plugin for ZonePlugin {
                     tells::pull_stakes,
                     tells::dress_anomalies,
                     anomalies::cycle_anomalies,
+                    anomalies::send_shimmers,
                     tells::drift_shimmers,
+                    anomalies::wake_sleepers,
                     anomalies::trigger_anomalies,
                     anomalies::heal_on_respawn,
                     anomalies::stop_hearts,
@@ -147,6 +154,38 @@ fn despawn_zone_objects(mut commands: Commands, roots: Query<Entity, With<ZoneRo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    // Entering the Zone lays every anomaly and the marked road under one
+    // root; a second root (the excavator once was one) left both unlaid.
+    fn entering_the_zone_lays_every_anomaly_under_one_root() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .insert_resource(Terrain::new())
+            .add_systems(
+                Update,
+                (
+                    spawn_zone_objects,
+                    chapter_four::spawn_excavator,
+                    anomalies::spawn_anomalies,
+                    markers::spawn_markers,
+                )
+                    .chain(),
+            );
+        app.update();
+        let world = app.world_mut();
+        let laid = world.query::<&Anomaly>().iter(world).count();
+        let roots = world
+            .query_filtered::<(), With<ZoneRoot>>()
+            .iter(world)
+            .count();
+        let expected = anomalies::placements(world.resource::<Terrain>()).len();
+        assert_eq!(roots, 1, "one root for the Zone's objects");
+        assert_eq!(laid, expected, "every placement laid");
+    }
 
     #[test]
     fn zone_run_starts_empty() {

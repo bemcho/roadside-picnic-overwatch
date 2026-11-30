@@ -69,6 +69,8 @@ pub enum Place {
     Kirill,
     /// Tender, the lab assistant along for the ride.
     Tender,
+    /// Arthur Burbridge, Red's companion on the last walk.
+    Arthur,
     /// A pole of the Institute's marked road into the Zone.
     Marker,
 }

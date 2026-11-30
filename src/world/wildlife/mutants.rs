@@ -2,7 +2,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 
-use crate::player::{Died, Player, vehicle::Driving};
+use crate::player::{Died, Player, Who, vehicle::Driving};
 use crate::world::{
     Body, Collider,
     cordon::{PERIMETER_GATE, PERIMETER_X, in_zone, inside_yard, near_wall_or_checkpoint},
@@ -460,7 +460,7 @@ pub(in crate::world) fn move_mutants(
         }
     }
     if caught {
-        deaths.write(Died);
+        deaths.write(Died(Who::Stalker));
     }
 }
 

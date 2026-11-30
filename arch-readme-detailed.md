@@ -167,6 +167,7 @@ stateDiagram-v2
 | `SplashPhase {Loading, Ready, Failed}`, a sub-state of `Loading` | `states.rs:21` | `finish_loading` (`ui/splash.rs:217`) |
 | `InGamePhase {Running, Paused, Dead}`, a sub-state of `InGame` | `states.rs:34` | `toggle_pause` (`states.rs`; Esc does nothing while `Dead`), `die` and `mourn` (`ui/death.rs`) |
 | `CutScene {Off, Playing}`, a sub-state of `InGame` | `states.rs` | `cutscene::play` (from `cue_cutscene`, `story/mod.rs`); `roll_cutscene` (reel over or skipped) and `cut_on_respawn` set it back (`story/cutscene.rs`) |
+| `Expedition {Off, UnderWay}`, a sub-state of `InGame` | `states.rs` | `enter_leg` (`UnderWay` on the briefing, `Off` on `Leg::Done`) and `end_on_restore` (any `SaveRestored` or `Respawn`) (`story/expedition/mod.rs`); section 10.3a |
 
 **Why sub-states.** Pausing is an overlay: "world, player, and HUD stay spawned
 while paused, so this is a sub-state rather than a top-level one"
@@ -585,8 +586,10 @@ sequenceDiagram
   `migrate` (the old single `progress.txt` becomes the autosave).
 - **Format** (`save/progress.rs`): header `roadside-picnic progress 2`, then
   `saved <unix seconds>`, `hours`, `stalker x y z`, `car x y z yaw`, optional
-  `carrier x z yaw`, `found`, `chapter1 done` and `finished`, and `surveyed`
-  as a 0/1 string. A v1 file (no `saved`, no `finished`) still reads. A wrong
+  `carrier x z yaw`, `found`, `chapter1 done`, `chapter4 done` and `finished`,
+  and `surveyed` as a 0/1 string. A v1 file (no `saved`, no `finished`) still
+  reads, as does a v2 one from before Chapter 4 (no `chapter4 done`, so not
+  done); a chapter that stands done is inserted into `finished` on reading. A wrong
   header, a non-finite number or a parse error makes the slot "Damaged save",
   listed but not loadable.
 - **Why a load is a respawn**: "every `Respawn` reader (most run only in
@@ -613,8 +616,17 @@ sequenceDiagram
 - **What the save does not record** settles on `SaveRestored`, written by
   `restore_progress`: `run_rescue` drops the helicopter's whole errand and
   flies home (`call_off`), and `berth_on_restore` (`story/mod.rs`) berths
-  the chapter's galosh when the restored chapter is not done. A save with no
-  carrier parks a taken one in its bay (`Carrier::park`).
+  the chapter's galosh when the restored chapter is not done, and
+  `end_on_restore` and `keep_arthur` (`story/expedition/`) end a walk under way
+  and put Arthur at the door. A save with no carrier parks a taken one in its
+  bay (`Carrier::park`).
+- **Why a save made on Chapter 4's walk is the walk's start**
+  (`save::on_the_walk`): the walk is lost if the game stops, and a death loads
+  the newest save, so a save made under way must not be a half-walked state.
+  It is written with Red at the Borscht's door, `chapter_four` false and the
+  clock's hour kept; `restore_progress` sets `Walk::starting()` or
+  `Walk::finished()` from the flag, never a leg. `chapter_start(4)` is the same
+  place at 22:30 for a replay from the load list (section 10.3a).
 - **Why a stalker saved at the wheel comes back on foot** (`Seat::beside`):
   "the stalker comes back standing beside what they drove".
 - **Why write-then-rename**: "a crash never leaves half a file". There is no
@@ -2056,13 +2068,17 @@ flowchart LR
     MT["mark_trespassers: Trespasser on whoever crosses, cleared on Respawn or leaving via the hole"] --> AT["aim_turrets: sweep +-60 deg, swept-arc touches, 450 m"]
     AT --> FT["fire_turrets: spin 1 s, within 3 deg, 0.6 s bursts, 0.35 s pause"]
     FT --> HIT{"hit after 0.3 s creature or 0.5 s stalker, plus flight"}
-    HIT -- "stalker" --> RS["Died"]
+    HIT -- "stalker or Arthur" --> RS["Died(who)"]
     HIT -- "creature" --> DW["Downed: 0.6 s fall, 8 s down, 2.5 s fade, reborn at 45 s"]
     FT --> GS["GunSound"]
     FT --> TR["tracers from a pool of 64"]
 ```
 
 - 12 guns stand on the Perimeter wall (`OnWall`, hidden with their chunk).
+- A `Target` carries `who: Option<Who>`: `Some` for the stalker and for Arthur
+  (`companion_target`, any `Mortal` on foot in the Zone, lower when crawling or
+  prone), `None` for a creature, which a hit only `Downed`s. A hit on someone
+  writes `Died(who)` after `STALKER_HITS` 0.5 s of fire.
 - `touches` tests the whole arc the beam swept this frame, so a fast sweep can't
   skip over a target between frames.
 - In the ground fog (`ground_fog::in_ground_fog`, from the fog tendency and the
@@ -2263,8 +2279,10 @@ the stalker (`locator.rs:1-4, 32-34`). It pulses once the stalker stands still.
 
 `ZonePlugin` (`zone/mod.rs`) spawns, on entry under a `ZoneRoot`, the
 placeholder collectible spheres, every anomaly in `anomalies::placements` (a
-fixed table: nine on open ground, the Garage's three, and the bald past the
-27th marker) and the marked road's 27 poles (`markers.rs`). It then runs one
+fixed table: nine on open ground, the Garage's three, the bald past the
+27th marker, then Chapter 4's 27 `ROWS` and the crater seal's bald, section
+10.3a), the derelict excavator (`chapter_four::spawn_excavator`) and the marked
+road's 27 poles (`markers.rs`). It then runs one
 chain in `Running`:
 
 ```mermaid
@@ -2279,11 +2297,11 @@ flowchart LR
 
 Why it is built this way:
 
-- **One pure rule.** What an anomaly does is `effect(kind, Phase, Victim)`
-  returning `None`, `Kill`, `Touch` or `Scorch`, so each kind's behaviour is a
-  unit test with no world (`anomalies.rs` tests). The systems only gather the
-  victim (the stalker on foot; aboard the galosh, the galosh, not living) and
-  act on the result.
+- **One pure rule.** What an anomaly does is `effect(kind, radius, Phase,
+  Victim)` returning `None`, `Kill`, `Touch` or `Scorch`, so each kind's
+  behaviour is a unit test with no world (`anomalies.rs` tests). The systems only
+  gather the victims (the stalker on foot; aboard the galosh, the galosh, not
+  living; Arthur, a `Mortal` companion) and act on the result.
 - **Found is a component.** A nut's reaction, a death or an obvious kind
   (grinder, fluff, ghost, shadow, heat) inserts `Found`; `record_found` reacts
   to `Added<Found>` once: tooltip, a `KeepOut` for kinds that kill where they
@@ -2373,6 +2391,206 @@ it and failed validation. `light_the_sky`, `update_ground_fog` and
 The collectible spheres are not the hangar showcase (section 6.8): don't
 conflate them. `ZoneRun.artifacts_collected` is still never incremented.
 
+### 10.3a Chapter 4: the last walk
+
+`ExpeditionPlugin` (`story/expedition/`, added by `StoryPlugin`) plays the
+novel's last expedition beside Chapter 1, not through it. Its hazards are
+anomalies, so they live in `zone/` (`chapter_four.rs`, `crater_seal.rs`); the
+story module reads them as data and the zone never imports a `Leg` (`Row`
+carries no leg: a leg is a range of route metres).
+
+```mermaid
+flowchart TD
+    subgraph LEGS["Legs: advance_walk gathers WalkFacts, next_leg decides, enter_leg acts once"]
+        W["Waiting<br/>Chapter 1 done, Arthur 1.5 m past the Borscht's door"] -->|"Red within 3 m of the door"| ST["Staging, 23:00<br/>briefing, Expedition::UnderWay"]
+        ST -->|"scene over, 1 s in"| BR["Breach, 23:30"]
+        BR -->|"past 586 m"| SU["Suburbs, 01:00"]
+        SU -->|"past 1250 m"| EM["Embankment, 03:30"]
+        EM -->|"past 1500 m"| MA["Marsh, 04:30<br/>dawn card"]
+        MA -->|"past 1770 m"| RI["Ridge, 08:00<br/>two panic beats"]
+        RI -->|"past 2371 m"| RM["Rim, 11:00<br/>Red within 25 m of the ramp grinder: sacrifice"]
+        RM -->|"scene over and Arthur gone"| SP["Sphere<br/>clock released"]
+        SP -->|"within 6 m of the pool"| DN["Done<br/>last words, Finished gains 4,<br/>Expedition::Off, then Respawn at 08:00"]
+    end
+    subgraph FOLLOW["Each Running frame: Arthur follows Red"]
+        direction LR
+        OA["order_arthur<br/>X: Down 4 s, Z: Wait,<br/>Red within 2 m of a waiting Arthur: cut"] --> TR[("Trail<br/>Red's xz and gait<br/>every 0.5 m")]
+        RT["record_trail"] --> TR
+        TR --> MV["move_arthur<br/>a bolt, else the order, else take_step:<br/>keep 10 m of trail, at most 4 m/s"]
+        SA["startle_arthur<br/>a beat's spot on the Ridge"] --> MV
+    end
+    subgraph LOSS["A death on the walk"]
+        direction LR
+        D(["Died(Who)"]) --> DIE["die: Fallen,<br/>InGamePhase::Dead"] --> MO["mourn at 4.5 s<br/>walk_retry"]
+        MO -->|"UnderWay and a newest save"| LS(["LoadSave(retry(newest, found, explored))"])
+        MO -->|"otherwise"| RS(["Respawn"])
+        LS --> AL["apply_load: Respawn, SavedProgress"] --> RP["restore_progress:<br/>Walk starting or finished, clock, Red at the door"] --> SR(["SaveRestored"])
+        AL --> RS
+        RS --> EO["end_on_restore: Expedition::Off, trail cut;<br/>a bare Respawn: Walk starting"]
+        RS --> KA["keep_arthur: a fresh Arthur at the door"]
+        SR --> EO
+        SR --> KA
+    end
+    RI -.->|"an unheeded bolt, a sleeper, a linked bolt, the guns"| D
+    EO -.->|"the walk starts over"| W
+```
+
+**Why a sub-state beside Chapter 1, and why a state.** The design weighed
+generalising `Chapter` into one machine over both chapters' stages against a
+second machine and took the second: Chapter 1's stage logic, its 12-entry text
+arrays and its save flag are tested and stay untouched, and the HUD, the clock
+hold and the cut-scene player are reused through small generalisations
+(`hud::told`, `hold_clock`'s `Expedition` check, `WalkScene`). `Expedition`
+(`Off`/`UnderWay`, `states.rs`) is a state because plugins that know nothing of
+the story read it: the death splash, the save and the danger autosave, click
+orders, and the vehicle and rescue keys (the comment on the enum says so, "other
+plugins read it instead of the story"); a `bool` on `Walk` would make each of
+them import `story::expedition`, and the project never models state with a
+boolean resource. It begins in `enter_leg(Staging)` and ends in
+`enter_leg(Done)` or `end_on_restore`, never by a timer. (Commits `14dc45b`,
+`7b1f6fa`.)
+
+**One chain, in this order** (`ExpeditionPlugin::build`, `.chain()` in
+`Running`): `end_on_restore` first, so a load or a respawn clears `UnderWay`
+and cuts the trail before the walk reads anything (a load puts Red at the door,
+so the walk re-enters `Staging` within a frame and `record_trail`, which cuts
+only off the walk, would otherwise keep the fatal try's points for the new
+Arthur to walk to; a respawn with no save to load also sets `Walk::starting()`); `advance_walk` (the pure `next_leg` over `WalkFacts`: Red's
+position, Arthur's if he is there, whether Chapter 1 is done, whether the leg's
+scene is over); `enter_leg` (once per leg, keyed by `Walk::entered`, so a
+restored save never replays a scene: `Walk::finished()` sets `entered`);
+`keep_arthur`; `order_arthur`; `record_trail`; `startle_arthur`; `move_arthur`
+(after `record_trail`, so he sees Red's newest point); `cue_leg_scene` (reads
+`LegBegan`, written by `enter_leg` the same frame) and `cue_sacrifice`.
+`animate_arthur` and `draw_trail` run in any `InGame` phase, so a pause keeps
+his pose and the trail its line; `pose_arthur` writes his local transforms in
+`PostUpdate` before `Propagate`, as every rendered child does.
+
+**Legs are gates on route metres.** `route_metres` projects Red onto the track's
+segments and takes the nearest within `OFF_TRACK` 40 m; `GATES` lists the metres
+a leg opens at (586, 1250, 1500, 1770, 2371). It projects onto segments, not
+onto the nearest waypoint, because the track's waypoints lie 15 to 60 m apart,
+too coarse for a gate (`each_leg_opens_past_its_route_metres`, which also checks
+that Red well off the track opens nothing). The Rim opens at 2371 m, not 2391 m:
+the track ends there, and a gate at its last point could never fire.
+`scene_over` is `CutScene::Off` and more than `SCENE_START` 1 s into the leg,
+because a scene cued on entering starts a frame later. Rim to Sphere needs
+`scene_over` and Arthur gone: the first version needed only the scene and
+advanced 1 s after Red reached the rim, before the proximity-cued sacrifice
+could play (commit `493cbf5`). `hour(leg)` sets the clock by `skip_to` and
+`enter_leg` holds it, so the night wears on between legs and stands still within
+one; Chapter 1's `hold_clock` stands aside while `UnderWay`, since it released
+the clock every frame and undid each leg's hold.
+
+**Arthur follows a recorded trail, not a path.** `record_trail` appends Red's xz
+and gait every `STEP` 0.5 m while `Walk::under_way` (and clears it otherwise).
+`Trail::take_step` moves Arthur along the queue by at most `pace(gait) * dt` and
+only while `distance to the first point + length` exceeds `FOLLOW_GAP` 10 m,
+spending the points he passes; the gait is the one Red had at that point
+(`follow_gait`), his speed Red's for it capped at `CATCH_UP` 4 m/s, so a running
+Red (4.5) draws away and Arthur never catches up by cheating. No pathfinding is
+the point: the trail is ground Red's body stood on, so a line safe for Red is
+safe for Arthur with no search of his own, and the player sees exactly what he
+will walk (`draw_trail`, a gizmo line rebuilt only when the trail gains or
+spends a point). `move_arthur` grounds him on `mesh_height_at` or the top of
+whatever solid Red climbed (`support_height`). `Order::Wait` and `Trail::cut`
+are the recovery for a hazard that woke or drifted onto the old trail:
+`order_arthur` cuts the trail while he waits and Red is within `CUT_REACH` 2 m,
+and the next recorded point starts it again from where he stands.
+(`a_cut_trail_starts_again_from_him`, `arthur_walks_red_s_trail_in_the_world`,
+commit `5dfd21b`.)
+
+**The panic beats are certain death unless heeded.** At each of `PANIC_BEATS`
+(two, on the Ridge; spots on the track, marks 1.5 m inside a hazard) Arthur
+bolts at `PANIC_SPEED` 4.5 m/s. `Panic { toward, heed_until }` lets an X within
+`HEED_SECONDS` 1.5 s clear it (a run of 6.75 m); past that he no longer hears
+it, runs to his mark and stands frozen there. A frozen Arthur has no recovery: a
+run that ended with him walking back could outlive a 2.5 s scorch or a strike's
+cycle, and the design's "dies without a Down in the first 1.5 s" needs a sure
+death. The beats are laid so the hazard begins 6.75 to 7.25 m along the run,
+just past a heeded stop
+(`each_panic_beat_meets_its_hazard_just_past_a_heeded_stop`, commit `39096d2`).
+`PANIC_BEATS` is data in `zone/chapter_four.rs` that Arthur consumes, so the
+zone does not depend on the story.
+
+**Anomalies judge every mortal body.** `trigger_anomalies` builds `Body`s from
+the stalker and from `Companions` (`Mortal`, `Stride`, `Transform`, without
+`Spared`) and runs the pure `effect` rule on each (it gained the anomaly's own
+`radius`: `effect(kind, radius, phase, victim)`, and no other change);
+`Died(body.who)` is the first death of the frame only. Per-victim state moved
+off the anomaly onto the body (`Scorched` and `HeartFailure` are components of
+the body). The deliberate differences between Red and Arthur are three data-only
+behaviours, none of them in `effect`: a `Sleep` component that the phase reads
+as `dormant` (so `wake` holds at `Crossing` while a living body is inside and
+arms 2 s after the last is out, and Red crosses safely however slowly; a
+respawn puts every sleeper back to `Dormant`), a `Link` that turns the victim's offset into `segment_offset` along the
+lightning pair, and a `Sends` that swaps a resting shimmer's `Drift` for
+`Drift::crossing` once Red passes its trigger (`send_shimmers`; a respawn
+restores it, so a load or a death resets it). A nut's `show` spends a sleeper
+(`wake(.., discharged)`), so nuts still protect. (Commits `628d4bc`, `b36472b`.)
+The guns do the same through `companion_target`: Arthur is a `Target` with `who:
+Some(Who::Arthur)` anywhere in the Zone on foot (commit `532669f`).
+
+**A death on the walk loads the newest save.** `die` stores `Fallen(who)` and
+stops the Zone; the splash names who and, with `Expedition::UnderWay`, says "The
+walk is lost."; at 4.5 s `mourn` asks `walk_retry`. On the walk with a save
+(`NewestSave`, `slots::newest`, a resource so a test can stand one in) and with
+`Discoveries` and `Explored` present it writes `LoadSave(retry(newest, found,
+explored))`, otherwise `Respawn` as ever. `retry` keeps what the fatal try found
+and surveyed (the union of the two `found` lists and survey grids) over the
+save's own state, so the anomaly that killed stays marked (by design a retry
+keeps what the failed walk learned). The load is the ordinary one (section 4:
+`apply_load` writes `Respawn`, `restore_progress` writes `SaveRestored`);
+`restore_progress` sets `Walk::starting()` or `Walk::finished()` from the save's
+`chapter_four`, `end_on_restore` clears `UnderWay` and `keep_arthur` puts Arthur
+back at the door on the same message, so the walk starts over from the briefing.
+A save made while `UnderWay` (any slot, the autosave included) is passed through
+`on_the_walk`: Red at the door, `chapter_four` false, the clock's hour kept, so
+the newest save is never a half-walked state and the minute's autosave cannot
+make one; the danger autosave, whose `under_way` test covers `Expedition`,
+counts no pass or crossing on the walk.
+(`a_death_on_the_walk_loads_the_newest_save_keeping_its_killer`,
+`a_save_mid_walk_puts_red_at_the_borscht_door`, commit `6a994c4`.)
+
+**The sacrifice and the end.** `cue_sacrifice` (Rim, Arthur not `Spared`, Red
+within `SACRIFICE_REACH` 25 m of `ramp_grinder()`) inserts `Spared`, bolts
+Arthur at the grinder and plays the reel: the 25 m ring lies across the only way
+down, so the scene always comes before Red can reach the grinder. The kill is
+the story's, so there is no `Died`: Arthur is `Spared` until the scene ends, and
+`close_walk_scene` (`OnExit(CutScene::Playing)`, so a skip runs it too) despawns
+him and sets the grinder's `calm_until` to `now + GRINDER_REST` (600 s). A
+`WalkScene(Leg)` resource, set when a walk scene starts, tells that close from
+Chapter 1's scenes; a death or load that cuts a playing sacrifice also runs it,
+before the restore puts Arthur back. At `Done` `enter_leg` inserts 4 into
+`Finished` and sets `Expedition::Off`; the last words play; their close writes
+`Respawn` and skips the clock to `MORNING` 8:00. The permanent grinder, awake
+again after its rest, would otherwise trap a walker in the crater, which stays
+reachable by car *(from the design spec, outside the repo; no comment says so)*.
+
+**The seal is found, not drawn.** The crater's slope is gentle in one place
+only, and the walkable-ground test settles it: from 24 starts 160 m round the
+pool, a foot path (`ON_FOOT`, 45 degrees) must pass within `RAMP_GRINDER_RADIUS`
+4.8 m of the ramp grinder (`the_sphere_is_reached_only_past_the_ramp_grinder`,
+`player/orders.rs`). The one leak the excavator and the lap's cliffs leave is
+closed by one hidden bald (`crater_seal::SEAL`); the test fails without it, and
+a scree of rocks was dropped when measurement showed the cliff already sealed
+that side. Found `KeepOut`s steer click orders only for movers an anomaly can
+hurt (`on foot`, the galosh), and not at all while `UnderWay`, so the player
+walks the line themself; the car and the carrier still drive the road, as
+grinders ignore them (`click_orders_reach_the_crater_floor`). (Commit
+`53e8c10`.)
+
+| Constant | Value | Where | Why |
+|---|---|---|---|
+| `STEP`, `FOLLOW_GAP` | 0.5 m, 10 m | `trail.rs` | ten steps behind, a point every half metre |
+| `CATCH_UP` | 4 m/s | `arthur.rs` | no catch-up beyond it, so a running Red (4.5) draws away |
+| `CUT_REACH`, `DOWN_SECONDS` | 2 m, 4 s | `arthur.rs` | the trail restarts only when Red comes back; "Down!" is short |
+| `HEED_SECONDS`, `PANIC_SPEED`, `PANIC_REACH` | 1.5 s, 4.5 m/s, 3 m | `arthur.rs` | 6.75 m of run the player can stop; the beat fires within 3 m of its spot |
+| `AT_DOOR`, `AT_SPHERE`, `OFF_TRACK`, `SCENE_START` | 3 m, 6 m, 40 m, 1 s | `legs.rs`, `mod.rs` | gates and scene timing |
+| `SACRIFICE_REACH`, `MORNING` | 25 m, 8:00 | `mod.rs` | the scene before the grinder; the morning after |
+| `WAKE_DELAY`, `SEND_REACH` | 2 s, 4 m | `anomalies.rs` | the one ten steps behind arrives about then; the shimmer is sent as Red passes |
+| `RAMP_GRINDER_RADIUS`, `GRINDER_REST` | 4.8 m, 600 s | `anomalies.rs` | the grinder spans the 9 m bed; a rest long enough to walk down |
+
 ### 10.4 Messages
 
 "A message is an event, not storage" (`arch-readme.md`). Registered in
@@ -2380,10 +2598,11 @@ production (test-only `add_message` calls left out):
 
 | Message | Declared | Registered by | Writers | Readers |
 |---|---|---|---|---|
-| `Died` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies`, `stop_hearts` (`zone/anomalies.rs`), `fire_turrets` (`turrets/fire.rs:178`), `move_mutants` (`wildlife/mutants.rs:365`) | `die` (`ui/death.rs`): sets `InGamePhase::Dead` |
-| `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends; `apply_load` (`save/mod.rs`), a save loaded in place | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` (`zone/tells.rs`), `cut_on_respawn` (`story/cutscene.rs`) |
-| `SaveRestored` | `save/mod.rs` | `SavePlugin` | `restore_progress` | `run_rescue` (`world/rescue.rs`), `berth_on_restore` (`story/mod.rs`) |
+| `Died(Who)` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies`, `stop_hearts` (`zone/anomalies.rs`; the body's own `Who`), `fire_turrets` (`turrets/fire.rs`; the target's `who`), `move_mutants` (`wildlife/mutants.rs`; `Who::Stalker`) | `die` (`ui/death.rs`): stores `Fallen`, sets `InGamePhase::Dead` |
+| `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends off the walk (or on it with no save); `apply_load` (`save/mod.rs`), a save loaded in place; `close_walk_scene` (`story/expedition/mod.rs`), after the last words | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` and `send_shimmers` (`zone/`), `cut_on_respawn` (`story/cutscene.rs`) |
+| `SaveRestored` | `save/mod.rs` | `SavePlugin` | `restore_progress` | `run_rescue` (`world/rescue.rs`), `berth_on_restore` (`story/mod.rs`), `end_on_restore` and `keep_arthur` (`story/expedition/`) |
 | `StageBegan` | `story/mod.rs` | `StoryPlugin` | `enter_stage`, once per stage change | `cue_cutscene` (`story/mod.rs`), `raise_evening` (`story/borscht.rs`) |
+| `LegBegan` | `story/expedition/mod.rs` | `ExpeditionPlugin` | `enter_leg`, once per leg change | `cue_leg_scene` (plays the leg's scene; the Rim's waits for `cue_sacrifice`) |
 | `ThrowNut` | `zone/nuts.rs` | `ZonePlugin` | `cue_cutscene` (the bald's scene) | `throw_asked_nuts` (`zone/nuts.rs`) |
 | `NutLanded` | `zone/nuts.rs` | `ZonePlugin` and `GameAudioPlugin` | `fly_nuts`, as a nut comes to rest (`Landing::Ground`, `Water`, `Bald`) | `play_nut_sounds` (`audio/nuts.rs`) |
 | `CreatureSound` | `wildlife/sound.rs:18-23` | `GameAudioPlugin` (`audio/mod.rs:41`) | `move_wildlife` (`wildlife/movement.rs:323`), `move_mutants`, via `MotionSound::emit` (`sound.rs:48`) | `play_creature_sounds` (`audio/creatures.rs:129`) |
@@ -2391,17 +2610,21 @@ production (test-only `add_message` calls left out):
 | `TreeBreak` | `tree_fall.rs:46-52` | `WorldPlugin` (`world/mod.rs:131`) | `pick_tree_to_break` (`tree_fall.rs:54`), `knock_down_light_solids` (`crush.rs:73`) | `break_selected_trees` (`tree_fall.rs:104`) |
 | `ProgressSaved` | `save/mod.rs` | `SavePlugin` | `save_progress` | `show_saved_notice` (`ui/mod.rs:466`) |
 | `SaveTo` | `save/mod.rs` | `SavePlugin` | `request_autosave`, the F5 list (`ui/saves.rs`) | `save_progress` |
-| `LoadSave` | `save/mod.rs` | `SavePlugin` | the load list in the Zone (`ui/saves.rs`) | `begin_load` |
+| `LoadSave` | `save/mod.rs` | `SavePlugin` | the load list in the Zone (`ui/saves.rs`); `mourn`, a death on Chapter 4's walk, with the newest save | `begin_load` |
 | `ScanTraffic` | `gpu_scans/streaming.rs` | `GpuScansPlugin` | `admit_scans` (`Loading`, `Left`), `note_resident_scans` (`Landed`) | `trace_frame` (`frame_trace.rs`, only with `--trace-frames`) |
 | `AppExit` (Bevy) | | Bevy | `quit_on_q` (`main.rs:74-76`), GPU recovery (`gpu_scans/recovery.rs:66`) | `request_autosave` (`save/mod.rs`) |
 
 ```mermaid
 flowchart LR
-    TA["trigger_anomalies"] --> MD(["Died"])
+    TA["trigger_anomalies"] --> MD(["Died(Who)"])
     FT["fire_turrets"] --> MD
     MU["move_mutants"] --> MD
     MD --> DS["die, then mourn: InGamePhase::Dead, 4.5 s"]
     DS --> MR(["Respawn"])
+    DS -->|"on Chapter 4's walk"| ML(["LoadSave"])
+    ML --> BL["begin_load, apply_load: Respawn, then restore_progress"]
+    BL --> SV(["SaveRestored"])
+    SV --> EX["end_on_restore, keep_arthur"]
     MR --> RP["respawn_player"]
     MR --> MT["mark_trespassers"]
     WL["move_wildlife"] --> MC(["CreatureSound"])
@@ -2461,13 +2684,15 @@ flowchart TD
         U3["R: turrets chain"]
         U4["R: guards, townsfolk, booms, crawl hole"]
         U5["R: patrol, traffic, carrier"]
-        U6["R: trigger_anomalies, map, HUD stats"]
+        U6["R: wake_sleepers, send_shimmers, trigger_anomalies, map, HUD stats"]
+        U6c["R: Chapter 4 chain: end_on_restore, advance_walk, enter_leg, keep_arthur, orders, trail, move_arthur, scene cues"]
         U6b["R: Golden Sphere chain: pose, pull ferrofluid, reflect, stand-ins (modest) or UHD stream (exceptional)"]
         U7["G: paint_shroud_mask, lift_curtain, restore_progress, HUD fps and position, pause, quit"]
         U8["always: measure_scans, mipmap_filtered_textures, grab_cursor"]
     end
     subgraph POST["PostUpdate"]
         Q1["R: wildlife -> pose -> helicopters, before Propagate"]
+        Q1b["G: pose_arthur, before Propagate"]
         Q2["R: trample -> knock down -> full plants -> artifacts -> trees fall -> crowns -> close trees, before Propagate"]
         Q3["Bevy: transform propagation, visibility, light visibility"]
         Q4["G: cull_shrouded, after visibility"]
@@ -2614,12 +2839,14 @@ so the next change in the area can fix it.
 | **Cut scan** | The Quarry rim and Golden Sphere crater scans, whose stone is discarded above the ramp cut lattice |
 | **Diorama** | A site scan that carries its own ground (`Ground::Relief`), overriding the terrain |
 | **Ears** | The listener and view-focus entity at the camera's focus |
+| **Expedition** | The sub-state (`Off`, `UnderWay`) that other plugins read while Chapter 4's walk is on, instead of the story |
 | **Explored** | The 108 x 108 survey grid of 32 m cells |
 | **Full scan** | A site's, plant's, tree's or artifact's `uhd/` model, streamed near and swapped for its stand-in |
 | **GpuScans** | The resource that admits UHD scans to the GPU within a budget |
 | **GpuTier** | The session's GPU level (`Modest`, `Strong`, `Exceptional`), decided once from the card's size and its ray tracing; forced by `--gpu-tier` |
-| **Leg** | A road segment (`roads.rs`), or a carrier route phase (`carrier.rs`); context tells which |
+| **Leg** | A road segment (`roads.rs`), a carrier route phase (`carrier.rs`) or a stage of Chapter 4's walk (`expedition::Leg`); context tells which |
 | **Mobility** | A mover's radius, deepest water and steepest grade for route planning |
+| **Mortal** | A body the anomalies and the guns may kill (`Mortal(Who)`: the stalker, or Arthur); its gait for them is `Stride` |
 | **Pillar** | An upright collision cylinder in a model's local space |
 | **Probe** | The Golden Sphere's six inactive cameras at its centre (`ProbeFace`), rendering the cube faces its mirrors sample |
 | **Ramp** | `Surface::Ramp`, a pit's haul road at a constant grade |
@@ -2628,6 +2855,7 @@ so the next change in the area can fix it.
 | **Sphere layer** | `SPHERE_LAYER` (1): the render layer only the Golden Sphere is on, seen by the player's camera, not by the probe; its shadow twin is on `SPHERE_SHADOW_LAYER` (2), seen by the Sun alone |
 | **Stand-in** | A site's `low/` model, drawn everywhere the full scan is not; also the capsule or box the Golden Sphere's mirror traces for the stalker or a vehicle on modest GPUs |
 | **Tile** | A 128 m square of terrain, the unit of scenery and collider streaming |
+| **Trail** | Red's recorded ground positions and gaits on Chapter 4's walk, every 0.5 m, that Arthur follows 10 m behind |
 | **The workspace** | `~/Projects/agentic/archive/RoadSide-Picnic`, the asset sources |
 | **The Zone** | Everything on the -X side of the Perimeter (`in_zone`) |
 

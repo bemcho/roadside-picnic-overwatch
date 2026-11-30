@@ -6,7 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 
-use crate::player::{Gait, Locomotion, Player, Respawn, vehicle::Driving};
+use crate::player::{Gait, Locomotion, Mortal, Player, Respawn, Stride, Who, vehicle::Driving};
 
 use super::super::cordon::{CRAWL_HOLE, in_zone};
 use super::super::ground_fog::{fog_tendency, in_ground_fog};
@@ -88,7 +88,9 @@ pub(super) struct Target {
     pub(super) radius: f32,
     pub(super) height: f32,
     pub(super) facing: Quat,
-    pub(super) stalker: bool,
+    /// The stalker or Arthur, whose death a hit is; `None` for a creature,
+    /// which a hit only downs.
+    pub(super) who: Option<Who>,
 }
 
 /// The angle `angle` wrapped into -PI..PI.
@@ -136,7 +138,7 @@ fn creature_target(entity: Entity, pose: &Transform, describe: &Describe) -> Opt
         radius: describe.radius,
         height: describe.height,
         facing: pose.rotation,
-        stalker: false,
+        who: None,
     })
 }
 
@@ -154,7 +156,21 @@ fn stalker_target(
         radius: STALKER_RADIUS,
         height: if prone { PRONE } else { STANDING },
         facing: pose.rotation,
-        stalker: true,
+        who: Some(Who::Stalker),
+    })
+}
+
+/// Another mortal body as a target: anyone on foot in the Zone, since only
+/// the crawl hole lets one in (Arthur, on Chapter 4's walk); lower while
+/// crawling or prone.
+fn companion_target(entity: Entity, pose: &Transform, who: Who, gait: Gait) -> Option<Target> {
+    in_zone(pose.translation.xz()).then_some(Target {
+        entity,
+        feet: pose.translation,
+        radius: STALKER_RADIUS,
+        height: if gait.is_prone() { PRONE } else { STANDING },
+        facing: pose.rotation,
+        who: Some(who),
     })
 }
 
@@ -223,13 +239,17 @@ type Stalkers<'w, 's> = Query<
     (With<Player>, Without<Slung>),
 >;
 
+/// The other mortal bodies: Arthur.
+type Companions<'w, 's> =
+    Query<'w, 's, (Entity, &'static Transform, &'static Mortal, &'static Stride), Without<Player>>;
+
 /// Sweeps each gun's beam, locks onto what it touches and turns locked guns after their target.
 pub(super) fn aim_turrets(
     (time, clock, weather): (Res<Time>, Res<WorldClock>, Res<Weather>),
     terrain: Res<Terrain>,
     mut turrets: Query<&mut Turret>,
     creatures: Creatures,
-    stalkers: Stalkers,
+    (stalkers, companions): (Stalkers, Companions),
     (mut targets, mut touching): (Local<Vec<Target>>, Local<Vec<Target>>),
 ) {
     let dt = time.delta_secs();
@@ -248,6 +268,13 @@ pub(super) fn aim_turrets(
             .iter()
             .filter_map(|(entity, pose, motion, trespassing, driving)| {
                 stalker_target(entity, pose, motion.gait, (trespassing, driving))
+            }),
+    );
+    targets.extend(
+        companions
+            .iter()
+            .filter_map(|(entity, pose, mortal, stride)| {
+                companion_target(entity, pose, mortal.0, stride.0)
             }),
     );
     for mut turret in &mut turrets {
@@ -365,7 +392,7 @@ mod tests {
             radius: STALKER_RADIUS,
             height,
             facing: Quat::IDENTITY,
-            stalker: true,
+            who: Some(Who::Stalker),
         }
     }
 
@@ -462,6 +489,25 @@ mod tests {
         let resumed = Sweep::resume(ZONE_HEADING + 0.3, 250.0);
         assert!((resumed.heading() - (ZONE_HEADING + 0.3)).abs() < 1e-4);
         assert!((resumed.reach() - 250.0).abs() < 1e-2);
+    }
+
+    #[test]
+    fn a_companion_in_the_zone_is_a_target_lower_when_crawling() {
+        let zone = Transform::from_xyz(PERIMETER_X - 50.0, 0.0, 0.0);
+        let id = Entity::PLACEHOLDER;
+        let walking = companion_target(id, &zone, Who::Arthur, Gait::Walk);
+        assert_eq!(
+            walking.map(|t| (t.height, t.who)),
+            Some((STANDING, Some(Who::Arthur)))
+        );
+        let crawling = companion_target(id, &zone, Who::Arthur, Gait::Crawl);
+        assert_eq!(crawling.map(|t| t.height), Some(PRONE));
+    }
+
+    #[test]
+    fn a_companion_in_harmont_is_no_target() {
+        let harmont = Transform::from_xyz(PERIMETER_X + 50.0, 0.0, 0.0);
+        assert!(companion_target(Entity::PLACEHOLDER, &harmont, Who::Arthur, Gait::Walk).is_none());
     }
 
     #[test]
