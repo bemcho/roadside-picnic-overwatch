@@ -51,6 +51,11 @@ stalker's world position (X, Y, Z in meters; Y is up).
   call the rescue helicopter to winch you up and fly you home, or, at the
   wheel of the car, to lift the car home with you in it; it follows you if
   you move
+- **X** / **Z** — on Chapter 4's walk (E and H do nothing then): **X**, "Down!",
+  drops Arthur prone for 4 s or until X again, and stops him if he has bolted
+  for a hazard (within 1.5 s); **Z**, "Wait", holds him where he stands until Z
+  again, and Red coming back within 2 m of him then cuts the trail so it
+  restarts from Arthur
 - **Mouse wheel** — zoom from over the shoulder out to the whole map; pitch steepens with zoom
 - **Right mouse drag** — rotate the camera
 - **Arrow keys / middle drag / screen edges** — roam the camera freely
@@ -59,7 +64,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **Mouse pointer** — hover over a site, landmark, building, water, creature,
   the car or an exhibit for its description (unsurveyed places show only their kind)
 - **T** (hold) — time-lapse the day/night cycle (40× speed)
-- **Esc** — pause / resume; during a Chapter 1 cut scene, **Esc** or
+- **Esc** — pause / resume; during a Chapter 1 or 4 cut scene, **Esc** or
   **Enter** skips it
 - **M** — open / close the Harmont map
 - **N** — mute / unmute game audio
@@ -116,6 +121,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
 | Anomalies; Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,tells,nuts,markers,garage}.rs`, `audio/nuts.rs` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
+| Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs` |
 | Audio (footsteps by ground: `Footing`, `Underfoot`) | `audio/`, `world/footing.rs` |
 | Stalker model (rig, clips) | `player/animation.rs`, `tools/rig_stalker.py` |
@@ -247,7 +253,8 @@ This project follows idiomatic Bevy ECS. Read these before adding code:
   Each plugin owns its related components, resources, and systems.
 - **States:** use Bevy `States` for top-level flow (`AppState::Loading` → `AppState::InGame`)
   and `SubStates` for gameplay overlays (`InGamePhase::Running`/`Paused`, toggled with Esc; `Dead` while
-  the death splash runs; `CutScene::Off`/`Playing` while a story cut scene has the camera).
+  the death splash runs; `CutScene::Off`/`Playing` while a story cut scene has the camera;
+  `Expedition::Off`/`UnderWay` while Chapter 4's walk is on).
   Never use boolean resources for state. Pausing must never despawn the Zone.
 - **Spawn objects in `OnEnter` schedules** rather than `Startup`, and despawn them in `OnExit`.
   `Startup` only loads handles (`preload_game_assets`, the plugins' `preload_*`/`load_*`
@@ -284,7 +291,7 @@ This project follows idiomatic Bevy ECS. Read these before adding code:
 ```
 src/
 ├── main.rs          # App entry point: default plugins + state setup
-├── states.rs        # AppState + InGamePhase, state transitions, pause toggle
+├── states.rs        # AppState + InGamePhase + CutScene + Expedition, pause toggle
 ├── save/            # seven save slots, their text format, loading in place, the autosave
 ├── frame_trace.rs   # --trace-frames: one CSV row per frame (native only)
 ├── collider_dump.rs # --dump-colliders: sweep the map, write every collider (native only)
@@ -294,8 +301,10 @@ src/
 ├── player/          # stalker, animation, camera, orders/pathfinding, vehicle
 ├── render/          # renderer tuning (CPU light clustering)
 ├── zone/            # anomalies and their tells, nuts, the marked road, the Garage's
-│                    #   spots; placeholder gameplay artifacts
-├── story/           # Chapter 1: stages, Kirill and Tender, the full empty, HUD lines
+│                    #   spots, Chapter 4's hazards and the crater seal; placeholder
+│                    #   gameplay artifacts
+├── story/           # Chapter 1: stages, Kirill and Tender, the full empty, HUD lines;
+│                    #   expedition/: Chapter 4's walk (legs, Arthur, the trail)
 ├── world/           # terrain, water, roads, scenery, base, sites, wildlife, weather, fog
 │   └── pillars/     # generated collision and relief data (tools/trim_tree_base.py,
 │                    #   tools/sample_landmark_ground.py) — regenerate, don't hand-edit
@@ -349,9 +358,9 @@ asset from, and follow its `AGENTS.md` for where generated files go.
   coupling pitfalls, and recipes saying where each piece of new content goes and
   why ("Where new things go", then "How to add a static site model / hangar prop /
   artifact / creature / terrain feature / shader / gameplay event / bush or weed /
-  gun / character type / building / environment quantity / vehicle"). Read the
-  relevant recipe before adding such content, and keep it in sync with
-  architectural changes.
+  gun / character type / building / environment quantity / Chapter 4 hazard or leg /
+  vehicle"). Read the relevant recipe before adding such content, and keep it in
+  sync with architectural changes.
 - `arch-readme-detailed.md` — each subsystem's code paths end to end, with
   mermaid diagrams, constants and the why behind each design (cited to comments,
   tests and commits). Keep it in sync with the code paths it describes.

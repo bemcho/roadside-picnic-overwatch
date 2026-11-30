@@ -73,6 +73,8 @@ This is an active prototype rather than a finished campaign.
 | Walk into a solid | Climb onto a rock, building or other solid |
 | `E` | Enter or exit the armored vehicle, the galosh while it stands, or the Institute carrier while it stands still; in Chapter 1, lift the full empty |
 | `W/S`, `A/D` (vehicle) | Accelerate/reverse, steer |
+| `X` | Chapter 4: "Down!" - Arthur drops prone for 4 s (stops a bolt within 1.5 s) |
+| `Z` | Chapter 4: "Wait" - Arthur holds until `Z` again; come back to him to cut his trail |
 | Right mouse drag | Rotate the camera |
 | Mouse wheel | Zoom from over the shoulder out to the whole map |
 | Arrow keys / middle drag / screen edges | Roam the camera |

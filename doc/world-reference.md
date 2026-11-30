@@ -549,8 +549,10 @@ the stalker stands still.
     generated `world/pillars/golden_crater_ramp.rs`): the only road to the Golden
     Sphere, a second `Surface::Ramp` track that runs on from the end of the quarry's
     ramp and spirals down inside the Sphere's crater scan (`landmark-core`) to its
-    floor. The Chapter 4 route ends at `QUARRY`; no other route or drive comes nearer
-    to the Sphere than that junction, 226 m away
+    floor. Since Chapter 4 it is also the only way down on foot: a grinder at the head
+    of its last lap spans the bed and a hidden bald seals the one slope beside it (see
+    **Chapter 4**, *The crater seal*). The Chapter 4 route ends at `QUARRY`; no other
+    route or drive comes nearer to the Sphere than that junction, 226 m away
     (`the_only_road_to_the_golden_sphere_runs_through_the_quarry_rim`). The Sphere has
     no dirt drive of its own: `tracks()` leaves out the drive of `GOLDEN_SPHERE` as it
     does the quarry's. The Sphere itself is a painted golden glow on the crater's
@@ -659,7 +661,9 @@ the stalker stands still.
       through `route` from both junctions, the road in from the hangar and the rim:
       clear of the scans' stone and on ground no steeper than each climbs, where
       slope-blind routes took the walls, up to a 1.64 grade;
-      `a_car_ordered_down_the_crater_road_arrives` drives the car's order). The
+      `a_car_ordered_down_the_crater_road_arrives` drives the car's order; once the ramp
+      grinder and the seal's bald are found, a foot order no longer walks down, and the
+      car's and the carrier's still do, grinders ignoring vehicles). The
       trip's box with 28 m around it leaves out the spiral's outer laps, so these
       orders take the wider second search (84 m): a click costs 0.2-0.6 s near
       the crater (0.19-0.23 s from the Golden Sphere's junction and 0.43-0.52 s from
@@ -1178,6 +1182,10 @@ the stalker stands still.
   on foot within 10 m of the crawl hole marks them; the Institute gate, the
   car (`Driving`) or a restored save do not; Harmont's side or a `Respawn`
   clears it. Cars, the carrier, patrols and anyone in Harmont are never targets.
+  Arthur, on Chapter 4's walk, is a target anywhere in the Zone on foot
+  (`companion_target`: the crawl hole is the only way in; 0.5 m high crawling or
+  prone, 1.8 m else, as Red): the same 0.5 s of fire, and the hit writes
+  `Died(Who::Arthur)`, so he must crawl the beams as Red does.
   *Engagement:* a locked head turns after its target (gatling 1.4 rad/s, naval
   0.9), the beam ending at its feet; the barrels spin up over 1 s, then, aimed
   within 3°, fire 0.6 s bursts every 0.95 s: pooled tracers (64 in all, 2.6 m
@@ -1409,7 +1417,10 @@ the stalker stands still.
 - **Anomalies** (`src/zone/{anomalies,tells}.rs`): the novel's ten kinds
   (`AnomalyKind`), in a fixed table (`placements`): nine on open ground in the
   Zone, the Garage's witch's jelly pit, silver cobweb and shadow, and a
-  mosquito bald 45% of the way from the 27th marker to the Garage. Each is
+  mosquito bald 45% of the way from the 27th marker to the Garage, then Chapter 4's 27
+  hazards and the crater seal's bald, appended so the first 13 keep their indices (see
+  **Chapter 4**: sleepers, linked bolts, a grinder spanning the crater road, a shimmer
+  that is sent). Each is
   invisible or near so until `Found`; one pure rule (`effect`) says what it
   does to a victim (offset, height, moving, prone, living), tested without a
   world. Radius and reach (m): bald 4.5 / 25 (it kills anything under it,
@@ -1422,9 +1433,13 @@ the stalker stands still.
   (active 14 s of every 45); shadow 1.5 (harmless); lightning 4 / 12 (a bolt
   every 9 s after 1.5 s of sparks; prone bodies are spared); heat patch
   12 / 3 (scorches after 2.5 s); crawling shimmer 6 / 8 (takes only what
-  moves). The stalker on foot is the victim; aboard the galosh, the galosh is
-  (not living, moving while under way); the car and the carrier are safe.
-  A kill writes `Died`. Tells are code-built (no imported models): a glossy
+  moves); the ramp grinder reaches 4.8. Every `Mortal` body is a victim, judged on
+  its own: the stalker on foot (aboard the galosh, the galosh is: not living, moving
+  while under way; the car and the carrier are safe) and Arthur on Chapter 4's walk
+  (`Stride` is his gait). Heat-patch exposure (`Scorched`) and a cobweb's
+  `HeartFailure` are per body, and the first death in a frame is the only one. A
+  body marked `Spared` (Arthur while the sacrifice plays) is left be. A kill writes
+  `Died(Who)`. Tells are code-built (no imported models): a glossy
   flat star for a bald, candles and tar by a grinder, a dark, lumpy, wet
   dome that heaves (0.09 m high, ±40% every 4.5 s) and swells three bubbles
   that burst (3.7 s) for the jelly (`heave_jelly`), with blue flames over it
@@ -1439,7 +1454,9 @@ the stalker stands still.
   until Chapter 1 sends it across once (`Drift::crossing`). Kinds that are
   not obvious get red-and-white stakes once found; found ones that kill
   where they stand get a `KeepOut` (pillars, not a `Collider`, so bodies
-  are not pushed) that every route avoids (`orders::Routing`). Found
+  are not pushed) that routes on foot and in the galosh avoid (`orders::Routing`; the
+  car's and the carrier's keep their routes, their crews being safe, and on Chapter 4's
+  walk none does). Found
   indices are saved (`found` line, `Discoveries`).
 - **Nuts** (`src/zone/nuts.rs`): G throws a nut toward the pointer on a
   ballistic lob (flight 0.45–1.3 s, at most 12 m), on foot or from the
@@ -1579,6 +1596,208 @@ the stalker stands still.
   streams in (the epilogue's cards cover the Borscht's). A `Respawn` ends a
   scene; on its end the colour returns and the camera snaps back to the
   stalker (`OrbitCamera::recall`). Rolling pauses with the game.
+- **Chapter 4** (`src/story/expedition/{mod,legs,arthur,trail,shots}.rs`,
+  `src/zone/{chapter_four,crater_seal}.rs`): the novel's last expedition, played by night
+  and on foot. Red takes Arthur Burbridge, the Vulture's son, from the Borscht under the
+  Perimeter, through the suburbs, over the rails, along the marsh and the ridge and down the
+  crater road to the Golden Sphere, where Arthur runs ahead into the meat grinder. It opens
+  once Chapter 1 is done and runs beside Chapter 1's machinery, not through it: `Walk { leg,
+  since, entered }` is its resource and `Leg` its stages, and `Expedition::{Off, UnderWay}`
+  (`states.rs`, a sub-state of `InGame`) is what the other plugins read, so none of them
+  needs the story. `UnderWay` runs from the briefing's start to Red's reaching the Sphere
+  (and ends on any `SaveRestored`). While it does, a death of Red's or Arthur's loads the
+  newest save, a save puts Red back at the Borscht's door, foot orders ignore found
+  anomalies, the danger autosave stays quiet, the clock is held leg by leg, and E and H do
+  nothing (the HUD says "The walk is on foot." for 3 s). Mutants still hunt only Red. The
+  HUD panel (`story/hud.rs`) speaks for Chapter 1 until it is done and then for Chapter 4:
+  its title, a line per leg and Red's own line for 9 s after each leg begins
+  (`CHAPTER_FOUR_*` in `ui/text.rs`), which "Down! (X)" replaces while Arthur bolts.
+  - *Legs* (`legs.rs`): `next_leg` is a pure rule, tested like Chapter 1's `next_stage`;
+    `advance_walk` gathers its facts and `enter_leg` acts once per leg (writes `LegBegan`,
+    sets and holds the clock, flips `Expedition`). The route metres are along
+    `chapter_four_track()` (`roads::CHAPTER_FOUR`, the Borscht's lane to the quarry, 2391
+    m), by Red's nearest point on it within 40 m (`route_metres`, `OFF_TRACK`); a gate opens
+    the next leg once Red is past its metres (`GATES`). Each leg sets the clock to its hour
+    on entering (`hour`, by `WorldClock::skip_to`, so the night wears on between legs and
+    stands still within one) and holds it. Waiting: Arthur stands in the street 1.5 m past
+    the Borscht's door (`borscht_door()`, 16 m out of the Borscht's middle toward its
+    junction), from the end of Chapter 1 → Staging within 3 m of the door (`AT_DOOR`; 23:00,
+    the briefing) → Breach once its scene is over (23:30; the Perimeter's breach lies at 426
+    m, the crawl hole and the gun belt) → Suburbs past 586 m (01:00; the south suburbs' fork
+    at 782 m) → Embankment past 1250 m (03:30; the rail crossing at 1301 m) → Marsh past
+    1500 m (04:30, the dawn card; the shore at 1591 m) → Ridge past 1770 m (08:00; the pass
+    at 2054 m) → Rim past 2371 m (11:00; 20 m short of the track's end, since a gate at 2391
+    m could never fire) → Sphere once the sacrifice is over and Arthur is gone (the clock
+    released) → Done within 6 m of the Sphere's pool (`AT_SPHERE`). The Rim runs on past the
+    track's end along the quarry and crater ramps. A scene a leg opens with has 1 s to start
+    before the leg counts it over (`SCENE_START`). Chapter 1's `hold_clock` stands aside
+    while `UnderWay`: it would release the clock every frame. Tests
+    `each_leg_opens_past_its_route_metres`,
+    `the_rim_opens_the_way_down_once_the_sacrifice_is_over`,
+    `the_sphere_ends_the_walk_within_6_m`.
+  - *Arthur* (`arthur.rs`, `arthur/look.rs`): the construction worker's rigged townsfolk
+    model (`TOWNSFOLK[2]`, 1.84×; Kirill and Tender wear the other two) with its Crawl,
+    Idle, Run and Walk clips cross-faded by his `Stride` (the crawl clip is authored
+    upright, so the body is tipped 82° face-down while he lies or crawls, as the stalker's).
+    He carries `Mortal(Who::Arthur)`, a `Collider` of the townsfolk's body
+    (`TOWNSFOLK_BODY`), `Brushes` (he tears cobwebs as Kirill does) and a tooltip
+    (`Place::Arthur`, which names X and Z). `keep_arthur` keeps him in the world from the
+    end of Chapter 1 until the sacrifice (the leg Waiting to Rim) and puts him back at the
+    door on every `SaveRestored`, so he does not loiter at the Borscht through Chapter 1's
+    evening scenes. He does no pathfinding and no climbing of his own: he stands on the
+    rendered mesh or the top of whatever solid Red climbed (`support_height`).
+  - *Trail* (`trail.rs`): while `Walk::under_way` (the briefing to the Sphere) Red's ground
+    position and gait are recorded every `STEP` 0.5 m into a queue (`Trail`), forgotten as
+    the walk ends. Arthur walks it in order, keeping `FOLLOW_GAP` 10 m of it between himself
+    and Red (the distance to its first point plus its length) and stopping where he has
+    caught up; the points he passes are spent. He takes each point's gait (`follow_gait`:
+    crawling or prone is a crawl, running a run, walking, jumping and climbing a walk), at
+    Red's speed for it but at most `CATCH_UP` 4 m/s (crawl 0.7, walk 1.8, run 4.0, so a
+    running Red at 4.5 draws away). A safe line for Red is safe for Arthur but for the two
+    deliberate exceptions (the sleepers and the sent shimmer, below). The line
+    (`draw_trail`) is a gizmo linestrip from Arthur along the trail to Red (`TrailGizmos`:
+    1.5 px, depth bias -0.01, a faint warm white, srgba(0.9, 0.88, 0.7, 0.35), 0.1 m over
+    `mesh_height_at`), drawn while `UnderWay`; its draped points are rebuilt only when the
+    trail gains or spends a point, as the order route's are. Tests
+    `the_trail_keeps_ten_metres_between_them`, `arthur_takes_the_gait_red_had_there`,
+    `he_stops_when_he_catches_up`, `arthur_walks_red_s_trail_in_the_world`.
+  - *Orders* (`order_arthur`, only while `UnderWay`): **X**, "Down!": he drops prone where
+    he stands for `DOWN_SECONDS` 4 s, whatever the trail says, or gets up at a second X.
+    **Z**, "Wait": he holds where he stands until Z again; while he waits, Red coming back
+    within `CUT_REACH` 2 m of him cuts the trail, so it restarts from where he stands and
+    Red can lead him a new line round a hazard that woke or drifted onto the old one
+    (`Trail::cut`; he stays waiting until Z). Z is ignored while he bolts. Test
+    `a_cut_trail_starts_again_from_him`.
+  - *Panic beats* (`PANIC_BEATS` in `zone/chapter_four.rs`, two, on the Ridge leg): once
+    Arthur comes within `PANIC_REACH` 3 m of a beat's spot on the trail he bolts for its
+    mark at `PANIC_SPEED` 4.5 m/s, leaving the trail: at 1900 m, into the heat patch's
+    reach, and at 2128 m, into the lightning hollow's. A "Down!" within `HEED_SECONDS` 1.5 s
+    of the bolt stops him short (a heeded Arthur has run 6.75 m) and drops him. Unheeded he
+    runs on to the mark, 1.5 m inside the hazard, and stands there frozen until the Zone
+    takes him (the heat patch past `SCORCH_LIMIT` 2.5 s, the lightning on its next strike,
+    he being upright), so a late "Down!" is a certain death: a bolt that ended with him
+    walking back could outlive a 2.5 s scorch or a strike cycle. Each spot lies 7 m outside
+    its hazard, so the hazard begins 6.75 to 7.25 m along the run (test
+    `each_panic_beat_meets_its_hazard_just_past_a_heeded_stop`). A beat fires once per
+    Arthur (`bolted`). Red shouts "Down! (X)" over the HUD's line while he bolts.
+  - *Death and saves:* a death on the walk, either one's, loses it. `Died` carries
+    `Who::{Stalker, Arthur}` (the mutants send `Who::Stalker`; the anomalies and the guns
+    send the victim's own, from its `Mortal`). The splash (`ui/death.rs`, `Fallen`) titles
+    "ARTHUR IS GONE" or "THE ZONE TOOK YOU" and, with the walk under way, the line "The walk
+    is lost." Where a death off the walk writes `Respawn`, one on the walk writes `LoadSave`
+    of the newest save (`NewestSave`, `slots::newest`) through `save::retry`, which keeps
+    what the fatal try found and surveyed, so the anomaly that killed, Red or Arthur, stays
+    marked (it is `Found` on killing); with no save it respawns as before. The load runs the
+    usual way (`apply_load` → `Respawn`, `restore_progress`, `SaveRestored`):
+    `end_on_restore` sets `Expedition::Off`, the save's `chapter_four` sets
+    `Walk::finished()` or `Walk::starting()` and `keep_arthur` puts a fresh Arthur at the
+    door, so the walk starts over from the briefing. A save made while `UnderWay` (F5, the
+    minute's, on quitting) is taken from the walk's start (`on_the_walk`): Red at the door,
+    `chapter_four` false, the clock's hour kept (the briefing's jump to 23:00 brings the
+    night back). The F5 list's note about a chapter saved from its start is Chapter 1's
+    only. The walk's chapter replay is in the load list as "Chapter 4" once any save has
+    finished it (`chapter_start(4)`: Red at the door at 22:30 with Chapter 1 behind, keeping
+    the survey, the finds and the finished chapters). The danger autosave does not count
+    while `UnderWay`; the walk's end has no autosave trigger of its own (the minute's and
+    quitting's record it). Tests
+    `a_death_on_the_walk_loads_the_newest_save_keeping_its_killer`,
+    `a_save_mid_walk_puts_red_at_the_borscht_door`,
+    `a_retry_keeps_what_the_fatal_walk_found`,
+    `a_chapter_four_replay_starts_at_the_borscht_door_at_night`.
+  - *Hazards* (`zone/chapter_four.rs`): 27 `ROWS`, appended to `placements()` after the
+    Garage's bald, so indices 13 to 39 are save keys, and the seal's row after them (40;
+    `old_indices_keep_their_rows` pins both). Each row is a kind, a spot, an optional reach,
+    a `Temper`, an optional linked partner and, for a shimmer, what sends it; the comments
+    keep the route coordinates (metres along the track, the quarry ramp or the crater ramp,
+    and to the left). They are **permanent**: they stay in the Zone in free roam before and
+    after the chapter, the same on every attempt. Twelve balds (four sleepers), five
+    jellies, three lightnings, two grinders and two cobwebs, a ghost, a heat patch and a
+    shimmer. In order: the breach (0-1), the suburbs (2-8: a grinder in a yard, a ghost over
+    boards and a bald in the clear lane between them, two cobwebs, jelly in a dry ditch, a
+    sleeping bald on the hollow road), the embankment (9-11), the marsh (12-16), the ridge
+    (17-22: the heat patch, a bald on the gentle slope, the lightning hollow, the linked
+    pair at 2240 m, a bald on the saddle) and the rim (23-26). The abandoned suburbs' ruins
+    stand 124 m off the track, so the Suburbs hazards sit by the rocks and boulders at the
+    fork (700 to 1005 m), within 40 m. Two rules from the user, tested on the table: **never
+    pass between two things**: every pair of hazards that show from afar (an obvious tell,
+    or lightning) with a gap under 8 m between their edges hides a third hazard in the gap
+    or is a linked lightning pair (`every_close_pair_hides_a_third_or_is_linked`); **if it
+    looks easy, 85% chance it is deadly**: `OPENINGS` (test data) names 20 inviting spots (a
+    clear lane between a yard and some boards, the dry line in the reeds, the stepping
+    stones, a saddle, the bank top over the quarry ramp, the crater's rim path), 17 of them
+    trapped by a hazard reaching them and 3 honest (the rails' bed north, the firm bank and
+    the crest path, drawn once with Python's `random.Random(1972)` among the 17 the rules
+    left free, each 1 m or more clear of every hazard): 85% to the nearest opening
+    (`most_inviting_openings_are_deadly`). Every hazard lies within 40 m of the track or a
+    ramp (`every_hazard_lies_near_the_route`). The walk is still passable on foot: with
+    every row a solid ring 0.5 m past its reach, the stalker gets along the whole track and
+    from the quarry junction to the crater floor (`the_walk_is_passable`).
+  - *Anomaly behaviours* (`anomalies.rs`, `tells.rs`, `nuts.rs`): the four the rows need.
+    **Sleepers** (`Temper::Sleeper`, `Sleep`): dormant, so harmless, until a living body
+    crosses their reach; they arm `WAKE_DELAY` 2 s later, so Red, who crossed first, is safe
+    and Arthur, ten steps behind, is not. An awake sleeper goes off once, on a body or on a
+    nut thrown into it, and is dormant again (the nut over a dormant one gives it away and
+    leaves it dormant: nuts still protect), so a second crossing wakes it again
+    (`a_sleeper_spares_the_first_and_takes_the_second`, `a_nut_spends_a_sleeper`). **Linked
+    bolts** (`Link`): a lightning with a partner strikes together with it (both keep the
+    lower index's clock) and its bolt arcs along the ground between them, a body's height
+    up, so the strike kills within reach of the segment, not only of each centre
+    (`segment_offset`); a prone body is still spared. The pair at 2240 m flanks the pass 11
+    m apart: the gap between is the trap. **Spanning grinders** (`Anomaly.radius`,
+    `RAMP_GRINDER_RADIUS` 4.8 m): an anomaly's reach is its own radius (still its kind's by
+    default) in the kill rule (`effect(kind, radius, ..)`), the nuts, the stakes, the
+    keep-out and the autosave watch, so the ramp grinder spans the crater road's 9 m bed (a
+    vehicle it ignores). **Sent shimmers** (`Sends`): the one on the embankment rests still
+    (`Drift::resting`) until Red comes within 4 m of its trigger, then drifts once across
+    the line he just walked (`Drift::crossing`) and takes what moves there: the answer is Z,
+    a new line. A respawn or a load sets it resting again. Found anomalies steer click
+    orders only for movers they can hurt, on foot and the galosh: the car and the carrier,
+    whose crews anomalies spare, keep their orders through a known grinder.
+  - *Cut scenes* (`shots.rs`; the cut-scene player is Chapter 1's, see above): the
+    **briefing** opens Staging: Red's line over the two of them from the side (6 s), then
+    over Red toward the Zone to the west (4 s). The **dawn card** opens the Marsh (3.5 s,
+    "Dawn"). The **sacrifice** plays on the Rim once Red comes within `SACRIFICE_REACH` 25 m
+    of the ramp grinder (across the only way down, so it always comes before Red can reach
+    the grinder): Arthur is `Spared` (the anomalies leave him be until the scene ends), sees
+    the Sphere and shouts (`ARTHUR_SHOUT`, 2.5 s behind him looking at the Sphere) and runs
+    for the grinder (the panic bolt, 4.5 m/s, the camera following), the camera holds the
+    grinder for his last 1.5 s (drained) and falls to black (2 s) the moment he reaches it,
+    so he is never seen standing in it, then 5 s on Red where he stopped, from the grinder's
+    side, drained. This kill is the story's, not a failure: no `Died`, no splash. When the
+    scene ends or is skipped (`close_walk_scene`, by `WalkScene` telling which scene it was)
+    Arthur is despawned and the grinder rests `GRINDER_REST` 600 s, so Red can walk down;
+    the leg becomes the Sphere's. The **last words** play on reaching the Sphere's pool (4 s
+    on Red, 8 s of Red's words on a black card, `RED_LAST_WORDS`, then 3 s black), and
+    nothing answers. As the walk reaches Done `Finished` gains 4 (a save then writes
+    `chapter4 done`) and the clock is released; at the scene's end Red wakes at the hangar
+    the next morning (`Respawn`, the clock skipped to 08:00): the permanent grinder, awake
+    again after its rest, would otherwise trap a walker in the crater, which stays reachable
+    by car. Tests `the_walk_scenes_play_on_their_legs`,
+    `the_sacrifice_loses_arthur_to_black_as_he_reaches_the_grinder`,
+    `the_rim_scene_spares_arthur_until_the_grinder_takes_him`,
+    `finishing_records_chapter_four_and_wakes_red_at_the_hangar`.
+  - *The crater seal* (`zone/crater_seal.rs`, `chapter_four.rs`): the Sphere is not
+    approachable but through the ramp grinder. The grinder (`RAMP_GRINDER`, (-1246.2, 88.3),
+    crater-ramp metre 462, the first point a 1.6 m eye sees the Sphere from, ray-marched
+    once on the rendered ground) sits at the head of the road's last lap, with a derelict
+    quarry excavator leaning over it from the inner bank (the rusted dump truck with a
+    bucket boom, `VEHICLE_QUARRY` at scale 9, `Collider` and `Unclimbable`, at (-1233.2,
+    91.8), 13.5 m from the grinder and 0.5 m off the bed, leaning 12° with the bank,
+    `excavator_pose`; every pillar of it 4.5 m or more from the road's middle). Walkable
+    ground (no steeper than 45°, as click orders take it) reaches the floor from the road
+    only on the last bend before the grinder: by the pool the lap's inner bank is a cliff,
+    and further on the excavator stands on it, which leaves the gentle slope between them,
+    the easy way down. A bald waits there (the seal's one row, 9.5 m in from the road's
+    middle, at crater metre 430; without it the test fails). So every walk to the Sphere
+    passes through the grinder's reach: from 24 starts 160 m round the pool, every foot path
+    passes within `RAMP_GRINDER_RADIUS` of it, and with its ring blocked too none comes
+    within 15 m of the pool (`the_sphere_is_reached_only_past_the_ramp_grinder`;
+    `the_seal_keeps_off_the_road_s_bed` keeps the bed clear). The seal is a hidden hazard,
+    like the rest ("if it looks easy, it is deadly"), and no scree rocks: the lap's inner
+    bank is already steeper than 45° there. A scramble down the cliffs stays possible, as
+    anywhere in the Zone. Once the grinder and the bald are found, a foot click order no
+    longer walks down the road (what routes is a scramble steeper than 45°); the car's and
+    the carrier's still drive it (`click_orders_reach_the_crater_floor`).
 - **Collision** (`src/world/collision.rs`): every solid model carries a `Collider`, a
   set of upright `Pillar`s posed by its `GlobalTransform`; `push_out` moves bodies out
   of them. Pillars under `STEP_HEIGHT` are stepped over, ones above the body are passed
@@ -1821,15 +2040,20 @@ the stalker stands still.
   instead of as pop-in. NVIDIA's driver caches compiled pipelines on
   disk; Bevy 0.20 itself has no persistent pipeline cache.
 - **Death splash** (`src/ui/death.rs`): an anomaly, a mutant's strike or a
-  Perimeter gun writes `Died`, and the Zone stops (`InGamePhase::Dead`, held
+  Perimeter gun writes `Died(Who)` (the stalker, or Arthur on Chapter 4's walk),
+  and the Zone stops (`InGamePhase::Dead`, held
   like a pause: the world stays spawned, its sounds stop as in a pause and
   only the ambience plays on; Esc does nothing). Over
   1.4 s the player camera's `ColorGrading` drains to gray (`post_saturation`
   1 to 0) and dims by 1.2 stops, while a full-screen veil flushes dark red and
-  settles to 45 % black. "THE ZONE TOOK YOU" fades in at 0.6 s and "You wake
-  at the hangar, alive and empty-handed." at 1.8 s (`ui/text.rs`). At 4.5 s
-  the splash writes `Respawn`, the stalker wakes at the hangar and the colour
-  returns at once. A save made while dead puts the stalker at the hangar.
+  settles to 45 % black. "THE ZONE TOOK YOU" (or "ARTHUR IS GONE" when `Fallen`
+  says Arthur died) fades in at 0.6 s and "You wake at the hangar,
+  alive and empty-handed." at 1.8 s (`ui/text.rs`). At 4.5 s the splash writes
+  `Respawn`, the stalker wakes at the hangar and the colour returns at once. While
+  Chapter 4's walk is under way (`Expedition::UnderWay`) the line is "The walk is
+  lost." and the splash writes `LoadSave` of the newest save instead, keeping what
+  the fatal try found (the killer stays marked) and the survey; with no save, or off
+  the walk, it respawns. A save made while dead puts the stalker at the hangar.
 - **Saves** (`src/save/`, `src/ui/saves.rs`): seven slot files under
   `<data>/roadside-picnic/saves/` (`$XDG_DATA_HOME`, `%APPDATA%` or
   `~/Library/Application Support`; the web build keeps none):
@@ -1838,18 +2062,22 @@ the stalker stands still.
   on startup. The text format (`save/progress.rs`) is
   `roadside-picnic progress 2`, then `saved <unix seconds>` and the old
   lines (hours, stalker, car, an optional carrier, found anomalies,
-  `chapter1 done`, `finished <chapters ever finished>`, surveyed); a v1 file
-  still reads (no date). A damaged file is listed but can't be loaded.
+  `chapter1 done`, `chapter4 done`, `finished <chapters ever finished>`, surveyed);
+  a v1 file still reads (no date), as does a v2 one from before Chapter 4 (no
+  `chapter4 done`: not done). A chapter that stands done is always among those
+  finished. A damaged file is listed but can't be loaded.
   - **The menu** (`SaveMenu::{Closed, Load, Save}`, a top-level state): on
     the splash, once loading finishes, the load list: Continue (the newest
     readable save), every slot newest first, a "Chapter 1" replay once any
     save has finished it (from the briefing at 09:00, keeping the survey,
-    the found anomalies and the finished chapters), New game. Each row
+    the found anomalies and the finished chapters), likewise a "Chapter 4"
+    (Red at the Borscht's door at 22:30, Chapter 1 behind him), New game. Each row
     shows the slot, the date and time it was written (in UTC, labeled), the game clock
     and the place (`place_at`, else "the Zone" or "Harmont"). F5 in the
     Zone (walking or paused, not dead nor in a cut scene) pauses and opens
-    the save list (Save 1 to 6; a used slot asks before overwriting; with a
-    chapter under way the title warns it is saved from its start); L in
+    the save list (Save 1 to 6; a used slot asks before overwriting; with
+    Chapter 1 under way the title warns it is saved from its start; Chapter 4's
+    walk is saved from its start without the note); L in
     the pause menu opens the load list; Esc goes back to the pause menu;
     Del (or the Delete button) asks, then deletes the slot. Up/Down and
     Enter or the mouse choose; a question takes Enter or Yes, Esc or No, and
@@ -1863,12 +2091,17 @@ the stalker stands still.
     carrier was taken parks it in its bay) and writes `SaveRestored`: the
     rescue helicopter lets go of what it holds and flies home, and a chapter
     not done berths its galosh. Anomalies found since are unfound and their
-    stakes pulled.
+    stakes pulled. The walk (`Walk`) is put back too, done or waiting at the door,
+    `Expedition` goes `Off` and Arthur is respawned at the door
+    (`end_on_restore`, `keep_arthur`). A save made while Chapter 4's walk is under
+    way is taken from its start: Red at the Borscht's door, the walk not done, the
+    clock's hour kept (`on_the_walk`).
   - **The autosave** writes every 60 s of play, on quitting and after danger
     (`save/autosave.rs`): an anomaly passed within twice its radius and
     then left 30 m beyond it (a cluster counts once), the Perimeter crossed
     either way (`in_zone`), a chapter finished. The first two don't count
-    while a chapter is under way; a trigger while the stalker is dead or a
+    while a chapter (Chapter 1, or Chapter 4's walk) is under way; a trigger
+    while the stalker is dead or a
     cut scene plays is held until it ends. Any write restarts the minute.
     A stalker moved over 50 m in one frame (a respawn, a load) passed
     nothing: the watch starts over from there.
