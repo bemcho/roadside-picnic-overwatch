@@ -174,14 +174,19 @@ pub(crate) fn excavator_pose(terrain: &Terrain) -> Transform {
         .with_scale(Vec3::splat(EXCAVATOR_SCALE))
 }
 
-/// Leaves the derelict excavator over the ramp grinder, for good.
+/// Leaves the derelict excavator over the ramp grinder, for good, under the
+/// Zone's one root (`spawn_anomalies` and `spawn_markers` look for a single).
 pub(super) fn spawn_excavator(
     mut commands: Commands,
     server: Res<AssetServer>,
     terrain: Res<Terrain>,
+    roots: Query<Entity, With<ZoneRoot>>,
 ) {
+    let Ok(root) = roots.single() else {
+        return;
+    };
     commands.spawn((
-        ZoneRoot,
+        ChildOf(root),
         Name::new("Quarry excavator"),
         WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(assets::VEHICLE_QUARRY))),
         excavator_pose(&terrain),

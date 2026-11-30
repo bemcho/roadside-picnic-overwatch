@@ -156,6 +156,38 @@ mod tests {
     use super::*;
 
     #[test]
+    // Entering the Zone lays every anomaly and the marked road under one
+    // root; a second root (the excavator once was one) left both unlaid.
+    fn entering_the_zone_lays_every_anomaly_under_one_root() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .insert_resource(Terrain::new())
+            .add_systems(
+                Update,
+                (
+                    spawn_zone_objects,
+                    chapter_four::spawn_excavator,
+                    anomalies::spawn_anomalies,
+                    markers::spawn_markers,
+                )
+                    .chain(),
+            );
+        app.update();
+        let world = app.world_mut();
+        let laid = world.query::<&Anomaly>().iter(world).count();
+        let roots = world
+            .query_filtered::<(), With<ZoneRoot>>()
+            .iter(world)
+            .count();
+        let expected = anomalies::placements(world.resource::<Terrain>()).len();
+        assert_eq!(roots, 1, "one root for the Zone's objects");
+        assert_eq!(laid, expected, "every placement laid");
+    }
+
+    #[test]
     fn zone_run_starts_empty() {
         let run = ZoneRun::default();
         assert_eq!(run.artifacts_collected, 0);
