@@ -1062,7 +1062,7 @@ files are all in tests.
 
 | Kind | Lifetime | Anchor | Code |
 |---|---|---|---|
-| Terrain tiles, water, reed and rock batches, tree crown cards | Whole run, spawned at entry | Range and frustum culling only | `landscape.rs:206-258`, `canopy.rs:378` |
+| Terrain tiles, water, reed and rock batches, tree crown cards and middle tiers | Whole run, spawned at entry | Range and frustum culling only | `landscape.rs:206-258`, `canopy.rs:402` |
 | Site stand-ins (`low/`), town, railway, marsh and rock props, hangar | Whole run | Always drawn until a full scan hides a stand-in | `sites.rs:939`, `town.rs`, `railway.rs`, `marsh.rs`, `rocks.rs`, `base.rs:132` |
 | Tree trunk, rock, site and town colliders; vegetation clusters; plants | Per 128 m tile, 3x3 around each anchor | `StreamAnchor` | `scenery.rs:217-283` |
 | Ground 2 m meshes | Radius 2 tiles | `StreamAnchor` | `landscape.rs:50-88` |
@@ -1166,19 +1166,27 @@ full scan     uhd/ scene via GpuScans    the one nearest plant within 8 m
 
 ### 6.4 Trees
 
-- **Three species, pinned.** `pin_tree_scans` (`canopy.rs:345`) pins Small,
+- **Three species, pinned.** `pin_tree_scans` (`canopy.rs:366`) pins Small,
   Birch and Dead so "they load first, the entry curtain waits for them, and no
-  other scan makes them leave the GPU" (`:343-344`).
+  other scan makes them leave the GPU" (`:364-365`).
+- **Three tiers.** Each species has a crown card (`trees/low/`, ~500
+  triangles), a middle tier (`trees/medium/`, 38k triangles, simplified from
+  the scan by `tools/slim_dense_model.py`) and the full scan (`trees/uhd/`,
+  1.9M). The cards show from 25-30 m out (`card_range`, `:429`); the middle tier is a
+  `MiddleTier` child of the card (`:353`, `middle_range` `:438`) shown inside
+  that, and casting shadows there. Both are preloaded, so they never stream.
 - **Crown cards** are global `Mesh3d` entities with `CanopyVisual`
-  (`:285, 386-393`). `update_canopy_motion` (`:492`, every canopy every frame)
+  (`:300, 402-425`). `update_canopy_motion` (`:554`, every canopy every frame)
   toggles shadows with 48/55 m hysteresis and leans and stirs the crown with the
-  `Wind`.
-- **Close scans** (`stream_close_trees`, `:426`) are wanted within 16 m of the
+  `Wind`; the middle tier and the scan, as children, sway along.
+- **Close scans** (`stream_close_trees`, `:491`) are wanted within 16 m of the
   camera, spawned hidden as a child of the tree, crossfaded in by
-  `reveal_close_tree` (`:477`), dropped past 21 m or when the scan leaves the
-  GPU (`:447-453`). As a child the scan sways and falls with the tree.
-- **Weight.** `ForestTree::weight` is `density x scale^3` (`:241`); the test
-  `the_stalker_fells_no_tree_and_a_car_fells_every_one` (`:525`) pins every
+  `reveal_close_tree` (`:542`), which moves the middle tier's start out to the
+  scan's fade (`show_middle_from`, `:448`), and dropped past 21 m or when the
+  scan leaves the GPU (`:510-518`), which starts the middle tier at the tree
+  again. As a child the scan sways and falls with the tree.
+- **Weight.** `ForestTree::weight` is `density x scale^3` (`:256`); the test
+  `the_stalker_fells_no_tree_and_a_car_fells_every_one` (`:587`) pins every
   tree between 90 kg and 12 t.
 
 **A tree falls** (`tree_fall.rs`):

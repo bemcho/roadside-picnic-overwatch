@@ -46,19 +46,18 @@ suggested fix.
   - `gltf-transform simplify` is position-only (`--ratio 0.0015` for wildlife, i.e. 0.15 %, 0.02
     for the Institute stand-in) and `tools/slim_dense_model.py` itself records that this path
     "crumples the shading on these scans";
-  - trees have no middle tier: a ~500-triangle cutout beyond 8 m, then a 1.9 M-triangle scan
-    within it (`src/world/plants.rs` `FULL_RANGE 8.0`), so forests read as flat crowns until the
-    player is almost touching a trunk;
   - animals, mutants, vehicles, artifacts, hangar props, guards and Borscht people ship a single
     mesh at every distance (asset tables in `src/assets/mod.rs`).
-- **How it shows:** exactly the "some models look low quality" complaint — worst on trees beyond
-  8 m, wildlife at 0.15 % seen close, and traffic vehicles.
+- **How it shows:** exactly the "some models look low quality" complaint — worst on wildlife at
+  0.15 % seen close, and traffic vehicles. (Trees had the worst gap, a 500-triangle card out to
+  8 m; they got a 38k-triangle middle tier from 8 to 25-30 m on 2026-11-30, branch
+  `tree-middle-tier`.)
 - **Found:** 2026-11-29, quality research pass; `LODLab` (Julia) measures triangles against
   screen-projected pixels per tier at each class's own swap distance, and flags assets more than
   4x off the median.
 - **Fix:** one error metric instead of three — budget triangles proportional to screen-projected
   area at the tier's swap distance, decimate with a normal-weighted collapse, and add the missing
-  middle tiers where `LODLab` flags a gap (trees first). Keep the deterministic asset paths.
+  middle tiers where `LODLab` flags a gap. Keep the deterministic asset paths.
 
 ## Texture resolution is fixed per class and ignores how large an asset gets on screen
 

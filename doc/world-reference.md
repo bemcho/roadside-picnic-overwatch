@@ -224,13 +224,23 @@ the stalker stands still.
   ground, and birds disable classic fog.
 - **Scenery** (`src/world/scenery.rs`): textured rock outcrops and reeds are drawn
   in chunk batches. Every tree is an imported model: saplings, birches and dead
-  trees (`assets/models/trees/medium/`) grow around the hangar, in the named
+  trees grow around the hangar, in the named
   landmark groves and in three dense woods
-  (`canopy::WOODS`); open country has no trees. Their GLBs use one
-  ~500-triangle primitive each: simplified textured wood and, for living
-  trees, cutout crown faces baked from the supplied models. Within 8 m of the
-  camera a tree swaps to its full scan (`trees/uhd/`, ~1.9M triangles), a
-  child entity that crossfades by `VisibilityRange` and sways with it.
+  (`canopy::WOODS`); open country has no trees. Each tree has three tiers,
+  all in one frame. From 25-30 m out it shows its crown cards
+  (`trees/low/`): one ~500-triangle primitive of simplified textured wood
+  and, for living trees, cutout crown faces baked from the supplied models.
+  Inside that, a middle tier (`trees/medium/`, 38k triangles, 2048 px maps)
+  takes over, a child mesh that casts shadows. Within 8 m of the
+  camera a tree swaps to its full scan (`trees/uhd/`, ~1.9M triangles). The
+  middle tier and the scan are child entities that crossfade by
+  `VisibilityRange` and sway with the tree. In the densest wood the middle
+  tier adds about 0.3 ms per frame (measured 2026-11-30, playtest build,
+  RTX 2060 on Xvfb: frame p50 36.6-36.9 ms against main's 36.3-36.7).
+  Rebuild a middle tier from the workspace's scan with
+  `python3 tools/slim_dense_model.py <workspace>/models/trees/uhd/<tree>.glb assets/models/trees/medium/<tree>.glb --ratio 0.02 --error 0.01 --max-texture 2048`
+  then `python3 tools/compress_glb_textures.py` on it (2% kept the leaves'
+  shape at 3x zoom in renders; 1% lost it).
   `stream_close_trees` wants a tree's scan from `GpuScans` as the camera nears
   (16 m from the tree's middle) and shows it once it is on the GPU (the three
   are pinned there behind the entry curtain). It drops the instance 5 m

@@ -1460,7 +1460,9 @@ and `cargo test world::tests::uhd_files` (each scan listed once, trees first).
 Then update the species lists under Plants in `doc/world-reference.md`.
 
 **A tree instead** goes in `src/world/canopy.rs` (`Species` and `MODELS`, with
-named path constants in `src/assets/mod.rs`). Trees have trunk `Pillar`s and a
+named path constants in `src/assets/mod.rs`: its crown card in `trees/low/`, its
+middle tier in `trees/medium/` and its scan in `trees/uhd/`, all in one frame).
+Trees have trunk `Pillar`s and a
 `Weight`, so they block, crush and fall (`tree_fall.rs`). Their close scans are
 pinned, and they grow only in landmark groves and the dense woods. Follow the
 Scenery section of `doc/world-reference.md`.

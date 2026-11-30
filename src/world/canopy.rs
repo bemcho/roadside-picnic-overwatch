@@ -1,8 +1,9 @@
 //! The map's trees: imported, textured models growing in the landmark groves,
 //! three dense woods and around the hangar. There are no procedural trees.
-//! Each shows its light crown-card model, and the full UHD scan when the
-//! camera stands right by it. The scans wait on the GPU (they are pinned);
-//! only their instances show near the camera.
+//! Each shows its light crown-card model from afar, a middle tier simplified
+//! from its scan closer in, and the full UHD scan when the camera stands right
+//! by it. The scans wait on the GPU (they are pinned); only their instances
+//! show near the camera.
 
 use std::f32::consts::TAU;
 
@@ -29,8 +30,12 @@ use super::{detail_range, range_scene_meshes};
 const SEED: u32 = 0xD4EA_9021;
 const SHADOW_ENTER: f32 = 48.0;
 const SHADOW_EXIT: f32 = 55.0;
-/// The UHD scan replaces the crown-card model this close to the camera; it
-/// is far too dense to show more than the nearest few.
+/// The middle tier (38k triangles, 2% of the scan) replaces the crown-card
+/// model this close to the camera: about 44 trees in the densest wood.
+const MIDDLE_RANGE: f32 = 25.0;
+const MIDDLE_FADE: f32 = 5.0;
+/// The UHD scan replaces the middle tier this close to the camera; it is far
+/// too dense to show more than the nearest few.
 const UHD_RANGE: f32 = 8.0;
 const UHD_FADE: f32 = 4.0;
 /// A scan starts loading this far from the camera (measured to the tree's
@@ -98,8 +103,11 @@ impl Species {
 }
 
 struct TreeModel {
-    path: &'static str,
-    /// The full scan, in the same frame as `path`.
+    /// The crown-card model, shown from afar.
+    card: &'static str,
+    /// Simplified from the full scan, in the same frame as `card`.
+    middle: &'static str,
+    /// The full scan, in the same frame as `card`.
     close: &'static str,
     scale: (f32, f32),
     footprint: f32,
@@ -113,7 +121,8 @@ struct TreeModel {
 
 const MODELS: [TreeModel; Species::ALL.len()] = [
     TreeModel {
-        path: assets::TREE_SMALL,
+        card: assets::TREE_SMALL_CARD,
+        middle: assets::TREE_SMALL,
         close: assets::TREE_SMALL_UHD,
         scale: (4.8, 7.5),
         footprint: 0.34,
@@ -129,7 +138,8 @@ const MODELS: [TreeModel; Species::ALL.len()] = [
         }],
     },
     TreeModel {
-        path: assets::TREE_BIRCH,
+        card: assets::TREE_BIRCH_CARD,
+        middle: assets::TREE_BIRCH,
         close: assets::TREE_BIRCH_UHD,
         scale: (10.0, 15.0),
         footprint: 0.047,
@@ -145,7 +155,8 @@ const MODELS: [TreeModel; Species::ALL.len()] = [
         }],
     },
     TreeModel {
-        path: assets::TREE_DEAD,
+        card: assets::TREE_DEAD_CARD,
+        middle: assets::TREE_DEAD,
         close: assets::TREE_DEAD_UHD,
         scale: (9.5, 14.5),
         footprint: 0.22,
@@ -233,7 +244,7 @@ impl ForestTree {
     }
 
     pub(super) fn name(self) -> Name {
-        Name::new(self.species.model().path)
+        Name::new(self.species.model().middle)
     }
 
     pub(super) fn collider(self) -> Collider {
@@ -331,9 +342,15 @@ impl CanopyVisual {
     }
 }
 
-/// Each species' crown-card mesh and material.
+type Look = (Handle<Mesh>, Handle<StandardMaterial>);
+
+/// Each species' crown-card and middle-tier meshes and materials.
 #[derive(Resource, Default)]
-pub(super) struct CanopyModels([(Handle<Mesh>, Handle<StandardMaterial>); MODELS.len()]);
+pub(super) struct CanopyModels([(Look, Look); MODELS.len()]);
+
+/// A tree's middle tier, a child mesh between its crown cards and its scan.
+#[derive(Component)]
+pub(super) struct MiddleTier;
 
 /// The tree's full scan, a child entity loaded while the camera is near.
 #[derive(Component)]
@@ -352,10 +369,11 @@ pub(super) fn pin_tree_scans(mut scans: ResMut<GpuScans>) {
     }
 }
 
-/// Preloads the crown-card models; the full scans stream in near the camera.
+/// Preloads the crown-card and middle-tier models; the full scans stream in
+/// near the camera.
 pub(super) fn preload_canopies(server: Res<AssetServer>, mut preloaded: ResMut<PreloadedAssets>) {
-    for spec in &MODELS {
-        let (mesh, paint) = assets::load_single_primitive(&server, spec.path);
+    for path in MODELS.iter().flat_map(|spec| [spec.card, spec.middle]) {
+        let (mesh, paint) = assets::load_single_primitive(&server, path);
         preloaded.0.extend([mesh.untyped(), paint.untyped()]);
     }
 }
@@ -376,7 +394,9 @@ pub(super) fn prepare_canopy_materials(
             materials.add(standard_material_from_gltf_material(paint)),
         )
     };
-    commands.insert_resource(CanopyModels(MODELS.map(|spec| look(spec.path))));
+    commands.insert_resource(CanopyModels(
+        MODELS.map(|spec| (look(spec.card), look(spec.middle))),
+    ));
 }
 
 pub(super) fn spawn_canopies(
@@ -385,16 +405,58 @@ pub(super) fn spawn_canopies(
     sites: &[ForestTree],
 ) {
     for &tree in sites {
-        let (mesh, paint) = &models.0[tree.species as usize];
-        let distance = tree.species.model().draw_distance;
-        parent.spawn((
-            Mesh3d(mesh.clone()),
-            MeshMaterial3d(paint.clone()),
-            tree.pose,
-            detail_range(distance, 25.0),
-            CanopyVisual::new(tree),
-            NotShadowCaster,
-        ));
+        let ((card, card_paint), (middle, middle_paint)) = &models.0[tree.species as usize];
+        parent
+            .spawn((
+                Mesh3d(card.clone()),
+                MeshMaterial3d(card_paint.clone()),
+                tree.pose,
+                card_range(tree.species.model().draw_distance),
+                CanopyVisual::new(tree),
+                NotShadowCaster,
+            ))
+            .with_child((
+                MiddleTier,
+                Mesh3d(middle.clone()),
+                MeshMaterial3d(middle_paint.clone()),
+                middle_range(),
+            ));
+    }
+}
+
+/// The crown cards show from where the middle tier fades out to the
+/// species' draw distance.
+fn card_range(draw_distance: f32) -> VisibilityRange {
+    VisibilityRange {
+        start_margin: middle_range().end_margin,
+        ..detail_range(draw_distance, 25.0)
+    }
+}
+
+/// The middle tier shows until the crown cards take over; its start moves out
+/// to the full scan's fade while that scan shows.
+fn middle_range() -> VisibilityRange {
+    VisibilityRange {
+        end_margin: MIDDLE_RANGE..MIDDLE_RANGE + MIDDLE_FADE,
+        use_aabb: true,
+        ..default()
+    }
+}
+
+/// Starts the middle tier of `tree` at `start`: where its scan fades in, or
+/// at the tree again once the scan is gone.
+fn show_middle_from(
+    In((tree, start)): In<(Entity, std::ops::Range<f32>)>,
+    children: Query<&Children>,
+    mut middles: Query<&mut VisibilityRange, With<MiddleTier>>,
+) {
+    let Ok(children) = children.get(tree) else {
+        return;
+    };
+    for &child in children {
+        if let Ok(mut range) = middles.get_mut(child) {
+            range.start_margin = start.clone();
+        }
     }
 }
 
@@ -415,7 +477,6 @@ type StreamedTree<'a> = (
     Entity,
     &'a CanopyVisual,
     &'a Transform,
-    &'a mut VisibilityRange,
     Option<&'a CloseScan>,
 );
 
@@ -431,9 +492,9 @@ pub(super) fn stream_close_trees(
     mut commands: Commands,
     mut scans: ResMut<GpuScans>,
     camera: Single<&Transform, With<PlayerCamera>>,
-    mut trees: Query<StreamedTree, Without<PlayerCamera>>,
+    trees: Query<StreamedTree, Without<PlayerCamera>>,
 ) {
-    for (tree, visual, pose, mut range, shown) in &mut trees {
+    for (tree, visual, pose, shown) in &trees {
         let distance = scan_distance(pose, camera.translation);
         let near = distance < UHD_LOAD;
         if near {
@@ -453,7 +514,7 @@ pub(super) fn stream_close_trees(
             {
                 commands.entity(scan).despawn();
                 commands.entity(tree).remove::<CloseScan>();
-                range.start_margin = 0.0..0.0;
+                commands.run_system_cached_with(show_middle_from, (tree, 0.0..0.0));
             }
             _ => {}
         }
@@ -475,21 +536,18 @@ fn spawn_close_scan(commands: &mut Commands, tree: Entity, scene: Handle<WorldAs
     commands.entity(tree).insert(CloseScan(scan));
 }
 
-/// Shows a loaded full scan and lets the crown-card model fade out where
-/// the scan fades in. Until then the crown-card model stays, so the tree
-/// never vanishes while its scan loads.
+/// Shows a loaded full scan and lets the middle tier fade out where the scan
+/// fades in. Until then the middle tier stays, so the tree never vanishes
+/// while its scan loads.
 fn reveal_close_tree(
     ready: On<WorldInstanceReady>,
     parents: Query<&ChildOf>,
-    mut ranges: Query<&mut VisibilityRange, With<CanopyVisual>>,
     mut commands: Commands,
 ) {
     commands.entity(ready.entity).insert(Visibility::Inherited);
-    let Ok(tree) = parents.get(ready.entity) else {
-        return;
-    };
-    if let Ok(mut range) = ranges.get_mut(tree.parent()) {
-        range.start_margin = close_range().end_margin;
+    if let Ok(tree) = parents.get(ready.entity) {
+        let start = close_range().end_margin;
+        commands.run_system_cached_with(show_middle_from, (tree.parent(), start));
     }
 }
 
@@ -586,8 +644,9 @@ mod tests {
                     close: assets::TREE_SMALL_UHD,
                 },
                 pose,
-                detail_range(125.0, 25.0),
+                card_range(125.0),
             ))
+            .with_child((MiddleTier, middle_range()))
             .id();
         (app, camera, tree)
     }
@@ -605,9 +664,45 @@ mod tests {
         streaming_with(pose, resident_scans())
     }
 
+    /// Where the tree's middle tier starts to show.
     fn start_margin(app: &App, tree: Entity) -> std::ops::Range<f32> {
-        let range = app.world().entity(tree).get::<VisibilityRange>();
-        range.expect("tree range").start_margin.clone()
+        let world = app.world();
+        let children = world.entity(tree).get::<Children>().expect("children");
+        let middle = children
+            .iter()
+            .find(|child| world.entity(*child).contains::<MiddleTier>())
+            .expect("a middle tier");
+        let range = world.entity(middle).get::<VisibilityRange>();
+        range.expect("middle range").start_margin.clone()
+    }
+
+    #[test]
+    fn the_middle_tier_shows_between_the_full_scan_and_the_crown_cards() {
+        let mut world = World::new();
+        let tree = ForestTree {
+            species: Species::Birch,
+            pose: Transform::from_xyz(5.0, 0.0, 5.0).with_scale(Vec3::splat(12.0)),
+        };
+        let root = world.spawn_empty().id();
+        world.commands().entity(root).with_children(|parent| {
+            spawn_canopies(parent, &CanopyModels::default(), &[tree]);
+        });
+        world.flush();
+        let (card, card_range, children) = world
+            .query::<(Entity, &VisibilityRange, &Children)>()
+            .single(&world)
+            .expect("one tree");
+        let middle = children
+            .iter()
+            .find(|child| world.entity(*child).contains::<MiddleTier>())
+            .expect("the tree has a middle tier");
+        let middle = world.entity(middle);
+        let middle_range = middle.get::<VisibilityRange>().expect("middle range");
+        assert_eq!(card_range.start_margin, middle_range.end_margin);
+        assert_eq!(middle_range.start_margin, 0.0..0.0);
+        assert!(middle_range.end_margin.start > UHD_RANGE + UHD_FADE);
+        assert!(!middle.contains::<NotShadowCaster>(), "it casts shadows");
+        assert!(world.entity(card).contains::<NotShadowCaster>());
     }
 
     #[test]
@@ -630,7 +725,7 @@ mod tests {
         assert_eq!(view_from(12.0), Some(scan), "kept inside the margin");
         assert_eq!(view_from(0.0), None, "dropped past the margin");
         assert!(app.world().get_entity(scan).is_err());
-        assert_eq!(start_margin(&app, tree), 0.0..0.0, "the crown cards show");
+        assert_eq!(start_margin(&app, tree), 0.0..0.0, "the middle tier shows");
     }
 
     #[test]
@@ -643,7 +738,7 @@ mod tests {
         let scan = world.entity(scan);
         assert_eq!(scan.get::<ChildOf>().map(ChildOf::parent), Some(tree));
         assert_eq!(scan.get::<Visibility>(), Some(&Visibility::Hidden));
-        assert_eq!(start_margin(&app, tree), 0.0..0.0, "crown cards wait");
+        assert_eq!(start_margin(&app, tree), 0.0..0.0, "the middle tier waits");
     }
 
     #[test]
@@ -652,19 +747,20 @@ mod tests {
         let (mut app, _, tree) = streaming_with(pose, GpuScans::new(1 << 30));
         app.update();
         assert!(app.world().entity(tree).get::<CloseScan>().is_none());
-        assert_eq!(start_margin(&app, tree), 0.0..0.0, "the crown stays");
+        assert_eq!(start_margin(&app, tree), 0.0..0.0, "the middle tier stays");
     }
 
     #[test]
-    fn a_scan_that_leaves_the_gpu_takes_its_instance_and_shows_the_crown_again() {
+    fn a_scan_that_leaves_the_gpu_takes_its_instance_and_shows_the_middle_tier_again() {
         let pose = Transform::from_xyz(3.0, 0.0, 0.0).with_scale(Vec3::splat(12.0));
         let (mut app, _, tree) = streaming(pose);
         app.update();
         let scan = app.world().entity(tree).get::<CloseScan>().expect("scan").0;
-        // The scan loaded and the crown fades out where it fades in.
-        let mut tree_range = app.world_mut().entity_mut(tree);
-        let mut range = tree_range.get_mut::<VisibilityRange>().expect("range");
-        range.start_margin = close_range().end_margin;
+        // The scan loaded and the middle tier fades out where it fades in.
+        app.world_mut()
+            .run_system_cached_with(show_middle_from, (tree, close_range().end_margin))
+            .expect("runs");
+        assert_eq!(start_margin(&app, tree), close_range().end_margin);
 
         // Eviction: nothing is on the GPU any more.
         app.insert_resource(GpuScans::new(1 << 30));
@@ -672,7 +768,7 @@ mod tests {
 
         assert!(app.world().entity(tree).get::<CloseScan>().is_none());
         assert!(app.world().get_entity(scan).is_err(), "frees its VRAM");
-        assert_eq!(start_margin(&app, tree), 0.0..0.0, "the crown shows");
+        assert_eq!(start_margin(&app, tree), 0.0..0.0, "the middle tier shows");
     }
 
     /// The books of a card too tight for the tree's pinned scan beside an idle
