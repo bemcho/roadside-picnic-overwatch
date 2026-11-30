@@ -113,15 +113,15 @@ pub(crate) struct PanicBeat {
 /// Arthur's two bolts on the Ridge: into the heat patch, and into the
 /// lightning in the hollow.
 pub(crate) const PANIC_BEATS: [PanicBeat; 2] = [
-    // track 1900 m, 1 m outside the heat patch's reach
+    // track 1900 m, 7 m outside the heat patch's reach; the mark 1.5 m in
     PanicBeat {
         at: Vec2::new(-649.7, -173.6),
-        toward: Vec2::new(-643.2, -171.1),
+        toward: Vec2::new(-641.8, -170.5),
     },
-    // track 2128 m, 6 m outside the hollow's lightning
+    // track 2128 m, 7 m outside the hollow's lightning; the mark 1.5 m in
     PanicBeat {
         at: Vec2::new(-727.5, 40.7),
-        toward: Vec2::new(-734.1, 38.2),
+        toward: Vec2::new(-735.5, 37.6),
     },
 ];
 
@@ -227,12 +227,12 @@ pub(crate) const ROWS: &[Row] = &[
     Row::new(MosquitoBald, -426.3, -113.6),
     // 16: track 1690 m, -15.0 m left
     Row::new(WitchsJelly, -507.7, -158.8),
-    // 17: track 1900 m, -13.0 m left
-    Row::new(HeatPatch, -637.6, -168.9),
+    // 17: track 1900 m, -19.0 m left
+    Row::new(HeatPatch, -632.0, -166.8),
     // 18: track 2090 m, +8.0 m left: the gentle slope into the hollow
     Row::new(MosquitoBald, -721.4, 2.3),
-    // 19: track 2128 m, +10.0 m left
-    Row::new(Lightning, -736.9, 37.1),
+    // 19: track 2128 m, +11.0 m left
+    Row::new(Lightning, -737.8, 36.7),
     // 20: track 2240 m, +5.5 m left
     Row::new(Lightning, -795.0, 123.2).linked(21),
     // 21: track 2240 m, -5.5 m left
@@ -424,14 +424,24 @@ mod tests {
     }
 
     #[test]
-    fn each_panic_beat_runs_6_5_to_7_5_m_into_its_hazard() {
+    // A "Down!" within 1.5 s of the bolt stops Arthur within 6.75 m (he runs
+    // at 4.5 m/s), short of the hazard; unheeded, he runs on to his mark
+    // inside its reach.
+    fn each_panic_beat_meets_its_hazard_just_past_a_heeded_stop() {
         for PanicBeat { at, toward } in PANIC_BEATS {
-            let run = at.distance(toward);
-            assert!((6.5..=7.5).contains(&run), "a {run:.1} m run");
             assert!(!ROWS.iter().any(|row| deadly_at(row, at)), "{at} is safe");
             assert!(
                 ROWS.iter().any(|row| deadly_at(row, toward)),
                 "{toward} is not"
+            );
+            let run = (toward - at).normalize();
+            let edge = (0..=1000)
+                .map(|step| step as f32 * 0.01)
+                .find(|&along| ROWS.iter().any(|row| deadly_at(row, at + run * along)))
+                .expect("the hazard on the run");
+            assert!(
+                (6.75..7.25).contains(&edge),
+                "the hazard begins {edge:.2} m along"
             );
         }
     }
