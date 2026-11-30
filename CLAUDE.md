@@ -27,7 +27,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
 
 ## Controls
 
-- **Any key** — enter the Zone from the hangar splash once loading finishes
+- **Up/Down, Enter** (or the mouse) — on the hangar splash, once loading finishes,
+  choose a save to load, a finished chapter to replay or a new game; **Del** deletes
+  the save under the cursor (it asks first)
 - **Left click** — move the stalker there (pathfinding around obstacles and deep
   water; long trips run). While driving, click to drive there (as near as the
   vehicle can get, where it stops).
@@ -62,9 +64,13 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **M** — open / close the Harmont map
 - **N** — mute / unmute game audio
 - **V** — lift / restore the fog of war (for testing)
-- **F5** — save progress (it also saves every minute and on quitting)
+- **F5** — pause and open the save list (six slots; a used one asks before
+  overwriting). The autosave also writes every minute, after danger (an
+  anomaly passed close, the Perimeter crossed, a chapter finished) and on quitting
+- **L** (paused) — open the load list: load a save in place, replay a chapter, start anew
 - **Q** — quit
-- Start with `cargo run --release -- --new` to ignore the save and begin afresh
+- Start with `cargo run --release -- --new` to begin afresh, or `-- --continue` to
+  load the newest save, past the splash's load list
 - `cargo run --release -- --vram <GB>` caps the video memory the game uses:
   normally it caps the driver's live budget (by default the game takes what
   the driver's budget allows); where the driver can't report VRAM, it is the
@@ -116,6 +122,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
 | RAM and GPU (UHD scans from RAM, GPU scan budget, `--vram`, `GpuTier` and `--gpu-tier`, CPU light clustering, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/mod.rs`, `frame_trace.rs` |
 | Entering the Zone (curtain) | `ui/curtain.rs` |
+| Saves (slots, format, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `ui/saves.rs` |
 | Death splash (gray-out, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
 
 Rules that hold everywhere:
@@ -278,7 +285,7 @@ This project follows idiomatic Bevy ECS. Read these before adding code:
 src/
 ├── main.rs          # App entry point: default plugins + state setup
 ├── states.rs        # AppState + InGamePhase, state transitions, pause toggle
-├── save.rs          # saved progress: survey, clock, stalker and car positions
+├── save/            # seven save slots, their text format, loading in place, the autosave
 ├── frame_trace.rs   # --trace-frames: one CSV row per frame (native only)
 ├── collider_dump.rs # --dump-colliders: sweep the map, write every collider (native only)
 ├── dump.rs          # world dumps for the offline tools (ignored tests; tests only)
@@ -292,19 +299,22 @@ src/
 ├── world/           # terrain, water, roads, scenery, base, sites, wildlife, weather, fog
 │   └── pillars/     # generated collision and relief data (tools/trim_tree_base.py,
 │                    #   tools/sample_landmark_ground.py) — regenerate, don't hand-edit
-└── ui/              # splash, curtain, death splash, HUD, tooltips; ui/text.rs holds display strings
+└── ui/              # splash, save menu, curtain, death splash, HUD, tooltips; ui/text.rs holds display strings
 ```
 
 The world is rebuilt deterministically from fixed seeds and placements; there is
-no physics crate or networking. `save.rs` keeps the player's progress: the
+no physics crate or networking. `save/` keeps the player's progress: the
 `Explored` survey, the clock, where the stalker, their car and (once taken)
-the Institute carrier stand, the anomalies found and whether Chapter 1 is done, in a
-plain text file (`progress.txt` in `$XDG_DATA_HOME/roadside-picnic`,
-`~/.local/share/roadside-picnic`, `%APPDATA%` or `~/Library/Application
-Support`), written atomically on F5, every minute and on quitting, and restored
-on the first in-game frame. The web build keeps none. Playtests should set
+the Institute carrier stand, the anomalies found and the chapters finished, in
+seven plain text slots (`saves/autosave.txt`, `save-1.txt` to `save-6.txt` under
+`$XDG_DATA_HOME/roadside-picnic`, `~/.local/share/roadside-picnic`, `%APPDATA%`
+or `~/Library/Application Support`), each written atomically. The autosave
+writes every minute, after danger and on quitting; the player saves from the
+F5 list and loads from the splash's list or the pause menu (L), in place over
+the running Zone. The web build keeps none. Playtests should set
 `XDG_DATA_HOME` to a scratch folder so they neither load nor overwrite the
-player's save.
+player's saves (`walk.sh` does, and enters with `--continue`). See **Saves** in
+`doc/world-reference.md`.
 
 ### Asset tiers
 

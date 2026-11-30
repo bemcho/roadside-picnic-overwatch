@@ -1,6 +1,7 @@
 //! Command-line launch options, parsed once in `main` and shared as a resource.
 //!
-//! `--new` ignores the saved progress; `--vram <GB>` caps the GPU memory the
+//! `--new` starts a new game and `--continue` loads the newest save, both
+//! without the splash's load list; `--vram <GB>` caps the GPU memory the
 //! game may use; `--gpu-tier modest|strong|exceptional` forces the GPU level
 //! effects scale to, for testing; `--trace-frames <FILE>` writes one CSV row
 //! per frame for hitch hunts (`frame_trace`); `--dump-colliders <FILE>` sweeps
@@ -19,8 +20,10 @@ pub const DEFAULT_VRAM_GB: f32 = 6.0;
 
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct LaunchOptions {
-    /// Start afresh instead of restoring the saved progress.
+    /// `--new`: start afresh without the load list.
     pub new: bool,
+    /// `--continue`: load the newest save without the load list.
+    pub continue_game: bool,
     /// `--vram`: the most GPU memory in GB the game may use; `None` takes what
     /// the driver reports.
     pub vram_gb: Option<f32>,
@@ -39,6 +42,7 @@ impl LaunchOptions {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--new" => options.new = true,
+                "--continue" => options.continue_game = true,
                 "--vram" => {
                     // A following flag is not the value: leave it for the next turn.
                     let value = args.next_if(|next| !next.starts_with("--"));
@@ -77,6 +81,12 @@ impl LaunchOptions {
         self.dump_colliders.is_none()
     }
 
+    /// Whether the splash enters the Zone at once instead of offering the
+    /// load list.
+    pub fn skips_menu(&self) -> bool {
+        self.new || self.continue_game || self.dump_colliders.is_some()
+    }
+
     pub fn from_env() -> Self {
         Self::parse(std::env::args().skip(1))
     }
@@ -105,11 +115,22 @@ mod tests {
     }
 
     #[test]
+    fn continue_parses() {
+        let options = parse(&["--continue"]);
+        assert!(options.continue_game && !options.new);
+        assert!(options.skips_menu());
+        assert!(parse(&["--new"]).skips_menu());
+        assert!(parse(&["--dump-colliders", "out.csv"]).skips_menu());
+        assert!(!parse(&["--vram", "8"]).skips_menu());
+    }
+
+    #[test]
     fn defaults_are_a_saved_run_without_a_vram_cap() {
         assert_eq!(
             parse(&[]),
             LaunchOptions {
                 new: false,
+                continue_game: false,
                 vram_gb: None,
                 gpu_tier: None,
                 trace_frames: None,
@@ -124,6 +145,7 @@ mod tests {
             parse(&["--vram", "12", "--new"]),
             LaunchOptions {
                 new: true,
+                continue_game: false,
                 vram_gb: Some(12.0),
                 gpu_tier: None,
                 trace_frames: None,
@@ -134,6 +156,7 @@ mod tests {
             parse(&["--new", "--vram", "7.5"]),
             LaunchOptions {
                 new: true,
+                continue_game: false,
                 vram_gb: Some(7.5),
                 gpu_tier: None,
                 trace_frames: None,
@@ -161,6 +184,7 @@ mod tests {
             parse(&["--vram", "--new"]),
             LaunchOptions {
                 new: true,
+                continue_game: false,
                 vram_gb: None,
                 gpu_tier: None,
                 trace_frames: None,

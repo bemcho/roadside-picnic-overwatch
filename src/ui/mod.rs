@@ -645,23 +645,35 @@ fn nearest_artifact<'a>(
 
 fn spawn_pause_menu(mut commands: Commands) {
     let root = commands
-        .spawn((PauseMenuRoot, Transform::default(), Visibility::default()))
+        .spawn((
+            PauseMenuRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
+        ))
         .id();
 
     commands.entity(root).with_children(|menu| {
         // Dimmed full-screen backdrop.
-        menu.spawn(Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(0.0),
-            left: Val::Px(0.0),
-            width: Val::Percent(100.0),
-            height: Val::Percent(100.0),
-            ..default()
-        });
+        menu.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(0.0),
+                left: Val::Px(0.0),
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
+        ));
 
         // Centered "PAUSED" label.
         menu.spawn((
             Text::new(text::PAUSE_TITLE),
+            TextLayout::justify(Justify::Center),
             TextFont {
                 font_size: FontSize::Px(40.0),
                 ..default()
@@ -679,6 +691,7 @@ fn spawn_pause_menu(mut commands: Commands) {
         // Below it: resume hint.
         menu.spawn((
             Text::new(text::PAUSE_HINT),
+            TextLayout::justify(Justify::Center),
             TextFont {
                 font_size: FontSize::Px(18.0),
                 ..default()
@@ -705,10 +718,22 @@ fn despawn_pause_menu(mut commands: Commands, roots: Query<Entity, With<PauseMen
 mod tests {
     use std::time::Duration;
 
+    use bevy::ecs::system::RunSystemOnce;
     use bevy::state::app::StatesPlugin;
     use bevy::time::TimeUpdateStrategy;
 
     use super::*;
+
+    #[test]
+    fn the_pause_menu_is_laid_out_as_ui() {
+        let mut world = World::new();
+        RunSystemOnce::run_system_once(&mut world, spawn_pause_menu)
+            .expect("the pause menu spawns");
+        let mut roots = world.query_filtered::<Has<Node>, With<PauseMenuRoot>>();
+        let rooted = roots.iter(&world).collect::<Vec<_>>();
+        // A UI node under a non-UI parent is never laid out: no PAUSED, no hints.
+        assert_eq!(rooted, [true]);
+    }
 
     #[test]
     fn hud_displays_frames_per_second_from_real_frame_time() {

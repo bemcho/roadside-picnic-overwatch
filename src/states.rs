@@ -69,9 +69,11 @@ pub enum SaveMenu {
 pub fn toggle_pause(
     keys: Res<ButtonInput<KeyCode>>,
     phase: Res<State<InGamePhase>>,
+    menu: Res<State<SaveMenu>>,
     mut next_phase: ResMut<NextState<InGamePhase>>,
 ) {
-    if !keys.just_pressed(KeyCode::Escape) {
+    // Esc in the save menu closes the menu, back to the pause menu.
+    if !keys.just_pressed(KeyCode::Escape) || *menu.get() != SaveMenu::Closed {
         return;
     }
     match phase.get() {

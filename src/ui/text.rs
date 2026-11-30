@@ -19,7 +19,7 @@ pub const HUD_TITLE: &str = "THE ZONE";
 pub const HUD_FPS_PENDING: &str = "FPS: --";
 pub const HUD_POSITION_PENDING: &str = "X: -- Y: -- Z: --";
 
-/// Shown for a moment after progress is saved (F5, every minute, on quitting).
+/// Shown for a moment after progress is saved (from the F5 list, every minute, on quitting).
 pub const PROGRESS_SAVED: &str = "Progress saved";
 
 /// Hint shown in the HUD corner.
@@ -492,7 +492,7 @@ pub const MAP_HINT: &str = "M: close the map";
 pub const MAP_BIRD: [&str; 2] = ["v", "-"];
 
 /// Hint shown in the pause menu.
-pub const PAUSE_HINT: &str = "ESC: resume";
+pub const PAUSE_HINT: &str = "ESC: resume | L: load game | F5: save";
 
 // The save menu (`ui/saves.rs`).
 pub const SAVE_LOAD_TITLE: &str = "LOAD GAME";
@@ -501,6 +501,10 @@ pub const SAVE_LOAD_HINT: &str = "Up/Down: choose | Enter: load | Del: delete | 
 pub const SAVE_SAVE_HINT: &str = "Up/Down: choose | Enter: save | Del: delete | Esc: back";
 pub const SAVE_CONFIRM_HINT: &str = "Enter: yes | Esc: no";
 pub const SAVE_DELETE: &str = "Delete";
+pub const SAVE_YES: &str = "Yes";
+pub const SAVE_NO: &str = "No";
+/// After a save's wall-clock time, which the game shows in UTC.
+pub const SAVE_UTC: &str = "UTC";
 pub const SAVE_CONTINUE: &str = "Continue";
 pub const SAVE_AUTOSAVE: &str = "Autosave";
 pub const SAVE_NEW_GAME: &str = "New game";

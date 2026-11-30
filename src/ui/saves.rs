@@ -4,11 +4,12 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use crate::launch::LaunchOptions;
 use crate::save::{
     LoadSave, PLAYER_SLOTS, Progress, SaveTo, SavedProgress, Slot, SlotInfo, chapter_start,
     new_game, slots,
 };
-use crate::states::{AppState, InGamePhase, SaveMenu, SplashPhase};
+use crate::states::{AppState, CutScene, InGamePhase, SaveMenu, SplashPhase};
 use crate::story::Chapter;
 use crate::world::{Terrain, in_zone, place_at};
 
@@ -26,6 +27,15 @@ impl Plugin for SavesPlugin {
             .add_systems(OnEnter(SaveMenu::Load), open_menu)
             .add_systems(OnEnter(SaveMenu::Save), open_menu)
             .add_systems(OnEnter(SaveMenu::Closed), close_menu)
+            .add_systems(
+                Update,
+                // The web build keeps no saves: no lists to open.
+                (open_save_menu, open_load_menu)
+                    .run_if(|| cfg!(not(target_arch = "wasm32")))
+                    .run_if(in_state(SaveMenu::Closed))
+                    .run_if(in_state(AppState::InGame))
+                    .run_if(in_state(CutScene::Off)),
+            )
             .add_systems(
                 Update,
                 (
@@ -55,11 +65,14 @@ enum Row {
 }
 
 impl Row {
-    fn loadable(&self) -> bool {
-        !matches!(
-            self,
-            Row::EmptySlot(_) | Row::Saved(SlotInfo { progress: None, .. })
-        )
+    /// Whether Enter does something with it in the `mode` list: any slot
+    /// takes a save; only a readable save, a chapter or a new game loads.
+    fn pickable(&self, mode: SaveMenu) -> bool {
+        match self {
+            Row::Saved(_) | Row::EmptySlot(_) if mode == SaveMenu::Save => true,
+            Row::EmptySlot(_) | Row::Saved(SlotInfo { progress: None, .. }) => false,
+            _ => true,
+        }
     }
 }
 
@@ -122,8 +135,8 @@ fn columns(row: &Row) -> (String, String) {
     }
 }
 
-/// When it was saved (UTC: the game keeps no time zone), the game's clock,
-/// and where the stalker stands.
+/// When it was saved (in UTC, and labeled so: the game reads no time zone),
+/// the game's clock, and where the stalker stands.
 fn detail(progress: &Progress) -> String {
     let minutes = (progress.hours.rem_euclid(24.0) * 60.0).round() as u32 % (24 * 60);
     let clock = format!("{:02}:{:02}", minutes / 60, minutes % 60);
@@ -140,9 +153,10 @@ fn detail(progress: &Progress) -> String {
     let time = progress.saved_at % 86_400;
     let month = text::MONTHS[(month - 1) as usize];
     format!(
-        "{day} {month} {:02}:{:02} | {clock} | {place}",
+        "{day} {month} {:02}:{:02} {} | {clock} | {place}",
         time / 3600,
-        time / 60 % 60
+        time / 60 % 60,
+        text::SAVE_UTC
     )
 }
 
@@ -175,6 +189,8 @@ enum MenuInput {
     Delete,
     Back,
     Hover(usize),
+    /// A row clicked: picks it, or says no to a question waiting.
+    Click(usize),
 }
 
 /// What an Enter now would confirm.
@@ -207,11 +223,54 @@ struct MenuRoot;
 #[derive(Component)]
 struct MenuRow(usize);
 
-/// On the splash, once the Zone is ready: the load list. The web build keeps
-/// no saves and enters on any key instead.
-fn offer_saves(mut menu: ResMut<NextState<SaveMenu>>) {
-    if cfg!(not(target_arch = "wasm32")) {
+/// On the splash, once the Zone is ready: the load list, unless the
+/// command line chose (`--new`, `--continue`, a collider dump), which enters
+/// at once. The web build keeps no saves and enters on any key instead.
+fn offer_saves(
+    mut commands: Commands,
+    launch: Res<LaunchOptions>,
+    mut menu: ResMut<NextState<SaveMenu>>,
+    mut app: ResMut<NextState<AppState>>,
+) {
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
+    if !launch.skips_menu() {
         menu.set(SaveMenu::Load);
+        return;
+    }
+    // With no save yet, `--continue` starts a new game.
+    if launch.continue_game
+        && launch.keeps_progress()
+        && let Some(newest) = slots::newest()
+    {
+        commands.insert_resource(SavedProgress(newest));
+    }
+    app.set(AppState::InGame);
+}
+
+/// F5 in the Zone, walking or paused: the save list, over the pause menu.
+/// Not while dead, nor in a cut scene, whose moment a save cannot hold.
+fn open_save_menu(
+    keys: Res<ButtonInput<KeyCode>>,
+    phase: Res<State<InGamePhase>>,
+    mut next_phase: ResMut<NextState<InGamePhase>>,
+    mut next_menu: ResMut<NextState<SaveMenu>>,
+) {
+    if keys.just_pressed(KeyCode::F5) && *phase.get() != InGamePhase::Dead {
+        next_phase.set(InGamePhase::Paused);
+        next_menu.set(SaveMenu::Save);
+    }
+}
+
+/// L in the pause menu: the load list.
+fn open_load_menu(
+    keys: Res<ButtonInput<KeyCode>>,
+    phase: Res<State<InGamePhase>>,
+    mut next_menu: ResMut<NextState<SaveMenu>>,
+) {
+    if keys.just_pressed(KeyCode::KeyL) && *phase.get() == InGamePhase::Paused {
+        next_menu.set(SaveMenu::Load);
     }
 }
 
@@ -314,7 +373,13 @@ fn act_on_menu(
                     cursor.0 = row;
                 }
             }
-            MenuInput::Back if menu.confirm.is_some() => menu.confirm = None,
+            MenuInput::Click(_) | MenuInput::Back if menu.confirm.is_some() => {
+                menu.confirm = None;
+            }
+            MenuInput::Click(row) => {
+                cursor.0 = row.min(last);
+                pick(cursor.0, &mut menu, &mut effects);
+            }
             MenuInput::Back => effects.back(),
             MenuInput::Delete => {
                 if let Some(Row::Saved(info)) = menu.rows.get(cursor.0) {
@@ -457,37 +522,59 @@ fn draw_menu(mut commands: Commands, menu: Res<Menu>, roots: Query<Entity, With<
                 ..default()
             },
             BorderColor::all(Color::srgb(0.61, 0.48, 0.27)),
-            BackgroundColor(Color::srgba(0.035, 0.04, 0.047, 0.94)),
+            BackgroundColor(Color::srgb(0.035, 0.04, 0.047)),
             ChildOf(root),
         ))
         .id();
     commands.spawn((label(title, 3.4, CHOSEN_COLOR), ChildOf(panel)));
     for (index, row) in menu.rows.iter().enumerate() {
-        spawn_row(&mut commands, panel, index, row);
+        spawn_row(&mut commands, panel, index, row, menu.mode);
     }
     commands.spawn((label(hint, 2.2, DIM_COLOR), ChildOf(panel)));
-    if menu.confirm.is_none() && menu.rows.iter().any(|row| matches!(row, Row::Saved(_))) {
-        commands
-            .spawn((
-                Node {
-                    align_self: AlignSelf::FlexStart,
-                    padding: UiRect::axes(Val::VMin(1.2), Val::VMin(0.3)),
-                    border: UiRect::all(Val::Px(1.0)),
-                    ..default()
-                },
-                BorderColor::all(DIM_COLOR),
-                ChildOf(panel),
-            ))
-            .with_child(label(text::SAVE_DELETE, 2.2, ROW_COLOR))
-            .observe(|_: On<PointerClick>, mut input: MessageWriter<MenuInput>| {
-                input.write(MenuInput::Delete);
-            });
+    let buttons = commands
+        .spawn((
+            Node {
+                column_gap: Val::VMin(1.6),
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .id();
+    if menu.confirm.is_some() {
+        spawn_button(&mut commands, buttons, text::SAVE_YES, MenuInput::Pick);
+        spawn_button(&mut commands, buttons, text::SAVE_NO, MenuInput::Back);
+    } else if menu.rows.iter().any(|row| matches!(row, Row::Saved(_))) {
+        spawn_button(&mut commands, buttons, text::SAVE_DELETE, MenuInput::Delete);
     }
 }
 
-fn spawn_row(commands: &mut Commands, panel: Entity, index: usize, row: &Row) {
+/// A framed word that asks `input` of the menu when clicked.
+fn spawn_button(commands: &mut Commands, parent: Entity, word: &str, input: MenuInput) {
+    commands
+        .spawn((
+            Node {
+                padding: UiRect::axes(Val::VMin(1.2), Val::VMin(0.3)),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BorderColor::all(DIM_COLOR),
+            ChildOf(parent),
+        ))
+        .with_child(label(word, 2.2, ROW_COLOR))
+        .observe(
+            move |_: On<PointerClick>, mut menu: MessageWriter<MenuInput>| {
+                menu.write(input);
+            },
+        );
+}
+
+fn spawn_row(commands: &mut Commands, panel: Entity, index: usize, row: &Row, mode: SaveMenu) {
     let (name, detail) = columns(row);
-    let color = if row.loadable() { ROW_COLOR } else { DIM_COLOR };
+    let color = if row.pickable(mode) {
+        ROW_COLOR
+    } else {
+        DIM_COLOR
+    };
     commands
         .spawn((
             MenuRow(index),
@@ -518,8 +605,7 @@ fn spawn_row(commands: &mut Commands, panel: Entity, index: usize, row: &Row) {
         )
         .observe(
             move |_: On<PointerClick>, mut input: MessageWriter<MenuInput>| {
-                input.write(MenuInput::Hover(index));
-                input.write(MenuInput::Pick);
+                input.write(MenuInput::Click(index));
             },
         );
 }
@@ -596,7 +682,7 @@ mod tests {
         let slots = [damaged(Slot::Player(3))];
         let rows = rows(SaveMenu::Load, &slots);
         assert!(matches!(&rows[0], Row::Saved(i) if i.slot == Slot::Player(3)));
-        assert!(!rows[0].loadable());
+        assert!(!rows[0].pickable(SaveMenu::Load));
         assert!(matches!(rows[1], Row::NewGame));
         assert_eq!(
             columns(&rows[0]),
@@ -615,6 +701,9 @@ mod tests {
         assert!(matches!(rows[0], Row::EmptySlot(Slot::Player(1))));
         assert!(matches!(&rows[3], Row::Saved(i) if i.slot == Slot::Player(4)));
         assert!(matches!(rows[5], Row::EmptySlot(Slot::Player(6))));
+        // Every slot takes a save, the empty ones first of all.
+        assert!(rows.iter().all(|row| row.pickable(SaveMenu::Save)));
+        assert!(!rows[0].pickable(SaveMenu::Load));
     }
 
     #[test]
@@ -626,7 +715,7 @@ mod tests {
             progress.stalker = Vec3::new(BASE.0, terrain.height_at(BASE.0, BASE.1), BASE.1);
         }
         // 1 764 535 860 s is 30 Nov 2025, 20:51 UTC.
-        let detail = format!("30 Nov 20:51 | 14:05 | {}", text::HANGAR.title);
+        let detail = format!("30 Nov 20:51 UTC | 14:05 | {}", text::HANGAR.title);
         assert_eq!(
             columns(&Row::Saved(saved.clone())),
             ("Save 2".into(), detail.clone())
@@ -657,6 +746,35 @@ mod tests {
     }
 
     #[test]
+    fn a_new_game_on_the_command_line_skips_the_menu() {
+        use bevy::state::app::StatesPlugin;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, SavesPlugin))
+            .init_state::<AppState>()
+            .init_state::<SaveMenu>()
+            .add_sub_state::<SplashPhase>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(Terrain::new())
+            .insert_resource(LaunchOptions::parse(["--new".to_owned()]));
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<SplashPhase>>()
+            .set(SplashPhase::Ready);
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::InGame
+        );
+        assert_eq!(
+            *app.world().resource::<State<SaveMenu>>().get(),
+            SaveMenu::Closed
+        );
+        assert!(!app.world().contains_resource::<SavedProgress>());
+    }
+
+    #[test]
     fn the_menu_runs_with_no_menu_open() {
         use bevy::state::app::StatesPlugin;
 
@@ -673,5 +791,170 @@ mod tests {
             *app.world().resource::<State<SaveMenu>>().get(),
             SaveMenu::Closed
         );
+    }
+
+    mod in_game {
+        use bevy::state::app::StatesPlugin;
+
+        use super::*;
+        use crate::states::{CutScene, toggle_pause};
+        use crate::story::Stage;
+
+        /// The menu's plugin in the Zone, unpaused, with the pause toggle.
+        fn zone() -> App {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, StatesPlugin, SavesPlugin))
+                .init_state::<AppState>()
+                .init_state::<SaveMenu>()
+                .add_sub_state::<SplashPhase>()
+                .add_sub_state::<InGamePhase>()
+                .add_sub_state::<CutScene>()
+                .add_message::<LoadSave>()
+                .add_message::<SaveTo>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .insert_resource(Terrain::new())
+                .add_systems(Update, toggle_pause.run_if(in_state(AppState::InGame)));
+            app.world_mut()
+                .resource_mut::<NextState<AppState>>()
+                .set(AppState::InGame);
+            app.update();
+            app
+        }
+
+        /// Presses `key` for one frame, then lets the states settle.
+        fn tap(app: &mut App, key: KeyCode) {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(key);
+            app.update();
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(key);
+            keys.clear();
+            app.update();
+        }
+
+        fn set_phase(app: &mut App, phase: InGamePhase) {
+            app.world_mut()
+                .resource_mut::<NextState<InGamePhase>>()
+                .set(phase);
+            app.update();
+        }
+
+        fn menu(app: &App) -> SaveMenu {
+            *app.world().resource::<State<SaveMenu>>().get()
+        }
+
+        fn phase(app: &App) -> InGamePhase {
+            app.world().resource::<State<InGamePhase>>().get().clone()
+        }
+
+        #[test]
+        fn f5_opens_the_save_list_paused() {
+            let mut app = zone();
+            tap(&mut app, KeyCode::F5);
+            assert_eq!(menu(&app), SaveMenu::Save);
+            assert_eq!(phase(&app), InGamePhase::Paused);
+            assert!(app.world().contains_resource::<Menu>());
+        }
+
+        #[test]
+        fn f5_does_nothing_while_dead_or_in_a_cut_scene() {
+            let mut app = zone();
+            set_phase(&mut app, InGamePhase::Dead);
+            tap(&mut app, KeyCode::F5);
+            assert_eq!(menu(&app), SaveMenu::Closed);
+            set_phase(&mut app, InGamePhase::Running);
+            app.world_mut()
+                .resource_mut::<NextState<CutScene>>()
+                .set(CutScene::Playing);
+            app.update();
+            tap(&mut app, KeyCode::F5);
+            assert_eq!(menu(&app), SaveMenu::Closed);
+            assert_eq!(phase(&app), InGamePhase::Running);
+        }
+
+        #[test]
+        fn l_opens_the_load_list_only_when_paused() {
+            let mut app = zone();
+            tap(&mut app, KeyCode::KeyL);
+            assert_eq!(menu(&app), SaveMenu::Closed);
+            set_phase(&mut app, InGamePhase::Paused);
+            tap(&mut app, KeyCode::KeyL);
+            assert_eq!(menu(&app), SaveMenu::Load);
+        }
+
+        #[test]
+        fn esc_in_the_menu_returns_to_the_pause_menu_not_the_game() {
+            let mut app = zone();
+            tap(&mut app, KeyCode::F5);
+            tap(&mut app, KeyCode::Escape);
+            assert_eq!(menu(&app), SaveMenu::Closed);
+            assert_eq!(phase(&app), InGamePhase::Paused);
+            assert!(!app.world().contains_resource::<Menu>());
+        }
+
+        #[test]
+        fn saving_over_a_slot_asks_first() {
+            let mut app = zone();
+            tap(&mut app, KeyCode::F5);
+            app.world_mut().resource_mut::<Menu>().rows =
+                vec![Row::Saved(info(Slot::Player(1), 30, &[]))];
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::Enter);
+            app.update();
+            let asked = app.world().resource::<Menu>().confirm;
+            assert!(matches!(asked, Some(Confirm::Overwrite(Slot::Player(1)))));
+            assert_eq!(app.world().resource::<Messages<SaveTo>>().len(), 0);
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(KeyCode::Enter);
+            keys.clear();
+            keys.press(KeyCode::Enter);
+            app.update();
+            let saved: Vec<Slot> = app
+                .world()
+                .resource::<Messages<SaveTo>>()
+                .iter_current_update_messages()
+                .map(|save| save.0)
+                .collect();
+            assert_eq!(saved, [Slot::Player(1)]);
+        }
+
+        #[test]
+        fn a_chapter_under_way_titles_the_save_list() {
+            let mut app = zone();
+            let mut chapter = Chapter::starting(0.0);
+            chapter.stage = Stage::Markers;
+            app.insert_resource(chapter);
+            tap(&mut app, KeyCode::F5);
+            let (title, _) = heading(app.world().resource::<Menu>());
+            assert!(title.contains(text::SAVE_CHAPTER_RESTARTS), "{title}");
+        }
+
+        #[test]
+        fn clicking_a_row_while_asked_says_no() {
+            let mut app = zone();
+            tap(&mut app, KeyCode::F5);
+            app.world_mut().resource_mut::<Menu>().rows = vec![
+                Row::Saved(info(Slot::Player(1), 30, &[])),
+                Row::EmptySlot(Slot::Player(2)),
+            ];
+            app.world_mut().resource_mut::<Menu>().confirm =
+                Some(Confirm::Overwrite(Slot::Player(1)));
+            app.world_mut().write_message(MenuInput::Click(1));
+            app.update();
+            assert!(app.world().resource::<Menu>().confirm.is_none());
+            assert_eq!(app.world().resource::<Messages<SaveTo>>().len(), 0);
+            // With no question, a click picks the row.
+            app.world_mut().write_message(MenuInput::Click(1));
+            app.update();
+            let saved: Vec<Slot> = app
+                .world()
+                .resource::<Messages<SaveTo>>()
+                .iter_current_update_messages()
+                .map(|save| save.0)
+                .collect();
+            assert_eq!(saved, [Slot::Player(2)]);
+        }
     }
 }

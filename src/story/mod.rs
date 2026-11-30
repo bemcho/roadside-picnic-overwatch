@@ -26,6 +26,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::player::{Driving, Galosh, Player, Respawn, fly_galosh, interact_vehicle, spawn_galosh};
+use crate::save::SaveRestored;
 use crate::states::{AppState, CutScene, InGamePhase};
 use crate::world::{Explored, Terrain, WorldClock, borscht};
 use crate::zone::{Anomaly, AnomalyKind, ThrowNut, barring_bald, garage, markers};
@@ -217,6 +218,7 @@ impl Plugin for StoryPlugin {
             Update,
             (
                 restart_on_respawn,
+                berth_on_restore,
                 advance_chapter,
                 enter_stage,
                 cue_cutscene.after(cutscene::roll_cutscene),
@@ -482,6 +484,33 @@ fn hold_clock(
 }
 
 /// Dying in the chapter starts it over: everyone back in the yard.
+/// A save restored with its chapter not done starts it at the berth, even
+/// over a game whose chapter stood finished (which `restart_on_respawn`
+/// leaves alone).
+fn berth_on_restore(
+    mut restored: MessageReader<SaveRestored>,
+    chapter: Res<Chapter>,
+    terrain: Res<Terrain>,
+    mut galoshes: Query<(&mut Galosh, &mut Transform), With<ChapterGalosh>>,
+) {
+    if restored.read().count() == 0 || chapter.done() {
+        return;
+    }
+    berth(&terrain, &mut galoshes);
+}
+
+/// The chapter's galosh back in its berth, as the chapter starts it.
+fn berth(
+    terrain: &Terrain,
+    galoshes: &mut Query<(&mut Galosh, &mut Transform), With<ChapterGalosh>>,
+) {
+    for (mut galosh, mut pose) in galoshes {
+        galosh.reset();
+        *pose = Transform::from_translation(BERTH.extend(terrain.mesh_height_at(BERTH)).xzy())
+            .with_rotation(pose.rotation);
+    }
+}
+
 fn restart_on_respawn(
     time: Res<Time>,
     mut respawns: MessageReader<Respawn>,
@@ -495,16 +524,48 @@ fn restart_on_respawn(
     }
     *chapter = Chapter::starting(time.elapsed_secs());
     clock.release(0.0);
-    for (mut galosh, mut pose) in &mut galoshes {
-        galosh.reset();
-        *pose = Transform::from_translation(BERTH.extend(terrain.mesh_height_at(BERTH)).xzy())
-            .with_rotation(pose.rotation);
-    }
+    berth(&terrain, &mut galoshes);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_save_restored_before_the_chapter_ends_berths_its_galosh() {
+        let mut app = App::new();
+        app.add_message::<SaveRestored>()
+            .insert_resource(Terrain::new())
+            .insert_resource(Chapter::starting(0.0))
+            .add_systems(Update, berth_on_restore);
+        let flown = Vec3::new(-400.0, 30.0, 200.0);
+        let galosh = app
+            .world_mut()
+            .spawn((
+                ChapterGalosh,
+                Galosh::default(),
+                Transform::from_translation(flown),
+            ))
+            .id();
+        app.update();
+        let at = |app: &App| {
+            app.world()
+                .get::<Transform>(galosh)
+                .map(|t| t.translation.xz())
+        };
+        assert_eq!(at(&app), Some(flown.xz()), "only a restore moves it");
+        app.world_mut().write_message(SaveRestored);
+        app.update();
+        assert_eq!(at(&app), Some(BERTH));
+        // A save with the chapter done leaves the galosh where it is.
+        app.insert_resource(Chapter::finished());
+        app.world_mut()
+            .entity_mut(galosh)
+            .insert(Transform::from_translation(flown));
+        app.world_mut().write_message(SaveRestored);
+        app.update();
+        assert_eq!(at(&app), Some(flown.xz()));
+    }
 
     #[test]
     fn an_e_by_the_full_empty_lifts_it_and_boards_nothing() {

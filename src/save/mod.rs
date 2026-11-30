@@ -1,21 +1,24 @@
 //! Saved progress: the ground the stalker has surveyed, the time of day and
 //! where the stalker and their car stand, and the Institute's carrier once
-//! they have taken it, the anomalies found and whether Chapter 1 is done.
-//! It is saved on F5, every minute and
-//! on quitting, and restored on entering the Zone; `--new` on the command line
-//! starts afresh. The save is a small text file in the platform's data folder
-//! (`progress_path`); the web build keeps none.
+//! they have taken it, the anomalies found and the chapters finished.
+//! Seven slots (`slots.rs`): the autosave, written every minute, after
+//! danger (`autosave.rs`) and on quitting, and six the player saves into
+//! from the F5 list (`ui/saves.rs`). A save is restored on entering the
+//! Zone from the splash's load list, or loaded in place over the Zone under
+//! way. Each is a small text file (`progress.rs`) in the platform's data
+//! folder; the web build keeps none.
 
 use bevy::prelude::*;
 
 use crate::launch::LaunchOptions;
 use crate::player::vehicle::{Carrier, Driving, Seat, Vehicle};
 use crate::player::{Player, Respawn, spawn_transform};
-use crate::states::{AppState, InGamePhase};
+use crate::states::{AppState, CutScene, InGamePhase};
 use crate::story::{Chapter, Finished};
 use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot, parked_car};
 use crate::zone::Discoveries;
 
+mod autosave;
 mod progress;
 pub(crate) mod slots;
 
@@ -32,6 +35,12 @@ pub struct SavePlugin;
 #[derive(Message)]
 pub struct ProgressSaved;
 
+/// A save has been put back into the Zone (`restore_progress`), for what
+/// the save does not record to settle: the rescue helicopter lets go and
+/// flies home, a chapter started over berths its galosh.
+#[derive(Message)]
+pub(crate) struct SaveRestored;
+
 /// Save the game into this slot at the end of the frame.
 #[derive(Message, Clone, Copy)]
 pub(crate) struct SaveTo(pub Slot);
@@ -41,8 +50,10 @@ impl Plugin for SavePlugin {
         app.add_message::<ProgressSaved>()
             .add_message::<LoadSave>()
             .add_message::<SaveTo>()
+            .add_message::<SaveRestored>()
             .add_systems(Startup, prepare_saves);
         add_load_systems(app);
+        autosave::add_autosave_systems(app);
         app.add_systems(
             Last,
             (request_autosave, save_progress.run_if(on_message::<SaveTo>))
@@ -159,6 +170,7 @@ fn restore_progress(
     mut stalkers: Stalker,
     mut cars: Car,
     mut carriers: Carriers,
+    mut restored: MessageWriter<SaveRestored>,
 ) {
     let (Some(mut explored), Some(mut clock), Ok((mut stalker, _)), Ok(mut car)) =
         (explored, clock, stalkers.single_mut(), cars.single_mut())
@@ -173,8 +185,11 @@ fn restore_progress(
     stalker.translation = progress.stalker;
     car.translation = progress.car;
     car.rotation = Quat::from_rotation_y(progress.car_yaw);
-    if let (Some(left), Ok((mut carrier, mut pose))) = (progress.carrier, carriers.single_mut()) {
-        carrier.leave(left, &mut pose, &terrain);
+    if let Ok((mut carrier, mut pose)) = carriers.single_mut() {
+        match progress.carrier {
+            Some(left) => carrier.leave(left, &mut pose, &terrain),
+            None => carrier.park(&mut pose, &terrain),
+        }
     }
     if let Some(mut discoveries) = discoveries {
         discoveries.0 = progress.found.iter().copied().collect();
@@ -189,23 +204,37 @@ fn restore_progress(
     if let Some(mut finished) = finished {
         finished.0 = progress.finished.clone();
     }
+    restored.write(SaveRestored);
     commands.remove_resource::<SavedProgress>();
 }
 
-/// Asks for the autosave on F5, every `AUTOSAVE_SECONDS` and when the game
+/// Asks for the autosave every `AUTOSAVE_SECONDS`, after danger (held
+/// while the stalker is dead or a cut scene plays) and when the game
 /// quits (the plugin holds it back until a save being loaded is restored).
 fn request_autosave(
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
     mut exits: MessageReader<AppExit>,
     mut since: Local<f32>,
+    mut danger: ResMut<autosave::Autosave>,
+    phase: Option<Res<State<InGamePhase>>>,
+    scene: Option<Res<State<CutScene>>>,
     mut saves: MessageWriter<SaveTo>,
 ) {
     *since += time.delta_secs();
     let quitting = exits.read().count() > 0;
-    let due = quitting || keys.just_pressed(KeyCode::F5) || *since >= AUTOSAVE_SECONDS;
-    if due {
+    let allowed = match (phase, scene) {
+        (Some(phase), Some(scene)) => {
+            autosave::autosave_allowed(&danger, phase.get().clone(), scene.get().clone())
+        }
+        _ => false,
+    };
+    if quitting || allowed || *since >= AUTOSAVE_SECONDS {
+        // Any write restarts the minute; only one the moment allows pays a
+        // held trigger (written mid-scene, it still owes one after).
         *since = 0.0;
+        if allowed {
+            danger.written();
+        }
         saves.write(SaveTo(Slot::Autosave));
     }
 }
@@ -365,6 +394,48 @@ fn save_progress(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_timer_save_in_a_cut_scene_keeps_the_danger_save_owed() {
+        use std::time::Duration;
+
+        use bevy::state::app::StatesPlugin;
+        use bevy::time::TimeUpdateStrategy;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<AppState>()
+            .add_sub_state::<InGamePhase>()
+            .add_sub_state::<CutScene>()
+            .add_message::<SaveTo>()
+            .init_resource::<autosave::Autosave>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(61)))
+            .add_systems(Update, request_autosave);
+        app.world_mut()
+            .resource_mut::<Time<Virtual>>()
+            .set_max_delta(Duration::from_secs(120));
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        app.update();
+        app.world_mut().resource_mut::<autosave::Autosave>().pending = true;
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Playing);
+        app.update();
+        app.update();
+        let writes = |app: &App| app.world().resource::<Messages<SaveTo>>().len();
+        assert!(writes(&app) > 0, "the minute still saves");
+        assert!(app.world().resource::<autosave::Autosave>().pending);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            16,
+        )));
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Off);
+        app.update();
+        assert!(!app.world().resource::<autosave::Autosave>().pending);
+    }
+
     fn progress() -> Progress {
         progress::sample()
     }
@@ -378,6 +449,7 @@ mod tests {
         world.insert_resource(WorldClock::default());
         world.insert_resource(Discoveries::default());
         world.insert_resource(Chapter::default());
+        world.init_resource::<Messages<SaveRestored>>();
         let stalker = world.spawn((Player::default(), Transform::default())).id();
         let car = world.spawn((Vehicle::default(), Transform::default())).id();
         let carrier = world.spawn((Carrier::new(), Transform::default())).id();
@@ -406,6 +478,7 @@ mod tests {
         let found: Vec<u16> = world.resource::<Discoveries>().0.iter().copied().collect();
         assert_eq!(found, saved.found);
         assert!(world.resource::<Chapter>().done());
+        assert_eq!(world.resource::<Messages<SaveRestored>>().len(), 1);
     }
 
     /// A world with every resource `restore_progress` reads, a stalker and a car.
@@ -418,6 +491,7 @@ mod tests {
         world.insert_resource(Discoveries::default());
         world.insert_resource(Chapter::default());
         world.insert_resource(Finished::default());
+        world.init_resource::<Messages<SaveRestored>>();
         world.spawn((Player::default(), Transform::default()));
         world.spawn((Vehicle::default(), Transform::default()));
         world
@@ -444,6 +518,30 @@ mod tests {
         );
         let chapter = world.resource::<Chapter>();
         assert!(!chapter.done() && !chapter.in_progress());
+    }
+
+    #[test]
+    fn a_save_without_the_carrier_puts_a_taken_one_back_in_its_bay() {
+        let mut world = restorable();
+        let terrain = Terrain::new();
+        let mut taken = Carrier::new();
+        let mut pose = Transform::default();
+        taken.leave((Vec2::new(-356.0, -588.5), 1.0), &mut pose, &terrain);
+        let carrier = world.spawn((taken, pose)).id();
+        restore(
+            &mut world,
+            Progress {
+                carrier: None,
+                ..progress()
+            },
+        );
+        let carrier_now = world.get::<Carrier>(carrier);
+        assert_eq!(carrier_now.and_then(Carrier::left_at), None);
+        assert!(carrier_now.is_some_and(|carrier| !carrier.on_expedition()));
+        let at = world
+            .get::<Transform>(carrier)
+            .map(|pose| pose.translation.xz());
+        assert!(at.is_some_and(|at| at.distance(Vec2::new(-356.0, -588.5)) > 10.0));
     }
 
     #[test]
@@ -524,6 +622,7 @@ mod tests {
             .add_sub_state::<InGamePhase>()
             .add_message::<Respawn>()
             .add_message::<LoadSave>()
+            .add_message::<SaveRestored>()
             .insert_resource(Terrain::new())
             .insert_resource(Explored::default())
             .insert_resource(WorldClock::at(22.0))

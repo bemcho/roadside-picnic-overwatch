@@ -52,7 +52,6 @@ pub(crate) fn delete(slot: Slot) -> io::Result<()> {
 }
 
 /// The most recently saved progress, from whichever slot holds it.
-#[expect(dead_code, reason = "--continue loads the newest save")]
 pub(crate) fn newest() -> Option<Progress> {
     list().into_iter().find_map(|info| info.progress)
 }

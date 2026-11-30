@@ -53,7 +53,7 @@ flowchart TD
         PL["PlayerPlugin: player/"]
         ZO["ZonePlugin: zone/"]
         UI["UiPlugin: ui/"]
-        SA["SavePlugin: save.rs"]
+        SA["SavePlugin: save/"]
     end
     subgraph INFRA["Asset infrastructure: assets/"]
         GS["GpuScansPlugin: VRAM budget, scan streaming, recovery"]
@@ -185,7 +185,7 @@ Two consequences follow everywhere in the code:
   the stalker's clips and the ferrofluid hold as in `Paused`, and the sounds
   gated on `Running` stop as they do in a pause.
 
-### 2.3 Startup to "Press any key"
+### 2.3 Startup to the load list
 
 1. `Startup` runs, unordered:
    - `preload_game_assets` (`assets/mod.rs:253`): the scenes, artifact previews,
@@ -199,7 +199,8 @@ Two consequences follow everywhere in the code:
      (`canopy.rs:345-349`);
    - `settle_gpu_tier` (`gpu_scans/vram.rs:69`) decides the `GpuTier`, so the
      pool and the probe built on entering the Zone already know it (section 3.6);
-   - `read_progress` (`save.rs:133`) and `start_ram_fill` (`ram_source.rs:229`).
+   - `prepare_saves` (`save/mod.rs`: moves a pre-slot `progress.txt` into the
+     autosave slot) and `start_ram_fill` (`ram_source.rs:229`).
 2. `OnEnter(AppState::Loading)` spawns the hangar backdrop, titles and an idle
    stalker (`ui/splash.rs:33-36`) and starts the hangar audio loop
    (`audio/mod.rs:51`).
@@ -211,8 +212,12 @@ Two consequences follow everywhere in the code:
      keeps it pending (`:233-244`);
    - sets `Ready` only when nothing is pending **and the list is non-empty**
      (`:245`).
-4. `OnEnter(SplashPhase::Ready)` shows "Press any key" and plays the ready chime
-   (`ui/splash.rs:48, 250`; `audio/mod.rs:52`).
+4. `OnEnter(SplashPhase::Ready)` shows "Choose a game" and plays the ready
+   chime (`ui/splash.rs`, `audio/mod.rs:52`), and `offer_saves`
+   (`ui/saves.rs`) opens the load list (`SaveMenu::Load`), or, with `--new`,
+   `--continue` or `--dump-colliders`, enters the Zone at once (`--continue`
+   first puts the newest save into `SavedProgress`). The web build keeps no
+   saves and still enters on any key (`continue_from_splash`).
 
 **Why the preload list is a contract.** The splash only knows what is in
 `PreloadedAssets`. An asset an `OnEnter(InGame)` spawn needs but nobody
@@ -551,42 +556,72 @@ a card with hardware ray tracing is Exceptional from `EXCEPTIONAL_RT_GB` 5.75 Gi
 
 ## 4. Saved progress
 
-`SavePlugin` (`save.rs:29-42`) keeps only the player's progress; the world itself
-is rebuilt from fixed seeds every run, so nothing else needs saving.
+`SavePlugin` (`save/mod.rs`) keeps only the player's progress; the world itself
+is rebuilt from fixed seeds every run, so nothing else needs saving. The menu
+that loads, saves and deletes is `ui/saves.rs` (section 2.3 for the splash).
 
 ```mermaid
 sequenceDiagram
-    participant S as Startup
+    participant M as ui/saves.rs (menu)
     participant U as Update (InGame)
+    participant P as PreUpdate / PostUpdate
     participant L as Last (InGame)
-    participant F as progress.txt
-    S->>F: read_progress (skipped with --new)
-    F-->>S: SavedProgress resource
-    U->>U: restore_progress waits for Explored, WorldClock, Player, Vehicle
-    U->>U: apply survey, clock, stalker, car, carrier, then remove SavedProgress
-    L->>L: save_due: F5, every 60 s or AppExit, and no restore pending
-    L->>F: write progress.tmp, rename over progress.txt
+    participant F as saves/*.txt
+    M->>F: slots::list (newest first, damaged last)
+    M->>U: splash: SavedProgress, then AppState::InGame
+    M->>U: in the Zone: LoadSave(Progress)
+    U->>U: begin_load: PendingLoad, InGamePhase::Running
+    P->>U: apply_load (PreUpdate): Respawn, SavedProgress
+    U->>U: every Respawn reader clears what the save replaces
+    P->>P: restore_progress (PostUpdate): survey, clock, stalker, car, carrier, found, Chapter, Finished
+    M->>L: SaveTo(Player(n)) from the F5 list
+    L->>L: request_autosave: SaveTo(Autosave) every 60 s, after danger, on AppExit
+    L->>F: save_progress: write slot.tmp, rename over the slot
     L-->>U: ProgressSaved message, HUD notice
 ```
 
-- **Format** (`to_text`, `save.rs:59`): header `roadside-picnic progress 1`,
-  then `hours`, `stalker x y z`, `car x y z yaw`, optional `carrier x z yaw`, and
-  `surveyed` as a 0/1 string. A wrong header, a non-finite number or a parse
-  error starts afresh with a warning (`:79, 124`).
-- **Restore** (`restore_progress`, `:157`) runs every frame until the resources
-  and the single `Player` and `Vehicle` exist, then removes `SavedProgress`
-  (`:182`). A survey of the wrong length is ignored, the rest still restores
-  (`:172-174`).
-- **Why `save_due` waits for the restore** (`:185-186`): an early F5 or quit
-  would otherwise overwrite the save with a fresh world.
-- **Why a stalker saved at the wheel comes back on foot** (`:217-228`,
-  `Seat::beside`): "the stalker comes back standing beside what they drove".
-- **Why write-then-rename** (`:271`): "a crash never leaves half a file". There
-  is no fsync, so this guards against the game crashing, not the machine
-  (inferred).
-- `--new` ignores the save but does not delete it; the next save overwrites it.
-  Quitting from the splash never saves. The web build saves nothing
-  (`Unsupported`).
+- **Slots** (`save/slots.rs`): `autosave.txt` and `save-1.txt` to `save-6.txt`
+  in `<data>/roadside-picnic/saves/`; `list`, `write`, `delete`, `newest` and
+  `migrate` (the old single `progress.txt` becomes the autosave).
+- **Format** (`save/progress.rs`): header `roadside-picnic progress 2`, then
+  `saved <unix seconds>`, `hours`, `stalker x y z`, `car x y z yaw`, optional
+  `carrier x z yaw`, `found`, `chapter1 done` and `finished`, and `surveyed`
+  as a 0/1 string. A v1 file (no `saved`, no `finished`) still reads. A wrong
+  header, a non-finite number or a parse error makes the slot "Damaged save",
+  listed but not loadable.
+- **Why a load is a respawn**: "every `Respawn` reader (most run only in
+  `InGamePhase::Running`) clears what the load replaces in the same frame";
+  `begin_load` resumes first, and `restore_progress` runs after them in
+  PostUpdate, "so the respawn's hangar spot never wins". A new `Respawn`
+  reader must run in Update. Anomalies found after the save are unfound
+  (`restore_discoveries`, guarded by `Ref::is_added` against a find made
+  that frame) and their stakes pulled (`pull_stakes`).
+- **Why saving waits for a restore**: `request_autosave` and `save_progress`
+  don't run while `SavedProgress` or `PendingLoad` exists; an early save or
+  quit would otherwise overwrite a slot with a fresh world.
+- **The danger autosave** (`save/autosave.rs`): `watch_danger` (Update,
+  Running) sets `Autosave.pending` on a close pass (`close_pass`: within twice
+  an anomaly's radius, then 30 m beyond it, a cluster once), a Perimeter
+  crossing (`crossed`, by `in_zone`), neither while `Chapter::in_progress`,
+  and on `Chapter::done` turning true. `request_autosave` writes when
+  `autosave_allowed` (not `Dead`, `CutScene::Off`); a write made while blocked
+  leaves the trigger owed. A move of over 50 m in one frame
+  (`TELEPORT_METERS`: a respawn, a load) starts the watch over. **Why by
+  position, not by `Respawn`**: a load restores the stalker in PostUpdate,
+  after the watch has looked at where they were, so a reset on the message
+  saw the old spot and counted the restore as a crossing.
+- **What the save does not record** settles on `SaveRestored`, written by
+  `restore_progress`: `run_rescue` drops the helicopter's whole errand and
+  flies home (`call_off`), and `berth_on_restore` (`story/mod.rs`) berths
+  the chapter's galosh when the restored chapter is not done. A save with no
+  carrier parks a taken one in its bay (`Carrier::park`).
+- **Why a stalker saved at the wheel comes back on foot** (`Seat::beside`):
+  "the stalker comes back standing beside what they drove".
+- **Why write-then-rename**: "a crash never leaves half a file". There is no
+  fsync, so this guards against the game crashing, not the machine (inferred).
+- `--new` starts a new game without reading any save; the next autosave
+  overwrites the autosave slot. Quitting from the splash never saves. The web
+  build saves nothing (`Unsupported`).
 
 ## 5. The ground: terrain, water, roads and the landscape
 
@@ -2346,16 +2381,19 @@ production (test-only `add_message` calls left out):
 | Message | Declared | Registered by | Writers | Readers |
 |---|---|---|---|---|
 | `Died` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies`, `stop_hearts` (`zone/anomalies.rs`), `fire_turrets` (`turrets/fire.rs:178`), `move_mutants` (`wildlife/mutants.rs:365`) | `die` (`ui/death.rs`): sets `InGamePhase::Dead` |
-| `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` (`zone/tells.rs`), `cut_on_respawn` (`story/cutscene.rs`) |
+| `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends; `apply_load` (`save/mod.rs`), a save loaded in place | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` (`zone/tells.rs`), `cut_on_respawn` (`story/cutscene.rs`) |
+| `SaveRestored` | `save/mod.rs` | `SavePlugin` | `restore_progress` | `run_rescue` (`world/rescue.rs`), `berth_on_restore` (`story/mod.rs`) |
 | `StageBegan` | `story/mod.rs` | `StoryPlugin` | `enter_stage`, once per stage change | `cue_cutscene` (`story/mod.rs`), `raise_evening` (`story/borscht.rs`) |
 | `ThrowNut` | `zone/nuts.rs` | `ZonePlugin` | `cue_cutscene` (the bald's scene) | `throw_asked_nuts` (`zone/nuts.rs`) |
 | `NutLanded` | `zone/nuts.rs` | `ZonePlugin` and `GameAudioPlugin` | `fly_nuts`, as a nut comes to rest (`Landing::Ground`, `Water`, `Bald`) | `play_nut_sounds` (`audio/nuts.rs`) |
 | `CreatureSound` | `wildlife/sound.rs:18-23` | `GameAudioPlugin` (`audio/mod.rs:41`) | `move_wildlife` (`wildlife/movement.rs:323`), `move_mutants`, via `MotionSound::emit` (`sound.rs:48`) | `play_creature_sounds` (`audio/creatures.rs:129`) |
 | `GunSound` | `turrets/fire.rs:30-34` | Audio (`audio/mod.rs:42`) and turrets (`turrets.rs:82`) | `fire_turrets` | `play_gun_sounds` (`audio/guns.rs:85`) |
 | `TreeBreak` | `tree_fall.rs:46-52` | `WorldPlugin` (`world/mod.rs:131`) | `pick_tree_to_break` (`tree_fall.rs:54`), `knock_down_light_solids` (`crush.rs:73`) | `break_selected_trees` (`tree_fall.rs:104`) |
-| `ProgressSaved` | `save.rs:24-25` | `SavePlugin` (`save.rs:29`) | `save_progress` | `show_saved_notice` (`ui/mod.rs:466`) |
+| `ProgressSaved` | `save/mod.rs` | `SavePlugin` | `save_progress` | `show_saved_notice` (`ui/mod.rs:466`) |
+| `SaveTo` | `save/mod.rs` | `SavePlugin` | `request_autosave`, the F5 list (`ui/saves.rs`) | `save_progress` |
+| `LoadSave` | `save/mod.rs` | `SavePlugin` | the load list in the Zone (`ui/saves.rs`) | `begin_load` |
 | `ScanTraffic` | `gpu_scans/streaming.rs` | `GpuScansPlugin` | `admit_scans` (`Loading`, `Left`), `note_resident_scans` (`Landed`) | `trace_frame` (`frame_trace.rs`, only with `--trace-frames`) |
-| `AppExit` (Bevy) | | Bevy | `quit_on_q` (`main.rs:74-76`), GPU recovery (`gpu_scans/recovery.rs:66`) | `save_due` (`save.rs:190-194`) |
+| `AppExit` (Bevy) | | Bevy | `quit_on_q` (`main.rs:74-76`), GPU recovery (`gpu_scans/recovery.rs:66`) | `request_autosave` (`save/mod.rs`) |
 
 ```mermaid
 flowchart LR
@@ -2380,7 +2418,7 @@ flowchart LR
     NR["note_resident_scans"] --> ST
     ST --> TF["trace_frame"]
     Q["quit_on_q"] --> AX(["AppExit"])
-    AX --> SD["save_due"]
+    AX --> SD["request_autosave"]
 ```
 
 **Timing.** Messages live two frames, so a reader must run within one frame of
