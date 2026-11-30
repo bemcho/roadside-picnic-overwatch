@@ -31,7 +31,7 @@ pub(crate) const DOWN_SECONDS: f32 = 4.0;
 /// How long after he bolts a "Down!" still reaches him, in seconds.
 const HEED_SECONDS: f32 = 1.5;
 /// How fast he runs when he bolts, in m/s.
-const PANIC_SPEED: f32 = 4.5;
+pub(super) const PANIC_SPEED: f32 = 4.5;
 /// How near a panic beat's spot on the trail sets him off, in metres.
 const PANIC_REACH: f32 = 3.0;
 /// How near Red comes back to him, waiting, to cut the trail, in metres.
@@ -83,6 +83,11 @@ impl Arthur {
             bolted: [false; PANIC_BEATS.len()],
             pace: 0.0,
         }
+    }
+
+    /// Running for a hazard (Red's "Down!" prompt shows).
+    pub(crate) fn panicking(&self) -> bool {
+        self.panic.is_some()
     }
 
     pub(crate) fn pace(&self) -> f32 {

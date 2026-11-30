@@ -12,9 +12,9 @@ pub(crate) mod markers;
 mod nuts;
 mod tells;
 
-pub(crate) use anomalies::KeepOut;
 pub(crate) use anomalies::barring_bald;
 pub use anomalies::{Anomaly, AnomalyKind, Discoveries};
+pub(crate) use anomalies::{Cycle, GRINDER_REST, KeepOut, Spared};
 pub(crate) use nuts::{Landing, NutLanded, ThrowNut};
 pub(crate) use tells::{Brushes, Drift};
 

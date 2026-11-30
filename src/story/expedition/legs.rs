@@ -55,6 +55,11 @@ impl Walk {
         }
     }
 
+    /// When the leg was reached, in elapsed seconds.
+    pub(crate) fn since(&self) -> f32 {
+        self.since
+    }
+
     /// From the briefing to the Sphere.
     pub(crate) fn under_way(&self) -> bool {
         (Leg::Staging..=Leg::Sphere).contains(&self.leg)
@@ -69,8 +74,6 @@ pub(crate) struct WalkFacts {
     pub chapter_one_done: bool,
     /// The leg's cut scene has played out.
     pub scene_over: bool,
-    /// Seconds in the current leg.
-    pub seconds: f32,
 }
 
 /// How near the door counts as at it, in meters.
@@ -140,7 +143,8 @@ pub(crate) fn next_leg(leg: Leg, facts: &WalkFacts) -> Option<Leg> {
             Some(Leg::Staging)
         }
         Leg::Staging if facts.scene_over => Some(Leg::Breach),
-        Leg::Rim if facts.scene_over => Some(Leg::Sphere),
+        // The sacrifice's scene is over once the grinder has Arthur.
+        Leg::Rim if facts.scene_over && facts.arthur.is_none() => Some(Leg::Sphere),
         Leg::Sphere if facts.red.distance(golden_sphere_spot()) < AT_SPHERE => Some(Leg::Done),
         _ => GATES
             .iter()
@@ -225,8 +229,12 @@ mod tests {
     #[test]
     fn the_rim_opens_the_way_down_once_the_sacrifice_is_over() {
         let mut rim = facts(along(2391.0));
+        rim.arthur = Some(along(2381.0));
         assert_eq!(next_leg(Leg::Rim, &rim), None);
+        // No scene yet (Red is short of the grinder): the rim holds.
         rim.scene_over = true;
+        assert_eq!(next_leg(Leg::Rim, &rim), None);
+        rim.arthur = None;
         assert_eq!(next_leg(Leg::Rim, &rim), Some(Leg::Sphere));
     }
 

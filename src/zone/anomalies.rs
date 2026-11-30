@@ -325,7 +325,7 @@ pub(crate) struct HeartFailure(pub Timer);
 /// Kirill's three minutes in the novel are an evening; the game keeps them short.
 pub(crate) const HEART_FAILURE_SECONDS: f32 = 180.0;
 /// A grinder lies spent this long after feeding.
-const GRINDER_REST: f32 = 600.0;
+pub(crate) const GRINDER_REST: f32 = 600.0;
 /// A merry ghost whirls this long of every `GHOST_PERIOD` seconds.
 const GHOST_ACTIVE: f32 = 14.0;
 const GHOST_PERIOD: f32 = 45.0;

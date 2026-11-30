@@ -4,25 +4,33 @@
 //! and over the ridge to the quarry. The walk moves through `Leg`s on how far
 //! Red has come (`legs.rs`, a pure rule); each leg sets the night's hour and
 //! holds the clock, and while it is under way (`Expedition::UnderWay`) the
-//! vehicles and the rescue helicopter stay out of it.
+//! vehicles and the rescue helicopter stay out of it. Four legs open with a
+//! cut scene (`shots.rs`): the briefing, the dawn card, the sacrifice at the
+//! rim (once Red nears the grinder) and Red's last words, after which he
+//! wakes at the hangar the next morning.
 
 mod arthur;
 mod legs;
+mod shots;
 mod trail;
 
+pub(crate) use arthur::Arthur;
 pub(crate) use legs::{Leg, Walk, borscht_door};
 
+use bevy::ecs::system::SystemParam;
 use bevy::gizmos::AppGizmoBuilder;
 use bevy::gizmos::config::{GizmoConfig, GizmoLineConfig};
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 
-use crate::player::Player;
+use crate::player::{Player, Respawn};
 use crate::save::SaveRestored;
 use crate::states::{AppState, CutScene, Expedition, InGamePhase};
-use crate::world::WorldClock;
+use crate::world::{Terrain, WorldClock, golden_sphere_spot};
+use crate::zone::chapter_four::ramp_grinder;
+use crate::zone::{Anomaly, AnomalyKind, Cycle, GRINDER_REST, Spared};
 
-use super::{Chapter, Finished};
+use super::{Chapter, Finished, cutscene};
 use legs::{WalkFacts, hour, next_leg};
 use trail::Trail;
 
@@ -34,6 +42,11 @@ pub(crate) struct LegBegan(pub Leg);
 
 /// Seconds a leg's cut scene has to start before the leg counts it over.
 const SCENE_START: f32 = 1.0;
+/// How near the ramp grinder Red comes on the rim before Arthur runs for it,
+/// in metres: the ring lies across the only way down.
+const SACRIFICE_REACH: f32 = 25.0;
+/// The hour Red wakes at the hangar, the morning after the walk.
+const MORNING: f32 = 8.0;
 /// The trail line's width in pixels, and its pull toward the camera so a
 /// shallow view does not bury it (as the order route's).
 const TRAIL_WIDTH: f32 = 1.5;
@@ -56,6 +69,7 @@ impl Plugin for ExpeditionPlugin {
                 },
             )
             .add_systems(Startup, arthur::preload_arthur)
+            .add_systems(OnExit(CutScene::Playing), close_walk_scene)
             .add_systems(
                 Update,
                 (
@@ -67,6 +81,8 @@ impl Plugin for ExpeditionPlugin {
                     arthur::record_trail,
                     arthur::startle_arthur,
                     arthur::move_arthur,
+                    cue_leg_scene,
+                    cue_sacrifice,
                 )
                     .chain()
                     .run_if(in_state(InGamePhase::Running)),
@@ -93,6 +109,7 @@ fn advance_walk(
     scene: Res<State<CutScene>>,
     mut walk: ResMut<Walk>,
     stalkers: Query<&Transform, With<Player>>,
+    arthurs: Query<&Transform, With<Arthur>>,
 ) {
     let Ok(red) = stalkers.single() else {
         return;
@@ -101,10 +118,9 @@ fn advance_walk(
     let seconds = now - walk.since;
     let facts = WalkFacts {
         red: red.translation.xz(),
-        arthur: None,
+        arthur: arthurs.single().ok().map(|arthur| arthur.translation.xz()),
         chapter_one_done: chapter.done() || finished.0.contains(&1),
         scene_over: seconds > SCENE_START && *scene.get() == CutScene::Off,
-        seconds,
     };
     if let Some(leg) = next_leg(walk.leg, &facts) {
         walk.leg = leg;
@@ -133,6 +149,7 @@ fn enter_leg(
     }
     match leg {
         Leg::Staging => next.set(Expedition::UnderWay),
+        Leg::Sphere => clock.release(0.0),
         Leg::Done => {
             finished.0.insert(4);
             clock.release(0.0);
@@ -149,5 +166,254 @@ fn end_on_restore(
 ) {
     if restored.read().count() > 0 {
         next.set(Expedition::Off);
+    }
+}
+
+/// The walk's cut scene playing, by the leg it tells: what its end does.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+struct WalkScene(Leg);
+
+/// Finds the cast for a walk scene.
+#[derive(SystemParam)]
+struct WalkCasting<'w, 's> {
+    terrain: Res<'w, Terrain>,
+    stalkers: Query<'w, 's, (Entity, &'static Transform), With<Player>>,
+    arthurs: Query<'w, 's, (Entity, &'static Transform), With<Arthur>>,
+}
+
+impl WalkCasting<'_, '_> {
+    fn cast(&self) -> Option<shots::WalkCast> {
+        let placed = |(entity, pose): (Entity, &Transform)| (entity, pose.translation);
+        let ground = |at: Vec2| at.extend(self.terrain.mesh_height_at(at)).xzy();
+        Some(shots::WalkCast {
+            red: placed(self.stalkers.single().ok()?),
+            arthur: self.arthurs.single().ok().map(placed),
+            grinder: ground(ramp_grinder()),
+            sphere: ground(golden_sphere_spot()),
+        })
+    }
+}
+
+fn play_walk_scene(
+    commands: &mut Commands,
+    next: &mut NextState<CutScene>,
+    leg: Leg,
+    cast: &shots::WalkCast,
+) {
+    let shots = shots::scene(leg, cast);
+    if !shots.is_empty() {
+        commands.insert_resource(WalkScene(leg));
+        cutscene::play(commands, next, shots);
+    }
+}
+
+/// Opens a leg with its cut scene; the rim's waits for `cue_sacrifice`.
+fn cue_leg_scene(
+    mut commands: Commands,
+    mut began: MessageReader<LegBegan>,
+    casting: WalkCasting,
+    mut next: ResMut<NextState<CutScene>>,
+) {
+    for &LegBegan(leg) in began.read() {
+        if leg == Leg::Rim {
+            continue;
+        }
+        if let Some(cast) = casting.cast() {
+            play_walk_scene(&mut commands, &mut next, leg, &cast);
+        }
+    }
+}
+
+/// On the rim, once Red nears the grinder, Arthur sees the Sphere and runs
+/// for it: the anomalies spare him until the scene ends.
+fn cue_sacrifice(
+    mut commands: Commands,
+    time: Res<Time>,
+    walk: Res<Walk>,
+    casting: WalkCasting,
+    mut next: ResMut<NextState<CutScene>>,
+    mut arthurs: Query<(Entity, &mut Arthur), Without<Spared>>,
+) {
+    if walk.leg != Leg::Rim {
+        return;
+    }
+    let (Some(cast), Ok((entity, mut arthur))) = (casting.cast(), arthurs.single_mut()) else {
+        return;
+    };
+    if cast.red.1.xz().distance(ramp_grinder()) > SACRIFICE_REACH {
+        return;
+    }
+    commands.entity(entity).insert(Spared);
+    arthur.bolt(ramp_grinder(), time.elapsed_secs());
+    play_walk_scene(&mut commands, &mut next, Leg::Rim, &cast);
+}
+
+/// What a walk scene leaves behind as it ends, or is skipped: after the
+/// sacrifice Arthur is gone and the grinder rests, so Red can pass; after
+/// the last words Red wakes at the hangar the next morning.
+fn close_walk_scene(
+    mut commands: Commands,
+    scene: Option<Res<WalkScene>>,
+    time: Res<Time>,
+    mut clock: ResMut<WorldClock>,
+    mut respawns: MessageWriter<Respawn>,
+    arthurs: Query<Entity, With<Arthur>>,
+    mut grinders: Query<(&Anomaly, &Transform, &mut Cycle)>,
+) {
+    let Some(&WalkScene(leg)) = scene.as_deref() else {
+        return;
+    };
+    commands.remove_resource::<WalkScene>();
+    match leg {
+        Leg::Rim => {
+            for arthur in &arthurs {
+                commands.entity(arthur).despawn();
+            }
+            let ramp = grinders.iter_mut().find(|(anomaly, place, _)| {
+                anomaly.kind == AnomalyKind::MeatGrinder
+                    && place.translation.xz().distance(ramp_grinder()) < 1.0
+            });
+            if let Some((_, _, mut cycle)) = ramp {
+                cycle.calm_until = time.elapsed_secs() + GRINDER_REST;
+            }
+        }
+        Leg::Done => {
+            respawns.write(Respawn);
+            clock.skip_to(MORNING);
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bevy::state::app::StatesPlugin;
+    use bevy::time::TimeUpdateStrategy;
+
+    use super::arthur::Arthur;
+    use super::*;
+    use crate::player::Respawn;
+    use crate::states::AppState;
+    use crate::world::{Terrain, golden_sphere_spot};
+    use crate::zone::chapter_four::ramp_grinder;
+    use crate::zone::{Anomaly, AnomalyKind, Cycle, GRINDER_REST, Spared};
+
+    /// The walk on `leg`, with what its scenes read.
+    fn walk_app(leg: Leg) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                500,
+            )))
+            .insert_state(AppState::InGame)
+            .add_sub_state::<InGamePhase>()
+            .add_sub_state::<CutScene>()
+            .add_sub_state::<Expedition>()
+            .insert_resource(Terrain::new())
+            .insert_resource(Walk {
+                leg,
+                since: 0.0,
+                entered: Some(leg),
+            })
+            .insert_resource(Chapter::finished())
+            .init_resource::<Finished>()
+            .insert_resource(WorldClock::at(11.0))
+            .add_message::<LegBegan>()
+            .add_message::<Respawn>()
+            .add_systems(
+                Update,
+                (advance_walk, enter_leg, cue_leg_scene, cue_sacrifice).chain(),
+            )
+            .add_systems(OnExit(CutScene::Playing), close_walk_scene);
+        app
+    }
+
+    fn placed(app: &App, at: Vec2) -> Transform {
+        let terrain = app.world().resource::<Terrain>();
+        Transform::from_translation(at.extend(terrain.mesh_height_at(at)).xzy())
+    }
+
+    fn scene_state(app: &App) -> CutScene {
+        app.world().resource::<State<CutScene>>().get().clone()
+    }
+
+    /// The reel runs out (or is skipped).
+    fn end_scene(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Off);
+        app.update();
+    }
+
+    #[test]
+    fn the_rim_scene_spares_arthur_until_the_grinder_takes_him() {
+        let mut app = walk_app(Leg::Rim);
+        let grinder = ramp_grinder();
+        let red = placed(&app, grinder + Vec2::X * 20.0);
+        let him = placed(&app, grinder + Vec2::X * 30.0);
+        let pit = placed(&app, grinder);
+        app.world_mut().spawn((Player::default(), red));
+        let arthur = app.world_mut().spawn((Arthur::new(), him)).id();
+        let anomaly = Anomaly {
+            kind: AnomalyKind::MeatGrinder,
+            index: 26,
+            radius: 5.0,
+        };
+        let pit = app.world_mut().spawn((anomaly, Cycle::default(), pit)).id();
+        app.update();
+        app.update();
+        assert_eq!(scene_state(&app), CutScene::Playing);
+        assert!(app.world().get::<Spared>(arthur).is_some());
+        let bolting = app
+            .world()
+            .get::<Arthur>(arthur)
+            .is_some_and(Arthur::panicking);
+        assert!(bolting, "he runs for the grinder");
+        assert_eq!(app.world().resource::<Walk>().leg, Leg::Rim);
+        end_scene(&mut app);
+        assert!(
+            app.world().get_entity(arthur).is_err(),
+            "the grinder took him"
+        );
+        let now = app.world().resource::<Time>().elapsed_secs();
+        let calm = app
+            .world()
+            .get::<Cycle>(pit)
+            .map_or(0.0, |cycle| cycle.calm_until);
+        assert!(
+            (calm - now - GRINDER_REST).abs() < 1.0,
+            "rests until {calm}"
+        );
+        for _ in 0..8 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Walk>().leg, Leg::Sphere);
+    }
+
+    #[test]
+    fn finishing_records_chapter_four_and_wakes_red_at_the_hangar() {
+        let mut app = walk_app(Leg::Sphere);
+        let red = placed(&app, golden_sphere_spot() + Vec2::X * 4.0);
+        app.world_mut().spawn((Player::default(), red));
+        app.world_mut()
+            .resource_mut::<NextState<Expedition>>()
+            .set(Expedition::UnderWay);
+        app.update();
+        app.update();
+        assert!(app.world().resource::<Finished>().0.contains(&4));
+        assert_eq!(
+            *app.world().resource::<State<Expedition>>().get(),
+            Expedition::Off
+        );
+        assert_eq!(scene_state(&app), CutScene::Playing);
+        assert!(app.world().resource::<Messages<Respawn>>().is_empty());
+        let before = app.world().resource::<WorldClock>().hours();
+        end_scene(&mut app);
+        assert!(!app.world().resource::<Messages<Respawn>>().is_empty());
+        let clock = app.world().resource::<WorldClock>();
+        assert_eq!(clock.hour(), 8.0);
+        assert!(clock.hours() > before, "the next morning");
     }
 }

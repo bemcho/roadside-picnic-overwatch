@@ -186,6 +186,7 @@ impl Plugin for StoryPlugin {
         .init_resource::<Chapter>()
         .init_resource::<Finished>()
         .init_resource::<scene::ShimmerCrossing>()
+        .init_resource::<hud::RideAsked>()
         .add_message::<StageBegan>()
         .add_message::<LiftEmpty>()
         .add_systems(Startup, crew::preload_crew)
@@ -228,7 +229,9 @@ impl Plugin for StoryPlugin {
                 hold_clock,
                 scene::cross_shimmer,
                 crew::walk_crew,
-                hud::update_story_hud.run_if(in_state(CutScene::Off)),
+                (hud::note_ride_asked, hud::update_story_hud)
+                    .chain()
+                    .run_if(in_state(CutScene::Off)),
             )
                 .chain()
                 // After the stalker has boarded, left or respawned this frame.
