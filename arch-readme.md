@@ -976,8 +976,9 @@ Useful query relationships:
   fog texture of one texel per survey cell is redrawn only when the map opens
   or `Explored` changes,
 - the locator ring (`ui/locator.rs`) is a world-space mesh, not a UI node: each
-  frame `update_locator` lays its vertices on `Terrain::mesh_height_at` plus
-  `water_depth_at` around the `Player` (wider while `Driving`), widens it to
+  frame `update_locator` lays its vertices on the rendered ground, read from a
+  `MeshPatch` of the 2 m vertices under it (`Terrain::small_mesh_patch`), plus
+  one `water_depth_at` per segment, around the `Player` (wider while `Driving`), widens it to
   a minimum size in screen pixels, and pulses it while the player's ground
   position stays put. Its material's `depth_bias` is relative to depth on the
   float depth buffer, so it shows over the road surface at every zoom.

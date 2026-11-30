@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use crate::player::vehicle::Driving;
 use crate::player::{Player, PlayerCamera};
 use crate::states::AppState;
-use crate::world::Terrain;
+use crate::world::{MeshPatch, Terrain};
 
 /// Vertices around the ring.
 const SEGMENTS: usize = 96;
@@ -41,6 +41,9 @@ const PULSE_SWELL: f32 = 0.2;
 const PULSE_FADE: f32 = 0.55;
 /// How quickly the pulse sets in when the stalker stops, per second.
 const PULSE_RATE: f32 = 4.0;
+/// The most ground vertices sampled into a patch for the ring; a far zoom's
+/// wider ring samples its points one by one instead.
+const PATCH_VERTICES: usize = 4096;
 
 #[derive(Component, Default)]
 pub(super) struct Locator {
@@ -133,14 +136,44 @@ pub(super) fn update_locator(
     let radius = radius.max(0.5 * MIN_DIAMETER / pixels) * swell;
     let width = width.max(MIN_WIDTH / pixels);
     let lift = LIFT + LIFT_PIXELS / pixels.max(1.0);
-    let ground = |at: Vec2| terrain.mesh_height_at(at) + terrain.water_depth_at(at.x, at.y);
-    let positions = ring_vertices(center, radius, width, |at| ground(at) + lift);
+    let ground = Ground::around(&terrain, center, radius + width);
+    let positions = ring_vertices(
+        center,
+        radius,
+        width,
+        |at| ground.height(at) + lift,
+        |at| terrain.water_depth_at(at.x, at.y),
+    );
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
     mesh.insert_attribute(
         Mesh::ATTRIBUTE_COLOR,
         vec![[1.0, 1.0, 1.0, alpha]; 2 * SEGMENTS],
     );
     visibility.set_if_neq(Visibility::Inherited);
+}
+
+/// The rendered ground under the ring, each grid vertex sampled once per
+/// frame (192 points cost ~0.6 ms a frame through `mesh_height_at`).
+enum Ground<'a> {
+    Patch(MeshPatch),
+    PointByPoint(&'a Terrain),
+}
+
+impl<'a> Ground<'a> {
+    /// The ground within `reach` of `center`.
+    fn around(terrain: &'a Terrain, center: Vec2, reach: f32) -> Self {
+        let reach = Vec2::splat(reach);
+        terrain
+            .small_mesh_patch(center - reach, center + reach, PATCH_VERTICES)
+            .map_or(Self::PointByPoint(terrain), Self::Patch)
+    }
+
+    fn height(&self, at: Vec2) -> f32 {
+        match self {
+            Self::Patch(patch) => patch.height_at(at),
+            Self::PointByPoint(terrain) => terrain.mesh_height_at(at),
+        }
+    }
 }
 
 /// How many screen pixels one meter across the view spans at `point`.
@@ -152,19 +185,22 @@ fn pixels_per_meter(camera: &Camera, eye: &GlobalTransform, point: Vec3) -> Opti
     Some(middle.distance(side)).filter(|&pixels| pixels > 0.0)
 }
 
-/// Inner and outer edge vertices, in turn, around a ring standing on `height`.
+/// Inner and outer edge vertices, in turn, around a ring standing on `height`,
+/// raised by the `water` at the middle of each segment's width.
 fn ring_vertices(
     center: Vec2,
     radius: f32,
     width: f32,
     height: impl Fn(Vec2) -> f32,
+    water: impl Fn(Vec2) -> f32,
 ) -> Vec<[f32; 3]> {
     (0..SEGMENTS)
         .flat_map(|i| {
             let toward = Vec2::from_angle(i as f32 * TAU / SEGMENTS as f32);
+            let wading = water(center + toward * radius);
             [radius - 0.5 * width, radius + 0.5 * width].map(|r| {
                 let at = center + toward * r;
-                [at.x, height(at), at.y]
+                [at.x, height(at) + wading, at.y]
             })
         })
         .collect()
@@ -178,13 +214,45 @@ mod tests {
     fn the_ring_follows_the_ground_around_its_center() {
         let center = Vec2::new(40.0, -12.0);
         let slope = |at: Vec2| 0.1 * at.x + 2.0;
-        let vertices = ring_vertices(center, 3.0, 0.2, slope);
+        let vertices = ring_vertices(center, 3.0, 0.2, slope, |_| 0.0);
         assert_eq!(vertices.len(), 2 * SEGMENTS);
         for (i, [x, y, z]) in vertices.into_iter().enumerate() {
             let at = Vec2::new(x, z);
             let expected = if i % 2 == 0 { 2.9 } else { 3.1 };
             assert!((at.distance(center) - expected).abs() < 1e-4);
             assert!((y - slope(at)).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn the_ring_samples_the_rendered_ground_once_per_vertex_cell() {
+        // By the hangar, around the crater's rim, and at a far zoom's reach.
+        let terrain = Terrain::new();
+        for (center, reach) in [
+            (Vec2::new(905.0, -175.0), 1.0),
+            (Vec2::new(-1260.0, 115.0), 4.0),
+            (Vec2::new(-1260.0, 115.0), 400.0),
+        ] {
+            let ground = Ground::around(&terrain, center, reach);
+            for i in 0..SEGMENTS {
+                let at = center + Vec2::from_angle(i as f32 * TAU / SEGMENTS as f32) * reach;
+                let rendered = terrain.mesh_height_at(at);
+                assert!(
+                    (ground.height(at) - rendered).abs() < 1e-3,
+                    "{} against {rendered} at {at}",
+                    ground.height(at)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn both_edges_of_a_segment_share_its_water() {
+        let center = Vec2::ZERO;
+        let water = |at: Vec2| at.length();
+        let vertices = ring_vertices(center, 3.0, 1.0, |_| 0.0, water);
+        for pair in vertices.chunks(2) {
+            assert!((pair[0][1] - 3.0).abs() < 1e-4 && (pair[1][1] - 3.0).abs() < 1e-4);
         }
     }
 

@@ -204,6 +204,22 @@ impl Terrain {
         }
     }
 
+    /// `mesh_patch` over `low..high`, unless that box holds more than `limit`
+    /// vertices or leaves the detail tiles.
+    pub(crate) fn small_mesh_patch(
+        &self,
+        low: Vec2,
+        high: Vec2,
+        limit: usize,
+    ) -> Option<MeshPatch> {
+        let detail = TILE_RADIUS as f32 * TILE_SIZE;
+        let cells = ((high - low) / SPACING).ceil() + 2.0;
+        (low.abs().max_element() <= detail
+            && high.abs().max_element() <= detail
+            && cells.x * cells.y <= limit as f32)
+            .then(|| self.mesh_patch(low, high))
+    }
+
     pub(crate) fn can_wade(&self, from: Vec2, to: Vec2, limit: f32) -> bool {
         let depth = self.water_depth_at(to.x, to.y);
         depth <= limit || depth < self.water_depth_at(from.x, from.y)
@@ -454,6 +470,26 @@ impl MeshPatch {
         let square = grid.floor().as_ivec2().clamp(IVec2::ZERO, self.size - 2);
         let uv = grid - square.as_vec2();
         self.grade(square, uv.x + uv.y > 1.0)
+    }
+
+    /// The rendered ground's height at `at`, inside the patch's box: what
+    /// `Terrain::mesh_height_at` gives, from vertices sampled once.
+    pub(crate) fn height_at(&self, at: Vec2) -> f32 {
+        let grid = at / SPACING - self.origin.as_vec2();
+        let square = grid.floor().as_ivec2().clamp(IVec2::ZERO, self.size - 2);
+        let uv = grid - square.as_vec2();
+        let height = |dx: i32, dz: i32| {
+            let vertex = square + IVec2::new(dx, dz);
+            self.heights[(vertex.y * self.size.x + vertex.x) as usize]
+        };
+        let (b, c) = (height(1, 0), height(0, 1));
+        if uv.x + uv.y <= 1.0 {
+            let a = height(0, 0);
+            a + (b - a) * uv.x + (c - a) * uv.y
+        } else {
+            let d = height(1, 1);
+            d + (c - d) * (1.0 - uv.x) + (b - d) * (1.0 - uv.y)
+        }
     }
 
     /// The rendered triangles steeper than `max_grade` that share an edge
@@ -1021,6 +1057,24 @@ mod tests {
             }
         }
         assert!(steep > 100, "the box holds the crater's walls ({steep})");
+    }
+
+    #[test]
+    fn a_mesh_patch_holds_the_rendered_height() {
+        // Same box: crater walls, the road and the stitched tile edge.
+        let terrain = Terrain::new();
+        let (low, high) = (Vec2::new(-1290.0, 90.0), Vec2::new(-1230.0, 140.0));
+        let patch = terrain.mesh_patch(low, high);
+        for z in 0..100 {
+            for x in 0..120 {
+                let at = low + Vec2::new(x as f32 * 0.5 + 0.13, z as f32 * 0.5 + 0.21);
+                let (held, rendered) = (patch.height_at(at), terrain.mesh_height_at(at));
+                assert!(
+                    (held - rendered).abs() < 1e-3,
+                    "{held} against the mesh's {rendered} at {at}"
+                );
+            }
+        }
     }
 
     #[test]
