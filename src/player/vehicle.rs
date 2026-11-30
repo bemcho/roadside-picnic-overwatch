@@ -28,6 +28,7 @@ use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets;
+use crate::states::Expedition;
 use crate::world::{
     Collider, Crusher, Describe, Footing, InstitutePass, Pillar, Place, Recoverable, STEP_HEIGHT,
     Slung, TERRAIN_HALF_SIZE, Terrain, Underfoot, Weight, push_out, support_height,
@@ -389,15 +390,17 @@ type SlungStalker<'w, 's> = Query<'w, 's, (), (With<Player>, With<Slung>)>;
 
 pub(crate) fn interact_vehicle(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
+    (keys, expedition): (Res<ButtonInput<KeyCode>>, Option<Res<State<Expedition>>>),
     terrain: Res<Terrain>,
     (colliders, slung): (Solids, SlungStalker),
     mut seats: Query<(Entity, &Seat, &Transform, Option<&mut Vehicle>), Without<Player>>,
     mut players: Driver,
     mut cameras: Query<&mut OrbitCamera>,
 ) {
-    // Not on the rescue helicopter's cable or aboard it.
-    if !keys.just_pressed(KeyCode::KeyE) || !slung.is_empty() {
+    // Not on the rescue helicopter's cable or aboard it, nor on Chapter 4's
+    // walk, which is made on foot.
+    let walking = expedition.is_some_and(|state| *state.get() == Expedition::UnderWay);
+    if !keys.just_pressed(KeyCode::KeyE) || !slung.is_empty() || walking {
         return;
     }
     let Ok((player, mut feet, mut locomotion, mut visibility, driving)) = players.single_mut()

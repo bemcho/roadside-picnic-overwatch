@@ -137,6 +137,37 @@ const MAIN_ROAD: &[Vec2] = &[
 
 /// Chapter 1's road: out of the hangar yard, through the Institute gate in the
 /// Perimeter and along the broken asphalt highway to the Garage.
+/// Chapter 4's walk, Borscht to quarry (`story/expedition`).
+const CHAPTER_FOUR: &[Vec2] = &[
+    BORSCHT_LANE,
+    map(300.0, 585.0),
+    map(330.0, 560.0),
+    map(365.0, 535.0),
+    map(398.0, 510.0),
+    BREACH,
+    map(425.0, 509.0),
+    map(480.0, 505.0),
+    SOUTH_SUBURBS_FORK,
+    map(640.0, 470.0),
+    map(700.0, 455.0),
+    RED_TURN,
+    RAIL_CROSSING,
+    map(787.0, 449.0),
+    map(802.0, 450.0),
+    map(832.0, 431.0),
+    map(847.0, 426.0),
+    MARSH,
+    EMBANKMENT,
+    map(937.0, 476.0),
+    map(967.0, 478.0),
+    map(982.0, 439.0),
+    RIDGE,
+    map(1012.0, 356.0),
+    map(1027.0, 334.0),
+    map(1057.0, 318.0),
+    QUARRY,
+];
+
 const CHAPTER_ONE: &[Vec2] = &[
     Vec2::new(BASE.0, BASE.1 + 18.0),
     GATE,
@@ -176,35 +207,7 @@ const ROUTES: &[Route] = &[
     dirt(&[OLD_BORSCHT, BORSCHT_LANE, BORSCHT, CEMETERY]),
     // Chapter 4: from the Borscht through the illegal breach, over the
     // railway, along the marsh and through the pass to the quarry.
-    dirt(&[
-        BORSCHT_LANE,
-        map(300.0, 585.0),
-        map(330.0, 560.0),
-        map(365.0, 535.0),
-        map(398.0, 510.0),
-        BREACH,
-        map(425.0, 509.0),
-        map(480.0, 505.0),
-        SOUTH_SUBURBS_FORK,
-        map(640.0, 470.0),
-        map(700.0, 455.0),
-        RED_TURN,
-        RAIL_CROSSING,
-        map(787.0, 449.0),
-        map(802.0, 450.0),
-        map(832.0, 431.0),
-        map(847.0, 426.0),
-        MARSH,
-        EMBANKMENT,
-        map(937.0, 476.0),
-        map(967.0, 478.0),
-        map(982.0, 439.0),
-        RIDGE,
-        map(1012.0, 356.0),
-        map(1027.0, 334.0),
-        map(1057.0, 318.0),
-        QUARRY,
-    ]),
+    dirt(CHAPTER_FOUR),
     // The short track between the highway's end and the Chapter 4 route.
     dirt(&[RED_LINK, map(737.0, 395.0), RED_TURN]),
     dirt(&[SOUTH_SUBURBS_FORK, SUBURBS]),
@@ -247,6 +250,11 @@ pub(crate) fn traffic_routes() -> [(Vec<Vec2>, bool); 3] {
 /// Chapter 1's road, from the hangar yard to the Garage's gate (`story`).
 pub(crate) fn chapter_one_road() -> &'static [Vec2] {
     CHAPTER_ONE
+}
+
+/// Chapter 4's track, from the Borscht's lane to the quarry (`story`).
+pub(crate) fn chapter_four_track() -> &'static [Vec2] {
+    CHAPTER_FOUR
 }
 
 /// The Institute carrier's expedition (`player/vehicle/carrier.rs`): from the

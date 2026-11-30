@@ -10,7 +10,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::states::AppState;
+use crate::states::{AppState, Expedition};
 use crate::world::{Body, Boom, Collider, InstitutePass, Slung, Terrain, Weight, in_zone};
 use crate::zone::KeepOut;
 
@@ -328,6 +328,9 @@ pub(super) struct Routing<'w, 's> {
     carriers: Query<'w, 's, (), With<Carrier>>,
     galoshes: Query<'w, 's, (), With<Galosh>>,
     keep_out: Query<'w, 's, (&'static KeepOut, &'static GlobalTransform)>,
+    /// Chapter 4's walk: orders then go where they are told, found
+    /// anomalies or not (the player picks every step).
+    expedition: Option<Res<'w, State<Expedition>>>,
 }
 
 /// Turns a left click on the ground into a pathfound move order for the stalker,
@@ -447,7 +450,15 @@ fn route(
         Some(car) => colliders.get(car).is_ok_and(|(.., pass)| pass),
         None => in_zone(from),
     };
-    let found = routing.keep_out.iter().map(|(keep, pose)| (&keep.0, pose));
+    let walking = routing
+        .expedition
+        .as_ref()
+        .is_some_and(|state| *state.get() == Expedition::UnderWay);
+    let found = routing
+        .keep_out
+        .iter()
+        .filter(|_| !walking)
+        .map(|(keep, pose)| (&keep.0, pose));
     let obstacles: Vec<_> = colliders
         .iter()
         .filter(|&(entity, _, _, weight, boom, _)| {
@@ -595,6 +606,46 @@ mod tests {
         };
         assert!(widest(car) < 2.0, "the car takes the gap");
         assert!(widest(carrier) > 15.0, "the carrier goes round the wall");
+    }
+
+    #[test]
+    fn a_foot_order_walks_through_a_found_bald_during_the_walk() {
+        use crate::world::{Pillar, chapter_four_track};
+        use bevy::ecs::system::SystemState;
+        // A found bald's keep-out ring, 7 m across.
+        const RING: [Pillar; 1] = [Pillar {
+            x: 0.0,
+            z: 0.0,
+            radius: 3.5,
+            bottom: -2.0,
+            top: 4.0,
+        }];
+        let terrain = Terrain::new();
+        let track = chapter_four_track();
+        let (a, b) = (track[7], track[8]);
+        let across = (b - a).normalize();
+        let bald = a.lerp(b, 0.5);
+        let (from, to) = (bald - across * 20.0, bald + across * 20.0);
+        let widest = |state: Expedition| {
+            let mut world = World::new();
+            world.insert_resource(State::new(state));
+            let y = terrain.height_at(bald.x, bald.y);
+            world.spawn((
+                KeepOut(Collider(&RING)),
+                GlobalTransform::from_xyz(bald.x, y, bald.y),
+            ));
+            let mut routing = SystemState::<Routing>::new(&mut world);
+            let routing = routing.get(&world).expect("valid queries");
+            let path = route(&terrain, &routing, None, from, to).expect("a way");
+            path.iter()
+                .map(|p| (*p - from).perp_dot(across).abs())
+                .fold(0.0, f32::max)
+        };
+        assert!(widest(Expedition::Off) > 3.5, "round the found bald");
+        assert!(
+            widest(Expedition::UnderWay) < 1.0,
+            "straight through on the walk"
+        );
     }
 
     /// Where a mover of `body` walking `path` from `from` first runs into

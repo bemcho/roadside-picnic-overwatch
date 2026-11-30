@@ -14,6 +14,7 @@ mod borscht;
 mod crew;
 mod cutscene;
 mod evening;
+pub(crate) mod expedition;
 mod hud;
 mod scene;
 mod shots;
@@ -27,7 +28,7 @@ use bevy::prelude::*;
 
 use crate::player::{Driving, Galosh, Player, Respawn, fly_galosh, interact_vehicle, spawn_galosh};
 use crate::save::SaveRestored;
-use crate::states::{AppState, CutScene, InGamePhase};
+use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::world::{Explored, Terrain, WorldClock, borscht};
 use crate::zone::{Anomaly, AnomalyKind, ThrowNut, barring_bald, garage, markers};
 
@@ -178,6 +179,7 @@ impl Plugin for StoryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             cutscene::CutscenePlugin,
+            expedition::ExpeditionPlugin,
             // Puts the Borscht's set, its lamps and its people on the set's layer.
             HierarchyPropagatePlugin::<RenderLayers>::new(PostUpdate),
         ))
@@ -464,6 +466,7 @@ fn cue_cutscene(
 /// run in one breath, while the stalker stays with the galosh.
 fn hold_clock(
     chapter: Res<Chapter>,
+    expedition: Option<Res<State<Expedition>>>,
     mut clock: ResMut<WorldClock>,
     stalkers: Query<&Transform, With<Player>>,
     galoshes: Query<&Transform, (With<ChapterGalosh>, Without<Player>)>,
@@ -478,7 +481,8 @@ fn hold_clock(
             });
     if on_the_run {
         clock.hold();
-    } else {
+    } else if expedition.is_none_or(|state| *state.get() == Expedition::Off) {
+        // Chapter 4's walk holds the clock leg by leg (`expedition`).
         clock.release(0.0);
     }
 }
