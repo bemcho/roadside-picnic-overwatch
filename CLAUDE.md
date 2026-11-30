@@ -144,7 +144,9 @@ Rules that hold everywhere:
 - **GLB pipeline:** finish every new or re-exported runtime GLB with
   `python3 tools/compress_glb_textures.py <glb>...`, and run it last (Blender
   and glTF Transform cannot read the converted textures). Edit pipeline scripts
-  and regenerate; never hand-edit a generated GLB.
+  and regenerate; never hand-edit a generated GLB. A `uhd/` scan then gets
+  `python3 tools/split_scan_meshes.py <glb>...` (it reads compressed GLBs), so
+  no primitive is over 8 MB and its upload spreads over frames.
 - **Stand-ins** (`low/` site models): never ground or recenter them.
 - **VRAM:** all scans at once outgrow a 6 GB GPU; dense scans stream in near a
   `StreamAnchor` and show light stand-ins elsewhere. Load streamed UHD scans
@@ -208,7 +210,8 @@ cargo fmt -- --check
 
 # Validate a changed GLB, before compress_glb_textures.py: the game's embedded
 # KTX2 is not core glTF, so a compressed GLB always reports
-# TEXTURE_INVALID_IMAGE_MIME_TYPE ('image/ktx2'), and only that error is expected
+# TEXTURE_INVALID_IMAGE_MIME_TYPE, IMAGE_UNRECOGNIZED_FORMAT and
+# VALUE_NOT_IN_LIST for each 'image/ktx2' image, and only those are expected
 npx @gltf-transform/cli validate path/to/model.glb
 
 # Offline meshlet preprocessing of dense UHD scans (slow, opt-in feature)

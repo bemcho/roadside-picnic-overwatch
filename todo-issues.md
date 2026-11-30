@@ -8,23 +8,6 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
-## A UHD scan uploads all its meshes in one frame, stalling 1.2-2.6 s
-
-- **What:** a multipart scan carries 11-78 meshes and they become resident in the frame that
-  uploads them; the mesh allocator does not honour `RenderAssetBytesPerFrame`. `src/frame_trace.rs`
-  documents that the `landed` column names the scan first on the GPU that frame, so the gap
-  *before* a `landed` row is the uploading frame.
-- **How it shows:** in `target/playtest/frames.csv` every large gap precedes a `landed` row — the
-  tree trio lands after a 2.43 s frame, plant scans after 1.17-1.98 s. Those frames are the whole
-  p99 (1179 ms) and max (2622 ms) of the capture; the median (76.8 ms) is untouched by them. The
-  player sees the game freeze while a scan lands.
-- **Found:** 2026-11-29, same research pass; `UploadLab` (Julia) quantifies the tail and models
-  spreading an upload over k frames.
-- **Fix:** budget residency across frames — upload the scan's sub-meshes over several frames under
-  a byte or mesh budget, swapping to the full-detail draw only when complete (the existing
-  "measure, then resident" path in `src/assets/gpu_scans/streaming.rs` is the natural place), or
-  pre-upload before the swap. Must keep the deterministic ordering the scan plan relies on.
-
 ## `mesh_height_at` runs a multi-layer analytic chain in per-frame loops
 
 - **What:** `Terrain::mesh_height_at` (`src/world/terrain.rs:139`) goes through

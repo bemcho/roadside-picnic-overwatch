@@ -152,7 +152,7 @@ flowchart LR
 | States | `src/states.rs` | `AppState::Loading/InGame`, `InGamePhase::Running/Paused/Dead`, `CutScene::Off/Playing`, `Expedition::Off/UnderWay` |
 | Asset paths | `src/assets/` | Canonical paths, preload handles, shared GLB loader helpers |
 | Render tuning | `src/render/mod.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s) |
-| RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,residency,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScans` budget, admission, prefill and eviction, render-world residency, live `VK_EXT_memory_budget` reading, `GpuTier` (modest, strong or exceptional from the card's size, or forced by `--gpu-tier`), the `ScanTraffic` message and the `--trace-frames` CSV (`FrameTracePlugin`) |
+| RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,upload,residency,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScans` budget, admission, prefill and eviction, paced upload (`UploadQueue`), render-world residency, live `VK_EXT_memory_budget` reading, `GpuTier` (modest, strong or exceptional from the card's size, or forced by `--gpu-tier`), the `ScanTraffic` message and the `--trace-frames` CSV (`FrameTracePlugin`) |
 | Player | `src/player/` | Stalker, camera, input, gravity, crawling, vehicle interaction, night lamps (`lamps.rs`: head lamp, galosh bow lamp) |
 | Vehicle | `src/player/vehicle.rs`, `vehicle/contact.rs` | Throttle/steer, traction, four-tire terrain fit, wheels, spotlight |
 | World | `src/world/mod.rs` | World plugin, terrain/material setup, sky, fog, spawn and teardown |
@@ -396,7 +396,7 @@ flowchart TB
     EXTRACT{{"Extract: the sync point\nwaits for the render thread to finish frame N-1,\nthen copies frame N into the render world"}}
     subgraph RENDERW["Render thread: render world, frame N (beside main frame N+1)"]
         direction TB
-        PA["PrepareAssets\nallocate_and_free_meshes, prepare_assets (GpuImage)\na new UHD scan uploads here: 115-200 ms on the RTX 2060 at P0"]
+        PA["PrepareAssets\nallocate_and_free_meshes, prepare_assets (GpuImage)\na UHD scan's parts upload here, paced to 12 MB a frame (was 115-200 ms per scan on the RTX 2060)"]
         QS["Queue, PhaseSort"]
         PR["PrepareResources, PrepareBindGroups\npublish_scan_residency, fog pipelines"]
         RG["Render graph\nprobe cameras, prepass, shadows, main pass, sky,\ntransparents, ground fog, post-process"]
@@ -1105,7 +1105,9 @@ Important paths:
 21. **Keep heavy per-tile work off the main thread, and cap it per frame.**
     Build streamed meshes in an async task (see `plants::PendingPlants`) and
     hand results over a few per frame; a burst of new meshes also costs a
-    long `allocate_and_free_meshes` on the render thread. Bevy's own
+    long `allocate_and_free_meshes` on the render thread, which writes every
+    mesh extracted that frame whatever `RenderAssetBytesPerFrame` says: pace
+    meshes in the main world, as `gpu_scans/upload.rs` does for scans. Bevy's own
     per-entity work (`calculate_bounds`, material specialization, the
     hierarchy observers that fire on every despawned child) made a whole
     tile's plants cost 100+ ms to spawn and 20+ ms to despawn, so spawn and
@@ -1169,12 +1171,14 @@ Important paths:
     in those exemptions; `NoFrustumCulling` entities are never culled.
 
 26. **Read a render-only mesh before it reaches the GPU.**
-    UHD scans load with `RenderAssetUsages::RENDER_WORLD`, so render extract
-    moves their vertex data out of the main world instead of cloning it. After
+    A mesh marked `RenderAssetUsages::RENDER_WORLD` only has its vertex data
+    moved out of the main world by render extract instead of cloned. After
     that, `Mesh::attributes()` (and `RenderMesh::byte_len`, which calls it)
-    panics on the emptied mesh. Read or measure vertices in the frame the load
-    finishes, before extract (`gpu_scans::streaming::measure_scans`), and check
-    `Mesh::try_attributes()` first (`residency::scan_bytes`).
+    panics on the emptied mesh. UHD scans load `MAIN_WORLD` and turn render-only
+    a few parts a frame (`gpu_scans/upload.rs`), so measure them on load
+    (`gpu_scans::streaming::measure_scans`) and check `Mesh::try_attributes()`
+    first (`residency::scan_bytes`). A part is sent whole: keep scan
+    primitives under 8 MB (`tools/split_scan_meshes.py`).
 
 27. **A scan's images are its materials' five core PBR maps.**
     `streaming::material_images` tracks base color, emissive,

@@ -1,6 +1,6 @@
-//! Loading the scans `GpuScans` admits: render-only from `ram://`, measured
-//! before render extract takes their data, and confirmed resident by the
-//! render world.
+//! Loading the scans `GpuScans` admits: from `ram://`, held back in the main
+//! world until measured, handed to the render world a few parts per frame
+//! (`upload.rs`), and confirmed resident by the render world.
 
 use std::collections::HashSet;
 
@@ -21,6 +21,7 @@ use crate::states::AppState;
 
 use super::recovery::handle_render_error;
 use super::residency::{ScanParts, ScanResidency, publish_scan_residency, scan_bytes};
+use super::upload::{UploadQueue, release_scan_parts};
 use super::vram::{settle_gpu_tier, track_vram_budget};
 use super::{GpuScans, GpuTier, State, gb, scan_budget};
 
@@ -54,13 +55,14 @@ impl Plugin for GpuScansPlugin {
             .insert_resource(GpuTier::fallback(vram_gb, launch.gpu_tier))
             .insert_resource(residency.clone())
             .insert_resource(RenderErrorHandler(handle_render_error))
+            .init_resource::<UploadQueue>()
             .add_message::<ScanTraffic>()
             .add_systems(
                 First,
                 (track_vram_budget, note_resident_scans).run_if(in_state(AppState::InGame)),
             )
             .add_systems(Startup, settle_gpu_tier)
-            .add_systems(Update, measure_scans)
+            .add_systems(Update, (measure_scans, release_scan_parts).chain())
             .add_systems(Last, admit_scans.run_if(in_state(AppState::InGame)));
         #[cfg(not(target_arch = "wasm32"))]
         app.add_systems(OnEnter(AppState::InGame), estimate_scans)
@@ -87,13 +89,14 @@ pub(super) struct ScanHandles {
 }
 
 impl GpuScans {
-    /// Starts loading an admitted scan render-only, from `ram://` (or
-    /// `assets/` where the fill left it): its meshes and images live on the
-    /// GPU only. The file loads once; its scene comes from the loaded glTF.
+    /// Starts loading an admitted scan from `ram://` (or `assets/` where the
+    /// fill left it), held back in the main world: `release_scan_parts` sends
+    /// its meshes and images on, after which they live on the GPU only. The
+    /// file loads once; its scene comes from the loaded glTF.
     fn load(&mut self, path: &'static str, server: &AssetServer) {
         let gltf = server
             .load_builder()
-            .with_settings(render_only)
+            .with_settings(held_back)
             .load(uhd(path));
         let scan = self.scan_mut(path);
         scan.handles = Some(ScanHandles { gltf, scene: None });
@@ -157,10 +160,10 @@ impl GpuScans {
     }
 }
 
-/// Keeps a scan's meshes and images in the render world only.
-fn render_only(settings: &mut GltfLoaderSettings) {
-    settings.load_meshes = RenderAssetUsages::RENDER_WORLD;
-    settings.load_materials = RenderAssetUsages::RENDER_WORLD;
+/// Keeps a scan's meshes and images out of the render world until released.
+fn held_back(settings: &mut GltfLoaderSettings) {
+    settings.load_meshes = RenderAssetUsages::MAIN_WORLD;
+    settings.load_materials = RenderAssetUsages::MAIN_WORLD;
 }
 
 /// Sizes every UHD scan from its file before the first `plan`: a scan never
@@ -182,13 +185,14 @@ pub(crate) fn admit_scans(
     mut scans: ResMut<GpuScans>,
     server: Res<AssetServer>,
     time: Res<Time<Real>>,
-    residency: Res<ScanResidency>,
+    (residency, mut uploads): (Res<ScanResidency>, ResMut<UploadQueue>),
     mut traffic: MessageWriter<ScanTraffic>,
 ) {
     let admission = scans.plan(time.elapsed_secs());
     for path in admission.evict {
         scans.unload(path);
         residency.lock().forget(path);
+        uploads.forget(path);
         info!("UHD scan {path} left the GPU");
         traffic.write(ScanTraffic::Left(path));
     }
@@ -260,14 +264,14 @@ fn material_images(material: &GltfMaterial) -> impl Iterator<Item = AssetId<Imag
     .map(Handle::id)
 }
 
-/// Measures each scan whose load finished this frame, before render extract
-/// takes its data, and hands its parts to the render world to confirm. A
-/// failed load, or a file without a scene, ends confirmed at 0 bytes.
+/// Measures each scan whose load finished this frame, queues its parts for
+/// upload and hands them to the render world to confirm. A failed load, or a
+/// file without a scene, ends confirmed at 0 bytes.
 fn measure_scans(
     mut loads: MessageReader<AssetEvent<Gltf>>,
     assets: ScanAssets,
     mut scans: ResMut<GpuScans>,
-    residency: Res<ScanResidency>,
+    (residency, mut uploads): (Res<ScanResidency>, ResMut<UploadQueue>),
 ) {
     for event in loads.read() {
         let &AssetEvent::LoadedWithDependencies { id } = event else {
@@ -293,6 +297,7 @@ fn measure_scans(
             );
         }
         scans.loaded(path, scene, bytes);
+        uploads.push(path, &parts);
         residency.lock().waiting.insert(path, parts);
     }
     for (path, id) in scans.loading() {
