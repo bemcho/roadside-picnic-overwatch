@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 
-use crate::player::{Died, Who};
+use crate::player::Died;
 
 use super::super::terrain::lattice_hash;
 use super::super::wildlife::Downed;
@@ -122,7 +122,7 @@ impl Turret {
         }
         self.lock = Some(lock);
         let flight = self.muzzle_at().distance(lock.target.feet) / self.gun.tracers().1;
-        let needed = if lock.target.stalker {
+        let needed = if lock.target.who.is_some() {
             STALKER_HITS
         } else {
             CREATURE_HITS
@@ -203,8 +203,8 @@ pub(super) fn fire_turrets(
             }
         }
         match volley.hit {
-            Some(target) if target.stalker => {
-                deaths.write(Died(Who::Stalker));
+            Some(Target { who: Some(who), .. }) => {
+                deaths.write(Died(who));
             }
             Some(target) => {
                 let side = fall_side(&target, muzzle);
@@ -240,6 +240,7 @@ mod tests {
     use super::super::super::cordon::PERIMETER_X;
     use super::super::{Effects, ZONE_HEADING};
     use super::*;
+    use crate::player::Who;
 
     fn locked_gun(gun: Gun, stalker: bool) -> Turret {
         let effects = Effects {
@@ -255,7 +256,7 @@ mod tests {
             radius: 0.5,
             height: 1.0,
             facing: Quat::IDENTITY,
-            stalker,
+            who: stalker.then_some(Who::Stalker),
         }));
         turret
     }
