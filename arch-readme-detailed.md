@@ -121,7 +121,7 @@ messages.
 | 2 | `DefaultPlugins.set(RenderPlugin { memory_hints: MemoryHints::MemoryUsage })` (`main.rs:40-48`) | wgpu's default 256 MiB blocks left ~1.2 GB of a 6 GB card reserved but unused, and a dropped scan freed nothing while its block held anything else; 8-64 MiB blocks keep ~0.4 GB less in use at the same frame rate (comment at `main.rs:36-39`, measured on the RTX 2060) |
 | 3 | `insert_resource(LaunchOptions::from_env())` (`main.rs:51`) | Parsed once the log is up, so a bad `--vram` or `--gpu-tier` is reported |
 | 4 | `GpuScansPlugin` (`main.rs:53`) | After the options (its fallback budget reads `--vram`, its fallback `GpuTier` reads `--gpu-tier` too) and after `DefaultPlugins` (it needs the render sub-app) |
-| 4a | `render::RenderTuningPlugin` (`main.rs:55`) | After `DefaultPlugins`: its `finish` runs after `PbrPlugin`'s, which inserts the `GlobalClusterSettings` it switches to CPU clustering |
+| 4a | `render::RenderTuningPlugin` (`main.rs:55`) | After `DefaultPlugins`: its `finish` runs after `PbrPlugin`'s, which inserts the `GlobalClusterSettings` it switches to CPU clustering; its `build` adds `SeenRigs` and the unseen-rig systems (`render/rigs.rs`) |
 | 5 | `init_state::<AppState>`, `add_sub_state::<SplashPhase>`, `add_sub_state::<InGamePhase>` (`main.rs:56-58`) | States before any plugin that uses `in_state` |
 | 6 | `PreloadedAssets` + `Startup: preload_game_assets` (`main.rs:59-60`) | The splash's readiness list |
 | 7 | the seven project plugins (`main.rs`) | Audio, World, Player, Zone, Story, Ui, Save |
@@ -1566,6 +1566,19 @@ frame, and every probe face that renders is a view (it also gets its own four su
 cascades). The game now clusters lights on the CPU (`render/mod.rs`, 0.2 ms a
 frame) and Strong measures 26 to 28 at full clocks; the numbers are in
 `~/Projects/agentic/roadside-picnic-overwatch/reviews/2026-11-27-gpu-usage-findings.md`.
+
+Bone animation was the next CPU cost: `animate_targets` evaluated every bone
+of every rig each frame, 1.7 ms on a Zone walk, though the guards and
+townsfolk were out of sight. It skips a bone only when its player lacks an
+`AnimationGraphHandle`, so `render/rigs.rs` takes that handle away while none
+of the rig's skinned meshes is in a view: `note_seen_rigs` (PostUpdate, after
+`CheckVisibility` and `CheckLightVisibility`, so a rig whose shadow shows still
+counts) reads each mesh's first joint's `AnimatedBy`, then
+`townsfolk::share_sight_with_leaders` marks the near rig a seen far model
+copies, then `freeze_unseen_rigs` swaps the handle into `UnseenRig` and back.
+The change takes effect at the next frame's animation, so a rig entering view
+holds its last pose for one frame. A player no skinned mesh maps to always
+runs. 0.10 ms after (2026-11-30).
 
 ### 6.10 Invariants
 

@@ -15,6 +15,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets::{PreloadedAssets, TOWNSFOLK, TOWNSFOLK_FAR};
 use crate::player::Player;
+use crate::render::SeenRigs;
 
 use super::collision::{Collider, Pillar, Unclimbable};
 use super::places::{Describe, Place};
@@ -720,9 +721,54 @@ pub(super) fn follow_near_animators(
     }
 }
 
+/// A far model copies its near model's player each frame, so the near rig
+/// must keep running while the far one is seen.
+pub(crate) fn share_sight_with_leaders(
+    leaders: Query<(Entity, &TownsfolkAnimator)>,
+    followers: Query<(Entity, &FarAnimator)>,
+    mut rigs: ResMut<SeenRigs>,
+) {
+    for (follower, far) in &followers {
+        if !rigs.seen.contains(&follower) {
+            continue;
+        }
+        let lead = leaders
+            .iter()
+            .find(|(_, near)| near.pedestrian == far.pedestrian);
+        if let Some((leader, _)) = lead {
+            rigs.seen.insert(leader);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seen_far_model_keeps_its_near_rig_running() {
+        let mut world = World::new();
+        let (seen, unseen) = (world.spawn_empty().id(), world.spawn_empty().id());
+        let pair = |world: &mut World, pedestrian| {
+            let leader = world
+                .spawn(TownsfolkAnimator {
+                    pedestrian,
+                    walking: true,
+                })
+                .id();
+            let follower = world.spawn(FarAnimator { pedestrian }).id();
+            (leader, follower)
+        };
+        let (leader, follower) = pair(&mut world, seen);
+        let (hidden_leader, _) = pair(&mut world, unseen);
+        let mut rigs = SeenRigs::default();
+        rigs.seen.insert(follower);
+        world.insert_resource(rigs);
+        world.run_system_cached(share_sight_with_leaders).unwrap();
+        let rigs = world.resource::<SeenRigs>();
+        assert!(rigs.seen.contains(&leader));
+        assert!(!rigs.seen.contains(&hidden_leader));
+    }
     use crate::world::cordon::in_zone;
     use crate::world::{sites, town, traffic_routes};
 

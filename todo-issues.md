@@ -25,23 +25,16 @@ suggested fix.
 - **Where:** `~/Projects/agentic/agentic-tooling/testing/roadside-playtest-walk/walk.sh`,
   `run-traced.sh`, the game's `gpu_scans/upload.rs` and Bevy's mesh allocator/`write_buffer`.
 - **Found:** 2026-11-30, while measuring the locator ring (`locator-patch`).
-- **Fix:** first tell environment from game: repeat on Xephyr and on the real display, and
-  profile a bad run (perf is blocked: `perf_event_paranoid` = 4; needs root or
-  `bevy/trace_tracy` with wgpu spans). Then have walk.sh flag a run whose p50 is off the
-  usual band. If it can happen on a player's machine, make the upload budget adapt to the
-  measured cost of the frames that upload, so the paced mode cannot pin every frame at 600 ms.
-
-## Wildlife and far bodies are posed and animated at full rate regardless of distance
-
-- **What:** `pose_wildlife` (`src/world/wildlife/rig.rs:750`) poses every bone of every creature
-  within range each frame and samples terrain per foot; the near/far split for townsfolk animation
-  exists but far animators are matched by a linear scan (`follow_near_animators`,
-  `src/world/townsfolk.rs`).
-- **How it shows:** CPU cost proportional to visible creatures and bone count, at a time when
-  most of them are tens of metres away and a few centimetres on screen.
-- **Found:** 2026-11-29, same pass.
-- **Fix:** amortise distant rigs — pose them every nth frame with interpolation, and cache foot
-  heights; replace the linear near/far match with a join on a stable id.
+- **Likely cause:** the NVIDIA driver's own governor holding the GPU at low clocks, which
+  `doc/world-reference.md` (RAM and GPU, *Light clustering*) already records in about one run
+  in three; there it cost GPU light clustering 30-44 ms a view. Here it slows every staging
+  write, and the paced upload pays that every frame instead of once per scan.
+- **Fix:** have walk.sh and run-traced.sh log P-states by default and flag a run whose p50 is
+  off the usual band, so no measurement is taken in the mode unawares; measure with
+  PowerMizer at "Prefer Maximum Performance" when the user allows changing it. On players'
+  machines the mode is possible, so make the upload budget adapt to the measured cost of the
+  frames that upload (fewer bytes, or every other frame, when an upload frame runs long),
+  so the paced mode cannot pin every frame at 600 ms.
 
 ## LOD tiers are uneven and unmeasured, and some classes have no chain
 

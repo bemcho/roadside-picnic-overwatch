@@ -151,7 +151,7 @@ flowchart LR
 | Saved progress | `src/save/`, `src/ui/saves.rs` | `SavePlugin`: slots and format, loading in place, autosave (minute, danger, quit); the save/load menu (`SaveMenu`) |
 | States | `src/states.rs` | `AppState::Loading/InGame`, `InGamePhase::Running/Paused/Dead`, `CutScene::Off/Playing`, `Expedition::Off/UnderWay` |
 | Asset paths | `src/assets/` | Canonical paths, preload handles, shared GLB loader helpers |
-| Render tuning | `src/render/mod.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s) |
+| Render tuning | `src/render/mod.rs`, `rigs.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility) |
 | RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,upload,residency,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScans` budget, admission, prefill and eviction, paced upload (`UploadQueue`), render-world residency, live `VK_EXT_memory_budget` reading, `GpuTier` (modest, strong or exceptional from the card's size, or forced by `--gpu-tier`), the `ScanTraffic` message and the `--trace-frames` CSV (`FrameTracePlugin`) |
 | Player | `src/player/` | Stalker, camera, input, gravity, crawling, vehicle interaction, night lamps (`lamps.rs`: head lamp, galosh bow lamp) |
 | Vehicle | `src/player/vehicle.rs`, `vehicle/contact.rs` | Throttle/steer, traction, four-tire terrain fit, wheels, spotlight |
@@ -1521,6 +1521,7 @@ Characters are rigged GLBs that share one clip set. Pick the case first:
 | NPC model paths | `GUARDS` or `TOWNSFOLK`/`TOWNSFOLK_FAR` in `src/assets/mod.rs` (the far tier shares the near clips) | preload and the far swap iterate these tables |
 | NPC role or post | `Role` and `WALKERS` in `townsfolk.rs`, or the posts and sentries in `guards.rs` | one table per population keeps placement deterministic |
 | NPC marker | `#[derive(Component)] #[require(Unclimbable)]`, a `Collider` with a thin body pillar, a `Describe` | walkers can't climb people, and a person blocks without a generated pillar file |
+| A rig that copies another's `AnimationPlayer` | mark the source seen in `SeenRigs` while the copy is, as `townsfolk::share_sight_with_leaders` does | `render/rigs.rs` freezes a rig none of whose own meshes is in view; any other rig needs nothing |
 | NPC hover text | a `Place` variant (`world/places.rs`), its text in `ui/text.rs`, its arm in `describe` (`ui/tooltip.rs`) | the tooltip match is exhaustive, so the compiler finds the missing arm |
 | NPC systems | preload in `Startup`, spawn in `OnEnter(AppState::InGame)`, walk and animate in `Update` with `run_if(in_state(InGamePhase::Running))`, all registered in `world/mod.rs` | pause freezes them; despawn on exit comes from the world's ownership |
 | Playable look | `STALKER_MODEL` (`src/assets/mod.rs`) and `MODEL_SCALE` (`player/mod.rs`) | one model per stalker |
