@@ -157,6 +157,11 @@ pub enum Who {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Mortal(pub Who);
 
+/// The gait of a mortal body that is not the stalker (Arthur), for the
+/// anomalies and the guns; the stalker's is in [`Locomotion`].
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Stride(pub Gait);
+
 /// Someone died in the Zone: the death splash runs, then a [`Respawn`] (or,
 /// on Chapter 4's walk, the newest save loads).
 #[derive(Message, Clone, Copy, Debug)]

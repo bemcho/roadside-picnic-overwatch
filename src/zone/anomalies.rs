@@ -9,7 +9,9 @@ use std::collections::BTreeSet;
 use bevy::prelude::*;
 
 use super::{ZoneRoot, garage, markers};
-use crate::player::{Died, Driving, Gait, Galosh, Locomotion, Player, Respawn, Who};
+use crate::player::{
+    Died, Driving, Gait, Galosh, Locomotion, Mortal, Player, Respawn, Stride, Who,
+};
 use crate::world::{Collider, Describe, Pillar, Place, Terrain, map};
 
 /// The kinds of anomaly the Zone holds.
@@ -199,14 +201,21 @@ pub(crate) struct Found;
 #[derive(Component, Clone, Copy)]
 pub(crate) struct KeepOut(pub Collider);
 
-/// Its clock: when a grinder or ghost is spent until, the next bolt, and how
-/// long the stalker has stood on a heat patch.
+/// Its clock: when a grinder or ghost is spent until, and the next bolt.
 #[derive(Component, Default)]
 pub(crate) struct Cycle {
     pub calm_until: f32,
     pub next_strike: f32,
-    pub exposure: f32,
 }
+
+/// How long a body has stood on heat patches lately, in seconds; it cools
+/// off as fast once clear.
+#[derive(Component, Default)]
+pub(crate) struct Scorched(pub f32);
+
+/// A body the anomalies leave be: Arthur while a scene has him.
+#[derive(Component)]
+pub(crate) struct Spared;
 
 /// Anomalies the stalker has found, by index: kept by the save.
 #[derive(Resource, Default, Clone, Debug, PartialEq)]
@@ -382,8 +391,8 @@ pub(crate) fn phase(cycle: &Cycle, now: f32) -> Phase {
     }
 }
 
-/// The stalker, or what they fly: whatever the anomalies act on.
-type Movers<'w, 's> = Query<
+/// The stalker, or what they fly.
+type Stalkers<'w, 's> = Query<
     'w,
     's,
     (
@@ -396,70 +405,134 @@ type Movers<'w, 's> = Query<
     With<Player>,
 >;
 
-/// Kills, scorches or marks the stalker where an anomaly takes them. At the
-/// wheel they are safe, except in the galosh, which a bald
-/// crushes and a shimmer takes as it would a walker.
+/// The other mortal bodies: Arthur, unless a scene spares him.
+type Companions<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Mortal,
+        &'static Stride,
+        &'static Transform,
+        Has<HeartFailure>,
+    ),
+    (Without<Player>, Without<Spared>),
+>;
+
+/// A body the anomalies judge this frame: who it is, the entity that takes a
+/// cobweb's touch or a heat patch's scorch, and how it stands.
+struct Body {
+    who: Who,
+    entity: Entity,
+    at: Vec3,
+    moving: bool,
+    low: bool,
+    living: bool,
+    touched: bool,
+}
+
+/// Every body the anomalies act on: the stalker (at the wheel they are safe,
+/// except in the galosh, which a bald crushes and a shimmer takes as it
+/// would a walker) and the companions on foot.
+fn bodies(
+    stalkers: &Stalkers,
+    companions: &Companions,
+    galoshes: &Query<(&GlobalTransform, &Galosh)>,
+) -> Vec<Body> {
+    let stalker =
+        stalkers
+            .single()
+            .ok()
+            .and_then(|(entity, pose, locomotion, driving, touched)| {
+                let (at, moving, living) = match driving.map(|driving| galoshes.get(driving.0)) {
+                    None => (pose.translation, locomotion.gait != Gait::Idle, true),
+                    Some(Ok((pose, galosh))) => (pose.translation(), galosh.under_way, false),
+                    // Any other vehicle keeps its crew safe.
+                    Some(Err(_)) => return None,
+                };
+                Some(Body {
+                    who: Who::Stalker,
+                    entity,
+                    at,
+                    moving,
+                    low: locomotion.gait.is_prone(),
+                    living,
+                    touched,
+                })
+            });
+    let others = companions
+        .iter()
+        .map(|(entity, mortal, stride, pose, touched)| Body {
+            who: mortal.0,
+            entity,
+            at: pose.translation,
+            moving: stride.0 != Gait::Idle,
+            low: stride.0.is_prone(),
+            living: true,
+            touched,
+        });
+    stalker.into_iter().chain(others).collect()
+}
+
+/// Kills, scorches or marks whoever an anomaly takes. The first death in a
+/// frame is the only one: the Zone stops for it.
 pub(super) fn trigger_anomalies(
     mut commands: Commands,
     time: Res<Time>,
-    mut run: ResMut<super::ZoneRun>,
-    mut deaths: MessageWriter<Died>,
-    movers: Movers,
+    (mut run, mut deaths): (ResMut<super::ZoneRun>, MessageWriter<Died>),
+    (stalkers, companions): (Stalkers, Companions),
+    mut scorched: Query<&mut Scorched>,
     galoshes: Query<(&GlobalTransform, &Galosh)>,
     mut anomalies: Query<(Entity, &Anomaly, &GlobalTransform, &mut Cycle)>,
 ) {
-    let Ok((stalker, pose, locomotion, driving, touched)) = movers.single() else {
-        return;
-    };
-    let (at, moving, living) = match driving.map(|driving| galoshes.get(driving.0)) {
-        None => (pose.translation, locomotion.gait != Gait::Idle, true),
-        Some(Ok((pose, galosh))) => (pose.translation(), galosh.under_way, false),
-        // Any other vehicle keeps its crew safe.
-        Some(Err(_)) => return,
-    };
     let now = time.elapsed_secs();
-    let low = matches!(locomotion.gait, Gait::Crawl | Gait::Prone);
-    for (entity, anomaly, center, mut cycle) in &mut anomalies {
-        let center = center.translation();
-        let victim = Victim {
-            offset: at.xz() - center.xz(),
-            height: at.y - center.y,
-            moving,
-            low,
-            living,
-        };
-        match effect(anomaly.kind, phase(&cycle, now), victim) {
-            Effect::None => {
-                cycle.exposure = (cycle.exposure - time.delta_secs()).max(0.0);
-                continue;
-            }
-            // A heart already failing fails no faster.
-            Effect::Touch if touched => continue,
-            Effect::Touch => {
-                commands
-                    .entity(stalker)
-                    .insert(HeartFailure(Timer::from_seconds(
-                        HEART_FAILURE_SECONDS,
-                        TimerMode::Once,
-                    )));
-                continue;
-            }
-            Effect::Scorch => {
-                cycle.exposure += time.delta_secs();
-                if cycle.exposure < SCORCH_LIMIT {
+    let dt = time.delta_secs();
+    for body in bodies(&stalkers, &companions, &galoshes) {
+        let mut scorching = false;
+        for (entity, anomaly, center, mut cycle) in &mut anomalies {
+            let center = center.translation();
+            let victim = Victim {
+                offset: body.at.xz() - center.xz(),
+                height: body.at.y - center.y,
+                moving: body.moving,
+                low: body.low,
+                living: body.living,
+            };
+            match effect(anomaly.kind, phase(&cycle, now), victim) {
+                Effect::None => continue,
+                // A heart already failing fails no faster.
+                Effect::Touch if body.touched => continue,
+                Effect::Touch => {
+                    commands
+                        .entity(body.entity)
+                        .insert(HeartFailure(Timer::from_seconds(
+                            HEART_FAILURE_SECONDS,
+                            TimerMode::Once,
+                        )));
                     continue;
                 }
-                cycle.exposure = 0.0;
+                Effect::Scorch => {
+                    scorching = true;
+                    let exposure = scorched.get(body.entity).map_or(0.0, |s| s.0) + dt;
+                    if exposure < SCORCH_LIMIT {
+                        commands.entity(body.entity).insert(Scorched(exposure));
+                        continue;
+                    }
+                    commands.entity(body.entity).insert(Scorched(0.0));
+                }
+                Effect::Kill => {}
             }
-            Effect::Kill => {}
+            if anomaly.kind == AnomalyKind::MeatGrinder {
+                cycle.calm_until = now + GRINDER_REST;
+            }
+            commands.entity(entity).insert(Found);
+            run.anomalies_triggered += 1;
+            deaths.write(Died(body.who));
+            return;
         }
-        if anomaly.kind == AnomalyKind::MeatGrinder {
-            cycle.calm_until = now + GRINDER_REST;
+        if !scorching && let Ok(mut exposure) = scorched.get_mut(body.entity) {
+            exposure.0 = (exposure.0 - dt).max(0.0);
         }
-        commands.entity(entity).insert(Found);
-        run.anomalies_triggered += 1;
-        deaths.write(Died(Who::Stalker));
-        return;
     }
 }
 
@@ -477,17 +550,17 @@ pub(super) fn heal_on_respawn(
     }
 }
 
-/// The heart of a stalker who brushed the cobweb stops when its time is up.
+/// The heart of whoever brushed the cobweb stops when its time is up.
 pub(super) fn stop_hearts(
     mut commands: Commands,
     time: Res<Time>,
     mut deaths: MessageWriter<Died>,
-    mut stalkers: Query<(Entity, &mut HeartFailure)>,
+    mut hearts: Query<(Entity, &Mortal, &mut HeartFailure)>,
 ) {
-    for (stalker, mut heart) in &mut stalkers {
+    for (body, mortal, mut heart) in &mut hearts {
         if heart.0.tick(time.delta()).just_finished() {
-            commands.entity(stalker).remove::<HeartFailure>();
-            deaths.write(Died(Who::Stalker));
+            commands.entity(body).remove::<HeartFailure>();
+            deaths.write(Died(mortal.0));
         }
     }
 }
@@ -509,6 +582,85 @@ mod tests {
             .expect("the system runs");
         world.flush();
         assert!(!world.entity(stalker).contains::<HeartFailure>());
+    }
+
+    /// A world with one anomaly of `kind` at the origin, ready to judge.
+    fn zone_with(kind: AnomalyKind) -> World {
+        let mut world = World::new();
+        world.insert_resource(Time::<()>::default());
+        world.init_resource::<super::super::ZoneRun>();
+        world.init_resource::<Messages<Died>>();
+        world.spawn((
+            Anomaly { kind, index: 0 },
+            Cycle::default(),
+            GlobalTransform::default(),
+        ));
+        world
+    }
+
+    fn arthur_at(world: &mut World, x: f32, gait: Gait) -> Entity {
+        world
+            .spawn((
+                Mortal(Who::Arthur),
+                Stride(gait),
+                Transform::from_xyz(x, 0.0, 0.0),
+            ))
+            .id()
+    }
+
+    /// Judges for `seconds` in tenths, and returns who died.
+    fn judge_for(world: &mut World, seconds: f32) -> Vec<Who> {
+        for _ in 0..(seconds * 10.0).round() as usize {
+            world
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_millis(100));
+            world
+                .run_system_cached(trigger_anomalies)
+                .expect("the system runs");
+            world.flush();
+        }
+        world
+            .resource_mut::<Messages<Died>>()
+            .drain()
+            .map(|Died(who)| who)
+            .collect()
+    }
+
+    #[test]
+    fn a_companion_walking_into_a_bald_dies_by_name() {
+        let mut world = zone_with(AnomalyKind::MosquitoBald);
+        arthur_at(&mut world, 1.0, Gait::Walk);
+        assert_eq!(judge_for(&mut world, 0.1), vec![Who::Arthur]);
+        let found = world
+            .query_filtered::<(), (With<Anomaly>, With<Found>)>()
+            .iter(&world)
+            .count();
+        assert_eq!(found, 1, "the bald gave itself away");
+    }
+
+    #[test]
+    fn two_bodies_in_one_bald_die_once() {
+        let mut world = zone_with(AnomalyKind::MosquitoBald);
+        arthur_at(&mut world, 1.0, Gait::Walk);
+        world.spawn((Player::default(), Transform::from_xyz(-1.0, 0.0, 0.0)));
+        assert_eq!(judge_for(&mut world, 0.1).len(), 1);
+    }
+
+    #[test]
+    fn heat_exposure_counts_per_body() {
+        let mut world = zone_with(AnomalyKind::HeatPatch);
+        arthur_at(&mut world, 3.0, Gait::Idle);
+        world.spawn((Player::default(), Transform::from_xyz(-3.0, 0.0, 0.0)));
+        // Together 3 s of scorching, each 1.5 s: short of `SCORCH_LIMIT`.
+        assert!(judge_for(&mut world, 1.5).is_empty());
+    }
+
+    #[test]
+    fn a_spared_body_walks_through() {
+        let mut world = zone_with(AnomalyKind::MeatGrinder);
+        let arthur = arthur_at(&mut world, 0.5, Gait::Walk);
+        world.entity_mut(arthur).insert(Spared);
+        assert!(judge_for(&mut world, 0.5).is_empty());
     }
 
     fn standing(at: Vec2) -> Victim {
