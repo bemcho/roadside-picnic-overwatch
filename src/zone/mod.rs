@@ -63,6 +63,7 @@ impl Plugin for ZonePlugin {
                 Update,
                 (
                     anomalies::restore_discoveries,
+                    tells::pull_stakes,
                     tells::dress_anomalies,
                     anomalies::cycle_anomalies,
                     tells::drift_shimmers,

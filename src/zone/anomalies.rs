@@ -306,18 +306,27 @@ pub(super) fn spawn_anomalies(
     }
 }
 
-/// Marks the anomalies a restored save had found.
+/// Marks the anomalies a restored save had found, and unmarks those it had
+/// not (found since, in the game a load replaces). The obvious ones never
+/// enter the save and stay found.
 pub(super) fn restore_discoveries(
     mut commands: Commands,
     discoveries: Res<Discoveries>,
-    anomalies: Query<(Entity, &Anomaly), Without<Found>>,
+    anomalies: Query<(Entity, &Anomaly, Option<Ref<Found>>)>,
 ) {
     if !discoveries.is_changed() {
         return;
     }
-    for (entity, anomaly) in &anomalies {
-        if discoveries.0.contains(&anomaly.index) {
+    for (entity, anomaly, found) in &anomalies {
+        let saved = discoveries.0.contains(&anomaly.index);
+        // Found this frame and not yet recorded (`record_found`): keep it.
+        let settled = found.as_ref().is_some_and(|found| !found.is_added());
+        if saved && found.is_none() {
             commands.entity(entity).insert(Found);
+        } else if settled && !saved && !anomaly.kind.obvious() {
+            commands
+                .entity(entity)
+                .remove::<(Found, Describe, KeepOut)>();
         }
     }
 }
@@ -616,5 +625,49 @@ mod tests {
         cycle.calm_until = 20.0 + GHOST_PERIOD - GHOST_ACTIVE;
         assert!(phase(&cycle, 30.0).calm);
         assert!(!phase(&cycle, cycle.calm_until + 1.0).calm);
+    }
+
+    #[test]
+    fn an_anomaly_missing_from_the_save_is_unfound() {
+        let mut world = World::new();
+        world.insert_resource(Discoveries::default());
+        let hidden = world
+            .spawn((
+                Anomaly {
+                    kind: AnomalyKind::MosquitoBald,
+                    index: 7,
+                },
+                Found,
+                Describe {
+                    place: Place::Anomaly(AnomalyKind::MosquitoBald),
+                    radius: 1.0,
+                    height: 1.0,
+                },
+                KeepOut(Collider(AnomalyKind::MosquitoBald.keep_out())),
+            ))
+            .id();
+        let plain = world
+            .spawn((
+                Anomaly {
+                    kind: AnomalyKind::MeatGrinder,
+                    index: 8,
+                },
+                Found,
+            ))
+            .id();
+        // A first run settles the finds: one made this very frame is kept.
+        world
+            .run_system_cached(restore_discoveries)
+            .expect("the system runs");
+        world.resource_mut::<Discoveries>().set_changed();
+        world
+            .run_system_cached(restore_discoveries)
+            .expect("the system runs");
+        world.flush();
+        let hidden = world.entity(hidden);
+        assert!(!hidden.contains::<Found>());
+        assert!(!hidden.contains::<Describe>());
+        assert!(!hidden.contains::<KeepOut>());
+        assert!(world.entity(plain).contains::<Found>());
     }
 }

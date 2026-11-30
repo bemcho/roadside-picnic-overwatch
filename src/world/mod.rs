@@ -42,7 +42,7 @@ mod water;
 mod weather;
 mod wildlife;
 
-pub(crate) use base::ArtifactDisplay;
+pub(crate) use base::{ArtifactDisplay, parked_car};
 pub(crate) use collision::STEP_HEIGHT;
 pub use collision::{
     Body, Collider, Crusher, Pillar, Unclimbable, Weight, climb_top, fence_out, push_out,

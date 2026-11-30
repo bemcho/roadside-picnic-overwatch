@@ -12,8 +12,8 @@ use crate::launch::LaunchOptions;
 use crate::player::vehicle::{Carrier, Driving, Seat, Vehicle};
 use crate::player::{Player, spawn_transform};
 use crate::states::{AppState, InGamePhase};
-use crate::story::Chapter;
-use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot};
+use crate::story::{Chapter, Finished};
+use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot, parked_car};
 use crate::zone::Discoveries;
 
 mod progress;
@@ -73,21 +73,23 @@ type Carriers<'w, 's> = Query<
     (Without<Player>, Without<Vehicle>),
 >;
 
-/// The resources a save restores: the survey, the clock, the anomalies found
-/// and the chapter.
+/// The resources a save restores: the survey, the clock, the anomalies found,
+/// the chapter and the chapters ever finished.
 type RestoredResources<'w> = (
     Option<ResMut<'w, Explored>>,
     Option<ResMut<'w, WorldClock>>,
     Option<ResMut<'w, Discoveries>>,
     Option<ResMut<'w, Chapter>>,
+    Option<ResMut<'w, Finished>>,
 );
 
-/// Puts the saved progress into the freshly spawned Zone.
+/// Puts the saved progress into the Zone: everything the save holds is set,
+/// not only what differs from a fresh game, so it also loads over a game
+/// under way.
 fn restore_progress(
     mut commands: Commands,
-    saved: Res<SavedProgress>,
-    terrain: Res<Terrain>,
-    (explored, clock, discoveries, chapter): RestoredResources,
+    (saved, terrain, time): (Res<SavedProgress>, Res<Terrain>, Res<Time>),
+    (explored, clock, discoveries, chapter, finished): RestoredResources,
     mut stalkers: Stalker,
     mut cars: Car,
     mut carriers: Carriers,
@@ -111,8 +113,15 @@ fn restore_progress(
     if let Some(mut discoveries) = discoveries {
         discoveries.0 = progress.found.iter().copied().collect();
     }
-    if let (Some(mut chapter), true) = (chapter, progress.chapter_one) {
-        *chapter = Chapter::finished();
+    if let Some(mut chapter) = chapter {
+        *chapter = if progress.chapter_one {
+            Chapter::finished()
+        } else {
+            Chapter::starting(time.elapsed_secs())
+        };
+    }
+    if let Some(mut finished) = finished {
+        finished.0 = progress.finished.clone();
     }
     commands.remove_resource::<SavedProgress>();
 }
@@ -133,6 +142,60 @@ fn save_due(
         *since = 0.0;
     }
     due && pending.is_none()
+}
+
+/// A replay of `chapter` from its start: the stalker and car back in the
+/// yard and the carrier at the Institute, keeping the ground surveyed, the
+/// anomalies found and the chapters finished in `newest`. Only Chapter 1
+/// exists so far, so `chapter` picks nothing yet.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the save menu offers chapter replays")
+)]
+pub(crate) fn chapter_start(chapter: u8, newest: &Progress, terrain: &Terrain) -> Progress {
+    /// The hour a replay begins at: the run passes the Perimeter at nine.
+    const CHAPTER_START_HOUR: f32 = 9.0;
+    debug_assert_eq!(chapter, 1, "only Chapter 1 can be replayed");
+    Progress {
+        hours: CHAPTER_START_HOUR,
+        chapter_one: false,
+        ..new_game(terrain)
+    }
+    .keeping(newest)
+}
+
+/// A game from the beginning: nothing surveyed, found or finished.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the save menu offers a new game")
+)]
+pub(crate) fn new_game(terrain: &Terrain) -> Progress {
+    let car = parked_car(terrain);
+    let forward = car.rotation * Vec3::Z;
+    Progress {
+        hours: WorldClock::default().hours(),
+        stalker: spawn_transform(terrain).translation,
+        car: car.translation,
+        car_yaw: forward.x.atan2(forward.z),
+        carrier: None,
+        found: Vec::new(),
+        chapter_one: false,
+        finished: Default::default(),
+        saved_at: 0,
+        surveyed: Explored::default().cells().collect(),
+    }
+}
+
+impl Progress {
+    /// This progress with what a replay keeps from `newest`.
+    fn keeping(self, newest: &Progress) -> Self {
+        Self {
+            found: newest.found.clone(),
+            finished: newest.finished.clone(),
+            surveyed: newest.surveyed.clone(),
+            ..self
+        }
+    }
 }
 
 /// Seconds since 1970, by the wall clock; 0 on the web, which keeps no saves.
@@ -159,11 +222,12 @@ type SavedResources<'w> = (
     Option<Res<'w, WorldClock>>,
     Option<Res<'w, Discoveries>>,
     Option<Res<'w, Chapter>>,
+    Option<Res<'w, Finished>>,
 );
 
 fn save_progress(
     (terrain, phase): (Res<Terrain>, Option<Res<State<InGamePhase>>>),
-    (explored, clock, discoveries, chapter): SavedResources,
+    (explored, clock, discoveries, chapter, finished): SavedResources,
     stalkers: SavedStalker,
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
     seats: Query<(&Transform, &Seat, Has<Slung>), Without<Player>>,
@@ -221,11 +285,9 @@ fn save_progress(
             .map(|found| found.0.iter().copied().collect())
             .unwrap_or_default(),
         chapter_one: chapter.as_ref().is_some_and(|chapter| chapter.done()),
-        finished: if chapter.is_some_and(|chapter| chapter.done()) {
-            [1].into()
-        } else {
-            Default::default()
-        },
+        finished: finished
+            .map(|finished| finished.0.clone())
+            .unwrap_or_default(),
         saved_at: now(),
         surveyed: explored.cells().collect(),
     };
@@ -249,6 +311,7 @@ mod tests {
     fn restoring_moves_the_stalker_and_car_and_restores_the_survey() {
         let mut world = World::new();
         world.insert_resource(Terrain::new());
+        world.insert_resource(Time::<()>::default());
         world.insert_resource(Explored::default());
         world.insert_resource(WorldClock::default());
         world.insert_resource(Discoveries::default());
@@ -281,5 +344,98 @@ mod tests {
         let found: Vec<u16> = world.resource::<Discoveries>().0.iter().copied().collect();
         assert_eq!(found, saved.found);
         assert!(world.resource::<Chapter>().done());
+    }
+
+    /// A world with every resource `restore_progress` reads, a stalker and a car.
+    fn restorable() -> World {
+        let mut world = World::new();
+        world.insert_resource(Terrain::new());
+        world.insert_resource(Time::<()>::default());
+        world.insert_resource(Explored::default());
+        world.insert_resource(WorldClock::default());
+        world.insert_resource(Discoveries::default());
+        world.insert_resource(Chapter::default());
+        world.insert_resource(Finished::default());
+        world.spawn((Player::default(), Transform::default()));
+        world.spawn((Vehicle::default(), Transform::default()));
+        world
+    }
+
+    fn restore(world: &mut World, progress: Progress) {
+        world.insert_resource(SavedProgress(progress));
+        world
+            .run_system_cached(restore_progress)
+            .expect("the system runs");
+        world.flush();
+    }
+
+    #[test]
+    fn restoring_an_unfinished_chapter_starts_it_over() {
+        let mut world = restorable();
+        world.insert_resource(Chapter::finished());
+        restore(
+            &mut world,
+            Progress {
+                chapter_one: false,
+                ..progress()
+            },
+        );
+        let chapter = world.resource::<Chapter>();
+        assert!(!chapter.done() && !chapter.in_progress());
+    }
+
+    #[test]
+    fn restoring_replaces_the_found_anomalies() {
+        let mut world = restorable();
+        world.insert_resource(Discoveries([3, 4].into()));
+        restore(
+            &mut world,
+            Progress {
+                found: vec![3],
+                ..progress()
+            },
+        );
+        assert_eq!(world.resource::<Discoveries>().0, [3].into());
+    }
+
+    #[test]
+    fn restoring_sets_the_finished_chapters() {
+        let mut world = restorable();
+        world.insert_resource(Finished([1, 4].into()));
+        restore(
+            &mut world,
+            Progress {
+                chapter_one: false,
+                finished: [1].into(),
+                ..progress()
+            },
+        );
+        assert_eq!(world.resource::<Finished>().0, [1].into());
+    }
+
+    #[test]
+    fn a_chapter_start_keeps_the_survey_and_resets_the_rest() {
+        let terrain = Terrain::new();
+        let mut newest = progress();
+        newest.surveyed[5] = true;
+        let start = chapter_start(1, &newest, &terrain);
+        assert_eq!(start.surveyed, newest.surveyed);
+        assert_eq!(start.found, newest.found);
+        assert_eq!(start.finished, newest.finished);
+        assert!(!start.chapter_one);
+        assert_eq!(start.carrier, None);
+        assert_eq!(start.hours, 9.0);
+        assert_eq!(start.stalker, spawn_transform(&terrain).translation);
+        assert_eq!(start.car, parked_car(&terrain).translation);
+    }
+
+    #[test]
+    fn a_new_game_starts_from_nothing() {
+        let terrain = Terrain::new();
+        let fresh = new_game(&terrain);
+        assert!(fresh.found.is_empty() && fresh.finished.is_empty() && !fresh.chapter_one);
+        assert!(fresh.surveyed.iter().all(|seen| !seen));
+        assert_eq!(fresh.hours, WorldClock::default().hours());
+        assert_eq!(fresh.stalker, spawn_transform(&terrain).translation);
     }
 }

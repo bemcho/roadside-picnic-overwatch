@@ -515,6 +515,28 @@ fn shimmer(parent: &mut EntityCommands, (meshes, materials): Looks) {
     ));
 }
 
+/// One of the stakes ringing a found anomaly.
+#[derive(Component)]
+pub(super) struct Stake;
+
+/// Pulls the stakes of an anomaly that is no longer found: a loaded save
+/// had not found it.
+pub(super) fn pull_stakes(
+    mut commands: Commands,
+    mut unfound: RemovedComponents<Found>,
+    stakes: Query<(Entity, &ChildOf), With<Stake>>,
+) {
+    let unfound: Vec<Entity> = unfound.read().collect();
+    if unfound.is_empty() {
+        return;
+    }
+    for (stake, parent) in &stakes {
+        if unfound.contains(&parent.parent()) {
+            commands.entity(stake).despawn();
+        }
+    }
+}
+
 /// Rings a found anomaly that kills where it lies with red-and-white stakes.
 pub(super) fn stake_found(
     mut commands: Commands,
@@ -536,6 +558,7 @@ pub(super) fn stake_found(
         for i in 0..count {
             let angle = i as f32 / count as f32 * TAU;
             commands.entity(entity).with_child((
+                Stake,
                 Mesh3d(stake.clone()),
                 MeshMaterial3d(paint[i % 2].clone()),
                 Transform::from_xyz(angle.cos() * radius, 0.5, angle.sin() * radius),
@@ -871,5 +894,31 @@ mod tests {
             .map(|p| Vec2::new(p[0], p[2]).length())
             .fold(0.0, f32::max);
         assert!((farthest - 4.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn an_unfound_anomaly_loses_its_stakes() {
+        let mut world = World::new();
+        let anomaly = world
+            .spawn((
+                Anomaly {
+                    kind: AnomalyKind::MosquitoBald,
+                    index: 1,
+                },
+                Found,
+            ))
+            .id();
+        let stake = world.spawn((Stake, ChildOf(anomaly))).id();
+        let other = world.spawn(ChildOf(anomaly)).id();
+        world
+            .run_system_cached(pull_stakes)
+            .expect("the system runs");
+        world.entity_mut(anomaly).remove::<Found>();
+        world
+            .run_system_cached(pull_stakes)
+            .expect("the system runs");
+        world.flush();
+        assert!(world.get_entity(stake).is_err());
+        assert!(world.get_entity(other).is_ok());
     }
 }
