@@ -1,13 +1,29 @@
-//! Render tuning that keeps the CPU from holding the GPU back.
+//! Render tuning that keeps the CPU from holding the GPU back, and rigs out
+//! of sight from costing bone animation.
 
+use bevy::camera::visibility::VisibilitySystems;
+use bevy::light::SimulationLightSystems;
 use bevy::light::cluster::GlobalClusterSettings;
 use bevy::prelude::*;
+
+mod rigs;
+
+pub(crate) use rigs::{SeenRigs, freeze_unseen_rigs, note_seen_rigs};
 
 /// Tunes Bevy's renderer once its plugins are built.
 pub struct RenderTuningPlugin;
 
 impl Plugin for RenderTuningPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        // Once every view, the shadow cascades included, has marked what it sees.
+        app.init_resource::<SeenRigs>().add_systems(
+            PostUpdate,
+            (note_seen_rigs, freeze_unseen_rigs)
+                .chain()
+                .after(VisibilitySystems::CheckVisibility)
+                .after(SimulationLightSystems::CheckLightVisibility),
+        );
+    }
 
     // Plugins finish in the order they were added, so `PbrPlugin::finish` has
     // inserted the cluster settings by now.

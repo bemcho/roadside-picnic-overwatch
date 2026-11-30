@@ -90,6 +90,7 @@ use bevy::transform::TransformSystems;
 use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets::UhdFiles;
+use crate::render;
 use crate::states::{AppState, InGamePhase};
 
 use canopy::CanopyModels;
@@ -307,6 +308,12 @@ impl Plugin for WorldPlugin {
                 cordon::notice_crawl_hole,
             )
                 .run_if(in_state(InGamePhase::Running)),
+        )
+        .add_systems(
+            PostUpdate,
+            townsfolk::share_sight_with_leaders
+                .after(render::note_seen_rigs)
+                .before(render::freeze_unseen_rigs),
         )
         .add_systems(OnExit(AppState::InGame), despawn_world);
     }

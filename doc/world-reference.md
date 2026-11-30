@@ -2060,6 +2060,21 @@ the stalker stands still.
   "Prefer Maximum Performance" in the NVIDIA PowerMizer setting is the
   user-side remedy to try. Tests: `bevy_is_switched_to_cpu_light_clustering`,
   `without_a_renderer_the_switch_does_nothing`.
+  *Unseen rigs* (`src/render/rigs.rs`): Bevy evaluates every bone of every
+  rig each frame (1.7 ms on a Zone walk, mostly guards and townsfolk out of
+  sight) and skips one only when its player has no animation graph. After the
+  visibility checks, `note_seen_rigs` maps each skinned mesh's first animated
+  joint to its player and notes whether any view, shadow cascades included,
+  saw it; `freeze_unseen_rigs` moves an unseen rig's `AnimationGraphHandle`
+  into `UnseenRig` and gives it back once a mesh is seen, so its clips hold
+  still meanwhile (no gameplay waits on clip progress). A townsfolk far model
+  copies its near rig's player, so `share_sight_with_leaders` keeps that near
+  rig running while the far one is seen. Bone animation then cost 0.10 ms
+  (plus 0.035 ms for the three systems). A rig coming into view shows its last
+  pose for one frame. Tests: `an_unseen_rig_freezes_and_thaws_when_seen`,
+  `a_player_without_a_known_mesh_keeps_running`,
+  `one_seen_mesh_keeps_its_rig_running`,
+  `a_seen_far_model_keeps_its_near_rig_running`.
   *Final numbers* (RTX 2060 at 1440p, end of the gpu-optimal-usage branch):
   - The CPU's main app takes 10-13 ms a frame on every tier (p95 under 15 ms).
   - GPU time away from the Sphere is the same on all three tiers: 20-22 ms at
