@@ -192,18 +192,17 @@ fn restore_progress(
     commands.remove_resource::<SavedProgress>();
 }
 
-/// Asks for the autosave on F5, every `AUTOSAVE_SECONDS` and when the game
+/// Asks for the autosave every `AUTOSAVE_SECONDS` and when the game
 /// quits (the plugin holds it back until a save being loaded is restored).
 fn request_autosave(
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
     mut exits: MessageReader<AppExit>,
     mut since: Local<f32>,
     mut saves: MessageWriter<SaveTo>,
 ) {
     *since += time.delta_secs();
     let quitting = exits.read().count() > 0;
-    let due = quitting || keys.just_pressed(KeyCode::F5) || *since >= AUTOSAVE_SECONDS;
+    let due = quitting || *since >= AUTOSAVE_SECONDS;
     if due {
         *since = 0.0;
         saves.write(SaveTo(Slot::Autosave));

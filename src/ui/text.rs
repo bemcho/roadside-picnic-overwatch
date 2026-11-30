@@ -19,7 +19,7 @@ pub const HUD_TITLE: &str = "THE ZONE";
 pub const HUD_FPS_PENDING: &str = "FPS: --";
 pub const HUD_POSITION_PENDING: &str = "X: -- Y: -- Z: --";
 
-/// Shown for a moment after progress is saved (F5, every minute, on quitting).
+/// Shown for a moment after progress is saved (from the F5 list, every minute, on quitting).
 pub const PROGRESS_SAVED: &str = "Progress saved";
 
 /// Hint shown in the HUD corner.
@@ -492,7 +492,7 @@ pub const MAP_HINT: &str = "M: close the map";
 pub const MAP_BIRD: [&str; 2] = ["v", "-"];
 
 /// Hint shown in the pause menu.
-pub const PAUSE_HINT: &str = "ESC: resume";
+pub const PAUSE_HINT: &str = "ESC: resume | L: load game | F5: save";
 
 // The save menu (`ui/saves.rs`).
 pub const SAVE_LOAD_TITLE: &str = "LOAD GAME";

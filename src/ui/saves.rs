@@ -8,7 +8,7 @@ use crate::save::{
     LoadSave, PLAYER_SLOTS, Progress, SaveTo, SavedProgress, Slot, SlotInfo, chapter_start,
     new_game, slots,
 };
-use crate::states::{AppState, InGamePhase, SaveMenu, SplashPhase};
+use crate::states::{AppState, CutScene, InGamePhase, SaveMenu, SplashPhase};
 use crate::story::Chapter;
 use crate::world::{Terrain, in_zone, place_at};
 
@@ -26,6 +26,13 @@ impl Plugin for SavesPlugin {
             .add_systems(OnEnter(SaveMenu::Load), open_menu)
             .add_systems(OnEnter(SaveMenu::Save), open_menu)
             .add_systems(OnEnter(SaveMenu::Closed), close_menu)
+            .add_systems(
+                Update,
+                (open_save_menu, open_load_menu)
+                    .run_if(in_state(SaveMenu::Closed))
+                    .run_if(in_state(AppState::InGame))
+                    .run_if(in_state(CutScene::Off)),
+            )
             .add_systems(
                 Update,
                 (
@@ -55,11 +62,14 @@ enum Row {
 }
 
 impl Row {
-    fn loadable(&self) -> bool {
-        !matches!(
-            self,
-            Row::EmptySlot(_) | Row::Saved(SlotInfo { progress: None, .. })
-        )
+    /// Whether Enter does something with it in the `mode` list: any slot
+    /// takes a save; only a readable save, a chapter or a new game loads.
+    fn pickable(&self, mode: SaveMenu) -> bool {
+        match self {
+            Row::Saved(_) | Row::EmptySlot(_) if mode == SaveMenu::Save => true,
+            Row::EmptySlot(_) | Row::Saved(SlotInfo { progress: None, .. }) => false,
+            _ => true,
+        }
     }
 }
 
@@ -212,6 +222,31 @@ struct MenuRow(usize);
 fn offer_saves(mut menu: ResMut<NextState<SaveMenu>>) {
     if cfg!(not(target_arch = "wasm32")) {
         menu.set(SaveMenu::Load);
+    }
+}
+
+/// F5 in the Zone, walking or paused: the save list, over the pause menu.
+/// Not while dead, nor in a cut scene, whose moment a save cannot hold.
+fn open_save_menu(
+    keys: Res<ButtonInput<KeyCode>>,
+    phase: Res<State<InGamePhase>>,
+    mut next_phase: ResMut<NextState<InGamePhase>>,
+    mut next_menu: ResMut<NextState<SaveMenu>>,
+) {
+    if keys.just_pressed(KeyCode::F5) && *phase.get() != InGamePhase::Dead {
+        next_phase.set(InGamePhase::Paused);
+        next_menu.set(SaveMenu::Save);
+    }
+}
+
+/// L in the pause menu: the load list.
+fn open_load_menu(
+    keys: Res<ButtonInput<KeyCode>>,
+    phase: Res<State<InGamePhase>>,
+    mut next_menu: ResMut<NextState<SaveMenu>>,
+) {
+    if keys.just_pressed(KeyCode::KeyL) && *phase.get() == InGamePhase::Paused {
+        next_menu.set(SaveMenu::Load);
     }
 }
 
@@ -457,13 +492,13 @@ fn draw_menu(mut commands: Commands, menu: Res<Menu>, roots: Query<Entity, With<
                 ..default()
             },
             BorderColor::all(Color::srgb(0.61, 0.48, 0.27)),
-            BackgroundColor(Color::srgba(0.035, 0.04, 0.047, 0.94)),
+            BackgroundColor(Color::srgb(0.035, 0.04, 0.047)),
             ChildOf(root),
         ))
         .id();
     commands.spawn((label(title, 3.4, CHOSEN_COLOR), ChildOf(panel)));
     for (index, row) in menu.rows.iter().enumerate() {
-        spawn_row(&mut commands, panel, index, row);
+        spawn_row(&mut commands, panel, index, row, menu.mode);
     }
     commands.spawn((label(hint, 2.2, DIM_COLOR), ChildOf(panel)));
     if menu.confirm.is_none() && menu.rows.iter().any(|row| matches!(row, Row::Saved(_))) {
@@ -485,9 +520,13 @@ fn draw_menu(mut commands: Commands, menu: Res<Menu>, roots: Query<Entity, With<
     }
 }
 
-fn spawn_row(commands: &mut Commands, panel: Entity, index: usize, row: &Row) {
+fn spawn_row(commands: &mut Commands, panel: Entity, index: usize, row: &Row, mode: SaveMenu) {
     let (name, detail) = columns(row);
-    let color = if row.loadable() { ROW_COLOR } else { DIM_COLOR };
+    let color = if row.pickable(mode) {
+        ROW_COLOR
+    } else {
+        DIM_COLOR
+    };
     commands
         .spawn((
             MenuRow(index),
@@ -596,7 +635,7 @@ mod tests {
         let slots = [damaged(Slot::Player(3))];
         let rows = rows(SaveMenu::Load, &slots);
         assert!(matches!(&rows[0], Row::Saved(i) if i.slot == Slot::Player(3)));
-        assert!(!rows[0].loadable());
+        assert!(!rows[0].pickable(SaveMenu::Load));
         assert!(matches!(rows[1], Row::NewGame));
         assert_eq!(
             columns(&rows[0]),
@@ -615,6 +654,9 @@ mod tests {
         assert!(matches!(rows[0], Row::EmptySlot(Slot::Player(1))));
         assert!(matches!(&rows[3], Row::Saved(i) if i.slot == Slot::Player(4)));
         assert!(matches!(rows[5], Row::EmptySlot(Slot::Player(6))));
+        // Every slot takes a save, the empty ones first of all.
+        assert!(rows.iter().all(|row| row.pickable(SaveMenu::Save)));
+        assert!(!rows[0].pickable(SaveMenu::Load));
     }
 
     #[test]
@@ -673,5 +715,144 @@ mod tests {
             *app.world().resource::<State<SaveMenu>>().get(),
             SaveMenu::Closed
         );
+    }
+
+    mod in_game {
+        use bevy::state::app::StatesPlugin;
+
+        use super::*;
+        use crate::states::{CutScene, toggle_pause};
+        use crate::story::Stage;
+
+        /// The menu's plugin in the Zone, unpaused, with the pause toggle.
+        fn zone() -> App {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, StatesPlugin, SavesPlugin))
+                .init_state::<AppState>()
+                .init_state::<SaveMenu>()
+                .add_sub_state::<SplashPhase>()
+                .add_sub_state::<InGamePhase>()
+                .add_sub_state::<CutScene>()
+                .add_message::<LoadSave>()
+                .add_message::<SaveTo>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .insert_resource(Terrain::new())
+                .add_systems(Update, toggle_pause.run_if(in_state(AppState::InGame)));
+            app.world_mut()
+                .resource_mut::<NextState<AppState>>()
+                .set(AppState::InGame);
+            app.update();
+            app
+        }
+
+        /// Presses `key` for one frame, then lets the states settle.
+        fn tap(app: &mut App, key: KeyCode) {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(key);
+            app.update();
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(key);
+            keys.clear();
+            app.update();
+        }
+
+        fn set_phase(app: &mut App, phase: InGamePhase) {
+            app.world_mut()
+                .resource_mut::<NextState<InGamePhase>>()
+                .set(phase);
+            app.update();
+        }
+
+        fn menu(app: &App) -> SaveMenu {
+            *app.world().resource::<State<SaveMenu>>().get()
+        }
+
+        fn phase(app: &App) -> InGamePhase {
+            app.world().resource::<State<InGamePhase>>().get().clone()
+        }
+
+        #[test]
+        fn f5_opens_the_save_list_paused() {
+            let mut app = zone();
+            tap(&mut app, KeyCode::F5);
+            assert_eq!(menu(&app), SaveMenu::Save);
+            assert_eq!(phase(&app), InGamePhase::Paused);
+            assert!(app.world().contains_resource::<Menu>());
+        }
+
+        #[test]
+        fn f5_does_nothing_while_dead_or_in_a_cut_scene() {
+            let mut app = zone();
+            set_phase(&mut app, InGamePhase::Dead);
+            tap(&mut app, KeyCode::F5);
+            assert_eq!(menu(&app), SaveMenu::Closed);
+            set_phase(&mut app, InGamePhase::Running);
+            app.world_mut()
+                .resource_mut::<NextState<CutScene>>()
+                .set(CutScene::Playing);
+            app.update();
+            tap(&mut app, KeyCode::F5);
+            assert_eq!(menu(&app), SaveMenu::Closed);
+            assert_eq!(phase(&app), InGamePhase::Running);
+        }
+
+        #[test]
+        fn l_opens_the_load_list_only_when_paused() {
+            let mut app = zone();
+            tap(&mut app, KeyCode::KeyL);
+            assert_eq!(menu(&app), SaveMenu::Closed);
+            set_phase(&mut app, InGamePhase::Paused);
+            tap(&mut app, KeyCode::KeyL);
+            assert_eq!(menu(&app), SaveMenu::Load);
+        }
+
+        #[test]
+        fn esc_in_the_menu_returns_to_the_pause_menu_not_the_game() {
+            let mut app = zone();
+            tap(&mut app, KeyCode::F5);
+            tap(&mut app, KeyCode::Escape);
+            assert_eq!(menu(&app), SaveMenu::Closed);
+            assert_eq!(phase(&app), InGamePhase::Paused);
+            assert!(!app.world().contains_resource::<Menu>());
+        }
+
+        #[test]
+        fn saving_over_a_slot_asks_first() {
+            let mut app = zone();
+            tap(&mut app, KeyCode::F5);
+            app.world_mut().resource_mut::<Menu>().rows =
+                vec![Row::Saved(info(Slot::Player(1), 30, &[]))];
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::Enter);
+            app.update();
+            let asked = app.world().resource::<Menu>().confirm;
+            assert!(matches!(asked, Some(Confirm::Overwrite(Slot::Player(1)))));
+            assert_eq!(app.world().resource::<Messages<SaveTo>>().len(), 0);
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(KeyCode::Enter);
+            keys.clear();
+            keys.press(KeyCode::Enter);
+            app.update();
+            let saved: Vec<Slot> = app
+                .world()
+                .resource::<Messages<SaveTo>>()
+                .iter_current_update_messages()
+                .map(|save| save.0)
+                .collect();
+            assert_eq!(saved, [Slot::Player(1)]);
+        }
+
+        #[test]
+        fn a_chapter_under_way_titles_the_save_list() {
+            let mut app = zone();
+            let mut chapter = Chapter::starting(0.0);
+            chapter.stage = Stage::Markers;
+            app.insert_resource(chapter);
+            tap(&mut app, KeyCode::F5);
+            let (title, _) = heading(app.world().resource::<Menu>());
+            assert!(title.contains(text::SAVE_CHAPTER_RESTARTS), "{title}");
+        }
     }
 }
