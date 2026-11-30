@@ -463,6 +463,52 @@ mod tests {
     }
 
     #[test]
+    fn a_restored_save_puts_arthur_back_at_the_door_and_ends_the_walk() {
+        use bevy::asset::AssetPlugin;
+        use bevy::state::app::StatesPlugin;
+
+        use crate::states::AppState;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), StatesPlugin))
+            .init_asset::<bevy::world_serialization::WorldAsset>()
+            .insert_state(AppState::InGame)
+            .add_sub_state::<Expedition>()
+            .insert_resource(Terrain::new())
+            // As `restore_progress` leaves it for a save of an unfinished walk.
+            .insert_resource(Walk::starting())
+            .insert_resource(Chapter::finished())
+            .init_resource::<Finished>()
+            .add_message::<SaveRestored>()
+            .add_systems(Update, (super::super::end_on_restore, keep_arthur));
+        let root = app.world_mut().spawn(StoryRoot).id();
+        let far = Vec2::new(-700.0, 30.0);
+        app.world_mut().spawn((
+            Arthur::new(),
+            Transform::from_translation(far.extend(0.0).xzy()),
+            ChildOf(root),
+        ));
+        app.world_mut()
+            .resource_mut::<NextState<Expedition>>()
+            .set(Expedition::UnderWay);
+        app.update();
+        app.world_mut().write_message(SaveRestored);
+        app.update();
+        app.update();
+        let mut arthurs = app.world_mut().query_filtered::<&Transform, With<Arthur>>();
+        let spots: Vec<Vec2> = arthurs
+            .iter(app.world())
+            .map(|pose| pose.translation.xz())
+            .collect();
+        assert_eq!(spots.len(), 1, "{spots:?}");
+        assert!(spots[0].distance(waiting_spot()) < 1e-3, "{spots:?}");
+        assert_eq!(
+            *app.world().resource::<State<Expedition>>().get(),
+            Expedition::Off
+        );
+    }
+
+    #[test]
     fn each_beat_sets_him_off_once() {
         let beat = PANIC_BEATS[0];
         let mut arthur = Arthur::new();

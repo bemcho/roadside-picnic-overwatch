@@ -10,7 +10,7 @@ mod arthur;
 mod legs;
 mod trail;
 
-pub(crate) use legs::{Leg, Walk};
+pub(crate) use legs::{Leg, Walk, borscht_door};
 
 use bevy::gizmos::AppGizmoBuilder;
 use bevy::gizmos::config::{GizmoConfig, GizmoLineConfig};

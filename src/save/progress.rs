@@ -25,6 +25,9 @@ pub(crate) struct Progress {
     pub found: Vec<u16>,
     /// Chapter 1 stands finished now (a replay under way does not).
     pub chapter_one: bool,
+    /// Chapter 4 stands finished now (`chapter4 done`; a save under way,
+    /// or one from before Chapter 4, has no such line).
+    pub chapter_four: bool,
     /// Every chapter ever finished, which a replay never clears: it lists
     /// the chapters to replay.
     pub finished: BTreeSet<u8>,
@@ -57,6 +60,11 @@ impl Progress {
         } else {
             ""
         };
+        let chapter_four = if self.chapter_four {
+            "chapter4 done\n"
+        } else {
+            ""
+        };
         let finished = if self.finished.is_empty() {
             String::new()
         } else {
@@ -64,7 +72,7 @@ impl Progress {
             format!("finished {}\n", chapters.join(" "))
         };
         format!(
-            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{chapter}{finished}surveyed {surveyed}\n",
+            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{chapter}{chapter_four}{finished}surveyed {surveyed}\n",
             self.saved_at, self.hours, self.car_yaw
         )
     }
@@ -111,6 +119,10 @@ impl Progress {
             Some(value) => (value == "done").then_some(true)?,
             None => false,
         };
+        let chapter_four = match field("chapter4", true).flatten() {
+            Some(value) => (value == "done").then_some(true)?,
+            None => false,
+        };
         let mut finished: BTreeSet<u8> = match field("finished", true).flatten() {
             Some(value) => value
                 .split_whitespace()
@@ -120,6 +132,9 @@ impl Progress {
         };
         if chapter_one {
             finished.insert(1);
+        }
+        if chapter_four {
+            finished.insert(4);
         }
         let surveyed = field("surveyed", false)??
             .chars()
@@ -137,6 +152,7 @@ impl Progress {
             carrier,
             found,
             chapter_one,
+            chapter_four,
             finished,
             saved_at,
             surveyed,
@@ -154,7 +170,7 @@ fn numbers<const N: usize>(text: &str) -> Option<[f32; N]> {
 }
 
 #[cfg(test)]
-/// A save with every optional line present.
+/// A save with every optional line present but Chapter 4's.
 pub(crate) fn sample() -> Progress {
     Progress {
         hours: 31.25,
@@ -164,6 +180,7 @@ pub(crate) fn sample() -> Progress {
         carrier: Some((Vec2::new(-356.0, -588.5), 4.75)),
         found: vec![3, 9, 12],
         chapter_one: true,
+        chapter_four: false,
         finished: [1].into(),
         saved_at: 1_764_500_000,
         surveyed: Explored::default().cells().map(|_| false).collect(),
@@ -223,6 +240,24 @@ mod tests {
         saved.chapter_one = false;
         assert!(!saved.to_text().contains("finished"));
         assert_eq!(Progress::from_text(&saved.to_text()), Some(saved));
+    }
+
+    #[test]
+    fn chapter_four_done_round_trips_and_v2_files_read() {
+        let mut saved = progress();
+        saved.chapter_four = true;
+        saved.finished = [1, 4].into();
+        let text = saved.to_text();
+        assert!(text.contains("\nchapter1 done\nchapter4 done\nfinished 1 4\n"));
+        assert_eq!(Progress::from_text(&text), Some(saved.clone()));
+        // A v2 file from before Chapter 4 has no such line: not done.
+        let v2 = text.replace("chapter4 done\n", "");
+        let read = Progress::from_text(&v2).expect("a v2 save reads");
+        assert!(!read.chapter_four);
+        // A chapter standing finished is always among those ever finished.
+        let unlisted = text.replace("finished 1 4\n", "");
+        let read = Progress::from_text(&unlisted).map(|read| read.finished);
+        assert_eq!(read, Some([1, 4].into()));
     }
 
     #[test]
