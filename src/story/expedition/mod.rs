@@ -159,14 +159,24 @@ fn enter_leg(
     }
 }
 
-/// A load in place ends a walk under way; the save says where it stands.
+/// A load in place or a respawn ends a walk under way, and cuts the trail:
+/// the save says where the walk stands; a respawn with no save to load (the
+/// web, or none yet) starts it over from the door.
 fn end_on_restore(
-    mut restored: MessageReader<SaveRestored>,
+    (mut restored, mut respawns): (MessageReader<SaveRestored>, MessageReader<Respawn>),
+    mut walk: ResMut<Walk>,
+    mut trail: ResMut<Trail>,
     mut next: ResMut<NextState<Expedition>>,
 ) {
-    if restored.read().count() > 0 {
-        next.set(Expedition::Off);
+    let respawned = respawns.read().count() > 0;
+    if restored.read().count() == 0 && !respawned {
+        return;
     }
+    if respawned && walk.under_way() {
+        *walk = Walk::starting();
+    }
+    trail.cut();
+    next.set(Expedition::Off);
 }
 
 /// The walk's cut scene playing, by the leg it tells: what its end does.

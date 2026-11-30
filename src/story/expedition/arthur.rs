@@ -16,7 +16,7 @@ use bevy::prelude::*;
 use super::legs::borscht_door;
 use super::trail::{FOLLOW_GAP, Trail};
 use super::{Leg, Walk};
-use crate::player::{Gait, Locomotion, Mortal, Player, Stride, Who};
+use crate::player::{Gait, Locomotion, Mortal, Player, Respawn, Stride, Who};
 use crate::save::SaveRestored;
 use crate::states::Expedition;
 use crate::story::{Chapter, Finished, StoryRoot};
@@ -187,19 +187,19 @@ fn waiting_spot() -> Vec2 {
 }
 
 /// Keeps Arthur in the world from the end of Chapter 1 until the Rim, and
-/// back at the door after a load in place.
+/// back at the door after a load in place or a respawn.
 pub(super) fn keep_arthur(
     mut commands: Commands,
     server: Res<AssetServer>,
     terrain: Res<Terrain>,
     (walk, chapter, finished): (Res<Walk>, Res<Chapter>, Res<Finished>),
-    mut restored: MessageReader<SaveRestored>,
+    (mut restored, mut respawns): (MessageReader<SaveRestored>, MessageReader<Respawn>),
     roots: Query<Entity, With<StoryRoot>>,
     arthurs: Query<Entity, With<Arthur>>,
 ) {
     let chapter_one_done = chapter.done() || finished.0.contains(&1);
     let wanted = chapter_one_done && (Leg::Waiting..=Leg::Rim).contains(&walk.leg);
-    let reload = restored.read().count() > 0;
+    let reload = restored.read().count() + respawns.read().count() > 0;
     for arthur in &arthurs {
         if !wanted || reload {
             commands.entity(arthur).despawn();
@@ -467,11 +467,13 @@ mod tests {
         assert!(below.abs() < 0.05, "on the ground, not {below} m off it");
     }
 
-    #[test]
-    fn a_restored_save_puts_arthur_back_at_the_door_and_ends_the_walk() {
+    /// A walk under way on `leg`, Arthur and Red's trail far out in the Zone,
+    /// with the systems that bring them home on a respawn or a load.
+    fn walk_far_out(leg: Leg) -> App {
         use bevy::asset::AssetPlugin;
         use bevy::state::app::StatesPlugin;
 
+        use crate::player::Respawn;
         use crate::states::AppState;
 
         let mut app = App::new();
@@ -480,37 +482,76 @@ mod tests {
             .insert_state(AppState::InGame)
             .add_sub_state::<Expedition>()
             .insert_resource(Terrain::new())
-            // As `restore_progress` leaves it for a save of an unfinished walk.
-            .insert_resource(Walk::starting())
+            .insert_resource(Walk {
+                leg,
+                ..Walk::starting()
+            })
             .insert_resource(Chapter::finished())
             .init_resource::<Finished>()
+            .init_resource::<Trail>()
             .add_message::<SaveRestored>()
-            .add_systems(Update, (super::super::end_on_restore, keep_arthur));
+            .add_message::<Respawn>()
+            .add_systems(Update, (super::super::end_on_restore, keep_arthur).chain());
         let root = app.world_mut().spawn(StoryRoot).id();
         let far = Vec2::new(-700.0, 30.0);
+        let mut arthur = Arthur::new();
+        arthur.bolt(far + Vec2::X * 5.0, 0.0);
         app.world_mut().spawn((
-            Arthur::new(),
+            arthur,
             Transform::from_translation(far.extend(0.0).xzy()),
             ChildOf(root),
         ));
+        let mut trail = app.world_mut().resource_mut::<Trail>();
+        trail.record(far, Gait::Walk);
+        trail.record(far + Vec2::X * 2.0, Gait::Walk);
         app.world_mut()
             .resource_mut::<NextState<Expedition>>()
             .set(Expedition::UnderWay);
         app.update();
-        app.world_mut().write_message(SaveRestored);
-        app.update();
-        app.update();
-        let mut arthurs = app.world_mut().query_filtered::<&Transform, With<Arthur>>();
-        let spots: Vec<Vec2> = arthurs
+        app
+    }
+
+    /// Arthur stands at the door, alone and calm, the trail is gone and the
+    /// walk is off.
+    fn assert_home(app: &mut App) {
+        let mut arthurs = app.world_mut().query::<(&Transform, &Arthur)>();
+        let spots: Vec<(Vec2, bool)> = arthurs
             .iter(app.world())
-            .map(|pose| pose.translation.xz())
+            .map(|(pose, arthur)| (pose.translation.xz(), arthur.panic.is_some()))
             .collect();
         assert_eq!(spots.len(), 1, "{spots:?}");
-        assert!(spots[0].distance(waiting_spot()) < 1e-3, "{spots:?}");
+        assert!(spots[0].0.distance(waiting_spot()) < 1e-3, "{spots:?}");
+        assert!(!spots[0].1, "he no longer bolts");
+        assert!(
+            app.world().resource::<Trail>().is_empty(),
+            "the trail is cut"
+        );
         assert_eq!(
             *app.world().resource::<State<Expedition>>().get(),
             Expedition::Off
         );
+    }
+
+    #[test]
+    fn a_restored_save_puts_arthur_back_at_the_door_and_ends_the_walk() {
+        // As `restore_progress` leaves it for a save of an unfinished walk.
+        let mut app = walk_far_out(Leg::Waiting);
+        app.world_mut().write_message(SaveRestored);
+        app.update();
+        app.update();
+        assert_home(&mut app);
+    }
+
+    #[test]
+    // With no save to load (the web, or none yet), a death on the walk
+    // respawns: the walk starts over from the door, not half-run.
+    fn a_respawn_on_the_walk_starts_it_over_from_the_door() {
+        let mut app = walk_far_out(Leg::Ridge);
+        app.world_mut().write_message(crate::player::Respawn);
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<Walk>().leg, Leg::Waiting);
+        assert_home(&mut app);
     }
 
     #[test]
