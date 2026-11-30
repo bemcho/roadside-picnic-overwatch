@@ -648,6 +648,72 @@ mod tests {
         );
     }
 
+    #[test]
+    // Chapter 4's hazards leave the walk open on foot: every row stands as a
+    // solid ring 0.5 m past its reach, and the stalker still gets along the
+    // whole track in 100 m stretches, then from the quarry's junction down to
+    // the crater's floor past both cut scans. The ramp grinder is left out:
+    // Red walks that lap only after Arthur has spent it.
+    fn the_walk_is_passable() {
+        use crate::world::{Pillar, chapter_four_track};
+        use crate::zone::chapter_four::{ROWS, ramp_grinder};
+        use bevy::ecs::system::SystemState;
+        let terrain = Terrain::new();
+        let mut world = World::new();
+        for scan in CutScan::ALL {
+            let (pose, _) = cut_scan(scan);
+            world.spawn((Collider(scan.pillars()), GlobalTransform::from(pose)));
+        }
+        for row in ROWS.iter().filter(|row| row.at != ramp_grinder()) {
+            let ring: &'static [Pillar] = Box::leak(Box::new([Pillar {
+                x: 0.0,
+                z: 0.0,
+                radius: row.reach() + 0.5,
+                bottom: -10.0,
+                top: 10.0,
+            }]));
+            let y = terrain.height_at(row.at.x, row.at.y);
+            world.spawn((
+                Collider(ring),
+                GlobalTransform::from_xyz(row.at.x, y, row.at.y),
+            ));
+        }
+        let mut state = SystemState::<Routing>::new(&mut world);
+        let routing = state.get(&world).expect("valid queries");
+        let walk = |from: Vec2, to: Vec2| {
+            let path = route(&terrain, &routing, None, from, to)
+                .unwrap_or_else(|| panic!("no way on foot from {from} to {to}"));
+            assert_eq!(path.last(), Some(&to), "from {from}");
+        };
+        let track = chapter_four_track();
+        let mut stops = vec![track[0]];
+        for pair in track.windows(2) {
+            let steps = (pair[0].distance(pair[1]) / 100.0).ceil();
+            stops.extend((1..=steps as usize).map(|i| pair[0].lerp(pair[1], i as f32 / steps)));
+        }
+        // A stop on a hazard moves on along the track until it is clear.
+        let clear = |at: Vec2, ahead: Vec2| {
+            let toward = (ahead - at).normalize_or_zero();
+            (0..40)
+                .map(|step| at + toward * step as f32)
+                .find(|&at| {
+                    ROWS.iter()
+                        .all(|row| row.at.distance(at) > row.reach() + 2.0)
+                })
+                .expect("clear ground near every stop")
+        };
+        let stops: Vec<_> = stops
+            .windows(2)
+            .map(|pair| clear(pair[0], pair[1]))
+            .chain(stops.last().copied())
+            .collect();
+        for pair in stops.windows(2) {
+            walk(pair[0], pair[1]);
+        }
+        let floor = crater_ramp().last().copied().expect("a road");
+        walk(quarry_ramp()[0], floor);
+    }
+
     /// Where a mover of `body` walking `path` from `from` first runs into
     /// `solids` at the ground it walks on, pushed back out of them.
     fn first_contact<'a>(

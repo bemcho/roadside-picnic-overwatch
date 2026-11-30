@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use bevy::prelude::*;
 
 use super::tells::Drift;
-use super::{ZoneRoot, garage, markers};
+use super::{ZoneRoot, chapter_four, garage, markers};
 use crate::player::{
     Died, Driving, Gait, Galosh, Locomotion, Mortal, Player, Respawn, Stride, Who,
 };
@@ -382,7 +382,8 @@ const OPEN_GROUND: [(AnomalyKind, Vec2); 9] = [
 /// the bald barring the straight way from the last marker to the Garage.
 pub(crate) fn placements(terrain: &Terrain) -> Vec<Placement> {
     let on_ground = |at: Vec2| at.extend(terrain.mesh_height_at(at)).xzy();
-    OPEN_GROUND
+    // Chapter 4's rows come last: the indices are the save's keys.
+    let mut old = OPEN_GROUND
         .iter()
         .map(|&(kind, at)| (kind, on_ground(at)))
         .chain([
@@ -392,7 +393,10 @@ pub(crate) fn placements(terrain: &Terrain) -> Vec<Placement> {
             (AnomalyKind::MosquitoBald, on_ground(barring_bald())),
         ])
         .map(|(kind, at)| Placement::new(kind, at))
-        .collect()
+        .collect::<Vec<_>>();
+    let first = old.len();
+    old.extend(chapter_four::rows(terrain, first));
+    old
 }
 
 /// The bald barring the straight way from the last marker to the Garage.
@@ -1097,7 +1101,8 @@ mod tests {
         }
         // The bald guards the straight way from marker 27 to the Garage.
         let (last, _) = markers::marker(markers::MARKERS);
-        let bald = all.last().expect("the Garage's bald");
+        // The last of the 13 rows before Chapter 4's.
+        let bald = all.get(12).expect("the Garage's bald");
         assert_eq!(bald.kind, AnomalyKind::MosquitoBald);
         assert!(bald.at.xz().distance(last) < 122.0);
     }

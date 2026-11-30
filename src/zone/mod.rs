@@ -6,6 +6,7 @@
 //! where Chapter 1 goes. Artifacts are still placeholder geometry.
 
 mod anomalies;
+pub(crate) mod chapter_four;
 pub(crate) mod garage;
 pub(crate) mod markers;
 mod nuts;
@@ -52,6 +53,7 @@ impl Plugin for ZonePlugin {
                 OnEnter(AppState::InGame),
                 (
                     spawn_zone_objects,
+                    chapter_four::spawn_excavator,
                     anomalies::spawn_anomalies,
                     markers::spawn_markers,
                     nuts::prepare_nuts,
