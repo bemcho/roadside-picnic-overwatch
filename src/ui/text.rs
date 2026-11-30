@@ -501,6 +501,10 @@ pub const SAVE_LOAD_HINT: &str = "Up/Down: choose | Enter: load | Del: delete | 
 pub const SAVE_SAVE_HINT: &str = "Up/Down: choose | Enter: save | Del: delete | Esc: back";
 pub const SAVE_CONFIRM_HINT: &str = "Enter: yes | Esc: no";
 pub const SAVE_DELETE: &str = "Delete";
+pub const SAVE_YES: &str = "Yes";
+pub const SAVE_NO: &str = "No";
+/// After a save's wall-clock time, which the game shows in UTC.
+pub const SAVE_UTC: &str = "UTC";
 pub const SAVE_CONTINUE: &str = "Continue";
 pub const SAVE_AUTOSAVE: &str = "Autosave";
 pub const SAVE_NEW_GAME: &str = "New game";

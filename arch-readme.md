@@ -1344,10 +1344,15 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
 - `Respawn`: sent by the death splash when it ends and by `apply_load` (a save
   loaded in place), read by `PlayerPlugin` (and by the guns, to clear
   `Trespasser`, the rescue helicopter, to let go, Chapter 1, to start over from
-  the yard, and the danger watch, to start over). A new reader must run in
-  Update: a load writes it in PreUpdate and restores the save in PostUpdate.
+  the yard). A new reader must run in Update: a load writes it in PreUpdate
+  and restores the save in PostUpdate.
 - `LoadSave(Progress)`: load a save in place (`ui/saves.rs`; Chapter 4's
   death will send it with the newest save). `SaveTo(Slot)`: write a slot.
+- `SaveRestored`: written by `restore_progress` once a save is back, read the
+  next frame where a load must differ from a death's respawn: the rescue
+  helicopter drops its whole errand (a death lets a car on the cable come
+  home), and Chapter 1 berths its galosh when the save's chapter is not done
+  (a respawn leaves a finished chapter alone).
 - A story stage is not a message: `Chapter` is a resource that systems read,
   and `enter_stage` acts once on each change. Add a stage to `Stage`, its rule
   to `next_stage` (with a test), and its objective and line to `ui/text.rs`.

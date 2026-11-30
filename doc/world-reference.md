@@ -1572,8 +1572,8 @@ the stalker stands still.
   are constants in `evening.rs`. Every part begins on a cut (tested). While a scene
   plays (`CutScene::Playing`, a sub-state of `InGame`) the follow camera
   stands aside, the stalker's order is cancelled and every key and click is
-  swallowed in `PreUpdate` but Q, N and F5 (the save list waits for the
-  scene to end); Esc or Enter skips; the HUD and
+  swallowed in `PreUpdate` but Q, N and F5 (F5 opens no save list during
+  a scene: press it again after); Esc or Enter skips; the HUD and
   the story panel hide behind 11% and 15% letterbox bars, captions in the
   lower one. The `ViewFocus` follows the shot's look point, so the place
   streams in (the epilogue's cards cover the Borscht's). A `Respawn` ends a
@@ -1845,25 +1845,30 @@ the stalker stands still.
     readable save), every slot newest first, a "Chapter 1" replay once any
     save has finished it (from the briefing at 09:00, keeping the survey,
     the found anomalies and the finished chapters), New game. Each row
-    shows the slot, the date and time it was written (UTC), the game clock
+    shows the slot, the date and time it was written (in UTC, labeled), the game clock
     and the place (`place_at`, else "the Zone" or "Harmont"). F5 in the
     Zone (walking or paused, not dead nor in a cut scene) pauses and opens
     the save list (Save 1 to 6; a used slot asks before overwriting; with a
     chapter under way the title warns it is saved from its start); L in
     the pause menu opens the load list; Esc goes back to the pause menu;
     Del (or the Delete button) asks, then deletes the slot. Up/Down and
-    Enter or the mouse choose. `--new` and `--continue` (the newest save)
+    Enter or the mouse choose; a question takes Enter or Yes, Esc or No, and
+    a click on a row says no. `--new` and `--continue` (the newest save)
     skip the splash's list, as does `--dump-colliders`.
   - **Loading in place** (`save/mod.rs`): `LoadSave` sets `PendingLoad` and
     resumes; `apply_load` (PreUpdate, Running) writes `Respawn`, so every
     reader clears what the save replaces, and inserts `SavedProgress`;
     `restore_progress` (PostUpdate) then puts the stalker, car, carrier,
-    clock, survey, found anomalies and chapters back. Anomalies found since
-    are unfound and their stakes pulled.
+    clock, survey, found anomalies and chapters back (a save made before the
+    carrier was taken parks it in its bay) and writes `SaveRestored`: the
+    rescue helicopter lets go of what it holds and flies home, and a chapter
+    not done berths its galosh. Anomalies found since are unfound and their
+    stakes pulled.
   - **The autosave** writes every 60 s of play, on quitting and after danger
     (`save/autosave.rs`): an anomaly passed within twice its radius and
     then left 30 m beyond it (a cluster counts once), the Perimeter crossed
     either way (`in_zone`), a chapter finished. The first two don't count
     while a chapter is under way; a trigger while the stalker is dead or a
     cut scene plays is held until it ends. Any write restarts the minute.
-    A respawn or a load starts the watch over.
+    A stalker moved over 50 m in one frame (a respawn, a load) passed
+    nothing: the watch starts over from there.

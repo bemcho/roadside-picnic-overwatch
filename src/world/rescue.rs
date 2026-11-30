@@ -17,6 +17,7 @@ use bevy::prelude::*;
 use crate::assets;
 use crate::player::vehicle::{Driving, Seat, Vehicle};
 use crate::player::{Locomotion, MoveOrder, Player, Respawn};
+use crate::save::SaveRestored;
 
 use super::WorldRoot;
 use super::collision::{Collider, Pillar};
@@ -438,7 +439,7 @@ type Loads<'w, 's> = Query<
 pub(super) fn run_rescue(
     mut commands: Commands,
     (time, terrain): (Res<Time>, Res<Terrain>),
-    mut respawns: MessageReader<Respawn>,
+    (mut respawns, mut restores): (MessageReader<Respawn>, MessageReader<SaveRestored>),
     mut helicopters: Query<(&mut Helicopter, &mut RescueHelicopter)>,
     mut loads: Loads,
     drivers: Query<(Entity, &Driving), With<Player>>,
@@ -447,7 +448,10 @@ pub(super) fn run_rescue(
     let Ok((mut helicopter, mut rescue)) = helicopters.single_mut() else {
         return;
     };
-    if respawns.read().count() > 0 {
+    let respawned = respawns.read().count() > 0;
+    if restores.read().count() > 0 {
+        call_off(&mut rescue, &mut helicopter, &mut loads, &mut commands);
+    } else if respawned {
         let_go_on_respawn(&mut rescue, &mut helicopter, &mut loads, &mut commands);
     }
     let hook = helicopter.at + Vec3::Y * HOOK;
@@ -507,20 +511,42 @@ fn let_go_on_respawn(
             .into_iter()
             .flatten()
         {
-            if let Ok((_, mut visibility, ..)) = loads.get_mut(held) {
-                *visibility = Visibility::Inherited;
-            }
-            commands.entity(held).remove::<Slung>();
+            let_go(held, loads, commands);
         }
     }
     if let Some(mission) = rescue.mission.filter(|mission| mission.stalker) {
-        if let Ok((_, mut visibility, ..)) = loads.get_mut(mission.load) {
-            *visibility = Visibility::Inherited;
-        }
-        commands.entity(mission.load).remove::<Slung>();
+        let_go(mission.load, loads, commands);
         helicopter.fly_home();
         rescue.mission = None;
     }
+}
+
+/// A save loaded in place: the errand is off, whatever it holds is let go
+/// where the load put it, and it flies home.
+fn call_off(
+    rescue: &mut RescueHelicopter,
+    helicopter: &mut Helicopter,
+    loads: &mut Loads,
+    commands: &mut Commands,
+) {
+    let Some(mission) = rescue.mission.take() else {
+        return;
+    };
+    for held in [Some(mission.load), mission.crew, mission.rider]
+        .into_iter()
+        .flatten()
+    {
+        let_go(held, loads, commands);
+    }
+    helicopter.fly_home();
+}
+
+/// Off the cable or out of the cabin, and in sight again.
+fn let_go(held: Entity, loads: &mut Loads, commands: &mut Commands) {
+    if let Ok((_, mut visibility, ..)) = loads.get_mut(held) {
+        *visibility = Visibility::Inherited;
+    }
+    commands.entity(held).remove::<Slung>();
 }
 
 /// Keeps the stalker at the wheel of the car on the cable with it: held from
@@ -785,6 +811,7 @@ mod tests {
             app.insert_resource(Time::<()>::default())
                 .insert_resource(terrain.clone())
                 .add_message::<Respawn>()
+                .add_message::<SaveRestored>()
                 .init_resource::<ButtonInput<KeyCode>>()
                 .init_resource::<RescueMenu>()
                 .add_systems(Update, (offer_rescue, fly_helicopters, run_rescue).chain());
@@ -1180,6 +1207,33 @@ mod tests {
         let left = yard.at(yard.stalker);
         yard.fly_out();
         assert_eq!(yard.at(yard.stalker), left, "it no longer moves them");
+    }
+
+    #[test]
+    fn a_load_calls_off_a_car_on_the_cable() {
+        let mut yard = Yard::new(BESIDE_PAD, IN_ZONE);
+        yard.step();
+        yard.press(KeyCode::Digit1);
+        for _ in 0..20_000 {
+            yard.step();
+            if yard.mission().is_some_and(|m| m.stage == Stage::Carrying) {
+                break;
+            }
+        }
+        assert!(yard.app.world().get::<Slung>(yard.car).is_some());
+        // The load puts the car back where the save had it.
+        let saved = yard.at(yard.car) + Vec3::new(30.0, 0.0, 0.0);
+        yard.app
+            .world_mut()
+            .entity_mut(yard.car)
+            .insert(Transform::from_translation(saved));
+        yard.app.world_mut().write_message(Respawn);
+        yard.app.world_mut().write_message(SaveRestored);
+        yard.step();
+        assert!(yard.mission().is_none());
+        assert!(yard.app.world().get::<Slung>(yard.car).is_none());
+        yard.fly_out();
+        assert_eq!(yard.at(yard.car), saved, "it no longer carries the car");
     }
 
     #[test]

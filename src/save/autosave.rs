@@ -1,13 +1,14 @@
 //! The autosave after danger: an anomaly passed close, the Perimeter
 //! crossed, a chapter finished. A trigger the moment cannot take (the
-//! stalker dead, a cut scene playing) is held until it can.
+//! stalker dead, a cut scene playing) is held until it can. A stalker put
+//! somewhere (a respawn, a load) passed nothing on the way.
 
 use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 
+use crate::player::Player;
 use crate::player::vehicle::Driving;
-use crate::player::{Player, Respawn};
 use crate::states::{AppState, CutScene, InGamePhase};
 use crate::story::Chapter;
 use crate::world::in_zone;
@@ -19,6 +20,10 @@ use crate::zone::AnomalyKind;
 const CLOSE_RADII: f32 = 2.0;
 /// ...and left behind this far beyond its radius.
 const CLEAR_METERS: f32 = 30.0;
+/// Farther than this in one frame, the stalker was put there (a respawn, a
+/// load) and the watch starts over. The fastest mover, the rescue
+/// helicopter, covers about 11 m in the longest frame (250 ms).
+const TELEPORT_METERS: f32 = 50.0;
 
 /// What the danger watch remembers between frames, and whether it owes
 /// the autosave a write.
@@ -30,6 +35,8 @@ pub(crate) struct Autosave {
     near: BTreeSet<u16>,
     /// Which side of the Perimeter the stalker was on; none until looked.
     was_in_zone: Option<bool>,
+    /// Where the stalker was last frame; none until looked.
+    was_at: Option<Vec2>,
     /// Whether the chapter stood finished; none until looked.
     was_done: Option<bool>,
 }
@@ -44,12 +51,9 @@ impl Autosave {
 pub(super) fn add_autosave_systems(app: &mut App) {
     app.init_resource::<Autosave>().add_systems(
         Update,
-        (
-            forget_on_respawn,
-            watch_danger.run_if(in_state(InGamePhase::Running)),
-        )
-            .chain()
-            .run_if(in_state(AppState::InGame)),
+        watch_danger
+            .run_if(in_state(AppState::InGame))
+            .run_if(in_state(InGamePhase::Running)),
     );
 }
 
@@ -88,17 +92,6 @@ pub(crate) fn autosave_allowed(autosave: &Autosave, phase: InGamePhase, scene: C
     autosave.pending && phase != InGamePhase::Dead && scene == CutScene::Off
 }
 
-/// A respawn or a load moves the stalker without them passing anything:
-/// the watch starts over from where they turn up.
-fn forget_on_respawn(mut respawns: MessageReader<Respawn>, mut autosave: ResMut<Autosave>) {
-    if respawns.read().count() > 0 {
-        *autosave = Autosave {
-            pending: autosave.pending,
-            ..default()
-        };
-    }
-}
-
 /// Sets `pending` on an anomaly passed close or the Perimeter crossed (not
 /// while a chapter is under way: a save then restarts it), and on a
 /// chapter finishing.
@@ -118,6 +111,16 @@ fn watch_danger(
         .translation
         .xz();
     let autosave = &mut *autosave;
+    // By position rather than by the Respawn message: a load restores the
+    // stalker in PostUpdate, after this has looked at where they were.
+    if autosave
+        .was_at
+        .replace(at)
+        .is_some_and(|was| was.distance(at) > TELEPORT_METERS)
+    {
+        autosave.near.clear();
+        autosave.was_in_zone = None;
+    }
     let passed = close_pass(
         &mut autosave.near,
         at,
@@ -229,7 +232,7 @@ mod tests {
             .add_sub_state::<InGamePhase>()
             .add_message::<Respawn>()
             .init_resource::<Autosave>()
-            .add_systems(Update, (forget_on_respawn, watch_danger).chain());
+            .add_systems(Update, watch_danger);
         app.world_mut()
             .resource_mut::<NextState<AppState>>()
             .set(AppState::InGame);
@@ -296,6 +299,18 @@ mod tests {
         let mut app = zone(Vec2::new(-500.0, 0.0));
         app.world_mut().write_message(Respawn);
         walk_to(&mut app, Vec2::new(840.0, -113.0));
+        assert!(!pending(&app));
+    }
+
+    #[test]
+    fn a_load_that_moves_the_stalker_after_the_watch_is_no_crossing() {
+        // A load writes Respawn in PreUpdate but restores the stalker in
+        // PostUpdate: the watch first sees them where they were.
+        let mut app = zone(Vec2::new(840.0, -113.0));
+        app.world_mut().write_message(Respawn);
+        app.update();
+        walk_to(&mut app, Vec2::new(-500.0, 0.0));
+        walk_to(&mut app, Vec2::new(-505.0, 0.0));
         assert!(!pending(&app));
     }
 }

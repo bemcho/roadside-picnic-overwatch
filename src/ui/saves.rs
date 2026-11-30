@@ -135,8 +135,8 @@ fn columns(row: &Row) -> (String, String) {
     }
 }
 
-/// When it was saved (UTC: the game keeps no time zone), the game's clock,
-/// and where the stalker stands.
+/// When it was saved (in UTC, and labeled so: the game reads no time zone),
+/// the game's clock, and where the stalker stands.
 fn detail(progress: &Progress) -> String {
     let minutes = (progress.hours.rem_euclid(24.0) * 60.0).round() as u32 % (24 * 60);
     let clock = format!("{:02}:{:02}", minutes / 60, minutes % 60);
@@ -153,9 +153,10 @@ fn detail(progress: &Progress) -> String {
     let time = progress.saved_at % 86_400;
     let month = text::MONTHS[(month - 1) as usize];
     format!(
-        "{day} {month} {:02}:{:02} | {clock} | {place}",
+        "{day} {month} {:02}:{:02} {} | {clock} | {place}",
         time / 3600,
-        time / 60 % 60
+        time / 60 % 60,
+        text::SAVE_UTC
     )
 }
 
@@ -188,6 +189,8 @@ enum MenuInput {
     Delete,
     Back,
     Hover(usize),
+    /// A row clicked: picks it, or says no to a question waiting.
+    Click(usize),
 }
 
 /// What an Enter now would confirm.
@@ -370,7 +373,13 @@ fn act_on_menu(
                     cursor.0 = row;
                 }
             }
-            MenuInput::Back if menu.confirm.is_some() => menu.confirm = None,
+            MenuInput::Click(_) | MenuInput::Back if menu.confirm.is_some() => {
+                menu.confirm = None;
+            }
+            MenuInput::Click(row) => {
+                cursor.0 = row.min(last);
+                pick(cursor.0, &mut menu, &mut effects);
+            }
             MenuInput::Back => effects.back(),
             MenuInput::Delete => {
                 if let Some(Row::Saved(info)) = menu.rows.get(cursor.0) {
@@ -522,23 +531,41 @@ fn draw_menu(mut commands: Commands, menu: Res<Menu>, roots: Query<Entity, With<
         spawn_row(&mut commands, panel, index, row, menu.mode);
     }
     commands.spawn((label(hint, 2.2, DIM_COLOR), ChildOf(panel)));
-    if menu.confirm.is_none() && menu.rows.iter().any(|row| matches!(row, Row::Saved(_))) {
-        commands
-            .spawn((
-                Node {
-                    align_self: AlignSelf::FlexStart,
-                    padding: UiRect::axes(Val::VMin(1.2), Val::VMin(0.3)),
-                    border: UiRect::all(Val::Px(1.0)),
-                    ..default()
-                },
-                BorderColor::all(DIM_COLOR),
-                ChildOf(panel),
-            ))
-            .with_child(label(text::SAVE_DELETE, 2.2, ROW_COLOR))
-            .observe(|_: On<PointerClick>, mut input: MessageWriter<MenuInput>| {
-                input.write(MenuInput::Delete);
-            });
+    let buttons = commands
+        .spawn((
+            Node {
+                column_gap: Val::VMin(1.6),
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .id();
+    if menu.confirm.is_some() {
+        spawn_button(&mut commands, buttons, text::SAVE_YES, MenuInput::Pick);
+        spawn_button(&mut commands, buttons, text::SAVE_NO, MenuInput::Back);
+    } else if menu.rows.iter().any(|row| matches!(row, Row::Saved(_))) {
+        spawn_button(&mut commands, buttons, text::SAVE_DELETE, MenuInput::Delete);
     }
+}
+
+/// A framed word that asks `input` of the menu when clicked.
+fn spawn_button(commands: &mut Commands, parent: Entity, word: &str, input: MenuInput) {
+    commands
+        .spawn((
+            Node {
+                padding: UiRect::axes(Val::VMin(1.2), Val::VMin(0.3)),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BorderColor::all(DIM_COLOR),
+            ChildOf(parent),
+        ))
+        .with_child(label(word, 2.2, ROW_COLOR))
+        .observe(
+            move |_: On<PointerClick>, mut menu: MessageWriter<MenuInput>| {
+                menu.write(input);
+            },
+        );
 }
 
 fn spawn_row(commands: &mut Commands, panel: Entity, index: usize, row: &Row, mode: SaveMenu) {
@@ -578,8 +605,7 @@ fn spawn_row(commands: &mut Commands, panel: Entity, index: usize, row: &Row, mo
         )
         .observe(
             move |_: On<PointerClick>, mut input: MessageWriter<MenuInput>| {
-                input.write(MenuInput::Hover(index));
-                input.write(MenuInput::Pick);
+                input.write(MenuInput::Click(index));
             },
         );
 }
@@ -689,7 +715,7 @@ mod tests {
             progress.stalker = Vec3::new(BASE.0, terrain.height_at(BASE.0, BASE.1), BASE.1);
         }
         // 1 764 535 860 s is 30 Nov 2025, 20:51 UTC.
-        let detail = format!("30 Nov 20:51 | 14:05 | {}", text::HANGAR.title);
+        let detail = format!("30 Nov 20:51 UTC | 14:05 | {}", text::HANGAR.title);
         assert_eq!(
             columns(&Row::Saved(saved.clone())),
             ("Save 2".into(), detail.clone())
@@ -903,6 +929,32 @@ mod tests {
             tap(&mut app, KeyCode::F5);
             let (title, _) = heading(app.world().resource::<Menu>());
             assert!(title.contains(text::SAVE_CHAPTER_RESTARTS), "{title}");
+        }
+
+        #[test]
+        fn clicking_a_row_while_asked_says_no() {
+            let mut app = zone();
+            tap(&mut app, KeyCode::F5);
+            app.world_mut().resource_mut::<Menu>().rows = vec![
+                Row::Saved(info(Slot::Player(1), 30, &[])),
+                Row::EmptySlot(Slot::Player(2)),
+            ];
+            app.world_mut().resource_mut::<Menu>().confirm =
+                Some(Confirm::Overwrite(Slot::Player(1)));
+            app.world_mut().write_message(MenuInput::Click(1));
+            app.update();
+            assert!(app.world().resource::<Menu>().confirm.is_none());
+            assert_eq!(app.world().resource::<Messages<SaveTo>>().len(), 0);
+            // With no question, a click picks the row.
+            app.world_mut().write_message(MenuInput::Click(1));
+            app.update();
+            let saved: Vec<Slot> = app
+                .world()
+                .resource::<Messages<SaveTo>>()
+                .iter_current_update_messages()
+                .map(|save| save.0)
+                .collect();
+            assert_eq!(saved, [Slot::Player(2)]);
         }
     }
 }

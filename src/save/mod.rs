@@ -35,6 +35,12 @@ pub struct SavePlugin;
 #[derive(Message)]
 pub struct ProgressSaved;
 
+/// A save has been put back into the Zone (`restore_progress`), for what
+/// the save does not record to settle: the rescue helicopter lets go and
+/// flies home, a chapter started over berths its galosh.
+#[derive(Message)]
+pub(crate) struct SaveRestored;
+
 /// Save the game into this slot at the end of the frame.
 #[derive(Message, Clone, Copy)]
 pub(crate) struct SaveTo(pub Slot);
@@ -44,6 +50,7 @@ impl Plugin for SavePlugin {
         app.add_message::<ProgressSaved>()
             .add_message::<LoadSave>()
             .add_message::<SaveTo>()
+            .add_message::<SaveRestored>()
             .add_systems(Startup, prepare_saves);
         add_load_systems(app);
         autosave::add_autosave_systems(app);
@@ -163,6 +170,7 @@ fn restore_progress(
     mut stalkers: Stalker,
     mut cars: Car,
     mut carriers: Carriers,
+    mut restored: MessageWriter<SaveRestored>,
 ) {
     let (Some(mut explored), Some(mut clock), Ok((mut stalker, _)), Ok(mut car)) =
         (explored, clock, stalkers.single_mut(), cars.single_mut())
@@ -177,8 +185,11 @@ fn restore_progress(
     stalker.translation = progress.stalker;
     car.translation = progress.car;
     car.rotation = Quat::from_rotation_y(progress.car_yaw);
-    if let (Some(left), Ok((mut carrier, mut pose))) = (progress.carrier, carriers.single_mut()) {
-        carrier.leave(left, &mut pose, &terrain);
+    if let Ok((mut carrier, mut pose)) = carriers.single_mut() {
+        match progress.carrier {
+            Some(left) => carrier.leave(left, &mut pose, &terrain),
+            None => carrier.park(&mut pose, &terrain),
+        }
     }
     if let Some(mut discoveries) = discoveries {
         discoveries.0 = progress.found.iter().copied().collect();
@@ -193,6 +204,7 @@ fn restore_progress(
     if let Some(mut finished) = finished {
         finished.0 = progress.finished.clone();
     }
+    restored.write(SaveRestored);
     commands.remove_resource::<SavedProgress>();
 }
 
@@ -437,6 +449,7 @@ mod tests {
         world.insert_resource(WorldClock::default());
         world.insert_resource(Discoveries::default());
         world.insert_resource(Chapter::default());
+        world.init_resource::<Messages<SaveRestored>>();
         let stalker = world.spawn((Player::default(), Transform::default())).id();
         let car = world.spawn((Vehicle::default(), Transform::default())).id();
         let carrier = world.spawn((Carrier::new(), Transform::default())).id();
@@ -465,6 +478,7 @@ mod tests {
         let found: Vec<u16> = world.resource::<Discoveries>().0.iter().copied().collect();
         assert_eq!(found, saved.found);
         assert!(world.resource::<Chapter>().done());
+        assert_eq!(world.resource::<Messages<SaveRestored>>().len(), 1);
     }
 
     /// A world with every resource `restore_progress` reads, a stalker and a car.
@@ -477,6 +491,7 @@ mod tests {
         world.insert_resource(Discoveries::default());
         world.insert_resource(Chapter::default());
         world.insert_resource(Finished::default());
+        world.init_resource::<Messages<SaveRestored>>();
         world.spawn((Player::default(), Transform::default()));
         world.spawn((Vehicle::default(), Transform::default()));
         world
@@ -503,6 +518,30 @@ mod tests {
         );
         let chapter = world.resource::<Chapter>();
         assert!(!chapter.done() && !chapter.in_progress());
+    }
+
+    #[test]
+    fn a_save_without_the_carrier_puts_a_taken_one_back_in_its_bay() {
+        let mut world = restorable();
+        let terrain = Terrain::new();
+        let mut taken = Carrier::new();
+        let mut pose = Transform::default();
+        taken.leave((Vec2::new(-356.0, -588.5), 1.0), &mut pose, &terrain);
+        let carrier = world.spawn((taken, pose)).id();
+        restore(
+            &mut world,
+            Progress {
+                carrier: None,
+                ..progress()
+            },
+        );
+        let carrier_now = world.get::<Carrier>(carrier);
+        assert_eq!(carrier_now.and_then(Carrier::left_at), None);
+        assert!(carrier_now.is_some_and(|carrier| !carrier.on_expedition()));
+        let at = world
+            .get::<Transform>(carrier)
+            .map(|pose| pose.translation.xz());
+        assert!(at.is_some_and(|at| at.distance(Vec2::new(-356.0, -588.5)) > 10.0));
     }
 
     #[test]
@@ -583,6 +622,7 @@ mod tests {
             .add_sub_state::<InGamePhase>()
             .add_message::<Respawn>()
             .add_message::<LoadSave>()
+            .add_message::<SaveRestored>()
             .insert_resource(Terrain::new())
             .insert_resource(Explored::default())
             .insert_resource(WorldClock::at(22.0))

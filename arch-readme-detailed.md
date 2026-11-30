@@ -605,8 +605,16 @@ sequenceDiagram
   crossing (`crossed`, by `in_zone`), neither while `Chapter::in_progress`,
   and on `Chapter::done` turning true. `request_autosave` writes when
   `autosave_allowed` (not `Dead`, `CutScene::Off`); a write made while blocked
-  leaves the trigger owed. `forget_on_respawn` starts the watch over after a
-  death or a load, so the teleport is no crossing.
+  leaves the trigger owed. A move of over 50 m in one frame
+  (`TELEPORT_METERS`: a respawn, a load) starts the watch over. **Why by
+  position, not by `Respawn`**: a load restores the stalker in PostUpdate,
+  after the watch has looked at where they were, so a reset on the message
+  saw the old spot and counted the restore as a crossing.
+- **What the save does not record** settles on `SaveRestored`, written by
+  `restore_progress`: `run_rescue` drops the helicopter's whole errand and
+  flies home (`call_off`), and `berth_on_restore` (`story/mod.rs`) berths
+  the chapter's galosh when the restored chapter is not done. A save with no
+  carrier parks a taken one in its bay (`Carrier::park`).
 - **Why a stalker saved at the wheel comes back on foot** (`Seat::beside`):
   "the stalker comes back standing beside what they drove".
 - **Why write-then-rename**: "a crash never leaves half a file". There is no
@@ -2373,7 +2381,8 @@ production (test-only `add_message` calls left out):
 | Message | Declared | Registered by | Writers | Readers |
 |---|---|---|---|---|
 | `Died` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies`, `stop_hearts` (`zone/anomalies.rs`), `fire_turrets` (`turrets/fire.rs:178`), `move_mutants` (`wildlife/mutants.rs:365`) | `die` (`ui/death.rs`): sets `InGamePhase::Dead` |
-| `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends; `apply_load` (`save/mod.rs`), a save loaded in place | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` (`zone/tells.rs`), `cut_on_respawn` (`story/cutscene.rs`), `forget_on_respawn` (`save/autosave.rs`) |
+| `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends; `apply_load` (`save/mod.rs`), a save loaded in place | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` (`zone/tells.rs`), `cut_on_respawn` (`story/cutscene.rs`) |
+| `SaveRestored` | `save/mod.rs` | `SavePlugin` | `restore_progress` | `run_rescue` (`world/rescue.rs`), `berth_on_restore` (`story/mod.rs`) |
 | `StageBegan` | `story/mod.rs` | `StoryPlugin` | `enter_stage`, once per stage change | `cue_cutscene` (`story/mod.rs`), `raise_evening` (`story/borscht.rs`) |
 | `ThrowNut` | `zone/nuts.rs` | `ZonePlugin` | `cue_cutscene` (the bald's scene) | `throw_asked_nuts` (`zone/nuts.rs`) |
 | `NutLanded` | `zone/nuts.rs` | `ZonePlugin` and `GameAudioPlugin` | `fly_nuts`, as a nut comes to rest (`Landing::Ground`, `Water`, `Bald`) | `play_nut_sounds` (`audio/nuts.rs`) |

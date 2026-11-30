@@ -361,6 +361,17 @@ impl Carrier {
         place(self, pose, terrain, &[]);
     }
 
+    /// Back in its bay at the start of its schedule, as a save from before
+    /// the stalker took it has it.
+    pub(crate) fn park(&mut self, pose: &mut Transform, terrain: &Terrain) {
+        self.leg = Leg::Parked;
+        self.along = 0.0;
+        self.speed = 0.0;
+        self.wait = PARKED;
+        self.yaw = 0.0;
+        place(self, pose, terrain, &[]);
+    }
+
     /// Whether it is out on an expedition, rather than parked or the stalker's.
     pub(crate) fn on_expedition(&self) -> bool {
         !matches!(self.leg, Leg::Parked | Leg::Taken { .. })
