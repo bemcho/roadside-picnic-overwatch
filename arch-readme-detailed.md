@@ -1041,7 +1041,10 @@ flowchart LR
   corners at `min(radius, 64) x 0.7`) are unsurveyed. Terrain and water are
   exempt, because their "depth tells the fog pass where to draw the smoke"
   (`:154-155`); `NoFrustumCulling` entities and entities without an `Aabb`
-  are never culled.
+  are never culled. It cannot be skipped while the survey stands still:
+  `check_visibility` refills the lists every frame. Measured 0.24-0.43 ms a
+  frame (2026-11-30); a cached per-entity shroud marker would need updating on
+  survey, spawn and movement to save that, so the filter stays.
 - `map(px, py)` (`map.rs:16-21`) is `((705 - px) x 2.4, (383 - py) x 2.4)`:
   the image's right is world -X, so the Zone lies to the right of the
   Perimeter as on the reference map.

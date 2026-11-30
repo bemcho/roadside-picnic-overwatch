@@ -8,21 +8,6 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
-## Shroud culling re-tests every visible entity each frame
-
-- **What:** `cull_shrouded` (`src/world/shroud.rs`) re-tests every visible entity in every view
-  and the sun cascade every frame, a bounds lookup plus five `Explored::hides` per entity, while
-  the shroud mask itself is already dirty-flagged (`paint_shroud_mask`).
-- **How it shows:** 0.24-0.40 ms a frame on a Zone walk and 0.43 ms in the hangar yard (traced,
-  RTX 2060 under Xvfb), steady while the scene is static.
-- **Found:** 2026-11-29, performance pass; measured 2026-11-30. The rest of that entry is closed:
-  the locator ring reads its ground from a `MeshPatch` (0.62 -> 0.09 ms), and `aim_turrets` and
-  `watch_the_way` measured under 0.08 ms, below the trace's top-25 cut, so they stay as they are.
-  The `mesh_height_at` entry closed with it: the locator was its main caller; vehicle contact is
-  inside `drive_vehicle` (0.15 ms) and wildlife feet inside `pose_wildlife` (0.08 ms).
-- **Fix:** an `Explored` change stamp plus the camera's moved/zoomed state: re-test only when
-  either changed, or only entities whose bounds crossed a newly surveyed cell.
-
 ## Playtests on Xvfb fall into a slow mode: ~600 ms frames with the GPU idle
 
 - **What:** some runs of the same build and walk (walk.sh `-x 389 -z -264.5`, W held 25 s) run

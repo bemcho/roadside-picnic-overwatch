@@ -30,6 +30,9 @@ texel per 32 m cell, its edges softened and wobbled), so nothing of it shows
 from any height (the clouds still float over it), and `cull_shrouded`
 drops every other entity standing wholly on it from the cameras' and the sun's
 visible lists after Bevy's own culling, so it costs no draws or shadow passes.
+Bevy refills those lists every frame, so the filter runs every frame too: 0.24-0.43
+ms on a Zone walk and in the hangar yard (most entities stand on surveyed ground
+and cost one cell read).
 V lifts the shroud for testing. M opens the Harmont map (`ui/map.rs`):
 `doc/Roadside_map.jpg` (as `textures/ui/roadside_map.png`) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
