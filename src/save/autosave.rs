@@ -126,7 +126,7 @@ fn watch_danger(
         at,
         anomalies
             .iter()
-            .map(|(anomaly, place)| (anomaly.index, place.translation.xz(), anomaly.kind.radius())),
+            .map(|(anomaly, place)| (anomaly.index, place.translation.xz(), anomaly.radius)),
     );
     let crossed = crossed(&mut autosave.was_in_zone, in_zone(at));
     let under_way = chapter
@@ -239,10 +239,7 @@ mod tests {
         app.world_mut()
             .spawn((Player::default(), Transform::from_xyz(at.x, 0.0, at.y)));
         app.world_mut().spawn((
-            Anomaly {
-                kind: AnomalyKind::MosquitoBald,
-                index: 0,
-            },
+            Anomaly::new(AnomalyKind::MosquitoBald, 0),
             Transform::default(),
         ));
         app.update();

@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 
+use super::tells::Drift;
 use super::{ZoneRoot, garage, markers};
 use crate::player::{
     Died, Driving, Gait, Galosh, Locomotion, Mortal, Player, Respawn, Stride, Who,
@@ -61,6 +62,8 @@ pub(crate) struct Phase {
     pub calm: bool,
     /// A bolt is striking this instant.
     pub striking: bool,
+    /// A sleeper that has not woken: harmless for now.
+    pub dormant: bool,
 }
 
 /// What it does to the victim.
@@ -166,10 +169,10 @@ impl AnomalyKind {
     }
 }
 
-/// What `kind`, in `phase`, does to `victim`.
-pub(crate) fn effect(kind: AnomalyKind, phase: Phase, victim: Victim) -> Effect {
-    let inside = victim.offset.length() < kind.radius() && victim.height < kind.reach();
-    if !inside {
+/// What `kind`, reaching `radius` across the ground, in `phase`, does to `victim`.
+pub(crate) fn effect(kind: AnomalyKind, radius: f32, phase: Phase, victim: Victim) -> Effect {
+    let inside = victim.offset.length() < radius && victim.height < kind.reach();
+    if !inside || phase.dormant {
         return Effect::None;
     }
     match kind {
@@ -185,12 +188,105 @@ pub(crate) fn effect(kind: AnomalyKind, phase: Phase, victim: Victim) -> Effect 
 }
 
 /// One anomaly in the Zone; `index` is its row in `placements`, which the
-/// save keeps for the found ones.
+/// save keeps for the found ones; `radius` how far it reaches across the
+/// ground (its kind's, but for the grinder spanning the crater's ramp).
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Anomaly {
     pub kind: AnomalyKind,
     pub index: u16,
+    pub radius: f32,
 }
+
+impl Anomaly {
+    /// The usual one of `kind`, reaching as far as its kind does.
+    #[cfg(test)]
+    pub(crate) fn new(kind: AnomalyKind, index: u16) -> Self {
+        Self {
+            kind,
+            index,
+            radius: kind.radius(),
+        }
+    }
+}
+
+/// The grinder at the head of the Golden Sphere's crater ramp spans the 9 m
+/// bed, so no walker slips past it; vehicles it ignores.
+pub(crate) const RAMP_GRINDER_RADIUS: f32 = 4.8;
+/// Routes keep off the ramp grinder's whole span once it is known.
+const RAMP_GRINDER_KEEP_OUT: &[Pillar] = &[Pillar {
+    x: 0.0,
+    z: 0.0,
+    radius: RAMP_GRINDER_RADIUS,
+    bottom: -2.0,
+    top: 30.0,
+}];
+
+/// How an anomaly keeps watch: always, or (a sleeper) only once a living
+/// body has crossed it, so the first through walks on and the next dies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Temper {
+    Always,
+    Sleeper,
+}
+
+/// A sleeper's state: dormant, woken by a body crossing it and arming in
+/// `WAKE_DELAY`, or awake until it goes off once (on a body or a nut).
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Sleep {
+    Dormant,
+    /// Awake from this elapsed second.
+    Waking(f32),
+    Awake,
+}
+
+/// Seconds a sleeper takes to wake once crossed: the one ten steps behind
+/// arrives about then.
+pub(crate) const WAKE_DELAY: f32 = 2.0;
+
+/// The sleeper's next state at `now`: `crossed` by a living body this
+/// frame, or `discharged` (it went off, or a nut set it off).
+pub(crate) fn wake(sleep: Sleep, crossed: bool, discharged: bool, now: f32) -> Sleep {
+    match sleep {
+        _ if discharged => Sleep::Dormant,
+        Sleep::Dormant if crossed => Sleep::Waking(now + WAKE_DELAY),
+        Sleep::Waking(at) if now >= at => Sleep::Awake,
+        other => other,
+    }
+}
+
+/// Links a bolt to its partner's spot: the two strike together and the
+/// bolt arcs along the ground between them, so the gap is the trap.
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct Link(pub Vec2);
+
+/// From the nearest point of the segment `a`-`b` to `point`.
+pub(crate) fn segment_offset(point: Vec2, a: Vec2, b: Vec2) -> Vec2 {
+    let along = b - a;
+    let t = ((point - a).dot(along) / along.length_squared().max(1e-6)).clamp(0.0, 1.0);
+    point - (a + along * t)
+}
+
+/// A shimmer the stalker sends: once they come within `SEND_REACH` of
+/// `trigger`, it drifts once across `through`, onto the line just walked.
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct Sends {
+    pub trigger: Vec2,
+    pub through: Vec2,
+}
+
+/// How near the trigger the stalker comes to send a shimmer.
+const SEND_REACH: f32 = 4.0;
+
+impl Sends {
+    pub(crate) fn tripped(&self, stalker: Vec2) -> bool {
+        stalker.distance(self.trigger) < SEND_REACH
+    }
+}
+
+/// A sent shimmer, and how it drifted before: crossing, until a respawn or
+/// a load sets it back.
+#[derive(Component)]
+pub(crate) struct Sent(Drift);
 
 /// The stalker knows of it: by a nut, by its tell, or the hard way.
 #[derive(Component)]
@@ -246,6 +342,26 @@ const SCORCH_LIMIT: f32 = 2.5;
 pub(crate) struct Placement {
     pub kind: AnomalyKind,
     pub at: Vec3,
+    pub radius: f32,
+    pub temper: Temper,
+    /// The placement index of a lightning's partner.
+    pub link: Option<u16>,
+    /// A shimmer's trigger and the line it is sent across.
+    pub sends: Option<(Vec2, Vec2)>,
+}
+
+impl Placement {
+    /// The usual one: its kind's radius, always on watch, alone.
+    pub(crate) fn new(kind: AnomalyKind, at: Vec3) -> Self {
+        Self {
+            kind,
+            at,
+            radius: kind.radius(),
+            temper: Temper::Always,
+            link: None,
+            sends: None,
+        }
+    }
 }
 
 /// The fixed spots, in world xz, of the anomalies not tied to the Garage.
@@ -275,7 +391,7 @@ pub(crate) fn placements(terrain: &Terrain) -> Vec<Placement> {
             (AnomalyKind::Shadow, garage::gate_tyre()),
             (AnomalyKind::MosquitoBald, on_ground(barring_bald())),
         ])
-        .map(|(kind, at)| Placement { kind, at })
+        .map(|(kind, at)| Placement::new(kind, at))
         .collect()
 }
 
@@ -294,15 +410,22 @@ pub(super) fn spawn_anomalies(
     let Ok(root) = roots.single() else {
         return;
     };
-    for (index, placement) in placements(&terrain).into_iter().enumerate() {
+    let all = placements(&terrain);
+    for (index, placement) in all.iter().enumerate() {
         let kind = placement.kind;
+        let partner = placement.link.and_then(|link| all.get(usize::from(link)));
+        // A linked pair strikes together: both keep the lower index's clock.
+        let clock = placement
+            .link
+            .map_or(index, |link| index.min(usize::from(link)));
         let mut anomaly = commands.spawn((
             Anomaly {
                 kind,
                 index: index as u16,
+                radius: placement.radius,
             },
             Cycle {
-                next_strike: STRIKE_PERIOD * (1.0 + index as f32 * 0.37),
+                next_strike: STRIKE_PERIOD * (1.0 + clock as f32 * 0.37),
                 ..default()
             },
             Transform::from_translation(placement.at),
@@ -311,6 +434,15 @@ pub(super) fn spawn_anomalies(
         ));
         if kind.obvious() {
             anomaly.insert(Found);
+        }
+        if placement.temper == Temper::Sleeper {
+            anomaly.insert(Sleep::Dormant);
+        }
+        if let Some(partner) = partner {
+            anomaly.insert(Link(partner.at.xz()));
+        }
+        if let Some((trigger, through)) = placement.sends {
+            anomaly.insert(Sends { trigger, through });
         }
     }
 }
@@ -352,11 +484,16 @@ pub(super) fn record_found(
         let mut marked = commands.entity(entity);
         marked.insert(Describe {
             place: Place::Anomaly(kind),
-            radius: kind.radius(),
+            radius: anomaly.radius,
             height: kind.reach().min(4.0),
         });
         if kind.kept_out() {
-            marked.insert(KeepOut(Collider(kind.keep_out())));
+            let ring = if anomaly.radius == RAMP_GRINDER_RADIUS {
+                RAMP_GRINDER_KEEP_OUT
+            } else {
+                kind.keep_out()
+            };
+            marked.insert(KeepOut(Collider(ring)));
         }
         if !kind.obvious() {
             discoveries.0.insert(anomaly.index);
@@ -388,6 +525,7 @@ pub(crate) fn phase(cycle: &Cycle, now: f32) -> Phase {
     Phase {
         calm: now < cycle.calm_until,
         striking: (cycle.next_strike..cycle.next_strike + STRIKE_FLASH).contains(&now),
+        dormant: false,
     }
 }
 
@@ -483,22 +621,30 @@ pub(super) fn trigger_anomalies(
     (stalkers, companions): (Stalkers, Companions),
     mut scorched: Query<&mut Scorched>,
     galoshes: Query<(&GlobalTransform, &Galosh)>,
-    mut anomalies: Query<(Entity, &Anomaly, &GlobalTransform, &mut Cycle)>,
+    mut anomalies: Query<Watch>,
 ) {
     let now = time.elapsed_secs();
     let dt = time.delta_secs();
     for body in bodies(&stalkers, &companions, &galoshes) {
         let mut scorching = false;
-        for (entity, anomaly, center, mut cycle) in &mut anomalies {
+        for (entity, anomaly, center, mut cycle, link, mut sleep) in &mut anomalies {
             let center = center.translation();
+            let offset = match link {
+                Some(Link(partner)) => segment_offset(body.at.xz(), center.xz(), *partner),
+                None => body.at.xz() - center.xz(),
+            };
             let victim = Victim {
-                offset: body.at.xz() - center.xz(),
+                offset,
                 height: body.at.y - center.y,
                 moving: body.moving,
                 low: body.low,
                 living: body.living,
             };
-            match effect(anomaly.kind, phase(&cycle, now), victim) {
+            let phase = Phase {
+                dormant: sleep.as_deref().is_some_and(|sleep| *sleep != Sleep::Awake),
+                ..phase(&cycle, now)
+            };
+            match effect(anomaly.kind, anomaly.radius, phase, victim) {
                 Effect::None => continue,
                 // A heart already failing fails no faster.
                 Effect::Touch if body.touched => continue,
@@ -525,6 +671,9 @@ pub(super) fn trigger_anomalies(
             if anomaly.kind == AnomalyKind::MeatGrinder {
                 cycle.calm_until = now + GRINDER_REST;
             }
+            if let Some(sleep) = sleep.as_deref_mut() {
+                *sleep = wake(*sleep, false, true, now);
+            }
             commands.entity(entity).insert(Found);
             run.anomalies_triggered += 1;
             deaths.write(Died(body.who));
@@ -532,6 +681,69 @@ pub(super) fn trigger_anomalies(
         }
         if !scorching && let Ok(mut exposure) = scorched.get_mut(body.entity) {
             exposure.0 = (exposure.0 - dt).max(0.0);
+        }
+    }
+}
+
+/// What the anomalies' watch reads of each: its linked partner and its sleep.
+type Watch = (
+    Entity,
+    &'static Anomaly,
+    &'static GlobalTransform,
+    &'static mut Cycle,
+    Option<&'static Link>,
+    Option<&'static mut Sleep>,
+);
+
+/// Wakes the sleepers a living body crosses, and arms the woken ones.
+pub(super) fn wake_sleepers(
+    time: Res<Time>,
+    (stalkers, companions): (Stalkers, Companions),
+    galoshes: Query<(&GlobalTransform, &Galosh)>,
+    mut sleepers: Query<(&Anomaly, &GlobalTransform, &mut Sleep)>,
+) {
+    let now = time.elapsed_secs();
+    let bodies = bodies(&stalkers, &companions, &galoshes);
+    for (anomaly, center, mut sleep) in &mut sleepers {
+        let center = center.translation();
+        let crossed = bodies.iter().any(|body| {
+            body.living
+                && (body.at.xz() - center.xz()).length() < anomaly.radius
+                && body.at.y - center.y < anomaly.kind.reach()
+        });
+        let next = wake(*sleep, crossed, false, now);
+        if next != *sleep {
+            *sleep = next;
+        }
+    }
+}
+
+/// Sends a shimmer across the line the stalker just walked once they trip
+/// its trigger; a respawn or a load sets it swinging again.
+pub(super) fn send_shimmers(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut respawns: MessageReader<Respawn>,
+    stalkers: Query<&Transform, With<Player>>,
+    mut shimmers: Query<(Entity, &Sends, &mut Drift, Option<&Sent>)>,
+) {
+    let now = time.elapsed_secs();
+    if respawns.read().count() > 0 {
+        for (entity, _, mut drift, sent) in &mut shimmers {
+            if let Some(Sent(before)) = sent {
+                *drift = *before;
+                commands.entity(entity).remove::<Sent>();
+            }
+        }
+        return;
+    }
+    let Ok(stalker) = stalkers.single() else {
+        return;
+    };
+    for (entity, sends, mut drift, sent) in &mut shimmers {
+        if sent.is_none() && sends.tripped(stalker.translation.xz()) {
+            commands.entity(entity).insert(Sent(*drift));
+            *drift = Drift::crossing(drift.at(now), sends.through, now);
         }
     }
 }
@@ -591,7 +803,7 @@ mod tests {
         world.init_resource::<super::super::ZoneRun>();
         world.init_resource::<Messages<Died>>();
         world.spawn((
-            Anomaly { kind, index: 0 },
+            Anomaly::new(kind, 0),
             Cycle::default(),
             GlobalTransform::default(),
         ));
@@ -663,6 +875,83 @@ mod tests {
         assert!(judge_for(&mut world, 0.5).is_empty());
     }
 
+    #[test]
+    fn a_sleeper_spares_the_first_and_takes_the_second() {
+        assert_eq!(wake(Sleep::Dormant, true, false, 10.0), Sleep::Waking(12.0));
+        assert_eq!(wake(Sleep::Dormant, false, false, 10.0), Sleep::Dormant);
+        assert_eq!(
+            wake(Sleep::Waking(12.0), false, false, 11.9),
+            Sleep::Waking(12.0)
+        );
+        assert_eq!(wake(Sleep::Waking(12.0), false, false, 12.1), Sleep::Awake);
+        assert_eq!(wake(Sleep::Awake, true, false, 20.0), Sleep::Awake);
+        assert_eq!(wake(Sleep::Awake, false, true, 20.0), Sleep::Dormant);
+        assert_eq!(wake(Sleep::Waking(30.0), false, true, 20.0), Sleep::Dormant);
+    }
+
+    #[test]
+    fn a_dormant_bald_kills_no_one() {
+        let bald = AnomalyKind::MosquitoBald;
+        let dormant = Phase {
+            dormant: true,
+            ..default()
+        };
+        assert_eq!(
+            effect(bald, bald.radius(), dormant, standing(Vec2::X)),
+            Effect::None
+        );
+    }
+
+    #[test]
+    fn a_linked_bolt_kills_between_its_poles() {
+        let lightning = AnomalyKind::Lightning;
+        let striking = Phase {
+            striking: true,
+            ..default()
+        };
+        let (a, b) = (Vec2::ZERO, Vec2::new(10.0, 0.0));
+        let between = segment_offset(Vec2::new(5.0, 1.0), a, b);
+        let aside = segment_offset(Vec2::new(5.0, 6.0), a, b);
+        let past = segment_offset(Vec2::new(16.0, 0.0), a, b);
+        let radius = lightning.radius();
+        assert_eq!(
+            effect(lightning, radius, striking, standing(between)),
+            Effect::Kill
+        );
+        assert_eq!(
+            effect(lightning, radius, striking, standing(aside)),
+            Effect::None
+        );
+        assert_eq!(
+            effect(lightning, radius, striking, standing(past)),
+            Effect::None
+        );
+    }
+
+    #[test]
+    fn the_ramp_grinder_spans_a_9_m_bed() {
+        let grinder = AnomalyKind::MeatGrinder;
+        let edge = standing(Vec2::X * 4.5);
+        assert_eq!(
+            effect(grinder, RAMP_GRINDER_RADIUS, Phase::default(), edge),
+            Effect::Kill
+        );
+        assert_eq!(
+            effect(grinder, grinder.radius(), Phase::default(), edge),
+            Effect::None
+        );
+    }
+
+    #[test]
+    fn a_sent_shimmer_waits_for_the_stalker() {
+        let sends = Sends {
+            trigger: Vec2::new(10.0, 0.0),
+            through: Vec2::ZERO,
+        };
+        assert!(!sends.tripped(Vec2::new(15.0, 0.0)));
+        assert!(sends.tripped(Vec2::new(12.0, 1.0)));
+    }
+
     fn standing(at: Vec2) -> Victim {
         Victim {
             offset: at,
@@ -677,37 +966,52 @@ mod tests {
     fn a_bald_crushes_anything_over_it_up_to_twenty_five_meters() {
         let calm = Phase::default();
         let bald = AnomalyKind::MosquitoBald;
-        assert_eq!(effect(bald, calm, standing(Vec2::X)), Effect::Kill);
+        assert_eq!(
+            effect(bald, bald.radius(), calm, standing(Vec2::X)),
+            Effect::Kill
+        );
         let galosh = Victim {
             height: 5.0,
             living: false,
             moving: true,
             ..standing(Vec2::ZERO)
         };
-        assert_eq!(effect(bald, calm, galosh), Effect::Kill);
+        assert_eq!(effect(bald, bald.radius(), calm, galosh), Effect::Kill);
         let high = Victim {
             height: 26.0,
             ..galosh
         };
-        assert_eq!(effect(bald, calm, high), Effect::None);
-        assert_eq!(effect(bald, calm, standing(Vec2::X * 5.0)), Effect::None);
+        assert_eq!(effect(bald, bald.radius(), calm, high), Effect::None);
+        assert_eq!(
+            effect(bald, bald.radius(), calm, standing(Vec2::X * 5.0)),
+            Effect::None
+        );
     }
 
     #[test]
     fn a_grinder_takes_only_the_living_and_only_when_not_spent() {
         let grinder = AnomalyKind::MeatGrinder;
         let victim = standing(Vec2::ZERO);
-        assert_eq!(effect(grinder, Phase::default(), victim), Effect::Kill);
+        assert_eq!(
+            effect(grinder, grinder.radius(), Phase::default(), victim),
+            Effect::Kill
+        );
         let spent = Phase {
             calm: true,
             ..default()
         };
-        assert_eq!(effect(grinder, spent, victim), Effect::None);
+        assert_eq!(
+            effect(grinder, grinder.radius(), spent, victim),
+            Effect::None
+        );
         let empty = Victim {
             living: false,
             ..victim
         };
-        assert_eq!(effect(grinder, Phase::default(), empty), Effect::None);
+        assert_eq!(
+            effect(grinder, grinder.radius(), Phase::default(), empty),
+            Effect::None
+        );
     }
 
     #[test]
@@ -718,36 +1022,64 @@ mod tests {
         };
         let lightning = AnomalyKind::Lightning;
         let standing = standing(Vec2::Y);
-        assert_eq!(effect(lightning, Phase::default(), standing), Effect::None);
-        assert_eq!(effect(lightning, striking, standing), Effect::Kill);
+        assert_eq!(
+            effect(lightning, lightning.radius(), Phase::default(), standing),
+            Effect::None
+        );
+        assert_eq!(
+            effect(lightning, lightning.radius(), striking, standing),
+            Effect::Kill
+        );
         let flat = Victim {
             low: true,
             ..standing
         };
-        assert_eq!(effect(lightning, striking, flat), Effect::None);
+        assert_eq!(
+            effect(lightning, lightning.radius(), striking, flat),
+            Effect::None
+        );
     }
 
     #[test]
     fn the_shimmer_takes_only_what_moves() {
         let shimmer = AnomalyKind::CrawlingShimmer;
         let still = standing(Vec2::X * 2.0);
-        assert_eq!(effect(shimmer, Phase::default(), still), Effect::None);
+        assert_eq!(
+            effect(shimmer, shimmer.radius(), Phase::default(), still),
+            Effect::None
+        );
         let walking = Victim {
             moving: true,
             ..still
         };
-        assert_eq!(effect(shimmer, Phase::default(), walking), Effect::Kill);
+        assert_eq!(
+            effect(shimmer, shimmer.radius(), Phase::default(), walking),
+            Effect::Kill
+        );
     }
 
     #[test]
     fn harmless_anomalies_harm_no_one_and_the_cobweb_only_touches() {
         let anyone = standing(Vec2::ZERO);
         for kind in [AnomalyKind::BurningFluff, AnomalyKind::Shadow] {
-            assert_eq!(effect(kind, Phase::default(), anyone), Effect::None);
+            assert_eq!(
+                effect(kind, kind.radius(), Phase::default(), anyone),
+                Effect::None
+            );
         }
-        let web = effect(AnomalyKind::SilverCobweb, Phase::default(), anyone);
+        let web = effect(
+            AnomalyKind::SilverCobweb,
+            AnomalyKind::SilverCobweb.radius(),
+            Phase::default(),
+            anyone,
+        );
         assert_eq!(web, Effect::Touch);
-        let heat = effect(AnomalyKind::HeatPatch, Phase::default(), anyone);
+        let heat = effect(
+            AnomalyKind::HeatPatch,
+            AnomalyKind::HeatPatch.radius(),
+            Phase::default(),
+            anyone,
+        );
         assert_eq!(heat, Effect::Scorch);
     }
 
@@ -785,10 +1117,7 @@ mod tests {
         world.insert_resource(Discoveries::default());
         let hidden = world
             .spawn((
-                Anomaly {
-                    kind: AnomalyKind::MosquitoBald,
-                    index: 7,
-                },
+                Anomaly::new(AnomalyKind::MosquitoBald, 7),
                 Found,
                 Describe {
                     place: Place::Anomaly(AnomalyKind::MosquitoBald),
@@ -799,13 +1128,7 @@ mod tests {
             ))
             .id();
         let plain = world
-            .spawn((
-                Anomaly {
-                    kind: AnomalyKind::MeatGrinder,
-                    index: 8,
-                },
-                Found,
-            ))
+            .spawn((Anomaly::new(AnomalyKind::MeatGrinder, 8), Found))
             .id();
         // A first run settles the finds: one made this very frame is kept.
         world

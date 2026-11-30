@@ -18,7 +18,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use super::ZoneRoot;
-use super::anomalies::{Anomaly, AnomalyKind, Cycle, Found, STRIKE_WARNING, phase};
+use super::anomalies::{Anomaly, AnomalyKind, Cycle, Found, STRIKE_WARNING, Sleep, phase, wake};
 use crate::player::{Driving, Galosh, Player, PlayerCamera, cast_to_ground};
 use crate::world::Terrain;
 
@@ -248,7 +248,13 @@ pub(super) fn fly_nuts(
     look: Res<NutLook>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut nuts: Query<(Entity, &mut Nut, &mut Transform)>,
-    mut anomalies: Query<(Entity, &Anomaly, &GlobalTransform, &mut Cycle)>,
+    mut anomalies: Query<(
+        Entity,
+        &Anomaly,
+        &GlobalTransform,
+        &mut Cycle,
+        Option<&mut Sleep>,
+    )>,
     mut landed: MessageWriter<NutLanded>,
 ) {
     let dt = time.delta_secs();
@@ -261,16 +267,16 @@ pub(super) fn fly_nuts(
         pose.translation += flight.velocity * dt;
         pose.look_to(flight.velocity, Vec3::Y);
         let at = pose.translation;
-        let over = anomalies.iter_mut().find(|(_, anomaly, center, _)| {
+        let over = anomalies.iter_mut().find(|(_, anomaly, center, ..)| {
             let offset = at - center.translation();
-            offset.xz().length() < anomaly.kind.radius() && offset.y < anomaly.kind.reach()
+            offset.xz().length() < anomaly.radius && offset.y < anomaly.kind.reach()
         });
-        if let Some((entity, anomaly, center, mut cycle)) = over
+        if let Some((entity, anomaly, center, mut cycle, mut sleep)) = over
             && flight.shown != Some(entity)
         {
             let offset = (at - center.translation()).xz();
             let reaction = react(anomaly.kind, phase(&cycle, now).calm, offset);
-            if show(reaction, &mut flight, &mut cycle, now) {
+            if show(reaction, &mut flight, &mut cycle, sleep.as_deref_mut(), now) {
                 flight.shown = Some(entity);
                 commands.entity(entity).insert(Found);
             }
@@ -283,8 +289,8 @@ pub(super) fn fly_nuts(
         flight.resting = true;
         let landed_in = anomalies
             .iter()
-            .find(|(_, anomaly, center, _)| {
-                (at - center.translation()).xz().length() < anomaly.kind.radius()
+            .find(|(_, anomaly, center, ..)| {
+                (at - center.translation()).xz().length() < anomaly.radius
             })
             .map(|(entity, anomaly, ..)| (entity, anomaly.kind));
         let wet = terrain.water_depth_at(at.x, at.z) > 0.05;
@@ -305,9 +311,16 @@ pub(super) fn fly_nuts(
 }
 
 /// Lets an anomaly do `reaction` to a nut flying over it; true if that gave
-/// the anomaly away.
-fn show(reaction: Reaction, flight: &mut Nut, cycle: &mut Cycle, now: f32) -> bool {
-    match reaction {
+/// the anomaly away. A sleeper that shows itself to a nut goes off on it, and
+/// sleeps again.
+fn show(
+    reaction: Reaction,
+    flight: &mut Nut,
+    cycle: &mut Cycle,
+    sleep: Option<&mut Sleep>,
+    now: f32,
+) -> bool {
+    let shown = match reaction {
         Reaction::None => false,
         Reaction::Velocity(velocity) => {
             flight.velocity = velocity;
@@ -318,7 +331,11 @@ fn show(reaction: Reaction, flight: &mut Nut, cycle: &mut Cycle, now: f32) -> bo
             true
         }
         Reaction::Tear => true,
+    };
+    if shown && let Some(sleep) = sleep {
+        *sleep = wake(*sleep, false, true, now);
     }
+    shown
 }
 
 /// Lays a nut down in what it `landed_in`, and says what it came down on.
@@ -472,5 +489,22 @@ mod tests {
         assert!(yanked.y < -30.0 && yanked.x > 0.0, "{yanked}");
         let grinder = react(AnomalyKind::MeatGrinder, false, offset);
         assert!(matches!(grinder, Reaction::None));
+    }
+
+    #[test]
+    fn a_nut_spends_a_sleeper() {
+        let mut nut = Nut {
+            velocity: Vec3::ZERO,
+            resting: false,
+            order: 0,
+            shown: None,
+        };
+        let mut cycle = Cycle::default();
+        for state in [Sleep::Awake, Sleep::Waking(5.0), Sleep::Dormant] {
+            let mut sleep = state;
+            let pulled = Reaction::Velocity(Vec3::NEG_Y);
+            assert!(show(pulled, &mut nut, &mut cycle, Some(&mut sleep), 1.0));
+            assert_eq!(sleep, Sleep::Dormant, "spent from {state:?}");
+        }
     }
 }

@@ -13,7 +13,9 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
-use super::anomalies::{Anomaly, AnomalyKind, Cycle, Found, STRIKE_FLASH, STRIKE_WARNING, phase};
+use super::anomalies::{
+    Anomaly, AnomalyKind, Cycle, Found, Link, STRIKE_FLASH, STRIKE_WARNING, Sends, phase,
+};
 use super::garage;
 use crate::player::{Player, Respawn};
 use crate::world::{Sun, Terrain, Wind, WorldClock, lattice_hash};
@@ -83,6 +85,16 @@ impl Drift {
         Self {
             home,
             across,
+            since: 0.0,
+            until: f32::INFINITY,
+        }
+    }
+
+    /// Still at `home` until sent.
+    pub(crate) fn resting(home: Vec2) -> Self {
+        Self {
+            home,
+            across: Vec2::ZERO,
             since: 0.0,
             until: f32::INFINITY,
         }
@@ -214,13 +226,23 @@ fn flat(radius: f32) -> Mesh {
 }
 
 /// Dresses each new anomaly in its tell.
+/// A new anomaly: where it stands, whether a shimmer waits to be sent, and
+/// a bolt's linked partner.
+type Undressed = (
+    Entity,
+    &'static Anomaly,
+    &'static Transform,
+    Has<Sends>,
+    Option<&'static Link>,
+);
+
 pub(super) fn dress_anomalies(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    anomalies: Query<(Entity, &Anomaly, &Transform), Added<Anomaly>>,
+    anomalies: Query<Undressed, Added<Anomaly>>,
 ) {
-    for (entity, anomaly, pose) in &anomalies {
+    for (entity, anomaly, pose, sent_later, link) in &anomalies {
         let looks = (meshes.as_mut(), materials.as_mut());
         let seed = anomaly.index as i32;
         let mut parent = commands.entity(entity);
@@ -232,13 +254,21 @@ pub(super) fn dress_anomalies(
             AnomalyKind::SilverCobweb => cobweb(&mut parent, looks, pose.translation),
             AnomalyKind::MerryGhost => ghost(&mut parent, looks),
             AnomalyKind::Shadow => shadow(&mut parent, looks),
-            AnomalyKind::Lightning => lightning(&mut parent, looks, seed),
+            AnomalyKind::Lightning => {
+                let across = link.map(|link| link.0 - pose.translation.xz());
+                lightning(&mut parent, looks, seed, across);
+            }
             AnomalyKind::HeatPatch => heat(&mut parent, looks),
             AnomalyKind::CrawlingShimmer => {
                 shimmer(&mut parent, looks);
                 // Along the marked road, well off it, until Chapter 1
-                // sends it across.
-                parent.insert(Drift::swinging(pose.translation.xz(), SHIMMER_ALONG));
+                // sends it across; one Chapter 4's walk sends waits still.
+                let home = pose.translation.xz();
+                parent.insert(if sent_later {
+                    Drift::resting(home)
+                } else {
+                    Drift::swinging(home, SHIMMER_ALONG)
+                });
             }
         }
     }
@@ -450,7 +480,14 @@ fn shadow(parent: &mut EntityCommands, (meshes, materials): Looks) {
     ));
 }
 
-fn lightning(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
+/// Sparks, a bolt into the ground and, for a linked pair, one arcing
+/// `across` to the partner a body's height up.
+fn lightning(
+    parent: &mut EntityCommands,
+    (meshes, materials): Looks,
+    seed: i32,
+    across: Option<Vec2>,
+) {
     let lilac = materials.add(glow(
         Color::srgb(0.8, 0.6, 1.0),
         LinearRgba::rgb(4.0, 2.4, 8.0),
@@ -475,6 +512,17 @@ fn lightning(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32)
         Color::srgb(0.75, 1.0, 0.8),
         LinearRgba::rgb(30.0, 60.0, 40.0),
     ));
+    if let Some(across) = across {
+        parent.with_child((
+            Bolt,
+            Mesh3d(meshes.add(Cuboid::new(0.1, 0.1, across.length()))),
+            MeshMaterial3d(bolt.clone()),
+            Transform::from_translation((across * 0.5).extend(1.2).xzy())
+                .with_rotation(Quat::from_rotation_y(across.x.atan2(across.y))),
+            Visibility::Hidden,
+            NotShadowCaster,
+        ));
+    }
     parent.with_child((
         Bolt,
         Mesh3d(meshes.add(Cuboid::new(0.12, 30.0, 0.12))),
@@ -553,7 +601,7 @@ pub(super) fn stake_found(
             materials.add(matte(Color::srgb(0.9, 0.9, 0.88), 0.6)),
         ];
         let stake = meshes.add(Cylinder::new(0.03, 1.1));
-        let radius = anomaly.kind.radius() + 0.4;
+        let radius = anomaly.radius + 0.4;
         let count = (radius * 2.0).ceil().max(8.0) as usize;
         for i in 0..count {
             let angle = i as f32 / count as f32 * TAU;
@@ -900,13 +948,7 @@ mod tests {
     fn an_unfound_anomaly_loses_its_stakes() {
         let mut world = World::new();
         let anomaly = world
-            .spawn((
-                Anomaly {
-                    kind: AnomalyKind::MosquitoBald,
-                    index: 1,
-                },
-                Found,
-            ))
+            .spawn((Anomaly::new(AnomalyKind::MosquitoBald, 1), Found))
             .id();
         let stake = world.spawn((Stake, ChildOf(anomaly))).id();
         let other = world.spawn(ChildOf(anomaly)).id();
