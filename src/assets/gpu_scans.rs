@@ -12,6 +12,7 @@ mod recovery;
 mod residency;
 mod streaming;
 pub mod tier;
+mod upload;
 mod vram;
 
 use std::collections::{BTreeMap, HashSet};
