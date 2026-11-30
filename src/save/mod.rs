@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 use crate::launch::LaunchOptions;
 use crate::player::vehicle::{Carrier, Driving, Seat, Vehicle};
-use crate::player::{Player, spawn_transform};
+use crate::player::{Player, Respawn, spawn_transform};
 use crate::states::{AppState, InGamePhase};
 use crate::story::{Chapter, Finished};
 use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot, parked_car};
@@ -33,21 +33,79 @@ pub struct ProgressSaved;
 impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ProgressSaved>()
-            .add_systems(Startup, read_progress)
-            .add_systems(
-                Update,
-                restore_progress
-                    .run_if(in_state(AppState::InGame))
-                    .run_if(resource_exists::<SavedProgress>),
-            )
-            .add_systems(
-                Last,
-                save_progress
-                    .run_if(in_state(AppState::InGame))
-                    .run_if(|launch: Res<LaunchOptions>| launch.keeps_progress())
-                    .run_if(save_due),
-            );
+            .add_message::<LoadSave>()
+            .add_systems(Startup, read_progress);
+        add_load_systems(app);
+        app.add_systems(
+            Last,
+            save_progress
+                .run_if(in_state(AppState::InGame))
+                .run_if(|launch: Res<LaunchOptions>| launch.keeps_progress())
+                .run_if(save_due),
+        );
     }
+}
+
+/// Load this progress over the Zone under way (from the pause menu, or
+/// after a death).
+#[derive(Message)]
+pub(crate) struct LoadSave(pub Progress);
+
+/// A load waiting for the game to run again, so that every `Respawn`
+/// reader (most run only in `InGamePhase::Running`) clears what the load
+/// replaces in the same frame.
+#[derive(Resource)]
+struct PendingLoad(Progress);
+
+/// A load is a respawn with the save put back on top: `begin_load` takes it
+/// and resumes the game; `apply_load` (PreUpdate) sends `Respawn`, whose
+/// readers all run in Update; `restore_progress` (PostUpdate) then puts the
+/// save back after them, so the respawn's hangar spot never wins.
+fn add_load_systems(app: &mut App) {
+    app.add_systems(
+        Update,
+        begin_load
+            .run_if(in_state(AppState::InGame))
+            .run_if(on_message::<LoadSave>),
+    )
+    .add_systems(
+        PreUpdate,
+        apply_load
+            .run_if(in_state(InGamePhase::Running))
+            .run_if(resource_exists::<PendingLoad>),
+    )
+    .add_systems(
+        PostUpdate,
+        restore_progress
+            .before(TransformSystems::Propagate)
+            .run_if(in_state(AppState::InGame))
+            .run_if(resource_exists::<SavedProgress>),
+    );
+}
+
+fn begin_load(
+    mut commands: Commands,
+    mut loads: MessageReader<LoadSave>,
+    phase: Res<State<InGamePhase>>,
+    mut next: ResMut<NextState<InGamePhase>>,
+) {
+    let Some(LoadSave(progress)) = loads.read().last() else {
+        return;
+    };
+    commands.insert_resource(PendingLoad(progress.clone()));
+    if *phase.get() != InGamePhase::Running {
+        next.set(InGamePhase::Running);
+    }
+}
+
+fn apply_load(
+    mut commands: Commands,
+    pending: Res<PendingLoad>,
+    mut respawns: MessageWriter<Respawn>,
+) {
+    respawns.write(Respawn);
+    commands.insert_resource(SavedProgress(pending.0.clone()));
+    commands.remove_resource::<PendingLoad>();
 }
 
 /// Progress read at startup, waiting for the Zone to be spawned.
@@ -437,5 +495,63 @@ mod tests {
         assert!(fresh.surveyed.iter().all(|seen| !seen));
         assert_eq!(fresh.hours, WorldClock::default().hours());
         assert_eq!(fresh.stalker, spawn_transform(&terrain).translation);
+    }
+
+    /// Stands in for `respawn_player`: a respawn puts the stalker back at the hangar.
+    fn wake_at_hangar(
+        mut respawns: MessageReader<Respawn>,
+        terrain: Res<Terrain>,
+        mut stalkers: Query<&mut Transform, With<Player>>,
+    ) {
+        if respawns.read().count() > 0 {
+            for mut stalker in &mut stalkers {
+                *stalker = spawn_transform(&terrain);
+            }
+        }
+    }
+
+    #[test]
+    fn loading_in_place_puts_the_saved_moment_back() {
+        use bevy::state::app::StatesPlugin;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_sub_state::<InGamePhase>()
+            .add_message::<Respawn>()
+            .add_message::<LoadSave>()
+            .insert_resource(Terrain::new())
+            .insert_resource(Explored::default())
+            .insert_resource(WorldClock::at(22.0))
+            .insert_resource(Discoveries([1, 2].into()))
+            .insert_resource(Chapter::starting(0.0))
+            .init_resource::<Finished>()
+            .add_systems(Update, wake_at_hangar);
+        add_load_systems(&mut app);
+        let stalker = app
+            .world_mut()
+            .spawn((Player::default(), Transform::default()))
+            .id();
+        app.world_mut()
+            .spawn((Vehicle::default(), Transform::default()));
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Dead);
+        app.update();
+        app.world_mut().write_message(LoadSave(progress()));
+        for _ in 0..3 {
+            app.update();
+        }
+        let at = app.world().get::<Transform>(stalker).map(|t| t.translation);
+        assert_eq!(at, Some(progress().stalker));
+        assert!(app.world().resource::<Chapter>().done());
+        assert_eq!(app.world().resource::<Discoveries>().0, [3, 9, 12].into());
+        assert_eq!(app.world().resource::<WorldClock>().hours(), 31.25);
+        assert_eq!(
+            *app.world().resource::<State<InGamePhase>>().get(),
+            InGamePhase::Running
+        );
+        assert!(!app.world().contains_resource::<SavedProgress>());
     }
 }
