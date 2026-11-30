@@ -335,7 +335,7 @@ sites, both checkpoints and the stalker use their `uhd/` scans; the sites stream
 theirs in near the view and show `low/` stand-ins built from the same scans
 elsewhere. Other runtime paths in `src/assets/mod.rs` load `medium/`, with `uhd/`
 used for close-up swaps (e.g. the 4K shrub GLBs in `plants.rs`, the full
-artifact scenes within 8 m).
+artifact scenes within 8 m); trees show `low/` crown cards from afar.
 
 `assets/` holds only files the game loads (every runtime path, `concat!`-built
 ones included, is a string in the release binary). Unused tiers and pipeline
