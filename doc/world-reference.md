@@ -258,7 +258,7 @@ the stalker stands still.
   species nearest the stalker within 40 m (`UPLOAD_LEAD`, `SCAN_SPECIES`) and
   shows one only once it is on the GPU (asking for every species in reach, a
   dozen by the hangar at 70-140 MB each, filled the scan budget there: scans
-  left and came back as the stalker walked, each upload a 120-200 ms frame); the
+  left and came back as the stalker walked, each upload then a 120-200 ms frame); the
   plant's own model stays until then, and shows again if the scan leaves the
   GPU. The multipart UHD scans differ in shape from their medium
   models, so their swap shows. Plants sharing a model draw as one GPU
@@ -1937,9 +1937,25 @@ the stalker stands still.
   nearest wants, then prefills spare room in fill order while
   `PREFILL_HEADROOM_GB` (0.5) stays free; behind the entry curtain, while the
   world's own uploads still land, every admission leaves that headroom.
-  Scans load render-only (`RenderAssetUsages::RENDER_WORLD`), are measured in
-  the frame their load finishes, and the render world reports over
-  `ScanResidency` once every mesh and image of a scan is on the GPU. The
+  Scans load held back in the main world (`RenderAssetUsages::MAIN_WORLD`)
+  and are measured in the frame their load finishes. Bevy's mesh allocator
+  writes every mesh extracted in a frame at once (`RenderAssetBytesPerFrame`
+  paces images only), so `release_scan_parts` (`gpu_scans/upload.rs`) hands a
+  scan's meshes and images to the render world in order, up to
+  `UPLOAD_BYTES_PER_FRAME` (12 MB) a frame and at least one part; each turns
+  `RENDER_WORLD` only and leaves the main world as it is extracted. An evicted
+  scan's unsent parts leave the queue. The render world reports over
+  `ScanResidency` once every mesh and image of a scan is on the GPU. A part
+  cannot be split at runtime, so no scan primitive is over 8 MB: the eight
+  scans that were one 65-72 MB primitive (dry grass, glowweed, hogweed, shrub,
+  thornbush, the three trees) are split into nine by
+  `python3 tools/split_scan_meshes.py <glb>...` (`--limit` MB, default 8; it
+  keeps the triangles, their order and the material, and runs on compressed
+  GLBs, so after `compress_glb_textures.py`). Run it on any new scan with a
+  larger primitive. Measured 2026-11-30 (playtest build, RTX 2060 on Xvfb,
+  the same hangar-yard walk): the frame before a landing went from up to
+  1225 ms (mean 285) to at most 79 ms (mean 48), and the worst frame after
+  entering from 1225 ms to 88 ms, none over 100 ms (11 before). The
   budget follows the driver's live reading (`VK_EXT_memory_budget`, each
   second, `gpu_scans/vram.rs`): the game's driver budget, capped by `--vram`,
   less `MARGIN_GB` (0.5) and the most the rest of the game (all but the
@@ -2016,10 +2032,12 @@ the stalker stands still.
   `elapsed_s` is `Time<Real>`. The last three list scan paths (`;`-joined) from
   the `ScanTraffic` message: `admitted` started loading this frame, `evicted`
   left the GPU, `landed` showed up on it, so the time gap before a `landed`
-  row is the frame that uploaded the scan. TraceLab
+  row is the frame that uploaded the scan's last parts (the upload is spread
+  over the frames since it was measured). TraceLab
   (`~/Projects/Hobby/julia-projects`, `--frames`) reads the first five
-  columns. On the RTX 2060 by the hangar each landing is a 115-200 ms gap at
-  full clocks and 1.1-2.4 s while the driver holds the GPU at P3/P5. Tests:
+  columns. On the RTX 2060 by the hangar a landing was a 115-200 ms gap at
+  full clocks and 1.1-2.4 s while the driver held the GPU at P3/P5, before
+  uploads were paced; it is now at most about 80 ms. Tests:
   `a_row_lists_each_kind_of_scan_traffic_in_its_column`,
   `a_quiet_frame_leaves_the_scan_columns_empty` (`frame_trace.rs`),
   `frames_trace_to_the_named_file` (`launch.rs`).

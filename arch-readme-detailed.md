@@ -263,7 +263,7 @@ them flowing without a stall or an out-of-memory crash:
 ```mermaid
 flowchart LR
     DISK["assets/ on disk"] -->|"behind the splash, once"| RAM["ram:// source<br/>RamDir, in-memory Dir"]
-    RAM -->|"assets::uhd path<br/>render-only load"| GPUQ["GpuScans<br/>want, pin, prefill"]
+    RAM -->|"assets::uhd path<br/>held-back load"| GPUQ["GpuScans<br/>want, pin, prefill"]
     VK["VK_EXT_memory_budget<br/>every 1 s"] --> GPUQ
     GPUQ -->|"scene is Some"| CALLERS["sites, plants, trees<br/>show the full scan"]
     GPUQ -->|"scene is None"| STAND["low or medium stand-in stays"]
@@ -358,13 +358,24 @@ stateDiagram-v2
    `ScanTraffic::Loading` for each it admits (`streaming.rs`), for the
    `--trace-frames` log.
 3. **Load** (`GpuScans::load`, `streaming.rs:78`) loads `assets::uhd(path)`
-   with `RenderAssetUsages::RENDER_WORLD` on meshes and materials
-   (`:146-149`). The main world keeps no CPU copy.
+   with `RenderAssetUsages::MAIN_WORLD` on meshes and materials (`held_back`),
+   so nothing reaches the render world yet: Bevy's mesh allocator writes every
+   mesh extracted in a frame at once, and a whole scan in one frame cost
+   115-200 ms on the RTX 2060 (1.1-2.4 s at P3/P5).
 4. **Measure** (`measure_scans`, `streaming.rs:248`, Update). On the glTF's
    `LoadedWithDependencies` it finds the scene, collects the parts
    (`ScanParts`, `:210`) and measures the real bytes (`scan_bytes`,
    `residency.rs:47`), **in that frame, before extract moves the vertex data
-   out** (`streaming.rs:245-247`). A failed load becomes `Loaded` with 0
+   out**. It queues the parts on `UploadQueue` (`upload.rs`), and
+   `release_scan_parts`, chained after it, marks the oldest parts
+   `RENDER_WORLD` only, up to `UPLOAD_BYTES_PER_FRAME` (12 MB) a frame and at
+   least one; extract then moves each out of the main world. Parts are whole
+   primitives, so `tools/split_scan_meshes.py` keeps every scan primitive under
+   8 MB. An evicted scan's unsent parts leave the queue (`admit_scans`).
+   Tests: `a_frame_takes_parts_in_order_while_they_fit`,
+   `a_part_larger_than_the_budget_still_goes_alone`,
+   `an_evicted_scan_leaves_the_queue`,
+   `released_meshes_turn_render_only_a_budget_at_a_time`. A failed load becomes `Loaded` with 0
    bytes, resident and no handles, so `scene()` stays `None` and the caller
    keeps its lower tier (`fail`, `:129`).
 5. **Resident** is decided in the render world: `publish_scan_residency`
