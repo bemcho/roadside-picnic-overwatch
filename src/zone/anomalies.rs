@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use bevy::prelude::*;
 
 use super::tells::Drift;
-use super::{ZoneRoot, chapter_four, garage, markers};
+use super::{ZoneRoot, chapter_four, crater_seal, garage, markers};
 use crate::player::{
     Died, Driving, Gait, Galosh, Locomotion, Mortal, Player, Respawn, Stride, Who,
 };
@@ -395,7 +395,9 @@ pub(crate) fn placements(terrain: &Terrain) -> Vec<Placement> {
         .map(|(kind, at)| Placement::new(kind, at))
         .collect::<Vec<_>>();
     let first = old.len();
-    old.extend(chapter_four::rows(terrain, first));
+    old.extend(chapter_four::rows(terrain, chapter_four::ROWS, first));
+    let first = old.len();
+    old.extend(chapter_four::rows(terrain, crater_seal::SEAL, first));
     old
 }
 

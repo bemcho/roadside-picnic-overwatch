@@ -34,7 +34,7 @@ pub(crate) struct Row {
 }
 
 impl Row {
-    const fn new(kind: AnomalyKind, x: f32, z: f32) -> Self {
+    pub(super) const fn new(kind: AnomalyKind, x: f32, z: f32) -> Self {
         Self {
             kind,
             at: Vec2::new(x, z),
@@ -148,7 +148,7 @@ const EXCAVATOR: (Vec2, f32) = (Vec2::new(-1233.2, 91.8), PI * 7.0 / 8.0);
 const EXCAVATOR_SCALE: f32 = 9.0;
 /// Its solid shape, in model units.
 #[allow(clippy::approx_constant, reason = "Measured model coordinates")]
-const EXCAVATOR_SHAPE: &[Pillar] = include!("../world/pillars/vehicle_quarry.rs");
+pub(crate) const EXCAVATOR_SHAPE: &[Pillar] = include!("../world/pillars/vehicle_quarry.rs");
 /// Half its length and width on the ground, in model units.
 const EXCAVATOR_FOOT: Vec2 = Vec2::new(0.51, 0.21);
 
@@ -298,10 +298,14 @@ pub(crate) const OPENINGS: &[Opening] = &[
     Opening::new(-351.5, -100.6, true),
 ];
 
-/// The rows as placements, on the rendered ground, their links turned into
-/// placement indices (`first` is the index of `ROWS[0]`).
-pub(super) fn rows(terrain: &Terrain, first: usize) -> impl Iterator<Item = Placement> + '_ {
-    ROWS.iter().map(move |row| {
+/// A table of rows as placements, on the rendered ground, their links
+/// turned into placement indices (`first` is the index of `table[0]`).
+pub(super) fn rows<'a>(
+    terrain: &'a Terrain,
+    table: &'static [Row],
+    first: usize,
+) -> impl Iterator<Item = Placement> + 'a {
+    table.iter().map(move |row| {
         let at = row.at.extend(terrain.mesh_height_at(row.at)).xzy();
         Placement {
             radius: row.reach(),
@@ -316,6 +320,7 @@ pub(super) fn rows(terrain: &Terrain, first: usize) -> impl Iterator<Item = Plac
 #[cfg(test)]
 mod tests {
     use super::super::anomalies::{placements, segment_offset};
+    use super::super::crater_seal::SEAL;
     use super::*;
     use crate::world::{chapter_four_track, crater_ramp, quarry_ramp};
 
@@ -492,8 +497,8 @@ mod tests {
             ]
         );
         assert_eq!(all[0].at.xz(), Vec2::new(-13.0, 10.0));
-        assert_eq!(all.len(), 13 + ROWS.len());
-        for (placement, row) in all[13..].iter().zip(ROWS) {
+        assert_eq!(all.len(), 13 + ROWS.len() + SEAL.len());
+        for (placement, row) in all[13..].iter().zip(ROWS.iter().chain(SEAL)) {
             assert_eq!(placement.at.xz(), row.at);
             assert_eq!(placement.radius, row.reach());
         }

@@ -7,11 +7,14 @@
 
 mod anomalies;
 pub(crate) mod chapter_four;
+pub(crate) mod crater_seal;
 pub(crate) mod garage;
 pub(crate) mod markers;
 mod nuts;
 mod tells;
 
+#[cfg(test)]
+pub(crate) use anomalies::RAMP_GRINDER_RADIUS;
 pub(crate) use anomalies::barring_bald;
 pub use anomalies::{Anomaly, AnomalyKind, Discoveries};
 pub(crate) use anomalies::{Cycle, GRINDER_REST, KeepOut, Spared};
