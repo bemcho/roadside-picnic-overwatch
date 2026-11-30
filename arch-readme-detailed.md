@@ -711,7 +711,8 @@ dioramas or the yard, which come after it in the stack.
 | `water_depth_at(x, z)` | `:180` | `Wetlands::depth(land_height)`, clamped at 0 | Walking, driving, routes, scatter |
 | `can_wade(from, to, depth)` | | Whether a move stays in shallow enough water | `move_player`, vehicles |
 | `normal_at(x, z)` | `:256` | Central difference, e = 0.25 m | Slope tests, grounding |
-| `mesh_patch(box)` → `MeshPatch` | `:189, 407-474` | The 2 m vertices of a box once; `grade_at` (`:416`) is the slope of the triangle under a point, `steep_rims` (`:427`) the steep triangles bordering gentle ones | The route planner's per-mover grade limits |
+| `mesh_patch(box)` → `MeshPatch` | `:190, 459-540` | The 2 m vertices of a box once; `grade_at` (`:468`) is the slope of the triangle under a point, `height_at` (`:477`) the rendered height there (what `mesh_height_at` gives), `steep_rims` (`:499`) the steep triangles bordering gentle ones | The route planner's per-mover grade limits; the locator ring |
+| `small_mesh_patch(box, limit)` | `:209` | `mesh_patch`, unless the box holds more than `limit` vertices or leaves the detail tiles | The locator ring (4096 vertices) |
 | `woodland_at`, `surface_weights_at` | `:266, 292` | Masks from roads, base, quarry, ash and slope | Vegetation, terrain vertex colours |
 | `road_mask` | | The road's blend at a point | Exposure, grading, clearances |
 
@@ -2282,7 +2283,11 @@ linear light" and any transparency shows the paper (`:23-25`). Opening it does
 not pause the game.
 
 **The locator ring** (`ui/locator.rs`) is a world-space mesh, not a UI node: 96
-segments laid on `mesh_height_at + water_depth_at` every frame, never under 34
+segments laid every frame on the rendered ground, read from a `MeshPatch` of the
+2 m vertices under the ring (`Ground`, `locator.rs:157`; point by point through
+`mesh_height_at` for a far zoom's ring over 4096 vertices), each segment raised
+by one `water_depth_at` at its middle. Every vertex through `mesh_height_at`
+cost 0.6 ms a frame, the patch 0.09 ms. Never under 34
 px across, with a depth bias that puts it over the road and stones but behind
 the stalker (`locator.rs:1-4, 32-34`). It pulses once the stalker stands still.
 

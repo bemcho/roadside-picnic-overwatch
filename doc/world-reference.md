@@ -102,6 +102,10 @@ Routes pass through the yard gate's boom, and a car
 with an `InstitutePass` through the Institute gate's; each lifts as it arrives. A yellow ring (`ui/locator.rs`) lies on the ground around
 the stalker, or the car they drive, at every zoom: its vertices follow the
 rendered terrain (or the water when wading), it never shrinks under 34 px wide,
+and each frame it reads the ground from the 2 m mesh vertices under it, sampled
+once into a `MeshPatch` (0.09 ms a frame on a Zone walk, 0.6 ms when every
+vertex called `mesh_height_at`; a far zoom's ring wider than 4096 vertices
+samples point by point),
 a relative depth bias keeps it over the road surface and stones, and it pulses while
 the stalker stands still.
 

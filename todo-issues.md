@@ -8,42 +8,43 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
-## `mesh_height_at` runs a multi-layer analytic chain in per-frame loops
+## Shroud culling re-tests every visible entity each frame
 
-- **What:** `Terrain::mesh_height_at` (`src/world/terrain.rs:139`) goes through
-  `interpolated_height` and calls `height_at` three to four times, and each `height_at` runs
-  `land_height` — roads, wetlands, diorama relief, base mask, hole depth. It is called per frame by
-  the locator ring (96 segments x 2 vertices, `src/ui/locator.rs:136-138`), by wildlife feet
-  (`src/world/wildlife/rig.rs` `pose_wildlife`), four to thirteen times per vehicle
-  (`src/player/vehicle/contact.rs` `sample`), and per turret.
-- **How it shows:** hundreds of samples per frame of an expensive function, on data that changes
-  only when terrain or hydrology changes. Unmeasured as a share of the frame; the call count is
-  from reading, not a profile.
-- **Found:** 2026-11-29, same pass.
-- **Fix:** reuse the sampled patch Terrain already caches for click pathfinding
-  (`mesh_patch`), or call the cheaper analytical `height_at` for feet, tyres and turret bases. Any
-  cache must be invalidated with the terrain it samples.
+- **What:** `cull_shrouded` (`src/world/shroud.rs`) re-tests every visible entity in every view
+  and the sun cascade every frame, a bounds lookup plus five `Explored::hides` per entity, while
+  the shroud mask itself is already dirty-flagged (`paint_shroud_mask`).
+- **How it shows:** 0.24-0.40 ms a frame on a Zone walk and 0.43 ms in the hangar yard (traced,
+  RTX 2060 under Xvfb), steady while the scene is static.
+- **Found:** 2026-11-29, performance pass; measured 2026-11-30. The rest of that entry is closed:
+  the locator ring reads its ground from a `MeshPatch` (0.62 -> 0.09 ms), and `aim_turrets` and
+  `watch_the_way` measured under 0.08 ms, below the trace's top-25 cut, so they stay as they are.
+  The `mesh_height_at` entry closed with it: the locator was its main caller; vehicle contact is
+  inside `drive_vehicle` (0.15 ms) and wildlife feet inside `pose_wildlife` (0.08 ms).
+- **Fix:** an `Explored` change stamp plus the camera's moved/zoomed state: re-test only when
+  either changed, or only entities whose bounds crossed a newly surveyed cell.
 
-## Per-frame work that only changes on events (locator ring, shroud, turret targets, townsfolk)
+## Playtests on Xvfb fall into a slow mode: ~600 ms frames with the GPU idle
 
-- **What:** four systems rebuild or re-scan each frame what only changes when something happens:
-  - the locator ring rebuilds its mesh and re-inserts two attributes every frame
-    (`src/ui/locator.rs:136-141`), including a `mesh_height_at` per vertex, for a ring that only
-    moves with the player (`SEGMENTS = 96`);
-  - shroud culling re-tests every visible entity in every view and the sun cascade every frame
-    (`src/world/shroud.rs` `cull_shrouded`), doing a bounds lookup plus five `Explored::hides`
-    per entity, while the shroud mask itself is already dirty-flagged (`paint_shroud_mask`);
-  - `aim_turrets` (`src/world/turrets/scan.rs:227`) rebuilds its target list and, per gun, finds
-    its lock and filters touching targets across all of them — twelve guns by every creature;
-  - `watch_the_way` (`src/world/townsfolk.rs:601`) collects the stalker and every `Describe` entity
-    into a fresh `Vec` each frame, then lets fifteen pedestrians scan it twice.
-- **How it shows:** steady CPU that does not shrink when the scene is static; invisible in a
-  one-frame profile, obvious in a trace.
-- **Found:** 2026-11-29, same pass.
-- **Fix:** drive each from the state it depends on — a dirty flag on camera/player movement for the
-  locator ring, an `Explored` change stamp for shroud culling, a rebuilt target list only on
-  creature spawn/death/spawn-radius change for turrets, and a filtered reused buffer for
-  `watch_the_way`. Do them one at a time so each change is separately testable.
+- **What:** some runs of the same build and walk (walk.sh `-x 389 -z -264.5`, W held 25 s) run
+  at ~610 ms a frame for the whole session instead of ~33 ms. In that mode the render world's
+  uploads crawl: `allocate_and_free_meshes` ~320 ms and `prepare_assets<GpuImage>` ~240 ms a
+  frame, each scan taking 6-7 s to land at the paced 12 MB a frame, while the GPU sits in
+  P8/P5 at 3-33 % utilization. Without the upload pacing (`gpu_scans/upload.rs` removed) the
+  mode still occurs, milder: p50 71 ms with 1.5 s frames as whole scans land.
+- **How it shows:** bimodal p50 (33 vs 610 ms) between identical runs: 1 of 5 and 1 of 6 runs
+  in one session, 5 of 6 an hour later, and 3 of 3 traced (`trace_chrome`) runs. VRAM budget,
+  RAM read, CPU governor/power (performance, on AC) and kernel memory stalls
+  (`compact_stall`, `allocstall_*`, direct scans) do not differ between good and bad runs.
+  Any measurement taken in the mode is wrong for the render world (main-world system times
+  still match).
+- **Where:** `~/Projects/agentic/agentic-tooling/testing/roadside-playtest-walk/walk.sh`,
+  `run-traced.sh`, the game's `gpu_scans/upload.rs` and Bevy's mesh allocator/`write_buffer`.
+- **Found:** 2026-11-30, while measuring the locator ring (`locator-patch`).
+- **Fix:** first tell environment from game: repeat on Xephyr and on the real display, and
+  profile a bad run (perf is blocked: `perf_event_paranoid` = 4; needs root or
+  `bevy/trace_tracy` with wgpu spans). Then have walk.sh flag a run whose p50 is off the
+  usual band. If it can happen on a player's machine, make the upload budget adapt to the
+  measured cost of the frames that upload, so the paced mode cannot pin every frame at 600 ms.
 
 ## Wildlife and far bodies are posed and animated at full rate regardless of distance
 
