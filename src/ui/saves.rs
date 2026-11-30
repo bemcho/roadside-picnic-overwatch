@@ -4,6 +4,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use crate::launch::LaunchOptions;
 use crate::save::{
     LoadSave, PLAYER_SLOTS, Progress, SaveTo, SavedProgress, Slot, SlotInfo, chapter_start,
     new_game, slots,
@@ -28,7 +29,9 @@ impl Plugin for SavesPlugin {
             .add_systems(OnEnter(SaveMenu::Closed), close_menu)
             .add_systems(
                 Update,
+                // The web build keeps no saves: no lists to open.
                 (open_save_menu, open_load_menu)
+                    .run_if(|| cfg!(not(target_arch = "wasm32")))
                     .run_if(in_state(SaveMenu::Closed))
                     .run_if(in_state(AppState::InGame))
                     .run_if(in_state(CutScene::Off)),
@@ -217,12 +220,30 @@ struct MenuRoot;
 #[derive(Component)]
 struct MenuRow(usize);
 
-/// On the splash, once the Zone is ready: the load list. The web build keeps
-/// no saves and enters on any key instead.
-fn offer_saves(mut menu: ResMut<NextState<SaveMenu>>) {
-    if cfg!(not(target_arch = "wasm32")) {
-        menu.set(SaveMenu::Load);
+/// On the splash, once the Zone is ready: the load list, unless the
+/// command line chose (`--new`, `--continue`, a collider dump), which enters
+/// at once. The web build keeps no saves and enters on any key instead.
+fn offer_saves(
+    mut commands: Commands,
+    launch: Res<LaunchOptions>,
+    mut menu: ResMut<NextState<SaveMenu>>,
+    mut app: ResMut<NextState<AppState>>,
+) {
+    if cfg!(target_arch = "wasm32") {
+        return;
     }
+    if !launch.skips_menu() {
+        menu.set(SaveMenu::Load);
+        return;
+    }
+    // With no save yet, `--continue` starts a new game.
+    if launch.continue_game
+        && launch.keeps_progress()
+        && let Some(newest) = slots::newest()
+    {
+        commands.insert_resource(SavedProgress(newest));
+    }
+    app.set(AppState::InGame);
 }
 
 /// F5 in the Zone, walking or paused: the save list, over the pause menu.
@@ -696,6 +717,35 @@ mod tests {
         assert_eq!(civil_date(0), (1970, 1, 1));
         assert_eq!(civil_date(1_764_535_860 / 86_400), (2025, 11, 30));
         assert_eq!(civil_date(11_016), (2000, 2, 29));
+    }
+
+    #[test]
+    fn a_new_game_on_the_command_line_skips_the_menu() {
+        use bevy::state::app::StatesPlugin;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, SavesPlugin))
+            .init_state::<AppState>()
+            .init_state::<SaveMenu>()
+            .add_sub_state::<SplashPhase>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(Terrain::new())
+            .insert_resource(LaunchOptions::parse(["--new".to_owned()]));
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<SplashPhase>>()
+            .set(SplashPhase::Ready);
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::InGame
+        );
+        assert_eq!(
+            *app.world().resource::<State<SaveMenu>>().get(),
+            SaveMenu::Closed
+        );
+        assert!(!app.world().contains_resource::<SavedProgress>());
     }
 
     #[test]

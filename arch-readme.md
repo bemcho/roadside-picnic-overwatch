@@ -28,8 +28,8 @@ state machine, shared asset preloading, and seven project plugins:
   frames each scene; the epilogue's evening at the Borscht is scripted in
   `evening.rs` and filmed on a hidden set, `borscht.rs`, on its own render
   layer, with the camera switched in by `world::Indoors`).
-- `UiPlugin`: splash, loading state, entry curtain, death splash, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
-- `SavePlugin` (`src/save.rs`): saved progress (survey, clock, stalker, car, a taken carrier, the anomalies found and a finished Chapter 1).
+- `UiPlugin`: splash, the save menu (`ui/saves.rs`, `SaveMenu` state), loading state, entry curtain, death splash, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
+- `SavePlugin` (`src/save/`): seven save slots (survey, clock, stalker, car, a taken carrier, the anomalies found and the chapters finished), loading in place and the danger autosave.
 
 Native builds also add `FrameTracePlugin` (`src/frame_trace.rs`), which does
 nothing unless `--trace-frames <FILE>` names a CSV to log every frame to,
@@ -52,13 +52,19 @@ anchor over the map and records what spawns (groups spawned by tile carry the
 There is deliberately no separate engine, physics crate or networking layer.
 Most runtime state is local ECS data, and the world is rebuilt
 deterministically from fixed seeds and placements. Only the player's progress
-is saved: `read_progress` reads the save at `Startup` into `SavedProgress`
-(unless `--new` is passed), `restore_progress` applies it on the first
-in-game frame (the `Explored` grid, `WorldClock`, the stalker's and the car's
-transforms) and removes it, and `save_progress` runs in `Last` when
-`save_due` says so: on F5, every 60 s, or on an `AppExit` message. It writes
-a plain text file atomically (temporary file, then rename) and sends
-`ProgressSaved` for the HUD notice. A stalker saved at the wheel is restored
+is saved, in seven slot files (`save/slots.rs`: the autosave and Save 1 to 6).
+The splash's load list (`ui/saves.rs`, `SaveMenu::Load`) puts the chosen save
+into `SavedProgress` before entering the Zone (`--continue` takes the newest,
+`--new` none); `restore_progress` (PostUpdate) applies it (the `Explored` grid,
+`WorldClock`, the stalker's, car's and carrier's transforms, the found
+anomalies, `Chapter` and `Finished`) and removes it. Loading over a running
+Zone is a respawn with the save on top: `LoadSave` -> `begin_load` (resume)
+-> `apply_load` (PreUpdate: `Respawn`, so every reader clears what the save
+replaces, then `SavedProgress`) -> `restore_progress`. Saving goes through
+`SaveTo(Slot)`: the F5 list writes a player slot, and `request_autosave`
+(`Last`) the autosave every 60 s, after danger (`save/autosave.rs`) and on an
+`AppExit` message; `save_progress` writes each slot atomically (temporary
+file, then rename) and sends `ProgressSaved` for the HUD notice. A stalker saved at the wheel is restored
 on foot beside the car; what the rescue helicopter holds (`Slung`) is saved
 where it takes it (`rescue::drop_spot`, `rescue::landing_spot`). The web build
 reads and writes nothing.
@@ -135,7 +141,7 @@ flowchart LR
 | Area | Source | Owns |
 |---|---|---|
 | Entry point | `src/main.rs` | App composition, global pause and quit |
-| Saved progress | `src/save.rs` | `SavePlugin`: the progress file, F5/autosave/quit saves, restore on entry |
+| Saved progress | `src/save/`, `src/ui/saves.rs` | `SavePlugin`: slots and format, loading in place, autosave (minute, danger, quit); the save/load menu (`SaveMenu`) |
 | States | `src/states.rs` | `AppState::Loading/InGame`, `InGamePhase::Running/Paused/Dead` |
 | Asset paths | `src/assets/` | Canonical paths, preload handles, shared GLB loader helpers |
 | Render tuning | `src/render/mod.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s) |
@@ -195,7 +201,10 @@ systems:
    and waits for the RAM fill (`Read N UHD files (X GB) into RAM in S s`).
 5. `SplashPhase` becomes `Ready` only after the preload list is complete and
    non-empty. An asset failure moves it to `Failed`.
-6. A new key press transitions `AppState::Loading` to `AppState::InGame`.
+6. `SaveMenu::Load` opens the load list; choosing a save, a chapter or a new
+   game transitions `AppState::Loading` to `AppState::InGame` (`--new`,
+   `--continue` and `--dump-colliders` skip the list; the web build still
+   enters on any key).
 7. `ui/curtain.rs` covers the new world with an "Entering the Zone" screen. A
    render-world system publishes `PipelineCache::waiting_pipelines().count()`
    through a shared atomic, and the world publishes `PlantsGrowing` while any
@@ -319,7 +328,7 @@ Last
   mute processing
   footsteps / door / engine
   spatial creature sounds, Perimeter gunfire
-  save_progress (F5, every 60 s, AppExit)
+  request_autosave (every 60 s, danger, AppExit) -> save_progress (each SaveTo slot)
   admit_scans -> prefill_scans (after every want this frame; ScanTraffic::Loading
     and Left), then trace_frame (only with --trace-frames)
 ```
@@ -1332,9 +1341,13 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
 - `Died`: sent by anomalies (`zone/anomalies.rs`, at once or when a cobweb's
   `HeartFailure` runs out), mutant attacks and the Perimeter guns, read by the
   death splash (`ui/death.rs`), which stops the Zone (`InGamePhase::Dead`).
-- `Respawn`: sent by the death splash when it ends, read by `PlayerPlugin` (and
-  by the guns, to clear `Trespasser`, the rescue helicopter, to let go, and
-  Chapter 1, to start over from the yard).
+- `Respawn`: sent by the death splash when it ends and by `apply_load` (a save
+  loaded in place), read by `PlayerPlugin` (and by the guns, to clear
+  `Trespasser`, the rescue helicopter, to let go, Chapter 1, to start over from
+  the yard, and the danger watch, to start over). A new reader must run in
+  Update: a load writes it in PreUpdate and restores the save in PostUpdate.
+- `LoadSave(Progress)`: load a save in place (`ui/saves.rs`; Chapter 4's
+  death will send it with the newest save). `SaveTo(Slot)`: write a slot.
 - A story stage is not a message: `Chapter` is a resource that systems read,
   and `enter_stage` acts once on each change. Add a stage to `Stage`, its rule
   to `next_stage` (with a test), and its objective and line to `ui/text.rs`.
@@ -1567,7 +1580,7 @@ car's type exactly, so grep for `Vehicle` and `Carrier` to find each place:
 | Mass | a `Crusher` constant, like `CAR` | it flattens plants and knocks down anything lighter (`world/crush.rs`); without a `Weight` it never moves when hit |
 | Click-to-drive footprint | its arm in the router choice in `player/orders.rs` (`CAR` or `CARRIER_ROUTING`) | the A* grid depends on the hull's width and turning |
 | Engine sound | its arm in `sync_engine` (`src/audio/mod.rs`) and an `engine_load` | the engine loop pitches with load |
-| Saving | a field in `Progress` (`src/save.rs`), optional like `carrier` | the save holds only poses; `save_progress` expects exactly one `Vehicle`, so a second wheeled car needs its own marker or a list |
+| Saving | a field in `Progress` (`src/save/progress.rs`), optional like `carrier` | the save holds only poses; `save_progress` expects exactly one `Vehicle`, so a second wheeled car needs its own marker or a list |
 | Rescue | `Recoverable` and a `Describe` on the entity (`world/rescue.rs`) | the helicopter lists every `Recoverable` on its 1-9 menu, named by its `Describe`, and winches it with `Slung` |
 | Hover text | `Place` variant, text in `ui/text.rs`, arm in `ui/tooltip.rs` | localization; the compiler finds the missing arm |
 
