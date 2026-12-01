@@ -153,12 +153,45 @@ impl Locomotion {
     }
 }
 
-/// Who the Zone can kill: the stalker, or Arthur on Chapter 4's walk.
+/// Who the Zone can kill: the stalker, Arthur on Chapter 4's walk, or one of
+/// Chapter 1's crew. Who is judged at all is each body's `Mortal`; Kirill and
+/// Tender carry none yet, so nothing kills them so far.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Who {
     #[default]
     Stalker,
     Arthur,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "killable once the crew is Mortal (plan 02)")
+    )]
+    Kirill,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "killable once the crew is Mortal (plan 02)")
+    )]
+    Tender,
+}
+
+/// What killed a body. The game keeps it for the story, the remains and the
+/// death splash; what the player is told of it is the splash's choice, and a
+/// cobweb's part in a heart failure is never told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Cause {
+    /// Taken by the anomaly in row `index` of the Zone's placements.
+    Anomaly {
+        kind: crate::zone::AnomalyKind,
+        index: u16,
+    },
+    /// A heart that stopped long after a silver cobweb's touch; `index` is
+    /// that cobweb's row, for the game's own books only.
+    HeartFailure {
+        index: u16,
+    },
+    Mutant,
+    Gun,
+    #[default]
+    Other,
 }
 
 /// A living body the Zone's anomalies and the Perimeter's guns judge.
@@ -172,8 +205,14 @@ pub struct Stride(pub Gait);
 
 /// Someone died in the Zone: the death splash runs, then a [`Respawn`] (or,
 /// on Chapter 4's walk, the newest save loads).
-#[derive(Message, Clone, Copy, Debug)]
-pub struct Died(pub Who);
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct Died {
+    pub who: Who,
+    /// What killed them.
+    pub cause: Cause,
+    /// Where the body was: its feet, or the galosh it rode.
+    pub at: Vec3,
+}
 
 /// Sends the stalker back to base, as after dying in the Zone.
 #[derive(Message)]

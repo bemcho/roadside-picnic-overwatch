@@ -15,6 +15,9 @@ pub const DEATH_TITLE: &str = "THE ZONE TOOK YOU";
 pub const DEATH_LINE: &str = "You wake at the hangar, alive and empty-handed.";
 /// The death splash when the Zone takes Arthur on Chapter 4's walk.
 pub const DEATH_TITLE_ARTHUR: &str = "ARTHUR IS GONE";
+/// The death splash when the Zone takes one of Chapter 1's crew.
+pub const DEATH_TITLE_KIRILL: &str = "KIRILL IS GONE";
+pub const DEATH_TITLE_TENDER: &str = "TENDER IS GONE";
 /// The line under either title while the walk is under way: it starts over.
 pub const DEATH_LINE_WALK: &str = "The walk is lost.";
 

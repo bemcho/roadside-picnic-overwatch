@@ -18,7 +18,8 @@ state machine, shared asset preloading, and seven project plugins:
 - `WorldPlugin`: terrain, water, roads, scenery, base, sites, wildlife, and lighting.
 - `PlayerPlugin`: stalker, animation, camera, input, collision, and armored vehicle.
 - `ZonePlugin`: the novel's anomalies (`AnomalyKind`, one pure `effect` rule,
-  code-built tells), thrown nuts (G), the marked road's 27 poles, the Garage's
+  one footprint rule and the `AnomalyField` lookup in `field.rs`, code-built
+  tells, `AnomalyDischarged`), thrown nuts (G), the marked road's 27 poles, the Garage's
   spots, Chapter 4's hazards (`chapter_four.rs`, `crater_seal.rs`) and the
   placeholder collectibles.
 - `StoryPlugin` (`src/story/`): Chapter 1, the run for the full empty: a
@@ -268,8 +269,10 @@ not leave `AppState::InGame`; it switches the `InGamePhase` substate, so the
 world stays alive. Dying works the same way: `Died` switches to
 `InGamePhase::Dead`, `ui/death.rs` drains the player camera's `ColorGrading`
 to gray under a dark veil and the death words for 4.5 s, then writes `Respawn`
-and returns to `Running`. `Died` carries who died (`Died(Who)`, `Who::{Stalker,
-Arthur}`): every body the anomalies and the guns may kill is a `Mortal(Who)`.
+and returns to `Running`. `Died { who, cause, at }` carries who died
+(`Who::{Stalker, Arthur, Kirill, Tender}`), what killed them (`Cause`) and
+where: every body the anomalies and the guns may kill is a `Mortal(Who)`
+(Kirill and Tender are not yet).
 
 Chapter 4's walk is a third overlay of `InGame`, the `Expedition` sub-state
 (`Off`/`UnderWay`). It is a state, not a `bool` on the story's resource,
@@ -321,7 +324,7 @@ Update, only while InGamePhase::Running
   order rings (pulsing) and route line
   stalker animation, body pitch, coat swing
   anomaly checks (`wake_sleepers`, `send_shimmers`, then `trigger_anomalies`
-  judging every `Mortal` body: `Died(Who)` / HeartFailure), nuts, finds
+  judging every `Mortal` body: `Died` / HeartFailure, `AnomalyDischarged`), nuts, finds
   Chapter 1, after the player chain: restart on Respawn -> advance_chapter ->
   enter_stage (course recorder, the clock's jump; StageBegan) ->
   cue_cutscene -> raise_evening (the Borscht set, on Done) -> hold_clock -> cross_shimmer -> walk_crew -> HUD (not
@@ -1398,14 +1401,25 @@ than stretching `sites.rs` into a universal object registry.
 
 Use Bevy messages for one-shot communication, matching the existing patterns:
 
-- `Died(Who)`: sent by anomalies (`zone/anomalies.rs`, at once or when a cobweb's
-  `HeartFailure` runs out), mutant attacks and the Perimeter guns, read by the
+- `Died { who, cause, at }`: sent by anomalies (`zone/anomalies.rs`, at once
+  with `Cause::Anomaly { kind, index }`, or when a cobweb's `HeartFailure` runs
+  out with `Cause::HeartFailure { index }`), mutant attacks (`Cause::Mutant`)
+  and the Perimeter guns (`Cause::Gun`), with where the body was; read by the
   death splash (`ui/death.rs`), which stops the Zone (`InGamePhase::Dead`) and
-  names who died. The victim is the `Mortal` body's `Who`: a new body the Zone
+  names who died. The cobweb's index is for the game's books only: the splash
+  never shows it. The victim is the `Mortal` body's `Who`: a new body the Zone
   may kill gets `Mortal(Who)` and a `Stride` (its gait, for the rules that spare
   a body lying low or standing still), a `Who` variant and a title in
   `ui/text.rs`; the anomalies (`Companions`) and the guns
   (`scan::companion_target`) then judge it with no change.
+- `AnomalyDischarged { index, kind, at }` (`zone/anomalies.rs`): an anomaly
+  went off on something — a body or the galosh it took (`trigger_anomalies`),
+  a nut a bald slammed (`fly_nuts`), a bolt striking (`cycle_anomalies`, one per
+  pole). A cobweb's touch writes none. For wildlife and sound to react to.
+- Ask where the anomalies reach through `zone::field`: `AnomalyField` (a
+  `SystemParam`: `edge_distance`, `within`, `near`) over every anomaly, found
+  or not, or the pure `footprint_offset` / `footprint_edge` that `effect`
+  itself judges by. Do not write another distance check.
 - `Respawn`: sent by the death splash when it ends, by `apply_load` (a save
   loaded in place) and by Chapter 4 after Red's last words, read by `PlayerPlugin` (and by the guns, to clear
   `Trespasser`, the rescue helicopter, to let go, Chapter 1, to start over from
@@ -1518,7 +1532,7 @@ reuses their message and damage contracts.
 | Placement | `stations()` in `turrets.rs` (`GUNS`, alternating types, stepping clear of the Institute gate) | positions derive from the wall and the gate, so the guns follow if either moves |
 | Collider | `PILLARS` in `turrets.rs` (hand-measured) | the gun blocks walkers on the wall |
 | Who it sees and locks onto | `src/world/turrets/scan.rs` (`creature_target`, `stalker_target`, `companion_target`, `Trespasser`) | detection is the laser's swept ground track, not a raycast, so fog and the sweep decide it |
-| Hits | `fire.rs` writes `Died(who)` for the stalker or Arthur and inserts `Downed::shot` on a creature (`wildlife/downed.rs`) | death and the fall stay with their owners |
+| Hits | `fire.rs` writes `Died { who, cause: Cause::Gun, at }` for the stalker or Arthur and inserts `Downed::shot` on a creature (`wildlife/downed.rs`) | death and the fall stay with their owners |
 | Sound | a clip per `Gun` in `src/audio/guns.rs`, played from `GunSound` | audio stays in `GameAudioPlugin`, and mute works for free |
 | Hover text | `Place::Turret` and `TURRET` in `src/ui/text.rs` | localization |
 | Pause | every turret system `run_if(in_state(InGamePhase::Running))` | pausing freezes the guns |

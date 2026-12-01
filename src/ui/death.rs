@@ -6,6 +6,8 @@
 use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
 
+#[cfg(test)]
+use crate::player::Cause;
 use crate::player::{Died, PlayerCamera, Respawn, Who};
 use crate::save::{LoadSave, NewestSave, Progress, retry};
 use crate::states::{Expedition, InGamePhase};
@@ -50,8 +52,8 @@ pub(super) fn die(
     mut fallen: ResMut<Fallen>,
     mut next: ResMut<NextState<InGamePhase>>,
 ) {
-    if let Some(&Died(who)) = died.read().next() {
-        fallen.0 = who;
+    if let Some(died) = died.read().next() {
+        fallen.0 = died.who;
         next.set(InGamePhase::Dead);
     }
 }
@@ -62,6 +64,8 @@ fn words(who: Who, walking: bool) -> (&'static str, &'static str) {
     let title = match who {
         Who::Stalker => text::DEATH_TITLE,
         Who::Arthur => text::DEATH_TITLE_ARTHUR,
+        Who::Kirill => text::DEATH_TITLE_KIRILL,
+        Who::Tender => text::DEATH_TITLE_TENDER,
     };
     let line = if walking {
         text::DEATH_LINE_WALK
@@ -250,6 +254,15 @@ mod tests {
         app.update();
     }
 
+    /// A death of no particular cause.
+    fn died(who: Who) -> Died {
+        Died {
+            who,
+            cause: Cause::Other,
+            at: Vec3::ZERO,
+        }
+    }
+
     fn phase(app: &App) -> InGamePhase {
         app.world().resource::<State<InGamePhase>>().get().clone()
     }
@@ -257,7 +270,7 @@ mod tests {
     /// The stalker dies, and the splash mourns until the Zone runs again.
     fn die_and_mourn(app: &mut App) {
         step(app, 0.1);
-        app.world_mut().write_message(Died(Who::Stalker));
+        app.world_mut().write_message(died(Who::Stalker));
         step(app, 0.1);
         step(app, 0.1);
         assert_eq!(phase(app), InGamePhase::Dead);
@@ -331,6 +344,47 @@ mod tests {
         );
     }
 
+    /// Everything the splash says after a death of `cause`.
+    fn splash_words(cause: Cause) -> Vec<String> {
+        let mut app = dying_app(false, no_save);
+        step(&mut app, 0.1);
+        app.world_mut().write_message(Died {
+            who: Who::Stalker,
+            cause,
+            at: Vec3::new(-400.0, 3.0, 120.0),
+        });
+        step(&mut app, 0.1);
+        step(&mut app, 0.1);
+        assert_eq!(phase(&app), InGamePhase::Dead);
+        let world = app.world_mut();
+        let mut words: Vec<String> = world
+            .query::<&Text>()
+            .iter(world)
+            .map(|text| text.0.clone())
+            .collect();
+        words.sort();
+        words
+    }
+
+    #[test]
+    // The game keeps which cobweb stopped the heart; the player is never told.
+    fn a_heart_stopped_by_a_cobweb_reads_like_any_other_death() {
+        let hidden = splash_words(Cause::HeartFailure { index: 37 });
+        assert!(!hidden.is_empty());
+        assert_eq!(hidden, splash_words(Cause::Other));
+        for line in &hidden {
+            let lower = line.to_lowercase();
+            assert!(!lower.contains("37") && !lower.contains("cobweb"), "{line}");
+            assert!(!lower.contains("heart") && !lower.contains("web"), "{line}");
+        }
+    }
+
+    #[test]
+    fn named_story_characters_are_mourned_by_name() {
+        assert_eq!(words(Who::Kirill, false).0, text::DEATH_TITLE_KIRILL);
+        assert_eq!(words(Who::Tender, false).0, text::DEATH_TITLE_TENDER);
+    }
+
     #[test]
     fn an_arthur_death_titles_the_splash_with_his_name() {
         let mut app = App::new();
@@ -341,7 +395,7 @@ mod tests {
             .add_message::<Died>()
             .add_systems(Update, die);
         app.update();
-        app.world_mut().write_message(Died(Who::Arthur));
+        app.world_mut().write_message(died(Who::Arthur));
         app.update();
         app.update();
         assert_eq!(app.world().resource::<Fallen>().0, Who::Arthur);
@@ -356,7 +410,7 @@ mod tests {
         let mut app = dying_app(false, no_save);
         let camera = app.world_mut().spawn(PlayerCamera).id();
         step(&mut app, 0.1);
-        app.world_mut().write_message(Died(Who::Stalker));
+        app.world_mut().write_message(died(Who::Stalker));
         step(&mut app, 0.1);
         step(&mut app, 0.1);
         assert_eq!(phase(&app), InGamePhase::Dead);

@@ -2152,7 +2152,7 @@ flowchart LR
     MT["mark_trespassers: Trespasser on whoever crosses, cleared on Respawn or leaving via the hole"] --> AT["aim_turrets: sweep +-60 deg, swept-arc touches, 450 m"]
     AT --> FT["fire_turrets: spin 1 s, within 3 deg, 0.6 s bursts, 0.35 s pause"]
     FT --> HIT{"hit after 0.3 s creature or 0.5 s stalker, plus flight"}
-    HIT -- "stalker or Arthur" --> RS["Died(who)"]
+    HIT -- "stalker or Arthur" --> RS["Died { who, Cause::Gun, feet }"]
     HIT -- "creature" --> DW["Downed: 0.6 s fall, 8 s down, 2.5 s fade, reborn at 45 s"]
     FT --> GS["GunSound"]
     FT --> TR["tracers from a pool of 64"]
@@ -2162,7 +2162,7 @@ flowchart LR
 - A `Target` carries `who: Option<Who>`: `Some` for the stalker and for Arthur
   (`companion_target`, any `Mortal` on foot in the Zone, lower when crawling or
   prone), `None` for a creature, which a hit only `Downed`s. A hit on someone
-  writes `Died(who)` after `STALKER_HITS` 0.5 s of fire.
+  writes `Died { who, cause: Cause::Gun, at: feet }` (`shot_dead`) after `STALKER_HITS` 0.5 s of fire.
 - `touches` tests the whole arc the beam swept this frame, so a fast sweep can't
   skip over a target between frames.
 - In the ground fog (`ground_fog::in_ground_fog`, from the fog tendency and the
@@ -2509,7 +2509,7 @@ flowchart TD
     end
     subgraph LOSS["A death on the walk"]
         direction LR
-        D(["Died(Who)"]) --> DIE["die: Fallen,<br/>InGamePhase::Dead"] --> MO["mourn at 4.5 s<br/>walk_retry"]
+        D(["Died { who, cause, at }"]) --> DIE["die: Fallen,<br/>InGamePhase::Dead"] --> MO["mourn at 4.5 s<br/>walk_retry"]
         MO -->|"UnderWay and a newest save"| LS(["LoadSave(retry(newest, found, explored))"])
         MO -->|"otherwise"| RS(["Respawn"])
         LS --> AL["apply_load: Respawn, SavedProgress"] --> RP["restore_progress:<br/>Walk starting or finished, clock, Red at the door"] --> SR(["SaveRestored"])
@@ -2613,7 +2613,12 @@ the stalker and from `Companions` (`Mortal`, `Stride`, `Transform`, without
 `radius`: `effect(kind, radius, phase, victim)`, and no other change); a
 body's `moving` is `Gait::is_moving` for both, so lying still (`Prone`, as
 "Down!" leaves Arthur) is not moving and a shimmer spares it;
-`Died(body.who)` is the first death of the frame only. Per-victim state moved
+`Died { who, cause: Cause::Anomaly { kind, index }, at }` is the first death
+of the frame only, written with an `AnomalyDischarged` for the same anomaly.
+The footprint geometry is shared (`zone/field.rs`: `footprint_offset`,
+`footprint_edge`): `effect`'s inside test, the victims' offsets and the
+sleepers' crossing all come from it, and `AnomalyField` serves the same rule
+to other systems. Per-victim state moved
 off the anomaly onto the body (`Scorched` and `HeartFailure` are components of
 the body). The deliberate differences between Red and Arthur are three data-only
 behaviours, none of them in `effect`: a `Sleep` component that the phase reads
@@ -2724,7 +2729,8 @@ production (test-only `add_message` calls left out):
 
 | Message | Declared | Registered by | Writers | Readers |
 |---|---|---|---|---|
-| `Died(Who)` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies`, `stop_hearts` (`zone/anomalies.rs`; the body's own `Who`), `fire_turrets` (`turrets/fire.rs`; the target's `who`), `move_mutants` (`wildlife/mutants.rs`; `Who::Stalker`) | `die` (`ui/death.rs`): stores `Fallen`, sets `InGamePhase::Dead` |
+| `Died { who, cause, at }` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies` (`Cause::Anomaly { kind, index }`), `stop_hearts` (`Cause::HeartFailure { index }`; `zone/anomalies.rs`; the body's own `Who`), `fire_turrets` (`turrets/fire.rs`; the target's `who`, `Cause::Gun`), `move_mutants` (`wildlife/mutants.rs`; `Who::Stalker`, `Cause::Mutant`) | `die` (`ui/death.rs`): stores `Fallen`, sets `InGamePhase::Dead` |
+| `AnomalyDischarged { index, kind, at }` | `zone/anomalies.rs` | `ZonePlugin` | `trigger_anomalies` (a body or galosh taken), `fly_nuts` (a bald's slam), `cycle_anomalies` (each pole as a bolt strikes) | none yet (wildlife and sound, plans 04-05) |
 | `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends off the walk (or on it with no save); `apply_load` (`save/mod.rs`), a save loaded in place; `close_walk_scene` (`story/expedition/mod.rs`), after the last words | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` and `send_shimmers` (`zone/`), `cut_on_respawn` (`story/cutscene.rs`) |
 | `SaveRestored` | `save/mod.rs` | `SavePlugin` | `restore_progress` | `run_rescue` (`world/rescue.rs`), `berth_on_restore` (`story/mod.rs`), `end_on_restore` and `keep_arthur` (`story/expedition/`) |
 | `StageBegan` | `story/mod.rs` | `StoryPlugin` | `enter_stage`, once per stage change | `cue_cutscene` (`story/mod.rs`), `raise_evening` (`story/borscht.rs`) |
@@ -2742,7 +2748,7 @@ production (test-only `add_message` calls left out):
 
 ```mermaid
 flowchart LR
-    TA["trigger_anomalies"] --> MD(["Died(Who)"])
+    TA["trigger_anomalies"] --> MD(["Died { who, cause, at }"])
     FT["fire_turrets"] --> MD
     MU["move_mutants"] --> MD
     MD --> DS["die, then mourn: InGamePhase::Dead, 4.5 s"]

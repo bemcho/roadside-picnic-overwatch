@@ -11,6 +11,7 @@ mod anomalies;
 mod bake;
 pub(crate) mod chapter_four;
 pub(crate) mod crater_seal;
+pub(crate) mod field;
 pub(crate) mod garage;
 pub(crate) mod markers;
 mod nuts;
@@ -23,7 +24,7 @@ mod wreck;
 #[cfg(test)]
 pub(crate) use anomalies::RAMP_GRINDER_RADIUS;
 pub(crate) use anomalies::barring_bald;
-pub use anomalies::{Anomaly, AnomalyKind, Discoveries};
+pub use anomalies::{Anomaly, AnomalyDischarged, AnomalyKind, Discoveries};
 pub(crate) use anomalies::{Cycle, GRINDER_REST, KeepOut, Spared};
 pub(crate) use nuts::{Landing, NutLanded, ThrowNut};
 pub(crate) use remains::RemainsLog;
@@ -61,6 +62,7 @@ impl Plugin for ZonePlugin {
             .init_resource::<RemainsLog>()
             .add_message::<ThrowNut>()
             .add_message::<NutLanded>()
+            .add_message::<AnomalyDischarged>()
             .add_systems(
                 OnEnter(AppState::InGame),
                 (

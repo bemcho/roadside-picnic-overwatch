@@ -2,7 +2,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 
-use crate::player::{Died, Player, Who, vehicle::Driving};
+use crate::player::{Cause, Died, Player, Who, vehicle::Driving};
 use crate::world::{
     Body, Collider,
     cordon::{PERIMETER_GATE, PERIMETER_X, in_zone, inside_yard, near_wall_or_checkpoint},
@@ -460,7 +460,11 @@ pub(in crate::world) fn move_mutants(
         }
     }
     if caught {
-        deaths.write(Died(Who::Stalker));
+        deaths.write(Died {
+            who: Who::Stalker,
+            cause: Cause::Mutant,
+            at: player.translation,
+        });
     }
 }
 
@@ -690,12 +694,15 @@ mod tests {
                 .resource_mut::<Time>()
                 .advance_by(Duration::from_millis(25));
             self.app.update();
-            self.hits += self
+            for died in self
                 .app
                 .world_mut()
                 .resource_mut::<Messages<Died>>()
                 .drain()
-                .count();
+            {
+                assert_eq!((died.who, died.cause), (Who::Stalker, Cause::Mutant));
+                self.hits += 1;
+            }
             let pose = self.app.world().get::<Transform>(self.mutant).unwrap();
             let motion = self.app.world().get::<Wildlife>(self.mutant).unwrap();
             (

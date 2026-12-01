@@ -18,7 +18,9 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use super::ZoneRoot;
-use super::anomalies::{Anomaly, AnomalyKind, Cycle, Found, STRIKE_WARNING, Sleep, phase, wake};
+use super::anomalies::{
+    Anomaly, AnomalyDischarged, AnomalyKind, Cycle, Found, STRIKE_WARNING, Sleep, phase, wake,
+};
 use crate::player::{Driving, Galosh, Player, PlayerCamera, cast_to_ground};
 use crate::world::Terrain;
 
@@ -255,7 +257,7 @@ pub(super) fn fly_nuts(
         &mut Cycle,
         Option<&mut Sleep>,
     )>,
-    mut landed: MessageWriter<NutLanded>,
+    (mut landed, mut discharges): (MessageWriter<NutLanded>, MessageWriter<AnomalyDischarged>),
 ) {
     let dt = time.delta_secs();
     let now = time.elapsed_secs();
@@ -292,17 +294,26 @@ pub(super) fn fly_nuts(
             .find(|(_, anomaly, center, ..)| {
                 (at - center.translation()).xz().length() < anomaly.radius
             })
-            .map(|(entity, anomaly, ..)| (entity, anomaly.kind));
+            .map(|(entity, anomaly, ..)| (entity, anomaly.kind, anomaly.index));
         let wet = terrain.water_depth_at(at.x, at.z) > 0.05;
         let on = land_nut(
             (&mut commands, &mut materials),
             &look,
             (nut, zone.parent()),
             &mut pose,
-            landed_in,
+            landed_in.map(|(entity, kind, _)| (entity, kind)),
             wet,
             now,
         );
+        if on == Landing::Bald
+            && let Some((_, kind, index)) = landed_in
+        {
+            discharges.write(AnomalyDischarged {
+                index,
+                kind,
+                at: pose.translation,
+            });
+        }
         landed.write(NutLanded {
             at: pose.translation,
             on,
@@ -511,6 +522,7 @@ mod tests {
             .insert_resource(Terrain::new())
             .add_message::<ThrowNut>()
             .add_message::<NutLanded>()
+            .add_message::<super::super::anomalies::AnomalyDischarged>()
             .add_systems(Startup, prepare_nuts)
             .add_systems(Update, (throw_asked_nuts, fly_nuts).chain());
         let bald = Vec2::new(-300.0, 40.0);
@@ -561,6 +573,54 @@ mod tests {
         let world = app.world_mut();
         let nuts = world.query::<&Nut>().iter(world).count();
         assert_eq!(nuts, 2, "the second nut flies");
+    }
+
+    #[test]
+    fn a_nut_slammed_by_a_bald_discharges_it() {
+        use std::time::Duration;
+
+        use bevy::time::TimeUpdateStrategy;
+
+        use super::super::anomalies::AnomalyDischarged;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                16,
+            )))
+            .insert_resource(Terrain::new())
+            .add_message::<ThrowNut>()
+            .add_message::<NutLanded>()
+            .add_message::<AnomalyDischarged>()
+            .add_systems(Startup, prepare_nuts)
+            .add_systems(Update, (throw_asked_nuts, fly_nuts).chain());
+        let bald = Vec2::new(-300.0, 40.0);
+        let ground = app.world().resource::<Terrain>().mesh_height_at(bald);
+        let bald = bald.extend(ground).xzy();
+        app.world_mut()
+            .spawn((ZoneRoot, Transform::default(), Visibility::default()));
+        app.world_mut().spawn((
+            Anomaly::new(AnomalyKind::MosquitoBald, 6),
+            Cycle::default(),
+            GlobalTransform::from_translation(bald),
+        ));
+        app.world_mut().write_message(ThrowNut {
+            from: bald + Vec3::new(6.0, 1.5, 0.0),
+            to: bald,
+        });
+        let mut discharged = Vec::new();
+        for _ in 0..120 {
+            app.update();
+            let world = app.world_mut();
+            discharged.extend(world.resource_mut::<Messages<AnomalyDischarged>>().drain());
+        }
+        assert_eq!(discharged.len(), 1, "{discharged:?}");
+        let slam = discharged[0];
+        assert_eq!((slam.index, slam.kind), (6, AnomalyKind::MosquitoBald));
+        let off = slam.at.xz().distance(bald.xz());
+        assert!(off < AnomalyKind::MosquitoBald.radius(), "{off} m off");
     }
 
     #[test]
