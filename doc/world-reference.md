@@ -1232,10 +1232,19 @@ the stalker stands still.
   `tools/compress_glb_textures.py`.
 - **Wildlife** (`src/world/wildlife.rs`): the optimized versions of the
   textured sources in `assets/models/{animals,birds}/medium/` share mesh handles
-  and preserve the original PBR maps. Rebuild with glTF Transform `simplify
-  --ratio 0.0015 --error 0.009`, `resize --width 1024 --height 1024`, and
-  `tangents` (all with `--vertex-layout separate`), then ground and repair
-  tangent seams with `tools/prepare_plant_asset.py`.
+  and preserve the original PBR maps: about 2% of each ~1.9 M-triangle scan
+  (38-40k triangles; the birds ~15k) with 2048 px colour, metallic-roughness
+  and normal maps. Rebuild one from the workspace's `models/animals/uhd/`
+  scan with glTF Transform `simplify --ratio 0.02 --error 0.009`, `resize
+  --width 2048 --height 2048`, and `tangents` (all with `--vertex-layout
+  separate`), ground and repair tangent seams with
+  `tools/prepare_plant_asset.py`, then compress. The frostwolf was
+  regenerated on 2026-12-01 (Tripo v3.1 text-to-model, detailed geometry and
+  PBR textures, task `e6dcc410`; its first scan had been sliced flat along
+  the back with no head). It faces +X like the hexadeer, so its model yaw is
+  -90 degrees, and its scale of 2.1 stands it about 1 m at the shoulder and
+  2.06 m from nose to tail. Its four foot bones and the head bone are measured
+  on the scan's walking stance, so the paws are not mirrored.
   `src/world/wildlife/rig.rs` skins the static meshes with shared per-species
   rig weights measured in +Z-forward model space. Walking and running feet
   follow the terrain, and flyers flap or glide. Near the hangar, the raven
@@ -1300,7 +1309,8 @@ the stalker stands still.
   hangar yard and the occupied vehicle are safe.
   The original textured models use the shared wildlife rig, with species-specific
   foot and head weights. Rebuild the GLBs in `assets/models/mutants/medium/` with the
-  wildlife pipeline above, using `simplify --ratio 0.003 --error 0.009`.
+  wildlife pipeline above (they ship 37.8-39.9k triangles with 2048 px maps,
+  the animals' budget).
   *Machines* (`src/world/wildlife/machines.rs`): a mecha stag (`Mechastag`, 2.3 m
   to the antler tips), a claw drone (`Clawdrone`, 2.0 m, two clawed feet) and a
   disc walker (`Discdrone`, 2.6 m, a flat disc on two thin legs). A wave of
