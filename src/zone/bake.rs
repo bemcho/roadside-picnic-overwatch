@@ -2,18 +2,22 @@
 //! jittered 8 m lattice over the playable Zone, each spot either excluded,
 //! for one reason, or scored for each anomaly kind whose rule it meets. It
 //! reads the world as the game builds it (`world::Ground`, the marked
-//! routes, the existing rows, the railway and the frozen pylon line) and
-//! writes two CSVs for the map overlay. Choosing the appended rows from these
-//! candidates is the next step; nothing here runs in the game.
+//! routes, the existing rows, the railway and the frozen pylon line), then
+//! chooses the appended rows from the candidates (`select`) and writes them
+//! as the game's table, `scatter/rows.rs`. Nothing here runs in the game.
 //!
 //! ```text
 //! cargo test --release bake_scatter -- --ignored --nocapture
+//! python3 tools/plot_scatter_overlay.py --scale 2
 //! ```
 //!
 //! Files land beside the world dumps (`crate::dump::out_dir`):
-//! `scatter_lattice.csv` (every spot and its verdict) and
+//! `scatter_lattice.csv` (every spot and its verdict),
 //! `scatter_candidates.csv` (every kind a legal spot suits, with its score
-//! and, for lightning, the candidate it would pair with).
+//! and, for lightning, the candidate it would pair with) and `scatter.json`
+//! (every row, the routes and the sites, for the overlay). The table is only
+//! ever appended to: the bake refuses to write rows that do not begin with
+//! the committed ones.
 
 use std::collections::BTreeMap;
 use std::f32::consts::TAU;
@@ -22,10 +26,12 @@ use bevy::prelude::*;
 
 use super::anomalies::{AnomalyKind, placements};
 use super::markers::marked_road;
+use super::scatter::{FIRST, ScatterRow};
 use crate::dump::write_csv;
 use crate::world::{
-    Ground, PYLON_LINE, PylonLine, RAILWAY, TERRAIN_HALF_SIZE, Terrain, chapter_four_track, grade,
-    in_yard, in_zone, lattice_hash, metal_distance, near_site, polyline_distance,
+    Ground, PYLON_LINE, PylonLine, RAILWAY, TERRAIN_HALF_SIZE, Terrain, chapter_four_track,
+    crater_ramp, grade, in_yard, in_zone, lattice_hash, metal_distance, near_site,
+    polyline_distance, quarry_ramp, zone_footprints,
 };
 
 /// The lattice's cell, and how far a spot strays from its cell's middle, as
@@ -86,23 +92,38 @@ pub(crate) const LATTICE_KINDS: [AnomalyKind; 7] = [
 /// What the bake reads of the world, built as the game builds it.
 pub(crate) struct Inputs {
     pub terrain: Terrain,
-    /// Chapter 1's marked road and Chapter 4's track: the ways kept open.
-    routes: [Vec<Vec2>; 2],
-    /// Where the rows already placed (0–40) lie.
-    rows: Vec<Vec2>,
+    /// Chapter 1's marked road, Chapter 4's track and its quarry and crater
+    /// ramps: the ways kept open.
+    routes: [Vec<Vec2>; 4],
+    /// The rows placed by hand (0–40), what and where.
+    rows: Vec<(AnomalyKind, Vec2)>,
     pylons: PylonLine,
 }
 
 impl Inputs {
     pub(crate) fn new() -> Self {
         let terrain = Terrain::new();
-        let rows = placements(&terrain).iter().map(|row| row.at.xz()).collect();
+        let rows = placements(&terrain)
+            .iter()
+            .take(usize::from(FIRST))
+            .map(|row| (row.kind, row.at.xz()))
+            .collect();
         Self {
             terrain,
-            routes: [marked_road(), chapter_four_track().to_vec()],
+            routes: [
+                marked_road(),
+                chapter_four_track().to_vec(),
+                quarry_ramp(),
+                crater_ramp(),
+            ],
             rows,
             pylons: PYLON_LINE,
         }
+    }
+
+    /// The rows placed by hand, what and where.
+    pub(crate) fn rows(&self) -> &[(AnomalyKind, Vec2)] {
+        &self.rows
     }
 }
 
@@ -189,7 +210,7 @@ pub(crate) fn legal_ground(inputs: &Inputs, at: Vec2) -> Result<Ground, Exclusio
     } else if inputs
         .rows
         .iter()
-        .any(|row| row.distance(at) < ROW_CLEARANCE)
+        .any(|(_, row)| row.distance(at) < ROW_CLEARANCE)
     {
         Err(Exclusion::Row)
     } else {
@@ -305,12 +326,13 @@ pub(crate) fn score(kind: AnomalyKind, f: &Features) -> Option<f32> {
     let open = f.wood < OPEN;
     let flat = |limit: f32| (f.grade < limit).then(|| 1.0 - f.grade / limit);
     match kind {
-        AnomalyKind::WitchsJelly => {
-            (f.dip >= JELLY_DIP).then(|| f.dip + bonus(f.in_site, 1.0) + bonus(f.shoulder, 0.5))
-        }
+        // A pit's floor and a choke's passage are walked, not a cliff's foot
+        // or a bank.
+        AnomalyKind::WitchsJelly => (f.dip >= JELLY_DIP && f.grade < STEEP)
+            .then(|| f.dip + bonus(f.in_site, 1.0) + bonus(f.shoulder, 0.5)),
         AnomalyKind::MeatGrinder => f
             .choke
-            .filter(|&width| width < GRINDER_GAP)
+            .filter(|&width| width < GRINDER_GAP && f.grade < STEEP)
             .map(|width| 1.0 - width / GRINDER_GAP + bonus(f.shaded, 0.5)),
         AnomalyKind::MosquitoBald => flat(BALD_GRADE)
             .filter(|_| open)
@@ -399,6 +421,286 @@ pub(crate) fn bake(inputs: &Inputs, min: Vec2, max: Vec2) -> Bake {
     Bake { spots, candidates }
 }
 
+/// How many rows of each kind the first batch appends (design 6): 46, in
+/// the order the kinds choose, the scarcest ground first.
+pub(crate) const QUOTA: [(AnomalyKind, usize); 8] = [
+    (AnomalyKind::SilverCobweb, 3),
+    (AnomalyKind::Lightning, 6),
+    (AnomalyKind::MeatGrinder, 4),
+    (AnomalyKind::MerryGhost, 4),
+    (AnomalyKind::BurningFluff, 6),
+    (AnomalyKind::WitchsJelly, 8),
+    (AnomalyKind::HeatPatch, 5),
+    (AnomalyKind::MosquitoBald, 10),
+];
+/// Rows of one kind lie this far apart at least, and any two rows this far,
+/// but for a lightning pair's two poles.
+pub(crate) const SAME_KIND: f32 = 60.0;
+pub(crate) const ANY_KIND: f32 = 20.0;
+/// The batch spreads each kind's rows this far apart, so no one stretch of
+/// ground takes a kind's whole quota; but lightning (its best pairs, by the
+/// fallback) and the hand-picked cobwebs keep only `SAME_KIND`.
+const SPREAD: f32 = 200.0;
+/// A row's reach keeps this far from a marked route's middle line: the
+/// road's bed (4.5 m either side) and a pace.
+pub(crate) const ROUTE_BED: f32 = 5.0;
+/// The corridor kept round every site's footprint, and the share of it the
+/// batch may cover: the rest stays open, so no row shuts the only way in.
+pub(crate) const CORRIDOR: f32 = 3.0;
+pub(crate) const CORRIDOR_SHUT: f32 = 0.25;
+/// The corridor is sampled every this many meters round a footprint.
+const CORRIDOR_STEP: f32 = 2.0;
+
+/// The cobwebs' dim interiors, picked by hand: walkable cells under a roof,
+/// reached on foot from outside, in the colliders dump (`--dump-colliders`,
+/// 2026-11-30; a pillar over 2 m above the ground overhead, none at body
+/// height), each the most roofed such cell of its building: the old
+/// factory's hall (30 m and more from the fluff by it), the plague
+/// quarter's house and the brick factory's shed. Chapter 1's Garage keeps
+/// its own.
+const COBWEBS: [Vec2; 3] = [
+    Vec2::new(150.5, 236.5),
+    Vec2::new(415.7, 78.7),
+    Vec2::new(29.1, 305.0),
+];
+
+/// How far `kind`'s reach at `at` stays from the nearest marked route's
+/// middle line.
+pub(crate) fn route_clearance(inputs: &Inputs, kind: AnomalyKind, at: Vec2) -> f32 {
+    inputs
+        .routes
+        .iter()
+        .map(|route| polyline_distance(route, at))
+        .fold(f32::INFINITY, f32::min)
+        - kind.radius()
+}
+
+/// How far `at` lies from `row`'s footprint middle: its centre, or for a
+/// linked bolt the segment to its partner (`rows[0]` is placement `FIRST`).
+fn from_footprint(rows: &[ScatterRow], row: &ScatterRow, at: Vec2) -> f32 {
+    let partner = row
+        .partner
+        .and_then(|index| index.checked_sub(FIRST))
+        .and_then(|i| rows.get(usize::from(i)));
+    match partner {
+        Some(other) => polyline_distance(&[row.at, other.at], at),
+        None => row.at.distance(at),
+    }
+}
+
+/// For every site, its middle and the share of the corridor round its
+/// footprint that `rows` cover (`rows[0]` is placement `FIRST`).
+pub(crate) fn corridor_shut(rows: &[ScatterRow]) -> Vec<(Vec2, f32)> {
+    let half = CORRIDOR / 2.0;
+    zone_footprints()
+        .map(|(center, footprint)| {
+            let radius = footprint + half;
+            let count = ((TAU * radius / CORRIDOR_STEP).ceil() as usize).max(16);
+            let shut = ring(radius, count)
+                .filter(|&offset| {
+                    rows.iter().any(|row| {
+                        from_footprint(rows, row, center + offset) < row.kind.radius() + half
+                    })
+                })
+                .count();
+            (center, shut as f32 / count as f32)
+        })
+        .collect()
+}
+
+/// A kind the legal ground could not hold `wanted` rows of.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Shortage {
+    pub kind: AnomalyKind,
+    pub wanted: usize,
+    pub placed: usize,
+}
+
+/// Where a kind's rule finds too few spots, how well a legal spot still
+/// suits it by the same features (design 6: "falls back to the
+/// best-scoring legal candidates"). Lightning's wet ground lies 63 m and more
+/// from the railway in this world: it ranks the wet ground by nearness to
+/// the railway or metal, however far. The other kinds have no fallback.
+fn fallback_score(kind: AnomalyKind, f: &Features) -> Option<f32> {
+    let near = f.rail.min(f.metal);
+    (kind == AnomalyKind::Lightning && !f.in_site && f.wetness > LIGHTNING_WET)
+        .then(|| f.wetness + 1.0 - near / LIGHTNING_REACH)
+}
+
+/// A spot on the table's 0.1 m grid, so the rules judge what is written.
+fn snap(at: Vec2) -> Vec2 {
+    (at * 10.0).round() / 10.0
+}
+
+/// The spots `kind` may take, best first: its rule's candidates, then the
+/// fallback's (cobwebs: the hand-picked interiors).
+fn pool(baked: &Bake, kind: AnomalyKind) -> Vec<Vec2> {
+    if kind == AnomalyKind::SilverCobweb {
+        return COBWEBS.to_vec();
+    }
+    // Ties go by a hash of the spot, not by where it lies, so no side of
+    // the map is favoured.
+    let tie = |at: Vec2| lattice_hash(at.x.to_bits() as i32, at.y.to_bits() as i32, SEED + 2);
+    let best_first = |mut spots: Vec<(Vec2, f32)>| {
+        spots.sort_by(|a, b| (b.1.total_cmp(&a.1)).then(tie(a.0).total_cmp(&tie(b.0))));
+        spots.into_iter().map(|(at, _)| snap(at))
+    };
+    let ruled = baked
+        .candidates
+        .iter()
+        .filter(|c| c.kind == kind)
+        .map(|c| (c.at, c.score));
+    let fallback = baked.spots.iter().filter_map(|(spot, verdict)| {
+        let features = verdict.as_ref().ok()?;
+        fallback_score(kind, features).map(|score| (spot.at, score))
+    });
+    best_first(ruled.collect())
+        .chain(best_first(fallback.collect()))
+        .collect()
+}
+
+/// Whether `row` may join `chosen` (whose first is placement `FIRST`): on
+/// legal ground, its reach off the routes' beds, spaced from every row but
+/// its own partner, and every site's corridor left open.
+fn fits(inputs: &Inputs, chosen: &[ScatterRow], row: ScatterRow) -> bool {
+    let partner = row.partner.and_then(|index| index.checked_sub(FIRST));
+    let spread = match row.kind {
+        AnomalyKind::Lightning | AnomalyKind::SilverCobweb => SAME_KIND,
+        _ => SPREAD,
+    };
+    let spaced = |kind: AnomalyKind, at: Vec2| {
+        let least = if kind == row.kind {
+            SAME_KIND
+        } else {
+            ANY_KIND
+        };
+        row.at.distance(at) >= least
+    };
+    let spread_from =
+        |other: &ScatterRow| other.kind != row.kind || row.at.distance(other.at) >= spread;
+    let corridor_reach = row.kind.radius() + CORRIDOR + PAIR_SPAN.1;
+    inputs.rows.iter().all(|&(kind, at)| spaced(kind, at))
+        && chosen.iter().enumerate().all(|(i, other)| {
+            partner == Some(i as u16) || (spaced(other.kind, other.at) && spread_from(other))
+        })
+        && route_clearance(inputs, row.kind, row.at) >= ROUTE_BED
+        && legal_ground(inputs, row.at).is_ok()
+        && (!near_site(row.at, corridor_reach) || {
+            let with: Vec<_> = chosen.iter().copied().chain([row]).collect();
+            corridor_shut(&with)
+                .iter()
+                .all(|&(_, shut)| shut <= CORRIDOR_SHUT)
+        })
+}
+
+/// The partner for a bolt's pole at `at`: the best spot of `spots`
+/// `PAIR_SPAN` away that fits beside it, the bolt between them off the
+/// routes' beds.
+fn pair_for(
+    inputs: &Inputs,
+    chosen: &[ScatterRow],
+    spots: &[Vec2],
+    at: Vec2,
+) -> Option<ScatterRow> {
+    let (first, second) = (FIRST + chosen.len() as u16, FIRST + chosen.len() as u16 + 1);
+    let pole = ScatterRow {
+        kind: AnomalyKind::Lightning,
+        at,
+        partner: Some(second),
+    };
+    let mut with = chosen.to_vec();
+    with.push(pole);
+    spots
+        .iter()
+        .filter(|other| (PAIR_SPAN.0..=PAIR_SPAN.1).contains(&at.distance(**other)))
+        .map(|&other| ScatterRow {
+            partner: Some(first),
+            at: other,
+            ..pole
+        })
+        .find(|other| {
+            route_clearance(inputs, AnomalyKind::Lightning, (at + other.at) / 2.0) >= ROUTE_BED
+                && fits(inputs, &with, *other)
+        })
+}
+
+/// Chooses the batch from the bake: each kind its quota, in `quota`'s
+/// order, best score first, keeping the spacing, the routes' beds and the
+/// sites' corridors; lightning in linked pairs. Sorted by kind, then west to
+/// east, its partners as placement indices from `FIRST`.
+pub(crate) fn select(
+    inputs: &Inputs,
+    baked: &Bake,
+    quota: &[(AnomalyKind, usize)],
+) -> Result<Vec<ScatterRow>, Shortage> {
+    let mut chosen: Vec<ScatterRow> = Vec::new();
+    for &(kind, wanted) in quota {
+        let spots = pool(baked, kind);
+        let mut placed = 0;
+        for &at in &spots {
+            if placed >= wanted {
+                break;
+            }
+            let lone = ScatterRow {
+                kind,
+                at,
+                partner: None,
+            };
+            if kind != AnomalyKind::Lightning {
+                if fits(inputs, &chosen, lone) {
+                    chosen.push(lone);
+                    placed += 1;
+                }
+                continue;
+            }
+            let pole = ScatterRow {
+                partner: Some(FIRST + chosen.len() as u16 + 1),
+                ..lone
+            };
+            if !fits(inputs, &chosen, pole) {
+                continue;
+            }
+            if let Some(other) = pair_for(inputs, &chosen, &spots, at) {
+                chosen.extend([pole, other]);
+                placed += 2;
+            }
+        }
+        if placed < wanted {
+            return Err(Shortage {
+                kind,
+                wanted,
+                placed,
+            });
+        }
+    }
+    Ok(sorted(chosen))
+}
+
+/// The batch by kind, then west to east, its partners renumbered to match.
+fn sorted(chosen: Vec<ScatterRow>) -> Vec<ScatterRow> {
+    let mut order: Vec<usize> = (0..chosen.len()).collect();
+    order.sort_by(|&a, &b| {
+        let (a, b) = (chosen[a], chosen[b]);
+        (a.kind as u32)
+            .cmp(&(b.kind as u32))
+            .then(a.at.x.total_cmp(&b.at.x))
+            .then(a.at.y.total_cmp(&b.at.y))
+    });
+    let mut place = vec![0; chosen.len()];
+    for (new, &old) in order.iter().enumerate() {
+        place[old] = new;
+    }
+    order
+        .iter()
+        .map(|&old| ScatterRow {
+            partner: chosen[old]
+                .partner
+                .map(|index| FIRST + place[usize::from(index - FIRST)] as u16),
+            ..chosen[old]
+        })
+        .collect()
+}
+
 /// A digest of the spots' cells and places, to see a lattice never moves.
 pub(crate) fn digest(spots: impl IntoIterator<Item = Spot>) -> u64 {
     spots.into_iter().fold(0xcbf2_9ce4_8422_2325, |hash, spot| {
@@ -418,6 +720,7 @@ pub(crate) fn digest(spots: impl IntoIterator<Item = Spot>) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::scatter::SCATTER;
     use super::*;
     use crate::world::SWAMP;
 
@@ -519,10 +822,25 @@ mod tests {
     fn the_marked_routes_and_the_existing_rows_keep_clear() {
         let inputs = Inputs::new();
         let verdict = |at: Vec2| legal_ground(&inputs, at).err();
+        let off_every_route = |at: Vec2| {
+            inputs
+                .routes
+                .iter()
+                .all(|route| polyline_distance(route, at) > ROUTE_CLEARANCE)
+        };
         for route in &inputs.routes {
-            let (a, b) = (route[route.len() / 2], route[route.len() / 2 + 1]);
-            let across = (b - a).normalize().perp();
-            let middle = (a + b) / 2.0;
+            // From the middle on, the first leg whose 18 m side is clear of
+            // every route (the crater road's laps lie close together).
+            let (middle, across) = route[route.len() / 2..]
+                .windows(2)
+                .map(|pair| {
+                    (
+                        (pair[0] + pair[1]) / 2.0,
+                        (pair[1] - pair[0]).normalize().perp(),
+                    )
+                })
+                .find(|&(middle, across)| off_every_route(middle + across * 18.0))
+                .expect("a leg with open ground beside it");
             assert_eq!(verdict(middle), Some(Exclusion::Route));
             assert_eq!(verdict(middle + across * 12.0), Some(Exclusion::Route));
             assert_ne!(verdict(middle + across * 18.0), Some(Exclusion::Route));
@@ -530,7 +848,7 @@ mod tests {
         let lone = inputs
             .rows
             .iter()
-            .copied()
+            .map(|&(_, row)| row)
             .filter(|&row| {
                 inputs
                     .routes
@@ -568,6 +886,10 @@ mod tests {
         };
         assert!(!suits(WitchsJelly, with(|f| f.dip = 0.39)));
         assert!(suits(WitchsJelly, with(|f| f.dip = 0.41)));
+        assert!(!suits(
+            WitchsJelly,
+            with(|f| (f.dip, f.grade) = (0.41, 0.4))
+        ));
         assert!(suits(MosquitoBald, ideal()));
         assert!(!suits(MosquitoBald, with(|f| f.grade = 0.06)));
         assert!(!suits(MosquitoBald, with(|f| f.wood = 0.5)));
@@ -577,6 +899,10 @@ mod tests {
         );
         assert!(!suits(MeatGrinder, ideal()));
         assert!(suits(MeatGrinder, with(|f| f.choke = Some(13.0))));
+        assert!(!suits(
+            MeatGrinder,
+            with(|f| (f.choke, f.grade) = (Some(13.0), 0.4))
+        ));
         assert!(!suits(MeatGrinder, with(|f| f.choke = Some(15.0))));
         assert!(!suits(MerryGhost, ideal()));
         assert!(suits(MerryGhost, with(|f| f.near_site = true)));
@@ -649,6 +975,116 @@ mod tests {
         }
     }
 
+    /// A bake of the window round `at`, `half` metres either way.
+    fn bake_round(inputs: &Inputs, at: Vec2, half: f32) -> Bake {
+        bake(inputs, at - half, at + half)
+    }
+
+    #[test]
+    fn a_kind_short_of_legal_ground_fails_the_batch() {
+        let inputs = Inputs::new();
+        // 64 m square holds at most one grinder 60 m from another, if any.
+        let baked = bake_round(&inputs, Vec2::new(-232.0, -72.0), 32.0);
+        let shortage = select(&inputs, &baked, &[(AnomalyKind::MeatGrinder, 4)])
+            .expect_err("four grinders cannot fit");
+        assert_eq!(shortage.kind, AnomalyKind::MeatGrinder);
+        assert_eq!(shortage.wanted, 4);
+        assert!(shortage.placed < 4);
+    }
+
+    #[test]
+    fn a_selection_keeps_its_spacing_and_the_best_spots() {
+        let inputs = Inputs::new();
+        let baked = bake_round(&inputs, Vec2::new(-232.0, -72.0), 160.0);
+        let quota = [(AnomalyKind::HeatPatch, 2), (AnomalyKind::MosquitoBald, 3)];
+        let rows = select(&inputs, &baked, &quota).expect("room for five");
+        assert_eq!(rows.len(), 5);
+        for (i, a) in rows.iter().enumerate() {
+            assert!(legal_ground(&inputs, a.at).is_ok());
+            for b in &rows[i + 1..] {
+                let least = if a.kind == b.kind { SPREAD } else { ANY_KIND };
+                assert!(a.at.distance(b.at) >= least, "{a:?} {b:?}");
+            }
+        }
+        let best_heat = baked
+            .candidates
+            .iter()
+            .filter(|c| c.kind == AnomalyKind::HeatPatch)
+            .filter(|c| route_clearance(&inputs, c.kind, c.at) >= ROUTE_BED)
+            .max_by(|a, b| a.score.total_cmp(&b.score))
+            .expect("heat ground");
+        let rounded = (best_heat.at * 10.0).round() / 10.0;
+        assert!(
+            rows.iter().any(|row| row.at == rounded),
+            "the best heat spot"
+        );
+    }
+
+    #[test]
+    fn lightning_falls_back_to_the_wet_ground_nearest_metal_in_linked_pairs() {
+        let inputs = Inputs::new();
+        // The marsh: wet, far from the railway, so no candidate by the rule.
+        let baked = bake_round(&inputs, crate::world::SWAMP, 120.0);
+        assert!(
+            !baked
+                .candidates
+                .iter()
+                .any(|c| c.kind == AnomalyKind::Lightning)
+        );
+        let rows = select(&inputs, &baked, &[(AnomalyKind::Lightning, 2)])
+            .expect("a pair by the fallback");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].partner, Some(FIRST + 1));
+        assert_eq!(rows[1].partner, Some(FIRST));
+        let span = rows[0].at.distance(rows[1].at);
+        assert!((PAIR_SPAN.0..=PAIR_SPAN.1).contains(&span), "{span}");
+        for row in &rows {
+            let ground = legal_ground(&inputs, row.at).expect("legal");
+            assert!(ground.wetness > LIGHTNING_WET, "{row:?} is wet");
+        }
+    }
+
+    #[test]
+    fn a_row_s_reach_keeps_off_the_routes_bed() {
+        let inputs = Inputs::new();
+        let road = &inputs.routes[0];
+        let (a, b) = (road[road.len() / 2], road[road.len() / 2 + 1]);
+        let across = (b - a).normalize().perp();
+        let beside = (a + b) / 2.0 + across * 16.0;
+        let heat = route_clearance(&inputs, AnomalyKind::HeatPatch, beside);
+        let jelly = route_clearance(&inputs, AnomalyKind::WitchsJelly, beside);
+        assert!((heat - (16.0 - 12.0)).abs() < 0.5, "{heat}");
+        assert!((jelly - (16.0 - 1.6)).abs() < 0.5, "{jelly}");
+    }
+
+    #[test]
+    fn a_row_across_a_site_s_corridor_shuts_part_of_it() {
+        let (center, radius) = zone_footprints()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .expect("a site");
+        let edge = center + Vec2::X * (radius + CORRIDOR / 2.0);
+        let shut = |rows: &[ScatterRow]| {
+            corridor_shut(rows)
+                .into_iter()
+                .find(|(at, _)| *at == center)
+                .map(|(_, shut)| shut)
+                .expect("the site")
+        };
+        assert_eq!(shut(&[]), 0.0);
+        let bald = ScatterRow {
+            kind: AnomalyKind::MosquitoBald,
+            at: edge,
+            partner: None,
+        };
+        let one = shut(&[bald]);
+        assert!(one > 0.0 && one < CORRIDOR_SHUT, "{one}");
+        let heat = ScatterRow {
+            kind: AnomalyKind::HeatPatch,
+            ..bald
+        };
+        assert!(shut(&[heat]) > one, "a wider reach shuts more");
+    }
+
     /// The full bake: `cargo test --release bake_scatter -- --ignored --nocapture`.
     #[test]
     #[ignore = "bakes the anomaly scatter's candidates for the map overlay"]
@@ -715,5 +1151,111 @@ mod tests {
             lattice_path.display(),
             candidate_path.display()
         );
+
+        let rows = select(&inputs, &baked, &QUOTA).unwrap_or_else(|shortage| {
+            panic!("the legal ground cannot hold the batch: {shortage:?}")
+        });
+        // The save keys anomalies by index: a bake may only append.
+        assert!(
+            rows.starts_with(SCATTER),
+            "this bake would move committed rows: append a new batch or migrate the save"
+        );
+        let table = concat!(env!("CARGO_MANIFEST_DIR"), "/src/zone/scatter/rows.rs");
+        std::fs::write(table, rows_source(&inputs, &rows)).expect("write the scatter table");
+        let overlay = crate::dump::out_dir().join("scatter.json");
+        std::fs::write(&overlay, overlay_json(&inputs, &rows)).expect("write the overlay");
+        println!("wrote {table} and {}", overlay.display());
+    }
+
+    /// The generated table: one row a line, each under a note of its ground.
+    fn rows_source(inputs: &Inputs, rows: &[ScatterRow]) -> String {
+        let mut text = String::from(
+            "// Generated by `bake_scatter` (src/zone/bake.rs); do not edit by hand.\n\
+             // The save keys anomalies by index: a later bake may only append.\n&[\n",
+        );
+        for (i, row) in rows.iter().enumerate() {
+            let note = match legal_ground(inputs, row.at) {
+                Ok(ground) => {
+                    let f = features(inputs, row.at, &ground);
+                    format!(
+                        "grade {:.3}, wetness {:.2}, {:.0} m from the railway, {:.0} m from metal{}",
+                        f.grade,
+                        f.wetness,
+                        f.rail,
+                        f.metal,
+                        if f.in_site { ", in a site" } else { "" }
+                    )
+                }
+                Err(exclusion) => exclusion.name().to_string(),
+            };
+            let link = row
+                .partner
+                .map_or(String::new(), |partner| format!(".linked({partner})"));
+            text.push_str(&format!(
+                "    // {}: {note}\n    ScatterRow::new({:?}, {:.1}, {:.1}){link},\n",
+                usize::from(FIRST) + i,
+                row.kind,
+                row.at.x,
+                row.at.y
+            ));
+        }
+        text.push_str("]\n");
+        text
+    }
+
+    /// Every row (hand-placed and appended), the marked routes and the sites'
+    /// footprints, for `tools/plot_scatter_overlay.py`.
+    fn overlay_json(inputs: &Inputs, rows: &[ScatterRow]) -> String {
+        let points = |line: &[Vec2]| {
+            let pairs: Vec<_> = line
+                .iter()
+                .map(|at| format!("[{:.1},{:.1}]", at.x, at.y))
+                .collect();
+            format!("[{}]", pairs.join(","))
+        };
+        let hand = inputs.rows.iter().enumerate().map(|(i, &(kind, at))| {
+            format!(
+                "{{\"index\":{i},\"kind\":\"{kind:?}\",\"x\":{:.1},\"z\":{:.1},\
+                 \"radius\":{},\"partner\":null,\"batch\":0}}",
+                at.x,
+                at.y,
+                kind.radius()
+            )
+        });
+        let appended = rows.iter().enumerate().map(|(i, row)| {
+            let partner = row.partner.map_or("null".into(), |p| p.to_string());
+            format!(
+                "{{\"index\":{},\"kind\":\"{:?}\",\"x\":{:.1},\"z\":{:.1},\
+                 \"radius\":{},\"partner\":{partner},\"batch\":1}}",
+                usize::from(FIRST) + i,
+                row.kind,
+                row.at.x,
+                row.at.y,
+                row.kind.radius()
+            )
+        });
+        let all: Vec<_> = hand.chain(appended).collect();
+        let names = ["marked_road", "chapter_four", "quarry_ramp", "crater_ramp"];
+        let routes: Vec<_> = names
+            .iter()
+            .zip(&inputs.routes)
+            .map(|(name, route)| format!("\"{name}\":{}", points(route)))
+            .collect();
+        let sites: Vec<_> = zone_footprints()
+            .map(|(at, radius)| format!("[{:.1},{:.1},{:.1}]", at.x, at.y, radius))
+            .collect();
+        let (min, max) = zone_window();
+        format!(
+            "{{\"source\":\"{}\",\"window\":[{},{},{},{}],\"rows\":[{}],\
+             \"routes\":{{{}}},\"sites\":[{}]}}\n",
+            crate::dump::source(),
+            min.x,
+            min.y,
+            max.x,
+            max.y,
+            all.join(","),
+            routes.join(","),
+            sites.join(",")
+        )
     }
 }

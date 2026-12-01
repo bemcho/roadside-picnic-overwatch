@@ -50,9 +50,10 @@ the data it reads and calls the functions the game itself runs (`Terrain`,
 `turrets::posts`, the fleet's lanes, the carrier's paths), so a dump cannot
 disagree with what is on screen. Run them with
 `cargo test --release dump_ -- --ignored`. Offline bakes follow the same
-rule: the anomaly scatter's candidate lattice (`zone/bake.rs`, ignored test
-`bake_scatter`) reads the ground through `world::dump::Ground`, the very
-cell `dump_masks` writes, and alignments shared between a bake and a lab live
+rule: the anomaly scatter (`zone/bake.rs`, ignored test `bake_scatter`)
+reads the ground through `world::dump::Ground`, the very cell `dump_masks`
+writes, and writes its chosen rows as Rust (`zone/scatter/rows.rs`, included
+by `zone/scatter.rs`) for the game to read; it only appends to them. Alignments shared between a bake and a lab live
 once in the world (`world/pylons.rs`, dumped as `alignments.json`). The colliders are the exception:
 rocks, trees, site and building solids and the wall's posts stream in by tile
 near a `StreamAnchor`, so no function or frame holds them all, and
@@ -190,7 +191,7 @@ flowchart LR
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast` |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD, FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
-| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals, `Drift`; sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), `Discoveries`, placeholder collectibles, run counters |
+| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals, `Drift`; sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), `Discoveries`, placeholder collectibles, run counters |
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut-scene player (`cutscene.rs`: `Reel`, `Shot`, `Mark`, letterbox) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur, his orders (X, Z) and the trail line (`arthur.rs`, `arthur/look.rs`), the recorded `Trail` (`trail.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
@@ -1661,9 +1662,9 @@ permanent and save-keyed; a leg is a stage of `Walk`.
 
 | What | Where | Why |
 |---|---|---|
-| A hazard | a `Row` (`Row::new(kind, x, z)`, then `.sleeper()`, `.linked(i)`, `.reaching(r)` or `.sends(trigger, through)`; the builders are private to `chapter_four.rs`, so make one `pub(super)` for a table elsewhere) in a table appended to `placements()` after `crater_seal::SEAL`; never into `ROWS` or before it | an anomaly's index is the save's `found` key, so every row keeps its place (`old_indices_keep_their_rows`); a row added to `ROWS` would shift the seal's |
+| A hazard | a `Row` (`Row::new(kind, x, z)`, then `.sleeper()`, `.linked(i)`, `.reaching(r)` or `.sends(trigger, through)`; the builders are private to `chapter_four.rs`, so make one `pub(super)` for a table elsewhere) in a table appended to `placements()` after the scatter's batch (`scatter::SCATTER`, which follows `crater_seal::SEAL`); never into `ROWS` or before it | an anomaly's index is the save's `found` key, so every row keeps its place (`old_indices_keep_their_rows`, `the_hand_placed_rows_never_move`); a row added to `ROWS` would shift the seal's and the scatter's |
 | The two rules | the tests in `chapter_four.rs`: a close pair hides a third or is linked, `OPENINGS` (85% trapped), every hazard within 40 m of the route | a new hazard is held to the layout rules by tests, not by eye |
-| Still passable | `the_walk_is_passable` (`player/orders.rs`) puts a ring past each row's reach and routes the track | a hazard must leave the walk open on foot |
+| Still passable | `the_walk_is_passable` and `the_marked_road_is_passable` (`player/orders.rs`) put a ring past every anomaly's reach and route the track and the marked road | a hazard must leave the walk open on foot |
 | A leg | a variant of `Leg` (`legs.rs`: `GATES` for a route-metre gate, or a rule in `next_leg`; `hour`), its line in `CHAPTER_FOUR_OBJECTIVES` and `CHAPTER_FOUR_LINES` (indexed by `Leg as usize`), a scene in `shots::scene` | `enter_leg` acts once per leg on `LegBegan`; the HUD and the scenes read the same index |
 | A thing Arthur must not follow Red into | a sleeper (it wakes 2 s after the first body is out of it) or a sent shimmer | the trail makes him step where Red stepped; only a delay or a drift can differ |
 
