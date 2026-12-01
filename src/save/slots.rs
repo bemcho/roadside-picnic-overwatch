@@ -127,7 +127,7 @@ fn folder() -> io::Result<std::path::PathBuf> {
 
 /// The game's data folder: in `$XDG_DATA_HOME` (or `~/.local/share`) on
 /// Linux, `%APPDATA%` on Windows and `~/Library/Application Support` on macOS.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 fn data_folder() -> io::Result<std::path::PathBuf> {
     use std::path::PathBuf;
 
@@ -143,6 +143,13 @@ fn data_folder() -> io::Result<std::path::PathBuf> {
     };
     data.map(|dir| dir.join("roadside-picnic"))
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no data folder"))
+}
+
+/// Tests never read or write the player's saves: a folder of their own,
+/// which none of them writes through the public calls.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+fn data_folder() -> io::Result<std::path::PathBuf> {
+    Ok(std::env::temp_dir().join(format!("rp-test-data-{}", std::process::id())))
 }
 
 // The web build keeps no saves.
@@ -246,6 +253,12 @@ mod tests {
         std::fs::write(&dir, "a file, not a folder").expect("written");
         assert!(write_in(&dir, Slot::Autosave, &sample()).is_err());
         let _ = std::fs::remove_file(&dir);
+    }
+
+    #[test]
+    fn tests_keep_out_of_the_players_saves() {
+        let folder = folder().expect("a folder");
+        assert!(folder.starts_with(std::env::temp_dir()), "{folder:?}");
     }
 
     #[test]
