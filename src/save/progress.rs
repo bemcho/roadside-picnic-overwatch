@@ -7,6 +7,7 @@ use bevy::prelude::*;
 
 #[cfg(test)]
 use crate::world::Explored;
+use crate::zone::collect::{Claimed, Hoard};
 use crate::zone::remains::{RemainsKind, RemainsRecord, Victim};
 use crate::zone::{
     Condition, Fleet, HullKind, RemainsLog, WreckLog, WreckRecord, kind_from_word, kind_word,
@@ -18,6 +19,9 @@ const HEADER: &str = "roadside-picnic progress 2";
 const HEADER_V1: &str = "roadside-picnic progress 1";
 /// The key of a victim-remains line, one per group, written after `found`.
 const REMAINS: &str = "remains";
+/// The key of a collectibles line, `claimed <hoard> <id>...`, one per hoard,
+/// written after the remains.
+const CLAIMED: &str = "claimed";
 /// The key of a vehicle wreck's line, one per wreck, written after the remains.
 const WRECK: &str = "wreck";
 /// The key of a damaged vehicle's line, one per hull not intact, written
@@ -50,6 +54,9 @@ pub(crate) struct Progress {
     /// The victim groups the Zone keeps (`remains` lines); none in a save
     /// from before them.
     pub remains: RemainsLog,
+    /// The collectibles taken (`claimed` lines); none in a save from before
+    /// them.
+    pub claimed: Claimed,
     /// The vehicle wrecks the Zone keeps (`wreck` lines).
     pub wrecks: WreckLog,
     /// The stalker's vehicles' damage (`damage` lines, one per hull not
@@ -77,6 +84,10 @@ impl Progress {
             format!("found {}\n", indices.join(" "))
         };
         let remains: String = self.remains.records().iter().map(remains_line).collect();
+        let claimed: String = Hoard::ALL
+            .into_iter()
+            .filter_map(|hoard| claimed_line(&self.claimed, hoard))
+            .collect();
         let wrecks: String = self.wrecks.records().iter().map(wreck_line).collect();
         let damage = damage_lines(&self.fleet);
         let chapter = if self.chapter_one {
@@ -96,21 +107,22 @@ impl Progress {
             format!("finished {}\n", chapters.join(" "))
         };
         format!(
-            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{wrecks}{damage}{chapter}{chapter_four}{finished}surveyed {surveyed}\n",
+            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{claimed}{wrecks}{damage}{chapter}{chapter_four}{finished}surveyed {surveyed}\n",
             self.saved_at, self.hours, self.car_yaw
         )
     }
 
     pub fn from_text(text: &str) -> Option<Self> {
-        // Remains lines are read wherever they stand, and a damaged one is
-        // dropped alone: losing a group of remains must not lose the save.
+        // Remains, claimed, wreck and damage lines are read wherever they
+        // stand, and a damaged one is dropped alone: losing a group of
+        // remains, a claim, a wreck or the damage must not lose the save.
         fn key<'a>(line: &&'a str) -> &'a str {
             line.split(' ').next().unwrap_or_default()
         }
         let (remains, lines): (Vec<&str>, Vec<&str>) =
             text.lines().partition(|line| key(line) == REMAINS);
-        // Wreck and damage lines likewise: losing one costs the wreck or
-        // the damage, never the save.
+        let (claimed, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == CLAIMED);
         let (wrecks, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == WRECK);
         let (damage, lines): (Vec<&str>, Vec<&str>) =
@@ -194,10 +206,31 @@ impl Progress {
             saved_at,
             surveyed,
             remains: read_remains(&remains),
+            claimed: claimed
+                .iter()
+                .filter_map(|line| claims(line))
+                .flatten()
+                .collect(),
             wrecks: read_wrecks(&wrecks),
             fleet: read_damage(&damage),
         })
     }
+}
+
+/// `claimed <hoard> <id>...`, or nothing when none of `hoard` is taken.
+fn claimed_line(claimed: &Claimed, hoard: Hoard) -> Option<String> {
+    let ids: Vec<String> = claimed.ids(hoard).map(|id| id.to_string()).collect();
+    (!ids.is_empty()).then(|| format!("{CLAIMED} {} {}\n", hoard.word(), ids.join(" ")))
+}
+
+/// The claims on one `claimed` line; none when any part of it is damaged.
+fn claims(line: &str) -> Option<Vec<(Hoard, u16)>> {
+    let mut words = line.split_whitespace().skip(1);
+    let hoard = Hoard::from_word(words.next()?)?;
+    let ids: Vec<(Hoard, u16)> = words
+        .map(|id| id.parse().ok().map(|id| (hoard, id)))
+        .collect::<Option<_>>()?;
+    (!ids.is_empty()).then_some(ids)
 }
 
 /// `remains <id> <kind> <anomaly> <of> <x> <z> <yaw> [shape...]`.
@@ -417,6 +450,9 @@ pub(crate) fn sample() -> Progress {
         saved_at: 1_764_500_000,
         surveyed: Explored::default().cells().map(|_| false).collect(),
         remains: sample_remains(),
+        claimed: [(Hoard::Artifact, 2), (Hoard::Artifact, 17)]
+            .into_iter()
+            .collect(),
         wrecks: sample_wrecks(),
         fleet: sample_fleet(),
     }
@@ -540,6 +576,7 @@ mod tests {
     #[test]
     fn remains_are_written_after_the_found_anomalies_oldest_first() {
         let saved = Progress {
+            claimed: Claimed::default(),
             wrecks: WreckLog::default(),
             fleet: Fleet::default(),
             ..progress()
@@ -588,6 +625,45 @@ mod tests {
     }
 
     #[test]
+    // One line per hoard, after the remains; read wherever it stands.
+    fn the_claimed_artifacts_are_written_after_the_remains() {
+        let saved = progress();
+        let text = saved.to_text();
+        assert!(
+            text.contains("0.5 2 1\nclaimed artifact 2 17\nwreck 2 car bald "),
+            "{text}"
+        );
+        assert_eq!(Progress::from_text(&text), Some(saved.clone()));
+        let moved = text
+            .replace("claimed artifact 2 17\n", "")
+            .replace("surveyed", "claimed artifact 2 17\nsurveyed");
+        assert_eq!(Progress::from_text(&moved), Some(saved));
+        let read = Progress::from_text(V2_WITHOUT_REMAINS).expect("a v2 save reads");
+        assert_eq!(
+            read.claimed,
+            Claimed::default(),
+            "an older save claims nothing"
+        );
+    }
+
+    #[test]
+    fn a_bad_claimed_line_is_dropped_and_the_save_still_reads() {
+        let good = progress().to_text();
+        for bad in [
+            "claimed",
+            "claimed artifact",
+            "claimed stash 4",
+            "claimed artifact 4 x",
+            "claimed artifact -4",
+            "claimed artifact 70000",
+        ] {
+            let text = good.replace("chapter1", &format!("{bad}\nchapter1"));
+            let read = Progress::from_text(&text).expect("the save still reads");
+            assert_eq!(read.claimed, progress().claimed, "{bad} dropped alone");
+        }
+    }
+
+    #[test]
     fn a_save_reads_its_youngest_remains_up_to_the_cap() {
         let mut text = progress().to_text();
         let lines: String = (100..130)
@@ -617,12 +693,12 @@ mod tests {
     }
 
     #[test]
-    fn wrecks_and_damage_are_written_after_the_remains() {
+    fn wrecks_and_damage_are_written_after_the_remains_and_claims() {
         let saved = progress();
         let text = saved.to_text();
         assert!(
             text.contains(
-                "-0.25 0.5 2 1\nwreck 2 car bald 7 12345 -80.5 40.25 0.75 -81 42\nwreck 5 galosh ghost 30 9 -80.5 40.25 0.75 -81 42\ndamage car running 4.5 1 0.75 77\ndamage galosh wrecked 0 0 0 0\nchapter1 done\n"
+                "-0.25 0.5 2 1\nclaimed artifact 2 17\nwreck 2 car bald 7 12345 -80.5 40.25 0.75 -81 42\nwreck 5 galosh ghost 30 9 -80.5 40.25 0.75 -81 42\ndamage car running 4.5 1 0.75 77\ndamage galosh wrecked 0 0 0 0\nchapter1 done\n"
             ),
             "{text}"
         );

@@ -24,6 +24,8 @@ use crate::save::ProgressSaved;
 use crate::states::{AppState, CutScene, InGamePhase};
 use crate::world::{ArtifactDisplay, Errand, RescueMenu, Sky, Weather, WorldClock};
 use crate::zone::ZoneRun;
+use crate::zone::artifacts::ARTIFACTS;
+use crate::zone::collect::{Collected, Hoard};
 
 const ARTIFACT_READ_RANGE: f32 = 3.2;
 
@@ -69,6 +71,14 @@ struct HudSaved {
 }
 
 const SAVED_NOTICE_SECONDS: f32 = 2.5;
+
+/// "Taken: <artifact>", shown for a moment after a pickup.
+#[derive(Component, Default)]
+struct HudTaken {
+    seconds_left: f32,
+}
+
+const TAKEN_NOTICE_SECONDS: f32 = 3.0;
 
 #[derive(Component)]
 struct ArtifactReadout;
@@ -118,6 +128,7 @@ impl Plugin for UiPlugin {
                 update_artifact_readout,
                 update_free_camera_banner,
                 show_saved_notice,
+                show_taken_notice,
                 tooltip::update_tooltip,
                 locator::update_locator,
             )
@@ -311,6 +322,28 @@ fn spawn_hud(mut commands: Commands) {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
                 bottom: Val::Px(64.0),
+                ..default()
+            },
+        ));
+
+        hud.spawn((
+            HudTaken::default(),
+            Text::default(),
+            Visibility::Hidden,
+            TextFont {
+                font_size: FontSize::Px(20.0),
+                ..default()
+            },
+            TextColor(Color::srgb(0.97, 0.9, 0.66)),
+            TextShadow {
+                offset: Vec2::splat(1.0),
+                ..default()
+            },
+            TextLayout::justify(Justify::Center),
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                bottom: Val::Px(90.0),
                 ..default()
             },
         ));
@@ -576,6 +609,32 @@ fn show_saved_notice(
     });
 }
 
+/// Names what the stalker just took, for a moment.
+fn show_taken_notice(
+    time: Res<Time>,
+    mut taken: MessageReader<Collected>,
+    notice: Single<(&mut HudTaken, &mut Text, &mut Visibility)>,
+) {
+    let (mut notice, mut line, mut visibility) = notice.into_inner();
+    for collected in taken.read() {
+        let title = match collected.hoard {
+            Hoard::Artifact => ARTIFACTS
+                .get(usize::from(collected.id))
+                .map(|row| text::ARTIFACT_COPY[row.kind.index()].title),
+        };
+        if let Some(title) = title {
+            line.0 = text::artifact_taken(title);
+            notice.seconds_left = TAKEN_NOTICE_SECONDS;
+        }
+    }
+    notice.seconds_left = (notice.seconds_left - time.delta_secs()).max(0.0);
+    visibility.set_if_neq(if notice.seconds_left > 0.0 {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    });
+}
+
 fn update_free_camera_banner(
     cameras: Query<&OrbitCamera>,
     mut banner: Single<&mut Visibility, With<HudFreeCamera>>,
@@ -724,6 +783,45 @@ mod tests {
     use bevy::time::TimeUpdateStrategy;
 
     use super::*;
+
+    #[test]
+    // Taking an artifact names it on the HUD for a moment.
+    fn a_taken_artifact_is_named_for_a_moment() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Collected>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                250,
+            )))
+            .add_systems(Startup, spawn_hud)
+            .add_systems(Update, show_taken_notice);
+        app.update();
+        let row = &crate::zone::artifacts::ARTIFACTS[0];
+        app.world_mut().write_message(Collected {
+            hoard: Hoard::Artifact,
+            id: 0,
+            at: Vec3::ZERO,
+        });
+        app.update();
+        let world = app.world_mut();
+        let (line, visibility) = world
+            .query_filtered::<(&Text, &Visibility), With<HudTaken>>()
+            .single(world)
+            .expect("one taken line in the HUD");
+        let title = text::ARTIFACT_COPY[row.kind.index()].title;
+        assert_eq!(line.0, text::artifact_taken(title));
+        assert_eq!(*visibility, Visibility::Inherited);
+        // Virtual time steps at most 0.25 s a frame: 16 frames are 4 s.
+        for _ in 0..16 {
+            app.update();
+        }
+        let world = app.world_mut();
+        let visibility = world
+            .query_filtered::<&Visibility, With<HudTaken>>()
+            .single(world)
+            .expect("one taken line in the HUD");
+        assert_eq!(*visibility, Visibility::Hidden, "gone after a few seconds");
+    }
 
     #[test]
     fn the_pause_menu_is_laid_out_as_ui() {

@@ -22,7 +22,8 @@ state machine, shared asset preloading, and seven project plugins:
   anomaly is doing for the senses (`Stir`) and where it hushes birds and
   insects or warns a Mutt in `senses.rs`, code-built tells, `AnomalyDischarged`), thrown nuts (G), the marked road's 27 poles, the Garage's
   spots, Chapter 4's hazards (`chapter_four.rs`, `crater_seal.rs`) and the
-  placeholder collectibles.
+  artifacts the anomalies breed (`artifacts.rs`, a baked table), taken on
+  foot through the reusable `Collectible` mechanism (`collect.rs`).
 - `StoryPlugin` (`src/story/`): Chapter 1, the run for the full empty: a
   `Chapter` resource moved through `Stage`s by a pure rule (`next_stage`), the
   galosh in the yard, Kirill and Tender, the full empty and canisters, the
@@ -193,7 +194,7 @@ flowchart LR
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast` |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD, FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
-| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals, `Drift`; sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, placeholder collectibles, run counters |
+| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals, `Drift`; sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, the artifacts (`artifacts.rs`, generated `artifacts/rows.rs`, baked offline by `artifact_bake.rs`; the 4K swap `stream_artifact_scan`) and collectibles (`collect.rs`: `Collectible`, `Claimed`, `Collected`, `collect_on_foot`, `hide_claimed`), run counters (`count_artifacts` sets the artifacts' from `Claimed`) |
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut-scene player (`cutscene.rs`: `Reel`, `Shot`, `Mark`, letterbox) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur, his orders (X, Z) and the trail line (`arthur.rs`, `arthur/look.rs`), the recorded `Trail` (`trail.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
@@ -263,7 +264,8 @@ is not preloaded, the splash can report ready before that asset is available.
   is bound for sampling, because the fog pass reads it.
 - `GameAudioPlugin` starts the Zone ambience.
 - `ZonePlugin` spawns the anomalies (dressed on the next frame by
-  `dress_anomalies`), the marked road's poles and the placeholder collectibles.
+  `dress_anomalies`), the artifacts (after the anomalies) and the marked
+  road's poles.
 - `StoryPlugin` spawns its `StoryRoot` (the galosh at its berth, the crew, the
   canisters and the full empty) and its HUD panel.
 - `UiPlugin` creates the HUD.
@@ -331,7 +333,8 @@ Update, only while InGamePhase::Running
   order rings (pulsing) and route line
   stalker animation, body pitch, coat swing
   anomaly checks (`wake_sleepers`, `send_shimmers`, then `trigger_anomalies`
-  judging every `Mortal` body: `Died` / HeartFailure, `AnomalyDischarged`), nuts, finds
+  judging every `Mortal` body: `Died` / HeartFailure, `AnomalyDischarged`), nuts, finds,
+  then `collect_on_foot` (the stalker on foot takes an artifact: `Collected`)
   Chapter 1, after the player chain: restart on Respawn -> advance_chapter ->
   enter_stage (course recorder, the clock's jump; StageBegan) ->
   cue_cutscene -> raise_evening (the Borscht set, on Done) -> hold_clock -> cross_shimmer -> walk_crew -> HUD (not
@@ -706,9 +709,9 @@ preloads its `artifacts/medium/` model. Six of them (`ARTIFACT_SCANS`) are
 asks `GpuScans` for the nearest such table's scan from 48 m, shows it over the
 preview once resident within 8 m, and restores the preview after the player
 leaves or the scan is evicted. The other eight models already carry their 4K
-maps. The golden sphere's metallic/roughness override is applied to its model. The collectible `Artifact` component
-in `src/zone/mod.rs` is a separate gameplay placeholder sphere used by the
-current Zone run loop.
+maps. The golden sphere's metallic/roughness override is applied to its model. The
+Zone's gameplay artifacts (`src/zone/artifacts.rs`) are separate: they reuse
+these medium models and scans (`ArtifactKind::{model, scan}`) at hand size.
 
 ## Golden Sphere
 
@@ -1371,8 +1374,14 @@ than stretching `sites.rs` into a universal object registry.
    the preview for the near-view artifact.
 6. Keep the model's grounded origin at the tabletop and let `ArtifactIdle`
    animate from a stable `rest` transform.
-7. If the artifact is meant to be collectible in the Zone, add gameplay state
-   and a `ZonePlugin` entity separately from the hangar exhibit.
+7. To let it lie in the Zone, add its `ArtifactKind` (same index as
+   `ARTIFACT_PREVIEWS`) with its tier, scan, size and tint in
+   `zone/artifacts.rs`, add it to the broods of the anomalies that make it, and
+   re-run `bake_artifacts` (append-only: existing rows are save IDs). Spawning,
+   the 4K swap, pickup, the HUD line and the save follow from the table.
+   Other loot reuses `zone/collect.rs`: a new `Hoard` (its save word), a
+   baked table whose rows are IDs, and `Collectible { hoard, id }` on what is
+   spawned.
 
 ## How to add a creature or mutant
 
@@ -1460,6 +1469,10 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
   went off on something — a body or the galosh it took (`trigger_anomalies`),
   a nut a bald slammed (`fly_nuts`), a bolt striking (`cycle_anomalies`, one per
   pole). A cobweb's touch writes none. For wildlife and sound to react to.
+- `Collected { hoard, id, at }` (`zone/collect.rs`): the stalker took a
+  collectible (`collect_on_foot`); the HUD's "Taken" line reads it.
+  `Claimed` (resource) is the saved set; `count_artifacts` and `hide_claimed`
+  follow its changes, so a load in place needs no message.
 - Ask where the anomalies reach through `zone::field`: `AnomalyField` (a
   `SystemParam`: `edge_distance`, `within`, `near`) over every anomaly, found
   or not, or the pure `footprint_offset` / `footprint_edge` that `effect`

@@ -19,6 +19,7 @@ use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::story::expedition::{Leg, MORNING, Walk, WalkScene, borscht_door};
 use crate::story::{Chapter, Finished};
 use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot, parked_car};
+use crate::zone::collect::Claimed;
 use crate::zone::{Discoveries, Fleet, RemainsLog, WreckLog};
 
 mod autosave;
@@ -201,6 +202,7 @@ type RestoredResources<'w> = (
     Option<ResMut<'w, Finished>>,
     Option<ResMut<'w, Walk>>,
     Option<ResMut<'w, RemainsLog>>,
+    Option<ResMut<'w, Claimed>>,
     (Option<ResMut<'w, WreckLog>>, Option<ResMut<'w, Fleet>>),
 );
 
@@ -210,7 +212,7 @@ type RestoredResources<'w> = (
 fn restore_progress(
     mut commands: Commands,
     (saved, terrain, time): (Res<SavedProgress>, Res<Terrain>, Res<Time>),
-    (explored, clock, discoveries, chapter, finished, walk, remains, (wrecks, fleet)): RestoredResources,
+    (explored, clock, discoveries, chapter, finished, walk, remains, claimed, (wrecks, fleet)): RestoredResources,
     mut stalkers: Stalker,
     mut cars: Car,
     mut carriers: Carriers,
@@ -258,6 +260,10 @@ fn restore_progress(
     }
     if let Some(mut remains) = remains {
         *remains = progress.remains.clone();
+    }
+    // `hide_claimed` shows again what was taken after this save.
+    if let Some(mut claimed) = claimed {
+        *claimed = progress.claimed.clone();
     }
     // The wrecks and the vehicles' damage come back together: the car the
     // save describes is the one `Vehicle`, a placeholder if it was wrecked.
@@ -377,6 +383,7 @@ pub(crate) fn new_game(terrain: &Terrain) -> Progress {
         saved_at: 0,
         surveyed: Explored::default().cells().collect(),
         remains: RemainsLog::default(),
+        claimed: Claimed::default(),
         wrecks: Default::default(),
         fleet: Default::default(),
     }
@@ -390,6 +397,7 @@ impl Progress {
             finished: newest.finished.clone(),
             surveyed: newest.surveyed.clone(),
             remains: newest.remains.clone(),
+            claimed: newest.claimed.clone(),
             wrecks: newest.wrecks.clone(),
             ..self
         }
@@ -423,6 +431,7 @@ type SavedResources<'w> = (
     Option<Res<'w, Finished>>,
     Option<Res<'w, Walk>>,
     Option<Res<'w, RemainsLog>>,
+    Option<Res<'w, Claimed>>,
     (Option<Res<'w, WreckLog>>, Option<Res<'w, Fleet>>),
 );
 
@@ -436,7 +445,7 @@ type SavedStates<'w> = (
 
 fn save_progress(
     (terrain, (phase, expedition, walk_scene)): (Res<Terrain>, SavedStates),
-    (explored, clock, discoveries, chapter, finished, walk, remains, (wrecks, fleet)): SavedResources,
+    (explored, clock, discoveries, chapter, finished, walk, remains, claimed, (wrecks, fleet)): SavedResources,
     stalkers: SavedStalker,
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
     seats: Query<(&Transform, &Seat, Has<Slung>), Without<Player>>,
@@ -501,6 +510,7 @@ fn save_progress(
         saved_at: now(),
         surveyed: explored.cells().collect(),
         remains: remains.map(|log| log.clone()).unwrap_or_default(),
+        claimed: claimed.map(|claimed| claimed.clone()).unwrap_or_default(),
         wrecks: wrecks.map(|log| log.clone()).unwrap_or_default(),
         fleet: fleet.map(|fleet| *fleet).unwrap_or_default(),
     };
@@ -528,6 +538,7 @@ fn save_progress(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zone::collect::Hoard;
 
     #[test]
     fn a_timer_save_in_a_cut_scene_keeps_the_danger_save_owed() {
@@ -585,6 +596,7 @@ mod tests {
         world.insert_resource(Discoveries::default());
         world.insert_resource(Chapter::default());
         world.insert_resource(RemainsLog::default());
+        world.insert_resource([(Hoard::Artifact, 40)].into_iter().collect::<Claimed>());
         world.init_resource::<Messages<SaveRestored>>();
         let stalker = world.spawn((Player::default(), Transform::default())).id();
         let car = world.spawn((Vehicle::default(), Transform::default())).id();
@@ -614,6 +626,7 @@ mod tests {
         let found: Vec<u16> = world.resource::<Discoveries>().0.iter().copied().collect();
         assert_eq!(found, saved.found);
         assert_eq!(*world.resource::<RemainsLog>(), saved.remains);
+        assert_eq!(*world.resource::<Claimed>(), saved.claimed);
         assert!(world.resource::<Chapter>().done());
         assert_eq!(world.resource::<Messages<SaveRestored>>().len(), 1);
     }
@@ -720,6 +733,7 @@ mod tests {
         assert_eq!(start.found, newest.found);
         assert_eq!(start.finished, newest.finished);
         assert_eq!(start.remains, newest.remains, "the Zone remembers");
+        assert_eq!(start.claimed, newest.claimed, "what was taken stays taken");
         assert!(!start.chapter_one);
         assert_eq!(start.carrier, None);
         assert_eq!(start.hours, 9.0);
@@ -733,6 +747,7 @@ mod tests {
         let fresh = new_game(&terrain);
         assert!(fresh.found.is_empty() && fresh.finished.is_empty() && !fresh.chapter_one);
         assert!(fresh.remains.records().is_empty());
+        assert_eq!(fresh.claimed, Claimed::default());
         // Only Harmont is known; the Zone's corner cell is not.
         assert!(
             fresh
@@ -798,6 +813,8 @@ mod tests {
         assert!(retried.surveyed[5] && retried.surveyed[8]);
         assert_eq!(retried.stalker, newest.stalker);
         assert_eq!(retried.hours, newest.hours);
+        // What the fatal walk took lies there again: the newest save's set.
+        assert_eq!(retried.claimed, newest.claimed);
     }
 
     #[test]

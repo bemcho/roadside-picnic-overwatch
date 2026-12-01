@@ -5,13 +5,18 @@
 //! Institute's marked road (`markers.rs`) leads to the Garage (`garage.rs`),
 //! where Chapter 1 goes. The rows past the hand-placed ones are the
 //! scatter's, baked offline (`scatter.rs`, `bake.rs`). What the Zone leaves
-//! of its victims is kept in the save (`remains.rs`). Artifacts are still
-//! placeholder geometry.
+//! of its victims is kept in the save (`remains.rs`). Artifacts lie at the
+//! anomalies that bred them (`artifacts.rs`), taken on foot as collectibles
+//! (`collect.rs`).
 
 mod anomalies;
 #[cfg(test)]
+mod artifact_bake;
+pub(crate) mod artifacts;
+#[cfg(test)]
 mod bake;
 pub(crate) mod chapter_four;
+pub(crate) mod collect;
 pub(crate) mod crater_seal;
 #[cfg(test)]
 mod dump;
@@ -45,7 +50,6 @@ pub(crate) use wreckage::{WreckLog, WreckRecord, kind_from_word, kind_word};
 use bevy::prelude::*;
 
 use crate::states::{AppState, InGamePhase};
-use crate::world::{Collider, Pillar, Terrain};
 
 pub struct ZonePlugin;
 
@@ -55,13 +59,6 @@ pub struct ZoneRun {
     pub artifacts_collected: u32,
     pub anomalies_triggered: u32,
 }
-
-/// A valuable artifact — the reason stalkers enter the Zone.
-#[derive(Component)]
-pub struct Artifact;
-
-/// Solid shape of the placeholder artifact sphere.
-const ARTIFACT_SHAPE: &[Pillar] = &[Pillar::centered(0.2, 0.4)];
 
 /// Root marker for everything spawned by this plugin's OnEnter.
 #[derive(Component)]
@@ -80,12 +77,15 @@ impl Plugin for ZonePlugin {
             .add_message::<ThrowNut>()
             .add_message::<NutLanded>()
             .add_message::<AnomalyDischarged>()
+            .init_resource::<collect::Claimed>()
+            .add_message::<collect::Collected>()
             .add_systems(
                 OnEnter(AppState::InGame),
                 (
                     spawn_zone_objects,
                     chapter_four::spawn_excavator,
                     anomalies::spawn_anomalies,
+                    artifacts::spawn_artifacts,
                     markers::spawn_markers,
                     nuts::prepare_nuts,
                 )
@@ -119,9 +119,20 @@ impl Plugin for ZonePlugin {
                     nuts::spread_slams,
                     anomalies::record_found,
                     tells::stake_found,
+                    collect::collect_on_foot,
                 )
                     .chain()
                     .run_if(in_state(InGamePhase::Running)),
+            )
+            .add_systems(
+                Update,
+                (
+                    // Also while paused: a save loaded in place sets `Claimed`.
+                    (collect::hide_claimed, artifacts::count_artifacts)
+                        .after(collect::collect_on_foot)
+                        .run_if(in_state(AppState::InGame)),
+                    artifacts::stream_artifact_scan.run_if(in_state(InGamePhase::Running)),
+                ),
             )
             .add_systems(
                 Update,
@@ -163,44 +174,8 @@ impl Plugin for ZonePlugin {
     }
 }
 
-fn spawn_zone_objects(
-    mut commands: Commands,
-    terrain: Res<Terrain>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let root = commands
-        .spawn((ZoneRoot, Transform::default(), Visibility::default()))
-        .id();
-
-    let artifact_material = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.2, 1.0, 0.6),
-        emissive: LinearRgba::rgb(2.0, 6.0, 2.0),
-        ..default()
-    });
-
-    // Keep the flats' artifacts on the verge of the junction, not in the driving lane.
-    for (x, z) in [
-        (4.0, 20.0),
-        (-7.0, 5.0),
-        (0.0, -15.0),
-        (-5.0, -4.0),
-        (19.0, -3.0),
-        (-75.0, -55.0), // bald hill
-        (78.0, 44.0),   // quarry floor
-    ] {
-        let y = terrain.height_at(x, z) + 0.35;
-        commands.entity(root).with_children(|zone| {
-            zone.spawn((
-                Artifact,
-                Name::new("artifact"),
-                Collider(ARTIFACT_SHAPE),
-                Mesh3d(meshes.add(Sphere::new(0.2))),
-                MeshMaterial3d(artifact_material.clone()),
-                Transform::from_xyz(x, y, z),
-            ));
-        });
-    }
+fn spawn_zone_objects(mut commands: Commands) {
+    commands.spawn((ZoneRoot, Transform::default(), Visibility::default()));
 }
 
 fn despawn_zone_objects(mut commands: Commands, roots: Query<Entity, With<ZoneRoot>>) {
@@ -212,6 +187,7 @@ fn despawn_zone_objects(mut commands: Commands, roots: Query<Entity, With<ZoneRo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::Terrain;
 
     #[test]
     // Entering the Zone lays every anomaly and the marked road under one

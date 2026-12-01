@@ -431,7 +431,7 @@ fn mesh_allocator_settings() -> MeshAllocatorSettings {
     }
 }
 
-fn detail_range(distance: f32, fade: f32) -> VisibilityRange {
+pub(crate) fn detail_range(distance: f32, fade: f32) -> VisibilityRange {
     let distance = distance + STRATEGY_REACH;
     VisibilityRange {
         end_margin: distance..distance + fade,
@@ -440,7 +440,7 @@ fn detail_range(distance: f32, fade: f32) -> VisibilityRange {
     }
 }
 
-fn range_scene_meshes(
+pub(crate) fn range_scene_meshes(
     ready: On<WorldInstanceReady>,
     roots: Query<&VisibilityRange>,
     children: Query<&Children>,
