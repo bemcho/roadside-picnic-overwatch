@@ -161,7 +161,7 @@ flowchart LR
 | States | `src/states.rs` | `AppState::Loading/InGame`, `InGamePhase::Running/Paused/Dead`, `CutScene::Off/Playing`, `Expedition::Off/UnderWay` |
 | Asset paths | `src/assets/` | Canonical paths, preload handles, shared GLB loader helpers |
 | Zone models | `src/assets/zone.rs` | The catalogue the remains, wrecks and ambient dressing spawn from: `ZoneProp::model()` (reused model, own `models/zone/` file, or a stand-in while one is awaited), `ZoneDecal` atlas cells, `zone::preload` |
-| Render tuning | `src/render/mod.rs`, `rigs.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility) |
+| Render tuning | `src/render/mod.rs`, `rigs.rs`, `gpu_time.rs`, `governor.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility); `RenderDiagnosticsPlugin`'s timestamps summed into `GpuFrameTime` (`read_gpu_frame_time`), and `GpuGovernorPlugin` stepping the sun's shadow level (`GpuQuality`, `LADDER`) with GPU time against the frame budget (`govern_gpu_quality -> size_shadow_maps`, Update; `fit_view_to_zoom` refits the cascades), pinned by `--gpu-tier`, budget set by `--target-fps` |
 | RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,upload,residency,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScans` budget, admission, prefill and eviction, paced upload (`UploadQueue`), render-world residency, live `VK_EXT_memory_budget` reading, `GpuTier` (modest, strong or exceptional from the card's size, or forced by `--gpu-tier`), the `ScanTraffic` message and the `--trace-frames` CSV (`FrameTracePlugin`) |
 | Player | `src/player/` | Stalker, camera, input, gravity, crawling, vehicle interaction, night lamps (`lamps.rs`: head lamp, galosh bow lamp) |
 | Vehicle | `src/player/vehicle.rs`, `vehicle/contact.rs` | Throttle/steer, traction, four-tire terrain fit, wheels, spotlight |
@@ -1237,6 +1237,12 @@ Important paths:
     effect between tiers. Read the tier through `Option<Res<GpuTier>>` and fall
     back to `TierLevel::default()`; build anything sized by it (the pool's
     grid, the probe's faces) at entering the Zone, after `settle_gpu_tier`.
+    What may change mid-run goes through the GPU governor instead
+    (`render/governor.rs`): a knob there must change without compiling a
+    pipeline or reallocating more than one texture (the shadow cascades and
+    map size do; filtering, MSAA or HDR would recompile every material), and
+    is judged by GPU time against the frame budget, never by utilization,
+    which vsync caps.
 
 ## Where new things go
 

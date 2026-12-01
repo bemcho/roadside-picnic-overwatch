@@ -83,10 +83,15 @@ stalker's world position (X, Y, Z in meters; Y is up).
   GPU** in `doc/world-reference.md`.
 - `cargo run --release -- --gpu-tier <modest|strong|exceptional>` forces the
   effects tier (normally decided from the card's size, and on 6 GB+ cards
-  whether it has hardware ray tracing). See **RAM and GPU**.
+  whether it has hardware ray tracing) and pins the sun's shadows at its
+  starting level; otherwise the GPU governor steps them with the GPU time
+  each frame takes. See **RAM and GPU**.
+- `cargo run --release -- --target-fps <N>` sets the frame rate the GPU
+  governor keeps the GPU's time within (normally the display's refresh, at
+  most 60): 30 on a weak card spends its GPU on quality at 30 FPS.
 - `cargo run --profile playtest -- --trace-frames <FILE>` writes one CSV row per
   in-game frame (time, camera height, scans admitted, evicted and landed on the
-  GPU) for hunting hitches; TraceLab reads it. See **RAM and GPU**.
+  GPU, GPU time, VRAM use, shadow level) for hunting hitches; TraceLab reads it. See **RAM and GPU**.
 - `cargo run --profile playtest -- --dump-colliders <FILE>` enters the Zone on
   its own, sweeps a stream anchor over the whole map, writes every posed
   collider pillar to a CSV and quits, leaving the save alone. See **Collision**.
@@ -129,7 +134,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Stalker model (rig, clips, death poses) | `player/animation.rs`, `player/animation/{dying,death_rig}.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
-| RAM and GPU (UHD scans from RAM, GPU scan budget, `--vram`, `GpuTier` and `--gpu-tier`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/{mod,rigs}.rs`, `frame_trace.rs` |
+| RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, the GPU governor and `--target-fps`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/{mod,rigs,gpu_time,governor}.rs`, `frame_trace.rs` |
 | Entering the Zone (curtain) | `ui/curtain.rs` |
 | Saves (slots, format, the remains lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
 | Death splash (gray-out, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |

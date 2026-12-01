@@ -121,12 +121,12 @@ messages.
 | 2 | `DefaultPlugins.set(RenderPlugin { memory_hints: MemoryHints::Manual { 32-128 MiB } })` (`main.rs:45-59`) | wgpu's default 256 MiB blocks left ~1.2 GB of a 6 GB card reserved but unused, and a dropped scan freed nothing while its block held anything else; `MemoryUsage` (8-64 MiB, host 4-32 MiB) made 5 of 8 runs crawl at ~620 ms a frame with the GPU idle (staging blocks allocated and freed by the paced uploads); 32-128 MiB ran 5 of 5 at speed, ~0.1 GB above it (comment at `main.rs:45-51`, measured on the RTX 2060) |
 | 3 | `insert_resource(LaunchOptions::from_env())` (`main.rs:51`) | Parsed once the log is up, so a bad `--vram` or `--gpu-tier` is reported |
 | 4 | `GpuScansPlugin` (`main.rs:53`) | After the options (its fallback budget reads `--vram`, its fallback `GpuTier` reads `--gpu-tier` too) and after `DefaultPlugins` (it needs the render sub-app) |
-| 4a | `render::RenderTuningPlugin` (`main.rs:55`) | After `DefaultPlugins`: its `finish` runs after `PbrPlugin`'s, which inserts the `GlobalClusterSettings` it switches to CPU clustering; its `build` adds `SeenRigs` and the unseen-rig systems (`render/rigs.rs`) |
+| 4a | `render::RenderTuningPlugin` (`main.rs:55`) | After `DefaultPlugins`: its `finish` runs after `PbrPlugin`'s, which inserts the `GlobalClusterSettings` it switches to CPU clustering; its `build` adds `SeenRigs` and the unseen-rig systems (`render/rigs.rs`), `RenderDiagnosticsPlugin` (needs the render sub-app) with `read_gpu_frame_time`, and `GpuGovernorPlugin` (its `start_gpu_quality` runs after `GpuScansPlugin`'s `settle_gpu_tier`) |
 | 5 | `init_state::<AppState>`, `add_sub_state::<SplashPhase>`, `add_sub_state::<InGamePhase>` (`main.rs:56-58`) | States before any plugin that uses `in_state` |
 | 6 | `PreloadedAssets` + `Startup: preload_game_assets` (`main.rs:59-60`) | The splash's readiness list |
 | 7 | the seven project plugins (`main.rs`) | Audio, World, Player, Zone, Story, Ui, Save |
 | 8 | `toggle_pause`, `quit_on_q` in `Update` while `InGame` (`main.rs:69-70`) | App-wide keys |
-| 9 | `RamSourcePlugin` and `FrameTracePlugin` (native only, `main.rs:73-74`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `FrameTracePlugin` does nothing without `--trace-frames`, and otherwise reads `GpuScansPlugin`'s `ScanTraffic` and runs after `admit_scans` in `Last` |
+| 9 | `RamSourcePlugin` and `FrameTracePlugin` (native only, `main.rs:73-74`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `FrameTracePlugin` does nothing without `--trace-frames`, and otherwise reads `GpuScansPlugin`'s `ScanTraffic` (and `GpuScans`' driver reading), `RenderTuningPlugin`'s `GpuFrameTime` and `GpuQuality`, and runs after `admit_scans` in `Last` |
 
 ```mermaid
 flowchart LR
@@ -389,9 +389,15 @@ stateDiagram-v2
    frees the GPU copy; `drop_scan` (`gpu_scans.rs:487`) books the bytes in
    `frees` once a live reading exists.
 7. **Prefill** (`prefill_scans`, `streaming.rs:190`, after `admit_scans`)
-   picks the first `Off`, non-failed file of `UhdFiles` that fits with
-   `PREFILL_HEADROOM_GB` 0.5 to spare, one at a time, and only while nothing
-   is loading or waiting (`next_prefill`, `gpu_scans.rs:411`).
+   picks an `Off`, non-failed scan that fits with `PREFILL_HEADROOM_GB` 0.5
+   to spare, one at a time, and only while nothing is loading or waiting
+   (`next_prefill`): first the one nearest the stream anchor among those its
+   caller reported within `PREFILL_LEAD` (500 m; `GpuScans::near`, which
+   `stream_full_sites` calls for every site not yet wanted), then the first of
+   `UhdFiles`. Why: the fill order starts at the hangar, so away from it the
+   spare room held scans the player was not heading for; nearest first makes
+   that room a cache of the next sites, at no risk, as a prefill never evicts
+   and leaves first.
 
 **Why each scheduling slot.** `track_vram_budget` and `note_resident_scans`
 run in `First`, so callers in `PreUpdate`/`Update` see this frame's residency;
@@ -522,10 +528,66 @@ a card with hardware ray tracing is Exceptional from `EXCEPTIONAL_RT_GB` 5.75 Gi
   - Away from the Sphere the three tiers draw the same frame: GPU 20-22 ms at
     the crater junction at full clocks, the CPU's main app 11-13 ms.
   - At the Sphere, on the real display: Strong 38 FPS, Exceptional 42.
-  - Measuring note: summing `RenderDiagnosticsPlugin` pass times is not valid
-    at the Sphere on Strong and Exceptional. The probe cameras run the same
-    passes under the same names, and the log keeps one view's value. Judge
-    those runs by real-display FPS.
+  - Measuring note: the log (`LogDiagnosticsPlugin`) keeps one view's value
+    per pass name, so summing its pass times is not valid at the Sphere on
+    Strong and Exceptional, where the probe cameras run the same passes.
+    `GpuFrameTime` (section 3.6a) sums every view's and is.
+
+### 3.6a The GPU governor
+
+The tier says where quality starts; the GPU's measured time moves it. Code:
+`render/gpu_time.rs` and `render/governor.rs` (`GpuGovernorPlugin`, added by
+`RenderTuningPlugin`).
+
+```mermaid
+flowchart LR
+    TS["RenderDiagnosticsPlugin<br/>pass timestamps"] --> STORE["DiagnosticsStore<br/>render/&lt;pass&gt;/elapsed_gpu"]
+    STORE -->|"read_gpu_frame_time<br/>(Update)"| GFT["GpuFrameTime<br/>ms, fresh"]
+    CPU["MainCpuTime<br/>First..Last"] --> BUD["frame_budget_ms"]
+    MON["Monitor refresh,<br/>PresentMode, --target-fps"] --> BUD
+    GFT --> GOV["govern_gpu_quality<br/>GpuQuality::observe"]
+    BUD --> GOV
+    GOV -->|"level changed"| MAP["size_shadow_maps<br/>DirectionalLightShadowMap"]
+    GOV -->|"level changed"| FIT["fit_view_to_zoom<br/>ShadowLevel::cascades_at"]
+```
+
+| Step | Code | What happens |
+|---|---|---|
+| Measure | `read_gpu_frame_time` (`gpu_time.rs`, Update) | The newest frame's top-level `elapsed_gpu` spans summed, every view's (the Sphere's probes store one value each under the same name at the same instant); `fresh` once per reported frame |
+| Budget | `frame_budget_ms` (`governor.rs`) | `--target-fps` if given; else the primary monitor's refresh interval under vsync, never shorter than 60 FPS's (60 FPS where unknown or without vsync), lengthened to the main app's CPU time up to twice it |
+| Judge | `GpuQuality::observe` via `govern_gpu_quality` (Update, `InGamePhase::Running`, not with `--gpu-tier`) | 1 s windows of GPU time and of the whole frame (`Time<Real>` delta) / budget; 5 under 0.85 with frames on time (within `FRAME_ON_TIME` 1.1) step up, 2 over 1.0 step down; the second after a step is dropped; a failed level is barred 60 s, doubling to 8 min |
+| Apply | `size_shadow_maps` (on `resource_changed::<GpuQuality>`), `fit_view_to_zoom` (`player/camera.rs`) | The map size; the cascades from `ShadowLevel::cascades_at(distance)` |
+| Start | `start_gpu_quality` (Startup, after `settle_gpu_tier`) | `start_level`: Balanced on Modest and Strong, High on Exceptional |
+
+**Why.**
+
+- **GPU time, not utilization.** Under vsync (the game sets no present mode:
+  `AutoVsync`) a frame that needs 20 ms waits for the next 16.7 ms refresh,
+  and utilization reads 60% on a GPU with no time to spare. The timestamps
+  say how long the GPU worked.
+- **Only top-level spans.** Nested spans sit inside their parent; counting
+  both would double them (`a_frame_sums_its_top_level_passes_gpu_time`).
+  Passes Bevy does not time (the game's own fog and cut passes) are left out,
+  one reason the up threshold is 85% and not 100%.
+- **The CPU's frame lends the GPU its time.** With pipelined rendering the
+  frame takes the longer of the CPU's and the GPU's; GPU work inside a
+  CPU-bound frame costs nothing. Capped at twice the target, so a loading
+  hitch never reads as headroom.
+- **Headroom needs frames on time.** Shadows are not only GPU work: each
+  cascade's casters are culled, extracted and queued on the render thread.
+  The budget already stretches to the main app's CPU time, so frames later
+  than it are held up by the render thread or presenting, which more shadows
+  would only load further. A window with GPU headroom but late frames holds
+  the level (`a_frame_late_for_another_reason_does_not_step_up`). Under the
+  playtest X server (frames paced at about 30 ms) this keeps the default
+  60 FPS budget at the starting level; `--target-fps 30` shows the climb.
+- **Knobs without pipelines.** The cascades are uniforms and the map a
+  texture in Bevy's per-frame cache, so a step costs one allocation; MSAA,
+  filtering or HDR would specialize and compile every material's pipeline.
+- **The tier stays.** The Sphere's effects spawn cameras and pipelines on
+  entering the Zone; switching tier mid-run is the hitch the governor avoids.
+- **Pinning for A/B.** `--gpu-tier` both forces the tier and stops the
+  governor, so a forced run draws exactly the tier's starting look.
 
 ### 3.7 Constants
 
@@ -539,12 +601,18 @@ a card with hardware ray tracing is Exceptional from `EXCEPTIONAL_RT_GB` 5.75 Gi
 | `MARGIN_GB` | 0.5 | `gpu_scans.rs:31` |
 | `DESKTOP_GB` / `GAME_VRAM_GB` | 0.6 / 2.4 | `gpu_scans.rs:33, 36` |
 | `GPU_BYTES_PER_FILE_BYTE` | 1.65 | `gpu_scans.rs:38` |
-| `PREFILL_HEADROOM_GB` | 0.5 | `gpu_scans.rs:47` |
+| `PREFILL_HEADROOM_GB` | 0.5 | `gpu_scans.rs:52` |
+| `PREFILL_LEAD` | 500 m | `gpu_scans.rs:61` |
 | `FREE_WAIT_SECONDS` | 30 | `gpu_scans.rs:53` |
 | `OOM_SQUEEZE_GB` | 0.5 | `gpu_scans.rs:56` |
 | `READ_EVERY` | 1 s | `vram.rs:12` |
 | `STRONG_GB` / `EXCEPTIONAL_GB` / `EXCEPTIONAL_RT_GB` | 4.75 / 15 / 5.75 GiB | `tier.rs:14-19` |
 | `MAX_RECOVERIES` / `TROUBLE_SECONDS` / `ECHO_SECONDS` | 3 / 60 / 2 | `recovery.rs:20-24` |
+| `UP_BELOW` / `DOWN_ABOVE` (share of the frame budget) | 0.85 / 1.0 | `render/governor.rs` |
+| `WINDOW_SECONDS` / `UP_WINDOWS` / `DOWN_WINDOWS` | 1 s / 5 / 2 | `render/governor.rs` |
+| `FRAME_ON_TIME` (share of the frame budget) | 1.1 | `render/governor.rs` |
+| `SETTLE_SECONDS` / `RETRY_SECONDS` / `RETRY_MAX_SECONDS` | 1 / 60 / 480 | `render/governor.rs` |
+| `DEFAULT_TARGET_FPS` | 60 | `render/governor.rs:87` |
 
 ### 3.8 Invariants
 

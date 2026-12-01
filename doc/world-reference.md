@@ -2300,8 +2300,14 @@ the stalker stands still.
   `scene()` returns the scan only once it is resident; a caller despawns its
   instance when the scan leaves, since the VRAM is freed only once nothing
   holds the scene. `GpuScans::plan` loads pinned scans first, then the
-  nearest wants, then prefills spare room in fill order while
-  `PREFILL_HEADROOM_GB` (0.5) stays free; behind the entry curtain, while the
+  nearest wants, then prefills spare room while
+  `PREFILL_HEADROOM_GB` (0.5) stays free: first the scans the stream anchor
+  is nearest to within `PREFILL_LEAD` (500 m; the sites report how far they
+  are, `GpuScans::near`), nearest first, then the rest in fill order. A
+  prefilled scan never makes another leave and, until it shows, is the first
+  to leave itself, so spare VRAM is a cache of the scans the player is
+  heading for (tests `scans_near_the_anchor_prefill_before_the_fill_order_nearest_first`,
+  `under_a_shrinking_budget_a_near_prefill_leaves_before_a_scan_that_showed`); behind the entry curtain, while the
   world's own uploads still land, every admission leaves that headroom.
   Scans load held back in the main world (`RenderAssetUsages::MAIN_WORLD`)
   and are measured in the frame their load finishes. Bevy's mesh allocator
@@ -2366,7 +2372,8 @@ the stalker stands still.
   *GPU tier* (`GpuTier`, `gpu_scans/tier.rs`): effects that scale with the GPU
   read one level, `Modest`, `Strong` or `Exceptional`, decided once at `Startup`
   (`settle_gpu_tier`, before the Zone spawns them) and fixed for the session.
-  It follows the card's size as the driver reports it (the largest device-local
+  It is the starting point for the *GPU governor* below, which moves the
+  shadows with the measured GPU time. It follows the card's size as the driver reports it (the largest device-local
   Vulkan heap, in the same reading as the budget), not the live budget, which
   falls whenever another program holds VRAM and would take a 6 GB card for a
   4 GB one. Under 4.75 GiB is Modest (4 GB cards), 4.75 GiB and up Strong (a
@@ -2396,12 +2403,15 @@ the stalker stands still.
   *Frame trace* (`src/frame_trace.rs`, native only): `--trace-frames <FILE>`
   writes one CSV row per in-game frame, flushed at once so a killed run keeps
   it, with no header:
-  `frame_index,elapsed_s,camera_height_y,admitted,evicted,landed`.
+  `frame_index,elapsed_s,camera_height_y,admitted,evicted,landed,gpu_ms,vram_mb,shadows`.
   `elapsed_s` is `Time<Real>`. The last three list scan paths (`;`-joined) from
   the `ScanTraffic` message: `admitted` started loading this frame, `evicted`
   left the GPU, `landed` showed up on it, so the time gap before a `landed`
   row is the frame that uploaded the scan's last parts (the upload is spread
-  over the frames since it was measured). TraceLab
+  over the frames since it was measured). `gpu_ms` is the GPU time of the
+  newest frame Bevy's timestamp queries reported (a few frames behind; empty
+  in frames where none arrived), `vram_mb` the game's VRAM use at the
+  driver's last reading, `shadows` the governor's level (0 Low to 4 Ultra). TraceLab
   (`~/Projects/Hobby/julia-projects`, `--frames`) reads the first five
   columns. On the RTX 2060 by the hangar a landing was a 115-200 ms gap at
   full clocks and 1.1-2.4 s while the driver held the GPU at P3/P5, before
@@ -2409,6 +2419,66 @@ the stalker stands still.
   `a_row_lists_each_kind_of_scan_traffic_in_its_column`,
   `a_quiet_frame_leaves_the_scan_columns_empty` (`frame_trace.rs`),
   `frames_trace_to_the_named_file` (`launch.rs`).
+  *GPU governor* (`src/render/{gpu_time,governor}.rs`): the card's size picks
+  where quality starts; the time the GPU actually spends per frame moves it.
+  `RenderDiagnosticsPlugin` stays on for its timestamp queries (pipeline
+  statistics are disabled in `main.rs`), and `read_gpu_frame_time` sums the
+  newest frame's top-level `render/<pass>/elapsed_gpu` spans, every view's
+  (`GpuFrameTime`). GPU utilization cannot judge headroom: under vsync a frame
+  that needs 20 ms of a 16.7 ms refresh waits for the next one and the GPU
+  idles 40% of the time. `govern_gpu_quality` (in game, `InGamePhase::Running`)
+  judges each 1 s window's mean GPU time against the frame budget: the
+  primary monitor's refresh interval, never shorter than 60 FPS's (a 144 Hz
+  panel is judged at 60) and 60 FPS where unknown or without vsync,
+  lengthened to the main app's own CPU time per frame (`MainCpuTime`, First
+  to Last) up to twice that interval, since GPU work inside a CPU-bound frame
+  costs no frame rate; `--target-fps <N>` replaces all of that (30 on a weak
+  card spends its GPU on quality at 30 FPS). Five windows in a row under 85%
+  step one level up, two over 100% one level down; between them the level
+  holds. Headroom counts only while the frames themselves come within 110%
+  of the budget: a frame late past the main app's own time is held up by the
+  render thread or presenting, and more cascades and reach add render-thread
+  work (shadow casters culled and queued per cascade), so the level holds. Samples in the second after a step are dropped (the new shadow maps
+  allocate then); a level stepped down from is barred 60 s, doubling to 8 min
+  each time it fails again (back to 60 s if it had held over 8 min). The
+  levels are the sun's shadows, `LADDER`: Low (2 cascades, 1024 px, 0.6 of
+  the zoom-fitted reach), Reduced (3, 2048, 0.8), Balanced (4, 2048, 1.0: the
+  look before the governor), High (4, 4096, 1.0) and Ultra (4, 4096, 1.5).
+  They change without compiling a pipeline: cascades are uniforms
+  (`fit_view_to_zoom` refits them on a step), the map size is a texture in
+  Bevy's per-frame cache (`size_shadow_maps`). Filtering, MSAA and HDR would
+  recompile every material and are not knobs; the tier's own effects (the
+  Golden Sphere's) are built on entering the Zone and stay as settled. Modest
+  and Strong start at Balanced, Exceptional at High (`start_level`);
+  `--gpu-tier` pins the level at the forced tier's start (the governor does
+  not run). The log says `GPU: shadows start at Balanced` and each step,
+  `GPU: shadows Balanced -> High (frame budget 16.7 ms)`. When the NVIDIA
+  driver holds low clocks (P3/P5) GPU times read 25-40% higher and the
+  governor steps down; "Prefer Maximum Performance" is the remedy. Tests:
+  `sustained_headroom_steps_up_one_level_at_a_time`,
+  `between_the_thresholds_the_level_holds`,
+  `sustained_overrun_steps_down_to_low_and_no_further`,
+  `a_frame_late_for_another_reason_does_not_step_up`,
+  `a_frame_a_little_late_still_has_headroom`,
+  `a_single_window_over_between_headroom_resets_the_count`,
+  `samples_right_after_a_step_are_dropped`,
+  `a_level_that_failed_is_barred_and_backs_off`,
+  `a_level_that_held_long_before_failing_is_barred_the_least`,
+  `the_budget_is_the_refresh_interval_but_never_past_60_fps`,
+  `a_target_frame_rate_replaces_the_display_and_the_cpu_frame`,
+  `a_cpu_bound_frame_lends_the_gpu_its_time_down_to_30_fps`,
+  `each_tier_starts_at_its_level`,
+  `balanced_shadows_are_the_games_look_before_the_governor`,
+  `the_level_sets_the_cascade_count_and_reach`, `a_forced_tier_pins_the_level`,
+  `the_shadows_start_at_the_tiers_level` (`governor.rs`), the four in
+  `gpu_time.rs` and `a_target_frame_rate_parses_and_a_bad_one_is_ignored`
+  (`launch.rs`). Measured on the T1200 proxy (RTX 2060, `--vram 4`,
+  `vram-hog --leave 4`, the junction walk in the playtest window, 2026-12-01):
+  GPU time at Low 10.4 ms, Balanced 10.5, Ultra 10.6 (median; the main
+  opaque pass dominates, so the shadows' range is small at this size); a
+  step costs no frame gap; with `--target-fps 30` the governor climbed
+  Balanced to Ultra in 12 s, +50 MB of VRAM; no out-of-memory error, no gap
+  over 41 ms against 54 ms on main.
   *Light clustering* (`src/render/mod.rs`): `RenderTuningPlugin` sets Bevy's
   `GlobalClusterSettings::gpu_clustering` to `None` in its `finish`, after
   `PbrPlugin`'s, so lamps are assigned to clusters on the CPU (0.2 ms a frame).
