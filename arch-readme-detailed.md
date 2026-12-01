@@ -1637,9 +1637,8 @@ path or a scale.
 ```mermaid
 flowchart LR
     P[ZoneProp] -->|model| M[ZoneModel near, far, scale, yaw, origin]
-    M -->|Derived / Blender| F[models/zone/medium + low]
+    M -->|Derived / Blender / Tripo| F[models/zone/medium + low]
     M -->|Reuse / Bend| R[an existing runtime model at its yard scale]
-    M -->|AwaitingTripo| S[a stand-in; awaited names the file]
     F --> L[zone::preload in preload_game_assets]
 ```
 
@@ -1649,17 +1648,19 @@ flowchart LR
   draws with the near material (`zone::far_mesh`), the same scheme as the
   plants' far tiers (6.3). Tests `made_models_*` read the GLBs and hold these,
   and the budgets, so a regenerated file cannot drift.
-- **Nothing waits on a model.** A prop whose file is not made (today only the
-  station wagon, which needs an approved Tripo generation) maps to an existing
-  stand-in; its path constant lives in `planned!` (`assets/mod.rs`), whose
-  `expect(dead_code)` turns into an error the day the file is wired, so the
-  constant moves out with it.
+- **Every prop has a model.** Each one has its own file or reuses a runtime
+  model; the last stand-in (the sedan for the station wagon) went when the
+  wagon's Tripo generation was made (`Origin::Tripo`), and with it the
+  awaiting machinery (`Origin::AwaitingTripo`, `ZoneProp::awaited`,
+  `planned!`). A later paid model joins as `Tripo` with its own file;
+  `Origin::has_own_file` decides what `zone::preload` loads.
 - **Made once, offline.** Cutting, slimming, baking and far tiers happen in
-  `tools/derive_zone_models.py` (with `cut_scan_piece.py`,
+  `tools/derive_zone_models.py` (steps `warehouse`, `rolling-stock`, `props`,
+  `tripo`; with `cut_scan_piece.py`,
   `build_zone_props.py`, `slim_dense_model.py`, `build_far_lod.py`,
   `compress_glb_textures.py` last); the game only loads the results
   (precalculate once).
-- **Preloaded, not streamed.** The made models are light (about 67 MB of VRAM
+- **Preloaded, not streamed.** The made models are light (about 74 MB of VRAM
   all told) and none is a landmark, so they preload with the game's assets
   rather than going through `GpuScans`.
 

@@ -501,22 +501,6 @@ pub const SMALL_ROCK: ZoneFiles = ZoneFiles {
     far: "models/rocks/low/rock-2m.glb",
 };
 
-/// Declares the files of Zone props not made yet: until a file lands only
-/// `zone::ZoneProp::awaited` names it (the prop shows a stand-in), so the
-/// constant moves out of here when the file is made.
-macro_rules! planned {
-    ($($(#[$doc:meta])* $name:ident = $file:literal;)*) => {
-        $(
-            $(#[$doc])*
-            #[cfg_attr(
-                not(test),
-                expect(dead_code, reason = "a planned file: only ZoneProp::awaited names it")
-            )]
-            pub const $name: ZoneFiles = zone_files!($file);
-        )*
-    };
-}
-
 // The warehouse, restored from its source (tools/derive_zone_models.py).
 pub const ZONE_WAREHOUSE: ZoneFiles = zone_files!("warehouse");
 // Rolling stock cut from the train scan (tools/derive_zone_models.py), in
@@ -555,10 +539,8 @@ pub const ZONE_SEARCHLIGHT: ZoneFiles = zone_files!("searchlight");
 pub const ZONE_ACOUSTIC_POLE: ZoneFiles = zone_files!("acoustic_pole");
 pub const ZONE_MOTION_POLE: ZoneFiles = zone_files!("motion_pole");
 
-planned! {
-    // Awaiting a paid Tripo generation (`zone::Origin::AwaitingTripo`).
-    ZONE_STATION_WAGON = "station_wagon";
-}
+// Tripo generations, framed in meters and slimmed (tools/derive_zone_models.py).
+pub const ZONE_STATION_WAGON: ZoneFiles = zone_files!("station_wagon");
 /// The Zone's flat decals, one 4 x 4 atlas painted by
 /// tools/paint_zone_decals.py; its cells are `zone::ZoneDecal`.
 #[cfg_attr(

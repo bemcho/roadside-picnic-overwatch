@@ -1714,11 +1714,9 @@ the stalker stands still.
   model the anomaly remains, the vehicle wrecks and the ambient dressing
   spawn (spec 07, `doc/Research-Ambient.txt`). `ZoneProp::model()` gives the
   model to spawn now as `ZoneModel { near, far, scale, yaw, origin }`
-  (meters per model unit; the yaw faces it +Z). A prop whose own file awaits
-  a paid Tripo generation the user has not approved (`Origin::AwaitingTripo`:
-  only the station wagon) shows an existing stand-in, so no stream waits on
-  a model; `ZoneProp::awaited()` names the file it will have, and its path
-  constant sits in `planned!` (`src/assets/mod.rs`) until the file lands. Files of its own live in
+  (meters per model unit; the yaw faces it +Z). Every prop has its own file
+  (`Origin::{Derived, Blender, Tripo}`, `Origin::has_own_file`) or reuses a
+  runtime model (`Reuse`, `Bend`). Files of its own live in
   `assets/models/zone/{medium,low}/`: one primitive and one material each,
   identity node, grounded at y = 0, centered on the footprint, length along
   +Z, so they load with `load_single_primitive` and instance; the far tier has
@@ -1727,7 +1725,8 @@ the stalker stands still.
   are preloaded by their owners. Budgets (tests `made_models_*`): small props
   near ≤ 3,000 triangles with one ≤ 1024 px texture, far ≤ 600; rolling
   stock, pylons, the watchtower and the lift near ≤ 12,000 (≤ 2048 px), far
-  ≤ 1,500; the warehouse near ≤ 60,000, far ≤ 6,000. No zone model is a
+  ≤ 1,500; the station wagon near ≤ 48,000 (≤ 2048 px), far ≤ 2,000; the
+  warehouse near ≤ 60,000, far ≤ 6,000. No zone model is a
   landmark, so none has a `uhd/` tier. The sources and uncompressed tiers
   are in the assets workspace's `models/zone/`.
   - Warehouse: the Tripo shed (open steel frame, gantry, crates) the game
@@ -1750,6 +1749,24 @@ the stalker stands still.
     ~5.6 MB on the GPU, loaded once); the four tiers' geometry is ~2 MB.
     The scan's wheelsets are not measured gauge-true: they sit under the
     1.435 m track of `railway.rs` by eye, not to the centimeter.
+  - Station wagon: a paid Tripo generation (2026-12-01, task 9e11c65f, Set
+    recipe: v3.1, extreme texture, detailed geometry; 1.93 M triangles, one
+    8K map, 64 MB), a VAZ-2102-like 1970s estate with faded paint, rust and
+    glassless windows. The source is the workspace's
+    `models/zone/uhd/station_wagon.glb` (the task's model as downloaded);
+    `python3 tools/derive_zone_models.py tripo` turns it lengthwise along +Z
+    (`cut_scan_piece.py --turn -90`, its bonnet faced +X) and scales it to
+    1.66 m across the mirrors, which puts it at the real car's
+    1.66 x 1.52 x 4.04 m (across, up, along), then slims it within a 0.5 %
+    error bound (2 cm) to 46,567 triangles with its map at 2048 px, and
+    collapses a 1,996-triangle far tier (`build_far_lod.py --weld`: the
+    slimmed scan imports as islands split at every seam, which collapsing
+    never crosses, so unwelded it stalls at 5.6k). The bound is set by
+    renders: 1 % (34k) rags the tyres and tears a door seam, 2 % (28k)
+    opens holes in the roof, so the budget follows the model rather than
+    the 12k of the rigs. GPU cost about 7 MB (2048 px BC7 with mips 5.6 MB,
+    geometry ~1.5 MB). The yard's sedan (`Sedan`, scale 6) is a third
+    longer than a real car; the wagon is true to size.
   - Blender props: `python3 tools/derive_zone_models.py props` runs
     `tools/build_zone_props.py` in headless Blender (about 20 s a prop,
     mostly the AO bake), then collapses the far tiers (the budget, or half a
@@ -1778,8 +1795,9 @@ the stalker stands still.
     watchtower's roof plinth at `zone::WATCHTOWER_LAMP_MOUNT` (0, 8.76, 0).
     GPU cost about 1.4 MB a prop (1024 px BC7 with mips; geometry under
     0.3 MB), ~39 MB for all 26 (36.4 MB textures, 2.3 MB geometry). With
-    the warehouse (~20 MB) and the rolling stock (~7.6 MB), the made zone
-    models hold ~67 MB of VRAM from the preload on.
+    the warehouse (~20 MB), the rolling stock (~7.6 MB) and the station
+    wagon (~7 MB), the made zone models hold ~74 MB of VRAM from the
+    preload on.
   - Decal atlas `textures/zone/decals.ktx2` (`ZONE_DECALS`): 2048 px, a 4 x 4
     grid of 512 px cells (`ZoneDecal::uv`, v down), 11 used, each shape on a
     transparent ground; painted by `python3 tools/paint_zone_decals.py
@@ -1794,7 +1812,7 @@ the stalker stands still.
     | Black candle figure, boots (one, pair, softened), gas mask (whole, cracked), torn rubber suit, ceramic container, lead canister, ampoules, burst bottles, papers and boards | `ZoneProp` of the same name (made in Blender) |
     | Human skeleton (lying, partial), dog skeleton, bird carcass, flattened bird | `HumanSkeleton`, `PartialSkeleton`, `DogSkeleton`, `BirdCarcass`, `FlattenedBird` (made in Blender) |
     | Crushed or rolled sedan, pressed helicopter, twisted quarry truck, wrecked crawler, galosh | `Sedan`, `Helicopter`, `QuarryTruck`, `Crawler`, `Galosh`: the runtime models at their yard scales, bent once by design 4 |
-    | Station wagon | `StationWagon`: awaits Tripo; the sedan stands in |
+    | Station wagon | `StationWagon` (made, a Tripo generation) |
     | Wrecked Institute drones | `Discdrone`, `Clawdrone` (the machines, reused) |
     | Boxcar, tanker, tank wagon, bogie wreck, flatbed | `Boxcar`, `Tanker`, `TankWagon`, `BogieWreck` (made, cut from the train scan), `Flatbed` (made in Blender); rails twisted by grinders bend `railway.rs`'s rail pieces |
     | Warehouse, hydraulic lift, belongings on tables | `Warehouse` (made), `HydraulicLift`, `TableClutter` (made in Blender) |
@@ -1803,8 +1821,8 @@ the stalker stands still.
     | Hollow-stump stash, stone cairns | `HollowStump` (the marsh kit's `swamp_76`), `CairnStone` (`rock-2m` at 0.3 m) |
     | Old nut trails | the nut mesh of `zone/nuts.rs`, laid in chains |
     | Vitreous trees; pale weeds; mud and oil bogs; dead groves; slime ditches | material variants of `tree_dead`/`tree_birch` and the weed species; `mud_bog`, `dead_forest`, `slime_ditch` as they are |
-    | Pine | none in the workspace (only cards and dead snags) and no procedural trees: awaits Tripo; `tree_dead` stands in |
-    | Feral dog; crows; living dead | `Mutt` stands in for a Tripo dog; `raven`; a townsfolk rig with a desiccated material |
+    | Pine | generated by Tripo (task 79e2c12a); its scan and middle tier wait in the workspace's `models/trees/{uhd,medium}/pine.glb` for the tree pipeline (crown cards, colliders, `canopy.rs`); `tree_dead` stands in until then |
+    | Feral dog; crows; living dead | a rigged Tripo dog with a walk clip waits in the workspace's `models/mutants/medium/feral_dog.glb` for a skinned creature path; `Mutt` stands in until then; `raven`; a townsfolk rig with a desiccated material |
     | Leaves in mid-air, insects | particles built in Rust |
 - **Chapter 1** (`src/story/`): the novel's first run, for the full empty.
   `Chapter` moves through `Stage`s on a pure rule (`next_stage`, tested):

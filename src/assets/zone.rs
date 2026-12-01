@@ -2,9 +2,8 @@
 //! wrecks and the ambient dressing spawn (spec 07 and `doc/Research-Ambient.txt`),
 //! mapped to the file that serves it now.
 //!
-//! A prop's `model()` is what to spawn: a reused runtime model, a file of
-//! its own under `models/zone/`, or, while that file is still awaited, a
-//! stand-in that already exists, so no stream waits on a model. Procedural
+//! A prop's `model()` is what to spawn: a reused runtime model or a file of
+//! its own under `models/zone/`. Procedural
 //! items (decals, nut trails, cables, cairns' layout, particles, material
 //! variants) have no file and are listed in `doc/world-reference.md`
 //! (**Zone models**); the decals share one atlas, `ZoneDecal`.
@@ -41,9 +40,17 @@ pub enum Origin {
     Derived,
     /// Its own file, built in headless Blender by `tools/build_zone_props.py`.
     Blender,
-    /// Wants a paid Tripo generation the user has not approved: `model()`
-    /// is a stand-in until it is (`ZoneProp::awaited` names the file).
-    AwaitingTripo,
+    /// Its own file, a Tripo generation framed in meters and slimmed by
+    /// `tools/derive_zone_models.py`.
+    Tripo,
+}
+
+impl Origin {
+    /// Whether the prop has a file of its own under `models/zone/`, which
+    /// the catalogue preloads (reused models are preloaded by their owners).
+    pub const fn has_own_file(self) -> bool {
+        matches!(self, Self::Derived | Self::Blender | Self::Tripo)
+    }
 }
 
 /// What to spawn for a prop.
@@ -132,10 +139,6 @@ const fn tiered(files: ZoneFiles, scale: f32, origin: Origin) -> ZoneModel {
     }
 }
 
-const fn stand_in(model: ZoneModel, origin: Origin) -> ZoneModel {
-    ZoneModel { origin, ..model }
-}
-
 impl ZoneProp {
     pub const ALL: [Self; 41] = [
         Self::CandleFigure,
@@ -206,7 +209,8 @@ impl ZoneProp {
             // The yard's scales (`world::base::YARD_VEHICLES`, `galosh.rs`,
             // `helicopters.rs`, `wildlife::Kind::model`).
             Self::Sedan => existing(VEHICLE_SEDAN, 6.0, 0.0, Bend),
-            Self::StationWagon => stand_in(existing(VEHICLE_SEDAN, 6.0, 0.0, Bend), AwaitingTripo),
+            // A Tripo generation, in meters.
+            Self::StationWagon => tiered(ZONE_STATION_WAGON, 1.0, Tripo),
             Self::QuarryTruck => existing(VEHICLE_QUARRY, 9.0, 0.0, Bend),
             Self::Crawler => existing(VEHICLE_CRAWLER, 8.0, 0.0, Bend),
             Self::Galosh => existing(GALOSH, 7.0, 0.0, Bend),
@@ -236,19 +240,6 @@ impl ZoneProp {
             Self::CairnStone => tiered(SMALL_ROCK, 0.3, Reuse),
         }
     }
-
-    /// The file this prop will have once it is made, while `model()` shows
-    /// a stand-in.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the remains and placement streams consume it")
-    )]
-    pub const fn awaited(self) -> Option<ZoneFiles> {
-        match self {
-            Self::StationWagon => Some(ZONE_STATION_WAGON),
-            _ => None,
-        }
-    }
 }
 
 /// Where the searchlight (`ZoneProp::Searchlight`) stands on the watchtower,
@@ -265,7 +256,7 @@ pub const WATCHTOWER_LAMP_MOUNT: Vec3 = Vec3::new(0.0, 8.76, 0.0);
 pub(crate) fn preload(server: &AssetServer) -> Vec<UntypedHandle> {
     let mut handles = Vec::new();
     for model in ZoneProp::ALL.map(ZoneProp::model) {
-        if !matches!(model.origin, Origin::Derived | Origin::Blender) {
+        if !model.origin.has_own_file() {
             continue;
         }
         let (mesh, material) = super::load_single_primitive(server, model.near);
@@ -431,12 +422,15 @@ mod tests {
             | ZoneProp::ToppledPylon
             | ZoneProp::Watchtower
             | ZoneProp::HydraulicLift => (12_000, 1_500, 2048),
+            // A car-sized Tripo scan, slimmed within an error bound: as dense
+            // as the yard's other close-up vehicles (galosh, street sweeper).
+            ZoneProp::StationWagon => (48_000, 2_000, 2048),
             _ => (3_000, 600, 1024),
         }
     }
 
     fn made(prop: ZoneProp) -> bool {
-        matches!(prop.model().origin, Origin::Derived | Origin::Blender)
+        prop.model().origin.has_own_file()
     }
 
     #[test]
@@ -458,18 +452,17 @@ mod tests {
         }
     }
 
+    /// The Tripo station wagon stands in meters as the 1970s estate it is
+    /// (a VAZ-2102 is 4.04 x 1.61 x 1.46 m), not at the yard sedan's 6 m.
     #[test]
-    fn awaited_props_show_a_stand_in_until_their_file_lands() {
-        for prop in ZoneProp::ALL {
-            let model = prop.model();
-            let waiting = model.origin == Origin::AwaitingTripo;
-            assert_eq!(waiting, prop.awaited().is_some(), "{prop:?}");
-            if let Some(files) = prop.awaited() {
-                assert!(files.near.starts_with("models/zone/medium/"), "{prop:?}");
-                assert!(files.far.starts_with("models/zone/low/"), "{prop:?}");
-                assert!(!model.near.starts_with("models/zone/"), "{prop:?}");
-            }
-        }
+    fn the_station_wagon_is_an_estate_car_in_meters() {
+        let model = ZoneProp::StationWagon.model();
+        assert_eq!(model.origin, Origin::Tripo);
+        let glb = read(model.near);
+        let size = (glb.max - glb.min) * model.scale;
+        assert!((1.6..=2.0).contains(&size.x), "{} m wide", size.x);
+        assert!((1.2..=1.8).contains(&size.y), "{} m tall", size.y);
+        assert!((4.0..=5.2).contains(&size.z), "{} m long", size.z);
     }
 
     #[test]

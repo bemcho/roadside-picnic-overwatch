@@ -2,7 +2,7 @@
 """Derive the Zone's models: from scans that already exist (spec 07: reuse before building),
 or built in Blender where nothing fits.
 
-    python3 tools/derive_zone_models.py warehouse rolling-stock props
+    python3 tools/derive_zone_models.py warehouse rolling-stock props tripo
 
 `warehouse` restores the abandoned shed the game once loaded (its collider,
 src/world/pillars/warehouse.rs, was generated from this very file): the assets
@@ -18,6 +18,11 @@ they install with one external KTX2 beside them.
 
 `props` builds the small props and the rigs in Blender (tools/build_zone_props.py,
 in meters, one baked 1024 px map each) and collapses their far tiers.
+
+`tripo` frames the Tripo generations kept as the workspace's models/zone/uhd/<name>.glb
+(the task's model.glb as downloaded): turned lengthwise along +Z and scaled to their real
+width (tools/cut_scan_piece.py, a box around the whole model), slimmed within an error bound
+with their map at 2048 px (tools/slim_dense_model.py), and a far tier collapsed.
 
 Sources come from the assets workspace (~/Projects/agentic/archive/RoadSide-Picnic,
 or $ROADSIDE_WORKSPACE). The uncompressed tiers land in the workspace's
@@ -35,6 +40,7 @@ import os
 import shutil
 import struct
 import subprocess
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -130,9 +136,10 @@ def clamp_to_ground(path):
     glb.save()
 
 
-def far_lod(near, far, triangles):
+def far_lod(near, far, triangles, weld=False):
     run([blender(), "-b", "--factory-startup", "--python-exit-code", "1",
-         "-P", TOOLS / "build_far_lod.py", "--", near, far, "--triangles", triangles])
+         "-P", TOOLS / "build_far_lod.py", "--", near, far, "--triangles", triangles,
+         *(["--weld"] if weld else [])])
     clamp_to_ground(far)
 
 
@@ -243,7 +250,36 @@ def far_triangles(name, near):
     return min(PROPS[name], max(48, triangles(near) // 2))
 
 
-STEPS = {"warehouse": warehouse, "rolling-stock": rolling_stock, "props": props}
+# Tripo generations (the uhd source's task in the workspace's models/tripo-out/): the turn in
+# degrees that puts the length along +Z, the width in meters, the near triangle budget, the
+# simplification error bound (relative to the extent) and the far tier's triangles.
+TRIPO_MODELS = {
+    # Task 9e11c65f, a VAZ-2102-like estate with its bonnet toward +X. 1.66 m across the
+    # mirrors puts it at the real car's 4.05 m length and 1.5 m height.
+    # An error bound of 0.5% (2 cm) keeps it whole at 46k triangles; 1% rags the tyres and
+    # tears a door seam, 2% opens holes in the roof (renders, 2026-12-01).
+    "station_wagon": (-90, 1.66, 48000, 0.005, 2000),
+}
+WHOLE = "-10,-10,-10,10,10,10"
+
+
+def tripo():
+    for name, (turn, width, budget, error, far) in TRIPO_MODELS.items():
+        source = WORKSPACE / "models/zone/uhd" / f"{name}.glb"
+        near = WORKSPACE / "models/zone/medium" / f"{name}.glb"
+        with tempfile.TemporaryDirectory() as scratch:
+            framed = Path(scratch) / f"{name}.glb"
+            run([blender(), "-b", "--factory-startup", "--python-exit-code", "1",
+                 "-P", TOOLS / "cut_scan_piece.py", "--", source, framed, f"--box={WHOLE}",
+                 "--width", width, "--turn", turn])
+            ratio = min(1.0, budget / triangles(framed))
+            run(["python3", TOOLS / "slim_dense_model.py", framed, near,
+                 "--ratio", f"{0.97 * ratio:.5f}", "--error", error, "--max-texture", "2048"])
+        far_lod(near, WORKSPACE / "models/zone/low" / f"{name}.glb", far, weld=True)
+    install(*TRIPO_MODELS)
+
+
+STEPS = {"warehouse": warehouse, "rolling-stock": rolling_stock, "props": props, "tripo": tripo}
 
 
 def main():
