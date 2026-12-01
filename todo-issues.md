@@ -13,6 +13,8 @@ suggested fix.
 
 Moved here on 2026-12-01 when `doc/to-do.txt` was dropped for `todo-new.md`;
 the wording is the user's, with a note where the code already says more.
+`todo-new.md` wins: when an item added there covers one of these, delete this
+one in the same commit (carry over any note it has that the new item lacks).
 
 ## Extract dioramas into separate building models
 

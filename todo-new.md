@@ -5,6 +5,8 @@ Game features and bugs, by priority: work them top down. Tooling defects
 `todo-issues.md`, not here. Agents read this before starting game work, delete
 an item in the same commit that finishes it, and report the open ones relevant
 to their task. Each item: what is wrong or wanted, where, and how to check it.
+When you add an item that covers one of the game items carried over at the end
+of `todo-issues.md`, delete that entry there in the same commit.
 
 ## High priority
 
