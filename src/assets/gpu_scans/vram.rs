@@ -52,6 +52,7 @@ pub fn track_vram_budget(
         }
         return;
     };
+    scans.note_usage(reading.usage);
     if !scans.apply_reading(reading, launch.vram_gb.map(gib), now) {
         return;
     }

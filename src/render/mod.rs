@@ -1,13 +1,19 @@
-//! Render tuning that keeps the CPU from holding the GPU back, and rigs out
-//! of sight from costing bone animation.
+//! Render tuning that keeps the CPU from holding the GPU back, rigs out of
+//! sight from costing bone animation, and the sun's shadows within the time
+//! the GPU has per frame (`governor`).
 
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::light::SimulationLightSystems;
 use bevy::light::cluster::GlobalClusterSettings;
 use bevy::prelude::*;
+use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 
+mod governor;
+mod gpu_time;
 mod rigs;
 
+pub(crate) use governor::{BALANCED, GpuGovernorPlugin, GpuQuality, LADDER};
+pub(crate) use gpu_time::{GpuFrameTime, read_gpu_frame_time};
 pub(crate) use rigs::{SeenRigs, freeze_unseen_rigs, note_seen_rigs};
 
 /// Tunes Bevy's renderer once its plugins are built.
@@ -15,6 +21,10 @@ pub struct RenderTuningPlugin;
 
 impl Plugin for RenderTuningPlugin {
     fn build(&self, app: &mut App) {
+        // GPU timestamps per render pass: the GPU time each frame takes.
+        app.add_plugins((RenderDiagnosticsPlugin, GpuGovernorPlugin))
+            .init_resource::<GpuFrameTime>()
+            .add_systems(Update, read_gpu_frame_time);
         // Once every view, the shadow cascades included, has marked what it sees.
         app.init_resource::<SeenRigs>().add_systems(
             PostUpdate,

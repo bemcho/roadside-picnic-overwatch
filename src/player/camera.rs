@@ -7,10 +7,11 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::audio::SpatialListener;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
-use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder};
+use bevy::light::CascadeShadowConfig;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
+use crate::render::{BALANCED, GpuQuality, LADDER};
 use crate::states::InGamePhase;
 use crate::world::{CAMERA_FAR, StreamAnchor, TERRAIN_HALF_SIZE, Terrain, ViewFocus};
 
@@ -294,32 +295,31 @@ pub(super) fn follow_player(
 }
 
 /// Keeps the far plane, the sun's shadow cascades and the focus's detail
-/// streaming in step with the zoom.
+/// streaming in step with the zoom, and the cascades with the GPU governor's
+/// shadow level.
 pub(super) fn fit_view_to_zoom(
     mut commands: Commands,
     mut cameras: Query<(&OrbitCamera, &mut Projection)>,
     ears: Query<Entity, With<Ears>>,
     mut suns: Query<&mut CascadeShadowConfig, With<DirectionalLight>>,
+    quality: Option<Res<GpuQuality>>,
     mut fitted: Local<f32>,
 ) {
     let Ok((orbit, mut projection)) = cameras.single_mut() else {
         return;
     };
     let distance = orbit.distance;
-    if (distance / *fitted - 1.0).abs() < 0.05 && !suns.is_empty() {
+    let requality = quality.as_ref().is_some_and(|quality| quality.is_changed());
+    if (distance / *fitted - 1.0).abs() < 0.05 && !suns.is_empty() && !requality {
         return;
     }
     *fitted = distance;
     if let Projection::Perspective(perspective) = &mut *projection {
         perspective.far = CAMERA_FAR.max(distance * 2.5 + 800.0);
     }
+    let shadows = quality.map_or(LADDER[BALANCED], |quality| quality.shadows());
     for mut cascades in &mut suns {
-        *cascades = CascadeShadowConfigBuilder {
-            maximum_distance: (distance * 2.5).clamp(150.0, 3_000.0),
-            first_cascade_far_bound: (distance * 0.5).max(10.0),
-            ..default()
-        }
-        .build();
+        *cascades = shadows.cascades_at(distance);
     }
     for ears in &ears {
         if distance < DETAIL_ZOOM {

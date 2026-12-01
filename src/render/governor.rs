@@ -1,0 +1,578 @@
+//! The GPU governor: steps the sun's shadow quality up while the GPU has time
+//! to spare in each frame and down when it overruns, judged by the GPU time
+//! the timestamp queries measure (`gpu_time`) against the frame budget.
+//!
+//! The knobs are the ones that change without compiling a pipeline: the
+//! shadow cascades (uniforms) and the shadow map's size (a texture in Bevy's
+//! per-frame texture cache). The card's size still decides the starting level
+//! (`GpuTier`), and `--gpu-tier` pins it there.
+
+use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap};
+use bevy::platform::time::Instant;
+use bevy::prelude::*;
+use bevy::window::{Monitor, PresentMode, PrimaryMonitor, PrimaryWindow};
+
+use crate::assets::gpu_scans::{GpuTier, TierLevel, settle_gpu_tier};
+use crate::launch::LaunchOptions;
+use crate::states::InGamePhase;
+
+use super::gpu_time::{GpuFrameTime, read_gpu_frame_time};
+
+/// One rung of the ladder: how the sun's shadows are drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShadowLevel {
+    pub name: &'static str,
+    pub cascades: usize,
+    /// Width and height of each cascade's map (a power of two).
+    pub map_size: usize,
+    /// Scales how far from the camera shadows are drawn.
+    pub reach: f32,
+}
+
+/// The ladder, cheapest first. `BALANCED` is the game's look before the
+/// governor (Bevy's four 2048 px cascades).
+pub const LADDER: [ShadowLevel; 5] = [
+    ShadowLevel {
+        name: "Low",
+        cascades: 2,
+        map_size: 1024,
+        reach: 0.6,
+    },
+    ShadowLevel {
+        name: "Reduced",
+        cascades: 3,
+        map_size: 2048,
+        reach: 0.8,
+    },
+    ShadowLevel {
+        name: "Balanced",
+        cascades: 4,
+        map_size: 2048,
+        reach: 1.0,
+    },
+    ShadowLevel {
+        name: "High",
+        cascades: 4,
+        map_size: 4096,
+        reach: 1.0,
+    },
+    ShadowLevel {
+        name: "Ultra",
+        cascades: 4,
+        map_size: 4096,
+        reach: 1.5,
+    },
+];
+pub const BALANCED: usize = 2;
+const TOP: usize = LADDER.len() - 1;
+
+/// GPU time, as a share of the frame budget, under which a window counts as
+/// headroom, and over which as an overrun. Between them the level holds.
+const UP_BELOW: f32 = 0.85;
+const DOWN_ABOVE: f32 = 1.0;
+/// Seconds of samples averaged into one judgement.
+const WINDOW_SECONDS: f32 = 1.0;
+/// Windows in a row it takes to step up (sustained headroom) or down.
+const UP_WINDOWS: u32 = 5;
+const DOWN_WINDOWS: u32 = 2;
+/// Seconds after a step whose samples are dropped: the new shadow maps are
+/// allocated then.
+const SETTLE_SECONDS: f32 = 1.0;
+/// Seconds a level stepped down from is barred, doubling each time it fails
+/// again up to the most; a level that held longer than the most before
+/// failing starts over from the least.
+const RETRY_SECONDS: f32 = 60.0;
+const RETRY_MAX_SECONDS: f32 = 480.0;
+/// The frame rate judged when the display's is unknown, higher, or not waited for.
+const DEFAULT_TARGET_FPS: f32 = 60.0;
+
+impl ShadowLevel {
+    /// The sun's cascades with the camera `distance` metres from its focus:
+    /// shadows out to 2.5 times that (150 m to 3 km), times the reach, the
+    /// first cascade ending at half of it.
+    pub fn cascades_at(&self, distance: f32) -> CascadeShadowConfig {
+        let maximum_distance = (distance * 2.5).clamp(150.0, 3_000.0) * self.reach;
+        // Bevy's default is 4 cascades, 1 where WebGL2 allows no more.
+        let most = CascadeShadowConfigBuilder::default().num_cascades;
+        CascadeShadowConfigBuilder {
+            num_cascades: self.cascades.min(most),
+            maximum_distance,
+            first_cascade_far_bound: (distance * 0.5).max(10.0),
+            ..default()
+        }
+        .build()
+    }
+}
+
+/// The level a tier starts at: today's look on Modest and Strong cards, one
+/// rung up on Exceptional ones.
+pub fn start_level(tier: TierLevel) -> usize {
+    match tier {
+        TierLevel::Modest | TierLevel::Strong => BALANCED,
+        TierLevel::Exceptional => BALANCED + 1,
+    }
+}
+
+/// Milliseconds the GPU may take per frame: `target_fps`'s interval when
+/// given; otherwise the display's refresh interval (`refresh_mhz`, waited for
+/// when `vsync`), never shorter than 60 FPS's, lengthened to the CPU's own
+/// frame (`cpu_ms`), as GPU work inside it costs no frame rate, but to twice
+/// the interval at most (30 FPS on a 60 Hz display), so a hitch is no headroom.
+pub fn frame_budget_ms(
+    refresh_mhz: Option<u32>,
+    vsync: bool,
+    target_fps: Option<f32>,
+    cpu_ms: f32,
+) -> f32 {
+    let fastest = 1000.0 / DEFAULT_TARGET_FPS;
+    if let Some(fps) = target_fps {
+        return 1000.0 / fps;
+    }
+    let target = refresh_mhz
+        .filter(|&mhz| vsync && mhz > 0)
+        .map_or(fastest, |mhz| (1_000_000.0 / mhz as f32).max(fastest));
+    target.max(cpu_ms.min(2.0 * target))
+}
+
+/// One window of samples: GPU time as a share of the budget.
+#[derive(Default, Debug)]
+struct Samples {
+    start: f32,
+    sum: f32,
+    count: u32,
+}
+
+/// The shadow level and the controller that moves it.
+#[derive(Resource, Debug)]
+pub struct GpuQuality {
+    level: usize,
+    window: Samples,
+    under: u32,
+    over: u32,
+    settle_until: f32,
+    /// When the current level was entered.
+    entered: f32,
+    /// Per level: barred until, and the next bar's length.
+    barred_until: [f32; LADDER.len()],
+    backoff: [f32; LADDER.len()],
+}
+
+impl Default for GpuQuality {
+    fn default() -> Self {
+        Self::starting_at(BALANCED)
+    }
+}
+
+impl GpuQuality {
+    pub fn starting_at(level: usize) -> Self {
+        Self {
+            level: level.min(TOP),
+            window: Samples::default(),
+            under: 0,
+            over: 0,
+            settle_until: 0.0,
+            entered: 0.0,
+            barred_until: [0.0; LADDER.len()],
+            backoff: [RETRY_SECONDS; LADDER.len()],
+        }
+    }
+
+    pub fn level(&self) -> usize {
+        self.level
+    }
+
+    pub fn shadows(&self) -> ShadowLevel {
+        LADDER[self.level]
+    }
+
+    /// Takes one frame's `gpu_ms` against `budget_ms` at `now` seconds, and
+    /// says whether the level changed.
+    pub fn observe(&mut self, now: f32, gpu_ms: f32, budget_ms: f32) -> bool {
+        if now < self.settle_until || budget_ms <= 0.0 {
+            return false;
+        }
+        if self.window.count == 0 {
+            self.window.start = now;
+        } else if now - self.window.start >= WINDOW_SECONDS {
+            let mean = self.window.sum / self.window.count as f32;
+            self.window = Samples {
+                start: now,
+                ..default()
+            };
+            if self.judge(now, mean) {
+                return true;
+            }
+        }
+        self.window.sum += gpu_ms / budget_ms;
+        self.window.count += 1;
+        false
+    }
+
+    /// Counts a closed window whose mean share of the budget was `mean`,
+    /// and steps when enough in a row say so.
+    fn judge(&mut self, now: f32, mean: f32) -> bool {
+        (self.under, self.over) = if mean < UP_BELOW {
+            (self.under + 1, 0)
+        } else if mean > DOWN_ABOVE {
+            (0, self.over + 1)
+        } else {
+            (0, 0)
+        };
+        if self.over >= DOWN_WINDOWS && self.level > 0 {
+            self.bar_level(now);
+            self.step_to(self.level - 1, now);
+            true
+        } else if self.under >= UP_WINDOWS
+            && self.level < TOP
+            && now >= self.barred_until[self.level + 1]
+        {
+            self.step_to(self.level + 1, now);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Bars the current level, which overran, from coming back for a while:
+    /// twice as long as last time, or the least if it held long before.
+    fn bar_level(&mut self, now: f32) {
+        let level = self.level;
+        let bar = if now - self.entered > RETRY_MAX_SECONDS {
+            RETRY_SECONDS
+        } else {
+            self.backoff[level]
+        };
+        self.barred_until[level] = now + bar;
+        self.backoff[level] = (bar * 2.0).min(RETRY_MAX_SECONDS);
+    }
+
+    fn step_to(&mut self, level: usize, now: f32) {
+        self.level = level;
+        self.under = 0;
+        self.over = 0;
+        self.window = Samples::default();
+        self.settle_until = now + SETTLE_SECONDS;
+        self.entered = now;
+    }
+}
+
+/// Steps the sun's shadows with the GPU's measured headroom, from the tier's
+/// starting level; `--gpu-tier` pins the level there.
+pub struct GpuGovernorPlugin;
+
+impl Plugin for GpuGovernorPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<GpuQuality>()
+            .init_resource::<MainCpuTime>()
+            .add_systems(Startup, start_gpu_quality.after(settle_gpu_tier))
+            .add_systems(First, note_main_frame_start)
+            .add_systems(Last, note_main_cpu_time)
+            .add_systems(
+                Update,
+                (
+                    govern_gpu_quality
+                        .after(read_gpu_frame_time)
+                        .run_if(in_state(InGamePhase::Running))
+                        .run_if(governor_unpinned),
+                    size_shadow_maps.run_if(resource_changed::<GpuQuality>),
+                )
+                    .chain(),
+            );
+    }
+}
+
+/// The main app's CPU time per frame (`First` to `Last`), smoothed: the
+/// frame the CPU takes whatever the GPU does.
+#[derive(Resource, Default, Debug)]
+pub struct MainCpuTime {
+    pub ms: f32,
+    started: Option<Instant>,
+}
+
+fn note_main_frame_start(mut cpu: ResMut<MainCpuTime>) {
+    cpu.started = Some(Instant::now());
+}
+
+fn note_main_cpu_time(mut cpu: ResMut<MainCpuTime>) {
+    if let Some(started) = cpu.started.take() {
+        let ms = started.elapsed().as_secs_f32() * 1000.0;
+        cpu.ms += (ms - cpu.ms) * 0.1;
+    }
+}
+
+/// Starts the shadows at the settled tier's level.
+fn start_gpu_quality(tier: Res<GpuTier>, mut quality: ResMut<GpuQuality>) {
+    *quality = GpuQuality::starting_at(start_level(tier.level()));
+    info!("GPU: shadows start at {}", quality.shadows().name);
+}
+
+/// `--gpu-tier` pins the level at the tier's start.
+fn governor_unpinned(launch: Option<Res<LaunchOptions>>) -> bool {
+    launch.is_none_or(|launch| launch.gpu_tier.is_none())
+}
+
+/// Feeds each frame's GPU time, once reported, to the governor against the
+/// frame budget, and logs a step.
+fn govern_gpu_quality(
+    gpu: Res<GpuFrameTime>,
+    cpu: Res<MainCpuTime>,
+    launch: Option<Res<LaunchOptions>>,
+    monitors: Query<&Monitor, With<PrimaryMonitor>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    time: Res<Time<Real>>,
+    mut quality: ResMut<GpuQuality>,
+) {
+    let (true, Some(gpu_ms)) = (gpu.fresh, gpu.ms) else {
+        return;
+    };
+    let refresh = monitors
+        .iter()
+        .next()
+        .and_then(|monitor| monitor.refresh_rate_millihertz);
+    let vsync = windows.single().is_ok_and(|window| {
+        matches!(
+            window.present_mode,
+            PresentMode::AutoVsync | PresentMode::Fifo | PresentMode::FifoRelaxed
+        )
+    });
+    let target = launch.and_then(|launch| launch.target_fps);
+    let budget = frame_budget_ms(refresh, vsync, target, cpu.ms);
+    let from = quality.shadows().name;
+    if quality
+        .bypass_change_detection()
+        .observe(time.elapsed_secs(), gpu_ms, budget)
+    {
+        quality.set_changed();
+        info!(
+            "GPU: shadows {from} -> {} (frame budget {budget:.1} ms)",
+            quality.shadows().name
+        );
+    }
+}
+
+/// Gives the sun's shadow maps the level's size. Bevy allocates them in its
+/// per-frame texture cache, so the new size takes one allocation.
+fn size_shadow_maps(quality: Res<GpuQuality>, map: Option<ResMut<DirectionalLightShadowMap>>) {
+    if let Some(mut map) = map {
+        map.size = quality.shadows().map_size;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    /// Feeds `seconds` of 60 FPS samples at `share` of a 16.7 ms budget from
+    /// `*now`, and returns the levels it stepped to.
+    fn run(quality: &mut GpuQuality, now: &mut f32, seconds: f32, share: f32) -> Vec<usize> {
+        let mut steps = Vec::new();
+        let end = *now + seconds;
+        while *now < end {
+            if quality.observe(*now, share * 16.7, 16.7) {
+                steps.push(quality.level());
+            }
+            *now += 1.0 / 60.0;
+        }
+        steps
+    }
+
+    #[test]
+    fn sustained_headroom_steps_up_one_level_at_a_time() {
+        let mut quality = GpuQuality::starting_at(BALANCED);
+        let mut now = 0.0;
+        assert!(
+            run(&mut quality, &mut now, 4.5, 0.5).is_empty(),
+            "five windows first"
+        );
+        assert_eq!(run(&mut quality, &mut now, 1.0, 0.5), [3]);
+        assert!(
+            run(&mut quality, &mut now, 5.3, 0.5).is_empty(),
+            "the settle second, then five windows again"
+        );
+        assert_eq!(run(&mut quality, &mut now, 1.0, 0.5), [4]);
+        assert!(
+            run(&mut quality, &mut now, 30.0, 0.5).is_empty(),
+            "the top holds"
+        );
+    }
+
+    #[test]
+    fn between_the_thresholds_the_level_holds() {
+        let mut quality = GpuQuality::starting_at(BALANCED);
+        let mut now = 0.0;
+        assert!(run(&mut quality, &mut now, 60.0, 0.92).is_empty());
+        assert_eq!(quality.level(), BALANCED);
+    }
+
+    #[test]
+    fn sustained_overrun_steps_down_to_low_and_no_further() {
+        let mut quality = GpuQuality::starting_at(BALANCED);
+        let mut now = 0.0;
+        assert!(
+            run(&mut quality, &mut now, 1.5, 1.3).is_empty(),
+            "one window is a blip"
+        );
+        assert_eq!(run(&mut quality, &mut now, 1.0, 1.3), [1]);
+        assert_eq!(run(&mut quality, &mut now, 3.5, 1.3), [0]);
+        assert!(run(&mut quality, &mut now, 30.0, 1.3).is_empty());
+    }
+
+    #[test]
+    fn a_single_window_over_between_headroom_resets_the_count() {
+        let mut quality = GpuQuality::starting_at(BALANCED);
+        let mut now = 0.0;
+        assert!(run(&mut quality, &mut now, 3.5, 0.5).is_empty());
+        assert!(run(&mut quality, &mut now, 1.0, 1.3).is_empty());
+        assert!(
+            run(&mut quality, &mut now, 4.0, 0.5).is_empty(),
+            "headroom counts from zero again"
+        );
+    }
+
+    #[test]
+    fn samples_right_after_a_step_are_dropped() {
+        let mut quality = GpuQuality::starting_at(BALANCED);
+        let mut now = 0.0;
+        assert_eq!(run(&mut quality, &mut now, 2.5, 1.3), [1]);
+        // The new maps' allocation spikes the first second; it must not count.
+        assert!(run(&mut quality, &mut now, 0.4, 5.0).is_empty());
+        assert!(run(&mut quality, &mut now, 1.5, 0.9).is_empty());
+        assert_eq!(quality.level(), 1);
+    }
+
+    #[test]
+    fn a_level_that_failed_is_barred_and_backs_off() {
+        let mut quality = GpuQuality::starting_at(BALANCED);
+        let mut now = 0.0;
+        // Up to High, which overruns: back to Balanced, High barred for 60 s.
+        assert_eq!(run(&mut quality, &mut now, 5.5, 0.5), [3]);
+        assert_eq!(run(&mut quality, &mut now, 3.0, 1.3), [2]);
+        let failed = now;
+        let seconds = failed + 59.0 - now;
+        assert!(run(&mut quality, &mut now, seconds, 0.5).is_empty());
+        assert_eq!(run(&mut quality, &mut now, 2.0, 0.5), [3]);
+        // Fails again: barred for 120 s now.
+        assert_eq!(run(&mut quality, &mut now, 3.0, 1.3), [2]);
+        let failed = now;
+        let seconds = failed + 118.0 - now;
+        assert!(run(&mut quality, &mut now, seconds, 0.5).is_empty());
+        assert_eq!(run(&mut quality, &mut now, 2.5, 0.5), [3]);
+    }
+
+    #[test]
+    fn a_level_that_held_long_before_failing_is_barred_the_least() {
+        let mut quality = GpuQuality::starting_at(BALANCED);
+        let mut now = 0.0;
+        assert_eq!(run(&mut quality, &mut now, 5.5, 0.5), [3]);
+        assert_eq!(run(&mut quality, &mut now, 3.0, 1.3), [2]);
+        assert_eq!(run(&mut quality, &mut now, 62.0, 0.5), [3]);
+        // Held for ten minutes: a later failure is a new situation.
+        assert!(run(&mut quality, &mut now, 600.0, 0.9).is_empty());
+        assert_eq!(run(&mut quality, &mut now, 3.0, 1.3), [2]);
+        let failed = now;
+        let seconds = failed + 62.0 - now;
+        assert_eq!(run(&mut quality, &mut now, seconds, 0.5), [3]);
+    }
+
+    #[test]
+    fn the_budget_is_the_refresh_interval_but_never_past_60_fps() {
+        let budget = |mhz, vsync| frame_budget_ms(mhz, vsync, None, 5.0);
+        assert!((budget(Some(60_000), true) - 16.667).abs() < 0.01);
+        assert!(
+            (budget(Some(144_000), true) - 16.667).abs() < 0.01,
+            "144 Hz: judged at 60"
+        );
+        assert!((budget(Some(50_000), true) - 20.0).abs() < 0.01);
+        assert!(
+            (budget(None, true) - 16.667).abs() < 0.01,
+            "unknown refresh"
+        );
+        assert!(
+            (budget(Some(30_000), false) - 16.667).abs() < 0.01,
+            "not waiting for vsync: 60 FPS"
+        );
+    }
+
+    #[test]
+    fn a_target_frame_rate_replaces_the_display_and_the_cpu_frame() {
+        assert!((frame_budget_ms(Some(60_000), true, Some(30.0), 5.0) - 33.333).abs() < 0.01);
+        assert!(
+            (frame_budget_ms(Some(60_000), true, Some(120.0), 15.0) - 8.333).abs() < 0.01,
+            "asked for, it is the budget whatever the CPU takes"
+        );
+    }
+
+    #[test]
+    fn a_cpu_bound_frame_lends_the_gpu_its_time_down_to_30_fps() {
+        let budget = |cpu_ms| frame_budget_ms(Some(60_000), true, None, cpu_ms);
+        assert!(
+            (budget(25.0) - 25.0).abs() < 0.01,
+            "the GPU may take what the CPU does"
+        );
+        assert!(
+            (budget(80.0) - 33.333).abs() < 0.01,
+            "a hitch is not headroom"
+        );
+    }
+
+    #[test]
+    fn each_tier_starts_at_its_level() {
+        assert_eq!(start_level(TierLevel::Modest), BALANCED);
+        assert_eq!(start_level(TierLevel::Strong), BALANCED);
+        assert_eq!(start_level(TierLevel::Exceptional), BALANCED + 1);
+    }
+
+    #[test]
+    fn balanced_shadows_are_the_games_look_before_the_governor() {
+        let fitted = LADDER[BALANCED].cascades_at(40.0);
+        let before = CascadeShadowConfigBuilder {
+            maximum_distance: 150.0,
+            first_cascade_far_bound: 20.0,
+            ..default()
+        }
+        .build();
+        assert_eq!(fitted.bounds, before.bounds);
+        assert_eq!(
+            LADDER[BALANCED].map_size,
+            DirectionalLightShadowMap::default().size
+        );
+    }
+
+    #[test]
+    fn the_level_sets_the_cascade_count_and_reach() {
+        let low = LADDER[0].cascades_at(400.0);
+        assert_eq!(low.bounds.len(), 2);
+        assert!(
+            (low.bounds[1] - 1000.0 * 0.6).abs() < 0.5,
+            "{:?}",
+            low.bounds
+        );
+        let ultra = LADDER[TOP].cascades_at(400.0);
+        assert_eq!(ultra.bounds.len(), 4);
+        assert!((ultra.bounds[3] - 1500.0).abs() < 0.5, "{:?}", ultra.bounds);
+    }
+
+    #[test]
+    fn a_forced_tier_pins_the_level() {
+        let mut world = World::new();
+        assert!(world.run_system_once(governor_unpinned).expect("runs"));
+        world.insert_resource(LaunchOptions::default());
+        assert!(world.run_system_once(governor_unpinned).expect("runs"));
+        world.insert_resource(LaunchOptions {
+            gpu_tier: Some(TierLevel::Strong),
+            ..default()
+        });
+        assert!(!world.run_system_once(governor_unpinned).expect("runs"));
+    }
+
+    #[test]
+    fn the_shadows_start_at_the_tiers_level() {
+        let mut world = World::new();
+        world.insert_resource(GpuTier::fallback(6.0, Some(TierLevel::Exceptional)));
+        world.init_resource::<GpuQuality>();
+        world.run_system_once(start_gpu_quality).expect("runs");
+        assert_eq!(world.resource::<GpuQuality>().level(), BALANCED + 1);
+    }
+}
