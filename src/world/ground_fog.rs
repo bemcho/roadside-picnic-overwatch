@@ -5,8 +5,9 @@
 //! thinner fog whose top rises and falls between a man's height and a house's
 //! ([`render`] raymarches both over the fog [`field`]). The same pass marches
 //! three layers of cloud at different
-//! heights, whose cover follows the weather. Bevy's distance fog adds a cloud
-//! shelf over the far lowlands.
+//! heights, whose cover follows the weather, and a tall mist bank along the
+//! Zone's edges of the map, where the stalker's way ends. Bevy's distance fog
+//! adds a cloud shelf over the far lowlands.
 
 mod field;
 mod render;
@@ -19,6 +20,7 @@ use bevy::prelude::*;
 
 use crate::player::PlayerCamera;
 
+use super::cordon::{EDGE, PERIMETER_X};
 use super::indoors::Indoors;
 use super::terrain::{BASE, Terrain};
 use super::terrain_material::{TerrainMaterial, update_terrain_fog_settings};
@@ -70,6 +72,25 @@ const HALL_HALF_EXTENTS: Vec2 = Vec2::new(18.5, 20.5);
 const SKY_LUX: f32 = 18_000.0;
 /// Rate of the fog's slow internal churn.
 const CHURN: f32 = 0.05;
+/// Visibility inside the Zone mist where it is densest, at the map's edge (m).
+const MIST_VISIBILITY: f32 = 40.0;
+/// Highest the mist reaches above the ground, its wisps included (the
+/// shader's `MIST_TOP` plus their 12.5 m), with a margin.
+const MIST_RISE: f32 = 200.0;
+/// Camera distances over which the mist fades out with the far world, for a
+/// camera on the ground; a higher one sees it farther, `OVERVIEW_CLEARANCE`
+/// more per meter, as with the distance fog.
+const MIST_SHOWN: (f32, f32) = (1400.0, 2000.0);
+/// The radius the mist leaves clear around the view's focus (m).
+const MIST_CLEAR_AROUND: f32 = 45.0;
+/// The most the mist leaves clear from the camera toward the focus (m), so
+/// the overview, far above, still sees the bank.
+const MIST_CLEAR_REACH: f32 = 250.0;
+/// The mist's band: how far inside the map's edge it starts and how far past
+/// the Perimeter its north and south banks reach (the shader's `MIST_BAND`
+/// and `MIST_PERIMETER_FADE`, each plus `MIST_RAGGED`). Past the edge it
+/// stands on the fog field's ground, sampled out to the field's end.
+const MIST_REACH: (f32, f32) = (720.0, 550.0);
 /// Cloud cover aloft from a clear day (a few fair-weather puffs) to a rainy one.
 const CLOUD_COVER: (f32, f32) = (0.3, 0.6);
 
@@ -112,6 +133,31 @@ pub(super) fn clear_ground_fog(fog: &mut GroundFog) {
     fog.harmont.z = 0.0;
     fog.harmont.w = 0.0;
     fog.clouds = Vec4::ZERO;
+    fog.mist = Vec4::ZERO;
+}
+
+/// The Zone mist's uniform: the height none of it rises above (the highest
+/// ground in its band plus `MIST_RISE`), its densest extinction, the map's
+/// edge and the Perimeter. The terrain is fixed, so this is measured once.
+fn zone_mist(terrain: &Terrain) -> Vec4 {
+    let (inside, fade) = MIST_REACH;
+    let (lo, hi) = (-field::EXTENT / 2.0, field::EXTENT / 2.0);
+    let along =
+        |from: f32, to: f32| (0..=((to - from) / 64.0) as i32).map(move |i| from + i as f32 * 64.0);
+    let west = along(lo, -EDGE + inside).flat_map(|x| along(lo, hi).map(move |z| Vec2::new(x, z)));
+    let ends = along(lo, PERIMETER_X + fade).flat_map(|x| {
+        along(EDGE - inside, hi).flat_map(move |z| [Vec2::new(x, z), Vec2::new(x, -z)])
+    });
+    let highest = west
+        .chain(ends)
+        .map(|at| terrain.height_at(at.x, at.y))
+        .fold(f32::MIN, f32::max);
+    Vec4::new(
+        highest + MIST_RISE,
+        3.912 / MIST_VISIBILITY,
+        EDGE,
+        PERIMETER_X,
+    )
 }
 
 pub(crate) fn camera_distance_fog() -> DistanceFog {
@@ -132,7 +178,9 @@ pub(super) fn update_ground_fog(
     terrain: Res<Terrain>,
     focus: Query<&Transform, With<ViewFocus>>,
     mut cameras: Query<(&mut GroundFog, &Transform, &Exposure), OutdoorView>,
+    mut mist: Local<Option<Vec4>>,
 ) {
+    let mist = *mist.get_or_insert_with(|| zone_mist(&terrain));
     let Ok(focus) = focus.single() else {
         return;
     };
@@ -153,6 +201,16 @@ pub(super) fn update_ground_fog(
         fog.clouds = Vec4::new(cloud_cover(weather.cloud), weather.cloud, 0.0, 0.0);
         fog.wind += Vec4::new(drift.x, drift.y, churn, 0.0);
         fog.ambient = (sky * exposure.exposure() / PI).extend(0.0);
+        fog.mist = mist;
+        let farther = height * OVERVIEW_CLEARANCE;
+        fog.mist_shown = Vec4::new(MIST_SHOWN.0 + farther, MIST_SHOWN.1 + farther, 0.0, 0.0);
+        let to_focus = camera.translation.distance(focus.translation);
+        fog.mist_clear = Vec4::new(
+            focus.translation.x,
+            focus.translation.z,
+            MIST_CLEAR_AROUND,
+            to_focus.min(MIST_CLEAR_REACH),
+        );
     }
 }
 
