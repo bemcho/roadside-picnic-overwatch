@@ -1555,12 +1555,18 @@ the stalker stands still.
   does to a victim (offset, height, moving, prone, living), tested without a
   world. Radius and reach (m): bald 4.5 / 25 (it kills anything under it,
   the galosh too); meat grinder 3 / 3 (kills the living, then lies spent
-  600 s); witch's jelly 1.6 / 0.6; burning fluff 10 / 3 (harmless to a
+  600 s); witch's jelly 1.6 / 0.6 (a leg in it goes soft, `Effect::Maim`:
+  `Maimed` halves the stalker's walk, stops running and jumping and wobbles the
+  left shin 0.2 rad, until a respawn or load or the hangar yard, `cure_in_yard`;
+  it kills a body lying in it, one standing in it 3 s, `JELLY_IMMERSION` counted
+  in `Immersed` and wearing off as fast once clear, and the galosh); burning fluff 10 / 3 (harmless to a
   suited stalker); silver cobweb 1 / 3 (a touch starts `HeartFailure`: the
   stalker drops dead 180 s later, wherever they are, every other anomaly
   still taking them meanwhile; dying of anything else clears it,
   `heal_on_respawn`); merry ghost 3.5 / 3
-  (active 14 s of every 45); shadow 1.5 (harmless); lightning 4 / 12 (a bolt
+  (active 14 s of every 45; it kills a body standing in it and throws one lying
+  low 2-4 m straight out, clear of its whirl when that is in reach, alive:
+  `Effect::Shove`, `shove`, `Shoved`, landed on the ground by `throw_shoved`); shadow 1.5 (harmless); lightning 4 / 12 (a bolt
   every 9 s after 1.5 s of sparks; prone bodies are spared); heat patch
   12 / 3 (scorches after 2.5 s); crawling shimmer 6 / 8 (takes only what
   moves: walking, running, crawling or climbing; a body standing or lying
@@ -1889,7 +1895,15 @@ the stalker stands still.
   model (`assets::CANISTERS`, task `canisters-f6e031e0`) at 1.6×. The HUD
   panel (`story/hud.rs`) shows the chapter's title, the objective and, for
   9 s after each stage begins, Red's line (all in `ui/text.rs`); it hides
-  during cut scenes and goes once the chapter is done. Dying restarts the chapter from the yard;
+  during cut scenes and goes once the chapter is done. Kirill and Tender are
+  `Mortal` (`Who::Kirill`, `Who::Tender`, with a `Stride` `walk_crew` keeps and a
+  `DeathRig` on their models), so the anomalies judge them as anyone: one taking
+  either plays their death motion, the splash names them ("KIRILL IS GONE") and
+  the respawn restarts the chapter with both whole. Only Kirill's brush with the
+  Garage's cobweb (`GARAGE_COBWEB`, placement row 10, over the canisters) is
+  the story's and starts no heart failure; his walk round the full empty keeps
+  clear of the jelly pit (`kirill_s_way_round_the_empty_keeps_out_of_the_jelly_pit`).
+  Dying restarts the chapter from the yard;
   the save keeps only whether it is done (`chapter1 done`), so a save made
   mid-run puts the stalker back at the hangar spawn. The story's systems
   run after the player chain (`.after(fly_galosh)`), so a boarding, exit
@@ -2011,7 +2025,9 @@ the stalker stands still.
     He carries `Mortal(Who::Arthur)`, a `Collider` of the townsfolk's body
     (`TOWNSFOLK_BODY`), `Brushes` (he tears cobwebs as Kirill does) and a tooltip
     (`Place::Arthur`, which names X and Z). `keep_arthur` keeps him in the world from the
-    end of Chapter 1 until the sacrifice (the leg Waiting to Rim) and puts him back at the
+    end of Chapter 1 until the sacrifice (the leg Waiting to Rim; on the Rim a missing
+    Arthur is the grinder's, so only a reload brings him back, and a sacrifice skipped
+    in its first second cues no second one) and puts him back at the
     door on every `SaveRestored`, so he does not loiter at the Borscht through Chapter 1's
     evening scenes. He does no pathfinding and no climbing of his own: he stands on the
     rendered mesh or the top of whatever solid Red climbed (`support_height`).
@@ -2149,10 +2165,17 @@ the stalker stands still.
     the Sphere and shouts (`ARTHUR_SHOUT`, 2.5 s behind him looking at the Sphere) and runs
     for the grinder (the panic bolt, 4.5 m/s, the camera following), the camera holds the
     grinder for his last 1.5 s (drained) and falls to black (2 s) the moment he reaches it,
-    so he is never seen standing in it, then 5 s on Red where he stopped, from the grinder's
-    side, drained. This kill is the story's, not a failure: no `Died`, no splash. When the
-    scene ends or is skipped (`close_walk_scene`, by `WalkScene` telling which scene it was)
-    Arthur is despawned and the grinder rests `GRINDER_REST` 600 s, so Red can walk down;
+    then 5 s on Red where he stopped, from the grinder's side, drained. This kill is the
+    story's, not a failure: no `Died`, no splash. Inside the grinder's ring a scripted cue
+    (`Sacrifice { victim, index, motion }`, `story/expedition/sacrifice.rs`: `reach_grinder`
+    then `take_sacrifice`) starts his grinder death motion under the falling black, writes
+    the grinder's `AnomalyDischarged` and rests it; his `DeathOutcome` follows at the 2.4 s
+    beat. When the scene ends or is skipped, `end_sacrifice` hands on an outcome still
+    held, or, if he never reached the grinder, writes the discharge and an outcome at the
+    grinder's centre: one outcome and one discharge either way (none when a `Respawn`, Red's
+    death or a load, cuts the scene). Then (`close_walk_scene`, by `WalkScene` telling
+    which scene it was) Arthur is despawned and the grinder rests `GRINDER_REST` 600 s, so
+    Red can walk down;
     the leg becomes the Sphere's. The **last words** play on reaching the Sphere's pool (4 s
     on Red, 8 s of Red's words on a black card, `RED_LAST_WORDS`, then 3 s black), and
     nothing answers. As the walk reaches Done `Finished` gains 4 (a save then writes
@@ -2162,6 +2185,10 @@ the stalker stands still.
     by car. Tests `the_walk_scenes_play_on_their_legs`,
     `the_sacrifice_loses_arthur_to_black_as_he_reaches_the_grinder`,
     `the_rim_scene_spares_arthur_until_the_grinder_takes_him`,
+    `the_grinder_takes_arthur_on_screen_and_hands_him_over_once`,
+    `a_sacrifice_skipped_before_the_grinder_still_hands_him_over_once`,
+    `a_sacrifice_skipped_mid_motion_hands_him_over_once`,
+    `a_respawn_cutting_the_sacrifice_hands_nothing_over`,
     `finishing_records_chapter_four_and_wakes_red_at_the_hangar`.
   - *The crater seal* (`zone/crater_seal.rs`, `chapter_four.rs`): the Sphere is not
     approachable but through the ramp grinder. The grinder (`RAMP_GRINDER`, (-1246.2, 88.3),
@@ -2321,8 +2348,22 @@ the stalker stands still.
   role is `Chest`, under `UpperChest`). The roles are tagged when the scene is ready;
   `DeathPoseSystems` runs in `PostUpdate` after the clips and the bodies' own pitch
   (`pose_arthur` is ordered before it), holds the pose each bone died in, and gives
-  it back when `Dying` is removed, scale included. `Dying` is timed on
-  `Time::elapsed_secs`, which keeps running in `Dead` and under the pause menu.
+  it back when `Dying` is removed, scale included. `Dying` is timed on the
+  `DeathClock`, which runs in the Zone but stops under the pause menu (game time
+  runs on there). **Starting and ending a death** (`src/player/death.rs`):
+  `start_dying` puts `Dying` on the body whose `Mortal` a `Died` names, with the
+  motion `motion(cause)` picks (bald, grinder, ghost, lightning, heat, shimmer and
+  jelly their own; a stopped heart, a mutant, a gun or anything else `Slump`), its
+  yaw the body's facing; `freeze_dying_clips` pauses the body's clips while it dies
+  (`thaw_dying_clips` resumes them). Each motion has a *beat*, when the death splash
+  may start to drain (`DeathMotion::beat`): bald 0.15 s, grinder 2.4, ghost 1.8,
+  lightning 0.6, heat 1.6, shimmer 1.0, jelly 2.0, slump 0.5. At the beat
+  `report_deaths` writes one `DeathOutcome { who, cause, at, anomaly_index,
+  position, yaw, pose }` (`position` is where the hips come to rest, lowered with the
+  body's squash, so a bald's remains lie flat, `pose` the
+  `DeathMotion`), the remains' handoff; `recover_the_dead` clears `Dying` and
+  `Maimed` on a `Respawn` (a load sends one too), dropping an outcome still held:
+  the splash outlasts every beat, so only a death the respawn undoes is.
 - **Sky & lighting** (`src/world/mod.rs`, `weather.rs`) use Bevy's physical `Atmosphere` with
   a `SunDisk` lit at `lux::RAW_SUNLIGHT` and a moon at `MOON_LUX`; the camera runs HDR at
   `Exposure { ev100: 13.0 }` by day, eased toward 9.0 at night by `light_the_sky`. Tune light
@@ -2530,12 +2571,19 @@ the stalker stands still.
   Perimeter gun writes `Died { who, cause, at }` (the stalker, or Arthur on Chapter 4's walk),
   and the Zone stops (`InGamePhase::Dead`, held
   like a pause: the world stays spawned, its sounds stop as in a pause and
-  only the ambience plays on; Esc does nothing). Over
+  only the ambience plays on; Esc does nothing). The body's death motion plays
+  first, for its beat (see **Stalker model**, death poses: 0.15 s for a bald to
+  2.4 s for a grinder); everything below counts from the beat. Over
   1.4 s the player camera's `ColorGrading` drains to gray (`post_saturation`
   1 to 0) and dims by 1.2 stops, while a full-screen veil flushes dark red and
-  settles to 45 % black. "THE ZONE TOOK YOU" (or "ARTHUR IS GONE" when `Fallen`
-  says Arthur died) fades in at 0.6 s and "You wake at the hangar,
-  alive and empty-handed." at 1.8 s (`ui/text.rs`). At 4.5 s the splash writes
+  settles to 45 % black. The title fades in at 0.6 s: what took the stalker
+  ("THE BALD PRESSED YOU FLAT", "THE MEAT GRINDER WRUNG YOU OUT", "THE MERRY
+  GHOST THREW YOU DOWN", "THE BOLT FOUND YOU", "THE GROUND BURNED YOU THROUGH",
+  "THE SHIMMER TOOK YOU", "THE WITCHES' JELLY HAD YOU"; "THE ZONE TOOK YOU" for a
+  stopped heart, whose cobweb is never told, and every other death), or the name
+  of a story character who died ("ARTHUR IS GONE", "KIRILL IS GONE", "TENDER IS
+  GONE", from `Fallen { who, cause }`); "You wake at the hangar,
+  alive and empty-handed." follows at 1.8 s (`ui/text.rs`). At 4.5 s the splash writes
   `Respawn`, the stalker wakes at the hangar and the colour returns at once. While
   Chapter 4's walk is under way (`Expedition::UnderWay`) the line is "The walk is
   lost." and the splash writes `LoadSave` of the newest save instead, keeping what

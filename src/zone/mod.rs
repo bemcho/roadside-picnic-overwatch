@@ -92,6 +92,7 @@ impl Plugin for ZonePlugin {
                     tells::drift_shimmers,
                     anomalies::wake_sleepers,
                     anomalies::trigger_anomalies,
+                    anomalies::throw_shoved,
                     anomalies::heal_on_respawn,
                     anomalies::stop_hearts,
                     nuts::throw_nut,

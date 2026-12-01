@@ -11,6 +11,7 @@
 
 mod arthur;
 mod legs;
+mod sacrifice;
 mod shots;
 mod trail;
 
@@ -28,7 +29,7 @@ use crate::save::SaveRestored;
 use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::world::{Terrain, WorldClock, golden_sphere_spot};
 use crate::zone::chapter_four::ramp_grinder;
-use crate::zone::{Anomaly, AnomalyKind, Cycle, GRINDER_REST, Spared};
+use crate::zone::{Anomaly, Cycle, GRINDER_REST, Spared};
 
 use super::{Chapter, Finished, cutscene};
 use legs::{WalkFacts, hour, next_leg};
@@ -57,6 +58,7 @@ impl Plugin for ExpeditionPlugin {
         app.init_resource::<Walk>()
             .init_resource::<Trail>()
             .add_message::<LegBegan>()
+            .add_message::<sacrifice::Sacrifice>()
             .insert_gizmo_config(
                 arthur::TrailGizmos,
                 GizmoConfig {
@@ -69,7 +71,10 @@ impl Plugin for ExpeditionPlugin {
                 },
             )
             .add_systems(Startup, arthur::preload_arthur)
-            .add_systems(OnExit(CutScene::Playing), close_walk_scene)
+            .add_systems(
+                OnExit(CutScene::Playing),
+                (sacrifice::end_sacrifice, close_walk_scene).chain(),
+            )
             .add_systems(
                 Update,
                 (
@@ -83,6 +88,8 @@ impl Plugin for ExpeditionPlugin {
                     arthur::move_arthur,
                     cue_leg_scene,
                     cue_sacrifice,
+                    sacrifice::reach_grinder,
+                    sacrifice::take_sacrifice,
                 )
                     .chain()
                     .run_if(in_state(InGamePhase::Running)),
@@ -261,7 +268,8 @@ fn cue_sacrifice(
 }
 
 /// What a walk scene leaves behind as it ends, or is skipped: after the
-/// sacrifice Arthur is gone and the grinder rests, so Red can pass; after
+/// sacrifice (`sacrifice::end_sacrifice` has handed him over) Arthur is gone
+/// and the grinder rests, so Red can pass; after
 /// the last words Red wakes at the hangar the next morning.
 fn close_walk_scene(
     mut commands: Commands,
@@ -281,10 +289,9 @@ fn close_walk_scene(
             for arthur in &arthurs {
                 commands.entity(arthur).despawn();
             }
-            let ramp = grinders.iter_mut().find(|(anomaly, place, _)| {
-                anomaly.kind == AnomalyKind::MeatGrinder
-                    && place.translation.xz().distance(ramp_grinder()) < 1.0
-            });
+            let ramp = grinders
+                .iter_mut()
+                .find(|(anomaly, place, _)| sacrifice::is_ramp_grinder(anomaly, place));
             if let Some((_, _, mut cycle)) = ramp {
                 cycle.calm_until = time.elapsed_secs() + GRINDER_REST;
             }
@@ -306,9 +313,13 @@ mod tests {
 
     use super::arthur::Arthur;
     use super::*;
-    use crate::player::Respawn;
+    use crate::player::{
+        Cause, DeathClock, DeathMotion, DeathOutcome, Died, Dying, Respawn, Who, report_deaths,
+        tick_death_clock,
+    };
     use crate::states::AppState;
     use crate::world::{Terrain, golden_sphere_spot};
+    use crate::zone::AnomalyDischarged;
     use crate::zone::chapter_four::ramp_grinder;
     use crate::zone::{Anomaly, AnomalyKind, Cycle, GRINDER_REST, Spared};
 
@@ -334,12 +345,178 @@ mod tests {
             .insert_resource(WorldClock::at(11.0))
             .add_message::<LegBegan>()
             .add_message::<Respawn>()
+            .add_message::<Died>()
+            .add_message::<DeathOutcome>()
+            .add_message::<AnomalyDischarged>()
+            .add_message::<sacrifice::Sacrifice>()
+            .init_resource::<DeathClock>()
+            .add_systems(PreUpdate, tick_death_clock)
             .add_systems(
                 Update,
-                (advance_walk, enter_leg, cue_leg_scene, cue_sacrifice).chain(),
+                (
+                    advance_walk,
+                    enter_leg,
+                    cue_leg_scene,
+                    cue_sacrifice,
+                    sacrifice::reach_grinder,
+                    sacrifice::take_sacrifice,
+                    report_deaths,
+                )
+                    .chain(),
             )
-            .add_systems(OnExit(CutScene::Playing), close_walk_scene);
+            .add_systems(
+                OnExit(CutScene::Playing),
+                (sacrifice::end_sacrifice, close_walk_scene).chain(),
+            );
         app
+    }
+
+    /// What a run of the walk wrote: deaths, outcomes and discharges.
+    #[derive(Default)]
+    struct Written {
+        died: Vec<Died>,
+        outcomes: Vec<DeathOutcome>,
+        discharges: Vec<AnomalyDischarged>,
+    }
+
+    impl Written {
+        fn gather(&mut self, app: &mut App) {
+            let world = app.world_mut();
+            self.died
+                .extend(world.resource_mut::<Messages<Died>>().drain());
+            self.outcomes
+                .extend(world.resource_mut::<Messages<DeathOutcome>>().drain());
+            self.discharges
+                .extend(world.resource_mut::<Messages<AnomalyDischarged>>().drain());
+        }
+
+        fn update(&mut self, app: &mut App, times: usize) {
+            for _ in 0..times {
+                app.update();
+                self.gather(app);
+            }
+        }
+    }
+
+    const RAMP_INDEX: u16 = 26;
+
+    /// The rim with its scene rolling: Red near the ramp grinder, Arthur
+    /// bolting for it from 30 m.
+    fn rim_scene() -> (App, Entity, Entity) {
+        let mut app = walk_app(Leg::Rim);
+        let grinder = ramp_grinder();
+        let red = placed(&app, grinder + Vec2::X * 20.0);
+        let him = placed(&app, grinder + Vec2::X * 30.0);
+        let pit = placed(&app, grinder);
+        app.world_mut().spawn((Player::default(), red));
+        let arthur = app.world_mut().spawn((Arthur::new(), him)).id();
+        let anomaly = Anomaly {
+            kind: AnomalyKind::MeatGrinder,
+            index: RAMP_INDEX,
+            radius: 4.8,
+        };
+        let pit = app.world_mut().spawn((anomaly, Cycle::default(), pit)).id();
+        app.update();
+        app.update();
+        assert_eq!(scene_state(&app), CutScene::Playing);
+        (app, arthur, pit)
+    }
+
+    /// Arthur's one handoff: the ramp grinder's, at the grinder, and no
+    /// `Died` (so no splash and no retry).
+    fn handed_over_once(written: &Written) {
+        assert!(written.died.is_empty(), "{:?}", written.died);
+        let ramp = Cause::Anomaly {
+            kind: AnomalyKind::MeatGrinder,
+            index: RAMP_INDEX,
+        };
+        assert_eq!(written.outcomes.len(), 1, "{:?}", written.outcomes);
+        let outcome = written.outcomes[0];
+        assert_eq!((outcome.who, outcome.cause), (Who::Arthur, ramp));
+        assert_eq!(outcome.anomaly_index, Some(RAMP_INDEX));
+        assert_eq!(outcome.pose, DeathMotion::Grinder);
+        assert!(
+            outcome.at.xz().distance(ramp_grinder()) < 4.8,
+            "{outcome:?}"
+        );
+        assert_eq!(written.discharges.len(), 1, "{:?}", written.discharges);
+        assert_eq!(written.discharges[0].index, RAMP_INDEX);
+    }
+
+    #[test]
+    fn the_grinder_takes_arthur_on_screen_and_hands_him_over_once() {
+        let (mut app, arthur, pit) = rim_scene();
+        let mut written = Written::default();
+        written.gather(&mut app);
+        let inside = placed(&app, ramp_grinder() + Vec2::X * 3.0);
+        app.world_mut().entity_mut(arthur).insert(inside);
+        written.update(&mut app, 1);
+        let dying = app
+            .world()
+            .get::<Dying>(arthur)
+            .expect("the grinder has him");
+        assert_eq!(dying.motion, DeathMotion::Grinder);
+        assert!(written.outcomes.is_empty(), "not before the beat");
+        assert_eq!(written.discharges.len(), 1, "it went off once");
+        // The motion plays out (2.4 s; game time steps at most 0.25 s a
+        // frame) while the scene still rolls.
+        written.update(&mut app, 12);
+        assert_eq!(written.outcomes.len(), 1);
+        end_scene(&mut app);
+        written.gather(&mut app);
+        written.update(&mut app, 4);
+        assert!(app.world().get_entity(arthur).is_err(), "gone");
+        handed_over_once(&written);
+        let calm = app.world().get::<Cycle>(pit).map_or(0.0, |c| c.calm_until);
+        assert!(
+            calm > app.world().resource::<Time>().elapsed_secs(),
+            "spent"
+        );
+    }
+
+    #[test]
+    fn a_sacrifice_skipped_before_the_grinder_still_hands_him_over_once() {
+        let (mut app, arthur, _) = rim_scene();
+        let mut written = Written::default();
+        written.gather(&mut app);
+        end_scene(&mut app);
+        written.gather(&mut app);
+        written.update(&mut app, 6);
+        assert!(app.world().get_entity(arthur).is_err(), "gone");
+        handed_over_once(&written);
+    }
+
+    #[test]
+    // A death or a load that cuts the scene short undoes the walk to a save
+    // made before it; Arthur comes back, so nothing of his death is handed on.
+    fn a_respawn_cutting_the_sacrifice_hands_nothing_over() {
+        let (mut app, arthur, _) = rim_scene();
+        let mut written = Written::default();
+        written.gather(&mut app);
+        let inside = placed(&app, ramp_grinder() + Vec2::X * 3.0);
+        app.world_mut().entity_mut(arthur).insert(inside);
+        written.update(&mut app, 1);
+        written.outcomes.clear();
+        app.world_mut().write_message(Respawn);
+        end_scene(&mut app);
+        written.gather(&mut app);
+        assert!(written.outcomes.is_empty(), "{:?}", written.outcomes);
+    }
+
+    #[test]
+    fn a_sacrifice_skipped_mid_motion_hands_him_over_once() {
+        let (mut app, arthur, _) = rim_scene();
+        let mut written = Written::default();
+        written.gather(&mut app);
+        let inside = placed(&app, ramp_grinder() + Vec2::X * 3.0);
+        app.world_mut().entity_mut(arthur).insert(inside);
+        written.update(&mut app, 1);
+        assert!(app.world().get::<Dying>(arthur).is_some());
+        end_scene(&mut app);
+        written.gather(&mut app);
+        written.update(&mut app, 8);
+        assert!(app.world().get_entity(arthur).is_err(), "gone");
+        handed_over_once(&written);
     }
 
     fn placed(app: &App, at: Vec2) -> Transform {

@@ -17,10 +17,10 @@ use crate::assets::{PreloadedAssets, STALKER_MODEL};
 use crate::world::Wind;
 
 pub(crate) use death_rig::{
-    DeathPoseSystems, DeathRig, Rig, capture_dying_rigs, pose_dying_bones, pose_dying_rigs,
-    tag_death_rig,
+    DeathPoseSystems, DeathRig, Rig, capture_dying_rigs, limp_maimed, pose_dying_bones,
+    pose_dying_rigs, tag_death_rig,
 };
-pub(crate) use dying::{DeathMotion, Dying};
+pub(crate) use dying::{DeathClock, DeathMotion, Dying};
 
 /// How the stalker is moving; selects the animation clip.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

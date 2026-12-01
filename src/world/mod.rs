@@ -52,8 +52,8 @@ pub use collision::{
 };
 #[cfg(test)]
 pub(crate) use cordon::PERIMETER_X;
-pub(crate) use cordon::in_zone;
 pub(crate) use cordon::{Boom, InstitutePass, PATROL_RADIUS, PATROL_TURNS};
+pub(crate) use cordon::{in_zone, inside_yard};
 #[cfg(test)]
 pub(crate) use dump::{
     Ground, grade, in_yard, metal_distance, near_site, polyline_distance, zone_footprints,

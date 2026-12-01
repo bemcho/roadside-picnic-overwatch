@@ -4,6 +4,8 @@
 //! canisters (and the cobweb above them) to lift it, and carries it with him.
 //! They share the townsfolk's rigged models and clips. No collider: they ride
 //! the deck and walk at Red's elbow, where a body would only jam the two.
+//! Both are `Mortal`: an anomaly that takes either fails the run, which the
+//! respawn after the death splash starts over from the yard.
 
 use std::time::Duration;
 
@@ -12,7 +14,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use super::{BERTH, Chapter, ChapterGalosh, Stage, StoryRoot, scene};
 use crate::assets::{PreloadedAssets, TOWNSFOLK};
-use crate::player::{DECK, Player};
+use crate::player::{DECK, DeathRig, Dying, Gait, Mortal, Player, Rig, Stride, Who};
 use crate::world::{Describe, Place, Terrain};
 use crate::zone::{Brushes, garage};
 
@@ -105,19 +107,26 @@ pub(super) fn spawn_crew(
         let scene = GltfAssetLabel::Scene(0).from_asset(TOWNSFOLK[MODELS[look]]);
         let mut member = commands.spawn((
             Walker::default(),
+            Stride::default(),
             Transform::from_translation(at.extend(terrain.mesh_height_at(at)).xzy())
                 .with_rotation(Quat::from_rotation_y(FRAC_PI_2_EAST)),
             Visibility::default(),
             ChildOf(root),
         ));
         if look == 0 {
-            member.insert((Kirill, Brushes, describe(Place::Kirill)));
+            member.insert((
+                Kirill,
+                Mortal(Who::Kirill),
+                Brushes,
+                describe(Place::Kirill),
+            ));
         } else {
-            member.insert((Tender, describe(Place::Tender)));
+            member.insert((Tender, Mortal(Who::Tender), describe(Place::Tender)));
         }
         member.with_children(|member| {
             member
                 .spawn((
+                    DeathRig::new(Rig::TOWNSFOLK[MODELS[look]]),
                     Transform::from_scale(Vec3::splat(MODEL_SCALE)),
                     WorldAssetRoot(server.load(scene)),
                 ))
@@ -228,16 +237,24 @@ fn kirill_goal(stage: Stage, kirill: Vec2, red: Vec2, entered: bool) -> Option<V
     }
 }
 
-/// Walks Kirill where the stage wants him on foot.
+/// A crew member still on their feet: a dying one is left to the death motion.
+type Standing<F> = (F, Without<Dying>);
+/// A crew member as the deck seats them: placed, shown or hidden, and which.
+type Seat<'a> = (&'a mut Transform, &'a mut Visibility, Has<Kirill>);
+
+/// Walks Kirill where the stage wants him on foot, and keeps his `Stride`
+/// (what the anomalies judge) in step. A dying Kirill walks no further.
 pub(super) fn walk_crew(
     time: Res<Time>,
     terrain: Res<Terrain>,
     chapter: Res<Chapter>,
     stalkers: Query<&Transform, (With<Player>, Without<Walker>)>,
-    mut kirill: Query<(&mut Walker, &mut Transform), With<Kirill>>,
+    mut kirill: Query<(&mut Walker, &mut Transform, &mut Stride), Standing<With<Kirill>>>,
     mut planned: Local<Option<Stage>>,
 ) {
-    let (Ok(red), Ok((mut walker, mut pose))) = (stalkers.single(), kirill.single_mut()) else {
+    let (Ok(red), Ok((mut walker, mut pose, mut stride))) =
+        (stalkers.single(), kirill.single_mut())
+    else {
         return;
     };
     let entered = *planned != Some(chapter.stage);
@@ -251,6 +268,7 @@ pub(super) fn walk_crew(
     }
     let Some(&next) = walker.path.first() else {
         walker.walking = false;
+        stride.0 = Gait::Idle;
         return;
     };
     let offset = next - at;
@@ -261,6 +279,11 @@ pub(super) fn walk_crew(
     };
     let step = walker.pace * time.delta_secs();
     walker.walking = offset.length() > ARRIVED;
+    stride.0 = if walker.walking {
+        Gait::Walk
+    } else {
+        Gait::Idle
+    };
     if !walker.walking {
         walker.path.remove(0);
         return;
@@ -287,7 +310,7 @@ pub(super) fn seat_crew(
     chapter: Res<Chapter>,
     terrain: Res<Terrain>,
     galoshes: Query<&Transform, (With<ChapterGalosh>, Without<Walker>)>,
-    mut crew: Query<(&mut Transform, &mut Visibility, Has<Kirill>), With<Walker>>,
+    mut crew: Query<Seat, Standing<With<Walker>>>,
 ) {
     let Ok(galosh) = galoshes.single() else {
         return;
@@ -358,5 +381,35 @@ mod tests {
             panic!("following");
         };
         assert!((path[0].distance(red) - FOLLOW).abs() < 1e-4);
+    }
+
+    #[test]
+    // Kirill is as mortal as anyone; his authored walk round the full empty
+    // must not lead him into the Garage's jelly pit, or the chapter could
+    // never be won.
+    fn kirill_s_way_round_the_empty_keeps_out_of_the_jelly_pit() {
+        let empty = garage::full_empty().xz();
+        let pit = garage::jelly_pit().xz();
+        let clear = crate::zone::AnomalyKind::WitchsJelly.radius() + 0.3;
+        for i in 0..16 {
+            let angle = i as f32 / 16.0 * std::f32::consts::TAU;
+            let red = empty + Vec2::from_angle(angle) * 1.5;
+            let kirill = red + Vec2::from_angle(angle + 0.8) * FOLLOW;
+            let Some(path) = kirill_goal(Stage::Lifting, kirill, red, true) else {
+                panic!("a way round");
+            };
+            let mut from = kirill;
+            for to in path {
+                let near = pit - from;
+                let along = (to - from).normalize_or_zero();
+                let t = near.dot(along).clamp(0.0, from.distance(to));
+                let closest = from + along * t;
+                assert!(
+                    closest.distance(pit) > clear,
+                    "Red at {angle:.2} rad: through the pit at {closest}"
+                );
+                from = to;
+            }
+        }
     }
 }

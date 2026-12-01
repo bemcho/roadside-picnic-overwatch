@@ -211,7 +211,7 @@ const YARD_RUNS: [(Vec2, Vec2); 5] = [
     (NORTHWEST, SOUTHWEST),
 ];
 
-pub(super) fn inside_yard(at: Vec2) -> bool {
+pub(crate) fn inside_yard(at: Vec2) -> bool {
     at.cmpge(YARD_MIN).all() && at.cmple(YARD_MAX).all()
 }
 

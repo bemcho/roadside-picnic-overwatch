@@ -1,14 +1,14 @@
 //! The death splash. When the stalker dies (`Died`) the Zone stops
-//! (`InGamePhase::Dead`): the view drains to gray and dims, a veil flushes dark
-//! red and settles to black, the words fade in, and after `MOURNING` seconds
-//! they wake at the hangar (`Respawn`).
+//! (`InGamePhase::Dead`). The body's death motion plays to its beat first
+//! (`DeathMotion::beat`), so the player sees what took them; then the view
+//! drains to gray and dims, a veil flushes dark red and settles to black, the
+//! words fade in, and `MOURNING` seconds after the beat they wake at the
+//! hangar (`Respawn`).
 
 use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
 
-#[cfg(test)]
-use crate::player::Cause;
-use crate::player::{Died, PlayerCamera, Respawn, Who};
+use crate::player::{Cause, DeathMotion, Died, PlayerCamera, Respawn, Who, motion};
 use crate::save::{LoadSave, NewestSave, Progress, retry};
 use crate::states::{Expedition, InGamePhase};
 use crate::world::Explored;
@@ -29,10 +29,12 @@ const TITLE_AT: f32 = 0.6;
 const LINE_AT: f32 = 1.8;
 const FADE_IN: f32 = 0.8;
 
-/// The splash, and how long the stalker has been dead.
+/// The splash, how long the stalker has been dead, and the beat the death
+/// motion plays before the splash begins.
 #[derive(Component, Default)]
 pub(super) struct DeathSplash {
     age: f32,
+    beat: f32,
 }
 
 /// Text that fades in `delay` seconds after death.
@@ -42,27 +44,49 @@ pub(super) struct FadeIn {
     color: Color,
 }
 
-/// Who the splash mourns: the first to die this time.
+/// Who the splash mourns, and what took them: the first to die this time.
 #[derive(Resource, Clone, Copy, Default)]
-pub(super) struct Fallen(pub Who);
+pub(super) struct Fallen {
+    pub who: Who,
+    pub cause: Cause,
+}
 
-/// Stops the Zone when the stalker, or Arthur, dies.
+/// Stops the Zone when the stalker, or a character the story needs, dies.
 pub(super) fn die(
     mut died: MessageReader<Died>,
     mut fallen: ResMut<Fallen>,
     mut next: ResMut<NextState<InGamePhase>>,
 ) {
     if let Some(died) = died.read().next() {
-        fallen.0 = died.who;
+        *fallen = Fallen {
+            who: died.who,
+            cause: died.cause,
+        };
         next.set(InGamePhase::Dead);
     }
 }
 
-/// The splash's title and line for `who`, and whether Chapter 4's walk was
-/// under way (it is then lost, whoever died).
-fn words(who: Who, walking: bool) -> (&'static str, &'static str) {
+/// Seconds the death motion of `cause` plays before the splash begins.
+fn beat(cause: Cause) -> f32 {
+    motion(cause).beat()
+}
+
+/// The splash's title and line for `who`, killed by `cause`, and whether
+/// Chapter 4's walk was under way (it is then lost, whoever died). A named
+/// character is mourned by name; the stalker's title says what took them,
+/// by the motion it shows, so a stopped heart reads as any other death.
+fn words(who: Who, cause: Cause, walking: bool) -> (&'static str, &'static str) {
     let title = match who {
-        Who::Stalker => text::DEATH_TITLE,
+        Who::Stalker => match motion(cause) {
+            DeathMotion::Bald => text::DEATH_TITLE_BALD,
+            DeathMotion::Grinder => text::DEATH_TITLE_GRINDER,
+            DeathMotion::Ghost => text::DEATH_TITLE_GHOST,
+            DeathMotion::Lightning => text::DEATH_TITLE_LIGHTNING,
+            DeathMotion::Heat => text::DEATH_TITLE_HEAT,
+            DeathMotion::Shimmer => text::DEATH_TITLE_SHIMMER,
+            DeathMotion::Jelly => text::DEATH_TITLE_JELLY,
+            DeathMotion::Slump => text::DEATH_TITLE,
+        },
         Who::Arthur => text::DEATH_TITLE_ARTHUR,
         Who::Kirill => text::DEATH_TITLE_KIRILL,
         Who::Tender => text::DEATH_TITLE_TENDER,
@@ -82,7 +106,8 @@ pub(super) fn spawn_death_splash(
     cameras: Query<Entity, With<PlayerCamera>>,
 ) {
     let walking = expedition.is_some_and(|state| *state.get() == Expedition::UnderWay);
-    let (title, line) = words(fallen.0, walking);
+    let (title, line) = words(fallen.who, fallen.cause, walking);
+    let beat = beat(fallen.cause);
     for camera in &cameras {
         commands
             .entity(camera)
@@ -100,7 +125,7 @@ pub(super) fn spawn_death_splash(
         )
     };
     commands.spawn((
-        DeathSplash::default(),
+        DeathSplash { age: 0.0, beat },
         Node {
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
@@ -114,8 +139,8 @@ pub(super) fn spawn_death_splash(
         GlobalZIndex(i32::MAX - 1),
         DespawnOnExit(InGamePhase::Dead),
         children![
-            fading(title, 7.0, TITLE_AT, Color::srgb(0.86, 0.84, 0.80)),
-            fading(line, 2.8, LINE_AT, Color::srgb(0.66, 0.65, 0.62)),
+            fading(title, 7.0, beat + TITLE_AT, Color::srgb(0.86, 0.84, 0.80)),
+            fading(line, 2.8, beat + LINE_AT, Color::srgb(0.66, 0.65, 0.62)),
         ],
     ));
 }
@@ -126,9 +151,12 @@ fn drained(age: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The veil's colour `age` seconds after death: a flush of red that settles
-/// into a black veil as the colour drains.
+/// The veil's colour `age` seconds after the beat: a flush of red that
+/// settles into a black veil as the colour drains; none before the beat.
 fn veil(age: f32) -> Color {
+    if age < 0.0 {
+        return Color::NONE;
+    }
     let drained = drained(age);
     let red = BLOOD * (1.0 - drained);
     let alpha = VEIL * (0.6 + 0.4 * drained);
@@ -154,8 +182,9 @@ fn walk_retry((expedition, newest, found, explored): WalkLost) -> Option<Progres
     Some(retry(newest, &found, &explored))
 }
 
-/// Drains the view, darkens the veil and fades the words in, then wakes the
-/// stalker at the hangar, or, on Chapter 4's walk, loads the newest save.
+/// Once the death motion's beat has played, drains the view, darkens the
+/// veil and fades the words in, then wakes the stalker at the hangar, or, on
+/// Chapter 4's walk, loads the newest save.
 pub(super) fn mourn(
     time: Res<Time>,
     mut splash: Single<(&mut DeathSplash, &mut BackgroundColor)>,
@@ -167,12 +196,12 @@ pub(super) fn mourn(
 ) {
     let (death, background) = &mut *splash;
     death.age += time.delta_secs();
-    let age = death.age;
-    background.0 = veil(age);
     for (fade, mut color) in &mut words {
-        let shown = ((age - fade.delay) / FADE_IN).clamp(0.0, 1.0);
+        let shown = ((death.age - fade.delay) / FADE_IN).clamp(0.0, 1.0);
         color.0 = fade.color.with_alpha(shown);
     }
+    let age = death.age - death.beat;
+    background.0 = veil(age);
     for mut grading in &mut gradings {
         grading.global.post_saturation = 1.0 - drained(age);
         grading.global.exposure = DIM * drained(age);
@@ -331,17 +360,103 @@ mod tests {
     #[test]
     fn the_splash_line_says_the_walk_is_lost_while_under_way() {
         assert_eq!(
-            words(Who::Arthur, true),
+            words(Who::Arthur, Cause::Other, true),
             (text::DEATH_TITLE_ARTHUR, text::DEATH_LINE_WALK)
         );
         assert_eq!(
-            words(Who::Stalker, false),
+            words(Who::Stalker, Cause::Other, false),
             (text::DEATH_TITLE, text::DEATH_LINE)
         );
         assert_eq!(
-            words(Who::Stalker, true),
+            words(Who::Stalker, Cause::Other, true),
             (text::DEATH_TITLE, text::DEATH_LINE_WALK)
         );
+    }
+
+    #[test]
+    fn each_kind_titles_the_stalker_s_death_in_its_own_words() {
+        use crate::zone::AnomalyKind::*;
+
+        let kinds = [
+            MosquitoBald,
+            MeatGrinder,
+            MerryGhost,
+            Lightning,
+            HeatPatch,
+            CrawlingShimmer,
+            WitchsJelly,
+        ];
+        let titles: Vec<&str> = kinds
+            .iter()
+            .map(|&kind| words(Who::Stalker, Cause::Anomaly { kind, index: 1 }, false).0)
+            .collect();
+        for (i, title) in titles.iter().enumerate() {
+            assert_ne!(*title, text::DEATH_TITLE, "{:?}", kinds[i]);
+            assert!(!titles[..i].contains(title), "{title} twice");
+        }
+        // A heart failure, the cobweb's or none, reads as any other death.
+        let heart = Cause::HeartFailure { index: 10 };
+        assert_eq!(words(Who::Stalker, heart, false).0, text::DEATH_TITLE);
+        // A named character's death names them, whatever took them.
+        let grinder = Cause::Anomaly {
+            kind: MeatGrinder,
+            index: 1,
+        };
+        assert_eq!(
+            words(Who::Kirill, grinder, false).0,
+            text::DEATH_TITLE_KIRILL
+        );
+    }
+
+    #[test]
+    fn the_view_holds_its_colour_until_the_motion_has_shown_the_death() {
+        use crate::zone::AnomalyKind;
+
+        let mut app = dying_app(false, no_save);
+        let camera = app.world_mut().spawn(PlayerCamera).id();
+        step(&mut app, 0.1);
+        app.world_mut().write_message(Died {
+            who: Who::Stalker,
+            cause: Cause::Anomaly {
+                kind: AnomalyKind::MeatGrinder,
+                index: 2,
+            },
+            at: Vec3::ZERO,
+        });
+        step(&mut app, 0.1);
+        step(&mut app, 0.1);
+        assert_eq!(phase(&app), InGamePhase::Dead);
+        // The grinder's beat is 2.4 s: nothing drains before it.
+        let mut age = 0.1;
+        while age < 2.3 {
+            step(&mut app, 0.1);
+            age += 0.1;
+            let grading = app.world().get::<ColorGrading>(camera).expect("graded");
+            assert_eq!(grading.global.post_saturation, 1.0, "at {age}");
+            let veil = app
+                .world_mut()
+                .query::<(&DeathSplash, &BackgroundColor)>()
+                .single(app.world())
+                .expect("the splash")
+                .1
+                .0;
+            assert_eq!(veil.alpha(), 0.0, "no veil at {age}");
+        }
+        step(&mut app, 0.3 + DRAIN);
+        let grading = app.world().get::<ColorGrading>(camera).expect("graded");
+        assert!(grading.global.post_saturation < 0.01, "gray after the beat");
+        // Mourning starts at the beat, so the wake is that much later.
+        let mut woke = 0.0;
+        for _ in 0..100 {
+            step(&mut app, 0.1);
+            woke += 0.1;
+            if phase(&app) == InGamePhase::Running {
+                break;
+            }
+        }
+        let since = 2.4 + DRAIN + woke;
+        assert!(since + 0.25 >= 2.4 + MOURNING, "woke {since} s after death");
+        assert!(since <= 2.4 + MOURNING + 0.35, "woke {since} s after death");
     }
 
     /// Everything the splash says after a death of `cause`.
@@ -381,8 +496,14 @@ mod tests {
 
     #[test]
     fn named_story_characters_are_mourned_by_name() {
-        assert_eq!(words(Who::Kirill, false).0, text::DEATH_TITLE_KIRILL);
-        assert_eq!(words(Who::Tender, false).0, text::DEATH_TITLE_TENDER);
+        assert_eq!(
+            words(Who::Kirill, Cause::Other, false).0,
+            text::DEATH_TITLE_KIRILL
+        );
+        assert_eq!(
+            words(Who::Tender, Cause::Other, false).0,
+            text::DEATH_TITLE_TENDER
+        );
     }
 
     #[test]
@@ -398,7 +519,7 @@ mod tests {
         app.world_mut().write_message(died(Who::Arthur));
         app.update();
         app.update();
-        assert_eq!(app.world().resource::<Fallen>().0, Who::Arthur);
+        assert_eq!(app.world().resource::<Fallen>().who, Who::Arthur);
         assert_eq!(
             *app.world().resource::<State<InGamePhase>>().get(),
             InGamePhase::Dead
@@ -414,7 +535,7 @@ mod tests {
         step(&mut app, 0.1);
         step(&mut app, 0.1);
         assert_eq!(phase(&app), InGamePhase::Dead);
-        step(&mut app, DRAIN);
+        step(&mut app, beat(Cause::Other) + DRAIN);
         let grading = app.world().get::<ColorGrading>(camera).expect("graded");
         assert!(grading.global.post_saturation < 0.01, "gray");
         assert!(app.world().resource::<Messages<Respawn>>().is_empty());
