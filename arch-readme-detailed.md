@@ -2062,7 +2062,7 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 
 | Group | Schedule, gate | Order |
 |---|---|---|
-| `(launch_machines, move_wildlife, move_mutants, march_machines, fell_downed)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs:237-258`); `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
+| `(launch_machines, move_wildlife, move_mutants, march_machines, fell_downed, take_mutants, dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs:237-258`); `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
 | `patrol_guards -> animate_guards`; townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running | chains as listed (`world/mod.rs:247-264`) |
 
@@ -2106,7 +2106,29 @@ stateDiagram-v2
     Chase --> Recover : time up or past notice plus 8 m
     Attack --> Recover : windup 0.52 s plus lunge 0.38 s
     Recover --> Patrol : 6 or 12 s, back within 13 m of home
+    Patrol --> Flee : Mutt, AnomalyDischarged within 40 m, one yelp
+    Chase --> Flee : Mutt, AnomalyDischarged within 40 m
+    Flee --> Recover : 4 s at its sprint, away from the blast
 ```
+
+**Mutts and the anomalies** (`wary.rs`). Before `decide`, a Mutt reads
+`MuttSenses::sense`: `whining` (inside any whine radius) and one `Fence` per
+anomaly within 16 m. `startle` may switch it to `Flee` first, and only when
+it is not already fleeing, so several discharges give one yelp. After
+`decide`, `walk_warily` caps travel at the walk while whining (not in
+`Attack` or `Flee`), and `step` gets the fences unless `lured()` (`Chase` or
+`Attack`): a candidate step is rejected when `deeper` (it lands farther inside
+a keep-out than the Mutt stands now). The fences approximate each footprint
+by its axis offset, so no field query runs per candidate. **Why a separate
+`Flee`:** the plan asked for a Mutt-only state; the fleshdeer's evasion is a
+different path, and `Flee` takes priority over everything in `decide`.
+
+**Mutants as victims** (`victims.rs`). The zone's `bodies()` in
+`anomalies.rs` stays stalker and companions only (other streams edit it);
+`take_mutants` judges mutants itself through `Senses::takes`, which runs the
+same `effect` on a living, upright body. The zone side, `feed_on_wildlife`
+(`zone/senses.rs`, Update after `trigger_anomalies`), applies the meal one
+frame later: grinder `calm_until`, sleeper `wake`, and `AnomalyDischarged`.
 
 | Temperament | Behaviour | Numbers |
 |---|---|---|
@@ -2281,7 +2303,7 @@ flowchart LR
 ```mermaid
 flowchart TD
     subgraph STARTUP["Startup"]
-        LS["load_sounds: 150 s ambience, steps per footing and gait, jump, doors, engine"]
+        LS["load_sounds: ambience stems (150 s base, 150 s birds, 12 s insects), steps per footing and gait, jump, doors, engine"]
         LC["load_creature_sounds: 26 clips"]
         LG["load_gun_sounds: gatling, naval"]
         LR["load_rotor_sound, load_blast_sound"]
@@ -2290,10 +2312,12 @@ flowchart TD
         TM["toggle_mute, no state gate"] --> GROUP["InGame only, unordered among themselves"]
         GROUP --> PA["play_actions: steps and landings by footing_under, jump, doors"]
         GROUP --> SE["sync_engine"]
+        GROUP --> SS["sync_ambience_stems: birds and insects hushed by zone::senses::quiet at the ear"]
         GROUP --> PC["play_creature_sounds"]
         GROUP --> PG["play_gun_sounds"]
         GROUP --> SR["sync_rotor_sounds"]
         GROUP --> PB["play_blast_sounds"]
+        GROUP --> AV["sync_anomaly_voices, play_discharges, play_whirls, play_tells"]
     end
     LR --> SR
     LR --> PB
@@ -2307,7 +2331,7 @@ flowchart TD
 
 | Path | How |
 |---|---|
-| Ambience | 150 s at 22,050 Hz: wind, drone, birds, moans and pings from a seeded `XorShift64`, 0.5 s edge fades, RMS 0.19, `tanh` soft clip (`ambience.rs:45-70`); looped from `OnEnter(InGame)` |
+| Ambience | Three stems (`synth_ambience_stems`): base (wind, drone, moans, pings) and birds, 150 s each at 22,050 Hz from one seeded `XorShift64` in the old layer order (so each layer is unchanged), 0.5 s edge fades, normalized together to RMS 0.19, `tanh` soft clip; insects, a 12 s loop of whole buzz cycles at RMS 0.045. Each looped from `OnEnter(InGame)` as a `Layer`; `sync_ambience_stems` (`stems.rs`) eases the birds and insects (1 s time constant) to `zone::senses::quiet` at the listener's ear, the insects times `WorldClock::daylight`; it runs while paused, as the old loop played on |
 | Hangar hum, ready chime | 8 s loop on `OnEnter(Loading)`, two notes on `OnEnter(SplashPhase::Ready)`; both `DespawnOnExit(Loading)` |
 | Footsteps | `StepClock::advance` (`audio/mod.rs:179`) counts planar travel: a step every 0.64 m walking, 1.20 running, 0.39 crawling; pitch cycles 0.93/1.06/0.98/1.11; over 1.5 m in one frame counts as a teleport and resets. Each step plays the clip for `footing_under` (`world/footing.rs`): the solid's `Underfoot` tag when the feet are 8 cm or more above the ground, else `Terrain::footing_at`; a landing plays the running clip at 0.86 speed |
 | Engine | `sync_engine` (`:269`): speed `0.82 + 0.95 load`, volume `0.30 + 0.45 load`; paused with the game |
@@ -2315,6 +2339,7 @@ flowchart TD
 | Guns | `GunSound` at each burst; heard to 650 m, spatial scale 0.02 (`audio/guns.rs:16-20, 74-110`) |
 | Rotors | `sync_rotor_sounds` (`audio/rotors.rs`): one looping spatial voice per `Helicopter` whose `rotor()` is above 0, moved onto it each frame; speed `0.35 + 0.65 r`, volume `r^0.7`; despawned when the rotor rests; paused with the game. The 2 s loop holds whole blade passes (11/s) and pre-warms its filters, so it repeats without a click |
 | Blasts | `play_blast_sounds` (`audio/blasts.rs`) on each `Blast`: a 2.6 s boom, full within 120 m, fading out by 900 m |
+| Anomalies | `audio/anomalies.rs`: `load_anomaly_sounds` builds 9 seamless loops (`seamless` pre-runs each closure's filters over the loop, and every tone runs whole cycles) and 5 one-shots once. `sync_anomaly_voices` asks `zone::senses::Senses::around(ear, CULL 60)` and keeps one `AnomalyVoice { source, hum }` per audible pair (`loudness(hum, stir, across)`), moving, gaining and pitching it each frame and despawning it when silent or not Running. `play_discharges` (bolt crack once per index per frame; bald slam via `NutSounds.slam` unless a `NutLanded { on: Bald }` within 9 m the same frame, since `fly_nuts` writes both together), `play_whirls` (ghost `stir == Active && was != Active`: gust plus a sparrow `Wings` cue), `play_tells` (`Bubble::bursts(before, now)`, `Added<Torn>`, `DryGrass` stride on a heat patch). **Why voices despawn rather than pause:** it makes pause and cull the same path, testable without an audio device |
 
 **Why `Last`.** Bevy turns an `AudioPlayer` into a sink in `PostUpdate`.
 Running after that lets `toggle_mute` reach this frame's new sinks, and lets the

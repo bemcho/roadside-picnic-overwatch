@@ -361,7 +361,7 @@ pub(crate) const GRINDER_REST: f32 = 600.0;
 const GHOST_ACTIVE: f32 = 14.0;
 const GHOST_PERIOD: f32 = 45.0;
 /// Seconds between bolts, and the sparks' warning before one.
-const STRIKE_PERIOD: f32 = 9.0;
+pub(crate) const STRIKE_PERIOD: f32 = 9.0;
 pub(crate) const STRIKE_WARNING: f32 = 1.5;
 /// How long a bolt lasts.
 pub(crate) const STRIKE_FLASH: f32 = 0.2;

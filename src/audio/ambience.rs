@@ -1,11 +1,12 @@
 //! Synthesized Zone ambience — no audio files, everything is generated.
 //!
-//! Layers, mixed into one looping WAV buffer:
-//! - wind: low-passed noise shaped by slow, incommensurate gusts
-//! - a low, uneasy drone: two detuned sines beating against each other
-//! - distant animals: sparse bird chirps
-//! - something unknown far away: occasional deep moans and faint metallic
+//! Three looping stems (`stems.rs` sets their gains):
+//! - the base: wind, low-passed noise shaped by slow, incommensurate gusts;
+//!   a low, uneasy drone, two detuned sines beating against each other; and
+//!   something unknown far away, occasional deep moans and faint metallic
 //!   pings, smeared by echo so they sound distant
+//! - the birds: sparse distant chirps, alone
+//! - the insects: a soft summer buzz in the grass
 //!
 //! Deterministic: the same seed produces the same ambience every run.
 
@@ -41,33 +42,90 @@ impl XorShift64 {
     }
 }
 
-/// Synthesizes the full ambience loop as a WAV byte buffer.
-pub fn synth_ambience_wav() -> Arc<[u8]> {
+/// The insects' loop in seconds: every buzz in it repeats a whole number of
+/// times, so it loops seamlessly.
+const INSECT_LOOP: f32 = 12.0;
+/// The insects are a soft bed under the wind.
+const INSECT_RMS: f32 = 0.045;
+
+/// The insects: (pulses a second, whole swells in the loop, swell phase, tone).
+const INSECT_VOICES: [(f32, f32, f32, f32); 4] = [
+    (45.0, 1.0, 0.0, 4400.0),
+    (52.0, 2.0, 1.9, 5150.0),
+    (38.0, 3.0, 4.2, 3850.0),
+    (61.0, 1.0, 3.1, 6050.0),
+];
+
+/// The ambience's stems as WAV byte buffers, in `Stem` order: base, birds
+/// and insects.
+pub fn synth_ambience_stems() -> [Arc<[u8]>; 3] {
     let n = (SAMPLE_RATE * DURATION_SECS) as usize;
-    let mut mix = vec![0.0f32; n];
+    let mut base = vec![0.0f32; n];
+    let mut birds = vec![0.0f32; n];
+    // One generator in the old order, so every layer is as it always was.
     let mut rng = XorShift64::new(0x5EED_20E0);
 
-    add_wind(&mut mix, &mut rng);
-    add_drone(&mut mix);
-    add_birds(&mut mix, &mut rng);
-    add_moans(&mut mix, &mut rng);
-    add_pings(&mut mix, &mut rng);
+    add_wind(&mut base, &mut rng);
+    add_drone(&mut base);
+    add_birds(&mut birds, &mut rng);
+    add_moans(&mut base, &mut rng);
+    add_pings(&mut base, &mut rng);
 
     // Fade the loop edges so the restart is seamless.
     let fade = (SAMPLE_RATE / 2) as usize;
-    for i in 0..fade {
-        let g = i as f32 / fade as f32;
-        mix[i] *= g;
-        mix[n - 1 - i] *= g;
+    for stem in [&mut base, &mut birds] {
+        for i in 0..fade {
+            let g = i as f32 / fade as f32;
+            stem[i] *= g;
+            stem[n - 1 - i] *= g;
+        }
     }
 
-    // Normalize, soft clip, and encode to 16-bit PCM.
-    let rms = (mix.iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt();
+    // Normalize both by their mix, as one loop was, soft clip, and encode
+    // to 16-bit PCM.
+    let power = base.iter().zip(&birds).map(|(a, b)| (a + b) * (a + b));
+    let rms = (power.sum::<f32>() / n as f32).sqrt();
     let gain = if rms > 0.0 { TARGET_RMS / rms } else { 1.0 };
-    encode_wav(
-        mix.len(),
-        mix.into_iter().map(|sample| (sample * gain).tanh() * 0.95),
-    )
+    let encode = |stem: Vec<f32>| encode_wav(n, stem.into_iter().map(|s| (s * gain).tanh() * 0.95));
+    [encode(base), encode(birds), synth_insects()]
+}
+
+/// Insects in summer grass: a few bright, rasping buzzes, each pulsing at
+/// its own wing rate and swelling and fading at its own slow pace.
+fn synth_insects() -> Arc<[u8]> {
+    let count = (INSECT_LOOP * SAMPLE_RATE as f32) as usize;
+    let mut rng = XorShift64::new(0x01A5_EC75);
+    let white: Vec<f32> = (0..count).map(|_| rng.next_f32() * 2.0 - 1.0).collect();
+    // Run the filters over the loop once first, so they start where they end.
+    let (mut low, mut bright) = (0.0, 0.0);
+    for &noise in &white {
+        low += (noise - low) * 0.3;
+        bright += ((noise - low) - bright) * 0.7;
+    }
+    let mut mix: Vec<f32> = white
+        .iter()
+        .enumerate()
+        .map(|(i, &noise)| {
+            let t = i as f32 / SAMPLE_RATE as f32;
+            low += (noise - low) * 0.3;
+            bright += ((noise - low) - bright) * 0.7;
+            INSECT_VOICES
+                .iter()
+                .map(|&(rate, swells, phase, tone)| {
+                    let pulse = (0.5 + 0.5 * (TAU * rate * t).sin()).powi(4);
+                    let swell = 0.5 + 0.5 * (TAU * swells * t / INSECT_LOOP + phase).sin();
+                    let rasp = bright * 0.8 + (TAU * tone * t).sin() * 0.35;
+                    rasp * pulse * swell * swell
+                })
+                .sum::<f32>()
+        })
+        .collect();
+    let rms = (mix.iter().map(|s| s * s).sum::<f32>() / count as f32).sqrt();
+    let gain = if rms > 0.0 { INSECT_RMS / rms } else { 1.0 };
+    for sample in &mut mix {
+        *sample *= gain;
+    }
+    encode_wav(count, mix)
 }
 
 /// Wind: white noise through a one-pole low-pass, shaped by slow gust LFOs.
@@ -231,26 +289,59 @@ mod tests {
         assert_eq!(declared, 2000);
     }
 
-    #[test]
-    fn wav_decodes_to_expected_size() {
-        let wav = synth_ambience_wav();
-        // 44-byte header + 2 bytes per sample.
-        assert_eq!(wav.len(), 44 + (SAMPLE_RATE * DURATION_SECS * 2) as usize);
-        // The declared data size matches the buffer.
-        let declared = u32::from_le_bytes(wav[40..44].try_into().expect("4 bytes"));
-        assert_eq!(declared as usize, wav.len() - 44);
-    }
-
-    #[test]
-    fn ambience_is_loud_enough_to_hear() {
-        let wav = synth_ambience_wav();
-        let samples: Vec<f32> = wav[44..]
+    fn samples(wav: &[u8]) -> Vec<f32> {
+        wav[44..]
             .as_chunks::<2>()
             .0
             .iter()
             .map(|&c| i16::from_le_bytes(c) as f32 / i16::MAX as f32)
-            .collect();
-        let rms = (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt();
-        assert!((0.15..0.21).contains(&rms), "ambience RMS {rms}");
+            .collect()
+    }
+
+    fn rms(samples: &[f32]) -> f32 {
+        (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn wav_decodes_to_expected_size() {
+        let [base, birds, insects] = synth_ambience_stems();
+        // 44-byte header + 2 bytes per sample.
+        for wav in [&base, &birds] {
+            assert_eq!(wav.len(), 44 + (SAMPLE_RATE * DURATION_SECS * 2) as usize);
+        }
+        assert_eq!(
+            insects.len(),
+            44 + 2 * (INSECT_LOOP * SAMPLE_RATE as f32) as usize
+        );
+        // The declared data size matches the buffer.
+        for wav in [base, birds, insects] {
+            let declared = u32::from_le_bytes(wav[40..44].try_into().expect("4 bytes"));
+            assert_eq!(declared as usize, wav.len() - 44);
+        }
+    }
+
+    #[test]
+    // The base and the birds together are as loud as the one loop was; the
+    // birds alone are sparse chirps, the insects a soft bed.
+    fn ambience_is_loud_enough_to_hear() {
+        let [base, birds, insects] = synth_ambience_stems();
+        let (base, birds) = (samples(&base), samples(&birds));
+        let mix: Vec<f32> = base.iter().zip(&birds).map(|(a, b)| a + b).collect();
+        let rms_mix = rms(&mix);
+        assert!((0.15..0.21).contains(&rms_mix), "ambience RMS {rms_mix}");
+        assert!(rms(&birds) < 0.2 * rms(&base), "birds {}", rms(&birds));
+        assert!(birds.iter().filter(|s| s.abs() > 1e-3).count() < birds.len() / 4);
+        let insects = rms(&samples(&insects));
+        assert!((0.03..0.06).contains(&insects), "insects RMS {insects}");
+    }
+
+    #[test]
+    // Every buzz repeats a whole number of times, so the loop has no seam.
+    fn the_insects_loop_without_a_seam() {
+        for (rate, swells, _, tone) in INSECT_VOICES {
+            for cycles in [rate * INSECT_LOOP, swells, tone * INSECT_LOOP] {
+                assert_eq!(cycles.fract(), 0.0, "{cycles}");
+            }
+        }
     }
 }

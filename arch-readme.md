@@ -18,8 +18,9 @@ state machine, shared asset preloading, and seven project plugins:
 - `WorldPlugin`: terrain, water, roads, scenery, base, sites, wildlife, and lighting.
 - `PlayerPlugin`: stalker, animation, camera, input, collision, and armored vehicle.
 - `ZonePlugin`: the novel's anomalies (`AnomalyKind`, one pure `effect` rule,
-  one footprint rule and the `AnomalyField` lookup in `field.rs`, code-built
-  tells, `AnomalyDischarged`), thrown nuts (G), the marked road's 27 poles, the Garage's
+  one footprint rule and the `AnomalyField` lookup in `field.rs`, what each
+  anomaly is doing for the senses (`Stir`) and where it hushes birds and
+  insects or warns a Mutt in `senses.rs`, code-built tells, `AnomalyDischarged`), thrown nuts (G), the marked road's 27 poles, the Garage's
   spots, Chapter 4's hazards (`chapter_four.rs`, `crater_seal.rs`) and the
   placeholder collectibles.
 - `StoryPlugin` (`src/story/`): Chapter 1, the run for the full empty: a
@@ -949,6 +950,16 @@ radius, and altitude; landing ravens keep the original dry perch circuit.
 The cross-module test in `wildlife.rs` verifies that every site has a nearby
 route rather than relying on accidental grid overlap.
 
+Flying birds read the anomalies through `zone::senses::Senses` (which wraps
+`AnomalyField`): `steer_clear` pushes a bird's next point out of any column
+it would cross, and a hushed perch or bird keeps aloft and silent. Mutts read
+them through `wary::MuttSenses` (senses plus `AnomalyDischarged`): whine,
+keep-out fences fed to `step`, and the `Activity::Flee` bolt. `take_mutants`
+(`victims.rs`) judges mutants with the zone's own `effect`, lays a carcass
+(`Downed::carcass`) under a `Swarm` of flies, and writes `WildlifeTaken`;
+the zone's `feed_on_wildlife` reads it back, so the anomaly feeds and goes
+off without wildlife touching anomaly state.
+
 Creature motion also writes `CreatureSound` messages. The audio plugin limits
 voices, spatializes world positions, and emits footfall, call, growl, takeoff,
 strike, alarm, and impact cues without tying the AI directly to an audio sink.
@@ -1020,6 +1031,15 @@ Important paths:
 - teleport distances reset the step clock,
 - door sounds follow actual `Driving` transitions,
 - engine sound follows occupied vehicle load,
+- the ambience is three loops (`stems.rs`: base, birds, insects), each a
+  `Layer` whose gain `sync_ambience_stems` sets from `zone::senses::quiet` at
+  the listener's ear and the daylight; no system mixes them by hand,
+- the anomalies' loops (`anomalies.rs`) are one `AnomalyVoice` per
+  (anomaly or swarm, `Hum`) in hearing, spawned and despawned by
+  `sync_anomaly_voices` as in `rotors.rs`; their one-shots (`AnomalyCue`)
+  come from `AnomalyDischarged`, `Stir` changes and the tells' `Bubble` and
+  `Torn`, and a bald discharge reuses the nut slam's clip unless a nut
+  slammed there that frame,
 - `N` mutes live `AudioSink`/`SpatialAudioSink` values and pending playback
   settings,
 - one-shot sounds are despawned through `DespawnOnExit(AppState::InGame)`.

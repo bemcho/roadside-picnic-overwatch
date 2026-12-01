@@ -1312,6 +1312,13 @@ the stalker stands still.
   guns shoot them, and a `Downed` creature stops moving and posing until it
   returns (a machine does not return; see Mutants). Wildlife is otherwise
   decorative and has no collision.
+  *Birds and the anomalies* (`movement.rs`, `zone/senses.rs`): a flying bird
+  whose next point lies within `BIRD_MARGIN` 3 m of an anomaly's footprint,
+  and no more than its reach plus 3 m above it (`AnomalyField::near`), is
+  pushed out across the ground to that margin (`steer_clear`), so a low flock
+  slides round a bald's invisible 25 m column; one above it flies straight
+  over. A landing raven whose perch circuit lies where the birds are hushed
+  (below) keeps to the air, and no bird calls inside the birds' hush.
 - **Artifact showcase** (`src/world/base/artifacts.rs`): all 14 supplied
   artifacts sit on individual lit pedestals in two seven-table rows inside the
   hangar. The west row stays outside the aisle and the east row hugs the wall,
@@ -1357,6 +1364,33 @@ the stalker stands still.
   mutant patrols use the same pad, water, road, spacing, and leash checks. A landed
   strike respawns the stalker. Mutants keep to the Zone: Harmont, the cordoned
   hangar yard and the occupied vehicle are safe.
+  *Mutts and the anomalies* (`wary.rs`, the radii in `zone/senses.rs`
+  `mutt_sense`): inside an anomaly's whine radius (grinder 15 m, bald 10,
+  bolt 12, jelly 6, heat 8, ghost 10, measured across the ground from its
+  edge; a sleeper not yet woken gives none) a Mutt whines (`Cue::Whine`) at
+  once and then every 2 to 4 s (`whine_gap`, seeded by its home), never calls,
+  and slows to its 1.25 m/s walk unless striking or bolting. While it
+  patrols, returns or bolts, `step` rejects any step that lands deeper inside
+  a keep-out (grinder 6 m, bald 4, bolt 5, jelly 2, heat 3, ghost 4); one
+  already inside may step out or along. A chase or strike lifts that, so the
+  stalker can lure a Mutt in. An `AnomalyDischarged` within `FRIGHT` 40 m sends
+  it bolting away from the blast at its sprint for `BOLT` 4 s with one yelp
+  (`Cue::Yelp`), however many go off meanwhile; then it recovers home. Other
+  mutants pay no heed.
+  *Taken by the anomalies* (`victims.rs`): every standing mutant within
+  `ROAM` 182 m of the stalker is judged as a living body by `effect`
+  (`Senses::takes`): moving if its pace is above 0.05; a cobweb's touch and a
+  heat patch's scorch leave it be. One taken lies as a carcass
+  (`Downed::carcass`): a bald presses it to `FLAT` 0.22 of its height and 1.3
+  times as long instead of tipping it, and it lies `CARCASS` 240 s before
+  sinking, returning 37 s later as any downed creature does. A `Swarm` of 12
+  flies (`swarm.rs`, shared speck mesh, circling within 0.6 m, 0.2 to 0.8 m
+  up) hangs over it for as long, shown only while the daylight is above
+  `FLY_DAYLIGHT` 0.25. `WildlifeTaken { index, kind, species, at }` tells the
+  Zone (`feed_on_wildlife`): a grinder lies spent `GRINDER_REST`, a woken
+  sleeper sleeps again, and it writes `AnomalyDischarged` (which startles the
+  Mutts near it). The anomaly is not marked found; the carcass is its tell.
+  Carcasses are not saved (the remains log can take `WildlifeTaken`).
   The original textured models use the shared wildlife rig, with species-specific
   foot and head weights. Rebuild the GLBs in `assets/models/mutants/medium/` with the
   wildlife pipeline above (they ship 37.8-39.9k triangles with 2048 px maps,
@@ -2187,7 +2221,8 @@ the stalker stands still.
   (23,840 wall posts, 9,011 boulders, 1,557 trees, 209 vegetation clusters, the
   site and building solids) and about 39 moving. Anything left without a name
   is written as `unnamed:<n>` and counted on stderr.
-- **Audio** (`src/audio/`) is synthesized at startup: looping Zone ambience,
+- **Audio** (`src/audio/`) is synthesized at startup: looping Zone ambience
+  in three stems,
   gait-dependent footsteps, jump and landing, vehicle doors, and a speed-driven
   engine. Wildlife calls, footfalls, takeoff/landing, and fight cues originate
   from the creature's world position; nearby sounds pan with the camera and fade
@@ -2197,6 +2232,42 @@ the stalker stands still.
   within 90 m and fading out by 650 m. Helicopter rotors and machine blasts
   have their own voices (see Rescue helicopter and Machines); a landing nut
   clinks, plops or, in a bald, slams (see Nuts). N mutes both positional and non-positional audio.
+  *Ambience stems* (`audio/{ambience,stems}.rs`): the base (wind, drone, the
+  far moans and pings; 150 s), the birds (the old loop's chirps alone, 150 s,
+  normalized with the base so the two sum to the old loop) and the insects
+  (a soft rasping buzz of four voices, a 12 s seamless loop, RMS 0.045).
+  `sync_ambience_stems` sets each from the listener's ear: the base stays at
+  1; the birds and the insects take the quietest any anomaly makes them
+  (`zone::senses::quiet`): 0 within its hush, measured across the ground from
+  its edge, back to 1 over `FADE` 6 m, eased over about a second. Hushes:
+  grinder 20 m and bald 15 m (both stems), a bolt 30 m only in its 1.5 s
+  warning and for `STRUCK_HUSH` 5 s after a strike, jelly 8 m and heat 12 m
+  (insects only); a sleeper not yet woken hushes nothing. The insects play
+  by day only (times `WorldClock::daylight`). The stems keep playing while
+  paused, as the single loop did.
+  *Anomaly voices* (`audio/anomalies.rs`, all clips made once at startup in
+  `AnomalySounds`): one looping spatial voice per (anomaly, `Hum`) heard at
+  the listener's ear, culled past `CULL` 60 m from the edge; its gain is
+  peak x (1 - across/reach)^2 x the phase factor, spatial scale 1/60 (so the
+  gain, not the panner, fades it). Loops (reach from the edge, peak): bald
+  hum, 31 and 31.3 Hz with harmonics beating at 0.3 Hz (15 m, 0.9) and inflow
+  hiss (6 m, 0.35); fed grinder creak, fading over `SETTLING` 90 s after a
+  meal (25 m, 0.6; an armed grinder is silent); jelly fizz (3 m, 0.4); ghost
+  whistle rising over `GHOST_RISE` 3 s in gain and pitch (0.6 to 1.2 speed)
+  (30 m, 0.7); bolt buzz, 100 Hz odd harmonics and sparks, rising over the
+  1.5 s warning (30 m, 0.8); heat tinnitus whine at 6.2 kHz (5 m, 0.25);
+  shimmer ticking seven a second with a breeze while it drifts (20 m, 0.6);
+  flies over a `Swarm` by day (12 m, 0.5). Fluff, cobweb and shadow have no
+  loop; a sleeper not yet woken is silent. One-shots (`AnomalyCue`): a bolt's
+  crack and thunder once per strike, whichever pole reports it (full within
+  40 m, gone by 250); a bald's slam (the nut slam's clip, `nuts.rs`) for any
+  bald discharge except one with a nut slam within 9 m that frame, so a nut
+  never slams twice; a ghost's gust as it starts to whirl, which also
+  flushes sparrows (`CreatureSound` `Wings`); a pop as each jelly bubble
+  bursts (`Bubble::bursts`); a dry crackle for a torn cobweb (one a frame);
+  and dry-grass crackle every `CRACKLE_STRIDE` 0.7 m the stalker walks on a
+  heat patch. Pausing despawns every voice and cue; mute (N) starts new
+  voices muted and plays no cues; all leave with the Zone (`DespawnOnExit`).
   Playback follows the system's default audio output.
   *Footsteps* (`audio/footsteps.rs`) sound the ground underfoot: weeds, earth,
   mud, gravel (crushed stone), asphalt, rock, stepping stones and metal, each

@@ -21,6 +21,7 @@ pub(crate) mod markers;
 mod nuts;
 pub(crate) mod remains;
 pub(crate) mod scatter;
+pub(crate) mod senses;
 mod tells;
 // Consumed by the occupant-aware vehicle effects (plan 04, task 2).
 #[allow(dead_code)]
@@ -116,6 +117,13 @@ impl Plugin for ZonePlugin {
                     tells::turn_shadows,
                     tells::crackle_lightning,
                 )
+                    .run_if(in_state(InGamePhase::Running)),
+            )
+            .add_message::<senses::WildlifeTaken>()
+            .add_systems(
+                Update,
+                senses::feed_on_wildlife
+                    .after(anomalies::trigger_anomalies)
                     .run_if(in_state(InGamePhase::Running)),
             );
     }

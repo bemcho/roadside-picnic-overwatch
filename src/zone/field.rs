@@ -31,10 +31,6 @@ pub(crate) fn footprint_edge(radius: f32, reach: f32, offset: Vec2, height: f32)
 
 /// One anomaly as the field sees it from a point.
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "read by the Zone-anomaly plans 02-06")
-)]
 pub(crate) struct FieldHit {
     pub entity: Entity,
     /// Its row in `placements` (`Anomaly::index`), the save's key.
@@ -45,6 +41,9 @@ pub(crate) struct FieldHit {
     pub offset: Vec2,
     /// Signed distance to its edge (`footprint_edge`): negative inside.
     pub edge: f32,
+    /// Signed distance to its edge across the ground alone, whatever the
+    /// height: what an ear hears by, above even a low reach.
+    pub across: f32,
 }
 
 /// Every anomaly in the Zone, found or not, for whatever needs to keep out
@@ -52,10 +51,6 @@ pub(crate) struct FieldHit {
 /// shimmer drifts. A linear scan: the Zone holds under a hundred, so no
 /// spatial index until a measurement asks for one.
 #[derive(SystemParam)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the Zone-anomaly plans 02-06")
-)]
 pub(crate) struct AnomalyField<'w, 's> {
     anomalies: Query<
         'w,
@@ -69,18 +64,22 @@ pub(crate) struct AnomalyField<'w, 's> {
     >,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "used by the Zone-anomaly plans 02-06")
-)]
 impl AnomalyField<'_, '_> {
     /// The anomaly whose edge is nearest `point`, if the Zone holds any.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "used by the Zone-anomaly plans 02-06")
+    )]
     pub(crate) fn edge_distance(&self, point: Vec3) -> Option<FieldHit> {
         self.hits(point).min_by(|a, b| a.edge.total_cmp(&b.edge))
     }
 
     /// Whether `point` is inside an anomaly widened by `margin` meters (0:
     /// inside one, as `effect` judges it).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "used by the Zone-anomaly plans 02-06")
+    )]
     pub(crate) fn within(&self, point: Vec3, margin: f32) -> bool {
         self.near(point, margin).next().is_some()
     }
@@ -88,6 +87,12 @@ impl AnomalyField<'_, '_> {
     /// Every anomaly `point` is inside of, widened by `margin` meters.
     pub(crate) fn near(&self, point: Vec3, margin: f32) -> impl Iterator<Item = FieldHit> {
         self.hits(point).filter(move |hit| hit.edge < margin)
+    }
+
+    /// Every anomaly whose edge lies within `distance` of `point` across the
+    /// ground, however high above or below it the point is.
+    pub(crate) fn around(&self, point: Vec3, distance: f32) -> impl Iterator<Item = FieldHit> {
+        self.hits(point).filter(move |hit| hit.across < distance)
     }
 
     fn hits(&self, point: Vec3) -> impl Iterator<Item = FieldHit> {
@@ -102,6 +107,7 @@ impl AnomalyField<'_, '_> {
                     kind: anomaly.kind,
                     offset,
                     edge: footprint_edge(anomaly.radius, anomaly.kind.reach(), offset, height),
+                    across: offset.length() - anomaly.radius,
                 }
             })
     }
@@ -254,6 +260,26 @@ mod tests {
         assert_eq!(hit.map(|hit| hit.entity), Some(found));
         let both = ask(&mut world, |field| field.near(Vec3::X * 5.0, 5.0).count());
         assert_eq!(both, 2);
+    }
+
+    #[test]
+    // An ear well above a jelly's 0.6 m reach is still near it: `around`
+    // goes by the ground alone, where `near` lifts the reach only by its margin.
+    fn around_measures_across_the_ground_whatever_the_height() {
+        let mut world = World::new();
+        lay(&mut world, AnomalyKind::WitchsJelly, 0, Vec3::ZERO);
+        let ear = Vec3::new(3.0, 2.7, 0.0);
+        let hit = ask(&mut world, move |field| field.around(ear, 2.0).next());
+        let hit = hit.expect("the jelly is around");
+        assert!((hit.across - 1.4).abs() < 1e-5 && (hit.edge - 2.1).abs() < 1e-5);
+        assert_eq!(
+            ask(&mut world, move |field| field.near(ear, 2.0).count()),
+            0
+        );
+        assert_eq!(
+            ask(&mut world, move |field| field.around(ear, 1.0).count()),
+            0
+        );
     }
 
     #[test]

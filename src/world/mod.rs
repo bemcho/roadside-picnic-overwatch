@@ -90,6 +90,7 @@ pub(crate) use townsfolk::Pedestrian;
 pub(crate) use turrets::{Gun, GunSound};
 pub use weather::{Sky, Weather, Wind, WorldClock};
 pub(crate) use wildlife::{CreatureSound, Cue as CreatureCue, Kind as CreatureKind};
+pub(crate) use wildlife::{FLY_DAYLIGHT, Swarm};
 
 use bevy::camera::visibility::{RenderLayers, VisibilityRange};
 use bevy::light::atmosphere::ScatteringMedium;
@@ -272,6 +273,8 @@ impl Plugin for WorldPlugin {
                     wildlife::move_mutants,
                     wildlife::march_machines,
                     wildlife::fell_downed,
+                    wildlife::take_mutants,
+                    (wildlife::dress_swarms, wildlife::buzz_swarms).chain(),
                 ),
                 (explosions::set_off_blasts, explosions::burn_blasts).chain(),
                 wildlife::pose_wildlife,
