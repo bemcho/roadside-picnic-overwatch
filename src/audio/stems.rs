@@ -1,5 +1,5 @@
 //! The Zone's ambience in three stems, each a loop of its own: the base
-//! (wind, drone and the far-off moans and pings), the birds, and the
+//! (the drone and the far-off moans and pings), the birds, and the
 //! insects. The birds and the insects fall silent near the anomalies that
 //! hush them (`zone::senses::hush`), over `FADE` meters, easing over about a
 //! second; the insects buzz by day only. The base never changes.
@@ -219,8 +219,8 @@ mod tests {
     }
 
     #[test]
-    // By day the birds and insects hush by a bald while the wind and drone
-    // play on; at night the insects are off whatever is near.
+    // By day the birds and insects hush by a bald while the drone plays
+    // on; at night the insects are off whatever is near.
     fn the_birds_and_insects_hush_by_day_and_the_base_plays_on() {
         let [base, birds, insects] = gains(&mut stems_by_bald(12.0, 3.0));
         assert_eq!(base, 1.0);
