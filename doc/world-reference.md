@@ -1820,7 +1820,9 @@ the stalker stands still.
     `a_respawn_puts_every_sleeper_back_to_sleep`). **Linked
     bolts** (`Link`): a lightning with a partner strikes together with it (both keep the
     lower index's clock) and its bolt arcs along the ground between them, a body's height
-    up, so the strike kills within reach of the segment, not only of each centre
+    up (each pole draws the arc, on its own clock, from a metre-long mesh scaled to the
+    gap; every lightning's meshes and materials are made once, `BoltLook`, test
+    `linked_bolts_share_one_arc_mesh`), so the strike kills within reach of the segment, not only of each centre
     (`segment_offset`); a prone body is still spared. The pair at 2240 m flanks the pass 11
     m apart: the gap between is the trap. **Spanning grinders** (`Anomaly.radius`,
     `RAMP_GRINDER_RADIUS` 4.8 m): an anomaly's reach is its own radius (still its kind's by

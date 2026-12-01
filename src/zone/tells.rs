@@ -240,6 +240,7 @@ pub(super) fn dress_anomalies(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut bolt_look: Local<Option<BoltLook>>,
     anomalies: Query<Undressed, Added<Anomaly>>,
 ) {
     for (entity, anomaly, pose, sent_later, link) in &anomalies {
@@ -256,7 +257,8 @@ pub(super) fn dress_anomalies(
             AnomalyKind::Shadow => shadow(&mut parent, looks),
             AnomalyKind::Lightning => {
                 let across = link.map(|link| link.0 - pose.translation.xz());
-                lightning(&mut parent, looks, seed, across);
+                let look = bolt_look.get_or_insert_with(|| BoltLook::new(looks));
+                lightning(&mut parent, look, seed, across);
             }
             AnomalyKind::HeatPatch => heat(&mut parent, looks),
             AnomalyKind::CrawlingShimmer => {
@@ -480,19 +482,38 @@ fn shadow(parent: &mut EntityCommands, (meshes, materials): Looks) {
     ));
 }
 
+/// Every lightning's meshes and materials, made once: the sparks, the bolt
+/// into the ground and a linked pair's arc, a metre long and scaled to the
+/// gap, so both poles of every pair share it.
+pub(super) struct BoltLook {
+    spark: Handle<Mesh>,
+    lilac: Handle<StandardMaterial>,
+    strike: Handle<Mesh>,
+    arc: Handle<Mesh>,
+    bolt: Handle<StandardMaterial>,
+}
+
+impl BoltLook {
+    fn new((meshes, materials): Looks) -> Self {
+        Self {
+            spark: meshes.add(Sphere::new(0.05)),
+            lilac: materials.add(glow(
+                Color::srgb(0.8, 0.6, 1.0),
+                LinearRgba::rgb(4.0, 2.4, 8.0),
+            )),
+            strike: meshes.add(Cuboid::new(0.12, 30.0, 0.12)),
+            arc: meshes.add(Cuboid::new(0.1, 0.1, 1.0)),
+            bolt: materials.add(glow(
+                Color::srgb(0.75, 1.0, 0.8),
+                LinearRgba::rgb(30.0, 60.0, 40.0),
+            )),
+        }
+    }
+}
+
 /// Sparks, a bolt into the ground and, for a linked pair, one arcing
 /// `across` to the partner a body's height up.
-fn lightning(
-    parent: &mut EntityCommands,
-    (meshes, materials): Looks,
-    seed: i32,
-    across: Option<Vec2>,
-) {
-    let lilac = materials.add(glow(
-        Color::srgb(0.8, 0.6, 1.0),
-        LinearRgba::rgb(4.0, 2.4, 8.0),
-    ));
-    let spark = meshes.add(Sphere::new(0.05));
+fn lightning(parent: &mut EntityCommands, look: &BoltLook, seed: i32, across: Option<Vec2>) {
     for i in 0..SPARKS as i32 {
         let at = Vec3::new(
             lattice_hash(i, seed, 61) - 0.5,
@@ -501,32 +522,29 @@ fn lightning(
         ) * Vec3::new(5.0, 2.0, 5.0);
         parent.with_child((
             Spark(at),
-            Mesh3d(spark.clone()),
-            MeshMaterial3d(lilac.clone()),
+            Mesh3d(look.spark.clone()),
+            MeshMaterial3d(look.lilac.clone()),
             Transform::from_translation(at),
             Visibility::Hidden,
             NotShadowCaster,
         ));
     }
-    let bolt = materials.add(glow(
-        Color::srgb(0.75, 1.0, 0.8),
-        LinearRgba::rgb(30.0, 60.0, 40.0),
-    ));
     if let Some(across) = across {
         parent.with_child((
             Bolt,
-            Mesh3d(meshes.add(Cuboid::new(0.1, 0.1, across.length()))),
-            MeshMaterial3d(bolt.clone()),
+            Mesh3d(look.arc.clone()),
+            MeshMaterial3d(look.bolt.clone()),
             Transform::from_translation((across * 0.5).extend(1.2).xzy())
-                .with_rotation(Quat::from_rotation_y(across.x.atan2(across.y))),
+                .with_rotation(Quat::from_rotation_y(across.x.atan2(across.y)))
+                .with_scale(Vec3::new(1.0, 1.0, across.length())),
             Visibility::Hidden,
             NotShadowCaster,
         ));
     }
     parent.with_child((
         Bolt,
-        Mesh3d(meshes.add(Cuboid::new(0.12, 30.0, 0.12))),
-        MeshMaterial3d(bolt),
+        Mesh3d(look.strike.clone()),
+        MeshMaterial3d(look.bolt.clone()),
         Transform::from_xyz(0.0, 15.0, 0.0),
         Visibility::Hidden,
         NotShadowCaster,
@@ -925,6 +943,40 @@ mod tests {
         );
         let clear = drift.past(25.0);
         assert!((drift.at(clear).length() - 25.0).abs() < 1e-2);
+    }
+
+    #[test]
+    // A linked pair's poles each draw the arc between them (each flashes it
+    // on its own clock), from one shared mesh, as every bolt shares its looks.
+    fn linked_bolts_share_one_arc_mesh() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .add_systems(Update, dress_anomalies);
+        let (a, b) = (Vec2::new(-795.0, 123.2), Vec2::new(-789.9, 132.9));
+        for (index, (at, partner)) in [(20, (a, b)), (21, (b, a))] {
+            app.world_mut().spawn((
+                Anomaly::new(AnomalyKind::Lightning, index),
+                Transform::from_translation(at.extend(0.0).xzy()),
+                Link(partner),
+            ));
+        }
+        app.update();
+        let world = app.world_mut();
+        let arcs: Vec<(AssetId<Mesh>, f32)> = world
+            .query_filtered::<(&Mesh3d, &Transform), With<Bolt>>()
+            .iter(world)
+            .filter(|(_, pose)| pose.translation.y < 2.0)
+            .map(|(mesh, pose)| (mesh.id(), pose.scale.z))
+            .collect();
+        assert_eq!(arcs.len(), 2, "one arc from each pole");
+        assert_eq!(arcs[0].0, arcs[1].0, "the same mesh");
+        for (_, length) in &arcs {
+            assert!((length - a.distance(b)).abs() < 1e-3, "{length}");
+        }
+        let meshes = world.resource::<Assets<Mesh>>().len();
+        assert_eq!(meshes, 3, "spark, strike and arc, made once");
     }
 
     #[test]
