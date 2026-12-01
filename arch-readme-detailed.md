@@ -1820,6 +1820,27 @@ system resets). A role's turn is in model axes, conjugated into the bone through
 its parent's held turn, which is why the A-posed soldier rig and the T-posed
 humanoid rig share one curve (`player/animation/death_rig.rs`).
 
+```mermaid
+flowchart LR
+    D["Died { who, cause, at }"] --> S["start_dying: Dying { motion(cause), t0 = DeathClock, at, yaw } + Unreported(outcome)"]
+    D --> U["die: Fallen, InGamePhase::Dead"]
+    S --> F["freeze_dying_clips (On Add Dying)"]
+    S --> P["DeathPoseSystems: held * pose(motion, DeathClock - t0)"]
+    S --> R["report_deaths: age >= beat -> DeathOutcome, once"]
+    U --> M["mourn: drain, titles and MOURNING count from the beat"]
+    M --> RS["Respawn"] --> C["recover_the_dead: remove Dying, Maimed; thaw clips"]
+```
+
+The death clock is a resource of its own (`DeathClock`, ticked in `PreUpdate`
+outside `InGamePhase::Paused`) because game time runs on under the pause menu:
+the world clock and the anomalies' cycles read it, and a dying NPC must hold
+still there. The splash waits for the motion's beat (`DeathMotion::beat`) before
+it drains (`ui/death.rs`, `DeathSplash::beat`): with a 1.4 s drain starting at
+once, a grinder's 2.4 s wringing would play under gray. A soft leg (`Maimed`,
+from a witch's jelly) halves `walk_speed` and blocks run and jump in
+`move_player`, and `limp_maimed` (in `DeathPoseSystems`, before the capture)
+wobbles the left shin over the clip; `cure_in_yard` and a respawn clear it.
+
 ### 7.5 Driving
 
 ```mermaid
@@ -2765,7 +2786,8 @@ production (test-only `add_message` calls left out):
 
 | Message | Declared | Registered by | Writers | Readers |
 |---|---|---|---|---|
-| `Died { who, cause, at }` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies` (`Cause::Anomaly { kind, index }`), `stop_hearts` (`Cause::HeartFailure { index }`; `zone/anomalies.rs`; the body's own `Who`), `fire_turrets` (`turrets/fire.rs`; the target's `who`, `Cause::Gun`), `move_mutants` (`wildlife/mutants.rs`; `Who::Stalker`, `Cause::Mutant`) | `die` (`ui/death.rs`): stores `Fallen`, sets `InGamePhase::Dead` |
+| `Died { who, cause, at }` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies` (`Cause::Anomaly { kind, index }`), `stop_hearts` (`Cause::HeartFailure { index }`; `zone/anomalies.rs`; the body's own `Who`), `fire_turrets` (`turrets/fire.rs`; the target's `who`, `Cause::Gun`), `move_mutants` (`wildlife/mutants.rs`; `Who::Stalker`, `Cause::Mutant`) | `die` (`ui/death.rs`): stores `Fallen { who, cause }`, sets `InGamePhase::Dead`; `start_dying` (`player/death.rs`): `Dying` on the body |
+| `DeathOutcome { who, cause, at, anomaly_index, position, yaw, pose }` | `player/death.rs` | `PlayerPlugin` | `report_deaths` at the motion's beat, `recover_the_dead` for one still held at a respawn | none yet (the remains, plan 03 Task 2) |
 | `AnomalyDischarged { index, kind, at }` | `zone/anomalies.rs` | `ZonePlugin` | `trigger_anomalies` (a body or galosh taken), `fly_nuts` (a bald's slam), `cycle_anomalies` (each pole as a bolt strikes) | none yet (wildlife and sound, plans 04-05) |
 | `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends off the walk (or on it with no save); `apply_load` (`save/mod.rs`), a save loaded in place; `close_walk_scene` (`story/expedition/mod.rs`), after the last words | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` and `send_shimmers` (`zone/`), `cut_on_respawn` (`story/cutscene.rs`) |
 | `SaveRestored` | `save/mod.rs` | `SavePlugin` | `restore_progress` | `run_rescue` (`world/rescue.rs`), `berth_on_restore` (`story/mod.rs`), `end_on_restore` and `keep_arthur` (`story/expedition/`) |

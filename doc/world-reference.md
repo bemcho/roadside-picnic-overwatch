@@ -1520,12 +1520,18 @@ the stalker stands still.
   does to a victim (offset, height, moving, prone, living), tested without a
   world. Radius and reach (m): bald 4.5 / 25 (it kills anything under it,
   the galosh too); meat grinder 3 / 3 (kills the living, then lies spent
-  600 s); witch's jelly 1.6 / 0.6; burning fluff 10 / 3 (harmless to a
+  600 s); witch's jelly 1.6 / 0.6 (a leg in it goes soft, `Effect::Maim`:
+  `Maimed` halves the stalker's walk, stops running and jumping and wobbles the
+  left shin 0.2 rad, until a respawn or load or the hangar yard, `cure_in_yard`;
+  it kills a body lying in it, one standing in it 3 s, `JELLY_IMMERSION` counted
+  in `Immersed` and wearing off as fast once clear, and the galosh); burning fluff 10 / 3 (harmless to a
   suited stalker); silver cobweb 1 / 3 (a touch starts `HeartFailure`: the
   stalker drops dead 180 s later, wherever they are, every other anomaly
   still taking them meanwhile; dying of anything else clears it,
   `heal_on_respawn`); merry ghost 3.5 / 3
-  (active 14 s of every 45); shadow 1.5 (harmless); lightning 4 / 12 (a bolt
+  (active 14 s of every 45; it kills a body standing in it and throws one lying
+  low 2-4 m straight out, clear of its whirl when that is in reach, alive:
+  `Effect::Shove`, `shove`, `Shoved`, landed on the ground by `throw_shoved`); shadow 1.5 (harmless); lightning 4 / 12 (a bolt
   every 9 s after 1.5 s of sparks; prone bodies are spared); heat patch
   12 / 3 (scorches after 2.5 s); crawling shimmer 6 / 8 (takes only what
   moves: walking, running, crawling or climbing; a body standing or lying
@@ -2169,8 +2175,20 @@ the stalker stands still.
   role is `Chest`, under `UpperChest`). The roles are tagged when the scene is ready;
   `DeathPoseSystems` runs in `PostUpdate` after the clips and the bodies' own pitch
   (`pose_arthur` is ordered before it), holds the pose each bone died in, and gives
-  it back when `Dying` is removed, scale included. `Dying` is timed on
-  `Time::elapsed_secs`, which keeps running in `Dead` and under the pause menu.
+  it back when `Dying` is removed, scale included. `Dying` is timed on the
+  `DeathClock`, which runs in the Zone but stops under the pause menu (game time
+  runs on there). **Starting and ending a death** (`src/player/death.rs`):
+  `start_dying` puts `Dying` on the body whose `Mortal` a `Died` names, with the
+  motion `motion(cause)` picks (bald, grinder, ghost, lightning, heat, shimmer and
+  jelly their own; a stopped heart, a mutant, a gun or anything else `Slump`), its
+  yaw the body's facing; `freeze_dying_clips` pauses the body's clips while it dies
+  (`thaw_dying_clips` resumes them). Each motion has a *beat*, when the death splash
+  may start to drain (`DeathMotion::beat`): bald 0.15 s, grinder 2.4, ghost 1.8,
+  lightning 0.6, heat 1.6, shimmer 1.0, jelly 2.0, slump 0.5. At the beat
+  `report_deaths` writes one `DeathOutcome { who, cause, at, anomaly_index,
+  position, yaw, pose }` (`position` is where the hips come to rest, `pose` the
+  `DeathMotion`), the remains' handoff; `recover_the_dead` hands on any still held
+  and clears `Dying` and `Maimed` on a `Respawn` (a load sends one too).
 - **Sky & lighting** (`src/world/mod.rs`, `weather.rs`) use Bevy's physical `Atmosphere` with
   a `SunDisk` lit at `lux::RAW_SUNLIGHT` and a moon at `MOON_LUX`; the camera runs HDR at
   `Exposure { ev100: 13.0 }` by day, eased toward 9.0 at night by `light_the_sky`. Tune light
@@ -2378,12 +2396,19 @@ the stalker stands still.
   Perimeter gun writes `Died { who, cause, at }` (the stalker, or Arthur on Chapter 4's walk),
   and the Zone stops (`InGamePhase::Dead`, held
   like a pause: the world stays spawned, its sounds stop as in a pause and
-  only the ambience plays on; Esc does nothing). Over
+  only the ambience plays on; Esc does nothing). The body's death motion plays
+  first, for its beat (see **Stalker model**, death poses: 0.15 s for a bald to
+  2.4 s for a grinder); everything below counts from the beat. Over
   1.4 s the player camera's `ColorGrading` drains to gray (`post_saturation`
   1 to 0) and dims by 1.2 stops, while a full-screen veil flushes dark red and
-  settles to 45 % black. "THE ZONE TOOK YOU" (or "ARTHUR IS GONE" when `Fallen`
-  says Arthur died) fades in at 0.6 s and "You wake at the hangar,
-  alive and empty-handed." at 1.8 s (`ui/text.rs`). At 4.5 s the splash writes
+  settles to 45 % black. The title fades in at 0.6 s: what took the stalker
+  ("THE BALD PRESSED YOU FLAT", "THE MEAT GRINDER WRUNG YOU OUT", "THE MERRY
+  GHOST THREW YOU DOWN", "THE BOLT FOUND YOU", "THE GROUND BURNED YOU THROUGH",
+  "THE SHIMMER TOOK YOU", "THE WITCHES' JELLY HAD YOU"; "THE ZONE TOOK YOU" for a
+  stopped heart, whose cobweb is never told, and every other death), or the name
+  of a story character who died ("ARTHUR IS GONE", "KIRILL IS GONE", "TENDER IS
+  GONE", from `Fallen { who, cause }`); "You wake at the hangar,
+  alive and empty-handed." follows at 1.8 s (`ui/text.rs`). At 4.5 s the splash writes
   `Respawn`, the stalker wakes at the hangar and the colour returns at once. While
   Chapter 4's walk is under way (`Expedition::UnderWay`) the line is "The walk is
   lost." and the splash writes `LoadSave` of the newest save instead, keeping what

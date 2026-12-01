@@ -21,22 +21,20 @@ pub(super) const HIP_HEIGHT: f32 = 0.9;
 pub(super) const LIE_HIPS: f32 = 0.25;
 const GRAVITY: f32 = 9.81;
 
-/// A body dying in the Zone. Added when `Died` is written for it, and taken
-/// off by its respawn (the stalker) or its despawn (an NPC).
+/// Seconds the Zone has run outside the pause menu: the death motions'
+/// clock. Game time runs on under the pause menu (the world clock and the
+/// anomalies' cycles read it), but a dying body holds still there.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct DeathClock(pub f32);
+
+/// A body dying in the Zone. Added when `Died` is written for it (or by a
+/// scripted death), and taken off by a respawn or its despawn.
 #[derive(Component, Clone, Copy, Debug)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "written from `Died` by the next task of plan 02")
-)]
 pub struct Dying {
     pub motion: DeathMotion,
-    /// When it began, in `Time::elapsed_secs`.
+    /// When it began, on the [`DeathClock`].
     pub t0: f32,
     /// Where the body stood, for the remains it leaves.
-    #[cfg_attr(
-        test,
-        expect(dead_code, reason = "read by the remains' handoff, plan 02")
-    )]
     pub at: Vec3,
     /// The heading the motion throws or draws the body along, about +Y as
     /// the body's own: its facing, or away from a bolt.
@@ -45,20 +43,13 @@ pub struct Dying {
 
 impl Dying {
     /// Seconds into the motion.
-    pub(super) fn age(&self, now: f32) -> f32 {
+    pub(crate) fn age(&self, now: f32) -> f32 {
         (now - self.t0).max(0.0)
     }
 }
 
 /// The death motion, one per way the Zone kills; `Died`'s cause picks it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "picked from `Died`'s cause by the next task of plan 02"
-    )
-)]
 pub enum DeathMotion {
     /// Mosquito bald: pressed flat in two frames.
     Bald,
@@ -105,8 +96,23 @@ impl DeathMotion {
         }
     }
 
+    /// Seconds into the motion when the death splash starts to drain: it
+    /// has shown what killed the body by then (a bald's press is over at
+    /// once, but the eye needs a moment to catch it).
+    pub fn beat(self) -> f32 {
+        match self {
+            Self::Bald => 0.15,
+            Self::Grinder => 2.4,
+            Self::Ghost => 1.8,
+            Self::Lightning => 0.6,
+            Self::Heat => 1.6,
+            Self::Shimmer => 1.0,
+            Self::Jelly => 2.0,
+            Self::Slump => 0.5,
+        }
+    }
+
     /// The pose it holds at the end, where the remains go.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the remains' handoff, plan 02"))]
     pub fn final_pose(self) -> DyingPose {
         pose(self, self.length())
     }
@@ -205,10 +211,6 @@ impl DyingPose {
 
     /// Where the hips are, relative to the soles' place at death: where
     /// the remains lie.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the remains' placement, plan 02")
-    )]
     pub fn hips(&self) -> Vec3 {
         self.offset + self.turn * Vec3::Y * HIP_HEIGHT
     }
@@ -489,6 +491,14 @@ mod tests {
         for motion in DeathMotion::ALL {
             assert!((0.0..=3.0).contains(&motion.length()), "{motion:?}");
         }
+    }
+
+    /// When the death splash starts to drain: the moment the motion has
+    /// shown what killed the body.
+    #[test]
+    fn each_death_has_its_beat() {
+        let beats = DeathMotion::ALL.map(DeathMotion::beat);
+        assert_eq!(beats, [0.15, 2.4, 1.8, 0.6, 1.6, 1.0, 2.0, 0.5]);
     }
 
     /// No jumps: the hips never move faster than a falling body, nor the body

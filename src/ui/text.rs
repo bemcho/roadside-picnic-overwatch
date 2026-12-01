@@ -13,6 +13,15 @@ pub const ENTERING_ZONE: &str = "Entering the Zone...";
 /// The death splash.
 pub const DEATH_TITLE: &str = "THE ZONE TOOK YOU";
 pub const DEATH_LINE: &str = "You wake at the hangar, alive and empty-handed.";
+/// The stalker's death splash, by what took them; a death of no anomaly's
+/// doing, or a heart that stopped, gets `DEATH_TITLE`.
+pub const DEATH_TITLE_BALD: &str = "THE BALD PRESSED YOU FLAT";
+pub const DEATH_TITLE_GRINDER: &str = "THE MEAT GRINDER WRUNG YOU OUT";
+pub const DEATH_TITLE_GHOST: &str = "THE MERRY GHOST THREW YOU DOWN";
+pub const DEATH_TITLE_LIGHTNING: &str = "THE BOLT FOUND YOU";
+pub const DEATH_TITLE_HEAT: &str = "THE GROUND BURNED YOU THROUGH";
+pub const DEATH_TITLE_SHIMMER: &str = "THE SHIMMER TOOK YOU";
+pub const DEATH_TITLE_JELLY: &str = "THE WITCHES' JELLY HAD YOU";
 /// The death splash when the Zone takes Arthur on Chapter 4's walk.
 pub const DEATH_TITLE_ARTHUR: &str = "ARTHUR IS GONE";
 /// The death splash when the Zone takes one of Chapter 1's crew.

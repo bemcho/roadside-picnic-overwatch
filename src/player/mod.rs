@@ -2,6 +2,7 @@
 
 mod animation;
 mod camera;
+mod death;
 mod lamps;
 mod orders;
 mod path;
@@ -32,14 +33,9 @@ use crate::world::{
 };
 
 pub(crate) use animation::Gait;
-#[expect(
-    unused_imports,
-    reason = "the death motions' interface; `Died` starts them in the next task of plan 02"
-)]
-pub(crate) use animation::{DeathMotion, Dying};
-pub(crate) use animation::{DeathPoseSystems, DeathRig, Rig};
+pub(crate) use animation::{DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Rig};
 use animation::{
-    StalkerModel, animate_stalker, attach_stalker_animator, capture_dying_rigs,
+    StalkerModel, animate_stalker, attach_stalker_animator, capture_dying_rigs, limp_maimed,
     load_stalker_animations, pause_stalker_animation, pose_dying_bones, pose_dying_rigs,
     pose_stalker_body, resume_stalker_animation, swing_coat, tag_death_rig,
 };
@@ -48,6 +44,7 @@ use camera::{
     Ears, LOOK_HEIGHT, fit_view_to_zoom, follow_player, grab_cursor_while_orbiting, orbit_camera,
     pan_camera,
 };
+pub(crate) use death::{DeathOutcome, Maimed, motion};
 pub(crate) use orders::{MoveOrder, cast_to_ground};
 use orders::{Turning, issue_move_order, prepare_order_markers, replan_order, sync_order_markers};
 pub(crate) use vehicle::{DECK, Driving, Galosh, fly_galosh, interact_vehicle, spawn_galosh};
@@ -87,6 +84,9 @@ const STALKER: Crusher = Crusher {
 
 /// How fast the stalker climbs a solid they press against, in m/s.
 const CLIMB_SPEED: f32 = 1.2;
+
+/// The share of the walking pace left on a soft leg.
+const LIMP_PACE: f32 = 0.5;
 
 /// The solids that stop the stalker: unclimbable ones (`fence`) or the rest.
 type Solids<'w, 's> = Query<
@@ -231,6 +231,8 @@ impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Respawn>()
             .add_message::<Died>()
+            .add_message::<DeathOutcome>()
+            .init_resource::<DeathClock>()
             .add_plugins(route::RoutePlugin)
             .add_systems(Startup, load_stalker_animations)
             .add_systems(
@@ -283,6 +285,26 @@ impl Plugin for PlayerPlugin {
                 )
                     .run_if(in_state(InGamePhase::Running)),
             )
+            // A death starts its body's motion, which hands on its outcome at
+            // its beat; in any phase, since the Zone stops (`Dead`) the frame
+            // after a death and a respawn comes as it runs again.
+            .add_systems(PreUpdate, death::tick_death_clock.run_if(death::clock_runs))
+            .add_systems(
+                Update,
+                (
+                    death::start_dying,
+                    death::report_deaths,
+                    death::recover_the_dead,
+                )
+                    .chain()
+                    .run_if(in_state(AppState::InGame)),
+            )
+            .add_systems(
+                Update,
+                death::cure_in_yard.run_if(in_state(InGamePhase::Running)),
+            )
+            .add_observer(death::freeze_dying_clips)
+            .add_observer(death::thaw_dying_clips)
             // A dying body's pose goes over its clip and its own pitch, in
             // `Dead` for the stalker and while `Running` for anyone else.
             .add_observer(tag_death_rig)
@@ -294,7 +316,12 @@ impl Plugin for PlayerPlugin {
             )
             .add_systems(
                 PostUpdate,
-                (capture_dying_rigs, pose_dying_rigs, pose_dying_bones)
+                (
+                    limp_maimed,
+                    capture_dying_rigs,
+                    pose_dying_rigs,
+                    pose_dying_bones,
+                )
                     .chain()
                     .in_set(DeathPoseSystems)
                     .run_if(in_state(AppState::InGame)),
@@ -434,13 +461,15 @@ type Walker<'w, 's> = Query<
         &'static mut Locomotion,
         &'static mut Transform,
         &'static mut MoveOrder,
+        Has<Maimed>,
     ),
     (Without<Driving>, Without<Slung>),
 >;
 
 /// WASD movement relative to where the camera looks, Shift to run, Space to
 /// jump, Ctrl to crawl; without WASD input the stalker follows its
-/// point-and-click [`MoveOrder`]. The stalker turns to face the direction of
+/// point-and-click [`MoveOrder`]. On a soft leg ([`Maimed`]) they limp at
+/// half their walking pace and can neither run nor jump. The stalker turns to face the direction of
 /// travel, walks through solids lighter than them, climbs the others they press
 /// against (all but the unclimbable ones), and stays on the terrain or the top
 /// they stand on unless airborne.
@@ -452,7 +481,8 @@ fn move_player(
     cameras: Query<&OrbitCamera>,
     mut players: Walker,
 ) {
-    let Ok((player, mut locomotion, mut transform, mut order)) = players.single_mut() else {
+    let Ok((player, mut locomotion, mut transform, mut order, maimed)) = players.single_mut()
+    else {
         return;
     };
     let heading = cameras
@@ -486,12 +516,15 @@ fn move_player(
     let crawling =
         locomotion.grounded && keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     let running = !crawling
+        && !maimed
         && (keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
             || ordered.is_some() && order.runs());
     let speed = if crawling {
         player.crawl_speed
     } else if running {
         player.run_speed
+    } else if maimed {
+        player.walk_speed * LIMP_PACE
     } else {
         player.walk_speed
     };
@@ -544,7 +577,7 @@ fn move_player(
         Turning::InPlace,
     );
 
-    if locomotion.grounded && !crawling && keys.just_pressed(KeyCode::Space) {
+    if locomotion.grounded && !crawling && !maimed && keys.just_pressed(KeyCode::Space) {
         locomotion.vertical_speed = player.jump_speed;
     }
     let (y, vertical_speed, grounded) = match climb {
@@ -688,6 +721,51 @@ mod tests {
         assert!(feet.x > 60.0, "stalker should have run east, at {feet}");
         let locomotion = app.world().get::<Locomotion>(player).expect("locomotion");
         assert_eq!(locomotion.gait, Gait::Run);
+    }
+
+    #[test]
+    fn a_soft_leg_halves_the_walk_and_neither_runs_nor_jumps() {
+        use std::time::Duration;
+
+        use bevy::time::TimeUpdateStrategy;
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .insert_resource(Terrain::new())
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_systems(Update, move_player);
+        app.world_mut()
+            .spawn((PlayerCamera, Transform::default(), OrbitCamera::default()));
+        let start = ground_position(&Terrain::new(), Vec3::new(40.0, 0.0, -60.0));
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Maimed,
+                Locomotion {
+                    grounded: true,
+                    ..default()
+                },
+                Transform::from_translation(start),
+            ))
+            .id();
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::KeyW);
+        keys.press(KeyCode::ShiftLeft);
+        keys.press(KeyCode::Space);
+        for _ in 0..40 {
+            app.update();
+            let locomotion = app.world().get::<Locomotion>(player).expect("player");
+            assert!(locomotion.grounded, "no jump");
+            assert_ne!(locomotion.gait, Gait::Run);
+        }
+        let locomotion = app.world().get::<Locomotion>(player).expect("player");
+        let speed = locomotion.planar_velocity.length();
+        let half = Player::default().walk_speed * 0.5;
+        assert!((speed - half).abs() < 0.1, "limping at {speed}");
     }
 
     #[test]
