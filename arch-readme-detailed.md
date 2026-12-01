@@ -579,7 +579,7 @@ sequenceDiagram
     participant P as StateTransition / PostUpdate
     participant L as Last (InGame)
     participant F as saves/*.txt
-    M->>F: slots::list (newest first, damaged last)
+    M->>F: slots::list (newest first, unreadable last)
     M->>U: splash: SavedProgress, then AppState::InGame
     M->>U: in the Zone: LoadSave(Progress)
     P->>P: begin_load (PostUpdate): PendingLoad, InGamePhase::Running
@@ -601,8 +601,9 @@ sequenceDiagram
   and `surveyed` as a 0/1 string. A v1 file (no `saved`, no `finished`) still
   reads, as does a v2 one from before Chapter 4 (no `chapter4 done`, so not
   done); a chapter that stands done is inserted into `finished` on reading. A wrong
-  header, a non-finite number or a parse error makes the slot "Damaged save",
-  listed but not loadable.
+  header, a non-finite number or a parse error, like a file that is not UTF-8
+  or can't be read at all, makes the slot "Unreadable save" (`read_slot`),
+  listed but not loadable; only a missing file leaves the slot out.
 - **Why a load is a respawn**: "every `Respawn` reader (most run only in
   `InGamePhase::Running`) clears what the load replaces in the same frame";
   `begin_load` resumes first, and `restore_progress` runs after them in

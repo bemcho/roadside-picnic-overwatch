@@ -519,7 +519,7 @@ pub const SAVE_NEW_GAME: &str = "New game";
 /// An empty slot in the save list.
 pub const SAVE_EMPTY: &str = "New save";
 /// A slot whose file cannot be read.
-pub const SAVE_DAMAGED: &str = "Damaged save";
+pub const SAVE_UNREADABLE: &str = "Unreadable save";
 pub const SAVE_CHAPTER_DETAIL: &str = "replay from the briefing";
 /// Where a save stands, when it is at no named place.
 pub const SAVE_PLACE_ZONE: &str = "the Zone";

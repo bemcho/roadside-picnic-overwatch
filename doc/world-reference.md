@@ -2180,7 +2180,9 @@ the stalker stands still.
   `chapter1 done`, `chapter4 done`, `finished <chapters ever finished>`, surveyed);
   a v1 file still reads (no date), as does a v2 one from before Chapter 4 (no
   `chapter4 done`: not done). A chapter that stands done is always among those
-  finished. A damaged file is listed but can't be loaded.
+  finished. A file the game can't read (damaged, not UTF-8, no
+  permission) is listed as "Unreadable save" and can't be loaded; saving
+  over it still asks first.
   - **The menu** (`SaveMenu::{Closed, Load, Save}`, a top-level state): on
     the splash, once loading finishes, the load list: Continue (the newest
     readable save), every slot newest first, a "Chapter 1" replay once any

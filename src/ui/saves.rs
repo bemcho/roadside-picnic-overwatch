@@ -55,7 +55,7 @@ impl Plugin for SavesPlugin {
 enum Row {
     /// The newest loadable save, and the slot it is in.
     Continue(Progress, Slot),
-    /// A slot with a file; its progress is `None` when the file is damaged.
+    /// A slot with a file; its progress is `None` when the game can't read it.
     Saved(SlotInfo),
     /// A finished chapter to replay from its start.
     Chapter(u8),
@@ -129,7 +129,7 @@ fn columns(row: &Row) -> (String, String) {
             slot_name(info.slot),
             info.progress
                 .as_ref()
-                .map_or_else(|| text::SAVE_DAMAGED.to_owned(), detail),
+                .map_or_else(|| text::SAVE_UNREADABLE.to_owned(), detail),
         ),
         Row::Chapter(number) => (
             text::save_chapter(*number),
@@ -703,8 +703,11 @@ mod tests {
         assert!(matches!(rows[1], Row::NewGame));
         assert_eq!(
             columns(&rows[0]),
-            ("Save 3".into(), text::SAVE_DAMAGED.into())
+            ("Save 3".into(), text::SAVE_UNREADABLE.into())
         );
+        // The save list shows it too, so saving over it asks first.
+        let save_rows = super::rows(SaveMenu::Save, &slots);
+        assert!(matches!(&save_rows[2], Row::Saved(i) if i.progress.is_none()));
     }
 
     #[test]

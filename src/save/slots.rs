@@ -31,14 +31,15 @@ impl Slot {
     }
 }
 
-/// A slot with a file in it; `progress` is `None` when the file is damaged.
+/// A slot with a file in it; `progress` is `None` when the game can't read
+/// it (damaged, not UTF-8, no permission).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SlotInfo {
     pub slot: Slot,
     pub progress: Option<Progress>,
 }
 
-/// The slots that hold a file, newest first and damaged ones last.
+/// The slots that hold a file, newest first and unreadable ones last.
 pub(crate) fn list() -> Vec<SlotInfo> {
     folder().map(|dir| list_in(&dir)).unwrap_or_default()
 }
@@ -66,19 +67,27 @@ pub(crate) fn migrate() {
 #[cfg(not(target_arch = "wasm32"))]
 fn list_in(dir: &Path) -> Vec<SlotInfo> {
     let mut slots: Vec<SlotInfo> = Slot::all()
-        .filter_map(|slot| {
-            let text = std::fs::read_to_string(dir.join(slot.file_name())).ok()?;
-            Some(SlotInfo {
-                slot,
-                progress: Progress::from_text(&text),
-            })
-        })
+        .filter_map(|slot| read_slot(dir, slot))
         .collect();
-    // Newest first; a damaged save (None) sorts last.
+    // Newest first; an unreadable save (None) sorts last.
     slots.sort_by_key(|info| {
         std::cmp::Reverse(info.progress.as_ref().map(|progress| progress.saved_at))
     });
     slots
+}
+
+/// The slot's file, if it has one. One the game can't read is still listed,
+/// so the player sees it before saving over it.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_slot(dir: &Path, slot: Slot) -> Option<SlotInfo> {
+    let progress = match std::fs::read(dir.join(slot.file_name())) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
+        Err(_) => None,
+        Ok(bytes) => String::from_utf8(bytes)
+            .ok()
+            .and_then(|text| Progress::from_text(&text)),
+    };
+    Some(SlotInfo { slot, progress })
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -216,6 +225,28 @@ mod tests {
         );
         assert_eq!(read_in(&dir, Slot::Player(1)).ok(), Some(saved_at(20)));
         assert!(read_in(&dir, Slot::Player(3)).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn files_the_game_cannot_read_are_listed_unreadable() {
+        let dir = scratch("unreadable");
+        write_in(&dir, Slot::Player(1), &saved_at(10)).expect("written");
+        // Not UTF-8, and a folder where a file should be: neither reads.
+        std::fs::write(dir.join("save-4.txt"), [0xff, 0xfe, 0x00]).expect("written");
+        std::fs::create_dir(dir.join("save-5.txt")).expect("made");
+        let listed: Vec<(Slot, bool)> = list_in(&dir)
+            .into_iter()
+            .map(|info| (info.slot, info.progress.is_some()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (Slot::Player(1), true),
+                (Slot::Player(4), false),
+                (Slot::Player(5), false),
+            ]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
