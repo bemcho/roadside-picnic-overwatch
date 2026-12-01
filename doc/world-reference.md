@@ -1737,8 +1737,8 @@ the stalker stands still.
   save ID; a bake may only append, a digest test pins the rows) and writes
   `artifacts.json`; `python3 tools/plot_scatter_overlay.py --artifacts --scale
   2` draws them (diamonds by tier, a tick to the anomaly) as
-  `artifacts_overlay.png`. 34 anomaly slots have no legal spot and breed
-  nothing (the bake prints them). Rows: 18 empty, 10 bracelet, 10 pins &
+  `artifacts_overlay.png`. A slot with no legal spot breeds nothing (the bake
+  prints these barren slots: mostly balds and grinders on Chapter 4's lanes). Rows: 18 empty, 10 bracelet, 10 pins &
   needles, 7 so-so, 7 spinning ring, 6 wriggling magnet, 5 sponge, 5 white
   ring, 4 black spark, 4 lobster eyes, 3 itcher, 1 death lamp, 1 full empty;
   by source 18 bald, 10 fluff, 10 lightning, 9 jelly, 8 heat, 5 grinder, 5
@@ -1746,8 +1746,10 @@ the stalker stands still.
   `spawn_artifacts` (OnEnter, after `spawn_anomalies`, under `ZoneRoot`) lays
   each kind's medium model (`ARTIFACT_PREVIEWS`, the showcase's preloaded
   handle) on `mesh_height_at`, hand-sized (0.18-0.45 m), turned by its row,
-  with an additive emissive halo (3 000 nits, a material per kind, no light:
-  about a third of white at EV 13, plain at night), fading out 30-40 m past the
+  with an additive emissive halo (3 000 nits, exposure-weighted
+  (`emissive_exposure_weight` 1.0; the default 0.0 would read 3000 times
+  white), a material per kind, no light: about a third of white at EV 13,
+  plain at night), fading out 30-40 m past the
   tactical reach (`detail_range(30, 10)`); no collider. Within 8 m of an
   artifact of a scanned kind (black spark, bracelet, empty, full empty, pins
   & needles, so-so) its 4K scan is wanted through `GpuScans` (lead

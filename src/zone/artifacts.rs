@@ -307,6 +307,9 @@ pub(super) fn spawn_artifacts(
             perceptual_roughness: 1.0,
             reflectance: 0.0,
             alpha_mode: AlphaMode::Add,
+            // Physical units: the default (0.0) leaves emissive out of the
+            // exposure, which would show 3000 nits as 3000 times white.
+            emissive_exposure_weight: 1.0,
             ..default()
         })
     });
@@ -637,6 +640,19 @@ mod tests {
             .count();
         let glows = world.query_filtered::<(), With<Glow>>().iter(world).count();
         assert_eq!((bodies, glows), (ARTIFACTS.len(), ARTIFACTS.len()));
+        // The glow is in physical units: weighted by the exposure, or 3000
+        // nits would read as 3000 times white.
+        let glow = world
+            .query_filtered::<&MeshMaterial3d<StandardMaterial>, With<Glow>>()
+            .iter(world)
+            .next()
+            .map(|material| material.0.clone())
+            .expect("a glow");
+        let material = world
+            .resource::<Assets<StandardMaterial>>()
+            .get(&glow)
+            .expect("the glow's material");
+        assert_eq!(material.emissive_exposure_weight, 1.0);
     }
 
     #[test]
