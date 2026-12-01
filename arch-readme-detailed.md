@@ -2727,14 +2727,19 @@ The wreck entity instantiates the vehicle's own scene (`HullModel::of`); its
 `WorldInstanceReady` observer (`bend_wreck`) lists the mesh entities with
 their placement in hull space (root scale times the local chain), takes the
 hull's bounds from their vertices and picks the `Deformation`.
-`build_wrecks` bends 250k vertex passes a frame: each mesh's final shape is
+`build_wrecks` bends `BEND_BUDGET` = 20k vertices a frame (about 5 ms), slice by slice
+(`MeshBend`: pass 0 the final shape, then one pass per keyframe), so the
+carrier's 168k-vertex body spreads over frames instead of stalling one (a
+whole-mesh pass measured about 0.26 ms per 1000 vertices). Each mesh's final shape is
 keyed by (source mesh, the bend's `Debug` text) in `WreckShapes`, which holds
 only `AssetId`s and revives a live one with `get_strong_handle`, so identical
 wrecks share a mesh and a dropped one is rebuilt rather than leaked. A fresh
 wreck also gets a crumpling copy of each mesh with morph targets: one for the
-linear bends (squash, sag), up to `TWIST_KEYFRAMES` = 8 for the twist, capped
-so vertices x targets x 9 stays within 2048², with hat weights
-(`keyframe_weights`) blending two neighbouring keyframes. The GPU blends the
+linear bends (squash, sag), 6 to 8 (`TWIST_KEYFRAMES`) for the twist, as many
+as keep vertices x targets x 9 within 2048² (`keyframes`); a mesh too big for
+the minimum (the carrier body, 168k vertices) gets none and its wreck lands
+already bent, as does a loaded one. Hat weights (`keyframe_weights`) blend
+two neighbouring keyframes. The GPU blends the
 targets every frame; the CPU computes nothing per frame but the weights. At
 the end `freeze` swaps in the shared final shape, drops the targets,
 `NoFrustumCulling` and the stale `Aabb`.

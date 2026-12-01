@@ -349,8 +349,10 @@ impl VertexData {
 }
 
 /// A copy of `source` with `deformation` run to `progress`: the source, which
-/// every vehicle of the kind shares, is only read. `None` if its CPU data is
+/// every vehicle of the kind shares, is only read. The game bends a slice
+/// of vertices at a time (`wreckage::MeshBend`); this is the reference. `None` if its CPU data is
 /// missing. The copy's `Aabb` component, if an entity has one, is stale.
+#[cfg(test)]
 pub(crate) fn deformed_mesh(
     source: &Mesh,
     deformation: &Deformation,

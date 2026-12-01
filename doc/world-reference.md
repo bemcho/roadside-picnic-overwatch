@@ -1621,15 +1621,17 @@ the stalker stands still.
   placeholder (`Wrecked`; its `Seat`, `Collider` and `Recoverable` stowed,
   `sync_fleet`), the one `Vehicle` stays. A separate wreck entity
   (`sync_wrecks`, under the `ZoneRoot`, one per record, the vehicle's own scene
-  and collider; an overturned galosh lies on its top on `OVERTURNED` pillars)
-  bends each mesh once to its final shape (`build_wrecks`, 250k vertex passes
-  a frame), shared through `WreckShapes` by identical bends and never written
+  and collider; an overturned galosh lies on its top, resting on its middle with the stern
+  fin sunk in the ground (`middle_top`), on `OVERTURNED` pillars)
+  bends each mesh once to its final shape (`build_wrecks`, 20k vertices a
+  frame, slice by slice), shared through `WreckShapes` by identical bends and never written
   into the source mesh. A fresh wreck falls from where the vehicle was and
   crumples by morph targets (`crumple_wrecks`: bald 0.6 s, grinder 1.5 s,
   jelly 4 s, ghost flip 1 s): squash and sag move each vertex along a line,
   so one target, the final shape, weighted by progress is the whole motion;
-  the twist turns vertices on arcs, so it gets up to 8 keyframe targets
-  blended pairwise (fewer where Bevy's 2048² morph limit is reached). Then the
+  the twist turns vertices on arcs, so it gets 6 to 8 keyframe targets
+  blended pairwise, as many as Bevy's 2048² morph limit allows; a mesh too big
+  for 6 (the carrier body) lands already wrung. Then the
   mesh swaps to the shared final shape and drops its targets; a loaded wreck
   appears in it directly. A hangar respawn after a death re-parks a wrecked
   car in the yard, whole (`replace_wrecked_car`); a load's respawn does not.

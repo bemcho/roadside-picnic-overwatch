@@ -14,6 +14,7 @@
 
 use std::collections::HashMap;
 use std::f32::consts::PI;
+use std::ops::Range;
 
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::NoFrustumCulling;
@@ -23,7 +24,7 @@ use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 
 use super::hulls::{HullEffect, HullKind, HullStruck};
-use super::wreck::{Deformation, Encounter, Hull, VertexData, deformed_mesh};
+use super::wreck::{Deformation, Encounter, Hull, VertexData};
 use super::{AnomalyKind, Condition, Fleet, ZoneRoot};
 use crate::player::vehicle::{
     Carrier, HullModel, OVERTURNED, Seat, Solids, Vehicle, clear_exit, grounded_idle,
@@ -36,14 +37,18 @@ use crate::world::{Collider, Recoverable, Terrain, parked_car};
 pub(crate) const WRECK_CAP: usize = 16;
 /// How far past an anomaly's radius a survivor is set down, in meters.
 const BAIL_MARGIN: f32 = 1.0;
-/// Most keyframes a twisting mesh crumples through; fewer where the mesh is
-/// too large for that many morph targets.
-const TWIST_KEYFRAMES: usize = 8;
+/// Keyframes a twisting hull crumples through, at most and at least: each
+/// pair is blended linearly, and a blend across more than a sixth of the
+/// twist's 1-1.5 turns visibly shrinks the hull towards its axis. A hull
+/// whose largest mesh can't hold the least (the carrier's 168k-vertex body)
+/// lands already wrung.
+const TWIST_KEYFRAMES: (usize, usize) = (6, 8);
 /// Bevy's limit on one mesh's morph data: vertices x targets x 9 floats.
 const MORPH_COMPONENTS: usize = 2048 * 2048;
-/// Vertex passes the wrecks bend per frame, so a carrier's 209k vertices
-/// spread over several frames instead of one long one.
-const BEND_BUDGET: usize = 250_000;
+/// Vertices the wrecks bend per frame, a pass at a time (the final shape,
+/// then each keyframe), so the carrier's 209k vertices spread over frames:
+/// about 5 ms a frame (a playtest measured 40k at 6 to 22 ms, median 11).
+const BEND_BUDGET: usize = 20_000;
 
 /// A vehicle the anomalies have wrecked: a hidden placeholder without its
 /// seat until a hangar respawn replaces it (the car) or the chapter berths
@@ -74,15 +79,21 @@ pub(crate) struct FreshWrecks(HashMap<u64, Transform>);
 #[derive(Resource, Default)]
 pub(crate) struct WreckShapes(HashMap<(AssetId<Mesh>, String), AssetId<Mesh>>);
 
-/// A wreck whose meshes are still being bent, a few per frame.
+/// A wreck whose meshes are still being bent, a slice per frame.
 #[derive(Component)]
 pub(super) struct Bending {
     deformation: Option<Deformation>,
-    /// Meshes not bent yet, each with its placement in the hull.
+    /// Meshes not started yet, each with its placement in the hull.
     pending: Vec<(Entity, Affine3A)>,
+    /// The mesh being bent.
+    current: Option<MeshBend>,
+    /// Keyframe targets each mesh crumples through: 0 for a loaded wreck,
+    /// or one too large to crumple.
+    keyframes: usize,
     fresh: bool,
     bent: Vec<Bent>,
-    /// The topmost point of the hull, which an overturned hull lies on.
+    /// The top of the hull's middle (`middle_top`), which an overturned
+    /// hull lies on.
     top: f32,
 }
 
@@ -411,7 +422,7 @@ fn bend_wreck(
             pending.push((entity, scale * placement(entity, root, &parents, &nodes)));
         }
     }
-    let hull = bounds(&pending, &nodes, &meshes);
+    let (hull, largest) = bounds(&pending, &nodes, &meshes);
     let record = &wreck.0;
     let center = record.local_center();
     let encounter = Encounter {
@@ -421,15 +432,26 @@ fn bend_wreck(
         seed: record.seed,
     };
     let deformation = Deformation::choose(record.kind, &encounter).filter(|_| !record.overturned());
+    let top = if record.overturned() {
+        middle_top(&placed_points(&pending, &nodes, &meshes), hull)
+    } else {
+        hull.max.y
+    };
     if deformation.is_none() {
         pending.clear();
     }
+    let keyframes = match deformation {
+        Some(deformation) if fresh => keyframes(&deformation, largest),
+        _ => 0,
+    };
     commands.entity(root).insert(Bending {
         deformation,
         pending,
+        current: None,
+        keyframes,
         fresh,
         bent: Vec::new(),
-        top: hull.max.y,
+        top,
     });
 }
 
@@ -451,12 +473,14 @@ fn placement(entity: Entity, root: Entity, parents: &Query<&ChildOf>, nodes: &No
     placed
 }
 
-/// The hull's bounds: every vertex of every mesh, placed in the hull.
-fn bounds(pending: &[(Entity, Affine3A)], nodes: &Nodes, meshes: &Assets<Mesh>) -> Hull {
+/// The hull's bounds (every vertex of every mesh, placed in the hull) and
+/// its largest mesh's vertex count.
+fn bounds(pending: &[(Entity, Affine3A)], nodes: &Nodes, meshes: &Assets<Mesh>) -> (Hull, usize) {
     let mut hull = Hull {
         min: Vec3::INFINITY,
         max: Vec3::NEG_INFINITY,
     };
+    let mut largest = 0;
     for (entity, to_hull) in pending {
         let Some(data) = nodes
             .get(*entity)
@@ -466,6 +490,7 @@ fn bounds(pending: &[(Entity, Affine3A)], nodes: &Nodes, meshes: &Assets<Mesh>) 
         else {
             continue;
         };
+        largest = largest.max(data.positions.len());
         for p in data.positions {
             let p = to_hull.transform_point3(p);
             hull.min = hull.min.min(p);
@@ -473,12 +498,61 @@ fn bounds(pending: &[(Entity, Affine3A)], nodes: &Nodes, meshes: &Assets<Mesh>) 
         }
     }
     if hull.min.x > hull.max.x {
-        return Hull {
+        hull = Hull {
             min: Vec3::ZERO,
             max: Vec3::ZERO,
         };
     }
-    hull
+    (hull, largest)
+}
+
+/// The top of the hull's middle half along its length: what an overturned
+/// hull lies on, so a fin or mast at either end sinks into the ground
+/// instead of holding the hull up.
+fn middle_top(points: &[Vec3], hull: Hull) -> f32 {
+    let size = hull.max - hull.min;
+    let along = |p: Vec3| if size.z >= size.x { p.z } else { p.x };
+    let (start, end) = (along(hull.min), along(hull.max));
+    let quarter = (end - start) / 4.0;
+    let middle = start + quarter..=end - quarter;
+    points
+        .iter()
+        .filter(|&&p| middle.contains(&along(p)))
+        .map(|p| p.y)
+        .fold(hull.min.y, f32::max)
+}
+
+/// Every vertex of the pending meshes, placed in the hull.
+fn placed_points(
+    pending: &[(Entity, Affine3A)],
+    nodes: &Nodes,
+    meshes: &Assets<Mesh>,
+) -> Vec<Vec3> {
+    pending
+        .iter()
+        .filter_map(|(entity, to_hull)| {
+            let mesh = meshes.get(&nodes.get(*entity).ok()?.1?.0)?;
+            Some((VertexData::from_mesh(mesh)?, to_hull))
+        })
+        .flat_map(|(data, to_hull)| {
+            data.positions
+                .into_iter()
+                .map(|p| to_hull.transform_point3(p))
+        })
+        .collect()
+}
+
+/// How many keyframe targets a fresh wreck crumples through: one for a bend
+/// whose vertices move in straight lines (squash, sag), several for the
+/// twist, as many as Bevy's morph limit allows its largest mesh; none if
+/// that is too few to look right.
+fn keyframes(deformation: &Deformation, largest: usize) -> usize {
+    let (least, most) = match deformation {
+        Deformation::Twist { .. } => TWIST_KEYFRAMES,
+        _ => (1, 1),
+    };
+    let fits = MORPH_COMPONENTS / (largest * MorphAttributes::COMPONENT_COUNT).max(1);
+    if fits < least { 0 } else { fits.min(most) }
 }
 
 /// The bottom corner of the hull nearest the anomaly: the wheel that went in.
@@ -499,7 +573,7 @@ fn nearest_wheel(hull: Hull, center: Vec2) -> Vec3 {
     )
 }
 
-/// Bends the wrecks' meshes, [`BEND_BUDGET`] vertex passes a frame. A wreck
+/// Bends the wrecks' meshes, [`BEND_BUDGET`] vertices a frame. A wreck
 /// whose meshes are all bent crumples (fresh) or takes its final shape.
 pub(super) fn build_wrecks(
     mut commands: Commands,
@@ -510,25 +584,41 @@ pub(super) fn build_wrecks(
 ) {
     let mut budget = BEND_BUDGET;
     for (root, mut bending, wreck, pose) in &mut wrecks {
-        while budget > 0
-            && let Some((entity, to_hull)) = bending.pending.pop()
-        {
-            let (Ok(Mesh3d(source)), Some(deformation)) =
-                (sources.get(entity), bending.deformation)
-            else {
+        while budget > 0 {
+            let bending = &mut *bending;
+            if bending.current.is_none() {
+                let Some((entity, to_hull)) = bending.pending.pop() else {
+                    break;
+                };
+                let (Ok(Mesh3d(source)), Some(deformation)) =
+                    (sources.get(entity), bending.deformation)
+                else {
+                    continue;
+                };
+                let bend = Bend {
+                    source: source.id(),
+                    deformation,
+                    to_hull,
+                };
+                bending.current =
+                    MeshBend::start(entity, bend, bending.keyframes, &meshes, &mut shapes);
                 continue;
+            }
+            let Some(current) = bending.current.as_mut() else {
+                break;
             };
-            let bend = Bend {
-                source: source.id(),
-                deformation,
-                to_hull,
-            };
-            if let Some((bent, passes)) =
-                bend.build(entity, bending.fresh, &mut meshes, &mut shapes)
+            budget = budget.saturating_sub(current.step(budget));
+            if current.finished()
+                && let Some(bent) = bending
+                    .current
+                    .take()
+                    .and_then(|done| done.finish(&mut meshes, &mut shapes))
             {
-                budget = budget.saturating_sub(passes);
                 bending.bent.push(bent);
             }
+        }
+        if bending.current.is_some() {
+            continue;
         }
         if !bending.pending.is_empty() {
             continue;
@@ -546,15 +636,20 @@ pub(super) fn build_wrecks(
             continue;
         }
         for bent in &bent {
-            if let Some((crumpling, keyframes)) = &bent.crumpling {
-                commands.entity(bent.entity).insert((
-                    Mesh3d(crumpling.clone()),
-                    MeshMorphWeights::Value {
-                        weights: vec![0.0; *keyframes],
-                    },
-                    NoFrustumCulling,
-                ));
-            }
+            // A mesh too big for morph targets falls already bent.
+            let Some((crumpling, keyframes)) = &bent.crumpling else {
+                commands
+                    .entity(bent.entity)
+                    .insert(Mesh3d(bent.shape.clone()));
+                continue;
+            };
+            commands.entity(bent.entity).insert((
+                Mesh3d(crumpling.clone()),
+                MeshMorphWeights::Value {
+                    weights: vec![0.0; *keyframes],
+                },
+                NoFrustumCulling,
+            ));
         }
         commands.entity(root).insert(Crumpling {
             from: *pose,
@@ -648,96 +743,167 @@ struct Bend {
 }
 
 impl Bend {
-    /// The mesh's final shape, shared through `shapes`, and for a fresh
-    /// wreck its crumpling copy, swapped onto `entity`; with the vertex
-    /// passes it took.
-    fn build(
-        &self,
-        entity: Entity,
-        fresh: bool,
-        meshes: &mut Assets<Mesh>,
-        shapes: &mut WreckShapes,
-    ) -> Option<(Bent, usize)> {
-        let data = VertexData::from_mesh(meshes.get(self.source)?)?;
-        let vertices = data.positions.len();
-        let key = (
+    /// The key its final shape is shared under: identical bends of one
+    /// source mesh (the `Debug` text holds every number of both).
+    fn key(&self) -> (AssetId<Mesh>, String) {
+        (
             self.source,
             format!("{:?} {:?}", self.deformation, self.to_hull),
-        );
-        let cached = shapes
+        )
+    }
+}
+
+/// One mesh being bent pass by pass: its final shape (unless shared
+/// already), then each keyframe, a slice of vertices at a time.
+struct MeshBend {
+    entity: Entity,
+    bend: Bend,
+    whole: VertexData,
+    /// The final shape already shared by an identical bend, if any, or the
+    /// one this bend's first pass made.
+    shared: Option<AssetId<Mesh>>,
+    last: Option<VertexData>,
+    keyframes: usize,
+    /// The pass under way: 0 the final shape, k keyframe k.
+    pass: usize,
+    /// This pass's vertices so far.
+    done: VertexData,
+    targets: Vec<MorphAttributes>,
+}
+
+impl MeshBend {
+    /// Starts on `entity`'s mesh, or `None` if its CPU data is missing.
+    fn start(
+        entity: Entity,
+        bend: Bend,
+        keyframes: usize,
+        meshes: &Assets<Mesh>,
+        shapes: &mut WreckShapes,
+    ) -> Option<Self> {
+        let whole = VertexData::from_mesh(meshes.get(bend.source)?)?;
+        let shared = shapes
             .0
-            .get(&key)
-            .and_then(|&id| meshes.get_strong_handle(id));
-        let mut passes = 0;
-        let shape = match cached {
-            Some(shape) => shape,
-            None => {
-                let mesh = deformed_mesh(
-                    meshes.get(self.source)?,
-                    &self.deformation,
-                    1.0,
-                    self.to_hull,
-                )?;
-                passes += vertices;
+            .get(&bend.key())
+            .copied()
+            .filter(|&id| meshes.contains(id));
+        Some(Self {
+            entity,
+            bend,
+            done: slice(&whole, 0..0),
+            whole,
+            // A shared shape skips the first pass.
+            pass: usize::from(shared.is_some()),
+            shared,
+            last: None,
+            keyframes,
+            targets: Vec::new(),
+        })
+    }
+
+    fn finished(&self) -> bool {
+        self.pass > self.keyframes
+    }
+
+    /// Bends up to `budget` more vertices of the pass under way, finishing
+    /// a pass when its last vertex is in; returns the vertices bent (none
+    /// once finished, as a shape already shared starts).
+    fn step(&mut self, budget: usize) -> usize {
+        if self.finished() {
+            return 0;
+        }
+        let vertices = self.whole.positions.len();
+        let from = self.done.positions.len();
+        let to = (from + budget).min(vertices);
+        let progress = if self.pass == 0 {
+            1.0
+        } else {
+            self.pass as f32 / self.keyframes as f32
+        };
+        let part = slice(&self.whole, from..to).deformed(
+            &self.bend.deformation,
+            progress,
+            self.bend.to_hull,
+        );
+        append(&mut self.done, part);
+        if to == vertices {
+            self.end_pass();
+        }
+        (to - from).max(1)
+    }
+
+    fn end_pass(&mut self) {
+        let done = std::mem::replace(&mut self.done, slice(&self.whole, 0..0));
+        if self.pass > 0 {
+            let whole = &self.whole;
+            self.targets.extend((0..whole.positions.len()).map(|i| {
+                let tangent = match (&done.tangents, &whole.tangents) {
+                    (Some(bent), Some(source)) => (bent[i] - source[i]).truncate(),
+                    _ => Vec3::ZERO,
+                };
+                MorphAttributes::new(
+                    done.positions[i] - whole.positions[i],
+                    done.normals[i] - whole.normals[i],
+                    tangent,
+                )
+            }));
+        } else {
+            self.last = Some(done);
+        }
+        self.pass += 1;
+    }
+
+    /// The bent mesh: its final shape, shared through `shapes`, and its
+    /// crumpling copy if it has keyframes.
+    fn finish(self, meshes: &mut Assets<Mesh>, shapes: &mut WreckShapes) -> Option<Bent> {
+        let shape = match (
+            self.shared.and_then(|id| meshes.get_strong_handle(id)),
+            self.last,
+        ) {
+            (Some(shape), _) => shape,
+            (None, Some(last)) => {
+                let mut mesh = meshes.get(self.bend.source)?.clone();
+                last.write_to(&mut mesh).ok()?;
                 let shape = meshes.add(mesh);
                 shapes.0.retain(|_, id| meshes.contains(*id));
-                shapes.0.insert(key, shape.id());
+                shapes.0.insert(self.bend.key(), shape.id());
                 shape
             }
+            (None, None) => return None,
         };
-        let keyframes = if fresh { self.keyframes(vertices) } else { 0 };
-        let crumpling = if keyframes > 0 {
-            let source = meshes.get(self.source)?;
-            let crumpling = self.crumpling(source, &data, keyframes)?;
-            passes += vertices * keyframes;
-            Some((meshes.add(crumpling), keyframes))
+        let crumpling = if self.keyframes > 0 {
+            let mut mesh = meshes.get(self.bend.source)?.clone();
+            mesh.try_set_morph_targets(self.targets).ok()?;
+            Some((meshes.add(mesh), self.keyframes))
         } else {
             None
         };
-        let bent = Bent {
-            entity,
+        Some(Bent {
+            entity: self.entity,
             shape,
             crumpling,
-        };
-        Some((bent, passes))
+        })
     }
+}
 
-    fn bent(&self, data: &VertexData, progress: f32) -> VertexData {
-        data.deformed(&self.deformation, progress, self.to_hull)
+/// The vertices in `range` of `data`.
+fn slice(data: &VertexData, range: Range<usize>) -> VertexData {
+    VertexData {
+        positions: data.positions[range.clone()].to_vec(),
+        normals: data.normals[range.clone()].to_vec(),
+        tangents: data.tangents.as_ref().map(|t| t[range.clone()].to_vec()),
+        colors: data.colors.as_ref().map(|c| c[range].to_vec()),
     }
+}
 
-    /// How many keyframe targets the mesh crumples through: one for a bend
-    /// whose vertices move in straight lines, a few for the twist, as many
-    /// as Bevy's morph limit allows for its vertex count.
-    fn keyframes(&self, vertices: usize) -> usize {
-        let wanted = match self.deformation {
-            Deformation::Twist { .. } => TWIST_KEYFRAMES,
-            _ => 1,
-        };
-        wanted.min(MORPH_COMPONENTS / (vertices * MorphAttributes::COMPONENT_COUNT).max(1))
+/// `more` after the vertices already in `data`.
+fn append(data: &mut VertexData, more: VertexData) {
+    data.positions.extend(more.positions);
+    data.normals.extend(more.normals);
+    if let (Some(tangents), Some(more)) = (&mut data.tangents, more.tangents) {
+        tangents.extend(more);
     }
-
-    /// The source with one morph target per keyframe: keyframe k (1-based)
-    /// is the bend at k / `keyframes`.
-    fn crumpling(&self, source: &Mesh, data: &VertexData, keyframes: usize) -> Option<Mesh> {
-        let mut targets = Vec::with_capacity(data.positions.len() * keyframes);
-        for k in 1..=keyframes {
-            let frame = self.bent(data, k as f32 / keyframes as f32);
-            for i in 0..data.positions.len() {
-                let tangent = match (&frame.tangents, &data.tangents) {
-                    (Some(bent), Some(whole)) => (bent[i] - whole[i]).truncate(),
-                    _ => Vec3::ZERO,
-                };
-                targets.push(MorphAttributes::new(
-                    frame.positions[i] - data.positions[i],
-                    frame.normals[i] - data.normals[i],
-                    tangent,
-                ));
-            }
-        }
-        let mut mesh = source.clone();
-        mesh.try_set_morph_targets(targets).ok()?;
-        Some(mesh)
+    if let (Some(colors), Some(more)) = (&mut data.colors, more.colors) {
+        colors.extend(more);
     }
 }
 /// The save's word for each anomaly kind.
@@ -795,6 +961,7 @@ mod tests {
     use bevy::mesh::{Indices, PrimitiveTopology};
     use bevy::world_serialization::WorldAsset;
 
+    use super::super::wreck::deformed_mesh;
     use super::*;
     use crate::save::progress_sample;
 
@@ -1092,6 +1259,8 @@ mod tests {
                 Bending {
                     deformation: Some(deformation),
                     pending: vec![(mesh, Affine3A::IDENTITY)],
+                    current: None,
+                    keyframes: usize::from(fresh),
                     fresh,
                     bent: Vec::new(),
                     top: 1.0,
@@ -1159,6 +1328,48 @@ mod tests {
     }
 
     #[test]
+    fn a_fresh_wreck_too_big_for_morph_targets_falls_already_bent() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .insert_resource(Terrain::new())
+            .init_resource::<WreckShapes>()
+            .add_systems(Update, build_wrecks);
+        let source = app.world_mut().resource_mut::<Assets<Mesh>>().add(strip(8));
+        let [mesh, _] = bending_pair(&mut app, &source, true);
+        for mut bending in app
+            .world_mut()
+            .query::<&mut Bending>()
+            .iter_mut(app.world_mut())
+        {
+            bending.keyframes = 0;
+        }
+        app.update();
+        let mut falling = app.world_mut().query_filtered::<(), With<Crumpling>>();
+        assert!(falling.iter(app.world()).next().is_some(), "it still falls");
+        let shape = app.world().get::<Mesh3d>(mesh).map(|m| m.0.clone());
+        assert_ne!(shape, Some(source), "the bent shape from the first frame");
+        assert!(app.world().get::<MeshMorphWeights>(mesh).is_none());
+    }
+
+    #[test]
+    fn an_overturned_hull_rests_on_its_middle_not_on_a_fin_at_its_end() {
+        // A 6 m hull, 1 m deep, with a 2.5 m fin at its stern.
+        let points = [
+            Vec3::new(0.0, 0.0, -3.0),
+            Vec3::new(0.0, 1.0, -1.0),
+            Vec3::new(0.0, 1.0, 1.0),
+            Vec3::new(0.0, 0.0, 3.0),
+            Vec3::new(0.0, 2.5, 2.9),
+        ];
+        let hull = Hull {
+            min: Vec3::new(0.0, 0.0, -3.0),
+            max: Vec3::new(0.0, 2.5, 3.0),
+        };
+        assert_eq!(middle_top(&points, hull), 1.0);
+    }
+
+    #[test]
     fn keyframe_weights_hand_the_mesh_from_one_keyframe_to_the_next() {
         assert_eq!(keyframe_weights(0.0, 1), vec![0.0]);
         assert_eq!(keyframe_weights(0.25, 1), vec![0.25]);
@@ -1172,33 +1383,101 @@ mod tests {
     }
 
     #[test]
-    fn a_twist_gets_keyframes_within_the_morph_limit() {
-        let twist = Bend {
-            source: AssetId::default(),
-            deformation: Deformation::Twist {
-                origin: Vec3::ZERO,
-                axis: Vec3::Z,
-                len: 4.0,
-                turns: 1.2,
-            },
-            to_hull: Affine3A::IDENTITY,
+    fn a_twist_gets_keyframes_within_the_morph_limit_or_none() {
+        let twist = Deformation::Twist {
+            origin: Vec3::ZERO,
+            axis: Vec3::Z,
+            len: 4.0,
+            turns: 1.2,
         };
-        assert_eq!(twist.keyframes(11_655), TWIST_KEYFRAMES);
+        // The car's largest mesh; the carrier's body.
+        assert_eq!(keyframes(&twist, 6_893), TWIST_KEYFRAMES.1);
+        assert_eq!(keyframes(&twist, 167_997), 0, "the carrier lands wrung");
         let biggest = MORPH_COMPONENTS / MorphAttributes::COMPONENT_COUNT;
-        assert_eq!(twist.keyframes(biggest / 3), 3);
-        assert_eq!(
-            twist.keyframes(biggest + 1),
-            0,
-            "too big to crumple: it just lands bent"
-        );
-        let squash = Bend {
+        assert_eq!(keyframes(&twist, biggest / 7), 7);
+        let sag = Deformation::Sag {
+            wheel: Vec3::ZERO,
+            depth: 0.5,
+        };
+        assert_eq!(keyframes(&sag, 167_997), 1);
+        assert_eq!(keyframes(&sag, biggest + 1), 0);
+    }
+
+    #[test]
+    fn a_shape_already_bent_costs_a_loaded_wreck_no_bending() {
+        let mut meshes = Assets::<Mesh>::default();
+        let source = meshes.add(strip(8));
+        let bend = || Bend {
+            source: source.id(),
             deformation: Deformation::Sag {
                 wheel: Vec3::ZERO,
                 depth: 0.5,
             },
-            ..twist
+            to_hull: Affine3A::IDENTITY,
         };
-        assert_eq!(squash.keyframes(11_655), 1);
+        let mut shapes = WreckShapes::default();
+        let mut first = MeshBend::start(Entity::PLACEHOLDER, bend(), 0, &meshes, &mut shapes)
+            .expect("the strip has CPU data");
+        first.step(BEND_BUDGET);
+        let shape = first
+            .finish(&mut meshes, &mut shapes)
+            .map(|bent| bent.shape);
+        let mut second = MeshBend::start(Entity::PLACEHOLDER, bend(), 0, &meshes, &mut shapes)
+            .expect("the strip has CPU data");
+        assert!(second.finished());
+        assert_eq!(second.step(BEND_BUDGET), 0, "nothing left to bend");
+        let again = second
+            .finish(&mut meshes, &mut shapes)
+            .map(|bent| bent.shape);
+        assert_eq!(again, shape);
+    }
+
+    #[test]
+    fn bending_a_slice_at_a_time_gives_the_one_pass_shape() {
+        let mut meshes = Assets::<Mesh>::default();
+        let source = meshes.add(strip(40));
+        let deformation = Deformation::Twist {
+            origin: Vec3::new(0.0, 1.0, -20.0),
+            axis: Vec3::Z,
+            len: 40.0,
+            turns: 1.3,
+        };
+        let to_hull = Affine3A::from_translation(Vec3::new(0.2, 0.0, 0.1));
+        let bend = Bend {
+            source: source.id(),
+            deformation,
+            to_hull,
+        };
+        let mut shapes = WreckShapes::default();
+        let mut bending = MeshBend::start(Entity::PLACEHOLDER, bend, 6, &meshes, &mut shapes)
+            .expect("the strip has CPU data");
+        let mut steps = 0;
+        while !bending.finished() {
+            bending.step(7);
+            steps += 1;
+        }
+        assert_eq!(steps, 7 * 12, "82 vertices, 7 a step, 7 passes");
+        let bent = bending
+            .finish(&mut meshes, &mut shapes)
+            .expect("the strip bends");
+        let whole = meshes.get(&source).expect("the source");
+        let one_pass = deformed_mesh(whole, &deformation, 1.0, to_hull).expect("it bends");
+        let read = |mesh: &Mesh| VertexData::from_mesh(mesh).expect("CPU data");
+        let sliced = read(meshes.get(&bent.shape).expect("the shape"));
+        assert_eq!(sliced.positions, read(&one_pass).positions);
+        assert_eq!(sliced.normals, read(&one_pass).normals);
+        let crumpling = bent.crumpling.as_ref().expect("a fresh twist crumples");
+        let targets = meshes
+            .get(&crumpling.0)
+            .and_then(|mesh| mesh.morph_targets().cloned())
+            .unwrap_or_default();
+        assert_eq!((targets.len(), crumpling.1), (82 * 6, 6));
+        let last = &targets[82 * 5..];
+        let whole = read(whole);
+        for (i, target) in last.iter().enumerate() {
+            let rebuilt = whole.positions[i] + target.position;
+            assert!(rebuilt.distance(sliced.positions[i]) < 1e-5, "vertex {i}");
+        }
     }
 
     #[test]
