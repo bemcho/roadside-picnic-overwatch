@@ -3,9 +3,11 @@
 //! `--new` starts a new game and `--continue` loads the newest save, both
 //! without the splash's load list; `--vram <GB>` caps the GPU memory the
 //! game may use; `--gpu-tier modest|strong|exceptional` forces the GPU level
-//! effects scale to, for testing; `--trace-frames <FILE>` writes one CSV row
-//! per frame for hitch hunts (`frame_trace`); `--dump-colliders <FILE>` sweeps
-//! the world, writes every collider to a CSV and quits (`collider_dump`).
+//! effects scale to and pins the GPU governor, for testing; `--target-fps <N>`
+//! sets the frame rate the governor keeps GPU time within; `--trace-frames
+//! <FILE>` writes one CSV row per frame for hitch hunts (`frame_trace`);
+//! `--dump-colliders <FILE>` sweeps the world, writes every collider to a CSV
+//! and quits (`collider_dump`).
 //! Unknown arguments are ignored.
 
 use std::path::PathBuf;

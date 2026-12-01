@@ -70,6 +70,9 @@ const TOP: usize = LADDER.len() - 1;
 /// headroom, and over which as an overrun. Between them the level holds.
 const UP_BELOW: f32 = 0.85;
 const DOWN_ABOVE: f32 = 1.0;
+/// The whole frame, as a share of the budget, up to which frames are on time
+/// (vsync jitter stays under it).
+const FRAME_ON_TIME: f32 = 1.1;
 /// Seconds of samples averaged into one judgement.
 const WINDOW_SECONDS: f32 = 1.0;
 /// Windows in a row it takes to step up (sustained headroom) or down.
@@ -134,11 +137,12 @@ pub fn frame_budget_ms(
     target.max(cpu_ms.min(2.0 * target))
 }
 
-/// One window of samples: GPU time as a share of the budget.
+/// One window of samples: GPU time and the whole frame as shares of the budget.
 #[derive(Default, Debug)]
 struct Samples {
     start: f32,
     sum: f32,
+    frame_sum: f32,
     count: u32,
 }
 
@@ -185,35 +189,39 @@ impl GpuQuality {
         LADDER[self.level]
     }
 
-    /// Takes one frame's `gpu_ms` against `budget_ms` at `now` seconds, and
-    /// says whether the level changed.
-    pub fn observe(&mut self, now: f32, gpu_ms: f32, budget_ms: f32) -> bool {
+    /// Takes one frame's `gpu_ms` and whole `frame_ms` against `budget_ms` at
+    /// `now` seconds, and says whether the level changed.
+    pub fn observe(&mut self, now: f32, gpu_ms: f32, frame_ms: f32, budget_ms: f32) -> bool {
         if now < self.settle_until || budget_ms <= 0.0 {
             return false;
         }
         if self.window.count == 0 {
             self.window.start = now;
         } else if now - self.window.start >= WINDOW_SECONDS {
-            let mean = self.window.sum / self.window.count as f32;
+            let count = self.window.count as f32;
+            let (gpu, frame) = (self.window.sum / count, self.window.frame_sum / count);
             self.window = Samples {
                 start: now,
                 ..default()
             };
-            if self.judge(now, mean) {
+            if self.judge(now, gpu, frame <= FRAME_ON_TIME) {
                 return true;
             }
         }
         self.window.sum += gpu_ms / budget_ms;
+        self.window.frame_sum += frame_ms / budget_ms;
         self.window.count += 1;
         false
     }
 
-    /// Counts a closed window whose mean share of the budget was `mean`,
-    /// and steps when enough in a row say so.
-    fn judge(&mut self, now: f32, mean: f32) -> bool {
-        (self.under, self.over) = if mean < UP_BELOW {
+    /// Counts a closed window whose mean GPU time was `gpu` of the budget,
+    /// and steps when enough in a row say so. Headroom counts only while the
+    /// frames came `on_time`: when something else makes them late, more
+    /// shadows cost it too (their casters are culled and queued on the CPU).
+    fn judge(&mut self, now: f32, gpu: f32, on_time: bool) -> bool {
+        (self.under, self.over) = if gpu < UP_BELOW && on_time {
             (self.under + 1, 0)
-        } else if mean > DOWN_ABOVE {
+        } else if gpu > DOWN_ABOVE {
             (0, self.over + 1)
         } else {
             (0, 0)
@@ -338,10 +346,12 @@ fn govern_gpu_quality(
     let target = launch.and_then(|launch| launch.target_fps);
     let budget = frame_budget_ms(refresh, vsync, target, cpu.ms);
     let from = quality.shadows().name;
-    if quality
-        .bypass_change_detection()
-        .observe(time.elapsed_secs(), gpu_ms, budget)
-    {
+    if quality.bypass_change_detection().observe(
+        time.elapsed_secs(),
+        gpu_ms,
+        time.delta_secs() * 1000.0,
+        budget,
+    ) {
         quality.set_changed();
         info!(
             "GPU: shadows {from} -> {} (frame budget {budget:.1} ms)",
@@ -370,12 +380,47 @@ mod tests {
         let mut steps = Vec::new();
         let end = *now + seconds;
         while *now < end {
-            if quality.observe(*now, share * 16.7, 16.7) {
+            if quality.observe(*now, share * 16.7, 16.7, 16.7) {
                 steps.push(quality.level());
             }
             *now += 1.0 / 60.0;
         }
         steps
+    }
+
+    #[test]
+    fn a_frame_late_for_another_reason_does_not_step_up() {
+        // The GPU idles half the budget, but the frames come at 30 FPS:
+        // the CPU or the render thread is late, and more shadows cost them.
+        let mut quality = GpuQuality::starting_at(BALANCED);
+        let mut now = 0.0;
+        let mut stepped = false;
+        while now < 30.0 {
+            stepped |= quality.observe(now, 0.5 * 16.7, 33.4, 16.7);
+            now += 1.0 / 30.0;
+        }
+        assert!(!stepped, "now at {}", quality.shadows().name);
+        assert!(
+            run(&mut quality, &mut now, 4.5, 0.5).is_empty(),
+            "frames on time again count five windows from zero"
+        );
+        // The window open when they came back still holds late frames.
+        assert_eq!(run(&mut quality, &mut now, 2.0, 0.5), [BALANCED + 1]);
+    }
+
+    #[test]
+    fn a_frame_a_little_late_still_has_headroom() {
+        // Vsync jitter: frames 5% over the interval are on time.
+        let mut quality = GpuQuality::starting_at(BALANCED);
+        let mut now = 0.0;
+        let mut steps = Vec::new();
+        while now < 6.5 {
+            if quality.observe(now, 0.5 * 16.7, 17.5, 16.7) {
+                steps.push(quality.level());
+            }
+            now += 1.0 / 60.0;
+        }
+        assert_eq!(steps, [BALANCED + 1]);
     }
 
     #[test]
