@@ -620,6 +620,16 @@ pub(crate) fn spawn_carrier(
     mount_spotlights(&mut spawned, &mut meshes, &mut materials, &carrier_lamps());
 }
 
+/// What its wreck is built from (`HullModel`).
+pub(super) fn model(server: &AssetServer) -> super::HullModel {
+    super::HullModel {
+        scene: assets::load_vehicle_scene(server, assets::INSTITUTE_CARRIER),
+        scale: SCALE,
+        model: Transform::IDENTITY,
+        collider: Collider(COLLISION),
+    }
+}
+
 /// Its lamps, in model units (7 m): two headlamps on the upper glacis that
 /// light the ground just ahead, and two floods on the cab roof that throw a
 /// long, wide spot over rough country.

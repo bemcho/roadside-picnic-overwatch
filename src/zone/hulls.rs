@@ -425,8 +425,6 @@ pub(super) fn tick_stalls(time: Res<Time>, mut fleet: ResMut<Fleet>) {
 
 #[cfg(test)]
 mod tests {
-    use bevy::prelude::*;
-
     use super::*;
 
     const ACTIVE: Phase = Phase {
@@ -549,7 +547,6 @@ mod tests {
     fn every_kind_judges_every_occupant_by_the_table() {
         use AnomalyKind::*;
         use Effect as E;
-        use HullKind::*;
         // (kind, [car, carrier, galosh] stopped, the same under way)
         let table = [
             (MosquitoBald, [E::Kill; 3], [E::Kill; 3]),

@@ -1588,9 +1588,60 @@ the stalker stands still.
   lightning none: the marsh's wet ground lies at least 63 m from the railway
   and 132 m from metal, so lightning's rows come from the fallback ranking of
   legal spots by those features.
+- **Vehicles judged and wrecked** (`src/zone/{hulls,wreckage}.rs`; design 4,
+  plan `2026-12-01-zone-vehicle-wrecks`, tasks 2-3). The stalker's car, the
+  galosh and the carrier he has taken are judged as hulls, apart from whoever
+  rides them (`hull_effect`, `occupant_effect`, pure, every kind against every
+  hull in a table test). Hull: a bald wrecks any hull, empty or not; a grinder
+  wrecks one only with a living crew and not while spent; the jelly wrecks a
+  ground hull (not the galosh); an active ghost shoves the car 3-6 m
+  (`Vehicle::shove`, a slide its tyres' 0.66 g grip stops), breaks the
+  carrier's glass (no effect yet) and turns the galosh over; a striking bolt on
+  a closed hull (car, carrier) stalls its engine 10 s, bursts its tyres (40%
+  speed) and scorches its paint 0.7-1.0; a heat patch under a ground hull
+  bursts its tyres and scorches 0.4-0.8; the rest leave hulls alone.
+  Occupant, judged at the seat (car 1.0 m, carrier 1.6 m, galosh deck
+  1.25 m): a bald, grinder or jelly kills as on foot whatever the hull; heat
+  spares a moving vehicle's crew; the cobweb never reaches a rider; behind a
+  closed hull (the car's Faraday cage) nothing else does; the open galosh's
+  crew is judged as on foot, so the shimmer still takes a moving galosh's
+  crew and spares a still one. A wrecked hull does not by itself kill. Each
+  trigger is judged once (`judge_hulls`, `HullStruck`), and discharges the
+  anomaly unless a crewed occupant's own death does; a wreck or flip marks the
+  anomaly found. The UN patrol and Harmont traffic never enter the Zone and
+  are not judged. `Fleet` (resource) keeps each hull's `Condition`: wrecked,
+  stall seconds, burst tyres, scorch (amount, seed); a stall or burst tyres
+  scale the throttle (`hobbled`). Scorch is kept and saved but not yet painted
+  on a live vehicle.
+  A wreck (`wreck_hulls`) logs a `WreckRecord` (hull, anomaly kind and row,
+  seed, where it lay and faced, the anomaly's center) in `WreckLog` (16 kept,
+  oldest dropped) and sets the driver down: at the first door spot clear of
+  other solids and 1 m past the anomaly's radius, else thrown out the far side
+  just past that reach, on the ground. The vehicle becomes a hidden
+  placeholder (`Wrecked`; its `Seat`, `Collider` and `Recoverable` stowed,
+  `sync_fleet`), the one `Vehicle` stays. A separate wreck entity
+  (`sync_wrecks`, under the `ZoneRoot`, one per record, the vehicle's own scene
+  and collider; an overturned galosh lies on its top on `OVERTURNED` pillars)
+  bends each mesh once to its final shape (`build_wrecks`, 250k vertex passes
+  a frame), shared through `WreckShapes` by identical bends and never written
+  into the source mesh. A fresh wreck falls from where the vehicle was and
+  crumples by morph targets (`crumple_wrecks`: bald 0.6 s, grinder 1.5 s,
+  jelly 4 s, ghost flip 1 s): squash and sag move each vertex along a line,
+  so one target, the final shape, weighted by progress is the whole motion;
+  the twist turns vertices on arcs, so it gets up to 8 keyframe targets
+  blended pairwise (fewer where Bevy's 2048² morph limit is reached). Then the
+  mesh swaps to the shared final shape and drops its targets; a loaded wreck
+  appears in it directly. A hangar respawn after a death re-parks a wrecked
+  car in the yard, whole (`replace_wrecked_car`); a load's respawn does not.
+  The chapter galosh comes back whole wherever the chapter berths it again
+  (a death or a restore mid-chapter); a carrier stays wrecked until a load or
+  a chapter replay. Saves: `wreck` lines (one per record) and `damage` lines
+  (one per hull not intact), read before the ordered fields like `remains`, a
+  bad line dropped with a warning; a save without them reads and writes back
+  byte for byte. Not yet: glass and shards, wheels torn off, the wreck's
+  tooltip, scorch on a live hull, the patrol's next-day wrecks.
 - **Vehicle wreck deformation** (`src/zone/wreck.rs`; design 4, plan
-  `2026-12-01-zone-vehicle-wrecks`, task 1: pure math, not yet wired to any
-  vehicle): the bends that wreck a hull's own mesh, in the vehicle's local space
+  `2026-12-01-zone-vehicle-wrecks`, task 1, run by `wreckage.rs`): the bends that wreck a hull's own mesh, in the vehicle's local space
   (+Z front, +Y up), with no ECS and no shared asset written. Four per-point
   primitives: `squash` (everything above a descending gravity plane is pressed
   to 12% of its height inside the footprint, easing back to full over 2.5 m
@@ -2415,7 +2466,16 @@ the stalker stands still.
   lines are read wherever they stand; a damaged one (unknown word, a missing or
   non-finite number, a negative index) or a second one under a kept id is
   dropped alone with a warning: the save still reads and is not unreadable. The
-  remains are kept, like the found anomalies, by a chapter replay. A file the
+  remains are kept, like the found anomalies, by a chapter replay. After the
+  remains come the vehicle wrecks, `wreck <id> <hull> <kind> <anomaly> <seed>
+  <x> <z> <yaw> <cx> <cz>` (hull `car`, `carrier` or `galosh`; kind the
+  anomaly's word, `bald` ... `shimmer`; cx, cz the anomaly's center; at most
+  16, `zone/wreckage.rs`: `WreckLog`, `WreckRecord`), and then one line per
+  damaged hull, `damage <hull> <wrecked|running> <stall> <tyres 0|1> <scorch>
+  <seed>` (scorch 0: none; `Fleet`, `Condition`). They are read the same way
+  (anywhere, a bad one dropped alone with a warning); none are written for no
+  wrecks and an intact fleet, so older saves write back byte for byte. A
+  replay keeps the wrecks but not the damage. A file the
   game can't read (damaged, not UTF-8, no
   permission) is listed as "Unreadable save" and can't be loaded; saving
   over it still asks first.

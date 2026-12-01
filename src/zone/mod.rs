@@ -26,10 +26,15 @@ pub(crate) use anomalies::RAMP_GRINDER_RADIUS;
 pub(crate) use anomalies::barring_bald;
 pub use anomalies::{Anomaly, AnomalyDischarged, AnomalyKind, Discoveries};
 pub(crate) use anomalies::{Cycle, GRINDER_REST, KeepOut, Spared};
-pub(crate) use hulls::{Condition, Fleet, HullKind, shove_velocity};
+#[cfg(test)]
+pub(crate) use hulls::shove_velocity;
+pub(crate) use hulls::{Condition, Fleet, HullKind};
 pub(crate) use nuts::{Landing, NutLanded, ThrowNut};
 pub(crate) use remains::RemainsLog;
 pub(crate) use tells::{Brushes, Drift};
+#[cfg(test)]
+pub(crate) use wreckage::sample_wreck;
+pub(crate) use wreckage::{WreckLog, WreckRecord, kind_from_word, kind_word};
 
 use bevy::prelude::*;
 
@@ -62,6 +67,9 @@ impl Plugin for ZonePlugin {
             .init_resource::<Discoveries>()
             .init_resource::<RemainsLog>()
             .init_resource::<Fleet>()
+            .init_resource::<WreckLog>()
+            .init_resource::<wreckage::FreshWrecks>()
+            .init_resource::<wreckage::WreckShapes>()
             .add_message::<hulls::HullStruck>()
             .add_message::<ThrowNut>()
             .add_message::<NutLanded>()
@@ -91,6 +99,7 @@ impl Plugin for ZonePlugin {
                     hulls::judge_hulls,
                     anomalies::trigger_anomalies,
                     hulls::strike_hulls,
+                    wreckage::wreck_hulls,
                     hulls::tick_stalls,
                     anomalies::heal_on_respawn,
                     anomalies::stop_hearts,
@@ -118,6 +127,21 @@ impl Plugin for ZonePlugin {
                     tells::crackle_lightning,
                 )
                     .run_if(in_state(InGamePhase::Running)),
+            )
+            // Wrecks keep in step with the fleet and the log in every phase
+            // (a load lands while paused or dead), and crumple but while paused.
+            .add_systems(
+                Update,
+                (
+                    wreckage::replace_wrecked_car,
+                    wreckage::sync_fleet,
+                    wreckage::sync_wrecks,
+                    wreckage::build_wrecks,
+                    wreckage::crumple_wrecks.run_if(not(in_state(InGamePhase::Paused))),
+                )
+                    .chain()
+                    .after(hulls::tick_stalls)
+                    .run_if(in_state(AppState::InGame)),
             );
     }
 }

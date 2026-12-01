@@ -2669,9 +2669,8 @@ The guns do the same through `companion_target`: Arthur is a `Target` with `who:
 Some(Who::Arthur)` anywhere in the Zone on foot (commit `532669f`).
 
 **Vehicle wreck deformation is pure math over cloned vertex data.**
-`zone/wreck.rs` (plan `2026-12-01-zone-vehicle-wrecks`, task 1; nothing calls
-it yet, so `mod wreck` carries an `allow(dead_code)` to drop when task 2 lands)
-holds the four primitives of design 4 (`squash`, `twist`, `sag`, `scorch`),
+`zone/wreck.rs` (plan `2026-12-01-zone-vehicle-wrecks`, task 1; run by
+`wreckage.rs` since task 3) holds the four primitives of design 4 (`squash`, `twist`, `sag`, `scorch`),
 `Deformation::choose(kind, &Encounter)` (an exhaustive match over
 `AnomalyKind`, so a new kind must decide) and `VertexData`. Every deformation
 is a function of one point and a `progress` from 0 to 1 (the gravity plane
@@ -2692,6 +2691,53 @@ transform under the vehicle root is passed as `to_hull`, because a child mesh's
 vertices are not in hull space (wheels sit at their axle centres). The same seed
 bends the same way, so a save keeps the encounter, never vertices. Cost, for
 the later tasks: about seven evaluations of the deformation per vertex.
+
+**A hull and its crew are judged apart; a wreck is a record, a placeholder and
+a bent copy.** `zone/hulls.rs` holds two pure rules: `hull_effect(kind, hull,
+phase, inside, crewed)` (what the anomaly does to the car, carrier or galosh)
+and `occupant_effect(kind, radius, phase, victim, hull)` (what it does to a
+rider at the seat height, behind the hull's protection: a closed hull is a
+Faraday cage, the galosh's open deck is not). `anomalies::bodies` judges a
+stalker who rides any vehicle with the occupant rule (`Body::ride`), so a
+wrecked hull never kills by itself and the shimmer's kill on a moving galosh
+crew is the plain on-foot rule at deck height. `judge_hulls` runs before
+`trigger_anomalies` in the zone chain, remembers which anomalies act on which
+vehicle (a `Local` map, so one trigger is judged once), skips the frame of a
+load or respawn, and writes `HullStruck`; it discharges the anomaly itself
+only when no crewed occupant's death will (lightning keeps its own strike
+cycle). `strike_hulls` applies stall, tyres, scorch and the ghost's shove to
+`Fleet`; `drive_vehicle` and `steer_carrier` read it through `hobbled`.
+
+`zone/wreckage.rs` turns `Wreck`/`Flip` hits into wrecks. Order matters and is
+in one chain: `wreck_hulls` (log the `WreckRecord`, remember the vehicle's
+pose in `FreshWrecks`, set the driver down while the `Seat` is still there to
+measure doors from), then, in every in-game phase (a load lands paused or
+dead), `replace_wrecked_car` (a `Respawn` with no `SavedProgress` standing by
+is a hangar respawn: the placeholder is re-parked and the car's `Condition`
+cleared; a load's `Respawn` coincides with `SavedProgress`, inserted in
+`StateTransition`, so it never replaces), `sync_fleet` (stow or give back
+`Seat`, `Collider`, `Recoverable` and visibility by `Fleet`), `sync_wrecks`
+(one `Wreck` per record, compared whole, so a different save's wreck under
+the same id is swapped), `build_wrecks` and `crumple_wrecks`. The car is never
+despawned: re-parking the one placeholder keeps exactly one `Vehicle` (the
+saves' `cars.single()`), with its wheels, lamps and observers intact (test
+`one_car_and_one_wreck_through_saves_deaths_and_loads`).
+
+The wreck entity instantiates the vehicle's own scene (`HullModel::of`); its
+`WorldInstanceReady` observer (`bend_wreck`) lists the mesh entities with
+their placement in hull space (root scale times the local chain), takes the
+hull's bounds from their vertices and picks the `Deformation`.
+`build_wrecks` bends 250k vertex passes a frame: each mesh's final shape is
+keyed by (source mesh, the bend's `Debug` text) in `WreckShapes`, which holds
+only `AssetId`s and revives a live one with `get_strong_handle`, so identical
+wrecks share a mesh and a dropped one is rebuilt rather than leaked. A fresh
+wreck also gets a crumpling copy of each mesh with morph targets: one for the
+linear bends (squash, sag), up to `TWIST_KEYFRAMES` = 8 for the twist, capped
+so vertices x targets x 9 stays within 2048², with hat weights
+(`keyframe_weights`) blending two neighbouring keyframes. The GPU blends the
+targets every frame; the CPU computes nothing per frame but the weights. At
+the end `freeze` swaps in the shared final shape, drops the targets,
+`NoFrustumCulling` and the stale `Aabb`.
 
 **A death on the walk loads the newest save.** `die` stores `Fallen(who)` and
 stops the Zone; the splash names who and, with `Expedition::UnderWay`, says "The

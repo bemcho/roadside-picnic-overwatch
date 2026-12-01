@@ -17,7 +17,7 @@ pub(super) use carrier::{
 };
 pub(super) use galosh::HOVER_ROUTING;
 pub(crate) use galosh::fly_galosh;
-pub(crate) use galosh::{DECK, Galosh, spawn_galosh};
+pub(crate) use galosh::{DECK, Galosh, OVERTURNED, spawn_galosh};
 pub(super) use patrol::{Patrol, drive_patrol, spawn_patrol};
 pub(super) use traffic::{drive_traffic, flash_beacons, spawn_traffic};
 
@@ -25,7 +25,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use bevy::world_serialization::WorldInstanceReady;
+use bevy::world_serialization::{WorldAsset, WorldInstanceReady};
 
 use crate::assets;
 use crate::states::Expedition;
@@ -33,7 +33,7 @@ use crate::world::{
     Collider, Crusher, Describe, Footing, InstitutePass, Pillar, Place, Recoverable, STEP_HEIGHT,
     Slung, TERRAIN_HALF_SIZE, Terrain, Underfoot, Weight, push_out, support_height,
 };
-use crate::zone::{Condition, Fleet};
+use crate::zone::{Condition, Fleet, HullKind};
 
 use super::{
     GRAVITY, Locomotion, Player, STALKER, STANDING,
@@ -80,7 +80,7 @@ pub(super) const CAR: Crusher = Crusher {
 };
 
 /// Every collider, with what it weighs.
-type Solids<'w, 's> = Query<
+pub(crate) type Solids<'w, 's> = Query<
     'w,
     's,
     (
@@ -244,6 +244,51 @@ fn hobbled(input: DriveInput, condition: Option<&Condition>) -> DriveInput {
         throttle: input.throttle * condition.speed_factor(),
         ..input
     }
+}
+
+/// What a wreck of a hull is built from: the vehicle's own scene, the scale
+/// of its root (which also scales its collider), the model's pose under the
+/// root, and its collider.
+pub(crate) struct HullModel {
+    pub scene: Handle<WorldAsset>,
+    pub scale: f32,
+    pub model: Transform,
+    pub collider: Collider,
+}
+
+impl HullModel {
+    pub(crate) fn of(hull: HullKind, server: &AssetServer) -> Self {
+        match hull {
+            HullKind::Car => Self {
+                scene: assets::load_vehicle_scene(server, assets::BASE_VEHICLE),
+                scale: MODEL_SCALE,
+                model: Transform::IDENTITY,
+                collider: Collider(COLLISION),
+            },
+            HullKind::Carrier => carrier::model(server),
+            HullKind::Galosh => galosh::model(server),
+        }
+    }
+}
+
+/// Where someone getting out of a hull posed at `at` in a hurry steps
+/// down: the first door spot clear of other solids and passing `clear`.
+pub(crate) fn clear_exit(
+    (at, seat, terrain): (&Transform, &Seat, &Terrain),
+    colliders: &Solids,
+    vehicle: Entity,
+    clear: impl Fn(Vec3) -> bool,
+) -> Option<Vec3> {
+    let free = |point: Vec3| {
+        clear(point)
+            && push_out(
+                point.xz(),
+                point.y,
+                STANDING,
+                other_colliders(colliders, vehicle, STALKER),
+            ) == point.xz()
+    };
+    exit_position(at, seat.half_extents, terrain, None, free)
 }
 
 pub(crate) fn spawn_vehicle(
@@ -485,7 +530,7 @@ pub(crate) fn interact_vehicle(
     }
 }
 
-fn grounded_idle() -> Locomotion {
+pub(crate) fn grounded_idle() -> Locomotion {
     Locomotion {
         grounded: true,
         ..default()

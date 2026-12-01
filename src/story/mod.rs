@@ -30,7 +30,9 @@ use crate::player::{Driving, Galosh, Player, Respawn, fly_galosh, interact_vehic
 use crate::save::SaveRestored;
 use crate::states::{AppState, CutScene, InGamePhase};
 use crate::world::{Explored, Terrain, WorldClock, borscht};
-use crate::zone::{Anomaly, AnomalyKind, ThrowNut, barring_bald, garage, markers};
+use crate::zone::{
+    Anomaly, AnomalyKind, Condition, Fleet, ThrowNut, barring_bald, garage, markers,
+};
 
 pub struct StoryPlugin;
 
@@ -501,18 +503,24 @@ fn berth_on_restore(
     chapter: Res<Chapter>,
     terrain: Res<Terrain>,
     mut galoshes: Query<(&mut Galosh, &mut Transform), With<ChapterGalosh>>,
+    fleet: Option<ResMut<Fleet>>,
 ) {
     if restored.read().count() == 0 || chapter.done() {
         return;
     }
-    berth(&terrain, &mut galoshes);
+    berth(&terrain, &mut galoshes, fleet);
 }
 
-/// The chapter's galosh back in its berth, as the chapter starts it.
+/// The chapter's galosh back in its berth, as the chapter starts it: whole,
+/// should the anomalies have wrecked or scorched it.
 fn berth(
     terrain: &Terrain,
     galoshes: &mut Query<(&mut Galosh, &mut Transform), With<ChapterGalosh>>,
+    fleet: Option<ResMut<Fleet>>,
 ) {
+    if let Some(mut fleet) = fleet {
+        fleet.galosh = Condition::default();
+    }
     for (mut galosh, mut pose) in galoshes {
         galosh.reset();
         *pose = Transform::from_translation(BERTH.extend(terrain.mesh_height_at(BERTH)).xzy())
@@ -527,13 +535,14 @@ fn restart_on_respawn(
     mut chapter: ResMut<Chapter>,
     mut clock: ResMut<WorldClock>,
     mut galoshes: Query<(&mut Galosh, &mut Transform), With<ChapterGalosh>>,
+    fleet: Option<ResMut<Fleet>>,
 ) {
     if respawns.read().count() == 0 || chapter.done() {
         return;
     }
     *chapter = Chapter::starting(time.elapsed_secs());
     clock.release(0.0);
-    berth(&terrain, &mut galoshes);
+    berth(&terrain, &mut galoshes, fleet);
 }
 
 #[cfg(test)]
@@ -574,6 +583,41 @@ mod tests {
         app.world_mut().write_message(SaveRestored);
         app.update();
         assert_eq!(at(&app), Some(flown.xz()));
+    }
+
+    #[test]
+    fn dying_in_the_chapter_berths_a_wrecked_galosh_whole_and_a_finished_one_stays_wrecked() {
+        let mut app = App::new();
+        app.add_message::<Respawn>()
+            .add_plugins(MinimalPlugins)
+            .insert_resource(Terrain::new())
+            .insert_resource(Chapter::starting(0.0))
+            .insert_resource(WorldClock::default())
+            .add_systems(Update, restart_on_respawn);
+        let wrecked = Fleet {
+            galosh: Condition {
+                wrecked: true,
+                ..default()
+            },
+            ..default()
+        };
+        app.insert_resource(wrecked);
+        app.world_mut().spawn((
+            ChapterGalosh,
+            Galosh::default(),
+            Transform::from_xyz(-400.0, 0.0, 200.0),
+        ));
+        app.world_mut().write_message(Respawn);
+        app.update();
+        assert_eq!(app.world().resource::<Fleet>().galosh, Condition::default());
+        app.insert_resource(Chapter::finished())
+            .insert_resource(wrecked);
+        app.world_mut().write_message(Respawn);
+        app.update();
+        assert!(
+            app.world().resource::<Fleet>().galosh.wrecked,
+            "no chapter to restart"
+        );
     }
 
     #[test]
