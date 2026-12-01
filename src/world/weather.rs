@@ -68,6 +68,12 @@ impl WorldClock {
         self.held = true;
     }
 
+    /// Whether the story holds it.
+    #[cfg(test)]
+    pub(crate) fn held(&self) -> bool {
+        self.held
+    }
+
     /// Starts it again, `skipped` hours later than it stopped.
     pub(crate) fn release(&mut self, skipped: f32) {
         if self.held {

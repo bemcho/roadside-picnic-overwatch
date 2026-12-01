@@ -2495,7 +2495,7 @@ generalising `Chapter` into one machine over both chapters' stages against a
 second machine and took the second: Chapter 1's stage logic, its 12-entry text
 arrays and its save flag are tested and stay untouched, and the HUD, the clock
 hold and the cut-scene player are reused through small generalisations
-(`hud::told`, `hold_clock`'s `Expedition` check, `WalkScene`). `Expedition`
+(`hud::told`, `hold_clock`'s `Walk::under_way` check, `WalkScene`). `Expedition`
 (`Off`/`UnderWay`, `states.rs`) is a state because plugins that know nothing of
 the story read it: the death splash, the save and the danger autosave, click
 orders, and the vehicle and rescue keys (the comment on the enum says so, "other
@@ -2534,8 +2534,12 @@ because a scene cued on entering starts a frame later. Rim to Sphere needs
 advanced 1 s after Red reached the rim, before the proximity-cued sacrifice
 could play (commit `493cbf5`). `hour(leg)` sets the clock by `skip_to` and
 `enter_leg` holds it, so the night wears on between legs and stands still within
-one; Chapter 1's `hold_clock` stands aside while `UnderWay`, since it released
-the clock every frame and undid each leg's hold.
+one; Chapter 1's `hold_clock` stands aside while `Walk::under_way`, since it
+released the clock every frame and undid each leg's hold. It asks the `Walk`
+resource, not the `Expedition` state: `enter_leg` holds the clock and sets
+`UnderWay` in the same frame, the state only turns at the next
+`StateTransition`, and an unordered `hold_clock` reading `Off` in between
+released the briefing's hold for the whole Staging leg.
 
 **Arthur follows a recorded trail, not a path.** `record_trail` appends Red's xz
 and gait every `STEP` 0.5 m while `Walk::followed` (Staging to Rim, while Arthur

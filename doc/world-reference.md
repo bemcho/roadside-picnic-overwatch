@@ -1701,7 +1701,9 @@ the stalker stands still.
     released) → Done within 6 m of the Sphere's pool (`AT_SPHERE`). The Rim runs on past the
     track's end along the quarry and crater ramps. A scene a leg opens with has 1 s to start
     before the leg counts it over (`SCENE_START`). Chapter 1's `hold_clock` stands aside
-    while `UnderWay`: it would release the clock every frame. Tests
+    while `Walk::under_way`: it would release the clock every frame. It asks `Walk`, not
+    `Expedition`, which turns `UnderWay` a frame after the briefing holds the clock and let
+    that frame release it (test `the_briefing_keeps_its_clock_held_whatever_runs_after_it`). Tests
     `each_leg_opens_past_its_route_metres`,
     `the_rim_opens_the_way_down_once_the_sacrifice_is_over`,
     `the_sphere_ends_the_walk_within_6_m`.

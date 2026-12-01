@@ -358,6 +358,28 @@ mod tests {
     }
 
     #[test]
+    // The briefing holds the clock the frame Red reaches the door, while
+    // `Expedition` still reads Off; Chapter 1's `hold_clock`, run after it,
+    // must not release it again.
+    fn the_briefing_keeps_its_clock_held_whatever_runs_after_it() {
+        let mut app = walk_app(Leg::Waiting);
+        app.insert_resource(Walk::starting())
+            .add_systems(Update, crate::story::hold_clock.after(enter_leg));
+        let red = placed(&app, borscht_door());
+        app.world_mut().spawn((Player::default(), red));
+        app.update();
+        assert_eq!(app.world().resource::<Walk>().leg, Leg::Staging);
+        assert!(
+            app.world().resource::<WorldClock>().held(),
+            "on the first frame"
+        );
+        for _ in 0..4 {
+            app.update();
+        }
+        assert!(app.world().resource::<WorldClock>().held(), "and after");
+    }
+
+    #[test]
     fn the_rim_scene_spares_arthur_until_the_grinder_takes_him() {
         let mut app = walk_app(Leg::Rim);
         let grinder = ramp_grinder();
