@@ -7,7 +7,10 @@ primitive with a plain material and no images. glTF Transform's simplify stalls 
 
     BLENDER=~/.local/blender-4.5.16-linux-x64/blender
     "$BLENDER" -b --factory-startup --python-exit-code 1 -P tools/build_far_lod.py -- \
-        assets/models/plants/medium/shrub.glb assets/models/plants/low/shrub.glb --triangles 450
+        assets/models/plants/medium/shrub.glb assets/models/plants/low/shrub.glb --triangles 729
+
+The plants' budgets come from their in-game size: `tools/build_far_plant_lods.py` computes them and
+runs this tool for every species.
 
 The source may embed KTX2 textures (Blender cannot read them): they are stripped before import.
 """
@@ -82,7 +85,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
     parser.add_argument("target", type=Path)
-    parser.add_argument("--triangles", type=int, default=450)
+    parser.add_argument("--triangles", type=int, required=True)
     args = parser.parse_args(argv)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)

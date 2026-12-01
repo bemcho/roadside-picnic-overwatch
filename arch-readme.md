@@ -1433,7 +1433,7 @@ behaviour is a new `Kind`. (Trees are different: see the end.)
 | Source scan | workspace `models/{bushes,weeds}/{medium,uhd}/` | pipeline input, never shipped |
 | Full scan | `assets/models/plants/uhd/<name>.glb` | shown for the plant nearest the stalker within 8 m (`FULL_RANGE`); multipart allowed; streamed through `GpuScans`, so it costs VRAM only near the stalker |
 | Near model | `assets/models/plants/medium/<name>.glb` | drawn within 30 m; one primitive (`load_single_primitive`), KTX2 textures; its material also paints the far mesh |
-| Far mesh | `assets/models/plants/low/<name>.glb` | drawn 30-66 m; texture-free, 400-600 triangles, so thousands of plants stay cheap |
+| Far mesh | `assets/models/plants/low/<name>.glb` | drawn 30-66 m; texture-free, 600-977 triangles budgeted from its in-game size (`tools/build_far_plant_lods.py`), so thousands of plants stay cheap |
 | `plant!("<name>")` row | its kind's table in `src/assets/mod.rs` (`DRY_WEEDS`, `GLOWWEEDS`, `DAMP_WEEDS`, `SHRUBS`, `THORNBUSHES`; fix the array length) | the macro builds the three paths, and preload, the RAM fill and scan streaming iterate these tables, so no other file lists them; `plant!("<name>", None)` ships no scan |
 | New kind (only if needed) | `src/world/plants.rs`: `Kind` and `Kind::ALL`, `size_and_roots`, `models`, `patch`, plus its weight in `grow_plant_layer` and in the shelterbelt weights | habitat rules (wetness, water depth, glow) are per kind |
 | Plaque removal or glow | a branch on the file stem in `tools/prepare_plant_asset.py` | the bake fixes the asset once instead of the game at every load |
@@ -1445,9 +1445,16 @@ Build the tiers in this order:
    for `medium/` and `uhd/`.
 2. `python3 tools/prepare_plant_asset.py in.glb out.glb` on each. It moves the
    root to y = 0, which the wind shader needs, and repairs zero tangents.
-3. The far mesh, from the near model:
-   `"$BLENDER" -b --factory-startup --python-exit-code 1 -P tools/build_far_lod.py -- assets/models/plants/medium/<name>.glb assets/models/plants/low/<name>.glb --triangles 450`.
-4. `python3 tools/compress_glb_textures.py` on each file, last.
+3. `python3 tools/compress_glb_textures.py` on `medium/` and `uhd/`, their last
+   step (the far-mesh builder strips the KTX2 images Blender cannot read).
+4. The far mesh, from the near model: `python3 tools/build_far_plant_lods.py <name>`
+   (all species without a name; `--dry-run` prints the budgets). It reads the
+   species' largest scale from `size_and_roots`/`THICKET_BUSH` and its table in
+   `src/assets/mod.rs`, budgets 600 triangles or 1 per 8 px of its mean
+   projected box at `NEAR` on a 1280x720 view, whichever is more, and runs
+   `tools/build_far_lod.py` in headless Blender (`$BLENDER`), then
+   `compress_glb_textures.py` (a no-op on these image-free meshes). Rerun it
+   after changing a kind's size or a near model.
 
 Adding a model to an existing kind reshuffles which variant every plant of
 that kind shows (`PlantSite::new` picks by `hash * count`). A UHD plant scan is
