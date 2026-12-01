@@ -1439,7 +1439,7 @@ behaviour is a new `Kind`. (Trees are different: see the end.)
 | Source scan | workspace `models/{bushes,weeds}/{medium,uhd}/` | pipeline input, never shipped |
 | Full scan | `assets/models/plants/uhd/<name>.glb` | shown for the plant nearest the stalker within 8 m (`FULL_RANGE`); multipart allowed; streamed through `GpuScans`, so it costs VRAM only near the stalker |
 | Near model | `assets/models/plants/medium/<name>.glb` | drawn within 30 m; one primitive (`load_single_primitive`), KTX2 textures; its material also paints the far mesh |
-| Far mesh | `assets/models/plants/low/<name>.glb` | drawn 30-66 m; texture-free, 600-1,457 triangles budgeted from its in-game size (`tools/build_far_plant_lods.py`), so thousands of plants stay cheap |
+| Far mesh | `assets/models/plants/low/<name>.glb` | drawn 30-66 m; texture-free, 600-2,182 triangles budgeted from its in-game size (`tools/build_far_plant_lods.py`), so thousands of plants stay cheap |
 | `plant!("<name>")` row | its kind's table in `src/assets/mod.rs` (`DRY_WEEDS`, `GLOWWEEDS`, `DAMP_WEEDS`, `SHRUBS`, `THORNBUSHES`; fix the array length) | the macro builds the three paths, and preload, the RAM fill and scan streaming iterate these tables, so no other file lists them; `plant!("<name>", None)` ships no scan |
 | New kind (only if needed) | `src/world/plants.rs`: `Kind` and `Kind::ALL`, `size_and_roots`, `models`, `patch`, plus its weight in `grow_plant_layer` and in the shelterbelt weights | habitat rules (wetness, water depth, glow) are per kind |
 | Plaque removal or glow | a branch on the file stem in `tools/prepare_plant_asset.py` | the bake fixes the asset once instead of the game at every load |
@@ -1457,7 +1457,7 @@ Build the tiers in this order:
    (all species without a name; `--dry-run` prints the budgets). It reads the
    species' largest scale from `size_and_roots`/`THICKET_BUSH` and its table in
    `src/assets/mod.rs`, budgets 600 triangles or 1 per 8 px of its mean
-   projected box at `NEAR` on a 1280x720 view, whichever is more (twice the
+   projected box at `NEAR` on a 1280x720 view, whichever is more (a multiple of the
    pixel rate for the species in `DENSER`, whose outline collapse erodes
    fastest: the shrub and the thornbush; add a species there only if its
    silhouette IoU against the near model rises), and runs

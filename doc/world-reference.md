@@ -299,13 +299,13 @@ the stalker stands still.
   burdock, henbane, thistle) and emissive glowweed favor damp ground. There is
   no procedural plant geometry: every plant is an imported model with three
   tiers in one frame (`assets::PlantModel`): a light, texture-free far mesh
-  (`plants/low/`, 600–1,457 triangles, budgeted from each species' largest
+  (`plants/low/`, 600–2,182 triangles, budgeted from each species' largest
   in-game size by `tools/build_far_plant_lods.py`: 600 for the weeds, 1 per
   8 px of the bush's mean projected box at 30 m on a 1280x720 view, so the
-  big bushes reach 960, and twice that for the shrub and the thornbush
-  (`DENSER`), whose leaves and twigs collapse decimation erodes first: their
+  big bushes reach 960, and two and three times that for the shrub and the
+  thornbush (`DENSER`), whose leaves and twigs collapse decimation erodes first: their
   silhouette IoU against the near model rose from 0.66 and 0.39 to 0.78 and
-  0.50 at 30 m; built by `tools/build_far_lod.py`) drawn
+  0.60 at 30 m (the thornbush scores 0.62 against itself turned 6°); built by `tools/build_far_lod.py`) drawn
   with the near model's material out to 66 m (plus the camera's reach), the
   textured `medium/` model within 30 m of the camera, and the full `uhd/` scan
   for the plant nearest the stalker within 8 m (henbane and ragweed have no
