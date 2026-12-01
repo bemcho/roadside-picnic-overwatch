@@ -8,6 +8,7 @@
 mod anomalies;
 pub(crate) mod chapter_four;
 pub(crate) mod crater_seal;
+mod field;
 pub(crate) mod garage;
 pub(crate) mod markers;
 mod nuts;

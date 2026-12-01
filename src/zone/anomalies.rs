@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 
+use super::field::{footprint_edge, footprint_offset};
 use super::tells::Drift;
 use super::{ZoneRoot, chapter_four, crater_seal, garage, markers};
 use crate::player::{Died, Driving, Galosh, Locomotion, Mortal, Player, Respawn, Stride, Who};
@@ -170,7 +171,7 @@ impl AnomalyKind {
 
 /// What `kind`, reaching `radius` across the ground, in `phase`, does to `victim`.
 pub(crate) fn effect(kind: AnomalyKind, radius: f32, phase: Phase, victim: Victim) -> Effect {
-    let inside = victim.offset.length() < radius && victim.height < kind.reach();
+    let inside = footprint_edge(radius, kind.reach(), victim.offset, victim.height) < 0.0;
     if !inside || phase.dormant {
         return Effect::None;
     }
@@ -639,14 +640,11 @@ pub(super) fn trigger_anomalies(
     for body in bodies(&stalkers, &companions, &galoshes) {
         let mut scorching = false;
         for (entity, anomaly, center, mut cycle, link, mut sleep) in &mut anomalies {
-            let center = center.translation();
-            let offset = match link {
-                Some(Link(partner)) => segment_offset(body.at.xz(), center.xz(), *partner),
-                None => body.at.xz() - center.xz(),
-            };
+            let (offset, height) =
+                footprint_offset(center.translation(), link.map(|link| link.0), body.at);
             let victim = Victim {
                 offset,
-                height: body.at.y - center.y,
+                height,
                 moving: body.moving,
                 low: body.low,
                 living: body.living,
@@ -727,22 +725,22 @@ pub(super) fn wake_sleepers(
     mut respawns: MessageReader<Respawn>,
     (stalkers, companions): (Stalkers, Companions),
     galoshes: Query<(&GlobalTransform, &Galosh)>,
-    mut sleepers: Query<(&Anomaly, &GlobalTransform, &mut Sleep)>,
+    mut sleepers: Query<(&Anomaly, &GlobalTransform, Option<&Link>, &mut Sleep)>,
 ) {
     if respawns.read().count() > 0 {
-        for (_, _, mut sleep) in &mut sleepers {
+        for (.., mut sleep) in &mut sleepers {
             *sleep = Sleep::Dormant;
         }
         return;
     }
     let now = time.elapsed_secs();
     let bodies = bodies(&stalkers, &companions, &galoshes);
-    for (anomaly, center, mut sleep) in &mut sleepers {
+    for (anomaly, center, link, mut sleep) in &mut sleepers {
         let center = center.translation();
         let inside = bodies.iter().any(|body| {
+            let (offset, height) = footprint_offset(center, link.map(|link| link.0), body.at);
             body.living
-                && (body.at.xz() - center.xz()).length() < anomaly.radius
-                && body.at.y - center.y < anomaly.kind.reach()
+                && footprint_edge(anomaly.radius, anomaly.kind.reach(), offset, height) < 0.0
         });
         let next = wake(*sleep, inside, false, now);
         if next != *sleep {
