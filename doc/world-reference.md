@@ -1500,7 +1500,9 @@ the stalker stands still.
   (active 14 s of every 45); shadow 1.5 (harmless); lightning 4 / 12 (a bolt
   every 9 s after 1.5 s of sparks; prone bodies are spared); heat patch
   12 / 3 (scorches after 2.5 s); crawling shimmer 6 / 8 (takes only what
-  moves); the ramp grinder reaches 4.8. Every `Mortal` body is a victim, judged on
+  moves: walking, running, crawling or climbing; a body standing or lying
+  still, the stalker prone or Arthur down, is spared, `Gait::is_moving`, test
+  `a_shimmer_spares_a_body_lying_still`); the ramp grinder reaches 4.8. Every `Mortal` body is a victim, judged on
   its own: the stalker on foot (aboard the galosh, the galosh is: not living, moving
   while under way; the car and the carrier are safe) and Arthur on Chapter 4's walk
   (`Stride` is his gait). Heat-patch exposure (`Scorched`) and a cobweb's
@@ -1540,7 +1542,11 @@ the stalker stands still.
   the nut's crunch (heard to 160 m). A bald presses the nut flat as a coin and
   sends a ring of pressed grass out to its 4.5 m edge in 0.7 s
   (`BaldSlam`, `spread_slams`), showing how far it reaches; the found bald's
-  stakes follow. Tests `a_slam_runs_out_to_the_balds_edge_and_fades`,
+  stakes follow. The ring lies under the `ZoneRoot`, beside the nuts, never as
+  a root of its own: a second root left every `roots.single()` without one,
+  and a nut thrown while a ring spread was lost. Tests
+  `a_slam_runs_out_to_the_balds_edge_and_fades`,
+  `a_slam_rings_under_the_zone_root_and_the_next_nut_still_flies`,
   `a_bald_slam_carries_farther_than_a_clink`. The story throws one
   too (`ThrowNut { from, to }`, the bald's cut scene).
 - **Marked road** (`src/zone/markers.rs`, `roads::CHAPTER_ONE`): the road
@@ -1698,7 +1704,9 @@ the stalker stands still.
     released) → Done within 6 m of the Sphere's pool (`AT_SPHERE`). The Rim runs on past the
     track's end along the quarry and crater ramps. A scene a leg opens with has 1 s to start
     before the leg counts it over (`SCENE_START`). Chapter 1's `hold_clock` stands aside
-    while `UnderWay`: it would release the clock every frame. Tests
+    while `Walk::under_way`: it would release the clock every frame. It asks `Walk`, not
+    `Expedition`, which turns `UnderWay` a frame after the briefing holds the clock and let
+    that frame release it (test `the_briefing_keeps_its_clock_held_whatever_runs_after_it`). Tests
     `each_leg_opens_past_its_route_metres`,
     `the_rim_opens_the_way_down_once_the_sacrifice_is_over`,
     `the_sphere_ends_the_walk_within_6_m`.
@@ -1713,9 +1721,10 @@ the stalker stands still.
     door on every `SaveRestored`, so he does not loiter at the Borscht through Chapter 1's
     evening scenes. He does no pathfinding and no climbing of his own: he stands on the
     rendered mesh or the top of whatever solid Red climbed (`support_height`).
-  - *Trail* (`trail.rs`): while `Walk::under_way` (the briefing to the Sphere) Red's ground
-    position and gait are recorded every `STEP` 0.5 m into a queue (`Trail`), forgotten as
-    the walk ends. Arthur walks it in order, keeping `FOLLOW_GAP` 10 m of it between himself
+  - *Trail* (`trail.rs`): while `Walk::followed` (the briefing to the rim, while Arthur
+    walks behind Red) Red's ground position and gait are recorded every `STEP` 0.5 m into
+    a queue (`Trail`), forgotten after: down to the Sphere nobody is left to spend it
+    (test `the_trail_is_kept_only_while_arthur_follows`). Arthur walks it in order, keeping `FOLLOW_GAP` 10 m of it between himself
     and Red (the distance to its first point plus its length) and stopping where he has
     caught up; the points he passes are spent. He takes each point's gait (`follow_gait`:
     crawling or prone is a crawl, running a run, walking, jumping and climbing a walk), at
@@ -1766,14 +1775,18 @@ the stalker stands still.
     they fell (`a_body_being_brought_home_is_not_judged`). A save made while `UnderWay` (F5, the
     minute's, on quitting) is taken from the walk's start (`on_the_walk`): Red at the door,
     `chapter_four` false, the clock's hour kept (the briefing's jump to 23:00 brings the
-    night back). The F5 list's note about a chapter saved from its start is Chapter 1's
-    only. The walk's chapter replay is in the load list as "Chapter 4" once any save has
+    night back). A save made while Red's last words play (`WalkScene(Leg::Done)`; the walk
+    is done and `Expedition` already `Off`) is taken from the scene's end
+    (`woken_after_the_walk`): Red at the hangar at 08:00 the next morning, `chapter_four`
+    done, never on the crater floor the walk has done with. The F5 list's note about a
+    chapter saved from its start is Chapter 1's only. The walk's chapter replay is in the load list as "Chapter 4" once any save has
     finished it (`chapter_start(4)`: Red at the door at 22:30 with Chapter 1 behind, keeping
     the survey, the finds and the finished chapters). The danger autosave does not count
     while `UnderWay`; the walk's end has no autosave trigger of its own (the minute's and
     quitting's record it). Tests
     `a_death_on_the_walk_loads_the_newest_save_keeping_its_killer`,
     `a_save_mid_walk_puts_red_at_the_borscht_door`,
+    `a_save_during_the_last_words_wakes_red_at_the_hangar`,
     `a_retry_keeps_what_the_fatal_walk_found`,
     `a_chapter_four_replay_starts_at_the_borscht_door_at_night`.
   - *Hazards* (`zone/chapter_four.rs`): 27 `ROWS`, appended to `placements()` after the
@@ -1817,7 +1830,9 @@ the stalker stands still.
     `a_respawn_puts_every_sleeper_back_to_sleep`). **Linked
     bolts** (`Link`): a lightning with a partner strikes together with it (both keep the
     lower index's clock) and its bolt arcs along the ground between them, a body's height
-    up, so the strike kills within reach of the segment, not only of each centre
+    up (each pole draws the arc, on its own clock, from a metre-long mesh scaled to the
+    gap; every lightning's meshes and materials are made once, `BoltLook`, test
+    `linked_bolts_share_one_arc_mesh`), so the strike kills within reach of the segment, not only of each centre
     (`segment_offset`); a prone body is still spared. The pair at 2240 m flanks the pass 11
     m apart: the gap between is the trap. **Spanning grinders** (`Anomaly.radius`,
     `RAMP_GRINDER_RADIUS` 4.8 m): an anomaly's reach is its own radius (still its kind's by
@@ -2213,7 +2228,8 @@ the stalker stands still.
     `Expedition` goes `Off` and Arthur is respawned at the door
     (`end_on_restore`, `keep_arthur`). A save made while Chapter 4's walk is under
     way is taken from its start: Red at the Borscht's door, the walk not done, the
-    clock's hour kept (`on_the_walk`).
+    clock's hour kept (`on_the_walk`); one made during Red's last words from the
+    scene's end, Red at the hangar the next morning (`woken_after_the_walk`).
   - **The autosave** writes every 60 s of play, on quitting and after danger
     (`save/autosave.rs`): an anomaly passed within twice its radius and
     then left 30 m beyond it (a cluster counts once), the Perimeter crossed

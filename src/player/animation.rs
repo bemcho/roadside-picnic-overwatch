@@ -34,6 +34,12 @@ impl Gait {
         matches!(self, Self::Crawl | Self::Prone)
     }
 
+    /// Under way: anything but standing or lying still. What a crawling
+    /// shimmer takes.
+    pub(crate) fn is_moving(self) -> bool {
+        !matches!(self, Self::Idle | Self::Prone)
+    }
+
     /// The clip showing this gait; lying still holds the crawl pose, and
     /// climbing plays the crawl standing up.
     fn clip(self) -> Self {

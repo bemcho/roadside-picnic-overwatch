@@ -2495,7 +2495,7 @@ generalising `Chapter` into one machine over both chapters' stages against a
 second machine and took the second: Chapter 1's stage logic, its 12-entry text
 arrays and its save flag are tested and stay untouched, and the HUD, the clock
 hold and the cut-scene player are reused through small generalisations
-(`hud::told`, `hold_clock`'s `Expedition` check, `WalkScene`). `Expedition`
+(`hud::told`, `hold_clock`'s `Walk::under_way` check, `WalkScene`). `Expedition`
 (`Off`/`UnderWay`, `states.rs`) is a state because plugins that know nothing of
 the story read it: the death splash, the save and the danger autosave, click
 orders, and the vehicle and rescue keys (the comment on the enum says so, "other
@@ -2509,7 +2509,7 @@ boolean resource. It begins in `enter_leg(Staging)` and ends in
 `Running`): `end_on_restore` first, so a load or a respawn clears `UnderWay`
 and cuts the trail before the walk reads anything (a load puts Red at the door,
 so the walk re-enters `Staging` within a frame and `record_trail`, which cuts
-only off the walk, would otherwise keep the fatal try's points for the new
+only while Arthur is not following, would otherwise keep the fatal try's points for the new
 Arthur to walk to; a respawn with no save to load also sets `Walk::starting()`); `advance_walk` (the pure `next_leg` over `WalkFacts`: Red's
 position, Arthur's if he is there, whether Chapter 1 is done, whether the leg's
 scene is over); `enter_leg` (once per leg, keyed by `Walk::entered`, so a
@@ -2534,11 +2534,17 @@ because a scene cued on entering starts a frame later. Rim to Sphere needs
 advanced 1 s after Red reached the rim, before the proximity-cued sacrifice
 could play (commit `493cbf5`). `hour(leg)` sets the clock by `skip_to` and
 `enter_leg` holds it, so the night wears on between legs and stands still within
-one; Chapter 1's `hold_clock` stands aside while `UnderWay`, since it released
-the clock every frame and undid each leg's hold.
+one; Chapter 1's `hold_clock` stands aside while `Walk::under_way`, since it
+released the clock every frame and undid each leg's hold. It asks the `Walk`
+resource, not the `Expedition` state: `enter_leg` holds the clock and sets
+`UnderWay` in the same frame, the state only turns at the next
+`StateTransition`, and an unordered `hold_clock` reading `Off` in between
+released the briefing's hold for the whole Staging leg.
 
 **Arthur follows a recorded trail, not a path.** `record_trail` appends Red's xz
-and gait every `STEP` 0.5 m while `Walk::under_way` (and clears it otherwise).
+and gait every `STEP` 0.5 m while `Walk::followed` (Staging to Rim, while Arthur
+walks behind Red) and clears it otherwise, so the Sphere leg, with Arthur gone,
+grows no trail nobody spends.
 `Trail::take_step` moves Arthur along the queue by at most `pace(gait) * dt` and
 only while `distance to the first point + length` exceeds `FOLLOW_GAP` 10 m,
 spending the points he passes; the gait is the one Red had at that point
@@ -2571,7 +2577,9 @@ zone does not depend on the story.
 **Anomalies judge every mortal body.** `trigger_anomalies` builds `Body`s from
 the stalker and from `Companions` (`Mortal`, `Stride`, `Transform`, without
 `Spared`) and runs the pure `effect` rule on each (it gained the anomaly's own
-`radius`: `effect(kind, radius, phase, victim)`, and no other change);
+`radius`: `effect(kind, radius, phase, victim)`, and no other change); a
+body's `moving` is `Gait::is_moving` for both, so lying still (`Prone`, as
+"Down!" leaves Arthur) is not moving and a shimmer spares it;
 `Died(body.who)` is the first death of the frame only. Per-victim state moved
 off the anomaly onto the body (`Scorched` and `HeartFailure` are components of
 the body). The deliberate differences between Red and Arthur are three data-only
@@ -2603,7 +2611,12 @@ A save made while `UnderWay` (any slot, the autosave included) is passed through
 `on_the_walk`: Red at the door, `chapter_four` false, the clock's hour kept, so
 the newest save is never a half-walked state and the minute's autosave cannot
 make one; the danger autosave, whose `under_way` test covers `Expedition`,
-counts no pass or crossing on the walk.
+counts no pass or crossing on the walk. The last words play with the walk done
+and `Expedition` already `Off`, before their close sends Red home; a save then
+(the minute's, or quitting) reads the `WalkScene(Leg::Done)` resource and is
+passed through `woken_after_the_walk` (Red at `spawn_transform`, the clock
+skipped to `MORNING`), what the scene's end leaves, so a load never stands Red
+on the crater floor (`a_save_during_the_last_words_wakes_red_at_the_hangar`).
 (`a_death_on_the_walk_loads_the_newest_save_keeping_its_killer`,
 `a_save_mid_walk_puts_red_at_the_borscht_door`, commit `6a994c4`.)
 

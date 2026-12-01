@@ -64,6 +64,12 @@ impl Walk {
     pub(crate) fn under_way(&self) -> bool {
         (Leg::Staging..=Leg::Sphere).contains(&self.leg)
     }
+
+    /// From the briefing to the rim: while Arthur walks behind Red. Down to
+    /// the Sphere he is gone.
+    pub(crate) fn followed(&self) -> bool {
+        (Leg::Staging..=Leg::Rim).contains(&self.leg)
+    }
 }
 
 /// What Red has done, as the leg rule sees it.

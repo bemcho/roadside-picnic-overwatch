@@ -46,7 +46,7 @@ const SCENE_START: f32 = 1.0;
 /// in metres: the ring lies across the only way down.
 const SACRIFICE_REACH: f32 = 25.0;
 /// The hour Red wakes at the hangar, the morning after the walk.
-const MORNING: f32 = 8.0;
+pub(crate) const MORNING: f32 = 8.0;
 /// The trail line's width in pixels, and its pull toward the camera so a
 /// shallow view does not bury it (as the order route's).
 const TRAIL_WIDTH: f32 = 1.5;
@@ -180,8 +180,9 @@ fn end_on_restore(
 }
 
 /// The walk's cut scene playing, by the leg it tells: what its end does.
+/// `Leg::Done`'s is Red's last words, which a save skips to their end.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
-struct WalkScene(Leg);
+pub(crate) struct WalkScene(pub(crate) Leg);
 
 /// Finds the cast for a walk scene.
 #[derive(SystemParam)]
@@ -355,6 +356,28 @@ mod tests {
             .resource_mut::<NextState<CutScene>>()
             .set(CutScene::Off);
         app.update();
+    }
+
+    #[test]
+    // The briefing holds the clock the frame Red reaches the door, while
+    // `Expedition` still reads Off; Chapter 1's `hold_clock`, run after it,
+    // must not release it again.
+    fn the_briefing_keeps_its_clock_held_whatever_runs_after_it() {
+        let mut app = walk_app(Leg::Waiting);
+        app.insert_resource(Walk::starting())
+            .add_systems(Update, crate::story::hold_clock.after(enter_leg));
+        let red = placed(&app, borscht_door());
+        app.world_mut().spawn((Player::default(), red));
+        app.update();
+        assert_eq!(app.world().resource::<Walk>().leg, Leg::Staging);
+        assert!(
+            app.world().resource::<WorldClock>().held(),
+            "on the first frame"
+        );
+        for _ in 0..4 {
+            app.update();
+        }
+        assert!(app.world().resource::<WorldClock>().held(), "and after");
     }
 
     #[test]
