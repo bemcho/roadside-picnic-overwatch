@@ -224,21 +224,16 @@ pub const BORSCHT_PEOPLE: [&str; 8] = [
     "models/borscht/medium/stalker.glb",
     "models/borscht/medium/waitress.glb",
 ];
-pub const ARTIFACTS: [&str; 14] = [
-    "models/artifacts/medium/artifact-death-lamp.glb",
-    "models/artifacts/medium/artifact-golden-sphere.glb",
-    "models/artifacts/medium/artifact-itcher.glb",
-    "models/artifacts/medium/artifact-lobster-eyes.glb",
-    "models/artifacts/medium/artifact-spinning-ring.glb",
-    "models/artifacts/medium/artifact-sponge.glb",
-    "models/artifacts/medium/artifact-white-ring.glb",
-    "models/artifacts/medium/artifact-wriggling-magnet.glb",
-    "models/artifacts/medium/blackspark.glb",
-    "models/artifacts/medium/bracelet.glb",
-    "models/artifacts/medium/empty.glb",
-    "models/artifacts/medium/fullempty.glb",
-    "models/artifacts/medium/pinsneedles.glb",
-    "models/artifacts/medium/soso.glb",
+/// The native 4K scans of the six showcase artifacts whose previews are
+/// 1536 px, streamed through `GpuScans` within 8 m of their tables. The other
+/// eight previews already carry their native 4K maps and show close up too.
+pub const ARTIFACT_SCANS: [&str; 6] = [
+    "models/artifacts/uhd/blackspark.glb",
+    "models/artifacts/uhd/bracelet.glb",
+    "models/artifacts/uhd/empty.glb",
+    "models/artifacts/uhd/fullempty.glb",
+    "models/artifacts/uhd/pinsneedles.glb",
+    "models/artifacts/uhd/soso.glb",
 ];
 pub const ARTIFACT_PREVIEWS: [&str; 14] = [
     "models/artifacts/medium/artifact-death-lamp.glb",

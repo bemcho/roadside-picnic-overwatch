@@ -197,8 +197,8 @@ systems:
 
 1. `src/assets/mod.rs` puts the critical file and scene handles into
    `PreloadedAssets`, and `assets/ram_source.rs` starts reading every file of
-   `UhdFiles` (the trees, the plants, the Golden Sphere's scan, then the sites
-   nearest the hangar) into the `ram://` source, four at a time, while 4 GiB of
+   `UhdFiles` (the trees, the plants, the sites nearest the hangar, the
+   showcase's six artifact scans, then on exceptional GPUs the Golden Sphere's) into the `ram://` source, four at a time, while 4 GiB of
    RAM stay free; a file left out loads from `assets/` through the same source.
 2. `world/landscape.rs` starts an asynchronous CPU task that builds the distant
    terrain, water, scenery layout, and streamed site data.
@@ -680,10 +680,12 @@ stream-in of the full scan; the stand-in gets it at spawn. A new camera prepass 
 vectors) needs the shader's depth-only variant extended.
 
 The hangar artifacts are display models only. Each of the fourteen tables
-preloads a 1536 px scene from `artifacts/lod/`; `stream_full_artifacts` keeps at
-most one nearest 4K source active within 8 m and restores the preview after the
-player leaves. The golden sphere's metallic/roughness override is applied to
-both its preview and streamed full scene. The collectible `Artifact` component
+preloads its `artifacts/medium/` model. Six of them (`ARTIFACT_SCANS`) are
+1536 px previews of a native 4K scan in `artifacts/uhd/`: `stream_full_artifacts`
+asks `GpuScans` for the nearest such table's scan from 48 m, shows it over the
+preview once resident within 8 m, and restores the preview after the player
+leaves or the scan is evicted. The other eight models already carry their 4K
+maps. The golden sphere's metallic/roughness override is applied to its model. The collectible `Artifact` component
 in `src/zone/mod.rs` is a separate gameplay placeholder sphere used by the
 current Zone run loop.
 
@@ -1285,26 +1287,31 @@ than stretching `sites.rs` into a universal object registry.
 
 ## How to add an artifact or exhibit
 
-1. Preserve the full source GLB in `assets/models/artifacts/` without
-   simplifying its geometry or resizing its texture maps.
-2. Add its path to `assets::ARTIFACTS`.
-3. Add an `ArtifactModel` descriptor in `world/base/artifacts.rs`:
+1. Keep the full source GLB in the workspace's `models/artifacts/` without
+   simplifying its geometry or resizing its texture maps. Ship it as the
+   `medium/` model when it is light enough; a dense 4K scan goes to
+   `assets/models/artifacts/uhd/` (`gltf-transform tangents --vertex-layout
+   separate`, `tools/compress_glb_textures.py`, then
+   `tools/split_scan_meshes.py`) and its path to `assets::ARTIFACT_SCANS`.
+2. Add an `ArtifactModel` descriptor in `world/base/artifacts.rs`:
    - display name,
+   - `scan`: its `ARTIFACT_SCANS` path, or `None` when the `medium/` model is
+     the full source,
    - scale,
    - spin/bob/tilt,
    - spotlight palette.
-4. Let the showcase assign a pedestal from `TABLE_Z`; do not position the
+3. Let the showcase assign a pedestal from `TABLE_Z`; do not position the
    artifact directly in world space unless it is outside the hangar display.
-5. Ground centered-on-origin sources with
+4. Ground centered-on-origin sources with
    `python3 tools/ground_full_asset.py <source.glb> <runtime.glb>`. Copy
    already-grounded dense PBR scans without changing their materials.
-6. Create a 1536 px preview under `artifacts/lod/`, add it at the matching
-   index in `assets::ARTIFACT_PREVIEWS`, and let the showcase stream the full
-   source mesh only within 8 m. Never substitute the preview for the near-view
-   artifact.
-7. Keep the model's grounded origin at the tabletop and let `ArtifactIdle`
+5. For a dense scan, create a 1536 px preview under `artifacts/medium/`, add
+   it at the matching index in `assets::ARTIFACT_PREVIEWS`, and let the
+   showcase stream the scan within 8 m through `GpuScans`. Never substitute
+   the preview for the near-view artifact.
+6. Keep the model's grounded origin at the tabletop and let `ArtifactIdle`
    animate from a stable `rest` transform.
-8. If the artifact is meant to be collectible in the Zone, add gameplay state
+7. If the artifact is meant to be collectible in the Zone, add gameplay state
    and a `ZonePlugin` entity separately from the hangar exhibit.
 
 ## How to add a creature or mutant

@@ -334,13 +334,13 @@ player's saves (`walk.sh` does, and enters with `--continue`). See **Saves** in
 sites, both checkpoints and the stalker use their `uhd/` scans; the sites stream
 theirs in near the view and show `low/` stand-ins built from the same scans
 elsewhere. Other runtime paths in `src/assets/mod.rs` load `medium/`, with `uhd/`
-used for close-up swaps (e.g. the 4K shrub GLBs in `plants.rs`, the full
-artifact scenes within 8 m); trees show `low/` crown cards from afar.
+used for close-up swaps (e.g. the 4K shrub GLBs in `plants.rs`, six showcase
+artifacts' 4K scans within 8 m); trees show `low/` crown cards from afar.
 
 `assets/` holds only files the game loads (every runtime path, `concat!`-built
 ones included, is a string in the release binary). Unused tiers and pipeline
 sources (reference boards, hangar parts, the old stalker, the soldier's
-unrigged scans, the 4K artifact scans) are in
+unrigged scans, eight unused artifact generations) are in
 `~/Projects/agentic/archive/RoadSide-Picnic/archived/roadside-picnic-unused-assets-2026-11-22.zip`, with sha256 sums in its `MANIFEST.txt`, and in the Git LFS
 history. Restore them from the repo root before re-running a pipeline that
 needs them: `unzip -n <zip> 'assets/*' -d .`.

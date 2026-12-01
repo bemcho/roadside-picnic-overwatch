@@ -189,7 +189,7 @@ Two consequences follow everywhere in the code:
 ### 2.3 Startup to the load list
 
 1. `Startup` runs, unordered:
-   - `preload_game_assets` (`assets/mod.rs:253`): the scenes, artifact previews,
+   - `preload_game_assets` (`assets/mod.rs:288`): the scenes, artifact previews,
      primitives, vehicle scenes, atlas, decals, map, terrain and hangar textures,
      splash image and shaders;
    - every `WorldPlugin` preloader (`world/mod.rs:133-149`). `prepare_landscape`
@@ -562,7 +562,7 @@ a card with hardware ray tracing is Exceptional from `EXCEPTIONAL_RT_GB` 5.75 Gi
   `InGamePhase::Running` stop asking while paused, `stream_full_sites` (in
   `PreUpdate`) does not.
 - On the web build there is no RAM source, no estimate and no prefill; `uhd()`
-  returns the plain path (`assets/mod.rs:248-251`).
+  returns the plain path (`assets/mod.rs:282-286`).
 - The tier comes from the card's size, decided once; no effect reads the live
   budget to choose its look.
 
@@ -1071,7 +1071,7 @@ files are all in tests.
 | Full site scans | 150 m reach, kept to +60 m | `StreamAnchor` | `sites.rs:1010` |
 | Full tree scans | 16 m load, 21 m drop | `PlayerCamera` | `canopy.rs:426` |
 | Full plant scans | nearest within 8 m, asked within 40 m | `Player` | `plants.rs:671` |
-| Full artifact scenes | nearest table within 8 m | `Player` | `base/artifacts.rs:328` |
+| Full artifact scans (six tables) | nearest scan table within 8 m, asked within 48 m | `Player` | `base/artifacts.rs:363` |
 | The Golden Sphere's UHD scan (exceptional GPUs only) | 40 m shown, asked within 80 m | `StreamAnchor` | `golden_sphere/uhd.rs:65` |
 
 **Why visuals are global and collision is local.** "Solid pillars are installed
@@ -1356,10 +1356,13 @@ model space, or the swap jumps.
 - **Props** (`base/props.rs:14`): hangar-local position, yaw, scale and
   hand-measured pillars.
 - **Artifact showcase** (`base/artifacts.rs`): 14 pedestals at `TABLE_Z` with a
-  collider, spotlight and `Describe`; `stream_full_artifacts` (`:328`) keeps one
-  full scene within 8 m; `animate_artifacts` (`:429`) poses both tiers from
-  `ArtifactIdle`. Today `ARTIFACTS` and `ARTIFACT_PREVIEWS` name the same
-  `medium/` files, so the swap reloads the same model.
+  collider, spotlight and `Describe`; `stream_full_artifacts` (`:363`) asks
+  `GpuScans` for the nearest table's 4K scan (`ARTIFACT_SCANS`: blackspark,
+  bracelet, empty, full empty, pins and needles, soso, whose previews are
+  1536 px) and shows it over the preview once resident within 8 m;
+  `animate_artifacts` (`:452`) poses both tiers from `ArtifactIdle`. The other
+  eight tables have no scan: their `medium/` models already carry native 4K
+  maps, and the workspace's `uhd/` files of those names are other generations.
 
 ### 6.9 The Golden Sphere
 
@@ -2839,37 +2842,33 @@ so the next change in the area can fix it.
 4. `roads::SWAMP` and `hydrology::SWAMP` share a name for different things.
 5. `despawn_world` leaves `Explored`, `RampCuts` and `ShroudMask` in place.
    Harmless today because `InGame` is entered once per run.
-6. The artifact showcase's preview and full tiers both name the `medium/` files
-   (`ARTIFACTS`, `ARTIFACT_PREVIEWS`), so the 8 m swap reloads the same model.
-7. With no audio device, gun-sound entities never get a sink and so are not
+6. With no audio device, gun-sound entities never get a sink and so are not
    despawned until the run ends (creature voices expire by timer; steps check
    for a sink).
-8. `update_hud_stats` writes its `Text` every frame; the other HUD systems write
+7. `update_hud_stats` writes its `Text` every frame; the other HUD systems write
    only on a change.
-9. *(hypothesis, not verified)* `trigger_anomalies` writes `Died` and counts
+8. *(hypothesis, not verified)* `trigger_anomalies` writes `Died` and counts
    the trigger every frame the stalker stands in a killing anomaly until the
    phase turns `Dead` on the next transition, so one death could be counted
    twice.
-10. The fog's wind offset accumulates without wrapping; over a very long session
+9. The fog's wind offset accumulates without wrapping; over a very long session
     its float precision falls and the drift could start to step *(inferred)*.
-11. Audio is re-synthesized at every launch (382-456 ms of the first frame), an
+10. Audio is re-synthesized at every launch (382-456 ms of the first frame), an
     open item against "precalculate once".
 
 **Comments and docs.**
 
-12. `sites.rs:859-861`: doc lines that belong to the next item.
-13. `tools/plan_quarry_ramp.py:3-6` may describe the core relief as it was
+11. `sites.rs:859-861`: doc lines that belong to the next item.
+12. `tools/plan_quarry_ramp.py:3-6` may describe the core relief as it was
     before the crater road.
-14. The test `m_mutes_newly_queued_sounds_...` (`audio/mod.rs:357`) is named for
+13. The test `m_mutes_newly_queued_sounds_...` (`audio/mod.rs:357`) is named for
     the old M key; mute is N.
-15. The pause backdrop's comment says "Dimmed" but the node has no
+14. The pause backdrop's comment says "Dimmed" but the node has no
     `BackgroundColor` (`ui/mod.rs:555-563`).
-16. The locator's `dt <= 0.0 // paused` guard (`ui/locator.rs:56`) never sees a
+15. The locator's `dt <= 0.0 // paused` guard (`ui/locator.rs:56`) never sees a
     pause, since nothing pauses `Time<Virtual>`; it only guards the first frame.
-17. `doc/world-reference.md:705` and `:744` describe the pedestrians differently.
-18. The ground fog's `clouds.y` field does not match its doc comment.
-19. `arch-readme.md` describes the artifact full scenes as distinct 4K scans
-    (see item 6).
+16. `doc/world-reference.md:705` and `:744` describe the pedestrians differently.
+17. The ground fog's `clouds.y` field does not match its doc comment.
 
 ### 12.3 Glossary
 
