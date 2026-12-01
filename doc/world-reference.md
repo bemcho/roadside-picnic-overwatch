@@ -23,7 +23,9 @@ Hover descriptions (`ui/tooltip.rs`) pick, in order, a `Describe`d entity
 (creatures, the car, exhibits), a site/building outline, then the named ground
 (`world/places.rs`: water from the hydrology profiles, quarry, bald hill, yard).
 The stalker surveys an `Explored` grid within 150 m as they travel.
-Unsurveyed ground lies under a shroud (fog of war, `world/shroud.rs`): the
+Harmont, the stalker's home side of the Perimeter (from the wall's 32 m
+column east), is surveyed from the start and in every loaded save, so only
+the Zone begins unsurveyed. Unsurveyed ground lies under a shroud (fog of war, `world/shroud.rs`): the
 ground fog pass, drawn after the sky, covers it and the fog over it with
 opaque, slowly drifting black smoke from a mask texture of that grid (one
 texel per 32 m cell, its edges softened and wobbled), so nothing of it shows

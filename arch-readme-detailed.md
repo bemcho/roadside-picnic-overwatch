@@ -1027,9 +1027,13 @@ flowchart LR
     EX --> UI["map fog, tooltips, save"]
 ```
 
-- `survey_around_stalker` (`places.rs:259-274`, Running) re-surveys when the
-  stalker enters a new 32 m cell; `Explored::survey` (`:237`) marks cells
+- `survey_around_stalker` (`places.rs:289-304`, Running) re-surveys when the
+  stalker enters a new 32 m cell; `Explored::survey` (`:267`) marks cells
   within `SURVEY_RANGE` 150 m.
+- Harmont is always surveyed: `Explored::with_harmont` (`:259`), called by
+  `default` and `from_cells`, marks every cell from the Perimeter wall's
+  column (`PERIMETER_X` 700 m) east, so a new game and a save from before
+  that rule both open with the home side clear and only the Zone shrouded.
 - `paint_shroud_mask` (`shroud.rs:114-136`, InGame, also while paused) repaints
   the R8 mask only when `Explored` or the `Shroud` state changed.
 - The fog pass draws the smoke (section 8.4). Drawing it there, after

@@ -212,7 +212,9 @@ fn enter_cylinder(ray: Ray3d, base: Vec3, radius: f32, height: f32) -> Option<f3
     nearest
 }
 
-/// The parts of the Zone the stalker has seen up close, on a coarse grid.
+/// The parts of the map the stalker has seen up close, on a coarse grid.
+/// Harmont, their home side of the Perimeter, is always known; only the Zone
+/// starts unsurveyed.
 #[derive(Resource)]
 pub struct Explored {
     seen: Vec<bool>,
@@ -220,9 +222,7 @@ pub struct Explored {
 
 impl Default for Explored {
     fn default() -> Self {
-        Self {
-            seen: vec![false; SURVEY_CELLS * SURVEY_CELLS],
-        }
+        Self::with_harmont(vec![false; SURVEY_CELLS * SURVEY_CELLS])
     }
 }
 
@@ -250,7 +250,18 @@ impl Explored {
     /// The survey from its cells, as [`Self::cells`] lists them; `None` if
     /// they don't cover the grid.
     pub(crate) fn from_cells(seen: Vec<bool>) -> Option<Self> {
-        (seen.len() == SURVEY_CELLS * SURVEY_CELLS).then_some(Self { seen })
+        (seen.len() == SURVEY_CELLS * SURVEY_CELLS).then(|| Self::with_harmont(seen))
+    }
+
+    /// `seen` with every cell reaching onto Harmont surveyed, the column the
+    /// Perimeter wall stands in included, so saves from before Harmont was
+    /// known load with it too.
+    fn with_harmont(mut seen: Vec<bool>) -> Self {
+        let first = ((cordon::PERIMETER_X + HALF_SIZE) / SURVEY_CELL).floor() as usize;
+        for row in seen.chunks_mut(SURVEY_CELLS) {
+            row[first.min(SURVEY_CELLS)..].fill(true);
+        }
+        Self { seen }
     }
 
     pub(crate) fn survey(&mut self, at: Vec2) {
@@ -325,13 +336,29 @@ mod tests {
     }
 
     #[test]
+    fn harmont_starts_surveyed_and_the_zone_hidden() {
+        let behind_the_hangar = Vec2::new(1500.0, -900.0);
+        let over_the_perimeter = Vec2::new(cordon::PERIMETER_X - 40.0, -113.0);
+        for explored in [
+            Explored::default(),
+            Explored::from_cells(vec![false; SURVEY_CELLS * SURVEY_CELLS]).expect("a survey"),
+        ] {
+            assert!(explored.contains(behind_the_hangar));
+            assert!(explored.contains(Vec2::new(cordon::PERIMETER_X + 1.0, 600.0)));
+            assert!(!explored.contains(over_the_perimeter));
+            assert!(!explored.contains(SWAMP));
+        }
+    }
+
+    #[test]
     fn the_stalker_surveys_only_the_land_around_them() {
         let mut explored = Explored::default();
         let start = Vec2::from(terrain::SPAWN);
         explored.survey(start);
         assert!(explored.contains(Vec2::from(BASE)));
-        assert!(explored.contains(start + Vec2::new(SURVEY_RANGE * 0.8, 0.0)));
-        assert!(!explored.contains(start + Vec2::new(SURVEY_RANGE * 1.5, 0.0)));
+        // Toward the Zone: Harmont, behind the stalker, is known anyway.
+        assert!(explored.contains(start - Vec2::new(SURVEY_RANGE * 0.8, 0.0)));
+        assert!(!explored.contains(start - Vec2::new(SURVEY_RANGE * 1.5, 0.0)));
         assert!(!explored.contains(SWAMP));
     }
 }

@@ -682,7 +682,15 @@ mod tests {
         let terrain = Terrain::new();
         let fresh = new_game(&terrain);
         assert!(fresh.found.is_empty() && fresh.finished.is_empty() && !fresh.chapter_one);
-        assert!(fresh.surveyed.iter().all(|seen| !seen));
+        // Only Harmont is known; the Zone's corner cell is not.
+        assert!(
+            fresh
+                .surveyed
+                .iter()
+                .copied()
+                .eq(Explored::default().cells())
+        );
+        assert!(!fresh.surveyed[0]);
         assert_eq!(fresh.hours, WorldClock::default().hours());
         assert_eq!(fresh.stalker, spawn_transform(&terrain).translation);
     }
