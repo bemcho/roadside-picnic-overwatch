@@ -120,6 +120,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
 | Anomalies (footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,tells,nuts,markers,garage,bake}.rs`, `audio/nuts.rs` |
+| Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
 | Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/wreck.rs` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
@@ -200,9 +201,11 @@ cargo test
 cargo test world::base::artifacts -- --nocapture
 cargo test world::base::artifacts::tests::idle_motion_bobs_and_turns_from_a_stable_rest_pose -- --exact --nocapture
 
-# World dumps for the Julia tools (TerrainLab, RouteLab), no window needed:
-# masks/ (TerrainLab's field.bin + meta.json, plus masks.bin and wetlands.bin),
-# turrets.csv, routes.json and alignments.json (railway, pylon line) in
+# World dumps for the Julia tools (TerrainLab, RouteLab, DressingLab), no window
+# needed: masks/ (TerrainLab's field.bin + meta.json, plus masks.bin and
+# wetlands.bin), turrets.csv, routes.json, alignments.json (railway, pylon line,
+# Perimeter and its ways in), anomalies.csv + zone.json, story_routes.json (both
+# chapters, complete), roads.json, sites.csv and zone_props.csv in
 # target/world-dump/ (or $WORLD_DUMP_DIR); see src/dump.rs
 cargo test --release dump_ -- --ignored --nocapture
 # The anomaly scatter's candidate lattice (zone/bake.rs), into the same folder

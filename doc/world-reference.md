@@ -1588,6 +1588,29 @@ the stalker stands still.
   lightning none: the marsh's wet ground lies at least 63 m from the railway
   and 132 m from metal, so lightning's rows come from the fallback ranking of
   legal spots by those features.
+- **Zone dressing inputs** (`src/zone/dump.rs`, `src/story/dump.rs`,
+  `src/world/dump.rs`; design 8, plan `2026-12-01-zone-ambient-saturation`,
+  task 1): what DressingLab (`~/Projects/Hobby/julia-projects/DressingLab`)
+  places the Zone's ambient items from, written by the ignored `dump_` tests
+  beside the other world dumps. `anomalies.csv` is `placements()` row by row
+  (index, kind, centre, radius, reach, `obvious`, `kept_out`, linked
+  partner), so it grows with the anomaly table; `zone.json` is the window
+  the Zone's bakes cover (inside the 200 m edge mist, `zone::bake`).
+  `story_routes.json` holds both chapters' complete routes leg by leg, which
+  `routes.json` (vehicles only) does not: Chapter 1 by galosh from the yard
+  to the Perimeter gate, marked to the 27th marker, unmarked to the Garage's
+  landing, then on foot to the full empty; Chapter 4 on foot from the
+  Borscht's door to the crawl hole, along the track to the quarry, down its
+  haul road and down the crater's to the Sphere's pool. `roads.json` is every
+  graded path (`roads::tracks`: routes, site drives, the railway bed, both
+  ramps) with its surface and widths, the road and trail graph; `sites.csv`
+  every site's kind, middle, footprint radius, entrance and junction;
+  `alignments.json` adds the Perimeter wall and its two ways in (the
+  Institute gate for the car, the crawl hole on foot); `zone_props.csv` the
+  Zone model catalogue's files and sizes. `masks/meta.json` now also carries
+  the stalker's wading depth (1.05 m), the car's ford depth (0.6 m) and grip
+  grade (0.66) and the 128 m tile size, so approach corridors are walked and
+  dressing is counted per tile the game's way.
 - **Vehicle wreck deformation** (`src/zone/wreck.rs`; design 4, plan
   `2026-12-01-zone-vehicle-wrecks`, task 1: pure math, not yet wired to any
   vehicle): the bends that wreck a hull's own mesh, in the vehicle's local space

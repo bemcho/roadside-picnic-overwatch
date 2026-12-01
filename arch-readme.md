@@ -45,9 +45,10 @@ and `ColliderDumpPlugin` (`src/collider_dump.rs`), which does nothing unless
 `--dump-colliders <FILE>` asks it to sweep the map and write every collider.
 
 World dumps for the offline Julia tools are ignored tests, not game code
-(`src/dump.rs`, `world/dump.rs`, `player/vehicle/dump.rs`): each sits beside
-the data it reads and calls the functions the game itself runs (`Terrain`,
-`turrets::posts`, the fleet's lanes, the carrier's paths), so a dump cannot
+(`src/dump.rs`, `world/dump.rs`, `player/vehicle/dump.rs`, `zone/dump.rs`,
+`story/dump.rs`): each sits beside the data it reads and calls the functions
+the game itself runs (`Terrain`, `turrets::posts`, the fleet's lanes, the
+carrier's paths, `anomalies::placements`, the chapters' roads), so a dump cannot
 disagree with what is on screen. Run them with
 `cargo test --release dump_ -- --ignored`. Offline bakes follow the same
 rule: the anomaly scatter's candidate lattice (`zone/bake.rs`, ignored test
