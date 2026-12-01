@@ -1371,4 +1371,150 @@ mod tests {
         assert_eq!(order.steer(Vec2::new(6.0, 3.0)), Some(Vec2::X));
         assert_eq!(order.stops, [Vec2::new(16.0, 3.0)]);
     }
+
+    #[test]
+    #[ignore = "timing harness: cargo test --release time_click_orders -- --ignored --nocapture"]
+    // Times the game's `route` for the clicks that stalled the main thread
+    // near the Golden Sphere's crater, and for a few elsewhere: once on a
+    // fresh `Terrain` (cold: no detail tile sampled yet, as before the ground
+    // streams in), then the median of several runs (the machine may be busy),
+    // with a fingerprint of the waypoints so a change to the planner can be
+    // shown to keep its routes.
+    fn time_click_orders() {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        use std::time::Instant;
+
+        use bevy::ecs::system::SystemState;
+        const RUNS: usize = 7;
+        let terrain = Terrain::new();
+        let mut world = World::new();
+        let car = world.spawn_empty().id();
+        let carrier = world.spawn(Carrier::new()).id();
+        world.spawn_batch(crater_solids(&terrain, &CutScan::ALL));
+        let mut state = SystemState::<Routing>::new(&mut world);
+        let routing = state.get(&world).expect("valid queries");
+        // The same crater, once the ramp grinder is known: a foot click down
+        // the road finds no graded way and falls back to any slope.
+        let mut known = World::new();
+        known.spawn_batch(crater_solids(&terrain, &CutScan::ALL));
+        let grinder = crate::zone::chapter_four::ramp_grinder();
+        let span: &'static [crate::world::Pillar] = Box::leak(Box::new([crate::world::Pillar {
+            x: 0.0,
+            z: 0.0,
+            radius: RAMP_GRINDER_RADIUS,
+            bottom: -2.0,
+            top: 30.0,
+        }]));
+        known.spawn((
+            KeepOut(Collider(span)),
+            GlobalTransform::from_xyz(grinder.x, terrain.mesh_height_at(grinder), grinder.y),
+        ));
+        let mut known_state = SystemState::<Routing>::new(&mut known);
+        let known_routing = known_state.get(&known).expect("valid queries");
+
+        let floor = crater_ramp().last().copied().expect("a road");
+        let golden = crater_ramp()[1];
+        let quarry = quarry_ramp()[0];
+        let hangar_road = Vec2::new(-844.8, 156.0);
+        let rim = Vec2::new(-1172.4, 99.3);
+        let clicks = [
+            (
+                "stalker golden junction -> floor",
+                &routing,
+                None,
+                golden,
+                floor,
+            ),
+            (
+                "stalker quarry junction -> floor",
+                &routing,
+                None,
+                quarry,
+                floor,
+            ),
+            (
+                "stalker hangar road -> floor",
+                &routing,
+                None,
+                hangar_road,
+                floor,
+            ),
+            ("stalker rim -> floor", &routing, None, rim, floor),
+            (
+                "stalker golden -> floor, grinder known",
+                &known_routing,
+                None,
+                golden,
+                floor,
+            ),
+            (
+                "car golden junction -> floor",
+                &routing,
+                Some(car),
+                golden,
+                floor,
+            ),
+            (
+                "car quarry junction -> floor",
+                &routing,
+                Some(car),
+                quarry,
+                floor,
+            ),
+            (
+                "carrier quarry junction -> floor",
+                &routing,
+                Some(carrier),
+                quarry,
+                floor,
+            ),
+            (
+                "stalker open field 150 m",
+                &routing,
+                None,
+                Vec2::new(-400.0, 100.0),
+                Vec2::new(-550.0, 140.0),
+            ),
+            (
+                "stalker west hills, any slope",
+                &routing,
+                None,
+                Vec2::new(-797.0, -550.0),
+                Vec2::new(-837.0, -662.0),
+            ),
+            (
+                "stalker marsh 120 m",
+                &routing,
+                None,
+                Vec2::new(-200.0, -420.0),
+                Vec2::new(-320.0, -420.0),
+            ),
+        ];
+        for (name, routing, vehicle, from, to) in clicks {
+            let fresh = Terrain::new();
+            let start = Instant::now();
+            route(&fresh, routing, vehicle, from, to);
+            let cold = start.elapsed().as_secs_f64() * 1000.0;
+            let mut times = Vec::new();
+            let mut path = None;
+            for _ in 0..RUNS {
+                let start = Instant::now();
+                path = route(&terrain, routing, vehicle, from, to);
+                times.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+            times.sort_by(f64::total_cmp);
+            let mut hasher = DefaultHasher::new();
+            for point in path.iter().flatten() {
+                (point.x.to_bits(), point.y.to_bits()).hash(&mut hasher);
+            }
+            let points = path.as_ref().map_or(0, Vec::len);
+            println!(
+                "{name:42} cold {cold:6.1} ms, median {:6.1} ms (min {:6.1}, max {:6.1})  {points:3} waypoints, fingerprint {:016x}",
+                times[RUNS / 2],
+                times[0],
+                times[RUNS - 1],
+                hasher.finish(),
+            );
+        }
+    }
 }

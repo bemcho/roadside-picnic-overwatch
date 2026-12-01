@@ -78,10 +78,16 @@ impl Wetlands {
 
     /// Signed water depth, restricted to the lake, the coast and the pools.
     pub(super) fn depth(&self, ground: f32) -> f32 {
-        let boundary = ((1.22 - self.lake) * 48.0)
+        (WATER_LEVEL - ground).min(self.deepest())
+    }
+
+    /// The deepest water any ground here could hold: `depth` never exceeds
+    /// it, so where it is not positive (all but the lake, the coast and the
+    /// pools) the ground stays dry whatever its height.
+    pub(super) fn deepest(&self) -> f32 {
+        ((1.22 - self.lake) * 48.0)
             .max((self.marsh - 0.62) * 6.0)
-            .max(self.coast * 0.115);
-        (WATER_LEVEL - ground).min(boundary)
+            .max(self.coast * 0.115)
     }
 
     /// Which water `(x, z)` lies in or on the bank of, if any.

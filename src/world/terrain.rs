@@ -5,6 +5,8 @@
 //!
 //! Everything is deterministic — same seed, same Zone on every run.
 
+use std::sync::{Arc, OnceLock};
+
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -100,12 +102,41 @@ pub const SPAWN: (f32, f32) = (840.0, -108.0);
 #[derive(Resource, Clone)]
 pub struct Terrain {
     pub(super) roads: RoadNetwork,
+    /// Shared by every clone, so a tile sampled once serves them all.
+    detail: Arc<DetailHeights>,
+}
+
+/// The detail mesh's vertex heights over the playable tiles, each tile's
+/// sampled once a session: when its mesh is built (`build_grid` has them at
+/// hand) or else when `mesh_patch` first reads them. A click order's search
+/// reads tens of thousands of them, at about 2 µs a sample.
+struct DetailHeights {
+    /// The `(CELLS + 1)²` heights of each playable tile, row by row.
+    tiles: Box<[OnceLock<Box<[f32]>>]>,
+}
+
+impl DetailHeights {
+    fn new() -> Self {
+        let side = 2 * TILE_RADIUS as usize;
+        Self {
+            tiles: (0..side * side).map(|_| OnceLock::new()).collect(),
+        }
+    }
+
+    /// The heights of playable tile `tile`, once known.
+    fn slot(&self, tile: IVec2) -> Option<&OnceLock<Box<[f32]>>> {
+        let side = 2 * TILE_RADIUS;
+        let at = tile + TILE_RADIUS;
+        (at.cmpge(IVec2::ZERO).all() && at.cmplt(IVec2::splat(side)).all())
+            .then(|| &self.tiles[(at.y * side + at.x) as usize])
+    }
 }
 
 impl Terrain {
     pub fn new() -> Self {
         Self {
             roads: RoadNetwork::new(|at| sited_height(at.x, at.y)),
+            detail: Arc::new(DetailHeights::new()),
         }
     }
 
@@ -180,28 +211,60 @@ impl Terrain {
 
     pub(crate) fn water_depth_at(&self, x: f32, z: f32) -> f32 {
         let wetlands = Wetlands::at(x, z);
+        // Most of the map can hold no water: skip its height there, the
+        // costly part (a click order asks for every cell of its search).
+        if wetlands.deepest() <= 0.0 {
+            return 0.0;
+        }
         let h = self.land_height(x, z, &wetlands);
         wetlands.depth(h).max(0.0)
     }
 
-    /// The detail mesh's vertices over `low..high`, each sampled once, for
-    /// many queries of the rendered ground's slope in there (a click order's
-    /// search). The playable map lies wholly on the detail tiles.
+    /// The detail mesh's vertices over `low..high`, for many queries of the
+    /// rendered ground's height and slope in there (a click order's search),
+    /// read from the heights each playable tile samples once. The playable
+    /// map lies wholly on the detail tiles.
     pub(crate) fn mesh_patch(&self, low: Vec2, high: Vec2) -> MeshPatch {
         let origin = (low / SPACING).floor().as_ivec2();
         let size = (high / SPACING).floor().as_ivec2() + 2 - origin;
         let heights = (0..size.y)
             .flat_map(|z| (0..size.x).map(move |x| origin + IVec2::new(x, z)))
-            .map(|vertex| {
-                let at = vertex.as_vec2() * SPACING;
-                self.vertex_height(at, self.height_at(at.x, at.y))
-            })
+            .map(|vertex| self.detail_vertex(vertex))
             .collect();
         MeshPatch {
             origin,
             size,
             heights,
         }
+    }
+
+    /// The detail mesh's height at lattice vertex `vertex` (`SPACING` apart),
+    /// sampling its whole tile the first time one of its vertices is read.
+    fn detail_vertex(&self, vertex: IVec2) -> f32 {
+        let cells = CELLS as i32;
+        let tile = vertex.div_euclid(IVec2::splat(cells));
+        let local = vertex - tile * cells;
+        match self.detail.slot(tile) {
+            Some(slot) => {
+                let heights = slot.get_or_init(|| self.sample_detail_tile(tile));
+                heights[(local.y * (cells + 1) + local.x) as usize]
+            }
+            None => self.sample_vertex(vertex),
+        }
+    }
+
+    fn sample_detail_tile(&self, tile: IVec2) -> Box<[f32]> {
+        let first = tile * CELLS as i32;
+        let side = CELLS as i32 + 1;
+        (0..side)
+            .flat_map(|z| (0..side).map(move |x| first + IVec2::new(x, z)))
+            .map(|vertex| self.sample_vertex(vertex))
+            .collect()
+    }
+
+    fn sample_vertex(&self, vertex: IVec2) -> f32 {
+        let at = vertex.as_vec2() * SPACING;
+        self.vertex_height(at, self.height_at(at.x, at.y))
     }
 
     /// `mesh_patch` over `low..high`, unless that box holds more than `limit`
@@ -424,6 +487,12 @@ impl Terrain {
                 water.push(wet_vertex);
             }
         }
+        // A detail tile's heights are the ones `mesh_patch` reads: keep them.
+        if (spacing, cells) == (SPACING, CELLS)
+            && let Some(slot) = self.detail.slot((origin / TILE_SIZE).round().as_ivec2())
+        {
+            let _ = slot.set(positions.iter().map(|position| position[1]).collect());
+        }
 
         let mut indices = Vec::with_capacity(cells * cells * 6);
         for iz in 0..cells {
@@ -470,6 +539,12 @@ impl MeshPatch {
         let square = grid.floor().as_ivec2().clamp(IVec2::ZERO, self.size - 2);
         let uv = grid - square.as_vec2();
         self.grade(square, uv.x + uv.y > 1.0)
+    }
+
+    /// Whether `at` lies on the patch's triangles, so that `height_at` holds there.
+    pub(crate) fn covers(&self, at: Vec2) -> bool {
+        let square = (at / SPACING).floor().as_ivec2() - self.origin;
+        square.cmpge(IVec2::ZERO).all() && square.cmple(self.size - 2).all()
     }
 
     /// The rendered ground's height at `at`, inside the patch's box: what
@@ -761,6 +836,68 @@ pub(super) fn fbm(x: f32, z: f32, seed: u32, octaves: u32, base_freq: f32) -> f3
 mod tests {
     use super::*;
     use crate::world::{roads, sites};
+
+    #[test]
+    // The route planner reads the ground its solids are reached from off a
+    // patch: exactly what `mesh_height_at` gives, wherever the patch covers.
+    // Round the crater, over two tile edges.
+    fn a_patch_gives_the_rendered_ground() {
+        let terrain = Terrain::new();
+        let (low, high) = (Vec2::new(-1291.3, 1.7), Vec2::new(-1150.2, 140.9));
+        let patch = terrain.mesh_patch(low, high);
+        let mut covered = 0;
+        for i in 0..=400 {
+            for j in 0..=400 {
+                let at = low - 3.0 + Vec2::new(i as f32, j as f32) * (high - low + 6.0) / 400.0;
+                if patch.covers(at) {
+                    covered += 1;
+                    assert_eq!(patch.height_at(at), terrain.mesh_height_at(at), "at {at}");
+                } else {
+                    assert!(
+                        at.cmplt(low).any() || at.cmpge(high).any(),
+                        "{at} is in the box"
+                    );
+                }
+            }
+        }
+        assert!(covered > 150_000, "{covered} points covered");
+    }
+
+    #[test]
+    // A detail tile's mesh keeps the heights `mesh_patch` would sample, so
+    // the route planner reads the streamed-in ground for free: the crater's
+    // tile, whose edges are stitched to the coarser tiles' segments.
+    fn a_built_detail_tile_keeps_the_heights_a_patch_samples() {
+        let built = Terrain::new();
+        let tile = IVec2::new(-10, 0);
+        built.build_grid(TerrainGrid::detail(tile));
+        let kept = built.detail.slot(tile).and_then(OnceLock::get);
+        let sampled = Terrain::new().sample_detail_tile(tile);
+        assert_eq!(kept, Some(&sampled));
+    }
+
+    #[test]
+    // `water_depth_at` skips the land's height where no water can be: that
+    // never changes a depth, over the map and past its edges into the lake
+    // and the sea, every 7 m.
+    fn dry_ground_skips_no_water() {
+        let terrain = Terrain::new();
+        let edge = HALF_SIZE + 300.0;
+        let steps = (2.0 * edge / 7.0) as i32;
+        let mut wet = 0;
+        for i in 0..=steps {
+            for j in 0..=steps {
+                let (x, z) = (-edge + i as f32 * 7.0, -edge + j as f32 * 7.0);
+                let wetlands = Wetlands::at(x, z);
+                let full = wetlands
+                    .depth(terrain.land_height(x, z, &wetlands))
+                    .max(0.0);
+                assert_eq!(terrain.water_depth_at(x, z), full, "at ({x}, {z})");
+                wet += usize::from(full > 0.0);
+            }
+        }
+        assert!(wet > 1000, "only {wet} wet samples");
+    }
 
     #[test]
     fn the_playable_area_is_fivefold_with_landscape_past_the_far_plane() {

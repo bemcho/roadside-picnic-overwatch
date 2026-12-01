@@ -17,6 +17,10 @@ const MARGIN: f32 = 28.0;
 const WIDE_MARGIN: f32 = 3.0 * MARGIN;
 /// Upper bound on searched cells, keeping a click well under a frame.
 const MAX_CELLS: usize = 260_000;
+/// How far past the search's box the solids' ground is read from one patch,
+/// in meters: where a solid at the box's edge is reached from (any farther
+/// is sampled point by point).
+const GROUND_SLACK: f32 = 8.0;
 
 /// What a mover can get through: its footprint, the deepest water it wades or
 /// fords, and the steepest ground it climbs or descends (rise over run).
@@ -121,7 +125,17 @@ fn find_path_within<'a>(
     let area = (high - low).x * (high - low).y;
     let cell = CELL.max((area / MAX_CELLS as f32).sqrt());
     let size = ((high - low) / cell).ceil().as_uvec2().max(UVec2::ONE);
-    let obstacles = obstacles(terrain, colliders, low, high, mobility.body);
+    // The ground the solids in the box are reached from, from the detail
+    // mesh's heights (`mesh_patch`) rather than a `mesh_height_at` apiece.
+    let ground = terrain.mesh_patch(low - GROUND_SLACK, high + GROUND_SLACK);
+    let ground_at = |at: Vec2| {
+        if ground.covers(at) {
+            ground.height_at(at)
+        } else {
+            terrain.mesh_height_at(at)
+        }
+    };
+    let obstacles = obstacles(ground_at, colliders, low, high, mobility.body);
     let mut grid = Grid {
         origin: low,
         cell,
@@ -145,8 +159,10 @@ fn find_path_within<'a>(
     Some((smooth(&grid, from, points), whole))
 }
 
+/// The pillars that block `body` in `low..high`, with `ground_at` the
+/// rendered ground's height.
 fn obstacles<'a>(
-    terrain: &Terrain,
+    ground_at: impl Fn(Vec2) -> f32,
     colliders: impl IntoIterator<Item = (&'a Collider, &'a GlobalTransform)>,
     low: Vec2,
     high: Vec2,
@@ -171,8 +187,8 @@ fn obstacles<'a>(
                 top > lowest + STEP_HEIGHT && bottom < highest + body.height
             };
             // Most pillars block from the ground at their foot already.
-            let foot = terrain.mesh_height_at(center.xz());
-            if blocks((foot, foot)) || blocks(ground_around(terrain, center.xz(), reach, foot)) {
+            let foot = ground_at(center.xz());
+            if blocks((foot, foot)) || blocks(ground_around(&ground_at, center.xz(), reach, foot)) {
                 found.push(Obstacle {
                     center: center.xz(),
                     reach,
@@ -186,11 +202,16 @@ fn obstacles<'a>(
 /// The lowest and highest rendered ground at `center` (where it is `foot`
 /// high) and at eight points `radius` around it, where a body touching a
 /// pillar there stands.
-fn ground_around(terrain: &Terrain, center: Vec2, radius: f32, foot: f32) -> (f32, f32) {
+fn ground_around(
+    ground_at: impl Fn(Vec2) -> f32,
+    center: Vec2,
+    radius: f32,
+    foot: f32,
+) -> (f32, f32) {
     (0..8)
         .map(|i| {
             let around = Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_4) * radius;
-            terrain.mesh_height_at(center + around)
+            ground_at(center + around)
         })
         .fold((foot, foot), |(low, high), y| (low.min(y), high.max(y)))
 }

@@ -60,10 +60,12 @@ not given a route over ground they can't take: they drive to the reachable spot
 nearest the click and stop there (`Reach::Nearest`: the cell the failed wider
 search reached nearest the goal, octile distance, the cheapest of equals; no
 order if that is where they stand, `a_car_click_beyond_its_grip_stops_short`,
-`a_walled_in_goal_is_refused_or_neared`). That costs a trip that needs it 0.18 s against 0.13 s, and an
-unreachable click twice the searches, 0.36 s against 0.18 s (test build). The
-slope comes from the 2 m detail mesh's vertices, sampled once a search (`Terrain::mesh_patch`, about one land
-sample per 16 cells): the movers stand on that mesh, and `height_at` between its
+`a_walled_in_goal_is_refused_or_neared`). A trip that needs it runs up to four
+searches instead of two (a west hills trip with no graded way: 15 ms). The
+slope, and the ground each pillar is reached from, come from the 2 m detail
+mesh's vertices (`Terrain::mesh_patch`), which each 128 m playable tile samples
+once a session: when its detail mesh streams in (`build_grid` keeps them) or
+else the first time a search reads it: the movers stand on that mesh, and `height_at` between its
 vertices misses where a triangle spans a bank's foot (4 m higher than `height_at`
 4.3 m off the crater road's centreline). The search keeps to
 the trip's box and 28 m around it (0.5 m cells, coarser past 260k cells); when
@@ -71,7 +73,16 @@ no way lies in there it searches once more 84 m around it, for a road that winds
 out of the box (the crater's spiral). A pillar blocks if `push_out` would stop
 the mover on any ground it touches the pillar from (the pillar's foot and eight
 points a reach around it), so on a slope a stone just over the ground at its
-foot still blocks a mover coming up from below. A mover standing in a solid's
+foot still blocks a mover coming up from below. Deep water is tested per cell
+with `water_depth_at`, which skips the land's height wherever no water can be
+(all but the marsh, the lake and the coast). A click costs 4 ms across open
+ground and 14-67 ms near the crater (release build, the ignored test
+`time_click_orders`: from the Golden Sphere's junction 18 ms, from the Quarry
+rim's 59 ms, the carrier 62 ms, from the road in from the hangar 67 ms), and
+46-129 ms where no tile under the search has been sampled yet; it was
+0.2-0.6 s while every cell sampled the land for its water and every search
+the vertices again. What is left is the A* itself (two searches of up to
+260k cells where the 28 m box fails) and the per-cell checks. A mover standing in a solid's
 reach (pressed into it, or up on stone it climbed when it stalled) sets off from
 the nearest free cell, as a click on a solid ends at one. Shift-clicks append legs pathfound from the last stop
 (`MoveOrder::append`); a route started with Shift-clicks while the mover stands
@@ -177,7 +188,10 @@ the stalker stands still.
   The Zone's water is the marsh (`hydrology::SWAMP`): shallow pools between
   drier hummocks; the lake and the sea lie beyond the map's edges. Use
   `Terrain::water_depth_at` for traversal. Walk and drive through the
-  shallows; deep water stops you.
+  shallows; deep water stops you. `water_depth_at` skips the land's height
+  where `Wetlands::deepest` (the deepest water any ground there could hold)
+  is not positive, so it is cheap everywhere but the pools, the lake and the
+  coast.
 - **Day/night and weather** (`src/world/weather.rs`): a 24-minute day (hold T to
   time-lapse) moves the sun and a full moon (a second, dim `DirectionalLight` with
   its own disk) by solar geometry; whichever is up casts shadows, and exposure
@@ -701,9 +715,10 @@ the stalker stands still.
       grinder and the seal's bald are found, a foot order no longer walks down, and the
       car's and the carrier's still do, grinders ignoring vehicles). The
       trip's box with 28 m around it leaves out the spiral's outer laps, so these
-      orders take the wider second search (84 m): a click costs 0.2-0.6 s near
-      the crater (0.19-0.23 s from the Golden Sphere's junction and 0.43-0.52 s from
-      the Quarry rim's in the playtest build, both scans streamed in). By click
+      orders take the wider second search (84 m): a click costs 14-67 ms near
+      the crater (18 ms from the Golden Sphere's junction and 46-62 ms from
+      the Quarry rim's, both scans streamed in; 0.2-0.6 s before the detail
+      heights were sampled once, see Tactical view). By click
       (release-speed playtest build): the stalker takes 81 s from the Golden Sphere's junction (a 365 m route) and 129 s
       from the Quarry rim's (582 m, planned before the core streams in); the car
       32 s (380 m) and 63 s (770 m), on the ground all the way (at most 0.06 m off
