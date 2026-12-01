@@ -9,6 +9,7 @@
 //! folder; the web build keeps none.
 
 use bevy::prelude::*;
+use bevy::state::state::StateTransitionSystems;
 
 use crate::launch::LaunchOptions;
 use crate::player::vehicle::{Carrier, Driving, Seat, Vehicle};
@@ -112,20 +113,24 @@ pub(crate) fn retry(newest: Progress, found: &Discoveries, explored: &Explored) 
 #[derive(Resource)]
 struct PendingLoad(Progress);
 
-/// A load is a respawn with the save put back on top: `begin_load` takes it
-/// and resumes the game; `apply_load` (PreUpdate) sends `Respawn`, whose
-/// readers all run in Update; `restore_progress` (PostUpdate) then puts the
-/// save back after them, so the respawn's hangar spot never wins.
+/// A load is a respawn with the save put back on top: `begin_load`
+/// (PostUpdate, so it takes a load the frame it is chosen) asks the game to
+/// resume; `apply_load` sends `Respawn` once it runs again, in
+/// `StateTransition` right after the resume and before Update, so the old
+/// game never runs a frame in between; the `Respawn` readers all run in
+/// Update, and `restore_progress` (PostUpdate) then puts the save back after
+/// them, so the respawn's hangar spot never wins.
 fn add_load_systems(app: &mut App) {
     app.add_systems(
-        Update,
+        PostUpdate,
         begin_load
             .run_if(in_state(AppState::InGame))
             .run_if(on_message::<LoadSave>),
     )
     .add_systems(
-        PreUpdate,
+        StateTransition,
         apply_load
+            .after(StateTransitionSystems::EnterSchedules)
             .run_if(in_state(InGamePhase::Running))
             .run_if(resource_exists::<PendingLoad>),
     )
@@ -762,6 +767,69 @@ mod tests {
         world.resource_mut::<Walk>().leg = Leg::Ridge;
         restore(&mut world, progress());
         assert_eq!(world.resource::<Walk>().leg, Leg::Waiting);
+    }
+
+    /// Each frame the game runs, whether it is the respawn's.
+    #[derive(Resource, Default)]
+    struct RunningFrames(Vec<bool>);
+
+    fn note_running_frame(mut respawns: MessageReader<Respawn>, mut frames: ResMut<RunningFrames>) {
+        frames.0.push(respawns.read().count() > 0);
+    }
+
+    /// Stands in for the death splash's end (`mourn`): a load, and the game
+    /// told to run again in the same frame.
+    fn end_mourning(mut loads: MessageWriter<LoadSave>, mut next: ResMut<NextState<InGamePhase>>) {
+        loads.write(LoadSave(progress()));
+        next.set(InGamePhase::Running);
+    }
+
+    /// The load systems in the Zone, stopped in `phase`, noting each frame
+    /// the game runs.
+    fn stopped_zone(phase: InGamePhase) -> App {
+        use bevy::state::app::StatesPlugin;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_sub_state::<InGamePhase>()
+            .add_message::<Respawn>()
+            .add_message::<LoadSave>()
+            .add_message::<SaveRestored>()
+            .insert_resource(Terrain::new())
+            .init_resource::<RunningFrames>()
+            .add_systems(
+                Update,
+                note_running_frame.run_if(in_state(InGamePhase::Running)),
+            );
+        add_load_systems(&mut app);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(phase);
+        app.update();
+        app.world_mut().resource_mut::<RunningFrames>().0.clear();
+        app
+    }
+
+    #[test]
+    fn a_load_runs_no_frame_of_the_old_game() {
+        // From the pause menu's load list.
+        let mut app = stopped_zone(InGamePhase::Paused);
+        app.world_mut().write_message(LoadSave(progress()));
+        for _ in 0..3 {
+            app.update();
+        }
+        let frames = &app.world().resource::<RunningFrames>().0;
+        assert_eq!(frames.first(), Some(&true), "{frames:?}");
+        // From the death splash, which resumes the game itself.
+        let mut app = stopped_zone(InGamePhase::Dead);
+        app.add_systems(Update, end_mourning.run_if(in_state(InGamePhase::Dead)));
+        for _ in 0..3 {
+            app.update();
+        }
+        let frames = &app.world().resource::<RunningFrames>().0;
+        assert_eq!(frames.first(), Some(&true), "{frames:?}");
     }
 
     #[test]

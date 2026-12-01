@@ -2198,9 +2198,11 @@ the stalker stands still.
     Enter or the mouse choose; a question takes Enter or Yes, Esc or No, and
     a click on a row says no. `--new` and `--continue` (the newest save)
     skip the splash's list, as does `--dump-colliders`.
-  - **Loading in place** (`save/mod.rs`): `LoadSave` sets `PendingLoad` and
-    resumes; `apply_load` (PreUpdate, Running) writes `Respawn`, so every
-    reader clears what the save replaces, and inserts `SavedProgress`;
+  - **Loading in place** (`save/mod.rs`): `begin_load` (PostUpdate, so in
+    the frame the load is chosen) sets `PendingLoad` and resumes;
+    `apply_load` (`StateTransition`, right after the resume and before
+    Update, so the old game runs no frame in between) writes `Respawn`, so
+    every reader clears what the save replaces, and inserts `SavedProgress`;
     `restore_progress` (PostUpdate) then puts the stalker, car, carrier,
     clock, survey, found anomalies and chapters back (a save made before the
     carrier was taken parks it in its bay) and writes `SaveRestored`: the

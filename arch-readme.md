@@ -65,9 +65,11 @@ into `SavedProgress` before entering the Zone (`--continue` takes the newest,
 `--new` none); `restore_progress` (PostUpdate) applies it (the `Explored` grid,
 `WorldClock`, the stalker's, car's and carrier's transforms, the found
 anomalies, `Chapter` and `Finished`) and removes it. Loading over a running
-Zone is a respawn with the save on top: `LoadSave` -> `begin_load` (resume)
--> `apply_load` (PreUpdate: `Respawn`, so every reader clears what the save
-replaces, then `SavedProgress`) -> `restore_progress`. Saving goes through
+Zone is a respawn with the save on top: `LoadSave` -> `begin_load`
+(PostUpdate: resume) -> `apply_load` (`StateTransition`, right after the
+resume and before Update, so the old game runs no frame in between: `Respawn`,
+so every reader clears what the save replaces, then `SavedProgress`) ->
+`restore_progress`. Saving goes through
 `SaveTo(Slot)`: the F5 list writes a player slot, and `request_autosave`
 (`Last`) the autosave every 60 s, after danger (`save/autosave.rs`) and on an
 `AppExit` message; `save_progress` writes each slot atomically (temporary
@@ -1392,8 +1394,8 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
 - `Respawn`: sent by the death splash when it ends, by `apply_load` (a save
   loaded in place) and by Chapter 4 after Red's last words, read by `PlayerPlugin` (and by the guns, to clear
   `Trespasser`, the rescue helicopter, to let go, Chapter 1, to start over from
-  the yard). A new reader must run in Update: a load writes it in PreUpdate
-  and restores the save in PostUpdate.
+  the yard). A new reader must run in Update: a load writes it in
+  `StateTransition`, before Update, and restores the save in PostUpdate.
 - `LoadSave(Progress)`: load a save in place (`ui/saves.rs`; a death on Chapter
   4's walk sends it with the newest save, `ui/death.rs`). `SaveTo(Slot)`: write
   a slot.

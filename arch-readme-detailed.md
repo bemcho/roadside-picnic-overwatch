@@ -576,14 +576,14 @@ that loads, saves and deletes is `ui/saves.rs` (section 2.3 for the splash).
 sequenceDiagram
     participant M as ui/saves.rs (menu)
     participant U as Update (InGame)
-    participant P as PreUpdate / PostUpdate
+    participant P as StateTransition / PostUpdate
     participant L as Last (InGame)
     participant F as saves/*.txt
     M->>F: slots::list (newest first, damaged last)
     M->>U: splash: SavedProgress, then AppState::InGame
     M->>U: in the Zone: LoadSave(Progress)
-    U->>U: begin_load: PendingLoad, InGamePhase::Running
-    P->>U: apply_load (PreUpdate): Respawn, SavedProgress
+    P->>P: begin_load (PostUpdate): PendingLoad, InGamePhase::Running
+    P->>U: apply_load (StateTransition, after the resume): Respawn, SavedProgress
     U->>U: every Respawn reader clears what the save replaces
     P->>P: restore_progress (PostUpdate): survey, clock, stalker, car, carrier, found, Chapter, Finished
     M->>L: SaveTo(Player(n)) from the F5 list
@@ -606,7 +606,12 @@ sequenceDiagram
 - **Why a load is a respawn**: "every `Respawn` reader (most run only in
   `InGamePhase::Running`) clears what the load replaces in the same frame";
   `begin_load` resumes first, and `restore_progress` runs after them in
-  PostUpdate, "so the respawn's hangar spot never wins". A new `Respawn`
+  PostUpdate, "so the respawn's hangar spot never wins". `apply_load` runs in
+  `StateTransition` after `StateTransitionSystems::EnterSchedules`: in the
+  frame the game resumes, before its Update, so the old game runs no frame
+  between choosing a load and its respawn (in PreUpdate, gated on Running, it
+  waited a frame for the resume and let one through); `begin_load` runs in
+  PostUpdate so a load written anywhere in Update is taken that frame. A new `Respawn`
   reader must run in Update. Anomalies found after the save are unfound
   (`restore_discoveries`, guarded by `Ref::is_added` against a find made
   that frame) and their stakes pulled (`pull_stakes`).
