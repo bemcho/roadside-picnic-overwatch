@@ -2571,7 +2571,9 @@ zone does not depend on the story.
 **Anomalies judge every mortal body.** `trigger_anomalies` builds `Body`s from
 the stalker and from `Companions` (`Mortal`, `Stride`, `Transform`, without
 `Spared`) and runs the pure `effect` rule on each (it gained the anomaly's own
-`radius`: `effect(kind, radius, phase, victim)`, and no other change);
+`radius`: `effect(kind, radius, phase, victim)`, and no other change); a
+body's `moving` is `Gait::is_moving` for both, so lying still (`Prone`, as
+"Down!" leaves Arthur) is not moving and a shimmer spares it;
 `Died(body.who)` is the first death of the frame only. Per-victim state moved
 off the anomaly onto the body (`Scorched` and `HeartFailure` are components of
 the body). The deliberate differences between Red and Arthur are three data-only

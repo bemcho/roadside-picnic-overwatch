@@ -10,9 +10,7 @@ use bevy::prelude::*;
 
 use super::tells::Drift;
 use super::{ZoneRoot, chapter_four, crater_seal, garage, markers};
-use crate::player::{
-    Died, Driving, Gait, Galosh, Locomotion, Mortal, Player, Respawn, Stride, Who,
-};
+use crate::player::{Died, Driving, Galosh, Locomotion, Mortal, Player, Respawn, Stride, Who};
 use crate::save::LoadSave;
 use crate::world::{Collider, Describe, Pillar, Place, Terrain, map};
 
@@ -593,7 +591,7 @@ fn bodies(
             .ok()
             .and_then(|(entity, pose, locomotion, driving, touched)| {
                 let (at, moving, living) = match driving.map(|driving| galoshes.get(driving.0)) {
-                    None => (pose.translation, locomotion.gait != Gait::Idle, true),
+                    None => (pose.translation, locomotion.gait.is_moving(), true),
                     Some(Ok((pose, galosh))) => (pose.translation(), galosh.under_way, false),
                     // Any other vehicle keeps its crew safe.
                     Some(Err(_)) => return None,
@@ -614,7 +612,7 @@ fn bodies(
             who: mortal.0,
             entity,
             at: pose.translation,
-            moving: stride.0 != Gait::Idle,
+            moving: stride.0.is_moving(),
             low: stride.0.is_prone(),
             living: true,
             touched,
@@ -815,6 +813,7 @@ pub(super) fn stop_hearts(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::player::Gait;
 
     #[test]
     fn a_stalker_who_died_otherwise_wakes_with_a_sound_heart() {
@@ -901,6 +900,31 @@ mod tests {
             "a respawn is moving him"
         );
         assert_eq!(judge_for(&mut world, 0.1), vec![Who::Arthur]);
+    }
+
+    #[test]
+    // A shimmer takes only what moves: lying still ("Down!", or a stalker
+    // gone prone) is not moving; crawling is.
+    fn a_shimmer_spares_a_body_lying_still() {
+        let mut world = zone_with(AnomalyKind::CrawlingShimmer);
+        let arthur = arthur_at(&mut world, 1.0, Gait::Prone);
+        let mut lying = Locomotion::default();
+        lying.gait = Gait::Prone;
+        let red = world
+            .spawn((
+                Player::default(),
+                lying,
+                Transform::from_xyz(-1.0, 0.0, 0.0),
+            ))
+            .id();
+        assert!(judge_for(&mut world, 0.5).is_empty(), "both lie still");
+        world.entity_mut(arthur).insert(Stride(Gait::Crawl));
+        assert_eq!(judge_for(&mut world, 0.1), vec![Who::Arthur]);
+        world.entity_mut(arthur).despawn();
+        if let Some(mut locomotion) = world.get_mut::<Locomotion>(red) {
+            locomotion.gait = Gait::Crawl;
+        }
+        assert_eq!(judge_for(&mut world, 0.1), vec![Who::Stalker]);
     }
 
     #[test]

@@ -1497,7 +1497,9 @@ the stalker stands still.
   (active 14 s of every 45); shadow 1.5 (harmless); lightning 4 / 12 (a bolt
   every 9 s after 1.5 s of sparks; prone bodies are spared); heat patch
   12 / 3 (scorches after 2.5 s); crawling shimmer 6 / 8 (takes only what
-  moves); the ramp grinder reaches 4.8. Every `Mortal` body is a victim, judged on
+  moves: walking, running, crawling or climbing; a body standing or lying
+  still, the stalker prone or Arthur down, is spared, `Gait::is_moving`, test
+  `a_shimmer_spares_a_body_lying_still`); the ramp grinder reaches 4.8. Every `Mortal` body is a victim, judged on
   its own: the stalker on foot (aboard the galosh, the galosh is: not living, moving
   while under way; the car and the carrier are safe) and Arthur on Chapter 4's walk
   (`Stride` is his gait). Heat-patch exposure (`Scorched`) and a cobweb's
