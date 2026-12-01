@@ -2448,15 +2448,15 @@ the stalker (`locator.rs:1-4, 32-34`). It pulses once the stalker stands still.
 
 ### 10.3 The Zone: anomalies, nuts and Chapter 1
 
-`ZonePlugin` (`zone/mod.rs`) spawns, on entry under a `ZoneRoot`, the
-placeholder collectible spheres, every anomaly in `anomalies::placements` (a
+`ZonePlugin` (`zone/mod.rs`) spawns, on entry under a `ZoneRoot`, every anomaly in `anomalies::placements` (a
 fixed table: nine on open ground, the Garage's three, the bald past the
 27th marker, then Chapter 4's 27 `ROWS` and the crater seal's bald (section
 10.3a), then the scatter's 46 rows, indices 41-86, chosen offline by the
 `bake_scatter` test from rules of where each kind forms: `scatter.rs`, and
 **Anomalies** in `doc/world-reference.md`), the derelict excavator (`chapter_four::spawn_excavator`) and the marked
-road's 27 poles (`markers.rs`). It then runs one
-chain in `Running`:
+road's 27 poles (`markers.rs`), and after the anomalies the 81 baked artifacts
+(`artifacts::spawn_artifacts`, below). It then runs one
+chain in `Running`, ending in `collect_on_foot`:
 
 ```mermaid
 flowchart LR
@@ -2483,6 +2483,26 @@ Why it is built this way:
 - **Tells are code-built** (`tells.rs`): meshes and materials made once per
   anomaly, animated by small systems (flames at night, fluff on `Wind`,
   cobweb threads near the stalker, the shadow from the `Sun` transform).
+- **Artifacts are a baked table** (`artifacts.rs`, design 9). Where each lies
+  is chosen offline by the ignored `bake_artifacts` test (`artifact_bake.rs`:
+  each anomaly's `brood` picked by tier, a spot in the nest band
+  `footprint_edge` -0.8..-0.1 m on legal ground clear of the colliders dump)
+  and appended to `artifacts/rows.rs`; a row is the save's ID, so the table
+  only grows (digest test). The brood, tiers and band are `cfg(test)`: the
+  game reads only the rows ("precalculate once"). Each artifact is a parent
+  with `Collectible`, `ZoneArtifact { kind, body }` and `Describe`, over its
+  medium model (the showcase's preloaded handle) and an additive emissive
+  halo; `stream_artifact_scan` swaps in the nearest scanned kind's 4K scan
+  through `GpuScans` as the showcase does.
+- **Collectibles hide, never despawn** (`collect.rs`). `collect_on_foot`
+  claims an unclaimed `Collectible` within 1 m of the stalker on foot (not
+  `Driving`, not `Dying`) into `Claimed` and writes `Collected`;
+  `hide_claimed` and `count_artifacts` run on `Claimed` changes in any
+  `InGame` phase, so a save loaded in place (`restore_progress` sets
+  `Claimed`) shows again what was taken after it, and the HUD count can't
+  drift from the save. Pickup needs no key: E keeps the vehicle, carrier and
+  full-empty uses. The save keeps `claimed <hoard> <id>...` lines; stash loot
+  (design 8) adds a `Hoard`.
 
 `StoryPlugin` (`story/`) plays Chapter 1 over this. `Chapter { stage, since, entered }`
 is a resource; `advance_chapter` gathers `Facts` (aboard, positions, a `LiftEmpty` from
@@ -2828,6 +2848,7 @@ production (test-only `add_message` calls left out):
 | `Died { who, cause, at }` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies` (`Cause::Anomaly { kind, index }`), `stop_hearts` (`Cause::HeartFailure { index }`; `zone/anomalies.rs`; the body's own `Who`), `fire_turrets` (`turrets/fire.rs`; the target's `who`, `Cause::Gun`), `move_mutants` (`wildlife/mutants.rs`; `Who::Stalker`, `Cause::Mutant`) | `die` (`ui/death.rs`): stores `Fallen { who, cause }`, sets `InGamePhase::Dead`; `start_dying` (`player/death.rs`): `Dying` on the body |
 | `DeathOutcome { who, cause, at, anomaly_index, position, yaw, pose }` | `player/death.rs` | `PlayerPlugin` | `report_deaths` at the motion's beat; `end_sacrifice` (`story/expedition/sacrifice.rs`) for Arthur's, as the rim scene ends | none yet (the remains, plan 03 Task 2) |
 | `Sacrifice { victim, index, motion }` | `story/expedition/sacrifice.rs` | `ExpeditionPlugin` | `reach_grinder`, Arthur spared inside the ramp grinder's ring on the Rim | `take_sacrifice`: `begin_dying`, `AnomalyDischarged`, the grinder's rest |
+| `Collected { hoard, id, at }` | `zone/collect.rs` | `ZonePlugin` | `collect_on_foot` | `show_taken_notice` (`ui/mod.rs`): "Taken: <title>" for 3 s |
 | `AnomalyDischarged { index, kind, at }` | `zone/anomalies.rs` | `ZonePlugin` | `trigger_anomalies` (a body or galosh taken), `fly_nuts` (a bald's slam), `cycle_anomalies` (each pole as a bolt strikes) | none yet (wildlife and sound, plans 04-05) |
 | `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends off the walk (or on it with no save); `apply_load` (`save/mod.rs`), a save loaded in place; `close_walk_scene` (`story/expedition/mod.rs`), after the last words | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` and `send_shimmers` (`zone/`), `cut_on_respawn` (`story/cutscene.rs`) |
 | `SaveRestored` | `save/mod.rs` | `SavePlugin` | `restore_progress` | `run_rescue` (`world/rescue.rs`), `berth_on_restore` (`story/mod.rs`), `end_on_restore` and `keep_arthur` (`story/expedition/`) |

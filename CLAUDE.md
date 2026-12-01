@@ -40,6 +40,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - Walk into a rock, building or other solid to **climb** onto it; the cordon walls,
   checkpoints, trees and guards can't be climbed
 - **Space** — jump
+- Walk onto an artifact (on foot) to take it; the HUD names it and the count
+  rises. They lie just inside the anomalies that bred them: read the edge
+  with nuts first
 - **G** — throw a nut toward the pointer (on foot or from the galosh's deck): an
   anomaly under it gives itself away
 - **Ctrl** (hold) — crawl prone
@@ -122,6 +125,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Anomalies (footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,tells,nuts,markers,garage,bake,scatter}.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
 | Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/wreck.rs` |
+| Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`) | `zone/{artifacts,collect,artifact_bake}.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs` |
@@ -131,7 +135,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
 | RAM and GPU (UHD scans from RAM, GPU scan budget, `--vram`, `GpuTier` and `--gpu-tier`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/{mod,rigs}.rs`, `frame_trace.rs` |
 | Entering the Zone (curtain) | `ui/curtain.rs` |
-| Saves (slots, format, the remains lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
+| Saves (slots, format, the remains and claimed lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
 | Death splash (the beat, gray-out, titles by cause, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
 
 Rules that hold everywhere:
@@ -291,7 +295,8 @@ This project follows idiomatic Bevy ECS. Read these before adding code:
   runtime files by the asset pipeline, or computed once and cached — never at every load, re-admission or frame
   (e.g. tangents are baked into normal-mapped GLBs). Where something must stay at runtime, say why in a comment.
 - **Two kinds of artifact:** the hangar showcase (`world/base/artifacts.rs`) is decorative;
-  the gameplay `Artifact` collectibles live in `src/zone/` as placeholders. Don't conflate them.
+  the gameplay artifacts (`zone/artifacts.rs`, `ZoneArtifact`) lie in the Zone and are taken
+  through `zone/collect.rs`. They share models and copy only. Don't conflate them.
 - **Physics/collision:** if a physics plugin is added, declare it in Cargo.toml and keep its systems
   isolated from game logic where practical.
 - **WASM support is a goal.** Keep the crate compatible with `wasm32-unknown-unknown` builds:
@@ -316,8 +321,9 @@ src/
 ├── render/          # renderer tuning (CPU light clustering, unseen rigs' animation)
 ├── zone/            # anomalies and their tells, nuts, the marked road, the Garage's
 │                    #   spots, Chapter 4's hazards and the crater seal, the saved
-│                    #   victim remains (remains.rs); placeholder
-│                    #   gameplay artifacts
+│                    #   victim remains (remains.rs); the artifacts the
+│                    #   anomalies breed (artifacts.rs, baked rows) and the
+│                    #   reusable collectibles (collect.rs)
 ├── story/           # Chapter 1: stages, Kirill and Tender, the full empty, HUD lines;
 │                    #   expedition/: Chapter 4's walk (legs, Arthur, the trail)
 ├── world/           # terrain, water, roads, scenery, base, sites, wildlife, weather, fog
@@ -329,7 +335,7 @@ src/
 The world is rebuilt deterministically from fixed seeds and placements; there is
 no physics crate or networking. `save/` keeps the player's progress: the
 `Explored` survey, the clock, where the stalker, their car and (once taken)
-the Institute carrier stand, the anomalies found and the chapters finished, in
+the Institute carrier stand, the anomalies found, the artifacts taken and the chapters finished, in
 seven plain text slots (`saves/autosave.txt`, `save-1.txt` to `save-6.txt` under
 `$XDG_DATA_HOME/roadside-picnic`, `~/.local/share/roadside-picnic`, `%APPDATA%`
 or `~/Library/Application Support`), each written atomically. The autosave
