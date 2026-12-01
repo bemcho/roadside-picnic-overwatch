@@ -116,7 +116,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | New Harmont; Railway (and the planned pylon line); Marsh props; Rocks | `world/{town,railway,pylons,marsh,rocks}.rs` |
 | Guards; UN patrol; Harmont traffic; Institute carrier; Institute helicopters; Rescue helicopter (helipad, pad lights, extraction, rotor sound) | `world/{guards,helicopters,rescue}.rs`, `world/rescue/lights.rs`, `audio/rotors.rs`, `tools/bake_helipad.py`, `player/vehicle/{patrol,traffic,carrier,carrier_track,track_loop}.rs` |
 | Townsfolk (New Harmont pedestrians, scientists at the Institute) | `world/townsfolk.rs` |
-| Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,mutants,machines,downed}.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
+| Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,movement,mutants,machines,downed}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
 | Anomalies (footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,tells,nuts,markers,garage,bake}.rs`, `audio/nuts.rs` |
@@ -124,7 +124,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs` |
-| Audio (footsteps by ground: `Footing`, `Underfoot`) | `audio/`, `world/footing.rs` |
+| Audio (footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies) | `audio/`, `audio/{ambience,stems}.rs`, `world/footing.rs`, `zone/senses.rs` |
 | Stalker model (rig, clips, death poses) | `player/animation.rs`, `player/animation/{dying,death_rig}.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |

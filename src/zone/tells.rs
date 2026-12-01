@@ -119,6 +119,12 @@ impl Drift {
         self.home + self.across * swing
     }
 
+    /// Whether it is drifting at elapsed second `t`: swinging, or crossing
+    /// once sent, not resting nor stopped beyond the line.
+    pub(crate) fn moving(&self, t: f32) -> bool {
+        self.across != Vec2::ZERO && t < self.until
+    }
+
     /// When it is first `distance` past `home` on its way, in elapsed seconds.
     pub(crate) fn past(&self, distance: f32) -> f32 {
         let reach = self.across.length() * DRIFT_REACH;

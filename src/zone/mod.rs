@@ -16,6 +16,7 @@ pub(crate) mod garage;
 pub(crate) mod markers;
 mod nuts;
 pub(crate) mod remains;
+pub(crate) mod senses;
 mod tells;
 // Consumed by the occupant-aware vehicle effects (plan 04, task 2).
 #[allow(dead_code)]

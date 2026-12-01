@@ -2280,7 +2280,7 @@ flowchart LR
 ```mermaid
 flowchart TD
     subgraph STARTUP["Startup"]
-        LS["load_sounds: 150 s ambience, steps per footing and gait, jump, doors, engine"]
+        LS["load_sounds: ambience stems (150 s base, 150 s birds, 12 s insects), steps per footing and gait, jump, doors, engine"]
         LC["load_creature_sounds: 26 clips"]
         LG["load_gun_sounds: gatling, naval"]
         LR["load_rotor_sound, load_blast_sound"]
@@ -2289,6 +2289,7 @@ flowchart TD
         TM["toggle_mute, no state gate"] --> GROUP["InGame only, unordered among themselves"]
         GROUP --> PA["play_actions: steps and landings by footing_under, jump, doors"]
         GROUP --> SE["sync_engine"]
+        GROUP --> SS["sync_ambience_stems: birds and insects hushed by zone::senses::quiet at the ear"]
         GROUP --> PC["play_creature_sounds"]
         GROUP --> PG["play_gun_sounds"]
         GROUP --> SR["sync_rotor_sounds"]
@@ -2306,7 +2307,7 @@ flowchart TD
 
 | Path | How |
 |---|---|
-| Ambience | 150 s at 22,050 Hz: wind, drone, birds, moans and pings from a seeded `XorShift64`, 0.5 s edge fades, RMS 0.19, `tanh` soft clip (`ambience.rs:45-70`); looped from `OnEnter(InGame)` |
+| Ambience | Three stems (`synth_ambience_stems`): base (wind, drone, moans, pings) and birds, 150 s each at 22,050 Hz from one seeded `XorShift64` in the old layer order (so each layer is unchanged), 0.5 s edge fades, normalized together to RMS 0.19, `tanh` soft clip; insects, a 12 s loop of whole buzz cycles at RMS 0.045. Each looped from `OnEnter(InGame)` as a `Layer`; `sync_ambience_stems` (`stems.rs`) eases the birds and insects (1 s time constant) to `zone::senses::quiet` at the listener's ear, the insects times `WorldClock::daylight`; it runs while paused, as the old loop played on |
 | Hangar hum, ready chime | 8 s loop on `OnEnter(Loading)`, two notes on `OnEnter(SplashPhase::Ready)`; both `DespawnOnExit(Loading)` |
 | Footsteps | `StepClock::advance` (`audio/mod.rs:179`) counts planar travel: a step every 0.64 m walking, 1.20 running, 0.39 crawling; pitch cycles 0.93/1.06/0.98/1.11; over 1.5 m in one frame counts as a teleport and resets. Each step plays the clip for `footing_under` (`world/footing.rs`): the solid's `Underfoot` tag when the feet are 8 cm or more above the ground, else `Terrain::footing_at`; a landing plays the running clip at 0.86 speed |
 | Engine | `sync_engine` (`:269`): speed `0.82 + 0.95 load`, volume `0.30 + 0.45 load`; paused with the game |

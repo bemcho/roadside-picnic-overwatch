@@ -1312,6 +1312,13 @@ the stalker stands still.
   guns shoot them, and a `Downed` creature stops moving and posing until it
   returns (a machine does not return; see Mutants). Wildlife is otherwise
   decorative and has no collision.
+  *Birds and the anomalies* (`movement.rs`, `zone/senses.rs`): a flying bird
+  whose next point lies within `BIRD_MARGIN` 3 m of an anomaly's footprint,
+  and no more than its reach plus 3 m above it (`AnomalyField::near`), is
+  pushed out across the ground to that margin (`steer_clear`), so a low flock
+  slides round a bald's invisible 25 m column; one above it flies straight
+  over. A landing raven whose perch circuit lies where the birds are hushed
+  (below) keeps to the air, and no bird calls inside the birds' hush.
 - **Artifact showcase** (`src/world/base/artifacts.rs`): all 14 supplied
   artifacts sit on individual lit pedestals in two seven-table rows inside the
   hangar. The west row stays outside the aisle and the east row hugs the wall,
@@ -2106,7 +2113,8 @@ the stalker stands still.
   (23,840 wall posts, 9,011 boulders, 1,557 trees, 209 vegetation clusters, the
   site and building solids) and about 39 moving. Anything left without a name
   is written as `unnamed:<n>` and counted on stderr.
-- **Audio** (`src/audio/`) is synthesized at startup: looping Zone ambience,
+- **Audio** (`src/audio/`) is synthesized at startup: looping Zone ambience
+  in three stems,
   gait-dependent footsteps, jump and landing, vehicle doors, and a speed-driven
   engine. Wildlife calls, footfalls, takeoff/landing, and fight cues originate
   from the creature's world position; nearby sounds pan with the camera and fade
@@ -2116,6 +2124,19 @@ the stalker stands still.
   within 90 m and fading out by 650 m. Helicopter rotors and machine blasts
   have their own voices (see Rescue helicopter and Machines); a landing nut
   clinks, plops or, in a bald, slams (see Nuts). N mutes both positional and non-positional audio.
+  *Ambience stems* (`audio/{ambience,stems}.rs`): the base (wind, drone, the
+  far moans and pings; 150 s), the birds (the old loop's chirps alone, 150 s,
+  normalized with the base so the two sum to the old loop) and the insects
+  (a soft rasping buzz of four voices, a 12 s seamless loop, RMS 0.045).
+  `sync_ambience_stems` sets each from the listener's ear: the base stays at
+  1; the birds and the insects take the quietest any anomaly makes them
+  (`zone::senses::quiet`): 0 within its hush, measured across the ground from
+  its edge, back to 1 over `FADE` 6 m, eased over about a second. Hushes:
+  grinder 20 m and bald 15 m (both stems), a bolt 30 m only in its 1.5 s
+  warning and for `STRUCK_HUSH` 5 s after a strike, jelly 8 m and heat 12 m
+  (insects only); a sleeper not yet woken hushes nothing. The insects play
+  by day only (times `WorldClock::daylight`). The stems keep playing while
+  paused, as the single loop did.
   Playback follows the system's default audio output.
   *Footsteps* (`audio/footsteps.rs`) sound the ground underfoot: weeds, earth,
   mud, gravel (crushed stone), asphalt, rock, stepping stones and metal, each
