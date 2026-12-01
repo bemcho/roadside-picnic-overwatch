@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn a_load_that_moves_the_stalker_after_the_watch_is_no_crossing() {
-        // A load writes Respawn in PreUpdate but restores the stalker in
+        // A load writes Respawn before Update but restores the stalker in
         // PostUpdate: the watch first sees them where they were.
         let mut app = zone(Vec2::new(840.0, -113.0));
         app.world_mut().write_message(Respawn);

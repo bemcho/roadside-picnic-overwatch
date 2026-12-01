@@ -31,14 +31,15 @@ impl Slot {
     }
 }
 
-/// A slot with a file in it; `progress` is `None` when the file is damaged.
+/// A slot with a file in it; `progress` is `None` when the game can't read
+/// it (damaged, not UTF-8, no permission).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SlotInfo {
     pub slot: Slot,
     pub progress: Option<Progress>,
 }
 
-/// The slots that hold a file, newest first and damaged ones last.
+/// The slots that hold a file, newest first and unreadable ones last.
 pub(crate) fn list() -> Vec<SlotInfo> {
     folder().map(|dir| list_in(&dir)).unwrap_or_default()
 }
@@ -66,19 +67,47 @@ pub(crate) fn migrate() {
 #[cfg(not(target_arch = "wasm32"))]
 fn list_in(dir: &Path) -> Vec<SlotInfo> {
     let mut slots: Vec<SlotInfo> = Slot::all()
-        .filter_map(|slot| {
-            let text = std::fs::read_to_string(dir.join(slot.file_name())).ok()?;
-            Some(SlotInfo {
-                slot,
-                progress: Progress::from_text(&text),
-            })
-        })
+        .filter_map(|slot| read_slot(dir, slot))
         .collect();
-    // Newest first; a damaged save (None) sorts last.
+    // Newest first; an unreadable save (None) sorts last.
     slots.sort_by_key(|info| {
         std::cmp::Reverse(info.progress.as_ref().map(|progress| progress.saved_at))
     });
     slots
+}
+
+/// The slot's file, if it has one. One the game can't read is still listed,
+/// so the player sees it before saving over it.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_slot(dir: &Path, slot: Slot) -> Option<SlotInfo> {
+    let path = dir.join(slot.file_name());
+    let progress = match std::fs::read(&path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
+        Err(_) => None,
+        Ok(bytes) => String::from_utf8(bytes)
+            .ok()
+            .and_then(|text| Progress::from_text(&text))
+            .map(|progress| dated(progress, &path)),
+    };
+    Some(SlotInfo { slot, progress })
+}
+
+/// A v1 save holds no date: its file's modification time stands in, for
+/// the lists to show and sort by.
+#[cfg(not(target_arch = "wasm32"))]
+fn dated(progress: Progress, path: &Path) -> Progress {
+    if progress.saved_at != 0 {
+        return progress;
+    }
+    let modified = std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_secs());
+    Progress {
+        saved_at: modified,
+        ..progress
+    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -127,7 +156,7 @@ fn folder() -> io::Result<std::path::PathBuf> {
 
 /// The game's data folder: in `$XDG_DATA_HOME` (or `~/.local/share`) on
 /// Linux, `%APPDATA%` on Windows and `~/Library/Application Support` on macOS.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 fn data_folder() -> io::Result<std::path::PathBuf> {
     use std::path::PathBuf;
 
@@ -143,6 +172,13 @@ fn data_folder() -> io::Result<std::path::PathBuf> {
     };
     data.map(|dir| dir.join("roadside-picnic"))
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no data folder"))
+}
+
+/// Tests never read or write the player's saves: a folder of their own,
+/// which none of them writes through the public calls.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+fn data_folder() -> io::Result<std::path::PathBuf> {
+    Ok(std::env::temp_dir().join(format!("rp-test-data-{}", std::process::id())))
 }
 
 // The web build keeps no saves.
@@ -213,6 +249,63 @@ mod tests {
     }
 
     #[test]
+    fn files_the_game_cannot_read_are_listed_unreadable() {
+        let dir = scratch("unreadable");
+        write_in(&dir, Slot::Player(1), &saved_at(10)).expect("written");
+        // Not UTF-8, and a folder where a file should be: neither reads.
+        std::fs::write(dir.join("save-4.txt"), [0xff, 0xfe, 0x00]).expect("written");
+        std::fs::create_dir(dir.join("save-5.txt")).expect("made");
+        let listed: Vec<(Slot, bool)> = list_in(&dir)
+            .into_iter()
+            .map(|info| (info.slot, info.progress.is_some()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (Slot::Player(1), true),
+                (Slot::Player(4), false),
+                (Slot::Player(5), false),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_v1_save_is_dated_by_its_file() {
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let dir = scratch("v1-date");
+        std::fs::create_dir_all(&dir).expect("made");
+        let v1 =
+            "roadside-picnic progress 1\nhours 9\nstalker 1 2 3\ncar 4 5 6 0.5\nsurveyed 0101\n";
+        let path = dir.join(Slot::Player(1).file_name());
+        std::fs::write(&path, v1).expect("written");
+        write_in(&dir, Slot::Player(2), &saved_at(1_600_000_000)).expect("written");
+        let set_modified = |path: &Path, at: u64| {
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .and_then(|file| file.set_modified(UNIX_EPOCH + Duration::from_secs(at)))
+                .expect("dated");
+        };
+        set_modified(&path, 1_700_000_000);
+        // A v2 save keeps the date written in it, whatever its file says.
+        set_modified(&dir.join(Slot::Player(2).file_name()), 1_800_000_000);
+        let listed: Vec<(Slot, Option<u64>)> = list_in(&dir)
+            .into_iter()
+            .map(|info| (info.slot, info.progress.map(|p| p.saved_at)))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (Slot::Player(1), Some(1_700_000_000)),
+                (Slot::Player(2), Some(1_600_000_000)),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn deleting_a_slot_removes_only_its_file() {
         let dir = scratch("delete");
         write_in(&dir, Slot::Player(1), &saved_at(1)).expect("written");
@@ -246,6 +339,12 @@ mod tests {
         std::fs::write(&dir, "a file, not a folder").expect("written");
         assert!(write_in(&dir, Slot::Autosave, &sample()).is_err());
         let _ = std::fs::remove_file(&dir);
+    }
+
+    #[test]
+    fn tests_keep_out_of_the_players_saves() {
+        let folder = folder().expect("a folder");
+        assert!(folder.starts_with(std::env::temp_dir()), "{folder:?}");
     }
 
     #[test]

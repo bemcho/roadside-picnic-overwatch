@@ -55,7 +55,7 @@ impl Plugin for SavesPlugin {
 enum Row {
     /// The newest loadable save, and the slot it is in.
     Continue(Progress, Slot),
-    /// A slot with a file; its progress is `None` when the file is damaged.
+    /// A slot with a file; its progress is `None` when the game can't read it.
     Saved(SlotInfo),
     /// A finished chapter to replay from its start.
     Chapter(u8),
@@ -129,7 +129,7 @@ fn columns(row: &Row) -> (String, String) {
             slot_name(info.slot),
             info.progress
                 .as_ref()
-                .map_or_else(|| text::SAVE_DAMAGED.to_owned(), detail),
+                .map_or_else(|| text::SAVE_UNREADABLE.to_owned(), detail),
         ),
         Row::Chapter(number) => (
             text::save_chapter(*number),
@@ -254,15 +254,22 @@ fn offer_saves(
     app.set(AppState::InGame);
 }
 
+/// Where the save list goes back to after a save: the game, or the pause
+/// menu, whichever F5 was pressed in.
+#[derive(Resource)]
+struct SaveListFrom(InGamePhase);
+
 /// F5 in the Zone, walking or paused: the save list, over the pause menu.
 /// Not while dead, nor in a cut scene, whose moment a save cannot hold.
 fn open_save_menu(
+    mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     phase: Res<State<InGamePhase>>,
     mut next_phase: ResMut<NextState<InGamePhase>>,
     mut next_menu: ResMut<NextState<SaveMenu>>,
 ) {
     if keys.just_pressed(KeyCode::F5) && *phase.get() != InGamePhase::Dead {
+        commands.insert_resource(SaveListFrom(phase.get().clone()));
         next_phase.set(InGamePhase::Paused);
         next_menu.set(SaveMenu::Save);
     }
@@ -293,6 +300,7 @@ fn open_menu(mut commands: Commands, mode: Res<State<SaveMenu>>, chapter: Option
 fn close_menu(mut commands: Commands, roots: Query<Entity, With<MenuRoot>>) {
     commands.remove_resource::<Menu>();
     commands.remove_resource::<Cursor>();
+    commands.remove_resource::<SaveListFrom>();
     for root in &roots {
         commands.entity(root).despawn();
     }
@@ -323,6 +331,7 @@ struct MenuEffects<'w, 's> {
     next_app: ResMut<'w, NextState<AppState>>,
     next_menu: ResMut<'w, NextState<SaveMenu>>,
     next_phase: Option<ResMut<'w, NextState<InGamePhase>>>,
+    save_list_from: Option<Res<'w, SaveListFrom>>,
     loads: MessageWriter<'w, LoadSave>,
     saves: MessageWriter<'w, SaveTo>,
 }
@@ -346,12 +355,15 @@ impl MenuEffects<'_, '_> {
         self.next_menu.set(SaveMenu::Closed);
     }
 
-    /// Saves into `slot` and goes back to the game.
+    /// Saves into `slot` and goes back to where F5 was pressed: the game,
+    /// or the pause menu.
     fn save(&mut self, slot: Slot) {
         self.saves.write(SaveTo(slot));
         self.next_menu.set(SaveMenu::Closed);
-        if let Some(next_phase) = self.next_phase.as_mut() {
-            next_phase.set(InGamePhase::Running);
+        if let (Some(next_phase), Some(from)) =
+            (self.next_phase.as_mut(), self.save_list_from.as_ref())
+        {
+            next_phase.set(from.0.clone());
         }
     }
 
@@ -691,8 +703,11 @@ mod tests {
         assert!(matches!(rows[1], Row::NewGame));
         assert_eq!(
             columns(&rows[0]),
-            ("Save 3".into(), text::SAVE_DAMAGED.into())
+            ("Save 3".into(), text::SAVE_UNREADABLE.into())
         );
+        // The save list shows it too, so saving over it asks first.
+        let save_rows = super::rows(SaveMenu::Save, &slots);
+        assert!(matches!(&save_rows[2], Row::Saved(i) if i.progress.is_none()));
     }
 
     #[test]
@@ -941,6 +956,33 @@ mod tests {
                 .map(|save| save.0)
                 .collect();
             assert_eq!(saved, [Slot::Player(1)]);
+        }
+
+        /// Saves into an empty Save 1 from the open save list.
+        fn save_into_an_empty_slot(app: &mut App) {
+            app.world_mut().resource_mut::<Menu>().rows = vec![Row::EmptySlot(Slot::Player(1))];
+            app.world_mut().write_message(MenuInput::Click(0));
+            app.update();
+            app.update();
+        }
+
+        #[test]
+        fn a_save_goes_back_to_where_f5_was_pressed() {
+            // From the pause menu: the pause menu again.
+            let mut app = zone();
+            set_phase(&mut app, InGamePhase::Paused);
+            tap(&mut app, KeyCode::F5);
+            save_into_an_empty_slot(&mut app);
+            assert_eq!(menu(&app), SaveMenu::Closed);
+            assert_eq!(phase(&app), InGamePhase::Paused);
+            assert!(!app.world().contains_resource::<SaveListFrom>());
+            // From the game: the game.
+            set_phase(&mut app, InGamePhase::Running);
+            tap(&mut app, KeyCode::F5);
+            assert_eq!(phase(&app), InGamePhase::Paused);
+            save_into_an_empty_slot(&mut app);
+            assert_eq!(menu(&app), SaveMenu::Closed);
+            assert_eq!(phase(&app), InGamePhase::Running);
         }
 
         #[test]

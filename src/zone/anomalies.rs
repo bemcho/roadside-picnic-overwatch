@@ -703,8 +703,8 @@ type Homeward<'w, 's> = (
 );
 
 /// Whether the bodies are being brought home this frame. The first frame
-/// after the death splash still has the dead where they fell (a load lands a
-/// frame late), so judging them then would kill them twice.
+/// after the death splash still has the dead where they fell (a load puts
+/// them back only in PostUpdate), so judging them then would kill them twice.
 fn bringing_home((mut loads, mut respawns): Homeward) -> bool {
     loads.read().count() + respawns.read().count() > 0
 }

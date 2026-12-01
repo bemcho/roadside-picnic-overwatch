@@ -327,7 +327,7 @@ fn despawn_player(mut commands: Commands, player_entities: PlayerEntities) {
 }
 
 /// Puts the stalker back at the base, standing, with the camera behind.
-fn respawn_player(
+pub(crate) fn respawn_player(
     mut commands: Commands,
     mut respawns: MessageReader<Respawn>,
     terrain: Res<Terrain>,

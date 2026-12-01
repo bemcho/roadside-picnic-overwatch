@@ -2196,9 +2196,12 @@ the stalker stands still.
   `roadside-picnic progress 2`, then `saved <unix seconds>` and the old
   lines (hours, stalker, car, an optional carrier, found anomalies,
   `chapter1 done`, `chapter4 done`, `finished <chapters ever finished>`, surveyed);
-  a v1 file still reads (no date), as does a v2 one from before Chapter 4 (no
+  a v1 file still reads (no date: the lists show and sort it by the
+  file's modification time), as does a v2 one from before Chapter 4 (no
   `chapter4 done`: not done). A chapter that stands done is always among those
-  finished. A damaged file is listed but can't be loaded.
+  finished. A file the game can't read (damaged, not UTF-8, no
+  permission) is listed as "Unreadable save" and can't be loaded; saving
+  over it still asks first.
   - **The menu** (`SaveMenu::{Closed, Load, Save}`, a top-level state): on
     the splash, once loading finishes, the load list: Continue (the newest
     readable save), every slot newest first, a "Chapter 1" replay once any
@@ -2208,7 +2211,8 @@ the stalker stands still.
     shows the slot, the date and time it was written (in UTC, labeled), the game clock
     and the place (`place_at`, else "the Zone" or "Harmont"). F5 in the
     Zone (walking or paused, not dead nor in a cut scene) pauses and opens
-    the save list (Save 1 to 6; a used slot asks before overwriting; with
+    the save list (Save 1 to 6; a used slot asks before overwriting; a save
+    goes back to where F5 was pressed, the game or the pause menu; with
     Chapter 1 under way the title warns it is saved from its start; Chapter 4's
     walk is saved from its start without the note); L in
     the pause menu opens the load list; Esc goes back to the pause menu;
@@ -2216,9 +2220,11 @@ the stalker stands still.
     Enter or the mouse choose; a question takes Enter or Yes, Esc or No, and
     a click on a row says no. `--new` and `--continue` (the newest save)
     skip the splash's list, as does `--dump-colliders`.
-  - **Loading in place** (`save/mod.rs`): `LoadSave` sets `PendingLoad` and
-    resumes; `apply_load` (PreUpdate, Running) writes `Respawn`, so every
-    reader clears what the save replaces, and inserts `SavedProgress`;
+  - **Loading in place** (`save/mod.rs`): `begin_load` (PostUpdate, so in
+    the frame the load is chosen) sets `PendingLoad` and resumes;
+    `apply_load` (`StateTransition`, right after the resume and before
+    Update, so the old game runs no frame in between) writes `Respawn`, so
+    every reader clears what the save replaces, and inserts `SavedProgress`;
     `restore_progress` (PostUpdate) then puts the stalker, car, carrier,
     clock, survey, found anomalies and chapters back (a save made before the
     carrier was taken parks it in its bay) and writes `SaveRestored`: the
