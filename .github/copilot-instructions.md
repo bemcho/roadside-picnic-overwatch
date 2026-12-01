@@ -204,4 +204,4 @@ Mutant decision state lives in `src/world/wildlife/mutants.rs`, movement in
 `todo-issues.md` is the work queue of defects in this repo's tooling (`tools/`,
 pipeline, build and playtest setup). Record any you find, read it before using
 or changing that tooling, and delete an entry in the commit that fixes it. Game
-features and bugs stay in `doc/to-do.txt`.
+features and bugs go in `todo-new.md`, the game's own queue by priority.

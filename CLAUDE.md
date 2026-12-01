@@ -371,11 +371,14 @@ asset from, and follow its `AGENTS.md` for where generated files go.
   pipelines (indexed under World reference above).
 - `README.md` — per-OS system dependencies (ALSA etc.) and troubleshooting.
 - `doc/` — the README's showcase video and GIF (`media/`), lore, map layout and landmark references (`harmont_zone_landmarks.csv`,
-  `Roadside_map.jpg`) and `to-do.txt`.
+  `Roadside_map.jpg`).
 - `todo-issues.md` — the work queue of defects in this repo's tooling (`tools/`,
   pipeline, build and playtest setup). Record any you find there, read it before
   using or changing that tooling, and delete an entry in the commit that fixes it.
-  Game features and bugs stay in `doc/to-do.txt`.
+  Game features and bugs go in `todo-new.md`.
+- `todo-new.md` — the work queue of game features and bugs, under high, medium
+  and very low priority. Work it top down, and delete an item in the commit
+  that finishes it.
 - `agent-skills.json` pins the agent skills for this repo; install them with
   `python3 tools/setup_agent_skills.py` (`--source-dir` or
   `ROADSIDE_PICNIC_AGENTIC_TOOLING` for a local agentic-tooling checkout).
