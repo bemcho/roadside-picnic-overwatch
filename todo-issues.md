@@ -8,34 +8,6 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
-## Playtests on Xvfb fall into a slow mode: ~600 ms frames with the GPU idle
-
-- **What:** some runs of the same build and walk (walk.sh `-x 389 -z -264.5`, W held 25 s) run
-  at ~610 ms a frame for the whole session instead of ~33 ms. In that mode the render world's
-  uploads crawl: `allocate_and_free_meshes` ~320 ms and `prepare_assets<GpuImage>` ~240 ms a
-  frame, each scan taking 6-7 s to land at the paced 12 MB a frame, while the GPU sits in
-  P8/P5 at 3-33 % utilization. Without the upload pacing (`gpu_scans/upload.rs` removed) the
-  mode still occurs, milder: p50 71 ms with 1.5 s frames as whole scans land.
-- **How it shows:** bimodal p50 (33 vs 610 ms) between identical runs: 1 of 5 and 1 of 6 runs
-  in one session, 5 of 6 an hour later, and 3 of 3 traced (`trace_chrome`) runs. VRAM budget,
-  RAM read, CPU governor/power (performance, on AC) and kernel memory stalls
-  (`compact_stall`, `allocstall_*`, direct scans) do not differ between good and bad runs.
-  Any measurement taken in the mode is wrong for the render world (main-world system times
-  still match).
-- **Where:** `~/Projects/agentic/agentic-tooling/testing/roadside-playtest-walk/walk.sh`,
-  `run-traced.sh`, the game's `gpu_scans/upload.rs` and Bevy's mesh allocator/`write_buffer`.
-- **Found:** 2026-11-30, while measuring the locator ring (`locator-patch`).
-- **Likely cause:** the NVIDIA driver's own governor holding the GPU at low clocks, which
-  `doc/world-reference.md` (RAM and GPU, *Light clustering*) already records in about one run
-  in three; there it cost GPU light clustering 30-44 ms a view. Here it slows every staging
-  write, and the paced upload pays that every frame instead of once per scan.
-- **Fix:** have walk.sh and run-traced.sh log P-states by default and flag a run whose p50 is
-  off the usual band, so no measurement is taken in the mode unawares; measure with
-  PowerMizer at "Prefer Maximum Performance" when the user allows changing it. On players'
-  machines the mode is possible, so make the upload budget adapt to the measured cost of the
-  frames that upload (fewer bytes, or every other frame, when an upload frame runs long),
-  so the paced mode cannot pin every frame at 600 ms.
-
 ## Far plant LODs get a flat 450-triangle budget whatever their size
 
 - **What:** `tools/build_far_lod.py:61,67,85` budgets every far LOD at 450 triangles, so a 0.5 m
