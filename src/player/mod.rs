@@ -13,6 +13,7 @@ pub(crate) use orders::ON_FOOT_MAX_GRADE;
 
 use std::f32::consts::PI;
 
+use bevy::app::AnimationSystems;
 use bevy::camera::Exposure;
 use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -31,9 +32,16 @@ use crate::world::{
 };
 
 pub(crate) use animation::Gait;
+#[expect(
+    unused_imports,
+    reason = "the death motions' interface; `Died` starts them in the next task of plan 02"
+)]
+pub(crate) use animation::{DeathMotion, Dying};
+pub(crate) use animation::{DeathPoseSystems, DeathRig, Rig};
 use animation::{
-    StalkerModel, animate_stalker, attach_stalker_animator, load_stalker_animations,
-    pause_stalker_animation, pose_stalker_body, resume_stalker_animation, swing_coat,
+    StalkerModel, animate_stalker, attach_stalker_animator, capture_dying_rigs,
+    load_stalker_animations, pause_stalker_animation, pose_dying_bones, pose_dying_rigs,
+    pose_stalker_body, resume_stalker_animation, swing_coat, tag_death_rig,
 };
 pub(crate) use camera::OrbitCamera;
 use camera::{
@@ -236,6 +244,22 @@ impl Plugin for PlayerPlugin {
                 )
                     .run_if(in_state(InGamePhase::Running)),
             )
+            // A dying body's pose goes over its clip and its own pitch, in
+            // `Dead` for the stalker and while `Running` for anyone else.
+            .add_observer(tag_death_rig)
+            .configure_sets(
+                PostUpdate,
+                DeathPoseSystems
+                    .after(AnimationSystems)
+                    .before(TransformSystems::Propagate),
+            )
+            .add_systems(
+                PostUpdate,
+                (capture_dying_rigs, pose_dying_rigs, pose_dying_bones)
+                    .chain()
+                    .in_set(DeathPoseSystems)
+                    .run_if(in_state(AppState::InGame)),
+            )
             .add_systems(OnEnter(InGamePhase::Paused), pause_stalker_animation)
             .add_systems(OnExit(InGamePhase::Paused), resume_stalker_animation)
             .add_systems(OnEnter(InGamePhase::Dead), pause_stalker_animation)
@@ -275,6 +299,7 @@ fn spawn_player(mut commands: Commands, asset_server: Res<AssetServer>, terrain:
     commands
         .spawn((
             StalkerModel::new(player),
+            DeathRig::new(Rig::Stalker),
             WorldAssetRoot(asset_server.load(GltfAssetLabel::Scene(0).from_asset(STALKER_MODEL))),
             Transform::from_scale(Vec3::splat(MODEL_SCALE)),
             ChildOf(player),
