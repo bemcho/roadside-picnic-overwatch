@@ -1648,6 +1648,103 @@ the stalker stands still.
   (Kirill) tears every thread passing within 0.45 m of it between its feet
   and 1.9 m up (`tear_threads`; 4 of 5 for one standing 1 m out, none at the
   empty); torn ones hide until a `Respawn` (`mend_cobwebs`).
+- **Zone models** (`src/assets/zone.rs`, paths in `src/assets/mod.rs`,
+  `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py`): the catalogue of every
+  model the anomaly remains, the vehicle wrecks and the ambient dressing
+  spawn (spec 07, `doc/Research-Ambient.txt`). `ZoneProp::model()` gives the
+  model to spawn now as `ZoneModel { near, far, scale, yaw, origin }`
+  (meters per model unit; the yaw faces it +Z). A prop whose own file awaits
+  a paid Tripo generation the user has not approved (`Origin::AwaitingTripo`:
+  only the station wagon) shows an existing stand-in, so no stream waits on
+  a model; `ZoneProp::awaited()` names the file it will have, and its path
+  constant sits in `planned!` (`src/assets/mod.rs`) until the file lands. Files of its own live in
+  `assets/models/zone/{medium,low}/`: one primitive and one material each,
+  identity node, grounded at y = 0, centered on the footprint, length along
+  +Z, so they load with `load_single_primitive` and instance; the far tier has
+  no texture and draws with the near material (`zone::far_mesh`).
+  `assets::preload_game_assets` preloads them (`zone::preload`); reused models
+  are preloaded by their owners. Budgets (tests `made_models_*`): small props
+  near ≤ 3,000 triangles with one ≤ 1024 px texture, far ≤ 600; rolling
+  stock, pylons, the watchtower and the lift near ≤ 12,000 (≤ 2048 px), far
+  ≤ 1,500; the warehouse near ≤ 60,000, far ≤ 6,000. No zone model is a
+  landmark, so none has a `uhd/` tier. The sources and uncompressed tiers
+  are in the assets workspace's `models/zone/`.
+  - Warehouse: the Tripo shed (open steel frame, gantry, crates) the game
+    once loaded, restored from the workspace's grounded medium model by
+    `python3 tools/derive_zone_models.py warehouse` (tangents baked, 4 zero
+    tangents fixed; far tier collapsed to 6,000). Its collider
+    `src/world/pillars/warehouse.rs` was generated from this file and fits
+    it (test `the_warehouse_collider_fits_its_restored_model`); at 30 m per
+    unit it is about 29 m square and 11 m tall.
+  - Rolling stock: `python3 tools/derive_zone_models.py rolling-stock` cuts
+    four pieces out of the UHD train scan (`vehicle-train.glb`, 1.9 M
+    triangles; `tools/cut_scan_piece.py` keeps the faces inside a box and
+    scales the piece to its width in meters), slims each to under 12,000
+    triangles with its 8K map at 2048 px (`tools/slim_dense_model.py`) and
+    collapses a 1,500-triangle far tier. In meters (scale 1): boxcar
+    3.0 x 3.2 x 7.2 m (across, up, along), rusted tanker 2.9 x 4.8 x 4.9 m,
+    small tank wagon 2.8 x 4.4 x 4.1 m, twisted bogie wreck
+    2.9 x 2.3 x 5.8 m. The four share one map,
+    `models/zone/medium/textures/rolling_stock.ktx2` (BC7, 4.6 MB file,
+    ~5.6 MB on the GPU, loaded once); the four tiers' geometry is ~2 MB.
+    The scan's wheelsets are not measured gauge-true: they sit under the
+    1.435 m track of `railway.rs` by eye, not to the centimeter.
+  - Blender props: `python3 tools/derive_zone_models.py props` runs
+    `tools/build_zone_props.py` in headless Blender (about 20 s a prop,
+    mostly the AO bake), then collapses the far tiers (the budget, or half a
+    near tier already under it) and installs them. Each prop is put together
+    from primitives in meters, each part with a procedural paint (two tones
+    by noise, dirt toward the ground); paints and AO against a ground plane
+    (reaching a tenth of the prop's size, so a mast's struts are not
+    shadowed by the whole plane) bake into one 1024 px base-color map
+    (roughness 0.85, not metallic). Shapes are deliberately plain
+    placeholders, each a function in the script. Near triangles (far):
+    candle figure 2,018 (600), boot 276 (138), boot pair 552 (276),
+    softened boot 276 (138), gas mask and cracked mask 612 (306), rubber
+    suit 1,568 (599), ceramic container 458 (228), lead canister 500 (250),
+    ampoule bundle 620 (310), burst bottles 456 (228), papers and boards
+    1,344 (600), human skeleton 1,400 (600), partial skeleton 716 (358),
+    dog skeleton 1,072 (536), bird carcass and flattened bird 246 (123),
+    table clutter 1,292 (600), searchlight 538 (269), acoustic pole 252
+    (126), motion pole 312 (156); hydraulic lift 596 (198), pylon 5,192
+    (1,500), toppled pylon 5,240 (1,500), watchtower 1,076 (358), flatbed
+    1,176 (392). Sizes in meters (across x up x along): candle figure
+    0.6 x 1.56 x 0.84 (hunched), human skeleton 0.68 x 0.16 x 1.92, rubber
+    suit 1.06 x 0.10 x 1.89, pylon 5.9 x 27.1 x 11.2 (crossarms along Z),
+    toppled pylon 11.2 x 5.2 x 30, watchtower 3.9 x 8.76 x 3.9, searchlight
+    0.84 x 0.94 x 0.94 (lens toward +Z), flatbed 2.96 x 1.35 x 14.5 (13.4 m
+    deck, wheels on the 1.435 m gauge). The searchlight stands on the
+    watchtower's roof plinth at `zone::WATCHTOWER_LAMP_MOUNT` (0, 8.76, 0).
+    GPU cost about 1.4 MB a prop (1024 px BC7 with mips; geometry under
+    0.3 MB), ~39 MB for all 26 (36.4 MB textures, 2.3 MB geometry). With
+    the warehouse (~20 MB) and the rolling stock (~7.6 MB), the made zone
+    models hold ~67 MB of VRAM from the preload on.
+  - Decal atlas `textures/zone/decals.ktx2` (`ZONE_DECALS`): 2048 px, a 4 x 4
+    grid of 512 px cells (`ZoneDecal::uv`, v down), 11 used, each shape on a
+    transparent ground; painted by `python3 tools/paint_zone_decals.py
+    assets/textures/zone/decals.ktx2 --png <workspace>/textures/zone/decals.png`
+    (Pillow and NumPy, seeded; ctt BC7 sRGB, 0.8 MB). Transparent texels
+    carry the mean ink so mips do not darken the edges.
+  - The mapping, by spec 07's rows (status of this branch):
+
+    | Item | Model |
+    |---|---|
+    | Pressed silhouette, star stain, fern scorch, ash outline, bitumen smear, iridescent puddle, stump cavity, painted symbols | decal cells (`ZoneDecal`) of `ZONE_DECALS` (made), on flat meshes the remains stream builds in Rust |
+    | Black candle figure, boots (one, pair, softened), gas mask (whole, cracked), torn rubber suit, ceramic container, lead canister, ampoules, burst bottles, papers and boards | `ZoneProp` of the same name (made in Blender) |
+    | Human skeleton (lying, partial), dog skeleton, bird carcass, flattened bird | `HumanSkeleton`, `PartialSkeleton`, `DogSkeleton`, `BirdCarcass`, `FlattenedBird` (made in Blender) |
+    | Crushed or rolled sedan, pressed helicopter, twisted quarry truck, wrecked crawler, galosh | `Sedan`, `Helicopter`, `QuarryTruck`, `Crawler`, `Galosh`: the runtime models at their yard scales, bent once by design 4 |
+    | Station wagon | `StationWagon`: awaits Tripo; the sedan stands in |
+    | Wrecked Institute drones | `Discdrone`, `Clawdrone` (the machines, reused) |
+    | Boxcar, tanker, tank wagon, bogie wreck, flatbed | `Boxcar`, `Tanker`, `TankWagon`, `BogieWreck` (made, cut from the train scan), `Flatbed` (made in Blender); rails twisted by grinders bend `railway.rs`'s rail pieces |
+    | Warehouse, hydraulic lift, belongings on tables | `Warehouse` (made), `HydraulicLift`, `TableClutter` (made in Blender) |
+    | Lattice pylon standing and toppled; cables | `Pylon`, `ToppledPylon` (made in Blender); cables are catenaries built in Rust |
+    | Watchtower and its searchlight; acoustic and motion poles | `Watchtower`, `Searchlight` (a separate head to sweep, mounted at `WATCHTOWER_LAMP_MOUNT`), `AcousticPole`, `MotionPole` (made in Blender) |
+    | Hollow-stump stash, stone cairns | `HollowStump` (the marsh kit's `swamp_76`), `CairnStone` (`rock-2m` at 0.3 m) |
+    | Old nut trails | the nut mesh of `zone/nuts.rs`, laid in chains |
+    | Vitreous trees; pale weeds; mud and oil bogs; dead groves; slime ditches | material variants of `tree_dead`/`tree_birch` and the weed species; `mud_bog`, `dead_forest`, `slime_ditch` as they are |
+    | Pine | none in the workspace (only cards and dead snags) and no procedural trees: awaits Tripo; `tree_dead` stands in |
+    | Feral dog; crows; living dead | `Mutt` stands in for a Tripo dog; `raven`; a townsfolk rig with a desiccated material |
+    | Leaves in mid-air, insects | particles built in Rust |
 - **Chapter 1** (`src/story/`): the novel's first run, for the full empty.
   `Chapter` moves through `Stage`s on a pure rule (`next_stage`, tested):
   Briefing (Kirill and Tender wait beside the galosh at `BERTH`, 805, -75 in

@@ -1627,6 +1627,42 @@ runs. 0.10 ms after (2026-11-30).
   `TABLE_Z`, and the cordon discs and `tools/bake_cordon_wall.py` change
   together.
 
+### 6.11 The Zone model catalogue
+
+`assets::zone` (`src/assets/zone.rs`) is data, not a system: it answers
+"what do I spawn for a boot, a boxcar, a pylon?" for the streams that place
+the anomaly remains and the ambient dressing, so none of them hardcodes a
+path or a scale.
+
+```mermaid
+flowchart LR
+    P[ZoneProp] -->|model| M[ZoneModel near, far, scale, yaw, origin]
+    M -->|Derived / Blender| F[models/zone/medium + low]
+    M -->|Reuse / Bend| R[an existing runtime model at its yard scale]
+    M -->|AwaitingTripo| S[a stand-in; awaited names the file]
+    F --> L[zone::preload in preload_game_assets]
+```
+
+- **One frame for every own file.** Each `models/zone/` file is one primitive
+  with one material, identity node, grounded, centered, length along +Z, so it
+  loads with `load_single_primitive`, instances, and its far tier (no texture)
+  draws with the near material (`zone::far_mesh`), the same scheme as the
+  plants' far tiers (6.3). Tests `made_models_*` read the GLBs and hold these,
+  and the budgets, so a regenerated file cannot drift.
+- **Nothing waits on a model.** A prop whose file is not made (today only the
+  station wagon, which needs an approved Tripo generation) maps to an existing
+  stand-in; its path constant lives in `planned!` (`assets/mod.rs`), whose
+  `expect(dead_code)` turns into an error the day the file is wired, so the
+  constant moves out with it.
+- **Made once, offline.** Cutting, slimming, baking and far tiers happen in
+  `tools/derive_zone_models.py` (with `cut_scan_piece.py`,
+  `build_zone_props.py`, `slim_dense_model.py`, `build_far_lod.py`,
+  `compress_glb_textures.py` last); the game only loads the results
+  (precalculate once).
+- **Preloaded, not streamed.** The made models are light (about 67 MB of VRAM
+  all told) and none is a landmark, so they preload with the game's assets
+  rather than going through `GpuScans`.
+
 ## 7. The stalker, orders and vehicles
 
 ### 7.1 One chain for everything the player controls
