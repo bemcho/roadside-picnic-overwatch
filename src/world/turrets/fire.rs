@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 
-use crate::player::Died;
+use crate::player::{Cause, Died};
 
 use super::super::terrain::lattice_hash;
 use super::super::wildlife::Downed;
@@ -169,6 +169,16 @@ fn fall_side(target: &Target, muzzle: Vec3) -> f32 {
     }
 }
 
+/// The death a hit on `target` is: the stalker's or Arthur's where they
+/// stood; a creature (no `who`) is only downed.
+fn shot_dead(target: &Target) -> Option<Died> {
+    target.who.map(|who| Died {
+        who,
+        cause: Cause::Gun,
+        at: target.feet,
+    })
+}
+
 /// Fires the locked guns: burst sounds, tracers from the pool and what they bring down.
 pub(super) fn fire_turrets(
     time: Res<Time>,
@@ -202,17 +212,16 @@ pub(super) fn fire_turrets(
                 *visibility = Visibility::Inherited;
             }
         }
-        match volley.hit {
-            Some(Target { who: Some(who), .. }) => {
-                deaths.write(Died(who));
-            }
-            Some(target) => {
-                let side = fall_side(&target, muzzle);
-                commands
-                    .entity(target.entity)
-                    .try_insert(Downed::shot(side));
-            }
-            None => {}
+        let Some(target) = volley.hit else {
+            continue;
+        };
+        if let Some(died) = shot_dead(&target) {
+            deaths.write(died);
+        } else {
+            let side = fall_side(&target, muzzle);
+            commands
+                .entity(target.entity)
+                .try_insert(Downed::shot(side));
         }
     }
 }
@@ -240,7 +249,7 @@ mod tests {
     use super::super::super::cordon::PERIMETER_X;
     use super::super::{Effects, ZONE_HEADING};
     use super::*;
-    use crate::player::Who;
+    use crate::player::{Cause, Who};
 
     fn locked_gun(gun: Gun, stalker: bool) -> Turret {
         let effects = Effects {
@@ -292,6 +301,21 @@ mod tests {
         assert!(gun.lock.is_none(), "it lets the target go");
         gun.shoot(1.0);
         assert!(gun.spin < 0.5 && !gun.flash);
+    }
+
+    #[test]
+    fn a_hit_on_the_stalker_is_a_gun_death_where_they_stood() {
+        let gun = locked_gun(Gun::Gatling, true);
+        let target = gun.lock.map(|lock| lock.target).expect("locked");
+        let died = Died {
+            who: Who::Stalker,
+            cause: Cause::Gun,
+            at: target.feet,
+        };
+        assert_eq!(shot_dead(&target), Some(died));
+        let creature = locked_gun(Gun::Gatling, false);
+        let target = creature.lock.map(|lock| lock.target).expect("locked");
+        assert_eq!(shot_dead(&target), None, "a creature is only downed");
     }
 
     #[test]

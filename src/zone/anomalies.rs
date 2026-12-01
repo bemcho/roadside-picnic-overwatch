@@ -11,7 +11,9 @@ use bevy::prelude::*;
 use super::field::{footprint_edge, footprint_offset};
 use super::tells::Drift;
 use super::{ZoneRoot, chapter_four, crater_seal, garage, markers};
-use crate::player::{Died, Driving, Galosh, Locomotion, Mortal, Player, Respawn, Stride, Who};
+use crate::player::{
+    Cause, Died, Driving, Galosh, Locomotion, Mortal, Player, Respawn, Stride, Who,
+};
 use crate::save::LoadSave;
 use crate::world::{Collider, Describe, Pillar, Place, Terrain, map};
 
@@ -320,10 +322,36 @@ pub(crate) struct Spared;
 #[derive(Resource, Default, Clone, Debug, PartialEq)]
 pub struct Discoveries(pub BTreeSet<u16>);
 
-/// The stalker brushed a silver cobweb: their heart stops when this runs out.
-/// The game never says why.
+/// The stalker brushed a silver cobweb: their heart stops when `timer` runs
+/// out. The game never says why; `cobweb` (its placement row) is kept only so
+/// the death can be put down to it internally.
 #[derive(Component)]
-pub(crate) struct HeartFailure(pub Timer);
+pub(crate) struct HeartFailure {
+    pub timer: Timer,
+    pub cobweb: u16,
+}
+
+impl HeartFailure {
+    /// The full term, from a touch of the cobweb in row `cobweb`.
+    pub(crate) fn new(cobweb: u16) -> Self {
+        Self {
+            timer: Timer::from_seconds(HEART_FAILURE_SECONDS, TimerMode::Once),
+            cobweb,
+        }
+    }
+}
+
+/// An anomaly went off on something: took a body (or the galosh), slammed a
+/// nut flat (a bald), or struck (a bolt, linked or not, whether or not
+/// anything stood under it). Not a cobweb's touch, which gives nothing away.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct AnomalyDischarged {
+    /// Its row in `placements` (`Anomaly::index`).
+    pub index: u16,
+    pub kind: AnomalyKind,
+    /// Where it went off: the body or nut it took, or the bolt's pole.
+    pub at: Vec3,
+}
 
 /// Kirill's three minutes in the novel are an evening; the game keeps them short.
 pub(crate) const HEART_FAILURE_SECONDS: f32 = 180.0;
@@ -510,10 +538,25 @@ pub(super) fn record_found(
     }
 }
 
-/// Spends grinders and ghosts, and times the bolts.
-pub(super) fn cycle_anomalies(time: Res<Time>, mut anomalies: Query<(&Anomaly, &mut Cycle)>) {
+/// Spends grinders and ghosts, and times the bolts; a bolt discharges as it
+/// strikes.
+pub(super) fn cycle_anomalies(
+    time: Res<Time>,
+    mut discharges: MessageWriter<AnomalyDischarged>,
+    mut anomalies: Query<(&Anomaly, &GlobalTransform, &mut Cycle)>,
+) {
     let now = time.elapsed_secs();
-    for (anomaly, mut cycle) in &mut anomalies {
+    let before = now - time.delta_secs();
+    for (anomaly, pole, mut cycle) in &mut anomalies {
+        // Struck this frame. One timed for before the Zone was laid (the
+        // clock runs through loading) never struck, and is only rescheduled.
+        if anomaly.kind == AnomalyKind::Lightning && (before..now).contains(&cycle.next_strike) {
+            discharges.write(AnomalyDischarged {
+                index: anomaly.index,
+                kind: anomaly.kind,
+                at: pole.translation(),
+            });
+        }
         match anomaly.kind {
             AnomalyKind::MerryGhost if now >= cycle.calm_until => {
                 // Whirls for `GHOST_ACTIVE`, then calm for the rest of the period.
@@ -626,7 +669,11 @@ fn bodies(
 pub(super) fn trigger_anomalies(
     mut commands: Commands,
     (time, homeward): (Res<Time>, Homeward),
-    (mut run, mut deaths): (ResMut<super::ZoneRun>, MessageWriter<Died>),
+    (mut run, mut deaths, mut discharges): (
+        ResMut<super::ZoneRun>,
+        MessageWriter<Died>,
+        MessageWriter<AnomalyDischarged>,
+    ),
     (stalkers, companions): (Stalkers, Companions),
     mut scorched: Query<&mut Scorched>,
     galoshes: Query<(&GlobalTransform, &Galosh)>,
@@ -660,10 +707,7 @@ pub(super) fn trigger_anomalies(
                 Effect::Touch => {
                     commands
                         .entity(body.entity)
-                        .insert(HeartFailure(Timer::from_seconds(
-                            HEART_FAILURE_SECONDS,
-                            TimerMode::Once,
-                        )));
+                        .insert(HeartFailure::new(anomaly.index));
                     continue;
                 }
                 Effect::Scorch => {
@@ -685,7 +729,17 @@ pub(super) fn trigger_anomalies(
             }
             commands.entity(entity).insert(Found);
             run.anomalies_triggered += 1;
-            deaths.write(Died(body.who));
+            let (index, kind) = (anomaly.index, anomaly.kind);
+            deaths.write(Died {
+                who: body.who,
+                cause: Cause::Anomaly { kind, index },
+                at: body.at,
+            });
+            discharges.write(AnomalyDischarged {
+                index,
+                kind,
+                at: body.at,
+            });
             return;
         }
         if !scorching && let Ok(mut exposure) = scorched.get_mut(body.entity) {
@@ -798,12 +852,18 @@ pub(super) fn stop_hearts(
     mut commands: Commands,
     time: Res<Time>,
     mut deaths: MessageWriter<Died>,
-    mut hearts: Query<(Entity, &Mortal, &mut HeartFailure)>,
+    mut hearts: Query<(Entity, &Mortal, &Transform, &mut HeartFailure)>,
 ) {
-    for (body, mortal, mut heart) in &mut hearts {
-        if heart.0.tick(time.delta()).just_finished() {
+    for (body, mortal, pose, mut heart) in &mut hearts {
+        if heart.timer.tick(time.delta()).just_finished() {
             commands.entity(body).remove::<HeartFailure>();
-            deaths.write(Died(mortal.0));
+            deaths.write(Died {
+                who: mortal.0,
+                cause: Cause::HeartFailure {
+                    index: heart.cobweb,
+                },
+                at: pose.translation,
+            });
         }
     }
 }
@@ -817,9 +877,7 @@ mod tests {
     fn a_stalker_who_died_otherwise_wakes_with_a_sound_heart() {
         let mut world = World::new();
         world.init_resource::<Messages<Respawn>>();
-        let stalker = world
-            .spawn(HeartFailure(Timer::from_seconds(1.0, TimerMode::Once)))
-            .id();
+        let stalker = world.spawn(HeartFailure::new(1)).id();
         world.write_message(Respawn);
         world
             .run_system_cached(heal_on_respawn)
@@ -834,6 +892,7 @@ mod tests {
         world.insert_resource(Time::<()>::default());
         world.init_resource::<super::super::ZoneRun>();
         world.init_resource::<Messages<Died>>();
+        world.init_resource::<Messages<AnomalyDischarged>>();
         world.init_resource::<Messages<Respawn>>();
         world.init_resource::<Messages<crate::save::LoadSave>>();
         world.spawn((
@@ -868,8 +927,201 @@ mod tests {
         world
             .resource_mut::<Messages<Died>>()
             .drain()
-            .map(|Died(who)| who)
+            .map(|died| died.who)
             .collect()
+    }
+
+    fn discharges(world: &mut World) -> Vec<AnomalyDischarged> {
+        let mut all: Vec<_> = world
+            .resource_mut::<Messages<AnomalyDischarged>>()
+            .drain()
+            .collect();
+        all.sort_by_key(|discharge| discharge.index);
+        all
+    }
+
+    /// Renumbers the lone anomaly `zone_with` laid.
+    fn renumber(world: &mut World, index: u16) {
+        for mut anomaly in world.query::<&mut Anomaly>().iter_mut(world) {
+            anomaly.index = index;
+        }
+    }
+
+    #[test]
+    fn a_kill_names_its_anomaly_and_where_it_took_the_body() {
+        let mut world = zone_with(AnomalyKind::MosquitoBald);
+        renumber(&mut world, 5);
+        arthur_at(&mut world, 1.0, Gait::Walk);
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(100));
+        world
+            .run_system_cached(trigger_anomalies)
+            .expect("the system runs");
+        let died: Vec<Died> = world.resource_mut::<Messages<Died>>().drain().collect();
+        let at = Vec3::new(1.0, 0.0, 0.0);
+        let bald = AnomalyKind::MosquitoBald;
+        assert_eq!(
+            died,
+            vec![Died {
+                who: Who::Arthur,
+                cause: Cause::Anomaly {
+                    kind: bald,
+                    index: 5
+                },
+                at,
+            }]
+        );
+        let discharged = AnomalyDischarged {
+            index: 5,
+            kind: bald,
+            at,
+        };
+        assert_eq!(discharges(&mut world), vec![discharged]);
+    }
+
+    #[test]
+    // The cobweb gives nothing away at the touch: no death, no discharge, no
+    // find. Only the failing heart keeps, for the game's own books, which
+    // cobweb it was.
+    fn a_cobweb_marks_the_heart_with_its_index_and_nothing_else() {
+        let mut world = zone_with(AnomalyKind::SilverCobweb);
+        renumber(&mut world, 4);
+        let arthur = arthur_at(&mut world, 0.5, Gait::Walk);
+        assert!(judge_for(&mut world, 0.1).is_empty());
+        assert!(discharges(&mut world).is_empty());
+        let heart = world.get::<HeartFailure>(arthur).expect("touched");
+        assert_eq!(heart.cobweb, 4);
+        let found = world
+            .query_filtered::<(), (With<Anomaly>, With<Found>)>()
+            .iter(&world)
+            .count();
+        assert_eq!(found, 0, "the cobweb stays unfound");
+    }
+
+    #[test]
+    fn a_stopped_heart_is_put_down_to_its_cobweb_where_the_body_is() {
+        let mut world = World::new();
+        world.insert_resource(Time::<()>::default());
+        world.init_resource::<Messages<Died>>();
+        let at = Vec3::new(2.0, 0.5, 3.0);
+        let arthur = world
+            .spawn((
+                Mortal(Who::Arthur),
+                Transform::from_translation(at),
+                HeartFailure {
+                    timer: Timer::from_seconds(1.0, TimerMode::Once),
+                    cobweb: 4,
+                },
+            ))
+            .id();
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(1100));
+        world
+            .run_system_cached(stop_hearts)
+            .expect("the system runs");
+        world.flush();
+        let died: Vec<Died> = world.resource_mut::<Messages<Died>>().drain().collect();
+        let cause = Cause::HeartFailure { index: 4 };
+        assert_eq!(
+            died,
+            vec![Died {
+                who: Who::Arthur,
+                cause,
+                at
+            }]
+        );
+        assert!(!world.entity(arthur).contains::<HeartFailure>());
+    }
+
+    #[test]
+    // A linked pair strikes together, and a bald takes a body in the same
+    // frame: each discharge keeps its own anomaly, kind and spot.
+    fn simultaneous_discharges_keep_their_sources() {
+        let mut world = zone_with(AnomalyKind::MosquitoBald);
+        arthur_at(&mut world, 1.0, Gait::Walk);
+        let poles = [
+            (20, Vec3::new(100.0, 0.0, 0.0)),
+            (21, Vec3::new(110.0, 0.0, 0.0)),
+        ];
+        for (index, at) in poles {
+            let partner = if index == 20 { poles[1].1 } else { poles[0].1 };
+            world.spawn((
+                Anomaly::new(AnomalyKind::Lightning, index),
+                Cycle {
+                    next_strike: 1.0,
+                    ..default()
+                },
+                GlobalTransform::from_translation(at),
+                Link(partner.xz()),
+            ));
+        }
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(1050));
+        world
+            .run_system_cached(cycle_anomalies)
+            .expect("the system runs");
+        world
+            .run_system_cached(trigger_anomalies)
+            .expect("the system runs");
+        let bolt = AnomalyKind::Lightning;
+        assert_eq!(
+            discharges(&mut world),
+            vec![
+                AnomalyDischarged {
+                    index: 0,
+                    kind: AnomalyKind::MosquitoBald,
+                    at: Vec3::new(1.0, 0.0, 0.0),
+                },
+                AnomalyDischarged {
+                    index: 20,
+                    kind: bolt,
+                    at: poles[0].1,
+                },
+                AnomalyDischarged {
+                    index: 21,
+                    kind: bolt,
+                    at: poles[1].1,
+                },
+            ]
+        );
+        // The rest of the flash is the same strike.
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(100));
+        world
+            .run_system_cached(cycle_anomalies)
+            .expect("the system runs");
+        assert!(discharges(&mut world).is_empty());
+    }
+
+    #[test]
+    // A bolt timed before the Zone was laid (the clock ran through the
+    // loading screen) never struck, so it discharges nothing.
+    fn a_strike_missed_while_loading_discharges_nothing() {
+        let mut world = World::new();
+        world.insert_resource(Time::<()>::default());
+        world.init_resource::<Messages<AnomalyDischarged>>();
+        world.spawn((
+            Anomaly::new(AnomalyKind::Lightning, 2),
+            Cycle {
+                next_strike: 1.0,
+                ..default()
+            },
+            GlobalTransform::default(),
+        ));
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs(30));
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(16));
+        world
+            .run_system_cached(cycle_anomalies)
+            .expect("the system runs");
+        assert!(discharges(&mut world).is_empty());
     }
 
     #[test]

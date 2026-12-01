@@ -1242,7 +1242,7 @@ the stalker stands still.
   Arthur, on Chapter 4's walk, is a target anywhere in the Zone on foot
   (`companion_target`: the crawl hole is the only way in; 0.5 m high crawling or
   prone, 1.8 m else, as Red): the same 0.5 s of fire, and the hit writes
-  `Died(Who::Arthur)`, so he must crawl the beams as Red does.
+  a `Died` for `Who::Arthur`, so he must crawl the beams as Red does.
   *Engagement:* a locked head turns after its target (gatling 1.4 rad/s, naval
   0.9), the beam ending at its feet; the barrels spin up over 1 s, then, aimed
   within 3°, fire 0.6 s bursts every 0.95 s: pooled tracers (64 in all, 2.6 m
@@ -1499,7 +1499,7 @@ the stalker stands still.
   flown or flies itself home. Both cast shadows. The car keeps its own lamps,
   lit whenever it is driven (`sync_spotlight`). Test
   `lamps_shine_only_in_the_dark_and_the_bow_lamp_only_in_flight`.
-- **Anomalies** (`src/zone/{anomalies,tells}.rs`): the novel's ten kinds
+- **Anomalies** (`src/zone/{anomalies,field,tells}.rs`): the novel's ten kinds
   (`AnomalyKind`), in a fixed table (`placements`): nine on open ground in the
   Zone, the Garage's witch's jelly pit, silver cobweb and shadow, and a
   mosquito bald 45% of the way from the 27th marker to the Garage, then Chapter 4's 27
@@ -1526,7 +1526,19 @@ the stalker stands still.
   (`Stride` is his gait). Heat-patch exposure (`Scorched`) and a cobweb's
   `HeartFailure` are per body, and the first death in a frame is the only one. A
   body marked `Spared` (Arthur while the sacrifice plays) is left be. A kill writes
-  `Died(Who)`. Tells are code-built (no imported models): a glossy
+  `Died { who, cause: Cause::Anomaly { kind, index }, at }`, and a cobweb's heart
+  failure `Cause::HeartFailure { index }` (the cobweb's row: the game's books
+  only, never shown; the splash reads as any other death, test
+  `a_heart_stopped_by_a_cobweb_reads_like_any_other_death`). An anomaly going off
+  writes `AnomalyDischarged { index, kind, at }`: a body or the galosh taken, a
+  nut slammed by a bald, each pole of a bolt as it strikes (test
+  `simultaneous_discharges_keep_their_sources`); a cobweb's touch writes none.
+  The footprint is one rule (`zone/field.rs`): `footprint_offset` measures on the
+  ground plane from the centre, or along a linked bolt's segment, and
+  `footprint_edge` gives the signed distance to the edge (negative inside; above
+  the reach never inside). `effect`, `trigger_anomalies` and `wake_sleepers`
+  judge by it, and `AnomalyField` (`edge_distance`, `within`, `near`) asks it of
+  every anomaly, found or not, read live (a linear scan). Tells are code-built (no imported models): a glossy
   flat star for a bald, candles and tar by a grinder, a dark, lumpy, wet
   dome that heaves (0.09 m high, ±40% every 4.5 s) and swells three bubbles
   that burst (3.7 s) for the jelly (`heave_jelly`), with blue flames over it
@@ -2191,7 +2203,7 @@ the stalker stands still.
   instead of as pop-in. NVIDIA's driver caches compiled pipelines on
   disk; Bevy 0.20 itself has no persistent pipeline cache.
 - **Death splash** (`src/ui/death.rs`): an anomaly, a mutant's strike or a
-  Perimeter gun writes `Died(Who)` (the stalker, or Arthur on Chapter 4's walk),
+  Perimeter gun writes `Died { who, cause, at }` (the stalker, or Arthur on Chapter 4's walk),
   and the Zone stops (`InGamePhase::Dead`, held
   like a pause: the world stays spawned, its sounds stop as in a pause and
   only the ambience plays on; Esc does nothing). Over

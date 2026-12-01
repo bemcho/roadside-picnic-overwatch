@@ -17,7 +17,7 @@ mod tells;
 #[cfg(test)]
 pub(crate) use anomalies::RAMP_GRINDER_RADIUS;
 pub(crate) use anomalies::barring_bald;
-pub use anomalies::{Anomaly, AnomalyKind, Discoveries};
+pub use anomalies::{Anomaly, AnomalyDischarged, AnomalyKind, Discoveries};
 pub(crate) use anomalies::{Cycle, GRINDER_REST, KeepOut, Spared};
 pub(crate) use nuts::{Landing, NutLanded, ThrowNut};
 pub(crate) use tells::{Brushes, Drift};
@@ -53,6 +53,7 @@ impl Plugin for ZonePlugin {
             .init_resource::<Discoveries>()
             .add_message::<ThrowNut>()
             .add_message::<NutLanded>()
+            .add_message::<AnomalyDischarged>()
             .add_systems(
                 OnEnter(AppState::InGame),
                 (
