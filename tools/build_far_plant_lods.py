@@ -21,7 +21,17 @@ from 600 to 2,000 triangles, and the small weeds lost visibly below 600 (dry gra
 300). So the floor is 600, the most the old flat budgets (400 or 600) gave: no species loses, and
 the six weeds that had 400 gain. Above it, one triangle per 8 bounding-box pixels lets the bushes
 grow with their size: dog rose 638 up to wormwood 977 (IoU at 30 m: bramble 0.70 -> 0.78, elder
-0.72 -> 0.77, juniper 0.81 -> 0.89). The 15 species total about 10,750 triangles (7,800 under the flat budgets).
+0.72 -> 0.77, juniper 0.81 -> 0.89).
+
+Two bushes lose their outline faster than their size predicts, so `DENSER` doubles their
+triangles per pixel. Their meshes are cut into small UV islands, which collapse removes whole: the
+shrub's leaf shell turns holey, and the thornbush's bare twigs go first. Their IoU against the
+near model (textured renders at 30 m / 66 m, 25 degrees up, three azimuths, 2026-12-01): shrub
+0.66 / 0.67 at 729 -> 0.78 / 0.79 at 1,457, thornbush 0.39 / 0.48 at 727 -> 0.50 / 0.60 at 1,455.
+For scale, the thornbush scores only 0.62 / 0.75 against itself turned by 6 degrees. Neither
+keeping thin parts (weighted or thickened before collapsing), welding the UV seams first, nor
+crossed alpha cards baked from the near model beat plain collapse at the same budget. The 15
+species total about 12,200 triangles (7,800 under the old flat budgets).
 
     python3 tools/build_far_plant_lods.py --dry-run          # print the budgets only
     python3 tools/build_far_plant_lods.py                    # rebuild all 15 far LODs
@@ -50,6 +60,8 @@ VIEW_HEIGHT_PX = 720
 FOV_Y = math.pi / 4
 TRIANGLES_PER_PIXEL = 1 / 8
 FLOOR = 600
+# Species whose outline decimation erodes fastest, with their triangles-per-pixel multiplier.
+DENSER = {"shrub": 2, "thornbush": 2}
 
 
 def rust_const(source, name):
@@ -93,20 +105,23 @@ def bounds(glb):
     return [high - low for low, high in zip(position["min"], position["max"])]
 
 
-def budget(scale, extent, near):
+def budget(scale, extent, near, denser=1):
     """Far-LOD triangles for a model of `extent` (meters) grown to `scale`, handed over at `near`."""
     x, y, z = (scale * side for side in extent)
     mean_area = (x * y + y * z + z * x) / 2
     focal_px = VIEW_HEIGHT_PX / 2 / math.tan(FOV_Y / 2)
     pixels = mean_area * (focal_px / near) ** 2
-    return max(FLOOR, round(pixels * TRIANGLES_PER_PIXEL))
+    return max(FLOOR, round(pixels * TRIANGLES_PER_PIXEL * denser))
 
 
 def budgets():
     """Every species' (scale, far-LOD triangles), by model name."""
     near = rust_const(PLANTS_RS.read_text(), "NEAR")[0]
     return {
-        name: (scale, budget(scale, bounds(PLANTS / "medium" / f"{name}.glb"), near))
+        name: (
+            scale,
+            budget(scale, bounds(PLANTS / "medium" / f"{name}.glb"), near, DENSER.get(name, 1)),
+        )
         for name, scale in plant_scales(PLANTS_RS, ASSETS_RS).items()
     }
 

@@ -41,6 +41,15 @@ class Budget(unittest.TestCase):
         self.assertEqual(len(table), 15)
         self.assertTrue(all(triangles >= lods.FLOOR for _, triangles in table.values()))
 
+    def test_denser_species_get_their_multiple_of_the_pixel_budget(self):
+        extent = [1.0, 1.0, 1.0]
+        plain = lods.budget(2.5, extent, 30.0)
+        self.assertAlmostEqual(lods.budget(2.5, extent, 30.0, denser=2) / plain, 2.0, places=2)
+        table = lods.budgets()
+        # The shrub and the thornbush outgrow the bigger bushes once doubled.
+        self.assertGreater(table["thornbush"][1], table["wormwood"][1])
+        self.assertGreater(table["shrub"][1], table["wormwood"][1])
+
 
 if __name__ == "__main__":
     unittest.main()
