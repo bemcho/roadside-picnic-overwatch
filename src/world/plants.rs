@@ -62,6 +62,8 @@ const GLOW_GAIN: f32 = 30.0;
 /// The scale of the bushes seeding the crawl hole's thicket, and the share of
 /// its low end the rest of their patch may shrink to. The bush models stand 0.68 (`shrub`) to 1.0 of
 /// their scale tall, so the thicket's bushes grow 1 to 2.5 m tall.
+/// `tools/build_far_plant_lods.py` reads this and `Kind::size_and_roots` to
+/// budget the far meshes' triangles: rebuild them after changing either.
 const THICKET_BUSH: (f32, f32) = (1.95, 2.5);
 const THICKET_PATCH_SHARE: f32 = 0.75;
 

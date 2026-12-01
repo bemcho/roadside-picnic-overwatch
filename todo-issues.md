@@ -8,16 +8,19 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
-## Far plant LODs get a flat 450-triangle budget whatever their size
+## Collapse decimation erases the thornbush's twigs in its far LOD
 
-- **What:** `tools/build_far_lod.py:61,67,85` budgets every far LOD at 450 triangles, so a 0.5 m
-  grass tuft and a 2.5 m thornbush get the same allowance, with no screen-size or silhouette term.
-- **How it shows:** large bushes thin out between 30 m (where the textured model hands over) and
-  66 m, while small weeds carry more triangles than they can show.
-- **Found:** 2026-11-29, quality research pass (`LODLab`, Julia, measures triangles against
-  screen-projected pixels at each class's swap distance). Narrowed 2026-11-30: trees got a middle
-  tier (branch `tree-middle-tier`); wildlife ships 38-40k triangles (about 2% of its scans; the
-  documented 0.0015 ratio was stale and is corrected), and a normal-weighted rebuild at that budget renders the same, so it
-  stays; the other single-mesh classes are not a tooling defect.
-- **Fix:** budget triangles proportional to the asset's projected area at `NEAR` (30 m), then
-  regenerate `assets/models/plants/low/` and compare renders before and after.
+- **What:** `tools/build_far_lod.py` collapse-decimates the near model, which deletes whole thin
+  parts (twigs, blades, stems) first. For the thornbush (thin bare branches) no affordable budget
+  keeps its silhouette: soft IoU against its near model at in-game size is 0.35 at its 727-triangle
+  budget and only 0.53 at 2,000. The shrub's dense foliage turns to a holey shell (0.64 at 729).
+- **How it shows:** at the 30 m hand-over the thornbush loses most of its branches and shrinks to its
+  base clump; it stays thin out to 66 m.
+- **Where:** `assets/models/plants/low/{thornbush,shrub}.glb`, built by
+  `tools/build_far_plant_lods.py` -> `tools/build_far_lod.py`.
+- **Found:** 2026-12-01, while budgeting far LODs by projected area (branch
+  `far-plant-lod-budget`). Silhouette sweep 150-2,000 triangles for all 15 species, renders and
+  scripts in `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-01-far-plant-lod/`.
+- **Fix:** try a decimation that keeps thin parts (vertex-group weights from edge length or
+  thickness, or a planar dissolve pass before collapsing), or give the thornbush a far LOD of
+  crossed cards baked from the near model; compare IoU with `score_silhouettes.py` there.
