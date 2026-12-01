@@ -764,22 +764,11 @@ mod tests {
         assert_eq!(world.resource::<Walk>().leg, Leg::Waiting);
     }
 
-    /// Stands in for `respawn_player`: a respawn puts the stalker back at the hangar.
-    fn wake_at_hangar(
-        mut respawns: MessageReader<Respawn>,
-        terrain: Res<Terrain>,
-        mut stalkers: Query<&mut Transform, With<Player>>,
-    ) {
-        if respawns.read().count() > 0 {
-            for mut stalker in &mut stalkers {
-                *stalker = spawn_transform(&terrain);
-            }
-        }
-    }
-
     #[test]
     fn loading_in_place_puts_the_saved_moment_back() {
         use bevy::state::app::StatesPlugin;
+
+        use crate::player::{Gait, Locomotion, respawn_player};
 
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))
@@ -794,7 +783,11 @@ mod tests {
             .insert_resource(Discoveries([1, 2].into()))
             .insert_resource(Chapter::starting(0.0))
             .init_resource::<Finished>()
-            .add_systems(Update, wake_at_hangar);
+            // The real respawn, as `PlayerPlugin` runs it: only while running.
+            .add_systems(
+                Update,
+                respawn_player.run_if(in_state(InGamePhase::Running)),
+            );
         add_load_systems(&mut app);
         let stalker = app
             .world_mut()
@@ -807,12 +800,18 @@ mod tests {
             .resource_mut::<NextState<InGamePhase>>()
             .set(InGamePhase::Dead);
         app.update();
+        // Dead on their belly: only the respawn stands them up again.
+        if let Some(mut locomotion) = app.world_mut().get_mut::<Locomotion>(stalker) {
+            locomotion.gait = Gait::Crawl;
+        }
         app.world_mut().write_message(LoadSave(progress()));
         for _ in 0..3 {
             app.update();
         }
         let at = app.world().get::<Transform>(stalker).map(|t| t.translation);
         assert_eq!(at, Some(progress().stalker));
+        let gait = app.world().get::<Locomotion>(stalker).map(|l| l.gait);
+        assert_eq!(gait, Some(Gait::Idle), "the respawn ran");
         assert!(app.world().resource::<Chapter>().done());
         assert_eq!(app.world().resource::<Discoveries>().0, [3, 9, 12].into());
         assert_eq!(app.world().resource::<WorldClock>().hours(), 31.25);
