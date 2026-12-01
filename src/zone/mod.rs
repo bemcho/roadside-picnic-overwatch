@@ -22,6 +22,7 @@ pub(crate) mod crater_seal;
 mod dump;
 pub(crate) mod field;
 pub(crate) mod garage;
+mod highlight;
 pub(crate) mod markers;
 mod nuts;
 pub(crate) mod remains;
@@ -35,8 +36,10 @@ mod wreck;
 pub(crate) use anomalies::barring_bald;
 pub use anomalies::{Anomaly, AnomalyDischarged, AnomalyKind, Discoveries};
 pub(crate) use anomalies::{Cycle, GRINDER_REST, KeepOut, Spared};
+pub(crate) use anomalies::{Found, Link};
 #[cfg(test)]
 pub(crate) use anomalies::{RAMP_GRINDER_RADIUS, placements};
+pub(crate) use highlight::footprint_outline;
 pub(crate) use nuts::{Landing, NutLanded, ThrowNut};
 pub(crate) use remains::RemainsLog;
 pub(crate) use tells::{Brushes, Drift};
@@ -60,7 +63,8 @@ pub(crate) struct ZoneRoot;
 
 impl Plugin for ZonePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ZoneRun>()
+        app.add_plugins(highlight::HighlightPlugin)
+            .init_resource::<ZoneRun>()
             .init_resource::<Discoveries>()
             .init_resource::<RemainsLog>()
             .add_message::<ThrowNut>()
@@ -85,7 +89,6 @@ impl Plugin for ZonePlugin {
                 Update,
                 (
                     anomalies::restore_discoveries,
-                    tells::pull_stakes,
                     tells::dress_anomalies,
                     anomalies::cycle_anomalies,
                     anomalies::send_shimmers,
@@ -100,7 +103,6 @@ impl Plugin for ZonePlugin {
                     nuts::fly_nuts,
                     nuts::spread_slams,
                     anomalies::record_found,
-                    tells::stake_found,
                     collect::collect_on_foot,
                 )
                     .chain()
@@ -128,6 +130,7 @@ impl Plugin for ZonePlugin {
                     tells::whirl_dust,
                     tells::turn_shadows,
                     tells::crackle_lightning,
+                    tells::waver_haze,
                 )
                     .run_if(in_state(InGamePhase::Running)),
             )
