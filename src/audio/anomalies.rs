@@ -520,14 +520,24 @@ fn reed(frequency: f32, t: f32) -> f32 {
     phase.sin() + 0.45 * (2.0 * phase).sin() + 0.2 * (3.0 * phase).sin()
 }
 
+/// A bald's tone at `t` seconds: 31 and 31.3 Hz with their harmonics, beating
+/// at 0.3 Hz, and an octave pair, 62 and 62.6 Hz, as loud as the fundamental:
+/// laptop speakers barely play 31 Hz, so the octave carries the hum there. Its
+/// third-of-a-cycle phase keeps the peak where the fundamental alone had it.
+fn bald_thrum(t: f32) -> f32 {
+    let octave = |frequency: f32| (TAU * frequency * t + TAU / 3.0).sin();
+    (reed(31.0, t) + reed(31.3, t)) * 0.21 + (octave(62.0) + octave(62.6)) * 0.25
+}
+
 /// Seconds in each loop: whole cycles of every tone in it.
 fn hum_loop(hum: Hum) -> Arc<[u8]> {
     let (mut low, mut air, mut spark) = (0.0, 0.0, 0.0);
     match hum {
-        // 31 and 31.3 Hz beat at 0.3 Hz; 10 s holds whole cycles of both.
+        // 31/31.3 and 62/62.6 Hz beat at 0.3 and 0.6 Hz; 10 s holds whole
+        // cycles of all four.
         Hum::BaldThrum => seamless(10.0, 0xBA1D, |t, noise| {
             low += (noise - low) * 0.01;
-            (reed(31.0, t) + reed(31.3, t)) * 0.3 + low * 0.4
+            bald_thrum(t) + low * 0.4
         }),
         Hum::BaldHiss => seamless(4.0, 0xB415, |t, noise| {
             low += (noise - low) * 0.08;
@@ -744,6 +754,46 @@ mod tests {
                 GlobalTransform::from_translation(at),
             ))
             .id()
+    }
+
+    /// Amplitude of the partials within 1 Hz of `around`, from one loop of
+    /// `tone` (a single-bin DFT per 0.1 Hz step).
+    fn partial(tone: fn(f32) -> f32, seconds: f32, around: f32) -> f32 {
+        let count = (seconds * SAMPLE_RATE as f32) as usize;
+        let samples: Vec<f32> = (0..count)
+            .map(|i| tone(i as f32 / SAMPLE_RATE as f32))
+            .collect();
+        let bins = (-9..=9).map(|step| around + step as f32 * 0.1);
+        bins.map(|frequency| {
+            let (re, im) = samples
+                .iter()
+                .enumerate()
+                .fold((0.0, 0.0), |(re, im), (i, s)| {
+                    let phase = TAU * frequency * i as f32 / SAMPLE_RATE as f32;
+                    (re + s * phase.cos(), im + s * phase.sin())
+                });
+            (re * re + im * im) * 4.0 / (count * count) as f32
+        })
+        .sum::<f32>()
+        .sqrt()
+    }
+
+    // Laptop speakers barely play 31 Hz: the 62 Hz overtone carries the
+    // bald's hum there, as loud as the fundamental, with no louder peaks.
+    #[test]
+    fn a_bald_hums_an_octave_up_as_loud_as_its_fundamental() {
+        let (fundamental, octave) = (
+            partial(bald_thrum, 10.0, 31.15),
+            partial(bald_thrum, 10.0, 62.3),
+        );
+        assert!(
+            octave >= fundamental,
+            "62 Hz {octave} < 31 Hz {fundamental}"
+        );
+        let peak = (0..(10 * SAMPLE_RATE))
+            .map(|i| bald_thrum(i as f32 / SAMPLE_RATE as f32).abs())
+            .fold(0.0, f32::max);
+        assert!(peak <= 0.79, "peak {peak}");
     }
 
     fn step(app: &mut App, seconds: f32) {
