@@ -23,7 +23,7 @@ use bevy::gizmos::config::{GizmoConfig, GizmoLineConfig};
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 
-use crate::player::{Player, Respawn};
+use crate::player::{DeathPoseSystems, Player, Respawn};
 use crate::save::SaveRestored;
 use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::world::{Terrain, WorldClock, golden_sphere_spot};
@@ -96,6 +96,7 @@ impl Plugin for ExpeditionPlugin {
             .add_systems(
                 PostUpdate,
                 arthur::pose_arthur
+                    .before(DeathPoseSystems)
                     .before(TransformSystems::Propagate)
                     .run_if(in_state(AppState::InGame)),
             );

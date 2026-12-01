@@ -4,6 +4,9 @@
 //! built with coat bones (`--coat`) keeps them out of the clips: the skirt
 //! swings with the stalker's motion and the wind. The soldier rig has none.
 
+mod death_rig;
+mod dying;
+
 use std::f32::consts::TAU;
 use std::time::Duration;
 
@@ -12,6 +15,12 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets::{PreloadedAssets, STALKER_MODEL};
 use crate::world::Wind;
+
+pub(crate) use death_rig::{
+    DeathPoseSystems, DeathRig, Rig, capture_dying_rigs, pose_dying_bones, pose_dying_rigs,
+    tag_death_rig,
+};
+pub(crate) use dying::{DeathMotion, Dying};
 
 /// How the stalker is moving; selects the animation clip.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

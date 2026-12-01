@@ -2010,6 +2010,27 @@ the stalker stands still.
   trip reorders a few tiny triangles from run to run, while skeleton, weights,
   positions and clips rebuild identically). Every clip loops on whole cycles of its
   length, so no bone jumps as a clip wraps.
+  **Death poses** (`src/player/animation/{dying,death_rig}.rs`): a body with a
+  `Dying { motion, t0, at, yaw }` plays a short procedural `DeathMotion` over the
+  pose it died in, with no death clips and no ragdoll. `pose(motion, t)` is pure: the
+  model root's offset, turn and scale, and a turn per `BoneRole` (hips, spine, chest,
+  head, upper arm and forearm, thigh, shin and foot each side), all in the model's
+  axes (+Z forward, +X left), so one curve reads the same on every rig. The motions
+  (and how long until they hold still): Bald, pressed to 0.04 high and 1.5 wide
+  (0.05 s); Grinder, lifted 1.5 m, the chest wrung 540° against the hips by 2 s,
+  dropped (2.4 s); Ghost, thrown 5 m up and 1.5 m on, 2¼ tumbling turns, face down
+  (2.0 s); Lightning, thrown 2 m back onto its back (0.6 s); Heat, a stagger, the
+  knees, face down (2.4 s); Shimmer, drawn out 3× along the heading (1.5 s); Jelly,
+  sunk 1.2 m with soft legs (2.5 s); Slump, heart failure's buckle and fold (1.2 s).
+  A body already lying is not toppled again. Each mortal model carries a
+  `DeathRig(Rig)`: `Rig::Stalker` names the bones as `tools/rig_stalker.py` does
+  (Red, and the scientist and factory worker that Kirill and Tender wear),
+  `Rig::Humanoid` as its `HUMANOID_BONES` (Arthur's construction worker; its chest
+  role is `Chest`, under `UpperChest`). The roles are tagged when the scene is ready;
+  `DeathPoseSystems` runs in `PostUpdate` after the clips and the bodies' own pitch
+  (`pose_arthur` is ordered before it), holds the pose each bone died in, and gives
+  it back when `Dying` is removed, scale included. `Dying` is timed on
+  `Time::elapsed_secs`, which keeps running in `Dead` and under the pause menu.
 - **Sky & lighting** (`src/world/mod.rs`, `weather.rs`) use Bevy's physical `Atmosphere` with
   a `SunDisk` lit at `lux::RAW_SUNLIGHT` and a moon at `MOON_LUX`; the camera runs HDR at
   `Exposure { ev100: 13.0 }` by day, eased toward 9.0 at night by `light_the_sky`. Tune light

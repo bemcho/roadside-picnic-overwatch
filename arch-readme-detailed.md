@@ -1773,6 +1773,17 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
 9. Set the gait for the animation (`animate_stalker`, `pose_stalker_body`,
    `swing_coat`).
 
+A body with `Dying` is posed after all of that, in `PostUpdate`
+(`DeathPoseSystems`, after `AnimationSystems`, before transform propagation):
+`capture_dying_rigs` holds the model's transform and each role bone's turn, with
+its parent's turn in the model, the first frame it dies; `pose_dying_rigs` and
+`pose_dying_bones` then write `held * pose(motion, t)` each frame, so nothing
+accumulates and the paused clip underneath cannot overwrite it; when `Dying` is
+removed they write the held pose back (the root's scale too, which no other
+system resets). A role's turn is in model axes, conjugated into the bone through
+its parent's held turn, which is why the A-posed soldier rig and the T-posed
+humanoid rig share one curve (`player/animation/death_rig.rs`).
+
 ### 7.5 Driving
 
 ```mermaid

@@ -778,6 +778,13 @@ The stalker scene is skinned in `player/animation.rs`. Animation order in the
 GLB is an asset contract: the rig script exports the clips sorted as
 `Crawl, Idle, Jump, Run, Walk`.
 
+A dying body's motion (`Dying`, `player/animation/dying.rs`) is a pure curve per
+`DeathMotion`, laid over the clip by `DeathPoseSystems` in `PostUpdate`
+(`player/animation/death_rig.rs`). Bone names are a second asset contract: each
+mortal model carries a `DeathRig(Rig)` whose table names its bones by role, and
+`every_role_resolves_on_each_rig` reads them from the GLBs. A system writing a
+character model's root transform in `PostUpdate` must run before `DeathPoseSystems`.
+
 ### Armored vehicle code path
 
 `Driving` points from the player entity to the occupied vehicle. A click while
