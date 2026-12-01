@@ -950,7 +950,13 @@ route rather than relying on accidental grid overlap.
 
 Flying birds read the anomalies through `zone::senses::Senses` (which wraps
 `AnomalyField`): `steer_clear` pushes a bird's next point out of any column
-it would cross, and a hushed perch or bird keeps aloft and silent.
+it would cross, and a hushed perch or bird keeps aloft and silent. Mutts read
+them through `wary::MuttSenses` (senses plus `AnomalyDischarged`): whine,
+keep-out fences fed to `step`, and the `Activity::Flee` bolt. `take_mutants`
+(`victims.rs`) judges mutants with the zone's own `effect`, lays a carcass
+(`Downed::carcass`) under a `Swarm` of flies, and writes `WildlifeTaken`;
+the zone's `feed_on_wildlife` reads it back, so the anomaly feeds and goes
+off without wildlife touching anomaly state.
 
 Creature motion also writes `CreatureSound` messages. The audio plugin limits
 voices, spatializes world positions, and emits footfall, call, growl, takeoff,

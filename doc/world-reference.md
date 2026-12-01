@@ -1364,6 +1364,33 @@ the stalker stands still.
   mutant patrols use the same pad, water, road, spacing, and leash checks. A landed
   strike respawns the stalker. Mutants keep to the Zone: Harmont, the cordoned
   hangar yard and the occupied vehicle are safe.
+  *Mutts and the anomalies* (`wary.rs`, the radii in `zone/senses.rs`
+  `mutt_sense`): inside an anomaly's whine radius (grinder 15 m, bald 10,
+  bolt 12, jelly 6, heat 8, ghost 10, measured across the ground from its
+  edge; a sleeper not yet woken gives none) a Mutt whines (`Cue::Whine`) at
+  once and then every 2 to 4 s (`whine_gap`, seeded by its home), never calls,
+  and slows to its 1.25 m/s walk unless striking or bolting. While it
+  patrols, returns or bolts, `step` rejects any step that lands deeper inside
+  a keep-out (grinder 6 m, bald 4, bolt 5, jelly 2, heat 3, ghost 4); one
+  already inside may step out or along. A chase or strike lifts that, so the
+  stalker can lure a Mutt in. An `AnomalyDischarged` within `FRIGHT` 40 m sends
+  it bolting away from the blast at its sprint for `BOLT` 4 s with one yelp
+  (`Cue::Yelp`), however many go off meanwhile; then it recovers home. Other
+  mutants pay no heed.
+  *Taken by the anomalies* (`victims.rs`): every standing mutant within
+  `ROAM` 182 m of the stalker is judged as a living body by `effect`
+  (`Senses::takes`): moving if its pace is above 0.05; a cobweb's touch and a
+  heat patch's scorch leave it be. One taken lies as a carcass
+  (`Downed::carcass`): a bald presses it to `FLAT` 0.22 of its height and 1.3
+  times as long instead of tipping it, and it lies `CARCASS` 240 s before
+  sinking, returning 37 s later as any downed creature does. A `Swarm` of 12
+  flies (`swarm.rs`, shared speck mesh, circling within 0.6 m, 0.2 to 0.8 m
+  up) hangs over it for as long, shown only while the daylight is above
+  `FLY_DAYLIGHT` 0.25. `WildlifeTaken { index, kind, species, at }` tells the
+  Zone (`feed_on_wildlife`): a grinder lies spent `GRINDER_REST`, a woken
+  sleeper sleeps again, and it writes `AnomalyDischarged` (which startles the
+  Mutts near it). The anomaly is not marked found; the carcass is its tell.
+  Carcasses are not saved (the remains log can take `WildlifeTaken`).
   The original textured models use the shared wildlife rig, with species-specific
   foot and head weights. Rebuild the GLBs in `assets/models/mutants/medium/` with the
   wildlife pipeline above (they ship 37.8-39.9k triangles with 2048 px maps,

@@ -8,10 +8,12 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use super::anomalies::{
-    Anomaly, AnomalyKind, Cycle, GRINDER_REST, STRIKE_FLASH, STRIKE_PERIOD, STRIKE_WARNING, Sleep,
+    Anomaly, AnomalyDischarged, AnomalyKind, Cycle, Effect, GRINDER_REST, Phase, STRIKE_FLASH,
+    STRIKE_PERIOD, STRIKE_WARNING, Sleep, Victim, effect, phase, wake,
 };
 use super::field::{AnomalyField, FieldHit};
 use super::tells::Drift;
+use crate::world::CreatureKind;
 
 /// Seconds a merry ghost's whistle rises before it whirls.
 pub(crate) const GHOST_RISE: f32 = 3.0;
@@ -155,10 +157,6 @@ pub(crate) fn quiet(near: impl IntoIterator<Item = (AnomalyKind, Stir, f32)>) ->
 
 /// How near its edge a Mutt starts to whine, and how near it will not step
 /// unless it is chasing, in meters.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "read by the Mutts (plan 05 task 2)")
-)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct MuttSense {
     pub whine: f32,
@@ -167,10 +165,6 @@ pub(crate) struct MuttSense {
 
 /// What a Mutt senses of `kind` doing `stir`: nothing of a sleeper, nor of
 /// the harmless or silent kinds.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "read by the Mutts (plan 05 task 2)")
-)]
 pub(crate) fn mutt_sense(kind: AnomalyKind, stir: Stir) -> Option<MuttSense> {
     let (whine, keep_out) = match (kind, stir) {
         (_, Stir::Dormant) => return None,
@@ -225,6 +219,31 @@ impl Senses<'_, '_> {
         )
     }
 
+    /// The anomaly that takes a living animal standing at `point`, moving
+    /// or still, as `effect` judges a body: a cobweb's touch and a heat
+    /// patch's scorch leave an animal be.
+    pub(crate) fn takes(&self, point: Vec3, moving: bool) -> Option<FieldHit> {
+        let now = self.time.elapsed_secs();
+        self.field.near(point, 0.0).find(|hit| {
+            let Ok((anomaly, cycle, sleep, _)) = self.states.get(hit.entity) else {
+                return false;
+            };
+            let phase = Phase {
+                dormant: sleep.is_some_and(|sleep| *sleep != Sleep::Awake),
+                ..phase(cycle, now)
+            };
+            // Inside, as `near` found it: its height above the ground is moot.
+            let victim = Victim {
+                offset: hit.offset,
+                height: 0.0,
+                moving,
+                low: false,
+                living: true,
+            };
+            effect(anomaly.kind, anomaly.radius, phase, victim) == Effect::Kill
+        })
+    }
+
     /// Every anomaly whose edge is within `distance` of `point` across the
     /// ground, with what it is doing.
     pub(crate) fn around(&self, point: Vec3, distance: f32) -> impl Iterator<Item = Sensed> {
@@ -242,9 +261,58 @@ impl Senses<'_, '_> {
     }
 }
 
+/// An animal an anomaly took (`world/wildlife/victims.rs`): which anomaly,
+/// which species, and where it lies. The remains log can keep it.
+#[derive(Clone, Copy, Debug, Message)]
+pub(crate) struct WildlifeTaken {
+    /// The anomaly's row in `placements` (`Anomaly::index`).
+    pub index: u16,
+    pub kind: AnomalyKind,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the remains log names the species (plan 03)")
+    )]
+    pub species: CreatureKind,
+    pub at: Vec3,
+}
+
+/// An anomaly that took an animal fed as on any body: a grinder lies spent,
+/// a woken sleeper sleeps again, and it goes off for the Zone to hear. It is
+/// not marked found: the carcass is its tell.
+pub(super) fn feed_on_wildlife(
+    time: Res<Time>,
+    mut taken: MessageReader<WildlifeTaken>,
+    mut anomalies: Query<(&Anomaly, &mut Cycle, Option<&mut Sleep>)>,
+    mut discharges: MessageWriter<AnomalyDischarged>,
+) {
+    let now = time.elapsed_secs();
+    for meal in taken.read() {
+        let Some((anomaly, mut cycle, sleep)) = anomalies
+            .iter_mut()
+            .find(|(anomaly, ..)| anomaly.index == meal.index)
+        else {
+            continue;
+        };
+        if anomaly.kind == AnomalyKind::MeatGrinder {
+            cycle.calm_until = now + GRINDER_REST;
+        }
+        if let Some(mut sleep) = sleep {
+            *sleep = wake(*sleep, false, true, now);
+        }
+        discharges.write(AnomalyDischarged {
+            index: meal.index,
+            kind: meal.kind,
+            at: meal.at,
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
+    use crate::world::CreatureKind;
 
     fn cycle(calm_until: f32, next_strike: f32) -> Cycle {
         Cycle {
@@ -347,5 +415,52 @@ mod tests {
             })
         );
         assert_eq!(mutt_sense(AnomalyKind::Shadow, Stir::Armed), None);
+    }
+
+    #[test]
+    // A grinder that takes an animal lies spent as after any meal, a woken
+    // sleeper goes back to sleep, and each goes off once for the Zone.
+    fn an_anomaly_that_takes_an_animal_feeds_and_goes_off() {
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .add_message::<WildlifeTaken>()
+            .add_message::<AnomalyDischarged>()
+            .add_systems(Update, feed_on_wildlife);
+        let grinder = app
+            .world_mut()
+            .spawn((Anomaly::new(AnomalyKind::MeatGrinder, 3), Cycle::default()))
+            .id();
+        let jelly = app
+            .world_mut()
+            .spawn((
+                Anomaly::new(AnomalyKind::WitchsJelly, 4),
+                Cycle::default(),
+                Sleep::Awake,
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs(10));
+        for (index, kind) in [(3, AnomalyKind::MeatGrinder), (4, AnomalyKind::WitchsJelly)] {
+            app.world_mut()
+                .resource_mut::<Messages<WildlifeTaken>>()
+                .write(WildlifeTaken {
+                    index,
+                    kind,
+                    species: CreatureKind::Mutt,
+                    at: Vec3::ZERO,
+                });
+        }
+        app.update();
+        let cycle = app.world().get::<Cycle>(grinder).unwrap();
+        assert_eq!(cycle.calm_until, 10.0 + GRINDER_REST);
+        assert_eq!(app.world().get::<Sleep>(jelly), Some(&Sleep::Dormant));
+        let went_off: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<AnomalyDischarged>>()
+            .drain()
+            .map(|discharge| discharge.index)
+            .collect();
+        assert_eq!(went_off, [3, 4]);
     }
 }

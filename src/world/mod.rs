@@ -270,6 +270,8 @@ impl Plugin for WorldPlugin {
                     wildlife::move_mutants,
                     wildlife::march_machines,
                     wildlife::fell_downed,
+                    wildlife::take_mutants,
+                    (wildlife::dress_swarms, wildlife::buzz_swarms).chain(),
                 ),
                 (explosions::set_off_blasts, explosions::burn_blasts).chain(),
                 wildlife::pose_wildlife,

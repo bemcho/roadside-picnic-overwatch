@@ -2061,7 +2061,7 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 
 | Group | Schedule, gate | Order |
 |---|---|---|
-| `(launch_machines, move_wildlife, move_mutants, march_machines, fell_downed)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs:237-258`); `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
+| `(launch_machines, move_wildlife, move_mutants, march_machines, fell_downed, take_mutants, dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs:237-258`); `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
 | `patrol_guards -> animate_guards`; townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running | chains as listed (`world/mod.rs:247-264`) |
 
@@ -2105,7 +2105,29 @@ stateDiagram-v2
     Chase --> Recover : time up or past notice plus 8 m
     Attack --> Recover : windup 0.52 s plus lunge 0.38 s
     Recover --> Patrol : 6 or 12 s, back within 13 m of home
+    Patrol --> Flee : Mutt, AnomalyDischarged within 40 m, one yelp
+    Chase --> Flee : Mutt, AnomalyDischarged within 40 m
+    Flee --> Recover : 4 s at its sprint, away from the blast
 ```
+
+**Mutts and the anomalies** (`wary.rs`). Before `decide`, a Mutt reads
+`MuttSenses::sense`: `whining` (inside any whine radius) and one `Fence` per
+anomaly within 16 m. `startle` may switch it to `Flee` first, and only when
+it is not already fleeing, so several discharges give one yelp. After
+`decide`, `walk_warily` caps travel at the walk while whining (not in
+`Attack` or `Flee`), and `step` gets the fences unless `lured()` (`Chase` or
+`Attack`): a candidate step is rejected when `deeper` (it lands farther inside
+a keep-out than the Mutt stands now). The fences approximate each footprint
+by its axis offset, so no field query runs per candidate. **Why a separate
+`Flee`:** the plan asked for a Mutt-only state; the fleshdeer's evasion is a
+different path, and `Flee` takes priority over everything in `decide`.
+
+**Mutants as victims** (`victims.rs`). The zone's `bodies()` in
+`anomalies.rs` stays stalker and companions only (other streams edit it);
+`take_mutants` judges mutants itself through `Senses::takes`, which runs the
+same `effect` on a living, upright body. The zone side, `feed_on_wildlife`
+(`zone/senses.rs`, Update after `trigger_anomalies`), applies the meal one
+frame later: grinder `calm_until`, sleeper `wake`, and `AnomalyDischarged`.
 
 | Temperament | Behaviour | Numbers |
 |---|---|---|

@@ -113,6 +113,13 @@ impl Plugin for ZonePlugin {
                     tells::crackle_lightning,
                 )
                     .run_if(in_state(InGamePhase::Running)),
+            )
+            .add_message::<senses::WildlifeTaken>()
+            .add_systems(
+                Update,
+                senses::feed_on_wildlife
+                    .after(anomalies::trigger_anomalies)
+                    .run_if(in_state(InGamePhase::Running)),
             );
     }
 }

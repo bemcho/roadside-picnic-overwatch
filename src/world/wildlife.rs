@@ -6,6 +6,9 @@ mod movement;
 mod mutants;
 mod rig;
 mod sound;
+mod swarm;
+mod victims;
+mod wary;
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -31,6 +34,9 @@ pub(super) use movement::move_wildlife;
 pub(super) use mutants::move_mutants;
 pub(super) use rig::pose_wildlife;
 pub(crate) use sound::{CreatureSound, Cue};
+use swarm::Swarm;
+pub(super) use swarm::{buzz_swarms, dress_swarms};
+pub(super) use victims::take_mutants;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Kind {
