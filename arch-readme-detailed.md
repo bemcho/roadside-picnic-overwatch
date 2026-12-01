@@ -2616,6 +2616,31 @@ restores it, so a load or a death resets it). A nut's `show` spends a sleeper
 The guns do the same through `companion_target`: Arthur is a `Target` with `who:
 Some(Who::Arthur)` anywhere in the Zone on foot (commit `532669f`).
 
+**Vehicle wreck deformation is pure math over cloned vertex data.**
+`zone/wreck.rs` (plan `2026-12-01-zone-vehicle-wrecks`, task 1; nothing calls
+it yet, so `mod wreck` carries an `allow(dead_code)` to drop when task 2 lands)
+holds the four primitives of design 4 (`squash`, `twist`, `sag`, `scorch`),
+`Deformation::choose(kind, &Encounter)` (an exhaustive match over
+`AnomalyKind`, so a new kind must decide) and `VertexData`. Every deformation
+is a function of one point and a `progress` from 0 to 1 (the gravity plane
+descends, the twist angle and sag depth grow linearly, the scorch fades in), so
+the animation and the final wreck are the same call. Normals and tangents are
+not recomputed from triangles (the vehicle GLBs carry baked tangents, and the
+source's hard edges and splits would be lost): they follow the surface through
+the deformation's Jacobian, taken by central differences (`PROBE` = 1 cm) and
+applied as the cofactor matrix, which stays finite where a pancaked hull
+collapses to 12% of its height. A vertex whose neighbourhood the deformation
+leaves alone is returned bit for bit, positions, normals and tangents, which is
+what lets a static wreck share its untouched parts and lets a test assert
+"unchanged outside the footprint" with `==`. `deformed_mesh(&Mesh, ..)` takes
+the shared source by reference and returns a clone, so two vehicles of one
+model never write through the loaded asset (test
+`two_vehicles_sharing_a_source_mesh_leave_it_as_loaded`). The mesh's own
+transform under the vehicle root is passed as `to_hull`, because a child mesh's
+vertices are not in hull space (wheels sit at their axle centres). The same seed
+bends the same way, so a save keeps the encounter, never vertices. Cost, for
+the later tasks: about seven evaluations of the deformation per vertex.
+
 **A death on the walk loads the newest save.** `die` stores `Fallen(who)` and
 stops the Zone; the splash names who and, with `Expedition::UnderWay`, says "The
 walk is lost."; at 4.5 s `mourn` asks `walk_retry`. On the walk with a save

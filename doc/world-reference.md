@@ -1545,6 +1545,29 @@ the stalker stands still.
   car's and the carrier's keep their routes, their crews being safe, and on Chapter 4's
   walk none does). Found
   indices are saved (`found` line, `Discoveries`).
+- **Vehicle wreck deformation** (`src/zone/wreck.rs`; design 4, plan
+  `2026-12-01-zone-vehicle-wrecks`, task 1: pure math, not yet wired to any
+  vehicle): the bends that wreck a hull's own mesh, in the vehicle's local space
+  (+Z front, +Y up), with no ECS and no shared asset written. Four per-point
+  primitives: `squash` (everything above a descending gravity plane is pressed
+  to 12% of its height inside the footprint, easing back to full over 2.5 m
+  past the edge, the hook; takes the point's signed distance from the footprint
+  edge, not design 4's bool `inside`), `twist` (about an axis, none at its
+  origin, `turns` full turns `len` along, held beyond), `sag` (a wheel's
+  neighbourhood sinks, fading over 3 m, so the hull lists) and `scorch` (a
+  per-vertex colour, blotches 0.6 m across, soot at worst 0.1). `Deformation::choose(kind,
+  &Encounter)` picks one per `AnomalyKind` (no catch-all arm): bald squash,
+  grinder twist of 1.0-1.5 turns from the seed, with the end farther from the anomaly held, jelly sag of 0.5 m,
+  lightning and heat scorch (0.7-1.0 and 0.4-0.8), the rest `None` (the ghost
+  moves a hull rigidly). `Deformation::apply(p, progress)` runs it from 0 to 1,
+  so an animation is the same call with a growing progress. `VertexData`
+  (positions, normals, baked tangents, scorch colours) `deformed(..)` rewrites
+  normals and tangents through a finite-difference Jacobian (cofactor form, so
+  a pancaked hull keeps finite normals), leaves vertices a deformation does not
+  reach bit-for-bit as they were, and takes the mesh's transform under the
+  vehicle root; `deformed_mesh(&Mesh, ..)` returns a clone, never touching the
+  shared GLB mesh. The armored car, carrier, patrol, sedan and helicopter GLBs
+  carry baked tangents and no vertex colours (the galosh has no tangents).
 - **Nuts** (`src/zone/nuts.rs`): G throws a nut toward the pointer on a
   ballistic lob (flight 0.45–1.3 s, at most 12 m), on foot or from the
   galosh's deck, not from the car. Over an anomaly it gives it away and marks

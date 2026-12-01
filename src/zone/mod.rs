@@ -14,6 +14,9 @@ pub(crate) mod markers;
 mod nuts;
 pub(crate) mod remains;
 mod tells;
+// Consumed by the occupant-aware vehicle effects (plan 04, task 2).
+#[allow(dead_code)]
+mod wreck;
 
 #[cfg(test)]
 pub(crate) use anomalies::RAMP_GRINDER_RADIUS;
