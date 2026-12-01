@@ -14,7 +14,7 @@ use crate::launch::LaunchOptions;
 use crate::player::vehicle::{Carrier, Driving, Seat, Vehicle};
 use crate::player::{Player, Respawn, spawn_transform};
 use crate::states::{AppState, CutScene, Expedition, InGamePhase};
-use crate::story::expedition::{Leg, Walk, borscht_door};
+use crate::story::expedition::{Leg, MORNING, Walk, WalkScene, borscht_door};
 use crate::story::{Chapter, Finished};
 use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot, parked_car};
 use crate::zone::Discoveries;
@@ -327,6 +327,19 @@ fn on_the_walk(progress: Progress, terrain: &Terrain) -> Progress {
     }
 }
 
+/// Progress saved while Red's last words play: as the scene leaves it, Red
+/// waking at the hangar the next morning, never on the crater floor the
+/// walk has done with.
+fn woken_after_the_walk(progress: Progress, terrain: &Terrain) -> Progress {
+    let mut clock = WorldClock::at(progress.hours);
+    clock.skip_to(MORNING);
+    Progress {
+        hours: clock.hours(),
+        stalker: spawn_transform(terrain).translation,
+        ..progress
+    }
+}
+
 /// A game from the beginning: nothing surveyed, found or finished.
 pub(crate) fn new_game(terrain: &Terrain) -> Progress {
     let car = parked_car(terrain);
@@ -387,14 +400,15 @@ type SavedResources<'w> = (
 );
 
 /// The states the save reads: whether the stalker is dead, whether the walk
-/// is under way.
+/// is under way, and which of its scenes plays.
 type SavedStates<'w> = (
     Option<Res<'w, State<InGamePhase>>>,
     Option<Res<'w, State<Expedition>>>,
+    Option<Res<'w, WalkScene>>,
 );
 
 fn save_progress(
-    (terrain, (phase, expedition)): (Res<Terrain>, SavedStates),
+    (terrain, (phase, expedition, walk_scene)): (Res<Terrain>, SavedStates),
     (explored, clock, discoveries, chapter, finished, walk): SavedResources,
     stalkers: SavedStalker,
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
@@ -461,8 +475,11 @@ fn save_progress(
         surveyed: explored.cells().collect(),
     };
     let walking = expedition.is_some_and(|walk| *walk.get() == Expedition::UnderWay);
+    let last_words = walk_scene.is_some_and(|scene| scene.0 == Leg::Done);
     let progress = if walking {
         on_the_walk(progress, &terrain)
+    } else if last_words {
+        woken_after_the_walk(progress, &terrain)
     } else {
         progress
     };
@@ -714,6 +731,24 @@ mod tests {
         assert!((saved.stalker.y - terrain.height_at(door.x, door.y)).abs() < 1e-3);
         assert!(!saved.chapter_four, "a walk saved under way is not done");
         assert_eq!(saved.found, progress().found);
+    }
+
+    #[test]
+    // An autosave while Red's last words play (the minute's, or quitting)
+    // saves what the scene leaves: Red at the hangar the next morning.
+    fn a_save_during_the_last_words_wakes_red_at_the_hangar() {
+        let terrain = Terrain::new();
+        let at_the_sphere = Progress {
+            hours: 24.0 * 3.0 + 13.5,
+            stalker: Vec3::new(-1200.0, 60.0, 90.0),
+            chapter_four: true,
+            ..progress()
+        };
+        let saved = woken_after_the_walk(at_the_sphere.clone(), &terrain);
+        assert_eq!(saved.stalker, spawn_transform(&terrain).translation);
+        assert_eq!(saved.hours, 24.0 * 4.0 + MORNING, "the next morning");
+        assert!(saved.chapter_four);
+        assert_eq!(saved.found, at_the_sphere.found);
     }
 
     #[test]

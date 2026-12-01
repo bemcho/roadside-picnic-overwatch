@@ -2611,7 +2611,12 @@ A save made while `UnderWay` (any slot, the autosave included) is passed through
 `on_the_walk`: Red at the door, `chapter_four` false, the clock's hour kept, so
 the newest save is never a half-walked state and the minute's autosave cannot
 make one; the danger autosave, whose `under_way` test covers `Expedition`,
-counts no pass or crossing on the walk.
+counts no pass or crossing on the walk. The last words play with the walk done
+and `Expedition` already `Off`, before their close sends Red home; a save then
+(the minute's, or quitting) reads the `WalkScene(Leg::Done)` resource and is
+passed through `woken_after_the_walk` (Red at `spawn_transform`, the clock
+skipped to `MORNING`), what the scene's end leaves, so a load never stands Red
+on the crater floor (`a_save_during_the_last_words_wakes_red_at_the_hangar`).
 (`a_death_on_the_walk_loads_the_newest_save_keeping_its_killer`,
 `a_save_mid_walk_puts_red_at_the_borscht_door`, commit `6a994c4`.)
 

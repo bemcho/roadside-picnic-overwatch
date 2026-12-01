@@ -46,7 +46,7 @@ const SCENE_START: f32 = 1.0;
 /// in metres: the ring lies across the only way down.
 const SACRIFICE_REACH: f32 = 25.0;
 /// The hour Red wakes at the hangar, the morning after the walk.
-const MORNING: f32 = 8.0;
+pub(crate) const MORNING: f32 = 8.0;
 /// The trail line's width in pixels, and its pull toward the camera so a
 /// shallow view does not bury it (as the order route's).
 const TRAIL_WIDTH: f32 = 1.5;
@@ -180,8 +180,9 @@ fn end_on_restore(
 }
 
 /// The walk's cut scene playing, by the leg it tells: what its end does.
+/// `Leg::Done`'s is Red's last words, which a save skips to their end.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
-struct WalkScene(Leg);
+pub(crate) struct WalkScene(pub(crate) Leg);
 
 /// Finds the cast for a walk scene.
 #[derive(SystemParam)]

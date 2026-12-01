@@ -1772,14 +1772,18 @@ the stalker stands still.
     they fell (`a_body_being_brought_home_is_not_judged`). A save made while `UnderWay` (F5, the
     minute's, on quitting) is taken from the walk's start (`on_the_walk`): Red at the door,
     `chapter_four` false, the clock's hour kept (the briefing's jump to 23:00 brings the
-    night back). The F5 list's note about a chapter saved from its start is Chapter 1's
-    only. The walk's chapter replay is in the load list as "Chapter 4" once any save has
+    night back). A save made while Red's last words play (`WalkScene(Leg::Done)`; the walk
+    is done and `Expedition` already `Off`) is taken from the scene's end
+    (`woken_after_the_walk`): Red at the hangar at 08:00 the next morning, `chapter_four`
+    done, never on the crater floor the walk has done with. The F5 list's note about a
+    chapter saved from its start is Chapter 1's only. The walk's chapter replay is in the load list as "Chapter 4" once any save has
     finished it (`chapter_start(4)`: Red at the door at 22:30 with Chapter 1 behind, keeping
     the survey, the finds and the finished chapters). The danger autosave does not count
     while `UnderWay`; the walk's end has no autosave trigger of its own (the minute's and
     quitting's record it). Tests
     `a_death_on_the_walk_loads_the_newest_save_keeping_its_killer`,
     `a_save_mid_walk_puts_red_at_the_borscht_door`,
+    `a_save_during_the_last_words_wakes_red_at_the_hangar`,
     `a_retry_keeps_what_the_fatal_walk_found`,
     `a_chapter_four_replay_starts_at_the_borscht_door_at_night`.
   - *Hazards* (`zone/chapter_four.rs`): 27 `ROWS`, appended to `placements()` after the
@@ -2221,7 +2225,8 @@ the stalker stands still.
     `Expedition` goes `Off` and Arthur is respawned at the door
     (`end_on_restore`, `keep_arthur`). A save made while Chapter 4's walk is under
     way is taken from its start: Red at the Borscht's door, the walk not done, the
-    clock's hour kept (`on_the_walk`).
+    clock's hour kept (`on_the_walk`); one made during Red's last words from the
+    scene's end, Red at the hangar the next morning (`woken_after_the_walk`).
   - **The autosave** writes every 60 s of play, on quitting and after danger
     (`save/autosave.rs`): an anomaly passed within twice its radius and
     then left 30 m beyond it (a cluster counts once), the Perimeter crossed
