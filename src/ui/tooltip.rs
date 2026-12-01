@@ -232,6 +232,10 @@ fn describe(place: Place) -> (&'static str, &'static Entry) {
             text::KIND_ARTIFACT,
             &artifacts[index.min(artifacts.len() - 1)],
         ),
+        Place::ZoneArtifact(index) => (
+            text::KIND_ZONE_ARTIFACT,
+            &artifacts[index.min(artifacts.len() - 1)],
+        ),
         Place::Galosh => (text::KIND_VEHICLE, &text::GALOSH),
         Place::Anomaly(kind) => (text::KIND_ANOMALY, &text::ANOMALY_COPY[kind as usize]),
         Place::Kirill => (text::KIND_EXPEDITION, &text::KIRILL),
@@ -289,5 +293,9 @@ mod tests {
             describe(Place::Artifact(3)).1.title,
             text::ARTIFACT_COPY[3].title
         );
+        // One found in the Zone is no showcase piece.
+        let (kind, entry) = describe(Place::ZoneArtifact(10));
+        assert_eq!(kind, text::KIND_ZONE_ARTIFACT);
+        assert_eq!(entry.title, text::ARTIFACT_COPY[10].title);
     }
 }

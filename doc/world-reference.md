@@ -1712,6 +1712,59 @@ the stalker stands still.
   vehicle root; `deformed_mesh(&Mesh, ..)` returns a clone, never touching the
   shared GLB mesh. The armored car, carrier, patrol, sedan and helicopter GLBs
   carry baked tangents and no vertex colours (the galosh has no tangents).
+- **Zone artifacts** (`src/zone/{artifacts,collect,artifact_bake}.rs`; design
+  9): 81 artifacts lie in the Zone, born of the anomalies (the seven placeholder
+  spheres are gone). Each anomaly kind breeds a few of the 14 kinds (`brood`:
+  bald empty, spinning ring, full empty; grinder bracelet, wriggling magnet,
+  death lamp; jelly sponge, lobster eyes; fluff pins & needles, black spark;
+  cobweb itcher, death lamp; ghost white ring, spinning ring; shadow lobster
+  eyes, black spark; lightning so-so, pins & needles, wriggling magnet; heat
+  black spark, bracelet; the shimmer none), picked by tier (common 6,
+  uncommon 3, rare 1; the Golden Sphere is never scattered). Every anomaly
+  row breeds one but the Garage's four (9-12), the crater seal (40) and the
+  shimmers; a wide one (bald, lightning, heat, fluff) a second by a hash. A
+  born artifact lies just inside its anomaly's edge (`footprint_edge` between
+  -0.8 and -0.1 m, a bolt's with its link), so taking one means reading the
+  edge with nuts first. Twelve common ones (empty, so-so, bracelet, white
+  ring) lie loose in the open, 25 m from any anomaly, 150 m apart. Every spot
+  is playable dry Zone ground off the roads (the railway's bed is open), 8 m
+  from the marked routes (15 m for loose ones), under a 0.6 grade, 1 m
+  outside every other footprint, 2 m apart, outside sites for loose ones, and
+  clear of every static collider pillar in the `--dump-colliders` dump (a
+  0.35 m body, 0-1.8 m up). Placement is baked: `cargo test --release
+  bake_artifacts -- --ignored --nocapture` (needs `colliders.csv` in the dump
+  folder) appends to `src/zone/artifacts/rows.rs` (a row is the artifact's
+  save ID; a bake may only append, a digest test pins the rows) and writes
+  `artifacts.json`; `python3 tools/plot_scatter_overlay.py --artifacts --scale
+  2` draws them (diamonds by tier, a tick to the anomaly) as
+  `artifacts_overlay.png`. A slot with no legal spot breeds nothing (the bake
+  prints these barren slots: 21 of them, mostly balds and jellies on the
+  lanes or hemmed in by colliders). Rows: 18 empty, 10 bracelet, 10 pins &
+  needles, 7 so-so, 7 spinning ring, 6 wriggling magnet, 5 sponge, 5 white
+  ring, 4 black spark, 4 lobster eyes, 3 itcher, 1 death lamp, 1 full empty;
+  by source 18 bald, 10 fluff, 10 lightning, 9 jelly, 8 heat, 5 grinder, 5
+  ghost, 4 cobweb, 12 loose.
+  `spawn_artifacts` (OnEnter, after `spawn_anomalies`, under `ZoneRoot`) lays
+  each kind's medium model (`ARTIFACT_PREVIEWS`, the showcase's preloaded
+  handle) on `mesh_height_at`, hand-sized (0.18-0.45 m), turned by its row,
+  with an additive emissive halo (3 000 nits, exposure-weighted
+  (`emissive_exposure_weight` 1.0; the default 0.0 would read 3000 times
+  white), a material per kind, no light: about a third of white at EV 13,
+  plain at night), fading out 30-40 m past the
+  tactical reach (`detail_range(30, 10)`); no collider. Within 8 m of an
+  artifact of a scanned kind (black spark, bracelet, empty, full empty, pins
+  & needles, so-so) its 4K scan is wanted through `GpuScans` (lead
+  `UPLOAD_LEAD`, the nearest only) and shown over the medium model once
+  resident (`stream_artifact_scan`). The tooltip names it "Artifact" with its
+  `ARTIFACT_COPY` entry. Taking one: walk onto it on foot (not driving, not
+  dying) within 1.0 m across and 1.5 m up (`collect::collect_on_foot`, after
+  `trigger_anomalies`; E keeps its other uses). A reusable `Collectible { hoard,
+  id }` mechanism: the claim joins `Claimed` (saved), writes `Collected`, the
+  model hides (`hide_claimed`, never despawned, so a load in place puts it
+  back), the HUD shows "Taken: <title>" for 3 s, and `ZoneRun.artifacts_collected`
+  is set from `Claimed` (`count_artifacts`). Taking one inside a footprint is
+  being inside the anomaly. Artifacts do not regrow yet (queued very low:
+  after an emission).
 - **Nuts** (`src/zone/nuts.rs`): G throws a nut toward the pointer on a
   ballistic lob (flight 0.45–1.3 s, at most 12 m), on foot or from the
   galosh's deck, not from the car. Over an anomaly it gives it away and marks
@@ -2686,7 +2739,15 @@ the stalker stands still.
   lines are read wherever they stand; a damaged one (unknown word, a missing or
   non-finite number, a negative index) or a second one under a kept id is
   dropped alone with a warning: the save still reads and is not unreadable. The
-  remains are kept, like the found anomalies, by a chapter replay. A file the
+  remains are kept, like the found anomalies, by a chapter replay. After the
+  remains come optional `claimed <hoard> <id>...` lines, one per hoard
+  (`artifact`; design 8's stash loot adds `stash`): the collectibles taken
+  (`zone::collect::Claimed`), read wherever they stand, a damaged one (an
+  unknown hoard, a missing or non-`u16` id) dropped alone; a save without one
+  claims nothing. Loading sets `Claimed` from the save (`hide_claimed` puts
+  back what was taken after it), a chapter replay keeps the newest save's set
+  and a Chapter 4 retry loads the newest save's (what the fatal walk took lies
+  there again). A file the
   game can't read (damaged, not UTF-8, no
   permission) is listed as "Unreadable save" and can't be loaded; saving
   over it still asks first.
