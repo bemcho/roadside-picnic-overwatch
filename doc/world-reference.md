@@ -1263,16 +1263,34 @@ the stalker stands still.
   localized name and lore; the readout hides away from range and while paused.
   The golden sphere retains its textured gold albedo
   but receives a fully metallic, low-roughness runtime material so its surface
-  reflects the hangar light probe and spotlights. Artifact runtime GLBs keep the
-  original geometry, 4K texture maps, and source PBR/normal materials. Centered
-  sources are grounded by `tools/ground_full_asset.py`; already-grounded dense
-  PBR scans are copied byte-for-byte. Every display has a 1536 px preview in
-  `assets/models/artifacts/medium/`; within 8 m only the nearest preview is hidden
-  and its `assets::ARTIFACTS` scene is streamed in. `ARTIFACTS` names the same
-  `medium/` files for now; the untouched 4K PBR scans are in the asset archive
-  (see Asset tiers). Do not replace the primary
-  showcase artifact with an LOD. Bevy's glTF loader generates MikkTSpace
-  tangents when a normal map needs them.
+  reflects the hangar light probe and spotlights. Every display shows its
+  `assets/models/artifacts/medium/` model. The eight Tripo artifacts (death
+  lamp to wriggling magnet) are ~5k-triangle models with their native 4096 px
+  map and have no closer tier; the workspace's `uhd/` files of the same names
+  are other generations (the sponge there is a coral ball), never shown. The
+  other six (blackspark, bracelet, empty, full empty, pins and needles, soso)
+  show 1536 px previews of dense PBR scans (1.86-1.99 M triangles, 4096 px
+  colour, normal and metallic-roughness maps). Their scans
+  (`assets::ARTIFACT_SCANS`, `assets/models/artifacts/uhd/`, 93-99 MB each)
+  stream through `GpuScans`: the nearest scan table asks for its scan from
+  48 m (8 m plus `UPLOAD_LEAD`), the scan shows over the hidden preview once
+  resident within 8 m, and the preview comes back when the player walks off or
+  the scan is evicted. They are listed in `UhdFiles` after the sites, so the RAM
+  fill and the GPU prefill take them last. Rebuild them from the workspace
+  sources, which are grounded already:
+
+      W=~/Projects/agentic/archive/RoadSide-Picnic/models/artifacts/uhd
+      for n in blackspark bracelet empty fullempty pinsneedles soso; do
+        npx @gltf-transform/cli tangents $W/$n.glb \
+          assets/models/artifacts/uhd/$n.glb --vertex-layout separate
+      done
+      python3 tools/compress_glb_textures.py assets/models/artifacts/uhd/*.glb
+      python3 tools/split_scan_meshes.py assets/models/artifacts/uhd/*.glb
+
+  (skip `artifact-golden-sphere.glb`, the Golden Sphere's smoothed scan, in
+  the last two lines when rebuilding only these). Centered sources are
+  grounded by `tools/ground_full_asset.py`. Do not replace the primary
+  showcase artifact with an LOD.
 - **Mutants** (`src/world/wildlife/mutants.rs`): bovines, chimeras, fleshdeer,
   and mutts occupy dry, biome-weighted patrol pockets across the Zone. Bovines
   give the stalker room; fleshdeer investigate up close; mutts and chimeras
@@ -1936,8 +1954,9 @@ the stalker stands still.
 - **RAM and GPU** (`src/assets/ram_source.rs`, `src/assets/gpu_scans.rs`,
   `gpu_scans/{vram,tier}.rs`, `src/launch.rs`):
   behind the splash the `ram://` asset source reads every streamed UHD scan
-  (the 40 in `world::uhd_files`: the three trees, the plants, then the sites
-  nearest the hangar first; on exceptional GPUs the Golden Sphere's scan last)
+  (the 46 in `world::uhd_files`: the three trees, the plants, the sites
+  nearest the hangar first, then the showcase's six artifact scans; on
+  exceptional GPUs the Golden Sphere's scan last)
   into RAM, four files at a time, while 4 GiB of
   RAM stay free (`RAM_HEADROOM`: the game grows up to 3.2 GiB after the fill). A file that does not fit stays on disk and
   loads from `assets/` through the same source; the splash waits for the fill.

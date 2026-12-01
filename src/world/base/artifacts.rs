@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets;
+use crate::assets::gpu_scans::{GpuScans, UPLOAD_LEAD};
 use crate::world::collision::{Collider, Pillar};
 use crate::world::{Describe, Place, detail_range, range_scene_meshes};
 
@@ -41,7 +42,8 @@ pub(in crate::world) struct FullArtifact {
 
 struct ArtifactModel {
     name: &'static str,
-    path: &'static str,
+    /// Its native 4K scan, when the preview is a smaller copy of it.
+    scan: Option<&'static str>,
     scale: f32,
     spin: f32,
     bob: f32,
@@ -52,7 +54,7 @@ struct ArtifactModel {
 const ARTIFACT_MODELS: &[ArtifactModel] = &[
     ArtifactModel {
         name: "Death lamp",
-        path: assets::ARTIFACTS[0],
+        scan: None,
         scale: 0.83,
         spin: 0.18,
         bob: 0.045,
@@ -61,7 +63,7 @@ const ARTIFACT_MODELS: &[ArtifactModel] = &[
     },
     ArtifactModel {
         name: "Golden sphere",
-        path: assets::ARTIFACTS[1],
+        scan: None,
         scale: 0.76,
         spin: 0.34,
         bob: 0.035,
@@ -70,7 +72,7 @@ const ARTIFACT_MODELS: &[ArtifactModel] = &[
     },
     ArtifactModel {
         name: "Itcher",
-        path: assets::ARTIFACTS[2],
+        scan: None,
         scale: 0.82,
         spin: 0.14,
         bob: 0.055,
@@ -79,7 +81,7 @@ const ARTIFACT_MODELS: &[ArtifactModel] = &[
     },
     ArtifactModel {
         name: "Lobster eyes",
-        path: assets::ARTIFACTS[3],
+        scan: None,
         scale: 0.76,
         spin: 0.20,
         bob: 0.040,
@@ -88,7 +90,7 @@ const ARTIFACT_MODELS: &[ArtifactModel] = &[
     },
     ArtifactModel {
         name: "Spinning ring",
-        path: assets::ARTIFACTS[4],
+        scan: None,
         scale: 0.91,
         spin: 0.72,
         bob: 0.045,
@@ -97,7 +99,7 @@ const ARTIFACT_MODELS: &[ArtifactModel] = &[
     },
     ArtifactModel {
         name: "Sponge",
-        path: assets::ARTIFACTS[5],
+        scan: None,
         scale: 0.88,
         spin: 0.12,
         bob: 0.035,
@@ -106,7 +108,7 @@ const ARTIFACT_MODELS: &[ArtifactModel] = &[
     },
     ArtifactModel {
         name: "White ring",
-        path: assets::ARTIFACTS[6],
+        scan: None,
         scale: 0.86,
         spin: 0.44,
         bob: 0.040,
@@ -115,7 +117,7 @@ const ARTIFACT_MODELS: &[ArtifactModel] = &[
     },
     ArtifactModel {
         name: "Wriggling magnet",
-        path: assets::ARTIFACTS[7],
+        scan: None,
         scale: 0.86,
         spin: 0.32,
         bob: 0.052,
@@ -124,7 +126,7 @@ const ARTIFACT_MODELS: &[ArtifactModel] = &[
     },
     ArtifactModel {
         name: "Blackspark",
-        path: assets::ARTIFACTS[8],
+        scan: Some(assets::ARTIFACT_SCANS[0]),
         scale: 0.90,
         spin: 0.24,
         bob: 0.050,
@@ -133,7 +135,7 @@ const ARTIFACT_MODELS: &[ArtifactModel] = &[
     },
     ArtifactModel {
         name: "Bracelet",
-        path: assets::ARTIFACTS[9],
+        scan: Some(assets::ARTIFACT_SCANS[1]),
         scale: 0.92,
         spin: 0.48,
         bob: 0.030,
@@ -142,7 +144,7 @@ const ARTIFACT_MODELS: &[ArtifactModel] = &[
     },
     ArtifactModel {
         name: "Empty",
-        path: assets::ARTIFACTS[10],
+        scan: Some(assets::ARTIFACT_SCANS[2]),
         scale: 0.84,
         spin: 0.16,
         bob: 0.045,
@@ -151,7 +153,7 @@ const ARTIFACT_MODELS: &[ArtifactModel] = &[
     },
     ArtifactModel {
         name: "Full Empty",
-        path: assets::ARTIFACTS[11],
+        scan: Some(assets::ARTIFACT_SCANS[3]),
         scale: 0.95,
         spin: 0.20,
         bob: 0.055,
@@ -160,7 +162,7 @@ const ARTIFACT_MODELS: &[ArtifactModel] = &[
     },
     ArtifactModel {
         name: "Pins and Needles",
-        path: assets::ARTIFACTS[12],
+        scan: Some(assets::ARTIFACT_SCANS[4]),
         scale: 0.88,
         spin: 0.26,
         bob: 0.040,
@@ -169,7 +171,7 @@ const ARTIFACT_MODELS: &[ArtifactModel] = &[
     },
     ArtifactModel {
         name: "Soso",
-        path: assets::ARTIFACTS[13],
+        scan: Some(assets::ARTIFACT_SCANS[5]),
         scale: 0.92,
         spin: 0.15,
         bob: 0.050,
@@ -325,27 +327,65 @@ fn spawn_artifact(
     }
 }
 
+/// The showcase scan a player at `player` streams: the nearest display with a
+/// scan whose table is within `UPLOAD_LEAD` of its range.
+#[derive(Clone, Copy, Debug)]
+struct Streamed {
+    /// Metres past `FULL_ARTIFACT_RANGE`; 0 or less shows the scan.
+    ahead: f32,
+    table: Entity,
+    index: usize,
+    scan: &'static str,
+}
+
+fn scan_to_stream(
+    player: Vec2,
+    tables: impl IntoIterator<Item = (Entity, usize, Vec2)>,
+) -> Option<Streamed> {
+    tables
+        .into_iter()
+        .filter_map(|(table, index, at)| {
+            let scan = ARTIFACT_MODELS[index].scan?;
+            let ahead = player.distance(at) - FULL_ARTIFACT_RANGE;
+            (ahead < UPLOAD_LEAD).then_some(Streamed {
+                ahead,
+                table,
+                index,
+                scan,
+            })
+        })
+        .min_by(|a, b| a.ahead.total_cmp(&b.ahead))
+}
+
+/// Asks `GpuScans` for the nearest display's 4K scan and shows it over its
+/// preview once resident and within range; the preview comes back when the
+/// player walks off or the scan leaves the GPU, dropping the hold on its copy.
 pub(in crate::world) fn stream_full_artifacts(
     mut commands: Commands,
+    mut scans: ResMut<GpuScans>,
     player: Query<&Transform, With<crate::player::Player>>,
     displays: Query<(Entity, &ArtifactDisplay, &GlobalTransform)>,
     fulls: Query<(Entity, &FullArtifact)>,
     previews: Query<(Entity, &ArtifactPreview)>,
-    server: Res<AssetServer>,
 ) {
-    let selected = player.single().ok().and_then(|player| {
-        displays
+    let streamed = player.single().ok().and_then(|player| {
+        let tables = displays
             .iter()
-            .filter_map(|(table, display, pose)| {
-                let distance = player.translation.xz().distance(pose.translation().xz());
-                (distance <= FULL_ARTIFACT_RANGE).then_some((distance, table, display.index))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(table, display, pose)| (table, display.index, pose.translation().xz()));
+        scan_to_stream(player.translation.xz(), tables)
     });
-    let active = selected.map(|(_, table, index)| (table, index));
+    if let Some(streamed) = streamed {
+        scans.want(streamed.scan, streamed.ahead);
+    }
+    let shown = streamed
+        .filter(|streamed| streamed.ahead <= 0.0)
+        .and_then(|streamed| Some((streamed, scans.scene(streamed.scan)?)));
 
     for (entity, full) in &fulls {
-        if active.is_none_or(|(table, _)| table != full.table) {
+        if shown
+            .as_ref()
+            .is_none_or(|(streamed, _)| streamed.table != full.table)
+        {
             commands.entity(entity).despawn();
             for (preview, marker) in &previews {
                 if marker.index == full.index {
@@ -355,7 +395,7 @@ pub(in crate::world) fn stream_full_artifacts(
         }
     }
 
-    let Some((table, index)) = active else {
+    let Some((Streamed { table, index, .. }, scene)) = shown else {
         return;
     };
     if fulls.iter().any(|(_, full)| full.table == table) {
@@ -368,7 +408,7 @@ pub(in crate::world) fn stream_full_artifacts(
             FullArtifact { table, index },
             ChildOf(table),
             Name::new(model.name),
-            WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(model.path))),
+            WorldAssetRoot(scene),
             rest,
             artifact_idle(model, rest, index),
             detail_range(90.0, 18.0),
@@ -378,30 +418,16 @@ pub(in crate::world) fn stream_full_artifacts(
         .observe(reveal_full_artifact);
 }
 
+/// Shows a loaded scan and hides its preview.
 fn reveal_full_artifact(
     ready: On<WorldInstanceReady>,
     fulls: Query<&FullArtifact>,
     previews: Query<(Entity, &ArtifactPreview)>,
-    children: Query<&Children>,
-    mesh_materials: Query<&MeshMaterial3d<StandardMaterial>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
 ) {
     let Ok(full) = fulls.get(ready.entity) else {
         return;
     };
-    if full.index == 1 {
-        for child in children.iter_descendants(ready.entity) {
-            let Ok(material) = mesh_materials.get(child) else {
-                continue;
-            };
-            if let Some(mut material) = materials.get_mut(&material.0) {
-                material.metallic = 1.0;
-                material.perceptual_roughness = 0.075;
-                material.reflectance = 1.0;
-            }
-        }
-    }
     commands.entity(ready.entity).insert(Visibility::Inherited);
     for (preview, marker) in &previews {
         if marker.index == full.index {
@@ -450,6 +476,11 @@ fn spotlight_color(index: usize) -> Color {
     }
 }
 
+/// The showcase's 4K scans, for the RAM fill and `GpuScans` prefill.
+pub(in crate::world) fn uhd_files() -> impl Iterator<Item = &'static str> {
+    assets::ARTIFACT_SCANS.into_iter()
+}
+
 #[cfg(test)]
 pub(super) fn colliders() -> impl Iterator<Item = (Collider, GlobalTransform)> {
     (0..ARTIFACT_MODELS.len()).map(|index| {
@@ -466,7 +497,6 @@ mod tests {
 
     #[test]
     fn artifact_tables_fill_two_rows_without_entering_the_vehicle_lane() {
-        assert_eq!(ARTIFACT_MODELS.len(), assets::ARTIFACTS.len());
         assert_eq!(ARTIFACT_MODELS.len(), assets::ARTIFACT_PREVIEWS.len());
         assert_eq!(ARTIFACT_MODELS.len(), crate::ui::text::ARTIFACT_COPY.len());
         for (index, model) in ARTIFACT_MODELS.iter().enumerate() {
@@ -489,6 +519,97 @@ mod tests {
                 assert!(west.z - table_center(index - 1).z >= 3.9);
             }
         }
+    }
+
+    #[test]
+    fn each_scan_belongs_to_one_display() {
+        let scans: Vec<_> = ARTIFACT_MODELS
+            .iter()
+            .filter_map(|model| model.scan)
+            .collect();
+        assert_eq!(scans, assets::ARTIFACT_SCANS);
+    }
+
+    #[test]
+    fn the_nearest_display_with_a_scan_streams() {
+        let mut world = World::new();
+        let [plain, near, far] = [0, 1, 2].map(|_| world.spawn_empty().id());
+        let tables = [
+            (plain, 0, Vec2::ZERO),
+            (far, 9, Vec2::new(7.0, 0.0)),
+            (near, 8, Vec2::new(5.0, 0.0)),
+        ];
+        let streamed = scan_to_stream(Vec2::ZERO, tables).expect("a scan in reach");
+        assert_eq!(streamed.table, near);
+        assert_eq!(streamed.index, 8);
+        assert_eq!(streamed.scan, assets::ARTIFACT_SCANS[0]);
+        assert_eq!(streamed.ahead, 5.0 - FULL_ARTIFACT_RANGE);
+        let away = Vec2::new(-(FULL_ARTIFACT_RANGE + UPLOAD_LEAD), 0.0);
+        assert!(scan_to_stream(away, tables).is_none());
+    }
+
+    /// An app with the player at the origin and one display, `index`, at
+    /// `table`, streaming with `scans` as the GPU's books.
+    fn showcase(index: usize, table: Vec3, scans: GpuScans) -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<WorldAsset>()
+            .insert_resource(scans)
+            .add_systems(Update, stream_full_artifacts);
+        app.world_mut()
+            .spawn((crate::player::Player::default(), Transform::IDENTITY));
+        let display = app
+            .world_mut()
+            .spawn((
+                ArtifactDisplay { index },
+                GlobalTransform::from_translation(table),
+            ))
+            .id();
+        app.world_mut()
+            .spawn((ArtifactPreview { index }, ChildOf(display)));
+        (app, display)
+    }
+
+    fn full_artifacts(app: &mut App) -> usize {
+        let world = app.world_mut();
+        world.query::<&FullArtifact>().iter(world).count()
+    }
+
+    #[test]
+    fn a_scan_shows_once_resident_and_leaves_when_evicted() {
+        let scan = assets::ARTIFACT_SCANS[0];
+        let (mut app, _) = showcase(8, Vec3::new(3.0, 0.0, 0.0), GpuScans::new(1 << 30));
+        app.update();
+        assert_eq!(full_artifacts(&mut app), 0, "shown before it is on the GPU");
+        let mut scans = app.world_mut().resource_mut::<GpuScans>();
+        assert!(
+            scans.plan(0.0).load.contains(&scan),
+            "the near scan is not asked for"
+        );
+
+        let mut resident = GpuScans::new(1 << 30);
+        resident.insert_resident(scan, Handle::default());
+        app.insert_resource(resident);
+        app.update();
+        assert_eq!(full_artifacts(&mut app), 1);
+
+        app.insert_resource(GpuScans::new(1 << 30));
+        app.update();
+        app.update();
+        assert_eq!(
+            full_artifacts(&mut app),
+            0,
+            "kept after its scan left the GPU"
+        );
+    }
+
+    #[test]
+    fn a_display_without_a_scan_keeps_its_preview() {
+        let (mut app, _) = showcase(2, Vec3::new(1.0, 0.0, 0.0), GpuScans::new(1 << 30));
+        app.update();
+        assert_eq!(full_artifacts(&mut app), 0);
+        let mut scans = app.world_mut().resource_mut::<GpuScans>();
+        assert!(scans.plan(0.0).load.is_empty());
     }
 
     #[test]

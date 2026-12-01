@@ -383,7 +383,8 @@ pub(crate) fn uhd_files() -> Vec<&'static str> {
     let mut files = Vec::new();
     let all = canopy::uhd_files()
         .chain(plants::uhd_files())
-        .chain(sites::uhd_files());
+        .chain(sites::uhd_files())
+        .chain(base::artifact_uhd_files());
     for path in all {
         if !files.contains(&path) {
             files.push(path);
@@ -567,18 +568,15 @@ mod tests {
                 crate::assets::TREE_DEAD_UHD,
             ]
         );
-        // Showcase artifacts keep their preloaded handles until their 4K scans
-        // arrive; the Golden Sphere's UHD scan is listed only on exceptional
-        // GPUs (`golden_sphere::list_uhd_sphere`).
-        assert!(
-            files
-                .iter()
-                .all(|path| !path.starts_with("models/artifacts/"))
-        );
+        // The showcase's scans come last: they show only beside their tables,
+        // over previews. The Golden Sphere's UHD scan is listed only on
+        // exceptional GPUs (`golden_sphere::list_uhd_sphere`).
+        assert_eq!(files[files.len() - 6..], crate::assets::ARTIFACT_SCANS);
+        assert!(!files.contains(&crate::assets::GOLDEN_SPHERE_UHD));
     }
 
     #[test]
-    fn uhd_files_end_with_the_sites_nearest_the_hangar_first() {
+    fn uhd_files_list_the_sites_together_nearest_the_hangar_first() {
         let files = uhd_files();
         let first_site = files
             .iter()
@@ -586,8 +584,14 @@ mod tests {
             .expect("the sites' scans are listed");
         let distances: Vec<f32> = files[first_site..]
             .iter()
-            .map(|path| sites::distance_from_base(path).expect("only sites follow the first"))
+            .map_while(|path| sites::distance_from_base(path))
             .collect();
+        let rest = &files[first_site + distances.len()..];
+        assert!(
+            rest.iter()
+                .all(|path| path.starts_with("models/artifacts/")),
+            "a site listed after the showcase: {rest:?}"
+        );
         assert!(
             distances.is_sorted(),
             "sites out of order by distance: {distances:?}"
