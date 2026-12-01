@@ -210,9 +210,10 @@ impl DyingPose {
     }
 
     /// Where the hips are, relative to the soles' place at death: where
-    /// the remains lie.
+    /// the remains lie. The scale squashes about the soles, so a flattened
+    /// body's hips lie low.
     pub fn hips(&self) -> Vec3 {
-        self.offset + self.turn * Vec3::Y * HIP_HEIGHT
+        self.offset + self.turn * (self.scale * Vec3::Y * HIP_HEIGHT)
     }
 
     /// The body turned by `turn` about its hips, which move to `hips`.
@@ -617,5 +618,19 @@ mod tests {
         for role in BoneRole::ALL {
             assert_eq!(end.bone(role), Quat::IDENTITY, "{role:?}");
         }
+    }
+
+    #[test]
+    // Where the remains go: a bald squashes the body flat, so its hips lie
+    // on the ground, not where a standing body's would be.
+    fn the_hips_follow_the_body_s_squash() {
+        let flat = DeathMotion::Bald.final_pose();
+        assert!(
+            close(flat.hips().y, 0.04 * HIP_HEIGHT, 1e-4),
+            "{}",
+            flat.hips().y
+        );
+        let drawn = DeathMotion::Shimmer.final_pose();
+        assert!(drawn.hips().y < HIP_HEIGHT, "{}", drawn.hips().y);
     }
 }

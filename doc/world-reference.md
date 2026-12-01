@@ -1912,7 +1912,9 @@ the stalker stands still.
     He carries `Mortal(Who::Arthur)`, a `Collider` of the townsfolk's body
     (`TOWNSFOLK_BODY`), `Brushes` (he tears cobwebs as Kirill does) and a tooltip
     (`Place::Arthur`, which names X and Z). `keep_arthur` keeps him in the world from the
-    end of Chapter 1 until the sacrifice (the leg Waiting to Rim) and puts him back at the
+    end of Chapter 1 until the sacrifice (the leg Waiting to Rim; on the Rim a missing
+    Arthur is the grinder's, so only a reload brings him back, and a sacrifice skipped
+    in its first second cues no second one) and puts him back at the
     door on every `SaveRestored`, so he does not loiter at the Borscht through Chapter 1's
     evening scenes. He does no pathfinding and no climbing of his own: he stands on the
     rendered mesh or the top of whatever solid Red climbed (`support_height`).
@@ -2205,7 +2207,8 @@ the stalker stands still.
   may start to drain (`DeathMotion::beat`): bald 0.15 s, grinder 2.4, ghost 1.8,
   lightning 0.6, heat 1.6, shimmer 1.0, jelly 2.0, slump 0.5. At the beat
   `report_deaths` writes one `DeathOutcome { who, cause, at, anomaly_index,
-  position, yaw, pose }` (`position` is where the hips come to rest, `pose` the
+  position, yaw, pose }` (`position` is where the hips come to rest, lowered with the
+  body's squash, so a bald's remains lie flat, `pose` the
   `DeathMotion`), the remains' handoff; `recover_the_dead` clears `Dying` and
   `Maimed` on a `Respawn` (a load sends one too), dropping an outcome still held:
   the splash outlasts every beat, so only a death the respawn undoes is.

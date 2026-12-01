@@ -186,8 +186,9 @@ fn waiting_spot() -> Vec2 {
     borscht_door() + (junction - middle).normalize_or(Vec2::Y) * BESIDE_DOOR
 }
 
-/// Keeps Arthur in the world from the end of Chapter 1 until the Rim, and
-/// back at the door after a load in place or a respawn.
+/// Keeps Arthur in the world from the end of Chapter 1 until the Rim (where
+/// the grinder takes him), and back at the door after a load in place or a
+/// respawn.
 pub(super) fn keep_arthur(
     mut commands: Commands,
     server: Res<AssetServer>,
@@ -208,7 +209,11 @@ pub(super) fn keep_arthur(
     let Ok(root) = roots.single() else {
         return;
     };
-    if wanted && (arthurs.is_empty() || reload) {
+    // On the Rim a missing Arthur is the grinder's: bring him back only on
+    // a reload, or a sacrifice skipped in its first second would cue
+    // another.
+    let missing = arthurs.is_empty() && walk.leg != Leg::Rim;
+    if wanted && (missing || reload) {
         let at = waiting_spot();
         commands
             .spawn((
@@ -582,6 +587,23 @@ mod tests {
         app.update();
         assert_eq!(app.world().resource::<Walk>().leg, Leg::Waiting);
         assert_home(&mut app);
+    }
+
+    #[test]
+    // A sacrifice skipped in the rim's first second leaves the leg on the
+    // Rim a moment longer; the grinder has taken him, so he must not be
+    // brought back to the door (and run for the grinder a second time).
+    fn the_rim_never_brings_arthur_back_once_the_grinder_has_him() {
+        let mut app = walk_far_out(Leg::Rim);
+        let mut arthurs = app.world_mut().query_filtered::<Entity, With<Arthur>>();
+        let taken: Vec<Entity> = arthurs.iter(app.world()).collect();
+        for arthur in taken {
+            app.world_mut().despawn(arthur);
+        }
+        app.update();
+        app.update();
+        let mut arthurs = app.world_mut().query::<&Arthur>();
+        assert_eq!(arthurs.iter(app.world()).count(), 0);
     }
 
     #[test]
