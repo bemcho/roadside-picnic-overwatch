@@ -1716,9 +1716,10 @@ the stalker stands still.
     door on every `SaveRestored`, so he does not loiter at the Borscht through Chapter 1's
     evening scenes. He does no pathfinding and no climbing of his own: he stands on the
     rendered mesh or the top of whatever solid Red climbed (`support_height`).
-  - *Trail* (`trail.rs`): while `Walk::under_way` (the briefing to the Sphere) Red's ground
-    position and gait are recorded every `STEP` 0.5 m into a queue (`Trail`), forgotten as
-    the walk ends. Arthur walks it in order, keeping `FOLLOW_GAP` 10 m of it between himself
+  - *Trail* (`trail.rs`): while `Walk::followed` (the briefing to the rim, while Arthur
+    walks behind Red) Red's ground position and gait are recorded every `STEP` 0.5 m into
+    a queue (`Trail`), forgotten after: down to the Sphere nobody is left to spend it
+    (test `the_trail_is_kept_only_while_arthur_follows`). Arthur walks it in order, keeping `FOLLOW_GAP` 10 m of it between himself
     and Red (the distance to its first point plus its length) and stopping where he has
     caught up; the points he passes are spent. He takes each point's gait (`follow_gait`:
     crawling or prone is a crawl, running a run, walking, jumping and climbing a walk), at

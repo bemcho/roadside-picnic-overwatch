@@ -2509,7 +2509,7 @@ boolean resource. It begins in `enter_leg(Staging)` and ends in
 `Running`): `end_on_restore` first, so a load or a respawn clears `UnderWay`
 and cuts the trail before the walk reads anything (a load puts Red at the door,
 so the walk re-enters `Staging` within a frame and `record_trail`, which cuts
-only off the walk, would otherwise keep the fatal try's points for the new
+only while Arthur is not following, would otherwise keep the fatal try's points for the new
 Arthur to walk to; a respawn with no save to load also sets `Walk::starting()`); `advance_walk` (the pure `next_leg` over `WalkFacts`: Red's
 position, Arthur's if he is there, whether Chapter 1 is done, whether the leg's
 scene is over); `enter_leg` (once per leg, keyed by `Walk::entered`, so a
@@ -2538,7 +2538,9 @@ one; Chapter 1's `hold_clock` stands aside while `UnderWay`, since it released
 the clock every frame and undid each leg's hold.
 
 **Arthur follows a recorded trail, not a path.** `record_trail` appends Red's xz
-and gait every `STEP` 0.5 m while `Walk::under_way` (and clears it otherwise).
+and gait every `STEP` 0.5 m while `Walk::followed` (Staging to Rim, while Arthur
+walks behind Red) and clears it otherwise, so the Sphere leg, with Arthur gone,
+grows no trail nobody spends.
 `Trail::take_step` moves Arthur along the queue by at most `pace(gait) * dt` and
 only while `distance to the first point + length` exceeds `FOLLOW_GAP` 10 m,
 spending the points he passes; the gait is the one Red had at that point

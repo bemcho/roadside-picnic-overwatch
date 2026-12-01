@@ -259,13 +259,14 @@ pub(super) fn order_arthur(
     }
 }
 
-/// Records Red's trail while the walk is under way, and forgets it after.
+/// Records Red's trail while Arthur follows it, and forgets it after: down
+/// to the Sphere nobody is left to spend it.
 pub(super) fn record_trail(
     walk: Res<Walk>,
     mut trail: ResMut<Trail>,
     stalkers: Query<(&Transform, &Locomotion), With<Player>>,
 ) {
-    if !walk.under_way() {
+    if !walk.followed() {
         if !trail.is_empty() {
             trail.cut();
         }
@@ -465,6 +466,34 @@ mod tests {
         assert!((behind - 10.0).abs() < 0.6, "{behind} m behind");
         let below = terrain.mesh_height_at(pose.translation.xz()) - pose.translation.y;
         assert!(below.abs() < 0.05, "on the ground, not {below} m off it");
+    }
+
+    #[test]
+    // Arthur follows from the briefing to the rim; on the Sphere leg he is
+    // gone, so the trail is forgotten instead of growing with nobody to spend it.
+    fn the_trail_is_kept_only_while_arthur_follows() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Trail>()
+            .insert_resource(Walk {
+                leg: Leg::Rim,
+                ..default()
+            })
+            .add_systems(Update, record_trail);
+        let red = app
+            .world_mut()
+            .spawn((Player::default(), Transform::default()))
+            .id();
+        let step_to = |app: &mut App, x: f32| {
+            let mut entity = app.world_mut().entity_mut(red);
+            *entity.get_mut::<Transform>().expect("Red") = Transform::from_xyz(x, 0.0, 0.0);
+            app.update();
+            app.world().resource::<Trail>().len()
+        };
+        assert_eq!(step_to(&mut app, 0.0), 1, "recorded on the rim");
+        app.world_mut().resource_mut::<Walk>().leg = Leg::Sphere;
+        assert_eq!(step_to(&mut app, 2.0), 0, "cut on the Sphere leg");
+        assert_eq!(step_to(&mut app, 4.0), 0, "and not recorded again");
     }
 
     /// A walk under way on `leg`, Arthur and Red's trail far out in the Zone,
