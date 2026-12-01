@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
 """Derive the Zone's models from scans that already exist (spec 07: reuse before building).
 
-    python3 tools/derive_zone_models.py warehouse
+    python3 tools/derive_zone_models.py warehouse rolling-stock
 
 `warehouse` restores the abandoned shed the game once loaded (its collider,
 src/world/pillars/warehouse.rs, was generated from this very file): the assets
 workspace's grounded medium model, tangents baked, and a far tier collapsed
 to 6,000 triangles by tools/build_far_lod.py.
+
+`rolling-stock` cuts the boxcar, the rusted tanker, the small tank wagon and the
+twisted bogie wreck out of the UHD train scan (tools/cut_scan_piece.py, each
+scaled to its real width in meters), slims each to the rolling-stock budget
+(tools/slim_dense_model.py: at most 12,000 triangles, the 8K map down to
+2048 px) and collapses a 1,500-triangle far tier. The four share one map, so
+they install with one external KTX2 beside them.
 
 Sources come from the assets workspace (~/Projects/agentic/archive/RoadSide-Picnic,
 or $ROADSIDE_WORKSPACE). The uncompressed tiers land in the workspace's
@@ -155,7 +162,53 @@ def warehouse():
     install("warehouse")
 
 
-STEPS = {"warehouse": warehouse}
+# Pieces of the UHD train scan: a box around each (glTF axes, from glb-components `list`)
+# and its width in meters.
+TRAIN_PIECES = {
+    "boxcar": ("-0.23,-0.2,-0.215,0.0,0.2,0.31", 3.0),
+    "tanker": ("-0.18,-0.2,-0.50,-0.02,0.2,-0.24", 2.9),
+    "tank_wagon": ("-0.17,-0.2,0.32,-0.05,0.2,0.50", 2.8),
+    "bogie_wreck": ("0.07,-0.2,-0.45,0.23,0.2,-0.14", 2.9),
+}
+ROLLING_STOCK_TRIANGLES = 12000
+
+
+def rolling_stock():
+    scan = WORKSPACE / "models/vehicles/uhd/vehicle-train.glb"
+    for name, (box, width) in TRAIN_PIECES.items():
+        piece = WORKSPACE / "models/zone/uhd" / f"{name}.glb"
+        near = WORKSPACE / "models/zone/medium" / f"{name}.glb"
+        far = WORKSPACE / "models/zone/low" / f"{name}.glb"
+        for path in (piece, near, far):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        run([blender(), "-b", "--factory-startup", "--python-exit-code", "1",
+             "-P", TOOLS / "cut_scan_piece.py", "--", scan, piece, f"--box={box}", "--width", width])
+        ratio = min(1.0, ROLLING_STOCK_TRIANGLES / triangles(piece))
+        run(["python3", TOOLS / "slim_dense_model.py", piece, near,
+             "--ratio", f"{0.97 * ratio:.5f}", "--error", "0.02", "--max-texture", "2048"])
+        name_images(near, "rolling_stock")
+        far_lod(near, far, 1500)
+    install(*TRAIN_PIECES, shared_texture=True)
+
+
+def name_images(path, name):
+    """Names a GLB's one image, which names the shared KTX2 file it is written to."""
+    glb = Glb(path)
+    (image,) = glb.json["images"]
+    image["name"] = name
+    glb.save()
+
+
+def triangles(path):
+    glb = Glb(path)
+    return sum(
+        glb.json["accessors"][primitive["indices"]]["count"] // 3
+        for mesh in glb.json["meshes"]
+        for primitive in mesh["primitives"]
+    )
+
+
+STEPS = {"warehouse": warehouse, "rolling-stock": rolling_stock}
 
 
 def main():

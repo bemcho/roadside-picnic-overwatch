@@ -224,9 +224,12 @@ impl ZoneProp {
             Self::Helicopter => existing(MILITARY_HELICOPTER, 18.0, 0.0, Bend),
             Self::Discdrone => existing(DISCDRONE, 2.6, 0.0, Reuse),
             Self::Clawdrone => existing(CLAWDRONE, 2.0, 0.0, Reuse),
-            Self::Boxcar | Self::Tanker | Self::TankWagon | Self::Flatbed | Self::BogieWreck => {
-                CAR_STAND_IN
-            }
+            // Cut from the train scan and scaled to meters by their width.
+            Self::Boxcar => tiered(ZONE_BOXCAR, 1.0, Derived),
+            Self::Tanker => tiered(ZONE_TANKER, 1.0, Derived),
+            Self::TankWagon => tiered(ZONE_TANK_WAGON, 1.0, Derived),
+            Self::BogieWreck => tiered(ZONE_BOGIE_WRECK, 1.0, Derived),
+            Self::Flatbed => CAR_STAND_IN,
             // At the scale its generated collider (`world/pillars/warehouse.rs`)
             // was measured in: model units, the shed about 30 m across.
             Self::Warehouse => tiered(ZONE_WAREHOUSE, 30.0, Derived),
@@ -270,11 +273,7 @@ impl ZoneProp {
             Self::BirdCarcass => Some(ZONE_BIRD_CARCASS),
             Self::FlattenedBird => Some(ZONE_FLATTENED_BIRD),
             Self::StationWagon => Some(ZONE_STATION_WAGON),
-            Self::Boxcar => Some(ZONE_BOXCAR),
-            Self::Tanker => Some(ZONE_TANKER),
-            Self::TankWagon => Some(ZONE_TANK_WAGON),
             Self::Flatbed => Some(ZONE_FLATBED),
-            Self::BogieWreck => Some(ZONE_BOGIE_WRECK),
             Self::HydraulicLift => Some(ZONE_HYDRAULIC_LIFT),
             Self::TableClutter => Some(ZONE_TABLE_CLUTTER),
             Self::Pylon => Some(ZONE_PYLON),
@@ -389,6 +388,7 @@ mod tests {
     use bevy::math::Vec3;
 
     use super::*;
+    use crate::assets::ZONE_DECALS;
 
     /// What a GLB holds, read from its JSON and image headers.
     struct Glb {
@@ -629,6 +629,42 @@ mod tests {
             high.y > glb.max.y - STEP,
             "the tallest pillar reaches the roof"
         );
+    }
+
+    /// The cars cut from the train scan stand in meters: as wide as a
+    /// Soviet loading gauge allows and as tall as a car on its bogies.
+    #[test]
+    fn rolling_stock_is_cut_to_the_loading_gauge() {
+        for prop in [
+            ZoneProp::Boxcar,
+            ZoneProp::Tanker,
+            ZoneProp::TankWagon,
+            ZoneProp::BogieWreck,
+        ] {
+            let model = prop.model();
+            let glb = read(model.near);
+            let size = (glb.max - glb.min) * model.scale;
+            assert!(
+                (2.7..=3.4).contains(&size.x),
+                "{prop:?} is {} m wide",
+                size.x
+            );
+            assert!(
+                (2.0..=5.3).contains(&size.y),
+                "{prop:?} is {} m tall",
+                size.y
+            );
+        }
+    }
+
+    #[test]
+    fn the_decal_atlas_is_a_compressed_square_of_the_grid() {
+        let bytes = std::fs::read(Path::new("assets").join(ZONE_DECALS)).expect("the atlas");
+        assert_eq!(&bytes[1..7], b"KTX 20", "KTX2");
+        let width = u32::from_le_bytes(bytes[20..24].try_into().expect("4 bytes"));
+        let height = u32::from_le_bytes(bytes[24..28].try_into().expect("4 bytes"));
+        assert_eq!((width, height), (2048, 2048));
+        assert_eq!(width % DECAL_GRID, 0, "whole cells");
     }
 
     #[test]

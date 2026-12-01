@@ -1583,7 +1583,7 @@ the stalker stands still.
   and 1.9 m up (`tear_threads`; 4 of 5 for one standing 1 m out, none at the
   empty); torn ones hide until a `Respawn` (`mend_cobwebs`).
 - **Zone models** (`src/assets/zone.rs`, paths in `src/assets/mod.rs`,
-  `tools/derive_zone_models.py`): the catalogue of every
+  `tools/{derive_zone_models,cut_scan_piece,paint_zone_decals}.py`): the catalogue of every
   model the anomaly remains, the vehicle wrecks and the ambient dressing
   spawn (spec 07, `doc/Research-Ambient.txt`). `ZoneProp::model()` gives the
   model to spawn now as `ZoneModel { near, far, scale, yaw, origin }`
@@ -1609,17 +1609,36 @@ the stalker stands still.
     `src/world/pillars/warehouse.rs` was generated from this file and fits
     it (test `the_warehouse_collider_fits_its_restored_model`); at 30 m per
     unit it is about 29 m square and 11 m tall.
+  - Rolling stock: `python3 tools/derive_zone_models.py rolling-stock` cuts
+    four pieces out of the UHD train scan (`vehicle-train.glb`, 1.9 M
+    triangles; `tools/cut_scan_piece.py` keeps the faces inside a box and
+    scales the piece to its width in meters), slims each to under 12,000
+    triangles with its 8K map at 2048 px (`tools/slim_dense_model.py`) and
+    collapses a 1,500-triangle far tier. In meters (scale 1): boxcar
+    3.0 x 3.2 x 7.2 m (across, up, along), rusted tanker 2.9 x 4.8 x 4.9 m,
+    small tank wagon 2.8 x 4.4 x 4.1 m, twisted bogie wreck
+    2.9 x 2.3 x 5.8 m. The four share one map,
+    `models/zone/medium/textures/rolling_stock.ktx2` (BC7, 4.6 MB file,
+    ~5.6 MB on the GPU, loaded once); the four tiers' geometry is ~2 MB.
+    The scan's wheelsets are not measured gauge-true: they sit under the
+    1.435 m track of `railway.rs` by eye, not to the centimeter.
+  - Decal atlas `textures/zone/decals.ktx2` (`ZONE_DECALS`): 2048 px, a 4 x 4
+    grid of 512 px cells (`ZoneDecal::uv`, v down), 11 used, each shape on a
+    transparent ground; painted by `python3 tools/paint_zone_decals.py
+    assets/textures/zone/decals.ktx2 --png <workspace>/textures/zone/decals.png`
+    (Pillow and NumPy, seeded; ctt BC7 sRGB, 0.8 MB). Transparent texels
+    carry the mean ink so mips do not darken the edges.
   - The mapping, by spec 07's rows (status of this branch):
 
     | Item | Model |
     |---|---|
-    | Pressed silhouette, star stain, fern scorch, ash outline, bitumen smear, iridescent puddle, stump cavity, painted symbols | decal cells (`ZoneDecal`) of `ZONE_DECALS`, on flat meshes built in Rust (pending) |
+    | Pressed silhouette, star stain, fern scorch, ash outline, bitumen smear, iridescent puddle, stump cavity, painted symbols | decal cells (`ZoneDecal`) of `ZONE_DECALS` (made), on flat meshes the remains stream builds in Rust |
     | Black candle figure, boots (one, pair, softened), gas mask (whole, cracked), torn rubber suit, ceramic container, lead canister, ampoules, burst bottles, papers and boards | `ZoneProp` of the same name (pending: canister stand-in) |
     | Human skeleton (lying, partial), dog skeleton, bird carcass, flattened bird | `HumanSkeleton`, `PartialSkeleton`, `DogSkeleton`, `BirdCarcass`, `FlattenedBird` (pending) |
     | Crushed or rolled sedan, pressed helicopter, twisted quarry truck, wrecked crawler, galosh | `Sedan`, `Helicopter`, `QuarryTruck`, `Crawler`, `Galosh`: the runtime models at their yard scales, bent once by design 4 |
     | Station wagon | `StationWagon`: awaits Tripo; the sedan stands in |
     | Wrecked Institute drones | `Discdrone`, `Clawdrone` (the machines, reused) |
-    | Boxcar, tanker, tank wagon, bogie wreck, flatbed | `Boxcar`, `Tanker`, `TankWagon`, `BogieWreck`, `Flatbed` (pending: the train stands in); rails twisted by grinders bend `railway.rs`'s rail pieces |
+    | Boxcar, tanker, tank wagon, bogie wreck, flatbed | `Boxcar`, `Tanker`, `TankWagon`, `BogieWreck` (made, cut from the train scan), `Flatbed` (pending: the train stands in); rails twisted by grinders bend `railway.rs`'s rail pieces |
     | Warehouse, hydraulic lift, belongings on tables | `Warehouse` (made), `HydraulicLift`, `TableClutter` (pending) |
     | Lattice pylon standing and toppled; cables | `Pylon`, `ToppledPylon` (pending); cables are catenaries built in Rust |
     | Watchtower and its searchlight; acoustic and motion poles | `Watchtower`, `Searchlight` (a separate head to sweep), `AcousticPole`, `MotionPole` (pending) |

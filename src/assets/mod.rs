@@ -302,6 +302,12 @@ macro_rules! planned {
 
 // The warehouse, restored from its source (tools/derive_zone_models.py).
 pub const ZONE_WAREHOUSE: ZoneFiles = zone_files!("warehouse");
+// Rolling stock cut from the train scan (tools/derive_zone_models.py), in
+// meters; the four share one map, `models/zone/medium/textures/rolling_stock.ktx2`.
+pub const ZONE_BOXCAR: ZoneFiles = zone_files!("boxcar");
+pub const ZONE_TANKER: ZoneFiles = zone_files!("tanker");
+pub const ZONE_TANK_WAGON: ZoneFiles = zone_files!("tank_wagon");
+pub const ZONE_BOGIE_WRECK: ZoneFiles = zone_files!("bogie_wreck");
 
 planned! {
     // Anomaly remains and dropped gear (Blender: tools/build_zone_props.py).
@@ -322,12 +328,7 @@ planned! {
     ZONE_DOG_SKELETON = "dog_skeleton";
     ZONE_BIRD_CARCASS = "bird_carcass";
     ZONE_FLATTENED_BIRD = "flattened_bird";
-    // Rolling stock: cut from the train scan (tools/derive_zone_models.py),
-    // and a Blender flatbed.
-    ZONE_BOXCAR = "boxcar";
-    ZONE_TANKER = "tanker";
-    ZONE_TANK_WAGON = "tank_wagon";
-    ZONE_BOGIE_WRECK = "bogie_wreck";
+    // The Blender flatbed.
     ZONE_FLATBED = "flatbed";
     // Infrastructure and interiors (Blender).
     ZONE_HYDRAULIC_LIFT = "hydraulic_lift";
@@ -343,7 +344,10 @@ planned! {
 }
 /// The Zone's flat decals, one 4 x 4 atlas painted by
 /// tools/paint_zone_decals.py; its cells are `zone::ZoneDecal`.
-#[expect(dead_code, reason = "the atlas lands in the next change")]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the remains and placement streams consume it")
+)]
 pub const ZONE_DECALS: &str = "textures/zone/decals.ktx2";
 
 /// Root folder for textures and materials.
