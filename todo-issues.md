@@ -24,23 +24,6 @@ one in the same commit (carry over any note it has that the new item lacks).
 - **Where:** `src/world/sites.rs`, the site scans under `assets/models/*/uhd/` and their `low/`
   stand-ins.
 
-## Harmont buildings float in the air
-
-- **What:** "Harmont buildings are in the air": some New Harmont buildings stand above the
-  ground instead of on it.
-- **Where:** `src/world/town.rs` (New Harmont); ground them through `Terrain` (`height_at`), never
-  hardcoded heights.
-- **How to check:** a walk.sh run in Harmont (+X of the Perimeter, x > 700), looking at the
-  building bases.
-
-## Add the Institute vehicle
-
-- **What:** "add Institute vehicle", from the Tripo studio model
-  https://studio.tripo3d.ai/3d-model/military-armored-vehicle-with-tracked-wheels-heavy-armor-rooftop-car-64efb0f3-6039-48fa-a8c7-44b7e3201c5f
-- **Note:** the game already has the Institute carrier
-  (`INSTITUTE_CARRIER`, `models/vehicles/medium/institute_carrier.glb`,
-  `player/vehicle/carrier.rs`); check whether it is this model before adding another.
-
 ## Intro and story scenes
 
 - **What:** "Intro scene Earth globe showing zones"; "Scene 1 trip 1"; "Scene 2 need second for
