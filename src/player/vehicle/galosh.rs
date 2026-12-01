@@ -52,7 +52,7 @@ const HULL: &[Pillar] = &[
 
 /// Its hull lying overturned, its root up where its keel lies: the pillars
 /// reach down from the root to below the ground.
-pub(crate) const OVERTURNED: &[Pillar] = &[
+const OVERTURNED: &[Pillar] = &[
     overturned_pillar(-2.4),
     overturned_pillar(-0.8),
     overturned_pillar(0.8),
@@ -77,6 +77,7 @@ pub(super) fn model(server: &AssetServer) -> super::HullModel {
         scale: 1.0,
         model: model_pose(),
         collider: Collider(HULL),
+        overturned: Collider(OVERTURNED),
     }
 }
 

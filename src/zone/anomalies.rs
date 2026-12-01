@@ -11,6 +11,7 @@ use bevy::prelude::*;
 use super::field::{footprint_edge, footprint_offset};
 use super::hulls::{HullKind, hull_of, occupant_effect};
 use super::tells::Drift;
+use super::wreckage::Stranded;
 use super::{ZoneRoot, chapter_four, crater_seal, garage, markers, scatter};
 use crate::player::vehicle::{Carrier, Vehicle};
 use crate::player::{
@@ -696,19 +697,22 @@ impl Body {
     }
 }
 
-/// The vehicles the stalker can ride, as the anomalies see them.
+/// The vehicles the stalker can ride, as the anomalies see them, and
+/// whether a wreck holds its crew aboard (`Stranded`).
 type Rides<'w, 's> = Query<
     'w,
     's,
     (
         &'static GlobalTransform,
         AnyOf<(&'static Vehicle, &'static Galosh, &'static Carrier)>,
+        Has<Stranded>,
     ),
 >;
 
 /// Every body the anomalies act on: the stalker, on foot or at their seat in
 /// whatever they ride (judged there behind its hull's protection, moving as
-/// it moves), and the companions on foot.
+/// it moves; aboard a wreck that stranded them, as someone standing where
+/// it stands), and the companions on foot.
 fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Body> {
     let stalker =
         stalkers
@@ -717,7 +721,8 @@ fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Bo
             .and_then(|(entity, pose, locomotion, driving, touched)| {
                 let (at, moving, ride) = match driving.map(|driving| rides.get(driving.0)) {
                     None => (pose.translation, locomotion.gait.is_moving(), None),
-                    Some(Ok((pose, parts))) => {
+                    Some(Ok((pose, _, true))) => (pose.translation(), false, None),
+                    Some(Ok((pose, parts, false))) => {
                         let (hull, moving) = hull_of(parts)?;
                         let seat = pose.translation() + Vec3::Y * hull.seat_height();
                         (seat, moving, Some(hull))

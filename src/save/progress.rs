@@ -9,9 +9,7 @@ use bevy::prelude::*;
 use crate::world::Explored;
 use crate::zone::collect::{Claimed, Hoard};
 use crate::zone::remains::{RemainsKind, RemainsRecord, Victim};
-use crate::zone::{
-    Condition, Fleet, HullKind, RemainsLog, WreckLog, WreckRecord, kind_from_word, kind_word,
-};
+use crate::zone::{Fleet, HullKind, RemainsLog, WreckLog, WreckRecord, kind_from_word, kind_word};
 
 const HEADER: &str = "roadside-picnic progress 2";
 /// Saves before the slots: no time saved, and `chapter1 done` was the only
@@ -24,8 +22,8 @@ const REMAINS: &str = "remains";
 const CLAIMED: &str = "claimed";
 /// The key of a vehicle wreck's line, one per wreck, written after the remains.
 const WRECK: &str = "wreck";
-/// The key of a damaged vehicle's line, one per hull not intact, written
-/// after the wrecks.
+/// The key of a wrecked vehicle's line, one per hull the anomalies have
+/// wrecked, written after the wrecks.
 const DAMAGE: &str = "damage";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,8 +57,8 @@ pub(crate) struct Progress {
     pub claimed: Claimed,
     /// The vehicle wrecks the Zone keeps (`wreck` lines).
     pub wrecks: WreckLog,
-    /// The stalker's vehicles' damage (`damage` lines, one per hull not
-    /// intact): the car's describes `car`, or its wrecked placeholder.
+    /// Which of the stalker's vehicles are wrecked (`damage` lines, one per
+    /// wrecked hull): the car's describes `car`, or its wrecked placeholder.
     pub fleet: Fleet,
 }
 
@@ -361,66 +359,33 @@ fn wreck_record(line: &str) -> Option<WreckRecord> {
     })
 }
 
-/// `damage <hull> <wrecked|running> <stall> <tyres> <scorch> <seed>`, one
-/// per hull not intact; no scorch is a scorch of 0.
+/// `damage <hull> wrecked`, one per wrecked hull.
 fn damage_lines(fleet: &Fleet) -> String {
     [HullKind::Car, HullKind::Carrier, HullKind::Galosh]
         .into_iter()
-        .filter(|&hull| !fleet.of(hull).intact())
-        .map(|hull| {
-            let condition = fleet.of(hull);
-            let state = if condition.wrecked {
-                "wrecked"
-            } else {
-                "running"
-            };
-            let (scorch, seed) = condition.scorch.unwrap_or_default();
-            format!(
-                "{DAMAGE} {} {state} {} {} {scorch} {seed}\n",
-                hull.word(),
-                condition.stall,
-                u8::from(condition.tyres)
-            )
-        })
+        .filter(|&hull| fleet.of(hull).wrecked)
+        .map(|hull| format!("{DAMAGE} {} wrecked\n", hull.word()))
         .collect()
 }
 
-/// The fleet's damage the lines hold; a line that doesn't read is dropped.
+/// The wrecked hulls the lines hold; a line that doesn't read is dropped.
 fn read_damage(lines: &[&str]) -> Fleet {
     let mut fleet = Fleet::default();
     for line in lines {
         match damage(line) {
-            Some((hull, condition)) => *fleet.of_mut(hull) = condition,
+            Some(hull) => fleet.of_mut(hull).wrecked = true,
             None => warn!("Dropped a damaged line from a save: {line}"),
         }
     }
     fleet
 }
 
-fn damage(line: &str) -> Option<(HullKind, Condition)> {
+fn damage(line: &str) -> Option<HullKind> {
     let words: Vec<&str> = line.split_whitespace().skip(1).collect();
-    let [hull, state, stall, tyres, scorch, seed] = words.as_slice() else {
+    let [hull, "wrecked"] = words.as_slice() else {
         return None;
     };
-    let wrecked = match *state {
-        "wrecked" => true,
-        "running" => false,
-        _ => return None,
-    };
-    let tyres = match *tyres {
-        "1" => true,
-        "0" => false,
-        _ => return None,
-    };
-    let [stall, scorch] = numbers(&format!("{stall} {scorch}"))?;
-    let seed = seed.parse().ok()?;
-    let condition = Condition {
-        wrecked,
-        stall: (stall >= 0.0).then_some(stall)?,
-        tyres,
-        scorch: (scorch > 0.0).then_some((scorch, seed)),
-    };
-    Some((HullKind::from_word(hull)?, condition))
+    HullKind::from_word(hull)
 }
 
 /// `N` finite numbers separated by spaces.
@@ -476,20 +441,14 @@ fn sample_wrecks() -> WreckLog {
 }
 
 #[cfg(test)]
-/// The car running stalled on burst tyres, scorched; the galosh wrecked.
+/// The car and the galosh wrecked, the carrier whole.
 fn sample_fleet() -> Fleet {
+    use crate::zone::Condition;
+    let wrecked = Condition { wrecked: true };
     Fleet {
-        car: Condition {
-            stall: 4.5,
-            tyres: true,
-            scorch: Some((0.75, 77)),
-            ..default()
-        },
+        car: wrecked,
         carrier: Condition::default(),
-        galosh: Condition {
-            wrecked: true,
-            ..default()
-        },
+        galosh: wrecked,
     }
 }
 
@@ -698,7 +657,7 @@ mod tests {
         let text = saved.to_text();
         assert!(
             text.contains(
-                "-0.25 0.5 2 1\nclaimed artifact 2 17\nwreck 2 car bald 7 12345 -80.5 40.25 0.75 -81 42\nwreck 5 galosh ghost 30 9 -80.5 40.25 0.75 -81 42\ndamage car running 4.5 1 0.75 77\ndamage galosh wrecked 0 0 0 0\nchapter1 done\n"
+                "-0.25 0.5 2 1\nclaimed artifact 2 17\nwreck 2 car bald 7 12345 -80.5 40.25 0.75 -81 42\nwreck 5 galosh ghost 30 9 -80.5 40.25 0.75 -81 42\ndamage car wrecked\ndamage galosh wrecked\nchapter1 done\n"
             ),
             "{text}"
         );
@@ -725,21 +684,17 @@ mod tests {
         }
         for bad in [
             "damage",
-            "damage car",
-            "damage patrol running 1 0 0 0",
-            "damage galosh sunk 1 0 0 0",
-            "damage galosh running x 0 0 0",
-            "damage galosh running 1 2 0 0",
-            "damage galosh running -1 0 0 0",
-            "damage galosh running 1 0 inf 0",
-            "damage galosh running 1 0 0 0 0",
+            "damage carrier",
+            "damage patrol wrecked",
+            "damage carrier sunk",
+            "damage carrier wrecked 0",
         ] {
             let text = good.replace("damage galosh ", &format!("{bad}\ndamage galosh "));
             assert_eq!(read(&text).fleet, progress().fleet, "{bad}");
         }
         // Out of place, good lines still count.
-        let moved = good.replace("damage galosh wrecked 0 0 0 0\n", "");
-        let moved = moved.replace("surveyed", "damage galosh wrecked 0 0 0 0\nsurveyed");
+        let moved = good.replace("damage galosh wrecked\n", "");
+        let moved = moved.replace("surveyed", "damage galosh wrecked\nsurveyed");
         assert_eq!(Progress::from_text(&moved), Some(progress()));
     }
 

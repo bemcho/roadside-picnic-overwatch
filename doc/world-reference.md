@@ -1516,7 +1516,11 @@ the stalker stands still.
   and subtle procedural wear.
   The vehicle uses mipmaps and anisotropic filtering to keep angled armor sharp.
   Regenerate `src/world/pillars/armored_vehicle.rs` with `tools/trim_tree_base.py`
-  after mesh changes.
+  after mesh changes. In the Zone the anomalies take it for good: a bald
+  crushes it and its crew, the jelly sinks it (out with E within 3 s), a
+  whirl throws it on its roof (`OVERTURNED_CAR` pillars), a bolt kills its
+  engine and tyres, heat under it standing bursts them (see **Vehicles
+  judged and wrecked**).
 - **Galosh** (`src/player/vehicle/galosh.rs`): the Institute's open hover
   platform (калоша) from Chapter 1, a Tripo model (`assets::GALOSH`, task
   `galosh-4f98cba4` in the workspace's `models/tripo-out/`, 4K textures,
@@ -1534,7 +1538,11 @@ the stalker stands still.
   click or key. Metal underfoot, unclimbable, `InstitutePass` for the
   Perimeter boom. Hull collision is four 1 m pillars along its keel. Tests:
   `the_course_recorder_flies_the_way_back_in_reverse`,
-  `it_turns_toward_its_target_before_flying_ahead`.
+  `it_turns_toward_its_target_before_flying_ahead`. In the Zone a bald,
+  or a grinder with its crew, wrecks it, and a whirl throws it over with
+  its crew; it hovers over the jelly and heat, and a bolt or the shimmer
+  takes its open-deck crew, not the hull (see **Vehicles judged and
+  wrecked**).
 - **Night lamps** (`src/player/lamps.rs`): once the daylight drops below 0.3
   (`WorldClock::daylight`, from about half an hour after sunset) the stalker
   wears a head lamp, a warm 2·10⁶ lm spot at brow height looking 3 m ahead
@@ -1544,7 +1552,8 @@ the stalker stands still.
   lit whenever it is driven (`sync_spotlight`). Test
   `lamps_shine_only_in_the_dark_and_the_bow_lamp_only_in_flight`.
 - **Anomalies** (`src/zone/{anomalies,field,tells}.rs`): the novel's ten kinds
-  (`AnomalyKind`), in a fixed table (`placements`): nine on open ground in the
+  (`AnomalyKind`; what each does to a vehicle and its crew: **Vehicles
+  judged and wrecked**), in a fixed table (`placements`): nine on open ground in the
   Zone, the Garage's witch's jelly pit, silver cobweb and shadow, and a
   mosquito bald 45% of the way from the 27th marker to the Garage, then Chapter 4's 27
   hazards and the crater seal's bald, then the scatter's 46 (indices 41-86, below),
@@ -1693,44 +1702,74 @@ the stalker stands still.
   plan `2026-12-01-zone-vehicle-wrecks`, tasks 2-3). The stalker's car, the
   galosh and the carrier he has taken are judged as hulls, apart from whoever
   rides them (`hull_effect`, `occupant_effect`, pure, every kind against every
-  hull in a table test). Hull: a bald wrecks any hull, empty or not; a grinder
-  wrecks one only with a living crew and not while spent; the jelly wrecks a
-  ground hull (not the galosh); an active ghost shoves the car 3-6 m
-  (`Vehicle::shove`, a slide its tyres' 0.66 g grip stops), breaks the
-  carrier's glass (no effect yet) and turns the galosh over; a striking bolt on
-  a closed hull (car, carrier) stalls its engine 10 s, bursts its tyres (40%
-  speed) and scorches its paint 0.7-1.0; a heat patch under a ground hull
-  bursts its tyres and scorches 0.4-0.8; the rest leave hulls alone.
+  hull in a table test). Whatever an anomaly does to a hull at all, it does
+  for good: every taken hull is a saved wreck. Hull (car, carrier, galosh):
+  a bald wrecks any hull, standing or under way, crewed or empty (nothing
+  survives a thousand g); a grinder wrecks one only with a living crew and
+  not while spent; the jelly sinks a ground hull (the galosh hovers over
+  it); an active ghost throws the car and the galosh over (`Flip`, a wreck
+  on its roof) and disables the carrier where it stands; a striking bolt
+  kills a closed hull's engine and tyres (the open galosh is left alone);
+  a ground hull that stops on a heat patch has its tyres burst (driven
+  across, nothing); the shimmer, fluff, cobweb and shadow leave hulls alone.
+  The table:
+
+  | Kind | Car | Carrier | Galosh | Crew (car, carrier / galosh) |
+  |---|---|---|---|---|
+  | Bald | wreck | wreck | wreck | dies / dies |
+  | Grinder (crewed, not spent) | wreck | wreck | wreck | dies / dies |
+  | Jelly | sunk, crew aboard | sunk, crew aboard | none | drowns in 3 s unless out (E) / safe |
+  | Ghost (active) | flipped | wreck | flipped | safe, set down / dies |
+  | Lightning (striking) | wreck | wreck | none | safe (Faraday), set down / dies |
+  | Heat (stopped on it) | wreck, crew aboard | wreck, crew aboard | none | scorched unless out (E) / scorched |
+  | Shimmer | none | none | none | safe / dies if moving |
+  | Fluff, cobweb, shadow | none | none | none | safe / safe |
+
   Occupant, judged at the seat (car 1.0 m, carrier 1.6 m, galosh deck
-  1.25 m): a bald, grinder or jelly kills as on foot whatever the hull; heat
+  1.25 m): a bald or grinder kills as on foot whatever the hull; heat
   spares a moving vehicle's crew; the cobweb never reaches a rider; behind a
   closed hull (the car's Faraday cage) nothing else does; the open galosh's
   crew is judged as on foot, so the shimmer still takes a moving galosh's
   crew and spares a still one. A rider is never maimed or shoved: the
   jelly's soft leg and the ghost's roll are for people on foot, and a whirl
-  that meets a crewed galosh turns the hull over with its crew instead. A wrecked hull does not by itself kill. Each
+  that meets a crewed galosh turns the hull over with its crew instead. A
+  wrecked hull does not by itself kill, except that a wreck that strands its
+  crew (`strands_crew`: the jelly, heat) keeps them aboard (`Stranded` on the
+  placeholder, the stalker still `Driving` it) and `bodies` then judges them
+  as someone standing where the hull stands: the jelly's 3 s immersion
+  (`Maimed` meanwhile) or the heat's 2.5 s scorch kills them aboard
+  (`Cause::Anomaly`), unless E (`escape_wrecks`, which takes the key) sets
+  them down at a door spot, on foot in whatever the anomaly still does
+  there. The HUD's vehicle prompt warns them meanwhile ("The jelly has the
+  wheels. Get out! (E)"; heat: "The tyres have burst and the floor is
+  scalding. Get out! (E)"). A wreck goes nowhere with its crew aboard
+  (`drive_vehicle` and `steer_carrier` skip `Wrecked`). Each
   trigger is judged once (`judge_hulls`, `HullStruck`), and discharges the
   anomaly unless a crewed occupant's own death does; a wreck or flip marks the
   anomaly found. The UN patrol and Harmont traffic never enter the Zone and
-  are not judged. `Fleet` (resource) keeps each hull's `Condition`: wrecked,
-  stall seconds, burst tyres, scorch (amount, seed); a stall or burst tyres
-  scale the throttle (`hobbled`). Scorch is kept and saved but not yet painted
-  on a live vehicle.
+  are not judged. `Fleet` (resource) keeps whether each hull is wrecked
+  (`Condition`). Neither the judge nor the anomalies read the story: the
+  Garage's jelly (row 9) and the bald barring its way (row 12) take the car
+  at every stage of Chapter 1 (test
+  `the_garage_jelly_and_barring_bald_take_the_car_at_every_stage`).
   A wreck (`wreck_hulls`) logs a `WreckRecord` (hull, anomaly kind and row,
   seed, where it lay and faced, the anomaly's center) in `WreckLog` (16 kept,
-  oldest dropped) and sets the driver down: at the first door spot clear of
-  other solids and 1 m past the anomaly's radius, else thrown out the far side
-  just past that reach, on the ground. The vehicle becomes a hidden
+  oldest dropped) and, unless it strands them, sets the driver down: at the
+  first door spot clear of other solids and 1 m past the anomaly's radius,
+  else thrown out the far side just past that reach, on the ground. The vehicle becomes a hidden
   placeholder (`Wrecked`; its `Seat`, `Collider` and `Recoverable` stowed,
   `sync_fleet`), the one `Vehicle` stays. A separate wreck entity
   (`sync_wrecks`, under the `ZoneRoot`, one per record, the vehicle's own scene
-  and collider; an overturned galosh lies on its top, resting on its middle with the stern
-  fin sunk in the ground (`middle_top`), on `OVERTURNED` pillars)
+  and collider; an overturned car or galosh lies on its top, resting on its
+  middle (the galosh's stern fin sunk in the ground, `middle_top`), on its
+  model's overturned pillars, `HullModel::overturned`; the carrier is never
+  overturned)
   bends each mesh once to its final shape (`build_wrecks`, 20k vertices a
   frame, slice by slice), shared through `WreckShapes` by identical bends and never written
   into the source mesh. A fresh wreck falls from where the vehicle was and
   crumples by morph targets (`crumple_wrecks`: bald 0.6 s, grinder 1.5 s,
-  jelly 4 s, ghost flip 1 s): squash and sag move each vertex along a line,
+  jelly 4 s, ghost flip 1 s; a bolt's or heat's wreck and the carrier's
+  ghost wreck keep their shape; the scorch is not painted yet): squash and sag move each vertex along a line,
   so one target, the final shape, weighted by progress is the whole motion;
   the twist turns vertices on arcs, so it gets 6 to 8 keyframe targets
   blended pairwise, as many as Bevy's 2048² morph limit allows; a mesh too big
@@ -1741,7 +1780,7 @@ the stalker stands still.
   The chapter galosh comes back whole wherever the chapter berths it again
   (a death or a restore mid-chapter); a carrier stays wrecked until a load or
   a chapter replay. Saves: `wreck` lines (one per record) and `damage` lines
-  (one per hull not intact), read before the ordered fields like `remains`, a
+  (one per wrecked hull), read before the ordered fields like `remains`, a
   bad line dropped with a warning; a save without them reads and writes back
   byte for byte. Not yet: glass and shards, wheels torn off, the wreck's
   tooltip, scorch on a live hull, the patrol's next-day wrecks.
@@ -2807,8 +2846,7 @@ the stalker stands still.
   anomaly's word, `bald` ... `shimmer`; yaw to 0.1 mrad, so a hull facing
   down an axis saves `0`; cx, cz the anomaly's center; at most
   16, `zone/wreckage.rs`: `WreckLog`, `WreckRecord`), and then one line per
-  damaged hull, `damage <hull> <wrecked|running> <stall> <tyres 0|1> <scorch>
-  <seed>` (scorch 0: none; `Fleet`, `Condition`). They are read the same way
+  wrecked hull, `damage <hull> wrecked` (`Fleet`, `Condition`). They are read the same way
   (anywhere, a bad one dropped alone with a warning); none are written for no
   wrecks and an intact fleet, so older saves write back byte for byte. A
   replay keeps the wrecks but not the damage. A file the

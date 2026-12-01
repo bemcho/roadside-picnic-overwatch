@@ -29,7 +29,7 @@ use crate::world::{
     BASE, Body, Collider, Crusher, Describe, InstitutePass, Pedestrian, Pillar, Place,
     TERRAIN_HALF_SIZE, Terrain, Unclimbable, Underfoot, expedition_route,
 };
-use crate::zone::Fleet;
+use crate::zone::Wrecked;
 
 use super::super::Player;
 use super::super::camera::OrbitCamera;
@@ -41,7 +41,7 @@ use super::track_loop::{TrackLoop, link_pose};
 use super::traffic::{Traffic, keep_right, round_corners, settle_footprint};
 use super::{
     AUTOPILOT_MIN_SPEED, DRIVE_KEYS, DriveInput, Driving, LAMP_COLOR, Lamp, Seat, Solids, Vehicle,
-    autopilot, hobbled, hull_blocked, key_input, mount_spotlights, other_colliders,
+    autopilot, hull_blocked, key_input, mount_spotlights, other_colliders,
 };
 
 /// Meters per model unit: the carrier is 7 m long.
@@ -627,6 +627,8 @@ pub(super) fn model(server: &AssetServer) -> super::HullModel {
         scale: SCALE,
         model: Transform::IDENTITY,
         collider: Collider(COLLISION),
+        // A whirl never throws it over.
+        overturned: Collider(COLLISION),
     }
 }
 
@@ -941,11 +943,12 @@ type CarrierDriver<'w, 's> = Query<
 /// order, and carries them along.
 pub(crate) fn steer_carrier(
     time: Res<Time>,
-    (keys, fleet): (Res<ButtonInput<KeyCode>>, Option<Res<Fleet>>),
+    keys: Res<ButtonInput<KeyCode>>,
     terrain: Res<Terrain>,
     colliders: Solids,
     mut drivers: CarrierDriver,
-    mut carriers: Query<(Entity, &mut Carrier, &mut Transform)>,
+    // A wreck goes nowhere, even with its crew still aboard.
+    mut carriers: Query<(Entity, &mut Carrier, &mut Transform), Without<Wrecked>>,
     mut cameras: Query<&mut OrbitCamera>,
 ) {
     let Ok((driving, mut stalker, mut order)) = drivers.single_mut() else {
@@ -961,7 +964,6 @@ pub(crate) fn steer_carrier(
     }
     let autopilot = autopilot(&mut order, &pose, carrier.speed, BEND_SPEED);
     let input = autopilot.unwrap_or_else(|| key_input(&keys));
-    let input = hobbled(input, fleet.as_ref().map(|fleet| &fleet.carrier));
     let from = carrier.at();
     let footings = footings(from, &terrain, other_colliders(&colliders, entity, BODY));
     let fits = |at: Vec2, facing: Vec2| {

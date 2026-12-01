@@ -17,7 +17,7 @@ pub(super) use carrier::{
 };
 pub(super) use galosh::HOVER_ROUTING;
 pub(crate) use galosh::fly_galosh;
-pub(crate) use galosh::{DECK, Galosh, OVERTURNED, spawn_galosh};
+pub(crate) use galosh::{DECK, Galosh, spawn_galosh};
 pub(super) use patrol::{Patrol, drive_patrol, spawn_patrol};
 pub(super) use traffic::{drive_traffic, flash_beacons, spawn_traffic};
 
@@ -33,7 +33,7 @@ use crate::world::{
     Collider, Crusher, Describe, Footing, InstitutePass, Pillar, Place, Recoverable, STEP_HEIGHT,
     Slung, TERRAIN_HALF_SIZE, Terrain, Underfoot, Weight, push_out, support_height,
 };
-use crate::zone::{Condition, Fleet, HullKind};
+use crate::zone::{HullKind, Wrecked};
 
 use super::{
     GRAVITY, Locomotion, Player, STALKER, STANDING,
@@ -72,6 +72,29 @@ const CONTACT_SNAP: f32 = 0.014;
 const FORWARD: Vec3 = Vec3::Z;
 #[allow(clippy::approx_constant, reason = "Measured model coordinates")]
 const COLLISION: &[Pillar] = include!("../world/pillars/armored_vehicle.rs");
+/// Its hull lying on its roof (a whirl's wreck), the root raised to where
+/// the wheels were: two rows of pillars, in model units, reach down from the
+/// root through the hull's height to below the ground.
+const OVERTURNED_CAR: &[Pillar] = &[
+    overturned_pillar(-0.14, -0.36),
+    overturned_pillar(-0.14, -0.12),
+    overturned_pillar(-0.14, 0.12),
+    overturned_pillar(-0.14, 0.36),
+    overturned_pillar(0.14, -0.36),
+    overturned_pillar(0.14, -0.12),
+    overturned_pillar(0.14, 0.12),
+    overturned_pillar(0.14, 0.36),
+];
+
+const fn overturned_pillar(x: f32, z: f32) -> Pillar {
+    Pillar {
+        x,
+        z,
+        radius: 0.14,
+        bottom: -HULL_HEIGHT / MODEL_SCALE - 0.1,
+        top: 0.0,
+    }
+}
 /// An armored car's weight and footprint: it runs through and knocks down
 /// whatever weighs less, and flattens the plants under it.
 pub(super) const CAR: Crusher = Crusher {
@@ -223,37 +246,20 @@ impl Vehicle {
     pub(crate) fn under_way(&self) -> bool {
         self.speed.abs() > UNDER_WAY
     }
-
-    /// Throws it sideways at `velocity` (m/s on the ground plane); its tyres'
-    /// grip brings it to rest, as a slide down a bank does.
-    pub(crate) fn shove(&mut self, velocity: Vec2) {
-        self.slide += velocity;
-    }
 }
 
 /// Slower than this (m/s), a vehicle stands.
 pub(crate) const UNDER_WAY: f32 = 0.3;
 
-/// What a damaged hull leaves of the driver's `input`: nothing of the
-/// throttle while its engine is stalled, a fraction once its tyres burst.
-fn hobbled(input: DriveInput, condition: Option<&Condition>) -> DriveInput {
-    let Some(condition) = condition else {
-        return input;
-    };
-    DriveInput {
-        throttle: input.throttle * condition.speed_factor(),
-        ..input
-    }
-}
-
 /// What a wreck of a hull is built from: the vehicle's own scene, the scale
-/// of its root (which also scales its collider), the model's pose under the
-/// root, and its collider.
+/// of its root (which also scales its colliders), the model's pose under the
+/// root, and its collider upright and lying on its roof.
 pub(crate) struct HullModel {
     pub scene: Handle<WorldAsset>,
     pub scale: f32,
     pub model: Transform,
     pub collider: Collider,
+    pub overturned: Collider,
 }
 
 impl HullModel {
@@ -264,6 +270,7 @@ impl HullModel {
                 scale: MODEL_SCALE,
                 model: Transform::IDENTITY,
                 collider: Collider(COLLISION),
+                overturned: Collider(OVERTURNED_CAR),
             },
             HullKind::Carrier => carrier::model(server),
             HullKind::Galosh => galosh::model(server),
@@ -634,12 +641,13 @@ type Driven<'w, 's> = Query<
     'w,
     's,
     (Entity, &'static mut Vehicle, &'static mut Transform),
-    (Without<Player>, Without<Slung>),
+    // A wreck goes nowhere, even with its crew still aboard.
+    (Without<Player>, Without<Slung>, Without<Wrecked>),
 >;
 
 pub(crate) fn drive_vehicle(
     time: Res<Time>,
-    (keys, fleet): (Res<ButtonInput<KeyCode>>, Option<Res<Fleet>>),
+    keys: Res<ButtonInput<KeyCode>>,
     terrain: Res<Terrain>,
     colliders: Solids,
     mut vehicles: Driven,
@@ -670,7 +678,6 @@ pub(crate) fn drive_vehicle(
                 brake: true,
             }
         });
-        let input = hobbled(input, fleet.as_ref().map(|fleet| &fleet.car));
         let from = at.translation.xz();
         // Bound travel per sweep even at the higher top speed and when sliding.
         let predicted_speed =
@@ -1479,56 +1486,6 @@ mod tests {
             .expect("landed car")
             .translation;
         assert!((at.y - ground - GROUND_CLEARANCE).abs() < 0.005);
-    }
-
-    #[test]
-    // A whirl throws the car 3-6 m (design 4): standing on flat ground with
-    // its brakes on, it slides as far as it was thrown and stops.
-    fn a_shoved_car_slides_as_far_as_it_was_thrown() {
-        let terrain = Terrain::new();
-        let ground = terrain.height_at(BASE.0, BASE.1);
-        for distance in [3.0, 6.0] {
-            let start = Vec3::new(BASE.0, ground + GROUND_CLEARANCE, BASE.1);
-            let mut at = Transform::from_translation(start);
-            let mut vehicle = Vehicle::default();
-            let whirl = start - Vec3::X * 2.0;
-            vehicle.shove(crate::zone::shove_velocity(start, whirl, distance));
-            let brake = DriveInput {
-                throttle: 0.0,
-                steering: 0.0,
-                brake: true,
-            };
-            for _ in 0..200 {
-                drive_step(&mut vehicle, &mut at, &terrain, brake, 0.02, |_| false);
-            }
-            let slid = at.translation.xz().distance(start.xz());
-            assert!((slid - distance).abs() < 0.5, "slid {slid} m of {distance}");
-            assert_eq!(vehicle.slide, Vec2::ZERO, "at rest");
-        }
-    }
-
-    #[test]
-    fn a_stalled_engine_gives_no_throttle_and_burst_tyres_little() {
-        use crate::zone::Condition;
-        let flat_out = DriveInput {
-            throttle: 1.0,
-            steering: 0.5,
-            brake: false,
-        };
-        let stalled = Condition {
-            stall: 4.0,
-            tyres: true,
-            ..default()
-        };
-        let burst = Condition {
-            tyres: true,
-            ..default()
-        };
-        assert_eq!(hobbled(flat_out, None).throttle, 1.0);
-        assert_eq!(hobbled(flat_out, Some(&Condition::default())).throttle, 1.0);
-        assert_eq!(hobbled(flat_out, Some(&stalled)).throttle, 0.0);
-        assert_eq!(hobbled(flat_out, Some(&burst)).throttle, 0.4);
-        assert_eq!(hobbled(flat_out, Some(&stalled)).steering, 0.5);
     }
 
     #[test]

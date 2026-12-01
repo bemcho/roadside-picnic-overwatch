@@ -2834,7 +2834,9 @@ the later tasks: about seven evaluations of the deformation per vertex.
 
 **A hull and its crew are judged apart; a wreck is a record, a placeholder and
 a bent copy.** `zone/hulls.rs` holds two pure rules: `hull_effect(kind, hull,
-phase, inside, crewed)` (what the anomaly does to the car, carrier or galosh)
+phase, inside, (crewed, moving))` (what the anomaly does to the car, carrier
+or galosh: `None`, `Wreck` or `Flip`, never a damage the hull drives on
+with, so every taken hull is a saved wreck)
 and `occupant_effect(kind, radius, phase, victim, hull)` (what it does to a
 rider at the seat height, behind the hull's protection: a closed hull is a
 Faraday cage, the galosh's open deck is not). `anomalies::bodies` judges a
@@ -2848,8 +2850,26 @@ become `None` for a rider: a whirl meeting a crewed galosh is the hull's
 vehicle (a `Local` map, so one trigger is judged once), skips the frame of a
 load or respawn, and writes `HullStruck`; it discharges the anomaly itself
 only when no crewed occupant's death will (lightning keeps its own strike
-cycle). `strike_hulls` applies stall, tyres, scorch and the ghost's shove to
-`Fleet`; `drive_vehicle` and `steer_carrier` read it through `hobbled`.
+cycle).
+
+**A sunk or stuck crew gets out themselves.** `strands_crew` (the jelly,
+heat) marks a wreck that keeps its crew aboard: `wreck_hulls` inserts
+`Stranded(kind)` on the placeholder instead of setting the driver down, and
+the stalker stays `Driving` it. `bodies` reads `Has<Stranded>` from `Rides`
+and judges such a rider as someone standing where the hull stands
+(`ride: None`, at the hull's origin, not moving), so the on-foot rule's
+jelly immersion (`Immersed`, `Maimed`, death at 3 s) or heat scorch (2.5 s)
+applies unchanged, with the ordinary `Died { cause: Cause::Anomaly }`. The
+placeholder has no `Seat`, so `interact_vehicle` ignores E there;
+`escape_wrecks`, chained after `wreck_hulls`, takes the key
+(`clear_just_pressed`, so nothing seats them again), steps the stalker out at
+`clear_exit`'s door spot (measured from the stowed `Seat`) and removes
+`Stranded`. `Driven` and the carrier's steering query filter
+`Without<Wrecked>`, so a stranded crew's keys move nothing, and the HUD's
+vehicle prompt shows the kind's warning from `ui/text.rs` while
+`Stranded` is on what they drive. Tests:
+`a_driver_staying_in_a_sunk_car_dies_at_three_seconds`,
+`a_driver_getting_out_of_a_sunk_car_in_time_lives`.
 
 `zone/wreckage.rs` turns `Wreck`/`Flip` hits into wrecks. Order matters and is
 in one chain: `wreck_hulls` (log the `WreckRecord`, remember the vehicle's

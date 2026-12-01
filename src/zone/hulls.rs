@@ -21,21 +21,8 @@ use crate::player::{Driving, Galosh, Player, Respawn};
 use crate::save::LoadSave;
 use crate::world::Slung;
 
-/// How long a bolt stalls a closed hull's engine, in seconds (design 4).
-pub(crate) const STALL: f32 = 10.0;
-/// What a vehicle with burst tyres keeps of its speed (design 4).
-const BURST_TYRES: f32 = 0.4;
-/// How far a whirl shoves the car, at least and at most, in meters.
-const SHOVE: (f32, f32) = (3.0, 6.0);
-/// The deceleration a sliding car's tyres give it, in m/s² (the car's own
-/// grip on flat ground: `MAX_GRIP_GRADE` times gravity).
-const SLIDE_GRIP: f32 = 0.66 * 9.81;
-/// Paint scorched by a bolt and by scalding ground: least and most.
-const BOLT_SCORCH: (f32, f32) = (0.7, 1.0);
-const HEAT_SCORCH: (f32, f32) = (0.4, 0.8);
-
-/// What the anomalies have done to each of the stalker's vehicles; saved
-/// (`damage` lines) and put back by a load. A hull without damage is intact.
+/// Which of the stalker's vehicles the anomalies have wrecked; saved
+/// (`damage` lines) and put back by a load.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Fleet {
     pub car: Condition,
@@ -61,42 +48,11 @@ impl Fleet {
     }
 }
 
-/// One hull's damage: wrecked for good, or still running with a stalled
-/// engine, burst tyres or scorched paint.
+/// One hull's state: whole, or wrecked for good.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Condition {
-    /// Bent, sunk or overturned: a disabled placeholder until replaced.
+    /// Bent, sunk, overturned or disabled: a placeholder until replaced.
     pub wrecked: bool,
-    /// Seconds left of a bolt's stall.
-    pub stall: f32,
-    /// Tyres blistered or burst.
-    pub tyres: bool,
-    /// How scorched its paint is (0-1) and the blotches' seed.
-    pub scorch: Option<(f32, u64)>,
-}
-
-impl Condition {
-    pub(crate) fn intact(&self) -> bool {
-        *self == Self::default()
-    }
-
-    /// What it keeps of its top speed: none while stalled or wrecked.
-    pub(crate) fn speed_factor(&self) -> f32 {
-        if self.wrecked || self.stall > 0.0 {
-            0.0
-        } else if self.tyres {
-            BURST_TYRES
-        } else {
-            1.0
-        }
-    }
-
-    /// Scorched to at least `amount`; a darker scorch keeps its blotches.
-    fn scorch(&mut self, amount: f32, seed: u64) {
-        if self.scorch.is_none_or(|(before, _)| before < amount) {
-            self.scorch = Some((amount, seed));
-        }
-    }
 }
 
 /// The vehicles an anomaly can meet: the stalker's armored car, the
@@ -145,52 +101,54 @@ impl HullKind {
     }
 }
 
-/// What an anomaly does to a hull.
+/// What an anomaly does to a hull. Whatever an anomaly does to a hull at
+/// all, it does for good: every taken hull is a saved wreck.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HullEffect {
     None,
-    /// Bent for good (bald, grinder) or sunk and stuck (jelly): the mesh
-    /// deformation of `wreck.rs` runs and the vehicle is done.
+    /// Done for where it stands: bent (bald, grinder), sunk (jelly), or
+    /// disabled (a bolt's dead engine and tyres, tyres burst on scalding
+    /// ground, the heavy carrier battered by a whirl).
     Wreck,
-    /// The galosh in a whirl: thrown over, a wreck lying upside down.
+    /// Thrown over by a whirl (the car, the galosh): a wreck on its roof.
     Flip,
-    /// The car in a whirl: shoved a few meters and rocked, still drivable.
-    Shove,
-    /// The carrier in a whirl: its glass only.
-    Glass,
-    /// A bolt on a closed hull: the engine stalls, tyres burst, paint scorched.
-    Strike,
-    /// Scalding ground: tyres blister and burst, paint bubbles.
-    Blister,
 }
 
 /// What `kind`, in `phase`, does to a hull of kind `hull` that stands in its
-/// footprint (`inside`); `crewed` when a living occupant rides in it.
+/// footprint (`inside`); `crewed` when a living occupant rides in it,
+/// `moving` while it is under way.
 pub(crate) fn hull_effect(
     kind: AnomalyKind,
     hull: HullKind,
     phase: Phase,
     inside: bool,
-    crewed: bool,
+    (crewed, moving): (bool, bool),
 ) -> HullEffect {
     if !inside || phase.dormant {
         return HullEffect::None;
     }
     let ground = hull != HullKind::Galosh;
     match kind {
+        // Nothing survives a thousand g, whatever it rides in.
         AnomalyKind::MosquitoBald => HullEffect::Wreck,
         AnomalyKind::MeatGrinder if crewed && !phase.calm => HullEffect::Wreck,
         // The galosh hovers over the colloid; wheels and tracks sink in it.
         AnomalyKind::WitchsJelly if ground => HullEffect::Wreck,
-        AnomalyKind::MerryGhost if !phase.calm => match hull {
-            HullKind::Car => HullEffect::Shove,
-            HullKind::Carrier => HullEffect::Glass,
-            HullKind::Galosh => HullEffect::Flip,
-        },
-        AnomalyKind::Lightning if phase.striking && hull.closed() => HullEffect::Strike,
-        AnomalyKind::HeatPatch if ground => HullEffect::Blister,
+        AnomalyKind::MerryGhost if !phase.calm && hull == HullKind::Carrier => HullEffect::Wreck,
+        AnomalyKind::MerryGhost if !phase.calm => HullEffect::Flip,
+        AnomalyKind::Lightning if phase.striking && hull.closed() => HullEffect::Wreck,
+        // Driven across, it only warms the tyres; stopped on, it bursts them.
+        AnomalyKind::HeatPatch if ground && !moving => HullEffect::Wreck,
         _ => HullEffect::None,
     }
+}
+
+/// Whether the wreck `kind` makes keeps its crew aboard: a hull sunk in the
+/// colloid or stuck on scalding ground stays where it was taken, and whoever
+/// is in it must get out (E) before the anomaly has them as it has someone
+/// standing there. Every other wreck throws its crew out.
+pub(crate) fn strands_crew(kind: AnomalyKind) -> bool {
+    matches!(kind, AnomalyKind::WitchsJelly | AnomalyKind::HeatPatch)
 }
 
 /// What `kind` does to an occupant sitting at `victim` (their seat: the
@@ -233,7 +191,7 @@ pub(crate) struct HullStruck {
     pub index: u16,
     /// The anomaly's center.
     pub center: Vec3,
-    /// Fixed per encounter: how far a shove throws, how a wreck bends.
+    /// Fixed per encounter: how its wreck bends.
     pub seed: u64,
 }
 
@@ -324,7 +282,7 @@ pub(super) fn judge_hulls(
                 dormant: sleep.is_some_and(|sleep| *sleep != Sleep::Awake),
                 ..phase(cycle, now)
             };
-            let hit = hull_effect(anomaly.kind, hull, phase, inside, crewed);
+            let hit = hull_effect(anomaly.kind, hull, phase, inside, (crewed, moving));
             let known = acting.contains(&anomaly.index);
             if hit == HullEffect::None {
                 if known {
@@ -378,56 +336,6 @@ fn encounter_seed(index: u16, at: Vec3, now: f32) -> u64 {
     })
 }
 
-/// The damage a hull takes that leaves it running: a bolt stalls it and
-/// bursts its tyres, scalding ground blisters them, both scorch the paint,
-/// and a whirl shoves the car aside. Wrecks are `wreckage.rs`'s.
-pub(super) fn strike_hulls(
-    mut struck: MessageReader<HullStruck>,
-    mut fleet: ResMut<Fleet>,
-    mut cars: Query<(&mut Vehicle, &GlobalTransform)>,
-) {
-    for hit in struck.read() {
-        let fraction = crate::zone::wreck::unit(hit.seed);
-        let lerp = |(least, most): (f32, f32)| least + (most - least) * fraction;
-        let condition = fleet.of_mut(hit.hull);
-        match hit.effect {
-            HullEffect::Strike => {
-                condition.stall = STALL;
-                condition.tyres = true;
-                condition.scorch(lerp(BOLT_SCORCH), hit.seed);
-            }
-            HullEffect::Blister => {
-                condition.tyres = true;
-                condition.scorch(lerp(HEAT_SCORCH), hit.seed);
-            }
-            HullEffect::Shove => {
-                if let Ok((mut car, pose)) = cars.get_mut(hit.vehicle) {
-                    car.shove(shove_velocity(pose.translation(), hit.center, lerp(SHOVE)));
-                }
-            }
-            HullEffect::None | HullEffect::Glass | HullEffect::Wreck | HullEffect::Flip => {}
-        }
-    }
-}
-
-/// The ground velocity that slides a car at `at` `distance` meters straight
-/// away from a whirl at `center` before its tyres stop it.
-pub(crate) fn shove_velocity(at: Vec3, center: Vec3, distance: f32) -> Vec2 {
-    let away = (at - center).xz().normalize_or(Vec2::X);
-    away * (2.0 * SLIDE_GRIP * distance).sqrt()
-}
-
-/// Runs down a bolt's stall.
-pub(super) fn tick_stalls(time: Res<Time>, mut fleet: ResMut<Fleet>) {
-    let dt = time.delta_secs();
-    for hull in [HullKind::Car, HullKind::Carrier, HullKind::Galosh] {
-        if fleet.of(hull).stall > 0.0 {
-            let condition = fleet.of_mut(hull);
-            condition.stall = (condition.stall - dt).max(0.0);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -468,9 +376,12 @@ mod tests {
             (MosquitoBald, [H::Wreck, H::Wreck, H::Wreck]),
             (MeatGrinder, [H::Wreck, H::Wreck, H::Wreck]),
             (WitchsJelly, [H::Wreck, H::Wreck, H::None]),
-            (MerryGhost, [H::Shove, H::Glass, H::Flip]),
-            (Lightning, [H::Strike, H::Strike, H::None]),
-            (HeatPatch, [H::Blister, H::Blister, H::None]),
+            // Thrown over on its roof; the heavy carrier is disabled in place.
+            (MerryGhost, [H::Flip, H::Wreck, H::Flip]),
+            // Engine and tyres gone: a closed hull is dead, its crew safe.
+            (Lightning, [H::Wreck, H::Wreck, H::None]),
+            // Tyres burst under a hull standing on it.
+            (HeatPatch, [H::Wreck, H::Wreck, H::None]),
             (CrawlingShimmer, [H::None, H::None, H::None]),
             (BurningFluff, [H::None, H::None, H::None]),
             (SilverCobweb, [H::None, H::None, H::None]),
@@ -481,7 +392,7 @@ mod tests {
             for (hull, expected) in [Car, Carrier, Galosh].into_iter().zip(effects) {
                 let phase = if kind == Lightning { STRIKING } else { ACTIVE };
                 assert_eq!(
-                    hull_effect(kind, hull, phase, true, true),
+                    hull_effect(kind, hull, phase, true, (true, false)),
                     expected,
                     "{kind:?} on the {hull:?}"
                 );
@@ -498,11 +409,11 @@ mod tests {
         for kind in AnomalyKind::ALL {
             for hull in HullKind::ALL {
                 assert_eq!(
-                    hull_effect(kind, hull, STRIKING, false, true),
+                    hull_effect(kind, hull, STRIKING, false, (true, false)),
                     HullEffect::None
                 );
                 assert_eq!(
-                    hull_effect(kind, hull, dormant, true, true),
+                    hull_effect(kind, hull, dormant, true, (true, false)),
                     HullEffect::None
                 );
             }
@@ -516,32 +427,72 @@ mod tests {
         for hull in HullKind::ALL {
             let grinder = AnomalyKind::MeatGrinder;
             assert_eq!(
-                hull_effect(grinder, hull, ACTIVE, true, false),
+                hull_effect(grinder, hull, ACTIVE, true, (false, false)),
                 HullEffect::None
             );
             assert_eq!(
-                hull_effect(grinder, hull, CALM, true, true),
+                hull_effect(grinder, hull, CALM, true, (true, false)),
                 HullEffect::None
             );
         }
     }
 
     #[test]
-    fn a_bald_crushes_an_empty_hull_too() {
+    // Nothing survives a thousand g: every hull, standing or under way,
+    // crewed or empty, is crushed, and whoever rides in it dies.
+    fn a_bald_leaves_nothing_alive_in_any_hull() {
+        let bald = AnomalyKind::MosquitoBald;
         for hull in HullKind::ALL {
-            let bald = AnomalyKind::MosquitoBald;
-            assert_eq!(
-                hull_effect(bald, hull, ACTIVE, true, false),
-                HullEffect::Wreck
+            for moving in [false, true] {
+                for crewed in [false, true] {
+                    assert_eq!(
+                        hull_effect(bald, hull, ACTIVE, true, (crewed, moving)),
+                        HullEffect::Wreck,
+                        "{hull:?}, moving: {moving}, crewed: {crewed}"
+                    );
+                }
+                let seat = seated(hull, moving);
+                assert_eq!(
+                    occupant_effect(bald, bald.radius(), ACTIVE, seat, hull),
+                    Effect::Kill,
+                    "the {hull:?}'s crew, moving: {moving}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    // Driven across, scalding ground only warms the tyres; a ground hull
+    // that stops on it has them burst for good. The galosh hovers over it.
+    fn heat_takes_a_ground_hull_that_stops_on_it() {
+        let heat = AnomalyKind::HeatPatch;
+        for hull in HullKind::ALL {
+            let (stopped, driven) = (
+                hull_effect(heat, hull, ACTIVE, true, (true, false)),
+                hull_effect(heat, hull, ACTIVE, true, (true, true)),
             );
+            let expected = if hull.closed() {
+                HullEffect::Wreck
+            } else {
+                HullEffect::None
+            };
+            assert_eq!((stopped, driven), (expected, HullEffect::None), "{hull:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_colloid_and_scalding_ground_keep_a_crew_aboard_their_wreck() {
+        for kind in AnomalyKind::ALL {
+            let strands = matches!(kind, AnomalyKind::WitchsJelly | AnomalyKind::HeatPatch);
+            assert_eq!(strands_crew(kind), strands, "{kind:?}");
         }
     }
 
     #[test]
     fn a_calm_ghost_and_a_bolt_between_strikes_leave_hulls_alone() {
         for hull in HullKind::ALL {
-            let ghost = hull_effect(AnomalyKind::MerryGhost, hull, CALM, true, true);
-            let bolt = hull_effect(AnomalyKind::Lightning, hull, ACTIVE, true, true);
+            let ghost = hull_effect(AnomalyKind::MerryGhost, hull, CALM, true, (true, false));
+            let bolt = hull_effect(AnomalyKind::Lightning, hull, ACTIVE, true, (true, false));
             assert_eq!((ghost, bolt), (HullEffect::None, HullEffect::None));
         }
     }
@@ -638,7 +589,7 @@ mod tests {
             Effect::None,
             "the crew goes over with the hull"
         );
-        let flip = hull_effect(ghost, HullKind::Galosh, ACTIVE, true, true);
+        let flip = hull_effect(ghost, HullKind::Galosh, ACTIVE, true, (true, false));
         assert_eq!(flip, HullEffect::Flip);
     }
 
@@ -716,9 +667,6 @@ mod tests {
             world
                 .run_system_cached(super::super::anomalies::trigger_anomalies)
                 .expect("judges bodies");
-            world
-                .run_system_cached(strike_hulls)
-                .expect("strikes hulls");
             world.flush();
         }
     }
@@ -758,45 +706,21 @@ mod tests {
     }
 
     #[test]
-    // A Faraday cage: the bolt stalls the car for ten seconds, bursts its
-    // tyres and scorches it; the driver lives. The bolt's own strike reports
-    // its discharge (`cycle_anomalies`), so the hull adds none.
-    fn a_bolt_on_a_closed_car_stalls_it_and_spares_its_driver() {
-        let (mut world, _, _) = zone_with(AnomalyKind::Lightning, HullKind::Car, 1.0);
+    // A Faraday cage: the bolt kills the car (engine and tyres) for good and
+    // spares its driver. The bolt's own strike reports its discharge
+    // (`cycle_anomalies`), so the hull adds none.
+    fn a_bolt_wrecks_a_closed_car_and_spares_its_driver() {
+        let (mut world, car, _) = zone_with(AnomalyKind::Lightning, HullKind::Car, 1.0);
         // The first strike is due at once.
         run(&mut world, 1);
-        assert_eq!(drained::<HullStruck>(&mut world).len(), 1);
+        let struck = drained::<HullStruck>(&mut world);
+        assert_eq!(struck.len(), 1);
+        assert_eq!(
+            (struck[0].vehicle, struck[0].effect),
+            (car, HullEffect::Wreck)
+        );
         assert!(drained::<crate::player::Died>(&mut world).is_empty());
         assert!(drained::<AnomalyDischarged>(&mut world).is_empty());
-        let car = world.resource::<Fleet>().car;
-        assert_eq!(car.stall, STALL);
-        assert!(car.tyres && car.scorch.is_some() && !car.wrecked);
-        assert_eq!(car.speed_factor(), 0.0, "stalled");
-        world.run_system_cached(tick_stalls).expect("ticks");
-        world
-            .resource_mut::<Time>()
-            .advance_by(std::time::Duration::from_secs_f32(STALL));
-        world.run_system_cached(tick_stalls).expect("ticks");
-        let car = world.resource::<Fleet>().car;
-        assert_eq!(car.stall, 0.0);
-        assert_eq!(car.speed_factor(), BURST_TYRES, "running on burst tyres");
-    }
-
-    #[test]
-    // Each strike is a new trigger: a stalled car left under the pole is
-    // struck again.
-    fn a_bolt_strikes_a_hull_again_at_its_next_strike() {
-        let (mut world, _, _) = zone_with(AnomalyKind::Lightning, HullKind::Car, 1.0);
-        let strike = |world: &mut World, at: f32| {
-            for mut cycle in world.query::<&mut Cycle>().iter_mut(world) {
-                cycle.next_strike = at;
-            }
-        };
-        strike(&mut world, 0.05);
-        run(&mut world, 3);
-        strike(&mut world, 0.55);
-        run(&mut world, 3);
-        assert_eq!(drained::<HullStruck>(&mut world).len(), 2);
     }
 
     #[test]
@@ -852,15 +776,58 @@ mod tests {
     }
 
     #[test]
-    fn a_whirl_shoves_the_car_straight_away_from_it() {
+    // A whirl throws the car over on its roof; its closed hull keeps the
+    // driver alive.
+    fn a_whirl_throws_the_car_over_and_spares_its_driver() {
         let (mut world, car, _) = zone_with(AnomalyKind::MerryGhost, HullKind::Car, 1.0);
         run(&mut world, 1);
+        let struck = drained::<HullStruck>(&mut world);
+        assert_eq!(struck.len(), 1);
+        assert_eq!(
+            (struck[0].vehicle, struck[0].effect),
+            (car, HullEffect::Flip)
+        );
         assert!(drained::<crate::player::Died>(&mut world).is_empty());
-        let velocity = shove_velocity(Vec3::X, Vec3::ZERO, SHOVE.0);
-        assert!(velocity.x > 0.0 && velocity.y == 0.0);
-        let thrown = (velocity.length_squared() / (2.0 * SLIDE_GRIP) - SHOVE.0).abs();
-        assert!(thrown < 1e-4, "stops {thrown} m off");
-        assert!(world.get::<Vehicle>(car).is_some());
+    }
+
+    #[test]
+    // Reported in a playtest on main: the car driven into the Garage's jelly
+    // (row 9) and the bald barring its way (row 12) came through. Both are
+    // always on watch (no sleeper waiting on a story beat), and the hulls'
+    // judge reads no story state: at every stage of Chapter 1, unstarted to
+    // done, the bald crushes the car and kills its driver, and the jelly
+    // sinks it with the driver alive aboard (to get out: `escape_wrecks`).
+    fn the_garage_jelly_and_barring_bald_take_the_car_at_every_stage() {
+        use super::super::anomalies::{Temper, placements};
+        use crate::story::{Chapter, Stage};
+        let rows = placements(&crate::world::Terrain::new());
+        for (row, kind, deaths) in [
+            (9, AnomalyKind::WitchsJelly, 0),
+            (12, AnomalyKind::MosquitoBald, 1),
+        ] {
+            let placement = &rows[row];
+            assert_eq!(placement.kind, kind, "row {row}");
+            assert!(placement.temper == Temper::Always, "row {row} sleeps");
+            for stage in [Stage::Briefing, Stage::Bald, Stage::Garage, Stage::Done] {
+                let (mut world, car, _) = zone_with(kind, HullKind::Car, 0.0);
+                let mut chapter = Chapter::starting(0.0);
+                chapter.stage = stage;
+                world.insert_resource(chapter);
+                let mut poses = world.query::<&mut GlobalTransform>();
+                for mut pose in poses.iter_mut(&mut world) {
+                    *pose = GlobalTransform::from_translation(pose.translation() + placement.at);
+                }
+                for mut anomaly in world.query::<&mut Anomaly>().iter_mut(&mut world) {
+                    (anomaly.index, anomaly.radius) = (row as u16, placement.radius);
+                }
+                run(&mut world, 1);
+                let struck = drained::<HullStruck>(&mut world);
+                let taken: Vec<_> = struck.iter().map(|hit| (hit.vehicle, hit.effect)).collect();
+                assert_eq!(taken, [(car, HullEffect::Wreck)], "row {row}, {stage:?}");
+                let died = drained::<crate::player::Died>(&mut world).len();
+                assert_eq!(died, deaths, "row {row}, {stage:?}");
+            }
+        }
     }
 
     #[test]

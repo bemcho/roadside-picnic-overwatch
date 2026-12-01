@@ -514,7 +514,7 @@ fn berth_on_restore(
 }
 
 /// The chapter's galosh back in its berth, as the chapter starts it: whole,
-/// should the anomalies have wrecked or scorched it.
+/// should the anomalies have wrecked it.
 fn berth(
     terrain: &Terrain,
     galoshes: &mut Query<(&mut Galosh, &mut Transform), With<ChapterGalosh>>,
@@ -597,10 +597,7 @@ mod tests {
             .insert_resource(WorldClock::default())
             .add_systems(Update, restart_on_respawn);
         let wrecked = Fleet {
-            galosh: Condition {
-                wrecked: true,
-                ..default()
-            },
+            galosh: Condition { wrecked: true },
             ..default()
         };
         app.insert_resource(wrecked);

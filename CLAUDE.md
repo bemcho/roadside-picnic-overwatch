@@ -47,7 +47,8 @@ stalker's world position (X, Y, Z in meters; Y is up).
   anomaly under it gives itself away
 - **Ctrl** (hold) — crawl prone
 - **E** — enter or exit the armored vehicle, the galosh while it stands, or the
-  Institute carrier while it stands still; in Chapter 1, by the full empty, lift it; **W/S** to accelerate/reverse, **A/D** to steer, **Space** to brake
+  Institute carrier while it stands still; get out of a wreck the jelly sank or heat
+  stuck with you aboard (in time); in Chapter 1, by the full empty, lift it; **W/S** to accelerate/reverse, **A/D** to steer, **Space** to brake
 - **1–9** — by the rescue helicopter on its pad east of the hangar: send it to
   extract that item (for now the armored car) from the Zone
 - **H** — out in the Zone on Institute business (not through the crawl hole):
@@ -129,7 +130,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
 | Anomalies (footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,tells,nuts,markers,garage,bake,scatter}.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
-| Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/{hulls,wreckage,wreck}.rs` |
+| Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/{hulls,wreckage,wreck}.rs` |
 | Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`) | `zone/{artifacts,collect,artifact_bake}.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |

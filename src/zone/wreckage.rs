@@ -23,11 +23,11 @@ use bevy::mesh::morph::{MeshMorphWeights, MorphAttributes};
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 
-use super::hulls::{HullEffect, HullKind, HullStruck};
+use super::hulls::{HullEffect, HullKind, HullStruck, strands_crew};
 use super::wreck::{Deformation, Encounter, Hull, VertexData};
 use super::{AnomalyKind, Condition, Fleet, ZoneRoot};
 use crate::player::vehicle::{
-    Carrier, HullModel, OVERTURNED, Seat, Solids, Vehicle, clear_exit, grounded_idle,
+    Carrier, HullModel, Seat, Solids, Vehicle, clear_exit, grounded_idle,
 };
 use crate::player::{Driving, Galosh, Locomotion, Player, Respawn};
 use crate::save::SavedProgress;
@@ -55,6 +55,11 @@ const BEND_BUDGET: usize = 20_000;
 /// it again (the galosh).
 #[derive(Component)]
 pub(crate) struct Wrecked;
+
+/// A wreck that kept its crew aboard (`strands_crew`), until they get out
+/// (`escape_wrecks`): the anomaly that took it.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Stranded(pub AnomalyKind);
 
 /// What a wrecked placeholder gave up, given back when it is whole again.
 #[derive(Component)]
@@ -137,8 +142,9 @@ pub(crate) struct WreckRecord {
 impl WreckRecord {
     /// The whirl turns the galosh over without bending it; every other
     /// wreck is bent where it stood.
+    /// Thrown over by a whirl; the heavy carrier stays on its tracks.
     fn overturned(&self) -> bool {
-        self.kind == AnomalyKind::MerryGhost
+        self.kind == AnomalyKind::MerryGhost && self.hull != HullKind::Carrier
     }
 
     /// Where it lies, before an overturned hull is lifted onto its top.
@@ -191,7 +197,7 @@ impl WreckLog {
     }
 }
 
-/// The stalker at the wheel, set down by `wreck_hulls`.
+/// The stalker at the wheel, set down by `wreck_hulls` or `escape_wrecks`.
 type Drivers<'w, 's> = Query<
     'w,
     's,
@@ -207,7 +213,8 @@ type Drivers<'w, 's> = Query<
 
 /// Wrecks the hulls `judge_hulls` found taken: logs each wreck, marks its
 /// vehicle wrecked and sets whoever drove it down beside it, clear of the
-/// anomaly (alive or not: the occupant rule already decided that).
+/// anomaly (alive or not: the occupant rule already decided that); or, in a
+/// wreck that strands its crew, leaves them aboard to get out themselves.
 pub(super) fn wreck_hulls(
     mut commands: Commands,
     mut struck: MessageReader<HullStruck>,
@@ -244,18 +251,64 @@ pub(super) fn wreck_hulls(
         }
         let reach = hit.kind.radius() + BAIL_MARGIN;
         let clear_of_it = |point: Vec3| point.xz().distance(hit.center.xz()) >= reach;
-        for (stalker, driving, mut feet, mut locomotion, mut visibility) in &mut drivers {
+        for (stalker, driving, feet, locomotion, visibility) in &mut drivers {
             if driving.0 != hit.vehicle {
                 continue;
             }
+            if strands_crew(hit.kind) {
+                commands.entity(hit.vehicle).insert(Stranded(hit.kind));
+                continue;
+            }
             let at = (&pose, seat, terrain.as_ref());
-            feet.translation = clear_exit(at, &colliders, hit.vehicle, clear_of_it)
+            let exit = clear_exit(at, &colliders, hit.vehicle, clear_of_it)
                 .unwrap_or_else(|| beyond(hit.center, &pose, reach, &terrain));
-            *locomotion = grounded_idle();
-            *visibility = Visibility::Inherited;
-            commands.entity(stalker).remove::<Driving>();
+            step_out(&mut commands, stalker, exit, (feet, locomotion, visibility));
         }
     }
+}
+
+/// Wrecks whose crew is still aboard: where they stand and the seat stowed.
+type StrandedWrecks<'w, 's> =
+    Query<'w, 's, (&'static Transform, &'static Stowed), (With<Stranded>, Without<Player>)>;
+
+/// Gets the crew out of a wreck that stranded them, on E: they step down
+/// beside it, into whatever the anomaly does to someone standing there.
+pub(super) fn escape_wrecks(
+    mut commands: Commands,
+    (mut keys, terrain): (ResMut<ButtonInput<KeyCode>>, Res<Terrain>),
+    colliders: Solids,
+    wrecks: StrandedWrecks,
+    mut drivers: Drivers,
+) {
+    if !keys.just_pressed(KeyCode::KeyE) {
+        return;
+    }
+    for (stalker, driving, feet, locomotion, visibility) in &mut drivers {
+        let Ok((pose, stowed)) = wrecks.get(driving.0) else {
+            continue;
+        };
+        // Taken here, so `interact_vehicle` doesn't seat them again.
+        keys.clear_just_pressed(KeyCode::KeyE);
+        let at = (pose, &stowed.seat, terrain.as_ref());
+        // With every door blocked, out where the hull stands: the wreck's
+        // collider then pushes them clear.
+        let exit = clear_exit(at, &colliders, driving.0, |_| true).unwrap_or(pose.translation);
+        step_out(&mut commands, stalker, exit, (feet, locomotion, visibility));
+        commands.entity(driving.0).remove::<Stranded>();
+    }
+}
+
+/// Sets the stalker down on foot at `exit`, out of the vehicle they rode.
+fn step_out(
+    commands: &mut Commands,
+    stalker: Entity,
+    exit: Vec3,
+    (mut feet, mut locomotion, mut visibility): (Mut<Transform>, Mut<Locomotion>, Mut<Visibility>),
+) {
+    feet.translation = exit;
+    *locomotion = grounded_idle();
+    *visibility = Visibility::Inherited;
+    commands.entity(stalker).remove::<Driving>();
 }
 
 /// Where a survivor no door lets out clear of the anomaly lands: thrown
@@ -311,7 +364,7 @@ pub(super) fn sync_fleet(mut commands: Commands, fleet: Res<Fleet>, hulks: Hulks
                 let mut whole = commands.entity(entity);
                 whole
                     .insert((stowed.seat, Visibility::Inherited))
-                    .remove::<(Wrecked, Stowed)>();
+                    .remove::<(Wrecked, Stowed, Stranded)>();
                 if let Some(collider) = stowed.collider {
                     whole.insert(collider);
                 }
@@ -369,7 +422,7 @@ pub(super) fn sync_wrecks(
         let model = HullModel::of(record.hull, &server);
         let from = fresh.0.remove(&record.id);
         let collider = if record.overturned() {
-            Collider(OVERTURNED)
+            model.overturned
         } else {
             model.collider
         };
@@ -1053,8 +1106,8 @@ mod tests {
         for (kind, offset) in [
             // The bald reaches past every door: thrown out the far side.
             (AnomalyKind::MosquitoBald, Vec3::new(1.5, 0.0, 0.0)),
-            // The jelly under a back wheel leaves the doors clear.
-            (AnomalyKind::WitchsJelly, Vec3::new(0.0, 0.0, -2.0)),
+            // A whirl behind the car: out the front, clear of it.
+            (AnomalyKind::MerryGhost, Vec3::new(0.0, 0.0, -3.0)),
         ] {
             let mut app = wreck_app();
             let at = slope(app.world().resource::<Terrain>());
@@ -1089,6 +1142,127 @@ mod tests {
             assert_eq!(records.len(), 1);
             assert!(records[0].at.distance(at) < 1e-3 && (records[0].yaw - 0.6).abs() < 1e-4);
         }
+    }
+
+    /// The stalker at the wheel of a car the witches' jelly (row 3) has just
+    /// sunk, a tenth of a second a frame, with the anomalies judging them
+    /// and E to press: the jelly lies under its back wheels, so the doors
+    /// open onto dry ground.
+    fn sunk_in_jelly() -> (App, Entity, Entity) {
+        use std::time::Duration;
+
+        use bevy::time::TimeUpdateStrategy;
+
+        let mut app = wreck_app();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<super::super::ZoneRun>()
+        .add_message::<crate::player::Died>()
+        .add_message::<super::super::AnomalyDischarged>()
+        .add_message::<crate::save::LoadSave>()
+        .add_systems(
+            Update,
+            (super::super::anomalies::trigger_anomalies, escape_wrecks)
+                .chain()
+                .after(sync_wrecks),
+        );
+        let (car, stalker) = crewed_car(&mut app, Vec2::new(-300.0, 0.0), 0.0);
+        let jelly = app
+            .world()
+            .get::<Transform>(car)
+            .map_or(Vec3::ZERO, |pose| pose.transform_point(Vec3::NEG_Z))
+            .with_y(
+                app.world()
+                    .resource::<Terrain>()
+                    .mesh_height_at(Vec2::new(-300.0, 0.0)),
+            );
+        app.world_mut().spawn((
+            super::super::Anomaly::new(AnomalyKind::WitchsJelly, 3),
+            super::super::Cycle::default(),
+            GlobalTransform::from_translation(jelly),
+        ));
+        strike(&mut app, car, AnomalyKind::WitchsJelly, jelly);
+        (app, car, stalker)
+    }
+
+    /// Runs `seconds` of frames and returns the deaths in them.
+    fn deaths_over(app: &mut App, seconds: f32) -> Vec<crate::player::Died> {
+        let frames = (seconds * 10.0).round() as usize;
+        let mut died = Vec::new();
+        for _ in 0..frames {
+            app.update();
+            let mut messages = app
+                .world_mut()
+                .resource_mut::<Messages<crate::player::Died>>();
+            died.extend(messages.drain());
+        }
+        died
+    }
+
+    #[test]
+    // The jelly sinks the car with its driver aboard, to get out in time:
+    // they are judged as someone standing in it, and staying past the
+    // jelly's three seconds drowns them.
+    fn a_driver_staying_in_a_sunk_car_dies_at_three_seconds() {
+        use crate::player::{Cause, Who};
+        let (mut app, car, stalker) = sunk_in_jelly();
+        assert!(
+            app.world().get::<Driving>(stalker).is_some(),
+            "still aboard"
+        );
+        assert_eq!(
+            app.world().get::<Stranded>(car),
+            Some(&Stranded(AnomalyKind::WitchsJelly))
+        );
+        assert!(deaths_over(&mut app, 2.6).is_empty(), "alive at 2.6 s");
+        let died = deaths_over(&mut app, 0.8);
+        assert_eq!(died.len(), 1, "dead by 3.4 s");
+        let jelly = Cause::Anomaly {
+            kind: AnomalyKind::WitchsJelly,
+            index: 3,
+        };
+        assert_eq!((died[0].who, died[0].cause), (Who::Stalker, jelly));
+    }
+
+    #[test]
+    // Out with E after a second: on foot beside the sunk car, maimed by the
+    // colloid they waded out of, and alive.
+    fn a_driver_getting_out_of_a_sunk_car_in_time_lives() {
+        let (mut app, car, stalker) = sunk_in_jelly();
+        assert!(deaths_over(&mut app, 1.0).is_empty());
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyE);
+        let died = deaths_over(&mut app, 0.1);
+        let world = app.world();
+        assert!(died.is_empty());
+        assert!(world.get::<Driving>(stalker).is_none(), "out");
+        assert!(world.get::<Stranded>(car).is_none());
+        assert_eq!(
+            world.get::<Visibility>(stalker),
+            Some(&Visibility::Inherited)
+        );
+        assert!(
+            world.get::<crate::player::Maimed>(stalker).is_some(),
+            "maimed"
+        );
+        let feet = world
+            .get::<Transform>(stalker)
+            .map_or(Vec3::ZERO, |t| t.translation);
+        let car_at = world
+            .get::<Transform>(car)
+            .map_or(Vec3::ZERO, |t| t.translation);
+        assert!(feet.xz().distance(car_at.xz()) > 1.0, "beside the car");
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::KeyE);
+        assert!(deaths_over(&mut app, 4.0).is_empty(), "alive on foot");
+        assert!(
+            app.world().get::<Driving>(stalker).is_none(),
+            "not seated again"
+        );
     }
 
     #[test]
@@ -1501,6 +1675,29 @@ mod tests {
             "a kept wreck is not doubled"
         );
         assert_eq!(WreckLog::default().next_id(), 0);
+    }
+
+    #[test]
+    // A whirl throws the car and the galosh over; the carrier, too heavy,
+    // stays on its tracks, disabled.
+    fn a_whirl_lays_the_car_and_galosh_on_their_roofs_and_not_the_carrier() {
+        for (hull, overturned) in [
+            (HullKind::Car, true),
+            (HullKind::Galosh, true),
+            (HullKind::Carrier, false),
+        ] {
+            let record = WreckRecord {
+                hull,
+                kind: AnomalyKind::MerryGhost,
+                ..sample_wreck(1)
+            };
+            assert_eq!(record.overturned(), overturned, "{hull:?}");
+            let bald = WreckRecord {
+                kind: AnomalyKind::MosquitoBald,
+                ..record
+            };
+            assert!(!bald.overturned(), "{hull:?} pressed, not overturned");
+        }
     }
 
     #[test]

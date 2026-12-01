@@ -37,15 +37,13 @@ pub use anomalies::{Anomaly, AnomalyDischarged, AnomalyKind, Discoveries};
 pub(crate) use anomalies::{Cycle, GRINDER_REST, KeepOut, Spared};
 #[cfg(test)]
 pub(crate) use anomalies::{RAMP_GRINDER_RADIUS, placements};
-#[cfg(test)]
-pub(crate) use hulls::shove_velocity;
 pub(crate) use hulls::{Condition, Fleet, HullKind};
 pub(crate) use nuts::{Landing, NutLanded, ThrowNut};
 pub(crate) use remains::RemainsLog;
 pub(crate) use tells::{Brushes, Drift};
 #[cfg(test)]
 pub(crate) use wreckage::sample_wreck;
-pub(crate) use wreckage::{WreckLog, WreckRecord, kind_from_word, kind_word};
+pub(crate) use wreckage::{Stranded, WreckLog, WreckRecord, Wrecked, kind_from_word, kind_word};
 
 use bevy::prelude::*;
 
@@ -105,12 +103,7 @@ impl Plugin for ZonePlugin {
                     hulls::judge_hulls,
                     anomalies::trigger_anomalies,
                     anomalies::throw_shoved,
-                    (
-                        hulls::strike_hulls,
-                        wreckage::wreck_hulls,
-                        hulls::tick_stalls,
-                    )
-                        .chain(),
+                    (wreckage::wreck_hulls, wreckage::escape_wrecks).chain(),
                     anomalies::heal_on_respawn,
                     anomalies::stop_hearts,
                     nuts::throw_nut,
@@ -161,7 +154,7 @@ impl Plugin for ZonePlugin {
                     wreckage::crumple_wrecks.run_if(not(in_state(InGamePhase::Paused))),
                 )
                     .chain()
-                    .after(hulls::tick_stalls)
+                    .after(wreckage::escape_wrecks)
                     .run_if(in_state(AppState::InGame)),
             )
             .add_message::<senses::WildlifeTaken>()

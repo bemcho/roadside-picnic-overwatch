@@ -23,9 +23,9 @@ use crate::player::{
 use crate::save::ProgressSaved;
 use crate::states::{AppState, CutScene, InGamePhase};
 use crate::world::{ArtifactDisplay, Errand, RescueMenu, Sky, Weather, WorldClock};
-use crate::zone::ZoneRun;
 use crate::zone::artifacts::ARTIFACTS;
 use crate::zone::collect::{Collected, Hoard};
+use crate::zone::{AnomalyKind, Stranded, ZoneRun};
 
 const ARTIFACT_READ_RANGE: f32 = 3.2;
 
@@ -556,7 +556,7 @@ fn update_vehicle_prompt(
     phase: Res<State<InGamePhase>>,
     audio: Res<AudioMode>,
     player: Query<(&Transform, &Locomotion, Option<&Driving>), With<Player>>,
-    seats: Query<(&Transform, &Seat)>,
+    (seats, stranded): (Query<(&Transform, &Seat)>, Query<&Stranded>),
     mut prompts: Query<&mut Text, (With<VehiclePrompt>, Without<HudControls>)>,
     mut controls: Query<&mut Text, With<HudControls>>,
 ) {
@@ -565,9 +565,14 @@ fn update_vehicle_prompt(
     else {
         return;
     };
+    let warning = driving
+        .and_then(|driving| stranded.get(driving.0).ok())
+        .map(|stranded| stranded_warning(stranded.0));
     let driving = driving.is_some();
     let hint = if *phase.get() == InGamePhase::Paused {
         ""
+    } else if let Some(warning) = warning {
+        warning
     } else if driving {
         text::HUD_EXIT_VEHICLE
     } else if seats
@@ -589,6 +594,14 @@ fn update_vehicle_prompt(
     }
     if controls.0 != controls_hint {
         controls.0 = controls_hint.to_owned();
+    }
+}
+
+/// What the HUD shouts at a crew a wreck has stranded aboard.
+fn stranded_warning(kind: AnomalyKind) -> &'static str {
+    match kind {
+        AnomalyKind::HeatPatch => text::HUD_STUCK_ON_HEAT,
+        _ => text::HUD_SUNK_IN_JELLY,
     }
 }
 
