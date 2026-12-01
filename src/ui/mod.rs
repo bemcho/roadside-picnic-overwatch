@@ -108,7 +108,12 @@ impl Plugin for UiPlugin {
         .add_systems(OnExit(AppState::InGame), (despawn_hud, map::despawn_map))
         .add_systems(
             Update,
-            (map::toggle_map, map::update_map, map::fly_map_birds)
+            (
+                map::toggle_map,
+                map::update_map,
+                map::pencil_found,
+                map::fly_map_birds,
+            )
                 .chain()
                 .run_if(in_state(InGamePhase::Running)),
         )
