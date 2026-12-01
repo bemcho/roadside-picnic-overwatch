@@ -375,7 +375,8 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 - `todo-issues.md` — the work queue of defects in this repo's tooling (`tools/`,
   pipeline, build and playtest setup). Record any you find there, read it before
   using or changing that tooling, and delete an entry in the commit that fixes it.
-  Game features and bugs go in `todo-new.md`.
+  Game features and bugs go in `todo-new.md`; the items carried over from the
+  old `doc/to-do.txt` are queued at the end of `todo-issues.md`.
 - `todo-new.md` — the work queue of game features and bugs, under high, medium
   and very low priority. Work it top down, and delete an item in the commit
   that finishes it.
