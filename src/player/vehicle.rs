@@ -33,6 +33,7 @@ use crate::world::{
     Collider, Crusher, Describe, Footing, InstitutePass, Pillar, Place, Recoverable, STEP_HEIGHT,
     Slung, TERRAIN_HALF_SIZE, Terrain, Underfoot, Weight, push_out, support_height,
 };
+use crate::zone::{Condition, Fleet};
 
 use super::{
     GRAVITY, Locomotion, Player, STALKER, STANDING,
@@ -216,6 +217,32 @@ impl Vehicle {
         self.speed = 0.0;
         self.throttle = 0.0;
         self.steer = 0.0;
+    }
+
+    /// Rolling under power, as an anomaly that takes what moves sees it.
+    pub(crate) fn under_way(&self) -> bool {
+        self.speed.abs() > UNDER_WAY
+    }
+
+    /// Throws it sideways at `velocity` (m/s on the ground plane); its tyres'
+    /// grip brings it to rest, as a slide down a bank does.
+    pub(crate) fn shove(&mut self, velocity: Vec2) {
+        self.slide += velocity;
+    }
+}
+
+/// Slower than this (m/s), a vehicle stands.
+pub(crate) const UNDER_WAY: f32 = 0.3;
+
+/// What a damaged hull leaves of the driver's `input`: nothing of the
+/// throttle while its engine is stalled, a fraction once its tyres burst.
+fn hobbled(input: DriveInput, condition: Option<&Condition>) -> DriveInput {
+    let Some(condition) = condition else {
+        return input;
+    };
+    DriveInput {
+        throttle: input.throttle * condition.speed_factor(),
+        ..input
     }
 }
 
@@ -567,7 +594,7 @@ type Driven<'w, 's> = Query<
 
 pub(crate) fn drive_vehicle(
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
+    (keys, fleet): (Res<ButtonInput<KeyCode>>, Option<Res<Fleet>>),
     terrain: Res<Terrain>,
     colliders: Solids,
     mut vehicles: Driven,
@@ -598,6 +625,7 @@ pub(crate) fn drive_vehicle(
                 brake: true,
             }
         });
+        let input = hobbled(input, fleet.as_ref().map(|fleet| &fleet.car));
         let from = at.translation.xz();
         // Bound travel per sweep even at the higher top speed and when sliding.
         let predicted_speed =
@@ -1406,6 +1434,56 @@ mod tests {
             .expect("landed car")
             .translation;
         assert!((at.y - ground - GROUND_CLEARANCE).abs() < 0.005);
+    }
+
+    #[test]
+    // A whirl throws the car 3-6 m (design 4): standing on flat ground with
+    // its brakes on, it slides as far as it was thrown and stops.
+    fn a_shoved_car_slides_as_far_as_it_was_thrown() {
+        let terrain = Terrain::new();
+        let ground = terrain.height_at(BASE.0, BASE.1);
+        for distance in [3.0, 6.0] {
+            let start = Vec3::new(BASE.0, ground + GROUND_CLEARANCE, BASE.1);
+            let mut at = Transform::from_translation(start);
+            let mut vehicle = Vehicle::default();
+            let whirl = start - Vec3::X * 2.0;
+            vehicle.shove(crate::zone::shove_velocity(start, whirl, distance));
+            let brake = DriveInput {
+                throttle: 0.0,
+                steering: 0.0,
+                brake: true,
+            };
+            for _ in 0..200 {
+                drive_step(&mut vehicle, &mut at, &terrain, brake, 0.02, |_| false);
+            }
+            let slid = at.translation.xz().distance(start.xz());
+            assert!((slid - distance).abs() < 0.5, "slid {slid} m of {distance}");
+            assert_eq!(vehicle.slide, Vec2::ZERO, "at rest");
+        }
+    }
+
+    #[test]
+    fn a_stalled_engine_gives_no_throttle_and_burst_tyres_little() {
+        use crate::zone::Condition;
+        let flat_out = DriveInput {
+            throttle: 1.0,
+            steering: 0.5,
+            brake: false,
+        };
+        let stalled = Condition {
+            stall: 4.0,
+            tyres: true,
+            ..default()
+        };
+        let burst = Condition {
+            tyres: true,
+            ..default()
+        };
+        assert_eq!(hobbled(flat_out, None).throttle, 1.0);
+        assert_eq!(hobbled(flat_out, Some(&Condition::default())).throttle, 1.0);
+        assert_eq!(hobbled(flat_out, Some(&stalled)).throttle, 0.0);
+        assert_eq!(hobbled(flat_out, Some(&burst)).throttle, 0.4);
+        assert_eq!(hobbled(flat_out, Some(&stalled)).steering, 0.5);
     }
 
     #[test]

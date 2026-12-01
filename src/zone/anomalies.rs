@@ -9,8 +9,10 @@ use std::collections::BTreeSet;
 use bevy::prelude::*;
 
 use super::field::{footprint_edge, footprint_offset};
+use super::hulls::{HullKind, hull_of, occupant_effect};
 use super::tells::Drift;
 use super::{ZoneRoot, chapter_four, crater_seal, garage, markers};
+use crate::player::vehicle::{Carrier, Vehicle};
 use crate::player::{
     Cause, Died, Driving, Galosh, Locomotion, Mortal, Player, Respawn, Stride, Who,
 };
@@ -610,7 +612,8 @@ type Companions<'w, 's> = Query<
 >;
 
 /// A body the anomalies judge this frame: who it is, the entity that takes a
-/// cobweb's touch or a heat patch's scorch, and how it stands.
+/// cobweb's touch or a heat patch's scorch, how it stands, and the vehicle
+/// it rides in, if any.
 struct Body {
     who: Who,
     entity: Entity,
@@ -619,25 +622,46 @@ struct Body {
     low: bool,
     living: bool,
     touched: bool,
+    ride: Option<HullKind>,
 }
 
-/// Every body the anomalies act on: the stalker (at the wheel they are safe,
-/// except in the galosh, which a bald crushes and a shimmer takes as it
-/// would a walker) and the companions on foot.
-fn bodies(
-    stalkers: &Stalkers,
-    companions: &Companions,
-    galoshes: &Query<(&GlobalTransform, &Galosh)>,
-) -> Vec<Body> {
+impl Body {
+    /// What `kind` does to this body: on foot by `effect`, aboard behind
+    /// the protection its hull gives (`occupant_effect`).
+    fn judge(&self, kind: AnomalyKind, radius: f32, phase: Phase, victim: Victim) -> Effect {
+        match self.ride {
+            Some(hull) => occupant_effect(kind, radius, phase, victim, hull),
+            None => effect(kind, radius, phase, victim),
+        }
+    }
+}
+
+/// The vehicles the stalker can ride, as the anomalies see them.
+type Rides<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static GlobalTransform,
+        AnyOf<(&'static Vehicle, &'static Galosh, &'static Carrier)>,
+    ),
+>;
+
+/// Every body the anomalies act on: the stalker, on foot or at their seat in
+/// whatever they ride (judged there behind its hull's protection, moving as
+/// it moves), and the companions on foot.
+fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Body> {
     let stalker =
         stalkers
             .single()
             .ok()
             .and_then(|(entity, pose, locomotion, driving, touched)| {
-                let (at, moving, living) = match driving.map(|driving| galoshes.get(driving.0)) {
-                    None => (pose.translation, locomotion.gait.is_moving(), true),
-                    Some(Ok((pose, galosh))) => (pose.translation(), galosh.under_way, false),
-                    // Any other vehicle keeps its crew safe.
+                let (at, moving, ride) = match driving.map(|driving| rides.get(driving.0)) {
+                    None => (pose.translation, locomotion.gait.is_moving(), None),
+                    Some(Ok((pose, parts))) => {
+                        let (hull, moving) = hull_of(parts)?;
+                        let seat = pose.translation() + Vec3::Y * hull.seat_height();
+                        (seat, moving, Some(hull))
+                    }
                     Some(Err(_)) => return None,
                 };
                 Some(Body {
@@ -646,8 +670,9 @@ fn bodies(
                     at,
                     moving,
                     low: locomotion.gait.is_prone(),
-                    living,
+                    living: true,
                     touched,
+                    ride,
                 })
             });
     let others = companions
@@ -660,6 +685,7 @@ fn bodies(
             low: stride.0.is_prone(),
             living: true,
             touched,
+            ride: None,
         });
     stalker.into_iter().chain(others).collect()
 }
@@ -676,7 +702,7 @@ pub(super) fn trigger_anomalies(
     ),
     (stalkers, companions): (Stalkers, Companions),
     mut scorched: Query<&mut Scorched>,
-    galoshes: Query<(&GlobalTransform, &Galosh)>,
+    rides: Rides,
     mut anomalies: Query<Watch>,
 ) {
     if bringing_home(homeward) {
@@ -684,7 +710,7 @@ pub(super) fn trigger_anomalies(
     }
     let now = time.elapsed_secs();
     let dt = time.delta_secs();
-    for body in bodies(&stalkers, &companions, &galoshes) {
+    for body in bodies(&stalkers, &companions, &rides) {
         let mut scorching = false;
         for (entity, anomaly, center, mut cycle, link, mut sleep) in &mut anomalies {
             let (offset, height) =
@@ -700,7 +726,7 @@ pub(super) fn trigger_anomalies(
                 dormant: sleep.as_deref().is_some_and(|sleep| *sleep != Sleep::Awake),
                 ..phase(&cycle, now)
             };
-            match effect(anomaly.kind, anomaly.radius, phase, victim) {
+            match body.judge(anomaly.kind, anomaly.radius, phase, victim) {
                 Effect::None => continue,
                 // A heart already failing fails no faster.
                 Effect::Touch if body.touched => continue,
@@ -778,7 +804,7 @@ pub(super) fn wake_sleepers(
     time: Res<Time>,
     mut respawns: MessageReader<Respawn>,
     (stalkers, companions): (Stalkers, Companions),
-    galoshes: Query<(&GlobalTransform, &Galosh)>,
+    rides: Rides,
     mut sleepers: Query<(&Anomaly, &GlobalTransform, Option<&Link>, &mut Sleep)>,
 ) {
     if respawns.read().count() > 0 {
@@ -788,7 +814,7 @@ pub(super) fn wake_sleepers(
         return;
     }
     let now = time.elapsed_secs();
-    let bodies = bodies(&stalkers, &companions, &galoshes);
+    let bodies = bodies(&stalkers, &companions, &rides);
     for (anomaly, center, link, mut sleep) in &mut sleepers {
         let center = center.translation();
         let inside = bodies.iter().any(|body| {

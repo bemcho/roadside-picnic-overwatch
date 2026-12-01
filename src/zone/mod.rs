@@ -13,19 +13,20 @@ pub(crate) mod chapter_four;
 pub(crate) mod crater_seal;
 pub(crate) mod field;
 pub(crate) mod garage;
+mod hulls;
 pub(crate) mod markers;
 mod nuts;
 pub(crate) mod remains;
 mod tells;
-// Consumed by the occupant-aware vehicle effects (plan 04, task 2).
-#[allow(dead_code)]
 mod wreck;
+mod wreckage;
 
 #[cfg(test)]
 pub(crate) use anomalies::RAMP_GRINDER_RADIUS;
 pub(crate) use anomalies::barring_bald;
 pub use anomalies::{Anomaly, AnomalyDischarged, AnomalyKind, Discoveries};
 pub(crate) use anomalies::{Cycle, GRINDER_REST, KeepOut, Spared};
+pub(crate) use hulls::{Condition, Fleet, HullKind, shove_velocity};
 pub(crate) use nuts::{Landing, NutLanded, ThrowNut};
 pub(crate) use remains::RemainsLog;
 pub(crate) use tells::{Brushes, Drift};
@@ -60,6 +61,8 @@ impl Plugin for ZonePlugin {
         app.init_resource::<ZoneRun>()
             .init_resource::<Discoveries>()
             .init_resource::<RemainsLog>()
+            .init_resource::<Fleet>()
+            .add_message::<hulls::HullStruck>()
             .add_message::<ThrowNut>()
             .add_message::<NutLanded>()
             .add_message::<AnomalyDischarged>()
@@ -85,7 +88,10 @@ impl Plugin for ZonePlugin {
                     anomalies::send_shimmers,
                     tells::drift_shimmers,
                     anomalies::wake_sleepers,
+                    hulls::judge_hulls,
                     anomalies::trigger_anomalies,
+                    hulls::strike_hulls,
+                    hulls::tick_stalls,
                     anomalies::heal_on_respawn,
                     anomalies::stop_hearts,
                     nuts::throw_nut,

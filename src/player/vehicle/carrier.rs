@@ -29,6 +29,7 @@ use crate::world::{
     BASE, Body, Collider, Crusher, Describe, InstitutePass, Pedestrian, Pillar, Place,
     TERRAIN_HALF_SIZE, Terrain, Unclimbable, Underfoot, expedition_route,
 };
+use crate::zone::Fleet;
 
 use super::super::Player;
 use super::super::camera::OrbitCamera;
@@ -40,7 +41,7 @@ use super::track_loop::{TrackLoop, link_pose};
 use super::traffic::{Traffic, keep_right, round_corners, settle_footprint};
 use super::{
     AUTOPILOT_MIN_SPEED, DRIVE_KEYS, DriveInput, Driving, LAMP_COLOR, Lamp, Seat, Solids, Vehicle,
-    autopilot, hull_blocked, key_input, mount_spotlights, other_colliders,
+    autopilot, hobbled, hull_blocked, key_input, mount_spotlights, other_colliders,
 };
 
 /// Meters per model unit: the carrier is 7 m long.
@@ -375,6 +376,11 @@ impl Carrier {
     /// Whether it is out on an expedition, rather than parked or the stalker's.
     pub(crate) fn on_expedition(&self) -> bool {
         !matches!(self.leg, Leg::Parked | Leg::Taken { .. })
+    }
+
+    /// Moving under power, as an anomaly that takes what moves sees it.
+    pub(crate) fn under_way(&self) -> bool {
+        self.speed.abs() > super::UNDER_WAY
     }
 
     /// How hard its engine works while the stalker drives it (0-1).
@@ -925,7 +931,7 @@ type CarrierDriver<'w, 's> = Query<
 /// order, and carries them along.
 pub(crate) fn steer_carrier(
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
+    (keys, fleet): (Res<ButtonInput<KeyCode>>, Option<Res<Fleet>>),
     terrain: Res<Terrain>,
     colliders: Solids,
     mut drivers: CarrierDriver,
@@ -945,6 +951,7 @@ pub(crate) fn steer_carrier(
     }
     let autopilot = autopilot(&mut order, &pose, carrier.speed, BEND_SPEED);
     let input = autopilot.unwrap_or_else(|| key_input(&keys));
+    let input = hobbled(input, fleet.as_ref().map(|fleet| &fleet.carrier));
     let from = carrier.at();
     let footings = footings(from, &terrain, other_colliders(&colliders, entity, BODY));
     let fits = |at: Vec2, facing: Vec2| {
