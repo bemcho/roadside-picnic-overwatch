@@ -2250,7 +2250,8 @@ the stalker stands still.
   the listener's ear, culled past `CULL` 60 m from the edge; its gain is
   peak x (1 - across/reach)^2 x the phase factor, spatial scale 1/60 (so the
   gain, not the panner, fades it). Loops (reach from the edge, peak): bald
-  hum, 31 and 31.3 Hz with harmonics beating at 0.3 Hz (15 m, 0.9) and inflow
+  hum, 31 and 31.3 Hz with harmonics beating at 0.3 Hz plus a 62/62.6 Hz
+  octave pair as loud as the fundamental, for laptop speakers (15 m, 0.9) and inflow
   hiss (6 m, 0.35); fed grinder creak, fading over `SETTLING` 90 s after a
   meal (25 m, 0.6; an armed grinder is silent); jelly fizz (3 m, 0.4); ghost
   whistle rising over `GHOST_RISE` 3 s in gain and pitch (0.6 to 1.2 speed)
