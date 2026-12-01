@@ -125,6 +125,11 @@ impl Inputs {
     pub(crate) fn rows(&self) -> &[(AnomalyKind, Vec2)] {
         &self.rows
     }
+
+    /// The ways kept open: the marked road, Chapter 4's track and its ramps.
+    pub(crate) fn routes(&self) -> &[Vec<Vec2>] {
+        &self.routes
+    }
 }
 
 /// One spot of the lattice: its cell and where in it the spot strayed to.
@@ -186,7 +191,7 @@ impl Exclusion {
     }
 }
 
-fn playable(at: Vec2) -> bool {
+pub(crate) fn playable(at: Vec2) -> bool {
     at.abs().max_element() <= TERRAIN_HALF_SIZE - MIST_BAND
         && in_zone(at + Vec2::X * WALL_CLEARANCE)
 }

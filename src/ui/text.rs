@@ -144,6 +144,7 @@ pub const KIND_GUARD: &str = "Cordon guard";
 pub const KIND_TOWNSFOLK: &str = "Townsperson";
 pub const KIND_PASSAGE: &str = "Hidden passage";
 pub const KIND_ARTIFACT: &str = "Recovered artifact";
+pub const KIND_ZONE_ARTIFACT: &str = "Artifact";
 pub const KIND_ANOMALY: &str = "Anomaly";
 pub const KIND_EXPEDITION: &str = "Institute expedition";
 
@@ -562,6 +563,11 @@ pub fn save_confirm_overwrite(name: &str) -> String {
 }
 
 /// Formats the per-run Zone statistics line for the HUD.
+/// The HUD's line for a moment after the stalker takes an artifact.
+pub fn artifact_taken(title: &str) -> String {
+    format!("Taken: {title}")
+}
+
 pub fn hud_zone_stats(artifacts: u32, anomalies: u32) -> String {
     format!("Artifacts: {artifacts} | Anomalies triggered: {anomalies}")
 }

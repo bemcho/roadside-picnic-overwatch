@@ -26,6 +26,8 @@ pub struct Pillar {
 
 impl Pillar {
     /// A single pillar centered on its entity, `height` tall.
+    // Only the tests' stand-in solids use it since the placeholder artifacts went.
+    #[cfg_attr(not(test), expect(dead_code))]
     pub const fn centered(radius: f32, height: f32) -> Self {
         Self {
             x: 0.0,

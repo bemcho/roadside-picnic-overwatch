@@ -61,6 +61,8 @@ pub enum Place {
     /// A New Harmont townsperson walking the streets.
     Townsfolk(TownsfolkRole),
     Artifact(usize),
+    /// An artifact lying in the Zone, by its `ARTIFACT_COPY` index.
+    ZoneArtifact(usize),
     /// The Institute's hover platform.
     Galosh,
     /// A found anomaly, or one whose tell shows.

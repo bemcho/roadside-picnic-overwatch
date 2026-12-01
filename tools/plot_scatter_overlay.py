@@ -6,9 +6,12 @@ scatter bake (`cargo test --release bake_scatter -- --ignored`), both in
 target/world-dump/ or $WORLD_DUMP_DIR, and writes one PNG: hillshaded ground,
 water and wet ground, site footprints, the marked routes, the railway and
 the pylon line, the hand-placed rows (grey rings) and the appended rows
-(coloured by kind, numbered; lightning pairs joined).
+(coloured by kind, numbered; lightning pairs joined). With --artifacts it
+also draws the artifacts (`cargo test --release bake_artifacts -- --ignored`,
+artifacts.json): diamonds by tier, a tick to the anomaly each was born of,
+and writes artifacts_overlay.png instead.
 
-    python3 tools/plot_scatter_overlay.py [--dump DIR] [--out FILE] [--scale M_PER_PX]
+    python3 tools/plot_scatter_overlay.py [--dump DIR] [--out FILE] [--scale M_PER_PX] [--artifacts]
 
 x runs to the right, z down the image (the dump's row order); the Perimeter
 wall is the right edge.
@@ -32,6 +35,11 @@ KIND_COLOURS = {
     "SilverCobweb": (255, 255, 255),
     "Shadow": (120, 120, 120),
     "CrawlingShimmer": (80, 120, 255),
+}
+TIER_COLOURS = {
+    "Common": (255, 255, 255),
+    "Uncommon": (0, 230, 255),
+    "Rare": (255, 0, 255),
 }
 ROUTE_COLOURS = {
     "marked_road": (255, 255, 255),
@@ -64,9 +72,11 @@ def main():
     parser.add_argument("--dump", default=default_dump, type=Path)
     parser.add_argument("--out", default=None, type=Path)
     parser.add_argument("--scale", default=1.0, type=float, help="meters per pixel")
+    parser.add_argument("--artifacts", action="store_true", help="draw artifacts.json too")
     args = parser.parse_args()
     dump = args.dump
-    out = args.out or dump / "scatter_overlay.png"
+    name = "artifacts_overlay.png" if args.artifacts else "scatter_overlay.png"
+    out = args.out or dump / name
 
     meta = json.loads((dump / "masks" / "meta.json").read_text())
     field = load_planes(dump / "masks" / "field.bin", meta, meta["field_planes"])
@@ -127,6 +137,22 @@ def main():
         draw.text((cx + 6, cy - 6), str(row["index"]), fill=(255, 255, 255), stroke_width=2,
                   stroke_fill=(0, 0, 0))
 
+    artifacts = []
+    if args.artifacts:
+        artifacts = json.loads((dump / "artifacts.json").read_text())["artifacts"]
+        for artifact in artifacts:
+            cx, cy = px(artifact["x"], artifact["z"])
+            source = by_index.get(artifact["from"])
+            if source is not None:
+                draw.line([(cx, cy), px(source["x"], source["z"])], fill=(0, 0, 0), width=1)
+            r = 4
+            colour = TIER_COLOURS.get(artifact["tier"], (255, 255, 255))
+            draw.polygon([(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)],
+                         fill=colour, outline=(0, 0, 0))
+            if artifact["from"] is None:
+                draw.text((cx + 6, cy - 6), artifact["kind"], fill=colour, stroke_width=2,
+                          stroke_fill=(0, 0, 0))
+
     legend = [(kind, colour) for kind, colour in KIND_COLOURS.items()
               if any(r["kind"] == kind and r["batch"] == 1 for r in rows)]
     y = 8
@@ -137,6 +163,9 @@ def main():
     notes = ["grey rings: rows 0-40", "white: marked road", "amber: Chapter 4",
              "brown: railway", "violet: pylon line", "tan: site + 3 m corridor",
              f"{args.scale:g} m/px, x right, z down"]
+    if artifacts:
+        notes += [f"diamonds: {len(artifacts)} artifacts",
+                  "white common, cyan uncommon, magenta rare", "named: loose"]
     for note in notes:
         draw.text((8, y), note, fill=(255, 255, 255), stroke_width=2, stroke_fill=(0, 0, 0))
         y += 14
