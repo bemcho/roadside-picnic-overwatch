@@ -1582,6 +1582,53 @@ the stalker stands still.
   (Kirill) tears every thread passing within 0.45 m of it between its feet
   and 1.9 m up (`tear_threads`; 4 of 5 for one standing 1 m out, none at the
   empty); torn ones hide until a `Respawn` (`mend_cobwebs`).
+- **Zone models** (`src/assets/zone.rs`, paths in `src/assets/mod.rs`,
+  `tools/derive_zone_models.py`): the catalogue of every
+  model the anomaly remains, the vehicle wrecks and the ambient dressing
+  spawn (spec 07, `doc/Research-Ambient.txt`). `ZoneProp::model()` gives the
+  model to spawn now as `ZoneModel { near, far, scale, yaw, origin }`
+  (meters per model unit; the yaw faces it +Z). A prop whose own file is not
+  made yet (`Origin::Pending`, or `AwaitingTripo` until the user approves a
+  paid generation) shows an existing stand-in, so no stream waits on a model;
+  `ZoneProp::awaited()` names the file it will have. Files of its own live in
+  `assets/models/zone/{medium,low}/`: one primitive and one material each,
+  identity node, grounded at y = 0, centered on the footprint, length along
+  +Z, so they load with `load_single_primitive` and instance; the far tier has
+  no texture and draws with the near material (`zone::far_mesh`).
+  `assets::preload_game_assets` preloads them (`zone::preload`); reused models
+  are preloaded by their owners. Budgets (tests `made_models_*`): small props
+  near ≤ 3,000 triangles with one ≤ 1024 px texture, far ≤ 600; rolling
+  stock, pylons, the watchtower and the lift near ≤ 12,000 (≤ 2048 px), far
+  ≤ 1,500; the warehouse near ≤ 60,000, far ≤ 6,000. No zone model is a
+  landmark, so none has a `uhd/` tier. The sources and uncompressed tiers
+  are in the assets workspace's `models/zone/`.
+  - Warehouse: the Tripo shed (open steel frame, gantry, crates) the game
+    once loaded, restored from the workspace's grounded medium model by
+    `python3 tools/derive_zone_models.py warehouse` (tangents baked, 4 zero
+    tangents fixed; far tier collapsed to 6,000). Its collider
+    `src/world/pillars/warehouse.rs` was generated from this file and fits
+    it (test `the_warehouse_collider_fits_its_restored_model`); at 30 m per
+    unit it is about 29 m square and 11 m tall.
+  - The mapping, by spec 07's rows (status of this branch):
+
+    | Item | Model |
+    |---|---|
+    | Pressed silhouette, star stain, fern scorch, ash outline, bitumen smear, iridescent puddle, stump cavity, painted symbols | decal cells (`ZoneDecal`) of `ZONE_DECALS`, on flat meshes built in Rust (pending) |
+    | Black candle figure, boots (one, pair, softened), gas mask (whole, cracked), torn rubber suit, ceramic container, lead canister, ampoules, burst bottles, papers and boards | `ZoneProp` of the same name (pending: canister stand-in) |
+    | Human skeleton (lying, partial), dog skeleton, bird carcass, flattened bird | `HumanSkeleton`, `PartialSkeleton`, `DogSkeleton`, `BirdCarcass`, `FlattenedBird` (pending) |
+    | Crushed or rolled sedan, pressed helicopter, twisted quarry truck, wrecked crawler, galosh | `Sedan`, `Helicopter`, `QuarryTruck`, `Crawler`, `Galosh`: the runtime models at their yard scales, bent once by design 4 |
+    | Station wagon | `StationWagon`: awaits Tripo; the sedan stands in |
+    | Wrecked Institute drones | `Discdrone`, `Clawdrone` (the machines, reused) |
+    | Boxcar, tanker, tank wagon, bogie wreck, flatbed | `Boxcar`, `Tanker`, `TankWagon`, `BogieWreck`, `Flatbed` (pending: the train stands in); rails twisted by grinders bend `railway.rs`'s rail pieces |
+    | Warehouse, hydraulic lift, belongings on tables | `Warehouse` (made), `HydraulicLift`, `TableClutter` (pending) |
+    | Lattice pylon standing and toppled; cables | `Pylon`, `ToppledPylon` (pending); cables are catenaries built in Rust |
+    | Watchtower and its searchlight; acoustic and motion poles | `Watchtower`, `Searchlight` (a separate head to sweep), `AcousticPole`, `MotionPole` (pending) |
+    | Hollow-stump stash, stone cairns | `HollowStump` (the marsh kit's `swamp_76`), `CairnStone` (`rock-2m` at 0.3 m) |
+    | Old nut trails | the nut mesh of `zone/nuts.rs`, laid in chains |
+    | Vitreous trees; pale weeds; mud and oil bogs; dead groves; slime ditches | material variants of `tree_dead`/`tree_birch` and the weed species; `mud_bog`, `dead_forest`, `slime_ditch` as they are |
+    | Pine | none in the workspace (only cards and dead snags) and no procedural trees: awaits Tripo; `tree_dead` stands in |
+    | Feral dog; crows; living dead | `Mutt` stands in for a Tripo dog; `raven`; a townsfolk rig with a desiccated material |
+    | Leaves in mid-air, insects | particles built in Rust |
 - **Chapter 1** (`src/story/`): the novel's first run, for the full empty.
   `Chapter` moves through `Stage`s on a pure rule (`next_stage`, tested):
   Briefing (Kirill and Tender wait beside the galosh at `BERTH`, 805, -75 in

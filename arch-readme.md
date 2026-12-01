@@ -153,6 +153,7 @@ flowchart LR
 | Saved progress | `src/save/`, `src/ui/saves.rs` | `SavePlugin`: slots and format, loading in place, autosave (minute, danger, quit); the save/load menu (`SaveMenu`) |
 | States | `src/states.rs` | `AppState::Loading/InGame`, `InGamePhase::Running/Paused/Dead`, `CutScene::Off/Playing`, `Expedition::Off/UnderWay` |
 | Asset paths | `src/assets/` | Canonical paths, preload handles, shared GLB loader helpers |
+| Zone models | `src/assets/zone.rs` | The catalogue the remains, wrecks and ambient dressing spawn from: `ZoneProp::model()` (reused model, own `models/zone/` file, or a stand-in while one is awaited), `ZoneDecal` atlas cells, `zone::preload` |
 | Render tuning | `src/render/mod.rs`, `rigs.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility) |
 | RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,upload,residency,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScans` budget, admission, prefill and eviction, paced upload (`UploadQueue`), render-world residency, live `VK_EXT_memory_budget` reading, `GpuTier` (modest, strong or exceptional from the card's size, or forced by `--gpu-tier`), the `ScanTraffic` message and the `--trace-frames` CSV (`FrameTracePlugin`) |
 | Player | `src/player/` | Stalker, camera, input, gravity, crawling, vehicle interaction, night lamps (`lamps.rs`: head lamp, galosh bow lamp) |
@@ -1569,7 +1570,7 @@ collision, level of detail and hover text:
 | Another New Harmont house | town piece | `src/world/town.rs` |
 | Part of the yard, the Perimeter or a gate | cordon | `src/world/cordon.rs` |
 | Inside the hangar | hangar prop | "How to add a new hangar prop" above |
-| Unnamed clutter (a shed, a wreck) | seeded scatter | the nearest of `marsh.rs`, `rocks.rs`, `railway.rs` |
+| Unnamed clutter (a shed, a wreck) | seeded scatter | the nearest of `marsh.rs`, `rocks.rs`, `railway.rs`; its model from `assets::zone::ZoneProp` |
 
 A New Harmont house:
 
