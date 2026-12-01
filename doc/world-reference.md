@@ -293,6 +293,8 @@ the stalker stands still.
   bushes in `shaders/plant_wind.wesl` (each vertex by its height above the
   instance's root), sways the nearest plant's full scan from the root, drifts and churns the ground fog,
   and swings the coat of a rig built with coat bones (the soldier has none).
+  It is heard only in its gusts (`audio/wind.rs`, see Audio): silent in a
+  calm, so the wind sounds exactly when the plants bend.
 - **Plants** (`src/world/plants.rs`): dry weeds (dry grass, dandelion,
   ragweed) favor dry ground, shrubs (shrub, bramble, dog rose, elder, juniper,
   wormwood) favor woodland, thornbushes the uplands, and damp weeds (hogweed,
@@ -2312,9 +2314,9 @@ the stalker stands still.
   within 90 m and fading out by 650 m. Helicopter rotors and machine blasts
   have their own voices (see Rescue helicopter and Machines); a landing nut
   clinks, plops or, in a bald, slams (see Nuts). N mutes both positional and non-positional audio.
-  *Ambience stems* (`audio/{ambience,stems}.rs`): the base (wind, drone, the
-  far moans and pings; 150 s), the birds (the old loop's chirps alone, 150 s,
-  normalized with the base so the two sum to the old loop) and the insects
+  *Ambience stems* (`audio/{ambience,stems}.rs`): the base (drone, the far
+  moans and pings; 150 s), the birds (the old loop's chirps alone, 150 s)
+  and the insects
   (a soft rasping buzz of four voices, a 12 s seamless loop, RMS 0.045).
   `sync_ambience_stems` sets each from the listener's ear: the base stays at
   1; the birds and the insects take the quietest any anomaly makes them
@@ -2324,7 +2326,41 @@ the stalker stands still.
   warning and for `STRUCK_HUSH` 5 s after a strike, jelly 8 m and heat 12 m
   (insects only); a sleeper not yet woken hushes nothing. The insects play
   by day only (times `WorldClock::daylight`). The stems keep playing while
-  paused, as the single loop did.
+  paused, as the single loop did. The base and the birds play at the fixed
+  `MIX_GAIN` 7.4689, the gain that once brought their mix (with the wind in
+  it) to RMS 0.19, so each layer is as loud as it was: their mix is now RMS
+  0.13, peak 0.68 (was 0.80), and the base has no noise bed (sample
+  roughness RMS(diff)/RMS 0.054, was 0.49). The old base wind, one-pole
+  low-passed noise at ~350 Hz with a brown rumble, sounded like falling
+  water and masked the Zone; it is kept, unplayed, as `add_rushing_water`
+  for a future waterfall or fast river (the map has none).
+  *Wind* (`audio/wind.rs`, all clips made once at startup in `WindSounds`):
+  silent in a calm; each gust of `Wind::gust` brings four parts. The air
+  passing: band-passed noise (700–3500 Hz plus a fainter 2.5–6 kHz layer)
+  with a 0.9 Hz wobble, a seamless 10 s loop (`WindAir`) that plays on at
+  gain 0 through calms and eases (0.15 s) to `gust^1.3`; no rumble below
+  700 Hz. One-shots (`WindCue`), picked by `GustScheduler` from a generator
+  seeded per gust, never one variant twice in a row, each family's events
+  coming at a rate that rises from its onset to a full gust: puffs from gust
+  0.15 (2.2/s at full), the coat's slaps on foot only from 0.5 (1.3
+  clusters/s), whistles from 0.4 (1/s). Puffs: 8 variants, 0.25–0.7 s, bands
+  from 400–1400 Hz up 2.5–4.5x, quick rise; the two biggest only from gust
+  0.55 and 0.7; peak 0.11–0.22 times the gust. Slaps: 8 weights, 3–8 cracks
+  of 10–25 ms fluttering at 7–12 Hz, from a heavy hem (150–1200 Hz) to a
+  light collar (450–3200 Hz, only from gust 0.75); peak 0.11–0.2 times the
+  gust squared. Whistles: 21 holes, a noise-excited resonance (Q 60, a
+  beating pair 160) wavering 2%: 700 Hz–5 kHz, 0.3–2.8 s, steady, rising or
+  falling by a third, warbling (6.5 Hz), pulsing (5 Hz), overblown (leaping
+  to the octave at its peak) or a beating pair 6 Hz apart; peak 0.04 (faint)
+  to 0.18 (clear) times the gust; common chirps (weight 2–3, from gust 0.4,
+  0.3–0.6 s), longer calls (1.2, from 0.5, 0.8–1.4 s), strong calls (0.8,
+  from 0.75, 1.5–2 s) and rare long moans (0.3, from 0.85, 2.5–2.8 s).
+  Levels sit below the approved prototype (air 2/3, puffs and slaps 0.6,
+  whistles 0.75), so the ambience plus a full gust peaks at most 0.80, the
+  old ambience's own peak, wherever the gust falls (a gust's wind alone
+  peaks under 0.35). Paused (or dead) the air and every wind one-shot are
+  dropped, as `Wind` waits with the game; N mutes them; all leave with the
+  Zone. It does not follow `Indoors` (nor does the ambience).
   *Anomaly voices* (`audio/anomalies.rs`, all clips made once at startup in
   `AnomalySounds`): one looping spatial voice per (anomaly, `Hum`) heard at
   the listener's ear, culled past `CULL` 60 m from the edge; its gain is
