@@ -247,7 +247,7 @@ pub(super) fn fly_nuts(
     (time, terrain): (Res<Time>, Res<Terrain>),
     look: Res<NutLook>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut nuts: Query<(Entity, &mut Nut, &mut Transform)>,
+    mut nuts: Query<(Entity, &mut Nut, &mut Transform, &ChildOf)>,
     mut anomalies: Query<(
         Entity,
         &Anomaly,
@@ -259,7 +259,7 @@ pub(super) fn fly_nuts(
 ) {
     let dt = time.delta_secs();
     let now = time.elapsed_secs();
-    for (nut, mut flight, mut pose) in &mut nuts {
+    for (nut, mut flight, mut pose, zone) in &mut nuts {
         if flight.resting {
             continue;
         }
@@ -297,7 +297,7 @@ pub(super) fn fly_nuts(
         let on = land_nut(
             (&mut commands, &mut materials),
             &look,
-            nut,
+            (nut, zone.parent()),
             &mut pose,
             landed_in,
             wet,
@@ -339,10 +339,11 @@ fn show(
 }
 
 /// Lays a nut down in what it `landed_in`, and says what it came down on.
+/// A bald's ring goes under the nut's `zone` root, beside the nut.
 fn land_nut(
     (commands, materials): (&mut Commands, &mut Assets<StandardMaterial>),
     look: &NutLook,
-    nut: Entity,
+    (nut, zone): (Entity, Entity),
     pose: &mut Transform,
     landed_in: Option<(Entity, AnomalyKind)>,
     wet: bool,
@@ -378,7 +379,7 @@ fn land_nut(
                 cull_mode: None,
                 ..default()
             });
-            commands.spawn(slam(look, ring, pose.translation, now));
+            commands.spawn((slam(look, ring, pose.translation, now), ChildOf(zone)));
             Landing::Bald
         }
         _ if wet => Landing::Water,
@@ -391,7 +392,9 @@ fn slam_tint(strength: f32) -> Color {
 }
 
 /// The ring of pressed grass a bald sends out from where it slams a nut down,
-/// with a material of its own to fade.
+/// with a material of its own to fade. It lies under the Zone's root (at the
+/// origin), never as a root of its own: a second root would leave every
+/// `roots.single()` (throwing a nut, laying the anomalies) without one.
 fn slam(look: &NutLook, ring: Handle<StandardMaterial>, at: Vec3, now: f32) -> impl Bundle {
     (
         MeshMaterial3d(ring),
@@ -404,7 +407,6 @@ fn slam(look: &NutLook, ring: Handle<StandardMaterial>, at: Vec3, now: f32) -> i
             .with_rotation(Quat::from_rotation_x(-FRAC_PI_2))
             .with_scale(Vec3::splat(0.2)),
         NotShadowCaster,
-        ZoneRoot,
     )
 }
 
@@ -489,6 +491,76 @@ mod tests {
         assert!(yanked.y < -30.0 && yanked.x > 0.0, "{yanked}");
         let grinder = react(AnomalyKind::MeatGrinder, false, offset);
         assert!(matches!(grinder, Reaction::None));
+    }
+
+    #[test]
+    // A slam's ring once was a second `ZoneRoot`: for its 0.7 s the nuts had
+    // no single root to land under, and the next throw was lost.
+    fn a_slam_rings_under_the_zone_root_and_the_next_nut_still_flies() {
+        use std::time::Duration;
+
+        use bevy::time::TimeUpdateStrategy;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                16,
+            )))
+            .insert_resource(Terrain::new())
+            .add_message::<ThrowNut>()
+            .add_message::<NutLanded>()
+            .add_systems(Startup, prepare_nuts)
+            .add_systems(Update, (throw_asked_nuts, fly_nuts).chain());
+        let bald = Vec2::new(-300.0, 40.0);
+        let ground = app.world().resource::<Terrain>().mesh_height_at(bald);
+        let bald = bald.extend(ground).xzy();
+        let root = app
+            .world_mut()
+            .spawn((ZoneRoot, Transform::default(), Visibility::default()))
+            .id();
+        app.world_mut().spawn((
+            Anomaly::new(AnomalyKind::MosquitoBald, 0),
+            Cycle::default(),
+            GlobalTransform::from_translation(bald),
+        ));
+        let throw = ThrowNut {
+            from: bald + Vec3::new(6.0, 1.5, 0.0),
+            to: bald,
+        };
+        app.world_mut().write_message(throw);
+        let slams = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query_filtered::<&ChildOf, With<BaldSlam>>()
+                .iter(world)
+                .map(ChildOf::parent)
+                .collect::<Vec<_>>()
+        };
+        for _ in 0..120 {
+            app.update();
+            if !slams(&mut app).is_empty() {
+                break;
+            }
+        }
+        assert_eq!(slams(&mut app), vec![root], "the ring lies under the root");
+        let world = app.world_mut();
+        let roots = world
+            .query_filtered::<(), With<ZoneRoot>>()
+            .iter(world)
+            .count();
+        assert_eq!(roots, 1, "one root for the Zone's objects");
+        let throw = ThrowNut {
+            from: bald + Vec3::new(6.0, 1.5, 0.0),
+            to: bald + Vec3::new(9.0, 0.0, 0.0),
+        };
+        app.world_mut().write_message(throw);
+        app.update();
+        assert!(!slams(&mut app).is_empty(), "thrown while the ring spreads");
+        let world = app.world_mut();
+        let nuts = world.query::<&Nut>().iter(world).count();
+        assert_eq!(nuts, 2, "the second nut flies");
     }
 
     #[test]

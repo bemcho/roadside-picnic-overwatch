@@ -1537,7 +1537,11 @@ the stalker stands still.
   the nut's crunch (heard to 160 m). A bald presses the nut flat as a coin and
   sends a ring of pressed grass out to its 4.5 m edge in 0.7 s
   (`BaldSlam`, `spread_slams`), showing how far it reaches; the found bald's
-  stakes follow. Tests `a_slam_runs_out_to_the_balds_edge_and_fades`,
+  stakes follow. The ring lies under the `ZoneRoot`, beside the nuts, never as
+  a root of its own: a second root left every `roots.single()` without one,
+  and a nut thrown while a ring spread was lost. Tests
+  `a_slam_runs_out_to_the_balds_edge_and_fades`,
+  `a_slam_rings_under_the_zone_root_and_the_next_nut_still_flies`,
   `a_bald_slam_carries_farther_than_a_clink`. The story throws one
   too (`ThrowNut { from, to }`, the bald's cut scene).
 - **Marked road** (`src/zone/markers.rs`, `roads::CHAPTER_ONE`): the road
