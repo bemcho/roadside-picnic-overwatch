@@ -2217,7 +2217,22 @@ the stalker stands still.
   a v1 file still reads (no date: the lists show and sort it by the
   file's modification time), as does a v2 one from before Chapter 4 (no
   `chapter4 done`: not done). A chapter that stands done is always among those
-  finished. A file the game can't read (damaged, not UTF-8, no
+  finished. After `found` come optional victim-remains lines, one per group,
+  oldest first: `remains <id> <kind> <anomaly> <of> <x> <z> <yaw> [shape...]`
+  (`zone/remains.rs`: `RemainsLog`, `RemainsRecord`). The id is unique and
+  given in creation order (`RemainsLog::next_id`); kind is what lies there
+  (`silhouette`, `candle`, `boot`, `body`, `scorch`, `ash`, `gear`, `wreck`),
+  anomaly its placement index, of whose they were (`red`, `arthur`, `car`,
+  `galosh`, `carrier`, `patrol`), and shape the finite numbers of the pose or
+  deformation that rebuilds them, read by kind. At most `REMAINS_CAP` = 24
+  groups are kept, the youngest ids (`RemainsLog::insert`, whatever the order
+  they come in, so an evicted group never comes back). A save without them
+  (every one from before) reads with none and writes back byte for byte. The
+  lines are read wherever they stand; a damaged one (unknown word, a missing or
+  non-finite number, a negative index) or a second one under a kept id is
+  dropped alone with a warning: the save still reads and is not unreadable. The
+  remains are kept, like the found anomalies, by a chapter replay. A file the
+  game can't read (damaged, not UTF-8, no
   permission) is listed as "Unreadable save" and can't be loaded; saving
   over it still asks first.
   - **The menu** (`SaveMenu::{Closed, Load, Save}`, a top-level state): on

@@ -1,6 +1,7 @@
 //! Saved progress: the ground the stalker has surveyed, the time of day and
 //! where the stalker and their car stand, and the Institute's carrier once
-//! they have taken it, the anomalies found and the chapters finished.
+//! they have taken it, the anomalies found, the remains the Zone keeps
+//! (`zone/remains.rs`) and the chapters finished.
 //! Seven slots (`slots.rs`): the autosave, written every minute, after
 //! danger (`autosave.rs`) and on quitting, and six the player saves into
 //! from the F5 list (`ui/saves.rs`). A save is restored on entering the
@@ -18,7 +19,7 @@ use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::story::expedition::{Leg, MORNING, Walk, WalkScene, borscht_door};
 use crate::story::{Chapter, Finished};
 use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot, parked_car};
-use crate::zone::Discoveries;
+use crate::zone::{Discoveries, RemainsLog};
 
 mod autosave;
 mod progress;
@@ -199,6 +200,7 @@ type RestoredResources<'w> = (
     Option<ResMut<'w, Chapter>>,
     Option<ResMut<'w, Finished>>,
     Option<ResMut<'w, Walk>>,
+    Option<ResMut<'w, RemainsLog>>,
 );
 
 /// Puts the saved progress into the Zone: everything the save holds is set,
@@ -207,7 +209,7 @@ type RestoredResources<'w> = (
 fn restore_progress(
     mut commands: Commands,
     (saved, terrain, time): (Res<SavedProgress>, Res<Terrain>, Res<Time>),
-    (explored, clock, discoveries, chapter, finished, walk): RestoredResources,
+    (explored, clock, discoveries, chapter, finished, walk, remains): RestoredResources,
     mut stalkers: Stalker,
     mut cars: Car,
     mut carriers: Carriers,
@@ -253,6 +255,9 @@ fn restore_progress(
             Walk::starting()
         };
     }
+    if let Some(mut remains) = remains {
+        *remains = progress.remains.clone();
+    }
     restored.write(SaveRestored);
     commands.remove_resource::<SavedProgress>();
 }
@@ -290,8 +295,9 @@ fn request_autosave(
 
 /// A replay of `chapter` from its start: the stalker and car back in the
 /// yard and the carrier at the Institute, keeping the ground surveyed, the
-/// anomalies found and the chapters finished in `newest`. Chapter 4 starts
-/// at the Borscht's door in the evening, with Chapter 1 behind it.
+/// anomalies found, the remains and the chapters finished in `newest`.
+/// Chapter 4 starts at the Borscht's door in the evening, with Chapter 1
+/// behind it.
 pub(crate) fn chapter_start(chapter: u8, newest: &Progress, terrain: &Terrain) -> Progress {
     /// The hour Chapter 1 begins at: the run passes the Perimeter at nine.
     const CHAPTER_ONE_HOUR: f32 = 9.0;
@@ -345,7 +351,7 @@ fn woken_after_the_walk(progress: Progress, terrain: &Terrain) -> Progress {
     }
 }
 
-/// A game from the beginning: nothing surveyed, found or finished.
+/// A game from the beginning: nothing surveyed, found, left or finished.
 pub(crate) fn new_game(terrain: &Terrain) -> Progress {
     let car = parked_car(terrain);
     let forward = car.rotation * Vec3::Z;
@@ -361,6 +367,7 @@ pub(crate) fn new_game(terrain: &Terrain) -> Progress {
         finished: Default::default(),
         saved_at: 0,
         surveyed: Explored::default().cells().collect(),
+        remains: RemainsLog::default(),
     }
 }
 
@@ -371,6 +378,7 @@ impl Progress {
             found: newest.found.clone(),
             finished: newest.finished.clone(),
             surveyed: newest.surveyed.clone(),
+            remains: newest.remains.clone(),
             ..self
         }
     }
@@ -402,6 +410,7 @@ type SavedResources<'w> = (
     Option<Res<'w, Chapter>>,
     Option<Res<'w, Finished>>,
     Option<Res<'w, Walk>>,
+    Option<Res<'w, RemainsLog>>,
 );
 
 /// The states the save reads: whether the stalker is dead, whether the walk
@@ -414,7 +423,7 @@ type SavedStates<'w> = (
 
 fn save_progress(
     (terrain, (phase, expedition, walk_scene)): (Res<Terrain>, SavedStates),
-    (explored, clock, discoveries, chapter, finished, walk): SavedResources,
+    (explored, clock, discoveries, chapter, finished, walk, remains): SavedResources,
     stalkers: SavedStalker,
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
     seats: Query<(&Transform, &Seat, Has<Slung>), Without<Player>>,
@@ -478,6 +487,7 @@ fn save_progress(
             .unwrap_or_default(),
         saved_at: now(),
         surveyed: explored.cells().collect(),
+        remains: remains.map(|log| log.clone()).unwrap_or_default(),
     };
     let walking = expedition.is_some_and(|walk| *walk.get() == Expedition::UnderWay);
     let last_words = walk_scene.is_some_and(|scene| scene.0 == Leg::Done);
@@ -559,6 +569,7 @@ mod tests {
         world.insert_resource(WorldClock::default());
         world.insert_resource(Discoveries::default());
         world.insert_resource(Chapter::default());
+        world.insert_resource(RemainsLog::default());
         world.init_resource::<Messages<SaveRestored>>();
         let stalker = world.spawn((Player::default(), Transform::default())).id();
         let car = world.spawn((Vehicle::default(), Transform::default())).id();
@@ -587,6 +598,7 @@ mod tests {
         assert_eq!(pose.translation.xz(), Vec2::new(-356.0, -588.5));
         let found: Vec<u16> = world.resource::<Discoveries>().0.iter().copied().collect();
         assert_eq!(found, saved.found);
+        assert_eq!(*world.resource::<RemainsLog>(), saved.remains);
         assert!(world.resource::<Chapter>().done());
         assert_eq!(world.resource::<Messages<SaveRestored>>().len(), 1);
     }
@@ -692,6 +704,7 @@ mod tests {
         assert_eq!(start.surveyed, newest.surveyed);
         assert_eq!(start.found, newest.found);
         assert_eq!(start.finished, newest.finished);
+        assert_eq!(start.remains, newest.remains, "the Zone remembers");
         assert!(!start.chapter_one);
         assert_eq!(start.carrier, None);
         assert_eq!(start.hours, 9.0);
@@ -704,6 +717,7 @@ mod tests {
         let terrain = Terrain::new();
         let fresh = new_game(&terrain);
         assert!(fresh.found.is_empty() && fresh.finished.is_empty() && !fresh.chapter_one);
+        assert!(fresh.remains.records().is_empty());
         // Only Harmont is known; the Zone's corner cell is not.
         assert!(
             fresh

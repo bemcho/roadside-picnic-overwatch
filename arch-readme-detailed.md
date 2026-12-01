@@ -585,7 +585,7 @@ sequenceDiagram
     P->>P: begin_load (PostUpdate): PendingLoad, InGamePhase::Running
     P->>U: apply_load (StateTransition, after the resume): Respawn, SavedProgress
     U->>U: every Respawn reader clears what the save replaces
-    P->>P: restore_progress (PostUpdate): survey, clock, stalker, car, carrier, found, Chapter, Finished
+    P->>P: restore_progress (PostUpdate): survey, clock, stalker, car, carrier, found, remains, Chapter, Finished
     M->>L: SaveTo(Player(n)) from the F5 list
     L->>L: request_autosave: SaveTo(Autosave) every 60 s, after danger, on AppExit
     L->>F: save_progress: write slot.tmp, rename over the slot
@@ -597,8 +597,13 @@ sequenceDiagram
   `migrate` (the old single `progress.txt` becomes the autosave).
 - **Format** (`save/progress.rs`): header `roadside-picnic progress 2`, then
   `saved <unix seconds>`, `hours`, `stalker x y z`, `car x y z yaw`, optional
-  `carrier x z yaw`, `found`, `chapter1 done`, `chapter4 done` and `finished`,
-  and `surveyed` as a 0/1 string. A v1 file (no `saved`, no `finished`) still
+  `carrier x z yaw`, `found`, any `remains <id> <kind> <anomaly> <of> <x> <z>
+  <yaw> [shape...]` (the `RemainsLog` of `zone/remains.rs`, capped at 24
+  groups, youngest ids kept), `chapter1 done`, `chapter4 done` and `finished`,
+  and `surveyed` as a 0/1 string. Remains lines are partitioned out before the
+  ordered fields and read wherever they stand; a damaged one is dropped alone
+  (a lost group of remains must not cost the save), so it never makes the slot
+  unreadable, and a save without any writes back byte for byte. A v1 file (no `saved`, no `finished`) still
   reads, dated in the lists by its modification time (`slots::dated`), as
   does a v2 one from before Chapter 4 (no `chapter4 done`, so not done); a chapter that stands done is inserted into `finished` on reading. A wrong
   header, a non-finite number or a parse error, like a file that is not UTF-8

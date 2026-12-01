@@ -1,16 +1,21 @@
 //! The save's text format: one `key values` line per field.
 
 use std::collections::BTreeSet;
+use std::fmt::Write;
 
 use bevy::prelude::*;
 
 #[cfg(test)]
 use crate::world::Explored;
+use crate::zone::RemainsLog;
+use crate::zone::remains::{RemainsKind, RemainsRecord, Victim};
 
 const HEADER: &str = "roadside-picnic progress 2";
 /// Saves before the slots: no time saved, and `chapter1 done` was the only
 /// record of a finished chapter.
 const HEADER_V1: &str = "roadside-picnic progress 1";
+/// The key of a victim-remains line, one per group, written after `found`.
+const REMAINS: &str = "remains";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Progress {
@@ -35,6 +40,9 @@ pub(crate) struct Progress {
     /// slot list dates by its file instead).
     pub saved_at: u64,
     pub surveyed: Vec<bool>,
+    /// The victim groups the Zone keeps (`remains` lines); none in a save
+    /// from before them.
+    pub remains: RemainsLog,
 }
 
 impl Progress {
@@ -56,6 +64,7 @@ impl Progress {
             let indices: Vec<String> = self.found.iter().map(u16::to_string).collect();
             format!("found {}\n", indices.join(" "))
         };
+        let remains: String = self.remains.records().iter().map(remains_line).collect();
         let chapter = if self.chapter_one {
             "chapter1 done\n"
         } else {
@@ -73,13 +82,18 @@ impl Progress {
             format!("finished {}\n", chapters.join(" "))
         };
         format!(
-            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{chapter}{chapter_four}{finished}surveyed {surveyed}\n",
+            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{chapter}{chapter_four}{finished}surveyed {surveyed}\n",
             self.saved_at, self.hours, self.car_yaw
         )
     }
 
     pub fn from_text(text: &str) -> Option<Self> {
-        let mut lines = text.lines().peekable();
+        // Remains lines are read wherever they stand, and a damaged one is
+        // dropped alone: losing a group of remains must not lose the save.
+        let (remains, lines): (Vec<&str>, Vec<&str>) = text
+            .lines()
+            .partition(|line| line.split(' ').next() == Some(REMAINS));
+        let mut lines = lines.into_iter().peekable();
         let v1 = match lines.next()? {
             HEADER => false,
             HEADER_V1 => true,
@@ -157,17 +171,81 @@ impl Progress {
             finished,
             saved_at,
             surveyed,
+            remains: read_remains(&remains),
         })
     }
 }
 
+/// `remains <id> <kind> <anomaly> <of> <x> <z> <yaw> [shape...]`.
+fn remains_line(record: &RemainsRecord) -> String {
+    let RemainsRecord {
+        id,
+        kind,
+        anomaly,
+        of,
+        at,
+        yaw,
+        shape,
+    } = record;
+    let mut line = format!(
+        "{REMAINS} {id} {} {anomaly} {} {} {} {yaw}",
+        kind.word(),
+        of.word(),
+        at.x,
+        at.y
+    );
+    for value in shape {
+        let _ = write!(line, " {value}");
+    }
+    line.push('\n');
+    line
+}
+
+/// The groups the lines hold; a line that doesn't read is dropped, as is a
+/// second group under an id already read.
+fn read_remains(lines: &[&str]) -> RemainsLog {
+    let mut log = RemainsLog::default();
+    for line in lines {
+        match remains_record(line) {
+            Some(record) => {
+                log.insert(record);
+            }
+            None => warn!("Dropped a damaged line from a save: {line}"),
+        }
+    }
+    log
+}
+
+fn remains_record(line: &str) -> Option<RemainsRecord> {
+    let mut words = line.split_whitespace().skip(1);
+    let id = words.next()?.parse().ok()?;
+    let kind = RemainsKind::from_word(words.next()?)?;
+    let anomaly = words.next()?.parse().ok()?;
+    let of = Victim::from_word(words.next()?)?;
+    let values: Vec<f32> = words.map(finite).collect::<Option<_>>()?;
+    let [x, z, yaw, shape @ ..] = values.as_slice() else {
+        return None;
+    };
+    Some(RemainsRecord {
+        id,
+        kind,
+        anomaly,
+        of,
+        at: Vec2::new(*x, *z),
+        yaw: *yaw,
+        shape: shape.to_vec(),
+    })
+}
+
 /// `N` finite numbers separated by spaces.
 fn numbers<const N: usize>(text: &str) -> Option<[f32; N]> {
-    let values: Vec<f32> = text
-        .split_whitespace()
-        .map(|value| value.parse().ok().filter(|value: &f32| value.is_finite()))
-        .collect::<Option<_>>()?;
+    let values: Vec<f32> = text.split_whitespace().map(finite).collect::<Option<_>>()?;
     values.try_into().ok()
+}
+
+/// A finite number, or none.
+fn finite(text: &str) -> Option<f32> {
+    text.parse().ok().filter(|value: &f32| value.is_finite())
 }
 
 #[cfg(test)]
@@ -185,7 +263,30 @@ pub(crate) fn sample() -> Progress {
         finished: [1].into(),
         saved_at: 1_764_500_000,
         surveyed: Explored::default().cells().map(|_| false).collect(),
+        remains: sample_remains(),
     }
+}
+
+#[cfg(test)]
+/// Red's gear, and Arthur's candle with a pose to rebuild.
+fn sample_remains() -> RemainsLog {
+    use crate::zone::remains::sample_record;
+
+    let mut log = RemainsLog::default();
+    log.insert(RemainsRecord {
+        anomaly: 7,
+        ..sample_record(4)
+    });
+    log.insert(RemainsRecord {
+        id: 11,
+        kind: RemainsKind::Candle,
+        anomaly: 41,
+        of: Victim::Arthur,
+        at: Vec2::new(12.0, -300.75),
+        yaw: -0.25,
+        shape: vec![0.5, 2.0, 1.0],
+    });
+    log
 }
 
 #[cfg(test)]
@@ -194,6 +295,10 @@ mod tests {
 
     fn progress() -> Progress {
         sample()
+    }
+
+    fn remains_ids(progress: &Progress) -> Vec<u64> {
+        progress.remains.records().iter().map(|r| r.id).collect()
     }
 
     #[test]
@@ -225,6 +330,79 @@ mod tests {
         let cut = &text[..text.len() / 2];
         let restored = Progress::from_text(cut).map(|progress| progress.surveyed);
         assert!(restored.is_none_or(|cells| Explored::from_cells(cells).is_none()));
+    }
+
+    /// A v2 save from before remains, as the game wrote it.
+    const V2_WITHOUT_REMAINS: &str = "roadside-picnic progress 2\nsaved 1764500000\nhours 31.25\nstalker 840.5 2.25 -113\ncar -12 0.5 400.125 -1.5\ncarrier -356 -588.5 4.75\nfound 3 9 12\nchapter1 done\nfinished 1\nsurveyed 0110\n";
+
+    #[test]
+    fn a_save_without_remains_reads_and_writes_back_unchanged() {
+        let read = Progress::from_text(V2_WITHOUT_REMAINS).expect("a v2 save reads");
+        assert!(read.remains.records().is_empty());
+        assert_eq!(read.found, vec![3, 9, 12]);
+        assert_eq!(read.to_text(), V2_WITHOUT_REMAINS, "byte for byte");
+        let v1 = "roadside-picnic progress 1\nhours 9\nstalker 1 2 3\ncar 4 5 6 0.5\nsurveyed 01\n";
+        let read = Progress::from_text(v1).expect("a v1 save reads");
+        assert!(read.remains.records().is_empty());
+        assert!(!read.to_text().contains("remains"));
+    }
+
+    #[test]
+    fn remains_are_written_after_the_found_anomalies_oldest_first() {
+        let saved = progress();
+        let text = saved.to_text();
+        assert!(
+            text.contains(
+                "\nfound 3 9 12\nremains 4 gear 7 red -120.5 64.25 1.5\nremains 11 candle 41 arthur 12 -300.75 -0.25 0.5 2 1\nchapter1 done\n"
+            ),
+            "{text}"
+        );
+        assert_eq!(Progress::from_text(&text), Some(saved));
+    }
+
+    #[test]
+    fn a_bad_remains_line_is_dropped_and_the_save_still_reads() {
+        let good = progress().to_text();
+        let kept = |text: &str| Progress::from_text(text).map(|read| remains_ids(&read));
+        for bad in [
+            "remains",
+            "remains 5",
+            "remains 5 puddle 7 red 1 2 3",
+            "remains 5 gear 7 stalker 1 2 3",
+            "remains 5 gear -7 red 1 2 3",
+            "remains five gear 7 red 1 2 3",
+            "remains 5 gear 7 red 1 2",
+            "remains 5 gear 7 red 1 x 3",
+            "remains 5 gear 7 red 1 2 NaN",
+            "remains 5 gear 7 red 1 2 3 0.5 inf",
+            "remains 5 gear 7 red 1 2 3 0.5 bent",
+        ] {
+            let text = good.replace("remains 11 ", &format!("{bad}\nremains 11 "));
+            assert_eq!(kept(&text), Some(vec![4, 11]), "{bad}");
+        }
+        // A second group under a kept id is the same group again.
+        let twice = good.replace("chapter1", "remains 11 gear 7 red 1 2 3\nchapter1");
+        assert_eq!(Progress::from_text(&twice), Some(progress()));
+        // Out of place, a good line still counts.
+        let moved = good.replace("remains 4 gear 7 red -120.5 64.25 1.5\n", "");
+        let moved = moved.replace(
+            "surveyed",
+            "remains 4 gear 7 red -120.5 64.25 1.5\nsurveyed",
+        );
+        assert_eq!(kept(&moved), Some(vec![4, 11]));
+        assert_eq!(Progress::from_text(&moved), Some(progress()));
+    }
+
+    #[test]
+    fn a_save_reads_its_youngest_remains_up_to_the_cap() {
+        let mut text = progress().to_text();
+        let lines: String = (100..130)
+            .rev()
+            .map(|id| format!("remains {id} ash 3 arthur 1 2 0\n"))
+            .collect();
+        text = text.replace("chapter1", &format!("{lines}chapter1"));
+        let read = Progress::from_text(&text).expect("the save reads");
+        assert_eq!(remains_ids(&read), (106..130).collect::<Vec<_>>());
     }
 
     #[test]

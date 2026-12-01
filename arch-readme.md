@@ -36,7 +36,7 @@ state machine, shared asset preloading, and seven project plugins:
   `trail.rs`), and its cut scenes (`shots.rs`, played by Chapter 1's
   `cutscene.rs`). The `Expedition` sub-state is what the other plugins read.
 - `UiPlugin`: splash, the save menu (`ui/saves.rs`, `SaveMenu` state), loading state, entry curtain, death splash, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
-- `SavePlugin` (`src/save/`): seven save slots (survey, clock, stalker, car, a taken carrier, the anomalies found and the chapters finished), loading in place and the danger autosave.
+- `SavePlugin` (`src/save/`): seven save slots (survey, clock, stalker, car, a taken carrier, the anomalies found, the victim remains and the chapters finished), loading in place and the danger autosave.
 
 Native builds also add `FrameTracePlugin` (`src/frame_trace.rs`), which does
 nothing unless `--trace-frames <FILE>` names a CSV to log every frame to,

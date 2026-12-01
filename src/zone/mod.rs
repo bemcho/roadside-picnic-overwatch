@@ -3,7 +3,8 @@
 //! Anomalies (`anomalies.rs`) lie where the novel's would: mostly unseen, each
 //! with its own tell (`tells.rs`), found with thrown nuts (`nuts.rs`). The
 //! Institute's marked road (`markers.rs`) leads to the Garage (`garage.rs`),
-//! where Chapter 1 goes. Artifacts are still placeholder geometry.
+//! where Chapter 1 goes. What the Zone leaves of its victims is kept in the
+//! save (`remains.rs`). Artifacts are still placeholder geometry.
 
 mod anomalies;
 pub(crate) mod chapter_four;
@@ -11,6 +12,7 @@ pub(crate) mod crater_seal;
 pub(crate) mod garage;
 pub(crate) mod markers;
 mod nuts;
+pub(crate) mod remains;
 mod tells;
 
 #[cfg(test)]
@@ -19,6 +21,7 @@ pub(crate) use anomalies::barring_bald;
 pub use anomalies::{Anomaly, AnomalyKind, Discoveries};
 pub(crate) use anomalies::{Cycle, GRINDER_REST, KeepOut, Spared};
 pub(crate) use nuts::{Landing, NutLanded, ThrowNut};
+pub(crate) use remains::RemainsLog;
 pub(crate) use tells::{Brushes, Drift};
 
 use bevy::prelude::*;
@@ -50,6 +53,7 @@ impl Plugin for ZonePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ZoneRun>()
             .init_resource::<Discoveries>()
+            .init_resource::<RemainsLog>()
             .add_message::<ThrowNut>()
             .add_message::<NutLanded>()
             .add_systems(
