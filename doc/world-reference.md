@@ -1738,7 +1738,8 @@ the stalker stands still.
   `artifacts.json`; `python3 tools/plot_scatter_overlay.py --artifacts --scale
   2` draws them (diamonds by tier, a tick to the anomaly) as
   `artifacts_overlay.png`. A slot with no legal spot breeds nothing (the bake
-  prints these barren slots: mostly balds and grinders on Chapter 4's lanes). Rows: 18 empty, 10 bracelet, 10 pins &
+  prints these barren slots: 21 of them, mostly balds and jellies on the
+  lanes or hemmed in by colliders). Rows: 18 empty, 10 bracelet, 10 pins &
   needles, 7 so-so, 7 spinning ring, 6 wriggling magnet, 5 sponge, 5 white
   ring, 4 black spark, 4 lobster eyes, 3 itcher, 1 death lamp, 1 full empty;
   by source 18 bald, 10 fluff, 10 lightning, 9 jelly, 8 heat, 5 grinder, 5
