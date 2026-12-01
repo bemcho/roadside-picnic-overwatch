@@ -191,7 +191,7 @@ flowchart LR
 | Perimeter guns | `src/world/turrets.rs`, `turrets/{scan,fire,beam}.rs` | `TurretPlugin`: twelve guns on the Perimeter wall, Lissajous green laser scan (`LaserMaterial`), beam-touch detection (60% in ground fog), `Trespasser` marking, lock/spin/burst fire, pooled tracers, `GunSound` |
 | Collision | `src/world/collision.rs`, `world/pillars/` | Static `Pillar` colliders, push-out, climbing, `Weight`/`Crusher`/`Unclimbable` |
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
-| Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast` |
+| Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast`, `wind.rs` sounds each gust of `Wind` |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD, FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
 | Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals, `Drift`; sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), `Discoveries`, placeholder collectibles, run counters |
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut-scene player (`cutscene.rs`: `Reel`, `Shot`, `Mark`, letterbox) and each stage's shots (`shots.rs`) |
@@ -992,7 +992,10 @@ about two of every three 24 s slots, veering it a little while they blow.
 - `ground_fog::update_ground_fog` drifts the fog with the wind and churns it in
   gusts,
 - `player::animation::swing_coat` swings coat bones when the rig has them
-  (`rig_stalker.py --coat`; the soldier rig has none).
+  (`rig_stalker.py --coat`; the soldier rig has none),
+- `audio::wind` sounds each gust (`Wind::gust`): the air's loop at
+  `gust^1.3`, and puffs, the coat's slaps (on foot) and whistles picked by
+  `GustScheduler`; silent in a calm.
 
 ## UI and player-facing text
 
@@ -1043,6 +1046,9 @@ Important paths:
 - the ambience is three loops (`stems.rs`: base, birds, insects), each a
   `Layer` whose gain `sync_ambience_stems` sets from `zone::senses::quiet` at
   the listener's ear and the daylight; no system mixes them by hand,
+- the wind (`wind.rs`) is not in the ambience: `sync_wind_air` keeps one
+  `WindAir` loop eased to the gust, `play_wind_gusts` (Running only) spawns
+  `WindCue` one-shots from `GustScheduler`; pausing despawns both,
 - the anomalies' loops (`anomalies.rs`) are one `AnomalyVoice` per
   (anomaly or swarm, `Hum`) in hearing, spawned and despawned by
   `sync_anomaly_voices` as in `rotors.rs`; their one-shots (`AnomalyCue`)
