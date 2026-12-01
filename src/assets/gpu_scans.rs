@@ -56,6 +56,9 @@ pub const PREFILL_HEADROOM_GB: f32 = 0.5;
 /// MiB) until a block empties, so a free may not show; a scan loaded later
 /// usually reuses it, which the reading then shows.
 pub const FREE_WAIT_SECONDS: f32 = 30.0;
+/// Metres from showing within which a scan's distance orders prefill
+/// (`GpuScans::near`): nearer scans take the spare room first.
+pub const PREFILL_LEAD: f32 = 500.0;
 /// GiB the scan budget gives up for the rest of the run each time the GPU runs
 /// out of memory (`GpuScans::out_of_memory`).
 pub const OOM_SQUEEZE_GB: f32 = 0.5;
@@ -128,6 +131,9 @@ struct Scan {
     speculative: bool,
     /// The last `plan` found no room for it, though it is wanted.
     waiting: bool,
+    /// How far the anchor is from where it would show, within
+    /// `PREFILL_LEAD`, as its caller last said (`GpuScans::near`).
+    near: Option<f32>,
     /// Held from admission until eviction.
     handles: Option<ScanHandles>,
     /// Loaded, and the render world confirmed every mesh and image of it (a
@@ -195,6 +201,8 @@ pub struct GpuScans {
     /// The world still uploads behind the entry curtain: every admission
     /// leaves `PREFILL_HEADROOM_GB` free.
     entering: bool,
+    /// The game's VRAM use at the driver's last reading, for the frame trace.
+    usage: Option<u64>,
     // Ordered, so equal distances and ages resolve the same way every run.
     scans: BTreeMap<&'static str, Scan>,
     warned: HashSet<&'static str>,
@@ -269,6 +277,17 @@ impl GpuScans {
             self.budget >> 20,
         );
         true
+    }
+
+    /// Notes the game's VRAM use from a driver reading.
+    pub fn note_usage(&mut self, usage: u64) {
+        self.usage = Some(usage);
+    }
+
+    /// The game's VRAM use at the last driver reading; `None` before one, and
+    /// where the driver cannot report VRAM.
+    pub fn driver_usage(&self) -> Option<u64> {
+        self.usage
     }
 
     /// The GPU ran out of memory at `now`: drops every scan on the GPU or on
@@ -362,6 +381,14 @@ impl GpuScans {
         self.scan_mut(path).speculative = true;
     }
 
+    /// Notes how far, in metres, the stream anchor is from where the scan
+    /// would show, for a scan not yet wanted: within `PREFILL_LEAD`, prefill
+    /// takes the nearest such scan before the fill order. Callers say it each
+    /// frame; a distance past the lead (or infinite) forgets it.
+    pub fn near(&mut self, path: &'static str, distance: f32) {
+        self.scan_mut(path).near = (distance <= PREFILL_LEAD).then_some(distance);
+    }
+
     /// Sizes the scan from its file until it is measured.
     pub fn estimate(&mut self, path: &'static str, file_len: u64) {
         let scan = self.scan_mut(path);
@@ -423,11 +450,22 @@ impl GpuScans {
         {
             return None;
         }
-        order.iter().copied().find(|path| {
-            self.scans.get(path).is_some_and(|scan| {
-                let failed = scan.is_measured && scan.bytes == 0;
-                scan.state == State::Off && !failed && self.fits_prefill(scan.bytes)
-            })
+        let fits = |scan: &Scan| {
+            let failed = scan.is_measured && scan.bytes == 0;
+            scan.state == State::Off && !failed && self.fits_prefill(scan.bytes)
+        };
+        let nearest = self
+            .scans
+            .iter()
+            .filter(|(_, scan)| fits(scan))
+            .filter_map(|(&path, scan)| Some((path, scan.near?)))
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(path, _)| path);
+        nearest.or_else(|| {
+            order
+                .iter()
+                .copied()
+                .find(|path| self.scans.get(path).is_some_and(fits))
         })
     }
 
@@ -1548,5 +1586,55 @@ mod tests {
         scans.measured("a", None);
         confirm(&mut scans, "a");
         assert_eq!((scans.used(), scans.resident_bytes()), (100 * MB, 100 * MB));
+    }
+
+    #[test]
+    fn scans_near_the_anchor_prefill_before_the_fill_order_nearest_first() {
+        let mut scans = GpuScans::new(gib(PREFILL_HEADROOM_GB) + 500 * MB);
+        for path in ["a", "b", "c", "d"] {
+            scans.estimate_exact(path, 100 * MB);
+        }
+        let order = ["a", "b", "c", "d"];
+        scans.near("c", 300.0);
+        scans.near("b", 100.0);
+        scans.near("d", PREFILL_LEAD + 1.0); // too far to tell
+        assert_eq!(scans.next_prefill(&order), Some("b"));
+        scans.near("b", f32::INFINITY); // the anchor went away from it
+        assert_eq!(scans.next_prefill(&order), Some("c"));
+        scans.near("c", f32::INFINITY);
+        assert_eq!(scans.next_prefill(&order), Some("a"), "then the fill order");
+    }
+
+    #[test]
+    fn a_near_scan_that_does_not_fit_beside_the_headroom_is_skipped() {
+        let mut scans = GpuScans::new(gib(PREFILL_HEADROOM_GB) + 150 * MB);
+        scans.estimate_exact("big", 200 * MB);
+        scans.estimate_exact("small", 100 * MB);
+        scans.near("big", 10.0);
+        scans.near("small", 200.0);
+        assert_eq!(scans.next_prefill(&["big", "small"]), Some("small"));
+    }
+
+    #[test]
+    fn under_a_shrinking_budget_a_near_prefill_leaves_before_a_scan_that_showed() {
+        let mut scans = GpuScans::new(gib(PREFILL_HEADROOM_GB) + 300 * MB);
+        fake_loaded(&mut scans, "shown", 100 * MB, 10.0);
+        scans.estimate_exact("ahead", 100 * MB);
+        scans.near("ahead", 50.0);
+        assert_eq!(scans.next_prefill(&["ahead"]), Some("ahead"));
+        scans.prefill("ahead");
+        assert_eq!(scans.plan(11.0).load, ["ahead"]);
+        scans.measured("ahead", Some(100 * MB));
+        confirm(&mut scans, "ahead");
+        scans.set_budget(150 * MB);
+        assert_eq!(
+            scans.plan(12.0).evict,
+            ["ahead"],
+            "never shown, first to leave"
+        );
+        assert!(
+            scans.plan(13.0).evict.is_empty(),
+            "the scan that showed stays"
+        );
     }
 }

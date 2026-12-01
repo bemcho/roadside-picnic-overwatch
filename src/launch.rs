@@ -3,9 +3,11 @@
 //! `--new` starts a new game and `--continue` loads the newest save, both
 //! without the splash's load list; `--vram <GB>` caps the GPU memory the
 //! game may use; `--gpu-tier modest|strong|exceptional` forces the GPU level
-//! effects scale to, for testing; `--trace-frames <FILE>` writes one CSV row
-//! per frame for hitch hunts (`frame_trace`); `--dump-colliders <FILE>` sweeps
-//! the world, writes every collider to a CSV and quits (`collider_dump`).
+//! effects scale to and pins the GPU governor, for testing; `--target-fps <N>`
+//! sets the frame rate the governor keeps GPU time within; `--trace-frames
+//! <FILE>` writes one CSV row per frame for hitch hunts (`frame_trace`);
+//! `--dump-colliders <FILE>` sweeps the world, writes every collider to a CSV
+//! and quits (`collider_dump`).
 //! Unknown arguments are ignored.
 
 use std::path::PathBuf;
@@ -33,6 +35,9 @@ pub struct LaunchOptions {
     pub trace_frames: Option<PathBuf>,
     /// `--dump-colliders`: the CSV to write every collider to, before quitting.
     pub dump_colliders: Option<PathBuf>,
+    /// `--target-fps`: the frame rate the GPU governor keeps the GPU's time
+    /// within, instead of the display's refresh rate.
+    pub target_fps: Option<f32>,
 }
 
 impl LaunchOptions {
@@ -61,6 +66,10 @@ impl LaunchOptions {
                     if options.trace_frames.is_none() {
                         warn!("--trace-frames needs a file to write; ignoring it");
                     }
+                }
+                "--target-fps" => {
+                    let value = args.next_if(|next| !next.starts_with("--"));
+                    options.target_fps = target_fps(value.as_deref());
                 }
                 "--dump-colliders" => {
                     let value = args.next_if(|next| !next.starts_with("--"));
@@ -106,6 +115,17 @@ fn vram_gb(value: Option<&str>) -> Option<f32> {
     parsed
 }
 
+/// A positive, finite frame rate; anything else warns and gives `None`.
+fn target_fps(value: Option<&str>) -> Option<f32> {
+    let parsed = value
+        .and_then(|value| value.parse::<f32>().ok())
+        .filter(|fps| fps.is_finite() && *fps > 0.0);
+    if parsed.is_none() {
+        warn!("--target-fps needs a positive frame rate; ignoring it");
+    }
+    parsed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,6 +155,7 @@ mod tests {
                 gpu_tier: None,
                 trace_frames: None,
                 dump_colliders: None,
+                target_fps: None,
             }
         );
     }
@@ -150,6 +171,7 @@ mod tests {
                 gpu_tier: None,
                 trace_frames: None,
                 dump_colliders: None,
+                target_fps: None,
             }
         );
         assert_eq!(
@@ -161,6 +183,7 @@ mod tests {
                 gpu_tier: None,
                 trace_frames: None,
                 dump_colliders: None,
+                target_fps: None,
             }
         );
     }
@@ -189,6 +212,7 @@ mod tests {
                 gpu_tier: None,
                 trace_frames: None,
                 dump_colliders: None,
+                target_fps: None,
             }
         );
     }
@@ -217,6 +241,21 @@ mod tests {
         let missing = parse(&["--trace-frames", "--new"]);
         assert_eq!(missing.trace_frames, None);
         assert!(missing.new);
+    }
+
+    #[test]
+    fn a_target_frame_rate_parses_and_a_bad_one_is_ignored() {
+        assert_eq!(parse(&["--target-fps", "30"]).target_fps, Some(30.0));
+        for args in [
+            &["--target-fps", "fast"][..],
+            &["--target-fps"],
+            &["--target-fps", "0"],
+            &["--target-fps", "inf"],
+        ] {
+            assert_eq!(parse(args).target_fps, None, "{args:?}");
+        }
+        let missing = parse(&["--target-fps", "--new"]);
+        assert!(missing.new && missing.target_fps.is_none());
     }
 
     #[test]

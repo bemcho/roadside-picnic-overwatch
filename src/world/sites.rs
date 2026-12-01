@@ -1116,6 +1116,9 @@ pub(super) fn stream_full_sites(
             scans.want(path, distance.min(0.0));
         } else if distance < UPLOAD_LEAD {
             scans.want(path, distance);
+        } else {
+            // Further out, the nearest sites take the spare room first.
+            scans.near(path, distance);
         }
         match full {
             None if nearest < reach => {
