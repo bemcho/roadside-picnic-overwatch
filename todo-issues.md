@@ -41,13 +41,6 @@ one in the same commit (carry over any note it has that the new item lacks).
   (`INSTITUTE_CARRIER`, `models/vehicles/medium/institute_carrier.glb`,
   `player/vehicle/carrier.rs`); check whether it is this model before adding another.
 
-## Skeletons and broken vehicles mark known anomalies
-
-- **What:** "skeletons, broken vehicles mark known anomalies": remains left at anomalies that
-  have already killed, so a known anomaly shows itself.
-- **Note:** designed in
-  `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/specs/2026-12-01-zone-anomalies-03-remains-design.md`.
-
 ## Intro and story scenes
 
 - **What:** "Intro scene Earth globe showing zones"; "Scene 1 trip 1"; "Scene 2 need second for
