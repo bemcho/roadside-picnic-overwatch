@@ -921,6 +921,16 @@ the stalker stands still.
   (`assets/models/railway/`): sleeper ladders end to end along the graded bed,
   two rails on top and wreckage beside the line. `tools/align_kit_piece.py`
   squares up each kit piece (+Z along the line, grounded at y = 0).
+  The **planned pylon line** (`src/world/pylons.rs`, `PYLON_LINE`, no towers
+  yet) is frozen beside it: straight from the Perimeter wall, square to it,
+  into the northern abandoned substation (`landmark-substation` by the
+  locomotive, map pixel 910.5, 145.5), towers every 250 m. `PylonLine::choose`
+  is the rule it came from (of the lines into the Zone's two abandoned
+  substations, fewest towers on water, roads or within 10 m of a site, then
+  least cable over sites, then the longer); test
+  `the_frozen_line_is_the_rule_s_choice`. The anomaly scatter's fluff and
+  DressingLab (`alignments.json`) read this one alignment; moving it means
+  re-baking both.
 - **Old roads** (`src/world/roads.rs`, `terrain_material.rs`, `assets/shaders/terrain.wesl`):
   every `Surface::Asphalt` leg (the highway, Harmont's main road, the Institute
   and Plague roads) is painted by the terrain shader; there are no road meshes.
@@ -1544,7 +1554,28 @@ the stalker stands still.
   are not pushed) that routes on foot and in the galosh avoid (`orders::Routing`; the
   car's and the carrier's keep their routes, their crews being safe, and on Chapter 4's
   walk none does). Found
-  indices are saved (`found` line, `Discoveries`).
+  indices are saved (`found` line, `Discoveries`). New rows are baked offline,
+  never at load (`src/zone/bake.rs`, `cargo test --release bake_scatter --
+  --ignored`): a jittered 8 m lattice (±3.2 m, `lattice_hash`) over the Zone
+  inside the edge mist's 200 m band and 10 m off the Perimeter wall, each spot
+  excluded (yard, water, 15 m either side of the marked road and Chapter 4's
+  track, 30 m around the existing rows) or scored for the kinds whose rule it
+  meets (jelly: 0.4 m below its 6 m ring, preferring sites and road shoulders;
+  grinder: within 6 m of a road where the free width between footprints and
+  banks over 35% is under 14 m; bald and ghost: grade under 5% in the open,
+  the ghost within 40 m of a site; lightning: `Wetlands` wetness over 0.5
+  within 25 m of the railway or metal, paired 8–14 m; heat: grade under 8%,
+  dry, 40 m from water; fluff: 4–20 m off the railway or the pylon line;
+  cobwebs by hand). It reads the ground through `world::dump::Ground`, the
+  cells `dump_masks` writes, and writes `scatter_lattice.csv` (every spot,
+  its verdict and, when legal, its measured features) and
+  `scatter_candidates.csv` (kind, spot, score, lightning partner) beside the
+  world dumps for the overlay. The 2026-12-01 bake: 105 640 spots, 101 754
+  legal (water 883, routes 1 353, rows 959, outside 691); candidates jelly
+  6 065, grinder 188, bald 8 487, ghost 558, heat 17 420, fluff 2 184 and
+  lightning none: the marsh's wet ground lies at least 63 m from the railway
+  and 132 m from metal, so lightning's rows come from the fallback ranking of
+  legal spots by those features.
 - **Nuts** (`src/zone/nuts.rs`): G throws a nut toward the pointer on a
   ballistic lob (flight 0.45–1.3 s, at most 12 m), on foot or from the
   galosh's deck, not from the car. Over an anomaly it gives it away and marks

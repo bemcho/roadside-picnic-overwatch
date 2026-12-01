@@ -333,6 +333,13 @@ impl Terrain {
             .map_or(0.0, |road| road.mask())
     }
 
+    /// How far `at` lies from the nearest road's (or the railway bed's)
+    /// middle line, where that road's shoulder reaches it.
+    #[cfg(test)]
+    pub(super) fn road_distance(&self, at: Vec2) -> Option<f32> {
+        self.roads.sample(at).map(|road| road.distance())
+    }
+
     pub(super) fn normal_at(&self, x: f32, z: f32) -> Vec3 {
         let e = 0.25;
         let hx = (self.height_at(x + e, z) - self.height_at(x - e, z)) / (2.0 * e);

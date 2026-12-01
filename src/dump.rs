@@ -12,10 +12,17 @@
 //!
 //! - `masks/`: `field.bin` and `meta.json` in TerrainLab's format (rendered
 //!   height, water depth, road mask), with the placement masks in
-//!   `masks.bin` (`world::dump::dump_masks`);
+//!   `masks.bin` and the `Wetlands` wetness in `wetlands.bin`
+//!   (`world::dump::dump_masks`);
 //! - `turrets.csv`: each gun's post and scan (`world::dump::dump_turrets`);
 //! - `routes.json`: every driven route and its movers' footprints
-//!   (`player::vehicle::dump::dump_routes`).
+//!   (`player::vehicle::dump::dump_routes`);
+//! - `alignments.json`: the railway and the frozen pylon line with its
+//!   towers' stations (`world::dump::dump_alignments`).
+//!
+//! The anomaly scatter's bake writes beside them (`zone::bake`, run as
+//! `cargo test --release bake_scatter -- --ignored`): `scatter_lattice.csv`
+//! and `scatter_candidates.csv`, for the map overlay.
 //!
 //! The colliders cannot be dumped this way: much of them stream in by tile
 //! in the running game, so `--dump-colliders <FILE>` sweeps the world in game

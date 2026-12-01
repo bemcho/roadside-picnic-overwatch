@@ -346,6 +346,12 @@ pub(super) struct RoadSample {
 }
 
 impl RoadSample {
+    /// How far from the nearest leg's middle line, in meters.
+    #[cfg(test)]
+    pub(super) fn distance(&self) -> f32 {
+        self.distance
+    }
+
     pub fn mask(&self) -> f32 {
         let (half_width, shoulder) = self.surface.widths();
         smoothstep(shoulder, half_width, self.distance)

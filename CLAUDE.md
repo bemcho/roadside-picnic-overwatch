@@ -113,13 +113,13 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Sites (Harmont map, 32 scan placements, stand-ins, relief, Institute lights, Borscht windows) | `world/{sites,map,institute,borscht}.rs` |
 | Quarry ramp (haul road, `Surface::Ramp`, collision off the cut, scan cut, `tools/plan_quarry_ramp.py`); Golden Sphere's crater road (on through the Quarry rim) | `world/{quarry_ramp,ramp_cut}.rs`, `world/{roads,terrain,sites}.rs`, `shaders/ramp_cut.wesl`, `tools/trace_crater_backdrop.py`, generated `world/pillars/{quarry_ramp,golden_crater_ramp,golden_crater_backdrop}.rs` |
 | Golden Sphere (hover, pool, ferrofluid, reflections and UHD scan per GPU tier) | `world/golden_sphere.rs`, `world/golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `shaders/{ferrofluid,golden_sphere}.wesl`, `tools/smooth_golden_sphere.py` |
-| New Harmont; Railway; Marsh props; Rocks | `world/{town,railway,marsh,rocks}.rs` |
+| New Harmont; Railway (and the planned pylon line); Marsh props; Rocks | `world/{town,railway,pylons,marsh,rocks}.rs` |
 | Guards; UN patrol; Harmont traffic; Institute carrier; Institute helicopters; Rescue helicopter (helipad, pad lights, extraction, rotor sound) | `world/{guards,helicopters,rescue}.rs`, `world/rescue/lights.rs`, `audio/rotors.rs`, `tools/bake_helipad.py`, `player/vehicle/{patrol,traffic,carrier,carrier_track,track_loop}.rs` |
 | Townsfolk (New Harmont pedestrians, scientists at the Institute) | `world/townsfolk.rs` |
 | Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,mutants,machines,downed}.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
-| Anomalies; Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,tells,nuts,markers,garage}.rs`, `audio/nuts.rs` |
+| Anomalies (and the scatter bake); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,tells,nuts,markers,garage,bake}.rs`, `audio/nuts.rs` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs` |
@@ -199,9 +199,12 @@ cargo test world::base::artifacts -- --nocapture
 cargo test world::base::artifacts::tests::idle_motion_bobs_and_turns_from_a_stable_rest_pose -- --exact --nocapture
 
 # World dumps for the Julia tools (TerrainLab, RouteLab), no window needed:
-# masks/ (TerrainLab's field.bin + meta.json, plus masks.bin), turrets.csv and
-# routes.json in target/world-dump/ (or $WORLD_DUMP_DIR); see src/dump.rs
+# masks/ (TerrainLab's field.bin + meta.json, plus masks.bin and wetlands.bin),
+# turrets.csv, routes.json and alignments.json (railway, pylon line) in
+# target/world-dump/ (or $WORLD_DUMP_DIR); see src/dump.rs
 cargo test --release dump_ -- --ignored --nocapture
+# The anomaly scatter's candidate lattice (zone/bake.rs), into the same folder
+cargo test --release bake_scatter -- --ignored --nocapture
 # The colliders stream by tile, so they are dumped by the running game instead
 cargo run --profile playtest -- --dump-colliders target/world-dump/colliders.csv
 

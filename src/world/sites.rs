@@ -934,6 +934,31 @@ pub(super) fn clear_footprint(at: Vec2, clearance: f32) -> bool {
             .any(|site| at.distance_squared(site.center) < (site.footprint() + clearance).powi(2))
 }
 
+/// The Zone's sites, for the offline bakes (`world::dump`): each one's kind,
+/// middle and footprint radius (what `clear_footprint` keeps clear).
+#[cfg(test)]
+pub(super) fn zone_sites() -> impl Iterator<Item = (Kind, Vec2, f32)> {
+    LANDMARKS
+        .into_iter()
+        .filter(|site| site.in_zone())
+        .map(|site| (site.kind, site.center, site.footprint()))
+}
+
+/// Where metal stands in the Zone, with its footprint radius: the
+/// substations, the rolling stock and the derailed train.
+#[cfg(test)]
+pub(super) fn metal_sites() -> impl Iterator<Item = (Vec2, f32)> {
+    zone_sites()
+        .filter(|(kind, ..)| {
+            matches!(
+                kind,
+                Substation | AbandonedSubstation | Railway | Locomotive
+            )
+        })
+        .map(|(_, center, footprint)| (center, footprint))
+        .chain([(DERAILED_TRAIN_CENTER, TRAIN_PAD)])
+}
+
 pub(super) fn grove(at: Vec2) -> f32 {
     LANDMARKS.into_iter().fold(0.0_f32, |density, site| {
         let radius = site.footprint() + 52.0;
