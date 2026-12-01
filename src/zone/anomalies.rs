@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 use super::field::{footprint_edge, footprint_offset};
 use super::tells::Drift;
-use super::{ZoneRoot, chapter_four, crater_seal, garage, markers};
+use super::{ZoneRoot, chapter_four, crater_seal, garage, markers, scatter};
 use crate::player::{
     Cause, Died, Driving, Galosh, Locomotion, Mortal, Player, Respawn, Stride, Who,
 };
@@ -410,7 +410,8 @@ const OPEN_GROUND: [(AnomalyKind, Vec2); 9] = [
 ];
 
 /// Every anomaly, in save order: the open ground's, then the Garage's, then
-/// the bald barring the straight way from the last marker to the Garage.
+/// the bald barring the straight way from the last marker to the Garage,
+/// Chapter 4's and the crater seal's, then the scatter's (41 on).
 pub(crate) fn placements(terrain: &Terrain) -> Vec<Placement> {
     let on_ground = |at: Vec2| at.extend(terrain.mesh_height_at(at)).xzy();
     // Chapter 4's rows come last: the indices are the save's keys.
@@ -429,6 +430,9 @@ pub(crate) fn placements(terrain: &Terrain) -> Vec<Placement> {
     old.extend(chapter_four::rows(terrain, chapter_four::ROWS, first));
     let first = old.len();
     old.extend(chapter_four::rows(terrain, crater_seal::SEAL, first));
+    // The scatter's batch, baked offline (`scatter.rs`), after them all.
+    debug_assert_eq!(old.len(), usize::from(scatter::FIRST));
+    old.extend(scatter::rows(terrain));
     old
 }
 

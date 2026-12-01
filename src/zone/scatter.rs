@@ -7,6 +7,8 @@ use bevy::prelude::*;
 
 #[allow(clippy::enum_glob_use, reason = "The generated rows name kinds bare")]
 use super::anomalies::AnomalyKind::{self, *};
+use super::anomalies::Placement;
+use crate::world::Terrain;
 
 /// One appended row: what, where, and a lightning partner's placement index.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,10 +43,26 @@ pub(crate) const FIRST: u16 = 41;
 /// The appended rows, sorted by kind, then west to east.
 pub(crate) const SCATTER: &[ScatterRow] = include!("scatter/rows.rs");
 
+/// The batch as placements on the rendered ground, each its kind's radius,
+/// always on watch, a bolt linked to its partner's placement index.
+pub(super) fn rows(terrain: &Terrain) -> impl Iterator<Item = Placement> + '_ {
+    SCATTER.iter().map(move |row| {
+        let at = row.at.extend(terrain.mesh_height_at(row.at)).xzy();
+        Placement {
+            link: row.partner,
+            ..Placement::new(row.kind, at)
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
+    use super::super::ZoneRoot;
+    use super::super::anomalies::{
+        Anomaly, Discoveries, Found, Link, Temper, placements, restore_discoveries, spawn_anomalies,
+    };
     use super::super::bake::{
         ANY_KIND, CORRIDOR, CORRIDOR_SHUT, Inputs, QUOTA, ROUTE_BED, SAME_KIND, corridor_shut,
         legal_ground, route_clearance,
@@ -145,6 +163,70 @@ mod tests {
                 shut * 100.0
             );
         }
+    }
+
+    #[test]
+    fn placements_append_the_batch_after_the_hand_placed_rows() {
+        let all = placements(&Terrain::new());
+        assert_eq!(all.len(), usize::from(FIRST) + SCATTER.len());
+        for (placement, row) in all[usize::from(FIRST)..].iter().zip(SCATTER) {
+            assert_eq!(placement.kind, row.kind);
+            assert_eq!(placement.at.xz(), row.at);
+            assert_eq!(placement.radius, row.kind.radius());
+            assert_eq!(placement.link, row.partner);
+            assert_eq!(placement.temper, Temper::Always);
+        }
+    }
+
+    #[test]
+    // Rows 0-40 keep their kind and place: the save's `found` keys.
+    fn the_hand_placed_rows_never_move() {
+        let all = placements(&Terrain::new());
+        let hand = &all[..usize::from(FIRST)];
+        let digest = hand.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, row| {
+            [row.kind as u32, row.at.x.to_bits(), row.at.z.to_bits()]
+                .into_iter()
+                .flat_map(u32::to_le_bytes)
+                .fold(hash, |hash, byte| {
+                    (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+                })
+        });
+        assert_eq!(hand.len(), 41);
+        assert_eq!(digest, 0x2e1fa0214517a82b, "a hand-placed row moved");
+    }
+
+    #[test]
+    // An appended anomaly found in a save is found again on loading, and its
+    // bolt arcs to its partner.
+    fn a_saved_find_in_the_batch_is_restored_and_its_bolt_linked() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Terrain::new())
+            .insert_resource(Discoveries::default());
+        let world = app.world_mut();
+        world.spawn(ZoneRoot);
+        world
+            .run_system_cached(spawn_anomalies)
+            .expect("the system runs");
+        let bolt = SCATTER
+            .iter()
+            .position(|row| row.kind == Lightning)
+            .expect("a bolt in the batch");
+        let (index, row) = (index(bolt), SCATTER[bolt]);
+        let partner = SCATTER[usize::from(row.partner.expect("linked") - FIRST)];
+        world.resource_mut::<Discoveries>().0.insert(index);
+        world
+            .run_system_cached(restore_discoveries)
+            .expect("the system runs");
+        world.flush();
+        let (found, link) = world
+            .query::<(&Anomaly, Has<Found>, Option<&Link>)>()
+            .iter(world)
+            .find(|(anomaly, ..)| anomaly.index == index)
+            .map(|(_, found, link)| (found, link.map(|link| link.0)))
+            .expect("the appended bolt is spawned");
+        assert!(found, "found again");
+        assert_eq!(link, Some(partner.at));
     }
 
     #[test]

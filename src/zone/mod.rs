@@ -3,8 +3,10 @@
 //! Anomalies (`anomalies.rs`) lie where the novel's would: mostly unseen, each
 //! with its own tell (`tells.rs`), found with thrown nuts (`nuts.rs`). The
 //! Institute's marked road (`markers.rs`) leads to the Garage (`garage.rs`),
-//! where Chapter 1 goes. What the Zone leaves of its victims is kept in the
-//! save (`remains.rs`). Artifacts are still placeholder geometry.
+//! where Chapter 1 goes. The rows past the hand-placed ones are the
+//! scatter's, baked offline (`scatter.rs`, `bake.rs`). What the Zone leaves
+//! of its victims is kept in the save (`remains.rs`). Artifacts are still
+//! placeholder geometry.
 
 mod anomalies;
 #[cfg(test)]
@@ -16,21 +18,17 @@ pub(crate) mod garage;
 pub(crate) mod markers;
 mod nuts;
 pub(crate) mod remains;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "registered in placements() by the next commit")
-)]
 pub(crate) mod scatter;
 mod tells;
 // Consumed by the occupant-aware vehicle effects (plan 04, task 2).
 #[allow(dead_code)]
 mod wreck;
 
-#[cfg(test)]
-pub(crate) use anomalies::RAMP_GRINDER_RADIUS;
 pub(crate) use anomalies::barring_bald;
 pub use anomalies::{Anomaly, AnomalyDischarged, AnomalyKind, Discoveries};
 pub(crate) use anomalies::{Cycle, GRINDER_REST, KeepOut, Spared};
+#[cfg(test)]
+pub(crate) use anomalies::{RAMP_GRINDER_RADIUS, placements};
 pub(crate) use nuts::{Landing, NutLanded, ThrowNut};
 pub(crate) use remains::RemainsLog;
 pub(crate) use tells::{Brushes, Drift};

@@ -1513,7 +1513,8 @@ the stalker stands still.
   (`AnomalyKind`), in a fixed table (`placements`): nine on open ground in the
   Zone, the Garage's witch's jelly pit, silver cobweb and shadow, and a
   mosquito bald 45% of the way from the 27th marker to the Garage, then Chapter 4's 27
-  hazards and the crater seal's bald, appended so the first 13 keep their indices (see
+  hazards and the crater seal's bald, then the scatter's 46 (indices 41-86, below),
+  appended so the first 13 keep their indices (see
   **Chapter 4**: sleepers, linked bolts, a grinder spanning the crater road, a shimmer
   that is sent). Each is
   invisible or near so until `Found`; one pure rule (`effect`) says what it
@@ -1616,7 +1617,15 @@ the stalker stands still.
   from outside, of the old factory's hall (150.5, 236.5), the plague
   quarter's house (415.7, 78.7) and the brick factory's shed (29.1, 305.0),
   found in the 2026-11-30 colliders dump (a pillar more than 2 m over the
-  ground overhead, none at body height).
+  ground overhead, none at body height). `placements()` appends the batch
+  after the seal (`scatter::rows`: its kind's radius, always on watch, a
+  bolt's `link` its partner's index); tests pin rows 0-40
+  (`the_hand_placed_rows_never_move`) and the batch
+  (`the_committed_rows_never_move`), and a saved find in the batch is found
+  again on loading. Each new row takes its seeded remains and sounds from its
+  kind, as every row does. One gap is left: the fluff at index 65 and the heat
+  patch at 85, by the railway south of the level crossing and some 290 m off
+  Chapter 4's walk, leave 5.5 m between their edges.
 - **Vehicle wreck deformation** (`src/zone/wreck.rs`; design 4, plan
   `2026-12-01-zone-vehicle-wrecks`, task 1: pure math, not yet wired to any
   vehicle): the bends that wreck a hull's own mesh, in the vehicle's local space
@@ -2025,8 +2034,10 @@ the stalker stands still.
     left free, each 1 m or more clear of every hazard): 85% to the nearest opening
     (`most_inviting_openings_are_deadly`). Every hazard lies within 40 m of the track or a
     ramp (`every_hazard_lies_near_the_route`). The walk is still passable on foot: with
-    every row a solid ring 0.5 m past its reach, the stalker gets along the whole track and
-    from the quarry junction to the crater floor (`the_walk_is_passable`).
+    every anomaly (Chapter 4's, the seal's and the scatter's; all but the ramp grinder) a
+    solid ring 0.5 m past its reach, the stalker gets along the whole track and from the
+    quarry junction to the crater floor (`the_walk_is_passable`); so does the marked road,
+    from the Perimeter to its last marker (`the_marked_road_is_passable`).
   - *Anomaly behaviours* (`anomalies.rs`, `tells.rs`, `nuts.rs`): the four the rows need.
     **Sleepers** (`Temper::Sleeper`, `Sleep`): dormant, so harmless, until a living body
     has crossed their reach (`Crossing` while one is inside, however slowly it crawls);

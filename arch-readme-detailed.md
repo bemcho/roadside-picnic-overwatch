@@ -2404,8 +2404,10 @@ the stalker (`locator.rs:1-4, 32-34`). It pulses once the stalker stands still.
 `ZonePlugin` (`zone/mod.rs`) spawns, on entry under a `ZoneRoot`, the
 placeholder collectible spheres, every anomaly in `anomalies::placements` (a
 fixed table: nine on open ground, the Garage's three, the bald past the
-27th marker, then Chapter 4's 27 `ROWS` and the crater seal's bald, section
-10.3a), the derelict excavator (`chapter_four::spawn_excavator`) and the marked
+27th marker, then Chapter 4's 27 `ROWS` and the crater seal's bald (section
+10.3a), then the scatter's 46 rows, indices 41-86, chosen offline by the
+`bake_scatter` test from rules of where each kind forms: `scatter.rs`, and
+**Anomalies** in `doc/world-reference.md`), the derelict excavator (`chapter_four::spawn_excavator`) and the marked
 road's 27 poles (`markers.rs`). It then runs one
 chain in `Running`:
 
