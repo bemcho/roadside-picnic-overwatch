@@ -64,6 +64,14 @@ pub(crate) struct GroundFog {
     pub(super) shroud: Vec4,
     /// Harmont's fog: top range (m) and extinction range (1/m), thin to dense.
     pub(super) harmont: Vec4,
+    /// Zone mist: the height none of it rises above, its extinction (1/m)
+    /// where densest, the map's edge and the Perimeter (x).
+    pub(super) mist: Vec4,
+    /// Camera distances over which the mist fades out with the far world.
+    pub(super) mist_shown: Vec4,
+    /// The view's clear pocket: the focus (x, z), the radius clear around it
+    /// and the distance clear from the camera.
+    pub(super) mist_clear: Vec4,
 }
 
 /// The fog field texture, shared with the render world.

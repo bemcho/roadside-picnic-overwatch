@@ -224,6 +224,22 @@ the stalker stands still.
   Bevy's distance fog adds the regional 10–16-tile cloud shelf
   over far low ground (shorter in humid air); the terrain shader masks it to low
   ground, and birds disable classic fog.
+  The same pass draws the **Zone mist** in place of a wall on the Zone's map
+  edges (the west edge, and the north and south edges as far as the
+  Perimeter, thinning out over 250 m past it): a bank that gathers from 420 m
+  inside the edge (cubed, so only the last ~200 m are thick), fills everything
+  past the edge out to the horizon terrain (4.7 km), rises 70-160 m above the
+  ground and drifts with the wind in wisps. Its fringes wander up to 150 m in
+  and out, fixed to the ground, so no straight line shows from above. 40 m
+  visibility where densest; lit by the sky and an unshadowed sun or moon. The
+  view keeps a clear pocket: none within 45 m of the focus (fading by 90 m),
+  nor between the camera and the focus (up to 250 m), so walking to the edge
+  never blinds the player while the bank wraps round. It fades with the far
+  world (1.4-2 km, farther from a higher camera) and keeps 30% in the
+  overview, where the Zone ends in a sea of mist. 16 jittered samples, only
+  over the ray's span through the three boxes that hold it; the ceiling is
+  measured once from the terrain (`zone_mist`). The player stops at the old
+  limit (`TERRAIN_HALF_SIZE - EDGE_MARGIN`) inside it.
 - **Scenery** (`src/world/scenery.rs`): textured rock outcrops and reeds are drawn
   in chunk batches. Every tree is an imported model: saplings, birches and dead
   trees grow around the hangar, in the named
@@ -337,7 +353,9 @@ the stalker stands still.
   (`PERIMETER_BELT`) lines both sides of the Perimeter, clear of the patrol
   track and the gate; along the patrolled stretch it grows thicker, mostly
   bushes (`bushy`), with trees on both sides (`tree_belt`,
-  `canopy::belt_trees`). A separate continuous wall marks the map's edge; the panels
+  `canopy::belt_trees`). A separate continuous wall marks Harmont's three map
+  edges, meeting the Perimeter's ends in corners; the Zone's edges have no wall
+  (the Zone mist, under **Ground fog and clouds**, hides them). The panels
   follow the rendered terrain and stay above the water. The wall is drawn out
   to 800 m from the camera (`WALL_SHOWN`, fading over the next 50 m): its
   chunks stream in the terrain tiles within reach of each camera
@@ -386,8 +404,7 @@ the stalker stands still.
   meet in a corner (`end_lap`) the earlier one laps `CORNER_LAP` (the half
   thickness) past the other's line and the later one stops that far short, so the
   outer corner closes and no two faces share a plane. A gate's or the checkpoint
-  gap's end, and a run ending against the middle of another (the Perimeter on the
-  map-edge wall), stops where it is. A post every 0.77 m fences the wall so a body
+  gap's end, and a run ending against the middle of another, stops where it is. A post every 0.77 m fences the wall so a body
   stops at its visible face: a disc of 1.15 m radius up to the box's top
   (`WALL_DISC`) and one of 1.53 m up to the sandbags' top, which lies on the ground
   (`BAG_DISC`, 0.39 m, 1.16 m on the Perimeter); both fence at any height, so a

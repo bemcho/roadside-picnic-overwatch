@@ -1327,7 +1327,8 @@ model space, or the swap jumps.
 
 ### 6.7 Cordons
 
-- `prepare_cordon` (`cordon.rs:523`) cuts the yard wall, the map edge and the
+- `prepare_cordon` (`cordon.rs:523`) cuts the yard wall, Harmont's three map
+  edges (the Zone's edges have none: the Zone mist, section 8.4) and the
   two Perimeter runs into ~7.4 m panels filed per tile (`wall_chunks`, `:808`).
 - `stream_wall_view` (`:882`) builds **one** drawn chunk per frame within
   `VIEW_TILES` 7 of the player's camera, nearest first; `spawn_wall_chunk` (`:965`) shears
@@ -1915,7 +1916,7 @@ can't drift or desynchronise between systems, and time-lapse (T, 40x) is free.
 ```mermaid
 flowchart TD
     subgraph MAIN["Main world"]
-        GF["GroundFog component on the camera: 9 vec4"]
+        GF["GroundFog component on the camera: 12 vec4"]
         FF["GroundFogField: 513 x 513 Rgba16Float, 8 m texels"]
         SM["ShroudMask: R8"]
     end
@@ -1958,9 +1959,16 @@ The WGSL (`ground_fog.wesl`):
    `sample_fog` from the field, and re-light every 3 m in the Zone or 10 m in
    Harmont.
 2. **`march_clouds`**: three layers at 170, 450 and 1,050 m, 18 steps each.
-3. **Shroud**: unsurveyed ground (`shroud_at`, a +-9 m wobble on the mask) mixes
+3. **`march_mist`**: the Zone mist that replaces the wall on the Zone's map
+   edges, 16 jittered steps over the ray's span through three boxes (west,
+   north, south), clipped to a ceiling `zone_mist` measures once from the
+   terrain. `mist_edge` frays the band with ground-fixed noise,
+   `clear_of_view` keeps the focus and the way to it clear, and the light is
+   computed once per ray (sky plus unshadowed sun or moon). It composites in
+   front of the ground fog and the shroud's smoke.
+4. **Shroud**: unsurveyed ground (`shroud_at`, a +-9 m wobble on the mask) mixes
    toward smoke.
-4. **Composite**: fog and clouds are ordered by the ray's direction (`ray.y`),
+5. **Composite**: fog and clouds are ordered by the ray's direction (`ray.y`),
    so looking down shows fog over the clouds' shadow and looking up the reverse.
 
 **The fog field** (`GroundFogField`, built in the landscape task): 513^2 texels

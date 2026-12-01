@@ -100,7 +100,7 @@ pub(crate) const PATROL_TURNS: [Vec2; 2] = [
 pub(crate) const PATROL_RADIUS: f32 = 12.0;
 /// Half the width the patrol's track keeps clear of scenery.
 const PATROL_HALF_WIDTH: f32 = 3.5;
-const EDGE: f32 = HALF_SIZE - 4.0;
+pub(super) const EDGE: f32 = HALF_SIZE - 4.0;
 const WALL_HEIGHT_SCALE: f32 = 7.4;
 /// The Perimeter stands this many times as high as the other cordons.
 const PERIMETER_RISE: f32 = 3.0;
@@ -751,12 +751,12 @@ struct Run {
     rise: f32,
 }
 
-/// Every run of wall: the yard's, the map's edge and the Perimeter's.
+/// Every run of wall: the yard's, the map's edge on Harmont's side and the
+/// Perimeter's. The Zone's edges have none: the Zone mist stands there
+/// (`ground_fog.wesl`, `march_mist`), and the stalker's way ends in it.
 fn wall_runs() -> Vec<Run> {
-    let a = Vec2::splat(-EDGE);
     let b = Vec2::new(EDGE, -EDGE);
     let c = Vec2::splat(EDGE);
-    let d = Vec2::new(-EDGE, EDGE);
     let perimeter = |z: f32| Vec2::new(PERIMETER_X, z);
     let perimeter_runs = [
         (
@@ -770,7 +770,7 @@ fn wall_runs() -> Vec<Run> {
     ];
     YARD_RUNS
         .into_iter()
-        .chain([(a, b), (b, c), (c, d), (d, a)])
+        .chain([(perimeter(-EDGE), b), (b, c), (c, perimeter(EDGE))])
         .map(|(from, to)| Run {
             from,
             to,
@@ -1367,23 +1367,23 @@ mod tests {
             })
     }
 
-    /// Four consecutive panels of the west edge where the ground varies the most.
+    /// Four consecutive panels of the east edge where the ground varies the most.
     fn sloped_stretch(terrain: &Terrain) -> Vec<Panel> {
-        let mut west = wall_chunks()
+        let mut east = wall_chunks()
             .into_values()
             .flatten()
-            .filter(|panel| (panel.center.x + EDGE).abs() < 1e-3)
+            .filter(|panel| (panel.center.x - EDGE).abs() < 1e-3)
             .collect::<Vec<_>>();
-        west.sort_unstable_by(|a, b| a.center.y.total_cmp(&b.center.y));
+        east.sort_unstable_by(|a, b| a.center.y.total_cmp(&b.center.y));
         let range = |panels: &[Panel]| {
             let ground = panels
                 .iter()
                 .map(|panel| floor_point(terrain, panel.center).x);
             ground.clone().fold(f32::MIN, f32::max) - ground.fold(f32::MAX, f32::min)
         };
-        west.windows(4)
+        east.windows(4)
             .max_by(|a, b| range(a).total_cmp(&range(b)))
-            .expect("the west edge has panels")
+            .expect("the east edge has panels")
             .to_vec()
     }
 
@@ -1501,24 +1501,27 @@ mod tests {
     /// Each corner of the walls with the panel of the earlier run that ends there and the later run's, each
     /// with the end that meets the corner.
     fn corner_panels(runs: &[Run], panels: &[Panel]) -> Vec<(Vec2, PanelEnd, PanelEnd)> {
-        let (a, b) = (Vec2::splat(-EDGE), Vec2::new(EDGE, -EDGE));
-        let (c, d) = (Vec2::splat(EDGE), Vec2::new(-EDGE, EDGE));
-        [a, b, c, d, SOUTHWEST, SOUTHEAST, NORTHEAST, NORTHWEST]
-            .into_iter()
-            .map(|corner| {
-                let meeting = runs
-                    .iter()
-                    .filter(|run| run.from == corner || run.to == corner)
-                    .collect::<Vec<_>>();
-                assert_eq!(meeting.len(), 2, "corner {corner}");
-                let (first, second) = (meeting[0], meeting[1]);
-                (
-                    corner,
-                    end_panel(panels, first, corner),
-                    end_panel(panels, second, corner),
-                )
-            })
-            .collect()
+        let (b, c) = (Vec2::new(EDGE, -EDGE), Vec2::splat(EDGE));
+        // The Perimeter's ends meet Harmont's edge in a corner.
+        let (south, north) = (Vec2::new(PERIMETER_X, -EDGE), Vec2::new(PERIMETER_X, EDGE));
+        [
+            b, c, south, north, SOUTHWEST, SOUTHEAST, NORTHEAST, NORTHWEST,
+        ]
+        .into_iter()
+        .map(|corner| {
+            let meeting = runs
+                .iter()
+                .filter(|run| run.from == corner || run.to == corner)
+                .collect::<Vec<_>>();
+            assert_eq!(meeting.len(), 2, "corner {corner}");
+            let (first, second) = (meeting[0], meeting[1]);
+            (
+                corner,
+                end_panel(panels, first, corner),
+                end_panel(panels, second, corner),
+            )
+        })
+        .collect()
     }
 
     #[test]
@@ -1564,8 +1567,6 @@ mod tests {
         // A T-junction, a gate and the yard's gap end where they are.
         let perimeter = |z: f32| Vec2::new(PERIMETER_X, z);
         for end in [
-            perimeter(-EDGE),
-            perimeter(EDGE),
             perimeter(PERIMETER_GATE.y - PERIMETER_GATE_HALF),
             perimeter(PERIMETER_GATE.y + PERIMETER_GATE_HALF),
             WEST_JAMB,
@@ -1778,7 +1779,12 @@ mod tests {
             assert!(panels.iter().all(|panel| tile_at(panel.center) == tile));
         }
         let panels = chunks.values().flatten().copied().collect::<Vec<_>>();
-        for across in [Vec2::Y, Vec2::X, Vec2::NEG_Y, Vec2::NEG_X] {
+        // Harmont's three edges, each from end to end along `across.perp()`.
+        for (across, (from, to)) in [
+            (Vec2::X, (-EDGE, EDGE)),
+            (Vec2::Y, (-EDGE, -PERIMETER_X)),
+            (Vec2::NEG_Y, (PERIMETER_X, EDGE)),
+        ] {
             let along = across.perp();
             let mut disks = panels
                 .iter()
@@ -1787,8 +1793,8 @@ mod tests {
                 .map(|at| at.dot(along))
                 .collect::<Vec<_>>();
             disks.sort_unstable_by(f32::total_cmp);
-            assert!(disks[0] + EDGE < 0.40);
-            assert!(EDGE - disks.last().copied().unwrap() < 0.40);
+            assert!(disks[0] - from < 0.40);
+            assert!(to - disks.last().copied().unwrap() < 0.40);
             assert!(disks.windows(2).all(|pair| pair[1] - pair[0] < 0.78));
         }
         let corner = Vec2::splat(EDGE) - Vec2::splat(0.12);
@@ -1799,6 +1805,21 @@ mod tests {
             &Transform::from_xyz(corner.x, y + 0.04, corner.y),
             obstacles
         ));
+    }
+
+    #[test]
+    fn the_zones_edges_have_no_wall() {
+        let in_zone_edge = |at: Vec2| {
+            at.x < PERIMETER_X - CORNER_REACH - WALL_HALF_WIDTH
+                && (at.x + EDGE).abs().min((at.y.abs() - EDGE).abs()) < 1.0
+        };
+        let panels = wall_chunks().into_values().flatten().collect::<Vec<_>>();
+        assert!(!panels.iter().any(|panel| in_zone_edge(panel.center)));
+        assert!(
+            panels
+                .iter()
+                .any(|panel| (panel.center.x - EDGE).abs() < 1e-3)
+        );
     }
 
     #[test]
