@@ -22,24 +22,28 @@ pub(crate) mod crater_seal;
 mod dump;
 pub(crate) mod field;
 pub(crate) mod garage;
+mod hulls;
 pub(crate) mod markers;
 mod nuts;
 pub(crate) mod remains;
 pub(crate) mod scatter;
 pub(crate) mod senses;
 mod tells;
-// Consumed by the occupant-aware vehicle effects (plan 04, task 2).
-#[allow(dead_code)]
 mod wreck;
+mod wreckage;
 
 pub(crate) use anomalies::barring_bald;
 pub use anomalies::{Anomaly, AnomalyDischarged, AnomalyKind, Discoveries};
 pub(crate) use anomalies::{Cycle, GRINDER_REST, KeepOut, Spared};
 #[cfg(test)]
 pub(crate) use anomalies::{RAMP_GRINDER_RADIUS, placements};
+pub(crate) use hulls::{Condition, Fleet, HullKind};
 pub(crate) use nuts::{Landing, NutLanded, ThrowNut};
 pub(crate) use remains::RemainsLog;
 pub(crate) use tells::{Brushes, Drift};
+#[cfg(test)]
+pub(crate) use wreckage::sample_wreck;
+pub(crate) use wreckage::{Stranded, WreckLog, WreckRecord, Wrecked, kind_from_word, kind_word};
 
 use bevy::prelude::*;
 
@@ -63,6 +67,11 @@ impl Plugin for ZonePlugin {
         app.init_resource::<ZoneRun>()
             .init_resource::<Discoveries>()
             .init_resource::<RemainsLog>()
+            .init_resource::<Fleet>()
+            .init_resource::<WreckLog>()
+            .init_resource::<wreckage::FreshWrecks>()
+            .init_resource::<wreckage::WreckShapes>()
+            .add_message::<hulls::HullStruck>()
             .add_message::<ThrowNut>()
             .add_message::<NutLanded>()
             .add_message::<AnomalyDischarged>()
@@ -91,8 +100,10 @@ impl Plugin for ZonePlugin {
                     anomalies::send_shimmers,
                     tells::drift_shimmers,
                     anomalies::wake_sleepers,
+                    hulls::judge_hulls,
                     anomalies::trigger_anomalies,
                     anomalies::throw_shoved,
+                    (wreckage::wreck_hulls, wreckage::escape_wrecks).chain(),
                     anomalies::heal_on_respawn,
                     anomalies::stop_hearts,
                     nuts::throw_nut,
@@ -130,6 +141,21 @@ impl Plugin for ZonePlugin {
                     tells::crackle_lightning,
                 )
                     .run_if(in_state(InGamePhase::Running)),
+            )
+            // Wrecks keep in step with the fleet and the log in every phase
+            // (a load lands while paused or dead), and crumple but while paused.
+            .add_systems(
+                Update,
+                (
+                    wreckage::replace_wrecked_car,
+                    wreckage::sync_fleet,
+                    wreckage::sync_wrecks,
+                    wreckage::build_wrecks,
+                    wreckage::crumple_wrecks.run_if(not(in_state(InGamePhase::Paused))),
+                )
+                    .chain()
+                    .after(wreckage::escape_wrecks)
+                    .run_if(in_state(AppState::InGame)),
             )
             .add_message::<senses::WildlifeTaken>()
             .add_systems(

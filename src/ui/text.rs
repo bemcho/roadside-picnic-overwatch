@@ -60,6 +60,10 @@ pub fn rescue_option(number: usize, title: &str) -> String {
     format!("{number}  {title}")
 }
 pub const HUD_EXIT_VEHICLE: &str = "Press E to exit vehicle";
+/// Aboard a hull the witches' jelly is sinking: out before it has them.
+pub const HUD_SUNK_IN_JELLY: &str = "The jelly has the wheels. Get out! (E)";
+/// Aboard a hull stopped on a heat patch, its tyres burst: out before it scalds them.
+pub const HUD_STUCK_ON_HEAT: &str = "The tyres have burst and the floor is scalding. Get out! (E)";
 
 /// A described thing: its name and a line or two about it.
 pub struct Entry {

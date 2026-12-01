@@ -29,6 +29,7 @@ use crate::world::{
     BASE, Body, Collider, Crusher, Describe, InstitutePass, Pedestrian, Pillar, Place,
     TERRAIN_HALF_SIZE, Terrain, Unclimbable, Underfoot, expedition_route,
 };
+use crate::zone::Wrecked;
 
 use super::super::Player;
 use super::super::camera::OrbitCamera;
@@ -377,6 +378,11 @@ impl Carrier {
         !matches!(self.leg, Leg::Parked | Leg::Taken { .. })
     }
 
+    /// Moving under power, as an anomaly that takes what moves sees it.
+    pub(crate) fn under_way(&self) -> bool {
+        self.speed.abs() > super::UNDER_WAY
+    }
+
     /// How hard its engine works while the stalker drives it (0-1).
     pub(crate) fn engine_load(&self) -> f32 {
         (self.speed.abs() / DRIVEN_TOP).min(1.0)
@@ -612,6 +618,18 @@ pub(crate) fn spawn_carrier(
     spawned.observe(attach_carrier_wheels);
     spawned.observe(attach_carrier_links);
     mount_spotlights(&mut spawned, &mut meshes, &mut materials, &carrier_lamps());
+}
+
+/// What its wreck is built from (`HullModel`).
+pub(super) fn model(server: &AssetServer) -> super::HullModel {
+    super::HullModel {
+        scene: assets::load_vehicle_scene(server, assets::INSTITUTE_CARRIER),
+        scale: SCALE,
+        model: Transform::IDENTITY,
+        collider: Collider(COLLISION),
+        // A whirl never throws it over.
+        overturned: Collider(COLLISION),
+    }
 }
 
 /// Its lamps, in model units (7 m): two headlamps on the upper glacis that
@@ -929,7 +947,8 @@ pub(crate) fn steer_carrier(
     terrain: Res<Terrain>,
     colliders: Solids,
     mut drivers: CarrierDriver,
-    mut carriers: Query<(Entity, &mut Carrier, &mut Transform)>,
+    // A wreck goes nowhere, even with its crew still aboard.
+    mut carriers: Query<(Entity, &mut Carrier, &mut Transform), Without<Wrecked>>,
     mut cameras: Query<&mut OrbitCamera>,
 ) {
     let Ok((driving, mut stalker, mut order)) = drivers.single_mut() else {
