@@ -688,7 +688,7 @@ sequenceDiagram
   PostUpdate so a load written anywhere in Update is taken that frame. A new `Respawn`
   reader must run in Update. Anomalies found after the save are unfound
   (`restore_discoveries`, guarded by `Ref::is_added` against a find made
-  that frame) and their stakes pulled (`pull_stakes`).
+  that frame), and the map rubs out their pencil marks (`pencil_found`).
 - **Why saving waits for a restore**: `request_autosave` and `save_progress`
   don't run while `SavedProgress` or `PendingLoad` exists; an early save or
   quit would otherwise overwrite a slot with a fresh world.
@@ -2533,7 +2533,7 @@ flowchart LR
     CY --> DS["drift_shimmers"] --> TR["trigger_anomalies<br/>effect(kind, phase, victim)"]
     TR --> SH["stop_hearts<br/>(HeartFailure timer -> Died)"]
     SH --> TN["throw_nut (G)"] --> FN["fly_nuts<br/>(reactions insert Found)"]
-    FN --> RF["record_found<br/>(Describe, KeepOut, Discoveries)"] --> SF["stake_found"]
+    FN --> RF["record_found<br/>(KeepOut, Discoveries)"] --> PF["pencil_found<br/>(ui/map.rs: rough marks)"]
 ```
 
 Why it is built this way:
@@ -2545,12 +2545,21 @@ Why it is built this way:
   living; Arthur, a `Mortal` companion) and act on the result.
 - **Found is a component.** A nut's reaction, a death or an obvious kind
   (grinder, fluff, ghost, shadow, heat) inserts `Found`; `record_found` reacts
-  to `Added<Found>` once: tooltip, a `KeepOut` for kinds that kill where they
-  stand, and the save's `Discoveries`. `KeepOut` is not a `Collider`, so it
+  to `Added<Found>` once: a `KeepOut` for kinds that kill where they
+  stand, and the save's `Discoveries`. No stakes and no hover text: the
+  stalker's own nuts and the map's pencil marks (`ui/map.rs`) are all he has. `KeepOut` is not a `Collider`, so it
   steers routes (`orders::Routing`) without pushing bodies out.
 - **Tells are code-built** (`tells.rs`): meshes and materials made once per
   anomaly, animated by small systems (flames at night, fluff on `Wind`,
-  cobweb threads near the stalker, the shadow from the `Sun` transform).
+  cobweb threads near the stalker, the shadow from the `Sun` transform, the
+  heat and grinder `Haze` in `waver_haze`). Nothing is drawn on the ground:
+  each tell is the phenomenon itself. The `Haze` is refracting air
+  (`specular_transmission` 1, roughness 0 so Bevy takes the single-fetch
+  path, reflectance 0 so it never glints); on a `GpuTier` Modest card it is a
+  faint alpha veil instead, so no screen copy is made for it.
+- **K highlights every anomaly** (`highlight.rs`), a testing aid like V:
+  gizmo outlines at the near plane through `footprint_outline` (the one
+  helper every footprint shape goes through) and projected UI names.
 - **Artifacts are a baked table** (`artifacts.rs`, design 9). Where each lies
   is chosen offline by the ignored `bake_artifacts` test (`artifact_bake.rs`:
   each anomaly's `brood` picked by tier, a spot in the nest band
