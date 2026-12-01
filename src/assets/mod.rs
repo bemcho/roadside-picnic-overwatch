@@ -16,7 +16,6 @@ use bevy::shader::Shader;
 pub mod gpu_scans;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ram_source;
-pub mod zone;
 
 pub const SPLASH_HANGAR: &str = "textures/splash/hangar.png";
 /// The player's stalker: the soldier scan, rigged by `tools/rig_stalker.py`.
@@ -255,101 +254,6 @@ pub const ARTIFACT_PREVIEWS: [&str; 14] = [
 /// The Golden Sphere's UHD scan, streamed through `GpuScans` on exceptional GPUs.
 pub const GOLDEN_SPHERE_UHD: &str = "models/artifacts/uhd/artifact-golden-sphere.glb";
 
-/// A Zone model's two tiers in one shared frame: `near` (`medium/`, with its
-/// texture) and `far` (`low/`, no texture: drawn with the near material).
-/// Which prop each serves, and at what scale, is `zone::ZoneProp::model`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct ZoneFiles {
-    pub near: &'static str,
-    pub far: &'static str,
-}
-
-macro_rules! zone_files {
-    ($name:literal) => {
-        ZoneFiles {
-            near: concat!("models/zone/medium/", $name, ".glb"),
-            far: concat!("models/zone/low/", $name, ".glb"),
-        }
-    };
-}
-
-/// The marsh kit's small stump, reused as a stash stump (`world::marsh` loads the kit by number).
-pub const MARSH_STUMP: ZoneFiles = ZoneFiles {
-    near: "models/swamp/uhd/swamp_76.glb",
-    far: "models/swamp/medium/swamp_76.glb",
-};
-/// The smallest rock, reused as a cairn stone (`world::rocks` loads the set by size).
-pub const SMALL_ROCK: ZoneFiles = ZoneFiles {
-    near: "models/rocks/medium/rock-2m.glb",
-    far: "models/rocks/low/rock-2m.glb",
-};
-
-/// Declares the files of Zone props not made yet: until a file lands only
-/// `zone::ZoneProp::awaited` names it (the prop shows a stand-in), so the
-/// constant moves out of here when the file is made.
-macro_rules! planned {
-    ($($(#[$doc:meta])* $name:ident = $file:literal;)*) => {
-        $(
-            $(#[$doc])*
-            #[cfg_attr(
-                not(test),
-                expect(dead_code, reason = "a planned file: only ZoneProp::awaited names it")
-            )]
-            pub const $name: ZoneFiles = zone_files!($file);
-        )*
-    };
-}
-
-// The warehouse, restored from its source (tools/derive_zone_models.py).
-pub const ZONE_WAREHOUSE: ZoneFiles = zone_files!("warehouse");
-// Rolling stock cut from the train scan (tools/derive_zone_models.py), in
-// meters; the four share one map, `models/zone/medium/textures/rolling_stock.ktx2`.
-pub const ZONE_BOXCAR: ZoneFiles = zone_files!("boxcar");
-pub const ZONE_TANKER: ZoneFiles = zone_files!("tanker");
-pub const ZONE_TANK_WAGON: ZoneFiles = zone_files!("tank_wagon");
-pub const ZONE_BOGIE_WRECK: ZoneFiles = zone_files!("bogie_wreck");
-
-planned! {
-    // Anomaly remains and dropped gear (Blender: tools/build_zone_props.py).
-    ZONE_CANDLE_FIGURE = "candle_figure";
-    ZONE_BOOT = "boot";
-    ZONE_BOOT_PAIR = "boot_pair";
-    ZONE_BOOT_SOFTENED = "boot_softened";
-    ZONE_GAS_MASK = "gas_mask";
-    ZONE_GAS_MASK_CRACKED = "gas_mask_cracked";
-    ZONE_RUBBER_SUIT = "rubber_suit";
-    ZONE_CERAMIC_CONTAINER = "ceramic_container";
-    ZONE_LEAD_CANISTER = "lead_canister";
-    ZONE_AMPOULE_BUNDLE = "ampoule_bundle";
-    ZONE_BURST_BOTTLES = "burst_bottles";
-    ZONE_PAPERS_AND_BOARDS = "papers_and_boards";
-    ZONE_HUMAN_SKELETON = "human_skeleton";
-    ZONE_PARTIAL_SKELETON = "partial_skeleton";
-    ZONE_DOG_SKELETON = "dog_skeleton";
-    ZONE_BIRD_CARCASS = "bird_carcass";
-    ZONE_FLATTENED_BIRD = "flattened_bird";
-    // The Blender flatbed.
-    ZONE_FLATBED = "flatbed";
-    // Infrastructure and interiors (Blender).
-    ZONE_HYDRAULIC_LIFT = "hydraulic_lift";
-    ZONE_TABLE_CLUTTER = "table_clutter";
-    ZONE_PYLON = "pylon";
-    ZONE_TOPPLED_PYLON = "toppled_pylon";
-    ZONE_WATCHTOWER = "watchtower";
-    ZONE_SEARCHLIGHT = "searchlight";
-    ZONE_ACOUSTIC_POLE = "acoustic_pole";
-    ZONE_MOTION_POLE = "motion_pole";
-    // Awaiting a paid Tripo generation (`zone::Origin::AwaitingTripo`).
-    ZONE_STATION_WAGON = "station_wagon";
-}
-/// The Zone's flat decals, one 4 x 4 atlas painted by
-/// tools/paint_zone_decals.py; its cells are `zone::ZoneDecal`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the remains and placement streams consume it")
-)]
-pub const ZONE_DECALS: &str = "textures/zone/decals.ktx2";
-
 /// Root folder for textures and materials.
 #[expect(dead_code)]
 pub const TEXTURES: &str = "textures";
@@ -565,3 +469,100 @@ pub(crate) fn load_repeating(
         })
         .load(path)
 }
+
+pub mod zone;
+
+/// A Zone model's two tiers in one shared frame: `near` (`medium/`, with its
+/// texture) and `far` (`low/`, no texture: drawn with the near material).
+/// Which prop each serves, and at what scale, is `zone::ZoneProp::model`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ZoneFiles {
+    pub near: &'static str,
+    pub far: &'static str,
+}
+
+macro_rules! zone_files {
+    ($name:literal) => {
+        ZoneFiles {
+            near: concat!("models/zone/medium/", $name, ".glb"),
+            far: concat!("models/zone/low/", $name, ".glb"),
+        }
+    };
+}
+
+/// The marsh kit's small stump, reused as a stash stump (`world::marsh` loads the kit by number).
+pub const MARSH_STUMP: ZoneFiles = ZoneFiles {
+    near: "models/swamp/uhd/swamp_76.glb",
+    far: "models/swamp/medium/swamp_76.glb",
+};
+/// The smallest rock, reused as a cairn stone (`world::rocks` loads the set by size).
+pub const SMALL_ROCK: ZoneFiles = ZoneFiles {
+    near: "models/rocks/medium/rock-2m.glb",
+    far: "models/rocks/low/rock-2m.glb",
+};
+
+/// Declares the files of Zone props not made yet: until a file lands only
+/// `zone::ZoneProp::awaited` names it (the prop shows a stand-in), so the
+/// constant moves out of here when the file is made.
+macro_rules! planned {
+    ($($(#[$doc:meta])* $name:ident = $file:literal;)*) => {
+        $(
+            $(#[$doc])*
+            #[cfg_attr(
+                not(test),
+                expect(dead_code, reason = "a planned file: only ZoneProp::awaited names it")
+            )]
+            pub const $name: ZoneFiles = zone_files!($file);
+        )*
+    };
+}
+
+// The warehouse, restored from its source (tools/derive_zone_models.py).
+pub const ZONE_WAREHOUSE: ZoneFiles = zone_files!("warehouse");
+// Rolling stock cut from the train scan (tools/derive_zone_models.py), in
+// meters; the four share one map, `models/zone/medium/textures/rolling_stock.ktx2`.
+pub const ZONE_BOXCAR: ZoneFiles = zone_files!("boxcar");
+pub const ZONE_TANKER: ZoneFiles = zone_files!("tanker");
+pub const ZONE_TANK_WAGON: ZoneFiles = zone_files!("tank_wagon");
+pub const ZONE_BOGIE_WRECK: ZoneFiles = zone_files!("bogie_wreck");
+
+// Anomaly remains and dropped gear (Blender: tools/build_zone_props.py).
+pub const ZONE_CANDLE_FIGURE: ZoneFiles = zone_files!("candle_figure");
+pub const ZONE_BOOT: ZoneFiles = zone_files!("boot");
+pub const ZONE_BOOT_PAIR: ZoneFiles = zone_files!("boot_pair");
+pub const ZONE_BOOT_SOFTENED: ZoneFiles = zone_files!("boot_softened");
+pub const ZONE_GAS_MASK: ZoneFiles = zone_files!("gas_mask");
+pub const ZONE_GAS_MASK_CRACKED: ZoneFiles = zone_files!("gas_mask_cracked");
+pub const ZONE_RUBBER_SUIT: ZoneFiles = zone_files!("rubber_suit");
+pub const ZONE_CERAMIC_CONTAINER: ZoneFiles = zone_files!("ceramic_container");
+pub const ZONE_LEAD_CANISTER: ZoneFiles = zone_files!("lead_canister");
+pub const ZONE_AMPOULE_BUNDLE: ZoneFiles = zone_files!("ampoule_bundle");
+pub const ZONE_BURST_BOTTLES: ZoneFiles = zone_files!("burst_bottles");
+pub const ZONE_PAPERS_AND_BOARDS: ZoneFiles = zone_files!("papers_and_boards");
+pub const ZONE_HUMAN_SKELETON: ZoneFiles = zone_files!("human_skeleton");
+pub const ZONE_PARTIAL_SKELETON: ZoneFiles = zone_files!("partial_skeleton");
+pub const ZONE_DOG_SKELETON: ZoneFiles = zone_files!("dog_skeleton");
+pub const ZONE_BIRD_CARCASS: ZoneFiles = zone_files!("bird_carcass");
+pub const ZONE_FLATTENED_BIRD: ZoneFiles = zone_files!("flattened_bird");
+// The flatbed, infrastructure and interiors (Blender).
+pub const ZONE_FLATBED: ZoneFiles = zone_files!("flatbed");
+pub const ZONE_HYDRAULIC_LIFT: ZoneFiles = zone_files!("hydraulic_lift");
+pub const ZONE_TABLE_CLUTTER: ZoneFiles = zone_files!("table_clutter");
+pub const ZONE_PYLON: ZoneFiles = zone_files!("pylon");
+pub const ZONE_TOPPLED_PYLON: ZoneFiles = zone_files!("toppled_pylon");
+pub const ZONE_WATCHTOWER: ZoneFiles = zone_files!("watchtower");
+pub const ZONE_SEARCHLIGHT: ZoneFiles = zone_files!("searchlight");
+pub const ZONE_ACOUSTIC_POLE: ZoneFiles = zone_files!("acoustic_pole");
+pub const ZONE_MOTION_POLE: ZoneFiles = zone_files!("motion_pole");
+
+planned! {
+    // Awaiting a paid Tripo generation (`zone::Origin::AwaitingTripo`).
+    ZONE_STATION_WAGON = "station_wagon";
+}
+/// The Zone's flat decals, one 4 x 4 atlas painted by
+/// tools/paint_zone_decals.py; its cells are `zone::ZoneDecal`.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the remains and placement streams consume it")
+)]
+pub const ZONE_DECALS: &str = "textures/zone/decals.ktx2";

@@ -18,15 +18,15 @@ use bevy::math::{Rect, Vec2};
 use bevy::prelude::*;
 
 use super::{
-    CANISTERS, CLAWDRONE, DISCDRONE, GALOSH, HANGAR_REPAIR_STAND, MARSH_STUMP, MILITARY_HELICOPTER,
-    SMALL_ROCK, VEHICLE_CRAWLER, VEHICLE_QUARRY, VEHICLE_SEDAN, VEHICLE_TRAIN, ZONE_ACOUSTIC_POLE,
-    ZONE_AMPOULE_BUNDLE, ZONE_BIRD_CARCASS, ZONE_BOGIE_WRECK, ZONE_BOOT, ZONE_BOOT_PAIR,
-    ZONE_BOOT_SOFTENED, ZONE_BOXCAR, ZONE_BURST_BOTTLES, ZONE_CANDLE_FIGURE,
-    ZONE_CERAMIC_CONTAINER, ZONE_DOG_SKELETON, ZONE_FLATBED, ZONE_FLATTENED_BIRD, ZONE_GAS_MASK,
-    ZONE_GAS_MASK_CRACKED, ZONE_HUMAN_SKELETON, ZONE_HYDRAULIC_LIFT, ZONE_LEAD_CANISTER,
-    ZONE_MOTION_POLE, ZONE_PAPERS_AND_BOARDS, ZONE_PARTIAL_SKELETON, ZONE_PYLON, ZONE_RUBBER_SUIT,
-    ZONE_SEARCHLIGHT, ZONE_STATION_WAGON, ZONE_TABLE_CLUTTER, ZONE_TANK_WAGON, ZONE_TANKER,
-    ZONE_TOPPLED_PYLON, ZONE_WAREHOUSE, ZONE_WATCHTOWER, ZoneFiles,
+    CLAWDRONE, DISCDRONE, GALOSH, MARSH_STUMP, MILITARY_HELICOPTER, SMALL_ROCK, VEHICLE_CRAWLER,
+    VEHICLE_QUARRY, VEHICLE_SEDAN, ZONE_ACOUSTIC_POLE, ZONE_AMPOULE_BUNDLE, ZONE_BIRD_CARCASS,
+    ZONE_BOGIE_WRECK, ZONE_BOOT, ZONE_BOOT_PAIR, ZONE_BOOT_SOFTENED, ZONE_BOXCAR,
+    ZONE_BURST_BOTTLES, ZONE_CANDLE_FIGURE, ZONE_CERAMIC_CONTAINER, ZONE_DOG_SKELETON,
+    ZONE_FLATBED, ZONE_FLATTENED_BIRD, ZONE_GAS_MASK, ZONE_GAS_MASK_CRACKED, ZONE_HUMAN_SKELETON,
+    ZONE_HYDRAULIC_LIFT, ZONE_LEAD_CANISTER, ZONE_MOTION_POLE, ZONE_PAPERS_AND_BOARDS,
+    ZONE_PARTIAL_SKELETON, ZONE_PYLON, ZONE_RUBBER_SUIT, ZONE_SEARCHLIGHT, ZONE_STATION_WAGON,
+    ZONE_TABLE_CLUTTER, ZONE_TANK_WAGON, ZONE_TANKER, ZONE_TOPPLED_PYLON, ZONE_WAREHOUSE,
+    ZONE_WATCHTOWER, ZoneFiles,
 };
 
 /// Where a prop's model comes from.
@@ -40,11 +40,7 @@ pub enum Origin {
     /// `tools/derive_zone_models.py`.
     Derived,
     /// Its own file, built in headless Blender by `tools/build_zone_props.py`.
-    #[expect(dead_code, reason = "the Blender props land in the next change")]
     Blender,
-    /// Its own file is planned (Blender or derived) but not built yet:
-    /// `model()` is a stand-in until it lands.
-    Pending,
     /// Wants a paid Tripo generation the user has not approved: `model()`
     /// is a stand-in until it is (`ZoneProp::awaited` names the file).
     AwaitingTripo,
@@ -115,13 +111,6 @@ pub enum ZoneProp {
     HollowStump,
     CairnStone,
 }
-
-/// Small gear and remains show as the Garage's canisters until built.
-const SMALL_STAND_IN: ZoneModel = existing(CANISTERS, 0.5, 0.0, Origin::Pending);
-/// Rolling stock shows as a short stretch of the train scan until built.
-const CAR_STAND_IN: ZoneModel = existing(VEHICLE_TRAIN, 12.0, 0.0, Origin::Pending);
-/// Machinery and masts show as the hangar's repair stand until built.
-const RIG_STAND_IN: ZoneModel = existing(HANGAR_REPAIR_STAND, 3.0, 0.0, Origin::Pending);
 
 const fn existing(near: &'static str, scale: f32, yaw: f32, origin: Origin) -> ZoneModel {
     ZoneModel {
@@ -196,24 +185,24 @@ impl ZoneProp {
     pub const fn model(self) -> ZoneModel {
         use Origin::*;
         match self {
-            Self::CandleFigure
-            | Self::Boot
-            | Self::BootPair
-            | Self::BootSoftened
-            | Self::GasMask
-            | Self::GasMaskCracked
-            | Self::RubberSuit
-            | Self::CeramicContainer
-            | Self::LeadCanister
-            | Self::AmpouleBundle
-            | Self::BurstBottles
-            | Self::PapersAndBoards
-            | Self::HumanSkeleton
-            | Self::PartialSkeleton
-            | Self::DogSkeleton
-            | Self::BirdCarcass
-            | Self::FlattenedBird
-            | Self::TableClutter => SMALL_STAND_IN,
+            // Built in Blender, in meters.
+            Self::CandleFigure => tiered(ZONE_CANDLE_FIGURE, 1.0, Blender),
+            Self::Boot => tiered(ZONE_BOOT, 1.0, Blender),
+            Self::BootPair => tiered(ZONE_BOOT_PAIR, 1.0, Blender),
+            Self::BootSoftened => tiered(ZONE_BOOT_SOFTENED, 1.0, Blender),
+            Self::GasMask => tiered(ZONE_GAS_MASK, 1.0, Blender),
+            Self::GasMaskCracked => tiered(ZONE_GAS_MASK_CRACKED, 1.0, Blender),
+            Self::RubberSuit => tiered(ZONE_RUBBER_SUIT, 1.0, Blender),
+            Self::CeramicContainer => tiered(ZONE_CERAMIC_CONTAINER, 1.0, Blender),
+            Self::LeadCanister => tiered(ZONE_LEAD_CANISTER, 1.0, Blender),
+            Self::AmpouleBundle => tiered(ZONE_AMPOULE_BUNDLE, 1.0, Blender),
+            Self::BurstBottles => tiered(ZONE_BURST_BOTTLES, 1.0, Blender),
+            Self::PapersAndBoards => tiered(ZONE_PAPERS_AND_BOARDS, 1.0, Blender),
+            Self::HumanSkeleton => tiered(ZONE_HUMAN_SKELETON, 1.0, Blender),
+            Self::PartialSkeleton => tiered(ZONE_PARTIAL_SKELETON, 1.0, Blender),
+            Self::DogSkeleton => tiered(ZONE_DOG_SKELETON, 1.0, Blender),
+            Self::BirdCarcass => tiered(ZONE_BIRD_CARCASS, 1.0, Blender),
+            Self::FlattenedBird => tiered(ZONE_FLATTENED_BIRD, 1.0, Blender),
             // The yard's scales (`world::base::YARD_VEHICLES`, `galosh.rs`,
             // `helicopters.rs`, `wildlife::Kind::model`).
             Self::Sedan => existing(VEHICLE_SEDAN, 6.0, 0.0, Bend),
@@ -229,17 +218,18 @@ impl ZoneProp {
             Self::Tanker => tiered(ZONE_TANKER, 1.0, Derived),
             Self::TankWagon => tiered(ZONE_TANK_WAGON, 1.0, Derived),
             Self::BogieWreck => tiered(ZONE_BOGIE_WRECK, 1.0, Derived),
-            Self::Flatbed => CAR_STAND_IN,
+            Self::Flatbed => tiered(ZONE_FLATBED, 1.0, Blender),
             // At the scale its generated collider (`world/pillars/warehouse.rs`)
             // was measured in: model units, the shed about 30 m across.
             Self::Warehouse => tiered(ZONE_WAREHOUSE, 30.0, Derived),
-            Self::HydraulicLift
-            | Self::Pylon
-            | Self::ToppledPylon
-            | Self::Watchtower
-            | Self::Searchlight
-            | Self::AcousticPole
-            | Self::MotionPole => RIG_STAND_IN,
+            Self::HydraulicLift => tiered(ZONE_HYDRAULIC_LIFT, 1.0, Blender),
+            Self::TableClutter => tiered(ZONE_TABLE_CLUTTER, 1.0, Blender),
+            Self::Pylon => tiered(ZONE_PYLON, 1.0, Blender),
+            Self::ToppledPylon => tiered(ZONE_TOPPLED_PYLON, 1.0, Blender),
+            Self::Watchtower => tiered(ZONE_WATCHTOWER, 1.0, Blender),
+            Self::Searchlight => tiered(ZONE_SEARCHLIGHT, 1.0, Blender),
+            Self::AcousticPole => tiered(ZONE_ACOUSTIC_POLE, 1.0, Blender),
+            Self::MotionPole => tiered(ZONE_MOTION_POLE, 1.0, Blender),
             // The marsh kit's small stump (`world::marsh`, 30 m per unit).
             Self::HollowStump => tiered(MARSH_STUMP, 30.0, Reuse),
             // The smallest rock, one unit across, at a fist-to-head size.
@@ -255,37 +245,19 @@ impl ZoneProp {
     )]
     pub const fn awaited(self) -> Option<ZoneFiles> {
         match self {
-            Self::CandleFigure => Some(ZONE_CANDLE_FIGURE),
-            Self::Boot => Some(ZONE_BOOT),
-            Self::BootPair => Some(ZONE_BOOT_PAIR),
-            Self::BootSoftened => Some(ZONE_BOOT_SOFTENED),
-            Self::GasMask => Some(ZONE_GAS_MASK),
-            Self::GasMaskCracked => Some(ZONE_GAS_MASK_CRACKED),
-            Self::RubberSuit => Some(ZONE_RUBBER_SUIT),
-            Self::CeramicContainer => Some(ZONE_CERAMIC_CONTAINER),
-            Self::LeadCanister => Some(ZONE_LEAD_CANISTER),
-            Self::AmpouleBundle => Some(ZONE_AMPOULE_BUNDLE),
-            Self::BurstBottles => Some(ZONE_BURST_BOTTLES),
-            Self::PapersAndBoards => Some(ZONE_PAPERS_AND_BOARDS),
-            Self::HumanSkeleton => Some(ZONE_HUMAN_SKELETON),
-            Self::PartialSkeleton => Some(ZONE_PARTIAL_SKELETON),
-            Self::DogSkeleton => Some(ZONE_DOG_SKELETON),
-            Self::BirdCarcass => Some(ZONE_BIRD_CARCASS),
-            Self::FlattenedBird => Some(ZONE_FLATTENED_BIRD),
             Self::StationWagon => Some(ZONE_STATION_WAGON),
-            Self::Flatbed => Some(ZONE_FLATBED),
-            Self::HydraulicLift => Some(ZONE_HYDRAULIC_LIFT),
-            Self::TableClutter => Some(ZONE_TABLE_CLUTTER),
-            Self::Pylon => Some(ZONE_PYLON),
-            Self::ToppledPylon => Some(ZONE_TOPPLED_PYLON),
-            Self::Watchtower => Some(ZONE_WATCHTOWER),
-            Self::Searchlight => Some(ZONE_SEARCHLIGHT),
-            Self::AcousticPole => Some(ZONE_ACOUSTIC_POLE),
-            Self::MotionPole => Some(ZONE_MOTION_POLE),
             _ => None,
         }
     }
 }
+
+/// Where the searchlight (`ZoneProp::Searchlight`) stands on the watchtower,
+/// in the tower's frame: the top of the plinth on its roof, in meters.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the Perimeter dressing stream consumes it")
+)]
+pub const WATCHTOWER_LAMP_MOUNT: Vec3 = Vec3::new(0.0, 8.76, 0.0);
 
 /// Loads every made model's near mesh and material and its far mesh, so
 /// what spawns on entering the Zone finds them ready. Reused models are
@@ -490,7 +462,7 @@ mod tests {
     fn awaited_props_show_a_stand_in_until_their_file_lands() {
         for prop in ZoneProp::ALL {
             let model = prop.model();
-            let waiting = matches!(model.origin, Origin::Pending | Origin::AwaitingTripo);
+            let waiting = model.origin == Origin::AwaitingTripo;
             assert_eq!(waiting, prop.awaited().is_some(), "{prop:?}");
             if let Some(files) = prop.awaited() {
                 assert!(files.near.starts_with("models/zone/medium/"), "{prop:?}");
@@ -538,7 +510,9 @@ mod tests {
             let model = prop.model();
             let near = read(model.near);
             let far = read(model.far.expect("a far tier"));
-            let tolerance = 0.03 * (near.max - near.min).max_element();
+            // A wrong scale, offset or axis is off by far more; collapse
+            // decimation may move a small prop's corner by a centimeter.
+            let tolerance = 0.05 * (near.max - near.min).max_element();
             assert!(
                 (near.min - far.min).abs().max_element() < tolerance
                     && (near.max - far.max).abs().max_element() < tolerance,
@@ -665,6 +639,20 @@ mod tests {
         let height = u32::from_le_bytes(bytes[24..28].try_into().expect("4 bytes"));
         assert_eq!((width, height), (2048, 2048));
         assert_eq!(width % DECAL_GRID, 0, "whole cells");
+    }
+
+    /// The lamp's mount is the plinth's top, the tower's highest point, on
+    /// the tower's axis.
+    #[test]
+    fn the_searchlight_mounts_on_the_watchtower_roof() {
+        let tower = read(ZoneProp::Watchtower.model().near);
+        assert!(
+            (tower.max.y - WATCHTOWER_LAMP_MOUNT.y).abs() < 0.01,
+            "{}",
+            tower.max.y
+        );
+        let center = (tower.min + tower.max) / 2.0;
+        assert!(center.xz().distance(WATCHTOWER_LAMP_MOUNT.xz()) < 0.05);
     }
 
     #[test]

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Derive the Zone's models from scans that already exist (spec 07: reuse before building).
+"""Derive the Zone's models: from scans that already exist (spec 07: reuse before building),
+or built in Blender where nothing fits.
 
-    python3 tools/derive_zone_models.py warehouse rolling-stock
+    python3 tools/derive_zone_models.py warehouse rolling-stock props
 
 `warehouse` restores the abandoned shed the game once loaded (its collider,
 src/world/pillars/warehouse.rs, was generated from this very file): the assets
@@ -14,6 +15,9 @@ scaled to its real width in meters), slims each to the rolling-stock budget
 (tools/slim_dense_model.py: at most 12,000 triangles, the 8K map down to
 2048 px) and collapses a 1,500-triangle far tier. The four share one map, so
 they install with one external KTX2 beside them.
+
+`props` builds the small props and the rigs in Blender (tools/build_zone_props.py,
+in meters, one baked 1024 px map each) and collapses their far tiers.
 
 Sources come from the assets workspace (~/Projects/agentic/archive/RoadSide-Picnic,
 or $ROADSIDE_WORKSPACE). The uncompressed tiers land in the workspace's
@@ -208,7 +212,38 @@ def triangles(path):
     )
 
 
-STEPS = {"warehouse": warehouse, "rolling-stock": rolling_stock}
+# The Blender-built props (tools/build_zone_props.py) and their far tiers' triangle budgets:
+# 600 for small props, 1,500 for the rigs and the flatcar (`far_triangles`).
+PROPS = {
+    **dict.fromkeys(
+        ["candle_figure", "boot", "boot_pair", "boot_softened", "gas_mask", "gas_mask_cracked",
+         "rubber_suit", "ceramic_container", "lead_canister", "ampoule_bundle", "burst_bottles",
+         "papers_and_boards", "human_skeleton", "partial_skeleton", "dog_skeleton",
+         "bird_carcass", "flattened_bird", "table_clutter", "searchlight", "acoustic_pole",
+         "motion_pole"],
+        600,
+    ),
+    **dict.fromkeys(["hydraulic_lift", "pylon", "toppled_pylon", "watchtower", "flatbed"], 1500),
+}
+
+
+def props(names=None):
+    names = names or list(PROPS)
+    out = WORKSPACE / "models/zone/medium"
+    run([blender(), "-b", "--factory-startup", "--python-exit-code", "1",
+         "-P", TOOLS / "build_zone_props.py", "--", out, *names])
+    for name in names:
+        near = out / f"{name}.glb"
+        far_lod(near, WORKSPACE / "models/zone/low" / f"{name}.glb", far_triangles(name, near))
+    install(*names)
+
+
+def far_triangles(name, near):
+    """A prop's far budget, or half of a near tier that is already under it."""
+    return min(PROPS[name], max(48, triangles(near) // 2))
+
+
+STEPS = {"warehouse": warehouse, "rolling-stock": rolling_stock, "props": props}
 
 
 def main():
