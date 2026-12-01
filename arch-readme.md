@@ -50,9 +50,10 @@ the data it reads and calls the functions the game itself runs (`Terrain`,
 `turrets::posts`, the fleet's lanes, the carrier's paths), so a dump cannot
 disagree with what is on screen. Run them with
 `cargo test --release dump_ -- --ignored`. Offline bakes follow the same
-rule: the anomaly scatter's candidate lattice (`zone/bake.rs`, ignored test
-`bake_scatter`) reads the ground through `world::dump::Ground`, the very
-cell `dump_masks` writes, and alignments shared between a bake and a lab live
+rule: the anomaly scatter (`zone/bake.rs`, ignored test `bake_scatter`)
+reads the ground through `world::dump::Ground`, the very cell `dump_masks`
+writes, and writes its chosen rows as Rust (`zone/scatter/rows.rs`, included
+by `zone/scatter.rs`) for the game to read; it only appends to them. Alignments shared between a bake and a lab live
 once in the world (`world/pylons.rs`, dumped as `alignments.json`). The colliders are the exception:
 rocks, trees, site and building solids and the wall's posts stream in by tile
 near a `StreamAnchor`, so no function or frame holds them all, and

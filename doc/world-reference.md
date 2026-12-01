@@ -1570,24 +1570,53 @@ the stalker stands still.
   never at load (`src/zone/bake.rs`, `cargo test --release bake_scatter --
   --ignored`): a jittered 8 m lattice (±3.2 m, `lattice_hash`) over the Zone
   inside the edge mist's 200 m band and 10 m off the Perimeter wall, each spot
-  excluded (yard, water, 15 m either side of the marked road and Chapter 4's
-  track, 30 m around the existing rows) or scored for the kinds whose rule it
-  meets (jelly: 0.4 m below its 6 m ring, preferring sites and road shoulders;
-  grinder: within 6 m of a road where the free width between footprints and
-  banks over 35% is under 14 m; bald and ghost: grade under 5% in the open,
-  the ghost within 40 m of a site; lightning: `Wetlands` wetness over 0.5
-  within 25 m of the railway or metal, paired 8–14 m; heat: grade under 8%,
-  dry, 40 m from water; fluff: 4–20 m off the railway or the pylon line;
-  cobwebs by hand). It reads the ground through `world::dump::Ground`, the
-  cells `dump_masks` writes, and writes `scatter_lattice.csv` (every spot,
-  its verdict and, when legal, its measured features) and
-  `scatter_candidates.csv` (kind, spot, score, lightning partner) beside the
-  world dumps for the overlay. The 2026-12-01 bake: 105 640 spots, 101 754
-  legal (water 883, routes 1 353, rows 959, outside 691); candidates jelly
-  6 065, grinder 188, bald 8 487, ghost 558, heat 17 420, fluff 2 184 and
-  lightning none: the marsh's wet ground lies at least 63 m from the railway
-  and 132 m from metal, so lightning's rows come from the fallback ranking of
-  legal spots by those features.
+  excluded (yard, water, 15 m either side of the marked road, Chapter 4's
+  track and its quarry and crater ramps, 30 m around rows 0-40) or scored for
+  the kinds whose rule it meets (jelly: 0.4 m below its 6 m ring on ground
+  under a 35% grade, preferring sites and road shoulders; grinder: within 6 m
+  of a road, on ground under 35%, where the free width between footprints and
+  banks over 35% is under 14 m (every such spot is on the railway's bed); bald
+  and ghost: grade under 5% in the open, the ghost within 40 m of a site;
+  lightning: `Wetlands` wetness over 0.5 within 25 m of the railway or metal,
+  paired 8–14 m; heat: grade under 8%, dry, 40 m from water; fluff: 4–20 m
+  off the railway or the pylon line; cobwebs by hand). It reads the ground
+  through `world::dump::Ground`, the cells `dump_masks` writes, and writes
+  `scatter_lattice.csv` (every spot, its verdict and, when legal, its measured
+  features), `scatter_candidates.csv` (kind, spot, score, lightning partner)
+  and `scatter.json` (every row, the routes and the sites' footprints) beside
+  the world dumps; `python3 tools/plot_scatter_overlay.py [--scale 2]` draws
+  them over the hillshaded ground as `scatter_overlay.png`. The 2026-12-01
+  bake: 105 640 spots, 101 523 legal (water 883, routes 1 720, rows 823,
+  outside 691); candidates jelly 4 129, grinder 113, bald 8 487, ghost 558,
+  heat 17 420, fluff 2 184 and lightning none.
+  **Selection** (`select`, `QUOTA`): the batch appends 46 rows, indices
+  41-86 (`src/zone/scatter.rs`, generated `scatter/rows.rs`, sorted by kind,
+  then west to east): bald 10 (41-50), grinder 4 (51-54), jelly 8 (55-62),
+  fluff 6 (63-68), cobweb 3 (69-71), ghost 4 (72-75), lightning 3 linked
+  pairs (76-81), heat 5 (82-86). Kinds choose in order of
+  scarce ground (cobweb, lightning, grinder, ghost, fluff, jelly, heat,
+  bald), each best score first (ties by a hash of the spot), on the 0.1 m
+  grid the table is written at. A row joins only if: it is on legal ground;
+  its reach keeps 5 m (`ROUTE_BED`) from every marked route's middle line
+  (a bolt's middle too); it lies 20 m from any row and 60 m from one of its
+  kind, rows 0-40 included, but for its own bolt partner; the batch spreads
+  each kind 200 m apart (`SPREAD`; not lightning or the cobwebs); and the
+  batch covers at most a quarter of the 3 m corridor round any site's
+  footprint (`CORRIDOR`, `CORRIDOR_SHUT`, sampled every 2 m), so no row
+  shuts the only way in. A kind that cannot fill its quota fails the bake
+  (`Shortage`); a bake whose rows do not begin with the committed table
+  refuses to write (the save keys anomalies by index: a later bake only
+  appends). **Lightning** finds no spot by its rule: the marsh's wet ground
+  lies at least 63 m from the railway and 132 m from metal. It falls back
+  (controller ruling, 2026-12-01; thresholds unchanged) to legal spots with
+  wetness over 0.5 ranked by `wetness + 1 - nearest(railway, metal) / 25`, in
+  pairs: the three pairs lie on the marsh's east rim, 66-96 m from the
+  railway and 294-359 m from metal (wetness 0.50-0.60). The **cobwebs** are
+  hand-picked dim interiors: the most-roofed walkable cell, reached on foot
+  from outside, of the old factory's hall (150.5, 236.5), the plague
+  quarter's house (415.7, 78.7) and the brick factory's shed (29.1, 305.0),
+  found in the 2026-11-30 colliders dump (a pillar more than 2 m over the
+  ground overhead, none at body height).
 - **Vehicle wreck deformation** (`src/zone/wreck.rs`; design 4, plan
   `2026-12-01-zone-vehicle-wrecks`, task 1: pure math, not yet wired to any
   vehicle): the bends that wreck a hull's own mesh, in the vehicle's local space

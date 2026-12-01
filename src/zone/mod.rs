@@ -16,6 +16,11 @@ pub(crate) mod garage;
 pub(crate) mod markers;
 mod nuts;
 pub(crate) mod remains;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "registered in placements() by the next commit")
+)]
+pub(crate) mod scatter;
 mod tells;
 // Consumed by the occupant-aware vehicle effects (plan 04, task 2).
 #[allow(dead_code)]
