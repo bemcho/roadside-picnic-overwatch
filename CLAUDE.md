@@ -129,6 +129,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
 | Anomalies (footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,tells,nuts,markers,garage,bake,scatter}.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
+| Zone dressing (the baked rows by tile, tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake}.rs`, `zone/stash.rs`, generated `world/dressing/rows.rs`, `zone/stash/rows.rs` |
 | Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/wreck.rs` |
 | Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`) | `zone/{artifacts,collect,artifact_bake}.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |

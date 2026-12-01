@@ -147,6 +147,7 @@ pub const KIND_ARTIFACT: &str = "Recovered artifact";
 pub const KIND_ZONE_ARTIFACT: &str = "Artifact";
 pub const KIND_ANOMALY: &str = "Anomaly";
 pub const KIND_EXPEDITION: &str = "Institute expedition";
+pub const KIND_LEFT_BEHIND: &str = "Left in the Zone";
 
 pub const UNEXPLORED_DESCRIPTION: &str =
     "Not surveyed yet. Get within 150 m on foot or by car to learn what it is.";
@@ -564,6 +565,77 @@ pub fn save_confirm_overwrite(name: &str) -> String {
 
 /// Formats the per-run Zone statistics line for the HUD.
 /// The HUD's line for a moment after the stalker takes an artifact.
+/// What a stalker's stash holds, once taken.
+pub const STASH_LOOT: &str = "a stalker's stash: nuts and a flask";
+
+/// The Zone's dressing, by `world::dressing::Sight`.
+pub const DRESSING_COPY: [Entry; 16] = [
+    Entry {
+        title: "Abandoned car",
+        description: "Left on the road out in the evacuation. Nobody came back for it.",
+    },
+    Entry {
+        title: "Dead machine",
+        description: "An expedition's machine. It got this far, and its crew did not get it home.",
+    },
+    Entry {
+        title: "Rolling stock",
+        description: "Wagons stranded on the old line since the Visit. The rust has not touched the wheels.",
+    },
+    Entry {
+        title: "Abandoned",
+        description: "Things left where they stood the day everyone ran.",
+    },
+    Entry {
+        title: "Pylon",
+        description: "The old power line. No current has run through it for years.",
+    },
+    Entry {
+        title: "Cordon tower",
+        description: "A UN watchtower and its searchlight, facing into the Zone.",
+    },
+    Entry {
+        title: "Sensor pole",
+        description: "The cordon listens and watches here for anyone going in.",
+    },
+    Entry {
+        title: "Remains",
+        description: "Someone walked the wrong way. Whatever killed them is still near.",
+    },
+    Entry {
+        title: "Dead bird",
+        description: "Fallen out of the air. Something overhead does not let birds pass.",
+    },
+    Entry {
+        title: "Dropped gear",
+        description: "Kit dropped in a hurry. Nobody drops kit here without a reason.",
+    },
+    Entry {
+        title: "Cairn",
+        description: "Stones a stalker stacked: the way on from here was walked.",
+    },
+    Entry {
+        title: "Hollow stump",
+        description: "Stalkers hide what they cannot carry out in stumps like this one.",
+    },
+    Entry {
+        title: "Glassy tree",
+        description: "Dead wood gone hard and cold as glass. It snaps if anything leans on it.",
+    },
+    Entry {
+        title: "Bog",
+        description: "Sucking mud. Wading through it is slow, and running is out of the question.",
+    },
+    Entry {
+        title: "Dead grove",
+        description: "Trees killed where they stand, all at once, all the same way.",
+    },
+    Entry {
+        title: "Painted mark",
+        description: "A stalker's sign on the wall, for whoever comes next.",
+    },
+];
+
 pub fn artifact_taken(title: &str) -> String {
     format!("Taken: {title}")
 }

@@ -242,6 +242,10 @@ fn describe(place: Place) -> (&'static str, &'static Entry) {
         Place::Tender => (text::KIND_EXPEDITION, &text::TENDER),
         Place::Arthur => (text::KIND_EXPEDITION, &text::ARTHUR),
         Place::Marker => (text::KIND_SITE, &text::MARKER),
+        Place::Dressing(sight) => (
+            text::KIND_LEFT_BEHIND,
+            &text::DRESSING_COPY[(sight as usize).min(text::DRESSING_COPY.len() - 1)],
+        ),
     }
 }
 

@@ -27,6 +27,7 @@ mod nuts;
 pub(crate) mod remains;
 pub(crate) mod scatter;
 pub(crate) mod senses;
+pub(crate) mod stash;
 mod tells;
 // Consumed by the occupant-aware vehicle effects (plan 04, task 2).
 #[allow(dead_code)]
@@ -77,6 +78,7 @@ impl Plugin for ZonePlugin {
                     artifacts::spawn_artifacts,
                     markers::spawn_markers,
                     nuts::prepare_nuts,
+                    stash::spawn_stashes,
                 )
                     .chain(),
             )

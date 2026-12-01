@@ -26,6 +26,7 @@ use crate::world::{ArtifactDisplay, Errand, RescueMenu, Sky, Weather, WorldClock
 use crate::zone::ZoneRun;
 use crate::zone::artifacts::ARTIFACTS;
 use crate::zone::collect::{Collected, Hoard};
+use crate::zone::stash::STASHES;
 
 const ARTIFACT_READ_RANGE: f32 = 3.2;
 
@@ -621,6 +622,9 @@ fn show_taken_notice(
             Hoard::Artifact => ARTIFACTS
                 .get(usize::from(collected.id))
                 .map(|row| text::ARTIFACT_COPY[row.kind.index()].title),
+            Hoard::Stash => STASHES
+                .get(usize::from(collected.id))
+                .map(|_| text::STASH_LOOT),
         };
         if let Some(title) = title {
             line.0 = text::artifact_taken(title);

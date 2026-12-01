@@ -331,6 +331,7 @@ fn sample_remains() -> RemainsLog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zone::collect::Collectible;
 
     fn progress() -> Progress {
         sample()
@@ -436,6 +437,25 @@ mod tests {
     }
 
     #[test]
+    // A stash taken keeps its own line and id, apart from the artifact of the
+    // same id: loading it back (a restore, a replay, a retry) hides only it.
+    fn a_claimed_stash_is_saved_on_its_own_line() {
+        let mut saved = progress();
+        saved.claimed.claim(Collectible {
+            hoard: Hoard::Stash,
+            id: 2,
+        });
+        let text = saved.to_text();
+        assert!(
+            text.contains("claimed artifact 2 17\nclaimed stash 2\n"),
+            "{text}"
+        );
+        let read = Progress::from_text(&text).expect("the save reads");
+        assert_eq!(read.claimed.ids(Hoard::Stash).collect::<Vec<_>>(), [2]);
+        assert_eq!(read, saved);
+    }
+
+    #[test]
     // One line per hoard, after the remains; read wherever it stands.
     fn the_claimed_artifacts_are_written_after_the_remains() {
         let saved = progress();
@@ -463,7 +483,7 @@ mod tests {
         for bad in [
             "claimed",
             "claimed artifact",
-            "claimed stash 4",
+            "claimed cache 4",
             "claimed artifact 4 x",
             "claimed artifact -4",
             "claimed artifact 70000",

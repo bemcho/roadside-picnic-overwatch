@@ -58,6 +58,8 @@ pub enum Place {
     CrawlHole,
     /// An automatic gun on top of the Perimeter wall.
     Turret,
+    /// The Zone's ambient dressing: what was left there, and what it did.
+    Dressing(super::dressing::Sight),
     /// A New Harmont townsperson walking the streets.
     Townsfolk(TownsfolkRole),
     Artifact(usize),

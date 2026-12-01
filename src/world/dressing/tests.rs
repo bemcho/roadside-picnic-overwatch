@@ -1,0 +1,108 @@
+use super::*;
+use crate::world::in_zone;
+use crate::zone::artifacts::ARTIFACTS;
+
+#[test]
+fn the_baked_rows_match_their_digest() {
+    assert_ne!(rows::SOURCE, "", "baked from a DressingLab run");
+    assert_eq!(bake::digest(&ROWS), rows::DIGEST, "rows.rs was hand-edited");
+}
+
+#[test]
+fn every_row_lies_in_the_zone_in_its_tile() {
+    assert!(!ROWS.is_empty());
+    let mut next = 0;
+    for tile in TILES {
+        assert_eq!(
+            usize::from(tile.start),
+            next,
+            "tiles cover the rows in order"
+        );
+        assert!(
+            tile.end > tile.start && tile.end - tile.start <= 160,
+            "{tile:?} capped"
+        );
+        next = usize::from(tile.end);
+        for row in tile.rows() {
+            assert_eq!(tile_of(row.at), tile.key(), "{row:?} in {tile:?}");
+            assert!(in_zone(row.at), "{row:?} in the Zone");
+        }
+    }
+    assert_eq!(next, ROWS.len());
+}
+
+#[test]
+fn a_tile_boundary_belongs_to_the_tile_east_and_south() {
+    assert_eq!(tile_of(Vec2::new(0.0, 0.0)), IVec2::ZERO);
+    assert_eq!(tile_of(Vec2::new(-0.01, 127.99)), IVec2::new(-1, 0));
+    assert_eq!(tile_of(Vec2::new(-128.0, 128.0)), IVec2::new(-1, 1));
+}
+
+#[test]
+fn nothing_lies_on_an_artifact() {
+    for row in ROWS {
+        for artifact in ARTIFACTS {
+            assert!(
+                row.at.distance(artifact.at) >= 1.0,
+                "{row:?} on the artifact at {}",
+                artifact.at
+            );
+        }
+    }
+}
+
+#[test]
+// A long wagon on a slope rests on the lowest ground under it: no end
+// floats, and its rise (a sink, a mount) is kept.
+fn a_solid_row_rests_on_the_lowest_ground_under_its_footprint() {
+    let terrain = Terrain::new();
+    let footprint = Rect::new(-1.5, -7.0, 1.5, 7.0);
+    let row = Row::new(Look::Prop(ZoneProp::Boxcar), -1152.0, 84.0, -0.8, 0.6, 1.0);
+    let pose = row.pose(&terrain, Some(footprint));
+    let base = pose.translation.y + 0.8;
+    for corner in [
+        footprint.min,
+        footprint.max,
+        Vec2::new(-1.5, 7.0),
+        Vec2::new(1.5, -7.0),
+    ] {
+        let at = pose
+            .transform_point(Vec3::new(corner.x, 0.0, corner.y))
+            .xz();
+        assert!(base <= terrain.mesh_height_at(at) + 1e-3, "floats at {at}");
+    }
+    assert!(base <= terrain.mesh_height_at(row.at) + 1e-3);
+}
+
+#[test]
+fn the_bogs_are_mud_underfoot() {
+    let bogs: Vec<Bog> = ROWS.iter().filter_map(Bog::of).collect();
+    assert_eq!(bogs, BOGS, "one mire per bog row");
+    assert!(!BOGS.is_empty());
+    let terrain = Terrain::new();
+    for bog in BOGS {
+        assert!(in_bog(bog.at));
+        assert_eq!(terrain.footing_at(bog.at), Footing::Mud);
+        assert!(!in_bog(bog.at + Vec2::X * (bog.radius + 0.1)) || BOGS.len() > 1);
+    }
+}
+
+#[test]
+fn every_used_look_has_its_files_or_is_built() {
+    for row in ROWS {
+        let built = matches!(row.look, Look::Nut | Look::Symbol(_));
+        assert!(built || row.look.base_scale() > 0.0);
+        if let Look::Symbol(decal) = row.look {
+            assert!(
+                matches!(
+                    decal,
+                    ZoneDecal::SymbolArrow
+                        | ZoneDecal::SymbolDanger
+                        | ZoneDecal::SymbolStash
+                        | ZoneDecal::SymbolAnomaly
+                ),
+                "no drawn outline marks an anomaly: {decal:?}"
+            );
+        }
+    }
+}

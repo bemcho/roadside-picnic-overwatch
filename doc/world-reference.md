@@ -1689,6 +1689,52 @@ the stalker stands still.
   the stalker's wading depth (1.05 m), the car's ford depth (0.6 m) and grip
   grade (0.66) and the 128 m tile size, so approach corridors are walked and
   dressing is counted per tile the game's way.
+- **Zone dressing** (`src/world/dressing.rs`, `dressing/{kit,bake}.rs`,
+  generated `dressing/rows.rs`; `src/zone/stash.rs`, generated
+  `zone/stash/rows.rs`; design 8, plan `2026-12-01-zone-ambient-saturation`,
+  task 3): the Zone's ambient items as DressingLab placed them, baked into
+  Rust tables, never parsed at runtime (fixed data; no file system on the
+  web; type-checked against `ZoneProp`/`ZoneDecal`; `DIGEST`, FNV-1a over
+  the rows, fails a test on a hand edit). The rows are sorted by 128 m
+  tile; `DressingPlugin` streams them around every `StreamAnchor` within 2
+  tiles (one tile spawned a frame, nearest first; tiles leaving are
+  despawned), each item grounded on the lowest `mesh_height_at` under its
+  collider's footprint corners plus its baked rise (quarry machines sunk
+  0.8 m, searchlights on the tower roof at 8.76 m, wall marks at 1.6 m;
+  any other row's rise is the 8 m dump grid's error and dropped). Tiers by size
+  (`Reach`, meters past the 75 m tactical reach, 10 m fades): small gear,
+  remains and nuts 20/60, cars, poles, weeds and marks 45/130, wagons,
+  towers, pylons, machines and bogs 90/175, glassy trees 45/175 (their 38k
+  middle tier, then the canopy's 496-triangle crown card); a look with a far
+  file swaps to it at the first distance. Far tiers and the small items
+  cast no shadows (the junction's 61 trail nuts and gear otherwise cost
+  FPS for shadows nobody sees). Solid looks carry their generated
+  pillars (`pillars/zone_*.rs`, `tools/sample_landmark_ground.py --cell C
+  --spacing C/4`); pylons, towers, sensor poles, glassy trees, bogs and the
+  dead grove are `Unclimbable`; metal underfoot on cars, stock and towers.
+  Every look but weeds and nuts has a tooltip (`Place::Dressing(Sight)`,
+  `text::DRESSING_COPY`). Glassy trees are the dead tree with a clear-coated
+  glass paint, nuts of old trails rusted dull, marks the decal atlas's
+  arrow and danger cells (no drawn outline marks an anomaly: the tells are
+  remains, gear, wrecks and carcasses). Items with no model yet (crows,
+  the living dead, leaf and fly particles) are listed in `SKIPPED` and
+  warned of once on entering; a look whose file fails to load is an
+  `error!` naming the file, and its rows do not spawn. **Bogs:** each mud
+  or oil bog row is a disc in `BOGS` (0.42 of the stand's footprint);
+  inside it `footing_at` is mud (muddy steps) and the stalker is `Mired`:
+  half the walking pace, no running. **Stashes:** five hollow stumps in
+  the woods off the walks, each with a heap of nuts and a flask (the lead
+  canister stands in), a `Collectible` of `Hoard::Stash` taken on foot,
+  saved as `claimed stash N`; N is the row of the append-only stash table,
+  so a rebake keeps the IDs saves hold. Nuts to throw stay unlimited.
+  **Regenerate** (after any change to the anomalies, roads, sites or
+  catalogue): (1) `WORLD_DUMP_DIR=<dir> cargo test --release dump_ --
+  --ignored`; (2) in `~/Projects/Hobby/julia-projects`, `julia -t auto
+  --project=DressingLab DressingLab/bin/dressinglab.jl --dump <dir> --out
+  <dir>/dressing --seed 1` and check its `report.md` (coverage at least 0.9,
+  no short item without a reason); (3) `WORLD_DUMP_DIR=<dir> cargo test
+  --release bake_dressing -- --ignored --nocapture`; (4) `cargo test
+  dressing stash` (digest, zone, tiles, caps, artifacts clear, bogs).
 - **Vehicle wreck deformation** (`src/zone/wreck.rs`; design 4, plan
   `2026-12-01-zone-vehicle-wrecks`, task 1: pure math, not yet wired to any
   vehicle): the bends that wreck a hull's own mesh, in the vehicle's local space

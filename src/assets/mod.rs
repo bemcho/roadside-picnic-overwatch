@@ -543,8 +543,4 @@ pub const ZONE_MOTION_POLE: ZoneFiles = zone_files!("motion_pole");
 pub const ZONE_STATION_WAGON: ZoneFiles = zone_files!("station_wagon");
 /// The Zone's flat decals, one 4 x 4 atlas painted by
 /// tools/paint_zone_decals.py; its cells are `zone::ZoneDecal`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the remains and placement streams consume it")
-)]
 pub const ZONE_DECALS: &str = "textures/zone/decals.ktx2";
