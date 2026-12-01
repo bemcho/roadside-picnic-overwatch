@@ -577,6 +577,57 @@ mod tests {
     }
 
     #[test]
+    // Kirill and Tender are required by the chapter: an anomaly taking
+    // either fails the run, and the respawn after the splash starts it over
+    // from the yard with them whole, never a chapter missing its crew.
+    fn a_crew_death_starts_the_chapter_over_with_the_crew_whole() {
+        use crate::player::{
+            Cause, DeathClock, DeathOutcome, Died, Dying, Mortal, Who, recover_the_dead,
+            start_dying,
+        };
+        use crate::zone::AnomalyKind;
+
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .insert_resource(Terrain::new())
+            .insert_resource(WorldClock::at(11.0))
+            .insert_resource(Chapter {
+                stage: Stage::Lifting,
+                ..Chapter::starting(0.0)
+            })
+            .init_resource::<DeathClock>()
+            .add_message::<Died>()
+            .add_message::<DeathOutcome>()
+            .add_message::<Respawn>()
+            .add_systems(
+                Update,
+                (start_dying, restart_on_respawn, recover_the_dead).chain(),
+            );
+        let kirill = app
+            .world_mut()
+            .spawn((
+                crew::Kirill,
+                Mortal(Who::Kirill),
+                Transform::from_translation(garage::full_empty() + Vec3::X),
+            ))
+            .id();
+        app.world_mut().write_message(Died {
+            who: Who::Kirill,
+            cause: Cause::Anomaly {
+                kind: AnomalyKind::WitchsJelly,
+                index: 9,
+            },
+            at: garage::full_empty(),
+        });
+        app.update();
+        assert!(app.world().get::<Dying>(kirill).is_some(), "he dies");
+        app.world_mut().write_message(Respawn);
+        app.update();
+        assert_eq!(app.world().resource::<Chapter>().stage, Stage::Briefing);
+        assert!(app.world().get::<Dying>(kirill).is_none(), "whole again");
+    }
+
+    #[test]
     fn an_e_by_the_full_empty_lifts_it_and_boards_nothing() {
         let mut app = App::new();
         app.add_message::<LiftEmpty>()

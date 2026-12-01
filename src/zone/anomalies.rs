@@ -441,6 +441,16 @@ impl Placement {
     }
 }
 
+/// The Garage's silver cobweb's row in `placements`: the one strung over the
+/// canisters, which Kirill backs into on Chapter 1's run.
+pub(crate) const GARAGE_COBWEB: u16 = OPEN_GROUND.len() as u16 + 1;
+
+/// Kirill's brush with the Garage's cobweb belongs to the story, which
+/// keeps what comes of it to itself; it starts no heart failure here.
+fn authored_touch(who: Who, index: u16) -> bool {
+    who == Who::Kirill && index == GARAGE_COBWEB
+}
+
 /// The fixed spots, in world xz, of the anomalies not tied to the Garage.
 const OPEN_GROUND: [(AnomalyKind, Vec2); 9] = [
     (AnomalyKind::MosquitoBald, Vec2::new(-13.0, 10.0)),
@@ -749,7 +759,9 @@ pub(super) fn trigger_anomalies(
             match effect(anomaly.kind, anomaly.radius, phase, victim) {
                 Effect::None => continue,
                 // A heart already failing fails no faster.
-                Effect::Touch if body.touched => continue,
+                Effect::Touch if body.touched || authored_touch(body.who, anomaly.index) => {
+                    continue;
+                }
                 Effect::Touch => {
                     commands
                         .entity(body.entity)
@@ -1689,5 +1701,47 @@ mod tests {
         let mut world = zone_with(AnomalyKind::WitchsJelly);
         arthur_at(&mut world, 0.5, Gait::Prone);
         assert_eq!(judge_for(&mut world, 0.1), [Who::Arthur]);
+    }
+
+    fn crew_at(world: &mut World, who: Who, x: f32, gait: Gait) -> Entity {
+        world
+            .spawn((Mortal(who), Stride(gait), Transform::from_xyz(x, 0.0, 0.0)))
+            .id()
+    }
+
+    #[test]
+    fn the_crew_walking_into_a_bald_die_by_name() {
+        for who in [Who::Kirill, Who::Tender] {
+            let mut world = zone_with(AnomalyKind::MosquitoBald);
+            crew_at(&mut world, who, 1.0, Gait::Walk);
+            assert_eq!(judge_for(&mut world, 0.1), [who]);
+        }
+    }
+
+    #[test]
+    fn the_garage_cobweb_keeps_its_placement_row() {
+        let rows = placements(&Terrain::new());
+        let web = rows[GARAGE_COBWEB as usize];
+        assert_eq!(web.kind, AnomalyKind::SilverCobweb);
+        assert!(web.at.xz().distance(garage::canisters().xz()) < 0.01);
+    }
+
+    #[test]
+    // Kirill's brush with the Garage's cobweb is the story's, and unexplained;
+    // any other cobweb, or anyone else on that one, starts the heart's term.
+    fn kirill_brushes_the_garage_cobweb_unharmed_but_no_other() {
+        let mut world = zone_with(AnomalyKind::SilverCobweb);
+        renumber(&mut world, GARAGE_COBWEB);
+        let kirill = crew_at(&mut world, Who::Kirill, 0.3, Gait::Walk);
+        let arthur = arthur_at(&mut world, -0.3, Gait::Walk);
+        assert!(judge_for(&mut world, 0.2).is_empty());
+        assert!(world.get::<HeartFailure>(kirill).is_none(), "the story's");
+        assert!(world.get::<HeartFailure>(arthur).is_some());
+
+        let mut world = zone_with(AnomalyKind::SilverCobweb);
+        renumber(&mut world, 33);
+        let kirill = crew_at(&mut world, Who::Kirill, 0.3, Gait::Walk);
+        assert!(judge_for(&mut world, 0.2).is_empty());
+        assert!(world.get::<HeartFailure>(kirill).is_some(), "any other web");
     }
 }

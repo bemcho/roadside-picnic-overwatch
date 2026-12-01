@@ -272,8 +272,11 @@ world stays alive. Dying works the same way: `Died` switches to
 to gray under a dark veil and the death words for 4.5 s, then writes `Respawn`
 and returns to `Running`. `Died { who, cause, at }` carries who died
 (`Who::{Stalker, Arthur, Kirill, Tender}`), what killed them (`Cause`) and
-where: every body the anomalies and the guns may kill is a `Mortal(Who)`
-(Kirill and Tender are not yet).
+where: every body the anomalies and the guns may kill is a `Mortal(Who)`,
+Chapter 1's crew included. A required character's death takes the same path
+(the splash names them; the respawn restarts their chapter or loads the walk's
+save); Arthur's sacrifice alone is scripted (`story/expedition/sacrifice.rs`:
+a `Sacrifice` cue, his death motion, one `DeathOutcome`, no `Died`).
 
 Chapter 4's walk is a third overlay of `InGame`, the `Expedition` sub-state
 (`Off`/`UnderWay`). It is a state, not a `bool` on the story's resource,
@@ -333,9 +336,10 @@ Update, only while InGamePhase::Running
   Chapter 4 (ExpeditionPlugin, one chain): end_on_restore -> advance_walk ->
   enter_leg (the clock, Expedition; LegBegan) -> keep_arthur -> order_arthur (X, Z)
   -> record_trail -> startle_arthur -> move_arthur -> cue_leg_scene ->
-  cue_sacrifice; animate_arthur and draw_trail run in any InGame phase;
+  cue_sacrifice -> reach_grinder -> take_sacrifice (the Sacrifice cue);
+  animate_arthur and draw_trail run in any InGame phase;
   PostUpdate pose_arthur before Propagate; OnExit(CutScene::Playing)
-  close_walk_scene
+  end_sacrifice -> close_walk_scene
   Cut scene (CutScene::Playing): PreUpdate swallows input; roll_cutscene
     (camera, ViewFocus, colour drain, Indoors for set shots) -> show_letterbox;
     the follow camera systems stand aside; the Borscht evening: dress_set ->
@@ -1421,8 +1425,8 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
   (`scan::companion_target`) then judge it with no change.
 - `DeathOutcome { who, cause, at, anomaly_index, position, yaw, pose }`
   (`player/death.rs`): a death once its motion has played to its beat, written
-  once per death (by `report_deaths`, or before a respawn clears it), scripted
-  ones included; the remains are made from it. `position` is where the hips
+  once per death (by `report_deaths`; a death a respawn cuts short before its
+  beat is undone and sends none), scripted ones included; the remains are made from it. `position` is where the hips
   rest, `pose` the `DeathMotion`.
 - `AnomalyDischarged { index, kind, at }` (`zone/anomalies.rs`): an anomaly
   went off on something — a body or the galosh it took (`trigger_anomalies`),

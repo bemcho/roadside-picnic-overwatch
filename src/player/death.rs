@@ -93,16 +93,16 @@ pub(crate) fn outcome(who: Who, cause: Cause, at: Vec3, dying: &Dying) -> DeathO
     }
 }
 
-/// Starts the death motion of `who` (the entity `body`, standing as
+/// Starts the death `motion` of `who` (the entity `body`, standing as
 /// `pose`), killed by `cause` at `at`, and holds its outcome until its beat.
 pub(crate) fn begin_dying(
     commands: &mut Commands,
-    body: Entity,
-    pose: &Transform,
+    (body, pose): (Entity, &Transform),
+    motion: DeathMotion,
     (who, cause, at): (Who, Cause, Vec3),
     now: f32,
 ) {
-    let dying = dying(motion(cause), pose, now);
+    let dying = dying(motion, pose, now);
     let outcome = outcome(who, cause, at, &dying);
     commands.entity(body).insert((dying, Unreported(outcome)));
 }
@@ -112,12 +112,12 @@ pub(super) fn clock_runs(phase: Option<Res<State<InGamePhase>>>) -> bool {
     phase.is_some_and(|phase| *phase.get() != InGamePhase::Paused)
 }
 
-pub(super) fn tick_death_clock(time: Res<Time>, mut clock: ResMut<DeathClock>) {
+pub(crate) fn tick_death_clock(time: Res<Time>, mut clock: ResMut<DeathClock>) {
     clock.0 += time.delta_secs();
 }
 
 /// Starts the death motion of whoever a `Died` names, on their own body.
-pub(super) fn start_dying(
+pub(crate) fn start_dying(
     mut commands: Commands,
     clock: Res<DeathClock>,
     mut died: MessageReader<Died>,
@@ -129,12 +129,13 @@ pub(super) fn start_dying(
             continue;
         };
         let death = (died.who, died.cause, died.at);
-        begin_dying(&mut commands, body, pose, death, clock.0);
+        let motion = motion(died.cause);
+        begin_dying(&mut commands, (body, pose), motion, death, clock.0);
     }
 }
 
 /// Hands on each death's outcome once its motion has played to its beat.
-pub(super) fn report_deaths(
+pub(crate) fn report_deaths(
     mut commands: Commands,
     clock: Res<DeathClock>,
     mut outcomes: MessageWriter<DeathOutcome>,
@@ -150,25 +151,21 @@ pub(super) fn report_deaths(
 
 /// The bodies a respawn stands up: the dying, with any outcome still held,
 /// and the limping.
-type Recovering<'w, 's> =
-    Query<'w, 's, (Entity, Option<&'static Unreported>), Or<(With<Dying>, With<Maimed>)>>;
+type Recovering<'w, 's> = Query<'w, 's, Entity, Or<(With<Dying>, With<Maimed>)>>;
 
 /// A respawn (or a load, which sends one) stands the dead up whole: their
-/// rigs get their pose back, their legs are sound, and an outcome still
-/// held is handed on first.
-pub(super) fn recover_the_dead(
+/// rigs get their pose back and their legs are sound. An outcome still held
+/// is dropped: the death splash outlasts every beat, so only a death the
+/// respawn undoes (a sacrifice cut short by Red's death) is still held.
+pub(crate) fn recover_the_dead(
     mut commands: Commands,
     mut respawns: MessageReader<Respawn>,
-    mut outcomes: MessageWriter<DeathOutcome>,
     bodies: Recovering,
 ) {
     if respawns.read().count() == 0 {
         return;
     }
-    for (body, unreported) in &bodies {
-        if let Some(unreported) = unreported {
-            outcomes.write(unreported.0);
-        }
+    for body in &bodies {
         commands
             .entity(body)
             .remove::<(Dying, Unreported, Maimed)>();
@@ -387,6 +384,9 @@ mod tests {
             app.world().get::<Maimed>(red).is_none(),
             "a respawn heals it"
         );
+        // Cut short before its beat, the death was undone: nothing to hand on.
+        let outcomes = app.world().resource::<Messages<DeathOutcome>>();
+        assert!(outcomes.is_empty(), "{outcomes:?}");
     }
 
     #[test]

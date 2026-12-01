@@ -1828,7 +1828,7 @@ flowchart LR
     S --> P["DeathPoseSystems: held * pose(motion, DeathClock - t0)"]
     S --> R["report_deaths: age >= beat -> DeathOutcome, once"]
     U --> M["mourn: drain, titles and MOURNING count from the beat"]
-    M --> RS["Respawn"] --> C["recover_the_dead: remove Dying, Maimed; thaw clips"]
+    M --> RS["Respawn"] --> C["recover_the_dead: remove Dying, Maimed, a held outcome; thaw clips"]
 ```
 
 The death clock is a resource of its own (`DeathClock`, ticked in `PreUpdate`
@@ -2475,6 +2475,9 @@ until `Drift::past(25 m)`. Kirill and Tender (`crew.rs`) are townsfolk rigs
 with their own idle/walk graph; `walk_crew` walks Kirill on foot in the
 Garage stages, and in `PostUpdate` `seat_crew` puts them on the deck and
 `carry_full_empty` places the empty (floor, between the two, deck, gone).
+Both are `Mortal` with a `Stride` and a `DeathRig`, and both systems skip a
+body with `Dying`; `trigger_anomalies` exempts Kirill alone from the Garage's
+cobweb (`authored_touch`, `GARAGE_COBWEB` row 10), whose touch is the story's.
 A `Respawn` restarts the chapter unless it is done; the save keeps only
 `chapter1 done`.
 
@@ -2744,8 +2747,16 @@ on the crater floor (`a_save_during_the_last_words_wakes_red_at_the_hangar`).
 within `SACRIFICE_REACH` 25 m of `ramp_grinder()`) inserts `Spared`, bolts
 Arthur at the grinder and plays the reel: the 25 m ring lies across the only way
 down, so the scene always comes before Red can reach the grinder. The kill is
-the story's, so there is no `Died`: Arthur is `Spared` until the scene ends, and
-`close_walk_scene` (`OnExit(CutScene::Playing)`, so a skip runs it too) despawns
+the story's, so there is no `Died`: Arthur is `Spared` until the scene ends.
+Inside the grinder's ring `reach_grinder` writes the scripted cue
+`Sacrifice { victim, index, motion }` and `take_sacrifice` starts his
+`DeathMotion::Grinder` on the `DeathClock` (`begin_dying`, holding his
+`DeathOutcome` as `Unreported` for `report_deaths` at the 2.4 s beat), writes
+the grinder's `AnomalyDischarged` and rests it. On `OnExit(CutScene::Playing)`,
+so a skip runs it too, `end_sacrifice` runs before the close: an outcome still
+held is written; if he never reached the ring, the discharge and an outcome at
+the grinder's centre are; with a `Respawn` in flight (the scene cut by a death
+or a load, which undoes the walk) nothing is. `close_walk_scene` then despawns
 him and sets the grinder's `calm_until` to `now + GRINDER_REST` (600 s). A
 `WalkScene(Leg)` resource, set when a walk scene starts, tells that close from
 Chapter 1's scenes; a death or load that cuts a playing sacrifice also runs it,
@@ -2787,7 +2798,8 @@ production (test-only `add_message` calls left out):
 | Message | Declared | Registered by | Writers | Readers |
 |---|---|---|---|---|
 | `Died { who, cause, at }` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies` (`Cause::Anomaly { kind, index }`), `stop_hearts` (`Cause::HeartFailure { index }`; `zone/anomalies.rs`; the body's own `Who`), `fire_turrets` (`turrets/fire.rs`; the target's `who`, `Cause::Gun`), `move_mutants` (`wildlife/mutants.rs`; `Who::Stalker`, `Cause::Mutant`) | `die` (`ui/death.rs`): stores `Fallen { who, cause }`, sets `InGamePhase::Dead`; `start_dying` (`player/death.rs`): `Dying` on the body |
-| `DeathOutcome { who, cause, at, anomaly_index, position, yaw, pose }` | `player/death.rs` | `PlayerPlugin` | `report_deaths` at the motion's beat, `recover_the_dead` for one still held at a respawn | none yet (the remains, plan 03 Task 2) |
+| `DeathOutcome { who, cause, at, anomaly_index, position, yaw, pose }` | `player/death.rs` | `PlayerPlugin` | `report_deaths` at the motion's beat; `end_sacrifice` (`story/expedition/sacrifice.rs`) for Arthur's, as the rim scene ends | none yet (the remains, plan 03 Task 2) |
+| `Sacrifice { victim, index, motion }` | `story/expedition/sacrifice.rs` | `ExpeditionPlugin` | `reach_grinder`, Arthur spared inside the ramp grinder's ring on the Rim | `take_sacrifice`: `begin_dying`, `AnomalyDischarged`, the grinder's rest |
 | `AnomalyDischarged { index, kind, at }` | `zone/anomalies.rs` | `ZonePlugin` | `trigger_anomalies` (a body or galosh taken), `fly_nuts` (a bald's slam), `cycle_anomalies` (each pole as a bolt strikes) | none yet (wildlife and sound, plans 04-05) |
 | `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends off the walk (or on it with no save); `apply_load` (`save/mod.rs`), a save loaded in place; `close_walk_scene` (`story/expedition/mod.rs`), after the last words | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` and `send_shimmers` (`zone/`), `cut_on_respawn` (`story/cutscene.rs`) |
 | `SaveRestored` | `save/mod.rs` | `SavePlugin` | `restore_progress` | `run_rescue` (`world/rescue.rs`), `berth_on_restore` (`story/mod.rs`), `end_on_restore` and `keep_arthur` (`story/expedition/`) |

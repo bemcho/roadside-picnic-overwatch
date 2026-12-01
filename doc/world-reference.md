@@ -1782,7 +1782,15 @@ the stalker stands still.
   model (`assets::CANISTERS`, task `canisters-f6e031e0`) at 1.6×. The HUD
   panel (`story/hud.rs`) shows the chapter's title, the objective and, for
   9 s after each stage begins, Red's line (all in `ui/text.rs`); it hides
-  during cut scenes and goes once the chapter is done. Dying restarts the chapter from the yard;
+  during cut scenes and goes once the chapter is done. Kirill and Tender are
+  `Mortal` (`Who::Kirill`, `Who::Tender`, with a `Stride` `walk_crew` keeps and a
+  `DeathRig` on their models), so the anomalies judge them as anyone: one taking
+  either plays their death motion, the splash names them ("KIRILL IS GONE") and
+  the respawn restarts the chapter with both whole. Only Kirill's brush with the
+  Garage's cobweb (`GARAGE_COBWEB`, placement row 10, over the canisters) is
+  the story's and starts no heart failure; his walk round the full empty keeps
+  clear of the jelly pit (`kirill_s_way_round_the_empty_keeps_out_of_the_jelly_pit`).
+  Dying restarts the chapter from the yard;
   the save keeps only whether it is done (`chapter1 done`), so a save made
   mid-run puts the stalker back at the hangar spawn. The story's systems
   run after the player chain (`.after(fly_galosh)`), so a boarding, exit
@@ -2040,10 +2048,17 @@ the stalker stands still.
     the Sphere and shouts (`ARTHUR_SHOUT`, 2.5 s behind him looking at the Sphere) and runs
     for the grinder (the panic bolt, 4.5 m/s, the camera following), the camera holds the
     grinder for his last 1.5 s (drained) and falls to black (2 s) the moment he reaches it,
-    so he is never seen standing in it, then 5 s on Red where he stopped, from the grinder's
-    side, drained. This kill is the story's, not a failure: no `Died`, no splash. When the
-    scene ends or is skipped (`close_walk_scene`, by `WalkScene` telling which scene it was)
-    Arthur is despawned and the grinder rests `GRINDER_REST` 600 s, so Red can walk down;
+    then 5 s on Red where he stopped, from the grinder's side, drained. This kill is the
+    story's, not a failure: no `Died`, no splash. Inside the grinder's ring a scripted cue
+    (`Sacrifice { victim, index, motion }`, `story/expedition/sacrifice.rs`: `reach_grinder`
+    then `take_sacrifice`) starts his grinder death motion under the falling black, writes
+    the grinder's `AnomalyDischarged` and rests it; his `DeathOutcome` follows at the 2.4 s
+    beat. When the scene ends or is skipped, `end_sacrifice` hands on an outcome still
+    held, or, if he never reached the grinder, writes the discharge and an outcome at the
+    grinder's centre: one outcome and one discharge either way (none when a `Respawn`, Red's
+    death or a load, cuts the scene). Then (`close_walk_scene`, by `WalkScene` telling
+    which scene it was) Arthur is despawned and the grinder rests `GRINDER_REST` 600 s, so
+    Red can walk down;
     the leg becomes the Sphere's. The **last words** play on reaching the Sphere's pool (4 s
     on Red, 8 s of Red's words on a black card, `RED_LAST_WORDS`, then 3 s black), and
     nothing answers. As the walk reaches Done `Finished` gains 4 (a save then writes
@@ -2053,6 +2068,10 @@ the stalker stands still.
     by car. Tests `the_walk_scenes_play_on_their_legs`,
     `the_sacrifice_loses_arthur_to_black_as_he_reaches_the_grinder`,
     `the_rim_scene_spares_arthur_until_the_grinder_takes_him`,
+    `the_grinder_takes_arthur_on_screen_and_hands_him_over_once`,
+    `a_sacrifice_skipped_before_the_grinder_still_hands_him_over_once`,
+    `a_sacrifice_skipped_mid_motion_hands_him_over_once`,
+    `a_respawn_cutting_the_sacrifice_hands_nothing_over`,
     `finishing_records_chapter_four_and_wakes_red_at_the_hangar`.
   - *The crater seal* (`zone/crater_seal.rs`, `chapter_four.rs`): the Sphere is not
     approachable but through the ramp grinder. The grinder (`RAMP_GRINDER`, (-1246.2, 88.3),
@@ -2187,8 +2206,9 @@ the stalker stands still.
   lightning 0.6, heat 1.6, shimmer 1.0, jelly 2.0, slump 0.5. At the beat
   `report_deaths` writes one `DeathOutcome { who, cause, at, anomaly_index,
   position, yaw, pose }` (`position` is where the hips come to rest, `pose` the
-  `DeathMotion`), the remains' handoff; `recover_the_dead` hands on any still held
-  and clears `Dying` and `Maimed` on a `Respawn` (a load sends one too).
+  `DeathMotion`), the remains' handoff; `recover_the_dead` clears `Dying` and
+  `Maimed` on a `Respawn` (a load sends one too), dropping an outcome still held:
+  the splash outlasts every beat, so only a death the respawn undoes is.
 - **Sky & lighting** (`src/world/mod.rs`, `weather.rs`) use Bevy's physical `Atmosphere` with
   a `SunDisk` lit at `lux::RAW_SUNLIGHT` and a moon at `MOON_LUX`; the camera runs HDR at
   `Exposure { ev100: 13.0 }` by day, eased toward 9.0 at night by `light_the_sky`. Tune light

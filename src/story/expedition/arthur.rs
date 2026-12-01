@@ -16,7 +16,7 @@ use bevy::prelude::*;
 use super::legs::borscht_door;
 use super::trail::{FOLLOW_GAP, Trail};
 use super::{Leg, Walk};
-use crate::player::{Gait, Locomotion, Mortal, Player, Respawn, Stride, Who};
+use crate::player::{Dying, Gait, Locomotion, Mortal, Player, Respawn, Stride, Who};
 use crate::save::SaveRestored;
 use crate::states::Expedition;
 use crate::story::{Chapter, Finished, StoryRoot};
@@ -317,7 +317,8 @@ pub(super) fn move_arthur(
     terrain: Res<Terrain>,
     mut trail: ResMut<Trail>,
     solids: Query<(&Collider, &GlobalTransform), Without<Arthur>>,
-    mut arthurs: Query<(&mut Arthur, &mut Transform, &mut Stride)>,
+    // A dying Arthur goes nowhere: his death motion has the body.
+    mut arthurs: Query<(&mut Arthur, &mut Transform, &mut Stride), Without<Dying>>,
 ) {
     let (now, dt) = (time.elapsed_secs(), time.delta_secs());
     for (mut arthur, mut pose, mut stride) in &mut arthurs {

@@ -33,7 +33,7 @@ use crate::world::{
 };
 
 pub(crate) use animation::Gait;
-pub(crate) use animation::{DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Rig};
+pub(crate) use animation::{DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Dying, Rig};
 use animation::{
     StalkerModel, animate_stalker, attach_stalker_animator, capture_dying_rigs, limp_maimed,
     load_stalker_animations, pause_stalker_animation, pose_dying_bones, pose_dying_rigs,
@@ -44,7 +44,9 @@ use camera::{
     Ears, LOOK_HEIGHT, fit_view_to_zoom, follow_player, grab_cursor_while_orbiting, orbit_camera,
     pan_camera,
 };
-pub(crate) use death::{DeathOutcome, Maimed, motion};
+pub(crate) use death::{DeathOutcome, Maimed, Unreported, begin_dying, dying, motion, outcome};
+#[cfg(test)]
+pub(crate) use death::{recover_the_dead, report_deaths, start_dying, tick_death_clock};
 pub(crate) use orders::{MoveOrder, cast_to_ground};
 use orders::{Turning, issue_move_order, prepare_order_markers, replan_order, sync_order_markers};
 pub(crate) use vehicle::{DECK, Driving, Galosh, fly_galosh, interact_vehicle, spawn_galosh};
@@ -154,22 +156,13 @@ impl Locomotion {
 }
 
 /// Who the Zone can kill: the stalker, Arthur on Chapter 4's walk, or one of
-/// Chapter 1's crew. Who is judged at all is each body's `Mortal`; Kirill and
-/// Tender carry none yet, so nothing kills them so far.
+/// Chapter 1's crew. Who is judged at all is each body's `Mortal`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Who {
     #[default]
     Stalker,
     Arthur,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "killable once the crew is Mortal (plan 02)")
-    )]
     Kirill,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "killable once the crew is Mortal (plan 02)")
-    )]
     Tender,
 }
 
