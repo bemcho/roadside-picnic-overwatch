@@ -44,11 +44,16 @@ fn main() {
     register_ram_source(&mut app, "assets");
     // wgpu's default 256 MiB memory blocks left ~1.2 GB of a 6 GB card
     // reserved but unused, and a dropped scan freed nothing while its block
-    // held anything else; 8-64 MiB blocks keep ~0.4 GB less in use at the
-    // same frame rate (measured on the RTX 2060).
+    // held anything else. Its smallest (`MemoryUsage`: 8-64 MiB, host 4-32)
+    // made 5 of 8 runs crawl at ~620 ms a frame with the GPU idle: the paced
+    // 8-12 MB uploads kept allocating and freeing host staging blocks. 32-128
+    // MiB (host 16-64) ran 5 of 5 at speed, ~0.1 GB above `MemoryUsage`
+    // (measured on the RTX 2060, 2026-12-01).
     let render = RenderPlugin {
         render_creation: WgpuSettings {
-            memory_hints: MemoryHints::MemoryUsage,
+            memory_hints: MemoryHints::Manual {
+                suballocated_device_memory_block_size: (32 << 20)..(128 << 20),
+            },
             ..default()
         }
         .into(),

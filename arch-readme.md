@@ -1149,9 +1149,11 @@ Important paths:
     by a whole block now and then but mostly stayed level (in a drive away
     from the hangar, eight scans, about 1 GB, left and it went from 5439 to
     5427 MiB), and ~1.2 GB of the 2060 sat reserved but unused, enough for the
-    next block to run the GPU out of memory; `main` now asks for 8-64 MiB
-    blocks (`MemoryHints::MemoryUsage`), which leaves ~0.45 GB unused and
-    lets frees reach the driver more often. The driver's usage behaves the
+    next block to run the GPU out of memory; `main` now asks for 32-128 MiB
+    blocks (`MemoryHints::Manual`), which lets frees reach the driver more
+    often. Not smaller: `MemoryUsage` (8-64 MiB, host blocks 4-32 MiB) saved
+    another ~0.1 GB but made most runs crawl at ~620 ms a frame with the GPU
+    idle, the paced uploads allocating and freeing host staging blocks. The driver's usage behaves the
     same. So `GpuScans::apply_reading` counts a
     dropped scan's bytes as scan memory, not the rest of the game's, until a
     reading shows them freed or reused by a later load, and sizes the budget
