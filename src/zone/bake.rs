@@ -25,6 +25,7 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 
 use super::anomalies::{AnomalyKind, placements};
+use super::footprint::Footprint;
 use super::markers::marked_road;
 use super::scatter::{FIRST, ScatterRow};
 use crate::dump::write_csv;
@@ -723,8 +724,85 @@ pub(crate) fn digest(spots: impl IntoIterator<Item = Spot>) -> u64 {
     })
 }
 
+/// Every row (hand-placed and appended) with its footprint (`footprints`,
+/// in save order; a row past them a disc of its kind's radius) and outline,
+/// the marked routes and the sites' footprints, for
+/// `tools/plot_scatter_overlay.py`.
+pub(crate) fn overlay_json(
+    inputs: &Inputs,
+    rows: &[ScatterRow],
+    footprints: &[Footprint],
+) -> String {
+    let points = |line: &[Vec2]| {
+        let pairs: Vec<_> = line
+            .iter()
+            .map(|at| format!("[{:.1},{:.1}]", at.x, at.y))
+            .collect();
+        format!("[{}]", pairs.join(","))
+    };
+    let row = |index: usize, kind: AnomalyKind, at: Vec2, partner: Option<u16>| {
+        let footprint = footprints
+            .get(index)
+            .copied()
+            .unwrap_or(Footprint::round(kind.radius()));
+        let outline: Vec<Vec2> = footprint
+            .outline(OVERLAY_OUTLINE)
+            .into_iter()
+            .map(|point| at + point)
+            .collect();
+        let partner = partner.map_or("null".into(), |p| p.to_string());
+        format!(
+            "{{\"index\":{index},\"kind\":\"{kind:?}\",\"x\":{:.1},\"z\":{:.1},\
+             \"radius\":{:.2},\"extent\":{:.2},\"outline\":{},\"partner\":{partner},\
+             \"batch\":{}}}",
+            at.x,
+            at.y,
+            footprint.radius,
+            footprint.extent(),
+            points(&outline),
+            u8::from(index >= usize::from(FIRST)),
+        )
+    };
+    let hand = inputs
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(i, &(kind, at))| row(i, kind, at, None));
+    let appended = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| row(usize::from(FIRST) + i, r.kind, r.at, r.partner));
+    let all: Vec<_> = hand.chain(appended).collect();
+    let names = ["marked_road", "chapter_four", "quarry_ramp", "crater_ramp"];
+    let routes: Vec<_> = names
+        .iter()
+        .zip(&inputs.routes)
+        .map(|(name, route)| format!("\"{name}\":{}", points(route)))
+        .collect();
+    let sites: Vec<_> = zone_footprints()
+        .map(|(at, radius)| format!("[{:.1},{:.1},{:.1}]", at.x, at.y, radius))
+        .collect();
+    let (min, max) = zone_window();
+    format!(
+        "{{\"source\":\"{}\",\"window\":[{},{},{},{}],\"rows\":[{}],\
+         \"routes\":{{{}}},\"sites\":[{}]}}\n",
+        crate::dump::source(),
+        min.x,
+        min.y,
+        max.x,
+        max.y,
+        all.join(","),
+        routes.join(","),
+        sites.join(",")
+    )
+}
+
+/// Points each row's outline is drawn with on the overlay.
+const OVERLAY_OUTLINE: usize = 48;
+
 #[cfg(test)]
 mod tests {
+    use super::super::footprint::FOOTPRINTS;
     use super::super::scatter::SCATTER;
     use super::*;
     use crate::world::SWAMP;
@@ -1168,7 +1246,8 @@ mod tests {
         let table = concat!(env!("CARGO_MANIFEST_DIR"), "/src/zone/scatter/rows.rs");
         std::fs::write(table, rows_source(&inputs, &rows)).expect("write the scatter table");
         let overlay = crate::dump::out_dir().join("scatter.json");
-        std::fs::write(&overlay, overlay_json(&inputs, &rows)).expect("write the overlay");
+        std::fs::write(&overlay, overlay_json(&inputs, &rows, FOOTPRINTS))
+            .expect("write the overlay");
         println!("wrote {table} and {}", overlay.display());
     }
 
@@ -1206,61 +1285,5 @@ mod tests {
         }
         text.push_str("]\n");
         text
-    }
-
-    /// Every row (hand-placed and appended), the marked routes and the sites'
-    /// footprints, for `tools/plot_scatter_overlay.py`.
-    fn overlay_json(inputs: &Inputs, rows: &[ScatterRow]) -> String {
-        let points = |line: &[Vec2]| {
-            let pairs: Vec<_> = line
-                .iter()
-                .map(|at| format!("[{:.1},{:.1}]", at.x, at.y))
-                .collect();
-            format!("[{}]", pairs.join(","))
-        };
-        let hand = inputs.rows.iter().enumerate().map(|(i, &(kind, at))| {
-            format!(
-                "{{\"index\":{i},\"kind\":\"{kind:?}\",\"x\":{:.1},\"z\":{:.1},\
-                 \"radius\":{},\"partner\":null,\"batch\":0}}",
-                at.x,
-                at.y,
-                kind.radius()
-            )
-        });
-        let appended = rows.iter().enumerate().map(|(i, row)| {
-            let partner = row.partner.map_or("null".into(), |p| p.to_string());
-            format!(
-                "{{\"index\":{},\"kind\":\"{:?}\",\"x\":{:.1},\"z\":{:.1},\
-                 \"radius\":{},\"partner\":{partner},\"batch\":1}}",
-                usize::from(FIRST) + i,
-                row.kind,
-                row.at.x,
-                row.at.y,
-                row.kind.radius()
-            )
-        });
-        let all: Vec<_> = hand.chain(appended).collect();
-        let names = ["marked_road", "chapter_four", "quarry_ramp", "crater_ramp"];
-        let routes: Vec<_> = names
-            .iter()
-            .zip(&inputs.routes)
-            .map(|(name, route)| format!("\"{name}\":{}", points(route)))
-            .collect();
-        let sites: Vec<_> = zone_footprints()
-            .map(|(at, radius)| format!("[{:.1},{:.1},{:.1}]", at.x, at.y, radius))
-            .collect();
-        let (min, max) = zone_window();
-        format!(
-            "{{\"source\":\"{}\",\"window\":[{},{},{},{}],\"rows\":[{}],\
-             \"routes\":{{{}}},\"sites\":[{}]}}\n",
-            crate::dump::source(),
-            min.x,
-            min.y,
-            max.x,
-            max.y,
-            all.join(","),
-            routes.join(","),
-            sites.join(",")
-        )
     }
 }

@@ -1476,7 +1476,10 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
 - Ask where the anomalies reach through `zone::field`: `AnomalyField` (a
   `SystemParam`: `edge_distance`, `within`, `near`) over every anomaly, found
   or not, or the pure `footprint_offset` / `footprint_edge` that `effect`
-  itself judges by. Do not write another distance check.
+  itself judges by. Do not write another distance check. Each anomaly's
+  shape is its own `Footprint` (`zone/footprint.rs`: `anomaly.footprint()`,
+  `edge`, `extent`, `outline`), baked per row; never read a kind's
+  `radius()` for an anomaly that stands in the Zone.
 - `Respawn`: sent by the death splash when it ends, by `apply_load` (a save
   loaded in place) and by Chapter 4 after Red's last words, read by `PlayerPlugin` (and by the guns, to clear
   `Trespasser`, the rescue helicopter, to let go, Chapter 1, to start over from

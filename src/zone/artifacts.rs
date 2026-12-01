@@ -482,7 +482,7 @@ mod tests {
 
     use super::super::anomalies::placements;
     use super::super::artifact_bake::{
-        APART, Footprint, LOOSE_APART, LOOSE_COUNT, Pillars, artifact_ground, footprints,
+        APART, LOOSE_APART, LOOSE_COUNT, Measured, Pillars, artifact_ground, footprints,
         loose_ground,
     };
     use super::super::bake::Inputs;
@@ -567,7 +567,7 @@ mod tests {
         let all = footprints(&inputs.terrain);
         for (id, row) in ARTIFACTS.iter().enumerate() {
             let Some(from) = row.from else { continue };
-            let own: &Footprint = &all[usize::from(from)];
+            let own: &Measured = &all[usize::from(from)];
             assert!(
                 brood(own.kind).contains(&row.kind),
                 "artifact {id}: {:?} from a {:?}",
@@ -696,6 +696,28 @@ mod tests {
     }
 
     #[test]
+    // A rebake for new footprints may move an artifact to its anomaly's new
+    // edge, but each id keeps its kind and the anomaly that bred it: the
+    // save's `claimed artifact N` lines stay true.
+    fn each_artifact_id_keeps_its_kind_and_source() {
+        let digest = ARTIFACTS
+            .iter()
+            .take(81)
+            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, row| {
+                [row.kind as u32, row.from.map_or(u32::MAX, u32::from)]
+                    .into_iter()
+                    .flat_map(u32::to_le_bytes)
+                    .fold(hash, |hash, byte| {
+                        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+                    })
+            });
+        assert_eq!(
+            digest, 0x96DA_ED13_8C04_A327,
+            "an artifact id changed its kind or source"
+        );
+    }
+
+    #[test]
     fn the_committed_artifacts_never_move() {
         let digest = ARTIFACTS
             .iter()
@@ -713,7 +735,7 @@ mod tests {
                 })
             });
         assert_eq!(
-            digest, 0x084A_07D6_8FFA_1673,
+            digest, 0x5233_E3CD_7C57_1E09,
             "the artifact table changed: append, never edit (the save keys by row)"
         );
         // The rows reach every kind of anomaly that breeds and has room.

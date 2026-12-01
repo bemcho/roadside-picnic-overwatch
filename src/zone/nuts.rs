@@ -271,7 +271,7 @@ pub(super) fn fly_nuts(
         let at = pose.translation;
         let over = anomalies.iter_mut().find(|(_, anomaly, center, ..)| {
             let offset = at - center.translation();
-            offset.xz().length() < anomaly.radius && offset.y < anomaly.kind.reach()
+            anomaly.footprint().edge(offset.xz()) < 0.0 && offset.y < anomaly.kind.reach()
         });
         if let Some((entity, anomaly, center, mut cycle, mut sleep)) = over
             && flight.shown != Some(entity)
@@ -292,7 +292,7 @@ pub(super) fn fly_nuts(
         let landed_in = anomalies
             .iter()
             .find(|(_, anomaly, center, ..)| {
-                (at - center.translation()).xz().length() < anomaly.radius
+                anomaly.footprint().edge((at - center.translation()).xz()) < 0.0
             })
             .map(|(entity, anomaly, ..)| (entity, anomaly.kind, anomaly.index));
         let wet = terrain.water_depth_at(at.x, at.z) > 0.05;

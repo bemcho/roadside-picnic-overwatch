@@ -242,7 +242,7 @@ impl Senses<'_, '_> {
                 low: false,
                 living: true,
             };
-            effect(anomaly.kind, anomaly.radius, phase, victim) == Effect::Kill
+            effect(anomaly.kind, anomaly.footprint(), phase, victim) == Effect::Kill
         })
     }
 

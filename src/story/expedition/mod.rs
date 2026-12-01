@@ -411,9 +411,8 @@ mod tests {
         app.world_mut().spawn((Player::default(), red));
         let arthur = app.world_mut().spawn((Arthur::new(), him)).id();
         let anomaly = Anomaly {
-            kind: AnomalyKind::MeatGrinder,
-            index: RAMP_INDEX,
             radius: 4.8,
+            ..Anomaly::new(AnomalyKind::MeatGrinder, RAMP_INDEX)
         };
         let pit = app.world_mut().spawn((anomaly, Cycle::default(), pit)).id();
         app.update();
@@ -568,9 +567,8 @@ mod tests {
         app.world_mut().spawn((Player::default(), red));
         let arthur = app.world_mut().spawn((Arthur::new(), him)).id();
         let anomaly = Anomaly {
-            kind: AnomalyKind::MeatGrinder,
-            index: 26,
             radius: 5.0,
+            ..Anomaly::new(AnomalyKind::MeatGrinder, 26)
         };
         let pit = app.world_mut().spawn((anomaly, Cycle::default(), pit)).id();
         app.update();

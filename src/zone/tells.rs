@@ -53,9 +53,10 @@ const BUBBLE_SECONDS: f32 = 3.7;
 /// The skin's rise over the pit's middle.
 const JELLY_DOME: f32 = 0.09;
 
-/// A tuft of burning fluff: its drift phase and height.
+/// A tuft of burning fluff: its drift phase and height, and its patch's
+/// radius.
 #[derive(Component)]
-pub(super) struct Tuft(Vec3);
+pub(super) struct Tuft(Vec3, f32);
 
 #[derive(Component)]
 pub(super) struct Thread;
@@ -268,10 +269,10 @@ pub(super) fn dress_anomalies(
         let seed = anomaly.index as i32;
         let mut parent = commands.entity(entity);
         match anomaly.kind {
-            AnomalyKind::MosquitoBald => bald(&mut parent, looks),
+            AnomalyKind::MosquitoBald => bald(&mut parent, looks, anomaly.radius),
             AnomalyKind::MeatGrinder => grinder(&mut parent, looks, seed),
-            AnomalyKind::WitchsJelly => jelly(&mut parent, looks, seed),
-            AnomalyKind::BurningFluff => fluff(&mut parent, looks, seed),
+            AnomalyKind::WitchsJelly => jelly(&mut parent, looks, seed, anomaly.radius),
+            AnomalyKind::BurningFluff => fluff(&mut parent, looks, seed, anomaly.radius),
             AnomalyKind::SilverCobweb => cobweb(&mut parent, looks, pose.translation),
             AnomalyKind::MerryGhost => ghost(&mut parent, looks),
             AnomalyKind::Shadow => shadow(&mut parent, looks),
@@ -280,7 +281,7 @@ pub(super) fn dress_anomalies(
                 let look = bolt_look.get_or_insert_with(|| BoltLook::new(looks));
                 lightning(&mut parent, look, seed, across);
             }
-            AnomalyKind::HeatPatch => heat(&mut parent, looks),
+            AnomalyKind::HeatPatch => heat(&mut parent, looks, anomaly.radius),
             AnomalyKind::CrawlingShimmer => {
                 shimmer(&mut parent, looks);
                 // Along the marked road, well off it, until Chapter 1
@@ -296,7 +297,7 @@ pub(super) fn dress_anomalies(
     }
 }
 
-fn bald(parent: &mut EntityCommands, (meshes, materials): Looks) {
+fn bald(parent: &mut EntityCommands, (meshes, materials): Looks, radius: f32) {
     // Mirror-smooth packed clay: dark, glossy, catching the sky.
     let gloss = materials.add(StandardMaterial {
         base_color: Color::srgb(0.17, 0.15, 0.13),
@@ -304,7 +305,6 @@ fn bald(parent: &mut EntityCommands, (meshes, materials): Looks) {
         reflectance: 0.7,
         ..default()
     });
-    let radius = AnomalyKind::MosquitoBald.radius();
     parent.with_child((
         Mesh3d(meshes.add(star_patch(radius, 7))),
         MeshMaterial3d(gloss),
@@ -345,8 +345,7 @@ fn grinder(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
 
 /// By day a dark, lumpy colloid that heaves and bubbles; by night, cold blue
 /// tongues over it.
-fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
-    let radius = AnomalyKind::WitchsJelly.radius();
+fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32, radius: f32) {
     let seed = seed as f32 * 1.3;
     // Oily, blue-green-black and wet: the lumps break up the sky in it, so
     // it shows as a heaving skin rather than a mirror.
@@ -396,7 +395,7 @@ fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
     }
 }
 
-fn fluff(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
+fn fluff(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32, radius: f32) {
     let white = materials.add(StandardMaterial {
         base_color: Color::srgb(0.95, 0.95, 0.92),
         emissive: LinearRgba::rgb(0.3, 0.3, 0.3),
@@ -411,7 +410,7 @@ fn fluff(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
             lattice_hash(i, seed, 53),
         );
         parent.with_child((
-            Tuft(start),
+            Tuft(start, radius),
             Mesh3d(tuft.clone()),
             MeshMaterial3d(white.clone()),
             Transform::default(),
@@ -571,10 +570,10 @@ fn lightning(parent: &mut EntityCommands, look: &BoltLook, seed: i32, across: Op
     ));
 }
 
-fn heat(parent: &mut EntityCommands, (meshes, materials): Looks) {
+fn heat(parent: &mut EntityCommands, (meshes, materials): Looks, radius: f32) {
     let ash = materials.add(matte(Color::srgb(0.46, 0.45, 0.43), 1.0));
     parent.with_child((
-        Mesh3d(meshes.add(flat(AnomalyKind::HeatPatch.radius()))),
+        Mesh3d(meshes.add(flat(radius))),
         MeshMaterial3d(ash),
         Transform::from_xyz(0.0, 0.05, 0.0),
         NotShadowCaster,
@@ -699,10 +698,10 @@ pub(super) fn drift_fluff(
     wind: Res<Wind>,
     mut tufts: Query<(&Tuft, &mut Transform)>,
 ) {
-    let radius = AnomalyKind::BurningFluff.radius();
     let t = time.elapsed_secs();
     let blown = wind.velocity * t;
     for (tuft, mut pose) in &mut tufts {
+        let radius = tuft.1;
         // Each tuft crosses the patch downwind and comes round again.
         let start = (tuft.0.xz() - 0.5) * 2.0 * radius;
         let across =

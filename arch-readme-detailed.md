@@ -2533,7 +2533,7 @@ flowchart LR
     CY --> DS["drift_shimmers"] --> TR["trigger_anomalies<br/>effect(kind, phase, victim)"]
     TR --> SH["stop_hearts<br/>(HeartFailure timer -> Died)"]
     SH --> TN["throw_nut (G)"] --> FN["fly_nuts<br/>(reactions insert Found)"]
-    FN --> RF["record_found<br/>(Describe, KeepOut, Discoveries)"] --> SF["stake_found"]
+    FN --> RF["record_found<br/>(Describe, Discoveries)"] --> SF["stake_found"]
 ```
 
 Why it is built this way:
@@ -2545,9 +2545,10 @@ Why it is built this way:
   living; Arthur, a `Mortal` companion) and act on the result.
 - **Found is a component.** A nut's reaction, a death or an obvious kind
   (grinder, fluff, ghost, shadow, heat) inserts `Found`; `record_found` reacts
-  to `Added<Found>` once: tooltip, a `KeepOut` for kinds that kill where they
-  stand, and the save's `Discoveries`. `KeepOut` is not a `Collider`, so it
-  steers routes (`orders::Routing`) without pushing bodies out.
+  to `Added<Found>` once: tooltip (over the footprint's `extent`) and the
+  save's `Discoveries`. Click orders do not steer round found anomalies (the
+  user's ruling, 2026-12-01: the stalker steers by memory and his pencilled
+  map); `orders::Routing` plans round solids, deep water and grades only.
 - **Tells are code-built** (`tells.rs`): meshes and materials made once per
   anomaly, animated by small systems (flames at night, fluff on `Wind`,
   cobweb threads near the stalker, the shadow from the `Sun` transform).
@@ -2794,7 +2795,12 @@ of the frame only, written with an `AnomalyDischarged` for the same anomaly.
 The footprint geometry is shared (`zone/field.rs`: `footprint_offset`,
 `footprint_edge`): `effect`'s inside test, the victims' offsets and the
 sleepers' crossing all come from it, and `AnomalyField` serves the same rule
-to other systems. Per-victim state moved
+to other systems. The edge itself is the anomaly's own `Footprint`
+(`zone/footprint.rs`): a radius and four seeded harmonics baked per row
+(`footprint_bake.rs`, `footprint/rows.rs`, append-only like the scatter,
+since the save keys by row), so sizes vary per anomaly (balds ×3-7) and
+outlines are irregular (balds stay round) without any runtime cost beyond a
+few cosines. Per-victim state moved
 off the anomaly onto the body (`Scorched` and `HeartFailure` are components of
 the body). The deliberate differences between Red and Arthur are three data-only
 behaviours, none of them in `effect`: a `Sleep` component that the phase reads
@@ -2889,11 +2895,10 @@ pool, a foot path (`ON_FOOT`, 45 degrees) must pass within `RAMP_GRINDER_RADIUS`
 `player/orders.rs`). The one leak the excavator and the lap's cliffs leave is
 closed by one hidden bald (`crater_seal::SEAL`); the test fails without it, and
 a scree of rocks was dropped when measurement showed the cliff already sealed
-that side. Found `KeepOut`s steer click orders only for movers an anomaly can
-hurt (`on foot`, the galosh), and not at all while `UnderWay`, so the player
-walks the line themself; the car and the carrier still drive the road, as
-grinders ignore them (`click_orders_reach_the_crater_floor`). (Commit
-`53e8c10`.)
+that side. Found anomalies steer no click order, so the player walks the
+line themself (`a_foot_order_walks_straight_through_a_found_bald`). (Commit
+`53e8c10`; the found-anomaly keep-outs were removed with the per-anomaly
+footprints.)
 
 | Constant | Value | Where | Why |
 |---|---|---|---|

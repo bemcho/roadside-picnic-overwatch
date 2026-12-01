@@ -3,142 +3,142 @@
 &[
     // 0: MosquitoBald 0, 0.3 m inside
     ArtifactRow::born(Empty, -17.1, 10.7, 0),
-    // 1: MerryGhost 3, 0.5 m inside
-    ArtifactRow::born(SpinningRing, 18.4, -13.5, 3),
+    // 1: MerryGhost 3, 0.6 m inside
+    ArtifactRow::born(SpinningRing, 18.9, -13.2, 3),
     // 2: BurningFluff 4, 0.2 m inside
-    ArtifactRow::born(PinsNeedles, 134.2, 200.0, 4),
-    // 3: Lightning 5, 0.2 m inside
-    ArtifactRow::born(SoSo, -370.5, -97.3, 5),
-    // 4: HeatPatch 6, 0.5 m inside
-    ArtifactRow::born(Bracelet, 241.5, -84.2, 6),
-    // 5: WitchsJelly 7, 0.2 m inside
-    ArtifactRow::born(Sponge, 13.1, 198.3, 7),
+    ArtifactRow::born(PinsNeedles, 136.5, 199.8, 4),
+    // 3: Lightning 5, 0.1 m inside
+    ArtifactRow::born(SoSo, -370.8, -98.1, 5),
+    // 4: HeatPatch 6, 0.6 m inside
+    ArtifactRow::born(Bracelet, 242.0, -84.4, 6),
+    // 5: WitchsJelly 7, 0.5 m inside
+    ArtifactRow::born(Sponge, 12.7, 198.8, 7),
     // 6: MosquitoBald 14, 0.2 m inside
     ArtifactRow::born(SpinningRing, 581.9, -307.4, 14),
     // 7: MeatGrinder 15, 0.7 m inside
-    ArtifactRow::born(Bracelet, 432.6, -261.1, 15),
+    ArtifactRow::born(Bracelet, 431.9, -261.3, 15),
     // 8: SilverCobweb 18, 0.4 m inside
     ArtifactRow::born(Itcher, 273.6, -253.1, 18),
     // 9: SilverCobweb 19, 0.6 m inside
     ArtifactRow::born(Itcher, 243.5, -217.4, 19),
     // 10: WitchsJelly 20, 0.4 m inside
-    ArtifactRow::born(Sponge, 135.3, -191.5, 20),
+    ArtifactRow::born(Sponge, 135.0, -191.3, 20),
     // 11: MosquitoBald 23, 0.2 m inside
     ArtifactRow::born(Empty, -132.9, -153.0, 23),
-    // 12: WitchsJelly 25, 0.7 m inside
+    // 12: WitchsJelly 25, 0.3 m inside
     ArtifactRow::born(LobsterEyes, -332.5, -87.9, 25),
     // 13: MosquitoBald 28, 0.6 m inside
     ArtifactRow::born(SpinningRing, -422.5, -112.6, 28),
     // 14: MosquitoBald 28, 0.2 m inside
     ArtifactRow::born(Empty, -423.2, -110.6, 28),
-    // 15: WitchsJelly 29, 0.4 m inside
+    // 15: WitchsJelly 29, 0.2 m inside
     ArtifactRow::born(Sponge, -507.2, -159.9, 29),
     // 16: HeatPatch 30, 0.6 m inside
-    ArtifactRow::born(BlackSpark, -636.2, -177.4, 30),
+    ArtifactRow::born(BlackSpark, -637.1, -175.1, 30),
     // 17: MosquitoBald 31, 0.3 m inside
     ArtifactRow::born(Empty, -725.5, 3.0, 31),
-    // 18: Lightning 32, 0.7 m inside
+    // 18: Lightning 32, 0.2 m inside
     ArtifactRow::born(PinsNeedles, -739.9, 39.2, 32),
     // 19: MosquitoBald 35, 0.2 m inside
     ArtifactRow::born(Empty, -855.4, 167.9, 35),
     // 20: MosquitoBald 36, 0.2 m inside
     ArtifactRow::born(Empty, -1010.4, 162.9, 36),
     // 21: MosquitoBald 41, 0.7 m inside
-    ArtifactRow::born(SpinningRing, -1412.1, -410.0, 41),
+    ArtifactRow::born(SpinningRing, -1408.6, -436.3, 41),
     // 22: MosquitoBald 42, 0.2 m inside
-    ArtifactRow::born(SpinningRing, -1142.1, 260.7, 42),
-    // 23: MosquitoBald 43, 0.5 m inside
+    ArtifactRow::born(SpinningRing, -1135.5, 267.2, 42),
+    // 23: MosquitoBald 43, 0.7 m inside
     ArtifactRow::born(Empty, -851.7, 1312.1, 43),
     // 24: MosquitoBald 44, 0.7 m inside
-    ArtifactRow::born(Empty, -733.9, -1317.2, 44),
-    // 25: MosquitoBald 45, 0.4 m inside
-    ArtifactRow::born(Empty, 85.5, 418.0, 45),
+    ArtifactRow::born(Empty, -746.6, -1326.7, 44),
+    // 25: MosquitoBald 45, 0.3 m inside
+    ArtifactRow::born(Empty, 79.7, 404.3, 45),
     // 26: MosquitoBald 46, 0.7 m inside
     ArtifactRow::born(FullEmpty, 176.5, -995.2, 46),
     // 27: MosquitoBald 47, 0.6 m inside
-    ArtifactRow::born(Empty, 342.7, 488.5, 47),
+    ArtifactRow::born(Empty, 327.4, 510.4, 47),
     // 28: MosquitoBald 48, 0.7 m inside
-    ArtifactRow::born(SpinningRing, 361.9, 9.7, 48),
-    // 29: MosquitoBald 49, 0.3 m inside
-    ArtifactRow::born(Empty, 543.2, 873.5, 49),
+    ArtifactRow::born(SpinningRing, 354.1, -9.7, 48),
+    // 29: MosquitoBald 49, 0.4 m inside
+    ArtifactRow::born(Empty, 547.3, 865.4, 49),
     // 30: MosquitoBald 50, 0.2 m inside
-    ArtifactRow::born(Empty, 589.5, 283.2, 50),
+    ArtifactRow::born(Empty, 601.9, 280.9, 50),
     // 31: MeatGrinder 51, 0.2 m inside
-    ArtifactRow::born(WrigglingMagnet, -738.9, 1073.7, 51),
-    // 32: MeatGrinder 52, 0.7 m inside
-    ArtifactRow::born(Bracelet, 64.1, -631.2, 52),
+    ArtifactRow::born(WrigglingMagnet, -738.4, 1072.2, 51),
+    // 32: MeatGrinder 52, 0.2 m inside
+    ArtifactRow::born(Bracelet, 62.5, -631.3, 52),
     // 33: MeatGrinder 53, 0.2 m inside
-    ArtifactRow::born(Bracelet, 181.3, -1016.7, 53),
-    // 34: MeatGrinder 54, 0.2 m inside
+    ArtifactRow::born(Bracelet, 180.9, -1016.7, 53),
+    // 34: MeatGrinder 54, 0.3 m inside
     ArtifactRow::born(WrigglingMagnet, 294.4, -1409.8, 54),
-    // 35: WitchsJelly 55, 0.6 m inside
-    ArtifactRow::born(LobsterEyes, -1092.3, 148.2, 55),
-    // 36: WitchsJelly 56, 0.7 m inside
-    ArtifactRow::born(LobsterEyes, -782.3, 380.4, 56),
-    // 37: WitchsJelly 57, 0.7 m inside
-    ArtifactRow::born(Sponge, -773.8, -357.3, 57),
+    // 35: WitchsJelly 55, 0.2 m inside
+    ArtifactRow::born(LobsterEyes, -1093.5, 149.2, 55),
+    // 36: WitchsJelly 56, 0.3 m inside
+    ArtifactRow::born(LobsterEyes, -782.1, 380.1, 56),
+    // 37: WitchsJelly 57, 0.2 m inside
+    ArtifactRow::born(Sponge, -775.5, -358.0, 57),
     // 38: WitchsJelly 59, 0.2 m inside
-    ArtifactRow::born(LobsterEyes, -402.2, -189.9, 59),
-    // 39: WitchsJelly 61, 0.8 m inside
+    ArtifactRow::born(LobsterEyes, -401.9, -189.6, 59),
+    // 39: WitchsJelly 61, 0.6 m inside
     ArtifactRow::born(Sponge, 95.4, -629.6, 61),
-    // 40: BurningFluff 63, 0.7 m inside
+    // 40: BurningFluff 63, 0.6 m inside
     ArtifactRow::born(PinsNeedles, -838.2, 1259.3, 63),
-    // 41: BurningFluff 64, 0.6 m inside
-    ArtifactRow::born(PinsNeedles, -303.8, 130.4, 64),
+    // 41: BurningFluff 64, 0.5 m inside
+    ArtifactRow::born(PinsNeedles, -304.3, 129.6, 64),
     // 42: BurningFluff 64, 0.4 m inside
-    ArtifactRow::born(BlackSpark, -302.1, 129.1, 64),
+    ArtifactRow::born(BlackSpark, -302.4, 128.6, 64),
     // 43: BurningFluff 65, 0.4 m inside
-    ArtifactRow::born(PinsNeedles, -26.7, -426.3, 65),
-    // 44: BurningFluff 66, 0.5 m inside
-    ArtifactRow::born(PinsNeedles, 213.8, -1065.3, 66),
-    // 45: BurningFluff 67, 0.4 m inside
+    ArtifactRow::born(PinsNeedles, -24.6, -426.5, 65),
+    // 44: BurningFluff 66, 0.6 m inside
+    ArtifactRow::born(PinsNeedles, 213.2, -1065.6, 66),
+    // 45: BurningFluff 67, 0.2 m inside
     ArtifactRow::born(PinsNeedles, 299.5, -1436.4, 67),
     // 46: BurningFluff 67, 0.5 m inside
-    ArtifactRow::born(PinsNeedles, 293.6, -1453.2, 67),
+    ArtifactRow::born(PinsNeedles, 293.6, -1452.1, 67),
     // 47: BurningFluff 68, 0.7 m inside
-    ArtifactRow::born(BlackSpark, 611.9, 580.6, 68),
+    ArtifactRow::born(BlackSpark, 608.8, 580.4, 68),
     // 48: BurningFluff 68, 0.7 m inside
-    ArtifactRow::born(BlackSpark, 597.7, 572.1, 68),
+    ArtifactRow::born(BlackSpark, 599.0, 574.2, 68),
     // 49: SilverCobweb 69, 0.8 m inside
     ArtifactRow::born(DeathLamp, 29.0, 304.8, 69),
     // 50: SilverCobweb 70, 0.4 m inside
     ArtifactRow::born(Itcher, 151.0, 236.2, 70),
-    // 51: MerryGhost 72, 0.7 m inside
+    // 51: MerryGhost 72, 0.5 m inside
     ArtifactRow::born(SpinningRing, -431.4, -228.2, 72),
-    // 52: MerryGhost 73, 0.3 m inside
-    ArtifactRow::born(WhiteRing, 59.4, 311.9, 73),
+    // 52: MerryGhost 73, 0.4 m inside
+    ArtifactRow::born(WhiteRing, 59.2, 312.5, 73),
     // 53: MerryGhost 74, 0.2 m inside
-    ArtifactRow::born(WhiteRing, 141.6, -606.5, 74),
+    ArtifactRow::born(WhiteRing, 142.6, -606.5, 74),
     // 54: MerryGhost 75, 0.2 m inside
-    ArtifactRow::born(WhiteRing, 438.5, 78.7, 75),
+    ArtifactRow::born(WhiteRing, 438.1, 78.4, 75),
     // 55: Lightning 76, 0.5 m inside
-    ArtifactRow::born(WrigglingMagnet, -197.3, -234.9, 76),
-    // 56: Lightning 77, 0.5 m inside
-    ArtifactRow::born(WrigglingMagnet, -190.6, -247.2, 77),
+    ArtifactRow::born(WrigglingMagnet, -197.6, -233.8, 76),
+    // 56: Lightning 77, 0.8 m inside
+    ArtifactRow::born(WrigglingMagnet, -190.7, -248.1, 77),
     // 57: Lightning 78, 0.7 m inside
-    ArtifactRow::born(PinsNeedles, -163.6, -304.9, 78),
-    // 58: Lightning 78, 0.2 m inside
-    ArtifactRow::born(WrigglingMagnet, -165.0, -303.4, 78),
-    // 59: Lightning 79, 0.6 m inside
-    ArtifactRow::born(SoSo, -159.3, -312.3, 79),
+    ArtifactRow::born(PinsNeedles, -163.0, -304.3, 78),
+    // 58: Lightning 78, 0.8 m inside
+    ArtifactRow::born(WrigglingMagnet, -164.9, -303.3, 78),
+    // 59: Lightning 79, 0.7 m inside
+    ArtifactRow::born(SoSo, -158.5, -311.4, 79),
     // 60: Lightning 80, 0.5 m inside
-    ArtifactRow::born(WrigglingMagnet, -109.5, -378.5, 80),
-    // 61: Lightning 80, 0.4 m inside
+    ArtifactRow::born(WrigglingMagnet, -109.8, -378.6, 80),
+    // 61: Lightning 80, 0.5 m inside
     ArtifactRow::born(SoSo, -102.6, -377.5, 80),
-    // 62: Lightning 81, 0.1 m inside
-    ArtifactRow::born(PinsNeedles, -104.7, -361.4, 81),
-    // 63: HeatPatch 82, 0.2 m inside
-    ArtifactRow::born(Bracelet, -1519.7, -287.5, 82),
-    // 64: HeatPatch 82, 0.6 m inside
+    // 62: Lightning 81, 0.2 m inside
+    ArtifactRow::born(PinsNeedles, -104.9, -361.9, 81),
+    // 63: HeatPatch 82, 0.1 m inside
+    ArtifactRow::born(Bracelet, -1519.2, -286.6, 82),
+    // 64: HeatPatch 82, 0.2 m inside
     ArtifactRow::born(Bracelet, -1503.5, -272.3, 82),
     // 65: HeatPatch 83, 0.2 m inside
-    ArtifactRow::born(Bracelet, -1026.4, -1383.5, 83),
+    ArtifactRow::born(Bracelet, -1026.3, -1383.8, 83),
     // 66: HeatPatch 84, 0.7 m inside
-    ArtifactRow::born(Bracelet, -382.0, -1104.5, 84),
+    ArtifactRow::born(Bracelet, -380.3, -1102.1, 84),
     // 67: HeatPatch 85, 0.5 m inside
-    ArtifactRow::born(Bracelet, -23.3, -461.2, 85),
-    // 68: HeatPatch 86, 0.7 m inside
-    ArtifactRow::born(Bracelet, 566.2, 1149.5, 86),
+    ArtifactRow::born(Bracelet, -21.7, -460.0, 85),
+    // 68: HeatPatch 86, 0.8 m inside
+    ArtifactRow::born(Bracelet, 566.6, 1152.2, 86),
     // 69: loose
     ArtifactRow::loose(Empty, -1186.7, 1133.1),
     // 70: loose
