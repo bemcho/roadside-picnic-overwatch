@@ -251,22 +251,14 @@ fn bones(kind: Kind) -> Vec<Bone> {
     let mut bones = vec![Bone::Body];
     match kind {
         Kind::Frostwolf => {
-            for side in [-1.0, 1.0] {
-                let phase = if side < 0.0 { 0.0 } else { 0.5 };
-                bones.push(foot(
-                    [side * 0.088, 0.014, 0.418],
-                    [side * 0.078, 0.225, 0.273],
-                    phase,
-                    0.105,
-                ));
-                bones.push(foot(
-                    [side * 0.104, 0.017, -0.126],
-                    [side * 0.086, 0.216, 0.017],
-                    0.75 - phase,
-                    0.105,
-                ));
-            }
-            bones.push(Bone::Head(Vec3::new(0.0, 0.17, 0.176)));
+            // Measured on the scan's walking stance: the paws are not mirrored.
+            bones.extend([
+                foot([-0.085, 0.012, 0.29], [-0.09, 0.30, 0.235], 0.00, 0.095),
+                foot([0.030, 0.012, 0.31], [0.045, 0.30, 0.245], 0.50, 0.095),
+                foot([-0.115, 0.013, -0.14], [-0.075, 0.31, -0.18], 0.75, 0.095),
+                foot([0.100, 0.012, -0.225], [0.062, 0.31, -0.18], 0.25, 0.095),
+                Bone::Head(Vec3::new(0.0, 0.42, 0.32)),
+            ]);
         }
         Kind::Hexadeer => {
             // The sculpture has eight distinct hoof islands, not a symmetric stock quadruped.

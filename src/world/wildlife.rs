@@ -86,7 +86,7 @@ impl Kind {
 
     fn model(self) -> (&'static str, f32, f32) {
         match self {
-            Self::Frostwolf => (assets::FROSTWOLF, 2.45, 0.0),
+            Self::Frostwolf => (assets::FROSTWOLF, 2.1, -FRAC_PI_2),
             Self::Hexadeer => (assets::HEXADEER, 1.65, -FRAC_PI_2),
             Self::Skyglider => (assets::SKYGLIDER, 1.75, PI),
             Self::Chameleon => (assets::VENOM_CHAMELEON, 0.95, -FRAC_PI_2),
