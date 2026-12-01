@@ -7,12 +7,14 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+pub(crate) use super::anomalies::STRIKE_WARNING;
 use super::anomalies::{
     Anomaly, AnomalyDischarged, AnomalyKind, Cycle, Effect, GRINDER_REST, Phase, STRIKE_FLASH,
-    STRIKE_PERIOD, STRIKE_WARNING, Sleep, Victim, effect, phase, wake,
+    STRIKE_PERIOD, Sleep, Victim, effect, phase, wake,
 };
 use super::field::{AnomalyField, FieldHit};
 use super::tells::Drift;
+pub(crate) use super::tells::{Bubble, Torn};
 use crate::world::CreatureKind;
 
 /// Seconds a merry ghost's whistle rises before it whirls.

@@ -30,7 +30,21 @@ pub(super) struct JellySkin(f32);
 
 /// A bubble swelling in the jelly until it bursts; its phase.
 #[derive(Component)]
-pub(super) struct Bubble(f32);
+pub(crate) struct Bubble(f32);
+
+impl Bubble {
+    #[cfg(test)]
+    pub(crate) fn new(phase: f32) -> Self {
+        Self(phase)
+    }
+
+    /// Whether it burst between elapsed seconds `before` and `now`, as
+    /// `heave_jelly` draws it: at nine tenths of its swell.
+    pub(crate) fn bursts(&self, before: f32, now: f32) -> bool {
+        let age = |t: f32| (t / BUBBLE_SECONDS + self.0 - 0.9).floor();
+        age(before) != age(now)
+    }
+}
 
 /// The jelly heaves once in this many seconds; a bubble swells and bursts in
 /// `BUBBLE_SECONDS`.
@@ -49,7 +63,7 @@ pub(super) struct Thread;
 /// A thread a body has walked through: torn, and gone until the stalker
 /// wakes from a death (`mend_cobwebs`).
 #[derive(Component)]
-pub(super) struct Torn;
+pub(crate) struct Torn;
 
 /// A body that tears the cobweb's threads it walks through, unaware.
 #[derive(Component)]
@@ -754,7 +768,8 @@ type WholeThreads<'w, 's> = Query<
     (With<Thread>, Without<Torn>),
 >;
 
-/// Tears the threads a body walks through. They part without a sound.
+/// Tears the threads a body walks through, with a dry crackle
+/// (`audio/anomalies.rs`).
 pub(super) fn tear_threads(
     mut commands: Commands,
     bodies: Query<&GlobalTransform, With<Brushes>>,

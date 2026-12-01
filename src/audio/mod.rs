@@ -1,6 +1,7 @@
 //! Game audio, synthesized once and played through the system's default output.
 
 mod ambience;
+mod anomalies;
 mod blasts;
 mod creatures;
 mod effects;
@@ -60,6 +61,7 @@ impl Plugin for GameAudioPlugin {
                     rotors::load_rotor_sound,
                     blasts::load_blast_sound,
                     nuts::load_nut_sounds,
+                    anomalies::load_anomaly_sounds,
                 ),
             )
             .add_systems(OnEnter(AppState::Loading), start_hangar_audio)
@@ -78,6 +80,10 @@ impl Plugin for GameAudioPlugin {
                         rotors::sync_rotor_sounds,
                         blasts::play_blast_sounds,
                         nuts::play_nut_sounds,
+                        anomalies::sync_anomaly_voices,
+                        anomalies::play_discharges,
+                        anomalies::play_whirls,
+                        anomalies::play_tells,
                     )
                         .run_if(in_state(AppState::InGame)),
                 )

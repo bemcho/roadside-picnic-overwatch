@@ -2164,6 +2164,29 @@ the stalker stands still.
   (insects only); a sleeper not yet woken hushes nothing. The insects play
   by day only (times `WorldClock::daylight`). The stems keep playing while
   paused, as the single loop did.
+  *Anomaly voices* (`audio/anomalies.rs`, all clips made once at startup in
+  `AnomalySounds`): one looping spatial voice per (anomaly, `Hum`) heard at
+  the listener's ear, culled past `CULL` 60 m from the edge; its gain is
+  peak x (1 - across/reach)^2 x the phase factor, spatial scale 1/60 (so the
+  gain, not the panner, fades it). Loops (reach from the edge, peak): bald
+  hum, 31 and 31.3 Hz with harmonics beating at 0.3 Hz (15 m, 0.9) and inflow
+  hiss (6 m, 0.35); fed grinder creak, fading over `SETTLING` 90 s after a
+  meal (25 m, 0.6; an armed grinder is silent); jelly fizz (3 m, 0.4); ghost
+  whistle rising over `GHOST_RISE` 3 s in gain and pitch (0.6 to 1.2 speed)
+  (30 m, 0.7); bolt buzz, 100 Hz odd harmonics and sparks, rising over the
+  1.5 s warning (30 m, 0.8); heat tinnitus whine at 6.2 kHz (5 m, 0.25);
+  shimmer ticking seven a second with a breeze while it drifts (20 m, 0.6);
+  flies over a `Swarm` by day (12 m, 0.5). Fluff, cobweb and shadow have no
+  loop; a sleeper not yet woken is silent. One-shots (`AnomalyCue`): a bolt's
+  crack and thunder once per strike, whichever pole reports it (full within
+  40 m, gone by 250); a bald's slam (the nut slam's clip, `nuts.rs`) for any
+  bald discharge except one with a nut slam within 9 m that frame, so a nut
+  never slams twice; a ghost's gust as it starts to whirl, which also
+  flushes sparrows (`CreatureSound` `Wings`); a pop as each jelly bubble
+  bursts (`Bubble::bursts`); a dry crackle for a torn cobweb (one a frame);
+  and dry-grass crackle every `CRACKLE_STRIDE` 0.7 m the stalker walks on a
+  heat patch. Pausing despawns every voice and cue; mute (N) starts new
+  voices muted and plays no cues; all leave with the Zone (`DespawnOnExit`).
   Playback follows the system's default audio output.
   *Footsteps* (`audio/footsteps.rs`) sound the ground underfoot: weeds, earth,
   mud, gravel (crushed stone), asphalt, rock, stepping stones and metal, each

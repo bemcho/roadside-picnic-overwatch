@@ -88,6 +88,7 @@ pub(crate) use townsfolk::Pedestrian;
 pub(crate) use turrets::{Gun, GunSound};
 pub use weather::{Sky, Weather, Wind, WorldClock};
 pub(crate) use wildlife::{CreatureSound, Cue as CreatureCue, Kind as CreatureKind};
+pub(crate) use wildlife::{FLY_DAYLIGHT, Swarm};
 
 use bevy::camera::visibility::{RenderLayers, VisibilityRange};
 use bevy::light::atmosphere::ScatteringMedium;

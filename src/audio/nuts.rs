@@ -17,7 +17,8 @@ use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
 pub(super) struct NutSounds {
     clink: Handle<AudioSource>,
     plop: Handle<AudioSource>,
-    slam: Handle<AudioSource>,
+    /// Also played by `anomalies.rs` when a bald takes anything but a nut.
+    pub slam: Handle<AudioSource>,
 }
 
 pub(super) fn load_nut_sounds(mut commands: Commands, mut bank: ResMut<Assets<AudioSource>>) {

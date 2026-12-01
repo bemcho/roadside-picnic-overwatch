@@ -34,7 +34,7 @@ pub(super) use movement::move_wildlife;
 pub(super) use mutants::move_mutants;
 pub(super) use rig::pose_wildlife;
 pub(crate) use sound::{CreatureSound, Cue};
-use swarm::Swarm;
+pub(crate) use swarm::{FLY_DAYLIGHT, Swarm};
 pub(super) use swarm::{buzz_swarms, dress_swarms};
 pub(super) use victims::take_mutants;
 

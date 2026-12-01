@@ -1032,6 +1032,12 @@ Important paths:
 - the ambience is three loops (`stems.rs`: base, birds, insects), each a
   `Layer` whose gain `sync_ambience_stems` sets from `zone::senses::quiet` at
   the listener's ear and the daylight; no system mixes them by hand,
+- the anomalies' loops (`anomalies.rs`) are one `AnomalyVoice` per
+  (anomaly or swarm, `Hum`) in hearing, spawned and despawned by
+  `sync_anomaly_voices` as in `rotors.rs`; their one-shots (`AnomalyCue`)
+  come from `AnomalyDischarged`, `Stir` changes and the tells' `Bubble` and
+  `Torn`, and a bald discharge reuses the nut slam's clip unless a nut
+  slammed there that frame,
 - `N` mutes live `AudioSink`/`SpatialAudioSink` values and pending playback
   settings,
 - one-shot sounds are despawned through `DespawnOnExit(AppState::InGame)`.
