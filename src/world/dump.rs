@@ -78,6 +78,12 @@ pub(crate) fn in_yard(at: Vec2) -> bool {
     cordon::inside_yard(at)
 }
 
+/// The Zone's site footprints, each its middle and radius (what
+/// `near_site` keeps clear): the corridors the anomaly scatter leaves open.
+pub(crate) fn zone_footprints() -> impl Iterator<Item = (Vec2, f32)> {
+    sites::zone_sites().map(|(_, center, footprint)| (center, footprint))
+}
+
 /// How far `at` lies from metal in the Zone (the substations, the rolling
 /// stock, the derailed train): from its footprint's edge, 0.0 inside.
 pub(crate) fn metal_distance(at: Vec2) -> f32 {

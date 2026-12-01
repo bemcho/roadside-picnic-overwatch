@@ -119,7 +119,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,mutants,machines,downed}.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
-| Anomalies (footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,tells,nuts,markers,garage,bake}.rs`, `audio/nuts.rs` |
+| Anomalies (footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,tells,nuts,markers,garage,bake,scatter}.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
 | Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/wreck.rs` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
@@ -208,8 +208,11 @@ cargo test world::base::artifacts::tests::idle_motion_bobs_and_turns_from_a_stab
 # chapters, complete), roads.json, sites.csv and zone_props.csv in
 # target/world-dump/ (or $WORLD_DUMP_DIR); see src/dump.rs
 cargo test --release dump_ -- --ignored --nocapture
-# The anomaly scatter's candidate lattice (zone/bake.rs), into the same folder
+# The anomaly scatter (zone/bake.rs): its lattice and candidates into the same
+# folder, and the appended rows into src/zone/scatter/rows.rs (append-only);
+# then draw them for review as scatter_overlay.png
 cargo test --release bake_scatter -- --ignored --nocapture
+python3 tools/plot_scatter_overlay.py --scale 2
 # The colliders stream by tile, so they are dumped by the running game instead
 cargo run --profile playtest -- --dump-colliders target/world-dump/colliders.csv
 

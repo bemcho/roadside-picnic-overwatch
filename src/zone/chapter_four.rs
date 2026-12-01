@@ -502,7 +502,10 @@ mod tests {
             ]
         );
         assert_eq!(all[0].at.xz(), Vec2::new(-13.0, 10.0));
-        assert_eq!(all.len(), 13 + ROWS.len() + SEAL.len());
+        assert_eq!(
+            all.len(),
+            13 + ROWS.len() + SEAL.len() + super::super::scatter::SCATTER.len()
+        );
         for (placement, row) in all[13..].iter().zip(ROWS.iter().chain(SEAL)) {
             assert_eq!(placement.at.xz(), row.at);
             assert_eq!(placement.radius, row.reach());
