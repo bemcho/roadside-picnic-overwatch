@@ -17,8 +17,17 @@
 //! - `turrets.csv`: each gun's post and scan (`world::dump::dump_turrets`);
 //! - `routes.json`: every driven route and its movers' footprints
 //!   (`player::vehicle::dump::dump_routes`);
-//! - `alignments.json`: the railway and the frozen pylon line with its
-//!   towers' stations (`world::dump::dump_alignments`).
+//! - `alignments.json`: the railway, the frozen pylon line with its
+//!   towers' stations, and the Perimeter wall with its two ways in
+//!   (`world::dump::dump_alignments`);
+//! - `roads.json` and `sites.csv`: every graded path with its surface, and
+//!   every site's footprint and entrance (`world::dump::{dump_roads,
+//!   dump_sites}`);
+//! - `anomalies.csv` and `zone.json`: the anomaly table and the window the
+//!   Zone's bakes cover (`zone::dump::dump_anomalies`); `zone_props.csv`:
+//!   the Zone model catalogue's files (`zone::dump::dump_zone_props`);
+//! - `story_routes.json`: both chapters' complete routes, leg by leg
+//!   (`story::dump::dump_story_routes`).
 //!
 //! The anomaly scatter's bake writes beside them (`zone::bake`, run as
 //! `cargo test --release bake_scatter -- --ignored`): `scatter_lattice.csv`
@@ -119,4 +128,22 @@ pub(crate) fn routes_json(routes: &[Route], height: impl Fn(Vec2) -> f32) -> Str
     }
     out.push_str("  ]\n}\n");
     out
+}
+
+/// `MosquitoBald` as `mosquito_bald`: how the dumps name a Rust variant.
+pub(crate) fn snake_case(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 4);
+    for (i, c) in name.chars().enumerate() {
+        if c.is_ascii_uppercase() && i > 0 {
+            out.push('_');
+        }
+        out.push(c.to_ascii_lowercase());
+    }
+    out
+}
+
+#[test]
+fn a_variant_s_dump_name_is_its_snake_case() {
+    assert_eq!(snake_case("MosquitoBald"), "mosquito_bald");
+    assert_eq!(snake_case("Bend"), "bend");
 }

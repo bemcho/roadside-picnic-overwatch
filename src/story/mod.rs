@@ -13,6 +13,8 @@
 mod borscht;
 mod crew;
 mod cutscene;
+#[cfg(test)]
+mod dump;
 mod evening;
 pub(crate) mod expedition;
 mod hud;

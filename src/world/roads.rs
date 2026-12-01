@@ -312,6 +312,30 @@ fn tracks() -> Vec<(Surface, Vec<Vec2>)> {
         .collect()
 }
 
+/// Every graded path for the offline tools (`world::dump`), as `tracks`
+/// lays them: surface, bed and shoulder half-widths, points.
+#[cfg(test)]
+pub(super) fn dumped_tracks() -> Vec<super::dump::Track> {
+    tracks()
+        .into_iter()
+        .map(|(surface, points)| {
+            let (half_width, shoulder) = surface.widths();
+            super::dump::Track {
+                surface: match surface {
+                    Surface::Dirt => "dirt",
+                    Surface::Asphalt => "asphalt",
+                    Surface::Street => "street",
+                    Surface::Ballast => "ballast",
+                    Surface::Ramp => "ramp",
+                },
+                half_width,
+                shoulder,
+                points,
+            }
+        })
+        .collect()
+}
+
 #[derive(Clone)]
 struct Leg {
     start: Vec2,

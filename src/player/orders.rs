@@ -46,6 +46,11 @@ const ON_FOOT: Mobility = Mobility {
 /// metadata (`world::dump`).
 #[cfg(test)]
 pub(crate) const ON_FOOT_MAX_GRADE: f32 = ON_FOOT.max_grade;
+/// The deepest water the stalker wades and the car fords, and the steepest
+/// ground the car climbs, for the same metadata.
+#[cfg(test)]
+pub(crate) const TRAVERSAL_LIMITS: [f32; 3] =
+    [ON_FOOT.max_depth, BY_CAR.max_depth, BY_CAR.max_grade];
 /// How click orders route the car: through water it fords, on ground no
 /// steeper than its tires grip (it slides down anything steeper).
 const BY_CAR: Mobility = Mobility {

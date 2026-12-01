@@ -13,6 +13,8 @@ mod anomalies;
 mod bake;
 pub(crate) mod chapter_four;
 pub(crate) mod crater_seal;
+#[cfg(test)]
+mod dump;
 pub(crate) mod field;
 pub(crate) mod garage;
 pub(crate) mod markers;
