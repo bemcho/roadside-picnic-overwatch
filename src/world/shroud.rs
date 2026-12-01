@@ -204,7 +204,7 @@ mod tests {
         assert!(!shrouded(&explored, seen, 2.0));
         assert!(shrouded(&explored, Vec2::new(-1200.0, 400.0), 2.0));
         // A big model reaching onto surveyed ground stays.
-        let edge = seen + Vec2::X * 170.0;
+        let edge = seen - Vec2::X * 170.0;
         assert!(shrouded(&explored, edge, 2.0));
         assert!(!shrouded(&explored, edge, 80.0));
         // Beyond the map's edge nothing is shrouded.
