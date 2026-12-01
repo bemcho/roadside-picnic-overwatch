@@ -121,12 +121,12 @@ messages.
 | 2 | `DefaultPlugins.set(RenderPlugin { memory_hints: MemoryHints::Manual { 32-128 MiB } })` (`main.rs:45-59`) | wgpu's default 256 MiB blocks left ~1.2 GB of a 6 GB card reserved but unused, and a dropped scan freed nothing while its block held anything else; `MemoryUsage` (8-64 MiB, host 4-32 MiB) made 5 of 8 runs crawl at ~620 ms a frame with the GPU idle (staging blocks allocated and freed by the paced uploads); 32-128 MiB ran 5 of 5 at speed, ~0.1 GB above it (comment at `main.rs:45-51`, measured on the RTX 2060) |
 | 3 | `insert_resource(LaunchOptions::from_env())` (`main.rs:51`) | Parsed once the log is up, so a bad `--vram` or `--gpu-tier` is reported |
 | 4 | `GpuScansPlugin` (`main.rs:53`) | After the options (its fallback budget reads `--vram`, its fallback `GpuTier` reads `--gpu-tier` too) and after `DefaultPlugins` (it needs the render sub-app) |
-| 4a | `render::RenderTuningPlugin` (`main.rs:55`) | After `DefaultPlugins`: its `finish` runs after `PbrPlugin`'s, which inserts the `GlobalClusterSettings` it switches to CPU clustering; its `build` adds `SeenRigs` and the unseen-rig systems (`render/rigs.rs`) |
+| 4a | `render::RenderTuningPlugin` (`main.rs:55`) | After `DefaultPlugins`: its `finish` runs after `PbrPlugin`'s, which inserts the `GlobalClusterSettings` it switches to CPU clustering; its `build` adds `SeenRigs` and the unseen-rig systems (`render/rigs.rs`), `RenderDiagnosticsPlugin` (needs the render sub-app) with `read_gpu_frame_time`, and `GpuGovernorPlugin` (its `start_gpu_quality` runs after `GpuScansPlugin`'s `settle_gpu_tier`) |
 | 5 | `init_state::<AppState>`, `add_sub_state::<SplashPhase>`, `add_sub_state::<InGamePhase>` (`main.rs:56-58`) | States before any plugin that uses `in_state` |
 | 6 | `PreloadedAssets` + `Startup: preload_game_assets` (`main.rs:59-60`) | The splash's readiness list |
 | 7 | the seven project plugins (`main.rs`) | Audio, World, Player, Zone, Story, Ui, Save |
 | 8 | `toggle_pause`, `quit_on_q` in `Update` while `InGame` (`main.rs:69-70`) | App-wide keys |
-| 9 | `RamSourcePlugin` and `FrameTracePlugin` (native only, `main.rs:73-74`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `FrameTracePlugin` does nothing without `--trace-frames`, and otherwise reads `GpuScansPlugin`'s `ScanTraffic` and runs after `admit_scans` in `Last` |
+| 9 | `RamSourcePlugin` and `FrameTracePlugin` (native only, `main.rs:73-74`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `FrameTracePlugin` does nothing without `--trace-frames`, and otherwise reads `GpuScansPlugin`'s `ScanTraffic` (and `GpuScans`' driver reading), `RenderTuningPlugin`'s `GpuFrameTime` and `GpuQuality`, and runs after `admit_scans` in `Last` |
 
 ```mermaid
 flowchart LR
@@ -389,9 +389,15 @@ stateDiagram-v2
    frees the GPU copy; `drop_scan` (`gpu_scans.rs:487`) books the bytes in
    `frees` once a live reading exists.
 7. **Prefill** (`prefill_scans`, `streaming.rs:190`, after `admit_scans`)
-   picks the first `Off`, non-failed file of `UhdFiles` that fits with
-   `PREFILL_HEADROOM_GB` 0.5 to spare, one at a time, and only while nothing
-   is loading or waiting (`next_prefill`, `gpu_scans.rs:411`).
+   picks an `Off`, non-failed scan that fits with `PREFILL_HEADROOM_GB` 0.5
+   to spare, one at a time, and only while nothing is loading or waiting
+   (`next_prefill`): first the one nearest the stream anchor among those its
+   caller reported within `PREFILL_LEAD` (500 m; `GpuScans::near`, which
+   `stream_full_sites` calls for every site not yet wanted), then the first of
+   `UhdFiles`. Why: the fill order starts at the hangar, so away from it the
+   spare room held scans the player was not heading for; nearest first makes
+   that room a cache of the next sites, at no risk, as a prefill never evicts
+   and leaves first.
 
 **Why each scheduling slot.** `track_vram_budget` and `note_resident_scans`
 run in `First`, so callers in `PreUpdate`/`Update` see this frame's residency;
@@ -522,10 +528,66 @@ a card with hardware ray tracing is Exceptional from `EXCEPTIONAL_RT_GB` 5.75 Gi
   - Away from the Sphere the three tiers draw the same frame: GPU 20-22 ms at
     the crater junction at full clocks, the CPU's main app 11-13 ms.
   - At the Sphere, on the real display: Strong 38 FPS, Exceptional 42.
-  - Measuring note: summing `RenderDiagnosticsPlugin` pass times is not valid
-    at the Sphere on Strong and Exceptional. The probe cameras run the same
-    passes under the same names, and the log keeps one view's value. Judge
-    those runs by real-display FPS.
+  - Measuring note: the log (`LogDiagnosticsPlugin`) keeps one view's value
+    per pass name, so summing its pass times is not valid at the Sphere on
+    Strong and Exceptional, where the probe cameras run the same passes.
+    `GpuFrameTime` (section 3.6a) sums every view's and is.
+
+### 3.6a The GPU governor
+
+The tier says where quality starts; the GPU's measured time moves it. Code:
+`render/gpu_time.rs` and `render/governor.rs` (`GpuGovernorPlugin`, added by
+`RenderTuningPlugin`).
+
+```mermaid
+flowchart LR
+    TS["RenderDiagnosticsPlugin<br/>pass timestamps"] --> STORE["DiagnosticsStore<br/>render/&lt;pass&gt;/elapsed_gpu"]
+    STORE -->|"read_gpu_frame_time<br/>(Update)"| GFT["GpuFrameTime<br/>ms, fresh"]
+    CPU["MainCpuTime<br/>First..Last"] --> BUD["frame_budget_ms"]
+    MON["Monitor refresh,<br/>PresentMode, --target-fps"] --> BUD
+    GFT --> GOV["govern_gpu_quality<br/>GpuQuality::observe"]
+    BUD --> GOV
+    GOV -->|"level changed"| MAP["size_shadow_maps<br/>DirectionalLightShadowMap"]
+    GOV -->|"level changed"| FIT["fit_view_to_zoom<br/>ShadowLevel::cascades_at"]
+```
+
+| Step | Code | What happens |
+|---|---|---|
+| Measure | `read_gpu_frame_time` (`gpu_time.rs`, Update) | The newest frame's top-level `elapsed_gpu` spans summed, every view's (the Sphere's probes store one value each under the same name at the same instant); `fresh` once per reported frame |
+| Budget | `frame_budget_ms` (`governor.rs`) | `--target-fps` if given; else the primary monitor's refresh interval under vsync, never shorter than 60 FPS's (60 FPS where unknown or without vsync), lengthened to the main app's CPU time up to twice it |
+| Judge | `GpuQuality::observe` via `govern_gpu_quality` (Update, `InGamePhase::Running`, not with `--gpu-tier`) | 1 s windows of GPU time and of the whole frame (`Time<Real>` delta) / budget; 5 under 0.85 with frames on time (within `FRAME_ON_TIME` 1.1) step up, 2 over 1.0 step down; the second after a step is dropped; a failed level is barred 60 s, doubling to 8 min |
+| Apply | `size_shadow_maps` (on `resource_changed::<GpuQuality>`), `fit_view_to_zoom` (`player/camera.rs`) | The map size; the cascades from `ShadowLevel::cascades_at(distance)` |
+| Start | `start_gpu_quality` (Startup, after `settle_gpu_tier`) | `start_level`: Balanced on Modest and Strong, High on Exceptional |
+
+**Why.**
+
+- **GPU time, not utilization.** Under vsync (the game sets no present mode:
+  `AutoVsync`) a frame that needs 20 ms waits for the next 16.7 ms refresh,
+  and utilization reads 60% on a GPU with no time to spare. The timestamps
+  say how long the GPU worked.
+- **Only top-level spans.** Nested spans sit inside their parent; counting
+  both would double them (`a_frame_sums_its_top_level_passes_gpu_time`).
+  Passes Bevy does not time (the game's own fog and cut passes) are left out,
+  one reason the up threshold is 85% and not 100%.
+- **The CPU's frame lends the GPU its time.** With pipelined rendering the
+  frame takes the longer of the CPU's and the GPU's; GPU work inside a
+  CPU-bound frame costs nothing. Capped at twice the target, so a loading
+  hitch never reads as headroom.
+- **Headroom needs frames on time.** Shadows are not only GPU work: each
+  cascade's casters are culled, extracted and queued on the render thread.
+  The budget already stretches to the main app's CPU time, so frames later
+  than it are held up by the render thread or presenting, which more shadows
+  would only load further. A window with GPU headroom but late frames holds
+  the level (`a_frame_late_for_another_reason_does_not_step_up`). Under the
+  playtest X server (frames paced at about 30 ms) this keeps the default
+  60 FPS budget at the starting level; `--target-fps 30` shows the climb.
+- **Knobs without pipelines.** The cascades are uniforms and the map a
+  texture in Bevy's per-frame cache, so a step costs one allocation; MSAA,
+  filtering or HDR would specialize and compile every material's pipeline.
+- **The tier stays.** The Sphere's effects spawn cameras and pipelines on
+  entering the Zone; switching tier mid-run is the hitch the governor avoids.
+- **Pinning for A/B.** `--gpu-tier` both forces the tier and stops the
+  governor, so a forced run draws exactly the tier's starting look.
 
 ### 3.7 Constants
 
@@ -539,12 +601,18 @@ a card with hardware ray tracing is Exceptional from `EXCEPTIONAL_RT_GB` 5.75 Gi
 | `MARGIN_GB` | 0.5 | `gpu_scans.rs:31` |
 | `DESKTOP_GB` / `GAME_VRAM_GB` | 0.6 / 2.4 | `gpu_scans.rs:33, 36` |
 | `GPU_BYTES_PER_FILE_BYTE` | 1.65 | `gpu_scans.rs:38` |
-| `PREFILL_HEADROOM_GB` | 0.5 | `gpu_scans.rs:47` |
+| `PREFILL_HEADROOM_GB` | 0.5 | `gpu_scans.rs:52` |
+| `PREFILL_LEAD` | 500 m | `gpu_scans.rs:61` |
 | `FREE_WAIT_SECONDS` | 30 | `gpu_scans.rs:53` |
 | `OOM_SQUEEZE_GB` | 0.5 | `gpu_scans.rs:56` |
 | `READ_EVERY` | 1 s | `vram.rs:12` |
 | `STRONG_GB` / `EXCEPTIONAL_GB` / `EXCEPTIONAL_RT_GB` | 4.75 / 15 / 5.75 GiB | `tier.rs:14-19` |
 | `MAX_RECOVERIES` / `TROUBLE_SECONDS` / `ECHO_SECONDS` | 3 / 60 / 2 | `recovery.rs:20-24` |
+| `UP_BELOW` / `DOWN_ABOVE` (share of the frame budget) | 0.85 / 1.0 | `render/governor.rs` |
+| `WINDOW_SECONDS` / `UP_WINDOWS` / `DOWN_WINDOWS` | 1 s / 5 / 2 | `render/governor.rs` |
+| `FRAME_ON_TIME` (share of the frame budget) | 1.1 | `render/governor.rs` |
+| `SETTLE_SECONDS` / `RETRY_SECONDS` / `RETRY_MAX_SECONDS` | 1 / 60 / 480 | `render/governor.rs` |
+| `DEFAULT_TARGET_FPS` | 60 | `render/governor.rs:87` |
 
 ### 3.8 Invariants
 
@@ -1637,9 +1705,8 @@ path or a scale.
 ```mermaid
 flowchart LR
     P[ZoneProp] -->|model| M[ZoneModel near, far, scale, yaw, origin]
-    M -->|Derived / Blender| F[models/zone/medium + low]
+    M -->|Derived / Blender / Tripo| F[models/zone/medium + low]
     M -->|Reuse / Bend| R[an existing runtime model at its yard scale]
-    M -->|AwaitingTripo| S[a stand-in; awaited names the file]
     F --> L[zone::preload in preload_game_assets]
 ```
 
@@ -1649,17 +1716,19 @@ flowchart LR
   draws with the near material (`zone::far_mesh`), the same scheme as the
   plants' far tiers (6.3). Tests `made_models_*` read the GLBs and hold these,
   and the budgets, so a regenerated file cannot drift.
-- **Nothing waits on a model.** A prop whose file is not made (today only the
-  station wagon, which needs an approved Tripo generation) maps to an existing
-  stand-in; its path constant lives in `planned!` (`assets/mod.rs`), whose
-  `expect(dead_code)` turns into an error the day the file is wired, so the
-  constant moves out with it.
+- **Every prop has a model.** Each one has its own file or reuses a runtime
+  model; the last stand-in (the sedan for the station wagon) went when the
+  wagon's Tripo generation was made (`Origin::Tripo`), and with it the
+  awaiting machinery (`Origin::AwaitingTripo`, `ZoneProp::awaited`,
+  `planned!`). A later paid model joins as `Tripo` with its own file;
+  `Origin::has_own_file` decides what `zone::preload` loads.
 - **Made once, offline.** Cutting, slimming, baking and far tiers happen in
-  `tools/derive_zone_models.py` (with `cut_scan_piece.py`,
+  `tools/derive_zone_models.py` (steps `warehouse`, `rolling-stock`, `props`,
+  `tripo`; with `cut_scan_piece.py`,
   `build_zone_props.py`, `slim_dense_model.py`, `build_far_lod.py`,
   `compress_glb_textures.py` last); the game only loads the results
   (precalculate once).
-- **Preloaded, not streamed.** The made models are light (about 67 MB of VRAM
+- **Preloaded, not streamed.** The made models are light (about 74 MB of VRAM
   all told) and none is a landmark, so they preload with the game's assets
   rather than going through `GpuScans`.
 
@@ -1819,6 +1888,27 @@ removed they write the held pose back (the root's scale too, which no other
 system resets). A role's turn is in model axes, conjugated into the bone through
 its parent's held turn, which is why the A-posed soldier rig and the T-posed
 humanoid rig share one curve (`player/animation/death_rig.rs`).
+
+```mermaid
+flowchart LR
+    D["Died { who, cause, at }"] --> S["start_dying: Dying { motion(cause), t0 = DeathClock, at, yaw } + Unreported(outcome)"]
+    D --> U["die: Fallen, InGamePhase::Dead"]
+    S --> F["freeze_dying_clips (On Add Dying)"]
+    S --> P["DeathPoseSystems: held * pose(motion, DeathClock - t0)"]
+    S --> R["report_deaths: age >= beat -> DeathOutcome, once"]
+    U --> M["mourn: drain, titles and MOURNING count from the beat"]
+    M --> RS["Respawn"] --> C["recover_the_dead: remove Dying, Maimed, a held outcome; thaw clips"]
+```
+
+The death clock is a resource of its own (`DeathClock`, ticked in `PreUpdate`
+outside `InGamePhase::Paused`) because game time runs on under the pause menu:
+the world clock and the anomalies' cycles read it, and a dying NPC must hold
+still there. The splash waits for the motion's beat (`DeathMotion::beat`) before
+it drains (`ui/death.rs`, `DeathSplash::beat`): with a 1.4 s drain starting at
+once, a grinder's 2.4 s wringing would play under gray. A soft leg (`Maimed`,
+from a witch's jelly) halves `walk_speed` and blocks run and jump in
+`move_player`, and `limp_maimed` (in `DeathPoseSystems`, before the capture)
+wobbles the left shin over the clip; `cure_in_yard` and a respawn clear it.
 
 ### 7.5 Driving
 
@@ -2061,7 +2151,7 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 
 | Group | Schedule, gate | Order |
 |---|---|---|
-| `(launch_machines, move_wildlife, move_mutants, march_machines, fell_downed)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs:237-258`); `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
+| `(launch_machines, move_wildlife, move_mutants, march_machines, fell_downed, take_mutants, dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs:237-258`); `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
 | `patrol_guards -> animate_guards`; townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running | chains as listed (`world/mod.rs:247-264`) |
 
@@ -2105,7 +2195,29 @@ stateDiagram-v2
     Chase --> Recover : time up or past notice plus 8 m
     Attack --> Recover : windup 0.52 s plus lunge 0.38 s
     Recover --> Patrol : 6 or 12 s, back within 13 m of home
+    Patrol --> Flee : Mutt, AnomalyDischarged within 40 m, one yelp
+    Chase --> Flee : Mutt, AnomalyDischarged within 40 m
+    Flee --> Recover : 4 s at its sprint, away from the blast
 ```
+
+**Mutts and the anomalies** (`wary.rs`). Before `decide`, a Mutt reads
+`MuttSenses::sense`: `whining` (inside any whine radius) and one `Fence` per
+anomaly within 16 m. `startle` may switch it to `Flee` first, and only when
+it is not already fleeing, so several discharges give one yelp. After
+`decide`, `walk_warily` caps travel at the walk while whining (not in
+`Attack` or `Flee`), and `step` gets the fences unless `lured()` (`Chase` or
+`Attack`): a candidate step is rejected when `deeper` (it lands farther inside
+a keep-out than the Mutt stands now). The fences approximate each footprint
+by its axis offset, so no field query runs per candidate. **Why a separate
+`Flee`:** the plan asked for a Mutt-only state; the fleshdeer's evasion is a
+different path, and `Flee` takes priority over everything in `decide`.
+
+**Mutants as victims** (`victims.rs`). The zone's `bodies()` in
+`anomalies.rs` stays stalker and companions only (other streams edit it);
+`take_mutants` judges mutants itself through `Senses::takes`, which runs the
+same `effect` on a living, upright body. The zone side, `feed_on_wildlife`
+(`zone/senses.rs`, Update after `trigger_anomalies`), applies the meal one
+frame later: grinder `calm_until`, sleeper `wake`, and `AnomalyDischarged`.
 
 | Temperament | Behaviour | Numbers |
 |---|---|---|
@@ -2280,7 +2392,7 @@ flowchart LR
 ```mermaid
 flowchart TD
     subgraph STARTUP["Startup"]
-        LS["load_sounds: 150 s ambience, steps per footing and gait, jump, doors, engine"]
+        LS["load_sounds: ambience stems (150 s base, 150 s birds, 12 s insects), steps per footing and gait, jump, doors, engine"]
         LC["load_creature_sounds: 26 clips"]
         LG["load_gun_sounds: gatling, naval"]
         LR["load_rotor_sound, load_blast_sound"]
@@ -2289,10 +2401,12 @@ flowchart TD
         TM["toggle_mute, no state gate"] --> GROUP["InGame only, unordered among themselves"]
         GROUP --> PA["play_actions: steps and landings by footing_under, jump, doors"]
         GROUP --> SE["sync_engine"]
+        GROUP --> SS["sync_ambience_stems: birds and insects hushed by zone::senses::quiet at the ear"]
         GROUP --> PC["play_creature_sounds"]
         GROUP --> PG["play_gun_sounds"]
         GROUP --> SR["sync_rotor_sounds"]
         GROUP --> PB["play_blast_sounds"]
+        GROUP --> AV["sync_anomaly_voices, play_discharges, play_whirls, play_tells"]
     end
     LR --> SR
     LR --> PB
@@ -2306,7 +2420,7 @@ flowchart TD
 
 | Path | How |
 |---|---|
-| Ambience | 150 s at 22,050 Hz: wind, drone, birds, moans and pings from a seeded `XorShift64`, 0.5 s edge fades, RMS 0.19, `tanh` soft clip (`ambience.rs:45-70`); looped from `OnEnter(InGame)` |
+| Ambience | Three stems (`synth_ambience_stems`): base (wind, drone, moans, pings) and birds, 150 s each at 22,050 Hz from one seeded `XorShift64` in the old layer order (so each layer is unchanged), 0.5 s edge fades, normalized together to RMS 0.19, `tanh` soft clip; insects, a 12 s loop of whole buzz cycles at RMS 0.045. Each looped from `OnEnter(InGame)` as a `Layer`; `sync_ambience_stems` (`stems.rs`) eases the birds and insects (1 s time constant) to `zone::senses::quiet` at the listener's ear, the insects times `WorldClock::daylight`; it runs while paused, as the old loop played on |
 | Hangar hum, ready chime | 8 s loop on `OnEnter(Loading)`, two notes on `OnEnter(SplashPhase::Ready)`; both `DespawnOnExit(Loading)` |
 | Footsteps | `StepClock::advance` (`audio/mod.rs:179`) counts planar travel: a step every 0.64 m walking, 1.20 running, 0.39 crawling; pitch cycles 0.93/1.06/0.98/1.11; over 1.5 m in one frame counts as a teleport and resets. Each step plays the clip for `footing_under` (`world/footing.rs`): the solid's `Underfoot` tag when the feet are 8 cm or more above the ground, else `Terrain::footing_at`; a landing plays the running clip at 0.86 speed |
 | Engine | `sync_engine` (`:269`): speed `0.82 + 0.95 load`, volume `0.30 + 0.45 load`; paused with the game |
@@ -2314,6 +2428,7 @@ flowchart TD
 | Guns | `GunSound` at each burst; heard to 650 m, spatial scale 0.02 (`audio/guns.rs:16-20, 74-110`) |
 | Rotors | `sync_rotor_sounds` (`audio/rotors.rs`): one looping spatial voice per `Helicopter` whose `rotor()` is above 0, moved onto it each frame; speed `0.35 + 0.65 r`, volume `r^0.7`; despawned when the rotor rests; paused with the game. The 2 s loop holds whole blade passes (11/s) and pre-warms its filters, so it repeats without a click |
 | Blasts | `play_blast_sounds` (`audio/blasts.rs`) on each `Blast`: a 2.6 s boom, full within 120 m, fading out by 900 m |
+| Anomalies | `audio/anomalies.rs`: `load_anomaly_sounds` builds 9 seamless loops (`seamless` pre-runs each closure's filters over the loop, and every tone runs whole cycles) and 5 one-shots once. `sync_anomaly_voices` asks `zone::senses::Senses::around(ear, CULL 60)` and keeps one `AnomalyVoice { source, hum }` per audible pair (`loudness(hum, stir, across)`), moving, gaining and pitching it each frame and despawning it when silent or not Running. `play_discharges` (bolt crack once per index per frame; bald slam via `NutSounds.slam` unless a `NutLanded { on: Bald }` within 9 m the same frame, since `fly_nuts` writes both together), `play_whirls` (ghost `stir == Active && was != Active`: gust plus a sparrow `Wings` cue), `play_tells` (`Bubble::bursts(before, now)`, `Added<Torn>`, `DryGrass` stride on a heat patch). **Why voices despawn rather than pause:** it makes pause and cull the same path, testable without an audio device |
 
 **Why `Last`.** Bevy turns an `AudioPlayer` into a sink in `PostUpdate`.
 Running after that lets `toggle_mute` reach this frame's new sinks, and lets the
@@ -2404,8 +2519,10 @@ the stalker (`locator.rs:1-4, 32-34`). It pulses once the stalker stands still.
 `ZonePlugin` (`zone/mod.rs`) spawns, on entry under a `ZoneRoot`, the
 placeholder collectible spheres, every anomaly in `anomalies::placements` (a
 fixed table: nine on open ground, the Garage's three, the bald past the
-27th marker, then Chapter 4's 27 `ROWS` and the crater seal's bald, section
-10.3a), the derelict excavator (`chapter_four::spawn_excavator`) and the marked
+27th marker, then Chapter 4's 27 `ROWS` and the crater seal's bald (section
+10.3a), then the scatter's 46 rows, indices 41-86, chosen offline by the
+`bake_scatter` test from rules of where each kind forms: `scatter.rs`, and
+**Anomalies** in `doc/world-reference.md`), the derelict excavator (`chapter_four::spawn_excavator`) and the marked
 road's 27 poles (`markers.rs`). It then runs one
 chain in `Running`:
 
@@ -2454,6 +2571,9 @@ until `Drift::past(25 m)`. Kirill and Tender (`crew.rs`) are townsfolk rigs
 with their own idle/walk graph; `walk_crew` walks Kirill on foot in the
 Garage stages, and in `PostUpdate` `seat_crew` puts them on the deck and
 `carry_full_empty` places the empty (floor, between the two, deck, gone).
+Both are `Mortal` with a `Stride` and a `DeathRig`, and both systems skip a
+body with `Dying`; `trigger_anomalies` exempts Kirill alone from the Garage's
+cobweb (`authored_touch`, `GARAGE_COBWEB` row 10), whose touch is the story's.
 A `Respawn` restarts the chapter unless it is done; the save keeps only
 `chapter1 done`.
 
@@ -2700,7 +2820,10 @@ rider at the seat height, behind the hull's protection: a closed hull is a
 Faraday cage, the galosh's open deck is not). `anomalies::bodies` judges a
 stalker who rides any vehicle with the occupant rule (`Body::ride`), so a
 wrecked hull never kills by itself and the shimmer's kill on a moving galosh
-crew is the plain on-foot rule at deck height. `judge_hulls` runs before
+crew is the plain on-foot rule at deck height. The on-foot rule's `Maim`
+(the jelly's soft leg) and `Shove` (the ghost rolling someone lying flat)
+become `None` for a rider: a whirl meeting a crewed galosh is the hull's
+`Flip`, which sets its crew down with the wreck. `judge_hulls` runs before
 `trigger_anomalies` in the zone chain, remembers which anomalies act on which
 vehicle (a `Local` map, so one trigger is judged once), skips the frame of a
 load or respawn, and writes `HullStruck`; it discharges the anomaly itself
@@ -2774,8 +2897,16 @@ on the crater floor (`a_save_during_the_last_words_wakes_red_at_the_hangar`).
 within `SACRIFICE_REACH` 25 m of `ramp_grinder()`) inserts `Spared`, bolts
 Arthur at the grinder and plays the reel: the 25 m ring lies across the only way
 down, so the scene always comes before Red can reach the grinder. The kill is
-the story's, so there is no `Died`: Arthur is `Spared` until the scene ends, and
-`close_walk_scene` (`OnExit(CutScene::Playing)`, so a skip runs it too) despawns
+the story's, so there is no `Died`: Arthur is `Spared` until the scene ends.
+Inside the grinder's ring `reach_grinder` writes the scripted cue
+`Sacrifice { victim, index, motion }` and `take_sacrifice` starts his
+`DeathMotion::Grinder` on the `DeathClock` (`begin_dying`, holding his
+`DeathOutcome` as `Unreported` for `report_deaths` at the 2.4 s beat), writes
+the grinder's `AnomalyDischarged` and rests it. On `OnExit(CutScene::Playing)`,
+so a skip runs it too, `end_sacrifice` runs before the close: an outcome still
+held is written; if he never reached the ring, the discharge and an outcome at
+the grinder's centre are; with a `Respawn` in flight (the scene cut by a death
+or a load, which undoes the walk) nothing is. `close_walk_scene` then despawns
 him and sets the grinder's `calm_until` to `now + GRINDER_REST` (600 s). A
 `WalkScene(Leg)` resource, set when a walk scene starts, tells that close from
 Chapter 1's scenes; a death or load that cuts a playing sacrifice also runs it,
@@ -2816,7 +2947,9 @@ production (test-only `add_message` calls left out):
 
 | Message | Declared | Registered by | Writers | Readers |
 |---|---|---|---|---|
-| `Died { who, cause, at }` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies` (`Cause::Anomaly { kind, index }`), `stop_hearts` (`Cause::HeartFailure { index }`; `zone/anomalies.rs`; the body's own `Who`), `fire_turrets` (`turrets/fire.rs`; the target's `who`, `Cause::Gun`), `move_mutants` (`wildlife/mutants.rs`; `Who::Stalker`, `Cause::Mutant`) | `die` (`ui/death.rs`): stores `Fallen`, sets `InGamePhase::Dead` |
+| `Died { who, cause, at }` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies` (`Cause::Anomaly { kind, index }`), `stop_hearts` (`Cause::HeartFailure { index }`; `zone/anomalies.rs`; the body's own `Who`), `fire_turrets` (`turrets/fire.rs`; the target's `who`, `Cause::Gun`), `move_mutants` (`wildlife/mutants.rs`; `Who::Stalker`, `Cause::Mutant`) | `die` (`ui/death.rs`): stores `Fallen { who, cause }`, sets `InGamePhase::Dead`; `start_dying` (`player/death.rs`): `Dying` on the body |
+| `DeathOutcome { who, cause, at, anomaly_index, position, yaw, pose }` | `player/death.rs` | `PlayerPlugin` | `report_deaths` at the motion's beat; `end_sacrifice` (`story/expedition/sacrifice.rs`) for Arthur's, as the rim scene ends | none yet (the remains, plan 03 Task 2) |
+| `Sacrifice { victim, index, motion }` | `story/expedition/sacrifice.rs` | `ExpeditionPlugin` | `reach_grinder`, Arthur spared inside the ramp grinder's ring on the Rim | `take_sacrifice`: `begin_dying`, `AnomalyDischarged`, the grinder's rest |
 | `AnomalyDischarged { index, kind, at }` | `zone/anomalies.rs` | `ZonePlugin` | `trigger_anomalies` (a body or galosh taken), `fly_nuts` (a bald's slam), `cycle_anomalies` (each pole as a bolt strikes) | none yet (wildlife and sound, plans 04-05) |
 | `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends off the walk (or on it with no save); `apply_load` (`save/mod.rs`), a save loaded in place; `close_walk_scene` (`story/expedition/mod.rs`), after the last words | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` and `send_shimmers` (`zone/`), `cut_on_respawn` (`story/cutscene.rs`) |
 | `SaveRestored` | `save/mod.rs` | `SavePlugin` | `restore_progress` | `run_rescue` (`world/rescue.rs`), `berth_on_restore` (`story/mod.rs`), `end_on_restore` and `keep_arthur` (`story/expedition/`) |

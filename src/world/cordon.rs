@@ -84,7 +84,7 @@ pub(super) const BREACH: Vec2 = Vec2::new(PERIMETER_X, -305.0);
 pub(crate) const CRAWL_HOLE: Vec2 = Vec2::new(PERIMETER_X, -316.0);
 const HOLE_DEPTH: f32 = 1.0;
 const HOLE_FLOOR: Vec2 = Vec2::new(2.0, 1.5);
-const HOLE_RIM: Vec2 = Vec2::new(4.5, 4.0);
+pub(super) const HOLE_RIM: Vec2 = Vec2::new(4.5, 4.0);
 /// Where the hole is this deep, a crawling stalker fits under the wall.
 const HOLE_CRAWL_DEPTH: f32 = 0.6;
 /// The stalker notices the hole, and the pointer names it, only this close.
@@ -211,7 +211,7 @@ const YARD_RUNS: [(Vec2, Vec2); 5] = [
     (NORTHWEST, SOUTHWEST),
 ];
 
-pub(super) fn inside_yard(at: Vec2) -> bool {
+pub(crate) fn inside_yard(at: Vec2) -> bool {
     at.cmpge(YARD_MIN).all() && at.cmple(YARD_MAX).all()
 }
 

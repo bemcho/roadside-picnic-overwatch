@@ -18,8 +18,9 @@ state machine, shared asset preloading, and seven project plugins:
 - `WorldPlugin`: terrain, water, roads, scenery, base, sites, wildlife, and lighting.
 - `PlayerPlugin`: stalker, animation, camera, input, collision, and armored vehicle.
 - `ZonePlugin`: the novel's anomalies (`AnomalyKind`, one pure `effect` rule,
-  one footprint rule and the `AnomalyField` lookup in `field.rs`, code-built
-  tells, `AnomalyDischarged`), thrown nuts (G), the marked road's 27 poles, the Garage's
+  one footprint rule and the `AnomalyField` lookup in `field.rs`, what each
+  anomaly is doing for the senses (`Stir`) and where it hushes birds and
+  insects or warns a Mutt in `senses.rs`, code-built tells, `AnomalyDischarged`), thrown nuts (G), the marked road's 27 poles, the Garage's
   spots, Chapter 4's hazards (`chapter_four.rs`, `crater_seal.rs`) and the
   placeholder collectibles.
 - `StoryPlugin` (`src/story/`): Chapter 1, the run for the full empty: a
@@ -45,14 +46,16 @@ and `ColliderDumpPlugin` (`src/collider_dump.rs`), which does nothing unless
 `--dump-colliders <FILE>` asks it to sweep the map and write every collider.
 
 World dumps for the offline Julia tools are ignored tests, not game code
-(`src/dump.rs`, `world/dump.rs`, `player/vehicle/dump.rs`): each sits beside
-the data it reads and calls the functions the game itself runs (`Terrain`,
-`turrets::posts`, the fleet's lanes, the carrier's paths), so a dump cannot
+(`src/dump.rs`, `world/dump.rs`, `player/vehicle/dump.rs`, `zone/dump.rs`,
+`story/dump.rs`): each sits beside the data it reads and calls the functions
+the game itself runs (`Terrain`, `turrets::posts`, the fleet's lanes, the
+carrier's paths, `anomalies::placements`, the chapters' roads), so a dump cannot
 disagree with what is on screen. Run them with
 `cargo test --release dump_ -- --ignored`. Offline bakes follow the same
-rule: the anomaly scatter's candidate lattice (`zone/bake.rs`, ignored test
-`bake_scatter`) reads the ground through `world::dump::Ground`, the very
-cell `dump_masks` writes, and alignments shared between a bake and a lab live
+rule: the anomaly scatter (`zone/bake.rs`, ignored test `bake_scatter`)
+reads the ground through `world::dump::Ground`, the very cell `dump_masks`
+writes, and writes its chosen rows as Rust (`zone/scatter/rows.rs`, included
+by `zone/scatter.rs`) for the game to read; it only appends to them. Alignments shared between a bake and a lab live
 once in the world (`world/pylons.rs`, dumped as `alignments.json`). The colliders are the exception:
 rocks, trees, site and building solids and the wall's posts stream in by tile
 near a `StreamAnchor`, so no function or frame holds them all, and
@@ -159,7 +162,7 @@ flowchart LR
 | States | `src/states.rs` | `AppState::Loading/InGame`, `InGamePhase::Running/Paused/Dead`, `CutScene::Off/Playing`, `Expedition::Off/UnderWay` |
 | Asset paths | `src/assets/` | Canonical paths, preload handles, shared GLB loader helpers |
 | Zone models | `src/assets/zone.rs` | The catalogue the remains, wrecks and ambient dressing spawn from: `ZoneProp::model()` (reused model, own `models/zone/` file, or a stand-in while one is awaited), `ZoneDecal` atlas cells, `zone::preload` |
-| Render tuning | `src/render/mod.rs`, `rigs.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility) |
+| Render tuning | `src/render/mod.rs`, `rigs.rs`, `gpu_time.rs`, `governor.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility); `RenderDiagnosticsPlugin`'s timestamps summed into `GpuFrameTime` (`read_gpu_frame_time`), and `GpuGovernorPlugin` stepping the sun's shadow level (`GpuQuality`, `LADDER`) with GPU time against the frame budget (`govern_gpu_quality -> size_shadow_maps`, Update; `fit_view_to_zoom` refits the cascades), pinned by `--gpu-tier`, budget set by `--target-fps` |
 | RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,upload,residency,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScans` budget, admission, prefill and eviction, paced upload (`UploadQueue`), render-world residency, live `VK_EXT_memory_budget` reading, `GpuTier` (modest, strong or exceptional from the card's size, or forced by `--gpu-tier`), the `ScanTraffic` message and the `--trace-frames` CSV (`FrameTracePlugin`) |
 | Player | `src/player/` | Stalker, camera, input, gravity, crawling, vehicle interaction, night lamps (`lamps.rs`: head lamp, galosh bow lamp) |
 | Vehicle | `src/player/vehicle.rs`, `vehicle/contact.rs` | Throttle/steer, traction, four-tire terrain fit, wheels, spotlight |
@@ -190,7 +193,7 @@ flowchart LR
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast` |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD, FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
-| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals, `Drift`; sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, placeholder collectibles, run counters |
+| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals, `Drift`; sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, placeholder collectibles, run counters |
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut-scene player (`cutscene.rs`: `Reel`, `Shot`, `Mark`, letterbox) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur, his orders (X, Z) and the trail line (`arthur.rs`, `arthur/look.rs`), the recorded `Trail` (`trail.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
@@ -272,8 +275,11 @@ world stays alive. Dying works the same way: `Died` switches to
 to gray under a dark veil and the death words for 4.5 s, then writes `Respawn`
 and returns to `Running`. `Died { who, cause, at }` carries who died
 (`Who::{Stalker, Arthur, Kirill, Tender}`), what killed them (`Cause`) and
-where: every body the anomalies and the guns may kill is a `Mortal(Who)`
-(Kirill and Tender are not yet).
+where: every body the anomalies and the guns may kill is a `Mortal(Who)`,
+Chapter 1's crew included. A required character's death takes the same path
+(the splash names them; the respawn restarts their chapter or loads the walk's
+save); Arthur's sacrifice alone is scripted (`story/expedition/sacrifice.rs`:
+a `Sacrifice` cue, his death motion, one `DeathOutcome`, no `Died`).
 
 Chapter 4's walk is a third overlay of `InGame`, the `Expedition` sub-state
 (`Off`/`UnderWay`). It is a state, not a `bool` on the story's resource,
@@ -333,9 +339,10 @@ Update, only while InGamePhase::Running
   Chapter 4 (ExpeditionPlugin, one chain): end_on_restore -> advance_walk ->
   enter_leg (the clock, Expedition; LegBegan) -> keep_arthur -> order_arthur (X, Z)
   -> record_trail -> startle_arthur -> move_arthur -> cue_leg_scene ->
-  cue_sacrifice; animate_arthur and draw_trail run in any InGame phase;
+  cue_sacrifice -> reach_grinder -> take_sacrifice (the Sacrifice cue);
+  animate_arthur and draw_trail run in any InGame phase;
   PostUpdate pose_arthur before Propagate; OnExit(CutScene::Playing)
-  close_walk_scene
+  end_sacrifice -> close_walk_scene
   Cut scene (CutScene::Playing): PreUpdate swallows input; roll_cutscene
     (camera, ViewFocus, colour drain, Indoors for set shots) -> show_letterbox;
     the follow camera systems stand aside; the Borscht evening: dress_set ->
@@ -792,6 +799,11 @@ A dying body's motion (`Dying`, `player/animation/dying.rs`) is a pure curve per
 mortal model carries a `DeathRig(Rig)` whose table names its bones by role, and
 `every_role_resolves_on_each_rig` reads them from the GLBs. A system writing a
 character model's root transform in `PostUpdate` must run before `DeathPoseSystems`.
+`player/death.rs` starts the motion on the body a `Died` names (`start_dying`,
+`motion(cause)`), freezes its clips, times it on the `DeathClock` (which stops
+under the pause menu, unlike game time) and writes one `DeathOutcome` at the
+motion's beat; a respawn clears it. A system that moves a mortal NPC must skip
+a body with `Dying` (filter `Without<Dying>`), or it walks on mid-death.
 
 ### Armored vehicle code path
 
@@ -947,6 +959,16 @@ radius, and altitude; landing ravens keep the original dry perch circuit.
 The cross-module test in `wildlife.rs` verifies that every site has a nearby
 route rather than relying on accidental grid overlap.
 
+Flying birds read the anomalies through `zone::senses::Senses` (which wraps
+`AnomalyField`): `steer_clear` pushes a bird's next point out of any column
+it would cross, and a hushed perch or bird keeps aloft and silent. Mutts read
+them through `wary::MuttSenses` (senses plus `AnomalyDischarged`): whine,
+keep-out fences fed to `step`, and the `Activity::Flee` bolt. `take_mutants`
+(`victims.rs`) judges mutants with the zone's own `effect`, lays a carcass
+(`Downed::carcass`) under a `Swarm` of flies, and writes `WildlifeTaken`;
+the zone's `feed_on_wildlife` reads it back, so the anomaly feeds and goes
+off without wildlife touching anomaly state.
+
 Creature motion also writes `CreatureSound` messages. The audio plugin limits
 voices, spatializes world positions, and emits footfall, call, growl, takeoff,
 strike, alarm, and impact cues without tying the AI directly to an audio sink.
@@ -1018,6 +1040,15 @@ Important paths:
 - teleport distances reset the step clock,
 - door sounds follow actual `Driving` transitions,
 - engine sound follows occupied vehicle load,
+- the ambience is three loops (`stems.rs`: base, birds, insects), each a
+  `Layer` whose gain `sync_ambience_stems` sets from `zone::senses::quiet` at
+  the listener's ear and the daylight; no system mixes them by hand,
+- the anomalies' loops (`anomalies.rs`) are one `AnomalyVoice` per
+  (anomaly or swarm, `Hum`) in hearing, spawned and despawned by
+  `sync_anomaly_voices` as in `rotors.rs`; their one-shots (`AnomalyCue`)
+  come from `AnomalyDischarged`, `Stir` changes and the tells' `Bubble` and
+  `Torn`, and a bald discharge reuses the nut slam's clip unless a nut
+  slammed there that frame,
 - `N` mutes live `AudioSink`/`SpatialAudioSink` values and pending playback
   settings,
 - one-shot sounds are despawned through `DespawnOnExit(AppState::InGame)`.
@@ -1235,6 +1266,12 @@ Important paths:
     effect between tiers. Read the tier through `Option<Res<GpuTier>>` and fall
     back to `TierLevel::default()`; build anything sized by it (the pool's
     grid, the probe's faces) at entering the Zone, after `settle_gpu_tier`.
+    What may change mid-run goes through the GPU governor instead
+    (`render/governor.rs`): a knob there must change without compiling a
+    pipeline or reallocating more than one texture (the shadow cascades and
+    map size do; filtering, MSAA or HDR would recompile every material), and
+    is judged by GPU time against the frame budget, never by utilization,
+    which vsync caps.
 
 ## Where new things go
 
@@ -1406,13 +1443,19 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
   with `Cause::Anomaly { kind, index }`, or when a cobweb's `HeartFailure` runs
   out with `Cause::HeartFailure { index }`), mutant attacks (`Cause::Mutant`)
   and the Perimeter guns (`Cause::Gun`), with where the body was; read by the
-  death splash (`ui/death.rs`), which stops the Zone (`InGamePhase::Dead`) and
-  names who died. The cobweb's index is for the game's books only: the splash
+  death splash (`ui/death.rs`), which stops the Zone (`InGamePhase::Dead`),
+  waits out the death motion's beat and names who died or what took the
+  stalker; and by `start_dying` (`player/death.rs`), which starts the motion. The cobweb's index is for the game's books only: the splash
   never shows it. The victim is the `Mortal` body's `Who`: a new body the Zone
   may kill gets `Mortal(Who)` and a `Stride` (its gait, for the rules that spare
   a body lying low or standing still), a `Who` variant and a title in
   `ui/text.rs`; the anomalies (`Companions`) and the guns
   (`scan::companion_target`) then judge it with no change.
+- `DeathOutcome { who, cause, at, anomaly_index, position, yaw, pose }`
+  (`player/death.rs`): a death once its motion has played to its beat, written
+  once per death (by `report_deaths`; a death a respawn cuts short before its
+  beat is undone and sends none), scripted ones included; the remains are made from it. `position` is where the hips
+  rest, `pose` the `DeathMotion`.
 - `AnomalyDischarged { index, kind, at }` (`zone/anomalies.rs`): an anomaly
   went off on something — a body or the galosh it took (`trigger_anomalies`),
   a nut a bald slammed (`fly_nuts`), a bolt striking (`cycle_anomalies`, one per
@@ -1661,9 +1704,9 @@ permanent and save-keyed; a leg is a stage of `Walk`.
 
 | What | Where | Why |
 |---|---|---|
-| A hazard | a `Row` (`Row::new(kind, x, z)`, then `.sleeper()`, `.linked(i)`, `.reaching(r)` or `.sends(trigger, through)`; the builders are private to `chapter_four.rs`, so make one `pub(super)` for a table elsewhere) in a table appended to `placements()` after `crater_seal::SEAL`; never into `ROWS` or before it | an anomaly's index is the save's `found` key, so every row keeps its place (`old_indices_keep_their_rows`); a row added to `ROWS` would shift the seal's |
+| A hazard | a `Row` (`Row::new(kind, x, z)`, then `.sleeper()`, `.linked(i)`, `.reaching(r)` or `.sends(trigger, through)`; the builders are private to `chapter_four.rs`, so make one `pub(super)` for a table elsewhere) in a table appended to `placements()` after the scatter's batch (`scatter::SCATTER`, which follows `crater_seal::SEAL`); never into `ROWS` or before it | an anomaly's index is the save's `found` key, so every row keeps its place (`old_indices_keep_their_rows`, `the_hand_placed_rows_never_move`); a row added to `ROWS` would shift the seal's and the scatter's |
 | The two rules | the tests in `chapter_four.rs`: a close pair hides a third or is linked, `OPENINGS` (85% trapped), every hazard within 40 m of the route | a new hazard is held to the layout rules by tests, not by eye |
-| Still passable | `the_walk_is_passable` (`player/orders.rs`) puts a ring past each row's reach and routes the track | a hazard must leave the walk open on foot |
+| Still passable | `the_walk_is_passable` and `the_marked_road_is_passable` (`player/orders.rs`) put a ring past every anomaly's reach and route the track and the marked road | a hazard must leave the walk open on foot |
 | A leg | a variant of `Leg` (`legs.rs`: `GATES` for a route-metre gate, or a rule in `next_leg`; `hour`), its line in `CHAPTER_FOUR_OBJECTIVES` and `CHAPTER_FOUR_LINES` (indexed by `Leg as usize`), a scene in `shots::scene` | `enter_leg` acts once per leg on `LegBegan`; the HUD and the scenes read the same index |
 | A thing Arthur must not follow Red into | a sleeper (it wakes 2 s after the first body is out of it) or a sent shimmer | the trail makes him step where Red stepped; only a delay or a drift can differ |
 

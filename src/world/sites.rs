@@ -944,6 +944,24 @@ pub(super) fn zone_sites() -> impl Iterator<Item = (Kind, Vec2, f32)> {
         .map(|site| (site.kind, site.center, site.footprint()))
 }
 
+/// Every site for the offline tools (`world::dump`): its kind, whether it is
+/// a named landmark, whether it is in the Zone, its middle, footprint radius
+/// (what `clear_footprint` keeps clear), entrance and road junction.
+#[cfg(test)]
+pub(super) fn dumped_sites() -> impl Iterator<Item = (Kind, bool, bool, Vec2, f32, Vec2, Vec2)> {
+    LANDMARKS.into_iter().map(|site| {
+        (
+            site.kind,
+            site.kind.is_landmark(),
+            site.in_zone(),
+            site.center,
+            site.footprint(),
+            site.entrance(),
+            site.junction,
+        )
+    })
+}
+
 /// Where metal stands in the Zone, with its footprint radius: the
 /// substations, the rolling stock and the derailed train.
 #[cfg(test)]
@@ -1098,6 +1116,9 @@ pub(super) fn stream_full_sites(
             scans.want(path, distance.min(0.0));
         } else if distance < UPLOAD_LEAD {
             scans.want(path, distance);
+        } else {
+            // Further out, the nearest sites take the spare room first.
+            scans.near(path, distance);
         }
         match full {
             None if nearest < reach => {

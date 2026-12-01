@@ -13,9 +13,12 @@ use crate::world::{
 use super::downed::Downed;
 use super::movement::{Wildlife, smooth};
 use super::sound::MotionSound;
+use super::wary::{BOLT, FRIGHT, Fence, MuttSenses, Wariness, deeper, whine_gap};
 use super::{BASE, CreatureSound, Cue, HALF_SIZE, Kind, Route, SiteFauna, Terrain, site_fauna};
 
 pub(super) const VIEW_DISTANCE: f32 = 125.0;
+/// Mutants farther than this from the stalker stand still, and safe.
+pub(super) const ROAM: f32 = VIEW_DISTANCE + 57.0;
 const SANCTUARY: f32 = 40.0;
 const LEASH: f32 = 37.0;
 const WINDUP: f32 = 0.52;
@@ -49,6 +52,11 @@ enum Activity {
         aim: Vec2,
     },
     Recover(f32),
+    /// A Mutt bolting, `left` seconds more, from an anomaly gone off `from`.
+    Flee {
+        left: f32,
+        from: Vec2,
+    },
 }
 
 #[derive(Component)]
@@ -59,6 +67,9 @@ pub(in crate::world) struct Mutant {
     temperament: Temperament,
     walk: f32,
     body: Body,
+    /// Seconds to a Mutt's next whine by an anomaly, and how many it gave.
+    whine: f32,
+    whines: u32,
 }
 
 impl Mutant {
@@ -96,6 +107,8 @@ impl Mutant {
                 radius,
                 height: 1.0,
             },
+            whine: 0.0,
+            whines: 0,
         }
     }
 
@@ -104,7 +117,77 @@ impl Mutant {
         Self::new(kind, self.home)
     }
 
+    /// A Mutt bolts from the first of `blasts` within `FRIGHT` meters, unless
+    /// it is already bolting; true when it starts to.
+    fn startle(&mut self, from: Vec2, blasts: &[Vec2]) -> bool {
+        if matches!(self.activity, Activity::Flee { .. }) {
+            return false;
+        }
+        let Some(&blast) = blasts
+            .iter()
+            .find(|blast| blast.distance_squared(from) < FRIGHT * FRIGHT)
+        else {
+            return false;
+        };
+        self.activity = Activity::Flee {
+            left: BOLT,
+            from: blast,
+        };
+        true
+    }
+
+    /// Whether a chase draws it on whatever lies ahead.
+    fn lured(&self) -> bool {
+        matches!(self.activity, Activity::Chase(_) | Activity::Attack { .. })
+    }
+
+    /// By an anomaly it walks, except to strike or bolt.
+    fn walk_warily(&self, intent: &mut Intent, dt: f32) {
+        if !matches!(
+            self.activity,
+            Activity::Attack { .. } | Activity::Flee { .. }
+        ) {
+            intent.travel = intent.travel.clamp_length_max(self.walk * dt);
+        }
+    }
+
+    /// Whether a Mutt whines this frame: at once on sensing an anomaly, then
+    /// every 2 to 4 s while it does.
+    fn whine(&mut self, whining: bool, dt: f32) -> bool {
+        if !whining {
+            self.whine = 0.0;
+            return false;
+        }
+        self.whine -= dt;
+        if self.whine > 0.0 {
+            return false;
+        }
+        self.whine = whine_gap(self.home.center, self.whines);
+        self.whines += 1;
+        true
+    }
+
+    fn flee(&mut self, from: Vec2, forward: Vec2, blast: Vec2, left: f32, dt: f32) -> Intent {
+        self.activity = if left > dt {
+            Activity::Flee {
+                left: left - dt,
+                from: blast,
+            }
+        } else {
+            Activity::Recover(6.0)
+        };
+        let sprint = match self.temperament {
+            Temperament::Aggressive { sprint, .. } => sprint,
+            _ => self.walk * 2.0,
+        };
+        let away = (from - blast).try_normalize().unwrap_or(-forward);
+        Intent::toward(away * sprint, sprint * dt)
+    }
+
     fn decide(&mut self, from: Vec2, forward: Vec2, target: Option<Vec2>, dt: f32) -> Intent {
+        if let Activity::Flee { left, from: blast } = self.activity {
+            return self.flee(from, forward, blast, left, dt);
+        }
         let home_distance = from.distance(self.home.center);
         let toward = target.map(|at| at - from);
         let distance = toward.map_or(f32::INFINITY, |delta| delta.length());
@@ -250,7 +333,7 @@ fn outside_base(at: Vec2) -> bool {
     at.distance_squared(Vec2::from(BASE)) > SANCTUARY * SANCTUARY
 }
 
-fn traversable(terrain: &Terrain, at: Vec2) -> bool {
+pub(super) fn traversable(terrain: &Terrain, at: Vec2) -> bool {
     outside_base(at)
         && !near_wall_or_checkpoint(at, 1.0)
         && at.abs().max_element() < HALF_SIZE - 4.0
@@ -264,7 +347,7 @@ fn step(
     home: Vec2,
     intent: &Intent,
     body: Body,
-    obstacles: &[(&Collider, &GlobalTransform)],
+    (obstacles, fences): (&[(&Collider, &GlobalTransform)], &[Fence]),
 ) -> Vec2 {
     let turns: &[f32] = if intent.lunge != 0.0 || intent.travel == Vec2::ZERO {
         &[0.0]
@@ -290,7 +373,10 @@ fn step(
     for &turn in turns {
         let delta = Vec2::from_angle(turn).rotate(intent.travel);
         let point = from + delta;
-        if point.distance_squared(home) > (LEASH + 2.0).powi(2) || !traversable(terrain, point) {
+        if point.distance_squared(home) > (LEASH + 2.0).powi(2)
+            || !traversable(terrain, point)
+            || deeper(fences, delta)
+        {
             continue;
         }
         if obstacles.is_empty() {
@@ -363,7 +449,9 @@ pub(in crate::world) fn move_mutants(
     mut mutants: Mutants,
     colliders: Query<(&Collider, &GlobalTransform)>,
     (mut deaths, mut sounds): (MessageWriter<Died>, MessageWriter<CreatureSound>),
+    mut wary: MuttSenses,
 ) {
+    let blasts = wary.blasts();
     let dt = time.delta_secs().min(0.050);
     let Ok((player, driving)) = player.single() else {
         return;
@@ -376,7 +464,7 @@ pub(in crate::world) fn move_mutants(
     let mut caught = false;
     for (mut mutant, mut animation, mut pose) in &mut mutants {
         let from = pose.translation.xz();
-        if from.distance_squared(player.translation.xz()) > (VIEW_DISTANCE + 57.0).powi(2) {
+        if from.distance_squared(player.translation.xz()) > ROAM * ROAM {
             continue;
         }
         // Aggressive mutants leave the stalker be in the yard and in Harmont.
@@ -385,8 +473,23 @@ pub(in crate::world) fn move_mutants(
                 || !matches!(mutant.temperament, Temperament::Aggressive { .. })
         });
         let before = MotionSound::before(pose.translation, &animation);
+        let mutt = animation.kind == Kind::Mutt;
+        let sensed = if mutt {
+            wary.sense(pose.translation)
+        } else {
+            Wariness::default()
+        };
+        let bolted = mutt && mutant.startle(from, &blasts);
         let prior = mutant.activity;
-        let intent = mutant.decide(from, (pose.rotation * Vec3::Z).xz(), target, dt);
+        let mut intent = mutant.decide(from, (pose.rotation * Vec3::Z).xz(), target, dt);
+        if sensed.whining {
+            mutant.walk_warily(&mut intent, dt);
+        }
+        let fences = if mutant.lured() {
+            &[][..]
+        } else {
+            &sensed.fences[..]
+        };
         let obstacles: Vec<_> = colliders
             .iter()
             .filter(|(_, pose)| pose.translation().xz().distance_squared(from) < 18.0_f32.powi(2))
@@ -397,7 +500,7 @@ pub(in crate::world) fn move_mutants(
             mutant.home.center,
             &intent,
             mutant.body,
-            &obstacles,
+            (&obstacles, fences),
         );
         let facing = if intent.lunge == 0.0 && !intent.inspect && (at - from).length() > dt * 0.4 {
             at - from
@@ -408,6 +511,12 @@ pub(in crate::world) fn move_mutants(
         animation.lunge = intent.lunge;
         animation.apply_travel(&mut pose, &terrain, at, facing, dt);
         let voice = pose.translation + Vec3::Y * animation.kind.model().1 * 0.36;
+        if bolted {
+            sounds.write(CreatureSound::new(animation.kind, Cue::Yelp, voice));
+        }
+        if mutant.whine(sensed.whining, dt) {
+            sounds.write(CreatureSound::new(animation.kind, Cue::Whine, voice));
+        }
         match (prior, mutant.activity) {
             (Activity::Patrol, Activity::Chase(_)) => {
                 sounds.write(CreatureSound::new(animation.kind, Cue::Growl, voice));
@@ -422,10 +531,11 @@ pub(in crate::world) fn move_mutants(
             }
             _ => {}
         }
+        // An uneasy Mutt whines instead of calling.
         before.emit(
             pose.translation,
             &animation,
-            !matches!(mutant.activity, Activity::Patrol | Activity::Recover(_)),
+            sensed.whining || !matches!(mutant.activity, Activity::Patrol | Activity::Recover(_)),
             &mut sounds,
         );
         let gaze = if intent.inspect {
@@ -655,6 +765,7 @@ mod tests {
                 .insert_resource(terrain.clone())
                 .add_message::<Died>()
                 .add_message::<CreatureSound>()
+                .add_message::<crate::zone::AnomalyDischarged>()
                 .add_systems(Update, move_mutants);
             let player = app
                 .world_mut()

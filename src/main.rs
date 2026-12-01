@@ -22,7 +22,7 @@ mod zone;
 
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
-use bevy::render::settings::{MemoryHints, WgpuSettings};
+use bevy::render::settings::{MemoryHints, WgpuFeatures, WgpuSettings};
 
 use assets::gpu_scans::GpuScansPlugin;
 #[cfg(not(target_arch = "wasm32"))]
@@ -54,6 +54,10 @@ fn main() {
             memory_hints: MemoryHints::Manual {
                 suballocated_device_memory_block_size: (32 << 20)..(128 << 20),
             },
+            // The GPU governor reads only the passes' timestamps; without this
+            // `RenderDiagnosticsPlugin` would also count every pass's shader
+            // invocations, each frame, for nobody.
+            disabled_features: Some(WgpuFeatures::PIPELINE_STATISTICS_QUERY),
             ..default()
         }
         .into(),

@@ -13,6 +13,10 @@ pub(crate) enum Cue {
     Impact,
     Wings,
     Land,
+    /// A Mutt uneasy by an anomaly.
+    Whine,
+    /// A Mutt bolting from one going off.
+    Yelp,
 }
 
 #[derive(Clone, Copy, Debug, Message)]

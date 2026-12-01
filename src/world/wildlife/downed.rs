@@ -3,7 +3,8 @@
 //! fresh animal, so the belt along the wall stays populated. A machine
 //! (`machines.rs`) does not return: once sunk, it is gone. One a gun shot
 //! blows up as it falls (`explosions.rs`); one that walked into the wall only
-//! powers down.
+//! powers down. An anomaly's victim (`victims.rs`) is a carcass: it lies for
+//! minutes under flies, flattened if a bald took it, before it returns.
 
 use bevy::prelude::*;
 
@@ -19,6 +20,10 @@ const LIE: f32 = 8.0;
 const SINK: f32 = 2.5;
 /// Seconds after the hit when the animal returns to its route.
 const RETURN: f32 = 45.0;
+/// Seconds an anomaly's carcass lies before it sinks.
+pub(super) const CARCASS: f32 = 240.0;
+/// How flat a bald presses its victim, as a share of its height.
+const FLAT: f32 = 0.22;
 /// How far it rolls, short of lying flat, in radians.
 const ROLL: f32 = 1.45;
 
@@ -32,6 +37,10 @@ pub(in crate::world) struct Downed {
     rest: Option<Transform>,
     /// Whether a gun brought it down, rather than it powering down.
     shot: bool,
+    /// Seconds it lies before it sinks.
+    lie: f32,
+    /// Pressed flat where it stood, rather than tipped on its side.
+    crushed: bool,
 }
 
 impl Downed {
@@ -41,6 +50,8 @@ impl Downed {
             side: side.signum(),
             rest: None,
             shot: false,
+            lie: LIE,
+            crushed: false,
         }
     }
 
@@ -51,13 +62,28 @@ impl Downed {
             ..Self::new(side)
         }
     }
+
+    /// An anomaly's victim, `crushed` flat by a bald.
+    pub(super) fn carcass(side: f32, crushed: bool) -> Self {
+        Self {
+            lie: CARCASS,
+            crushed,
+            ..Self::new(side)
+        }
+    }
+
+    /// Seconds after the hit when it returns to its route.
+    fn returns(&self) -> f32 {
+        RETURN - LIE + self.lie
+    }
 }
 
-/// How far it has tipped over and sunk, each from 0 to 1, `elapsed` seconds after the hit.
-fn fall(elapsed: f32) -> (f32, f32) {
+/// How far it has tipped over and sunk, each from 0 to 1, `elapsed` seconds
+/// after the hit, lying `lie` seconds between.
+fn fall(elapsed: f32, lie: f32) -> (f32, f32) {
     (
         smooth(elapsed / FALL),
-        smooth((elapsed - FALL - LIE) / SINK),
+        smooth((elapsed - FALL - lie) / SINK),
     )
 }
 
@@ -95,11 +121,11 @@ pub(in crate::world) fn fell_downed(
         }
         let rest = *down.rest.get_or_insert(*pose);
         down.elapsed += dt;
-        if machine && down.elapsed >= FALL + LIE + SINK {
+        if machine && down.elapsed >= FALL + down.lie + SINK {
             commands.entity(entity).despawn();
             continue;
         }
-        if down.elapsed >= RETURN {
+        if down.elapsed >= down.returns() {
             *motion = motion.reborn();
             if let Some(mut mutant) = mutant {
                 *mutant = mutant.reborn(motion.kind);
@@ -109,10 +135,14 @@ pub(in crate::world) fn fell_downed(
             commands.entity(entity).remove::<Downed>();
             continue;
         }
-        let (tip, sink) = fall(down.elapsed);
-        // The origin is at its feet: lift it by about half its girth as it rolls.
+        let (tip, sink) = fall(down.elapsed, down.lie);
         let size = rest.scale.x;
-        pose.rotation = rest.rotation * Quat::from_rotation_z(-down.side * ROLL * tip);
+        if down.crushed {
+            pose.scale = rest.scale * Vec3::new(1.0 + 0.3 * tip, 1.0 - (1.0 - FLAT) * tip, 1.0);
+        } else {
+            // The origin is at its feet: lift it by about half its girth as it rolls.
+            pose.rotation = rest.rotation * Quat::from_rotation_z(-down.side * ROLL * tip);
+        }
         pose.translation = rest.translation + Vec3::Y * size * (0.12 * tip - 0.9 * sink);
         if sink >= 1.0 {
             *visibility = Visibility::Hidden;
@@ -129,11 +159,66 @@ mod tests {
 
     #[test]
     fn a_fall_tips_lies_sinks_in_that_order() {
-        assert_eq!(fall(0.0), (0.0, 0.0));
-        assert_eq!(fall(FALL), (1.0, 0.0));
-        assert_eq!(fall(FALL + LIE).1, 0.0);
-        assert!(fall(FALL + LIE + SINK * 0.5).1 > 0.4);
-        assert_eq!(fall(FALL + LIE + SINK), (1.0, 1.0));
+        assert_eq!(fall(0.0, LIE), (0.0, 0.0));
+        assert_eq!(fall(FALL, LIE), (1.0, 0.0));
+        assert_eq!(fall(FALL + LIE, LIE).1, 0.0);
+        assert!(fall(FALL + LIE + SINK * 0.5, LIE).1 > 0.4);
+        assert_eq!(fall(FALL + LIE + SINK, LIE), (1.0, 1.0));
+    }
+
+    #[test]
+    // An anomaly's victim lies for minutes, not seconds, and a bald's lies
+    // flattened instead of on its side; then it returns as any other does.
+    fn an_anomaly_carcass_lies_long_and_a_bald_flattens_it() {
+        let terrain = Terrain::new();
+        let route = Route {
+            center: Vec2::new(-400.0, 300.0),
+            radius: Vec2::ZERO,
+            phase: 0.2,
+            speed: 0.0,
+        };
+        let mutt = Wildlife::new(Kind::Mutt, route, None);
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .insert_resource(terrain.clone())
+            .add_message::<Blast>()
+            .add_systems(Update, fell_downed);
+        let pose = mutt.initial_pose(&terrain);
+        let [crushed, felled] = [true, false].map(|crushed| {
+            app.world_mut()
+                .spawn((
+                    pose,
+                    Wildlife::new(Kind::Mutt, route, None),
+                    Visibility::default(),
+                    Downed::carcass(1.0, crushed),
+                ))
+                .id()
+        });
+        let run = |app: &mut App, seconds: f32| {
+            for _ in 0..(seconds / 0.5).round() as u32 {
+                app.world_mut()
+                    .resource_mut::<Time>()
+                    .advance_by(Duration::from_millis(500));
+                app.update();
+            }
+        };
+        run(&mut app, 60.0);
+        let flat = app.world().get::<Transform>(crushed).unwrap();
+        assert!(flat.scale.y < 0.4 * pose.scale.y && flat.rotation == pose.rotation);
+        let side = app.world().get::<Transform>(felled).unwrap();
+        assert!(side.scale == pose.scale && side.rotation != pose.rotation);
+        for id in [crushed, felled] {
+            assert!(app.world().get::<Downed>(id).is_some());
+            assert_eq!(
+                app.world().get::<Visibility>(id),
+                Some(&Visibility::Inherited)
+            );
+        }
+        run(&mut app, CARCASS + RETURN - LIE - 60.0 + 1.0);
+        for id in [crushed, felled] {
+            assert!(app.world().get::<Downed>(id).is_none(), "never returned");
+            assert_eq!(app.world().get::<Transform>(id).unwrap().scale, pose.scale);
+        }
     }
 
     #[test]

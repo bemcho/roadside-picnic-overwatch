@@ -18,6 +18,8 @@ pub(super) struct CreatureSounds {
     impact: Handle<AudioSource>,
     wings: Handle<AudioSource>,
     land: Handle<AudioSource>,
+    whine: Handle<AudioSource>,
+    yelp: Handle<AudioSource>,
 }
 
 pub(super) fn load_creature_sounds(mut commands: Commands, mut bank: ResMut<Assets<AudioSource>>) {
@@ -35,6 +37,8 @@ pub(super) fn load_creature_sounds(mut commands: Commands, mut bank: ResMut<Asse
         impact: clip(effects::step(0xAA54, 0.27, 73.0, 0.85)),
         wings: clip(effects::wing_rustle()),
         land: clip(effects::step(0x1A2D, 0.14, 191.0, 0.40)),
+        whine: clip(effects::mutt_whine()),
+        yelp: clip(effects::mutt_yelp()),
     });
 }
 
@@ -62,6 +66,8 @@ impl CreatureSounds {
             Cue::Impact => &self.impact,
             Cue::Wings => &self.wings,
             Cue::Land => &self.land,
+            Cue::Whine => &self.whine,
+            Cue::Yelp => &self.yelp,
         }
     }
 }
@@ -87,6 +93,8 @@ fn settings(sound: CreatureSound, distance: f32, mode: &AudioMode) -> Option<Pla
         Cue::Strike => (55.0, 105.0, 0.039, 1.0),
         Cue::Impact => (16.0, 40.0, 0.065, 1.05),
         Cue::Wings | Cue::Land => (24.0, 51.0, 0.058, 0.77),
+        Cue::Whine => (30.0, 62.0, 0.05, 0.62),
+        Cue::Yelp => (48.0, 96.0, 0.04, 0.92),
     };
     if distance >= far {
         return None;
@@ -113,8 +121,8 @@ fn settings(sound: CreatureSound, distance: f32, mode: &AudioMode) -> Option<Pla
 fn priority(cue: Cue) -> u8 {
     match cue {
         Cue::Impact | Cue::Strike => 0,
-        Cue::Growl | Cue::Alarm => 1,
-        Cue::Call | Cue::Wings | Cue::Land => 2,
+        Cue::Growl | Cue::Alarm | Cue::Yelp => 1,
+        Cue::Call | Cue::Wings | Cue::Land | Cue::Whine => 2,
         Cue::Step(_) => 3,
     }
 }

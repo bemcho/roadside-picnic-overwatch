@@ -203,7 +203,12 @@ pub(crate) fn occupant_effect(
     victim: Victim,
     hull: HullKind,
 ) -> Effect {
-    let judged = effect(kind, radius, phase, victim);
+    let judged = match effect(kind, radius, phase, victim) {
+        // A soft leg and a roll along the ground are for people on foot: a
+        // whirl turns a crewed galosh over with its crew (the hull's `Flip`).
+        Effect::Maim | Effect::Shove => Effect::None,
+        judged => judged,
+    };
     match kind {
         // The heat reaches only a crew that stops on it.
         AnomalyKind::HeatPatch if victim.moving => Effect::None,
@@ -619,6 +624,41 @@ mod tests {
             occupant_effect(bolt, bolt.radius(), STRIKING, low, HullKind::Galosh),
             Effect::None
         );
+    }
+
+    #[test]
+    fn a_whirl_flips_a_crewed_galosh_and_shoves_no_one_lying_on_its_deck() {
+        let ghost = AnomalyKind::MerryGhost;
+        let low = Victim {
+            low: true,
+            ..seated(HullKind::Galosh, false)
+        };
+        assert_eq!(
+            occupant_effect(ghost, ghost.radius(), ACTIVE, low, HullKind::Galosh),
+            Effect::None,
+            "the crew goes over with the hull"
+        );
+        let flip = hull_effect(ghost, HullKind::Galosh, ACTIVE, true, true);
+        assert_eq!(flip, HullEffect::Flip);
+    }
+
+    #[test]
+    fn the_jelly_maims_walkers_and_never_a_rider_whatever_their_seat() {
+        let jelly = AnomalyKind::WitchsJelly;
+        // A seat down in the colloid, as low as a walker's feet.
+        let sunk = |hull| Victim {
+            height: 0.0,
+            ..seated(hull, false)
+        };
+        for hull in HullKind::ALL {
+            assert_eq!(
+                occupant_effect(jelly, jelly.radius(), ACTIVE, sunk(hull), hull),
+                Effect::None,
+                "{hull:?}"
+            );
+        }
+        let walker = sunk(HullKind::Car);
+        assert_eq!(effect(jelly, jelly.radius(), ACTIVE, walker), Effect::Maim);
     }
 
     /// A Zone with one anomaly of `kind` at the origin and the stalker at

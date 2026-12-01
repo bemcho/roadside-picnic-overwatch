@@ -46,6 +46,11 @@ const ON_FOOT: Mobility = Mobility {
 /// metadata (`world::dump`).
 #[cfg(test)]
 pub(crate) const ON_FOOT_MAX_GRADE: f32 = ON_FOOT.max_grade;
+/// The deepest water the stalker wades and the car fords, and the steepest
+/// ground the car climbs, for the same metadata.
+#[cfg(test)]
+pub(crate) const TRAVERSAL_LIMITS: [f32; 3] =
+    [ON_FOOT.max_depth, BY_CAR.max_depth, BY_CAR.max_grade];
 /// How click orders route the car: through water it fords, on ground no
 /// steeper than its tires grip (it slides down anything steeper).
 const BY_CAR: Mobility = Mobility {
@@ -653,59 +658,54 @@ mod tests {
         );
     }
 
-    #[test]
-    // Chapter 4's hazards leave the walk open on foot: every row stands as a
-    // solid ring 0.5 m past its reach, and the stalker still gets along the
-    // whole track in 100 m stretches, then from the quarry's junction down to
-    // the crater's floor past the crater's solids and its seal. The ramp
-    // grinder is left out: Red walks that lap only after Arthur has spent it.
-    fn the_walk_is_passable() {
-        use crate::world::{Pillar, chapter_four_track};
-        use crate::zone::chapter_four::{ROWS, ramp_grinder};
-        use crate::zone::crater_seal::SEAL;
-        use bevy::ecs::system::SystemState;
-        let terrain = Terrain::new();
+    /// Every anomaly but the ramp grinder as a solid ring 0.5 m past its
+    /// reach, and the crater's solids: what a walk must get round. The ramp
+    /// grinder is left out: Red walks that lap only after Arthur has spent it.
+    fn anomaly_rings(terrain: &Terrain) -> (World, Vec<(Vec2, f32)>) {
+        use crate::world::Pillar;
+        use crate::zone::chapter_four::ramp_grinder;
         let mut world = World::new();
-        world.spawn_batch(crater_solids(&terrain, &CutScan::ALL));
-        for row in ROWS
+        world.spawn_batch(crater_solids(terrain, &CutScan::ALL));
+        let hazards: Vec<_> = crate::zone::placements(terrain)
             .iter()
-            .chain(SEAL)
-            .filter(|row| row.at != ramp_grinder())
-        {
+            .map(|row| (row.at.xz(), row.radius))
+            .filter(|&(at, _)| at != ramp_grinder())
+            .collect();
+        for &(at, reach) in &hazards {
             let ring: &'static [Pillar] = Box::leak(Box::new([Pillar {
                 x: 0.0,
                 z: 0.0,
-                radius: row.reach() + 0.5,
+                radius: reach + 0.5,
                 bottom: -10.0,
                 top: 10.0,
             }]));
-            let y = terrain.height_at(row.at.x, row.at.y);
-            world.spawn((
-                Collider(ring),
-                GlobalTransform::from_xyz(row.at.x, y, row.at.y),
-            ));
+            let y = terrain.height_at(at.x, at.y);
+            world.spawn((Collider(ring), GlobalTransform::from_xyz(at.x, y, at.y)));
         }
-        let mut state = SystemState::<Routing>::new(&mut world);
-        let routing = state.get(&world).expect("valid queries");
+        (world, hazards)
+    }
+
+    /// Walks `line` on foot in stretches of at most 100 m; a stop on a hazard
+    /// moves on along the line until it is clear of `hazards`.
+    fn walk_along(terrain: &Terrain, routing: &Routing, line: &[Vec2], hazards: &[(Vec2, f32)]) {
         let walk = |from: Vec2, to: Vec2| {
-            let path = route(&terrain, &routing, None, from, to)
+            let path = route(terrain, routing, None, from, to)
                 .unwrap_or_else(|| panic!("no way on foot from {from} to {to}"));
             assert_eq!(path.last(), Some(&to), "from {from}");
         };
-        let track = chapter_four_track();
-        let mut stops = vec![track[0]];
-        for pair in track.windows(2) {
+        let mut stops = vec![line[0]];
+        for pair in line.windows(2) {
             let steps = (pair[0].distance(pair[1]) / 100.0).ceil();
             stops.extend((1..=steps as usize).map(|i| pair[0].lerp(pair[1], i as f32 / steps)));
         }
-        // A stop on a hazard moves on along the track until it is clear.
         let clear = |at: Vec2, ahead: Vec2| {
             let toward = (ahead - at).normalize_or_zero();
             (0..40)
                 .map(|step| at + toward * step as f32)
                 .find(|&at| {
-                    ROWS.iter()
-                        .all(|row| row.at.distance(at) > row.reach() + 2.0)
+                    hazards
+                        .iter()
+                        .all(|&(hazard, reach)| hazard.distance(at) > reach + 2.0)
                 })
                 .expect("clear ground near every stop")
         };
@@ -717,8 +717,43 @@ mod tests {
         for pair in stops.windows(2) {
             walk(pair[0], pair[1]);
         }
+    }
+
+    #[test]
+    // The anomalies leave Chapter 4's walk open on foot: with every one of
+    // them a solid ring past its reach (Chapter 4's hazards, the crater's
+    // seal and the scatter's), the stalker still gets along the whole track,
+    // then from the quarry's junction down to the crater's floor past the
+    // crater's solids.
+    fn the_walk_is_passable() {
+        use crate::world::chapter_four_track;
+        use bevy::ecs::system::SystemState;
+        let terrain = Terrain::new();
+        let (mut world, hazards) = anomaly_rings(&terrain);
+        let mut state = SystemState::<Routing>::new(&mut world);
+        let routing = state.get(&world).expect("valid queries");
+        walk_along(&terrain, &routing, chapter_four_track(), &hazards);
         let floor = crater_ramp().last().copied().expect("a road");
-        walk(quarry_ramp()[0], floor);
+        let path = route(&terrain, &routing, None, quarry_ramp()[0], floor)
+            .expect("a way on foot down to the crater's floor");
+        assert_eq!(path.last(), Some(&floor));
+    }
+
+    #[test]
+    // The marked road stays open on foot from the Perimeter to its last
+    // marker, every anomaly a solid ring past its reach.
+    fn the_marked_road_is_passable() {
+        use bevy::ecs::system::SystemState;
+        let terrain = Terrain::new();
+        let (mut world, hazards) = anomaly_rings(&terrain);
+        let mut state = SystemState::<Routing>::new(&mut world);
+        let routing = state.get(&world).expect("valid queries");
+        walk_along(
+            &terrain,
+            &routing,
+            &crate::zone::markers::marked_road(),
+            &hazards,
+        );
     }
 
     /// Where a mover of `body` walking `path` from `from` first runs into

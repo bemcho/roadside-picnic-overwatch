@@ -10,7 +10,9 @@ primitive and an identity node, so the game can load it by mesh (`load_single_pr
         train.glb boxcar.glb --box=-0.23,-0.2,-0.215,0,0.2,0.31 --width 3.0
 
 Find the boxes with agentic-tooling's glb-components (`list`), which prints each connected
-piece's glTF bounds. The longest side should already run along z (the game's forward axis).
+piece's glTF bounds. The longest side should run along z (the game's forward axis): when it
+does not, --turn yaws the piece (degrees about the up axis, counter-clockwise seen from above,
+after the cut and before the width is measured). A whole model is a box around all of it.
 """
 
 import argparse
@@ -26,6 +28,7 @@ def arguments():
     parser.add_argument("target")
     parser.add_argument("--box", required=True, help="xmin,ymin,zmin,xmax,ymax,zmax in glTF axes")
     parser.add_argument("--width", type=float, required=True, help="meters across x")
+    parser.add_argument("--turn", type=float, default=0.0, help="yaw in degrees after the cut")
     return parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
 
 
@@ -64,6 +67,13 @@ def main():
     bpy.ops.object.mode_set(mode="OBJECT")
     if not mesh.polygons:
         raise SystemExit("the box holds no faces")
+
+    if args.turn:
+        # A yaw about glTF's up axis is the same yaw about Blender's z; applying it as the
+        # object's rotation turns the imported normals with the vertices.
+        obj.rotation_mode = "XYZ"
+        obj.rotation_euler = (0.0, 0.0, np.radians(args.turn))
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=False)
 
     corners = np.empty(len(mesh.vertices) * 3)
     mesh.vertices.foreach_get("co", corners)

@@ -11,10 +11,10 @@ use bevy::prelude::*;
 use super::field::{footprint_edge, footprint_offset};
 use super::hulls::{HullKind, hull_of, occupant_effect};
 use super::tells::Drift;
-use super::{ZoneRoot, chapter_four, crater_seal, garage, markers};
+use super::{ZoneRoot, chapter_four, crater_seal, garage, markers, scatter};
 use crate::player::vehicle::{Carrier, Vehicle};
 use crate::player::{
-    Cause, Died, Driving, Galosh, Locomotion, Mortal, Player, Respawn, Stride, Who,
+    Cause, Died, Driving, Galosh, Locomotion, Maimed, Mortal, Player, Respawn, Stride, Who,
 };
 use crate::save::LoadSave;
 use crate::world::{Collider, Describe, Pillar, Place, Terrain, map};
@@ -79,6 +79,10 @@ pub(crate) enum Effect {
     Touch,
     /// Standing on scalding ground.
     Scorch,
+    /// A leg in a witch's jelly: it goes soft.
+    Maim,
+    /// Lying low in a merry ghost's whirl: thrown clear, alive.
+    Shove,
 }
 
 impl AnomalyKind {
@@ -180,8 +184,13 @@ pub(crate) fn effect(kind: AnomalyKind, radius: f32, phase: Phase, victim: Victi
         return Effect::None;
     }
     match kind {
-        AnomalyKind::MosquitoBald | AnomalyKind::WitchsJelly => Effect::Kill,
+        AnomalyKind::MosquitoBald => Effect::Kill,
+        // It has whoever lies in it, and the galosh with its crew.
+        AnomalyKind::WitchsJelly if victim.low || !victim.living => Effect::Kill,
+        AnomalyKind::WitchsJelly => Effect::Maim,
         AnomalyKind::MeatGrinder if victim.living && !phase.calm => Effect::Kill,
+        // A microburst throws down what stands and rolls what lies flat.
+        AnomalyKind::MerryGhost if !phase.calm && victim.low => Effect::Shove,
         AnomalyKind::MerryGhost if !phase.calm => Effect::Kill,
         AnomalyKind::Lightning if phase.striking && !victim.low => Effect::Kill,
         AnomalyKind::CrawlingShimmer if victim.moving => Effect::Kill,
@@ -316,6 +325,15 @@ pub(crate) struct Cycle {
 #[derive(Component, Default)]
 pub(crate) struct Scorched(pub f32);
 
+/// How long a body has stood in a witch's jelly, in seconds; like heat, it
+/// wears off as fast once clear.
+#[derive(Component, Default)]
+pub(crate) struct Immersed(pub f32);
+
+/// A merry ghost threw this body along the ground by so far, this frame.
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct Shoved(pub Vec2);
+
 /// A body the anomalies leave be: Arthur while a scene has him.
 #[derive(Component)]
 pub(crate) struct Spared;
@@ -363,12 +381,40 @@ pub(crate) const GRINDER_REST: f32 = 600.0;
 const GHOST_ACTIVE: f32 = 14.0;
 const GHOST_PERIOD: f32 = 45.0;
 /// Seconds between bolts, and the sparks' warning before one.
-const STRIKE_PERIOD: f32 = 9.0;
+pub(crate) const STRIKE_PERIOD: f32 = 9.0;
 pub(crate) const STRIKE_WARNING: f32 = 1.5;
 /// How long a bolt lasts.
 pub(crate) const STRIKE_FLASH: f32 = 0.2;
 /// Seconds on a heat patch that kill.
 const SCORCH_LIMIT: f32 = 2.5;
+/// Seconds standing in a witch's jelly that kill.
+const JELLY_IMMERSION: f32 = 3.0;
+/// How far a ghost throws a body lying low, at least and at most, and how
+/// far clear of its whirl it lands when it can.
+const SHOVE_MIN: f32 = 2.0;
+const SHOVE_MAX: f32 = 4.0;
+const SHOVE_CLEAR: f32 = 0.5;
+
+/// Where a merry ghost of `radius` throws a body lying `offset` from its
+/// centre: straight out, 2-4 m, clear of the whirl when that is in reach.
+pub(crate) fn shove(offset: Vec2, radius: f32) -> Vec2 {
+    let out = offset.normalize_or(Vec2::X);
+    let reach = (radius - offset.length() + SHOVE_CLEAR).clamp(SHOVE_MIN, SHOVE_MAX);
+    out * reach
+}
+
+/// Lands each body a ghost threw, on the ground where it fell.
+pub(super) fn throw_shoved(
+    mut commands: Commands,
+    terrain: Res<Terrain>,
+    mut bodies: Query<(Entity, &mut Transform, &Shoved)>,
+) {
+    for (body, mut pose, &Shoved(by)) in &mut bodies {
+        let at = pose.translation.xz() + by;
+        pose.translation = at.extend(terrain.mesh_height_at(at)).xzy();
+        commands.entity(body).remove::<Shoved>();
+    }
+}
 
 /// Where an anomaly lies and what it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -397,6 +443,16 @@ impl Placement {
     }
 }
 
+/// The Garage's silver cobweb's row in `placements`: the one strung over the
+/// canisters, which Kirill backs into on Chapter 1's run.
+pub(crate) const GARAGE_COBWEB: u16 = OPEN_GROUND.len() as u16 + 1;
+
+/// Kirill's brush with the Garage's cobweb belongs to the story, which
+/// keeps what comes of it to itself; it starts no heart failure here.
+fn authored_touch(who: Who, index: u16) -> bool {
+    who == Who::Kirill && index == GARAGE_COBWEB
+}
+
 /// The fixed spots, in world xz, of the anomalies not tied to the Garage.
 const OPEN_GROUND: [(AnomalyKind, Vec2); 9] = [
     (AnomalyKind::MosquitoBald, Vec2::new(-13.0, 10.0)),
@@ -412,7 +468,8 @@ const OPEN_GROUND: [(AnomalyKind, Vec2); 9] = [
 ];
 
 /// Every anomaly, in save order: the open ground's, then the Garage's, then
-/// the bald barring the straight way from the last marker to the Garage.
+/// the bald barring the straight way from the last marker to the Garage,
+/// Chapter 4's and the crater seal's, then the scatter's (41 on).
 pub(crate) fn placements(terrain: &Terrain) -> Vec<Placement> {
     let on_ground = |at: Vec2| at.extend(terrain.mesh_height_at(at)).xzy();
     // Chapter 4's rows come last: the indices are the save's keys.
@@ -431,6 +488,9 @@ pub(crate) fn placements(terrain: &Terrain) -> Vec<Placement> {
     old.extend(chapter_four::rows(terrain, chapter_four::ROWS, first));
     let first = old.len();
     old.extend(chapter_four::rows(terrain, crater_seal::SEAL, first));
+    // The scatter's batch, baked offline (`scatter.rs`), after them all.
+    debug_assert_eq!(old.len(), usize::from(scatter::FIRST));
+    old.extend(scatter::rows(terrain));
     old
 }
 
@@ -701,7 +761,7 @@ pub(super) fn trigger_anomalies(
         MessageWriter<AnomalyDischarged>,
     ),
     (stalkers, companions): (Stalkers, Companions),
-    mut scorched: Query<&mut Scorched>,
+    (mut scorched, mut immersed): (Query<&mut Scorched>, Query<&mut Immersed>),
     rides: Rides,
     mut anomalies: Query<Watch>,
 ) {
@@ -711,7 +771,7 @@ pub(super) fn trigger_anomalies(
     let now = time.elapsed_secs();
     let dt = time.delta_secs();
     for body in bodies(&stalkers, &companions, &rides) {
-        let mut scorching = false;
+        let (mut scorching, mut soaking) = (false, false);
         for (entity, anomaly, center, mut cycle, link, mut sleep) in &mut anomalies {
             let (offset, height) =
                 footprint_offset(center.translation(), link.map(|link| link.0), body.at);
@@ -729,7 +789,9 @@ pub(super) fn trigger_anomalies(
             match body.judge(anomaly.kind, anomaly.radius, phase, victim) {
                 Effect::None => continue,
                 // A heart already failing fails no faster.
-                Effect::Touch if body.touched => continue,
+                Effect::Touch if body.touched || authored_touch(body.who, anomaly.index) => {
+                    continue;
+                }
                 Effect::Touch => {
                     commands
                         .entity(body.entity)
@@ -744,6 +806,24 @@ pub(super) fn trigger_anomalies(
                         continue;
                     }
                     commands.entity(body.entity).insert(Scorched(0.0));
+                }
+                Effect::Maim => {
+                    soaking = true;
+                    let soaked = immersed.get(body.entity).map_or(0.0, |s| s.0) + dt;
+                    if soaked < JELLY_IMMERSION {
+                        commands
+                            .entity(body.entity)
+                            .insert((Maimed, Immersed(soaked)));
+                        continue;
+                    }
+                    commands.entity(body.entity).insert(Immersed(0.0));
+                }
+                Effect::Shove => {
+                    commands
+                        .entity(body.entity)
+                        .insert(Shoved(shove(offset, anomaly.radius)));
+                    commands.entity(entity).insert(Found);
+                    continue;
                 }
                 Effect::Kill => {}
             }
@@ -770,6 +850,9 @@ pub(super) fn trigger_anomalies(
         }
         if !scorching && let Ok(mut exposure) = scorched.get_mut(body.entity) {
             exposure.0 = (exposure.0 - dt).max(0.0);
+        }
+        if !soaking && let Ok(mut soaked) = immersed.get_mut(body.entity) {
+            soaked.0 = (soaked.0 - dt).max(0.0);
         }
     }
 }
@@ -1542,5 +1625,153 @@ mod tests {
         assert!(!hidden.contains::<Describe>());
         assert!(!hidden.contains::<KeepOut>());
         assert!(world.entity(plain).contains::<Found>());
+    }
+
+    #[test]
+    fn the_jelly_maims_a_walker_and_takes_one_lying_in_it() {
+        let jelly = AnomalyKind::WitchsJelly;
+        let walker = standing(Vec2::new(0.5, 0.0));
+        let calm = Phase::default();
+        assert_eq!(effect(jelly, jelly.radius(), calm, walker), Effect::Maim);
+        let lying = Victim {
+            low: true,
+            ..walker
+        };
+        assert_eq!(effect(jelly, jelly.radius(), calm, lying), Effect::Kill);
+        // The galosh sinks with whoever rides it.
+        let galosh = Victim {
+            living: false,
+            ..walker
+        };
+        assert_eq!(effect(jelly, jelly.radius(), calm, galosh), Effect::Kill);
+    }
+
+    #[test]
+    fn a_ghost_throws_down_the_prone_and_takes_the_standing() {
+        let ghost = AnomalyKind::MerryGhost;
+        let walker = standing(Vec2::new(1.0, 0.0));
+        let whirling = Phase::default();
+        assert_eq!(
+            effect(ghost, ghost.radius(), whirling, walker),
+            Effect::Kill
+        );
+        let prone = Victim {
+            low: true,
+            ..walker
+        };
+        assert_eq!(
+            effect(ghost, ghost.radius(), whirling, prone),
+            Effect::Shove
+        );
+        let calm = Phase {
+            calm: true,
+            ..whirling
+        };
+        assert_eq!(effect(ghost, ghost.radius(), calm, prone), Effect::None);
+    }
+
+    #[test]
+    fn a_shove_throws_two_to_four_metres_and_clear_of_the_whirl() {
+        let radius = AnomalyKind::MerryGhost.radius();
+        for from in [Vec2::ZERO, Vec2::new(1.0, 0.5), Vec2::new(0.0, -3.4)] {
+            let thrown = shove(from, radius);
+            let reach = thrown.length();
+            assert!(reach > 2.0 - 1e-4 && reach < 4.0 + 1e-4, "{from}: {thrown}");
+            assert!((from + thrown).length() > radius, "{from}: out of it");
+        }
+    }
+
+    #[test]
+    fn a_prone_body_in_a_ghost_is_thrown_clear_alive() {
+        let mut world = zone_with(AnomalyKind::MerryGhost);
+        let arthur = arthur_at(&mut world, 1.0, Gait::Prone);
+        assert!(judge_for(&mut world, 0.1).is_empty(), "no one died");
+        let thrown = world.get::<Shoved>(arthur).expect("thrown").0;
+        assert!(thrown.length() > 2.0 - 1e-4 && thrown.length() < 4.0 + 1e-4);
+        world.insert_resource(Terrain::new());
+        world.run_system_cached(throw_shoved).expect("runs");
+        world.flush();
+        let at = world.get::<Transform>(arthur).expect("alive").translation;
+        assert!(at.xz().length() > AnomalyKind::MerryGhost.radius(), "{at}");
+        assert!(world.get::<Shoved>(arthur).is_none(), "thrown once");
+    }
+
+    #[test]
+    fn a_leg_in_the_jelly_limps_and_three_seconds_in_it_kill() {
+        let mut world = zone_with(AnomalyKind::WitchsJelly);
+        let arthur = arthur_at(&mut world, 0.5, Gait::Walk);
+        assert!(judge_for(&mut world, 1.0).is_empty(), "a leg goes soft");
+        assert!(world.get::<Maimed>(arthur).is_some());
+        assert!(judge_for(&mut world, 1.5).is_empty(), "still in it");
+        assert_eq!(judge_for(&mut world, 1.0), [Who::Arthur]);
+    }
+
+    #[test]
+    fn stepping_out_of_the_jelly_keeps_the_limp_but_lets_it_go() {
+        let mut world = zone_with(AnomalyKind::WitchsJelly);
+        let arthur = arthur_at(&mut world, 0.5, Gait::Walk);
+        assert!(judge_for(&mut world, 2.0).is_empty());
+        world
+            .get_mut::<Transform>(arthur)
+            .expect("alive")
+            .translation
+            .x = 6.0;
+        assert!(judge_for(&mut world, 3.0).is_empty(), "out of it");
+        world
+            .get_mut::<Transform>(arthur)
+            .expect("alive")
+            .translation
+            .x = 0.5;
+        assert!(judge_for(&mut world, 2.0).is_empty(), "a fresh count");
+        assert!(world.get::<Maimed>(arthur).is_some(), "limping still");
+    }
+
+    #[test]
+    fn lying_down_in_the_jelly_kills_at_once() {
+        let mut world = zone_with(AnomalyKind::WitchsJelly);
+        arthur_at(&mut world, 0.5, Gait::Prone);
+        assert_eq!(judge_for(&mut world, 0.1), [Who::Arthur]);
+    }
+
+    fn crew_at(world: &mut World, who: Who, x: f32, gait: Gait) -> Entity {
+        world
+            .spawn((Mortal(who), Stride(gait), Transform::from_xyz(x, 0.0, 0.0)))
+            .id()
+    }
+
+    #[test]
+    fn the_crew_walking_into_a_bald_die_by_name() {
+        for who in [Who::Kirill, Who::Tender] {
+            let mut world = zone_with(AnomalyKind::MosquitoBald);
+            crew_at(&mut world, who, 1.0, Gait::Walk);
+            assert_eq!(judge_for(&mut world, 0.1), [who]);
+        }
+    }
+
+    #[test]
+    fn the_garage_cobweb_keeps_its_placement_row() {
+        let rows = placements(&Terrain::new());
+        let web = rows[GARAGE_COBWEB as usize];
+        assert_eq!(web.kind, AnomalyKind::SilverCobweb);
+        assert!(web.at.xz().distance(garage::canisters().xz()) < 0.01);
+    }
+
+    #[test]
+    // Kirill's brush with the Garage's cobweb is the story's, and unexplained;
+    // any other cobweb, or anyone else on that one, starts the heart's term.
+    fn kirill_brushes_the_garage_cobweb_unharmed_but_no_other() {
+        let mut world = zone_with(AnomalyKind::SilverCobweb);
+        renumber(&mut world, GARAGE_COBWEB);
+        let kirill = crew_at(&mut world, Who::Kirill, 0.3, Gait::Walk);
+        let arthur = arthur_at(&mut world, -0.3, Gait::Walk);
+        assert!(judge_for(&mut world, 0.2).is_empty());
+        assert!(world.get::<HeartFailure>(kirill).is_none(), "the story's");
+        assert!(world.get::<HeartFailure>(arthur).is_some());
+
+        let mut world = zone_with(AnomalyKind::SilverCobweb);
+        renumber(&mut world, 33);
+        let kirill = crew_at(&mut world, Who::Kirill, 0.3, Gait::Walk);
+        assert!(judge_for(&mut world, 0.2).is_empty());
+        assert!(world.get::<HeartFailure>(kirill).is_some(), "any other web");
     }
 }

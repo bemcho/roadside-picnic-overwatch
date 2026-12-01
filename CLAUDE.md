@@ -83,10 +83,15 @@ stalker's world position (X, Y, Z in meters; Y is up).
   GPU** in `doc/world-reference.md`.
 - `cargo run --release -- --gpu-tier <modest|strong|exceptional>` forces the
   effects tier (normally decided from the card's size, and on 6 GB+ cards
-  whether it has hardware ray tracing). See **RAM and GPU**.
+  whether it has hardware ray tracing) and pins the sun's shadows at its
+  starting level; otherwise the GPU governor steps them with the GPU time
+  each frame takes. See **RAM and GPU**.
+- `cargo run --release -- --target-fps <N>` sets the frame rate the GPU
+  governor keeps the GPU's time within (normally the display's refresh, at
+  most 60): 30 on a weak card spends its GPU on quality at 30 FPS.
 - `cargo run --profile playtest -- --trace-frames <FILE>` writes one CSV row per
   in-game frame (time, camera height, scans admitted, evicted and landed on the
-  GPU) for hunting hitches; TraceLab reads it. See **RAM and GPU**.
+  GPU, GPU time, VRAM use, shadow level) for hunting hitches; TraceLab reads it. See **RAM and GPU**.
 - `cargo run --profile playtest -- --dump-colliders <FILE>` enters the Zone on
   its own, sweeps a stream anchor over the whole map, writes every posed
   collider pillar to a CSV and quits, leaving the save alone. See **Collision**.
@@ -116,22 +121,23 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | New Harmont; Railway (and the planned pylon line); Marsh props; Rocks | `world/{town,railway,pylons,marsh,rocks}.rs` |
 | Guards; UN patrol; Harmont traffic; Institute carrier; Institute helicopters; Rescue helicopter (helipad, pad lights, extraction, rotor sound) | `world/{guards,helicopters,rescue}.rs`, `world/rescue/lights.rs`, `audio/rotors.rs`, `tools/bake_helipad.py`, `player/vehicle/{patrol,traffic,carrier,carrier_track,track_loop}.rs` |
 | Townsfolk (New Harmont pedestrians, scientists at the Institute) | `world/townsfolk.rs` |
-| Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,mutants,machines,downed}.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
+| Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, Mutts' whine, keep-out and bolt, anomaly carcasses and flies) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,movement,mutants,wary,victims,swarm,machines,downed}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
-| Anomalies (footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,tells,nuts,markers,garage,bake}.rs`, `audio/nuts.rs` |
+| Anomalies (footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,tells,nuts,markers,garage,bake,scatter}.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
+| Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
 | Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/{hulls,wreckage,wreck}.rs` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs` |
-| Audio (footsteps by ground: `Footing`, `Underfoot`) | `audio/`, `world/footing.rs` |
-| Stalker model (rig, clips, death poses) | `player/animation.rs`, `player/animation/{dying,death_rig}.rs`, `tools/rig_stalker.py` |
+| Audio (footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies; anomaly voices, cues and fly buzz) | `audio/`, `audio/{ambience,stems,anomalies}.rs`, `world/footing.rs`, `zone/senses.rs` |
+| Stalker model (rig, clips, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
-| RAM and GPU (UHD scans from RAM, GPU scan budget, `--vram`, `GpuTier` and `--gpu-tier`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/{mod,rigs}.rs`, `frame_trace.rs` |
+| RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, the GPU governor and `--target-fps`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/{mod,rigs,gpu_time,governor}.rs`, `frame_trace.rs` |
 | Entering the Zone (curtain) | `ui/curtain.rs` |
 | Saves (slots, format, the remains, wreck and damage lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
-| Death splash (gray-out, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
+| Death splash (the beat, gray-out, titles by cause, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
 
 Rules that hold everywhere:
 
@@ -200,13 +206,18 @@ cargo test
 cargo test world::base::artifacts -- --nocapture
 cargo test world::base::artifacts::tests::idle_motion_bobs_and_turns_from_a_stable_rest_pose -- --exact --nocapture
 
-# World dumps for the Julia tools (TerrainLab, RouteLab), no window needed:
-# masks/ (TerrainLab's field.bin + meta.json, plus masks.bin and wetlands.bin),
-# turrets.csv, routes.json and alignments.json (railway, pylon line) in
+# World dumps for the Julia tools (TerrainLab, RouteLab, DressingLab), no window
+# needed: masks/ (TerrainLab's field.bin + meta.json, plus masks.bin and
+# wetlands.bin), turrets.csv, routes.json, alignments.json (railway, pylon line,
+# Perimeter and its ways in), anomalies.csv + zone.json, story_routes.json (both
+# chapters, complete), roads.json, sites.csv and zone_props.csv in
 # target/world-dump/ (or $WORLD_DUMP_DIR); see src/dump.rs
 cargo test --release dump_ -- --ignored --nocapture
-# The anomaly scatter's candidate lattice (zone/bake.rs), into the same folder
+# The anomaly scatter (zone/bake.rs): its lattice and candidates into the same
+# folder, and the appended rows into src/zone/scatter/rows.rs (append-only);
+# then draw them for review as scatter_overlay.png
 cargo test --release bake_scatter -- --ignored --nocapture
+python3 tools/plot_scatter_overlay.py --scale 2
 # The colliders stream by tile, so they are dumped by the running game instead
 cargo run --profile playtest -- --dump-colliders target/world-dump/colliders.csv
 
@@ -387,6 +398,10 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 - `todo-new.md` — the work queue of game features and bugs, under high, medium
   and very low priority. Work it top down, and delete an item in the commit
   that finishes it.
+- `todo-tripo3d.md` — the queue of paid Tripo generations waiting for credits.
+  Once the credits run out (the studio credits reset on 2026-12-20), the game
+  uses placeholders (reused, Blender or procedural models) and each wanted
+  generation is queued there with its placeholder, prompt, recipe and credits.
 - `agent-skills.json` pins the agent skills for this repo; install them with
   `python3 tools/setup_agent_skills.py` (`--source-dir` or
   `ROADSIDE_PICNIC_AGENTIC_TOOLING` for a local agentic-tooling checkout).

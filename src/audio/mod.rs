@@ -1,6 +1,7 @@
 //! Game audio, synthesized once and played through the system's default output.
 
 mod ambience;
+mod anomalies;
 mod blasts;
 mod creatures;
 mod effects;
@@ -8,6 +9,7 @@ mod footsteps;
 mod guns;
 mod nuts;
 mod rotors;
+mod stems;
 
 use std::sync::Arc;
 
@@ -59,6 +61,7 @@ impl Plugin for GameAudioPlugin {
                     rotors::load_rotor_sound,
                     blasts::load_blast_sound,
                     nuts::load_nut_sounds,
+                    anomalies::load_anomaly_sounds,
                 ),
             )
             .add_systems(OnEnter(AppState::Loading), start_hangar_audio)
@@ -71,11 +74,16 @@ impl Plugin for GameAudioPlugin {
                     (
                         play_actions,
                         sync_engine,
+                        stems::sync_ambience_stems,
                         creatures::play_creature_sounds,
                         guns::play_gun_sounds,
                         rotors::sync_rotor_sounds,
                         blasts::play_blast_sounds,
                         nuts::play_nut_sounds,
+                        anomalies::sync_anomaly_voices,
+                        anomalies::play_discharges,
+                        anomalies::play_whirls,
+                        anomalies::play_tells,
                     )
                         .run_if(in_state(AppState::InGame)),
                 )
@@ -86,7 +94,8 @@ impl Plugin for GameAudioPlugin {
 
 #[derive(Resource)]
 struct Sounds {
-    ambience: Handle<AudioSource>,
+    /// The ambience's loops, by `Stem`.
+    ambience: [Handle<AudioSource>; 3],
     /// A footstep per kind of ground (`Footing as usize`) and gait (walk, run, crawl).
     steps: [[Handle<AudioSource>; 3]; Footing::ALL.len()],
     jump: Handle<AudioSource>,
@@ -132,7 +141,7 @@ fn play_ready_signal(
 fn load_sounds(mut commands: Commands, mut bank: ResMut<Assets<AudioSource>>) {
     let mut clip = |bytes| bank.add(AudioSource { bytes });
     commands.insert_resource(Sounds {
-        ambience: clip(ambience::synth_ambience_wav()),
+        ambience: ambience::synth_ambience_stems().map(&mut clip),
         steps: Footing::ALL.map(|footing| {
             footsteps::TREADS.map(|tread| clip(footsteps::footstep(footing, tread)))
         }),
@@ -144,12 +153,17 @@ fn load_sounds(mut commands: Commands, mut bank: ResMut<Assets<AudioSource>>) {
 }
 
 fn start_ambience(mut commands: Commands, sounds: Res<Sounds>, mode: Res<AudioMode>) {
-    commands.spawn((
-        Ambience,
-        AudioPlayer(sounds.ambience.clone()),
-        mode.settings(PlaybackSettings::LOOP),
-        DespawnOnExit(AppState::InGame),
-    ));
+    for (stem, sound) in stems::Stem::ALL.into_iter().zip(&sounds.ambience) {
+        let layer = stems::Layer::new(stem);
+        let gain = Volume::Linear(layer.gain);
+        commands.spawn((
+            Ambience,
+            layer,
+            AudioPlayer(sound.clone()),
+            mode.settings(PlaybackSettings::LOOP.with_volume(gain)),
+            DespawnOnExit(AppState::InGame),
+        ));
+    }
 }
 
 fn toggle_mute(
@@ -386,6 +400,29 @@ mod tests {
             Some(2)
         );
         assert!(clock.advance(Vec3::X * 40.0, Gait::Idle).is_none());
+    }
+
+    #[test]
+    // Three loops, muted if the game is, and gone when the Zone is left.
+    fn the_ambience_stems_start_as_muted_as_the_game_and_leave_with_the_zone() {
+        let mut app = App::new();
+        app.init_resource::<Assets<AudioSource>>()
+            .insert_resource(AudioMode::Muted)
+            .add_systems(Startup, load_sounds)
+            .add_systems(Update, start_ambience);
+        app.update();
+        let world = app.world_mut();
+        let mut stems =
+            world.query::<(&stems::Layer, &PlaybackSettings, &DespawnOnExit<AppState>)>();
+        let mut started: Vec<_> = stems
+            .iter(world)
+            .map(|(layer, settings, leaves)| {
+                assert!(settings.muted && leaves.0 == AppState::InGame);
+                layer.stem as usize
+            })
+            .collect();
+        started.sort_unstable();
+        assert_eq!(started, [0, 1, 2]);
     }
 
     #[test]

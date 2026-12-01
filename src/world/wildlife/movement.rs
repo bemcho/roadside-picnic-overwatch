@@ -1,5 +1,8 @@
 use bevy::prelude::*;
 
+use crate::zone::field::FieldHit;
+use crate::zone::senses::Senses;
+
 use super::downed::Downed;
 use super::machines::Machine;
 use super::mutants::Mutant;
@@ -10,6 +13,8 @@ const REACH: f32 = 2.15;
 const STRIKE_TIME: f32 = 0.60;
 const HUNT_RANGE: f32 = 23.0;
 const PURSUIT_LEASH: f32 = 31.0;
+/// How far clear of an anomaly's column, and above its reach, birds keep.
+pub(super) const BIRD_MARGIN: f32 = 3.0;
 
 #[derive(Clone, Copy)]
 pub(super) struct Flight {
@@ -130,12 +135,18 @@ impl Wildlife {
         &mut self,
         entity: Entity,
         pose: &mut Transform,
-        terrain: &Terrain,
+        (terrain, senses): (&Terrain, &Senses),
         dt: f32,
         nearby: &[Animal],
     ) {
         self.age += dt;
-        self.air = self.flight.map_or(0.0, |flight| flight.lift(self.age));
+        self.air = self.flight.map_or(0.0, |flight| {
+            if flight.lands && self.perch_hushed(terrain, senses) {
+                1.0
+            } else {
+                flight.lift(self.age)
+            }
+        });
         self.route_time += dt
             * self.flight.map_or(1.0, |flight| {
                 if flight.lands {
@@ -150,11 +161,27 @@ impl Wildlife {
         let (patrol, tangent) = self.route.sample(self.route_time);
         let from = pose.translation.xz();
         let (at, facing) = if self.flight.is_some() {
-            (patrol, tangent)
+            let point = patrol.extend(self.height(terrain, patrol)).xzy();
+            let near = senses.field().near(point, BIRD_MARGIN);
+            let at = steer_clear(point, near, tangent);
+            let travel = at - from;
+            (at, if at == patrol { tangent } else { travel })
         } else {
             self.step_ground(entity, terrain, from, patrol, dt, nearby)
         };
         self.apply_travel(pose, terrain, at, facing, dt);
+    }
+
+    /// Whether a landing bird's perch lies where the birds are hushed: it
+    /// keeps to the air there.
+    fn perch_hushed(&self, terrain: &Terrain, senses: &Senses) -> bool {
+        let perch = self.route.center;
+        let ground = perch.extend(terrain.mesh_height_at(perch)).xzy();
+        // The whole circuit: its centre, widened by the circuit's reach.
+        let reach = self.route.radius.max_element();
+        senses.around(ground, 36.0 + reach).any(|near| {
+            near.hit.across - reach < crate::zone::senses::hush(near.hit.kind, near.stir).birds
+        })
     }
 
     pub(super) fn apply_travel(
@@ -319,6 +346,7 @@ type Animals<'w, 's> = Query<
 pub(in crate::world) fn move_wildlife(
     time: Res<Time>,
     terrain: Res<Terrain>,
+    senses: Senses,
     mut animals: Animals,
     mut nearby: Local<Vec<Animal>>,
     mut sounds: MessageWriter<CreatureSound>,
@@ -341,16 +369,18 @@ pub(in crate::world) fn move_wildlife(
     for (entity, mut pose, mut motion) in &mut animals {
         let before = MotionSound::before(pose.translation, &motion);
         let prior = motion.hunt;
-        motion.step(entity, &mut pose, &terrain, dt, &nearby);
+        motion.step(entity, &mut pose, (&terrain, &senses), dt, &nearby);
         let target = motion.hunt.target();
         let pursued = motion.kind == Kind::Hexadeer
             && nearby
                 .iter()
                 .any(|animal| animal.hunt.target() == Some(entity));
+        // A bird does not call where the birds are hushed.
+        let hushed = || motion.kind.is_bird() && senses.quiet(pose.translation).birds <= 0.0;
         before.emit(
             pose.translation,
             &motion,
-            target.is_some() || pursued,
+            target.is_some() || pursued || hushed(),
             &mut sounds,
         );
         let voice = pose.translation + Vec3::Y * 0.65;
@@ -376,6 +406,24 @@ pub(in crate::world) fn move_wildlife(
             ));
         }
     }
+}
+
+/// Where a bird flying for `point` goes instead: pushed out across the
+/// ground of every anomaly column in `near` (those within `BIRD_MARGIN` of
+/// it, above too) to the margin, so it slides round the column's side.
+/// Dead centre, it goes out sideways to `heading`.
+pub(super) fn steer_clear(
+    point: Vec3,
+    near: impl Iterator<Item = FieldHit>,
+    heading: Vec2,
+) -> Vec2 {
+    near.fold(point.xz(), |at, hit| {
+        let out = hit
+            .offset
+            .try_normalize()
+            .unwrap_or(heading.perp().normalize_or_zero());
+        at + out * (BIRD_MARGIN - hit.across).max(0.0)
+    })
 }
 
 pub(super) fn dry_ground(terrain: &Terrain, at: Vec2) -> bool {
@@ -406,8 +454,12 @@ pub(super) fn smooth(value: f32) -> f32 {
 mod tests {
     use std::time::Duration;
 
+    use std::f32::consts::TAU;
+
     use super::*;
     use crate::world::wildlife::{flight_routes, ground_routes};
+    use crate::zone::field::{footprint_edge, footprint_offset};
+    use crate::zone::{Anomaly, AnomalyKind, Cycle};
 
     #[test]
     fn hangar_wolf_chases_lunges_and_recovers_while_deer_evades() {
@@ -479,6 +531,161 @@ mod tests {
                 (Kind::Frostwolf, Cue::Strike)
             ]
         );
+    }
+
+    /// A hit on an anomaly of `radius` and `reach` centred at `center`, seen from `point`.
+    fn hit(center: Vec3, radius: f32, reach: f32, point: Vec3) -> FieldHit {
+        let (offset, height) = footprint_offset(center, None, point);
+        FieldHit {
+            entity: Entity::PLACEHOLDER,
+            index: 0,
+            kind: AnomalyKind::MosquitoBald,
+            offset,
+            edge: footprint_edge(radius, reach, offset, height),
+            across: offset.length() - radius,
+        }
+    }
+
+    #[test]
+    // At the column's middle, on its edge and at the margin: pushed out to
+    // the margin across the ground, sideways when dead centre; untouched on
+    // the margin or above the reach and the margin.
+    fn a_bird_is_pushed_out_of_a_column_to_its_margin() {
+        let bald = Vec3::new(10.0, 2.0, -5.0);
+        let clear = |point: Vec3| {
+            let hits = [hit(bald, 4.5, 25.0, point)];
+            steer_clear(
+                point,
+                hits.into_iter().filter(|h| h.edge < BIRD_MARGIN),
+                Vec2::X,
+            )
+        };
+        let middle = bald + Vec3::Y * 10.0;
+        let pushed = clear(middle);
+        assert!((pushed.distance(bald.xz()) - (4.5 + BIRD_MARGIN)).abs() < 1e-4);
+        assert!(
+            (pushed - bald.xz()).normalize().dot(Vec2::Y).abs() > 0.99,
+            "dead centre goes sideways to the heading: {pushed}"
+        );
+        let on_edge = bald + Vec3::new(4.5, 10.0, 0.0);
+        assert!((clear(on_edge) - (bald.xz() + Vec2::X * 7.5)).length() < 1e-4);
+        let on_margin = bald + Vec3::new(4.5 + BIRD_MARGIN, 10.0, 0.0);
+        assert_eq!(clear(on_margin), on_margin.xz());
+        let over = bald + Vec3::new(1.0, 25.0 + BIRD_MARGIN + 0.5, 0.0);
+        assert_eq!(clear(over), over.xz());
+    }
+
+    /// One bird on a 30 m circle round `center`, `clearance` above its
+    /// highest ground, with a bald laid on the circle.
+    fn flock_over_bald(clearance: f32) -> (App, Entity, Vec3) {
+        let terrain = Terrain::new();
+        let route = Route {
+            center: Vec2::new(-400.0, 300.0),
+            radius: Vec2::splat(30.0),
+            phase: 0.0,
+            speed: 0.2,
+        };
+        let top = route
+            .circuit()
+            .map(|at| terrain.mesh_height_at(at))
+            .fold(f32::NEG_INFINITY, f32::max);
+        let flight = Flight {
+            cruise: top + clearance,
+            lands: false,
+        };
+        let on_route = route.sample(1.0 / 0.2).0;
+        let bald = on_route.extend(terrain.mesh_height_at(on_route)).xzy();
+        let bird = Wildlife::new(Kind::Raven, route, Some(flight));
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .insert_resource(terrain.clone())
+            .insert_resource(crate::world::WorldClock::default())
+            .add_message::<CreatureSound>()
+            .add_systems(Update, move_wildlife);
+        app.world_mut().spawn((
+            Anomaly::new(AnomalyKind::MosquitoBald, 0),
+            Cycle::default(),
+            GlobalTransform::from_translation(bald),
+        ));
+        let id = app
+            .world_mut()
+            .spawn((bird.initial_pose(&terrain), bird))
+            .id();
+        (app, id, bald)
+    }
+
+    /// The bird's nearest pass to the bald across the ground over one circuit.
+    fn nearest_pass(app: &mut App, id: Entity, bald: Vec3) -> f32 {
+        let mut nearest = f32::INFINITY;
+        for _ in 0..((TAU / 0.2) / 0.05) as usize {
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_millis(50));
+            app.update();
+            let at = app.world().get::<Transform>(id).expect("bird").translation;
+            nearest = nearest.min(at.xz().distance(bald.xz()));
+        }
+        nearest
+    }
+
+    #[test]
+    fn a_low_flock_bends_round_a_bald_column_and_a_high_one_flies_over() {
+        let (mut low, id, bald) = flock_over_bald(12.0);
+        let pass = nearest_pass(&mut low, id, bald);
+        assert!(pass > 4.5 + BIRD_MARGIN - 0.05, "flew through at {pass} m");
+        let (mut high, id, bald) = flock_over_bald(60.0);
+        let pass = nearest_pass(&mut high, id, bald);
+        assert!(pass < 1.0, "a flock above the reach was bent ({pass} m)");
+    }
+
+    #[test]
+    // The landing raven by the hangar keeps to the air, silent, over a
+    // grinder's hush, and calls and lands as before away from it.
+    fn a_raven_neither_lands_nor_calls_where_the_birds_are_hushed() {
+        let terrain = Terrain::new();
+        let (kind, route, flight) = flight_routes(&terrain)[0];
+        assert!(flight.lands);
+        let run = |grinder: bool| {
+            let mut app = App::new();
+            app.insert_resource(Time::<()>::default())
+                .insert_resource(terrain.clone())
+                .add_message::<CreatureSound>()
+                .add_systems(Update, move_wildlife);
+            if grinder {
+                let at = route
+                    .center
+                    .extend(terrain.mesh_height_at(route.center))
+                    .xzy();
+                app.world_mut().spawn((
+                    Anomaly::new(AnomalyKind::MeatGrinder, 0),
+                    Cycle::default(),
+                    GlobalTransform::from_translation(at),
+                ));
+            }
+            let bird = Wildlife::new(kind, route, Some(flight));
+            let id = app
+                .world_mut()
+                .spawn((bird.initial_pose(&terrain), bird))
+                .id();
+            let (mut lowest, mut calls) = (f32::INFINITY, 0);
+            for _ in 0..720 {
+                app.world_mut()
+                    .resource_mut::<Time>()
+                    .advance_by(Duration::from_millis(50));
+                app.update();
+                lowest = lowest.min(app.world().get::<Wildlife>(id).expect("raven").air);
+                calls += app
+                    .world_mut()
+                    .resource_mut::<Messages<CreatureSound>>()
+                    .drain()
+                    .filter(|sound| sound.cue == Cue::Call)
+                    .count();
+            }
+            (lowest, calls)
+        };
+        assert_eq!(run(true), (1.0, 0));
+        let (lowest, calls) = run(false);
+        assert!(lowest == 0.0 && calls >= 2, "{lowest} {calls}");
     }
 
     #[test]

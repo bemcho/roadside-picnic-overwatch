@@ -13,6 +13,10 @@ The plants' budgets come from their in-game size: `tools/build_far_plant_lods.py
 runs this tool for every species.
 
 The source may embed KTX2 textures (Blender cannot read them): they are stripped before import.
+
+A Tripo scan slimmed by gltfpack imports as islands split at every UV and normal seam, and
+collapsing never crosses an island's border (a 46k-triangle car stalls at 5.6k): `--weld` merges
+coincident vertices first. UVs are per corner, so they survive; the far tier is shaded afresh.
 """
 
 import argparse
@@ -22,6 +26,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import bmesh
 import bpy
 
 GLB_MAGIC, JSON_CHUNK, BIN_CHUNK = 0x46546C67, 0x4E4F534A, 0x004E4942
@@ -86,6 +91,7 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("target", type=Path)
     parser.add_argument("--triangles", type=int, required=True)
+    parser.add_argument("--weld", action="store_true", help="merge coincident vertices first")
     args = parser.parse_args(argv)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -100,6 +106,12 @@ def main():
     if any(abs(v) > 1e-6 for v in (*source.location, *source.rotation_euler)):
         raise ValueError(f"{args.source} has a node transform; bake it first")
 
+    if args.weld:
+        welded = bmesh.new()
+        welded.from_mesh(source.data)
+        bmesh.ops.remove_doubles(welded, verts=welded.verts, dist=1e-5)
+        welded.to_mesh(source.data)
+        welded.free()
     far = decimated(source, args.triangles)
     bpy.data.objects.remove(source)
     bpy.context.view_layer.objects.active = far

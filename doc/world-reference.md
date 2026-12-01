@@ -1312,6 +1312,13 @@ the stalker stands still.
   guns shoot them, and a `Downed` creature stops moving and posing until it
   returns (a machine does not return; see Mutants). Wildlife is otherwise
   decorative and has no collision.
+  *Birds and the anomalies* (`movement.rs`, `zone/senses.rs`): a flying bird
+  whose next point lies within `BIRD_MARGIN` 3 m of an anomaly's footprint,
+  and no more than its reach plus 3 m above it (`AnomalyField::near`), is
+  pushed out across the ground to that margin (`steer_clear`), so a low flock
+  slides round a bald's invisible 25 m column; one above it flies straight
+  over. A landing raven whose perch circuit lies where the birds are hushed
+  (below) keeps to the air, and no bird calls inside the birds' hush.
 - **Artifact showcase** (`src/world/base/artifacts.rs`): all 14 supplied
   artifacts sit on individual lit pedestals in two seven-table rows inside the
   hangar. The west row stays outside the aisle and the east row hugs the wall,
@@ -1357,6 +1364,33 @@ the stalker stands still.
   mutant patrols use the same pad, water, road, spacing, and leash checks. A landed
   strike respawns the stalker. Mutants keep to the Zone: Harmont, the cordoned
   hangar yard and the occupied vehicle are safe.
+  *Mutts and the anomalies* (`wary.rs`, the radii in `zone/senses.rs`
+  `mutt_sense`): inside an anomaly's whine radius (grinder 15 m, bald 10,
+  bolt 12, jelly 6, heat 8, ghost 10, measured across the ground from its
+  edge; a sleeper not yet woken gives none) a Mutt whines (`Cue::Whine`) at
+  once and then every 2 to 4 s (`whine_gap`, seeded by its home), never calls,
+  and slows to its 1.25 m/s walk unless striking or bolting. While it
+  patrols, returns or bolts, `step` rejects any step that lands deeper inside
+  a keep-out (grinder 6 m, bald 4, bolt 5, jelly 2, heat 3, ghost 4); one
+  already inside may step out or along. A chase or strike lifts that, so the
+  stalker can lure a Mutt in. An `AnomalyDischarged` within `FRIGHT` 40 m sends
+  it bolting away from the blast at its sprint for `BOLT` 4 s with one yelp
+  (`Cue::Yelp`), however many go off meanwhile; then it recovers home. Other
+  mutants pay no heed.
+  *Taken by the anomalies* (`victims.rs`): every standing mutant within
+  `ROAM` 182 m of the stalker is judged as a living body by `effect`
+  (`Senses::takes`): moving if its pace is above 0.05; a cobweb's touch and a
+  heat patch's scorch leave it be. One taken lies as a carcass
+  (`Downed::carcass`): a bald presses it to `FLAT` 0.22 of its height and 1.3
+  times as long instead of tipping it, and it lies `CARCASS` 240 s before
+  sinking, returning 37 s later as any downed creature does. A `Swarm` of 12
+  flies (`swarm.rs`, shared speck mesh, circling within 0.6 m, 0.2 to 0.8 m
+  up) hangs over it for as long, shown only while the daylight is above
+  `FLY_DAYLIGHT` 0.25. `WildlifeTaken { index, kind, species, at }` tells the
+  Zone (`feed_on_wildlife`): a grinder lies spent `GRINDER_REST`, a woken
+  sleeper sleeps again, and it writes `AnomalyDischarged` (which startles the
+  Mutts near it). The anomaly is not marked found; the carcass is its tell.
+  Carcasses are not saved (the remains log can take `WildlifeTaken`).
   The original textured models use the shared wildlife rig, with species-specific
   foot and head weights. Rebuild the GLBs in `assets/models/mutants/medium/` with the
   wildlife pipeline above (they ship 37.8-39.9k triangles with 2048 px maps,
@@ -1513,19 +1547,26 @@ the stalker stands still.
   (`AnomalyKind`), in a fixed table (`placements`): nine on open ground in the
   Zone, the Garage's witch's jelly pit, silver cobweb and shadow, and a
   mosquito bald 45% of the way from the 27th marker to the Garage, then Chapter 4's 27
-  hazards and the crater seal's bald, appended so the first 13 keep their indices (see
+  hazards and the crater seal's bald, then the scatter's 46 (indices 41-86, below),
+  appended so the first 13 keep their indices (see
   **Chapter 4**: sleepers, linked bolts, a grinder spanning the crater road, a shimmer
   that is sent). Each is
   invisible or near so until `Found`; one pure rule (`effect`) says what it
   does to a victim (offset, height, moving, prone, living), tested without a
   world. Radius and reach (m): bald 4.5 / 25 (it kills anything under it,
   the galosh too); meat grinder 3 / 3 (kills the living, then lies spent
-  600 s); witch's jelly 1.6 / 0.6; burning fluff 10 / 3 (harmless to a
+  600 s); witch's jelly 1.6 / 0.6 (a leg in it goes soft, `Effect::Maim`:
+  `Maimed` halves the stalker's walk, stops running and jumping and wobbles the
+  left shin 0.2 rad, until a respawn or load or the hangar yard, `cure_in_yard`;
+  it kills a body lying in it, one standing in it 3 s, `JELLY_IMMERSION` counted
+  in `Immersed` and wearing off as fast once clear, and the galosh); burning fluff 10 / 3 (harmless to a
   suited stalker); silver cobweb 1 / 3 (a touch starts `HeartFailure`: the
   stalker drops dead 180 s later, wherever they are, every other anomaly
   still taking them meanwhile; dying of anything else clears it,
   `heal_on_respawn`); merry ghost 3.5 / 3
-  (active 14 s of every 45); shadow 1.5 (harmless); lightning 4 / 12 (a bolt
+  (active 14 s of every 45; it kills a body standing in it and throws one lying
+  low 2-4 m straight out, clear of its whirl when that is in reach, alive:
+  `Effect::Shove`, `shove`, `Shoved`, landed on the ground by `throw_shoved`); shadow 1.5 (harmless); lightning 4 / 12 (a bolt
   every 9 s after 1.5 s of sparks; prone bodies are spared); heat patch
   12 / 3 (scorches after 2.5 s); crawling shimmer 6 / 8 (takes only what
   moves: walking, running, crawling or climbing; a body standing or lying
@@ -1570,24 +1611,84 @@ the stalker stands still.
   never at load (`src/zone/bake.rs`, `cargo test --release bake_scatter --
   --ignored`): a jittered 8 m lattice (±3.2 m, `lattice_hash`) over the Zone
   inside the edge mist's 200 m band and 10 m off the Perimeter wall, each spot
-  excluded (yard, water, 15 m either side of the marked road and Chapter 4's
-  track, 30 m around the existing rows) or scored for the kinds whose rule it
-  meets (jelly: 0.4 m below its 6 m ring, preferring sites and road shoulders;
-  grinder: within 6 m of a road where the free width between footprints and
-  banks over 35% is under 14 m; bald and ghost: grade under 5% in the open,
-  the ghost within 40 m of a site; lightning: `Wetlands` wetness over 0.5
-  within 25 m of the railway or metal, paired 8–14 m; heat: grade under 8%,
-  dry, 40 m from water; fluff: 4–20 m off the railway or the pylon line;
-  cobwebs by hand). It reads the ground through `world::dump::Ground`, the
-  cells `dump_masks` writes, and writes `scatter_lattice.csv` (every spot,
-  its verdict and, when legal, its measured features) and
-  `scatter_candidates.csv` (kind, spot, score, lightning partner) beside the
-  world dumps for the overlay. The 2026-12-01 bake: 105 640 spots, 101 754
-  legal (water 883, routes 1 353, rows 959, outside 691); candidates jelly
-  6 065, grinder 188, bald 8 487, ghost 558, heat 17 420, fluff 2 184 and
-  lightning none: the marsh's wet ground lies at least 63 m from the railway
-  and 132 m from metal, so lightning's rows come from the fallback ranking of
-  legal spots by those features.
+  excluded (yard, water, 15 m either side of the marked road, Chapter 4's
+  track and its quarry and crater ramps, 30 m around rows 0-40) or scored for
+  the kinds whose rule it meets (jelly: 0.4 m below its 6 m ring on ground
+  under a 35% grade, preferring sites and road shoulders; grinder: within 6 m
+  of a road, on ground under 35%, where the free width between footprints and
+  banks over 35% is under 14 m (every such spot is on the railway's bed); bald
+  and ghost: grade under 5% in the open, the ghost within 40 m of a site;
+  lightning: `Wetlands` wetness over 0.5 within 25 m of the railway or metal,
+  paired 8–14 m; heat: grade under 8%, dry, 40 m from water; fluff: 4–20 m
+  off the railway or the pylon line; cobwebs by hand). It reads the ground
+  through `world::dump::Ground`, the cells `dump_masks` writes, and writes
+  `scatter_lattice.csv` (every spot, its verdict and, when legal, its measured
+  features), `scatter_candidates.csv` (kind, spot, score, lightning partner)
+  and `scatter.json` (every row, the routes and the sites' footprints) beside
+  the world dumps; `python3 tools/plot_scatter_overlay.py [--scale 2]` draws
+  them over the hillshaded ground as `scatter_overlay.png`. The 2026-12-01
+  bake: 105 640 spots, 101 523 legal (water 883, routes 1 720, rows 823,
+  outside 691); candidates jelly 4 129, grinder 113, bald 8 487, ghost 558,
+  heat 17 420, fluff 2 184 and lightning none.
+  **Selection** (`select`, `QUOTA`): the batch appends 46 rows, indices
+  41-86 (`src/zone/scatter.rs`, generated `scatter/rows.rs`, sorted by kind,
+  then west to east): bald 10 (41-50), grinder 4 (51-54), jelly 8 (55-62),
+  fluff 6 (63-68), cobweb 3 (69-71), ghost 4 (72-75), lightning 3 linked
+  pairs (76-81), heat 5 (82-86). Kinds choose in order of
+  scarce ground (cobweb, lightning, grinder, ghost, fluff, jelly, heat,
+  bald), each best score first (ties by a hash of the spot), on the 0.1 m
+  grid the table is written at. A row joins only if: it is on legal ground;
+  its reach keeps 5 m (`ROUTE_BED`) from every marked route's middle line
+  (a bolt's middle too); it lies 20 m from any row and 60 m from one of its
+  kind, rows 0-40 included, but for its own bolt partner; the batch spreads
+  each kind 200 m apart (`SPREAD`; not lightning or the cobwebs); and the
+  batch covers at most a quarter of the 3 m corridor round any site's
+  footprint (`CORRIDOR`, `CORRIDOR_SHUT`, sampled every 2 m), so no row
+  shuts the only way in. A kind that cannot fill its quota fails the bake
+  (`Shortage`); a bake whose rows do not begin with the committed table
+  refuses to write (the save keys anomalies by index: a later bake only
+  appends). **Lightning** finds no spot by its rule: the marsh's wet ground
+  lies at least 63 m from the railway and 132 m from metal. It falls back
+  (controller ruling, 2026-12-01; thresholds unchanged) to legal spots with
+  wetness over 0.5 ranked by `wetness + 1 - nearest(railway, metal) / 25`, in
+  pairs: the three pairs lie on the marsh's east rim, 66-96 m from the
+  railway and 294-359 m from metal (wetness 0.50-0.60). The **cobwebs** are
+  hand-picked dim interiors: the most-roofed walkable cell, reached on foot
+  from outside, of the old factory's hall (150.5, 236.5), the plague
+  quarter's house (415.7, 78.7) and the brick factory's shed (29.1, 305.0),
+  found in the 2026-11-30 colliders dump (a pillar more than 2 m over the
+  ground overhead, none at body height). `placements()` appends the batch
+  after the seal (`scatter::rows`: its kind's radius, always on watch, a
+  bolt's `link` its partner's index); tests pin rows 0-40
+  (`the_hand_placed_rows_never_move`) and the batch
+  (`the_committed_rows_never_move`), and a saved find in the batch is found
+  again on loading. Each new row takes its seeded remains and sounds from its
+  kind, as every row does. One gap is left: the fluff at index 65 and the heat
+  patch at 85, by the railway south of the level crossing and some 290 m off
+  Chapter 4's walk, leave 5.5 m between their edges.
+- **Zone dressing inputs** (`src/zone/dump.rs`, `src/story/dump.rs`,
+  `src/world/dump.rs`; design 8, plan `2026-12-01-zone-ambient-saturation`,
+  task 1): what DressingLab (`~/Projects/Hobby/julia-projects/DressingLab`)
+  places the Zone's ambient items from, written by the ignored `dump_` tests
+  beside the other world dumps. `anomalies.csv` is `placements()` row by row
+  (index, kind, centre, radius, reach, `obvious`, `kept_out`, linked
+  partner), so it grows with the anomaly table; `zone.json` is the window
+  the Zone's bakes cover (inside the 200 m edge mist, `zone::bake`).
+  `story_routes.json` holds both chapters' complete routes leg by leg, which
+  `routes.json` (vehicles only) does not: Chapter 1 by galosh from the yard
+  to the Perimeter gate, marked to the 27th marker, unmarked to the Garage's
+  landing, then on foot to the full empty; Chapter 4 on foot from the
+  Borscht's door to the crawl hole, along the track to the quarry, down its
+  haul road and down the crater's to the Sphere's pool. `roads.json` is every
+  graded path (`roads::tracks`: routes, site drives, the railway bed, both
+  ramps) with its surface and widths, the road and trail graph; `sites.csv`
+  every site's kind, middle, footprint radius, entrance and junction;
+  `alignments.json` adds the Perimeter wall and its two ways in (the
+  Institute gate for the car, the crawl hole on foot); `zone_props.csv` the
+  Zone model catalogue's files and sizes. `masks/meta.json` now also carries
+  the stalker's wading depth (1.05 m), the car's ford depth (0.6 m) and grip
+  grade (0.66) and the 128 m tile size, so approach corridors are walked and
+  dressing is counted per tile the game's way.
 - **Vehicles judged and wrecked** (`src/zone/{hulls,wreckage}.rs`; design 4,
   plan `2026-12-01-zone-vehicle-wrecks`, tasks 2-3). The stalker's car, the
   galosh and the carrier he has taken are judged as hulls, apart from whoever
@@ -1605,7 +1706,9 @@ the stalker stands still.
   spares a moving vehicle's crew; the cobweb never reaches a rider; behind a
   closed hull (the car's Faraday cage) nothing else does; the open galosh's
   crew is judged as on foot, so the shimmer still takes a moving galosh's
-  crew and spares a still one. A wrecked hull does not by itself kill. Each
+  crew and spares a still one. A rider is never maimed or shoved: the
+  jelly's soft leg and the ghost's roll are for people on foot, and a whirl
+  that meets a crewed galosh turns the hull over with its crew instead. A wrecked hull does not by itself kill. Each
   trigger is judged once (`judge_hulls`, `HullStruck`), and discharges the
   anomaly unless a crewed occupant's own death does; a wreck or flip marks the
   anomaly found. The UN patrol and Harmont traffic never enter the Zone and
@@ -1706,11 +1809,9 @@ the stalker stands still.
   model the anomaly remains, the vehicle wrecks and the ambient dressing
   spawn (spec 07, `doc/Research-Ambient.txt`). `ZoneProp::model()` gives the
   model to spawn now as `ZoneModel { near, far, scale, yaw, origin }`
-  (meters per model unit; the yaw faces it +Z). A prop whose own file awaits
-  a paid Tripo generation the user has not approved (`Origin::AwaitingTripo`:
-  only the station wagon) shows an existing stand-in, so no stream waits on
-  a model; `ZoneProp::awaited()` names the file it will have, and its path
-  constant sits in `planned!` (`src/assets/mod.rs`) until the file lands. Files of its own live in
+  (meters per model unit; the yaw faces it +Z). Every prop has its own file
+  (`Origin::{Derived, Blender, Tripo}`, `Origin::has_own_file`) or reuses a
+  runtime model (`Reuse`, `Bend`). Files of its own live in
   `assets/models/zone/{medium,low}/`: one primitive and one material each,
   identity node, grounded at y = 0, centered on the footprint, length along
   +Z, so they load with `load_single_primitive` and instance; the far tier has
@@ -1719,7 +1820,8 @@ the stalker stands still.
   are preloaded by their owners. Budgets (tests `made_models_*`): small props
   near ≤ 3,000 triangles with one ≤ 1024 px texture, far ≤ 600; rolling
   stock, pylons, the watchtower and the lift near ≤ 12,000 (≤ 2048 px), far
-  ≤ 1,500; the warehouse near ≤ 60,000, far ≤ 6,000. No zone model is a
+  ≤ 1,500; the station wagon near ≤ 48,000 (≤ 2048 px), far ≤ 2,000; the
+  warehouse near ≤ 60,000, far ≤ 6,000. No zone model is a
   landmark, so none has a `uhd/` tier. The sources and uncompressed tiers
   are in the assets workspace's `models/zone/`.
   - Warehouse: the Tripo shed (open steel frame, gantry, crates) the game
@@ -1742,6 +1844,24 @@ the stalker stands still.
     ~5.6 MB on the GPU, loaded once); the four tiers' geometry is ~2 MB.
     The scan's wheelsets are not measured gauge-true: they sit under the
     1.435 m track of `railway.rs` by eye, not to the centimeter.
+  - Station wagon: a paid Tripo generation (2026-12-01, task 9e11c65f, Set
+    recipe: v3.1, extreme texture, detailed geometry; 1.93 M triangles, one
+    8K map, 64 MB), a VAZ-2102-like 1970s estate with faded paint, rust and
+    glassless windows. The source is the workspace's
+    `models/zone/uhd/station_wagon.glb` (the task's model as downloaded);
+    `python3 tools/derive_zone_models.py tripo` turns it lengthwise along +Z
+    (`cut_scan_piece.py --turn -90`, its bonnet faced +X) and scales it to
+    1.66 m across the mirrors, which puts it at the real car's
+    1.66 x 1.52 x 4.04 m (across, up, along), then slims it within a 0.5 %
+    error bound (2 cm) to 46,567 triangles with its map at 2048 px, and
+    collapses a 1,996-triangle far tier (`build_far_lod.py --weld`: the
+    slimmed scan imports as islands split at every seam, which collapsing
+    never crosses, so unwelded it stalls at 5.6k). The bound is set by
+    renders: 1 % (34k) rags the tyres and tears a door seam, 2 % (28k)
+    opens holes in the roof, so the budget follows the model rather than
+    the 12k of the rigs. GPU cost about 7 MB (2048 px BC7 with mips 5.6 MB,
+    geometry ~1.5 MB). The yard's sedan (`Sedan`, scale 6) is a third
+    longer than a real car; the wagon is true to size.
   - Blender props: `python3 tools/derive_zone_models.py props` runs
     `tools/build_zone_props.py` in headless Blender (about 20 s a prop,
     mostly the AO bake), then collapses the far tiers (the budget, or half a
@@ -1770,8 +1890,9 @@ the stalker stands still.
     watchtower's roof plinth at `zone::WATCHTOWER_LAMP_MOUNT` (0, 8.76, 0).
     GPU cost about 1.4 MB a prop (1024 px BC7 with mips; geometry under
     0.3 MB), ~39 MB for all 26 (36.4 MB textures, 2.3 MB geometry). With
-    the warehouse (~20 MB) and the rolling stock (~7.6 MB), the made zone
-    models hold ~67 MB of VRAM from the preload on.
+    the warehouse (~20 MB), the rolling stock (~7.6 MB) and the station
+    wagon (~7 MB), the made zone models hold ~74 MB of VRAM from the
+    preload on.
   - Decal atlas `textures/zone/decals.ktx2` (`ZONE_DECALS`): 2048 px, a 4 x 4
     grid of 512 px cells (`ZoneDecal::uv`, v down), 11 used, each shape on a
     transparent ground; painted by `python3 tools/paint_zone_decals.py
@@ -1786,7 +1907,7 @@ the stalker stands still.
     | Black candle figure, boots (one, pair, softened), gas mask (whole, cracked), torn rubber suit, ceramic container, lead canister, ampoules, burst bottles, papers and boards | `ZoneProp` of the same name (made in Blender) |
     | Human skeleton (lying, partial), dog skeleton, bird carcass, flattened bird | `HumanSkeleton`, `PartialSkeleton`, `DogSkeleton`, `BirdCarcass`, `FlattenedBird` (made in Blender) |
     | Crushed or rolled sedan, pressed helicopter, twisted quarry truck, wrecked crawler, galosh | `Sedan`, `Helicopter`, `QuarryTruck`, `Crawler`, `Galosh`: the runtime models at their yard scales, bent once by design 4 |
-    | Station wagon | `StationWagon`: awaits Tripo; the sedan stands in |
+    | Station wagon | `StationWagon` (made, a Tripo generation) |
     | Wrecked Institute drones | `Discdrone`, `Clawdrone` (the machines, reused) |
     | Boxcar, tanker, tank wagon, bogie wreck, flatbed | `Boxcar`, `Tanker`, `TankWagon`, `BogieWreck` (made, cut from the train scan), `Flatbed` (made in Blender); rails twisted by grinders bend `railway.rs`'s rail pieces |
     | Warehouse, hydraulic lift, belongings on tables | `Warehouse` (made), `HydraulicLift`, `TableClutter` (made in Blender) |
@@ -1795,8 +1916,8 @@ the stalker stands still.
     | Hollow-stump stash, stone cairns | `HollowStump` (the marsh kit's `swamp_76`), `CairnStone` (`rock-2m` at 0.3 m) |
     | Old nut trails | the nut mesh of `zone/nuts.rs`, laid in chains |
     | Vitreous trees; pale weeds; mud and oil bogs; dead groves; slime ditches | material variants of `tree_dead`/`tree_birch` and the weed species; `mud_bog`, `dead_forest`, `slime_ditch` as they are |
-    | Pine | none in the workspace (only cards and dead snags) and no procedural trees: awaits Tripo; `tree_dead` stands in |
-    | Feral dog; crows; living dead | `Mutt` stands in for a Tripo dog; `raven`; a townsfolk rig with a desiccated material |
+    | Pine | generated by Tripo (task 79e2c12a); its scan and middle tier wait in the workspace's `models/trees/{uhd,medium}/pine.glb` for the tree pipeline (crown cards, colliders, `canopy.rs`); `tree_dead` stands in until then |
+    | Feral dog; crows; living dead | a rigged Tripo dog with a walk clip waits in the workspace's `models/mutants/medium/feral_dog.glb` for a skinned creature path; `Mutt` stands in until then; `raven`; a townsfolk rig with a desiccated material |
     | Leaves in mid-air, insects | particles built in Rust |
 - **Chapter 1** (`src/story/`): the novel's first run, for the full empty.
   `Chapter` moves through `Stage`s on a pure rule (`next_stage`, tested):
@@ -1829,7 +1950,15 @@ the stalker stands still.
   model (`assets::CANISTERS`, task `canisters-f6e031e0`) at 1.6×. The HUD
   panel (`story/hud.rs`) shows the chapter's title, the objective and, for
   9 s after each stage begins, Red's line (all in `ui/text.rs`); it hides
-  during cut scenes and goes once the chapter is done. Dying restarts the chapter from the yard;
+  during cut scenes and goes once the chapter is done. Kirill and Tender are
+  `Mortal` (`Who::Kirill`, `Who::Tender`, with a `Stride` `walk_crew` keeps and a
+  `DeathRig` on their models), so the anomalies judge them as anyone: one taking
+  either plays their death motion, the splash names them ("KIRILL IS GONE") and
+  the respawn restarts the chapter with both whole. Only Kirill's brush with the
+  Garage's cobweb (`GARAGE_COBWEB`, placement row 10, over the canisters) is
+  the story's and starts no heart failure; his walk round the full empty keeps
+  clear of the jelly pit (`kirill_s_way_round_the_empty_keeps_out_of_the_jelly_pit`).
+  Dying restarts the chapter from the yard;
   the save keeps only whether it is done (`chapter1 done`), so a save made
   mid-run puts the stalker back at the hangar spawn. The story's systems
   run after the player chain (`.after(fly_galosh)`), so a boarding, exit
@@ -1951,7 +2080,9 @@ the stalker stands still.
     He carries `Mortal(Who::Arthur)`, a `Collider` of the townsfolk's body
     (`TOWNSFOLK_BODY`), `Brushes` (he tears cobwebs as Kirill does) and a tooltip
     (`Place::Arthur`, which names X and Z). `keep_arthur` keeps him in the world from the
-    end of Chapter 1 until the sacrifice (the leg Waiting to Rim) and puts him back at the
+    end of Chapter 1 until the sacrifice (the leg Waiting to Rim; on the Rim a missing
+    Arthur is the grinder's, so only a reload brings him back, and a sacrifice skipped
+    in its first second cues no second one) and puts him back at the
     door on every `SaveRestored`, so he does not loiter at the Borscht through Chapter 1's
     evening scenes. He does no pathfinding and no climbing of his own: he stands on the
     rendered mesh or the top of whatever solid Red climbed (`support_height`).
@@ -2049,8 +2180,10 @@ the stalker stands still.
     left free, each 1 m or more clear of every hazard): 85% to the nearest opening
     (`most_inviting_openings_are_deadly`). Every hazard lies within 40 m of the track or a
     ramp (`every_hazard_lies_near_the_route`). The walk is still passable on foot: with
-    every row a solid ring 0.5 m past its reach, the stalker gets along the whole track and
-    from the quarry junction to the crater floor (`the_walk_is_passable`).
+    every anomaly (Chapter 4's, the seal's and the scatter's; all but the ramp grinder) a
+    solid ring 0.5 m past its reach, the stalker gets along the whole track and from the
+    quarry junction to the crater floor (`the_walk_is_passable`); so does the marked road,
+    from the Perimeter to its last marker (`the_marked_road_is_passable`).
   - *Anomaly behaviours* (`anomalies.rs`, `tells.rs`, `nuts.rs`): the four the rows need.
     **Sleepers** (`Temper::Sleeper`, `Sleep`): dormant, so harmless, until a living body
     has crossed their reach (`Crossing` while one is inside, however slowly it crawls);
@@ -2087,10 +2220,17 @@ the stalker stands still.
     the Sphere and shouts (`ARTHUR_SHOUT`, 2.5 s behind him looking at the Sphere) and runs
     for the grinder (the panic bolt, 4.5 m/s, the camera following), the camera holds the
     grinder for his last 1.5 s (drained) and falls to black (2 s) the moment he reaches it,
-    so he is never seen standing in it, then 5 s on Red where he stopped, from the grinder's
-    side, drained. This kill is the story's, not a failure: no `Died`, no splash. When the
-    scene ends or is skipped (`close_walk_scene`, by `WalkScene` telling which scene it was)
-    Arthur is despawned and the grinder rests `GRINDER_REST` 600 s, so Red can walk down;
+    then 5 s on Red where he stopped, from the grinder's side, drained. This kill is the
+    story's, not a failure: no `Died`, no splash. Inside the grinder's ring a scripted cue
+    (`Sacrifice { victim, index, motion }`, `story/expedition/sacrifice.rs`: `reach_grinder`
+    then `take_sacrifice`) starts his grinder death motion under the falling black, writes
+    the grinder's `AnomalyDischarged` and rests it; his `DeathOutcome` follows at the 2.4 s
+    beat. When the scene ends or is skipped, `end_sacrifice` hands on an outcome still
+    held, or, if he never reached the grinder, writes the discharge and an outcome at the
+    grinder's centre: one outcome and one discharge either way (none when a `Respawn`, Red's
+    death or a load, cuts the scene). Then (`close_walk_scene`, by `WalkScene` telling
+    which scene it was) Arthur is despawned and the grinder rests `GRINDER_REST` 600 s, so
+    Red can walk down;
     the leg becomes the Sphere's. The **last words** play on reaching the Sphere's pool (4 s
     on Red, 8 s of Red's words on a black card, `RED_LAST_WORDS`, then 3 s black), and
     nothing answers. As the walk reaches Done `Finished` gains 4 (a save then writes
@@ -2100,6 +2240,10 @@ the stalker stands still.
     by car. Tests `the_walk_scenes_play_on_their_legs`,
     `the_sacrifice_loses_arthur_to_black_as_he_reaches_the_grinder`,
     `the_rim_scene_spares_arthur_until_the_grinder_takes_him`,
+    `the_grinder_takes_arthur_on_screen_and_hands_him_over_once`,
+    `a_sacrifice_skipped_before_the_grinder_still_hands_him_over_once`,
+    `a_sacrifice_skipped_mid_motion_hands_him_over_once`,
+    `a_respawn_cutting_the_sacrifice_hands_nothing_over`,
     `finishing_records_chapter_four_and_wakes_red_at_the_hangar`.
   - *The crater seal* (`zone/crater_seal.rs`, `chapter_four.rs`): the Sphere is not
     approachable but through the ramp grinder. The grinder (`RAMP_GRINDER`, (-1246.2, 88.3),
@@ -2159,7 +2303,8 @@ the stalker stands still.
   (23,840 wall posts, 9,011 boulders, 1,557 trees, 209 vegetation clusters, the
   site and building solids) and about 39 moving. Anything left without a name
   is written as `unnamed:<n>` and counted on stderr.
-- **Audio** (`src/audio/`) is synthesized at startup: looping Zone ambience,
+- **Audio** (`src/audio/`) is synthesized at startup: looping Zone ambience
+  in three stems,
   gait-dependent footsteps, jump and landing, vehicle doors, and a speed-driven
   engine. Wildlife calls, footfalls, takeoff/landing, and fight cues originate
   from the creature's world position; nearby sounds pan with the camera and fade
@@ -2169,6 +2314,43 @@ the stalker stands still.
   within 90 m and fading out by 650 m. Helicopter rotors and machine blasts
   have their own voices (see Rescue helicopter and Machines); a landing nut
   clinks, plops or, in a bald, slams (see Nuts). N mutes both positional and non-positional audio.
+  *Ambience stems* (`audio/{ambience,stems}.rs`): the base (wind, drone, the
+  far moans and pings; 150 s), the birds (the old loop's chirps alone, 150 s,
+  normalized with the base so the two sum to the old loop) and the insects
+  (a soft rasping buzz of four voices, a 12 s seamless loop, RMS 0.045).
+  `sync_ambience_stems` sets each from the listener's ear: the base stays at
+  1; the birds and the insects take the quietest any anomaly makes them
+  (`zone::senses::quiet`): 0 within its hush, measured across the ground from
+  its edge, back to 1 over `FADE` 6 m, eased over about a second. Hushes:
+  grinder 20 m and bald 15 m (both stems), a bolt 30 m only in its 1.5 s
+  warning and for `STRUCK_HUSH` 5 s after a strike, jelly 8 m and heat 12 m
+  (insects only); a sleeper not yet woken hushes nothing. The insects play
+  by day only (times `WorldClock::daylight`). The stems keep playing while
+  paused, as the single loop did.
+  *Anomaly voices* (`audio/anomalies.rs`, all clips made once at startup in
+  `AnomalySounds`): one looping spatial voice per (anomaly, `Hum`) heard at
+  the listener's ear, culled past `CULL` 60 m from the edge; its gain is
+  peak x (1 - across/reach)^2 x the phase factor, spatial scale 1/60 (so the
+  gain, not the panner, fades it). Loops (reach from the edge, peak): bald
+  hum, 31 and 31.3 Hz with harmonics beating at 0.3 Hz plus a 62/62.6 Hz
+  octave pair as loud as the fundamental, for laptop speakers (15 m, 0.9) and inflow
+  hiss (6 m, 0.35); fed grinder creak, fading over `SETTLING` 90 s after a
+  meal (25 m, 0.6; an armed grinder is silent); jelly fizz (3 m, 0.4); ghost
+  whistle rising over `GHOST_RISE` 3 s in gain and pitch (0.6 to 1.2 speed)
+  (30 m, 0.7); bolt buzz, 100 Hz odd harmonics and sparks, rising over the
+  1.5 s warning (30 m, 0.8); heat tinnitus whine at 6.2 kHz (5 m, 0.25);
+  shimmer ticking seven a second with a breeze while it drifts (20 m, 0.6);
+  flies over a `Swarm` by day (12 m, 0.5). Fluff, cobweb and shadow have no
+  loop; a sleeper not yet woken is silent. One-shots (`AnomalyCue`): a bolt's
+  crack and thunder once per strike, whichever pole reports it (full within
+  40 m, gone by 250); a bald's slam (the nut slam's clip, `nuts.rs`) for any
+  bald discharge except one with a nut slam within 9 m that frame, so a nut
+  never slams twice; a ghost's gust as it starts to whirl, which also
+  flushes sparrows (`CreatureSound` `Wings`); a pop as each jelly bubble
+  bursts (`Bubble::bursts`); a dry crackle for a torn cobweb (one a frame);
+  and dry-grass crackle every `CRACKLE_STRIDE` 0.7 m the stalker walks on a
+  heat patch. Pausing despawns every voice and cue; mute (N) starts new
+  voices muted and plays no cues; all leave with the Zone (`DespawnOnExit`).
   Playback follows the system's default audio output.
   *Footsteps* (`audio/footsteps.rs`) sound the ground underfoot: weeds, earth,
   mud, gravel (crushed stone), asphalt, rock, stepping stones and metal, each
@@ -2222,8 +2404,22 @@ the stalker stands still.
   role is `Chest`, under `UpperChest`). The roles are tagged when the scene is ready;
   `DeathPoseSystems` runs in `PostUpdate` after the clips and the bodies' own pitch
   (`pose_arthur` is ordered before it), holds the pose each bone died in, and gives
-  it back when `Dying` is removed, scale included. `Dying` is timed on
-  `Time::elapsed_secs`, which keeps running in `Dead` and under the pause menu.
+  it back when `Dying` is removed, scale included. `Dying` is timed on the
+  `DeathClock`, which runs in the Zone but stops under the pause menu (game time
+  runs on there). **Starting and ending a death** (`src/player/death.rs`):
+  `start_dying` puts `Dying` on the body whose `Mortal` a `Died` names, with the
+  motion `motion(cause)` picks (bald, grinder, ghost, lightning, heat, shimmer and
+  jelly their own; a stopped heart, a mutant, a gun or anything else `Slump`), its
+  yaw the body's facing; `freeze_dying_clips` pauses the body's clips while it dies
+  (`thaw_dying_clips` resumes them). Each motion has a *beat*, when the death splash
+  may start to drain (`DeathMotion::beat`): bald 0.15 s, grinder 2.4, ghost 1.8,
+  lightning 0.6, heat 1.6, shimmer 1.0, jelly 2.0, slump 0.5. At the beat
+  `report_deaths` writes one `DeathOutcome { who, cause, at, anomaly_index,
+  position, yaw, pose }` (`position` is where the hips come to rest, lowered with the
+  body's squash, so a bald's remains lie flat, `pose` the
+  `DeathMotion`), the remains' handoff; `recover_the_dead` clears `Dying` and
+  `Maimed` on a `Respawn` (a load sends one too), dropping an outcome still held:
+  the splash outlasts every beat, so only a death the respawn undoes is.
 - **Sky & lighting** (`src/world/mod.rs`, `weather.rs`) use Bevy's physical `Atmosphere` with
   a `SunDisk` lit at `lux::RAW_SUNLIGHT` and a moon at `MOON_LUX`; the camera runs HDR at
   `Exposure { ev100: 13.0 }` by day, eased toward 9.0 at night by `light_the_sky`. Tune light
@@ -2272,8 +2468,14 @@ the stalker stands still.
   `scene()` returns the scan only once it is resident; a caller despawns its
   instance when the scan leaves, since the VRAM is freed only once nothing
   holds the scene. `GpuScans::plan` loads pinned scans first, then the
-  nearest wants, then prefills spare room in fill order while
-  `PREFILL_HEADROOM_GB` (0.5) stays free; behind the entry curtain, while the
+  nearest wants, then prefills spare room while
+  `PREFILL_HEADROOM_GB` (0.5) stays free: first the scans the stream anchor
+  is nearest to within `PREFILL_LEAD` (500 m; the sites report how far they
+  are, `GpuScans::near`), nearest first, then the rest in fill order. A
+  prefilled scan never makes another leave and, until it shows, is the first
+  to leave itself, so spare VRAM is a cache of the scans the player is
+  heading for (tests `scans_near_the_anchor_prefill_before_the_fill_order_nearest_first`,
+  `under_a_shrinking_budget_a_near_prefill_leaves_before_a_scan_that_showed`); behind the entry curtain, while the
   world's own uploads still land, every admission leaves that headroom.
   Scans load held back in the main world (`RenderAssetUsages::MAIN_WORLD`)
   and are measured in the frame their load finishes. Bevy's mesh allocator
@@ -2338,7 +2540,8 @@ the stalker stands still.
   *GPU tier* (`GpuTier`, `gpu_scans/tier.rs`): effects that scale with the GPU
   read one level, `Modest`, `Strong` or `Exceptional`, decided once at `Startup`
   (`settle_gpu_tier`, before the Zone spawns them) and fixed for the session.
-  It follows the card's size as the driver reports it (the largest device-local
+  It is the starting point for the *GPU governor* below, which moves the
+  shadows with the measured GPU time. It follows the card's size as the driver reports it (the largest device-local
   Vulkan heap, in the same reading as the budget), not the live budget, which
   falls whenever another program holds VRAM and would take a 6 GB card for a
   4 GB one. Under 4.75 GiB is Modest (4 GB cards), 4.75 GiB and up Strong (a
@@ -2368,12 +2571,15 @@ the stalker stands still.
   *Frame trace* (`src/frame_trace.rs`, native only): `--trace-frames <FILE>`
   writes one CSV row per in-game frame, flushed at once so a killed run keeps
   it, with no header:
-  `frame_index,elapsed_s,camera_height_y,admitted,evicted,landed`.
+  `frame_index,elapsed_s,camera_height_y,admitted,evicted,landed,gpu_ms,vram_mb,shadows`.
   `elapsed_s` is `Time<Real>`. The last three list scan paths (`;`-joined) from
   the `ScanTraffic` message: `admitted` started loading this frame, `evicted`
   left the GPU, `landed` showed up on it, so the time gap before a `landed`
   row is the frame that uploaded the scan's last parts (the upload is spread
-  over the frames since it was measured). TraceLab
+  over the frames since it was measured). `gpu_ms` is the GPU time of the
+  newest frame Bevy's timestamp queries reported (a few frames behind; empty
+  in frames where none arrived), `vram_mb` the game's VRAM use at the
+  driver's last reading, `shadows` the governor's level (0 Low to 4 Ultra). TraceLab
   (`~/Projects/Hobby/julia-projects`, `--frames`) reads the first five
   columns. On the RTX 2060 by the hangar a landing was a 115-200 ms gap at
   full clocks and 1.1-2.4 s while the driver held the GPU at P3/P5, before
@@ -2381,6 +2587,66 @@ the stalker stands still.
   `a_row_lists_each_kind_of_scan_traffic_in_its_column`,
   `a_quiet_frame_leaves_the_scan_columns_empty` (`frame_trace.rs`),
   `frames_trace_to_the_named_file` (`launch.rs`).
+  *GPU governor* (`src/render/{gpu_time,governor}.rs`): the card's size picks
+  where quality starts; the time the GPU actually spends per frame moves it.
+  `RenderDiagnosticsPlugin` stays on for its timestamp queries (pipeline
+  statistics are disabled in `main.rs`), and `read_gpu_frame_time` sums the
+  newest frame's top-level `render/<pass>/elapsed_gpu` spans, every view's
+  (`GpuFrameTime`). GPU utilization cannot judge headroom: under vsync a frame
+  that needs 20 ms of a 16.7 ms refresh waits for the next one and the GPU
+  idles 40% of the time. `govern_gpu_quality` (in game, `InGamePhase::Running`)
+  judges each 1 s window's mean GPU time against the frame budget: the
+  primary monitor's refresh interval, never shorter than 60 FPS's (a 144 Hz
+  panel is judged at 60) and 60 FPS where unknown or without vsync,
+  lengthened to the main app's own CPU time per frame (`MainCpuTime`, First
+  to Last) up to twice that interval, since GPU work inside a CPU-bound frame
+  costs no frame rate; `--target-fps <N>` replaces all of that (30 on a weak
+  card spends its GPU on quality at 30 FPS). Five windows in a row under 85%
+  step one level up, two over 100% one level down; between them the level
+  holds. Headroom counts only while the frames themselves come within 110%
+  of the budget: a frame late past the main app's own time is held up by the
+  render thread or presenting, and more cascades and reach add render-thread
+  work (shadow casters culled and queued per cascade), so the level holds. Samples in the second after a step are dropped (the new shadow maps
+  allocate then); a level stepped down from is barred 60 s, doubling to 8 min
+  each time it fails again (back to 60 s if it had held over 8 min). The
+  levels are the sun's shadows, `LADDER`: Low (2 cascades, 1024 px, 0.6 of
+  the zoom-fitted reach), Reduced (3, 2048, 0.8), Balanced (4, 2048, 1.0: the
+  look before the governor), High (4, 4096, 1.0) and Ultra (4, 4096, 1.5).
+  They change without compiling a pipeline: cascades are uniforms
+  (`fit_view_to_zoom` refits them on a step), the map size is a texture in
+  Bevy's per-frame cache (`size_shadow_maps`). Filtering, MSAA and HDR would
+  recompile every material and are not knobs; the tier's own effects (the
+  Golden Sphere's) are built on entering the Zone and stay as settled. Modest
+  and Strong start at Balanced, Exceptional at High (`start_level`);
+  `--gpu-tier` pins the level at the forced tier's start (the governor does
+  not run). The log says `GPU: shadows start at Balanced` and each step,
+  `GPU: shadows Balanced -> High (frame budget 16.7 ms)`. When the NVIDIA
+  driver holds low clocks (P3/P5) GPU times read 25-40% higher and the
+  governor steps down; "Prefer Maximum Performance" is the remedy. Tests:
+  `sustained_headroom_steps_up_one_level_at_a_time`,
+  `between_the_thresholds_the_level_holds`,
+  `sustained_overrun_steps_down_to_low_and_no_further`,
+  `a_frame_late_for_another_reason_does_not_step_up`,
+  `a_frame_a_little_late_still_has_headroom`,
+  `a_single_window_over_between_headroom_resets_the_count`,
+  `samples_right_after_a_step_are_dropped`,
+  `a_level_that_failed_is_barred_and_backs_off`,
+  `a_level_that_held_long_before_failing_is_barred_the_least`,
+  `the_budget_is_the_refresh_interval_but_never_past_60_fps`,
+  `a_target_frame_rate_replaces_the_display_and_the_cpu_frame`,
+  `a_cpu_bound_frame_lends_the_gpu_its_time_down_to_30_fps`,
+  `each_tier_starts_at_its_level`,
+  `balanced_shadows_are_the_games_look_before_the_governor`,
+  `the_level_sets_the_cascade_count_and_reach`, `a_forced_tier_pins_the_level`,
+  `the_shadows_start_at_the_tiers_level` (`governor.rs`), the four in
+  `gpu_time.rs` and `a_target_frame_rate_parses_and_a_bad_one_is_ignored`
+  (`launch.rs`). Measured on the T1200 proxy (RTX 2060, `--vram 4`,
+  `vram-hog --leave 4`, the junction walk in the playtest window, 2026-12-01):
+  GPU time at Low 10.4 ms, Balanced 10.5, Ultra 10.6 (median; the main
+  opaque pass dominates, so the shadows' range is small at this size); a
+  step costs no frame gap; with `--target-fps 30` the governor climbed
+  Balanced to Ultra in 12 s, +50 MB of VRAM; no out-of-memory error, no gap
+  over 41 ms against 54 ms on main.
   *Light clustering* (`src/render/mod.rs`): `RenderTuningPlugin` sets Bevy's
   `GlobalClusterSettings::gpu_clustering` to `None` in its `finish`, after
   `PbrPlugin`'s, so lamps are assigned to clusters on the CPU (0.2 ms a frame).
@@ -2431,12 +2697,19 @@ the stalker stands still.
   Perimeter gun writes `Died { who, cause, at }` (the stalker, or Arthur on Chapter 4's walk),
   and the Zone stops (`InGamePhase::Dead`, held
   like a pause: the world stays spawned, its sounds stop as in a pause and
-  only the ambience plays on; Esc does nothing). Over
+  only the ambience plays on; Esc does nothing). The body's death motion plays
+  first, for its beat (see **Stalker model**, death poses: 0.15 s for a bald to
+  2.4 s for a grinder); everything below counts from the beat. Over
   1.4 s the player camera's `ColorGrading` drains to gray (`post_saturation`
   1 to 0) and dims by 1.2 stops, while a full-screen veil flushes dark red and
-  settles to 45 % black. "THE ZONE TOOK YOU" (or "ARTHUR IS GONE" when `Fallen`
-  says Arthur died) fades in at 0.6 s and "You wake at the hangar,
-  alive and empty-handed." at 1.8 s (`ui/text.rs`). At 4.5 s the splash writes
+  settles to 45 % black. The title fades in at 0.6 s: what took the stalker
+  ("THE BALD PRESSED YOU FLAT", "THE MEAT GRINDER WRUNG YOU OUT", "THE MERRY
+  GHOST THREW YOU DOWN", "THE BOLT FOUND YOU", "THE GROUND BURNED YOU THROUGH",
+  "THE SHIMMER TOOK YOU", "THE WITCHES' JELLY HAD YOU"; "THE ZONE TOOK YOU" for a
+  stopped heart, whose cobweb is never told, and every other death), or the name
+  of a story character who died ("ARTHUR IS GONE", "KIRILL IS GONE", "TENDER IS
+  GONE", from `Fallen { who, cause }`); "You wake at the hangar,
+  alive and empty-handed." follows at 1.8 s (`ui/text.rs`). At 4.5 s the splash writes
   `Respawn`, the stalker wakes at the hangar and the colour returns at once. While
   Chapter 4's walk is under way (`Expedition::UnderWay`) the line is "The walk is
   lost." and the splash writes `LoadSave` of the newest save instead, keeping what
@@ -2471,7 +2744,8 @@ the stalker stands still.
   remains are kept, like the found anomalies, by a chapter replay. After the
   remains come the vehicle wrecks, `wreck <id> <hull> <kind> <anomaly> <seed>
   <x> <z> <yaw> <cx> <cz>` (hull `car`, `carrier` or `galosh`; kind the
-  anomaly's word, `bald` ... `shimmer`; cx, cz the anomaly's center; at most
+  anomaly's word, `bald` ... `shimmer`; yaw to 0.1 mrad, so a hull facing
+  down an axis saves `0`; cx, cz the anomaly's center; at most
   16, `zone/wreckage.rs`: `WreckLog`, `WreckRecord`), and then one line per
   damaged hull, `damage <hull> <wrecked|running> <stall> <tyres 0|1> <scorch>
   <seed>` (scorch 0: none; `Fleet`, `Condition`). They are read the same way

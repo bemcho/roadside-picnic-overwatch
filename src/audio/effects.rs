@@ -242,3 +242,23 @@ pub(super) fn wing_rustle() -> Arc<[u8]> {
         (low * 1.85 + (white - low) * 0.17) * flutter * envelope
     })
 }
+
+/// A Mutt uneasy by an anomaly: a thin nasal whine, rising then sagging.
+pub(super) fn mutt_whine() -> Arc<[u8]> {
+    voice(
+        0x3A11,
+        &[(0.0, 0.48, 760.0, 1180.0), (0.55, 0.42, 1090.0, 690.0)],
+        0.16,
+        7.0,
+    )
+}
+
+/// A Mutt bolting: two sharp, high yelps.
+pub(super) fn mutt_yelp() -> Arc<[u8]> {
+    voice(
+        0x7E1F,
+        &[(0.0, 0.10, 1320.0, 1880.0), (0.14, 0.17, 1640.0, 820.0)],
+        0.46,
+        24.0,
+    )
+}

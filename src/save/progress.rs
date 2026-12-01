@@ -274,14 +274,22 @@ fn wreck_line(record: &WreckRecord) -> String {
         center,
     } = record;
     format!(
-        "{WRECK} {id} {} {} {anomaly} {seed} {} {} {yaw} {} {}\n",
+        "{WRECK} {id} {} {} {anomaly} {seed} {} {} {} {} {}\n",
         hull.word(),
         kind_word(*kind),
         at.x,
         at.y,
+        heading(*yaw),
         center.x,
         center.y
     )
+}
+
+/// A wreck's heading to a tenth of a milliradian, so a hull that faced
+/// straight down an axis saves as `0` rather than a float's leftover.
+fn heading(yaw: f32) -> f32 {
+    // Adding 0.0 turns a rounded -0.0 into 0.0.
+    (yaw * 1e4).round() / 1e4 + 0.0
 }
 
 /// The wrecks the lines hold; a line that doesn't read is dropped, as is a
@@ -589,6 +597,23 @@ mod tests {
         text = text.replace("chapter1", &format!("{lines}chapter1"));
         let read = Progress::from_text(&text).expect("the save reads");
         assert_eq!(remains_ids(&read), (106..130).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_wreck_keeps_its_heading_to_a_tenth_of_a_milliradian() {
+        use crate::zone::sample_wreck;
+
+        let yaw_word = |yaw: f32| {
+            let line = wreck_line(&WreckRecord {
+                yaw,
+                ..sample_wreck(1)
+            });
+            line.split(' ').nth(8).unwrap_or_default().to_owned()
+        };
+        assert_eq!(yaw_word(0.000_000_000_001_818_997_4), "0");
+        assert_eq!(yaw_word(-0.000_000_01), "0", "no negative zero");
+        assert_eq!(yaw_word(0.612_345_7), "0.6123");
+        assert_eq!(yaw_word(-1.5), "-1.5");
     }
 
     #[test]

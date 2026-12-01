@@ -3,29 +3,35 @@
 //! Anomalies (`anomalies.rs`) lie where the novel's would: mostly unseen, each
 //! with its own tell (`tells.rs`), found with thrown nuts (`nuts.rs`). The
 //! Institute's marked road (`markers.rs`) leads to the Garage (`garage.rs`),
-//! where Chapter 1 goes. What the Zone leaves of its victims is kept in the
-//! save (`remains.rs`). Artifacts are still placeholder geometry.
+//! where Chapter 1 goes. The rows past the hand-placed ones are the
+//! scatter's, baked offline (`scatter.rs`, `bake.rs`). What the Zone leaves
+//! of its victims is kept in the save (`remains.rs`). Artifacts are still
+//! placeholder geometry.
 
 mod anomalies;
 #[cfg(test)]
 mod bake;
 pub(crate) mod chapter_four;
 pub(crate) mod crater_seal;
+#[cfg(test)]
+mod dump;
 pub(crate) mod field;
 pub(crate) mod garage;
 mod hulls;
 pub(crate) mod markers;
 mod nuts;
 pub(crate) mod remains;
+pub(crate) mod scatter;
+pub(crate) mod senses;
 mod tells;
 mod wreck;
 mod wreckage;
 
-#[cfg(test)]
-pub(crate) use anomalies::RAMP_GRINDER_RADIUS;
 pub(crate) use anomalies::barring_bald;
 pub use anomalies::{Anomaly, AnomalyDischarged, AnomalyKind, Discoveries};
 pub(crate) use anomalies::{Cycle, GRINDER_REST, KeepOut, Spared};
+#[cfg(test)]
+pub(crate) use anomalies::{RAMP_GRINDER_RADIUS, placements};
 #[cfg(test)]
 pub(crate) use hulls::shove_velocity;
 pub(crate) use hulls::{Condition, Fleet, HullKind};
@@ -98,9 +104,13 @@ impl Plugin for ZonePlugin {
                     anomalies::wake_sleepers,
                     hulls::judge_hulls,
                     anomalies::trigger_anomalies,
-                    hulls::strike_hulls,
-                    wreckage::wreck_hulls,
-                    hulls::tick_stalls,
+                    anomalies::throw_shoved,
+                    (
+                        hulls::strike_hulls,
+                        wreckage::wreck_hulls,
+                        hulls::tick_stalls,
+                    )
+                        .chain(),
                     anomalies::heal_on_respawn,
                     anomalies::stop_hearts,
                     nuts::throw_nut,
@@ -142,6 +152,13 @@ impl Plugin for ZonePlugin {
                     .chain()
                     .after(hulls::tick_stalls)
                     .run_if(in_state(AppState::InGame)),
+            )
+            .add_message::<senses::WildlifeTaken>()
+            .add_systems(
+                Update,
+                senses::feed_on_wildlife
+                    .after(anomalies::trigger_anomalies)
+                    .run_if(in_state(InGamePhase::Running)),
             );
     }
 }

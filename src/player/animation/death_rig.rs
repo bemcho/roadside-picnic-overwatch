@@ -6,7 +6,7 @@
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
-use super::dying::{BoneRole, DeathMotion, Dying, DyingPose, pose};
+use super::dying::{BoneRole, DeathClock, DeathMotion, Dying, DyingPose, pose};
 
 /// The bone names of a human rig, by [`BoneRole`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,7 +190,7 @@ fn turn_in_model(tree: &Query<(&ChildOf, &Transform)>, mut entity: Entity, model
 /// Moves, turns and scales each dying body's model; gives a model whose body
 /// no longer dies the transform it died with.
 pub(crate) fn pose_dying_rigs(
-    time: Res<Time>,
+    clock: Res<DeathClock>,
     bodies: Query<(&Dying, &Transform), Without<DeathRig>>,
     mut rigs: Query<(&mut DeathRig, &mut Transform, &ChildOf)>,
 ) {
@@ -201,7 +201,7 @@ pub(crate) fn pose_dying_rigs(
         match bodies.get(body.parent()) {
             Ok((dying, body)) => {
                 let frame = body.rotation.inverse() * Quat::from_rotation_y(dying.yaw);
-                let now = pose(dying.motion, dying.age(time.elapsed_secs()));
+                let now = pose(dying.motion, dying.age(clock.0));
                 *transform = posed_root(&base, &now, dying.motion, frame);
             }
             Err(_) => {
@@ -215,7 +215,7 @@ pub(crate) fn pose_dying_rigs(
 /// Turns each dying body's role bones; gives a bone whose body no longer
 /// dies the turn it died with.
 pub(crate) fn pose_dying_bones(
-    time: Res<Time>,
+    clock: Res<DeathClock>,
     bodies: Query<&Dying>,
     mut bones: Query<(&mut RoleBone, &mut Transform)>,
 ) {
@@ -225,13 +225,32 @@ pub(crate) fn pose_dying_bones(
         };
         match bodies.get(bone.body) {
             Ok(dying) => {
-                let now = pose(dying.motion, dying.age(time.elapsed_secs()));
+                let now = pose(dying.motion, dying.age(clock.0));
                 transform.rotation = posed_bone(held.frame, held.base, now.bone(bone.role));
             }
             Err(_) => {
                 transform.rotation = held.base;
                 bone.held = None;
             }
+        }
+    }
+}
+
+/// How far a soft leg's shin wobbles, in radians, and how often, per second.
+const LIMP: f32 = 0.2;
+const LIMP_RATE: f32 = 1.3;
+
+/// Wobbles the left shin of a body with a soft leg (`Maimed`) over its
+/// clip, which writes it afresh each frame. A dying body's pose wins.
+pub(crate) fn limp_maimed(
+    time: Res<Time>,
+    limping: Query<(), (With<crate::player::Maimed>, Without<Dying>)>,
+    mut bones: Query<(&RoleBone, &mut Transform)>,
+) {
+    let wobble = LIMP * (time.elapsed_secs() * std::f32::consts::TAU * LIMP_RATE).sin();
+    for (bone, mut transform) in &mut bones {
+        if bone.role == BoneRole::ShinL && limping.contains(bone.body) {
+            transform.rotation *= Quat::from_rotation_x(wobble);
         }
     }
 }
@@ -269,6 +288,8 @@ mod tests {
     use std::time::Duration;
 
     use bevy::ecs::system::RunSystemOnce;
+
+    use crate::player::Maimed;
 
     use super::*;
 
@@ -358,7 +379,7 @@ mod tests {
 
     fn rigged_app() -> (App, Rigged) {
         let mut app = App::new();
-        app.insert_resource(Time::<()>::default()).add_systems(
+        app.init_resource::<DeathClock>().add_systems(
             Update,
             (capture_dying_rigs, pose_dying_rigs, pose_dying_bones).chain(),
         );
@@ -409,9 +430,7 @@ mod tests {
     }
 
     fn step(app: &mut App, seconds: f32) {
-        app.world_mut()
-            .resource_mut::<Time>()
-            .advance_by(Duration::from_secs_f32(seconds));
+        app.world_mut().resource_mut::<DeathClock>().0 += seconds;
         app.update();
     }
 
@@ -470,5 +489,46 @@ mod tests {
         step(&mut app, 0.1);
         let after = [rig.model, rig.hips, rig.thigh, rig.hand].map(|e| transform(&app, e));
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn a_soft_leg_wobbles_its_shin_and_no_other_bone() {
+        let mut world = World::new();
+        world.insert_resource(Time::<()>::default());
+        let body = world.spawn((Maimed, Transform::default())).id();
+        let model = world
+            .spawn((
+                DeathRig::new(Rig::Stalker),
+                Transform::default(),
+                ChildOf(body),
+            ))
+            .id();
+        let bone = |world: &mut World, name: &str| {
+            world
+                .spawn((
+                    Name::new(name.to_owned()),
+                    Transform::default(),
+                    ChildOf(model),
+                ))
+                .id()
+        };
+        let shin = bone(&mut world, "shin.L");
+        let other = bone(&mut world, "shin.R");
+        world
+            .run_system_once(move |mut commands: Commands, rigs: RigTree| {
+                tag_role_bones(&mut commands, model, &rigs);
+            })
+            .expect("tags the rig");
+        world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f32(0.2));
+        world.run_system_cached(limp_maimed).expect("runs");
+        let turn = world.get::<Transform>(shin).expect("shin").rotation;
+        let angle = turn.angle_between(Quat::IDENTITY);
+        assert!(angle > 0.05 && angle <= LIMP + 1e-3, "{angle}");
+        assert_eq!(
+            world.get::<Transform>(other).expect("shin").rotation,
+            Quat::IDENTITY
+        );
     }
 }

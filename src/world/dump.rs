@@ -8,8 +8,8 @@ use std::fs;
 
 use bevy::prelude::*;
 
-use crate::dump::{out_dir, source, write_csv};
-use crate::player::ON_FOOT_MAX_GRADE;
+use crate::dump::{out_dir, snake_case, source, write_csv};
+use crate::player::{ON_FOOT_MAX_GRADE, TRAVERSAL_LIMITS};
 
 use super::canopy;
 use super::cordon;
@@ -17,7 +17,7 @@ use super::hydrology::Wetlands;
 use super::map::RAILWAY;
 use super::pylons::PYLON_LINE;
 use super::sites;
-use super::terrain::{HALF_SIZE, SPACING, Terrain};
+use super::terrain::{HALF_SIZE, SPACING, TILE_SIZE, Terrain};
 use super::turrets::{Gun, Post, posts};
 
 /// The placement masks after TerrainLab's three planes, in `masks.bin`.
@@ -76,6 +76,12 @@ pub(crate) fn near_site(at: Vec2, clearance: f32) -> bool {
 /// Inside the hangar yard's walls.
 pub(crate) fn in_yard(at: Vec2) -> bool {
     cordon::inside_yard(at)
+}
+
+/// The Zone's site footprints, each its middle and radius (what
+/// `near_site` keeps clear): the corridors the anomaly scatter leaves open.
+pub(crate) fn zone_footprints() -> impl Iterator<Item = (Vec2, f32)> {
+    sites::zone_sites().map(|(_, center, footprint)| (center, footprint))
 }
 
 /// How far `at` lies from metal in the Zone (the substations, the rolling
@@ -164,22 +170,33 @@ fn dump_masks() {
     fs::write(dir.join("field.bin"), planes_bytes(field)).expect("write field.bin");
     fs::write(dir.join("masks.bin"), planes_bytes(masks)).expect("write masks.bin");
     fs::write(dir.join("wetlands.bin"), planes_bytes(wetlands)).expect("write wetlands.bin");
-    let meta = format!(
+    fs::write(dir.join("meta.json"), meta_json(spacing, cells)).expect("write meta.json");
+    println!(
+        "wrote {cells} x {cells} cells at {spacing} m to {}",
+        dir.display()
+    );
+}
+
+/// The masks' `meta.json`: the grid, the planes' names, and what the labs
+/// need to walk and drive it the game's way: the stalker's steepest ground
+/// (`max_grade`) and deepest wade, the car's deepest ford and steepest
+/// grip, and the streaming tile's side.
+fn meta_json(spacing: f32, cells: usize) -> String {
+    let origin = -HALF_SIZE;
+    let [wade_depth, ford_depth, car_max_grade] = TRAVERSAL_LIMITS;
+    format!(
         "{{\n  \"source\": \"{}\",\n  \"spacing\": {spacing},\n  \"origin_x\": {origin},\n  \
          \"origin_z\": {origin},\n  \"dim_x\": {cells},\n  \"dim_z\": {cells},\n  \
          \"half_size\": {HALF_SIZE},\n  \"max_grade\": {ON_FOOT_MAX_GRADE},\n  \
+         \"wade_depth\": {wade_depth},\n  \"ford_depth\": {ford_depth},\n  \
+         \"car_max_grade\": {car_max_grade},\n  \"tile_size\": {TILE_SIZE},\n  \
          \"height\": \"Terrain::mesh_height_at\",\n  \
          \"field_planes\": [\"height\", \"water_depth\", \"road_mask\"],\n  \
          \"mask_planes\": [{}],\n  \"wetland_planes\": [{}]\n}}\n",
         source(),
         quoted(&MASKS),
         quoted(&WETLANDS),
-    );
-    fs::write(dir.join("meta.json"), meta).expect("write meta.json");
-    println!(
-        "wrote {cells} x {cells} cells at {spacing} m to {}",
-        dir.display()
-    );
+    )
 }
 
 /// `turrets.csv`: one row per gun, south to north, posed as the game spawns
@@ -215,9 +232,9 @@ fn dump_turrets() {
 }
 
 /// `alignments.json`: the lines the dressing follows, as the game lays
-/// them: the railway's polyline (`map::RAILWAY`) and the planned pylon line
-/// (`pylons::PYLON_LINE`) with its towers' nominal stations, in world meters
-/// `[x, z]`.
+/// them: the railway's polyline (`map::RAILWAY`), the planned pylon line
+/// (`pylons::PYLON_LINE`) with its towers' nominal stations, and the
+/// Perimeter wall with its two ways in, in world meters `[x, z]`.
 #[test]
 #[ignore = "writes a world dump for the offline analysis tools"]
 fn dump_alignments() {
@@ -235,14 +252,117 @@ fn alignments_json() -> String {
         out,
         "  \"railway\": {{\"points\": [{}]}},\n  \"pylons\": {{\"wall\": {}, \
          \"substation\": {}, \"substation_site\": \"landmark-substation\", \
-         \"spacing_m\": {:.1}, \"towers\": [{}]}}\n}}\n",
+         \"spacing_m\": {:.1}, \"towers\": [{}]}},\n  \"cordon\": {}\n}}\n",
         list(&RAILWAY),
         xz(&line.wall),
         xz(&line.substation),
         line.spacing,
         list(&line.towers()),
+        cordon_json(),
     );
     out
+}
+
+/// The Perimeter wall, along `x` from `z[0]` to `z[1]`, and its ways into the
+/// Zone: the Institute gate, wide enough for a car, and the crawl hole under
+/// the walled-up breach, on foot.
+fn cordon_json() -> String {
+    let entry = |name: &str, at: Vec2, half_width: f32, mode: &str| {
+        format!(
+            "{{\"name\": \"{name}\", \"at\": [{:.3}, {:.3}], \"half_width_m\": {half_width:.3}, \
+             \"mode\": \"{mode}\"}}",
+            at.x, at.y
+        )
+    };
+    format!(
+        "{{\"x\": {:.3}, \"z\": [{:.3}, {:.3}], \"entries\": [{}, {}]}}",
+        cordon::PERIMETER_X,
+        -cordon::EDGE,
+        cordon::EDGE,
+        entry(
+            "perimeter_gate",
+            cordon::PERIMETER_GATE,
+            cordon::PERIMETER_GATE_HALF,
+            "car"
+        ),
+        entry("crawl_hole", cordon::CRAWL_HOLE, cordon::HOLE_RIM.y, "foot"),
+    )
+}
+
+/// A graded path as the roads dump writes it (`roads::dumped_tracks`).
+pub(super) struct Track {
+    pub surface: &'static str,
+    pub half_width: f32,
+    pub shoulder: f32,
+    pub points: Vec<Vec2>,
+}
+
+/// `roads.json`: every graded path, the road and trail graph the labs walk:
+/// the routes, each site's drive, the railway bed and both haul ramps. Tracks
+/// meet where one starts or ends on another's point.
+#[test]
+#[ignore = "writes a world dump for the offline analysis tools"]
+fn dump_roads() {
+    let tracks = super::roads::dumped_tracks();
+    let path = out_dir().join("roads.json");
+    fs::write(&path, roads_json(&tracks)).expect("write roads.json");
+    println!("wrote {} tracks to {}", tracks.len(), path.display());
+}
+
+fn roads_json(tracks: &[Track]) -> String {
+    let xz = |p: &Vec2| format!("[{:.3}, {:.3}]", p.x, p.y);
+    let rows: Vec<_> = tracks
+        .iter()
+        .enumerate()
+        .map(|(index, track)| {
+            format!(
+                "    {{\"index\": {index}, \"surface\": \"{}\", \"half_width_m\": {:.3}, \
+                 \"shoulder_m\": {:.3}, \"points\": [{}]}}",
+                track.surface,
+                track.half_width,
+                track.shoulder,
+                track.points.iter().map(xz).collect::<Vec<_>>().join(", ")
+            )
+        })
+        .collect();
+    format!(
+        "{{\n  \"source\": \"{}\",\n  \"tracks\": [\n{}\n  ]\n}}\n",
+        source(),
+        rows.join(",\n")
+    )
+}
+
+const SITE_HEADER: &str =
+    "site,kind,landmark,in_zone,x,z,footprint_m,entrance_x,entrance_z,junction_x,junction_z";
+
+/// One row per site, in `LANDMARKS` order (the row is its index): its kind,
+/// whether it is a named landmark, whether it is in the Zone, its middle,
+/// footprint radius, entrance and the road junction its drive leaves from.
+fn site_rows() -> Vec<String> {
+    sites::dumped_sites()
+        .enumerate()
+        .map(|(index, (kind, landmark, in_zone, center, footprint, entrance, junction))| {
+            format!(
+                "{index},{},{landmark},{in_zone},{:.3},{:.3},{footprint:.3},{:.3},{:.3},{:.3},{:.3}",
+                snake_case(&format!("{kind:?}")),
+                center.x,
+                center.y,
+                entrance.x,
+                entrance.y,
+                junction.x,
+                junction.y,
+            )
+        })
+        .collect()
+}
+
+/// `sites.csv`: every site's footprint and entrance.
+#[test]
+#[ignore = "writes a world dump for the offline analysis tools"]
+fn dump_sites() {
+    let rows = site_rows();
+    let path = write_csv("sites.csv", SITE_HEADER, &rows);
+    println!("wrote {} sites to {}", rows.len(), path.display());
 }
 
 #[test]
@@ -255,7 +375,8 @@ fn the_alignments_dump_names_the_frozen_lines() {
     )));
     assert_eq!(
         json.matches('[').count(),
-        RAILWAY.len() + PYLON_LINE.towers().len() + 4
+        // The railway's, the pylons', the cordon's z span, entries and their spots.
+        RAILWAY.len() + PYLON_LINE.towers().len() + 4 + 4
     );
 }
 
@@ -276,5 +397,61 @@ fn every_gun_stands_its_muzzle_above_the_ground() {
     for post in posts {
         let muzzle = post.muzzle_at_spawn();
         assert!(muzzle.y > terrain.height_at(post.base.x, post.base.z) + 1.0);
+    }
+}
+
+#[test]
+fn the_roads_dump_lists_every_graded_track_with_its_surface() {
+    let tracks = super::roads::dumped_tracks();
+    let json = roads_json(&tracks);
+    assert_eq!(json.matches("\"surface\"").count(), tracks.len());
+    for surface in ["asphalt", "dirt", "ballast", "ramp"] {
+        assert!(
+            json.contains(&format!("\"surface\": \"{surface}\"")),
+            "{surface}"
+        );
+    }
+    assert!(tracks.iter().all(|track| track.points.len() >= 2));
+}
+
+#[test]
+fn the_sites_dump_gives_each_site_its_footprint_and_entrance() {
+    let rows = site_rows();
+    assert_eq!(rows.len(), 32);
+    assert_eq!(SITE_HEADER.split(',').count(), 11);
+    for row in &rows {
+        assert_eq!(row.split(',').count(), 11, "{row}");
+    }
+    assert!(
+        rows.iter()
+            .any(|row| row.contains(",abandoned_substation,") && row.contains(",true,"))
+    );
+    assert!(
+        rows[0].starts_with("0,institute,true,false,"),
+        "{}",
+        rows[0]
+    );
+}
+
+#[test]
+fn the_alignments_dump_names_the_cordon_s_ways_in() {
+    let json = alignments_json();
+    assert!(json.contains(&format!("\"cordon\": {{\"x\": {:.3}", cordon::PERIMETER_X)));
+    for entry in ["\"perimeter_gate\"", "\"crawl_hole\""] {
+        assert!(json.contains(entry), "{entry}");
+    }
+}
+
+#[test]
+fn the_masks_meta_carries_the_traversal_limits_and_tile_size() {
+    let meta = meta_json(2.0, 3);
+    for key in [
+        "tile_size",
+        "wade_depth",
+        "ford_depth",
+        "car_max_grade",
+        "max_grade",
+    ] {
+        assert!(meta.contains(&format!("\"{key}\": ")), "{key}");
     }
 }

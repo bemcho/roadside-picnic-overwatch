@@ -52,10 +52,12 @@ pub use collision::{
 };
 #[cfg(test)]
 pub(crate) use cordon::PERIMETER_X;
-pub(crate) use cordon::in_zone;
 pub(crate) use cordon::{Boom, InstitutePass, PATROL_RADIUS, PATROL_TURNS};
+pub(crate) use cordon::{in_zone, inside_yard};
 #[cfg(test)]
-pub(crate) use dump::{Ground, grade, in_yard, metal_distance, near_site, polyline_distance};
+pub(crate) use dump::{
+    Ground, grade, in_yard, metal_distance, near_site, polyline_distance, zone_footprints,
+};
 pub(crate) use explosions::Blast;
 pub use footing::{Footing, Underfoot, footing_under};
 pub(crate) use golden_sphere::{SPHERE_LAYER, SPHERE_SHADOW_LAYER};
@@ -88,6 +90,7 @@ pub(crate) use townsfolk::Pedestrian;
 pub(crate) use turrets::{Gun, GunSound};
 pub use weather::{Sky, Weather, Wind, WorldClock};
 pub(crate) use wildlife::{CreatureSound, Cue as CreatureCue, Kind as CreatureKind};
+pub(crate) use wildlife::{FLY_DAYLIGHT, Swarm};
 
 use bevy::camera::visibility::{RenderLayers, VisibilityRange};
 use bevy::light::atmosphere::ScatteringMedium;
@@ -270,6 +273,8 @@ impl Plugin for WorldPlugin {
                     wildlife::move_mutants,
                     wildlife::march_machines,
                     wildlife::fell_downed,
+                    wildlife::take_mutants,
+                    (wildlife::dress_swarms, wildlife::buzz_swarms).chain(),
                 ),
                 (explosions::set_off_blasts, explosions::burn_blasts).chain(),
                 wildlife::pose_wildlife,
