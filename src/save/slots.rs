@@ -80,14 +80,34 @@ fn list_in(dir: &Path) -> Vec<SlotInfo> {
 /// so the player sees it before saving over it.
 #[cfg(not(target_arch = "wasm32"))]
 fn read_slot(dir: &Path, slot: Slot) -> Option<SlotInfo> {
-    let progress = match std::fs::read(dir.join(slot.file_name())) {
+    let path = dir.join(slot.file_name());
+    let progress = match std::fs::read(&path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
         Err(_) => None,
         Ok(bytes) => String::from_utf8(bytes)
             .ok()
-            .and_then(|text| Progress::from_text(&text)),
+            .and_then(|text| Progress::from_text(&text))
+            .map(|progress| dated(progress, &path)),
     };
     Some(SlotInfo { slot, progress })
+}
+
+/// A v1 save holds no date: its file's modification time stands in, for
+/// the lists to show and sort by.
+#[cfg(not(target_arch = "wasm32"))]
+fn dated(progress: Progress, path: &Path) -> Progress {
+    if progress.saved_at != 0 {
+        return progress;
+    }
+    let modified = std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_secs());
+    Progress {
+        saved_at: modified,
+        ..progress
+    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -245,6 +265,41 @@ mod tests {
                 (Slot::Player(1), true),
                 (Slot::Player(4), false),
                 (Slot::Player(5), false),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_v1_save_is_dated_by_its_file() {
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let dir = scratch("v1-date");
+        std::fs::create_dir_all(&dir).expect("made");
+        let v1 =
+            "roadside-picnic progress 1\nhours 9\nstalker 1 2 3\ncar 4 5 6 0.5\nsurveyed 0101\n";
+        let path = dir.join(Slot::Player(1).file_name());
+        std::fs::write(&path, v1).expect("written");
+        write_in(&dir, Slot::Player(2), &saved_at(1_600_000_000)).expect("written");
+        let set_modified = |path: &Path, at: u64| {
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .and_then(|file| file.set_modified(UNIX_EPOCH + Duration::from_secs(at)))
+                .expect("dated");
+        };
+        set_modified(&path, 1_700_000_000);
+        // A v2 save keeps the date written in it, whatever its file says.
+        set_modified(&dir.join(Slot::Player(2).file_name()), 1_800_000_000);
+        let listed: Vec<(Slot, Option<u64>)> = list_in(&dir)
+            .into_iter()
+            .map(|info| (info.slot, info.progress.map(|p| p.saved_at)))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (Slot::Player(1), Some(1_700_000_000)),
+                (Slot::Player(2), Some(1_600_000_000)),
             ]
         );
         let _ = std::fs::remove_dir_all(&dir);

@@ -31,7 +31,8 @@ pub(crate) struct Progress {
     /// Every chapter ever finished, which a replay never clears: it lists
     /// the chapters to replay.
     pub finished: BTreeSet<u8>,
-    /// When it was saved, in seconds since 1970 (0 for a v1 save).
+    /// When it was saved, in seconds since 1970 (0 for a v1 save, which the
+    /// slot list dates by its file instead).
     pub saved_at: u64,
     pub surveyed: Vec<bool>,
 }

@@ -2178,7 +2178,8 @@ the stalker stands still.
   `roadside-picnic progress 2`, then `saved <unix seconds>` and the old
   lines (hours, stalker, car, an optional carrier, found anomalies,
   `chapter1 done`, `chapter4 done`, `finished <chapters ever finished>`, surveyed);
-  a v1 file still reads (no date), as does a v2 one from before Chapter 4 (no
+  a v1 file still reads (no date: the lists show and sort it by the
+  file's modification time), as does a v2 one from before Chapter 4 (no
   `chapter4 done`: not done). A chapter that stands done is always among those
   finished. A file the game can't read (damaged, not UTF-8, no
   permission) is listed as "Unreadable save" and can't be loaded; saving

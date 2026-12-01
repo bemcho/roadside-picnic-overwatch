@@ -599,8 +599,8 @@ sequenceDiagram
   `saved <unix seconds>`, `hours`, `stalker x y z`, `car x y z yaw`, optional
   `carrier x z yaw`, `found`, `chapter1 done`, `chapter4 done` and `finished`,
   and `surveyed` as a 0/1 string. A v1 file (no `saved`, no `finished`) still
-  reads, as does a v2 one from before Chapter 4 (no `chapter4 done`, so not
-  done); a chapter that stands done is inserted into `finished` on reading. A wrong
+  reads, dated in the lists by its modification time (`slots::dated`), as
+  does a v2 one from before Chapter 4 (no `chapter4 done`, so not done); a chapter that stands done is inserted into `finished` on reading. A wrong
   header, a non-finite number or a parse error, like a file that is not UTF-8
   or can't be read at all, makes the slot "Unreadable save" (`read_slot`),
   listed but not loadable; only a missing file leaves the slot out.
