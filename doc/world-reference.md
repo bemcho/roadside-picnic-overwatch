@@ -2190,7 +2190,8 @@ the stalker stands still.
     shows the slot, the date and time it was written (in UTC, labeled), the game clock
     and the place (`place_at`, else "the Zone" or "Harmont"). F5 in the
     Zone (walking or paused, not dead nor in a cut scene) pauses and opens
-    the save list (Save 1 to 6; a used slot asks before overwriting; with
+    the save list (Save 1 to 6; a used slot asks before overwriting; a save
+    goes back to where F5 was pressed, the game or the pause menu; with
     Chapter 1 under way the title warns it is saved from its start; Chapter 4's
     walk is saved from its start without the note); L in
     the pause menu opens the load list; Esc goes back to the pause menu;
