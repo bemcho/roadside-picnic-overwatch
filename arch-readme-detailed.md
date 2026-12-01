@@ -656,8 +656,8 @@ sequenceDiagram
 
 ### 5.1 `Terrain` is a function, not a mesh
 
-`Terrain` (`world/terrain.rs:99-102`) holds exactly one field, `roads:
-RoadNetwork`. Every height, depth, slope and mask is evaluated as pure math at
+`Terrain` (`world/terrain.rs:103-107`) holds the `roads: RoadNetwork` and one
+cache, `detail` (below). Every height, depth, slope and mask is evaluated as pure math at
 the moment it is asked for: "Pure math until `Terrain::build_grid` is called — insert as
 a resource so any system can sample the ground" (`terrain.rs:97-98`);
 "everything is deterministic — same seed" (`terrain.rs:6`, `SEED` =
@@ -667,7 +667,13 @@ anything to construct (`Terrain::new`, `terrain.rs:105-109`).
 
 **Why a function.** The same answer is needed by the async landscape build, the
 streamed 2 m tiles, collision, pathfinding, wildlife routes, scenery scatter,
-the ramp cut images and every test, on any thread, with no shared mutable state.
+the ramp cut images and every test, on any thread, with no shared mutable state
+but one write-once cache: `DetailHeights` (`terrain.rs:113`), the 2 m detail
+mesh's vertex heights of each playable tile, a `OnceLock` per tile behind an
+`Arc` that every clone shares. A tile is filled when `build_grid` builds its
+detail mesh (the heights are at hand) or else on the first `mesh_patch` read
+(about 10 ms a tile); a click's search reads tens of thousands of these
+vertices, at about 2 µs a sample (precalculate once).
 `Terrain` is `Clone`, so a worker gets its own copy (`landscape.rs:127`) or an
 `Arc` (`scenery.rs:222-248`).
 
@@ -714,10 +720,10 @@ dioramas or the yard, which come after it in the stack.
 |---|---|---|---|
 | `height_at(x, z)` | `terrain.rs:112, 211` | The analytic surface | Building other fields, scatter, tests |
 | `mesh_height_at(at)` | `:117` | The rendered triangles: 2 m inside 1,792 m, 8 m or 16 m beyond, with the same anti-diagonal split as the index buffer (`[a, c, b, b, c, d]`, `:383`) and the same edge stitching (`vertex_height`, `:151`) | Feet, wheels, clicks, the camera, pads, the cut images |
-| `water_depth_at(x, z)` | `:180` | `Wetlands::depth(land_height)`, clamped at 0 | Walking, driving, routes, scatter |
+| `water_depth_at(x, z)` | `:212` | `Wetlands::depth(land_height)`, clamped at 0; 0 without the land's height where `Wetlands::deepest` is not positive (all but the pools, the lake and the coast) | Walking, driving, routes, scatter |
 | `can_wade(from, to, depth)` | | Whether a move stays in shallow enough water | `move_player`, vehicles |
 | `normal_at(x, z)` | `:256` | Central difference, e = 0.25 m | Slope tests, grounding |
-| `mesh_patch(box)` → `MeshPatch` | `:190, 459-540` | The 2 m vertices of a box once; `grade_at` (`:468`) is the slope of the triangle under a point, `height_at` (`:477`) the rendered height there (what `mesh_height_at` gives), `steep_rims` (`:499`) the steep triangles bordering gentle ones | The route planner's per-mover grade limits; the locator ring |
+| `mesh_patch(box)` → `MeshPatch` | `:227, 528-620` | The 2 m vertices of a box, read from `DetailHeights`; `grade_at` (`:537`) is the slope of the triangle under a point, `height_at` (`:552`) the rendered height there (what `mesh_height_at` gives, where `covers`, `:545`), `steep_rims` (`:574`) the steep triangles bordering gentle ones | The route planner's per-mover grade limits and its solids' ground; the locator ring |
 | `small_mesh_patch(box, limit)` | `:209` | `mesh_patch`, unless the box holds more than `limit` vertices or leaves the detail tiles | The locator ring (4096 vertices) |
 | `woodland_at`, `surface_weights_at` | `:266, 292` | Masks from roads, base, quarry, ash and slope | Vegetation, terrain vertex colours |
 | `road_mask` | | The road's blend at a point | Exposure, grading, clearances |
@@ -1713,6 +1719,8 @@ sequenceDiagram
    28 m, then by 84 m. `find_path_within`:
    - picks a cell of `max(0.5, sqrt(area / 260,000))` m, so a long trip stays
      under about 260k cells;
+   - reads the ground each pillar is reached from off one `mesh_patch` of the
+     box plus `GROUND_SLACK` (8 m), not nine `mesh_height_at` calls a pillar;
    - `rasterize`s the box: a cell is blocked by grade (from `MeshPatch`), water
      deeper than the limit, or a pillar grown by the mover's radius; steep rims
      are marked but **not grown**;
@@ -1867,7 +1875,10 @@ and `TrackLinkL/R`. A re-export that renames a node silently freezes it.
 - The click ray uses last frame's camera transform (the chain runs before
   propagation).
 - `find_path` is synchronous: a click can run up to four searches (two boxes,
-  then the slope-blind pair) in one frame.
+  then the slope-blind pair) in one frame. Near the crater that is 14-67 ms
+  once the tiles under it are sampled, 46-129 ms before (`time_click_orders`,
+  an ignored release test that prints each click's cost and a fingerprint of
+  its waypoints).
 - Most player queries use `.single()`: there is one stalker, one camera, one
   `Ears`.
 - The free group (`drive_patrol`, `drive_traffic`, `flash_beacons`) is unordered

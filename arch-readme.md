@@ -444,7 +444,11 @@ One UHD scan's trip through that loop (see `arch-readme-detailed.md` §3.2):
 - `mesh_height_at(point)` follows the rendered triangles, including the 2 m,
   8 m, and horizon interpolation/stitching rules.
 - `water_depth_at(x, z)` is used by walking, driving, wildlife validation, and
-  scenery rejection.
+  scenery rejection; it skips the land's height where no water can be.
+- `mesh_patch(box)` reads the 2 m detail mesh's vertices from a per-tile cache
+  shared by every clone of `Terrain`, filled once a session when the tile's
+  detail mesh is built or else on the first read (click orders' searches, the
+  locator ring).
 - `normal_at(x, z)` drives slope checks and grounding.
 - `woodland_at` and the site masks decide where vegetation belongs.
 - `road_mask` drives terrain exposure, grading, and scenery clearances.
