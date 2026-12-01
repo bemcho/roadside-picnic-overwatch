@@ -128,7 +128,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
 | RAM and GPU (UHD scans from RAM, GPU scan budget, `--vram`, `GpuTier` and `--gpu-tier`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/{mod,rigs}.rs`, `frame_trace.rs` |
 | Entering the Zone (curtain) | `ui/curtain.rs` |
-| Saves (slots, format, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `ui/saves.rs` |
+| Saves (slots, format, the remains lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
 | Death splash (gray-out, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
 
 Rules that hold everywhere:
@@ -304,7 +304,8 @@ src/
 ├── player/          # stalker, animation, camera, orders/pathfinding, vehicle
 ├── render/          # renderer tuning (CPU light clustering, unseen rigs' animation)
 ├── zone/            # anomalies and their tells, nuts, the marked road, the Garage's
-│                    #   spots, Chapter 4's hazards and the crater seal; placeholder
+│                    #   spots, Chapter 4's hazards and the crater seal, the saved
+│                    #   victim remains (remains.rs); placeholder
 │                    #   gameplay artifacts
 ├── story/           # Chapter 1: stages, Kirill and Tender, the full empty, HUD lines;
 │                    #   expedition/: Chapter 4's walk (legs, Arthur, the trail)
