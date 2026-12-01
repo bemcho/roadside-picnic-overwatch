@@ -393,6 +393,10 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 - `todo-new.md` — the work queue of game features and bugs, under high, medium
   and very low priority. Work it top down, and delete an item in the commit
   that finishes it.
+- `todo-tripo3d.md` — the queue of paid Tripo generations waiting for credits.
+  Once the credits run out (the studio credits reset on 2026-12-20), the game
+  uses placeholders (reused, Blender or procedural models) and each wanted
+  generation is queued there with its placeholder, prompt, recipe and credits.
 - `agent-skills.json` pins the agent skills for this repo; install them with
   `python3 tools/setup_agent_skills.py` (`--source-dir` or
   `ROADSIDE_PICNIC_AGENTIC_TOOLING` for a local agentic-tooling checkout).
