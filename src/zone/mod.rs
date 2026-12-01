@@ -7,6 +7,8 @@
 //! save (`remains.rs`). Artifacts are still placeholder geometry.
 
 mod anomalies;
+#[cfg(test)]
+mod bake;
 pub(crate) mod chapter_four;
 pub(crate) mod crater_seal;
 pub(crate) mod garage;

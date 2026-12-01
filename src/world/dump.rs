@@ -1,6 +1,9 @@
 //! The world's dumps (see `crate::dump`): the terrain and placement masks on a
-//! grid, and the Perimeter guns' posts.
+//! grid, the Perimeter guns' posts and the railway and pylon alignments; and
+//! the world's side of the offline bakes (`Ground`, the anomaly scatter's
+//! inputs in `zone::bake`), so a bake reads exactly what the dump writes.
 
+use std::fmt::Write as _;
 use std::fs;
 
 use bevy::prelude::*;
@@ -9,12 +12,92 @@ use crate::dump::{out_dir, source, write_csv};
 use crate::player::ON_FOOT_MAX_GRADE;
 
 use super::canopy;
+use super::cordon;
+use super::hydrology::Wetlands;
+use super::map::RAILWAY;
+use super::pylons::PYLON_LINE;
 use super::sites;
 use super::terrain::{HALF_SIZE, SPACING, Terrain};
 use super::turrets::{Gun, Post, posts};
 
 /// The placement masks after TerrainLab's three planes, in `masks.bin`.
 const MASKS: [&str; 3] = ["base_mask", "canopy_wood", "site_clearance"];
+/// The `Wetlands` planes, in `wetlands.bin`: a file of their own, since the
+/// labs reading `masks.bin` refuse a plane they do not know.
+const WETLANDS: [&str; 1] = ["wetness"];
+
+/// One spot of ground as the game builds it: the planes `dump_masks` writes,
+/// and what the offline bakes read (the anomaly scatter, `zone::bake`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Ground {
+    /// The rendered surface (`Terrain::mesh_height_at`).
+    pub height: f32,
+    pub water_depth: f32,
+    /// 1.0 on a road or the railway bed, fading to 0.0 across its shoulder.
+    pub road_mask: f32,
+    /// How far from the nearest road's middle line, where a shoulder reaches.
+    pub road_distance: Option<f32>,
+    /// The hangar yard's levelling: 1.0 in the yard.
+    pub base_mask: f32,
+    /// How deep into one of the dense woods, 0.0 to 1.0.
+    pub wood: f32,
+    /// Inside a site's or a building's footprint.
+    pub in_site: bool,
+    /// The marsh's, the lake's and the sea's wetness, fading over their banks.
+    pub wetness: f32,
+}
+
+impl Ground {
+    pub(crate) fn at(terrain: &Terrain, at: Vec2) -> Self {
+        Self {
+            height: terrain.mesh_height_at(at),
+            water_depth: terrain.water_depth_at(at.x, at.y),
+            road_mask: terrain.road_mask(at.x, at.y),
+            road_distance: terrain.road_distance(at),
+            base_mask: terrain.base_mask(at.x, at.y),
+            wood: canopy::wood(at),
+            in_site: sites::clear_footprint(at, 0.0),
+            wetness: Wetlands::at(at.x, at.y).wetness(),
+        }
+    }
+}
+
+/// The rendered ground's slope (rise over run) at `at`.
+pub(crate) fn grade(terrain: &Terrain, at: Vec2) -> f32 {
+    let rise = |step: Vec2| terrain.mesh_height_at(at + step) - terrain.mesh_height_at(at - step);
+    Vec2::new(rise(Vec2::X), rise(Vec2::Y)).length() / 2.0
+}
+
+/// Within `clearance` meters of a site's or a building's footprint.
+pub(crate) fn near_site(at: Vec2, clearance: f32) -> bool {
+    sites::clear_footprint(at, clearance)
+}
+
+/// Inside the hangar yard's walls.
+pub(crate) fn in_yard(at: Vec2) -> bool {
+    cordon::inside_yard(at)
+}
+
+/// How far `at` lies from metal in the Zone (the substations, the rolling
+/// stock, the derailed train): from its footprint's edge, 0.0 inside.
+pub(crate) fn metal_distance(at: Vec2) -> f32 {
+    sites::metal_sites()
+        .map(|(center, footprint)| (at.distance(center) - footprint).max(0.0))
+        .fold(f32::INFINITY, f32::min)
+}
+
+/// How far `at` lies from the polyline `points`, in meters.
+pub(crate) fn polyline_distance(points: &[Vec2], at: Vec2) -> f32 {
+    points
+        .windows(2)
+        .map(|pair| {
+            let (a, b) = (pair[0], pair[1]);
+            let leg = b - a;
+            let t = ((at - a).dot(leg) / leg.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0);
+            at.distance(a + leg * t)
+        })
+        .fold(f32::INFINITY, f32::min)
+}
 
 /// The grid spacing in meters: `$WORLD_DUMP_SPACING`, or the terrain mesh's.
 fn spacing() -> f32 {
@@ -33,11 +116,20 @@ fn planes_bytes(planes: &[Vec<f32>]) -> Vec<u8> {
         .collect()
 }
 
+fn quoted(names: &[&str]) -> String {
+    names
+        .iter()
+        .map(|name| format!("\"{name}\""))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// `masks/`: over the playable square, row-major (z rows, x columns),
-/// little-endian `f32` planes. `field.bin` holds TerrainLab's three: the
-/// rendered height (`mesh_height_at`), water depth and road mask; `masks.bin`
-/// holds `MASKS`: the yard's levelling, how deep into a dense wood, and 1.0
-/// within a site's or building's footprint.
+/// little-endian `f32` planes, each cell a `Ground`. `field.bin` holds
+/// TerrainLab's three: the rendered height (`mesh_height_at`), water depth
+/// and road mask; `masks.bin` holds `MASKS`: the yard's levelling, how deep
+/// into a dense wood, and 1.0 within a site's or building's footprint;
+/// `wetlands.bin` holds `WETLANDS`: the `Wetlands` wetness.
 #[test]
 #[ignore = "writes a world dump for the offline analysis tools"]
 fn dump_masks() {
@@ -45,19 +137,20 @@ fn dump_masks() {
     let spacing = spacing();
     let cells = (2.0 * HALF_SIZE / spacing).round() as usize + 1;
     let origin = -HALF_SIZE;
-    let mut planes = vec![Vec::with_capacity(cells * cells); 3 + MASKS.len()];
+    let mut planes = vec![Vec::with_capacity(cells * cells); 3 + MASKS.len() + WETLANDS.len()];
     for row in 0..cells {
         let z = origin + row as f32 * spacing;
         for column in 0..cells {
             let x = origin + column as f32 * spacing;
-            let at = Vec2::new(x, z);
+            let ground = Ground::at(&terrain, Vec2::new(x, z));
             let values = [
-                terrain.mesh_height_at(at),
-                terrain.water_depth_at(x, z),
-                terrain.road_mask(x, z),
-                terrain.base_mask(x, z),
-                canopy::wood(at),
-                f32::from(u8::from(sites::clear_footprint(at, 0.0))),
+                ground.height,
+                ground.water_depth,
+                ground.road_mask,
+                ground.base_mask,
+                ground.wood,
+                f32::from(u8::from(ground.in_site)),
+                ground.wetness,
             ];
             for (plane, value) in planes.iter_mut().zip(values) {
                 plane.push(value);
@@ -66,17 +159,21 @@ fn dump_masks() {
     }
     let dir = out_dir().join("masks");
     fs::create_dir_all(&dir).expect("create the masks directory");
-    fs::write(dir.join("field.bin"), planes_bytes(&planes[..3])).expect("write field.bin");
-    fs::write(dir.join("masks.bin"), planes_bytes(&planes[3..])).expect("write masks.bin");
+    let (field, rest) = planes.split_at(3);
+    let (masks, wetlands) = rest.split_at(MASKS.len());
+    fs::write(dir.join("field.bin"), planes_bytes(field)).expect("write field.bin");
+    fs::write(dir.join("masks.bin"), planes_bytes(masks)).expect("write masks.bin");
+    fs::write(dir.join("wetlands.bin"), planes_bytes(wetlands)).expect("write wetlands.bin");
     let meta = format!(
         "{{\n  \"source\": \"{}\",\n  \"spacing\": {spacing},\n  \"origin_x\": {origin},\n  \
          \"origin_z\": {origin},\n  \"dim_x\": {cells},\n  \"dim_z\": {cells},\n  \
          \"half_size\": {HALF_SIZE},\n  \"max_grade\": {ON_FOOT_MAX_GRADE},\n  \
          \"height\": \"Terrain::mesh_height_at\",\n  \
          \"field_planes\": [\"height\", \"water_depth\", \"road_mask\"],\n  \
-         \"mask_planes\": [{}]\n}}\n",
+         \"mask_planes\": [{}],\n  \"wetland_planes\": [{}]\n}}\n",
         source(),
-        MASKS.map(|name| format!("\"{name}\"")).join(", "),
+        quoted(&MASKS),
+        quoted(&WETLANDS),
     );
     fs::write(dir.join("meta.json"), meta).expect("write meta.json");
     println!(
@@ -115,6 +212,60 @@ fn dump_turrets() {
     let header = "gun,kind,x,z,muzzle_y,sweep_phase,reach_min_m,reach_max_m,muzzle_above_ground_m";
     let path = write_csv("turrets.csv", header, &rows);
     println!("wrote {} guns to {}", rows.len(), path.display());
+}
+
+/// `alignments.json`: the lines the dressing follows, as the game lays
+/// them: the railway's polyline (`map::RAILWAY`) and the planned pylon line
+/// (`pylons::PYLON_LINE`) with its towers' nominal stations, in world meters
+/// `[x, z]`.
+#[test]
+#[ignore = "writes a world dump for the offline analysis tools"]
+fn dump_alignments() {
+    let path = out_dir().join("alignments.json");
+    fs::write(&path, alignments_json()).expect("write alignments.json");
+    println!("wrote the railway and the pylon line to {}", path.display());
+}
+
+fn alignments_json() -> String {
+    let xz = |p: &Vec2| format!("[{:.3}, {:.3}]", p.x, p.y);
+    let list = |points: &[Vec2]| points.iter().map(xz).collect::<Vec<_>>().join(", ");
+    let line = PYLON_LINE;
+    let mut out = format!("{{\n  \"source\": \"{}\",\n", source());
+    let _ = write!(
+        out,
+        "  \"railway\": {{\"points\": [{}]}},\n  \"pylons\": {{\"wall\": {}, \
+         \"substation\": {}, \"substation_site\": \"landmark-substation\", \
+         \"spacing_m\": {:.1}, \"towers\": [{}]}}\n}}\n",
+        list(&RAILWAY),
+        xz(&line.wall),
+        xz(&line.substation),
+        line.spacing,
+        list(&line.towers()),
+    );
+    out
+}
+
+#[test]
+fn the_alignments_dump_names_the_frozen_lines() {
+    let json = alignments_json();
+    assert!(json.contains(&format!("\"spacing_m\": {:.1}", PYLON_LINE.spacing)));
+    assert!(json.contains(&format!(
+        "\"substation\": [{:.3}, {:.3}]",
+        PYLON_LINE.substation.x, PYLON_LINE.substation.y
+    )));
+    assert_eq!(
+        json.matches('[').count(),
+        RAILWAY.len() + PYLON_LINE.towers().len() + 4
+    );
+}
+
+#[test]
+fn the_masks_dump_s_ground_carries_the_marsh_s_wetness() {
+    let terrain = Terrain::new();
+    let marsh = Ground::at(&terrain, crate::world::SWAMP);
+    assert!(marsh.wetness > 0.9, "{marsh:?}");
+    let dry = Ground::at(&terrain, Vec2::new(-400.0, 200.0));
+    assert!(dry.wetness < 0.1, "{dry:?}");
 }
 
 #[test]

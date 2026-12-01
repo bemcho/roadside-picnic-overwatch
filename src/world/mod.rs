@@ -22,6 +22,8 @@ mod map;
 mod marsh;
 mod places;
 mod plants;
+#[cfg(test)]
+mod pylons;
 mod quarry_ramp;
 mod railway;
 mod ramp_cut;
@@ -48,8 +50,12 @@ pub use collision::{
     Body, Collider, Crusher, Pillar, Unclimbable, Weight, climb_top, fence_out, push_out,
     support_height,
 };
+#[cfg(test)]
+pub(crate) use cordon::PERIMETER_X;
 pub(crate) use cordon::in_zone;
 pub(crate) use cordon::{Boom, InstitutePass, PATROL_RADIUS, PATROL_TURNS};
+#[cfg(test)]
+pub(crate) use dump::{Ground, grade, in_yard, metal_distance, near_site, polyline_distance};
 pub(crate) use explosions::Blast;
 pub use footing::{Footing, Underfoot, footing_under};
 pub(crate) use golden_sphere::{SPHERE_LAYER, SPHERE_SHADOW_LAYER};
@@ -58,9 +64,13 @@ pub(crate) use helicopters::Helicopter;
 #[cfg(test)]
 pub(crate) use hydrology::SWAMP;
 pub(crate) use indoors::Indoors;
+#[cfg(test)]
+pub(crate) use map::RAILWAY;
 pub(crate) use map::{MAP_SIZE, METERS_PER_PIXEL, map, map_pixel};
 pub use places::{Describe, Explored, Place, SURVEY_CELL, place_at, structure_on_ray};
 pub(crate) use plants::PlantsGrowing;
+#[cfg(test)]
+pub(crate) use pylons::{PYLON_LINE, PylonLine};
 #[cfg(test)]
 pub(crate) use quarry_ramp::CutScan;
 pub(crate) use rescue::{Errand, Recoverable, RescueMenu, Slung, drop_spot, landing_spot};
