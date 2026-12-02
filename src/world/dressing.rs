@@ -8,9 +8,13 @@
 //! 128 m tile around the anchors, grounded on the rendered terrain.
 //!
 //! The stashes are collectibles and live with the Zone (`zone/stash.rs`); the
-//! bogs slow the stalker who wades into them (`Mired`).
+//! bogs slow the stalker who wades into them (`Mired`). The loose props
+//! (`heft`) can be carried off with R and put down as markers
+//! (`zone/carry.rs`): `moved.rs` hides a row while it is away and draws it
+//! where it was put.
 
 mod kit;
+mod moved;
 // Generated: kept as the bake writes it; a yaw near pi is DressingLab's
 // angle, not an approximated constant.
 #[rustfmt::skip]
@@ -32,6 +36,8 @@ use bevy::prelude::*;
 use crate::assets::zone::{ZoneDecal, ZoneProp};
 use crate::player::{Mired, Player};
 use crate::states::AppState;
+use crate::zone::carry::PlacedProps;
+use crate::zone::inventory::{Inventory, Weight};
 
 use super::collision::{Collider, Pillar, Unclimbable};
 use super::footing::{Footing, Underfoot};
@@ -260,6 +266,79 @@ impl Look {
     }
 }
 
+/// How heavy a loose prop is to carry off (`zone/carry.rs`); `None` for what
+/// stays put: remains, carcasses, glass, the rubber suit and everything
+/// fixed. A 30 cm stone, a boot or a mask is small; lead, a plank of boards
+/// or scrap a metre long is big and needs a helper.
+pub(crate) const fn heft(prop: ZoneProp) -> Option<Weight> {
+    use ZoneProp::*;
+    match prop {
+        Boot | BootPair | BootSoftened | GasMask | GasMaskCracked | CeramicContainer
+        | AmpouleBundle | CairnStone => Some(Weight::Small),
+        LeadCanister | PapersAndBoards | MetalScrap => Some(Weight::Big),
+        _ => None,
+    }
+}
+
+/// Row `id`'s prop and weight when it can be carried off; `None` for any
+/// other row or no such row.
+pub(crate) fn carryable(id: u16) -> Option<(ZoneProp, Weight)> {
+    match ROWS.get(usize::from(id))?.look {
+        Look::Prop(prop) => Some((prop, heft(prop)?)),
+        _ => None,
+    }
+}
+
+/// How far a saved prop's baked spot may lie from its row's: the save
+/// writes it to 2 decimals, and a rebake may nudge a row a little.
+pub(crate) const SAVED_SPOT_SLACK: f32 = 0.5;
+
+/// Where carryable row `id` was baked: what a save keeps beside the id, so
+/// the prop is found again after a rebake renumbers the rows.
+pub(crate) fn baked_spot(id: u16) -> Option<Vec2> {
+    carryable(id)?;
+    ROWS.get(usize::from(id)).map(|row| row.at)
+}
+
+/// The carryable row a save means by `id` baked at `spot`: `id` while that
+/// row still lies there, else the carryable row nearest the spot within
+/// `SAVED_SPOT_SLACK` (a rebake renumbered them); none when it is gone.
+pub(crate) fn resolve_prop(id: u16, spot: Vec2) -> Option<u16> {
+    resolve_in(&ROWS, id, spot)
+}
+
+/// `resolve_prop` over `rows`. The scan runs only on loading a save whose
+/// ids no longer match (after a rebake), once per saved prop: there is
+/// nothing to precompute for it.
+pub(crate) fn resolve_in(rows: &[Row], id: u16, spot: Vec2) -> Option<u16> {
+    let fits = |row: &Row| {
+        matches!(row.look, Look::Prop(prop) if heft(prop).is_some())
+            && row.at.distance(spot) <= SAVED_SPOT_SLACK
+    };
+    if rows.get(usize::from(id)).is_some_and(fits) {
+        return Some(id);
+    }
+    rows.iter()
+        .enumerate()
+        .filter(|(_, row)| fits(row))
+        .min_by(|(_, a), (_, b)| a.at.distance(spot).total_cmp(&b.at.distance(spot)))
+        .and_then(|(index, _)| u16::try_from(index).ok())
+}
+
+/// How many rows the table holds.
+#[cfg(test)]
+pub(crate) fn row_count() -> u16 {
+    u16::try_from(ROWS.len()).expect("under 65 536 rows")
+}
+
+/// A loose prop the stalker can take with R: row `row` of the table, lying
+/// where it was baked or, `placed`, where the stalker put it down.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Carryable {
+    pub row: u16,
+    pub placed: bool,
+}
+
 /// What the tooltip says of a dressing item: indexes `text::DRESSING_COPY`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sight {
@@ -432,6 +511,14 @@ impl Plugin for DressingPlugin {
                 stream_dressing.run_if(resource_exists::<DressingTiles>),
             )
             .add_systems(Update, mire_in_bogs.run_if(in_state(AppState::InGame)))
+            // Also while paused: a save loaded in place moves props back.
+            .add_systems(
+                Update,
+                (moved::hide_moved_rows, moved::draw_placed_props)
+                    .run_if(resource_exists::<DressingTiles>)
+                    .run_if(resource_exists::<Inventory>)
+                    .run_if(resource_exists::<PlacedProps>),
+            )
             .add_systems(OnExit(AppState::InGame), stop_dressing);
     }
 }
@@ -514,9 +601,17 @@ fn stream_dressing(
             ChildOf(tiles.root),
         ))
         .with_children(|items| {
-            for row in tile.rows() {
+            for (id, row) in (tile.start..tile.end).zip(tile.rows()) {
                 if let Some(look) = kit.look(row.look) {
-                    spawn_row(items, &terrain, row, look);
+                    let pose = row.pose(&terrain, look.footprint);
+                    let mut item = items.spawn((Name::new("dressing"), pose));
+                    dress_item(&mut item, row, pose, look);
+                    if carryable(id).is_some() {
+                        item.insert(Carryable {
+                            row: id,
+                            placed: false,
+                        });
+                    }
                 }
             }
         })
@@ -524,12 +619,10 @@ fn stream_dressing(
     tiles.active.insert(tile.key(), entity);
 }
 
-/// One item: its near tier where it stands, its far tier as a child, and its
-/// collider and tooltip.
-fn spawn_row(items: &mut ChildSpawnerCommands, terrain: &Terrain, row: &Row, look: &LookKit) {
-    let pose = row.pose(terrain, look.footprint);
-    let mut item = items.spawn((Name::new("dressing"), pose));
-    look.draw(&mut item);
+/// One item standing at `pose`: its near tier, its far tier as a child, and
+/// its collider and tooltip.
+fn dress_item(item: &mut EntityCommands, row: &Row, pose: Transform, look: &LookKit) {
+    look.draw(item);
     if let Some(solid) = row.look.solid() {
         item.insert(Collider(solid.pillars));
         if let Some(footing) = solid.footing {

@@ -708,13 +708,15 @@ fn show_saved_notice(
     });
 }
 
-/// What a collectible is called: an artifact's title, or a stash's loot.
+/// What a collectible is called: an artifact's title, a stash's loot, or a
+/// carried prop's.
 fn item_title(item: Collectible) -> Option<&'static str> {
     match item.hoard {
         Hoard::Artifact => ARTIFACTS
             .get(usize::from(item.id))
             .map(|row| text::ARTIFACT_COPY[row.kind.index()].title),
         Hoard::Stash => STASHES.get(usize::from(item.id)).map(|_| text::STASH_LOOT),
+        Hoard::Prop => crate::world::carryable(item.id).map(|(prop, _)| text::prop_title(prop)),
     }
 }
 

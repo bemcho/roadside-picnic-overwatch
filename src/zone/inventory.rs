@@ -4,14 +4,16 @@
 //! thing (a death lamp, a full empty) is not lifted alone: a crew mate or the
 //! galosh's deck must be within reach, as Chapter 1's full empty needs
 //! Kirill. Dying drops everything where the stalker falls, lying to be taken
-//! again; the save keeps what is carried (`carried` line).
+//! again (a dressing prop is placed there, `carry::PlacedProps`); the save
+//! keeps what is carried (`carried` line).
 
 use bevy::prelude::*;
 
 use super::artifacts::ARTIFACTS;
+use super::carry::{Placed, PlacedProps};
 use super::collect::{Claimed, Collectible, Hoard};
 use crate::player::{Died, Galosh, Who};
-use crate::world::Terrain;
+use crate::world::{Terrain, carryable};
 
 /// Small things the stalker carries at once.
 pub(crate) const SMALL_SLOTS: usize = 4;
@@ -36,6 +38,7 @@ impl Weight {
                 .get(usize::from(item.id))
                 .map_or(Self::Small, |row| row.kind.weight()),
             Hoard::Stash => Self::Small,
+            Hoard::Prop => carryable(item.id).map_or(Self::Small, |(_, weight)| weight),
         }
     }
 
@@ -101,6 +104,22 @@ impl Inventory {
         Ok(())
     }
 
+    /// The prop taken last, if any is carried.
+    pub(crate) fn last_prop(&self) -> Option<Collectible> {
+        self.0
+            .iter()
+            .rev()
+            .find(|item| item.hoard == Hoard::Prop)
+            .copied()
+    }
+
+    /// Lets go of `item`; false when it was not carried.
+    pub(crate) fn put_down(&mut self, item: Collectible) -> bool {
+        let before = self.0.len();
+        self.0.retain(|&carried| carried != item);
+        self.0.len() != before
+    }
+
     /// Lets go of everything, in the order it was taken.
     pub(crate) fn drop_all(&mut self) -> Vec<Collectible> {
         std::mem::take(&mut self.0)
@@ -108,12 +127,13 @@ impl Inventory {
 }
 
 /// A save's carried things, in order; what no longer fits (a save edited by
-/// hand) or repeats is dropped.
+/// hand), repeats or is no carryable prop (a rebaked dressing) is dropped.
 impl FromIterator<Collectible> for Inventory {
     fn from_iter<I: IntoIterator<Item = Collectible>>(items: I) -> Self {
         let mut inventory = Self::default();
         for item in items {
-            if !inventory.0.contains(&item) {
+            let lost_prop = item.hoard == Hoard::Prop && carryable(item.id).is_none();
+            if !lost_prop && !inventory.0.contains(&item) {
                 let _ = inventory.take(item, true);
             }
         }
@@ -136,12 +156,13 @@ fn drop_spots(at: Vec2, count: usize) -> Vec<Vec2> {
 }
 
 /// A stalker who dies lets go of everything: each thing is put back to be
-/// taken, lying on the ground where they fell.
+/// taken, lying on the ground where they fell; a prop is placed there, so the
+/// save keeps it where it fell.
 pub(super) fn drop_on_death(
     mut died: MessageReader<Died>,
     terrain: Res<Terrain>,
     mut inventory: ResMut<Inventory>,
-    mut claimed: ResMut<Claimed>,
+    (mut claimed, mut placed): (ResMut<Claimed>, ResMut<PlacedProps>),
     mut lying: Query<(&Collectible, &mut Transform)>,
 ) {
     let Some(at) = died
@@ -157,6 +178,14 @@ pub(super) fn drop_on_death(
     let items = inventory.drop_all();
     let spots = drop_spots(at, items.len());
     for (item, spot) in items.into_iter().zip(spots) {
+        if item.hoard == Hoard::Prop {
+            placed.put(Placed {
+                row: item.id,
+                at: spot,
+                yaw: 0.0,
+            });
+            continue;
+        }
         claimed.release(item);
         for (_, mut pose) in lying.iter_mut().filter(|(lying, _)| **lying == item) {
             pose.translation = spot.extend(terrain.mesh_height_at(spot)).xzy();
@@ -300,6 +329,7 @@ mod tests {
             .insert_resource(Terrain::new())
             .init_resource::<Claimed>()
             .init_resource::<Inventory>()
+            .init_resource::<PlacedProps>()
             .add_systems(Update, drop_on_death);
         let item = row_of(ArtifactKind::SoSo);
         let lying = app
@@ -339,5 +369,49 @@ mod tests {
         assert_eq!((at.x, at.z), (20.0, -8.0));
         let ground = app.world().resource::<Terrain>().mesh_height_at(at.xz());
         assert_eq!(at.y, ground, "on the ground");
+    }
+
+    #[test]
+    // A carried prop is placed where the stalker fell, so the save keeps it
+    // there; the props already placed stay where they were put.
+    fn a_death_places_the_carried_props_where_the_stalker_fell() {
+        let (mut app, _) = dying_app();
+        let mut rows = (0..crate::world::dressing_row_count())
+            .filter(|&id| carryable(id).is_some_and(|(_, weight)| weight == Weight::Small));
+        let (carried, earlier) = (
+            rows.next().expect("a small prop"),
+            rows.next().expect("two"),
+        );
+        let earlier_mark = Placed {
+            row: earlier,
+            at: Vec2::new(-5.0, 5.0),
+            yaw: 1.0,
+        };
+        app.world_mut()
+            .resource_mut::<PlacedProps>()
+            .put(earlier_mark);
+        app.world_mut()
+            .resource_mut::<Inventory>()
+            .take(
+                Collectible {
+                    hoard: Hoard::Prop,
+                    id: carried,
+                },
+                false,
+            )
+            .expect("it fits");
+        app.world_mut().write_message(Died {
+            who: Who::Stalker,
+            cause: crate::player::Cause::Other,
+            at: Vec3::new(20.0, 3.0, -8.0),
+        });
+        app.update();
+        assert!(app.world().resource::<Inventory>().carried().is_empty());
+        let placed = app.world().resource::<PlacedProps>().placed().to_vec();
+        assert_eq!(placed.len(), 2);
+        assert_eq!(placed[0], earlier_mark, "the earlier mark stays");
+        assert_eq!(placed[1].row, carried);
+        let ring = drop_spots(Vec2::new(20.0, -8.0), 2);
+        assert_eq!(placed[1].at, ring[1], "on the ring where they fell");
     }
 }

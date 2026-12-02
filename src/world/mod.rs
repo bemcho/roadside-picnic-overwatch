@@ -57,6 +57,9 @@ pub(crate) use cordon::{Boom, InstitutePass, PATROL_RADIUS, PATROL_TURNS};
 #[cfg(test)]
 pub(crate) use cordon::{CRAWL_HOLE, PERIMETER_GATE};
 pub(crate) use cordon::{in_zone, inside_yard};
+pub(crate) use dressing::{Carryable, baked_spot, carryable, resolve_prop};
+#[cfg(test)]
+pub(crate) use dressing::{heft, row_count as dressing_row_count};
 #[cfg(test)]
 pub(crate) use dump::{
     Ground, grade, in_yard, metal_distance, near_site, polyline_distance, zone_footprints,

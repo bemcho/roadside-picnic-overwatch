@@ -3,6 +3,7 @@
 //! Kept in one place so they can move into a localization table later.
 //! Systems must use these instead of inline string literals.
 
+use crate::assets::zone::ZoneProp;
 use crate::zone::inventory::Refusal;
 
 pub const SPLASH_TITLE: &str = "ROADSIDE PICNIC";
@@ -572,6 +573,24 @@ pub const INVENTORY_HINT: &str = "I or Esc: close";
 pub const INVENTORY_SMALL: &str = "Small";
 pub const INVENTORY_BIG: &str = "Big";
 pub const INVENTORY_EMPTY_SLOT: &str = "-";
+
+/// What a carried prop is called (R, `zone::carry`): the HUD's taken and
+/// refusal lines and the carried list.
+pub fn prop_title(prop: ZoneProp) -> &'static str {
+    use ZoneProp::*;
+    match prop {
+        Boot | BootSoftened => "Boot",
+        BootPair => "Pair of boots",
+        GasMask | GasMaskCracked => "Gas mask",
+        CeramicContainer => "Ceramic container",
+        AmpouleBundle => "Bundle of ampoules",
+        CairnStone => "Stone",
+        LeadCanister => "Lead canister",
+        PapersAndBoards => "Boards",
+        MetalScrap => "Scrap metal",
+        _ => "Prop",
+    }
+}
 
 /// The HUD's line when a pickup is refused: the thing stays where it lies.
 pub fn pickup_refused(reason: Refusal, title: &str) -> String {
