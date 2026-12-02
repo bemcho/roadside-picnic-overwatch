@@ -36,8 +36,9 @@ pub(crate) use animation::Gait;
 pub(crate) use animation::{DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Dying, Rig};
 use animation::{
     StalkerModel, animate_stalker, attach_stalker_animator, capture_dying_rigs, limp_maimed,
-    load_stalker_animations, pause_stalker_animation, pose_dying_bones, pose_dying_rigs,
-    pose_stalker_body, resume_stalker_animation, swing_coat, tag_death_rig,
+    load_stalker_animations, pause_stalker_animation, plant_stalker_feet, pose_dying_bones,
+    pose_dying_rigs, pose_stalker_body, prepare_stalker_animations, remember_stalker_pose,
+    resume_stalker_animation, swing_coat, synchronize_stalker_transitions, tag_death_rig,
 };
 pub(crate) use camera::OrbitCamera;
 use camera::{
@@ -275,12 +276,19 @@ impl Plugin for PlayerPlugin {
                     follow_player.run_if(in_state(CutScene::Off)),
                     fit_view_to_zoom,
                     sync_order_markers,
+                    prepare_stalker_animations,
                     animate_stalker,
                     pose_stalker_body,
                     swing_coat,
                 )
                     .chain()
                     .run_if(in_state(InGamePhase::Running)),
+            )
+            .add_systems(
+                Update,
+                synchronize_stalker_transitions
+                    .before(animate_stalker)
+                    .run_if(in_state(AppState::InGame)),
             )
             .add_systems(
                 Update,
@@ -328,12 +336,20 @@ impl Plugin for PlayerPlugin {
                 PostUpdate,
                 (
                     limp_maimed,
+                    plant_stalker_feet,
                     capture_dying_rigs,
                     pose_dying_rigs,
                     pose_dying_bones,
                 )
                     .chain()
                     .in_set(DeathPoseSystems)
+                    .run_if(in_state(AppState::InGame)),
+            )
+            .add_systems(
+                PostUpdate,
+                remember_stalker_pose
+                    .after(DeathPoseSystems)
+                    .before(TransformSystems::Propagate)
                     .run_if(in_state(AppState::InGame)),
             )
             .add_systems(OnEnter(InGamePhase::Paused), pause_stalker_animation)

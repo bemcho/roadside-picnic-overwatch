@@ -2735,10 +2735,49 @@ the stalker stands still.
   It binds in the scan's own arms-down pose. Its arms hang against the body, where
   distance weights would give the torso's sides to the arms, so bone heat runs on the
   `medium/` scan of the same soldier and `--weights-from` copies those weights onto
-  the full mesh. The script also bakes the Crawl/Idle/Jump/Run/Walk clips (glTF
-  animation indices 0–4, sorted by name). `src/player/animation.rs` cross-fades them
-  by `Gait` and pitches the body face-down while crawling (the Crawl clip is posed
-  standing); the splash poses the same rig. The older trench-coat stalker
+  the full mesh. `--player-locomotion` bakes planted Walk and Run for this model
+  only; without it the shared rigs keep their old clips. The five generated names
+  remain Crawl/Idle/Jump/Run/Walk. The player's graph waits for the parent `Gltf`
+  and resolves those names, refreshing them after a file reload; a missing name
+  is logged as an error and disables the graph and foot correction rather than
+  selecting a different clip. Guards, townsfolk and crew still use their own
+  five-clip index contracts, and the splash poses this rig's bones directly.
+  `src/player/animation.rs` cross-fades by `Gait` and pitches the body face-down
+  while crawling (the Crawl clip is posed standing). Walk and Run advance by
+  accepted horizontal travel, one cycle per 1.5 m and 2.7 m respectively,
+  reversing their phase when moving backward; Crawl also follows accepted travel.
+  A blocked step or large teleport does not advance the cadence. Climb remains
+  time-driven and a still prone body holds its crawl pose.
+  **Foot placement** (`player/animation/feet.rs`): after Bevy's animation and the
+  soft-leg wobble, each stance foot retains its contact point on rendered terrain
+  or a supporting posed collider, following that collider if it moves. The
+  two-bone correction is limited to 18 cm and the leg's reachable length; the
+  ankle's retained orientation is bounded too. When walking or running stops,
+  the stride anchors fade through the 180 ms clip blend, then idle feet anchor
+  from the settled pose; restarting a stride waits for its blend before planting.
+  It yields to prone/crawl, jump, climb, driving, rescue sling, a pitched body or
+  `ExclusiveAvatarPose` (the handoff marker for a future exclusive action/physics
+  owner), and releases anchors while the unseen-rig optimization has removed the
+  graph. Clip and transition clocks hold while paused or unseen. Pausing restores
+  the last displayed planted pose after raw curves; death hands that pose to the
+  authored death capture once, before the death writer takes over. If a culled
+  rig's gait, grounding or pitch makes planting ineligible, its old planted pose
+  is discarded so death captures the live pose, even when both changes happen
+  in one frame.
+  **Rig audit:** the transferred knee weights are entirely on thigh/shin in the
+  sampled joint regions; at the elbows their 10th-percentile share is at least
+  98.8%. In sampled bent run poses, 99th-percentile joint-edge stretch fell from
+  1.59× to 1.47× at a knee and 1.70× to 1.54× at an elbow. Crawl is unchanged
+  and still reaches 2.23× at one sampled elbow: the scan's deformation is not
+  fixed by animation alone. At the sampled interior stance keys and chosen
+  cadence, horizontal ankle drift fell from 5.94/5.15 cm (walk/run) to under
+  0.001 cm on both feet; the new run's hip-height range is 14.6 cm. These are
+  offline measurements, not rendered foot-travel timings. A separate
+  scratch-save run with the actual player rig checked starts, stops,
+  backwards walk, lateral turns and running across the hangar floor. Follow-up
+  footage checked stops, pause/resume, bald death and respawn; the culled-pose
+  handoff is tested headlessly.
+  The older trench-coat stalker
   (`models/stalker/uhd/stalker_rigged.glb`, T-pose bind with `--coat` bones that
   `swing_coat` drives) is no longer loaded; it and the soldier's unrigged sources
   are in the asset archive (see Asset tiers). Edit motion in the script and regenerate
@@ -2746,8 +2785,8 @@ the stalker stands still.
   `~/Projects/agentic/agentic-tooling/media/glb-preview`; check what a rebuild moved
   with `media/glb-diff` there (`--ignore NORMAL,TANGENT,indices`: Blender's glTF round
   trip reorders a few tiny triangles from run to run, while skeleton, weights,
-  positions and clips rebuild identically). Every clip loops on whole cycles of its
-  length, so no bone jumps as a clip wraps.
+  positions and clips rebuild identically). Every looping clip uses whole cycles
+  of its length, so no bone jumps as it wraps.
   **Death poses** (`src/player/animation/{dying,death_rig}.rs`): a body with a
   `Dying { motion, t0, at, yaw }` plays a short procedural `DeathMotion` over the
   pose it died in, with no death clips and no ragdoll. `pose(motion, t)` is pure: the

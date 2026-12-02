@@ -6,6 +6,7 @@
 
 mod death_rig;
 mod dying;
+pub(super) mod feet;
 
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -14,6 +15,7 @@ use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets::{PreloadedAssets, STALKER_MODEL};
+use crate::states::InGamePhase;
 use crate::world::Wind;
 
 pub(crate) use death_rig::{
@@ -21,6 +23,7 @@ pub(crate) use death_rig::{
     pose_dying_rigs, tag_death_rig,
 };
 pub(crate) use dying::{DeathClock, DeathMotion, Dying};
+pub(super) use feet::{plant_stalker_feet, remember_stalker_pose};
 
 /// How the stalker is moving; selects the animation clip.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,8 +62,45 @@ impl Gait {
     }
 }
 
-/// Clip order in the model (the Blender exporter sorts actions by name).
+/// The graph's gait order; source clips are resolved by name, not glTF index.
 const CLIPS: [Gait; 5] = [Gait::Crawl, Gait::Idle, Gait::Jump, Gait::Run, Gait::Walk];
+
+fn required_clip_names() -> &'static [&'static str] {
+    &["Crawl", "Idle", "Jump", "Run", "Walk"]
+}
+
+fn resolve_named_clips(file: &Gltf) -> Result<[Handle<AnimationClip>; 5], String> {
+    let clips = required_clip_names()
+        .iter()
+        .map(|&name| {
+            file.named_animations
+                .get(name)
+                .cloned()
+                .ok_or_else(|| format!("{STALKER_MODEL} is missing the required clip {name:?}"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(clips.try_into().expect("one handle per required gait"))
+}
+
+fn advance_stride_phase(phase: f32, gait: Gait, displacement: Vec2, forward: Vec2) -> f32 {
+    // The player-only clips in rig_stalker.py cover these ground distances.
+    let cycle = match gait {
+        Gait::Walk => 1.5,
+        Gait::Run => 2.7,
+        Gait::Crawl => 0.7 * (40.0 / 30.0),
+        _ => return phase,
+    };
+    let distance = displacement.length();
+    if !distance.is_finite() {
+        return phase;
+    }
+    let direction = if displacement.dot(forward) < 0.0 {
+        -1.0
+    } else {
+        1.0
+    };
+    (phase + direction * distance / cycle).rem_euclid(1.0)
+}
 
 /// Forward pitch of the body when prone, short of flat so the crawl pose's
 /// knees and elbows don't dig into the ground.
@@ -88,17 +128,27 @@ const COAT_RATE: f32 = 6.0;
 /// The stalker's animation graph and the node playing each [`Gait`].
 #[derive(Resource)]
 pub(super) struct StalkerAnimations {
-    graph: Handle<AnimationGraph>,
-    nodes: Vec<(Gait, AnimationNodeIndex)>,
+    file: Handle<Gltf>,
+    graph: Option<Handle<AnimationGraph>>,
+    nodes: Vec<(Gait, AnimationNodeIndex, Handle<AnimationClip>)>,
+    invalid: bool,
 }
 
 impl StalkerAnimations {
-    fn node(&self, gait: Gait) -> Option<AnimationNodeIndex> {
+    fn track(&self, gait: Gait) -> Option<(AnimationNodeIndex, &Handle<AnimationClip>)> {
         self.nodes
             .iter()
-            .find_map(|&(g, node)| (g == gait).then_some(node))
+            .find_map(|(g, node, clip)| (*g == gait).then_some((*node, clip)))
+    }
+
+    fn node(&self, gait: Gait) -> Option<AnimationNodeIndex> {
+        self.track(gait).map(|(node, _)| node)
     }
 }
+
+/// An action or physical simulation temporarily owns the player's pose.
+#[derive(Component)]
+pub(super) struct ExclusiveAvatarPose;
 
 /// Points from the player's model child to the gait driving it.
 #[derive(Component)]
@@ -132,29 +182,77 @@ pub(super) struct CoatBone {
 pub(super) struct StalkerAnimator {
     player: Entity,
     shown: Gait,
+    phase: f32,
+    previous_position: Option<Vec2>,
+}
+
+#[derive(Component)]
+pub(super) struct PendingStalkerAnimator {
+    player: Entity,
+    previous_position: Option<Vec2>,
+}
+
+#[derive(Component)]
+pub(super) struct HeldStalkerTransitions(AnimationTransitions);
+
+pub(super) type StalkerTransitions<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static StalkerAnimator,
+        Has<AnimationGraphHandle>,
+        Option<&'static AnimationTransitions>,
+        Option<&'static HeldStalkerTransitions>,
+    ),
+>;
+
+/// Bevy advances transitions even when a player is paused or has no graph.
+pub(super) fn synchronize_stalker_transitions(
+    mut commands: Commands,
+    phase: Res<State<InGamePhase>>,
+    animations: Res<StalkerAnimations>,
+    dying: Query<(), With<Dying>>,
+    animators: StalkerTransitions,
+) {
+    for (entity, animator, graph, transitions, held) in &animators {
+        let suspend = *phase.get() != InGamePhase::Running
+            || dying.contains(animator.player)
+            || !graph
+            || animations.invalid;
+        if suspend {
+            if let Some(transitions) = transitions {
+                let mut entity = commands.entity(entity);
+                if held.is_none() {
+                    entity.insert(HeldStalkerTransitions(transitions.clone()));
+                }
+                entity.remove::<AnimationTransitions>();
+            }
+        } else if let Some(held) = held {
+            commands
+                .entity(entity)
+                .remove::<HeldStalkerTransitions>()
+                .insert(held.0.clone());
+        }
+    }
 }
 
 pub(super) fn load_stalker_animations(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
-    mut graphs: ResMut<Assets<AnimationGraph>>,
     mut preloaded: ResMut<PreloadedAssets>,
 ) {
-    let clips: [_; CLIPS.len()] = std::array::from_fn(|i| {
-        asset_server.load::<AnimationClip>(GltfAssetLabel::Animation(i).from_asset(STALKER_MODEL))
-    });
-    preloaded
-        .0
-        .extend(clips.iter().cloned().map(Handle::untyped));
-    let (graph, nodes) = AnimationGraph::from_clips(clips);
+    let file: Handle<Gltf> = asset_server.load(STALKER_MODEL);
+    preloaded.0.push(file.clone().untyped());
     commands.insert_resource(StalkerAnimations {
-        graph: graphs.add(graph),
-        nodes: CLIPS.into_iter().zip(nodes).collect(),
+        file,
+        graph: None,
+        nodes: Vec::new(),
+        invalid: false,
     });
 }
 
-/// Hooks the animation graph up to the model's `AnimationPlayer` once the
-/// glTF scene has spawned, starting in [`Gait::Idle`].
+/// Finds the model's animation player and coat once its glTF scene has spawned.
 #[allow(
     clippy::too_many_arguments,
     reason = "One observer wires up the whole rig"
@@ -162,12 +260,12 @@ pub(super) fn load_stalker_animations(
 pub(super) fn attach_stalker_animator(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
-    animations: Res<StalkerAnimations>,
     models: Query<&StalkerModel>,
     children: Query<&Children>,
     names: Query<&Name>,
     transforms: Query<&Transform>,
-    mut players: Query<&mut AnimationPlayer>,
+    transform_helper: TransformHelper,
+    players: Query<(), With<AnimationPlayer>>,
 ) {
     let Ok(model) = models.get(ready.entity) else {
         return;
@@ -186,62 +284,227 @@ pub(super) fn attach_stalker_animator(
             });
         }
     }
+    let feet = feet::bind_feet(ready.entity, &children, &names, &transform_helper);
+    if feet.is_none() {
+        warn!("The stalker's leg bones could not be bound for foot placement");
+    }
     for entity in children.iter_descendants(ready.entity) {
-        let Ok(mut animation_player) = players.get_mut(entity) else {
-            continue;
-        };
-        let mut transitions = AnimationTransitions::new();
-        if let Some(idle) = animations.node(Gait::Idle) {
-            transitions
-                .play(&mut animation_player, idle, Duration::ZERO)
-                .repeat();
-        }
-        commands.entity(entity).insert((
-            AnimationGraphHandle(animations.graph.clone()),
-            transitions,
-            StalkerAnimator {
+        if players.contains(entity) {
+            let mut animator = commands.entity(entity);
+            animator.insert(PendingStalkerAnimator {
                 player: model.player,
-                shown: Gait::Idle,
-            },
-        ));
+                previous_position: transforms
+                    .get(model.player)
+                    .ok()
+                    .map(|transform| transform.translation.xz()),
+            });
+            if let Some(feet) = &feet {
+                animator.insert(feet.clone());
+            }
+        }
     }
 }
 
-/// Cross-fades to the clip for the stalker's current gait.
+/// Builds the graph from the loaded names and refreshes it after a glTF reload.
+pub(super) fn prepare_stalker_animations(
+    mut commands: Commands,
+    mut animations: ResMut<StalkerAnimations>,
+    files: Res<Assets<Gltf>>,
+    mut graphs: ResMut<Assets<AnimationGraph>>,
+    mut pending: Query<(Entity, &PendingStalkerAnimator, &mut AnimationPlayer)>,
+) {
+    if animations.graph.is_none() && pending.is_empty() && !animations.invalid {
+        return;
+    }
+    let files_changed = files.is_changed();
+    if animations.invalid && !files_changed {
+        return;
+    }
+    if animations.graph.is_none() || files_changed {
+        let Some(file) = files.get(&animations.file) else {
+            return;
+        };
+        let clips = match resolve_named_clips(file) {
+            Ok(clips) => clips,
+            Err(message) => {
+                if !animations.invalid {
+                    error!("{message}");
+                    if let Some(graph) = &animations.graph {
+                        graphs
+                            .insert(graph.id(), AnimationGraph::new())
+                            .expect("the stalker graph is held by StalkerAnimations");
+                    }
+                }
+                animations.invalid = true;
+                return;
+            }
+        };
+        let changed = animations.graph.is_none()
+            || animations.invalid
+            || animations
+                .nodes
+                .iter()
+                .map(|(_, _, clip)| clip.id())
+                .ne(clips.iter().map(Handle::id));
+        if changed {
+            let (graph, nodes) = AnimationGraph::from_clips(clips.iter().cloned());
+            if let Some(existing) = &animations.graph {
+                graphs
+                    .insert(existing.id(), graph)
+                    .expect("the stalker graph is held by StalkerAnimations");
+            } else {
+                animations.graph = Some(graphs.add(graph));
+            }
+            animations.nodes = CLIPS
+                .into_iter()
+                .zip(nodes)
+                .zip(clips)
+                .map(|((gait, node), clip)| (gait, node, clip))
+                .collect();
+            animations.invalid = false;
+        }
+    }
+    let Some(graph) = animations.graph.clone() else {
+        return;
+    };
+    for (entity, pending, mut player) in &mut pending {
+        let mut transitions = AnimationTransitions::new();
+        if let Some(idle) = animations.node(Gait::Idle) {
+            transitions.play(&mut player, idle, Duration::ZERO).repeat();
+        }
+        commands
+            .entity(entity)
+            .remove::<PendingStalkerAnimator>()
+            .insert((
+                AnimationGraphHandle(graph.clone()),
+                transitions,
+                StalkerAnimator {
+                    player: pending.player,
+                    shown: Gait::Idle,
+                    phase: 0.0,
+                    previous_position: pending.previous_position,
+                },
+            ));
+    }
+}
+
+pub(super) type AnimationOwners<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static super::Locomotion,
+        &'static super::Player,
+        &'static Transform,
+        Has<Dying>,
+        Has<super::Driving>,
+        Has<crate::world::Slung>,
+        Has<ExclusiveAvatarPose>,
+    ),
+>;
+
+/// Cross-fades by gait and advances locomotion only by accepted ground travel.
 pub(super) fn animate_stalker(
+    time: Res<Time>,
     animations: Res<StalkerAnimations>,
-    gaits: Query<&super::Locomotion>,
+    clips: Res<Assets<AnimationClip>>,
+    owners: AnimationOwners,
     mut animators: Query<(
         &mut StalkerAnimator,
         &mut AnimationPlayer,
-        &mut AnimationTransitions,
+        Option<&mut AnimationTransitions>,
+        Has<AnimationGraphHandle>,
     )>,
 ) {
-    for (mut animator, mut animation_player, mut transitions) in &mut animators {
-        let Ok(locomotion) = gaits.get(animator.player) else {
+    for (mut animator, mut animation_player, transitions, graph) in &mut animators {
+        let Ok((locomotion, player, transform, dying, driving, slung, exclusive)) =
+            owners.get(animator.player)
+        else {
             continue;
+        };
+        let at = transform.translation.xz();
+        let displacement = animator
+            .previous_position
+            .replace(at)
+            .map_or(Vec2::ZERO, |previous| at - previous);
+        if dying || driving || slung || exclusive {
+            continue;
+        }
+        let dt = time.delta_secs();
+        let fastest = player
+            .run_speed
+            .max(player.walk_speed)
+            .max(player.crawl_speed);
+        let max_step = (fastest * dt * 2.0 + 0.2).min(2.0);
+        let accepted = if dt > 0.0 && displacement.length() <= max_step {
+            displacement
+        } else {
+            Vec2::ZERO
         };
         let gait = locomotion.gait;
-        if gait == animator.shown {
+        let suspended = !graph || transitions.is_none() || animations.invalid;
+        if !suspended
+            && animator.shown == Gait::Climb
+            && gait != Gait::Climb
+            && let Some((node, clip)) = animations.track(Gait::Crawl)
+            && let (Some(active), Some(clip)) = (animation_player.animation(node), clips.get(clip))
+            && clip.duration() > 0.0
+        {
+            animator.phase = (active.seek_time() / clip.duration()).rem_euclid(1.0);
+        }
+        let forward = (transform.rotation * Vec3::Z).xz().normalize_or_zero();
+        animator.phase = advance_stride_phase(animator.phase, gait, accepted, forward);
+        if suspended {
             continue;
         }
-        let Some(node) = animations.node(gait.clip()) else {
+        let Some(mut transitions) = transitions else {
             continue;
         };
-        let clip = if gait.clip() == animator.shown.clip() {
-            animation_player.animation_mut(node)
-        } else {
-            Some(transitions.play(&mut animation_player, node, BLEND))
-        };
-        if let Some(clip) = clip {
-            // The jump clip tucks once and holds the pose until landing.
-            if gait != Gait::Jump {
-                clip.repeat();
+        if gait != animator.shown {
+            let Some(node) = animations.node(gait.clip()) else {
+                continue;
+            };
+            let clip = if gait.clip() == animator.shown.clip() {
+                animation_player.animation_mut(node)
+            } else {
+                Some(transitions.play(&mut animation_player, node, BLEND))
+            };
+            if let Some(clip) = clip {
+                // The jump clip tucks once and holds the pose until landing.
+                if gait != Gait::Jump {
+                    clip.repeat();
+                }
+                clip.set_speed(match gait {
+                    Gait::Idle | Gait::Jump | Gait::Climb => 1.0,
+                    _ => 0.0,
+                });
             }
-            // Lying still freezes the crawl mid-stroke.
-            clip.set_speed(if gait == Gait::Prone { 0.0 } else { 1.0 });
+            animator.shown = gait;
         }
-        animator.shown = gait;
+        // Keep both fading locomotion clips in the same distance phase.
+        for gait in [Gait::Walk, Gait::Run] {
+            if let Some((node, clip)) = animations.track(gait)
+                && let Some(active) = animation_player.animation_mut(node)
+            {
+                active.set_speed(0.0);
+                if let Some(clip) = clips.get(clip) {
+                    active.set_seek_time(animator.phase * clip.duration());
+                }
+            }
+        }
+        if let Some((node, clip)) = animations.track(Gait::Crawl)
+            && let Some(active) = animation_player.animation_mut(node)
+        {
+            if gait == Gait::Climb {
+                active.set_speed(1.0);
+            } else {
+                active.set_speed(0.0);
+                if matches!(gait, Gait::Crawl | Gait::Prone)
+                    && let Some(clip) = clips.get(clip)
+                {
+                    active.set_seek_time(animator.phase * clip.duration());
+                }
+            }
+        }
     }
 }
 
@@ -310,9 +573,529 @@ pub(super) fn pause_stalker_animation(
 }
 
 pub(super) fn resume_stalker_animation(
-    mut players: Query<&mut AnimationPlayer, With<StalkerAnimator>>,
+    dying: Query<(), With<Dying>>,
+    mut players: Query<(&StalkerAnimator, &mut AnimationPlayer)>,
 ) {
-    for mut player in &mut players {
-        player.resume_all();
+    for (animator, mut player) in &mut players {
+        if !dying.contains(animator.player) {
+            player.resume_all();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn clip_file() -> (Gltf, [Handle<AnimationClip>; 5]) {
+        let mut clips = Assets::<AnimationClip>::default();
+        let wanted = std::array::from_fn(|_| clips.add(AnimationClip::default()));
+        let extra = clips.add(AnimationClip::default());
+        let mut file = Gltf {
+            scenes: vec![],
+            named_scenes: default(),
+            meshes: vec![],
+            named_meshes: default(),
+            materials: vec![],
+            named_materials: default(),
+            nodes: vec![],
+            named_nodes: default(),
+            skins: vec![],
+            named_skins: default(),
+            default_scene: None,
+            animations: vec![
+                extra,
+                wanted[3].clone(),
+                wanted[2].clone(),
+                wanted[4].clone(),
+                wanted[0].clone(),
+                wanted[1].clone(),
+            ],
+            named_animations: default(),
+            source: None,
+        };
+        for (name, clip) in ["Crawl", "Idle", "Jump", "Run", "Walk"]
+            .into_iter()
+            .zip(wanted.iter())
+        {
+            file.named_animations.insert(name.into(), clip.clone());
+        }
+        (file, wanted)
+    }
+
+    #[test]
+    fn avatar_clips_resolve_by_name_after_insertion() {
+        let (file, wanted) = clip_file();
+        let resolved = resolve_named_clips(&file).expect("all required clips are present");
+        assert_eq!(resolved, wanted);
+    }
+
+    #[test]
+    fn avatar_clips_missing_name() {
+        let (mut file, _) = clip_file();
+        file.named_animations.remove("Run");
+        let result = resolve_named_clips(&file);
+        assert!(
+            result.is_err(),
+            "a missing Run must not select another clip"
+        );
+        assert!(result.unwrap_err().contains("Run"));
+    }
+
+    #[test]
+    fn avatar_clips_attach_when_the_gltf_arrives() {
+        use bevy::animation::graph::AnimationNodeType;
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Assets<Gltf>>()
+            .init_resource::<Assets<AnimationGraph>>()
+            .add_systems(Update, prepare_stalker_animations);
+        let file = app.world().resource::<Assets<Gltf>>().reserve_handle();
+        app.insert_resource(StalkerAnimations {
+            file: file.clone(),
+            graph: None,
+            nodes: vec![],
+            invalid: false,
+        });
+        let owner = app.world_mut().spawn_empty().id();
+        let entity = app
+            .world_mut()
+            .spawn((
+                AnimationPlayer::default(),
+                PendingStalkerAnimator {
+                    player: owner,
+                    previous_position: None,
+                },
+            ))
+            .id();
+
+        app.update();
+        assert!(app.world().get::<PendingStalkerAnimator>(entity).is_some());
+        assert!(app.world().get::<AnimationGraphHandle>(entity).is_none());
+
+        let (gltf, wanted) = clip_file();
+        app.world_mut()
+            .resource_mut::<Assets<Gltf>>()
+            .insert(file.id(), gltf)
+            .expect("reserved asset handle");
+        app.update();
+
+        let world = app.world();
+        assert!(world.get::<PendingStalkerAnimator>(entity).is_none());
+        let graph_handle = &world.get::<AnimationGraphHandle>(entity).unwrap().0;
+        let graph = world
+            .resource::<Assets<AnimationGraph>>()
+            .get(graph_handle)
+            .unwrap();
+        let animations = world.resource::<StalkerAnimations>();
+        for (gait, expected) in CLIPS.into_iter().zip(wanted) {
+            let node = animations.node(gait).expect("gait node");
+            let AnimationNodeType::Clip(actual) = &graph[node].node_type else {
+                panic!("{gait:?} is not a clip");
+            };
+            assert_eq!(actual.id(), expected.id(), "{gait:?}");
+        }
+    }
+
+    #[test]
+    fn avatar_clips_refresh_names_when_the_gltf_is_reloaded() {
+        use bevy::animation::graph::AnimationNodeType;
+
+        let (gltf, wanted) = clip_file();
+        let mut files = Assets::<Gltf>::default();
+        let file = files.add(gltf);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(files)
+            .init_resource::<Assets<AnimationGraph>>()
+            .insert_resource(StalkerAnimations {
+                file: file.clone(),
+                graph: None,
+                nodes: vec![],
+                invalid: false,
+            })
+            .add_systems(Update, prepare_stalker_animations);
+        app.world_mut().spawn((
+            AnimationPlayer::default(),
+            PendingStalkerAnimator {
+                player: Entity::PLACEHOLDER,
+                previous_position: None,
+            },
+        ));
+        app.update();
+        let run_node = app
+            .world()
+            .resource::<StalkerAnimations>()
+            .node(Gait::Run)
+            .expect("run node");
+
+        {
+            let mut files = app.world_mut().resource_mut::<Assets<Gltf>>();
+            let mut gltf = files.get_mut(&file).expect("loaded glTF");
+            gltf.named_animations
+                .insert("Run".into(), wanted[0].clone());
+            gltf.named_animations
+                .insert("Crawl".into(), wanted[3].clone());
+        }
+        app.update();
+
+        {
+            let world = app.world();
+            let animations = world.resource::<StalkerAnimations>();
+            assert_eq!(animations.node(Gait::Run), Some(run_node));
+            let graph = world
+                .resource::<Assets<AnimationGraph>>()
+                .get(animations.graph.as_ref().unwrap())
+                .unwrap();
+            let AnimationNodeType::Clip(run) = &graph[run_node].node_type else {
+                panic!("Run is not a clip");
+            };
+            assert_eq!(run.id(), wanted[0].id(), "the graph retained the old index");
+        }
+
+        app.world_mut()
+            .resource_mut::<Assets<Gltf>>()
+            .get_mut(&file)
+            .unwrap()
+            .named_animations
+            .remove("Run");
+        app.update();
+        {
+            let world = app.world();
+            let animations = world.resource::<StalkerAnimations>();
+            assert!(
+                animations.invalid,
+                "missing clips must invalidate the graph"
+            );
+            let graph = world
+                .resource::<Assets<AnimationGraph>>()
+                .get(animations.graph.as_ref().unwrap())
+                .unwrap();
+            assert_eq!(graph.graph.node_count(), 1, "no stale clips may play");
+        }
+
+        app.world_mut()
+            .resource_mut::<Assets<Gltf>>()
+            .get_mut(&file)
+            .unwrap()
+            .named_animations
+            .insert("Run".into(), wanted[0].clone());
+        app.update();
+        let animations = app.world().resource::<StalkerAnimations>();
+        assert!(!animations.invalid, "a repaired glTF can animate again");
+        let graph = app
+            .world()
+            .resource::<Assets<AnimationGraph>>()
+            .get(animations.graph.as_ref().unwrap())
+            .unwrap();
+        let AnimationNodeType::Clip(run) = &graph[run_node].node_type else {
+            panic!("Run did not recover");
+        };
+        assert_eq!(run.id(), wanted[0].id());
+    }
+
+    #[test]
+    fn avatar_clips_recover_if_missing_clip_is_repaired_before_actor_returns() {
+        let (mut gltf, wanted) = clip_file();
+        gltf.named_animations.remove("Run");
+        let mut files = Assets::<Gltf>::default();
+        let file = files.add(gltf);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(files)
+            .init_resource::<Assets<AnimationGraph>>()
+            .insert_resource(StalkerAnimations {
+                file: file.clone(),
+                graph: None,
+                nodes: vec![],
+                invalid: false,
+            })
+            .add_systems(Update, prepare_stalker_animations);
+        let pending = app
+            .world_mut()
+            .spawn((
+                AnimationPlayer::default(),
+                PendingStalkerAnimator {
+                    player: Entity::PLACEHOLDER,
+                    previous_position: None,
+                },
+            ))
+            .id();
+        app.update();
+        assert!(app.world().resource::<StalkerAnimations>().invalid);
+
+        app.world_mut().despawn(pending);
+        app.world_mut()
+            .resource_mut::<Assets<Gltf>>()
+            .get_mut(&file)
+            .unwrap()
+            .named_animations
+            .insert("Run".into(), wanted[3].clone());
+        app.update();
+        let replacement = app
+            .world_mut()
+            .spawn((
+                AnimationPlayer::default(),
+                PendingStalkerAnimator {
+                    player: Entity::PLACEHOLDER,
+                    previous_position: None,
+                },
+            ))
+            .id();
+        app.update();
+        assert!(
+            app.world().get::<StalkerAnimator>(replacement).is_some(),
+            "a repaired glTF must not leave the returning actor unanimated"
+        );
+    }
+
+    #[test]
+    fn avatar_clips_cadence_follows_accepted_distance_and_reversal() {
+        let start = 0.1;
+        let forward = Vec2::Y;
+        let walk = advance_stride_phase(start, Gait::Walk, Vec2::Y * 0.3, forward);
+        assert!((walk - 0.3).abs() < 1e-5, "{walk}");
+        assert_eq!(
+            advance_stride_phase(walk, Gait::Walk, Vec2::ZERO, forward),
+            walk
+        );
+        let reverse = advance_stride_phase(walk, Gait::Walk, Vec2::NEG_Y * 0.15, forward);
+        assert!((reverse - 0.2).abs() < 1e-5, "{reverse}");
+        let running = advance_stride_phase(start, Gait::Run, Vec2::Y * 0.27, forward);
+        assert!((running - 0.2).abs() < 1e-5, "{running}");
+        for fps in [30, 60, 120] {
+            let mut phase = start;
+            for _ in 0..fps {
+                phase =
+                    advance_stride_phase(phase, Gait::Walk, Vec2::Y * (0.9 / fps as f32), forward);
+            }
+            assert!((phase - 0.7).abs() < 2e-5, "{fps} FPS: {phase}");
+        }
+    }
+
+    #[test]
+    fn avatar_clips_animator_uses_displacement_not_requested_velocity() {
+        use bevy::time::TimeUpdateStrategy;
+
+        let mut clips = Assets::<AnimationClip>::default();
+        let handles: [Handle<AnimationClip>; 5] = std::array::from_fn(|_| {
+            let mut clip = AnimationClip::default();
+            clip.set_duration(1.0);
+            clips.add(clip)
+        });
+        let (graph, nodes) = AnimationGraph::from_clips(handles.iter().cloned());
+        let walk = nodes[4];
+        let mut graphs = Assets::<AnimationGraph>::default();
+        let graph = graphs.add(graph);
+        let animations = StalkerAnimations {
+            file: Handle::default(),
+            graph: Some(graph.clone()),
+            nodes: CLIPS
+                .into_iter()
+                .zip(nodes)
+                .zip(handles)
+                .map(|((gait, node), clip)| (gait, node, clip))
+                .collect(),
+            invalid: false,
+        };
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                100,
+            )))
+            .insert_resource(clips)
+            .insert_resource(animations)
+            .add_systems(Update, animate_stalker);
+        let owner = app
+            .world_mut()
+            .spawn((
+                super::super::Player::default(),
+                super::super::Locomotion {
+                    gait: Gait::Walk,
+                    grounded: true,
+                    planar_velocity: Vec2::Y * 4.0,
+                    ..default()
+                },
+                Transform::default(),
+            ))
+            .id();
+        let mut player = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        transitions.play(&mut player, walk, Duration::ZERO).repeat();
+        let animator = app
+            .world_mut()
+            .spawn((
+                player,
+                transitions,
+                AnimationGraphHandle(graph),
+                StalkerAnimator {
+                    player: owner,
+                    shown: Gait::Walk,
+                    phase: 0.0,
+                    previous_position: None,
+                },
+            ))
+            .id();
+        app.update();
+        app.world_mut()
+            .get_mut::<Transform>(owner)
+            .unwrap()
+            .translation
+            .z = 0.3;
+        app.update();
+        let seek = |app: &App| {
+            app.world()
+                .get::<AnimationPlayer>(animator)
+                .unwrap()
+                .animation(walk)
+                .unwrap()
+                .seek_time()
+        };
+        assert!(
+            (seek(&app) - 0.2).abs() < 1e-5,
+            "advanced by accepted travel"
+        );
+        app.update();
+        assert!(
+            (seek(&app) - 0.2).abs() < 1e-5,
+            "a blocked foot does not cycle"
+        );
+        app.world_mut()
+            .get_mut::<Transform>(owner)
+            .unwrap()
+            .translation
+            .z = 0.15;
+        app.update();
+        assert!(
+            (seek(&app) - 0.1).abs() < 1e-5,
+            "backing up reverses the cycle"
+        );
+    }
+
+    #[test]
+    fn avatar_clips_follow_the_controllers_accepted_step_in_the_same_update() {
+        let mut clips = Assets::<AnimationClip>::default();
+        let handles: [Handle<AnimationClip>; 5] = std::array::from_fn(|_| {
+            let mut clip = AnimationClip::default();
+            clip.set_duration(1.0);
+            clips.add(clip)
+        });
+        let (graph, nodes) = AnimationGraph::from_clips(handles.iter().cloned());
+        let (idle, walk) = (nodes[1], nodes[4]);
+        let mut graphs = Assets::<AnimationGraph>::default();
+        let graph = graphs.add(graph);
+        let animations = StalkerAnimations {
+            file: Handle::default(),
+            graph: Some(graph.clone()),
+            nodes: CLIPS
+                .into_iter()
+                .zip(nodes)
+                .zip(handles)
+                .map(|((gait, node), clip)| (gait, node, clip))
+                .collect(),
+            invalid: false,
+        };
+        let terrain = crate::world::Terrain::new();
+        let start = super::super::ground_position(&terrain, Vec3::ZERO);
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(State::new(InGamePhase::Running))
+            .insert_resource(terrain)
+            .insert_resource(clips)
+            .insert_resource(animations)
+            .add_systems(
+                Update,
+                (
+                    super::super::move_player,
+                    synchronize_stalker_transitions,
+                    animate_stalker,
+                )
+                    .chain(),
+            );
+        app.world_mut().spawn(super::super::OrbitCamera {
+            yaw: std::f32::consts::PI,
+            ..default()
+        });
+        let owner = app
+            .world_mut()
+            .spawn((
+                super::super::Player::default(),
+                super::super::Locomotion {
+                    grounded: true,
+                    ..default()
+                },
+                Transform::from_translation(start),
+            ))
+            .id();
+        let mut player = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        transitions.play(&mut player, idle, Duration::ZERO).repeat();
+        let animator = app
+            .world_mut()
+            .spawn((
+                player,
+                transitions,
+                AnimationGraphHandle(graph),
+                StalkerAnimator {
+                    player: owner,
+                    shown: Gait::Idle,
+                    phase: 0.0,
+                    previous_position: Some(start.xz()),
+                },
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f32(1.0 / 60.0));
+        app.world_mut().run_schedule(Update);
+
+        let distance = start.xz().distance(
+            app.world()
+                .get::<Transform>(owner)
+                .unwrap()
+                .translation
+                .xz(),
+        );
+        assert!(distance > 0.0, "the controller moved immediately");
+        let phase = app
+            .world()
+            .get::<AnimationPlayer>(animator)
+            .unwrap()
+            .animation(walk)
+            .expect("walking started")
+            .seek_time();
+        assert!((phase - distance / 1.5).abs() < 1e-5, "{phase}, {distance}");
+    }
+
+    #[test]
+    fn avatar_clips_shared_npc_rigs_keep_their_existing_clip_indices() {
+        use crate::assets::{GUARDS, TOWNSFOLK};
+        use bevy::gltf::gltf::Gltf as GltfDocument;
+
+        for path in GUARDS.into_iter().chain(TOWNSFOLK) {
+            let bytes = std::fs::read(std::path::Path::new("assets").join(path))
+                .expect("shared rig is present");
+            let gltf = GltfDocument::from_slice_without_validation(&bytes).expect("a GLB");
+            let names: Vec<_> = gltf
+                .animations()
+                .map(|animation| animation.name())
+                .collect();
+            assert_eq!(
+                names,
+                [
+                    Some("Crawl"),
+                    Some("Idle"),
+                    Some("Jump"),
+                    Some("Run"),
+                    Some("Walk")
+                ],
+                "{path}"
+            );
+        }
     }
 }

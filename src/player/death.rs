@@ -6,7 +6,7 @@
 
 use bevy::prelude::*;
 
-use super::animation::{DeathClock, DeathMotion, Dying};
+use super::animation::{DeathClock, DeathMotion, Dying, StalkerAnimator};
 use super::{Cause, Died, Mortal, Respawn, Who};
 use crate::states::InGamePhase;
 use crate::world::inside_yard;
@@ -202,11 +202,17 @@ pub(super) fn freeze_dying_clips(
 pub(super) fn thaw_dying_clips(
     recovered: On<Remove<Dying>>,
     children: Query<&Children>,
-    mut players: Query<&mut AnimationPlayer>,
+    phase: Option<Res<State<InGamePhase>>>,
+    mut players: Query<(&mut AnimationPlayer, Has<StalkerAnimator>)>,
 ) {
     for entity in children.iter_descendants(recovered.entity) {
-        if let Ok(mut player) = players.get_mut(entity) {
-            player.resume_all();
+        if let Ok((mut player, stalker)) = players.get_mut(entity) {
+            let paused = phase
+                .as_ref()
+                .is_some_and(|phase| *phase.get() != InGamePhase::Running);
+            if !stalker || !paused {
+                player.resume_all();
+            }
         }
     }
 }
