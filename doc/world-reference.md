@@ -1661,7 +1661,7 @@ the stalker stands still.
 
   | Kind | Look | Sound | Behaviour |
   |---|---|---|---|
-  | Bald | weeds, grass and reeds pressed outwards from their roots | thrum and hiss | yanks a nut down and slams it flat as a coin, a ring of pressed grass running to its edge; crushes anything under its 25 m reach |
+  | Bald | weeds, grass and reeds pressed outwards from their roots | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach |
   | Grinder | stems bent into a spiral; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
   | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
   | Burning fluff | 18 white tufts drifting on the `Wind` | silent | burns the unsuited |
@@ -2045,14 +2045,15 @@ the stalker stands still.
   Landing sends `NutLanded` (`Landing::Ground`, `Water` over 5 cm of water or
   the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce
   (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and
-  the nut's crunch (heard to 160 m). A bald presses the nut flat as a coin and
-  sends a ring of pressed grass out to its 4.5 m edge in 0.7 s
-  (`BaldSlam`, `spread_slams`), showing how far it reaches. The ring lies under the `ZoneRoot`, beside the nuts, never as
-  a root of its own: a second root left every `roots.single()` without one,
-  and a nut thrown while a ring spread was lost. Tests
-  `a_slam_runs_out_to_the_balds_edge_and_fades`,
-  `a_slam_rings_under_the_zone_root_and_the_next_nut_still_flies`,
-  `a_bald_slam_carries_farther_than_a_clink`. The story throws one
+  the nut's crunch (heard to 160 m). A bald presses the nut flat and throws
+  five mud clods into the air. They fall within 0.55 s; a dark basin with an
+  irregular raised rim stays on the terrain, not a circle marking the full
+  footprint. The impact uses the hit point or the nearest tested clear patch
+  within 0.85 m when a solid covers it. If no such ground is clear, the slam
+  still sounds and flattens the nut. Up to 24 marks per bald and 60 in all
+  persist under `ZoneRoot` and in optional `bald_impact <id> <bald> <x> <z>`
+  save records, evicting the oldest first. The proof tests cover duration,
+  the single root and caps; old saves load with no marks. The story throws one
   too (`ThrowNut { from, to }`, the bald's cut scene).
 - **Marked road** (`src/zone/markers.rs`, `roads::CHAPTER_ONE`): the road
   from the yard over the Perimeter gate to the Garage (`chapter_one_road`, the
