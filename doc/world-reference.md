@@ -2001,7 +2001,28 @@ the stalker stands still.
   model hides (`hide_claimed`, never despawned, so a load in place puts it
   back), the HUD shows "Taken: <title>" for 3 s, and `ZoneRun.artifacts_collected`
   is set from `Claimed` (`count_artifacts`). Taking one inside a footprint is
-  being inside the anomaly. Artifacts do not regrow yet (queued very low:
+  being inside the anomaly.
+  **Inventory** (`zone/inventory.rs`, `ui/inventory.rs`): `Claimed` records what
+  was taken from the world, `Inventory` (resource, in the order taken) what is
+  carried now: 4 small slots (`SMALL_SLOTS`) and 1 big (`BIG_SLOTS`). A thing's
+  `Weight::of` is `Big` for the death lamp, the full empty and the Golden
+  Sphere (`ArtifactKind::weight`), `Small` for every other artifact and for
+  stash loot. `collect_on_foot` takes a thing only if `Inventory::check` allows
+  it: a small one needs a free small slot (`Refusal::NoRoom`), a big one the
+  free big slot (`HandsFull`) and a `Helper` or the galosh within
+  `HELPER_REACH` (4 m) of the stalker's feet (`NeedsHelper`; Chapter 1's
+  Kirill and Tender carry `Helper`, the galosh is found by its `Galosh`). A
+  refused thing stays lying, unclaimed and shown, and `PickupRefused` makes the
+  HUD's notice line say why (`text::pickup_refused`), once per thing, not every
+  frame the stalker stands over it. There is no drop key yet: a stalker lets go
+  only by dying. On `Died` for the stalker (`drop_on_death`) every carried
+  thing is un-claimed (`Claimed::release`, so `hide_claimed` shows it) and its
+  entity moved to the ground where they fell (one on the spot, several on a
+  0.6 m ring); the dropped places are not saved, so after a load a thing lies
+  at its baked row again. I opens the list (`InventoryView::Open`, sub-state of
+  `InGame`, so the game does not pause): a panel at the right, four small
+  rows and one big, each the carried thing's title or "-"; I or Esc closes it
+  (`toggle_pause` leaves Esc to it), and a pause, death or cut scene shuts it. Artifacts do not regrow yet (queued very low:
   after an emission).
 - **Nuts** (`src/zone/nuts.rs`): G throws a nut toward the pointer on a
   ballistic lob (flight 0.45–1.3 s, at most 12 m), on foot or from the
@@ -3032,7 +3053,14 @@ the stalker stands still.
   (`artifact`; design 8's stash loot adds `stash`): the collectibles taken
   (`zone::collect::Claimed`), read wherever they stand, a damaged one (an
   unknown hoard, a missing or non-`u16` id) dropped alone; a save without one
-  claims nothing. Loading sets `Claimed` from the save (`hide_claimed` puts
+  claims nothing. After them an optional `carried <hoard> <id>...` line
+  (pairs, in the order taken: `carried artifact 17 stash 2`) keeps what the
+  stalker still carries (`zone::inventory::Inventory`); a damaged line (an
+  unknown hoard, an odd count, a non-`u16` id) is dropped alone and a save
+  without one carries nothing; what no longer fits the slots is dropped on
+  reading, and a saved big thing needs no helper to come back. Loading sets
+  `Inventory` with `Claimed`, a replay and a Chapter 4 retry keep the newest
+  save's. Loading sets `Claimed` from the save (`hide_claimed` puts
   back what was taken after it), a chapter replay keeps the newest save's set
   and a Chapter 4 retry loads the newest save's (what the fatal walk took lies
   there again). After them come the vehicle wrecks, `wreck <id> <hull> <kind> <anomaly> <seed>

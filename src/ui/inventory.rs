@@ -1,0 +1,263 @@
+//! The carried list: I opens a panel of what the stalker carries (four
+//! small slots and one big), I or Esc closes it. It does not pause the Zone,
+//! and it redraws when the carried things change (a pickup, a load).
+
+use bevy::prelude::*;
+
+use super::saves::{CHOSEN_COLOR, DIM_COLOR, ROW_COLOR, label};
+use super::{item_title, text};
+use crate::states::{AppState, CutScene, InGamePhase, InventoryView};
+use crate::zone::inventory::{BIG_SLOTS, Inventory, SMALL_SLOTS, Weight};
+
+pub(super) struct InventoryPlugin;
+
+impl Plugin for InventoryPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(OnEnter(InventoryView::Open), draw_list)
+            .add_systems(OnExit(InventoryView::Open), close_list)
+            .add_systems(OnExit(InGamePhase::Running), shut_list)
+            .add_systems(
+                Update,
+                (
+                    toggle_list,
+                    draw_list
+                        .run_if(in_state(InventoryView::Open))
+                        .run_if(resource_changed::<Inventory>),
+                )
+                    .chain()
+                    .run_if(in_state(AppState::InGame)),
+            );
+    }
+}
+
+#[derive(Component)]
+struct ListRoot;
+
+/// I opens the list while the Zone runs and no scene plays; I or Esc closes
+/// it at any time.
+fn toggle_list(
+    keys: Res<ButtonInput<KeyCode>>,
+    phase: Res<State<InGamePhase>>,
+    scene: Res<State<CutScene>>,
+    view: Res<State<InventoryView>>,
+    mut next: ResMut<NextState<InventoryView>>,
+) {
+    match view.get() {
+        InventoryView::Open if keys.any_just_pressed([KeyCode::KeyI, KeyCode::Escape]) => {
+            next.set(InventoryView::Closed);
+        }
+        InventoryView::Closed
+            if keys.just_pressed(KeyCode::KeyI)
+                && *phase.get() == InGamePhase::Running
+                && *scene.get() == CutScene::Off =>
+        {
+            next.set(InventoryView::Open);
+        }
+        _ => {}
+    }
+}
+
+/// The list does not stay over a pause, a death splash or a load.
+fn shut_list(next: Option<ResMut<NextState<InventoryView>>>) {
+    if let Some(mut next) = next {
+        next.set(InventoryView::Closed);
+    }
+}
+
+fn close_list(mut commands: Commands, roots: Query<Entity, With<ListRoot>>) {
+    for root in &roots {
+        commands.entity(root).despawn();
+    }
+}
+
+/// Each slot's name and what lies in it: the small ones first, then the big.
+fn slots(carried: &Inventory) -> Vec<(&'static str, Option<&'static str>)> {
+    let mut rows = Vec::new();
+    for (weight, name, count) in [
+        (Weight::Small, text::INVENTORY_SMALL, SMALL_SLOTS),
+        (Weight::Big, text::INVENTORY_BIG, BIG_SLOTS),
+    ] {
+        let mut titles = carried
+            .carried()
+            .iter()
+            .filter(|&&item| Weight::of(item) == weight)
+            .map(|&item| item_title(item));
+        rows.extend((0..count).map(|_| (name, titles.next().flatten())));
+    }
+    rows
+}
+
+/// Builds the panel afresh.
+fn draw_list(
+    mut commands: Commands,
+    carried: Res<Inventory>,
+    roots: Query<Entity, With<ListRoot>>,
+) {
+    close_list(commands.reborrow(), roots);
+    let panel = commands
+        .spawn((
+            ListRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::VMin(3.0),
+                top: Val::Percent(30.0),
+                min_width: Val::VMin(48.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::VMin(0.6),
+                padding: UiRect::all(Val::VMin(2.4)),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BorderColor::all(Color::srgb(0.61, 0.48, 0.27)),
+            BackgroundColor(Color::srgb(0.035, 0.04, 0.047)),
+            GlobalZIndex(15),
+        ))
+        .id();
+    commands.spawn((
+        label(text::INVENTORY_TITLE, 3.4, CHOSEN_COLOR),
+        ChildOf(panel),
+    ));
+    for (name, title) in slots(&carried) {
+        let row = commands
+            .spawn((
+                Node {
+                    column_gap: Val::VMin(2.0),
+                    ..default()
+                },
+                ChildOf(panel),
+            ))
+            .id();
+        commands.spawn((label(name, 2.6, DIM_COLOR), ChildOf(row)));
+        let (words, color) = match title {
+            Some(title) => (title, ROW_COLOR),
+            None => (text::INVENTORY_EMPTY_SLOT, DIM_COLOR),
+        };
+        commands.spawn((label(words, 2.6, color), ChildOf(row)));
+    }
+    commands.spawn((label(text::INVENTORY_HINT, 2.2, DIM_COLOR), ChildOf(panel)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zone::artifacts::{ARTIFACTS, ArtifactKind};
+    use crate::zone::collect::{Collectible, Hoard};
+
+    fn row_of(kind: ArtifactKind) -> Collectible {
+        let id = ARTIFACTS
+            .iter()
+            .position(|row| row.kind == kind)
+            .expect("the bake lays the kind");
+        Collectible {
+            hoard: Hoard::Artifact,
+            id: u16::try_from(id).expect("under 65 536 rows"),
+        }
+    }
+
+    #[test]
+    // Four small slots then the big one, each named by what lies in it.
+    fn the_list_has_every_slot_filled_or_empty() {
+        let carried: Inventory = [
+            row_of(ArtifactKind::SoSo),
+            row_of(ArtifactKind::DeathLamp),
+            row_of(ArtifactKind::Bracelet),
+        ]
+        .into_iter()
+        .collect();
+        let rows = slots(&carried);
+        assert_eq!(rows.len(), SMALL_SLOTS + BIG_SLOTS);
+        let title = |kind: ArtifactKind| Some(text::ARTIFACT_COPY[kind.index()].title);
+        assert_eq!(rows[0], (text::INVENTORY_SMALL, title(ArtifactKind::SoSo)));
+        assert_eq!(
+            rows[1],
+            (text::INVENTORY_SMALL, title(ArtifactKind::Bracelet))
+        );
+        assert_eq!(rows[2], (text::INVENTORY_SMALL, None));
+        assert_eq!(
+            rows[4],
+            (text::INVENTORY_BIG, title(ArtifactKind::DeathLamp))
+        );
+    }
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .init_state::<AppState>()
+            .add_sub_state::<InGamePhase>()
+            .add_sub_state::<CutScene>()
+            .add_sub_state::<InventoryView>()
+            .init_resource::<Inventory>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(InventoryPlugin);
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        app.update();
+        app
+    }
+
+    fn press(app: &mut App, key: KeyCode) {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.clear();
+        keys.press(key);
+        app.update();
+        app.update();
+    }
+
+    fn open(app: &App) -> bool {
+        *app.world().resource::<State<InventoryView>>().get() == InventoryView::Open
+    }
+
+    fn panels(app: &mut App) -> usize {
+        let world = app.world_mut();
+        world.query::<&ListRoot>().iter(world).count()
+    }
+
+    #[test]
+    // I opens and closes it, Esc closes it, and it never pauses the Zone.
+    fn i_and_esc_open_and_close_the_list_without_pausing() {
+        let mut app = app();
+        assert!(!open(&app));
+        press(&mut app, KeyCode::KeyI);
+        assert!(open(&app));
+        assert_eq!(panels(&mut app), 1);
+        assert_eq!(
+            *app.world().resource::<State<InGamePhase>>().get(),
+            InGamePhase::Running
+        );
+        press(&mut app, KeyCode::KeyI);
+        assert!(!open(&app));
+        assert_eq!(panels(&mut app), 0);
+        press(&mut app, KeyCode::KeyI);
+        press(&mut app, KeyCode::Escape);
+        assert!(!open(&app));
+        assert_eq!(panels(&mut app), 0);
+    }
+
+    #[test]
+    // A pickup while it is open shows at once, in the one panel.
+    fn the_open_list_redraws_when_the_carried_things_change() {
+        let mut app = app();
+        press(&mut app, KeyCode::KeyI);
+        app.world_mut()
+            .resource_mut::<Inventory>()
+            .take(row_of(ArtifactKind::SoSo), false)
+            .expect("it fits");
+        app.update();
+        app.update();
+        assert_eq!(panels(&mut app), 1);
+        let world = app.world_mut();
+        let shown: Vec<String> = world
+            .query::<&Text>()
+            .iter(world)
+            .map(|text| text.0.clone())
+            .collect();
+        assert!(
+            shown.contains(
+                &text::ARTIFACT_COPY[ArtifactKind::SoSo.index()]
+                    .title
+                    .to_owned()
+            )
+        );
+    }
+}

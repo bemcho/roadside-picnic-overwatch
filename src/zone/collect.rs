@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 
+use super::inventory::{Helpers, Inventory, Refusal, helpers_near};
 use crate::player::{Driving, Dying, Player};
 
 /// Which table a collectible's ID is a row of.
@@ -57,6 +58,11 @@ impl Claimed {
         self.0.insert((collectible.hoard, collectible.id))
     }
 
+    /// Puts it back among what lies in the world; false when it was not taken.
+    pub(crate) fn release(&mut self, collectible: Collectible) -> bool {
+        self.0.remove(&(collectible.hoard, collectible.id))
+    }
+
     /// The IDs taken from `hoard`, in order.
     pub(crate) fn ids(&self, hoard: Hoard) -> impl Iterator<Item = u16> + '_ {
         self.0
@@ -84,6 +90,13 @@ pub(crate) struct Collected {
     pub at: Vec3,
 }
 
+/// The stalker could not take a collectible: why, and which.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PickupRefused {
+    pub item: Collectible,
+    pub reason: Refusal,
+}
+
 /// How near the stalker's feet come to take one: across the ground, and up
 /// or down.
 pub(crate) const REACH: f32 = 1.0;
@@ -93,30 +106,51 @@ const REACH_UP: f32 = 1.5;
 type OnFoot<'w, 's> =
     Query<'w, 's, &'static Transform, (With<Player>, Without<Driving>, Without<Dying>)>;
 
-/// The stalker on foot within `REACH` of an unclaimed collectible takes it.
+/// The stalker on foot within `REACH` of an unclaimed collectible takes it
+/// if it fits what they carry (`Inventory`); if not, it stays where it lies,
+/// and the stalker is told once (not every frame they stand over it).
 /// Taking one inside an anomaly is being inside it: the anomaly judges the
 /// stalker as it would anyway.
 pub(super) fn collect_on_foot(
     stalker: OnFoot,
+    helpers: Helpers,
     collectibles: Query<(&Collectible, &GlobalTransform)>,
-    mut claimed: ResMut<Claimed>,
-    mut collected: MessageWriter<Collected>,
+    (mut claimed, mut inventory): (ResMut<Claimed>, ResMut<Inventory>),
+    (mut collected, mut refusals): (MessageWriter<Collected>, MessageWriter<PickupRefused>),
+    mut refused: Local<Option<Collectible>>,
 ) {
     let Ok(stalker) = stalker.single() else {
         return;
     };
     let feet = stalker.translation;
+    let helped = helpers_near(&helpers, feet);
+    let mut turned_away = None;
     for (&collectible, pose) in &collectibles {
         let offset = pose.translation() - feet;
         let within = offset.xz().length() <= REACH && offset.y.abs() <= REACH_UP;
-        if within && !claimed.contains(collectible) && claimed.claim(collectible) {
-            collected.write(Collected {
-                hoard: collectible.hoard,
-                id: collectible.id,
-                at: feet,
-            });
+        if !within || claimed.contains(collectible) {
+            continue;
+        }
+        match inventory.check(collectible, helped) {
+            Ok(()) => {
+                let _ = inventory.take(collectible, helped);
+                claimed.claim(collectible);
+                collected.write(Collected {
+                    hoard: collectible.hoard,
+                    id: collectible.id,
+                    at: feet,
+                });
+            }
+            Err(reason) => turned_away = turned_away.or(Some((collectible, reason))),
         }
     }
+    let turned_away_item = turned_away.map(|(item, _)| item);
+    if let Some((item, reason)) = turned_away
+        && *refused != Some(item)
+    {
+        refusals.write(PickupRefused { item, reason });
+    }
+    *refused = turned_away_item;
 }
 
 /// Hides what is claimed and shows what is not, whenever `Claimed` changes
@@ -141,12 +175,16 @@ pub(super) fn hide_claimed(
 mod tests {
     use super::*;
     use crate::player::{DeathMotion, dying};
+    use crate::zone::artifacts::{ARTIFACTS, ArtifactKind};
+    use crate::zone::inventory::{HELPER_REACH, Helper};
 
     fn app() -> App {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_message::<Collected>()
+            .add_message::<PickupRefused>()
             .init_resource::<Claimed>()
+            .init_resource::<Inventory>()
             .add_systems(Update, (collect_on_foot, hide_claimed).chain());
         app
     }
@@ -188,10 +226,92 @@ mod tests {
         assert!(collected(&mut app).is_empty(), "taken once");
         let claimed = app.world().resource::<Claimed>();
         assert_eq!(claimed.ids(Hoard::Artifact).collect::<Vec<_>>(), [3]);
+        let carried = app.world().resource::<Inventory>();
+        assert_eq!(carried.carried().len(), 1, "taken means carried");
         assert_eq!(
             app.world().get::<Visibility>(near),
             Some(&Visibility::Hidden)
         );
+    }
+
+    /// Lays the `n`th baked artifact of `kind` at `at`, and its ID.
+    fn lay_kind(app: &mut App, kind: ArtifactKind, n: usize, at: Vec3) -> (Entity, u16) {
+        let id = ARTIFACTS
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.kind == kind)
+            .nth(n)
+            .map(|(id, _)| u16::try_from(id).expect("under 65 536 rows"))
+            .expect("enough rows of the kind");
+        (lay(app, id, at), id)
+    }
+
+    fn refusals(app: &mut App) -> Vec<Refusal> {
+        app.world_mut()
+            .resource_mut::<Messages<PickupRefused>>()
+            .drain()
+            .map(|refused| refused.reason)
+            .collect()
+    }
+
+    #[test]
+    // The fifth small thing stays where it lies, unclaimed and shown, and the
+    // stalker is told once, not every frame they stand over it.
+    fn a_full_stalker_leaves_the_thing_and_is_told_once() {
+        let mut app = app();
+        for n in 0..4 {
+            lay_kind(
+                &mut app,
+                ArtifactKind::SoSo,
+                n,
+                Vec3::new(0.1 * n as f32, 0.0, 0.0),
+            );
+        }
+        app.world_mut()
+            .spawn((Player::default(), Transform::default()));
+        app.update();
+        assert_eq!(app.world().resource::<Inventory>().carried().len(), 4);
+        assert!(refusals(&mut app).is_empty());
+        assert_eq!(collected(&mut app).len(), 4);
+        let (fifth, id) = lay_kind(&mut app, ArtifactKind::SoSo, 4, Vec3::ZERO);
+        app.update();
+        app.update();
+        assert_eq!(refusals(&mut app), [Refusal::NoRoom], "told once");
+        let claimed = app.world().resource::<Claimed>();
+        assert!(!claimed.contains(Collectible {
+            hoard: Hoard::Artifact,
+            id
+        }));
+        assert_eq!(
+            app.world().get::<Visibility>(fifth),
+            Some(&Visibility::Inherited)
+        );
+        assert!(collected(&mut app).is_empty(), "nothing more taken");
+    }
+
+    #[test]
+    // A big thing waits for a helper in reach, then is lifted.
+    fn a_big_thing_is_lifted_only_with_a_helper_near() {
+        let mut app = app();
+        let (_, id) = lay_kind(&mut app, ArtifactKind::FullEmpty, 0, Vec3::ZERO);
+        app.world_mut()
+            .spawn((Player::default(), Transform::default()));
+        let helper = app
+            .world_mut()
+            .spawn((
+                Helper,
+                GlobalTransform::from_xyz(HELPER_REACH + 1.0, 0.0, 0.0),
+            ))
+            .id();
+        app.update();
+        assert_eq!(refusals(&mut app), [Refusal::NeedsHelper]);
+        assert!(collected(&mut app).is_empty());
+        app.world_mut()
+            .entity_mut(helper)
+            .insert(GlobalTransform::from_xyz(HELPER_REACH - 1.0, 0.0, 0.0));
+        app.update();
+        assert_eq!(collected(&mut app), [id]);
+        assert_eq!(app.world().resource::<Inventory>().carried().len(), 1);
     }
 
     #[test]
