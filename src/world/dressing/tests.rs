@@ -1,6 +1,9 @@
 use super::*;
 use crate::world::in_zone;
+use crate::zone::AnomalyKind;
 use crate::zone::artifacts::ARTIFACTS;
+use crate::zone::field::footprint_offset;
+use crate::zone::placements;
 
 #[test]
 fn the_baked_rows_match_their_digest() {
@@ -43,9 +46,29 @@ fn nothing_lies_on_an_artifact() {
     for row in ROWS {
         for artifact in ARTIFACTS {
             assert!(
-                row.at.distance(artifact.at) >= 1.0,
+                row.at.distance(artifact.at) >= bake::ARTIFACT_CLEARANCE,
                 "{row:?} on the artifact at {}",
                 artifact.at
+            );
+        }
+    }
+}
+
+#[test]
+// Only a bald's own tells and pancakes (`inside_kinds`) lie inside an anomaly's
+// baked outline: DressingLab keeps every other row out of the true shape.
+fn nothing_lies_inside_an_anomaly_but_by_a_balds_design() {
+    let all = placements(&Terrain::new());
+    for row in ROWS {
+        for anomaly in all.iter().filter(|a| a.kind != AnomalyKind::MosquitoBald) {
+            let partner = anomaly.link.map(|link| all[usize::from(link)].at.xz());
+            let (offset, _) =
+                footprint_offset(anomaly.at, partner, Vec3::new(row.at.x, 0.0, row.at.y));
+            assert!(
+                anomaly.footprint().edge(offset) >= 0.0,
+                "{row:?} inside the {:?} at {}",
+                anomaly.kind,
+                anomaly.at
             );
         }
     }

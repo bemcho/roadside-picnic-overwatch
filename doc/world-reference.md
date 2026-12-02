@@ -1807,7 +1807,7 @@ the stalker stands still.
   `error!` naming the file, and its rows do not spawn. **Bogs:** each mud
   or oil bog row is a disc in `BOGS` (0.42 of the stand's footprint);
   inside it `footing_at` is mud (muddy steps) and the stalker is `Mired`:
-  half the walking pace, no running. **Stashes:** five hollow stumps in
+  half the walking pace, no running. **Stashes:** six hollow stumps in
   the woods off the walks, each with a heap of nuts and a flask (the lead
   canister stands in), a `Collectible` of `Hoard::Stash` taken on foot,
   saved as `claimed stash N`; N is the row of the append-only stash table,
@@ -1818,8 +1818,15 @@ the stalker stands still.
   --project=DressingLab DressingLab/bin/dressinglab.jl --dump <dir> --out
   <dir>/dressing --seed 1` and check its `report.md` (coverage at least 0.9,
   no short item without a reason); (3) `WORLD_DUMP_DIR=<dir> cargo test
-  --release bake_dressing -- --ignored --nocapture`; (4) `cargo test
-  dressing stash` (digest, zone, tiles, caps, artifacts clear, bogs).
+  --release bake_dressing -- --ignored --nocapture` (it clears any row
+  within 1 m of a baked artifact, which DressingLab does not know); (4)
+  `cargo test --release -- dressing stash` (digest, zone, tiles, caps,
+  artifacts clear, out of every anomaly, bogs). **Footprints:** DressingLab
+  reads each anomaly's baked outline from `anomalies.csv` (`extent_m`, the
+  harmonics `a2`..`p5`) and keeps every row out of the true irregular
+  shape, as before by the item's own radius; a bald's own tells and
+  pancakes (`inside_kinds`) lie inside by design, and a tell ring starts
+  past the outline's extent. Rebake after any change to the footprints.
 - **Vehicles judged and wrecked** (`src/zone/{hulls,wreckage}.rs`; design 4,
   plan `2026-12-01-zone-vehicle-wrecks`, tasks 2-3). The stalker's car, the
   galosh and the carrier he has taken are judged as hulls, apart from whoever

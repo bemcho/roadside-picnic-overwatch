@@ -21,8 +21,19 @@ use bevy::prelude::*;
 
 use crate::assets::zone::{ZoneDecal, ZoneProp};
 use crate::world::Terrain;
+use crate::zone::artifacts::ARTIFACTS;
 
 use super::{Bog, Look, Row, tile_of};
+
+/// How near a drawn row may lie to a baked artifact: DressingLab does not
+/// know the artifacts, so the bake clears any row on one.
+pub(super) const ARTIFACT_CLEARANCE: f32 = 1.0;
+
+fn on_an_artifact(row: &Row) -> bool {
+    ARTIFACTS
+        .iter()
+        .any(|artifact| row.at.distance(artifact.at) < ARTIFACT_CLEARANCE)
+}
 
 /// Whether DressingLab sinks or mounts this look on purpose (its
 /// catalogue's `sink_m`, `mount_m`): any other row's rise is the 8 m dump
@@ -314,8 +325,10 @@ fn bake_dressing() {
     let mut rows = Vec::new();
     let mut stashes = Vec::new();
     let mut skipped: BTreeMap<String, u16> = BTreeMap::new();
+    let mut cleared = 0;
     for line in lines.filter(|line| !line.is_empty()) {
         match parse(line, ground).unwrap_or_else(|error| panic!("{error}")) {
+            Item::Drawn(row) if on_an_artifact(&row) => cleared += 1,
             Item::Drawn(row) => rows.push(row),
             Item::Stash { row, key } => {
                 stashes.push((key, row.at.x, row.at.y, row.yaw));
@@ -337,7 +350,7 @@ fn bake_dressing() {
     let merged = merge_stashes(old, &stashes);
     fs::write(&stash_path, write_stashes(&merged)).expect("write the stash rows");
     println!(
-        "baked {} rows in {} tiles, {} stashes ({} kept), skipped {skipped:?}",
+        "baked {} rows in {} tiles, {} stashes ({} kept), {cleared} cleared off artifacts, skipped {skipped:?}",
         rows.len(),
         tiles(&rows).len(),
         merged.len(),
