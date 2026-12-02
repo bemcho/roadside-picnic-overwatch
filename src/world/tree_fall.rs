@@ -224,7 +224,7 @@ mod tests {
     fn a_fallen_tree_falls_and_stays_gone_across_chunk_reload() {
         let tile = crate::world::terrain::base_tile() + IVec2::NEG_Y;
         let terrain = Terrain::new();
-        let (mut sites, _, _) = scenery::build_tile(&terrain, tile);
+        let (mut sites, _, _) = scenery::build_tile(&terrain, tile, &default());
         sites.undergrowth.clear();
 
         let mut app = App::new();

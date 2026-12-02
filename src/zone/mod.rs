@@ -27,6 +27,7 @@ mod footprint_bake;
 pub(crate) mod garage;
 mod highlight;
 mod hulls;
+pub(crate) mod influence;
 pub(crate) mod markers;
 mod nuts;
 pub(crate) mod remains;
