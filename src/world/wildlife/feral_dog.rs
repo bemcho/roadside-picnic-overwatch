@@ -1,12 +1,19 @@
 //! The Mutt's authored Tripo skeleton and in-place walk.
 
+use std::f32::consts::TAU;
+
 use bevy::gltf::Gltf;
 use bevy::light::NotShadowCaster;
+use bevy::mesh::{
+    VertexAttributeValues,
+    skinning::{SkinnedMesh, SkinnedMeshInverseBindposes},
+};
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAsset, WorldAssetRoot, WorldInstanceReady};
 
 use crate::assets::{self, PreloadedAssets};
 use crate::states::InGamePhase;
+use crate::world::terrain::MeshPatch;
 
 use super::downed::Downed;
 use super::movement::Wildlife;
@@ -206,6 +213,15 @@ fn brace_lift(time: f32) -> f32 {
     sample_gait(time, &LIFT)
 }
 
+/// A small cyclic body shift fitted to the planted toes; it reduces, but
+/// cannot eliminate, their differing stance speeds.
+fn stance_shift(time: f32) -> f32 {
+    let phase = time * TAU / WALK_CYCLE_SECONDS;
+    let (sin, cos) = phase.sin_cos();
+    let (double_sin, double_cos) = (2.0 * phase).sin_cos();
+    -0.007_117 * sin + 0.004_119 * cos + 0.012_604 * double_sin + 0.015_030 * double_cos
+}
+
 /// Aligns the dog's foot plane to the local rendered terrain.
 fn ground_tilt(front: f32, back: f32, right: f32, left: f32) -> Quat {
     let pitch = -(front - back).atan2(0.5).clamp(-0.5, 0.5);
@@ -250,11 +266,195 @@ pub(in crate::world) fn pose_dogs(
         let brace = (-motion.lunge).clamp(0.0, 1.0);
         body.translation.y += ground_lift(clip.seek_time()) + brace * brace_lift(clip.seek_time())
             - 0.23 * REST_LEAN.sin();
+        let shift = stance_shift(clip.seek_time());
+        body.translation.z += shift;
+        body.translation.y += height((at.rotation * Vec3::Z).xz() * shift) - height(Vec2::ZERO);
         body.rotation = slope
             * body.rotation
             * Quat::from_rotation_x(REST_LEAN)
             * Quat::from_rotation_y(Kind::Mutt.model().2);
         *model = body;
+    }
+}
+
+/// The frozen skinned surface, in owner space, and the ground beneath its fall.
+#[derive(Component)]
+pub(in crate::world) struct FallenDogGround {
+    points: Vec<Vec3>,
+    patch: Option<MeshPatch>,
+    extent: f32,
+    center: Vec2,
+    rotation: Quat,
+    scale: Vec3,
+    resting_y: f32,
+}
+
+impl FallenDogGround {
+    fn new(points: Vec<Vec3>, pose: &Transform, terrain: &Terrain) -> Self {
+        // A bald stretches the body at most 1.3x across its local X axis.
+        let extent = points
+            .iter()
+            .map(|point| point.length())
+            .fold(0.0, f32::max)
+            * pose.scale.abs().max_element()
+            * 1.31
+            + 0.05;
+        let center = pose.translation.xz();
+        let patch = terrain.sampled_mesh_patch(center - extent, center + extent);
+        let mut ground = Self {
+            points,
+            patch,
+            extent,
+            center,
+            rotation: pose.rotation,
+            scale: pose.scale,
+            resting_y: 0.0,
+        };
+        ground.measure(pose, terrain);
+        ground
+    }
+
+    fn measure(&mut self, pose: &Transform, terrain: &Terrain) {
+        let center = pose.translation.xz();
+        if center != self.center {
+            self.patch = terrain.sampled_mesh_patch(center - self.extent, center + self.extent);
+        }
+        let matrix = Mat4::from_scale_rotation_translation(
+            pose.scale,
+            pose.rotation,
+            Vec3::new(center.x, 0.0, center.y),
+        );
+        let lowest = self.points.iter().fold(f32::INFINITY, |lowest, point| {
+            let point = matrix.transform_point3(*point);
+            let height = self.patch.as_ref().map_or_else(
+                || terrain.mesh_height_at(point.xz()),
+                |patch| patch.height_at(point.xz()),
+            );
+            lowest.min(point.y - height)
+        });
+        self.center = center;
+        self.rotation = pose.rotation;
+        self.scale = pose.scale;
+        self.resting_y = 0.01 - lowest;
+    }
+
+    fn needs_measure(&self, pose: &Transform) -> bool {
+        self.center != pose.translation.xz()
+            || self.rotation != pose.rotation
+            || self.scale != pose.scale
+    }
+}
+
+type DogNodes<'w, 's> =
+    Query<'w, 's, (&'static Transform, Option<&'static ChildOf>), Without<Wildlife>>;
+type DogSkins<'w, 's> = Query<'w, 's, (&'static Mesh3d, &'static SkinnedMesh)>;
+type FrozenScene<'w, 's> = (
+    Query<'w, 's, &'static Children>,
+    DogNodes<'w, 's>,
+    DogSkins<'w, 's>,
+    Res<'w, Assets<Mesh>>,
+    Res<'w, Assets<SkinnedMeshInverseBindposes>>,
+);
+
+fn joint_in_owner(mut joint: Entity, owner: Entity, nodes: &DogNodes) -> Option<Mat4> {
+    let mut matrix = Mat4::IDENTITY;
+    while joint != owner {
+        let (pose, parent) = nodes.get(joint).ok()?;
+        matrix = pose.to_matrix() * matrix;
+        joint = parent?.parent();
+    }
+    Some(matrix)
+}
+
+fn frozen_surface(
+    animator: &DogAnimator,
+    children: &Query<&Children>,
+    nodes: &DogNodes,
+    skins: &DogSkins,
+    meshes: &Assets<Mesh>,
+    bindposes: &Assets<SkinnedMeshInverseBindposes>,
+) -> Option<Vec<Vec3>> {
+    let mut points = Vec::new();
+    for entity in children.iter_descendants(animator.model) {
+        let Ok((mesh, skin)) = skins.get(entity) else {
+            continue;
+        };
+        let bind = bindposes.get(&skin.inverse_bindposes)?;
+        if bind.len() != skin.joints.len() {
+            return None;
+        }
+        let matrices: Vec<_> = skin
+            .joints
+            .iter()
+            .zip(bind.iter())
+            .map(|(&joint, inverse)| Some(joint_in_owner(joint, animator.owner, nodes)? * *inverse))
+            .collect::<Option<_>>()?;
+        let mesh = meshes.get(&mesh.0)?;
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            return None;
+        };
+        let Some(VertexAttributeValues::Uint16x4(joints)) =
+            mesh.attribute(Mesh::ATTRIBUTE_JOINT_INDEX)
+        else {
+            return None;
+        };
+        let Some(VertexAttributeValues::Float32x4(weights)) =
+            mesh.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT)
+        else {
+            return None;
+        };
+        if positions.len() != joints.len() || positions.len() != weights.len() {
+            return None;
+        }
+        for ((&position, joints), weights) in positions.iter().zip(joints).zip(weights) {
+            let point =
+                joints
+                    .iter()
+                    .zip(weights)
+                    .try_fold(Vec3::ZERO, |sum, (&joint, &weight)| {
+                        Some(
+                            sum + matrices
+                                .get(joint as usize)?
+                                .transform_point3(position.into())
+                                * weight,
+                        )
+                    })?;
+            points.push(point);
+        }
+    }
+    (!points.is_empty()).then_some(points)
+}
+
+/// Ground the paused native skin as the owner tips or crushes. Once it lies
+/// still, the measured surface and terrain are reused throughout the sink.
+pub(in crate::world) fn ground_fallen_dogs(
+    mut commands: Commands,
+    terrain: Res<Terrain>,
+    mut owners: Query<(&Downed, &mut Transform), With<Wildlife>>,
+    mut dogs: Query<(Entity, &DogAnimator, Option<&mut FallenDogGround>)>,
+    (children, nodes, skins, meshes, bindposes): FrozenScene,
+) {
+    for (entity, animator, ground) in &mut dogs {
+        let Ok((down, mut pose)) = owners.get_mut(animator.owner) else {
+            if ground.is_some() {
+                commands.entity(entity).remove::<FallenDogGround>();
+            }
+            continue;
+        };
+        if let Some(mut ground) = ground {
+            if ground.needs_measure(&pose) {
+                ground.measure(&pose, &terrain);
+            }
+            pose.translation.y = ground.resting_y - down.sink_depth();
+        } else if let Some(points) =
+            frozen_surface(animator, &children, &nodes, &skins, &meshes, &bindposes)
+        {
+            let ground = FallenDogGround::new(points, &pose, &terrain);
+            pose.translation.y = ground.resting_y - down.sink_depth();
+            commands.entity(entity).insert(ground);
+        }
     }
 }
 
@@ -292,7 +492,7 @@ mod tests {
         }
     }
 
-    fn paw_clearances(world: &mut World) -> [f32; 4] {
+    fn skinned_points(world: &mut World) -> Vec<(Vec3, Vec3)> {
         let mut meshes = world.query::<(&SkinnedMesh, &Mesh3d)>();
         let (skin, mesh) = meshes.single(world).unwrap();
         let binds = world
@@ -323,12 +523,8 @@ mod tests {
         else {
             panic!("dog skin weights");
         };
-        let terrain = world.resource::<Terrain>();
-        let mut paws = [f32::INFINITY; 4];
+        let mut points = Vec::new();
         for ((&position, indices), weights) in positions.iter().zip(joints).zip(weights) {
-            if position[1] >= 0.045 {
-                continue;
-            }
             let point = indices
                 .iter()
                 .zip(weights)
@@ -337,10 +533,81 @@ mod tests {
                         .transform_point3(Vec3::from_array(position))
                         * weight
                 });
-            let paw = usize::from(position[0] < 0.0) * 2 + usize::from(position[2] > 0.0);
+            points.push((Vec3::from_array(position), point));
+        }
+        points
+    }
+
+    fn skinned_soles(world: &mut World) -> Vec<(Vec3, Vec3)> {
+        skinned_points(world)
+            .into_iter()
+            .filter(|(rest, _)| rest.y < 0.045)
+            .collect()
+    }
+
+    fn mesh_clearance(world: &mut World) -> f32 {
+        let points = skinned_points(world);
+        let terrain = world.resource::<Terrain>();
+        points
+            .into_iter()
+            .map(|(_, point)| point.y - terrain.mesh_height_at(point.xz()))
+            .fold(f32::INFINITY, f32::min)
+    }
+
+    fn a_steep_dry_ground(terrain: &Terrain) -> (Vec2, Vec2) {
+        for x in (-1200..=600).step_by(12) {
+            for z in (-1200..=1200).step_by(12) {
+                let at = Vec2::new(x as f32 + 0.5, z as f32 + 0.5);
+                let rise = |axis| {
+                    (terrain.mesh_height_at(at + axis * 0.1)
+                        - terrain.mesh_height_at(at - axis * 0.1))
+                        / 0.2
+                };
+                let grade = Vec2::new(rise(Vec2::X), rise(Vec2::Y));
+                if (0.42..0.48).contains(&grade.length())
+                    && terrain.water_depth_at(at.x, at.y) < 0.08
+                {
+                    return (at, grade);
+                }
+            }
+        }
+        panic!("no 24-degree dry rendered slope");
+    }
+
+    fn paw_clearances(world: &mut World) -> [f32; 4] {
+        let soles = skinned_soles(world);
+        let terrain = world.resource::<Terrain>();
+        let mut paws = [f32::INFINITY; 4];
+        for (rest, point) in soles {
+            let paw = usize::from(rest.x < 0.0) * 2 + usize::from(rest.z > 0.0);
             paws[paw] = paws[paw].min(point.y - terrain.mesh_height_at(point.xz()));
         }
         paws
+    }
+
+    fn toe_forward(world: &mut World, front: bool, left: bool) -> f32 {
+        let soles = skinned_soles(world);
+        let paw: Vec<_> = soles
+            .into_iter()
+            .filter(|(rest, _)| (rest.x > 0.0) == front && (rest.z < 0.0) == left)
+            .collect();
+        let mut forward: Vec<_> = paw.iter().map(|(rest, _)| rest.x).collect();
+        forward.sort_by(f32::total_cmp);
+        let q = (forward.len() - 1) as f32 * 0.8;
+        let index = q as usize;
+        let cutoff = forward[index] + (forward[index + 1] - forward[index]) * (q - index as f32);
+        let mut toes: Vec<_> = paw
+            .iter()
+            .filter(|(rest, _)| rest.x >= cutoff)
+            .map(|(_, point)| point.z)
+            .collect();
+        toes.sort_by(f32::total_cmp);
+        let middle = toes.len() / 2;
+        if toes.len() % 2 == 0 {
+            (toes[middle - 1] + toes[middle]) * 0.5
+        } else {
+            toes[middle]
+        }
     }
 
     #[test]
@@ -426,11 +693,16 @@ mod tests {
         let pose = motion.initial_pose(&terrain);
         app.insert_resource(terrain).add_systems(
             PostUpdate,
-            pose_dogs
-                .after(AnimationSystems)
+            (
+                pose_dogs.after(AnimationSystems),
+                ground_fallen_dogs.after(pose_dogs),
+            )
                 .before(TransformSystems::Propagate),
         );
-        let owner = app.world_mut().spawn((motion, pose)).id();
+        let owner = app
+            .world_mut()
+            .spawn((motion, pose, Visibility::default()))
+            .id();
         let model = app
             .world_mut()
             .spawn((
@@ -453,10 +725,10 @@ mod tests {
         for joint in &skin.joints {
             assert_eq!(world.get::<AnimatedBy>(*joint).map(|by| by.0), Some(player));
         }
+        let joints = skin.joints.clone();
         assert!(world.get::<NotShadowCaster>(mesh).is_some());
         assert!(world.get::<VisibilityRange>(mesh).is_some());
-        let foot = skin
-            .joints
+        let foot = joints
             .iter()
             .copied()
             .find(|&joint| {
@@ -501,6 +773,388 @@ mod tests {
             (0.004..0.03).contains(&lowest),
             "the warning must not sink the dog into the ground: {lowest}"
         );
+
+        let scenarios = [
+            (1.25, true, true, 0.766_666_65, 0.866_666_7, 0.035),
+            (1.25, true, false, 0.383_333_33, 0.466_666_67, 0.032),
+            (1.25, false, true, 1.3, 1.741_666_7, 0.067),
+            (1.25, false, false, 0.841_666_64, 1.333_333_4, 0.070),
+            (5.3, true, true, 0.791_666_7, 0.866_666_7, 0.032),
+            (5.3, true, false, 0.275, 0.45, 0.037),
+            (5.3, false, true, 0.433_333_34, 0.866_666_7, 0.060),
+            (5.3, false, false, 0.841_666_64, 1.333_333_4, 0.066),
+        ];
+        let mut failures = Vec::new();
+        for (speed, front, left, start, end, limit) in scenarios {
+            let mut toes = Vec::new();
+            for step in 0..=6 {
+                let time = start + (end - start) * step as f32 / 6.0;
+                let elapsed = (time - start) / (speed / WALK_PACE);
+                app.world_mut()
+                    .get_mut::<Transform>(owner)
+                    .unwrap()
+                    .translation = pose.translation + Vec3::Z * speed * elapsed;
+                let mut motion = app.world_mut().get_mut::<Wildlife>(owner).unwrap();
+                motion.gait = (time / WALK_CYCLE_SECONDS).fract();
+                motion.pace = 1.0;
+                motion.run = if speed > 2.0 { 1.0 } else { 0.0 };
+                motion.lunge = 0.0;
+                sample(&mut app, time);
+                toes.push(toe_forward(app.world_mut(), front, left));
+            }
+            let min = toes.iter().copied().fold(f32::INFINITY, f32::min);
+            let max = toes.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let drift = max - min;
+            println!("speed {speed}, front {front}, left {left}: {drift:.4} m");
+            if drift >= limit {
+                failures.push((speed, front, left, drift, limit));
+            }
+        }
+        assert!(failures.is_empty(), "planted-toe travel: {failures:?}");
+
+        let description = {
+            let (world, dog) = super::super::tests::spawn_test_mutt();
+            *world.get::<crate::world::Describe>(dog).unwrap()
+        };
+        let terrain = app.world().resource::<Terrain>().clone();
+        let (slope, grade) = a_steep_dry_ground(&terrain);
+        let direction = grade.normalize();
+        let mut steep_pose = pose;
+        steep_pose.translation = slope.extend(terrain.mesh_height_at(slope) + 0.012).xzy();
+        steep_pose.rotation = Quat::from_rotation_y(direction.x.atan2(direction.y));
+        *app.world_mut().get_mut::<Transform>(owner).unwrap() = steep_pose;
+        {
+            let mut motion = app.world_mut().get_mut::<Wildlife>(owner).unwrap();
+            motion.gait = (1.7 / WALK_CYCLE_SECONDS).fract();
+            motion.pace = 0.0;
+            motion.run = 0.0;
+            motion.lunge = 0.0;
+        }
+        sample(&mut app, 1.7);
+        let points = skinned_points(app.world_mut());
+        let head = points
+            .iter()
+            .map(|(_, point)| point.y - steep_pose.translation.y)
+            .fold(f32::NEG_INFINITY, f32::max);
+        let radius = points
+            .iter()
+            .map(|(_, point)| point.xz().distance(steep_pose.translation.xz()))
+            .fold(0.0, f32::max);
+        println!(
+            "dog head on slope {:.3} m; described {:.3} m",
+            head, description.height
+        );
+        println!(
+            "dog radius on slope {:.3} m; described {:.3} m",
+            radius, description.radius
+        );
+        let standing = mesh_clearance(app.world_mut());
+        println!(
+            "slope {slope:?}, grade {}, standing clearance {standing}",
+            grade.length()
+        );
+        let mut envelope = Vec2::ZERO;
+        for heading in [direction, -direction, direction.perp(), -direction.perp()] {
+            steep_pose.rotation = Quat::from_rotation_y(heading.x.atan2(heading.y));
+            *app.world_mut().get_mut::<Transform>(owner).unwrap() = steep_pose;
+            for time in [0.1, 0.6, 1.7] {
+                for (run, lunge) in [(0.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                    let mut motion = app.world_mut().get_mut::<Wildlife>(owner).unwrap();
+                    motion.gait = (time / WALK_CYCLE_SECONDS).fract();
+                    motion.pace = 1.0;
+                    motion.run = run;
+                    motion.lunge = lunge;
+                    sample(&mut app, time);
+                    for (_, point) in skinned_points(app.world_mut()) {
+                        envelope.x = envelope.x.max(point.xz().distance(slope));
+                        envelope.y = envelope.y.max(point.y - steep_pose.translation.y);
+                    }
+                }
+            }
+        }
+        println!("sampled slope-pose target envelope {envelope:?}");
+        assert!(
+            envelope.x <= description.radius && envelope.y <= description.height,
+            "target {:?} does not cover sampled slope poses {envelope:?}",
+            (description.radius, description.height)
+        );
+        {
+            let mut motion = app.world_mut().get_mut::<Wildlife>(owner).unwrap();
+            motion.pace = 0.0;
+            motion.run = 0.0;
+            motion.lunge = 0.0;
+        }
+
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .add_message::<crate::world::explosions::Blast>()
+        .add_systems(
+            PostUpdate,
+            super::super::fell_downed.before(AnimationSystems),
+        );
+        let mut failures = Vec::new();
+        let mut last_held = Vec::new();
+        for heading in [direction, -direction, direction.perp(), -direction.perp()] {
+            steep_pose.rotation = Quat::from_rotation_y(heading.x.atan2(heading.y));
+            for time in [0.1, 1.7] {
+                for (name, downed) in [
+                    ("crushed", Downed::carcass(1.0, true)),
+                    ("right", Downed::new(1.0)),
+                    ("left", Downed::new(-1.0)),
+                ] {
+                    app.world_mut().entity_mut(owner).remove::<Downed>();
+                    *app.world_mut().get_mut::<Transform>(owner).unwrap() = steep_pose;
+                    app.world_mut().get_mut::<Wildlife>(owner).unwrap().gait =
+                        (time / WALK_CYCLE_SECONDS).fract();
+                    sample(&mut app, time);
+                    let held: Vec<_> = joints
+                        .iter()
+                        .map(|&joint| *app.world().get::<Transform>(joint).unwrap())
+                        .collect();
+                    app.world_mut().entity_mut(owner).insert(downed);
+                    for frame in 0..7 {
+                        app.update();
+                        if [0, 2, 6].contains(&frame) {
+                            let clearance = mesh_clearance(app.world_mut());
+                            if !(-0.005..0.03).contains(&clearance) {
+                                failures.push((heading, time, name, frame, clearance));
+                            }
+                            if heading == direction && time == 1.7 && frame == 6 {
+                                println!("{name} clearance {clearance}");
+                            }
+                        }
+                        for (&joint, &before) in joints.iter().zip(&held) {
+                            assert_eq!(*app.world().get::<Transform>(joint).unwrap(), before);
+                        }
+                    }
+                    app.world_mut().clear_trackers();
+                    app.update();
+                    let cached = app
+                        .world()
+                        .entity(player)
+                        .get_ref::<FallenDogGround>()
+                        .unwrap();
+                    assert!(
+                        !cached.is_changed(),
+                        "a settled carcass must reuse its ground"
+                    );
+                    last_held = held;
+                }
+            }
+        }
+        for _ in 0..90 {
+            app.update();
+        }
+        for (&joint, &before) in joints.iter().zip(&last_held) {
+            assert_eq!(*app.world().get::<Transform>(joint).unwrap(), before);
+        }
+        if std::env::var_os("DOG_GROUND_BENCH").is_some() {
+            let started = Instant::now();
+            let points = app
+                .world_mut()
+                .run_system_once(
+                    |dogs: Query<&DogAnimator>,
+                     children: Query<&Children>,
+                     nodes: DogNodes,
+                     skins: DogSkins,
+                     meshes: Res<Assets<Mesh>>,
+                     binds: Res<Assets<SkinnedMeshInverseBindposes>>| {
+                        frozen_surface(
+                            dogs.single().unwrap(),
+                            &children,
+                            &nodes,
+                            &skins,
+                            &meshes,
+                            &binds,
+                        )
+                        .unwrap()
+                    },
+                )
+                .unwrap();
+            let capture = started.elapsed();
+            let count = points.len();
+            let started = Instant::now();
+            let mut ground = FallenDogGround::new(points, &steep_pose, &terrain);
+            let first = started.elapsed();
+            let started = Instant::now();
+            for frame in 0..120 {
+                let mut pose = steep_pose;
+                pose.rotation *= Quat::from_rotation_z(frame as f32 * 0.01);
+                ground.measure(&pose, &terrain);
+            }
+            let measure = started.elapsed() / 120;
+            std::hint::black_box(ground.resting_y);
+            println!(
+                "ground CPU: {count} vertices, capture {capture:?}, first patch+measure {first:?}, average fall measure {measure:?}"
+            );
+        }
+        let sink = app.world().get::<Downed>(owner).unwrap().sink_depth();
+        assert!(sink > 0.1, "the carcass must still sink");
+        let clearance = mesh_clearance(app.world_mut());
+        assert!(
+            (clearance + sink - 0.01).abs() < 0.005,
+            "sunk clearance {clearance}"
+        );
+        app.world_mut().clear_trackers();
+        app.update();
+        assert!(
+            !app.world()
+                .entity(player)
+                .get_ref::<FallenDogGround>()
+                .unwrap()
+                .is_changed(),
+            "sinking must not remeasure a settled surface"
+        );
+        assert!(
+            description.height >= head,
+            "the target ends below the visible head"
+        );
+        assert!(
+            description.radius >= radius,
+            "the target ends inside the visible body"
+        );
+        assert!(
+            failures.is_empty(),
+            "fallen mesh ground clearance: {failures:?}"
+        );
+    }
+
+    #[test]
+    fn a_mutt_crossing_an_anomaly_is_taken_and_frozen_in_the_same_frame() {
+        use crate::player::{Died, Player};
+        use crate::world::{
+            cordon::in_zone,
+            explosions::Blast,
+            wildlife::{
+                CreatureSound,
+                mutants::{self, Mutant},
+            },
+        };
+        use crate::zone::{Anomaly, AnomalyDischarged, AnomalyKind, Cycle, senses::WildlifeTaken};
+        use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings};
+
+        let terrain = Terrain::new();
+        let (origin, heading) = mutants::routes(&terrain)
+            .into_iter()
+            .filter(|(kind, _)| *kind == Kind::Mutt)
+            .flat_map(|(_, route)| {
+                (0..24).map(move |i| (route.center, Vec2::from_angle(i as f32 * TAU / 24.0)))
+            })
+            .find(|&(at, heading)| {
+                (0..=11).all(|n| {
+                    let point = at + heading * n as f32;
+                    in_zone(point) && mutants::traversable(&terrain, point)
+                })
+            })
+            .expect("an open line on a real Mutt circuit");
+        let ground = |at: Vec2| at.extend(terrain.mesh_height_at(at)).xzy();
+        let home = Route {
+            center: origin,
+            ..route()
+        };
+        let motion = Wildlife::new(Kind::Mutt, home, None);
+        let mut pose = motion.initial_pose(&terrain);
+        pose.rotation = Quat::from_rotation_y(heading.x.atan2(heading.y));
+        let bald = origin + heading * (AnomalyKind::MosquitoBald.radius() + 0.03);
+        let walk = AnimationNodeIndex::new(1);
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .insert_resource(terrain.clone())
+            .insert_resource(State::new(InGamePhase::Running))
+            .insert_resource(DogLook {
+                scene: Handle::default(),
+                graph: Handle::default(),
+                walk,
+            })
+            .add_message::<Died>()
+            .add_message::<CreatureSound>()
+            .add_message::<AnomalyDischarged>()
+            .add_message::<WildlifeTaken>()
+            .add_message::<Blast>()
+            .add_systems(
+                Update,
+                (
+                    super::super::mutant_steps(),
+                    animate_dogs
+                        .after(super::super::move_mutants)
+                        .after(super::super::take_mutants)
+                        .after(super::super::fell_downed),
+                ),
+            )
+            .edit_schedule(Update, |schedule| {
+                schedule.set_build_settings(ScheduleBuildSettings {
+                    ambiguity_detection: LogLevel::Error,
+                    ..default()
+                });
+            });
+        app.world_mut().spawn((
+            Anomaly::new(AnomalyKind::MosquitoBald, 7),
+            Cycle::default(),
+            GlobalTransform::from_translation(ground(bald)),
+        ));
+        app.world_mut().spawn((
+            Player::default(),
+            Transform::from_translation(ground(origin + heading * 10.5)),
+        ));
+        let owner = app
+            .world_mut()
+            .spawn((
+                Mutant::new(Kind::Mutt, home),
+                motion,
+                pose,
+                Visibility::default(),
+            ))
+            .id();
+        let model = app.world_mut().spawn(DogModel).id();
+        let mut player = AnimationPlayer::default();
+        player.play(walk).repeat().set_seek_time(1.7).resume();
+        let player = app
+            .world_mut()
+            .spawn((
+                player,
+                AnimationGraphHandle::default(),
+                DogAnimator {
+                    owner,
+                    model,
+                    previous: origin,
+                    was_downed: false,
+                    had_graph: true,
+                },
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_millis(50));
+        let update = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.update()));
+        assert!(
+            update.is_ok(),
+            "mutant movement, casualty and fall must be ordered"
+        );
+        let after = *app.world().get::<Transform>(owner).unwrap();
+        assert!(after.translation.xz().distance(origin) > 0.04);
+        assert!(after.translation.xz().distance(bald) < AnomalyKind::MosquitoBald.radius());
+        assert!(app.world().get::<Downed>(owner).is_some());
+        assert!(
+            after.scale.y < pose.scale.y,
+            "the fall must start immediately"
+        );
+        let clip = app
+            .world()
+            .get::<AnimationPlayer>(player)
+            .unwrap()
+            .animation(walk)
+            .unwrap();
+        assert!(clip.is_paused());
+        assert!((clip.seek_time() - 1.7).abs() < 0.0001);
+        let taken: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<WildlifeTaken>>()
+            .drain()
+            .collect();
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].species, Kind::Mutt);
+        assert!((taken[0].at.xz() - after.translation.xz()).length() < 0.0001);
     }
 
     #[test]
@@ -744,5 +1398,69 @@ mod tests {
         let higher_right = ground_tilt(0.0, 0.0, 0.05, -0.05) * Vec3::X;
         assert!(uphill.y > 0.35);
         assert!(higher_right.y > 0.19);
+    }
+
+    #[test]
+    fn stride_shift_follows_the_rendered_ground_on_a_slope() {
+        let terrain = Terrain::new();
+        let home = super::super::mutants::routes(&terrain)
+            .into_iter()
+            .find(|(kind, route)| {
+                *kind == Kind::Mutt && route.center.distance(Vec2::new(0.0, -240.0)) < 10.0
+            })
+            .unwrap()
+            .1;
+        let origin = home
+            .circuit()
+            .find(|&at| {
+                (terrain.mesh_height_at(at + Vec2::Y * 0.02)
+                    - terrain.mesh_height_at(at - Vec2::Y * 0.02))
+                .abs()
+                    > 0.001
+            })
+            .expect("the route has a measurable slope");
+        let motion = Wildlife::new(Kind::Mutt, home, None);
+        let mut pose = motion.initial_pose(&terrain);
+        pose.translation = origin.extend(terrain.mesh_height_at(origin) + 0.012).xzy();
+        pose.rotation = Quat::IDENTITY;
+        let walk = AnimationNodeIndex::new(1);
+        let mut app = App::new();
+        app.insert_resource(terrain.clone())
+            .insert_resource(DogLook {
+                scene: Handle::default(),
+                graph: Handle::default(),
+                walk,
+            })
+            .add_systems(Update, pose_dogs);
+        let owner = app.world_mut().spawn((motion, pose)).id();
+        let model = app.world_mut().spawn((DogModel, Transform::IDENTITY)).id();
+        let mut player = AnimationPlayer::default();
+        player.play(walk).set_seek_time(0.0).pause();
+        app.world_mut().spawn((
+            player,
+            DogAnimator {
+                owner,
+                model,
+                previous: origin,
+                was_downed: false,
+                had_graph: true,
+            },
+        ));
+        app.update();
+        let forward = *app.world().get::<Transform>(model).unwrap();
+        assert!(forward.translation.z.abs() > 0.01);
+        app.world_mut()
+            .get_mut::<Transform>(owner)
+            .unwrap()
+            .rotation = Quat::from_rotation_y(std::f32::consts::PI);
+        app.update();
+        let backward = *app.world().get::<Transform>(model).unwrap();
+        let shift = forward.translation.z;
+        let expected = terrain.mesh_height_at(origin + Vec2::Y * shift)
+            - terrain.mesh_height_at(origin - Vec2::Y * shift);
+        assert!(
+            (forward.translation.y - backward.translation.y - expected).abs() < 0.0005,
+            "visual shift must follow ground: expected {expected}"
+        );
     }
 }

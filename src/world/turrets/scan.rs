@@ -541,6 +541,21 @@ mod tests {
     }
 
     #[test]
+    fn a_beam_crossing_the_visible_mutts_head_acquires_it() {
+        let (world, dog) = crate::world::wildlife::tests::spawn_test_mutt();
+        let describe = world.get::<Describe>(dog).unwrap();
+        let pose = Transform::from_xyz(PERIMETER_X - 50.0, 0.0, 0.0);
+        let target = creature_target(dog, &pose, describe).unwrap();
+        let beam = |height| {
+            let muzzle = pose.translation + Vec3::new(0.0, height, 30.0);
+            let end = pose.translation + Vec3::new(0.0, height, -30.0);
+            touches(muzzle, end, heading((end - muzzle).xz()), &target)
+        };
+        assert!(beam(0.84), "the beam crosses the dog's visible head");
+        assert!(!beam(1.2), "the beam is above the dog");
+    }
+
+    #[test]
     fn the_crawl_hole_makes_a_trespasser_the_gate_and_the_car_do_not() {
         let side = |x: f32, at: Vec2| Vec2::new(x, at.y);
         let hole = CRAWL_HOLE;

@@ -13,6 +13,7 @@ mod wary;
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use bevy::ecs::{schedule::ScheduleConfigs, system::ScheduleSystem};
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::pbr::gltf::standard_material_from_gltf_material;
 use bevy::prelude::*;
@@ -30,7 +31,7 @@ use super::{WorldRoot, detail_range};
 const SKY_FLOCK_MULTIPLIER: usize = 5;
 
 pub(super) use downed::{Downed, fell_downed};
-pub(super) use feral_dog::{animate_dogs, pose_dogs, preload_dog, prepare_dog};
+pub(super) use feral_dog::{animate_dogs, ground_fallen_dogs, pose_dogs, preload_dog, prepare_dog};
 pub(super) use machines::{launch_machines, march_machines};
 pub(super) use movement::move_wildlife;
 pub(super) use mutants::move_mutants;
@@ -39,6 +40,10 @@ pub(crate) use sound::{CreatureSound, Cue};
 pub(crate) use swarm::{FLY_DAYLIGHT, Swarm};
 pub(super) use swarm::{buzz_swarms, dress_swarms};
 pub(super) use victims::take_mutants;
+
+pub(super) fn mutant_steps() -> ScheduleConfigs<ScheduleSystem> {
+    (move_mutants, take_mutants, fell_downed).chain()
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Kind {
@@ -239,7 +244,7 @@ pub(super) fn spawn_wildlife(
             for (kind, route, flight) in flight_routes(&terrain) {
                 spawn_creature(wildlife, &models, &terrain, kind, route, Some(flight));
             }
-            for (kind, route) in mutants::routes(&terrain) {
+            for (kind, route) in mutants::spawn_routes(&terrain) {
                 spawn_creature(wildlife, &models, &terrain, kind, route, None)
                     .insert(mutants::Mutant::new(kind, route));
             }
@@ -625,19 +630,26 @@ fn spawn_seen<'a>(
         entity.insert(articulation);
     }
     let size = kind.model().1;
+    // The dog's authored scale is not its targeting hull: its head rises
+    // above a metre when it strikes, and its body leans out on steep slopes.
+    let (radius, height) = if kind == Kind::Mutt {
+        (0.90, 1.15)
+    } else {
+        (size * 0.45, size * 0.6)
+    };
     entity.insert((
         motion,
         Describe {
             place: Place::Creature(kind),
-            radius: size * 0.45,
-            height: size * 0.6,
+            radius,
+            height,
         },
     ));
     entity
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::world) mod tests {
     use super::*;
 
     #[test]
@@ -671,14 +683,14 @@ mod tests {
             .unwrap()
             .1;
         println!(
-            "{} Mutt patrols; nearest gate route center {:?}, first position {:?}",
+            "{} generated Mutt routes; nearest gate center {:?}, first position {:?}",
             routes.len(),
             near_gate.center,
             near_gate.sample(0.0).0
         );
         for (_, route) in &routes {
             println!(
-                "Mutt route {:?}, first position {:?}",
+                "generated Mutt route {:?}, first position {:?}",
                 route.center,
                 route.sample(0.0).0
             );
@@ -693,7 +705,7 @@ mod tests {
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .unwrap();
-        println!("closest Mutt routes: {pair:?}");
+        println!("closest generated Mutt routes: {pair:?}");
 
         let (path, scale, yaw) = Kind::Mutt.model();
         assert_eq!(path, "models/mutants/medium/feral_dog.glb");
@@ -766,10 +778,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn mutt_uses_its_scene_without_rebinding_the_original_skin() {
+    pub(in crate::world) fn spawn_test_mutt() -> (World, Entity) {
         use bevy::ecs::system::RunSystemOnce;
-        use bevy::world_serialization::WorldAssetRoot;
 
         let mut meshes = Assets::<Mesh>::default();
         let mut binds = Assets::<SkinnedMeshInverseBindposes>::default();
@@ -817,6 +827,14 @@ mod tests {
                 },
             )
             .unwrap();
+        (world, dog)
+    }
+
+    #[test]
+    fn mutt_uses_its_scene_without_rebinding_the_original_skin() {
+        use bevy::world_serialization::WorldAssetRoot;
+
+        let (world, dog) = spawn_test_mutt();
         assert!(
             world.get::<rig::Articulation>(dog).is_none(),
             "the procedural binder must not overwrite the dog's skin"

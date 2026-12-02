@@ -935,7 +935,8 @@ Mutts instead keep the Tripo feral dog's authored skin and in-place walk
 (`wildlife/feral_dog.rs`): the existing `Kind::Mutt` routes and AI spawn its
 scene, bind the named clip to an `AnimationGraph`, and scale its playback to
 accepted travel. Their graph participates in `render/rigs.rs` visibility
-freezing; standing, downed and paused dogs hold their pose.
+freezing; standing, downed and paused dogs hold their pose. A fallen dog's
+frozen skin is grounded against the rendered terrain through its fall and sink.
 
 `world/wildlife/mutants.rs` owns the gameplay temperaments:
 
@@ -957,7 +958,10 @@ yard, outside the guns' reach.
 
 Mutant patrols are prechecked for dry/flat ground, road clearance, route
 separation, and habitat bias, and stay in the Zone (`cordon::in_zone`), off the
-Perimeter wall. `move_mutants` can send a `Died` message after a valid
+Perimeter wall. `mutants::spawn_routes` reassigns two existing Mutts to an
+already-checked Mutt circuit, one-third of a circuit apart, while preserving
+site coverage and a Mutt near the Perimeter; the generated routes and other
+species are unchanged. `move_mutants` can send a `Died` message after a valid
 strike. Harmont, the sanctuary near the hangar and an occupied vehicle prevent
 the hostile loop from targeting the player there.
 

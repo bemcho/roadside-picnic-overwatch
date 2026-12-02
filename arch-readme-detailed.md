@@ -2180,16 +2180,16 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 
 | Group | Schedule, gate | Order |
 |---|---|---|
-| `(launch_machines, move_wildlife, move_mutants, march_machines, fell_downed, take_mutants, dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs:237-258`); `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
-| `animate_dogs` -> Bevy `AnimationSystems` -> `pose_dogs` | PostUpdate, InGame, before transform propagation | After mutant movement and downing: playback follows accepted travel; the scene is grounded after its clip is evaluated, including while paused |
+| `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> fell_downed), march_machines, dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, and `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
+| `animate_dogs` -> Bevy `AnimationSystems` -> `pose_dogs` -> `ground_fallen_dogs` | PostUpdate, InGame, before transform propagation | After mutant movement and downing: playback follows accepted travel; living and frozen fallen skins are grounded after the clip is evaluated |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
 | `patrol_guards -> animate_guards`; townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running | chains as listed (`world/mod.rs:247-264`) |
 
 Creatures run in `PostUpdate`, after the stalker has moved in `Update`, so they
 react to this frame's position, and before transform propagation, so their
-pose is drawn this frame. `move_wildlife`, `move_mutants`, `march_machines` and
-`fell_downed` touch disjoint sets of entities (plain wildlife, mutants, marching
-machines, downed creatures) and run in parallel. A machine sent by
+pose is drawn this frame. Mutant movement, anomaly casualties and falling are
+ordered with deferred insertions applied between them; the other motion systems
+remain independent. A machine sent by
 `launch_machines` this frame joins the march next frame (its spawn is a command).
 
 ### 9.2 Wildlife rigs
@@ -2213,9 +2213,16 @@ glTF scene and named walk clip, without passing its weights through `Rig::build`
 One shared graph plays at accepted ground speed, pauses on a stop, death or
 pause, and is lent to `UnseenRig` when no view sees it. A measured floor
 offset and local terrain tilt ground the scene; its one walk is also sped up
-for a sprint, not replaced by a run clip.
+for a sprint, not replaced by a run clip. Its physical target bounds do not
+depend on the import scale. On falling, its frozen skinned surface is sampled
+against the rendered ground; the resulting height is reused once it lies still.
 
 ### 9.3 Mutants
+
+`spawn_routes` assigns two of the existing Mutts to the already-validated
+circuit near (5.83, -243.45), with starts one-third of a circuit apart. It
+retains the other species, site coverage, a Mutt near the Perimeter and ten of
+the twelve original Mutt circuits. It changes no temperament or movement AI.
 
 `Mutant::decide` (`wildlife/mutants.rs:107`) runs a small `Activity` machine
 (`:41-51`) per mutant, leashed to its home route:

@@ -273,10 +273,8 @@ impl Plugin for WorldPlugin {
                     wildlife::launch_machines
                         .run_if(not(resource_exists::<crate::save::SavedProgress>)),
                     wildlife::move_wildlife,
-                    wildlife::move_mutants,
+                    wildlife::mutant_steps(),
                     wildlife::march_machines,
-                    wildlife::fell_downed,
-                    wildlife::take_mutants,
                     (wildlife::dress_swarms, wildlife::buzz_swarms).chain(),
                 ),
                 (explosions::set_off_blasts, explosions::burn_blasts).chain(),
@@ -302,6 +300,9 @@ impl Plugin for WorldPlugin {
                     .before(AnimationSystems),
                 wildlife::pose_dogs
                     .after(AnimationSystems)
+                    .before(TransformSystems::Propagate),
+                wildlife::ground_fallen_dogs
+                    .after(wildlife::pose_dogs)
                     .before(TransformSystems::Propagate),
             )
                 .run_if(in_state(AppState::InGame)),

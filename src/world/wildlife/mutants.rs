@@ -624,6 +624,69 @@ pub(super) fn routes(terrain: &Terrain) -> Vec<(Kind, Route)> {
     routes
 }
 
+/// Reassigns two existing Mutts to the validated circuit near (0, -240),
+/// retaining site coverage and a Mutt near the Perimeter.
+pub(super) fn spawn_routes(terrain: &Terrain) -> Vec<(Kind, Route)> {
+    let mut patrols = routes(terrain);
+    let Some(anchor) = patrols
+        .iter()
+        .filter(|(kind, _)| *kind == Kind::Mutt)
+        .min_by(|a, b| {
+            a.1.center
+                .distance_squared(Vec2::new(0.0, -240.0))
+                .total_cmp(&b.1.center.distance_squared(Vec2::new(0.0, -240.0)))
+        })
+        .map(|(_, route)| *route)
+    else {
+        return patrols;
+    };
+    for offset in [TAU / 3.0, 2.0 * TAU / 3.0] {
+        let donor = patrols
+            .iter()
+            .enumerate()
+            .filter(|(index, (kind, route))| {
+                *kind == Kind::Mutt
+                    && route.center != anchor.center
+                    && keeps_coverage(&patrols, *index)
+            })
+            .min_by(|a, b| {
+                a.1.1
+                    .center
+                    .distance_squared(anchor.center)
+                    .total_cmp(&b.1.1.center.distance_squared(anchor.center))
+            })
+            .map(|(index, _)| index);
+        let Some(donor) = donor else {
+            break;
+        };
+        patrols[donor].1 = Route {
+            phase: (anchor.phase + offset).rem_euclid(TAU),
+            ..anchor
+        };
+    }
+    patrols
+}
+
+fn keeps_coverage(patrols: &[(Kind, Route)], excluding: usize) -> bool {
+    let route = patrols[excluding].1;
+    let gate = route.center.distance(PERIMETER_GATE) >= 240.0
+        || patrols.iter().enumerate().any(|(i, (kind, other))| {
+            i != excluding && *kind == Kind::Mutt && other.center.distance(PERIMETER_GATE) < 240.0
+        });
+    gate && crate::world::sites::LANDMARKS
+        .iter()
+        .enumerate()
+        .filter(|(index, site)| {
+            site_fauna(*index) == SiteFauna::Mutant && route.center.distance(site.center) < 140.0
+        })
+        .all(|(_, site)| {
+            patrols
+                .iter()
+                .enumerate()
+                .any(|(i, (_, other))| i != excluding && other.center.distance(site.center) < 140.0)
+        })
+}
+
 fn pick_route(
     terrain: &Terrain,
     kind: Kind,
@@ -680,8 +743,162 @@ fn pick_route(
 mod tests {
     use std::time::Duration;
 
+    use bevy::asset::AssetPlugin;
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::gltf::GltfMaterial;
+    use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
+
     use super::*;
+    use crate::assets;
     use crate::world::Pillar;
+
+    #[test]
+    fn existing_mutts_spawn_as_a_spaced_pack_without_losing_other_routes() {
+        let terrain = Terrain::new();
+        let generated = routes(&terrain);
+        let anchor = generated
+            .iter()
+            .filter(|(kind, _)| *kind == Kind::Mutt)
+            .min_by(|a, b| {
+                a.1.center
+                    .distance_squared(Vec2::new(0.0, -240.0))
+                    .total_cmp(&b.1.center.distance_squared(Vec2::new(0.0, -240.0)))
+            })
+            .unwrap()
+            .1;
+        assert!(anchor.center.distance(Vec2::new(5.83, -243.45)) < 0.1);
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<GltfMaterial>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<SkinnedMeshInverseBindposes>()
+            .insert_resource(terrain.clone())
+            .insert_resource(super::super::feral_dog::DogLook {
+                scene: Handle::default(),
+                graph: Handle::default(),
+                walk: AnimationNodeIndex::new(1),
+            });
+        let server = app.world().resource::<AssetServer>().clone();
+        let mut handles = Vec::new();
+        for kind in Kind::ALL {
+            if kind == Kind::Mutt {
+                continue;
+            }
+            let (mesh, paint) = assets::load_single_primitive(&server, kind.model().0);
+            app.world_mut()
+                .resource_mut::<Assets<Mesh>>()
+                .insert(mesh.id(), Mesh::from(Cuboid::default()))
+                .unwrap();
+            app.world_mut()
+                .resource_mut::<Assets<GltfMaterial>>()
+                .insert(paint.id(), GltfMaterial::default())
+                .unwrap();
+            handles.extend([mesh.untyped(), paint.untyped()]);
+        }
+        app.world_mut()
+            .run_system_once(super::super::spawn_wildlife)
+            .expect("wildlife spawns");
+        let world = app.world_mut();
+        let mut descriptions = world.query::<(&Wildlife, &crate::world::Describe)>();
+        for (motion, describe) in descriptions.iter(world) {
+            if motion.kind != Kind::Mutt {
+                let size = motion.kind.model().1;
+                assert_eq!(
+                    (describe.radius, describe.height),
+                    (size * 0.45, size * 0.6),
+                    "the target of {:?} changed",
+                    motion.kind
+                );
+            }
+        }
+        let mut query = world.query::<(&Wildlife, &Mutant, &Transform)>();
+        let spawned: Vec<_> = query
+            .iter(world)
+            .map(|(motion, mutant, pose)| (motion.kind, mutant.home, *pose))
+            .collect();
+        assert_eq!(spawned.len(), generated.len());
+        for kind in SPECIES {
+            assert_eq!(
+                spawned.iter().filter(|(k, _, _)| *k == kind).count(),
+                generated.iter().filter(|(k, _)| *k == kind).count(),
+                "{kind:?} population changed"
+            );
+        }
+        assert_eq!(
+            spawned
+                .iter()
+                .filter(|(kind, _, _)| *kind == Kind::Mutt)
+                .count(),
+            12
+        );
+        assert!(spawned.iter().any(|(kind, home, _)| {
+            *kind == Kind::Mutt && home.center.distance(PERIMETER_GATE) < 240.0
+        }));
+        for (kind, route) in generated.iter().filter(|(kind, _)| *kind != Kind::Mutt) {
+            assert!(spawned.iter().any(|(actual, home, _)| {
+                actual == kind
+                    && home.center == route.center
+                    && home.radius == route.radius
+                    && home.phase == route.phase
+                    && home.speed == route.speed
+            }));
+        }
+        let pack: Vec<_> = spawned
+            .iter()
+            .filter(|(kind, home, _)| *kind == Kind::Mutt && home.center == anchor.center)
+            .collect();
+        assert_eq!(pack.len(), 3, "the existing circuit needs three Mutts");
+        assert!(pack.iter().any(|(_, home, _)| home.phase == anchor.phase));
+        for (_, home, pose) in &pack {
+            assert_eq!((home.radius, home.speed), (anchor.radius, anchor.speed));
+            assert!(pose.translation.xz().distance(home.sample(0.0).0) < 0.001);
+            assert!(home.circuit().all(|at| {
+                traversable(&terrain, at)
+                    && terrain.road_mask(at.x, at.y) < 0.36
+                    && !crate::world::sites::clear_footprint(at, 5.0)
+            }));
+        }
+        for (i, first) in pack.iter().enumerate() {
+            for second in &pack[i + 1..] {
+                for step in 0..48 {
+                    let t = step as f32 * TAU / (48.0 * anchor.speed);
+                    assert!(
+                        first.1.sample(t).0.distance(second.1.sample(t).0) >= 10.0,
+                        "Mutts stack on their shared circuit"
+                    );
+                }
+            }
+        }
+        let retained = generated
+            .iter()
+            .filter(|(kind, _)| *kind == Kind::Mutt)
+            .filter(|(_, route)| {
+                spawned
+                    .iter()
+                    .any(|(kind, home, _)| *kind == Kind::Mutt && home.center == route.center)
+            })
+            .count();
+        assert_eq!(retained, 10, "only two Mutt routes are reassigned");
+        for (index, site) in crate::world::sites::LANDMARKS.iter().enumerate() {
+            if site_fauna(index) == SiteFauna::Mutant {
+                assert!(
+                    spawned
+                        .iter()
+                        .any(|(_, home, _)| home.center.distance(site.center) < 140.0),
+                    "site {index} lost its mutant"
+                );
+            }
+        }
+        println!(
+            "pack center {:?}, starts {:?}",
+            anchor.center,
+            pack.iter()
+                .map(|(_, _, pose)| pose.translation.xz())
+                .collect::<Vec<_>>()
+        );
+    }
 
     #[test]
     fn patrols_cover_the_zone_without_clustering_or_blocking_the_pad_and_roads() {

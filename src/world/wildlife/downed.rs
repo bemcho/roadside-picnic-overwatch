@@ -76,6 +76,11 @@ impl Downed {
     fn returns(&self) -> f32 {
         RETURN - LIE + self.lie
     }
+
+    pub(super) fn sink_depth(&self) -> f32 {
+        let size = self.rest.map_or(0.0, |rest| rest.scale.x);
+        size * 0.9 * fall(self.elapsed, self.lie).1
+    }
 }
 
 /// How far it has tipped over and sunk, each from 0 to 1, `elapsed` seconds
@@ -148,7 +153,7 @@ pub(in crate::world) fn fell_downed(
         } else {
             0.12 * tip
         };
-        pose.translation = rest.translation + Vec3::Y * size * (lift - 0.9 * sink);
+        pose.translation = rest.translation + Vec3::Y * (size * lift - down.sink_depth());
         if sink >= 1.0 {
             *visibility = Visibility::Hidden;
         }

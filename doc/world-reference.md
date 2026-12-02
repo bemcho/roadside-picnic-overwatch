@@ -1409,7 +1409,7 @@ the stalker stands still.
   (`Downed::carcass`): a bald presses it to `FLAT` 0.22 of its height and 1.3
   times as long instead of tipping it, and it lies `CARCASS` 240 s before
   sinking, returning 37 s later as any downed creature does. A flattened Mutt
-  does not take the side-fall's upward lift, which would leave it floating.
+  does not take the generic side-fall lift; its own skin is grounded below.
   A `Swarm` of 12
   flies (`swarm.rs`, shared speck mesh, circling within 0.6 m, 0.2 to 0.8 m
   up) hangs over it for as long, shown only while the daylight is above
@@ -1422,8 +1422,14 @@ the stalker stands still.
   species-specific foot and head weights. Their GLBs in
   `assets/models/mutants/medium/` use the wildlife pipeline above
   (37.8-39.9k triangles with 2048 px maps).
-  *Mutt presentation* (`wildlife/feral_dog.rs`): the existing Mutt routes
-  and temperament use the rigged Tripo feral dog, not an additional pack.
+  *Mutt presentation* (`wildlife/feral_dog.rs`): the existing twelve Mutts
+  and their temperament use the rigged Tripo feral dog. At spawn,
+  `mutants::spawn_routes` reassigns two of them to the already-validated
+  circuit centered at (5.830, -243.451), one-third of a circuit apart. Their
+  initial X/Z positions are approximately (-3.161, -243.737), (10.669,
+  -248.931) and (9.982, -237.684), at least 11 m apart. Ten original Mutt
+  circuits remain occupied; other species, site coverage and a Mutt by the
+  Perimeter are retained. The route generator and mutant AI are unchanged.
   `models/mutants/medium/feral_dog.glb` has 4,086 triangles, one 2048 px
   base-colour map, 21 joints and one in-place `preset:quadruped:walk` clip.
   The source faces +X; scale 1 and yaw -90° make it face the wildlife's +Z.
@@ -1432,10 +1438,14 @@ the stalker stands still.
   duration-weighted mean is about 0.72 m/s at native speed. Walking at
   1.25 m/s plays it at 1.74× and sprinting at 5.3 m/s at 7.36×. Front and
   rear contact speeds differ (about 0.91-0.96 versus 0.56-0.64 m/s), so this
-  calibration cannot prove that every foot is slide-free. Those contacts use
-  rest-sole vertices below 45 mm, a low-height threshold and backward motion;
-  the gait estimate is a compromise, not a four-paw lock. The model's lowest
-  point varies from 3 to 37 mm below its rest floor during the clip; a measured,
+  calibration cannot make every foot slide-free. On a level, straight path,
+  120 Hz clip-time samples of toe vertices measured 4.1-8.0 cm of world-space
+  travel during selected walk contacts and 4.0-8.0 cm during sprint contacts.
+  A smooth phase-locked body shift (at most 2.8 cm) reduces these samples to
+  2.1-5.9 cm and 2.4-5.6 cm respectively; it does not lock the paws. Contacts
+  use the front 20% of rest-sole vertices below 45 mm, a low-height threshold
+  and backward motion. The model's lowest point varies from 3 to 37 mm below
+  its rest floor during the clip; a measured,
   interpolated lift, a 0.03 rad forward lean about the rear contact and a
   terrain tilt keep the paws near the sampled ground. On a level floor, 60 Hz
   offline sampling put the lowest point 6-13 mm above the floor with a neutral
@@ -1443,12 +1453,20 @@ the stalker stands still.
   phase-matched lift keeps the warning brace near ground while retaining its
   pitch; sampled intermediate braces leave the lowest point 8-29 mm above the
   floor. Lunging uses the mutant's body pose; stopping, downing and pausing
-  hold the clip.
-  `render/rigs.rs` freezes its unseen skeleton. Visual contact, terrain and
-  gait still need an in-engine playtest. The generic side-fall is approximate:
-  flat-ground, neutral-carrier samples at full roll ranged from 66 mm below to
-  61 mm above ground across the held clip poses and sides; inspect the carcass
-  as well.
+  hold the clip. Its target cylinder, independent of visual scale, is 0.90 m
+  radius and 1.15 m high; sampled walk, sprint, brace and strike poses on a
+  23.4° slope fit inside it. Mutant movement, anomaly detection and the fall
+  run in that order, with the downed insertion applied before the fall.
+  `render/rigs.rs` freezes its unseen skeleton. On death the dog keeps its
+  frozen bones: `ground_fallen_dogs` captures the skinned surface once, uses a
+  small directly sampled patch of the rendered terrain, and keeps its lowest
+  vertex about 10 mm above that terrain throughout tipping or crushing. The
+  measured height is reused while the body lies and sinks. The full skin was
+  checked at intermediate and final falls on the 23.4° slope, in four headings
+  and two clip poses. `DOG_GROUND_BENCH=1 cargo test --profile playtest
+  bevy_loads_the_dogs_original_animated_skin_without_a_renderer -- --nocapture`
+  also times the snapshot and fall calculations on the current CPU. Visual
+  contact, terrain and gait still need an in-engine playtest.
   Rebuild from the workspace source without re-rigging, then compress last:
 
   ```bash
