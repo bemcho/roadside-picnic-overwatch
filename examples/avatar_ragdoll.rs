@@ -1179,6 +1179,7 @@ mod tests {
         let angular = Vec3::new(0.0, 0.7, 0.3);
         proof.request(avatar, linear, angular);
 
+        let fixed_before = proof.app.world().resource::<Time<Fixed>>().elapsed();
         proof.advance(STEP / 4);
         assert!(!proof.is_active(avatar), "no fixed tick means no takeover");
         proof.turn_bone(avatar, Role::ThighL, leg_turn);
@@ -1186,6 +1187,10 @@ mod tests {
         assert!(
             proof.is_active(avatar),
             "takeover happens on the fixed tick"
+        );
+        assert_eq!(
+            proof.app.world().resource::<Time<Fixed>>().elapsed(),
+            fixed_before + STEP * 3
         );
 
         let at_takeover = proof
@@ -1211,13 +1216,27 @@ mod tests {
         assert!(near(arm.position, arm_center, 1e-4));
         assert!(same_rotation(arm.rotation, arm_rotation));
 
-        let after = proof.snapshot(avatar);
-        assert_eq!(
-            after.bodies.len(),
-            12,
-            "multiple ticks must not respawn bodies"
-        );
-        for body in after.bodies {
+        let live_entities = |proof: &mut Proof| {
+            let world = proof.app.world_mut();
+            let mut bodies: Vec<_> = world
+                .query::<(Entity, &BodyBone)>()
+                .iter(world)
+                .filter_map(|(entity, link)| (link.avatar == avatar).then_some(entity))
+                .collect();
+            let mut joints: Vec<_> = world
+                .query_filtered::<Entity, Or<(With<SphericalJoint>, With<RevoluteJoint>)>>()
+                .iter(world)
+                .collect();
+            bodies.sort_unstable();
+            joints.sort_unstable();
+            (bodies, joints)
+        };
+        let (bodies, joints) = live_entities(&mut proof);
+        assert_eq!(bodies.len(), PARTS.len());
+        assert_eq!(joints.len(), PARTS.len() - 1);
+        proof.advance(STEP * 2);
+        assert_eq!(live_entities(&mut proof), (bodies, joints));
+        for body in proof.snapshot(avatar).bodies {
             let expected_center = body.bone_world.translation
                 + body.bone_world.rotation * (body.center_offset * body.bone_world.scale);
             assert!(
