@@ -2735,10 +2735,15 @@ the stalker stands still.
   soft-leg wobble, each stance foot retains its contact point on rendered terrain
   or a supporting posed collider, following that collider if it moves. The
   two-bone correction is limited to 18 cm and the leg's reachable length; the
-  ankle's retained orientation is bounded too. It yields to prone/crawl, jump,
-  climb, death, driving, rescue sling, a pitched body or `ExclusiveAvatarPose`
-  (the handoff marker for a future exclusive action/physics owner), and releases
-  its anchors while the unseen-rig optimization has removed the graph.
+  ankle's retained orientation is bounded too. When walking or running stops,
+  the stride anchors fade through the 180 ms clip blend, then idle feet anchor
+  from the settled pose; restarting a stride waits for its blend before planting.
+  It yields to prone/crawl, jump, climb, driving, rescue sling, a pitched body or
+  `ExclusiveAvatarPose` (the handoff marker for a future exclusive action/physics
+  owner), and releases anchors while the unseen-rig optimization has removed the
+  graph. Clip and transition clocks hold while paused or unseen. Pausing restores
+  the last displayed planted pose after raw curves; death hands that pose to the
+  authored death capture once, before the death writer takes over.
   **Rig audit:** the transferred knee weights are entirely on thigh/shin in the
   sampled joint regions; at the elbows their 10th-percentile share is at least
   98.8%. In sampled bent run poses, 99th-percentile joint-edge stretch fell from
@@ -2749,7 +2754,8 @@ the stalker stands still.
   0.001 cm on both feet; the new run's hip-height range is 14.6 cm. These are
   offline measurements, not rendered foot-travel timings. A separate
   scratch-save run with the actual player rig checked starts, stops,
-  backwards walk, lateral turns and running across the hangar floor.
+  backwards walk, lateral turns and running across the hangar floor before the
+  idle/pause/death handoff fix. Re-render those handoffs after the fix.
   The older trench-coat stalker
   (`models/stalker/uhd/stalker_rigged.glb`, T-pose bind with `--coat` bones that
   `swing_coat` drives) is no longer loaded; it and the soldier's unrigged sources

@@ -1923,10 +1923,15 @@ advances the walk/run cycles by 1.5/2.7 m of travel, and reverses the phase for
 backward travel. A large teleport does not become a stride. After
 `AnimationSystems`, `plant_stalker_feet` follows each stance ankle's contact
 on terrain or the posed, possibly moving, supporting collider. Its two-bone
-solve limits correction and reach; it stands aside for prone, crawl, jump,
-climb, death, driving, sling, a pitched body, `ExclusiveAvatarPose`, or an
-unseen rig whose graph has been lent away. Future exclusive actions must claim
-the marker and manage animation-graph ownership.
+solve limits correction and reach. A stop fades stride anchors across the clip
+blend before replanting from settled idle; a new stride likewise waits for its
+blend before acquiring anchors. It stands aside for prone, crawl, jump, climb,
+driving, sling, a pitched body, `ExclusiveAvatarPose`, or an unseen rig whose
+graph has been lent away. While paused it reapplies the last displayed planted
+pose; on death it hands that pose to capture once before the authored writer.
+The displayed-pose record reads after the death writer, and player clip and
+blend clocks do not advance while paused or unseen. Future exclusive actions
+must claim the marker and manage animation-graph ownership.
 
 A body with `Dying` is posed after all of that, in `PostUpdate`
 (`DeathPoseSystems`, after `AnimationSystems`, before transform propagation):

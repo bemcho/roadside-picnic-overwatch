@@ -15,6 +15,7 @@ use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets::{PreloadedAssets, STALKER_MODEL};
+use crate::states::InGamePhase;
 use crate::world::Wind;
 
 pub(crate) use death_rig::{
@@ -22,7 +23,7 @@ pub(crate) use death_rig::{
     pose_dying_rigs, tag_death_rig,
 };
 pub(crate) use dying::{DeathClock, DeathMotion, Dying};
-pub(super) use feet::plant_stalker_feet;
+pub(super) use feet::{plant_stalker_feet, remember_stalker_pose};
 
 /// How the stalker is moving; selects the animation clip.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -189,6 +190,51 @@ pub(super) struct StalkerAnimator {
 pub(super) struct PendingStalkerAnimator {
     player: Entity,
     previous_position: Option<Vec2>,
+}
+
+#[derive(Component)]
+pub(super) struct HeldStalkerTransitions(AnimationTransitions);
+
+pub(super) type StalkerTransitions<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static StalkerAnimator,
+        Has<AnimationGraphHandle>,
+        Option<&'static AnimationTransitions>,
+        Option<&'static HeldStalkerTransitions>,
+    ),
+>;
+
+/// Bevy advances transitions even when a player is paused or has no graph.
+pub(super) fn synchronize_stalker_transitions(
+    mut commands: Commands,
+    phase: Res<State<InGamePhase>>,
+    animations: Res<StalkerAnimations>,
+    dying: Query<(), With<Dying>>,
+    animators: StalkerTransitions,
+) {
+    for (entity, animator, graph, transitions, held) in &animators {
+        let suspend = *phase.get() != InGamePhase::Running
+            || dying.contains(animator.player)
+            || !graph
+            || animations.invalid;
+        if suspend {
+            if let Some(transitions) = transitions {
+                let mut entity = commands.entity(entity);
+                if held.is_none() {
+                    entity.insert(HeldStalkerTransitions(transitions.clone()));
+                }
+                entity.remove::<AnimationTransitions>();
+            }
+        } else if let Some(held) = held {
+            commands
+                .entity(entity)
+                .remove::<HeldStalkerTransitions>()
+                .insert(held.0.clone());
+        }
+    }
 }
 
 pub(super) fn load_stalker_animations(
@@ -365,10 +411,11 @@ pub(super) fn animate_stalker(
     mut animators: Query<(
         &mut StalkerAnimator,
         &mut AnimationPlayer,
-        &mut AnimationTransitions,
+        Option<&mut AnimationTransitions>,
+        Has<AnimationGraphHandle>,
     )>,
 ) {
-    for (mut animator, mut animation_player, mut transitions) in &mut animators {
+    for (mut animator, mut animation_player, transitions, graph) in &mut animators {
         let Ok((locomotion, player, transform, dying, driving, slung, exclusive)) =
             owners.get(animator.player)
         else {
@@ -394,7 +441,9 @@ pub(super) fn animate_stalker(
             Vec2::ZERO
         };
         let gait = locomotion.gait;
-        if animator.shown == Gait::Climb
+        let suspended = !graph || transitions.is_none() || animations.invalid;
+        if !suspended
+            && animator.shown == Gait::Climb
             && gait != Gait::Climb
             && let Some((node, clip)) = animations.track(Gait::Crawl)
             && let (Some(active), Some(clip)) = (animation_player.animation(node), clips.get(clip))
@@ -404,6 +453,12 @@ pub(super) fn animate_stalker(
         }
         let forward = (transform.rotation * Vec3::Z).xz().normalize_or_zero();
         animator.phase = advance_stride_phase(animator.phase, gait, accepted, forward);
+        if suspended {
+            continue;
+        }
+        let Some(mut transitions) = transitions else {
+            continue;
+        };
         if gait != animator.shown {
             let Some(node) = animations.node(gait.clip()) else {
                 continue;
@@ -518,10 +573,13 @@ pub(super) fn pause_stalker_animation(
 }
 
 pub(super) fn resume_stalker_animation(
-    mut players: Query<&mut AnimationPlayer, With<StalkerAnimator>>,
+    dying: Query<(), With<Dying>>,
+    mut players: Query<(&StalkerAnimator, &mut AnimationPlayer)>,
 ) {
-    for mut player in &mut players {
-        player.resume_all();
+    for (animator, mut player) in &mut players {
+        if !dying.contains(animator.player) {
+            player.resume_all();
+        }
     }
 }
 
@@ -832,7 +890,7 @@ mod tests {
         let graph = graphs.add(graph);
         let animations = StalkerAnimations {
             file: Handle::default(),
-            graph: Some(graph),
+            graph: Some(graph.clone()),
             nodes: CLIPS
                 .into_iter()
                 .zip(nodes)
@@ -870,6 +928,7 @@ mod tests {
             .spawn((
                 player,
                 transitions,
+                AnimationGraphHandle(graph),
                 StalkerAnimator {
                     player: owner,
                     shown: Gait::Walk,
@@ -928,7 +987,7 @@ mod tests {
         let graph = graphs.add(graph);
         let animations = StalkerAnimations {
             file: Handle::default(),
-            graph: Some(graph),
+            graph: Some(graph.clone()),
             nodes: CLIPS
                 .into_iter()
                 .zip(nodes)
@@ -942,10 +1001,19 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(State::new(InGamePhase::Running))
             .insert_resource(terrain)
             .insert_resource(clips)
             .insert_resource(animations)
-            .add_systems(Update, (super::super::move_player, animate_stalker).chain());
+            .add_systems(
+                Update,
+                (
+                    super::super::move_player,
+                    synchronize_stalker_transitions,
+                    animate_stalker,
+                )
+                    .chain(),
+            );
         app.world_mut().spawn(super::super::OrbitCamera {
             yaw: std::f32::consts::PI,
             ..default()
@@ -969,6 +1037,7 @@ mod tests {
             .spawn((
                 player,
                 transitions,
+                AnimationGraphHandle(graph),
                 StalkerAnimator {
                     player: owner,
                     shown: Gait::Idle,

@@ -2,8 +2,11 @@
 
 use bevy::prelude::*;
 
-use super::{Dying, ExclusiveAvatarPose, Gait, StalkerAnimations, StalkerAnimator, StalkerModel};
+use super::{
+    BLEND, Dying, ExclusiveAvatarPose, Gait, StalkerAnimations, StalkerAnimator, StalkerModel,
+};
 use crate::player::{Driving, Locomotion, STALKER};
+use crate::states::InGamePhase;
 use crate::world::{Collider, Slung, Terrain, Unclimbable, Weight, support_height};
 
 const CONTACT_RADIUS: f32 = 0.04;
@@ -31,17 +34,60 @@ struct Leg {
     plant: Option<Plant>,
 }
 
+#[derive(Clone, Copy)]
+struct DisplayedPose {
+    model: Transform,
+    hips: Option<Transform>,
+    legs: [[Transform; 3]; 2],
+}
+
+#[derive(Clone, Copy)]
+struct IdleRelease {
+    elapsed: f32,
+    contact: [f32; 2],
+}
+
 #[derive(Component, Clone)]
 pub(in crate::player) struct FootRig {
     model: Entity,
+    hips: Option<Entity>,
     legs: [Leg; 2],
+    last_gait: Option<Gait>,
+    last_phase: f32,
+    idle_release: Option<IdleRelease>,
+    walk_settle: f32,
+    displayed: Option<DisplayedPose>,
+    death_handoff: bool,
+    await_graph_pose: bool,
 }
 
 impl FootRig {
+    fn new(model: Entity, hips: Option<Entity>, legs: [Leg; 2]) -> Self {
+        Self {
+            model,
+            hips,
+            legs,
+            last_gait: None,
+            last_phase: 0.0,
+            idle_release: None,
+            walk_settle: 0.0,
+            displayed: None,
+            death_handoff: false,
+            await_graph_pose: false,
+        }
+    }
+
     fn release(&mut self) {
         for leg in &mut self.legs {
             leg.plant = None;
         }
+    }
+
+    fn reset_contacts(&mut self) {
+        self.release();
+        self.last_gait = None;
+        self.idle_release = None;
+        self.walk_settle = 0.0;
     }
 }
 
@@ -53,10 +99,15 @@ pub(in crate::player) fn bind_feet(
     transforms: &TransformHelper,
 ) -> Option<FootRig> {
     let mut parts = [[None; 3]; 2];
+    let mut hips = None;
     for entity in children.iter_descendants(model) {
         let Ok(name) = names.get(entity) else {
             continue;
         };
+        if name.as_str() == "hips" {
+            hips = Some(entity);
+            continue;
+        }
         let Some((part, side)) = name.as_str().split_once('.') else {
             continue;
         };
@@ -96,10 +147,7 @@ pub(in crate::player) fn bind_feet(
             plant: None,
         })
     };
-    Some(FootRig {
-        model,
-        legs: [leg(parts[0])?, leg(parts[1])?],
-    })
+    Some(FootRig::new(model, hips, [leg(parts[0])?, leg(parts[1])?]))
 }
 
 pub(super) fn plant_enabled(gait: Gait, grounded: bool, exclusive: bool, pitch: f32) -> bool {
@@ -292,16 +340,105 @@ fn planted_pose(
     Some((contact, frame * plant.rotation))
 }
 
-/// Applies the correction after the clip, but before any death/physics owner.
-pub(in crate::player) fn plant_stalker_feet(
-    (time, terrain, animations): (Res<Time>, Res<Terrain>, Res<StalkerAnimations>),
-    colliders: FootSolids,
+fn displayed_pose(rig: &FootRig, transforms: &Query<&Transform>) -> Option<DisplayedPose> {
+    let hips = match rig.hips {
+        Some(hips) => Some(*transforms.get(hips).ok()?),
+        None => None,
+    };
+    let leg_pose = |leg: &Leg| {
+        Some([
+            *transforms.get(leg.thigh).ok()?,
+            *transforms.get(leg.shin).ok()?,
+            *transforms.get(leg.foot).ok()?,
+        ])
+    };
+    Some(DisplayedPose {
+        model: *transforms.get(rig.model).ok()?,
+        hips,
+        legs: [leg_pose(&rig.legs[0])?, leg_pose(&rig.legs[1])?],
+    })
+}
+
+fn restore_displayed_pose(rig: &FootRig, transforms: &mut Query<&mut Transform>) {
+    let Some(pose) = rig.displayed else {
+        return;
+    };
+    if let Ok(mut model) = transforms.get_mut(rig.model) {
+        *model = pose.model;
+    }
+    if let (Some(hips), Some(held)) = (rig.hips, pose.hips)
+        && let Ok(mut transform) = transforms.get_mut(hips)
+    {
+        *transform = held;
+    }
+    for (leg, held) in rig.legs.iter().zip(pose.legs) {
+        if let Ok([mut thigh, mut shin, mut foot]) =
+            transforms.get_many_mut([leg.thigh, leg.shin, leg.foot])
+        {
+            *thigh = held[0];
+            *shin = held[1];
+            *foot = held[2];
+        }
+    }
+}
+
+/// Records the pose actually displayed, after all transform writers.
+pub(in crate::player) fn remember_stalker_pose(
+    (phase, animations): (Res<State<InGamePhase>>, Res<StalkerAnimations>),
     owners: FootOwners,
     models: Query<&StalkerModel>,
     mut rigs: Query<(
         &StalkerAnimator,
         &mut FootRig,
         Option<&AnimationGraphHandle>,
+    )>,
+    transforms: Query<&Transform>,
+) {
+    if *phase.get() != InGamePhase::Running {
+        return;
+    }
+    for (animator, mut rig, graph) in &mut rigs {
+        let Ok((locomotion, dying, driving, slung, exclusive)) = owners.get(animator.player) else {
+            rig.displayed = None;
+            continue;
+        };
+        if dying {
+            continue;
+        }
+        if driving || slung || exclusive {
+            rig.displayed = None;
+            continue;
+        }
+        if graph.is_none() || animations.invalid {
+            continue;
+        }
+        let Ok(model) = models.get(rig.model) else {
+            rig.displayed = None;
+            continue;
+        };
+        if !plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch) {
+            rig.displayed = None;
+            continue;
+        }
+        rig.displayed = displayed_pose(&rig, &transforms);
+    }
+}
+
+/// Applies the correction after the clip, but before any death/physics owner.
+pub(in crate::player) fn plant_stalker_feet(
+    (time, terrain, animations, phase): (
+        Res<Time>,
+        Res<Terrain>,
+        Res<StalkerAnimations>,
+        Res<State<InGamePhase>>,
+    ),
+    colliders: FootSolids,
+    owners: FootOwners,
+    models: Query<&StalkerModel>,
+    mut rigs: Query<(
+        &StalkerAnimator,
+        &mut FootRig,
+        Option<Ref<AnimationGraphHandle>>,
     )>,
     mut transforms: ParamSet<(TransformHelper, Query<&mut Transform>)>,
 ) {
@@ -314,18 +451,81 @@ pub(in crate::player) fn plant_stalker_feet(
             rig.release();
             continue;
         };
-        if graph.is_none()
-            || animations.invalid
-            || !plant_enabled(
-                locomotion.gait,
-                locomotion.grounded,
-                dying || driving || slung || exclusive,
-                model.pitch,
-            )
-        {
-            rig.release();
+        if dying {
+            if !rig.death_handoff {
+                restore_displayed_pose(&rig, &mut transforms.p1());
+                rig.death_handoff = true;
+                rig.reset_contacts();
+            }
             continue;
         }
+        if rig.death_handoff {
+            rig.death_handoff = false;
+            rig.reset_contacts();
+            if *phase.get() == InGamePhase::Running {
+                continue;
+            }
+        }
+        if driving || slung || exclusive {
+            rig.reset_contacts();
+            rig.displayed = None;
+            continue;
+        }
+        if *phase.get() != InGamePhase::Running {
+            restore_displayed_pose(&rig, &mut transforms.p1());
+            continue;
+        }
+        if graph.is_none() || animations.invalid {
+            rig.release();
+            rig.await_graph_pose = true;
+            continue;
+        }
+        if !plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch) {
+            rig.reset_contacts();
+            continue;
+        }
+        if graph.as_ref().is_some_and(|graph| graph.is_added()) || rig.await_graph_pose {
+            rig.await_graph_pose = false;
+            continue;
+        }
+        let gait = locomotion.gait;
+        if gait == Gait::Idle
+            && let Some(previous @ (Gait::Walk | Gait::Run)) = rig.last_gait
+        {
+            rig.walk_settle = 0.0;
+            rig.idle_release = Some(IdleRelease {
+                elapsed: 0.0,
+                contact: [
+                    contact_weight(previous, rig.last_phase, 0),
+                    contact_weight(previous, rig.last_phase, 1),
+                ],
+            });
+        } else if matches!(gait, Gait::Walk | Gait::Run) && rig.last_gait == Some(Gait::Idle) {
+            rig.release();
+            rig.idle_release = None;
+            rig.walk_settle = BLEND.as_secs_f32();
+        }
+        rig.last_gait = Some(gait);
+        rig.last_phase = animator.phase;
+        if rig.walk_settle > 0.0 {
+            rig.walk_settle = (rig.walk_settle - time.delta_secs()).max(0.0);
+            if rig.walk_settle > 0.0 {
+                continue;
+            }
+        }
+        let fade = if let Some(release) = rig.idle_release.as_mut() {
+            release.elapsed += time.delta_secs();
+            let remaining = 1.0 - release.elapsed / BLEND.as_secs_f32();
+            if remaining > 0.0 {
+                Some((release.contact, remaining))
+            } else {
+                rig.release();
+                rig.idle_release = None;
+                None
+            }
+        } else {
+            None
+        };
         let Ok(root) = transforms.p0().compute_global_transform(animator.player) else {
             rig.release();
             continue;
@@ -333,9 +533,15 @@ pub(in crate::player) fn plant_stalker_feet(
         let (_, root_rotation, root_position) = root.to_scale_rotation_translation();
         let forward = root_rotation * Vec3::Z;
         for (side, leg) in rig.legs.iter_mut().enumerate() {
-            let contact = contact_weight(locomotion.gait, animator.phase, side);
+            let contact = fade.map_or_else(
+                || contact_weight(gait, animator.phase, side),
+                |(previous, remaining)| previous[side] * remaining,
+            );
             if contact <= 0.0 {
                 leg.plant = None;
+                continue;
+            }
+            if fade.is_some() && leg.plant.is_none() {
                 continue;
             }
             let world = {
@@ -375,7 +581,9 @@ pub(in crate::player) fn plant_stalker_feet(
                 leg.plant = None;
                 continue;
             }
-            plant.weight = (plant.weight + PLANT_RATE * time.delta_secs()).min(1.0);
+            if fade.is_none() {
+                plant.weight = (plant.weight + PLANT_RATE * time.delta_secs()).min(1.0);
+            }
             let weight = contact * plant.weight;
             let desired = foot_position.lerp(target, weight);
             let Some((thigh_turn, shin_turn)) =
@@ -408,6 +616,10 @@ pub(in crate::player) fn plant_stalker_feet(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "feet_regression.rs"]
+mod regression;
 
 #[cfg(test)]
 mod tests {
@@ -572,6 +784,7 @@ mod tests {
                 100,
             )))
             .insert_resource(terrain)
+            .insert_resource(State::new(InGamePhase::Running))
             .insert_resource(StalkerAnimations {
                 file: Handle::default(),
                 graph: None,
@@ -618,10 +831,7 @@ mod tests {
                     phase: 0.0,
                     previous_position: None,
                 },
-                FootRig {
-                    model,
-                    legs: [left, right],
-                },
+                FootRig::new(model, None, [left, right]),
                 AnimationGraphHandle::default(),
             ))
             .id();

@@ -319,6 +319,9 @@ Update, always
   measure_scans (a scan whose load finished, before extract takes its data)
   survey mask repaint (paint_shroud_mask)
 
+Update, while InGame (paused too)
+  suspend or restore stalker clip transitions
+
 Update, only while InGamePhase::Running
   clock + weather -> wind gusts -> ground-cover wind uniform, bush sway
     -> sun/moon, exposure, distance-fog color
@@ -335,8 +338,8 @@ Update, only while InGamePhase::Running
   wheel pose + spotlight
   camera follow
   order rings (pulsing) and route line
-  stalker named-clip graph preparation, accepted-distance animation, body pitch,
-    coat swing
+  stalker named-clip graph preparation, accepted-distance animation, body
+    pitch, coat swing
   anomaly checks (`wake_sleepers`, `send_shimmers`, then `trigger_anomalies`
   judging every `Mortal` body: `Died` / HeartFailure, `AnomalyDischarged`), nuts, finds,
   then `collect_on_foot` (the stalker on foot takes an artifact: `Collected`)
@@ -363,8 +366,8 @@ Update, only while InGamePhase::Running
     -> gather_stand_ins (modest GPUs) -> stream_uhd_sphere (exceptional GPUs)
 
 PostUpdate, before Transform propagation
-  player clips -> soft-leg wobble -> bounded planted feet -> death-pose capture
-    and overrides (`DeathPoseSystems`)
+  player clips -> soft-leg wobble -> planted-foot/pose handoff -> death-pose
+    capture and overrides (`DeathPoseSystems`) -> read-only displayed-pose record
   machine waves set out; wildlife route/mutant AI and the machines' blind march
   (Downed creatures skip them), downed creatures fall (machines despawn; a
   shot one sends a Blast first)
@@ -812,6 +815,9 @@ the graph after a reload; absent names disable it with an error, not fallback
 indices. Walk/run phase follows accepted body travel
 and reverses on backward movement. The two-leg solver in `player/animation/feet.rs`
 holds stance feet on terrain or posed supports after clips and before death poses.
+Stride anchors fade out before idle anchors are acquired. Pause and the initial
+death handoff retain the last displayed planted pose without advancing clip or
+blend clocks. The authored death writer remains the last transform writer.
 `ExclusiveAvatarPose` on the player yields that correction to a future action or
 physics owner, which must also take ownership of the animation graph.
 
