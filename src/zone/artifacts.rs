@@ -265,7 +265,7 @@ pub(crate) const ARTIFACTS: &[ArtifactRow] = {
 pub(crate) struct ZoneArtifact {
     pub kind: ArtifactKind,
     /// Its medium model, hidden while the 4K scan shows.
-    body: Entity,
+    pub(super) body: Entity,
 }
 
 /// An artifact's medium model.

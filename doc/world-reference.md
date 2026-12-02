@@ -59,7 +59,12 @@ sit at the near plane (`depth_bias` -1), so the fog pass marches nothing in
 front of them and they show through hills and weather; only the shroud hides
 them while the camera itself hangs over unsurveyed ground. It finds and saves
 nothing (test `k_highlights_every_anomaly_and_k_again_clears_them`) and goes
-off on leaving the game.
+off on leaving the game. It also marks every artifact still lying in the Zone
+(`ZoneArtifact`; not one in `Claimed`, nor the hangar showcase): a 0.9 m ring on the
+ground in green-cyan (`ARTIFACT_GLOW`, apart from the anomalies' magenta) and its
+title (`ARTIFACT_COPY`) over it in matching colour; one taken while K is on loses
+its ring and name, and K again clears both kinds. The map's pencil marks and the
+natural tells are untouched.
 Point-and-click orders (`player/orders.rs`) use grid A* over collider pillars,
 deep water and ground too steep (`player/path.rs`); the vehicle follows them with an autopilot
 in `drive_vehicle`. Each mover is routed by its own `Mobility`: the stalker (water
