@@ -139,6 +139,7 @@ mod tests {
                 Nut {
                     velocity: Vec3::ZERO,
                     resting: true,
+                    slammed: false,
                     order: 1,
                     shown: None,
                     lost,
@@ -226,6 +227,64 @@ mod tests {
         app.update();
         assert!(app.world().get_entity(safe).is_err());
         assert_eq!(app.world().resource::<NutPouch>().remaining(), 59);
+    }
+
+    #[test]
+    fn landing_a_real_probe_in_each_kind_never_returns_it_to_the_pouch() {
+        use std::time::Duration;
+
+        use bevy::time::TimeUpdateStrategy;
+
+        use super::super::{BaldHit, NutLanded, NutLook, fly_nuts, nut, prepare_nuts};
+        use crate::world::Terrain;
+        use crate::zone::{AnomalyDischarged, Cycle};
+
+        let terrain = Terrain::new();
+        let xz = Vec2::new(-300.0, 40.0);
+        let center = xz.extend(terrain.mesh_height_at(xz)).xzy();
+        for kind in AnomalyKind::ALL {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+                .init_asset::<Mesh>()
+                .init_asset::<StandardMaterial>()
+                .insert_resource(terrain.clone())
+                .insert_resource(NutPouch::with_count(59))
+                .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                    16,
+                )))
+                .add_message::<BaldHit>()
+                .add_message::<NutLanded>()
+                .add_message::<AnomalyDischarged>()
+                .add_message::<PouchChanged>()
+                .add_systems(Startup, prepare_nuts)
+                .add_systems(Update, (fly_nuts, recover_nuts).chain());
+            app.world_mut().spawn((
+                Anomaly::new(kind, 1),
+                Cycle::default(),
+                GlobalTransform::from_translation(center),
+            ));
+            app.update();
+            let look = app.world().resource::<NutLook>();
+            let probe = nut(look, center + Vec3::Y * 1.5 + Vec3::X * 0.1, center, 1);
+            let entity = app.world_mut().spawn(probe).id();
+            for _ in 0..320 {
+                app.update();
+                if app.world().get::<Nut>(entity).is_none_or(|nut| nut.resting) {
+                    break;
+                }
+            }
+            if let Some(at) = app.world().get::<Transform>(entity).map(|p| p.translation) {
+                assert!(app.world().get::<Nut>(entity).unwrap().resting, "{kind:?}");
+                app.world_mut()
+                    .spawn((Player::default(), Transform::from_translation(at)));
+                app.update();
+            }
+            assert_eq!(
+                app.world().resource::<NutPouch>().remaining(),
+                59,
+                "{kind:?}"
+            );
+        }
     }
 
     #[test]

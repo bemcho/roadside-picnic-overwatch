@@ -140,7 +140,7 @@ pub(crate) enum Deformation {
         top: f32,
         ground: f32,
     },
-    /// The grinder: wrung about the long axis, held at `origin`, `len` long.
+    /// Wrung about an axis, held at `origin`, `len` long.
     Twist {
         origin: Vec3,
         axis: Vec3,
@@ -176,6 +176,18 @@ impl Deformation {
                 wheel: at.wheel,
                 depth: SETTLE,
             }),
+            // Cars and galoshes flip rigidly; the grounded carrier is
+            // twisted around its vertical axis, with the tracks held.
+            AnomalyKind::MerryGhost => {
+                let center = at.hull.center();
+                let direction = if at.seed & 1 == 0 { 1.0 } else { -1.0 };
+                Some(Self::Twist {
+                    origin: Vec3::new(center.x, at.hull.min.y, center.z),
+                    axis: Vec3::Y,
+                    len: at.hull.max.y - at.hull.min.y,
+                    turns: direction * lerp(0.10, 0.16, severity),
+                })
+            }
             AnomalyKind::Lightning => Some(Self::Scorch {
                 amount: lerp(0.7, 1.0, severity),
                 seed: at.seed,
@@ -184,9 +196,7 @@ impl Deformation {
                 amount: lerp(0.4, 0.8, severity),
                 seed: at.seed,
             }),
-            // The ghost moves a whole hull rigidly; the rest leave it be.
-            AnomalyKind::MerryGhost
-            | AnomalyKind::BurningFluff
+            AnomalyKind::BurningFluff
             | AnomalyKind::SilverCobweb
             | AnomalyKind::Shadow
             | AnomalyKind::CrawlingShimmer => None,
@@ -780,9 +790,15 @@ mod tests {
                     assert!(amount > 0.0 && amount <= 1.0);
                     assert_eq!(seed, at.seed);
                 }
-                // The ghost moves a whole hull rigidly; the rest leave it be.
-                AnomalyKind::MerryGhost
-                | AnomalyKind::BurningFluff
+                AnomalyKind::MerryGhost => {
+                    let bend = picked.expect("the ghost bends a hull it cannot overturn");
+                    let roof = at.hull.max;
+                    assert!(
+                        bend.apply(roof, 1.0).distance(roof) > 0.1,
+                        "the battered hull is visibly bent"
+                    );
+                }
+                AnomalyKind::BurningFluff
                 | AnomalyKind::SilverCobweb
                 | AnomalyKind::Shadow
                 | AnomalyKind::CrawlingShimmer => assert_eq!(picked, None, "{kind:?}"),

@@ -6,14 +6,13 @@
 //! lets it pass. The nuts stay where they fall, as the novel's did, a
 //! breadcrumb trail of the way tried.
 //!
-//! So that a nut reads from the tactical camera, it glints wherever it lies
-//! and trails a faint streak in flight. It clinks down (`NutLanded`, heard in
+//! A white rag shows where a nut lies, and it trails a streak in flight.
+//! It clinks down (`NutLanded`, heard in
 //! `audio/nuts.rs`); a bald slams it flat and leaves a lasting mud impact.
 
 pub(super) mod impact;
 pub(super) mod pouch;
-
-use std::f32::consts::FRAC_PI_2;
+mod rag;
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -25,9 +24,10 @@ use super::anomalies::{
 };
 use super::field::footprint_offset;
 use crate::player::{Driving, Galosh, Player, PlayerCamera, cast_to_ground};
-use crate::world::Terrain;
+use crate::world::{Terrain, Wind};
 use impact::{BaldHit, ImpactLook};
 use pouch::{NutPouch, PouchAction, PouchChanged};
+use rag::RagMeshes;
 
 /// As far as a stalker throws a nut with any aim, in meters.
 const RANGE: f32 = 12.0;
@@ -38,12 +38,13 @@ const GRAVITY: f32 = 9.81;
 /// How a bald takes a nut: toward its middle and down, hard.
 const BALD_PULL: f32 = 40.0;
 /// The streak behind a nut in flight, in meters.
-const STREAK: f32 = 1.2;
+const STREAK: f32 = 1.8;
 
 #[derive(Component)]
 pub(crate) struct Nut {
     velocity: Vec3,
     resting: bool,
+    slammed: bool,
     /// Throw count, so the oldest is the one picked up.
     order: u32,
     /// The anomaly it has shown, so it reacts once.
@@ -76,8 +77,10 @@ pub(crate) struct ThrowNut {
 
 #[derive(Resource)]
 pub(super) struct NutLook {
-    mesh: Handle<Mesh>,
+    bare: Handle<Mesh>,
     steel: Handle<StandardMaterial>,
+    rag: RagMeshes,
+    canvas: Handle<StandardMaterial>,
     glowing: Handle<StandardMaterial>,
     streak: (Handle<Mesh>, Handle<StandardMaterial>),
 }
@@ -88,19 +91,25 @@ pub(super) fn prepare_nuts(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     commands.insert_resource(NutLook {
-        mesh: meshes.add(Extrusion::new(RegularPolygon::new(NUT_SIZE, 6), NUT_SIZE)),
-        // The glint is display-referred (no exposure weight), so a nut shows
-        // as a bright speck by day and by night alike.
+        bare: meshes.add(Extrusion::new(RegularPolygon::new(NUT_SIZE, 6), NUT_SIZE)),
         steel: materials.add(StandardMaterial {
             base_color: Color::srgb(0.55, 0.55, 0.57),
             metallic: 0.9,
             perceptual_roughness: 0.35,
-            emissive: LinearRgba::rgb(1.1, 1.05, 0.95),
+            ..default()
+        }),
+        rag: RagMeshes::new(&mut meshes),
+        canvas: materials.add(StandardMaterial {
+            perceptual_roughness: 0.82,
+            double_sided: true,
+            cull_mode: None,
             ..default()
         }),
         glowing: materials.add(StandardMaterial {
             base_color: Color::srgb(1.0, 0.4, 0.1),
             emissive: LinearRgba::rgb(40.0, 8.0, 1.0),
+            double_sided: true,
+            cull_mode: None,
             ..default()
         }),
         streak: (
@@ -117,9 +126,9 @@ pub(super) fn prepare_nuts(
 }
 
 impl NutLook {
-    /// A nut's mesh and its glinting steel: a stash's heap.
+    /// Bare steel nuts in a stash, before the stalker ties on a rag.
     pub(super) fn heap(&self) -> (Handle<Mesh>, Handle<StandardMaterial>) {
-        (self.mesh.clone(), self.steel.clone())
+        (self.bare.clone(), self.steel.clone())
     }
 }
 
@@ -213,12 +222,13 @@ fn nut(look: &NutLook, from: Vec3, to: Vec3, order: u32) -> impl Bundle {
         Nut {
             velocity: lob(from, to),
             resting: false,
+            slammed: false,
             order,
             shown: None,
             lost: false,
         },
-        Mesh3d(look.mesh.clone()),
-        MeshMaterial3d(look.steel.clone()),
+        Mesh3d(look.rag.neutral().clone()),
+        MeshMaterial3d(look.canvas.clone()),
         Transform::from_translation(from),
         // Behind the nut, which faces the way it flies (-Z).
         children![(
@@ -307,7 +317,7 @@ pub(super) fn fly_nuts(
         if at.y > ground + NUT_SIZE {
             continue;
         }
-        pose.translation.y = ground + NUT_SIZE;
+        *pose = Transform::from_translation(at.with_y(ground + 0.01));
         flight.resting = true;
         let landed_in = anomalies
             .iter()
@@ -330,6 +340,7 @@ pub(super) fn fly_nuts(
         if on == Landing::Bald
             && let Some((_, kind, index)) = landed_in
         {
+            flight.slammed = true;
             discharges.write(AnomalyDischarged {
                 index,
                 kind,
@@ -401,11 +412,7 @@ fn land_nut(
         }
         Some((_, AnomalyKind::MosquitoBald)) => {
             // Pressed flat as a coin, face up.
-            *pose = Transform::from_translation(
-                pose.translation.with_y(pose.translation.y - NUT_SIZE * 0.8),
-            )
-            .with_rotation(Quat::from_rotation_x(FRAC_PI_2))
-            .with_scale(Vec3::new(1.7, 1.7, 0.2));
+            pose.scale = Vec3::new(1.7, 0.10, 1.7);
             Landing::Bald
         }
         _ if wet => Landing::Water,
@@ -413,9 +420,88 @@ fn land_nut(
     }
 }
 
+pub(super) fn dress_nuts(
+    wind: Res<Wind>,
+    look: Res<NutLook>,
+    eyes: Query<(&Camera, &Projection, &Transform), (With<PlayerCamera>, Without<Nut>)>,
+    mut nuts: Query<(&Nut, &mut Transform, &mut Mesh3d)>,
+) {
+    let Ok((camera, Projection::Perspective(lens), eye)) = eyes.single() else {
+        return;
+    };
+    let Some(size) = camera.physical_viewport_size() else {
+        return;
+    };
+    for (nut, mut pose, mut mesh) in &mut nuts {
+        if !nut.resting {
+            continue;
+        }
+        let depth = (pose.translation - eye.translation).dot(*eye.forward());
+        let magnify = rag::scale(depth, size.y as f32, lens.fov);
+        let size = if nut.slammed {
+            Vec3::new(1.7 * magnify, 0.10, 1.7 * magnify)
+        } else {
+            Vec3::splat(magnify)
+        };
+        if pose.scale != size {
+            pose.scale = size;
+        }
+        let next = look.rag.ticking(*wind, nut.order);
+        if &mesh.0 != next {
+            mesh.0 = next.clone();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use bevy::mesh::VertexAttributeValues;
+
     use super::*;
+
+    #[test]
+    fn a_thrown_nut_has_one_tall_white_rag_and_no_emissive_glint() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .add_message::<ThrowNut>()
+            .add_systems(Startup, prepare_nuts)
+            .add_systems(Update, throw_asked_nuts);
+        app.world_mut().spawn(ZoneRoot);
+        app.world_mut().write_message(ThrowNut {
+            from: Vec3::Y,
+            to: Vec3::X,
+        });
+        app.update();
+
+        let world = app.world_mut();
+        let (mesh, paint) = world
+            .query_filtered::<(&Mesh3d, &MeshMaterial3d<StandardMaterial>), With<Nut>>()
+            .single(world)
+            .expect("one combined thrown nut mesh and material");
+        let mesh = world.resource::<Assets<Mesh>>().get(&mesh.0).unwrap();
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("a visible nut mesh needs positions");
+        };
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!("a nut needs differently colored steel and cloth in the same mesh");
+        };
+        assert!(
+            positions.iter().zip(colors).any(|(point, color)| {
+                point[1] > 0.16 && color[..3].iter().all(|&channel| channel > 0.7)
+            }),
+            "the white cloth must rise above the steel"
+        );
+        let paint = world
+            .resource::<Assets<StandardMaterial>>()
+            .get(&paint.0)
+            .unwrap();
+        assert_eq!(paint.emissive, LinearRgba::BLACK);
+    }
 
     /// Where a nut thrown with `velocity` from `from` comes down to `floor`.
     fn landing(from: Vec3, mut velocity: Vec3, floor: f32) -> Vec3 {
@@ -590,6 +676,7 @@ mod tests {
         let mut nut = Nut {
             velocity: Vec3::ZERO,
             resting: false,
+            slammed: false,
             order: 0,
             shown: None,
             lost: false,

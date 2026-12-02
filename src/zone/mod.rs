@@ -133,6 +133,7 @@ impl Plugin for ZonePlugin {
                         nuts::trim_nuts,
                         nuts::fly_nuts,
                         nuts::pouch::recover_nuts,
+                        nuts::dress_nuts,
                         nuts::impact::show_impacts,
                         nuts::impact::fly_mud,
                     )
@@ -172,6 +173,12 @@ impl Plugin for ZonePlugin {
                     tells::turn_shadows,
                     tells::crackle_lightning,
                     tells::waver_haze,
+                    (
+                        tells::weathered::dress_weathered,
+                        tells::weathered::animate_weathered,
+                    )
+                        .chain()
+                        .after(anomalies::cycle_anomalies),
                 )
                     .run_if(in_state(InGamePhase::Running)),
             )
