@@ -163,15 +163,19 @@ const MODELS: [TreeModel; Species::ALL.len()] = [
         wind_bend: 0.0,
         draw_distance: 155.0,
         density: 0.25,
-        trunks: &[Pillar {
-            x: -0.014,
-            z: 0.045,
-            radius: 0.070,
-            bottom: -0.035,
-            top: 0.40,
-        }],
+        trunks: DEAD_TRUNKS,
     },
 ];
+
+/// The dead tree's trunk, in model units; the Zone's glassy trees
+/// (`dressing`) stand on it too.
+pub(super) const DEAD_TRUNKS: &[Pillar] = &[Pillar {
+    x: -0.014,
+    z: 0.045,
+    radius: 0.070,
+    bottom: -0.035,
+    top: 0.40,
+}];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct ForestTree {

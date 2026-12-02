@@ -1732,6 +1732,35 @@ flowchart LR
   all told) and none is a landmark, so they preload with the game's assets
   rather than going through `GpuScans`.
 
+### 6.12 The Zone's dressing
+
+`world::dressing` streams what DressingLab placed (design 8). The path:
+
+```mermaid
+flowchart LR
+  D[dump_ tests] --> J[DressingLab dressing.csv]
+  J --> B[bake_dressing ignored test]
+  B --> R[dressing/rows.rs ROWS TILES BOGS]
+  B --> S[zone/stash/rows.rs append-only]
+  R --> T[stream_dressing per 128 m tile]
+  T --> I[spawn_row: pose, tiers, Collider, Describe]
+  R --> F[Terrain::footing_at mud] --> M[mire_in_bogs: Mired]
+  S --> L[spawn_stashes: Collectible Hoard::Stash]
+```
+
+Why baked: the rows are fixed data, so parsing and checking them on every
+entry would break "precalculate once", and the web build reads no files;
+the generated Rust is type-checked and digest-pinned (`tests.rs`). Why a
+stream of its own and not `scenery`: the dressing's tiles are sparse (123
+of the map's), its items are instanced single-primitive meshes rather than
+scene trees, and its tier bands differ by size (`Reach`). `KitInputs`
+builds every used look once on `OnEnter(InGame)` from files
+`preload_dressing` put in `PreloadedAssets` (the dead grove alone is a
+`Scene0`); grounding and tooltips read the looks' const pillars, not the
+meshes. Colliders spawn with their tile, since the collision check poses
+every pillar of every collider. The stashes' loot spawns once with the Zone
+(not streamed), so `hide_claimed` sees it when a save loads in place.
+
 ## 7. The stalker, orders and vehicles
 
 ### 7.1 One chain for everything the player controls

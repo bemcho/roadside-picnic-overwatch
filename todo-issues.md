@@ -9,6 +9,12 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
+## walk.sh needs an absolute binary path when the target dir is outside the checkout
+
+- **What:** `tools/walk.sh -b <binary>` resolves a relative path against the checkout, so a build made with `CARGO_TARGET_DIR=~/Projects/Hobby/rp-wt/target-<branch>` is not found and the walk fails to start (or runs a stale binary).
+- **Where / when:** `tools/walk.sh`; found 2026-12-02 by the zone-dressing rebase playtest.
+- **Fix:** resolve `-b` with `realpath` (or accept `~`) before use, and say so in the usage line and in the bevy-game-dev skill's playtest notes.
+
 # Game items carried over from `doc/to-do.txt`
 
 Moved here on 2026-12-01 when `doc/to-do.txt` was dropped for `todo-new.md`;

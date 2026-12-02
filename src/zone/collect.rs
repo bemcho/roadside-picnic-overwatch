@@ -16,15 +16,18 @@ use crate::player::{Driving, Dying, Player};
 pub(crate) enum Hoard {
     /// The Zone's artifacts (`zone::artifacts::ARTIFACTS`).
     Artifact,
+    /// The stalkers' stashes (`zone::stash::STASHES`).
+    Stash,
 }
 
 impl Hoard {
-    pub(crate) const ALL: [Self; 1] = [Self::Artifact];
+    pub(crate) const ALL: [Self; 2] = [Self::Artifact, Self::Stash];
 
     /// Its word in the save.
     pub(crate) fn word(self) -> &'static str {
         match self {
             Self::Artifact => "artifact",
+            Self::Stash => "stash",
         }
     }
 

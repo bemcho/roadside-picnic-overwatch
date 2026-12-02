@@ -90,6 +90,14 @@ const CLIMB_SPEED: f32 = 1.2;
 /// The share of the walking pace left on a soft leg.
 const LIMP_PACE: f32 = 0.5;
 
+/// The share of the walking pace left wading through a bog's mud.
+const MIRE_PACE: f32 = 0.5;
+
+/// Wading through a bog's mud (`world::dressing`): half the walking pace,
+/// and no running.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub(crate) struct Mired;
+
 /// The solids that stop the stalker: unclimbable ones (`fence`) or the rest.
 type Solids<'w, 's> = Query<
     'w,
@@ -455,6 +463,7 @@ type Walker<'w, 's> = Query<
         &'static mut Transform,
         &'static mut MoveOrder,
         Has<Maimed>,
+        Has<Mired>,
     ),
     (Without<Driving>, Without<Slung>),
 >;
@@ -462,7 +471,8 @@ type Walker<'w, 's> = Query<
 /// WASD movement relative to where the camera looks, Shift to run, Space to
 /// jump, Ctrl to crawl; without WASD input the stalker follows its
 /// point-and-click [`MoveOrder`]. On a soft leg ([`Maimed`]) they limp at
-/// half their walking pace and can neither run nor jump. The stalker turns to face the direction of
+/// half their walking pace and can neither run nor jump; in a bog's mud
+/// ([`Mired`]) they wade at half pace and cannot run. The stalker turns to face the direction of
 /// travel, walks through solids lighter than them, climbs the others they press
 /// against (all but the unclimbable ones), and stays on the terrain or the top
 /// they stand on unless airborne.
@@ -474,7 +484,8 @@ fn move_player(
     cameras: Query<&OrbitCamera>,
     mut players: Walker,
 ) {
-    let Ok((player, mut locomotion, mut transform, mut order, maimed)) = players.single_mut()
+    let Ok((player, mut locomotion, mut transform, mut order, maimed, mired)) =
+        players.single_mut()
     else {
         return;
     };
@@ -510,6 +521,7 @@ fn move_player(
         locomotion.grounded && keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     let running = !crawling
         && !maimed
+        && !mired
         && (keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
             || ordered.is_some() && order.runs());
     let speed = if crawling {
@@ -521,6 +533,7 @@ fn move_player(
     } else {
         player.walk_speed
     };
+    let speed = if mired { speed * MIRE_PACE } else { speed };
     let wading = terrain.water_depth_at(transform.translation.x, transform.translation.z);
     let speed = speed * (1.0 - 0.46 * wading.min(1.0));
     let dt = time.delta_secs();
@@ -759,6 +772,49 @@ mod tests {
         let speed = locomotion.planar_velocity.length();
         let half = Player::default().walk_speed * 0.5;
         assert!((speed - half).abs() < 0.1, "limping at {speed}");
+    }
+
+    #[test]
+    fn bog_mud_halves_the_walk_and_stops_the_run() {
+        use std::time::Duration;
+
+        use bevy::time::TimeUpdateStrategy;
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .insert_resource(Terrain::new())
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_systems(Update, move_player);
+        app.world_mut()
+            .spawn((PlayerCamera, Transform::default(), OrbitCamera::default()));
+        let start = ground_position(&Terrain::new(), Vec3::new(40.0, 0.0, -60.0));
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Mired,
+                Locomotion {
+                    grounded: true,
+                    ..default()
+                },
+                Transform::from_translation(start),
+            ))
+            .id();
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::KeyW);
+        keys.press(KeyCode::ShiftLeft);
+        for _ in 0..40 {
+            app.update();
+            let locomotion = app.world().get::<Locomotion>(player).expect("player");
+            assert_ne!(locomotion.gait, Gait::Run, "no running in the mud");
+        }
+        let locomotion = app.world().get::<Locomotion>(player).expect("player");
+        let speed = locomotion.planar_velocity.length();
+        let half = Player::default().walk_speed * MIRE_PACE;
+        assert!((speed - half).abs() < 0.1, "wading at {speed}");
     }
 
     #[test]

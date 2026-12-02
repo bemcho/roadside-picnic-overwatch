@@ -6,6 +6,7 @@ mod canopy;
 mod collision;
 mod cordon;
 mod crush;
+mod dressing;
 #[cfg(test)]
 mod dump;
 mod explosions;
@@ -155,6 +156,7 @@ impl Plugin for WorldPlugin {
             shroud::ShroudPlugin,
             turrets::TurretPlugin,
             golden_sphere::GoldenSpherePlugin,
+            dressing::DressingPlugin,
         ))
         .add_observer(indoors::go_indoors)
         .add_observer(indoors::go_outdoors)
