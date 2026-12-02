@@ -1650,8 +1650,8 @@ the stalker stands still.
   0.5 m inside; balds, cobweb, shadow and the ramp grinder stay discs. A
   linked bolt's gap is still the segment between its poles (positions are
   frozen with the rows).
-  Tells are code-built (no imported models, `tells.rs`) and are the
-  phenomenon itself: nothing is drawn on the ground (the bald's glossy star,
+  Tells are code-built (`tells.rs`) and are the phenomenon itself: no
+  symbols are drawn on the ground (the bald's glossy star,
   the grinder's tar candles and the heat patch's ash disc are gone, user
   ruling 2026-12-01), and finding one marks nothing in the world (no
   stakes, no hover text): the stalker has his nuts, which lie where they
@@ -1661,16 +1661,28 @@ the stalker stands still.
 
   | Kind | Look | Sound | Behaviour |
   |---|---|---|---|
-  | Bald | none of its own yet (pressed grass queued in `todo-new.md`) | thrum and hiss | yanks a nut down and slams it flat as a coin, a ring of pressed grass running to its edge; crushes anything under its 25 m reach |
-  | Grinder | a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
+  | Bald | weeds, grass and reeds pressed outwards from their roots | thrum and hiss | yanks a nut down and slams it flat as a coin, a ring of pressed grass running to its edge; crushes anything under its 25 m reach |
+  | Grinder | stems bent into a spiral; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
   | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
   | Burning fluff | 18 white tufts drifting on the `Wind` | silent | burns the unsuited |
   | Silver cobweb | threads that show after 1.5 s within 6 m in the dim | a dry crackle when torn | the heart stops later |
   | Merry ghost | a dust devil over a heap of planks while it plays, calm after | a rising whistle, a gust as it whirls (the birds flush) | flings a nut up; shoves or kills while it plays |
   | Shadow | a tyre whose shadow falls toward the sun | silent | harmless |
-  | Green lightning | lilac sparks for 1.5 s, then a bolt; a linked pair arcs across its gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
-  | Heat patch | 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
+  | Green lightning | lilac sparks for 1.5 s, then a bolt; scorched glassy streaks across a linked pair's gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
+  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
   | Crawling shimmer | a refracting lump of air drifting ±45 m | ticks like a clock | takes whatever moves |
+
+  `zone/influence.rs` bakes the fixed placements into one 1720 x 1720
+  RGBA8 image at load (one texel per 2 m, 11.3 MiB): R/G encode outward
+  direction, or a linked bolt's fixed transverse axis; B tapers the effect
+  by distance to the footprint edge; A gives the kind, read without
+  filtering. `plant_wind.wesl` bends both plant LODs from
+  their roots; plants in the mask keep these LODs instead of swapping in a
+  full scan with unbent materials. Batched reeds read the same cells when
+  built. Folded plants have expanded frustum bounds but still crossfade
+  from the root. `terrain.wesl` blends strengths by kind to dry heat patches'
+  soil and glaze streaks along linked bolts. The texture does not alter
+  collision or what is found.
 
   The heat and grinder air (`Haze`, `waver_haze`) is a lumpy mesh with a
   wandering outline (`air_lump`, `twisted_column`, laid out from the

@@ -5,8 +5,8 @@
 //! over its planks, a shadow that falls toward the sun, lilac sparks and the
 //! bolt, the shimmer's refracting tremor, pockets of heat haze rising over a
 //! heat patch and a grinder's air wrung into a slow twisting column (`Haze`).
-//! A bald has no look of its own here. Finding an anomaly marks nothing in
-//! the world: the stalker's nuts and his map are what he has.
+//! The lasting effects on vegetation and soil are in `influence.rs`. Finding
+//! an anomaly marks nothing: the stalker's nuts and his map are what he has.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
