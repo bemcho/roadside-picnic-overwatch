@@ -333,7 +333,7 @@ fn glaze(material: &mut StandardMaterial) {
 const SMALL_SIZE: Vec3 = Vec3::new(0.6, 0.4, 0.6);
 
 /// The pillars' ground rectangle.
-fn footprint(pillars: &[Pillar]) -> Rect {
+pub(super) fn footprint(pillars: &[Pillar]) -> Rect {
     pillars.iter().fold(Rect::EMPTY, |rect, pillar| {
         let center = Vec2::new(pillar.x, pillar.z);
         rect.union(Rect::from_center_half_size(

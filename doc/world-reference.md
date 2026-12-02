@@ -1773,7 +1773,16 @@ the stalker stands still.
   Zone model catalogue's files and sizes. `masks/meta.json` now also carries
   the stalker's wading depth (1.05 m), the car's ford depth (0.6 m) and grip
   grade (0.66) and the 128 m tile size, so approach corridors are walked and
-  dressing is counted per tile the game's way.
+  dressing is counted per tile the game's way. For MazeLab
+  (`~/Projects/Hobby/julia-projects/MazeLab`, is the Zone a maze with
+  several ways through) it also carries the standing body (`body_radius`
+  0.35 m, `body_height` 1.8 m) and `step_height` (0.4 m), and `dump_dressing`
+  writes the baked dressing rows as the game poses them: `dressing.csv` (row,
+  look, x, z, yaw, scale, solid, unclimbable) and `dressing_pillars.csv`, each
+  solid row's posed collider pillars in the `--dump-colliders` columns (model
+  `dressing:<look>`, collider = row). The dressing streams by tile like the
+  colliders, so a `--dump-colliders` file older than the dressing misses it;
+  MazeLab reads both.
 - **Zone dressing** (`src/world/dressing.rs`, `dressing/{kit,bake}.rs`,
   generated `dressing/rows.rs`; `src/zone/stash.rs`, generated
   `zone/stash/rows.rs`; design 8, plan `2026-12-01-zone-ambient-saturation`,

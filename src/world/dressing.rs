@@ -385,6 +385,24 @@ impl Bog {
     }
 }
 
+/// Every baked row as `spawn_row` poses it, with its collider's pillars in
+/// world space (none for an item walked through): what the world dump writes
+/// for MazeLab (`world::dump::dump_dressing`).
+#[cfg(test)]
+pub(crate) fn posed_rows(terrain: &Terrain) -> Vec<(&'static Row, Vec<Pillar>)> {
+    ROWS.iter()
+        .map(|row| {
+            let solid = row.look.solid();
+            let footprint = solid.map(|solid| kit::footprint(solid.pillars));
+            let pose = GlobalTransform::from(row.pose(terrain, footprint));
+            let pillars = solid.map_or_else(Vec::new, |solid| {
+                Collider(solid.pillars).posed(&pose).collect()
+            });
+            (row, pillars)
+        })
+        .collect()
+}
+
 /// Whether `at` lies in a bog's mire.
 pub(crate) fn in_bog(at: Vec2) -> bool {
     BOGS.iter()
