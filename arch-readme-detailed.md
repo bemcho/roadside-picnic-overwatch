@@ -2396,7 +2396,7 @@ flowchart TD
         LC["load_creature_sounds: 26 clips"]
         LG["load_gun_sounds: gatling, naval"]
         LR["load_rotor_sound, load_blast_sound"]
-        LW["load_wind_sounds: air loop, 8 puffs, 8 coat slaps, 21 whistles"]
+        LW["load_wind_sounds: 8 puffs, 8 coat slaps, 21 whistles, 8 rustles, 5 creaks"]
     end
     subgraph LAST["Last, after Bevy's audio in PostUpdate"]
         TM["toggle_mute, no state gate"] --> GROUP["InGame only, unordered among themselves"]
@@ -2408,7 +2408,7 @@ flowchart TD
         GROUP --> SR["sync_rotor_sounds"]
         GROUP --> PB["play_blast_sounds"]
         GROUP --> AV["sync_anomaly_voices, play_discharges, play_whirls, play_tells"]
-        GROUP --> WI["sync_wind_air; play_wind_gusts (Running only): Wind::gust"]
+        GROUP --> WI["hush_wind_when_paused; play_wind_gusts (Running only): heard(Wind)"]
     end
     LW --> WI
     LR --> SR
@@ -2431,7 +2431,7 @@ flowchart TD
 | Guns | `GunSound` at each burst; heard to 650 m, spatial scale 0.02 (`audio/guns.rs:16-20, 74-110`) |
 | Rotors | `sync_rotor_sounds` (`audio/rotors.rs`): one looping spatial voice per `Helicopter` whose `rotor()` is above 0, moved onto it each frame; speed `0.35 + 0.65 r`, volume `r^0.7`; despawned when the rotor rests; paused with the game. The 2 s loop holds whole blade passes (11/s) and pre-warms its filters, so it repeats without a click |
 | Blasts | `play_blast_sounds` (`audio/blasts.rs`) on each `Blast`: a 2.6 s boom, full within 120 m, fading out by 900 m |
-| Wind | `audio/wind.rs`: `load_wind_sounds` builds a seamless 10 s air loop (filters pre-run over the loop, wobble in whole cycles) and the `PUFFS`, `FLAPS` and `WHISTLES` banks once (an RBJ `Biquad`; whistles retune every 32 samples; each variant normalized to peak 1 so its table gain is its peak). `sync_wind_air` keeps one `WindAir` loop, eased (0.15 s) to `air_gain = gust^1.3`, playing at 0 through calms so each gust hears another stretch (a `start_position` would loop only the tail: Bevy loops `skip_duration(start).repeat_infinite()`); not Running, it despawns the loop and every `WindCue`. `play_wind_gusts` (gated Running) asks `GustScheduler::advance(gust, dt, on_foot)`: a new generator per gust (seed from the gust count), each family's countdown drained at `Family::rate(gust)`, a variant drawn by `Odds { gust, weight }` excluding the last. **Why this headroom:** the ambience plus a full gust must not peak above the old ambience's 0.80 (the control recording's -0.3 dBFS swell was its loudest moan), so the levels sit at 2/3 (air) and 0.6–0.75 (one-shots) of the prototype; `the_loudest_gust_leaves_the_mix_its_headroom` mixes it offline at four alignments |
+| Wind | `audio/wind.rs`: `load_wind_sounds` builds the `PUFFS`, `FLAPS`, `WHISTLES`, `RUSTLES` and `CREAKS` banks once (an RBJ `Biquad`; whistles and creaks retune every 32 samples; rustles are random grains through a band, bunched at a rhythm; each variant normalized to peak 1 so its table gain is its peak). There is no steady bed: a looping band of noise sounded like water, so every sound is a one-shot. `spell(Wind::seconds)` gates which gusts are heard (30-60 s of a 90 s slot in 60% of slots, from `lattice_hash`, eased over 4 s); `heard` = `gust x spell`; the weather's `gust` is untouched so the plants keep bending. `play_wind_gusts` (gated Running) asks `GustScheduler::advance(heard, dt, on_foot)`: a new generator per heard gust (seed from the gust count), each family's countdown drained at `Family::rate(gust)`, a variant drawn by `Odds { gust, weight }` excluding the last. `hush_wind_when_paused` despawns every `WindCue` when not Running. **Why this headroom:** the ambience plus a full gust must not peak above the old ambience's 0.80 (the control recording's -0.3 dBFS swell was its loudest moan), so the one-shots sit at 0.6-0.75 of the prototype; `the_loudest_gust_leaves_the_mix_its_headroom` mixes it offline at four alignments |
 | Anomalies | `audio/anomalies.rs`: `load_anomaly_sounds` builds 9 seamless loops (`seamless` pre-runs each closure's filters over the loop, and every tone runs whole cycles) and 5 one-shots once. `sync_anomaly_voices` asks `zone::senses::Senses::around(ear, CULL 60)` and keeps one `AnomalyVoice { source, hum }` per audible pair (`loudness(hum, stir, across)`), moving, gaining and pitching it each frame and despawning it when silent or not Running. `play_discharges` (bolt crack once per index per frame; bald slam via `NutSounds.slam` unless a `NutLanded { on: Bald }` within 9 m the same frame, since `fly_nuts` writes both together), `play_whirls` (ghost `stir == Active && was != Active`: gust plus a sparrow `Wings` cue), `play_tells` (`Bubble::bursts(before, now)`, `Added<Torn>`, `DryGrass` stride on a heat patch). **Why voices despawn rather than pause:** it makes pause and cull the same path, testable without an audio device |
 
 **Why `Last`.** Bevy turns an `AudioPlayer` into a sink in `PostUpdate`.
