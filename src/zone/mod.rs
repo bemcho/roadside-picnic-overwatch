@@ -126,6 +126,7 @@ impl Plugin for ZonePlugin {
                     nuts::throw_nut,
                     nuts::throw_asked_nuts,
                     nuts::fly_nuts,
+                    nuts::dress_nuts,
                     nuts::impact::show_impacts,
                     nuts::impact::fly_mud,
                     anomalies::record_found,
