@@ -1926,7 +1926,11 @@ the stalker stands still.
   for 6 (the carrier body) lands already wrung. Then the
   mesh swaps to the shared final shape and drops its targets; a loaded wreck
   appears in it directly. A hangar respawn after a death re-parks a wrecked
-  car in the yard, whole (`replace_wrecked_car`); a load's respawn does not.
+  car in the yard, whole (`replace_wrecked_car`), without removing its wreck.
+  A save during that death splash records the same replacement; it keeps the
+  wreck log and the other vehicles' damage; an intact car follows its usual
+  save rules, including rescue.
+  A load's respawn does not replace the car described by the save.
   The chapter galosh comes back whole wherever the chapter berths it again
   (a death or a restore mid-chapter); a carrier stays wrecked until a load or
   a chapter replay. Saves: `wreck` lines (one per record) and `damage` lines
@@ -3030,7 +3034,11 @@ the stalker stands still.
   Chapter 4's walk is under way (`Expedition::UnderWay`) the line is "The walk is
   lost." and the splash writes `LoadSave` of the newest save instead, keeping what
   the fatal try found (the killer stays marked) and the survey; with no save, or off
-  the walk, it respawns. A save made while dead puts the stalker at the hangar.
+  the walk, it respawns. A save made while dead puts the stalker at the hangar,
+  except on the walk, where it is saved from the Borscht's door. For a normal
+  respawn, including a walk with no retry save, it also records a wrecked car's
+  yard replacement without erasing the in-Zone wreck; a walk with a retry save
+  keeps the walk's existing save policy.
 - **Saves** (`src/save/`, `src/ui/saves.rs`): seven slot files under
   `<data>/roadside-picnic/saves/` (`$XDG_DATA_HOME`, `%APPDATA%` or
   `~/Library/Application Support`; the web build keeps none):
