@@ -265,20 +265,26 @@ fn react(kind: AnomalyKind, calm: bool, offset: Vec2) -> Reaction {
     }
 }
 
+type NutHazards<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Anomaly,
+        &'static GlobalTransform,
+        Option<&'static Link>,
+        &'static mut Cycle,
+        Option<&'static mut Sleep>,
+    ),
+>;
+
 /// Flies the nuts, lets anomalies take them, and lays them down where they fall.
 pub(super) fn fly_nuts(
     mut commands: Commands,
     (time, terrain): (Res<Time>, Res<Terrain>),
     look: Res<NutLook>,
     mut nuts: Query<(Entity, &mut Nut, &mut Transform)>,
-    mut anomalies: Query<(
-        Entity,
-        &Anomaly,
-        &GlobalTransform,
-        Option<&Link>,
-        &mut Cycle,
-        Option<&mut Sleep>,
-    )>,
+    mut anomalies: NutHazards,
     (mut landed, mut discharges, mut hits): (
         MessageWriter<NutLanded>,
         MessageWriter<AnomalyDischarged>,
@@ -420,10 +426,17 @@ fn land_nut(
     }
 }
 
+type NutCamera<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Camera, &'static Projection, &'static Transform),
+    (With<PlayerCamera>, Without<Nut>),
+>;
+
 pub(super) fn dress_nuts(
     wind: Res<Wind>,
     look: Res<NutLook>,
-    eyes: Query<(&Camera, &Projection, &Transform), (With<PlayerCamera>, Without<Nut>)>,
+    eyes: NutCamera,
     mut nuts: Query<(&Nut, &mut Transform, &mut Mesh3d)>,
 ) {
     let Ok((camera, Projection::Perspective(lens), eye)) = eyes.single() else {
