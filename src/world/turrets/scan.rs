@@ -37,9 +37,9 @@ const CATCH: f32 = 1.0;
 /// A body is caught where the beam passes this little below its feet.
 const BELOW_FEET: f32 = 0.3;
 /// The stalker's height standing and prone, and their radius.
-const STANDING: f32 = 1.8;
-const PRONE: f32 = 0.5;
-const STALKER_RADIUS: f32 = 0.35;
+pub(super) const STANDING: f32 = 1.8;
+pub(super) const PRONE: f32 = 0.5;
+pub(super) const STALKER_RADIUS: f32 = 0.35;
 /// How near the crawl hole crossing the Perimeter counts as crawling through it.
 const HOLE_REACH: f32 = 10.0;
 

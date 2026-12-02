@@ -81,7 +81,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
   roughly (a few metres off, size rounded)
 - **N** — mute / unmute game audio
 - **V** — lift / restore the fog of war (for testing)
-- **K** — highlight every anomaly (for testing)
+- **K** — highlight every anomaly, and ring and name every artifact still lying in the Zone (for testing)
 - **F5** — pause and open the save list (six slots; a used one asks before
   overwriting). The autosave also writes every minute, after danger (an
   anomaly passed close, the Perimeter crossed, a chapter finished) and on quitting

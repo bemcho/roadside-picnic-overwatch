@@ -1,6 +1,8 @@
 //! K highlights every anomaly in the Zone, found or not, for testing (as V
 //! lifts the shroud): its footprint traced in a thin glowing line over the
-//! ground and its kind's name above it. It changes nothing else: nothing is
+//! ground and its kind's name above it; and every artifact still lying
+//! there, with a small ring on the ground and its name, in a colour apart.
+//! It changes nothing else: nothing is
 //! found by it and nothing of it is saved.
 
 use std::f32::consts::PI;
@@ -9,6 +11,8 @@ use bevy::gizmos::config::{GizmoConfig, GizmoConfigGroup, GizmoLineConfig};
 use bevy::prelude::*;
 
 use super::anomalies::{Anomaly, Link};
+use super::artifacts::ZoneArtifact;
+use super::collect::{Claimed, Collectible};
 use crate::player::PlayerCamera;
 use crate::states::{AppState, InGamePhase};
 use crate::ui::text;
@@ -29,6 +33,10 @@ const OUTLINE_LIFT: f32 = 0.15;
 const NAME_LIFT: f32 = 2.5;
 /// Bright enough to bloom: it is a testing aid, not part of the Zone.
 const GLOW: LinearRgba = LinearRgba::rgb(4.0, 0.5, 2.6);
+/// An artifact's ring: green-cyan, apart from the anomalies' magenta, and its radius.
+const ARTIFACT_GLOW: LinearRgba = LinearRgba::rgb(0.4, 4.0, 2.0);
+const ARTIFACT_NAME: Color = Color::srgb(0.5, 1.0, 0.8);
+const RING_RADIUS: f32 = 0.9;
 
 /// The gizmo group the outlines are drawn with: at the near plane, so they
 /// show through hills and the weather (the fog pass marches no fog in front
@@ -37,7 +45,7 @@ const GLOW: LinearRgba = LinearRgba::rgb(4.0, 0.5, 2.6);
 #[derive(Default, Reflect, GizmoConfigGroup)]
 struct HighlightGizmos;
 
-/// A kind's name floating over the anomaly it names.
+/// A name floating over the anomaly or artifact it names.
 #[derive(Component)]
 pub(super) struct HighlightName(Entity);
 
@@ -61,12 +69,12 @@ impl Plugin for HighlightPlugin {
                 Update,
                 toggle_highlight.run_if(in_state(InGamePhase::Running)),
             )
-            .add_systems(OnEnter(Highlight::On), name_anomalies)
+            .add_systems(OnEnter(Highlight::On), (name_anomalies, name_artifacts))
             .add_systems(OnExit(Highlight::On), clear_names)
             .add_systems(OnExit(AppState::InGame), turn_off_highlight)
             .add_systems(
                 Update,
-                (draw_outlines, place_names)
+                (draw_outlines, draw_artifact_rings, place_names)
                     .run_if(in_state(AppState::InGame))
                     .run_if(in_state(Highlight::On)),
             );
@@ -119,24 +127,43 @@ fn turn_off_highlight(mut next: ResMut<NextState<Highlight>>) {
 /// Hangs a name over every anomaly.
 fn name_anomalies(mut commands: Commands, anomalies: Query<(Entity, &Anomaly)>) {
     for (entity, anomaly) in &anomalies {
-        commands.spawn((
-            HighlightName(entity),
-            Text::new(text::ANOMALY_NAMES[anomaly.kind as usize]),
-            TextFont {
-                font_size: FontSize::Px(15.0),
-                ..default()
-            },
-            TextColor(Color::srgb(1.0, 0.55, 0.9)),
-            TextShadow::default(),
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-            // Under the map and the menus.
-            GlobalZIndex(5),
-            Visibility::Hidden,
-        ));
+        let name = text::ANOMALY_NAMES[anomaly.kind as usize];
+        commands.spawn(floating_name(entity, name, Color::srgb(1.0, 0.55, 0.9)));
     }
+}
+
+/// Hangs a name over every artifact still lying in the Zone (not one taken).
+fn name_artifacts(
+    mut commands: Commands,
+    artifacts: Query<(Entity, &ZoneArtifact, &Collectible)>,
+    claimed: Res<Claimed>,
+) {
+    for (entity, artifact, &collectible) in &artifacts {
+        if !claimed.contains(collectible) {
+            let name = text::ARTIFACT_COPY[artifact.kind.index()].title;
+            commands.spawn(floating_name(entity, name, ARTIFACT_NAME));
+        }
+    }
+}
+
+fn floating_name(target: Entity, name: &'static str, color: Color) -> impl Bundle {
+    (
+        HighlightName(target),
+        Text::new(name),
+        TextFont {
+            font_size: FontSize::Px(15.0),
+            ..default()
+        },
+        TextColor(color),
+        TextShadow::default(),
+        Node {
+            position_type: PositionType::Absolute,
+            ..default()
+        },
+        // Under the map and the menus.
+        GlobalZIndex(5),
+        Visibility::Hidden,
+    )
 }
 
 fn clear_names(mut commands: Commands, names: Query<Entity, With<HighlightName>>) {
@@ -164,18 +191,47 @@ fn draw_outlines(
     }
 }
 
+/// Rings every artifact still lying on the ground, in its own colour.
+fn draw_artifact_rings(
+    mut gizmos: Gizmos<HighlightGizmos>,
+    terrain: Res<Terrain>,
+    claimed: Res<Claimed>,
+    artifacts: Query<(&GlobalTransform, &Collectible), With<ZoneArtifact>>,
+) {
+    for (pose, &collectible) in &artifacts {
+        if claimed.contains(collectible) {
+            continue;
+        }
+        let centre = pose.translation().xz();
+        let ring = (0..=OUTLINE_POINTS).map(|i| {
+            let at = centre
+                + Vec2::from_angle(i as f32 / OUTLINE_POINTS as f32 * 2.0 * PI) * RING_RADIUS;
+            at.extend(terrain.mesh_height_at(at) + OUTLINE_LIFT).xzy()
+        });
+        gizmos.linestrip(ring, ARTIFACT_GLOW);
+    }
+}
+
+/// What K marks: anomalies and artifacts.
+type Marked = Or<(With<Anomaly>, With<ZoneArtifact>)>;
+
 /// Keeps each name over its anomaly on screen, hidden while it is behind
 /// the camera.
 fn place_names(
     cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
-    anomalies: Query<&GlobalTransform, With<Anomaly>>,
+    marked: Query<(&GlobalTransform, Option<&Collectible>), Marked>,
+    claimed: Res<Claimed>,
     mut names: Query<(&HighlightName, &ComputedNode, &mut Node, &mut Visibility)>,
 ) {
     let Ok((camera, eye)) = cameras.single() else {
         return;
     };
     for (name, size, mut node, mut shown) in &mut names {
-        let on_screen = anomalies.get(name.0).ok().and_then(|at| {
+        // An artifact taken while K is on loses its name.
+        let on_screen = marked.get(name.0).ok().and_then(|(at, item)| {
+            if item.is_some_and(|&item| claimed.contains(item)) {
+                return None;
+            }
             camera
                 .world_to_viewport(eye, at.translation() + Vec3::Y * NAME_LIFT)
                 .ok()
@@ -197,6 +253,8 @@ mod tests {
 
     use super::*;
     use crate::zone::anomalies::{AnomalyKind, Discoveries, Found, segment_offset};
+    use crate::zone::artifacts::ArtifactKind;
+    use crate::zone::collect::Hoard;
 
     #[test]
     fn an_outline_traces_the_footprint_and_a_bolts_gap() {
@@ -230,9 +288,10 @@ mod tests {
         app.add_plugins((MinimalPlugins, StatesPlugin))
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Discoveries>()
+            .init_resource::<Claimed>()
             .init_state::<Highlight>()
             .add_systems(Update, toggle_highlight)
-            .add_systems(OnEnter(Highlight::On), name_anomalies)
+            .add_systems(OnEnter(Highlight::On), (name_anomalies, name_artifacts))
             .add_systems(OnExit(Highlight::On), clear_names);
         let world = app.world_mut();
         let found = world
@@ -242,6 +301,22 @@ mod tests {
         let bolt = world
             .spawn((Anomaly::new(AnomalyKind::Lightning, 2), Link(Vec2::X)))
             .id();
+        let artifact = |id, kind| {
+            (
+                ZoneArtifact {
+                    kind,
+                    body: Entity::PLACEHOLDER,
+                },
+                Collectible {
+                    hoard: Hoard::Artifact,
+                    id,
+                },
+            )
+        };
+        let lying = world.spawn(artifact(0, ArtifactKind::DeathLamp)).id();
+        let taken_row = artifact(1, ArtifactKind::Empty);
+        let taken = world.spawn(taken_row).id();
+        world.resource_mut::<Claimed>().claim(taken_row.1);
         let press_k = |app: &mut App| {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             keys.release(KeyCode::KeyK);
@@ -264,9 +339,27 @@ mod tests {
             named
         };
         press_k(&mut app);
-        let mut every = vec![found, heat, bolt];
+        let mut every = vec![found, heat, bolt, lying];
         every.sort();
-        assert_eq!(named(&mut app), every, "one name per anomaly");
+        assert_eq!(
+            named(&mut app),
+            every,
+            "one name per anomaly and per artifact still lying, none for the taken"
+        );
+        assert!(!named(&mut app).contains(&taken));
+        let world = app.world_mut();
+        let color_of = |world: &mut World, target| {
+            world
+                .query::<(&HighlightName, &TextColor)>()
+                .iter(world)
+                .find(|(name, _)| name.0 == target)
+                .map(|(_, color)| color.0)
+        };
+        assert_ne!(
+            color_of(world, lying),
+            color_of(world, heat),
+            "colours apart"
+        );
         let world = app.world_mut();
         let still_found: Vec<Entity> = world
             .query_filtered::<Entity, With<Found>>()
@@ -278,6 +371,6 @@ mod tests {
             "nothing saved"
         );
         press_k(&mut app);
-        assert!(named(&mut app).is_empty(), "K again clears them");
+        assert!(named(&mut app).is_empty(), "K again clears both kinds");
     }
 }

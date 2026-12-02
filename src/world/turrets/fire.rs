@@ -4,11 +4,13 @@
 
 use bevy::prelude::*;
 
-use crate::player::{Cause, Died};
+use crate::player::vehicle::{Driving, Seat};
+use crate::player::{Cause, Died, Locomotion, Mortal, Player, Stride};
 
+use super::super::rescue::Slung;
 use super::super::terrain::lattice_hash;
 use super::super::wildlife::Downed;
-use super::scan::Target;
+use super::scan::{PRONE, STALKER_RADIUS, STANDING, Target};
 use super::{Gun, Tracer, Turret};
 
 /// Seconds for the barrels to spin up to firing speed, and to stop again.
@@ -81,6 +83,38 @@ impl Gun {
     }
 }
 
+/// A living body, or a crewed vehicle, a gun's rounds would strike on their way.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Body {
+    entity: Entity,
+    feet: Vec3,
+    radius: f32,
+    height: f32,
+}
+
+impl Body {
+    /// Whether this body stands in the way of rounds from `muzzle` to `target`:
+    /// within its radius of the segment on the ground, at a height the
+    /// segment passes between its feet and its head. The target itself never
+    /// blocks, and a body behind it (past the segment's end) is clear.
+    pub(super) fn blocks(&self, muzzle: Vec3, target: &Target) -> bool {
+        if self.entity == target.entity {
+            return false;
+        }
+        let aim = target.feet + Vec3::Y * target.height * 0.5;
+        let (from, along) = (muzzle.xz(), (aim - muzzle).xz());
+        let length_squared = along.length_squared();
+        let reach = if length_squared > 1e-6 {
+            ((self.feet.xz() - from).dot(along) / length_squared).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let passing = muzzle.lerp(aim, reach);
+        passing.xz().distance(self.feet.xz()) < self.radius
+            && (self.feet.y..=self.feet.y + self.height).contains(&passing.y)
+    }
+}
+
 /// What a gun did this frame: started a burst, fired tracers, brought a target down.
 #[derive(Default, Debug)]
 pub(super) struct Volley {
@@ -91,8 +125,10 @@ pub(super) struct Volley {
 
 impl Turret {
     /// Spins the barrels and, locked on and aimed, fires in bursts; the target
-    /// falls once enough fire has reached it, and the gun lets it go.
-    fn shoot(&mut self, dt: f32) -> Volley {
+    /// falls once enough fire has reached it, and the gun lets it go. While
+    /// something stands in the line of fire (`blocked`) the barrels spin on but
+    /// the burst clock, the rounds and the hit wait.
+    fn shoot(&mut self, dt: f32, blocked: bool) -> Volley {
         let spin = if self.lock.is_some() {
             dt / SPIN_UP
         } else {
@@ -105,7 +141,7 @@ impl Turret {
         let Some(mut lock) = self.lock else {
             return volley;
         };
-        if self.spin < 1.0 || self.aim_error(lock.target.feet) > AIMED {
+        if blocked || self.spin < 1.0 || self.aim_error(lock.target.feet) > AIMED {
             return volley;
         }
         let cycle = BURST + PAUSE;
@@ -179,6 +215,70 @@ fn shot_dead(target: &Target) -> Option<Died> {
     })
 }
 
+/// The bodies that can stand in a gun's line of fire: the stalker (on foot,
+/// or aboard a vehicle, which is then the body), and Arthur.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct Bodies<'w, 's> {
+    stalkers: Stalkers<'w, 's>,
+    companions: Companions<'w, 's>,
+    vehicles: Query<'w, 's, (&'static Transform, &'static Seat), Without<Tracer>>,
+}
+
+// Not one the rescue helicopter has in hand: aboard, out of the line.
+type Stalkers<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Transform,
+        Option<&'static Driving>,
+        &'static Locomotion,
+    ),
+    (With<Player>, Without<Slung>, Without<Tracer>),
+>;
+type Companions<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Transform, &'static Stride),
+    (With<Mortal>, Without<Player>, Without<Tracer>),
+>;
+
+impl Bodies<'_, '_> {
+    fn all(&self) -> impl Iterator<Item = Body> + '_ {
+        let stalkers = self.stalkers.iter().map(|(entity, pose, driving, motion)| {
+            let crewed = driving.and_then(|driving| self.vehicles.get(driving.0).ok());
+            match crewed {
+                Some((hull, seat)) => {
+                    let half = seat.half_hull();
+                    Body {
+                        entity,
+                        feet: hull.translation,
+                        radius: half.x.max(half.z),
+                        height: half.y * 2.0,
+                    }
+                }
+                None => Body {
+                    entity,
+                    feet: pose.translation,
+                    radius: STALKER_RADIUS,
+                    height: if motion.gait.is_prone() {
+                        PRONE
+                    } else {
+                        STANDING
+                    },
+                },
+            }
+        });
+        let companions = self.companions.iter().map(|(entity, pose, stride)| Body {
+            entity,
+            feet: pose.translation,
+            radius: STALKER_RADIUS,
+            height: if stride.0.is_prone() { PRONE } else { STANDING },
+        });
+        stalkers.chain(companions)
+    }
+}
+
 /// Fires the locked guns: burst sounds, tracers from the pool and what they bring down.
 pub(super) fn fire_turrets(
     time: Res<Time>,
@@ -186,16 +286,22 @@ pub(super) fn fire_turrets(
     mut turrets: Query<&mut Turret>,
     mut tracers: Query<(&mut Tracer, &mut Transform, &mut Visibility)>,
     (mut deaths, mut sounds): (MessageWriter<Died>, MessageWriter<GunSound>),
+    bodies: Bodies,
+    mut in_the_way: Local<Vec<Body>>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
+    in_the_way.clear();
+    in_the_way.extend(bodies.all());
     let mut idle = tracers.iter_mut().filter(|(tracer, ..)| tracer.life <= 0.0);
     for mut turret in &mut turrets {
         let aim = turret.lock.map(|lock| lock.target);
-        let volley = turret.shoot(dt);
         let muzzle = turret.muzzle_at();
+        let blocked =
+            aim.is_some_and(|target| in_the_way.iter().any(|b| b.blocks(muzzle, &target)));
+        let volley = turret.shoot(dt, blocked);
         if volley.burst {
             sounds.write(GunSound {
                 at: muzzle,
@@ -275,7 +381,7 @@ mod tests {
         let (mut time, mut first, mut shots) = (0.0, f32::INFINITY, 0);
         while time < 10.0 {
             time += 0.02;
-            let volley = turret.shoot(0.02);
+            let volley = turret.shoot(0.02, false);
             if volley.burst {
                 first = first.min(time);
             }
@@ -299,7 +405,7 @@ mod tests {
         );
         assert!(hit < 3.5 && shots >= 5, "{hit} s, {shots} tracers");
         assert!(gun.lock.is_none(), "it lets the target go");
-        gun.shoot(1.0);
+        gun.shoot(1.0, false);
         assert!(gun.spin < 0.5 && !gun.flash);
     }
 
@@ -326,7 +432,7 @@ mod tests {
         let mut gun = locked_gun(Gun::Gatling, true);
         gun.yaw += 0.2;
         for _ in 0..200 {
-            let volley = gun.shoot(0.02);
+            let volley = gun.shoot(0.02, false);
             assert!(!volley.burst && volley.shots == 0 && volley.hit.is_none());
         }
     }
@@ -346,5 +452,75 @@ mod tests {
         );
         let (_, speed, _) = Gun::Gatling.tracers();
         assert!((tracer.velocity.length() - speed).abs() < 0.01);
+    }
+
+    fn body_at(x: f32, z: f32) -> Body {
+        Body {
+            entity: Entity::from_raw_u32(7).expect("a valid index"),
+            feet: Vec3::new(PERIMETER_X - x, 0.0, z),
+            radius: STALKER_RADIUS,
+            height: STANDING,
+        }
+    }
+
+    /// A creature target 150 m out, its middle 0.5 m up, the gun muzzle high on the wall.
+    fn creature_line() -> (Vec3, Target) {
+        let gun = locked_gun(Gun::Gatling, false);
+        (
+            gun.muzzle_at(),
+            gun.lock.map(|lock| lock.target).expect("locked"),
+        )
+    }
+
+    #[test]
+    fn a_body_on_the_line_of_fire_blocks_it_beside_or_behind_the_target_does_not() {
+        let (muzzle, target) = creature_line();
+        // The line is 9 m up at the wall and 0.5 m over the creature: about 1.5 m high at 145 m.
+        assert!(body_at(145.0, 0.0).blocks(muzzle, &target), "on the line");
+        assert!(
+            body_at(145.0, 0.3).blocks(muzzle, &target),
+            "within its radius"
+        );
+        assert!(!body_at(145.0, 1.0).blocks(muzzle, &target), "beside it");
+        assert!(
+            !body_at(155.0, 0.0).blocks(muzzle, &target),
+            "behind the target"
+        );
+        assert!(
+            !body_at(20.0, 0.0).blocks(muzzle, &target),
+            "the line passes over their head"
+        );
+        let mut itself = body_at(145.0, 0.0);
+        itself.entity = target.entity;
+        assert!(
+            !itself.blocks(muzzle, &target),
+            "the target is never in its own way"
+        );
+    }
+
+    #[test]
+    fn a_gun_holds_fire_while_blocked_and_fires_again_once_clear() {
+        let mut gun = locked_gun(Gun::Gatling, false);
+        for _ in 0..200 {
+            let volley = gun.shoot(0.02, true);
+            assert!(!volley.burst && volley.shots == 0 && volley.hit.is_none());
+            assert!(!gun.flash);
+        }
+        assert_eq!(gun.spin, 1.0, "the barrels keep spinning");
+        assert!(gun.lock.is_some(), "and the lock holds");
+        let (hit, first, _) = fire_until_hit(&mut gun);
+        assert!(
+            first < 0.1 && hit < 2.0,
+            "fires at once when clear: {first}, {hit}"
+        );
+    }
+
+    #[test]
+    fn a_blocked_stalker_target_is_not_his_own_blocker() {
+        let gun = locked_gun(Gun::Gatling, true);
+        let target = gun.lock.map(|lock| lock.target).expect("locked");
+        let mut stalker = body_at(150.0, 0.0);
+        stalker.entity = target.entity;
+        assert!(!stalker.blocks(gun.muzzle_at(), &target));
     }
 }
