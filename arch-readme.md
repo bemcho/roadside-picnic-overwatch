@@ -21,8 +21,10 @@ state machine, shared asset preloading, and seven project plugins:
   one footprint rule and the `AnomalyField` lookup in `field.rs`, what each
   anomaly is doing for the senses (`Stir`), the load-time ground influence
   mask consumed by terrain, vegetation and reed mesh generation (`influence.rs`),
-  and where it hushes birds and
-  insects or warns a Mutt in `senses.rs`, code-built tells, `AnomalyDischarged`), thrown nuts (G), the marked road's 27 poles, the Garage's
+  and where it hushes birds and insects or warns a Mutt in `senses.rs`,
+  code-built tells including the weather-driven leaves and steam in
+  `tells/weathered.rs`, `AnomalyDischarged`), thrown nuts (G), the marked road's
+  27 poles, the Garage's
   spots, Chapter 4's hazards (`chapter_four.rs`, `crater_seal.rs`) and the
   artifacts the anomalies breed (`artifacts.rs`, a baked table), taken on
   foot through the reusable `Collectible` mechanism (`collect.rs`).
