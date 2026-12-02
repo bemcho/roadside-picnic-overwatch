@@ -70,9 +70,11 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **T** (hold) — time-lapse the day/night cycle (40× speed)
 - **Esc** — pause / resume; during a Chapter 1 or 4 cut scene, **Esc** or
   **Enter** skips it
-- **M** — open / close the Harmont map
+- **M** — open / close the Harmont map, found anomalies pencilled on it
+  roughly (a few metres off, size rounded)
 - **N** — mute / unmute game audio
 - **V** — lift / restore the fog of war (for testing)
+- **K** — highlight every anomaly (for testing)
 - **F5** — pause and open the save list (six slots; a used one asks before
   overwriting). The autosave also writes every minute, after danger (an
   anomaly passed close, the Perimeter crossed, a chapter finished) and on quitting
@@ -128,7 +130,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, Mutts' whine, keep-out and bolt, anomaly carcasses and flies) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,movement,mutants,wary,victims,swarm,machines,downed}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
-| Anomalies (footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,tells,nuts,markers,garage,bake,scatter}.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
+| Anomalies (footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,tells,highlight,nuts,markers,garage,bake,scatter}.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
 | Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/{hulls,wreckage,wreck}.rs` |
 | Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`) | `zone/{artifacts,collect,artifact_bake}.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |

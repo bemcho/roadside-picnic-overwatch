@@ -18,7 +18,7 @@ use crate::player::{
     Cause, Died, Driving, Galosh, Locomotion, Maimed, Mortal, Player, Respawn, Stride, Who,
 };
 use crate::save::LoadSave;
-use crate::world::{Collider, Describe, Pillar, Place, Terrain, map};
+use crate::world::{Collider, Pillar, Terrain, map};
 
 /// The kinds of anomaly the Zone holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -565,15 +565,14 @@ pub(super) fn restore_discoveries(
         if saved && found.is_none() {
             commands.entity(entity).insert(Found);
         } else if settled && !saved && !anomaly.kind.obvious() {
-            commands
-                .entity(entity)
-                .remove::<(Found, Describe, KeepOut)>();
+            commands.entity(entity).remove::<(Found, KeepOut)>();
         }
     }
 }
 
-/// A newly found anomaly gets its hover text and, if it kills where it
-/// stands, a keep-out for routes; the save learns of it.
+/// A newly found anomaly gets, if it kills where it stands, a keep-out for
+/// routes; the save learns of it. No hover text: what the stalker knows is
+/// on his map.
 pub(super) fn record_found(
     mut commands: Commands,
     mut discoveries: ResMut<Discoveries>,
@@ -582,11 +581,6 @@ pub(super) fn record_found(
     for (entity, anomaly) in &found {
         let kind = anomaly.kind;
         let mut marked = commands.entity(entity);
-        marked.insert(Describe {
-            place: Place::Anomaly(kind),
-            radius: anomaly.radius,
-            height: kind.reach().min(4.0),
-        });
         if kind.kept_out() {
             let ring = if anomaly.radius == RAMP_GRINDER_RADIUS {
                 RAMP_GRINDER_KEEP_OUT
@@ -1605,11 +1599,6 @@ mod tests {
             .spawn((
                 Anomaly::new(AnomalyKind::MosquitoBald, 7),
                 Found,
-                Describe {
-                    place: Place::Anomaly(AnomalyKind::MosquitoBald),
-                    radius: 1.0,
-                    height: 1.0,
-                },
                 KeepOut(Collider(AnomalyKind::MosquitoBald.keep_out())),
             ))
             .id();
@@ -1627,7 +1616,6 @@ mod tests {
         world.flush();
         let hidden = world.entity(hidden);
         assert!(!hidden.contains::<Found>());
-        assert!(!hidden.contains::<Describe>());
         assert!(!hidden.contains::<KeepOut>());
         assert!(world.entity(plain).contains::<Found>());
     }

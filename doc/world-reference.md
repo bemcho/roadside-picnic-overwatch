@@ -22,6 +22,8 @@ The hangar's pendant lamps and cords (`RoofFixture`) hide with the roof.
 Hover descriptions (`ui/tooltip.rs`) pick, in order, a `Describe`d entity
 (creatures, the car, exhibits), a site/building outline, then the named ground
 (`world/places.rs`: water from the hydrology profiles, quarry, bald hill, yard).
+Anomalies have none, found or not: the stalker reads them from their tells
+and his map.
 The stalker surveys an `Explored` grid within 150 m as they travel.
 Harmont, the stalker's home side of the Perimeter (from the wall's 32 m
 column east), is surveyed from the start and in every loaded save, so only
@@ -38,6 +40,26 @@ and cost one cell read).
 V lifts the shroud for testing. M opens the Harmont map (`ui/map.rs`):
 `doc/Roadside_map.jpg` (as `textures/ui/roadside_map.png`) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
+Every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
+wobbly graphite loop (one 64 px image drawn once, `pencil_loop`, turned per anomaly)
+missing the true centre by a fixed per-anomaly 3-8 m (`pencil_mark`, `lattice_hash`
+of its index, so the same across loads), sized to its reach rounded loosely to 5 m
+(×0.8-1.3, never the exact footprint; 16 px at least), with the kind's name
+(`text::ANOMALY_NAMES`). The marks lie under the fog, so ones on unsurveyed
+ground stay hidden (the obvious kinds are found from the start); they are
+redrawn as the map opens or a find changes, and a load that unfinds one rubs it
+out. Nothing new is saved: they follow `Found`/`Discoveries`. Tests
+`a_pencil_mark_is_a_guide_not_a_guarantee`,
+`found_anomalies_are_pencilled_and_rubbed_out_when_unfound`.
+K (`zone/highlight.rs`, state `Highlight`, like V's `Shroud`) highlights every
+anomaly, found or not, for testing: its true footprint (a linked bolt's whole
+gap included, `footprint_outline`) as a glowing gizmo line 0.15 m over the
+ground and its kind's name over it (UI text projected each frame). The lines
+sit at the near plane (`depth_bias` -1), so the fog pass marches nothing in
+front of them and they show through hills and weather; only the shroud hides
+them while the camera itself hangs over unsurveyed ground. It finds and saves
+nothing (test `k_highlights_every_anomaly_and_k_again_clears_them`) and goes
+off on leaving the game.
 Point-and-click orders (`player/orders.rs`) use grid A* over collider pillars,
 deep water and ground too steep (`player/path.rs`); the vehicle follows them with an autopilot
 in `drive_vehicle`. Each mover is routed by its own `Mobility`: the stalker (water
@@ -1600,20 +1622,43 @@ the stalker stands still.
   `footprint_edge` gives the signed distance to the edge (negative inside; above
   the reach never inside). `effect`, `trigger_anomalies` and `wake_sleepers`
   judge by it, and `AnomalyField` (`edge_distance`, `within`, `near`) asks it of
-  every anomaly, found or not, read live (a linear scan). Tells are code-built (no imported models): a glossy
-  flat star for a bald, candles and tar by a grinder, a dark, lumpy, wet
-  dome that heaves (0.09 m high, ±40% every 4.5 s) and swells three bubbles
-  that burst (3.7 s) for the jelly (`heave_jelly`), with blue flames over it
-  at night (outside 05:30–20:30), 18 drifting tufts on
-  the `Wind`, threads that show for 1.5 s within 6 m, a dust devil over
-  planks, a tyre whose shadow falls toward the sun, lilac sparks and a bolt,
-  an ash disc, and a transmissive sphere for the shimmer (the
+  every anomaly, found or not, read live (a linear scan). Tells are code-built (no imported models, `tells.rs`) and are the
+  phenomenon itself: nothing is drawn on the ground (the bald's glossy star,
+  the grinder's tar candles and the heat patch's ash disc are gone, user
+  ruling 2026-12-01), and finding one marks nothing in the world (no
+  stakes, no hover text): the stalker has his nuts, which lie where they
+  fall (up to `MAX_NUTS` 60, the oldest picked up, gone with the Zone on
+  leaving the game; not saved), and his map's pencil marks. Each kind's
+  signature:
+
+  | Kind | Look | Sound | Behaviour |
+  |---|---|---|---|
+  | Bald | none of its own yet (pressed grass queued in `todo-new.md`) | thrum and hiss | yanks a nut down and slams it flat as a coin, a ring of pressed grass running to its edge; crushes anything under its 25 m reach |
+  | Grinder | a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
+  | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
+  | Burning fluff | 18 white tufts drifting on the `Wind` | silent | burns the unsuited |
+  | Silver cobweb | threads that show after 1.5 s within 6 m in the dim | a dry crackle when torn | the heart stops later |
+  | Merry ghost | a dust devil over a heap of planks while it plays, calm after | a rising whistle, a gust as it whirls (the birds flush) | flings a nut up; shoves or kills while it plays |
+  | Shadow | a tyre whose shadow falls toward the sun | silent | harmless |
+  | Green lightning | lilac sparks for 1.5 s, then a bolt; a linked pair arcs across its gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
+  | Heat patch | 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own radius | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
+  | Crawling shimmer | a refracting lump of air drifting ±45 m | ticks like a clock | takes whatever moves |
+
+  The heat and grinder air (`Haze`, `waver_haze`) is a lumpy mesh with a
+  wandering outline (`air_lump`, `twisted_column`, laid out from the
+  anomaly's own `radius`) in one shared material: `specular_transmission` 1,
+  `ior` 1.12, `thickness` 0.8, roughness 0 (Bevy then takes its single-fetch
+  path, no blur taps) and reflectance 0 (no glint, only the bend). On a
+  Modest `GpuTier` it is a faint alpha veil instead (alpha 0.06), so no
+  screen copy is made for it. Tests
+  `bald_heat_and_grinder_mark_nothing_on_the_ground`,
+  `on_a_modest_gpu_the_air_is_a_faint_alpha_haze`,
+  `the_other_tells_are_unchanged`. The shimmer is a transmissive sphere (the
   `PlayerCamera` carries `ScreenSpaceTransmission`; without it Bevy 0.20
   draws a transmissive material opaque black). The shimmer drifts
   ±45 m over 150 s along a line parallel to the marked road, 38 m off it
   (`Drift`; test `the_shimmer_keeps_off_the_marked_road_until_it_is_sent`),
-  until Chapter 1 sends it across once (`Drift::crossing`). Kinds that are
-  not obvious get red-and-white stakes once found; found ones that kill
+  until Chapter 1 sends it across once (`Drift::crossing`). Found ones that kill
   where they stand get a `KeepOut` (pillars, not a `Collider`, so bodies
   are not pushed) that routes on foot and in the galosh avoid (`orders::Routing`; the
   car's and the carrier's keep their routes, their crews being safe, and on Chapter 4's
@@ -1875,8 +1920,7 @@ the stalker stands still.
   (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and
   the nut's crunch (heard to 160 m). A bald presses the nut flat as a coin and
   sends a ring of pressed grass out to its 4.5 m edge in 0.7 s
-  (`BaldSlam`, `spread_slams`), showing how far it reaches; the found bald's
-  stakes follow. The ring lies under the `ZoneRoot`, beside the nuts, never as
+  (`BaldSlam`, `spread_slams`), showing how far it reaches. The ring lies under the `ZoneRoot`, beside the nuts, never as
   a root of its own: a second root left every `roots.single()` without one,
   and a nut thrown while a ring spread was lost. Tests
   `a_slam_runs_out_to_the_balds_edge_and_fades`,
@@ -2297,7 +2341,7 @@ the stalker stands still.
     (`segment_offset`); a prone body is still spared. The pair at 2240 m flanks the pass 11
     m apart: the gap between is the trap. **Spanning grinders** (`Anomaly.radius`,
     `RAMP_GRINDER_RADIUS` 4.8 m): an anomaly's reach is its own radius (still its kind's by
-    default) in the kill rule (`effect(kind, radius, ..)`), the nuts, the stakes, the
+    default) in the kill rule (`effect(kind, radius, ..)`), the nuts, the
     keep-out and the autosave watch, so the ramp grinder spans the crater road's 9 m bed (a
     vehicle it ignores). **Sent shimmers** (`Sends`): the one on the embankment rests still
     (`Drift::resting`) until Red comes within 4 m of its trigger, then drifts once across
@@ -2916,8 +2960,8 @@ the stalker stands still.
     clock, survey, found anomalies and chapters back (a save made before the
     carrier was taken parks it in its bay) and writes `SaveRestored`: the
     rescue helicopter lets go of what it holds and flies home, and a chapter
-    not done berths its galosh. Anomalies found since are unfound and their
-    stakes pulled. The walk (`Walk`) is put back too, done or waiting at the door,
+    not done berths its galosh. Anomalies found since are unfound (and rubbed
+    off the map). The walk (`Walk`) is put back too, done or waiting at the door,
     `Expedition` goes `Off` and Arthur is respawned at the door
     (`end_on_restore`, `keep_arthur`). A save made while Chapter 4's walk is under
     way is taken from its start: Red at the Borscht's door, the walk not done, the
