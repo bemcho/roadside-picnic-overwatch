@@ -1422,19 +1422,42 @@ the stalker stands still.
   within `ROAM` 182 m of the stalker, and every member of an active Mutt
   pack, is judged as a living body by `effect`
   (`Senses::takes`): moving if its pace is above 0.05; a cobweb's touch and a
-  heat patch's scorch leave it be. One taken lies as a carcass
-  (`Downed::carcass`): a bald presses it to `FLAT` 0.22 of its height and 1.3
-  times as long instead of tipping it, and it lies `CARCASS` 240 s before
-  sinking, returning 37 s later as any downed creature does. A flattened Mutt
-  does not take the generic side-fall lift; its own skin is grounded below.
-  A `Swarm` of 12
-  flies (`swarm.rs`, shared speck mesh, circling within 0.6 m, 0.2 to 0.8 m
-  up) hangs over it for as long, shown only while the daylight is above
-  `FLY_DAYLIGHT` 0.25. `WildlifeTaken { index, kind, species, at }` tells the
-  Zone (`feed_on_wildlife`): a grinder lies spent `GRINDER_REST`, a woken
-  sleeper sleeps again, and it writes `AnomalyDischarged` (which startles the
-  Mutts near it). The anomaly is not marked found; the carcass is its tell.
-  Carcasses are not saved (the remains log can take `WildlifeTaken`).
+  heat patch's scorch leave it be. One taken lies there for good
+  (`Downed::remains`), posed as its anomaly leaves it (`zone::remains::Pose::of`,
+  the hull rules' per-kind outcome): a bald presses it to `FLAT` 0.22 of its
+  height and 1.3 times as long instead of tipping it, a jelly holds it rolled
+  and `HALF_SUNK` 0.45 of its height deep, a grinder rolls it and wrings it
+  `WRING` 0.9 rad about its length, thinner, a bolt or heat fells it
+  (`Scorched`, no tint yet), any other kind fells it on its side. A flattened
+  Mutt does not take the generic side-fall lift; its own skin is grounded
+  below. A `Swarm` of 12 flies (`swarm.rs`, `Swarm::FOREVER`, shared speck
+  mesh, circling within 0.6 m, 0.2 to 0.8 m up) hangs over it for as long as
+  it lies, shown only while the daylight is above `FLY_DAYLIGHT` 0.25.
+  `WildlifeTaken { index, kind, species, at }` tells the Zone
+  (`feed_on_wildlife`): a grinder lies spent `GRINDER_REST`, a woken sleeper
+  sleeps again, and it writes `AnomalyDischarged` (which startles the Mutts
+  near it). The anomaly is not marked found; the carcass is its tell, and K's
+  outlines are unchanged. *The bodies kept* (`bodies.rs`, design ruling
+  2026-12-02): every take lays a `CreatureBody` in the remains log
+  (`RemainsLog::lay`, see **Saves**), naming the mutant by its `MutantSlot`
+  (its place in `spawn_routes`) and marking it `fallen` for good. At most
+  `CARCASSES_PER_ANOMALY` 3 carcasses lie in one anomaly and `CARCASS_CAP` 48
+  in the Zone; past either the oldest sinks out (`Downed::sink_out`, 2.5 s)
+  with its flies and the mutant stays fallen. `keep_mutants`, `keep_wrecks`
+  and `keep_flies` (chained after the takes) keep the creatures in step with
+  the log whenever it changes or the wildlife spawns afresh: a kept body lies
+  at its record (`Downed::laid`, no fall replayed; `Lies(id)` binds it), one
+  let go sinks out, a fallen mutant with no body kept is hidden for good
+  (`Downed::gone`), and a load from before its fall raises it on its route
+  (`downed::rise`). So after a load or a retry each mutant is either alive or
+  lying, never both. *Refill*: the mutants are a fixed set spawned once per
+  entry to the Zone (a few dozen patrols from `spawn_routes`: five set
+  pieces, one per third landmark in the Zone and a 4 by 9 grid, where a
+  route fits); nothing respawns one,
+  so a fallen mutant is a lasting loss and the Zone empties slowly as the
+  anomalies take them. The machines' waves (below) refill at 5 per 12
+  in-game hours, never more than `MOST` 15 marching, and their wrecks do not
+  count toward it.
   The bovine, chimera and fleshdeer use the shared wildlife rig, with
   species-specific foot and head weights. Their GLBs in
   `assets/models/mutants/medium/` use the wildlife pipeline above
@@ -1517,7 +1540,19 @@ the stalker stands still.
   shoot them on the way; one that reaches the wall (`WALL_STOP`, 4 m short of
   `PERIMETER_X`, about 15 minutes' walk) powers down there. Either way it
   falls as a `Downed` creature does, sinks and is despawned instead of
-  returning. One the guns shoot (`Downed::shot`) blows up as it falls
+  returning. An anomaly on the way judges each marching machine as a hull
+  (`Senses::wrecks_machine`, `zone::hulls::machine_effect`: a closed, heavy
+  ground hull like the carrier, its engine its crew, its feet on the ground
+  at every step): a bald, a jelly, an active grinder, a whirling ghost, a
+  bolt as it strikes and heat take it; a cobweb, fluff, a shadow and the
+  shimmer let it walk on. One taken (`take_machines`) stays there for good as
+  scrap, posed by the same `Pose` as a carcass, and smoulders
+  (`explosions::Smoulder`): every 7 to 19 s, fixed by its remains id, three
+  sparks hop and a puff of smoke rises from the blast kit. Its record is
+  laid in the remains log; `SCRAP_PER_ANOMALY` 2 lie in one anomaly and
+  `SCRAP_CAP` 24 in the Zone, the oldest sinking out and despawning past
+  either. A load puts back the kept wrecks (`machines::spawn_wreck`), even
+  before the next wave. One the guns shoot (`Downed::shot`) blows up as it falls
   (`src/world/explosions.rs`, a `Blast` message): a flash light (fading in
   0.7 s), 16 fireballs that swell and cool from white to deep orange, 28
   sparks that arc and streak, 9 tumbling metal shards that bounce and settle,
@@ -3271,10 +3306,23 @@ the stalker stands still.
   given in creation order (`RemainsLog::next_id`); kind is what lies there
   (`silhouette`, `candle`, `boot`, `body`, `scorch`, `ash`, `gear`, `wreck`),
   anomaly its placement index, of whose they were (`red`, `arthur`, `car`,
-  `galosh`, `carrier`, `patrol`), and shape the finite numbers of the pose or
-  deformation that rebuilds them, read by kind. At most `REMAINS_CAP` = 24
-  groups are kept, the youngest ids (`RemainsLog::insert`, whatever the order
-  they come in, so an evicted group never comes back). A save without them
+  `galosh`, `carrier`, `patrol`, or a creature's species word: `mutt`,
+  `chimera`, `mechastag`...), and shape the finite numbers of the pose or
+  deformation that rebuilds them, read by kind. Two kinds are the anomalies'
+  creature victims (`CreatureBody`): `carcass`, a mutant, shaped `side pose
+  slot`, and `scrap`, a machine, shaped `side pose` (side ±1, pose the index
+  of `Pose::ALL`: felled, flattened, half sunk, scorched, wrung; slot the
+  mutant's `MutantSlot`). At most `REMAINS_CAP` = 24 victim groups are kept,
+  the youngest ids (`RemainsLog::insert`, whatever the order they come in, so
+  an evicted group never comes back); the bodies are capped apart, per
+  anomaly (3 carcasses, 2 wrecks) and in the Zone (48 carcasses, 24 wrecks),
+  so they never push out a person's remains. After the remains an optional
+  `fallen <slot>...` line lists every mutant taken for good, lying or long
+  sunk out; a word that is not a slot is dropped alone. A death on Chapter
+  4's walk retries the newest save with the fatal try's remains merged in
+  (`RemainsLog::merged`): the save's groups, then each one only the live log
+  holds (compared without its id) renumbered past the save's ids, and both
+  logs' fallen; merging the same logs again adds nothing. A save without them
   (every one from before) reads with none and writes back byte for byte. The
   lines are read wherever they stand; a damaged one (unknown word, a missing or
   non-finite number, a negative index) or a second one under a kept id is

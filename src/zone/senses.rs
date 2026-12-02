@@ -13,6 +13,7 @@ use super::anomalies::{
     STRIKE_PERIOD, Sleep, Victim, effect, phase, wake,
 };
 use super::field::{AnomalyField, FieldHit};
+use super::hulls::{HullEffect, machine_effect};
 use super::tells::Drift;
 pub(crate) use super::tells::{Bubble, Torn};
 use crate::world::CreatureKind;
@@ -225,14 +226,9 @@ impl Senses<'_, '_> {
     /// or still, as `effect` judges a body: a cobweb's touch and a heat
     /// patch's scorch leave an animal be.
     pub(crate) fn takes(&self, point: Vec3, moving: bool) -> Option<FieldHit> {
-        let now = self.time.elapsed_secs();
         self.field.near(point, 0.0).find(|hit| {
-            let Ok((anomaly, cycle, sleep, _)) = self.states.get(hit.entity) else {
+            let Some((anomaly, phase)) = self.phase(hit) else {
                 return false;
-            };
-            let phase = Phase {
-                dormant: sleep.is_some_and(|sleep| *sleep != Sleep::Awake),
-                ..phase(cycle, now)
             };
             // Inside, as `near` found it: its height above the ground is moot.
             let victim = Victim {
@@ -244,6 +240,26 @@ impl Senses<'_, '_> {
             };
             effect(anomaly.kind, anomaly.footprint(), phase, victim) == Effect::Kill
         })
+    }
+
+    /// The anomaly that wrecks one of the Zone's machines standing at
+    /// `point`, judged as a hull (`hulls::machine_effect`).
+    pub(crate) fn wrecks_machine(&self, point: Vec3) -> Option<FieldHit> {
+        self.field.near(point, 0.0).find(|hit| {
+            self.phase(hit).is_some_and(|(anomaly, phase)| {
+                machine_effect(anomaly.kind, phase, hit.edge <= 0.0) != HullEffect::None
+            })
+        })
+    }
+
+    /// The anomaly `hit` found, and its phase now.
+    fn phase(&self, hit: &FieldHit) -> Option<(&Anomaly, Phase)> {
+        let (anomaly, cycle, sleep, _) = self.states.get(hit.entity).ok()?;
+        let phase = Phase {
+            dormant: sleep.is_some_and(|sleep| *sleep != Sleep::Awake),
+            ..phase(cycle, self.time.elapsed_secs())
+        };
+        Some((anomaly, phase))
     }
 
     /// Every anomaly whose edge is within `distance` of `point` across the
@@ -270,10 +286,6 @@ pub(crate) struct WildlifeTaken {
     /// The anomaly's row in `placements` (`Anomaly::index`).
     pub index: u16,
     pub kind: AnomalyKind,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the remains log names the species (plan 03)")
-    )]
     pub species: CreatureKind,
     pub at: Vec3,
 }

@@ -1,18 +1,25 @@
-//! Mutants the anomalies take, as they would take a stalker: a bald presses
-//! one flat, any other kills it where it stands. It lies as a carcass
-//! (`Downed::carcass`) under a swarm of flies, and the Zone hears of it
-//! (`WildlifeTaken`, which `zone::senses::feed_on_wildlife` feeds the
-//! anomaly on). The novel's bait, from the other side.
+//! Mutants and machines the anomalies take. A mutant is judged as the
+//! stalker would be (`Senses::takes`), a machine as a hull
+//! (`Senses::wrecks_machine`). Either lies there for good, posed as its
+//! anomaly leaves it (`zone::remains::Pose`): a mutant as a carcass under
+//! flies that stay by day, a machine as smouldering scrap. Each is laid in
+//! the remains log (`bodies.rs` keeps them in step with it across caps,
+//! saves and retries), and the Zone hears of it (`WildlifeTaken`, which
+//! `zone::senses::feed_on_wildlife` feeds the anomaly on). The novel's bait,
+//! from the other side.
 
 use bevy::prelude::*;
 
-use super::Swarm;
-use super::downed::{CARCASS, Downed};
+use super::bodies::{Lies, flies};
+use super::downed::Downed;
+use super::machines::Machine;
 use super::movement::Wildlife;
-use super::mutants::{Mutant, PackMember, PackPatrol, ROAM};
+use super::mutants::{Mutant, MutantSlot, PackMember, PackPatrol, ROAM};
 use crate::player::Player;
-use crate::states::AppState;
-use crate::zone::AnomalyKind;
+use crate::world::explosions::Smoulder;
+use crate::zone::RemainsLog;
+use crate::zone::field::FieldHit;
+use crate::zone::remains::CreatureBody;
 use crate::zone::senses::{Senses, WildlifeTaken};
 
 /// Mutants still on their feet.
@@ -24,23 +31,25 @@ type Standing<'w, 's> = Query<
         &'static Wildlife,
         &'static Transform,
         Option<&'static PackMember>,
+        Option<&'static MutantSlot>,
     ),
     (With<Mutant>, Without<Downed>, Without<Player>),
 >;
 
-/// Lays down every active mutant that an anomaly takes.
+/// Lays down for good every active mutant that an anomaly takes.
 pub(in crate::world) fn take_mutants(
     mut commands: Commands,
     senses: Senses,
     player: Query<&Transform, With<Player>>,
     mutants: Standing,
     packs: Query<&PackPatrol>,
+    mut remains: ResMut<RemainsLog>,
     mut taken: MessageWriter<WildlifeTaken>,
 ) {
     let Ok(player) = player.single() else {
         return;
     };
-    for (entity, motion, pose, member) in &mutants {
+    for (entity, motion, pose, member, slot) in &mutants {
         let at = pose.translation;
         let active = member.map_or_else(
             || at.xz().distance_squared(player.translation.xz()) <= ROAM * ROAM,
@@ -52,23 +61,71 @@ pub(in crate::world) fn take_mutants(
         let Some(hit) = senses.takes(at, motion.pace > 0.05) else {
             continue;
         };
-        let crushed = hit.kind == AnomalyKind::MosquitoBald;
-        let side = if hit.offset.x < 0.0 { -1.0 } else { 1.0 };
+        let (meal, body) = taken_body(&hit, motion, pose);
+        let body = CreatureBody {
+            slot: slot.map(|slot| slot.0),
+            ..body
+        };
+        let id = remains.lay(body);
         commands
             .entity(entity)
-            .try_insert(Downed::carcass(side, crushed));
-        commands.spawn((
-            Swarm::lasting(CARCASS),
-            Transform::from_translation(at),
-            DespawnOnExit(AppState::InGame),
-        ));
-        taken.write(WildlifeTaken {
-            index: hit.index,
-            kind: hit.kind,
-            species: motion.kind,
-            at,
-        });
+            .try_insert((Downed::remains(body.side, body.pose), Lies(id)));
+        commands.spawn(flies(id, at));
+        taken.write(meal);
     }
+}
+
+/// Marching machines: not one already down.
+type Marching<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Wildlife, &'static Transform),
+    (With<Machine>, Without<Downed>),
+>;
+
+/// Wrecks for good every marching machine an anomaly takes, as it would a
+/// hull: it lies where it was taken, smouldering.
+pub(in crate::world) fn take_machines(
+    mut commands: Commands,
+    senses: Senses,
+    machines: Marching,
+    mut remains: ResMut<RemainsLog>,
+    mut taken: MessageWriter<WildlifeTaken>,
+) {
+    for (entity, motion, pose) in &machines {
+        let Some(hit) = senses.wrecks_machine(pose.translation) else {
+            continue;
+        };
+        let (meal, body) = taken_body(&hit, motion, pose);
+        let id = remains.lay(body);
+        commands.entity(entity).try_insert((
+            Downed::remains(body.side, body.pose),
+            Lies(id),
+            Smoulder::new(id),
+        ));
+        taken.write(meal);
+    }
+}
+
+/// What the Zone hears of a creature `hit` took, and the body it leaves:
+/// fallen away from the anomaly's middle, facing as it stood.
+fn taken_body(
+    hit: &FieldHit,
+    motion: &Wildlife,
+    pose: &Transform,
+) -> (WildlifeTaken, CreatureBody) {
+    let meal = WildlifeTaken {
+        index: hit.index,
+        kind: hit.kind,
+        species: motion.kind,
+        at: pose.translation,
+    };
+    let body = CreatureBody {
+        side: if hit.offset.x < 0.0 { -1.0 } else { 1.0 },
+        yaw: pose.rotation.to_euler(EulerRot::YXZ).0,
+        ..CreatureBody::taken(&meal)
+    };
+    (meal, body)
 }
 
 #[cfg(test)]
@@ -99,6 +156,7 @@ mod tests {
         let pose = motion.initial_pose(&terrain);
         let mut app = App::new();
         app.insert_resource(Time::<()>::default())
+            .init_resource::<RemainsLog>()
             .add_message::<WildlifeTaken>()
             .add_systems(Update, take_mutants);
         app.world_mut().spawn((
@@ -148,6 +206,79 @@ mod tests {
             .collect();
         assert_eq!(swarms.len(), 1);
         assert!(swarms[0].xz().distance(at.xz()) < 0.01);
+        // It lies for good as the log's carcass, flattened, its flies with it.
+        let log = app.world().resource::<RemainsLog>();
+        let [(id, body)] = log.bodies().collect::<Vec<_>>()[..] else {
+            panic!("one body in the log")
+        };
+        assert_eq!((body.species, body.anomaly), (Kind::Chimera, 7));
+        assert_eq!(body.pose, crate::zone::remains::Pose::Flattened);
+        assert_eq!(app.world().get::<Lies>(chimera), Some(&Lies(id)));
+        let world = app.world_mut();
+        let lies: Vec<_> = world
+            .query_filtered::<&Lies, With<Swarm>>()
+            .iter(world)
+            .copied()
+            .collect();
+        assert_eq!(lies, [Lies(id)]);
+    }
+
+    /// A marching disc walker standing in `anomaly`; one frame runs.
+    fn walker_in(anomaly: AnomalyKind) -> (App, Entity) {
+        let terrain = Terrain::new();
+        let at = Vec2::new(-400.0, 300.0);
+        let spot = Route {
+            center: at,
+            radius: Vec2::ZERO,
+            phase: 0.0,
+            speed: 0.0,
+        };
+        let motion = Wildlife::new(Kind::Discdrone, spot, None);
+        let pose = motion.initial_pose(&terrain);
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .init_resource::<RemainsLog>()
+            .add_message::<WildlifeTaken>()
+            .add_systems(Update, take_machines);
+        app.world_mut().spawn((
+            Anomaly::new(anomaly, 9),
+            Cycle::default(),
+            GlobalTransform::from_translation(pose.translation),
+        ));
+        let walker = app
+            .world_mut()
+            .spawn((motion, pose, Machine::marching(Vec2::X, 1.2)))
+            .id();
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_millis(25));
+        app.update();
+        (app, walker)
+    }
+
+    #[test]
+    // A machine is judged as a hull: a jelly sinks it for good, as scrap
+    // that smoulders, and the Zone hears of it; a cobweb lets it walk on.
+    fn an_anomaly_wrecks_a_machine_for_good_as_it_would_a_hull() {
+        let (mut app, walker) = walker_in(AnomalyKind::WitchsJelly);
+        assert!(app.world().get::<Downed>(walker).is_some());
+        assert!(app.world().get::<Smoulder>(walker).is_some());
+        let log = app.world().resource::<RemainsLog>();
+        let [(id, body)] = log.bodies().collect::<Vec<_>>()[..] else {
+            panic!("one wreck in the log")
+        };
+        assert_eq!((body.species, body.slot), (Kind::Discdrone, None));
+        assert_eq!(body.pose, crate::zone::remains::Pose::HalfSunk);
+        assert_eq!(app.world().get::<Lies>(walker), Some(&Lies(id)));
+        let heard = app
+            .world_mut()
+            .resource_mut::<Messages<WildlifeTaken>>()
+            .drain()
+            .count();
+        assert_eq!(heard, 1);
+        let (app, walker) = walker_in(AnomalyKind::SilverCobweb);
+        assert!(app.world().get::<Downed>(walker).is_none());
+        assert!(app.world().resource::<RemainsLog>().records().is_empty());
     }
 
     #[test]

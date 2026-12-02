@@ -4,7 +4,9 @@
 //! to dull red, sparks thrown on arcs, a scatter of hot debris that bounces
 //! and settles, and a column of smoke that rises, spreads and thins. Every
 //! blast shares one kit of meshes and materials (`BlastKit`); a puff moves on
-//! to the next material as it ages rather than having one of its own.
+//! to the next material as it ages rather than having one of its own. A
+//! machine an anomaly wrecked smoulders (`Smoulder`): now and then a few
+//! sparks and a wisp of smoke from the same kit.
 
 use std::f32::consts::TAU;
 
@@ -44,6 +46,11 @@ const SMOKE_STAGES: [(f32, f32); 5] = [
     (0.36, 0.08),
 ];
 const SPARK_GLOW: f32 = 150_000.0;
+/// Seconds between a wreck's wisps, the shortest and the longest: sparse,
+/// a tell for the eye that lingers, not a fire.
+const SMOULDER_EVERY: (f32, f32) = (7.0, 19.0);
+/// Sparks in a wisp.
+const WISP_SPARKS: u32 = 3;
 
 /// Sets off a blast at `at`, scaled to a body `size` meters tall.
 #[derive(Message, Clone, Copy, Debug)]
@@ -279,6 +286,96 @@ fn particles(number: u32, size: f32) -> Vec<(Particle, Vec3)> {
     parts
 }
 
+/// A wreck that smoulders: every so often a few sparks and a wisp of smoke.
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct Smoulder {
+    seed: u32,
+    wisps: u32,
+    wait: f32,
+}
+
+impl Smoulder {
+    /// One fixed by `seed` (its remains id): when its wisps come and how
+    /// each goes.
+    pub(crate) fn new(seed: u64) -> Self {
+        let mut smoulder = Self {
+            seed: seed as u32,
+            wisps: 0,
+            wait: 0.0,
+        };
+        smoulder.wait = smoulder.next_wait();
+        smoulder
+    }
+
+    fn roll(&self, i: u32, salt: u32) -> f32 {
+        lattice_hash(self.seed as i32, self.wisps as i32, 0x5A0C + 16 * i + salt)
+    }
+
+    fn next_wait(&self) -> f32 {
+        let (shortest, longest) = SMOULDER_EVERY;
+        shortest + (longest - shortest) * self.roll(0, 0)
+    }
+
+    /// The parts of its next wisp from a body `size` meters tall: sparks
+    /// that hop and fall back, and one puff that rises and thins.
+    fn wisp(&self, size: f32) -> Vec<(Particle, Vec3)> {
+        let part = |mote, velocity, life, size| Particle {
+            mote,
+            velocity,
+            delay: 0.0,
+            life,
+            age: 0.0,
+            size,
+            spin: Vec3::ZERO,
+            stage: 0,
+        };
+        let mut parts: Vec<(Particle, Vec3)> = (0..WISP_SPARKS)
+            .map(|i| {
+                let around = Vec2::from_angle(self.roll(i, 1) * TAU) * 0.8;
+                let velocity = Vec3::new(around.x, 1.5 + 2.0 * self.roll(i, 2), around.y);
+                (
+                    part(Mote::Spark, velocity, 0.4 + 0.4 * self.roll(i, 3), 1.0),
+                    Vec3::ZERO,
+                )
+            })
+            .collect();
+        let smoke = part(
+            Mote::Smoke,
+            Vec3::Y * 0.4,
+            4.0 + 2.0 * self.roll(9, 4),
+            size * 0.18,
+        );
+        parts.push((smoke, Vec3::ZERO));
+        parts
+    }
+}
+
+/// Lets each smouldering wreck give off its next wisp when it is due.
+pub(super) fn smoulder_wrecks(
+    mut commands: Commands,
+    time: Res<Time>,
+    kit: Option<Res<BlastKit>>,
+    mut wrecks: Query<(&mut Smoulder, &GlobalTransform, &InheritedVisibility)>,
+) {
+    let Some(kit) = kit else {
+        return;
+    };
+    let dt = time.delta_secs();
+    for (mut smoulder, pose, visible) in &mut wrecks {
+        smoulder.wait -= dt;
+        if smoulder.wait > 0.0 {
+            continue;
+        }
+        let (scale, _, at) = pose.to_scale_rotation_translation();
+        if visible.get() {
+            let at = at + Vec3::Y * scale.y * 0.3;
+            set_off(&mut commands, &kit, at, smoulder.wisp(scale.y), None);
+        }
+        smoulder.wisps += 1;
+        smoulder.wait = smoulder.next_wait();
+    }
+}
+
 /// Sets off each blast sent: its flash and every part, hidden until it shows.
 pub(super) fn set_off_blasts(
     mut commands: Commands,
@@ -292,17 +389,7 @@ pub(super) fn set_off_blasts(
     };
     for blast in blasts.read() {
         *count = count.wrapping_add(1);
-        let root = commands
-            .spawn((
-                WorldRoot,
-                Name::new("Blast"),
-                BlastRoot { age: 0.0 },
-                Transform::IDENTITY,
-                Visibility::default(),
-            ))
-            .id();
-        commands.spawn((
-            ChildOf(root),
+        let flash = (
             Flash { age: 0.0 },
             PointLight {
                 color: Color::srgb(1.0, 0.65, 0.3),
@@ -311,26 +398,55 @@ pub(super) fn set_off_blasts(
                 shadow_maps_enabled: false,
                 ..default()
             },
-            Transform::from_translation(blast.at),
+        );
+        set_off(
+            &mut commands,
+            &kit,
+            blast.at,
+            particles(*count, blast.size),
+            Some(flash),
+        );
+    }
+}
+
+/// Spawns `parts` around `at` under one root cleared once its smoke is
+/// gone, with `flash` at its heart if given.
+fn set_off(
+    commands: &mut Commands,
+    kit: &BlastKit,
+    at: Vec3,
+    parts: Vec<(Particle, Vec3)>,
+    flash: Option<(Flash, PointLight)>,
+) {
+    let root = commands
+        .spawn((
+            WorldRoot,
+            Name::new("Blast"),
+            BlastRoot { age: 0.0 },
+            Transform::IDENTITY,
+            Visibility::default(),
+        ))
+        .id();
+    if let Some(flash) = flash {
+        commands.spawn((ChildOf(root), flash, Transform::from_translation(at)));
+    }
+    for (particle, offset) in parts {
+        let (mesh, material) = match particle.mote {
+            Mote::Fire => (&kit.puff, &kit.fire[0]),
+            Mote::Smoke => (&kit.puff, &kit.smoke[0]),
+            Mote::Spark => (&kit.puff, &kit.spark),
+            Mote::Debris => (&kit.shard, &kit.metal),
+        };
+        commands.spawn((
+            ChildOf(root),
+            particle,
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(material.clone()),
+            Transform::from_translation(at + offset).with_scale(Vec3::ZERO),
+            Visibility::Hidden,
+            NotShadowCaster,
+            NotShadowReceiver,
         ));
-        for (particle, offset) in particles(*count, blast.size) {
-            let (mesh, material) = match particle.mote {
-                Mote::Fire => (&kit.puff, &kit.fire[0]),
-                Mote::Smoke => (&kit.puff, &kit.smoke[0]),
-                Mote::Spark => (&kit.puff, &kit.spark),
-                Mote::Debris => (&kit.shard, &kit.metal),
-            };
-            commands.spawn((
-                ChildOf(root),
-                particle,
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(material.clone()),
-                Transform::from_translation(blast.at + offset).with_scale(Vec3::ZERO),
-                Visibility::Hidden,
-                NotShadowCaster,
-                NotShadowReceiver,
-            ));
-        }
     }
 }
 

@@ -63,6 +63,11 @@ impl PackPatrol {
 #[derive(Component, Clone, Copy)]
 pub(in crate::world) struct PackMember(pub Entity);
 
+/// A mutant's place in `spawn_routes`, fixed by the terrain and the sites:
+/// how the remains log (`fallen`) names it across saves.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::world) struct MutantSlot(pub u16);
+
 pub(super) fn is_mutant(kind: Kind) -> bool {
     SPECIES.contains(&kind)
 }
@@ -1224,6 +1229,7 @@ mod tests {
         ));
         scene
             .app
+            .init_resource::<crate::zone::RemainsLog>()
             .add_message::<WildlifeTaken>()
             .add_systems(Update, super::super::take_mutants.after(move_mutants));
         scene.tick();

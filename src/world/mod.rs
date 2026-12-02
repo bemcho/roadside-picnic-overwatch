@@ -282,7 +282,12 @@ impl Plugin for WorldPlugin {
                     wildlife::march_machines,
                     (wildlife::dress_swarms, wildlife::buzz_swarms).chain(),
                 ),
-                (explosions::set_off_blasts, explosions::burn_blasts).chain(),
+                (
+                    explosions::set_off_blasts,
+                    explosions::smoulder_wrecks,
+                    explosions::burn_blasts,
+                )
+                    .chain(),
                 wildlife::pose_wildlife,
                 (
                     helicopters::fly_helicopters,

@@ -667,7 +667,9 @@ sequenceDiagram
   `saved <unix seconds>`, `hours`, `stalker x y z`, `car x y z yaw`, optional
   `carrier x z yaw`, `found`, any `remains <id> <kind> <anomaly> <of> <x> <z>
   <yaw> [shape...]` (the `RemainsLog` of `zone/remains.rs`, capped at 24
-  groups, youngest ids kept), `chapter1 done`, `chapter4 done` and `finished`,
+  victim groups, youngest ids kept; the `carcass` and `scrap` bodies of
+  taken mutants and machines capped apart, per anomaly and in the Zone),
+  `fallen <slot>...` (mutants taken for good), `chapter1 done`, `chapter4 done` and `finished`,
   and `surveyed` as a 0/1 string. Remains lines are partitioned out before the
   ordered fields and read wherever they stand; a damaged one is dropped alone
   (a lost group of remains must not cost the save), so it never makes the slot
@@ -2297,9 +2299,22 @@ different path, and `Flee` takes priority over everything in `decide`.
 **Mutants as victims** (`victims.rs`). The zone's `bodies()` in
 `anomalies.rs` stays stalker and companions only (other streams edit it);
 `take_mutants` judges mutants itself through `Senses::takes`, which runs the
-same `effect` on a living, upright body. The zone side, `feed_on_wildlife`
+same `effect` on a living, upright body; `take_machines` judges the
+marching machines with `Senses::wrecks_machine`, the hull rule for a closed,
+crewed, standing ground hull. The zone side, `feed_on_wildlife`
 (`zone/senses.rs`, Update after `trigger_anomalies`), applies the meal one
 frame later: grinder `calm_until`, sleeper `wake`, and `AnomalyDischarged`.
+**Why the takes write the log themselves** (not `feed_on_wildlife` a frame
+later): the body and its record must appear together. `keep_mutants` raises
+any body taken for good whose slot the log does not name fallen (a load from
+before its fall); a body with no record yet for one frame would be raised
+the moment anything else changed the log. Laying synchronously and binding
+`Lies(id)` in the same command batch, with the keep systems chained after,
+leaves no such frame. **Why mutants are named by slot**: the living entity
+is the body (one per mutant, so a load can never show it lying and walking);
+its place in `spawn_routes` is fixed by the terrain and sites, so a save
+names it without entity ids. Machines come in waves and are not kept
+between runs, so a wreck is respawned from its record (`spawn_wreck`).
 
 | Temperament | Behaviour | Numbers |
 |---|---|---|

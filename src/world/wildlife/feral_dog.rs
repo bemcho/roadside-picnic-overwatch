@@ -899,7 +899,10 @@ mod tests {
             steep_pose.rotation = Quat::from_rotation_y(heading.x.atan2(heading.y));
             for time in [0.1, 1.7] {
                 for (name, downed) in [
-                    ("crushed", Downed::carcass(1.0, true)),
+                    (
+                        "crushed",
+                        Downed::remains(1.0, crate::zone::remains::Pose::Flattened),
+                    ),
                     ("right", Downed::new(1.0)),
                     ("left", Downed::new(-1.0)),
                 ] {
@@ -1062,6 +1065,7 @@ mod tests {
         app.insert_resource(Time::<()>::default())
             .insert_resource(terrain.clone())
             .insert_resource(State::new(InGamePhase::Running))
+            .init_resource::<crate::zone::RemainsLog>()
             .insert_resource(DogLook {
                 scene: Handle::default(),
                 graph: Handle::default(),
@@ -1163,6 +1167,7 @@ mod tests {
         let walk = AnimationNodeIndex::new(1);
         app.insert_resource(Time::<()>::default())
             .insert_resource(State::new(InGamePhase::Running))
+            .init_resource::<crate::zone::RemainsLog>()
             .insert_resource(DogLook {
                 scene: Handle::default(),
                 graph: Handle::default(),
