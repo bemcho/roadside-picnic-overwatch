@@ -17,6 +17,10 @@ bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui", "
 [dev-dependencies]
 # Isolated headless ragdoll feasibility example; not part of the game.
 avian3d = { version = "=0.8.0", default-features = false, features = ["3d", "parry-f32", "xpbd_joints"] }
+# Offline check of the terrain shader (tests/terrain_shader.rs): the same WESL compiler
+# and naga validator Bevy and wgpu already build, with no new features.
+wesl = "0.6.0"
+naga = { version = "30.0.2", features = ["wgsl-in"] }
 
 # Where wgpu builds its Vulkan backend (the same cfg as `read_vram`): the
 # driver's live VRAM budget, read through that backend

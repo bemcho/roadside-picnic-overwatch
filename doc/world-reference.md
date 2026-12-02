@@ -1813,8 +1813,19 @@ the stalker stands still.
   their roots; plants in the mask keep these LODs instead of swapping in a
   full scan with unbent materials. Batched reeds read the same cells when
   built. Folded plants have expanded frustum bounds but still crossfade
-  from the root. `terrain.wesl` blends strengths by kind to dry heat patches'
-  soil and glaze streaks along linked bolts. The texture does not alter
+  from the root. `terrain.wesl` blends strengths by kind: a bald's ground
+  becomes its own wet, churned olive-brown mud (kind 1: dark silt tinted by the
+  earth maps, black-olive standing puddles in the earth height map's low spots,
+  roughness down to 0.34 and 0.08 in the puddles, the normal pulled toward the
+  mesh's, all feathered out by the B taper so a 13.5 m or a 31.5 m disc fades
+  into the surrounding ground), dry heat patches' baked soil and glaze streaks
+  along linked bolts; a heat patch or bolt overlapping a bald paints over the
+  mud. `cargo test --release --test terrain_shader -- --ignored` compiles
+  `terrain.wesl` offline the way Bevy's shader cache does (WESL imports resolved
+  from the cargo registry's Bevy sources, shader defs as features) and validates
+  it with naga, for the forward, forward + `DISTANCE_FOG` and deferred-prepass
+  variants; it cannot see a def Bevy adds at runtime, so a shader change still
+  gets one playtest. The texture does not alter
   collision or what is found.
 
   `tells/weathered.rs` reuses meshes across ghosts and heat patches: each

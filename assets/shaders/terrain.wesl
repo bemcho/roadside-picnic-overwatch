@@ -524,6 +524,7 @@ fn ground_normal(
 }
 
 struct GroundSignature {
+    mud: f32,
     heat: f32,
     bolt: f32,
     across: vec2<f32>,
@@ -548,7 +549,9 @@ fn ground_signature(at: vec2<f32>) -> GroundSignature {
         let weight = select(1.0 - t, t, offset != vec2<i32>(0));
         let strength = texel.b * weight.x * weight.y;
         let kind = u32(round(texel.a * 255.0));
-        if kind == 3u {
+        if kind == 1u {
+            mark.mud += strength;
+        } else if kind == 3u {
             mark.heat += strength;
         } else if kind == 4u {
             mark.bolt += strength;
@@ -661,6 +664,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let mark = ground_signature(p.xz);
     var dry = 0.0;
     var glass = 0.0;
+    var churn = 0.0;
+    var puddle = 0.0;
+    if mark.mud > 0.0 {
+        // A bald's ground is wet, churned olive-brown mud: the footprint's taper feathers it out,
+        // the earth map's low spots hold standing water, and the heat patch and bolt paint over it.
+        churn = smoothstep(0.04, 0.7, mark.mud);
+        puddle = churn * (1.0 - smoothstep(0.34, 0.5, earth_height + (patches - 0.5) * 0.3));
+        let grain = dot(earth, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let silt = vec3<f32>(0.074, 0.066, 0.036) * (0.55 + earth_height * 0.9 + grain * 0.7);
+        let standing = vec3<f32>(0.026, 0.028, 0.018) * (0.7 + grain * 0.6);
+        albedo = mix(albedo, mix(silt, standing, puddle), churn * 0.92);
+    }
     if mark.heat > 0.0 {
         dry = mark.heat * (0.72 + patches * 0.28);
         let at = p.xz * 2.4;
@@ -690,7 +705,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     );
     let roughness = mix(mix(0.34, 0.98, surface.g), asphalt.roughness, road.a);
     let rough_wet = roughness * mix(1.0, 0.65, wetness);
-    pbr_input.material.perceptual_roughness = mix(mix(rough_wet, 0.96, dry), 0.18, glass);
+    let slick = mix(rough_wet, mix(0.34, 0.08, puddle), churn * 0.85);
+    pbr_input.material.perceptual_roughness = mix(mix(slick, 0.96, dry), 0.18, glass);
     pbr_input.material.metallic = 0.0;
     let occlusion = mix(mix(1.0, surface.r, 0.6), mix(1.0, asphalt.occlusion, 0.6), road.a);
     pbr_input.diffuse_occlusion *= vec3<f32>(occlusion);
@@ -707,6 +723,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let tilt = vec3<f32>(asphalt.tilt.x, 0.0, asphalt.tilt.y);
     let asphalt_normal_world = normalize(normal + (tilt - normal * dot(tilt, normal)) * 0.8);
     pbr_input.N = normalize(mix(pbr_input.N, asphalt_normal_world, road.a));
+    if churn > 0.0 {
+        pbr_input.N = normalize(mix(pbr_input.N, normal, churn * 0.4 + puddle * 0.55));
+    }
     if glass > 0.0 {
         pbr_input.N = normalize(mix(pbr_input.N, normal, glass * 0.75));
     }
