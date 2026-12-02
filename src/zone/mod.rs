@@ -30,6 +30,8 @@ mod hulls;
 pub(crate) mod influence;
 pub(crate) mod inventory;
 pub(crate) mod markers;
+#[cfg(test)]
+pub(crate) mod maze;
 mod nuts;
 pub(crate) mod remains;
 pub(crate) mod scatter;

@@ -30,11 +30,18 @@
 //!   (`story::dump::dump_story_routes`);
 //! - `dressing.csv` and `dressing_pillars.csv`: the baked Zone dressing and
 //!   its colliders posed as the game poses them, in the collider dump's
-//!   columns (`world::dump::dump_dressing`).
+//!   columns (`world::dump::dump_dressing`);
+//! - `maze_spots.csv`, `maze_artifacts.csv` and `maze_plugs.csv`: the spots
+//!   a maze wall's kinds may lie on and the artifacts its rows keep clear
+//!   of, for MazeLab's wall builder, and the committed plugs, for
+//!   DressingLab's groves (`zone::maze::{dump_maze_spots,
+//!   dump_maze_artifacts, dump_maze_plugs}`).
 //!
 //! The anomaly scatter's bake writes beside them (`zone::bake`, run as
 //! `cargo test --release bake_scatter -- --ignored`): `scatter_lattice.csv`
-//! and `scatter_candidates.csv`, for the map overlay.
+//! and `scatter_candidates.csv`, for the map overlay. It reads MazeLab's
+//! layout back from `maze/` (`maze_rows.csv`, `maze_plugs.csv`) when one
+//! waits there.
 //!
 //! The colliders cannot be dumped this way: much of them stream in by tile
 //! in the running game, so `--dump-colliders <FILE>` sweeps the world in game

@@ -2,178 +2,310 @@
 // One footprint per row of `placements()`, in save order: radius (the mean
 // reach, m), then each harmonic's amplitude and phase, k = 2..=5.
 &[
-    // 0: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 0: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 1: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 1: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 2: MeatGrinder, authored 3 m, reaching 3.00 m
+    // 2: MeatGrinder, 2.69 m, reaching 3.00 m
     Footprint::new(2.69, [0.0945, -2.0145, 0.0494, -2.3722, 0.0286, -1.3155, 0.0232, -1.1601]),
-    // 3: MerryGhost, authored 3.5 m, reaching 3.50 m
+    // 3: MerryGhost, 3.22 m, reaching 3.50 m
     Footprint::new(3.22, [0.0819, 1.7542, 0.0316, 2.7714, 0.0298, 0.2507, 0.0170, 1.0963]),
-    // 4: BurningFluff, authored 10 m, reaching 10.00 m
+    // 4: BurningFluff, 8.72 m, reaching 10.00 m
     Footprint::new(8.72, [0.0866, -1.6811, 0.0484, 0.2947, 0.0263, -2.6776, 0.0225, 1.1576]),
-    // 5: Lightning, authored 4 m, reaching 3.99 m
+    // 5: Lightning, 3.48 m, reaching 3.99 m
     Footprint::new(3.48, [0.0816, -0.2215, 0.0433, -0.6275, 0.0166, -1.2076, 0.0165, -2.2555]),
-    // 6: HeatPatch, authored 12 m, reaching 11.99 m
+    // 6: HeatPatch, 10.77 m, reaching 11.99 m
     Footprint::new(10.77, [0.0939, 0.1638, 0.0327, -1.3766, 0.0277, -1.9405, 0.0158, 2.8033]),
-    // 7: WitchsJelly, authored 1.6 m, reaching 1.60 m
+    // 7: WitchsJelly, 1.44 m, reaching 1.60 m
     Footprint::new(1.44, [0.0764, -1.9174, 0.0409, 1.6910, 0.0227, -1.5226, 0.0172, -1.6539]),
-    // 8: CrawlingShimmer, authored 6 m, reaching 5.99 m
+    // 8: CrawlingShimmer, 5.28 m, reaching 5.99 m
     Footprint::new(5.28, [0.0979, -3.1110, 0.0469, -0.3080, 0.0186, 1.0927, 0.0225, -1.1198]),
-    // 9: WitchsJelly, authored 1.6 m, reaching 1.59 m
+    // 9: WitchsJelly, 1.43 m, reaching 1.59 m
     Footprint::new(1.43, [0.1004, -2.8582, 0.0388, -1.7550, 0.0225, -2.2034, 0.0252, -2.5118]),
-    // 10: SilverCobweb, authored 1 m, reaching 1.00 m
+    // 10: SilverCobweb, 1.00 m, reaching 1.00 m
     Footprint::new(1.00, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 11: Shadow, authored 1.5 m, reaching 1.50 m
+    // 11: Shadow, 1.50 m, reaching 1.50 m
     Footprint::new(1.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 12: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 12: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 13: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 13: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 14: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 14: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 15: MeatGrinder, authored 3 m, reaching 2.99 m
+    // 15: MeatGrinder, 2.54 m, reaching 2.99 m
     Footprint::new(2.54, [0.1015, -2.1821, 0.0306, 2.5588, 0.0373, 2.2802, 0.0199, 1.8366]),
-    // 16: MerryGhost, authored 3.5 m, reaching 3.50 m
+    // 16: MerryGhost, 3.11 m, reaching 3.50 m
     Footprint::new(3.11, [0.0861, 1.9527, 0.0511, -1.3070, 0.0299, 0.3559, 0.0315, -1.0422]),
-    // 17: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 17: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 18: SilverCobweb, authored 1 m, reaching 1.00 m
+    // 18: SilverCobweb, 1.00 m, reaching 1.00 m
     Footprint::new(1.00, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 19: SilverCobweb, authored 1 m, reaching 1.00 m
+    // 19: SilverCobweb, 1.00 m, reaching 1.00 m
     Footprint::new(1.00, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 20: WitchsJelly, authored 1.6 m, reaching 1.60 m
+    // 20: WitchsJelly, 1.36 m, reaching 1.60 m
     Footprint::new(1.36, [0.1031, 2.5535, 0.0542, -1.8954, 0.0322, -0.9475, 0.0253, 2.8078]),
-    // 21: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 21: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 22: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 22: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 23: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 23: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 24: CrawlingShimmer, authored 6 m, reaching 5.99 m
+    // 24: CrawlingShimmer, 5.19 m, reaching 5.99 m
     Footprint::new(5.19, [0.0728, 0.8127, 0.0596, -2.4745, 0.0315, 3.0301, 0.0257, -1.2662]),
-    // 25: WitchsJelly, authored 1.6 m, reaching 1.59 m
+    // 25: WitchsJelly, 1.40 m, reaching 1.59 m
     Footprint::new(1.40, [0.0891, 1.5434, 0.0585, -2.2851, 0.0274, -0.9391, 0.0307, 1.5742]),
-    // 26: WitchsJelly, authored 1.6 m, reaching 1.59 m
+    // 26: WitchsJelly, 1.40 m, reaching 1.59 m
     Footprint::new(1.40, [0.0815, 2.0324, 0.0385, -1.2671, 0.0247, -2.2000, 0.0256, -0.1729]),
-    // 27: WitchsJelly, authored 1.6 m, reaching 1.60 m
+    // 27: WitchsJelly, 1.39 m, reaching 1.60 m
     Footprint::new(1.39, [0.0878, 1.1929, 0.0375, 2.3604, 0.0368, -1.7226, 0.0335, -0.7368]),
-    // 28: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 28: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 29: WitchsJelly, authored 1.6 m, reaching 1.59 m
+    // 29: WitchsJelly, 1.43 m, reaching 1.59 m
     Footprint::new(1.43, [0.0710, -0.6605, 0.0533, -2.1766, 0.0283, 0.2771, 0.0248, -0.8075]),
-    // 30: HeatPatch, authored 12 m, reaching 11.99 m
+    // 30: HeatPatch, 11.01 m, reaching 11.99 m
     Footprint::new(11.01, [0.0477, 1.9095, 0.0496, 2.0021, 0.0330, 0.2899, 0.0205, 2.7202]),
-    // 31: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 31: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 32: Lightning, authored 4 m, reaching 4.00 m
+    // 32: Lightning, 3.47 m, reaching 4.00 m
     Footprint::new(3.47, [0.0660, -0.0745, 0.0565, -1.7411, 0.0284, 2.1201, 0.0292, -1.2575]),
-    // 33: Lightning, authored 4 m, reaching 3.99 m
+    // 33: Lightning, 3.48 m, reaching 3.99 m
     Footprint::new(3.48, [0.0913, 2.8912, 0.0306, 1.8487, 0.0239, 1.2272, 0.0197, -1.5621]),
-    // 34: Lightning, authored 4 m, reaching 4.00 m
+    // 34: Lightning, 3.40 m, reaching 4.00 m
     Footprint::new(3.40, [0.1018, 2.3503, 0.0396, 2.9948, 0.0295, -2.0717, 0.0283, -2.4724]),
-    // 35: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 35: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 36: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 36: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 37: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 37: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 38: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 38: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 39: MeatGrinder, authored 4.8 m, reaching 4.80 m
+    // 39: MeatGrinder, 4.80 m, reaching 4.80 m
     Footprint::new(4.80, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 40: MosquitoBald, authored 4.5 m, reaching 4.50 m
+    // 40: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 41: MosquitoBald x6.90 of 4.5 m, reaching 31.07 m
+    // 41: MosquitoBald, 31.07 m, reaching 31.07 m
     Footprint::new(31.07, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 42: MosquitoBald x3.07 of 4.5 m, reaching 13.82 m
+    // 42: MosquitoBald, 13.82 m, reaching 13.82 m
     Footprint::new(13.82, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 43: MosquitoBald x1.03 of 4.5 m, reaching 4.65 m, shrunk from x3.71: Road(Vec2(-834.1, 1309.4))
+    // 43: MosquitoBald, 4.65 m, reaching 4.65 m
     Footprint::new(4.65, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 44: MosquitoBald x4.53 of 4.5 m, reaching 20.38 m
+    // 44: MosquitoBald, 20.38 m, reaching 20.38 m
     Footprint::new(20.38, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 45: MosquitoBald x4.30 of 4.5 m, reaching 19.34 m
+    // 45: MosquitoBald, 19.34 m, reaching 19.34 m
     Footprint::new(19.34, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 46: MosquitoBald x1.00 of 4.5 m, reaching 4.50 m, shrunk from x5.99: Road(Vec2(177.75, -996.0))
+    // 46: MosquitoBald, 4.50 m, reaching 4.50 m
     Footprint::new(4.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 47: MosquitoBald x6.94 of 4.5 m, reaching 31.22 m
+    // 47: MosquitoBald, 31.22 m, reaching 31.22 m
     Footprint::new(31.22, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 48: MosquitoBald x5.64 of 4.5 m, reaching 25.36 m
+    // 48: MosquitoBald, 25.36 m, reaching 25.36 m
     Footprint::new(25.36, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 49: MosquitoBald x3.03 of 4.5 m, reaching 13.64 m
+    // 49: MosquitoBald, 13.64 m, reaching 13.64 m
     Footprint::new(13.64, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 50: MosquitoBald x3.79 of 4.5 m, reaching 17.04 m
+    // 50: MosquitoBald, 17.04 m, reaching 17.04 m
     Footprint::new(17.04, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 51: MeatGrinder x1.40 of 3 m, reaching 4.95 m
+    // 51: MeatGrinder, 4.21 m, reaching 4.95 m
     Footprint::new(4.21, [0.1172, 2.1272, 0.0766, 2.2730, 0.0512, 2.0545, 0.0296, 0.8790]),
-    // 52: MeatGrinder x1.29 of 3 m, reaching 4.28 m
+    // 52: MeatGrinder, 3.87 m, reaching 4.28 m
     Footprint::new(3.87, [0.0627, 3.1152, 0.0500, -1.0503, 0.0301, -3.0664, 0.0212, 1.7613]),
-    // 53: MeatGrinder x0.83 of 3 m, reaching 2.84 m
+    // 53: MeatGrinder, 2.49 m, reaching 2.84 m
     Footprint::new(2.49, [0.0954, 1.1089, 0.0722, 2.5112, 0.0426, -0.3948, 0.0309, -1.1080]),
-    // 54: MeatGrinder x1.02 of 3 m, reaching 4.02 m
+    // 54: MeatGrinder, 3.05 m, reaching 4.02 m
     Footprint::new(3.05, [0.1577, -1.5867, 0.0800, -1.5141, 0.0625, -3.1007, 0.0388, 2.9978]),
-    // 55: WitchsJelly x1.36 of 1.6 m, reaching 2.65 m
+    // 55: WitchsJelly, 2.18 m, reaching 2.65 m
     Footprint::new(2.18, [0.1721, -0.2749, 0.0688, -1.8277, 0.0501, -1.7206, 0.0450, 1.4678]),
-    // 56: WitchsJelly x0.63 of 1.6 m, reaching 1.18 m
+    // 56: WitchsJelly, 1.01 m, reaching 1.18 m
     Footprint::new(1.01, [0.1058, -0.4420, 0.0568, -2.7488, 0.0245, 0.2738, 0.0201, 1.4031]),
-    // 57: WitchsJelly x1.32 of 1.6 m, reaching 2.47 m
+    // 57: WitchsJelly, 2.11 m, reaching 2.47 m
     Footprint::new(2.11, [0.1014, -0.2345, 0.0679, 1.7899, 0.0366, -0.4582, 0.0283, -0.4789]),
-    // 58: WitchsJelly x1.12 of 1.6 m, reaching 1.98 m
+    // 58: WitchsJelly, 1.80 m, reaching 1.98 m
     Footprint::new(1.80, [0.0736, 2.6055, 0.0408, -1.6286, 0.0363, 1.5234, 0.0297, -0.6234]),
-    // 59: WitchsJelly x0.76 of 1.6 m, reaching 1.47 m
+    // 59: WitchsJelly, 1.21 m, reaching 1.47 m
     Footprint::new(1.21, [0.1375, -0.2489, 0.0421, -0.1738, 0.0499, -0.4729, 0.0234, 1.8144]),
-    // 60: WitchsJelly x0.89 of 1.6 m, reaching 1.86 m
+    // 60: WitchsJelly, 1.42 m, reaching 1.86 m
     Footprint::new(1.42, [0.1225, -0.8426, 0.0879, 2.4753, 0.0604, -0.9811, 0.0445, 1.6153]),
-    // 61: WitchsJelly x0.79 of 1.6 m, reaching 1.56 m
+    // 61: WitchsJelly, 1.27 m, reaching 1.56 m
     Footprint::new(1.27, [0.1182, -2.6320, 0.1169, 2.3078, 0.0652, 2.8846, 0.0389, -1.5906]),
-    // 62: WitchsJelly x0.88 of 1.6 m, reaching 1.59 m, shrunk from x0.97: Road(Vec2(405.57382, 180.3398))
+    // 62: WitchsJelly, 1.40 m, reaching 1.59 m
     Footprint::new(1.40, [0.0785, 2.2019, 0.0373, -0.2664, 0.0276, -3.0150, 0.0115, -3.1075]),
-    // 63: BurningFluff x0.89 of 10 m, reaching 10.28 m
+    // 63: BurningFluff, 8.95 m, reaching 10.28 m
     Footprint::new(8.95, [0.1210, -1.2982, 0.0686, 0.7587, 0.0426, 0.8792, 0.0424, 2.5546]),
-    // 64: BurningFluff x0.93 of 10 m, reaching 10.93 m, shrunk from x1.11: Road(Vec2(-286.9445, 137.7))
+    // 64: BurningFluff, 9.31 m, reaching 10.93 m
     Footprint::new(9.31, [0.0979, -2.3704, 0.0557, 0.2076, 0.0368, -3.0186, 0.0267, 0.0385]),
-    // 65: BurningFluff x0.81 of 10 m, reaching 10.18 m, shrunk from x1.19: Road(Vec2(-8.413232, -422.1847))
+    // 65: BurningFluff, 8.07 m, reaching 10.18 m
     Footprint::new(8.07, [0.1163, 1.7652, 0.1045, 2.2782, 0.0567, -2.9333, 0.0579, 1.9501]),
-    // 66: BurningFluff x0.92 of 10 m, reaching 10.01 m, shrunk from x1.31: Road(Vec2(197.60147, -1062.3793))
+    // 66: BurningFluff, 9.19 m, reaching 10.01 m
     Footprint::new(9.19, [0.0701, -1.9177, 0.0357, 2.0988, 0.0349, -0.1989, 0.0249, 2.5509]),
-    // 67: BurningFluff x0.84 of 10 m, reaching 10.00 m, shrunk from x1.44: Road(Vec2(305.64462, -1443.7))
+    // 67: BurningFluff, 8.43 m, reaching 10.00 m
     Footprint::new(8.43, [0.1244, -2.2780, 0.0543, 3.1184, 0.0571, -2.3742, 0.0412, 0.0949]),
-    // 68: BurningFluff x0.70 of 10 m, reaching 8.10 m
+    // 68: BurningFluff, 6.98 m, reaching 8.10 m
     Footprint::new(6.98, [0.1104, -2.3980, 0.0630, 0.7138, 0.0532, -1.6595, 0.0363, 0.8109]),
-    // 69: SilverCobweb x1.00 of 1 m, reaching 1.00 m
+    // 69: SilverCobweb, 1.00 m, reaching 1.00 m
     Footprint::new(1.00, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 70: SilverCobweb x1.00 of 1 m, reaching 1.00 m
+    // 70: SilverCobweb, 1.00 m, reaching 1.00 m
     Footprint::new(1.00, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 71: SilverCobweb x1.00 of 1 m, reaching 1.00 m
+    // 71: SilverCobweb, 1.00 m, reaching 1.00 m
     Footprint::new(1.00, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 72: MerryGhost x0.85 of 3.5 m, reaching 3.93 m
+    // 72: MerryGhost, 2.96 m, reaching 3.93 m
     Footprint::new(2.96, [0.1456, 2.2149, 0.0850, 3.1184, 0.0685, -2.7085, 0.0491, -0.4789]),
-    // 73: MerryGhost x0.85 of 3.5 m, reaching 3.40 m
+    // 73: MerryGhost, 2.96 m, reaching 3.40 m
     Footprint::new(2.96, [0.0831, -0.2067, 0.0703, 1.8947, 0.0275, -1.5086, 0.0259, -1.2360]),
-    // 74: MerryGhost x1.20 of 3.5 m, reaching 4.90 m
+    // 74: MerryGhost, 4.20 m, reaching 4.90 m
     Footprint::new(4.20, [0.0905, 0.1297, 0.0800, 3.0772, 0.0305, -0.2215, 0.0336, -0.2213]),
-    // 75: MerryGhost x0.84 of 3.5 m, reaching 3.49 m, shrunk from x1.56: Site(Vec2(432.01498, 79.32906))
+    // 75: MerryGhost, 2.95 m, reaching 3.49 m
     Footprint::new(2.95, [0.1325, -2.0617, 0.0642, 0.6244, 0.0388, -1.1457, 0.0431, 0.6966]),
-    // 76: Lightning x1.23 of 4 m, reaching 5.68 m
+    // 76: Lightning, 4.93 m, reaching 5.68 m
     Footprint::new(4.93, [0.1006, 1.6642, 0.0478, -2.6870, 0.0307, -1.8582, 0.0180, 1.4049]),
-    // 77: Lightning x1.18 of 4 m, reaching 5.78 m
+    // 77: Lightning, 4.74 m, reaching 5.78 m
     Footprint::new(4.74, [0.1218, -2.8663, 0.0592, 2.3610, 0.0536, 1.1536, 0.0399, -2.4930]),
-    // 78: Lightning x1.16 of 4 m, reaching 5.39 m
+    // 78: Lightning, 4.66 m, reaching 5.39 m
     Footprint::new(4.66, [0.0920, -0.0997, 0.0718, 2.3481, 0.0384, 2.9613, 0.0304, 0.5972]),
-    // 79: Lightning x1.03 of 4 m, reaching 5.34 m
+    // 79: Lightning, 4.14 m, reaching 5.34 m
     Footprint::new(4.14, [0.1561, -1.6121, 0.1066, -1.2752, 0.0400, -2.2932, 0.0410, 1.9568]),
-    // 80: Lightning x1.16 of 4 m, reaching 5.97 m
+    // 80: Lightning, 4.65 m, reaching 5.97 m
     Footprint::new(4.65, [0.1551, -2.2372, 0.0728, -2.6321, 0.0614, 1.2322, 0.0470, -0.5843]),
-    // 81: Lightning x1.06 of 4 m, reaching 4.93 m
+    // 81: Lightning, 4.23 m, reaching 4.93 m
     Footprint::new(4.23, [0.1353, 1.2666, 0.0703, -2.2604, 0.0422, -1.6901, 0.0316, -3.0985]),
-    // 82: HeatPatch x0.85 of 12 m, reaching 11.99 m, shrunk from x1.46: Outside(Vec2(-1520.0153, -260.91168))
+    // 82: HeatPatch, 10.16 m, reaching 11.99 m
     Footprint::new(10.16, [0.1022, -0.9098, 0.0732, -0.0489, 0.0631, -2.4173, 0.0303, 1.5093]),
-    // 83: HeatPatch x1.04 of 12 m, reaching 14.19 m
+    // 83: HeatPatch, 12.47 m, reaching 14.19 m
     Footprint::new(12.47, [0.0951, -0.8689, 0.0464, 0.0150, 0.0410, 2.4467, 0.0241, -3.0480]),
-    // 84: HeatPatch x1.37 of 12 m, reaching 20.30 m
+    // 84: HeatPatch, 16.44 m, reaching 20.30 m
     Footprint::new(16.44, [0.1226, 1.5255, 0.0744, -1.8747, 0.0382, 1.2887, 0.0311, -1.3344]),
-    // 85: HeatPatch x1.15 of 12 m, reaching 16.98 m
+    // 85: HeatPatch, 13.80 m, reaching 16.98 m
     Footprint::new(13.80, [0.1668, 1.8325, 0.0857, -0.6983, 0.0580, -0.2078, 0.0394, -2.9649]),
-    // 86: HeatPatch x1.29 of 12 m, reaching 17.58 m
+    // 86: HeatPatch, 15.44 m, reaching 17.58 m
     Footprint::new(15.44, [0.0935, 0.7357, 0.0519, 2.4771, 0.0317, -0.7617, 0.0224, 1.2348]),
+    // 87: HeatPatch, a maze wall's round 12.41 m
+    Footprint::new(12.41, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 88: HeatPatch, a maze wall's round 13.13 m
+    Footprint::new(13.13, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 89: MosquitoBald, a maze wall's round 16.10 m
+    Footprint::new(16.10, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 90: MosquitoBald, a maze wall's round 24.50 m
+    Footprint::new(24.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 91: MosquitoBald, a maze wall's round 29.80 m
+    Footprint::new(29.80, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 92: HeatPatch, a maze wall's round 12.40 m
+    Footprint::new(12.40, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 93: MosquitoBald, a maze wall's round 26.12 m
+    Footprint::new(26.12, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 94: HeatPatch, a maze wall's round 9.11 m
+    Footprint::new(9.11, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 95: MosquitoBald, a maze wall's round 22.39 m
+    Footprint::new(22.39, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 96: HeatPatch, a maze wall's round 19.20 m
+    Footprint::new(19.20, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 97: MosquitoBald, a maze wall's round 22.91 m
+    Footprint::new(22.91, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 98: MosquitoBald, a maze wall's round 28.65 m
+    Footprint::new(28.65, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 99: HeatPatch, a maze wall's round 14.16 m
+    Footprint::new(14.16, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 100: MosquitoBald, a maze wall's round 31.15 m
+    Footprint::new(31.15, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 101: MosquitoBald, a maze wall's round 27.41 m
+    Footprint::new(27.41, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 102: MosquitoBald, a maze wall's round 18.98 m
+    Footprint::new(18.98, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 103: MosquitoBald, a maze wall's round 30.10 m
+    Footprint::new(30.10, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 104: MosquitoBald, a maze wall's round 29.02 m
+    Footprint::new(29.02, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 105: HeatPatch, a maze wall's round 7.47 m
+    Footprint::new(7.47, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 106: HeatPatch, a maze wall's round 15.15 m
+    Footprint::new(15.15, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 107: HeatPatch, a maze wall's round 14.06 m
+    Footprint::new(14.06, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 108: MosquitoBald, a maze wall's round 31.50 m
+    Footprint::new(31.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 109: MosquitoBald, a maze wall's round 19.82 m
+    Footprint::new(19.82, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 110: HeatPatch, a maze wall's round 12.90 m
+    Footprint::new(12.90, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 111: HeatPatch, a maze wall's round 15.60 m
+    Footprint::new(15.60, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 112: MosquitoBald, a maze wall's round 19.69 m
+    Footprint::new(19.69, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 113: MosquitoBald, a maze wall's round 31.50 m
+    Footprint::new(31.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 114: MosquitoBald, a maze wall's round 21.13 m
+    Footprint::new(21.13, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 115: HeatPatch, a maze wall's round 13.68 m
+    Footprint::new(13.68, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 116: HeatPatch, a maze wall's round 7.26 m
+    Footprint::new(7.26, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 117: HeatPatch, a maze wall's round 18.74 m
+    Footprint::new(18.74, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 118: MosquitoBald, a maze wall's round 17.78 m
+    Footprint::new(17.78, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 119: HeatPatch, a maze wall's round 13.14 m
+    Footprint::new(13.14, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 120: HeatPatch, a maze wall's round 13.64 m
+    Footprint::new(13.64, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 121: HeatPatch, a maze wall's round 19.20 m
+    Footprint::new(19.20, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 122: HeatPatch, a maze wall's round 18.58 m
+    Footprint::new(18.58, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 123: MosquitoBald, a maze wall's round 21.50 m
+    Footprint::new(21.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 124: MosquitoBald, a maze wall's round 21.09 m
+    Footprint::new(21.09, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 125: HeatPatch, a maze wall's round 16.84 m
+    Footprint::new(16.84, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 126: MosquitoBald, a maze wall's round 28.75 m
+    Footprint::new(28.75, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 127: MosquitoBald, a maze wall's round 19.23 m
+    Footprint::new(19.23, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 128: MosquitoBald, a maze wall's round 31.50 m
+    Footprint::new(31.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 129: HeatPatch, a maze wall's round 17.51 m
+    Footprint::new(17.51, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 130: MosquitoBald, a maze wall's round 22.06 m
+    Footprint::new(22.06, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 131: HeatPatch, a maze wall's round 17.33 m
+    Footprint::new(17.33, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 132: MosquitoBald, a maze wall's round 31.50 m
+    Footprint::new(31.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 133: MosquitoBald, a maze wall's round 19.08 m
+    Footprint::new(19.08, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 134: MosquitoBald, a maze wall's round 22.00 m
+    Footprint::new(22.00, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 135: MosquitoBald, a maze wall's round 20.56 m
+    Footprint::new(20.56, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 136: HeatPatch, a maze wall's round 13.96 m
+    Footprint::new(13.96, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 137: MosquitoBald, a maze wall's round 20.24 m
+    Footprint::new(20.24, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 138: MosquitoBald, a maze wall's round 30.61 m
+    Footprint::new(30.61, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 139: MosquitoBald, a maze wall's round 23.58 m
+    Footprint::new(23.58, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 140: MosquitoBald, a maze wall's round 26.46 m
+    Footprint::new(26.46, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 141: HeatPatch, a maze wall's round 9.17 m
+    Footprint::new(9.17, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 142: MosquitoBald, a maze wall's round 26.13 m
+    Footprint::new(26.13, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 143: HeatPatch, a maze wall's round 15.16 m
+    Footprint::new(15.16, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 144: MosquitoBald, a maze wall's round 31.50 m
+    Footprint::new(31.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 145: MosquitoBald, a maze wall's round 23.88 m
+    Footprint::new(23.88, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 146: HeatPatch, a maze wall's round 13.25 m
+    Footprint::new(13.25, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 147: HeatPatch, a maze wall's round 11.14 m
+    Footprint::new(11.14, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 148: HeatPatch, a maze wall's round 11.91 m
+    Footprint::new(11.91, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 149: HeatPatch, a maze wall's round 12.81 m
+    Footprint::new(12.81, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 150: HeatPatch, a maze wall's round 14.11 m
+    Footprint::new(14.11, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 151: HeatPatch, a maze wall's round 11.78 m
+    Footprint::new(11.78, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 152: HeatPatch, a maze wall's round 13.01 m
+    Footprint::new(13.01, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
 ]

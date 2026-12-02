@@ -2587,7 +2587,9 @@ the stalker (`locator.rs:1-4, 32-34`). It pulses once the stalker stands still.
 fixed table: nine on open ground, the Garage's three, the bald past the
 27th marker, then Chapter 4's 27 `ROWS` and the crater seal's bald (section
 10.3a), then the scatter's 46 rows, indices 41-86, chosen offline by the
-`bake_scatter` test from rules of where each kind forms: `scatter.rs`, and
+`bake_scatter` test from rules of where each kind forms, and the maze's 66
+wall rows, indices 87-152, laid by MazeLab and appended by the same bake
+(`maze.rs`; their dead-grove plugs are dressing rows): `scatter.rs`, and
 **Anomalies** in `doc/world-reference.md`), the derelict excavator (`chapter_four::spawn_excavator`) and the marked
 road's 27 poles (`markers.rs`), and after the anomalies the 81 baked artifacts
 (`artifacts::spawn_artifacts`, below). It then runs one

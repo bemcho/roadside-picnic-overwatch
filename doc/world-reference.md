@@ -1597,7 +1597,8 @@ the stalker stands still.
   judged and wrecked**), in a fixed table (`placements`): nine on open ground in the
   Zone, the Garage's witch's jelly pit, silver cobweb and shadow, and a
   mosquito bald 45% of the way from the 27th marker to the Garage, then Chapter 4's 27
-  hazards and the crater seal's bald, then the scatter's 46 (indices 41-86, below),
+  hazards and the crater seal's bald, then the scatter's 46 (indices 41-86, below)
+  and the maze's 66 wall rows (indices 87-152, **The maze** below),
   appended so the first 13 keep their indices (see
   **Chapter 4**: sleepers, linked bolts, a grinder spanning the crater road, a shimmer
   that is sent). Each is
@@ -1787,6 +1788,44 @@ the stalker stands still.
   kind, as every row does. One gap is left: the fluff at index 65 and the heat
   patch at 85, by the railway south of the level crossing and some 290 m off
   Chapter 4's walk, leave 5.5 m between their edges.
+  **The maze** (`src/zone/maze.rs`, generated `zone/maze/plugs.rs`; user
+  ruling 2026-12-02): rows 87-152, 35 mosquito balds and 31 heat patches,
+  round and sized by design (7.3-31.5 m; `ScatterRow::sized`, the footprint
+  bake keeps them round), lie in four walls across the open fields north to
+  south, east to west: breach (x 533, 19 rows), suburbs (x 264, 13), factory
+  (x 97, 12) and railway (x -510, 15), plus seven single heat trips, five on
+  the marked road and two on Chapter 4's track. Each joint between two rows
+  is closed by a plug of dead groves (74 plugs, 544 m; DressingLab's
+  `maze_plug`, forced, flush end to end; colliders `PLUG_HALF` 1.4 m deep),
+  and each wall keeps two gaps (14 m and 12 m): one some 70 m off the marked
+  road, one some 30 m off Chapter 4's track, on opposite sides. Only heat
+  lies on a road (a moving vehicle crosses heat unharmed, **Vehicles judged
+  and wrecked**): where a wall crosses a road one heat patch spans it between
+  the marker poles (3 m clear), so the car keeps its road while on foot the
+  road's line is tripped. The walls end in the Zone's wooded belts (z about
+  +-430), so the outermost ways run round their ends. The Golden Sphere
+  keeps its one entry past the ramp grinder; no wall touches the crater
+  road. MazeLab lays the walls from `MazeLab/layouts/zone-walls.toml`
+  (`mazelab.jl --layout`, on the bake's own spots, `dump_maze_spots`) and
+  writes `maze_rows.csv` and `maze_plugs.csv`; copied to `<dump>/maze/`,
+  `bake_scatter` appends the rows (each must suit its kind by the bake's
+  rule on open ground, `maze::suits`; a wall may cross a marked route and
+  stand close to another row) and writes the plug table. The rows keep
+  clear of the baked artifacts as the artifact bake asks (25 m from a loose
+  one, 1 m from a bred one; `dump_maze_artifacts`): artifact ids are
+  saved, so a wall row gives way, never an artifact. Measured on the
+  game's own 2 m grid (`maze::pins`, terrain, footprints and plugs; rocks,
+  buildings and trees stream and are not in it), before -> after:
+  Perimeter-Garage 3 ways, 1.029 -> 1.138, Perimeter-Quarry 4 -> 3 ways, 1.017 -> 1.091, Garage-Quarry
+  4 ways, 1.002 -> 1.164 (distinct ways, best way / straight line); the marked road's
+  longest untripped stretch 813 -> 123 m, Chapter 4's track's 925 -> 508 m; no
+  ground sealed off the Perimeter (8 m² of grid slivers). Tests
+  pin these (`the_walls_leave_two_ways_between_the_key_places_and_none_straight`,
+  `the_marked_road_and_chapter_four_s_track_are_tripped`,
+  `the_walls_seal_no_ground`), the rows (`the_maze_rows_never_move`) and the
+  route tests walk the marked road and Chapter 4 round the rows and plugs
+  (`player/orders.rs`). The rows breed no artifacts yet: that needs
+  `bake_artifacts` on a fresh `--dump-colliders`.
 - **Zone dressing inputs** (`src/zone/dump.rs`, `src/story/dump.rs`,
   `src/world/dump.rs`; design 8, plan `2026-12-01-zone-ambient-saturation`,
   task 1): what DressingLab (`~/Projects/Hobby/julia-projects/DressingLab`)
@@ -1843,6 +1882,10 @@ the stalker stands still.
   pillars (`pillars/zone_*.rs`, `tools/sample_landmark_ground.py --cell C
   --spacing C/4`); pylons, towers, sensor poles, glassy trees, bogs and the
   dead grove are `Unclimbable`; metal underfoot on cars, stock and towers.
+  The maze's plugs (`maze_plugs.csv`, **The maze** under Anomalies) are
+  dressed by DressingLab's forced `maze_plug` item: dead groves end to end
+  along each plug, flush with its ends, past the caps (152 rows in the
+  2026-12-02 bake of 1 207).
   Every look but weeds and nuts has a tooltip (`Place::Dressing(Sight)`,
   `text::DRESSING_COPY`). Glassy trees are the dead tree with a clear-coated
   glass paint, nuts of old trails rusted dull, marks the decal atlas's
