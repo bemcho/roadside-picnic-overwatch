@@ -11,6 +11,7 @@
 //! `audio/nuts.rs`); a bald slams it flat and leaves a lasting mud impact.
 
 pub(super) mod impact;
+pub(super) mod pouch;
 
 use std::f32::consts::FRAC_PI_2;
 
@@ -20,15 +21,17 @@ use bevy::window::PrimaryWindow;
 
 use super::ZoneRoot;
 use super::anomalies::{
-    Anomaly, AnomalyDischarged, AnomalyKind, Cycle, Found, STRIKE_WARNING, Sleep, phase, wake,
+    Anomaly, AnomalyDischarged, AnomalyKind, Cycle, Found, Link, STRIKE_WARNING, Sleep, phase, wake,
 };
+use super::field::footprint_offset;
 use crate::player::{Driving, Galosh, Player, PlayerCamera, cast_to_ground};
 use crate::world::Terrain;
 use impact::{BaldHit, ImpactLook};
+use pouch::{NutPouch, PouchAction, PouchChanged};
 
 /// As far as a stalker throws a nut with any aim, in meters.
 const RANGE: f32 = 12.0;
-/// The oldest nut on the ground is picked up past this many.
+/// The maximum pouch count and the independent limit on loose probes.
 const MAX_NUTS: usize = 60;
 const NUT_SIZE: f32 = 0.035;
 const GRAVITY: f32 = 9.81;
@@ -45,6 +48,7 @@ pub(crate) struct Nut {
     order: u32,
     /// The anomaly it has shown, so it reacts once.
     shown: Option<Entity>,
+    lost: bool,
 }
 
 /// What a nut came down on, for its sound.
@@ -142,7 +146,7 @@ pub(super) fn throw_nut(
     (window, cameras): (Single<&Window, With<PrimaryWindow>>, Aim),
     (stalkers, galoshes): (Thrower, Query<(), With<Galosh>>),
     roots: Query<Entity, With<ZoneRoot>>,
-    nuts: Query<(Entity, &Nut)>,
+    (mut pouch, mut changed): (ResMut<NutPouch>, MessageWriter<PouchChanged>),
     mut thrown: Local<u32>,
 ) {
     if !keys.just_pressed(KeyCode::KeyG) {
@@ -166,9 +170,14 @@ pub(super) fn throw_nut(
         return;
     };
     let hand = stalker.translation + Vec3::Y * 1.5;
-    pick_up_oldest(&mut commands, &nuts);
-    *thrown += 1;
-    commands.spawn((nut(&look, hand, target, *thrown), ChildOf(root)));
+    let action = if pouch.spend() {
+        *thrown = thrown.wrapping_add(1).max(1);
+        commands.spawn((nut(&look, hand, target, *thrown), ChildOf(root)));
+        PouchAction::Thrown
+    } else {
+        PouchAction::Empty
+    };
+    changed.write(PouchChanged { at: hand, action });
 }
 
 /// Throws the nuts the story asks for. They count as the oldest, so they are
@@ -178,22 +187,24 @@ pub(super) fn throw_asked_nuts(
     mut asked: MessageReader<ThrowNut>,
     look: Res<NutLook>,
     roots: Query<Entity, With<ZoneRoot>>,
-    nuts: Query<(Entity, &Nut)>,
 ) {
     let Ok(root) = roots.single() else {
         return;
     };
     for throw in asked.read() {
-        pick_up_oldest(&mut commands, &nuts);
         commands.spawn((nut(&look, throw.from, throw.to, 0), ChildOf(root)));
     }
 }
 
-fn pick_up_oldest(commands: &mut Commands, nuts: &Query<(Entity, &Nut)>) {
-    if nuts.iter().count() >= MAX_NUTS
-        && let Some((oldest, _)) = nuts.iter().min_by_key(|(_, nut)| nut.order)
-    {
-        commands.entity(oldest).despawn();
+pub(super) fn trim_nuts(mut commands: Commands, nuts: Query<(Entity, &Nut)>) {
+    let excess = nuts.iter().len().saturating_sub(MAX_NUTS);
+    if excess == 0 {
+        return;
+    }
+    let mut by_age: Vec<_> = nuts.iter().collect();
+    by_age.sort_unstable_by_key(|(entity, nut)| (nut.order, entity.to_bits()));
+    for (entity, _) in by_age.into_iter().take(excess) {
+        commands.entity(entity).despawn();
     }
 }
 
@@ -204,6 +215,7 @@ fn nut(look: &NutLook, from: Vec3, to: Vec3, order: u32) -> impl Bundle {
             resting: false,
             order,
             shown: None,
+            lost: false,
         },
         Mesh3d(look.mesh.clone()),
         MeshMaterial3d(look.steel.clone()),
@@ -219,6 +231,7 @@ fn nut(look: &NutLook, from: Vec3, to: Vec3, order: u32) -> impl Bundle {
 }
 
 /// What a nut in flight does over an anomaly.
+#[derive(Clone, Copy)]
 enum Reaction {
     None,
     Velocity(Vec3),
@@ -252,6 +265,7 @@ pub(super) fn fly_nuts(
         Entity,
         &Anomaly,
         &GlobalTransform,
+        Option<&Link>,
         &mut Cycle,
         Option<&mut Sleep>,
     )>,
@@ -271,15 +285,19 @@ pub(super) fn fly_nuts(
         pose.translation += flight.velocity * dt;
         pose.look_to(flight.velocity, Vec3::Y);
         let at = pose.translation;
-        let over = anomalies.iter_mut().find(|(_, anomaly, center, ..)| {
-            let offset = at - center.translation();
-            anomaly.footprint().edge(offset.xz()) < 0.0 && offset.y < anomaly.kind.reach()
+        let over = anomalies.iter_mut().find(|(_, anomaly, center, link, ..)| {
+            let (offset, height) =
+                footprint_offset(center.translation(), link.map(|link| link.0), at);
+            anomaly.footprint().edge(offset) < 0.0 && height < anomaly.kind.reach()
         });
-        if let Some((entity, anomaly, center, mut cycle, mut sleep)) = over
+        if let Some((entity, anomaly, center, link, mut cycle, mut sleep)) = over
             && flight.shown != Some(entity)
         {
-            let offset = (at - center.translation()).xz();
-            let reaction = react(anomaly.kind, phase(&cycle, now).calm, offset);
+            let (offset, _) = footprint_offset(center.translation(), link.map(|link| link.0), at);
+            let calm = phase(&cycle, now).calm;
+            let reaction = react(anomaly.kind, calm, offset);
+            flight.lost |= matches!(reaction, Reaction::Velocity(_) | Reaction::Strike)
+                || (anomaly.kind == AnomalyKind::MeatGrinder && !calm);
             if show(reaction, &mut flight, &mut cycle, sleep.as_deref_mut(), now) {
                 flight.shown = Some(entity);
                 commands.entity(entity).insert(Found);
@@ -293,10 +311,13 @@ pub(super) fn fly_nuts(
         flight.resting = true;
         let landed_in = anomalies
             .iter()
-            .find(|(_, anomaly, center, ..)| {
-                anomaly.footprint().edge((at - center.translation()).xz()) < 0.0
+            .find(|(_, anomaly, center, link, ..)| {
+                let (offset, _) =
+                    footprint_offset(center.translation(), link.map(|link| link.0), at);
+                anomaly.footprint().edge(offset) < 0.0
             })
             .map(|(entity, anomaly, ..)| (entity, anomaly.kind, anomaly.index));
+        flight.lost |= landed_in.is_some();
         let wet = terrain.water_depth_at(at.x, at.z) > 0.05;
         let on = land_nut(
             &mut commands,
@@ -571,6 +592,7 @@ mod tests {
             resting: false,
             order: 0,
             shown: None,
+            lost: false,
         };
         let mut cycle = Cycle::default();
         for state in [Sleep::Awake, Sleep::Waking(5.0), Sleep::Dormant] {

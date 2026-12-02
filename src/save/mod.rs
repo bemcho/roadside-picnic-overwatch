@@ -21,7 +21,7 @@ use crate::story::{Chapter, Finished};
 use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot, parked_car};
 use crate::zone::collect::Claimed;
 use crate::zone::inventory::Inventory;
-use crate::zone::{BaldImpacts, Discoveries, Fleet, RemainsLog, WreckLog};
+use crate::zone::{BaldImpacts, Discoveries, Fleet, NutPouch, RemainsLog, WreckLog};
 
 mod autosave;
 mod progress;
@@ -209,6 +209,7 @@ type RestoredResources<'w> = (
         Option<ResMut<'w, Fleet>>,
         Option<ResMut<'w, Inventory>>,
         Option<ResMut<'w, BaldImpacts>>,
+        Option<ResMut<'w, NutPouch>>,
     ),
 );
 
@@ -227,7 +228,7 @@ fn restore_progress(
         walk,
         remains,
         claimed,
-        (wrecks, fleet, carried, bald_impacts),
+        (wrecks, fleet, carried, bald_impacts, nuts),
     ): RestoredResources,
     mut stalkers: Stalker,
     mut cars: Car,
@@ -279,6 +280,9 @@ fn restore_progress(
     }
     if let Some(mut marks) = bald_impacts {
         *marks = progress.bald_impacts.clone();
+    }
+    if let Some(mut pouch) = nuts {
+        *pouch = progress.nuts;
     }
     // `hide_claimed` shows again what was taken after this save.
     if let Some(mut claimed) = claimed {
@@ -406,6 +410,7 @@ pub(crate) fn new_game(terrain: &Terrain) -> Progress {
         surveyed: Explored::default().cells().collect(),
         remains: RemainsLog::default(),
         bald_impacts: BaldImpacts::default(),
+        nuts: NutPouch::default(),
         claimed: Claimed::default(),
         carried: Inventory::default(),
         wrecks: Default::default(),
@@ -422,6 +427,7 @@ impl Progress {
             surveyed: newest.surveyed.clone(),
             remains: newest.remains.clone(),
             bald_impacts: newest.bald_impacts.clone(),
+            nuts: newest.nuts,
             claimed: newest.claimed.clone(),
             carried: newest.carried.clone(),
             wrecks: newest.wrecks.clone(),
@@ -463,6 +469,7 @@ type SavedResources<'w> = (
         Option<Res<'w, Fleet>>,
         Option<Res<'w, Inventory>>,
         Option<Res<'w, BaldImpacts>>,
+        Option<Res<'w, NutPouch>>,
     ),
 );
 
@@ -485,7 +492,7 @@ fn save_progress(
         walk,
         remains,
         claimed,
-        (wrecks, fleet, carried, bald_impacts),
+        (wrecks, fleet, carried, bald_impacts, nuts),
     ): SavedResources,
     stalkers: SavedStalker,
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
@@ -552,6 +559,7 @@ fn save_progress(
         surveyed: explored.cells().collect(),
         remains: remains.map(|log| log.clone()).unwrap_or_default(),
         bald_impacts: bald_impacts.map(|log| log.clone()).unwrap_or_default(),
+        nuts: nuts.map(|pouch| *pouch).unwrap_or_default(),
         claimed: claimed.map(|claimed| claimed.clone()).unwrap_or_default(),
         carried: carried.map(|carried| carried.clone()).unwrap_or_default(),
         wrecks: wrecks.map(|log| log.clone()).unwrap_or_default(),
