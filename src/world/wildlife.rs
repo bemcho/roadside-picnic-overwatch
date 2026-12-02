@@ -1,5 +1,6 @@
 //! Sparse, decorative wildlife using shared skinned meshes.
 
+mod bodies;
 mod downed;
 mod feral_dog;
 mod machines;
@@ -39,10 +40,21 @@ pub(super) use rig::pose_wildlife;
 pub(crate) use sound::{CreatureSound, Cue};
 pub(crate) use swarm::{FLY_DAYLIGHT, Swarm};
 pub(super) use swarm::{buzz_swarms, dress_swarms};
-pub(super) use victims::take_mutants;
+pub(super) use victims::{take_machines, take_mutants};
 
+/// The mutants' steps, the anomalies taking mutants and machines, the
+/// bodies kept in step with the remains log, then the falls.
 pub(super) fn mutant_steps() -> ScheduleConfigs<ScheduleSystem> {
-    (move_mutants, take_mutants, fell_downed).chain()
+    (
+        move_mutants,
+        take_mutants,
+        take_machines,
+        bodies::keep_mutants,
+        bodies::keep_wrecks,
+        bodies::keep_flies,
+        fell_downed,
+    )
+        .chain()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -95,6 +107,32 @@ impl Kind {
     /// The Zone's machines, marching on the Perimeter (`machines.rs`).
     pub(crate) fn is_machine(self) -> bool {
         machines::MODELS.contains(&self)
+    }
+
+    /// Its word in the save (`zone/remains.rs`).
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Self::Frostwolf => "frostwolf",
+            Self::Hexadeer => "hexadeer",
+            Self::Skyglider => "skyglider",
+            Self::Chameleon => "chameleon",
+            Self::Hawk => "hawk",
+            Self::Heron => "heron",
+            Self::Owl => "owl",
+            Self::Raven => "raven",
+            Self::Sparrow => "sparrow",
+            Self::Bovine => "bovine",
+            Self::Chimera => "chimera",
+            Self::Fleshdeer => "fleshdeer",
+            Self::Mutt => "mutt",
+            Self::Mechastag => "mechastag",
+            Self::Clawdrone => "clawdrone",
+            Self::Discdrone => "discdrone",
+        }
+    }
+
+    pub(crate) fn from_word(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.word() == word)
     }
 
     fn model(self) -> (&'static str, f32, f32) {
@@ -251,9 +289,9 @@ pub(super) fn spawn_wildlife(
                     wildlife.spawn(mutants::PackPatrol::new(route)).id(),
                 )
             });
-            for (kind, route) in routes {
+            for (slot, (kind, route)) in (0_u16..).zip(routes) {
                 let mut creature = spawn_creature(wildlife, &models, &terrain, kind, route, None);
-                creature.insert(mutants::Mutant::new(kind, route));
+                creature.insert((mutants::Mutant::new(kind, route), mutants::MutantSlot(slot)));
                 if let Some((center, pack)) = pack
                     && kind == Kind::Mutt
                     && route.center == center

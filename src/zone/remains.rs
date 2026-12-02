@@ -1,13 +1,32 @@
 //! What the Zone leaves of its victims: one record per victim-remains
 //! group, kept in the save (`save/progress.rs`, the `remains` lines) so a
-//! death stays visible after a retry or a reload. Seeded remains, the
-//! earlier stalkers' leftovers at each anomaly, come from the placement
-//! table and are never saved.
+//! death stays visible after a retry or a reload. The mutants and machines
+//! the anomalies take lie in the same log as bodies (`CreatureBody`), capped
+//! per anomaly apart from the victim groups, and the mutants taken for good
+//! are kept by their spawn slot (`fallen`) so a load never brings one back.
+//! Seeded remains, the earlier stalkers' leftovers at each anomaly, come
+//! from the placement table and are never saved.
+
+use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 
+use super::AnomalyKind;
+use super::senses::WildlifeTaken;
+use crate::world::CreatureKind;
+
 /// At most this many victim groups are kept; the oldest goes first.
 pub(crate) const REMAINS_CAP: usize = 24;
+/// At most this many mutant carcasses, and machine wrecks, lie in one
+/// anomaly; the oldest sinks out first.
+pub(crate) const CARCASSES_PER_ANOMALY: usize = 3;
+pub(crate) const SCRAP_PER_ANOMALY: usize = 2;
+/// At most this many carcasses, and wrecks, lie in the whole Zone, so the
+/// save and the rigs drawn stay bounded however long the game runs (the
+/// mutants are a fixed few dozen; the machines' waves never end). Each
+/// class is capped alone: wrecks never push a carcass out.
+pub(crate) const CARCASS_CAP: usize = 48;
+pub(crate) const SCRAP_CAP: usize = 24;
 
 /// What the remains are: which mesh or decal rebuilds them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +47,10 @@ pub(crate) enum RemainsKind {
     Gear,
     /// A vehicle the Zone deformed.
     Wreck,
+    /// A mutant's carcass, posed by the anomaly that took it.
+    Carcass,
+    /// One of the Zone's machines, wrecked by the anomaly that took it.
+    Scrap,
 }
 
 /// Who or what the remains were.
@@ -39,6 +62,128 @@ pub(crate) enum Victim {
     Galosh,
     Carrier,
     Patrol,
+    /// A mutant or a machine, by species.
+    Creature(CreatureKind),
+}
+
+/// How an anomaly leaves a body it took, by its kind: as `hulls`' wreck
+/// rules bend a hull (`wreck::Deformation::choose`), a bald presses it flat,
+/// a jelly half sinks it, heat and a bolt scorch it, a grinder wrings it;
+/// any other kind fells it where it stood.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pose {
+    Felled,
+    Flattened,
+    HalfSunk,
+    Scorched,
+    Wrung,
+}
+
+impl Pose {
+    pub const ALL: [Self; 5] = [
+        Self::Felled,
+        Self::Flattened,
+        Self::HalfSunk,
+        Self::Scorched,
+        Self::Wrung,
+    ];
+
+    /// How `kind` leaves what it takes.
+    pub(crate) fn of(kind: AnomalyKind) -> Self {
+        match kind {
+            AnomalyKind::MosquitoBald => Self::Flattened,
+            AnomalyKind::WitchsJelly => Self::HalfSunk,
+            AnomalyKind::HeatPatch | AnomalyKind::Lightning => Self::Scorched,
+            AnomalyKind::MeatGrinder => Self::Wrung,
+            _ => Self::Felled,
+        }
+    }
+
+    /// Its number in a saved record's shape.
+    fn code(self) -> f32 {
+        Self::ALL.iter().position(|pose| *pose == self).unwrap_or(0) as f32
+    }
+
+    fn from_code(code: f32) -> Option<Self> {
+        Self::ALL.into_iter().find(|pose| pose.code() == code)
+    }
+}
+
+/// A mutant or a machine an anomaly took, lying where it fell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CreatureBody {
+    pub species: CreatureKind,
+    /// The anomaly that took it, by placement index.
+    pub anomaly: u16,
+    pub at: Vec2,
+    pub yaw: f32,
+    /// 1 lies on its right side (model +X), -1 on its left.
+    pub side: f32,
+    pub pose: Pose,
+    /// A mutant's spawn slot, the one it never comes back to; a machine,
+    /// sent in a wave, has none.
+    pub slot: Option<u16>,
+}
+
+impl CreatureBody {
+    /// What `taken` says of the body: where it lies and what took it,
+    /// lying on its right side, unturned, posed as its anomaly leaves it.
+    pub(crate) fn taken(taken: &WildlifeTaken) -> Self {
+        Self {
+            species: taken.species,
+            anomaly: taken.index,
+            at: taken.at.xz(),
+            yaw: 0.0,
+            side: 1.0,
+            pose: Pose::of(taken.kind),
+            slot: None,
+        }
+    }
+
+    /// Its record under `id`: a carcass's shape is `side pose slot`, a
+    /// wreck's `side pose`.
+    pub(crate) fn record(self, id: u64) -> RemainsRecord {
+        let mut shape = vec![self.side.signum(), self.pose.code()];
+        shape.extend(self.slot.map(f32::from));
+        RemainsRecord {
+            id,
+            kind: match self.slot {
+                Some(_) => RemainsKind::Carcass,
+                None => RemainsKind::Scrap,
+            },
+            anomaly: usize::from(self.anomaly),
+            of: Victim::Creature(self.species),
+            at: self.at,
+            yaw: self.yaw,
+            shape,
+        }
+    }
+
+    /// The body `record` keeps, if it is one.
+    pub(crate) fn of(record: &RemainsRecord) -> Option<Self> {
+        let Victim::Creature(species) = record.of else {
+            return None;
+        };
+        let (side, pose, slot) = match (record.kind, record.shape.as_slice()) {
+            (RemainsKind::Carcass, [side, pose, slot]) => (side, pose, Some(whole(*slot)?)),
+            (RemainsKind::Scrap, [side, pose]) => (side, pose, None),
+            _ => return None,
+        };
+        Some(Self {
+            species,
+            anomaly: u16::try_from(record.anomaly).ok()?,
+            at: record.at,
+            yaw: record.yaw,
+            side: if *side < 0.0 { -1.0 } else { 1.0 },
+            pose: Pose::from_code(*pose)?,
+            slot,
+        })
+    }
+}
+
+/// `value` as a slot number, if it is one.
+fn whole(value: f32) -> Option<u16> {
+    (value.fract() == 0.0 && (0.0..=f32::from(u16::MAX)).contains(&value)).then_some(value as u16)
 }
 
 /// One victim-remains group, as saved.
@@ -59,11 +204,42 @@ pub(crate) struct RemainsRecord {
     pub shape: Vec<f32>,
 }
 
-/// The victim groups the Zone keeps, oldest first, never more than
-/// [`REMAINS_CAP`].
+impl RemainsRecord {
+    /// The same remains, whatever id they were given: how a retry knows a
+    /// group both logs hold.
+    fn same_as(&self, other: &Self) -> bool {
+        Self {
+            id: other.id,
+            ..self.clone()
+        } == *other
+    }
+
+    /// What it counts against: the victim groups' cap, or the bodies' caps
+    /// at its anomaly and across the Zone.
+    fn class(&self) -> Class {
+        match self.kind {
+            RemainsKind::Carcass => Class::Carcass(self.anomaly),
+            RemainsKind::Scrap => Class::Scrap(self.anomaly),
+            _ => Class::Group,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Class {
+    Group,
+    Carcass(usize),
+    Scrap(usize),
+}
+
+/// The victim groups and creature bodies the Zone keeps, oldest first, each
+/// within its caps, and the mutants taken for good.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub(crate) struct RemainsLog {
     records: Vec<RemainsRecord>,
+    /// The spawn slots of the mutants the anomalies took: they never come
+    /// back, lying or long sunk out.
+    fallen: BTreeSet<u16>,
 }
 
 impl RemainsLog {
@@ -72,38 +248,102 @@ impl RemainsLog {
         &self.records
     }
 
+    /// The bodies of the mutants and machines kept, with their ids.
+    pub fn bodies(&self) -> impl Iterator<Item = (u64, CreatureBody)> + '_ {
+        self.records
+            .iter()
+            .filter_map(|record| Some((record.id, CreatureBody::of(record)?)))
+    }
+
+    /// The mutants taken for good, by spawn slot.
+    pub fn fallen(&self) -> &BTreeSet<u16> {
+        &self.fallen
+    }
+
+    /// Marks the mutant in `slot` taken for good.
+    pub fn fall(&mut self, slot: u16) {
+        self.fallen.insert(slot);
+    }
+
     /// The id the next group made takes: younger than any kept.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "outcome capture (remains plan, Task 2) names new groups"
-        )
-    )]
     pub fn next_id(&self) -> u64 {
         self.records
             .last()
             .map_or(0, |youngest| youngest.id.saturating_add(1))
     }
 
+    /// Lays `body` as the youngest, its mutant fallen for good; the oldest
+    /// at its anomaly, or in the Zone, sinks out past the caps. Returns its id.
+    pub fn lay(&mut self, body: CreatureBody) -> u64 {
+        let id = self.next_id();
+        if let Some(slot) = body.slot {
+            self.fall(slot);
+        }
+        self.insert(body.record(id));
+        id
+    }
+
     /// Keeps `record` unless its id is already kept, then drops the oldest
-    /// groups beyond the cap. Whatever the order records come in, the
-    /// youngest [`REMAINS_CAP`] are kept, so a group once evicted never
+    /// of its class beyond the caps. Whatever the order records come in,
+    /// the youngest of each class are kept, so a group once evicted never
     /// comes back from an older copy of the log. Returns whether it is kept.
     pub fn insert(&mut self, record: RemainsRecord) -> bool {
         let id = record.id;
+        let class = record.class();
         let Err(at) = self.records.binary_search_by_key(&id, |kept| kept.id) else {
             return false;
         };
         self.records.insert(at, record);
-        let excess = self.records.len().saturating_sub(REMAINS_CAP);
-        self.records.drain(..excess);
-        self.records.first().is_some_and(|oldest| oldest.id <= id)
+        match class {
+            Class::Group => self.keep_youngest(REMAINS_CAP, |kept| kept == Class::Group),
+            Class::Carcass(_) => {
+                self.keep_youngest(CARCASSES_PER_ANOMALY, |kept| kept == class);
+                self.keep_youngest(CARCASS_CAP, |kept| matches!(kept, Class::Carcass(_)));
+            }
+            Class::Scrap(_) => {
+                self.keep_youngest(SCRAP_PER_ANOMALY, |kept| kept == class);
+                self.keep_youngest(SCRAP_CAP, |kept| matches!(kept, Class::Scrap(_)));
+            }
+        }
+        self.records
+            .binary_search_by_key(&id, |kept| kept.id)
+            .is_ok()
+    }
+
+    /// Drops the oldest records `of` a class until `cap` are left.
+    fn keep_youngest(&mut self, cap: usize, of: impl Fn(Class) -> bool) {
+        let count = self.records.iter().filter(|kept| of(kept.class())).count();
+        let mut excess = count.saturating_sub(cap);
+        self.records.retain(|kept| {
+            let drop = excess > 0 && of(kept.class());
+            excess -= usize::from(drop);
+            !drop
+        });
+    }
+
+    /// The log a retry loads: `newest`'s, with what only `live` holds (the
+    /// fatal try's groups and bodies) added as younger ones, renumbered past
+    /// `newest`'s ids so none collides, and the mutants either took. A group
+    /// both hold is kept once, so merging again adds nothing.
+    pub fn merged(newest: &Self, live: &Self) -> Self {
+        let mut merged = newest.clone();
+        merged.fallen.extend(live.fallen.iter().copied());
+        for record in &live.records {
+            if merged.records.iter().any(|kept| kept.same_as(record)) {
+                continue;
+            }
+            let id = merged.next_id();
+            merged.insert(RemainsRecord {
+                id,
+                ..record.clone()
+            });
+        }
+        merged
     }
 }
 
 impl RemainsKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Silhouette,
         Self::Candle,
         Self::Boot,
@@ -112,6 +352,8 @@ impl RemainsKind {
         Self::Ash,
         Self::Gear,
         Self::Wreck,
+        Self::Carcass,
+        Self::Scrap,
     ];
 
     /// Its word in the save.
@@ -125,6 +367,8 @@ impl RemainsKind {
             Self::Ash => "ash",
             Self::Gear => "gear",
             Self::Wreck => "wreck",
+            Self::Carcass => "carcass",
+            Self::Scrap => "scrap",
         }
     }
 
@@ -134,7 +378,8 @@ impl RemainsKind {
 }
 
 impl Victim {
-    pub const ALL: [Self; 6] = [
+    /// The people and vehicles; a creature goes by its species.
+    pub const NAMED: [Self; 6] = [
         Self::Red,
         Self::Arthur,
         Self::Car,
@@ -152,11 +397,15 @@ impl Victim {
             Self::Galosh => "galosh",
             Self::Carrier => "carrier",
             Self::Patrol => "patrol",
+            Self::Creature(species) => species.word(),
         }
     }
 
     pub fn from_word(word: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|victim| victim.word() == word)
+        Self::NAMED
+            .into_iter()
+            .find(|victim| victim.word() == word)
+            .or_else(|| CreatureKind::from_word(word).map(Self::Creature))
     }
 }
 
@@ -213,6 +462,131 @@ mod tests {
         assert_eq!(log.records()[4], sample_record(5));
     }
 
+    fn mutt(slot: u16, anomaly: u16) -> CreatureBody {
+        CreatureBody {
+            species: CreatureKind::Mutt,
+            anomaly,
+            at: Vec2::new(-310.25, 42.5 + f32::from(slot)),
+            yaw: 0.75,
+            side: -1.0,
+            pose: Pose::Flattened,
+            slot: Some(slot),
+        }
+    }
+
+    fn stag(anomaly: u16) -> CreatureBody {
+        CreatureBody {
+            species: CreatureKind::Mechastag,
+            pose: Pose::Wrung,
+            slot: None,
+            ..mutt(0, anomaly)
+        }
+    }
+
+    #[test]
+    fn a_body_reads_back_from_its_record() {
+        for body in [mutt(17, 4), stag(9)] {
+            let record = body.record(3);
+            assert_eq!(CreatureBody::of(&record), Some(body));
+        }
+        assert_eq!(mutt(17, 4).record(3).kind, RemainsKind::Carcass);
+        assert_eq!(stag(9).record(3).kind, RemainsKind::Scrap);
+        assert_eq!(CreatureBody::of(&sample_record(2)), None, "Red's gear");
+        let mut torn = mutt(17, 4).record(3);
+        torn.shape = vec![1.0, 1.5, 17.0];
+        assert_eq!(CreatureBody::of(&torn), None, "no such pose");
+        torn.shape = vec![1.0, 1.0, 2.5];
+        assert_eq!(CreatureBody::of(&torn), None, "no such slot");
+    }
+
+    #[test]
+    // As the hull rules bend a hull, so the anomalies pose a body.
+    fn each_anomaly_poses_its_body_by_its_kind() {
+        for kind in AnomalyKind::ALL {
+            let expected = match kind {
+                AnomalyKind::MosquitoBald => Pose::Flattened,
+                AnomalyKind::WitchsJelly => Pose::HalfSunk,
+                AnomalyKind::HeatPatch | AnomalyKind::Lightning => Pose::Scorched,
+                AnomalyKind::MeatGrinder => Pose::Wrung,
+                _ => Pose::Felled,
+            };
+            assert_eq!(Pose::of(kind), expected, "{kind:?}");
+        }
+        for pose in Pose::ALL {
+            assert_eq!(Pose::from_code(pose.code()), Some(pose));
+        }
+    }
+
+    #[test]
+    // Three carcasses and two wrecks lie in one anomaly: the oldest sinks
+    // out first, and the mutant it was stays fallen. Victim groups are
+    // capped apart, so bodies never push out Red's gear.
+    fn each_anomaly_keeps_its_youngest_bodies_and_the_fallen_stay_fallen() {
+        let mut log = RemainsLog::default();
+        log.insert(sample_record(0));
+        let carcasses: Vec<u64> = (1..=4).map(|slot| log.lay(mutt(slot, 7))).collect();
+        let wrecks: Vec<u64> = (0..3).map(|_| log.lay(stag(7))).collect();
+        log.lay(mutt(9, 8));
+        let kept = |log: &RemainsLog, of: RemainsKind, anomaly: usize| -> Vec<u64> {
+            log.records()
+                .iter()
+                .filter(|r| r.kind == of && r.anomaly == anomaly)
+                .map(|r| r.id)
+                .collect()
+        };
+        assert_eq!(kept(&log, RemainsKind::Carcass, 7), carcasses[1..]);
+        assert_eq!(kept(&log, RemainsKind::Scrap, 7), wrecks[1..]);
+        assert_eq!(kept(&log, RemainsKind::Carcass, 8).len(), 1);
+        assert_eq!(log.records()[0], sample_record(0), "the gear stays");
+        assert_eq!(log.fallen(), &[1, 2, 3, 4, 9].into());
+    }
+
+    #[test]
+    // However long the game runs the bodies stay bounded, each class alone:
+    // the machines' endless waves never push out a carcass.
+    fn the_zone_keeps_at_most_its_cap_of_each_class_of_body() {
+        let mut log = RemainsLog::default();
+        for slot in 0..(CARCASS_CAP as u16 + 5) {
+            log.lay(mutt(slot, slot));
+        }
+        for anomaly in 0..(SCRAP_CAP as u16 + 5) {
+            log.lay(stag(anomaly));
+        }
+        let count = |kind| log.records().iter().filter(|r| r.kind == kind).count();
+        assert_eq!(count(RemainsKind::Carcass), CARCASS_CAP);
+        assert_eq!(count(RemainsKind::Scrap), SCRAP_CAP);
+        assert_eq!(log.records()[0].anomaly, 5, "the five oldest sank out");
+        assert_eq!(log.fallen().len(), CARCASS_CAP + 5);
+    }
+
+    #[test]
+    // A retry keeps what the newest save holds and adds what only the fatal
+    // try made, renumbered past the save's ids; merging again adds nothing.
+    fn a_retry_merges_without_duplicates_however_often() {
+        let mut newest = RemainsLog::default();
+        newest.insert(sample_record(0));
+        newest.insert(sample_record(1));
+        let mut live = newest.clone();
+        live.lay(mutt(3, 7));
+        // The live log restarted from an older save: its id 1 is new remains.
+        let mut moved = sample_record(1);
+        moved.at = Vec2::new(5.0, 5.0);
+        live = RemainsLog {
+            records: vec![sample_record(0), moved.clone(), live.records()[2].clone()],
+            fallen: live.fallen.clone(),
+        };
+        let merged = RemainsLog::merged(&newest, &live);
+        let ids: Vec<u64> = merged.records().iter().map(|r| r.id).collect();
+        assert_eq!(ids, [0, 1, 2, 3]);
+        assert_eq!(merged.records()[1], sample_record(1));
+        assert_eq!(merged.records()[2], RemainsRecord { id: 2, ..moved });
+        assert_eq!(CreatureBody::of(&merged.records()[3]), Some(mutt(3, 7)));
+        assert!(merged.fallen().contains(&3));
+        assert_eq!(RemainsLog::merged(&merged, &live), merged);
+        assert_eq!(RemainsLog::merged(&merged, &merged), merged);
+        assert_eq!(RemainsLog::merged(&newest, &RemainsLog::default()), newest);
+    }
+
     #[test]
     fn an_empty_log_starts_at_zero() {
         assert_eq!(RemainsLog::default().next_id(), 0);
@@ -223,7 +597,8 @@ mod tests {
         for kind in RemainsKind::ALL {
             assert_eq!(RemainsKind::from_word(kind.word()), Some(kind));
         }
-        for victim in Victim::ALL {
+        let creatures = CreatureKind::ALL.map(Victim::Creature);
+        for victim in Victim::NAMED.into_iter().chain(creatures) {
             assert_eq!(Victim::from_word(victim.word()), Some(victim));
         }
         assert_eq!(RemainsKind::from_word("Gear"), None);

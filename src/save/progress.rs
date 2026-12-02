@@ -23,6 +23,9 @@ const HEADER: &str = "roadside-picnic progress 2";
 const HEADER_V1: &str = "roadside-picnic progress 1";
 /// The key of a victim-remains line, one per group, written after `found`.
 const REMAINS: &str = "remains";
+/// The key of the fallen mutants' line, `fallen <slot>...`, written after
+/// the remains: the spawn slots of the mutants the anomalies took for good.
+const FALLEN: &str = "fallen";
 const BALD_IMPACT: &str = "bald_impact";
 const NUTS: &str = "nuts";
 /// The key of a collectibles line, `claimed <hoard> <id>...`, one per hoard,
@@ -108,7 +111,8 @@ impl Progress {
             let indices: Vec<String> = self.found.iter().map(u16::to_string).collect();
             format!("found {}\n", indices.join(" "))
         };
-        let remains: String = self.remains.records().iter().map(remains_line).collect();
+        let mut remains: String = self.remains.records().iter().map(remains_line).collect();
+        remains.push_str(&fallen_line(&self.remains));
         let nuts = self.nuts.remaining();
         let mut impacts = String::new();
         for mark in self.bald_impacts.records() {
@@ -156,6 +160,8 @@ impl Progress {
         }
         let (remains, lines): (Vec<&str>, Vec<&str>) =
             text.lines().partition(|line| key(line) == REMAINS);
+        let (fallen, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == FALLEN);
         let (impacts, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == BALD_IMPACT);
         let (pouch, lines): (Vec<&str>, Vec<&str>) =
@@ -248,7 +254,7 @@ impl Progress {
             finished,
             saved_at,
             surveyed,
-            remains: read_remains(&remains),
+            remains: read_remains(&remains, &fallen),
             bald_impacts: read_impacts(&impacts),
             nuts: pouch
                 .iter()
@@ -417,10 +423,30 @@ fn remains_line(record: &RemainsRecord) -> String {
     line
 }
 
-/// The groups the lines hold; a line that doesn't read is dropped, as is a
-/// second group under an id already read.
-fn read_remains(lines: &[&str]) -> RemainsLog {
+/// `fallen <slot>...`, or nothing while no mutant has fallen.
+fn fallen_line(log: &RemainsLog) -> String {
+    let slots: Vec<String> = log.fallen().iter().map(u16::to_string).collect();
+    if slots.is_empty() {
+        String::new()
+    } else {
+        format!("{FALLEN} {}\n", slots.join(" "))
+    }
+}
+
+/// The groups the `remains` lines hold and the mutants the `fallen` lines
+/// name; a line that doesn't read is dropped, as is a second group under an
+/// id already read, and a word that isn't a slot.
+fn read_remains(lines: &[&str], fallen: &[&str]) -> RemainsLog {
     let mut log = RemainsLog::default();
+    for slot in fallen
+        .iter()
+        .flat_map(|line| line.split_whitespace().skip(1))
+    {
+        match slot.parse() {
+            Ok(slot) => log.fall(slot),
+            Err(_) => warn!("Dropped a damaged fallen slot from a save: {slot}"),
+        }
+    }
     for line in lines {
         match remains_record(line) {
             Some(record) => {
@@ -765,6 +791,50 @@ mod tests {
             "{text}"
         );
         assert_eq!(Progress::from_text(&text), Some(saved));
+    }
+
+    #[test]
+    // The mutants and machines the anomalies took lie in the remains log;
+    // the fallen line keeps every mutant taken, lying or long sunk out.
+    fn creature_bodies_and_the_fallen_read_back_as_written() {
+        use crate::world::CreatureKind;
+        use crate::zone::remains::{CreatureBody, Pose};
+
+        let mut saved = progress();
+        let mutt = CreatureBody {
+            species: CreatureKind::Mutt,
+            anomaly: 41,
+            at: Vec2::new(-310.25, 42.5),
+            yaw: 0.75,
+            side: -1.0,
+            pose: Pose::HalfSunk,
+            slot: Some(12),
+        };
+        assert_eq!(saved.remains.lay(mutt), 12);
+        saved.remains.lay(CreatureBody {
+            species: CreatureKind::Clawdrone,
+            pose: Pose::Scorched,
+            side: 1.0,
+            slot: None,
+            ..mutt
+        });
+        saved.remains.fall(30);
+        let text = saved.to_text();
+        assert!(
+            text.contains(
+                "remains 12 carcass 41 mutt -310.25 42.5 0.75 -1 2 12\nremains 13 scrap 41 clawdrone -310.25 42.5 0.75 1 3\nfallen 12 30\n"
+            ),
+            "{text}"
+        );
+        assert_eq!(Progress::from_text(&text), Some(saved.clone()));
+        let damaged = text.replace("fallen 12 30", "fallen 12 x 30\nfallen");
+        assert_eq!(Progress::from_text(&damaged), Some(saved.clone()));
+        let foreign = text.replace("clawdrone", "gremlin");
+        let read = Progress::from_text(&foreign).expect("the save still reads");
+        assert_eq!(remains_ids(&read), [4, 11, 12]);
+        let old = Progress::from_text(V2_WITHOUT_REMAINS).expect("a v2 save reads");
+        assert!(old.remains.fallen().is_empty());
+        assert!(!old.to_text().contains("fallen"));
     }
 
     #[test]

@@ -90,8 +90,14 @@ impl Default for NewestSave {
 }
 
 /// The walk tried again after a death: `newest`, keeping what the fatal try
-/// found and surveyed, so the anomaly that killed stays marked.
-pub(crate) fn retry(newest: Progress, found: &Discoveries, explored: &Explored) -> Progress {
+/// found and surveyed, so the anomaly that killed stays marked, and the
+/// remains it left (`RemainsLog::merged`), so the death stays in sight.
+pub(crate) fn retry(
+    newest: Progress,
+    found: &Discoveries,
+    explored: &Explored,
+    remains: &RemainsLog,
+) -> Progress {
     let mut marked: std::collections::BTreeSet<u16> = newest.found.iter().copied().collect();
     marked.extend(found.0.iter().copied());
     let saved = newest
@@ -107,6 +113,7 @@ pub(crate) fn retry(newest: Progress, found: &Discoveries, explored: &Explored) 
     Progress {
         found: marked.into_iter().collect(),
         surveyed,
+        remains: RemainsLog::merged(&newest.remains, remains),
         ..newest
     }
 }
@@ -1140,8 +1147,25 @@ mod tests {
         let mut explored: Vec<bool> = progress().surveyed;
         explored[8] = true;
         let explored = Explored::from_cells(explored).expect("a survey");
-        let retried = retry(newest.clone(), &Discoveries([9, 27].into()), &explored);
+        // The fatal try left a carcass the newest save never saw.
+        let mut live = newest.remains.clone();
+        let body = crate::zone::remains::CreatureBody {
+            species: crate::world::CreatureKind::Mutt,
+            anomaly: 9,
+            at: Vec2::new(-40.0, 12.5),
+            yaw: 0.5,
+            side: 1.0,
+            pose: crate::zone::remains::Pose::Felled,
+            slot: Some(6),
+        };
+        live.lay(body);
+        let found = Discoveries([9, 27].into());
+        let retried = retry(newest.clone(), &found, &explored, &live);
         assert_eq!(retried.found, vec![3, 9, 27], "the killer stays marked");
+        assert_eq!(retried.remains, live, "the death stays in sight");
+        // Dying again on the retry merges the same log: nothing doubles.
+        let again = retry(retried.clone(), &found, &explored, &live);
+        assert_eq!(again.remains, live);
         assert!(retried.surveyed[5] && retried.surveyed[8]);
         assert_eq!(retried.stalker, newest.stalker);
         assert_eq!(retried.hours, newest.hours);

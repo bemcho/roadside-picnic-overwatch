@@ -1011,10 +1011,16 @@ Flying birds read the anomalies through `zone::senses::Senses` (which wraps
 it would cross, and a hushed perch or bird keeps aloft and silent. Mutts read
 them through `wary::MuttSenses` (senses plus `AnomalyDischarged`): whine,
 keep-out fences fed to `step`, and the `Activity::Flee` bolt. `take_mutants`
-(`victims.rs`) judges mutants with the zone's own `effect`, lays a carcass
-(`Downed::carcass`) under a `Swarm` of flies, and writes `WildlifeTaken`;
-the zone's `feed_on_wildlife` reads it back, so the anomaly feeds and goes
-off without wildlife touching anomaly state.
+(`victims.rs`) judges mutants with the zone's own `effect`, `take_machines`
+judges the marching machines with the hull rules (`hulls::machine_effect`);
+each lays the body for good (`Downed::remains`, posed by
+`zone::remains::Pose`), lays its record in the zone's `RemainsLog`, and
+writes `WildlifeTaken`; the zone's `feed_on_wildlife` reads it back, so the
+anomaly feeds and goes off without wildlife touching anomaly state. The log
+is the one truth of what lies: `bodies.rs` (`keep_mutants`, `keep_wrecks`,
+`keep_flies`, chained before `fell_downed`) reconciles the creatures with it
+whenever it changes (a take, a cap, a load, a retry) or the wildlife spawns,
+so saves and caps never touch entities directly.
 
 Creature motion also writes `CreatureSound` messages. The audio plugin limits
 voices, spatializes world positions, and emits footfall, call, growl, takeoff,

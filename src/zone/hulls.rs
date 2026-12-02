@@ -144,6 +144,16 @@ pub(crate) fn hull_effect(
     }
 }
 
+/// What `kind`, in `phase`, does to one of the Zone's machines (the mecha
+/// stag and the walker drones) standing in its footprint: judged by the
+/// hull rules as a closed, heavy ground hull like the carrier, its engine
+/// its crew (so a grinder, which takes what moves of itself, wrings it) and
+/// its feet on the ground at every step (so heat holds it as it holds a
+/// stopped tyre). Whatever takes it wrecks it for good.
+pub(crate) fn machine_effect(kind: AnomalyKind, phase: Phase, inside: bool) -> HullEffect {
+    hull_effect(kind, HullKind::Carrier, phase, inside, (true, false))
+}
+
 /// Whether the wreck `kind` makes keeps its crew aboard: a hull sunk in the
 /// colloid or stuck on scalding ground stays where it was taken, and whoever
 /// is in it must get out (E) before the anomaly has them as it has someone
@@ -400,6 +410,41 @@ mod tests {
                     "{kind:?} on the {hull:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    // A machine is judged as a hull: scrap flattened by a bald, sunk in
+    // jelly, scorched by heat and a bolt, wrung by a grinder, battered by a
+    // whirl; never outside, by a sleeper, a spent grinder or a calm ghost.
+    fn a_machine_is_judged_as_a_hull() {
+        use AnomalyKind::*;
+        let wrecked = [
+            MosquitoBald,
+            MeatGrinder,
+            WitchsJelly,
+            MerryGhost,
+            Lightning,
+            HeatPatch,
+        ];
+        for kind in AnomalyKind::ALL {
+            let phase = if kind == Lightning { STRIKING } else { ACTIVE };
+            let expected = if wrecked.contains(&kind) {
+                HullEffect::Wreck
+            } else {
+                HullEffect::None
+            };
+            assert_eq!(machine_effect(kind, phase, true), expected, "{kind:?}");
+            assert_eq!(machine_effect(kind, phase, false), HullEffect::None);
+            let dormant = Phase {
+                dormant: true,
+                ..phase
+            };
+            assert_eq!(machine_effect(kind, dormant, true), HullEffect::None);
+        }
+        assert_eq!(machine_effect(Lightning, ACTIVE, true), HullEffect::None);
+        for kind in [MeatGrinder, MerryGhost] {
+            assert_eq!(machine_effect(kind, CALM, true), HullEffect::None);
         }
     }
 

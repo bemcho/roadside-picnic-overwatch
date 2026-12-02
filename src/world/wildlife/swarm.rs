@@ -1,5 +1,6 @@
 //! Flies over remains: a dozen dark specks circling close over a carcass
-//! (`victims.rs`) or, through `Swarm`, any remains that ask for them. They
+//! for as long as it lies (`bodies.rs`) or, through `Swarm`, any remains
+//! that ask for them. They
 //! show by day only; `audio/anomalies.rs` gives them their buzz.
 
 use bevy::prelude::*;
@@ -20,13 +21,13 @@ pub(crate) struct Swarm {
 
 impl Swarm {
     /// Flies that stay as long as the remains do.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for grinder and heat remains (plan 03)")
-    )]
     pub(crate) const FOREVER: Self = Self { left: None };
 
-    /// Flies that leave after `seconds`, as a carcass sinks.
+    /// Flies that leave after `seconds`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "for remains that fade (dressing flies)")
+    )]
     pub(crate) fn lasting(seconds: f32) -> Self {
         Self {
             left: Some(seconds),

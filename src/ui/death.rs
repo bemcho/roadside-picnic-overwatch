@@ -12,7 +12,7 @@ use crate::player::{Cause, DeathMotion, Died, PlayerCamera, Respawn, Who, motion
 use crate::save::{LoadSave, NewestSave, Progress, retry};
 use crate::states::{Expedition, InGamePhase};
 use crate::world::Explored;
-use crate::zone::Discoveries;
+use crate::zone::{Discoveries, RemainsLog};
 
 use super::text;
 
@@ -164,22 +164,29 @@ fn veil(age: f32) -> Color {
 }
 
 /// What a death on Chapter 4's walk knows: whether it was under way, the
-/// newest save, and what the fatal try found and surveyed.
+/// newest save, and what the fatal try found, surveyed and left.
 type WalkLost<'w> = (
     Option<Res<'w, State<Expedition>>>,
     Option<Res<'w, NewestSave>>,
     Option<Res<'w, Discoveries>>,
     Option<Res<'w, Explored>>,
+    Option<Res<'w, RemainsLog>>,
 );
 
 /// The save a death loads: on the walk, the newest, keeping its killer
 /// marked; `None` off the walk, or with no save, and the stalker wakes at
 /// the hangar instead.
-fn walk_retry((expedition, newest, found, explored): WalkLost) -> Option<Progress> {
+fn walk_retry((expedition, newest, found, explored, remains): WalkLost) -> Option<Progress> {
     let walking = expedition.is_some_and(|walk| *walk.get() == Expedition::UnderWay);
     let (found, explored) = found.zip(explored)?;
     let newest = newest.filter(|_| walking).and_then(|newest| (newest.0)())?;
-    Some(retry(newest, &found, &explored))
+    let none = RemainsLog::default();
+    Some(retry(
+        newest,
+        &found,
+        &explored,
+        remains.as_deref().unwrap_or(&none),
+    ))
 }
 
 /// Once the death motion's beat has played, drains the view, darkens the

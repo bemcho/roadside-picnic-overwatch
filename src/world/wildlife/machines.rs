@@ -2,6 +2,8 @@
 //! waves from the middle of the Zone and march blindly east on the Perimeter,
 //! over water, slopes and ruins alike, until a gun brings them down or they
 //! walk into the wall and power down. Either way they fall, sink and are gone.
+//! One an anomaly takes (`victims.rs`) stays there for good, a smouldering
+//! wreck the remains log keeps (`bodies.rs`).
 
 use std::f32::consts::TAU;
 
@@ -9,8 +11,11 @@ use bevy::prelude::*;
 
 use crate::world::WorldClock;
 use crate::world::cordon::PERIMETER_X;
+use crate::world::explosions::Smoulder;
 use crate::world::terrain::lattice_hash;
+use crate::zone::remains::CreatureBody;
 
+use super::bodies::{Lies, rest_of};
 use super::downed::Downed;
 use super::movement::{Wildlife, dry_ground, heading};
 use super::sound::MotionSound;
@@ -22,7 +27,8 @@ pub(super) const MODELS: [Kind; 3] = [Kind::Mechastag, Kind::Clawdrone, Kind::Di
 /// In-game hours between waves (12 real minutes), and the machines in each.
 const WAVE_HOURS: f32 = 12.0;
 const WAVE_SIZE: u32 = 5;
-/// No new machines while this many are about: the time-lapse runs waves 40 times faster.
+/// No new machines while this many march: the time-lapse runs waves 40 times
+/// faster. Wrecks, down for good, do not count.
 const MOST: usize = 15;
 /// The middle of the Zone, halfway from the map's west edge to the Perimeter.
 pub(super) const ZONE_MIDDLE: Vec2 = Vec2::new((PERIMETER_X - HALF_SIZE) / 2.0, 0.0);
@@ -109,7 +115,7 @@ pub(in crate::world) fn launch_machines(
     terrain: Res<Terrain>,
     models: Option<Res<WildlifeModels>>,
     yard: Query<Entity, With<MachineYard>>,
-    machines: Query<(), With<Machine>>,
+    machines: Query<(), (With<Machine>, Without<Downed>)>,
     mut waves: Local<Waves>,
 ) {
     let (Some(models), Ok(yard)) = (models, yard.single()) else {
@@ -147,6 +153,42 @@ pub(in crate::world) fn launch_machines(
             .insert((pose, marcher.machine));
         }
     });
+}
+
+/// Puts back the wreck remains record `id` keeps: down where it was taken,
+/// as its anomaly left it, smouldering.
+pub(super) fn spawn_wreck(
+    yard: &mut ChildSpawnerCommands,
+    models: &WildlifeModels,
+    terrain: &Terrain,
+    id: u64,
+    body: &CreatureBody,
+) {
+    let rest = rest_of(body, body.species, terrain);
+    let route = Route {
+        center: body.at,
+        radius: Vec2::ZERO,
+        phase: 0.0,
+        speed: 0.0,
+    };
+    let facing = Vec2::new(body.yaw.sin(), body.yaw.cos());
+    spawn_seen(
+        yard,
+        models,
+        terrain,
+        (body.species, route, None),
+        HERD_VIEW,
+    )
+    .insert((
+        rest,
+        Machine {
+            heading: facing,
+            speed: 0.0,
+        },
+        Downed::laid(body.side, body.pose, rest),
+        Lies(id),
+        Smoulder::new(id),
+    ));
 }
 
 /// The machines on their march: not one a gun brought down.

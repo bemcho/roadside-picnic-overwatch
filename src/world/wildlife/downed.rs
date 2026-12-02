@@ -3,8 +3,9 @@
 //! fresh animal, so the belt along the wall stays populated. A machine
 //! (`machines.rs`) does not return: once sunk, it is gone. One a gun shot
 //! blows up as it falls (`explosions.rs`); one that walked into the wall only
-//! powers down. An anomaly's victim (`victims.rs`) is a carcass: it lies for
-//! minutes under flies, flattened if a bald took it, before it returns.
+//! powers down. An anomaly's victim (`victims.rs`) lies for good, posed as
+//! its anomaly leaves it (`zone::remains::Pose`), until the remains log lets
+//! it sink out (`bodies.rs`); a mutant taken so never returns.
 
 use bevy::prelude::*;
 
@@ -13,6 +14,7 @@ use super::movement::{Wildlife, smooth};
 use super::mutants::{Mutant, PackMember, PackPatrol};
 use super::{Kind, Terrain};
 use crate::world::explosions::Blast;
+use crate::zone::remains::Pose;
 
 /// Seconds to tip over, to lie on the ground and to sink out of sight.
 const FALL: f32 = 0.6;
@@ -20,12 +22,14 @@ const LIE: f32 = 8.0;
 const SINK: f32 = 2.5;
 /// Seconds after the hit when the animal returns to its route.
 const RETURN: f32 = 45.0;
-/// Seconds an anomaly's carcass lies before it sinks.
-pub(super) const CARCASS: f32 = 240.0;
 /// How flat a bald presses its victim, as a share of its height.
 const FLAT: f32 = 0.22;
 /// How far it rolls, short of lying flat, in radians.
 const ROLL: f32 = 1.45;
+/// How deep a jelly holds its victim, as a share of its height.
+const HALF_SUNK: f32 = 0.45;
+/// How far a grinder wrings its victim about its length, in radians.
+const WRING: f32 = 0.9;
 
 /// A creature brought down: it stops moving and posing until it returns.
 #[derive(Component, Clone, Copy, Debug)]
@@ -37,10 +41,13 @@ pub(in crate::world) struct Downed {
     rest: Option<Transform>,
     /// Whether a gun brought it down, rather than it powering down.
     shot: bool,
-    /// Seconds it lies before it sinks.
+    /// Seconds it lies before it sinks: for good, for an anomaly's victim
+    /// the Zone keeps.
     lie: f32,
-    /// Pressed flat where it stood, rather than tipped on its side.
-    crushed: bool,
+    /// How it lies.
+    pose: Pose,
+    /// Taken for good: it never returns to its route.
+    for_good: bool,
 }
 
 impl Downed {
@@ -51,7 +58,8 @@ impl Downed {
             rest: None,
             shot: false,
             lie: LIE,
-            crushed: false,
+            pose: Pose::Felled,
+            for_good: false,
         }
     }
 
@@ -63,23 +71,65 @@ impl Downed {
         }
     }
 
-    /// An anomaly's victim, `crushed` flat by a bald.
-    pub(super) fn carcass(side: f32, crushed: bool) -> Self {
+    /// An anomaly's victim: it falls as `pose` says and lies for good.
+    pub(super) fn remains(side: f32, pose: Pose) -> Self {
         Self {
-            lie: CARCASS,
-            crushed,
+            lie: f32::INFINITY,
+            pose,
+            for_good: true,
             ..Self::new(side)
         }
     }
 
+    /// An anomaly's victim put back where its record lies, `rest` as it
+    /// stood: already down.
+    pub(super) fn laid(side: f32, pose: Pose, rest: Transform) -> Self {
+        Self {
+            elapsed: FALL,
+            rest: Some(rest),
+            ..Self::remains(side, pose)
+        }
+    }
+
+    /// One taken for good whose body is no longer kept: out of sight at once.
+    pub(super) fn gone() -> Self {
+        Self {
+            elapsed: FALL + SINK,
+            lie: 0.0,
+            for_good: true,
+            ..Self::new(1.0)
+        }
+    }
+
+    /// Whether it was taken for good, lying or gone.
+    pub(super) fn for_good(&self) -> bool {
+        self.for_good
+    }
+
+    /// Lets a body go: it sinks out from now, and never returns.
+    pub(super) fn sink_out(&mut self) {
+        self.lie = self.lie.min((self.elapsed - FALL).max(0.0));
+        self.for_good = true;
+    }
+
     /// Seconds after the hit when it returns to its route.
     fn returns(&self) -> f32 {
-        RETURN - LIE + self.lie
+        if self.for_good {
+            f32::INFINITY
+        } else {
+            RETURN - LIE + self.lie
+        }
     }
 
     pub(super) fn sink_depth(&self) -> f32 {
         let size = self.rest.map_or(0.0, |rest| rest.scale.x);
-        size * 0.9 * fall(self.elapsed, self.lie).1
+        let (tip, sink) = fall(self.elapsed, self.lie);
+        let held = if self.pose == Pose::HalfSunk {
+            HALF_SUNK * tip
+        } else {
+            0.0
+        };
+        size * (held + (0.9 - held) * sink)
     }
 }
 
@@ -119,7 +169,7 @@ pub(in crate::world) fn fell_downed(
     mut blasts: MessageWriter<Blast>,
 ) {
     let dt = time.delta_secs();
-    for (entity, mut down, mut pose, mut motion, mutant, member, mut visibility, machine) in
+    for (entity, mut down, mut pose, mut motion, mut mutant, member, mut visibility, machine) in
         &mut downed
     {
         if machine && down.shot && down.rest.is_none() {
@@ -135,27 +185,24 @@ pub(in crate::world) fn fell_downed(
             continue;
         }
         if down.elapsed >= down.returns() {
-            *motion = motion.reborn();
-            if let Some(mut mutant) = mutant {
-                *mutant = mutant.reborn(motion.kind);
-            }
             let time = member
                 .and_then(|member| packs.get(member.0).ok())
                 .map_or(0.0, PackPatrol::time);
-            *pose = motion.pose_at(&terrain, time);
+            rise(
+                &mut motion,
+                mutant.as_deref_mut(),
+                &mut pose,
+                &terrain,
+                time,
+            );
             *visibility = Visibility::Inherited;
             commands.entity(entity).remove::<Downed>();
             continue;
         }
         let (tip, sink) = fall(down.elapsed, down.lie);
         let size = rest.scale.x;
-        if down.crushed {
-            pose.scale = rest.scale * Vec3::new(1.0 + 0.3 * tip, 1.0 - (1.0 - FLAT) * tip, 1.0);
-        } else {
-            // The origin is at its feet: lift it by about half its girth as it rolls.
-            pose.rotation = rest.rotation * Quat::from_rotation_z(-down.side * ROLL * tip);
-        }
-        let lift = if down.crushed && motion.kind == Kind::Mutt {
+        lay(&mut pose, &rest, down.pose, down.side * tip);
+        let lift = if down.pose == Pose::Flattened && motion.kind == Kind::Mutt {
             0.0
         } else {
             0.12 * tip
@@ -165,6 +212,44 @@ pub(in crate::world) fn fell_downed(
             *visibility = Visibility::Hidden;
         }
     }
+}
+
+/// Poses a body from `rest` as `pose` lays it, `turn` of the way over on
+/// its side (signed by the side, 0 standing): a bald presses it flat and
+/// wide, a grinder rolls and wrings it thin along its length, any other
+/// kind rolls it; the origin is at its feet, so a roll lifts it by about
+/// half its girth (`fell_downed`), and a jelly holds it half sunk
+/// (`Downed::sink_depth`).
+fn lay(pose: &mut Transform, rest: &Transform, how: Pose, turn: f32) {
+    let tip = turn.abs();
+    let roll = Quat::from_rotation_z(-turn * ROLL);
+    match how {
+        Pose::Flattened => {
+            pose.scale = rest.scale * Vec3::new(1.0 + 0.3 * tip, 1.0 - (1.0 - FLAT) * tip, 1.0);
+        }
+        Pose::Wrung => {
+            pose.rotation = rest.rotation * roll * Quat::from_rotation_x(WRING * turn);
+            pose.scale =
+                rest.scale * Vec3::new(1.0 - 0.3 * tip, 1.0 - 0.15 * tip, 1.0 + 0.15 * tip);
+        }
+        Pose::Felled | Pose::HalfSunk | Pose::Scorched => pose.rotation = rest.rotation * roll,
+    }
+}
+
+/// Sends a creature back to the start of its route, a fresh animal, at
+/// `time` of its pack's circuit.
+pub(super) fn rise(
+    motion: &mut Wildlife,
+    mutant: Option<&mut Mutant>,
+    pose: &mut Transform,
+    terrain: &Terrain,
+    time: f32,
+) {
+    *motion = motion.reborn();
+    if let Some(mutant) = mutant {
+        *mutant = mutant.reborn(motion.kind);
+    }
+    *pose = motion.pose_at(terrain, time);
 }
 
 #[cfg(test)]
@@ -183,10 +268,8 @@ mod tests {
         assert_eq!(fall(FALL + LIE + SINK, LIE), (1.0, 1.0));
     }
 
-    #[test]
-    // An anomaly's victim lies for minutes, not seconds, and a bald's lies
-    // flattened instead of on its side; then it returns as any other does.
-    fn an_anomaly_carcass_lies_long_and_a_bald_flattens_it() {
+    /// A Mutt on its route, standing still, and an app that fells it.
+    fn felling() -> (App, Wildlife, Transform) {
         let terrain = Terrain::new();
         let route = Route {
             center: Vec2::new(-400.0, 300.0),
@@ -195,72 +278,110 @@ mod tests {
             speed: 0.0,
         };
         let mutt = Wildlife::new(Kind::Mutt, route, None);
-        let mut app = App::new();
-        app.insert_resource(Time::<()>::default())
-            .insert_resource(terrain.clone())
-            .add_message::<Blast>()
-            .add_systems(Update, fell_downed);
         let pose = mutt.initial_pose(&terrain);
-        let [crushed, felled] = [true, false].map(|crushed| {
-            app.world_mut()
-                .spawn((
-                    pose,
-                    Wildlife::new(Kind::Mutt, route, None),
-                    Visibility::default(),
-                    Downed::carcass(1.0, crushed),
-                ))
-                .id()
-        });
-        let run = |app: &mut App, seconds: f32| {
-            for _ in 0..(seconds / 0.5).round() as u32 {
-                app.world_mut()
-                    .resource_mut::<Time>()
-                    .advance_by(Duration::from_millis(500));
-                app.update();
-            }
-        };
-        run(&mut app, 60.0);
-        let flat = app.world().get::<Transform>(crushed).unwrap();
-        assert!(flat.scale.y < 0.4 * pose.scale.y && flat.rotation == pose.rotation);
-        let side = app.world().get::<Transform>(felled).unwrap();
-        assert!(side.scale == pose.scale && side.rotation != pose.rotation);
-        for id in [crushed, felled] {
-            assert!(app.world().get::<Downed>(id).is_some());
-            assert_eq!(
-                app.world().get::<Visibility>(id),
-                Some(&Visibility::Inherited)
-            );
-        }
-        run(&mut app, CARCASS + RETURN - LIE - 60.0 + 1.0);
-        for id in [crushed, felled] {
-            assert!(app.world().get::<Downed>(id).is_none(), "never returned");
-            assert_eq!(app.world().get::<Transform>(id).unwrap().scale, pose.scale);
-        }
-    }
-
-    #[test]
-    fn a_crushed_mutt_stays_on_the_ground_before_it_sinks() {
-        let terrain = Terrain::new();
-        let route = Route {
-            center: Vec2::new(-400.0, 300.0),
-            radius: Vec2::ZERO,
-            phase: 0.0,
-            speed: 0.0,
-        };
-        let motion = Wildlife::new(Kind::Mutt, route, None);
-        let rest = motion.initial_pose(&terrain);
         let mut app = App::new();
         app.insert_resource(Time::<()>::default())
             .insert_resource(terrain)
             .add_message::<Blast>()
             .add_systems(Update, fell_downed);
+        (app, mutt, pose)
+    }
+
+    fn run(app: &mut App, seconds: f32) {
+        for _ in 0..(seconds / 0.5).round() as u32 {
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_millis(500));
+            app.update();
+        }
+    }
+
+    #[test]
+    // An anomaly's victim lies for good, posed by its anomaly: a bald's
+    // flattened, a jelly's half sunk, a grinder's wrung, a bolt's felled.
+    // Let go, it sinks out and never returns.
+    fn an_anomaly_victim_lies_for_good_as_its_anomaly_left_it() {
+        let (mut app, mutt, pose) = felling();
+        let poses = [Pose::Flattened, Pose::HalfSunk, Pose::Wrung, Pose::Scorched];
+        let bodies = poses.map(|how| {
+            app.world_mut()
+                .spawn((
+                    pose,
+                    mutt.reborn(),
+                    Visibility::default(),
+                    Downed::remains(1.0, how),
+                ))
+                .id()
+        });
+        run(&mut app, 3600.0);
+        let lying = |app: &App, id| *app.world().get::<Transform>(id).unwrap();
+        let [flat, sunk, wrung, felled] = bodies.map(|id| lying(&app, id));
+        assert!(flat.scale.y < 0.4 * pose.scale.y && flat.rotation == pose.rotation);
+        assert!(sunk.translation.y < pose.translation.y - 0.3 * pose.scale.x);
+        assert!(wrung.scale.x < pose.scale.x && wrung.rotation != felled.rotation);
+        assert!(felled.scale == pose.scale && felled.rotation != pose.rotation);
+        for id in bodies {
+            assert!(app.world().get::<Downed>(id).is_some(), "still lying");
+            assert_eq!(
+                app.world().get::<Visibility>(id),
+                Some(&Visibility::Inherited)
+            );
+        }
+        for id in bodies {
+            app.world_mut().get_mut::<Downed>(id).unwrap().sink_out();
+        }
+        run(&mut app, SINK + RETURN + 1.0);
+        for id in bodies {
+            assert!(app.world().get::<Downed>(id).is_some(), "never returns");
+            assert_eq!(app.world().get::<Visibility>(id), Some(&Visibility::Hidden));
+        }
+    }
+
+    #[test]
+    // Put back from a save, a body lies at once where its record says,
+    // without falling again; one gone for good is out of sight at once.
+    fn a_laid_body_lies_at_once_and_a_gone_one_is_hidden() {
+        let (mut app, mutt, pose) = felling();
+        let mut rest = pose;
+        rest.translation += Vec3::new(4.0, 0.0, -2.0);
+        let laid = app
+            .world_mut()
+            .spawn((
+                pose,
+                mutt.reborn(),
+                Visibility::default(),
+                Downed::laid(-1.0, Pose::Flattened, rest),
+            ))
+            .id();
+        let gone = app
+            .world_mut()
+            .spawn((pose, mutt, Visibility::default(), Downed::gone()))
+            .id();
+        run(&mut app, 0.5);
+        let body = app.world().get::<Transform>(laid).unwrap();
+        assert!(body.translation.xz().distance(rest.translation.xz()) < 1e-4);
+        assert!(
+            body.scale.y < 0.3 * pose.scale.y,
+            "flat from the first frame"
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(gone),
+            Some(&Visibility::Hidden)
+        );
+        run(&mut app, RETURN + 1.0);
+        assert!(app.world().get::<Downed>(gone).is_some(), "never returns");
+    }
+
+    #[test]
+    fn a_crushed_mutt_stays_on_the_ground_before_it_sinks() {
+        let (mut app, motion, rest) = felling();
         let dog = app
             .world_mut()
             .spawn((
                 rest,
                 motion,
                 Visibility::default(),
-                Downed::carcass(1.0, true),
+                Downed::remains(1.0, Pose::Flattened),
             ))
             .id();
         app.world_mut()
@@ -274,9 +395,10 @@ mod tests {
         );
         assert!(flattened.scale.y < rest.scale.y * 0.3);
 
+        app.world_mut().get_mut::<Downed>(dog).unwrap().sink_out();
         app.world_mut()
             .resource_mut::<Time>()
-            .advance_by(Duration::from_secs_f32(CARCASS + SINK * 0.5));
+            .advance_by(Duration::from_secs_f32(SINK * 0.5));
         app.update();
         assert!(
             app.world().get::<Transform>(dog).unwrap().translation.y < rest.translation.y - 0.3
