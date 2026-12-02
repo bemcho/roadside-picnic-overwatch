@@ -783,11 +783,13 @@ waypoints change. `move_player`:
 
 1. reads camera-relative WASD input (which cancels an order), otherwise
    steers toward the order's next waypoint,
-2. eases planar velocity,
-3. resolves pillar collisions with `push_out` against climbable solids the
-   stalker's 90 kg doesn't knock down, and with `fence_out` against
-   `Unclimbable` ones,
-4. rejects moves into disallowed deep water,
+2. accelerates or brakes planar velocity every Update toward the selected pace,
+   enforcing crawl, bog, injury and water speed limits immediately and limiting
+   an order's step to its next waypoint,
+3. resolves pillar collisions in bounded steps with `push_out` against
+   climbable solids the stalker's 90 kg doesn't knock down, and with `fence_out`
+   against `Unclimbable` ones,
+4. rejects each step into disallowed deep water,
 5. samples `Terrain::mesh_height_at`, raised to a pillar top the body stands
    on (`support_height`),
 6. climbs a blocking solid ahead (`climb_top`, 1.2 m/s) or applies jump/gravity,

@@ -93,6 +93,11 @@ const LIMP_PACE: f32 = 0.5;
 /// The share of the walking pace left wading through a bog's mud.
 const MIRE_PACE: f32 = 0.5;
 
+/// Reaches a full run from rest in 30 ms.
+const ACCELERATION: f32 = 150.0;
+/// Stops or begins reversing a full run within one 120 Hz update.
+const BRAKING: f32 = 600.0;
+
 /// Wading through a bog's mud (`world::dressing`): half the walking pace,
 /// and no running.
 #[derive(Component, Clone, Copy, Debug, Default)]
@@ -538,13 +543,15 @@ fn move_player(
     let speed = speed * (1.0 - 0.46 * wading.min(1.0));
     let dt = time.delta_secs();
     let desired = direction.xz() * speed;
-    let rate = if crawling { 26.0 } else { 18.0 };
-    locomotion.planar_velocity = locomotion.planar_velocity.lerp(desired, response(rate, dt));
-    if crawling || wading > 0.0 {
-        locomotion.planar_velocity = locomotion.planar_velocity.clamp_length_max(speed);
-    }
-    if desired == Vec2::ZERO && locomotion.planar_velocity.length_squared() < 0.001 {
-        locomotion.planar_velocity = Vec2::ZERO;
+    locomotion.planar_velocity =
+        steer_velocity(locomotion.planar_velocity, desired, dt).clamp_length_max(speed);
+    if ordered.is_some()
+        && dt > 0.0
+        && let Some(next) = order.waypoints().first()
+    {
+        // A long frame must not carry a click order past its waypoint.
+        let remaining = transform.translation.xz().distance(*next);
+        locomotion.planar_velocity = locomotion.planar_velocity.clamp_length_max(remaining / dt);
     }
     // The stalker faces +Z in the rig's resting pose.
     let velocity = locomotion.planar_velocity;
@@ -556,21 +563,28 @@ fn move_player(
     let target = transform.translation + step;
     let feet = target.y;
     let body = if crawling { PRONE } else { STANDING };
-    let clear = push_out(target.xz(), feet, body, solids(&colliders, false));
-    let clear = fence_out(clear, feet, body, solids(&colliders, true));
     let from = transform.translation.xz();
     let limit = if crawling { 0.28 } else { 1.05 };
-    let clear = if terrain.can_wade(from, clear, limit) {
-        clear
-    } else {
-        from
-    };
+    // Keep a long frame from crossing a thin pillar between endpoint checks.
+    let pieces = (step.length() / (body.radius * 0.5)).ceil().max(1.0) as u32;
+    let stride = step.xz() / pieces as f32;
+    let mut clear = from;
+    let mut probe = target.xz();
+    for _ in 0..pieces {
+        probe = clear + stride;
+        let pushed = push_out(probe, feet, body, solids(&colliders, false));
+        let pushed = fence_out(pushed, feet, body, solids(&colliders, true));
+        if !terrain.can_wade(clear, pushed, limit) {
+            break;
+        }
+        clear = pushed;
+    }
     let ground = ground_position(&terrain, Vec3::new(clear.x, feet, clear.y));
     let top = support_height(ground.xz(), feet, body.radius, solids(&colliders, false));
     let ground = ground.with_y(top.map_or(ground.y, |top| top.max(ground.y)));
     let toward = direction.xz().normalize_or_zero();
     let climb = (!crawling && toward != Vec2::ZERO)
-        .then(|| climb_top(target.xz(), feet, body, toward, solids(&colliders, false)))
+        .then(|| climb_top(probe, feet, body, toward, solids(&colliders, false)))
         .flatten();
     if dt > 0.0 && ground.xz().distance_squared(target.xz()) > 1e-8 {
         locomotion.planar_velocity = (ground.xz() - from).clamp_length_max(step.length()) / dt;
@@ -611,6 +625,12 @@ fn move_player(
     };
 }
 
+fn steer_velocity(current: Vec2, desired: Vec2, dt: f32) -> Vec2 {
+    let braking = desired.length_squared() < current.length_squared() || current.dot(desired) < 0.0;
+    let rate = if braking { BRAKING } else { ACCELERATION };
+    current + (desired - current).clamp_length_max(rate * dt)
+}
+
 fn response(rate: f32, dt: f32) -> f32 {
     -(-rate * dt).exp_m1()
 }
@@ -645,6 +665,8 @@ fn ground_position(terrain: &Terrain, position: Vec3) -> Vec3 {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -1007,33 +1029,459 @@ mod tests {
         let travelled = feet(&app, player).xz().length();
         let crawl_speed = Player::default().crawl_speed;
         assert!(
-            (1.30..crawl_speed * 39.0 * 0.05).contains(&travelled),
+            travelled >= 1.30 && travelled <= crawl_speed * 39.0 * 0.05 + 1e-4,
             "{travelled} m"
         );
     }
 
-    #[test]
-    fn movement_eases_in_and_stops_without_a_long_slide() {
-        let (mut app, player) = moving_app(&[KeyCode::KeyW, KeyCode::ShiftLeft]);
-        app.update();
-        let start = feet(&app, player);
-        app.update();
-        let first = start.distance(feet(&app, player));
-        assert!((0.05..0.20).contains(&first));
-        for _ in 0..15 {
-            app.update();
+    fn responsive_app() -> (App, Entity) {
+        let terrain = Terrain::new();
+        let start = ground_position(&terrain, Vec3::ZERO);
+        assert_eq!(terrain.water_depth_at(start.x, start.z), 0.0);
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .insert_resource(terrain)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_systems(Update, move_player);
+        app.world_mut()
+            .spawn((Transform::default(), OrbitCamera::default()));
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Locomotion {
+                    grounded: true,
+                    ..default()
+                },
+                Transform::from_translation(start),
+            ))
+            .id();
+        (app, player)
+    }
+
+    fn advance_update(app: &mut App, dt: Duration) {
+        app.world_mut().resource_mut::<Time>().advance_by(dt);
+        app.world_mut().run_schedule(Update);
+    }
+
+    fn responsive_step(app: &mut App, player: Entity, dt: Duration) {
+        advance_update(app, dt);
+        let at = feet(app, player);
+        assert_eq!(
+            app.world().resource::<Terrain>().water_depth_at(at.x, at.z),
+            0.0,
+            "response fixture must remain dry at {at}"
+        );
+    }
+
+    fn planar_velocity(app: &App, player: Entity) -> Vec2 {
+        app.world()
+            .get::<Locomotion>(player)
+            .expect("locomotion")
+            .planar_velocity
+    }
+
+    #[derive(Debug)]
+    struct ResponseTrial {
+        fps: u32,
+        first_motion: f32,
+        first_speed: f32,
+        ninety_percent: f32,
+        run_distance: f32,
+        release_speed: f32,
+        stopped: f32,
+        coast_distance: f32,
+        first_reverse_step: f32,
+        reversed: f32,
+        reverse_distance: f32,
+        maximum_speed: f32,
+    }
+
+    fn response_trial(fps: u32) -> ResponseTrial {
+        let (mut app, player) = responsive_app();
+        let dt = Duration::from_secs_f64(1.0 / f64::from(fps));
+        let seconds = dt.as_secs_f32();
+        let speed = Player::default().run_speed;
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::KeyW);
+            keys.press(KeyCode::ShiftLeft);
         }
-        let release = feet(&app, player);
+
+        let start = feet(&app, player);
+        let mut first_motion = None;
+        let mut first_speed = 0.0;
+        let mut ninety_percent = None;
+        let mut maximum_speed: f32 = 0.0;
+        for frame in 1..=fps / 2 {
+            responsive_step(&mut app, player, dt);
+            let travelled = start.z - feet(&app, player).z;
+            let velocity = planar_velocity(&app, player).length();
+            if frame == 1 {
+                first_speed = travelled / seconds;
+            }
+            if travelled > 1e-6 && first_motion.is_none() {
+                first_motion = Some(frame as f32 * seconds);
+            }
+            if velocity >= 0.9 * speed && ninety_percent.is_none() {
+                ninety_percent = Some(frame as f32 * seconds);
+            }
+            maximum_speed = maximum_speed.max(velocity);
+        }
+        let run_distance = start.z - feet(&app, player).z;
+
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .release(KeyCode::KeyW);
-        for _ in 0..12 {
-            app.update();
+        let release = feet(&app, player);
+        let mut release_speed = 0.0;
+        let mut stopped = None;
+        for frame in 1..=fps / 2 {
+            responsive_step(&mut app, player, dt);
+            let velocity = planar_velocity(&app, player).length();
+            if frame == 1 {
+                release_speed = velocity;
+            }
+            if velocity <= 0.05 && stopped.is_none() {
+                stopped = Some(frame as f32 * seconds);
+            }
+            maximum_speed = maximum_speed.max(velocity);
         }
-        let stopped = feet(&app, player);
-        assert!((0.08..0.3).contains(&release.xz().distance(stopped.xz())));
-        app.update();
-        assert_eq!(feet(&app, player), stopped);
+        let coast_distance = release.z - feet(&app, player).z;
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        for _ in 0..fps / 2 {
+            responsive_step(&mut app, player, dt);
+        }
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(KeyCode::KeyW);
+            keys.press(KeyCode::KeyS);
+        }
+        let reverse = feet(&app, player);
+        let mut first_reverse_step = 0.0;
+        let mut reversed = None;
+        for frame in 1..=fps / 2 {
+            let before = feet(&app, player);
+            responsive_step(&mut app, player, dt);
+            let step = feet(&app, player).z - before.z;
+            if frame == 1 {
+                first_reverse_step = step;
+            }
+            if step > 1e-6 && reversed.is_none() {
+                reversed = Some(frame as f32 * seconds);
+            }
+            maximum_speed = maximum_speed.max(planar_velocity(&app, player).length());
+        }
+        ResponseTrial {
+            fps,
+            first_motion: first_motion.unwrap_or(f32::INFINITY),
+            first_speed,
+            ninety_percent: ninety_percent.unwrap_or(f32::INFINITY),
+            run_distance,
+            release_speed,
+            stopped: stopped.unwrap_or(f32::INFINITY),
+            coast_distance,
+            first_reverse_step,
+            reversed: reversed.unwrap_or(f32::INFINITY),
+            reverse_distance: feet(&app, player).z - reverse.z,
+            maximum_speed,
+        }
+    }
+
+    #[test]
+    fn responsive_intent_without_fixed_tick() {
+        #[derive(Resource, Default)]
+        struct FixedTicks(u32);
+
+        let (mut app, player) = responsive_app();
+        app.init_resource::<FixedTicks>()
+            .add_systems(FixedUpdate, |mut ticks: ResMut<FixedTicks>| ticks.0 += 1);
+        let dt = Duration::from_secs_f64(1.0 / 120.0);
+        let start = feet(&app, player);
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::KeyW);
+            keys.press(KeyCode::ShiftLeft);
+        }
+        responsive_step(&mut app, player, dt);
+
+        assert_eq!(app.world().resource::<FixedTicks>().0, 0);
+        let accepted = start.z - feet(&app, player).z;
+        let requested = Player::default().run_speed * dt.as_secs_f32();
+        assert!(
+            accepted >= requested * 0.25 && accepted <= requested + 1e-5,
+            "first Update accepted {accepted:.5} m of {requested:.5} m"
+        );
+    }
+
+    #[test]
+    fn responsive_release_and_reverse() {
+        let trial = response_trial(120);
+        assert!(
+            trial.release_speed <= 0.1 * Player::default().run_speed,
+            "release left {:.3} m/s on its first Update",
+            trial.release_speed
+        );
+        assert!(
+            trial.first_reverse_step > 0.0,
+            "reverse first moved {:.5} m along the new direction",
+            trial.first_reverse_step
+        );
+    }
+
+    #[test]
+    fn responsive_frame_rate_matrix() {
+        let trials = [30, 60, 120].map(response_trial);
+        for trial in &trials {
+            println!(
+                "fps={} first={:.1}ms first_speed={:.3}m/s ninety={:.1}ms \
+                 run={:.3}m release_speed={:.3}m/s stopped={:.1}ms coast={:.3}m \
+                 reverse_first={:.5}m reversed={:.1}ms reverse={:.3}m max={:.3}m/s",
+                trial.fps,
+                trial.first_motion * 1000.0,
+                trial.first_speed,
+                trial.ninety_percent * 1000.0,
+                trial.run_distance,
+                trial.release_speed,
+                trial.stopped * 1000.0,
+                trial.coast_distance,
+                trial.first_reverse_step,
+                trial.reversed * 1000.0,
+                trial.reverse_distance,
+                trial.maximum_speed,
+            );
+        }
+        for trial in &trials {
+            let frame = 1.0 / trial.fps as f32;
+            assert!(trial.first_motion <= frame + 1e-5, "{trial:?}");
+            assert!(trial.ninety_percent <= 0.0401, "{trial:?}");
+            assert!(trial.stopped <= frame + 1e-5, "{trial:?}");
+            assert!(trial.reversed <= frame + 1e-5, "{trial:?}");
+            assert!(
+                trial.maximum_speed <= Player::default().run_speed + 1e-4,
+                "{trial:?}"
+            );
+        }
+        let spread = |values: [f32; 3]| {
+            values.into_iter().fold(f32::NEG_INFINITY, f32::max)
+                - values.into_iter().fold(f32::INFINITY, f32::min)
+        };
+        assert!(spread(trials.each_ref().map(|trial| trial.run_distance)) < 0.08);
+        assert!(spread(trials.each_ref().map(|trial| trial.reverse_distance)) < 0.08);
+    }
+
+    #[test]
+    fn responsive_mouse_order_starts_on_its_first_update() {
+        let (mut app, player) = responsive_app();
+        let dt = Duration::from_secs_f64(1.0 / 120.0);
+        let start = feet(&app, player);
+        app.world_mut()
+            .get_mut::<MoveOrder>(player)
+            .expect("order")
+            .give(
+                vec![start.xz() - Vec2::Y * 5.0],
+                start.xz(),
+                false,
+                orders::STALKER_ARRIVAL,
+            );
+        responsive_step(&mut app, player, dt);
+        let accepted = start.z - feet(&app, player).z;
+        assert!(
+            accepted >= Player::default().walk_speed * dt.as_secs_f32() * 0.25,
+            "order moved {accepted:.5} m on its first Update"
+        );
+        let at = feet(&app, player).xz();
+        assert!(
+            app.world_mut()
+                .get_mut::<MoveOrder>(player)
+                .expect("order")
+                .steer(at)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn responsive_mouse_order_arrives_even_after_long_frames() {
+        let (mut app, player) = responsive_app();
+        let dt = Duration::from_millis(250);
+        let start = feet(&app, player);
+        let target = start.xz() - Vec2::Y * 9.77;
+        app.world_mut()
+            .get_mut::<MoveOrder>(player)
+            .expect("order")
+            .give(vec![target], start.xz(), false, orders::STALKER_ARRIVAL);
+        for _ in 0..20 {
+            responsive_step(&mut app, player, dt);
+        }
+        let at = feet(&app, player).xz();
+        assert!(
+            app.world_mut()
+                .get_mut::<MoveOrder>(player)
+                .expect("order")
+                .steer(at)
+                .is_none(),
+            "order oscillated around {target} from {at}"
+        );
+        assert!(
+            at.distance(target) < 0.4,
+            "stopped at {at}, target {target}"
+        );
+    }
+
+    #[test]
+    fn responsive_entering_a_bog_cannot_keep_running() {
+        let (mut app, player) = responsive_app();
+        let dt = Duration::from_secs_f64(1.0 / 120.0);
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::KeyW);
+            keys.press(KeyCode::ShiftLeft);
+        }
+        for _ in 0..60 {
+            responsive_step(&mut app, player, dt);
+        }
+        assert!(planar_velocity(&app, player).length() > 4.0);
+        app.world_mut().entity_mut(player).insert(Mired);
+        let before = feet(&app, player);
+        responsive_step(&mut app, player, dt);
+        let speed = Player::default().walk_speed * MIRE_PACE;
+        let actual = planar_velocity(&app, player).length();
+        assert!(actual <= speed + 1e-4, "mired but still moving at {actual}");
+        assert!(before.xz().distance(feet(&app, player).xz()) <= speed * dt.as_secs_f32() + 1e-5);
+        assert_ne!(
+            app.world().get::<Locomotion>(player).expect("player").gait,
+            Gait::Run
+        );
+    }
+
+    #[test]
+    fn responsive_entering_prone_enforces_crawl_pace() {
+        let (mut app, player) = responsive_app();
+        let dt = Duration::from_secs_f64(1.0 / 120.0);
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::KeyW);
+            keys.press(KeyCode::ShiftLeft);
+        }
+        for _ in 0..60 {
+            responsive_step(&mut app, player, dt);
+        }
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::ControlLeft);
+            keys.press(KeyCode::Space);
+        }
+        let before = feet(&app, player);
+        responsive_step(&mut app, player, dt);
+        let locomotion = app.world().get::<Locomotion>(player).expect("player");
+        let speed = Player::default().crawl_speed;
+        assert!(locomotion.planar_velocity.length() <= speed + 1e-4);
+        assert!(before.xz().distance(feet(&app, player).xz()) <= speed * dt.as_secs_f32() + 1e-5);
+        assert_eq!(locomotion.gait, Gait::Crawl);
+        assert!(locomotion.grounded);
+    }
+
+    #[test]
+    fn responsive_collision_keeps_only_accepted_motion() {
+        let (mut app, player) = responsive_app();
+        let dt = Duration::from_secs_f64(1.0 / 30.0);
+        let start = ground_position(
+            app.world().resource::<Terrain>(),
+            Vec3::new(0.0, 0.0, -4.20),
+        );
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation = start;
+        solid_ahead(&mut app);
+        let mut walls = app.world_mut().query_filtered::<Entity, With<Collider>>();
+        let wall = walls.single(app.world()).expect("one solid");
+        app.world_mut().entity_mut(wall).insert(Unclimbable);
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::KeyW);
+            keys.press(KeyCode::ShiftLeft);
+        }
+        for _ in 0..15 {
+            let before = feet(&app, player);
+            responsive_step(&mut app, player, dt);
+            let after = feet(&app, player);
+            let accepted = (after.xz() - before.xz()) / dt.as_secs_f32();
+            assert!(after.xz().distance(Vec2::new(0.0, -5.0)) >= 0.75 - 1e-4);
+            assert!((planar_velocity(&app, player) - accepted).length() < 1e-4);
+        }
+        assert!(planar_velocity(&app, player).length() < 1e-4);
+        let before = feet(&app, player);
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(KeyCode::KeyW);
+            keys.press(KeyCode::KeyS);
+        }
+        responsive_step(&mut app, player, dt);
+        assert!(feet(&app, player).z > before.z);
+    }
+
+    #[test]
+    fn responsive_long_frame_cannot_cross_a_thin_wall() {
+        use crate::world::Pillar;
+
+        const WALL: &[Pillar] = &[Pillar::centered(0.05, 2.0)];
+        let (mut app, player) = responsive_app();
+        let center = Vec2::new(0.0, -1.11875);
+        let ground = app.world().resource::<Terrain>().mesh_height_at(center);
+        let pose = Transform::from_xyz(center.x, ground + 1.0, center.y);
+        app.world_mut().spawn((
+            Collider(WALL),
+            Unclimbable,
+            pose,
+            GlobalTransform::from(pose),
+        ));
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::KeyW);
+            keys.press(KeyCode::ShiftLeft);
+        }
+        responsive_step(&mut app, player, Duration::from_millis(250));
+        let at = feet(&app, player);
+        assert!(
+            at.z >= center.y + 0.4 - 1e-4,
+            "crossed a thin wall during one long frame, ending at {at}"
+        );
+    }
+
+    #[test]
+    fn responsive_deep_water_blocks_inward_but_allows_escape() {
+        let (mut app, player) = responsive_app();
+        let dt = Duration::from_secs_f64(1.0 / 30.0);
+        let terrain = app.world().resource::<Terrain>();
+        let start = ground_position(terrain, Vec3::new(-1700.0, 0.0, 760.0));
+        let depth = terrain.water_depth_at(start.x, start.z);
+        let deeper = terrain.water_depth_at(start.x - 0.08, start.z);
+        assert!(depth > 1.05 && deeper > depth, "depths {depth}, {deeper}");
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation = start;
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::KeyA);
+            keys.press(KeyCode::ShiftLeft);
+        }
+        advance_update(&mut app, dt);
+        assert_eq!(feet(&app, player).xz(), start.xz());
+        assert_eq!(planar_velocity(&app, player), Vec2::ZERO);
+
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(KeyCode::KeyA);
+            keys.press(KeyCode::KeyD);
+        }
+        advance_update(&mut app, dt);
+        assert!(feet(&app, player).x > start.x);
+        assert!(planar_velocity(&app, player).length() <= 4.5 * 0.54 + 1e-4);
     }
 
     #[test]
