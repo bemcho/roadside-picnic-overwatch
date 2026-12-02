@@ -2214,20 +2214,22 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 
 | Group | Schedule, gate | Order |
 |---|---|---|
-| `(launch_machines, move_wildlife, move_mutants, march_machines, fell_downed, take_mutants, dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs:237-258`); `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
+| `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> fell_downed), march_machines, dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, and `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
+| `animate_dogs` -> Bevy `AnimationSystems` -> `pose_dogs` -> `ground_fallen_dogs` | PostUpdate, InGame, before transform propagation | After mutant movement and downing: playback follows accepted travel; living and frozen fallen skins are grounded after the clip is evaluated |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
 | `patrol_guards -> animate_guards`; townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running | chains as listed (`world/mod.rs:247-264`) |
 
 Creatures run in `PostUpdate`, after the stalker has moved in `Update`, so they
 react to this frame's position, and before transform propagation, so their
-pose is drawn this frame. `move_wildlife`, `move_mutants`, `march_machines` and
-`fell_downed` touch disjoint sets of entities (plain wildlife, mutants, marching
-machines, downed creatures) and run in parallel. A machine sent by
+pose is drawn this frame. Mutant movement, anomaly casualties and falling are
+ordered with deferred insertions applied between them; the other motion systems
+remain independent. A machine sent by
 `launch_machines` this frame joins the march next frame (its spawn is a command).
 
-### 9.2 Rigs without animation files
+### 9.2 Wildlife rigs
 
-- `Kind` has 16 species (13 creatures and 3 machines); `Rig::build` (`wildlife/rig.rs`) takes the two
+- `Kind` has 16 species (13 creatures and 3 machines); for the unrigged scans,
+  `Rig::build` (`wildlife/rig.rs`) takes the two
   strongest bone influences per vertex from the skinned scan, computes skinned
   bounds once and writes the inverse bind poses as `translation(-pivot)`.
 - Motion is procedural: `pose_wildlife` swings legs from gait phase and clamps
@@ -2238,11 +2240,28 @@ machines, downed creatures) and run in parallel. A machine sent by
 - Routes are prechecked against the terrain and water when the creature spawns,
   not each frame.
 
-**Why procedural rigs (inferred).** The scans come unrigged or with a bare skeleton; a
-handful of bones posed from the gait covers 13 species with no clip assets and
-no animation graph per kind.
+**Why procedural rigs (inferred).** Most scans come unrigged or with a bare skeleton;
+a handful of bones posed from the gait covers them without clip assets. The
+Mutt is the exception: `wildlife/feral_dog.rs` spawns its authored 21-joint
+glTF scene and named walk clip, without passing its weights through `Rig::build`.
+One shared graph plays at accepted ground speed, pauses on a stop, death or
+pause, and is lent to `UnseenRig` when no view sees it. A measured floor
+offset and local terrain tilt ground the scene; its one walk is also sped up
+for a sprint, not replaced by a run clip. Its physical target bounds do not
+depend on the import scale. On falling, its frozen skinned surface is sampled
+against the rendered ground; the resulting height is reused once it lies still.
 
 ### 9.3 Mutants
+
+`spawn_routes` assigns two of the existing Mutts to the already-validated
+circuit near (5.83, -243.45), with starts one-third of a circuit apart. It
+retains the other species, site coverage, a Mutt near the Perimeter and ten of
+the twelve original Mutt circuits. A `PackPatrol` advances one shared clock
+while any standing packmate is within `ROAM` of the stalker; otherwise the
+standing dogs hold their positions and clock together. Each dog keeps its own
+slot, temperament and encounter decisions, steering back to the moving slot
+after chasing or fleeing. A sunk dog returns to that slot, not its old starting
+point.
 
 `Mutant::decide` (`wildlife/mutants.rs:107`) runs a small `Activity` machine
 (`:41-51`) per mutant, leashed to its home route:
@@ -2432,8 +2451,9 @@ flowchart LR
 - `Kind` and the townsfolk `Role` index tables by discriminant (`calls[kind as
   usize]`, `CREATURE_COPY`, `TOWNSFOLK`): keep the enum order and the tables in
   step.
-- The clip indices 1 and 4 in the creature rigs are hard-coded.
-- A creature beyond 152 m may keep a stale pose (it is not posed out there),
+- The human NPCs' idle/walk clip indices 1 and 4 are hard-coded. The dog's
+  graph looks up its single clip by name; its preload uses index 0.
+- A procedurally posed creature beyond 152 m may keep a stale pose (it is not posed out there),
   which is invisible at that range but shows if the draw distance grows.
 - `GunSound` is registered twice (audio and turrets); `add_message` ignores the
   second, so it is harmless.

@@ -330,13 +330,7 @@ fn bones(kind: Kind) -> Vec<Bone> {
                 muzzle: Vec3::new(0.04, 0.022, 0.41),
             },
         ]),
-        Kind::Mutt => bones.extend([
-            foot([-0.058, 0.017, 0.366], [-0.085, 0.36, 0.11], 0.00, 0.124),
-            foot([0.201, 0.016, 0.154], [0.174, 0.36, 0.074], 0.50, 0.130),
-            foot([-0.154, 0.017, -0.308], [-0.117, 0.33, -0.248], 0.75, 0.118),
-            foot([0.140, 0.018, -0.289], [0.092, 0.33, -0.248], 0.25, 0.120),
-            Bone::Head(Vec3::new(0.02, 0.46, 0.29)),
-        ]),
+        Kind::Mutt => unreachable!("the dog keeps its authored skeleton"),
         Kind::Chimera => bones.extend([
             foot([-0.160, 0.015, 0.293], [-0.134, 0.37, 0.153], 0.00, 0.109),
             foot([0.132, 0.015, 0.205], [0.102, 0.37, 0.074], 0.50, 0.119),
@@ -555,7 +549,8 @@ pub(super) fn stride(kind: Kind, run: f32) -> f32 {
         Kind::Owl => 0.14,
         Kind::Bovine => 0.16,
         Kind::Fleshdeer => 0.19,
-        Kind::Mutt | Kind::Chimera => 0.19 + 0.27 * run,
+        Kind::Mutt => 0.59 * super::feral_dog::WALK_CYCLE_DISTANCE,
+        Kind::Chimera => 0.19 + 0.27 * run,
         Kind::Clawdrone => 0.22,
         Kind::Discdrone => 0.14,
         _ => 0.19,
@@ -572,7 +567,7 @@ fn step_cycle(t: f32) -> (f32, f32) {
     }
 }
 
-fn carrier(motion: &Wildlife) -> Transform {
+pub(super) fn carrier(motion: &Wildlife) -> Transform {
     if is_mutant(motion.kind) {
         let strike = motion.lunge.max(0.0);
         let brace = (-motion.lunge).max(0.0);
@@ -638,12 +633,12 @@ fn bone_pose(
             tip, hip, phase, ..
         } => {
             let phase = match motion.kind {
-                Kind::Mutt | Kind::Chimera if tip.z < 0.0 => phase - 0.25 * motion.run,
+                Kind::Chimera if tip.z < 0.0 => phase - 0.25 * motion.run,
                 _ => phase,
             };
             let (stride_phase, lift) = step_cycle(motion.gait + phase);
             let front = match motion.kind {
-                Kind::Mutt | Kind::Chimera => tip.z > 0.0,
+                Kind::Chimera => tip.z > 0.0,
                 Kind::Frostwolf => tip.z > 0.2,
                 _ => false,
             };

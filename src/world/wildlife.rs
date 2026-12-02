@@ -1,6 +1,7 @@
 //! Sparse, decorative wildlife using shared skinned meshes.
 
 mod downed;
+mod feral_dog;
 mod machines;
 mod movement;
 mod mutants;
@@ -12,6 +13,7 @@ mod wary;
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use bevy::ecs::{schedule::ScheduleConfigs, system::ScheduleSystem};
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::pbr::gltf::standard_material_from_gltf_material;
 use bevy::prelude::*;
@@ -29,6 +31,7 @@ use super::{WorldRoot, detail_range};
 const SKY_FLOCK_MULTIPLIER: usize = 5;
 
 pub(super) use downed::{Downed, fell_downed};
+pub(super) use feral_dog::{animate_dogs, ground_fallen_dogs, pose_dogs, preload_dog, prepare_dog};
 pub(super) use machines::{launch_machines, march_machines};
 pub(super) use movement::move_wildlife;
 pub(super) use mutants::move_mutants;
@@ -37,6 +40,10 @@ pub(crate) use sound::{CreatureSound, Cue};
 pub(crate) use swarm::{FLY_DAYLIGHT, Swarm};
 pub(super) use swarm::{buzz_swarms, dress_swarms};
 pub(super) use victims::take_mutants;
+
+pub(super) fn mutant_steps() -> ScheduleConfigs<ScheduleSystem> {
+    (move_mutants, take_mutants, fell_downed).chain()
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Kind {
@@ -104,7 +111,7 @@ impl Kind {
             Self::Bovine => (assets::BOVINE, 3.25, FRAC_PI_2),
             Self::Chimera => (assets::CHIMERA, 3.10, 0.96),
             Self::Fleshdeer => (assets::FLESHDEER, 2.45, -0.34),
-            Self::Mutt => (assets::MUTT, 1.92, -0.94),
+            Self::Mutt => (assets::FERAL_DOG, 1.0, -FRAC_PI_2),
             // Prepared facing +Z with their tallest side 1 (antlers, sensor head, disc).
             Self::Mechastag => (assets::MECHASTAG, 2.3, 0.0),
             Self::Clawdrone => (assets::CLAWDRONE, 2.0, 0.0),
@@ -115,6 +122,9 @@ impl Kind {
 
 pub(super) fn preload_wildlife(server: Res<AssetServer>, mut preloaded: ResMut<PreloadedAssets>) {
     for kind in Kind::ALL {
+        if kind == Kind::Mutt {
+            continue;
+        }
         let (path, ..) = kind.model();
         let (mesh, paint) = assets::load_single_primitive(&server, path);
         // The whole file too: its dependencies take in an external texture (the machines'
@@ -151,7 +161,8 @@ impl Route {
 /// The creatures' rigged models, kept for the machines that set out later.
 #[derive(Resource)]
 pub(in crate::world) struct WildlifeModels {
-    bodies: [(Rig, Handle<StandardMaterial>); Kind::ALL.len()],
+    bodies: [Option<(Rig, Handle<StandardMaterial>)>; Kind::ALL.len()],
+    dog: feral_dog::DogLook,
     wings: [Handle<Mesh>; 2],
     feathers: [Handle<StandardMaterial>; 2],
 }
@@ -175,17 +186,25 @@ pub(super) fn site_fauna(index: usize) -> SiteFauna {
     }
 }
 
+type RigAssets<'w> = (
+    ResMut<'w, Assets<Mesh>>,
+    ResMut<'w, Assets<StandardMaterial>>,
+    ResMut<'w, Assets<SkinnedMeshInverseBindposes>>,
+);
+
 pub(super) fn spawn_wildlife(
     mut commands: Commands,
     server: Res<AssetServer>,
     terrain: Res<Terrain>,
     paints: Res<Assets<bevy::gltf::GltfMaterial>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut binds: ResMut<Assets<SkinnedMeshInverseBindposes>>,
+    (mut meshes, mut materials, mut binds): RigAssets,
+    dog: Res<feral_dog::DogLook>,
 ) {
     let models = WildlifeModels {
         bodies: Kind::ALL.map(|kind| {
+            if kind == Kind::Mutt {
+                return None;
+            }
             let (mesh, paint) = assets::load_single_primitive(&server, kind.model().0);
             let paint = paints
                 .get(&paint)
@@ -195,11 +214,12 @@ pub(super) fn spawn_wildlife(
             if kind.is_bird() {
                 paint.fog_enabled = false;
             }
-            (
+            Some((
                 Rig::build(kind, mesh, &mut meshes, &mut binds),
                 materials.add(paint),
-            )
+            ))
         }),
+        dog: dog.clone(),
         wings: [-1.0, 1.0].map(|side| meshes.add(wing_mesh(side))),
         feathers: [Color::srgb(0.12, 0.13, 0.16), Color::srgb(0.33, 0.24, 0.16)].map(|color| {
             materials.add(StandardMaterial {
@@ -224,9 +244,22 @@ pub(super) fn spawn_wildlife(
             for (kind, route, flight) in flight_routes(&terrain) {
                 spawn_creature(wildlife, &models, &terrain, kind, route, Some(flight));
             }
-            for (kind, route) in mutants::routes(&terrain) {
-                spawn_creature(wildlife, &models, &terrain, kind, route, None)
-                    .insert(mutants::Mutant::new(kind, route));
+            let (routes, pack) = mutants::spawn_routes(&terrain);
+            let pack = pack.map(|route| {
+                (
+                    route.center,
+                    wildlife.spawn(mutants::PackPatrol::new(route)).id(),
+                )
+            });
+            for (kind, route) in routes {
+                let mut creature = spawn_creature(wildlife, &models, &terrain, kind, route, None);
+                creature.insert(mutants::Mutant::new(kind, route));
+                if let Some((center, pack)) = pack
+                    && kind == Kind::Mutt
+                    && route.center == center
+                {
+                    creature.insert(mutants::PackMember(pack));
+                }
             }
             wildlife.spawn((
                 machines::MachineYard,
@@ -595,29 +628,239 @@ fn spawn_seen<'a>(
 ) -> EntityCommands<'a> {
     let motion = Wildlife::new(kind, route, flight);
     let pose = motion.initial_pose(terrain);
-    let (model, paint) = &models.bodies[kind as usize];
     let mut entity = parent.spawn((pose, Visibility::default(), Name::new(kind.model().0)));
-    let mut articulation = model.spawn(&mut entity, &motion, paint, distance);
-    if flight.is_some() && matches!(kind, Kind::Raven | Kind::Sparrow) {
-        let feathers = &models.feathers[usize::from(kind == Kind::Sparrow)];
-        articulation.spawn_feathers(&mut entity, &models.wings, feathers);
+    if kind == Kind::Mutt {
+        feral_dog::spawn_dog(&mut entity, &models.dog, distance);
+    } else {
+        let (model, paint) = models.bodies[kind as usize]
+            .as_ref()
+            .expect("procedural wildlife has a rig");
+        let mut articulation = model.spawn(&mut entity, &motion, paint, distance);
+        if flight.is_some() && matches!(kind, Kind::Raven | Kind::Sparrow) {
+            let feathers = &models.feathers[usize::from(kind == Kind::Sparrow)];
+            articulation.spawn_feathers(&mut entity, &models.wings, feathers);
+        }
+        entity.insert(articulation);
     }
     let size = kind.model().1;
+    // The dog's authored scale is not its targeting hull: its head rises
+    // above a metre when it strikes, and its body leans out on steep slopes.
+    let (radius, height) = if kind == Kind::Mutt {
+        (0.90, 1.15)
+    } else {
+        (size * 0.45, size * 0.6)
+    };
     entity.insert((
         motion,
-        articulation,
         Describe {
             place: Place::Creature(kind),
-            radius: size * 0.45,
-            height: size * 0.6,
+            radius,
+            height,
         },
     ));
     entity
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::world) mod tests {
     use super::*;
+
+    #[test]
+    fn mutt_patrols_use_the_original_skinned_dog_and_its_in_place_walk() {
+        use bevy::gltf::gltf::{Gltf, Semantic, animation::util::ReadOutputs};
+
+        assert_eq!(
+            Kind::ALL.iter().filter(|&&kind| kind == Kind::Mutt).count(),
+            1
+        );
+        let terrain = Terrain::new();
+        let routes: Vec<_> = mutants::routes(&terrain)
+            .into_iter()
+            .filter(|(kind, _)| *kind == Kind::Mutt)
+            .collect();
+        assert_eq!(
+            routes.len(),
+            12,
+            "the existing Mutt routes must not be duplicated"
+        );
+        let near_gate = routes
+            .iter()
+            .min_by(|a, b| {
+                a.1.center
+                    .distance_squared(super::super::cordon::PERIMETER_GATE)
+                    .total_cmp(
+                        &b.1.center
+                            .distance_squared(super::super::cordon::PERIMETER_GATE),
+                    )
+            })
+            .unwrap()
+            .1;
+        println!(
+            "{} generated Mutt routes; nearest gate center {:?}, first position {:?}",
+            routes.len(),
+            near_gate.center,
+            near_gate.sample(0.0).0
+        );
+        for (_, route) in &routes {
+            println!(
+                "generated Mutt route {:?}, first position {:?}",
+                route.center,
+                route.sample(0.0).0
+            );
+        }
+        let pair = routes
+            .iter()
+            .enumerate()
+            .flat_map(|(i, (_, a))| {
+                routes[i + 1..]
+                    .iter()
+                    .map(move |(_, b)| (a.center.distance(b.center), a.center, b.center))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .unwrap();
+        println!("closest generated Mutt routes: {pair:?}");
+
+        let (path, scale, yaw) = Kind::Mutt.model();
+        assert_eq!(path, "models/mutants/medium/feral_dog.glb");
+        assert_eq!(scale, 1.0);
+        assert!((Quat::from_rotation_y(yaw) * Vec3::X).distance(Vec3::Z) < 0.0001);
+        let bytes = std::fs::read(std::path::Path::new("assets").join(path)).unwrap();
+        let gltf = Gltf::from_slice_without_validation(&bytes).expect("a dog GLB");
+        let primitive = gltf.meshes().next().unwrap().primitives().next().unwrap();
+        assert!(primitive.get(&Semantic::Joints(0)).is_some());
+        assert!(primitive.get(&Semantic::Weights(0)).is_some());
+        assert!(primitive.bounding_box().min[1].abs() < 0.001);
+        let skin = gltf.skins().next().expect("the dog's own skeleton");
+        let names: Vec<_> = skin.joints().filter_map(|joint| joint.name()).collect();
+        assert_eq!(names.len(), 21);
+        for foot in [
+            "tripo::0_Left_Limb_2",
+            "tripo::0_Right_Limb_2",
+            "tripo::1_Left_Limb_3",
+            "tripo::1_Right_Limb_3",
+        ] {
+            assert!(names.contains(&foot), "missing {foot}");
+        }
+        assert_eq!(gltf.animations().len(), 1);
+        let clip = gltf.animations().next().unwrap();
+        assert_eq!(clip.name(), Some("preset:quadruped:walk"));
+        let mut duration = 0.0_f32;
+        let mut root_motion = None;
+        for channel in clip.channels() {
+            let reader = channel.reader(|_| gltf.blob.as_deref());
+            duration = duration.max(reader.read_inputs().unwrap().last().unwrap());
+            if channel.target().node().name() == Some("tripo::Root")
+                && let Some(ReadOutputs::Translations(translations)) = reader.read_outputs()
+            {
+                root_motion = Some(translations.collect::<Vec<_>>());
+            }
+        }
+        assert!((duration - 2.6).abs() < 0.0001, "{duration}");
+        let root_motion = root_motion.expect("root translations");
+        let first = Vec3::from_array(root_motion[0]);
+        assert!(
+            root_motion.iter().all(|&point| {
+                let delta = Vec3::from_array(point) - first;
+                delta.x.abs() < 0.001 && delta.z.abs() < 0.02
+            }),
+            "the clip must stay in place"
+        );
+    }
+
+    #[test]
+    fn mutt_step_cadence_uses_the_measured_stride_at_walk_and_sprint() {
+        let terrain = Terrain::new();
+        let route = Route {
+            center: Vec2::new(-400.0, 300.0),
+            radius: Vec2::ZERO,
+            phase: 0.0,
+            speed: 0.0,
+        };
+        // The source has three 0.8667 s gait cycles in 2.6 s. The four
+        // planted-paw tracks average about 0.72 m/s at native clip speed.
+        for distance in [0.125_f32, 0.53] {
+            let mut dog = Wildlife::new(Kind::Mutt, route, None);
+            let mut pose = dog.initial_pose(&terrain).with_scale(Vec3::ONE);
+            let destination = pose.translation.xz() + Vec2::X * distance;
+            dog.apply_travel(&mut pose, &terrain, destination, Vec2::X, 0.1);
+            assert!(
+                (dog.gait - distance / 0.624).abs() < 0.002,
+                "distance {distance}: gait {}",
+                dog.gait
+            );
+        }
+    }
+
+    pub(in crate::world) fn spawn_test_mutt() -> (World, Entity) {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut meshes = Assets::<Mesh>::default();
+        let mut binds = Assets::<SkinnedMeshInverseBindposes>::default();
+        let models = WildlifeModels {
+            bodies: Kind::ALL.map(|kind| {
+                (kind != Kind::Mutt).then(|| {
+                    (
+                        Rig::build(kind, Mesh::from(Cuboid::default()), &mut meshes, &mut binds),
+                        Handle::default(),
+                    )
+                })
+            }),
+            dog: feral_dog::DogLook {
+                scene: Handle::default(),
+                graph: Handle::default(),
+                walk: AnimationNodeIndex::new(1),
+            },
+            wings: default(),
+            feathers: default(),
+        };
+        let mut world = World::new();
+        world.insert_resource(models);
+        world.insert_resource(Terrain::new());
+        let dog = world
+            .run_system_once(
+                |mut commands: Commands, models: Res<WildlifeModels>, terrain: Res<Terrain>| {
+                    let route = Route {
+                        center: Vec2::new(-400.0, 300.0),
+                        radius: Vec2::ZERO,
+                        phase: 0.0,
+                        speed: 0.0,
+                    };
+                    let mut dog = Entity::PLACEHOLDER;
+                    commands.spawn_empty().with_children(|creatures| {
+                        dog = spawn_seen(
+                            creatures,
+                            &models,
+                            &terrain,
+                            (Kind::Mutt, route, None),
+                            mutants::VIEW_DISTANCE,
+                        )
+                        .id();
+                    });
+                    dog
+                },
+            )
+            .unwrap();
+        (world, dog)
+    }
+
+    #[test]
+    fn mutt_uses_its_scene_without_rebinding_the_original_skin() {
+        use bevy::world_serialization::WorldAssetRoot;
+
+        let (world, dog) = spawn_test_mutt();
+        assert!(
+            world.get::<rig::Articulation>(dog).is_none(),
+            "the procedural binder must not overwrite the dog's skin"
+        );
+        assert!(
+            world
+                .get::<Children>(dog)
+                .unwrap()
+                .iter()
+                .any(|child| world.get::<WorldAssetRoot>(child).is_some()),
+            "the dog must spawn its own glTF scene"
+        );
+    }
 
     #[test]
     fn wildlife_includes_hangar_patrols_and_distant_flocks() {

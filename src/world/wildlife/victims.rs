@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use super::Swarm;
 use super::downed::{CARCASS, Downed};
 use super::movement::Wildlife;
-use super::mutants::{Mutant, ROAM};
+use super::mutants::{Mutant, PackMember, PackPatrol, ROAM};
 use crate::player::Player;
 use crate::states::AppState;
 use crate::zone::AnomalyKind;
@@ -19,24 +19,34 @@ use crate::zone::senses::{Senses, WildlifeTaken};
 type Standing<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static Wildlife, &'static Transform),
+    (
+        Entity,
+        &'static Wildlife,
+        &'static Transform,
+        Option<&'static PackMember>,
+    ),
     (With<Mutant>, Without<Downed>, Without<Player>),
 >;
 
-/// Lays down every mutant near the stalker that an anomaly takes.
+/// Lays down every active mutant that an anomaly takes.
 pub(in crate::world) fn take_mutants(
     mut commands: Commands,
     senses: Senses,
     player: Query<&Transform, With<Player>>,
     mutants: Standing,
+    packs: Query<&PackPatrol>,
     mut taken: MessageWriter<WildlifeTaken>,
 ) {
     let Ok(player) = player.single() else {
         return;
     };
-    for (entity, motion, pose) in &mutants {
+    for (entity, motion, pose, member) in &mutants {
         let at = pose.translation;
-        if at.xz().distance_squared(player.translation.xz()) > ROAM * ROAM {
+        let active = member.map_or_else(
+            || at.xz().distance_squared(player.translation.xz()) <= ROAM * ROAM,
+            |member| packs.get(member.0).is_ok_and(PackPatrol::active),
+        );
+        if !active {
             continue;
         }
         let Some(hit) = senses.takes(at, motion.pace > 0.05) else {

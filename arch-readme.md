@@ -946,7 +946,7 @@ footprint or be decorative rather than blocking movement.
 
 ## Wildlife and mutants
 
-All animals share the `Kind` registry and the `Rig` builder:
+All animals share the `Kind` registry. The unrigged scans use the `Rig` builder:
 
 ```text
 GLB primitive
@@ -961,6 +961,12 @@ GLB primitive
 Static source meshes do not need baked walk clips. `Rig::build` weights the
 vertices against species-specific feet, heads, wings, or grazing heads. The
 rig samples the terrain under each foot and keeps the body and head off slopes.
+Mutts instead keep the Tripo feral dog's authored skin and in-place walk
+(`wildlife/feral_dog.rs`): the existing `Kind::Mutt` routes and AI spawn its
+scene, bind the named clip to an `AnimationGraph`, and scale its playback to
+accepted travel. Their graph participates in `render/rigs.rs` visibility
+freezing; standing, downed and paused dogs hold their pose. A fallen dog's
+frozen skin is grounded against the rendered terrain through its fall and sink.
 
 `world/wildlife/mutants.rs` owns the gameplay temperaments:
 
@@ -982,7 +988,12 @@ yard, outside the guns' reach.
 
 Mutant patrols are prechecked for dry/flat ground, road clearance, route
 separation, and habitat bias, and stay in the Zone (`cordon::in_zone`), off the
-Perimeter wall. `move_mutants` can send a `Died` message after a valid
+Perimeter wall. `mutants::spawn_routes` reassigns two existing Mutts to an
+already-checked Mutt circuit, one-third of a circuit apart, while preserving
+site coverage and a Mutt near the Perimeter; the generated routes and other
+species are unchanged. The pack shares one activity gate and patrol clock,
+but each dog still senses, chases, strikes and flees independently.
+`move_mutants` can send a `Died` message after a valid
 strike. Harmont, the sanctuary near the hangar and an occupied vehicle prevent
 the hostile loop from targeting the player there.
 
@@ -1432,7 +1443,9 @@ preloaded and verify that the wall and approach stay clear.
 
 1. Add the optimized, grounded GLB and canonical asset path.
 2. Add the species to `wildlife::Kind::ALL` and its model/scale/yaw tuple.
-3. Add measured foot/head/wing bones to `wildlife/rig.rs`.
+3. For an unrigged scan, add measured foot/head/wing bones to `wildlife/rig.rs`.
+   For an authored skin, spawn its scene and bind its own clip instead of
+   overwriting its joint indices and weights with `Rig::build`.
 4. Confirm the source's +Z-forward orientation and scale in `Kind::model`.
 5. Add routes to normal wildlife, `mutants::routes`, or `flight_routes` (or,
    for a machine, add it to `machines::MODELS`: it marches instead).

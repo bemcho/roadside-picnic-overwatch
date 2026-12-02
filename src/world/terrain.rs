@@ -225,17 +225,29 @@ impl Terrain {
     /// read from the heights each playable tile samples once. The playable
     /// map lies wholly on the detail tiles.
     pub(crate) fn mesh_patch(&self, low: Vec2, high: Vec2) -> MeshPatch {
+        Self::gather_mesh_patch(low, high, |vertex| self.detail_vertex(vertex))
+    }
+
+    fn gather_mesh_patch(low: Vec2, high: Vec2, height: impl Fn(IVec2) -> f32) -> MeshPatch {
         let origin = (low / SPACING).floor().as_ivec2();
         let size = (high / SPACING).floor().as_ivec2() + 2 - origin;
         let heights = (0..size.y)
             .flat_map(|z| (0..size.x).map(move |x| origin + IVec2::new(x, z)))
-            .map(|vertex| self.detail_vertex(vertex))
+            .map(height)
             .collect();
         MeshPatch {
             origin,
             size,
             heights,
         }
+    }
+
+    /// Samples just the vertices of a small patch, without filling a whole
+    /// detail tile's cache. Outside the detail tiles, use `mesh_height_at`.
+    pub(crate) fn sampled_mesh_patch(&self, low: Vec2, high: Vec2) -> Option<MeshPatch> {
+        let detail = TILE_RADIUS as f32 * TILE_SIZE;
+        (low.abs().max_element() <= detail && high.abs().max_element() <= detail)
+            .then(|| Self::gather_mesh_patch(low, high, |vertex| self.sample_vertex(vertex)))
     }
 
     /// The detail mesh's height at lattice vertex `vertex` (`SPACING` apart),
@@ -846,6 +858,24 @@ pub(super) fn fbm(x: f32, z: f32, seed: u32, octaves: u32, base_freq: f32) -> f3
 mod tests {
     use super::*;
     use crate::world::{roads, sites};
+
+    #[test]
+    fn a_small_directly_sampled_patch_matches_the_rendered_triangles() {
+        let terrain = Terrain::new();
+        for center in [Vec2::new(-1199.5, -563.5), Vec2::new(-1280.0, 128.0)] {
+            let patch = terrain
+                .sampled_mesh_patch(center - 2.0, center + 2.0)
+                .unwrap();
+            for x in 0..=16 {
+                for z in 0..=16 {
+                    let at = center - 2.0 + Vec2::new(x as f32, z as f32) * 0.25;
+                    assert_eq!(patch.height_at(at), terrain.mesh_height_at(at), "at {at}");
+                }
+            }
+        }
+        let outside = Vec2::splat(TILE_RADIUS as f32 * TILE_SIZE + 1.0);
+        assert!(terrain.sampled_mesh_patch(outside, outside).is_none());
+    }
 
     #[test]
     // The route planner reads the ground its solids are reached from off a
