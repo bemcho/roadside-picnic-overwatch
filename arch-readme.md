@@ -996,9 +996,9 @@ about two of every three 24 s slots, veering it a little while they blow.
   gusts,
 - `player::animation::swing_coat` swings coat bones when the rig has them
   (`rig_stalker.py --coat`; the soldier rig has none),
-- `audio::wind` sounds each gust (`Wind::gust`): the air's loop at
-  `gust^1.3`, and puffs, the coat's slaps (on foot) and whistles picked by
-  `GustScheduler`; silent in a calm.
+- `audio::wind` sounds the gusts (`Wind::gust`) that fall in a spell (30-60 s
+  every few minutes): puffs, the coat's slaps (on foot), whistles, rustles
+  and creaks picked by `GustScheduler`; silent in a calm and between spells.
 
 ## UI and player-facing text
 
@@ -1049,9 +1049,10 @@ Important paths:
 - the ambience is three loops (`stems.rs`: base, birds, insects), each a
   `Layer` whose gain `sync_ambience_stems` sets from `zone::senses::quiet` at
   the listener's ear and the daylight; no system mixes them by hand,
-- the wind (`wind.rs`) is not in the ambience: `sync_wind_air` keeps one
-  `WindAir` loop eased to the gust, `play_wind_gusts` (Running only) spawns
-  `WindCue` one-shots from `GustScheduler`; pausing despawns both,
+- the wind (`wind.rs`) is not in the ambience and has no steady bed:
+  `play_wind_gusts` (Running only) spawns `WindCue` one-shots from
+  `GustScheduler` for each gust heard in a `spell`; `hush_wind_when_paused`
+  despawns them when the game pauses,
 - the anomalies' loops (`anomalies.rs`) are one `AnomalyVoice` per
   (anomaly or swarm, `Hum`) in hearing, spawned and despawned by
   `sync_anomaly_voices` as in `rotors.rs`; their one-shots (`AnomalyCue`)

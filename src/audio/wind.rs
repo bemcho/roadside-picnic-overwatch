@@ -1,54 +1,77 @@
-//! The wind as it is heard. In a calm it is silent; each gust of
-//! `world::Wind` (its `gust`, 0 to 1, swelling and fading over 4–10 s)
-//! brings, while the plants bend and the coat swings:
-//! - the air passing: a thin band of noise (700–3500 Hz, with a fainter
-//!   2.5–6 kHz layer) wobbling slowly, a seamless loop whose gain follows
-//!   `gust^1.3` (`air_gain`); no low rumble;
+//! The wind as it is heard. It is rare: the wind blows in spells of 30–60 s
+//! a few minutes apart (`spell`), and only a gust of `world::Wind` (its
+//! `gust`, 0 to 1, swelling and fading over 4–10 s) that falls in a spell is
+//! heard. The plants bend and the coat swings in every gust. A heard gust
+//! brings, as one-shots and never as a steady bed of noise (that sounded like
+//! water):
 //! - air bursts (`PUFFS`): puffs of 0.25–0.7 s, quick to rise, of different
 //!   sizes and colours, more of them and stronger as the gust rises;
 //! - cloth slapping (`FLAPS`): the stalker's coat, on foot only, clusters of
 //!   3–8 cracks of 10–25 ms fluttering at 7–12 Hz near the gust's peak, from
 //!   a heavy hem to a light collar;
-//! - whistles (`WHISTLES`): wind across holes, a narrow resonance excited by
-//!   noise (the smaller the hole, the higher), of every kind: 700 Hz–5 kHz,
-//!   0.3–2.8 s, steady, rising, falling, warbling, pulsing, overblown or a
-//!   beating pair, faint to clear, common to rare, some only in the
-//!   strongest gusts.
+//! - whistles (`WHISTLES`): wind across holes and gaps, a narrow resonance
+//!   excited by noise (the smaller the gap, the higher), of every kind:
+//!   700 Hz–5 kHz, 0.3–2.8 s, steady, rising, falling, warbling, pulsing,
+//!   overblown or a beating pair, faint to clear, common to rare, some only
+//!   in the strongest gusts;
+//! - rustles (`RUSTLES`): weeds, grass, leaves and bushes moving, grains of
+//!   clicks gathered in bursts, never a smooth hiss;
+//! - creaks (`CREAKS`): trees and branches moving, a wooden resonance
+//!   plucked by stick-slip pulses, from the gust's middle on.
 //!
-//! Every loop and variant is synthesized once at startup (`WindSounds`).
+//! Every variant is synthesized once at startup (`WindSounds`).
 //! `GustScheduler` picks the events from a generator seeded per gust, never
 //! the same variant of a family twice in a row. Pausing drops the wind (the
 //! `Wind` waits with the game), N mutes it, and it leaves with the Zone.
 
 use std::f32::consts::{FRAC_1_SQRT_2, PI, TAU};
 
-use bevy::audio::{AudioSink, AudioSinkPlayback, PlaybackSettings, Volume};
+use bevy::audio::{PlaybackSettings, Volume};
 use bevy::prelude::*;
 
 use crate::player::{Driving, Player};
 use crate::states::{AppState, InGamePhase};
-use crate::world::Wind;
+use crate::world::{Wind, lattice_hash};
 
 use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
 
-/// Seconds in the air's loop: whole cycles of its wobble.
-const AIR_LOOP: f32 = 10.0;
-/// The air's wobble and the slower sway of its phase, in Hz: 9 and 4
-/// cycles a loop.
-const AIR_WOBBLE: [f32; 2] = [0.9, 0.4];
-/// The air's level at a full gust: two thirds of the approved prototype's
-/// 0.45, so a full gust over the ambience's loudest moan peaks no higher
-/// than the old ambience did (`the_loudest_gust_leaves_the_mix_its_headroom`).
-const AIR_LEVEL: f32 = 0.3;
-/// Seconds the air's gain takes to ease about two thirds of the way to the
-/// gust's: smooth enough not to click, quick enough to follow a swell.
-const AIR_SMOOTHING: f32 = 0.15;
 /// The generator's seed for the first gust; every gust takes its own.
 const GUST_SEED: u64 = 0x6057_3D00;
+/// Seconds in a slot of the wind's spells: each holds one, or none.
+const SPELL_SLOT: f32 = 90.0;
+/// The share of slots that hold a spell: about 30% of the time is windy to
+/// the ear, and a spell holds a gust or two, so a heard gust comes about
+/// every two minutes.
+const SPELL_CHANCE: f32 = 0.6;
+/// A spell lasts this long, in seconds, at the least and at the most.
+const SPELL_LENGTH: [f32; 2] = [30.0, 60.0];
+/// Seconds a spell takes to rise to full and to fade.
+const SPELL_EDGE: f32 = 4.0;
+const SPELL_SEED: u32 = 0x57E1_1000;
 
-/// The air's gain at `gust`: nothing in a calm, 1 at a full gust.
-pub(super) fn air_gain(gust: f32) -> f32 {
-    gust.clamp(0.0, 1.0).powf(1.3)
+/// How far the wind is heard at `seconds` of wind: 0 in the calm between
+/// spells, 1 inside one, easing over `SPELL_EDGE` at each end. A spell lies
+/// in its slot, wherever in it, from the hash of the slot.
+pub(super) fn spell(seconds: f32) -> f32 {
+    let slot = (seconds / SPELL_SLOT).floor();
+    let roll = |n| lattice_hash(slot as i32, n, SPELL_SEED);
+    if roll(0) > SPELL_CHANCE {
+        return 0.0;
+    }
+    let [short, long] = SPELL_LENGTH;
+    let length = short + (long - short) * roll(1);
+    let start = roll(2) * (SPELL_SLOT - length);
+    let into = seconds - slot * SPELL_SLOT - start;
+    let ease = |x: f32| {
+        let t = (x / SPELL_EDGE).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    ease(into) * ease(length - into)
+}
+
+/// The gust the ear hears: the wind's own, in a spell.
+pub(super) fn heard(wind: &Wind) -> f32 {
+    wind.gust * spell(wind.seconds)
 }
 
 /// When a variant may play: from which gust on, and how often next to the
@@ -74,29 +97,40 @@ pub(super) enum Family {
     Puff,
     Flap,
     Whistle,
+    Rustle,
+    Creak,
 }
 
 impl Family {
-    pub(super) const ALL: [Self; 3] = [Self::Puff, Self::Flap, Self::Whistle];
+    pub(super) const ALL: [Self; 5] = [
+        Self::Puff,
+        Self::Flap,
+        Self::Whistle,
+        Self::Rustle,
+        Self::Creak,
+    ];
 
     /// Events a second at `gust`: none up to the family's onset, rising to
-    /// its full cadence at a full gust. Puffs come with any gust, the coat
-    /// and the whistles from about half way.
+    /// its full cadence at a full gust. Puffs and rustles come with any
+    /// gust, the whistles, the creaks and the coat from about half way.
     pub(super) fn rate(self, gust: f32) -> f32 {
         let (onset, full) = match self {
             Self::Puff => (0.15, 2.2),
             Self::Flap => (0.5, 1.3),
             Self::Whistle => (0.4, 1.0),
+            Self::Rustle => (0.1, 2.4),
+            Self::Creak => (0.45, 0.35),
         };
         ((gust - onset) / (1.0 - onset)).clamp(0.0, 1.0) * full
     }
 
     /// A variant's volume at `gust`, from its peak at a full gust: the
-    /// puffs and whistles follow the gust, the coat's slaps its square.
+    /// puffs, whistles, rustles and creaks follow the gust, the coat's slaps
+    /// its square.
     fn volume(self, gain: f32, gust: f32) -> f32 {
         match self {
             Self::Flap => gain * gust * gust,
-            Self::Puff | Self::Whistle => gain * gust,
+            Self::Puff | Self::Whistle | Self::Rustle | Self::Creak => gain * gust,
         }
     }
 
@@ -106,6 +140,8 @@ impl Family {
             Self::Puff => PUFFS.len(),
             Self::Flap => FLAPS.len(),
             Self::Whistle => WHISTLES.len(),
+            Self::Rustle => RUSTLES.len(),
+            Self::Creak => CREAKS.len(),
         }
     }
 
@@ -115,6 +151,8 @@ impl Family {
             Self::Puff => PUFFS.get(variant).map(|p| (p.gain, p.odds)),
             Self::Flap => FLAPS.get(variant).map(|f| (f.gain, f.odds)),
             Self::Whistle => WHISTLES.get(variant).map(|w| (w.gain, w.odds)),
+            Self::Rustle => RUSTLES.get(variant).map(|r| (r.gain, r.odds)),
+            Self::Creak => CREAKS.get(variant).map(|c| (c.gain, c.odds)),
         }
     }
 }
@@ -171,6 +209,65 @@ pub(super) const FLAPS: [Flap; 8] = [
     Flap { cracks: 7, flutter: 11.0, crack: 0.012, low: 400.0, high: 3000.0, gain: 0.13, odds: Odds::ANY },
     Flap { cracks: 3, flutter: 11.5, crack: 0.014, low: 350.0, high: 2800.0, gain: 0.11, odds: Odds::ANY },
     Flap { cracks: 8, flutter: 12.0, crack: 0.010, low: 450.0, high: 3200.0, gain: 0.12, odds: Odds::new(0.75, 0.7) },
+];
+
+/// Weeds, grass, leaves or a bush moving: how long, how many grains a
+/// second at the thickest, their band (Hz), how often they bunch (Hz), its
+/// peak at a full gust, and its odds.
+pub(super) struct Rustle {
+    seconds: f32,
+    grains: f32,
+    low: f32,
+    high: f32,
+    bunch: f32,
+    gain: f32,
+    odds: Odds,
+}
+
+/// The rustles, from a few dry ticks of seed heads to a long sweep through a
+/// field. Peaks 0.06–0.13 at a full gust.
+#[rustfmt::skip]
+pub(super) const RUSTLES: [Rustle; 8] = [
+    // Dry weeds: sparse, bright crackle.
+    Rustle { seconds: 0.9, grains: 450.0, low: 2500.0, high: 8000.0, bunch: 6.0, gain: 0.10, odds: Odds::ANY },
+    // Tall grass, a fuller hush in bursts.
+    Rustle { seconds: 1.4, grains: 900.0, low: 1200.0, high: 6000.0, bunch: 3.5, gain: 0.10, odds: Odds::ANY },
+    // Leaves in a crown: dense and bright.
+    Rustle { seconds: 1.8, grains: 1500.0, low: 3000.0, high: 8000.0, bunch: 4.5, gain: 0.08, odds: Odds::ANY },
+    // A bush shaken: fewer, lower grains in quick bursts.
+    Rustle { seconds: 0.7, grains: 350.0, low: 900.0, high: 5000.0, bunch: 9.0, gain: 0.12, odds: Odds::ANY },
+    // Seed heads ticking: very few, high.
+    Rustle { seconds: 0.5, grains: 120.0, low: 3500.0, high: 8000.0, bunch: 8.0, gain: 0.06, odds: Odds::ANY },
+    // Litter skittering over the ground.
+    Rustle { seconds: 0.6, grains: 200.0, low: 600.0, high: 3500.0, bunch: 12.0, gain: 0.10, odds: Odds::ANY },
+    // A long sweep through a field, in strong gusts.
+    Rustle { seconds: 2.6, grains: 1200.0, low: 1000.0, high: 7000.0, bunch: 2.2, gain: 0.09, odds: Odds::new(0.5, 0.8) },
+    // Stiff reeds knocking together.
+    Rustle { seconds: 1.2, grains: 700.0, low: 1800.0, high: 6500.0, bunch: 5.0, gain: 0.10, odds: Odds::ANY },
+];
+
+/// A tree or branch moving: how long, the wood's pitch (Hz), the pitch's end
+/// as a share of its start, the stick-slip pulses a second, its peak at a
+/// full gust, and its odds.
+pub(super) struct Creak {
+    seconds: f32,
+    pitch: f32,
+    glide: f32,
+    slips: f32,
+    gain: f32,
+    odds: Odds,
+}
+
+/// The creaks, from a dark trunk's groan to a rubbing of boughs. Peaks
+/// 0.09–0.16 at a full gust.
+#[rustfmt::skip]
+pub(super) const CREAKS: [Creak; 5] = [
+    Creak { seconds: 1.4, pitch: 160.0, glide: 0.8, slips: 14.0, gain: 0.14, odds: Odds::ANY },
+    Creak { seconds: 0.9, pitch: 320.0, glide: 1.25, slips: 22.0, gain: 0.11, odds: Odds::ANY },
+    Creak { seconds: 0.7, pitch: 520.0, glide: 0.7, slips: 35.0, gain: 0.09, odds: Odds::ANY },
+    Creak { seconds: 1.6, pitch: 250.0, glide: 1.0, slips: 55.0, gain: 0.10, odds: Odds::ANY },
+    // A long dark sway, in strong gusts only.
+    Creak { seconds: 2.2, pitch: 120.0, glide: 1.3, slips: 9.0, gain: 0.16, odds: Odds::new(0.7, 0.6) },
 ];
 
 /// How a whistle's pitch and loudness move.
@@ -252,9 +349,9 @@ pub(super) struct GustScheduler {
     /// This gust's generator; none in a calm.
     rng: Option<XorShift64>,
     /// Each family's countdown to its next event, in events.
-    due: [f32; 3],
+    due: [f32; 5],
     /// Each family's last variant.
-    last: [Option<usize>; 3],
+    last: [Option<usize>; 5],
 }
 
 impl GustScheduler {
@@ -320,10 +417,11 @@ impl GustScheduler {
 /// Every wind clip, made once.
 #[derive(Resource)]
 pub(super) struct WindSounds {
-    air: Handle<AudioSource>,
     puffs: Vec<Handle<AudioSource>>,
     flaps: Vec<Handle<AudioSource>>,
     whistles: Vec<Handle<AudioSource>>,
+    rustles: Vec<Handle<AudioSource>>,
+    creaks: Vec<Handle<AudioSource>>,
 }
 
 impl WindSounds {
@@ -332,6 +430,8 @@ impl WindSounds {
             Family::Puff => self.puffs.get(gusted.variant),
             Family::Flap => self.flaps.get(gusted.variant),
             Family::Whistle => self.whistles.get(gusted.variant),
+            Family::Rustle => self.rustles.get(gusted.variant),
+            Family::Creak => self.creaks.get(gusted.variant),
         }
     }
 }
@@ -343,10 +443,11 @@ pub(super) fn load_wind_sounds(mut commands: Commands, mut bank: ResMut<Assets<A
         })
     };
     commands.insert_resource(WindSounds {
-        air: clip(air_loop()),
         puffs: PUFFS.iter().map(|p| clip(puff(p))).collect(),
         flaps: FLAPS.iter().map(|f| clip(flap(f))).collect(),
         whistles: WHISTLES.iter().map(|w| clip(whistle(w))).collect(),
+        rustles: RUSTLES.iter().map(|r| clip(rustle(r))).collect(),
+        creaks: CREAKS.iter().map(|c| clip(creak(c))).collect(),
     });
 }
 
@@ -435,30 +536,6 @@ fn to_peak(mut sound: Vec<f32>) -> Vec<f32> {
         sound.iter_mut().for_each(|s| *s /= peak);
     }
     sound
-}
-
-/// The air passing at a full gust: one loop of `AIR_LOOP` seconds.
-fn air_loop() -> Vec<f32> {
-    let mut rng = XorShift64::new(0xA1_2BA5_5ED0);
-    let noise: Vec<[f32; 2]> = (0..samples(AIR_LOOP))
-        .map(|_| [white(&mut rng), white(&mut rng)])
-        .collect();
-    let (mut body, mut hiss) = (Band::new(700.0, 3500.0), Band::new(2500.0, 6000.0));
-    // Run the filters over the loop once first, so they start where they end.
-    for [a, b] in &noise {
-        body.run(*a);
-        hiss.run(*b);
-    }
-    let [wobble, sway] = AIR_WOBBLE;
-    noise
-        .iter()
-        .enumerate()
-        .map(|(i, [a, b])| {
-            let t = i as f32 / SAMPLE_RATE as f32;
-            let wobble = 0.75 + 0.25 * (TAU * wobble * t + 2.0 * (TAU * sway * t).sin()).sin();
-            (body.run(*a) * 0.6 + hiss.run(*b) * 0.25) * wobble * AIR_LEVEL
-        })
-        .collect()
 }
 
 /// A puff: band-passed noise rising fast and dying away.
@@ -556,55 +633,78 @@ fn whistle_pitches(spec: &Whistle, k: f32, t: f32, drift: f32) -> [f32; 2] {
     [pitch, second]
 }
 
-/// The air's loop, its gain now.
-#[derive(Component, Debug)]
-pub(super) struct WindAir {
-    pub gain: f32,
+/// A rustle: grains of weed, leaf or seed head, each a tiny click through the
+/// band, bunched at the rustle's rhythm and swelling and fading over the
+/// clip. Sparse enough to stay crackle, never a smooth hiss.
+fn rustle(spec: &Rustle) -> Vec<f32> {
+    let count = samples(spec.seconds);
+    let mut rng = XorShift64::new(seed(spec.grains, spec.seconds));
+    let phase = rng.range(0.0, TAU);
+    let mut band = Band::new(spec.low, spec.high);
+    let sound = (0..count)
+        .map(|i| {
+            let t = i as f32 / SAMPLE_RATE as f32;
+            let swell = (PI * i as f32 / count as f32).sin().powi(2);
+            let bunch = (0.5 + 0.5 * (TAU * spec.bunch * t + phase).sin()).powi(2);
+            let odds = spec.grains / SAMPLE_RATE as f32 * swell * bunch;
+            let grain = if rng.next_f32() < odds {
+                rng.range(-1.0, 1.0) * swell.sqrt()
+            } else {
+                0.0
+            };
+            band.run(grain)
+        })
+        .collect();
+    to_peak(sound)
+}
+
+/// A creak: a wooden resonance plucked by stick-slip pulses, each a little
+/// off the beat, its pitch gliding, swelling and fading.
+fn creak(spec: &Creak) -> Vec<f32> {
+    let count = samples(spec.seconds);
+    let mut rng = XorShift64::new(seed(spec.pitch, spec.seconds));
+    let mut wood = Biquad::default();
+    let (mut phase, mut pace) = (0.0f32, 1.0f32);
+    let sound = (0..count)
+        .map(|i| {
+            let k = i as f32 / count as f32;
+            if i % 32 == 0 {
+                let pitch = spec.pitch * (1.0 + (spec.glide - 1.0) * k);
+                wood.tune(Pass::Band, pitch, 14.0);
+            }
+            phase += spec.slips / SAMPLE_RATE as f32 * pace;
+            let slip = if phase >= 1.0 {
+                phase -= 1.0;
+                pace = rng.range(0.6, 1.4);
+                rng.range(0.5, 1.0)
+            } else {
+                0.0
+            };
+            let swell = (PI * k).sin().powi(2);
+            wood.run(slip + 0.02 * white(&mut rng)) * swell
+        })
+        .collect();
+    to_peak(sound)
 }
 
 /// One of the wind's one-shots, playing.
 #[derive(Component)]
 pub(super) struct WindCue;
 
-/// Keeps the air's loop playing while the game runs, its gain eased to
-/// `air_gain` of the gust, so a calm is silent and each gust hears another
-/// stretch of the loop; paused, the air and every wind one-shot are
-/// dropped, as the `Wind` waits with the game.
-pub(super) fn sync_wind_air(
+/// Paused, drops every wind one-shot, as the `Wind` waits with the game.
+pub(super) fn hush_wind_when_paused(
     mut commands: Commands,
-    (sounds, mode, phase, time): (
-        Res<WindSounds>,
-        Res<AudioMode>,
-        Res<State<InGamePhase>>,
-        Res<Time>,
-    ),
-    wind: Option<Res<Wind>>,
-    mut air: Query<(Entity, &mut WindAir, Option<&mut AudioSink>)>,
+    phase: Res<State<InGamePhase>>,
     cues: Query<Entity, With<WindCue>>,
 ) {
     if *phase.get() != InGamePhase::Running {
-        for entity in air.iter().map(|(entity, ..)| entity).chain(&cues) {
-            commands.entity(entity).despawn();
+        for cue in &cues {
+            commands.entity(cue).despawn();
         }
-        return;
-    }
-    let Ok((_, mut air, sink)) = air.single_mut() else {
-        commands.spawn((
-            WindAir { gain: 0.0 },
-            AudioPlayer(sounds.air.clone()),
-            mode.settings(PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0))),
-            DespawnOnExit(AppState::InGame),
-        ));
-        return;
-    };
-    let target = wind.map_or(0.0, |wind| air_gain(wind.gust));
-    air.gain += (target - air.gain) * (1.0 - (-time.delta_secs() / AIR_SMOOTHING).exp());
-    if let Some(mut sink) = sink {
-        sink.set_volume(Volume::Linear(air.gain));
     }
 }
 
-/// Plays the gust's puffs and whistles and, on foot, the coat's slaps.
+/// Plays the heard gust's one-shots and, on foot, the coat's slaps.
 pub(super) fn play_wind_gusts(
     mut commands: Commands,
     (sounds, mode, time): (Res<WindSounds>, Res<AudioMode>, Res<Time>),
@@ -616,7 +716,7 @@ pub(super) fn play_wind_gusts(
         return;
     };
     let on_foot = stalker.single().is_ok_and(|driving| !driving);
-    for gusted in scheduler.advance(wind.gust, time.delta_secs(), on_foot) {
+    for gusted in scheduler.advance(heard(&wind), time.delta_secs(), on_foot) {
         let Some(clip) = sounds.clip(gusted) else {
             continue;
         };
@@ -666,58 +766,127 @@ mod tests {
         flips as f32 * SAMPLE_RATE as f32 / samples.len() as f32
     }
 
+    /// The least and the most of `values`.
+    fn span(values: Vec<f32>) -> (f32, f32) {
+        values
+            .iter()
+            .fold((f32::MAX, 0.0f32), |(lo, hi), &v| (lo.min(v), hi.max(v)))
+    }
+
+    /// A moment of wind inside a spell, at full, and one in the calm.
+    fn in_a_spell() -> f32 {
+        (0..10_000)
+            .map(|s| s as f32)
+            .find(|&s| spell(s) == 1.0)
+            .expect("a spell")
+    }
+
+    fn in_a_calm() -> f32 {
+        (0..10_000)
+            .map(|s| s as f32)
+            .find(|&s| spell(s) == 0.0)
+            .expect("a calm")
+    }
+
     #[test]
-    // A calm is silent: no air and no one-shot.
+    // A calm is silent: no one-shot.
     fn a_calm_is_silent() {
-        assert_eq!(air_gain(0.0), 0.0);
         let mut scheduler = GustScheduler::default();
         assert!(blow(&mut scheduler, 0.0, 120.0, true).is_empty());
     }
 
     #[test]
-    // The air follows gust^1.3: nothing in a calm, full at a full gust,
-    // rising all the way.
-    fn the_air_follows_the_gust() {
-        assert_eq!(air_gain(1.0), 1.0);
-        assert!((air_gain(0.5) - 0.5f32.powf(1.3)).abs() < 1e-6);
-        let gains: Vec<f32> = (0..=20).map(|i| air_gain(i as f32 / 20.0)).collect();
-        assert!(gains.windows(2).all(|w| w[1] > w[0]), "{gains:?}");
-        assert_eq!(air_gain(-0.1), 0.0);
-        assert_eq!(air_gain(1.5), 1.0);
+    // The wind is rare: spells of 30-60 s that take up about a third of the
+    // time, with calms of several minutes between them.
+    fn the_wind_blows_in_rare_spells() {
+        let day: Vec<f32> = (0..86_400).map(|s| spell(s as f32)).collect();
+        let windy = day.iter().filter(|&&s| s > 0.0).count() as f32 / day.len() as f32;
+        assert!((0.2..0.4).contains(&windy), "windy {windy}");
+        // Each stretch of wind, and each stretch of calm, in seconds.
+        let (mut spells, mut calms) = (Vec::new(), Vec::new());
+        let mut run = 1;
+        for pair in day.windows(2) {
+            if (pair[0] > 0.0) == (pair[1] > 0.0) {
+                run += 1;
+            } else {
+                if pair[0] > 0.0 {
+                    &mut spells
+                } else {
+                    &mut calms
+                }
+                .push(run as f32);
+                run = 1;
+            }
+        }
+        // The first and the last stretch are cut short; leave them out.
+        let (shortest, longest) = span(spells[1..].to_vec());
+        assert!(shortest >= 29.0 && longest <= 61.0, "{shortest} {longest}");
+        let (_, longest_calm) = span(calms[1..].to_vec());
+        assert!(longest_calm >= 200.0, "longest calm {longest_calm}");
+        let mean_calm = calms.iter().sum::<f32>() / calms.len() as f32;
+        assert!(mean_calm >= 90.0, "mean calm {mean_calm}");
     }
 
     #[test]
-    // A light gust brings only puffs; a stronger one more of them, and
-    // whistles and slaps from about half way; a full gust the most of all.
+    // A spell rises and fades over seconds, never in a step, and holds a
+    // gust unchanged inside it.
+    fn a_spell_has_soft_edges() {
+        let steepest = (0..864_000)
+            .map(|s| s as f32 * 0.1)
+            .map(|t| (spell(t + 0.1) - spell(t)).abs())
+            .fold(0.0, f32::max);
+        assert!(steepest < 0.05, "steepest step in 0.1 s: {steepest}");
+        let wind = Wind {
+            gust: 0.8,
+            seconds: in_a_spell(),
+            ..default()
+        };
+        assert_eq!(heard(&wind), 0.8);
+        let calm = Wind {
+            seconds: in_a_calm(),
+            ..wind
+        };
+        assert_eq!(heard(&calm), 0.0);
+    }
+
+    #[test]
+    // A light gust brings only puffs and rustles; a stronger one more of
+    // them, and the rest from about half way; a full gust the most of all.
     fn the_events_come_faster_as_the_gust_rises() {
         let counts = |gust| {
             let events = blow(&mut GustScheduler::default(), gust, 300.0, true);
             Family::ALL.map(|family| count(&events, family))
         };
         let [light, middle, full] = [0.3, 0.7, 1.0].map(counts);
-        let [puffs, flaps, whistles] = [0, 1, 2];
-        assert!(light[puffs] > 0 && light[flaps] == 0 && light[whistles] == 0);
-        for family in [puffs, flaps, whistles] {
+        let [puffs, flaps, whistles, rustles, creaks] = [0, 1, 2, 3, 4];
+        assert!(light[puffs] > 0 && light[rustles] > 0);
+        assert!(light[flaps] == 0 && light[whistles] == 0 && light[creaks] == 0);
+        for family in [puffs, flaps, whistles, rustles, creaks] {
             assert!(full[family] > middle[family], "{middle:?} {full:?}");
             assert!(middle[family] > light[family], "{light:?} {middle:?}");
         }
         // Puffs a second or two at the peak, a slap cluster about every
-        // second, a whistle about every second.
+        // second, a whistle about every second, a rustle every half second
+        // and a creak every few seconds.
         let per_second = full.map(|n| n as f32 / 300.0);
         assert!((1.6..2.8).contains(&per_second[puffs]), "{per_second:?}");
         assert!((0.9..1.8).contains(&per_second[flaps]), "{per_second:?}");
         assert!((0.6..1.4).contains(&per_second[whistles]), "{per_second:?}");
+        assert!((1.8..3.0).contains(&per_second[rustles]), "{per_second:?}");
+        assert!((0.2..0.5).contains(&per_second[creaks]), "{per_second:?}");
         for family in Family::ALL {
             assert_eq!(family.rate(0.0), 0.0);
         }
     }
 
     #[test]
-    // The coat slaps only on foot; the puffs and whistles blow either way.
+    // The coat slaps only on foot; the rest blow either way.
     fn the_coat_slaps_only_on_foot() {
         let seated = blow(&mut GustScheduler::default(), 1.0, 120.0, false);
         assert_eq!(count(&seated, Family::Flap), 0);
-        assert!(count(&seated, Family::Puff) > 0 && count(&seated, Family::Whistle) > 0);
+        for family in [Family::Puff, Family::Whistle, Family::Rustle, Family::Creak] {
+            assert!(count(&seated, family) > 0, "{family:?}");
+        }
         let walking = blow(&mut GustScheduler::default(), 1.0, 120.0, true);
         assert!(count(&walking, Family::Flap) > 0);
     }
@@ -773,11 +942,6 @@ mod tests {
     // 0.3 s chirp to 2.5 s or longer, every tone, faint to clear, common to
     // rare, some only in the strongest gusts.
     fn the_whistles_are_all_kinds() {
-        let span = |values: Vec<f32>| {
-            values
-                .iter()
-                .fold((f32::MAX, 0.0f32), |(lo, hi), &v| (lo.min(v), hi.max(v)))
-        };
         let (low, high) = span(WHISTLES.iter().map(|w| w.pitch).collect());
         assert!(low <= 760.0 && high >= 4800.0, "{low} {high}");
         let (short, long) = span(WHISTLES.iter().map(|w| w.seconds).collect());
@@ -810,6 +974,24 @@ mod tests {
     }
 
     #[test]
+    // The weeds and the trees vary too: rustles short and long, sparse and
+    // thick, dark and bright; creaks low and high, rising and falling.
+    fn the_rustles_and_creaks_are_all_kinds() {
+        let (short, long) = span(RUSTLES.iter().map(|r| r.seconds).collect());
+        assert!(short <= 0.6 && long >= 2.4, "{short} {long}");
+        let (sparse, thick) = span(RUSTLES.iter().map(|r| r.grains).collect());
+        assert!(thick >= 8.0 * sparse, "{sparse} {thick}");
+        let (dark, bright) = span(RUSTLES.iter().map(|r| r.low).collect());
+        assert!(bright >= 4.0 * dark, "{dark} {bright}");
+        assert!(RUSTLES.iter().any(|r| r.odds.gust >= 0.5));
+        let (low, high) = span(CREAKS.iter().map(|c| c.pitch).collect());
+        assert!(high >= 4.0 * low, "{low} {high}");
+        assert!(CREAKS.iter().any(|c| c.glide < 0.9));
+        assert!(CREAKS.iter().any(|c| c.glide > 1.1));
+        assert!(CREAKS.iter().any(|c| c.odds.gust >= 0.7));
+    }
+
+    #[test]
     // A steady whistle sings at its hole's pitch: the smaller, the higher.
     fn a_whistle_sings_at_its_pitch() {
         for spec in WHISTLES.iter().filter(|w| w.tone == Tone::Steady) {
@@ -833,13 +1015,15 @@ mod tests {
 
     #[test]
     // Every one-shot starts and ends at rest and peaks at 1 (its gain is
-    // its volume); a puff rises within a tenth of its length.
+    // its volume); a puff rises within a quarter of its length.
     fn the_one_shots_are_whole() {
         let clips = PUFFS
             .iter()
             .map(puff)
             .chain(FLAPS.iter().map(flap))
-            .chain(WHISTLES.iter().map(whistle));
+            .chain(WHISTLES.iter().map(whistle))
+            .chain(RUSTLES.iter().map(rustle))
+            .chain(CREAKS.iter().map(creak));
         for clip in clips {
             assert!((peak(&clip) - 1.0).abs() < 1e-4, "{}", peak(&clip));
             assert!(clip[0].abs() < 0.05 && clip[clip.len() - 1].abs() < 0.05);
@@ -854,56 +1038,49 @@ mod tests {
         }
     }
 
+    /// How spiky `sound` is: its peak over its RMS. Smooth noise (a hiss,
+    /// the water that was taken out) has about 4; grains and clicks far more.
+    fn crest(sound: &[f32]) -> f32 {
+        peak(sound) / rms(sound)
+    }
+
     #[test]
-    // The air is a thin band with no rumble, and its loop has no seam: the
-    // step from its end back to its start is no bigger than its steps.
-    fn the_air_loops_without_a_seam_or_a_rumble() {
-        let air = air_loop();
-        assert_eq!(air.len(), (AIR_LOOP * SAMPLE_RATE as f32) as usize);
-        for rate in AIR_WOBBLE {
-            assert_eq!((rate * AIR_LOOP).fract(), 0.0, "{rate}");
+    // A rustle is grains, not a hiss: spiky, with silence between its
+    // bursts. A creak is pulses: its loudness rises and falls with each slip.
+    fn rustles_are_grainy_and_creaks_are_pulsed() {
+        for spec in &RUSTLES {
+            let sound = rustle(spec);
+            assert!(
+                crest(&sound) > 6.0,
+                "{} grains: {}",
+                spec.grains,
+                crest(&sound)
+            );
         }
-        let steps: Vec<f32> = air.windows(2).map(|w| w[1] - w[0]).collect();
-        let seam = (air[0] - air[air.len() - 1]).abs();
-        assert!(
-            seam < 3.0 * rms(&steps),
-            "seam {seam} steps {}",
-            rms(&steps)
-        );
-        // Two one-pole low-passes at about 200 Hz keep almost nothing of it.
-        let (mut low, mut lower) = (0.0, 0.0);
-        let rumble: Vec<f32> = air
-            .iter()
-            .map(|&s| {
-                low += (s - low) * 0.055;
-                lower += (low - lower) * 0.055;
-                lower
-            })
-            .collect();
-        assert!(
-            rms(&rumble) < 0.1 * rms(&air),
-            "{} {}",
-            rms(&rumble),
-            rms(&air)
-        );
-        // The air at a full gust is two thirds as loud as the prototype's
-        // (RMS 0.067 here, 0.075 in its render at the gust's peak).
-        assert!((0.035..0.06).contains(&rms(&air)), "air RMS {}", rms(&air));
+        for spec in &CREAKS {
+            let sound = creak(spec);
+            let middle = &sound[sound.len() / 4..sound.len() * 3 / 4];
+            // Loudness over 4 ms windows: it must dip well below its peaks.
+            let window = SAMPLE_RATE as usize / 250;
+            let loud: Vec<f32> = middle.chunks(window).map(rms).collect();
+            let (quiet, top) = span(loud);
+            assert!(quiet < 0.3 * top, "{} Hz: {quiet} {top}", spec.pitch);
+        }
     }
 
     /// The wind of one strong gust (a swell and fade of 9 s peaking at
-    /// `top`), mixed as the game sums its sinks: the air's loop times its
-    /// eased gain plus each one-shot at its volume.
-    fn render_gust(scheduler: &mut GustScheduler, top: f32, air: &[f32]) -> Vec<f32> {
+    /// `top`), mixed as the game sums its sinks: each one-shot at its volume.
+    fn render_gust(scheduler: &mut GustScheduler, top: f32) -> Vec<f32> {
         let clips = [
             PUFFS.iter().map(puff).collect::<Vec<_>>(),
             FLAPS.iter().map(flap).collect(),
             WHISTLES.iter().map(whistle).collect(),
+            RUSTLES.iter().map(rustle).collect(),
+            CREAKS.iter().map(creak).collect(),
         ];
         let rate = SAMPLE_RATE as usize;
         let mut out = vec![0.0f32; 12 * rate];
         let frame = rate / 60;
-        let mut gain = 0.0;
         for (f, start) in (0..out.len()).step_by(frame).enumerate() {
             let t = f as f32 / 60.0;
             let gust = if t < 9.0 {
@@ -911,10 +1088,6 @@ mod tests {
             } else {
                 0.0
             };
-            gain += (air_gain(gust) - gain) * (1.0 - (-1.0 / 60.0 / AIR_SMOOTHING).exp());
-            for i in start..(start + frame).min(out.len()) {
-                out[i] += air[i % air.len()] * gain;
-            }
             for event in scheduler.advance(gust, 1.0 / 60.0, true) {
                 let clip = &clips[event.family as usize][event.variant];
                 for (i, s) in clip.iter().enumerate() {
@@ -928,10 +1101,9 @@ mod tests {
     }
 
     #[test]
-    // Headroom: with the rushing water gone, the ambience plus a full gust
-    // every 24 s over its whole loop, wherever the gusts fall, peaks no
-    // higher than the old ambience (base and birds, 0.80) did alone; a
-    // gust's wind alone peaks near 0.3 (the prototype's 0.45 did not fit).
+    // Headroom: the ambience plus a full gust every 24 s over its whole
+    // loop, wherever the gusts fall, peaks no higher than the old ambience
+    // (base and birds, 0.80) did alone; a gust's wind alone peaks under 0.35.
     fn the_loudest_gust_leaves_the_mix_its_headroom() {
         let decode = |wav: &[u8]| -> Vec<f32> {
             wav[44..]
@@ -948,11 +1120,8 @@ mod tests {
             .map(|(a, b)| a + b)
             .collect();
         let calm = peak(&mix);
-        let air = air_loop();
         let mut scheduler = GustScheduler::default();
-        let gusts: Vec<Vec<f32>> = (0..7)
-            .map(|_| render_gust(&mut scheduler, 1.0, &air))
-            .collect();
+        let gusts: Vec<Vec<f32>> = (0..7).map(|_| render_gust(&mut scheduler, 1.0)).collect();
         let loudest = gusts.iter().map(|gust| peak(gust)).fold(0.0, f32::max);
         assert!(loudest < 0.35, "a gust's wind peaks at {loudest}");
         let rate = SAMPLE_RATE as usize;
@@ -969,19 +1138,24 @@ mod tests {
         }
     }
 
-    /// The wind's systems on a running game, with the clips built.
-    fn wind_app(mode: AudioMode, gust: f32) -> App {
+    /// The wind's systems on a running game, with the clips built, at
+    /// `seconds` of wind.
+    fn wind_app(mode: AudioMode, gust: f32, seconds: f32) -> App {
         let mut app = App::new();
         app.init_resource::<Assets<AudioSource>>()
             .insert_resource(mode)
             .insert_resource(State::new(InGamePhase::Running))
             .insert_resource(Time::<()>::default())
-            .insert_resource(Wind { gust, ..default() })
+            .insert_resource(Wind {
+                gust,
+                seconds,
+                ..default()
+            })
             .add_systems(Startup, load_wind_sounds)
             .add_systems(
                 Update,
                 (
-                    sync_wind_air,
+                    hush_wind_when_paused,
                     play_wind_gusts.run_if(in_state(InGamePhase::Running)),
                 )
                     .chain(),
@@ -999,15 +1173,6 @@ mod tests {
         }
     }
 
-    fn air_gains(app: &mut App) -> Vec<f32> {
-        let world = app.world_mut();
-        world
-            .query::<&WindAir>()
-            .iter(world)
-            .map(|a| a.gain)
-            .collect()
-    }
-
     fn cue_settings(app: &mut App) -> Vec<PlaybackSettings> {
         let world = app.world_mut();
         world
@@ -1018,55 +1183,45 @@ mod tests {
     }
 
     #[test]
-    // In a calm the air plays on silent and nothing else sounds; a gust
-    // brings the air up and plays one-shots, all leaving with the Zone.
-    fn the_air_rises_with_a_gust_and_a_calm_is_silent() {
-        let mut calm = wind_app(AudioMode::Audible, 0.0);
+    // In a calm nothing sounds, and a gust outside a spell is not heard; in
+    // a spell a gust plays one-shots, all leaving with the Zone.
+    fn a_gust_is_heard_only_in_a_spell() {
+        let mut calm = wind_app(AudioMode::Audible, 0.0, in_a_spell());
         step(&mut calm, 3.0);
-        assert_eq!(air_gains(&mut calm), [0.0]);
         assert!(cue_settings(&mut calm).is_empty());
 
-        let mut gusty = wind_app(AudioMode::Audible, 1.0);
+        let mut between = wind_app(AudioMode::Audible, 1.0, in_a_calm());
+        step(&mut between, 20.0);
+        assert!(cue_settings(&mut between).is_empty());
+
+        let mut gusty = wind_app(AudioMode::Audible, 1.0, in_a_spell());
         step(&mut gusty, 3.0);
-        let [gain] = air_gains(&mut gusty)[..] else {
-            panic!("one air loop");
-        };
-        assert!(gain > 0.95, "{gain}");
+        assert!(!cue_settings(&mut gusty).is_empty());
         let world = gusty.world_mut();
         let leaving = world
-            .query_filtered::<&DespawnOnExit<AppState>, Or<(With<WindCue>, With<WindAir>)>>()
+            .query_filtered::<&DespawnOnExit<AppState>, With<WindCue>>()
             .iter(world)
             .map(|leaves| leaves.0.clone())
             .collect::<Vec<_>>();
         assert!(leaving.len() > 1 && leaving.iter().all(|s| *s == AppState::InGame));
-        // With nobody to wear the coat, it does not slap.
-        assert!(!cue_settings(&mut gusty).is_empty());
     }
 
     #[test]
-    // Muted, the air and the one-shots start muted; paused, the air and
-    // every one-shot are dropped, and they come back when the game runs on.
+    // Muted, the one-shots start muted; paused, every one is dropped, and
+    // they come back when the game runs on.
     fn the_wind_mutes_and_falls_silent_when_paused() {
-        let mut app = wind_app(AudioMode::Muted, 1.0);
+        let mut app = wind_app(AudioMode::Muted, 1.0, in_a_spell());
         step(&mut app, 2.0);
-        let world = app.world_mut();
-        let air_muted = world
-            .query_filtered::<&PlaybackSettings, With<WindAir>>()
-            .iter(world)
-            .all(|s| s.muted);
-        assert!(air_muted);
         let cues = cue_settings(&mut app);
         assert!(!cues.is_empty() && cues.iter().all(|s| s.muted));
 
         app.insert_resource(State::new(InGamePhase::Paused));
         step(&mut app, 0.5);
-        assert!(air_gains(&mut app).is_empty());
         assert!(cue_settings(&mut app).is_empty());
 
         app.insert_resource(State::new(InGamePhase::Running));
         app.insert_resource(AudioMode::Audible);
         step(&mut app, 2.0);
-        assert_eq!(air_gains(&mut app).len(), 1);
         assert!(cue_settings(&mut app).iter().any(|s| !s.muted));
     }
 
@@ -1074,7 +1229,7 @@ mod tests {
     // On foot the coat slaps in a strong gust; at the wheel it does not.
     fn the_coat_slaps_on_foot_in_the_game() {
         let flaps = |seated: bool| {
-            let mut app = wind_app(AudioMode::Audible, 1.0);
+            let mut app = wind_app(AudioMode::Audible, 1.0, in_a_spell());
             let stalker = app.world_mut().spawn(Player::default()).id();
             if seated {
                 app.world_mut()
