@@ -2,6 +2,8 @@
 
 mod artifacts;
 mod cutaway;
+#[cfg(test)]
+mod poster_visual;
 mod props;
 
 use std::sync::LazyLock;

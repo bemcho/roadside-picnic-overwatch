@@ -7,9 +7,15 @@ use bevy::prelude::*;
 
 #[cfg(test)]
 use crate::world::Explored;
-use crate::zone::collect::{Claimed, Hoard};
+use crate::world::{baked_spot, resolve_prop};
+use crate::zone::carry::{Placed, PlacedProps};
+use crate::zone::collect::{Claimed, Collectible, Hoard};
+use crate::zone::inventory::Inventory;
 use crate::zone::remains::{RemainsKind, RemainsRecord, Victim};
-use crate::zone::{Fleet, HullKind, RemainsLog, WreckLog, WreckRecord, kind_from_word, kind_word};
+use crate::zone::{
+    BaldImpact, BaldImpacts, Fleet, HullKind, NutPouch, RemainsLog, WreckLog, WreckRecord,
+    kind_from_word, kind_word,
+};
 
 const HEADER: &str = "roadside-picnic progress 2";
 /// Saves before the slots: no time saved, and `chapter1 done` was the only
@@ -17,9 +23,22 @@ const HEADER: &str = "roadside-picnic progress 2";
 const HEADER_V1: &str = "roadside-picnic progress 1";
 /// The key of a victim-remains line, one per group, written after `found`.
 const REMAINS: &str = "remains";
+const BALD_IMPACT: &str = "bald_impact";
+const NUTS: &str = "nuts";
 /// The key of a collectibles line, `claimed <hoard> <id>...`, one per hoard,
 /// written after the remains.
 const CLAIMED: &str = "claimed";
+/// The key of the carried things' line, `carried <hoard> <id>...` in the order
+/// taken, written after the claimed lines (`claimed` stays the record of what
+/// was taken; these are the ones still in the stalker's hands). A prop adds
+/// its row's baked spot, `prop <row> <x0> <z0>`, so a rebake that renumbers
+/// the dressing finds it again (`world::resolve_prop`).
+const CARRIED: &str = "carried";
+/// The key of a placed prop's line, `placed <row> <x0> <z0> <x> <z> <yaw>`,
+/// one per prop the stalker put down (`zone::carry::PlacedProps`, oldest
+/// first), written after the carried line; `x0 z0` is the row's baked spot,
+/// as on the carried line. The older `placed <row> <x> <z> <yaw>` reads by id.
+const PLACED: &str = "placed";
 /// The key of a vehicle wreck's line, one per wreck, written after the remains.
 const WRECK: &str = "wreck";
 /// The key of a wrecked vehicle's line, one per hull the anomalies have
@@ -52,9 +71,17 @@ pub(crate) struct Progress {
     /// The victim groups the Zone keeps (`remains` lines); none in a save
     /// from before them.
     pub remains: RemainsLog,
+    pub bald_impacts: BaldImpacts,
+    pub nuts: NutPouch,
     /// The collectibles taken (`claimed` lines); none in a save from before
     /// them.
     pub claimed: Claimed,
+    /// What the stalker still carries (the `carried` line); none in a save
+    /// from before the inventory.
+    pub carried: Inventory,
+    /// The props put down as markers (`placed` lines); none in a save from
+    /// before them.
+    pub placed: PlacedProps,
     /// The vehicle wrecks the Zone keeps (`wreck` lines).
     pub wrecks: WreckLog,
     /// Which of the stalker's vehicles are wrecked (`damage` lines, one per
@@ -82,10 +109,21 @@ impl Progress {
             format!("found {}\n", indices.join(" "))
         };
         let remains: String = self.remains.records().iter().map(remains_line).collect();
+        let nuts = self.nuts.remaining();
+        let mut impacts = String::new();
+        for mark in self.bald_impacts.records() {
+            let _ = writeln!(
+                impacts,
+                "{BALD_IMPACT} {} {} {} {}",
+                mark.id, mark.bald, mark.at.x, mark.at.y
+            );
+        }
         let claimed: String = Hoard::ALL
             .into_iter()
             .filter_map(|hoard| claimed_line(&self.claimed, hoard))
             .collect();
+        let carried = carried_line(&self.carried);
+        let placed: String = self.placed.placed().iter().map(placed_line).collect();
         let wrecks: String = self.wrecks.records().iter().map(wreck_line).collect();
         let damage = damage_lines(&self.fleet);
         let chapter = if self.chapter_one {
@@ -105,22 +143,29 @@ impl Progress {
             format!("finished {}\n", chapters.join(" "))
         };
         format!(
-            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{claimed}{wrecks}{damage}{chapter}{chapter_four}{finished}surveyed {surveyed}\n",
+            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{placed}{wrecks}{damage}{chapter}{chapter_four}{finished}{NUTS} {nuts}\nsurveyed {surveyed}\n",
             self.saved_at, self.hours, self.car_yaw
         )
     }
 
     pub fn from_text(text: &str) -> Option<Self> {
-        // Remains, claimed, wreck and damage lines are read wherever they
-        // stand, and a damaged one is dropped alone: losing a group of
-        // remains, a claim, a wreck or the damage must not lose the save.
+        // Optional records may appear anywhere. A damaged record is dropped
+        // without losing the save.
         fn key<'a>(line: &&'a str) -> &'a str {
             line.split(' ').next().unwrap_or_default()
         }
         let (remains, lines): (Vec<&str>, Vec<&str>) =
             text.lines().partition(|line| key(line) == REMAINS);
+        let (impacts, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == BALD_IMPACT);
+        let (pouch, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == NUTS);
         let (claimed, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == CLAIMED);
+        let (carried, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == CARRIED);
+        let (placed, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == PLACED);
         let (wrecks, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == WRECK);
         let (damage, lines): (Vec<&str>, Vec<&str>) =
@@ -204,15 +249,44 @@ impl Progress {
             saved_at,
             surveyed,
             remains: read_remains(&remains),
+            bald_impacts: read_impacts(&impacts),
+            nuts: pouch
+                .iter()
+                .find_map(|line| line.split_once(' ')?.1.trim().parse::<u8>().ok())
+                .map(NutPouch::with_count)
+                .unwrap_or_default(),
             claimed: claimed
                 .iter()
                 .filter_map(|line| claims(line))
                 .flatten()
                 .collect(),
+            carried: carried
+                .iter()
+                .find_map(|line| carried_things(line))
+                .unwrap_or_default(),
+            placed: placed.iter().filter_map(|line| placed_prop(line)).collect(),
             wrecks: read_wrecks(&wrecks),
             fleet: read_damage(&damage),
         })
     }
+}
+
+fn read_impacts(lines: &[&str]) -> BaldImpacts {
+    let mut marks = BaldImpacts::default();
+    for line in lines {
+        let words: Vec<_> = line.split_whitespace().collect();
+        if let [_, id, bald, x, z] = words.as_slice()
+            && let (Ok(id), Ok(bald), Some(x), Some(z)) =
+                (id.parse(), bald.parse(), finite(x), finite(z))
+        {
+            marks.insert(BaldImpact {
+                id,
+                bald,
+                at: Vec2::new(x, z),
+            });
+        }
+    }
+    marks
 }
 
 /// `claimed <hoard> <id>...`, or nothing when none of `hoard` is taken.
@@ -229,6 +303,93 @@ fn claims(line: &str) -> Option<Vec<(Hoard, u16)>> {
         .map(|id| id.parse().ok().map(|id| (hoard, id)))
         .collect::<Option<_>>()?;
     (!ids.is_empty()).then_some(ids)
+}
+
+/// `carried <hoard> <id>...`, or nothing when the stalker carries nothing.
+fn carried_line(carried: &Inventory) -> String {
+    let things: Vec<String> = carried
+        .carried()
+        .iter()
+        .map(|item| {
+            let spot = match item.hoard {
+                Hoard::Prop => spot_words(item.id),
+                _ => String::new(),
+            };
+            format!("{} {}{spot}", item.hoard.word(), item.id)
+        })
+        .collect();
+    if things.is_empty() {
+        String::new()
+    } else {
+        format!("{CARRIED} {}\n", things.join(" "))
+    }
+}
+
+/// ` <x0> <z0>`: where carryable row `row` was baked, to 2 decimals.
+fn spot_words(row: u16) -> String {
+    baked_spot(row).map_or_else(String::new, |at| format!(" {:.2} {:.2}", at.x, at.y))
+}
+
+/// The row a saved prop means: by its baked spot when the save gives one
+/// (`None` when no carryable row lies there any more), else by its id.
+fn saved_row(row: &str, spot: Option<(&str, &str)>) -> Option<Option<u16>> {
+    let row: u16 = row.parse().ok()?;
+    Some(match spot {
+        Some((x0, z0)) => resolve_prop(row, Vec2::new(finite(x0)?, finite(z0)?)),
+        None => Some(row),
+    })
+}
+
+/// What one `carried` line holds; none when any part of it is damaged. A
+/// prop whose baked spot holds no carryable row any more is dropped alone.
+fn carried_things(line: &str) -> Option<Inventory> {
+    let mut words = line.split_whitespace().skip(1).peekable();
+    words.peek()?;
+    let mut things = Vec::new();
+    while let Some(word) = words.next() {
+        let hoard = Hoard::from_word(word)?;
+        let id = words.next()?;
+        // A prop's baked spot follows its id; no hoard's word is a number.
+        let spot = match words.peek() {
+            Some(next) if hoard == Hoard::Prop && next.parse::<f32>().is_ok() => {
+                Some((words.next()?, words.next()?))
+            }
+            _ => None,
+        };
+        if let Some(id) = saved_row(id, spot)? {
+            things.push(Collectible { hoard, id });
+        }
+    }
+    Some(things.into_iter().collect())
+}
+
+/// `placed <row> <x0> <z0> <x> <z> <yaw>`.
+fn placed_line(mark: &Placed) -> String {
+    format!(
+        "{PLACED} {}{} {} {} {}\n",
+        mark.row,
+        spot_words(mark.row),
+        mark.at.x,
+        mark.at.y,
+        mark.yaw
+    )
+}
+
+/// One `placed` line's prop, either form; none when it is damaged or its
+/// baked spot holds no carryable row any more (`PlacedProps` also drops a
+/// row that is no carryable prop as it collects them).
+fn placed_prop(line: &str) -> Option<Placed> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let (row, spot, [x, z, yaw]) = match words.as_slice() {
+        [_, row, x0, z0, x, z, yaw] => (row, Some((*x0, *z0)), [x, z, yaw]),
+        [_, row, x, z, yaw] => (row, None, [x, z, yaw]),
+        _ => return None,
+    };
+    Some(Placed {
+        row: saved_row(row, spot)??,
+        at: Vec2::new(finite(x)?, finite(z)?),
+        yaw: finite(yaw)?,
+    })
 }
 
 /// `remains <id> <kind> <anomaly> <of> <x> <z> <yaw> [shape...]`.
@@ -400,7 +561,7 @@ fn finite(text: &str) -> Option<f32> {
 }
 
 #[cfg(test)]
-/// A save with every optional line present but Chapter 4's.
+/// A representative save with wrecks, remains, and a finished Chapter 1.
 pub(crate) fn sample() -> Progress {
     Progress {
         hours: 31.25,
@@ -415,11 +576,64 @@ pub(crate) fn sample() -> Progress {
         saved_at: 1_764_500_000,
         surveyed: Explored::default().cells().map(|_| false).collect(),
         remains: sample_remains(),
+        bald_impacts: BaldImpacts::default(),
+        nuts: NutPouch::default(),
         claimed: [(Hoard::Artifact, 2), (Hoard::Artifact, 17)]
             .into_iter()
             .collect(),
+        carried: Inventory::default(),
+        placed: PlacedProps::default(),
         wrecks: sample_wrecks(),
         fleet: sample_fleet(),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn bald_impacts_round_trip_without_breaking_old_or_damaged_records() {
+    let mut progress = sample();
+    assert!(
+        Progress::from_text(&progress.to_text())
+            .unwrap()
+            .bald_impacts
+            .records()
+            .is_empty()
+    );
+    for (id, bald, at) in [
+        (3, 0, Vec2::new(-16.25, 13.5)),
+        (9, 41, Vec2::new(-1425.8, -421.2)),
+    ] {
+        progress.bald_impacts.insert(BaldImpact { id, bald, at });
+    }
+    let text = progress.to_text().replacen(
+        "surveyed ",
+        "bald_impact 11 41 NaN -6\nbald_impact broken\nsurveyed ",
+        1,
+    );
+    assert_eq!(Progress::from_text(&text), Some(progress));
+}
+
+#[cfg(test)]
+#[test]
+fn older_saves_load_with_a_full_pouch_and_new_saves_keep_the_exact_count() {
+    let old_text = sample().to_text().replace("nuts 60\n", "");
+    let loaded = Progress::from_text(&old_text).expect("an old save still loads");
+    let full = loaded.to_text();
+    assert!(
+        full.lines().any(|line| line == "nuts 60"),
+        "the old save starts full"
+    );
+    for remaining in [0, 7, 59] {
+        let line = format!("nuts {remaining}");
+        let text = full.replace("nuts 60", &line);
+        assert!(
+            Progress::from_text(&text)
+                .expect("a save with a pouch still loads")
+                .to_text()
+                .lines()
+                .any(|value| value == line),
+            "round trip loses the pouch count {remaining}"
+        );
     }
 }
 
@@ -477,7 +691,6 @@ fn sample_remains() -> RemainsLog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::zone::collect::Collectible;
 
     fn progress() -> Progress {
         sample()
@@ -522,11 +735,14 @@ mod tests {
     const V2_WITHOUT_REMAINS: &str = "roadside-picnic progress 2\nsaved 1764500000\nhours 31.25\nstalker 840.5 2.25 -113\ncar -12 0.5 400.125 -1.5\ncarrier -356 -588.5 4.75\nfound 3 9 12\nchapter1 done\nfinished 1\nsurveyed 0110\n";
 
     #[test]
-    fn a_save_without_remains_reads_and_writes_back_unchanged() {
+    fn a_save_without_remains_reads_and_only_adds_the_default_pouch() {
         let read = Progress::from_text(V2_WITHOUT_REMAINS).expect("a v2 save reads");
         assert!(read.remains.records().is_empty());
         assert_eq!(read.found, vec![3, 9, 12]);
-        assert_eq!(read.to_text(), V2_WITHOUT_REMAINS, "byte for byte");
+        assert_eq!(
+            read.to_text(),
+            V2_WITHOUT_REMAINS.replace("surveyed ", "nuts 60\nsurveyed "),
+        );
         let v1 = "roadside-picnic progress 1\nhours 9\nstalker 1 2 3\ncar 4 5 6 0.5\nsurveyed 01\n";
         let read = Progress::from_text(v1).expect("a v1 save reads");
         assert!(read.remains.records().is_empty());
@@ -639,6 +855,218 @@ mod tests {
             let text = good.replace("chapter1", &format!("{bad}\nchapter1"));
             let read = Progress::from_text(&text).expect("the save still reads");
             assert_eq!(read.claimed, progress().claimed, "{bad} dropped alone");
+        }
+    }
+
+    fn thing(hoard: Hoard, id: u16) -> Collectible {
+        Collectible { hoard, id }
+    }
+
+    #[test]
+    // The carried things follow the claims, in the order they were taken, and
+    // an older save without the line carries nothing.
+    fn the_carried_things_are_written_after_the_claims_in_order() {
+        let mut saved = progress();
+        saved.carried = [thing(Hoard::Artifact, 17), thing(Hoard::Stash, 2)]
+            .into_iter()
+            .collect();
+        let text = saved.to_text();
+        assert!(
+            text.contains("claimed artifact 2 17\ncarried artifact 17 stash 2\nwreck 2 "),
+            "{text}"
+        );
+        assert_eq!(Progress::from_text(&text), Some(saved.clone()));
+        let moved = text
+            .replace("carried artifact 17 stash 2\n", "")
+            .replace("surveyed", "carried artifact 17 stash 2\nsurveyed");
+        assert_eq!(Progress::from_text(&moved), Some(saved));
+        let read = Progress::from_text(V2_WITHOUT_REMAINS).expect("a v2 save reads");
+        assert_eq!(read.carried, Inventory::default());
+        assert!(
+            !progress().to_text().contains("carried"),
+            "nothing, no line"
+        );
+    }
+
+    /// The first `n` dressing rows that carry off.
+    fn props(n: usize) -> Vec<u16> {
+        (0..crate::world::dressing_row_count())
+            .filter(|&id| crate::world::carryable(id).is_some())
+            .take(n)
+            .collect()
+    }
+
+    #[test]
+    // A carried prop rides the carried line; placed props follow it, oldest
+    // first; an older save has neither and writes back unchanged.
+    fn carried_and_placed_props_read_back_after_the_carried_line() {
+        let rows = props(3);
+        let mut saved = progress();
+        saved.carried = [thing(Hoard::Prop, rows[0])].into_iter().collect();
+        saved.placed = [(rows[1], 12.5, -3.25, 1.5), (rows[2], -400.0, 80.75, 0.0)]
+            .into_iter()
+            .map(|(row, x, z, yaw)| Placed {
+                row,
+                at: Vec2::new(x, z),
+                yaw,
+            })
+            .collect();
+        let text = saved.to_text();
+        let lines = format!(
+            "carried prop {}{}\nplaced {}{} 12.5 -3.25 1.5\nplaced {}{} -400 80.75 0\nwreck 2 ",
+            rows[0],
+            spot_words(rows[0]),
+            rows[1],
+            spot_words(rows[1]),
+            rows[2],
+            spot_words(rows[2]),
+        );
+        assert!(text.contains(&lines), "{text}");
+        assert!(spot_words(rows[0]).len() > 4, "a baked spot is written");
+        assert_eq!(Progress::from_text(&text), Some(saved));
+        let old = Progress::from_text(V2_WITHOUT_REMAINS).expect("a v2 save reads");
+        assert_eq!(old.placed, PlacedProps::default());
+        let plain = progress().to_text();
+        assert!(!plain.contains("placed") && !plain.contains("prop"));
+        let reread = Progress::from_text(&plain).expect("it reads");
+        assert_eq!(reread.to_text(), plain, "an old save writes back unchanged");
+    }
+
+    /// The words of a `placed` line for `row` at `x0 z0` put at (1, 2).
+    fn placed_words(row: u16, x0: f32, z0: f32) -> String {
+        format!("placed {row} {x0:.2} {z0:.2} 1 2 0.5")
+    }
+
+    #[test]
+    // A rebake renumbered the rows: a saved prop is found by its baked spot,
+    // carried or placed; one whose spot holds no carryable row is dropped
+    // alone, and what else the line carries stays.
+    fn a_saved_prop_survives_a_renumbering_rebake() {
+        let rows = props(2);
+        let spot = baked_spot(rows[0]).expect("baked");
+        let fixed = (0..crate::world::dressing_row_count())
+            .find(|&id| crate::world::carryable(id).is_none())
+            .expect("fixed dressing");
+        let base = progress().to_text();
+        let with = |lines: &str| base.replace("surveyed", &format!("{lines}surveyed"));
+        // Saved under the other prop's id, or a fixed row's: the spot wins.
+        for stale in [rows[1], fixed, 60_000] {
+            let lines = format!(
+                "carried artifact 17 prop {stale} {:.2} {:.2}\n",
+                spot.x, spot.y
+            );
+            let read = Progress::from_text(&with(&lines)).expect("it reads");
+            assert_eq!(
+                read.carried.carried(),
+                [thing(Hoard::Artifact, 17), thing(Hoard::Prop, rows[0])],
+                "carried as {stale}"
+            );
+            let read =
+                Progress::from_text(&with(&format!("{}\n", placed_words(stale, spot.x, spot.y))))
+                    .expect("it reads");
+            assert_eq!(read.placed.placed()[0].row, rows[0], "placed as {stale}");
+        }
+        // The row moved or was removed: nothing carryable lies there now.
+        let gone = format!(
+            "carried artifact 17 prop {} 99999.00 -99999.00\n{}\n",
+            rows[0],
+            placed_words(rows[0], 99_999.0, -99_999.0)
+        );
+        let read = Progress::from_text(&with(&gone)).expect("it reads");
+        assert_eq!(read.carried.carried(), [thing(Hoard::Artifact, 17)]);
+        assert_eq!(read.placed, PlacedProps::default());
+        assert_eq!(
+            read.claimed,
+            progress().claimed,
+            "the rest of the save stays"
+        );
+    }
+
+    #[test]
+    // A save from before the baked spots reads its props by id, and writes
+    // the new form back.
+    fn the_old_id_only_form_reads_by_id() {
+        let rows = props(2);
+        let old = format!(
+            "carried prop {} artifact 17\nplaced {} 3.5 -4 0.25\n",
+            rows[0], rows[1]
+        );
+        let base = progress().to_text();
+        let read = Progress::from_text(&base.replace("surveyed", &format!("{old}surveyed")))
+            .expect("it reads");
+        assert_eq!(
+            read.carried.carried(),
+            [thing(Hoard::Prop, rows[0]), thing(Hoard::Artifact, 17)]
+        );
+        let mark = read.placed.placed()[0];
+        assert_eq!(
+            (mark.row, mark.at, mark.yaw),
+            (rows[1], Vec2::new(3.5, -4.0), 0.25)
+        );
+        let written = read.to_text();
+        assert!(written.contains(&format!(
+            "carried prop {}{} artifact 17\n",
+            rows[0],
+            spot_words(rows[0])
+        )));
+        assert!(written.contains(&format!(
+            "placed {}{} 3.5 -4 0.25\n",
+            rows[1],
+            spot_words(rows[1])
+        )));
+        assert_eq!(Progress::from_text(&written), Some(read));
+    }
+
+    #[test]
+    fn a_bad_placed_line_is_dropped_alone() {
+        let rows = props(2);
+        let mut saved = progress();
+        saved.placed = [Placed {
+            row: rows[0],
+            at: Vec2::new(1.0, 2.0),
+            yaw: 0.5,
+        }]
+        .into_iter()
+        .collect();
+        let good = saved.to_text();
+        let fixed = (0..crate::world::dressing_row_count())
+            .find(|&id| crate::world::carryable(id).is_none())
+            .expect("fixed dressing");
+        for bad in [
+            format!("placed {} 3 4", rows[1]),
+            format!("placed {} 3 NaN 0", rows[1]),
+            "placed x 3 4 0".to_string(),
+            format!("placed {fixed} 3 4 0"),
+            "placed 70000 3 4 0".to_string(),
+            format!("placed {} 1 NaN 3 4 0", rows[1]),
+            format!("placed {} 1 2 3 4", rows[1]),
+        ] {
+            let text = good.replace("surveyed", &format!("{bad}\nsurveyed"));
+            let read = Progress::from_text(&text).expect("the save still reads");
+            assert_eq!(read.placed, saved.placed, "{bad} dropped alone");
+        }
+    }
+
+    #[test]
+    fn a_bad_carried_line_is_dropped_and_the_save_still_reads() {
+        let mut saved = progress();
+        saved.carried = [thing(Hoard::Artifact, 17)].into_iter().collect();
+        let good = saved.to_text();
+        for bad in [
+            "carried",
+            "carried artifact",
+            "carried artifact 3 stash",
+            "carried cache 4",
+            "carried artifact x",
+            "carried artifact -4",
+            "carried artifact 70000",
+            "carried prop 5 1.5",
+            "carried prop 5 1.5 NaN",
+        ] {
+            let text = good.replace("carried artifact 17", bad);
+            let read = Progress::from_text(&text).expect("the save still reads");
+            assert_eq!(read.carried, Inventory::default(), "{bad} dropped alone");
+            assert_eq!(read.claimed, saved.claimed);
         }
     }
 

@@ -3,6 +3,9 @@
 //! Kept in one place so they can move into a localization table later.
 //! Systems must use these instead of inline string literals.
 
+use crate::assets::zone::ZoneProp;
+use crate::zone::inventory::Refusal;
+
 pub const SPLASH_TITLE: &str = "ROADSIDE PICNIC";
 pub const SPLASH_LOADING: &str = "Loading the Zone...";
 pub const SPLASH_READY: &str = "Press any key to continue";
@@ -70,6 +73,24 @@ pub struct Entry {
     pub title: &'static str,
     pub description: &'static str,
 }
+
+/// Source for the hangar's baked field-notes poster. Each row is
+/// kind | name | look | sound | behaviour; rebake with
+/// `python3 tools/bake_hangar_poster.py` after editing.
+pub const ANOMALY_POSTER: &str = r#"ANOMALY FIELD NOTES
+HARMONT  /  THE ZONE  /  FIELD REFERENCE
+LOOK|SOUND|BEHAVIOUR
+MosquitoBald|MOSQUITO BALD|Flattened stems; often little else shows.|A low thrum and hiss.|Yanks and flattens nuts; crushes up to 25 m high.
+MeatGrinder|MEAT GRINDER|Twisting air, spiral stems, carcasses and flies.|Hush when armed; creaks after feeding.|Nut passes. Wrings the living; rests 600 seconds.
+WitchsJelly|WITCH'S JELLY|Dark heaving skin, bubbles, blue night flames.|Fizz and popping bubbles.|Swallows a nut; softens a leg. Stay in and it kills.
+BurningFluff|BURNING FLUFF|White tufts drifting on the wind.|Silent.|Burns the unsuited; a suit protects.
+SilverCobweb|SILVER COBWEB|Threads show after 1.5 s within 6 m in dim light.|Dry crackle when torn.|Touch stops the heart 180 seconds later.
+MerryGhost|MERRY GHOST|Dust devil over planks while playing; calm after.|Rising whistle and a gust.|Tosses nuts; kills standing, flings the prone clear.
+Shadow|SHADOW|A tyre shadow points toward the sun.|Silent.|Harmless.
+Lightning|GREEN LIGHTNING|Lilac sparks precede bolts; linked arcs leave glass streaks.|Rising buzz, crack and thunder.|Strikes every 9 s, even nuts; the prone are safe.
+HeatPatch|HEAT PATCH|Wavering air over cracked, dry soil.|A whine; dry grass crackles underfoot.|A nut glows. Flesh scorches after 2.5 seconds.
+CrawlingShimmer|CRAWLING SHIMMER|A drifting, refracting lump of air.|Ticks like a clock.|Takes whatever moves; hold perfectly still.
+WATCH THE GROUND.  TEST WITH A NUT.  COME BACK ALIVE."#;
 
 pub const ARTIFACT_READOUT_LABEL: &str = "RECOVERED ARTIFACT";
 
@@ -541,6 +562,44 @@ pub fn save_confirm_overwrite(name: &str) -> String {
 /// The HUD's line for a moment after the stalker takes an artifact.
 /// What a stalker's stash holds, once taken.
 pub const STASH_LOOT: &str = "a stalker's stash: nuts and a flask";
+
+pub fn nuts_left(count: u8) -> String {
+    format!("Nuts: {count}")
+}
+
+/// The carried list (I): its title, hint, slot names and an empty slot.
+pub const INVENTORY_TITLE: &str = "CARRIED";
+pub const INVENTORY_HINT: &str = "I or Esc: close";
+pub const INVENTORY_SMALL: &str = "Small";
+pub const INVENTORY_BIG: &str = "Big";
+pub const INVENTORY_EMPTY_SLOT: &str = "-";
+
+/// What a carried prop is called (R, `zone::carry`): the HUD's taken and
+/// refusal lines and the carried list.
+pub fn prop_title(prop: ZoneProp) -> &'static str {
+    use ZoneProp::*;
+    match prop {
+        Boot | BootSoftened => "Boot",
+        BootPair => "Pair of boots",
+        GasMask | GasMaskCracked => "Gas mask",
+        CeramicContainer => "Ceramic container",
+        AmpouleBundle => "Bundle of ampoules",
+        CairnStone => "Stone",
+        LeadCanister => "Lead canister",
+        PapersAndBoards => "Boards",
+        MetalScrap => "Scrap metal",
+        _ => "Prop",
+    }
+}
+
+/// The HUD's line when a pickup is refused: the thing stays where it lies.
+pub fn pickup_refused(reason: Refusal, title: &str) -> String {
+    match reason {
+        Refusal::NoRoom => format!("No room to carry {title}"),
+        Refusal::HandsFull => format!("Already carrying something big: {title} stays"),
+        Refusal::NeedsHelper => format!("{title} is too heavy to lift alone: it needs a helper"),
+    }
+}
 
 /// The Zone's dressing, by `world::dressing::Sight`.
 pub const DRESSING_COPY: [Entry; 16] = [

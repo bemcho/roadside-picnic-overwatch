@@ -21,6 +21,9 @@
 //!   an honest opening; comes nearer another row than `CORRIDOR` or than
 //!   their base footprints did; or shuts more of a site's corridor than
 //!   allowed), the factor shrinks to the largest that keeps them all.
+//! - **Maze rows** (87 on, `maze.rs`) are round discs of the radius the
+//!   wall builder gave them, so the plugs between them close exact joints;
+//!   the maze's own tests hold their rules.
 //! - Balds, cobwebs, shadows and the ramp grinder (whose disc spans the
 //!   crater road's bed) stay round; every other footprint wobbles 15-35%
 //!   (story rows 15-22%) in harmonics 2-5 with seeded amplitudes and phases.
@@ -36,7 +39,7 @@ use super::anomalies::{AnomalyKind, Placement, authored_placements, segment_offs
 use super::bake::{CORRIDOR, CORRIDOR_SHUT, Inputs, ROUTE_BED, playable};
 use super::chapter_four::{OPENINGS, PANIC_BEATS, ramp_grinder};
 use super::footprint::{FOOTPRINTS, Footprint, HARMONICS, LARGEST_BALD, Shape};
-use super::scatter::FIRST;
+use super::scatter::{FIRST, SCATTER};
 use crate::world::{in_yard, lattice_hash, near_site, polyline_distance, zone_footprints};
 
 const SEED: u32 = 0xF007_9417;
@@ -399,9 +402,17 @@ pub(crate) fn size(inputs: &Inputs, others: &[Laid], row: &Laid) -> Grown {
     }
 }
 
-/// Every row laid at its authored footprint (story rows) or its floor
-/// (scatter rows, the least of their kind's range): what a row being sized
-/// must leave room for.
+/// A maze wall's designed radius: row `index`'s, if it is one.
+pub(crate) fn designed(index: u16) -> Option<f32> {
+    index
+        .checked_sub(FIRST)
+        .and_then(|i| SCATTER.get(usize::from(i)))
+        .and_then(|row| row.radius)
+}
+
+/// Every row laid at its authored footprint (story rows, maze walls) or
+/// its floor (scatter rows, the least of their kind's range): what a row
+/// being sized must leave room for.
 pub(crate) fn floors(authored: &[Placement]) -> Vec<Laid> {
     authored
         .iter()
@@ -415,6 +426,8 @@ pub(crate) fn floors(authored: &[Placement]) -> Vec<Laid> {
             let base = placement.radius;
             let footprint = if index < FIRST {
                 story_footprint(index, placement)
+            } else if let Some(radius) = designed(index) {
+                Footprint::round(radius)
             } else {
                 let least = factors(placement.kind).0;
                 snap(Footprint::new(
@@ -444,7 +457,7 @@ pub(crate) fn bake(inputs: &Inputs, authored: &[Placement]) -> (Vec<Laid>, Vec<O
     for i in 0..laid.len() {
         if let Some(&committed) = FOOTPRINTS.get(i) {
             laid[i].footprint = committed;
-        } else if i >= usize::from(FIRST) {
+        } else if i >= usize::from(FIRST) && designed(i as u16).is_none() {
             let row = laid[i].with(Footprint::round(laid[i].base));
             let chosen = size(inputs, &laid, &row);
             laid[i] = chosen.laid;
@@ -457,7 +470,7 @@ pub(crate) fn bake(inputs: &Inputs, authored: &[Placement]) -> (Vec<Laid>, Vec<O
 #[cfg(test)]
 mod tests {
     use super::super::bake::overlay_json;
-    use super::super::scatter::SCATTER;
+    use super::super::scatter::{MAZE_FIRST, SCATTER};
     use super::*;
 
     /// The game's rows as laid from the committed table.
@@ -468,6 +481,25 @@ mod tests {
             row.footprint = footprint;
         }
         (authored, laid)
+    }
+
+    /// The scatter rows the bake sizes: the first batch's, not the maze's.
+    fn seeded(laid: &[Laid]) -> impl Iterator<Item = &Laid> {
+        laid[usize::from(FIRST)..]
+            .iter()
+            .filter(|row| designed(row.index).is_none())
+    }
+
+    #[test]
+    // Each maze wall lies as the round disc it was designed.
+    fn maze_rows_keep_their_designed_disc() {
+        let inputs = Inputs::new();
+        let (_, laid) = committed(&inputs);
+        for row in &laid[usize::from(FIRST)..] {
+            if let Some(radius) = designed(row.index) {
+                assert_eq!(row.footprint, Footprint::round(radius), "row {}", row.index);
+            }
+        }
     }
 
     #[test]
@@ -546,7 +578,7 @@ mod tests {
     fn scatter_rows_are_sized_in_their_kind_s_range_or_shrunk_by_a_clash() {
         let inputs = Inputs::new();
         let (_, laid) = committed(&inputs);
-        for row in &laid[usize::from(FIRST)..] {
+        for row in seeded(&laid) {
             let factor = row.footprint.radius / row.base;
             let (least, most) = factors(row.kind);
             assert!(
@@ -576,7 +608,7 @@ mod tests {
     fn no_scatter_footprint_clashes() {
         let inputs = Inputs::new();
         let (_, laid) = committed(&inputs);
-        for row in &laid[usize::from(FIRST)..] {
+        for row in seeded(&laid) {
             let base = row.with(Footprint::round(row.base));
             let clash = clash(&inputs, &laid, row, &base);
             assert_eq!(clash, None, "row {}", row.index);
@@ -584,17 +616,20 @@ mod tests {
     }
 
     #[test]
+    // Rows 0-86 (the hand rows and the first scatter batch) never change: a
+    // maze wall laid later must not shrink them.
     fn the_committed_footprints_never_change() {
-        let digest = FOOTPRINTS
-            .iter()
-            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, footprint| {
+        let digest = FOOTPRINTS[..usize::from(MAZE_FIRST)].iter().fold(
+            0xcbf2_9ce4_8422_2325_u64,
+            |hash, footprint| {
                 std::iter::once(footprint.radius)
                     .chain(footprint.shape.0)
                     .flat_map(|value| value.to_bits().to_le_bytes())
                     .fold(hash, |hash, byte| {
                         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
                     })
-            });
+            },
+        );
         assert_eq!(
             digest, 0x567F_4DBE_32BF_7BB9,
             "the footprint table changed: append, never edit"
@@ -655,6 +690,10 @@ mod tests {
                         row.footprint.extent()
                     )
                 }
+                (None, None) if designed(row.index).is_some() => format!(
+                    "{:?}, a maze wall's round {:.2} m",
+                    row.kind, row.footprint.radius
+                ),
                 (None, None) => format!(
                     "{:?}, authored {} m, reaching {:.2} m",
                     row.kind,

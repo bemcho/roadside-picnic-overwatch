@@ -52,6 +52,8 @@ pub const TERRAIN_ROCK_SURFACE: &str = "textures/terrain/rock_surface.ktx2";
 pub const HANGAR_FLOOR_ALBEDO: &str = "textures/hangar/floor_albedo.png";
 pub const HANGAR_FLOOR_NORMAL: &str = "textures/hangar/floor_normal.png";
 pub const HANGAR_FLOOR_SURFACE: &str = "textures/hangar/floor_surface.png";
+/// Typewritten anomaly field notes, baked by `tools/bake_hangar_poster.py`.
+pub const HANGAR_ANOMALY_POSTER: &str = "textures/hangar/anomaly_signatures.jpg";
 pub const VEGETATION_DEAD_FOREST: &str = "models/vegetation/medium/dead_forest.glb";
 pub const VEGETATION_OVERGROWTH: &str = "models/vegetation/medium/overgrowth.glb";
 pub const VEGETATION_MUD_BOG: &str = "models/vegetation/medium/mud_bog.glb";
@@ -77,7 +79,7 @@ pub const SPARROW: &str = "models/birds/medium/sparrow.glb";
 pub const BOVINE: &str = "models/mutants/medium/bovine.glb";
 pub const CHIMERA: &str = "models/mutants/medium/chimera.glb";
 pub const FLESHDEER: &str = "models/mutants/medium/fleshdeer.glb";
-pub const MUTT: &str = "models/mutants/medium/mutt.glb";
+pub const FERAL_DOG: &str = "models/mutants/medium/feral_dog.glb";
 /// Zone machines (`tools/prepare_zone_machine.py`), sharing `textures/zone_machine_basecolor.ktx2`.
 pub const MECHASTAG: &str = "models/mutants/medium/mechastag.glb";
 pub const CLAWDRONE: &str = "models/mutants/medium/clawdrone.glb";
@@ -373,6 +375,7 @@ pub(crate) fn preload_game_assets(server: Res<AssetServer>, mut assets: ResMut<P
         .push(load_vehicle_atlas(&server, TRAFFIC_EMERGENCY_ATLAS).untyped());
     assets.0.push(server.load::<Image>(UN_DECAL).untyped());
     assets.0.push(server.load::<Image>(UI_MAP).untyped());
+    assets.0.push(load_hangar_poster(&server).untyped());
     assets
         .0
         .extend(albedo.map(|path| load_repeating(&server, path, true).untyped()));
@@ -425,6 +428,20 @@ fn load_vehicle_atlas(server: &AssetServer, path: &'static str) -> Handle<Image>
             });
         })
         .load(path)
+}
+
+/// A clamped, filtered sheet; the usual image system builds its mip chain once.
+pub(crate) fn load_hangar_poster(server: &AssetServer) -> Handle<Image> {
+    server
+        .load_builder()
+        .with_settings(|settings: &mut ImageLoaderSettings| {
+            settings.is_srgb = true;
+            settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                anisotropy_clamp: 4,
+                ..ImageSamplerDescriptor::linear()
+            });
+        })
+        .load(HANGAR_ANOMALY_POSTER)
 }
 
 /// Loads the shared mesh and material of a single-primitive GLB.
@@ -528,6 +545,7 @@ pub const ZONE_PARTIAL_SKELETON: ZoneFiles = zone_files!("partial_skeleton");
 pub const ZONE_DOG_SKELETON: ZoneFiles = zone_files!("dog_skeleton");
 pub const ZONE_BIRD_CARCASS: ZoneFiles = zone_files!("bird_carcass");
 pub const ZONE_FLATTENED_BIRD: ZoneFiles = zone_files!("flattened_bird");
+pub const ZONE_METAL_SCRAP: ZoneFiles = zone_files!("metal_scrap");
 // The flatbed, infrastructure and interiors (Blender).
 pub const ZONE_FLATBED: ZoneFiles = zone_files!("flatbed");
 pub const ZONE_HYDRAULIC_LIFT: ZoneFiles = zone_files!("hydraulic_lift");

@@ -226,7 +226,7 @@ PROPS = {
         ["candle_figure", "boot", "boot_pair", "boot_softened", "gas_mask", "gas_mask_cracked",
          "rubber_suit", "ceramic_container", "lead_canister", "ampoule_bundle", "burst_bottles",
          "papers_and_boards", "human_skeleton", "partial_skeleton", "dog_skeleton",
-         "bird_carcass", "flattened_bird", "table_clutter", "searchlight", "acoustic_pole",
+         "bird_carcass", "flattened_bird", "metal_scrap", "table_clutter", "searchlight", "acoustic_pole",
          "motion_pole"],
         600,
     ),

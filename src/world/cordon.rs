@@ -69,7 +69,7 @@ const CHECKPOINT_DATUM: f32 = -0.41;
 pub(crate) const PERIMETER_X: f32 = 700.0;
 /// The official Institute gate, where the highway leaves Harmont (map px 413, 350):
 /// an opening as wide as the road, closed by a boom.
-pub(super) const PERIMETER_GATE: Vec2 = Vec2::new(PERIMETER_X, 79.0);
+pub(crate) const PERIMETER_GATE: Vec2 = Vec2::new(PERIMETER_X, 79.0);
 pub(super) const PERIMETER_GATE_HALF: f32 = 6.0;
 /// The checkpoint guarding the Perimeter gate, on the Harmont side.
 pub(super) const PERIMETER_CHECKPOINT: Vec2 = Vec2::new(PERIMETER_X + 14.0, 61.0);

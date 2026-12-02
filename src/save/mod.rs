@@ -19,8 +19,10 @@ use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::story::expedition::{Leg, MORNING, Walk, WalkScene, borscht_door};
 use crate::story::{Chapter, Finished};
 use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot, parked_car};
+use crate::zone::carry::PlacedProps;
 use crate::zone::collect::Claimed;
-use crate::zone::{Discoveries, Fleet, RemainsLog, WreckLog};
+use crate::zone::inventory::Inventory;
+use crate::zone::{BaldImpacts, Discoveries, Fleet, NutPouch, RemainsLog, WreckLog};
 
 mod autosave;
 mod progress;
@@ -203,7 +205,14 @@ type RestoredResources<'w> = (
     Option<ResMut<'w, Walk>>,
     Option<ResMut<'w, RemainsLog>>,
     Option<ResMut<'w, Claimed>>,
-    (Option<ResMut<'w, WreckLog>>, Option<ResMut<'w, Fleet>>),
+    (
+        Option<ResMut<'w, WreckLog>>,
+        Option<ResMut<'w, Fleet>>,
+        Option<ResMut<'w, Inventory>>,
+        Option<ResMut<'w, BaldImpacts>>,
+        Option<ResMut<'w, NutPouch>>,
+        Option<ResMut<'w, PlacedProps>>,
+    ),
 );
 
 /// Puts the saved progress into the Zone: everything the save holds is set,
@@ -212,7 +221,17 @@ type RestoredResources<'w> = (
 fn restore_progress(
     mut commands: Commands,
     (saved, terrain, time): (Res<SavedProgress>, Res<Terrain>, Res<Time>),
-    (explored, clock, discoveries, chapter, finished, walk, remains, claimed, (wrecks, fleet)): RestoredResources,
+    (
+        explored,
+        clock,
+        discoveries,
+        chapter,
+        finished,
+        walk,
+        remains,
+        claimed,
+        (wrecks, fleet, carried, bald_impacts, nuts, placed),
+    ): RestoredResources,
     mut stalkers: Stalker,
     mut cars: Car,
     mut carriers: Carriers,
@@ -261,9 +280,22 @@ fn restore_progress(
     if let Some(mut remains) = remains {
         *remains = progress.remains.clone();
     }
+    if let Some(mut marks) = bald_impacts {
+        *marks = progress.bald_impacts.clone();
+    }
+    if let Some(mut pouch) = nuts {
+        *pouch = progress.nuts;
+    }
     // `hide_claimed` shows again what was taken after this save.
     if let Some(mut claimed) = claimed {
         *claimed = progress.claimed.clone();
+    }
+    if let Some(mut carried) = carried {
+        *carried = progress.carried.clone();
+    }
+    // `dressing::moved` puts the props where this save left them.
+    if let Some(mut placed) = placed {
+        *placed = progress.placed.clone();
     }
     // The wrecks and the vehicles' damage come back together: the car the
     // save describes is the one `Vehicle`, a placeholder if it was wrecked.
@@ -383,7 +415,11 @@ pub(crate) fn new_game(terrain: &Terrain) -> Progress {
         saved_at: 0,
         surveyed: Explored::default().cells().collect(),
         remains: RemainsLog::default(),
+        bald_impacts: BaldImpacts::default(),
+        nuts: NutPouch::default(),
         claimed: Claimed::default(),
+        carried: Inventory::default(),
+        placed: PlacedProps::default(),
         wrecks: Default::default(),
         fleet: Default::default(),
     }
@@ -397,7 +433,11 @@ impl Progress {
             finished: newest.finished.clone(),
             surveyed: newest.surveyed.clone(),
             remains: newest.remains.clone(),
+            bald_impacts: newest.bald_impacts.clone(),
+            nuts: newest.nuts,
             claimed: newest.claimed.clone(),
+            carried: newest.carried.clone(),
+            placed: newest.placed.clone(),
             wrecks: newest.wrecks.clone(),
             ..self
         }
@@ -432,20 +472,37 @@ type SavedResources<'w> = (
     Option<Res<'w, Walk>>,
     Option<Res<'w, RemainsLog>>,
     Option<Res<'w, Claimed>>,
-    (Option<Res<'w, WreckLog>>, Option<Res<'w, Fleet>>),
+    (
+        Option<Res<'w, WreckLog>>,
+        Option<Res<'w, Fleet>>,
+        Option<Res<'w, Inventory>>,
+        Option<Res<'w, BaldImpacts>>,
+        Option<Res<'w, NutPouch>>,
+        Option<Res<'w, PlacedProps>>,
+    ),
 );
 
-/// The states the save reads: whether the stalker is dead, whether the walk
-/// is under way, and which of its scenes plays.
+/// The states the save reads, and the checkpoint a lost walk would retry.
 type SavedStates<'w> = (
     Option<Res<'w, State<InGamePhase>>>,
     Option<Res<'w, State<Expedition>>>,
     Option<Res<'w, WalkScene>>,
+    Option<Res<'w, NewestSave>>,
 );
 
 fn save_progress(
-    (terrain, (phase, expedition, walk_scene)): (Res<Terrain>, SavedStates),
-    (explored, clock, discoveries, chapter, finished, walk, remains, claimed, (wrecks, fleet)): SavedResources,
+    (terrain, (phase, expedition, walk_scene, newest)): (Res<Terrain>, SavedStates),
+    (
+        explored,
+        clock,
+        discoveries,
+        chapter,
+        finished,
+        walk,
+        remains,
+        claimed,
+        (wrecks, fleet, carried, bald_impacts, nuts, placed),
+    ): SavedResources,
     stalkers: SavedStalker,
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
     seats: Query<(&Transform, &Seat, Has<Slung>), Without<Player>>,
@@ -467,12 +524,18 @@ fn save_progress(
     // hangar; so too mid-chapter, which is not saved and starts over in the
     // yard. Saved at the wheel, they come back standing beside what they
     // drove.
-    let dead = phase.is_some_and(|phase| *phase.get() == InGamePhase::Dead)
+    let dead = phase.is_some_and(|phase| *phase.get() == InGamePhase::Dead);
+    let walking = expedition.is_some_and(|walk| *walk.get() == Expedition::UnderWay);
+    let retrying_walk = dead
+        && walking
+        && discoveries.is_some()
+        && newest.is_some_and(|newest| (newest.0)().is_some());
+    let stalker_returns = dead
         || chapter
             .as_ref()
             .is_some_and(|chapter| chapter.in_progress());
     let stalker = match driving.and_then(|driving| seats.get(driving.0).ok()) {
-        _ if dead => spawn_transform(&terrain).translation,
+        _ if stalker_returns => spawn_transform(&terrain).translation,
         Some((at, seat, slung)) => {
             // At the wheel of the car on the rescue helicopter's cable: where it sets it down.
             let at = if slung {
@@ -510,19 +573,31 @@ fn save_progress(
         saved_at: now(),
         surveyed: explored.cells().collect(),
         remains: remains.map(|log| log.clone()).unwrap_or_default(),
+        bald_impacts: bald_impacts.map(|log| log.clone()).unwrap_or_default(),
+        nuts: nuts.map(|pouch| *pouch).unwrap_or_default(),
         claimed: claimed.map(|claimed| claimed.clone()).unwrap_or_default(),
+        carried: carried.map(|carried| carried.clone()).unwrap_or_default(),
+        placed: placed.map(|placed| placed.clone()).unwrap_or_default(),
         wrecks: wrecks.map(|log| log.clone()).unwrap_or_default(),
         fleet: fleet.map(|fleet| *fleet).unwrap_or_default(),
     };
-    let walking = expedition.is_some_and(|walk| *walk.get() == Expedition::UnderWay);
     let last_words = walk_scene.is_some_and(|scene| scene.0 == Leg::Done);
-    let progress = if walking {
+    let mut progress = if walking {
         on_the_walk(progress, &terrain)
     } else if last_words {
         woken_after_the_walk(progress, &terrain)
     } else {
         progress
     };
+    // A normal respawn replaces the placeholder but keeps its logged wreck.
+    // A walk with a retry save loads that instead of a hangar respawn.
+    if dead && !retrying_walk && progress.fleet.car.wrecked {
+        let parked = parked_car(&terrain);
+        let forward = parked.rotation * Vec3::Z;
+        progress.car = parked.translation;
+        progress.car_yaw = forward.x.atan2(forward.z);
+        progress.fleet.car = Default::default();
+    }
     let mut slots_asked: Vec<Slot> = requests.read().map(|SaveTo(slot)| *slot).collect();
     slots_asked.dedup();
     for slot in slots_asked {
@@ -538,7 +613,7 @@ fn save_progress(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::zone::collect::Hoard;
+    use crate::zone::collect::{Collectible, Hoard};
 
     #[test]
     fn a_timer_save_in_a_cut_scene_keeps_the_danger_save_owed() {
@@ -582,6 +657,243 @@ mod tests {
         assert!(!app.world().resource::<autosave::Autosave>().pending);
     }
 
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn quitting_during_death_saves_the_replacement_car_and_keeps_the_wreck() {
+        use bevy::state::app::StatesPlugin;
+
+        use crate::story::Stage;
+        use crate::zone::{AnomalyKind, Condition, HullKind, Stranded, WreckRecord, Wrecked};
+
+        struct TestSaves(std::path::PathBuf);
+        impl Drop for TestSaves {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let folder = std::env::temp_dir().join(format!("rp-test-data-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let _saves = TestSaves(folder);
+        let mut fixture = progress();
+        fixture.surveyed = Explored::default().cells().collect();
+        fixture.surveyed[7] = true;
+        fixture.fleet.carrier = Condition { wrecked: true };
+        fixture.claimed = [(Hoard::Artifact, 2), (Hoard::Stash, 3)]
+            .into_iter()
+            .collect();
+        fixture.carried = [Collectible {
+            hoard: Hoard::Stash,
+            id: 3,
+        }]
+        .into_iter()
+        .collect();
+        let stone = (0..crate::world::dressing_row_count())
+            .find(|&id| crate::world::carryable(id).is_some())
+            .expect("a carryable prop");
+        fixture.placed = [crate::zone::carry::Placed {
+            row: stone,
+            at: Vec2::new(-310.5, 42.25),
+            yaw: 0.75,
+        }]
+        .into_iter()
+        .collect();
+        let mut wrecks = WreckLog::default();
+        for record in fixture.wrecks.records() {
+            let mut record = record.clone();
+            if record.hull == HullKind::Car {
+                record.kind = AnomalyKind::WitchsJelly;
+            }
+            wrecks.insert(record);
+        }
+        wrecks.insert(WreckRecord {
+            id: 9,
+            hull: HullKind::Carrier,
+            ..crate::zone::sample_wreck(9)
+        });
+        fixture.wrecks = wrecks;
+
+        let terrain = Terrain::new();
+        let wreck = fixture
+            .wrecks
+            .records()
+            .iter()
+            .find(|record| record.hull == HullKind::Car)
+            .expect("the wrecked car is logged");
+        fixture.car = wreck.at.extend(terrain.mesh_height_at(wreck.at)).xzy();
+        fixture.car_yaw = wreck.yaw;
+        let car_pose = Transform::from_translation(fixture.car)
+            .with_rotation(Quat::from_rotation_y(wreck.yaw));
+        let mut carrier = Carrier::new();
+        let mut carrier_pose = Transform::default();
+        carrier.leave(
+            fixture.carrier.expect("the carrier was taken"),
+            &mut carrier_pose,
+            &terrain,
+        );
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_sub_state::<InGamePhase>()
+            .add_sub_state::<CutScene>()
+            .add_sub_state::<Expedition>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<autosave::Autosave>()
+            .add_message::<SaveTo>()
+            .add_message::<ProgressSaved>()
+            .insert_resource(terrain)
+            .insert_resource(Explored::from_cells(fixture.surveyed.clone()).expect("a survey"))
+            .insert_resource(WorldClock::at(fixture.hours))
+            .insert_resource(Discoveries(fixture.found.iter().copied().collect()))
+            .insert_resource(Chapter::finished())
+            .insert_resource(Finished(fixture.finished.clone()))
+            .insert_resource(Walk::starting())
+            .insert_resource(fixture.remains.clone())
+            .insert_resource(fixture.claimed.clone())
+            .insert_resource(fixture.carried.clone())
+            .insert_resource(fixture.placed.clone())
+            .insert_resource(fixture.wrecks.clone())
+            .insert_resource(fixture.fleet)
+            .add_systems(Update, crate::quit_on_q)
+            .add_systems(
+                Last,
+                (request_autosave, save_progress.run_if(on_message::<SaveTo>)).chain(),
+            );
+        let car = app
+            .world_mut()
+            .spawn((
+                Vehicle::default(),
+                car_pose,
+                Wrecked,
+                Stranded(AnomalyKind::WitchsJelly),
+                Visibility::Hidden,
+            ))
+            .id();
+        app.world_mut().entity_mut(car).remove::<Seat>();
+        app.world_mut().spawn((
+            Player::default(),
+            Transform::from_translation(fixture.stalker),
+            Driving(car),
+            Visibility::Hidden,
+        ));
+        app.world_mut().spawn((carrier, carrier_pose));
+        app.update();
+
+        // A living save during Chapter 1 must not replace the wrecked car.
+        app.world_mut().resource_mut::<Chapter>().stage = Stage::Outbound;
+        app.world_mut().write_message(SaveTo(Slot::Autosave));
+        app.update();
+        let alive = slots::list()
+            .into_iter()
+            .find(|info| info.slot == Slot::Autosave)
+            .and_then(|info| info.progress)
+            .expect("the living save was written");
+        assert_eq!(alive.car, fixture.car);
+        assert!(alive.fleet.car.wrecked);
+        assert_eq!(alive.wrecks, fixture.wrecks);
+
+        app.insert_resource(Chapter::finished());
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Dead);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyQ);
+        app.update();
+        let saved = slots::list()
+            .into_iter()
+            .find(|info| info.slot == Slot::Autosave)
+            .and_then(|info| info.progress)
+            .expect("quitting wrote the autosave");
+
+        // An intact car on the rescue cable still saves where it is set down.
+        app.world_mut().resource_mut::<Fleet>().car = Condition::default();
+        app.world_mut()
+            .entity_mut(car)
+            .remove::<(Wrecked, Stranded)>()
+            .insert((Seat::CAR, Slung, Visibility::Inherited));
+        app.update();
+        let intact = slots::newest().expect("the intact car was saved");
+        assert_eq!(intact.car, drop_spot(app.world().resource::<Terrain>()));
+        assert!(!intact.fleet.car.wrecked);
+        assert_eq!(intact.wrecks, fixture.wrecks);
+
+        // A Chapter 4 death with a checkpoint loads it instead of sending
+        // the ordinary hangar respawn; keep the walk's existing save policy.
+        app.world_mut().resource_mut::<Fleet>().car = Condition { wrecked: true };
+        app.world_mut()
+            .entity_mut(car)
+            .remove::<(Seat, Slung)>()
+            .insert((Wrecked, Stranded(AnomalyKind::WitchsJelly)));
+        app.insert_resource(NewestSave(|| Some(progress())));
+        app.world_mut()
+            .resource_mut::<NextState<Expedition>>()
+            .set(Expedition::UnderWay);
+        app.update();
+        let checkpointed = slots::newest().expect("the walk was saved");
+        assert!(checkpointed.fleet.car.wrecked);
+        assert_eq!(checkpointed.car, fixture.car);
+        assert_eq!(checkpointed.carried, fixture.carried);
+        assert_eq!(checkpointed.wrecks, fixture.wrecks);
+        assert!(checkpointed.stalker.xz().distance(borscht_door()) < 1e-3);
+
+        // With no checkpoint, the walk's death falls back to a normal respawn.
+        app.insert_resource(NewestSave(|| None));
+        app.update();
+        let no_checkpoint = slots::newest().expect("the fallback was saved");
+        assert!(
+            !saved.fleet.car.wrecked && !no_checkpoint.fleet.car.wrecked,
+            "normal death wrecked={}, walk fallback wrecked={}",
+            saved.fleet.car.wrecked,
+            no_checkpoint.fleet.car.wrecked
+        );
+        assert_eq!(saved.wrecks, fixture.wrecks, "the Zone keeps its wrecks");
+        let yard = parked_car(app.world().resource::<Terrain>());
+        assert_eq!(no_checkpoint.car, yard.translation);
+        assert_eq!(no_checkpoint.wrecks, fixture.wrecks);
+        assert!(no_checkpoint.stalker.xz().distance(borscht_door()) < 1e-3);
+        let forward = yard.rotation * Vec3::Z;
+        let mut expected = fixture;
+        expected.stalker = spawn_transform(app.world().resource::<Terrain>()).translation;
+        expected.car = yard.translation;
+        expected.car_yaw = forward.x.atan2(forward.z);
+        expected.fleet.car = Condition::default();
+        assert_eq!(saved.hours, expected.hours);
+        assert_eq!(saved.stalker, expected.stalker);
+        assert_eq!(saved.car, expected.car);
+        assert_eq!(saved.car_yaw, expected.car_yaw);
+        assert_eq!(saved.carrier, expected.carrier);
+        assert_eq!(saved.found, expected.found);
+        assert_eq!(saved.chapter_one, expected.chapter_one);
+        assert_eq!(saved.chapter_four, expected.chapter_four);
+        assert_eq!(saved.finished, expected.finished);
+        assert!(saved.surveyed == expected.surveyed, "the survey is kept");
+        assert_eq!(saved.remains, expected.remains);
+        assert_eq!(saved.claimed, expected.claimed);
+        assert_eq!(saved.carried, expected.carried);
+        assert_eq!(saved.placed, expected.placed);
+        assert_eq!(saved.fleet, expected.fleet);
+
+        let mut loaded = restorable();
+        loaded.insert_resource(Fleet::default());
+        loaded.insert_resource(WreckLog::default());
+        loaded.insert_resource(Claimed::default());
+        loaded.insert_resource(Inventory::default());
+        loaded.insert_resource(PlacedProps::default());
+        restore(&mut loaded, saved);
+        assert_eq!(*loaded.resource::<WreckLog>(), expected.wrecks);
+        assert_eq!(*loaded.resource::<PlacedProps>(), expected.placed);
+        assert_eq!(*loaded.resource::<Fleet>(), expected.fleet);
+        assert_eq!(*loaded.resource::<Inventory>(), expected.carried);
+        let mut cars = loaded.query_filtered::<(&Transform, Option<&Seat>), With<Vehicle>>();
+        let cars: Vec<_> = cars.iter(&loaded).collect();
+        assert_eq!(cars.len(), 1, "there is only one driveable car");
+        assert_eq!(cars[0].0.translation, yard.translation);
+        assert!(cars[0].1.is_some(), "the replacement has its seat");
+    }
+
     fn progress() -> Progress {
         progress::sample()
     }
@@ -597,12 +909,26 @@ mod tests {
         world.insert_resource(Chapter::default());
         world.insert_resource(RemainsLog::default());
         world.insert_resource([(Hoard::Artifact, 40)].into_iter().collect::<Claimed>());
+        world.insert_resource(
+            [Collectible {
+                hoard: Hoard::Artifact,
+                id: 40,
+            }]
+            .into_iter()
+            .collect::<Inventory>(),
+        );
         world.init_resource::<Messages<SaveRestored>>();
         let stalker = world.spawn((Player::default(), Transform::default())).id();
         let car = world.spawn((Vehicle::default(), Transform::default())).id();
         let carrier = world.spawn((Carrier::new(), Transform::default())).id();
         let mut saved = progress();
         saved.surveyed[0] = true;
+        saved.carried = [Collectible {
+            hoard: Hoard::Stash,
+            id: 1,
+        }]
+        .into_iter()
+        .collect();
         world.insert_resource(SavedProgress(saved.clone()));
         world
             .run_system_cached(restore_progress)
@@ -627,6 +953,11 @@ mod tests {
         assert_eq!(found, saved.found);
         assert_eq!(*world.resource::<RemainsLog>(), saved.remains);
         assert_eq!(*world.resource::<Claimed>(), saved.claimed);
+        assert_eq!(
+            *world.resource::<Inventory>(),
+            saved.carried,
+            "what was carried then"
+        );
         assert!(world.resource::<Chapter>().done());
         assert_eq!(world.resource::<Messages<SaveRestored>>().len(), 1);
     }
@@ -734,6 +1065,7 @@ mod tests {
         assert_eq!(start.finished, newest.finished);
         assert_eq!(start.remains, newest.remains, "the Zone remembers");
         assert_eq!(start.claimed, newest.claimed, "what was taken stays taken");
+        assert_eq!(start.carried, newest.carried, "and what was carried");
         assert!(!start.chapter_one);
         assert_eq!(start.carrier, None);
         assert_eq!(start.hours, 9.0);

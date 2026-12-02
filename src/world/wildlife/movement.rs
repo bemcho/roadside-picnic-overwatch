@@ -107,7 +107,11 @@ impl Wildlife {
     }
 
     pub(super) fn initial_pose(&self, terrain: &Terrain) -> Transform {
-        let (at, direction) = self.route.sample(0.0);
+        self.pose_at(terrain, 0.0)
+    }
+
+    pub(super) fn pose_at(&self, terrain: &Terrain, time: f32) -> Transform {
+        let (at, direction) = self.route.sample(time);
         Transform::from_xyz(at.x, self.height(terrain, at), at.y)
             .with_rotation(heading(direction))
             .with_scale(Vec3::splat(self.kind.model().1))

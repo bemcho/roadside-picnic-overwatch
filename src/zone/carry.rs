@@ -1,0 +1,418 @@
+//! Props as markers: R takes a loose dressing prop (a stone, a boot, a gas
+//! mask, a lead canister; `world::dressing::heft`) into the inventory, under
+//! the same slot and helper rules as an artifact, and puts the last one taken
+//! down in front of the stalker, toward the pointer, to mark an anomaly the
+//! eye does not see. The map keeps no record of it; the save does
+//! (`placed` lines), up to `MAX_PLACED`.
+
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+
+use super::collect::{Collected, Collectible, Hoard, PickupRefused};
+use super::inventory::{Helpers, Inventory, helpers_near};
+use crate::player::{Driving, Dying, Player, PlayerCamera, cast_to_ground};
+use crate::world::{Carryable, Terrain, carryable};
+
+/// Props lying where the stalker put them, at most: past it the oldest goes
+/// back to where the dressing baked it, so saves stay small.
+pub(crate) const MAX_PLACED: usize = 64;
+/// How near the stalker's feet a prop must lie for R to take it, across the
+/// ground and up or down: a step farther than walking onto an artifact.
+const CARRY_REACH: f32 = 1.5;
+/// How far ahead of the stalker's feet a prop is put down, in meters.
+const PUT_AHEAD: f32 = 1.0;
+
+/// A prop put down: dressing row `row`, standing at `at` turned by `yaw`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Placed {
+    pub row: u16,
+    pub at: Vec2,
+    pub yaw: f32,
+}
+
+/// The props lying away from their baked rows, oldest first.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub(crate) struct PlacedProps(Vec<Placed>);
+
+impl PlacedProps {
+    pub(crate) fn placed(&self) -> &[Placed] {
+        &self.0
+    }
+
+    pub(crate) fn contains(&self, row: u16) -> bool {
+        self.0.iter().any(|mark| mark.row == row)
+    }
+
+    /// Puts a prop down as the newest; one already placed moves. Past
+    /// `MAX_PLACED` the oldest goes home. False for a row that is no
+    /// carryable prop (a rebaked dressing, a save edited by hand).
+    pub(crate) fn put(&mut self, mark: Placed) -> bool {
+        if carryable(mark.row).is_none() || !mark.at.is_finite() || !mark.yaw.is_finite() {
+            return false;
+        }
+        self.lift(mark.row);
+        self.0.push(mark);
+        if self.0.len() > MAX_PLACED {
+            self.0.remove(0);
+        }
+        true
+    }
+
+    /// Takes row `row` up from where it was put; false when it was not.
+    pub(crate) fn lift(&mut self, row: u16) -> bool {
+        let before = self.0.len();
+        self.0.retain(|mark| mark.row != row);
+        self.0.len() != before
+    }
+}
+
+/// A save's placed props, oldest first, under `put`'s rules.
+impl FromIterator<Placed> for PlacedProps {
+    fn from_iter<I: IntoIterator<Item = Placed>>(marks: I) -> Self {
+        let mut placed = Self::default();
+        for mark in marks {
+            placed.put(mark);
+        }
+        placed
+    }
+}
+
+/// Whether dressing row `row` is away from its baked spot: carried or placed.
+pub(crate) fn is_moved(row: u16, inventory: &Inventory, placed: &PlacedProps) -> bool {
+    placed.contains(row)
+        || inventory.carried().contains(&Collectible {
+            hoard: Hoard::Prop,
+            id: row,
+        })
+}
+
+/// Where a prop is put down: `PUT_AHEAD` in front of the feet, toward the
+/// pointer's ground point if there is one, else the way the stalker faces;
+/// and the turn it lies at.
+fn put_spot(feet: Vec3, pointer: Option<Vec3>, facing: Vec3) -> (Vec2, f32) {
+    let ahead = pointer
+        .map(|at| (at - feet).xz())
+        .and_then(Vec2::try_normalize)
+        .or_else(|| facing.xz().try_normalize())
+        .unwrap_or(Vec2::Y);
+    (feet.xz() + ahead * PUT_AHEAD, ahead.x.atan2(ahead.y))
+}
+
+/// The stalker on foot.
+type OnFoot<'w, 's> =
+    Query<'w, 's, &'static Transform, (With<Player>, Without<Driving>, Without<Dying>)>;
+
+/// The pointer's ground point, through the stalker's camera.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct Pointer<'w, 's> {
+    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    cameras: Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<PlayerCamera>>,
+    terrain: Res<'w, Terrain>,
+}
+
+impl Pointer<'_, '_> {
+    fn ground(&self) -> Option<Vec3> {
+        let cursor = self.windows.single().ok()?.cursor_position()?;
+        let (camera, eye) = self.cameras.single().ok()?;
+        let ray = camera.viewport_to_world(eye, cursor).ok()?;
+        cast_to_ground(&self.terrain, ray)
+    }
+}
+
+/// R on foot: takes the nearest loose prop in reach if it fits (else says
+/// why), or with none in reach puts the last prop taken down ahead.
+pub(super) fn carry_props(
+    (keys, pointer): (Res<ButtonInput<KeyCode>>, Pointer),
+    stalker: OnFoot,
+    (helpers, props): (Helpers, Query<(&Carryable, &GlobalTransform)>),
+    (mut inventory, mut placed): (ResMut<Inventory>, ResMut<PlacedProps>),
+    (mut taken, mut refused): (MessageWriter<Collected>, MessageWriter<PickupRefused>),
+) {
+    if !keys.just_pressed(KeyCode::KeyR) {
+        return;
+    }
+    let Ok(stalker) = stalker.single() else {
+        return;
+    };
+    let feet = stalker.translation;
+    let in_reach = |at: Vec3| {
+        let offset = at - feet;
+        offset.xz().length() <= CARRY_REACH && offset.y.abs() <= CARRY_REACH
+    };
+    let nearest = props
+        .iter()
+        .filter(|(prop, _)| prop.placed || !is_moved(prop.row, &inventory, &placed))
+        .map(|(prop, pose)| (prop.row, pose.translation()))
+        .filter(|&(_, at)| in_reach(at))
+        .min_by(|a, b| feet.distance(a.1).total_cmp(&feet.distance(b.1)));
+    if let Some((row, _)) = nearest {
+        let item = Collectible {
+            hoard: Hoard::Prop,
+            id: row,
+        };
+        match inventory.take(item, helpers_near(&helpers, feet)) {
+            Ok(()) => {
+                placed.lift(row);
+                taken.write(Collected {
+                    hoard: Hoard::Prop,
+                    id: row,
+                    at: feet,
+                });
+            }
+            Err(reason) => {
+                refused.write(PickupRefused { item, reason });
+            }
+        }
+        return;
+    }
+    let Some(item) = inventory.last_prop() else {
+        return;
+    };
+    let (at, yaw) = put_spot(feet, pointer.ground(), stalker.rotation * Vec3::Z);
+    if placed.put(Placed {
+        row: item.id,
+        at,
+        yaw,
+    }) {
+        inventory.put_down(item);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::dressing_row_count;
+    use crate::zone::inventory::{HELPER_REACH, Helper, SMALL_SLOTS, Weight};
+
+    /// The first `n` baked rows that carry off with `weight`.
+    fn rows_of(weight: Weight, n: usize) -> Vec<u16> {
+        (0..dressing_row_count())
+            .filter(|&id| carryable(id).is_some_and(|(_, heavy)| heavy == weight))
+            .take(n)
+            .collect()
+    }
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Collected>()
+            .add_message::<PickupRefused>()
+            .insert_resource(Terrain::new())
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Inventory>()
+            .init_resource::<PlacedProps>()
+            .add_systems(Update, carry_props);
+        app.world_mut()
+            .spawn((Player::default(), Transform::default()));
+        app
+    }
+
+    fn lay(app: &mut App, row: u16, at: Vec3) -> Entity {
+        app.world_mut()
+            .spawn((
+                Carryable { row, placed: false },
+                GlobalTransform::from_translation(at),
+            ))
+            .id()
+    }
+
+    fn press_r(app: &mut App) {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(KeyCode::KeyR);
+        keys.clear();
+        keys.press(KeyCode::KeyR);
+        app.update();
+    }
+
+    fn carried(app: &App) -> Vec<Collectible> {
+        app.world().resource::<Inventory>().carried().to_vec()
+    }
+
+    fn prop(row: u16) -> Collectible {
+        Collectible {
+            hoard: Hoard::Prop,
+            id: row,
+        }
+    }
+
+    #[test]
+    // Loose gear and stones carry off; remains, glass and machines stay.
+    fn loose_props_carry_off_and_fixed_dressing_stays() {
+        use crate::assets::zone::ZoneProp::*;
+        use crate::world::heft;
+        for small in [Boot, GasMask, CeramicContainer, CairnStone] {
+            assert_eq!(heft(small), Some(Weight::Small), "{small:?}");
+        }
+        for big in [LeadCanister, PapersAndBoards, MetalScrap] {
+            assert_eq!(heft(big), Some(Weight::Big), "{big:?}");
+        }
+        for fixed in [
+            HumanSkeleton,
+            BirdCarcass,
+            RubberSuit,
+            BurstBottles,
+            Sedan,
+            Boxcar,
+            MotionPole,
+            HollowStump,
+        ] {
+            assert_eq!(heft(fixed), None, "{fixed:?}");
+        }
+        assert!(
+            rows_of(Weight::Small, 1).len() == 1,
+            "the bake lays small props"
+        );
+        assert!(rows_of(Weight::Big, 1).len() == 1, "and big ones");
+        assert_eq!(carryable(u16::MAX), None);
+        let stone = rows_of(Weight::Small, 1)[0];
+        assert_eq!(Weight::of(prop(stone)), Weight::Small);
+    }
+
+    #[test]
+    // R takes the prop in reach, the next R puts it down ahead of the
+    // stalker; R again takes the placed one back up.
+    fn r_takes_a_prop_and_puts_it_down_ahead() {
+        let mut app = app();
+        let row = rows_of(Weight::Small, 1)[0];
+        lay(&mut app, row, Vec3::new(0.0, 0.0, 1.2));
+        lay(
+            &mut app,
+            rows_of(Weight::Small, 2)[1],
+            Vec3::new(CARRY_REACH + 0.5, 0.0, 0.0),
+        );
+        press_r(&mut app);
+        assert_eq!(carried(&app), [prop(row)], "the one in reach");
+        let world = app.world();
+        assert!(is_moved(
+            row,
+            world.resource::<Inventory>(),
+            world.resource::<PlacedProps>()
+        ));
+        // Walk off: nothing else in reach, so R puts it down ahead (+Z).
+        app.world_mut()
+            .query_filtered::<&mut Transform, With<Player>>()
+            .single_mut(app.world_mut())
+            .expect("one stalker")
+            .translation = Vec3::new(20.0, 0.0, 20.0);
+        press_r(&mut app);
+        assert!(carried(&app).is_empty());
+        let placed = app.world().resource::<PlacedProps>().placed().to_vec();
+        assert_eq!(placed.len(), 1);
+        assert_eq!(placed[0].row, row);
+        assert!(placed[0].at.distance(Vec2::new(20.0, 21.0)) < 1e-4);
+        // Drawn where it was put, R takes it back up.
+        app.world_mut().spawn((
+            Carryable { row, placed: true },
+            GlobalTransform::from_xyz(20.0, 0.0, 21.0),
+        ));
+        press_r(&mut app);
+        assert_eq!(carried(&app), [prop(row)]);
+        assert!(app.world().resource::<PlacedProps>().placed().is_empty());
+    }
+
+    #[test]
+    // A big prop needs a helper, a full small slot refuses: the same lines
+    // as an artifact.
+    fn props_keep_the_slot_and_helper_rules() {
+        let mut app = app();
+        let canister = rows_of(Weight::Big, 1)[0];
+        lay(&mut app, canister, Vec3::new(0.5, 0.0, 0.0));
+        press_r(&mut app);
+        let reasons: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<PickupRefused>>()
+            .drain()
+            .map(|refused| refused.reason)
+            .collect();
+        assert_eq!(reasons, [crate::zone::inventory::Refusal::NeedsHelper]);
+        assert!(carried(&app).is_empty());
+        app.world_mut().spawn((
+            Helper,
+            GlobalTransform::from_xyz(HELPER_REACH - 1.0, 0.0, 0.0),
+        ));
+        press_r(&mut app);
+        assert_eq!(carried(&app), [prop(canister)], "lifted with a helper");
+    }
+
+    #[test]
+    fn a_full_stalker_cannot_take_another_small_prop() {
+        let mut app = app();
+        let rows = rows_of(Weight::Small, SMALL_SLOTS + 1);
+        let full: Inventory = rows[..SMALL_SLOTS].iter().map(|&row| prop(row)).collect();
+        app.insert_resource(full);
+        lay(&mut app, rows[SMALL_SLOTS], Vec3::new(0.5, 0.0, 0.0));
+        press_r(&mut app);
+        assert_eq!(carried(&app).len(), SMALL_SLOTS);
+        let told = app
+            .world_mut()
+            .resource_mut::<Messages<PickupRefused>>()
+            .drain()
+            .count();
+        assert_eq!(told, 1, "told why");
+    }
+
+    #[test]
+    // Past the cap the oldest goes home; a moved one is not counted twice;
+    // what is no carryable prop is not placed.
+    fn the_placed_list_is_capped_oldest_out() {
+        let rows = rows_of(Weight::Small, 2);
+        let mut placed = PlacedProps::default();
+        for n in 0..=MAX_PLACED {
+            let mark = Placed {
+                row: rows[n % 2],
+                at: Vec2::new(n as f32, 0.0),
+                yaw: 0.0,
+            };
+            assert!(placed.put(mark));
+        }
+        assert_eq!(
+            placed.placed().len(),
+            2,
+            "each row lies once, where put last"
+        );
+        assert_eq!(placed.placed()[1].at.x, MAX_PLACED as f32);
+        let many = rows_of(Weight::Small, MAX_PLACED + 3);
+        let full: PlacedProps = many
+            .iter()
+            .map(|&row| Placed {
+                row,
+                at: Vec2::ZERO,
+                yaw: 0.0,
+            })
+            .collect();
+        assert_eq!(full.placed().len(), MAX_PLACED);
+        assert!(!full.contains(many[0]), "the oldest went home");
+        assert!(full.contains(many[MAX_PLACED + 2]));
+        let fixed = (0..dressing_row_count())
+            .find(|&id| carryable(id).is_none())
+            .expect("fixed dressing");
+        let mark = |row| Placed {
+            row,
+            at: Vec2::ZERO,
+            yaw: 0.0,
+        };
+        assert!(!PlacedProps::default().put(mark(fixed)));
+        assert!(!PlacedProps::default().put(Placed {
+            at: Vec2::NAN,
+            ..mark(rows[0])
+        }));
+    }
+
+    #[test]
+    fn a_prop_goes_down_toward_the_pointer_or_ahead() {
+        let feet = Vec3::new(5.0, 2.0, 5.0);
+        let (at, _) = put_spot(feet, Some(Vec3::new(5.0, 0.0, -10.0)), Vec3::Z);
+        assert!(
+            at.distance(Vec2::new(5.0, 4.0)) < 1e-4,
+            "toward the pointer"
+        );
+        let (at, yaw) = put_spot(feet, None, Vec3::X);
+        assert!(at.distance(Vec2::new(6.0, 5.0)) < 1e-4, "ahead");
+        assert!((yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
+        let (at, _) = put_spot(feet, Some(feet), Vec3::ZERO);
+        assert!(
+            at.is_finite(),
+            "a pointer on the feet still puts it somewhere"
+        );
+    }
+}

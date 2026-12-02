@@ -266,6 +266,17 @@ impl Day {
 }
 
 impl Weather {
+    /// Rain leaves the ground damp into the next morning, unlike humid air.
+    pub(crate) fn ground_wetness(&self, clock: WorldClock) -> f32 {
+        if self.sky == Sky::Rain {
+            1.0
+        } else if clock.hour() < 3.0 && Day::of(clock.day() - 1).sky == Sky::Rain {
+            1.0 - smoothstep(0.0, 3.0, clock.hour())
+        } else {
+            0.0
+        }
+    }
+
     /// Blends each day's settings into the next over the four hours around midnight.
     pub fn at(clock: WorldClock) -> Self {
         let hour = clock.hour();
@@ -472,6 +483,23 @@ mod tests {
         assert_eq!(opening.sky, Sky::Humid);
         assert!(opening.weather(START_HOUR).fog > 0.9);
         assert!(opening.weather(3.0).fog > opening.weather(14.0).fog);
+    }
+
+    #[test]
+    fn rain_leaves_wet_ground_until_the_following_morning() {
+        let last_rain = (1..80)
+            .find(|&day| Day::of(day).sky == Sky::Rain && Day::of(day + 1).sky != Sky::Rain)
+            .expect("the rain lets up");
+        let wetness = |hours| {
+            let clock = WorldClock::at(hours);
+            Weather::at(clock).ground_wetness(clock)
+        };
+        assert_eq!(wetness(last_rain as f32 * 24.0 + 16.0), 1.0);
+        let following = (last_rain + 1) as f32 * 24.0;
+        assert!(wetness(following + 0.5) > wetness(following + 2.0));
+        assert!(wetness(following + 2.0) > 0.0);
+        assert_eq!(wetness(following + 4.0), 0.0);
+        assert_eq!(wetness(6.0), 0.0, "humidity alone is not soaked ground");
     }
 
     #[test]

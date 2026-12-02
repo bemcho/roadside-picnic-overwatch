@@ -1352,6 +1352,22 @@ the stalker stands still.
   colliders remain static. When the player approaches a table, the HUD resolves
   its `ArtifactDisplay` index through `ui::text::ARTIFACT_COPY` and shows the
   localized name and lore; the readout hides away from range and while paused.
+  Beside the west row, a 5.25 × 3.5 m field-notes poster is backed against the
+  south wall, facing into the hall and lit by a warm spotlight. Its original
+  ink sketches and typewritten look, sound and behaviour of all ten anomalies
+  are baked into one image on a static mesh, not a popup or a render-to-texture
+  camera. The frame sits within the wall's existing collision clearance, and
+  the aisle, exhibits and vehicle route stay open. The copy is
+  `ui::text::ANOMALY_POSTER`; after editing it, run
+  `python3 tools/bake_hangar_poster.py` (Pillow and Liberation Mono) and
+  `python3 tools/bake_hangar_poster.py --check`. A JPEG comment fingerprints
+  the copy so the Rust tests catch a stale image; the bake check also compares
+  the rendered image. The preloaded 2400 × 1600 sRGB JPEG gets clamped
+  anisotropic sampling and a mip chain once on load. With a free GPU slot,
+  `cargo test world::base::poster_visual::capture_hangar_poster_without_a_window
+  -- --ignored --nocapture` captures the real poster, shell and exhibit rows,
+  close and in context, under `target/poster-visual/`, without launching the
+  full game.
   The golden sphere retains its textured gold albedo
   but receives a fully metallic, low-roughness runtime material so its surface
   reflects the hangar light probe and spotlights. Every display shows its
@@ -1402,13 +1418,16 @@ the stalker stands still.
   it bolting away from the blast at its sprint for `BOLT` 4 s with one yelp
   (`Cue::Yelp`), however many go off meanwhile; then it recovers home. Other
   mutants pay no heed.
-  *Taken by the anomalies* (`victims.rs`): every standing mutant within
-  `ROAM` 182 m of the stalker is judged as a living body by `effect`
+  *Taken by the anomalies* (`victims.rs`): every standing solitary mutant
+  within `ROAM` 182 m of the stalker, and every member of an active Mutt
+  pack, is judged as a living body by `effect`
   (`Senses::takes`): moving if its pace is above 0.05; a cobweb's touch and a
   heat patch's scorch leave it be. One taken lies as a carcass
   (`Downed::carcass`): a bald presses it to `FLAT` 0.22 of its height and 1.3
   times as long instead of tipping it, and it lies `CARCASS` 240 s before
-  sinking, returning 37 s later as any downed creature does. A `Swarm` of 12
+  sinking, returning 37 s later as any downed creature does. A flattened Mutt
+  does not take the generic side-fall lift; its own skin is grounded below.
+  A `Swarm` of 12
   flies (`swarm.rs`, shared speck mesh, circling within 0.6 m, 0.2 to 0.8 m
   up) hangs over it for as long, shown only while the daylight is above
   `FLY_DAYLIGHT` 0.25. `WildlifeTaken { index, kind, species, at }` tells the
@@ -1416,10 +1435,72 @@ the stalker stands still.
   sleeper sleeps again, and it writes `AnomalyDischarged` (which startles the
   Mutts near it). The anomaly is not marked found; the carcass is its tell.
   Carcasses are not saved (the remains log can take `WildlifeTaken`).
-  The original textured models use the shared wildlife rig, with species-specific
-  foot and head weights. Rebuild the GLBs in `assets/models/mutants/medium/` with the
-  wildlife pipeline above (they ship 37.8-39.9k triangles with 2048 px maps,
-  the animals' budget).
+  The bovine, chimera and fleshdeer use the shared wildlife rig, with
+  species-specific foot and head weights. Their GLBs in
+  `assets/models/mutants/medium/` use the wildlife pipeline above
+  (37.8-39.9k triangles with 2048 px maps).
+  *Mutt presentation* (`wildlife/feral_dog.rs`): the existing twelve Mutts
+  and their temperament use the rigged Tripo feral dog. At spawn,
+  `mutants::spawn_routes` reassigns two of them to the already-validated
+  circuit centered at (5.830, -243.451), one-third of a circuit apart. Their
+  initial X/Z positions are approximately (-3.161, -243.737), (10.669,
+  -248.931) and (9.982, -237.684), at least 11 m apart. Ten original Mutt
+  circuits remain occupied; other species, site coverage and a Mutt by the
+  Perimeter are retained. The route generator and individual encounter AI are
+  unchanged. The three share one activity decision and patrol clock: if any
+  standing member is within `ROAM` of the stalker, standing packmates remain
+  active and can be taken by anomalies; otherwise they hold their positions and
+  clock. After a chase or bolt a dog steers back to its own moving slot, while a
+  sunk dog returns there after sinking out of sight rather than at its original
+  starting point.
+  `models/mutants/medium/feral_dog.glb` has 4,086 triangles, one 2048 px
+  base-colour map, 21 joints and one in-place `preset:quadruped:walk` clip.
+  The source faces +X; scale 1 and yaw -90° make it face the wildlife's +Z.
+  Its 2.6 s clip has three 0.8667 s gait cycles. Four planted-paw tracks
+  travel 0.21-0.28 m during contacts lasting 0.23-0.48 s; their
+  duration-weighted mean is about 0.72 m/s at native speed. Walking at
+  1.25 m/s plays it at 1.74× and sprinting at 5.3 m/s at 7.36×. Front and
+  rear contact speeds differ (about 0.91-0.96 versus 0.56-0.64 m/s), so this
+  calibration cannot make every foot slide-free. On a level, straight path,
+  120 Hz clip-time samples of toe vertices measured 4.1-8.0 cm of world-space
+  travel during selected walk contacts and 4.0-8.0 cm during sprint contacts.
+  A smooth phase-locked body shift (at most 2.8 cm) reduces these samples to
+  2.1-5.9 cm and 2.4-5.6 cm respectively; it does not lock the paws. Contacts
+  use the front 20% of rest-sole vertices below 45 mm, a low-height threshold
+  and backward motion. The model's lowest point varies from 3 to 37 mm below
+  its rest floor during the clip; a measured,
+  interpolated lift, a 0.03 rad forward lean about the rear contact and a
+  terrain tilt keep the paws near the sampled ground. On a level floor, 60 Hz
+  offline sampling put the lowest point 6-13 mm above the floor with a neutral
+  carrier and -0.4 to 17 mm with synchronized sprint rocking. A second
+  phase-matched lift keeps the warning brace near ground while retaining its
+  pitch; sampled intermediate braces leave the lowest point 8-29 mm above the
+  floor. Lunging uses the mutant's body pose; stopping, downing and pausing
+  hold the clip. Its target cylinder, independent of visual scale, is 0.90 m
+  radius and 1.15 m high; sampled walk, sprint, brace and strike poses on a
+  23.4° slope fit inside it. Mutant movement, anomaly detection and the fall
+  run in that order, with the downed insertion applied before the fall.
+  `render/rigs.rs` freezes its unseen skeleton. On death the dog keeps its
+  frozen bones: `ground_fallen_dogs` captures the skinned surface once, uses a
+  small directly sampled patch of the rendered terrain, and keeps its lowest
+  vertex about 10 mm above that terrain throughout tipping or crushing. The
+  measured height is reused while the body lies and sinks. The full skin was
+  checked at intermediate and final falls on the 23.4° slope, in four headings
+  and two clip poses. `DOG_GROUND_BENCH=1 cargo test --profile playtest
+  bevy_loads_the_dogs_original_animated_skin_without_a_renderer -- --nocapture`
+  also times the snapshot and fall calculations on the current CPU. A
+  scratch-save playtest in the Zone confirmed all three dogs on the
+  shared patrol and the pursuit transition. Paw drift was measured
+  offline; the sped-up walk is not a separate sprint clip.
+  Rebuild from the workspace source without re-rigging, then compress last:
+
+  ```bash
+  gltf-transform resize \
+    ~/Projects/agentic/archive/RoadSide-Picnic/models/mutants/medium/feral_dog.glb \
+    assets/models/mutants/medium/feral_dog.glb \
+    --width 2048 --height 2048 --vertex-layout separate
+  python3 tools/compress_glb_textures.py assets/models/mutants/medium/feral_dog.glb
+  ```
   *Machines* (`src/world/wildlife/machines.rs`): a mecha stag (`Mechastag`, 2.3 m
   to the antler tips), a claw drone (`Clawdrone`, 2.0 m, two clawed feet) and a
   disc walker (`Discdrone`, 2.6 m, a flat disc on two thin legs). A wave of
@@ -1581,7 +1662,8 @@ the stalker stands still.
   judged and wrecked**), in a fixed table (`placements`): nine on open ground in the
   Zone, the Garage's witch's jelly pit, silver cobweb and shadow, and a
   mosquito bald 45% of the way from the 27th marker to the Garage, then Chapter 4's 27
-  hazards and the crater seal's bald, then the scatter's 46 (indices 41-86, below),
+  hazards and the crater seal's bald, then the scatter's 46 (indices 41-86, below)
+  and the maze's 66 wall rows (indices 87-152, **The maze** below),
   appended so the first 13 keep their indices (see
   **Chapter 4**: sleepers, linked bolts, a grinder spanning the crater road, a shimmer
   that is sent). Each is
@@ -1661,15 +1743,15 @@ the stalker stands still.
 
   | Kind | Look | Sound | Behaviour |
   |---|---|---|---|
-  | Bald | weeds, grass and reeds pressed outwards from their roots | thrum and hiss | yanks a nut down and slams it flat as a coin, a ring of pressed grass running to its edge; crushes anything under its 25 m reach |
-  | Grinder | stems bent into a spiral; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
+  | Bald | weeds, grass and reeds pressed outwards; metal scraps squashed thin | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach |
+  | Grinder | stems bent into a spiral, wrung sheet metal; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
   | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
   | Burning fluff | 18 white tufts drifting on the `Wind` | silent | burns the unsuited |
   | Silver cobweb | threads that show after 1.5 s within 6 m in the dim | a dry crackle when torn | the heart stops later |
-  | Merry ghost | a dust devil over a heap of planks while it plays, calm after | a rising whistle, a gust as it whirls (the birds flush) | flings a nut up; shoves or kills while it plays |
+  | Merry ghost | dead leaves circle and tumble in its dust devil over a heap of planks; calm after | a rising whistle, a gust as it whirls (the birds flush) | flings a nut up; shoves or kills while it plays |
   | Shadow | a tyre whose shadow falls toward the sun | silent | harmless |
   | Green lightning | lilac sparks for 1.5 s, then a bolt; scorched glassy streaks across a linked pair's gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
-  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
+  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
   | Crawling shimmer | a refracting lump of air drifting ±45 m | ticks like a clock | takes whatever moves |
 
   `zone/influence.rs` bakes the fixed placements into one 1720 x 1720
@@ -1683,6 +1765,15 @@ the stalker stands still.
   from the root. `terrain.wesl` blends strengths by kind to dry heat patches'
   soil and glaze streaks along linked bolts. The texture does not alter
   collision or what is found.
+
+  `tells/weathered.rs` reuses meshes across ghosts and heat patches: each
+  playing ghost lifts twelve dead leaves, and each wet heat patch lifts
+  three wisps. `Weather::ground_wetness` follows rain and fades over the
+  first three game hours after a rainy day; high humidity alone is not
+  rainwater. The grounded `MetalScrap` is a painted Blender-baked sheet
+  (100 near triangles, 50 far); a grinder twists its silhouette, while
+  a bald presses the same debris to 8% height. These are isolated pieces,
+  not an outline or a change to the ground collision mesh.
 
   The heat and grinder air (`Haze`, `waver_haze`) is a lumpy mesh with a
   wandering outline (`air_lump`, `twisted_column`, laid out from the
@@ -1762,6 +1853,44 @@ the stalker stands still.
   kind, as every row does. One gap is left: the fluff at index 65 and the heat
   patch at 85, by the railway south of the level crossing and some 290 m off
   Chapter 4's walk, leave 5.5 m between their edges.
+  **The maze** (`src/zone/maze.rs`, generated `zone/maze/plugs.rs`; user
+  ruling 2026-12-02): rows 87-152, 35 mosquito balds and 31 heat patches,
+  round and sized by design (7.3-31.5 m; `ScatterRow::sized`, the footprint
+  bake keeps them round), lie in four walls across the open fields north to
+  south, east to west: breach (x 533, 19 rows), suburbs (x 264, 13), factory
+  (x 97, 12) and railway (x -510, 15), plus seven single heat trips, five on
+  the marked road and two on Chapter 4's track. Each joint between two rows
+  is closed by a plug of dead groves (74 plugs, 544 m; DressingLab's
+  `maze_plug`, forced, flush end to end; colliders `PLUG_HALF` 1.4 m deep),
+  and each wall keeps two gaps (14 m and 12 m): one some 70 m off the marked
+  road, one some 30 m off Chapter 4's track, on opposite sides. Only heat
+  lies on a road (a moving vehicle crosses heat unharmed, **Vehicles judged
+  and wrecked**): where a wall crosses a road one heat patch spans it between
+  the marker poles (3 m clear), so the car keeps its road while on foot the
+  road's line is tripped. The walls end in the Zone's wooded belts (z about
+  +-430), so the outermost ways run round their ends. The Golden Sphere
+  keeps its one entry past the ramp grinder; no wall touches the crater
+  road. MazeLab lays the walls from `MazeLab/layouts/zone-walls.toml`
+  (`mazelab.jl --layout`, on the bake's own spots, `dump_maze_spots`) and
+  writes `maze_rows.csv` and `maze_plugs.csv`; copied to `<dump>/maze/`,
+  `bake_scatter` appends the rows (each must suit its kind by the bake's
+  rule on open ground, `maze::suits`; a wall may cross a marked route and
+  stand close to another row) and writes the plug table. The rows keep
+  clear of the baked artifacts as the artifact bake asks (25 m from a loose
+  one, 1 m from a bred one; `dump_maze_artifacts`): artifact ids are
+  saved, so a wall row gives way, never an artifact. Measured on the
+  game's own 2 m grid (`maze::pins`, terrain, footprints and plugs; rocks,
+  buildings and trees stream and are not in it), before -> after:
+  Perimeter-Garage 3 ways, 1.029 -> 1.138, Perimeter-Quarry 4 -> 3 ways, 1.017 -> 1.091, Garage-Quarry
+  4 ways, 1.002 -> 1.164 (distinct ways, best way / straight line); the marked road's
+  longest untripped stretch 813 -> 123 m, Chapter 4's track's 925 -> 508 m; no
+  ground sealed off the Perimeter (8 m² of grid slivers). Tests
+  pin these (`the_walls_leave_two_ways_between_the_key_places_and_none_straight`,
+  `the_marked_road_and_chapter_four_s_track_are_tripped`,
+  `the_walls_seal_no_ground`), the rows (`the_maze_rows_never_move`) and the
+  route tests walk the marked road and Chapter 4 round the rows and plugs
+  (`player/orders.rs`). The rows breed no artifacts yet: that needs
+  `bake_artifacts` on a fresh `--dump-colliders`.
 - **Zone dressing inputs** (`src/zone/dump.rs`, `src/story/dump.rs`,
   `src/world/dump.rs`; design 8, plan `2026-12-01-zone-ambient-saturation`,
   task 1): what DressingLab (`~/Projects/Hobby/julia-projects/DressingLab`)
@@ -1785,7 +1914,16 @@ the stalker stands still.
   Zone model catalogue's files and sizes. `masks/meta.json` now also carries
   the stalker's wading depth (1.05 m), the car's ford depth (0.6 m) and grip
   grade (0.66) and the 128 m tile size, so approach corridors are walked and
-  dressing is counted per tile the game's way.
+  dressing is counted per tile the game's way. For MazeLab
+  (`~/Projects/Hobby/julia-projects/MazeLab`, is the Zone a maze with
+  several ways through) it also carries the standing body (`body_radius`
+  0.35 m, `body_height` 1.8 m) and `step_height` (0.4 m), and `dump_dressing`
+  writes the baked dressing rows as the game poses them: `dressing.csv` (row,
+  look, x, z, yaw, scale, solid, unclimbable) and `dressing_pillars.csv`, each
+  solid row's posed collider pillars in the `--dump-colliders` columns (model
+  `dressing:<look>`, collider = row). The dressing streams by tile like the
+  colliders, so a `--dump-colliders` file older than the dressing misses it;
+  MazeLab reads both.
 - **Zone dressing** (`src/world/dressing.rs`, `dressing/{kit,bake}.rs`,
   generated `dressing/rows.rs`; `src/zone/stash.rs`, generated
   `zone/stash/rows.rs`; design 8, plan `2026-12-01-zone-ambient-saturation`,
@@ -1809,6 +1947,10 @@ the stalker stands still.
   pillars (`pillars/zone_*.rs`, `tools/sample_landmark_ground.py --cell C
   --spacing C/4`); pylons, towers, sensor poles, glassy trees, bogs and the
   dead grove are `Unclimbable`; metal underfoot on cars, stock and towers.
+  The maze's plugs (`maze_plugs.csv`, **The maze** under Anomalies) are
+  dressed by DressingLab's forced `maze_plug` item: dead groves end to end
+  along each plug, flush with its ends, past the caps (152 rows in the
+  2026-12-02 bake of 1 207).
   Every look but weeds and nuts has a tooltip (`Place::Dressing(Sight)`,
   `text::DRESSING_COPY`). Glassy trees are the dead tree with a clear-coated
   glass paint, nuts of old trails rusted dull, marks the decal atlas's
@@ -1824,6 +1966,28 @@ the stalker stands still.
   canister stands in), a `Collectible` of `Hoard::Stash` taken on foot,
   saved as `claimed stash N`; N is the row of the append-only stash table,
   so a rebake keeps the IDs saves hold. Nuts to throw stay unlimited.
+  **Carried props** (`zone/carry.rs`, `dressing/moved.rs`; user ruling
+  2026-12-02): R takes a loose prop to mark an anomaly the eye misses, as in
+  life. Carryable is the const table `dressing::heft`: small are the boot,
+  boot pair, softened boot, gas mask (and cracked), ceramic container,
+  ampoule bundle and cairn stone (30 cm); big, needing a helper, are the
+  lead canister (lead: two people), papers and boards (1.1 m) and metal
+  scrap (1 m). Remains, carcasses, burst glass, the rubber suit and all
+  fixed dressing (vehicles, stock, poles, towers, stumps, trees, plugs)
+  never move. Spawned carryable rows carry `Carryable { row, placed }`. R on
+  foot takes the nearest unmoved prop within 1.5 m (`CARRY_REACH`, across
+  and up) into the `Inventory` as `Collectible { hoard: Hoard::Prop, id:
+  row }`, under the artifacts' slot and helper rules and HUD lines (taken,
+  `pickup_refused`); with none in reach it puts the last prop taken down
+  1 m ahead of the feet toward the pointer's ground point (the way the
+  stalker faces without one), turned that way, as `PlacedProps` (oldest
+  first, at most `MAX_PLACED` 64: past it the oldest goes back to its baked
+  row). A placed prop is taken again with R. While a row is carried or
+  placed, `hide_moved_rows` hides its baked entity and lifts its collider
+  (the cairn stone's); `draw_placed_props` redraws every placed prop under
+  the dressing root, grounded through `Row::pose` with no rise, whenever the
+  list changes. The map and the hints do not show them. Throwing a stone to
+  the pointer is queued.
   **Regenerate** (after any change to the anomalies, roads, sites or
   catalogue): (1) `WORLD_DUMP_DIR=<dir> cargo test --release dump_ --
   --ignored`; (2) in `~/Projects/Hobby/julia-projects`, `julia -t auto
@@ -1909,15 +2073,21 @@ the stalker stands still.
   frame, slice by slice), shared through `WreckShapes` by identical bends and never written
   into the source mesh. A fresh wreck falls from where the vehicle was and
   crumples by morph targets (`crumple_wrecks`: bald 0.6 s, grinder 1.5 s,
-  jelly 4 s, ghost flip 1 s; a bolt's or heat's wreck and the carrier's
-  ghost wreck keep their shape; the scorch is not painted yet): squash and sag move each vertex along a line,
+  jelly 4 s, ghost 1 s); a bolt's or heat's wreck takes its soot-blotched
+  vertex colours as soon as its mesh is built (morph targets cannot carry
+  colours), and the ghost twists the carrier's upper hull while its tracks
+  remain grounded. Squash and sag move each vertex along a line,
   so one target, the final shape, weighted by progress is the whole motion;
   the twist turns vertices on arcs, so it gets 6 to 8 keyframe targets
   blended pairwise, as many as Bevy's 2048² morph limit allows; a mesh too big
   for 6 (the carrier body) lands already wrung. Then the
   mesh swaps to the shared final shape and drops its targets; a loaded wreck
   appears in it directly. A hangar respawn after a death re-parks a wrecked
-  car in the yard, whole (`replace_wrecked_car`); a load's respawn does not.
+  car in the yard, whole (`replace_wrecked_car`), without removing its wreck.
+  A save during that death splash records the same replacement; it keeps the
+  wreck log and the other vehicles' damage; an intact car follows its usual
+  save rules, including rescue.
+  A load's respawn does not replace the car described by the save.
   The chapter galosh comes back whole wherever the chapter berths it again
   (a death or a restore mid-chapter); a carrier stays wrecked until a load or
   a chapter replay. Saves: `wreck` lines (one per record) and `damage` lines
@@ -1937,8 +2107,10 @@ the stalker stands still.
   per-vertex colour, blotches 0.6 m across, soot at worst 0.1). `Deformation::choose(kind,
   &Encounter)` picks one per `AnomalyKind` (no catch-all arm): bald squash,
   grinder twist of 1.0-1.5 turns from the seed, with the end farther from the anomaly held, jelly sag of 0.5 m,
-  lightning and heat scorch (0.7-1.0 and 0.4-0.8), the rest `None` (the ghost
-  moves a hull rigidly). `Deformation::apply(p, progress)` runs it from 0 to 1,
+  lightning and heat scorch (0.7-1.0 and 0.4-0.8), and ghost twist of
+  0.10-0.16 turns, either way from the seed, about the vertical axis from the
+  grounded base to the roof. A ghost's overturned car and galosh bypass that
+  bend; the remaining kinds pick `None`. `Deformation::apply(p, progress)` runs it from 0 to 1,
   so an animation is the same call with a growing progress. `VertexData`
   (positions, normals, baked tangents, scorch colours) `deformed(..)` rewrites
   normals and tangents through a finite-difference Jacobian (cofactor form, so
@@ -2001,28 +2173,65 @@ the stalker stands still.
   model hides (`hide_claimed`, never despawned, so a load in place puts it
   back), the HUD shows "Taken: <title>" for 3 s, and `ZoneRun.artifacts_collected`
   is set from `Claimed` (`count_artifacts`). Taking one inside a footprint is
-  being inside the anomaly. Artifacts do not regrow yet (queued very low:
+  being inside the anomaly.
+  **Inventory** (`zone/inventory.rs`, `ui/inventory.rs`): `Claimed` records what
+  was taken from the world, `Inventory` (resource, in the order taken) what is
+  carried now: 4 small slots (`SMALL_SLOTS`) and 1 big (`BIG_SLOTS`). A thing's
+  `Weight::of` is `Big` for the death lamp, the full empty and the Golden
+  Sphere (`ArtifactKind::weight`), `Small` for every other artifact and for
+  stash loot. `collect_on_foot` takes a thing only if `Inventory::check` allows
+  it: a small one needs a free small slot (`Refusal::NoRoom`), a big one the
+  free big slot (`HandsFull`) and a `Helper` or the galosh within
+  `HELPER_REACH` (4 m) of the stalker's feet (`NeedsHelper`; Chapter 1's
+  Kirill and Tender carry `Helper`, the galosh is found by its `Galosh`). A
+  refused thing stays lying, unclaimed and shown, and `PickupRefused` makes the
+  HUD's notice line say why (`text::pickup_refused`), once per thing, not every
+  frame the stalker stands over it. Only props are put down (R, **Carried
+  props** under Zone dressing); otherwise a stalker lets go only by dying.
+  On `Died` for the stalker (`drop_on_death`) a carried prop is placed on
+  the drop ring (`PlacedProps`, so it is saved there) and every other carried
+  thing is un-claimed (`Claimed::release`, so `hide_claimed` shows it) and its
+  entity moved to the ground where they fell (one on the spot, several on a
+  0.6 m ring); the dropped places are not saved, so after a load a thing lies
+  at its baked row again. I opens the list (`InventoryView::Open`, sub-state of
+  `InGame`, so the game does not pause): a panel at the right, four small
+  rows and one big, each the carried thing's title or "-"; I or Esc closes it
+  (`toggle_pause` leaves Esc to it), and a pause, death or cut scene shuts it. Artifacts do not regrow yet (queued very low:
   after an emission).
 - **Nuts** (`src/zone/nuts.rs`): G throws a nut toward the pointer on a
   ballistic lob (flight 0.45–1.3 s, at most 12 m), on foot or from the
   galosh's deck, not from the car. Over an anomaly it gives it away and marks
   it `Found`: a bald yanks it down hard, an active ghost flings it up,
   lightning strikes at it, a cobweb thread tears, the jelly swallows it on
-  landing, a heat patch makes it glow; a grinder lets it pass. Nuts stay
-  where they fall; past 60 the oldest is picked up. To read from the
-  tactical camera a nut (3.5 cm) glints with a display-referred emissive, the
-  same by day and night, and flies nose-first trailing a 1.2 m faint streak.
+  landing, a heat patch makes it glow; a grinder lets it pass but makes it
+  unrecoverable. Walk back over a resting nut on foot to return it to the
+  pouch, unless it reacted to a bald, ghost or bolt, or lay inside any
+  anomaly's true footprint. A moving footprint can cut off recovery after
+  landing. The pouch carries at most 60 nuts. Throwing spends one, an empty
+  throw only clicks, and a stash adds up to five. A brief HUD readout shows
+  the count when it changes. The save keeps
+  `nuts N` (older saves start full); loading clears loose probes from the
+  replaced session, not the saved bald impacts. The 60 loose-probe limit is
+  separate; exceeding it drops the oldest. To read from the
+  tactical camera a nut (3.5 cm) carries a 30 cm off-white rag. It uses
+  reflected light, not an emissive glint; only a heat patch still makes
+  the probe glow. A single shared mesh holds the metal and bandage, with
+  prebuilt bends that follow the wind without allocating new meshes.
+  Settled probes magnify to aim for an 11-pixel rag at tactical zoom,
+  limited to 6× so they do not intrude into the whole-map view. In flight
+  a 1.8 m streak trails the nut.
   Landing sends `NutLanded` (`Landing::Ground`, `Water` over 5 cm of water or
   the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce
   (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and
-  the nut's crunch (heard to 160 m). A bald presses the nut flat as a coin and
-  sends a ring of pressed grass out to its 4.5 m edge in 0.7 s
-  (`BaldSlam`, `spread_slams`), showing how far it reaches. The ring lies under the `ZoneRoot`, beside the nuts, never as
-  a root of its own: a second root left every `roots.single()` without one,
-  and a nut thrown while a ring spread was lost. Tests
-  `a_slam_runs_out_to_the_balds_edge_and_fades`,
-  `a_slam_rings_under_the_zone_root_and_the_next_nut_still_flies`,
-  `a_bald_slam_carries_farther_than_a_clink`. The story throws one
+  the nut's crunch (heard to 160 m). A bald presses the nut flat and throws
+  five mud clods into the air. They fall within 0.55 s; a dark basin with an
+  irregular raised rim stays on the terrain, not a circle marking the full
+  footprint. The impact uses the hit point or the nearest tested clear patch
+  within 0.85 m when a solid covers it. If no such ground is clear, the slam
+  still sounds and flattens the nut. Up to 24 marks per bald and 60 in all
+  persist under `ZoneRoot` and in optional `bald_impact <id> <bald> <x> <z>`
+  save records, evicting the oldest first. The proof tests cover duration,
+  the single root and caps; old saves load with no marks. The story throws one
   too (`ThrowNut { from, to }`, the bald's cut scene).
 - **Marked road** (`src/zone/markers.rs`, `roads::CHAPTER_ONE`): the road
   from the yard over the Perimeter gate to the Garage (`chapter_one_road`, the
@@ -2152,7 +2361,7 @@ the stalker stands still.
     | Old nut trails | the nut mesh of `zone/nuts.rs`, laid in chains |
     | Vitreous trees; pale weeds; mud and oil bogs; dead groves; slime ditches | material variants of `tree_dead`/`tree_birch` and the weed species; `mud_bog`, `dead_forest`, `slime_ditch` as they are |
     | Pine | generated by Tripo (task 79e2c12a); its scan and middle tier wait in the workspace's `models/trees/{uhd,medium}/pine.glb` for the tree pipeline (crown cards, colliders, `canopy.rs`); `tree_dead` stands in until then |
-    | Feral dog; crows; living dead | a rigged Tripo dog with a walk clip waits in the workspace's `models/mutants/medium/feral_dog.glb` for a skinned creature path; `Mutt` stands in until then; `raven`; a townsfolk rig with a desiccated material |
+    | Feral dog; crows; living dead | the rigged Tripo feral dog on the existing `Mutt` routes; `raven`; a townsfolk rig with a desiccated material |
     | Leaves in mid-air, insects | particles built in Rust |
 - **Chapter 1** (`src/story/`): the novel's first run, for the full empty.
   `Chapter` moves through `Stage`s on a pure rule (`next_stage`, tested):
@@ -2658,10 +2867,49 @@ the stalker stands still.
   It binds in the scan's own arms-down pose. Its arms hang against the body, where
   distance weights would give the torso's sides to the arms, so bone heat runs on the
   `medium/` scan of the same soldier and `--weights-from` copies those weights onto
-  the full mesh. The script also bakes the Crawl/Idle/Jump/Run/Walk clips (glTF
-  animation indices 0–4, sorted by name). `src/player/animation.rs` cross-fades them
-  by `Gait` and pitches the body face-down while crawling (the Crawl clip is posed
-  standing); the splash poses the same rig. The older trench-coat stalker
+  the full mesh. `--player-locomotion` bakes planted Walk and Run for this model
+  only; without it the shared rigs keep their old clips. The five generated names
+  remain Crawl/Idle/Jump/Run/Walk. The player's graph waits for the parent `Gltf`
+  and resolves those names, refreshing them after a file reload; a missing name
+  is logged as an error and disables the graph and foot correction rather than
+  selecting a different clip. Guards, townsfolk and crew still use their own
+  five-clip index contracts, and the splash poses this rig's bones directly.
+  `src/player/animation.rs` cross-fades by `Gait` and pitches the body face-down
+  while crawling (the Crawl clip is posed standing). Walk and Run advance by
+  accepted horizontal travel, one cycle per 1.5 m and 2.7 m respectively,
+  reversing their phase when moving backward; Crawl also follows accepted travel.
+  A blocked step or large teleport does not advance the cadence. Climb remains
+  time-driven and a still prone body holds its crawl pose.
+  **Foot placement** (`player/animation/feet.rs`): after Bevy's animation and the
+  soft-leg wobble, each stance foot retains its contact point on rendered terrain
+  or a supporting posed collider, following that collider if it moves. The
+  two-bone correction is limited to 18 cm and the leg's reachable length; the
+  ankle's retained orientation is bounded too. When walking or running stops,
+  the stride anchors fade through the 180 ms clip blend, then idle feet anchor
+  from the settled pose; restarting a stride waits for its blend before planting.
+  It yields to prone/crawl, jump, climb, driving, rescue sling, a pitched body or
+  `ExclusiveAvatarPose` (the handoff marker for a future exclusive action/physics
+  owner), and releases anchors while the unseen-rig optimization has removed the
+  graph. Clip and transition clocks hold while paused or unseen. Pausing restores
+  the last displayed planted pose after raw curves; death hands that pose to the
+  authored death capture once, before the death writer takes over. If a culled
+  rig's gait, grounding or pitch makes planting ineligible, its old planted pose
+  is discarded so death captures the live pose, even when both changes happen
+  in one frame.
+  **Rig audit:** the transferred knee weights are entirely on thigh/shin in the
+  sampled joint regions; at the elbows their 10th-percentile share is at least
+  98.8%. In sampled bent run poses, 99th-percentile joint-edge stretch fell from
+  1.59× to 1.47× at a knee and 1.70× to 1.54× at an elbow. Crawl is unchanged
+  and still reaches 2.23× at one sampled elbow: the scan's deformation is not
+  fixed by animation alone. At the sampled interior stance keys and chosen
+  cadence, horizontal ankle drift fell from 5.94/5.15 cm (walk/run) to under
+  0.001 cm on both feet; the new run's hip-height range is 14.6 cm. These are
+  offline measurements, not rendered foot-travel timings. A separate
+  scratch-save run with the actual player rig checked starts, stops,
+  backwards walk, lateral turns and running across the hangar floor. Follow-up
+  footage checked stops, pause/resume, bald death and respawn; the culled-pose
+  handoff is tested headlessly.
+  The older trench-coat stalker
   (`models/stalker/uhd/stalker_rigged.glb`, T-pose bind with `--coat` bones that
   `swing_coat` drives) is no longer loaded; it and the soldier's unrigged sources
   are in the asset archive (see Asset tiers). Edit motion in the script and regenerate
@@ -2669,8 +2917,8 @@ the stalker stands still.
   `~/Projects/agentic/agentic-tooling/media/glb-preview`; check what a rebuild moved
   with `media/glb-diff` there (`--ignore NORMAL,TANGENT,indices`: Blender's glTF round
   trip reorders a few tiny triangles from run to run, while skeleton, weights,
-  positions and clips rebuild identically). Every clip loops on whole cycles of its
-  length, so no bone jumps as a clip wraps.
+  positions and clips rebuild identically). Every looping clip uses whole cycles
+  of its length, so no bone jumps as it wraps.
   **Death poses** (`src/player/animation/{dying,death_rig}.rs`): a body with a
   `Dying { motion, t0, at, yaw }` plays a short procedural `DeathMotion` over the
   pose it died in, with no death clips and no ragdoll. `pose(motion, t)` is pure: the
@@ -3000,7 +3248,11 @@ the stalker stands still.
   Chapter 4's walk is under way (`Expedition::UnderWay`) the line is "The walk is
   lost." and the splash writes `LoadSave` of the newest save instead, keeping what
   the fatal try found (the killer stays marked) and the survey; with no save, or off
-  the walk, it respawns. A save made while dead puts the stalker at the hangar.
+  the walk, it respawns. A save made while dead puts the stalker at the hangar,
+  except on the walk, where it is saved from the Borscht's door. For a normal
+  respawn, including a walk with no retry save, it also records a wrecked car's
+  yard replacement without erasing the in-Zone wreck; a walk with a retry save
+  keeps the walk's existing save policy.
 - **Saves** (`src/save/`, `src/ui/saves.rs`): seven slot files under
   `<data>/roadside-picnic/saves/` (`$XDG_DATA_HOME`, `%APPDATA%` or
   `~/Library/Application Support`; the web build keeps none):
@@ -3032,7 +3284,27 @@ the stalker stands still.
   (`artifact`; design 8's stash loot adds `stash`): the collectibles taken
   (`zone::collect::Claimed`), read wherever they stand, a damaged one (an
   unknown hoard, a missing or non-`u16` id) dropped alone; a save without one
-  claims nothing. Loading sets `Claimed` from the save (`hide_claimed` puts
+  claims nothing. After them an optional `carried <hoard> <id>...` line
+  (pairs, in the order taken: `carried artifact 17 stash 2`) keeps what the
+  stalker still carries (`zone::inventory::Inventory`); a damaged line (an
+  unknown hoard, an odd count, a non-`u16` id) is dropped alone and a save
+  without one carries nothing; what no longer fits the slots is dropped on
+  reading, and a saved big thing needs no helper to come back. Loading sets
+  `Inventory` with `Claimed`, a replay and a Chapter 4 retry keep the newest
+  save's. A carried prop is `prop <row> <x0> <z0>` on that line, `x0 z0`
+  the row's baked spot to 2 decimals. After it come optional `placed <row>
+  <x0> <z0> <x> <z> <yaw>` lines, one per prop put down
+  (`zone::carry::PlacedProps`, oldest first, at most 64). A DressingLab
+  rebake renumbers rows, so a prop is found by its baked spot
+  (`world::resolve_prop`): its own row while it still lies within 0.5 m
+  (`SAVED_SPOT_SLACK`), else the nearest carryable row there; when none
+  does, that prop alone is dropped (from the carried line, or its whole
+  placed line). The older id-only forms, `prop <row>` and `placed <row> <x>
+  <z> <yaw>`, still read by id and are written back in the new form. A
+  damaged placed line, or one whose row is no carryable prop, is dropped alone;
+  a save without them has none, and loading sets the list (props carried or
+  placed after the save go back where it had them); a replay keeps the
+  newest save's. Loading sets `Claimed` from the save (`hide_claimed` puts
   back what was taken after it), a chapter replay keeps the newest save's set
   and a Chapter 4 retry loads the newest save's (what the fatal walk took lies
   there again). After them come the vehicle wrecks, `wreck <id> <hull> <kind> <anomaly> <seed>

@@ -68,28 +68,30 @@ fn vertex(vertex_in: Vertex) -> VertexOutput {
         wind[1],
         fold,
     );
-@if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS)
-    out.world_normal = mesh_functions::mesh_normal_local_to_world(
-        vertex.normal,
-        vertex_in.instance_index,
-    );
-    if fold.y < 0.0 {
-        let n = out.world_normal;
-        out.world_normal = normalize(vec3<f32>(n.x, (n.y - dot(n.xz, fold.xz)) / (1.0 + fold.y), n.z));
+    @if(!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS) {
+        out.world_normal = mesh_functions::mesh_normal_local_to_world(
+            vertex.normal,
+            vertex_in.instance_index,
+        );
+        if fold.y < 0.0 {
+            let n = out.world_normal;
+            out.world_normal = normalize(vec3<f32>(n.x, (n.y - dot(n.xz, fold.xz)) / (1.0 + fold.y), n.z));
+        }
     }
 @if(VERTEX_UVS_A)
     out.uv = vertex.uv;
 @if(VERTEX_UVS_B)
     out.uv_b = vertex.uv_b;
-@if(VERTEX_TANGENTS && (!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS))
-    out.world_tangent = mesh_functions::mesh_tangent_local_to_world(
-        world_from_local,
-        vertex.tangent,
-        vertex_in.instance_index,
-    );
-    if fold.y < 0.0 {
-        let t = out.world_tangent;
-        out.world_tangent = vec4<f32>(normalize(t.xyz + fold * t.y), t.w);
+    @if(VERTEX_TANGENTS && (!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS)) {
+        out.world_tangent = mesh_functions::mesh_tangent_local_to_world(
+            world_from_local,
+            vertex.tangent,
+            vertex_in.instance_index,
+        );
+        if fold.y < 0.0 {
+            let t = out.world_tangent;
+            out.world_tangent = vec4<f32>(normalize(t.xyz + fold * t.y), t.w);
+        }
     }
 @if(VERTEX_COLORS)
     out.color = vertex.color;

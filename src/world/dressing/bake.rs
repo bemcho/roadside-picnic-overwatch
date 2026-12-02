@@ -144,7 +144,7 @@ fn look(item: &str, variant: &str) -> Option<Look> {
         "glassy_tree" => Look::GlassyTree,
         "mud_bog" => Look::MudBog,
         "oil_bog" => Look::OilBog,
-        "dead_grove" => Look::DeadGrove,
+        "dead_grove" | "maze_plug" => Look::DeadGrove,
         "nut_trail" => Look::Nut,
         "painted_symbol" => Look::Symbol(decal(variant)?),
         _ => Look::Prop(prop(variant)?),

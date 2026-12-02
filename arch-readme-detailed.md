@@ -692,6 +692,12 @@ sequenceDiagram
 - **Why saving waits for a restore**: `request_autosave` and `save_progress`
   don't run while `SavedProgress` or `PendingLoad` exists; an early save or
   quit would otherwise overwrite a slot with a fresh world.
+- **Why a dead car's save looks ahead**: the quit autosave runs in `Last`
+  during the splash, before an ordinary `Respawn` replaces a wrecked car at
+  the hangar. `save_progress` records that same yard pose and intact car
+  condition without changing the live fleet or its `WreckLog`. A Chapter 4
+  death with a retry save follows the walk-save policy instead; without one,
+  the walk falls back to the ordinary respawn.
 - **The danger autosave** (`save/autosave.rs`): `watch_danger` (Update,
   Running) sets `Autosave.pending` on a close pass (`close_pass`: within twice
   an anomaly's radius, then 30 m beyond it, a cluster once), a Perimeter
@@ -1444,7 +1450,10 @@ model space, or the swap jumps.
   (`cutaway.wesl:92-153`). Only the main and deferred passes cut: "shadows still
   use the whole shell, keeping the hall dim" (`cutaway.rs:2-3`).
 - **Props** (`base/props.rs:14`): hangar-local position, yaw, scale and
-  hand-measured pillars.
+  hand-measured pillars. The anomaly field-notes poster is a static, lit
+  wall-backed mesh: its copy comes from `ui/text.rs`, baked with original
+  sketches by `tools/bake_hangar_poster.py` into a preloaded image, with no
+  per-frame UI or camera.
 - **Artifact showcase** (`base/artifacts.rs`): 14 pedestals at `TABLE_Z` with a
   collider, spotlight and `Describe`; `stream_full_artifacts` (`:363`) asks
   `GpuScans` for the nearest table's 4K scan (`ARTIFACT_SCANS`: blackspark,
@@ -1898,14 +1907,39 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
 
 1. WASD (camera-relative) cancels a click order; Shift runs.
 2. Pick the gait: crawl on Ctrl, jump on Space while grounded.
-3. Ease velocity toward the target at rate 18.
-4. `push_out` then `fence_out` (section 6.5).
-5. `can_wade` refuses water deeper than 1.05 m.
+3. Steer planar velocity every Update: accelerate at up to 150 m/s² and
+   brake or reverse at up to 600 m/s², capped to the selected pace and, for an
+   order, the distance to its next waypoint.
+4. Sweep in steps at most half the body's radius, using `push_out` then
+   `fence_out` at each step (section 6.5), so a long frame cannot cross a pillar.
+5. `can_wade` refuses steps into water deeper than 1.05 m (0.28 m crawling),
+   unless they move out of deeper water.
 6. Ground at `mesh_height_at`, raised by `support_height` onto a pillar top.
 7. `climb_top` lifts the stalker at 1.2 m/s onto a climbable solid ahead.
 8. Snap down when within 0.5 m of the ground, else fall.
 9. Set the gait for the animation (`animate_stalker`, `pose_stalker_body`,
    `swing_coat`).
+
+The player's `Gltf` is preloaded as a whole; after its scene is ready,
+`prepare_stalker_animations` resolves the five required clips by name and
+builds the graph, refreshing it after a reload; a missing name disables the
+graph and foot correction with an error rather than using another index.
+The animator samples the accepted root displacement after `move_player`,
+advances the walk/run cycles by 1.5/2.7 m of travel, and reverses the phase for
+backward travel. A large teleport does not become a stride. After
+`AnimationSystems`, `plant_stalker_feet` follows each stance ankle's contact
+on terrain or the posed, possibly moving, supporting collider. Its two-bone
+solve limits correction and reach. A stop fades stride anchors across the clip
+blend before replanting from settled idle; a new stride likewise waits for its
+blend before acquiring anchors. It stands aside for prone, crawl, jump, climb,
+driving, sling, a pitched body, `ExclusiveAvatarPose`, or an unseen rig whose
+graph has been lent away. While paused it reapplies the last displayed planted
+pose; on death it hands that pose to capture once before the authored writer.
+If a culled rig loses planting eligibility, it discards that snapshot,
+including on the death frame, so the live body pose is captured instead.
+The displayed-pose record reads after the death writer, and player clip and
+blend clocks do not advance while paused or unseen. Future exclusive actions
+must claim the marker and manage animation-graph ownership.
 
 A body with `Dying` is posed after all of that, in `PostUpdate`
 (`DeathPoseSystems`, after `AnimationSystems`, before transform propagation):
@@ -2180,20 +2214,22 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 
 | Group | Schedule, gate | Order |
 |---|---|---|
-| `(launch_machines, move_wildlife, move_mutants, march_machines, fell_downed, take_mutants, dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs:237-258`); `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
+| `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> fell_downed), march_machines, dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, and `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
+| `animate_dogs` -> Bevy `AnimationSystems` -> `pose_dogs` -> `ground_fallen_dogs` | PostUpdate, InGame, before transform propagation | After mutant movement and downing: playback follows accepted travel; living and frozen fallen skins are grounded after the clip is evaluated |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
 | `patrol_guards -> animate_guards`; townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running | chains as listed (`world/mod.rs:247-264`) |
 
 Creatures run in `PostUpdate`, after the stalker has moved in `Update`, so they
 react to this frame's position, and before transform propagation, so their
-pose is drawn this frame. `move_wildlife`, `move_mutants`, `march_machines` and
-`fell_downed` touch disjoint sets of entities (plain wildlife, mutants, marching
-machines, downed creatures) and run in parallel. A machine sent by
+pose is drawn this frame. Mutant movement, anomaly casualties and falling are
+ordered with deferred insertions applied between them; the other motion systems
+remain independent. A machine sent by
 `launch_machines` this frame joins the march next frame (its spawn is a command).
 
-### 9.2 Rigs without animation files
+### 9.2 Wildlife rigs
 
-- `Kind` has 16 species (13 creatures and 3 machines); `Rig::build` (`wildlife/rig.rs`) takes the two
+- `Kind` has 16 species (13 creatures and 3 machines); for the unrigged scans,
+  `Rig::build` (`wildlife/rig.rs`) takes the two
   strongest bone influences per vertex from the skinned scan, computes skinned
   bounds once and writes the inverse bind poses as `translation(-pivot)`.
 - Motion is procedural: `pose_wildlife` swings legs from gait phase and clamps
@@ -2204,11 +2240,28 @@ machines, downed creatures) and run in parallel. A machine sent by
 - Routes are prechecked against the terrain and water when the creature spawns,
   not each frame.
 
-**Why procedural rigs (inferred).** The scans come unrigged or with a bare skeleton; a
-handful of bones posed from the gait covers 13 species with no clip assets and
-no animation graph per kind.
+**Why procedural rigs (inferred).** Most scans come unrigged or with a bare skeleton;
+a handful of bones posed from the gait covers them without clip assets. The
+Mutt is the exception: `wildlife/feral_dog.rs` spawns its authored 21-joint
+glTF scene and named walk clip, without passing its weights through `Rig::build`.
+One shared graph plays at accepted ground speed, pauses on a stop, death or
+pause, and is lent to `UnseenRig` when no view sees it. A measured floor
+offset and local terrain tilt ground the scene; its one walk is also sped up
+for a sprint, not replaced by a run clip. Its physical target bounds do not
+depend on the import scale. On falling, its frozen skinned surface is sampled
+against the rendered ground; the resulting height is reused once it lies still.
 
 ### 9.3 Mutants
+
+`spawn_routes` assigns two of the existing Mutts to the already-validated
+circuit near (5.83, -243.45), with starts one-third of a circuit apart. It
+retains the other species, site coverage, a Mutt near the Perimeter and ten of
+the twelve original Mutt circuits. A `PackPatrol` advances one shared clock
+while any standing packmate is within `ROAM` of the stalker; otherwise the
+standing dogs hold their positions and clock together. Each dog keeps its own
+slot, temperament and encounter decisions, steering back to the moving slot
+after chasing or fleeing. A sunk dog returns to that slot, not its old starting
+point.
 
 `Mutant::decide` (`wildlife/mutants.rs:107`) runs a small `Activity` machine
 (`:41-51`) per mutant, leashed to its home route:
@@ -2398,8 +2451,9 @@ flowchart LR
 - `Kind` and the townsfolk `Role` index tables by discriminant (`calls[kind as
   usize]`, `CREATURE_COPY`, `TOWNSFOLK`): keep the enum order and the tables in
   step.
-- The clip indices 1 and 4 in the creature rigs are hard-coded.
-- A creature beyond 152 m may keep a stale pose (it is not posed out there),
+- The human NPCs' idle/walk clip indices 1 and 4 are hard-coded. The dog's
+  graph looks up its single clip by name; its preload uses index 0.
+- A procedurally posed creature beyond 152 m may keep a stale pose (it is not posed out there),
   which is invisible at that range but shows if the draw distance grows.
 - `GunSound` is registered twice (audio and turrets); `add_message` ignores the
   second, so it is harmless.
@@ -2553,7 +2607,9 @@ the stalker (`locator.rs:1-4, 32-34`). It pulses once the stalker stands still.
 fixed table: nine on open ground, the Garage's three, the bald past the
 27th marker, then Chapter 4's 27 `ROWS` and the crater seal's bald (section
 10.3a), then the scatter's 46 rows, indices 41-86, chosen offline by the
-`bake_scatter` test from rules of where each kind forms: `scatter.rs`, and
+`bake_scatter` test from rules of where each kind forms, and the maze's 66
+wall rows, indices 87-152, laid by MazeLab and appended by the same bake
+(`maze.rs`; their dead-grove plugs are dressing rows): `scatter.rs`, and
 **Anomalies** in `doc/world-reference.md`), the derelict excavator (`chapter_four::spawn_excavator`) and the marked
 road's 27 poles (`markers.rs`), and after the anomalies the 81 baked artifacts
 (`artifacts::spawn_artifacts`, below). It then runs one
@@ -2614,6 +2670,41 @@ Why it is built this way:
   drift from the save. Pickup needs no key: E keeps the vehicle, carrier and
   full-empty uses. The save keeps `claimed <hoard> <id>...` lines; stash loot
   (design 8) adds a `Hoard`.
+- **Carrying is a second set beside the claims** (`zone/inventory.rs`).
+  `Claimed` is what was taken from the world; `Inventory` is what is still in
+  the stalker's hands (4 small slots, 1 big, derived from the thing:
+  `Weight::of`). `collect_on_foot` asks `Inventory::check(item, helped)`
+  before claiming: refused things stay lying and unclaimed, and
+  `PickupRefused` is written once per thing (a `Local` remembers it until the
+  stalker steps away). `helped` is any `Helper` (Kirill and Tender `#[require]`
+  it) or `Galosh` within `HELPER_REACH` of the feet, the same helpers Chapter
+  1's lift uses, no new system. `drop_on_death` reads `Died` for the stalker
+  in any `InGame` phase and releases every carried thing: `Claimed::release`
+  and the thing's entity moved to the death spot's ground. The positions are
+  not saved. The list (`ui/inventory.rs`) is `InventoryView`, a sub-state of
+  `InGame` apart from `InGamePhase` so the game runs on under it;
+  `toggle_pause` ignores an Esc while it is open. The save's `carried` line
+  restores through `FromIterator<Collectible>`, which re-checks the slots.
+- **Props carried as markers are a third hoard** (`zone/carry.rs`,
+  `world/dressing/moved.rs`). A dressing row's index is its `Hoard::Prop`
+  id, so the `carried` line, `Weight::of`, the slot and helper rules and the
+  HUD's taken and refusal lines needed no new path; the const `dressing::heft`
+  table says which rows move and how heavy they are. A prop is never
+  in `Claimed`: it is either carried (`Inventory`) or placed
+  (`PlacedProps`, oldest first, capped at 64 so saves stay small, the
+  oldest going home), and a row is "moved" when it is in either
+  (`is_moved`). The baked entity is hidden and its collider lifted while
+  moved, not despawned, because tiles stream and a load in place can move a
+  prop home again; placed props are separate entities (`Carryable {
+  placed: true }`) under the dressing root, rebuilt from the list on each
+  change, because a carried prop may be put down in a tile far from its
+  own. `drop_on_death` places carried props on the drop ring instead of
+  releasing them, so where they fell is saved.
+  Row indices are not stable across a DressingLab rebake (unlike the
+  append-only stash table), so the save writes each prop's baked spot
+  beside its id and `world::resolve_prop` finds the row lying there on
+  load (a linear scan only when the id no longer matches); a prop whose
+  spot is empty is dropped alone.
 
 `StoryPlugin` (`story/`) plays Chapter 1 over this. `Chapter { stage, since, entered }`
 is a resource; `advance_chapter` gathers `Facts` (aboard, positions, a `LiftEmpty` from
@@ -3038,6 +3129,7 @@ production (test-only `add_message` calls left out):
 | `DeathOutcome { who, cause, at, anomaly_index, position, yaw, pose }` | `player/death.rs` | `PlayerPlugin` | `report_deaths` at the motion's beat; `end_sacrifice` (`story/expedition/sacrifice.rs`) for Arthur's, as the rim scene ends | none yet (the remains, plan 03 Task 2) |
 | `Sacrifice { victim, index, motion }` | `story/expedition/sacrifice.rs` | `ExpeditionPlugin` | `reach_grinder`, Arthur spared inside the ramp grinder's ring on the Rim | `take_sacrifice`: `begin_dying`, `AnomalyDischarged`, the grinder's rest |
 | `Collected { hoard, id, at }` | `zone/collect.rs` | `ZonePlugin` | `collect_on_foot` | `show_taken_notice` (`ui/mod.rs`): "Taken: <title>" for 3 s |
+| `PickupRefused { item, reason }` | `zone/collect.rs` | `ZonePlugin` | `collect_on_foot` (once per thing it turns away) | `show_taken_notice`: why it stays (`text::pickup_refused`) |
 | `AnomalyDischarged { index, kind, at }` | `zone/anomalies.rs` | `ZonePlugin` | `trigger_anomalies` (a body or galosh taken), `fly_nuts` (a bald's slam), `cycle_anomalies` (each pole as a bolt strikes) | none yet (wildlife and sound, plans 04-05) |
 | `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends off the walk (or on it with no save); `apply_load` (`save/mod.rs`), a save loaded in place; `close_walk_scene` (`story/expedition/mod.rs`), after the last words | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` and `send_shimmers` (`zone/`), `cut_on_respawn` (`story/cutscene.rs`) |
 | `SaveRestored` | `save/mod.rs` | `SavePlugin` | `restore_progress` | `run_rescue` (`world/rescue.rs`), `berth_on_restore` (`story/mod.rs`), `end_on_restore` and `keep_arthur` (`story/expedition/`) |

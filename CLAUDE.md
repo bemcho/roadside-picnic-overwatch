@@ -45,6 +45,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
   with nuts first
 - **G** — throw a nut toward the pointer (on foot or from the galosh's deck): an
   anomaly under it gives itself away
+- **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
+  mask; a lead canister or boards need a helper), or with none there put the
+  last one taken down a step ahead, toward the pointer, to mark an anomaly
 - **Ctrl** (hold) — crawl prone
 - **E** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
@@ -70,6 +73,10 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **T** (hold) — time-lapse the day/night cycle (40× speed)
 - **Esc** — pause / resume; during a Chapter 1 or 4 cut scene, **Esc** or
   **Enter** skips it
+- **I** — open / close the list of what the stalker carries (four small things and
+  one big; the game goes on). A big thing (a death lamp, a full empty) is lifted
+  only with a helper within 4 m (Kirill, Tender or the galosh); a full pocket
+  leaves the artifact lying and says so. Dying drops it all where you fall
 - **M** — open / close the Harmont map, found anomalies pencilled on it
   roughly (a few metres off, size rounded)
 - **N** — mute / unmute game audio
@@ -127,19 +134,19 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | New Harmont; Railway (and the planned pylon line); Marsh props; Rocks | `world/{town,railway,pylons,marsh,rocks}.rs` |
 | Guards; UN patrol; Harmont traffic; Institute carrier; Institute helicopters; Rescue helicopter (helipad, pad lights, extraction, rotor sound) | `world/{guards,helicopters,rescue}.rs`, `world/rescue/lights.rs`, `audio/rotors.rs`, `tools/bake_helipad.py`, `player/vehicle/{patrol,traffic,carrier,carrier_track,track_loop}.rs` |
 | Townsfolk (New Harmont pedestrians, scientists at the Institute) | `world/townsfolk.rs` |
-| Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, Mutts' whine, keep-out and bolt, anomaly carcasses and flies) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,movement,mutants,wary,victims,swarm,machines,downed}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
+| Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, Mutts' whine, keep-out and bolt, anomaly carcasses and flies) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,feral_dog,movement,mutants,wary,victims,swarm,machines,downed}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
-| Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,highlight,nuts,markers,garage,bake,scatter}.rs`, generated `zone/footprint/rows.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
+| Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows; the maze's walls and their plugs, pinned); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,highlight,nuts,markers,garage,bake,scatter,maze}.rs`, generated `zone/footprint/rows.rs`, `zone/maze/plugs.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
-| Zone dressing (the baked rows by tile, tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake}.rs`, `zone/stash.rs`, generated `world/dressing/rows.rs`, `zone/stash/rows.rs` |
+| Zone dressing (the baked rows by tile, tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, carried props: R, `heft`, `Hoard::Prop`, `PlacedProps`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake,moved}.rs`, `zone/{stash,carry}.rs`, generated `world/dressing/rows.rs`, `zone/stash/rows.rs` |
 | Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/{hulls,wreckage,wreck}.rs` |
-| Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`) | `zone/{artifacts,collect,artifact_bake}.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
+| Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, the list on I) | `zone/{artifacts,collect,inventory,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs` |
 | Audio (footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies; anomaly voices, cues and fly buzz; the wind heard in rare spells: `spell`, `GustScheduler`; the splash's far bald and calls) | `audio/`, `audio/{ambience,stems,anomalies,wind,splash}.rs`, `world/footing.rs`, `zone/senses.rs` |
-| Stalker model (rig, clips, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
+| Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
 | RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, the GPU governor and `--target-fps`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/{mod,rigs,gpu_time,governor}.rs`, `frame_trace.rs` |
@@ -214,16 +221,20 @@ cargo test
 cargo test world::base::artifacts -- --nocapture
 cargo test world::base::artifacts::tests::idle_motion_bobs_and_turns_from_a_stable_rest_pose -- --exact --nocapture
 
-# World dumps for the Julia tools (TerrainLab, RouteLab, DressingLab), no window
-# needed: masks/ (TerrainLab's field.bin + meta.json, plus masks.bin and
+# World dumps for the Julia tools (TerrainLab, RouteLab, DressingLab, MazeLab), no
+# window needed: masks/ (TerrainLab's field.bin + meta.json, plus masks.bin and
 # wetlands.bin), turrets.csv, routes.json, alignments.json (railway, pylon line,
 # Perimeter and its ways in), anomalies.csv + zone.json, story_routes.json (both
-# chapters, complete), roads.json, sites.csv and zone_props.csv in
+# chapters, complete), roads.json, sites.csv, zone_props.csv and the posed
+# dressing (dressing.csv, dressing_pillars.csv), the maze's spots, artifacts
+# and plugs (maze_spots.csv, maze_artifacts.csv, maze_plugs.csv) in
 # target/world-dump/ (or $WORLD_DUMP_DIR); see src/dump.rs
 cargo test --release dump_ -- --ignored --nocapture
 # The anomaly scatter (zone/bake.rs): its lattice and candidates into the same
-# folder, and the appended rows into src/zone/scatter/rows.rs (append-only);
-# then draw them for review as scatter_overlay.png
+# folder, and the appended rows into src/zone/scatter/rows.rs (append-only;
+# the maze's walls from MazeLab's layout in <dump>/maze/, their plugs into
+# src/zone/maze/plugs.rs, see zone/maze.rs); then draw them for review as
+# scatter_overlay.png
 cargo test --release bake_scatter -- --ignored --nocapture
 python3 tools/plot_scatter_overlay.py --scale 2
 # The colliders stream by tile, so they are dumped by the running game instead

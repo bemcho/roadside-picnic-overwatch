@@ -129,3 +129,34 @@ fn every_used_look_has_its_files_or_is_built() {
         }
     }
 }
+
+#[test]
+// A saved prop is found by where it was baked: its own row while it still
+// lies there, the row now lying there after a renumbering rebake, and none
+// once no carryable row lies there.
+fn a_saved_prop_resolves_by_its_baked_spot() {
+    let table = [
+        Row::new(Look::Prop(ZoneProp::Boot), 0.0, 0.0, 0.0, 0.0, 1.0),
+        Row::new(Look::Prop(ZoneProp::GasMask), 10.0, 0.0, 0.0, 0.0, 1.0),
+        Row::new(Look::Prop(ZoneProp::Sedan), 20.0, 0.0, 0.0, 0.0, 1.0),
+        Row::new(Look::Prop(ZoneProp::CairnStone), 10.3, 0.0, 0.0, 0.0, 1.0),
+    ];
+    assert_eq!(resolve_in(&table, 1, Vec2::new(10.0, 0.0)), Some(1));
+    // Saved as row 0 at the mask's spot: a rebake moved the mask to row 1.
+    assert_eq!(resolve_in(&table, 0, Vec2::new(10.04, 0.0)), Some(1));
+    assert_eq!(resolve_in(&table, 900, Vec2::new(0.2, 0.1)), Some(0));
+    // Two within the slack: its own id wins, else the nearest.
+    assert_eq!(resolve_in(&table, 3, Vec2::new(10.1, 0.0)), Some(3));
+    assert_eq!(resolve_in(&table, 2, Vec2::new(10.25, 0.0)), Some(3));
+    assert_eq!(
+        resolve_in(&table, 2, Vec2::new(20.0, 0.0)),
+        None,
+        "a car stays put"
+    );
+    assert_eq!(resolve_in(&table, 0, Vec2::new(5.0, 5.0)), None, "gone");
+    let stone = (0..row_count())
+        .find(|&id| carryable(id).is_some())
+        .expect("a carryable row");
+    let spot = baked_spot(stone).expect("baked");
+    assert_eq!(resolve_prop(stone, spot), Some(stone));
+}

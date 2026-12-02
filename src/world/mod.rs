@@ -54,7 +54,12 @@ pub use collision::{
 #[cfg(test)]
 pub(crate) use cordon::PERIMETER_X;
 pub(crate) use cordon::{Boom, InstitutePass, PATROL_RADIUS, PATROL_TURNS};
+#[cfg(test)]
+pub(crate) use cordon::{CRAWL_HOLE, PERIMETER_GATE};
 pub(crate) use cordon::{in_zone, inside_yard};
+pub(crate) use dressing::{Carryable, baked_spot, carryable, resolve_prop};
+#[cfg(test)]
+pub(crate) use dressing::{heft, row_count as dressing_row_count};
 #[cfg(test)]
 pub(crate) use dump::{
     Ground, grade, in_yard, metal_distance, near_site, polyline_distance, zone_footprints,
@@ -93,6 +98,7 @@ pub use weather::{Sky, Weather, Wind, WorldClock};
 pub(crate) use wildlife::{CreatureSound, Cue as CreatureCue, Kind as CreatureKind};
 pub(crate) use wildlife::{FLY_DAYLIGHT, Swarm};
 
+use bevy::app::AnimationSystems;
 use bevy::camera::visibility::{RenderLayers, VisibilityRange};
 use bevy::light::atmosphere::ScatteringMedium;
 use bevy::light::{Atmosphere, SunDisk, light_consts::lux};
@@ -175,6 +181,7 @@ impl Plugin for WorldPlugin {
                 canopy::preload_canopies,
                 canopy::pin_tree_scans,
                 wildlife::preload_wildlife,
+                wildlife::preload_dog,
                 cordon::preload_cordon,
                 sites::preload_sites,
                 town::preload_town,
@@ -199,7 +206,7 @@ impl Plugin for WorldPlugin {
                 ),
                 plants::prepare_plant_looks,
                 tree_fall::start_break_clock,
-                wildlife::spawn_wildlife,
+                (wildlife::prepare_dog, wildlife::spawn_wildlife).chain(),
                 cordon::prepare_cordon,
                 cordon::spawn_booms,
                 cordon::spawn_hole_sign,
@@ -271,10 +278,8 @@ impl Plugin for WorldPlugin {
                     wildlife::launch_machines
                         .run_if(not(resource_exists::<crate::save::SavedProgress>)),
                     wildlife::move_wildlife,
-                    wildlife::move_mutants,
+                    wildlife::mutant_steps(),
                     wildlife::march_machines,
-                    wildlife::fell_downed,
-                    wildlife::take_mutants,
                     (wildlife::dress_swarms, wildlife::buzz_swarms).chain(),
                 ),
                 (explosions::set_off_blasts, explosions::burn_blasts).chain(),
@@ -289,6 +294,23 @@ impl Plugin for WorldPlugin {
                 .chain()
                 .before(TransformSystems::Propagate)
                 .run_if(in_state(InGamePhase::Running)),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                wildlife::animate_dogs
+                    .after(wildlife::move_mutants)
+                    .after(wildlife::fell_downed)
+                    .after(wildlife::take_mutants)
+                    .before(AnimationSystems),
+                wildlife::pose_dogs
+                    .after(AnimationSystems)
+                    .before(TransformSystems::Propagate),
+                wildlife::ground_fallen_dogs
+                    .after(wildlife::pose_dogs)
+                    .before(TransformSystems::Propagate),
+            )
+                .run_if(in_state(AppState::InGame)),
         )
         .add_systems(
             PostUpdate,

@@ -14,6 +14,10 @@ license = "MIT"
 # tools/compress_glb_textures.py precompiles to BC7/BC5 with mip chains.
 bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui", "audio", "wav", "jpeg", "ktx2", "zstd_rust"] }
 
+[dev-dependencies]
+# Isolated headless ragdoll feasibility example; not part of the game.
+avian3d = { version = "=0.8.0", default-features = false, features = ["3d", "parry-f32", "xpbd_joints"] }
+
 # Where wgpu builds its Vulkan backend (the same cfg as `read_vram`): the
 # driver's live VRAM budget, read through that backend
 # (`src/assets/gpu_scans/vram.rs`). Both are the versions Bevy already builds,
