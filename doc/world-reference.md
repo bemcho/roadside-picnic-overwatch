@@ -1352,6 +1352,22 @@ the stalker stands still.
   colliders remain static. When the player approaches a table, the HUD resolves
   its `ArtifactDisplay` index through `ui::text::ARTIFACT_COPY` and shows the
   localized name and lore; the readout hides away from range and while paused.
+  Beside the west row, a 5.25 × 3.5 m field-notes poster is backed against the
+  south wall, facing into the hall and lit by a warm spotlight. Its original
+  ink sketches and typewritten look, sound and behaviour of all ten anomalies
+  are baked into one image on a static mesh, not a popup or a render-to-texture
+  camera. The frame sits within the wall's existing collision clearance, and
+  the aisle, exhibits and vehicle route stay open. The copy is
+  `ui::text::ANOMALY_POSTER`; after editing it, run
+  `python3 tools/bake_hangar_poster.py` (Pillow and Liberation Mono) and
+  `python3 tools/bake_hangar_poster.py --check`. A JPEG comment fingerprints
+  the copy so the Rust tests catch a stale image; the bake check also compares
+  the rendered image. The preloaded 2400 × 1600 sRGB JPEG gets clamped
+  anisotropic sampling and a mip chain once on load. With a free GPU slot,
+  `cargo test world::base::poster_visual::capture_hangar_poster_without_a_window
+  -- --ignored --nocapture` captures the real poster, shell and exhibit rows,
+  close and in context, under `target/poster-visual/`, without launching the
+  full game.
   The golden sphere retains its textured gold albedo
   but receives a fully metallic, low-roughness runtime material so its surface
   reflects the hangar light probe and spotlights. Every display shows its
