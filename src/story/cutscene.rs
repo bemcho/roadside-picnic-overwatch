@@ -477,6 +477,67 @@ fn cut_on_respawn(mut respawns: MessageReader<Respawn>, mut next: ResMut<NextSta
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::tests::{displayed, hud_app};
+
+    fn skip_prompt(app: &mut App) -> Entity {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &Text)>()
+            .iter(world)
+            .find_map(|(entity, line)| (line.0 == text::SCENE_SKIP).then_some(entity))
+            .expect("scene skip prompt")
+    }
+
+    #[test]
+    fn death_hides_scene_skip_until_running_again() {
+        let mut app = hud_app();
+        app.add_plugins(CutscenePlugin)
+            .insert_resource(Reel::new(vec![still(60.0)]));
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Playing);
+        app.update();
+        let prompt = skip_prompt(&mut app);
+        assert!(displayed(app.world(), prompt));
+
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Dead);
+        app.update();
+        assert!(
+            !displayed(app.world(), prompt),
+            "the skip prompt is unavailable while dead"
+        );
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Running);
+        app.update();
+        assert!(displayed(app.world(), prompt));
+
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Off);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Dead);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Playing);
+        app.update();
+        let prompt = skip_prompt(&mut app);
+        assert!(
+            !displayed(app.world(), prompt),
+            "a scene starting during death must also stay hidden"
+        );
+        app.insert_resource(Reel::new(vec![still(60.0)]));
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Running);
+        app.update();
+        assert!(displayed(app.world(), prompt));
+    }
 
     fn still(seconds: f32) -> Shot {
         Shot::held(seconds, Mark::at(Vec3::Y), Mark::at(Vec3::ZERO))

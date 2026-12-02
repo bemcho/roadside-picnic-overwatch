@@ -15,6 +15,7 @@ mod tooltip;
 
 use bevy::diagnostic::{Diagnostic, DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
+use bevy::ui::UiSystems;
 
 use crate::audio::AudioMode;
 use crate::player::{
@@ -95,6 +96,10 @@ struct ArtifactReadoutDescription;
 #[derive(Component)]
 struct PauseMenuRoot;
 
+/// A UI root's layout mode before the death splash took the screen.
+#[derive(Component)]
+struct BeforeDeathDisplay(Display);
+
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
@@ -142,15 +147,61 @@ impl Plugin for UiPlugin {
             )
                 .run_if(in_state(AppState::InGame)),
         )
+        .add_systems(
+            PostUpdate,
+            hide_other_ui
+                .before(UiSystems::Prepare)
+                .run_if(in_state(InGamePhase::Dead)),
+        )
         .init_resource::<death::Fallen>()
         .add_systems(Update, death::die.run_if(in_state(InGamePhase::Running)))
         .add_systems(OnEnter(InGamePhase::Dead), death::spawn_death_splash)
         .add_systems(Update, death::mourn.run_if(in_state(InGamePhase::Dead)))
-        .add_systems(OnExit(InGamePhase::Dead), death::restore_colour)
+        .add_systems(
+            OnExit(InGamePhase::Dead),
+            (death::restore_colour, restore_other_ui),
+        )
         .add_systems(OnEnter(CutScene::Playing), (hide_hud, map::close_map))
         .add_systems(OnExit(CutScene::Playing), show_hud)
         .add_systems(OnEnter(InGamePhase::Paused), spawn_pause_menu)
         .add_systems(OnExit(InGamePhase::Paused), despawn_pause_menu);
+    }
+}
+
+type OtherUiRoots<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut Node,
+        Option<&'static BeforeDeathDisplay>,
+    ),
+    (Without<ChildOf>, Without<death::DeathSplash>),
+>;
+
+/// Put every other screen aside without overriding its own visibility state.
+fn hide_other_ui(mut commands: Commands, mut roots: OtherUiRoots) {
+    for (entity, mut node, before) in &mut roots {
+        if before.is_none() {
+            commands
+                .entity(entity)
+                .try_insert(BeforeDeathDisplay(node.display));
+        }
+        if node.display != Display::None {
+            node.display = Display::None;
+        }
+    }
+}
+
+fn restore_other_ui(
+    mut commands: Commands,
+    mut roots: Query<(Entity, &mut Node, &BeforeDeathDisplay)>,
+) {
+    for (entity, mut node, before) in &mut roots {
+        if node.display != before.0 {
+            node.display = before.0;
+        }
+        commands.entity(entity).try_remove::<BeforeDeathDisplay>();
     }
 }
 
@@ -810,14 +861,254 @@ fn despawn_pause_menu(mut commands: Commands, roots: Query<Entity, With<PauseMen
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::time::Duration;
 
+    use bevy::asset::AssetPlugin;
+    use bevy::camera::visibility::VisibilityPlugin;
     use bevy::ecs::system::RunSystemOnce;
+    use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
     use bevy::state::app::StatesPlugin;
     use bevy::time::TimeUpdateStrategy;
+    use bevy::ui::{CalculatedClip, UiSystems, update::update_clipping_system};
+    use bevy::window::PrimaryWindow;
 
     use super::*;
+    use crate::assets::gpu_scans::GpuScans;
+    use crate::player::{Cause, Died, PlayerCamera, Respawn, Who};
+    use crate::save::LoadSave;
+    use crate::states::{Expedition, SaveMenu, SplashPhase};
+    use crate::world::{PlantsGrowing, Terrain};
+
+    pub(crate) fn hud_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            StatesPlugin,
+            VisibilityPlugin,
+        ))
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<SkinnedMeshInverseBindposes>()
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            250,
+        )))
+        .insert_state(AppState::InGame)
+        .init_state::<SaveMenu>()
+        .add_sub_state::<SplashPhase>()
+        .add_sub_state::<InGamePhase>()
+        .add_sub_state::<CutScene>()
+        .add_sub_state::<Expedition>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<AudioMode>()
+        .init_resource::<ZoneRun>()
+        .init_resource::<Terrain>()
+        .init_resource::<GpuScans>()
+        .init_resource::<PlantsGrowing>()
+        .insert_resource(RescueMenu {
+            can_call: true,
+            ..default()
+        })
+        .add_message::<Died>()
+        .add_message::<Respawn>()
+        .add_message::<LoadSave>()
+        .add_message::<ProgressSaved>()
+        .add_message::<Collected>()
+        .configure_sets(
+            PostUpdate,
+            (UiSystems::Prepare, UiSystems::Layout, UiSystems::PostLayout).chain(),
+        )
+        .add_systems(
+            PostUpdate,
+            update_clipping_system.in_set(UiSystems::PostLayout),
+        )
+        .add_plugins(UiPlugin);
+
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Transform::IDENTITY))
+            .id();
+        app.world_mut()
+            .get_mut::<Locomotion>(player)
+            .expect("player locomotion")
+            .grounded = true;
+        app.world_mut().spawn((Seat::CAR, Transform::IDENTITY));
+        app.world_mut().spawn((
+            PlayerCamera,
+            Camera::default(),
+            Transform::IDENTITY,
+            GlobalTransform::IDENTITY,
+        ));
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        for _ in 0..4 {
+            app.update();
+        }
+        app
+    }
+
+    pub(crate) fn displayed(world: &World, entity: Entity) -> bool {
+        world
+            .get::<InheritedVisibility>(entity)
+            .expect("UI visibility")
+            .get()
+            && !world
+                .get::<CalculatedClip>(entity)
+                .is_some_and(CalculatedClip::is_fully_clipped)
+    }
+
+    fn hud_line<T: Component>(app: &mut App) -> (String, bool) {
+        let world = app.world_mut();
+        let (entity, line) = world
+            .query_filtered::<(Entity, &Text), With<T>>()
+            .single(world)
+            .expect("one HUD line");
+        (line.0.clone(), displayed(world, entity))
+    }
+
+    fn shown<T: Component>(app: &mut App) -> bool {
+        let world = app.world_mut();
+        let entity = world
+            .query_filtered::<Entity, With<T>>()
+            .single(world)
+            .expect("one UI root");
+        displayed(world, entity)
+    }
+
+    #[test]
+    fn death_hides_gameplay_hud_and_restores_it_after_respawn() {
+        let mut app = hud_app();
+        let grid = app
+            .world_mut()
+            .spawn(Node {
+                display: Display::Grid,
+                ..default()
+            })
+            .id();
+        let hidden = app
+            .world_mut()
+            .spawn(Node {
+                display: Display::None,
+                ..default()
+            })
+            .id();
+        app.update();
+        assert!(displayed(app.world(), grid));
+        assert!(!displayed(app.world(), hidden));
+        assert_eq!(
+            hud_line::<RescuePanel>(&mut app),
+            (text::RESCUE_CALL.to_owned(), true)
+        );
+        assert_eq!(
+            hud_line::<VehiclePrompt>(&mut app),
+            (text::HUD_ENTER_VEHICLE.to_owned(), true)
+        );
+        assert!(hud_line::<HudControls>(&mut app).1);
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyM);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset(KeyCode::KeyM);
+        assert!(shown::<map::MapOverlay>(&mut app), "map opened");
+
+        app.world_mut().write_message(Died {
+            who: Who::Stalker,
+            cause: Cause::Other,
+            at: Vec3::ZERO,
+        });
+        app.update();
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<InGamePhase>>().get(),
+            InGamePhase::Dead
+        );
+        assert!(!hud_line::<RescuePanel>(&mut app).1, "no rescue prompt");
+        assert!(!hud_line::<VehiclePrompt>(&mut app).1, "no vehicle prompt");
+        assert!(!hud_line::<HudControls>(&mut app).1, "no controls prompt");
+        assert!(!shown::<map::MapOverlay>(&mut app), "map steps aside");
+        assert!(!displayed(app.world(), grid), "other UI steps aside");
+        assert!(
+            shown::<death::DeathSplash>(&mut app),
+            "death splash remains"
+        );
+
+        for _ in 0..40 {
+            app.update();
+            if *app.world().resource::<State<InGamePhase>>().get() == InGamePhase::Running {
+                break;
+            }
+        }
+        assert_eq!(
+            *app.world().resource::<State<InGamePhase>>().get(),
+            InGamePhase::Running
+        );
+        assert_eq!(
+            hud_line::<RescuePanel>(&mut app),
+            (text::RESCUE_CALL.to_owned(), true)
+        );
+        assert_eq!(
+            hud_line::<VehiclePrompt>(&mut app),
+            (text::HUD_ENTER_VEHICLE.to_owned(), true)
+        );
+        assert!(hud_line::<HudControls>(&mut app).1);
+        assert!(shown::<map::MapOverlay>(&mut app), "map can be used again");
+        assert!(displayed(app.world(), grid));
+        assert_eq!(
+            app.world().get::<Node>(grid).expect("grid").display,
+            Display::Grid
+        );
+        assert!(!displayed(app.world(), hidden));
+    }
+
+    #[test]
+    fn death_hides_hud_until_both_death_and_cutscene_are_over() {
+        let mut app = hud_app();
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Playing);
+        app.update();
+        assert!(!hud_line::<RescuePanel>(&mut app).1);
+
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Dead);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Off);
+        app.update();
+        assert!(!hud_line::<RescuePanel>(&mut app).1, "still dead");
+
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Running);
+        app.update();
+        assert!(hud_line::<RescuePanel>(&mut app).1, "both overlays ended");
+
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Playing);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Dead);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Running);
+        app.update();
+        assert!(!hud_line::<RescuePanel>(&mut app).1, "scene still playing");
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Off);
+        app.update();
+        assert!(hud_line::<RescuePanel>(&mut app).1, "scene ended");
+    }
 
     #[test]
     // Taking an artifact names it on the HUD for a moment.

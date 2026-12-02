@@ -171,8 +171,7 @@ impl Plugin for WorldPlugin {
         .add_systems(
             Startup,
             (
-                prepare_landscape,
-                load_landscape_materials,
+                (load_landscape_materials, prepare_landscape).chain(),
                 canopy::preload_canopies,
                 canopy::pin_tree_scans,
                 wildlife::preload_wildlife,
@@ -469,15 +468,18 @@ fn load_landscape_materials(
     mut images: ResMut<Assets<Image>>,
 ) {
     commands.insert_resource(shroud::ShroudMask(shroud::new_mask(&mut images)));
+    let influence = crate::zone::influence::GroundInfluence::new(&terrain, &mut images);
     commands.insert_resource(LandscapeMaterials {
         terrain: materials.add(load_terrain_material(
             &asset_server,
             &terrain.roads,
+            &influence,
             &mut images,
         )),
         water: water_materials.add(water::material()),
         foliage: standard.add(scenery::foliage_material(&mut images)),
     });
+    commands.insert_resource(influence);
 }
 
 fn spawn_world(
