@@ -7,10 +7,11 @@
 //! Each mesh is bent once into its final shape (`WreckShapes` shares it
 //! between identical wrecks). A fresh wreck crumples into it through morph
 //! targets: squash and sag move every vertex along one line, so one target
-//! (the final shape) blended by progress is the whole animation; the
-//! grinder's twist turns vertices on an arc, so it gets a few keyframe
-//! targets blended pairwise. Once the crumple ends the entity swaps to the
-//! shared final mesh and drops its targets; a loaded wreck starts there.
+//! (the final shape) blended by progress is the whole animation; a twist
+//! turns vertices on an arc, so it gets a few keyframe targets blended
+//! pairwise. Scorch takes its final vertex colors as soon as the mesh is
+//! ready. Once the crumple ends the entity swaps to the shared final mesh
+//! and drops its targets; a loaded wreck starts there.
 
 use std::collections::HashMap;
 use std::f32::consts::PI;
@@ -141,9 +142,7 @@ pub(crate) struct WreckRecord {
 }
 
 impl WreckRecord {
-    /// The whirl turns the galosh over without bending it; every other
-    /// wreck is bent where it stood.
-    /// Thrown over by a whirl; the heavy carrier stays on its tracks.
+    /// A whirl overturns the car and galosh; the carrier bends on its tracks.
     fn overturned(&self) -> bool {
         self.kind == AnomalyKind::MerryGhost && self.hull != HullKind::Carrier
     }
@@ -604,9 +603,11 @@ fn placed_points(
 /// How many keyframe targets a fresh wreck crumples through: one for a bend
 /// whose vertices move in straight lines (squash, sag), several for the
 /// twist, as many as Bevy's morph limit allows its largest mesh; none if
-/// that is too few to look right.
+/// that is too few to look right. Morph targets cannot tint vertices, so a
+/// scorched wreck takes its final paint as soon as the mesh is ready.
 fn keyframes(deformation: &Deformation, largest: usize) -> usize {
     let (least, most) = match deformation {
+        Deformation::Scorch { .. } => return 0,
         Deformation::Twist { .. } => TWIST_KEYFRAMES,
         _ => (1, 1),
     };
@@ -961,8 +962,8 @@ fn append(data: &mut VertexData, more: VertexData) {
     if let (Some(tangents), Some(more)) = (&mut data.tangents, more.tangents) {
         tangents.extend(more);
     }
-    if let (Some(colors), Some(more)) = (&mut data.colors, more.colors) {
-        colors.extend(more);
+    if let Some(colors) = more.colors {
+        data.colors.get_or_insert_default().extend(colors);
     }
 }
 /// The save's word for each anomaly kind.
@@ -1017,8 +1018,8 @@ pub(crate) fn sample_wreck(id: u64) -> WreckRecord {
 #[cfg(test)]
 mod tests {
     use bevy::asset::RenderAssetUsages;
-    use bevy::mesh::{Indices, PrimitiveTopology};
-    use bevy::world_serialization::WorldAsset;
+    use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+    use bevy::world_serialization::{WorldAsset, WorldInstanceSpawner};
 
     use super::super::wreck::deformed_mesh;
     use super::*;
@@ -1419,6 +1420,247 @@ mod tests {
             .and_then(VertexData::from_mesh)
             .map(|data| data.positions)
             .unwrap_or_default()
+    }
+
+    /// Run the same systems that turn a spawned wreck scene into its mesh.
+    fn visual_app() -> App {
+        let mut app = wreck_app();
+        app.add_systems(
+            Update,
+            (build_wrecks, crumple_wrecks).chain().after(sync_wrecks),
+        );
+        app
+    }
+
+    fn load_wreck(app: &mut App, line: &str) {
+        let save = format!(
+            "roadside-picnic progress 1\nhours 12\nstalker 0 0 0\ncar 0 0 0 0\n{line}\nsurveyed 0\n"
+        );
+        let progress = crate::save::Progress::from_text(&save).expect("a valid save");
+        assert_eq!(progress.wrecks.records().len(), 1);
+        app.insert_resource(progress.wrecks);
+        app.update();
+    }
+
+    /// Give the spawned model a small hull and deliver Bevy's scene-ready event.
+    fn ready_visual_mesh(app: &mut App) -> (Entity, Entity, Handle<Mesh>) {
+        let root = app
+            .world_mut()
+            .query_filtered::<Entity, With<Wreck>>()
+            .single(app.world())
+            .expect("one wreck");
+        let model = app.world().get::<Children>(root).expect("the model")[0];
+        let source = app
+            .world_mut()
+            .resource_mut::<Assets<Mesh>>()
+            .add(Mesh::from(Cuboid::new(0.5, 0.5, 1.0)));
+        let mesh = app
+            .world_mut()
+            .spawn((
+                Mesh3d(source.clone()),
+                Transform::from_xyz(0.0, 0.25, 0.0),
+                ChildOf(model),
+            ))
+            .id();
+        let instance_id = WorldInstanceSpawner::default().spawn(Handle::<WorldAsset>::default());
+        app.world_mut().trigger(WorldInstanceReady {
+            entity: model,
+            instance_id,
+        });
+        app.update();
+        (root, mesh, source)
+    }
+
+    fn rendered_colors(app: &App, entity: Entity) -> Vec<[f32; 4]> {
+        let handle = &app.world().get::<Mesh3d>(entity).expect("mesh").0;
+        let mesh = app
+            .world()
+            .resource::<Assets<Mesh>>()
+            .get(handle)
+            .expect("rendered mesh");
+        match mesh.attribute(Mesh::ATTRIBUTE_COLOR) {
+            Some(VertexAttributeValues::Float32x4(colors)) => colors.clone(),
+            _ => panic!("the rendered wreck must have scorch colors"),
+        }
+    }
+
+    #[test]
+    fn wreck_kind_visuals_saved_heat_and_lightning_scorch_the_visible_mesh() {
+        for hull in ["car", "carrier"] {
+            let mut shades = Vec::new();
+            for kind in ["heat", "lightning"] {
+                let mut app = visual_app();
+                load_wreck(&mut app, &format!("wreck 1 {hull} {kind} 999 7 0 0 0 1 0"));
+                let (_, mesh, source) = ready_visual_mesh(&mut app);
+                let colors = rendered_colors(&app, mesh);
+                let source_mesh = app
+                    .world()
+                    .resource::<Assets<Mesh>>()
+                    .get(&source)
+                    .expect("source");
+                assert_eq!(colors.len(), source_mesh.count_vertices());
+                assert!(!source_mesh.contains_attribute(Mesh::ATTRIBUTE_COLOR));
+                assert!(colors.iter().all(|color| color[0] < 1.0 && color[3] == 1.0));
+                assert!(colors.iter().any(|color| color[0] < 0.75), "{kind} is dark");
+                shades.push(colors);
+            }
+            assert!(
+                shades[1]
+                    .iter()
+                    .zip(&shades[0])
+                    .all(|(lightning, heat)| lightning[0] < heat[0]),
+                "the saved kind selects the stronger lightning scorch for the {hull}"
+            );
+        }
+    }
+
+    #[test]
+    fn wreck_kind_visuals_fresh_heat_and_lightning_scorch_when_the_mesh_is_ready() {
+        for kind in [AnomalyKind::HeatPatch, AnomalyKind::Lightning] {
+            let mut app = visual_app();
+            let (car, _) = crewed_car(&mut app, Vec2::ZERO, 0.0);
+            strike(&mut app, car, kind, Vec3::X);
+            let (_, mesh, source) = ready_visual_mesh(&mut app);
+            let colors = rendered_colors(&app, mesh);
+            assert!(colors.iter().any(|color| color[0] < 0.9), "{kind:?}");
+            assert!(
+                !app.world()
+                    .resource::<Assets<Mesh>>()
+                    .get(&source)
+                    .expect("source")
+                    .contains_attribute(Mesh::ATTRIBUTE_COLOR)
+            );
+        }
+    }
+
+    #[test]
+    fn wreck_kind_visuals_a_saved_ghost_bends_the_carrier_without_overturning_it() {
+        let mut app = visual_app();
+        load_wreck(&mut app, "wreck 1 carrier ghost 999 7 0 0 0 3 0");
+        let (root, mesh, source) = ready_visual_mesh(&mut app);
+        let rendered = app.world().get::<Mesh3d>(mesh).expect("mesh").0.clone();
+        let original = positions(&app, &source);
+        let bent = positions(&app, &rendered);
+        let pose = app.world().get::<Transform>(root).expect("wreck pose");
+        assert!((pose.rotation * Vec3::Y).dot(Vec3::Y) > 0.999);
+        assert!(
+            bent.iter()
+                .zip(&original)
+                .any(|(bent, original)| bent.distance(*original) * pose.scale.x > 0.2),
+            "the carrier must be visibly bent, not an intact upright model"
+        );
+        assert!(
+            original
+                .iter()
+                .zip(&bent)
+                .filter(|(original, _)| original.y < 0.0)
+                .all(|(original, bent)| original.distance(*bent) < 1e-5),
+            "the bottom of the hull stays on its tracks"
+        );
+        assert_eq!(
+            positions(&app, &source),
+            original,
+            "the live carrier's shared source stays intact"
+        );
+    }
+
+    #[test]
+    fn wreck_kind_visuals_a_fresh_ghost_carrier_settles_bent() {
+        use std::time::Duration;
+
+        use bevy::time::TimeUpdateStrategy;
+
+        let mut app = visual_app();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            250,
+        )));
+        let pose = Transform::from_scale(Vec3::splat(7.0));
+        let carrier = app
+            .world_mut()
+            .spawn((pose, GlobalTransform::from(pose), Seat::new(Vec2::ONE, 2.0)))
+            .id();
+        app.world_mut().write_message(HullStruck {
+            vehicle: carrier,
+            hull: HullKind::Carrier,
+            effect: HullEffect::Wreck,
+            kind: AnomalyKind::MerryGhost,
+            index: 999,
+            center: Vec3::X * 3.0,
+            seed: 7,
+        });
+        app.update();
+        let (root, mesh, source) = ready_visual_mesh(&mut app);
+        for _ in 0..8 {
+            app.update();
+        }
+        assert!(app.world().get::<Crumpling>(root).is_none());
+        let rendered = app.world().get::<Mesh3d>(mesh).expect("mesh").0.clone();
+        let original = positions(&app, &source);
+        let bent = positions(&app, &rendered);
+        assert!(
+            bent.iter()
+                .zip(&original)
+                .any(|(bent, original)| bent.distance(*original) * 7.0 > 0.2),
+            "the fresh carrier remains bent once the wreck settles"
+        );
+    }
+
+    #[test]
+    fn wreck_kind_visuals_the_ghost_still_flips_the_car_and_galosh() {
+        for hull in ["car", "galosh"] {
+            let mut app = visual_app();
+            load_wreck(&mut app, &format!("wreck 1 {hull} ghost 999 7 0 0 0 3 0"));
+            let (root, mesh, source) = ready_visual_mesh(&mut app);
+            let pose = app.world().get::<Transform>(root).expect("wreck pose");
+            assert!((pose.rotation * Vec3::Y).dot(Vec3::NEG_Y) > 0.999);
+            assert_eq!(
+                app.world().get::<Mesh3d>(mesh).map(|mesh| &mesh.0),
+                Some(&source),
+                "{hull} flips rigidly rather than bending"
+            );
+        }
+    }
+
+    #[test]
+    fn wreck_kind_visuals_sliced_scorch_keeps_colors_for_every_vertex() {
+        let mut meshes = Assets::<Mesh>::default();
+        let source = meshes.add(strip(40));
+        let deformation = Deformation::Scorch {
+            amount: 0.8,
+            seed: 7,
+        };
+        let to_hull = Affine3A::from_translation(Vec3::new(0.2, 0.0, 0.1));
+        let mut shapes = WreckShapes::default();
+        let mut bending = MeshBend::start(
+            Entity::PLACEHOLDER,
+            Bend {
+                source: source.id(),
+                deformation,
+                to_hull,
+            },
+            0,
+            &meshes,
+            &mut shapes,
+        )
+        .expect("the strip has CPU data");
+        while !bending.finished() {
+            bending.step(7);
+        }
+        let bent = bending
+            .finish(&mut meshes, &mut shapes)
+            .expect("the strip bends");
+        let original = meshes.get(&source).expect("source");
+        let reference = deformed_mesh(original, &deformation, 1.0, to_hull).expect("scorched");
+        let result = meshes.get(&bent.shape).expect("sliced shape");
+        assert!(
+            result.contains_attribute(Mesh::ATTRIBUTE_COLOR),
+            "slicing must retain the generated scorch colors"
+        );
+        assert_eq!(
+            result.attribute(Mesh::ATTRIBUTE_COLOR),
+            reference.attribute(Mesh::ATTRIBUTE_COLOR)
+        );
+        assert!(!original.contains_attribute(Mesh::ATTRIBUTE_COLOR));
     }
 
     /// Two wrecks bent the same way, each with a mesh entity sharing `source`.

@@ -1352,6 +1352,22 @@ the stalker stands still.
   colliders remain static. When the player approaches a table, the HUD resolves
   its `ArtifactDisplay` index through `ui::text::ARTIFACT_COPY` and shows the
   localized name and lore; the readout hides away from range and while paused.
+  Beside the west row, a 5.25 × 3.5 m field-notes poster is backed against the
+  south wall, facing into the hall and lit by a warm spotlight. Its original
+  ink sketches and typewritten look, sound and behaviour of all ten anomalies
+  are baked into one image on a static mesh, not a popup or a render-to-texture
+  camera. The frame sits within the wall's existing collision clearance, and
+  the aisle, exhibits and vehicle route stay open. The copy is
+  `ui::text::ANOMALY_POSTER`; after editing it, run
+  `python3 tools/bake_hangar_poster.py` (Pillow and Liberation Mono) and
+  `python3 tools/bake_hangar_poster.py --check`. A JPEG comment fingerprints
+  the copy so the Rust tests catch a stale image; the bake check also compares
+  the rendered image. The preloaded 2400 × 1600 sRGB JPEG gets clamped
+  anisotropic sampling and a mip chain once on load. With a free GPU slot,
+  `cargo test world::base::poster_visual::capture_hangar_poster_without_a_window
+  -- --ignored --nocapture` captures the real poster, shell and exhibit rows,
+  close and in context, under `target/poster-visual/`, without launching the
+  full game.
   The golden sphere retains its textured gold albedo
   but receives a fully metallic, low-roughness runtime material so its surface
   reflects the hangar light probe and spotlights. Every display shows its
@@ -1661,15 +1677,15 @@ the stalker stands still.
 
   | Kind | Look | Sound | Behaviour |
   |---|---|---|---|
-  | Bald | weeds, grass and reeds pressed outwards from their roots | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach |
-  | Grinder | stems bent into a spiral; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
+  | Bald | weeds, grass and reeds pressed outwards; metal scraps squashed thin | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach |
+  | Grinder | stems bent into a spiral, wrung sheet metal; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
   | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
   | Burning fluff | 18 white tufts drifting on the `Wind` | silent | burns the unsuited |
   | Silver cobweb | threads that show after 1.5 s within 6 m in the dim | a dry crackle when torn | the heart stops later |
-  | Merry ghost | a dust devil over a heap of planks while it plays, calm after | a rising whistle, a gust as it whirls (the birds flush) | flings a nut up; shoves or kills while it plays |
+  | Merry ghost | dead leaves circle and tumble in its dust devil over a heap of planks; calm after | a rising whistle, a gust as it whirls (the birds flush) | flings a nut up; shoves or kills while it plays |
   | Shadow | a tyre whose shadow falls toward the sun | silent | harmless |
   | Green lightning | lilac sparks for 1.5 s, then a bolt; scorched glassy streaks across a linked pair's gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
-  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
+  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
   | Crawling shimmer | a refracting lump of air drifting ±45 m | ticks like a clock | takes whatever moves |
 
   `zone/influence.rs` bakes the fixed placements into one 1720 x 1720
@@ -1683,6 +1699,15 @@ the stalker stands still.
   from the root. `terrain.wesl` blends strengths by kind to dry heat patches'
   soil and glaze streaks along linked bolts. The texture does not alter
   collision or what is found.
+
+  `tells/weathered.rs` reuses meshes across ghosts and heat patches: each
+  playing ghost lifts twelve dead leaves, and each wet heat patch lifts
+  three wisps. `Weather::ground_wetness` follows rain and fades over the
+  first three game hours after a rainy day; high humidity alone is not
+  rainwater. The grounded `MetalScrap` is a painted Blender-baked sheet
+  (100 near triangles, 50 far); a grinder twists its silhouette, while
+  a bald presses the same debris to 8% height. These are isolated pieces,
+  not an outline or a change to the ground collision mesh.
 
   The heat and grinder air (`Haze`, `waver_haze`) is a lumpy mesh with a
   wandering outline (`air_lump`, `twisted_column`, laid out from the
@@ -1918,8 +1943,10 @@ the stalker stands still.
   frame, slice by slice), shared through `WreckShapes` by identical bends and never written
   into the source mesh. A fresh wreck falls from where the vehicle was and
   crumples by morph targets (`crumple_wrecks`: bald 0.6 s, grinder 1.5 s,
-  jelly 4 s, ghost flip 1 s; a bolt's or heat's wreck and the carrier's
-  ghost wreck keep their shape; the scorch is not painted yet): squash and sag move each vertex along a line,
+  jelly 4 s, ghost 1 s); a bolt's or heat's wreck takes its soot-blotched
+  vertex colours as soon as its mesh is built (morph targets cannot carry
+  colours), and the ghost twists the carrier's upper hull while its tracks
+  remain grounded. Squash and sag move each vertex along a line,
   so one target, the final shape, weighted by progress is the whole motion;
   the twist turns vertices on arcs, so it gets 6 to 8 keyframe targets
   blended pairwise, as many as Bevy's 2048² morph limit allows; a mesh too big
@@ -1946,8 +1973,10 @@ the stalker stands still.
   per-vertex colour, blotches 0.6 m across, soot at worst 0.1). `Deformation::choose(kind,
   &Encounter)` picks one per `AnomalyKind` (no catch-all arm): bald squash,
   grinder twist of 1.0-1.5 turns from the seed, with the end farther from the anomaly held, jelly sag of 0.5 m,
-  lightning and heat scorch (0.7-1.0 and 0.4-0.8), the rest `None` (the ghost
-  moves a hull rigidly). `Deformation::apply(p, progress)` runs it from 0 to 1,
+  lightning and heat scorch (0.7-1.0 and 0.4-0.8), and ghost twist of
+  0.10-0.16 turns, either way from the seed, about the vertical axis from the
+  grounded base to the roof. A ghost's overturned car and galosh bypass that
+  bend; the remaining kinds pick `None`. `Deformation::apply(p, progress)` runs it from 0 to 1,
   so an animation is the same call with a growing progress. `VertexData`
   (positions, normals, baked tangents, scorch colours) `deformed(..)` rewrites
   normals and tangents through a finite-difference Jacobian (cofactor form, so

@@ -21,8 +21,10 @@ state machine, shared asset preloading, and seven project plugins:
   one footprint rule and the `AnomalyField` lookup in `field.rs`, what each
   anomaly is doing for the senses (`Stir`), the load-time ground influence
   mask consumed by terrain, vegetation and reed mesh generation (`influence.rs`),
-  and where it hushes birds and
-  insects or warns a Mutt in `senses.rs`, code-built tells, `AnomalyDischarged`), thrown nuts (G), the marked road's 27 poles, the Garage's
+  and where it hushes birds and insects or warns a Mutt in `senses.rs`,
+  code-built tells including the weather-driven leaves and steam in
+  `tells/weathered.rs`, `AnomalyDischarged`), thrown nuts (G), the marked road's
+  27 poles, the Garage's
   spots, Chapter 4's hazards (`chapter_four.rs`, `crater_seal.rs`) and the
   artifacts the anomalies breed (`artifacts.rs`, a baked table), taken on
   foot through the reusable `Collectible` mechanism (`collect.rs`).
@@ -678,6 +680,10 @@ The base is different from the outlying sites. Its root is spawned at
 `terrain::BASE`, and the hangar-local furniture uses coordinates relative to
 that root. `base/props.rs` owns existing workshop props. `base/artifacts.rs`
 owns the fourteen display pedestals, their spotlights, and idle animation.
+The static anomaly field-notes poster is a wall-backed mesh in `base/props.rs`:
+its copy lives in `ui/text.rs`, its original sketches and texture are baked by
+`tools/bake_hangar_poster.py`, and its image is preloaded through `assets`.
+It has no UI, camera or per-frame update.
 The static crawler, quarry truck, sedan, and train are in the level rear yard.
 
 The hall shell's `CutawayMaterial` (`base/cutaway.rs`, `shaders/cutaway.wesl`)
@@ -785,11 +791,13 @@ waypoints change. `move_player`:
 
 1. reads camera-relative WASD input (which cancels an order), otherwise
    steers toward the order's next waypoint,
-2. eases planar velocity,
-3. resolves pillar collisions with `push_out` against climbable solids the
-   stalker's 90 kg doesn't knock down, and with `fence_out` against
-   `Unclimbable` ones,
-4. rejects moves into disallowed deep water,
+2. accelerates or brakes planar velocity every Update toward the selected pace,
+   enforcing crawl, bog, injury and water speed limits immediately and limiting
+   an order's step to its next waypoint,
+3. resolves pillar collisions in bounded steps with `push_out` against
+   climbable solids the stalker's 90 kg doesn't knock down, and with `fence_out`
+   against `Unclimbable` ones,
+4. rejects each step into disallowed deep water,
 5. samples `Terrain::mesh_height_at`, raised to a pillar top the body stands
    on (`support_height`),
 6. climbs a blocking solid ahead (`climb_top`, 1.2 m/s) or applies jump/gravity,
@@ -1358,6 +1366,10 @@ than stretching `sites.rs` into a universal object registry.
 5. If it needs a light, reuse the prop's `spotlight` pattern.
 6. Extend or add a route-clearance test. The north door and diagonal armored
    vehicle route are both invariants.
+
+A printed notice can instead use a baked image on a wall-backed mesh. The
+anomaly poster's source and rebake command are in `ui/text.rs`; keep its image
+preloaded and verify that the wall and approach stay clear.
 
 ## How to add an artifact or exhibit
 

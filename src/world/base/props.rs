@@ -10,6 +10,10 @@ use super::{Collider, Pillar};
 const SLAB: f32 = 0.03;
 const WEST_WALL_INWARD: f32 = 1.415;
 const PROP_LIGHT_INTENSITY: f32 = 6.4e6;
+const POSTER_WIDTH: f32 = 5.25;
+const POSTER_HEIGHT: f32 = 3.5;
+/// The south wall's rib clears the sheet's face; the backing meets the wall.
+const POSTER_AT: Vec3 = Vec3::new(-6.0, 2.28, -17.79);
 
 struct Prop {
     model: &'static str,
@@ -171,6 +175,13 @@ pub(super) fn spawn_hangar_props(
         perceptual_roughness: 0.90,
         ..default()
     });
+    let poster = meshes.add(Rectangle::new(POSTER_WIDTH, POSTER_HEIGHT));
+    let poster_back = meshes.add(Cuboid::new(POSTER_WIDTH + 0.08, POSTER_HEIGHT + 0.08, 0.25));
+    let paper = materials.add(StandardMaterial {
+        base_color_texture: Some(assets::load_hangar_poster(server)),
+        perceptual_roughness: 0.96,
+        ..default()
+    });
     commands.entity(hall).with_children(|interior| {
         for prop in FURNITURE {
             interior
@@ -182,12 +193,40 @@ pub(super) fn spawn_hangar_props(
             .observe(range_scene_meshes)
             .with_child((
                 Mesh3d(panel),
-                MeshMaterial3d(backing),
+                MeshMaterial3d(backing.clone()),
                 Transform::from_xyz(0.0, 0.455, -0.052),
             ));
         for prop in FURNITURE.iter().chain([&TOOL_RACK]) {
             interior.spawn(prop.spotlight());
         }
+        interior.spawn((
+            Name::new(
+                crate::ui::text::ANOMALY_POSTER
+                    .lines()
+                    .next()
+                    .expect("the poster has a title"),
+            ),
+            Mesh3d(poster),
+            MeshMaterial3d(paper),
+            Transform::from_translation(POSTER_AT),
+        ));
+        interior.spawn((
+            Mesh3d(poster_back),
+            MeshMaterial3d(backing),
+            Transform::from_translation(POSTER_AT - Vec3::Z * 0.13),
+        ));
+        let lamp = POSTER_AT + Vec3::new(0.0, 1.1, 3.8);
+        interior.spawn((
+            SpotLight {
+                color: Color::srgb(1.0, 0.87, 0.71),
+                intensity: PROP_LIGHT_INTENSITY,
+                range: 7.0,
+                inner_angle: 0.5,
+                outer_angle: 0.85,
+                ..default()
+            },
+            Transform::from_translation(lamp).looking_at(POSTER_AT, Vec3::Y),
+        ));
     });
 }
 
@@ -201,8 +240,228 @@ pub(super) fn colliders() -> impl Iterator<Item = (Collider, GlobalTransform)> {
 
 #[cfg(test)]
 mod tests {
+    use bevy::asset::{AssetPlugin, RenderAssetUsages};
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+    use bevy::mesh::VertexAttributeValues;
+    use bevy::render::render_resource::TextureFormat;
+    use bevy::world_serialization::WorldAsset;
+
     use super::*;
     use crate::world::{Body, push_out};
+
+    #[test]
+    fn anomaly_poster_is_a_readable_wall_prop_with_a_clear_approach() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<WorldAsset>()
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>();
+        let hall = app
+            .world_mut()
+            .spawn((Transform::IDENTITY, Visibility::default()))
+            .id();
+        app.world_mut()
+            .run_system_once(
+                move |mut commands: Commands,
+                      server: Res<AssetServer>,
+                      mut meshes: ResMut<Assets<Mesh>>,
+                      mut materials: ResMut<Assets<StandardMaterial>>| {
+                    spawn_hangar_props(&mut commands, hall, &server, &mut meshes, &mut materials);
+                },
+            )
+            .expect("spawn the actual hangar props");
+
+        let title = crate::ui::text::ANOMALY_POSTER.lines().next().unwrap();
+        let world = app.world_mut();
+        let posters: Vec<_> = world
+            .query::<(
+                Entity,
+                &Name,
+                &Mesh3d,
+                &MeshMaterial3d<StandardMaterial>,
+                &Transform,
+                &ChildOf,
+            )>()
+            .iter(world)
+            .filter(|(_, name, _, _, _, _)| name.as_str() == title)
+            .map(|(entity, _, mesh, paint, pose, parent)| {
+                (
+                    entity,
+                    mesh.0.clone(),
+                    paint.0.clone(),
+                    *pose,
+                    parent.parent(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            posters.len(),
+            1,
+            "one physical poster belongs in the hangar"
+        );
+        let (entity, mesh, paint, pose, parent) = &posters[0];
+        assert_eq!(*parent, hall);
+        assert!(world.get::<Node>(*entity).is_none());
+        assert!(world.get::<Camera>(*entity).is_none());
+        assert!(world.get::<Collider>(*entity).is_none());
+        assert!(world.get::<crate::world::Describe>(*entity).is_none());
+
+        let material = world
+            .resource::<Assets<StandardMaterial>>()
+            .get(paint)
+            .unwrap();
+        assert!(!material.unlit, "the paper must receive the hangar's light");
+        let image = material
+            .base_color_texture
+            .as_ref()
+            .expect("the poster has a baked image");
+        let server = world.resource::<AssetServer>();
+        let path = server
+            .get_path(image.id())
+            .expect("image has an asset path");
+        assert_eq!(
+            path.path(),
+            std::path::Path::new("textures/hangar/anomaly_signatures.jpg")
+        );
+        assert!(std::path::Path::new("assets").join(path.path()).is_file());
+
+        let mesh = world.resource::<Assets<Mesh>>().get(mesh).unwrap();
+        let Some(VertexAttributeValues::Float32x3(vertices)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("poster needs a position for each corner");
+        };
+        let Some(VertexAttributeValues::Float32x3(normals)) =
+            mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+        else {
+            panic!("poster needs a front face");
+        };
+        let Some(VertexAttributeValues::Float32x2(uvs)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+        else {
+            panic!("poster needs image coordinates");
+        };
+        assert_eq!(vertices.len(), 4);
+        assert_eq!(vertices.len(), uvs.len());
+        for (vertex, uv) in vertices.iter().zip(uvs) {
+            assert!(
+                (vertex[1] > 0.0 && uv[1] < 0.01) || (vertex[1] < 0.0 && uv[1] > 0.99),
+                "the printed page must be upright"
+            );
+        }
+        assert!(
+            normals
+                .iter()
+                .all(|normal| (pose.rotation * Vec3::from_array(*normal)).z > 0.99),
+            "the printed face must point into the hangar"
+        );
+        let corners: Vec<_> = vertices
+            .iter()
+            .map(|vertex| pose.transform_point(Vec3::from_array(*vertex)))
+            .collect();
+        let min = corners.iter().copied().reduce(Vec3::min).unwrap();
+        let max = corners.iter().copied().reduce(Vec3::max).unwrap();
+        assert!(max.x - min.x >= 4.0 && max.y - min.y >= 2.5);
+        assert!(min.x >= -11.0 && max.x <= -2.0);
+        assert!(min.y >= 0.5 && max.y < 6.5);
+        assert!(min.z > -18.2 && max.z < -17.7);
+
+        let wall = Collider(super::super::WALLS.as_slice());
+        let wall_pose = GlobalTransform::IDENTITY;
+        let body = Body {
+            radius: 0.35,
+            height: 1.8,
+        };
+        for step in 0..=50 {
+            let x = min.x + (max.x - min.x) * step as f32 / 50.0;
+            let at = Vec2::new(x, min.z);
+            assert_ne!(
+                push_out(at, 0.0, body, [(&wall, &wall_pose)]),
+                at,
+                "the poster must stay within the existing wall's collision"
+            );
+        }
+
+        let fixtures: Vec<_> = [(wall, wall_pose)]
+            .into_iter()
+            .chain(colliders())
+            .chain(super::super::artifacts::colliders())
+            .collect();
+        let obstacles = || fixtures.iter().map(|(collider, pose)| (collider, pose));
+        let reading_x = (min.x + max.x) * 0.5;
+        for step in 0..=40 {
+            let x = -1.0 + (reading_x + 1.0) * step as f32 / 40.0;
+            let at = Vec2::new(x, -15.0);
+            assert_eq!(push_out(at, 0.0, body, obstacles()), at);
+        }
+        for step in 0..=18 {
+            let at = Vec2::new(reading_x, -15.0 - step as f32 * 0.1);
+            assert_eq!(push_out(at, 0.0, body, obstacles()), at);
+        }
+    }
+
+    #[test]
+    fn anomaly_poster_table_covers_every_kind_once_with_all_three_tells() {
+        let rows: Vec<_> = crate::ui::text::ANOMALY_POSTER
+            .lines()
+            .map(|line| line.split('|').collect::<Vec<_>>())
+            .filter(|fields| fields.len() == 5)
+            .collect();
+        assert_eq!(rows.len(), crate::zone::AnomalyKind::ALL.len());
+        for kind in crate::zone::AnomalyKind::ALL {
+            let tag = format!("{kind:?}");
+            let matches: Vec<_> = rows.iter().filter(|fields| fields[0] == tag).collect();
+            assert_eq!(matches.len(), 1, "missing or duplicated {kind:?}");
+            assert!(
+                matches[0][1..].iter().all(|field| !field.trim().is_empty()),
+                "{kind:?} needs a name, look, sound and behaviour"
+            );
+        }
+    }
+
+    #[test]
+    fn anomaly_poster_texture_loads_and_tracks_the_compiled_copy() {
+        let image = std::fs::read(
+            std::path::Path::new("assets").join(crate::assets::HANGAR_ANOMALY_POSTER),
+        )
+        .expect("baked poster texture");
+        let decoded = Image::from_buffer(
+            &image,
+            ImageType::Extension("jpg"),
+            CompressedImageFormats::NONE,
+            true,
+            ImageSampler::default(),
+            RenderAssetUsages::default(),
+        )
+        .expect("Bevy must decode the poster");
+        assert!(decoded.width() >= 2048 && decoded.height() >= 1400);
+        assert_eq!(
+            decoded.texture_descriptor.format,
+            TextureFormat::Rgba8UnormSrgb
+        );
+        assert!(image.starts_with(&[0xff, 0xd8, 0xff, 0xe0]));
+        let offset = 4 + usize::from(u16::from_be_bytes([image[4], image[5]]));
+        assert_eq!(
+            image.get(offset..offset + 2),
+            Some(&[0xff, 0xfe][..]),
+            "poster texture lacks its copy fingerprint; rebake it"
+        );
+        let length = usize::from(u16::from_be_bytes([image[offset + 2], image[offset + 3]]));
+        let comment = image
+            .get(offset + 4..offset + 2 + length)
+            .expect("complete JPEG comment");
+        let hash = crate::ui::text::ANOMALY_POSTER
+            .bytes()
+            .fold(0xcbf29ce484222325_u64, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+            });
+        assert_eq!(
+            comment,
+            format!("ANOMALY_POSTER_FNV1A64={hash:016x}").as_bytes(),
+            "poster copy changed; rebake its image"
+        );
+    }
 
     #[test]
     fn table_blocks_walking_but_leaves_the_space_between_its_legs_open() {
