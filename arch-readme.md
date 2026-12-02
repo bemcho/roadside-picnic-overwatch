@@ -817,7 +817,8 @@ and reverses on backward movement. The two-leg solver in `player/animation/feet.
 holds stance feet on terrain or posed supports after clips and before death poses.
 Stride anchors fade out before idle anchors are acquired. Pause and the initial
 death handoff retain the last displayed planted pose without advancing clip or
-blend clocks. The authored death writer remains the last transform writer.
+blend clocks; a culled rig that loses planting eligibility discards that
+snapshot. The authored death writer remains the last transform writer.
 `ExclusiveAvatarPose` on the player yields that correction to a future action or
 physics owner, which must also take ownership of the animation graph.
 

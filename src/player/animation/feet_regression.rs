@@ -12,8 +12,8 @@ use bevy::time::TimeUpdateStrategy;
 use super::super::death_rig::{RigTree, tag_role_bones};
 use super::super::{
     DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Rig, animate_stalker, capture_dying_rigs,
-    limp_maimed, pause_stalker_animation, pose_dying_bones, pose_dying_rigs, remember_stalker_pose,
-    resume_stalker_animation, synchronize_stalker_transitions,
+    limp_maimed, pause_stalker_animation, pose_dying_bones, pose_dying_rigs, pose_stalker_body,
+    remember_stalker_pose, resume_stalker_animation, synchronize_stalker_transitions,
 };
 use super::*;
 use crate::player::Player;
@@ -106,6 +106,7 @@ impl Fixture {
             (
                 synchronize_stalker_transitions,
                 animate_stalker.run_if(in_state(InGamePhase::Running)),
+                pose_stalker_body.run_if(in_state(InGamePhase::Running)),
             )
                 .chain(),
         )
@@ -297,6 +298,22 @@ impl Fixture {
             .world_mut()
             .resource_mut::<NextState<InGamePhase>>()
             .set(phase);
+    }
+
+    fn cull(&mut self) {
+        self.app
+            .world_mut()
+            .entity_mut(self.animator)
+            .remove::<AnimationGraphHandle>();
+    }
+
+    fn start_slump(&mut self) {
+        self.app.world_mut().entity_mut(self.owner).insert(Dying {
+            motion: DeathMotion::Slump,
+            t0: 0.0,
+            at: Vec3::ZERO,
+            yaw: 0.0,
+        });
     }
 
     fn foot(&self, entity: Entity) -> Vec3 {
@@ -695,4 +712,80 @@ fn avatar_foot_death_captures_displayed_pose_visible_and_unseen() {
         fixture.tick(1);
         same_pose(fixture.transforms(), death);
     }
+}
+
+#[test]
+fn avatar_foot_culled_prone_death_keeps_the_prone_root() {
+    for gait in [Gait::Prone, Gait::Crawl] {
+        let mut fixture = Fixture::new();
+        fixture.cull();
+        fixture.gait(gait);
+        fixture.tick(20);
+        let root = fixture.app.world().get::<Transform>(fixture.model).unwrap();
+        assert!(root.rotation.angle_between(Quat::IDENTITY) > std::f32::consts::FRAC_PI_4);
+        fixture.start_slump();
+        fixture.tick(1);
+        let captured = *fixture.app.world().get::<Transform>(fixture.model).unwrap();
+        assert!(
+            captured.rotation.angle_between(Quat::IDENTITY) > std::f32::consts::FRAC_PI_4,
+            "{gait:?} death restored an obsolete upright root"
+        );
+        fixture.app.world_mut().resource_mut::<DeathClock>().0 = 0.6;
+        fixture.tick(1);
+        let posed = fixture.app.world().get::<Transform>(fixture.model).unwrap();
+        assert!(
+            posed.rotation.dot(captured.rotation).abs() > 1.0 - 1e-6
+                && posed.translation.distance(captured.translation) < 1e-5,
+            "an already prone body was toppled again"
+        );
+    }
+}
+
+#[test]
+fn avatar_foot_culled_same_frame_prone_death_keeps_the_live_root() {
+    let mut fixture = Fixture::new();
+    fixture.cull();
+    fixture.gait(Gait::Prone);
+    fixture.start_slump();
+    fixture.tick(1);
+    let root = fixture.app.world().get::<Transform>(fixture.model).unwrap();
+    assert!(
+        root.rotation.angle_between(Quat::IDENTITY) > 0.1 && root.translation.y > 0.01,
+        "same-frame prone death restored an obsolete upright root"
+    );
+}
+
+#[test]
+fn avatar_foot_culled_same_frame_tilted_death_keeps_the_live_root() {
+    let mut fixture = Fixture::new();
+    fixture.cull();
+    fixture
+        .app
+        .world_mut()
+        .get_mut::<StalkerModel>(fixture.model)
+        .unwrap()
+        .pitch = 1.2;
+    fixture
+        .app
+        .world_mut()
+        .get_mut::<Transform>(fixture.model)
+        .unwrap()
+        .rotation = Quat::from_rotation_x(1.2);
+    fixture.start_slump();
+    fixture.tick(1);
+    let root = fixture.app.world().get::<Transform>(fixture.model).unwrap();
+    assert!(
+        root.rotation.angle_between(Quat::IDENTITY) > std::f32::consts::FRAC_PI_4,
+        "same-frame tilted death restored an obsolete upright root"
+    );
+}
+
+#[test]
+fn avatar_foot_culled_same_frame_death_preserves_an_eligible_pose() {
+    let mut fixture = Fixture::new();
+    let displayed = fixture.transforms();
+    fixture.cull();
+    fixture.start_slump();
+    fixture.tick(1);
+    same_pose(fixture.transforms(), displayed);
 }

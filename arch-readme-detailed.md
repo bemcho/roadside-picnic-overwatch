@@ -1929,6 +1929,8 @@ blend before acquiring anchors. It stands aside for prone, crawl, jump, climb,
 driving, sling, a pitched body, `ExclusiveAvatarPose`, or an unseen rig whose
 graph has been lent away. While paused it reapplies the last displayed planted
 pose; on death it hands that pose to capture once before the authored writer.
+If a culled rig loses planting eligibility, it discards that snapshot,
+including on the death frame, so the live body pose is captured instead.
 The displayed-pose record reads after the death writer, and player clip and
 blend clocks do not advance while paused or unseen. Future exclusive actions
 must claim the marker and manage animation-graph ownership.

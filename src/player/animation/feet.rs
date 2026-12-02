@@ -451,6 +451,13 @@ pub(in crate::player) fn plant_stalker_feet(
             rig.release();
             continue;
         };
+        // The body can pitch while its graph is culled, even on the death frame.
+        if graph.is_none()
+            && !plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch)
+        {
+            rig.reset_contacts();
+            rig.displayed = None;
+        }
         if dying {
             if !rig.death_handoff {
                 restore_displayed_pose(&rig, &mut transforms.p1());

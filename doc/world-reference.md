@@ -2743,7 +2743,10 @@ the stalker stands still.
   owner), and releases anchors while the unseen-rig optimization has removed the
   graph. Clip and transition clocks hold while paused or unseen. Pausing restores
   the last displayed planted pose after raw curves; death hands that pose to the
-  authored death capture once, before the death writer takes over.
+  authored death capture once, before the death writer takes over. If a culled
+  rig's gait, grounding or pitch makes planting ineligible, its old planted pose
+  is discarded so death captures the live pose, even when both changes happen
+  in one frame.
   **Rig audit:** the transferred knee weights are entirely on thigh/shin in the
   sampled joint regions; at the elbows their 10th-percentile share is at least
   98.8%. In sampled bent run poses, 99th-percentile joint-edge stretch fell from
@@ -2755,7 +2758,8 @@ the stalker stands still.
   offline measurements, not rendered foot-travel timings. A separate
   scratch-save run with the actual player rig checked starts, stops,
   backwards walk, lateral turns and running across the hangar floor before the
-  idle/pause/death handoff fix. Re-render those handoffs after the fix.
+  idle/pause/death handoff fix. Subsequent round-one footage checked stops,
+  pause/resume, bald death and respawn; the culled-pose handoff is tested headlessly.
   The older trench-coat stalker
   (`models/stalker/uhd/stalker_rigged.glb`, T-pose bind with `--coat` bones that
   `swing_coat` drives) is no longer loaded; it and the soldier's unrigged sources
