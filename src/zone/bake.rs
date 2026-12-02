@@ -197,8 +197,9 @@ pub(crate) fn playable(at: Vec2) -> bool {
         && in_zone(at + Vec2::X * WALL_CLEARANCE)
 }
 
-/// The ground at `at`, or why no anomaly may lie there.
-pub(crate) fn legal_ground(inputs: &Inputs, at: Vec2) -> Result<Ground, Exclusion> {
+/// The ground at `at`, or why no anomaly may lie there at all: off the
+/// playable Zone, in the yard or in water.
+pub(crate) fn open_ground(inputs: &Inputs, at: Vec2) -> Result<Ground, Exclusion> {
     if !playable(at) {
         return Err(Exclusion::Outside);
     }
@@ -207,7 +208,16 @@ pub(crate) fn legal_ground(inputs: &Inputs, at: Vec2) -> Result<Ground, Exclusio
         Err(Exclusion::Yard)
     } else if ground.water_depth > 0.0 {
         Err(Exclusion::Water)
-    } else if inputs
+    } else {
+        Ok(ground)
+    }
+}
+
+/// The ground at `at`, or why no anomaly of the scatter may lie there: open
+/// ground (`open_ground`) off the marked routes and the hand-placed rows.
+pub(crate) fn legal_ground(inputs: &Inputs, at: Vec2) -> Result<Ground, Exclusion> {
+    let ground = open_ground(inputs, at)?;
+    if inputs
         .routes
         .iter()
         .any(|route| polyline_distance(route, at) < ROUTE_CLEARANCE)
@@ -534,7 +544,7 @@ fn fallback_score(kind: AnomalyKind, f: &Features) -> Option<f32> {
 }
 
 /// A spot on the table's 0.1 m grid, so the rules judge what is written.
-fn snap(at: Vec2) -> Vec2 {
+pub(crate) fn snap(at: Vec2) -> Vec2 {
     (at * 10.0).round() / 10.0
 }
 
@@ -613,6 +623,7 @@ fn pair_for(
         kind: AnomalyKind::Lightning,
         at,
         partner: Some(second),
+        radius: None,
     };
     let mut with = chosen.to_vec();
     with.push(pole);
@@ -651,6 +662,7 @@ pub(crate) fn select(
                 kind,
                 at,
                 partner: None,
+                radius: None,
             };
             if kind != AnomalyKind::Lightning {
                 if fits(inputs, &chosen, lone) {
@@ -1158,6 +1170,7 @@ mod tests {
             kind: AnomalyKind::MosquitoBald,
             at: edge,
             partner: None,
+            radius: None,
         };
         let one = shut(&[bald]);
         assert!(one > 0.0 && one < CORRIDOR_SHUT, "{one}");
@@ -1235,9 +1248,11 @@ mod tests {
             candidate_path.display()
         );
 
-        let rows = select(&inputs, &baked, &QUOTA).unwrap_or_else(|shortage| {
+        let mut rows = select(&inputs, &baked, &QUOTA).unwrap_or_else(|shortage| {
             panic!("the legal ground cannot hold the batch: {shortage:?}")
         });
+        // The maze's walls follow the first batch (`maze.rs`).
+        rows.extend(super::super::maze::batch(&inputs));
         // The save keys anomalies by index: a bake may only append.
         assert!(
             rows.starts_with(SCATTER),
@@ -1258,7 +1273,8 @@ mod tests {
              // The save keys anomalies by index: a later bake may only append.\n&[\n",
         );
         for (i, row) in rows.iter().enumerate() {
-            let note = match legal_ground(inputs, row.at) {
+            // Open ground: a maze wall's row may cross a route (`maze.rs`).
+            let note = match open_ground(inputs, row.at) {
                 Ok(ground) => {
                     let f = features(inputs, row.at, &ground);
                     format!(
@@ -1275,8 +1291,11 @@ mod tests {
             let link = row
                 .partner
                 .map_or(String::new(), |partner| format!(".linked({partner})"));
+            let sized = row
+                .radius
+                .map_or(String::new(), |radius| format!(".sized({radius:.2})"));
             text.push_str(&format!(
-                "    // {}: {note}\n    ScatterRow::new({:?}, {:.1}, {:.1}){link},\n",
+                "    // {}: {note}\n    ScatterRow::new({:?}, {:.1}, {:.1}){link}{sized},\n",
                 usize::from(FIRST) + i,
                 row.kind,
                 row.at.x,

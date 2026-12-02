@@ -1488,8 +1488,10 @@ the stalker stands still.
   checked at intermediate and final falls on the 23.4° slope, in four headings
   and two clip poses. `DOG_GROUND_BENCH=1 cargo test --profile playtest
   bevy_loads_the_dogs_original_animated_skin_without_a_renderer -- --nocapture`
-  also times the snapshot and fall calculations on the current CPU. Visual
-  contact, terrain and gait still need an in-engine playtest.
+  also times the snapshot and fall calculations on the current CPU. A
+  scratch-save playtest in the Zone confirmed all three dogs on the
+  shared patrol and the pursuit transition. Paw drift was measured
+  offline; the sped-up walk is not a separate sprint clip.
   Rebuild from the workspace source without re-rigging, then compress last:
 
   ```bash
@@ -1660,7 +1662,8 @@ the stalker stands still.
   judged and wrecked**), in a fixed table (`placements`): nine on open ground in the
   Zone, the Garage's witch's jelly pit, silver cobweb and shadow, and a
   mosquito bald 45% of the way from the 27th marker to the Garage, then Chapter 4's 27
-  hazards and the crater seal's bald, then the scatter's 46 (indices 41-86, below),
+  hazards and the crater seal's bald, then the scatter's 46 (indices 41-86, below)
+  and the maze's 66 wall rows (indices 87-152, **The maze** below),
   appended so the first 13 keep their indices (see
   **Chapter 4**: sleepers, linked bolts, a grinder spanning the crater road, a shimmer
   that is sent). Each is
@@ -1850,6 +1853,44 @@ the stalker stands still.
   kind, as every row does. One gap is left: the fluff at index 65 and the heat
   patch at 85, by the railway south of the level crossing and some 290 m off
   Chapter 4's walk, leave 5.5 m between their edges.
+  **The maze** (`src/zone/maze.rs`, generated `zone/maze/plugs.rs`; user
+  ruling 2026-12-02): rows 87-152, 35 mosquito balds and 31 heat patches,
+  round and sized by design (7.3-31.5 m; `ScatterRow::sized`, the footprint
+  bake keeps them round), lie in four walls across the open fields north to
+  south, east to west: breach (x 533, 19 rows), suburbs (x 264, 13), factory
+  (x 97, 12) and railway (x -510, 15), plus seven single heat trips, five on
+  the marked road and two on Chapter 4's track. Each joint between two rows
+  is closed by a plug of dead groves (74 plugs, 544 m; DressingLab's
+  `maze_plug`, forced, flush end to end; colliders `PLUG_HALF` 1.4 m deep),
+  and each wall keeps two gaps (14 m and 12 m): one some 70 m off the marked
+  road, one some 30 m off Chapter 4's track, on opposite sides. Only heat
+  lies on a road (a moving vehicle crosses heat unharmed, **Vehicles judged
+  and wrecked**): where a wall crosses a road one heat patch spans it between
+  the marker poles (3 m clear), so the car keeps its road while on foot the
+  road's line is tripped. The walls end in the Zone's wooded belts (z about
+  +-430), so the outermost ways run round their ends. The Golden Sphere
+  keeps its one entry past the ramp grinder; no wall touches the crater
+  road. MazeLab lays the walls from `MazeLab/layouts/zone-walls.toml`
+  (`mazelab.jl --layout`, on the bake's own spots, `dump_maze_spots`) and
+  writes `maze_rows.csv` and `maze_plugs.csv`; copied to `<dump>/maze/`,
+  `bake_scatter` appends the rows (each must suit its kind by the bake's
+  rule on open ground, `maze::suits`; a wall may cross a marked route and
+  stand close to another row) and writes the plug table. The rows keep
+  clear of the baked artifacts as the artifact bake asks (25 m from a loose
+  one, 1 m from a bred one; `dump_maze_artifacts`): artifact ids are
+  saved, so a wall row gives way, never an artifact. Measured on the
+  game's own 2 m grid (`maze::pins`, terrain, footprints and plugs; rocks,
+  buildings and trees stream and are not in it), before -> after:
+  Perimeter-Garage 3 ways, 1.029 -> 1.138, Perimeter-Quarry 4 -> 3 ways, 1.017 -> 1.091, Garage-Quarry
+  4 ways, 1.002 -> 1.164 (distinct ways, best way / straight line); the marked road's
+  longest untripped stretch 813 -> 123 m, Chapter 4's track's 925 -> 508 m; no
+  ground sealed off the Perimeter (8 m² of grid slivers). Tests
+  pin these (`the_walls_leave_two_ways_between_the_key_places_and_none_straight`,
+  `the_marked_road_and_chapter_four_s_track_are_tripped`,
+  `the_walls_seal_no_ground`), the rows (`the_maze_rows_never_move`) and the
+  route tests walk the marked road and Chapter 4 round the rows and plugs
+  (`player/orders.rs`). The rows breed no artifacts yet: that needs
+  `bake_artifacts` on a fresh `--dump-colliders`.
 - **Zone dressing inputs** (`src/zone/dump.rs`, `src/story/dump.rs`,
   `src/world/dump.rs`; design 8, plan `2026-12-01-zone-ambient-saturation`,
   task 1): what DressingLab (`~/Projects/Hobby/julia-projects/DressingLab`)
@@ -1906,6 +1947,10 @@ the stalker stands still.
   pillars (`pillars/zone_*.rs`, `tools/sample_landmark_ground.py --cell C
   --spacing C/4`); pylons, towers, sensor poles, glassy trees, bogs and the
   dead grove are `Unclimbable`; metal underfoot on cars, stock and towers.
+  The maze's plugs (`maze_plugs.csv`, **The maze** under Anomalies) are
+  dressed by DressingLab's forced `maze_plug` item: dead groves end to end
+  along each plug, flush with its ends, past the caps (152 rows in the
+  2026-12-02 bake of 1 207).
   Every look but weeds and nuts has a tooltip (`Place::Dressing(Sight)`,
   `text::DRESSING_COPY`). Glassy trees are the dead tree with a clear-coated
   glass paint, nuts of old trails rusted dull, marks the decal atlas's
@@ -2798,10 +2843,49 @@ the stalker stands still.
   It binds in the scan's own arms-down pose. Its arms hang against the body, where
   distance weights would give the torso's sides to the arms, so bone heat runs on the
   `medium/` scan of the same soldier and `--weights-from` copies those weights onto
-  the full mesh. The script also bakes the Crawl/Idle/Jump/Run/Walk clips (glTF
-  animation indices 0–4, sorted by name). `src/player/animation.rs` cross-fades them
-  by `Gait` and pitches the body face-down while crawling (the Crawl clip is posed
-  standing); the splash poses the same rig. The older trench-coat stalker
+  the full mesh. `--player-locomotion` bakes planted Walk and Run for this model
+  only; without it the shared rigs keep their old clips. The five generated names
+  remain Crawl/Idle/Jump/Run/Walk. The player's graph waits for the parent `Gltf`
+  and resolves those names, refreshing them after a file reload; a missing name
+  is logged as an error and disables the graph and foot correction rather than
+  selecting a different clip. Guards, townsfolk and crew still use their own
+  five-clip index contracts, and the splash poses this rig's bones directly.
+  `src/player/animation.rs` cross-fades by `Gait` and pitches the body face-down
+  while crawling (the Crawl clip is posed standing). Walk and Run advance by
+  accepted horizontal travel, one cycle per 1.5 m and 2.7 m respectively,
+  reversing their phase when moving backward; Crawl also follows accepted travel.
+  A blocked step or large teleport does not advance the cadence. Climb remains
+  time-driven and a still prone body holds its crawl pose.
+  **Foot placement** (`player/animation/feet.rs`): after Bevy's animation and the
+  soft-leg wobble, each stance foot retains its contact point on rendered terrain
+  or a supporting posed collider, following that collider if it moves. The
+  two-bone correction is limited to 18 cm and the leg's reachable length; the
+  ankle's retained orientation is bounded too. When walking or running stops,
+  the stride anchors fade through the 180 ms clip blend, then idle feet anchor
+  from the settled pose; restarting a stride waits for its blend before planting.
+  It yields to prone/crawl, jump, climb, driving, rescue sling, a pitched body or
+  `ExclusiveAvatarPose` (the handoff marker for a future exclusive action/physics
+  owner), and releases anchors while the unseen-rig optimization has removed the
+  graph. Clip and transition clocks hold while paused or unseen. Pausing restores
+  the last displayed planted pose after raw curves; death hands that pose to the
+  authored death capture once, before the death writer takes over. If a culled
+  rig's gait, grounding or pitch makes planting ineligible, its old planted pose
+  is discarded so death captures the live pose, even when both changes happen
+  in one frame.
+  **Rig audit:** the transferred knee weights are entirely on thigh/shin in the
+  sampled joint regions; at the elbows their 10th-percentile share is at least
+  98.8%. In sampled bent run poses, 99th-percentile joint-edge stretch fell from
+  1.59× to 1.47× at a knee and 1.70× to 1.54× at an elbow. Crawl is unchanged
+  and still reaches 2.23× at one sampled elbow: the scan's deformation is not
+  fixed by animation alone. At the sampled interior stance keys and chosen
+  cadence, horizontal ankle drift fell from 5.94/5.15 cm (walk/run) to under
+  0.001 cm on both feet; the new run's hip-height range is 14.6 cm. These are
+  offline measurements, not rendered foot-travel timings. A separate
+  scratch-save run with the actual player rig checked starts, stops,
+  backwards walk, lateral turns and running across the hangar floor. Follow-up
+  footage checked stops, pause/resume, bald death and respawn; the culled-pose
+  handoff is tested headlessly.
+  The older trench-coat stalker
   (`models/stalker/uhd/stalker_rigged.glb`, T-pose bind with `--coat` bones that
   `swing_coat` drives) is no longer loaded; it and the soldier's unrigged sources
   are in the asset archive (see Asset tiers). Edit motion in the script and regenerate
@@ -2809,8 +2893,8 @@ the stalker stands still.
   `~/Projects/agentic/agentic-tooling/media/glb-preview`; check what a rebuild moved
   with `media/glb-diff` there (`--ignore NORMAL,TANGENT,indices`: Blender's glTF round
   trip reorders a few tiny triangles from run to run, while skeleton, weights,
-  positions and clips rebuild identically). Every clip loops on whole cycles of its
-  length, so no bone jumps as a clip wraps.
+  positions and clips rebuild identically). Every looping clip uses whole cycles
+  of its length, so no bone jumps as it wraps.
   **Death poses** (`src/player/animation/{dying,death_rig}.rs`): a body with a
   `Dying { motion, t0, at, yaw }` plays a short procedural `DeathMotion` over the
   pose it died in, with no death clips and no ragdoll. `pose(motion, t)` is pure: the

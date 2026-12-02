@@ -42,10 +42,10 @@ const ROUTE_GAP: f32 = 8.0;
 /// The railway's bed is no lane (the grinders lie on it): a road refuses an
 /// artifact only farther than this from the railway's middle line.
 const RAILWAY_BED: f32 = 6.0;
-const FOOTPRINT_GAP: f32 = 1.0;
+pub(crate) const FOOTPRINT_GAP: f32 = 1.0;
 const STEEPEST: f32 = 0.6;
 /// A loose one keeps this far from every anomaly's edge and every route.
-const LOOSE_FOOTPRINT_GAP: f32 = 25.0;
+pub(crate) const LOOSE_FOOTPRINT_GAP: f32 = 25.0;
 const LOOSE_ROUTE_GAP: f32 = 15.0;
 /// The body that reaches it: its radius, and how high above the ground a
 /// collider blocks it.

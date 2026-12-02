@@ -5,11 +5,15 @@
 
 use super::Stash;
 
-pub(crate) const STASHES: [Stash; 6] = [
+pub(crate) const STASHES: [Stash; 10] = [
     Stash::new("stash:-336:432", -336.0, 432.0, 5.223),
     Stash::new("stash:-384:592", -384.0, 592.0, 5.2373),
     Stash::new("stash:-448:496", -448.0, 496.0, 1.0869),
     Stash::new("stash:208:-704", 208.0, -704.0, 5.6984),
     Stash::new("stash:240:-800", 240.0, -800.0, 0.1088),
     Stash::new("stash:272:-624", 272.0, -624.0, 6.1926),
+    Stash::new("stash:-304:464", -304.0, 464.0, 1.706),
+    Stash::new("stash:-368:592", -368.0, 592.0, 0.5199),
+    Stash::new("stash:224:-688", 224.0, -688.0, 5.3803),
+    Stash::new("stash:304:-624", 304.0, -624.0, 4.8264),
 ];

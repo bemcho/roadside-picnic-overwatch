@@ -60,7 +60,11 @@ disagree with what is on screen. Run them with
 rule: the anomaly scatter (`zone/bake.rs`, ignored test `bake_scatter`)
 reads the ground through `world::dump::Ground`, the very cell `dump_masks`
 writes, and writes its chosen rows as Rust (`zone/scatter/rows.rs`, included
-by `zone/scatter.rs`) for the game to read; it only appends to them. Alignments shared between a bake and a lab live
+by `zone/scatter.rs`) for the game to read; it only appends to them. The
+maze's walls (`zone/maze.rs`) take the same road: MazeLab lays them on the
+bake's spots (`dump_maze_spots`), `bake_scatter` appends them from the
+dump's `maze/` folder and writes their dead-grove plugs
+(`zone/maze/plugs.rs`), which DressingLab dresses (`dump_maze_plugs`). Alignments shared between a bake and a lab live
 once in the world (`world/pylons.rs`, dumped as `alignments.json`). The colliders are the exception:
 rocks, trees, site and building solids and the wall's posts stream in by tile
 near a `StreamAnchor`, so no function or frame holds them all, and
@@ -201,7 +205,7 @@ flowchart LR
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast`, `wind.rs` sounds each gust of `Wind`, `splash.rs` the far bald and the calls heard on the hangar splash |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD, FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
-| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals (`Haze`), `Drift`; K's testing highlight and `footprint_outline` (`highlight.rs`); sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, the artifacts (`artifacts.rs`, generated `artifacts/rows.rs`, baked offline by `artifact_bake.rs`; the 4K swap `stream_artifact_scan`) and collectibles (`collect.rs`: `Collectible`, `Claimed`, `Collected`, `PickupRefused`, `collect_on_foot`, `hide_claimed`), the carried things (`inventory.rs`: `Inventory`, `Weight`, `Refusal`, `Helper`, `drop_on_death`; the list on I in `ui/inventory.rs`), run counters (`count_artifacts` sets the artifacts' from `Claimed`) |
+| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals (`Haze`), `Drift`; K's testing highlight and `footprint_outline` (`highlight.rs`); sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`; rows 87 on are the maze's walls, tests only in `maze.rs`, plugs in generated `maze/plugs.rs`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, the artifacts (`artifacts.rs`, generated `artifacts/rows.rs`, baked offline by `artifact_bake.rs`; the 4K swap `stream_artifact_scan`) and collectibles (`collect.rs`: `Collectible`, `Claimed`, `Collected`, `PickupRefused`, `collect_on_foot`, `hide_claimed`), the carried things (`inventory.rs`: `Inventory`, `Weight`, `Refusal`, `Helper`, `drop_on_death`; the list on I in `ui/inventory.rs`), run counters (`count_artifacts` sets the artifacts' from `Claimed`) |
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut-scene player (`cutscene.rs`: `Reel`, `Shot`, `Mark`, letterbox) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur, his orders (X, Z) and the trail line (`arthur.rs`, `arthur/look.rs`), the recorded `Trail` (`trail.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
@@ -322,6 +326,9 @@ Update, always
   measure_scans (a scan whose load finished, before extract takes its data)
   survey mask repaint (paint_shroud_mask)
 
+Update, while InGame (paused too)
+  suspend or restore stalker clip transitions
+
 Update, only while InGamePhase::Running
   clock + weather -> wind gusts -> ground-cover wind uniform, bush sway
     -> sun/moon, exposure, distance-fog color
@@ -338,7 +345,8 @@ Update, only while InGamePhase::Running
   wheel pose + spotlight
   camera follow
   order rings (pulsing) and route line
-  stalker animation, body pitch, coat swing
+  stalker named-clip graph preparation, accepted-distance animation, body
+    pitch, coat swing
   anomaly checks (`wake_sleepers`, `send_shimmers`, then `trigger_anomalies`
   judging every `Mortal` body: `Died` / HeartFailure, `AnomalyDischarged`), nuts, finds,
   then `collect_on_foot` (the stalker on foot takes an artifact: `Collected`)
@@ -365,6 +373,8 @@ Update, only while InGamePhase::Running
     -> gather_stand_ins (modest GPUs) -> stream_uhd_sphere (exceptional GPUs)
 
 PostUpdate, before Transform propagation
+  player clips -> soft-leg wobble -> planted-foot/pose handoff -> death-pose
+    capture and overrides (`DeathPoseSystems`) -> read-only displayed-pose record
   machine waves set out; wildlife route/mutant AI and the machines' blind march
   (Downed creatures skip them), downed creatures fall (machines despawn; a
   shot one sends a Blast first)
@@ -806,9 +816,18 @@ waypoints change. `move_player`:
 6. climbs a blocking solid ahead (`climb_top`, 1.2 m/s) or applies jump/gravity,
 7. selects `Idle/Walk/Run/Jump/Prone/Crawl/Climb`.
 
-The stalker scene is skinned in `player/animation.rs`. Animation order in the
-GLB is an asset contract: the rig script exports the clips sorted as
-`Crawl, Idle, Jump, Run, Walk`.
+The stalker scene is skinned in `player/animation.rs`. Its graph waits for the
+loaded `Gltf` and resolves Crawl, Idle, Jump, Run and Walk by name, refreshing
+the graph after a reload; absent names disable it with an error, not fallback
+indices. Walk/run phase follows accepted body travel
+and reverses on backward movement. The two-leg solver in `player/animation/feet.rs`
+holds stance feet on terrain or posed supports after clips and before death poses.
+Stride anchors fade out before idle anchors are acquired. Pause and the initial
+death handoff retain the last displayed planted pose without advancing clip or
+blend clocks; a culled rig that loses planting eligibility discards that
+snapshot. The authored death writer remains the last transform writer.
+`ExclusiveAvatarPose` on the player yields that correction to a future action or
+physics owner, which must also take ownership of the animation graph.
 
 A dying body's motion (`Dying`, `player/animation/dying.rs`) is a pure curve per
 `DeathMotion`, laid over the clip by `DeathPoseSystems` in `PostUpdate`
@@ -1673,8 +1692,8 @@ Characters are rigged GLBs that share one clip set. Pick the case first:
 
 | What | Where | Why |
 |---|---|---|
-| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, A-pose (`--a-pose`, arms fitted from the front silhouette by `tools/fit_held_out_arms.py`), `--armature`, `--weights-from`), then `compress_glb_textures.py` | every rig gets the same five clips, sorted by name: Crawl 0, Idle 1, Jump 2, Run 3, Walk 4; `--tavern` (the Borscht's people) adds Asleep, Lean, Pour, Sit, SitDrink, SitTalk and Wipe, which shifts every index, so those rigs are looked up by name; `--drape` moves cloth hanging below the hips onto the legs for seated poses |
-| Clip contract | `CLIPS` in `src/player/animation.rs`; `IDLE_CLIP`/`WALK_CLIP` in `guards.rs` and `townsfolk.rs` | indices, not names, pick the clips: a rig with other clips breaks them |
+| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, A-pose (`--a-pose`, arms fitted from the front silhouette by `tools/fit_held_out_arms.py`), `--armature`, `--weights-from`, player-only `--player-locomotion`), then `compress_glb_textures.py` | every rig keeps the five base names; the player-only option improves Walk/Run without changing shared rigs. `--tavern` adds seven named actions and `--drape` puts seated cloth on the legs |
+| Clip contract | `required_clip_names` in `src/player/animation.rs`; `IDLE_CLIP`/`WALK_CLIP` in `guards.rs` and `townsfolk.rs` | the player and tavern resolve names; guards, townsfolk and crew still use indices 1 and 4, so preserve those rigs' clip order |
 | NPC model paths | `GUARDS` or `TOWNSFOLK`/`TOWNSFOLK_FAR` in `src/assets/mod.rs` (the far tier shares the near clips) | preload and the far swap iterate these tables |
 | NPC role or post | `Role` and `WALKERS` in `townsfolk.rs`, or the posts and sentries in `guards.rs` | one table per population keeps placement deterministic |
 | NPC marker | `#[derive(Component)] #[require(Unclimbable)]`, a `Collider` with a thin body pillar, a `Describe` | walkers can't climb people, and a person blocks without a generated pillar file |

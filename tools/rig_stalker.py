@@ -17,7 +17,7 @@ on the medium scan of the same model and its weights are copied onto the full me
   blender -b --factory-startup --python-exit-code 1 --python tools/rig_stalker.py -- \
       assets/models/soldier/uhd/soldier.glb assets/models/soldier/uhd/soldier_rigged.glb \
       --height 0.977325 --weights-from assets/models/soldier/medium/soldier.glb \
-      --image-format AUTO
+      --player-locomotion --image-format AUTO
   python3 tools/compress_glb_textures.py assets/models/soldier/uhd/soldier_rigged.glb
 
 Cordon guards (soldiers/medium/soldier-{f1,f2,m2}.glb from the Tripo workspace: glTF +X
@@ -101,6 +101,8 @@ Blender coords: Z up, model front faces -Y, character's left is +X (glTF: front 
   --image-format  JPEG re-encodes at quality 88; AUTO keeps the source image bytes.
   --walk-arms     the Walk clip's arm swing at the shoulder, in degrees (default 18); the
                   elbow bend grows in proportion.
+  --player-locomotion  bake planted, distance-matched Walk and Run for the soldier only;
+                  without it the shared NPC rigs retain their existing clips.
   --armature      the source is already rigged (a Tripo biped rig): keep its skeleton and
                   weights and bake the clips onto it through TRIPO_BONES (or HUMANOID_BONES).
   --center        shift the scan so its head sits on x = 0, where the spine is fitted (a
@@ -160,6 +162,7 @@ def parse_args():
     p.add_argument('--weights-from')
     p.add_argument('--image-format', choices=('JPEG', 'AUTO'), default='JPEG')
     p.add_argument('--walk-arms', type=float, default=18.0)
+    p.add_argument('--player-locomotion', action='store_true')
     p.add_argument('--armature', action='store_true')
     p.add_argument('--center', action='store_true')
     p.add_argument('--joints')
@@ -788,6 +791,7 @@ def key(action_name, frames, pose_at, loop=True):
 
 
 TAU = math.tau
+GAME_SCALE = 1.84
 
 
 # The scans stand with their feet wider than their hips; in stride the legs swing in
@@ -814,9 +818,98 @@ def gait(t, stride, knee_max, arm, elbow, lean, bob, twist):
     return q
 
 
-key('Walk', 30, lambda t: gait(t, stride=24, knee_max=40, arm=A.walk_arms, elbow=A.walk_arms * 2 / 3,
-                                lean=3, bob=0.010, twist=4))
-key('Run', 20, lambda t: gait(t, stride=40, knee_max=85, arm=40, elbow=75, lean=12, bob=0.022, twist=7))
+def player_gait(t, distance, stance, lift, arm, elbow, lean, twist, hip_limit=None):
+    """Keep each ankle on a level support through stance, with a lifted swing.
+
+    The runtime advances a cycle by `distance` accepted meters. Solve in the
+    fitted legs' sagittal planes, lowering the hips for reach and smoothness;
+    the unkeyed root remains at the gameplay feet.
+    """
+    start, end = stance
+    distance /= GAME_SCALE
+    lift /= GAME_SCALE
+    swing_length = 1 - (end - start)
+    span = distance * (end - start) / 2
+    targets = {}
+    legs = {}
+    for side, offset in (('L', 0), ('R', 0.5)):
+        hip = bones[bone_name(f'thigh.{side}')].head_local
+        knee = bones[bone_name(f'shin.{side}')].head_local
+        ankle = bones[bone_name(f'foot.{side}')].head_local
+        upper = knee - hip
+        lower = ankle - knee
+        lengths = (math.hypot(upper.y, upper.z), math.hypot(lower.y, lower.z))
+        p = (t + offset) % 1
+        if start <= p <= end:
+            forward = (0.5 - p) * distance
+            height = 0.0
+        else:
+            u = ((p - end) % 1) / swing_length
+            # Ease out of the rearward stance without overshooting the leg's reach.
+            tangent = -0.25 * distance * swing_length
+            forward = ((2 * u**3 - 3 * u**2 + 1) * -span
+                       + (u**3 - 2 * u**2 + u) * tangent
+                       + (-2 * u**3 + 3 * u**2) * span
+                       + (u**3 - u**2) * tangent)
+            height = lift * math.sin(math.pi * u) ** 2
+        targets[side] = (ankle.y - forward, ankle.z + height)
+        legs[side] = (hip, upper, lower, lengths)
+
+    hip_lift = 0.0
+    for side in ('L', 'R'):
+        hip, _, _, (a, b) = legs[side]
+        y, z = targets[side]
+        reach = (a + b) * 0.995
+        vertical = math.sqrt(max(0.0, reach**2 - (y - hip.y)**2))
+        hip_lift = min(hip_lift, z + vertical - hip.z)
+    if hip_limit is not None:
+        hip_lift = min(hip_lift, hip_limit)
+
+    q = {}
+    for side, offset in (('L', 0), ('R', 0.5)):
+        hip, upper, lower, (a, b) = legs[side]
+        y, z = targets[side]
+        dy, dz = y - hip.y, z - (hip.z + hip_lift)
+        length = max(abs(a - b) + 1e-6, min(math.hypot(dy, dz), (a + b) * 0.999))
+        line = math.atan2(dy, -dz)
+        angle_a = math.acos(max(-1, min(1, (a * a + length * length - b * b) / (2 * a * length))))
+        angle_b = math.acos(max(-1, min(1, (b * b + length * length - a * a) / (2 * b * length))))
+        rest_a = math.atan2(upper.y, -upper.z)
+        rest_b = math.atan2(lower.y, -lower.z)
+        thigh = line - angle_a - rest_a
+        shin = line + angle_b - rest_b - thigh
+        q[f'thigh.{side}'] = rot(x=math.degrees(thigh))
+        q[f'shin.{side}'] = rot(x=math.degrees(shin))
+        q[f'foot.{side}'] = rot(x=-math.degrees(thigh + shin))
+        fwd = math.sin(TAU * (t + offset))
+        q[f'upper_arm.{side}'] = rot(x=arm * fwd)
+        q[f'forearm.{side}'] = rot(x=-elbow - 0.4 * elbow * max(0.0, -fwd))
+    q['spine'] = rot(x=lean * 0.5, z=twist * math.sin(TAU * t))
+    q['chest'] = rot(x=lean * 0.5, z=-1.5 * twist * math.sin(TAU * t))
+    q['head'] = rot(x=-lean * 0.6)
+    q['_lift'] = hip_lift
+    return q
+
+
+def player_cycle(frames, distance, stance, lift, arm, elbow, lean, twist):
+    args = (distance, stance, lift, arm, elbow, lean, twist)
+    raw = [player_gait(i / frames, *args)['_lift'] for i in range(frames)]
+    # Lower the hips in advance of a long step, limiting bob between baked keys
+    # without ever raising them beyond either leg's reach.
+    step = 0.05 / GAME_SCALE
+    shaped = [min(raw[j] + step * min((i - j) % frames, (j - i) % frames)
+                  for j in range(frames)) for i in range(frames)]
+    return lambda t: player_gait(t, *args, hip_limit=shaped[round(t * frames) % frames])
+
+
+if A.player_locomotion:
+    key('Walk', 30, player_cycle(30, 1.5, (0.25, 0.75), 0.09, A.walk_arms,
+                                 A.walk_arms * 2 / 3, 3, 4))
+    key('Run', 20, player_cycle(20, 2.7, (0.35, 0.65), 0.16, 40, 55, 12, 7))
+else:
+    key('Walk', 30, lambda t: gait(t, stride=24, knee_max=40, arm=A.walk_arms, elbow=A.walk_arms * 2 / 3,
+                                   lean=3, bob=0.010, twist=4))
+    key('Run', 20, lambda t: gait(t, stride=40, knee_max=85, arm=40, elbow=75, lean=12, bob=0.022, twist=7))
 
 
 def idle(t):
@@ -880,7 +973,6 @@ key('Crawl', 40, crawl)
 # --- Tavern clips (--tavern) ---------------------------------------------------
 # The game scales people by 1.84 (MODEL_SCALE in src/story/crew.rs) and stands their root
 # on the floor, so the Borscht's furniture heights (m) become model units through it.
-GAME_SCALE = 1.84
 SEAT, TABLE, BAR = (m / GAME_SCALE for m in (0.43, 0.91, 0.94))
 HIP_ABOVE_SEAT = 0.09 / GAME_SCALE  # the hip joint sits this far above the seat
 ELBOW_ABOVE = 0.04 / GAME_SCALE     # a forearm lying on a top: its bone runs this far above it

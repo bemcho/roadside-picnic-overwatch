@@ -1920,6 +1920,27 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
 9. Set the gait for the animation (`animate_stalker`, `pose_stalker_body`,
    `swing_coat`).
 
+The player's `Gltf` is preloaded as a whole; after its scene is ready,
+`prepare_stalker_animations` resolves the five required clips by name and
+builds the graph, refreshing it after a reload; a missing name disables the
+graph and foot correction with an error rather than using another index.
+The animator samples the accepted root displacement after `move_player`,
+advances the walk/run cycles by 1.5/2.7 m of travel, and reverses the phase for
+backward travel. A large teleport does not become a stride. After
+`AnimationSystems`, `plant_stalker_feet` follows each stance ankle's contact
+on terrain or the posed, possibly moving, supporting collider. Its two-bone
+solve limits correction and reach. A stop fades stride anchors across the clip
+blend before replanting from settled idle; a new stride likewise waits for its
+blend before acquiring anchors. It stands aside for prone, crawl, jump, climb,
+driving, sling, a pitched body, `ExclusiveAvatarPose`, or an unseen rig whose
+graph has been lent away. While paused it reapplies the last displayed planted
+pose; on death it hands that pose to capture once before the authored writer.
+If a culled rig loses planting eligibility, it discards that snapshot,
+including on the death frame, so the live body pose is captured instead.
+The displayed-pose record reads after the death writer, and player clip and
+blend clocks do not advance while paused or unseen. Future exclusive actions
+must claim the marker and manage animation-graph ownership.
+
 A body with `Dying` is posed after all of that, in `PostUpdate`
 (`DeathPoseSystems`, after `AnimationSystems`, before transform propagation):
 `capture_dying_rigs` holds the model's transform and each role bone's turn, with
@@ -2586,7 +2607,9 @@ the stalker (`locator.rs:1-4, 32-34`). It pulses once the stalker stands still.
 fixed table: nine on open ground, the Garage's three, the bald past the
 27th marker, then Chapter 4's 27 `ROWS` and the crater seal's bald (section
 10.3a), then the scatter's 46 rows, indices 41-86, chosen offline by the
-`bake_scatter` test from rules of where each kind forms: `scatter.rs`, and
+`bake_scatter` test from rules of where each kind forms, and the maze's 66
+wall rows, indices 87-152, laid by MazeLab and appended by the same bake
+(`maze.rs`; their dead-grove plugs are dressing rows): `scatter.rs`, and
 **Anomalies** in `doc/world-reference.md`), the derelict excavator (`chapter_four::spawn_excavator`) and the marked
 road's 27 poles (`markers.rs`), and after the anomalies the 81 baked artifacts
 (`artifacts::spawn_artifacts`, below). It then runs one
