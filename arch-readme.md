@@ -675,6 +675,10 @@ The base is different from the outlying sites. Its root is spawned at
 `terrain::BASE`, and the hangar-local furniture uses coordinates relative to
 that root. `base/props.rs` owns existing workshop props. `base/artifacts.rs`
 owns the fourteen display pedestals, their spotlights, and idle animation.
+The static anomaly field-notes poster is a wall-backed mesh in `base/props.rs`:
+its copy lives in `ui/text.rs`, its original sketches and texture are baked by
+`tools/bake_hangar_poster.py`, and its image is preloaded through `assets`.
+It has no UI, camera or per-frame update.
 The static crawler, quarry truck, sedan, and train are in the level rear yard.
 
 The hall shell's `CutawayMaterial` (`base/cutaway.rs`, `shaders/cutaway.wesl`)
@@ -1354,6 +1358,10 @@ than stretching `sites.rs` into a universal object registry.
 5. If it needs a light, reuse the prop's `spotlight` pattern.
 6. Extend or add a route-clearance test. The north door and diagonal armored
    vehicle route are both invariants.
+
+A printed notice can instead use a baked image on a wall-backed mesh. The
+anomaly poster's source and rebake command are in `ui/text.rs`; keep its image
+preloaded and verify that the wall and approach stay clear.
 
 ## How to add an artifact or exhibit
 

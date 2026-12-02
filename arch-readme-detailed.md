@@ -1444,7 +1444,10 @@ model space, or the swap jumps.
   (`cutaway.wesl:92-153`). Only the main and deferred passes cut: "shadows still
   use the whole shell, keeping the hall dim" (`cutaway.rs:2-3`).
 - **Props** (`base/props.rs:14`): hangar-local position, yaw, scale and
-  hand-measured pillars.
+  hand-measured pillars. The anomaly field-notes poster is a static, lit
+  wall-backed mesh: its copy comes from `ui/text.rs`, baked with original
+  sketches by `tools/bake_hangar_poster.py` into a preloaded image, with no
+  per-frame UI or camera.
 - **Artifact showcase** (`base/artifacts.rs`): 14 pedestals at `TABLE_Z` with a
   collider, spotlight and `Describe`; `stream_full_artifacts` (`:363`) asks
   `GpuScans` for the nearest table's 4K scan (`ARTIFACT_SCANS`: blackspark,
