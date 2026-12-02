@@ -50,6 +50,44 @@ const HULL: &[Pillar] = &[
     hull_pillar(2.4),
 ];
 
+/// Its hull lying overturned, its root up where its keel lies: the pillars
+/// reach down from the root to below the ground.
+const OVERTURNED: &[Pillar] = &[
+    overturned_pillar(-2.4),
+    overturned_pillar(-0.8),
+    overturned_pillar(0.8),
+    overturned_pillar(2.4),
+];
+
+const fn overturned_pillar(z: f32) -> Pillar {
+    Pillar {
+        x: 0.0,
+        z,
+        radius: 1.0,
+        bottom: -2.0 * KEEL - 0.5,
+        top: 0.0,
+    }
+}
+
+/// What its wreck is built from (`HullModel`): the model under a root at
+/// the keel, as `spawn_galosh` poses it.
+pub(super) fn model(server: &AssetServer) -> super::HullModel {
+    super::HullModel {
+        scene: assets::load_vehicle_scene(server, assets::GALOSH),
+        scale: 1.0,
+        model: model_pose(),
+        collider: Collider(HULL),
+        overturned: Collider(OVERTURNED),
+    }
+}
+
+/// Bow from model +X to the seat's forward, +Z; keel on the origin.
+fn model_pose() -> Transform {
+    Transform::from_xyz(0.0, KEEL, 0.0)
+        .with_rotation(Quat::from_rotation_y(-FRAC_PI_2))
+        .with_scale(Vec3::splat(MODEL_SCALE))
+}
+
 const fn hull_pillar(z: f32) -> Pillar {
     Pillar {
         x: 0.0,
@@ -134,10 +172,7 @@ pub(crate) fn spawn_galosh(
             children![
                 lamps::bow_lamp(DECK, HALF_EXTENTS.y - 0.3),
                 (
-                    // Bow from model +X to the seat's forward, +Z; keel on the origin.
-                    Transform::from_xyz(0.0, KEEL, 0.0)
-                        .with_rotation(Quat::from_rotation_y(-FRAC_PI_2))
-                        .with_scale(Vec3::splat(MODEL_SCALE)),
+                    model_pose(),
                     WorldAssetRoot(assets::load_vehicle_scene(assets, assets::GALOSH)),
                 )
             ],

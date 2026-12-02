@@ -65,8 +65,6 @@ pub enum Place {
     ZoneArtifact(usize),
     /// The Institute's hover platform.
     Galosh,
-    /// A found anomaly, or one whose tell shows.
-    Anomaly(crate::zone::AnomalyKind),
     /// Kirill Panov, the Institute's man on Chapter 1's run.
     Kirill,
     /// Tender, the lab assistant along for the ride.

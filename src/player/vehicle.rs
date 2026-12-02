@@ -25,7 +25,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use bevy::world_serialization::WorldInstanceReady;
+use bevy::world_serialization::{WorldAsset, WorldInstanceReady};
 
 use crate::assets;
 use crate::states::Expedition;
@@ -33,6 +33,7 @@ use crate::world::{
     Collider, Crusher, Describe, Footing, InstitutePass, Pillar, Place, Recoverable, STEP_HEIGHT,
     Slung, TERRAIN_HALF_SIZE, Terrain, Underfoot, Weight, push_out, support_height,
 };
+use crate::zone::{HullKind, Wrecked};
 
 use super::{
     GRAVITY, Locomotion, Player, STALKER, STANDING,
@@ -71,6 +72,29 @@ const CONTACT_SNAP: f32 = 0.014;
 const FORWARD: Vec3 = Vec3::Z;
 #[allow(clippy::approx_constant, reason = "Measured model coordinates")]
 const COLLISION: &[Pillar] = include!("../world/pillars/armored_vehicle.rs");
+/// Its hull lying on its roof (a whirl's wreck), the root raised to where
+/// the wheels were: two rows of pillars, in model units, reach down from the
+/// root through the hull's height to below the ground.
+const OVERTURNED_CAR: &[Pillar] = &[
+    overturned_pillar(-0.14, -0.36),
+    overturned_pillar(-0.14, -0.12),
+    overturned_pillar(-0.14, 0.12),
+    overturned_pillar(-0.14, 0.36),
+    overturned_pillar(0.14, -0.36),
+    overturned_pillar(0.14, -0.12),
+    overturned_pillar(0.14, 0.12),
+    overturned_pillar(0.14, 0.36),
+];
+
+const fn overturned_pillar(x: f32, z: f32) -> Pillar {
+    Pillar {
+        x,
+        z,
+        radius: 0.14,
+        bottom: -HULL_HEIGHT / MODEL_SCALE - 0.1,
+        top: 0.0,
+    }
+}
 /// An armored car's weight and footprint: it runs through and knocks down
 /// whatever weighs less, and flattens the plants under it.
 pub(super) const CAR: Crusher = Crusher {
@@ -79,7 +103,7 @@ pub(super) const CAR: Crusher = Crusher {
 };
 
 /// Every collider, with what it weighs.
-type Solids<'w, 's> = Query<
+pub(crate) type Solids<'w, 's> = Query<
     'w,
     's,
     (
@@ -217,6 +241,61 @@ impl Vehicle {
         self.throttle = 0.0;
         self.steer = 0.0;
     }
+
+    /// Rolling under power, as an anomaly that takes what moves sees it.
+    pub(crate) fn under_way(&self) -> bool {
+        self.speed.abs() > UNDER_WAY
+    }
+}
+
+/// Slower than this (m/s), a vehicle stands.
+pub(crate) const UNDER_WAY: f32 = 0.3;
+
+/// What a wreck of a hull is built from: the vehicle's own scene, the scale
+/// of its root (which also scales its colliders), the model's pose under the
+/// root, and its collider upright and lying on its roof.
+pub(crate) struct HullModel {
+    pub scene: Handle<WorldAsset>,
+    pub scale: f32,
+    pub model: Transform,
+    pub collider: Collider,
+    pub overturned: Collider,
+}
+
+impl HullModel {
+    pub(crate) fn of(hull: HullKind, server: &AssetServer) -> Self {
+        match hull {
+            HullKind::Car => Self {
+                scene: assets::load_vehicle_scene(server, assets::BASE_VEHICLE),
+                scale: MODEL_SCALE,
+                model: Transform::IDENTITY,
+                collider: Collider(COLLISION),
+                overturned: Collider(OVERTURNED_CAR),
+            },
+            HullKind::Carrier => carrier::model(server),
+            HullKind::Galosh => galosh::model(server),
+        }
+    }
+}
+
+/// Where someone getting out of a hull posed at `at` in a hurry steps
+/// down: the first door spot clear of other solids and passing `clear`.
+pub(crate) fn clear_exit(
+    (at, seat, terrain): (&Transform, &Seat, &Terrain),
+    colliders: &Solids,
+    vehicle: Entity,
+    clear: impl Fn(Vec3) -> bool,
+) -> Option<Vec3> {
+    let free = |point: Vec3| {
+        clear(point)
+            && push_out(
+                point.xz(),
+                point.y,
+                STANDING,
+                other_colliders(colliders, vehicle, STALKER),
+            ) == point.xz()
+    };
+    exit_position(at, seat.half_extents, terrain, None, free)
 }
 
 pub(crate) fn spawn_vehicle(
@@ -458,7 +537,7 @@ pub(crate) fn interact_vehicle(
     }
 }
 
-fn grounded_idle() -> Locomotion {
+pub(crate) fn grounded_idle() -> Locomotion {
     Locomotion {
         grounded: true,
         ..default()
@@ -562,7 +641,8 @@ type Driven<'w, 's> = Query<
     'w,
     's,
     (Entity, &'static mut Vehicle, &'static mut Transform),
-    (Without<Player>, Without<Slung>),
+    // A wreck goes nowhere, even with its crew still aboard.
+    (Without<Player>, Without<Slung>, Without<Wrecked>),
 >;
 
 pub(crate) fn drive_vehicle(

@@ -1,10 +1,10 @@
 //! Synthesized Zone ambience — no audio files, everything is generated.
 //!
 //! Three looping stems (`stems.rs` sets their gains):
-//! - the base: wind, low-passed noise shaped by slow, incommensurate gusts;
-//!   a low, uneasy drone, two detuned sines beating against each other; and
-//!   something unknown far away, occasional deep moans and faint metallic
-//!   pings, smeared by echo so they sound distant
+//! - the base: a low, uneasy drone, two detuned sines beating against each
+//!   other, and something unknown far away, occasional deep moans and faint
+//!   metallic pings, smeared by echo so they sound distant (the wind is no
+//!   longer here: `wind.rs` blows it with each gust)
 //! - the birds: sparse distant chirps, alone
 //! - the insects: a soft summer buzz in the grass
 //!
@@ -18,8 +18,11 @@ use super::{SAMPLE_RATE, encode_wav};
 /// Loop length in seconds.
 const DURATION_SECS: u32 = 150;
 
-/// Leave space for effects while keeping the ambience audible.
-const TARGET_RMS: f32 = 0.19;
+/// The gain the base and the birds play at: the one that brought their mix
+/// to RMS 0.19 while the rushing water (`add_rushing_water`) was in it,
+/// measured once (mix RMS 0.025438851), so the drone, moans, pings and
+/// birds stay exactly as loud as they were without it.
+const MIX_GAIN: f32 = 7.468_890_7;
 
 /// Deterministic PRNG so the ambience is reproducible.
 pub(super) struct XorShift64(u64);
@@ -37,7 +40,7 @@ impl XorShift64 {
         (self.0 >> 40) as f32 / (1u64 << 24) as f32
     }
 
-    fn range(&mut self, lo: f32, hi: f32) -> f32 {
+    pub(super) fn range(&mut self, lo: f32, hi: f32) -> f32 {
         lo + (hi - lo) * self.next_f32()
     }
 }
@@ -45,7 +48,7 @@ impl XorShift64 {
 /// The insects' loop in seconds: every buzz in it repeats a whole number of
 /// times, so it loops seamlessly.
 const INSECT_LOOP: f32 = 12.0;
-/// The insects are a soft bed under the wind.
+/// The insects are a soft bed under the drone.
 const INSECT_RMS: f32 = 0.045;
 
 /// The insects: (pulses a second, whole swells in the loop, swell phase, tone).
@@ -65,7 +68,11 @@ pub fn synth_ambience_stems() -> [Arc<[u8]>; 3] {
     // One generator in the old order, so every layer is as it always was.
     let mut rng = XorShift64::new(0x5EED_20E0);
 
-    add_wind(&mut base, &mut rng);
+    // The rushing water drew one number a sample here; skip them, so the
+    // birds, moans and pings keep their places.
+    for _ in 0..n {
+        rng.next_f32();
+    }
     add_drone(&mut base);
     add_birds(&mut birds, &mut rng);
     add_moans(&mut base, &mut rng);
@@ -81,12 +88,9 @@ pub fn synth_ambience_stems() -> [Arc<[u8]>; 3] {
         }
     }
 
-    // Normalize both by their mix, as one loop was, soft clip, and encode
-    // to 16-bit PCM.
-    let power = base.iter().zip(&birds).map(|(a, b)| (a + b) * (a + b));
-    let rms = (power.sum::<f32>() / n as f32).sqrt();
-    let gain = if rms > 0.0 { TARGET_RMS / rms } else { 1.0 };
-    let encode = |stem: Vec<f32>| encode_wav(n, stem.into_iter().map(|s| (s * gain).tanh() * 0.95));
+    // Bring both up by their old gain, soft clip, and encode to 16-bit PCM.
+    let encode =
+        |stem: Vec<f32>| encode_wav(n, stem.into_iter().map(|s| (s * MIX_GAIN).tanh() * 0.95));
     [encode(base), encode(birds), synth_insects()]
 }
 
@@ -128,8 +132,17 @@ fn synth_insects() -> Arc<[u8]> {
     encode_wav(count, mix)
 }
 
-/// Wind: white noise through a one-pole low-pass, shaped by slow gust LFOs.
-fn add_wind(mix: &mut [f32], rng: &mut XorShift64) {
+/// Rushing water, a waterfall or a fast river: white noise through a
+/// one-pole low-pass (~350 Hz) with a brown rumble and a hiss over it,
+/// swelling with slow incommensurate LFOs. It was the ambience's wind until
+/// players heard falling water in it, masking what happens around them.
+/// The Harmont map has no river or waterfall yet (`world/hydrology.rs`), so
+/// it plays nowhere; kept for the first one.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no waterfall or fast river on the map yet")
+)]
+fn add_rushing_water(mix: &mut [f32], rng: &mut XorShift64) {
     let lp_alpha = 0.095; // ~350 Hz cutoff at 22050 Hz
     let mut lp = 0.0f32;
     let mut brown = 0.0f32;
@@ -149,7 +162,7 @@ fn add_wind(mix: &mut [f32], rng: &mut XorShift64) {
         air += 0.38 * (white - air);
         brown = 0.992 * brown + 0.008 * white * 3.0;
 
-        // Rushing air + a deeper body of moving air.
+        // The roar, its deep body and the spray's hiss.
         *sample += (lp * 0.50 + brown * 0.2 + (air - lp) * 0.30) * gust * 0.23;
     }
 }
@@ -321,18 +334,64 @@ mod tests {
     }
 
     #[test]
-    // The base and the birds together are as loud as the one loop was; the
-    // birds alone are sparse chirps, the insects a soft bed.
+    // The base and the birds together play at RMS 0.13: the drone, moans,
+    // pings and birds as loud as they were, without the rushing water that
+    // brought the old loop to 0.19. The birds alone are sparse chirps, the
+    // insects a soft bed.
     fn ambience_is_loud_enough_to_hear() {
         let [base, birds, insects] = synth_ambience_stems();
         let (base, birds) = (samples(&base), samples(&birds));
         let mix: Vec<f32> = base.iter().zip(&birds).map(|(a, b)| a + b).collect();
         let rms_mix = rms(&mix);
-        assert!((0.15..0.21).contains(&rms_mix), "ambience RMS {rms_mix}");
+        assert!((0.12..0.15).contains(&rms_mix), "ambience RMS {rms_mix}");
         assert!(rms(&birds) < 0.2 * rms(&base), "birds {}", rms(&birds));
         assert!(birds.iter().filter(|s| s.abs() > 1e-3).count() < birds.len() / 4);
         let insects = rms(&samples(&insects));
         assert!((0.03..0.06).contains(&insects), "insects RMS {insects}");
+    }
+
+    /// Sample-to-sample roughness, RMS(diff) / RMS: near 0.8 for a noise
+    /// bed, a few hundredths for low tones.
+    fn roughness(samples: &[f32]) -> f32 {
+        let steps: Vec<f32> = samples.windows(2).map(|w| w[1] - w[0]).collect();
+        rms(&steps) / rms(samples)
+    }
+
+    #[test]
+    // The base is tones (the drone, the moans, the pings) with no noise bed
+    // under them: the rushing water that masked the Zone has left it.
+    fn the_base_has_no_noise_bed() {
+        let [base, ..] = synth_ambience_stems();
+        let roughness = roughness(&samples(&base));
+        assert!(roughness < 0.15, "base roughness {roughness}");
+    }
+
+    #[test]
+    // Rushing water: a noise bed swelling and ebbing slowly, about half its
+    // power in the low roar. Nothing plays it yet.
+    fn rushing_water_is_a_swelling_low_roar() {
+        let seconds = 30;
+        let mut water = vec![0.0f32; (SAMPLE_RATE * seconds) as usize];
+        add_rushing_water(&mut water, &mut XorShift64::new(0x5EED_20E0));
+        let whole = rms(&water);
+        assert!(roughness(&water) > 0.5, "roughness {}", roughness(&water));
+        let seconds: Vec<f32> = water.chunks(SAMPLE_RATE as usize).map(rms).collect();
+        let (quietest, loudest) = seconds
+            .iter()
+            .fold((f32::MAX, 0.0f32), |(lo, hi), &s| (lo.min(s), hi.max(s)));
+        assert!(loudest > 2.0 * quietest, "{quietest} {loudest}");
+        assert!(loudest > whole, "{loudest} {whole}");
+        // A one-pole low-pass at about 1 kHz keeps most of its power.
+        let mut low = 0.0;
+        let roar: Vec<f32> = water
+            .iter()
+            .map(|&s| {
+                low += (s - low) * 0.25;
+                low
+            })
+            .collect();
+        let share = (rms(&roar) / whole).powi(2);
+        assert!(share > 0.45, "low share {share}");
     }
 
     #[test]

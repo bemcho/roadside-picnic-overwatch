@@ -688,7 +688,7 @@ sequenceDiagram
   PostUpdate so a load written anywhere in Update is taken that frame. A new `Respawn`
   reader must run in Update. Anomalies found after the save are unfound
   (`restore_discoveries`, guarded by `Ref::is_added` against a find made
-  that frame) and their stakes pulled (`pull_stakes`).
+  that frame), and the map rubs out their pencil marks (`pencil_found`).
 - **Why saving waits for a restore**: `request_autosave` and `save_progress`
   don't run while `SavedProgress` or `PendingLoad` exists; an early save or
   quit would otherwise overwrite a slot with a fresh world.
@@ -2396,6 +2396,7 @@ flowchart TD
         LC["load_creature_sounds: 26 clips"]
         LG["load_gun_sounds: gatling, naval"]
         LR["load_rotor_sound, load_blast_sound"]
+        LW["load_wind_sounds: 8 puffs, 8 coat slaps, 21 whistles, 8 rustles, 5 creaks"]
     end
     subgraph LAST["Last, after Bevy's audio in PostUpdate"]
         TM["toggle_mute, no state gate"] --> GROUP["InGame only, unordered among themselves"]
@@ -2407,7 +2408,9 @@ flowchart TD
         GROUP --> SR["sync_rotor_sounds"]
         GROUP --> PB["play_blast_sounds"]
         GROUP --> AV["sync_anomaly_voices, play_discharges, play_whirls, play_tells"]
+        GROUP --> WI["hush_wind_when_paused; play_wind_gusts (Running only): heard(Wind)"]
     end
+    LW --> WI
     LR --> SR
     LR --> PB
     LS --> PA
@@ -2420,7 +2423,7 @@ flowchart TD
 
 | Path | How |
 |---|---|
-| Ambience | Three stems (`synth_ambience_stems`): base (wind, drone, moans, pings) and birds, 150 s each at 22,050 Hz from one seeded `XorShift64` in the old layer order (so each layer is unchanged), 0.5 s edge fades, normalized together to RMS 0.19, `tanh` soft clip; insects, a 12 s loop of whole buzz cycles at RMS 0.045. Each looped from `OnEnter(InGame)` as a `Layer`; `sync_ambience_stems` (`stems.rs`) eases the birds and insects (1 s time constant) to `zone::senses::quiet` at the listener's ear, the insects times `WorldClock::daylight`; it runs while paused, as the old loop played on |
+| Ambience | Three stems (`synth_ambience_stems`): base (drone, moans, pings) and birds, 150 s each at 22,050 Hz from one seeded `XorShift64` in the old layer order (the removed wind's draws are skipped, so each layer is unchanged), 0.5 s edge fades, times `MIX_GAIN` 7.4689 (the gain the old mix's normalization to RMS 0.19 gave, with the wind in it, so every layer keeps its loudness; now RMS 0.13), `tanh` soft clip; insects, a 12 s loop of whole buzz cycles at RMS 0.045. Each looped from `OnEnter(InGame)` as a `Layer`; `sync_ambience_stems` (`stems.rs`) eases the birds and insects (1 s time constant) to `zone::senses::quiet` at the listener's ear, the insects times `WorldClock::daylight`; it runs while paused, as the old loop played on |
 | Hangar hum, ready chime | 8 s loop on `OnEnter(Loading)`, two notes on `OnEnter(SplashPhase::Ready)`; both `DespawnOnExit(Loading)` |
 | Footsteps | `StepClock::advance` (`audio/mod.rs:179`) counts planar travel: a step every 0.64 m walking, 1.20 running, 0.39 crawling; pitch cycles 0.93/1.06/0.98/1.11; over 1.5 m in one frame counts as a teleport and resets. Each step plays the clip for `footing_under` (`world/footing.rs`): the solid's `Underfoot` tag when the feet are 8 cm or more above the ground, else `Terrain::footing_at`; a landing plays the running clip at 0.86 speed |
 | Engine | `sync_engine` (`:269`): speed `0.82 + 0.95 load`, volume `0.30 + 0.45 load`; paused with the game |
@@ -2428,6 +2431,7 @@ flowchart TD
 | Guns | `GunSound` at each burst; heard to 650 m, spatial scale 0.02 (`audio/guns.rs:16-20, 74-110`) |
 | Rotors | `sync_rotor_sounds` (`audio/rotors.rs`): one looping spatial voice per `Helicopter` whose `rotor()` is above 0, moved onto it each frame; speed `0.35 + 0.65 r`, volume `r^0.7`; despawned when the rotor rests; paused with the game. The 2 s loop holds whole blade passes (11/s) and pre-warms its filters, so it repeats without a click |
 | Blasts | `play_blast_sounds` (`audio/blasts.rs`) on each `Blast`: a 2.6 s boom, full within 120 m, fading out by 900 m |
+| Wind | `audio/wind.rs`: `load_wind_sounds` builds the `PUFFS`, `FLAPS`, `WHISTLES`, `RUSTLES` and `CREAKS` banks once (an RBJ `Biquad`; whistles and creaks retune every 32 samples; rustles are random grains through a band, bunched at a rhythm; each variant normalized to peak 1 so its table gain is its peak). There is no steady bed: a looping band of noise sounded like water, so every sound is a one-shot. `spell(Wind::seconds)` gates which gusts are heard (30-60 s of a 90 s slot in 60% of slots, from `lattice_hash`, eased over 4 s); `heard` = `gust x spell`; the weather's `gust` is untouched so the plants keep bending. `play_wind_gusts` (gated Running) asks `GustScheduler::advance(heard, dt, on_foot)`: a new generator per heard gust (seed from the gust count), each family's countdown drained at `Family::rate(gust)`, a variant drawn by `Odds { gust, weight }` excluding the last. `hush_wind_when_paused` despawns every `WindCue` when not Running. **Why this headroom:** the ambience plus a full gust must not peak above the old ambience's 0.80 (the control recording's -0.3 dBFS swell was its loudest moan), so the one-shots sit at 0.6-0.75 of the prototype; `the_loudest_gust_leaves_the_mix_its_headroom` mixes it offline at four alignments |
 | Anomalies | `audio/anomalies.rs`: `load_anomaly_sounds` builds 9 seamless loops (`seamless` pre-runs each closure's filters over the loop, and every tone runs whole cycles) and 5 one-shots once. `sync_anomaly_voices` asks `zone::senses::Senses::around(ear, CULL 60)` and keeps one `AnomalyVoice { source, hum }` per audible pair (`loudness(hum, stir, across)`), moving, gaining and pitching it each frame and despawning it when silent or not Running. `play_discharges` (bolt crack once per index per frame; bald slam via `NutSounds.slam` unless a `NutLanded { on: Bald }` within 9 m the same frame, since `fly_nuts` writes both together), `play_whirls` (ghost `stir == Active && was != Active`: gust plus a sparrow `Wings` cue), `play_tells` (`Bubble::bursts(before, now)`, `Added<Torn>`, `DryGrass` stride on a heat patch). **Why voices despawn rather than pause:** it makes pause and cull the same path, testable without an audio device |
 
 **Why `Last`.** Bevy turns an `AudioPlayer` into a sink in `PostUpdate`.
@@ -2533,7 +2537,7 @@ flowchart LR
     CY --> DS["drift_shimmers"] --> TR["trigger_anomalies<br/>effect(kind, phase, victim)"]
     TR --> SH["stop_hearts<br/>(HeartFailure timer -> Died)"]
     SH --> TN["throw_nut (G)"] --> FN["fly_nuts<br/>(reactions insert Found)"]
-    FN --> RF["record_found<br/>(Describe, Discoveries)"] --> SF["stake_found"]
+    FN --> RF["record_found<br/>(Discoveries)"] --> PF["pencil_found<br/>(ui/map.rs: rough marks)"]
 ```
 
 Why it is built this way:
@@ -2545,13 +2549,22 @@ Why it is built this way:
   living; Arthur, a `Mortal` companion) and act on the result.
 - **Found is a component.** A nut's reaction, a death or an obvious kind
   (grinder, fluff, ghost, shadow, heat) inserts `Found`; `record_found` reacts
-  to `Added<Found>` once: tooltip (over the footprint's `extent`) and the
-  save's `Discoveries`. Click orders do not steer round found anomalies (the
-  user's ruling, 2026-12-01: the stalker steers by memory and his pencilled
-  map); `orders::Routing` plans round solids, deep water and grades only.
+  to `Added<Found>` once: the save's `Discoveries`. No stakes and no hover
+  text: the stalker's own nuts and the map's pencil marks (`ui/map.rs`) are
+  all he has. Click orders do not steer round found anomalies either (the
+  user's ruling, 2026-12-01: he steers by memory and his pencilled map);
+  `orders::Routing` plans round solids, deep water and grades only.
 - **Tells are code-built** (`tells.rs`): meshes and materials made once per
   anomaly, animated by small systems (flames at night, fluff on `Wind`,
-  cobweb threads near the stalker, the shadow from the `Sun` transform).
+  cobweb threads near the stalker, the shadow from the `Sun` transform, the
+  heat and grinder `Haze` in `waver_haze`). Nothing is drawn on the ground:
+  each tell is the phenomenon itself. The `Haze` is refracting air
+  (`specular_transmission` 1, roughness 0 so Bevy takes the single-fetch
+  path, reflectance 0 so it never glints); on a `GpuTier` Modest card it is a
+  faint alpha veil instead, so no screen copy is made for it.
+- **K highlights every anomaly** (`highlight.rs`), a testing aid like V:
+  gizmo outlines at the near plane through `footprint_outline` (the one
+  helper every footprint shape goes through) and projected UI names.
 - **Artifacts are a baked table** (`artifacts.rs`, design 9). Where each lies
   is chosen offline by the ignored `bake_artifacts` test (`artifact_bake.rs`:
   each anomaly's `brood` picked by tier, a spot in the nest band
@@ -2815,9 +2828,8 @@ The guns do the same through `companion_target`: Arthur is a `Target` with `who:
 Some(Who::Arthur)` anywhere in the Zone on foot (commit `532669f`).
 
 **Vehicle wreck deformation is pure math over cloned vertex data.**
-`zone/wreck.rs` (plan `2026-12-01-zone-vehicle-wrecks`, task 1; nothing calls
-it yet, so `mod wreck` carries an `allow(dead_code)` to drop when task 2 lands)
-holds the four primitives of design 4 (`squash`, `twist`, `sag`, `scorch`),
+`zone/wreck.rs` (plan `2026-12-01-zone-vehicle-wrecks`, task 1; run by
+`wreckage.rs` since task 3) holds the four primitives of design 4 (`squash`, `twist`, `sag`, `scorch`),
 `Deformation::choose(kind, &Encounter)` (an exhaustive match over
 `AnomalyKind`, so a new kind must decide) and `VertexData`. Every deformation
 is a function of one point and a `progress` from 0 to 1 (the gravity plane
@@ -2838,6 +2850,81 @@ transform under the vehicle root is passed as `to_hull`, because a child mesh's
 vertices are not in hull space (wheels sit at their axle centres). The same seed
 bends the same way, so a save keeps the encounter, never vertices. Cost, for
 the later tasks: about seven evaluations of the deformation per vertex.
+
+**A hull and its crew are judged apart; a wreck is a record, a placeholder and
+a bent copy.** `zone/hulls.rs` holds two pure rules: `hull_effect(kind, hull,
+phase, inside, (crewed, moving))` (what the anomaly does to the car, carrier
+or galosh: `None`, `Wreck` or `Flip`, never a damage the hull drives on
+with, so every taken hull is a saved wreck)
+and `occupant_effect(kind, radius, phase, victim, hull)` (what it does to a
+rider at the seat height, behind the hull's protection: a closed hull is a
+Faraday cage, the galosh's open deck is not). `anomalies::bodies` judges a
+stalker who rides any vehicle with the occupant rule (`Body::ride`), so a
+wrecked hull never kills by itself and the shimmer's kill on a moving galosh
+crew is the plain on-foot rule at deck height. The on-foot rule's `Maim`
+(the jelly's soft leg) and `Shove` (the ghost rolling someone lying flat)
+become `None` for a rider: a whirl meeting a crewed galosh is the hull's
+`Flip`, which sets its crew down with the wreck. `judge_hulls` runs before
+`trigger_anomalies` in the zone chain, remembers which anomalies act on which
+vehicle (a `Local` map, so one trigger is judged once), skips the frame of a
+load or respawn, and writes `HullStruck`; it discharges the anomaly itself
+only when no crewed occupant's death will (lightning keeps its own strike
+cycle).
+
+**A sunk or stuck crew gets out themselves.** `strands_crew` (the jelly,
+heat) marks a wreck that keeps its crew aboard: `wreck_hulls` inserts
+`Stranded(kind)` on the placeholder instead of setting the driver down, and
+the stalker stays `Driving` it. `bodies` reads `Has<Stranded>` from `Rides`
+and judges such a rider as someone standing where the hull stands
+(`ride: None`, at the hull's origin, not moving), so the on-foot rule's
+jelly immersion (`Immersed`, `Maimed`, death at 3 s) or heat scorch (2.5 s)
+applies unchanged, with the ordinary `Died { cause: Cause::Anomaly }`. The
+placeholder has no `Seat`, so `interact_vehicle` ignores E there;
+`escape_wrecks`, chained after `wreck_hulls`, takes the key
+(`clear_just_pressed`, so nothing seats them again), steps the stalker out at
+`clear_exit`'s door spot (measured from the stowed `Seat`) and removes
+`Stranded`. `Driven` and the carrier's steering query filter
+`Without<Wrecked>`, so a stranded crew's keys move nothing, and the HUD's
+vehicle prompt shows the kind's warning from `ui/text.rs` while
+`Stranded` is on what they drive. Tests:
+`a_driver_staying_in_a_sunk_car_dies_at_three_seconds`,
+`a_driver_getting_out_of_a_sunk_car_in_time_lives`.
+
+`zone/wreckage.rs` turns `Wreck`/`Flip` hits into wrecks. Order matters and is
+in one chain: `wreck_hulls` (log the `WreckRecord`, remember the vehicle's
+pose in `FreshWrecks`, set the driver down while the `Seat` is still there to
+measure doors from), then, in every in-game phase (a load lands paused or
+dead), `replace_wrecked_car` (a `Respawn` with no `SavedProgress` standing by
+is a hangar respawn: the placeholder is re-parked and the car's `Condition`
+cleared; a load's `Respawn` coincides with `SavedProgress`, inserted in
+`StateTransition`, so it never replaces), `sync_fleet` (stow or give back
+`Seat`, `Collider`, `Recoverable` and visibility by `Fleet`), `sync_wrecks`
+(one `Wreck` per record, compared whole, so a different save's wreck under
+the same id is swapped), `build_wrecks` and `crumple_wrecks`. The car is never
+despawned: re-parking the one placeholder keeps exactly one `Vehicle` (the
+saves' `cars.single()`), with its wheels, lamps and observers intact (test
+`one_car_and_one_wreck_through_saves_deaths_and_loads`).
+
+The wreck entity instantiates the vehicle's own scene (`HullModel::of`); its
+`WorldInstanceReady` observer (`bend_wreck`) lists the mesh entities with
+their placement in hull space (root scale times the local chain), takes the
+hull's bounds from their vertices and picks the `Deformation`.
+`build_wrecks` bends `BEND_BUDGET` = 20k vertices a frame (about 5 ms), slice by slice
+(`MeshBend`: pass 0 the final shape, then one pass per keyframe), so the
+carrier's 168k-vertex body spreads over frames instead of stalling one (a
+whole-mesh pass measured about 0.26 ms per 1000 vertices). Each mesh's final shape is
+keyed by (source mesh, the bend's `Debug` text) in `WreckShapes`, which holds
+only `AssetId`s and revives a live one with `get_strong_handle`, so identical
+wrecks share a mesh and a dropped one is rebuilt rather than leaked. A fresh
+wreck also gets a crumpling copy of each mesh with morph targets: one for the
+linear bends (squash, sag), 6 to 8 (`TWIST_KEYFRAMES`) for the twist, as many
+as keep vertices x targets x 9 within 2048² (`keyframes`); a mesh too big for
+the minimum (the carrier body, 168k vertices) gets none and its wreck lands
+already bent, as does a loaded one. Hat weights (`keyframe_weights`) blend
+two neighbouring keyframes. The GPU blends the
+targets every frame; the CPU computes nothing per frame but the weights. At
+the end `freeze` swaps in the shared final shape, drops the targets,
+`NoFrustumCulling` and the stale `Aabb`.
 
 **A death on the walk loads the newest save.** `die` stores `Fallen(who)` and
 stops the Zone; the splash names who and, with `Expedition::UnderWay`, says "The
@@ -3079,7 +3166,8 @@ While paused only the G and ungated systems run: streaming, the shroud mask,
 the curtain, the HUD's FPS and position, `draw_order_route`, the UI's
 PostUpdate prompts, scan admission, the frame trace and the save. Nothing simulates, nothing is
 despawned, and `Time<Virtual>` is not paused: the ambience and sounds already
-playing continue, the engine pauses and creature voices are dropped.
+playing continue, the engine pauses and creature voices are dropped, as are
+the wind's loop and one-shots (`Wind` stops with the game).
 
 ## 12. Invariants, observed inconsistencies and glossary
 

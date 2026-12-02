@@ -60,6 +60,10 @@ pub fn rescue_option(number: usize, title: &str) -> String {
     format!("{number}  {title}")
 }
 pub const HUD_EXIT_VEHICLE: &str = "Press E to exit vehicle";
+/// Aboard a hull the witches' jelly is sinking: out before it has them.
+pub const HUD_SUNK_IN_JELLY: &str = "The jelly has the wheels. Get out! (E)";
+/// Aboard a hull stopped on a heat patch, its tyres burst: out before it scalds them.
+pub const HUD_STUCK_ON_HEAT: &str = "The tyres have burst and the floor is scalding. Get out! (E)";
 
 /// A described thing: its name and a line or two about it.
 pub struct Entry {
@@ -145,7 +149,6 @@ pub const KIND_TOWNSFOLK: &str = "Townsperson";
 pub const KIND_PASSAGE: &str = "Hidden passage";
 pub const KIND_ARTIFACT: &str = "Recovered artifact";
 pub const KIND_ZONE_ARTIFACT: &str = "Artifact";
-pub const KIND_ANOMALY: &str = "Anomaly";
 pub const KIND_EXPEDITION: &str = "Institute expedition";
 
 pub const UNEXPLORED_DESCRIPTION: &str =
@@ -393,48 +396,19 @@ pub const MARKER: Entry = Entry {
     description: "An iron pole with a red disc: the Institute's marked road into the Zone. Between the markers the way has been tried; past the last one, nobody vouches for anything.",
 };
 
-/// Indexed like `zone::AnomalyKind`.
-pub const ANOMALY_COPY: [Entry; 10] = [
-    Entry {
-        title: "Mosquito bald",
-        description: "A patch of crushing gravity. The ground on it lies smooth and glossy, starfish-shaped; a nut thrown over it is yanked down and sticks. It reaches high: it once crushed a helicopter flat.",
-    },
-    Entry {
-        title: "Meat grinder",
-        description: "Black twisted candles and tar stains in the shade: what is left of those it took. It wrings whatever lives that walks in, then lies spent a while. A nut tells nothing; only the living set it off.",
-    },
-    Entry {
-        title: "Witch's jelly",
-        description: "A colloid that settles in pits and cellars. At night blue tongues of flame play over it and light nothing. What it touches goes soft, bone and all.",
-    },
-    Entry {
-        title: "Burning fluff",
-        description: "White tufts drifting on the wind, never over the Perimeter. A suit keeps it off.",
-    },
-    Entry {
-        title: "Silver cobweb",
-        description: "Fine silver threads strung in a dim corner. They tear with a dry crackle and nothing happens. Nothing at all.",
-    },
-    Entry {
-        title: "Merry ghost",
-        description: "A whirl of dust over a heap of boards: dangerous turbulence while it plays, calm and spent after.",
-    },
-    Entry {
-        title: "Shadow",
-        description: "A shadow that falls toward the sun. Harmless, as far as anyone knows.",
-    },
-    Entry {
-        title: "Green lightning",
-        description: "Pale lilac sparks and a buzz, then a bolt into the ground. Get down when the air starts to crackle.",
-    },
-    Entry {
-        title: "Heat patch",
-        description: "Ground that scalds: the grass on it has crumbled to ash. A few seconds on it are enough.",
-    },
-    Entry {
-        title: "Crawling shimmer",
-        description: "A trembling in the air that ticks like a clock and drifts where it pleases. It takes whatever moves; stand still and let it pass.",
-    },
+/// Each anomaly kind's short name, indexed like `zone::AnomalyKind`: what
+/// the stalker pencils on his map, and K's testing labels.
+pub const ANOMALY_NAMES: [&str; 10] = [
+    "Mosquito bald",
+    "Meat grinder",
+    "Witch's jelly",
+    "Burning fluff",
+    "Silver cobweb",
+    "Merry ghost",
+    "Shadow",
+    "Green lightning",
+    "Heat patch",
+    "Crawling shimmer",
 ];
 
 /// Indexed like the world's creature kinds.

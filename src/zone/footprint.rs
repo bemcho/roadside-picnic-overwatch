@@ -22,6 +22,7 @@ use super::anomalies::Placement;
 /// The harmonics an outline is made of: k = 2, 3, 4 and 5.
 pub(crate) const HARMONICS: usize = 4;
 const FIRST_HARMONIC: usize = 2;
+#[cfg(test)]
 /// Bearings `extent` samples the profile on.
 const EXTENT_SAMPLES: usize = 720;
 
@@ -92,6 +93,7 @@ impl Footprint {
         offset.length() - self.reach_toward(offset)
     }
 
+    #[cfg(test)]
     /// Its farthest reach on any bearing.
     pub(crate) fn extent(&self) -> f32 {
         if self.shape == Shape::ROUND {
@@ -107,13 +109,6 @@ impl Footprint {
 
     /// `count` points of the outline, from the centre, counterclockwise from
     /// +X (toward +Z): what a highlight, a map mark or a tell draws.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "for the natural-tells stream: highlights, map marks, skins"
-        )
-    )]
     pub(crate) fn outline(&self, count: usize) -> Vec<Vec2> {
         (0..count)
             .map(|i| {
