@@ -218,11 +218,12 @@ cargo test
 cargo test world::base::artifacts -- --nocapture
 cargo test world::base::artifacts::tests::idle_motion_bobs_and_turns_from_a_stable_rest_pose -- --exact --nocapture
 
-# World dumps for the Julia tools (TerrainLab, RouteLab, DressingLab), no window
-# needed: masks/ (TerrainLab's field.bin + meta.json, plus masks.bin and
+# World dumps for the Julia tools (TerrainLab, RouteLab, DressingLab, MazeLab), no
+# window needed: masks/ (TerrainLab's field.bin + meta.json, plus masks.bin and
 # wetlands.bin), turrets.csv, routes.json, alignments.json (railway, pylon line,
 # Perimeter and its ways in), anomalies.csv + zone.json, story_routes.json (both
-# chapters, complete), roads.json, sites.csv and zone_props.csv in
+# chapters, complete), roads.json, sites.csv, zone_props.csv and the posed
+# dressing (dressing.csv, dressing_pillars.csv) in
 # target/world-dump/ (or $WORLD_DUMP_DIR); see src/dump.rs
 cargo test --release dump_ -- --ignored --nocapture
 # The anomaly scatter (zone/bake.rs): its lattice and candidates into the same
