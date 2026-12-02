@@ -508,7 +508,12 @@ mod tests {
         );
         for (placement, row) in all[13..].iter().zip(ROWS.iter().chain(SEAL)) {
             assert_eq!(placement.at.xz(), row.at);
-            assert_eq!(placement.radius, row.reach());
+            // Irregular, but never past the authored reach.
+            let extent = placement.footprint().extent();
+            assert!(
+                extent <= row.reach() + 0.01 && extent > row.reach() - 0.1,
+                "{extent}"
+            );
         }
     }
 }

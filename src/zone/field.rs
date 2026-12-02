@@ -5,6 +5,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use super::anomalies::{Anomaly, AnomalyKind, Link, segment_offset};
+use super::footprint::Footprint;
 
 /// Where `point` stands relative to an anomaly centred on `center`: its
 /// offset on the ground plane (XZ) from the centre, or, for a bolt linked to
@@ -19,12 +20,18 @@ pub(crate) fn footprint_offset(center: Vec3, link: Option<Vec2>, point: Vec3) ->
 }
 
 /// Signed distance from a point at `offset`/`height` (`footprint_offset`) to
-/// the edge of a footprint `radius` across and `reach` high: negative inside,
-/// zero on the edge. Under the reach it is the ground distance alone; above
-/// it, never less than how far over the reach the point is. A point is inside
-/// (what `effect` judges) exactly when this is below zero.
-pub(crate) fn footprint_edge(radius: f32, reach: f32, offset: Vec2, height: f32) -> f32 {
-    let across = offset.length() - radius;
+/// the edge of `footprint` (a bare radius is a disc) `reach` high: negative
+/// inside, zero on the edge. Under the reach it is the ground distance
+/// alone (`Footprint::edge`); above it, never less than how far over the
+/// reach the point is. A point is inside (what `effect` judges) exactly when
+/// this is below zero.
+pub(crate) fn footprint_edge(
+    footprint: impl Into<Footprint>,
+    reach: f32,
+    offset: Vec2,
+    height: f32,
+) -> f32 {
+    let across = footprint.into().edge(offset);
     let over = height - reach;
     if over < 0.0 { across } else { across.max(over) }
 }
@@ -101,13 +108,14 @@ impl AnomalyField<'_, '_> {
             .map(move |(entity, anomaly, center, link)| {
                 let link = link.map(|link| link.0);
                 let (offset, height) = footprint_offset(center.translation(), link, point);
+                let footprint = anomaly.footprint();
                 FieldHit {
                     entity,
                     index: anomaly.index,
                     kind: anomaly.kind,
                     offset,
-                    edge: footprint_edge(anomaly.radius, anomaly.kind.reach(), offset, height),
-                    across: offset.length() - anomaly.radius,
+                    edge: footprint_edge(footprint, anomaly.kind.reach(), offset, height),
+                    across: footprint.edge(offset),
                 }
             })
     }
@@ -290,6 +298,36 @@ mod tests {
             None
         );
         assert!(!ask(&mut world, |field| field.within(Vec3::ZERO, 100.0)));
+    }
+
+    #[test]
+    // A bald grown five times its kind's radius, and a jelly whose outline
+    // reaches far along +X and short along +Z: the field asks each
+    // anomaly's own footprint, not its kind's.
+    fn the_field_reads_each_anomaly_s_own_footprint() {
+        use crate::zone::footprint::Shape;
+        let mut world = World::new();
+        let big = Anomaly {
+            radius: 22.5,
+            ..Anomaly::new(AnomalyKind::MosquitoBald, 0)
+        };
+        world.spawn((big, GlobalTransform::IDENTITY));
+        let twenty = Vec3::new(20.0, 0.0, 0.0);
+        let hit = ask(&mut world, move |field| field.edge_distance(twenty));
+        assert!((hit.expect("a hit").edge + 2.5).abs() < 1e-4);
+        let mut world = World::new();
+        let jelly = Anomaly {
+            radius: 2.0,
+            shape: Shape([0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+            ..Anomaly::new(AnomalyKind::WitchsJelly, 1)
+        };
+        world.spawn((jelly, GlobalTransform::IDENTITY));
+        let along = Vec3::new(2.4, 0.0, 0.0);
+        let across = Vec3::new(0.0, 0.0, 2.4);
+        assert!(ask(&mut world, move |field| field.within(along, 0.0)));
+        assert!(!ask(&mut world, move |field| field.within(across, 0.0)));
+        let ear = ask(&mut world, move |field| field.around(across, 1.5).next());
+        assert!((ear.expect("around").across - 1.0).abs() < 1e-4);
     }
 
     #[test]

@@ -18,6 +18,7 @@ use bevy::prelude::*;
 use super::anomalies::{
     Anomaly, AnomalyKind, Cycle, Link, STRIKE_FLASH, STRIKE_WARNING, Sends, phase,
 };
+use super::footprint::Footprint;
 use super::garage;
 use crate::assets::gpu_scans::{GpuTier, TierLevel};
 use crate::player::{Player, Respawn};
@@ -56,9 +57,10 @@ const BUBBLE_SECONDS: f32 = 3.7;
 /// The skin's rise over the pit's middle.
 const JELLY_DOME: f32 = 0.09;
 
-/// A tuft of burning fluff: its drift phase and height.
+/// A tuft of burning fluff: its drift phase and height, and its patch's
+/// radius.
 #[derive(Component)]
-pub(super) struct Tuft(Vec3);
+pub(super) struct Tuft(Vec3, f32);
 
 #[derive(Component)]
 pub(super) struct Thread;
@@ -180,9 +182,10 @@ fn glow(color: Color, emissive: LinearRgba) -> StandardMaterial {
     }
 }
 
-/// The jelly's skin, `radius` across: a low dome, lumpy so that it does not
-/// mirror the sky, meeting the ground at its edge. `seed` varies the lumps.
-fn jelly_skin(radius: f32, seed: f32) -> Mesh {
+/// The jelly's skin over its `footprint`: a low dome, lumpy so that it does
+/// not mirror the sky, meeting the ground at its outline. `seed` varies the
+/// lumps.
+fn jelly_skin(footprint: Footprint, seed: f32) -> Mesh {
     const RINGS: u32 = 10;
     const SEGMENTS: u32 = 36;
     let height = |r: f32, angle: f32| {
@@ -196,7 +199,8 @@ fn jelly_skin(radius: f32, seed: f32) -> Mesh {
         for segment in 0..SEGMENTS {
             let angle = segment as f32 * TAU / SEGMENTS as f32;
             let (sin, cos) = angle.sin_cos();
-            positions.push([cos * r * radius, height(r, angle), sin * r * radius]);
+            let reach = r * footprint.reach_toward(Vec2::new(cos, sin));
+            positions.push([cos * reach, height(r, angle), sin * reach]);
         }
     }
     smooth_mesh(positions, dome_indices(RINGS, SEGMENTS))
@@ -242,8 +246,8 @@ pub(super) fn dress_anomalies(
             // thrum and a nut slammed flat tell it.
             AnomalyKind::MosquitoBald => {}
             AnomalyKind::MeatGrinder => grinder(&mut parent, looks.0, &air, anomaly),
-            AnomalyKind::WitchsJelly => jelly(&mut parent, looks, seed),
-            AnomalyKind::BurningFluff => fluff(&mut parent, looks, seed),
+            AnomalyKind::WitchsJelly => jelly(&mut parent, looks, seed, anomaly.footprint()),
+            AnomalyKind::BurningFluff => fluff(&mut parent, looks, seed, anomaly.radius),
             AnomalyKind::SilverCobweb => cobweb(&mut parent, looks, pose.translation),
             AnomalyKind::MerryGhost => ghost(&mut parent, looks),
             AnomalyKind::Shadow => shadow(&mut parent, looks),
@@ -270,8 +274,7 @@ pub(super) fn dress_anomalies(
 
 /// By day a dark, lumpy colloid that heaves and bubbles; by night, cold blue
 /// tongues over it.
-fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
-    let radius = AnomalyKind::WitchsJelly.radius();
+fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32, footprint: Footprint) {
     let seed = seed as f32 * 1.3;
     // Oily, blue-green-black and wet: the lumps break up the sky in it, so
     // it shows as a heaving skin rather than a mirror.
@@ -285,7 +288,7 @@ fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
     });
     parent.with_child((
         JellySkin(seed),
-        Mesh3d(meshes.add(jelly_skin(radius, seed))),
+        Mesh3d(meshes.add(jelly_skin(footprint, seed))),
         MeshMaterial3d(colloid.clone()),
         Transform::from_xyz(0.0, 0.03, 0.0),
         NotShadowCaster,
@@ -293,7 +296,7 @@ fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
     let bubble = meshes.add(Sphere::new(0.12).mesh().uv(12, 8));
     for i in 0..3 {
         let angle = seed + i as f32 * 2.3;
-        let reach = radius * (0.3 + 0.2 * i as f32);
+        let reach = footprint.reach_toward(Vec2::from_angle(angle)) * (0.3 + 0.2 * i as f32);
         parent.with_child((
             Bubble(i as f32 * 0.37 + seed * 0.1),
             Mesh3d(bubble.clone()),
@@ -321,7 +324,7 @@ fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
     }
 }
 
-fn fluff(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
+fn fluff(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32, radius: f32) {
     let white = materials.add(StandardMaterial {
         base_color: Color::srgb(0.95, 0.95, 0.92),
         emissive: LinearRgba::rgb(0.3, 0.3, 0.3),
@@ -336,7 +339,7 @@ fn fluff(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
             lattice_hash(i, seed, 53),
         );
         parent.with_child((
-            Tuft(start),
+            Tuft(start, radius),
             Mesh3d(tuft.clone()),
             MeshMaterial3d(white.clone()),
             Transform::default(),
@@ -652,7 +655,7 @@ fn twisted_column(radius: f32, height: f32, seed: f32) -> Mesh {
 }
 
 /// Pockets of hot air over the patch, rising, wavering and thinning, kept
-/// inside its own radius.
+/// inside its own outline.
 fn heat(
     parent: &mut EntityCommands,
     meshes: &mut Assets<Mesh>,
@@ -660,13 +663,14 @@ fn heat(
     anomaly: &Anomaly,
 ) {
     let (across, high) = HAZE_PUFF;
-    // A pocket's rim wanders out to 1.34 of its reach.
-    let room = (anomaly.radius - across * 1.4).max(0.0);
+    let footprint = anomaly.footprint();
     let pockets = ((anomaly.radius / 2.5) as i32).clamp(2, 6);
     let seed = i32::from(anomaly.index);
     for i in 0..pockets {
         let angle = TAU * (i as f32 + lattice_hash(i, seed, 71)) / pockets as f32;
-        let reach = room * lattice_hash(i, seed, 72).sqrt();
+        // A pocket's rim wanders out to 1.34 of its reach.
+        let room = footprint.reach_toward(Vec2::from_angle(angle)) - across * 1.4;
+        let reach = room.max(0.0) * lattice_hash(i, seed, 72).sqrt();
         let haze = Haze {
             home: Vec3::new(angle.cos() * reach, 0.0, angle.sin() * reach),
             phase: lattice_hash(i, seed, 73),
@@ -776,10 +780,10 @@ pub(super) fn drift_fluff(
     wind: Res<Wind>,
     mut tufts: Query<(&Tuft, &mut Transform)>,
 ) {
-    let radius = AnomalyKind::BurningFluff.radius();
     let t = time.elapsed_secs();
     let blown = wind.velocity * t;
     for (tuft, mut pose) in &mut tufts {
+        let radius = tuft.1;
         // Each tuft crosses the patch downwind and comes round again.
         let start = (tuft.0.xz() - 0.5) * 2.0 * radius;
         let across =

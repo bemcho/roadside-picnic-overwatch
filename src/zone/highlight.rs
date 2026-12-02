@@ -3,7 +3,7 @@
 //! ground and its kind's name above it. It changes nothing else: nothing is
 //! found by it and nothing of it is saved.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
 
 use bevy::gizmos::config::{GizmoConfig, GizmoConfigGroup, GizmoLineConfig};
 use bevy::prelude::*;
@@ -74,26 +74,25 @@ impl Plugin for HighlightPlugin {
 }
 
 /// The outline of an anomaly's footprint, as offsets on the ground from its
-/// centre: a circle as far as it reaches, or, for a bolt linked to a partner
-/// `across` away, round the whole gap between the poles. Every shape drawn
+/// centre: its own outline (`Footprint::outline`), or, for a bolt linked to
+/// a partner `across` away, round the whole gap between the poles. Every shape drawn
 /// from a footprint (this highlight, the map's pencil) goes through here.
 pub(crate) fn footprint_outline(
     anomaly: &Anomaly,
     across: Option<Vec2>,
     points: usize,
 ) -> Vec<Vec2> {
-    let radius = anomaly.radius;
+    let footprint = anomaly.footprint();
     let Some(across) = across else {
-        return (0..points)
-            .map(|i| Vec2::from_angle(i as f32 / points as f32 * TAU) * radius)
-            .collect();
+        return footprint.outline(points);
     };
-    // Half a circle round each pole, the far sides joined along the gap.
+    // Half its outline round each pole, the far sides joined along the gap.
     let side = across.normalize_or(Vec2::X).perp();
     let half = (points / 2).max(1);
     let arc = move |centre: Vec2, from: Vec2| {
         (0..=half).map(move |i| {
-            centre + from.rotate(Vec2::from_angle(i as f32 / half as f32 * PI)) * radius
+            let bearing = from.rotate(Vec2::from_angle(i as f32 / half as f32 * PI));
+            centre + bearing * footprint.reach_toward(bearing)
         })
     };
     arc(Vec2::ZERO, side).chain(arc(across, -side)).collect()

@@ -12,20 +12,24 @@ use crate::world::Terrain;
 use super::anomalies::{Placement, placements};
 use super::bake::zone_window;
 
-const ANOMALY_HEADER: &str = "index,kind,x,y,z,radius_m,reach_m,obvious,kept_out,link";
+const ANOMALY_HEADER: &str =
+    "index,kind,x,y,z,radius_m,reach_m,obvious,kept_out,link,extent_m,a2,p2,a3,p3,a4,p4,a5,p5";
 const PROP_HEADER: &str = "prop,near,far,scale,origin,near_bytes,far_bytes";
 
 /// One row per anomaly, in save order (`placements`): its kind, centre (`y`
 /// the ground under it), footprint radius and reach, whether its tell shows
-/// from afar (`obvious`), whether a stalker who knows of it keeps clear, and
-/// a linked bolt's partner row (empty when alone).
+/// from afar (`obvious`), whether a stalker who knows of it keeps clear, a
+/// linked bolt's partner row (empty when alone), then its outline: the
+/// farthest it reaches and the harmonics (`Footprint`: the reach toward
+/// bearing θ, from +X toward +Z, is radius·(1 + Σ a_k·cos(kθ + p_k)).
 fn anomaly_rows(all: &[Placement]) -> Vec<String> {
     all.iter()
         .enumerate()
         .map(|(index, placement)| {
             let kind = placement.kind;
+            let terms = placement.shape.0.map(|term| format!("{term:.4}")).join(",");
             format!(
-                "{index},{},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{}",
+                "{index},{},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{},{:.3},{terms}",
                 snake_case(&format!("{kind:?}")),
                 placement.at.x,
                 placement.at.y,
@@ -37,6 +41,7 @@ fn anomaly_rows(all: &[Placement]) -> Vec<String> {
                 placement
                     .link
                     .map_or_else(String::new, |link| link.to_string()),
+                placement.footprint().extent(),
             )
         })
         .collect()
@@ -106,10 +111,10 @@ fn the_anomaly_dump_has_a_row_per_placement() {
     let all = super::anomalies::placements(&terrain);
     let rows = anomaly_rows(&all);
     assert_eq!(rows.len(), all.len());
-    assert_eq!(ANOMALY_HEADER.split(',').count(), 10);
+    assert_eq!(ANOMALY_HEADER.split(',').count(), 19);
     for (index, row) in rows.iter().enumerate() {
         let fields: Vec<_> = row.split(',').collect();
-        assert_eq!(fields.len(), 10, "{row}");
+        assert_eq!(fields.len(), 19, "{row}");
         assert_eq!(fields[0], index.to_string());
     }
     assert!(rows[0].starts_with("0,mosquito_bald,"), "{}", rows[0]);
@@ -117,7 +122,7 @@ fn the_anomaly_dump_has_a_row_per_placement() {
     let linked = all.iter().position(|placement| placement.link.is_some());
     if let Some(index) = linked {
         let link = all[index].link.map(|link| link.to_string());
-        assert_eq!(rows[index].rsplit(',').next(), link.as_deref());
+        assert_eq!(rows[index].split(',').nth(9), link.as_deref());
     }
 }
 

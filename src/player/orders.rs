@@ -10,9 +10,8 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::states::{AppState, Expedition};
+use crate::states::AppState;
 use crate::world::{Body, Boom, Collider, InstitutePass, Slung, Terrain, Weight, in_zone};
-use crate::zone::KeepOut;
 
 use super::path::{Mobility, Reach, find_path};
 use super::vehicle::{
@@ -325,18 +324,14 @@ type Solids<'w, 's> = Query<
     ),
 >;
 
-/// Everything a route is planned around: the solids, which driven vehicle is
-/// the carrier or the galosh, and the anomalies the stalker has found (on
-/// foot or in the galosh).
+/// Everything a route is planned around: the solids, and which driven
+/// vehicle is the carrier or the galosh. Found anomalies are not: the
+/// stalker steers round them by memory and his pencilled map.
 #[derive(SystemParam)]
 pub(super) struct Routing<'w, 's> {
     solids: Solids<'w, 's>,
     carriers: Query<'w, 's, (), With<Carrier>>,
     galoshes: Query<'w, 's, (), With<Galosh>>,
-    keep_out: Query<'w, 's, (&'static KeepOut, &'static GlobalTransform)>,
-    /// Chapter 4's walk: orders then go where they are told, found
-    /// anomalies or not (the player picks every step).
-    expedition: Option<Res<'w, State<Expedition>>>,
 }
 
 /// Turns a left click on the ground into a pathfound move order for the stalker,
@@ -456,18 +451,6 @@ fn route(
         Some(car) => colliders.get(car).is_ok_and(|(.., pass)| pass),
         None => in_zone(from),
     };
-    let walking = routing
-        .expedition
-        .as_ref()
-        .is_some_and(|state| *state.get() == Expedition::UnderWay);
-    // Found anomalies steer only those they can hurt: the car and the
-    // carrier keep their crews safe (`zone::anomalies`).
-    let exposed = vehicle.is_none() || hover;
-    let found = routing
-        .keep_out
-        .iter()
-        .filter(|_| exposed && !walking)
-        .map(|(keep, pose)| (&keep.0, pose));
     let obstacles: Vec<_> = colliders
         .iter()
         .filter(|&(entity, _, _, weight, boom, _)| {
@@ -477,7 +460,6 @@ fn route(
                 && !boom.is_some_and(|boom| boom.opens_for(pass))
         })
         .map(|(_, collider, pose, ..)| (collider, pose))
-        .chain(found)
         .collect();
     let find = |mobility, reach| {
         find_path(
@@ -619,43 +601,43 @@ mod tests {
     }
 
     #[test]
-    fn a_foot_order_walks_through_a_found_bald_during_the_walk() {
-        use crate::world::{Pillar, chapter_four_track};
+    // Orders no longer steer round found anomalies: the stalker steers by
+    // memory and his pencilled map. A click across a found bald walks
+    // straight through it, on Chapter 4's walk or off it.
+    fn a_foot_order_walks_straight_through_a_found_bald() {
+        use crate::states::Expedition;
+        use crate::world::chapter_four_track;
+        use crate::zone::{Anomaly, AnomalyKind, Discoveries, Found, record_found};
         use bevy::ecs::system::SystemState;
-        // A found bald's keep-out ring, 7 m across.
-        const RING: [Pillar; 1] = [Pillar {
-            x: 0.0,
-            z: 0.0,
-            radius: 3.5,
-            bottom: -2.0,
-            top: 4.0,
-        }];
         let terrain = Terrain::new();
         let track = chapter_four_track();
         let (a, b) = (track[7], track[8]);
         let across = (b - a).normalize();
         let bald = a.lerp(b, 0.5);
         let (from, to) = (bald - across * 20.0, bald + across * 20.0);
-        let widest = |state: Expedition| {
+        for state in [Expedition::Off, Expedition::UnderWay] {
             let mut world = World::new();
             world.insert_resource(State::new(state));
+            world.init_resource::<Discoveries>();
             let y = terrain.height_at(bald.x, bald.y);
-            world.spawn((
-                KeepOut(Collider(&RING)),
-                GlobalTransform::from_xyz(bald.x, y, bald.y),
-            ));
+            let big = Anomaly {
+                radius: 15.0,
+                ..Anomaly::new(AnomalyKind::MosquitoBald, 41)
+            };
+            world.spawn((big, Found, GlobalTransform::from_xyz(bald.x, y, bald.y)));
+            world
+                .run_system_cached(record_found)
+                .expect("the system runs");
+            world.flush();
             let mut routing = SystemState::<Routing>::new(&mut world);
             let routing = routing.get(&world).expect("valid queries");
             let path = route(&terrain, &routing, None, from, to).expect("a way");
-            path.iter()
+            let widest = path
+                .iter()
                 .map(|p| (*p - from).perp_dot(across).abs())
-                .fold(0.0, f32::max)
-        };
-        assert!(widest(Expedition::Off) > 3.5, "round the found bald");
-        assert!(
-            widest(Expedition::UnderWay) < 1.0,
-            "straight through on the walk"
-        );
+                .fold(0.0, f32::max);
+            assert!(widest < 1.0, "{state:?}: {widest} m off the straight line");
+        }
     }
 
     /// Every anomaly but the ramp grinder as a solid ring 0.5 m past its
@@ -668,7 +650,7 @@ mod tests {
         world.spawn_batch(crater_solids(terrain, &CutScan::ALL));
         let hazards: Vec<_> = crate::zone::placements(terrain)
             .iter()
-            .map(|row| (row.at.xz(), row.radius))
+            .map(|row| (row.at.xz(), row.footprint().extent()))
             .filter(|&(at, _)| at != ramp_grinder())
             .collect();
         for &(at, reach) in &hazards {
@@ -905,11 +887,7 @@ mod tests {
     // planned again from there, as `replan_order` does). Each route keeps
     // clear of the scans' stone at the height each leg is walked on, and to
     // ground no steeper than its mover climbs: down the crater's spiral road,
-    // not its walls (up to a 1.64 grade). Once the ramp grinder and the
-    // seal's bald are known, a foot order no longer walks down (the grinder's
-    // keep-out spans the only way; what is left is a scramble down the
-    // walls), while the car and the carrier, whose crews they spare, still
-    // drive through.
+    // not its walls (up to a 1.64 grade).
     fn click_orders_reach_the_crater_floor() {
         use bevy::ecs::system::SystemState;
         let terrain = Terrain::new();
@@ -994,44 +972,6 @@ mod tests {
             None
         );
         keeps_to_its_grade("stalker", path[0], &path[1..], ON_FOOT);
-        // Until the bald is known, the easy way off the road crosses it.
-        let (mut known, car, carrier) = world_of(&CutScan::ALL);
-        let grinder = crate::zone::chapter_four::ramp_grinder();
-        let seal = crate::zone::crater_seal::SEAL.iter();
-        for (at, radius) in seal
-            .map(|row| (row.at, row.reach()))
-            .chain([(grinder, RAMP_GRINDER_RADIUS)])
-        {
-            let span: &'static [crate::world::Pillar] =
-                Box::leak(Box::new([crate::world::Pillar {
-                    x: 0.0,
-                    z: 0.0,
-                    radius,
-                    bottom: -2.0,
-                    top: 30.0,
-                }]));
-            let y = terrain.mesh_height_at(at);
-            known.spawn((
-                KeepOut(Collider(span)),
-                GlobalTransform::from_xyz(at.x, y, at.y),
-            ));
-        }
-        let mut state = SystemState::<Routing>::new(&mut known);
-        let routing = state.get(&known).expect("valid queries");
-        for from in [crater[1], junction] {
-            if let Some(path) = route(&terrain, &routing, None, from, floor) {
-                let (grade, at) = steepest_grade(&terrain, STANDING, from, &path);
-                assert!(
-                    grade > ON_FOOT.max_grade,
-                    "a foot order from {from} walks past the known grinder (a {grade} grade at {at})"
-                );
-            }
-            for vehicle in [car, carrier] {
-                let driven = route(&terrain, &routing, Some(vehicle), from, floor);
-                let end = driven.as_ref().and_then(|path| path.last());
-                assert_eq!(end, Some(&floor), "a vehicle from {from} stops short");
-            }
-        }
     }
 
     #[test]
@@ -1428,24 +1368,6 @@ mod tests {
         world.spawn_batch(crater_solids(&terrain, &CutScan::ALL));
         let mut state = SystemState::<Routing>::new(&mut world);
         let routing = state.get(&world).expect("valid queries");
-        // The same crater, once the ramp grinder is known: a foot click down
-        // the road finds no graded way and falls back to any slope.
-        let mut known = World::new();
-        known.spawn_batch(crater_solids(&terrain, &CutScan::ALL));
-        let grinder = crate::zone::chapter_four::ramp_grinder();
-        let span: &'static [crate::world::Pillar] = Box::leak(Box::new([crate::world::Pillar {
-            x: 0.0,
-            z: 0.0,
-            radius: RAMP_GRINDER_RADIUS,
-            bottom: -2.0,
-            top: 30.0,
-        }]));
-        known.spawn((
-            KeepOut(Collider(span)),
-            GlobalTransform::from_xyz(grinder.x, terrain.mesh_height_at(grinder), grinder.y),
-        ));
-        let mut known_state = SystemState::<Routing>::new(&mut known);
-        let known_routing = known_state.get(&known).expect("valid queries");
 
         let floor = crater_ramp().last().copied().expect("a road");
         let golden = crater_ramp()[1];
@@ -1475,13 +1397,6 @@ mod tests {
                 floor,
             ),
             ("stalker rim -> floor", &routing, None, rim, floor),
-            (
-                "stalker golden -> floor, grinder known",
-                &known_routing,
-                None,
-                golden,
-                floor,
-            ),
             (
                 "car golden junction -> floor",
                 &routing,

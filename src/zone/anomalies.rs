@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use bevy::prelude::*;
 
 use super::field::{footprint_edge, footprint_offset};
+use super::footprint::{self, Footprint, Shape};
 use super::hulls::{HullKind, hull_of, occupant_effect};
 use super::tells::Drift;
 use super::wreckage::Stranded;
@@ -18,7 +19,7 @@ use crate::player::{
     Cause, Died, Driving, Galosh, Locomotion, Maimed, Mortal, Player, Respawn, Stride, Who,
 };
 use crate::save::LoadSave;
-use crate::world::{Collider, Pillar, Terrain, map};
+use crate::world::{Terrain, map};
 
 /// The kinds of anomaly the Zone holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -140,6 +141,7 @@ impl AnomalyKind {
         )
     }
 
+    #[cfg(test)]
     /// Whether a stalker who knows of it keeps clear: everything that kills
     /// where it stands. The shimmer drifts, so no route can keep out of it.
     pub(crate) fn kept_out(self) -> bool {
@@ -148,39 +150,17 @@ impl AnomalyKind {
             Self::BurningFluff | Self::Shadow | Self::SilverCobweb | Self::CrawlingShimmer
         )
     }
-
-    /// The ground routes keep off once it is found.
-    fn keep_out(self) -> &'static [Pillar] {
-        const fn ring(radius: f32) -> Pillar {
-            Pillar {
-                x: 0.0,
-                z: 0.0,
-                radius,
-                bottom: -2.0,
-                top: 30.0,
-            }
-        }
-        const BALD: &[Pillar] = &[ring(4.5)];
-        const GRINDER: &[Pillar] = &[ring(3.0)];
-        const JELLY: &[Pillar] = &[ring(1.6)];
-        const GHOST: &[Pillar] = &[ring(3.5)];
-        const LIGHTNING: &[Pillar] = &[ring(4.0)];
-        const HEAT: &[Pillar] = &[ring(12.0)];
-        match self {
-            Self::MosquitoBald => BALD,
-            Self::MeatGrinder => GRINDER,
-            Self::WitchsJelly => JELLY,
-            Self::MerryGhost => GHOST,
-            Self::Lightning => LIGHTNING,
-            Self::HeatPatch => HEAT,
-            _ => &[],
-        }
-    }
 }
 
-/// What `kind`, reaching `radius` across the ground, in `phase`, does to `victim`.
-pub(crate) fn effect(kind: AnomalyKind, radius: f32, phase: Phase, victim: Victim) -> Effect {
-    let inside = footprint_edge(radius, kind.reach(), victim.offset, victim.height) < 0.0;
+/// What `kind`, covering `footprint` (a bare radius is a disc), in `phase`,
+/// does to `victim`.
+pub(crate) fn effect(
+    kind: AnomalyKind,
+    footprint: impl Into<Footprint>,
+    phase: Phase,
+    victim: Victim,
+) -> Effect {
+    let inside = footprint_edge(footprint, kind.reach(), victim.offset, victim.height) < 0.0;
     if !inside || phase.dormant {
         return Effect::None;
     }
@@ -203,12 +183,14 @@ pub(crate) fn effect(kind: AnomalyKind, radius: f32, phase: Phase, victim: Victi
 
 /// One anomaly in the Zone; `index` is its row in `placements`, which the
 /// save keeps for the found ones; `radius` how far it reaches across the
-/// ground (its kind's, but for the grinder spanning the crater's ramp).
+/// ground on average, its own (baked, `footprint.rs`), and `shape` its
+/// outline round that: `footprint()` is what it covers.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Anomaly {
     pub kind: AnomalyKind,
     pub index: u16,
     pub radius: f32,
+    pub(crate) shape: Shape,
 }
 
 impl Anomaly {
@@ -219,6 +201,15 @@ impl Anomaly {
             kind,
             index,
             radius: kind.radius(),
+            shape: Shape::ROUND,
+        }
+    }
+
+    /// The ground it covers, on every bearing.
+    pub(crate) fn footprint(&self) -> Footprint {
+        Footprint {
+            radius: self.radius,
+            shape: self.shape,
         }
     }
 }
@@ -226,14 +217,6 @@ impl Anomaly {
 /// The grinder at the head of the Golden Sphere's crater ramp spans the 9 m
 /// bed, so no walker slips past it; vehicles it ignores.
 pub(crate) const RAMP_GRINDER_RADIUS: f32 = 4.8;
-/// Routes keep off the ramp grinder's whole span once it is known.
-const RAMP_GRINDER_KEEP_OUT: &[Pillar] = &[Pillar {
-    x: 0.0,
-    z: 0.0,
-    radius: RAMP_GRINDER_RADIUS,
-    bottom: -2.0,
-    top: 30.0,
-}];
 
 /// How an anomaly keeps watch: always, or (a sleeper) only once a living
 /// body has crossed it, so the first through walks on and the next dies.
@@ -308,11 +291,6 @@ pub(crate) struct Sent(Drift);
 /// The stalker knows of it: by a nut, by its tell, or the hard way.
 #[derive(Component)]
 pub(crate) struct Found;
-
-/// Keeps routes off a found anomaly's ground. Not a `Collider`, so bodies
-/// are not pushed out of it: walking in stays possible, and deadly.
-#[derive(Component, Clone, Copy)]
-pub(crate) struct KeepOut(pub Collider);
 
 /// Its clock: when a grinder or ghost is spent until, and the next bolt.
 #[derive(Component, Default)]
@@ -396,8 +374,9 @@ const SHOVE_MIN: f32 = 2.0;
 const SHOVE_MAX: f32 = 4.0;
 const SHOVE_CLEAR: f32 = 0.5;
 
-/// Where a merry ghost of `radius` throws a body lying `offset` from its
-/// centre: straight out, 2-4 m, clear of the whirl when that is in reach.
+/// Where a merry ghost reaching `radius` on the body's bearing throws a
+/// body lying `offset` from its centre: straight out, 2-4 m, clear of the
+/// whirl when that is in reach.
 pub(crate) fn shove(offset: Vec2, radius: f32) -> Vec2 {
     let out = offset.normalize_or(Vec2::X);
     let reach = (radius - offset.length() + SHOVE_CLEAR).clamp(SHOVE_MIN, SHOVE_MAX);
@@ -422,7 +401,10 @@ pub(super) fn throw_shoved(
 pub(crate) struct Placement {
     pub kind: AnomalyKind,
     pub at: Vec3,
+    /// Its mean reach and outline (`Footprint`): the authored ones until
+    /// `placements` lays the baked table over them.
     pub radius: f32,
+    pub shape: Shape,
     pub temper: Temper,
     /// The placement index of a lightning's partner.
     pub link: Option<u16>,
@@ -431,12 +413,22 @@ pub(crate) struct Placement {
 }
 
 impl Placement {
+    /// The ground it covers, on every bearing.
+    #[cfg(test)]
+    pub(crate) fn footprint(&self) -> Footprint {
+        Footprint {
+            radius: self.radius,
+            shape: self.shape,
+        }
+    }
+
     /// The usual one: its kind's radius, always on watch, alone.
     pub(crate) fn new(kind: AnomalyKind, at: Vec3) -> Self {
         Self {
             kind,
             at,
             radius: kind.radius(),
+            shape: Shape::ROUND,
             temper: Temper::Always,
             link: None,
             sends: None,
@@ -470,8 +462,17 @@ const OPEN_GROUND: [(AnomalyKind, Vec2); 9] = [
 
 /// Every anomaly, in save order: the open ground's, then the Garage's, then
 /// the bald barring the straight way from the last marker to the Garage,
-/// Chapter 4's and the crater seal's, then the scatter's (41 on).
+/// Chapter 4's and the crater seal's, then the scatter's (41 on); each with
+/// its own baked footprint (`footprint.rs`).
 pub(crate) fn placements(terrain: &Terrain) -> Vec<Placement> {
+    let mut all = authored_placements(terrain);
+    footprint::lay(&mut all);
+    all
+}
+
+/// The same rows at their authored reach: a kind's base radius, or the one
+/// a story row was given. What the footprints are baked from.
+pub(crate) fn authored_placements(terrain: &Terrain) -> Vec<Placement> {
     let on_ground = |at: Vec2| at.extend(terrain.mesh_height_at(at)).xzy();
     // Chapter 4's rows come last: the indices are the save's keys.
     let mut old = OPEN_GROUND
@@ -523,6 +524,7 @@ pub(super) fn spawn_anomalies(
                 kind,
                 index: index as u16,
                 radius: placement.radius,
+                shape: placement.shape,
             },
             Cycle {
                 next_strike: STRIKE_PERIOD * (1.0 + clock as f32 * 0.37),
@@ -565,31 +567,20 @@ pub(super) fn restore_discoveries(
         if saved && found.is_none() {
             commands.entity(entity).insert(Found);
         } else if settled && !saved && !anomaly.kind.obvious() {
-            commands.entity(entity).remove::<(Found, KeepOut)>();
+            commands.entity(entity).remove::<Found>();
         }
     }
 }
 
-/// A newly found anomaly gets, if it kills where it stands, a keep-out for
-/// routes; the save learns of it. No hover text: what the stalker knows is
-/// on his map.
-pub(super) fn record_found(
-    mut commands: Commands,
+/// A newly found anomaly: the save learns of it. No hover text (what the
+/// stalker knows is on his map), and click orders do not steer round it:
+/// he keeps clear by memory and his pencilled map.
+pub(crate) fn record_found(
     mut discoveries: ResMut<Discoveries>,
-    found: Query<(Entity, &Anomaly), Added<Found>>,
+    found: Query<&Anomaly, Added<Found>>,
 ) {
-    for (entity, anomaly) in &found {
-        let kind = anomaly.kind;
-        let mut marked = commands.entity(entity);
-        if kind.kept_out() {
-            let ring = if anomaly.radius == RAMP_GRINDER_RADIUS {
-                RAMP_GRINDER_KEEP_OUT
-            } else {
-                kind.keep_out()
-            };
-            marked.insert(KeepOut(Collider(ring)));
-        }
-        if !kind.obvious() {
+    for anomaly in &found {
+        if !anomaly.kind.obvious() {
             discoveries.0.insert(anomaly.index);
         }
     }
@@ -683,10 +674,16 @@ struct Body {
 impl Body {
     /// What `kind` does to this body: on foot by `effect`, aboard behind
     /// the protection its hull gives (`occupant_effect`).
-    fn judge(&self, kind: AnomalyKind, radius: f32, phase: Phase, victim: Victim) -> Effect {
+    fn judge(
+        &self,
+        kind: AnomalyKind,
+        footprint: Footprint,
+        phase: Phase,
+        victim: Victim,
+    ) -> Effect {
         match self.ride {
-            Some(hull) => occupant_effect(kind, radius, phase, victim, hull),
-            None => effect(kind, radius, phase, victim),
+            Some(hull) => occupant_effect(kind, footprint, phase, victim, hull),
+            None => effect(kind, footprint, phase, victim),
         }
     }
 }
@@ -785,7 +782,7 @@ pub(super) fn trigger_anomalies(
                 dormant: sleep.as_deref().is_some_and(|sleep| *sleep != Sleep::Awake),
                 ..phase(&cycle, now)
             };
-            match body.judge(anomaly.kind, anomaly.radius, phase, victim) {
+            match body.judge(anomaly.kind, anomaly.footprint(), phase, victim) {
                 Effect::None => continue,
                 // A heart already failing fails no faster.
                 Effect::Touch if body.touched || authored_touch(body.who, anomaly.index) => {
@@ -818,9 +815,10 @@ pub(super) fn trigger_anomalies(
                     commands.entity(body.entity).insert(Immersed(0.0));
                 }
                 Effect::Shove => {
-                    commands
-                        .entity(body.entity)
-                        .insert(Shoved(shove(offset, anomaly.radius)));
+                    commands.entity(body.entity).insert(Shoved(shove(
+                        offset,
+                        anomaly.footprint().reach_toward(offset),
+                    )));
                     commands.entity(entity).insert(Found);
                     continue;
                 }
@@ -902,7 +900,7 @@ pub(super) fn wake_sleepers(
         let inside = bodies.iter().any(|body| {
             let (offset, height) = footprint_offset(center, link.map(|link| link.0), body.at);
             body.living
-                && footprint_edge(anomaly.radius, anomaly.kind.reach(), offset, height) < 0.0
+                && footprint_edge(anomaly.footprint(), anomaly.kind.reach(), offset, height) < 0.0
         });
         let next = wake(*sleep, inside, false, now);
         if next != *sleep {
@@ -1596,11 +1594,7 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(Discoveries::default());
         let hidden = world
-            .spawn((
-                Anomaly::new(AnomalyKind::MosquitoBald, 7),
-                Found,
-                KeepOut(Collider(AnomalyKind::MosquitoBald.keep_out())),
-            ))
+            .spawn((Anomaly::new(AnomalyKind::MosquitoBald, 7), Found))
             .id();
         let plain = world
             .spawn((Anomaly::new(AnomalyKind::MeatGrinder, 8), Found))
@@ -1616,7 +1610,6 @@ mod tests {
         world.flush();
         let hidden = world.entity(hidden);
         assert!(!hidden.contains::<Found>());
-        assert!(!hidden.contains::<KeepOut>());
         assert!(world.entity(plain).contains::<Found>());
     }
 

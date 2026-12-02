@@ -23,6 +23,7 @@ use bevy::mesh::morph::{MeshMorphWeights, MorphAttributes};
 use bevy::prelude::*;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 
+use super::footprint::FOOTPRINTS;
 use super::hulls::{HullEffect, HullKind, HullStruck, strands_crew};
 use super::wreck::{Deformation, Encounter, Hull, VertexData};
 use super::{AnomalyKind, Condition, Fleet, ZoneRoot};
@@ -478,9 +479,14 @@ fn bend_wreck(
     let (hull, largest) = bounds(&pending, &nodes, &meshes);
     let record = &wreck.0;
     let center = record.local_center();
+    // The row's baked footprint: wrecks are keyed by row like the save.
+    let radius = FOOTPRINTS
+        .get(usize::from(record.anomaly))
+        .map_or(record.kind.radius(), |footprint| footprint.radius);
     let encounter = Encounter {
         hull,
         center,
+        radius,
         wheel: nearest_wheel(hull, center),
         seed: record.seed,
     };

@@ -169,10 +169,11 @@ mod tests {
     fn placements_append_the_batch_after_the_hand_placed_rows() {
         let all = placements(&Terrain::new());
         assert_eq!(all.len(), usize::from(FIRST) + SCATTER.len());
-        for (placement, row) in all[usize::from(FIRST)..].iter().zip(SCATTER) {
+        let baked = &crate::zone::footprint::FOOTPRINTS[usize::from(FIRST)..];
+        for ((placement, row), baked) in all[usize::from(FIRST)..].iter().zip(SCATTER).zip(baked) {
             assert_eq!(placement.kind, row.kind);
             assert_eq!(placement.at.xz(), row.at);
-            assert_eq!(placement.radius, row.kind.radius());
+            assert_eq!(placement.footprint(), *baked);
             assert_eq!(placement.link, row.partner);
             assert_eq!(placement.temper, Temper::Always);
         }

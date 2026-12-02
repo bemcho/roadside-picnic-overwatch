@@ -1555,8 +1555,8 @@ the stalker stands still.
   settled at 0.6 m and still. Under way it climbs at 1.2 m/s to `CRUISE`
   (5 m, Red's "five meters, no higher") before moving, cruises at 6 m/s,
   turns at 0.7 rad/s and settles back when idle. A click flies it straight
-  (`HOVER_ROUTING`: over solids, water and any grade) around only the found
-  anomalies' `KeepOut`s; WASD steers it and cancels the order; Space stops
+  (`HOVER_ROUTING`: over solids, water and any grade); found anomalies do
+  not steer it; WASD steers it and cancels the order; Space stops
   it and drops the order, so it settles. Its course
   recorder (курсограф) keeps a point every 5 m while the stalker is aboard;
   `fly_home` flies that course back, point by point within 3 m, ahead of any
@@ -1623,7 +1623,34 @@ the stalker stands still.
   `footprint_edge` gives the signed distance to the edge (negative inside; above
   the reach never inside). `effect`, `trigger_anomalies` and `wake_sleepers`
   judge by it, and `AnomalyField` (`edge_distance`, `within`, `near`) asks it of
-  every anomaly, found or not, read live (a linear scan). Tells are code-built (no imported models, `tells.rs`) and are the
+  every anomaly, found or not, read live (a linear scan). **Each anomaly
+  has its own footprint** (`zone/footprint.rs`, `Footprint { radius, shape }`):
+  a radial profile r(θ) = radius·(1 + Σ k=2..5 a_k cos(kθ + φ_k)), θ from +X
+  toward +Z, so no form but the bald's is a regular disc. `edge(offset)` is
+  the signed distance (|offset| − r(θ)), `reach_toward`, `extent` (farthest
+  reach) and `outline(n)` (points for drawing). Every reader takes it: the
+  field, `effect`, wake-ups, the shove, nuts, the hulls, the wreck squash,
+  the K highlight and map pencil (`footprint_outline`), the jelly skin and
+  heat pockets (kept inside the outline), the dumps. Sizes and shapes are baked
+  (`zone/footprint_bake.rs`, `cargo test bake_footprints -- --ignored
+  --nocapture`) into `zone/footprint/rows.rs`, one per row in save order,
+  append-only and digest-pinned (`the_committed_footprints_never_change`).
+  Scatter rows (41+) draw a seeded factor of the kind's radius: balds ×3-7
+  (13.5-31.5 m, `LARGEST_BALD`), round, reach still 25 m; lightning
+  ×0.8-1.25; jelly, heat, fluff, ghost, grinder ×0.6-1.6; cobweb and tyre
+  shadow as authored and round. Non-round outlines wobble 15-35% in all
+  (smooth, never under half the radius). Where growth would newly break a
+  clearance the base disc kept (playable dry Zone ground off the yard, roads
+  but for grinders, sites but for jellies, 8 m off routes and openings, the
+  corridor to every other row, the routes' pass width), the factor shrinks
+  to the largest that fits (binary search): balds 43 and 46 sit at a road's
+  edge and stay ×1.0, fluffs 64-67, ghost 75 and heat 82 shrink too. Story
+  rows 0-40 keep their authored reach: their outlines wobble 15-22% inside
+  the authored disc (`extent` ≤ it), turned so Chapter 4's panic marks stay
+  0.5 m inside; balds, cobweb, shadow and the ramp grinder stay discs. A
+  linked bolt's gap is still the segment between its poles (positions are
+  frozen with the rows).
+  Tells are code-built (no imported models, `tells.rs`) and are the
   phenomenon itself: nothing is drawn on the ground (the bald's glossy star,
   the grinder's tar candles and the heat patch's ash disc are gone, user
   ruling 2026-12-01), and finding one marks nothing in the world (no
@@ -1642,7 +1669,7 @@ the stalker stands still.
   | Merry ghost | a dust devil over a heap of planks while it plays, calm after | a rising whistle, a gust as it whirls (the birds flush) | flings a nut up; shoves or kills while it plays |
   | Shadow | a tyre whose shadow falls toward the sun | silent | harmless |
   | Green lightning | lilac sparks for 1.5 s, then a bolt; a linked pair arcs across its gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
-  | Heat patch | 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own radius | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
+  | Heat patch | 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
   | Crawling shimmer | a refracting lump of air drifting ±45 m | ticks like a clock | takes whatever moves |
 
   The heat and grinder air (`Haze`, `waver_haze`) is a lumpy mesh with a
@@ -1659,11 +1686,11 @@ the stalker stands still.
   draws a transmissive material opaque black). The shimmer drifts
   ±45 m over 150 s along a line parallel to the marked road, 38 m off it
   (`Drift`; test `the_shimmer_keeps_off_the_marked_road_until_it_is_sent`),
-  until Chapter 1 sends it across once (`Drift::crossing`). Found ones that kill
-  where they stand get a `KeepOut` (pillars, not a `Collider`, so bodies
-  are not pushed) that routes on foot and in the galosh avoid (`orders::Routing`; the
-  car's and the carrier's keep their routes, their crews being safe, and on Chapter 4's
-  walk none does). Found
+  until Chapter 1 sends it across once (`Drift::crossing`). No route steers
+  round a found anomaly (`orders::Routing` plans round solids, deep water and
+  grades only): the stalker keeps clear by memory and his pencilled map, so a
+  click across a known bald walks straight into it (test
+  `a_foot_order_walks_straight_through_a_found_bald`). Found
   indices are saved (`found` line, `Discoveries`). New rows are baked offline,
   never at load (`src/zone/bake.rs`, `cargo test --release bake_scatter --
   --ignored`): a jittered 8 m lattice (±3.2 m, `lattice_hash`) over the Zone
@@ -1715,7 +1742,7 @@ the stalker stands still.
   quarter's house (415.7, 78.7) and the brick factory's shed (29.1, 305.0),
   found in the 2026-11-30 colliders dump (a pillar more than 2 m over the
   ground overhead, none at body height). `placements()` appends the batch
-  after the seal (`scatter::rows`: its kind's radius, always on watch, a
+  after the seal (`scatter::rows`: its baked footprint, always on watch, a
   bolt's `link` its partner's index); tests pin rows 0-40
   (`the_hand_placed_rows_never_move`) and the batch
   (`the_committed_rows_never_move`), and a saved find in the batch is found
@@ -1729,7 +1756,8 @@ the stalker stands still.
   places the Zone's ambient items from, written by the ignored `dump_` tests
   beside the other world dumps. `anomalies.csv` is `placements()` row by row
   (index, kind, centre, radius, reach, `obvious`, `kept_out`, linked
-  partner), so it grows with the anomaly table; `zone.json` is the window
+  partner, then `extent_m` and the harmonics `a2,p2..a5,p5` of its outline),
+  so it grows with the anomaly table; `zone.json` is the window
   the Zone's bakes cover (inside the 200 m edge mist, `zone::bake`).
   `story_routes.json` holds both chapters' complete routes leg by leg, which
   `routes.json` (vehicles only) does not: Chapter 1 by galosh from the yard
@@ -1875,8 +1903,11 @@ the stalker stands still.
   clear of every static collider pillar in the `--dump-colliders` dump (a
   0.35 m body, 0-1.8 m up). Placement is baked: `cargo test --release
   bake_artifacts -- --ignored --nocapture` (needs `colliders.csv` in the dump
-  folder) appends to `src/zone/artifacts/rows.rs` (a row is the artifact's
-  save ID; a bake may only append, a digest test pins the rows) and writes
+  folder) rebakes `src/zone/artifacts/rows.rs` in place (a row is the
+  artifact's save ID: each keeps its kind and the anomaly that bred it,
+  `each_artifact_id_keeps_its_kind_and_source`; a born one whose anomaly's
+  footprint changed moves to the new edge, `artifact_bake::rebake`; a digest
+  test pins the rows; the per-anomaly footprints moved 45 of 81) and writes
   `artifacts.json`; `python3 tools/plot_scatter_overlay.py --artifacts --scale
   2` draws them (diamonds by tier, a tick to the anomaly) as
   `artifacts_overlay.png`. A slot with no legal spot breeds nothing (the bake
@@ -2342,14 +2373,13 @@ the stalker stands still.
     (`segment_offset`); a prone body is still spared. The pair at 2240 m flanks the pass 11
     m apart: the gap between is the trap. **Spanning grinders** (`Anomaly.radius`,
     `RAMP_GRINDER_RADIUS` 4.8 m): an anomaly's reach is its own radius (still its kind's by
-    default) in the kill rule (`effect(kind, radius, ..)`), the nuts, the
-    keep-out and the autosave watch, so the ramp grinder spans the crater road's 9 m bed (a
+    default) in the kill rule (`effect(kind, footprint, ..)`), the nuts and
+    the autosave watch, so the ramp grinder spans the crater road's 9 m bed (a
     vehicle it ignores). **Sent shimmers** (`Sends`): the one on the embankment rests still
     (`Drift::resting`) until Red comes within 4 m of its trigger, then drifts once across
     the line he just walked (`Drift::crossing`) and takes what moves there: the answer is Z,
-    a new line. A respawn or a load sets it resting again. Found anomalies steer click
-    orders only for movers they can hurt, on foot and the galosh: the car and the carrier,
-    whose crews anomalies spare, keep their orders through a known grinder.
+    a new line. A respawn or a load sets it resting again. Found anomalies steer no
+    click order: the player walks the line themself.
   - *Cut scenes* (`shots.rs`; the cut-scene player is Chapter 1's, see above): the
     **briefing** opens Staging: Red's line over the two of them from the side (6 s), then
     over Red toward the Zone to the west (4 s). The **dawn card** opens the Marsh (3.5 s,

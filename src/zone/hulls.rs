@@ -15,6 +15,7 @@ use bevy::prelude::*;
 
 use super::anomalies::{Cycle, Effect, Found, Link, Phase, Sleep, Victim, effect, phase};
 use super::field::{footprint_edge, footprint_offset};
+use super::footprint::Footprint;
 use super::{Anomaly, AnomalyDischarged, AnomalyKind};
 use crate::player::vehicle::{Carrier, Vehicle};
 use crate::player::{Driving, Galosh, Player, Respawn};
@@ -156,12 +157,12 @@ pub(crate) fn strands_crew(kind: AnomalyKind) -> bool {
 /// `hull`; `victim.moving` says whether the vehicle is under way.
 pub(crate) fn occupant_effect(
     kind: AnomalyKind,
-    radius: f32,
+    footprint: impl Into<Footprint>,
     phase: Phase,
     victim: Victim,
     hull: HullKind,
 ) -> Effect {
-    let judged = match effect(kind, radius, phase, victim) {
+    let judged = match effect(kind, footprint, phase, victim) {
         // A soft leg and a roll along the ground are for people on foot: a
         // whirl turns a crewed galosh over with its crew (the hull's `Flip`).
         Effect::Maim | Effect::Shove => Effect::None,
@@ -274,7 +275,8 @@ pub(super) fn judge_hulls(
             let link = link.map(|link| link.0);
             let reach = |point: Vec3| {
                 let (offset, height) = footprint_offset(center, link, point);
-                let inside = footprint_edge(anomaly.radius, anomaly.kind.reach(), offset, height);
+                let inside =
+                    footprint_edge(anomaly.footprint(), anomaly.kind.reach(), offset, height);
                 (offset, height, inside < 0.0)
             };
             let (.., inside) = reach(at);
@@ -316,7 +318,8 @@ pub(super) fn judge_hulls(
                 living: true,
             };
             let killed = crewed
-                && occupant_effect(anomaly.kind, anomaly.radius, phase, seat, hull) == Effect::Kill;
+                && occupant_effect(anomaly.kind, anomaly.footprint(), phase, seat, hull)
+                    == Effect::Kill;
             if anomaly.kind != AnomalyKind::Lightning && !killed {
                 discharges.write(AnomalyDischarged {
                     index: anomaly.index,
@@ -819,6 +822,7 @@ mod tests {
                 }
                 for mut anomaly in world.query::<&mut Anomaly>().iter_mut(&mut world) {
                     (anomaly.index, anomaly.radius) = (row as u16, placement.radius);
+                    anomaly.shape = placement.shape;
                 }
                 run(&mut world, 1);
                 let struck = drained::<HullStruck>(&mut world);

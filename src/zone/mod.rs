@@ -21,6 +21,9 @@ pub(crate) mod crater_seal;
 #[cfg(test)]
 mod dump;
 pub(crate) mod field;
+pub(crate) mod footprint;
+#[cfg(test)]
+mod footprint_bake;
 pub(crate) mod garage;
 mod highlight;
 mod hulls;
@@ -34,8 +37,10 @@ mod wreck;
 mod wreckage;
 
 pub(crate) use anomalies::barring_bald;
+#[cfg(test)]
+pub(crate) use anomalies::record_found;
 pub use anomalies::{Anomaly, AnomalyDischarged, AnomalyKind, Discoveries};
-pub(crate) use anomalies::{Cycle, GRINDER_REST, KeepOut, Spared};
+pub(crate) use anomalies::{Cycle, GRINDER_REST, Spared};
 pub(crate) use anomalies::{Found, Link};
 #[cfg(test)]
 pub(crate) use anomalies::{RAMP_GRINDER_RADIUS, placements};

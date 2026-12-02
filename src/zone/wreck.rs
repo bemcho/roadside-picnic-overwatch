@@ -122,6 +122,8 @@ pub(crate) struct Encounter {
     pub hull: Hull,
     /// The anomaly's center on the ground plane (local x, z).
     pub center: Vec2,
+    /// The anomaly's own radius (its baked footprint's; a bald's is round).
+    pub radius: f32,
     /// The wheel that entered it, for the jelly.
     pub wheel: Vec3,
     /// Fixed per wreck, so it bends the same way on every load.
@@ -160,7 +162,7 @@ impl Deformation {
             AnomalyKind::MosquitoBald => Some(Self::Squash {
                 footprint: Footprint {
                     center: at.center,
-                    radius: kind.radius(),
+                    radius: at.radius,
                 },
                 top: at.hull.max.y,
                 ground: at.hull.min.y,
@@ -465,6 +467,7 @@ mod tests {
         Encounter {
             hull: hull(),
             center: Vec2::new(0.0, 1.0),
+            radius: AnomalyKind::MosquitoBald.radius(),
             wheel: Vec3::new(0.9, 0.35, 1.6),
             seed,
         }
