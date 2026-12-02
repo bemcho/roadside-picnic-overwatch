@@ -1287,7 +1287,18 @@ the stalker stands still.
   fire on a creature (0.5 s on the stalker) plus the rounds' flight time, a
   creature is `Downed` (`wildlife/downed.rs`: it stops, tips onto its side away
   from the gun over 0.6 s, lies 8 s, sinks over 2.5 s and returns to the start
-  of its route 45 s after the hit) and the stalker respawns. A gun lets go of a
+  of its route 45 s after the hit) and the stalker respawns. *Line of fire:*
+  while the stalker (on foot, or the crewed vehicle's hull, taken as a circle
+  of its larger half extent), or Arthur, other than the target, stands within
+  their radius (0.35 m on foot) of the muzzle-to-target segment on the ground, at a height the
+  segment passes between their feet and their head (`fire::Body::blocks`; the
+  segment runs to the target's middle, so one behind the target is clear), the gun
+  holds fire: the barrels keep spinning and the lock holds, but the burst clock,
+  tracers and hit wait, and it fires again once clear. A target that is the stalker is
+  never his own blocker. Only the target's `hits` ever kill, so a tracer already in
+  flight cannot kill a body that stepped in after it left (tracers are looks).
+  Tests `a_body_on_the_line_of_fire_blocks_it_beside_or_behind_the_target_does_not`,
+  `a_gun_holds_fire_while_blocked_and_fires_again_once_clear`. A gun lets go of a
   target that leaves the Zone, falls, goes beyond 450 m or 75° off the Zone's
   heading; the barrels spin down over 1.6 s and the scan resumes from where the
   gun points.
