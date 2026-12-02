@@ -22,10 +22,10 @@ use super::{
     ZONE_BOGIE_WRECK, ZONE_BOOT, ZONE_BOOT_PAIR, ZONE_BOOT_SOFTENED, ZONE_BOXCAR,
     ZONE_BURST_BOTTLES, ZONE_CANDLE_FIGURE, ZONE_CERAMIC_CONTAINER, ZONE_DOG_SKELETON,
     ZONE_FLATBED, ZONE_FLATTENED_BIRD, ZONE_GAS_MASK, ZONE_GAS_MASK_CRACKED, ZONE_HUMAN_SKELETON,
-    ZONE_HYDRAULIC_LIFT, ZONE_LEAD_CANISTER, ZONE_MOTION_POLE, ZONE_PAPERS_AND_BOARDS,
-    ZONE_PARTIAL_SKELETON, ZONE_PYLON, ZONE_RUBBER_SUIT, ZONE_SEARCHLIGHT, ZONE_STATION_WAGON,
-    ZONE_TABLE_CLUTTER, ZONE_TANK_WAGON, ZONE_TANKER, ZONE_TOPPLED_PYLON, ZONE_WAREHOUSE,
-    ZONE_WATCHTOWER, ZoneFiles,
+    ZONE_HYDRAULIC_LIFT, ZONE_LEAD_CANISTER, ZONE_METAL_SCRAP, ZONE_MOTION_POLE,
+    ZONE_PAPERS_AND_BOARDS, ZONE_PARTIAL_SKELETON, ZONE_PYLON, ZONE_RUBBER_SUIT, ZONE_SEARCHLIGHT,
+    ZONE_STATION_WAGON, ZONE_TABLE_CLUTTER, ZONE_TANK_WAGON, ZONE_TANKER, ZONE_TOPPLED_PYLON,
+    ZONE_WAREHOUSE, ZONE_WATCHTOWER, ZoneFiles,
 };
 
 /// Where a prop's model comes from.
@@ -117,6 +117,7 @@ pub enum ZoneProp {
     // Stalkers' marks.
     HollowStump,
     CairnStone,
+    MetalScrap,
 }
 
 const fn existing(near: &'static str, scale: f32, yaw: f32, origin: Origin) -> ZoneModel {
@@ -140,7 +141,7 @@ const fn tiered(files: ZoneFiles, scale: f32, origin: Origin) -> ZoneModel {
 }
 
 impl ZoneProp {
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 42] = [
         Self::CandleFigure,
         Self::Boot,
         Self::BootPair,
@@ -182,6 +183,7 @@ impl ZoneProp {
         Self::MotionPole,
         Self::HollowStump,
         Self::CairnStone,
+        Self::MetalScrap,
     ];
 
     /// What to spawn for this prop now.
@@ -206,6 +208,7 @@ impl ZoneProp {
             Self::DogSkeleton => tiered(ZONE_DOG_SKELETON, 1.0, Blender),
             Self::BirdCarcass => tiered(ZONE_BIRD_CARCASS, 1.0, Blender),
             Self::FlattenedBird => tiered(ZONE_FLATTENED_BIRD, 1.0, Blender),
+            Self::MetalScrap => tiered(ZONE_METAL_SCRAP, 1.0, Blender),
             // The yard's scales (`world::base::YARD_VEHICLES`, `galosh.rs`,
             // `helicopters.rs`, `wildlife::Kind::model`).
             Self::Sedan => existing(VEHICLE_SEDAN, 6.0, 0.0, Bend),
@@ -438,7 +441,7 @@ mod tests {
         for (index, prop) in ZoneProp::ALL.into_iter().enumerate() {
             assert_eq!(prop as usize, index, "{prop:?}");
         }
-        assert_eq!(ZoneProp::ALL.len(), ZoneProp::CairnStone as usize + 1);
+        assert_eq!(ZoneProp::ALL.len(), ZoneProp::MetalScrap as usize + 1);
     }
 
     #[test]

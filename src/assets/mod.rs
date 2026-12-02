@@ -528,6 +528,7 @@ pub const ZONE_PARTIAL_SKELETON: ZoneFiles = zone_files!("partial_skeleton");
 pub const ZONE_DOG_SKELETON: ZoneFiles = zone_files!("dog_skeleton");
 pub const ZONE_BIRD_CARCASS: ZoneFiles = zone_files!("bird_carcass");
 pub const ZONE_FLATTENED_BIRD: ZoneFiles = zone_files!("flattened_bird");
+pub const ZONE_METAL_SCRAP: ZoneFiles = zone_files!("metal_scrap");
 // The flatbed, infrastructure and interiors (Blender).
 pub const ZONE_FLATBED: ZoneFiles = zone_files!("flatbed");
 pub const ZONE_HYDRAULIC_LIFT: ZoneFiles = zone_files!("hydraulic_lift");

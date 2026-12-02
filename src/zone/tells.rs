@@ -24,6 +24,8 @@ use crate::assets::gpu_scans::{GpuTier, TierLevel};
 use crate::player::{Player, Respawn};
 use crate::world::{Sun, Terrain, Wind, WorldClock, lattice_hash};
 
+pub(super) mod weathered;
+
 /// Blue flames over the jelly, shown only at night.
 #[derive(Component)]
 pub(super) struct Flame(f32);
