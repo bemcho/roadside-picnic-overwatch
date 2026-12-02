@@ -1048,11 +1048,12 @@ Important paths:
 - engine sound follows occupied vehicle load,
 - the ambience is three loops (`stems.rs`: base, birds, insects), each a
   `Layer` whose gain `sync_ambience_stems` sets from `zone::senses::quiet` at
-  the listener's ear and the daylight; no system mixes them by hand,
+  the listener's ear and the daylight, fading all three with `Indoors`,
 - the wind (`wind.rs`) is not in the ambience and has no steady bed:
   `play_wind_gusts` (Running only) spawns `WindCue` one-shots from
-  `GustScheduler` for each gust heard in a `spell`; `hush_wind_when_paused`
-  despawns them when the game pauses,
+  `GustScheduler` for each gust heard in a `spell`. `mix_wind_cues` boosts
+  and limits their playback gains. Sounds finish while paused;
+  `clear_outdoor_wind` drops them on death or going indoors,
 - the anomalies' loops (`anomalies.rs`) are one `AnomalyVoice` per
   (anomaly or swarm, `Hum`) in hearing, spawned and despawned by
   `sync_anomaly_voices` as in `rotors.rs`; their one-shots (`AnomalyCue`)

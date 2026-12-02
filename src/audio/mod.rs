@@ -86,8 +86,9 @@ impl Plugin for GameAudioPlugin {
                         anomalies::play_discharges,
                         anomalies::play_whirls,
                         anomalies::play_tells,
-                        wind::hush_wind_when_paused,
+                        wind::clear_outdoor_wind,
                         wind::play_wind_gusts.run_if(in_state(InGamePhase::Running)),
+                        wind::mix_wind_cues.after(wind::play_wind_gusts),
                     )
                         .run_if(in_state(AppState::InGame)),
                 )

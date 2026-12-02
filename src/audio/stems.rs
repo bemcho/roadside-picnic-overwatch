@@ -2,12 +2,13 @@
 //! (the drone and the far-off moans and pings), the birds, and the
 //! insects. The birds and the insects fall silent near the anomalies that
 //! hush them (`zone::senses::hush`), over `FADE` meters, easing over about a
-//! second; the insects buzz by day only. The base never changes.
+//! second; the insects buzz by day only. Going indoors fades all three stems.
 
 use bevy::audio::{AudioSink, AudioSinkPlayback, SpatialListener, Volume};
 use bevy::prelude::*;
 
-use crate::world::WorldClock;
+use crate::player::PlayerCamera;
+use crate::world::{Indoors, WorldClock};
 use crate::zone::senses::{Quiet, Senses};
 
 /// Seconds a stem takes to ease about two thirds of the way to its gain.
@@ -55,6 +56,7 @@ pub(super) fn sync_ambience_stems(
     clock: Option<Res<WorldClock>>,
     senses: Senses,
     listener: Query<&GlobalTransform, With<SpatialListener>>,
+    interior: Query<(), (With<Indoors>, With<PlayerCamera>)>,
     mut layers: Query<(&mut Layer, Option<&mut AudioSink>)>,
 ) {
     let quiet = listener.single().map_or(
@@ -67,10 +69,14 @@ pub(super) fn sync_ambience_stems(
     let day = clock.map_or(1.0, |clock| clock.daylight());
     let dt = time.delta_secs();
     for (mut layer, sink) in &mut layers {
-        let target = match layer.stem {
-            Stem::Base => 1.0,
-            Stem::Birds => quiet.birds,
-            Stem::Insects => quiet.insects * day,
+        let target = if interior.is_empty() {
+            match layer.stem {
+                Stem::Base => 1.0,
+                Stem::Birds => quiet.birds,
+                Stem::Insects => quiet.insects * day,
+            }
+        } else {
+            0.0
         };
         layer.gain = ease(layer.gain, target, dt);
         if let Some(mut sink) = sink {
@@ -88,6 +94,37 @@ mod tests {
     use super::*;
     use crate::zone::senses::{FADE, Stir, quiet};
     use crate::zone::{Anomaly, AnomalyKind, Cycle};
+
+    #[test]
+    fn the_outdoor_stems_fade_inside_and_return_after_the_cut() {
+        let mut app = stems_by_bald(12.0, 60.0);
+        assert!(gains(&mut app).into_iter().all(|gain| gain > 0.9));
+        let camera = app
+            .world_mut()
+            .spawn((
+                crate::player::PlayerCamera,
+                crate::world::Indoors {
+                    layer: 3,
+                    ev100: 9.0,
+                },
+            ))
+            .id();
+        let settle = |app: &mut App| {
+            for _ in 0..50 {
+                app.world_mut()
+                    .resource_mut::<Time>()
+                    .advance_by(Duration::from_millis(100));
+                app.update();
+            }
+        };
+        settle(&mut app);
+        assert!(gains(&mut app).into_iter().all(|gain| gain < 0.02));
+        app.world_mut()
+            .entity_mut(camera)
+            .remove::<crate::world::Indoors>();
+        settle(&mut app);
+        assert!(gains(&mut app).into_iter().all(|gain| gain > 0.9));
+    }
 
     fn armed(kind: AnomalyKind, across: f32) -> (AnomalyKind, Stir, f32) {
         (kind, Stir::Armed, across)

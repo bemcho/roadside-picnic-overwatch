@@ -2514,7 +2514,8 @@ the stalker stands still.
   `GustScheduler` from a generator seeded per gust, never one variant twice in
   a row, each family's events coming at a rate that rises from its onset to a
   full gust: puffs and rustles from gust 0.1-0.15 (2.2/s and 2.4/s at full),
-  the coat's slaps on foot only from 0.5 (1.3 clusters/s), whistles from 0.4
+  the coat's slaps on foot or on the galosh's open deck from 0.5 (1.3
+  clusters/s), whistles from 0.4
   (1/s), creaks from 0.45 (0.35/s). Puffs: 8 variants, 0.25-0.7 s, bands from
   400-1400 Hz up 2.5-4.5x, quick rise; the two biggest only from gust 0.55 and
   0.7; peak 0.11-0.22 times the gust. Slaps: 8 weights, 3-8 cracks of 10-25 ms
@@ -2535,12 +2536,13 @@ the stalker stands still.
   5 variants of 0.7-2.2 s, a wooden resonance (Q 14, 120-520 Hz) gliding up
   or down and plucked by 9-55 stick-slip pulses a second; peak 0.09-0.16
   times the gust, the long dark sway only from gust 0.7. Levels sit below the
-  approved prototype's (puffs and slaps 0.6, whistles 0.75), so the ambience
-  plus a full gust peaks at most 0.80, the old ambience's own peak, wherever
-  the gust falls (a gust's wind alone peaks under 0.35). Paused (or dead)
-  every wind one-shot is dropped, as `Wind` waits with the game; N mutes
-  them; all leave with the Zone. It does not follow `Indoors` (nor does the
-  ambience).
+  approved prototype's at the input to the mix. The wind submix adds a 30%
+  gain boost and scales overlapping clips together to a conservative
+  summed peak of 0.30; it never changes the levels of the other sounds.
+  Pausing freezes scheduling but lets the existing sounds finish alongside
+  the ambience. Death and `Indoors` cut these one-shots. The outside
+  ambience stems also fade down in interior cut scenes and return on exit.
+  N mutes the wind; every clip leaves with the Zone.
   *Anomaly voices* (`audio/anomalies.rs`, all clips made once at startup in
   `AnomalySounds`): one looping spatial voice per (anomaly, `Hum`) heard at
   the listener's ear, culled past `CULL` 60 m from the edge; its gain is
