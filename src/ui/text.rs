@@ -562,6 +562,10 @@ pub fn save_confirm_overwrite(name: &str) -> String {
 /// What a stalker's stash holds, once taken.
 pub const STASH_LOOT: &str = "a stalker's stash: nuts and a flask";
 
+pub fn nuts_left(count: u8) -> String {
+    format!("Nuts: {count}")
+}
+
 /// The carried list (I): its title, hint, slot names and an empty slot.
 pub const INVENTORY_TITLE: &str = "CARRIED";
 pub const INVENTORY_HINT: &str = "I or Esc: close";

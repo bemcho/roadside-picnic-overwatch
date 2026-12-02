@@ -2071,8 +2071,16 @@ the stalker stands still.
   galosh's deck, not from the car. Over an anomaly it gives it away and marks
   it `Found`: a bald yanks it down hard, an active ghost flings it up,
   lightning strikes at it, a cobweb thread tears, the jelly swallows it on
-  landing, a heat patch makes it glow; a grinder lets it pass. Nuts stay
-  where they fall; past 60 the oldest is picked up. To read from the
+  landing, a heat patch makes it glow; a grinder lets it pass but makes it
+  unrecoverable. Walk back over a resting nut on foot to return it to the
+  pouch, unless it reacted to a bald, ghost or bolt, or lay inside any
+  anomaly's true footprint. A moving footprint can cut off recovery after
+  landing. The pouch carries at most 60 nuts. Throwing spends one, an empty
+  throw only clicks, and a stash adds up to five. A brief HUD readout shows
+  the count when it changes. The save keeps
+  `nuts N` (older saves start full); loading clears loose probes from the
+  replaced session, not the saved bald impacts. The 60 loose-probe limit is
+  separate; exceeding it drops the oldest. To read from the
   tactical camera a nut (3.5 cm) carries a 30 cm off-white rag. It uses
   reflected light, not an emissive glint; only a heat patch still makes
   the probe glow. A single shared mesh holds the metal and bandage, with

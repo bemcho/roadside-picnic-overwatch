@@ -9,7 +9,7 @@ use bevy::audio::{PlaybackSettings, SpatialListener, SpatialScale, Volume};
 use bevy::prelude::*;
 
 use crate::states::{AppState, InGamePhase};
-use crate::zone::{Landing, NutLanded};
+use crate::zone::{Landing, NutLanded, PouchAction, PouchChanged};
 
 use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
 
@@ -19,6 +19,7 @@ pub(super) struct NutSounds {
     plop: Handle<AudioSource>,
     /// Also played by `anomalies.rs` when a bald takes anything but a nut.
     pub slam: Handle<AudioSource>,
+    dry: Handle<AudioSource>,
 }
 
 pub(super) fn load_nut_sounds(mut commands: Commands, mut bank: ResMut<Assets<AudioSource>>) {
@@ -27,6 +28,9 @@ pub(super) fn load_nut_sounds(mut commands: Commands, mut bank: ResMut<Assets<Au
         clink: add(clink()),
         plop: add(plop()),
         slam: add(slam()),
+        dry: add(render(0.055, |t| {
+            (TAU * 1150.0 * t).sin() * (-t / 0.008).exp() * (t / 0.001).min(1.0)
+        })),
     });
 }
 
@@ -129,13 +133,16 @@ pub(super) fn play_nut_sounds(
     sounds: Res<NutSounds>,
     listener: Query<&GlobalTransform, With<SpatialListener>>,
     mut landed: MessageReader<NutLanded>,
+    mut pouch: MessageReader<PouchChanged>,
 ) {
     let Ok(listener) = listener.single() else {
         landed.clear();
+        pouch.clear();
         return;
     };
     if *phase.get() != InGamePhase::Running || *mode == AudioMode::Muted {
         landed.clear();
+        pouch.clear();
         return;
     }
     for nut in landed.read() {
@@ -152,6 +159,23 @@ pub(super) fn play_nut_sounds(
             AudioPlayer(sound.clone()),
             playback,
             Transform::from_translation(nut.at),
+            DespawnOnExit(AppState::InGame),
+        ));
+    }
+    for event in pouch.read() {
+        let (sound, gain) = match event.action {
+            PouchAction::Thrown => continue,
+            PouchAction::Received => (&sounds.clink, 0.18),
+            PouchAction::Empty => (&sounds.dry, 0.22),
+        };
+        commands.spawn((
+            AudioPlayer(sound.clone()),
+            mode.settings(
+                PlaybackSettings::DESPAWN
+                    .with_spatial(true)
+                    .with_volume(Volume::Linear(gain)),
+            ),
+            Transform::from_translation(event.at),
             DespawnOnExit(AppState::InGame),
         ));
     }
