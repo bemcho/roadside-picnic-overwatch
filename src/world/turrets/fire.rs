@@ -219,26 +219,29 @@ fn shot_dead(target: &Target) -> Option<Died> {
 /// or aboard a vehicle, which is then the body), and Arthur.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct Bodies<'w, 's> {
-    // Not one the rescue helicopter has in hand: aboard, out of the line.
-    stalkers: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Transform,
-            Option<&'static Driving>,
-            &'static Locomotion,
-        ),
-        (With<Player>, Without<Slung>, Without<Tracer>),
-    >,
-    companions: Query<
-        'w,
-        's,
-        (Entity, &'static Transform, &'static Stride),
-        (With<Mortal>, Without<Player>, Without<Tracer>),
-    >,
+    stalkers: Stalkers<'w, 's>,
+    companions: Companions<'w, 's>,
     vehicles: Query<'w, 's, (&'static Transform, &'static Seat), Without<Tracer>>,
 }
+
+// Not one the rescue helicopter has in hand: aboard, out of the line.
+type Stalkers<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Transform,
+        Option<&'static Driving>,
+        &'static Locomotion,
+    ),
+    (With<Player>, Without<Slung>, Without<Tracer>),
+>;
+type Companions<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Transform, &'static Stride),
+    (With<Mortal>, Without<Player>, Without<Tracer>),
+>;
 
 impl Bodies<'_, '_> {
     fn all(&self) -> impl Iterator<Item = Body> + '_ {

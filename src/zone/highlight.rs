@@ -212,14 +212,14 @@ fn draw_artifact_rings(
     }
 }
 
+/// What K marks: anomalies and artifacts.
+type Marked = Or<(With<Anomaly>, With<ZoneArtifact>)>;
+
 /// Keeps each name over its anomaly on screen, hidden while it is behind
 /// the camera.
 fn place_names(
     cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
-    marked: Query<
-        (&GlobalTransform, Option<&Collectible>),
-        Or<(With<Anomaly>, With<ZoneArtifact>)>,
-    >,
+    marked: Query<(&GlobalTransform, Option<&Collectible>), Marked>,
     claimed: Res<Claimed>,
     mut names: Query<(&HighlightName, &ComputedNode, &mut Node, &mut Visibility)>,
 ) {
