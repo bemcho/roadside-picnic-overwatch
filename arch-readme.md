@@ -333,7 +333,8 @@ Update, only while InGamePhase::Running
   wheel pose + spotlight
   camera follow
   order rings (pulsing) and route line
-  stalker animation, body pitch, coat swing
+  stalker named-clip graph preparation, accepted-distance animation, body pitch,
+    coat swing
   anomaly checks (`wake_sleepers`, `send_shimmers`, then `trigger_anomalies`
   judging every `Mortal` body: `Died` / HeartFailure, `AnomalyDischarged`), nuts, finds,
   then `collect_on_foot` (the stalker on foot takes an artifact: `Collected`)
@@ -360,6 +361,8 @@ Update, only while InGamePhase::Running
     -> gather_stand_ins (modest GPUs) -> stream_uhd_sphere (exceptional GPUs)
 
 PostUpdate, before Transform propagation
+  player clips -> soft-leg wobble -> bounded planted feet -> death-pose capture
+    and overrides (`DeathPoseSystems`)
   machine waves set out; wildlife route/mutant AI and the machines' blind march
   (Downed creatures skip them), downed creatures fall (machines despawn; a
   shot one sends a Blast first)
@@ -795,9 +798,14 @@ waypoints change. `move_player`:
 6. climbs a blocking solid ahead (`climb_top`, 1.2 m/s) or applies jump/gravity,
 7. selects `Idle/Walk/Run/Jump/Prone/Crawl/Climb`.
 
-The stalker scene is skinned in `player/animation.rs`. Animation order in the
-GLB is an asset contract: the rig script exports the clips sorted as
-`Crawl, Idle, Jump, Run, Walk`.
+The stalker scene is skinned in `player/animation.rs`. Its graph waits for the
+loaded `Gltf` and resolves Crawl, Idle, Jump, Run and Walk by name, refreshing
+the graph after a reload; absent names disable it with an error, not fallback
+indices. Walk/run phase follows accepted body travel
+and reverses on backward movement. The two-leg solver in `player/animation/feet.rs`
+holds stance feet on terrain or posed supports after clips and before death poses.
+`ExclusiveAvatarPose` on the player yields that correction to a future action or
+physics owner, which must also take ownership of the animation graph.
 
 A dying body's motion (`Dying`, `player/animation/dying.rs`) is a pure curve per
 `DeathMotion`, laid over the clip by `DeathPoseSystems` in `PostUpdate`
@@ -1645,8 +1653,8 @@ Characters are rigged GLBs that share one clip set. Pick the case first:
 
 | What | Where | Why |
 |---|---|---|
-| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, A-pose (`--a-pose`, arms fitted from the front silhouette by `tools/fit_held_out_arms.py`), `--armature`, `--weights-from`), then `compress_glb_textures.py` | every rig gets the same five clips, sorted by name: Crawl 0, Idle 1, Jump 2, Run 3, Walk 4; `--tavern` (the Borscht's people) adds Asleep, Lean, Pour, Sit, SitDrink, SitTalk and Wipe, which shifts every index, so those rigs are looked up by name; `--drape` moves cloth hanging below the hips onto the legs for seated poses |
-| Clip contract | `CLIPS` in `src/player/animation.rs`; `IDLE_CLIP`/`WALK_CLIP` in `guards.rs` and `townsfolk.rs` | indices, not names, pick the clips: a rig with other clips breaks them |
+| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, A-pose (`--a-pose`, arms fitted from the front silhouette by `tools/fit_held_out_arms.py`), `--armature`, `--weights-from`, player-only `--player-locomotion`), then `compress_glb_textures.py` | every rig keeps the five base names; the player-only option improves Walk/Run without changing shared rigs. `--tavern` adds seven named actions and `--drape` puts seated cloth on the legs |
+| Clip contract | `required_clip_names` in `src/player/animation.rs`; `IDLE_CLIP`/`WALK_CLIP` in `guards.rs` and `townsfolk.rs` | the player and tavern resolve names; guards, townsfolk and crew still use indices 1 and 4, so preserve those rigs' clip order |
 | NPC model paths | `GUARDS` or `TOWNSFOLK`/`TOWNSFOLK_FAR` in `src/assets/mod.rs` (the far tier shares the near clips) | preload and the far swap iterate these tables |
 | NPC role or post | `Role` and `WALKERS` in `townsfolk.rs`, or the posts and sentries in `guards.rs` | one table per population keeps placement deterministic |
 | NPC marker | `#[derive(Component)] #[require(Unclimbable)]`, a `Collider` with a thin body pillar, a `Describe` | walkers can't climb people, and a person blocks without a generated pillar file |

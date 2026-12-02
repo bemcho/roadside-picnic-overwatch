@@ -1907,6 +1907,20 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
 9. Set the gait for the animation (`animate_stalker`, `pose_stalker_body`,
    `swing_coat`).
 
+The player's `Gltf` is preloaded as a whole; after its scene is ready,
+`prepare_stalker_animations` resolves the five required clips by name and
+builds the graph, refreshing it after a reload; a missing name disables the
+graph and foot correction with an error rather than using another index.
+The animator samples the accepted root displacement after `move_player`,
+advances the walk/run cycles by 1.5/2.7 m of travel, and reverses the phase for
+backward travel. A large teleport does not become a stride. After
+`AnimationSystems`, `plant_stalker_feet` follows each stance ankle's contact
+on terrain or the posed, possibly moving, supporting collider. Its two-bone
+solve limits correction and reach; it stands aside for prone, crawl, jump,
+climb, death, driving, sling, a pitched body, `ExclusiveAvatarPose`, or an
+unseen rig whose graph has been lent away. Future exclusive actions must claim
+the marker and manage animation-graph ownership.
+
 A body with `Dying` is posed after all of that, in `PostUpdate`
 (`DeathPoseSystems`, after `AnimationSystems`, before transform propagation):
 `capture_dying_rigs` holds the model's transform and each role bone's turn, with

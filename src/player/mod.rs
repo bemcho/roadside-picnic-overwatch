@@ -36,8 +36,9 @@ pub(crate) use animation::Gait;
 pub(crate) use animation::{DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Dying, Rig};
 use animation::{
     StalkerModel, animate_stalker, attach_stalker_animator, capture_dying_rigs, limp_maimed,
-    load_stalker_animations, pause_stalker_animation, pose_dying_bones, pose_dying_rigs,
-    pose_stalker_body, resume_stalker_animation, swing_coat, tag_death_rig,
+    load_stalker_animations, pause_stalker_animation, plant_stalker_feet, pose_dying_bones,
+    pose_dying_rigs, pose_stalker_body, prepare_stalker_animations, resume_stalker_animation,
+    swing_coat, tag_death_rig,
 };
 pub(crate) use camera::OrbitCamera;
 use camera::{
@@ -270,6 +271,7 @@ impl Plugin for PlayerPlugin {
                     follow_player.run_if(in_state(CutScene::Off)),
                     fit_view_to_zoom,
                     sync_order_markers,
+                    prepare_stalker_animations,
                     animate_stalker,
                     pose_stalker_body,
                     swing_coat,
@@ -323,6 +325,7 @@ impl Plugin for PlayerPlugin {
                 PostUpdate,
                 (
                     limp_maimed,
+                    plant_stalker_feet.run_if(in_state(InGamePhase::Running)),
                     capture_dying_rigs,
                     pose_dying_rigs,
                     pose_dying_bones,
