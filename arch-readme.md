@@ -88,8 +88,11 @@ so every reader clears what the save replaces, then `SavedProgress`) ->
 `AppExit` message; `save_progress` writes each slot atomically (temporary
 file, then rename) and sends `ProgressSaved` for the HUD notice. A stalker saved at the wheel is restored
 on foot beside the car; what the rescue helicopter holds (`Slung`) is saved
-where it takes it (`rescue::drop_spot`, `rescue::landing_spot`). The web build
-reads and writes nothing.
+where it takes it (`rescue::drop_spot`, `rescue::landing_spot`). A save during
+an ordinary death splash records the same yard replacement of a wrecked car as
+the ensuing respawn, without changing the live fleet or removing the wreck;
+Chapter 4's checkpoint retry retains its walk-save policy. The web build reads
+and writes nothing.
 
 ## Bird's-eye runtime graph
 

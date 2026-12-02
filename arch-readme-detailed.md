@@ -692,6 +692,12 @@ sequenceDiagram
 - **Why saving waits for a restore**: `request_autosave` and `save_progress`
   don't run while `SavedProgress` or `PendingLoad` exists; an early save or
   quit would otherwise overwrite a slot with a fresh world.
+- **Why a dead car's save looks ahead**: the quit autosave runs in `Last`
+  during the splash, before an ordinary `Respawn` replaces a wrecked car at
+  the hangar. `save_progress` records that same yard pose and intact car
+  condition without changing the live fleet or its `WreckLog`. A Chapter 4
+  death with a retry save follows the walk-save policy instead; without one,
+  the walk falls back to the ordinary respawn.
 - **The danger autosave** (`save/autosave.rs`): `watch_danger` (Update,
   Running) sets `Autosave.pending` on a close pass (`close_pass`: within twice
   an anomaly's radius, then 30 m beyond it, a cluster once), a Perimeter

@@ -1953,7 +1953,11 @@ the stalker stands still.
   for 6 (the carrier body) lands already wrung. Then the
   mesh swaps to the shared final shape and drops its targets; a loaded wreck
   appears in it directly. A hangar respawn after a death re-parks a wrecked
-  car in the yard, whole (`replace_wrecked_car`); a load's respawn does not.
+  car in the yard, whole (`replace_wrecked_car`), without removing its wreck.
+  A save during that death splash records the same replacement; it keeps the
+  wreck log and the other vehicles' damage; an intact car follows its usual
+  save rules, including rescue.
+  A load's respawn does not replace the car described by the save.
   The chapter galosh comes back whole wherever the chapter berths it again
   (a death or a restore mid-chapter); a carrier stays wrecked until a load or
   a chapter replay. Saves: `wreck` lines (one per record) and `damage` lines
@@ -2067,10 +2071,23 @@ the stalker stands still.
   galosh's deck, not from the car. Over an anomaly it gives it away and marks
   it `Found`: a bald yanks it down hard, an active ghost flings it up,
   lightning strikes at it, a cobweb thread tears, the jelly swallows it on
-  landing, a heat patch makes it glow; a grinder lets it pass. Nuts stay
-  where they fall; past 60 the oldest is picked up. To read from the
-  tactical camera a nut (3.5 cm) glints with a display-referred emissive, the
-  same by day and night, and flies nose-first trailing a 1.2 m faint streak.
+  landing, a heat patch makes it glow; a grinder lets it pass but makes it
+  unrecoverable. Walk back over a resting nut on foot to return it to the
+  pouch, unless it reacted to a bald, ghost or bolt, or lay inside any
+  anomaly's true footprint. A moving footprint can cut off recovery after
+  landing. The pouch carries at most 60 nuts. Throwing spends one, an empty
+  throw only clicks, and a stash adds up to five. A brief HUD readout shows
+  the count when it changes. The save keeps
+  `nuts N` (older saves start full); loading clears loose probes from the
+  replaced session, not the saved bald impacts. The 60 loose-probe limit is
+  separate; exceeding it drops the oldest. To read from the
+  tactical camera a nut (3.5 cm) carries a 30 cm off-white rag. It uses
+  reflected light, not an emissive glint; only a heat patch still makes
+  the probe glow. A single shared mesh holds the metal and bandage, with
+  prebuilt bends that follow the wind without allocating new meshes.
+  Settled probes magnify to aim for an 11-pixel rag at tactical zoom,
+  limited to 6× so they do not intrude into the whole-map view. In flight
+  a 1.8 m streak trails the nut.
   Landing sends `NutLanded` (`Landing::Ground`, `Water` over 5 cm of water or
   the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce
   (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and
@@ -2757,9 +2774,9 @@ the stalker stands still.
   0.001 cm on both feet; the new run's hip-height range is 14.6 cm. These are
   offline measurements, not rendered foot-travel timings. A separate
   scratch-save run with the actual player rig checked starts, stops,
-  backwards walk, lateral turns and running across the hangar floor before the
-  idle/pause/death handoff fix. Subsequent round-one footage checked stops,
-  pause/resume, bald death and respawn; the culled-pose handoff is tested headlessly.
+  backwards walk, lateral turns and running across the hangar floor. Follow-up
+  footage checked stops, pause/resume, bald death and respawn; the culled-pose
+  handoff is tested headlessly.
   The older trench-coat stalker
   (`models/stalker/uhd/stalker_rigged.glb`, T-pose bind with `--coat` bones that
   `swing_coat` drives) is no longer loaded; it and the soldier's unrigged sources
@@ -3099,7 +3116,11 @@ the stalker stands still.
   Chapter 4's walk is under way (`Expedition::UnderWay`) the line is "The walk is
   lost." and the splash writes `LoadSave` of the newest save instead, keeping what
   the fatal try found (the killer stays marked) and the survey; with no save, or off
-  the walk, it respawns. A save made while dead puts the stalker at the hangar.
+  the walk, it respawns. A save made while dead puts the stalker at the hangar,
+  except on the walk, where it is saved from the Borscht's door. For a normal
+  respawn, including a walk with no retry save, it also records a wrecked car's
+  yard replacement without erasing the in-Zone wreck; a walk with a retry save
+  keeps the walk's existing save policy.
 - **Saves** (`src/save/`, `src/ui/saves.rs`): seven slot files under
   `<data>/roadside-picnic/saves/` (`$XDG_DATA_HOME`, `%APPDATA%` or
   `~/Library/Application Support`; the web build keeps none):

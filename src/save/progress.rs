@@ -11,8 +11,8 @@ use crate::zone::collect::{Claimed, Collectible, Hoard};
 use crate::zone::inventory::Inventory;
 use crate::zone::remains::{RemainsKind, RemainsRecord, Victim};
 use crate::zone::{
-    BaldImpact, BaldImpacts, Fleet, HullKind, RemainsLog, WreckLog, WreckRecord, kind_from_word,
-    kind_word,
+    BaldImpact, BaldImpacts, Fleet, HullKind, NutPouch, RemainsLog, WreckLog, WreckRecord,
+    kind_from_word, kind_word,
 };
 
 const HEADER: &str = "roadside-picnic progress 2";
@@ -22,6 +22,7 @@ const HEADER_V1: &str = "roadside-picnic progress 1";
 /// The key of a victim-remains line, one per group, written after `found`.
 const REMAINS: &str = "remains";
 const BALD_IMPACT: &str = "bald_impact";
+const NUTS: &str = "nuts";
 /// The key of a collectibles line, `claimed <hoard> <id>...`, one per hoard,
 /// written after the remains.
 const CLAIMED: &str = "claimed";
@@ -62,6 +63,7 @@ pub(crate) struct Progress {
     /// from before them.
     pub remains: RemainsLog,
     pub bald_impacts: BaldImpacts,
+    pub nuts: NutPouch,
     /// The collectibles taken (`claimed` lines); none in a save from before
     /// them.
     pub claimed: Claimed,
@@ -95,6 +97,7 @@ impl Progress {
             format!("found {}\n", indices.join(" "))
         };
         let remains: String = self.remains.records().iter().map(remains_line).collect();
+        let nuts = self.nuts.remaining();
         let mut impacts = String::new();
         for mark in self.bald_impacts.records() {
             let _ = writeln!(
@@ -127,7 +130,7 @@ impl Progress {
             format!("finished {}\n", chapters.join(" "))
         };
         format!(
-            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{wrecks}{damage}{chapter}{chapter_four}{finished}surveyed {surveyed}\n",
+            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{wrecks}{damage}{chapter}{chapter_four}{finished}{NUTS} {nuts}\nsurveyed {surveyed}\n",
             self.saved_at, self.hours, self.car_yaw
         )
     }
@@ -142,6 +145,8 @@ impl Progress {
             text.lines().partition(|line| key(line) == REMAINS);
         let (impacts, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == BALD_IMPACT);
+        let (pouch, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == NUTS);
         let (claimed, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == CLAIMED);
         let (carried, lines): (Vec<&str>, Vec<&str>) =
@@ -230,6 +235,11 @@ impl Progress {
             surveyed,
             remains: read_remains(&remains),
             bald_impacts: read_impacts(&impacts),
+            nuts: pouch
+                .iter()
+                .find_map(|line| line.split_once(' ')?.1.trim().parse::<u8>().ok())
+                .map(NutPouch::with_count)
+                .unwrap_or_default(),
             claimed: claimed
                 .iter()
                 .filter_map(|line| claims(line))
@@ -496,6 +506,7 @@ pub(crate) fn sample() -> Progress {
         surveyed: Explored::default().cells().map(|_| false).collect(),
         remains: sample_remains(),
         bald_impacts: BaldImpacts::default(),
+        nuts: NutPouch::default(),
         claimed: [(Hoard::Artifact, 2), (Hoard::Artifact, 17)]
             .into_iter()
             .collect(),
@@ -528,6 +539,30 @@ fn bald_impacts_round_trip_without_breaking_old_or_damaged_records() {
         1,
     );
     assert_eq!(Progress::from_text(&text), Some(progress));
+}
+
+#[cfg(test)]
+#[test]
+fn older_saves_load_with_a_full_pouch_and_new_saves_keep_the_exact_count() {
+    let old_text = sample().to_text().replace("nuts 60\n", "");
+    let loaded = Progress::from_text(&old_text).expect("an old save still loads");
+    let full = loaded.to_text();
+    assert!(
+        full.lines().any(|line| line == "nuts 60"),
+        "the old save starts full"
+    );
+    for remaining in [0, 7, 59] {
+        let line = format!("nuts {remaining}");
+        let text = full.replace("nuts 60", &line);
+        assert!(
+            Progress::from_text(&text)
+                .expect("a save with a pouch still loads")
+                .to_text()
+                .lines()
+                .any(|value| value == line),
+            "round trip loses the pouch count {remaining}"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -628,11 +663,14 @@ mod tests {
     const V2_WITHOUT_REMAINS: &str = "roadside-picnic progress 2\nsaved 1764500000\nhours 31.25\nstalker 840.5 2.25 -113\ncar -12 0.5 400.125 -1.5\ncarrier -356 -588.5 4.75\nfound 3 9 12\nchapter1 done\nfinished 1\nsurveyed 0110\n";
 
     #[test]
-    fn a_save_without_remains_reads_and_writes_back_unchanged() {
+    fn a_save_without_remains_reads_and_only_adds_the_default_pouch() {
         let read = Progress::from_text(V2_WITHOUT_REMAINS).expect("a v2 save reads");
         assert!(read.remains.records().is_empty());
         assert_eq!(read.found, vec![3, 9, 12]);
-        assert_eq!(read.to_text(), V2_WITHOUT_REMAINS, "byte for byte");
+        assert_eq!(
+            read.to_text(),
+            V2_WITHOUT_REMAINS.replace("surveyed ", "nuts 60\nsurveyed "),
+        );
         let v1 = "roadside-picnic progress 1\nhours 9\nstalker 1 2 3\ncar 4 5 6 0.5\nsurveyed 01\n";
         let read = Progress::from_text(v1).expect("a v1 save reads");
         assert!(read.remains.records().is_empty());
