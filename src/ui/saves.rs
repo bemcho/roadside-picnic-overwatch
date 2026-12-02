@@ -463,9 +463,9 @@ fn answer(confirm: Confirm, menu: &mut Menu, cursor: &mut Cursor, effects: &mut 
     }
 }
 
-const ROW_COLOR: Color = Color::srgb(0.85, 0.84, 0.80);
-const CHOSEN_COLOR: Color = Color::srgb(1.0, 0.89, 0.63);
-const DIM_COLOR: Color = Color::srgb(0.55, 0.54, 0.50);
+pub(super) const ROW_COLOR: Color = Color::srgb(0.85, 0.84, 0.80);
+pub(super) const CHOSEN_COLOR: Color = Color::srgb(1.0, 0.89, 0.63);
+pub(super) const DIM_COLOR: Color = Color::srgb(0.55, 0.54, 0.50);
 const CHOSEN_BACKGROUND: Color = Color::srgba(0.61, 0.48, 0.27, 0.35);
 
 /// The menu's title line: the mode, a question waiting, or the chapter note.
@@ -496,7 +496,7 @@ fn heading(menu: &Menu) -> (String, &'static str) {
     }
 }
 
-fn label(content: impl Into<String>, size: f32, color: Color) -> impl Bundle {
+pub(super) fn label(content: impl Into<String>, size: f32, color: Color) -> impl Bundle {
     (
         Text::new(content),
         TextFont {

@@ -7,6 +7,7 @@ use bevy::render::render_resource::{AsBindGroup, TextureFormat};
 use bevy::shader::ShaderRef;
 
 use crate::assets::{self, load_repeating};
+use crate::zone::influence::GroundInfluence;
 
 use super::cordon::PERIMETER_X;
 use super::roads::RoadNetwork;
@@ -71,6 +72,10 @@ pub(super) struct GroundLayers {
     leg_table: Handle<Image>,
     #[uniform(122)]
     old_road_band: Vec4,
+    #[texture(123)]
+    influence: Handle<Image>,
+    #[uniform(124)]
+    influence_grid: Vec4,
 }
 
 impl MaterialExtension for GroundLayers {
@@ -86,6 +91,7 @@ impl MaterialExtension for GroundLayers {
 pub(super) fn load_terrain_material(
     server: &AssetServer,
     roads: &RoadNetwork,
+    influence: &GroundInfluence,
     images: &mut Assets<Image>,
 ) -> TerrainMaterial {
     let load = |path, is_srgb| load_repeating(server, path, is_srgb);
@@ -121,6 +127,8 @@ pub(super) fn load_terrain_material(
             road_legs: images.add(road_legs),
             leg_table: images.add(leg_table),
             old_road_band: old_road_band(),
+            influence: influence.image.clone(),
+            influence_grid: GroundInfluence::grid(),
         },
     }
 }

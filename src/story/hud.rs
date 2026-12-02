@@ -206,7 +206,73 @@ pub(super) fn despawn_story_hud(mut commands: Commands, panels: Query<Entity, Wi
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
+    use crate::states::InGamePhase;
+    use crate::ui::tests::{displayed, hud_app};
+
+    #[test]
+    fn death_hides_story_prompts_and_restores_them_on_running() {
+        let mut app = hud_app();
+        app.init_resource::<Chapter>()
+            .init_resource::<Walk>()
+            .init_resource::<RideAsked>();
+        app.world_mut().resource_mut::<Chapter>().stage = Stage::Done;
+        app.world_mut().resource_mut::<Walk>().leg = Leg::Ridge;
+        let mut arthur = Arthur::new();
+        arthur.bolt(Vec2::X, 0.0);
+        app.world_mut().spawn(arthur);
+        app.world_mut()
+            .run_system_once(spawn_story_hud)
+            .expect("story HUD spawns");
+        app.world_mut()
+            .run_system_once(update_story_hud)
+            .expect("story HUD updates");
+        app.update();
+
+        let world = app.world_mut();
+        let (line_entity, line) = world
+            .query_filtered::<(Entity, &Text), With<RedSays>>()
+            .single(world)
+            .expect("Red's line");
+        assert_eq!(line.0, text::SHOUT_DOWN);
+        assert!(displayed(world, line_entity));
+
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Dead);
+        app.update();
+        assert!(
+            !displayed(app.world(), line_entity),
+            "the Down! action prompt steps aside"
+        );
+
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Running);
+        app.update();
+        assert!(displayed(app.world(), line_entity));
+
+        app.world_mut().resource_mut::<Walk>().leg = Leg::Done;
+        app.world_mut()
+            .run_system_once(update_story_hud)
+            .expect("finished chapters hide the story");
+        app.update();
+        assert!(!displayed(app.world(), line_entity));
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Dead);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Running);
+        app.update();
+        assert!(
+            !displayed(app.world(), line_entity),
+            "a previously hidden story stays hidden"
+        );
+    }
 
     #[test]
     fn both_chapters_have_a_line_per_stage() {
