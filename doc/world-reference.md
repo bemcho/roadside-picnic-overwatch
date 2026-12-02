@@ -1418,8 +1418,9 @@ the stalker stands still.
   it bolting away from the blast at its sprint for `BOLT` 4 s with one yelp
   (`Cue::Yelp`), however many go off meanwhile; then it recovers home. Other
   mutants pay no heed.
-  *Taken by the anomalies* (`victims.rs`): every standing mutant within
-  `ROAM` 182 m of the stalker is judged as a living body by `effect`
+  *Taken by the anomalies* (`victims.rs`): every standing solitary mutant
+  within `ROAM` 182 m of the stalker, and every member of an active Mutt
+  pack, is judged as a living body by `effect`
   (`Senses::takes`): moving if its pace is above 0.05; a cobweb's touch and a
   heat patch's scorch leave it be. One taken lies as a carcass
   (`Downed::carcass`): a bald presses it to `FLAT` 0.22 of its height and 1.3
@@ -1445,7 +1446,13 @@ the stalker stands still.
   initial X/Z positions are approximately (-3.161, -243.737), (10.669,
   -248.931) and (9.982, -237.684), at least 11 m apart. Ten original Mutt
   circuits remain occupied; other species, site coverage and a Mutt by the
-  Perimeter are retained. The route generator and mutant AI are unchanged.
+  Perimeter are retained. The route generator and individual encounter AI are
+  unchanged. The three share one activity decision and patrol clock: if any
+  standing member is within `ROAM` of the stalker, standing packmates remain
+  active and can be taken by anomalies; otherwise they hold their positions and
+  clock. After a chase or bolt a dog steers back to its own moving slot, while a
+  sunk dog returns there after sinking out of sight rather than at its original
+  starting point.
   `models/mutants/medium/feral_dog.glb` has 4,086 triangles, one 2048 px
   base-colour map, 21 joints and one in-place `preset:quadruped:walk` clip.
   The source faces +X; scale 1 and yaw -90° make it face the wildlife's +Z.

@@ -972,7 +972,9 @@ separation, and habitat bias, and stay in the Zone (`cordon::in_zone`), off the
 Perimeter wall. `mutants::spawn_routes` reassigns two existing Mutts to an
 already-checked Mutt circuit, one-third of a circuit apart, while preserving
 site coverage and a Mutt near the Perimeter; the generated routes and other
-species are unchanged. `move_mutants` can send a `Died` message after a valid
+species are unchanged. The pack shares one activity gate and patrol clock,
+but each dog still senses, chases, strikes and flees independently.
+`move_mutants` can send a `Died` message after a valid
 strike. Harmont, the sanctuary near the hangar and an occupied vehicle prevent
 the hostile loop from targeting the player there.
 

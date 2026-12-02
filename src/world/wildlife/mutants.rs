@@ -17,7 +17,8 @@ use super::wary::{BOLT, FRIGHT, Fence, MuttSenses, Wariness, deeper, whine_gap};
 use super::{BASE, CreatureSound, Cue, HALF_SIZE, Kind, Route, SiteFauna, Terrain, site_fauna};
 
 pub(super) const VIEW_DISTANCE: f32 = 125.0;
-/// Mutants farther than this from the stalker stand still, and safe.
+/// Solitary mutants farther than this from the stalker stand still, and safe.
+/// A pack stays active while any standing member is within this distance.
 pub(super) const ROAM: f32 = VIEW_DISTANCE + 57.0;
 const SANCTUARY: f32 = 40.0;
 const LEASH: f32 = 37.0;
@@ -25,6 +26,42 @@ const WINDUP: f32 = 0.52;
 const LUNGE: f32 = 0.38;
 const IMPACT: f32 = WINDUP + LUNGE * 0.58;
 const SPECIES: [Kind; 4] = [Kind::Bovine, Kind::Chimera, Kind::Fleshdeer, Kind::Mutt];
+
+/// One activity gate and patrol clock for the dogs sharing a circuit.
+#[derive(Component)]
+pub(in crate::world) struct PackPatrol {
+    period: f32,
+    time: f32,
+    active: bool,
+}
+
+impl PackPatrol {
+    pub(super) fn new(route: Route) -> Self {
+        Self {
+            period: TAU / route.speed,
+            time: 0.0,
+            active: false,
+        }
+    }
+
+    fn advance(&mut self, active: bool, dt: f32) {
+        self.active = active;
+        if self.active {
+            self.time = (self.time + dt).rem_euclid(self.period);
+        }
+    }
+
+    pub(super) fn active(&self) -> bool {
+        self.active
+    }
+
+    pub(super) fn time(&self) -> f32 {
+        self.time
+    }
+}
+
+#[derive(Component, Clone, Copy)]
+pub(in crate::world) struct PackMember(pub Entity);
 
 pub(super) fn is_mutant(kind: Kind) -> bool {
     SPECIES.contains(&kind)
@@ -184,7 +221,14 @@ impl Mutant {
         Intent::toward(away * sprint, sprint * dt)
     }
 
-    fn decide(&mut self, from: Vec2, forward: Vec2, target: Option<Vec2>, dt: f32) -> Intent {
+    fn decide(
+        &mut self,
+        from: Vec2,
+        forward: Vec2,
+        target: Option<Vec2>,
+        dt: f32,
+        pack_time: Option<f32>,
+    ) -> Intent {
         if let Activity::Flee { left, from: blast } = self.activity {
             return self.flee(from, forward, blast, left, dt);
         }
@@ -251,7 +295,7 @@ impl Mutant {
             }
         }
 
-        self.patrol_or_return(from, home_distance, dt)
+        self.patrol_or_return(from, home_distance, dt, pack_time)
     }
 
     fn attack(&mut self, elapsed: f32, aim: Vec2, toward: Vec2, reach: f32, dt: f32) -> Intent {
@@ -287,7 +331,13 @@ impl Mutant {
         }
     }
 
-    fn patrol_or_return(&mut self, from: Vec2, home_distance: f32, dt: f32) -> Intent {
+    fn patrol_or_return(
+        &mut self,
+        from: Vec2,
+        home_distance: f32,
+        dt: f32,
+        pack_time: Option<f32>,
+    ) -> Intent {
         self.activity = match self.activity {
             Activity::Patrol if home_distance < LEASH - 1.0 => Activity::Patrol,
             Activity::Recover(left) if left > 0.0 || home_distance > 13.0 => {
@@ -300,7 +350,7 @@ impl Mutant {
         if matches!(self.activity, Activity::Recover(_)) && home_distance > 13.0 {
             return Intent::toward(self.home.center - from, self.walk * 1.4 * dt);
         }
-        self.patrol += dt;
+        self.patrol = pack_time.unwrap_or(self.patrol + dt);
         let (goal, tangent) = self.home.sample(self.patrol);
         let mut intent = Intent::toward(goal - from, self.walk * dt);
         if intent.travel.length_squared() < (self.walk * dt * 0.3).powi(2) {
@@ -438,16 +488,22 @@ type Mutants<'w, 's> = Query<
         &'static mut Mutant,
         &'static mut Wildlife,
         &'static mut Transform,
+        Option<&'static PackMember>,
     ),
     (Without<Player>, Without<Downed>),
 >;
+
+type Surroundings<'w, 's> = (
+    Query<'w, 's, (&'static Collider, &'static GlobalTransform)>,
+    Query<'w, 's, (Entity, &'static mut PackPatrol)>,
+);
 
 pub(in crate::world) fn move_mutants(
     time: Res<Time>,
     terrain: Res<Terrain>,
     player: Query<(&Transform, Option<&Driving>), With<Player>>,
     mut mutants: Mutants,
-    colliders: Query<(&Collider, &GlobalTransform)>,
+    (colliders, mut packs): Surroundings,
     (mut deaths, mut sounds): (MessageWriter<Died>, MessageWriter<CreatureSound>),
     mut wary: MuttSenses,
 ) {
@@ -456,17 +512,39 @@ pub(in crate::world) fn move_mutants(
     let Ok((player, driving)) = player.single() else {
         return;
     };
+    for (entity, mut pack) in &mut packs {
+        let active = mutants.iter().any(|(_, _, pose, member)| {
+            member.is_some_and(|member| member.0 == entity)
+                && pose
+                    .translation
+                    .xz()
+                    .distance_squared(player.translation.xz())
+                    <= ROAM * ROAM
+        });
+        pack.advance(active, dt);
+    }
     if dt <= 0.0 {
         return;
     }
     let target = (driving.is_none() && outside_base(player.translation.xz()))
         .then_some(player.translation.xz());
     let mut caught = false;
-    for (mut mutant, mut animation, mut pose) in &mut mutants {
+    for (mut mutant, mut animation, mut pose, member) in &mut mutants {
         let from = pose.translation.xz();
-        if from.distance_squared(player.translation.xz()) > ROAM * ROAM {
-            continue;
-        }
+        let pack_time = if let Some(member) = member {
+            let Ok((_, pack)) = packs.get(member.0) else {
+                continue;
+            };
+            if !pack.active {
+                continue;
+            }
+            Some(pack.time)
+        } else {
+            if from.distance_squared(player.translation.xz()) > ROAM * ROAM {
+                continue;
+            }
+            None
+        };
         // Aggressive mutants leave the stalker be in the yard and in Harmont.
         let target = target.filter(|&at| {
             !(inside_yard(at) || !in_zone(at))
@@ -481,7 +559,7 @@ pub(in crate::world) fn move_mutants(
         };
         let bolted = mutt && mutant.startle(from, &blasts);
         let prior = mutant.activity;
-        let mut intent = mutant.decide(from, (pose.rotation * Vec3::Z).xz(), target, dt);
+        let mut intent = mutant.decide(from, (pose.rotation * Vec3::Z).xz(), target, dt, pack_time);
         if sensed.whining {
             mutant.walk_warily(&mut intent, dt);
         }
@@ -626,7 +704,7 @@ pub(super) fn routes(terrain: &Terrain) -> Vec<(Kind, Route)> {
 
 /// Reassigns two existing Mutts to the validated circuit near (0, -240),
 /// retaining site coverage and a Mutt near the Perimeter.
-pub(super) fn spawn_routes(terrain: &Terrain) -> Vec<(Kind, Route)> {
+pub(super) fn spawn_routes(terrain: &Terrain) -> (Vec<(Kind, Route)>, Option<Route>) {
     let mut patrols = routes(terrain);
     let Some(anchor) = patrols
         .iter()
@@ -638,8 +716,9 @@ pub(super) fn spawn_routes(terrain: &Terrain) -> Vec<(Kind, Route)> {
         })
         .map(|(_, route)| *route)
     else {
-        return patrols;
+        return (patrols, None);
     };
+    let mut joined = 0;
     for offset in [TAU / 3.0, 2.0 * TAU / 3.0] {
         let donor = patrols
             .iter()
@@ -663,8 +742,9 @@ pub(super) fn spawn_routes(terrain: &Terrain) -> Vec<(Kind, Route)> {
             phase: (anchor.phase + offset).rem_euclid(TAU),
             ..anchor
         };
+        joined += 1;
     }
-    patrols
+    (patrols, (joined > 0).then_some(anchor))
 }
 
 fn keeps_coverage(patrols: &[(Kind, Route)], excluding: usize) -> bool {
@@ -747,27 +827,13 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use bevy::gltf::GltfMaterial;
     use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
+    use bevy::time::TimeUpdateStrategy;
 
     use super::*;
     use crate::assets;
     use crate::world::Pillar;
 
-    #[test]
-    fn existing_mutts_spawn_as_a_spaced_pack_without_losing_other_routes() {
-        let terrain = Terrain::new();
-        let generated = routes(&terrain);
-        let anchor = generated
-            .iter()
-            .filter(|(kind, _)| *kind == Kind::Mutt)
-            .min_by(|a, b| {
-                a.1.center
-                    .distance_squared(Vec2::new(0.0, -240.0))
-                    .total_cmp(&b.1.center.distance_squared(Vec2::new(0.0, -240.0)))
-            })
-            .unwrap()
-            .1;
-        assert!(anchor.center.distance(Vec2::new(5.83, -243.45)) < 0.1);
-
+    fn spawned_wildlife(terrain: &Terrain) -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Mesh>()
@@ -800,6 +866,25 @@ mod tests {
         app.world_mut()
             .run_system_once(super::super::spawn_wildlife)
             .expect("wildlife spawns");
+        app
+    }
+
+    #[test]
+    fn existing_mutts_spawn_as_a_spaced_pack_without_losing_other_routes() {
+        let terrain = Terrain::new();
+        let generated = routes(&terrain);
+        let anchor = generated
+            .iter()
+            .filter(|(kind, _)| *kind == Kind::Mutt)
+            .min_by(|a, b| {
+                a.1.center
+                    .distance_squared(Vec2::new(0.0, -240.0))
+                    .total_cmp(&b.1.center.distance_squared(Vec2::new(0.0, -240.0)))
+            })
+            .unwrap()
+            .1;
+        assert!(anchor.center.distance(Vec2::new(5.83, -243.45)) < 0.1);
+        let mut app = spawned_wildlife(&terrain);
         let world = app.world_mut();
         let mut descriptions = world.query::<(&Wildlife, &crate::world::Describe)>();
         for (motion, describe) in descriptions.iter(world) {
@@ -898,6 +983,505 @@ mod tests {
                 .map(|(_, _, pose)| pose.translation.xz())
                 .collect::<Vec<_>>()
         );
+    }
+
+    struct PackScene {
+        app: App,
+        terrain: Terrain,
+        player: Entity,
+        dogs: [Entity; 3],
+    }
+
+    impl PackScene {
+        fn new() -> Self {
+            let terrain = Terrain::new();
+            let mut app = spawned_wildlife(&terrain);
+            let world = app.world_mut();
+            let mut query = world.query::<(Entity, &Wildlife, &Mutant, &Transform)>();
+            let mut dogs: Vec<_> = query
+                .iter(world)
+                .filter(|(_, motion, mutant, _)| {
+                    motion.kind == Kind::Mutt
+                        && mutant.home.center.distance(Vec2::new(5.83, -243.45)) < 0.1
+                })
+                .map(|(entity, _, _, pose)| (entity, pose.translation.x))
+                .collect();
+            dogs.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let dogs: [Entity; 3] = dogs
+                .into_iter()
+                .map(|(entity, _)| entity)
+                .collect::<Vec<_>>()
+                .try_into()
+                .expect("the three production pack members");
+            let mut others = world.query_filtered::<Entity, With<Mutant>>();
+            let others: Vec<_> = others
+                .iter(world)
+                .filter(|entity| !dogs.contains(entity))
+                .collect();
+            for entity in others {
+                world.entity_mut(entity).remove::<Mutant>();
+            }
+            let player = world.spawn((Player::default(), Transform::IDENTITY)).id();
+            app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .add_message::<Died>()
+            .add_message::<CreatureSound>()
+            .add_message::<crate::zone::AnomalyDischarged>()
+            .add_systems(Update, move_mutants);
+            let mut scene = Self {
+                app,
+                terrain,
+                player,
+                dogs,
+            };
+            scene.place_player(Vec2::new(-500.0, -248.93));
+            scene.tick();
+            scene
+        }
+
+        fn place_player(&mut self, at: Vec2) {
+            self.app
+                .world_mut()
+                .get_mut::<Transform>(self.player)
+                .unwrap()
+                .translation = at.extend(self.terrain.mesh_height_at(at)).xzy();
+        }
+
+        fn tick(&mut self) {
+            self.app.update();
+        }
+
+        fn positions(&self) -> [Vec2; 3] {
+            self.dogs.map(|dog| {
+                self.app
+                    .world()
+                    .get::<Transform>(dog)
+                    .unwrap()
+                    .translation
+                    .xz()
+            })
+        }
+
+        fn minimum_distance(&self) -> f32 {
+            let points = self.positions();
+            points[0]
+                .distance(points[1])
+                .min(points[0].distance(points[2]))
+                .min(points[1].distance(points[2]))
+        }
+
+        fn slot_error(&self, first: Entity, second: Entity) -> f32 {
+            let phase = |dog: Entity| {
+                let mutant = self.app.world().get::<Mutant>(dog).unwrap();
+                let at = self
+                    .app
+                    .world()
+                    .get::<Transform>(dog)
+                    .unwrap()
+                    .translation
+                    .xz();
+                let normalized = (at - mutant.home.center) / mutant.home.radius;
+                (normalized.y.atan2(normalized.x), mutant.home.phase)
+            };
+            let (actual_a, original_a) = phase(first);
+            let (actual_b, original_b) = phase(second);
+            (actual_a - actual_b - original_a + original_b + PI).rem_euclid(TAU) - PI
+        }
+    }
+
+    #[test]
+    fn pack_stays_spaced_at_the_roam_boundary_and_after_exit_and_reentry() {
+        let mut scene = PackScene::new();
+        let initial = scene.positions();
+        for _ in 0..100 {
+            scene.tick();
+        }
+        assert_eq!(scene.positions(), initial, "a distant pack must stay still");
+        scene.place_player(Vec2::new(-171.38, -248.93));
+        let mut closest = f32::INFINITY;
+        let mut traveled = [0.0_f32; 3];
+        for _ in 0..1600 {
+            scene.tick();
+            closest = closest.min(scene.minimum_distance());
+            for (i, at) in scene.positions().into_iter().enumerate() {
+                traveled[i] = traveled[i].max(at.distance(initial[i]));
+            }
+        }
+        scene.place_player(Vec2::new(-500.0, -248.93));
+        let exit = scene.positions();
+        for _ in 0..100 {
+            scene.tick();
+        }
+        assert_eq!(
+            scene.positions(),
+            exit,
+            "all pack members must freeze together"
+        );
+        scene.place_player(Vec2::new(43.0, -243.737));
+        let resume_time = scene.app.world().resource::<Time>().elapsed_secs();
+        scene.tick();
+        let resumed = scene.positions();
+        let largest_step = exit
+            .into_iter()
+            .zip(resumed)
+            .map(|(a, b)| a.distance(b))
+            .fold(0.0_f32, f32::max);
+        for _ in 0..400 {
+            scene.tick();
+            closest = closest.min(scene.minimum_distance());
+        }
+        let elapsed = scene.app.world().resource::<Time>().elapsed_secs() - resume_time;
+        let home = scene.app.world().get::<Mutant>(scene.dogs[0]).unwrap().home;
+        let position = (exit[0] - home.center) / home.radius;
+        let phase = position.y.atan2(position.x) + home.speed * elapsed;
+        let (sin, cos) = phase.sin_cos();
+        let expected = home.center + home.radius * Vec2::new(cos, sin);
+        println!(
+            "boundary/reentry closest {closest:.3} m, first step {largest_step:.4} m, phase position error {:.3} m",
+            scene.positions()[0].distance(expected)
+        );
+        assert!(
+            scene.positions()[0].distance(expected) < 0.5,
+            "reentry must continue the held patrol phase"
+        );
+        assert!(closest > 2.0, "pack members converged to {closest:.3} m");
+        assert!(
+            traveled.into_iter().all(|distance| distance > 1.0),
+            "{traveled:?}"
+        );
+        assert!(
+            largest_step <= 0.07,
+            "reentry teleported a dog {largest_step} m"
+        );
+    }
+
+    #[test]
+    fn a_chasing_packmate_rejoins_its_original_slot_without_a_jump() {
+        let mut scene = PackScene::new();
+        scene.place_player(Vec2::new(43.0, -243.737));
+        for _ in 0..40 {
+            scene.tick();
+        }
+        let west = scene.dogs[0];
+        let at = scene.positions()[0];
+        scene.place_player(at + Vec2::NEG_X * 10.0);
+        scene.tick();
+        assert!(matches!(
+            scene.app.world().get::<Mutant>(west).unwrap().activity,
+            Activity::Chase(_)
+        ));
+        assert!(scene.dogs[1..].iter().all(|&dog| matches!(
+            scene.app.world().get::<Mutant>(dog).unwrap().activity,
+            Activity::Patrol
+        )));
+        for _ in 0..80 {
+            let at = scene.positions()[0];
+            scene.place_player(at + Vec2::NEG_X * 10.0);
+            scene.tick();
+        }
+        scene.place_player(Vec2::new(43.0, -243.737));
+        let mut largest_step = 0.0_f32;
+        let mut closest = f32::INFINITY;
+        for _ in 0..2400 {
+            let before = scene.positions();
+            scene.tick();
+            let after = scene.positions();
+            for (a, b) in before.into_iter().zip(after) {
+                largest_step = largest_step.max(a.distance(b));
+            }
+            closest = closest.min(scene.minimum_distance());
+        }
+        let error = scene.slot_error(west, scene.dogs[1]);
+        assert!(
+            error.abs() < 0.15,
+            "the returning dog lost its slot by {error:.3} rad"
+        );
+        assert!(
+            closest > 2.0,
+            "returning packmates converged to {closest:.3} m"
+        );
+        assert!(
+            largest_step <= 0.27,
+            "a dog jumped {largest_step:.3} m in one frame"
+        );
+    }
+
+    #[test]
+    fn an_active_packmate_beyond_individual_roam_can_be_taken_by_an_anomaly() {
+        use crate::zone::{Anomaly, AnomalyKind, Cycle, senses::WildlifeTaken};
+
+        let mut scene = PackScene::new();
+        let east = scene.dogs[2];
+        let at = scene.positions()[2];
+        let player = Vec2::new(-171.38, -248.93);
+        assert!(at.distance(player) > ROAM);
+        scene.place_player(player);
+        scene.app.world_mut().spawn((
+            Anomaly::new(AnomalyKind::MosquitoBald, 7),
+            Cycle::default(),
+            GlobalTransform::from_translation(at.extend(scene.terrain.mesh_height_at(at)).xzy()),
+        ));
+        scene
+            .app
+            .add_message::<WildlifeTaken>()
+            .add_systems(Update, super::super::take_mutants.after(move_mutants));
+        scene.tick();
+        assert!(
+            scene.app.world().get::<Downed>(east).is_some(),
+            "an active packmate must not walk safely through a bald"
+        );
+        let taken: Vec<_> = scene
+            .app
+            .world_mut()
+            .resource_mut::<Messages<WildlifeTaken>>()
+            .drain()
+            .collect();
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].species, Kind::Mutt);
+    }
+
+    #[test]
+    fn a_fallen_packmate_returns_to_its_current_slot_after_sinking() {
+        use crate::world::explosions::Blast;
+
+        let mut scene = PackScene::new();
+        scene.place_player(Vec2::new(43.0, -243.737));
+        scene
+            .app
+            .add_message::<Blast>()
+            .add_systems(Update, super::super::fell_downed.after(move_mutants));
+        for _ in 0..200 {
+            scene.tick();
+        }
+        let dog = scene.dogs[0];
+        scene
+            .app
+            .world_mut()
+            .entity_mut(dog)
+            .insert(Downed::new(1.0));
+        let mut hidden = false;
+        for _ in 0..1000 {
+            scene.tick();
+            if scene.app.world().get::<Visibility>(dog) == Some(&Visibility::Hidden) {
+                hidden = true;
+            }
+            if scene.app.world().get::<Downed>(dog).is_none() {
+                break;
+            }
+        }
+        assert!(hidden, "the dog must sink out of sight before returning");
+        assert!(scene.app.world().get::<Downed>(dog).is_none());
+        let error = scene.slot_error(dog, scene.dogs[1]);
+        assert!(
+            error.abs() < 0.15,
+            "respawn lost the pack slot by {error:.3} rad"
+        );
+        assert!(scene.minimum_distance() > 2.0, "respawn stacked the pack");
+    }
+
+    #[test]
+    fn packmates_keep_clear_when_each_can_chase_and_rejoin() {
+        let center = Vec2::new(5.830_017, -243.450_62);
+        for index in 0..3 {
+            let mut scene = PackScene::new();
+            let outward = (scene.positions()[index] - center).normalize();
+            let mut chased = false;
+            for _ in 0..80 {
+                let at = scene.positions()[index];
+                scene.place_player(at + outward * 18.0);
+                scene.tick();
+                chased |= matches!(
+                    scene
+                        .app
+                        .world()
+                        .get::<Mutant>(scene.dogs[index])
+                        .unwrap()
+                        .activity,
+                    Activity::Chase(_)
+                );
+            }
+            assert!(chased, "dog {index} did not chase");
+            scene.place_player(center + Vec2::NEG_Y * 100.0);
+            let mut closest = f32::INFINITY;
+            for _ in 0..2400 {
+                scene.tick();
+                closest = closest.min(scene.minimum_distance());
+            }
+            assert!(
+                closest > 2.0,
+                "returning dog {index} passed within {closest:.3} m of a packmate"
+            );
+            let peer = scene.dogs[(index + 1) % 3];
+            let error = scene.slot_error(scene.dogs[index], peer);
+            println!("dog {index}: closest rejoin {closest:.3} m, slot error {error:.3} rad");
+            assert!(
+                error.abs() < 0.15,
+                "dog {index} lost its slot by {error:.3}"
+            );
+        }
+    }
+
+    #[test]
+    fn pack_slots_keep_time_while_every_member_is_chasing() {
+        let mut scene = PackScene::new();
+        let center = Vec2::new(5.830_017, -243.450_62);
+        let start = scene.app.world().resource::<Time>().elapsed_secs();
+        scene.place_player(center);
+        scene.tick();
+        assert!(scene.dogs.iter().all(|&dog| matches!(
+            scene.app.world().get::<Mutant>(dog).unwrap().activity,
+            Activity::Chase(_)
+        )));
+        for _ in 0..39 {
+            scene.tick();
+        }
+        scene.place_player(center + Vec2::NEG_Y * 100.0);
+        for _ in 0..2400 {
+            scene.tick();
+        }
+        let elapsed = scene.app.world().resource::<Time>().elapsed_secs() - start;
+        for dog in scene.dogs {
+            let mutant = scene.app.world().get::<Mutant>(dog).unwrap();
+            let phase = mutant.home.phase + mutant.home.speed * elapsed;
+            let (sin, cos) = phase.sin_cos();
+            let expected = mutant.home.center + mutant.home.radius * Vec2::new(cos, sin);
+            let actual = scene
+                .app
+                .world()
+                .get::<Transform>(dog)
+                .unwrap()
+                .translation
+                .xz();
+            assert!(
+                actual.distance(expected) < 0.6,
+                "a dog lost active patrol time: {actual:?} versus {expected:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_packmate_away_from_home_keeps_the_whole_pack_active_near_the_player() {
+        let mut scene = PackScene::new();
+        let center = Vec2::new(5.830_017, -243.450_62);
+        let outward = (scene.positions()[0] - center).normalize();
+        let dog = scene.dogs[0];
+        let mut chased = false;
+        for _ in 0..80 {
+            let at = scene.positions()[0];
+            scene.place_player(at + outward * 18.0);
+            scene.tick();
+            chased |= matches!(
+                scene.app.world().get::<Mutant>(dog).unwrap().activity,
+                Activity::Chase(_)
+            );
+        }
+        assert!(chased);
+        let player = center + outward * 200.0;
+        assert!(scene.positions()[0].distance(player) < ROAM);
+        scene.place_player(player);
+        let before = scene.positions();
+        for _ in 0..40 {
+            scene.tick();
+        }
+        let after = scene.positions();
+        assert!(
+            before
+                .into_iter()
+                .zip(after)
+                .all(|(a, b)| a.distance(b) > 0.1),
+            "a nearby member outside the circuit must keep every packmate active: {before:?} -> {after:?}"
+        );
+    }
+
+    #[test]
+    fn packmates_whine_and_flee_independently() {
+        use crate::zone::{Anomaly, AnomalyDischarged, AnomalyKind, Cycle};
+
+        let mut scene = PackScene::new();
+        scene.place_player(Vec2::new(43.0, -243.737));
+        let west = scene.dogs[0];
+        let at = scene.positions()[0];
+        let bald = at + Vec2::NEG_X * 5.3;
+        scene.app.world_mut().spawn((
+            Anomaly::new(AnomalyKind::MosquitoBald, 7),
+            Cycle::default(),
+            GlobalTransform::from_translation(
+                bald.extend(scene.terrain.mesh_height_at(bald)).xzy(),
+            ),
+        ));
+        scene.tick();
+        let whines: Vec<_> = scene
+            .app
+            .world_mut()
+            .resource_mut::<Messages<CreatureSound>>()
+            .drain()
+            .filter(|sound| sound.cue == Cue::Whine)
+            .collect();
+        assert_eq!(whines.len(), 1);
+        assert_eq!(scene.app.world().get::<Mutant>(west).unwrap().whines, 1);
+        assert!(
+            scene.dogs[1..]
+                .iter()
+                .all(|&dog| scene.app.world().get::<Mutant>(dog).unwrap().whines == 0)
+        );
+        let blast = at + Vec2::NEG_X * 36.0;
+        scene
+            .app
+            .world_mut()
+            .resource_mut::<Messages<AnomalyDischarged>>()
+            .write(AnomalyDischarged {
+                index: 0,
+                kind: AnomalyKind::Lightning,
+                at: blast.extend(scene.terrain.mesh_height_at(blast)).xzy(),
+            });
+        scene.tick();
+        assert!(matches!(
+            scene.app.world().get::<Mutant>(west).unwrap().activity,
+            Activity::Flee { .. }
+        ));
+        assert!(scene.dogs[1..].iter().all(|&dog| matches!(
+            scene.app.world().get::<Mutant>(dog).unwrap().activity,
+            Activity::Patrol
+        )));
+        let yelps = scene
+            .app
+            .world_mut()
+            .resource_mut::<Messages<CreatureSound>>()
+            .drain()
+            .filter(|sound| sound.cue == Cue::Yelp)
+            .count();
+        assert_eq!(yelps, 1);
+    }
+
+    #[test]
+    fn a_packmate_warns_and_strikes_without_recruiting_the_others() {
+        let mut scene = PackScene::new();
+        let west = scene.dogs[0];
+        let stalker = scene.positions()[0] + Vec2::NEG_X * 18.0;
+        scene.place_player(stalker);
+        let mut warned = false;
+        let mut strikes = 0;
+        for _ in 0..110 {
+            scene.tick();
+            warned |= scene.app.world().get::<Wildlife>(west).unwrap().lunge < -0.3;
+            strikes += scene
+                .app
+                .world_mut()
+                .resource_mut::<Messages<CreatureSound>>()
+                .drain()
+                .filter(|sound| sound.cue == Cue::Strike)
+                .count();
+            if strikes > 0 {
+                break;
+            }
+        }
+        assert!(warned, "the dog must brace before it strikes");
+        assert_eq!(strikes, 1);
+        assert!(scene.dogs[1..].iter().all(|&dog| matches!(
+            scene.app.world().get::<Mutant>(dog).unwrap().activity,
+            Activity::Patrol
+        )));
     }
 
     #[test]

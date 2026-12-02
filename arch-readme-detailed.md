@@ -2235,7 +2235,12 @@ against the rendered ground; the resulting height is reused once it lies still.
 `spawn_routes` assigns two of the existing Mutts to the already-validated
 circuit near (5.83, -243.45), with starts one-third of a circuit apart. It
 retains the other species, site coverage, a Mutt near the Perimeter and ten of
-the twelve original Mutt circuits. It changes no temperament or movement AI.
+the twelve original Mutt circuits. A `PackPatrol` advances one shared clock
+while any standing packmate is within `ROAM` of the stalker; otherwise the
+standing dogs hold their positions and clock together. Each dog keeps its own
+slot, temperament and encounter decisions, steering back to the moving slot
+after chasing or fleeing. A sunk dog returns to that slot, not its old starting
+point.
 
 `Mutant::decide` (`wildlife/mutants.rs:107`) runs a small `Activity` machine
 (`:41-51`) per mutant, leashed to its home route:

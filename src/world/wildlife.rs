@@ -244,9 +244,22 @@ pub(super) fn spawn_wildlife(
             for (kind, route, flight) in flight_routes(&terrain) {
                 spawn_creature(wildlife, &models, &terrain, kind, route, Some(flight));
             }
-            for (kind, route) in mutants::spawn_routes(&terrain) {
-                spawn_creature(wildlife, &models, &terrain, kind, route, None)
-                    .insert(mutants::Mutant::new(kind, route));
+            let (routes, pack) = mutants::spawn_routes(&terrain);
+            let pack = pack.map(|route| {
+                (
+                    route.center,
+                    wildlife.spawn(mutants::PackPatrol::new(route)).id(),
+                )
+            });
+            for (kind, route) in routes {
+                let mut creature = spawn_creature(wildlife, &models, &terrain, kind, route, None);
+                creature.insert(mutants::Mutant::new(kind, route));
+                if let Some((center, pack)) = pack
+                    && kind == Kind::Mutt
+                    && route.center == center
+                {
+                    creature.insert(mutants::PackMember(pack));
+                }
             }
             wildlife.spawn((
                 machines::MachineYard,

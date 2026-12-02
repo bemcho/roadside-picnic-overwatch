@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 use super::machines::Machine;
 use super::movement::{Wildlife, smooth};
-use super::mutants::Mutant;
+use super::mutants::{Mutant, PackMember, PackPatrol};
 use super::{Kind, Terrain};
 use crate::world::explosions::Blast;
 
@@ -102,6 +102,7 @@ type Fallen<'w, 's> = Query<
         &'static mut Transform,
         &'static mut Wildlife,
         Option<&'static mut Mutant>,
+        Option<&'static PackMember>,
         &'static mut Visibility,
         Has<Machine>,
     ),
@@ -114,10 +115,13 @@ pub(in crate::world) fn fell_downed(
     time: Res<Time>,
     terrain: Res<Terrain>,
     mut downed: Fallen,
+    packs: Query<&PackPatrol>,
     mut blasts: MessageWriter<Blast>,
 ) {
     let dt = time.delta_secs();
-    for (entity, mut down, mut pose, mut motion, mutant, mut visibility, machine) in &mut downed {
+    for (entity, mut down, mut pose, mut motion, mutant, member, mut visibility, machine) in
+        &mut downed
+    {
         if machine && down.shot && down.rest.is_none() {
             blasts.write(Blast {
                 at: pose.translation + Vec3::Y * pose.scale.y * 0.45,
@@ -135,7 +139,10 @@ pub(in crate::world) fn fell_downed(
             if let Some(mut mutant) = mutant {
                 *mutant = mutant.reborn(motion.kind);
             }
-            *pose = motion.initial_pose(&terrain);
+            let time = member
+                .and_then(|member| packs.get(member.0).ok())
+                .map_or(0.0, PackPatrol::time);
+            *pose = motion.pose_at(&terrain, time);
             *visibility = Visibility::Inherited;
             commands.entity(entity).remove::<Downed>();
             continue;
