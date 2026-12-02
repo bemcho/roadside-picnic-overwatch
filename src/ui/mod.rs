@@ -877,7 +877,7 @@ pub(crate) mod tests {
     use crate::assets::gpu_scans::GpuScans;
     use crate::player::{Cause, Died, PlayerCamera, Respawn, Who};
     use crate::save::LoadSave;
-    use crate::states::{Expedition, SaveMenu, SplashPhase};
+    use crate::states::{Expedition, InventoryView, SaveMenu, SplashPhase};
     use crate::world::{PlantsGrowing, Terrain};
 
     pub(crate) fn hud_app() -> App {
@@ -901,6 +901,8 @@ pub(crate) mod tests {
         .add_sub_state::<InGamePhase>()
         .add_sub_state::<CutScene>()
         .add_sub_state::<Expedition>()
+        .add_sub_state::<InventoryView>()
+        .init_resource::<crate::zone::inventory::Inventory>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<AudioMode>()
@@ -917,6 +919,7 @@ pub(crate) mod tests {
         .add_message::<LoadSave>()
         .add_message::<ProgressSaved>()
         .add_message::<Collected>()
+        .add_message::<crate::zone::collect::PickupRefused>()
         .configure_sets(
             PostUpdate,
             (UiSystems::Prepare, UiSystems::Layout, UiSystems::PostLayout).chain(),
