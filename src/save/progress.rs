@@ -7,6 +7,7 @@ use bevy::prelude::*;
 
 #[cfg(test)]
 use crate::world::Explored;
+use crate::world::{baked_spot, resolve_prop};
 use crate::zone::carry::{Placed, PlacedProps};
 use crate::zone::collect::{Claimed, Collectible, Hoard};
 use crate::zone::inventory::Inventory;
@@ -29,11 +30,14 @@ const NUTS: &str = "nuts";
 const CLAIMED: &str = "claimed";
 /// The key of the carried things' line, `carried <hoard> <id>...` in the order
 /// taken, written after the claimed lines (`claimed` stays the record of what
-/// was taken; these are the ones still in the stalker's hands).
+/// was taken; these are the ones still in the stalker's hands). A prop adds
+/// its row's baked spot, `prop <row> <x0> <z0>`, so a rebake that renumbers
+/// the dressing finds it again (`world::resolve_prop`).
 const CARRIED: &str = "carried";
-/// The key of a placed prop's line, `placed <row> <x> <z> <yaw>`, one per
-/// prop the stalker put down (`zone::carry::PlacedProps`, oldest first),
-/// written after the carried line.
+/// The key of a placed prop's line, `placed <row> <x0> <z0> <x> <z> <yaw>`,
+/// one per prop the stalker put down (`zone::carry::PlacedProps`, oldest
+/// first), written after the carried line; `x0 z0` is the row's baked spot,
+/// as on the carried line. The older `placed <row> <x> <z> <yaw>` reads by id.
 const PLACED: &str = "placed";
 /// The key of a vehicle wreck's line, one per wreck, written after the remains.
 const WRECK: &str = "wreck";
@@ -306,7 +310,13 @@ fn carried_line(carried: &Inventory) -> String {
     let things: Vec<String> = carried
         .carried()
         .iter()
-        .map(|item| format!("{} {}", item.hoard.word(), item.id))
+        .map(|item| {
+            let spot = match item.hoard {
+                Hoard::Prop => spot_words(item.id),
+                _ => String::new(),
+            };
+            format!("{} {}{spot}", item.hoard.word(), item.id)
+        })
         .collect();
     if things.is_empty() {
         String::new()
@@ -315,41 +325,68 @@ fn carried_line(carried: &Inventory) -> String {
     }
 }
 
-/// What one `carried` line holds; none when any part of it is damaged.
+/// ` <x0> <z0>`: where carryable row `row` was baked, to 2 decimals.
+fn spot_words(row: u16) -> String {
+    baked_spot(row).map_or_else(String::new, |at| format!(" {:.2} {:.2}", at.x, at.y))
+}
+
+/// The row a saved prop means: by its baked spot when the save gives one
+/// (`None` when no carryable row lies there any more), else by its id.
+fn saved_row(row: &str, spot: Option<(&str, &str)>) -> Option<Option<u16>> {
+    let row: u16 = row.parse().ok()?;
+    Some(match spot {
+        Some((x0, z0)) => resolve_prop(row, Vec2::new(finite(x0)?, finite(z0)?)),
+        None => Some(row),
+    })
+}
+
+/// What one `carried` line holds; none when any part of it is damaged. A
+/// prop whose baked spot holds no carryable row any more is dropped alone.
 fn carried_things(line: &str) -> Option<Inventory> {
-    let words: Vec<&str> = line.split_whitespace().skip(1).collect();
-    if words.is_empty() || !words.len().is_multiple_of(2) {
-        return None;
+    let mut words = line.split_whitespace().skip(1).peekable();
+    words.peek()?;
+    let mut things = Vec::new();
+    while let Some(word) = words.next() {
+        let hoard = Hoard::from_word(word)?;
+        let id = words.next()?;
+        // A prop's baked spot follows its id; no hoard's word is a number.
+        let spot = match words.peek() {
+            Some(next) if hoard == Hoard::Prop && next.parse::<f32>().is_ok() => {
+                Some((words.next()?, words.next()?))
+            }
+            _ => None,
+        };
+        if let Some(id) = saved_row(id, spot)? {
+            things.push(Collectible { hoard, id });
+        }
     }
-    let things: Vec<Collectible> = words
-        .chunks(2)
-        .map(|pair| {
-            Some(Collectible {
-                hoard: Hoard::from_word(pair[0])?,
-                id: pair[1].parse().ok()?,
-            })
-        })
-        .collect::<Option<_>>()?;
     Some(things.into_iter().collect())
 }
 
-/// `placed <row> <x> <z> <yaw>`.
+/// `placed <row> <x0> <z0> <x> <z> <yaw>`.
 fn placed_line(mark: &Placed) -> String {
     format!(
-        "{PLACED} {} {} {} {}\n",
-        mark.row, mark.at.x, mark.at.y, mark.yaw
+        "{PLACED} {}{} {} {} {}\n",
+        mark.row,
+        spot_words(mark.row),
+        mark.at.x,
+        mark.at.y,
+        mark.yaw
     )
 }
 
-/// One `placed` line's prop; none when it is damaged (`PlacedProps` drops a
+/// One `placed` line's prop, either form; none when it is damaged or its
+/// baked spot holds no carryable row any more (`PlacedProps` also drops a
 /// row that is no carryable prop as it collects them).
 fn placed_prop(line: &str) -> Option<Placed> {
     let words: Vec<&str> = line.split_whitespace().collect();
-    let [_, row, x, z, yaw] = words.as_slice() else {
-        return None;
+    let (row, spot, [x, z, yaw]) = match words.as_slice() {
+        [_, row, x0, z0, x, z, yaw] => (row, Some((*x0, *z0)), [x, z, yaw]),
+        [_, row, x, z, yaw] => (row, None, [x, z, yaw]),
+        _ => return None,
     };
     Some(Placed {
-        row: row.parse().ok()?,
+        row: saved_row(row, spot)??,
         at: Vec2::new(finite(x)?, finite(z)?),
         yaw: finite(yaw)?,
     })
@@ -876,10 +913,16 @@ mod tests {
             .collect();
         let text = saved.to_text();
         let lines = format!(
-            "carried prop {}\nplaced {} 12.5 -3.25 1.5\nplaced {} -400 80.75 0\nwreck 2 ",
-            rows[0], rows[1], rows[2]
+            "carried prop {}{}\nplaced {}{} 12.5 -3.25 1.5\nplaced {}{} -400 80.75 0\nwreck 2 ",
+            rows[0],
+            spot_words(rows[0]),
+            rows[1],
+            spot_words(rows[1]),
+            rows[2],
+            spot_words(rows[2]),
         );
         assert!(text.contains(&lines), "{text}");
+        assert!(spot_words(rows[0]).len() > 4, "a baked spot is written");
         assert_eq!(Progress::from_text(&text), Some(saved));
         let old = Progress::from_text(V2_WITHOUT_REMAINS).expect("a v2 save reads");
         assert_eq!(old.placed, PlacedProps::default());
@@ -887,6 +930,91 @@ mod tests {
         assert!(!plain.contains("placed") && !plain.contains("prop"));
         let reread = Progress::from_text(&plain).expect("it reads");
         assert_eq!(reread.to_text(), plain, "an old save writes back unchanged");
+    }
+
+    /// The words of a `placed` line for `row` at `x0 z0` put at (1, 2).
+    fn placed_words(row: u16, x0: f32, z0: f32) -> String {
+        format!("placed {row} {x0:.2} {z0:.2} 1 2 0.5")
+    }
+
+    #[test]
+    // A rebake renumbered the rows: a saved prop is found by its baked spot,
+    // carried or placed; one whose spot holds no carryable row is dropped
+    // alone, and what else the line carries stays.
+    fn a_saved_prop_survives_a_renumbering_rebake() {
+        let rows = props(2);
+        let spot = baked_spot(rows[0]).expect("baked");
+        let fixed = (0..crate::world::dressing_row_count())
+            .find(|&id| crate::world::carryable(id).is_none())
+            .expect("fixed dressing");
+        let base = progress().to_text();
+        let with = |lines: &str| base.replace("surveyed", &format!("{lines}surveyed"));
+        // Saved under the other prop's id, or a fixed row's: the spot wins.
+        for stale in [rows[1], fixed, 60_000] {
+            let lines = format!(
+                "carried artifact 17 prop {stale} {:.2} {:.2}\n",
+                spot.x, spot.y
+            );
+            let read = Progress::from_text(&with(&lines)).expect("it reads");
+            assert_eq!(
+                read.carried.carried(),
+                [thing(Hoard::Artifact, 17), thing(Hoard::Prop, rows[0])],
+                "carried as {stale}"
+            );
+            let read =
+                Progress::from_text(&with(&format!("{}\n", placed_words(stale, spot.x, spot.y))))
+                    .expect("it reads");
+            assert_eq!(read.placed.placed()[0].row, rows[0], "placed as {stale}");
+        }
+        // The row moved or was removed: nothing carryable lies there now.
+        let gone = format!(
+            "carried artifact 17 prop {} 99999.00 -99999.00\n{}\n",
+            rows[0],
+            placed_words(rows[0], 99_999.0, -99_999.0)
+        );
+        let read = Progress::from_text(&with(&gone)).expect("it reads");
+        assert_eq!(read.carried.carried(), [thing(Hoard::Artifact, 17)]);
+        assert_eq!(read.placed, PlacedProps::default());
+        assert_eq!(
+            read.claimed,
+            progress().claimed,
+            "the rest of the save stays"
+        );
+    }
+
+    #[test]
+    // A save from before the baked spots reads its props by id, and writes
+    // the new form back.
+    fn the_old_id_only_form_reads_by_id() {
+        let rows = props(2);
+        let old = format!(
+            "carried prop {} artifact 17\nplaced {} 3.5 -4 0.25\n",
+            rows[0], rows[1]
+        );
+        let base = progress().to_text();
+        let read = Progress::from_text(&base.replace("surveyed", &format!("{old}surveyed")))
+            .expect("it reads");
+        assert_eq!(
+            read.carried.carried(),
+            [thing(Hoard::Prop, rows[0]), thing(Hoard::Artifact, 17)]
+        );
+        let mark = read.placed.placed()[0];
+        assert_eq!(
+            (mark.row, mark.at, mark.yaw),
+            (rows[1], Vec2::new(3.5, -4.0), 0.25)
+        );
+        let written = read.to_text();
+        assert!(written.contains(&format!(
+            "carried prop {}{} artifact 17\n",
+            rows[0],
+            spot_words(rows[0])
+        )));
+        assert!(written.contains(&format!(
+            "placed {}{} 3.5 -4 0.25\n",
+            rows[1],
+            spot_words(rows[1])
+        )));
+        assert_eq!(Progress::from_text(&written), Some(read));
     }
 
     #[test]
@@ -910,6 +1038,8 @@ mod tests {
             "placed x 3 4 0".to_string(),
             format!("placed {fixed} 3 4 0"),
             "placed 70000 3 4 0".to_string(),
+            format!("placed {} 1 NaN 3 4 0", rows[1]),
+            format!("placed {} 1 2 3 4", rows[1]),
         ] {
             let text = good.replace("surveyed", &format!("{bad}\nsurveyed"));
             let read = Progress::from_text(&text).expect("the save still reads");
@@ -930,6 +1060,8 @@ mod tests {
             "carried artifact x",
             "carried artifact -4",
             "carried artifact 70000",
+            "carried prop 5 1.5",
+            "carried prop 5 1.5 NaN",
         ] {
             let text = good.replace("carried artifact 17", bad);
             let read = Progress::from_text(&text).expect("the save still reads");

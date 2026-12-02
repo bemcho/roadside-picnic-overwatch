@@ -289,6 +289,42 @@ pub(crate) fn carryable(id: u16) -> Option<(ZoneProp, Weight)> {
     }
 }
 
+/// How far a saved prop's baked spot may lie from its row's: the save
+/// writes it to 2 decimals, and a rebake may nudge a row a little.
+pub(crate) const SAVED_SPOT_SLACK: f32 = 0.5;
+
+/// Where carryable row `id` was baked: what a save keeps beside the id, so
+/// the prop is found again after a rebake renumbers the rows.
+pub(crate) fn baked_spot(id: u16) -> Option<Vec2> {
+    carryable(id)?;
+    ROWS.get(usize::from(id)).map(|row| row.at)
+}
+
+/// The carryable row a save means by `id` baked at `spot`: `id` while that
+/// row still lies there, else the carryable row nearest the spot within
+/// `SAVED_SPOT_SLACK` (a rebake renumbered them); none when it is gone.
+pub(crate) fn resolve_prop(id: u16, spot: Vec2) -> Option<u16> {
+    resolve_in(&ROWS, id, spot)
+}
+
+/// `resolve_prop` over `rows`. The scan runs only on loading a save whose
+/// ids no longer match (after a rebake), once per saved prop: there is
+/// nothing to precompute for it.
+pub(crate) fn resolve_in(rows: &[Row], id: u16, spot: Vec2) -> Option<u16> {
+    let fits = |row: &Row| {
+        matches!(row.look, Look::Prop(prop) if heft(prop).is_some())
+            && row.at.distance(spot) <= SAVED_SPOT_SLACK
+    };
+    if rows.get(usize::from(id)).is_some_and(fits) {
+        return Some(id);
+    }
+    rows.iter()
+        .enumerate()
+        .filter(|(_, row)| fits(row))
+        .min_by(|(_, a), (_, b)| a.at.distance(spot).total_cmp(&b.at.distance(spot)))
+        .and_then(|(index, _)| u16::try_from(index).ok())
+}
+
 /// How many rows the table holds.
 #[cfg(test)]
 pub(crate) fn row_count() -> u16 {

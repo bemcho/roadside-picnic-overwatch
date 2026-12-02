@@ -3291,10 +3291,17 @@ the stalker stands still.
   without one carries nothing; what no longer fits the slots is dropped on
   reading, and a saved big thing needs no helper to come back. Loading sets
   `Inventory` with `Claimed`, a replay and a Chapter 4 retry keep the newest
-  save's. A carried prop is `prop <row>` on that line. After it come optional
-  `placed <row> <x> <z> <yaw>` lines, one per prop put down
-  (`zone::carry::PlacedProps`, oldest first, at most 64): a damaged one, or
-  one whose row is no carryable prop (a rebaked dressing), is dropped alone;
+  save's. A carried prop is `prop <row> <x0> <z0>` on that line, `x0 z0`
+  the row's baked spot to 2 decimals. After it come optional `placed <row>
+  <x0> <z0> <x> <z> <yaw>` lines, one per prop put down
+  (`zone::carry::PlacedProps`, oldest first, at most 64). A DressingLab
+  rebake renumbers rows, so a prop is found by its baked spot
+  (`world::resolve_prop`): its own row while it still lies within 0.5 m
+  (`SAVED_SPOT_SLACK`), else the nearest carryable row there; when none
+  does, that prop alone is dropped (from the carried line, or its whole
+  placed line). The older id-only forms, `prop <row>` and `placed <row> <x>
+  <z> <yaw>`, still read by id and are written back in the new form. A
+  damaged placed line, or one whose row is no carryable prop, is dropped alone;
   a save without them has none, and loading sets the list (props carried or
   placed after the save go back where it had them); a replay keeps the
   newest save's. Loading sets `Claimed` from the save (`hide_claimed` puts

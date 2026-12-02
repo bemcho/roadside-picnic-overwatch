@@ -2700,6 +2700,11 @@ Why it is built this way:
   change, because a carried prop may be put down in a tile far from its
   own. `drop_on_death` places carried props on the drop ring instead of
   releasing them, so where they fell is saved.
+  Row indices are not stable across a DressingLab rebake (unlike the
+  append-only stash table), so the save writes each prop's baked spot
+  beside its id and `world::resolve_prop` finds the row lying there on
+  load (a linear scan only when the id no longer matches); a prop whose
+  spot is empty is dropped alone.
 
 `StoryPlugin` (`story/`) plays Chapter 1 over this. `Chapter { stage, since, entered }`
 is a resource; `advance_chapter` gathers `Facts` (aboard, positions, a `LiftEmpty` from
