@@ -21,8 +21,10 @@ state machine, shared asset preloading, and seven project plugins:
   one footprint rule and the `AnomalyField` lookup in `field.rs`, what each
   anomaly is doing for the senses (`Stir`), the load-time ground influence
   mask consumed by terrain, vegetation and reed mesh generation (`influence.rs`),
-  and where it hushes birds and
-  insects or warns a Mutt in `senses.rs`, code-built tells, `AnomalyDischarged`), thrown nuts (G), the marked road's 27 poles, the Garage's
+  and where it hushes birds and insects or warns a Mutt in `senses.rs`,
+  code-built tells including the weather-driven leaves and steam in
+  `tells/weathered.rs`, `AnomalyDischarged`), thrown nuts (G), the marked road's
+  27 poles, the Garage's
   spots, Chapter 4's hazards (`chapter_four.rs`, `crater_seal.rs`) and the
   artifacts the anomalies breed (`artifacts.rs`, a baked table), taken on
   foot through the reusable `Collectible` mechanism (`collect.rs`).
@@ -90,8 +92,11 @@ so every reader clears what the save replaces, then `SavedProgress`) ->
 `AppExit` message; `save_progress` writes each slot atomically (temporary
 file, then rename) and sends `ProgressSaved` for the HUD notice. A stalker saved at the wheel is restored
 on foot beside the car; what the rescue helicopter holds (`Slung`) is saved
-where it takes it (`rescue::drop_spot`, `rescue::landing_spot`). The web build
-reads and writes nothing.
+where it takes it (`rescue::drop_spot`, `rescue::landing_spot`). A save during
+an ordinary death splash records the same yard replacement of a wrecked car as
+the ensuing respawn, without changing the live fleet or removing the wreck;
+Chapter 4's checkpoint retry retains its walk-save policy. The web build reads
+and writes nothing.
 
 ## Bird's-eye runtime graph
 
@@ -321,6 +326,9 @@ Update, always
   measure_scans (a scan whose load finished, before extract takes its data)
   survey mask repaint (paint_shroud_mask)
 
+Update, while InGame (paused too)
+  suspend or restore stalker clip transitions
+
 Update, only while InGamePhase::Running
   clock + weather -> wind gusts -> ground-cover wind uniform, bush sway
     -> sun/moon, exposure, distance-fog color
@@ -337,7 +345,8 @@ Update, only while InGamePhase::Running
   wheel pose + spotlight
   camera follow
   order rings (pulsing) and route line
-  stalker animation, body pitch, coat swing
+  stalker named-clip graph preparation, accepted-distance animation, body
+    pitch, coat swing
   anomaly checks (`wake_sleepers`, `send_shimmers`, then `trigger_anomalies`
   judging every `Mortal` body: `Died` / HeartFailure, `AnomalyDischarged`), nuts, finds,
   then `collect_on_foot` (the stalker on foot takes an artifact: `Collected`)
@@ -364,6 +373,8 @@ Update, only while InGamePhase::Running
     -> gather_stand_ins (modest GPUs) -> stream_uhd_sphere (exceptional GPUs)
 
 PostUpdate, before Transform propagation
+  player clips -> soft-leg wobble -> planted-foot/pose handoff -> death-pose
+    capture and overrides (`DeathPoseSystems`) -> read-only displayed-pose record
   machine waves set out; wildlife route/mutant AI and the machines' blind march
   (Downed creatures skip them), downed creatures fall (machines despawn; a
   shot one sends a Blast first)
@@ -682,6 +693,10 @@ The base is different from the outlying sites. Its root is spawned at
 `terrain::BASE`, and the hangar-local furniture uses coordinates relative to
 that root. `base/props.rs` owns existing workshop props. `base/artifacts.rs`
 owns the fourteen display pedestals, their spotlights, and idle animation.
+The static anomaly field-notes poster is a wall-backed mesh in `base/props.rs`:
+its copy lives in `ui/text.rs`, its original sketches and texture are baked by
+`tools/bake_hangar_poster.py`, and its image is preloaded through `assets`.
+It has no UI, camera or per-frame update.
 The static crawler, quarry truck, sedan, and train are in the level rear yard.
 
 The hall shell's `CutawayMaterial` (`base/cutaway.rs`, `shaders/cutaway.wesl`)
@@ -789,19 +804,30 @@ waypoints change. `move_player`:
 
 1. reads camera-relative WASD input (which cancels an order), otherwise
    steers toward the order's next waypoint,
-2. eases planar velocity,
-3. resolves pillar collisions with `push_out` against climbable solids the
-   stalker's 90 kg doesn't knock down, and with `fence_out` against
-   `Unclimbable` ones,
-4. rejects moves into disallowed deep water,
+2. accelerates or brakes planar velocity every Update toward the selected pace,
+   enforcing crawl, bog, injury and water speed limits immediately and limiting
+   an order's step to its next waypoint,
+3. resolves pillar collisions in bounded steps with `push_out` against
+   climbable solids the stalker's 90 kg doesn't knock down, and with `fence_out`
+   against `Unclimbable` ones,
+4. rejects each step into disallowed deep water,
 5. samples `Terrain::mesh_height_at`, raised to a pillar top the body stands
    on (`support_height`),
 6. climbs a blocking solid ahead (`climb_top`, 1.2 m/s) or applies jump/gravity,
 7. selects `Idle/Walk/Run/Jump/Prone/Crawl/Climb`.
 
-The stalker scene is skinned in `player/animation.rs`. Animation order in the
-GLB is an asset contract: the rig script exports the clips sorted as
-`Crawl, Idle, Jump, Run, Walk`.
+The stalker scene is skinned in `player/animation.rs`. Its graph waits for the
+loaded `Gltf` and resolves Crawl, Idle, Jump, Run and Walk by name, refreshing
+the graph after a reload; absent names disable it with an error, not fallback
+indices. Walk/run phase follows accepted body travel
+and reverses on backward movement. The two-leg solver in `player/animation/feet.rs`
+holds stance feet on terrain or posed supports after clips and before death poses.
+Stride anchors fade out before idle anchors are acquired. Pause and the initial
+death handoff retain the last displayed planted pose without advancing clip or
+blend clocks; a culled rig that loses planting eligibility discards that
+snapshot. The authored death writer remains the last transform writer.
+`ExclusiveAvatarPose` on the player yields that correction to a future action or
+physics owner, which must also take ownership of the animation graph.
 
 A dying body's motion (`Dying`, `player/animation/dying.rs`) is a pure curve per
 `DeathMotion`, laid over the clip by `DeathPoseSystems` in `PostUpdate`
@@ -1363,6 +1389,10 @@ than stretching `sites.rs` into a universal object registry.
 6. Extend or add a route-clearance test. The north door and diagonal armored
    vehicle route are both invariants.
 
+A printed notice can instead use a baked image on a wall-backed mesh. The
+anomaly poster's source and rebake command are in `ui/text.rs`; keep its image
+preloaded and verify that the wall and approach stay clear.
+
 ## How to add an artifact or exhibit
 
 1. Keep the full source GLB in the workspace's `models/artifacts/` without
@@ -1649,8 +1679,8 @@ Characters are rigged GLBs that share one clip set. Pick the case first:
 
 | What | Where | Why |
 |---|---|---|
-| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, A-pose (`--a-pose`, arms fitted from the front silhouette by `tools/fit_held_out_arms.py`), `--armature`, `--weights-from`), then `compress_glb_textures.py` | every rig gets the same five clips, sorted by name: Crawl 0, Idle 1, Jump 2, Run 3, Walk 4; `--tavern` (the Borscht's people) adds Asleep, Lean, Pour, Sit, SitDrink, SitTalk and Wipe, which shifts every index, so those rigs are looked up by name; `--drape` moves cloth hanging below the hips onto the legs for seated poses |
-| Clip contract | `CLIPS` in `src/player/animation.rs`; `IDLE_CLIP`/`WALK_CLIP` in `guards.rs` and `townsfolk.rs` | indices, not names, pick the clips: a rig with other clips breaks them |
+| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, A-pose (`--a-pose`, arms fitted from the front silhouette by `tools/fit_held_out_arms.py`), `--armature`, `--weights-from`, player-only `--player-locomotion`), then `compress_glb_textures.py` | every rig keeps the five base names; the player-only option improves Walk/Run without changing shared rigs. `--tavern` adds seven named actions and `--drape` puts seated cloth on the legs |
+| Clip contract | `required_clip_names` in `src/player/animation.rs`; `IDLE_CLIP`/`WALK_CLIP` in `guards.rs` and `townsfolk.rs` | the player and tavern resolve names; guards, townsfolk and crew still use indices 1 and 4, so preserve those rigs' clip order |
 | NPC model paths | `GUARDS` or `TOWNSFOLK`/`TOWNSFOLK_FAR` in `src/assets/mod.rs` (the far tier shares the near clips) | preload and the far swap iterate these tables |
 | NPC role or post | `Role` and `WALKERS` in `townsfolk.rs`, or the posts and sentries in `guards.rs` | one table per population keeps placement deterministic |
 | NPC marker | `#[derive(Component)] #[require(Unclimbable)]`, a `Collider` with a thin body pillar, a `Describe` | walkers can't climb people, and a person blocks without a generated pillar file |

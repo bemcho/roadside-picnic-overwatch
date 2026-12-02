@@ -51,6 +51,8 @@ pub(crate) use anomalies::{Found, Link};
 pub(crate) use anomalies::{RAMP_GRINDER_RADIUS, placements};
 pub(crate) use highlight::footprint_outline;
 pub(crate) use hulls::{Condition, Fleet, HullKind};
+pub(crate) use nuts::impact::{BaldImpacts, Impact as BaldImpact};
+pub(crate) use nuts::pouch::{NutPouch, PouchAction, PouchChanged};
 pub(crate) use nuts::{Landing, NutLanded, ThrowNut};
 pub(crate) use remains::RemainsLog;
 pub(crate) use tells::{Brushes, Drift};
@@ -81,6 +83,8 @@ impl Plugin for ZonePlugin {
             .init_resource::<ZoneRun>()
             .init_resource::<Discoveries>()
             .init_resource::<RemainsLog>()
+            .init_resource::<BaldImpacts>()
+            .init_resource::<NutPouch>()
             .init_resource::<Fleet>()
             .init_resource::<WreckLog>()
             .init_resource::<wreckage::FreshWrecks>()
@@ -88,6 +92,8 @@ impl Plugin for ZonePlugin {
             .add_message::<hulls::HullStruck>()
             .add_message::<ThrowNut>()
             .add_message::<NutLanded>()
+            .add_message::<nuts::impact::BaldHit>()
+            .add_message::<PouchChanged>()
             .add_message::<AnomalyDischarged>()
             .init_resource::<collect::Claimed>()
             .init_resource::<inventory::Inventory>()
@@ -122,12 +128,21 @@ impl Plugin for ZonePlugin {
                     (wreckage::wreck_hulls, wreckage::escape_wrecks).chain(),
                     anomalies::heal_on_respawn,
                     anomalies::stop_hearts,
-                    nuts::throw_nut,
-                    nuts::throw_asked_nuts,
-                    nuts::fly_nuts,
-                    nuts::spread_slams,
+                    (
+                        nuts::pouch::clear_probes_on_load,
+                        nuts::throw_nut,
+                        nuts::throw_asked_nuts,
+                        nuts::trim_nuts,
+                        nuts::fly_nuts,
+                        nuts::pouch::recover_nuts,
+                        nuts::dress_nuts,
+                        nuts::impact::show_impacts,
+                        nuts::impact::fly_mud,
+                    )
+                        .chain(),
                     anomalies::record_found,
                     collect::collect_on_foot,
+                    nuts::pouch::refill_from_stashes,
                 )
                     .chain()
                     .run_if(in_state(InGamePhase::Running)),
@@ -160,6 +175,12 @@ impl Plugin for ZonePlugin {
                     tells::turn_shadows,
                     tells::crackle_lightning,
                     tells::waver_haze,
+                    (
+                        tells::weathered::dress_weathered,
+                        tells::weathered::animate_weathered,
+                    )
+                        .chain()
+                        .after(anomalies::cycle_anomalies),
                 )
                     .run_if(in_state(InGamePhase::Running)),
             )
@@ -196,6 +217,8 @@ fn despawn_zone_objects(mut commands: Commands, roots: Query<Entity, With<ZoneRo
     for root in &roots {
         commands.entity(root).despawn();
     }
+    commands.insert_resource(BaldImpacts::default());
+    commands.insert_resource(NutPouch::default());
 }
 
 #[cfg(test)]

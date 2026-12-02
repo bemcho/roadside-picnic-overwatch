@@ -143,7 +143,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs` |
 | Audio (footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies; anomaly voices, cues and fly buzz; the wind heard in rare spells: `spell`, `GustScheduler`; the splash's far bald and calls) | `audio/`, `audio/{ambience,stems,anomalies,wind,splash}.rs`, `world/footing.rs`, `zone/senses.rs` |
-| Stalker model (rig, clips, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
+| Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
 | RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, the GPU governor and `--target-fps`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/{mod,rigs,gpu_time,governor}.rs`, `frame_trace.rs` |

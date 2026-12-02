@@ -46,7 +46,7 @@ impl Stash {
 /// The loot's distance from the stump's middle, in meters.
 const LOOT_OFFSET: f32 = 0.7;
 /// Nuts in a stash's heap.
-const NUTS: usize = 5;
+pub(super) const NUTS: u8 = 5;
 /// Its loot shows within this many meters past the tactical reach.
 const LOOT_RANGE: (f32, f32) = (25.0, 8.0);
 

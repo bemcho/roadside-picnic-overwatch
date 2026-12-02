@@ -692,6 +692,12 @@ sequenceDiagram
 - **Why saving waits for a restore**: `request_autosave` and `save_progress`
   don't run while `SavedProgress` or `PendingLoad` exists; an early save or
   quit would otherwise overwrite a slot with a fresh world.
+- **Why a dead car's save looks ahead**: the quit autosave runs in `Last`
+  during the splash, before an ordinary `Respawn` replaces a wrecked car at
+  the hangar. `save_progress` records that same yard pose and intact car
+  condition without changing the live fleet or its `WreckLog`. A Chapter 4
+  death with a retry save follows the walk-save policy instead; without one,
+  the walk falls back to the ordinary respawn.
 - **The danger autosave** (`save/autosave.rs`): `watch_danger` (Update,
   Running) sets `Autosave.pending` on a close pass (`close_pass`: within twice
   an anomaly's radius, then 30 m beyond it, a cluster once), a Perimeter
@@ -1444,7 +1450,10 @@ model space, or the swap jumps.
   (`cutaway.wesl:92-153`). Only the main and deferred passes cut: "shadows still
   use the whole shell, keeping the hall dim" (`cutaway.rs:2-3`).
 - **Props** (`base/props.rs:14`): hangar-local position, yaw, scale and
-  hand-measured pillars.
+  hand-measured pillars. The anomaly field-notes poster is a static, lit
+  wall-backed mesh: its copy comes from `ui/text.rs`, baked with original
+  sketches by `tools/bake_hangar_poster.py` into a preloaded image, with no
+  per-frame UI or camera.
 - **Artifact showcase** (`base/artifacts.rs`): 14 pedestals at `TABLE_Z` with a
   collider, spotlight and `Describe`; `stream_full_artifacts` (`:363`) asks
   `GpuScans` for the nearest table's 4K scan (`ARTIFACT_SCANS`: blackspark,
@@ -1898,14 +1907,39 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
 
 1. WASD (camera-relative) cancels a click order; Shift runs.
 2. Pick the gait: crawl on Ctrl, jump on Space while grounded.
-3. Ease velocity toward the target at rate 18.
-4. `push_out` then `fence_out` (section 6.5).
-5. `can_wade` refuses water deeper than 1.05 m.
+3. Steer planar velocity every Update: accelerate at up to 150 m/s² and
+   brake or reverse at up to 600 m/s², capped to the selected pace and, for an
+   order, the distance to its next waypoint.
+4. Sweep in steps at most half the body's radius, using `push_out` then
+   `fence_out` at each step (section 6.5), so a long frame cannot cross a pillar.
+5. `can_wade` refuses steps into water deeper than 1.05 m (0.28 m crawling),
+   unless they move out of deeper water.
 6. Ground at `mesh_height_at`, raised by `support_height` onto a pillar top.
 7. `climb_top` lifts the stalker at 1.2 m/s onto a climbable solid ahead.
 8. Snap down when within 0.5 m of the ground, else fall.
 9. Set the gait for the animation (`animate_stalker`, `pose_stalker_body`,
    `swing_coat`).
+
+The player's `Gltf` is preloaded as a whole; after its scene is ready,
+`prepare_stalker_animations` resolves the five required clips by name and
+builds the graph, refreshing it after a reload; a missing name disables the
+graph and foot correction with an error rather than using another index.
+The animator samples the accepted root displacement after `move_player`,
+advances the walk/run cycles by 1.5/2.7 m of travel, and reverses the phase for
+backward travel. A large teleport does not become a stride. After
+`AnimationSystems`, `plant_stalker_feet` follows each stance ankle's contact
+on terrain or the posed, possibly moving, supporting collider. Its two-bone
+solve limits correction and reach. A stop fades stride anchors across the clip
+blend before replanting from settled idle; a new stride likewise waits for its
+blend before acquiring anchors. It stands aside for prone, crawl, jump, climb,
+driving, sling, a pitched body, `ExclusiveAvatarPose`, or an unseen rig whose
+graph has been lent away. While paused it reapplies the last displayed planted
+pose; on death it hands that pose to capture once before the authored writer.
+If a culled rig loses planting eligibility, it discards that snapshot,
+including on the death frame, so the live body pose is captured instead.
+The displayed-pose record reads after the death writer, and player clip and
+blend clocks do not advance while paused or unseen. Future exclusive actions
+must claim the marker and manage animation-graph ownership.
 
 A body with `Dying` is posed after all of that, in `PostUpdate`
 (`DeathPoseSystems`, after `AnimationSystems`, before transform propagation):
