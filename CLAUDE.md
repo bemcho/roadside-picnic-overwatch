@@ -45,6 +45,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
   with nuts first
 - **G** — throw a nut toward the pointer (on foot or from the galosh's deck): an
   anomaly under it gives itself away
+- **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
+  mask; a lead canister or boards need a helper), or with none there put the
+  last one taken down a step ahead, toward the pointer, to mark an anomaly
 - **Ctrl** (hold) — crawl prone
 - **E** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
@@ -136,7 +139,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
 | Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows; the maze's walls and their plugs, pinned); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,highlight,nuts,markers,garage,bake,scatter,maze}.rs`, generated `zone/footprint/rows.rs`, `zone/maze/plugs.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
-| Zone dressing (the baked rows by tile, tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake}.rs`, `zone/stash.rs`, generated `world/dressing/rows.rs`, `zone/stash/rows.rs` |
+| Zone dressing (the baked rows by tile, tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, carried props: R, `heft`, `Hoard::Prop`, `PlacedProps`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake,moved}.rs`, `zone/{stash,carry}.rs`, generated `world/dressing/rows.rs`, `zone/stash/rows.rs` |
 | Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/{hulls,wreckage,wreck}.rs` |
 | Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, the list on I) | `zone/{artifacts,collect,inventory,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |

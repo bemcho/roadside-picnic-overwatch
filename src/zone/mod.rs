@@ -15,6 +15,7 @@ mod artifact_bake;
 pub(crate) mod artifacts;
 #[cfg(test)]
 mod bake;
+pub(crate) mod carry;
 pub(crate) mod chapter_four;
 pub(crate) mod collect;
 pub(crate) mod crater_seal;
@@ -97,6 +98,7 @@ impl Plugin for ZonePlugin {
             .add_message::<AnomalyDischarged>()
             .init_resource::<collect::Claimed>()
             .init_resource::<inventory::Inventory>()
+            .init_resource::<carry::PlacedProps>()
             .add_message::<collect::Collected>()
             .add_message::<collect::PickupRefused>()
             .add_systems(
@@ -142,6 +144,7 @@ impl Plugin for ZonePlugin {
                         .chain(),
                     anomalies::record_found,
                     collect::collect_on_foot,
+                    carry::carry_props,
                     nuts::pouch::refill_from_stashes,
                 )
                     .chain()

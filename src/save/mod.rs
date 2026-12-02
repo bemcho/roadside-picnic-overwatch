@@ -19,6 +19,7 @@ use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::story::expedition::{Leg, MORNING, Walk, WalkScene, borscht_door};
 use crate::story::{Chapter, Finished};
 use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot, parked_car};
+use crate::zone::carry::PlacedProps;
 use crate::zone::collect::Claimed;
 use crate::zone::inventory::Inventory;
 use crate::zone::{BaldImpacts, Discoveries, Fleet, NutPouch, RemainsLog, WreckLog};
@@ -210,6 +211,7 @@ type RestoredResources<'w> = (
         Option<ResMut<'w, Inventory>>,
         Option<ResMut<'w, BaldImpacts>>,
         Option<ResMut<'w, NutPouch>>,
+        Option<ResMut<'w, PlacedProps>>,
     ),
 );
 
@@ -228,7 +230,7 @@ fn restore_progress(
         walk,
         remains,
         claimed,
-        (wrecks, fleet, carried, bald_impacts, nuts),
+        (wrecks, fleet, carried, bald_impacts, nuts, placed),
     ): RestoredResources,
     mut stalkers: Stalker,
     mut cars: Car,
@@ -290,6 +292,10 @@ fn restore_progress(
     }
     if let Some(mut carried) = carried {
         *carried = progress.carried.clone();
+    }
+    // `dressing::moved` puts the props where this save left them.
+    if let Some(mut placed) = placed {
+        *placed = progress.placed.clone();
     }
     // The wrecks and the vehicles' damage come back together: the car the
     // save describes is the one `Vehicle`, a placeholder if it was wrecked.
@@ -413,6 +419,7 @@ pub(crate) fn new_game(terrain: &Terrain) -> Progress {
         nuts: NutPouch::default(),
         claimed: Claimed::default(),
         carried: Inventory::default(),
+        placed: PlacedProps::default(),
         wrecks: Default::default(),
         fleet: Default::default(),
     }
@@ -430,6 +437,7 @@ impl Progress {
             nuts: newest.nuts,
             claimed: newest.claimed.clone(),
             carried: newest.carried.clone(),
+            placed: newest.placed.clone(),
             wrecks: newest.wrecks.clone(),
             ..self
         }
@@ -470,6 +478,7 @@ type SavedResources<'w> = (
         Option<Res<'w, Inventory>>,
         Option<Res<'w, BaldImpacts>>,
         Option<Res<'w, NutPouch>>,
+        Option<Res<'w, PlacedProps>>,
     ),
 );
 
@@ -492,7 +501,7 @@ fn save_progress(
         walk,
         remains,
         claimed,
-        (wrecks, fleet, carried, bald_impacts, nuts),
+        (wrecks, fleet, carried, bald_impacts, nuts, placed),
     ): SavedResources,
     stalkers: SavedStalker,
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
@@ -568,6 +577,7 @@ fn save_progress(
         nuts: nuts.map(|pouch| *pouch).unwrap_or_default(),
         claimed: claimed.map(|claimed| claimed.clone()).unwrap_or_default(),
         carried: carried.map(|carried| carried.clone()).unwrap_or_default(),
+        placed: placed.map(|placed| placed.clone()).unwrap_or_default(),
         wrecks: wrecks.map(|log| log.clone()).unwrap_or_default(),
         fleet: fleet.map(|fleet| *fleet).unwrap_or_default(),
     };
@@ -678,6 +688,16 @@ mod tests {
         }]
         .into_iter()
         .collect();
+        let stone = (0..crate::world::dressing_row_count())
+            .find(|&id| crate::world::carryable(id).is_some())
+            .expect("a carryable prop");
+        fixture.placed = [crate::zone::carry::Placed {
+            row: stone,
+            at: Vec2::new(-310.5, 42.25),
+            yaw: 0.75,
+        }]
+        .into_iter()
+        .collect();
         let mut wrecks = WreckLog::default();
         for record in fixture.wrecks.records() {
             let mut record = record.clone();
@@ -732,6 +752,7 @@ mod tests {
             .insert_resource(fixture.remains.clone())
             .insert_resource(fixture.claimed.clone())
             .insert_resource(fixture.carried.clone())
+            .insert_resource(fixture.placed.clone())
             .insert_resource(fixture.wrecks.clone())
             .insert_resource(fixture.fleet)
             .add_systems(Update, crate::quit_on_q)
@@ -852,6 +873,7 @@ mod tests {
         assert_eq!(saved.remains, expected.remains);
         assert_eq!(saved.claimed, expected.claimed);
         assert_eq!(saved.carried, expected.carried);
+        assert_eq!(saved.placed, expected.placed);
         assert_eq!(saved.fleet, expected.fleet);
 
         let mut loaded = restorable();
@@ -859,8 +881,10 @@ mod tests {
         loaded.insert_resource(WreckLog::default());
         loaded.insert_resource(Claimed::default());
         loaded.insert_resource(Inventory::default());
+        loaded.insert_resource(PlacedProps::default());
         restore(&mut loaded, saved);
         assert_eq!(*loaded.resource::<WreckLog>(), expected.wrecks);
+        assert_eq!(*loaded.resource::<PlacedProps>(), expected.placed);
         assert_eq!(*loaded.resource::<Fleet>(), expected.fleet);
         assert_eq!(*loaded.resource::<Inventory>(), expected.carried);
         let mut cars = loaded.query_filtered::<(&Transform, Option<&Seat>), With<Vehicle>>();

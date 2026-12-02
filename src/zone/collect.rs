@@ -19,16 +19,21 @@ pub(crate) enum Hoard {
     Artifact,
     /// The stalkers' stashes (`zone::stash::STASHES`).
     Stash,
+    /// The dressing's loose props, taken with R (`zone::carry`): row `id` of
+    /// `world::dressing`'s table. Never claimed: a prop is carried or
+    /// placed (`PlacedProps`), not taken from the world for good.
+    Prop,
 }
 
 impl Hoard {
-    pub(crate) const ALL: [Self; 2] = [Self::Artifact, Self::Stash];
+    pub(crate) const ALL: [Self; 3] = [Self::Artifact, Self::Stash, Self::Prop];
 
     /// Its word in the save.
     pub(crate) fn word(self) -> &'static str {
         match self {
             Self::Artifact => "artifact",
             Self::Stash => "stash",
+            Self::Prop => "prop",
         }
     }
 

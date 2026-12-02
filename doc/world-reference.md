@@ -1966,6 +1966,28 @@ the stalker stands still.
   canister stands in), a `Collectible` of `Hoard::Stash` taken on foot,
   saved as `claimed stash N`; N is the row of the append-only stash table,
   so a rebake keeps the IDs saves hold. Nuts to throw stay unlimited.
+  **Carried props** (`zone/carry.rs`, `dressing/moved.rs`; user ruling
+  2026-12-02): R takes a loose prop to mark an anomaly the eye misses, as in
+  life. Carryable is the const table `dressing::heft`: small are the boot,
+  boot pair, softened boot, gas mask (and cracked), ceramic container,
+  ampoule bundle and cairn stone (30 cm); big, needing a helper, are the
+  lead canister (lead: two people), papers and boards (1.1 m) and metal
+  scrap (1 m). Remains, carcasses, burst glass, the rubber suit and all
+  fixed dressing (vehicles, stock, poles, towers, stumps, trees, plugs)
+  never move. Spawned carryable rows carry `Carryable { row, placed }`. R on
+  foot takes the nearest unmoved prop within 1.5 m (`CARRY_REACH`, across
+  and up) into the `Inventory` as `Collectible { hoard: Hoard::Prop, id:
+  row }`, under the artifacts' slot and helper rules and HUD lines (taken,
+  `pickup_refused`); with none in reach it puts the last prop taken down
+  1 m ahead of the feet toward the pointer's ground point (the way the
+  stalker faces without one), turned that way, as `PlacedProps` (oldest
+  first, at most `MAX_PLACED` 64: past it the oldest goes back to its baked
+  row). A placed prop is taken again with R. While a row is carried or
+  placed, `hide_moved_rows` hides its baked entity and lifts its collider
+  (the cairn stone's); `draw_placed_props` redraws every placed prop under
+  the dressing root, grounded through `Row::pose` with no rise, whenever the
+  list changes. The map and the hints do not show them. Throwing a stone to
+  the pointer is queued.
   **Regenerate** (after any change to the anomalies, roads, sites or
   catalogue): (1) `WORLD_DUMP_DIR=<dir> cargo test --release dump_ --
   --ignored`; (2) in `~/Projects/Hobby/julia-projects`, `julia -t auto
@@ -2164,8 +2186,10 @@ the stalker stands still.
   Kirill and Tender carry `Helper`, the galosh is found by its `Galosh`). A
   refused thing stays lying, unclaimed and shown, and `PickupRefused` makes the
   HUD's notice line say why (`text::pickup_refused`), once per thing, not every
-  frame the stalker stands over it. There is no drop key yet: a stalker lets go
-  only by dying. On `Died` for the stalker (`drop_on_death`) every carried
+  frame the stalker stands over it. Only props are put down (R, **Carried
+  props** under Zone dressing); otherwise a stalker lets go only by dying.
+  On `Died` for the stalker (`drop_on_death`) a carried prop is placed on
+  the drop ring (`PlacedProps`, so it is saved there) and every other carried
   thing is un-claimed (`Claimed::release`, so `hide_claimed` shows it) and its
   entity moved to the ground where they fell (one on the spot, several on a
   0.6 m ring); the dropped places are not saved, so after a load a thing lies
@@ -3267,7 +3291,13 @@ the stalker stands still.
   without one carries nothing; what no longer fits the slots is dropped on
   reading, and a saved big thing needs no helper to come back. Loading sets
   `Inventory` with `Claimed`, a replay and a Chapter 4 retry keep the newest
-  save's. Loading sets `Claimed` from the save (`hide_claimed` puts
+  save's. A carried prop is `prop <row>` on that line. After it come optional
+  `placed <row> <x> <z> <yaw>` lines, one per prop put down
+  (`zone::carry::PlacedProps`, oldest first, at most 64): a damaged one, or
+  one whose row is no carryable prop (a rebaked dressing), is dropped alone;
+  a save without them has none, and loading sets the list (props carried or
+  placed after the save go back where it had them); a replay keeps the
+  newest save's. Loading sets `Claimed` from the save (`hide_claimed` puts
   back what was taken after it), a chapter replay keeps the newest save's set
   and a Chapter 4 retry loads the newest save's (what the fatal walk took lies
   there again). After them come the vehicle wrecks, `wreck <id> <hull> <kind> <anomaly> <seed>

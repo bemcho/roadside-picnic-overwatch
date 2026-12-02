@@ -2685,6 +2685,21 @@ Why it is built this way:
   `InGame` apart from `InGamePhase` so the game runs on under it;
   `toggle_pause` ignores an Esc while it is open. The save's `carried` line
   restores through `FromIterator<Collectible>`, which re-checks the slots.
+- **Props carried as markers are a third hoard** (`zone/carry.rs`,
+  `world/dressing/moved.rs`). A dressing row's index is its `Hoard::Prop`
+  id, so the `carried` line, `Weight::of`, the slot and helper rules and the
+  HUD's taken and refusal lines needed no new path; the const `dressing::heft`
+  table says which rows move and how heavy they are. A prop is never
+  in `Claimed`: it is either carried (`Inventory`) or placed
+  (`PlacedProps`, oldest first, capped at 64 so saves stay small, the
+  oldest going home), and a row is "moved" when it is in either
+  (`is_moved`). The baked entity is hidden and its collider lifted while
+  moved, not despawned, because tiles stream and a load in place can move a
+  prop home again; placed props are separate entities (`Carryable {
+  placed: true }`) under the dressing root, rebuilt from the list on each
+  change, because a carried prop may be put down in a tile far from its
+  own. `drop_on_death` places carried props on the drop ring instead of
+  releasing them, so where they fell is saved.
 
 `StoryPlugin` (`story/`) plays Chapter 1 over this. `Chapter { stage, since, entered }`
 is a resource; `advance_chapter` gathers `Facts` (aboard, positions, a `LiftEmpty` from

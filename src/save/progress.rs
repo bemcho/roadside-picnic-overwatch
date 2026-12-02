@@ -7,6 +7,7 @@ use bevy::prelude::*;
 
 #[cfg(test)]
 use crate::world::Explored;
+use crate::zone::carry::{Placed, PlacedProps};
 use crate::zone::collect::{Claimed, Collectible, Hoard};
 use crate::zone::inventory::Inventory;
 use crate::zone::remains::{RemainsKind, RemainsRecord, Victim};
@@ -30,6 +31,10 @@ const CLAIMED: &str = "claimed";
 /// taken, written after the claimed lines (`claimed` stays the record of what
 /// was taken; these are the ones still in the stalker's hands).
 const CARRIED: &str = "carried";
+/// The key of a placed prop's line, `placed <row> <x> <z> <yaw>`, one per
+/// prop the stalker put down (`zone::carry::PlacedProps`, oldest first),
+/// written after the carried line.
+const PLACED: &str = "placed";
 /// The key of a vehicle wreck's line, one per wreck, written after the remains.
 const WRECK: &str = "wreck";
 /// The key of a wrecked vehicle's line, one per hull the anomalies have
@@ -70,6 +75,9 @@ pub(crate) struct Progress {
     /// What the stalker still carries (the `carried` line); none in a save
     /// from before the inventory.
     pub carried: Inventory,
+    /// The props put down as markers (`placed` lines); none in a save from
+    /// before them.
+    pub placed: PlacedProps,
     /// The vehicle wrecks the Zone keeps (`wreck` lines).
     pub wrecks: WreckLog,
     /// Which of the stalker's vehicles are wrecked (`damage` lines, one per
@@ -111,6 +119,7 @@ impl Progress {
             .filter_map(|hoard| claimed_line(&self.claimed, hoard))
             .collect();
         let carried = carried_line(&self.carried);
+        let placed: String = self.placed.placed().iter().map(placed_line).collect();
         let wrecks: String = self.wrecks.records().iter().map(wreck_line).collect();
         let damage = damage_lines(&self.fleet);
         let chapter = if self.chapter_one {
@@ -130,7 +139,7 @@ impl Progress {
             format!("finished {}\n", chapters.join(" "))
         };
         format!(
-            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{wrecks}{damage}{chapter}{chapter_four}{finished}{NUTS} {nuts}\nsurveyed {surveyed}\n",
+            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{placed}{wrecks}{damage}{chapter}{chapter_four}{finished}{NUTS} {nuts}\nsurveyed {surveyed}\n",
             self.saved_at, self.hours, self.car_yaw
         )
     }
@@ -151,6 +160,8 @@ impl Progress {
             lines.into_iter().partition(|line| key(line) == CLAIMED);
         let (carried, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == CARRIED);
+        let (placed, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == PLACED);
         let (wrecks, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == WRECK);
         let (damage, lines): (Vec<&str>, Vec<&str>) =
@@ -249,6 +260,7 @@ impl Progress {
                 .iter()
                 .find_map(|line| carried_things(line))
                 .unwrap_or_default(),
+            placed: placed.iter().filter_map(|line| placed_prop(line)).collect(),
             wrecks: read_wrecks(&wrecks),
             fleet: read_damage(&damage),
         })
@@ -319,6 +331,28 @@ fn carried_things(line: &str) -> Option<Inventory> {
         })
         .collect::<Option<_>>()?;
     Some(things.into_iter().collect())
+}
+
+/// `placed <row> <x> <z> <yaw>`.
+fn placed_line(mark: &Placed) -> String {
+    format!(
+        "{PLACED} {} {} {} {}\n",
+        mark.row, mark.at.x, mark.at.y, mark.yaw
+    )
+}
+
+/// One `placed` line's prop; none when it is damaged (`PlacedProps` drops a
+/// row that is no carryable prop as it collects them).
+fn placed_prop(line: &str) -> Option<Placed> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let [_, row, x, z, yaw] = words.as_slice() else {
+        return None;
+    };
+    Some(Placed {
+        row: row.parse().ok()?,
+        at: Vec2::new(finite(x)?, finite(z)?),
+        yaw: finite(yaw)?,
+    })
 }
 
 /// `remains <id> <kind> <anomaly> <of> <x> <z> <yaw> [shape...]`.
@@ -511,6 +545,7 @@ pub(crate) fn sample() -> Progress {
             .into_iter()
             .collect(),
         carried: Inventory::default(),
+        placed: PlacedProps::default(),
         wrecks: sample_wrecks(),
         fleet: sample_fleet(),
     }
@@ -814,6 +849,72 @@ mod tests {
             !progress().to_text().contains("carried"),
             "nothing, no line"
         );
+    }
+
+    /// The first `n` dressing rows that carry off.
+    fn props(n: usize) -> Vec<u16> {
+        (0..crate::world::dressing_row_count())
+            .filter(|&id| crate::world::carryable(id).is_some())
+            .take(n)
+            .collect()
+    }
+
+    #[test]
+    // A carried prop rides the carried line; placed props follow it, oldest
+    // first; an older save has neither and writes back unchanged.
+    fn carried_and_placed_props_read_back_after_the_carried_line() {
+        let rows = props(3);
+        let mut saved = progress();
+        saved.carried = [thing(Hoard::Prop, rows[0])].into_iter().collect();
+        saved.placed = [(rows[1], 12.5, -3.25, 1.5), (rows[2], -400.0, 80.75, 0.0)]
+            .into_iter()
+            .map(|(row, x, z, yaw)| Placed {
+                row,
+                at: Vec2::new(x, z),
+                yaw,
+            })
+            .collect();
+        let text = saved.to_text();
+        let lines = format!(
+            "carried prop {}\nplaced {} 12.5 -3.25 1.5\nplaced {} -400 80.75 0\nwreck 2 ",
+            rows[0], rows[1], rows[2]
+        );
+        assert!(text.contains(&lines), "{text}");
+        assert_eq!(Progress::from_text(&text), Some(saved));
+        let old = Progress::from_text(V2_WITHOUT_REMAINS).expect("a v2 save reads");
+        assert_eq!(old.placed, PlacedProps::default());
+        let plain = progress().to_text();
+        assert!(!plain.contains("placed") && !plain.contains("prop"));
+        let reread = Progress::from_text(&plain).expect("it reads");
+        assert_eq!(reread.to_text(), plain, "an old save writes back unchanged");
+    }
+
+    #[test]
+    fn a_bad_placed_line_is_dropped_alone() {
+        let rows = props(2);
+        let mut saved = progress();
+        saved.placed = [Placed {
+            row: rows[0],
+            at: Vec2::new(1.0, 2.0),
+            yaw: 0.5,
+        }]
+        .into_iter()
+        .collect();
+        let good = saved.to_text();
+        let fixed = (0..crate::world::dressing_row_count())
+            .find(|&id| crate::world::carryable(id).is_none())
+            .expect("fixed dressing");
+        for bad in [
+            format!("placed {} 3 4", rows[1]),
+            format!("placed {} 3 NaN 0", rows[1]),
+            "placed x 3 4 0".to_string(),
+            format!("placed {fixed} 3 4 0"),
+            "placed 70000 3 4 0".to_string(),
+        ] {
+            let text = good.replace("surveyed", &format!("{bad}\nsurveyed"));
+            let read = Progress::from_text(&text).expect("the save still reads");
+            assert_eq!(read.placed, saved.placed, "{bad} dropped alone");
+        }
     }
 
     #[test]
