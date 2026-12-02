@@ -16,6 +16,7 @@ use super::{BERTH, Chapter, ChapterGalosh, Stage, StoryRoot, scene};
 use crate::assets::{PreloadedAssets, TOWNSFOLK};
 use crate::player::{DECK, DeathRig, Dying, Gait, Mortal, Player, Rig, Stride, Who};
 use crate::world::{Describe, Place, Terrain};
+use crate::zone::inventory::Helper;
 use crate::zone::{Brushes, garage};
 
 const MODEL_SCALE: f32 = 1.84;
@@ -36,10 +37,13 @@ const ARRIVED: f32 = 0.15;
 /// How wide Kirill steps round the full empty.
 const ROUND_EMPTY: f32 = 1.0;
 
+/// A crew mate helps lift what a stalker cannot lift alone.
 #[derive(Component)]
+#[require(Helper)]
 pub(crate) struct Kirill;
 
 #[derive(Component)]
+#[require(Helper)]
 pub(crate) struct Tender;
 
 /// A crew member on foot: where they walk to next.

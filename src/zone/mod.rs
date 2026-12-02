@@ -27,6 +27,7 @@ mod footprint_bake;
 pub(crate) mod garage;
 mod highlight;
 mod hulls;
+pub(crate) mod inventory;
 pub(crate) mod markers;
 mod nuts;
 pub(crate) mod remains;
@@ -86,7 +87,9 @@ impl Plugin for ZonePlugin {
             .add_message::<NutLanded>()
             .add_message::<AnomalyDischarged>()
             .init_resource::<collect::Claimed>()
+            .init_resource::<inventory::Inventory>()
             .add_message::<collect::Collected>()
+            .add_message::<collect::PickupRefused>()
             .add_systems(
                 OnEnter(AppState::InGame),
                 (
@@ -132,6 +135,11 @@ impl Plugin for ZonePlugin {
                     // Also while paused: a save loaded in place sets `Claimed`.
                     (collect::hide_claimed, artifacts::count_artifacts)
                         .after(collect::collect_on_foot)
+                        .run_if(in_state(AppState::InGame)),
+                    // Whenever the death is read, even a frame after the
+                    // phase turned to the death splash.
+                    inventory::drop_on_death
+                        .before(collect::hide_claimed)
                         .run_if(in_state(AppState::InGame)),
                     artifacts::stream_artifact_scan.run_if(in_state(InGamePhase::Running)),
                 ),

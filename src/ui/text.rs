@@ -3,6 +3,8 @@
 //! Kept in one place so they can move into a localization table later.
 //! Systems must use these instead of inline string literals.
 
+use crate::zone::inventory::Refusal;
+
 pub const SPLASH_TITLE: &str = "ROADSIDE PICNIC";
 pub const SPLASH_LOADING: &str = "Loading the Zone...";
 pub const SPLASH_READY: &str = "Press any key to continue";
@@ -541,6 +543,22 @@ pub fn save_confirm_overwrite(name: &str) -> String {
 /// The HUD's line for a moment after the stalker takes an artifact.
 /// What a stalker's stash holds, once taken.
 pub const STASH_LOOT: &str = "a stalker's stash: nuts and a flask";
+
+/// The carried list (I): its title, hint, slot names and an empty slot.
+pub const INVENTORY_TITLE: &str = "CARRIED";
+pub const INVENTORY_HINT: &str = "I or Esc: close";
+pub const INVENTORY_SMALL: &str = "Small";
+pub const INVENTORY_BIG: &str = "Big";
+pub const INVENTORY_EMPTY_SLOT: &str = "-";
+
+/// The HUD's line when a pickup is refused: the thing stays where it lies.
+pub fn pickup_refused(reason: Refusal, title: &str) -> String {
+    match reason {
+        Refusal::NoRoom => format!("No room to carry {title}"),
+        Refusal::HandsFull => format!("Already carrying something big: {title} stays"),
+        Refusal::NeedsHelper => format!("{title} is too heavy to lift alone: it needs a helper"),
+    }
+}
 
 /// The Zone's dressing, by `world::dressing::Sight`.
 pub const DRESSING_COPY: [Entry; 16] = [

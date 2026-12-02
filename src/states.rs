@@ -66,6 +66,17 @@ pub enum Expedition {
     UnderWay,
 }
 
+/// The list of what the stalker carries (`ui/inventory.rs`), opened with I.
+/// It does not pause the Zone, so it is a sub-state of [`AppState::InGame`]
+/// beside [`InGamePhase`]; Esc closes it before it would pause.
+#[derive(SubStates, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[source(AppState = AppState::InGame)]
+pub enum InventoryView {
+    #[default]
+    Closed,
+    Open,
+}
+
 /// The save menu (`ui/saves.rs`): the load list on the splash and in the
 /// pause menu, and the save list on F5. A top-level state, since it serves
 /// both the splash and the Zone.
@@ -82,10 +93,13 @@ pub fn toggle_pause(
     keys: Res<ButtonInput<KeyCode>>,
     phase: Res<State<InGamePhase>>,
     menu: Res<State<SaveMenu>>,
+    inventory: Option<Res<State<InventoryView>>>,
     mut next_phase: ResMut<NextState<InGamePhase>>,
 ) {
-    // Esc in the save menu closes the menu, back to the pause menu.
-    if !keys.just_pressed(KeyCode::Escape) || *menu.get() != SaveMenu::Closed {
+    // Esc in the save menu closes the menu, back to the pause menu; Esc over
+    // the carried list closes the list and pauses nothing.
+    let listing = inventory.is_some_and(|view| *view.get() == InventoryView::Open);
+    if !keys.just_pressed(KeyCode::Escape) || *menu.get() != SaveMenu::Closed || listing {
         return;
     }
     match phase.get() {
