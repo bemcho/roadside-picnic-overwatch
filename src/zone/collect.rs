@@ -102,6 +102,11 @@ pub(crate) struct PickupRefused {
 pub(crate) const REACH: f32 = 1.0;
 const REACH_UP: f32 = 1.5;
 
+pub(super) fn in_pickup_reach(feet: Vec3, at: Vec3) -> bool {
+    let offset = at - feet;
+    offset.xz().length_squared() <= REACH * REACH && offset.y.abs() <= REACH_UP
+}
+
 /// The stalker on foot.
 type OnFoot<'w, 's> =
     Query<'w, 's, &'static Transform, (With<Player>, Without<Driving>, Without<Dying>)>;
@@ -126,9 +131,7 @@ pub(super) fn collect_on_foot(
     let helped = helpers_near(&helpers, feet);
     let mut turned_away = None;
     for (&collectible, pose) in &collectibles {
-        let offset = pose.translation() - feet;
-        let within = offset.xz().length() <= REACH && offset.y.abs() <= REACH_UP;
-        if !within || claimed.contains(collectible) {
+        if !in_pickup_reach(feet, pose.translation()) || claimed.contains(collectible) {
             continue;
         }
         match inventory.check(collectible, helped) {

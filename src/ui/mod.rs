@@ -28,7 +28,7 @@ use crate::world::{ArtifactDisplay, Errand, RescueMenu, Sky, Weather, WorldClock
 use crate::zone::artifacts::ARTIFACTS;
 use crate::zone::collect::{Collected, Collectible, Hoard, PickupRefused};
 use crate::zone::stash::STASHES;
-use crate::zone::{AnomalyKind, Stranded, ZoneRun};
+use crate::zone::{AnomalyKind, NutPouch, PouchAction, PouchChanged, Stranded, ZoneRun};
 
 const ARTIFACT_READ_RANGE: f32 = 3.2;
 
@@ -82,6 +82,11 @@ struct HudTaken {
 }
 
 const TAKEN_NOTICE_SECONDS: f32 = 3.0;
+
+#[derive(Component, Default)]
+struct HudPouch {
+    seconds_left: f32,
+}
 
 #[derive(Component)]
 struct ArtifactReadout;
@@ -142,6 +147,7 @@ impl Plugin for UiPlugin {
                 update_free_camera_banner,
                 show_saved_notice,
                 show_taken_notice,
+                show_pouch.run_if(resource_exists::<NutPouch>),
                 tooltip::update_tooltip,
                 locator::update_locator,
             )
@@ -403,6 +409,27 @@ fn spawn_hud(mut commands: Commands) {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
                 bottom: Val::Px(90.0),
+                ..default()
+            },
+        ));
+
+        hud.spawn((
+            HudPouch::default(),
+            Text::default(),
+            Visibility::Hidden,
+            TextFont {
+                font_size: FontSize::Px(20.0),
+                ..default()
+            },
+            TextColor(Color::srgb(0.97, 0.9, 0.66)),
+            TextShadow {
+                offset: Vec2::splat(1.0),
+                ..default()
+            },
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(16.0),
+                bottom: Val::Px(86.0),
                 ..default()
             },
         ));
@@ -727,6 +754,34 @@ fn update_free_camera_banner(
 ) {
     let roaming = cameras.single().is_ok_and(OrbitCamera::roaming);
     banner.set_if_neq(if roaming {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    });
+}
+
+fn show_pouch(
+    time: Res<Time>,
+    phase: Res<State<InGamePhase>>,
+    pouch: Res<NutPouch>,
+    mut changed: MessageReader<PouchChanged>,
+    notice: Single<(&mut HudPouch, &mut Text, &mut Visibility)>,
+) {
+    let (mut notice, mut line, mut visibility) = notice.into_inner();
+    let changed = changed
+        .read()
+        .filter(|event| event.action != PouchAction::Empty)
+        .count()
+        > 0;
+    if *phase.get() != InGamePhase::Running {
+        notice.seconds_left = 0.0;
+    } else if changed {
+        notice.seconds_left = 2.0;
+        line.0 = text::nuts_left(pouch.remaining());
+    } else {
+        notice.seconds_left = (notice.seconds_left - time.delta_secs()).max(0.0);
+    }
+    visibility.set_if_neq(if notice.seconds_left > 0.0 {
         Visibility::Inherited
     } else {
         Visibility::Hidden
