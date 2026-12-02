@@ -5,6 +5,7 @@
 
 mod curtain;
 mod death;
+mod inventory;
 mod locator;
 mod map;
 mod saves;
@@ -25,7 +26,7 @@ use crate::save::ProgressSaved;
 use crate::states::{AppState, CutScene, InGamePhase};
 use crate::world::{ArtifactDisplay, Errand, RescueMenu, Sky, Weather, WorldClock};
 use crate::zone::artifacts::ARTIFACTS;
-use crate::zone::collect::{Collected, Hoard};
+use crate::zone::collect::{Collected, Collectible, Hoard, PickupRefused};
 use crate::zone::stash::STASHES;
 use crate::zone::{AnomalyKind, Stranded, ZoneRun};
 
@@ -104,6 +105,7 @@ impl Plugin for UiPlugin {
         app.add_plugins((
             splash::SplashPlugin,
             saves::SavesPlugin,
+            inventory::InventoryPlugin,
             curtain::CurtainPlugin,
             FrameTimeDiagnosticsPlugin::new(20),
         ))
@@ -679,26 +681,37 @@ fn show_saved_notice(
     });
 }
 
-/// Names what the stalker just took, for a moment.
+/// What a collectible is called: an artifact's title, or a stash's loot.
+fn item_title(item: Collectible) -> Option<&'static str> {
+    match item.hoard {
+        Hoard::Artifact => ARTIFACTS
+            .get(usize::from(item.id))
+            .map(|row| text::ARTIFACT_COPY[row.kind.index()].title),
+        Hoard::Stash => STASHES.get(usize::from(item.id)).map(|_| text::STASH_LOOT),
+    }
+}
+
+/// Names what the stalker just took, or could not take, for a moment.
 fn show_taken_notice(
     time: Res<Time>,
     mut taken: MessageReader<Collected>,
+    mut refused: MessageReader<PickupRefused>,
     notice: Single<(&mut HudTaken, &mut Text, &mut Visibility)>,
 ) {
     let (mut notice, mut line, mut visibility) = notice.into_inner();
-    for collected in taken.read() {
-        let title = match collected.hoard {
-            Hoard::Artifact => ARTIFACTS
-                .get(usize::from(collected.id))
-                .map(|row| text::ARTIFACT_COPY[row.kind.index()].title),
-            Hoard::Stash => STASHES
-                .get(usize::from(collected.id))
-                .map(|_| text::STASH_LOOT),
+    let taken = taken.read().map(|collected| {
+        let item = Collectible {
+            hoard: collected.hoard,
+            id: collected.id,
         };
-        if let Some(title) = title {
-            line.0 = text::artifact_taken(title);
-            notice.seconds_left = TAKEN_NOTICE_SECONDS;
-        }
+        item_title(item).map(text::artifact_taken)
+    });
+    let turned_away = refused.read().map(|refused| {
+        item_title(refused.item).map(|title| text::pickup_refused(refused.reason, title))
+    });
+    for words in taken.chain(turned_away).flatten() {
+        line.0 = words;
+        notice.seconds_left = TAKEN_NOTICE_SECONDS;
     }
     notice.seconds_left = (notice.seconds_left - time.delta_secs()).max(0.0);
     visibility.set_if_neq(if notice.seconds_left > 0.0 {
@@ -864,7 +877,7 @@ pub(crate) mod tests {
     use crate::assets::gpu_scans::GpuScans;
     use crate::player::{Cause, Died, PlayerCamera, Respawn, Who};
     use crate::save::LoadSave;
-    use crate::states::{Expedition, SaveMenu, SplashPhase};
+    use crate::states::{Expedition, InventoryView, SaveMenu, SplashPhase};
     use crate::world::{PlantsGrowing, Terrain};
 
     pub(crate) fn hud_app() -> App {
@@ -888,6 +901,8 @@ pub(crate) mod tests {
         .add_sub_state::<InGamePhase>()
         .add_sub_state::<CutScene>()
         .add_sub_state::<Expedition>()
+        .add_sub_state::<InventoryView>()
+        .init_resource::<crate::zone::inventory::Inventory>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<AudioMode>()
@@ -904,6 +919,7 @@ pub(crate) mod tests {
         .add_message::<LoadSave>()
         .add_message::<ProgressSaved>()
         .add_message::<Collected>()
+        .add_message::<crate::zone::collect::PickupRefused>()
         .configure_sets(
             PostUpdate,
             (UiSystems::Prepare, UiSystems::Layout, UiSystems::PostLayout).chain(),
@@ -1103,6 +1119,7 @@ pub(crate) mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_message::<Collected>()
+            .add_message::<PickupRefused>()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 250,
             )))

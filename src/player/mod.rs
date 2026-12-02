@@ -76,6 +76,10 @@ const PRONE: Body = Body {
     radius: 0.35,
     height: 0.5,
 };
+/// The standing body's radius and height, for the terrain dump's metadata
+/// (`world::dump`): what MazeLab grows the solids by.
+#[cfg(test)]
+pub(crate) const STANDING_BODY: [f32; 2] = [STANDING.radius, STANDING.height];
 
 /// The stalker's weight and footprint: what they trample, and the solids light
 /// enough for them to walk through.

@@ -2618,6 +2618,21 @@ Why it is built this way:
   drift from the save. Pickup needs no key: E keeps the vehicle, carrier and
   full-empty uses. The save keeps `claimed <hoard> <id>...` lines; stash loot
   (design 8) adds a `Hoard`.
+- **Carrying is a second set beside the claims** (`zone/inventory.rs`).
+  `Claimed` is what was taken from the world; `Inventory` is what is still in
+  the stalker's hands (4 small slots, 1 big, derived from the thing:
+  `Weight::of`). `collect_on_foot` asks `Inventory::check(item, helped)`
+  before claiming: refused things stay lying and unclaimed, and
+  `PickupRefused` is written once per thing (a `Local` remembers it until the
+  stalker steps away). `helped` is any `Helper` (Kirill and Tender `#[require]`
+  it) or `Galosh` within `HELPER_REACH` of the feet, the same helpers Chapter
+  1's lift uses, no new system. `drop_on_death` reads `Died` for the stalker
+  in any `InGame` phase and releases every carried thing: `Claimed::release`
+  and the thing's entity moved to the death spot's ground. The positions are
+  not saved. The list (`ui/inventory.rs`) is `InventoryView`, a sub-state of
+  `InGame` apart from `InGamePhase` so the game runs on under it;
+  `toggle_pause` ignores an Esc while it is open. The save's `carried` line
+  restores through `FromIterator<Collectible>`, which re-checks the slots.
 
 `StoryPlugin` (`story/`) plays Chapter 1 over this. `Chapter { stage, since, entered }`
 is a resource; `advance_chapter` gathers `Facts` (aboard, positions, a `LiftEmpty` from
@@ -3042,6 +3057,7 @@ production (test-only `add_message` calls left out):
 | `DeathOutcome { who, cause, at, anomaly_index, position, yaw, pose }` | `player/death.rs` | `PlayerPlugin` | `report_deaths` at the motion's beat; `end_sacrifice` (`story/expedition/sacrifice.rs`) for Arthur's, as the rim scene ends | none yet (the remains, plan 03 Task 2) |
 | `Sacrifice { victim, index, motion }` | `story/expedition/sacrifice.rs` | `ExpeditionPlugin` | `reach_grinder`, Arthur spared inside the ramp grinder's ring on the Rim | `take_sacrifice`: `begin_dying`, `AnomalyDischarged`, the grinder's rest |
 | `Collected { hoard, id, at }` | `zone/collect.rs` | `ZonePlugin` | `collect_on_foot` | `show_taken_notice` (`ui/mod.rs`): "Taken: <title>" for 3 s |
+| `PickupRefused { item, reason }` | `zone/collect.rs` | `ZonePlugin` | `collect_on_foot` (once per thing it turns away) | `show_taken_notice`: why it stays (`text::pickup_refused`) |
 | `AnomalyDischarged { index, kind, at }` | `zone/anomalies.rs` | `ZonePlugin` | `trigger_anomalies` (a body or galosh taken), `fly_nuts` (a bald's slam), `cycle_anomalies` (each pole as a bolt strikes) | none yet (wildlife and sound, plans 04-05) |
 | `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends off the walk (or on it with no save); `apply_load` (`save/mod.rs`), a save loaded in place; `close_walk_scene` (`story/expedition/mod.rs`), after the last words | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` and `send_shimmers` (`zone/`), `cut_on_respawn` (`story/cutscene.rs`) |
 | `SaveRestored` | `save/mod.rs` | `SavePlugin` | `restore_progress` | `run_rescue` (`world/rescue.rs`), `berth_on_restore` (`story/mod.rs`), `end_on_restore` and `keep_arthur` (`story/expedition/`) |

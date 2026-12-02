@@ -121,9 +121,11 @@ pub(super) fn prepare_landscape(
     mut commands: Commands,
     server: Res<AssetServer>,
     terrain: Res<Terrain>,
+    influence: Res<crate::zone::influence::GroundInfluence>,
     mut preloaded: ResMut<PreloadedAssets>,
 ) {
     let terrain = terrain.clone();
+    let influence = influence.clone();
     let task = AsyncComputeTaskPool::get().spawn(async move {
         let mut sites = HashMap::default();
         let mut pending = Vec::new();
@@ -137,7 +139,7 @@ pub(super) fn prepare_landscape(
                 let in_playable_tiles = (-TILE_RADIUS..TILE_RADIUS).contains(&x)
                     && (-TILE_RADIUS..TILE_RADIUS).contains(&z);
                 let (forest, stone) = if in_playable_tiles {
-                    let (objects, reeds, stone) = scenery::build_tile(&terrain, tile);
+                    let (objects, reeds, stone) = scenery::build_tile(&terrain, tile, &influence);
                     sites.insert(tile, objects);
                     (reeds, stone)
                 } else {
