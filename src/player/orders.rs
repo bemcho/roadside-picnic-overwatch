@@ -664,6 +664,31 @@ mod tests {
             let y = terrain.height_at(at.x, at.y);
             world.spawn((Collider(ring), GlobalTransform::from_xyz(at.x, y, at.y)));
         }
+        // The maze's plugs: groves closing each joint of a wall, a pillar
+        // every metre of them.
+        for plug in crate::zone::maze::PLUGS {
+            let span = plug.from.distance(plug.to);
+            let steps = span.ceil().max(1.0) as usize;
+            let pillars: &'static [Pillar] = Box::leak(
+                (0..=steps)
+                    .map(|i| {
+                        let at = (plug.to - plug.from) * (i as f32 / steps as f32);
+                        Pillar {
+                            x: at.x,
+                            z: at.y,
+                            radius: crate::zone::maze::PLUG_HALF,
+                            bottom: -10.0,
+                            top: 10.0,
+                        }
+                    })
+                    .collect(),
+            );
+            let y = terrain.height_at(plug.from.x, plug.from.y);
+            world.spawn((
+                Collider(pillars),
+                GlobalTransform::from_xyz(plug.from.x, y, plug.from.y),
+            ));
+        }
         (world, hazards)
     }
 

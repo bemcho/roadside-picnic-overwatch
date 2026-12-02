@@ -134,7 +134,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, Mutts' whine, keep-out and bolt, anomaly carcasses and flies) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,movement,mutants,wary,victims,swarm,machines,downed}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
-| Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,highlight,nuts,markers,garage,bake,scatter}.rs`, generated `zone/footprint/rows.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
+| Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows; the maze's walls and their plugs, pinned); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,highlight,nuts,markers,garage,bake,scatter,maze}.rs`, generated `zone/footprint/rows.rs`, `zone/maze/plugs.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
 | Zone dressing (the baked rows by tile, tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake}.rs`, `zone/stash.rs`, generated `world/dressing/rows.rs`, `zone/stash/rows.rs` |
 | Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/{hulls,wreckage,wreck}.rs` |
@@ -223,12 +223,15 @@ cargo test world::base::artifacts::tests::idle_motion_bobs_and_turns_from_a_stab
 # wetlands.bin), turrets.csv, routes.json, alignments.json (railway, pylon line,
 # Perimeter and its ways in), anomalies.csv + zone.json, story_routes.json (both
 # chapters, complete), roads.json, sites.csv, zone_props.csv and the posed
-# dressing (dressing.csv, dressing_pillars.csv) in
+# dressing (dressing.csv, dressing_pillars.csv), the maze's spots, artifacts
+# and plugs (maze_spots.csv, maze_artifacts.csv, maze_plugs.csv) in
 # target/world-dump/ (or $WORLD_DUMP_DIR); see src/dump.rs
 cargo test --release dump_ -- --ignored --nocapture
 # The anomaly scatter (zone/bake.rs): its lattice and candidates into the same
-# folder, and the appended rows into src/zone/scatter/rows.rs (append-only);
-# then draw them for review as scatter_overlay.png
+# folder, and the appended rows into src/zone/scatter/rows.rs (append-only;
+# the maze's walls from MazeLab's layout in <dump>/maze/, their plugs into
+# src/zone/maze/plugs.rs, see zone/maze.rs); then draw them for review as
+# scatter_overlay.png
 cargo test --release bake_scatter -- --ignored --nocapture
 python3 tools/plot_scatter_overlay.py --scale 2
 # The colliders stream by tile, so they are dumped by the running game instead

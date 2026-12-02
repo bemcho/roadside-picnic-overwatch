@@ -2,6 +2,8 @@
 //! would form (`bake.rs`, `bake_scatter`), appended to `placements()` after
 //! the hand-placed rows. The rows live in the generated `scatter/rows.rs`;
 //! the save keys anomalies by index, so a later bake may only append to it.
+//! The first batch (design 6, rows 41-86) takes its kinds' seeded sizes;
+//! the maze's walls (rows 87 on, `maze.rs`) are sized by design.
 
 use bevy::prelude::*;
 
@@ -10,20 +12,31 @@ use super::anomalies::AnomalyKind::{self, *};
 use super::anomalies::Placement;
 use crate::world::Terrain;
 
-/// One appended row: what, where, and a lightning partner's placement index.
+/// One appended row: what, where, a lightning partner's placement index,
+/// and a maze wall's designed radius (else the footprint bake sizes it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ScatterRow {
     pub kind: AnomalyKind,
     pub at: Vec2,
     pub partner: Option<u16>,
+    pub radius: Option<f32>,
 }
 
 impl ScatterRow {
-    const fn new(kind: AnomalyKind, x: f32, z: f32) -> Self {
+    pub(crate) const fn new(kind: AnomalyKind, x: f32, z: f32) -> Self {
         Self {
             kind,
             at: Vec2::new(x, z),
             partner: None,
+            radius: None,
+        }
+    }
+
+    /// A maze wall's row, its round footprint `radius` m by design.
+    pub(crate) const fn sized(self, radius: f32) -> Self {
+        Self {
+            radius: Some(radius),
+            ..self
         }
     }
 
@@ -40,17 +53,28 @@ impl ScatterRow {
 /// (the open ground's, the Garage's, Chapter 4's and the crater seal's).
 pub(crate) const FIRST: u16 = 41;
 
+/// How many rows the first batch (design 6) appended: rows 41-86. The
+/// maze's walls follow from `MAZE_FIRST`. Only the bakes and tests tell
+/// them apart; the game reads every row alike.
+#[cfg(test)]
+pub(crate) const FIRST_BATCH: usize = 46;
+#[cfg(test)]
+pub(crate) const MAZE_FIRST: u16 = FIRST + FIRST_BATCH as u16;
+
 /// The appended rows, sorted by kind, then west to east.
 pub(crate) const SCATTER: &[ScatterRow] = include!("scatter/rows.rs");
 
-/// The batch as placements on the rendered ground, each its kind's radius,
-/// always on watch, a bolt linked to its partner's placement index.
+/// The batch as placements on the rendered ground, each its kind's radius
+/// (a maze wall's its own), always on watch, a bolt linked to its partner's
+/// placement index.
 pub(super) fn rows(terrain: &Terrain) -> impl Iterator<Item = Placement> + '_ {
     SCATTER.iter().map(move |row| {
         let at = row.at.extend(terrain.mesh_height_at(row.at)).xzy();
+        let placement = Placement::new(row.kind, at);
         Placement {
             link: row.partner,
-            ..Placement::new(row.kind, at)
+            radius: row.radius.unwrap_or(placement.radius),
+            ..placement
         }
     })
 }
@@ -75,10 +99,16 @@ mod tests {
         FIRST + i as u16
     }
 
+    /// The first batch (design 6): the rows its rules hold for. The maze's
+    /// walls keep theirs (`maze.rs`).
+    fn first_batch() -> &'static [ScatterRow] {
+        &SCATTER[..FIRST_BATCH]
+    }
+
     #[test]
     fn the_batch_appends_46_rows_in_the_designed_counts() {
         let mut counts = BTreeMap::new();
-        for row in SCATTER {
+        for row in first_batch() {
             *counts.entry(format!("{:?}", row.kind)).or_insert(0) += 1;
         }
         let wanted: BTreeMap<_, _> = QUOTA
@@ -86,14 +116,15 @@ mod tests {
             .map(|&(kind, count)| (format!("{kind:?}"), count))
             .collect();
         assert_eq!(counts, wanted);
-        assert_eq!(SCATTER.len(), 46);
-        assert_eq!(usize::from(FIRST) + SCATTER.len(), 87);
+        assert_eq!(FIRST_BATCH, 46);
+        assert_eq!(MAZE_FIRST, 87);
+        assert!(first_batch().iter().all(|row| row.radius.is_none()));
     }
 
     #[test]
     fn every_row_lies_on_dry_legal_zone_ground_off_the_marked_routes() {
         let inputs = Inputs::new();
-        for (i, row) in SCATTER.iter().enumerate() {
+        for (i, row) in first_batch().iter().enumerate() {
             assert!(in_zone(row.at), "row {} at {}", index(i), row.at);
             let legal = legal_ground(&inputs, row.at);
             assert!(legal.is_ok(), "row {} at {}: {legal:?}", index(i), row.at);
@@ -127,8 +158,8 @@ mod tests {
     #[test]
     fn rows_keep_their_spacing_but_for_a_bolt_s_partner() {
         let inputs = Inputs::new();
-        for (i, a) in SCATTER.iter().enumerate() {
-            for (j, b) in SCATTER.iter().enumerate().skip(i + 1) {
+        for (i, a) in first_batch().iter().enumerate() {
+            for (j, b) in first_batch().iter().enumerate().skip(i + 1) {
                 if a.partner == Some(index(j)) {
                     continue;
                 }
@@ -156,7 +187,7 @@ mod tests {
     #[test]
     fn every_site_keeps_a_3_m_corridor_round_its_footprint() {
         assert_eq!(CORRIDOR, 3.0);
-        for (center, shut) in corridor_shut(SCATTER) {
+        for (center, shut) in corridor_shut(first_batch()) {
             assert!(
                 shut <= CORRIDOR_SHUT,
                 "the batch shuts {:.0}% of the corridor round the site at {center}",
@@ -173,6 +204,9 @@ mod tests {
         for ((placement, row), baked) in all[usize::from(FIRST)..].iter().zip(SCATTER).zip(baked) {
             assert_eq!(placement.kind, row.kind);
             assert_eq!(placement.at.xz(), row.at);
+            if let Some(radius) = row.radius {
+                assert_eq!(*baked, crate::zone::footprint::Footprint::round(radius));
+            }
             assert_eq!(placement.footprint(), *baked);
             assert_eq!(placement.link, row.partner);
             assert_eq!(placement.temper, Temper::Always);
@@ -232,20 +266,22 @@ mod tests {
 
     #[test]
     fn the_committed_rows_never_move() {
-        let digest = SCATTER.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, row| {
-            let words = [
-                row.kind as u32,
-                row.at.x.to_bits(),
-                row.at.y.to_bits(),
-                row.partner.map_or(u32::MAX, u32::from),
-            ];
-            words
-                .into_iter()
-                .flat_map(u32::to_le_bytes)
-                .fold(hash, |hash, byte| {
-                    (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-                })
-        });
+        let digest = first_batch()
+            .iter()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, row| {
+                let words = [
+                    row.kind as u32,
+                    row.at.x.to_bits(),
+                    row.at.y.to_bits(),
+                    row.partner.map_or(u32::MAX, u32::from),
+                ];
+                words
+                    .into_iter()
+                    .flat_map(u32::to_le_bytes)
+                    .fold(hash, |hash, byte| {
+                        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+                    })
+            });
         assert_eq!(
             digest, 0xb98cb7576da9067e,
             "the scatter table changed: append, never edit"
