@@ -7,7 +7,8 @@ use bevy::prelude::*;
 
 #[cfg(test)]
 use crate::world::Explored;
-use crate::zone::collect::{Claimed, Hoard};
+use crate::zone::collect::{Claimed, Collectible, Hoard};
+use crate::zone::inventory::Inventory;
 use crate::zone::remains::{RemainsKind, RemainsRecord, Victim};
 use crate::zone::{Fleet, HullKind, RemainsLog, WreckLog, WreckRecord, kind_from_word, kind_word};
 
@@ -20,6 +21,10 @@ const REMAINS: &str = "remains";
 /// The key of a collectibles line, `claimed <hoard> <id>...`, one per hoard,
 /// written after the remains.
 const CLAIMED: &str = "claimed";
+/// The key of the carried things' line, `carried <hoard> <id>...` in the order
+/// taken, written after the claimed lines (`claimed` stays the record of what
+/// was taken; these are the ones still in the stalker's hands).
+const CARRIED: &str = "carried";
 /// The key of a vehicle wreck's line, one per wreck, written after the remains.
 const WRECK: &str = "wreck";
 /// The key of a wrecked vehicle's line, one per hull the anomalies have
@@ -55,6 +60,9 @@ pub(crate) struct Progress {
     /// The collectibles taken (`claimed` lines); none in a save from before
     /// them.
     pub claimed: Claimed,
+    /// What the stalker still carries (the `carried` line); none in a save
+    /// from before the inventory.
+    pub carried: Inventory,
     /// The vehicle wrecks the Zone keeps (`wreck` lines).
     pub wrecks: WreckLog,
     /// Which of the stalker's vehicles are wrecked (`damage` lines, one per
@@ -86,6 +94,7 @@ impl Progress {
             .into_iter()
             .filter_map(|hoard| claimed_line(&self.claimed, hoard))
             .collect();
+        let carried = carried_line(&self.carried);
         let wrecks: String = self.wrecks.records().iter().map(wreck_line).collect();
         let damage = damage_lines(&self.fleet);
         let chapter = if self.chapter_one {
@@ -105,7 +114,7 @@ impl Progress {
             format!("finished {}\n", chapters.join(" "))
         };
         format!(
-            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{claimed}{wrecks}{damage}{chapter}{chapter_four}{finished}surveyed {surveyed}\n",
+            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{claimed}{carried}{wrecks}{damage}{chapter}{chapter_four}{finished}surveyed {surveyed}\n",
             self.saved_at, self.hours, self.car_yaw
         )
     }
@@ -121,6 +130,8 @@ impl Progress {
             text.lines().partition(|line| key(line) == REMAINS);
         let (claimed, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == CLAIMED);
+        let (carried, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == CARRIED);
         let (wrecks, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == WRECK);
         let (damage, lines): (Vec<&str>, Vec<&str>) =
@@ -209,6 +220,10 @@ impl Progress {
                 .filter_map(|line| claims(line))
                 .flatten()
                 .collect(),
+            carried: carried
+                .iter()
+                .find_map(|line| carried_things(line))
+                .unwrap_or_default(),
             wrecks: read_wrecks(&wrecks),
             fleet: read_damage(&damage),
         })
@@ -229,6 +244,38 @@ fn claims(line: &str) -> Option<Vec<(Hoard, u16)>> {
         .map(|id| id.parse().ok().map(|id| (hoard, id)))
         .collect::<Option<_>>()?;
     (!ids.is_empty()).then_some(ids)
+}
+
+/// `carried <hoard> <id>...`, or nothing when the stalker carries nothing.
+fn carried_line(carried: &Inventory) -> String {
+    let things: Vec<String> = carried
+        .carried()
+        .iter()
+        .map(|item| format!("{} {}", item.hoard.word(), item.id))
+        .collect();
+    if things.is_empty() {
+        String::new()
+    } else {
+        format!("{CARRIED} {}\n", things.join(" "))
+    }
+}
+
+/// What one `carried` line holds; none when any part of it is damaged.
+fn carried_things(line: &str) -> Option<Inventory> {
+    let words: Vec<&str> = line.split_whitespace().skip(1).collect();
+    if words.is_empty() || !words.len().is_multiple_of(2) {
+        return None;
+    }
+    let things: Vec<Collectible> = words
+        .chunks(2)
+        .map(|pair| {
+            Some(Collectible {
+                hoard: Hoard::from_word(pair[0])?,
+                id: pair[1].parse().ok()?,
+            })
+        })
+        .collect::<Option<_>>()?;
+    Some(things.into_iter().collect())
 }
 
 /// `remains <id> <kind> <anomaly> <of> <x> <z> <yaw> [shape...]`.
@@ -418,6 +465,7 @@ pub(crate) fn sample() -> Progress {
         claimed: [(Hoard::Artifact, 2), (Hoard::Artifact, 17)]
             .into_iter()
             .collect(),
+        carried: Inventory::default(),
         wrecks: sample_wrecks(),
         fleet: sample_fleet(),
     }
@@ -584,6 +632,25 @@ mod tests {
     }
 
     #[test]
+    // A stash taken keeps its own line and id, apart from the artifact of the
+    // same id: loading it back (a restore, a replay, a retry) hides only it.
+    fn a_claimed_stash_is_saved_on_its_own_line() {
+        let mut saved = progress();
+        saved.claimed.claim(Collectible {
+            hoard: Hoard::Stash,
+            id: 2,
+        });
+        let text = saved.to_text();
+        assert!(
+            text.contains("claimed artifact 2 17\nclaimed stash 2\n"),
+            "{text}"
+        );
+        let read = Progress::from_text(&text).expect("the save reads");
+        assert_eq!(read.claimed.ids(Hoard::Stash).collect::<Vec<_>>(), [2]);
+        assert_eq!(read, saved);
+    }
+
+    #[test]
     // One line per hoard, after the remains; read wherever it stands.
     fn the_claimed_artifacts_are_written_after_the_remains() {
         let saved = progress();
@@ -611,7 +678,7 @@ mod tests {
         for bad in [
             "claimed",
             "claimed artifact",
-            "claimed stash 4",
+            "claimed cache 4",
             "claimed artifact 4 x",
             "claimed artifact -4",
             "claimed artifact 70000",
@@ -619,6 +686,57 @@ mod tests {
             let text = good.replace("chapter1", &format!("{bad}\nchapter1"));
             let read = Progress::from_text(&text).expect("the save still reads");
             assert_eq!(read.claimed, progress().claimed, "{bad} dropped alone");
+        }
+    }
+
+    fn thing(hoard: Hoard, id: u16) -> Collectible {
+        Collectible { hoard, id }
+    }
+
+    #[test]
+    // The carried things follow the claims, in the order they were taken, and
+    // an older save without the line carries nothing.
+    fn the_carried_things_are_written_after_the_claims_in_order() {
+        let mut saved = progress();
+        saved.carried = [thing(Hoard::Artifact, 17), thing(Hoard::Stash, 2)]
+            .into_iter()
+            .collect();
+        let text = saved.to_text();
+        assert!(
+            text.contains("claimed artifact 2 17\ncarried artifact 17 stash 2\nwreck 2 "),
+            "{text}"
+        );
+        assert_eq!(Progress::from_text(&text), Some(saved.clone()));
+        let moved = text
+            .replace("carried artifact 17 stash 2\n", "")
+            .replace("surveyed", "carried artifact 17 stash 2\nsurveyed");
+        assert_eq!(Progress::from_text(&moved), Some(saved));
+        let read = Progress::from_text(V2_WITHOUT_REMAINS).expect("a v2 save reads");
+        assert_eq!(read.carried, Inventory::default());
+        assert!(
+            !progress().to_text().contains("carried"),
+            "nothing, no line"
+        );
+    }
+
+    #[test]
+    fn a_bad_carried_line_is_dropped_and_the_save_still_reads() {
+        let mut saved = progress();
+        saved.carried = [thing(Hoard::Artifact, 17)].into_iter().collect();
+        let good = saved.to_text();
+        for bad in [
+            "carried",
+            "carried artifact",
+            "carried artifact 3 stash",
+            "carried cache 4",
+            "carried artifact x",
+            "carried artifact -4",
+            "carried artifact 70000",
+        ] {
+            let text = good.replace("carried artifact 17", bad);
+            let read = Progress::from_text(&text).expect("the save still reads");
+            assert_eq!(read.carried, Inventory::default(), "{bad} dropped alone");
+            assert_eq!(read.claimed, saved.claimed);
         }
     }
 

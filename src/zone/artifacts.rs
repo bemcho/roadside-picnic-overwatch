@@ -14,6 +14,7 @@ use bevy::world_serialization::WorldInstanceReady;
 #[cfg(test)]
 use super::anomalies::AnomalyKind;
 use super::collect::{Claimed, Collectible, Hoard};
+use super::inventory::Weight;
 use super::{ZoneRoot, ZoneRun};
 use crate::assets::{
     self,
@@ -141,6 +142,15 @@ impl ArtifactKind {
             Self::PinsNeedles => 0.22,
             Self::BlackSpark | Self::Bracelet => 0.2,
             Self::SoSo => 0.18,
+        }
+    }
+
+    /// What it weighs on a stalker: lamps and empties full of their liquid
+    /// are lifted by two (`zone::inventory`).
+    pub(crate) fn weight(self) -> Weight {
+        match self {
+            Self::DeathLamp | Self::FullEmpty | Self::GoldenSphere => Weight::Big,
+            _ => Weight::Small,
         }
     }
 

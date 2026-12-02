@@ -21,6 +21,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets::gpu_scans::{GpuScans, UPLOAD_LEAD};
 use crate::assets::{self, PlantModel, PreloadedAssets};
+use crate::zone::influence::GroundInfluence;
 
 use super::cordon::{
     CRAWL_HOLE, PERIMETER_BELT, PERIMETER_X, bushy, near_wall_or_checkpoint, reserve_scenery,
@@ -131,6 +132,10 @@ pub(super) struct PlantWind {
     /// downwind bend in meters at a 1 m tip, z seconds of wind, w gust.
     #[storage(100, read_only)]
     wind: Handle<ShaderBuffer>,
+    #[texture(101, sample_type = "float", filterable = false, visibility(vertex))]
+    influence: Handle<Image>,
+    #[uniform(102)]
+    influence_grid: Vec4,
 }
 
 impl MaterialExtension for PlantWind {
@@ -213,6 +218,7 @@ pub(super) fn prepare_plant_looks(
     mut materials: ResMut<Assets<PlantMaterial>>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
     meshes: Res<Assets<Mesh>>,
+    influence: Res<GroundInfluence>,
 ) {
     let wind = buffers.add(ShaderBuffer::from(vec![Vec4::ZERO; 2]));
     let bounds = |mesh: &Handle<Mesh>| meshes.get(mesh).and_then(MeshAabb::get_aabb);
@@ -237,7 +243,11 @@ pub(super) fn prepare_plant_looks(
                     near,
                     paint: materials.add(PlantMaterial {
                         base,
-                        extension: PlantWind { wind: wind.clone() },
+                        extension: PlantWind {
+                            wind: wind.clone(),
+                            influence: influence.image.clone(),
+                            influence_grid: GroundInfluence::grid(),
+                        },
                     }),
                 }
             })
@@ -289,6 +299,7 @@ struct PlantSite {
 #[derive(Component)]
 pub(in crate::world) struct Plant {
     model: &'static PlantModel,
+    folded: bool,
 }
 
 #[cfg(test)]
@@ -296,6 +307,7 @@ impl Plant {
     pub(in crate::world) fn test() -> Self {
         Self {
             model: &Kind::DryGrass.models()[0],
+            folded: false,
         }
     }
 }
@@ -626,6 +638,7 @@ pub(super) fn spawn_grown_plants(
     mut tiles: Query<(Entity, &mut GrownPlants)>,
     looks: Res<PlantLooks>,
     trampled: Res<Trampled>,
+    influence: Res<GroundInfluence>,
 ) {
     let centers = anchor_tiles(anchors);
     let mut tiles: Vec<_> = tiles.iter_mut().collect();
@@ -637,7 +650,7 @@ pub(super) fn spawn_grown_plants(
         let mut batch = grown.sites.split_off(at);
         batch.retain(|site| !trampled.contains(site.pose.translation));
         let mut tile = commands.entity(tile);
-        tile.with_children(|parent| spawn_plants(parent, &batch, &looks));
+        tile.with_children(|parent| spawn_plants(parent, &batch, &looks, &influence));
         if grown.sites.is_empty() {
             tile.remove::<GrownPlants>();
         }
@@ -650,7 +663,12 @@ pub(super) fn spawn_grown_plants(
 
 /// Each plant shows its near model up close and crossfades to its far model.
 /// Plants sharing a model are drawn as one GPU instance batch.
-fn spawn_plants(parent: &mut ChildSpawnerCommands, sites: &[PlantSite], looks: &PlantLooks) {
+fn spawn_plants(
+    parent: &mut ChildSpawnerCommands,
+    sites: &[PlantSite],
+    looks: &PlantLooks,
+    influence: &GroundInfluence,
+) {
     let near = VisibilityRange {
         end_margin: NEAR..NEAR + NEAR_FADE,
         use_aabb: true,
@@ -662,30 +680,54 @@ fn spawn_plants(parent: &mut ChildSpawnerCommands, sites: &[PlantSite], looks: &
     };
     for site in sites {
         let look = looks.of(site);
+        let fold = influence.fold(site.pose.translation.xz());
+        let folded = fold != Vec3::ZERO;
+        // The shifted bounds are for frustum culling only. Match both LOD
+        // fades to the root, the position used by their shader.
+        let range = |template: &VisibilityRange| VisibilityRange {
+            use_aabb: template.use_aabb && !folded,
+            ..template.clone()
+        };
         let mut plant = parent.spawn((
             Plant {
                 model: &site.kind.models()[site.variant],
+                folded,
             },
             site.pose,
             Mesh3d(look.near.clone()),
             MeshMaterial3d(look.paint.clone()),
-            near.clone(),
+            range(&near),
         ));
-        bound(&mut plant, look.near_bounds);
+        bound(&mut plant, look.near_bounds, &site.pose, fold);
         plant.with_children(|plant| {
             let mut far_model = plant.spawn((
                 Mesh3d(look.far.clone()),
                 MeshMaterial3d(look.paint.clone()),
-                far.clone(),
+                range(&far),
             ));
-            bound(&mut far_model, look.far_bounds);
+            bound(&mut far_model, look.far_bounds, &site.pose, fold);
         });
     }
 }
 
 /// Gives a plant model its measured bounds, so Bevy skips recomputing them.
-fn bound(model: &mut EntityCommands, bounds: Option<Aabb>) {
-    if let Some(bounds) = bounds {
+fn bound(model: &mut EntityCommands, bounds: Option<Aabb>, pose: &Transform, fold: Vec3) {
+    if let Some(mut bounds) = bounds {
+        if fold != Vec3::ZERO {
+            let inverse = pose.rotation.inverse();
+            let up = (inverse * Vec3::Y) * pose.scale;
+            let center = Vec3::from(bounds.center);
+            let half = Vec3::from(bounds.half_extents);
+            let height = (up.dot(center) + up.abs().dot(half)).max(0.0);
+            let tip = (inverse * (fold * height)) / pose.scale;
+            // Wind has up to 0.368 m horizontal push per metre of stem;
+            // 0.4 also covers its much smaller loss of height.
+            let sway = Vec3::splat(0.4 * height) / pose.scale.abs();
+            bounds = Aabb::from_min_max(
+                center - half + (tip - sway).min(Vec3::ZERO),
+                center + half + (tip + sway).max(Vec3::ZERO),
+            );
+        }
         model.insert((bounds, NoAutoAabb));
     }
 }
@@ -769,7 +811,9 @@ fn want_plant_scans<'a>(
             continue;
         };
         let distance = player.distance(pose.translation.xz());
-        if distance > UPLOAD_LEAD {
+        // Full scenes use their own materials, so a substitution here would
+        // stand the nearest crushed or spiralled plant back up.
+        if distance > UPLOAD_LEAD || plant.folded {
             continue;
         }
         species.note(full, distance);
@@ -888,6 +932,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_resource::<PlantLooks>()
+            .init_resource::<GroundInfluence>()
             .init_resource::<Trampled>()
             .add_systems(Update, (finish_growing_plants, spawn_grown_plants).chain());
         let tile = base_tile() + IVec2::NEG_Y;
@@ -933,6 +978,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_resource::<PlantLooks>()
+            .init_resource::<GroundInfluence>()
             .init_resource::<Trampled>()
             .add_systems(Update, spawn_grown_plants);
         let tile = app.world_mut().spawn(grown(IVec2::ZERO, count)).id();
@@ -1070,6 +1116,41 @@ mod tests {
                 assert_eq!(world.entity(entity).contains::<NoAutoAabb>(), grass);
             }
         }
+    }
+
+    #[test]
+    fn a_balds_folded_blades_stay_inside_both_lods_bounds() {
+        let (mut app, tile) = grown_tile(0);
+        let world = app.world_mut();
+        let influence = GroundInfluence::new(&Terrain::new(), &mut Assets::<Image>::default());
+        world.insert_resource(influence);
+        let mut looks = world.resource_mut::<PlantLooks>();
+        let grass = &mut looks.looks[Kind::DryGrass as usize][0];
+        let upright = Aabb::from_min_max(Vec3::new(-0.15, 0.0, -0.15), Vec3::new(0.15, 2.0, 0.15));
+        grass.near_bounds = Some(upright);
+        grass.far_bounds = Some(upright);
+        world.entity_mut(tile).insert(GrownPlants {
+            tile: IVec2::ZERO,
+            sites: vec![PlantSite {
+                kind: Kind::DryGrass,
+                variant: 0,
+                pose: Transform::from_xyz(-11.0, 0.0, 9.0),
+            }],
+        });
+        app.update();
+
+        let world = app.world_mut();
+        let (plant, children, near_range) = world
+            .query_filtered::<(&Aabb, &Children, &VisibilityRange), With<Plant>>()
+            .single(world)
+            .expect("one blade in the bald");
+        let far_entity = children[0];
+        let far = world.get::<Aabb>(far_entity).expect("the far blade");
+        assert!(plant.max().x > 1.2 && far.max().x > 1.2);
+        assert!(
+            !near_range.use_aabb && !world.get::<VisibilityRange>(far_entity).unwrap().use_aabb,
+            "both fades must be measured from the stem root, not the shifted bounds"
+        );
     }
 
     #[test]
@@ -1217,10 +1298,14 @@ mod tests {
         );
         let mut world = World::new();
         let root = world.spawn(Transform::IDENTITY).id();
-        world
-            .commands()
-            .entity(root)
-            .with_children(|parent| spawn_plants(parent, &sites, &PlantLooks::default()));
+        world.commands().entity(root).with_children(|parent| {
+            spawn_plants(
+                parent,
+                &sites,
+                &PlantLooks::default(),
+                &GroundInfluence::default(),
+            );
+        });
         world.flush();
         let mut plants = 0;
         for (range, children, collides) in world
@@ -1260,6 +1345,7 @@ mod tests {
             .spawn((
                 Plant {
                     model: &Kind::Shrub.models()[0],
+                    folded: false,
                 },
                 Transform::from_xyz(distance, 0.0, 0.0),
                 ChildOf(tile),

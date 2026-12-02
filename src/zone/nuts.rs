@@ -120,6 +120,13 @@ pub(super) fn prepare_nuts(
     });
 }
 
+impl NutLook {
+    /// A nut's mesh and its glinting steel: a stash's heap.
+    pub(super) fn heap(&self) -> (Handle<Mesh>, Handle<StandardMaterial>) {
+        (self.mesh.clone(), self.steel.clone())
+    }
+}
+
 /// The launch velocity from `from` that lands on `to` (no farther than
 /// `RANGE`), on a lob that takes longer the farther it goes.
 pub(crate) fn lob(from: Vec3, to: Vec3) -> Vec3 {
