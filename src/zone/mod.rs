@@ -163,6 +163,12 @@ impl Plugin for ZonePlugin {
                     tells::turn_shadows,
                     tells::crackle_lightning,
                     tells::waver_haze,
+                    (
+                        tells::weathered::dress_weathered,
+                        tells::weathered::animate_weathered,
+                    )
+                        .chain()
+                        .after(anomalies::cycle_anomalies),
                 )
                     .run_if(in_state(InGamePhase::Running)),
             )

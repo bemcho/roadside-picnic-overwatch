@@ -732,6 +732,38 @@ def flatbed():
         box((0.25, 0.6, 0.25), (0, end * (length / 2 + 0.25), deck - 0.30), paint="steel")
 
 
+def metal_scrap():
+    """A torn sheet wrung around its length, with two chipped edges."""
+    vertices = []
+    faces = []
+    sections = 13
+    for i in range(sections):
+        t = i / (sections - 1)
+        tilt = 1.4 * math.pi * t
+        width = 0.17 * (0.85 + 0.15 * math.sin(17.0 * t))
+        x = 0.08 * math.sin(2.5 * math.pi * t)
+        z = 0.18 * math.sin(math.pi * t) ** 2 + 0.035 * math.sin(4.0 * math.pi * t)
+        for side, skin in [(-1, -1), (1, -1), (1, 1), (-1, 1)]:
+            across, thickness = width * side, 0.009 * skin
+            vertices.append((
+                x + across * math.cos(tilt) - thickness * math.sin(tilt),
+                t - 0.5 + 0.028 * side * math.sin(27.0 * t),
+                z + across * math.sin(tilt) + thickness * math.cos(tilt),
+            ))
+        if i:
+            for corner in range(4):
+                next_corner = (corner + 1) % 4
+                first = 4 * (i - 1)
+                faces.append((first + corner, first + next_corner, first + next_corner + 4, first + corner + 4))
+    faces.extend([(3, 2, 1, 0), tuple(range(4 * (sections - 1), 4 * sections))])
+    mesh = bpy.data.meshes.new("wrung_sheet")
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new("wrung_sheet", mesh)
+    bpy.context.collection.objects.link(obj)
+    painted(obj, "steel")
+
+
 BUILDS = {
     "candle_figure": candle_figure,
     "boot": boot,
@@ -750,6 +782,7 @@ BUILDS = {
     "dog_skeleton": dog_skeleton,
     "bird_carcass": bird_carcass,
     "flattened_bird": flattened_bird,
+    "metal_scrap": metal_scrap,
     "table_clutter": table_clutter,
     "hydraulic_lift": hydraulic_lift,
     "pylon": pylon,
