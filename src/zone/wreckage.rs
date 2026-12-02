@@ -390,9 +390,12 @@ pub(super) fn replace_wrecked_car(
     if respawns.read().count() == 0 || loading.is_some() || !fleet.car.wrecked {
         return;
     }
+    let yard = parked_car(&terrain);
     for (mut car, mut pose) in &mut cars {
         *car = Vehicle::default();
-        *pose = parked_car(&terrain);
+        // The model's scale stays: it sizes the hull and its colliders.
+        pose.translation = yard.translation;
+        pose.rotation = yard.rotation;
     }
     fleet.car = Condition::default();
 }
@@ -1299,6 +1302,10 @@ mod tests {
     fn one_car_and_one_wreck_through_saves_deaths_and_loads() {
         let mut app = wreck_app();
         let (car, _) = crewed_car(&mut app, Vec2::new(-300.0, 0.0), 0.0);
+        // The yard car's root carries the model scale, as `spawn_vehicle` gives it.
+        if let Some(mut pose) = app.world_mut().get_mut::<Transform>(car) {
+            pose.scale = Vec3::splat(5.2);
+        }
         let snapshot = |app: &App| {
             let world = app.world();
             (
@@ -1345,7 +1352,16 @@ mod tests {
         die(&mut app);
         check(&mut app, false, "the hangar replaced it");
         let yard = parked_car(app.world().resource::<Terrain>());
-        assert_eq!(app.world().get::<Transform>(car).copied(), Some(yard));
+        let replaced_pose = app.world().get::<Transform>(car).copied();
+        assert_eq!(
+            replaced_pose.map(|p| (p.translation, p.rotation)),
+            Some((yard.translation, yard.rotation))
+        );
+        assert_eq!(
+            replaced_pose.map(|p| p.scale),
+            Some(Vec3::splat(5.2)),
+            "the car keeps its model scale"
+        );
         let replaced = snapshot(&app);
 
         load(&mut app, wrecked);
