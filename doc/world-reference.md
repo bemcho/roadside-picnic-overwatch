@@ -1918,8 +1918,10 @@ the stalker stands still.
   frame, slice by slice), shared through `WreckShapes` by identical bends and never written
   into the source mesh. A fresh wreck falls from where the vehicle was and
   crumples by morph targets (`crumple_wrecks`: bald 0.6 s, grinder 1.5 s,
-  jelly 4 s, ghost flip 1 s; a bolt's or heat's wreck and the carrier's
-  ghost wreck keep their shape; the scorch is not painted yet): squash and sag move each vertex along a line,
+  jelly 4 s, ghost 1 s); a bolt's or heat's wreck takes its soot-blotched
+  vertex colours as soon as its mesh is built (morph targets cannot carry
+  colours), and the ghost twists the carrier's upper hull while its tracks
+  remain grounded. Squash and sag move each vertex along a line,
   so one target, the final shape, weighted by progress is the whole motion;
   the twist turns vertices on arcs, so it gets 6 to 8 keyframe targets
   blended pairwise, as many as Bevy's 2048² morph limit allows; a mesh too big
@@ -1946,8 +1948,10 @@ the stalker stands still.
   per-vertex colour, blotches 0.6 m across, soot at worst 0.1). `Deformation::choose(kind,
   &Encounter)` picks one per `AnomalyKind` (no catch-all arm): bald squash,
   grinder twist of 1.0-1.5 turns from the seed, with the end farther from the anomaly held, jelly sag of 0.5 m,
-  lightning and heat scorch (0.7-1.0 and 0.4-0.8), the rest `None` (the ghost
-  moves a hull rigidly). `Deformation::apply(p, progress)` runs it from 0 to 1,
+  lightning and heat scorch (0.7-1.0 and 0.4-0.8), and ghost twist of
+  0.10-0.16 turns, either way from the seed, about the vertical axis from the
+  grounded base to the roof. A ghost's overturned car and galosh bypass that
+  bend; the remaining kinds pick `None`. `Deformation::apply(p, progress)` runs it from 0 to 1,
   so an animation is the same call with a growing progress. `VertexData`
   (positions, normals, baked tangents, scorch colours) `deformed(..)` rewrites
   normals and tangents through a finite-difference Jacobian (cofactor form, so
