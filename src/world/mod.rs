@@ -93,6 +93,7 @@ pub use weather::{Sky, Weather, Wind, WorldClock};
 pub(crate) use wildlife::{CreatureSound, Cue as CreatureCue, Kind as CreatureKind};
 pub(crate) use wildlife::{FLY_DAYLIGHT, Swarm};
 
+use bevy::app::AnimationSystems;
 use bevy::camera::visibility::{RenderLayers, VisibilityRange};
 use bevy::light::atmosphere::ScatteringMedium;
 use bevy::light::{Atmosphere, SunDisk, light_consts::lux};
@@ -175,6 +176,7 @@ impl Plugin for WorldPlugin {
                 canopy::preload_canopies,
                 canopy::pin_tree_scans,
                 wildlife::preload_wildlife,
+                wildlife::preload_dog,
                 cordon::preload_cordon,
                 sites::preload_sites,
                 town::preload_town,
@@ -199,7 +201,7 @@ impl Plugin for WorldPlugin {
                 ),
                 plants::prepare_plant_looks,
                 tree_fall::start_break_clock,
-                wildlife::spawn_wildlife,
+                (wildlife::prepare_dog, wildlife::spawn_wildlife).chain(),
                 cordon::prepare_cordon,
                 cordon::spawn_booms,
                 cordon::spawn_hole_sign,
@@ -289,6 +291,20 @@ impl Plugin for WorldPlugin {
                 .chain()
                 .before(TransformSystems::Propagate)
                 .run_if(in_state(InGamePhase::Running)),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                wildlife::animate_dogs
+                    .after(wildlife::move_mutants)
+                    .after(wildlife::fell_downed)
+                    .after(wildlife::take_mutants)
+                    .before(AnimationSystems),
+                wildlife::pose_dogs
+                    .after(AnimationSystems)
+                    .before(TransformSystems::Propagate),
+            )
+                .run_if(in_state(AppState::InGame)),
         )
         .add_systems(
             PostUpdate,

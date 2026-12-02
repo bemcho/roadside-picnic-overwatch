@@ -8,10 +8,10 @@
 
 use bevy::prelude::*;
 
-use super::Terrain;
 use super::machines::Machine;
 use super::movement::{Wildlife, smooth};
 use super::mutants::Mutant;
+use super::{Kind, Terrain};
 use crate::world::explosions::Blast;
 
 /// Seconds to tip over, to lie on the ground and to sink out of sight.
@@ -143,7 +143,12 @@ pub(in crate::world) fn fell_downed(
             // The origin is at its feet: lift it by about half its girth as it rolls.
             pose.rotation = rest.rotation * Quat::from_rotation_z(-down.side * ROLL * tip);
         }
-        pose.translation = rest.translation + Vec3::Y * size * (0.12 * tip - 0.9 * sink);
+        let lift = if down.crushed && motion.kind == Kind::Mutt {
+            0.0
+        } else {
+            0.12 * tip
+        };
+        pose.translation = rest.translation + Vec3::Y * size * (lift - 0.9 * sink);
         if sink >= 1.0 {
             *visibility = Visibility::Hidden;
         }
@@ -219,6 +224,51 @@ mod tests {
             assert!(app.world().get::<Downed>(id).is_none(), "never returned");
             assert_eq!(app.world().get::<Transform>(id).unwrap().scale, pose.scale);
         }
+    }
+
+    #[test]
+    fn a_crushed_mutt_stays_on_the_ground_before_it_sinks() {
+        let terrain = Terrain::new();
+        let route = Route {
+            center: Vec2::new(-400.0, 300.0),
+            radius: Vec2::ZERO,
+            phase: 0.0,
+            speed: 0.0,
+        };
+        let motion = Wildlife::new(Kind::Mutt, route, None);
+        let rest = motion.initial_pose(&terrain);
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .insert_resource(terrain)
+            .add_message::<Blast>()
+            .add_systems(Update, fell_downed);
+        let dog = app
+            .world_mut()
+            .spawn((
+                rest,
+                motion,
+                Visibility::default(),
+                Downed::carcass(1.0, true),
+            ))
+            .id();
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f32(FALL));
+        app.update();
+        let flattened = app.world().get::<Transform>(dog).unwrap();
+        assert!(
+            (flattened.translation.y - rest.translation.y).abs() < 0.001,
+            "a pressed-flat dog must not float above the ground"
+        );
+        assert!(flattened.scale.y < rest.scale.y * 0.3);
+
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs_f32(CARCASS + SINK * 0.5));
+        app.update();
+        assert!(
+            app.world().get::<Transform>(dog).unwrap().translation.y < rest.translation.y - 0.3
+        );
     }
 
     #[test]
