@@ -1650,8 +1650,8 @@ the stalker stands still.
   0.5 m inside; balds, cobweb, shadow and the ramp grinder stay discs. A
   linked bolt's gap is still the segment between its poles (positions are
   frozen with the rows).
-  Tells are code-built (no imported models, `tells.rs`) and are the
-  phenomenon itself: nothing is drawn on the ground (the bald's glossy star,
+  Tells are code-built (`tells.rs`) and are the phenomenon itself: no
+  symbols are drawn on the ground (the bald's glossy star,
   the grinder's tar candles and the heat patch's ash disc are gone, user
   ruling 2026-12-01), and finding one marks nothing in the world (no
   stakes, no hover text): the stalker has his nuts, which lie where they
@@ -1661,16 +1661,28 @@ the stalker stands still.
 
   | Kind | Look | Sound | Behaviour |
   |---|---|---|---|
-  | Bald | none of its own yet (pressed grass queued in `todo-new.md`) | thrum and hiss | yanks a nut down and slams it flat as a coin, a ring of pressed grass running to its edge; crushes anything under its 25 m reach |
-  | Grinder | a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
+  | Bald | weeds, grass and reeds pressed outwards from their roots | thrum and hiss | yanks a nut down and slams it flat as a coin, a ring of pressed grass running to its edge; crushes anything under its 25 m reach |
+  | Grinder | stems bent into a spiral; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
   | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
   | Burning fluff | 18 white tufts drifting on the `Wind` | silent | burns the unsuited |
   | Silver cobweb | threads that show after 1.5 s within 6 m in the dim | a dry crackle when torn | the heart stops later |
   | Merry ghost | a dust devil over a heap of planks while it plays, calm after | a rising whistle, a gust as it whirls (the birds flush) | flings a nut up; shoves or kills while it plays |
   | Shadow | a tyre whose shadow falls toward the sun | silent | harmless |
-  | Green lightning | lilac sparks for 1.5 s, then a bolt; a linked pair arcs across its gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
-  | Heat patch | 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
+  | Green lightning | lilac sparks for 1.5 s, then a bolt; scorched glassy streaks across a linked pair's gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
+  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
   | Crawling shimmer | a refracting lump of air drifting ±45 m | ticks like a clock | takes whatever moves |
+
+  `zone/influence.rs` bakes the fixed placements into one 1720 x 1720
+  RGBA8 image at load (one texel per 2 m, 11.3 MiB): R/G encode outward
+  direction, or a linked bolt's fixed transverse axis; B tapers the effect
+  by distance to the footprint edge; A gives the kind, read without
+  filtering. `plant_wind.wesl` bends both plant LODs from
+  their roots; plants in the mask keep these LODs instead of swapping in a
+  full scan with unbent materials. Batched reeds read the same cells when
+  built. Folded plants have expanded frustum bounds but still crossfade
+  from the root. `terrain.wesl` blends strengths by kind to dry heat patches'
+  soil and glaze streaks along linked bolts. The texture does not alter
+  collision or what is found.
 
   The heat and grinder air (`Haze`, `waver_haze`) is a lumpy mesh with a
   wandering outline (`air_lump`, `twisted_column`, laid out from the
@@ -1773,7 +1785,69 @@ the stalker stands still.
   Zone model catalogue's files and sizes. `masks/meta.json` now also carries
   the stalker's wading depth (1.05 m), the car's ford depth (0.6 m) and grip
   grade (0.66) and the 128 m tile size, so approach corridors are walked and
-  dressing is counted per tile the game's way.
+  dressing is counted per tile the game's way. For MazeLab
+  (`~/Projects/Hobby/julia-projects/MazeLab`, is the Zone a maze with
+  several ways through) it also carries the standing body (`body_radius`
+  0.35 m, `body_height` 1.8 m) and `step_height` (0.4 m), and `dump_dressing`
+  writes the baked dressing rows as the game poses them: `dressing.csv` (row,
+  look, x, z, yaw, scale, solid, unclimbable) and `dressing_pillars.csv`, each
+  solid row's posed collider pillars in the `--dump-colliders` columns (model
+  `dressing:<look>`, collider = row). The dressing streams by tile like the
+  colliders, so a `--dump-colliders` file older than the dressing misses it;
+  MazeLab reads both.
+- **Zone dressing** (`src/world/dressing.rs`, `dressing/{kit,bake}.rs`,
+  generated `dressing/rows.rs`; `src/zone/stash.rs`, generated
+  `zone/stash/rows.rs`; design 8, plan `2026-12-01-zone-ambient-saturation`,
+  task 3): the Zone's ambient items as DressingLab placed them, baked into
+  Rust tables, never parsed at runtime (fixed data; no file system on the
+  web; type-checked against `ZoneProp`/`ZoneDecal`; `DIGEST`, FNV-1a over
+  the rows, fails a test on a hand edit). The rows are sorted by 128 m
+  tile; `DressingPlugin` streams them around every `StreamAnchor` within 2
+  tiles (one tile spawned a frame, nearest first; tiles leaving are
+  despawned), each item grounded on the lowest `mesh_height_at` under its
+  collider's footprint corners plus its baked rise (quarry machines sunk
+  0.8 m, searchlights on the tower roof at 8.76 m, wall marks at 1.6 m;
+  any other row's rise is the 8 m dump grid's error and dropped). Tiers by size
+  (`Reach`, meters past the 75 m tactical reach, 10 m fades): small gear,
+  remains and nuts 20/60, cars, poles, weeds and marks 45/130, wagons,
+  towers, pylons, machines and bogs 90/175, glassy trees 45/175 (their 38k
+  middle tier, then the canopy's 496-triangle crown card); a look with a far
+  file swaps to it at the first distance. Far tiers and the small items
+  cast no shadows (the junction's 61 trail nuts and gear otherwise cost
+  FPS for shadows nobody sees). Solid looks carry their generated
+  pillars (`pillars/zone_*.rs`, `tools/sample_landmark_ground.py --cell C
+  --spacing C/4`); pylons, towers, sensor poles, glassy trees, bogs and the
+  dead grove are `Unclimbable`; metal underfoot on cars, stock and towers.
+  Every look but weeds and nuts has a tooltip (`Place::Dressing(Sight)`,
+  `text::DRESSING_COPY`). Glassy trees are the dead tree with a clear-coated
+  glass paint, nuts of old trails rusted dull, marks the decal atlas's
+  arrow and danger cells (no drawn outline marks an anomaly: the tells are
+  remains, gear, wrecks and carcasses). Items with no model yet (crows,
+  the living dead, leaf and fly particles) are listed in `SKIPPED` and
+  warned of once on entering; a look whose file fails to load is an
+  `error!` naming the file, and its rows do not spawn. **Bogs:** each mud
+  or oil bog row is a disc in `BOGS` (0.42 of the stand's footprint);
+  inside it `footing_at` is mud (muddy steps) and the stalker is `Mired`:
+  half the walking pace, no running. **Stashes:** six hollow stumps in
+  the woods off the walks, each with a heap of nuts and a flask (the lead
+  canister stands in), a `Collectible` of `Hoard::Stash` taken on foot,
+  saved as `claimed stash N`; N is the row of the append-only stash table,
+  so a rebake keeps the IDs saves hold. Nuts to throw stay unlimited.
+  **Regenerate** (after any change to the anomalies, roads, sites or
+  catalogue): (1) `WORLD_DUMP_DIR=<dir> cargo test --release dump_ --
+  --ignored`; (2) in `~/Projects/Hobby/julia-projects`, `julia -t auto
+  --project=DressingLab DressingLab/bin/dressinglab.jl --dump <dir> --out
+  <dir>/dressing --seed 1` and check its `report.md` (coverage at least 0.9,
+  no short item without a reason); (3) `WORLD_DUMP_DIR=<dir> cargo test
+  --release bake_dressing -- --ignored --nocapture` (it clears any row
+  within 1 m of a baked artifact, which DressingLab does not know); (4)
+  `cargo test --release -- dressing stash` (digest, zone, tiles, caps,
+  artifacts clear, out of every anomaly, bogs). **Footprints:** DressingLab
+  reads each anomaly's baked outline from `anomalies.csv` (`extent_m`, the
+  harmonics `a2`..`p5`) and keeps every row out of the true irregular
+  shape, as before by the item's own radius; a bald's own tells and
+  pancakes (`inside_kinds`) lie inside by design, and a tell ring starts
+  past the outline's extent. Rebake after any change to the footprints.
 - **Vehicles judged and wrecked** (`src/zone/{hulls,wreckage}.rs`; design 4,
   plan `2026-12-01-zone-vehicle-wrecks`, tasks 2-3). The stalker's car, the
   galosh and the carrier he has taken are judged as hulls, apart from whoever
@@ -1844,8 +1918,10 @@ the stalker stands still.
   frame, slice by slice), shared through `WreckShapes` by identical bends and never written
   into the source mesh. A fresh wreck falls from where the vehicle was and
   crumples by morph targets (`crumple_wrecks`: bald 0.6 s, grinder 1.5 s,
-  jelly 4 s, ghost flip 1 s; a bolt's or heat's wreck and the carrier's
-  ghost wreck keep their shape; the scorch is not painted yet): squash and sag move each vertex along a line,
+  jelly 4 s, ghost 1 s); a bolt's or heat's wreck takes its soot-blotched
+  vertex colours as soon as its mesh is built (morph targets cannot carry
+  colours), and the ghost twists the carrier's upper hull while its tracks
+  remain grounded. Squash and sag move each vertex along a line,
   so one target, the final shape, weighted by progress is the whole motion;
   the twist turns vertices on arcs, so it gets 6 to 8 keyframe targets
   blended pairwise, as many as Bevy's 2048² morph limit allows; a mesh too big
@@ -1872,8 +1948,10 @@ the stalker stands still.
   per-vertex colour, blotches 0.6 m across, soot at worst 0.1). `Deformation::choose(kind,
   &Encounter)` picks one per `AnomalyKind` (no catch-all arm): bald squash,
   grinder twist of 1.0-1.5 turns from the seed, with the end farther from the anomaly held, jelly sag of 0.5 m,
-  lightning and heat scorch (0.7-1.0 and 0.4-0.8), the rest `None` (the ghost
-  moves a hull rigidly). `Deformation::apply(p, progress)` runs it from 0 to 1,
+  lightning and heat scorch (0.7-1.0 and 0.4-0.8), and ghost twist of
+  0.10-0.16 turns, either way from the seed, about the vertical axis from the
+  grounded base to the roof. A ghost's overturned car and galosh bypass that
+  bend; the remaining kinds pick `None`. `Deformation::apply(p, progress)` runs it from 0 to 1,
   so an animation is the same call with a growing progress. `VertexData`
   (positions, normals, baked tangents, scorch colours) `deformed(..)` rewrites
   normals and tangents through a finite-difference Jacobian (cofactor form, so
@@ -1936,7 +2014,28 @@ the stalker stands still.
   model hides (`hide_claimed`, never despawned, so a load in place puts it
   back), the HUD shows "Taken: <title>" for 3 s, and `ZoneRun.artifacts_collected`
   is set from `Claimed` (`count_artifacts`). Taking one inside a footprint is
-  being inside the anomaly. Artifacts do not regrow yet (queued very low:
+  being inside the anomaly.
+  **Inventory** (`zone/inventory.rs`, `ui/inventory.rs`): `Claimed` records what
+  was taken from the world, `Inventory` (resource, in the order taken) what is
+  carried now: 4 small slots (`SMALL_SLOTS`) and 1 big (`BIG_SLOTS`). A thing's
+  `Weight::of` is `Big` for the death lamp, the full empty and the Golden
+  Sphere (`ArtifactKind::weight`), `Small` for every other artifact and for
+  stash loot. `collect_on_foot` takes a thing only if `Inventory::check` allows
+  it: a small one needs a free small slot (`Refusal::NoRoom`), a big one the
+  free big slot (`HandsFull`) and a `Helper` or the galosh within
+  `HELPER_REACH` (4 m) of the stalker's feet (`NeedsHelper`; Chapter 1's
+  Kirill and Tender carry `Helper`, the galosh is found by its `Galosh`). A
+  refused thing stays lying, unclaimed and shown, and `PickupRefused` makes the
+  HUD's notice line say why (`text::pickup_refused`), once per thing, not every
+  frame the stalker stands over it. There is no drop key yet: a stalker lets go
+  only by dying. On `Died` for the stalker (`drop_on_death`) every carried
+  thing is un-claimed (`Claimed::release`, so `hide_claimed` shows it) and its
+  entity moved to the ground where they fell (one on the spot, several on a
+  0.6 m ring); the dropped places are not saved, so after a load a thing lies
+  at its baked row again. I opens the list (`InventoryView::Open`, sub-state of
+  `InGame`, so the game does not pause): a panel at the right, four small
+  rows and one big, each the carried thing's title or "-"; I or Esc closes it
+  (`toggle_pause` leaves Esc to it), and a pause, death or cut scene shuts it. Artifacts do not regrow yet (queued very low:
   after an emission).
 - **Nuts** (`src/zone/nuts.rs`): G throws a nut toward the pointer on a
   ballistic lob (flight 0.45–1.3 s, at most 12 m), on foot or from the
@@ -2472,7 +2571,12 @@ the stalker stands still.
   (23,840 wall posts, 9,011 boulders, 1,557 trees, 209 vegetation clusters, the
   site and building solids) and about 39 moving. Anything left without a name
   is written as `unnamed:<n>` and counted on stderr.
-- **Audio** (`src/audio/`) is synthesized at startup: looping Zone ambience
+- **Audio** (`src/audio/`) is synthesized at startup. The hangar splash plays
+  the hangar's low hum (tones only, no noise bed: `effects::hangar`), a far
+  bald's 64 Hz hum (`effects::far_bald`) and, every 6-16 s, a quiet flat call
+  of a bird or a mutant (`audio/splash.rs`, test
+  `the_splash_calls_come_seldom_and_softly`); all stop when the game starts.
+  In the Zone: looping ambience
   in three stems,
   gait-dependent footsteps, jump and landing, vehicle doors, and a speed-driven
   engine. Wildlife calls, footfalls, takeoff/landing, and fight cues originate
@@ -2514,7 +2618,8 @@ the stalker stands still.
   `GustScheduler` from a generator seeded per gust, never one variant twice in
   a row, each family's events coming at a rate that rises from its onset to a
   full gust: puffs and rustles from gust 0.1-0.15 (2.2/s and 2.4/s at full),
-  the coat's slaps on foot only from 0.5 (1.3 clusters/s), whistles from 0.4
+  the coat's slaps on foot or on the galosh's open deck from 0.5 (1.3
+  clusters/s), whistles from 0.4
   (1/s), creaks from 0.45 (0.35/s). Puffs: 8 variants, 0.25-0.7 s, bands from
   400-1400 Hz up 2.5-4.5x, quick rise; the two biggest only from gust 0.55 and
   0.7; peak 0.11-0.22 times the gust. Slaps: 8 weights, 3-8 cracks of 10-25 ms
@@ -2535,12 +2640,13 @@ the stalker stands still.
   5 variants of 0.7-2.2 s, a wooden resonance (Q 14, 120-520 Hz) gliding up
   or down and plucked by 9-55 stick-slip pulses a second; peak 0.09-0.16
   times the gust, the long dark sway only from gust 0.7. Levels sit below the
-  approved prototype's (puffs and slaps 0.6, whistles 0.75), so the ambience
-  plus a full gust peaks at most 0.80, the old ambience's own peak, wherever
-  the gust falls (a gust's wind alone peaks under 0.35). Paused (or dead)
-  every wind one-shot is dropped, as `Wind` waits with the game; N mutes
-  them; all leave with the Zone. It does not follow `Indoors` (nor does the
-  ambience).
+  approved prototype's at the input to the mix. The wind submix adds a 30%
+  gain boost and scales overlapping clips together to a conservative
+  summed peak of 0.30; it never changes the levels of the other sounds.
+  Pausing freezes scheduling but lets the existing sounds finish alongside
+  the ambience. Death and `Indoors` cut these one-shots. The outside
+  ambience stems also fade down in interior cut scenes and return on exit.
+  N mutes the wind; every clip leaves with the Zone.
   *Anomaly voices* (`audio/anomalies.rs`, all clips made once at startup in
   `AnomalySounds`): one looping spatial voice per (anomaly, `Hum`) heard at
   the listener's ear, culled past `CULL` 60 m from the edge; its gain is
@@ -2960,7 +3066,14 @@ the stalker stands still.
   (`artifact`; design 8's stash loot adds `stash`): the collectibles taken
   (`zone::collect::Claimed`), read wherever they stand, a damaged one (an
   unknown hoard, a missing or non-`u16` id) dropped alone; a save without one
-  claims nothing. Loading sets `Claimed` from the save (`hide_claimed` puts
+  claims nothing. After them an optional `carried <hoard> <id>...` line
+  (pairs, in the order taken: `carried artifact 17 stash 2`) keeps what the
+  stalker still carries (`zone::inventory::Inventory`); a damaged line (an
+  unknown hoard, an odd count, a non-`u16` id) is dropped alone and a save
+  without one carries nothing; what no longer fits the slots is dropped on
+  reading, and a saved big thing needs no helper to come back. Loading sets
+  `Inventory` with `Claimed`, a replay and a Chapter 4 retry keep the newest
+  save's. Loading sets `Claimed` from the save (`hide_claimed` puts
   back what was taken after it), a chapter replay keeps the newest save's set
   and a Chapter 4 retry loads the newest save's (what the fatal walk took lies
   there again). After them come the vehicle wrecks, `wreck <id> <hull> <kind> <anomaly> <seed>

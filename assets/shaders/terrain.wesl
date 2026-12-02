@@ -36,6 +36,8 @@ import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
 @group(constants::MATERIAL_BIND_GROUP) @binding(120) var road_legs: texture_2d<u32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(121) var leg_table: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(122) var<uniform> old_road_band: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(123) var influence: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(124) var<uniform> influence_grid: vec4<f32>;
 
 const TAU: f32 = 6.2831855;
 
@@ -521,6 +523,44 @@ fn ground_normal(
     return normalize(normal + (gradient - normal * dot(gradient, normal)) * 0.8);
 }
 
+struct GroundSignature {
+    heat: f32,
+    bolt: f32,
+    across: vec2<f32>,
+}
+
+// Interpolate each effect separately so the kind byte stays exact and the
+// soil does not snap back to normal at the nearest 2 m cell boundary.
+fn ground_signature(at: vec2<f32>) -> GroundSignature {
+    var mark: GroundSignature;
+    let grid = (at - influence_grid.xy) * influence_grid.zw - 0.5;
+    let start = vec2<i32>(floor(grid));
+    let size = vec2<i32>(textureDimensions(influence));
+    if any(start < vec2<i32>(-1)) || any(start >= size) {
+        return mark;
+    }
+    let t = fract(grid);
+    var strongest = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let offset = vec2<i32>(i & 1, i >> 1);
+        let cell = clamp(start + offset, vec2<i32>(0), size - 1);
+        let texel = textureLoad(influence, cell, 0);
+        let weight = select(1.0 - t, t, offset != vec2<i32>(0));
+        let strength = texel.b * weight.x * weight.y;
+        let kind = u32(round(texel.a * 255.0));
+        if kind == 3u {
+            mark.heat += strength;
+        } else if kind == 4u {
+            mark.bolt += strength;
+            if strength > strongest {
+                mark.across = texel.rg * 2.0 - 1.0;
+                strongest = strength;
+            }
+        }
+    }
+    return mark;
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
@@ -618,6 +658,24 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let snowline = 112.0 + patch_noise(p.xz / 24.0) * 29.0 + (1.0 - normal.y) * 72.0;
     let snow = smoothstep(snowline - 12.0, snowline + 13.0, p.y);
     albedo = mix(albedo, vec3<f32>(0.65, 0.71, 0.75) * (0.76 + 0.24 * patches), snow);
+    let mark = ground_signature(p.xz);
+    var dry = 0.0;
+    var glass = 0.0;
+    if mark.heat > 0.0 {
+        dry = mark.heat * (0.72 + patches * 0.28);
+        let at = p.xz * 2.4;
+        let cracks = crack_at(crack_of(at, 1.0), at, ground_dx * 2.4, ground_dy * 2.4).a;
+        let baked = vec3<f32>(0.31, 0.13, 0.045) * (0.5 + earth_height * 1.1) * (1.0 - cracks * 0.74);
+        albedo = mix(albedo, baked, dry);
+    }
+    if mark.bolt > 0.0 {
+        let across = normalize(mark.across);
+        let along = vec2<f32>(-across.y, across.x);
+        let seams = patch_noise(vec2<f32>(dot(p.xz, across) * 2.2, dot(p.xz, along) * 0.24));
+        glass = mark.bolt * smoothstep(0.20, 0.65, seams);
+        let scorch = mix(vec3<f32>(0.070, 0.062, 0.055), vec3<f32>(0.026, 0.031, 0.030), seams);
+        albedo = mix(albedo, scorch, mark.bolt * (0.55 + 0.45 * seams));
+    }
     pbr_input.material.base_color = vec4<f32>(albedo * in.color.a, 1.0);
 
     // Packed maps: red AO, green roughness, blue height.
@@ -631,7 +689,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         steep,
     );
     let roughness = mix(mix(0.34, 0.98, surface.g), asphalt.roughness, road.a);
-    pbr_input.material.perceptual_roughness = roughness * mix(1.0, 0.65, wetness);
+    let rough_wet = roughness * mix(1.0, 0.65, wetness);
+    pbr_input.material.perceptual_roughness = mix(mix(rough_wet, 0.96, dry), 0.18, glass);
     pbr_input.material.metallic = 0.0;
     let occlusion = mix(mix(1.0, surface.r, 0.6), mix(1.0, asphalt.occlusion, 0.6), road.a);
     pbr_input.diffuse_occlusion *= vec3<f32>(occlusion);
@@ -648,6 +707,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let tilt = vec3<f32>(asphalt.tilt.x, 0.0, asphalt.tilt.y);
     let asphalt_normal_world = normalize(normal + (tilt - normal * dot(tilt, normal)) * 0.8);
     pbr_input.N = normalize(mix(pbr_input.N, asphalt_normal_world, road.a));
+    if glass > 0.0 {
+        pbr_input.N = normalize(mix(pbr_input.N, normal, glass * 0.75));
+    }
 
     var out: FragmentOutput;
 @if(PREPASS_PIPELINE) {

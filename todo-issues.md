@@ -9,6 +9,24 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
+## No tree crown-card bake for a new canopy species
+
+- **What:** The canopy accepts a low tier, but `tools/` has no repeatable way
+  to bake a textured crown card from a new tree while retaining its trunk
+  origin and scale across tiers.
+- **Where / when:** `src/world/canopy.rs` and `tools/`; confirmed against the
+  existing tree pipeline during the Scots pine asset gate on 2026-12-02.
+- **Fix:** When the pine source passes visual review, add a headless bake
+  that keeps the medium-tier frame, makes the textured crown readable from
+  the tactical camera, and checks its roughly 500-triangle budget and
+  alignment in the woods.
+
+## walk.sh needs an absolute binary path when the target dir is outside the checkout
+
+- **What:** `tools/walk.sh -b <binary>` resolves a relative path against the checkout, so a build made with `CARGO_TARGET_DIR=~/Projects/Hobby/rp-wt/target-<branch>` is not found and the walk fails to start (or runs a stale binary).
+- **Where / when:** `tools/walk.sh`; found 2026-12-02 by the zone-dressing rebase playtest.
+- **Fix:** resolve `-b` with `realpath` (or accept `~`) before use, and say so in the usage line and in the bevy-game-dev skill's playtest notes.
+
 # Game items carried over from `doc/to-do.txt`
 
 Moved here on 2026-12-01 when `doc/to-do.txt` was dropped for `todo-new.md`;

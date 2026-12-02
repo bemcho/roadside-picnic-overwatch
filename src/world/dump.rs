@@ -9,10 +9,12 @@ use std::fs;
 use bevy::prelude::*;
 
 use crate::dump::{out_dir, snake_case, source, write_csv};
-use crate::player::{ON_FOOT_MAX_GRADE, TRAVERSAL_LIMITS};
+use crate::player::{ON_FOOT_MAX_GRADE, STANDING_BODY, TRAVERSAL_LIMITS};
 
 use super::canopy;
+use super::collision::STEP_HEIGHT;
 use super::cordon;
+use super::dressing::{self, Look};
 use super::hydrology::Wetlands;
 use super::map::RAILWAY;
 use super::pylons::PYLON_LINE;
@@ -184,12 +186,15 @@ fn dump_masks() {
 fn meta_json(spacing: f32, cells: usize) -> String {
     let origin = -HALF_SIZE;
     let [wade_depth, ford_depth, car_max_grade] = TRAVERSAL_LIMITS;
+    let [body_radius, body_height] = STANDING_BODY;
     format!(
         "{{\n  \"source\": \"{}\",\n  \"spacing\": {spacing},\n  \"origin_x\": {origin},\n  \
          \"origin_z\": {origin},\n  \"dim_x\": {cells},\n  \"dim_z\": {cells},\n  \
          \"half_size\": {HALF_SIZE},\n  \"max_grade\": {ON_FOOT_MAX_GRADE},\n  \
          \"wade_depth\": {wade_depth},\n  \"ford_depth\": {ford_depth},\n  \
          \"car_max_grade\": {car_max_grade},\n  \"tile_size\": {TILE_SIZE},\n  \
+         \"body_radius\": {body_radius},\n  \"body_height\": {body_height},\n  \
+         \"step_height\": {STEP_HEIGHT},\n  \
          \"height\": \"Terrain::mesh_height_at\",\n  \
          \"field_planes\": [\"height\", \"water_depth\", \"road_mask\"],\n  \
          \"mask_planes\": [{}],\n  \"wetland_planes\": [{}]\n}}\n",
@@ -365,6 +370,68 @@ fn dump_sites() {
     println!("wrote {} sites to {}", rows.len(), path.display());
 }
 
+const DRESSING_HEADER: &str = "row,look,x,z,yaw,scale,solid,unclimbable";
+/// The in-game collider dump's columns (`crate::collider_dump`), so a lab
+/// reads both files with one reader.
+const PILLAR_HEADER: &str = "model,pillar_index,x,z,radius,bottom,top,collider,moving";
+
+/// A dressing look as the dumps name it: `sedan`, `glassy_tree`,
+/// `symbol_arrow`.
+fn look_name(look: Look) -> String {
+    match look {
+        Look::Prop(prop) => snake_case(&format!("{prop:?}")),
+        Look::Symbol(decal) => format!("symbol_{}", snake_case(&format!("{decal:?}"))),
+        other => snake_case(&format!("{other:?}")),
+    }
+}
+
+/// One row per baked dressing row (`dressing/rows.rs`, the row is its index):
+/// its look, spot, turn and scale, whether it is solid and whether it fences
+/// the stalker out; and one row per pillar of the solid ones, posed in the
+/// world as the game poses them (`model` is `dressing:<look>`, `collider` the
+/// dressing row).
+fn dressing_rows(terrain: &Terrain) -> (Vec<String>, Vec<String>) {
+    let mut rows = Vec::new();
+    let mut pillars = Vec::new();
+    for (index, (row, posed)) in dressing::posed_rows(terrain).into_iter().enumerate() {
+        let solid = row.look.solid();
+        let look = look_name(row.look);
+        rows.push(format!(
+            "{index},{look},{:.3},{:.3},{:.4},{:.3},{},{}",
+            row.at.x,
+            row.at.y,
+            row.yaw,
+            row.scale,
+            solid.is_some(),
+            solid.is_some_and(|solid| solid.unclimbable),
+        ));
+        for (pillar_index, pillar) in posed.iter().enumerate() {
+            pillars.push(format!(
+                "dressing:{look},{pillar_index},{:.3},{:.3},{:.3},{:.3},{:.3},{index},0",
+                pillar.x, pillar.z, pillar.radius, pillar.bottom, pillar.top
+            ));
+        }
+    }
+    (rows, pillars)
+}
+
+/// `dressing.csv` and `dressing_pillars.csv`: the baked Zone dressing and its
+/// colliders, which the in-game collider dump older than the dressing lacks.
+#[test]
+#[ignore = "writes a world dump for the offline analysis tools"]
+fn dump_dressing() {
+    let terrain = Terrain::new();
+    let (rows, pillars) = dressing_rows(&terrain);
+    let path = write_csv("dressing.csv", DRESSING_HEADER, &rows);
+    write_csv("dressing_pillars.csv", PILLAR_HEADER, &pillars);
+    println!(
+        "wrote {} dressing rows and {} pillars to {}",
+        rows.len(),
+        pillars.len(),
+        path.display()
+    );
+}
+
 #[test]
 fn the_alignments_dump_names_the_frozen_lines() {
     let json = alignments_json();
@@ -451,7 +518,27 @@ fn the_masks_meta_carries_the_traversal_limits_and_tile_size() {
         "ford_depth",
         "car_max_grade",
         "max_grade",
+        "body_radius",
+        "body_height",
+        "step_height",
     ] {
         assert!(meta.contains(&format!("\"{key}\": ")), "{key}");
     }
+}
+
+#[test]
+fn the_dressing_dump_poses_every_solid_row_s_pillars() {
+    let terrain = Terrain::new();
+    let (rows, pillars) = dressing_rows(&terrain);
+    assert_eq!(rows.len(), dressing::posed_rows(&terrain).len());
+    for row in &rows {
+        assert_eq!(row.split(',').count(), 8, "{row}");
+    }
+    for pillar in &pillars {
+        assert_eq!(pillar.split(',').count(), 9, "{pillar}");
+        assert!(pillar.starts_with("dressing:"), "{pillar}");
+    }
+    let solid = rows.iter().filter(|row| row.contains(",true,")).count();
+    assert!(solid > 0 && !pillars.is_empty());
+    assert_eq!(look_name(Look::GlassyTree), "glassy_tree");
 }

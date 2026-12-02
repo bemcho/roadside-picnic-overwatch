@@ -1732,6 +1732,35 @@ flowchart LR
   all told) and none is a landmark, so they preload with the game's assets
   rather than going through `GpuScans`.
 
+### 6.12 The Zone's dressing
+
+`world::dressing` streams what DressingLab placed (design 8). The path:
+
+```mermaid
+flowchart LR
+  D[dump_ tests] --> J[DressingLab dressing.csv]
+  J --> B[bake_dressing ignored test]
+  B --> R[dressing/rows.rs ROWS TILES BOGS]
+  B --> S[zone/stash/rows.rs append-only]
+  R --> T[stream_dressing per 128 m tile]
+  T --> I[spawn_row: pose, tiers, Collider, Describe]
+  R --> F[Terrain::footing_at mud] --> M[mire_in_bogs: Mired]
+  S --> L[spawn_stashes: Collectible Hoard::Stash]
+```
+
+Why baked: the rows are fixed data, so parsing and checking them on every
+entry would break "precalculate once", and the web build reads no files;
+the generated Rust is type-checked and digest-pinned (`tests.rs`). Why a
+stream of its own and not `scenery`: the dressing's tiles are sparse (123
+of the map's), its items are instanced single-primitive meshes rather than
+scene trees, and its tier bands differ by size (`Reach`). `KitInputs`
+builds every used look once on `OnEnter(InGame)` from files
+`preload_dressing` put in `PreloadedAssets` (the dead grove alone is a
+`Scene0`); grounding and tooltips read the looks' const pillars, not the
+meshes. Colliders spawn with their tile, since the collision check poses
+every pillar of every collider. The stashes' loot spawns once with the Zone
+(not streamed), so `hide_claimed` sees it when a save loads in place.
+
 ## 7. The stalker, orders and vehicles
 
 ### 7.1 One chain for everything the player controls
@@ -1869,9 +1898,13 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
 
 1. WASD (camera-relative) cancels a click order; Shift runs.
 2. Pick the gait: crawl on Ctrl, jump on Space while grounded.
-3. Ease velocity toward the target at rate 18.
-4. `push_out` then `fence_out` (section 6.5).
-5. `can_wade` refuses water deeper than 1.05 m.
+3. Steer planar velocity every Update: accelerate at up to 150 m/s² and
+   brake or reverse at up to 600 m/s², capped to the selected pace and, for an
+   order, the distance to its next waypoint.
+4. Sweep in steps at most half the body's radius, using `push_out` then
+   `fence_out` at each step (section 6.5), so a long frame cannot cross a pillar.
+5. `can_wade` refuses steps into water deeper than 1.05 m (0.28 m crawling),
+   unless they move out of deeper water.
 6. Ground at `mesh_height_at`, raised by `support_height` onto a pillar top.
 7. `climb_top` lifts the stalker at 1.2 m/s onto a climbable solid ahead.
 8. Snap down when within 0.5 m of the ground, else fall.
@@ -2408,7 +2441,7 @@ flowchart TD
         GROUP --> SR["sync_rotor_sounds"]
         GROUP --> PB["play_blast_sounds"]
         GROUP --> AV["sync_anomaly_voices, play_discharges, play_whirls, play_tells"]
-        GROUP --> WI["hush_wind_when_paused; play_wind_gusts (Running only): heard(Wind)"]
+        GROUP --> WI["clear_outdoor_wind; play_wind_gusts (Running only); mix_wind_cues"]
     end
     LW --> WI
     LR --> SR
@@ -2431,7 +2464,7 @@ flowchart TD
 | Guns | `GunSound` at each burst; heard to 650 m, spatial scale 0.02 (`audio/guns.rs:16-20, 74-110`) |
 | Rotors | `sync_rotor_sounds` (`audio/rotors.rs`): one looping spatial voice per `Helicopter` whose `rotor()` is above 0, moved onto it each frame; speed `0.35 + 0.65 r`, volume `r^0.7`; despawned when the rotor rests; paused with the game. The 2 s loop holds whole blade passes (11/s) and pre-warms its filters, so it repeats without a click |
 | Blasts | `play_blast_sounds` (`audio/blasts.rs`) on each `Blast`: a 2.6 s boom, full within 120 m, fading out by 900 m |
-| Wind | `audio/wind.rs`: `load_wind_sounds` builds the `PUFFS`, `FLAPS`, `WHISTLES`, `RUSTLES` and `CREAKS` banks once (an RBJ `Biquad`; whistles and creaks retune every 32 samples; rustles are random grains through a band, bunched at a rhythm; each variant normalized to peak 1 so its table gain is its peak). There is no steady bed: a looping band of noise sounded like water, so every sound is a one-shot. `spell(Wind::seconds)` gates which gusts are heard (30-60 s of a 90 s slot in 60% of slots, from `lattice_hash`, eased over 4 s); `heard` = `gust x spell`; the weather's `gust` is untouched so the plants keep bending. `play_wind_gusts` (gated Running) asks `GustScheduler::advance(heard, dt, on_foot)`: a new generator per heard gust (seed from the gust count), each family's countdown drained at `Family::rate(gust)`, a variant drawn by `Odds { gust, weight }` excluding the last. `hush_wind_when_paused` despawns every `WindCue` when not Running. **Why this headroom:** the ambience plus a full gust must not peak above the old ambience's 0.80 (the control recording's -0.3 dBFS swell was its loudest moan), so the one-shots sit at 0.6-0.75 of the prototype; `the_loudest_gust_leaves_the_mix_its_headroom` mixes it offline at four alignments |
+| Wind | `audio/wind.rs`: `load_wind_sounds` builds the `PUFFS`, `FLAPS`, `WHISTLES`, `RUSTLES` and `CREAKS` banks once (an RBJ `Biquad`; whistles and creaks retune every 32 samples; rustles are random grains through a band, bunched at a rhythm; each variant normalized to peak 1). There is no steady bed: a looping band of noise sounded like water. `spell(Wind::seconds)` gates which gusts are heard (30-60 s of a 90 s slot in 60% of slots, from `lattice_hash`, eased over 4 s); `heard` = `gust x spell`; the weather's gust is untouched so the plants keep bending. Outdoors in Running, `play_wind_gusts` asks `GustScheduler::advance(heard, dt, exposed)`: a new generator per heard gust (seed from the gust count), each family's countdown drained at `Family::rate(gust)`, a variant drawn by `Odds { gust, weight }` excluding the last. The coat is exposed on foot or on the open galosh deck. `the_loudest_gust_leaves_the_mix_its_headroom` checks the scheduler's conservative input levels offline at four alignments. `mix_wind_cues` boosts them by 30% and limits their combined peak gain to 0.30. Sounds finish during pause; `clear_outdoor_wind` drops them on death or entering `Indoors`, where `sync_ambience_stems` also fades all three outdoor loops |
 | Anomalies | `audio/anomalies.rs`: `load_anomaly_sounds` builds 9 seamless loops (`seamless` pre-runs each closure's filters over the loop, and every tone runs whole cycles) and 5 one-shots once. `sync_anomaly_voices` asks `zone::senses::Senses::around(ear, CULL 60)` and keeps one `AnomalyVoice { source, hum }` per audible pair (`loudness(hum, stir, across)`), moving, gaining and pitching it each frame and despawning it when silent or not Running. `play_discharges` (bolt crack once per index per frame; bald slam via `NutSounds.slam` unless a `NutLanded { on: Bald }` within 9 m the same frame, since `fly_nuts` writes both together), `play_whirls` (ghost `stir == Active && was != Active`: gust plus a sparrow `Wings` cue), `play_tells` (`Bubble::bursts(before, now)`, `Added<Torn>`, `DryGrass` stride on a heat patch). **Why voices despawn rather than pause:** it makes pause and cull the same path, testable without an audio device |
 
 **Why `Last`.** Bevy turns an `AudioPlayer` into a sink in `PostUpdate`.
@@ -2585,6 +2618,21 @@ Why it is built this way:
   drift from the save. Pickup needs no key: E keeps the vehicle, carrier and
   full-empty uses. The save keeps `claimed <hoard> <id>...` lines; stash loot
   (design 8) adds a `Hoard`.
+- **Carrying is a second set beside the claims** (`zone/inventory.rs`).
+  `Claimed` is what was taken from the world; `Inventory` is what is still in
+  the stalker's hands (4 small slots, 1 big, derived from the thing:
+  `Weight::of`). `collect_on_foot` asks `Inventory::check(item, helped)`
+  before claiming: refused things stay lying and unclaimed, and
+  `PickupRefused` is written once per thing (a `Local` remembers it until the
+  stalker steps away). `helped` is any `Helper` (Kirill and Tender `#[require]`
+  it) or `Galosh` within `HELPER_REACH` of the feet, the same helpers Chapter
+  1's lift uses, no new system. `drop_on_death` reads `Died` for the stalker
+  in any `InGame` phase and releases every carried thing: `Claimed::release`
+  and the thing's entity moved to the death spot's ground. The positions are
+  not saved. The list (`ui/inventory.rs`) is `InventoryView`, a sub-state of
+  `InGame` apart from `InGamePhase` so the game runs on under it;
+  `toggle_pause` ignores an Esc while it is open. The save's `carried` line
+  restores through `FromIterator<Collectible>`, which re-checks the slots.
 
 `StoryPlugin` (`story/`) plays Chapter 1 over this. `Chapter { stage, since, entered }`
 is a resource; `advance_chapter` gathers `Facts` (aboard, positions, a `LiftEmpty` from
@@ -3009,6 +3057,7 @@ production (test-only `add_message` calls left out):
 | `DeathOutcome { who, cause, at, anomaly_index, position, yaw, pose }` | `player/death.rs` | `PlayerPlugin` | `report_deaths` at the motion's beat; `end_sacrifice` (`story/expedition/sacrifice.rs`) for Arthur's, as the rim scene ends | none yet (the remains, plan 03 Task 2) |
 | `Sacrifice { victim, index, motion }` | `story/expedition/sacrifice.rs` | `ExpeditionPlugin` | `reach_grinder`, Arthur spared inside the ramp grinder's ring on the Rim | `take_sacrifice`: `begin_dying`, `AnomalyDischarged`, the grinder's rest |
 | `Collected { hoard, id, at }` | `zone/collect.rs` | `ZonePlugin` | `collect_on_foot` | `show_taken_notice` (`ui/mod.rs`): "Taken: <title>" for 3 s |
+| `PickupRefused { item, reason }` | `zone/collect.rs` | `ZonePlugin` | `collect_on_foot` (once per thing it turns away) | `show_taken_notice`: why it stays (`text::pickup_refused`) |
 | `AnomalyDischarged { index, kind, at }` | `zone/anomalies.rs` | `ZonePlugin` | `trigger_anomalies` (a body or galosh taken), `fly_nuts` (a bald's slam), `cycle_anomalies` (each pole as a bolt strikes) | none yet (wildlife and sound, plans 04-05) |
 | `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends off the walk (or on it with no save); `apply_load` (`save/mod.rs`), a save loaded in place; `close_walk_scene` (`story/expedition/mod.rs`), after the last words | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` and `send_shimmers` (`zone/`), `cut_on_respawn` (`story/cutscene.rs`) |
 | `SaveRestored` | `save/mod.rs` | `SavePlugin` | `restore_progress` | `run_rescue` (`world/rescue.rs`), `berth_on_restore` (`story/mod.rs`), `end_on_restore` and `keep_arthur` (`story/expedition/`) |

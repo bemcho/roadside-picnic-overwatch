@@ -6,7 +6,7 @@
 //! water):
 //! - air bursts (`PUFFS`): puffs of 0.25–0.7 s, quick to rise, of different
 //!   sizes and colours, more of them and stronger as the gust rises;
-//! - cloth slapping (`FLAPS`): the stalker's coat, on foot only, clusters of
+//! - cloth slapping (`FLAPS`): the stalker's coat in the open, clusters of
 //!   3–8 cracks of 10–25 ms fluttering at 7–12 Hz near the gust's peak, from
 //!   a heavy hem to a light collar;
 //! - whistles (`WHISTLES`): wind across holes and gaps, a narrow resonance
@@ -21,17 +21,17 @@
 //!
 //! Every variant is synthesized once at startup (`WindSounds`).
 //! `GustScheduler` picks the events from a generator seeded per gust, never
-//! the same variant of a family twice in a row. Pausing drops the wind (the
-//! `Wind` waits with the game), N mutes it, and it leaves with the Zone.
+//! the same variant of a family twice in a row. The gust clock freezes when
+//! paused, but existing one-shots play out. Indoors and death clear the wind.
 
 use std::f32::consts::{FRAC_1_SQRT_2, PI, TAU};
 
-use bevy::audio::{PlaybackSettings, Volume};
+use bevy::audio::{AudioSink, AudioSinkPlayback, PlaybackSettings, Volume};
 use bevy::prelude::*;
 
-use crate::player::{Driving, Player};
+use crate::player::{Driving, Galosh, Player, PlayerCamera};
 use crate::states::{AppState, InGamePhase};
-use crate::world::{Wind, lattice_hash};
+use crate::world::{Indoors, Wind, lattice_hash};
 
 use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
 
@@ -356,8 +356,8 @@ pub(super) struct GustScheduler {
 
 impl GustScheduler {
     /// The events of the `dt` seconds just blown at `gust`; the coat slaps
-    /// only `on_foot`.
-    pub(super) fn advance(&mut self, gust: f32, dt: f32, on_foot: bool) -> Vec<Gusted> {
+    /// only when `exposed` to the wind.
+    pub(super) fn advance(&mut self, gust: f32, dt: f32, exposed: bool) -> Vec<Gusted> {
         if gust <= 0.0 {
             self.rng = None;
             return Vec::new();
@@ -371,7 +371,7 @@ impl GustScheduler {
         }
         let mut events = Vec::new();
         for family in Family::ALL {
-            if family == Family::Flap && !on_foot {
+            if family == Family::Flap && !exposed {
                 continue;
             }
             let f = family as usize;
@@ -687,45 +687,71 @@ fn creak(spec: &Creak) -> Vec<f32> {
     to_peak(sound)
 }
 
-/// One of the wind's one-shots, playing.
+/// One of the wind's one-shots, with its requested peak before mix limiting.
 #[derive(Component)]
-pub(super) struct WindCue;
+pub(super) struct WindCue(f32);
 
-/// Paused, drops every wind one-shot, as the `Wind` waits with the game.
-pub(super) fn hush_wind_when_paused(
+type Interior<'w, 's> = Query<'w, 's, (), (With<PlayerCamera>, With<Indoors>)>;
+
+/// Wind tails play through a pause, but not a death or a cut to the indoors.
+pub(super) fn clear_outdoor_wind(
     mut commands: Commands,
     phase: Res<State<InGamePhase>>,
+    interior: Interior,
     cues: Query<Entity, With<WindCue>>,
 ) {
-    if *phase.get() != InGamePhase::Running {
+    if *phase.get() == InGamePhase::Dead || !interior.is_empty() {
         for cue in &cues {
             commands.entity(cue).despawn();
         }
     }
 }
 
-/// Plays the heard gust's one-shots and, on foot, the coat's slaps.
+/// Plays the heard gust's one-shots and the coat's slaps out in the open.
 pub(super) fn play_wind_gusts(
     mut commands: Commands,
     (sounds, mode, time): (Res<WindSounds>, Res<AudioMode>, Res<Time>),
     wind: Option<Res<Wind>>,
-    stalker: Query<Has<Driving>, With<Player>>,
+    interior: Interior,
+    stalker: Query<Option<&Driving>, With<Player>>,
+    galoshes: Query<(), With<Galosh>>,
     mut scheduler: Local<GustScheduler>,
 ) {
-    let Some(wind) = wind else {
+    let Some(wind) = wind.filter(|_| interior.is_empty()) else {
         return;
     };
-    let on_foot = stalker.single().is_ok_and(|driving| !driving);
-    for gusted in scheduler.advance(heard(&wind), time.delta_secs(), on_foot) {
+    let exposed = stalker
+        .single()
+        .is_ok_and(|driving| driving.is_none_or(|seat| galoshes.contains(seat.0)));
+    for gusted in scheduler.advance(heard(&wind), time.delta_secs(), exposed) {
         let Some(clip) = sounds.clip(gusted) else {
             continue;
         };
+        let peak = gusted.volume * 1.3;
         commands.spawn((
-            WindCue,
+            WindCue(peak),
             AudioPlayer(clip.clone()),
-            mode.settings(PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gusted.volume))),
+            mode.settings(PlaybackSettings::DESPAWN.with_volume(Volume::Linear(peak))),
             DespawnOnExit(AppState::InGame),
         ));
+    }
+}
+
+/// Quiet gusts get a boost; overlapping voices share a conservative peak
+/// budget because any of their normalized WAVs can peak at the same time.
+pub(super) fn mix_wind_cues(
+    mut cues: Query<(&WindCue, &mut PlaybackSettings, Option<&mut AudioSink>)>,
+) {
+    let peak: f32 = cues.iter().map(|(cue, ..)| cue.0).sum();
+    let scale = if peak > 0.30 { 0.30 / peak } else { 1.0 };
+    for (cue, mut settings, sink) in &mut cues {
+        let volume = Volume::Linear(cue.0 * scale);
+        if settings.volume != volume {
+            settings.volume = volume;
+            if let Some(mut sink) = sink {
+                sink.set_volume(volume);
+            }
+        }
     }
 }
 
@@ -1155,8 +1181,9 @@ mod tests {
             .add_systems(
                 Update,
                 (
-                    hush_wind_when_paused,
+                    clear_outdoor_wind,
                     play_wind_gusts.run_if(in_state(InGamePhase::Running)),
+                    mix_wind_cues,
                 )
                     .chain(),
             );
@@ -1207,15 +1234,17 @@ mod tests {
     }
 
     #[test]
-    // Muted, the one-shots start muted; paused, every one is dropped, and
-    // they come back when the game runs on.
-    fn the_wind_mutes_and_falls_silent_when_paused() {
+    fn paused_wind_keeps_its_tails_but_death_clears_them() {
         let mut app = wind_app(AudioMode::Muted, 1.0, in_a_spell());
         step(&mut app, 2.0);
         let cues = cue_settings(&mut app);
         assert!(!cues.is_empty() && cues.iter().all(|s| s.muted));
 
         app.insert_resource(State::new(InGamePhase::Paused));
+        step(&mut app, 0.5);
+        assert_eq!(cue_settings(&mut app).len(), cues.len());
+
+        app.insert_resource(State::new(InGamePhase::Dead));
         step(&mut app, 0.5);
         assert!(cue_settings(&mut app).is_empty());
 
@@ -1226,15 +1255,49 @@ mod tests {
     }
 
     #[test]
-    // On foot the coat slaps in a strong gust; at the wheel it does not.
-    fn the_coat_slaps_on_foot_in_the_game() {
-        let flaps = |seated: bool| {
+    fn the_wind_does_not_blow_in_an_indoor_cut_scene() {
+        let mut app = wind_app(AudioMode::Audible, 1.0, in_a_spell());
+        step(&mut app, 2.0);
+        assert!(!cue_settings(&mut app).is_empty());
+        app.world_mut().spawn((
+            crate::player::PlayerCamera,
+            crate::world::Indoors {
+                layer: 3,
+                ev100: 9.0,
+            },
+        ));
+        step(&mut app, 2.0);
+        assert!(cue_settings(&mut app).is_empty());
+    }
+
+    #[test]
+    fn overlapping_gust_sounds_leave_room_for_the_ambience() {
+        let mut app = wind_app(AudioMode::Audible, 1.0, in_a_spell());
+        step(&mut app, 0.4);
+        let solo = cue_settings(&mut app);
+        assert!(!solo.is_empty());
+        step(&mut app, 5.0);
+        let louder = cue_settings(&mut app);
+        assert!(louder.len() > solo.len());
+        let peak_bound: f32 = louder
+            .iter()
+            .map(|settings| settings.volume.to_linear())
+            .sum();
+        assert!(peak_bound <= 0.301, "wind peaks can add to {peak_bound}");
+    }
+
+    #[test]
+    fn the_coat_slaps_in_exposed_spaces_but_not_in_a_cab() {
+        let flaps = |vehicle: Option<bool>| {
             let mut app = wind_app(AudioMode::Audible, 1.0, in_a_spell());
             let stalker = app.world_mut().spawn(Player::default()).id();
-            if seated {
-                app.world_mut()
-                    .entity_mut(stalker)
-                    .insert(Driving(Entity::PLACEHOLDER));
+            if let Some(deck) = vehicle {
+                let seat = if deck {
+                    app.world_mut().spawn(crate::player::Galosh::default()).id()
+                } else {
+                    Entity::PLACEHOLDER
+                };
+                app.world_mut().entity_mut(stalker).insert(Driving(seat));
             }
             step(&mut app, 20.0);
             let flap_clips = app.world().resource::<WindSounds>().flaps.clone();
@@ -1246,7 +1309,8 @@ mod tests {
                 .filter(|player| flap_clips.contains(&player.0))
                 .count()
         };
-        assert!(flaps(false) > 0);
-        assert_eq!(flaps(true), 0);
+        assert!(flaps(None) > 0);
+        assert_eq!(flaps(Some(false)), 0);
+        assert!(flaps(Some(true)) > 0);
     }
 }

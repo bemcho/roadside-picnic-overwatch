@@ -12,6 +12,8 @@ use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
+use crate::zone::influence::GroundInfluence;
+
 use super::{StreamAnchor, Streamed, anchor_distance, anchor_tiles, near_anchor, neighborhoods};
 
 use super::canopy::{self, ForestTree};
@@ -182,7 +184,11 @@ fn sites_for_tile(terrain: &Terrain, tile: IVec2, cell: f32, kind: Kind) -> Vec<
 }
 
 /// A tile's objects, its batched reeds and its batched rocks.
-pub(super) fn build_tile(terrain: &Terrain, tile: IVec2) -> (Sites, Option<Mesh>, Option<Mesh>) {
+pub(super) fn build_tile(
+    terrain: &Terrain,
+    tile: IVec2,
+    influence: &GroundInfluence,
+) -> (Sites, Option<Mesh>, Option<Mesh>) {
     let mut stone = Batch::default();
     let mut canopies = canopy::belt_trees(terrain, tile);
     canopies.extend(
@@ -195,7 +201,7 @@ pub(super) fn build_tile(terrain: &Terrain, tile: IVec2) -> (Sites, Option<Mesh>
         rock(site, &mut stone);
     }
     let mut reeds = Batch::default();
-    grow_reeds(terrain, tile, &mut reeds);
+    grow_reeds(terrain, tile, influence, &mut reeds);
     let sites = Sites {
         solids,
         canopies,
@@ -386,7 +392,7 @@ pub(super) fn foliage_material(images: &mut Assets<Image>) -> StandardMaterial {
     }
 }
 
-fn grow_reeds(terrain: &Terrain, tile: IVec2, batch: &mut Batch) {
+fn grow_reeds(terrain: &Terrain, tile: IVec2, influence: &GroundInfluence, batch: &mut Batch) {
     const CELL: f32 = 4.0;
     let cells = (TILE_SIZE / CELL) as i32;
     let start = tile * cells;
@@ -410,6 +416,7 @@ fn grow_reeds(terrain: &Terrain, tile: IVec2, batch: &mut Batch) {
                 continue;
             }
             let pose = Transform::from_xyz(root.x, y - 0.05, root.y);
+            let fold = influence.fold(root);
             for blade in 0..9 {
                 let angle = roll(4 + blade * 4) * TAU;
                 let heading = Vec2::from_angle(angle);
@@ -417,8 +424,9 @@ fn grow_reeds(terrain: &Terrain, tile: IVec2, batch: &mut Batch) {
                 let tall = lerp(0.45, 1.47, roll(6 + blade * 4));
                 let side = Vec3::new(-heading.y, 0.0, heading.x) * (tall * 0.028);
                 let base = Vec3::new(at.x, 0.0, at.y);
-                let middle = base + Vec3::new(heading.x * 0.04, tall * 0.63, heading.y * 0.04);
-                let tip = base + Vec3::new(heading.x * 0.23, tall, heading.y * 0.23);
+                let stem = Vec3::Y + fold;
+                let middle = base + stem * (tall * 0.63) + (heading * 0.04).extend(0.0).xzy();
+                let tip = base + stem * tall + (heading * 0.23).extend(0.0).xzy();
                 let light = lerp(0.36, 0.68, roll(7 + blade * 4));
                 let tint = [light * 0.63, light, light * 0.26, 1.0];
                 let edge = side * 0.62;
@@ -473,10 +481,11 @@ mod tests {
     #[test]
     fn every_tree_is_an_imported_model_near_a_landmark_with_a_solid_trunk() {
         let terrain = Terrain::new();
+        let influence = GroundInfluence::default();
         let mut imported = 0;
         let fixtures = (-4..=1).flat_map(|x| (-2..=3).map(move |z| IVec2::new(x, z)));
         for tile in fixtures.chain([IVec2::new(4, -2), IVec2::new(-12, 3)]) {
-            let (sites, _, _) = build_tile(&terrain, tile);
+            let (sites, _, _) = build_tile(&terrain, tile, &influence);
             assert!(sites.solids.iter().all(|site| site.kind == Kind::Rock));
             for tree in sites.canopies {
                 let pose = tree.pose;
@@ -516,7 +525,7 @@ mod tests {
             let mut trees = 0;
             for x in low.x..=high.x {
                 for z in low.y..=high.y {
-                    let (sites, _, _) = build_tile(&terrain, IVec2::new(x, z));
+                    let (sites, _, _) = build_tile(&terrain, IVec2::new(x, z), &default());
                     trees += sites
                         .canopies
                         .iter()
@@ -538,7 +547,7 @@ mod tests {
         let terrain = Terrain::new();
         let spots = sites_for_tile(&terrain, IVec2::new(-6, -9), 8.0, Kind::Tree);
         assert!(!spots.is_empty(), "the fixture has tree spots");
-        let (sites, _, _) = build_tile(&terrain, IVec2::new(-6, -9));
+        let (sites, _, _) = build_tile(&terrain, IVec2::new(-6, -9), &default());
         assert!(sites.canopies.is_empty());
     }
 

@@ -384,6 +384,9 @@ impl Terrain {
         if self.water_depth_at(x, z) > 0.03 {
             return Footing::Mud;
         }
+        if super::dressing::in_bog(at) {
+            return Footing::Mud;
+        }
         if let Some(footing) = self.roads.sample(at).and_then(|road| road.footing()) {
             return footing;
         }

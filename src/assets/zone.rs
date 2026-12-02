@@ -69,7 +69,7 @@ pub struct ZoneModel {
 }
 
 /// Every model the Zone's remains and dressing spawn.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ZoneProp {
     // Anomaly remains and dropped gear (designs 3 and 4).
     CandleFigure,
@@ -283,7 +283,7 @@ pub fn far_mesh(path: &'static str) -> bevy::asset::AssetPath<'static> {
     not(test),
     expect(dead_code, reason = "the remains and placement streams consume it")
 )]
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ZoneDecal {
     /// A body pressed flat by a bald, arms out, in suit colours.
     PressedSilhouette,

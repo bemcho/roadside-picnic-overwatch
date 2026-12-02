@@ -43,6 +43,11 @@ pub(super) fn load_creature_sounds(mut commands: Commands, mut bank: ResMut<Asse
 }
 
 impl CreatureSounds {
+    /// A kind's call, for the splash's far-off Zone (`splash.rs`).
+    pub(super) fn call(&self, kind: Kind) -> &Handle<AudioSource> {
+        &self.calls[kind as usize]
+    }
+
     fn clip(&self, kind: Kind, cue: Cue) -> &Handle<AudioSource> {
         match cue {
             Cue::Step(_) => {

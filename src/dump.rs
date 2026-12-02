@@ -27,7 +27,10 @@
 //!   Zone's bakes cover (`zone::dump::dump_anomalies`); `zone_props.csv`:
 //!   the Zone model catalogue's files (`zone::dump::dump_zone_props`);
 //! - `story_routes.json`: both chapters' complete routes, leg by leg
-//!   (`story::dump::dump_story_routes`).
+//!   (`story::dump::dump_story_routes`);
+//! - `dressing.csv` and `dressing_pillars.csv`: the baked Zone dressing and
+//!   its colliders posed as the game poses them, in the collider dump's
+//!   columns (`world::dump::dump_dressing`).
 //!
 //! The anomaly scatter's bake writes beside them (`zone::bake`, run as
 //! `cargo test --release bake_scatter -- --ignored`): `scatter_lattice.csv`
