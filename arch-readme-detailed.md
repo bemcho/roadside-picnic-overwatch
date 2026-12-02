@@ -1898,9 +1898,13 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
 
 1. WASD (camera-relative) cancels a click order; Shift runs.
 2. Pick the gait: crawl on Ctrl, jump on Space while grounded.
-3. Ease velocity toward the target at rate 18.
-4. `push_out` then `fence_out` (section 6.5).
-5. `can_wade` refuses water deeper than 1.05 m.
+3. Steer planar velocity every Update: accelerate at up to 150 m/s² and
+   brake or reverse at up to 600 m/s², capped to the selected pace and, for an
+   order, the distance to its next waypoint.
+4. Sweep in steps at most half the body's radius, using `push_out` then
+   `fence_out` at each step (section 6.5), so a long frame cannot cross a pillar.
+5. `can_wade` refuses steps into water deeper than 1.05 m (0.28 m crawling),
+   unless they move out of deeper water.
 6. Ground at `mesh_height_at`, raised by `support_height` onto a pillar top.
 7. `climb_top` lifts the stalker at 1.2 m/s onto a climbable solid ahead.
 8. Snap down when within 0.5 m of the ground, else fall.
