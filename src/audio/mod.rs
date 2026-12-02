@@ -10,6 +10,7 @@ mod guns;
 mod nuts;
 mod rotors;
 mod stems;
+mod wind;
 
 use std::sync::Arc;
 
@@ -62,6 +63,7 @@ impl Plugin for GameAudioPlugin {
                     blasts::load_blast_sound,
                     nuts::load_nut_sounds,
                     anomalies::load_anomaly_sounds,
+                    wind::load_wind_sounds,
                 ),
             )
             .add_systems(OnEnter(AppState::Loading), start_hangar_audio)
@@ -84,6 +86,8 @@ impl Plugin for GameAudioPlugin {
                         anomalies::play_discharges,
                         anomalies::play_whirls,
                         anomalies::play_tells,
+                        wind::hush_wind_when_paused,
+                        wind::play_wind_gusts.run_if(in_state(InGamePhase::Running)),
                     )
                         .run_if(in_state(AppState::InGame)),
                 )

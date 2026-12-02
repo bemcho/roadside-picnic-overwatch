@@ -1,12 +1,14 @@
-//! What gives each anomaly away, built in code under its entity: the glossy
-//! starfish of a bald, a grinder's black candles, the jelly's heaving skin
-//! and its cold blue flames at night, drifting fluff, cobweb threads that show only to
-//! someone standing a while in the dim, a ghost's dust devil, a shadow that
-//! falls toward the sun, lilac sparks and the bolt, ash-grey ground, and the
-//! shimmer's refracting tremor. Found anomalies that kill get a ring of
-//! red-and-white stakes.
+//! What gives each anomaly away, built in code under its entity: nothing
+//! drawn on the ground, only the phenomenon itself. The jelly's heaving skin
+//! and its cold blue flames at night, drifting fluff, cobweb threads that
+//! show only to someone standing a while in the dim, a ghost's dust devil
+//! over its planks, a shadow that falls toward the sun, lilac sparks and the
+//! bolt, the shimmer's refracting tremor, pockets of heat haze rising over a
+//! heat patch and a grinder's air wrung into a slow twisting column (`Haze`).
+//! A bald has no look of its own here. Finding an anomaly marks nothing in
+//! the world: the stalker's nuts and his map are what he has.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
@@ -14,9 +16,11 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
 use super::anomalies::{
-    Anomaly, AnomalyKind, Cycle, Found, Link, STRIKE_FLASH, STRIKE_WARNING, Sends, phase,
+    Anomaly, AnomalyKind, Cycle, Link, STRIKE_FLASH, STRIKE_WARNING, Sends, phase,
 };
+use super::footprint::Footprint;
 use super::garage;
+use crate::assets::gpu_scans::{GpuTier, TierLevel};
 use crate::player::{Player, Respawn};
 use crate::world::{Sun, Terrain, Wind, WorldClock, lattice_hash};
 
@@ -53,9 +57,10 @@ const BUBBLE_SECONDS: f32 = 3.7;
 /// The skin's rise over the pit's middle.
 const JELLY_DOME: f32 = 0.09;
 
-/// A tuft of burning fluff: its drift phase and height.
+/// A tuft of burning fluff: its drift phase and height, and its patch's
+/// radius.
 #[derive(Component)]
-pub(super) struct Tuft(Vec3);
+pub(super) struct Tuft(Vec3, f32);
 
 #[derive(Component)]
 pub(super) struct Thread;
@@ -177,31 +182,10 @@ fn glow(color: Color, emissive: LinearRgba) -> StandardMaterial {
     }
 }
 
-/// A flat many-armed star `radius` across, lying on the ground: a bald's patch.
-fn star_patch(radius: f32, arms: usize) -> Mesh {
-    let mut positions = vec![[0.0, 0.0, 0.0]];
-    let points = arms * 2;
-    for i in 0..=points {
-        let angle = i as f32 / points as f32 * TAU;
-        let reach = if i % 2 == 0 { radius } else { radius * 0.45 };
-        positions.push([angle.cos() * reach, 0.0, angle.sin() * reach]);
-    }
-    let indices = (1..=points as u32)
-        .flat_map(|i| [0, i + 1, i])
-        .collect::<Vec<_>>();
-    let count = positions.len();
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::RENDER_WORLD,
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; count])
-    .with_inserted_indices(Indices::U32(indices))
-}
-
-/// The jelly's skin, `radius` across: a low dome, lumpy so that it does not
-/// mirror the sky, meeting the ground at its edge. `seed` varies the lumps.
-fn jelly_skin(radius: f32, seed: f32) -> Mesh {
+/// The jelly's skin over its `footprint`: a low dome, lumpy so that it does
+/// not mirror the sky, meeting the ground at its outline. `seed` varies the
+/// lumps.
+fn jelly_skin(footprint: Footprint, seed: f32) -> Mesh {
     const RINGS: u32 = 10;
     const SEGMENTS: u32 = 36;
     let height = |r: f32, angle: f32| {
@@ -215,27 +199,11 @@ fn jelly_skin(radius: f32, seed: f32) -> Mesh {
         for segment in 0..SEGMENTS {
             let angle = segment as f32 * TAU / SEGMENTS as f32;
             let (sin, cos) = angle.sin_cos();
-            positions.push([cos * r * radius, height(r, angle), sin * r * radius]);
+            let reach = r * footprint.reach_toward(Vec2::new(cos, sin));
+            positions.push([cos * reach, height(r, angle), sin * reach]);
         }
     }
-    let at = |ring: u32, segment: u32| 1 + (ring - 1) * SEGMENTS + segment % SEGMENTS;
-    let mut indices: Vec<u32> = (0..SEGMENTS)
-        .flat_map(|j| [0, at(1, j + 1), at(1, j)])
-        .collect();
-    for ring in 1..RINGS {
-        for j in 0..SEGMENTS {
-            let (a, b) = (ring, ring + 1);
-            indices.extend([at(a, j), at(b, j + 1), at(b, j)]);
-            indices.extend([at(a, j), at(a, j + 1), at(b, j + 1)]);
-        }
-    }
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::RENDER_WORLD,
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-    .with_inserted_indices(Indices::U32(indices))
-    .with_computed_smooth_normals()
+    smooth_mesh(positions, dome_indices(RINGS, SEGMENTS))
 }
 
 fn flat(radius: f32) -> Mesh {
@@ -261,17 +229,25 @@ pub(super) fn dress_anomalies(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut bolt_look: Local<Option<BoltLook>>,
+    mut air: Local<Option<Handle<StandardMaterial>>>,
+    tier: Option<Res<GpuTier>>,
     anomalies: Query<Undressed, Added<Anomaly>>,
 ) {
+    let level = tier.map_or(TierLevel::default(), |tier| tier.level());
     for (entity, anomaly, pose, sent_later, link) in &anomalies {
+        let air = air
+            .get_or_insert_with(|| materials.add(bent_air(level)))
+            .clone();
         let looks = (meshes.as_mut(), materials.as_mut());
         let seed = anomaly.index as i32;
         let mut parent = commands.entity(entity);
         match anomaly.kind {
-            AnomalyKind::MosquitoBald => bald(&mut parent, looks),
-            AnomalyKind::MeatGrinder => grinder(&mut parent, looks, seed),
-            AnomalyKind::WitchsJelly => jelly(&mut parent, looks, seed),
-            AnomalyKind::BurningFluff => fluff(&mut parent, looks, seed),
+            // Nothing of its own over the ground: the pressed grass, its
+            // thrum and a nut slammed flat tell it.
+            AnomalyKind::MosquitoBald => {}
+            AnomalyKind::MeatGrinder => grinder(&mut parent, looks.0, &air, anomaly),
+            AnomalyKind::WitchsJelly => jelly(&mut parent, looks, seed, anomaly.footprint()),
+            AnomalyKind::BurningFluff => fluff(&mut parent, looks, seed, anomaly.radius),
             AnomalyKind::SilverCobweb => cobweb(&mut parent, looks, pose.translation),
             AnomalyKind::MerryGhost => ghost(&mut parent, looks),
             AnomalyKind::Shadow => shadow(&mut parent, looks),
@@ -280,7 +256,7 @@ pub(super) fn dress_anomalies(
                 let look = bolt_look.get_or_insert_with(|| BoltLook::new(looks));
                 lightning(&mut parent, look, seed, across);
             }
-            AnomalyKind::HeatPatch => heat(&mut parent, looks),
+            AnomalyKind::HeatPatch => heat(&mut parent, looks.0, &air, anomaly),
             AnomalyKind::CrawlingShimmer => {
                 shimmer(&mut parent, looks);
                 // Along the marked road, well off it, until Chapter 1
@@ -296,57 +272,9 @@ pub(super) fn dress_anomalies(
     }
 }
 
-fn bald(parent: &mut EntityCommands, (meshes, materials): Looks) {
-    // Mirror-smooth packed clay: dark, glossy, catching the sky.
-    let gloss = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.17, 0.15, 0.13),
-        perceptual_roughness: 0.06,
-        reflectance: 0.7,
-        ..default()
-    });
-    let radius = AnomalyKind::MosquitoBald.radius();
-    parent.with_child((
-        Mesh3d(meshes.add(star_patch(radius, 7))),
-        MeshMaterial3d(gloss),
-        Transform::from_xyz(0.0, 0.04, 0.0),
-        NotShadowCaster,
-    ));
-}
-
-fn grinder(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
-    let tar = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.02, 0.02, 0.02),
-        perceptual_roughness: 0.15,
-        ..default()
-    });
-    let candle = meshes.add(Cylinder::new(0.07, 0.9));
-    let blob = meshes.add(Sphere::new(0.3));
-    for i in 0..6 {
-        let angle = i as f32 * 1.9 + seed as f32;
-        let reach = 0.6 + lattice_hash(i, seed, 41) * 1.6;
-        let at = Vec3::new(angle.cos() * reach, 0.0, angle.sin() * reach);
-        let lean = Quat::from_rotation_z(0.3 * lattice_hash(i, seed, 42) - 0.15)
-            * Quat::from_rotation_y(angle);
-        parent.with_child((
-            Mesh3d(candle.clone()),
-            MeshMaterial3d(tar.clone()),
-            Transform::from_translation(at + Vec3::Y * 0.4)
-                .with_rotation(lean)
-                .with_scale(Vec3::new(1.0, 0.6 + lattice_hash(i, seed, 43), 0.7)),
-        ));
-        parent.with_child((
-            Mesh3d(blob.clone()),
-            MeshMaterial3d(tar.clone()),
-            Transform::from_translation(at.rotate_y(0.8) * 0.8)
-                .with_scale(Vec3::new(1.3, 0.12, 0.9)),
-        ));
-    }
-}
-
 /// By day a dark, lumpy colloid that heaves and bubbles; by night, cold blue
 /// tongues over it.
-fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
-    let radius = AnomalyKind::WitchsJelly.radius();
+fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32, footprint: Footprint) {
     let seed = seed as f32 * 1.3;
     // Oily, blue-green-black and wet: the lumps break up the sky in it, so
     // it shows as a heaving skin rather than a mirror.
@@ -360,7 +288,7 @@ fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
     });
     parent.with_child((
         JellySkin(seed),
-        Mesh3d(meshes.add(jelly_skin(radius, seed))),
+        Mesh3d(meshes.add(jelly_skin(footprint, seed))),
         MeshMaterial3d(colloid.clone()),
         Transform::from_xyz(0.0, 0.03, 0.0),
         NotShadowCaster,
@@ -368,7 +296,7 @@ fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
     let bubble = meshes.add(Sphere::new(0.12).mesh().uv(12, 8));
     for i in 0..3 {
         let angle = seed + i as f32 * 2.3;
-        let reach = radius * (0.3 + 0.2 * i as f32);
+        let reach = footprint.reach_toward(Vec2::from_angle(angle)) * (0.3 + 0.2 * i as f32);
         parent.with_child((
             Bubble(i as f32 * 0.37 + seed * 0.1),
             Mesh3d(bubble.clone()),
@@ -396,7 +324,7 @@ fn jelly(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
     }
 }
 
-fn fluff(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
+fn fluff(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32, radius: f32) {
     let white = materials.add(StandardMaterial {
         base_color: Color::srgb(0.95, 0.95, 0.92),
         emissive: LinearRgba::rgb(0.3, 0.3, 0.3),
@@ -411,7 +339,7 @@ fn fluff(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32) {
             lattice_hash(i, seed, 53),
         );
         parent.with_child((
-            Tuft(start),
+            Tuft(start, radius),
             Mesh3d(tuft.clone()),
             MeshMaterial3d(white.clone()),
             Transform::default(),
@@ -571,12 +499,217 @@ fn lightning(parent: &mut EntityCommands, look: &BoltLook, seed: i32, across: Op
     ));
 }
 
-fn heat(parent: &mut EntityCommands, (meshes, materials): Looks) {
-    let ash = materials.add(matte(Color::srgb(0.46, 0.45, 0.43), 1.0));
+/// Air bending the view over a heat patch or a grinder: a lump of refracting
+/// air laid at `home`, turning `spin` radians a second. Over heat it rises
+/// `rise` metres and thins out, again and again (`HAZE_RISE_SECONDS`).
+#[derive(Component, Clone, Copy)]
+pub(super) struct Haze {
+    home: Vec3,
+    phase: f32,
+    rise: f32,
+    spin: f32,
+}
+
+/// A pocket of hot air: how far it reaches and how high its dome stands.
+const HAZE_PUFF: (f32, f32) = (2.4, 0.5);
+const HAZE_RISE: f32 = 1.4;
+const HAZE_RISE_SECONDS: f32 = 6.5;
+/// How hard the air bends the view: a heat shimmer, far weaker than the
+/// crawling shimmer's lens.
+const HAZE_IOR: f32 = 1.12;
+const HAZE_THICKNESS: f32 = 0.8;
+/// The air a grinder wrings: how high its column stands.
+const GRINDER_AIR_HEIGHT: f32 = 3.5;
+
+impl Haze {
+    fn pose(&self, t: f32) -> Transform {
+        let turn = Quat::from_rotation_y(self.phase * TAU + t * self.spin);
+        if self.rise <= 0.0 {
+            let wobble = 1.0 + 0.08 * (t * 1.3 + self.phase * TAU).sin();
+            return Transform::from_translation(self.home)
+                .with_rotation(turn)
+                .with_scale(Vec3::new(wobble, 1.0, 1.0 / wobble));
+        }
+        let age = (t / HAZE_RISE_SECONDS + self.phase).fract();
+        // Never quite flat: a zero scale would break its normals.
+        let swell = (age * PI).sin().max(0.05);
+        let spread = 0.7 + 0.3 * swell;
+        Transform::from_translation(self.home + Vec3::Y * self.rise * age)
+            .with_rotation(turn)
+            .with_scale(Vec3::new(spread, swell, spread))
+    }
+}
+
+/// The bent air's material: pure refraction (no blur taps, no glint) where
+/// the GPU affords the screen copy, else a faint warm veil.
+fn bent_air(level: TierLevel) -> StandardMaterial {
+    match level {
+        TierLevel::Modest => StandardMaterial {
+            base_color: Color::srgba(0.95, 0.92, 0.86, 0.06),
+            alpha_mode: AlphaMode::Blend,
+            perceptual_roughness: 1.0,
+            reflectance: 0.0,
+            ..default()
+        },
+        TierLevel::Strong | TierLevel::Exceptional => StandardMaterial {
+            base_color: Color::WHITE,
+            specular_transmission: 1.0,
+            thickness: HAZE_THICKNESS,
+            ior: HAZE_IOR,
+            perceptual_roughness: 0.0,
+            reflectance: 0.0,
+            ..default()
+        },
+    }
+}
+
+/// The triangles of a polar dome, `rings` rings of `segments` round a
+/// middle vertex, facing up.
+fn dome_indices(rings: u32, segments: u32) -> Vec<u32> {
+    let at = |ring: u32, segment: u32| 1 + (ring - 1) * segments + segment % segments;
+    let mut indices: Vec<u32> = (0..segments)
+        .flat_map(|j| [0, at(1, j + 1), at(1, j)])
+        .collect();
+    for ring in 1..rings {
+        for j in 0..segments {
+            let (a, b) = (ring, ring + 1);
+            indices.extend([at(a, j), at(b, j + 1), at(b, j)]);
+            indices.extend([at(a, j), at(a, j + 1), at(b, j + 1)]);
+        }
+    }
+    indices
+}
+
+fn smooth_mesh(positions: Vec<[f32; 3]>, indices: Vec<u32>) -> Mesh {
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_indices(Indices::U32(indices))
+    .with_computed_smooth_normals()
+}
+
+/// A lump of hot air `radius` across and `height` high: a low dome whose
+/// rim wanders and whose top is lumpy, so the view through it bends
+/// unevenly. `seed` varies it.
+fn air_lump(radius: f32, height: f32, seed: f32) -> Mesh {
+    const RINGS: u32 = 6;
+    const SEGMENTS: u32 = 24;
+    let rim = |angle: f32| {
+        1.0 + 0.22 * (2.0 * angle + seed).sin() + 0.12 * (5.0 * angle - 1.7 * seed).sin()
+    };
+    let lift = |r: f32, angle: f32| {
+        height * (1.0 - r * r) * (1.0 + 0.3 * (3.0 * angle + 6.0 * r + seed).sin())
+    };
+    let mut positions = vec![[0.0, lift(0.0, 0.0), 0.0]];
+    for ring in 1..=RINGS {
+        let r = ring as f32 / RINGS as f32;
+        for segment in 0..SEGMENTS {
+            let angle = segment as f32 * TAU / SEGMENTS as f32;
+            let reach = r * radius * rim(angle);
+            positions.push([angle.cos() * reach, lift(r, angle), angle.sin() * reach]);
+        }
+    }
+    smooth_mesh(positions, dome_indices(RINGS, SEGMENTS))
+}
+
+/// The air a grinder wrings: a column `radius` across at its foot and
+/// `height` high, its lumps twisting a turn and a half from foot to top,
+/// under a domed cap. `seed` varies it.
+fn twisted_column(radius: f32, height: f32, seed: f32) -> Mesh {
+    const RINGS: u32 = 10;
+    const SEGMENTS: u32 = 24;
+    let reach = |angle: f32, up: f32| {
+        let twist = up * 1.5 * TAU;
+        radius
+            * (0.8 + 0.35 * up)
+            * (1.0
+                + 0.25 * (3.0 * angle - twist + seed).sin()
+                + 0.1 * (5.0 * angle + 0.7 * seed).sin())
+    };
+    let mut positions = Vec::new();
+    for ring in 0..=RINGS {
+        let up = ring as f32 / RINGS as f32;
+        for segment in 0..SEGMENTS {
+            let angle = segment as f32 * TAU / SEGMENTS as f32;
+            let out = reach(angle, up);
+            positions.push([angle.cos() * out, up * height, angle.sin() * out]);
+        }
+    }
+    let at = |ring: u32, segment: u32| ring * SEGMENTS + segment % SEGMENTS;
+    let mut indices = Vec::new();
+    for ring in 0..RINGS {
+        for j in 0..SEGMENTS {
+            let (a, b) = (ring, ring + 1);
+            indices.extend([at(a, j), at(b, j), at(a, j + 1)]);
+            indices.extend([at(a, j + 1), at(b, j), at(b, j + 1)]);
+        }
+    }
+    let cap = positions.len() as u32;
+    positions.push([0.0, height + 0.4 * radius, 0.0]);
+    for j in 0..SEGMENTS {
+        indices.extend([at(RINGS, j), cap, at(RINGS, j + 1)]);
+    }
+    smooth_mesh(positions, indices)
+}
+
+/// Pockets of hot air over the patch, rising, wavering and thinning, kept
+/// inside its own outline.
+fn heat(
+    parent: &mut EntityCommands,
+    meshes: &mut Assets<Mesh>,
+    air: &Handle<StandardMaterial>,
+    anomaly: &Anomaly,
+) {
+    let (across, high) = HAZE_PUFF;
+    let footprint = anomaly.footprint();
+    let pockets = ((anomaly.radius / 2.5) as i32).clamp(2, 6);
+    let seed = i32::from(anomaly.index);
+    for i in 0..pockets {
+        let angle = TAU * (i as f32 + lattice_hash(i, seed, 71)) / pockets as f32;
+        // A pocket's rim wanders out to 1.34 of its reach.
+        let room = footprint.reach_toward(Vec2::from_angle(angle)) - across * 1.4;
+        let reach = room.max(0.0) * lattice_hash(i, seed, 72).sqrt();
+        let haze = Haze {
+            home: Vec3::new(angle.cos() * reach, 0.0, angle.sin() * reach),
+            phase: lattice_hash(i, seed, 73),
+            rise: HAZE_RISE,
+            spin: 0.15,
+        };
+        parent.with_child((
+            haze,
+            haze.pose(0.0),
+            Mesh3d(meshes.add(air_lump(across, high, seed as f32 + i as f32 * 1.9))),
+            MeshMaterial3d(air.clone()),
+            NotShadowCaster,
+        ));
+    }
+}
+
+/// The air over a grinder, wrung into a slow twisting column.
+fn grinder(
+    parent: &mut EntityCommands,
+    meshes: &mut Assets<Mesh>,
+    air: &Handle<StandardMaterial>,
+    anomaly: &Anomaly,
+) {
+    let radius = (anomaly.radius * 0.35).clamp(0.6, 1.6);
+    let haze = Haze {
+        home: Vec3::ZERO,
+        phase: lattice_hash(i32::from(anomaly.index), 0, 74),
+        rise: 0.0,
+        spin: 0.4,
+    };
     parent.with_child((
-        Mesh3d(meshes.add(flat(AnomalyKind::HeatPatch.radius()))),
-        MeshMaterial3d(ash),
-        Transform::from_xyz(0.0, 0.05, 0.0),
+        haze,
+        haze.pose(0.0),
+        Mesh3d(meshes.add(twisted_column(
+            radius,
+            GRINDER_AIR_HEIGHT,
+            f32::from(anomaly.index),
+        ))),
+        MeshMaterial3d(air.clone()),
         NotShadowCaster,
     ));
 }
@@ -599,58 +732,6 @@ fn shimmer(parent: &mut EntityCommands, (meshes, materials): Looks) {
         Transform::from_xyz(0.0, 2.0, 0.0),
         NotShadowCaster,
     ));
-}
-
-/// One of the stakes ringing a found anomaly.
-#[derive(Component)]
-pub(super) struct Stake;
-
-/// Pulls the stakes of an anomaly that is no longer found: a loaded save
-/// had not found it.
-pub(super) fn pull_stakes(
-    mut commands: Commands,
-    mut unfound: RemovedComponents<Found>,
-    stakes: Query<(Entity, &ChildOf), With<Stake>>,
-) {
-    let unfound: Vec<Entity> = unfound.read().collect();
-    if unfound.is_empty() {
-        return;
-    }
-    for (stake, parent) in &stakes {
-        if unfound.contains(&parent.parent()) {
-            commands.entity(stake).despawn();
-        }
-    }
-}
-
-/// Rings a found anomaly that kills where it lies with red-and-white stakes.
-pub(super) fn stake_found(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    found: Query<(Entity, &Anomaly), Added<Found>>,
-) {
-    for (entity, anomaly) in &found {
-        if !anomaly.kind.kept_out() || anomaly.kind.obvious() {
-            continue;
-        }
-        let paint = [
-            materials.add(matte(Color::srgb(0.8, 0.08, 0.05), 0.6)),
-            materials.add(matte(Color::srgb(0.9, 0.9, 0.88), 0.6)),
-        ];
-        let stake = meshes.add(Cylinder::new(0.03, 1.1));
-        let radius = anomaly.radius + 0.4;
-        let count = (radius * 2.0).ceil().max(8.0) as usize;
-        for i in 0..count {
-            let angle = i as f32 / count as f32 * TAU;
-            commands.entity(entity).with_child((
-                Stake,
-                Mesh3d(stake.clone()),
-                MeshMaterial3d(paint[i % 2].clone()),
-                Transform::from_xyz(angle.cos() * radius, 0.5, angle.sin() * radius),
-            ));
-        }
-    }
 }
 
 /// Lights the jelly's flames after dark, flickering.
@@ -699,10 +780,10 @@ pub(super) fn drift_fluff(
     wind: Res<Wind>,
     mut tufts: Query<(&Tuft, &mut Transform)>,
 ) {
-    let radius = AnomalyKind::BurningFluff.radius();
     let t = time.elapsed_secs();
     let blown = wind.velocity * t;
     for (tuft, mut pose) in &mut tufts {
+        let radius = tuft.1;
         // Each tuft crosses the patch downwind and comes round again.
         let start = (tuft.0.xz() - 0.5) * 2.0 * radius;
         let across =
@@ -830,6 +911,25 @@ pub(super) fn whirl_dust(
     }
 }
 
+/// Wavers the bent air: heat haze rises and thins, a grinder's air turns,
+/// and stills while the grinder lies spent.
+pub(super) fn waver_haze(
+    time: Res<Time>,
+    anomalies: Query<(&Cycle, &Children)>,
+    mut hazes: Query<(&Haze, &mut Transform, &mut Visibility)>,
+) {
+    let t = time.elapsed_secs();
+    for (cycle, children) in &anomalies {
+        let calm = phase(cycle, t).calm;
+        for child in children {
+            if let Ok((haze, mut pose, mut shown)) = hazes.get_mut(*child) {
+                *pose = haze.pose(t);
+                shown.set_if_neq(visible(!calm));
+            }
+        }
+    }
+}
+
 /// Lays the anomalous shadows toward the sun, from their tyre.
 pub(super) fn turn_shadows(
     suns: Query<&Transform, (With<Sun>, Without<SunwardShadow>)>,
@@ -892,6 +992,7 @@ pub(super) fn drift_shimmers(
 
 #[cfg(test)]
 mod tests {
+    use super::super::anomalies::Found;
     use super::*;
 
     #[test]
@@ -1000,40 +1101,268 @@ mod tests {
         assert_eq!(meshes, 3, "spark, strike and arc, made once");
     }
 
-    #[test]
-    fn a_bald_patch_is_a_flat_star() {
-        let mesh = star_patch(4.0, 7);
-        let Some(positions) = mesh
-            .attribute(Mesh::ATTRIBUTE_POSITION)
-            .and_then(|values| values.as_float3())
-        else {
-            panic!("positions");
+    /// Dresses one anomaly of `kind`, `radius` across, on a GPU of `level`
+    /// (none: the default).
+    fn dressed(kind: AnomalyKind, radius: f32, level: Option<TierLevel>) -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .add_systems(Update, dress_anomalies);
+        if let Some(level) = level {
+            app.insert_resource(GpuTier::fallback(6.0, Some(level)));
+        }
+        let anomaly = Anomaly {
+            radius,
+            ..Anomaly::new(kind, 3)
         };
-        assert!(positions.iter().all(|p| p[1] == 0.0));
-        let farthest = positions
-            .iter()
-            .map(|p| Vec2::new(p[0], p[2]).length())
-            .fold(0.0, f32::max);
-        assert!((farthest - 4.0).abs() < 1e-4);
+        let entity = app.world_mut().spawn((anomaly, Transform::default())).id();
+        app.update();
+        (app, entity)
+    }
+
+    /// Each mesh under `anomaly`: whether it is haze, its pose, its material
+    /// and how high its mesh stands.
+    fn looks(app: &mut App, anomaly: Entity) -> Vec<(bool, Transform, StandardMaterial, f32)> {
+        let world = app.world_mut();
+        let children: Vec<Entity> = world
+            .get::<Children>(anomaly)
+            .map(|children| children.to_vec())
+            .unwrap_or_default();
+        children
+            .into_iter()
+            .filter_map(|child| {
+                let child = world.entity(child);
+                let mesh = world
+                    .resource::<Assets<Mesh>>()
+                    .get(&child.get::<Mesh3d>()?.0)?;
+                let heights = mesh
+                    .attribute(Mesh::ATTRIBUTE_POSITION)?
+                    .as_float3()?
+                    .iter()
+                    .map(|p| p[1]);
+                let tall =
+                    heights.clone().fold(f32::MIN, f32::max) - heights.fold(f32::MAX, f32::min);
+                let material = world
+                    .resource::<Assets<StandardMaterial>>()
+                    .get(&child.get::<MeshMaterial3d<StandardMaterial>>()?.0)?
+                    .clone();
+                Some((
+                    child.contains::<Haze>(),
+                    *child.get::<Transform>()?,
+                    material,
+                    tall,
+                ))
+            })
+            .collect()
     }
 
     #[test]
-    fn an_unfound_anomaly_loses_its_stakes() {
+    // A bald, a heat patch and a grinder draw nothing on the ground: the
+    // bald has no look of its own, the other two only bent air standing over it.
+    fn bald_heat_and_grinder_mark_nothing_on_the_ground() {
+        let (mut app, bald) = dressed(AnomalyKind::MosquitoBald, 4.5, None);
+        assert!(looks(&mut app, bald).is_empty(), "a bald shows nothing");
+        for kind in [AnomalyKind::HeatPatch, AnomalyKind::MeatGrinder] {
+            let (mut app, anomaly) = dressed(kind, kind.radius(), None);
+            let looks = looks(&mut app, anomaly);
+            assert!(!looks.is_empty(), "{kind:?} bends the air");
+            for (haze, _, material, tall) in looks {
+                assert!(haze, "{kind:?}: nothing but its air");
+                assert_eq!(material.specular_transmission, 1.0, "{kind:?} refracts");
+                assert_eq!(material.reflectance, 0.0, "{kind:?}: no glint");
+                assert_eq!(material.perceptual_roughness, 0.0, "{kind:?}: no blur taps");
+                assert!(tall >= 0.3, "{kind:?}: stands up off the ground, {tall} m");
+            }
+        }
+    }
+
+    #[test]
+    fn on_a_modest_gpu_the_air_is_a_faint_alpha_haze() {
+        for kind in [AnomalyKind::HeatPatch, AnomalyKind::MeatGrinder] {
+            for level in [TierLevel::Strong, TierLevel::Exceptional] {
+                let (mut app, anomaly) = dressed(kind, kind.radius(), Some(level));
+                assert!(
+                    looks(&mut app, anomaly)
+                        .iter()
+                        .all(|(_, _, material, _)| material.specular_transmission == 1.0)
+                );
+            }
+            let (mut app, anomaly) = dressed(kind, kind.radius(), Some(TierLevel::Modest));
+            let looks = looks(&mut app, anomaly);
+            assert!(!looks.is_empty());
+            for (_, _, material, _) in looks {
+                assert_eq!(
+                    material.specular_transmission, 0.0,
+                    "{kind:?}: no screen copy"
+                );
+                assert!(matches!(material.alpha_mode, AlphaMode::Blend));
+                assert!(material.base_color.alpha() <= 0.1, "{kind:?}: faint");
+            }
+        }
+    }
+
+    #[test]
+    // The heat haze is laid out from the anomaly's own radius, not its
+    // kind's, and stays over its ground.
+    fn the_heat_haze_keeps_over_its_own_patch() {
+        for radius in [5.0, 12.0, 20.0] {
+            let (mut app, anomaly) = dressed(AnomalyKind::HeatPatch, radius, None);
+            let looks = looks(&mut app, anomaly);
+            assert!(looks.len() >= 2, "a few pockets of haze: {}", looks.len());
+            for (_, pose, _, _) in looks {
+                let out = pose.translation.xz().length();
+                assert!(out + HAZE_PUFF.0 * 1.4 <= radius, "{out} m out in {radius}");
+            }
+        }
+    }
+
+    #[test]
+    // The air is no regular shape: its outline wanders.
+    fn the_air_has_a_wandering_outline() {
+        let rim = |mesh: Mesh| {
+            let Some(positions) = mesh
+                .attribute(Mesh::ATTRIBUTE_POSITION)
+                .and_then(|values| values.as_float3())
+                .map(|positions| positions.to_vec())
+            else {
+                panic!("positions");
+            };
+            let low = positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+            let reach: Vec<f32> = positions
+                .iter()
+                .filter(|p| p[1] - low < 1e-3)
+                .map(|p| Vec2::new(p[0], p[2]).length())
+                .filter(|&r| r > 1e-3)
+                .collect();
+            let (near, far) = reach
+                .iter()
+                .fold((f32::MAX, 0.0f32), |(a, b), &r| (a.min(r), b.max(r)));
+            (far - near) / far
+        };
+        for seed in [0.0, 1.7, 5.3] {
+            assert!(
+                rim(air_lump(2.5, 0.5, seed)) > 0.15,
+                "a pocket's rim wanders"
+            );
+            assert!(
+                rim(twisted_column(1.0, 3.5, seed)) > 0.15,
+                "the column's foot wanders"
+            );
+        }
+    }
+
+    #[test]
+    // Heat haze rises and thins, again and again; a grinder's air turns where
+    // it stands and stills while the grinder lies spent.
+    fn heat_haze_rises_and_grinder_air_turns_in_place() {
+        let puff = Haze {
+            home: Vec3::new(2.0, 0.0, 1.0),
+            phase: 0.3,
+            rise: 1.4,
+            spin: 0.15,
+        };
+        let heights: Vec<f32> = (0..200)
+            .map(|i| puff.pose(i as f32 * 0.05).translation.y)
+            .collect();
+        let (low, high) = heights
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(a, b), &y| (a.min(y), b.max(y)));
+        assert!(
+            low >= 0.0 && high <= 1.4 + 1e-4 && high - low > 1.0,
+            "{low}..{high}"
+        );
+        assert!(
+            (0..200).all(|i| puff.pose(i as f32 * 0.05).scale.y > 0.0),
+            "never flattened to nothing (its normals would break)"
+        );
+        let column = Haze {
+            home: Vec3::ZERO,
+            phase: 0.0,
+            rise: 0.0,
+            spin: 0.4,
+        };
+        let (a, b) = (column.pose(0.0), column.pose(2.0));
+        assert_eq!(a.translation, b.translation);
+        assert!(a.rotation.angle_between(b.rotation) > 0.5, "turns");
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Update, waver_haze);
+        let spent = app
+            .world_mut()
+            .spawn((
+                Anomaly::new(AnomalyKind::MeatGrinder, 1),
+                Cycle {
+                    calm_until: 1e6,
+                    next_strike: 0.0,
+                },
+            ))
+            .id();
+        let air = app
+            .world_mut()
+            .spawn((
+                column,
+                Transform::default(),
+                Visibility::Inherited,
+                ChildOf(spent),
+            ))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(air),
+            Some(&Visibility::Hidden)
+        );
+        app.world_mut().entity_mut(spent).insert(Cycle::default());
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(air),
+            Some(&Visibility::Inherited)
+        );
+    }
+
+    #[test]
+    // Every other kind keeps the tell it had: the phenomenon itself.
+    fn the_other_tells_are_unchanged() {
+        let threads = garage::cobweb_threads().len();
+        for (kind, count) in [
+            (AnomalyKind::WitchsJelly, 9),
+            (AnomalyKind::BurningFluff, TUFTS),
+            (AnomalyKind::SilverCobweb, threads),
+            (AnomalyKind::MerryGhost, 7),
+            (AnomalyKind::Shadow, 2),
+            (AnomalyKind::Lightning, SPARKS + 1),
+            (AnomalyKind::CrawlingShimmer, 1),
+        ] {
+            let (mut app, anomaly) = dressed(kind, kind.radius(), None);
+            let looks = looks(&mut app, anomaly);
+            assert_eq!(looks.len(), count, "{kind:?}");
+            assert!(looks.iter().all(|(haze, ..)| !haze), "{kind:?}");
+        }
+    }
+
+    #[test]
+    // Finding an anomaly marks nothing in the world: no stakes, no hover
+    // text. The stalker's own nuts and his map are what he has.
+    fn a_found_anomaly_is_left_unmarked() {
         let mut world = World::new();
+        world.insert_resource(super::super::Discoveries::default());
         let anomaly = world
             .spawn((Anomaly::new(AnomalyKind::MosquitoBald, 1), Found))
             .id();
-        let stake = world.spawn((Stake, ChildOf(anomaly))).id();
-        let other = world.spawn(ChildOf(anomaly)).id();
         world
-            .run_system_cached(pull_stakes)
-            .expect("the system runs");
-        world.entity_mut(anomaly).remove::<Found>();
-        world
-            .run_system_cached(pull_stakes)
+            .run_system_cached(super::super::anomalies::record_found)
             .expect("the system runs");
         world.flush();
-        assert!(world.get_entity(stake).is_err());
-        assert!(world.get_entity(other).is_ok());
+        let anomaly = world.entity(anomaly);
+        assert!(anomaly.get::<Children>().is_none(), "no stakes");
+        assert!(
+            !anomaly.contains::<crate::world::Describe>(),
+            "no hover text"
+        );
+        assert!(
+            world.resource::<super::super::Discoveries>().0.contains(&1),
+            "but the save knows"
+        );
     }
 }

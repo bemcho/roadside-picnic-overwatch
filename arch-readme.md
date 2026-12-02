@@ -192,9 +192,9 @@ flowchart LR
 | Perimeter guns | `src/world/turrets.rs`, `turrets/{scan,fire,beam}.rs` | `TurretPlugin`: twelve guns on the Perimeter wall, Lissajous green laser scan (`LaserMaterial`), beam-touch detection (60% in ground fog), `Trespasser` marking, lock/spin/burst fire, pooled tracers, `GunSound` |
 | Collision | `src/world/collision.rs`, `world/pillars/` | Static `Pillar` colliders, push-out, climbing, `Weight`/`Crusher`/`Unclimbable` |
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
-| Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast` |
+| Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast`, `wind.rs` sounds each gust of `Wind` |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD, FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
-| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals, `Drift`; sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), `Discoveries`, the artifacts (`artifacts.rs`, generated `artifacts/rows.rs`, baked offline by `artifact_bake.rs`; the 4K swap `stream_artifact_scan`) and collectibles (`collect.rs`: `Collectible`, `Claimed`, `Collected`, `collect_on_foot`, `hide_claimed`), run counters (`count_artifacts` sets the artifacts' from `Claimed`) |
+| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals (`Haze`), `Drift`; K's testing highlight and `footprint_outline` (`highlight.rs`); sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, the artifacts (`artifacts.rs`, generated `artifacts/rows.rs`, baked offline by `artifact_bake.rs`; the 4K swap `stream_artifact_scan`) and collectibles (`collect.rs`: `Collectible`, `Claimed`, `Collected`, `collect_on_foot`, `hide_claimed`), run counters (`count_artifacts` sets the artifacts' from `Claimed`) |
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut-scene player (`cutscene.rs`: `Reel`, `Shot`, `Mark`, letterbox) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur, his orders (X, Z) and the trail line (`arthur.rs`, `arthur/look.rs`), the recorded `Trail` (`trail.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
@@ -996,7 +996,10 @@ about two of every three 24 s slots, veering it a little while they blow.
 - `ground_fog::update_ground_fog` drifts the fog with the wind and churns it in
   gusts,
 - `player::animation::swing_coat` swings coat bones when the rig has them
-  (`rig_stalker.py --coat`; the soldier rig has none).
+  (`rig_stalker.py --coat`; the soldier rig has none),
+- `audio::wind` sounds the gusts (`Wind::gust`) that fall in a spell (30-60 s
+  every few minutes): puffs, the coat's slaps (on foot), whistles, rustles
+  and creaks picked by `GustScheduler`; silent in a calm and between spells.
 
 ## UI and player-facing text
 
@@ -1047,6 +1050,10 @@ Important paths:
 - the ambience is three loops (`stems.rs`: base, birds, insects), each a
   `Layer` whose gain `sync_ambience_stems` sets from `zone::senses::quiet` at
   the listener's ear and the daylight; no system mixes them by hand,
+- the wind (`wind.rs`) is not in the ambience and has no steady bed:
+  `play_wind_gusts` (Running only) spawns `WindCue` one-shots from
+  `GustScheduler` for each gust heard in a `spell`; `hush_wind_when_paused`
+  despawns them when the game pauses,
 - the anomalies' loops (`anomalies.rs`) are one `AnomalyVoice` per
   (anomaly or swarm, `Hum`) in hearing, spawned and despawned by
   `sync_anomaly_voices` as in `rotors.rs`; their one-shots (`AnomalyCue`)
@@ -1477,7 +1484,10 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
 - Ask where the anomalies reach through `zone::field`: `AnomalyField` (a
   `SystemParam`: `edge_distance`, `within`, `near`) over every anomaly, found
   or not, or the pure `footprint_offset` / `footprint_edge` that `effect`
-  itself judges by. Do not write another distance check.
+  itself judges by. Do not write another distance check. Each anomaly's
+  shape is its own `Footprint` (`zone/footprint.rs`: `anomaly.footprint()`,
+  `edge`, `extent`, `outline`), baked per row; never read a kind's
+  `radius()` for an anomaly that stands in the Zone.
 - `Respawn`: sent by the death splash when it ends, by `apply_load` (a save
   loaded in place) and by Chapter 4 after Red's last words, read by `PlayerPlugin` (and by the guns, to clear
   `Trespasser`, the rescue helicopter, to let go, Chapter 1, to start over from

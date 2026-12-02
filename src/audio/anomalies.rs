@@ -23,6 +23,7 @@ use bevy::prelude::*;
 use crate::player::Player;
 use crate::states::{AppState, InGamePhase};
 use crate::world::{CreatureCue, CreatureKind, CreatureSound, FLY_DAYLIGHT, Swarm, WorldClock};
+use crate::zone::footprint::LARGEST_BALD;
 use crate::zone::senses::{Bubble, GHOST_RISE, STRIKE_WARNING, Senses, Stir, Torn};
 use crate::zone::{AnomalyDischarged, AnomalyKind, Landing, NutLanded};
 
@@ -353,7 +354,7 @@ pub(super) fn play_discharges(
         .filter(|nut| nut.on == Landing::Bald)
         .map(|nut| nut.at)
         .collect();
-    let same_bald = 2.0 * AnomalyKind::MosquitoBald.radius();
+    let same_bald = 2.0 * LARGEST_BALD;
     let mut struck = Vec::new();
     for blast in discharges.read() {
         match blast.kind {

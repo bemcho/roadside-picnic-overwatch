@@ -119,11 +119,20 @@ def main():
     for name, points in scatter["routes"].items():
         draw.line([px(*p) for p in points], fill=ROUTE_COLOURS.get(name, (255, 255, 255)), width=2)
 
+    def footprint(row, outline, width=1, fill=None):
+        # The row's own outline (world points), or a ring where it is too
+        # small to read or the dump predates outlines.
+        points = row.get("outline")
+        if points and row["extent"] / args.scale >= 3.0:
+            draw.polygon([px(*p) for p in points], outline=outline, width=width, fill=fill)
+        else:
+            ring(row["x"], row["z"], row["radius"], outline, width, fill)
+
     rows = scatter["rows"]
     by_index = {row["index"]: row for row in rows}
     for row in rows:
         if row["batch"] == 0:
-            ring(row["x"], row["z"], row["radius"], (200, 200, 200))
+            footprint(row, (200, 200, 200))
     for row in rows:
         if row["batch"] == 0:
             continue
@@ -132,7 +141,7 @@ def main():
         if partner is not None and partner > row["index"]:
             other = by_index[partner]
             draw.line([px(row["x"], row["z"]), px(other["x"], other["z"])], fill=colour, width=2)
-        ring(row["x"], row["z"], row["radius"], (0, 0, 0), width=1, fill=colour)
+        footprint(row, (0, 0, 0), width=1, fill=colour)
         cx, cy = px(row["x"], row["z"])
         draw.text((cx + 6, cy - 6), str(row["index"]), fill=(255, 255, 255), stroke_width=2,
                   stroke_fill=(0, 0, 0))

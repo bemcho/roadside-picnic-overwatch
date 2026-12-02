@@ -22,6 +22,8 @@ The hangar's pendant lamps and cords (`RoofFixture`) hide with the roof.
 Hover descriptions (`ui/tooltip.rs`) pick, in order, a `Describe`d entity
 (creatures, the car, exhibits), a site/building outline, then the named ground
 (`world/places.rs`: water from the hydrology profiles, quarry, bald hill, yard).
+Anomalies have none, found or not: the stalker reads them from their tells
+and his map.
 The stalker surveys an `Explored` grid within 150 m as they travel.
 Harmont, the stalker's home side of the Perimeter (from the wall's 32 m
 column east), is surveyed from the start and in every loaded save, so only
@@ -38,6 +40,26 @@ and cost one cell read).
 V lifts the shroud for testing. M opens the Harmont map (`ui/map.rs`):
 `doc/Roadside_map.jpg` (as `textures/ui/roadside_map.png`) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
+Every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
+wobbly graphite loop (one 64 px image drawn once, `pencil_loop`, turned per anomaly)
+missing the true centre by a fixed per-anomaly 3-8 m (`pencil_mark`, `lattice_hash`
+of its index, so the same across loads), sized to its reach rounded loosely to 5 m
+(×0.8-1.3, never the exact footprint; 16 px at least), with the kind's name
+(`text::ANOMALY_NAMES`). The marks lie under the fog, so ones on unsurveyed
+ground stay hidden (the obvious kinds are found from the start); they are
+redrawn as the map opens or a find changes, and a load that unfinds one rubs it
+out. Nothing new is saved: they follow `Found`/`Discoveries`. Tests
+`a_pencil_mark_is_a_guide_not_a_guarantee`,
+`found_anomalies_are_pencilled_and_rubbed_out_when_unfound`.
+K (`zone/highlight.rs`, state `Highlight`, like V's `Shroud`) highlights every
+anomaly, found or not, for testing: its true footprint (a linked bolt's whole
+gap included, `footprint_outline`) as a glowing gizmo line 0.15 m over the
+ground and its kind's name over it (UI text projected each frame). The lines
+sit at the near plane (`depth_bias` -1), so the fog pass marches nothing in
+front of them and they show through hills and weather; only the shroud hides
+them while the camera itself hangs over unsurveyed ground. It finds and saves
+nothing (test `k_highlights_every_anomaly_and_k_again_clears_them`) and goes
+off on leaving the game.
 Point-and-click orders (`player/orders.rs`) use grid A* over collider pillars,
 deep water and ground too steep (`player/path.rs`); the vehicle follows them with an autopilot
 in `drive_vehicle`. Each mover is routed by its own `Mobility`: the stalker (water
@@ -293,6 +315,9 @@ the stalker stands still.
   bushes in `shaders/plant_wind.wesl` (each vertex by its height above the
   instance's root), sways the nearest plant's full scan from the root, drifts and churns the ground fog,
   and swings the coat of a rig built with coat bones (the soldier has none).
+  It is heard only in its gusts, and of those only the ones that fall in a
+  spell (`audio/wind.rs`, see Audio): silent in a calm and between spells, so
+  the wind sounds rarely, though the plants bend with every gust.
 - **Plants** (`src/world/plants.rs`): dry weeds (dry grass, dandelion,
   ragweed) favor dry ground, shrubs (shrub, bramble, dog rose, elder, juniper,
   wormwood) favor woodland, thornbushes the uplands, and damp weeds (hogweed,
@@ -1516,7 +1541,11 @@ the stalker stands still.
   and subtle procedural wear.
   The vehicle uses mipmaps and anisotropic filtering to keep angled armor sharp.
   Regenerate `src/world/pillars/armored_vehicle.rs` with `tools/trim_tree_base.py`
-  after mesh changes.
+  after mesh changes. In the Zone the anomalies take it for good: a bald
+  crushes it and its crew, the jelly sinks it (out with E within 3 s), a
+  whirl throws it on its roof (`OVERTURNED_CAR` pillars), a bolt kills its
+  engine and tyres, heat under it standing bursts them (see **Vehicles
+  judged and wrecked**).
 - **Galosh** (`src/player/vehicle/galosh.rs`): the Institute's open hover
   platform (калоша) from Chapter 1, a Tripo model (`assets::GALOSH`, task
   `galosh-4f98cba4` in the workspace's `models/tripo-out/`, 4K textures,
@@ -1526,15 +1555,19 @@ the stalker stands still.
   settled at 0.6 m and still. Under way it climbs at 1.2 m/s to `CRUISE`
   (5 m, Red's "five meters, no higher") before moving, cruises at 6 m/s,
   turns at 0.7 rad/s and settles back when idle. A click flies it straight
-  (`HOVER_ROUTING`: over solids, water and any grade) around only the found
-  anomalies' `KeepOut`s; WASD steers it and cancels the order; Space stops
+  (`HOVER_ROUTING`: over solids, water and any grade); found anomalies do
+  not steer it; WASD steers it and cancels the order; Space stops
   it and drops the order, so it settles. Its course
   recorder (курсограф) keeps a point every 5 m while the stalker is aboard;
   `fly_home` flies that course back, point by point within 3 m, ahead of any
   click or key. Metal underfoot, unclimbable, `InstitutePass` for the
   Perimeter boom. Hull collision is four 1 m pillars along its keel. Tests:
   `the_course_recorder_flies_the_way_back_in_reverse`,
-  `it_turns_toward_its_target_before_flying_ahead`.
+  `it_turns_toward_its_target_before_flying_ahead`. In the Zone a bald,
+  or a grinder with its crew, wrecks it, and a whirl throws it over with
+  its crew; it hovers over the jelly and heat, and a bolt or the shimmer
+  takes its open-deck crew, not the hull (see **Vehicles judged and
+  wrecked**).
 - **Night lamps** (`src/player/lamps.rs`): once the daylight drops below 0.3
   (`WorldClock::daylight`, from about half an hour after sunset) the stalker
   wears a head lamp, a warm 2·10⁶ lm spot at brow height looking 3 m ahead
@@ -1544,7 +1577,8 @@ the stalker stands still.
   lit whenever it is driven (`sync_spotlight`). Test
   `lamps_shine_only_in_the_dark_and_the_bow_lamp_only_in_flight`.
 - **Anomalies** (`src/zone/{anomalies,field,tells}.rs`): the novel's ten kinds
-  (`AnomalyKind`), in a fixed table (`placements`): nine on open ground in the
+  (`AnomalyKind`; what each does to a vehicle and its crew: **Vehicles
+  judged and wrecked**), in a fixed table (`placements`): nine on open ground in the
   Zone, the Garage's witch's jelly pit, silver cobweb and shadow, and a
   mosquito bald 45% of the way from the 27th marker to the Garage, then Chapter 4's 27
   hazards and the crater seal's bald, then the scatter's 46 (indices 41-86, below),
@@ -1589,24 +1623,74 @@ the stalker stands still.
   `footprint_edge` gives the signed distance to the edge (negative inside; above
   the reach never inside). `effect`, `trigger_anomalies` and `wake_sleepers`
   judge by it, and `AnomalyField` (`edge_distance`, `within`, `near`) asks it of
-  every anomaly, found or not, read live (a linear scan). Tells are code-built (no imported models): a glossy
-  flat star for a bald, candles and tar by a grinder, a dark, lumpy, wet
-  dome that heaves (0.09 m high, ±40% every 4.5 s) and swells three bubbles
-  that burst (3.7 s) for the jelly (`heave_jelly`), with blue flames over it
-  at night (outside 05:30–20:30), 18 drifting tufts on
-  the `Wind`, threads that show for 1.5 s within 6 m, a dust devil over
-  planks, a tyre whose shadow falls toward the sun, lilac sparks and a bolt,
-  an ash disc, and a transmissive sphere for the shimmer (the
+  every anomaly, found or not, read live (a linear scan). **Each anomaly
+  has its own footprint** (`zone/footprint.rs`, `Footprint { radius, shape }`):
+  a radial profile r(θ) = radius·(1 + Σ k=2..5 a_k cos(kθ + φ_k)), θ from +X
+  toward +Z, so no form but the bald's is a regular disc. `edge(offset)` is
+  the signed distance (|offset| − r(θ)), `reach_toward`, `extent` (farthest
+  reach) and `outline(n)` (points for drawing). Every reader takes it: the
+  field, `effect`, wake-ups, the shove, nuts, the hulls, the wreck squash,
+  the K highlight and map pencil (`footprint_outline`), the jelly skin and
+  heat pockets (kept inside the outline), the dumps. Sizes and shapes are baked
+  (`zone/footprint_bake.rs`, `cargo test bake_footprints -- --ignored
+  --nocapture`) into `zone/footprint/rows.rs`, one per row in save order,
+  append-only and digest-pinned (`the_committed_footprints_never_change`).
+  Scatter rows (41+) draw a seeded factor of the kind's radius: balds ×3-7
+  (13.5-31.5 m, `LARGEST_BALD`), round, reach still 25 m; lightning
+  ×0.8-1.25; jelly, heat, fluff, ghost, grinder ×0.6-1.6; cobweb and tyre
+  shadow as authored and round. Non-round outlines wobble 15-35% in all
+  (smooth, never under half the radius). Where growth would newly break a
+  clearance the base disc kept (playable dry Zone ground off the yard, roads
+  but for grinders, sites but for jellies, 8 m off routes and openings, the
+  corridor to every other row, the routes' pass width), the factor shrinks
+  to the largest that fits (binary search): balds 43 and 46 sit at a road's
+  edge and stay ×1.0, fluffs 64-67, ghost 75 and heat 82 shrink too. Story
+  rows 0-40 keep their authored reach: their outlines wobble 15-22% inside
+  the authored disc (`extent` ≤ it), turned so Chapter 4's panic marks stay
+  0.5 m inside; balds, cobweb, shadow and the ramp grinder stay discs. A
+  linked bolt's gap is still the segment between its poles (positions are
+  frozen with the rows).
+  Tells are code-built (no imported models, `tells.rs`) and are the
+  phenomenon itself: nothing is drawn on the ground (the bald's glossy star,
+  the grinder's tar candles and the heat patch's ash disc are gone, user
+  ruling 2026-12-01), and finding one marks nothing in the world (no
+  stakes, no hover text): the stalker has his nuts, which lie where they
+  fall (up to `MAX_NUTS` 60, the oldest picked up, gone with the Zone on
+  leaving the game; not saved), and his map's pencil marks. Each kind's
+  signature:
+
+  | Kind | Look | Sound | Behaviour |
+  |---|---|---|---|
+  | Bald | none of its own yet (pressed grass queued in `todo-new.md`) | thrum and hiss | yanks a nut down and slams it flat as a coin, a ring of pressed grass running to its edge; crushes anything under its 25 m reach |
+  | Grinder | a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
+  | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
+  | Burning fluff | 18 white tufts drifting on the `Wind` | silent | burns the unsuited |
+  | Silver cobweb | threads that show after 1.5 s within 6 m in the dim | a dry crackle when torn | the heart stops later |
+  | Merry ghost | a dust devil over a heap of planks while it plays, calm after | a rising whistle, a gust as it whirls (the birds flush) | flings a nut up; shoves or kills while it plays |
+  | Shadow | a tyre whose shadow falls toward the sun | silent | harmless |
+  | Green lightning | lilac sparks for 1.5 s, then a bolt; a linked pair arcs across its gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
+  | Heat patch | 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
+  | Crawling shimmer | a refracting lump of air drifting ±45 m | ticks like a clock | takes whatever moves |
+
+  The heat and grinder air (`Haze`, `waver_haze`) is a lumpy mesh with a
+  wandering outline (`air_lump`, `twisted_column`, laid out from the
+  anomaly's own `radius`) in one shared material: `specular_transmission` 1,
+  `ior` 1.12, `thickness` 0.8, roughness 0 (Bevy then takes its single-fetch
+  path, no blur taps) and reflectance 0 (no glint, only the bend). On a
+  Modest `GpuTier` it is a faint alpha veil instead (alpha 0.06), so no
+  screen copy is made for it. Tests
+  `bald_heat_and_grinder_mark_nothing_on_the_ground`,
+  `on_a_modest_gpu_the_air_is_a_faint_alpha_haze`,
+  `the_other_tells_are_unchanged`. The shimmer is a transmissive sphere (the
   `PlayerCamera` carries `ScreenSpaceTransmission`; without it Bevy 0.20
   draws a transmissive material opaque black). The shimmer drifts
   ±45 m over 150 s along a line parallel to the marked road, 38 m off it
   (`Drift`; test `the_shimmer_keeps_off_the_marked_road_until_it_is_sent`),
-  until Chapter 1 sends it across once (`Drift::crossing`). Kinds that are
-  not obvious get red-and-white stakes once found; found ones that kill
-  where they stand get a `KeepOut` (pillars, not a `Collider`, so bodies
-  are not pushed) that routes on foot and in the galosh avoid (`orders::Routing`; the
-  car's and the carrier's keep their routes, their crews being safe, and on Chapter 4's
-  walk none does). Found
+  until Chapter 1 sends it across once (`Drift::crossing`). No route steers
+  round a found anomaly (`orders::Routing` plans round solids, deep water and
+  grades only): the stalker keeps clear by memory and his pencilled map, so a
+  click across a known bald walks straight into it (test
+  `a_foot_order_walks_straight_through_a_found_bald`). Found
   indices are saved (`found` line, `Discoveries`). New rows are baked offline,
   never at load (`src/zone/bake.rs`, `cargo test --release bake_scatter --
   --ignored`): a jittered 8 m lattice (±3.2 m, `lattice_hash`) over the Zone
@@ -1658,7 +1742,7 @@ the stalker stands still.
   quarter's house (415.7, 78.7) and the brick factory's shed (29.1, 305.0),
   found in the 2026-11-30 colliders dump (a pillar more than 2 m over the
   ground overhead, none at body height). `placements()` appends the batch
-  after the seal (`scatter::rows`: its kind's radius, always on watch, a
+  after the seal (`scatter::rows`: its baked footprint, always on watch, a
   bolt's `link` its partner's index); tests pin rows 0-40
   (`the_hand_placed_rows_never_move`) and the batch
   (`the_committed_rows_never_move`), and a saved find in the batch is found
@@ -1672,7 +1756,8 @@ the stalker stands still.
   places the Zone's ambient items from, written by the ignored `dump_` tests
   beside the other world dumps. `anomalies.csv` is `placements()` row by row
   (index, kind, centre, radius, reach, `obvious`, `kept_out`, linked
-  partner), so it grows with the anomaly table; `zone.json` is the window
+  partner, then `extent_m` and the harmonics `a2,p2..a5,p5` of its outline),
+  so it grows with the anomaly table; `zone.json` is the window
   the Zone's bakes cover (inside the 200 m edge mist, `zone::bake`).
   `story_routes.json` holds both chapters' complete routes leg by leg, which
   `routes.json` (vehicles only) does not: Chapter 1 by galosh from the yard
@@ -1735,9 +1820,94 @@ the stalker stands still.
   no short item without a reason); (3) `WORLD_DUMP_DIR=<dir> cargo test
   --release bake_dressing -- --ignored --nocapture`; (4) `cargo test
   dressing stash` (digest, zone, tiles, caps, artifacts clear, bogs).
+- **Vehicles judged and wrecked** (`src/zone/{hulls,wreckage}.rs`; design 4,
+  plan `2026-12-01-zone-vehicle-wrecks`, tasks 2-3). The stalker's car, the
+  galosh and the carrier he has taken are judged as hulls, apart from whoever
+  rides them (`hull_effect`, `occupant_effect`, pure, every kind against every
+  hull in a table test). Whatever an anomaly does to a hull at all, it does
+  for good: every taken hull is a saved wreck. Hull (car, carrier, galosh):
+  a bald wrecks any hull, standing or under way, crewed or empty (nothing
+  survives a thousand g); a grinder wrecks one only with a living crew and
+  not while spent; the jelly sinks a ground hull (the galosh hovers over
+  it); an active ghost throws the car and the galosh over (`Flip`, a wreck
+  on its roof) and disables the carrier where it stands; a striking bolt
+  kills a closed hull's engine and tyres (the open galosh is left alone);
+  a ground hull that stops on a heat patch has its tyres burst (driven
+  across, nothing); the shimmer, fluff, cobweb and shadow leave hulls alone.
+  The table:
+
+  | Kind | Car | Carrier | Galosh | Crew (car, carrier / galosh) |
+  |---|---|---|---|---|
+  | Bald | wreck | wreck | wreck | dies / dies |
+  | Grinder (crewed, not spent) | wreck | wreck | wreck | dies / dies |
+  | Jelly | sunk, crew aboard | sunk, crew aboard | none | drowns in 3 s unless out (E) / safe |
+  | Ghost (active) | flipped | wreck | flipped | safe, set down / dies |
+  | Lightning (striking) | wreck | wreck | none | safe (Faraday), set down / dies |
+  | Heat (stopped on it) | wreck, crew aboard | wreck, crew aboard | none | scorched unless out (E) / scorched |
+  | Shimmer | none | none | none | safe / dies if moving |
+  | Fluff, cobweb, shadow | none | none | none | safe / safe |
+
+  Occupant, judged at the seat (car 1.0 m, carrier 1.6 m, galosh deck
+  1.25 m): a bald or grinder kills as on foot whatever the hull; heat
+  spares a moving vehicle's crew; the cobweb never reaches a rider; behind a
+  closed hull (the car's Faraday cage) nothing else does; the open galosh's
+  crew is judged as on foot, so the shimmer still takes a moving galosh's
+  crew and spares a still one. A rider is never maimed or shoved: the
+  jelly's soft leg and the ghost's roll are for people on foot, and a whirl
+  that meets a crewed galosh turns the hull over with its crew instead. A
+  wrecked hull does not by itself kill, except that a wreck that strands its
+  crew (`strands_crew`: the jelly, heat) keeps them aboard (`Stranded` on the
+  placeholder, the stalker still `Driving` it) and `bodies` then judges them
+  as someone standing where the hull stands: the jelly's 3 s immersion
+  (`Maimed` meanwhile) or the heat's 2.5 s scorch kills them aboard
+  (`Cause::Anomaly`), unless E (`escape_wrecks`, which takes the key) sets
+  them down at a door spot, on foot in whatever the anomaly still does
+  there. The HUD's vehicle prompt warns them meanwhile ("The jelly has the
+  wheels. Get out! (E)"; heat: "The tyres have burst and the floor is
+  scalding. Get out! (E)"). A wreck goes nowhere with its crew aboard
+  (`drive_vehicle` and `steer_carrier` skip `Wrecked`). Each
+  trigger is judged once (`judge_hulls`, `HullStruck`), and discharges the
+  anomaly unless a crewed occupant's own death does; a wreck or flip marks the
+  anomaly found. The UN patrol and Harmont traffic never enter the Zone and
+  are not judged. `Fleet` (resource) keeps whether each hull is wrecked
+  (`Condition`). Neither the judge nor the anomalies read the story: the
+  Garage's jelly (row 9) and the bald barring its way (row 12) take the car
+  at every stage of Chapter 1 (test
+  `the_garage_jelly_and_barring_bald_take_the_car_at_every_stage`).
+  A wreck (`wreck_hulls`) logs a `WreckRecord` (hull, anomaly kind and row,
+  seed, where it lay and faced, the anomaly's center) in `WreckLog` (16 kept,
+  oldest dropped) and, unless it strands them, sets the driver down: at the
+  first door spot clear of other solids and 1 m past the anomaly's radius,
+  else thrown out the far side just past that reach, on the ground. The vehicle becomes a hidden
+  placeholder (`Wrecked`; its `Seat`, `Collider` and `Recoverable` stowed,
+  `sync_fleet`), the one `Vehicle` stays. A separate wreck entity
+  (`sync_wrecks`, under the `ZoneRoot`, one per record, the vehicle's own scene
+  and collider; an overturned car or galosh lies on its top, resting on its
+  middle (the galosh's stern fin sunk in the ground, `middle_top`), on its
+  model's overturned pillars, `HullModel::overturned`; the carrier is never
+  overturned)
+  bends each mesh once to its final shape (`build_wrecks`, 20k vertices a
+  frame, slice by slice), shared through `WreckShapes` by identical bends and never written
+  into the source mesh. A fresh wreck falls from where the vehicle was and
+  crumples by morph targets (`crumple_wrecks`: bald 0.6 s, grinder 1.5 s,
+  jelly 4 s, ghost flip 1 s; a bolt's or heat's wreck and the carrier's
+  ghost wreck keep their shape; the scorch is not painted yet): squash and sag move each vertex along a line,
+  so one target, the final shape, weighted by progress is the whole motion;
+  the twist turns vertices on arcs, so it gets 6 to 8 keyframe targets
+  blended pairwise, as many as Bevy's 2048² morph limit allows; a mesh too big
+  for 6 (the carrier body) lands already wrung. Then the
+  mesh swaps to the shared final shape and drops its targets; a loaded wreck
+  appears in it directly. A hangar respawn after a death re-parks a wrecked
+  car in the yard, whole (`replace_wrecked_car`); a load's respawn does not.
+  The chapter galosh comes back whole wherever the chapter berths it again
+  (a death or a restore mid-chapter); a carrier stays wrecked until a load or
+  a chapter replay. Saves: `wreck` lines (one per record) and `damage` lines
+  (one per wrecked hull), read before the ordered fields like `remains`, a
+  bad line dropped with a warning; a save without them reads and writes back
+  byte for byte. Not yet: glass and shards, wheels torn off, the wreck's
+  tooltip, scorch on a live hull, the patrol's next-day wrecks.
 - **Vehicle wreck deformation** (`src/zone/wreck.rs`; design 4, plan
-  `2026-12-01-zone-vehicle-wrecks`, task 1: pure math, not yet wired to any
-  vehicle): the bends that wreck a hull's own mesh, in the vehicle's local space
+  `2026-12-01-zone-vehicle-wrecks`, task 1, run by `wreckage.rs`): the bends that wreck a hull's own mesh, in the vehicle's local space
   (+Z front, +Y up), with no ECS and no shared asset written. Four per-point
   primitives: `squash` (everything above a descending gravity plane is pressed
   to 12% of its height inside the footprint, easing back to full over 2.5 m
@@ -1779,8 +1949,11 @@ the stalker stands still.
   clear of every static collider pillar in the `--dump-colliders` dump (a
   0.35 m body, 0-1.8 m up). Placement is baked: `cargo test --release
   bake_artifacts -- --ignored --nocapture` (needs `colliders.csv` in the dump
-  folder) appends to `src/zone/artifacts/rows.rs` (a row is the artifact's
-  save ID; a bake may only append, a digest test pins the rows) and writes
+  folder) rebakes `src/zone/artifacts/rows.rs` in place (a row is the
+  artifact's save ID: each keeps its kind and the anomaly that bred it,
+  `each_artifact_id_keeps_its_kind_and_source`; a born one whose anomaly's
+  footprint changed moves to the new edge, `artifact_bake::rebake`; a digest
+  test pins the rows; the per-anomaly footprints moved 45 of 81) and writes
   `artifacts.json`; `python3 tools/plot_scatter_overlay.py --artifacts --scale
   2` draws them (diamonds by tier, a tick to the anomaly) as
   `artifacts_overlay.png`. A slot with no legal spot breeds nothing (the bake
@@ -1825,8 +1998,7 @@ the stalker stands still.
   (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and
   the nut's crunch (heard to 160 m). A bald presses the nut flat as a coin and
   sends a ring of pressed grass out to its 4.5 m edge in 0.7 s
-  (`BaldSlam`, `spread_slams`), showing how far it reaches; the found bald's
-  stakes follow. The ring lies under the `ZoneRoot`, beside the nuts, never as
+  (`BaldSlam`, `spread_slams`), showing how far it reaches. The ring lies under the `ZoneRoot`, beside the nuts, never as
   a root of its own: a second root left every `roots.single()` without one,
   and a nut thrown while a ring spread was lost. Tests
   `a_slam_runs_out_to_the_balds_edge_and_fades`,
@@ -2247,14 +2419,13 @@ the stalker stands still.
     (`segment_offset`); a prone body is still spared. The pair at 2240 m flanks the pass 11
     m apart: the gap between is the trap. **Spanning grinders** (`Anomaly.radius`,
     `RAMP_GRINDER_RADIUS` 4.8 m): an anomaly's reach is its own radius (still its kind's by
-    default) in the kill rule (`effect(kind, radius, ..)`), the nuts, the stakes, the
-    keep-out and the autosave watch, so the ramp grinder spans the crater road's 9 m bed (a
+    default) in the kill rule (`effect(kind, footprint, ..)`), the nuts and
+    the autosave watch, so the ramp grinder spans the crater road's 9 m bed (a
     vehicle it ignores). **Sent shimmers** (`Sends`): the one on the embankment rests still
     (`Drift::resting`) until Red comes within 4 m of its trigger, then drifts once across
     the line he just walked (`Drift::crossing`) and takes what moves there: the answer is Z,
-    a new line. A respawn or a load sets it resting again. Found anomalies steer click
-    orders only for movers they can hurt, on foot and the galosh: the car and the carrier,
-    whose crews anomalies spare, keep their orders through a known grinder.
+    a new line. A respawn or a load sets it resting again. Found anomalies steer no
+    click order: the player walks the line themself.
   - *Cut scenes* (`shots.rs`; the cut-scene player is Chapter 1's, see above): the
     **briefing** opens Staging: Red's line over the two of them from the side (6 s), then
     over Red toward the Zone to the west (4 s). The **dawn card** opens the Marsh (3.5 s,
@@ -2358,9 +2529,9 @@ the stalker stands still.
   within 90 m and fading out by 650 m. Helicopter rotors and machine blasts
   have their own voices (see Rescue helicopter and Machines); a landing nut
   clinks, plops or, in a bald, slams (see Nuts). N mutes both positional and non-positional audio.
-  *Ambience stems* (`audio/{ambience,stems}.rs`): the base (wind, drone, the
-  far moans and pings; 150 s), the birds (the old loop's chirps alone, 150 s,
-  normalized with the base so the two sum to the old loop) and the insects
+  *Ambience stems* (`audio/{ambience,stems}.rs`): the base (drone, the far
+  moans and pings; 150 s), the birds (the old loop's chirps alone, 150 s)
+  and the insects
   (a soft rasping buzz of four voices, a 12 s seamless loop, RMS 0.045).
   `sync_ambience_stems` sets each from the listener's ear: the base stays at
   1; the birds and the insects take the quietest any anomaly makes them
@@ -2370,7 +2541,52 @@ the stalker stands still.
   warning and for `STRUCK_HUSH` 5 s after a strike, jelly 8 m and heat 12 m
   (insects only); a sleeper not yet woken hushes nothing. The insects play
   by day only (times `WorldClock::daylight`). The stems keep playing while
-  paused, as the single loop did.
+  paused, as the single loop did. The base and the birds play at the fixed
+  `MIX_GAIN` 7.4689, the gain that once brought their mix (with the wind in
+  it) to RMS 0.19, so each layer is as loud as it was: their mix is now RMS
+  0.13, peak 0.68 (was 0.80), and the base has no noise bed (sample
+  roughness RMS(diff)/RMS 0.054, was 0.49). The old base wind, one-pole
+  low-passed noise at ~350 Hz with a brown rumble, sounded like falling
+  water and masked the Zone; it is kept, unplayed, as `add_rushing_water`
+  for a future waterfall or fast river (the map has none).
+  *Wind* (`audio/wind.rs`, all clips made once at startup in `WindSounds`):
+  rare, and never a steady bed (a continuous band of noise sounded like
+  water, so there is none). The wind is heard in spells (`spell(Wind::
+  seconds)`): in each 90 s slot, 60% hold one of 30-60 s at a place the slot's
+  hash picks, easing in and out over 4 s, so the windy stretches take about a
+  third of the time with calms of minutes between and a heard gust comes about
+  every two minutes; the plants and the coat still move in every gust. A heard
+  gust (`heard` = `gust x spell`) brings one-shots (`WindCue`), picked by
+  `GustScheduler` from a generator seeded per gust, never one variant twice in
+  a row, each family's events coming at a rate that rises from its onset to a
+  full gust: puffs and rustles from gust 0.1-0.15 (2.2/s and 2.4/s at full),
+  the coat's slaps on foot only from 0.5 (1.3 clusters/s), whistles from 0.4
+  (1/s), creaks from 0.45 (0.35/s). Puffs: 8 variants, 0.25-0.7 s, bands from
+  400-1400 Hz up 2.5-4.5x, quick rise; the two biggest only from gust 0.55 and
+  0.7; peak 0.11-0.22 times the gust. Slaps: 8 weights, 3-8 cracks of 10-25 ms
+  fluttering at 7-12 Hz, from a heavy hem (150-1200 Hz) to a light collar
+  (450-3200 Hz, only from gust 0.75); peak 0.11-0.2 times the gust squared.
+  Whistles (wind through gaps and holes): 21 holes, a noise-excited resonance
+  (Q 60, a beating pair 160) wavering 2%: 700 Hz-5 kHz, 0.3-2.8 s, steady,
+  rising or falling by a third, warbling (6.5 Hz), pulsing (5 Hz), overblown
+  (leaping to the octave at its peak) or a beating pair 6 Hz apart; peak 0.04
+  (faint) to 0.18 (clear) times the gust; common chirps (weight 2-3, from gust
+  0.4, 0.3-0.6 s), longer calls (1.2, from 0.5, 0.8-1.4 s), strong calls (0.8,
+  from 0.75, 1.5-2 s) and rare long moans (0.3, from 0.85, 2.5-2.8 s).
+  Rustles (weeds, grass, leaves, bushes): 8 variants of 0.5-2.6 s, random
+  grains (120-1500 a second at the thickest) each a click through a band
+  (600-3500 Hz up to 8 kHz) and bunched in bursts at 2-12 Hz, so they crackle
+  (peak over RMS above 6, where a hiss has about 4); peak 0.06-0.12 times the
+  gust, the long sweep only from gust 0.5. Creaks (trees and branches moving):
+  5 variants of 0.7-2.2 s, a wooden resonance (Q 14, 120-520 Hz) gliding up
+  or down and plucked by 9-55 stick-slip pulses a second; peak 0.09-0.16
+  times the gust, the long dark sway only from gust 0.7. Levels sit below the
+  approved prototype's (puffs and slaps 0.6, whistles 0.75), so the ambience
+  plus a full gust peaks at most 0.80, the old ambience's own peak, wherever
+  the gust falls (a gust's wind alone peaks under 0.35). Paused (or dead)
+  every wind one-shot is dropped, as `Wind` waits with the game; N mutes
+  them; all leave with the Zone. It does not follow `Indoors` (nor does the
+  ambience).
   *Anomaly voices* (`audio/anomalies.rs`, all clips made once at startup in
   `AnomalySounds`): one looping spatial voice per (anomaly, `Hum`) heard at
   the listener's ear, culled past `CULL` 60 m from the edge; its gain is
@@ -2793,7 +3009,15 @@ the stalker stands still.
   claims nothing. Loading sets `Claimed` from the save (`hide_claimed` puts
   back what was taken after it), a chapter replay keeps the newest save's set
   and a Chapter 4 retry loads the newest save's (what the fatal walk took lies
-  there again). A file the
+  there again). After them come the vehicle wrecks, `wreck <id> <hull> <kind> <anomaly> <seed>
+  <x> <z> <yaw> <cx> <cz>` (hull `car`, `carrier` or `galosh`; kind the
+  anomaly's word, `bald` ... `shimmer`; yaw to 0.1 mrad, so a hull facing
+  down an axis saves `0`; cx, cz the anomaly's center; at most
+  16, `zone/wreckage.rs`: `WreckLog`, `WreckRecord`), and then one line per
+  wrecked hull, `damage <hull> wrecked` (`Fleet`, `Condition`). They are read the same way
+  (anywhere, a bad one dropped alone with a warning); none are written for no
+  wrecks and an intact fleet, so older saves write back byte for byte. A
+  replay keeps the wrecks but not the damage. A file the
   game can't read (damaged, not UTF-8, no
   permission) is listed as "Unreadable save" and can't be loaded; saving
   over it still asks first.
@@ -2824,8 +3048,8 @@ the stalker stands still.
     clock, survey, found anomalies and chapters back (a save made before the
     carrier was taken parks it in its bay) and writes `SaveRestored`: the
     rescue helicopter lets go of what it holds and flies home, and a chapter
-    not done berths its galosh. Anomalies found since are unfound and their
-    stakes pulled. The walk (`Walk`) is put back too, done or waiting at the door,
+    not done berths its galosh. Anomalies found since are unfound (and rubbed
+    off the map). The walk (`Walk`) is put back too, done or waiting at the door,
     `Expedition` goes `Off` and Arthur is respawned at the door
     (`end_on_restore`, `keep_arthur`). A save made while Chapter 4's walk is under
     way is taken from its start: Red at the Borscht's door, the walk not done, the

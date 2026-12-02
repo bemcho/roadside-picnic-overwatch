@@ -122,6 +122,8 @@ pub(crate) struct Encounter {
     pub hull: Hull,
     /// The anomaly's center on the ground plane (local x, z).
     pub center: Vec2,
+    /// The anomaly's own radius (its baked footprint's; a bald's is round).
+    pub radius: f32,
     /// The wheel that entered it, for the jelly.
     pub wheel: Vec3,
     /// Fixed per wreck, so it bends the same way on every load.
@@ -160,7 +162,7 @@ impl Deformation {
             AnomalyKind::MosquitoBald => Some(Self::Squash {
                 footprint: Footprint {
                     center: at.center,
-                    radius: kind.radius(),
+                    radius: at.radius,
                 },
                 top: at.hull.max.y,
                 ground: at.hull.min.y,
@@ -349,8 +351,10 @@ impl VertexData {
 }
 
 /// A copy of `source` with `deformation` run to `progress`: the source, which
-/// every vehicle of the kind shares, is only read. `None` if its CPU data is
+/// every vehicle of the kind shares, is only read. The game bends a slice
+/// of vertices at a time (`wreckage::MeshBend`); this is the reference. `None` if its CPU data is
 /// missing. The copy's `Aabb` component, if an entity has one, is stale.
+#[cfg(test)]
 pub(crate) fn deformed_mesh(
     source: &Mesh,
     deformation: &Deformation,
@@ -397,7 +401,7 @@ fn lattice_value(seed: u64, cell: IVec3) -> f32 {
 }
 
 /// SplitMix64's finalizer: a stateless, well-spread hash.
-fn mix(x: u64) -> u64 {
+pub(crate) fn mix(x: u64) -> u64 {
     let x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
     let x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     let x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -405,7 +409,7 @@ fn mix(x: u64) -> u64 {
 }
 
 /// The top 24 bits of a hash as a float in `[0, 1)`.
-fn unit(hash: u64) -> f32 {
+pub(crate) fn unit(hash: u64) -> f32 {
     (hash >> 40) as f32 / (1u64 << 24) as f32
 }
 
@@ -463,6 +467,7 @@ mod tests {
         Encounter {
             hull: hull(),
             center: Vec2::new(0.0, 1.0),
+            radius: AnomalyKind::MosquitoBald.radius(),
             wheel: Vec3::new(0.9, 0.35, 1.6),
             seed,
         }

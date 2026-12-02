@@ -7,9 +7,9 @@ use bevy::prelude::*;
 
 #[cfg(test)]
 use crate::world::Explored;
-use crate::zone::RemainsLog;
 use crate::zone::collect::{Claimed, Hoard};
 use crate::zone::remains::{RemainsKind, RemainsRecord, Victim};
+use crate::zone::{Fleet, HullKind, RemainsLog, WreckLog, WreckRecord, kind_from_word, kind_word};
 
 const HEADER: &str = "roadside-picnic progress 2";
 /// Saves before the slots: no time saved, and `chapter1 done` was the only
@@ -20,6 +20,11 @@ const REMAINS: &str = "remains";
 /// The key of a collectibles line, `claimed <hoard> <id>...`, one per hoard,
 /// written after the remains.
 const CLAIMED: &str = "claimed";
+/// The key of a vehicle wreck's line, one per wreck, written after the remains.
+const WRECK: &str = "wreck";
+/// The key of a wrecked vehicle's line, one per hull the anomalies have
+/// wrecked, written after the wrecks.
+const DAMAGE: &str = "damage";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Progress {
@@ -50,6 +55,11 @@ pub(crate) struct Progress {
     /// The collectibles taken (`claimed` lines); none in a save from before
     /// them.
     pub claimed: Claimed,
+    /// The vehicle wrecks the Zone keeps (`wreck` lines).
+    pub wrecks: WreckLog,
+    /// Which of the stalker's vehicles are wrecked (`damage` lines, one per
+    /// wrecked hull): the car's describes `car`, or its wrecked placeholder.
+    pub fleet: Fleet,
 }
 
 impl Progress {
@@ -76,6 +86,8 @@ impl Progress {
             .into_iter()
             .filter_map(|hoard| claimed_line(&self.claimed, hoard))
             .collect();
+        let wrecks: String = self.wrecks.records().iter().map(wreck_line).collect();
+        let damage = damage_lines(&self.fleet);
         let chapter = if self.chapter_one {
             "chapter1 done\n"
         } else {
@@ -93,21 +105,26 @@ impl Progress {
             format!("finished {}\n", chapters.join(" "))
         };
         format!(
-            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{claimed}{chapter}{chapter_four}{finished}surveyed {surveyed}\n",
+            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{claimed}{wrecks}{damage}{chapter}{chapter_four}{finished}surveyed {surveyed}\n",
             self.saved_at, self.hours, self.car_yaw
         )
     }
 
     pub fn from_text(text: &str) -> Option<Self> {
-        // Remains and claimed lines are read wherever they stand, and a
-        // damaged one is dropped alone: losing a group of remains or of
-        // claims must not lose the save.
-        let (remains, lines): (Vec<&str>, Vec<&str>) = text
-            .lines()
-            .partition(|line| line.split(' ').next() == Some(REMAINS));
-        let (claimed, lines): (Vec<&str>, Vec<&str>) = lines
-            .into_iter()
-            .partition(|line| line.split(' ').next() == Some(CLAIMED));
+        // Remains, claimed, wreck and damage lines are read wherever they
+        // stand, and a damaged one is dropped alone: losing a group of
+        // remains, a claim, a wreck or the damage must not lose the save.
+        fn key<'a>(line: &&'a str) -> &'a str {
+            line.split(' ').next().unwrap_or_default()
+        }
+        let (remains, lines): (Vec<&str>, Vec<&str>) =
+            text.lines().partition(|line| key(line) == REMAINS);
+        let (claimed, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == CLAIMED);
+        let (wrecks, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == WRECK);
+        let (damage, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == DAMAGE);
         let mut lines = lines.into_iter().peekable();
         let v1 = match lines.next()? {
             HEADER => false,
@@ -192,6 +209,8 @@ impl Progress {
                 .filter_map(|line| claims(line))
                 .flatten()
                 .collect(),
+            wrecks: read_wrecks(&wrecks),
+            fleet: read_damage(&damage),
         })
     }
 }
@@ -273,6 +292,102 @@ fn remains_record(line: &str) -> Option<RemainsRecord> {
     })
 }
 
+/// `wreck <id> <hull> <kind> <anomaly> <seed> <x> <z> <yaw> <cx> <cz>`.
+fn wreck_line(record: &WreckRecord) -> String {
+    let WreckRecord {
+        id,
+        hull,
+        kind,
+        anomaly,
+        seed,
+        at,
+        yaw,
+        center,
+    } = record;
+    format!(
+        "{WRECK} {id} {} {} {anomaly} {seed} {} {} {} {} {}\n",
+        hull.word(),
+        kind_word(*kind),
+        at.x,
+        at.y,
+        heading(*yaw),
+        center.x,
+        center.y
+    )
+}
+
+/// A wreck's heading to a tenth of a milliradian, so a hull that faced
+/// straight down an axis saves as `0` rather than a float's leftover.
+fn heading(yaw: f32) -> f32 {
+    // Adding 0.0 turns a rounded -0.0 into 0.0.
+    (yaw * 1e4).round() / 1e4 + 0.0
+}
+
+/// The wrecks the lines hold; a line that doesn't read is dropped, as is a
+/// second wreck under an id already read.
+fn read_wrecks(lines: &[&str]) -> WreckLog {
+    let mut log = WreckLog::default();
+    for line in lines {
+        match wreck_record(line) {
+            Some(record) => {
+                log.insert(record);
+            }
+            None => warn!("Dropped a damaged line from a save: {line}"),
+        }
+    }
+    log
+}
+
+fn wreck_record(line: &str) -> Option<WreckRecord> {
+    let mut words = line.split_whitespace().skip(1);
+    let id = words.next()?.parse().ok()?;
+    let hull = HullKind::from_word(words.next()?)?;
+    let kind = kind_from_word(words.next()?)?;
+    let anomaly = words.next()?.parse().ok()?;
+    let seed = words.next()?.parse().ok()?;
+    let rest: Vec<&str> = words.collect();
+    let [x, z, yaw, cx, cz] = numbers(&rest.join(" "))?;
+    Some(WreckRecord {
+        id,
+        hull,
+        kind,
+        anomaly,
+        seed,
+        at: Vec2::new(x, z),
+        yaw,
+        center: Vec2::new(cx, cz),
+    })
+}
+
+/// `damage <hull> wrecked`, one per wrecked hull.
+fn damage_lines(fleet: &Fleet) -> String {
+    [HullKind::Car, HullKind::Carrier, HullKind::Galosh]
+        .into_iter()
+        .filter(|&hull| fleet.of(hull).wrecked)
+        .map(|hull| format!("{DAMAGE} {} wrecked\n", hull.word()))
+        .collect()
+}
+
+/// The wrecked hulls the lines hold; a line that doesn't read is dropped.
+fn read_damage(lines: &[&str]) -> Fleet {
+    let mut fleet = Fleet::default();
+    for line in lines {
+        match damage(line) {
+            Some(hull) => fleet.of_mut(hull).wrecked = true,
+            None => warn!("Dropped a damaged line from a save: {line}"),
+        }
+    }
+    fleet
+}
+
+fn damage(line: &str) -> Option<HullKind> {
+    let words: Vec<&str> = line.split_whitespace().skip(1).collect();
+    let [hull, "wrecked"] = words.as_slice() else {
+        return None;
+    };
+    HullKind::from_word(hull)
+}
+
 /// `N` finite numbers separated by spaces.
 fn numbers<const N: usize>(text: &str) -> Option<[f32; N]> {
     let values: Vec<f32> = text.split_whitespace().map(finite).collect::<Option<_>>()?;
@@ -303,6 +418,37 @@ pub(crate) fn sample() -> Progress {
         claimed: [(Hoard::Artifact, 2), (Hoard::Artifact, 17)]
             .into_iter()
             .collect(),
+        wrecks: sample_wrecks(),
+        fleet: sample_fleet(),
+    }
+}
+
+#[cfg(test)]
+/// The car pressed by a bald and the galosh flipped by a whirl.
+fn sample_wrecks() -> WreckLog {
+    use crate::zone::{AnomalyKind, sample_wreck};
+
+    let mut log = WreckLog::default();
+    log.insert(sample_wreck(2));
+    log.insert(WreckRecord {
+        hull: HullKind::Galosh,
+        kind: AnomalyKind::MerryGhost,
+        anomaly: 30,
+        seed: 9,
+        ..sample_wreck(5)
+    });
+    log
+}
+
+#[cfg(test)]
+/// The car and the galosh wrecked, the carrier whole.
+fn sample_fleet() -> Fleet {
+    use crate::zone::Condition;
+    let wrecked = Condition { wrecked: true };
+    Fleet {
+        car: wrecked,
+        carrier: Condition::default(),
+        galosh: wrecked,
     }
 }
 
@@ -391,6 +537,8 @@ mod tests {
     fn remains_are_written_after_the_found_anomalies_oldest_first() {
         let saved = Progress {
             claimed: Claimed::default(),
+            wrecks: WreckLog::default(),
+            fleet: Fleet::default(),
             ..progress()
         };
         let text = saved.to_text();
@@ -461,7 +609,7 @@ mod tests {
         let saved = progress();
         let text = saved.to_text();
         assert!(
-            text.contains("0.5 2 1\nclaimed artifact 2 17\nchapter1 done\n"),
+            text.contains("0.5 2 1\nclaimed artifact 2 17\nwreck 2 car bald "),
             "{text}"
         );
         assert_eq!(Progress::from_text(&text), Some(saved.clone()));
@@ -504,6 +652,83 @@ mod tests {
         text = text.replace("chapter1", &format!("{lines}chapter1"));
         let read = Progress::from_text(&text).expect("the save reads");
         assert_eq!(remains_ids(&read), (106..130).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_wreck_keeps_its_heading_to_a_tenth_of_a_milliradian() {
+        use crate::zone::sample_wreck;
+
+        let yaw_word = |yaw: f32| {
+            let line = wreck_line(&WreckRecord {
+                yaw,
+                ..sample_wreck(1)
+            });
+            line.split(' ').nth(8).unwrap_or_default().to_owned()
+        };
+        assert_eq!(yaw_word(0.000_000_000_001_818_997_4), "0");
+        assert_eq!(yaw_word(-0.000_000_01), "0", "no negative zero");
+        assert_eq!(yaw_word(0.612_345_7), "0.6123");
+        assert_eq!(yaw_word(-1.5), "-1.5");
+    }
+
+    #[test]
+    fn wrecks_and_damage_are_written_after_the_remains_and_claims() {
+        let saved = progress();
+        let text = saved.to_text();
+        assert!(
+            text.contains(
+                "-0.25 0.5 2 1\nclaimed artifact 2 17\nwreck 2 car bald 7 12345 -80.5 40.25 0.75 -81 42\nwreck 5 galosh ghost 30 9 -80.5 40.25 0.75 -81 42\ndamage car wrecked\ndamage galosh wrecked\nchapter1 done\n"
+            ),
+            "{text}"
+        );
+        assert_eq!(Progress::from_text(&text), Some(saved));
+    }
+
+    #[test]
+    fn a_bad_wreck_or_damage_line_is_dropped_and_the_save_still_reads() {
+        let good = progress().to_text();
+        let read = |text: &str| Progress::from_text(text).expect("the save still reads");
+        for bad in [
+            "wreck",
+            "wreck 3 car bald 7 1 2 3 4 5",
+            "wreck 3 patrol bald 7 1 2 3 4 5 6",
+            "wreck 3 car puddle 7 1 2 3 4 5 6",
+            "wreck three car bald 7 1 2 3 4 5 6",
+            "wreck 3 car bald -7 1 2 3 4 5 6",
+            "wreck 3 car bald 7 -1 2 3 4 5 6",
+            "wreck 3 car bald 7 1 2 NaN 4 5 6",
+            "wreck 3 car bald 7 1 2 3 4 5 6 7",
+        ] {
+            let text = good.replace("wreck 5 ", &format!("{bad}\nwreck 5 "));
+            assert_eq!(read(&text).wrecks, progress().wrecks, "{bad}");
+        }
+        for bad in [
+            "damage",
+            "damage carrier",
+            "damage patrol wrecked",
+            "damage carrier sunk",
+            "damage carrier wrecked 0",
+        ] {
+            let text = good.replace("damage galosh ", &format!("{bad}\ndamage galosh "));
+            assert_eq!(read(&text).fleet, progress().fleet, "{bad}");
+        }
+        // Out of place, good lines still count.
+        let moved = good.replace("damage galosh wrecked\n", "");
+        let moved = moved.replace("surveyed", "damage galosh wrecked\nsurveyed");
+        assert_eq!(Progress::from_text(&moved), Some(progress()));
+    }
+
+    #[test]
+    fn an_intact_fleet_and_no_wrecks_write_no_lines() {
+        let mut saved = progress();
+        saved.wrecks = WreckLog::default();
+        saved.fleet = Fleet::default();
+        let text = saved.to_text();
+        assert!(
+            !text.contains("wreck") && !text.contains("damage"),
+            "{text}"
+        );
+        assert_eq!(Progress::from_text(&text), Some(saved));
     }
 
     #[test]

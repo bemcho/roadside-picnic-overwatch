@@ -322,7 +322,7 @@ impl Terrain {
     }
 
     /// 1.0 in the level staging yard, fading into the surrounding terrain.
-    pub(super) fn base_mask(&self, x: f32, z: f32) -> f32 {
+    pub(crate) fn base_mask(&self, x: f32, z: f32) -> f32 {
         super::cordon::yard_grade(Vec2::new(x, z))
     }
 

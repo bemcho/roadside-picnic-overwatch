@@ -20,7 +20,7 @@ use crate::story::expedition::{Leg, MORNING, Walk, WalkScene, borscht_door};
 use crate::story::{Chapter, Finished};
 use crate::world::{Explored, Slung, Terrain, WorldClock, drop_spot, landing_spot, parked_car};
 use crate::zone::collect::Claimed;
-use crate::zone::{Discoveries, RemainsLog};
+use crate::zone::{Discoveries, Fleet, RemainsLog, WreckLog};
 
 mod autosave;
 mod progress;
@@ -203,6 +203,7 @@ type RestoredResources<'w> = (
     Option<ResMut<'w, Walk>>,
     Option<ResMut<'w, RemainsLog>>,
     Option<ResMut<'w, Claimed>>,
+    (Option<ResMut<'w, WreckLog>>, Option<ResMut<'w, Fleet>>),
 );
 
 /// Puts the saved progress into the Zone: everything the save holds is set,
@@ -211,7 +212,7 @@ type RestoredResources<'w> = (
 fn restore_progress(
     mut commands: Commands,
     (saved, terrain, time): (Res<SavedProgress>, Res<Terrain>, Res<Time>),
-    (explored, clock, discoveries, chapter, finished, walk, remains, claimed): RestoredResources,
+    (explored, clock, discoveries, chapter, finished, walk, remains, claimed, (wrecks, fleet)): RestoredResources,
     mut stalkers: Stalker,
     mut cars: Car,
     mut carriers: Carriers,
@@ -263,6 +264,14 @@ fn restore_progress(
     // `hide_claimed` shows again what was taken after this save.
     if let Some(mut claimed) = claimed {
         *claimed = progress.claimed.clone();
+    }
+    // The wrecks and the vehicles' damage come back together: the car the
+    // save describes is the one `Vehicle`, a placeholder if it was wrecked.
+    if let Some(mut wrecks) = wrecks {
+        *wrecks = progress.wrecks.clone();
+    }
+    if let Some(mut fleet) = fleet {
+        *fleet = progress.fleet;
     }
     restored.write(SaveRestored);
     commands.remove_resource::<SavedProgress>();
@@ -375,6 +384,8 @@ pub(crate) fn new_game(terrain: &Terrain) -> Progress {
         surveyed: Explored::default().cells().collect(),
         remains: RemainsLog::default(),
         claimed: Claimed::default(),
+        wrecks: Default::default(),
+        fleet: Default::default(),
     }
 }
 
@@ -387,6 +398,7 @@ impl Progress {
             surveyed: newest.surveyed.clone(),
             remains: newest.remains.clone(),
             claimed: newest.claimed.clone(),
+            wrecks: newest.wrecks.clone(),
             ..self
         }
     }
@@ -420,6 +432,7 @@ type SavedResources<'w> = (
     Option<Res<'w, Walk>>,
     Option<Res<'w, RemainsLog>>,
     Option<Res<'w, Claimed>>,
+    (Option<Res<'w, WreckLog>>, Option<Res<'w, Fleet>>),
 );
 
 /// The states the save reads: whether the stalker is dead, whether the walk
@@ -432,7 +445,7 @@ type SavedStates<'w> = (
 
 fn save_progress(
     (terrain, (phase, expedition, walk_scene)): (Res<Terrain>, SavedStates),
-    (explored, clock, discoveries, chapter, finished, walk, remains, claimed): SavedResources,
+    (explored, clock, discoveries, chapter, finished, walk, remains, claimed, (wrecks, fleet)): SavedResources,
     stalkers: SavedStalker,
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
     seats: Query<(&Transform, &Seat, Has<Slung>), Without<Player>>,
@@ -498,6 +511,8 @@ fn save_progress(
         surveyed: explored.cells().collect(),
         remains: remains.map(|log| log.clone()).unwrap_or_default(),
         claimed: claimed.map(|claimed| claimed.clone()).unwrap_or_default(),
+        wrecks: wrecks.map(|log| log.clone()).unwrap_or_default(),
+        fleet: fleet.map(|fleet| *fleet).unwrap_or_default(),
     };
     let walking = expedition.is_some_and(|walk| *walk.get() == Expedition::UnderWay);
     let last_words = walk_scene.is_some_and(|scene| scene.0 == Leg::Done);

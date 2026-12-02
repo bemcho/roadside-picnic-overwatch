@@ -1,10 +1,15 @@
 //! The Harmont map on M: the reference map (`assets::UI_MAP`) with a marker at
 //! the stalker (or the car they drive), fog over every place they have not
-//! surveyed yet, and a few birds wheeling over it.
+//! surveyed yet, and a few birds wheeling over it. Every anomaly found is
+//! pencilled on it by hand: a rough loop a few metres off and only roughly
+//! its size, with its name, so the map is a guide, not a guarantee. The fog
+//! covers the pencil too, over ground not surveyed.
 //!
 //! The fog is a small texture, one texel per survey cell, stretched over the
 //! map; linear filtering softens its edges. It is redrawn only when the map
 //! opens or the survey grows.
+
+use std::f32::consts::TAU;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageSampler;
@@ -17,6 +22,7 @@ use crate::player::Player;
 use crate::world::{
     Explored, MAP_SIZE, METERS_PER_PIXEL, SURVEY_CELL, lattice_hash, map, map_pixel,
 };
+use crate::zone::{Anomaly, Found, Link, footprint_outline};
 
 /// The map's height on screen, as a share of the window's.
 const HEIGHT: f32 = 78.0;
@@ -39,6 +45,37 @@ pub(super) struct MapStalker;
 
 #[derive(Component)]
 pub(super) struct MapBird(usize);
+
+/// The layer between the map and its fog that the stalker pencils on, and
+/// his pencil loop.
+#[derive(Component)]
+pub(super) struct MapPencils(Handle<Image>);
+
+/// A found anomaly pencilled on the map: which, and where and how large the
+/// stalker drew it, in the world's metres.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub(super) struct MapPencil {
+    index: u16,
+    at: Vec2,
+    radius: f32,
+}
+
+/// The name pencilled beside a mark.
+#[derive(Component)]
+pub(super) struct MapPencilNote;
+
+/// Anything the pencil drew: a mark or its note, rubbed out together.
+#[derive(Component)]
+pub(super) struct PencilStroke;
+
+/// How far off a stalker pencils an anomaly, in metres, and the round
+/// figure he puts its size at.
+const PENCIL_MISS: (f32, f32) = (3.0, 8.0);
+const PENCIL_ROUNDING: f32 = 5.0;
+/// A mark is never drawn smaller than this, in pixels: most footprints are
+/// a few pixels across on the map.
+const PENCIL_MIN: f32 = 16.0;
+const GRAPHITE: Color = Color::srgba(0.16, 0.15, 0.14, 0.9);
 
 /// The fog texture's size: one texel per survey cell across the map.
 fn fog_size() -> UVec2 {
@@ -71,6 +108,7 @@ pub(super) fn spawn_map(
     );
     fog.sampler = ImageSampler::linear();
     let fog = images.add(fog);
+    let pencil = images.add(pencil_loop());
     let fill = Node {
         position_type: PositionType::Absolute,
         width: Val::Percent(100.0),
@@ -122,6 +160,7 @@ pub(super) fn spawn_map(
                 ))
                 .with_children(|frame| {
                     frame.spawn((fill.clone(), stretched(server.load(assets::UI_MAP))));
+                    frame.spawn((MapPencils(pencil), fill.clone()));
                     frame.spawn((MapFog, fill.clone(), stretched(fog)));
                     for index in 0..BIRDS {
                         frame.spawn((
@@ -226,6 +265,146 @@ pub(super) fn update_map(
     }
 }
 
+/// Where a stalker pencils anomaly `index` lying at `at`, `radius` across:
+/// a few metres off, and its size rounded loosely, never the exact
+/// footprint. The same every time for the same anomaly.
+fn pencil_mark(index: u16, at: Vec2, radius: f32) -> (Vec2, f32) {
+    let seed = i32::from(index);
+    let angle = lattice_hash(seed, 0, 91) * TAU;
+    let (near, far) = PENCIL_MISS;
+    let miss = near + (far - near) * lattice_hash(seed, 0, 92);
+    let guess = radius * (0.8 + 0.5 * lattice_hash(seed, 0, 93));
+    let mut loose = ((guess / PENCIL_ROUNDING).round() * PENCIL_ROUNDING).max(PENCIL_ROUNDING);
+    if (loose - radius).abs() < 0.5 {
+        loose += PENCIL_ROUNDING;
+    }
+    (at + Vec2::from_angle(angle) * miss, loose)
+}
+
+/// A pencil loop drawn by hand, made once: a wobbly ring, a little squashed,
+/// that overshoots where it began and is darker where the pencil pressed.
+fn pencil_loop() -> Image {
+    const SIZE: usize = 64;
+    let mut data = vec![0u8; SIZE * SIZE * 4];
+    let middle = SIZE as f32 / 2.0;
+    for step in 0..480 {
+        let t = step as f32 / 480.0 * 1.15;
+        let angle = t * TAU + 0.6;
+        let reach = middle
+            * (0.78 + 0.07 * (3.0 * angle).sin() + 0.04 * (7.0 * angle + 1.0).sin() + 0.05 * t);
+        let (x, y) = (
+            middle + angle.cos() * reach,
+            middle + angle.sin() * reach * 0.9,
+        );
+        let press = 0.55 + 0.45 * (t * 9.0).sin().abs();
+        for py in (y as usize).saturating_sub(2)..(y as usize + 3).min(SIZE) {
+            for px in (x as usize).saturating_sub(2)..(x as usize + 3).min(SIZE) {
+                let near = Vec2::new(px as f32 + 0.5 - x, py as f32 + 0.5 - y).length();
+                let alpha = (press * (1.0 - near / 1.6)).clamp(0.0, 1.0);
+                let texel = &mut data[(py * SIZE + px) * 4..][..4];
+                texel[..3].copy_from_slice(&[40, 38, 35]);
+                texel[3] = texel[3].max((alpha * 255.0) as u8);
+            }
+        }
+    }
+    Image::new(
+        Extent3d {
+            width: SIZE as u32,
+            height: SIZE as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    )
+}
+
+/// A found anomaly as the pencil needs it: what, where, and a bolt's partner.
+type Pencilled = (&'static Anomaly, &'static Transform, Option<&'static Link>);
+
+/// Pencils every found anomaly on the map as it opens or the finds change,
+/// and rubs out those a load has unfound.
+pub(super) fn pencil_found(
+    mut commands: Commands,
+    maps: Query<Ref<Visibility>, With<MapOverlay>>,
+    layers: Query<(Entity, &MapPencils)>,
+    drawn: Query<Entity, With<PencilStroke>>,
+    found: Query<Pencilled, With<Found>>,
+    newly: Query<(), Added<Found>>,
+    mut unfound: RemovedComponents<Found>,
+) {
+    let lost = unfound.read().count() > 0;
+    let (Ok(shown), Ok((layer, pencil))) = (maps.single(), layers.single()) else {
+        return;
+    };
+    if *shown == Visibility::Hidden || !(shown.is_changed() || lost || !newly.is_empty()) {
+        return;
+    }
+    for mark in &drawn {
+        commands.entity(mark).despawn();
+    }
+    for (anomaly, pose, link) in &found {
+        let at = pose.translation.xz();
+        let outline = footprint_outline(anomaly, link.map(|link| link.0 - at), 16);
+        let middle = outline.iter().sum::<Vec2>() / outline.len().max(1) as f32;
+        let reach = outline
+            .iter()
+            .map(|p| p.distance(middle))
+            .fold(0.0, f32::max);
+        let (mark, radius) = pencil_mark(anomaly.index, at + middle, reach);
+        let spot = on_map(mark) * 100.0;
+        let across = 2.0 * radius / (MAP_SIZE.x * METERS_PER_PIXEL) * 100.0;
+        commands.spawn((
+            PencilStroke,
+            MapPencil {
+                index: anomaly.index,
+                at: mark,
+                radius,
+            },
+            ImageNode::new(pencil.0.clone()),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Percent(spot.x),
+                top: Val::Percent(spot.y),
+                width: Val::Percent(across),
+                min_width: Val::Px(PENCIL_MIN),
+                aspect_ratio: Some(1.0),
+                ..default()
+            },
+            UiTransform {
+                translation: Val2::percent(-50.0, -50.0),
+                rotation: Rot2::radians(lattice_hash(i32::from(anomaly.index), 0, 94) * TAU),
+                ..UiTransform::IDENTITY
+            },
+            ChildOf(layer),
+        ));
+        commands.spawn((
+            PencilStroke,
+            MapPencilNote,
+            Text::new(text::ANOMALY_NAMES[anomaly.kind as usize]),
+            TextFont {
+                font_size: FontSize::Px(11.0),
+                ..default()
+            },
+            TextColor(GRAPHITE),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Percent(spot.x),
+                top: Val::Percent(spot.y),
+                margin: UiRect::new(
+                    Val::Px(PENCIL_MIN * 0.6),
+                    Val::ZERO,
+                    Val::Px(-6.0),
+                    Val::ZERO,
+                ),
+                ..default()
+            },
+            ChildOf(layer),
+        ));
+    }
+}
+
 /// Paints smoke over every texel whose middle lies on unsurveyed ground.
 fn draw_fog(data: &mut [u8], explored: &Explored) {
     let size = fog_size();
@@ -304,6 +483,71 @@ mod tests {
             255,
             "the smoke hides the map"
         );
+    }
+
+    #[test]
+    // A stalker pencils an anomaly a few metres off and only roughly its size.
+    fn a_pencil_mark_is_a_guide_not_a_guarantee() {
+        for index in 0..300u16 {
+            let at = Vec2::new(index as f32 * 7.3 - 900.0, 40.0);
+            for radius in [1.0, 3.0, 4.5, 10.0, 12.0, 25.0] {
+                let (mark, loose) = pencil_mark(index, at, radius);
+                let off = mark.distance(at);
+                assert!((2.999..=8.001).contains(&off), "{off} m off");
+                assert!((loose - radius).abs() >= 0.5, "never the exact footprint");
+                assert_eq!(loose % PENCIL_ROUNDING, 0.0, "a round figure: {loose}");
+                assert_eq!(
+                    pencil_mark(index, at, radius),
+                    (mark, loose),
+                    "the same each time"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn found_anomalies_are_pencilled_and_rubbed_out_when_unfound() {
+        use crate::zone::AnomalyKind;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Update, pencil_found);
+        let world = app.world_mut();
+        let overlay = world.spawn((MapOverlay, Visibility::Inherited)).id();
+        world.spawn((MapPencils(Handle::default()), ChildOf(overlay)));
+        let at = Vec2::new(-500.0, 40.0);
+        let found = world
+            .spawn((
+                Anomaly::new(AnomalyKind::MosquitoBald, 5),
+                Transform::from_translation(at.extend(3.0).xzy()),
+                Found,
+            ))
+            .id();
+        world.spawn((
+            Anomaly::new(AnomalyKind::HeatPatch, 6),
+            Transform::default(),
+        ));
+        let marks = |app: &mut App| {
+            let world = app.world_mut();
+            let notes = world.query::<&MapPencilNote>().iter(world).count();
+            let marks: Vec<MapPencil> = world.query::<&MapPencil>().iter(world).copied().collect();
+            assert_eq!(notes, marks.len(), "each mark has its name");
+            marks
+        };
+        app.update();
+        let first = marks(&mut app);
+        assert_eq!(first.len(), 1, "only the found one");
+        assert_eq!(first[0].index, 5);
+        let off = first[0].at.distance(at);
+        assert!((2.999..=8.001).contains(&off), "{off} m off");
+        app.world_mut().entity_mut(found).remove::<Found>();
+        app.update();
+        assert!(
+            marks(&mut app).is_empty(),
+            "a load that unfinds it rubs it out"
+        );
+        app.world_mut().entity_mut(found).insert(Found);
+        app.update();
+        assert_eq!(marks(&mut app), first, "pencilled again just where it was");
     }
 
     #[test]

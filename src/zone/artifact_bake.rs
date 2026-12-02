@@ -26,6 +26,7 @@ use super::anomalies::{AnomalyKind, placements};
 use super::artifacts::{ArtifactKind, ArtifactRow, LOOSE, NEST, brood, pick};
 use super::bake::{Inputs, lattice, playable, zone_window};
 use super::field::{footprint_edge, footprint_offset};
+use super::footprint::Footprint;
 use crate::world::{
     Ground, RAILWAY, STEP_HEIGHT, Terrain, grade, in_yard, lattice_hash, polyline_distance,
 };
@@ -62,37 +63,40 @@ const SEAL: u16 = 40;
 const BEARINGS: usize = 36;
 const DEPTHS: usize = 4;
 
-/// One anomaly's footprint as the bake measures it.
+/// One anomaly as the bake measures it: its own footprint (`footprint.rs`).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Footprint {
+pub(crate) struct Measured {
     pub index: u16,
     pub kind: AnomalyKind,
     pub center: Vec3,
-    pub radius: f32,
+    pub footprint: Footprint,
     /// A bolt's partner pole, world XZ.
     pub link: Option<Vec2>,
 }
 
-impl Footprint {
+impl Measured {
     /// Signed distance from the ground at `at` to its edge (negative inside),
     /// as `effect` judges it.
     pub(crate) fn edge(&self, terrain: &Terrain, at: Vec2) -> f32 {
         let point = at.extend(terrain.mesh_height_at(at)).xzy();
         let (offset, height) = footprint_offset(self.center, self.link, point);
-        footprint_edge(self.radius, self.kind.reach(), offset, height)
+        footprint_edge(self.footprint, self.kind.reach(), offset, height)
     }
 }
 
 /// Every anomaly's footprint, in placement order.
-pub(crate) fn footprints(terrain: &Terrain) -> Vec<Footprint> {
+pub(crate) fn footprints(terrain: &Terrain) -> Vec<Measured> {
     let all = placements(terrain);
     all.iter()
         .enumerate()
-        .map(|(index, placement)| Footprint {
+        .map(|(index, placement)| Measured {
             index: index as u16,
             kind: placement.kind,
             center: placement.at,
-            radius: placement.radius,
+            footprint: Footprint {
+                radius: placement.radius,
+                shape: placement.shape,
+            },
             link: placement
                 .link
                 .and_then(|partner| all.get(usize::from(partner)))
@@ -126,7 +130,7 @@ pub(crate) enum Refusal {
 /// for a loose one), or why not.
 pub(crate) fn artifact_ground(
     inputs: &Inputs,
-    all: &[Footprint],
+    all: &[Measured],
     pillars: &Pillars,
     at: Vec2,
     own: Option<u16>,
@@ -160,7 +164,7 @@ pub(crate) fn artifact_ground(
 
 /// The open ground a loose artifact asks for on top of `artifact_ground`:
 /// out of the sites, well off every anomaly, the routes and the roads.
-pub(crate) fn loose_ground(inputs: &Inputs, all: &[Footprint], at: Vec2) -> Result<(), Refusal> {
+pub(crate) fn loose_ground(inputs: &Inputs, all: &[Measured], at: Vec2) -> Result<(), Refusal> {
     let terrain = &inputs.terrain;
     let ground = Ground::at(terrain, at);
     if ground.in_site {
@@ -179,7 +183,7 @@ pub(crate) fn loose_ground(inputs: &Inputs, all: &[Footprint], at: Vec2) -> Resu
 
 /// Whether `other` is anomaly `own` itself or, for a bolt, its partner pole:
 /// the two share one footprint along the segment between them.
-fn kin(all: &[Footprint], own: Option<u16>, other: &Footprint) -> bool {
+fn kin(all: &[Measured], own: Option<u16>, other: &Measured) -> bool {
     own.and_then(|index| all.get(usize::from(index)))
         .is_some_and(|own| own.index == other.index || own.link == Some(other.center.xz()))
 }
@@ -271,7 +275,7 @@ impl Pillars {
 }
 
 /// Whether an anomaly breeds at all (spec 9, R3).
-pub(crate) fn breeds(footprint: &Footprint) -> bool {
+pub(crate) fn breeds(footprint: &Measured) -> bool {
     !GARAGE.contains(&footprint.index)
         && footprint.index != SEAL
         && !brood(footprint.kind).is_empty()
@@ -302,10 +306,10 @@ fn roll(index: u16, salt: i32) -> f32 {
 /// chooses, apart from every artifact `chosen`.
 pub(crate) fn nest(
     inputs: &Inputs,
-    all: &[Footprint],
+    all: &[Measured],
     pillars: &Pillars,
     chosen: &[ArtifactRow],
-    footprint: &Footprint,
+    footprint: &Measured,
     kind: ArtifactKind,
     slot: i32,
 ) -> Option<ArtifactRow> {
@@ -319,7 +323,9 @@ pub(crate) fn nest(
             let angle = TAU * (turn + bearing as f32 / BEARINGS as f32);
             let depth = (first_depth + depth) % DEPTHS;
             let inside = NEST.1 - band * (depth as f32 + 0.5) / DEPTHS as f32;
-            snap(footprint.center.xz() + Vec2::from_angle(angle) * (footprint.radius + inside))
+            let bearing = Vec2::from_angle(angle);
+            let reach = footprint.footprint.reach_toward(bearing);
+            snap(footprint.center.xz() + bearing * (reach + inside))
         })
         .find(|&at| {
             (NEST.0..=NEST.1).contains(&footprint.edge(terrain, at))
@@ -337,18 +343,30 @@ pub(crate) fn nest(
 /// each taken where the open ground and the spacing allow.
 pub(crate) fn loose(
     inputs: &Inputs,
-    all: &[Footprint],
+    all: &[Measured],
     pillars: &Pillars,
     chosen: &[ArtifactRow],
+) -> Vec<ArtifactRow> {
+    loose_from(inputs, all, pillars, chosen, Vec::new(), LOOSE_COUNT)
+}
+
+/// `found` (loose ones already lying) and more, in the lattice's hashed
+/// order, until `count` lie loose.
+fn loose_from(
+    inputs: &Inputs,
+    all: &[Measured],
+    pillars: &Pillars,
+    chosen: &[ArtifactRow],
+    mut found: Vec<ArtifactRow>,
+    count: usize,
 ) -> Vec<ArtifactRow> {
     let (min, max) = zone_window();
     let mut spots: Vec<_> = lattice(min, max)
         .map(|spot| (lattice_hash(spot.cell.x, spot.cell.y, SEED + 1), spot))
         .collect();
     spots.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut found: Vec<ArtifactRow> = Vec::new();
     for (order, spot) in spots {
-        if found.len() >= LOOSE_COUNT {
+        if found.len() >= count {
             break;
         }
         let at = snap(spot.at);
@@ -377,7 +395,7 @@ pub(crate) struct Barren {
 /// the loose ones; and the anomalies left barren.
 pub(crate) fn select(
     inputs: &Inputs,
-    all: &[Footprint],
+    all: &[Measured],
     pillars: &Pillars,
 ) -> (Vec<ArtifactRow>, Vec<Barren>) {
     let mut chosen: Vec<ArtifactRow> = Vec::new();
@@ -401,6 +419,104 @@ pub(crate) fn select(
     let loose = loose(inputs, all, pillars, &chosen);
     chosen.extend(loose);
     (chosen, barren)
+}
+
+/// The committed table rebaked in place for anomalies whose footprints
+/// changed. The save keys artifacts by row, so every row keeps its id, kind
+/// and source: a born one still just inside its anomaly's edge (and on legal
+/// ground) stays, else it nests again at the new edge in its slot; a loose
+/// one stays where its ground still allows, else takes the next open spot.
+/// A breeding anomaly with a slot no row fills tries again, appended. With
+/// the slots left barren and the ids moved.
+pub(crate) fn rebake(
+    inputs: &Inputs,
+    all: &[Measured],
+    pillars: &Pillars,
+    committed: &[ArtifactRow],
+) -> (Vec<ArtifactRow>, Vec<Barren>, Vec<usize>) {
+    let terrain = &inputs.terrain;
+    let (mut rows, mut barren, mut moved) = (Vec::new(), Vec::new(), Vec::new());
+    for (id, row) in committed.iter().enumerate() {
+        let others: Vec<ArtifactRow> = rows.iter().chain(&committed[id + 1..]).copied().collect();
+        let apart = |least: f32, loose_only: bool| {
+            others
+                .iter()
+                .filter(|other| !loose_only || other.from.is_none())
+                .all(|other| other.at.distance(row.at) >= least)
+        };
+        let stays = apart(APART, false)
+            && artifact_ground(inputs, all, pillars, row.at, row.from).is_ok()
+            && match row.from {
+                Some(index) => {
+                    (NEST.0..=NEST.1).contains(&all[usize::from(index)].edge(terrain, row.at))
+                }
+                None => loose_ground(inputs, all, row.at).is_ok() && apart(LOOSE_APART, true),
+            };
+        if stays {
+            rows.push(*row);
+            continue;
+        }
+        moved.push(id);
+        let again = match row.from {
+            Some(index) => {
+                let slot = committed[..id]
+                    .iter()
+                    .filter(|r| r.from == Some(index))
+                    .count();
+                let own = &all[usize::from(index)];
+                nest(inputs, all, pillars, &others, own, row.kind, slot as i32)
+            }
+            None => {
+                let lying: Vec<_> = others
+                    .iter()
+                    .filter(|o| o.from.is_none())
+                    .copied()
+                    .collect();
+                let count = lying.len() + 1;
+                loose_from(inputs, all, pillars, &others, lying, count)
+                    .pop()
+                    .map(|spot| ArtifactRow {
+                        kind: row.kind,
+                        ..spot
+                    })
+            }
+        };
+        match (again, row.from) {
+            (Some(again), _) => rows.push(again),
+            (None, from) => {
+                // Kept where it lay, and reported: its id must not go.
+                let index = from.unwrap_or(u16::MAX);
+                let kind = from.map_or(AnomalyKind::Shadow, |i| all[usize::from(i)].kind);
+                barren.push(Barren {
+                    index,
+                    kind,
+                    slot: -1,
+                });
+                rows.push(*row);
+            }
+        }
+    }
+    for footprint in all.iter().filter(|footprint| breeds(footprint)) {
+        let twice = broods_twice(footprint.kind) && roll(footprint.index, 0) < SECOND;
+        let have = rows
+            .iter()
+            .filter(|r| r.from == Some(footprint.index))
+            .count();
+        for slot in have as i32..if twice { 2 } else { 1 } {
+            let Some(kind) = pick(brood(footprint.kind), roll(footprint.index, 100 + slot)) else {
+                continue;
+            };
+            match nest(inputs, all, pillars, &rows, footprint, kind, slot) {
+                Some(row) => rows.push(row),
+                None => barren.push(Barren {
+                    index: footprint.index,
+                    kind: footprint.kind,
+                    slot,
+                }),
+            }
+        }
+    }
+    (rows, barren, moved)
 }
 
 #[cfg(test)]
@@ -524,11 +640,20 @@ mod tests {
         let pillars = Pillars::read(&csv);
         println!("{} static pillars from {}", pillars.len(), dump.display());
 
-        let (rows, barren) = select(&inputs, &all, &pillars);
-        // The save keys artifacts by row: a bake may only append.
+        // The save keys artifacts by row: a bake keeps every committed id's
+        // kind and source, moving it only to its anomaly's new edge.
+        let (rows, barren) = if ARTIFACTS.is_empty() {
+            select(&inputs, &all, &pillars)
+        } else {
+            let (rows, barren, moved) = rebake(&inputs, &all, &pillars, ARTIFACTS);
+            println!("moved {} ids: {moved:?}", moved.len());
+            (rows, barren)
+        };
         assert!(
-            rows.starts_with(ARTIFACTS),
-            "this bake would move committed artifacts: append, or migrate the save"
+            rows.iter()
+                .zip(ARTIFACTS)
+                .all(|(row, was)| row.kind == was.kind && row.from == was.from),
+            "this bake would change a committed artifact's kind or source"
         );
         report(&all, &rows, &barren);
         let table = concat!(env!("CARGO_MANIFEST_DIR"), "/src/zone/artifacts/rows.rs");
@@ -538,7 +663,7 @@ mod tests {
         println!("wrote {table} and {}", overlay.display());
     }
 
-    fn report(all: &[Footprint], rows: &[ArtifactRow], barren: &[Barren]) {
+    fn report(all: &[Measured], rows: &[ArtifactRow], barren: &[Barren]) {
         let mut by_kind = BTreeMap::new();
         let mut by_anomaly = BTreeMap::new();
         let mut by_tier = BTreeMap::new();
@@ -557,7 +682,7 @@ mod tests {
         println!("barren: {barren:?}");
     }
 
-    fn rows_source(inputs: &Inputs, all: &[Footprint], rows: &[ArtifactRow]) -> String {
+    fn rows_source(inputs: &Inputs, all: &[Measured], rows: &[ArtifactRow]) -> String {
         let mut text = String::from(
             "// Generated by `bake_artifacts` (src/zone/artifact_bake.rs); do not edit by hand.\n\
              // The save keys artifacts by row: a later bake may only append.\n&[\n",
