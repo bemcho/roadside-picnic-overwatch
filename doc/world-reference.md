@@ -2069,8 +2069,13 @@ the stalker stands still.
   lightning strikes at it, a cobweb thread tears, the jelly swallows it on
   landing, a heat patch makes it glow; a grinder lets it pass. Nuts stay
   where they fall; past 60 the oldest is picked up. To read from the
-  tactical camera a nut (3.5 cm) glints with a display-referred emissive, the
-  same by day and night, and flies nose-first trailing a 1.2 m faint streak.
+  tactical camera a nut (3.5 cm) carries a 30 cm off-white rag. It uses
+  reflected light, not an emissive glint; only a heat patch still makes
+  the probe glow. A single shared mesh holds the metal and bandage, with
+  prebuilt bends that follow the wind without allocating new meshes.
+  Settled probes magnify to aim for an 11-pixel rag at tactical zoom,
+  limited to 6× so they do not intrude into the whole-map view. In flight
+  a 1.8 m streak trails the nut.
   Landing sends `NutLanded` (`Landing::Ground`, `Water` over 5 cm of water or
   the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce
   (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and
