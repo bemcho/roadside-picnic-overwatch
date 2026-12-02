@@ -9,6 +9,7 @@ mod footsteps;
 mod guns;
 mod nuts;
 mod rotors;
+mod splash;
 mod stems;
 mod wind;
 
@@ -66,7 +67,15 @@ impl Plugin for GameAudioPlugin {
                     wind::load_wind_sounds,
                 ),
             )
-            .add_systems(OnEnter(AppState::Loading), start_hangar_audio)
+            .init_resource::<splash::SplashCalls>()
+            .add_systems(
+                OnEnter(AppState::Loading),
+                (start_hangar_audio, splash::start_far_bald),
+            )
+            .add_systems(
+                Update,
+                splash::play_splash_calls.run_if(in_state(AppState::Loading)),
+            )
             .add_systems(OnEnter(SplashPhase::Ready), play_ready_signal)
             .add_systems(OnEnter(AppState::InGame), start_ambience)
             .add_systems(

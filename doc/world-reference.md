@@ -2472,7 +2472,12 @@ the stalker stands still.
   (23,840 wall posts, 9,011 boulders, 1,557 trees, 209 vegetation clusters, the
   site and building solids) and about 39 moving. Anything left without a name
   is written as `unnamed:<n>` and counted on stderr.
-- **Audio** (`src/audio/`) is synthesized at startup: looping Zone ambience
+- **Audio** (`src/audio/`) is synthesized at startup. The hangar splash plays
+  the hangar's low hum (tones only, no noise bed: `effects::hangar`), a far
+  bald's 64 Hz hum (`effects::far_bald`) and, every 6-16 s, a quiet flat call
+  of a bird or a mutant (`audio/splash.rs`, test
+  `the_splash_calls_come_seldom_and_softly`); all stop when the game starts.
+  In the Zone: looping ambience
   in three stems,
   gait-dependent footsteps, jump and landing, vehicle doors, and a speed-driven
   engine. Wildlife calls, footfalls, takeoff/landing, and fight cues originate
