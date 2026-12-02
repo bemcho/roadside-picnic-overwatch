@@ -10,7 +10,10 @@ use crate::world::Explored;
 use crate::zone::collect::{Claimed, Collectible, Hoard};
 use crate::zone::inventory::Inventory;
 use crate::zone::remains::{RemainsKind, RemainsRecord, Victim};
-use crate::zone::{Fleet, HullKind, RemainsLog, WreckLog, WreckRecord, kind_from_word, kind_word};
+use crate::zone::{
+    BaldImpact, BaldImpacts, Fleet, HullKind, RemainsLog, WreckLog, WreckRecord, kind_from_word,
+    kind_word,
+};
 
 const HEADER: &str = "roadside-picnic progress 2";
 /// Saves before the slots: no time saved, and `chapter1 done` was the only
@@ -18,6 +21,7 @@ const HEADER: &str = "roadside-picnic progress 2";
 const HEADER_V1: &str = "roadside-picnic progress 1";
 /// The key of a victim-remains line, one per group, written after `found`.
 const REMAINS: &str = "remains";
+const BALD_IMPACT: &str = "bald_impact";
 /// The key of a collectibles line, `claimed <hoard> <id>...`, one per hoard,
 /// written after the remains.
 const CLAIMED: &str = "claimed";
@@ -57,6 +61,7 @@ pub(crate) struct Progress {
     /// The victim groups the Zone keeps (`remains` lines); none in a save
     /// from before them.
     pub remains: RemainsLog,
+    pub bald_impacts: BaldImpacts,
     /// The collectibles taken (`claimed` lines); none in a save from before
     /// them.
     pub claimed: Claimed,
@@ -90,6 +95,14 @@ impl Progress {
             format!("found {}\n", indices.join(" "))
         };
         let remains: String = self.remains.records().iter().map(remains_line).collect();
+        let mut impacts = String::new();
+        for mark in self.bald_impacts.records() {
+            let _ = writeln!(
+                impacts,
+                "{BALD_IMPACT} {} {} {} {}",
+                mark.id, mark.bald, mark.at.x, mark.at.y
+            );
+        }
         let claimed: String = Hoard::ALL
             .into_iter()
             .filter_map(|hoard| claimed_line(&self.claimed, hoard))
@@ -114,20 +127,21 @@ impl Progress {
             format!("finished {}\n", chapters.join(" "))
         };
         format!(
-            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{claimed}{carried}{wrecks}{damage}{chapter}{chapter_four}{finished}surveyed {surveyed}\n",
+            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{wrecks}{damage}{chapter}{chapter_four}{finished}surveyed {surveyed}\n",
             self.saved_at, self.hours, self.car_yaw
         )
     }
 
     pub fn from_text(text: &str) -> Option<Self> {
-        // Remains, claimed, wreck and damage lines are read wherever they
-        // stand, and a damaged one is dropped alone: losing a group of
-        // remains, a claim, a wreck or the damage must not lose the save.
+        // Optional records may appear anywhere. A damaged record is dropped
+        // without losing the save.
         fn key<'a>(line: &&'a str) -> &'a str {
             line.split(' ').next().unwrap_or_default()
         }
         let (remains, lines): (Vec<&str>, Vec<&str>) =
             text.lines().partition(|line| key(line) == REMAINS);
+        let (impacts, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == BALD_IMPACT);
         let (claimed, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == CLAIMED);
         let (carried, lines): (Vec<&str>, Vec<&str>) =
@@ -215,6 +229,7 @@ impl Progress {
             saved_at,
             surveyed,
             remains: read_remains(&remains),
+            bald_impacts: read_impacts(&impacts),
             claimed: claimed
                 .iter()
                 .filter_map(|line| claims(line))
@@ -228,6 +243,24 @@ impl Progress {
             fleet: read_damage(&damage),
         })
     }
+}
+
+fn read_impacts(lines: &[&str]) -> BaldImpacts {
+    let mut marks = BaldImpacts::default();
+    for line in lines {
+        let words: Vec<_> = line.split_whitespace().collect();
+        if let [_, id, bald, x, z] = words.as_slice()
+            && let (Ok(id), Ok(bald), Some(x), Some(z)) =
+                (id.parse(), bald.parse(), finite(x), finite(z))
+        {
+            marks.insert(BaldImpact {
+                id,
+                bald,
+                at: Vec2::new(x, z),
+            });
+        }
+    }
+    marks
 }
 
 /// `claimed <hoard> <id>...`, or nothing when none of `hoard` is taken.
@@ -447,7 +480,7 @@ fn finite(text: &str) -> Option<f32> {
 }
 
 #[cfg(test)]
-/// A save with every optional line present but Chapter 4's.
+/// A representative save with wrecks, remains, and a finished Chapter 1.
 pub(crate) fn sample() -> Progress {
     Progress {
         hours: 31.25,
@@ -462,6 +495,7 @@ pub(crate) fn sample() -> Progress {
         saved_at: 1_764_500_000,
         surveyed: Explored::default().cells().map(|_| false).collect(),
         remains: sample_remains(),
+        bald_impacts: BaldImpacts::default(),
         claimed: [(Hoard::Artifact, 2), (Hoard::Artifact, 17)]
             .into_iter()
             .collect(),
@@ -469,6 +503,31 @@ pub(crate) fn sample() -> Progress {
         wrecks: sample_wrecks(),
         fleet: sample_fleet(),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn bald_impacts_round_trip_without_breaking_old_or_damaged_records() {
+    let mut progress = sample();
+    assert!(
+        Progress::from_text(&progress.to_text())
+            .unwrap()
+            .bald_impacts
+            .records()
+            .is_empty()
+    );
+    for (id, bald, at) in [
+        (3, 0, Vec2::new(-16.25, 13.5)),
+        (9, 41, Vec2::new(-1425.8, -421.2)),
+    ] {
+        progress.bald_impacts.insert(BaldImpact { id, bald, at });
+    }
+    let text = progress.to_text().replacen(
+        "surveyed ",
+        "bald_impact 11 41 NaN -6\nbald_impact broken\nsurveyed ",
+        1,
+    );
+    assert_eq!(Progress::from_text(&text), Some(progress));
 }
 
 #[cfg(test)]
