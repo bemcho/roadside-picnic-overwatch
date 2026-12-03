@@ -18,10 +18,16 @@ use crate::zone::field::AnomalyField;
 /// How fast a lured Mutt trots to its anomaly, and a lured machine marches.
 const MUTT_SPEED: f32 = 1.4;
 const MACHINE_SPEED: f32 = 1.3;
+/// Frames to wait after the wildlife and anomalies exist before placing.
+const SETTLE_FRAMES: u32 = 30;
 
 /// The centre of the anomaly whose edge is nearest `at`, if the Zone has any.
 fn nearest_anomaly(field: &AnomalyField, at: Vec2, ground: f32) -> Option<Vec2> {
     let hit = field.edge_distance(Vec3::new(at.x, ground, at.y))?;
+    info!(
+        "Playtest aid: nearest anomaly {:?} #{}, edge {:.1} m",
+        hit.kind, hit.index, hit.edge
+    );
     Some(at - hit.offset)
 }
 
@@ -39,12 +45,18 @@ fn place_requested(
     models: Option<Res<WildlifeModels>>,
     yard: Query<Entity, With<MachineYard>>,
     field: AnomalyField,
-    mut done: Local<bool>,
+    mut progress: Local<(bool, u32)>,
 ) {
     let (Some(models), Ok(yard)) = (models, yard.single()) else {
         return;
     };
+    let (done, waited) = &mut *progress;
     if *done || field.edge_distance(Vec3::ZERO).is_none() {
+        return;
+    }
+    // Let the anomalies' transforms propagate before reading their centres.
+    *waited += 1;
+    if *waited < SETTLE_FRAMES {
         return;
     }
     *done = true;
