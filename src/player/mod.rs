@@ -49,6 +49,8 @@ pub(crate) use death::{DeathOutcome, Maimed, Unreported, begin_dying, dying, mot
 #[cfg(test)]
 pub(crate) use death::{recover_the_dead, report_deaths, start_dying, tick_death_clock};
 pub(crate) use orders::{MoveOrder, cast_to_ground};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use orders::{ScriptedOrders, scripted_orders};
 use orders::{Turning, issue_move_order, prepare_order_markers, replan_order, sync_order_markers};
 pub(crate) use vehicle::{DECK, Driving, Galosh, fly_galosh, interact_vehicle, spawn_galosh};
 use vehicle::{

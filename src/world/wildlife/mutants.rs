@@ -101,6 +101,12 @@ enum Activity {
     },
 }
 
+/// A mutant the playtest aid placed (`placed.rs`): `move_mutants` leaves it
+/// be, and it walks to `lure` or stands still where there is none.
+#[derive(Component)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(in crate::world) struct Placed(pub(super) Option<Vec2>);
+
 #[derive(Component)]
 pub(in crate::world) struct Mutant {
     home: Route,
@@ -495,7 +501,7 @@ type Mutants<'w, 's> = Query<
         &'static mut Transform,
         Option<&'static PackMember>,
     ),
-    (Without<Player>, Without<Downed>),
+    (Without<Player>, Without<Downed>, Without<Placed>),
 >;
 
 type Surroundings<'w, 's> = (

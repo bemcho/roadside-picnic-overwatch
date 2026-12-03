@@ -48,7 +48,11 @@ state machine, shared asset preloading, and seven project plugins:
 Native builds also add `FrameTracePlugin` (`src/frame_trace.rs`), which does
 nothing unless `--trace-frames <FILE>` names a CSV to log every frame to,
 and `ColliderDumpPlugin` (`src/collider_dump.rs`), which does nothing unless
-`--dump-colliders <FILE>` asks it to sweep the map and write every collider.
+`--dump-colliders <FILE>` asks it to sweep the map and write every collider,
+and `PlaytestAidPlugin` (`src/playtest_aid.rs`), which does nothing unless
+`--place <kind> <x> <z>` or `--orders "x,z ..."` asks it to put a lured Mutt or
+machine (`world/wildlife/placed.rs`) or a still one for the guns down, or to
+queue waypoints for the stalker (`player/orders.rs`, `ScriptedOrders`).
 
 World dumps for the offline Julia tools are ignored tests, not game code
 (`src/dump.rs`, `world/dump.rs`, `player/vehicle/dump.rs`, `zone/dump.rs`,

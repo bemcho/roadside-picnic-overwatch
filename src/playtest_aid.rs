@@ -1,0 +1,199 @@
+//! Playtest-only scene aid, so walks no script can stage by pointer still run:
+//! `--place <kind> <x> <z>` (repeatable) puts one thing down in the Zone,
+//! `--orders "x,z x,z ..."` queues world-coordinate waypoints for the stalker
+//! as if Shift-clicked. Native only, like `--dump-colliders`; without the
+//! flags the plugin adds nothing.
+//!
+//! Kinds: `mutt` and `machine` are lured to the nearest anomaly and enter it,
+//! so it judges them and keeps their bodies (`zone::remains`); `gun-lock` is a
+//! Mutt standing still, for a Perimeter gun to lock (put it in the guns' sight,
+//! within 400 m of the wall). A malformed flag is logged and ignored.
+
+use bevy::prelude::*;
+
+use crate::player::{ScriptedOrders, scripted_orders};
+use crate::states::AppState;
+use crate::world::placing;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceKind {
+    Mutt,
+    Machine,
+    GunLock,
+}
+
+impl PlaceKind {
+    fn parse(word: &str) -> Option<Self> {
+        match word {
+            "mutt" => Some(Self::Mutt),
+            "machine" => Some(Self::Machine),
+            "gun-lock" => Some(Self::GunLock),
+            _ => None,
+        }
+    }
+}
+
+/// One `--place`: what, and where (world x, z).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub kind: PlaceKind,
+    pub at: Vec2,
+}
+
+/// What the flags asked for.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Aid {
+    pub places: Vec<Placement>,
+    pub orders: Vec<Vec2>,
+}
+
+impl Aid {
+    /// Reads `--place` and `--orders` out of `args`, ignoring other arguments.
+    /// The first malformed one is an error naming it.
+    pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
+        let mut aid = Self::default();
+        let mut args = args.into_iter();
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--place" => {
+                    let words: Vec<_> = args.by_ref().take(3).collect();
+                    aid.places.push(place(&words)?);
+                }
+                "--orders" => {
+                    let list = args.next().ok_or("--orders needs \"x,z x,z ...\"")?;
+                    for pair in list.split_whitespace() {
+                        aid.orders.push(
+                            point(pair).ok_or_else(|| {
+                                format!("--orders: '{pair}' is not x,z in meters")
+                            })?,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(aid)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.places.is_empty() && self.orders.is_empty()
+    }
+}
+
+fn place(words: &[String]) -> Result<Placement, String> {
+    let [kind, x, z] = words else {
+        return Err("--place needs <mutt|machine|gun-lock> <x> <z>".into());
+    };
+    let kind = PlaceKind::parse(kind)
+        .ok_or_else(|| format!("--place: '{kind}' is not mutt, machine or gun-lock"))?;
+    let at = point(&format!("{x},{z}"))
+        .ok_or_else(|| format!("--place: '{x} {z}' is not a position in meters"))?;
+    Ok(Placement { kind, at })
+}
+
+/// `x,z` as two finite numbers.
+fn point(pair: &str) -> Option<Vec2> {
+    let (x, z) = pair.split_once(',')?;
+    let at = Vec2::new(x.trim().parse().ok()?, z.trim().parse().ok()?);
+    at.is_finite().then_some(at)
+}
+
+pub struct PlaytestAidPlugin;
+
+impl Plugin for PlaytestAidPlugin {
+    fn build(&self, app: &mut App) {
+        let aid = match Aid::parse(std::env::args().skip(1)) {
+            Ok(aid) => aid,
+            Err(reason) => {
+                error!("Playtest aid off: {reason}");
+                return;
+            }
+        };
+        if aid.is_empty() {
+            return;
+        }
+        info!("Playtest aid: {aid:?}");
+        app.insert_resource(ScriptedOrders::new(aid.orders.clone()))
+            .insert_resource(aid)
+            .add_systems(
+                Update,
+                (placing(), scripted_orders()).run_if(in_state(AppState::InGame)),
+            );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Aid, String> {
+        Aid::parse(args.iter().map(|arg| arg.to_string()))
+    }
+
+    #[test]
+    fn the_aid_is_absent_without_flags() {
+        assert!(parse(&[]).expect("no flags").is_empty());
+        assert!(
+            parse(&["--continue", "--vram", "6"])
+                .expect("other flags")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_place_names_a_kind_and_a_position() {
+        let aid = parse(&["--place", "mutt", "-17.5", "11"]).expect("valid");
+        assert_eq!(
+            aid.places,
+            [Placement {
+                kind: PlaceKind::Mutt,
+                at: Vec2::new(-17.5, 11.0)
+            }]
+        );
+    }
+
+    #[test]
+    fn place_repeats_and_mixes_with_other_flags() {
+        let aid = parse(&[
+            "--continue",
+            "--place",
+            "machine",
+            "1",
+            "2",
+            "--place",
+            "gun-lock",
+            "-300",
+            "40",
+            "--orders",
+            "5,6 7.5,-8",
+        ])
+        .expect("valid");
+        let kinds: Vec<_> = aid.places.iter().map(|place| place.kind).collect();
+        assert_eq!(kinds, [PlaceKind::Machine, PlaceKind::GunLock]);
+        assert_eq!(aid.orders, [Vec2::new(5.0, 6.0), Vec2::new(7.5, -8.0)]);
+    }
+
+    #[test]
+    fn orders_keep_their_order_across_repeats() {
+        let aid = parse(&["--orders", "1,1 2,2", "--orders", "3,3"]).expect("valid");
+        assert_eq!(aid.orders, [Vec2::ONE, Vec2::splat(2.0), Vec2::splat(3.0)]);
+    }
+
+    #[test]
+    fn malformed_flags_are_errors_not_panics() {
+        for args in [
+            &["--place"][..],
+            &["--place", "mutt"],
+            &["--place", "mutt", "1"],
+            &["--place", "dragon", "1", "2"],
+            &["--place", "mutt", "one", "2"],
+            &["--place", "mutt", "inf", "2"],
+            &["--orders"],
+            &["--orders", "1,2 3"],
+            &["--orders", "a,b"],
+            &["--orders", "1,nan"],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
+    }
+}

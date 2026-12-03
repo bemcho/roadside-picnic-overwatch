@@ -95,6 +95,8 @@ pub(crate) use townsfolk::BODY as TOWNSFOLK_BODY;
 pub(crate) use townsfolk::Pedestrian;
 pub(crate) use turrets::{Gun, GunSound};
 pub use weather::{Sky, Weather, Wind, WorldClock};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use wildlife::placing;
 pub(crate) use wildlife::{CreatureSound, Cue as CreatureCue, Kind as CreatureKind};
 pub(crate) use wildlife::{FLY_DAYLIGHT, Swarm};
 

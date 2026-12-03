@@ -74,9 +74,10 @@ pub(crate) struct AnomalyField<'w, 's> {
 impl AnomalyField<'_, '_> {
     /// The anomaly whose edge is nearest `point`, if the Zone holds any.
     #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "used by the Zone-anomaly plans 02-06")
+        target_arch = "wasm32",
+        expect(dead_code, reason = "only the playtest aid asks")
     )]
+    #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn edge_distance(&self, point: Vec3) -> Option<FieldHit> {
         self.hits(point).min_by(|a, b| a.edge.total_cmp(&b.edge))
     }
