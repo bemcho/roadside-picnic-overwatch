@@ -10,7 +10,6 @@ mod footsteps;
 mod guns;
 mod nuts;
 mod rotors;
-mod splash;
 mod stems;
 mod wind;
 
@@ -68,15 +67,6 @@ impl Plugin for GameAudioPlugin {
                     wind::load_wind_sounds,
                 ),
             )
-            .init_resource::<splash::SplashCalls>()
-            .add_systems(
-                OnEnter(AppState::Loading),
-                (start_hangar_audio, splash::start_far_bald),
-            )
-            .add_systems(
-                Update,
-                splash::play_splash_calls.run_if(in_state(AppState::Loading)),
-            )
             .add_systems(OnEnter(SplashPhase::Ready), play_ready_signal)
             .add_systems(OnEnter(AppState::InGame), start_ambience)
             .add_systems(
@@ -124,20 +114,6 @@ struct Ambience;
 
 #[derive(Component)]
 struct Engine;
-
-fn start_hangar_audio(
-    mut commands: Commands,
-    mut bank: ResMut<Assets<AudioSource>>,
-    mode: Res<AudioMode>,
-) {
-    commands.spawn((
-        AudioPlayer(bank.add(AudioSource {
-            bytes: effects::hangar(),
-        })),
-        mode.settings(PlaybackSettings::LOOP),
-        DespawnOnExit(AppState::Loading),
-    ));
-}
 
 fn play_ready_signal(
     mut commands: Commands,
@@ -415,6 +391,30 @@ mod tests {
             Some(2)
         );
         assert!(clock.advance(Vec3::X * 40.0, Gait::Idle).is_none());
+    }
+
+    #[test]
+    // A sound is real only when an entity emanates it: with no emitter in the
+    // scene, the hangar splash starts no audio at all.
+    fn the_splash_is_silent_while_no_entity_sounds() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .init_resource::<Assets<AudioSource>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_state::<AppState>()
+            .add_sub_state::<SplashPhase>()
+            .add_sub_state::<InGamePhase>()
+            .add_plugins(GameAudioPlugin);
+        for _ in 0..5 {
+            app.update();
+            std::thread::yield_now();
+        }
+        let world = app.world_mut();
+        assert_eq!(
+            world.query::<&AudioPlayer>().iter(world).count(),
+            0,
+            "no loop or call plays on the splash without an emitting entity"
+        );
     }
 
     #[test]
