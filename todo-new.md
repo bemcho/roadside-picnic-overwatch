@@ -12,7 +12,7 @@ of `todo-issues.md`, delete that entry there in the same commit.
 
 ## High priority
 
-- [ ] **[agent-1]** **A bald's ground is its own wet, churned mud: awaiting the playtest.** Built on branch `bald-ground` (`terrain.wesl` reads kind 1 into `mud`; WESL validated offline by `tests/terrain_shader.rs`, see the report `~/Projects/Hobby/rp-wt/reports/wave2/bald-ground.md`). Merge only after playtest (10) under "Playtests waiting" passes.
+- [ ] **[agent-1]** **Some collision boxes are too big for the object (a big pale rock).** User report 2026-12-03 (screenshot: a large cream, egg-shaped boulder beside the armored car on grass; the stalker or the car is stopped well short of the visible rock). Rock colliders are upright pillar grids sampled from the model (`world/pillars/rock_*.rs`, `tools/trim_tree_base.py --cell 0.2`, pillar radius 0.12 of a 0.2 cell, in model units; `world/rocks.rs` `KIT`), the dressing's props use their `solid` pillars (`world/dressing/kit.rs`, `footprint`, `extent`), and the model's `scale` multiplies them, so a pillar grid can overshoot an egg-shaped mesh at the top (pillars are upright: an overhang or a tilted shell is covered down to the ground) or a rescaled model can carry an unscaled collider. Find which rock it is (ask the user for the X/Z of the HUD's upper-right corner next time, or find the cream rocks: the colour is a Tripo/scan model, check `assets/models/rocks/` and the dressing kit), then audit all rocks and dressing props offline: per model the pillars' ground footprint and top heights against the mesh's own footprint at each height (a Python or Rust check reading the medium GLB), listing every one whose collider footprint exceeds the mesh's by more than 0.3 m (or 10%). Fix by re-sampling those with a finer cell or an error-bounded trim (`trim_tree_base.py`), never by hand-editing generated pillars, keep stalker climbing on them, and pin the worst fit in a `cargo test` (collider footprint within the mesh bounds plus a margin). **Check:** walk the stalker and the car round the reported rock: they stop at the visible stone, within about 0.3 m.
 - [ ] **[agent-1]** **The Zone as a maze: what phase 2 left.** Phase 2 (branch `maze-rows`, report `~/Projects/Hobby/rp-wt/reports/wave2/maze-rows.md`) built four walls of big balds and heat (rows 87-152) closed by dead-grove plugs, two gaps each, plus seven heat trips on the marked road and Chapter 4's track; pinned in `zone/maze.rs`. Left: (a) the walls end at z about +-430 and the outer ways run round their ends: anchor the ends on water, rock or the cordon, or ring the Quarry, to lift directness (now 1.09-1.15) toward 1.15-1.4; (b) the new rows breed no artifacts until `bake_artifacts` runs on a fresh `--dump-colliders`; (c) props that hint the gaps (tells, gear, cairns) round the walls; (d) the Sphere keeps one way by ruling, the barring bald only literally bars the last pole's line; (e) Chapter 4's track still lies open for 508 m on the game's grid (`the_marked_road_and_chapter_four_s_track_are_tripped` caps it at 518; MazeLab, which cuts the track into its zone_track and quarry_ramp legs, says 273 and 284): trip its western stretch toward the Quarry rim with heat between the railway wall and the ramp, off the crater road, then lower `TRACK_OPEN`.
 - [ ] **[agent-2 ready]** **Chase the glibc heap abort at quit.** After the jelly-stay death and respawn the game aborted at quit with "corrupted double-linked list" (found 2026-12-01 by the wreck stream; safe Rust, so the driver or audio). Reproduce with a scratch save before blaming anything.
   **Progress (2026-12-02):** At `8695370`, five scratch-save playtests on RTX 2060/Vulkan
@@ -56,6 +56,14 @@ Approved direction (2026-12-01): **very crisp, responsive controls first**; anim
 
 Detailed tasks, interfaces, failing-test names, commands and release gates: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/plans/2026-12-01-responsive-avatar.md`. Approved design: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/specs/2026-12-01-responsive-avatar-design.md`. A1-A6 can ship independently of physics; A7 is an independent compatibility gate. These are planned work, not implemented features.
 
+**Ragdoll rollout hold (2026-12-03, user direction):** The new ragdoll is experimental
+and must not replace, alter, or take control of the existing playable avatar.
+Use the ragdoll portions of A8-A11 and the linked plan as technical references
+for the isolated A12 experiment below. This hold takes precedence over any older
+instructions to wire ragdolls into ordinary gameplay. A1-A6 are unaffected.
+Passing tests, recording footage, or merging the sandbox does not lift the hold:
+integration or replacement needs the user's separate, explicit approval.
+
 - [ ] **[agent-1]** **Avatar A3: Add one mud/bog/load effort policy.** Add `src/player/effort.rs`, wire it through `player/{mod,animation}.rs`, `world/footing.rs` and audio. Consume actual supporting surface, water depth, optional bog input and normalized future load; never use historical `Claimed` counts as carried weight. Reduce pace/jump/roll capability and show effort without delayed input; retain some walking at full load. **Done when:** `avatar_effort_` tests cover empty/partial/full fixtures, metal above mud, water interactions and bog penalties applied once, with matching gait/audio recordings. Plan task A3; depends on A1+A2. Coordinate with the existing dressing/bog task.
 - [ ] **[agent-1]** **Avatar A4: Add real crouch and responsive jump/landing.** Add `src/player/actions.rs` and update `player/{mod,animation}.rs`, the rig generator and affected gait consumers. Introduce exclusive-action priority, proposed Left Alt crouch with headroom-aware collider, and takeoff/air/landing presentation; preserve Ctrl prone/crawl and Space jump. **Done when:** `avatar_actions_` tests prove same-frame valid jump, no ordinary landing lock, safe blocked standing, unchanged prone behavior and one action owner; render on uneven ground. Plan task A4; depends on A1+A2+A3.
 - [ ] **[agent-1]** **Avatar A5: Add a deliberate collision-safe roll.** In `player/{actions,mod,animation,effort}.rs` and the rig generator, implement roll with a non-conflicting binding as an authored action, not ragdoll motion; use bounded collision-safe travel, limited steering, reduced range under burden and prompt recovery when blocked. No invulnerability frames. **Done when:** `avatar_roll_` tests and wall/slope/mud recordings prove immediate acceptance, no tunneling/deep-water bypass and no unexpected queued roll. Plan task A5; depends on A4.
@@ -66,13 +74,116 @@ Detailed tasks, interfaces, failing-test names, commands and release gates: `~/P
 - [ ] **[agent-1]** **Avatar A10: Connect real impacts and lifecycle safely.** Add swept relative-contact signals from existing vehicle movers and hard landings to `player/ragdoll.rs`; coordinate actions, `player/death.rs`, `save/mod.rs` and `render/rigs.rs`. Keep traffic yielding and vehicle handling intact; preserve authored anomaly deaths, guards/guns, rescue and story rules. Pause freezes physics; load/respawn clears transient bodies and restores a safe logical root, not saved joints. **Done when:** `avatar_impact_`/`avatar_lifecycle_` tests cover fast crossing, repeat contact, pause/unseen rigs, load/respawn, fatal overrides and zero/multiple physics ticks; scratch-save playtests pass. Plan task A10; depends on A5+A6+A9.
 - [ ] **[agent-1]** **Avatar A11: Verify the full avatar experience and document it.** Run the plan's targeted tests, `cargo check`, `cargo fmt -- --check`, `cargo clippy -- -D warnings`, and a release playtest with scratch saves. Compare measured input timings and CPU frame-time percentiles against baseline; record the surface/load/action/knockdown matrix and regressions for shared rigs, guards, guns, chapters, boarding/rescue and anomaly deaths. Update controls, world reference, architecture docs and any stale skills. **Done when:** measured/rendered evidence supports responsiveness and believable effort, all checks pass, and fixture-only load is not presented as implemented inventory. Plan task A11; depends on A1-A10.
 
+- [ ] **[agent-1]** **Avatar A12: Build a separate, opt-in player ragdoll experiment.**
+  Deliver a rendered, replayable test scene with a separate controllable stalker
+  using the real rig, not the existing player entity. A hard vehicle hit should
+  visibly take the character's balance, send their weight in the contact direction,
+  carry them into a believable fall and settle, then let them get up where they
+  landed. Use **Death Stranding** gameplay as the reference for bracing, weight,
+  ground contacts and recovery timing, not as evidence of its implementation.
+  Controlled movement stays animation-led and responsive; ordinary steps, hops
+  and weak contacts must not send the actor limp. Depends on A7 (done), not on
+  unfinished avatar actions or inventory work.
+
+  **Start from the A7 evidence, not its tuning.** `3a2f763` added only the headless
+  `examples/avatar_ragdoll.rs` proof and a dev-only Avian `=0.8.0` pin (`3d`,
+  `parry-f32`, `xpbd_joints`, defaults off) on Bevy 0.20.1. Ten focused tests passed
+  on an approximate 12-body/11-joint rig at 120 Hz with six substeps on a flat floor.
+  There was no rendered stalker, game terrain, vehicle contact, get-up, or gameplay
+  ragdoll footage. In a driven probe, a 0.60 rad twist limit allowed 1.10 rad of
+  twist; equal swing/twist bounds were a workaround, not anatomical validation.
+  The measured fall still reached ~2.1 cm below the floor and 61.0 rad/s before
+  a 20 rad/s guard (22 capped body-ticks), with residual settling jitter. Process
+  CPU was 1.133 ms/fixed step falling, 0.889 ms settled and 0.678 ms ground-only
+  under contention; these are headless measurements, not game-frame costs. See
+  `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-02-avatar-A7.md`.
+
+  1. **Isolate the sandbox first.** Gate the experimental module and optional Avian
+     runtime dependency behind a non-default native `experimental-ragdoll` Cargo
+     feature, and require `--experimental-ragdoll` to start the separate test scene
+     (`src/launch.rs`, `src/main.rs`; keep the implementation together under
+     `src/player/ragdoll_experiment/`). An ordinary launch, even with the feature
+     compiled, must register no experimental physics systems, spawn no proxies,
+     and leave A1/A2's same-update input, accepted-distance gait, and foot planting,
+     as well as the existing `Died`/`DeathOutcome` and save paths, unchanged.
+     Label the test mode, reject its flag without build support, and use only a
+     private scratch save or no persistence; never read or write normal save slots.
+     Instantiate the existing stalker rig separately; any new get-up clips are
+     sandbox-only. Do not edit the shipped rig or rebind stock controls.
+  2. **Prove the handoff and anatomical limits on the real rig.** Keep A7 runnable
+     as a baseline. Resolve bones by name and inspect the GLB's parent hierarchy,
+     bind rotations and scale. On the first eligible fixed tick, start from the
+     last evaluated pose, seed each body with `v + omega.cross(offset)` and the
+     accepted angular velocity, and apply the hit at its contact point. Write back
+     parent-first with stable scale and normalized rotations. Exactly one of
+     animation/foot planting, physics, or the get-up blend owns the pose at a time;
+     interpolate only the physical pose, not normal input. Drive knee/elbow flexion
+     and shoulder/hip swing and twist independently in tests on the chosen backend.
+     Keep the rig small and filter nearby self-contacts, but use verified constraints
+     rather than treating A7's equal bounds or speed clamp as a fix. Measure joint
+     gaps, penetration, raw angular peaks, guard use and resting jitter; visible
+     limb flips, repeated guard hits in normal trials, and persistent jitter fail
+     acceptance.
+  3. **Mirror local collisions and use real contact motion.** Use terrain's rendered
+     triangulation, `Collider::posed` and kinematic vehicle proxies, not a second
+     height function or a plane. Bound the mirror to the body's reachable region
+     and expand it before the next step can leave it. Keep needed proxies through
+     visual streaming; update or remove moved, crushed or despawned sources by
+     entity. Use a deterministic armored-car crossing fixture with the game's
+     collider and mover poses, so normal traffic can keep yielding. Sweep
+     previous/current relative poses; use contact point, normal and closing speed
+     for a bounded knockdown, once per contact episode. Distinguish near misses,
+     separating/glancing touches, light bracing and a genuine hit; do not apply the
+     same impact twice via a shove and the solver. Test fast crossings, hard vs
+     ordinary landings, slopes, tile edges, thin obstacles and disappearing sources.
+     No driving, traction, AI, injury or vehicle damage changes.
+  4. **Recover safely and tear down explicitly.** Use Controlled -> KnockedDown ->
+     Settling -> GettingUp -> Controlled, with a brief step/brace before a fall where
+     appropriate. Settle from measured body motion; choose a face-up or face-down
+     get-up from the resting pose. Use existing collision/footing queries for a
+     supported, clear standing pose near the resting body; check clearance through
+     the get-up path. If blocked by a rock, low ceiling, car, or missing support,
+     stay down safely and retry; never stand through solids or snap back to the
+     impact point. Keep the camera on a stable root, suppress conflicting actions
+     while down, and resume control on the first eligible update without replaying
+     queued actions. Pause freezes simulation and transition clocks; culling never
+     changes outcomes. Test zero/multiple fixed ticks and a fatal override in the
+     harness, not a new death path for the stock avatar. Explicitly remove joints,
+     bodies and proxies on recovery, reset/load, respawn or exit; assert live entity
+     IDs/counts return to baseline over repeated cycles. A scratch restore keeps
+     only a supported logical root, never joint state.
+  5. **Leave reproducible gameplay evidence.** Rerun
+     `cargo test --locked -j 2 --profile playtest --example avatar_ragdoll avatar_ragdoll_`
+     and `cargo run --locked -j 2 --profile playtest --example avatar_ragdoll`. Add
+     focused `avatar_proxy_`, `avatar_recovery_`, `avatar_impact_` and
+     `avatar_lifecycle_` experiment tests plus isolation regressions (default build
+     and feature build without the launch flag). Check `cargo tree --locked -e normal`
+     has no Avian by default; run `cargo check`, `cargo fmt -- --check` and strict
+     `cargo clippy -- -D warnings` with the applicable default and experimental
+     configurations. For the sandbox, run
+     `cargo run --locked --profile playtest --features experimental-ragdoll -- --experimental-ragdoll`
+     under the shared playtest lock/RAM rules. Save MP4s, the fixture/seed and exact
+     commands: front, rear and oblique car hits, a near-miss control, a hard landing,
+     a tumble on uneven/muddy ground, front/back get-ups and a blocked get-up that
+     remains down. Include an unmodified avatar/death control clip and compare
+     timing and weight against reference footage. On the same build profile/device,
+     report ordinary input latency, CPU frame p50/p95/p99 for stock and experiment
+     idle/active/settled, fixed-step cost and peak live body/proxy counts; don't
+     substitute the A7 CPU numbers for rendered measurements.
+
+  **Done when:** the sandbox is explicitly opt-in and reproducible, the stock avatar
+  and save/death behavior remain unchanged, and the real-rig tests and recorded footage
+  demonstrate stable, directional falls and safe recovery. Document limits and any
+  failing cases rather than marking them solved. This completes the experiment only;
+  the user decides whether it ever replaces or connects to the existing avatar.
+
 ## Medium priority
 
 - [ ] **[agent-1]** **A playtest-only scene aid, so the unscriptable playtests can run.** The 2026-12-02 runner could not do (8) the gun's line of fire (no creature lock is scriptable), (7) bodies kept by anomalies (a Mutt or a machine wave never reaches an anomaly on a script's schedule: the machines march due east at 1.1-1.5 m/s from (-510, 0 +/- 28), the nearest anomalies on those lines are 100 m off) and (5) the maze walk (Shift-click waypoints cannot be placed by pointer at full zoom-out). Add a native-only, playtest-only flag (not in the shipping path, like `--dump-colliders`), e.g. `--place <kind> <x> <z>` for one creature or machine (it lures into the nearest anomaly or locks the nearest gun) and a way to queue orders in world coordinates (`--orders "x,z x,z"`), document both in the roadside-playtest-walk README (`~/Projects/agentic/agentic-tooling/testing/roadside-playtest-walk/`) and CLAUDE.md's commands. **Check:** (8), (7) and (5) each run in one walk.sh call.
 - [ ] **[agent-1]** **A rendering Out-of-Memory burst on a car-death respawn.** Found 2026-12-02 in a playtest of main bca70fa (RTX 2060 6 GB, Exceptional tier): the respawn after the armored car died in bald 0 logged one `bevy_render::error_handler: Caught rendering error: Out of Memory` and 14 `Validation Error` lines at the same moment the silos scan left the GPU and the hangar scans came back (GPU use 5.7 GB then); the picture stayed fine and later deaths logged none. Reproduce with `CAR="30 0 10 -1.5708"` (a scratch walk.sh copy), `-x 30 -z 13`, `-e "chapter1 done|finished 1"`, E, hold W 14 s. Look at `GpuScans` prefill on the respawn teleport and the 6 GB budget headroom. **Check:** ten car deaths in a row log no render error.
 - [ ] **[agent-2 ready]** **K labels collide where an artifact lies on an anomaly's rim.** With K on, an artifact born 0.2-0.7 m inside a footprint prints its name over the anomaly's name (bald 0, merry ghost 3). Offset the artifact label (below its ring) or stack label rows by screen distance (`zone/highlight.rs` `place_names`); the heat patch labels also show a faint dark second copy of the text under the pink one: drop it if it is a K label shadow. **Check:** K at (45, 25) zoomed out reads every name.
 - [ ] **[agent-1]** **Inventory: a way to unload.** The inventory (`zone/inventory.rs`, `ui/inventory.rs`) fills up and only dying empties it: no drop key, no selling or handing over to the Institute or a middleman. Add a drop (from the list on I, or a key) that lays the thing down where the stalker stands, and the sale/hand-over (out of scope there). Also save where dropped things lie: a thing dropped at a death lies at its baked row again after a load (`drop_on_death` moves the entity only). Depends on the Institute/middleman economy for the sale.
-- [ ] **[agent-1]** **Playtests waiting (the user released the hold 2026-12-02: a runner agent does them one at a time under `flock ~/Projects/Hobby/rp-wt/playtest.lock`, >= 12 GB free RAM).** (2) Refraction tell in motion (natural tells). (3) Splash audio by ear (far bald 64 Hz, the animal calls). (5) Maze walls (`maze-rows`): start just inside the Perimeter gate at `-x 690 -z 79` and walk to the Garage (the marked road's end) twice, by Shift-click waypoints through different gaps: north `(533, 160)`, `(264, 15)`, `(97, 105)`; south `(533, -322)`, `(264, -208)`, `(97, -225)`; both reach the Garage, the groves between the balds block, the heat on the road lets the car through. (7) Bodies kept by the anomalies (`remains-persist`): with a scratch save, lure a Mutt into a bald, a jelly and a grinder (aggro it, then step round the anomaly so its chase crosses it; K shows the outlines), and watch a machine wave (T to time-lapse) walk into a bald, a jelly and a grinder east of `ZONE_MIDDLE` (-510, 0): each body lies inside its outline, flattened, half sunk, wrung, Mutts under flies by day, wrecks giving off a few sparks and a puff every 7-19 s; after 10 in-game minutes (T) they still lie there, and after F5 save, Q and `--continue` they lie in the same places, each Mutt lying only once and never walking its route again; a fourth Mutt taken by the same anomaly makes the oldest sink out. (8) Gun line of fire (`gun-fireline-k-artifacts`): scratch save, enter by the crawl hole, let a gun lock a creature (or walk Arthur's leg on Chapter 4) and walk the stalker onto the line between that gun's muzzle and the creature, standing: no burst and no death while you stand on it, barrels still whirring; step 2 m aside: the burst starts and the creature drops; repeat at the wheel of the car. Run 2026-12-02 on main bca70fa (`reports/wave2/playtest-main.md`): the armored-car respawn, (1) inventory, (4) K outlines, (6) carried props and (9) K and artifacts PASSED and are deleted; (8), (7) and (5) are unscriptable until the debug aid below exists; (2) and (3) need the user's eyes and ears;. Recipe fixes learned: artifact row 0 at `-17.1 11.6` is inside bald 0 (the stalker dies at once), start at `-18.8 10.85` and walk east with A for 0.45 s; the boards of row 893 need start z 72.8 (not 73.3), within the 1.5 m reach. (10) A bald's mud (`bald-ground`): scratch save, press K to find a big bald (about 31 m) and a small one (about 13 m); view each zoomed out and from the shoulder, by day and at dusk (T): a dark, wet olive-brown churned pit with glossy black-olive puddles and a soft edge, apart from a heat patch's orange-brown and a bolt's black glass; heat patches and bolts look as before; no shader errors in the log. (11) Bald crater (`bald-crater`): scratch save, throw nuts (G) into a mosquito bald (K finds one) from 3 m, 12 m and from the zoom: a near-black steep-walled hole about 1 m across with a glossy puddle at the bottom, a heaped uneven rim, clods lying round it and a soft dark feather out to 1.6 m; the splash of eight clods flies about 0.6 m up; ten nuts make a pitted patch with no flicker where craters overlap; try one on a slope; F5, Q, `--continue`: every crater is still there. Delete each line when it is done.
+- [ ] **[agent-1]** **Playtests waiting (the user released the hold 2026-12-02: a runner agent does them one at a time under `flock ~/Projects/Hobby/rp-wt/playtest.lock`, >= 12 GB free RAM).** (2) Refraction tell in motion (natural tells). (3) Splash audio by ear (far bald 64 Hz, the animal calls). (5) Maze walls (`maze-rows`): start just inside the Perimeter gate at `-x 690 -z 79` and walk to the Garage (the marked road's end) twice, by Shift-click waypoints through different gaps: north `(533, 160)`, `(264, 15)`, `(97, 105)`; south `(533, -322)`, `(264, -208)`, `(97, -225)`; both reach the Garage, the groves between the balds block, the heat on the road lets the car through. (7) Bodies kept by the anomalies (`remains-persist`): with a scratch save, lure a Mutt into a bald, a jelly and a grinder (aggro it, then step round the anomaly so its chase crosses it; K shows the outlines), and watch a machine wave (T to time-lapse) walk into a bald, a jelly and a grinder east of `ZONE_MIDDLE` (-510, 0): each body lies inside its outline, flattened, half sunk, wrung, Mutts under flies by day, wrecks giving off a few sparks and a puff every 7-19 s; after 10 in-game minutes (T) they still lie there, and after F5 save, Q and `--continue` they lie in the same places, each Mutt lying only once and never walking its route again; a fourth Mutt taken by the same anomaly makes the oldest sink out. (8) Gun line of fire (`gun-fireline-k-artifacts`): scratch save, enter by the crawl hole, let a gun lock a creature (or walk Arthur's leg on Chapter 4) and walk the stalker onto the line between that gun's muzzle and the creature, standing: no burst and no death while you stand on it, barrels still whirring; step 2 m aside: the burst starts and the creature drops; repeat at the wheel of the car. Run 2026-12-02 on main bca70fa (`reports/wave2/playtest-main.md`): the armored-car respawn, (1) inventory, (4) K outlines, (6) carried props and (9) K and artifacts PASSED and are deleted; (8), (7) and (5) are unscriptable until the debug aid below exists; (2) and (3) need the user's eyes and ears;. Recipe fixes learned: artifact row 0 at `-17.1 11.6` is inside bald 0 (the stalker dies at once), start at `-18.8 10.85` and walk east with A for 0.45 s; the boards of row 893 need start z 72.8 (not 73.3), within the 1.5 m reach. (10) Bald mud and crater leftovers (the day look passed 2026-12-03, merged as `bald-mud`; report `~/Projects/Hobby/rp-wt/reports/wave2/bald-mud-tune.md`): at night, on a slope (bald 49) and at bald 0; a crater on a slope; F5, Q, `--continue`: craters still there; bald 47's large sky-mirroring pools (pink at dusk, stair-stepped edges, not the mud shader's puddles: suspect the bald's scrap paint decals `zone/tells/weathered.rs` `ScrapLook`) look wrong; from the default shoulder view the crater lands 3-4 m ahead and the stalker hides it. Delete each line when it is done.
 - [ ] **[agent-1]** **Dressing leftovers.** 16 crows, 26 leaf particles, 7 fly swarms and 3 living dead rows have no model and are skipped with one warning (raven is in `todo-tripo3d.md`). Add particle systems for the leaves and flies and a model for the dead.
 - [ ] **[agent-1]** **Spend the T1200's spare GPU with stronger knobs than shadows.** The GPU governor (`render/governor.rs`, 2026-12-01) steps only the sun's shadows, which span about 1 ms of a 10.5 ms GPU frame on the RTX 2060 proxy; the main opaque pass dominates. First run the agent instructions in agentic-tooling `testing/roadside-gpu-headroom-check/` on the T1200 (`run.sh` walks with `gpu_ms`, `vram_mb`, `shadows` trace columns plus nvidia-smi; its verdict table tells vsync quantization from a GPU, CPU or PRIME bound). Then add: a runtime `--present-mode`/vsync option (Mailbox/Immediate/FifoRelaxed, no pipeline compile), and a render-scale or LOD swap-distance knob the governor can step (LOD constants are spread over many modules: gather them first). **Done when:** on the T1200, GPU time sits near the frame budget at 60 Hz with no new hitches or out-of-memory errors, measured before/after with the recipe.
 - [ ] **[agent-1]** **Build missing Blender ambient models and tiers.** Use checked-in asset tools for hard-surface rolling stock, pylons, warehouse/garage clutter, civilian/industrial wreck variants and needed animal/gear forms; compress textures last. Depends on catalogue audit. Keep small props ≤3k triangles/1k texture medium and ≤600 triangles low; rolling stock/pylons ≤12k medium. **Done when:** Blender/GLB checks and LODLab/VramLab plus in-engine grounding pass within current VRAM tiers. Plan: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/plans/2026-12-01-zone-remains-and-ambient-models.md`. **Progress (2026-12-01):** rolling stock, decal atlas and 26 Blender placeholder props merged (488a3e2, `assets/zone.rs`); in-engine grounding and LODLab zone swap distances are left.
