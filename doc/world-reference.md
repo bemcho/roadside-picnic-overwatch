@@ -2862,7 +2862,8 @@ the stalker stands still.
   is written as `unnamed:<n>` and counted on stderr.
 - **Audio** (`src/audio/`) is synthesized at startup. The hangar splash plays
   the hangar's low hum (tones only, no noise bed: `effects::hangar`), a far
-  bald's 64 Hz hum (`effects::far_bald`) and, every 6-16 s, a quiet flat call
+  bald's 64 Hz hum (`effects::far_bald`, volume 0.03, about -15 dB
+  under the hangar's own, barely there) and, every 6-16 s, a quiet flat call
   of a bird or a mutant (`audio/splash.rs`, test
   `the_splash_calls_come_seldom_and_softly`); all stop when the game starts.
   In the Zone: looping ambience
