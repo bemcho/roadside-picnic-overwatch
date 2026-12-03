@@ -2334,6 +2334,14 @@ the stalker stands still.
   Settled probes magnify to aim for an 11-pixel rag at tactical zoom,
   limited to 6× so they do not intrude into the whole-map view. In flight
   a 1.8 m streak trails the nut.
+  The aim cross (`nuts/aim.rs`): while a throw is possible (on foot or on the
+  galosh's deck, a nut in the pouch, the pointer over the ground, the game
+  running, no cut scene, the map closed) a thin dark-and-pale cross a metre
+  across lies flat on the ground at the nut's landing point: the pointer's
+  ground point held to 12 m along the line from the stalker, on the rendered
+  ground (`mesh_height_at`, where the nut comes down). Gizmo lines at the near
+  plane like K's outlines, one system, no allocation; a plain reticle, it
+  marks nothing in the world and shows no arc.
   Landing sends `NutLanded` (`Landing::Ground`, `Water` over 5 cm of water or
   the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce
   (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and

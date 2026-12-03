@@ -10,6 +10,7 @@ mod locator;
 mod map;
 mod map_pins;
 mod map_view;
+pub(crate) use map::map_is_open;
 mod saves;
 mod splash;
 pub mod text;

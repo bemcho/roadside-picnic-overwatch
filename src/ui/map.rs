@@ -36,7 +36,13 @@ const BIRDS: usize = 7;
 const MARKER: f32 = 12.0;
 
 #[derive(Component)]
-pub(super) struct MapOverlay;
+pub(crate) struct MapOverlay;
+
+/// Whether the Harmont map is open (M), as a run condition for what the map covers.
+pub(crate) fn map_is_open(maps: Query<&Visibility, With<MapOverlay>>) -> bool {
+    maps.iter()
+        .any(|visibility| *visibility != Visibility::Hidden)
+}
 
 /// The window the map shows through: it clips the sheet and reads the pointer.
 #[derive(Component)]

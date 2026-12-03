@@ -43,7 +43,8 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - Walk onto an artifact (on foot) to take it; the HUD names it and the count
   rises. They lie just outside the edge of the anomalies that bred them, within
   reach from outside: nuts still read where the edge is
-- **G** — throw a nut toward the pointer (on foot or from the galosh's deck): an
+- **G** — throw a nut toward the pointer (on foot or from the galosh's deck); a
+  small cross on the ground shows where it will land (12 m at most): an
   anomaly under it gives itself away
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
   mask; a lead canister or boards need a helper), or with none there put the
@@ -152,7 +153,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, Mutts' whine, keep-out and bolt, anomaly carcasses, machine wrecks and flies kept for good) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,feral_dog,movement,mutants,wary,victims,bodies,swarm,machines,downed}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
-| Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows; the maze's walls and their plugs, pinned); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,highlight,nuts,markers,garage,bake,scatter,maze}.rs`, generated `zone/footprint/rows.rs`, `zone/maze/plugs.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
+| Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows; the maze's walls and their plugs, pinned); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,highlight,nuts,nuts/aim,markers,garage,bake,scatter,maze}.rs`, generated `zone/footprint/rows.rs`, `zone/maze/plugs.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
 | Zone dressing (the baked rows by tile, tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, carried props: R, `heft`, `Hoard::Prop`, `PlacedProps`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake,moved}.rs`, `zone/{stash,carry}.rs`, generated `world/dressing/rows.rs`, `zone/stash/rows.rs` |
 | Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/{hulls,wreckage,wreck}.rs` |
