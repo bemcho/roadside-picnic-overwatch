@@ -2215,9 +2215,10 @@ the stalker stands still.
   uncommon 3, rare 1; the Golden Sphere is never scattered). Every anomaly
   row breeds one but the Garage's four (9-12), the crater seal (40) and the
   shimmers; a wide one (bald, lightning, heat, fluff) a second by a hash. A
-  born artifact lies just inside its anomaly's edge (`footprint_edge` between
-  -0.8 and -0.1 m, a bolt's with its link), so taking one means reading the
-  edge with nuts first. Twelve common ones (empty, so-so, bracelet, white
+  born artifact lies just outside its anomaly's edge (`footprint_edge` between
+  +0.2 and +0.7 m, a bolt's with its link), within the 1 m pickup reach of a
+  spot on the edge, so taking one never means stepping in; nuts still read
+  where the edge is. Twelve common ones (empty, so-so, bracelet, white
   ring) lie loose in the open, 25 m from any anomaly, 150 m apart. Every spot
   is playable dry Zone ground off the roads (the railway's bed is open), 8 m
   from the marked routes (15 m for loose ones), under a 0.6 grade, 1 m
@@ -2257,8 +2258,8 @@ the stalker stands still.
   id }` mechanism: the claim joins `Claimed` (saved), writes `Collected`, the
   model hides (`hide_claimed`, never despawned, so a load in place puts it
   back), the HUD shows "Taken: <title>" for 3 s, and `ZoneRun.artifacts_collected`
-  is set from `Claimed` (`count_artifacts`). Taking one inside a footprint is
-  being inside the anomaly.
+  is set from `Claimed` (`count_artifacts`). Taking one from the edge is
+  not being inside the anomaly.
   **Inventory** (`zone/inventory.rs`, `ui/inventory.rs`): `Claimed` records what
   was taken from the world, `Inventory` (resource, in the order taken) what is
   carried now: 4 small slots (`SMALL_SLOTS`) and 1 big (`BIG_SLOTS`). A thing's

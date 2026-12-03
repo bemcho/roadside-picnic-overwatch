@@ -2669,7 +2669,7 @@ Why it is built this way:
 - **Artifacts are a baked table** (`artifacts.rs`, design 9). Where each lies
   is chosen offline by the ignored `bake_artifacts` test (`artifact_bake.rs`:
   each anomaly's `brood` picked by tier, a spot in the nest band
-  `footprint_edge` -0.8..-0.1 m on legal ground clear of the colliders dump)
+  `footprint_edge` +0.2..+0.7 m, outside on legal ground clear of the colliders dump)
   and appended to `artifacts/rows.rs`; a row is the save's ID, so the table
   only grows (digest test). The brood, tiers and band are `cfg(test)`: the
   game reads only the rows ("precalculate once"). Each artifact is a parent
