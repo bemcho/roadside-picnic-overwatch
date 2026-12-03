@@ -2964,8 +2964,10 @@ the stalker stands still.
   Playback follows the system's default audio output.
   *Footsteps* (`audio/footsteps.rs`) sound the ground underfoot: weeds, earth,
   mud, gravel (crushed stone), asphalt, rock, stepping stones and metal, each
-  synthesized for walking, running and crawling (24 clips); a landing plays
-  the surface's running step. `world/footing.rs` decides it when a step lands.
+  synthesized for walking, running and crawling (24 clips), half as loud as the
+  first design (`MILDNESS` 0.5, -6 dB), through a one-pole low-pass near 2.5 kHz
+  (`SOFTEN`) and a 12 ms attack (`ATTACK`), with the jump half as loud and
+  lower (120 Hz); a landing plays the surface's running step. `world/footing.rs` decides it when a step lands.
   Standing more than 8 cm above the rendered ground, the stalker is on a solid:
   its `Underfoot` tag (vehicles, wagons and wrecks are metal, boulders and the
   roadside rocks rock, the marsh's rocks stepping stones and its mud mounds

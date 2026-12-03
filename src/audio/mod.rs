@@ -159,7 +159,7 @@ fn load_sounds(mut commands: Commands, mut bank: ResMut<Assets<AudioSource>>) {
         steps: Footing::ALL.map(|footing| {
             footsteps::TREADS.map(|tread| clip(footsteps::footstep(footing, tread)))
         }),
-        jump: clip(effects::step(0xA13, 0.12, 144.0, 0.29)),
+        jump: clip(effects::step(0xA13, 0.12, 120.0, 0.145)),
         enter: clip(effects::door(true)),
         exit: clip(effects::door(false)),
         engine: clip(effects::engine()),
