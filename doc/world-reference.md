@@ -51,6 +51,27 @@ redrawn as the map opens or a find changes, and a load that unfinds one rubs it
 out. Nothing new is saved: they follow `Found`/`Discoveries`. Tests
 `a_pencil_mark_is_a_guide_not_a_guarantee`,
 `found_anomalies_are_pencilled_and_rubbed_out_when_unfound`.
+Only what the stalker has found is on the map: the pencil follows `Found`, the
+fog follows `Explored`, and K's highlights and artifact rings are world gizmos
+the map never reads.
+The wheel zooms the map around the pointer (`ui/map_view.rs`: `MapView`, from
+the whole map in to a quarter of its width and height, `ZOOM_MAX` 4, 1.3x a
+notch) and a left drag slides it when zoomed. The whole map is one sheet
+(`MapSheet`) inside a clipping frame (`MapFrame`) that `apply_view` sizes and
+slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
+scale with it (16 px at least), text and pins keep their size. While the pointer
+is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
+`PreUpdate` after `InputSystems`, clearing what it takes): the camera does not
+zoom and the click gives no order. The player's own pins (`ui/map_pins.rs`,
+`world::MapMarks`, at most `MARK_CAP` = 64): right click on the map drops a
+red-pencil cross (`pin_mark`) and opens a one-line note (up to `NOTE_CHARS` =
+40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
+note's while it is open, so WASD, Q, N and M type or do nothing, and Esc cancels
+the box and does not pause); right click on a pin rubs it out, a left drag on one
+moves it. Pins may stand on unsurveyed ground (they lie over the fog) and
+reveal nothing. They are saved (see Saves, `mark` lines) and a load in place
+restores them; a full map says so in the hint line. Tests in `ui/map_view.rs`,
+`ui/map_pins.rs` and `world/marks.rs`.
 K (`zone/highlight.rs`, state `Highlight`, like V's `Shroud`) highlights every
 anomaly, found or not, for testing: its true footprint (a linked bolt's whole
 gap included, `footprint_outline`) as a glowing gizmo line 0.15 m over the
@@ -3466,7 +3487,13 @@ the stalker stands still.
   wrecked hull, `damage <hull> wrecked` (`Fleet`, `Condition`). They are read the same way
   (anywhere, a bad one dropped alone with a warning); none are written for no
   wrecks and an intact fleet, so older saves write back byte for byte. A
-  replay keeps the wrecks but not the damage. A file the
+  replay keeps the wrecks but not the damage. After the damage come the
+  player's map pins, `mark <x> <z> <note>` (`world::MapMarks`, one per pin,
+  at most 64, the note up to 40 characters and the rest of the line, where a
+  backslash, a newline and a carriage return are written `\\`, `\n` and `\r`): read wherever
+  they stand, a damaged one dropped alone, extra ones past the cap ignored; a
+  save without any (every one from before) reads with none and writes back
+  byte for byte. A load sets them, a replay keeps the newest save's. A file the
   game can't read (damaged, not UTF-8, no
   permission) is listed as "Unreadable save" and can't be loaded; saving
   over it still asks first.

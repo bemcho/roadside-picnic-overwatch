@@ -78,7 +78,13 @@ stalker's world position (X, Y, Z in meters; Y is up).
   only with a helper within 4 m (Kirill, Tender or the galosh); a full pocket
   leaves the artifact lying and says so. Dying drops it all where you fall
 - **M** — open / close the Harmont map, found anomalies pencilled on it
-  roughly (a few metres off, size rounded)
+  roughly (a few metres off, size rounded); nothing undiscovered shows. Over
+  the open map: **mouse wheel** zooms it around the pointer (whole map to a
+  quarter of its width), a **left drag** slides it, **right click** drops your
+  own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
+  **Esc** drops the pin; WASD, Q, N and M are note letters while it is open),
+  right click on a pin rubs it out, a left drag on one moves it. Up to 64
+  pins, saved with the game, never revealing anything
 - **N** — mute / unmute game audio
 - **V** — lift / restore the fog of war (for testing)
 - **K** — highlight every anomaly, and ring and name every artifact still lying in the Zone (for testing)
@@ -127,7 +133,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 
 | Section | Code |
 |---|---|
-| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places}.rs`, `ui/{tooltip,map,locator}.rs` |
+| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places}.rs`, `ui/{tooltip,map,map_view,map_pins,locator}.rs`, `world/marks.rs` |
 | Terrain, roads, ground LODs, terrain textures; Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material}.rs`, `shaders/terrain.wesl`, `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |

@@ -504,7 +504,14 @@ pub const CREATURE_COPY: [Entry; 16] = [
 /// Title shown in the pause menu.
 pub const PAUSE_TITLE: &str = "PAUSED";
 pub const MAP_TITLE: &str = "HARMONT AND THE ZONE";
-pub const MAP_HINT: &str = "M: close the map";
+pub const MAP_HINT: &str =
+    "M: close the map | wheel: zoom | drag: slide | right click: a pin, again to rub it out";
+/// The hint while a pin's note is being typed.
+pub const MAP_HINT_NOTE: &str = "Type a note | Enter: keep it | Esc: drop the pin";
+/// The hint when the map holds as many pins as it can.
+pub const MAP_HINT_FULL: &str = "The map holds no more pins: right click one to rub it out";
+/// The text cursor after a note being typed.
+pub const MAP_NOTE_CARET: &str = "_";
 /// A bird on the map, its wings up and down.
 pub const MAP_BIRD: [&str; 2] = ["v", "-"];
 

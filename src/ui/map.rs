@@ -15,6 +15,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::ui::RelativeCursorPosition;
 
 use super::text;
 use crate::assets;
@@ -36,6 +37,20 @@ const MARKER: f32 = 12.0;
 
 #[derive(Component)]
 pub(super) struct MapOverlay;
+
+/// The window the map shows through: it clips the sheet and reads the pointer.
+#[derive(Component)]
+pub(super) struct MapFrame;
+
+/// The map as one sheet inside the frame, scaled and slid by `MapView` so
+/// that everything on it (the fog, the pencil loops, the birds, the pins)
+/// stays aligned. It holds the pencilled pin's image.
+#[derive(Component)]
+pub(super) struct MapSheet(pub Handle<Image>);
+
+/// The hint line under the map.
+#[derive(Component)]
+pub(super) struct MapHint;
 
 #[derive(Component)]
 pub(super) struct MapFog;
@@ -75,6 +90,8 @@ const PENCIL_ROUNDING: f32 = 5.0;
 /// A mark is never drawn smaller than this, in pixels: most footprints are
 /// a few pixels across on the map.
 const PENCIL_MIN: f32 = 16.0;
+/// The red pencil of the player's own pins.
+pub(super) const PIN_RED: [u8; 3] = [150, 36, 28];
 const GRAPHITE: Color = Color::srgba(0.16, 0.15, 0.14, 0.9);
 
 /// The fog texture's size: one texel per survey cell across the map.
@@ -85,7 +102,7 @@ fn fog_size() -> UVec2 {
 }
 
 /// Where a world position lies on the map, as a share of its width and height.
-fn on_map(at: Vec2) -> Vec2 {
+pub(super) fn on_map(at: Vec2) -> Vec2 {
     map_pixel(at) / MAP_SIZE
 }
 
@@ -109,15 +126,12 @@ pub(super) fn spawn_map(
     fog.sampler = ImageSampler::linear();
     let fog = images.add(fog);
     let pencil = images.add(pencil_loop());
+    let pin = images.add(pin_mark());
     let fill = Node {
         position_type: PositionType::Absolute,
         width: Val::Percent(100.0),
         height: Val::Percent(100.0),
         ..default()
-    };
-    let stretched = |image| ImageNode {
-        image_mode: NodeImageMode::Stretch,
-        ..ImageNode::new(image)
     };
     let label = |content: &'static str, size: f32| {
         (
@@ -150,55 +164,76 @@ pub(super) fn spawn_map(
             overlay.spawn(label(text::MAP_TITLE, 26.0));
             overlay
                 .spawn((
+                    MapFrame,
+                    RelativeCursorPosition::default(),
                     Node {
                         height: Val::Percent(HEIGHT),
                         aspect_ratio: Some(MAP_SIZE.x / MAP_SIZE.y),
                         border: UiRect::all(Val::Px(2.0)),
+                        overflow: Overflow::clip(),
                         ..default()
                     },
                     BorderColor::all(Color::srgb(0.66, 0.52, 0.30)),
                 ))
                 .with_children(|frame| {
-                    frame.spawn((fill.clone(), stretched(server.load(assets::UI_MAP))));
-                    frame.spawn((MapPencils(pencil), fill.clone()));
-                    frame.spawn((MapFog, fill.clone(), stretched(fog)));
-                    for index in 0..BIRDS {
-                        frame.spawn((
-                            MapBird(index),
-                            Text::new(text::MAP_BIRD[0]),
-                            TextFont {
-                                font_size: FontSize::Px(15.0),
-                                ..default()
-                            },
-                            TextColor(Color::srgba(0.08, 0.08, 0.09, 0.85)),
-                            Node {
-                                position_type: PositionType::Absolute,
-                                ..default()
-                            },
-                        ));
-                    }
-                    frame.spawn((
-                        MapStalker,
-                        Node {
-                            position_type: PositionType::Absolute,
-                            width: Val::Px(MARKER),
-                            height: Val::Px(MARKER),
-                            margin: UiRect::new(
-                                Val::Px(-MARKER / 2.0),
-                                Val::ZERO,
-                                Val::Px(-MARKER / 2.0),
-                                Val::ZERO,
-                            ),
-                            border: UiRect::all(Val::Px(2.0)),
-                            border_radius: BorderRadius::MAX,
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgb(1.0, 0.85, 0.1)),
-                        BorderColor::all(Color::srgb(0.1, 0.08, 0.02)),
-                    ));
+                    frame
+                        .spawn((MapSheet(pin), fill.clone()))
+                        .with_children(|sheet| spawn_sheet(sheet, &fill, &server, pencil, fog));
                 });
-            overlay.spawn(label(text::MAP_HINT, 16.0));
+            overlay.spawn((MapHint, label(text::MAP_HINT, 16.0)));
         });
+}
+
+/// What lies on the sheet, bottom to top: the map, the pencil's layer, the
+/// fog, the birds and the stalker.
+fn spawn_sheet(
+    sheet: &mut ChildSpawnerCommands,
+    fill: &Node,
+    server: &AssetServer,
+    pencil: Handle<Image>,
+    fog: Handle<Image>,
+) {
+    let stretched = |image| ImageNode {
+        image_mode: NodeImageMode::Stretch,
+        ..ImageNode::new(image)
+    };
+    sheet.spawn((fill.clone(), stretched(server.load(assets::UI_MAP))));
+    sheet.spawn((MapPencils(pencil), fill.clone()));
+    sheet.spawn((MapFog, fill.clone(), stretched(fog)));
+    for index in 0..BIRDS {
+        sheet.spawn((
+            MapBird(index),
+            Text::new(text::MAP_BIRD[0]),
+            TextFont {
+                font_size: FontSize::Px(15.0),
+                ..default()
+            },
+            TextColor(Color::srgba(0.08, 0.08, 0.09, 0.85)),
+            Node {
+                position_type: PositionType::Absolute,
+                ..default()
+            },
+        ));
+    }
+    sheet.spawn((
+        MapStalker,
+        Node {
+            position_type: PositionType::Absolute,
+            width: Val::Px(MARKER),
+            height: Val::Px(MARKER),
+            margin: UiRect::new(
+                Val::Px(-MARKER / 2.0),
+                Val::ZERO,
+                Val::Px(-MARKER / 2.0),
+                Val::ZERO,
+            ),
+            border: UiRect::all(Val::Px(2.0)),
+            border_radius: BorderRadius::MAX,
+            ..default()
+        },
+        BackgroundColor(Color::srgb(1.0, 0.85, 0.1)),
+        BorderColor::all(Color::srgb(0.1, 0.08, 0.02)),
+    ));
 }
 
 pub(super) fn despawn_map(mut commands: Commands, maps: Query<Entity, With<MapOverlay>>) {
@@ -281,6 +316,34 @@ fn pencil_mark(index: u16, at: Vec2, radius: f32) -> (Vec2, f32) {
     (at + Vec2::from_angle(angle) * miss, loose)
 }
 
+/// Presses the pencil at (`x`, `y`) on a square RGBA image `size` texels
+/// across: a soft dot of `rgb`, darker where `press` is near 1.
+fn stamp(data: &mut [u8], size: usize, (x, y): (f32, f32), press: f32, rgb: [u8; 3]) {
+    for py in (y as usize).saturating_sub(2)..(y as usize + 3).min(size) {
+        for px in (x as usize).saturating_sub(2)..(x as usize + 3).min(size) {
+            let near = Vec2::new(px as f32 + 0.5 - x, py as f32 + 0.5 - y).length();
+            let alpha = (press * (1.0 - near / 1.6)).clamp(0.0, 1.0);
+            let texel = &mut data[(py * size + px) * 4..][..4];
+            texel[..3].copy_from_slice(&rgb);
+            texel[3] = texel[3].max((alpha * 255.0) as u8);
+        }
+    }
+}
+
+fn square_image(size: usize, data: Vec<u8>) -> Image {
+    Image::new(
+        Extent3d {
+            width: size as u32,
+            height: size as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    )
+}
+
 /// A pencil loop drawn by hand, made once: a wobbly ring, a little squashed,
 /// that overshoots where it began and is darker where the pencil pressed.
 fn pencil_loop() -> Image {
@@ -292,32 +355,35 @@ fn pencil_loop() -> Image {
         let angle = t * TAU + 0.6;
         let reach = middle
             * (0.78 + 0.07 * (3.0 * angle).sin() + 0.04 * (7.0 * angle + 1.0).sin() + 0.05 * t);
-        let (x, y) = (
+        let at = (
             middle + angle.cos() * reach,
             middle + angle.sin() * reach * 0.9,
         );
         let press = 0.55 + 0.45 * (t * 9.0).sin().abs();
-        for py in (y as usize).saturating_sub(2)..(y as usize + 3).min(SIZE) {
-            for px in (x as usize).saturating_sub(2)..(x as usize + 3).min(SIZE) {
-                let near = Vec2::new(px as f32 + 0.5 - x, py as f32 + 0.5 - y).length();
-                let alpha = (press * (1.0 - near / 1.6)).clamp(0.0, 1.0);
-                let texel = &mut data[(py * SIZE + px) * 4..][..4];
-                texel[..3].copy_from_slice(&[40, 38, 35]);
-                texel[3] = texel[3].max((alpha * 255.0) as u8);
-            }
+        stamp(&mut data, SIZE, at, press, [40, 38, 35]);
+    }
+    square_image(SIZE, data)
+}
+
+/// The player's own pin, made once: a red-pencil cross, two strokes that
+/// wobble and overshoot a little, so it reads as another hand than the
+/// stalker's graphite loops.
+fn pin_mark() -> Image {
+    const SIZE: usize = 32;
+    let mut data = vec![0u8; SIZE * SIZE * 4];
+    for (from, to) in [((6.0, 7.0), (26.0, 25.0)), ((25.0, 6.0), (7.0, 26.0))] {
+        for step in 0..120 {
+            let t = step as f32 / 120.0 * 1.08 - 0.04;
+            let wobble = (t * 11.0).sin() * 0.7;
+            let at = (
+                from.0 + (to.0 - from.0) * t + wobble,
+                from.1 + (to.1 - from.1) * t - wobble,
+            );
+            let press = 0.7 + 0.3 * (t * 7.0).sin().abs();
+            stamp(&mut data, SIZE, at, press, PIN_RED);
         }
     }
-    Image::new(
-        Extent3d {
-            width: SIZE as u32,
-            height: SIZE as u32,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    )
+    square_image(SIZE, data)
 }
 
 /// A found anomaly as the pencil needs it: what, where, and a bolt's partner.

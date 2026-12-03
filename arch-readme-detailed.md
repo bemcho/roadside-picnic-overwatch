@@ -2606,7 +2606,14 @@ the surveyed land show only what kind of place they are" (`:3`).
 106 x 58 fog image, one texel per 32 m survey cell, "redrawn only when the map
 opens or the survey grows" (`map.rs:5-7`); opaque because "the UI blends in
 linear light" and any transparency shows the paper (`:23-25`). Opening it does
-not pause the game.
+not pause the game. Everything on it lies on one `MapSheet` node in a clipping
+`MapFrame`; `MapView` (`ui/map_view.rs`) is the zoom (1 to 4) and centre, and
+`apply_view` turns it into the sheet's size and offset, so zoom keeps the fog,
+pencil loops, birds and pins aligned. `map_pins::map_input` runs in `PreUpdate`
+after `InputSystems`: with the pointer over the open map it takes the wheel and
+the clicks (clearing them from the game's inputs), and with a pin's note open it
+takes every key. The player's pins are `world::MapMarks` (saved as `mark`
+lines).
 
 **The locator ring** (`ui/locator.rs`) is a world-space mesh, not a UI node: 96
 segments laid every frame on the rendered ground, read from a `MeshPatch` of the

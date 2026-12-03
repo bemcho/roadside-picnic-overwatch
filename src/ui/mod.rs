@@ -8,12 +8,15 @@ mod death;
 mod inventory;
 mod locator;
 mod map;
+mod map_pins;
+mod map_view;
 mod saves;
 mod splash;
 pub mod text;
 mod tooltip;
 
 use bevy::diagnostic::{Diagnostic, DiagnosticsStore, FrameTimeDiagnosticsPlugin};
+use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
 
@@ -24,7 +27,7 @@ use crate::player::{
 };
 use crate::save::ProgressSaved;
 use crate::states::{AppState, CutScene, InGamePhase};
-use crate::world::{ArtifactDisplay, Errand, RescueMenu, Sky, Weather, WorldClock};
+use crate::world::{ArtifactDisplay, Errand, MapMarks, RescueMenu, Sky, Weather, WorldClock};
 use crate::zone::artifacts::ARTIFACTS;
 use crate::zone::collect::{Collected, Collectible, Hoard, PickupRefused};
 use crate::zone::stash::STASHES;
@@ -119,6 +122,16 @@ impl Plugin for UiPlugin {
             (spawn_hud, locator::spawn_locator, map::spawn_map),
         )
         .add_systems(OnExit(AppState::InGame), (despawn_hud, map::despawn_map))
+        .init_resource::<map_view::MapView>()
+        .init_resource::<map_pins::MapDraft>()
+        .init_resource::<MapMarks>()
+        // Before the game reads the wheel, clicks and keys the open map takes.
+        .add_systems(
+            PreUpdate,
+            map_pins::map_input
+                .after(InputSystems)
+                .run_if(in_state(InGamePhase::Running)),
+        )
         .add_systems(
             Update,
             (
@@ -126,6 +139,8 @@ impl Plugin for UiPlugin {
                 map::update_map,
                 map::pencil_found,
                 map::fly_map_birds,
+                map_view::apply_view,
+                map_pins::draw_pins,
             )
                 .chain()
                 .run_if(in_state(InGamePhase::Running)),
@@ -962,6 +977,10 @@ pub(crate) mod tests {
         .init_resource::<crate::zone::inventory::Inventory>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
+        // The open map takes the wheel, the pointer's motion and typed notes.
+        .init_resource::<bevy::input::mouse::AccumulatedMouseScroll>()
+        .init_resource::<bevy::input::mouse::AccumulatedMouseMotion>()
+        .add_message::<bevy::input::keyboard::KeyboardInput>()
         .init_resource::<AudioMode>()
         .init_resource::<ZoneRun>()
         .init_resource::<Terrain>()

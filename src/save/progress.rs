@@ -7,7 +7,7 @@ use bevy::prelude::*;
 
 #[cfg(test)]
 use crate::world::Explored;
-use crate::world::{baked_spot, resolve_prop};
+use crate::world::{MapMarks, baked_spot, resolve_prop};
 use crate::zone::carry::{Placed, PlacedProps};
 use crate::zone::collect::{Claimed, Collectible, Hoard};
 use crate::zone::inventory::Inventory;
@@ -47,6 +47,10 @@ const WRECK: &str = "wreck";
 /// The key of a wrecked vehicle's line, one per hull the anomalies have
 /// wrecked, written after the wrecks.
 const DAMAGE: &str = "damage";
+/// The key of a map mark's line, `mark <x> <z> <note>`, one per pin the player
+/// put on the M map (`world::MapMarks`), written after the damage lines. The
+/// note is the rest of the line, with `\\`, newline and carriage return escaped.
+const MARK: &str = "mark";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Progress {
@@ -90,6 +94,9 @@ pub(crate) struct Progress {
     /// Which of the stalker's vehicles are wrecked (`damage` lines, one per
     /// wrecked hull): the car's describes `car`, or its wrecked placeholder.
     pub fleet: Fleet,
+    /// The player's own pins on the M map (`mark` lines); none in a save from
+    /// before them.
+    pub marks: MapMarks,
 }
 
 impl Progress {
@@ -130,6 +137,7 @@ impl Progress {
         let placed: String = self.placed.placed().iter().map(placed_line).collect();
         let wrecks: String = self.wrecks.records().iter().map(wreck_line).collect();
         let damage = damage_lines(&self.fleet);
+        let marks = self.marks.to_lines();
         let chapter = if self.chapter_one {
             "chapter1 done\n"
         } else {
@@ -147,7 +155,7 @@ impl Progress {
             format!("finished {}\n", chapters.join(" "))
         };
         format!(
-            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{placed}{wrecks}{damage}{chapter}{chapter_four}{finished}{NUTS} {nuts}\nsurveyed {surveyed}\n",
+            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{placed}{wrecks}{damage}{marks}{chapter}{chapter_four}{finished}{NUTS} {nuts}\nsurveyed {surveyed}\n",
             self.saved_at, self.hours, self.car_yaw
         )
     }
@@ -176,6 +184,8 @@ impl Progress {
             lines.into_iter().partition(|line| key(line) == WRECK);
         let (damage, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == DAMAGE);
+        let (marks, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == MARK);
         let mut lines = lines.into_iter().peekable();
         let v1 = match lines.next()? {
             HEADER => false,
@@ -273,6 +283,7 @@ impl Progress {
             placed: placed.iter().filter_map(|line| placed_prop(line)).collect(),
             wrecks: read_wrecks(&wrecks),
             fleet: read_damage(&damage),
+            marks: MapMarks::from_lines(&marks),
         })
     }
 }
@@ -611,6 +622,7 @@ pub(crate) fn sample() -> Progress {
         placed: PlacedProps::default(),
         wrecks: sample_wrecks(),
         fleet: sample_fleet(),
+        marks: MapMarks::default(),
     }
 }
 
@@ -755,6 +767,27 @@ mod tests {
         let cut = &text[..text.len() / 2];
         let restored = Progress::from_text(cut).map(|progress| progress.surveyed);
         assert!(restored.is_none_or(|cells| Explored::from_cells(cells).is_none()));
+    }
+
+    #[test]
+    fn map_marks_round_trip_in_a_save_and_old_saves_read_without_them() {
+        let mut saved = progress();
+        assert!(!saved.to_text().contains("mark"), "none written for none");
+        saved
+            .marks
+            .place(Vec2::new(-512.5, 80.25), "camp by the well");
+        saved
+            .marks
+            .place(Vec2::new(30.0, -7.0), "line one\nsurveyed 1\\ x");
+        let text = saved.to_text();
+        assert_eq!(text.matches("\nmark ").count(), 2);
+        let read = Progress::from_text(&text).expect("a save");
+        assert_eq!(read.marks, saved.marks, "the same pins and notes");
+        assert_eq!(read, saved);
+        // A save from before the marks has none and reads as ever.
+        let old = Progress::from_text(V2_WITHOUT_REMAINS).expect("an old save");
+        assert!(old.marks.marks().is_empty());
+        assert_eq!(old.found, vec![3, 9, 12]);
     }
 
     /// A v2 save from before remains, as the game wrote it.
