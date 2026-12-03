@@ -1255,7 +1255,8 @@ the stalker stands still.
   too) carries a synthesized 2 s loop, blade slap at 11 passes a second over
   rotor wash, a turbine whine and the tail rotor, while its rotor turns. It
   follows the helicopter, rises in pitch (0.35 to 1 times) and swells as the
-  rotor spins up, and stops when it rests; full within about 30 m.
+  rotor spins up, and stops when it rests; its loudness follows the distance law
+  (`Reach::Rotor`, gone by 400 m, see *Distance law* under Audio).
 - **Perimeter guns** (`src/world/turrets.rs`, `turrets/{scan,fire,beam}.rs`): twelve
   automatic guns stand on top of the Perimeter wall (`cordon::perimeter_top`,
   about 9 m up), alternating a gatling and a naval mount, evenly spread
@@ -2868,7 +2869,8 @@ the stalker stands still.
   is written as `unnamed:<n>` and counted on stderr.
 - **Audio** (`src/audio/`) is synthesized at startup. The hangar splash plays
   the hangar's low hum (tones only, no noise bed: `effects::hangar`), a far
-  bald's 64 Hz hum (`effects::far_bald`) and, every 6-16 s, a quiet flat call
+  bald's 64 Hz hum (`effects::far_bald`, volume 0.03, about -15 dB
+  under the hangar's own, barely there) and, every 6-16 s, a quiet flat call
   of a bird or a mutant (`audio/splash.rs`, test
   `the_splash_calls_come_seldom_and_softly`); all stop when the game starts.
   In the Zone: looping ambience
@@ -2945,8 +2947,8 @@ the stalker stands still.
   *Anomaly voices* (`audio/anomalies.rs`, all clips made once at startup in
   `AnomalySounds`): one looping spatial voice per (anomaly, `Hum`) heard at
   the listener's ear, culled past `CULL` 60 m from the edge; its gain is
-  peak x (1 - across/reach)^2 x the phase factor, spatial scale 1/60 (so the
-  gain, not the panner, fades it). Loops (reach from the edge, peak): bald
+  peak x `falloff::gain(across, Reach::Within(reach))` x the phase factor,
+  spatial scale 1/60 (so the gain, not the panner, fades it). Loops (reach from the edge, peak): bald
   hum, 31 and 31.3 Hz with harmonics beating at 0.3 Hz plus a 62/62.6 Hz
   octave pair as loud as the fundamental, for laptop speakers (15 m, 0.9) and inflow
   hiss (6 m, 0.35); fed grinder creak, fading over `SETTLING` 90 s after a
@@ -2967,10 +2969,27 @@ the stalker stands still.
   heat patch. Pausing despawns every voice and cue; mute (N) starts new
   voices muted and plays no cues; all leave with the Zone (`DespawnOnExit`).
   Playback follows the system's default audio output.
+  *Distance law* (`audio/falloff.rs`): every positional sound (creatures,
+  guns, blasts, nuts, anomaly cues and hums, rotors) gets its loudness from one
+  pure function, `gain(distance, Reach)`: inverse distance beyond a floor of an
+  eighth of the class's reach (at least 1 m, gain 1 inside), times a smoothstep
+  cut over the last 30% of the reach, so it falls monotonely and is exactly 0 at
+  the reach. The distance is `falloff::distance(ears, source)`: ground plane plus
+  height difference from the audio `Ears` (the camera's `ViewFocus`), never the
+  camera's height, so the shoulder view and the zoom hear alike. Each sound's
+  `SpatialScale` is `1/reach` (`engine_scale`), so rodio's own 1/d^2 attenuation
+  stays off and only pans. Reaches (m): creature step 38, impact 40, nut clink
+  45, wings 51, whine 62, call 76, ghost gust 90, yelp 96, growl/alarm/strike
+  108, bird call 155, bald slam 160, thunder 250, rotor 400, gun 650, blast 900;
+  the small tell cues and anomaly hums use `Reach::Within(m)`. Before, each
+  class had its own near/far and a squared linear fade; pinned in `cargo test`
+  (`falloff::tests`).
   *Footsteps* (`audio/footsteps.rs`) sound the ground underfoot: weeds, earth,
   mud, gravel (crushed stone), asphalt, rock, stepping stones and metal, each
-  synthesized for walking, running and crawling (24 clips); a landing plays
-  the surface's running step. `world/footing.rs` decides it when a step lands.
+  synthesized for walking, running and crawling (24 clips), half as loud as the
+  first design (`MILDNESS` 0.5, -6 dB), through a one-pole low-pass near 2.5 kHz
+  (`SOFTEN`) and a 12 ms attack (`ATTACK`), with the jump half as loud and
+  lower (120 Hz); a landing plays the surface's running step. `world/footing.rs` decides it when a step lands.
   Standing more than 8 cm above the rendered ground, the stalker is on a solid:
   its `Underfoot` tag (vehicles, wagons and wrecks are metal, boulders and the
   roadside rocks rock, the marsh's rocks stepping stones and its mud mounds

@@ -40,6 +40,14 @@ pub(super) const TREADS: [Tread; 3] = [
     },
 ];
 
+/// Every step's loudness against the first design: half, -6 dB.
+const MILDNESS: f32 = 0.5;
+/// The one-pole low-pass over the whole step (0..1, smaller is duller): its
+/// cutoff sits near 2.5 kHz, taking the click off the heel.
+const SOFTEN: f32 = 0.3;
+/// Seconds the step takes to reach full level.
+const ATTACK: f32 = 0.012;
+
 /// A two-pole band-pass (a state-variable filter), for resonant textures.
 #[derive(Default)]
 struct Band {
@@ -88,6 +96,7 @@ pub(super) fn footstep(footing: Footing, tread: Tread) -> Arc<[u8]> {
     let (mut low, mut grain) = (0.0, 0.0);
     let mut band = Band::default();
     let count = (duration * SAMPLE_RATE as f32) as usize;
+    let mut soft = 0.0;
     let samples = (0..count).map(|i| {
         let t = i as f32 / SAMPLE_RATE as f32;
         let fade = 1.0 - t / duration;
@@ -176,7 +185,8 @@ pub(super) fn footstep(footing: Footing, tread: Tread) -> Arc<[u8]> {
                     + drag
             }
         };
-        sample * gain * (t / 0.004).min(1.0) * fade
+        soft += (sample - soft) * SOFTEN;
+        soft * gain * MILDNESS * (t / ATTACK).min(1.0) * fade
     });
     encode_wav(count, samples)
 }
@@ -193,13 +203,26 @@ mod tests {
     }
 
     #[test]
+    fn steps_are_half_as_loud_and_mild() {
+        // The loudest surface at the loudest gait stayed under 0.55 before
+        // (peak 0.98 at the limit); halved and softened it stays under 0.4.
+        for footing in Footing::ALL {
+            for tread in TREADS {
+                let clip = samples(&footstep(footing, tread));
+                let peak = clip.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
+                assert!(peak < 0.4, "{footing:?} peaks at {peak}");
+            }
+        }
+    }
+
+    #[test]
     fn every_ground_and_gait_sounds_its_own_step_without_clipping() {
         let mut heard = Vec::new();
         for footing in Footing::ALL {
             for tread in TREADS {
                 let clip = samples(&footstep(footing, tread));
                 let peak = clip.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
-                assert!((0.04..0.98).contains(&peak), "{footing:?} peaks at {peak}");
+                assert!((0.025..0.98).contains(&peak), "{footing:?} peaks at {peak}");
                 assert!(
                     clip.last().is_some_and(|s| s.abs() < 0.01),
                     "{footing:?} clicks off"

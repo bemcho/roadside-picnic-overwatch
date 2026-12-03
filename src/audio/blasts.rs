@@ -4,17 +4,15 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use bevy::audio::{PlaybackSettings, SpatialListener, SpatialScale, Volume};
+use bevy::audio::{PlaybackSettings, SpatialListener, Volume};
 use bevy::prelude::*;
 
 use crate::states::{AppState, InGamePhase};
 use crate::world::Blast;
 
+use super::falloff::{self, Reach};
 use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
 
-/// Heard at full strength within `NEAR` meters, fading out by `FAR`.
-const NEAR: f32 = 120.0;
-const FAR: f32 = 900.0;
 const LENGTH: f32 = 2.6;
 
 #[derive(Resource)]
@@ -49,16 +47,16 @@ fn boom() -> Arc<[u8]> {
 }
 
 fn settings(distance: f32, mode: &AudioMode) -> Option<PlaybackSettings> {
-    if distance >= FAR {
+    let loudness = falloff::gain(distance, Reach::Blast);
+    if loudness <= 0.0 {
         return None;
     }
-    let feather = ((FAR - distance) / (FAR - NEAR)).clamp(0.0, 1.0);
     Some(
         mode.settings(
             PlaybackSettings::DESPAWN
                 .with_spatial(true)
-                .with_spatial_scale(SpatialScale::new(1.0 / NEAR))
-                .with_volume(Volume::Linear(feather * feather)),
+                .with_spatial_scale(falloff::engine_scale(Reach::Blast))
+                .with_volume(Volume::Linear(loudness)),
         ),
     )
 }
@@ -79,7 +77,8 @@ pub(super) fn play_blast_sounds(
         return;
     }
     for blast in blasts.read() {
-        let Some(playback) = settings(listener.translation().distance(blast.at), &mode) else {
+        let Some(playback) = settings(falloff::distance(listener.translation(), blast.at), &mode)
+        else {
             continue;
         };
         commands.spawn((
@@ -100,13 +99,13 @@ mod tests {
         let near = settings(80.0, &AudioMode::Audible).expect("heard near");
         assert!(near.spatial && near.volume.to_linear() > 0.99);
         assert!(
-            settings(700.0, &AudioMode::Audible)
+            settings(800.0, &AudioMode::Audible)
                 .expect("far")
                 .volume
                 .to_linear()
                 < 0.1
         );
-        assert!(settings(FAR, &AudioMode::Audible).is_none());
+        assert!(settings(Reach::Blast.metres(), &AudioMode::Audible).is_none());
         let wav = boom();
         assert_eq!(wav.len(), 44 + 2 * (LENGTH * SAMPLE_RATE as f32) as usize);
     }
