@@ -20,6 +20,7 @@ mod indoors;
 mod institute;
 mod landscape;
 mod map;
+mod marks;
 mod marsh;
 mod places;
 mod plants;
@@ -75,6 +76,9 @@ pub(crate) use indoors::Indoors;
 #[cfg(test)]
 pub(crate) use map::RAILWAY;
 pub(crate) use map::{MAP_SIZE, METERS_PER_PIXEL, map, map_pixel};
+#[cfg(test)]
+pub use marks::MARK_CAP;
+pub use marks::{MapMarks, NOTE_CHARS};
 pub use places::{Describe, Explored, Place, SURVEY_CELL, place_at, structure_on_ray};
 pub(crate) use plants::PlantsGrowing;
 #[cfg(test)]
