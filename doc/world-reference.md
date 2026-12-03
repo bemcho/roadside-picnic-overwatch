@@ -2294,13 +2294,19 @@ the stalker stands still.
   eight mud clods into the air (up to about 0.6 m high). They fall within
   0.75 s; a crater stays on the terrain, not a circle marking the full
   footprint. The terrain mesh cannot be cut, so depth is mesh and shading
-  (`impact.rs`: `crater()`, `feather()`, `PROFILE`): a flat basin floor on
-  the ground with a glossy dark puddle (r 0.2 m, roughness 0.06), a steep
-  near-black wall rising 0.23 m to an uneven heaped crest about 1 m across,
-  an outer slope that meets the ground at 1.12 m, five flung clods lying out
-  to 1.5 m, and a separate alpha-blended dark feather fading out at 1.6 m.
-  Crater and feather meshes are built once and shared; each impact is one
-  entity with two children. Overlapping craters float 18-35 mm above the
+  (`impact.rs`: `crater()`, `feather()`, `PROFILE`), all in the bald's dark
+  olive-brown mud (`MUD`, linear 0.062/0.059/0.038, a shade darker than the
+  bald's ground): a flat basin floor on the ground with a darker glossy
+  puddle (r 0.28 m, roughness 0.15, reflectance 0.12), a steep near-black
+  wall, about 0.7 m across at its top, rising 0.1 m to an uneven heaped crest
+  about 0.95 m across whose top is a wet band (`CREST`, roughness 0.5, its own
+  mesh over the same vertex buffer), an outer slope that meets the ground at
+  0.82 m, five flung clods lying out to 1.15 m, and a separate alpha-blended
+  dark feather
+  fading out at 1.35 m. The low crest lets the usual camera pitch see into
+  the hole.
+  Crater, crest and feather meshes are built once and shared; each impact is
+  one entity with three children. Overlapping craters float 18-35 mm above the
   ground by `id % 8` (`layer_lift`), so they do not z-fight. On a slope the
   crater is tilted to the ground normal (`mud_pose`). The solid-clearance
   test still uses the 0.62 m rim reach, not the feather.
