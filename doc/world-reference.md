@@ -1814,11 +1814,16 @@ the stalker stands still.
   full scan with unbent materials. Batched reeds read the same cells when
   built. Folded plants have expanded frustum bounds but still crossfade
   from the root. `terrain.wesl` blends strengths by kind: a bald's ground
-  becomes its own wet, churned olive-brown mud (kind 1: dark silt tinted by the
-  earth maps, black-olive standing puddles in the earth height map's low spots,
-  roughness down to 0.34 and 0.08 in the puddles, the normal pulled toward the
-  mesh's, all feathered out by the B taper so a 13.5 m or a 31.5 m disc fades
-  into the surrounding ground), dry heat patches' baked soil and glaze streaks
+  becomes its own dark, wet, churned olive-black mud (kind 1: silt of albedo
+  about 0.04, toned by two broad value noises, one turned against the earth
+  map, so the earth map's 1.8 m tiles add only grain and do not repeat as
+  scales; small black standing puddles, 2-5 % of it, where a finer turned
+  noise meets the broad noises' hollows; roughness 0.6 and 0.08 in the
+  puddles; the sky's reflection cut through `specular_occlusion` to a quarter
+  at grazing angles (0.85 from above), so the matte mud does not mirror the
+  sky like ice, and to 0.25-0.95 in the murky puddles; the normal pulled
+  toward the mesh's; all feathered out by the B taper so a 13.5 m or a 31.5 m
+  disc fades into the surrounding ground), dry heat patches' baked soil and glaze streaks
   along linked bolts; a heat patch or bolt overlapping a bald paints over the
   mud. `cargo test --release --test terrain_shader -- --ignored` compiles
   `terrain.wesl` offline the way Bevy's shader cache does (WESL imports resolved

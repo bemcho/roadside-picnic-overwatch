@@ -667,14 +667,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var churn = 0.0;
     var puddle = 0.0;
     if mark.mud > 0.0 {
-        // A bald's ground is wet, churned olive-brown mud: the footprint's taper feathers it out,
-        // the earth map's low spots hold standing water, and the heat patch and bolt paint over it.
+        // A bald's ground is dark, wet, churned olive-black mud: the footprint's taper feathers
+        // it out, and the heat patch and bolt paint over it. Two broad noises, one turned
+        // against the earth map, set its tone, so the earth map's 1.8 m tiles do not repeat
+        // across it as scales; the earth map adds only fine grain. A finer turned noise breaks
+        // the few puddles (2-5 % of it) into small pools in the broad noise's hollows.
         churn = smoothstep(0.04, 0.7, mark.mud);
-        puddle = churn * (1.0 - smoothstep(0.34, 0.5, earth_height + (patches - 0.5) * 0.3));
+        let turned = rotation(0.87) * p.xz;
+        let broad = patch_noise(turned / 3.3 + 11.0) * 0.6 + patch_noise(p.xz / 9.0 - 41.0) * 0.4;
+        let fine = patch_noise(turned / 0.9 - 7.0);
+        let hollow = broad * 0.6 + fine * 0.3 + earth_height * 0.1;
+        puddle = churn * (1.0 - smoothstep(0.25, 0.31, hollow));
         let grain = dot(earth, vec3<f32>(0.2126, 0.7152, 0.0722));
-        let silt = vec3<f32>(0.074, 0.066, 0.036) * (0.55 + earth_height * 0.9 + grain * 0.7);
-        let standing = vec3<f32>(0.026, 0.028, 0.018) * (0.7 + grain * 0.6);
-        albedo = mix(albedo, mix(silt, standing, puddle), churn * 0.92);
+        let tone = 0.5 + broad * 0.6 + (earth_height - 0.5) * 0.2 + grain * 0.3;
+        let silt = vec3<f32>(0.047, 0.047, 0.030) * tone;
+        let standing = vec3<f32>(0.012, 0.014, 0.010) * (0.8 + grain * 0.4);
+        albedo = mix(albedo, mix(silt, standing, puddle), churn * 0.95);
     }
     if mark.heat > 0.0 {
         dry = mark.heat * (0.72 + patches * 0.28);
@@ -705,7 +713,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     );
     let roughness = mix(mix(0.34, 0.98, surface.g), asphalt.roughness, road.a);
     let rough_wet = roughness * mix(1.0, 0.65, wetness);
-    let slick = mix(rough_wet, mix(0.34, 0.08, puddle), churn * 0.85);
+    let slick = mix(rough_wet, mix(0.6, 0.08, puddle), churn * 0.9);
     pbr_input.material.perceptual_roughness = mix(mix(slick, 0.96, dry), 0.18, glass);
     pbr_input.material.metallic = 0.0;
     let occlusion = mix(mix(1.0, surface.r, 0.6), mix(1.0, asphalt.occlusion, 0.6), road.a);
@@ -724,7 +732,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let asphalt_normal_world = normalize(normal + (tilt - normal * dot(tilt, normal)) * 0.8);
     pbr_input.N = normalize(mix(pbr_input.N, asphalt_normal_world, road.a));
     if churn > 0.0 {
-        pbr_input.N = normalize(mix(pbr_input.N, normal, churn * 0.4 + puddle * 0.55));
+        pbr_input.N = normalize(mix(pbr_input.N, normal, churn * 0.5 + puddle * 0.45));
+        // Matte mud would still mirror the pale sky at grazing angles (Fresnel), and read as
+        // ice: it keeps a quarter of the sky's reflection there, most of it seen from above.
+        // The puddles are murky water: as dark at grazing angles, a little glossier above.
+        let graze = smoothstep(0.08, 0.55, facing);
+        let matte = mix(0.25 + 0.6 * graze, 0.25 + 0.7 * graze, puddle);
+        pbr_input.specular_occlusion *= mix(1.0, matte, churn);
     }
     if glass > 0.0 {
         pbr_input.N = normalize(mix(pbr_input.N, normal, glass * 0.75));
