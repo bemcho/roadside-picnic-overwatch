@@ -119,8 +119,8 @@ type OnFoot<'w, 's> =
 /// The stalker on foot within `REACH` of an unclaimed collectible takes it
 /// if it fits what they carry (`Inventory`); if not, it stays where it lies,
 /// and the stalker is told once (not every frame they stand over it).
-/// Taking one inside an anomaly is being inside it: the anomaly judges the
-/// stalker as it would anyway.
+/// An artifact lies just outside its anomaly's edge, so taking one from the
+/// edge is not being inside it.
 pub(super) fn collect_on_foot(
     stalker: OnFoot,
     helpers: Helpers,

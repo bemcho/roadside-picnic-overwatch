@@ -41,8 +41,8 @@ stalker's world position (X, Y, Z in meters; Y is up).
   checkpoints, trees and guards can't be climbed
 - **Space** — jump
 - Walk onto an artifact (on foot) to take it; the HUD names it and the count
-  rises. They lie just inside the anomalies that bred them: read the edge
-  with nuts first
+  rises. They lie just outside the edge of the anomalies that bred them, within
+  reach from outside: nuts still read where the edge is
 - **G** — throw a nut toward the pointer (on foot or from the galosh's deck): an
   anomaly under it gives itself away
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas

@@ -1,5 +1,5 @@
 //! The Zone's artifacts (design 9): born of the anomalies, each kind of
-//! anomaly breeding its own few kinds (`brood`), lying just inside the
+//! anomaly breeding its own few kinds (`brood`), lying just outside the
 //! footprint's edge, and a few common ones loose in the open. Where each lies
 //! is baked offline (`artifact_bake.rs`, `bake_artifacts`) into the generated
 //! table `artifacts/rows.rs`; an artifact's row there is its ID in the save,
@@ -221,10 +221,14 @@ pub(crate) fn pick(brood: &[ArtifactKind], roll: f32) -> Option<ArtifactKind> {
         })
 }
 
-/// An artifact lies this far inside its anomaly's edge (`footprint_edge`
-/// between the two, negative inside), in meters.
+/// An artifact lies this far outside its anomaly's edge (`footprint_edge`
+/// between the two, positive outside), in meters: the stalker takes it from
+/// the edge without stepping in (`NEST_MARGIN` of `collect::REACH` to spare).
 #[cfg(test)]
-pub(crate) const NEST: (f32, f32) = (-0.8, -0.1);
+pub(crate) const NEST: (f32, f32) = (0.2, 0.7);
+/// How much of the pickup reach a nest leaves to spare from the edge.
+#[cfg(test)]
+pub(crate) const NEST_MARGIN: f32 = 0.2;
 
 /// One baked artifact: what, where, and the anomaly (its placement index)
 /// it was born of, or none for one lying loose.
@@ -556,9 +560,9 @@ mod tests {
     }
 
     #[test]
-    fn the_zone_holds_60_to_100_artifacts_none_the_golden_sphere() {
+    fn the_zone_holds_100_to_200_artifacts_none_the_golden_sphere() {
         assert!(
-            (60..=100).contains(&ARTIFACTS.len()),
+            (100..=200).contains(&ARTIFACTS.len()),
             "{} artifacts",
             ARTIFACTS.len()
         );
@@ -572,7 +576,7 @@ mod tests {
     }
 
     #[test]
-    fn each_born_artifact_nests_just_inside_its_own_anomaly() {
+    fn each_born_artifact_nests_just_outside_its_own_anomaly() {
         let inputs = Inputs::new();
         let all = footprints(&inputs.terrain);
         for (id, row) in ARTIFACTS.iter().enumerate() {
@@ -588,6 +592,42 @@ mod tests {
             assert!(
                 (NEST.0..=NEST.1).contains(&edge),
                 "artifact {id} lies {edge:.2} m from its edge"
+            );
+        }
+    }
+
+    #[test]
+    fn the_whole_nest_band_is_within_reach_of_a_spot_on_the_edge() {
+        use crate::zone::collect::REACH;
+        assert!(NEST.0 > 0.0, "outside the edge");
+        assert!(NEST.1 + NEST_MARGIN <= REACH, "{NEST:?} against {REACH}");
+    }
+
+    #[test]
+    fn a_stalker_on_the_edge_reaches_every_born_artifact_and_none_lies_inside() {
+        use crate::zone::collect::REACH;
+        let inputs = Inputs::new();
+        let all = footprints(&inputs.terrain);
+        for (id, row) in ARTIFACTS.iter().enumerate() {
+            let Some(from) = row.from else { continue };
+            let own = &all[usize::from(from)];
+            // Walk from the artifact toward the anomaly until the edge.
+            let toward = (own.center.xz() - row.at).normalize_or_zero();
+            let mut walked = 0.0;
+            while own.edge(&inputs.terrain, row.at + toward * walked) > 0.0 && walked < REACH * 2.0
+            {
+                walked += 0.05;
+            }
+            assert!(
+                walked <= REACH - NEST_MARGIN + 0.05,
+                "artifact {id}: {walked:.2} m from the edge"
+            );
+            assert!(
+                // A bolt's partner pole shares its footprint (`artifact_ground`).
+                all.iter()
+                    .filter(|other| { other.index != from && own.link != Some(other.center.xz()) })
+                    .all(|other| other.edge(&inputs.terrain, row.at) > 0.0),
+                "artifact {id} lies in a footprint"
             );
         }
     }
@@ -721,6 +761,7 @@ mod tests {
                         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
                     })
             });
+        assert!(ARTIFACTS.len() >= 81, "the table only grows");
         assert_eq!(
             digest, 0x96DA_ED13_8C04_A327,
             "an artifact id changed its kind or source"
@@ -745,7 +786,7 @@ mod tests {
                 })
             });
         assert_eq!(
-            digest, 0x5233_E3CD_7C57_1E09,
+            digest, 0x2118_6342_1927_79C7,
             "the artifact table changed: append, never edit (the save keys by row)"
         );
         // The rows reach every kind of anomaly that breeds and has room.

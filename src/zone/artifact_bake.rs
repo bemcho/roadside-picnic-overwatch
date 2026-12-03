@@ -1,5 +1,5 @@
 //! The artifacts' offline bake (design 9): where each anomaly's brood lies,
-//! just inside its edge, and where the loose ones lie in the open. It reads
+//! just outside its edge, and where the loose ones lie in the open. It reads
 //! the anomaly table (`placements`), the scatter bake's world (`Inputs`: the
 //! terrain and the marked routes) and the colliders the running game dumps
 //! (`--dump-colliders`), and writes the game's table, `artifacts/rows.rs`.
@@ -322,10 +322,10 @@ pub(crate) fn nest(
         .map(|(bearing, depth)| {
             let angle = TAU * (turn + bearing as f32 / BEARINGS as f32);
             let depth = (first_depth + depth) % DEPTHS;
-            let inside = NEST.1 - band * (depth as f32 + 0.5) / DEPTHS as f32;
+            let beyond = NEST.1 - band * (depth as f32 + 0.5) / DEPTHS as f32;
             let bearing = Vec2::from_angle(angle);
             let reach = footprint.footprint.reach_toward(bearing);
-            snap(footprint.center.xz() + bearing * (reach + inside))
+            snap(footprint.center.xz() + bearing * (reach + beyond))
         })
         .find(|&at| {
             (NEST.0..=NEST.1).contains(&footprint.edge(terrain, at))
@@ -423,7 +423,7 @@ pub(crate) fn select(
 
 /// The committed table rebaked in place for anomalies whose footprints
 /// changed. The save keys artifacts by row, so every row keeps its id, kind
-/// and source: a born one still just inside its anomaly's edge (and on legal
+/// and source: a born one still just outside its anomaly's edge (and on legal
 /// ground) stays, else it nests again at the new edge in its slot; a loose
 /// one stays where its ground still allows, else takes the next open spot.
 /// A breeding anomaly with a slot no row fills tries again, appended. With
@@ -562,7 +562,7 @@ mod tests {
     }
 
     #[test]
-    fn a_nest_lies_just_inside_the_edge_of_an_open_bald() {
+    fn a_nest_lies_just_outside_the_edge_of_an_open_bald() {
         let inputs = Inputs::new();
         let all = footprints(&inputs.terrain);
         // The scatter's first bald, out on open ground.
@@ -693,7 +693,7 @@ mod tests {
                     let footprint = &all[usize::from(index)];
                     let edge = footprint.edge(&inputs.terrain, row.at);
                     (
-                        format!("{:?} {index}, {:.1} m inside", footprint.kind, -edge),
+                        format!("{:?} {index}, {:.1} m outside", footprint.kind, edge),
                         format!(
                             "ArtifactRow::born({:?}, {:.1}, {:.1}, {index})",
                             row.kind, row.at.x, row.at.y
