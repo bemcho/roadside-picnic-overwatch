@@ -1813,8 +1813,24 @@ the stalker stands still.
   their roots; plants in the mask keep these LODs instead of swapping in a
   full scan with unbent materials. Batched reeds read the same cells when
   built. Folded plants have expanded frustum bounds but still crossfade
-  from the root. `terrain.wesl` blends strengths by kind to dry heat patches'
-  soil and glaze streaks along linked bolts. The texture does not alter
+  from the root. `terrain.wesl` blends strengths by kind: a bald's ground
+  becomes its own dark, wet, churned olive-black mud (kind 1: silt of albedo
+  about 0.04, toned by two broad value noises, one turned against the earth
+  map, so the earth map's 1.8 m tiles add only grain and do not repeat as
+  scales; small black standing puddles, 2-5 % of it, where a finer turned
+  noise meets the broad noises' hollows; roughness 0.6 and 0.08 in the
+  puddles; the sky's reflection cut through `specular_occlusion` to a quarter
+  at grazing angles (0.85 from above), so the matte mud does not mirror the
+  sky like ice, and to 0.25-0.95 in the murky puddles; the normal pulled
+  toward the mesh's; all feathered out by the B taper so a 13.5 m or a 31.5 m
+  disc fades into the surrounding ground), dry heat patches' baked soil and glaze streaks
+  along linked bolts; a heat patch or bolt overlapping a bald paints over the
+  mud. `cargo test --release --test terrain_shader -- --ignored` compiles
+  `terrain.wesl` offline the way Bevy's shader cache does (WESL imports resolved
+  from the cargo registry's Bevy sources, shader defs as features) and validates
+  it with naga, for the forward, forward + `DISTANCE_FOG` and deferred-prepass
+  variants; it cannot see a def Bevy adds at runtime, so a shader change still
+  gets one playtest. The texture does not alter
   collision or what is found.
 
   `tells/weathered.rs` reuses meshes across ghosts and heat patches: each
@@ -2275,9 +2291,26 @@ the stalker stands still.
   the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce
   (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and
   the nut's crunch (heard to 160 m). A bald presses the nut flat and throws
-  five mud clods into the air. They fall within 0.55 s; a dark basin with an
-  irregular raised rim stays on the terrain, not a circle marking the full
-  footprint. The impact uses the hit point or the nearest tested clear patch
+  eight mud clods into the air (up to about 0.6 m high). They fall within
+  0.75 s; a crater stays on the terrain, not a circle marking the full
+  footprint. The terrain mesh cannot be cut, so depth is mesh and shading
+  (`impact.rs`: `crater()`, `feather()`, `PROFILE`), all in the bald's dark
+  olive-brown mud (`MUD`, linear 0.062/0.059/0.038, a shade darker than the
+  bald's ground): a flat basin floor on the ground with a darker glossy
+  puddle (r 0.28 m, roughness 0.15, reflectance 0.12), a steep near-black
+  wall, about 0.7 m across at its top, rising 0.1 m to an uneven heaped crest
+  about 0.95 m across whose top is a wet band (`CREST`, roughness 0.5, its own
+  mesh over the same vertex buffer), an outer slope that meets the ground at
+  0.82 m, five flung clods lying out to 1.15 m, and a separate alpha-blended
+  dark feather
+  fading out at 1.35 m. The low crest lets the usual camera pitch see into
+  the hole.
+  Crater, crest and feather meshes are built once and shared; each impact is
+  one entity with three children. Overlapping craters float 18-35 mm above the
+  ground by `id % 8` (`layer_lift`), so they do not z-fight. On a slope the
+  crater is tilted to the ground normal (`mud_pose`). The solid-clearance
+  test still uses the 0.62 m rim reach, not the feather.
+  The impact uses the hit point or the nearest tested clear patch
   within 0.85 m when a solid covers it. If no such ground is clear, the slam
   still sounds and flattens the nut. Up to 24 marks per bald and 60 in all
   persist under `ZoneRoot` and in optional `bald_impact <id> <bald> <x> <z>`
