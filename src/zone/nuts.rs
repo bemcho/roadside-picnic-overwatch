@@ -612,7 +612,10 @@ mod tests {
             "the impact lies under the root"
         );
         let world = app.world_mut();
-        assert_eq!(world.query::<&MudClod>().iter(world).count(), 5);
+        assert_eq!(
+            world.query::<&MudClod>().iter(world).count(),
+            impact::BURST_CLODS
+        );
         let roots = world
             .query_filtered::<(), With<ZoneRoot>>()
             .iter(world)

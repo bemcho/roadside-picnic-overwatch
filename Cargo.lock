@@ -5307,6 +5307,8 @@ dependencies = [
  "ash",
  "avian3d",
  "bevy",
+ "naga",
+ "wesl",
  "wgpu",
 ]
 
