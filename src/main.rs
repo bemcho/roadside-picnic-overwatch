@@ -12,6 +12,8 @@ mod dump;
 mod frame_trace;
 mod launch;
 mod player;
+#[cfg(not(target_arch = "wasm32"))]
+mod playtest_aid;
 mod render;
 mod save;
 mod states;
@@ -97,6 +99,7 @@ fn main() {
         RamSourcePlugin,
         frame_trace::FrameTracePlugin,
         collider_dump::ColliderDumpPlugin,
+        playtest_aid::PlaytestAidPlugin,
     ));
     app.run();
 }

@@ -48,7 +48,6 @@ pub(in crate::world) struct Machine {
 }
 
 impl Machine {
-    #[cfg(test)]
     pub(super) fn marching(heading: Vec2, speed: f32) -> Self {
         Self { heading, speed }
     }

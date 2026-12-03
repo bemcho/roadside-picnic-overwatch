@@ -108,6 +108,13 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - `cargo run --profile playtest -- --dump-colliders <FILE>` enters the Zone on
   its own, sweeps a stream anchor over the whole map, writes every posed
   collider pillar to a CSV and quits, leaving the save alone. See **Collision**.
+- `cargo run --profile playtest -- --continue --place <mutt|machine|gun-lock> <x> <z>`
+  (repeatable) and `--orders "x,z x,z ..."` are the playtest-only scene aid
+  (`src/playtest_aid.rs`, native only, nothing without the flags): `mutt` and
+  `machine` are put down at (x, z) and lured straight into the nearest anomaly
+  (it judges them, the remains log keeps the body), `gun-lock` is a Mutt standing
+  still in a Perimeter gun's sight; `--orders` queues world waypoints for the
+  stalker as if Shift-clicked, the first at once. `walk.sh` passes them after `--`.
 
 ## World reference
 
@@ -334,6 +341,7 @@ src/
 ├── save/            # seven save slots, their text format, loading in place, the autosave
 ├── frame_trace.rs   # --trace-frames: one CSV row per frame (native only)
 ├── collider_dump.rs # --dump-colliders: sweep the map, write every collider (native only)
+├── playtest_aid.rs  # --place / --orders: stage creatures and waypoints for playtests (native only)
 ├── dump.rs          # world dumps for the offline tools (ignored tests; tests only)
 ├── assets/          # asset path constants + startup preload handles
 ├── audio/           # synthesized ambience, effects, positional creature cues
