@@ -359,4 +359,38 @@ mod tests {
             inside
         );
     }
+
+    /// Every generated collider but the rocks' (`rocks::tests`, fitted to
+    /// their stone) is pinned: regenerating a pillar file changes this hash.
+    /// Measure the new collider with ColliderLab's `colliderfit.jl` first,
+    /// then pin the hash the failure prints.
+    #[test]
+    fn the_other_pillar_files_are_pinned() {
+        const PINNED: u64 = 0xd8d1_18c9_8282_5c13;
+        let mut files: Vec<_> = std::fs::read_dir("src/world/pillars")
+            .expect("the pillar files")
+            .map(|entry| entry.expect("a pillar file").path())
+            .filter(|path| {
+                !path
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with("rock_"))
+            })
+            .collect();
+        files.sort();
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for path in &files {
+            let name = path.file_name().expect("a file name").to_string_lossy();
+            let text = std::fs::read(path).expect("a readable pillar file");
+            // FNV-1a, blind to Windows line ends.
+            for &byte in name
+                .as_bytes()
+                .iter()
+                .chain(&text)
+                .filter(|&&byte| byte != b'\r')
+            {
+                hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        assert_eq!(hash, PINNED, "a pillar file changed: pin {hash:#x}");
+    }
 }

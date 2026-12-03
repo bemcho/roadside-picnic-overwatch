@@ -161,7 +161,7 @@ Rules that hold everywhere:
   Never hardcode ground heights.
 - **Collision:** give every new solid model a `Collider` (upright `Pillar`s);
   mark fences `Unclimbable`. Regenerate `src/world/pillars/*.rs` with
-  `tools/trim_tree_base.py` (relief and checkpoints:
+  `tools/trim_tree_base.py` (rocks with `--fit`, see **Rocks**; relief and checkpoints:
   `tools/sample_landmark_ground.py`) whenever the source geometry changes.
 - **Imported models only:** no procedural plant or tree geometry.
 - **GLB pipeline:** finish every new or re-exported runtime GLB with

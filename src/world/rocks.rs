@@ -70,6 +70,7 @@ macro_rules! rock {
 }
 
 /// The rounded boulders sink deeper, so they rest on more than one point.
+#[allow(clippy::approx_constant, reason = "Measured model coordinates")]
 static KIT: [Rock; 7] = [
     rock!(2, 0.474, 0.08),
     rock!(4, 0.474, 0.15),
@@ -283,6 +284,10 @@ pub(super) fn spawn_rocks(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use bevy::gltf::gltf::Gltf;
+
     use super::*;
 
     fn off_roads_and_water(terrain: &Terrain, placed: &Placed) -> bool {
@@ -343,6 +348,100 @@ mod tests {
             assert!(ROADSIDE[pick(&ROADSIDE, roll)] > 0.0);
             assert!(LANDMARK[pick(&LANDMARK, roll)] > 0.0);
             assert!(SATELLITE[pick(&SATELLITE, roll)] > 0.0);
+        }
+    }
+
+    /// The model's triangles seen from above (x, z), from its `medium/` GLB,
+    /// and its highest point.
+    fn plan_triangles(path: &str) -> (Vec<[Vec2; 3]>, f32) {
+        let bytes = std::fs::read(Path::new("assets").join(path)).expect("the rock is in assets/");
+        let gltf = Gltf::from_slice_without_validation(&bytes).expect("a GLB");
+        let mut triangles = Vec::new();
+        let mut top = f32::MIN;
+        for primitive in gltf.meshes().flat_map(|mesh| mesh.primitives()) {
+            let reader = primitive.reader(|_| gltf.blob.as_deref());
+            let points: Vec<Vec2> = reader
+                .read_positions()
+                .expect("positions")
+                .map(|[x, y, z]| {
+                    top = top.max(y);
+                    Vec2::new(x, z)
+                })
+                .collect();
+            let corners: Vec<u32> = reader.read_indices().expect("indices").into_u32().collect();
+            triangles.extend(
+                corners
+                    .chunks_exact(3)
+                    .map(|c| [0, 1, 2].map(|k| points[c[k] as usize])),
+            );
+        }
+        (triangles, top)
+    }
+
+    /// How far `point` lies outside the triangles (0 inside one).
+    fn outside(point: Vec2, triangles: &[[Vec2; 3]]) -> f32 {
+        let segment = |a: Vec2, b: Vec2| {
+            let t = ((point - a).dot(b - a) / (b - a).length_squared().max(1e-12)).clamp(0.0, 1.0);
+            point.distance(a + (b - a) * t)
+        };
+        let mut best = f32::MAX;
+        for &[a, b, c] in triangles {
+            let low = a.min(b).min(c);
+            let high = a.max(b).max(c);
+            if (low - point).max_element() > best || (point - high).max_element() > best {
+                continue;
+            }
+            let side = |p: Vec2, q: Vec2| (q - p).perp_dot(point - p);
+            let (u, v, w) = (side(a, b), side(b, c), side(c, a));
+            if (u >= 0.0 && v >= 0.0 && w >= 0.0) || (u <= 0.0 && v <= 0.0 && w <= 0.0) {
+                return 0.0;
+            }
+            best = best
+                .min(segment(a, b))
+                .min(segment(b, c))
+                .min(segment(c, a));
+        }
+        best
+    }
+
+    /// The rock colliders hug the stone (`tools/trim_tree_base.py --fit`;
+    /// ColliderLab's `colliderfit.jl` measures every collider this way): at
+    /// the largest scale a rock is placed at, no pillar reaches farther than
+    /// `FIT` past the model seen from above, so a body stops at the visible
+    /// stone. And the tallest pillar still reaches the stone's top, so it
+    /// can be climbed.
+    #[test]
+    fn every_rock_collider_hugs_its_stone() {
+        const FIT: f32 = 0.36;
+        const RIM: usize = 32;
+        for rock in &KIT {
+            let (triangles, height) = plan_triangles(rock.near);
+            let scale = rock.size * JITTER.1;
+            for pillar in rock.pillars {
+                let center = Vec2::new(pillar.x, pillar.z);
+                let reach = (0..=RIM)
+                    .map(|k| {
+                        let turn = Vec2::from_angle(TAU * k as f32 / RIM as f32);
+                        let rim = if k == RIM { 0.0 } else { pillar.radius };
+                        outside(center + turn * rim, &triangles) * scale
+                    })
+                    .fold(0.0, f32::max);
+                assert!(
+                    reach <= FIT,
+                    "rock {} m: pillar at {center} reaches {reach} m past it",
+                    rock.size
+                );
+            }
+            let top = rock
+                .pillars
+                .iter()
+                .map(|pillar| pillar.top)
+                .fold(0.0, f32::max);
+            assert!(
+                height - top < 0.05,
+                "rock {} m: pillars top out at {top} of {height}",
+                rock.size
+            );
         }
     }
 }
