@@ -13,8 +13,9 @@ use super::ambience::XorShift64;
 use super::creatures::CreatureSounds;
 use super::{AudioMode, effects};
 
-/// How loud the far bald hums, linear.
-const HUM_VOLUME: f32 = 0.16;
+/// How loud the far bald hums, linear: about -15 dB under its old 0.16, so it
+/// is just audible under the hangar's own hum.
+const HUM_VOLUME: f32 = 0.03;
 /// The calls the night carries, one picked each time: birds and mutants.
 const CALLERS: [Kind; 9] = [
     Kind::Owl,

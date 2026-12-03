@@ -27,6 +27,7 @@ use crate::zone::footprint::LARGEST_BALD;
 use crate::zone::senses::{Bubble, GHOST_RISE, STRIKE_WARNING, Senses, Stir, Torn};
 use crate::zone::{AnomalyDischarged, AnomalyKind, Landing, NutLanded};
 
+use super::falloff::{self, Reach};
 use super::nuts::NutSounds;
 use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
 
@@ -112,7 +113,7 @@ fn ramp(left: f32, seconds: f32) -> f32 {
 /// anomaly stirs so; 0 is silent.
 pub(super) fn loudness(hum: Hum, stir: Stir, across: f32) -> f32 {
     let (reach, peak) = hum.reach();
-    let near = (1.0 - across.max(0.0) / reach).clamp(0.0, 1.0);
+    let near = falloff::gain(across.max(0.0), Reach::Within(reach));
     let phase = match (hum, stir) {
         (_, Stir::Dormant) => 0.0,
         (Hum::GrinderCreak, Stir::Fed { ago }) => (1.0 - ago / SETTLING).max(0.0),
@@ -122,7 +123,7 @@ pub(super) fn loudness(hum: Hum, stir: Stir, across: f32) -> f32 {
         (Hum::GrinderCreak | Hum::GhostWhistle | Hum::BoltBuzz | Hum::ShimmerTick, _) => 0.0,
         _ => 1.0,
     };
-    peak * near * near * phase
+    peak * near * phase
 }
 
 /// A whistle rises in pitch as the ghost nears its whirl, a buzz as the
@@ -315,21 +316,20 @@ fn cue(
     commands: &mut Commands,
     clip: &Handle<AudioSource>,
     (at, ear): (Vec3, Vec3),
-    (near, far): (f32, f32),
+    reach: Reach,
     volume: f32,
 ) {
-    let distance = at.distance(ear);
-    if distance >= far {
+    let loudness = falloff::gain(falloff::distance(ear, at), reach);
+    if loudness <= 0.0 {
         return;
     }
-    let feather = ((far - distance) / (far - near)).clamp(0.0, 1.0);
     commands.spawn((
         AnomalyCue,
         AudioPlayer(clip.clone()),
         PlaybackSettings::DESPAWN
             .with_spatial(true)
-            .with_spatial_scale(SpatialScale::new(1.0 / near))
-            .with_volume(Volume::Linear(volume * feather * feather)),
+            .with_spatial_scale(falloff::engine_scale(reach))
+            .with_volume(Volume::Linear(volume * loudness)),
         Transform::from_translation(at),
         DespawnOnExit(AppState::InGame),
     ));
@@ -364,7 +364,7 @@ pub(super) fn play_discharges(
                     &mut commands,
                     &sounds.strike,
                     (blast.at, ear),
-                    (40.0, 250.0),
+                    Reach::Thunder,
                     1.0,
                 );
             }
@@ -372,7 +372,7 @@ pub(super) fn play_discharges(
                 if !nut_slams.iter().any(|at| at.distance(blast.at) < same_bald) =>
             {
                 let slam = &nut_sounds.slam;
-                cue(&mut commands, slam, (blast.at, ear), (20.0, 160.0), 1.0);
+                cue(&mut commands, slam, (blast.at, ear), Reach::Slam, 1.0);
             }
             _ => {}
         }
@@ -399,7 +399,7 @@ pub(super) fn play_whirls(
             continue;
         };
         let at = center.translation() + Vec3::Y;
-        cue(&mut commands, &sounds.gust, (at, ear), (15.0, 90.0), 0.9);
+        cue(&mut commands, &sounds.gust, (at, ear), Reach::Gust, 0.9);
         flush.write(CreatureSound {
             kind: CreatureKind::Sparrow,
             cue: CreatureCue::Wings,
@@ -459,7 +459,7 @@ pub(super) fn play_tells(
                 &mut commands,
                 &sounds.pop,
                 (at.translation(), ear),
-                (3.0, 25.0),
+                Reach::Within(25.0),
                 0.5,
             );
         }
@@ -469,7 +469,7 @@ pub(super) fn play_tells(
             &mut commands,
             &sounds.tear,
             (thread.translation(), ear),
-            (3.0, 30.0),
+            Reach::Within(30.0),
             0.7,
         );
     }
@@ -480,7 +480,13 @@ pub(super) fn play_tells(
             .near(at, 0.0)
             .any(|hit| hit.kind == AnomalyKind::HeatPatch);
         if grass.crackles(at, on_heat) {
-            cue(&mut commands, &sounds.crackle, (at, ear), (3.0, 25.0), 0.6);
+            cue(
+                &mut commands,
+                &sounds.crackle,
+                (at, ear),
+                Reach::Within(25.0),
+                0.6,
+            );
         }
     }
 }
