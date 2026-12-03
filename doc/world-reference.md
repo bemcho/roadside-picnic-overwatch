@@ -1052,7 +1052,25 @@ the stalker stands still.
   boulders around them, mostly on high ground. Each shows its `medium/` model
   near the view and a `low/` copy farther out, to a range that grows with its
   size. Their colliders (`world/pillars/rock_*.rs`) come from
-  `tools/trim_tree_base.py ... --cell 0.2`; the stalker can climb them.
+  `tools/trim_tree_base.py ... --cell 0.2 --fit T --ground SINK --band B`; the
+  stalker can climb them. A plain 0.2 grid kept a body up to 3.8 m off a 15-17 m
+  rock (each 0.12 disc on a column the stone only grazes reaches 1.1-1.3 cells
+  past it), so `--fit` (`tools/pillar_fit.py`) clips every disc to stand at
+  most `T` off the model's plan outline, then patches the stone the clipped
+  discs leave bare; T is 0.3 m over the largest scale the rock is placed at
+  (`size * JITTER.1`; 0.27 m for 4, 7, 15 and 17 m, 0.15 m for the 2 m one).
+  `--ground` (the rock's `sink`) and `--band` (1.8 m over its size) clip the
+  discs a walking body meets to the stone's section in that band and start the
+  patches outside it at the band's top, so a body walks up to a round
+  boulder's foot instead of stopping under its widest part, and still meets
+  the bulge higher up. Each file's second line keeps its options. Measured
+  2026-12-03 with ColliderLab's fit (`colliderfit.jl`, at the nominal scale):
+  every rock is within 0.14-0.29 m of its stone (was 0.42-3.83 m; 0.18-0.34 m
+  at the largest scale) and covers 0-7% of its footprint where the stone is not (was 20-58%); stone higher than
+  a step stays within 0.28 m of a pillar. They have 262 pillars in all (was
+  148), about +4,600 placed (+3% of the world's 139,600). `rocks::tests::
+  every_rock_collider_hugs_its_stone` pins it: no disc more than 0.36 m past
+  the model at the largest scale, the tallest pillar at the stone's top.
 - **Guards** (`src/world/guards.rs`): UN soldiers
   (`assets/models/soldiers/medium/`, rigged by `tools/rig_stalker.py`;
   `--walk-arms` sets the walk clip's arm swing, `--armature` keeps a Tripo
@@ -2775,6 +2793,17 @@ the stalker stands still.
   its pillars' tops (`support_height`). `Unclimbable` solids (cordon walls and
   checkpoints, trees, guards, vegetation clusters, marsh trees) fence bodies
   out at any height (`fence_out`).
+  Pillar files come from the model on a grid of upright columns, a disc of 0.6
+  cells on each column the surface touches, so they overshoot the model by up
+  to 1.1-1.3 cells times the placed scale. ColliderLab's fit
+  (`~/Projects/Hobby/julia-projects/ColliderLab`, `bin/colliderfit.jl`) measures
+  every mapped solid's pillars against its GLB, per height slab and in the
+  body band, and ranks them by the metres they stand off the model; measured
+  2026-12-03, sites and Harmont buildings stand about one cell (1-2 m at
+  their scales) off. `tools/trim_tree_base.py --fit` bounds it (see Rocks).
+  `collision::tests::the_other_pillar_files_are_pinned` hashes every pillar
+  file but the rocks': regenerate one, measure it with the fit, then pin the
+  printed hash.
   Every query poses pillars through `Collider::posed` and scans every spawned
   collider; there is no broadphase on purpose. Measured 2026-11-30 (traced playtest
   build, RTX 2060 on Xvfb): `move_player` with its four queries costs 0.27 ms a

@@ -907,7 +907,11 @@ blender -b --python-exit-code 1 --python tools/trim_tree_base.py -- \
 ```
 
 Use `--split-columns` for roofs, tunnels, and open bays where one x/z column
-must be represented by multiple separated vertical intervals.
+must be represented by multiple separated vertical intervals. Use `--fit T`
+(with `--ground`/`--band` for a model standing on the land) to keep every disc
+within T model units of the model, as the rocks do (`tools/pillar_fit.py`,
+**Rocks** in `doc/world-reference.md`); a plain grid overshoots by about a
+cell times the placed scale.
 
 `pillars/quarry_ramp.rs` is generated differently: `tools/plan_quarry_ramp.py`
 bakes the quarry ramp's centerline (model units) from
