@@ -8,6 +8,7 @@ mod death;
 mod inventory;
 mod locator;
 mod map;
+pub(crate) use map::map_is_open;
 mod saves;
 mod splash;
 pub mod text;
