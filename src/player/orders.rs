@@ -6,11 +6,12 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use bevy::ecs::system::SystemParam;
+use bevy::ecs::schedule::ScheduleConfigs;
+use bevy::ecs::system::{ScheduleSystem, SystemParam};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::states::AppState;
+use crate::states::{AppState, InGamePhase};
 use crate::world::{Body, Boom, Collider, InstitutePass, Slung, Terrain, Weight, in_zone};
 
 use super::path::{Mobility, Reach, find_path};
@@ -400,6 +401,52 @@ pub(super) fn issue_move_order(
         }
     } else {
         order.append(path, from);
+    }
+}
+
+/// World-coordinate waypoints the playtest aid (`--orders`) queues for the
+/// stalker, as if Shift-clicked one after another.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Resource)]
+pub(crate) struct ScriptedOrders(Vec<Vec2>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl ScriptedOrders {
+    pub(crate) fn new(waypoints: Vec<Vec2>) -> Self {
+        Self(waypoints)
+    }
+}
+
+/// The system that gives the stalker the scripted waypoints, once the game runs.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn scripted_orders() -> ScheduleConfigs<ScheduleSystem> {
+    queue_scripted_orders.run_if(in_state(InGamePhase::Running))
+}
+
+/// Gives the stalker the scripted waypoints once, each routed from the one
+/// before like a Shift-click; the first sets off at once.
+#[cfg(not(target_arch = "wasm32"))]
+fn queue_scripted_orders(
+    terrain: Res<Terrain>,
+    routing: Routing,
+    mut script: ResMut<ScriptedOrders>,
+    mut players: Orderable,
+) {
+    let Ok((stalker, mut order, driving)) = players.single_mut() else {
+        return;
+    };
+    let from = stalker.translation.xz();
+    let vehicle = driving.map(|driving| driving.0);
+    for target in std::mem::take(&mut script.0) {
+        let start = order.target().unwrap_or(from);
+        let Some(path) = route(&terrain, &routing, vehicle, start, target) else {
+            continue;
+        };
+        if order.target().is_some() {
+            order.append(path, from);
+        } else {
+            order.give(path, from, false, STALKER_ARRIVAL);
+        }
     }
 }
 
@@ -1491,5 +1538,35 @@ mod tests {
                 hasher.finish(),
             );
         }
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn scripted_orders_queue_each_waypoint_after_the_one_before() {
+        let mut app = App::new();
+        app.insert_resource(Terrain::new())
+            .insert_resource(ScriptedOrders::new(vec![
+                Vec2::new(-200.0, 40.0),
+                Vec2::new(-260.0, 90.0),
+                Vec2::new(-320.0, 40.0),
+            ]))
+            .add_systems(Update, queue_scripted_orders);
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Transform::from_xyz(-150.0, 0.0, 40.0)))
+            .id();
+        app.update();
+        let order = app.world().get::<MoveOrder>(player).expect("order");
+        assert!(!order.held, "the first leg starts at once");
+        assert_eq!(order.stops.len(), 3, "one stop per waypoint");
+        for (stop, want) in order.stops.iter().zip([
+            Vec2::new(-200.0, 40.0),
+            Vec2::new(-260.0, 90.0),
+            Vec2::new(-320.0, 40.0),
+        ]) {
+            assert!(stop.distance(want) < 5.0, "{stop} for {want}");
+        }
+        assert_eq!(order.waypoints().last(), order.stops.last());
+        assert!(app.world().resource::<ScriptedOrders>().0.is_empty());
     }
 }

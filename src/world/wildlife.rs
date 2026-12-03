@@ -6,6 +6,8 @@ mod feral_dog;
 mod machines;
 mod movement;
 mod mutants;
+#[cfg(not(target_arch = "wasm32"))]
+mod placed;
 mod rig;
 mod sound;
 mod swarm;
@@ -36,6 +38,8 @@ pub(super) use feral_dog::{animate_dogs, ground_fallen_dogs, pose_dogs, preload_
 pub(super) use machines::{launch_machines, march_machines};
 pub(super) use movement::move_wildlife;
 pub(super) use mutants::move_mutants;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use placed::placing;
 pub(super) use rig::pose_wildlife;
 pub(crate) use sound::{CreatureSound, Cue};
 pub(crate) use swarm::{FLY_DAYLIGHT, Swarm};
