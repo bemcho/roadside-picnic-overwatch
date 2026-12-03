@@ -112,7 +112,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
   (repeatable) and `--orders "x,z x,z ..."` are the playtest-only scene aid
   (`src/playtest_aid.rs`, native only, nothing without the flags): `mutt` and
   `machine` are put down at (x, z) and lured straight into the nearest anomaly
-  (it judges them, the remains log keeps the body), `gun-lock` is a Mutt standing
+  (it judges them, the remains log keeps the body; each logs a `Playtest aid:` line
+  when placed and when its lure ends: taken by which anomaly and body kept, reached
+  the centre alive, or downed), `gun-lock` is a Mutt standing
   still in a Perimeter gun's sight; `--orders` queues world waypoints for the
   stalker as if Shift-clicked, the first at once. `walk.sh` passes them after `--`.
 

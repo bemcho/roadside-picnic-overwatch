@@ -224,7 +224,8 @@ impl Senses<'_, '_> {
 
     /// The anomaly that takes a living animal standing at `point`, moving
     /// or still, as `effect` judges a body: a cobweb's touch and a heat
-    /// patch's scorch leave an animal be.
+    /// patch's scorch leave an animal be. A jelly that would only soften a
+    /// person's leg has an animal: it has no one to walk it out in time.
     pub(crate) fn takes(&self, point: Vec3, moving: bool) -> Option<FieldHit> {
         self.field.near(point, 0.0).find(|hit| {
             let Some((anomaly, phase)) = self.phase(hit) else {
@@ -238,7 +239,10 @@ impl Senses<'_, '_> {
                 low: false,
                 living: true,
             };
-            effect(anomaly.kind, anomaly.footprint(), phase, victim) == Effect::Kill
+            matches!(
+                effect(anomaly.kind, anomaly.footprint(), phase, victim),
+                Effect::Kill | Effect::Maim
+            )
         })
     }
 
