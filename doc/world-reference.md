@@ -1492,7 +1492,13 @@ the stalker stands still.
   so a fallen mutant is a lasting loss and the Zone empties slowly as the
   anomalies take them. The machines' waves (below) refill at 5 per 12
   in-game hours, never more than `MOST` 15 marching, and their wrecks do not
-  count toward it.
+  count toward it. A mutant is judged as a person would be (`Senses::takes`),
+  but the jelly, which only softens a person's leg (`Effect::Maim`), takes an
+  animal outright: it has no one to walk it out. Headless tests lure a Mutt
+  and a machine into a bald, a jelly and a grinder (`wildlife/placed.rs`) and
+  check the body each leaves, flattened, half sunk or wrung, and its save and
+  load. A grinder that has fed lies spent 600 s: a second creature lured into
+  it in that time is spared.
   The bovine, chimera and fleshdeer use the shared wildlife rig, with
   species-specific foot and head weights. Their GLBs in
   `assets/models/mutants/medium/` use the wildlife pipeline above
