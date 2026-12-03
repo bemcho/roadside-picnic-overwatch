@@ -80,7 +80,7 @@ pub(crate) struct ZoneRoot;
 
 impl Plugin for ZonePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(highlight::HighlightPlugin)
+        app.add_plugins((highlight::HighlightPlugin, nuts::aim::AimPlugin))
             .init_resource::<ZoneRun>()
             .init_resource::<Discoveries>()
             .init_resource::<RemainsLog>()

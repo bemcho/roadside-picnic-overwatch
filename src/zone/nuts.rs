@@ -6,10 +6,12 @@
 //! lets it pass. The nuts stay where they fall, as the novel's did, a
 //! breadcrumb trail of the way tried.
 //!
+//! A cross on the ground shows where a throw would land (`aim.rs`).
 //! A white rag shows where a nut lies, and it trails a streak in flight.
 //! It clinks down (`NutLanded`, heard in
 //! `audio/nuts.rs`); a bald slams it flat and leaves a lasting mud impact.
 
+pub(super) mod aim;
 pub(super) mod impact;
 pub(super) mod pouch;
 mod rag;
@@ -23,7 +25,7 @@ use super::anomalies::{
     Anomaly, AnomalyDischarged, AnomalyKind, Cycle, Found, Link, STRIKE_WARNING, Sleep, phase, wake,
 };
 use super::field::footprint_offset;
-use crate::player::{Driving, Galosh, Player, PlayerCamera, cast_to_ground};
+use crate::player::{Driving, Galosh, Player, PlayerCamera};
 use crate::world::{Terrain, Wind};
 use impact::{BaldHit, ImpactLook};
 use pouch::{NutPouch, PouchAction, PouchChanged};
@@ -135,7 +137,7 @@ impl NutLook {
 /// The launch velocity from `from` that lands on `to` (no farther than
 /// `RANGE`), on a lob that takes longer the farther it goes.
 pub(crate) fn lob(from: Vec3, to: Vec3) -> Vec3 {
-    let across = (to - from).xz().clamp_length_max(RANGE);
+    let across = aim::across(from, to);
     let flight = (across.length() / 9.0).clamp(0.45, 1.3);
     let rise = to.y - from.y;
     (across / flight)
@@ -144,10 +146,12 @@ pub(crate) fn lob(from: Vec3, to: Vec3) -> Vec3 {
 }
 
 /// The stalker throwing a nut: on foot, or from the galosh's deck.
-type Thrower<'w, 's> = Query<'w, 's, (&'static Transform, Option<&'static Driving>), With<Player>>;
+pub(super) type Thrower<'w, 's> =
+    Query<'w, 's, (&'static Transform, Option<&'static Driving>), With<Player>>;
 
 /// The camera the pointer aims through.
-type Aim<'w, 's> = Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<PlayerCamera>>;
+pub(super) type Aim<'w, 's> =
+    Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<PlayerCamera>>;
 
 pub(super) fn throw_nut(
     mut commands: Commands,
@@ -164,21 +168,14 @@ pub(super) fn throw_nut(
     let (Ok((stalker, driving)), Ok(root)) = (stalkers.single(), roots.single()) else {
         return;
     };
-    // Not from inside a car's armor.
-    if driving.is_some_and(|driving| !galoshes.contains(driving.0)) {
+    if !aim::may_throw(driving, &galoshes) {
         return;
     }
-    let (Some(cursor), Ok((camera, eye))) = (window.cursor_position(), cameras.single()) else {
-        return;
-    };
-    let Some(target) = camera
-        .viewport_to_world(eye, cursor)
-        .ok()
-        .and_then(|ray| cast_to_ground(&terrain, ray))
-    else {
+    let Some(target) = aim::pointer_ground(&terrain, &window, &cameras) else {
         return;
     };
     let hand = stalker.translation + Vec3::Y * 1.5;
+    let target = aim::landing_point(&terrain, stalker.translation, target);
     let action = if pouch.spend() {
         *thrown = thrown.wrapping_add(1).max(1);
         commands.spawn((nut(&look, hand, target, *thrown), ChildOf(root)));
