@@ -5,20 +5,19 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use bevy::audio::{AudioSinkPlayback, PlaybackSettings, SpatialAudioSink, SpatialScale, Volume};
+use bevy::audio::{AudioSinkPlayback, PlaybackSettings, SpatialAudioSink, SpatialListener, Volume};
 use bevy::prelude::*;
 
 use crate::states::{AppState, InGamePhase};
 use crate::world::Helicopter;
 
+use super::falloff::{self, Reach};
 use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
 
 /// Seconds in the loop: whole cycles of every tone in it, so it repeats seamlessly.
 const LOOP: f32 = 2.0;
 /// Blade passes a second at full rotor speed.
 const SLAP: f32 = 11.0;
-/// Heard at full strength within about this many meters, fading with the square beyond.
-const NEAR: f32 = 30.0;
 
 #[derive(Resource)]
 pub(super) struct RotorSound(Handle<AudioSource>);
@@ -77,6 +76,7 @@ pub(super) fn sync_rotor_sounds(
     sound: Res<RotorSound>,
     (mode, phase): (Res<AudioMode>, Res<State<InGamePhase>>),
     helicopters: Query<(Entity, &Helicopter)>,
+    listener: Query<&GlobalTransform, With<SpatialListener>>,
     mut voices: Query<(
         Entity,
         &RotorVoice,
@@ -85,6 +85,12 @@ pub(super) fn sync_rotor_sounds(
     )>,
 ) {
     let running = *phase.get() == InGamePhase::Running;
+    let ears = listener
+        .single()
+        .map_or(Vec3::ZERO, |ears| ears.translation());
+    let heard = |rotor: f32, at: Vec3| {
+        gain(rotor) * falloff::gain(falloff::distance(ears, at), Reach::Rotor)
+    };
     for (entity, voice, mut pose, sink) in &mut voices {
         let turning = helicopters
             .get(voice.0)
@@ -98,7 +104,7 @@ pub(super) fn sync_rotor_sounds(
         pose.translation = at;
         if let Some(mut sink) = sink {
             sink.set_speed(pitch(rotor));
-            sink.set_volume(Volume::Linear(gain(rotor)));
+            sink.set_volume(Volume::Linear(heard(rotor, at)));
             if running { sink.play() } else { sink.pause() }
         }
     }
@@ -113,8 +119,8 @@ pub(super) fn sync_rotor_sounds(
             mode.settings(
                 PlaybackSettings::LOOP
                     .with_spatial(true)
-                    .with_spatial_scale(SpatialScale::new(1.0 / NEAR))
-                    .with_volume(Volume::Linear(gain(rotor)))
+                    .with_spatial_scale(falloff::engine_scale(Reach::Rotor))
+                    .with_volume(Volume::Linear(heard(rotor, at)))
                     .with_speed(pitch(rotor)),
             ),
             Transform::from_translation(at),

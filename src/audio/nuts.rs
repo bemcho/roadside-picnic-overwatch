@@ -5,12 +5,13 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use bevy::audio::{PlaybackSettings, SpatialListener, SpatialScale, Volume};
+use bevy::audio::{PlaybackSettings, SpatialListener, Volume};
 use bevy::prelude::*;
 
 use crate::states::{AppState, InGamePhase};
 use crate::zone::{Landing, NutLanded, PouchAction, PouchChanged};
 
+use super::falloff::{self, Reach};
 use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
 
 #[derive(Resource)]
@@ -103,26 +104,26 @@ fn slam() -> Arc<[u8]> {
     })
 }
 
-/// Heard at full strength within `near` meters, fading out by `far`.
-fn reach(on: Landing) -> (f32, f32) {
+/// How far a nut's landing carries.
+fn reach(on: Landing) -> Reach {
     match on {
-        Landing::Ground | Landing::Water => (6.0, 45.0),
-        Landing::Bald => (20.0, 160.0),
+        Landing::Ground | Landing::Water => Reach::Clink,
+        Landing::Bald => Reach::Slam,
     }
 }
 
 fn settings(distance: f32, on: Landing, mode: &AudioMode) -> Option<PlaybackSettings> {
-    let (near, far) = reach(on);
-    if distance >= far {
+    let reach = reach(on);
+    let loudness = falloff::gain(distance, reach);
+    if loudness <= 0.0 {
         return None;
     }
-    let feather = ((far - distance) / (far - near)).clamp(0.0, 1.0);
     Some(
         mode.settings(
             PlaybackSettings::DESPAWN
                 .with_spatial(true)
-                .with_spatial_scale(SpatialScale::new(1.0 / near))
-                .with_volume(Volume::Linear(feather * feather)),
+                .with_spatial_scale(falloff::engine_scale(reach))
+                .with_volume(Volume::Linear(loudness)),
         ),
     )
 }
@@ -146,7 +147,7 @@ pub(super) fn play_nut_sounds(
         return;
     }
     for nut in landed.read() {
-        let distance = listener.translation().distance(nut.at);
+        let distance = falloff::distance(listener.translation(), nut.at);
         let Some(playback) = settings(distance, nut.on, &mode) else {
             continue;
         };
@@ -189,7 +190,7 @@ mod tests {
     fn a_bald_slam_carries_farther_than_a_clink() {
         let mode = AudioMode::default();
         assert!(settings(30.0, Landing::Ground, &mode).is_some());
-        assert!(settings(60.0, Landing::Ground, &mode).is_none());
+        assert!(settings(46.0, Landing::Ground, &mode).is_none());
         assert!(settings(120.0, Landing::Bald, &mode).is_some());
     }
 }

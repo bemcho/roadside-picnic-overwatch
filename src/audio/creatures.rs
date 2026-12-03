@@ -1,9 +1,10 @@
-use bevy::audio::{PlaybackSettings, SpatialListener, SpatialScale, Volume};
+use bevy::audio::{PlaybackSettings, SpatialListener, Volume};
 use bevy::prelude::*;
 
 use crate::states::{AppState, InGamePhase};
 use crate::world::{CreatureCue as Cue, CreatureKind as Kind, CreatureSound};
 
+use super::falloff::{self, Reach};
 use super::{AudioMode, effects};
 
 const VOICES: usize = 20;
@@ -81,30 +82,28 @@ impl CreatureSounds {
 pub(super) struct CreatureVoice(f64);
 
 fn settings(sound: CreatureSound, distance: f32, mode: &AudioMode) -> Option<PlaybackSettings> {
-    let (near, far, scale, volume) = match sound.cue {
+    let (reach, volume) = match sound.cue {
         Cue::Step(run) => (
-            20.0,
-            38.0,
-            0.075,
+            Reach::Footstep,
             if sound.kind.is_bird() {
                 0.66
             } else {
                 0.79 + run * 0.45
             },
         ),
-        Cue::Call if sound.kind.is_bird() => (63.0, 155.0, 0.027, 0.66),
-        Cue::Call => (40.0, 76.0, 0.047, 0.63),
-        Cue::Growl | Cue::Alarm => (53.0, 108.0, 0.037, 0.86),
-        Cue::Strike => (55.0, 105.0, 0.039, 1.0),
-        Cue::Impact => (16.0, 40.0, 0.065, 1.05),
-        Cue::Wings | Cue::Land => (24.0, 51.0, 0.058, 0.77),
-        Cue::Whine => (30.0, 62.0, 0.05, 0.62),
-        Cue::Yelp => (48.0, 96.0, 0.04, 0.92),
+        Cue::Call if sound.kind.is_bird() => (Reach::BirdCall, 0.66),
+        Cue::Call => (Reach::Voice, 0.63),
+        Cue::Growl | Cue::Alarm => (Reach::Growl, 0.86),
+        Cue::Strike => (Reach::Growl, 1.0),
+        Cue::Impact => (Reach::Impact, 1.05),
+        Cue::Wings | Cue::Land => (Reach::Wings, 0.77),
+        Cue::Whine => (Reach::Whine, 0.62),
+        Cue::Yelp => (Reach::Yelp, 0.92),
     };
-    if distance >= far {
+    let loudness = falloff::gain(distance, reach);
+    if loudness <= 0.0 {
         return None;
     }
-    let feather = ((far - distance) / (far - near)).clamp(0.0, 1.0);
     let jitter = ((sound.at.x * 5.729 + sound.at.z * 11.931).sin() * 0.073).clamp(-0.073, 0.073);
     let mass = match (sound.cue, sound.kind) {
         (Cue::Step(_), Kind::Bovine) => 0.71,
@@ -116,8 +115,8 @@ fn settings(sound: CreatureSound, distance: f32, mode: &AudioMode) -> Option<Pla
         mode.settings(
             PlaybackSettings::DESPAWN
                 .with_spatial(true)
-                .with_spatial_scale(SpatialScale::new(scale))
-                .with_volume(Volume::Linear(volume * feather * feather))
+                .with_spatial_scale(falloff::engine_scale(reach))
+                .with_volume(Volume::Linear(volume * loudness))
                 .with_speed(mass * (1.0 + jitter)),
         ),
     )
@@ -162,7 +161,7 @@ pub(super) fn play_creature_sounds(
     let mut audible = sounds
         .read()
         .filter_map(|&sound| {
-            let distance = listener.translation().distance(sound.at);
+            let distance = falloff::distance(listener.translation(), sound.at);
             Some((sound, distance, settings(sound, distance, &mode)?))
         })
         .collect::<Vec<_>>();
@@ -203,7 +202,7 @@ mod tests {
             cue: Cue::Step(1.0),
             at: Vec3::ZERO,
         };
-        let step = settings(paw, 8.0, &AudioMode::Audible).unwrap();
+        let step = settings(paw, 4.0, &AudioMode::Audible).unwrap();
         assert!(step.spatial && !step.muted && step.volume.to_linear() > 0.75);
         assert!(
             settings(paw, 32.0, &AudioMode::Audible)
@@ -214,7 +213,7 @@ mod tests {
         );
         assert!(settings(paw, 40.0, &AudioMode::Audible).is_none());
         assert!(settings(bird, 73.0, &AudioMode::Audible).unwrap().spatial);
-        assert!(settings(bird, 160.0, &AudioMode::Audible).is_none());
+        assert!(settings(bird, 156.0, &AudioMode::Audible).is_none());
     }
 
     #[test]

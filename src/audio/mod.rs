@@ -5,6 +5,7 @@ mod anomalies;
 mod blasts;
 mod creatures;
 mod effects;
+mod falloff;
 mod footsteps;
 mod guns;
 mod nuts;

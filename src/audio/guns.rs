@@ -4,17 +4,15 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use bevy::audio::{PlaybackSettings, SpatialListener, SpatialScale, Volume};
+use bevy::audio::{PlaybackSettings, SpatialListener, Volume};
 use bevy::prelude::*;
 
 use crate::states::{AppState, InGamePhase};
 use crate::world::{Gun, GunSound};
 
+use super::falloff::{self, Reach};
 use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
 
-/// A burst is heard at full strength within `NEAR` meters, fading out by `FAR`.
-const NEAR: f32 = 90.0;
-const FAR: f32 = 650.0;
 /// Seconds of fire in a burst (as `world::turrets` fires them) and of the whole clip.
 const FIRING: f32 = 0.6;
 const LENGTH: f32 = 0.8;
@@ -63,16 +61,16 @@ fn burst(heavy: bool) -> Arc<[u8]> {
 }
 
 fn settings(distance: f32, mode: &AudioMode) -> Option<PlaybackSettings> {
-    if distance >= FAR {
+    let loudness = falloff::gain(distance, Reach::Gun);
+    if loudness <= 0.0 {
         return None;
     }
-    let feather = ((FAR - distance) / (FAR - NEAR)).clamp(0.0, 1.0);
     Some(
         mode.settings(
             PlaybackSettings::DESPAWN
                 .with_spatial(true)
-                .with_spatial_scale(SpatialScale::new(0.02))
-                .with_volume(Volume::Linear(0.8 * feather * feather)),
+                .with_spatial_scale(falloff::engine_scale(Reach::Gun))
+                .with_volume(Volume::Linear(0.8 * loudness)),
         ),
     )
 }
@@ -93,7 +91,8 @@ pub(super) fn play_gun_sounds(
         return;
     }
     for sound in sounds.read() {
-        let Some(playback) = settings(listener.translation().distance(sound.at), &mode) else {
+        let Some(playback) = settings(falloff::distance(listener.translation(), sound.at), &mode)
+        else {
             continue;
         };
         let clip = match sound.gun {
@@ -117,9 +116,9 @@ mod tests {
     fn gunfire_carries_far_and_fades_out() {
         let near = settings(50.0, &AudioMode::Audible).expect("heard near");
         assert!(near.spatial && near.volume.to_linear() > 0.75);
-        let far = settings(500.0, &AudioMode::Audible).expect("heard far");
+        let far = settings(600.0, &AudioMode::Audible).expect("heard far");
         assert!(far.volume.to_linear() < 0.1);
-        assert!(settings(FAR, &AudioMode::Audible).is_none());
+        assert!(settings(Reach::Gun.metres(), &AudioMode::Audible).is_none());
         assert!(!burst(false).is_empty() && !burst(true).is_empty());
     }
 }
