@@ -13,30 +13,6 @@ fn render(duration: f32, mut sample: impl FnMut(f32) -> f32) -> Arc<[u8]> {
     )
 }
 
-/// The hangar's low hum, looped under the splash: tones only, no noise (a
-/// filtered-noise bed read as running water). The Zone is heard beyond it
-/// (`splash.rs`).
-pub fn hangar() -> Arc<[u8]> {
-    const LOOP: f32 = 8.0;
-    render(LOOP, |t| {
-        let phase = TAU * t;
-        let hum = (phase * 52.0).sin() * 0.055
-            + (phase * 104.0).sin() * 0.032
-            + (phase * 157.0).sin() * 0.018;
-        hum * (t.min(LOOP - t) * 10.0).min(1.0)
-    })
-}
-
-/// The far bald heard from the hangar: a plain 64 Hz hum, with its octave
-/// so that small speakers carry it, looped over whole cycles.
-pub fn far_bald() -> Arc<[u8]> {
-    const LOOP: f32 = 10.0;
-    render(LOOP, |t| {
-        let phase = TAU * t;
-        (phase * 64.0).sin() * 0.6 + (phase * 128.0).sin() * 0.2
-    })
-}
-
 pub fn ready_signal() -> Arc<[u8]> {
     render(0.55, |t| {
         let ping = |start: f32, freq: f32| {

@@ -203,8 +203,7 @@ Two consequences follow everywhere in the code:
    - `prepare_saves` (`save/mod.rs`: moves a pre-slot `progress.txt` into the
      autosave slot) and `start_ram_fill` (`ram_source.rs:229`).
 2. `OnEnter(AppState::Loading)` spawns the hangar backdrop, titles and an idle
-   stalker (`ui/splash.rs:33-36`) and starts the hangar audio loop
-   (`audio/mod.rs:51`).
+   stalker (`ui/splash.rs:33-36`); the splash is silent (no entity sounds yet).
 3. Every Loading frame `finish_loading` (`ui/splash.rs:217`):
    - fails if `RamFill::failed()`;
    - stays pending while the RAM fill is not full (`:231`);
