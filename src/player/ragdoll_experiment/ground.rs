@@ -70,7 +70,7 @@ pub(super) fn setup_ground(
 }
 
 fn tile_at(point: Vec2) -> IVec2 {
-    (point / Terrain::EXPERIMENT_TILE_SIZE).floor().as_ivec2()
+    (point / Terrain::COLLISION_TILE_SIZE).floor().as_ivec2()
 }
 
 fn gather_tiles(needed: &mut HashSet<IVec2>, from: Vec2, to: Vec2) {
@@ -121,7 +121,7 @@ impl FloorTiles {
         });
         for &tile in needed {
             self.tiles.entry(tile).or_insert_with(|| {
-                let mut mesh = terrain.experiment_ground_mesh(tile);
+                let mut mesh = terrain.collision_ground_mesh(tile);
                 let vertices = mesh
                     .attribute(Mesh::ATTRIBUTE_POSITION)
                     .and_then(|v| v.as_float3())

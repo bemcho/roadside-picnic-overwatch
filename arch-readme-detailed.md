@@ -104,7 +104,7 @@ messages.
 | **Keep model fidelity** | Native textures, error-bounded simplification, far LODs instead of degraded near models | User rule ("do not nerf models") |
 | **Pause is an overlay** | `InGamePhase` sub-state; Running gates simulation, InGame gates streaming | Nothing despawns on pause; the view stays complete (`states.rs:28-31`) |
 | **States, not booleans** | `AppState`, `SplashPhase`, `InGamePhase`, `Shroud`, enums for every mode | CLAUDE.md; run conditions stay declarative |
-| **Collision is pillars** | Upright cylinders, `Weight`, `Crusher`, `Unclimbable`; no physics crate | Answers block, step, pass under, stand on, climb, crush with no solver or compile cost (section 6.5) |
+| **Collision is pillars** | Upright cylinders, `Weight`, `Crusher`, `Unclimbable` | Answers block, step, pass under, stand on, climb and crush directly. Native avatar collision uses a local Avian mirror (section 7.4) |
 | **Messages are events** | `Respawn`, `TreeBreak`, `CreatureSound`, `GunSound`, `Blast`, `ProgressSaved` | "A message is an event, not storage" (`arch-readme.md`) |
 | **Text in one place** | `ui/text.rs` | Localization later (`ui/text.rs:3-4`) |
 | **WASM stays possible** | No threads or sockets in game code; native-only paths are `cfg`-gated | Project goal (CLAUDE.md); the RAM source and VRAM probe are native-only |
@@ -2002,8 +2002,8 @@ wobbles the left shin over the clip; `cure_in_yard` and a respawn clear it.
 sandbox loads the unchanged stalker GLB and named clips and instantiates an
 isolated root and a deterministic crossing fixture based on the car's
 `HullModel`/contact fit. No normal `Player`, `Died`, `SavePlugin` or stock
-scene is registered. The optional runtime Avian dependency is not in a default
-build; the headless A7 example remains independent.
+scene is registered. Native stock builds now link Avian for A8 local source
+mirrors; the headless A7 example remains independent.
 
 ```mermaid
 flowchart LR
@@ -2032,8 +2032,29 @@ location, checks support and a standing reserve, then validates proposed pose
 samples against terrain and solid envelopes; rejected samples restore the
 last clear pose and re-enter physics. Reset/fatal-override discards all bodies
 and joints and returns to the firm fixture. Camera position/aim follow a
-smoothed stable focus, not the tumbling bones' rotation. The user must approve
-any later stock integration separately.
+smoothed stable focus, not the tumbling bones' rotation. A8 authorizes only
+the stock-world collision bridge; pose control and real impacts are later tasks.
+
+#### Native A8 collision bridge
+
+`main` installs `player::ragdoll::RagdollCollisionPlugin` alongside the
+other native plugins. The ordinary player and sources remain under their
+current gameplay controllers. The warm patch contains the 3×3 local
+16 m terrain tiles; its triangles are built by the terrain's detail-grid
+method. Before the solver prepares, gather the padded sweep of every
+`RagdollCollisionRegion` segment over 0.25 s (the component requires a
+60 m/s speed cap). Each tagged segment retains a stream anchor, so body
+proxies remain sourced from the actual scenery, dressing and wall colliders
+after the camera or player moves away. The source streamer retains neighboring
+128 m tiles, beyond the 15 m maximum predicted sweep plus 2.5 m margin.
+Source mirrors are keyed by gameplay entity and pillar index; prune absent
+or out-of-range sources, update changed geometry/poses in place, and use
+kinematic bodies for real moving vehicles. Native physics runs at 120 Hz with
+six substeps only when tagged rigid bodies exist in Running. Its main
+schedule sets sleep when no tagged segments exist, bypassing redundant
+full-scene transform propagation. Environment shapes exclude mutual collision. The fixed schedule gathers before Avian Prepare,
+while the warm ordinary-player region updates after ordinary transform
+propagation. A9 will own physical segments and their pose transfer.
 
 ### 7.5 Driving
 
