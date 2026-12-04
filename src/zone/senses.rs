@@ -189,6 +189,8 @@ pub(crate) struct Sensed {
     pub hit: FieldHit,
     pub stir: Stir,
     pub was: Stir,
+    /// How big it is against its kind's usual (`Anomaly::variety`).
+    pub variety: f32,
 }
 
 /// Every anomaly with what it is doing, for what senses it.
@@ -278,6 +280,7 @@ impl Senses<'_, '_> {
                 hit,
                 stir: stir_at(now),
                 was: stir_at(before),
+                variety: anomaly.variety(),
             })
         })
     }

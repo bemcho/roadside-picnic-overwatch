@@ -58,7 +58,10 @@ pub(crate) use cordon::{Boom, InstitutePass, PATROL_RADIUS, PATROL_TURNS};
 #[cfg(test)]
 pub(crate) use cordon::{CRAWL_HOLE, PERIMETER_GATE};
 pub(crate) use cordon::{in_zone, inside_yard};
-#[cfg(all(feature = "experimental-ragdoll", not(target_arch = "wasm32")))]
+#[cfg(any(
+    test,
+    all(feature = "experimental-ragdoll", not(target_arch = "wasm32"))
+))]
 pub(crate) use dressing::BOGS;
 pub(crate) use dressing::{Carryable, baked_spot, carryable, resolve_prop};
 #[cfg(test)]
@@ -71,7 +74,9 @@ pub(crate) use explosions::Blast;
 pub(crate) use footing::contact_under;
 pub use footing::{Footing, Underfoot, footing_under};
 pub(crate) use golden_sphere::{SPHERE_LAYER, SPHERE_SHADOW_LAYER};
-pub(crate) use ground_fog::{CAMERA_FAR, camera_distance_fog, camera_fog};
+pub(crate) use ground_fog::{
+    CAMERA_FAR, VAPOR_SOURCES, VaporFog, camera_distance_fog, camera_fog, fog_tendency,
+};
 pub(crate) use helicopters::Helicopter;
 #[cfg(test)]
 pub(crate) use hydrology::SWAMP;
@@ -179,6 +184,7 @@ impl Plugin for WorldPlugin {
         .init_resource::<Terrain>()
         .init_resource::<crush::Trampled>()
         .init_resource::<PlantsGrowing>()
+        .init_resource::<VaporFog>()
         .init_resource::<RescueMenu>()
         .insert_resource(UhdFiles(uhd_files()))
         .add_message::<tree_fall::TreeBreak>()

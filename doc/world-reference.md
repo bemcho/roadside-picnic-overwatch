@@ -68,7 +68,11 @@ red-pencil cross (`pin_mark`) and opens a one-line note (up to `NOTE_CHARS` =
 40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
 note's while it is open, so WASD, Q, N and M type or do nothing, and Esc cancels
 the box and does not pause); right click on a pin rubs it out, a left drag on one
-moves it. Pins may stand on unsurveyed ground (they lie over the fog) and
+moves it (the left button's release is read from the button events, since hiding
+the press from the game also clears `pressed`; that is what had stopped every drag
+after one frame). A note is 15 px near-black red ink (`INK`) with a pale halo
+(`TextShadow`, `HALO`), readable over the paper and the fog; a test pins the
+contrast ratios. Pins may stand on unsurveyed ground (they lie over the fog) and
 reveal nothing. They are saved (see Saves, `mark` lines) and a load in place
 restores them; a full map says so in the hint line. Tests in `ui/map_view.rs`,
 `ui/map_pins.rs` and `world/marks.rs`.
@@ -84,7 +88,7 @@ off on leaving the game. It also marks every artifact still lying in the Zone
 (`ZoneArtifact`; not one in `Claimed`, nor the hangar showcase): a 0.9 m ring on the
 ground in green-cyan (`ARTIFACT_GLOW`, apart from the anomalies' magenta) and its
 title (`ARTIFACT_COPY`) over it in matching colour; one taken while K is on loses
-its ring and name, and K again clears both kinds. The map's pencil marks and the
+its ring and name, and K again clears both kinds. Names read where they crowd: an artifact's name sits just below its ring (an anomaly's floats 2.5 m over it), and any boxes that still overlap on screen are stacked into rows by `stack_rows` (priority order: anomalies first, then artifacts, each by entity; a later one steps down whole rows, so the layout is deterministic and does not flicker under small camera moves; tests `overlapping_labels_are_separated_and_clear_ones_stay`, `stacking_is_stable_under_a_small_camera_move`). The labels carry no `TextShadow`: its dark offset copy read as a second faint text under each name. The map's pencil marks and the
 natural tells are untouched.
 Point-and-click orders (`player/orders.rs`) use grid A* over collider pillars,
 deep water and ground too steep (`player/path.rs`); the vehicle follows them with an autopilot
@@ -271,7 +275,9 @@ the stalker stands still.
   contrast (a house 50 m away still shows at about a quarter of its contrast),
   densest on the ground and thinning upward, its top rising and falling
   between 1.5 and 8 m; the two blend over 60 m across the Perimeter. Drifting
-  banks fray its edges, and billows and wind break it up. Under an upscaler
+  banks fray its edges, and billows and wind break it up. Over a heat patch
+  or burning fluff the fog turns to dense vapor (`vapor_over_patches`, up to
+  four patches at a time; see **Pillars of vapor** under Anomalies). Under an upscaler
   the pass draws into the main pass's smaller render area
   (`MainPassResolutionOverride`) and maps pixels by that area, so the fog stays
   on the ground it covers (dormant: no upscaler runs today; DLSS was tried and
@@ -1777,11 +1783,12 @@ the stalker stands still.
   stalker drops dead 180 s later, wherever they are, every other anomaly
   still taking them meanwhile; dying of anything else clears it,
   `heal_on_respawn`); merry ghost 3.5 / 3
-  (active 14 s of every 45; it kills a body standing in it and throws one lying
+  (a scatter row's by its own size, 0.5-4 times that, `Anomaly::variety`; active 14 s of every 45; it kills a body standing in it and throws one lying
   low 2-4 m straight out, clear of its whirl when that is in reach, alive:
   `Effect::Shove`, `shove`, `Shoved`, landed on the ground by `throw_shoved`); shadow 1.5 (harmless); lightning 4 / 12 (a bolt
   every 9 s after 1.5 s of sparks; prone bodies are spared); heat patch
-  12 / 3 (scorches after 2.5 s); crawling shimmer 6 / 8 (takes only what
+  12 / 3 (scorches after 2.5 s); crawling shimmer 6 / 8 (a scatter row's 0.5-2.5 times that, its footprint,
+  refraction sphere and lethal reach scaling together; takes only what
   moves: walking, running, crawling or climbing; a body standing or lying
   still, the stalker prone or Arthur down, is spared, `Gait::is_moving`, test
   `a_shimmer_spares_a_body_lying_still`); the ramp grinder reaches 4.8. Every `Mortal` body is a victim, judged on
@@ -1843,13 +1850,47 @@ the stalker stands still.
   | Bald | weeds, grass and reeds pressed outwards; metal scraps squashed thin | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach |
   | Grinder | stems bent into a spiral, wrung sheet metal; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
   | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
-  | Burning fluff | 18 white tufts drifting on the `Wind` | silent | burns the unsuited |
+  | Burning fluff | 18 white tufts drifting on the `Wind`; pillars of vapor rising from the patch (see below) | silent | burns the unsuited |
   | Silver cobweb | threads that show after 1.5 s within 6 m in the dim | a dry crackle when torn | the heart stops later |
-  | Merry ghost | dead leaves circle and tumble in its dust devil over a heap of planks; calm after | a rising whistle, a gust as it whirls (the birds flush) | flings a nut up; shoves or kills while it plays |
+  | Merry ghost | dead leaves circle and tumble in its dust devil over a heap of planks; calm after | a rising whistle (a bigger one's lower: pitch / sqrt(size)), a gust as it whirls (louder the bigger; the birds flush) | flings a nut up; shoves or kills while it plays |
   | Shadow | a tyre whose shadow falls toward the sun | silent | harmless |
   | Green lightning | lilac sparks for 1.5 s, then a bolt; scorched glassy streaks across a linked pair's gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
-  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
-  | Crawling shimmer | a refracting lump of air drifting ±45 m | ticks like a clock | takes whatever moves |
+  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; pillars of vapor (see below); steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
+  | Crawling shimmer | a refracting lump of air drifting ±45 m, by its row's size and pace (below) | ticks like a clock, as fast as it drifts | takes whatever moves |
+
+  **Pillars of vapor** (`zone/tells/vapor.rs`): a heat patch and burning
+  fluff each stand up to 3 (Modest), 5 (Strong) or 7 (Exceptional) soft,
+  widening columns of vapor (one shared mesh and material, alpha-blended,
+  fading at foot and top, leaning with the wind, kept inside the footprint
+  and hidden while the patch is calm). `plumes(radius, humidity, cap)` says
+  how many show and how tall and wide: `count = round(radius / 6 * (0.5 + 1.5
+  humidity))` (at least 1), `height = (3 + 0.6 radius) * (0.6 + 0.8 humidity)`
+  m, `width = (0.5 + 0.1 radius) * (0.7 + 0.6 humidity)` m at the foot, with
+  `humidity` from `Weather` (0-1); a 12 m patch shows 1 pillar of 6 m in
+  dry air and 4 of 14 m in saturated air. Under fog they need no look of
+  their own: `feed_vapor_fog` hands the 4 patches nearest the camera
+  (within 900 m, not calm) to the fog pass (`VaporFog`, the `vapor` and
+  `vapor_look` uniform fields, `VAPOR_SOURCES`), and `ground_fog.wesl`
+  `vapor_over_patches` replaces the fog over the footprint with dense vapor
+  (3 m visibility, up to 7 m high, curl-noised), fading into the ordinary
+  fog from 0.45 of the patch's radius out to its rim, so no clean line
+  shows. Its strength is 0 in clear air and grows with the fog tendency
+  (from 0.15, full by 0.5) and the patch's size; the march only reaches up
+  for it while some source is on. The streamed tile's anomalies bring their
+  pillars, so no budget beyond the tier's cap is spent.
+
+  **Plain rows** (a harder Zone, user ruling 2026-12-03): every third row of
+  a kind (`index % 3 == 2` counted among that kind's rows, baked and
+  hand-placed, in row order; `influence::plain_rows`) is baked into the
+  ground influence mask with nothing: no mud, no soil, no glass streaks, no
+  pressed or folded plants. A linked pair of bolts is plain together, as its
+  first pole is. Only the look goes: the effect, sounds, air tells (haze,
+  vapor, fluff, the bald's scrap), the nut's reveal, K, artifacts and
+  carcasses are the kind's own. Pinned (rows below 151; later rows are
+  appended after them and never move a pick): balds 12, 17, 23, 35, 38, 42,
+  45, 48, 89, 93, 98, 102, 108, 113, 123, 127, 132, 135, 139, 144; grinders
+  39, 53; heat patches 82, 85, 88, 96, 106, 111, 117, 121, 129, 141, 147,
+  150; bolts 33, 34, 80, 81.
 
   `zone/influence.rs` bakes the fixed placements into one 1720 x 1720
   RGBA8 image at load (one texel per 2 m, 11.3 MiB): R/G encode outward
@@ -2004,6 +2045,70 @@ the stalker stands still.
   route tests walk the marked road and Chapter 4 round the rows and plugs
   (`player/orders.rs`). The rows breed no artifacts yet: that needs
   `bake_artifacts` on a fresh `--dump-colliders`.
+  **The saturation** (`src/zone/saturation.rs`, tests only; rows 153-772,
+  620 rows appended by `bake_scatter` after the maze's, `.sized` by design;
+  2026-12-03, todo items "Saturate the whole Zone", "More merry ghosts, four
+  different kinds", "More green lightnings" and "Crawling shimmers of
+  different sizes and speeds", one bake). Random-sequential fill of the bake's
+  legal lattice spots, a kind after another from the scarcest ground:
+  lightning 5 pairs (10 rows), merry ghost 120, crawling shimmer 70, witch's
+  jelly 60, heat patch 100, mosquito bald 260 (grinders, fluff and cobwebs
+  keep to the first batch: their ground is road or interior). Each row's worst
+  outline (mean radius x 1.35, a bald's 1.0) keeps 6 m (12 m of its own kind)
+  from every other footprint, 5 + 4 m from every marked route (so the
+  crater road and the marked road keep their beds: the Golden Sphere's one
+  entry is untouched), clear of every site and its 3 m corridor, off water,
+  roads (road mask under 0.5 over the whole disc, sampled every 4 m), the
+  yard, the mist's band and the baked artifacts (25 m from a loose one, 1 m
+  from a bred one), and off the **lanes**: the ways the maze's pins find
+  between the Perimeter, the Garage and the Quarry on the game's own grid
+  (`pins::Grid::way_paths`), widened 10 m either side. **Ghosts** need no
+  site (the first batch's 40 m rule is dropped), only flat open sunlit
+  ground, in four classes round-robin, 30 each: radius 1.75, 3.5, 7 and 14 m
+  (0.5, 1, 2, 4 times the usual), `whirl_pace` = 1 / size, so the spin runs
+  2, 1, 0.5 and 0.25 times the usual (small and quick to big and slow); the
+  dust devil is `variety` times as wide and tall, its planks strewn as wide,
+  the whistle `1 / sqrt(variety)` times the pitch and the gust `0.9 *
+  sqrt(variety)` (0.7-1.6) as loud; the whirl's timing (14 s of 45) and the
+  fling rule are the usual. **Shimmers** run 0.5-2.5 times 6 m, log-uniform;
+  `drift_pace(variety)` is 3 at 0.5, 1 at 1 and 0.5 at 2.5 (log-linear
+  between), the swing period 150 s / pace along a seeded line
+  (`shimmer_line`, by the row's place), the sphere and its height
+  `variety` times as large, the tick's playback speed the pace; the swing
+  stays 30 m off every marked route; the open ground's and Chapter 4's sent
+  shimmer keep variety 1 (rows under 41 are the story's). **Lightning** pairs
+  (user ruling 2026-12-04, replacing the wet-ground fallback for the new
+  pairs only; the first batch's three stay) stand on or beside a road, both
+  poles on a road's shoulder reach (at most 11 m from its middle, the
+  railway bed's 6 m counting too, never the marked road's or a story
+  route's bed) and within `LIGHTNING_REACH` 25 m of the bake's metal (the
+  substations, the rolling stock, the derailed train), 8-14 m apart with the
+  bolt's middle the spot nearest metal and over a road, 30 m from any other
+  bolt; the bolt's footprint may cover a road (it arcs over it). Such
+  ground is scarce: five pairs fit (of eight wanted). The book names no
+  places for the green lightning, so these follow the bake's rule alone.
+  Jellies, heat patches and balds are sized as the first batch's kinds
+  (jelly and heat 0.6-1.6 times, bald 3-7 times). The footprint bake wobbles
+  them like any scatter row (a bald round) and found nothing to shrink.
+  Density over the 675 ha of the bake's window: 153 rows (0.23 per ha) ->
+  773 (1.15 per ha, 5.0 times), 1.6% -> about 8.7% of the ground under a footprint;
+  every 500 m cell of the Zone's interior now holds 9-46 rows (before 0-30,
+  most of them on the way to the Sphere); MazeLab on the 773: 4 ways each
+  between the Perimeter, the Garage and the Quarry, directness 1.13 / 1.09 /
+  1.15, the Sphere 1 way, 14 sealed pockets of 400 m2 or more (16 before), 83%
+  of the walkable 598 ha in one open field (anomalies take 61 ha), the
+  marked road's longest untripped stretch 91 m, Chapter 4's track 380 m
+  (509 before: the bolts trip more of it). Pinned in
+  `saturation.rs` (counts, the wave's digest, ghost classes and paces,
+  shimmer sizes, paces and swings, bolts linked and spread, no row in a
+  forbidden zone or overlapping another, density at least 4 times) beside
+  the maze's pins, run with the wave counted as walls. The new rows breed no
+  artifacts yet (that needs `bake_artifacts` on a fresh `--dump-colliders`;
+  the artifact table and its digest are unchanged, and the one test tying
+  artifacts to anomalies reads only rows that breed). Regenerate: `dump_`
+  tests, `bake_scatter`, `bake_footprints`, a new dump, MazeLab, DressingLab
+  (`--iterations 400000`: coverage 0.94; 120 000 left it at 0.88, 20 000 at 0.85) and
+  `bake_dressing` (1 357 rows in 290 tiles, 10 stashes kept).
 - **Zone dressing inputs** (`src/zone/dump.rs`, `src/story/dump.rs`,
   `src/world/dump.rs`; design 8, plan `2026-12-01-zone-ambient-saturation`,
   task 1): what DressingLab (`~/Projects/Hobby/julia-projects/DressingLab`)
@@ -2097,7 +2202,13 @@ the stalker stands still.
   1 m ahead of the feet toward the pointer's ground point (the way the
   stalker faces without one), turned that way, as `PlacedProps` (oldest
   first, at most `MAX_PLACED` 64: past it the oldest goes back to its baked
-  row). A placed prop is taken again with R. While a row is carried or
+  row). A cairn stone is the exception: with the pointer more than 1 m
+  away R throws it, and it lies where the nuts' aim cross lies
+  (`aim::landing_point`, held to the nuts' `RANGE` of 12 m, on the drawn
+  ground); the cross shows on foot while a stone is the last prop taken
+  (`holds_stone`), as for a nut. It is a marker only: the throw is placed
+  at once, sets nothing off and has no anomaly hint; the slot is freed and
+  the save keeps it where it lies. A placed prop is taken again with R. While a row is carried or
   placed, `hide_moved_rows` hides its baked entity and lifts its collider
   (the cairn stone's); `draw_placed_props` redraws every placed prop under
   the dressing root, grounded through `Row::pose` with no rise, whenever the
@@ -2302,16 +2413,32 @@ the stalker stands still.
   Kirill and Tender carry `Helper`, the galosh is found by its `Galosh`). A
   refused thing stays lying, unclaimed and shown, and `PickupRefused` makes the
   HUD's notice line say why (`text::pickup_refused`), once per thing, not every
-  frame the stalker stands over it. Only props are put down (R, **Carried
-  props** under Zone dressing); otherwise a stalker lets go only by dying.
-  On `Died` for the stalker (`drop_on_death`) a carried prop is placed on
-  the drop ring (`PlacedProps`, so it is saved there) and every other carried
-  thing is un-claimed (`Claimed::release`, so `hide_claimed` shows it) and its
-  entity moved to the ground where they fell (one on the spot, several on a
-  0.6 m ring); the dropped places are not saved, so after a load a thing lies
-  at its baked row again. I opens the list (`InventoryView::Open`, sub-state of
+  frame the stalker stands over it. R puts a prop down (**Carried props**
+  under Zone dressing); **U** lets go of anything (`zone/dropped.rs`): with the
+  list closed the last thing taken, with it open the thing chosen by **Tab**
+  (small ones first, then the big; the chosen row is lit). `DropItem` is read
+  by `drop_carried` on foot only (not at the wheel): a carried thing leaves
+  its slot (a big one needs no helper) and `lay_down` lays it at the stalker's
+  feet: a prop is placed (`PlacedProps`), anything else is the SAME row on the
+  ground again: its claim is undone (`Claimed::release`, so `hide_claimed`
+  shows it and the HUD's artifact count falls: it counts what is taken, not
+  found) and `Dropped` (resource, at most `MAX_DROPPED` = 32, past it the
+  oldest goes back to its baked spot) records where it lies;
+  `place_dropped` moves the entity there, grounded through `Terrain`, or back
+  to its `Home` (its baked transform, noted as it appears) when `Dropped` does
+  not list it (a load of a save without the line, a taken-back thing). `Laid`
+  makes the HUD say "Put down: <title>". A thing just dropped is not taken
+  back until the stalker has stepped out of its reach once (`Grace`, in
+  `collect_on_foot`; the pickup reach rule is unchanged), so standing still
+  never re-takes it; walking onto it again takes it (claim, slot, and
+  `Dropped::lift`). Selling or handing things over is out of scope (queued).
+  On `Died` for the stalker (`drop_on_death`) every carried thing is laid
+  down the same way: a prop is placed on the drop ring, anything else is
+  un-claimed and recorded in `Dropped` on that ring (one on the spot, several
+  on a 0.6 m ring), so a save keeps it there. I opens the list (`InventoryView::Open`, sub-state of
   `InGame`, so the game does not pause): a panel at the right, four small
-  rows and one big, each the carried thing's title or "-"; I or Esc closes it
+  rows and one big, each the carried thing's title or "-", the footer naming
+  Tab and U; I or Esc closes it
   (`toggle_pause` leaves Esc to it), and a pause, death or cut scene shuts it. Artifacts do not regrow yet (queued very low:
   after an emission).
 - **Nuts** (`src/zone/nuts.rs`): G throws a nut toward the pointer on a
@@ -2875,16 +3002,45 @@ the stalker stands still.
   checkpoints, trees, guards, vegetation clusters, marsh trees) fence bodies
   out at any height (`fence_out`).
   Pillar files come from the model on a grid of upright columns, a disc of 0.6
-  cells on each column the surface touches, so they overshoot the model by up
+  cells on each column the surface touches, so they overshot the model by up
   to 1.1-1.3 cells times the placed scale. ColliderLab's fit
   (`~/Projects/Hobby/julia-projects/ColliderLab`, `bin/colliderfit.jl`) measures
   every mapped solid's pillars against its GLB, per height slab and in the
-  body band, and ranks them by the metres they stand off the model; measured
-  2026-12-03, sites and Harmont buildings stand about one cell (1-2 m at
-  their scales) off. `tools/trim_tree_base.py --fit` bounds it (see Rocks).
+  body band, and ranks them by the metres they stand off the model. Every file
+  but the procedural ones is fitted: `tools/fit_collision_pillars.py` runs
+  `tools/sample_landmark_ground.py --from-pillars <the unfitted file> --fit T`
+  (via `tools/pillar_fit.py`) over the 67 non-rock files fitted here, from their state at
+  `f3296e6`, and writes the options on each file's second line. It clips every
+  disc to stand at most T off the model's plan footprint, T being 0.15 m over
+  the largest scale the solid is placed at (0.1 m for solids up to 8 m per
+  unit, 0.2 m for the dioramas; the Borscht is fitted in its 2x-stretched
+  frame), and patches only what the clipping uncovered, so a courtyard the old
+  discs left open stays open. Models with a body band (1.8 m over `ground`:
+  buildings, vehicles, props, the sites with a flat footing) also clip the
+  discs a walking body meets to the model's section there. The dioramas (the
+  sites with a `_ground.rs` relief: Ridge, Golden Sphere, Marsh...) are only
+  clipped, never patched, since their plan footprint is the whole slab and
+  their relief file stays as it was; the vehicle that moves parts (the rescue
+  helicopter) is fitted to its `Body` node alone. Measured 2026-12-04 (the fit
+  before -> after; the worst metres off the model, plan or body band):
+  | kind | solids | offenders | worst m | pillars |
+  |---|---|---|---|---|
+  | sites | 24 | 24 -> 0 | 1.95 -> 0.25 | 30,812 -> 31,675 |
+  | Harmont buildings, warehouse | 18 | 18 -> 0 | 1.28 -> 0.20 | 6,016 -> 7,777 |
+  | vehicles | 11 | 8 -> 0 | 1.49 -> 0.20 | 4,304 -> 4,505 |
+  | dressing props | 9 | 7 -> 0 | 1.11 -> 0.16 | 492 -> 598 |
+  | wreck props | 7 | 7 -> 0 | 0.85 -> 0.11 | 329 -> 461 |
+  | vegetation stands | 4 | 4 -> 0 | 0.43 -> 0.15 | 300 -> 295 |
+  | checkpoint | 1 | 1 -> 0 | 0.36 -> 0.18 | 785 -> 771 |
+  `doc/collider-fit-audit.csv` keeps that run (each solid, its file's hash,
+  worst metres, footprint share off the model), written by
+  `tools/fit_collision_pillars.py --audit metrics.json`;
+  `collision::tests::every_pillar_file_was_audited_within_the_bound` fails if a
+  file changed since, or any solid stands over 0.3 m or 10% off.
   `collision::tests::the_other_pillar_files_are_pinned` hashes every pillar
-  file but the rocks': regenerate one, measure it with the fit, then pin the
-  printed hash.
+  file but the rocks': regenerate one, measure it with the fit, rewrite the
+  audit, then pin the printed hash. `--dump-colliders` has to be re-run before
+  the fit's placement counts match again.
   Every query poses pillars through `Collider::posed` and scans every spawned
   collider; there is no broadphase on purpose. Measured 2026-11-30 (traced playtest
   build, RTX 2060 on Xvfb): `move_player` with its four queries costs 0.27 ms a
@@ -3599,7 +3755,16 @@ the stalker stands still.
   newest save's. Loading sets `Claimed` from the save (`hide_claimed` puts
   back what was taken after it), a chapter replay keeps the newest save's set
   and a Chapter 4 retry loads the newest save's (what the fatal walk took lies
-  there again). After them come the vehicle wrecks, `wreck <id> <hull> <kind> <anomaly> <seed>
+  there again). After the placed lines come optional `dropped <hoard> <id> <x>
+  <z>` lines (`zone::dropped::Dropped`, oldest first, at most 32; hoard
+  `artifact` or `stash`, never `prop`: a prop is placed): where each artifact
+  or stash loot the stalker let go of, by U or at a death, lies; a damaged
+  line (an unknown or `prop` hoard, a missing or non-`u16` id, a coordinate
+  that is not finite, extra words) is dropped alone, and past the cap the
+  oldest lines go. Loading sets `Dropped` with the rest (so a thing dropped
+  after the save goes back to its baked row), a replay keeps the newest
+  save's, and a save without the lines drops nothing: old saves read as
+  before. The thing itself is un-claimed, so it is on no `claimed` line. After them come the vehicle wrecks, `wreck <id> <hull> <kind> <anomaly> <seed>
   <x> <z> <yaw> <cx> <cz>` (hull `car`, `carrier` or `galosh`; kind the
   anomaly's word, `bald` ... `shimmer`; yaw to 0.1 mrad, so a hull facing
   down an axis saves `0`; cx, cz the anomaly's center; at most

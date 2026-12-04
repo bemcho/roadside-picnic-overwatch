@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 
+use super::dropped::{Dropped, Grace};
 use super::inventory::{Helpers, Inventory, Refusal, helpers_near};
 use crate::player::{Driving, Dying, Player};
 
@@ -120,12 +121,14 @@ type OnFoot<'w, 's> =
 /// if it fits what they carry (`Inventory`); if not, it stays where it lies,
 /// and the stalker is told once (not every frame they stand over it).
 /// An artifact lies just outside its anomaly's edge, so taking one from the
-/// edge is not being inside it.
+/// edge is not being inside it. A thing the stalker just dropped (`Grace`)
+/// waits until they have stepped away from it.
 pub(super) fn collect_on_foot(
     stalker: OnFoot,
     helpers: Helpers,
     collectibles: Query<(&Collectible, &GlobalTransform)>,
     (mut claimed, mut inventory): (ResMut<Claimed>, ResMut<Inventory>),
+    (mut dropped, mut grace): (ResMut<Dropped>, ResMut<Grace>),
     (mut collected, mut refusals): (MessageWriter<Collected>, MessageWriter<PickupRefused>),
     mut refused: Local<Option<Collectible>>,
 ) {
@@ -134,15 +137,20 @@ pub(super) fn collect_on_foot(
     };
     let feet = stalker.translation;
     let helped = helpers_near(&helpers, feet);
+    grace.release_left(feet.xz(), &dropped);
     let mut turned_away = None;
     for (&collectible, pose) in &collectibles {
-        if !in_pickup_reach(feet, pose.translation()) || claimed.contains(collectible) {
+        if !in_pickup_reach(feet, pose.translation())
+            || claimed.contains(collectible)
+            || grace.holds(collectible)
+        {
             continue;
         }
         match inventory.check(collectible, helped) {
             Ok(()) => {
                 let _ = inventory.take(collectible, helped);
                 claimed.claim(collectible);
+                dropped.lift(collectible);
                 collected.write(Collected {
                     hoard: collectible.hoard,
                     id: collectible.id,
@@ -193,6 +201,8 @@ mod tests {
             .add_message::<PickupRefused>()
             .init_resource::<Claimed>()
             .init_resource::<Inventory>()
+            .init_resource::<Dropped>()
+            .init_resource::<Grace>()
             .add_systems(Update, (collect_on_foot, hide_claimed).chain());
         app
     }

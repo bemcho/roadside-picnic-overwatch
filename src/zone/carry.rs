@@ -10,6 +10,8 @@ use bevy::window::PrimaryWindow;
 
 use super::collect::{Collected, Collectible, Hoard, PickupRefused};
 use super::inventory::{Helpers, Inventory, helpers_near};
+use super::nuts::aim;
+use crate::assets::zone::ZoneProp;
 use crate::player::{Driving, Dying, Player, PlayerCamera, cast_to_ground};
 use crate::world::{Carryable, Terrain, carryable};
 
@@ -86,16 +88,39 @@ pub(crate) fn is_moved(row: u16, inventory: &Inventory, placed: &PlacedProps) ->
         })
 }
 
-/// Where a prop is put down: `PUT_AHEAD` in front of the feet, toward the
-/// pointer's ground point if there is one, else the way the stalker faces;
-/// and the turn it lies at.
-fn put_spot(feet: Vec3, pointer: Option<Vec3>, facing: Vec3) -> (Vec2, f32) {
-    let ahead = pointer
-        .map(|at| (at - feet).xz())
+/// Whether the last prop taken is a cairn stone, the one prop thrown
+/// to the pointer (the aim cross shows for it, as for a nut).
+pub(crate) fn holds_stone(inventory: &Inventory) -> bool {
+    inventory
+        .last_prop()
+        .and_then(|item| carryable(item.id))
+        .is_some_and(|(prop, _)| prop == ZoneProp::CairnStone)
+}
+
+/// Where a prop comes to lie, and the turn it lies at. A stone with the
+/// pointer beyond `PUT_AHEAD` is thrown to where the aim cross lies
+/// (`aim::landing_point`, held to the nuts' `RANGE`); any other prop, or a
+/// pointer within a step, puts it `PUT_AHEAD` in front of the feet toward the
+/// pointer, else the way the stalker faces.
+fn put_spot(
+    terrain: &Terrain,
+    feet: Vec3,
+    pointer: Option<Vec3>,
+    facing: Vec3,
+    stone: bool,
+) -> (Vec2, f32) {
+    let toward = pointer.map(|at| (at - feet).xz());
+    let ahead = toward
         .and_then(Vec2::try_normalize)
         .or_else(|| facing.xz().try_normalize())
         .unwrap_or(Vec2::Y);
-    (feet.xz() + ahead * PUT_AHEAD, ahead.x.atan2(ahead.y))
+    let yaw = ahead.x.atan2(ahead.y);
+    match pointer {
+        Some(target) if stone && toward.is_some_and(|d| d.length() > PUT_AHEAD) => {
+            (aim::landing_point(terrain, feet, target).xz(), yaw)
+        }
+        _ => (feet.xz() + ahead * PUT_AHEAD, yaw),
+    }
 }
 
 /// The stalker on foot.
@@ -107,7 +132,7 @@ type OnFoot<'w, 's> =
 pub(super) struct Pointer<'w, 's> {
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     cameras: Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<PlayerCamera>>,
-    terrain: Res<'w, Terrain>,
+    pub(super) terrain: Res<'w, Terrain>,
 }
 
 impl Pointer<'_, '_> {
@@ -120,7 +145,8 @@ impl Pointer<'_, '_> {
 }
 
 /// R on foot: takes the nearest loose prop in reach if it fits (else says
-/// why), or with none in reach puts the last prop taken down ahead.
+/// why), or with none in reach puts the last prop taken down ahead, or
+/// throws it to the pointer if it is a stone.
 pub(super) fn carry_props(
     (keys, pointer): (Res<ButtonInput<KeyCode>>, Pointer),
     stalker: OnFoot,
@@ -168,7 +194,14 @@ pub(super) fn carry_props(
     let Some(item) = inventory.last_prop() else {
         return;
     };
-    let (at, yaw) = put_spot(feet, pointer.ground(), stalker.rotation * Vec3::Z);
+    let stone = holds_stone(&inventory);
+    let (at, yaw) = put_spot(
+        &pointer.terrain,
+        feet,
+        pointer.ground(),
+        stalker.rotation * Vec3::Z,
+        stone,
+    );
     if placed.put(Placed {
         row: item.id,
         at,
@@ -310,6 +343,60 @@ mod tests {
         assert!(app.world().resource::<PlacedProps>().placed().is_empty());
     }
 
+    fn stone_row() -> u16 {
+        (0..dressing_row_count())
+            .find(|&id| carryable(id).is_some_and(|(prop, _)| prop == ZoneProp::CairnStone))
+            .expect("the bake lays cairn stones")
+    }
+
+    #[test]
+    // A stone with the pointer beyond a step lands on the aim cross's point,
+    // held to RANGE; a boot, or a pointer within a step, is put 1 m ahead.
+    fn a_stone_is_thrown_to_the_pointer_within_range() {
+        let terrain = Terrain::new();
+        let feet = Vec3::new(40.0, terrain.mesh_height_at(Vec2::new(40.0, -20.0)), -20.0);
+        let facing = Vec3::Z;
+        let aim_at = |metres: f32| {
+            let at = feet.xz() + Vec2::X * metres;
+            at.extend(terrain.mesh_height_at(at)).xzy()
+        };
+        let (at, yaw) = put_spot(&terrain, feet, Some(aim_at(8.0)), facing, true);
+        assert!(at.distance(feet.xz() + Vec2::X * 8.0) < 1e-4, "{at}");
+        assert!((yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
+        let (far, _) = put_spot(&terrain, feet, Some(aim_at(30.0)), facing, true);
+        assert!((far.distance(feet.xz()) - crate::zone::nuts::RANGE).abs() < 1e-3);
+        let (boot, _) = put_spot(&terrain, feet, Some(aim_at(8.0)), facing, false);
+        assert!(boot.distance(feet.xz() + Vec2::X * PUT_AHEAD) < 1e-4);
+        let (near, _) = put_spot(&terrain, feet, Some(aim_at(0.5)), facing, true);
+        assert!(near.distance(feet.xz() + Vec2::X * PUT_AHEAD) < 1e-4);
+    }
+
+    #[test]
+    // R with a stone in hand frees its slot and lays it down as a marker
+    // that sets nothing off; only a stone counts as thrown.
+    fn throwing_a_stone_frees_the_slot_and_marks_it() {
+        let mut app = app();
+        let row = stone_row();
+        assert!(
+            app.world_mut()
+                .resource_mut::<Inventory>()
+                .take(prop(row), false)
+                .is_ok()
+        );
+        assert!(holds_stone(app.world().resource::<Inventory>()));
+        press_r(&mut app);
+        assert!(carried(&app).is_empty(), "slot freed");
+        assert!(app.world().resource::<PlacedProps>().contains(row));
+        assert!(!holds_stone(app.world().resource::<Inventory>()));
+        let boot = rows_of(Weight::Small, dressing_row_count().into())
+            .into_iter()
+            .find(|&id| carryable(id).is_some_and(|(prop, _)| prop != ZoneProp::CairnStone))
+            .expect("a small prop that is no stone");
+        let mut inventory = Inventory::default();
+        assert!(inventory.take(prop(boot), false).is_ok());
+        assert!(!holds_stone(&inventory));
+    }
+
     #[test]
     // A big prop needs a helper, a full small slot refuses: the same lines
     // as an artifact.
@@ -401,15 +488,21 @@ mod tests {
     #[test]
     fn a_prop_goes_down_toward_the_pointer_or_ahead() {
         let feet = Vec3::new(5.0, 2.0, 5.0);
-        let (at, _) = put_spot(feet, Some(Vec3::new(5.0, 0.0, -10.0)), Vec3::Z);
+        let (at, _) = put_spot(
+            &Terrain::new(),
+            feet,
+            Some(Vec3::new(5.0, 0.0, -10.0)),
+            Vec3::Z,
+            false,
+        );
         assert!(
             at.distance(Vec2::new(5.0, 4.0)) < 1e-4,
             "toward the pointer"
         );
-        let (at, yaw) = put_spot(feet, None, Vec3::X);
+        let (at, yaw) = put_spot(&Terrain::new(), feet, None, Vec3::X, false);
         assert!(at.distance(Vec2::new(6.0, 5.0)) < 1e-4, "ahead");
         assert!((yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
-        let (at, _) = put_spot(feet, Some(feet), Vec3::ZERO);
+        let (at, _) = put_spot(&Terrain::new(), feet, Some(feet), Vec3::ZERO, false);
         assert!(
             at.is_finite(),
             "a pointer on the feet still puts it somewhere"

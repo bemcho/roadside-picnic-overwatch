@@ -1,0 +1,82 @@
+solid,pillars,hash,worst_m,off_footprint
+Abandoned Suburbs,src/world/pillars/uhd_abandoned_suburbs.rs,d345742b3184e701,0.253,0.001
+Abandoned substation,src/world/pillars/uhd_landmark_substation.rs,d749609a0546003d,0.158,0.005
+Brick factory,src/world/pillars/uhd_brick_factory.rs,ec088312c8cdee1d,0.200,0.001
+Broken Asphalt Highway,src/world/pillars/uhd_highway.rs,be6ff319238b1000,0.250,0.004
+Cemetery,src/world/pillars/uhd_cemetery.rs,2a4756ceb550d876,0.112,0.001
+Crater amphitheater,src/world/pillars/uhd_crater_amphitheater.rs,64bc7611032d0abf,0.241,0.001
+Evacuated house,src/world/pillars/uhd_suburban_house.rs,4900e8f299ab435b,0.200,0.004
+Grain silos,src/world/pillars/uhd_silos.rs,f92225aa89d31ee8,0.180,0.007
+Harmont 05,src/world/pillars/harmont_05.rs,f94219705fb11ae8,0.200,0.002
+Harmont 06,src/world/pillars/harmont_06.rs,368232f9ddd6d84a,0.158,0.003
+Harmont 08,src/world/pillars/harmont_08.rs,8c38ce3483a22258,0.200,0.004
+Harmont 09,src/world/pillars/harmont_09.rs,3ad5c7ee6b32fad6,0.158,0.004
+Harmont 10,src/world/pillars/harmont_10.rs,d559a121a0b7370a,0.200,0.005
+Harmont 11,src/world/pillars/harmont_11.rs,6874cbaf823ad5a9,0.200,0.010
+Harmont 12,src/world/pillars/harmont_12.rs,b37bf16e1a3c99b6,0.200,0.004
+Harmont 14,src/world/pillars/harmont_14.rs,056ee4ad26c72eca,0.200,0.004
+Harmont 15,src/world/pillars/harmont_15.rs,4cfe720a0f8ca180,0.200,0.004
+Harmont 16,src/world/pillars/harmont_16.rs,9fbbbcde454db9e2,0.200,0.004
+Harmont 17,src/world/pillars/harmont_17.rs,ae1c85509f495871,0.200,0.004
+Harmont 18,src/world/pillars/harmont_18.rs,01db7729f7961182,0.180,0.005
+Harmont 19,src/world/pillars/harmont_19.rs,f04ef65cd2aa7f90,0.200,0.003
+Harmont 20,src/world/pillars/harmont_20.rs,cf77a5049b23e346,0.158,0.009
+Harmont 22,src/world/pillars/harmont_22.rs,db03714e34bea3dd,0.200,0.008
+Harmont 24,src/world/pillars/harmont_24.rs,bce7facde6df85a2,0.158,0.006
+Harmont 27,src/world/pillars/harmont_27.rs,29436b2633230ccc,0.200,0.012
+International Institute,src/world/pillars/uhd_institute.rs,784e914b92dda748,0.158,0.002
+Locomotive,src/world/pillars/uhd_roundhouse.rs,efe5d27b8583c9f1,0.180,0.003
+Motor pool,src/world/pillars/uhd_garage.rs,50e3693826d64879,0.158,0.003
+Old Factory,src/world/pillars/uhd_old_factory.rs,99a7db103e38322b,0.158,0.003
+Plague Quarter,src/world/pillars/uhd_plague_quarter.rs,e685e928c24de72b,0.250,0.003
+Quarry rim,src/world/pillars/uhd_quarry_pit.rs,b52d00fe6752f491,0.211,0.001
+Railway embankment,src/world/pillars/uhd_railway_embankment.rs,d85a3fad2ddd335f,0.250,0.007
+Schoolhouse,src/world/pillars/uhd_schoolhouse.rs,dfb629c88bea4a34,0.180,0.004
+Substation,src/world/pillars/uhd_substation.rs,eeef5112079f968b,0.200,0.010
+The Borscht,src/world/pillars/uhd_tavern_harmont.rs,fdd8ad6ee5da0ba5,0.200,0.004
+The Garage,src/world/pillars/uhd_landmark_garage.rs,f5b2e773534ac65b,0.200,0.001
+The Golden Sphere,src/world/pillars/uhd_core.rs,93347eb91bca3bc8,0.230,0.001
+The Marsh,src/world/pillars/uhd_marsh.rs,5b1485efed8dccbe,0.250,0.001
+The Old Borscht,src/world/pillars/uhd_bar_borscht.rs,4d7de59b7250e648,0.200,0.008
+The Ridge,src/world/pillars/uhd_ridge.rs,60d25554859847bf,0.200,0.000
+Witches' jelly flats,src/world/pillars/uhd_swamp.rs,70a72cba619d4378,0.250,0.009
+acoustic_pole,src/world/pillars/zone_acoustic_pole.rs,13283be9ba0247c1,0.000,0.000
+armored car,src/world/pillars/armored_vehicle.rs,6e8bebac7947b56b,0.000,0.000
+bogie_wreck,src/world/pillars/zone_bogie_wreck.rs,4b15d0445d1d2313,0.000,0.000
+boxcar,src/world/pillars/zone_boxcar.rs,6250adb62b9d989e,0.112,0.000
+cairn stone,src/world/pillars/rock_2m.rs,39cedf6624f59c7b,0.000,0.000
+checkpoint,src/world/pillars/uhd_checkpoint.rs,a0e0ab344ac49883,0.180,0.007
+clawdrone,src/world/pillars/zone_clawdrone.rs,8eb055c78d71e8fd,0.000,0.000
+crawler,src/world/pillars/zone_crawler.rs,e15551376dbd6069,0.000,0.000
+discdrone,src/world/pillars/zone_discdrone.rs,3c03b332dbda8045,0.000,0.000
+flatbed,src/world/pillars/zone_flatbed.rs,cfbdb04a1439a093,0.000,0.000
+galosh,src/world/pillars/zone_galosh.rs,b49c70aebc324ea8,0.000,0.000
+hollow_stump,src/world/pillars/zone_hollow_stump.rs,fd4ac8b150c90187,0.158,0.039
+hydraulic_lift,src/world/pillars/zone_hydraulic_lift.rs,d663c22cfe1622ea,0.000,0.000
+motion_pole,src/world/pillars/zone_motion_pole.rs,7ee4a87795bde4b6,0.000,0.000
+pylon,src/world/pillars/zone_pylon.rs,dcdf78f2a603b2c7,0.000,0.000
+quarry_truck,src/world/pillars/zone_quarry_truck.rs,d6a43f47b1605d0d,0.200,0.008
+rescue helicopter,src/world/pillars/rescue_helicopter.rs,77607e94a24cbb34,0.158,0.007
+rock 10 m,src/world/pillars/rock_10m.rs,c360a3ffef24d37c,0.283,0.015
+rock 13 m,src/world/pillars/rock_13m.rs,ac3f7f51b6c7276e,0.292,0.001
+rock 15 m,src/world/pillars/rock_15m.rs,02046ad3066c1831,0.292,0.019
+rock 17 m,src/world/pillars/rock_17m.rs,9ebd18e03e352eac,0.250,0.009
+rock 2 m,src/world/pillars/rock_2m.rs,39cedf6624f59c7b,0.141,0.014
+rock 4 m,src/world/pillars/rock_4m.rs,633886e20f225e36,0.269,0.070
+rock 7 m,src/world/pillars/rock_7m.rs,77e98132ce386290,0.255,0.035
+sedan,src/world/pillars/zone_sedan.rs,4fccabf9f39b068c,0.000,0.000
+stand dead_forest,src/world/pillars/vegetation_dead_forest.rs,48ec6599c6927175,0.150,0.004
+stand mud_bog,src/world/pillars/vegetation_mud_bog.rs,a355042da608cb1d,0.150,0.004
+stand overgrowth,src/world/pillars/vegetation_overgrowth.rs,40cec036afda5b13,0.141,0.001
+stand slime_ditch,src/world/pillars/vegetation_slime_ditch.rs,9aacc5851a9830f0,0.141,0.002
+station_wagon,src/world/pillars/zone_station_wagon.rs,f9c1f934ef89125b,0.000,0.000
+table_clutter,src/world/pillars/zone_table_clutter.rs,933ff83ff7e7772a,0.000,0.000
+tank_wagon,src/world/pillars/zone_tank_wagon.rs,9bc239dee8d280a6,0.000,0.000
+tanker,src/world/pillars/zone_tanker.rs,c706a3a4d0495ea4,0.000,0.000
+toppled_pylon,src/world/pillars/zone_toppled_pylon.rs,ccbfcc4c0bcaf0e3,0.112,0.000
+warehouse,src/world/pillars/warehouse.rs,3455e0905520672d,0.200,0.010
+watchtower,src/world/pillars/zone_watchtower.rs,3a735c11d1ec458b,0.000,0.000
+yard freight train / derailed train,src/world/pillars/vehicle_train.rs,10e9246765b77684,0.200,0.005
+yard quarry vehicle / Chapter 4 excavator,src/world/pillars/vehicle_quarry.rs,6814c0e908d85bad,0.158,0.007
+yard sedan,src/world/pillars/vehicle_sedan.rs,a5fb81eb2b6bc678,0.000,0.000
+yard tracked crawler,src/world/pillars/vehicle_crawler.rs,cc4e28fe4898b413,0.000,0.000

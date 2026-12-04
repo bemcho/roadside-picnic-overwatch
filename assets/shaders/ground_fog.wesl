@@ -62,6 +62,11 @@ struct GroundFog {
     // The clear pocket the view keeps: the focus (x, z), the radius it is
     // clear around the focus and the distance clear from the camera (m).
     mist_clear: vec4<f32>,
+    // Dense vapor over the nearest heat patches and fluff: each (x, z, radius,
+    // strength), none where the strength is 0.
+    vapor: array<vec4<f32>, 4>,
+    // The vapor's top (m above the ground) and its extinction (1/m).
+    vapor_look: vec4<f32>,
 }
 
 @group(1) @binding(0) var<uniform> ground: GroundFog;
@@ -122,6 +127,28 @@ fn cloud_layer(index: u32) -> CloudLayer {
 struct FogSample {
     extinction: f32,
     top: f32,
+}
+
+// Over a heat patch or burning fluff the fog is replaced by dense vapor: it
+// thickens and rises, and fades into the surrounding fog over the rim of the
+// patch, so there is no clean fog line.
+fn vapor_over_patches(p: vec3<f32>, h: f32, curl: f32, fog: FogSample) -> FogSample {
+    var k = 0.0;
+    for (var i = 0u; i < 4u; i += 1u) {
+        let source = ground.vapor[i];
+        let across = distance(p.xz, source.xy);
+        k = max(k, source.w * (1.0 - smoothstep(source.z * 0.45, source.z, across)));
+    }
+    var out = fog;
+    if k <= 0.0 {
+        return out;
+    }
+    let top = ground.vapor_look.x * (0.8 + 0.4 * curl);
+    let column = smoothstep(-1.6, -0.2, h) * (1.0 - smoothstep(top - 2.0, top, h));
+    let dense = ground.vapor_look.y * column * (0.7 + 0.6 * curl);
+    out.top = max(out.top, mix(out.top, top, k));
+    out.extinction = max(out.extinction, mix(out.extinction, dense, k));
+    return out;
 }
 
 fn hash2(p: vec2<f32>) -> f32 {
@@ -217,7 +244,7 @@ fn sample_fog(p: vec3<f32>, h: f32, site: vec2<f32>) -> FogSample {
         harmont,
     );
     out.extinction = coverage * profile * density * puffs * outside_hall(p.xz) * ground.weather.y;
-    return out;
+    return vapor_over_patches(p, h, curl, out);
 }
 
 @if(ATMOSPHERE)
@@ -421,7 +448,7 @@ fn march_ground_fog(camera: vec3<f32>, ray: vec3<f32>, end: f32, jitter: f32) ->
         }
         let cell = textureSampleLevel(field_texture, field_sampler, uv, 0.0);
         let h = p.y - (cell.r + cell.g);
-        let ceiling = mix(ground.shape.y, ground.harmont.y, cell.a) + 0.6;
+        let ceiling = max(mix(ground.shape.y, ground.harmont.y, cell.a), ground.vapor_look.x * 1.3) + 0.6;
         if h > ceiling {
             if descent <= 0.0 {
                 break;

@@ -32,7 +32,7 @@ use pouch::{NutPouch, PouchAction, PouchChanged};
 use rag::RagMeshes;
 
 /// As far as a stalker throws a nut with any aim, in meters.
-const RANGE: f32 = 12.0;
+pub(super) const RANGE: f32 = 12.0;
 /// The maximum pouch count and the independent limit on loose probes.
 const MAX_NUTS: usize = 60;
 const NUT_SIZE: f32 = 0.035;

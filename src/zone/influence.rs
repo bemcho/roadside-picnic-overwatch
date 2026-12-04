@@ -96,9 +96,37 @@ fn pixel(mask: &[[u8; 4]], at: Vec2) -> [u8; 4] {
         .unwrap_or_default()
 }
 
+/// Which rows are drawn plain, with no ground signature and no pressed
+/// plants (a harder Zone): every third of a kind, `index % 3 == 2` counted
+/// among that kind's rows in row order, so appended rows never change an
+/// earlier pick. Only the look goes: the effect, the sounds, the air tells,
+/// the nut's reveal and K are the kind's own and untouched. A linked pair of
+/// bolts is plain or marked together, as its first pole is.
+pub(crate) fn plain_rows(rows: &[Placement]) -> Vec<bool> {
+    let mut seen = std::collections::HashMap::new();
+    let mut plain: Vec<bool> = rows
+        .iter()
+        .map(|row| {
+            let count = seen.entry(row.kind).or_insert(0usize);
+            *count += 1;
+            (*count - 1) % 3 == 2
+        })
+        .collect();
+    for (index, row) in rows.iter().enumerate() {
+        if let Some(first) = row.link.map(usize::from).filter(|&first| first < index) {
+            plain[index] = plain[first];
+        }
+    }
+    plain
+}
+
 fn bake_mask(rows: &[Placement]) -> Vec<[u8; 4]> {
     let mut mask = vec![[0; 4]; SIZE * SIZE];
+    let plain = plain_rows(rows);
     for (index, row) in rows.iter().enumerate() {
+        if plain[index] {
+            continue;
+        }
         let link = row.link.and_then(|id| rows.get(usize::from(id)));
         let (kind, partner) = match row.kind {
             AnomalyKind::MosquitoBald => (Signature::Bald, None),
@@ -216,5 +244,120 @@ mod tests {
         );
         assert_eq!(pixel(&mask, Vec2::new(-65.0, 21.0)), [0; 4]);
         assert_eq!(pixel(&mask, alone.at.xz()), [0; 4]);
+    }
+
+    /// Every third row of a kind, counted over the baked and hand-placed rows
+    /// together: the plain ones, listed by row id and kind.
+    fn plain_by_kind(rows: &[Placement]) -> Vec<(AnomalyKind, Vec<usize>)> {
+        let plain = plain_rows(rows);
+        [
+            AnomalyKind::MosquitoBald,
+            AnomalyKind::MeatGrinder,
+            AnomalyKind::HeatPatch,
+            AnomalyKind::Lightning,
+        ]
+        .map(|kind| {
+            let ids = (0..rows.len())
+                .filter(|&id| id < PINNED_ROWS && rows[id].kind == kind && plain[id])
+                .collect();
+            (kind, ids)
+        })
+        .into()
+    }
+
+    #[test]
+    fn every_third_row_of_a_kind_is_plain_and_the_picks_never_move() {
+        let rows = placements(&Terrain::new());
+        let plain = plain_by_kind(&rows);
+        for (kind, ids) in &plain {
+            let of_kind: Vec<usize> = (0..rows.len())
+                .filter(|&id| rows[id].kind == *kind)
+                .collect();
+            if *kind != AnomalyKind::Lightning {
+                let third: Vec<usize> = of_kind
+                    .iter()
+                    .copied()
+                    .skip(2)
+                    .step_by(3)
+                    .filter(|&id| id < PINNED_ROWS)
+                    .collect();
+                assert_eq!(ids, &third, "{kind:?}");
+            }
+        }
+        // Appending rows cannot change what is picked before them.
+        let mut longer = rows.clone();
+        longer.push(Placement::new(AnomalyKind::HeatPatch, Vec3::ZERO));
+        longer.push(Placement::new(AnomalyKind::MosquitoBald, Vec3::ZERO));
+        assert_eq!(plain_rows(&longer)[..rows.len()], plain_rows(&rows)[..]);
+        assert_eq!(plain, pinned_plain(), "the pinned plain rows");
+    }
+
+    /// The rows below this are pinned; the scatter appends after them.
+    const PINNED_ROWS: usize = 151;
+    const PINNED: &[(AnomalyKind, &[usize])] = &[
+        (
+            AnomalyKind::MosquitoBald,
+            &[
+                12, 17, 23, 35, 38, 42, 45, 48, 89, 93, 98, 102, 108, 113, 123, 127, 132, 135, 139,
+                144,
+            ],
+        ),
+        (AnomalyKind::MeatGrinder, &[39, 53]),
+        (
+            AnomalyKind::HeatPatch,
+            &[82, 85, 88, 96, 106, 111, 117, 121, 129, 141, 147, 150],
+        ),
+        (AnomalyKind::Lightning, &[33, 34, 80, 81]),
+    ];
+
+    /// The plain rows pinned per kind (row ids), as of the rows below
+    /// `PINNED_ROWS`; later rows are appended after them.
+    fn pinned_plain() -> Vec<(AnomalyKind, Vec<usize>)> {
+        PINNED
+            .iter()
+            .map(|&(kind, ids)| (kind, ids.to_vec()))
+            .collect()
+    }
+
+    #[test]
+    fn plain_rows_leave_no_ground_signature_and_the_others_keep_theirs() {
+        let rows = placements(&Terrain::new());
+        let plain = plain_rows(&rows);
+        let mask = bake_mask(&rows);
+        for (id, row) in rows.iter().enumerate() {
+            let anomaly = Anomaly {
+                kind: row.kind,
+                index: id as u16,
+                radius: row.radius,
+                shape: row.shape,
+            };
+            // The anomaly itself is the same either way: it still has its
+            // footprint, which the nut, K and the effect read.
+            assert!(anomaly.footprint().edge(Vec2::ZERO) < 0.0, "row {id}");
+            let signed = matches!(
+                row.kind,
+                AnomalyKind::MosquitoBald | AnomalyKind::MeatGrinder | AnomalyKind::HeatPatch
+            );
+            let at = pixel(&mask, row.at.xz());
+            if signed && plain[id] && row.radius > 4.0 {
+                let here = placements_overlapping(&rows, id);
+                if !here {
+                    assert_eq!(at, [0; 4], "plain row {id} has bare ground");
+                }
+            }
+        }
+        let marked = rows
+            .iter()
+            .enumerate()
+            .filter(|(id, row)| row.kind == AnomalyKind::HeatPatch && !plain[*id])
+            .count();
+        assert!(marked > 0);
+    }
+
+    /// Whether another row's footprint reaches the middle of row `id`.
+    fn placements_overlapping(rows: &[Placement], id: usize) -> bool {
+        rows.iter().enumerate().any(|(other, row)| {
+            other != id && row.at.xz().distance(rows[id].at.xz()) < row.radius + rows[id].radius
+        })
     }
 }
