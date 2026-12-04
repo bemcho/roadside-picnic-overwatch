@@ -201,6 +201,128 @@ fn transfer_velocity(linear: Vec3, angular: Vec3, offset: Vec3) -> Vec3 {
     linear + angular.cross(offset)
 }
 
+/// Authored get-up landmarks in the source rig's local flexion axes, in
+/// degrees. Face-down presses from the forearms into a kneel; face-up moves
+/// from tucked knees through a seated plant before rising. The poses meet in
+/// a common crouch and end at the evaluated idle, not an arbitrary rest bind.
+#[derive(Clone, Copy)]
+struct GetUpKey {
+    at: f32,
+    hips: f32,
+    spine: f32,
+    thigh: [f32; 2],
+    knee: [f32; 2],
+    ankle: [f32; 2],
+    arm: [f32; 2],
+    elbow: [f32; 2],
+}
+
+const CROUCH: GetUpKey = GetUpKey {
+    at: 0.76,
+    hips: 23.0,
+    spine: 12.0,
+    thigh: [-76.0, -72.0],
+    knee: [103.0, 100.0],
+    ankle: [-28.0, -26.0],
+    arm: [-31.0, -28.0],
+    elbow: [-32.0, -30.0],
+};
+const FACE_UP: [GetUpKey; 3] = [
+    GetUpKey {
+        at: 0.25,
+        hips: -62.0,
+        spine: 18.0,
+        thigh: [-72.0, -68.0],
+        knee: [110.0, 105.0],
+        ankle: [-6.0, -8.0],
+        arm: [24.0, 18.0],
+        elbow: [-48.0, -44.0],
+    },
+    GetUpKey {
+        at: 0.52,
+        hips: -20.0,
+        spine: 24.0,
+        thigh: [-119.0, -105.0],
+        knee: [106.0, 100.0],
+        ankle: [-22.0, -17.0],
+        arm: [-28.0, 15.0],
+        elbow: [-40.0, -24.0],
+    },
+    CROUCH,
+];
+const FACE_DOWN: [GetUpKey; 3] = [
+    GetUpKey {
+        at: 0.25,
+        hips: 74.0,
+        spine: -8.0,
+        thigh: [-10.0, -25.0],
+        knee: [35.0, 64.0],
+        ankle: [-14.0, -24.0],
+        arm: [-15.0, -24.0],
+        elbow: [-78.0, -70.0],
+    },
+    GetUpKey {
+        at: 0.52,
+        hips: 82.0,
+        spine: 3.0,
+        thigh: [-110.0, -82.0],
+        knee: [110.0, 100.0],
+        ankle: [-30.0, -20.0],
+        arm: [-70.0, -66.0],
+        elbow: [-17.0, -19.0],
+    },
+    CROUCH,
+];
+
+impl GetUpKey {
+    fn pitch(self, bone: usize) -> f32 {
+        match bone {
+            0 => self.hips,
+            1 | 2 => self.spine * 0.5,
+            3 | 4 => -self.spine * 0.25,
+            6 => self.arm[0],
+            10 => self.arm[1],
+            7 => self.elbow[0],
+            11 => self.elbow[1],
+            13 => self.thigh[0],
+            16 => self.thigh[1],
+            14 => self.knee[0],
+            17 => self.knee[1],
+            15 => self.ankle[0],
+            18 => self.ankle[1],
+            _ => 0.0,
+        }
+    }
+}
+
+fn blend_local(from: Transform, to: Transform, t: f32) -> Transform {
+    let t = t.clamp(0.0, 1.0);
+    let smooth = t * t * (3.0 - 2.0 * t);
+    Transform {
+        translation: from.translation.lerp(to.translation, smooth),
+        rotation: from.rotation.slerp(to.rotation, smooth).normalize(),
+        scale: from.scale,
+    }
+}
+
+// Lowest point of a physical proxy in the current skin hierarchy. These
+// analytic support extents are the same shapes and dimensions as the bodies.
+fn part_bottom(pose: Transform, part: &Part) -> Vec3 {
+    let center = pose.translation + pose.rotation * (pose.scale * part.center);
+    let scale = pose.scale.x;
+    let extent = match part.shape {
+        Shape::Box(size) => {
+            let local = pose.rotation.inverse() * Vec3::Y;
+            local.abs().dot(size * 0.5) * scale
+        }
+        Shape::Capsule { radius, length } => {
+            (radius + (length * 0.5 - radius) * (pose.rotation * Vec3::Y).y.abs()) * scale
+        }
+        Shape::Sphere(radius) => radius * scale,
+    };
+    center - Vec3::Y * extent
+}
+
 impl Rig {
     pub(super) fn resolve(world: &World, root: Entity) -> Option<Self> {
         let mut bind = Vec::new();
@@ -446,6 +568,159 @@ impl Rig {
             Transform::from_translation(pose.position - pose.rotation * body.center)
                 .with_rotation(pose.rotation),
         )
+    }
+
+    /// Pose-only recovery. Exactly the first and last samples use the live
+    /// resting pose and evaluated idle respectively. The intermediate authored
+    /// stages use source local axes and are projected onto root-level support.
+    pub(super) fn recovery_pose(
+        &self,
+        world: &mut World,
+        fraction: f32,
+        face_up: bool,
+        from: &[(Entity, Transform)],
+        target: &[(Entity, Transform)],
+    ) {
+        if from.len() != self.bind.len() || target.len() != self.bind.len() {
+            return;
+        }
+        let fraction = fraction.clamp(0.0, 1.0);
+        let keys = if face_up { &FACE_UP } else { &FACE_DOWN };
+        let next = keys
+            .iter()
+            .position(|key| fraction < key.at)
+            .unwrap_or(keys.len());
+        let previous = next.checked_sub(1).map(|i| keys[i]);
+        let following = keys.get(next).copied();
+        let start = previous.map_or(0.0, |key| key.at);
+        let end = following.map_or(1.0, |key| key.at);
+        // Authored local positions use the exact idle bone lengths; ragdoll
+        // anchor error is eased out only over the first stage.
+        for (index, (entity, bind)) in self.bind.iter().enumerate() {
+            let pose_at = |key: GetUpKey| Transform {
+                rotation: (bind.rotation * Quat::from_rotation_x(key.pitch(index).to_radians()))
+                    .normalize(),
+                ..target[index].1
+            };
+            let a = previous.map_or(from[index].1, pose_at);
+            let b = following.map_or(target[index].1, pose_at);
+            if let Some(mut local) = world.get_mut::<Transform>(*entity) {
+                *local = blend_local(a, b, (fraction - start) / (end - start));
+            }
+        }
+        // Fix support using the same physical proxies plus the hands and boots
+        // that are not represented by separate rigid bodies. A fixed root
+        // means vertical displacement belongs to the pelvis bone.
+        if fraction > 0.0 && fraction < 1.0 {
+            self.support_recovery(world, fraction);
+        }
+    }
+
+    fn support_recovery(&self, world: &mut World, fraction: f32) {
+        let Some(root) = global(world, self.root).map(|g| g.translation()) else {
+            return;
+        };
+        let hip = self.bind[0].0;
+        let Some(parent) = world
+            .get::<ChildOf>(hip)
+            .and_then(|p| global(world, p.parent()))
+        else {
+            return;
+        };
+        let support = self.recovery_points(world);
+        let floor = support.iter().map(|v| v.y).fold(f32::INFINITY, f32::min);
+        if !floor.is_finite() {
+            return;
+        }
+        // Blend out correction near the exact captured endpoints. Never
+        // lift/snap the body on transition from physics.
+        let envelope = (fraction / 0.12)
+            .min((1.0 - fraction) / 0.12)
+            .clamp(0.0, 1.0);
+        let mut shift = Vec3::Y * (root.y - floor) * envelope;
+        // As the knees gather beneath the torso, hold the midpoint of the
+        // boot contact samples near the standing root. The pelvis shifts
+        // over them instead of being lifted before weight reaches the feet.
+        let plant =
+            ((fraction - 0.36) / 0.30).clamp(0.0, 1.0) * ((1.0 - fraction) / 0.12).clamp(0.0, 1.0);
+        if let [.., ankle_l, toe_l, ankle_r, toe_r] = support.as_slice() {
+            let boots = (*ankle_l + *toe_l + *ankle_r + *toe_r) * 0.25;
+            let desired = root - boots;
+            shift += Vec3::new(desired.x, 0.0, desired.z) * plant;
+        }
+        if let Some(mut pose) = world.get_mut::<Transform>(hip) {
+            pose.translation += parent.affine().inverse().transform_vector3(shift);
+        }
+    }
+
+    pub(super) fn recovery_points(&self, world: &World) -> Vec<Vec3> {
+        let mut points = Vec::with_capacity(PARTS.len() + 8);
+        for part in &PARTS {
+            if let Some(pose) = global(world, self.bind[part.bone].0) {
+                points.push(part_bottom(pose.compute_transform(), part));
+            }
+        }
+        // Hand and boot contact samples supplement the twelve-body rig; the
+        // actual source bone directions and scales determine the endpoints.
+        for (index, length, radius) in [
+            (8, 0.055, 0.023),
+            (12, 0.055, 0.023),
+            (15, 0.075, 0.026),
+            (18, 0.075, 0.026),
+        ] {
+            let Some(pose) = global(world, self.bind[index].0) else {
+                continue;
+            };
+            let t = pose.compute_transform();
+            points.push(t.translation - Vec3::Y * (radius * t.scale.x));
+            points.push(
+                t.translation + t.rotation * Vec3::Y * (length * t.scale.x)
+                    - Vec3::Y * (radius * t.scale.x),
+            );
+        }
+        points
+    }
+
+    /// Conservative sphere samples of the proxy envelope for testing moving
+    /// solids along the authored recovery path. Unlike support points, these
+    /// include upper-body volume and carry their clearance radii in meters.
+    pub(super) fn recovery_clearance(&self, world: &World) -> Vec<(Vec3, f32)> {
+        let mut samples = Vec::new();
+        for part in &PARTS {
+            let Some(pose) = global(world, self.bind[part.bone].0) else {
+                continue;
+            };
+            let t = pose.compute_transform();
+            let center = t.translation + t.rotation * (t.scale * part.center);
+            let scale = t.scale.x;
+            match part.shape {
+                Shape::Box(size) => samples.push((center, size.length() * 0.5 * scale)),
+                Shape::Sphere(radius) => samples.push((center, radius * scale)),
+                Shape::Capsule { radius, length } => {
+                    let reach = t.rotation * Vec3::Y * ((length * 0.5 - radius) * scale);
+                    for offset in [-reach, Vec3::ZERO, reach] {
+                        samples.push((center + offset, radius * scale));
+                    }
+                }
+            }
+        }
+        for (index, length, radius) in [
+            (8, 0.055, 0.023),
+            (12, 0.055, 0.023),
+            (15, 0.075, 0.026),
+            (18, 0.075, 0.026),
+        ] {
+            let Some(pose) = global(world, self.bind[index].0) else {
+                continue;
+            };
+            let t = pose.compute_transform();
+            samples.push((t.translation, radius * t.scale.x));
+            samples.push((
+                t.translation + t.rotation * Vec3::Y * (length * t.scale.x),
+                radius * t.scale.x,
+            ));
+        }
+        samples
     }
 
     pub(super) fn body_basis(&self, world: &World) -> Option<Quat> {
@@ -748,6 +1023,96 @@ mod tests {
         assert!(rig.body_basis(app.world()).expect("body basis").is_finite());
         assert!(rig.speed(app.world()).0 < 0.2);
         rig.teardown(app.world_mut());
+    }
+
+    #[test]
+    fn avatar_recovery_authored_faces_are_distinct_and_supported() {
+        for face_up in [true, false] {
+            let mut world = World::new();
+            let root = stalker_fixture(&mut world);
+            let rig = Rig::resolve(&world, root).expect("rig");
+            let target = rig.bind_pose();
+            let hip = target[0].0;
+            world.get_mut::<Transform>(hip).expect("hip").rotation =
+                Quat::from_rotation_x(if face_up {
+                    -std::f32::consts::FRAC_PI_2
+                } else {
+                    std::f32::consts::FRAC_PI_2
+                });
+            rig.support_recovery(&mut world, 0.5);
+            let from: Vec<_> = target
+                .iter()
+                .map(|(e, _)| (*e, *world.get::<Transform>(*e).expect("rest")))
+                .collect();
+            for tick in 0..=100 {
+                let t = tick as f32 / 100.0;
+                rig.recovery_pose(&mut world, t, face_up, &from, &target);
+                for (index, (id, bind)) in target.iter().enumerate() {
+                    let local = world.get::<Transform>(*id).expect("bone");
+                    assert!(
+                        local.rotation.is_finite() && (local.rotation.length() - 1.0).abs() < 1e-5
+                    );
+                    assert_eq!(local.scale, bind.scale);
+                    if index == 7 || index == 11 || index == 14 || index == 17 {
+                        let flex = bind.rotation.inverse() * local.rotation;
+                        assert!(flex.angle_between(Quat::IDENTITY) < 2.1);
+                    }
+                    if tick == 0 || tick == 100 {
+                        let exact = if tick == 0 { from[index].1 } else { *bind };
+                        assert!(local.translation.distance(exact.translation) < 1e-5);
+                        assert!(local.rotation.dot(exact.rotation).abs() > 0.99999);
+                    }
+                }
+                let floor = rig
+                    .recovery_points(&world)
+                    .iter()
+                    .map(|p| p.y)
+                    .fold(f32::INFINITY, f32::min);
+                // Actor root is 1m high in this fixture. Stage contacts stay
+                // on its support plane; endpoint authored idle may differ
+                // by the approximation of the boot/skin proxy.
+                assert!(floor >= 0.95, "face_up={face_up}, t={t}, floor={floor}");
+                if (12..=88).contains(&tick) {
+                    assert!((floor - 1.0).abs() < 1e-4);
+                }
+                let points = rig.recovery_points(&world);
+                let clearance = rig.recovery_clearance(&world);
+                assert!(
+                    clearance
+                        .iter()
+                        .all(|(center, radius)| center.is_finite() && *radius > 0.0)
+                );
+                let closest_hand = (points[13].y.min(points[15].y)) - 1.0;
+                let closest_boot = (points[17].y.min(points[19].y)) - 1.0;
+                if [25, 52, 76].contains(&tick) {
+                    let pose = global(&world, hip).expect("hips").compute_transform();
+                    let front = pose.rotation * Vec3::Z;
+                    println!(
+                        "face_up={face_up}, t={t}, pelvis y={:.3}, hand clearance={closest_hand:.3}, boot clearance={closest_boot:.3}",
+                        pose.translation.y - 1.0
+                    );
+                    if tick == 25 {
+                        assert_eq!(front.y > 0.0, face_up);
+                    }
+                    if face_up && tick == 25 {
+                        assert!(points[0].y < 1.03, "seat is supported");
+                    }
+                    if tick == 52 {
+                        assert!(closest_hand < 0.04, "hand supports the transition");
+                    }
+                    if tick == 76 {
+                        assert!(closest_boot < 0.02, "a boot supports the crouch");
+                    }
+                }
+                if (66..=88).contains(&tick) {
+                    let boots = (points[16] + points[17] + points[18] + points[19]) * 0.25;
+                    assert!(
+                        boots.x.abs() < 0.01 && boots.z.abs() < 0.01,
+                        "planted boot midpoint"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
