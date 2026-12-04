@@ -722,7 +722,8 @@ pub(crate) fn move_player(
         && y > limit
         && y > feet
     {
-        y = limit.max(feet);
+        // Keep the head just below contact despite floating-point addition.
+        y = (limit - 1e-4).max(feet);
         vertical_speed = 0.0;
         grounded = y <= ground.y + 1e-4;
     }
@@ -1290,7 +1291,7 @@ mod tests {
         );
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .release(KeyCode::Space);
+            .reset(KeyCode::Space);
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::KeyW);
@@ -1365,7 +1366,7 @@ mod tests {
         assert!(motion.grounded, "blocked input is not queued");
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .release(KeyCode::Space);
+            .reset(KeyCode::Space);
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::Space);
@@ -1490,10 +1491,11 @@ mod tests {
         );
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .release(KeyCode::Space);
+            .reset(KeyCode::Space);
         for _ in 0..50 {
             advance_update(&mut app, Duration::from_millis(16));
             assert!(feet(&app, player).y + STANDING.height <= before.y + 1.9501);
+            assert!(feet(&app, player).xz().distance(before.xz()) < 0.01);
         }
         assert!(
             app.world()
@@ -1520,7 +1522,7 @@ mod tests {
         );
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .release(KeyCode::Space);
+            .reset(KeyCode::Space);
         for _ in 0..100 {
             advance_update(&mut app, Duration::from_millis(16));
             if app
@@ -1551,6 +1553,23 @@ mod tests {
             .press(KeyCode::KeyW);
         advance_update(&mut app, Duration::from_millis(16));
         assert!(feet(&app, player).xz().distance(before.xz()) > 0.01);
+        assert!(
+            app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .grounded
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Space);
+        advance_update(&mut app, Duration::from_millis(16));
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert_eq!(
+            motion.action,
+            AvatarAction::Takeoff,
+            "new jump interrupts landing pose"
+        );
+        assert_eq!(motion.jump_pose, JumpPose::Rising);
     }
 
     #[test]

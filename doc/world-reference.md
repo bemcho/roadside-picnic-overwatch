@@ -3059,8 +3059,8 @@ the stalker stands still.
   accepted horizontal travel, one cycle per 1.5 m and 2.7 m respectively,
   reversing their phase when moving backward; Crawl also follows accepted travel.
   CrouchWalk has a 0.9 m cycle with its own low, planted-foot stance.
-  On the rebuilt soldier mesh, nine equally spaced skinned samples of each
-  crouch clip reach at most 1.1384 m above the soles, with less than 0.6 mm
+  On the rebuilt soldier mesh, 48 Hz skinned samples (97 idle and 49 walk)
+  reach at most 1.1384 m above the soles, with less than 1 mm
   floor penetration on level support. Runtime anchoring handles uneven ground.
   The authored rising, falling and landing clips are 0.2, 0.3 and 0.2 s;
   presentation follows the controller rather than setting its gravity.
