@@ -137,6 +137,17 @@ stalker's world position (X, Y, Z in meters; Y is up).
   it logs actual footstep sinks and action changes for measurement.
   `walk.sh` passes them after `--`.
 
+## Local avatar collision bridge (native)
+
+The ordinary native game installs `player/ragdoll/collision.rs`: Avian mirrors
+only the rendered surface and posed solid pillars near the stalker and tagged
+physical avatar segments. No rigid body is attached to the controlled stalker;
+the existing movement and action controls are unchanged. The mirror keeps warm
+geometry and sleeps its solver while no tagged rigid body requires simulation.
+Add `--trace-avatar-proxies` (native) to log `Avatar A8 collision:` once per
+second with player position, floor/static/kinematic/segment counts and source
+movement/removal counters. The web build excludes the native bridge.
+
 ## Experimental avatar laboratory (native, opt-in)
 
 ```bash
@@ -145,8 +156,8 @@ cargo run --locked -j 2 --profile playtest --features experimental-ragdoll -- --
 
 This starts a separate labelled sandbox, without loading any save or installing
 the normal game/player/death systems. The feature alone does not enter it.
-Do not use the experiment as the stock avatar or consider A12 approved for
-integration. The sandbox uses the existing stalker and armored-car assets,
+The ordinary game now uses the A8 local collision bridge. The experimental
+pose controller and impact fixtures remain confined to this separate app. The sandbox uses the existing stalker and armored-car assets,
 the actual terrain triangles and bounded local collision.
 
 - **WASD**, **Shift**, **Space** — animation-led walk, run and ordinary hop
@@ -200,7 +211,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, U's drop and where dropped things lie, the list on I) | `zone/{artifacts,collect,inventory,dropped,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
-| Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs` |
+| Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs`, `player/ragdoll/collision.rs` (native local mirrors) |
 | Audio (the one distance law, `Reach` and `gain`; footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies; anomaly voices, cues and fly buzz; the wind heard in rare spells: `spell`, `GustScheduler`) | `audio/`, `audio/{ambience,stems,anomalies,wind,falloff}.rs`, `world/footing.rs`, `zone/senses.rs` |
 | Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
@@ -411,8 +422,9 @@ src/
 └── ui/              # splash, save menu, curtain, death splash, HUD, tooltips; ui/text.rs holds display strings
 ```
 
-The world is rebuilt deterministically from fixed seeds and placements; there is
-no physics crate or networking. `save/` keeps the player's progress: the
+The world is rebuilt deterministically from fixed seeds and placements.
+Ordinary gameplay uses its pillar queries; native avatar collision mirrors
+use Avian 0.8 locally, and there is no networking. `save/` keeps the player's progress: the
 `Explored` survey, the clock, where the stalker, their car and (once taken)
 the Institute carrier stand, the anomalies found, the artifacts taken and the chapters finished, in
 seven plain text slots (`saves/autosave.txt`, `save-1.txt` to `save-6.txt` under

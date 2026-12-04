@@ -3360,11 +3360,39 @@ the stalker stands still.
   `DeathMotion`), the remains' handoff; `recover_the_dead` clears `Dying` and
   `Maimed` on a `Respawn` (a load sends one too), dropping an outcome still held:
   the splash outlasts every beat, so only a death the respawn undoes is.
+- **Native local avatar collision bridge (A8):**
+  `src/player/ragdoll/{collision,tests}.rs` mirrors the world surrounding the
+  controlled stalker, with no physical body assigned to that stalker.
+  `Terrain::collision_ground_mesh` supplies 16 m patches of the actual 2 m
+  rendered grid (8 cells), including its edge triangles. The player's warm
+  patch is nine tiles. A physical segment tagged `RagdollCollisionRegion`
+  adds its own `StreamAnchor`, a 60 m/s speed cap, a separate collision layer,
+  and coverage of its predicted quarter-second sweep plus a 2.5 m solid
+  margin. The existing 128 m scenery-tile neighborhoods keep nearby source
+  collision loaded even when the camera is elsewhere. Removing the marker
+  removes the segment's stream anchor. The bridge mirrors only reachable
+  upright game pillars; a cached extent of each immutable source slice
+  rejects distant sources before posing its pillars. Mirrors follow source
+  entity and pillar index; removing a `Collider` (crush, tree fall, carried
+  props) or despawning its source removes the mirror. Cars, carrier, galosh,
+  patrol, traffic, rescue helicopter and pedestrians have kinematic proxies;
+  ordinary gameplay continues to own their transforms.
+  Native Avian uses 120 Hz and six substeps; it is paused with no tagged
+  rigid bodies, and outside Running. Warm mirrors follow propagated stock
+  transforms in PostUpdate; during physics the mirror updates before Prepare
+  in FixedPostUpdate. Environment colliders cannot collide with one another.
+  Kinematic velocity follows observed stock displacement, is retained through
+  repeated ticks of the same stock sample and starts one fixed step behind
+  the authoritative pose so it does not drift. A jump of more than 8 m
+  drops stale velocity. No stock pose handoff, knockdown or impact activation
+  is introduced by A8. `--trace-avatar-proxies` outputs live counts and
+  source-update totals once per second; the web build uses its existing
+  collision queries only.
 - **Experimental ragdoll laboratory (A12, not the stock stalker):**
   `src/player/ragdoll_experiment/{mod,scene,rig,ground,impact,timing}.rs`.
   The separate native app is enabled only by both Cargo's non-default
-  `experimental-ragdoll` feature and `--experimental-ragdoll`; default game
-  builds have no runtime Avian dependency, and flagged runs never install the
+  `experimental-ragdoll` feature and `--experimental-ragdoll`; native stock
+  builds use Avian for A8 local collision only, and flagged runs never install the
   stock save, gameplay, or death paths. The lab reuses the stock GLB,
   resolving Idle, Walk, Run and Jump by name; A4 added stock clips and
   shortened Jump without connecting the lab to the ordinary controller. The isolated actor walks at 2.0 m/s, runs at
@@ -3398,8 +3426,8 @@ the stalker stands still.
   distinct face-up/down recovery. Each proposed key pose is checked against
   terrain support and a conservative envelope of nearby pillars; an obstruction
   or unsupported rise returns control to physics, rather than standing through it.
-  Esc stops the experiment's clocks and pose progress. No persistence; no
-  integration with the stock avatar until separate user approval. The verified
+  Esc stops the experiment's clocks and pose progress. No persistence; its
+  physical pose controller and impact fixtures remain separate from the stock avatar. The verified
   A12 experiment is documented with exact binary, replay commands, footage,
   headless tests and stock comparison in
   `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A12/report.md`.

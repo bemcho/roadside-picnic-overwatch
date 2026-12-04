@@ -872,7 +872,8 @@ a body with `Dying` (filter `Without<Dying>`), or it walks on mid-death.
 
 ### Opt-in experimental avatar (separate app)
 
-The native `experimental-ragdoll` feature enables an optional Avian dependency.
+Native builds link Avian 0.8 for the local collision bridge; the separate
+`experimental-ragdoll` feature enables the isolated lab entry point.
 Only the explicit `--experimental-ragdoll` flag branches out of `main` before
 normal plugins are installed. The isolated `player/ragdoll_experiment` app does
 not create a `Player`, stock death, save, story, or Zone state. The control
@@ -887,7 +888,13 @@ is the supported resting location, not the old impact point. The sandbox's
 F7 mire scenario also reuses actual game footing and rendered grade, and R/F8
 tear down transient simulation. See **Experimental ragdoll laboratory** in the
 world reference and **Experimental avatar laboratory** in the controls.
-This is not permission to replace or hook the stock avatar.
+The native stock app separately installs `RagdollCollisionPlugin` (A8),
+which mirrors terrain and live game colliders only around the player and
+explicitly tagged physical segments. Its warm region follows the ordinary
+player but the solver sleeps unless tagged rigid bodies are active; controlled
+walking is still the pillar-based gameplay controller. Segment markers keep
+their collision source tiles streamed, and their predicted region is gathered
+before each solver step. The experiment's pose handoff remains separate.
 
 ### Armored vehicle code path
 
