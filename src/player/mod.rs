@@ -36,9 +36,9 @@ use crate::world::{
     climb_top, fence_out, push_out, support_height,
 };
 
-pub(crate) use actions::{AvatarAction, JumpPose, Posture};
+use actions::{AvatarAction, JumpPose, Posture};
 pub(crate) use animation::Gait;
-use animation::{DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Dying, Rig};
+pub(crate) use animation::{DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Dying, Rig};
 use animation::{
     StalkerModel, animate_stalker, attach_stalker_animator, capture_dying_rigs, limp_maimed,
     load_stalker_animations, pause_stalker_animation, plant_stalker_feet, pose_dying_bones,
