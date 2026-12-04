@@ -322,13 +322,15 @@ mod tests {
         assert!(at.distance(Vec2::ZERO) > RANGE - 1e-3, "held to the range");
         assert_eq!(drain::<Thrown>(&mut app), [Thrown(item)]);
         assert!(app.world().get::<Flight>(lying).is_some(), "in the air");
+        let mut clinks = 0;
         for _ in 0..12 {
             app.update();
+            clinks += drain::<NutLanded>(&mut app).len();
         }
         assert!(app.world().get::<Flight>(lying).is_none(), "landed");
         let pose = app.world().get::<Transform>(lying).expect("it lies");
         assert_eq!(pose.translation, ground(&app, at.x, at.y));
-        assert!(!drain::<NutLanded>(&mut app).is_empty(), "it clinks");
+        assert_eq!(clinks, 1, "it clinks once, as it lands");
     }
 
     #[test]
