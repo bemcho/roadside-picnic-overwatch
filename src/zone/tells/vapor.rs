@@ -442,21 +442,21 @@ mod tests {
         assert!(heat.iter().any(|&row| plain[usize::from(row)]));
     }
 
-    /// Dresses one `kind` anomaly at row `index`, among heat rows 0, 1 and 2
-    /// (rows 0 and 1 are clouded, row 2 keeps its pillars).
-    fn dressed_vapor(kind: AnomalyKind, index: u16) -> (App, Entity) {
+    /// Dresses one `kind` anomaly as row `before`, after `before` heat rows
+    /// (so a heat patch there ranks `before` among the heat rows).
+    fn dressed_vapor(kind: AnomalyKind, before: u16) -> (App, Entity) {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Mesh>()
             .init_asset::<StandardMaterial>()
             .add_systems(Update, dress_vapor);
-        for row in [0, 1, 2] {
+        for row in 0..before {
             app.world_mut()
                 .spawn(Anomaly::new(AnomalyKind::HeatPatch, row));
         }
         let entity = app
             .world_mut()
-            .spawn((Anomaly::new(kind, index), Transform::default()))
+            .spawn((Anomaly::new(kind, before), Transform::default()))
             .id();
         app.update();
         (app, entity)
@@ -476,10 +476,10 @@ mod tests {
 
     #[test]
     fn a_clouded_patch_stands_no_pillar_and_a_pillared_one_does() {
-        let (mut app, clouded) = dressed_vapor(AnomalyKind::HeatPatch, 3);
+        let (mut app, clouded) = dressed_vapor(AnomalyKind::HeatPatch, 3); // rank 3: clouded
         assert_eq!(pillars_of(&mut app, clouded), 0);
         assert!(app.world().get::<Cloud>(clouded).is_some());
-        let (mut app, kept) = dressed_vapor(AnomalyKind::HeatPatch, 5);
+        let (mut app, kept) = dressed_vapor(AnomalyKind::HeatPatch, 2); // rank 2: keeps pillars
         assert_eq!(pillars_of(&mut app, kept), pillar_cap(TierLevel::default()));
         assert!(app.world().get::<Cloud>(kept).is_none());
     }
