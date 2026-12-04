@@ -3190,9 +3190,18 @@ the stalker stands still.
   terrain support and a conservative envelope of nearby pillars; an obstruction
   or unsupported rise returns control to physics, rather than standing through it.
   Esc stops the experiment's clocks and pose progress. No persistence; no
-  integration with the stock avatar until separate user approval. The acceptance
-  item in `todo-new.md` remains open until actual footage and performance and
-  lifecycle evidence prove the whole experiment.
+  integration with the stock avatar until separate user approval. The verified
+  A12 experiment is documented with exact binary, replay commands, footage,
+  headless tests and stock comparison in
+  `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A12/report.md`.
+  The final fixture run completes five clear recoveries, keeps the obstructed
+  body down, and exits with no physical proxies. The deliberately small
+  authored get-ups and skin/car proxy overlap are not production IK/collision
+  fidelity; the muddy hard drop has a transient 5.4 cm max joint gap and
+  6.6 cm estimated support-point overlap (not exact manifold depth). Ordinary
+  raw angular peaks exceed 30 rad/s with no hidden speed cap. The final
+  rendered CPU measurements compare two separate scene workloads, not the
+  cost of injecting ragdolls into the stock Zone.
 
 - **Sky & lighting** (`src/world/mod.rs`, `weather.rs`) use Bevy's physical `Atmosphere` with
   a `SunDisk` lit at `lux::RAW_SUNLIGHT` and a moon at `MOON_LUX`; the camera runs HDR at
