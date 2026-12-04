@@ -56,6 +56,8 @@ impl Posture {
 /// The exclusive owner for this controller update. Takeoff outranks the
 /// ordinary traversal/climb choice. Airborne steering stays responsive.
 /// A landing's presentation is deliberately not an action owner.
+/// Future roll/pickup actions extend this single choice and state instead of
+/// independently moving the root or claiming a pose from another system.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum AvatarAction {
     #[default]

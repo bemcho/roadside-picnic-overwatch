@@ -1376,6 +1376,98 @@ mod tests {
     }
 
     #[test]
+    fn avatar_actions_death_owns_the_update_over_player_inputs() {
+        let (mut app, player) = responsive_app();
+        let before = feet(&app, player);
+        let pose = *app.world().get::<Transform>(player).expect("pose");
+        app.world_mut()
+            .entity_mut(player)
+            .insert(death::dying(DeathMotion::Slump, &pose, 0.0));
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        for key in [
+            KeyCode::Space,
+            KeyCode::AltLeft,
+            KeyCode::ControlLeft,
+            KeyCode::ShiftLeft,
+            KeyCode::KeyW,
+        ] {
+            keys.press(key);
+        }
+        advance_update(&mut app, Duration::from_millis(16));
+        assert_eq!(feet(&app, player), before);
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert_eq!(motion.action, AvatarAction::Overridden);
+        assert_eq!(motion.posture, Posture::Standing);
+        assert_eq!(motion.jump_pose, JumpPose::Grounded);
+        assert!(motion.grounded);
+    }
+
+    #[test]
+    fn avatar_actions_takeoff_owns_update_before_climb() {
+        let (mut app, player) = responsive_app();
+        let before = feet(&app, player);
+        const ROCK: &[crate::world::Pillar] = &[crate::world::Pillar {
+            x: 0.0,
+            z: -0.72,
+            radius: 0.4,
+            bottom: 0.0,
+            top: 1.2,
+        }];
+        app.world_mut()
+            .spawn((Collider(ROCK), GlobalTransform::from_translation(before)));
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::KeyW);
+        keys.press(KeyCode::Space);
+        advance_update(&mut app, Duration::from_millis(16));
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert!(feet(&app, player).y > before.y);
+        assert_eq!(motion.action, AvatarAction::Takeoff);
+        assert_eq!(motion.gait, Gait::Jump);
+        assert!(!motion.grounded);
+    }
+
+    #[test]
+    fn avatar_actions_crouch_rejects_uphill_step_into_ceiling() {
+        let (mut app, player) = responsive_app();
+        let before = feet(&app, player);
+        const ROOF_AND_STEP: &[crate::world::Pillar] = &[
+            crate::world::Pillar {
+                x: 0.0,
+                z: -1.0,
+                radius: 0.4,
+                bottom: 1.32,
+                top: 1.45,
+            },
+            crate::world::Pillar {
+                x: 0.0,
+                z: -1.0,
+                radius: 0.4,
+                bottom: -0.1,
+                top: 0.3,
+            },
+        ];
+        app.world_mut().spawn((
+            Collider(ROOF_AND_STEP),
+            GlobalTransform::from_translation(before),
+        ));
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::AltLeft);
+        keys.press(KeyCode::KeyW);
+        for _ in 0..80 {
+            advance_update(&mut app, Duration::from_millis(16));
+        }
+        let after = feet(&app, player);
+        assert!(
+            after.z < before.z - 0.1 && after.z > before.z - 0.4,
+            "{before:?} -> {after:?}"
+        );
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert_eq!(motion.posture, Posture::Crouching);
+        assert!(motion.grounded);
+        assert!(after.y < before.y + 0.15, "must never rise into the roof");
+    }
+
+    #[test]
     fn avatar_actions_jump_ceiling() {
         let (mut app, player) = responsive_app();
         let before = feet(&app, player);
