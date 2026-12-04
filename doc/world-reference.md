@@ -271,7 +271,9 @@ the stalker stands still.
   contrast (a house 50 m away still shows at about a quarter of its contrast),
   densest on the ground and thinning upward, its top rising and falling
   between 1.5 and 8 m; the two blend over 60 m across the Perimeter. Drifting
-  banks fray its edges, and billows and wind break it up. Under an upscaler
+  banks fray its edges, and billows and wind break it up. Over a heat patch
+  or burning fluff the fog turns to dense vapor (`vapor_over_patches`, up to
+  four patches at a time; see **Pillars of vapor** under Anomalies). Under an upscaler
   the pass draws into the main pass's smaller render area
   (`MainPassResolutionOverride`) and maps pixels by that area, so the fog stays
   on the ground it covers (dormant: no upscaler runs today; DLSS was tried and
@@ -1843,13 +1845,47 @@ the stalker stands still.
   | Bald | weeds, grass and reeds pressed outwards; metal scraps squashed thin | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach |
   | Grinder | stems bent into a spiral, wrung sheet metal; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
   | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
-  | Burning fluff | 18 white tufts drifting on the `Wind` | silent | burns the unsuited |
+  | Burning fluff | 18 white tufts drifting on the `Wind`; pillars of vapor rising from the patch (see below) | silent | burns the unsuited |
   | Silver cobweb | threads that show after 1.5 s within 6 m in the dim | a dry crackle when torn | the heart stops later |
   | Merry ghost | dead leaves circle and tumble in its dust devil over a heap of planks; calm after | a rising whistle, a gust as it whirls (the birds flush) | flings a nut up; shoves or kills while it plays |
   | Shadow | a tyre whose shadow falls toward the sun | silent | harmless |
   | Green lightning | lilac sparks for 1.5 s, then a bolt; scorched glassy streaks across a linked pair's gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
-  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
+  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; pillars of vapor (see below); steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
   | Crawling shimmer | a refracting lump of air drifting ±45 m | ticks like a clock | takes whatever moves |
+
+  **Pillars of vapor** (`zone/tells/vapor.rs`): a heat patch and burning
+  fluff each stand up to 3 (Modest), 5 (Strong) or 7 (Exceptional) soft,
+  widening columns of vapor (one shared mesh and material, alpha-blended,
+  fading at foot and top, leaning with the wind, kept inside the footprint
+  and hidden while the patch is calm). `plumes(radius, humidity, cap)` says
+  how many show and how tall and wide: `count = round(radius / 6 * (0.5 + 1.5
+  humidity))` (at least 1), `height = (3 + 0.6 radius) * (0.6 + 0.8 humidity)`
+  m, `width = (0.5 + 0.1 radius) * (0.7 + 0.6 humidity)` m at the foot, with
+  `humidity` from `Weather` (0-1); a 12 m patch shows 1 pillar of 6 m in
+  dry air and 4 of 14 m in saturated air. Under fog they need no look of
+  their own: `feed_vapor_fog` hands the 4 patches nearest the camera
+  (within 900 m, not calm) to the fog pass (`VaporFog`, the `vapor` and
+  `vapor_look` uniform fields, `VAPOR_SOURCES`), and `ground_fog.wesl`
+  `vapor_over_patches` replaces the fog over the footprint with dense vapor
+  (3 m visibility, up to 7 m high, curl-noised), fading into the ordinary
+  fog from 0.45 of the patch's radius out to its rim, so no clean line
+  shows. Its strength is 0 in clear air and grows with the fog tendency
+  (from 0.15, full by 0.5) and the patch's size; the march only reaches up
+  for it while some source is on. The streamed tile's anomalies bring their
+  pillars, so no budget beyond the tier's cap is spent.
+
+  **Plain rows** (a harder Zone, user ruling 2026-12-03): every third row of
+  a kind (`index % 3 == 2` counted among that kind's rows, baked and
+  hand-placed, in row order; `influence::plain_rows`) is baked into the
+  ground influence mask with nothing: no mud, no soil, no glass streaks, no
+  pressed or folded plants. A linked pair of bolts is plain together, as its
+  first pole is. Only the look goes: the effect, sounds, air tells (haze,
+  vapor, fluff, the bald's scrap), the nut's reveal, K, artifacts and
+  carcasses are the kind's own. Pinned (rows below 151; later rows are
+  appended after them and never move a pick): balds 12, 17, 23, 35, 38, 42,
+  45, 48, 89, 93, 98, 102, 108, 113, 123, 127, 132, 135, 139, 144; grinders
+  39, 53; heat patches 82, 85, 88, 96, 106, 111, 117, 121, 129, 141, 147,
+  150; bolts 33, 34, 80, 81.
 
   `zone/influence.rs` bakes the fixed placements into one 1720 x 1720
   RGBA8 image at load (one texel per 2 m, 11.3 MiB): R/G encode outward

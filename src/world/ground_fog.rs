@@ -28,7 +28,7 @@ use super::weather::{self, Weather, Wind, WorldClock};
 use super::{LandscapeMaterials, ViewFocus};
 
 pub(super) use field::FogField;
-pub(crate) use render::GroundFog;
+pub(crate) use render::{GroundFog, VAPOR_SOURCES};
 pub(super) use render::{GroundFogField, GroundFogRenderPlugin};
 
 pub(crate) const CAMERA_FAR: f32 = 16.0 * 128.0;
@@ -94,6 +94,19 @@ const MIST_REACH: (f32, f32) = (720.0, 550.0);
 /// Cloud cover aloft from a clear day (a few fair-weather puffs) to a rainy one.
 const CLOUD_COVER: (f32, f32) = (0.3, 0.6);
 
+/// Where the fog turns to dense vapor, set by the zone's heat patches and
+/// burning fluff (`zone/tells/vapor.rs`) and read by `update_ground_fog`.
+#[derive(Resource, Default)]
+pub(crate) struct VaporFog {
+    /// (x, z, radius, strength) of the nearest patches; strength 0 is none.
+    pub sources: [Vec4; VAPOR_SOURCES],
+}
+
+/// Dense vapor's top above the ground (m) and its visibility (m): thicker
+/// than the thickest bank, and taller than the layer's top.
+const VAPOR_TOP: f32 = 7.0;
+const VAPOR_VISIBILITY: f32 = 3.0;
+
 pub(crate) fn camera_fog() -> GroundFog {
     // Koschmieder: visibility = 3.912 / extinction.
     let extinction = |meters: f32| 3.912 / meters;
@@ -134,6 +147,7 @@ pub(super) fn clear_ground_fog(fog: &mut GroundFog) {
     fog.harmont.w = 0.0;
     fog.clouds = Vec4::ZERO;
     fog.mist = Vec4::ZERO;
+    fog.vapor = [Vec4::ZERO; VAPOR_SOURCES];
 }
 
 /// The Zone mist's uniform: the height none of it rises above (the highest
@@ -174,7 +188,7 @@ pub(crate) fn camera_distance_fog() -> DistanceFog {
 pub(super) fn update_ground_fog(
     time: Res<Time>,
     clock: Res<WorldClock>,
-    (weather, wind): (Res<Weather>, Res<Wind>),
+    (weather, wind, vapor): (Res<Weather>, Res<Wind>, Res<VaporFog>),
     terrain: Res<Terrain>,
     focus: Query<&Transform, With<ViewFocus>>,
     mut cameras: Query<(&mut GroundFog, &Transform, &Exposure), OutdoorView>,
@@ -202,6 +216,14 @@ pub(super) fn update_ground_fog(
         fog.wind += Vec4::new(drift.x, drift.y, churn, 0.0);
         fog.ambient = (sky * exposure.exposure() / PI).extend(0.0);
         fog.mist = mist;
+        fog.vapor = vapor.sources;
+        // The march only reaches up for vapor while some patch gives it off.
+        let top = if vapor.sources.iter().any(|source| source.w > 0.0) {
+            VAPOR_TOP
+        } else {
+            0.0
+        };
+        fog.vapor_look = Vec4::new(top, 3.912 / VAPOR_VISIBILITY, 0.0, 0.0);
         let farther = height * OVERVIEW_CLEARANCE;
         fog.mist_shown = Vec4::new(MIST_SHOWN.0 + farther, MIST_SHOWN.1 + farther, 0.0, 0.0);
         let to_focus = camera.translation.distance(focus.translation);
