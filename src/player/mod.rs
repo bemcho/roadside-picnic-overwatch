@@ -36,15 +36,15 @@ use crate::world::{
     climb_top, fence_out, push_out, support_height,
 };
 
-use actions::{AvatarAction, JumpPose, Posture};
+use actions::{AvatarAction, JumpPose, PickupState, Posture, RollState};
 pub(crate) use animation::Gait;
 pub(crate) use animation::{DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Dying, Rig};
 use animation::{
     StalkerModel, animate_stalker, attach_stalker_animator, capture_dying_rigs, limp_maimed,
     load_stalker_animations, pause_stalker_animation, plant_stalker_feet, pose_dying_bones,
-    pose_dying_rigs, pose_effort_spine, pose_stalker_body, prepare_stalker_animations,
-    remember_stalker_pose, resume_stalker_animation, swing_coat, synchronize_stalker_transitions,
-    tag_death_rig,
+    pose_dying_rigs, pose_effort_spine, pose_pickup_hand, pose_stalker_body,
+    prepare_stalker_animations, remember_stalker_pose, resume_stalker_animation, swing_coat,
+    synchronize_stalker_transitions, tag_death_rig,
 };
 pub(crate) use camera::OrbitCamera;
 use camera::{
@@ -180,12 +180,29 @@ pub struct Locomotion {
     pub(crate) posture: Posture,
     pub(crate) action: AvatarAction,
     pub(crate) jump_pose: JumpPose,
+    pub(crate) roll: Option<RollState>,
+    pub(crate) pickup: Option<PickupState>,
     /// Smoothed presentation only; capabilities apply immediately.
     pub(crate) effort: f32,
     mud_effort: f32,
 }
 
 impl Locomotion {
+    /// An external impact owns this update; the next input update decides
+    /// afresh, so collection cannot start another reach in the impact frame.
+    pub(crate) fn interrupt_actions(&mut self) {
+        self.roll = None;
+        self.pickup = None;
+        self.action = AvatarAction::Overridden;
+    }
+
+    pub(crate) fn cancel_pickup(&mut self) {
+        self.pickup = None;
+        if self.action == AvatarAction::Pickup {
+            self.action = AvatarAction::Free;
+        }
+    }
+
     /// Standing at rest: as the stalker is once winched up or set down.
     pub(crate) fn stand_still(&mut self) {
         *self = Self {
@@ -299,7 +316,7 @@ impl Plugin for PlayerPlugin {
                     fit_view_to_zoom,
                     sync_order_markers,
                     prepare_stalker_animations,
-                    animate_stalker,
+                    animate_stalker.after(crate::zone::PickupSystems),
                     pose_stalker_body,
                     swing_coat,
                 )
@@ -360,6 +377,7 @@ impl Plugin for PlayerPlugin {
                     limp_maimed,
                     pose_effort_spine,
                     plant_stalker_feet,
+                    pose_pickup_hand,
                     capture_dying_rigs,
                     pose_dying_rigs,
                     pose_dying_bones,
@@ -533,7 +551,10 @@ pub(crate) fn move_player(
     colliders: Solids,
     cameras: Query<&OrbitCamera>,
     mut players: Walker,
-    scene: Option<Res<State<CutScene>>>,
+    (scene, inventory): (
+        Option<Res<State<CutScene>>>,
+        Option<Res<crate::zone::inventory::Inventory>>,
+    ),
 ) {
     let Ok((player, mut locomotion, mut transform, mut order, maimed, mired, load, dying)) =
         players.single_mut()
@@ -545,6 +566,8 @@ pub(crate) fn move_player(
         order.cancel();
         locomotion.planar_velocity = Vec2::ZERO;
         locomotion.action = AvatarAction::Overridden;
+        locomotion.roll = None;
+        locomotion.pickup = None;
         locomotion.jump_pose = JumpPose::Grounded;
         if !dying && locomotion.grounded {
             locomotion.gait = ground_gait(locomotion.posture, false, false);
@@ -559,17 +582,27 @@ pub(crate) fn move_player(
     let old_feet = transform.translation;
     if locomotion.grounded {
         let obstruction = actions::headroom_obstruction(old_feet, posed_solids(&colliders));
-        locomotion.posture = locomotion
-            .posture
-            .resolve(Posture::requested(&keys), |body| {
-                if body.height == STANDING.height {
-                    actions::can_stand(old_feet, obstruction.into_iter())
-                } else {
-                    actions::body_fits(old_feet, body, obstruction.into_iter())
-                }
-            });
+        let requested = Posture::requested(&keys);
+        if requested == Posture::Prone || maimed {
+            locomotion.roll = None;
+        }
+        let requested = if locomotion.roll.is_some() {
+            Posture::Crouching
+        } else {
+            requested
+        };
+        locomotion.posture = locomotion.posture.resolve(requested, |body| {
+            if body.height == STANDING.height {
+                actions::can_stand(old_feet, obstruction.into_iter())
+            } else {
+                actions::body_fits(old_feet, body, obstruction.into_iter())
+            }
+        });
     }
     let posture = locomotion.posture;
+    if posture == Posture::Prone || !locomotion.grounded || maimed {
+        locomotion.roll = None;
+    }
     let heading = cameras
         .single()
         .map_or(Quat::IDENTITY, OrbitCamera::heading);
@@ -603,9 +636,60 @@ pub(crate) fn move_player(
         transform.translation,
         supporting_solids(&colliders),
         mired,
-        effort::normalized_load(load),
+        effort::carried_load(load, inventory.as_deref()),
     );
     let caps = effort::capabilities(context);
+    let dt = time.delta_secs();
+
+    // Input edges are consumed here; an invalid airborne/low request cannot
+    // become a queued roll after landing. A simultaneous valid jump wins.
+    let jump = !maimed && posture == Posture::Standing && keys.just_pressed(KeyCode::Space);
+    if keys.just_pressed(KeyCode::KeyB)
+        && locomotion.roll.is_none()
+        && !maimed
+        && !jump
+        && posture != Posture::Prone
+        && locomotion.grounded
+        && actions::body_fits(old_feet, actions::ROLL_BODY, posed_solids(&colliders))
+    {
+        let roll_direction = direction
+            .xz()
+            .try_normalize()
+            .unwrap_or_else(|| (transform.rotation * Vec3::Z).xz());
+        locomotion.roll = actions::begin_roll(roll_direction, true);
+        order.cancel();
+    }
+    if locomotion.roll.is_some() {
+        locomotion.cancel_pickup();
+        move_roll(
+            &terrain,
+            &colliders,
+            &mut locomotion,
+            &mut transform,
+            direction.xz(),
+            caps.roll_scale,
+            dt,
+        );
+        if load.is_some() {
+            info!(
+                "Avatar roll: t={:.4} at={:?} roll={:?} scale={:.3} owner={:?}",
+                time.elapsed_secs(),
+                transform.translation,
+                locomotion.roll,
+                caps.roll_scale,
+                locomotion.action,
+            );
+        }
+        return;
+    }
+    if !locomotion.grounded
+        || posture != Posture::Standing
+        || direction != Vec3::ZERO
+        || keys.just_pressed(KeyCode::Space)
+        || keys.just_pressed(KeyCode::KeyB)
+    {
+        locomotion.cancel_pickup();
+    }
     let crawling = posture == Posture::Prone;
     let crouching = posture == Posture::Crouching;
     let running = posture == Posture::Standing
@@ -625,7 +709,6 @@ pub(crate) fn move_player(
         player.walk_speed
     };
     let speed = speed * caps.speed_scale;
-    let dt = time.delta_secs();
     // A smooth visible/sounded effort change never delays the cap itself.
     let easing = response(8.0, dt);
     locomotion.effort += (1.0 - caps.speed_scale - locomotion.effort) * easing;
@@ -669,7 +752,6 @@ pub(crate) fn move_player(
     }
     let mut ground = supported_ground(&terrain, &colliders, clear, feet, body);
     let toward = direction.xz().normalize_or_zero();
-    let jump = !maimed && posture == Posture::Standing && keys.just_pressed(KeyCode::Space);
     locomotion.action = AvatarAction::choose(false, before_grounded, jump);
     let climb = (posture == Posture::Standing
         && locomotion.action == AvatarAction::Free
@@ -736,7 +818,11 @@ pub(crate) fn move_player(
             .jump_pose
             .advance(before_grounded, grounded, vertical_speed, dt);
     if grounded {
-        locomotion.action = AvatarAction::Free;
+        locomotion.action = if locomotion.pickup.is_some() {
+            AvatarAction::Pickup
+        } else {
+            AvatarAction::Free
+        };
     } else if locomotion.action != AvatarAction::Takeoff {
         locomotion.action = AvatarAction::Airborne;
     }
@@ -783,6 +869,63 @@ pub(crate) fn move_player(
             keys.just_pressed(KeyCode::Space),
         );
     }
+}
+
+/// A roll is a bounded sweep of the crouching body, with the support height
+/// resampled at each substep. A blocked substep ends travel instead of
+/// squeezing around a pillar, climbing, or spending the remaining frame.
+fn move_roll(
+    terrain: &Terrain,
+    colliders: &Solids,
+    motion: &mut Locomotion,
+    transform: &mut Transform,
+    requested: Vec2,
+    scale: f32,
+    dt: f32,
+) {
+    let Some(mut roll) = motion.roll else { return };
+    let body = actions::ROLL_BODY;
+    let dt = roll.advance(requested, dt);
+    let distance = actions::ROLL_SPEED * scale * dt;
+    let pieces = (distance / (STANDING.radius * 0.5)).ceil().max(1.0) as u32;
+    let stride = roll.direction * (distance / pieces as f32);
+    let from = transform.translation;
+    let mut at = from;
+    let mut blocked = false;
+    for _ in 0..pieces {
+        let next = at.xz() + stride;
+        let pushed = push_out(next, at.y, body, solids(colliders, false));
+        let pushed = fence_out(pushed, at.y, body, solids(colliders, true));
+        let support = supported_ground(terrain, colliders, next, at.y, Posture::Crouching.body());
+        if pushed.distance_squared(next) > 1e-8
+            || support.xz().distance_squared(next) > 1e-8
+            || !terrain.can_wade(at.xz(), next, 0.28)
+            || (support.y - at.y).abs() > crate::world::STEP_HEIGHT
+            || !actions::body_fits(support, body, posed_solids(colliders))
+        {
+            blocked = true;
+            break;
+        }
+        at = support;
+    }
+    motion.planar_velocity = Vec2::ZERO;
+    motion.vertical_speed = 0.0;
+    motion.jump_pose = JumpPose::Grounded;
+    motion.posture = Posture::Crouching;
+    motion.grounded = true;
+    motion.roll = (!blocked && roll.elapsed < actions::ROLL_SECONDS).then_some(roll);
+    motion.action = if motion.roll.is_some() {
+        AvatarAction::Roll
+    } else {
+        AvatarAction::Free
+    };
+    motion.gait = if at.xz().distance_squared(from.xz()) > 1e-8 {
+        Gait::CrouchWalk
+    } else {
+        Gait::CrouchIdle
+    };
+    transform.translation = at;
+    transform.rotation = Quat::from_rotation_y(roll.direction.x.atan2(roll.direction.y));
 }
 
 fn ground_gait(posture: Posture, moving: bool, running: bool) -> Gait {
@@ -1248,6 +1391,210 @@ mod tests {
             ))
             .id();
         (app, player)
+    }
+
+    #[test]
+    fn avatar_roll_immediate_start() {
+        let (mut app, player) = responsive_app();
+        let start = feet(&app, player);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyB);
+        advance_update(&mut app, Duration::from_millis(40));
+        assert!(feet(&app, player).xz().distance(start.xz()) > 0.05);
+    }
+
+    #[test]
+    fn avatar_roll_load_scale() {
+        let distance = |load| {
+            let (mut app, player) = responsive_app();
+            let start = feet(&app, player);
+            app.world_mut()
+                .entity_mut(player)
+                .insert(effort::CarryLoad(load));
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::KeyB);
+            advance_update(&mut app, Duration::from_millis(20));
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .clear_just_pressed(KeyCode::KeyB);
+            for _ in 0..50 {
+                advance_update(&mut app, Duration::from_millis(20));
+            }
+            start.xz().distance(feet(&app, player).xz())
+        };
+        let empty = distance(0.0);
+        let full = distance(1.0);
+        assert!(
+            empty > 1.0 && full > 0.1 && full < empty * 0.5,
+            "{empty}, {full}"
+        );
+    }
+
+    #[test]
+    fn avatar_roll_actual_inventory_scales_travel_then_releases() {
+        use crate::zone::collect::{Collectible, Hoard};
+        use crate::zone::inventory::{Inventory, SMALL_SLOTS};
+        let (mut app, player) = responsive_app();
+        let start = feet(&app, player);
+        app.world_mut().init_resource::<Inventory>();
+        let run = |app: &mut App| {
+            app.world_mut()
+                .get_mut::<Transform>(player)
+                .expect("body")
+                .translation = start;
+            app.world_mut()
+                .get_mut::<Locomotion>(player)
+                .expect("motion")
+                .stand_still();
+            {
+                let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                keys.release(KeyCode::KeyB);
+                keys.press(KeyCode::KeyB);
+            }
+            advance_update(app, Duration::from_millis(20));
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .clear_just_pressed(KeyCode::KeyB);
+            for _ in 0..50 {
+                advance_update(app, Duration::from_millis(20));
+            }
+            start.xz().distance(feet(app, player).xz())
+        };
+        let empty = run(&mut app);
+        for id in 0..SMALL_SLOTS {
+            app.world_mut()
+                .resource_mut::<Inventory>()
+                .take(
+                    Collectible {
+                        hoard: Hoard::Stash,
+                        id: id as u16,
+                    },
+                    false,
+                )
+                .expect("small slot");
+        }
+        let full = run(&mut app);
+        app.world_mut().resource_mut::<Inventory>().drop_all();
+        let released = run(&mut app);
+        assert!(
+            empty > 1.0 && full < empty * 0.5 && (empty - released).abs() < 1e-4,
+            "empty={empty} full={full} released={released}"
+        );
+    }
+
+    #[test]
+    fn avatar_roll_obstacle_and_depth() {
+        let (mut app, player) = responsive_app();
+        let start = feet(&app, player);
+        const WALL: &[crate::world::Pillar] = &[crate::world::Pillar {
+            x: 0.0,
+            z: 0.0,
+            radius: 0.07,
+            bottom: 0.0,
+            top: 2.0,
+        }];
+        let wall = start + Vec3::Z * 1.3;
+        app.world_mut().spawn((
+            Collider(WALL),
+            GlobalTransform::from_translation(wall),
+            Unclimbable,
+        ));
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyB);
+        advance_update(&mut app, Duration::from_millis(750));
+        let at = feet(&app, player);
+        assert!(
+            at.z > start.z && at.z <= wall.z - WALL[0].radius - actions::ROLL_BODY.radius + 1e-4,
+            "{at:?}"
+        );
+        assert!(
+            app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .roll
+                .is_none()
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear_just_pressed(KeyCode::KeyB);
+        advance_update(&mut app, Duration::from_millis(20));
+        assert_eq!(
+            app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .posture,
+            Posture::Standing
+        );
+
+        let (mut app, player) = responsive_app();
+        let terrain = app.world().resource::<Terrain>();
+        let start = ground_position(terrain, Vec3::new(-1700.0, 0.0, 760.0));
+        assert!(
+            terrain.water_depth_at(start.x - 0.08, start.z)
+                > terrain.water_depth_at(start.x, start.z)
+        );
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation = start;
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::KeyA);
+            keys.press(KeyCode::KeyB);
+        }
+        advance_update(&mut app, Duration::from_millis(100));
+        assert_eq!(feet(&app, player).xz(), start.xz());
+        assert!(
+            app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .roll
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn avatar_roll_no_unexpected_queue() {
+        let (mut app, player) = responsive_app();
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::Space);
+            keys.press(KeyCode::KeyB);
+        }
+        advance_update(&mut app, Duration::from_millis(20));
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert!(!motion.grounded);
+        assert!(motion.roll.is_none(), "jump has priority");
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(KeyCode::Space);
+            keys.clear_just_pressed(KeyCode::Space);
+            keys.release(KeyCode::KeyB);
+            keys.press(KeyCode::KeyB);
+        }
+        advance_update(&mut app, Duration::from_millis(20));
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear_just_pressed(KeyCode::KeyB);
+        for _ in 0..60 {
+            advance_update(&mut app, Duration::from_millis(20));
+            assert!(
+                app.world()
+                    .get::<Locomotion>(player)
+                    .expect("motion")
+                    .roll
+                    .is_none()
+            );
+        }
+        assert!(
+            app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .grounded
+        );
     }
 
     #[test]

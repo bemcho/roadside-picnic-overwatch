@@ -5,7 +5,7 @@
 //! shows it) and `Dropped` records where it lies, which the save keeps
 //! (`dropped` lines); a loaded save without the record sends the thing back
 //! to its baked spot (`Home`). A prop is placed instead (`PlacedProps`), which
-//! the save already keeps. Walking onto a dropped thing takes it back, but
+//! the save already keeps. Stopping by a dropped thing takes it back, but
 //! not before the stalker has stepped out of its reach once (`Grace`).
 
 use bevy::prelude::*;
@@ -186,9 +186,12 @@ pub(super) fn place_dropped(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::player::Locomotion;
     use crate::zone::artifacts::{ARTIFACTS, ArtifactKind};
     use crate::zone::collect::{Collected, PickupRefused, collect_on_foot, hide_claimed};
     use crate::zone::inventory::Weight;
+    use bevy::time::TimeUpdateStrategy;
+    use std::time::Duration;
 
     fn thing(kind: ArtifactKind, n: usize) -> Collectible {
         let (id, _) = ARTIFACTS
@@ -214,6 +217,10 @@ mod tests {
     fn app() -> (App, Collectible, Entity, Entity) {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                100,
+            )))
+            .init_resource::<ButtonInput<KeyCode>>()
             .add_message::<Collected>()
             .add_message::<PickupRefused>()
             .add_message::<DropItem>()
@@ -247,11 +254,15 @@ mod tests {
             ))
             .id();
         let feet = ground(&app, 0.0, 0.0);
+        let mut motion = Locomotion::default();
+        motion.stand_still();
         let stalker = app
             .world_mut()
-            .spawn((Player::default(), Transform::from_translation(feet)))
+            .spawn((Player::default(), Transform::from_translation(feet), motion))
             .id();
-        app.update();
+        for _ in 0..10 {
+            app.update();
+        }
         (app, item, lying, stalker)
     }
 
@@ -280,7 +291,7 @@ mod tests {
     // the stalker stands and shows it again.
     fn a_drop_frees_the_slot_and_lays_the_thing_where_the_stalker_stands() {
         let (mut app, item, lying, stalker) = app();
-        assert_eq!(carried(&app), 1, "taken on the first frame");
+        assert_eq!(carried(&app), 1, "taken at reach contact");
         walk_to(&mut app, stalker, 30.0, -12.0);
         app.world_mut().write_message(DropItem(item));
         app.update();
@@ -316,10 +327,23 @@ mod tests {
             app.update();
         }
         assert_eq!(carried(&app), 0, "the grace holds while they stand there");
+        // Release grace during actual movement, without a stationary update
+        // outside reach, then return and stop over the item.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
         walk_to(&mut app, stalker, 5.0, 0.0);
         propagate(&mut app, lying);
         walk_to(&mut app, stalker, 0.0, 0.0);
-        assert_eq!(carried(&app), 1, "taken back by walking onto it");
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::KeyW);
+        app.update();
+        assert_eq!(carried(&app), 0, "not taken before hand contact");
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!(carried(&app), 1, "taken back at hand contact");
         assert!(app.world().resource::<Claimed>().contains(item));
         assert_eq!(app.world().resource::<Dropped>().at(item), None);
         assert_eq!(

@@ -68,6 +68,8 @@ This is an active prototype rather than a finished campaign.
 | `W/A/S/D` | Camera-relative walk; cancels a click order |
 | `Shift` | Run |
 | `Space` | Jump; while driving, brake |
+| `B` | Grounded roll; steer lightly with WASD |
+| `Left Alt` | Hold to crouch |
 | `Ctrl` | Hold to crawl |
 | `G` | Throw a nut toward the pointer (on foot or from the galosh) |
 | Walk into a solid | Climb onto a rock, building or other solid |

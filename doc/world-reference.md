@@ -2393,9 +2393,13 @@ the stalker stands still.
   & needles, so-so) its 4K scan is wanted through `GpuScans` (lead
   `UPLOAD_LEAD`, the nearest only) and shown over the medium model once
   resident (`stream_artifact_scan`). The tooltip names it "Artifact" with its
-  `ARTIFACT_COPY` entry. Taking one: walk onto it on foot (not driving, not
-  dying) within 1.0 m across and 1.5 m up (`collect::collect_on_foot`, after
-  `trigger_anomalies`; E keeps its other uses). A reusable `Collectible { hoard,
+  `ARTIFACT_COPY` entry. Taking one: stop on foot within 1.0 m across and
+  1.5 m up (`collect::collect_on_foot`, after `move_player` and
+  `trigger_anomalies`; E keeps its other uses). An authored reach begins while
+  standing and grounded. At 0.4 s it rechecks the target, reach, and inventory
+  capacity before the single claim. Movement, jump, roll, boarding, rescue,
+  injury shove or target loss can cancel before contact; the 0.4 s recovery
+  is cosmetic and cancellable afterwards. A reusable `Collectible { hoard,
   id }` mechanism: the claim joins `Claimed` (saved), writes `Collected`, the
   model hides (`hide_claimed`, never despawned, so a load in place puts it
   back), the HUD shows "Taken: <title>" for 3 s, and `ZoneRun.artifacts_collected`
@@ -3207,8 +3211,8 @@ the stalker stands still.
   `medium/` scan of the same soldier and `--weights-from` copies those weights onto
   the full mesh. `--player-locomotion` bakes planted Walk and Run for this model
   only; without it the shared rigs keep their five old clips. The stock player
-  requires nine named clips: Crawl/Idle/Jump/Run/Walk/CrouchIdle/CrouchWalk/
-  JumpFall/JumpLand. The player's graph waits for the parent `Gltf` and
+  requires eleven named clips: Crawl/Idle/Jump/Run/Walk/CrouchIdle/CrouchWalk/
+  JumpFall/JumpLand/Roll/Pickup. The player's graph waits for the parent `Gltf` and
   resolves those names, refreshing them after a file reload; a missing name
   is logged as an error and disables the graph and foot correction rather than
   selecting a different clip. Guards, townsfolk and crew still use their own
@@ -3234,7 +3238,22 @@ the stalker stands still.
   rig and prone instructions are preserved. A valid standing jump consumes
   its Space edge during the movement Update before climb, scales takeoff by
   effort, and follows actual rising/falling motion. The 0.2 s landing pose is
-  cosmetic; ordinary movement and another valid jump may interrupt it. Cut
+  cosmetic; ordinary movement and another valid jump may interrupt it.
+  B starts a deliberate roll on the same grounded Update, using current
+  input or facing and at most 0.8 rad/s of subsequent steering. The 0.8 s
+  authored roll travels at 3 m/s on dry unloaded support (up to 2.4 m),
+  scaled by the common roll capability (35% when fully burdened). A
+  0.82 m radius, 1.15 m high upright tumble envelope tests existing
+  collision queries at steps no longer than 0.175 m, resampling ground
+  and rejecting deeper water beyond 0.28 m, drops/steps above 0.4 m,
+  ceilings and obstructions. A blocked step ends the roll promptly; valid
+  jump takes priority, and invalid edges do not queue. Rolling is moving,
+  never prone or immune to hazards. The authored Pickup and Roll poses use
+  controller clocks, including after culling, with foot anchoring disabled.
+  Pickup turns the authored right-hand bearing toward the item in place;
+  it adds up to 0.18 m of wrist correction with length-preserving two-link
+  constraints as for feet. Distant, unusually high or low targets retain
+  the original logical reach: cosmetic correction cannot extend arm length. Cut
   scenes or dying bodies take precedence over locomotion; boarding, rescue,
   respawn and load use the existing controller reset.
   **Effort** (`player/effort.rs`): before steering, the controller reads
@@ -3242,9 +3261,9 @@ the stalker stands still.
   72% of base pace; water retains 1 − 0.46 × depth in metres (depth capped
   at 1), with no run from 0.5 m. A bog retains 50% and forbids running;
   take the stricter surface penalty, never multiply bog/mud/water together.
-  Raised support excludes underlying water and bog. The optional normalized
-  `CarryLoad` component (absent or non-finite = empty) independently
-  retains 65% pace, 45% jump and 35% future roll capability at full load,
+  Raised support excludes underlying water and bog. The normalized load
+  from `Inventory` (occupied small slots / four, or full for any big item)
+  independently retains 65% pace, 45% jump and 35% roll capability at full load,
   linearly scaled from empty; running remains available at the reduced
   speed on firm ground even at full load. Surface impedance also scales jump
   takeoff and climb rate. A soft leg keeps its
@@ -3257,9 +3276,9 @@ the stalker stands still.
   climbing, prone, driving or exclusive-action pose. Culled/paused clip
   frames retain the base spine rotation without accumulating lean, and the
   death handoff captures the last displayed effort pose. The existing
-  collision sweep and water traversal limits still apply. No inventory
-  provider or saved load is added here: native playtest-only
-  `--carry-load 0|0.5|1` supplies a fixture for measurement. In this fixture
+  collision sweep and water traversal limits still apply. Load derives from
+  the saved inventory; controller-only apps without it use empty load. Native
+  playtest-only `--carry-load 0|0.5|1` overrides this provider for measurements. In this fixture
   only, each created footstep audio sink logs its footing, gait, pitch, effort,
   accepted position and simulation time (`Playtest aid: footstep`), so actual
   emitted gait/audio events can be aligned to a game-only WAV and footage.

@@ -5,6 +5,7 @@ use bevy::prelude::*;
 
 use super::{PRONE, STANDING};
 use crate::world::{Body, Pillar, STEP_HEIGHT};
+use crate::zone::collect::Collectible;
 
 pub(crate) const CROUCH_SPEED: f32 = 1.0;
 const CROUCH: Body = Body {
@@ -12,6 +13,55 @@ const CROUCH: Body = Body {
     height: 1.15,
 };
 const LANDING_SECONDS: f32 = 0.2;
+
+pub(super) const ROLL_SECONDS: f32 = 0.8;
+pub(super) const ROLL_SPEED: f32 = 3.0;
+/// The tumble sweeps a wider silhouette than a standing body. A conservative
+/// upright cylinder encloses the sampled skinned roll without tipping through
+/// the floor or an obstacle.
+pub(super) const ROLL_BODY: Body = Body {
+    radius: 0.82,
+    height: CROUCH.height,
+};
+const ROLL_STEER_RATE: f32 = 0.8;
+pub(crate) const PICKUP_SECONDS: f32 = 0.8;
+pub(crate) const PICKUP_CONTACT: f32 = 0.4;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RollState {
+    pub(super) direction: Vec2,
+    pub(crate) elapsed: f32,
+}
+
+pub(super) fn begin_roll(direction: Vec2, grounded: bool) -> Option<RollState> {
+    (grounded && direction.is_finite()).then_some(RollState {
+        direction: direction.normalize_or(Vec2::Y),
+        elapsed: 0.0,
+    })
+}
+
+impl RollState {
+    pub(super) fn advance(&mut self, requested: Vec2, dt: f32) -> f32 {
+        let dt = dt.clamp(0.0, ROLL_SECONDS - self.elapsed);
+        if let Some(requested) = requested.try_normalize() {
+            let angle = self.direction.angle_to(requested);
+            self.direction =
+                Vec2::from_angle(angle.clamp(-ROLL_STEER_RATE * dt, ROLL_STEER_RATE * dt))
+                    .rotate(self.direction);
+        }
+        self.elapsed += dt;
+        dt
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PickupState {
+    pub(crate) target: Collectible,
+    pub(crate) at: Vec3,
+    pub(crate) feet: Vec3,
+    pub(crate) elapsed: f32,
+    pub(crate) committed: bool,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Posture {
@@ -62,14 +112,16 @@ impl Posture {
 /// The exclusive owner for this controller update. Takeoff outranks the
 /// ordinary traversal/climb choice. Airborne steering stays responsive.
 /// A landing's presentation is deliberately not an action owner.
-/// Future roll/pickup actions extend this single choice and state instead of
-/// independently moving the root or claiming a pose from another system.
+/// Deliberate roll and pickup advance their own clocks beneath this choice,
+/// without independently moving the root or overriding the death owner.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum AvatarAction {
     #[default]
     Free,
     Takeoff,
     Airborne,
+    Roll,
+    Pickup,
     Overridden,
 }
 

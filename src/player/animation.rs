@@ -7,6 +7,7 @@
 mod death_rig;
 mod dying;
 pub(super) mod feet;
+mod pickup;
 
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -26,6 +27,7 @@ pub(crate) use death_rig::{
 };
 pub(crate) use dying::{DeathClock, DeathMotion, Dying};
 pub(super) use feet::{plant_stalker_feet, remember_stalker_pose};
+pub(super) use pickup::pose_pickup_hand;
 
 /// How the stalker is moving; selects the animation clip.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -72,6 +74,8 @@ enum Pose {
     Gait(Gait),
     Fall,
     Land,
+    Roll,
+    Pickup,
 }
 
 impl From<Gait> for Pose {
@@ -91,6 +95,12 @@ impl Pose {
 
 fn visual_pose(locomotion: &super::Locomotion) -> Pose {
     use super::actions::{JumpPose, Posture};
+    if locomotion.roll.is_some() {
+        return Pose::Roll;
+    }
+    if locomotion.pickup.is_some() {
+        return Pose::Pickup;
+    }
     if locomotion.gait == Gait::Jump {
         match locomotion.posture {
             Posture::Crouching => return Pose::Gait(Gait::CrouchIdle),
@@ -106,7 +116,7 @@ fn visual_pose(locomotion: &super::Locomotion) -> Pose {
 }
 
 /// The graph's clip order; source clips are resolved by name, not glTF index.
-const CLIPS: [Pose; 9] = [
+const CLIPS: [Pose; 11] = [
     Pose::Gait(Gait::Crawl),
     Pose::Gait(Gait::Idle),
     Pose::Gait(Gait::Jump),
@@ -116,6 +126,8 @@ const CLIPS: [Pose; 9] = [
     Pose::Gait(Gait::CrouchWalk),
     Pose::Fall,
     Pose::Land,
+    Pose::Roll,
+    Pose::Pickup,
 ];
 
 fn required_clip_names() -> &'static [&'static str] {
@@ -129,6 +141,8 @@ fn required_clip_names() -> &'static [&'static str] {
         "CrouchWalk",
         "JumpFall",
         "JumpLand",
+        "Roll",
+        "Pickup",
     ]
 }
 
@@ -354,6 +368,7 @@ pub(super) fn attach_stalker_animator(
         }
     }
     let feet = feet::bind_feet(ready.entity, &children, &names, &transform_helper);
+    let arm = pickup::bind_arm(ready.entity, &children, &names);
     if feet.is_none() {
         warn!("The stalker's leg bones could not be bound for foot placement");
     }
@@ -369,6 +384,9 @@ pub(super) fn attach_stalker_animator(
             });
             if let Some(feet) = &feet {
                 animator.insert(feet.clone());
+            }
+            if let Some(arm) = arm {
+                animator.insert(arm);
             }
         }
     }
@@ -549,11 +567,13 @@ pub(super) fn animate_stalker(
                             animator.shown,
                             Pose::Gait(Gait::CrouchIdle | Gait::CrouchWalk)
                         );
-                if entering_crouch {
+                let exclusive_pose = matches!(pose, Pose::Roll | Pose::Pickup)
+                    || matches!(animator.shown, Pose::Roll | Pose::Pickup);
+                if entering_crouch || exclusive_pose {
                     animation_player.stop_all();
                     *transitions = AnimationTransitions::new();
                 }
-                let blend = if entering_crouch {
+                let blend = if entering_crouch || exclusive_pose {
                     Duration::ZERO
                 } else if matches!(pose, Pose::Fall | Pose::Land | Pose::Gait(Gait::Jump)) {
                     Duration::from_millis(60)
@@ -563,7 +583,10 @@ pub(super) fn animate_stalker(
                 Some(transitions.play(&mut animation_player, node, blend))
             };
             if let Some(clip) = clip {
-                if !matches!(pose, Pose::Gait(Gait::Jump) | Pose::Fall | Pose::Land) {
+                if !matches!(
+                    pose,
+                    Pose::Gait(Gait::Jump) | Pose::Fall | Pose::Land | Pose::Roll | Pose::Pickup
+                ) {
                     clip.repeat();
                 }
                 clip.set_speed(match pose {
@@ -579,6 +602,19 @@ pub(super) fn animate_stalker(
         if pose == Pose::Land
             && let super::actions::JumpPose::Landing { age } = locomotion.jump_pose
             && let Some((node, clip)) = animations.track(Pose::Land)
+            && let (Some(active), Some(clip)) =
+                (animation_player.animation_mut(node), clips.get(clip))
+        {
+            active.set_seek_time(age.clamp(0.0, clip.duration()));
+        }
+        // Authoritative clocks also restore the exact pose after culling.
+        let action_age = match pose {
+            Pose::Roll => locomotion.roll.map(|roll| roll.elapsed),
+            Pose::Pickup => locomotion.pickup.map(|pickup| pickup.elapsed),
+            _ => None,
+        };
+        if let Some(age) = action_age
+            && let Some((node, clip)) = animations.track(pose)
             && let (Some(active), Some(clip)) =
                 (animation_player.animation_mut(node), clips.get(clip))
         {
@@ -633,7 +669,7 @@ pub(super) fn pose_stalker_body(
         let blend = 1.0 - (-PITCH_RATE * time.delta_secs()).exp();
         if matches!(
             visual_pose(locomotion),
-            Pose::Gait(Gait::CrouchIdle | Gait::CrouchWalk)
+            Pose::Gait(Gait::CrouchIdle | Gait::CrouchWalk) | Pose::Roll | Pose::Pickup
         ) {
             model.pitch = 0.0;
         } else {
