@@ -58,7 +58,10 @@ pub(crate) use cordon::{Boom, InstitutePass, PATROL_RADIUS, PATROL_TURNS};
 #[cfg(test)]
 pub(crate) use cordon::{CRAWL_HOLE, PERIMETER_GATE};
 pub(crate) use cordon::{in_zone, inside_yard};
-#[cfg(all(feature = "experimental-ragdoll", not(target_arch = "wasm32")))]
+#[cfg(any(
+    test,
+    all(feature = "experimental-ragdoll", not(target_arch = "wasm32"))
+))]
 pub(crate) use dressing::BOGS;
 pub(crate) use dressing::{Carryable, baked_spot, carryable, resolve_prop};
 #[cfg(test)]
