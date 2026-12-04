@@ -1,5 +1,5 @@
 """Auto-rig a Tripo stalker and bake the Crawl/Idle/Jump/Run/Walk clips into a GLB
-(with --player-locomotion, also CrouchIdle/CrouchWalk/JumpFall/JumpLand/Roll/Pickup;
+(with --player-locomotion, also CrouchIdle/CrouchWalk/JumpFall/JumpLand/Roll/RollBack/RollLeft/RollRight/Pickup;
 with --tavern, also seven sitting and bar clips).
 
 The unrigged sources below (soldier/uhd/soldier.glb, soldier/medium, stalker/*) are
@@ -103,7 +103,7 @@ Blender coords: Z up, model front faces -Y, character's left is +X (glTF: front 
   --walk-arms     the Walk clip's arm swing at the shoulder, in degrees (default 18); the
                   elbow bend grows in proportion.
   --player-locomotion  bake planted Walk, Run and CrouchIdle/CrouchWalk plus
-                  distinct jump phases, Roll and Pickup for the soldier only; without it the shared
+                  distinct jump phases, four directional rolls and Pickup for the soldier only; without it the shared
                   NPC rigs retain their existing clips.
   --armature      the source is already rigged (a Tripo biped rig): keep its skeleton and
                   weights and bake the clips onto it through TRIPO_BONES (or HUMANOID_BONES).
@@ -1023,6 +1023,25 @@ def player_roll(t):
     return q
 
 
+def player_directional_roll(t, direction):
+    """Tumble backward or over one side while retaining the facing frame.
+
+    The validated forward tuck remains symmetric across the left/right
+    rig. Backward reverses the pitch; lateral rolls rotate about the
+    longitudinal axis. In Blender the front is -Y and +X is avatar left.
+    All four actions retain the same exact crouch endpoints.
+    """
+    pose = player_roll(t)
+    turn = 360 * t * t * (3 - 2 * t)
+    if direction == 'back':
+        pose['hips'] = rot(x=-turn)
+    elif direction == 'left':
+        pose['hips'] = rot(y=turn)
+    else:  # right
+        pose['hips'] = rot(y=-turn)
+    return pose
+
+
 def player_pickup(t):
     """Bend from standing, reach with the right hand at 0.4 s, and recover."""
     reach = math.sin(math.pi * t) ** 2
@@ -1045,6 +1064,9 @@ if A.player_locomotion:
     key('JumpFall', 9, player_fall, loop=False)
     key('JumpLand', 6, player_land, loop=False)
     key('Roll', 24, player_roll, loop=False, roll_support=True)
+    for direction, action in (('back', 'RollBack'), ('left', 'RollLeft'), ('right', 'RollRight')):
+        key(action, 24, lambda t, d=direction: player_directional_roll(t, d),
+            loop=False, roll_support=True)
     key('Pickup', 24, player_pickup, loop=False)
 else:
     key('Jump', 15, jump, loop=False)
