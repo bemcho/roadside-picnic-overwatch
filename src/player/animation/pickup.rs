@@ -86,7 +86,7 @@ pub(in crate::player) fn pose_pickup_hand(
         // The collectible root is at its ground contact, so aim just above it.
         let target = wrist.lerp(pickup.at + Vec3::Y * 0.18, weight);
         let Some((upper_turn, lower_turn)) =
-            solve_leg(shoulder, elbow, wrist, target, root.rotation * Vec3::NEG_X)
+            solve_leg(shoulder, elbow, wrist, target, root_rotation * Vec3::NEG_X)
         else {
             continue;
         };
