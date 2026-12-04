@@ -6,6 +6,7 @@ pub(in crate::player) mod rig;
 
 pub(crate) use recovery::{
     Knockdown, RecoveryPhase, bind_playable_rig, physical_recovery_clearance,
+    playable_recovery_ready,
 };
 
 pub(crate) struct RagdollCollisionPlugin;
