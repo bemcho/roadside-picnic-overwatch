@@ -176,6 +176,10 @@ impl MoveOrder {
     }
 
     /// The path still ahead, target last.
+    pub(crate) fn has_waypoints(&self) -> bool {
+        !self.waypoints().is_empty()
+    }
+
     pub(super) fn waypoints(&self) -> &[Vec2] {
         &self.waypoints
     }

@@ -19,7 +19,6 @@ pub(crate) struct EffortContext {
 pub(crate) struct MovementCaps {
     pub speed_scale: f32,
     pub jump_scale: f32,
-    #[allow(dead_code)] // Consumed by the deliberate roll action in Avatar A5.
     pub roll_scale: f32,
     pub can_run: bool,
 }

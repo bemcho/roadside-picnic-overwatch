@@ -143,7 +143,7 @@ impl Plugin for ZonePlugin {
                     )
                         .chain(),
                     anomalies::record_found,
-                    collect::collect_on_foot,
+                    collect::collect_on_foot.after(crate::player::move_player),
                     carry::carry_props,
                     nuts::pouch::refill_from_stashes,
                 )

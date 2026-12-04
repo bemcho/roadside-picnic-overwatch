@@ -2741,8 +2741,11 @@ Why it is built this way:
   halo; `stream_artifact_scan` swaps in the nearest scanned kind's 4K scan
   through `GpuScans` as the showcase does.
 - **Collectibles hide, never despawn** (`collect.rs`). `collect_on_foot`
-  claims an unclaimed `Collectible` within 1 m of the stalker on foot (not
-  `Driving`, not `Dying`) into `Claimed` and writes `Collected`;
+  selects an unclaimed `Collectible` within 1 m of the standing, stationary
+  stalker on foot (not `Driving`, `Dying` or `Slung`). The independent
+  `PickupState` clock is interrupted by movement or action takeover. At
+  0.4 s it revalidates range and capacity before committing once into
+  `Claimed` and writing `Collected`;
   `hide_claimed` and `count_artifacts` run on `Claimed` changes in any
   `InGame` phase, so a save loaded in place (`restore_progress` sets
   `Claimed`) shows again what was taken after it, and the HUD count can't
@@ -2753,7 +2756,8 @@ Why it is built this way:
   `Claimed` is what was taken from the world; `Inventory` is what is still in
   the stalker's hands (4 small slots, 1 big, derived from the thing:
   `Weight::of`). `collect_on_foot` asks `Inventory::check(item, helped)`
-  before claiming: refused things stay lying and unclaimed, and
+  at selection and again through `Inventory::take` at contact: refused
+  things stay lying and unclaimed, and
   `PickupRefused` is written once per thing (a `Local` remembers it until the
   stalker steps away). `helped` is any `Helper` (Kirill and Tender `#[require]`
   it) or `Galosh` within `HELPER_REACH` of the feet, the same helpers Chapter

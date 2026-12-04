@@ -438,7 +438,10 @@ pub(in crate::player) fn remember_stalker_pose(
             continue;
         };
         if !plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch)
-            || visual_pose(locomotion) == Pose::Land
+            || matches!(
+                visual_pose(locomotion),
+                Pose::Land | Pose::Roll | Pose::Pickup
+            )
         {
             rig.displayed = None;
             continue;
@@ -477,7 +480,10 @@ pub(in crate::player) fn plant_stalker_feet(
         // The body can pitch while its graph is culled, even on the death frame.
         if graph.is_none()
             && (!plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch)
-                || visual_pose(locomotion) == Pose::Land)
+                || matches!(
+                    visual_pose(locomotion),
+                    Pose::Land | Pose::Roll | Pose::Pickup
+                ))
         {
             rig.reset_contacts();
             rig.displayed = None;
@@ -512,7 +518,10 @@ pub(in crate::player) fn plant_stalker_feet(
             continue;
         }
         if !plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch)
-            || visual_pose(locomotion) == Pose::Land
+            || matches!(
+                visual_pose(locomotion),
+                Pose::Land | Pose::Roll | Pose::Pickup
+            )
         {
             rig.reset_contacts();
             continue;

@@ -1,5 +1,5 @@
 //! Collectibles (design 9; design 8's stash loot reuses them): things the
-//! stalker takes once, on foot, by walking onto them. Each carries a stable
+//! stalker takes once, on foot, by stopping within reach. Each carries a stable
 //! ID within its hoard, from a baked table; what has been taken is the
 //! `Claimed` set, which the save keeps (`claimed` lines). A claimed one is
 //! hidden, not despawned, so a load in place over a running Zone puts back
@@ -10,7 +10,13 @@ use std::collections::BTreeSet;
 use bevy::prelude::*;
 
 use super::inventory::{Helpers, Inventory, Refusal, helpers_near};
-use crate::player::{Driving, Dying, Player};
+use crate::player::{
+    Driving, Dying, Gait, Locomotion, MoveOrder, Player,
+    actions::{AvatarAction, PICKUP_CONTACT, PICKUP_SECONDS, PickupState, Posture},
+    effort::CarryLoad,
+};
+use crate::states::CutScene;
+use crate::world::Slung;
 
 /// Which table a collectible's ID is a row of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -112,44 +118,153 @@ pub(super) fn in_pickup_reach(feet: Vec3, at: Vec3) -> bool {
     offset.xz().length_squared() <= REACH * REACH && offset.y.abs() <= REACH_UP
 }
 
-/// The stalker on foot.
-type OnFoot<'w, 's> =
-    Query<'w, 's, &'static Transform, (With<Player>, Without<Driving>, Without<Dying>)>;
+/// Pickup clocks and claims run independently of the animation graph.
+type PickupOwner<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Transform,
+        &'static mut Locomotion,
+        &'static MoveOrder,
+        Has<Driving>,
+        Has<Dying>,
+        Has<Slung>,
+        Has<CarryLoad>,
+    ),
+    With<Player>,
+>;
 
-/// The stalker on foot within `REACH` of an unclaimed collectible takes it
-/// if it fits what they carry (`Inventory`); if not, it stays where it lies,
-/// and the stalker is told once (not every frame they stand over it).
-/// An artifact lies just outside its anomaly's edge, so taking one from the
-/// edge is not being inside it.
-pub(super) fn collect_on_foot(
-    stalker: OnFoot,
+/// Choose one collectible once and validate its identity, reach and capacity
+/// at hand contact. Do not move the controller toward an artifact.
+pub(crate) fn collect_on_foot(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    scene: Option<Res<State<CutScene>>>,
+    mut stalkers: PickupOwner,
     helpers: Helpers,
     collectibles: Query<(&Collectible, &GlobalTransform)>,
     (mut claimed, mut inventory): (ResMut<Claimed>, ResMut<Inventory>),
     (mut collected, mut refusals): (MessageWriter<Collected>, MessageWriter<PickupRefused>),
     mut refused: Local<Option<Collectible>>,
 ) {
-    let Ok(stalker) = stalker.single() else {
+    let Ok((stalker, mut motion, order, driving, dying, slung, trace)) = stalkers.single_mut()
+    else {
         return;
     };
     let feet = stalker.translation;
+    let allowed = motion.grounded
+        && motion.posture == Posture::Standing
+        && motion.gait == Gait::Idle
+        && matches!(motion.action, AvatarAction::Free | AvatarAction::Pickup)
+        && !order.has_waypoints()
+        && !driving
+        && !dying
+        && !slung
+        && !scene.is_some_and(|scene| *scene.get() == CutScene::Playing)
+        && !keys.any_pressed([KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD])
+        && !keys.any_just_pressed([KeyCode::Space, KeyCode::KeyB, KeyCode::KeyE, KeyCode::KeyH]);
+    if !allowed {
+        motion.cancel_pickup();
+        *refused = None;
+        return;
+    }
+
     let helped = helpers_near(&helpers, feet);
     let mut turned_away = None;
-    for (&collectible, pose) in &collectibles {
-        if !in_pickup_reach(feet, pose.translation()) || claimed.contains(collectible) {
-            continue;
+    if let Some(mut pickup) = motion.pickup {
+        if pickup.feet.distance_squared(feet) > 0.08_f32.powi(2) {
+            motion.cancel_pickup();
+            return;
         }
-        match inventory.check(collectible, helped) {
-            Ok(()) => {
-                let _ = inventory.take(collectible, helped);
-                claimed.claim(collectible);
-                collected.write(Collected {
-                    hoard: collectible.hoard,
-                    id: collectible.id,
-                    at: feet,
-                });
+        pickup.elapsed += time.delta_secs();
+        if !pickup.committed {
+            let target = collectibles
+                .iter()
+                .find(|(item, _)| **item == pickup.target);
+            let Some((item, pose)) = target else {
+                motion.cancel_pickup();
+                return;
+            };
+            if claimed.contains(*item) || !in_pickup_reach(feet, pose.translation()) {
+                motion.cancel_pickup();
+                return;
             }
-            Err(reason) => turned_away = turned_away.or(Some((collectible, reason))),
+            pickup.at = pose.translation();
+            if pickup.elapsed >= PICKUP_CONTACT {
+                match inventory.take(*item, helped) {
+                    Ok(()) => {
+                        claimed.claim(*item);
+                        collected.write(Collected {
+                            hoard: item.hoard,
+                            id: item.id,
+                            at: feet,
+                        });
+                        pickup.committed = true;
+                        if trace {
+                            info!(
+                                "Avatar pickup: t={:.4} contact target={:?} at={:?}",
+                                time.elapsed_secs(),
+                                item,
+                                feet
+                            );
+                        }
+                    }
+                    Err(reason) => {
+                        turned_away = Some((*item, reason));
+                        pickup.elapsed = PICKUP_SECONDS;
+                    }
+                }
+            }
+        }
+        if pickup.elapsed >= PICKUP_SECONDS {
+            motion.cancel_pickup();
+        } else {
+            motion.pickup = Some(pickup);
+            motion.action = AvatarAction::Pickup;
+        }
+    } else {
+        // Stable ID tie-breaking makes the same scene select the same item.
+        let mut nearest = None;
+        for (&item, pose) in &collectibles {
+            let at = pose.translation();
+            if !in_pickup_reach(feet, at) || claimed.contains(item) {
+                continue;
+            }
+            if let Err(reason) = inventory.check(item, helped) {
+                turned_away = turned_away.or(Some((item, reason)));
+                continue;
+            }
+            let distance = at.distance_squared(feet);
+            let key = (item.hoard, item.id);
+            if nearest
+                .as_ref()
+                .is_none_or(|&(old_distance, old_key, _, _)| {
+                    distance
+                        .total_cmp(&old_distance)
+                        .then_with(|| key.cmp(&old_key))
+                        .is_lt()
+                })
+            {
+                nearest = Some((distance, key, item, at));
+            }
+        }
+        if let Some((_, _, target, at)) = nearest {
+            motion.pickup = Some(PickupState {
+                target,
+                at,
+                feet,
+                elapsed: 0.0,
+                committed: false,
+            });
+            motion.action = AvatarAction::Pickup;
+            if trace {
+                info!(
+                    "Avatar pickup: t={:.4} reach target={:?} at={:?}",
+                    time.elapsed_secs(),
+                    target,
+                    feet
+                );
+            }
         }
     }
     let turned_away_item = turned_away.map(|(item, _)| item);
@@ -183,18 +298,46 @@ pub(super) fn hide_claimed(
 mod tests {
     use super::*;
     use crate::player::{DeathMotion, dying};
+    use crate::states::InGamePhase;
     use crate::zone::artifacts::{ARTIFACTS, ArtifactKind};
     use crate::zone::inventory::{HELPER_REACH, Helper};
+    use std::time::Duration;
 
     fn app() -> App {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.init_resource::<Time>()
+            .init_resource::<ButtonInput<KeyCode>>()
             .add_message::<Collected>()
             .add_message::<PickupRefused>()
             .init_resource::<Claimed>()
             .init_resource::<Inventory>()
-            .add_systems(Update, (collect_on_foot, hide_claimed).chain());
+            .insert_resource(State::new(InGamePhase::Running))
+            .add_systems(
+                Update,
+                (
+                    collect_on_foot.run_if(in_state(InGamePhase::Running)),
+                    hide_claimed,
+                )
+                    .chain(),
+            );
         app
+    }
+
+    fn spawn_stalker(app: &mut App) -> Entity {
+        let mut motion = Locomotion::default();
+        motion.stand_still();
+        app.world_mut()
+            .spawn((Player::default(), Transform::default(), motion))
+            .id()
+    }
+
+    fn tick(app: &mut App, count: usize) {
+        for _ in 0..count {
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_millis(100));
+            app.world_mut().run_schedule(Update);
+        }
     }
 
     fn lay(app: &mut App, id: u16, at: Vec3) -> Entity {
@@ -223,10 +366,110 @@ mod tests {
     fn avatar_pickup_cancel_before_contact() {
         let mut app = app();
         lay(&mut app, 3, Vec3::new(0.8, 0.2, 0.0));
-        app.world_mut()
-            .spawn((Player::default(), Transform::default()));
-        app.update();
+        let player = spawn_stalker(&mut app);
+        tick(&mut app, 2);
         assert!(collected(&mut app).is_empty(), "approach must first reach");
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        tick(&mut app, 10);
+        assert!(collected(&mut app).is_empty());
+        assert!(
+            app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .pickup
+                .is_none()
+        );
+        assert_eq!(app.world().resource::<Inventory>().carried().len(), 0);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::KeyW);
+        tick(&mut app, 5);
+        assert_eq!(collected(&mut app), [3]);
+    }
+
+    #[test]
+    fn avatar_pickup_commit_once() {
+        let mut app = app();
+        let target = lay(&mut app, 3, Vec3::ZERO);
+        spawn_stalker(&mut app);
+        tick(&mut app, 4);
+        assert!(collected(&mut app).is_empty());
+        tick(&mut app, 1);
+        assert_eq!(collected(&mut app), [3]);
+        tick(&mut app, 20);
+        assert!(collected(&mut app).is_empty());
+        assert_eq!(
+            app.world().get::<Visibility>(target),
+            Some(&Visibility::Hidden)
+        );
+    }
+
+    #[test]
+    fn avatar_pickup_target_gone_or_out_of_reach() {
+        for absent in [true, false] {
+            let mut app = app();
+            let item = lay(&mut app, 3, Vec3::ZERO);
+            let player = spawn_stalker(&mut app);
+            tick(&mut app, 2);
+            if absent {
+                app.world_mut().despawn(item);
+            } else {
+                *app.world_mut()
+                    .get_mut::<GlobalTransform>(item)
+                    .expect("item") = GlobalTransform::from_xyz(2.0, 0.0, 0.0);
+            }
+            tick(&mut app, 8);
+            assert!(collected(&mut app).is_empty());
+            assert!(
+                app.world()
+                    .get::<Locomotion>(player)
+                    .expect("motion")
+                    .pickup
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn avatar_pickup_unseen_and_pause() {
+        let mut app = app();
+        let item = lay(&mut app, 3, Vec3::ZERO);
+        let player = spawn_stalker(&mut app);
+        tick(&mut app, 2);
+        // With no animation graph, action clocks still own contact. Paused
+        // execution leaves the clock and claim unchanged.
+        let elapsed = app
+            .world()
+            .get::<Locomotion>(player)
+            .expect("motion")
+            .pickup
+            .expect("reach")
+            .elapsed;
+        assert!(elapsed < PICKUP_CONTACT);
+        app.world_mut()
+            .insert_resource(State::new(InGamePhase::Paused));
+        tick(&mut app, 10);
+        for _ in 0..2 {
+            assert_eq!(
+                app.world()
+                    .get::<Locomotion>(player)
+                    .expect("motion")
+                    .pickup
+                    .expect("reach")
+                    .elapsed,
+                elapsed
+            );
+        }
+        app.world_mut()
+            .insert_resource(State::new(InGamePhase::Running));
+        tick(&mut app, 3);
+        assert_eq!(collected(&mut app), [3]);
+        assert_eq!(
+            app.world().get::<Visibility>(item),
+            Some(&Visibility::Hidden)
+        );
     }
 
     #[test]
@@ -236,11 +479,10 @@ mod tests {
         let mut app = app();
         let near = lay(&mut app, 3, Vec3::new(0.8, 0.2, 0.0));
         lay(&mut app, 4, Vec3::new(REACH + 0.3, 0.0, 0.0));
-        app.world_mut()
-            .spawn((Player::default(), Transform::default()));
-        app.update();
+        spawn_stalker(&mut app);
+        tick(&mut app, 5);
         assert_eq!(collected(&mut app), [3]);
-        app.update();
+        tick(&mut app, 1);
         assert!(collected(&mut app).is_empty(), "taken once");
         let claimed = app.world().resource::<Claimed>();
         assert_eq!(claimed.ids(Hoard::Artifact).collect::<Vec<_>>(), [3]);
@@ -285,15 +527,14 @@ mod tests {
                 Vec3::new(0.1 * n as f32, 0.0, 0.0),
             );
         }
-        app.world_mut()
-            .spawn((Player::default(), Transform::default()));
-        app.update();
+        spawn_stalker(&mut app);
+        tick(&mut app, 40);
         assert_eq!(app.world().resource::<Inventory>().carried().len(), 4);
         assert!(refusals(&mut app).is_empty());
         assert_eq!(collected(&mut app).len(), 4);
         let (fifth, id) = lay_kind(&mut app, ArtifactKind::SoSo, 4, Vec3::ZERO);
-        app.update();
-        app.update();
+        tick(&mut app, 1);
+        tick(&mut app, 1);
         assert_eq!(refusals(&mut app), [Refusal::NoRoom], "told once");
         let claimed = app.world().resource::<Claimed>();
         assert!(!claimed.contains(Collectible {
@@ -312,8 +553,7 @@ mod tests {
     fn a_big_thing_is_lifted_only_with_a_helper_near() {
         let mut app = app();
         let (_, id) = lay_kind(&mut app, ArtifactKind::FullEmpty, 0, Vec3::ZERO);
-        app.world_mut()
-            .spawn((Player::default(), Transform::default()));
+        spawn_stalker(&mut app);
         let helper = app
             .world_mut()
             .spawn((
@@ -321,13 +561,13 @@ mod tests {
                 GlobalTransform::from_xyz(HELPER_REACH + 1.0, 0.0, 0.0),
             ))
             .id();
-        app.update();
+        tick(&mut app, 1);
         assert_eq!(refusals(&mut app), [Refusal::NeedsHelper]);
         assert!(collected(&mut app).is_empty());
         app.world_mut()
             .entity_mut(helper)
             .insert(GlobalTransform::from_xyz(HELPER_REACH - 1.0, 0.0, 0.0));
-        app.update();
+        tick(&mut app, 5);
         assert_eq!(collected(&mut app), [id]);
         assert_eq!(app.world().resource::<Inventory>().carried().len(), 1);
     }
@@ -337,10 +577,7 @@ mod tests {
         for state in ["driving", "dying"] {
             let mut app = app();
             lay(&mut app, 0, Vec3::ZERO);
-            let stalker = app
-                .world_mut()
-                .spawn((Player::default(), Transform::default()))
-                .id();
+            let stalker = spawn_stalker(&mut app);
             let car = app.world_mut().spawn_empty().id();
             if state == "driving" {
                 app.world_mut().entity_mut(stalker).insert(Driving(car));
@@ -350,7 +587,7 @@ mod tests {
                     .entity_mut(stalker)
                     .insert(dying(DeathMotion::Bald, &body, 0.0));
             }
-            app.update();
+            tick(&mut app, 1);
             assert!(collected(&mut app).is_empty(), "{state} takes nothing");
         }
     }
@@ -362,13 +599,13 @@ mod tests {
         let lying = lay(&mut app, 7, Vec3::new(50.0, 0.0, 0.0));
         app.world_mut()
             .insert_resource([(Hoard::Artifact, 7)].into_iter().collect::<Claimed>());
-        app.update();
+        tick(&mut app, 1);
         assert_eq!(
             app.world().get::<Visibility>(lying),
             Some(&Visibility::Hidden)
         );
         app.world_mut().insert_resource(Claimed::default());
-        app.update();
+        tick(&mut app, 1);
         assert_eq!(
             app.world().get::<Visibility>(lying),
             Some(&Visibility::Inherited)

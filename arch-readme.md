@@ -353,7 +353,7 @@ Update, only while InGamePhase::Running
     pitch, coat swing
   anomaly checks (`wake_sleepers`, `send_shimmers`, then `trigger_anomalies`
   judging every `Mortal` body: `Died` / HeartFailure, `AnomalyDischarged`), nuts, finds,
-  then `collect_on_foot` (the stalker on foot takes an artifact: `Collected`)
+  then `collect_on_foot` (after movement, begins a stationary reach and validates its contact before `Collected`)
   Chapter 1, after the player chain: restart on Respawn -> advance_chapter ->
   enter_stage (course recorder, the clock's jump; StageBegan) ->
   cue_cutscene -> raise_evening (the Borscht set, on Done) -> hold_clock -> cross_shimmer -> walk_crew -> HUD (not
@@ -833,10 +833,14 @@ waypoints change. `move_player`:
    airborne action owns the update, otherwise applies jump/gravity,
 8. selects the derived gait including `CrouchIdle/CrouchWalk`, preserving
    prone, moving and airborne semantics. The landing clock is presentation only.
+   A B edge can instead start a bounded roll (`RollState`, `move_roll`), which
+   resamples support/collision/water every substep and returns immediately
+   when blocked. A later collection update can own a stationary reach
+   (`PickupState`) and commit once at its contact clock.
 
 The stalker scene is skinned in `player/animation.rs`. Its graph waits for the
 loaded `Gltf` and resolves Crawl, Idle, Jump, Run, Walk, CrouchIdle, CrouchWalk,
-JumpFall and JumpLand by name, refreshing
+JumpFall, JumpLand, Roll and Pickup by name, refreshing
 the graph after a reload; absent names disable it with an error, not fallback
 indices. Walk/run/crouch phase follows accepted body travel
 and reverses on backward movement. The two-leg solver in `player/animation/feet.rs`
@@ -1746,7 +1750,7 @@ Characters are rigged GLBs that share one clip set. Pick the case first:
 
 | What | Where | Why |
 |---|---|---|
-| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, A-pose (`--a-pose`, arms fitted from the front silhouette by `tools/fit_held_out_arms.py`), `--armature`, `--weights-from`, player-only `--player-locomotion`), then `compress_glb_textures.py` | every rig keeps the five base names; the player-only option improves Walk/Run/Jump and adds CrouchIdle/CrouchWalk/JumpFall/JumpLand without changing shared rigs. `--tavern` adds seven named actions and `--drape` puts seated cloth on the legs |
+| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, A-pose (`--a-pose`, arms fitted from the front silhouette by `tools/fit_held_out_arms.py`), `--armature`, `--weights-from`, player-only `--player-locomotion`), then `compress_glb_textures.py` | every rig keeps the five base names; the player-only option improves Walk/Run/Jump and adds CrouchIdle/CrouchWalk/JumpFall/JumpLand/Roll/Pickup without changing shared rigs. `--tavern` adds seven named actions and `--drape` puts seated cloth on the legs |
 | Clip contract | `required_clip_names` in `src/player/animation.rs`; `IDLE_CLIP`/`WALK_CLIP` in `guards.rs` and `townsfolk.rs` | the player and tavern resolve names; guards, townsfolk and crew still use indices 1 and 4, so preserve those rigs' clip order |
 | NPC model paths | `GUARDS` or `TOWNSFOLK`/`TOWNSFOLK_FAR` in `src/assets/mod.rs` (the far tier shares the near clips) | preload and the far swap iterate these tables |
 | NPC role or post | `Role` and `WALKERS` in `townsfolk.rs`, or the posts and sentries in `guards.rs` | one table per population keeps placement deterministic |

@@ -387,9 +387,12 @@ pub(crate) fn shove(offset: Vec2, radius: f32) -> Vec2 {
 pub(super) fn throw_shoved(
     mut commands: Commands,
     terrain: Res<Terrain>,
-    mut bodies: Query<(Entity, &mut Transform, &Shoved)>,
+    mut bodies: Query<(Entity, &mut Transform, &Shoved, Option<&mut Locomotion>)>,
 ) {
-    for (body, mut pose, &Shoved(by)) in &mut bodies {
+    for (body, mut pose, &Shoved(by), motion) in &mut bodies {
+        if let Some(mut motion) = motion {
+            motion.cancel_actions();
+        }
         let at = pose.translation.xz() + by;
         pose.translation = at.extend(terrain.mesh_height_at(at)).xzy();
         commands.entity(body).remove::<Shoved>();
