@@ -911,6 +911,66 @@ impl Rig {
         Some((self.hips(world)?.rotation * self.bind_rotations[0].inverse()).normalize())
     }
 
+    /// All physical segments, not just the pelvis. Store a fixed-window
+    /// anchor so numerical velocity chatter cannot conceal real drift.
+    pub(in crate::player) fn rest_pose(&self) -> Vec<(Vec3, Quat)> {
+        self.bodies
+            .iter()
+            .map(|body| (body.current.position, body.current.rotation))
+            .collect()
+    }
+
+    pub(in crate::player) fn rest_pose_change(&self, anchor: &[(Vec3, Quat)]) -> (f32, f32) {
+        if self.bodies.len() != anchor.len() || anchor.is_empty() {
+            return (f32::INFINITY, f32::INFINITY);
+        }
+        self.bodies.iter().zip(anchor).zip(PARTS).enumerate().fold(
+            (0.0_f32, 0.0_f32),
+            |(core, limbs), (index, ((body, (position, rotation)), part))| {
+                let radius = match part.shape {
+                    Shape::Box(dimensions) => dimensions.length() * 0.5,
+                    Shape::Capsule { radius, length } => radius + length * 0.5,
+                    Shape::Sphere(radius) => radius,
+                } * body.scale;
+                let angle = body.current.rotation.angle_between(*rotation);
+                // Conservative maximal displacement of a point on the proxy.
+                let distance = body.current.position.distance(*position) + radius * angle;
+                if index < 4 {
+                    (core.max(distance), limbs)
+                } else {
+                    (core, limbs.max(distance))
+                }
+            },
+        )
+    }
+
+    /// Only an actual upward contact with non-avatar world geometry supports
+    /// recovery. Being pinned against a wall or stationary mid-air is not rest.
+    pub(in crate::player) fn supported(&self, world: &World) -> bool {
+        let Some(graph) = world.get_resource::<ContactGraph>() else {
+            return false;
+        };
+        self.bodies.iter().any(|body| {
+            graph
+                .contact_pairs_with(body.entity)
+                .filter(|pair| pair.is_touching())
+                .any(|pair| {
+                    let (other, direction) = if pair.collider1 == body.entity {
+                        (pair.collider2, -1.0)
+                    } else {
+                        (pair.collider1, 1.0)
+                    };
+                    world
+                        .get::<RigidBody>(other)
+                        .is_some_and(|rigid| *rigid != RigidBody::Dynamic)
+                        && pair
+                            .manifolds
+                            .iter()
+                            .any(|manifold| direction * manifold.normal.y > 0.5)
+                })
+        })
+    }
+
     /// Segment-by-segment solver velocity for diagnosing persistent rest chatter.
     pub(in crate::player) fn rest_diagnostics(
         &self,
@@ -1290,46 +1350,6 @@ pub(in crate::player) mod tests {
         assert!(rig.body_basis(app.world()).expect("body basis").is_finite());
         assert!(rig.speed(app.world()).0 < 0.2);
         rig.teardown(app.world_mut());
-    }
-
-    #[test]
-    fn avatar_recovery_rear_slope_solver_probe() {
-        let mut app = proof_app();
-        let world = app.world_mut();
-        world.insert_resource(Gravity(Vec3::NEG_Y * 9.81));
-        // Reproduce the measured playable rear start grade and heading. The
-        // real evaluated animation pose is only available in the game trace.
-        let slope = Quat::from_rotation_z(0.10062_f32.atan());
-        world.spawn((
-            RigidBody::Static,
-            Collider::cuboid(40.0, 0.2, 40.0),
-            Transform::from_translation(slope * Vec3::NEG_Y * 0.1).with_rotation(slope),
-        ));
-        let root = stalker_fixture(world);
-        *world.get_mut::<Transform>(root).expect("root") =
-            Transform::from_rotation(Quat::from_rotation_y(0.20826));
-        let mut rig = Rig::resolve(world, root).expect("rig");
-        let hit = Vec3::new(-0.04964, 0.95, -0.23482);
-        rig.activate(
-            world,
-            Vec3::ZERO,
-            Vec3::ZERO,
-            hit,
-            Vec3::new(0.78567, 0.0, 3.71789),
-        );
-        for tick in 0..1440 {
-            app.update();
-            let world = app.world_mut();
-            rig.sample(world);
-            if tick % 120 == 119 {
-                println!(
-                    "rear slope t={} hips={:?} segment speeds={:?}",
-                    (tick + 1) / 120,
-                    rig.hips(world),
-                    rig.rest_diagnostics(world)
-                );
-            }
-        }
     }
 
     #[test]
