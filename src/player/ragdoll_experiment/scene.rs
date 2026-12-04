@@ -577,7 +577,9 @@ pub(super) fn advance_fixture(world: &mut World) {
                         let hit = collider
                             .posed(&GlobalTransform::from(old))
                             .zip(collider.posed(&GlobalTransform::from(*new)))
-                            .filter_map(|(p, q)| impact::sweep(old_body, body, p, q, dt))
+                            .filter_map(|(p, q)| {
+                                impact::sweep(old_body, body, lab.velocity, p, q, dt)
+                            })
                             .min_by(|first, second| first.fraction.total_cmp(&second.fraction));
                         if let Some(hit) = hit {
                             if lab.pending_fall.is_none() {
@@ -609,6 +611,9 @@ pub(super) fn advance_fixture(world: &mut World) {
                 player.stop_all();
             }
         }
+        // The sweep changes pose owner before contact; the kinematic car
+        // or terrain solver delivers the impulse at the true contact point.
+        // Do not add a second scripted shove.
         rig.activate(
             world,
             lab.velocity,

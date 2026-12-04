@@ -14,7 +14,14 @@ pub(super) struct Hit {
 /// Sweep the actor's horizontal capsule against a translating cylinder.
 /// Both positions represent the actor's feet. A contact enters the true
 /// horizontal swept disc and overlaps the vertical interval at that time.
-pub(super) fn sweep(old_body: Vec3, body: Vec3, old: Pillar, new: Pillar, dt: f32) -> Option<Hit> {
+pub(super) fn sweep(
+    old_body: Vec3,
+    body: Vec3,
+    body_velocity: Vec3,
+    old: Pillar,
+    new: Pillar,
+    dt: f32,
+) -> Option<Hit> {
     let radius = old.radius.max(new.radius) + 0.30;
     let start = old_body.xz() - old.xz();
     let end = body.xz() - new.xz();
@@ -44,7 +51,11 @@ pub(super) fn sweep(old_body: Vec3, body: Vec3, old: Pillar, new: Pillar, dt: f3
         return None;
     }
     let outward = (start + delta * t).normalize_or_zero();
-    let closing = -delta.dot(outward) / dt;
+    // Position samples can straddle an entire render Update; several fixed
+    // ticks may consume that same Update. Use accepted controller velocity
+    // for severity rather than dividing render displacement by fixed delta.
+    let car_velocity = (new.xz() - old.xz()) / dt;
+    let closing = (car_velocity - body_velocity.xz()).dot(outward);
     // Light touches don't take the controlled actor's balance.
     if closing < 3.0 {
         return None;
@@ -53,8 +64,8 @@ pub(super) fn sweep(old_body: Vec3, body: Vec3, old: Pillar, new: Pillar, dt: f3
     Some(Hit {
         fraction: t,
         point: point.with_y((feet.y + 0.8).clamp(bottom, top)),
-        // Seed a bounded directional velocity; the vehicle proxy provides
-        // ordinary subsequent contact, not a second scripted shove.
+        // Direction/severity evidence for the replay log; the kinematic
+        // proxy supplies the real impulse, not a second scripted shove.
         velocity: Vec3::new(outward.x, 0.0, outward.y) * (closing * 0.35).min(4.5),
     })
 }
@@ -75,8 +86,15 @@ mod tests {
 
     #[test]
     fn avatar_impact_fast_crossing_is_directional() {
-        let hit = sweep(Vec3::ZERO, Vec3::ZERO, car(-4.0, 0.0), car(4.0, 0.0), 0.2)
-            .expect("must not tunnel");
+        let hit = sweep(
+            Vec3::ZERO,
+            Vec3::ZERO,
+            Vec3::ZERO,
+            car(-4.0, 0.0),
+            car(4.0, 0.0),
+            0.2,
+        )
+        .expect("must not tunnel");
         assert!(hit.velocity.x > 0.0);
         assert!(hit.velocity.z.abs() < 0.001);
     }
@@ -88,15 +106,41 @@ mod tests {
             (car(-4.0, 1.2), car(4.0, 1.2)),
             (car(-1.0, 0.0), car(-4.0, 0.0)),
         ] {
-            assert!(sweep(origin, origin, old, new, 0.2).is_none());
+            assert!(sweep(origin, origin, Vec3::ZERO, old, new, 0.2).is_none());
         }
+    }
+
+    #[test]
+    fn avatar_impact_render_sample_does_not_inflate_fixed_tick_severity() {
+        let stationary = car(0.0, 0.0);
+        assert!(
+            sweep(
+                Vec3::new(-1.2, 0.0, 0.0),
+                Vec3::new(-1.0, 0.0, 0.0),
+                Vec3::new(0.5, 0.0, 0.0),
+                stationary,
+                stationary,
+                1.0 / 120.0,
+            )
+            .is_none()
+        );
     }
 
     #[test]
     fn avatar_impact_weak_touch_and_high_clearance_do_not_knock_down() {
         let origin = Vec3::ZERO;
-        assert!(sweep(origin, origin, car(-2.0, 0.0), car(-1.0, 0.0), 1.0).is_none());
+        assert!(
+            sweep(
+                origin,
+                origin,
+                Vec3::ZERO,
+                car(-2.0, 0.0),
+                car(-1.0, 0.0),
+                1.0
+            )
+            .is_none()
+        );
         let above = Vec3::Y * 3.0;
-        assert!(sweep(above, above, car(-4.0, 0.0), car(4.0, 0.0), 0.2).is_none());
+        assert!(sweep(above, above, Vec3::ZERO, car(-4.0, 0.0), car(4.0, 0.0), 0.2).is_none());
     }
 }
