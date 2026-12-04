@@ -16,10 +16,12 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
 use super::anomalies::{
-    Anomaly, AnomalyKind, Cycle, Link, STRIKE_FLASH, STRIKE_WARNING, Sends, phase,
+    Anomaly, AnomalyKind, Cycle, Link, STRIKE_FLASH, STRIKE_WARNING, Sends, drift_pace, phase,
+    whirl_pace,
 };
 use super::footprint::Footprint;
 use super::garage;
+use super::scatter::FIRST;
 use crate::assets::gpu_scans::{GpuTier, TierLevel};
 use crate::player::{Player, Respawn};
 use crate::world::{Sun, Terrain, Wind, WorldClock, lattice_hash};
@@ -77,7 +79,12 @@ pub(crate) struct Torn;
 pub(crate) struct Brushes;
 
 #[derive(Component)]
-pub(super) struct DustDevil;
+pub(super) struct DustDevil {
+    /// How big it is against the usual one (`Anomaly::variety`).
+    size: f32,
+    /// How fast it spins against the usual.
+    spin: f32,
+}
 
 /// The anomalous shadow, laid toward the sun.
 #[derive(Component)]
@@ -90,7 +97,8 @@ pub(super) struct Spark(Vec3);
 pub(super) struct Bolt;
 
 /// Where a shimmer drifts: back and forth through `home`, `across` times
-/// `DRIFT_REACH` either side, until `until` (it stops there).
+/// `DRIFT_REACH` either side, one swing in `period`, until `until` (it stops
+/// there).
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct Drift {
     home: Vec2,
@@ -98,16 +106,19 @@ pub(crate) struct Drift {
     /// When it passed `home` heading along `across`, in elapsed seconds.
     since: f32,
     until: f32,
+    period: f32,
 }
 
 impl Drift {
-    /// Back and forth along `across`, for good.
-    fn swinging(home: Vec2, across: Vec2) -> Self {
+    /// Back and forth along `across`, for good, `pace` times as fast as the
+    /// usual shimmer (`drift_pace`).
+    fn swinging(home: Vec2, across: Vec2, pace: f32) -> Self {
         Self {
             home,
             across,
             since: 0.0,
             until: f32::INFINITY,
+            period: DRIFT_PERIOD / pace,
         }
     }
 
@@ -118,6 +129,7 @@ impl Drift {
             across: Vec2::ZERO,
             since: 0.0,
             until: f32::INFINITY,
+            period: DRIFT_PERIOD,
         }
     }
 
@@ -130,13 +142,14 @@ impl Drift {
             across: (through - from) / DRIFT_REACH,
             since: now + quarter,
             until: now + 2.0 * quarter,
+            period: DRIFT_PERIOD,
         }
     }
 
     /// Where it is at elapsed second `t`.
     pub(crate) fn at(&self, t: f32) -> Vec2 {
         let t = t.min(self.until);
-        let swing = ((t - self.since) / DRIFT_PERIOD * TAU).sin() * DRIFT_REACH;
+        let swing = ((t - self.since) / self.period * TAU).sin() * DRIFT_REACH;
         self.home + self.across * swing
     }
 
@@ -149,17 +162,29 @@ impl Drift {
     /// When it is first `distance` past `home` on its way, in elapsed seconds.
     pub(crate) fn past(&self, distance: f32) -> f32 {
         let reach = self.across.length() * DRIFT_REACH;
-        self.since + (distance / reach).clamp(0.0, 1.0).asin() / TAU * DRIFT_PERIOD
+        self.since + (distance / reach).clamp(0.0, 1.0).asin() / TAU * self.period
     }
 }
 
 const TUFTS: usize = 18;
 const SPARKS: usize = 7;
 /// How far the shimmer drifts either side of home, and in what time.
-const DRIFT_REACH: f32 = 45.0;
+pub(crate) const DRIFT_REACH: f32 = 45.0;
 const DRIFT_PERIOD: f32 = 150.0;
 /// The open-ground shimmer's line: parallel to the marked road beside it.
 const SHIMMER_ALONG: Vec2 = Vec2::new(0.939, 0.344);
+
+/// The line the shimmer of row `index`, home at `home`, drifts along: the
+/// open ground's keeps its own, a scatter row's takes a bearing seeded by its
+/// place (the table's 0.1 m grid), so it does not move with the row's index.
+pub(crate) fn shimmer_line(index: u16, home: Vec2) -> Vec2 {
+    if index < FIRST {
+        SHIMMER_ALONG
+    } else {
+        let tenths = (home * 10.0).round().as_ivec2();
+        Vec2::from_angle(TAU * lattice_hash(tenths.x, tenths.y, 0x5417))
+    }
+}
 /// Seconds in a cobweb's dim before its threads show.
 const COBWEB_REVEAL: f32 = 1.5;
 const COBWEB_SIGHT: f32 = 6.0;
@@ -251,7 +276,7 @@ pub(super) fn dress_anomalies(
             AnomalyKind::WitchsJelly => jelly(&mut parent, looks, seed, anomaly.footprint()),
             AnomalyKind::BurningFluff => fluff(&mut parent, looks, seed, anomaly.radius),
             AnomalyKind::SilverCobweb => cobweb(&mut parent, looks, pose.translation),
-            AnomalyKind::MerryGhost => ghost(&mut parent, looks),
+            AnomalyKind::MerryGhost => ghost(&mut parent, looks, anomaly.variety()),
             AnomalyKind::Shadow => shadow(&mut parent, looks),
             AnomalyKind::Lightning => {
                 let across = link.map(|link| link.0 - pose.translation.xz());
@@ -260,14 +285,15 @@ pub(super) fn dress_anomalies(
             }
             AnomalyKind::HeatPatch => heat(&mut parent, looks.0, &air, anomaly),
             AnomalyKind::CrawlingShimmer => {
-                shimmer(&mut parent, looks);
+                let variety = anomaly.variety();
+                shimmer(&mut parent, looks, variety);
                 // Along the marked road, well off it, until Chapter 1
                 // sends it across; one Chapter 4's walk sends waits still.
                 let home = pose.translation.xz();
                 parent.insert(if sent_later {
                     Drift::resting(home)
                 } else {
-                    Drift::swinging(home, SHIMMER_ALONG)
+                    Drift::swinging(home, shimmer_line(anomaly.index, home), drift_pace(variety))
                 });
             }
         }
@@ -376,15 +402,18 @@ fn cobweb(parent: &mut EntityCommands, (meshes, materials): Looks, at: Vec3) {
     }
 }
 
-fn ghost(parent: &mut EntityCommands, (meshes, materials): Looks) {
+/// A ghost's dust devil and the planks it circles, `variety` times the
+/// usual width and height, its planks strewn as wide.
+fn ghost(parent: &mut EntityCommands, (meshes, materials): Looks, variety: f32) {
     let wood = materials.add(matte(Color::srgb(0.36, 0.3, 0.22), 0.9));
     let plank = meshes.add(Cuboid::new(2.2, 0.05, 0.22));
     for i in 0..6 {
         parent.with_child((
             Mesh3d(plank.clone()),
             MeshMaterial3d(wood.clone()),
-            Transform::from_xyz(0.1 * i as f32, 0.04 + 0.05 * i as f32, 0.0)
-                .with_rotation(Quat::from_rotation_y(i as f32 * 0.7)),
+            Transform::from_xyz(0.1 * i as f32 * variety, 0.04 + 0.05 * i as f32, 0.0)
+                .with_rotation(Quat::from_rotation_y(i as f32 * 0.7))
+                .with_scale(Vec3::splat(variety.sqrt())),
         ));
     }
     let dust = materials.add(StandardMaterial {
@@ -396,14 +425,17 @@ fn ghost(parent: &mut EntityCommands, (meshes, materials): Looks) {
         ..default()
     });
     parent.with_child((
-        DustDevil,
+        DustDevil {
+            size: variety,
+            spin: whirl_pace(variety),
+        },
         Mesh3d(meshes.add(ConicalFrustum {
             radius_top: 1.6,
             radius_bottom: 0.25,
             height: 4.0,
         })),
         MeshMaterial3d(dust),
-        Transform::from_xyz(0.0, 2.1, 0.0),
+        Transform::from_xyz(0.0, 2.1 * variety, 0.0).with_scale(Vec3::splat(variety)),
         NotShadowCaster,
     ));
 }
@@ -716,7 +748,8 @@ fn grinder(
     ));
 }
 
-fn shimmer(parent: &mut EntityCommands, (meshes, materials): Looks) {
+/// A shimmer's refracting lump of air, `variety` times the usual size.
+fn shimmer(parent: &mut EntityCommands, (meshes, materials): Looks, variety: f32) {
     // A refracting lump of air: the view behind it bends.
     let air = materials.add(StandardMaterial {
         base_color: Color::WHITE,
@@ -728,10 +761,13 @@ fn shimmer(parent: &mut EntityCommands, (meshes, materials): Looks) {
         ..default()
     });
     parent.with_child((
-        DustDevil,
+        DustDevil {
+            size: variety,
+            spin: 1.0,
+        },
         Mesh3d(meshes.add(Sphere::new(2.4).mesh().uv(32, 18))),
         MeshMaterial3d(air),
-        Transform::from_xyz(0.0, 2.0, 0.0),
+        Transform::from_xyz(0.0, 2.0 * variety, 0.0).with_scale(Vec3::splat(variety)),
         NotShadowCaster,
     ));
 }
@@ -892,18 +928,18 @@ pub(super) fn mend_cobwebs(
 pub(super) fn whirl_dust(
     time: Res<Time>,
     anomalies: Query<(&Cycle, &Children)>,
-    mut devils: Query<(&mut Transform, &mut Visibility), With<DustDevil>>,
+    mut devils: Query<(&DustDevil, &mut Transform, &mut Visibility)>,
 ) {
     let t = time.elapsed_secs();
     for (cycle, children) in &anomalies {
         let calm = phase(cycle, t).calm;
         for child in children {
-            let Ok((mut pose, mut shown)) = devils.get_mut(*child) else {
+            let Ok((devil, mut pose, mut shown)) = devils.get_mut(*child) else {
                 continue;
             };
-            pose.rotation = Quat::from_rotation_y(t * 5.0);
+            pose.rotation = Quat::from_rotation_y(t * 5.0 * devil.spin);
             let wobble = 1.0 + 0.06 * (t * 9.0).sin();
-            pose.scale = Vec3::new(wobble, 1.0 / wobble, wobble);
+            pose.scale = Vec3::new(wobble, 1.0 / wobble, wobble) * devil.size;
             shown.set_if_neq(if calm {
                 Visibility::Hidden
             } else {
@@ -1030,7 +1066,7 @@ mod tests {
         else {
             panic!("a shimmer by the road");
         };
-        let drift = Drift::swinging(shimmer.at.xz(), SHIMMER_ALONG);
+        let drift = Drift::swinging(shimmer.at.xz(), SHIMMER_ALONG, 1.0);
         let road = super::super::markers::marked_road();
         let off_road = |at: Vec2| {
             road.windows(2)
@@ -1106,6 +1142,16 @@ mod tests {
     /// Dresses one anomaly of `kind`, `radius` across, on a GPU of `level`
     /// (none: the default).
     fn dressed(kind: AnomalyKind, radius: f32, level: Option<TierLevel>) -> (App, Entity) {
+        dressed_row(kind, radius, 3, level)
+    }
+
+    /// The same, as row `index` of the table.
+    fn dressed_row(
+        kind: AnomalyKind,
+        radius: f32,
+        index: u16,
+        level: Option<TierLevel>,
+    ) -> (App, Entity) {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Mesh>()
@@ -1116,7 +1162,7 @@ mod tests {
         }
         let anomaly = Anomaly {
             radius,
-            ..Anomaly::new(kind, 3)
+            ..Anomaly::new(kind, index)
         };
         let entity = app.world_mut().spawn((anomaly, Transform::default())).id();
         app.update();
@@ -1321,6 +1367,70 @@ mod tests {
             app.world().get::<Visibility>(air),
             Some(&Visibility::Inherited)
         );
+    }
+
+    /// The dust devil under `anomaly`: its size, spin and pose.
+    fn devil(app: &mut App, anomaly: Entity) -> (f32, f32, Transform) {
+        let world = app.world_mut();
+        let children = world.get::<Children>(anomaly).expect("a tell").to_vec();
+        children
+            .into_iter()
+            .find_map(|child| {
+                let entity = world.entity(child);
+                Some((
+                    entity.get::<DustDevil>()?.size,
+                    entity.get::<DustDevil>()?.spin,
+                    *entity.get::<Transform>()?,
+                ))
+            })
+            .expect("a dust devil")
+    }
+
+    #[test]
+    // A scatter row's ghost is drawn as wide and tall as it is big and spins
+    // the slower for it; the story's keep the usual one.
+    fn a_ghost_is_drawn_and_whirled_by_its_size() {
+        let usual = AnomalyKind::MerryGhost.radius();
+        let at = |size: f32, index| {
+            let (mut app, anomaly) =
+                dressed_row(AnomalyKind::MerryGhost, usual * size, index, None);
+            devil(&mut app, anomaly)
+        };
+        let (size, spin, pose) = at(1.0, 3);
+        assert_eq!((size, spin), (1.0, 1.0));
+        assert_eq!(pose.scale, Vec3::ONE);
+        for variety in [0.5, 1.0, 2.0, 4.0] {
+            let (size, spin, pose) = at(variety, FIRST + 100);
+            assert!((size - variety).abs() < 1e-5);
+            assert!(
+                (spin * variety - 1.0).abs() < 1e-5,
+                "x{variety} spins {spin}"
+            );
+            assert!((pose.scale.x - variety).abs() < 1e-5);
+            assert!((pose.translation.y - 2.1 * variety).abs() < 1e-4);
+        }
+        // Even a row of the story stays the usual size, whatever its radius.
+        assert_eq!(at(3.0, 3).0, 1.0);
+    }
+
+    #[test]
+    // A scatter row's shimmer is as big as its row and drifts and ticks by
+    // its size; the open ground's shimmer and the sent one keep their own.
+    fn a_shimmer_is_drawn_and_drifts_by_its_size() {
+        let usual = AnomalyKind::CrawlingShimmer.radius();
+        let pace = |app: &mut App, anomaly: Entity| {
+            let drift = *app.world().get::<Drift>(anomaly).expect("a drift");
+            DRIFT_PERIOD / drift.period
+        };
+        let row = FIRST + 100;
+        let (mut small, a) = dressed_row(AnomalyKind::CrawlingShimmer, usual * 0.5, row, None);
+        let (mut large, b) = dressed_row(AnomalyKind::CrawlingShimmer, usual * 2.5, row, None);
+        let (mut story, c) = dressed_row(AnomalyKind::CrawlingShimmer, usual, 8, None);
+        assert!((pace(&mut small, a) - 3.0).abs() < 1e-4, "small and quick");
+        assert!((pace(&mut large, b) - 0.5).abs() < 1e-4, "big and slow");
+        assert_eq!(pace(&mut story, c), 1.0);
+        assert!((devil(&mut small, a).2.scale.x - 0.5).abs() < 1e-5);
+        assert!((devil(&mut large, b).2.scale.x - 2.5).abs() < 1e-5);
     }
 
     #[test]

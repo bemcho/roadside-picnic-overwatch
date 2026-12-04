@@ -225,4 +225,1256 @@
     ScatterRow::new(HeatPatch, -234.0, -154.4).sized(11.78),
     // 152: grade 0.053, wetness 0.00, 73 m from the railway, 273 m from metal
     ScatterRow::new(HeatPatch, -62.2, -138.0).sized(13.01),
+    // 153: grade 0.046, wetness 0.00, 1276 m from the railway, 1016 m from metal
+    ScatterRow::new(MosquitoBald, -1498.8, -319.0).sized(16.68),
+    // 154: grade 0.035, wetness 0.00, 1672 m from the railway, 1487 m from metal
+    ScatterRow::new(MosquitoBald, -1497.3, -1235.8).sized(14.30),
+    // 155: grade 0.027, wetness 0.00, 838 m from the railway, 959 m from metal
+    ScatterRow::new(MosquitoBald, -1496.9, 717.5).sized(15.05),
+    // 156: grade 0.030, wetness 0.00, 740 m from the railway, 1020 m from metal
+    ScatterRow::new(MosquitoBald, -1491.6, 953.6).sized(27.20),
+    // 157: grade 0.033, wetness 0.00, 1368 m from the railway, 1060 m from metal
+    ScatterRow::new(MosquitoBald, -1482.0, -528.8).sized(26.24),
+    // 158: grade 0.018, wetness 0.00, 1706 m from the railway, 1636 m from metal
+    ScatterRow::new(MosquitoBald, -1471.1, -1450.0).sized(14.29),
+    // 159: grade 0.017, wetness 0.00, 954 m from the railway, 936 m from metal
+    ScatterRow::new(MosquitoBald, -1467.5, 354.8).sized(13.64),
+    // 160: grade 0.034, wetness 0.00, 1168 m from the railway, 965 m from metal
+    ScatterRow::new(MosquitoBald, -1464.9, -169.6).sized(18.54),
+    // 161: grade 0.023, wetness 0.00, 1383 m from the railway, 1068 m from metal
+    ScatterRow::new(MosquitoBald, -1444.1, -630.6).sized(28.52),
+    // 162: grade 0.023, wetness 0.00, 773 m from the railway, 915 m from metal
+    ScatterRow::new(MosquitoBald, -1444.1, 758.8).sized(24.16),
+    // 163: grade 0.048, wetness 0.00, 731 m from the railway, 942 m from metal
+    ScatterRow::new(MosquitoBald, -1442.7, 861.7).sized(29.18),
+    // 164: grade 0.033, wetness 0.00, 565 m from the railway, 1141 m from metal
+    ScatterRow::new(MosquitoBald, -1439.1, 1275.4).sized(23.67),
+    // 165: grade 0.027, wetness 0.00, 936 m from the railway, 909 m from metal
+    ScatterRow::new(MosquitoBald, -1427.4, 305.5).sized(30.40),
+    // 166: grade 0.028, wetness 0.00, 1090 m from the railway, 925 m from metal
+    ScatterRow::new(MosquitoBald, -1424.9, -82.5).sized(17.64),
+    // 167: grade 0.026, wetness 0.00, 744 m from the railway, 864 m from metal
+    ScatterRow::new(MosquitoBald, -1398.4, 726.8).sized(15.84),
+    // 168: grade 0.044, wetness 0.00, 1324 m from the railway, 1010 m from metal
+    ScatterRow::new(MosquitoBald, -1376.9, -632.9).sized(22.28),
+    // 169: grade 0.017, wetness 0.00, 760 m from the railway, 819 m from metal
+    ScatterRow::new(MosquitoBald, -1369.0, 617.1).sized(20.27),
+    // 170: grade 0.049, wetness 0.00, 1439 m from the railway, 1165 m from metal
+    ScatterRow::new(MosquitoBald, -1366.0, -910.8).sized(24.24),
+    // 171: grade 0.021, wetness 0.00, 1273 m from the railway, 959 m from metal
+    ScatterRow::new(MosquitoBald, -1364.4, -545.9).sized(29.79),
+    // 172: grade 0.024, wetness 0.00, 660 m from the railway, 855 m from metal
+    ScatterRow::new(MosquitoBald, -1356.9, 842.7).sized(26.20),
+    // 173: grade 0.016, wetness 0.00, 955 m from the railway, 867 m from metal
+    ScatterRow::new(MosquitoBald, -1347.2, 65.9).sized(28.51),
+    // 174: grade 0.033, wetness 0.00, 867 m from the railway, 833 m from metal
+    ScatterRow::new(MosquitoBald, -1337.1, 270.2).sized(14.69),
+    // 175: grade 0.046, wetness 0.00, 1024 m from the railway, 829 m from metal
+    ScatterRow::new(MosquitoBald, -1329.8, -113.2).sized(15.04),
+    // 176: grade 0.029, wetness 0.00, 1351 m from the railway, 1101 m from metal
+    ScatterRow::new(MosquitoBald, -1262.1, -927.2).sized(24.28),
+    // 177: grade 0.041, wetness 0.00, 1277 m from the railway, 989 m from metal
+    ScatterRow::new(MosquitoBald, -1255.0, -770.1).sized(18.46),
+    // 178: grade 0.015, wetness 0.00, 1203 m from the railway, 891 m from metal
+    ScatterRow::new(MosquitoBald, -1254.7, -605.0).sized(23.24),
+    // 179: grade 0.037, wetness 0.00, 1044 m from the railway, 762 m from metal
+    ScatterRow::new(MosquitoBald, -1245.2, -289.0).sized(26.94),
+    // 180: grade 0.015, wetness 0.00, 1462 m from the railway, 1470 m from metal
+    ScatterRow::new(MosquitoBald, -1227.8, -1411.9).sized(20.04),
+    // 181: grade 0.017, wetness 0.00, 1288 m from the railway, 1029 m from metal
+    ScatterRow::new(MosquitoBald, -1220.4, -866.7).sized(24.92),
+    // 182: grade 0.044, wetness 0.00, 442 m from the railway, 839 m from metal
+    ScatterRow::new(MosquitoBald, -1216.9, 1070.4).sized(27.68),
+    // 183: grade 0.044, wetness 0.00, 1081 m from the railway, 770 m from metal
+    ScatterRow::new(MosquitoBald, -1209.8, -428.7).sized(14.66),
+    // 184: grade 0.008, wetness 0.00, 712 m from the railway, 682 m from metal
+    ScatterRow::new(MosquitoBald, -1209.6, 366.6).sized(17.84),
+    // 185: grade 0.033, wetness 0.00, 666 m from the railway, 659 m from metal
+    ScatterRow::new(MosquitoBald, -1206.7, 476.9).sized(24.86),
+    // 186: grade 0.022, wetness 0.00, 565 m from the railway, 672 m from metal
+    ScatterRow::new(MosquitoBald, -1202.6, 722.9).sized(16.04),
+    // 187: grade 0.037, wetness 0.00, 1308 m from the railway, 1083 m from metal
+    ScatterRow::new(MosquitoBald, -1201.2, -957.9).sized(15.18),
+    // 188: grade 0.016, wetness 0.00, 607 m from the railway, 643 m from metal
+    ScatterRow::new(MosquitoBald, -1193.5, 596.1).sized(25.50),
+    // 189: grade 0.038, wetness 0.00, 529 m from the railway, 663 m from metal
+    ScatterRow::new(MosquitoBald, -1180.7, 764.8).sized(17.84),
+    // 190: grade 0.012, wetness 0.00, 1399 m from the railway, 1393 m from metal
+    ScatterRow::new(MosquitoBald, -1179.5, -1350.8).sized(13.80),
+    // 191: grade 0.049, wetness 0.00, 1100 m from the railway, 786 m from metal
+    ScatterRow::new(MosquitoBald, -1177.6, -529.4).sized(30.47),
+    // 192: grade 0.040, wetness 0.00, 1226 m from the railway, 962 m from metal
+    ScatterRow::new(MosquitoBald, -1174.6, -818.1).sized(13.63),
+    // 193: grade 0.027, wetness 0.00, 327 m from the railway, 871 m from metal
+    ScatterRow::new(MosquitoBald, -1145.9, 1196.9).sized(21.20),
+    // 194: grade 0.044, wetness 0.00, 243 m from the railway, 1027 m from metal
+    ScatterRow::new(MosquitoBald, -1142.7, 1401.0).sized(13.89),
+    // 195: grade 0.037, wetness 0.00, 1203 m from the railway, 957 m from metal
+    ScatterRow::new(MosquitoBald, -1135.1, -849.2).sized(21.49),
+    // 196: grade 0.045, wetness 0.00, 1374 m from the railway, 1446 m from metal
+    ScatterRow::new(MosquitoBald, -1125.1, -1452.0).sized(17.14),
+    // 197: grade 0.049, wetness 0.00, 1342 m from the railway, 1373 m from metal
+    ScatterRow::new(MosquitoBald, -1117.7, -1361.0).sized(18.15),
+    // 198: grade 0.045, wetness 0.00, 1315 m from the railway, 1306 m from metal
+    ScatterRow::new(MosquitoBald, -1109.5, -1290.6).sized(30.60),
+    // 199: grade 0.021, wetness 0.00, 823 m from the railway, 609 m from metal
+    ScatterRow::new(MosquitoBald, -1108.7, -89.6).sized(13.88),
+    // 200: grade 0.027, wetness 0.00, 461 m from the railway, 596 m from metal
+    ScatterRow::new(MosquitoBald, -1108.7, 769.8).sized(29.51),
+    // 201: grade 0.033, wetness 0.00, 544 m from the railway, 553 m from metal
+    ScatterRow::new(MosquitoBald, -1105.3, 551.1).sized(21.06),
+    // 202: grade 0.019, wetness 0.00, 169 m from the railway, 1080 m from metal
+    ScatterRow::new(MosquitoBald, -1101.0, 1491.9).sized(17.36),
+    // 203: grade 0.015, wetness 0.00, 327 m from the railway, 749 m from metal
+    ScatterRow::new(MosquitoBald, -1094.5, 1075.2).sized(14.83),
+    // 204: grade 0.014, wetness 0.00, 1008 m from the railway, 697 m from metal
+    ScatterRow::new(MosquitoBald, -1082.9, -513.6).sized(17.20),
+    // 205: grade 0.036, wetness 0.00, 906 m from the railway, 598 m from metal
+    ScatterRow::new(MosquitoBald, -1062.2, -333.5).sized(25.24),
+    // 206: grade 0.045, wetness 0.00, 1168 m from the railway, 974 m from metal
+    ScatterRow::new(MosquitoBald, -1061.3, -930.0).sized(14.90),
+    // 207: grade 0.034, wetness 0.00, 750 m from the railway, 564 m from metal
+    ScatterRow::new(MosquitoBald, -1057.2, -32.9).sized(25.96),
+    // 208: grade 0.015, wetness 0.00, 346 m from the railway, 616 m from metal
+    ScatterRow::new(MosquitoBald, -1049.0, 922.4).sized(13.90),
+    // 209: grade 0.019, wetness 0.00, 767 m from the railway, 539 m from metal
+    ScatterRow::new(MosquitoBald, -1039.2, -94.7).sized(17.70),
+    // 210: grade 0.030, wetness 0.00, 250 m from the railway, 739 m from metal
+    ScatterRow::new(MosquitoBald, -1030.7, 1123.0).sized(23.12),
+    // 211: grade 0.043, wetness 0.00, 1015 m from the railway, 730 m from metal
+    ScatterRow::new(MosquitoBald, -1030.2, -634.3).sized(18.26),
+    // 212: grade 0.034, wetness 0.00, 690 m from the railway, 551 m from metal
+    ScatterRow::new(MosquitoBald, -1029.1, 34.1).sized(23.44),
+    // 213: grade 0.023, wetness 0.00, 434 m from the railway, 487 m from metal
+    ScatterRow::new(MosquitoBald, -1029.1, 651.5).sized(22.18),
+    // 214: grade 0.037, wetness 0.00, 283 m from the railway, 673 m from metal
+    ScatterRow::new(MosquitoBald, -1028.5, 1034.5).sized(29.79),
+    // 215: grade 0.015, wetness 0.00, 176 m from the railway, 867 m from metal
+    ScatterRow::new(MosquitoBald, -1022.1, 1290.5).sized(21.18),
+    // 216: grade 0.025, wetness 0.00, 516 m from the railway, 485 m from metal
+    ScatterRow::new(MosquitoBald, -1020.2, 421.2).sized(31.49),
+    // 217: grade 0.045, wetness 0.00, 786 m from the railway, 520 m from metal
+    ScatterRow::new(MosquitoBald, -1020.0, -162.2).sized(28.39),
+    // 218: grade 0.039, wetness 0.00, 98 m from the railway, 1024 m from metal
+    ScatterRow::new(MosquitoBald, -1016.9, 1475.4).sized(18.33),
+    // 219: grade 0.033, wetness 0.00, 540 m from the railway, 506 m from metal
+    ScatterRow::new(MosquitoBald, -998.6, 308.4).sized(21.76),
+    // 220: grade 0.012, wetness 0.00, 694 m from the railway, 503 m from metal
+    ScatterRow::new(MosquitoBald, -994.7, -27.5).sized(14.65),
+    // 221: grade 0.038, wetness 0.00, 721 m from the railway, 494 m from metal
+    ScatterRow::new(MosquitoBald, -993.2, -82.7).sized(16.88),
+    // 222: grade 0.028, wetness 0.00, 930 m from the railway, 633 m from metal
+    ScatterRow::new(MosquitoBald, -980.6, -543.2).sized(14.62),
+    // 223: grade 0.042, wetness 0.00, 779 m from the railway, 481 m from metal
+    ScatterRow::new(MosquitoBald, -969.1, -238.7).sized(14.71),
+    // 224: grade 0.020, wetness 0.00, 1075 m from the railway, 943 m from metal
+    ScatterRow::new(MosquitoBald, -955.0, -961.3).sized(16.22),
+    // 225: grade 0.050, wetness 0.00, 1012 m from the railway, 801 m from metal
+    ScatterRow::new(MosquitoBald, -949.8, -796.9).sized(16.33),
+    // 226: grade 0.023, wetness 0.00, 240 m from the railway, 529 m from metal
+    ScatterRow::new(MosquitoBald, -934.4, 924.2).sized(19.49),
+    // 227: grade 0.039, wetness 0.00, 760 m from the railway, 450 m from metal
+    ScatterRow::new(MosquitoBald, -923.5, -282.6).sized(25.72),
+    // 228: grade 0.032, wetness 0.00, 1075 m from the railway, 1050 m from metal
+    ScatterRow::new(MosquitoBald, -914.7, -1100.6).sized(25.19),
+    // 229: grade 0.036, wetness 0.00, 186 m from the railway, 580 m from metal
+    ScatterRow::new(MosquitoBald, -914.7, 1013.6).sized(28.37),
+    // 230: grade 0.049, wetness 0.00, 148 m from the railway, 641 m from metal
+    ScatterRow::new(MosquitoBald, -907.9, 1094.9).sized(29.04),
+    // 231: grade 0.031, wetness 0.00, 256 m from the railway, 426 m from metal
+    ScatterRow::new(MosquitoBald, -900.3, 803.4).sized(20.91),
+    // 232: grade 0.047, wetness 0.00, 991 m from the railway, 857 m from metal
+    ScatterRow::new(MosquitoBald, -886.1, -900.6).sized(29.05),
+    // 233: grade 0.019, wetness 0.00, 174 m from the railway, 504 m from metal
+    ScatterRow::new(MosquitoBald, -873.8, 948.3).sized(19.20),
+    // 234: grade 0.040, wetness 0.00, 203 m from the railway, 437 m from metal
+    ScatterRow::new(MosquitoBald, -867.9, 861.0).sized(24.47),
+    // 235: grade 0.031, wetness 0.00, 913 m from the railway, 719 m from metal
+    ScatterRow::new(MosquitoBald, -858.5, -757.6).sized(23.88),
+    // 236: grade 0.037, wetness 0.00, 957 m from the railway, 932 m from metal
+    ScatterRow::new(MosquitoBald, -817.8, -1012.2).sized(30.76),
+    // 237: grade 0.032, wetness 0.00, 474 m from the railway, 386 m from metal
+    ScatterRow::new(MosquitoBald, -816.9, 102.2).sized(17.90),
+    // 238: grade 0.039, wetness 0.00, 125 m from the railway, 451 m from metal
+    ScatterRow::new(MosquitoBald, -812.6, 930.0).sized(25.40),
+    // 239: grade 0.030, wetness 0.00, 231 m from the railway, 279 m from metal
+    ScatterRow::new(MosquitoBald, -811.3, 658.9).sized(14.76),
+    // 240: grade 0.032, wetness 0.00, 1045 m from the railway, 1195 m from metal
+    ScatterRow::new(MosquitoBald, -769.1, -1494.9).sized(24.54),
+    // 241: grade 0.012, wetness 0.00, 61 m from the railway, 745 m from metal
+    ScatterRow::new(MosquitoBald, -762.2, 1286.8).sized(14.77),
+    // 242: grade 0.028, wetness 0.00, 843 m from the railway, 732 m from metal
+    ScatterRow::new(MosquitoBald, -754.2, -822.4).sized(16.02),
+    // 243: grade 0.027, wetness 0.00, 138 m from the railway, 890 m from metal
+    ScatterRow::new(MosquitoBald, -747.0, 1445.0).sized(25.58),
+    // 244: grade 0.013, wetness 0.00, 143 m from the railway, 244 m from metal
+    ScatterRow::new(MosquitoBald, -739.3, 714.2).sized(13.77),
+    // 245: grade 0.036, wetness 0.00, 895 m from the railway, 927 m from metal
+    ScatterRow::new(MosquitoBald, -723.8, -1112.9).sized(16.79),
+    // 246: grade 0.038, wetness 0.00, 382 m from the railway, 330 m from metal
+    ScatterRow::new(MosquitoBald, -722.9, 125.9).sized(16.18),
+    // 247: grade 0.037, wetness 0.00, 763 m from the railway, 602 m from metal
+    ScatterRow::new(MosquitoBald, -722.8, -695.0).sized(13.82),
+    // 248: grade 0.046, wetness 0.00, 52 m from the railway, 370 m from metal
+    ScatterRow::new(MosquitoBald, -717.4, 893.9).sized(14.53),
+    // 249: grade 0.036, wetness 0.00, 888 m from the railway, 932 m from metal
+    ScatterRow::new(MosquitoBald, -704.9, -1153.6).sized(14.97),
+    // 250: grade 0.044, wetness 0.00, 389 m from the railway, 282 m from metal
+    ScatterRow::new(MosquitoBald, -702.0, 79.1).sized(19.40),
+    // 251: grade 0.049, wetness 0.00, 821 m from the railway, 819 m from metal
+    ScatterRow::new(MosquitoBald, -699.9, -931.6).sized(15.48),
+    // 252: grade 0.051, wetness 0.00, 45 m from the railway, 523 m from metal
+    ScatterRow::new(MosquitoBald, -690.5, 1076.7).sized(16.46),
+    // 253: grade 0.039, wetness 0.00, 848 m from the railway, 875 m from metal
+    ScatterRow::new(MosquitoBald, -686.7, -1073.3).sized(19.17),
+    // 254: grade 0.047, wetness 0.00, 108 m from the railway, 639 m from metal
+    ScatterRow::new(MosquitoBald, -675.4, 1203.6).sized(16.31),
+    // 255: grade 0.028, wetness 0.00, 43 m from the railway, 277 m from metal
+    ScatterRow::new(MosquitoBald, -672.8, 813.0).sized(30.13),
+    // 256: grade 0.030, wetness 0.00, 726 m from the railway, 686 m from metal
+    ScatterRow::new(MosquitoBald, -635.6, -810.7).sized(15.49),
+    // 257: grade 0.005, wetness 0.00, 295 m from the railway, 295 m from metal
+    ScatterRow::new(MosquitoBald, -634.6, 147.7).sized(26.33),
+    // 258: grade 0.048, wetness 0.00, 212 m from the railway, 758 m from metal
+    ScatterRow::new(MosquitoBald, -620.8, 1338.6).sized(17.43),
+    // 259: grade 0.050, wetness 0.00, 766 m from the railway, 788 m from metal
+    ScatterRow::new(MosquitoBald, -617.8, -1017.8).sized(15.55),
+    // 260: grade 0.047, wetness 0.00, 402 m from the railway, 115 m from metal
+    ScatterRow::new(MosquitoBald, -614.4, -102.3).sized(15.82),
+    // 261: grade 0.030, wetness 0.00, 530 m from the railway, 277 m from metal
+    ScatterRow::new(MosquitoBald, -610.2, -390.3).sized(29.16),
+    // 262: grade 0.024, wetness 0.00, 728 m from the railway, 740 m from metal
+    ScatterRow::new(MosquitoBald, -596.8, -950.6).sized(14.14),
+    // 263: grade 0.041, wetness 0.00, 698 m from the railway, 705 m from metal
+    ScatterRow::new(MosquitoBald, -590.0, -868.0).sized(21.64),
+    // 264: grade 0.021, wetness 0.00, 79 m from the railway, 44 m from metal
+    ScatterRow::new(MosquitoBald, -589.9, 525.6).sized(29.48),
+    // 265: grade 0.013, wetness 0.00, 637 m from the railway, 570 m from metal
+    ScatterRow::new(MosquitoBald, -580.9, -702.8).sized(13.88),
+    // 266: grade 0.038, wetness 0.00, 241 m from the railway, 732 m from metal
+    ScatterRow::new(MosquitoBald, -580.1, 1317.9).sized(13.79),
+    // 267: grade 0.040, wetness 0.00, 133 m from the railway, 460 m from metal
+    ScatterRow::new(MosquitoBald, -579.5, 1042.9).sized(25.86),
+    // 268: grade 0.043, wetness 0.00, 78 m from the railway, 306 m from metal
+    ScatterRow::new(MosquitoBald, -572.6, 886.6).sized(26.91),
+    // 269: grade 0.042, wetness 0.00, 21 m from the railway, 67 m from metal
+    ScatterRow::new(MosquitoBald, -570.2, 628.8).sized(13.96),
+    // 270: grade 0.020, wetness 0.00, 320 m from the railway, 906 m from metal
+    ScatterRow::new(MosquitoBald, -569.1, 1493.4).sized(17.07),
+    // 271: grade 0.028, wetness 0.00, 146 m from the railway, 409 m from metal
+    ScatterRow::new(MosquitoBald, -545.7, 996.1).sized(15.48),
+    // 272: grade 0.030, wetness 0.55, 503 m from the railway, 336 m from metal
+    ScatterRow::new(MosquitoBald, -538.2, -473.0).sized(15.23),
+    // 273: grade 0.025, wetness 0.00, 332 m from the railway, 849 m from metal
+    ScatterRow::new(MosquitoBald, -532.7, 1439.1).sized(28.61),
+    // 274: grade 0.016, wetness 0.00, 666 m from the railway, 684 m from metal
+    ScatterRow::new(MosquitoBald, -531.4, -957.1).sized(28.29),
+    // 275: grade 0.036, wetness 0.00, 248 m from the railway, 631 m from metal
+    ScatterRow::new(MosquitoBald, -530.9, 1220.2).sized(20.06),
+    // 276: grade 0.022, wetness 0.08, 521 m from the railway, 393 m from metal
+    ScatterRow::new(MosquitoBald, -530.2, -531.7).sized(24.05),
+    // 277: grade 0.042, wetness 0.00, 33 m from the railway, 70 m from metal
+    ScatterRow::new(MosquitoBald, -514.6, 465.7).sized(25.51),
+    // 278: grade 0.001, wetness 0.00, 675 m from the railway, 729 m from metal
+    ScatterRow::new(MosquitoBald, -500.6, -1094.0).sized(22.61),
+    // 279: grade 0.046, wetness 0.00, 581 m from the railway, 590 m from metal
+    ScatterRow::new(MosquitoBald, -498.5, -764.7).sized(22.14),
+    // 280: grade 0.043, wetness 0.00, 108 m from the railway, 197 m from metal
+    ScatterRow::new(MosquitoBald, -497.5, 787.6).sized(24.21),
+    // 281: grade 0.034, wetness 0.09, 522 m from the railway, 485 m from metal
+    ScatterRow::new(MosquitoBald, -489.2, -626.1).sized(16.23),
+    // 282: grade 0.028, wetness 0.00, 391 m from the railway, 891 m from metal
+    ScatterRow::new(MosquitoBald, -486.6, 1481.6).sized(17.56),
+    // 283: grade 0.045, wetness 0.00, 266 m from the railway, 568 m from metal
+    ScatterRow::new(MosquitoBald, -485.1, 1158.9).sized(16.10),
+    // 284: grade 0.044, wetness 0.00, 235 m from the railway, 471 m from metal
+    ScatterRow::new(MosquitoBald, -477.2, 1061.2).sized(14.49),
+    // 285: grade 0.045, wetness 0.00, 491 m from the railway, 515 m from metal
+    ScatterRow::new(MosquitoBald, -442.2, -654.4).sized(19.98),
+    // 286: grade 0.022, wetness 0.00, 254 m from the railway, 426 m from metal
+    ScatterRow::new(MosquitoBald, -435.4, 1012.8).sized(30.56),
+    // 287: grade 0.027, wetness 0.00, 41 m from the railway, 246 m from metal
+    ScatterRow::new(MosquitoBald, -434.4, 307.7).sized(14.59),
+    // 288: grade 0.049, wetness 0.00, 431 m from the railway, 871 m from metal
+    ScatterRow::new(MosquitoBald, -434.3, 1460.0).sized(19.70),
+    // 289: grade 0.036, wetness 0.00, 372 m from the railway, 710 m from metal
+    ScatterRow::new(MosquitoBald, -429.0, 1298.1).sized(23.01),
+    // 290: grade 0.040, wetness 0.22, 448 m from the railway, 466 m from metal
+    ScatterRow::new(MosquitoBald, -418.9, -602.8).sized(19.70),
+    // 291: grade 0.037, wetness 0.00, 235 m from the railway, 291 m from metal
+    ScatterRow::new(MosquitoBald, -393.1, 865.2).sized(26.17),
+    // 292: grade 0.015, wetness 0.00, 464 m from the railway, 474 m from metal
+    ScatterRow::new(MosquitoBald, -388.2, -722.7).sized(28.78),
+    // 293: grade 0.045, wetness 0.00, 524 m from the railway, 550 m from metal
+    ScatterRow::new(MosquitoBald, -387.0, -943.1).sized(13.64),
+    // 294: grade 0.022, wetness 0.00, 106 m from the railway, 89 m from metal
+    ScatterRow::new(MosquitoBald, -382.3, 92.1).sized(23.31),
+    // 295: grade 0.028, wetness 0.00, 318 m from the railway, 472 m from metal
+    ScatterRow::new(MosquitoBald, -381.2, 1049.3).sized(22.58),
+    // 296: grade 0.049, wetness 0.00, 535 m from the railway, 589 m from metal
+    ScatterRow::new(MosquitoBald, -374.1, -1027.7).sized(23.02),
+    // 297: grade 0.031, wetness 0.00, 74 m from the railway, 166 m from metal
+    ScatterRow::new(MosquitoBald, -373.6, 426.9).sized(28.98),
+    // 298: grade 0.031, wetness 0.00, 478 m from the railway, 817 m from metal
+    ScatterRow::new(MosquitoBald, -356.0, 1395.9).sized(22.10),
+    // 299: grade 0.021, wetness 0.00, 495 m from the railway, 771 m from metal
+    ScatterRow::new(MosquitoBald, -313.7, 1341.5).sized(14.26),
+    // 300: grade 0.017, wetness 0.00, 299 m from the railway, 297 m from metal
+    ScatterRow::new(MosquitoBald, -306.6, 826.6).sized(18.96),
+    // 301: grade 0.045, wetness 0.00, 399 m from the railway, 483 m from metal
+    ScatterRow::new(MosquitoBald, -284.7, 1028.4).sized(30.14),
+    // 302: grade 0.016, wetness 0.23, 142 m from the railway, 190 m from metal
+    ScatterRow::new(MosquitoBald, -284.4, -174.1).sized(17.07),
+    // 303: grade 0.024, wetness 0.00, 122 m from the railway, 204 m from metal
+    ScatterRow::new(MosquitoBald, -266.7, 345.4).sized(28.89),
+    // 304: grade 0.025, wetness 0.00, 359 m from the railway, 343 m from metal
+    ScatterRow::new(MosquitoBald, -245.8, 836.3).sized(29.99),
+    // 305: grade 0.042, wetness 0.00, 578 m from the railway, 837 m from metal
+    ScatterRow::new(MosquitoBald, -244.7, 1391.0).sized(19.84),
+    // 306: grade 0.034, wetness 0.00, 419 m from the railway, 523 m from metal
+    ScatterRow::new(MosquitoBald, -241.7, -1067.4).sized(15.08),
+    // 307: grade 0.026, wetness 0.37, 143 m from the railway, 276 m from metal
+    ScatterRow::new(MosquitoBald, -234.5, -275.9).sized(14.79),
+    // 308: grade 0.029, wetness 0.00, 311 m from the railway, 263 m from metal
+    ScatterRow::new(MosquitoBald, -234.4, 686.5).sized(26.66),
+    // 309: grade 0.035, wetness 0.27, 248 m from the railway, 291 m from metal
+    ScatterRow::new(MosquitoBald, -205.5, -588.4).sized(25.36),
+    // 310: grade 0.048, wetness 0.00, 491 m from the railway, 868 m from metal
+    ScatterRow::new(MosquitoBald, -195.0, -1486.9).sized(25.44),
+    // 311: grade 0.016, wetness 0.00, 392 m from the railway, 548 m from metal
+    ScatterRow::new(MosquitoBald, -195.0, -1132.7).sized(17.53),
+    // 312: grade 0.049, wetness 0.00, 405 m from the railway, 622 m from metal
+    ScatterRow::new(MosquitoBald, -181.2, -1225.0).sized(17.14),
+    // 313: grade 0.020, wetness 0.00, 448 m from the railway, 439 m from metal
+    ScatterRow::new(MosquitoBald, -178.6, 905.5).sized(21.62),
+    // 314: grade 0.035, wetness 0.00, 512 m from the railway, 563 m from metal
+    ScatterRow::new(MosquitoBald, -174.7, 1058.8).sized(17.85),
+    // 315: grade 0.033, wetness 0.00, 297 m from the railway, 332 m from metal
+    ScatterRow::new(MosquitoBald, -171.5, -870.4).sized(28.70),
+    // 316: grade 0.048, wetness 0.00, 351 m from the railway, 309 m from metal
+    ScatterRow::new(MosquitoBald, -169.3, 634.0).sized(14.77),
+    // 317: grade 0.023, wetness 0.00, 392 m from the railway, 346 m from metal
+    ScatterRow::new(MosquitoBald, -169.3, 741.2).sized(24.12),
+    // 318: grade 0.028, wetness 0.00, 507 m from the railway, 524 m from metal
+    ScatterRow::new(MosquitoBald, -153.0, 995.8).sized(28.07),
+    // 319: grade 0.036, wetness 0.00, 329 m from the railway, 297 m from metal
+    ScatterRow::new(MosquitoBald, -138.6, 532.7).sized(25.65),
+    // 320: grade 0.012, wetness 0.00, 576 m from the railway, 626 m from metal
+    ScatterRow::new(MosquitoBald, -122.3, 1100.3).sized(15.30),
+    // 321: grade 0.031, wetness 0.00, 494 m from the railway, 452 m from metal
+    ScatterRow::new(MosquitoBald, -93.3, 821.7).sized(18.59),
+    // 322: grade 0.050, wetness 0.00, 188 m from the railway, 219 m from metal
+    ScatterRow::new(MosquitoBald, -77.3, -806.5).sized(24.87),
+    // 323: grade 0.036, wetness 0.00, 251 m from the railway, 464 m from metal
+    ScatterRow::new(MosquitoBald, -54.8, -1108.0).sized(30.71),
+    // 324: grade 0.040, wetness 0.00, 324 m from the railway, 145 m from metal
+    ScatterRow::new(MosquitoBald, -52.2, 383.2).sized(14.92),
+    // 325: grade 0.037, wetness 0.00, 316 m from the railway, 106 m from metal
+    ScatterRow::new(MosquitoBald, -35.0, 337.8).sized(15.30),
+    // 326: grade 0.047, wetness 0.00, 535 m from the railway, 488 m from metal
+    ScatterRow::new(MosquitoBald, -35.0, 791.0).sized(29.79),
+    // 327: grade 0.043, wetness 0.00, 645 m from the railway, 657 m from metal
+    ScatterRow::new(MosquitoBald, -34.6, 1069.3).sized(21.77),
+    // 328: grade 0.046, wetness 0.00, 190 m from the railway, 347 m from metal
+    ScatterRow::new(MosquitoBald, -24.8, -994.2).sized(16.70),
+    // 329: grade 0.008, wetness 0.00, 64 m from the railway, 75 m from metal
+    ScatterRow::new(MosquitoBald, 5.0, -641.6).sized(16.74),
+    // 330: grade 0.049, wetness 0.00, 742 m from the railway, 789 m from metal
+    ScatterRow::new(MosquitoBald, 14.7, 1201.1).sized(17.69),
+    // 331: grade 0.037, wetness 0.00, 36 m from the railway, 231 m from metal
+    ScatterRow::new(MosquitoBald, 19.1, -396.6).sized(16.30),
+    // 332: grade 0.030, wetness 0.00, 509 m from the railway, 391 m from metal
+    ScatterRow::new(MosquitoBald, 19.5, 619.4).sized(21.31),
+    // 333: grade 0.051, wetness 0.00, 188 m from the railway, 283 m from metal
+    ScatterRow::new(MosquitoBald, 26.4, -57.7).sized(22.48),
+    // 334: grade 0.044, wetness 0.00, 63 m from the railway, 117 m from metal
+    ScatterRow::new(MosquitoBald, 43.6, -772.1).sized(20.55),
+    // 335: grade 0.047, wetness 0.00, 596 m from the railway, 532 m from metal
+    ScatterRow::new(MosquitoBald, 44.9, 758.1).sized(24.00),
+    // 336: grade 0.032, wetness 0.00, 639 m from the railway, 592 m from metal
+    ScatterRow::new(MosquitoBald, 52.6, 848.9).sized(14.93),
+    // 337: grade 0.044, wetness 0.00, 520 m from the railway, 361 m from metal
+    ScatterRow::new(MosquitoBald, 59.6, 575.2).sized(15.54),
+    // 338: grade 0.026, wetness 0.00, 210 m from the railway, 707 m from metal
+    ScatterRow::new(MosquitoBald, 66.4, -1379.4).sized(13.56),
+    // 339: grade 0.029, wetness 0.00, 165 m from the railway, 556 m from metal
+    ScatterRow::new(MosquitoBald, 68.6, -1227.3).sized(20.56),
+    // 340: grade 0.027, wetness 0.00, 798 m from the railway, 812 m from metal
+    ScatterRow::new(MosquitoBald, 91.3, 1163.7).sized(24.98),
+    // 341: grade 0.029, wetness 0.00, 203 m from the railway, 770 m from metal
+    ScatterRow::new(MosquitoBald, 92.8, -1443.7).sized(20.90),
+    // 342: grade 0.021, wetness 0.00, 84 m from the railway, 379 m from metal
+    ScatterRow::new(MosquitoBald, 102.4, -1052.0).sized(15.84),
+    // 343: grade 0.044, wetness 0.00, 750 m from the railway, 718 m from metal
+    ScatterRow::new(MosquitoBald, 113.8, 990.1).sized(16.48),
+    // 344: grade 0.026, wetness 0.00, 636 m from the railway, 478 m from metal
+    ScatterRow::new(MosquitoBald, 138.8, 667.2).sized(19.96),
+    // 345: grade 0.045, wetness 0.00, 56 m from the railway, 32 m from metal
+    ScatterRow::new(MosquitoBald, 145.2, -697.5).sized(21.65),
+    // 346: grade 0.013, wetness 0.00, 727 m from the railway, 639 m from metal
+    ScatterRow::new(MosquitoBald, 153.1, 836.6).sized(22.07),
+    // 347: grade 0.044, wetness 0.00, 549 m from the railway, 323 m from metal
+    ScatterRow::new(MosquitoBald, 163.9, 460.3).sized(14.04),
+    // 348: grade 0.018, wetness 0.00, 309 m from the railway, 359 m from metal
+    ScatterRow::new(MosquitoBald, 164.6, -62.6).sized(26.64),
+    // 349: grade 0.024, wetness 0.00, 64 m from the railway, 135 m from metal
+    ScatterRow::new(MosquitoBald, 182.2, -793.6).sized(18.80),
+    // 350: grade 0.050, wetness 0.00, 675 m from the railway, 496 m from metal
+    ScatterRow::new(MosquitoBald, 190.2, 659.0).sized(16.46),
+    // 351: grade 0.024, wetness 0.00, 188 m from the railway, 211 m from metal
+    ScatterRow::new(MosquitoBald, 193.4, -411.8).sized(23.01),
+    // 352: grade 0.029, wetness 0.00, 601 m from the railway, 375 m from metal
+    ScatterRow::new(MosquitoBald, 205.6, 491.6).sized(17.30),
+    // 353: grade 0.019, wetness 0.00, 40 m from the railway, 584 m from metal
+    ScatterRow::new(MosquitoBald, 206.1, -1250.2).sized(18.41),
+    // 354: grade 0.048, wetness 0.00, 35 m from the railway, 334 m from metal
+    ScatterRow::new(MosquitoBald, 209.7, -995.1).sized(17.72),
+    // 355: grade 0.034, wetness 0.00, 429 m from the railway, 298 m from metal
+    ScatterRow::new(MosquitoBald, 212.9, 107.6).sized(13.90),
+    // 356: grade 0.009, wetness 0.00, 805 m from the railway, 708 m from metal
+    ScatterRow::new(MosquitoBald, 217.9, 884.8).sized(28.04),
+    // 357: grade 0.024, wetness 0.00, 47 m from the railway, 661 m from metal
+    ScatterRow::new(MosquitoBald, 220.4, -1326.0).sized(29.47),
+    // 358: grade 0.041, wetness 0.00, 35 m from the railway, 725 m from metal
+    ScatterRow::new(MosquitoBald, 250.8, -1386.3).sized(18.98),
+    // 359: grade 0.033, wetness 0.00, 1079 m from the railway, 1168 m from metal
+    ScatterRow::new(MosquitoBald, 257.4, 1491.5).sized(18.26),
+    // 360: grade 0.039, wetness 0.00, 586 m from the railway, 351 m from metal
+    ScatterRow::new(MosquitoBald, 266.6, 345.4).sized(23.45),
+    // 361: grade 0.048, wetness 0.00, 228 m from the railway, 156 m from metal
+    ScatterRow::new(MosquitoBald, 287.0, -566.2).sized(27.15),
+    // 362: grade 0.048, wetness 0.00, 976 m from the railway, 953 m from metal
+    ScatterRow::new(MosquitoBald, 294.8, 1141.7).sized(23.88),
+    // 363: grade 0.037, wetness 0.00, 147 m from the railway, 296 m from metal
+    ScatterRow::new(MosquitoBald, 302.4, -910.0).sized(30.75),
+    // 364: grade 0.010, wetness 0.00, 870 m from the railway, 715 m from metal
+    ScatterRow::new(MosquitoBald, 305.0, 846.0).sized(15.31),
+    // 365: grade 0.010, wetness 0.00, 918 m from the railway, 780 m from metal
+    ScatterRow::new(MosquitoBald, 331.2, 906.3).sized(20.35),
+    // 366: grade 0.018, wetness 0.00, 65 m from the railway, 721 m from metal
+    ScatterRow::new(MosquitoBald, 346.1, -1357.8).sized(18.00),
+    // 367: grade 0.012, wetness 0.00, 415 m from the railway, 469 m from metal
+    ScatterRow::new(MosquitoBald, 346.1, -197.8).sized(16.47),
+    // 368: grade 0.016, wetness 0.00, 121 m from the railway, 642 m from metal
+    ScatterRow::new(MosquitoBald, 376.9, -1262.7).sized(18.47),
+    // 369: grade 0.031, wetness 0.00, 319 m from the railway, 246 m from metal
+    ScatterRow::new(MosquitoBald, 378.9, -556.7).sized(19.53),
+    // 370: grade 0.031, wetness 0.00, 197 m from the railway, 417 m from metal
+    ScatterRow::new(MosquitoBald, 380.9, -1002.8).sized(15.58),
+    // 371: grade 0.018, wetness 0.00, 160 m from the railway, 558 m from metal
+    ScatterRow::new(MosquitoBald, 388.8, -1163.7).sized(19.83),
+    // 372: grade 0.047, wetness 0.00, 476 m from the railway, 534 m from metal
+    ScatterRow::new(MosquitoBald, 390.3, -147.2).sized(30.58),
+    // 373: grade 0.005, wetness 0.00, 510 m from the railway, 547 m from metal
+    ScatterRow::new(MosquitoBald, 395.8, -78.2).sized(14.57),
+    // 374: grade 0.030, wetness 0.00, 238 m from the railway, 398 m from metal
+    ScatterRow::new(MosquitoBald, 409.3, -954.2).sized(26.99),
+    // 375: grade 0.049, wetness 0.00, 788 m from the railway, 550 m from metal
+    ScatterRow::new(MosquitoBald, 426.8, 475.4).sized(15.13),
+    // 376: grade 0.049, wetness 0.00, 309 m from the railway, 304 m from metal
+    ScatterRow::new(MosquitoBald, 427.7, -763.1).sized(28.77),
+    // 377: grade 0.042, wetness 0.00, 287 m from the railway, 343 m from metal
+    ScatterRow::new(MosquitoBald, 428.9, -845.1).sized(21.06),
+    // 378: grade 0.016, wetness 0.00, 160 m from the railway, 699 m from metal
+    ScatterRow::new(MosquitoBald, 429.2, -1301.4).sized(20.53),
+    // 379: grade 0.049, wetness 0.00, 972 m from the railway, 780 m from metal
+    ScatterRow::new(MosquitoBald, 430.3, 835.3).sized(29.07),
+    // 380: grade 0.039, wetness 0.00, 191 m from the railway, 634 m from metal
+    ScatterRow::new(MosquitoBald, 438.7, -1222.6).sized(17.20),
+    // 381: grade 0.032, wetness 0.00, 128 m from the railway, 875 m from metal
+    ScatterRow::new(MosquitoBald, 448.9, -1485.0).sized(25.98),
+    // 382: grade 0.024, wetness 0.00, 1070 m from the railway, 935 m from metal
+    ScatterRow::new(MosquitoBald, 451.2, 1012.8).sized(28.46),
+    // 383: grade 0.026, wetness 0.00, 514 m from the railway, 527 m from metal
+    ScatterRow::new(MosquitoBald, 453.9, -198.1).sized(25.04),
+    // 384: grade 0.019, wetness 0.00, 239 m from the railway, 591 m from metal
+    ScatterRow::new(MosquitoBald, 468.8, -1154.2).sized(22.00),
+    // 385: grade 0.049, wetness 0.00, 717 m from the railway, 537 m from metal
+    ScatterRow::new(MosquitoBald, 472.8, 233.1).sized(14.75),
+    // 386: grade 0.039, wetness 0.00, 196 m from the railway, 754 m from metal
+    ScatterRow::new(MosquitoBald, 477.2, -1338.5).sized(21.33),
+    // 387: grade 0.046, wetness 0.00, 297 m from the railway, 467 m from metal
+    ScatterRow::new(MosquitoBald, 478.7, -981.8).sized(25.43),
+    // 388: grade 0.025, wetness 0.00, 867 m from the railway, 628 m from metal
+    ScatterRow::new(MosquitoBald, 484.7, 533.8).sized(27.49),
+    // 389: grade 0.039, wetness 0.00, 1012 m from the railway, 804 m from metal
+    ScatterRow::new(MosquitoBald, 490.7, 812.9).sized(19.28),
+    // 390: grade 0.034, wetness 0.00, 1207 m from the railway, 1172 m from metal
+    ScatterRow::new(MosquitoBald, 492.9, 1265.2).sized(16.08),
+    // 391: grade 0.049, wetness 0.00, 1084 m from the railway, 908 m from metal
+    ScatterRow::new(MosquitoBald, 493.4, 948.5).sized(20.93),
+    // 392: grade 0.032, wetness 0.00, 1169 m from the railway, 1081 m from metal
+    ScatterRow::new(MosquitoBald, 498.2, 1156.8).sized(17.28),
+    // 393: grade 0.029, wetness 0.00, 273 m from the railway, 646 m from metal
+    ScatterRow::new(MosquitoBald, 513.9, -1189.8).sized(18.35),
+    // 394: grade 0.019, wetness 0.00, 1166 m from the railway, 1046 m from metal
+    ScatterRow::new(MosquitoBald, 518.8, 1101.4).sized(21.84),
+    // 395: grade 0.047, wetness 0.00, 371 m from the railway, 437 m from metal
+    ScatterRow::new(MosquitoBald, 524.0, -870.2).sized(20.90),
+    // 396: grade 0.041, wetness 0.00, 266 m from the railway, 775 m from metal
+    ScatterRow::new(MosquitoBald, 545.6, -1323.8).sized(29.22),
+    // 397: grade 0.032, wetness 0.00, 1142 m from the railway, 949 m from metal
+    ScatterRow::new(MosquitoBald, 563.4, 942.9).sized(28.65),
+    // 398: grade 0.044, wetness 0.00, 1055 m from the railway, 831 m from metal
+    ScatterRow::new(MosquitoBald, 571.3, 765.3).sized(17.25),
+    // 399: grade 0.045, wetness 0.00, 466 m from the railway, 453 m from metal
+    ScatterRow::new(MosquitoBald, 587.6, -748.7).sized(22.71),
+    // 400: grade 0.025, wetness 0.00, 432 m from the railway, 517 m from metal
+    ScatterRow::new(MosquitoBald, 596.5, -903.1).sized(22.22),
+    // 401: grade 0.047, wetness 0.00, 338 m from the railway, 771 m from metal
+    ScatterRow::new(MosquitoBald, 607.1, -1274.9).sized(29.08),
+    // 402: grade 0.047, wetness 0.00, 944 m from the railway, 717 m from metal
+    ScatterRow::new(MosquitoBald, 619.6, 443.9).sized(18.49),
+    // 403: grade 0.028, wetness 0.00, 685 m from the railway, 673 m from metal
+    ScatterRow::new(MosquitoBald, 619.8, -149.8).sized(18.77),
+    // 404: grade 0.047, wetness 0.00, 1123 m from the railway, 900 m from metal
+    ScatterRow::new(MosquitoBald, 622.4, 812.6).sized(26.32),
+    // 405: grade 0.037, wetness 0.00, 521 m from the railway, 492 m from metal
+    ScatterRow::new(MosquitoBald, 633.2, -710.9).sized(18.51),
+    // 406: grade 0.047, wetness 0.00, 411 m from the railway, 667 m from metal
+    ScatterRow::new(MosquitoBald, 634.7, -1108.8).sized(27.73),
+    // 407: grade 0.034, wetness 0.00, 1195 m from the railway, 987 m from metal
+    ScatterRow::new(MosquitoBald, 637.1, 925.2).sized(26.63),
+    // 408: grade 0.036, wetness 0.00, 665 m from the railway, 627 m from metal
+    ScatterRow::new(MosquitoBald, 641.0, -245.2).sized(15.16),
+    // 409: grade 0.019, wetness 0.00, 760 m from the railway, 760 m from metal
+    ScatterRow::new(MosquitoBald, 651.5, -35.7).sized(29.12),
+    // 410: grade 0.046, wetness 0.00, 1103 m from the railway, 868 m from metal
+    ScatterRow::new(MosquitoBald, 655.0, 715.7).sized(29.12),
+    // 411: grade 0.020, wetness 0.00, 1183 m from the railway, 960 m from metal
+    ScatterRow::new(MosquitoBald, 667.5, 852.0).sized(15.03),
+    // 412: grade 0.010, wetness 0.00, 503 m from the railway, 577 m from metal
+    ScatterRow::new(MosquitoBald, 668.0, -895.0).sized(21.33),
+    // 413: grade 0.165, wetness 0.00, 535 m from the railway, 1263 m from metal
+    ScatterRow::new(WitchsJelly, -1470.6, 1425.7).sized(1.35),
+    // 414: grade 0.299, wetness 0.00, 1477 m from the railway, 1172 m from metal
+    ScatterRow::new(WitchsJelly, -1469.3, -789.6).sized(1.80),
+    // 415: grade 0.145, wetness 0.00, 1463 m from the railway, 1195 m from metal
+    ScatterRow::new(WitchsJelly, -1380.0, -940.4).sized(1.28),
+    // 416: grade 0.170, wetness 0.00, 835 m from the railway, 834 m from metal
+    ScatterRow::new(WitchsJelly, -1380.0, 451.2).sized(1.04),
+    // 417: grade 0.168, wetness 0.00, 1192 m from the railway, 883 m from metal
+    ScatterRow::new(WitchsJelly, -1318.9, -460.4).sized(1.33),
+    // 418: grade 0.248, wetness 0.00, 1001 m from the railway, 800 m from metal
+    ScatterRow::new(WitchsJelly, -1300.8, -117.8).sized(2.29),
+    // 419: grade 0.185, wetness 0.00, 1126 m from the railway, 831 m from metal
+    ScatterRow::new(WitchsJelly, -1300.1, -355.4).sized(2.39),
+    // 420: grade 0.082, wetness 0.00, 1345 m from the railway, 1064 m from metal
+    ScatterRow::new(WitchsJelly, -1297.7, -836.8).sized(1.35),
+    // 421: grade 0.093, wetness 0.00, 626 m from the railway, 746 m from metal
+    ScatterRow::new(WitchsJelly, -1274.7, 737.8).sized(1.79),
+    // 422: grade 0.174, wetness 0.00, 1455 m from the railway, 1423 m from metal
+    ScatterRow::new(WitchsJelly, -1238.6, -1350.8).sized(2.51),
+    // 423: grade 0.072, wetness 0.00, 554 m from the railway, 741 m from metal
+    ScatterRow::new(WitchsJelly, -1238.4, 835.8).sized(2.40),
+    // 424: grade 0.055, wetness 0.00, 897 m from the railway, 715 m from metal
+    ScatterRow::new(WitchsJelly, -1213.1, -61.2).sized(1.66),
+    // 425: grade 0.337, wetness 0.00, 906 m from the railway, 631 m from metal
+    ScatterRow::new(WitchsJelly, -1125.0, -220.8).sized(1.87),
+    // 426: grade 0.169, wetness 0.00, 975 m from the railway, 665 m from metal
+    ScatterRow::new(WitchsJelly, -1118.0, -375.0).sized(1.81),
+    // 427: grade 0.177, wetness 0.00, 758 m from the railway, 626 m from metal
+    ScatterRow::new(WitchsJelly, -1107.6, 33.2).sized(1.97),
+    // 428: grade 0.147, wetness 0.00, 198 m from the railway, 936 m from metal
+    ScatterRow::new(WitchsJelly, -1067.8, 1342.4).sized(1.39),
+    // 429: grade 0.156, wetness 0.00, 1185 m from the railway, 1044 m from metal
+    ScatterRow::new(WitchsJelly, -1052.3, -1020.6).sized(2.40),
+    // 430: grade 0.050, wetness 0.00, 232 m from the railway, 561 m from metal
+    ScatterRow::new(WitchsJelly, -942.8, 962.8).sized(0.97),
+    // 431: grade 0.216, wetness 0.00, 1004 m from the railway, 1055 m from metal
+    ScatterRow::new(WitchsJelly, -804.6, -1227.6).sized(1.31),
+    // 432: grade 0.069, wetness 0.00, 156 m from the railway, 805 m from metal
+    ScatterRow::new(WitchsJelly, -694.9, 1371.0).sized(1.57),
+    // 433: grade 0.254, wetness 0.00, 850 m from the railway, 888 m from metal
+    ScatterRow::new(WitchsJelly, -676.5, -1116.6).sized(2.43),
+    // 434: grade 0.206, wetness 0.00, 197 m from the railway, 179 m from metal
+    ScatterRow::new(WitchsJelly, -667.7, 406.8).sized(1.67),
+    // 435: grade 0.136, wetness 0.00, 212 m from the railway, 851 m from metal
+    ScatterRow::new(WitchsJelly, -658.2, 1426.3).sized(2.49),
+    // 436: grade 0.170, wetness 0.00, 540 m from the railway, 248 m from metal
+    ScatterRow::new(WitchsJelly, -651.2, -330.2).sized(1.07),
+    // 437: grade 0.281, wetness 0.00, 818 m from the railway, 909 m from metal
+    ScatterRow::new(WitchsJelly, -603.1, -1253.2).sized(2.22),
+    // 438: grade 0.227, wetness 0.00, 62 m from the railway, 60 m from metal
+    ScatterRow::new(WitchsJelly, -551.0, 476.2).sized(2.12),
+    // 439: grade 0.173, wetness 0.00, 175 m from the railway, 251 m from metal
+    ScatterRow::new(WitchsJelly, -446.2, 838.0).sized(1.17),
+    // 440: grade 0.149, wetness 0.00, 220 m from the railway, 175 m from metal
+    ScatterRow::new(WitchsJelly, -330.3, 678.9).sized(1.02),
+    // 441: grade 0.140, wetness 0.02, 136 m from the railway, 180 m from metal
+    ScatterRow::new(WitchsJelly, -290.1, -149.7).sized(1.24),
+    // 442: grade 0.088, wetness 0.93, 172 m from the railway, 228 m from metal
+    ScatterRow::new(WitchsJelly, -277.4, -253.7).sized(1.11),
+    // 443: grade 0.254, wetness 0.00, 384 m from the railway, 426 m from metal
+    ScatterRow::new(WitchsJelly, -270.5, 957.4).sized(2.48),
+    // 444: grade 0.066, wetness 0.00, 350 m from the railway, 385 m from metal
+    ScatterRow::new(WitchsJelly, -220.6, -894.0).sized(1.55),
+    // 445: grade 0.043, wetness 0.00, 480 m from the railway, 830 m from metal
+    ScatterRow::new(WitchsJelly, -195.8, -1446.3).sized(1.98),
+    // 446: grade 0.107, wetness 0.00, 464 m from the railway, 475 m from metal
+    ScatterRow::new(WitchsJelly, -182.6, 956.6).sized(2.32),
+    // 447: grade 0.142, wetness 0.00, 547 m from the railway, 550 m from metal
+    ScatterRow::new(WitchsJelly, -107.8, 991.1).sized(1.47),
+    // 448: grade 0.138, wetness 0.00, 170 m from the railway, 181 m from metal
+    ScatterRow::new(WitchsJelly, -100.4, -661.6).sized(0.98),
+    // 449: grade 0.148, wetness 0.00, 373 m from the railway, 302 m from metal
+    ScatterRow::new(WitchsJelly, -94.1, 543.1).sized(2.23),
+    // 450: grade 0.026, wetness 0.00, 580 m from the railway, 541 m from metal
+    ScatterRow::new(WitchsJelly, -22.3, 876.5).sized(1.35),
+    // 451: grade 0.046, wetness 0.00, 682 m from the railway, 695 m from metal
+    ScatterRow::new(WitchsJelly, -4.0, 1092.1).sized(2.44),
+    // 452: grade 0.192, wetness 0.00, 537 m from the railway, 359 m from metal
+    ScatterRow::new(WitchsJelly, 89.1, 558.9).sized(1.36),
+    // 453: grade 0.151, wetness 0.00, 262 m from the railway, 387 m from metal
+    ScatterRow::new(WitchsJelly, 139.0, -116.0).sized(1.43),
+    // 454: grade 0.150, wetness 0.00, 741 m from the railway, 693 m from metal
+    ScatterRow::new(WitchsJelly, 142.8, 898.0).sized(1.07),
+    // 455: grade 0.237, wetness 0.00, 938 m from the railway, 1002 m from metal
+    ScatterRow::new(WitchsJelly, 161.7, 1355.9).sized(1.35),
+    // 456: grade 0.168, wetness 0.00, 803 m from the railway, 744 m from metal
+    ScatterRow::new(WitchsJelly, 195.6, 932.5).sized(2.01),
+    // 457: grade 0.213, wetness 0.00, 1039 m from the railway, 1150 m from metal
+    ScatterRow::new(WitchsJelly, 205.3, 1509.9).sized(1.36),
+    // 458: grade 0.088, wetness 0.00, 51 m from the railway, 287 m from metal
+    ScatterRow::new(WitchsJelly, 211.8, -945.2).sized(2.03),
+    // 459: grade 0.061, wetness 0.00, 68 m from the railway, 840 m from metal
+    ScatterRow::new(WitchsJelly, 250.1, -1502.4).sized(2.55),
+    // 460: grade 0.138, wetness 0.00, 82 m from the railway, 492 m from metal
+    ScatterRow::new(WitchsJelly, 299.0, -1132.4).sized(2.06),
+    // 461: grade 0.217, wetness 0.00, 1107 m from the railway, 1162 m from metal
+    ScatterRow::new(WitchsJelly, 310.3, 1438.3).sized(2.42),
+    // 462: grade 0.187, wetness 0.00, 68 m from the railway, 669 m from metal
+    ScatterRow::new(WitchsJelly, 334.6, -1306.7).sized(2.45),
+    // 463: grade 0.186, wetness 0.00, 174 m from the railway, 423 m from metal
+    ScatterRow::new(WitchsJelly, 362.8, -1022.7).sized(2.39),
+    // 464: grade 0.267, wetness 0.00, 284 m from the railway, 413 m from metal
+    ScatterRow::new(WitchsJelly, 450.8, -932.9).sized(1.69),
+    // 465: grade 0.097, wetness 0.00, 397 m from the railway, 359 m from metal
+    ScatterRow::new(WitchsJelly, 500.9, -699.5).sized(2.38),
+    // 466: grade 0.299, wetness 0.00, 997 m from the railway, 767 m from metal
+    ScatterRow::new(WitchsJelly, 549.4, 689.4).sized(1.76),
+    // 467: grade 0.034, wetness 0.00, 483 m from the railway, 424 m from metal
+    ScatterRow::new(WitchsJelly, 570.5, -628.1).sized(1.69),
+    // 468: grade 0.108, wetness 0.00, 1148 m from the railway, 931 m from metal
+    ScatterRow::new(WitchsJelly, 622.3, 859.9).sized(1.81),
+    // 469: grade 0.263, wetness 0.00, 638 m from the railway, 579 m from metal
+    ScatterRow::new(WitchsJelly, 649.2, -345.8).sized(1.51),
+    // 470: grade 0.204, wetness 0.00, 356 m from the railway, 876 m from metal
+    ScatterRow::new(WitchsJelly, 653.3, -1371.7).sized(1.55),
+    // 471: grade 0.110, wetness 0.00, 361 m from the railway, 957 m from metal
+    ScatterRow::new(WitchsJelly, 682.2, -1451.7).sized(2.08),
+    // 472: grade 0.124, wetness 0.00, 415 m from the railway, 810 m from metal
+    ScatterRow::new(WitchsJelly, 683.5, -1262.1).sized(1.66),
+    // 473: grade 0.049, wetness 0.00, 1743 m from the railway, 1692 m from metal
+    ScatterRow::new(MerryGhost, -1494.0, -1502.7).sized(1.75),
+    // 474: grade 0.008, wetness 0.00, 1639 m from the railway, 1409 m from metal
+    ScatterRow::new(MerryGhost, -1493.8, -1131.3).sized(14.00),
+    // 475: grade 0.016, wetness 0.00, 1422 m from the railway, 1108 m from metal
+    ScatterRow::new(MerryGhost, -1493.7, -620.9).sized(1.75),
+    // 476: grade 0.033, wetness 0.00, 1561 m from the railway, 1280 m from metal
+    ScatterRow::new(MerryGhost, -1481.0, -953.9).sized(7.00),
+    // 477: grade 0.002, wetness 0.00, 1045 m from the railway, 947 m from metal
+    ScatterRow::new(MerryGhost, -1433.9, 41.5).sized(7.00),
+    // 478: grade 0.047, wetness 0.00, 764 m from the railway, 866 m from metal
+    ScatterRow::new(MerryGhost, -1406.5, 693.6).sized(3.50),
+    // 479: grade 0.019, wetness 0.00, 1125 m from the railway, 899 m from metal
+    ScatterRow::new(MerryGhost, -1397.3, -197.0).sized(1.75),
+    // 480: grade 0.041, wetness 0.00, 636 m from the railway, 891 m from metal
+    ScatterRow::new(MerryGhost, -1364.7, 922.0).sized(1.75),
+    // 481: grade 0.045, wetness 0.00, 1460 m from the railway, 1203 m from metal
+    ScatterRow::new(MerryGhost, -1361.9, -971.4).sized(14.00),
+    // 482: grade 0.017, wetness 0.00, 1186 m from the railway, 874 m from metal
+    ScatterRow::new(MerryGhost, -1298.9, -484.8).sized(1.75),
+    // 483: grade 0.025, wetness 0.00, 1351 m from the railway, 1080 m from metal
+    ScatterRow::new(MerryGhost, -1289.0, -869.7).sized(1.75),
+    // 484: grade 0.025, wetness 0.00, 1125 m from the railway, 817 m from metal
+    ScatterRow::new(MerryGhost, -1265.4, -417.1).sized(7.00),
+    // 485: grade 0.009, wetness 0.00, 971 m from the railway, 750 m from metal
+    ScatterRow::new(MerryGhost, -1250.5, -141.5).sized(3.50),
+    // 486: grade 0.031, wetness 0.00, 614 m from the railway, 683 m from metal
+    ScatterRow::new(MerryGhost, -1227.5, 658.2).sized(1.75),
+    // 487: grade 0.046, wetness 0.00, 754 m from the railway, 720 m from metal
+    ScatterRow::new(MerryGhost, -1196.6, 226.1).sized(3.50),
+    // 488: grade 0.045, wetness 0.00, 1438 m from the railway, 1477 m from metal
+    ScatterRow::new(MerryGhost, -1195.4, -1438.2).sized(1.75),
+    // 489: grade 0.019, wetness 0.00, 1015 m from the railway, 717 m from metal
+    ScatterRow::new(MerryGhost, -1190.1, -325.1).sized(14.00),
+    // 490: grade 0.037, wetness 0.00, 322 m from the railway, 976 m from metal
+    ScatterRow::new(MerryGhost, -1185.9, 1303.2).sized(3.50),
+    // 491: grade 0.037, wetness 0.00, 293 m from the railway, 1020 m from metal
+    ScatterRow::new(MerryGhost, -1180.5, 1364.1).sized(1.75),
+    // 492: grade 0.023, wetness 0.00, 862 m from the railway, 680 m from metal
+    ScatterRow::new(MerryGhost, -1176.8, -53.0).sized(14.00),
+    // 493: grade 0.044, wetness 0.00, 910 m from the railway, 659 m from metal
+    ScatterRow::new(MerryGhost, -1158.2, -174.3).sized(7.00),
+    // 494: grade 0.045, wetness 0.00, 1190 m from the railway, 917 m from metal
+    ScatterRow::new(MerryGhost, -1158.0, -770.8).sized(14.00),
+    // 495: grade 0.035, wetness 0.00, 483 m from the railway, 664 m from metal
+    ScatterRow::new(MerryGhost, -1157.7, 827.6).sized(14.00),
+    // 496: grade 0.026, wetness 0.00, 1271 m from the railway, 1115 m from metal
+    ScatterRow::new(MerryGhost, -1133.5, -1052.0).sized(1.75),
+    // 497: grade 0.021, wetness 0.00, 648 m from the railway, 614 m from metal
+    ScatterRow::new(MerryGhost, -1132.1, 346.3).sized(3.50),
+    // 498: grade 0.030, wetness 0.00, 1000 m from the railway, 686 m from metal
+    ScatterRow::new(MerryGhost, -1123.0, -418.5).sized(14.00),
+    // 499: grade 0.031, wetness 0.00, 564 m from the railway, 557 m from metal
+    ScatterRow::new(MerryGhost, -1107.7, 505.2).sized(3.50),
+    // 500: grade 0.030, wetness 0.00, 646 m from the railway, 611 m from metal
+    ScatterRow::new(MerryGhost, -1106.7, 291.0).sized(7.00),
+    // 501: grade 0.027, wetness 0.00, 258 m from the railway, 894 m from metal
+    ScatterRow::new(MerryGhost, -1100.8, 1266.5).sized(1.75),
+    // 502: grade 0.021, wetness 0.00, 1149 m from the railway, 912 m from metal
+    ScatterRow::new(MerryGhost, -1083.3, -834.4).sized(7.00),
+    // 503: grade 0.027, wetness 0.00, 1080 m from the railway, 816 m from metal
+    ScatterRow::new(MerryGhost, -1053.6, -731.8).sized(14.00),
+    // 504: grade 0.042, wetness 0.00, 398 m from the railway, 555 m from metal
+    ScatterRow::new(MerryGhost, -1052.6, 796.6).sized(7.00),
+    // 505: grade 0.017, wetness 0.00, 466 m from the railway, 479 m from metal
+    ScatterRow::new(MerryGhost, -1030.8, 574.8).sized(7.00),
+    // 506: grade 0.019, wetness 0.00, 396 m from the railway, 497 m from metal
+    ScatterRow::new(MerryGhost, -1019.3, 725.6).sized(14.00),
+    // 507: grade 0.030, wetness 0.00, 473 m from the railway, 467 m from metal
+    ScatterRow::new(MerryGhost, -1018.7, 528.9).sized(1.75),
+    // 508: grade 0.024, wetness 0.00, 891 m from the railway, 585 m from metal
+    ScatterRow::new(MerryGhost, -966.3, -485.1).sized(1.75),
+    // 509: grade 0.021, wetness 0.00, 1057 m from the railway, 871 m from metal
+    ScatterRow::new(MerryGhost, -965.4, -870.5).sized(14.00),
+    // 510: grade 0.041, wetness 0.00, 42 m from the railway, 1009 m from metal
+    ScatterRow::new(MerryGhost, -960.9, 1486.8).sized(3.50),
+    // 511: grade 0.042, wetness 0.00, 609 m from the railway, 492 m from metal
+    ScatterRow::new(MerryGhost, -954.9, 69.0).sized(7.00),
+    // 512: grade 0.047, wetness 0.00, 969 m from the railway, 726 m from metal
+    ScatterRow::new(MerryGhost, -942.4, -708.8).sized(14.00),
+    // 513: grade 0.045, wetness 0.00, 662 m from the railway, 446 m from metal
+    ScatterRow::new(MerryGhost, -941.4, -53.5).sized(1.75),
+    // 514: grade 0.024, wetness 0.00, 308 m from the railway, 409 m from metal
+    ScatterRow::new(MerryGhost, -924.2, 726.9).sized(7.00),
+    // 515: grade 0.046, wetness 0.00, 867 m from the railway, 716 m from metal
+    ScatterRow::new(MerryGhost, -795.1, -787.8).sized(3.50),
+    // 516: grade 0.046, wetness 0.00, 831 m from the railway, 783 m from metal
+    ScatterRow::new(MerryGhost, -723.4, -887.1).sized(3.50),
+    // 517: grade 0.010, wetness 0.00, 140 m from the railway, 204 m from metal
+    ScatterRow::new(MerryGhost, -719.0, 674.2).sized(14.00),
+    // 518: grade 0.041, wetness 0.00, 148 m from the railway, 774 m from metal
+    ScatterRow::new(MerryGhost, -690.9, 1339.8).sized(3.50),
+    // 519: grade 0.036, wetness 0.00, 487 m from the railway, 184 m from metal
+    ScatterRow::new(MerryGhost, -682.6, -154.6).sized(1.75),
+    // 520: grade 0.026, wetness 0.00, 791 m from the railway, 788 m from metal
+    ScatterRow::new(MerryGhost, -676.2, -905.7).sized(7.00),
+    // 521: grade 0.048, wetness 0.00, 716 m from the railway, 575 m from metal
+    ScatterRow::new(MerryGhost, -675.7, -684.7).sized(1.75),
+    // 522: grade 0.047, wetness 0.00, 840 m from the railway, 905 m from metal
+    ScatterRow::new(MerryGhost, -642.4, -1196.9).sized(14.00),
+    // 523: grade 0.041, wetness 0.00, 407 m from the railway, 153 m from metal
+    ScatterRow::new(MerryGhost, -641.9, -61.3).sized(7.00),
+    // 524: grade 0.021, wetness 0.00, 916 m from the railway, 1101 m from metal
+    ScatterRow::new(MerryGhost, -636.8, -1490.1).sized(7.00),
+    // 525: grade 0.022, wetness 0.00, 592 m from the railway, 382 m from metal
+    ScatterRow::new(MerryGhost, -625.2, -497.3).sized(1.75),
+    // 526: grade 0.013, wetness 0.02, 550 m from the railway, 350 m from metal
+    ScatterRow::new(MerryGhost, -589.5, -475.4).sized(7.00),
+    // 527: grade 0.032, wetness 0.00, 102 m from the railway, 398 m from metal
+    ScatterRow::new(MerryGhost, -586.1, 978.1).sized(1.75),
+    // 528: grade 0.033, wetness 0.00, 171 m from the railway, 555 m from metal
+    ScatterRow::new(MerryGhost, -579.2, 1138.9).sized(14.00),
+    // 529: grade 0.044, wetness 0.29, 512 m from the railway, 313 m from metal
+    ScatterRow::new(MerryGhost, -562.7, -444.3).sized(1.75),
+    // 530: grade 0.042, wetness 0.09, 534 m from the railway, 366 m from metal
+    ScatterRow::new(MerryGhost, -559.2, -499.5).sized(3.50),
+    // 531: grade 0.031, wetness 0.00, 603 m from the railway, 532 m from metal
+    ScatterRow::new(MerryGhost, -559.1, -668.0).sized(3.50),
+    // 532: grade 0.033, wetness 0.00, 30 m from the railway, 138 m from metal
+    ScatterRow::new(MerryGhost, -552.8, 717.1).sized(7.00),
+    // 533: grade 0.037, wetness 0.04, 408 m from the railway, 124 m from metal
+    ScatterRow::new(MerryGhost, -542.2, -252.2).sized(1.75),
+    // 534: grade 0.039, wetness 0.00, 648 m from the railway, 656 m from metal
+    ScatterRow::new(MerryGhost, -534.2, -881.4).sized(3.50),
+    // 535: grade 0.046, wetness 0.00, 146 m from the railway, 259 m from metal
+    ScatterRow::new(MerryGhost, -482.8, 849.3).sized(7.00),
+    // 536: grade 0.024, wetness 0.00, 625 m from the railway, 711 m from metal
+    ScatterRow::new(MerryGhost, -433.1, -1146.3).sized(7.00),
+    // 537: grade 0.025, wetness 0.02, 416 m from the railway, 434 m from metal
+    ScatterRow::new(MerryGhost, -353.3, -670.4).sized(7.00),
+    // 538: grade 0.039, wetness 0.00, 386 m from the railway, 539 m from metal
+    ScatterRow::new(MerryGhost, -331.5, 1105.4).sized(3.50),
+    // 539: grade 0.044, wetness 0.00, 523 m from the railway, 644 m from metal
+    ScatterRow::new(MerryGhost, -324.0, -1155.7).sized(14.00),
+    // 540: grade 0.047, wetness 0.00, 420 m from the railway, 428 m from metal
+    ScatterRow::new(MerryGhost, -317.4, -809.2).sized(7.00),
+    // 541: grade 0.043, wetness 0.00, 544 m from the railway, 883 m from metal
+    ScatterRow::new(MerryGhost, -309.4, 1455.1).sized(14.00),
+    // 542: grade 0.035, wetness 0.00, 469 m from the railway, 559 m from metal
+    ScatterRow::new(MerryGhost, -293.2, -1070.3).sized(1.75),
+    // 543: grade 0.024, wetness 0.00, 562 m from the railway, 832 m from metal
+    ScatterRow::new(MerryGhost, -293.0, -1404.0).sized(3.50),
+    // 544: grade 0.025, wetness 0.22, 342 m from the railway, 367 m from metal
+    ScatterRow::new(MerryGhost, -286.6, -637.1).sized(1.75),
+    // 545: grade 0.031, wetness 0.27, 317 m from the railway, 341 m from metal
+    ScatterRow::new(MerryGhost, -260.8, -634.2).sized(3.50),
+    // 546: grade 0.049, wetness 0.00, 365 m from the railway, 380 m from metal
+    ScatterRow::new(MerryGhost, -252.6, -835.2).sized(14.00),
+    // 547: grade 0.035, wetness 0.00, 454 m from the railway, 545 m from metal
+    ScatterRow::new(MerryGhost, -246.0, 1079.2).sized(3.50),
+    // 548: grade 0.017, wetness 0.00, 324 m from the railway, 331 m from metal
+    ScatterRow::new(MerryGhost, -242.6, -722.6).sized(7.00),
+    // 549: grade 0.021, wetness 1.00, 201 m from the railway, 359 m from metal
+    ScatterRow::new(MerryGhost, -236.3, -405.3).sized(3.50),
+    // 550: grade 0.023, wetness 0.00, 604 m from the railway, 805 m from metal
+    ScatterRow::new(MerryGhost, -194.6, 1340.3).sized(3.50),
+    // 551: grade 0.033, wetness 0.00, 664 m from the railway, 921 m from metal
+    ScatterRow::new(MerryGhost, -180.5, 1458.3).sized(14.00),
+    // 552: grade 0.050, wetness 0.29, 209 m from the railway, 272 m from metal
+    ScatterRow::new(MerryGhost, -177.3, -555.4).sized(3.50),
+    // 553: grade 0.035, wetness 0.00, 619 m from the railway, 759 m from metal
+    ScatterRow::new(MerryGhost, -147.9, 1268.9).sized(1.75),
+    // 554: grade 0.041, wetness 0.00, 17 m from the railway, 351 m from metal
+    ScatterRow::new(MerryGhost, -106.8, -249.7).sized(3.50),
+    // 555: grade 0.035, wetness 0.00, 219 m from the railway, 279 m from metal
+    ScatterRow::new(MerryGhost, -89.0, -876.7).sized(1.75),
+    // 556: grade 0.027, wetness 0.31, 48 m from the railway, 297 m from metal
+    ScatterRow::new(MerryGhost, -81.5, -376.9).sized(7.00),
+    // 557: grade 0.040, wetness 0.00, 122 m from the railway, 156 m from metal
+    ScatterRow::new(MerryGhost, -69.1, -597.0).sized(14.00),
+    // 558: grade 0.036, wetness 0.01, 92 m from the railway, 175 m from metal
+    ScatterRow::new(MerryGhost, -60.7, -530.5).sized(14.00),
+    // 559: grade 0.033, wetness 0.00, 719 m from the railway, 840 m from metal
+    ScatterRow::new(MerryGhost, -58.3, 1312.9).sized(3.50),
+    // 560: grade 0.035, wetness 0.00, 200 m from the railway, 322 m from metal
+    ScatterRow::new(MerryGhost, -46.2, -956.5).sized(3.50),
+    // 561: grade 0.044, wetness 0.00, 75 m from the railway, 323 m from metal
+    ScatterRow::new(MerryGhost, -37.7, -182.0).sized(14.00),
+    // 562: grade 0.014, wetness 0.00, 136 m from the railway, 223 m from metal
+    ScatterRow::new(MerryGhost, -5.8, -865.9).sized(14.00),
+    // 563: grade 0.025, wetness 0.00, 542 m from the railway, 494 m from metal
+    ScatterRow::new(MerryGhost, -1.6, 729.2).sized(3.50),
+    // 564: grade 0.048, wetness 0.00, 145 m from the railway, 330 m from metal
+    ScatterRow::new(MerryGhost, 21.4, -991.1).sized(7.00),
+    // 565: grade 0.032, wetness 0.00, 227 m from the railway, 663 m from metal
+    ScatterRow::new(MerryGhost, 35.0, -1331.7).sized(14.00),
+    // 566: grade 0.034, wetness 0.00, 736 m from the railway, 752 m from metal
+    ScatterRow::new(MerryGhost, 37.9, 1131.1).sized(14.00),
+    // 567: grade 0.049, wetness 0.00, 20 m from the railway, 40 m from metal
+    ScatterRow::new(MerryGhost, 65.2, -693.9).sized(7.00),
+    // 568: grade 0.015, wetness 0.00, 629 m from the railway, 518 m from metal
+    ScatterRow::new(MerryGhost, 92.6, 729.9).sized(1.75),
+    // 569: grade 0.046, wetness 0.00, 516 m from the railway, 321 m from metal
+    ScatterRow::new(MerryGhost, 93.8, 513.2).sized(14.00),
+    // 570: grade 0.042, wetness 0.00, 797 m from the railway, 785 m from metal
+    ScatterRow::new(MerryGhost, 123.0, 1089.3).sized(1.75),
+    // 571: grade 0.021, wetness 0.00, 71 m from the railway, 409 m from metal
+    ScatterRow::new(MerryGhost, 125.4, -1082.3).sized(1.75),
+    // 572: grade 0.043, wetness 0.00, 104 m from the railway, 45 m from metal
+    ScatterRow::new(MerryGhost, 187.0, -666.4).sized(1.75),
+    // 573: grade 0.016, wetness 0.00, 1002 m from the railway, 1088 m from metal
+    ScatterRow::new(MerryGhost, 196.3, 1437.9).sized(3.50),
+    // 574: grade 0.014, wetness 0.00, 87 m from the railway, 172 m from metal
+    ScatterRow::new(MerryGhost, 213.1, -819.6).sized(3.50),
+    // 575: grade 0.012, wetness 0.00, 93 m from the railway, 823 m from metal
+    ScatterRow::new(MerryGhost, 219.6, -1489.5).sized(1.75),
+    // 576: grade 0.005, wetness 0.00, 104 m from the railway, 236 m from metal
+    ScatterRow::new(MerryGhost, 246.3, -874.4).sized(14.00),
+    // 577: grade 0.045, wetness 0.00, 599 m from the railway, 360 m from metal
+    ScatterRow::new(MerryGhost, 254.0, 396.5).sized(14.00),
+    // 578: grade 0.040, wetness 0.00, 36 m from the railway, 551 m from metal
+    ScatterRow::new(MerryGhost, 271.1, -1202.9).sized(7.00),
+    // 579: grade 0.015, wetness 0.00, 675 m from the railway, 439 m from metal
+    ScatterRow::new(MerryGhost, 294.8, 482.7).sized(3.50),
+    // 580: grade 0.040, wetness 0.00, 946 m from the railway, 851 m from metal
+    ScatterRow::new(MerryGhost, 326.5, 990.1).sized(7.00),
+    // 581: grade 0.032, wetness 0.00, 948 m from the railway, 789 m from metal
+    ScatterRow::new(MerryGhost, 370.3, 891.4).sized(3.50),
+    // 582: grade 0.034, wetness 0.00, 1008 m from the railway, 850 m from metal
+    ScatterRow::new(MerryGhost, 417.3, 933.5).sized(7.00),
+    // 583: grade 0.035, wetness 0.00, 1044 m from the railway, 893 m from metal
+    ScatterRow::new(MerryGhost, 442.0, 968.8).sized(3.50),
+    // 584: grade 0.027, wetness 0.00, 930 m from the railway, 714 m from metal
+    ScatterRow::new(MerryGhost, 445.0, 731.8).sized(14.00),
+    // 585: grade 0.029, wetness 0.00, 158 m from the railway, 797 m from metal
+    ScatterRow::new(MerryGhost, 454.3, -1397.5).sized(14.00),
+    // 586: grade 0.009, wetness 0.00, 447 m from the railway, 374 m from metal
+    ScatterRow::new(MerryGhost, 498.4, -509.8).sized(14.00),
+    // 587: grade 0.011, wetness 0.00, 277 m from the railway, 892 m from metal
+    ScatterRow::new(MerryGhost, 588.9, -1434.3).sized(7.00),
+    // 588: grade 0.038, wetness 0.00, 562 m from the railway, 489 m from metal
+    ScatterRow::new(MerryGhost, 611.7, -486.1).sized(3.50),
+    // 589: grade 0.044, wetness 0.00, 1047 m from the railway, 810 m from metal
+    ScatterRow::new(MerryGhost, 617.1, 668.2).sized(1.75),
+    // 590: grade 0.017, wetness 0.00, 540 m from the railway, 476 m from metal
+    ScatterRow::new(MerryGhost, 620.0, -597.4).sized(7.00),
+    // 591: grade 0.044, wetness 0.00, 1351 m from the railway, 1271 m from metal
+    ScatterRow::new(MerryGhost, 637.5, 1293.0).sized(7.00),
+    // 592: grade 0.043, wetness 0.00, 754 m from the railway, 743 m from metal
+    ScatterRow::new(MerryGhost, 678.6, -110.5).sized(7.00),
+    // 593: grade 0.146, wetness 0.99, 425 m from the railway, 246 m from metal
+    ScatterRow::new(Lightning, -493.7, -387.2).linked(596),
+    // 594: grade 0.118, wetness 0.54, 482 m from the railway, 385 m from metal
+    ScatterRow::new(Lightning, -490.3, -526.4).linked(595),
+    // 595: grade 0.084, wetness 0.53, 483 m from the railway, 397 m from metal
+    ScatterRow::new(Lightning, -486.3, -537.9).linked(594),
+    // 596: grade 0.229, wetness 1.00, 415 m from the railway, 245 m from metal
+    ScatterRow::new(Lightning, -483.0, -386.0).linked(593),
+    // 597: grade 0.041, wetness 1.00, 327 m from the railway, 157 m from metal
+    ScatterRow::new(Lightning, -433.2, -290.6).linked(598),
+    // 598: grade 0.168, wetness 1.00, 321 m from the railway, 151 m from metal
+    ScatterRow::new(Lightning, -429.6, -282.8).linked(597),
+    // 599: grade 0.055, wetness 1.00, 367 m from the railway, 333 m from metal
+    ScatterRow::new(Lightning, -393.2, -461.7).linked(600),
+    // 600: grade 0.018, wetness 1.00, 362 m from the railway, 341 m from metal
+    ScatterRow::new(Lightning, -385.2, -467.7).linked(599),
+    // 601: grade 0.004, wetness 1.00, 251 m from the railway, 264 m from metal
+    ScatterRow::new(Lightning, -318.3, -350.5).linked(602),
+    // 602: grade 0.011, wetness 1.00, 245 m from the railway, 273 m from metal
+    ScatterRow::new(Lightning, -309.0, -354.1).linked(601),
+    // 603: grade 0.132, wetness 0.58, 299 m from the railway, 337 m from metal
+    ScatterRow::new(Lightning, -254.7, -603.5).linked(604),
+    // 604: grade 0.024, wetness 0.52, 287 m from the railway, 329 m from metal
+    ScatterRow::new(Lightning, -245.4, -593.8).linked(603),
+    // 605: grade 0.008, wetness 1.00, 239 m from the railway, 358 m from metal
+    ScatterRow::new(Lightning, -242.5, -483.4).linked(606),
+    // 606: grade 0.036, wetness 1.00, 237 m from the railway, 350 m from metal
+    ScatterRow::new(Lightning, -236.8, -490.9).linked(605),
+    // 607: grade 0.064, wetness 0.61, 135 m from the railway, 245 m from metal
+    ScatterRow::new(Lightning, -122.3, -496.9).linked(608),
+    // 608: grade 0.052, wetness 0.62, 138 m from the railway, 240 m from metal
+    ScatterRow::new(Lightning, -122.2, -506.6).linked(607),
+    // 609: grade 0.044, wetness 0.00, 1523 m from the railway, 1221 m from metal
+    ScatterRow::new(HeatPatch, -1497.2, -835.8).sized(14.66),
+    // 610: grade 0.047, wetness 0.00, 1128 m from the railway, 985 m from metal
+    ScatterRow::new(HeatPatch, -1483.0, -53.4).sized(13.71),
+    // 611: grade 0.056, wetness 0.00, 1038 m from the railway, 1002 m from metal
+    ScatterRow::new(HeatPatch, -1479.1, 166.7).sized(16.90),
+    // 612: grade 0.042, wetness 0.00, 1563 m from the railway, 1299 m from metal
+    ScatterRow::new(HeatPatch, -1457.3, -1010.7).sized(13.17),
+    // 613: grade 0.039, wetness 0.00, 660 m from the railway, 1003 m from metal
+    ScatterRow::new(HeatPatch, -1437.2, 1029.4).sized(17.02),
+    // 614: grade 0.059, wetness 0.00, 1170 m from the railway, 929 m from metal
+    ScatterRow::new(HeatPatch, -1422.4, -240.9).sized(13.61),
+    // 615: grade 0.069, wetness 0.00, 1182 m from the railway, 903 m from metal
+    ScatterRow::new(HeatPatch, -1379.3, -334.3).sized(12.93),
+    // 616: grade 0.052, wetness 0.00, 1208 m from the railway, 894 m from metal
+    ScatterRow::new(HeatPatch, -1301.6, -526.9).sized(8.34),
+    // 617: grade 0.027, wetness 0.00, 527 m from the railway, 855 m from metal
+    ScatterRow::new(HeatPatch, -1281.1, 1003.6).sized(8.61),
+    // 618: grade 0.033, wetness 0.00, 1423 m from the railway, 1237 m from metal
+    ScatterRow::new(HeatPatch, -1279.0, -1093.6).sized(16.26),
+    // 619: grade 0.057, wetness 0.00, 712 m from the railway, 705 m from metal
+    ScatterRow::new(HeatPatch, -1252.5, 466.4).sized(10.34),
+    // 620: grade 0.052, wetness 0.00, 1130 m from the railway, 816 m from metal
+    ScatterRow::new(HeatPatch, -1230.0, -494.5).sized(9.06),
+    // 621: grade 0.056, wetness 0.00, 1412 m from the railway, 1376 m from metal
+    ScatterRow::new(HeatPatch, -1203.7, -1317.3).sized(15.73),
+    // 622: grade 0.025, wetness 0.00, 1167 m from the railway, 882 m from metal
+    ScatterRow::new(HeatPatch, -1155.6, -722.4).sized(13.71),
+    // 623: grade 0.043, wetness 0.00, 1244 m from the railway, 1019 m from metal
+    ScatterRow::new(HeatPatch, -1148.8, -918.5).sized(18.45),
+    // 624: grade 0.041, wetness 0.00, 1109 m from the railway, 818 m from metal
+    ScatterRow::new(HeatPatch, -1119.0, -666.8).sized(8.19),
+    // 625: grade 0.059, wetness 0.00, 481 m from the railway, 542 m from metal
+    ScatterRow::new(HeatPatch, -1083.7, 659.8).sized(13.26),
+    // 626: grade 0.078, wetness 0.00, 338 m from the railway, 683 m from metal
+    ScatterRow::new(HeatPatch, -1073.8, 999.0).sized(9.74),
+    // 627: grade 0.043, wetness 0.00, 975 m from the railway, 683 m from metal
+    ScatterRow::new(HeatPatch, -1008.8, -587.8).sized(17.27),
+    // 628: grade 0.052, wetness 0.00, 1226 m from the railway, 1288 m from metal
+    ScatterRow::new(HeatPatch, -998.6, -1356.1).sized(7.84),
+    // 629: grade 0.062, wetness 0.00, 1059 m from the railway, 852 m from metal
+    ScatterRow::new(HeatPatch, -983.0, -836.1).sized(8.39),
+    // 630: grade 0.034, wetness 0.00, 502 m from the railway, 466 m from metal
+    ScatterRow::new(HeatPatch, -979.5, 361.9).sized(13.93),
+    // 631: grade 0.014, wetness 0.00, 294 m from the railway, 523 m from metal
+    ScatterRow::new(HeatPatch, -970.7, 871.0).sized(18.21),
+    // 632: grade 0.005, wetness 0.00, 1108 m from the railway, 1034 m from metal
+    ScatterRow::new(HeatPatch, -961.3, -1061.0).sized(18.06),
+    // 633: grade 0.032, wetness 0.00, 456 m from the railway, 421 m from metal
+    ScatterRow::new(HeatPatch, -949.8, 409.9).sized(8.91),
+    // 634: grade 0.057, wetness 0.00, 378 m from the railway, 380 m from metal
+    ScatterRow::new(HeatPatch, -931.7, 566.7).sized(12.80),
+    // 635: grade 0.046, wetness 0.00, 721 m from the railway, 421 m from metal
+    ScatterRow::new(HeatPatch, -910.0, -226.0).sized(17.64),
+    // 636: grade 0.050, wetness 0.00, 907 m from the railway, 654 m from metal
+    ScatterRow::new(HeatPatch, -901.0, -650.7).sized(8.77),
+    // 637: grade 0.070, wetness 0.00, 168 m from the railway, 335 m from metal
+    ScatterRow::new(HeatPatch, -797.2, 786.7).sized(19.10),
+    // 638: grade 0.022, wetness 0.00, 988 m from the railway, 1089 m from metal
+    ScatterRow::new(HeatPatch, -750.2, -1358.0).sized(8.02),
+    // 639: grade 0.011, wetness 0.00, 153 m from the railway, 836 m from metal
+    ScatterRow::new(HeatPatch, -710.6, 1398.7).sized(7.29),
+    // 640: grade 0.069, wetness 0.00, 974 m from the railway, 1137 m from metal
+    ScatterRow::new(HeatPatch, -699.5, -1482.1).sized(11.28),
+    // 641: grade 0.013, wetness 0.00, 191 m from the railway, 901 m from metal
+    ScatterRow::new(HeatPatch, -698.5, 1468.2).sized(9.39),
+    // 642: grade 0.032, wetness 0.00, 912 m from the railway, 1017 m from metal
+    ScatterRow::new(HeatPatch, -677.9, -1331.8).sized(9.20),
+    // 643: grade 0.069, wetness 0.00, 370 m from the railway, 170 m from metal
+    ScatterRow::new(HeatPatch, -628.5, -6.9).sized(14.06),
+    // 644: grade 0.066, wetness 0.00, 81 m from the railway, 452 m from metal
+    ScatterRow::new(HeatPatch, -628.4, 1023.2).sized(14.83),
+    // 645: grade 0.025, wetness 0.00, 352 m from the railway, 109 m from metal
+    ScatterRow::new(HeatPatch, -585.2, -49.4).sized(15.10),
+    // 646: grade 0.060, wetness 0.00, 594 m from the railway, 500 m from metal
+    ScatterRow::new(HeatPatch, -564.3, -635.2).sized(9.25),
+    // 647: grade 0.053, wetness 0.00, 781 m from the railway, 882 m from metal
+    ScatterRow::new(HeatPatch, -563.2, -1257.6).sized(10.90),
+    // 648: grade 0.014, wetness 0.23, 525 m from the railway, 440 m from metal
+    ScatterRow::new(HeatPatch, -513.2, -579.7).sized(8.75),
+    // 649: grade 0.056, wetness 0.00, 354 m from the railway, 788 m from metal
+    ScatterRow::new(HeatPatch, -483.9, 1378.9).sized(10.90),
+    // 650: grade 0.078, wetness 0.00, 107 m from the railway, 106 m from metal
+    ScatterRow::new(HeatPatch, -457.5, 691.3).sized(10.04),
+    // 651: grade 0.009, wetness 0.00, 373 m from the railway, 757 m from metal
+    ScatterRow::new(HeatPatch, -448.8, 1346.1).sized(11.82),
+    // 652: grade 0.067, wetness 0.00, 168 m from the railway, 150 m from metal
+    ScatterRow::new(HeatPatch, -444.3, 77.1).sized(18.95),
+    // 653: grade 0.016, wetness 0.00, 325 m from the railway, 608 m from metal
+    ScatterRow::new(HeatPatch, -436.2, 1196.0).sized(15.19),
+    // 654: grade 0.039, wetness 0.00, 410 m from the railway, 811 m from metal
+    ScatterRow::new(HeatPatch, -430.9, 1399.0).sized(8.41),
+    // 655: grade 0.075, wetness 0.00, 194 m from the railway, 241 m from metal
+    ScatterRow::new(HeatPatch, -417.8, 820.1).sized(7.98),
+    // 656: grade 0.071, wetness 0.00, 327 m from the railway, 385 m from metal
+    ScatterRow::new(HeatPatch, -324.2, 939.2).sized(18.59),
+    // 657: grade 0.040, wetness 0.00, 455 m from the railway, 678 m from metal
+    ScatterRow::new(HeatPatch, -317.2, 1246.4).sized(17.39),
+    // 658: grade 0.043, wetness 0.00, 478 m from the railway, 544 m from metal
+    ScatterRow::new(HeatPatch, -314.7, -1028.3).sized(14.02),
+    // 659: grade 0.051, wetness 0.00, 440 m from the railway, 466 m from metal
+    ScatterRow::new(HeatPatch, -310.3, -906.2).sized(10.32),
+    // 660: grade 0.034, wetness 0.00, 602 m from the railway, 929 m from metal
+    ScatterRow::new(HeatPatch, -305.6, -1505.7).sized(10.55),
+    // 661: grade 0.061, wetness 0.00, 459 m from the railway, 568 m from metal
+    ScatterRow::new(HeatPatch, -273.5, -1099.9).sized(7.55),
+    // 662: grade 0.072, wetness 0.00, 333 m from the railway, 347 m from metal
+    ScatterRow::new(HeatPatch, -265.5, -676.9).sized(18.17),
+    // 663: grade 0.041, wetness 0.00, 465 m from the railway, 585 m from metal
+    ScatterRow::new(HeatPatch, -255.0, 1127.0).sized(16.28),
+    // 664: grade 0.071, wetness 0.00, 461 m from the railway, 638 m from metal
+    ScatterRow::new(HeatPatch, -245.6, -1206.5).sized(15.72),
+    // 665: grade 0.057, wetness 0.00, 400 m from the railway, 424 m from metal
+    ScatterRow::new(HeatPatch, -244.5, 938.9).sized(13.83),
+    // 666: grade 0.031, wetness 0.00, 608 m from the railway, 899 m from metal
+    ScatterRow::new(HeatPatch, -238.9, 1453.7).sized(15.28),
+    // 667: grade 0.024, wetness 0.00, 560 m from the railway, 732 m from metal
+    ScatterRow::new(HeatPatch, -211.2, 1267.7).sized(17.31),
+    // 668: grade 0.070, wetness 0.00, 333 m from the railway, 446 m from metal
+    ScatterRow::new(HeatPatch, -163.1, -1031.1).sized(15.71),
+    // 669: grade 0.020, wetness 0.00, 383 m from the railway, 337 m from metal
+    ScatterRow::new(HeatPatch, -150.8, 672.8).sized(8.77),
+    // 670: grade 0.080, wetness 0.00, 30 m from the railway, 186 m from metal
+    ScatterRow::new(HeatPatch, -137.4, -82.9).sized(10.76),
+    // 671: grade 0.039, wetness 0.00, 651 m from the railway, 781 m from metal
+    ScatterRow::new(HeatPatch, -117.2, 1277.6).sized(14.17),
+    // 672: grade 0.059, wetness 0.04, 149 m from the railway, 215 m from metal
+    ScatterRow::new(HeatPatch, -114.7, -549.1).sized(7.71),
+    // 673: grade 0.055, wetness 0.00, 433 m from the railway, 351 m from metal
+    ScatterRow::new(HeatPatch, -53.0, 590.9).sized(12.24),
+    // 674: grade 0.067, wetness 0.00, 80 m from the railway, 136 m from metal
+    ScatterRow::new(HeatPatch, -34.9, -564.5).sized(8.59),
+    // 675: grade 0.039, wetness 0.00, 221 m from the railway, 516 m from metal
+    ScatterRow::new(HeatPatch, -4.2, -1176.8).sized(18.01),
+    // 676: grade 0.029, wetness 0.00, 111 m from the railway, 152 m from metal
+    ScatterRow::new(HeatPatch, -3.7, -783.0).sized(13.02),
+    // 677: grade 0.042, wetness 0.00, 677 m from the railway, 656 m from metal
+    ScatterRow::new(HeatPatch, 30.8, 998.8).sized(15.19),
+    // 678: grade 0.066, wetness 0.00, 122 m from the railway, 451 m from metal
+    ScatterRow::new(HeatPatch, 84.2, -1123.7).sized(8.07),
+    // 679: grade 0.074, wetness 0.00, 571 m from the railway, 414 m from metal
+    ScatterRow::new(HeatPatch, 92.3, 619.1).sized(9.49),
+    // 680: grade 0.076, wetness 0.00, 495 m from the railway, 260 m from metal
+    ScatterRow::new(HeatPatch, 137.5, 393.8).sized(8.85),
+    // 681: grade 0.028, wetness 0.00, 117 m from the railway, 80 m from metal
+    ScatterRow::new(HeatPatch, 163.2, -540.9).sized(9.95),
+    // 682: grade 0.049, wetness 0.00, 734 m from the railway, 575 m from metal
+    ScatterRow::new(HeatPatch, 209.3, 740.3).sized(7.90),
+    // 683: grade 0.054, wetness 0.00, 896 m from the railway, 880 m from metal
+    ScatterRow::new(HeatPatch, 213.2, 1129.0).sized(8.18),
+    // 684: grade 0.062, wetness 0.00, 186 m from the railway, 128 m from metal
+    ScatterRow::new(HeatPatch, 233.4, -535.2).sized(10.76),
+    // 685: grade 0.061, wetness 0.00, 775 m from the railway, 620 m from metal
+    ScatterRow::new(HeatPatch, 234.1, 777.4).sized(8.67),
+    // 686: grade 0.046, wetness 0.00, 1011 m from the railway, 1059 m from metal
+    ScatterRow::new(HeatPatch, 238.4, 1363.5).sized(8.18),
+    // 687: grade 0.077, wetness 0.00, 657 m from the railway, 436 m from metal
+    ScatterRow::new(HeatPatch, 240.9, 542.5).sized(7.36),
+    // 688: grade 0.045, wetness 0.00, 127 m from the railway, 213 m from metal
+    ScatterRow::new(HeatPatch, 260.3, -838.1).sized(9.18),
+    // 689: grade 0.037, wetness 0.00, 912 m from the railway, 817 m from metal
+    ScatterRow::new(HeatPatch, 299.6, 965.5).sized(14.25),
+    // 690: grade 0.018, wetness 0.00, 219 m from the railway, 263 m from metal
+    ScatterRow::new(HeatPatch, 350.5, -818.4).sized(8.20),
+    // 691: grade 0.029, wetness 0.00, 239 m from the railway, 306 m from metal
+    ScatterRow::new(HeatPatch, 380.1, -850.1).sized(7.73),
+    // 692: grade 0.027, wetness 0.00, 271 m from the railway, 375 m from metal
+    ScatterRow::new(HeatPatch, 428.2, -901.2).sized(11.50),
+    // 693: grade 0.079, wetness 0.00, 1087 m from the railway, 983 m from metal
+    ScatterRow::new(HeatPatch, 443.3, 1075.5).sized(15.62),
+    // 694: grade 0.064, wetness 0.00, 1147 m from the railway, 1101 m from metal
+    ScatterRow::new(HeatPatch, 453.5, 1205.8).sized(14.62),
+    // 695: grade 0.080, wetness 0.00, 419 m from the railway, 350 m from metal
+    ScatterRow::new(HeatPatch, 462.0, -484.4).sized(8.29),
+    // 696: grade 0.059, wetness 0.00, 603 m from the railway, 571 m from metal
+    ScatterRow::new(HeatPatch, 462.6, -1.6).sized(13.18),
+    // 697: grade 0.061, wetness 0.00, 253 m from the railway, 712 m from metal
+    ScatterRow::new(HeatPatch, 515.8, -1267.6).sized(7.39),
+    // 698: grade 0.061, wetness 0.00, 1220 m from the railway, 1144 m from metal
+    ScatterRow::new(HeatPatch, 531.2, 1209.8).sized(14.17),
+    // 699: grade 0.064, wetness 0.00, 949 m from the railway, 710 m from metal
+    ScatterRow::new(HeatPatch, 554.2, 577.8).sized(11.05),
+    // 700: grade 0.041, wetness 0.00, 1036 m from the railway, 804 m from metal
+    ScatterRow::new(HeatPatch, 588.6, 699.2).sized(13.74),
+    // 701: grade 0.030, wetness 0.00, 1240 m from the railway, 1093 m from metal
+    ScatterRow::new(HeatPatch, 598.3, 1101.9).sized(13.32),
+    // 702: grade 0.060, wetness 0.00, 740 m from the railway, 711 m from metal
+    ScatterRow::new(HeatPatch, 612.4, 1.3).sized(9.39),
+    // 703: grade 0.042, wetness 0.00, 1241 m from the railway, 1070 m from metal
+    ScatterRow::new(HeatPatch, 619.8, 1054.5).sized(14.53),
+    // 704: grade 0.068, wetness 0.00, 298 m from the railway, 952 m from metal
+    ScatterRow::new(HeatPatch, 624.9, -1482.5).sized(12.18),
+    // 705: grade 0.062, wetness 0.00, 936 m from the railway, 719 m from metal
+    ScatterRow::new(HeatPatch, 633.0, 402.1).sized(14.24),
+    // 706: grade 0.073, wetness 0.00, 500 m from the railway, 526 m from metal
+    ScatterRow::new(HeatPatch, 643.0, -819.8).sized(18.19),
+    // 707: grade 0.035, wetness 0.00, 1245 m from the railway, 1043 m from metal
+    ScatterRow::new(HeatPatch, 662.9, 978.5).sized(9.63),
+    // 708: grade 0.056, wetness 0.00, 1068 m from the railway, 830 m from metal
+    ScatterRow::new(HeatPatch, 676.0, 603.5).sized(8.65),
+    // 709: grade 0.050, wetness 0.00, 1307 m from the railway, 998 m from metal
+    ScatterRow::new(CrawlingShimmer, -1425.2, -505.4).sized(11.88),
+    // 710: grade 0.025, wetness 0.00, 1117 m from the railway, 918 m from metal
+    ScatterRow::new(CrawlingShimmer, -1418.6, -148.2).sized(9.59),
+    // 711: grade 0.042, wetness 0.00, 1476 m from the railway, 1192 m from metal
+    ScatterRow::new(CrawlingShimmer, -1413.8, -897.2).sized(5.48),
+    // 712: grade 0.018, wetness 0.00, 1321 m from the railway, 1013 m from metal
+    ScatterRow::new(CrawlingShimmer, -1342.2, -693.4).sized(7.06),
+    // 713: grade 0.038, wetness 0.00, 638 m from the railway, 799 m from metal
+    ScatterRow::new(CrawlingShimmer, -1313.8, 797.7).sized(8.29),
+    // 714: grade 0.058, wetness 0.00, 720 m from the railway, 734 m from metal
+    ScatterRow::new(CrawlingShimmer, -1285.2, 522.8).sized(7.58),
+    // 715: grade 0.062, wetness 0.00, 1032 m from the railway, 766 m from metal
+    ScatterRow::new(CrawlingShimmer, -1257.4, -245.2).sized(4.27),
+    // 716: grade 0.078, wetness 0.00, 662 m from the railway, 707 m from metal
+    ScatterRow::new(CrawlingShimmer, -1257.0, 604.1).sized(7.04),
+    // 717: grade 0.056, wetness 0.00, 511 m from the railway, 755 m from metal
+    ScatterRow::new(CrawlingShimmer, -1221.4, 904.9).sized(10.63),
+    // 718: grade 0.054, wetness 0.00, 452 m from the railway, 724 m from metal
+    ScatterRow::new(CrawlingShimmer, -1170.1, 934.4).sized(9.57),
+    // 719: grade 0.078, wetness 0.00, 626 m from the railway, 605 m from metal
+    ScatterRow::new(CrawlingShimmer, -1147.2, 439.1).sized(7.74),
+    // 720: grade 0.038, wetness 0.00, 233 m from the railway, 957 m from metal
+    ScatterRow::new(CrawlingShimmer, -1106.1, 1341.1).sized(8.07),
+    // 721: grade 0.055, wetness 0.00, 1119 m from the railway, 843 m from metal
+    ScatterRow::new(CrawlingShimmer, -1102.8, -721.7).sized(9.42),
+    // 722: grade 0.045, wetness 0.00, 1157 m from the railway, 934 m from metal
+    ScatterRow::new(CrawlingShimmer, -1076.4, -868.1).sized(5.45),
+    // 723: grade 0.023, wetness 0.00, 389 m from the railway, 599 m from metal
+    ScatterRow::new(CrawlingShimmer, -1069.3, 858.5).sized(8.79),
+    // 724: grade 0.070, wetness 0.00, 279 m from the railway, 775 m from metal
+    ScatterRow::new(CrawlingShimmer, -1068.5, 1137.8).sized(8.24),
+    // 725: grade 0.044, wetness 0.00, 1116 m from the railway, 921 m from metal
+    ScatterRow::new(CrawlingShimmer, -1019.0, -895.1).sized(10.27),
+    // 726: grade 0.049, wetness 0.00, 1151 m from the railway, 1044 m from metal
+    ScatterRow::new(CrawlingShimmer, -1010.7, -1044.9).sized(9.35),
+    // 727: grade 0.069, wetness 0.00, 976 m from the railway, 699 m from metal
+    ScatterRow::new(CrawlingShimmer, -986.2, -634.5).sized(10.68),
+    // 728: grade 0.077, wetness 0.00, 433 m from the railway, 428 m from metal
+    ScatterRow::new(CrawlingShimmer, -979.8, 539.0).sized(4.02),
+    // 729: grade 0.034, wetness 0.00, 313 m from the railway, 496 m from metal
+    ScatterRow::new(CrawlingShimmer, -970.9, 822.2).sized(5.57),
+    // 730: grade 0.051, wetness 0.00, 377 m from the railway, 426 m from metal
+    ScatterRow::new(CrawlingShimmer, -967.2, 652.2).sized(9.64),
+    // 731: grade 0.035, wetness 0.00, 466 m from the railway, 431 m from metal
+    ScatterRow::new(CrawlingShimmer, -945.1, 371.6).sized(6.35),
+    // 732: grade 0.066, wetness 0.00, 299 m from the railway, 431 m from metal
+    ScatterRow::new(CrawlingShimmer, -930.3, 763.7).sized(3.62),
+    // 733: grade 0.026, wetness 0.00, 32 m from the railway, 942 m from metal
+    ScatterRow::new(CrawlingShimmer, -924.8, 1430.2).sized(13.00),
+    // 734: grade 0.069, wetness 0.00, 273 m from the railway, 366 m from metal
+    ScatterRow::new(CrawlingShimmer, -881.5, 716.8).sized(7.26),
+    // 735: grade 0.037, wetness 0.00, 263 m from the railway, 334 m from metal
+    ScatterRow::new(CrawlingShimmer, -858.7, 689.0).sized(7.07),
+    // 736: grade 0.052, wetness 0.00, 629 m from the railway, 339 m from metal
+    ScatterRow::new(CrawlingShimmer, -837.1, -166.6).sized(14.48),
+    // 737: grade 0.015, wetness 0.00, 857 m from the railway, 670 m from metal
+    ScatterRow::new(CrawlingShimmer, -809.6, -728.9).sized(9.19),
+    // 738: grade 0.067, wetness 0.00, 922 m from the railway, 967 m from metal
+    ScatterRow::new(CrawlingShimmer, -734.5, -1173.2).sized(3.58),
+    // 739: grade 0.057, wetness 0.00, 904 m from the railway, 967 m from metal
+    ScatterRow::new(CrawlingShimmer, -703.2, -1219.1).sized(5.31),
+    // 740: grade 0.079, wetness 0.00, 777 m from the railway, 762 m from metal
+    ScatterRow::new(CrawlingShimmer, -667.9, -881.3).sized(3.87),
+    // 741: grade 0.070, wetness 0.00, 717 m from the railway, 601 m from metal
+    ScatterRow::new(CrawlingShimmer, -662.9, -716.1).sized(3.54),
+    // 742: grade 0.059, wetness 0.00, 658 m from the railway, 469 m from metal
+    ScatterRow::new(CrawlingShimmer, -660.4, -577.0).sized(8.70),
+    // 743: grade 0.043, wetness 0.00, 737 m from the railway, 655 m from metal
+    ScatterRow::new(CrawlingShimmer, -659.1, -773.3).sized(13.89),
+    // 744: grade 0.036, wetness 0.00, 877 m from the railway, 1030 m from metal
+    ScatterRow::new(CrawlingShimmer, -619.3, -1409.9).sized(8.79),
+    // 745: grade 0.062, wetness 0.00, 774 m from the railway, 805 m from metal
+    ScatterRow::new(CrawlingShimmer, -613.0, -1061.8).sized(5.13),
+    // 746: grade 0.058, wetness 0.00, 191 m from the railway, 283 m from metal
+    ScatterRow::new(CrawlingShimmer, -578.7, 254.4).sized(5.45),
+    // 747: grade 0.071, wetness 0.00, 701 m from the railway, 766 m from metal
+    ScatterRow::new(CrawlingShimmer, -516.5, -1133.9).sized(3.53),
+    // 748: grade 0.072, wetness 0.00, 343 m from the railway, 740 m from metal
+    ScatterRow::new(CrawlingShimmer, -474.5, 1330.3).sized(5.81),
+    // 749: grade 0.025, wetness 0.00, 69 m from the railway, 220 m from metal
+    ScatterRow::new(CrawlingShimmer, -433.6, 253.4).sized(7.52),
+    // 750: grade 0.052, wetness 0.00, 245 m from the railway, 330 m from metal
+    ScatterRow::new(CrawlingShimmer, -400.8, 908.7).sized(4.90),
+    // 751: grade 0.062, wetness 0.00, 456 m from the railway, 849 m from metal
+    ScatterRow::new(CrawlingShimmer, -395.8, 1434.2).sized(13.94),
+    // 752: grade 0.064, wetness 0.00, 405 m from the railway, 702 m from metal
+    ScatterRow::new(CrawlingShimmer, -387.8, 1285.0).sized(7.99),
+    // 753: grade 0.043, wetness 0.00, 341 m from the railway, 449 m from metal
+    ScatterRow::new(CrawlingShimmer, -341.2, 1014.9).sized(6.48),
+    // 754: grade 0.028, wetness 0.11, 383 m from the railway, 407 m from metal
+    ScatterRow::new(CrawlingShimmer, -327.1, -646.5).sized(9.77),
+    // 755: grade 0.041, wetness 0.00, 423 m from the railway, 583 m from metal
+    ScatterRow::new(CrawlingShimmer, -219.1, -1158.7).sized(7.96),
+    // 756: grade 0.046, wetness 0.00, 606 m from the railway, 787 m from metal
+    ScatterRow::new(CrawlingShimmer, -181.8, 1315.7).sized(5.36),
+    // 757: grade 0.061, wetness 0.00, 301 m from the railway, 229 m from metal
+    ScatterRow::new(CrawlingShimmer, -130.5, 465.3).sized(6.35),
+    // 758: grade 0.040, wetness 0.12, 46 m from the railway, 375 m from metal
+    ScatterRow::new(CrawlingShimmer, -122.4, -283.2).sized(10.01),
+    // 759: grade 0.072, wetness 0.00, 346 m from the railway, 260 m from metal
+    ScatterRow::new(CrawlingShimmer, -98.7, 500.8).sized(6.19),
+    // 760: grade 0.052, wetness 0.00, 464 m from the railway, 419 m from metal
+    ScatterRow::new(CrawlingShimmer, -68.8, 686.6).sized(5.87),
+    // 761: grade 0.059, wetness 0.00, 205 m from the railway, 288 m from metal
+    ScatterRow::new(CrawlingShimmer, -65.8, -906.6).sized(7.75),
+    // 762: grade 0.052, wetness 0.00, 121 m from the railway, 221 m from metal
+    ScatterRow::new(CrawlingShimmer, -49.8, -55.1).sized(4.97),
+    // 763: grade 0.032, wetness 0.00, 606 m from the railway, 595 m from metal
+    ScatterRow::new(CrawlingShimmer, -43.4, 990.7).sized(11.07),
+    // 764: grade 0.042, wetness 0.00, 576 m from the railway, 546 m from metal
+    ScatterRow::new(CrawlingShimmer, -42.8, 913.9).sized(11.66),
+    // 765: grade 0.074, wetness 0.00, 82 m from the railway, 135 m from metal
+    ScatterRow::new(CrawlingShimmer, 105.4, -475.2).sized(3.08),
+    // 766: grade 0.064, wetness 0.00, 36 m from the railway, 302 m from metal
+    ScatterRow::new(CrawlingShimmer, 130.3, -975.1).sized(11.92),
+    // 767: grade 0.071, wetness 0.00, 67 m from the railway, 535 m from metal
+    ScatterRow::new(CrawlingShimmer, 165.4, -1206.1).sized(11.78),
+    // 768: grade 0.053, wetness 0.00, 849 m from the railway, 811 m from metal
+    ScatterRow::new(CrawlingShimmer, 214.3, 1006.3).sized(5.76),
+    // 769: grade 0.064, wetness 0.00, 122 m from the railway, 330 m from metal
+    ScatterRow::new(CrawlingShimmer, 290.1, -957.7).sized(4.11),
+    // 770: grade 0.074, wetness 0.00, 155 m from the railway, 348 m from metal
+    ScatterRow::new(CrawlingShimmer, 324.4, -957.9).sized(10.91),
+    // 771: grade 0.016, wetness 0.00, 279 m from the railway, 210 m from metal
+    ScatterRow::new(CrawlingShimmer, 355.2, -617.8).sized(12.80),
+    // 772: grade 0.062, wetness 0.00, 844 m from the railway, 607 m from metal
+    ScatterRow::new(CrawlingShimmer, 493.7, 467.1).sized(7.20),
+    // 773: grade 0.031, wetness 0.00, 1127 m from the railway, 967 m from metal
+    ScatterRow::new(CrawlingShimmer, 515.9, 1006.6).sized(14.49),
+    // 774: grade 0.073, wetness 0.00, 294 m from the railway, 617 m from metal
+    ScatterRow::new(CrawlingShimmer, 523.4, -1145.0).sized(6.65),
+    // 775: grade 0.078, wetness 0.00, 326 m from the railway, 665 m from metal
+    ScatterRow::new(CrawlingShimmer, 565.0, -1173.2).sized(14.90),
+    // 776: grade 0.020, wetness 0.00, 419 m from the railway, 460 m from metal
+    ScatterRow::new(CrawlingShimmer, 565.0, -839.0).sized(12.17),
+    // 777: grade 0.051, wetness 0.00, 494 m from the railway, 441 m from metal
+    ScatterRow::new(CrawlingShimmer, 587.2, -646.2).sized(11.02),
+    // 778: grade 0.067, wetness 0.00, 411 m from the railway, 746 m from metal
+    ScatterRow::new(CrawlingShimmer, 659.3, -1196.1).sized(5.20),
 ]

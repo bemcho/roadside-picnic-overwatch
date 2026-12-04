@@ -47,7 +47,6 @@ impl Shape {
 
     /// The most the profile strays from 1.0 on any bearing, at most: the
     /// sum of its amplitudes.
-    #[cfg(test)]
     pub(crate) fn wobble(&self) -> f32 {
         let terms = self.0.as_chunks::<2>().0;
         terms.iter().map(|[amplitude, _]| amplitude.abs()).sum()
@@ -93,6 +92,12 @@ impl Footprint {
         offset.length() - self.reach_toward(offset)
     }
 
+    /// The farthest it can reach on any bearing, at most, without sampling:
+    /// the radius with the outline's amplitudes added.
+    pub(crate) fn bound(&self) -> f32 {
+        self.radius * (1.0 + self.shape.wobble())
+    }
+
     #[cfg(test)]
     /// Its farthest reach on any bearing.
     pub(crate) fn extent(&self) -> f32 {
@@ -126,6 +131,10 @@ pub(crate) const LARGEST_BALD: f32 = 31.5;
 
 /// Every anomaly's footprint, one per row of `placements()` in save order,
 /// baked once (`footprint_bake.rs`, `bake_footprints`).
+#[allow(
+    clippy::approx_constant,
+    reason = "Generated terms: a baked amplitude or phase may land on a constant"
+)]
 pub(crate) const FOOTPRINTS: &[Footprint] = include!("footprint/rows.rs");
 
 /// Gives each placement its baked footprint; a row the table does not yet

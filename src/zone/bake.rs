@@ -50,7 +50,7 @@ const WALL_CLEARANCE: f32 = 10.0;
 const MIST_BAND: f32 = 200.0;
 
 /// Wood shallower than this is open ground.
-const OPEN: f32 = 0.3;
+pub(crate) const OPEN: f32 = 0.3;
 /// The ring of samples a dip or a saddle is judged by, in meters out.
 const RING: f32 = 6.0;
 /// A jelly's spot lies this far below the ring's mean, at least.
@@ -62,7 +62,7 @@ const GRINDER_GAP: f32 = 14.0;
 const STEEP: f32 = 0.35;
 /// Flat enough for a bald or a ghost, and for a heat patch.
 const BALD_GRADE: f32 = 0.05;
-const HEAT_GRADE: f32 = 0.08;
+pub(crate) const HEAT_GRADE: f32 = 0.08;
 /// A ghost keeps within this of a site.
 const GHOST_REACH: f32 = 40.0;
 /// Lightning wants wet ground near the railway or metal.
@@ -72,7 +72,7 @@ const LIGHTNING_REACH: f32 = 25.0;
 const PAIR_SPAN: (f32, f32) = (8.0, 14.0);
 /// A heat patch keeps this far from water, on ground no wetter than this.
 const HEAT_WATER: f32 = 40.0;
-const HEAT_WET: f32 = 0.25;
+pub(crate) const HEAT_WET: f32 = 0.25;
 /// Fluff drifts this far either side of the railway or the pylon line,
 /// best at `FLUFF_BEST`.
 const FLUFF_BAND: (f32, f32) = (4.0, 20.0);
@@ -537,7 +537,7 @@ pub(crate) struct Shortage {
 /// best-scoring legal candidates"). Lightning's wet ground lies 63 m and more
 /// from the railway in this world: it ranks the wet ground by nearness to
 /// the railway or metal, however far. The other kinds have no fallback.
-fn fallback_score(kind: AnomalyKind, f: &Features) -> Option<f32> {
+pub(crate) fn fallback_score(kind: AnomalyKind, f: &Features) -> Option<f32> {
     let near = f.rail.min(f.metal);
     (kind == AnomalyKind::Lightning && !f.in_site && f.wetness > LIGHTNING_WET)
         .then(|| f.wetness + 1.0 - near / LIGHTNING_REACH)
@@ -1253,6 +1253,8 @@ mod tests {
         });
         // The maze's walls follow the first batch (`maze.rs`).
         rows.extend(super::super::maze::batch(&inputs));
+        // The saturation follows the walls (`saturation.rs`).
+        rows.extend(super::super::saturation::batch(&inputs, &baked));
         // The save keys anomalies by index: a bake may only append.
         assert!(
             rows.starts_with(SCATTER),

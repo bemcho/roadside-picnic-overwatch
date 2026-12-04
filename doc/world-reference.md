@@ -1777,11 +1777,12 @@ the stalker stands still.
   stalker drops dead 180 s later, wherever they are, every other anomaly
   still taking them meanwhile; dying of anything else clears it,
   `heal_on_respawn`); merry ghost 3.5 / 3
-  (active 14 s of every 45; it kills a body standing in it and throws one lying
+  (a scatter row's by its own size, 0.5-4 times that, `Anomaly::variety`; active 14 s of every 45; it kills a body standing in it and throws one lying
   low 2-4 m straight out, clear of its whirl when that is in reach, alive:
   `Effect::Shove`, `shove`, `Shoved`, landed on the ground by `throw_shoved`); shadow 1.5 (harmless); lightning 4 / 12 (a bolt
   every 9 s after 1.5 s of sparks; prone bodies are spared); heat patch
-  12 / 3 (scorches after 2.5 s); crawling shimmer 6 / 8 (takes only what
+  12 / 3 (scorches after 2.5 s); crawling shimmer 6 / 8 (a scatter row's 0.5-2.5 times that, its footprint,
+  refraction sphere and lethal reach scaling together; takes only what
   moves: walking, running, crawling or climbing; a body standing or lying
   still, the stalker prone or Arthur down, is spared, `Gait::is_moving`, test
   `a_shimmer_spares_a_body_lying_still`); the ramp grinder reaches 4.8. Every `Mortal` body is a victim, judged on
@@ -1845,11 +1846,11 @@ the stalker stands still.
   | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
   | Burning fluff | 18 white tufts drifting on the `Wind` | silent | burns the unsuited |
   | Silver cobweb | threads that show after 1.5 s within 6 m in the dim | a dry crackle when torn | the heart stops later |
-  | Merry ghost | dead leaves circle and tumble in its dust devil over a heap of planks; calm after | a rising whistle, a gust as it whirls (the birds flush) | flings a nut up; shoves or kills while it plays |
+  | Merry ghost | dead leaves circle and tumble in its dust devil over a heap of planks; calm after | a rising whistle (a bigger one's lower: pitch / sqrt(size)), a gust as it whirls (louder the bigger; the birds flush) | flings a nut up; shoves or kills while it plays |
   | Shadow | a tyre whose shadow falls toward the sun | silent | harmless |
   | Green lightning | lilac sparks for 1.5 s, then a bolt; scorched glassy streaks across a linked pair's gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
   | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
-  | Crawling shimmer | a refracting lump of air drifting ±45 m | ticks like a clock | takes whatever moves |
+  | Crawling shimmer | a refracting lump of air drifting ±45 m, by its row's size and pace (below) | ticks like a clock, as fast as it drifts | takes whatever moves |
 
   `zone/influence.rs` bakes the fixed placements into one 1720 x 1720
   RGBA8 image at load (one texel per 2 m, 11.3 MiB): R/G encode outward
@@ -2004,6 +2005,63 @@ the stalker stands still.
   route tests walk the marked road and Chapter 4 round the rows and plugs
   (`player/orders.rs`). The rows breed no artifacts yet: that needs
   `bake_artifacts` on a fresh `--dump-colliders`.
+  **The saturation** (`src/zone/saturation.rs`, tests only; rows 153-778,
+  626 rows appended by `bake_scatter` after the maze's, `.sized` by design;
+  2026-12-03, todo items "Saturate the whole Zone", "More merry ghosts, four
+  different kinds", "More green lightnings" and "Crawling shimmers of
+  different sizes and speeds", one bake). Random-sequential fill of the bake's
+  legal lattice spots, a kind after another from the scarcest ground:
+  lightning 8 pairs (16 rows), merry ghost 120, crawling shimmer 70, witch's
+  jelly 60, heat patch 100, mosquito bald 260 (grinders, fluff and cobwebs
+  keep to the first batch: their ground is road or interior). Each row's worst
+  outline (mean radius x 1.35, a bald's 1.0) keeps 6 m (12 m of its own kind)
+  from every other footprint, 5 + 4 m from every marked route (so the
+  crater road and the marked road keep their beds: the Golden Sphere's one
+  entry is untouched), clear of every site and its 3 m corridor, off water,
+  roads (road mask under 0.5 over the whole disc, sampled every 4 m), the
+  yard, the mist's band and the baked artifacts (25 m from a loose one, 1 m
+  from a bred one), and off the **lanes**: the ways the maze's pins find
+  between the Perimeter, the Garage and the Quarry on the game's own grid
+  (`pins::Grid::way_paths`), widened 10 m either side. **Ghosts** need no
+  site (the first batch's 40 m rule is dropped), only flat open sunlit
+  ground, in four classes round-robin, 30 each: radius 1.75, 3.5, 7 and 14 m
+  (0.5, 1, 2, 4 times the usual), `whirl_pace` = 1 / size, so the spin runs
+  2, 1, 0.5 and 0.25 times the usual (small and quick to big and slow); the
+  dust devil is `variety` times as wide and tall, its planks strewn as wide,
+  the whistle `1 / sqrt(variety)` times the pitch and the gust `0.9 *
+  sqrt(variety)` (0.7-1.6) as loud; the whirl's timing (14 s of 45) and the
+  fling rule are the usual. **Shimmers** run 0.5-2.5 times 6 m, log-uniform;
+  `drift_pace(variety)` is 3 at 0.5, 1 at 1 and 0.5 at 2.5 (log-linear
+  between), the swing period 150 s / pace along a seeded line
+  (`shimmer_line`, by the row's place), the sphere and its height
+  `variety` times as large, the tick's playback speed the pace; the swing
+  stays 30 m off every marked route; the open ground's and Chapter 4's sent
+  shimmer keep variety 1 (rows under 41 are the story's). **Lightning** pairs
+  lie by the first batch's fallback (wet ground ranked by nearness to the
+  railway or metal, 8-14 m apart), 120 m from any other bolt; the book names
+  no places for the green lightning, so these follow the bake's rule alone.
+  Jellies, heat patches and balds are sized as the first batch's kinds
+  (jelly and heat 0.6-1.6 times, bald 3-7 times). The footprint bake wobbles
+  them like any scatter row (a bald round) and found nothing to shrink.
+  Density over the 675 ha of the bake's window: 153 rows (0.23 per ha) ->
+  779 (1.15 per ha, 5.1 times), 1.6% -> 8.7% of the ground under a footprint;
+  every 500 m cell of the Zone's interior now holds 9-46 rows (before 0-30,
+  most of them on the way to the Sphere); MazeLab on the 779: 4 ways each
+  between the Perimeter, the Garage and the Quarry, directness 1.13 / 1.09 /
+  1.15, the Sphere 1 way, 14 sealed pockets of 400 m2 or more (16 before), 83%
+  of the walkable 598 ha in one open field (anomalies take 61 ha), the
+  marked road's longest untripped stretch 91 m, Chapter 4's track 509 m
+  (unchanged: the lanes and route clearance keep it open). Pinned in
+  `saturation.rs` (counts, the wave's digest, ghost classes and paces,
+  shimmer sizes, paces and swings, bolts linked and spread, no row in a
+  forbidden zone or overlapping another, density at least 4 times) beside
+  the maze's pins, run with the wave counted as walls. The new rows breed no
+  artifacts yet (that needs `bake_artifacts` on a fresh `--dump-colliders`;
+  the artifact table and its digest are unchanged, and the one test tying
+  artifacts to anomalies reads only rows that breed). Regenerate: `dump_`
+  tests, `bake_scatter`, `bake_footprints`, a new dump, MazeLab, DressingLab
+  (`--iterations 120000`: coverage 0.94, 20 000 left it at 0.85) and
+  `bake_dressing` (1 286 rows in 274 tiles, 10 stashes kept).
 - **Zone dressing inputs** (`src/zone/dump.rs`, `src/story/dump.rs`,
   `src/world/dump.rs`; design 8, plan `2026-12-01-zone-ambient-saturation`,
   task 1): what DressingLab (`~/Projects/Hobby/julia-projects/DressingLab`)
