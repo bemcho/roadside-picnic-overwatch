@@ -42,6 +42,23 @@ use world::WorldPlugin;
 use zone::ZonePlugin;
 
 fn main() {
+    // A separate launch path; never install stock gameplay or saves in the
+    // sandbox. Reject an unsupported explicit flag rather than starting a save.
+    if std::env::args()
+        .skip(1)
+        .any(|arg| arg == "--experimental-ragdoll")
+    {
+        #[cfg(all(feature = "experimental-ragdoll", not(target_arch = "wasm32")))]
+        {
+            player::ragdoll_experiment::run();
+            return;
+        }
+        #[cfg(not(all(feature = "experimental-ragdoll", not(target_arch = "wasm32"))))]
+        {
+            eprintln!("--experimental-ragdoll requires native --features experimental-ragdoll");
+            std::process::exit(2);
+        }
+    }
     let mut app = App::new();
     // Asset sources are built with `AssetPlugin`, so the RAM source comes first.
     #[cfg(not(target_arch = "wasm32"))]
@@ -101,6 +118,8 @@ fn main() {
         collider_dump::ColliderDumpPlugin,
         playtest_aid::PlaytestAidPlugin,
     ));
+    #[cfg(all(feature = "experimental-ragdoll", target_os = "linux"))]
+    player::ragdoll_experiment::timing::install(&mut app);
     app.run();
 }
 

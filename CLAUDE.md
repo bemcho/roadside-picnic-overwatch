@@ -128,6 +128,34 @@ stalker's world position (X, Y, Z in meters; Y is up).
   it logs actual footstep audio sink creation for cadence measurement.
   `walk.sh` passes them after `--`.
 
+## Experimental avatar laboratory (native, opt-in)
+
+```bash
+cargo run --locked -j 2 --profile playtest --features experimental-ragdoll -- --experimental-ragdoll
+```
+
+This starts a separate labelled sandbox, without loading any save or installing
+the normal game/player/death systems. The feature alone does not enter it.
+Do not use the experiment as the stock avatar or consider A12 approved for
+integration. The sandbox uses the existing stalker and armored-car assets,
+the actual terrain triangles and bounded local collision.
+
+- **WASD**, **Shift**, **Space** — animation-led walk, run and ordinary hop
+- **F1/F2/F3** — front, rear or oblique armored-car crossing
+- **F4** — near-miss crossing (control)
+- **F5** — 5 m hard landing
+- **F6** — hard landing, then stage a real low ceiling only if clear of the settled body; the standing query rejects the rise
+- **F7** — hard landing on a deterministic shallow mire slope selected from
+  the actual baked bogs (its location and grade are logged)
+- **F8** — isolated fatal-override fixture: discard transient physics and
+  respawn the experimental actor; this does not exercise stock death
+- **R** — reset to the original firm-ground scene (also clears the mire fixture)
+- **Esc**, **Q** — pause, quit
+
+Use the shared playtest lock and memory checks for rendering. A Linux run
+can set `ROADSIDE_AVATAR_TIMING=/absolute/path/to/timing.csv` for opt-in process
+CPU, fixed-step and body/proxy counters; unset it for normal sampling-free runs.
+
 ## World reference
 
 `doc/world-reference.md` describes every system below in detail: behaviour,
