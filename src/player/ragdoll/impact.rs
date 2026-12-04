@@ -109,9 +109,7 @@ struct Hit {
 }
 
 fn detect(
-    time: Res<Time>,
-    phase: Res<State<InGamePhase>>,
-    scene: Res<State<CutScene>>,
+    (time, phase, scene): (Res<Time>, Res<State<InGamePhase>>, Res<State<CutScene>>),
     actor: Actor,
     hulls: Hulls,
     mut respawns: MessageReader<Respawn>,
