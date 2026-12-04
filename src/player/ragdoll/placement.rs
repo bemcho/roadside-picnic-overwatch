@@ -92,6 +92,31 @@ pub(in crate::player) fn proposed_pose_clear<'a>(
     })
 }
 
+/// Save a clear logical standing location close to the actual displaced
+/// body. Never serialize its joints, velocities, or an obstructed pose.
+pub(crate) fn safe_save_point<'a>(
+    terrain: &Terrain,
+    root: Vec3,
+    solids: impl IntoIterator<Item = (&'a Collider, &'a GlobalTransform)>,
+) -> Vec3 {
+    let solids: Vec<_> = solids.into_iter().collect();
+    if let Some(at) = clear_standing(terrain, root + Vec3::Y * 0.85, solids.iter().copied()) {
+        return at;
+    }
+    for radius in [0.5, 1.0, 2.0, 3.0, 4.0] {
+        for i in 0..8 {
+            let at = root.xz() + Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_4) * radius;
+            let rest = Vec3::new(at.x, terrain.mesh_height_at(at) + 0.85, at.y);
+            if let Some(stand) = clear_standing(terrain, rest, solids.iter().copied()) {
+                return stand;
+            }
+        }
+    }
+    // A deeply trapped avatar has no compatible standing save pose nearby.
+    // The stock recovery spawn is the same fallback as authored deaths.
+    crate::player::spawn_transform(terrain).translation
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

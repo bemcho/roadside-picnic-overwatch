@@ -473,14 +473,26 @@ fn attach_wheels(
 
 /// Gets the stalker into the nearest open seat they can reach, or out of the
 /// one they drive, on E.
-/// The stalker on the rescue helicopter's cable or aboard it.
-type SlungStalker<'w, 's> = Query<'w, 's, (), (With<Player>, With<Slung>)>;
+/// The stalker cannot board while held by the helicopter or a physical pose.
+type BoardingBlocked<'w, 's> = Query<
+    'w,
+    's,
+    (),
+    (
+        With<Player>,
+        Or<(
+            With<Slung>,
+            With<super::ExclusiveAvatarPose>,
+            With<super::Dying>,
+        )>,
+    ),
+>;
 
 pub(crate) fn interact_vehicle(
     mut commands: Commands,
     (keys, expedition): (Res<ButtonInput<KeyCode>>, Option<Res<State<Expedition>>>),
     terrain: Res<Terrain>,
-    (colliders, slung): (Solids, SlungStalker),
+    (colliders, slung): (Solids, BoardingBlocked),
     mut seats: Query<(Entity, &Seat, &Transform, Option<&mut Vehicle>), Without<Player>>,
     mut players: Driver,
     mut cameras: Query<&mut OrbitCamera>,
