@@ -5,7 +5,7 @@ fn avatar_proxy_tile_edge_matches_rendered_terrain() {
     let terrain = Terrain::new();
     for x in [-129.1, -127.3, 127.9, 128.1] {
         let at = Vec2::new(x, -422.7);
-        let mesh = terrain.experiment_ground_mesh(tile_at(at));
+        let mesh = terrain.collision_ground_mesh(tile_at(at));
         let positions = mesh
             .attribute(Mesh::ATTRIBUTE_POSITION)
             .expect("positions")

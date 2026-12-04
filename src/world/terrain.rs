@@ -455,14 +455,14 @@ impl Terrain {
         [exposed, wetness, ash, variation]
     }
 
-    /// Small patches of the actual detail grid for the isolated ragdoll scene.
-    #[cfg(all(feature = "experimental-ragdoll", not(target_arch = "wasm32")))]
-    pub(crate) const EXPERIMENT_TILE_SIZE: f32 = TILE_SIZE / 8.0;
+    /// Small patches of the actual detail grid for local ragdoll collision.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) const COLLISION_TILE_SIZE: f32 = TILE_SIZE / 8.0;
 
-    #[cfg(all(feature = "experimental-ragdoll", not(target_arch = "wasm32")))]
-    pub(crate) fn experiment_ground_mesh(&self, tile: IVec2) -> Mesh {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn collision_ground_mesh(&self, tile: IVec2) -> Mesh {
         self.build_grid(TerrainGrid {
-            origin: tile.as_vec2() * Self::EXPERIMENT_TILE_SIZE,
+            origin: tile.as_vec2() * Self::COLLISION_TILE_SIZE,
             spacing: SPACING,
             cells: CELLS / 8,
         })

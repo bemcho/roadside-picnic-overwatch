@@ -8,6 +8,8 @@ pub(crate) mod effort;
 mod lamps;
 mod orders;
 mod path;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod ragdoll;
 #[cfg(all(feature = "experimental-ragdoll", not(target_arch = "wasm32")))]
 pub(crate) mod ragdoll_experiment;
 mod route;

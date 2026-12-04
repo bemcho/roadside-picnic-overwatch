@@ -24,6 +24,8 @@ pub const DEFAULT_VRAM_GB: f32 = 6.0;
 pub struct LaunchOptions {
     /// Explicitly enter the separate, persistence-free experiment.
     pub experimental_ragdoll: bool,
+    /// Report the native local collision mirror counters once per second.
+    pub trace_avatar_proxies: bool,
     /// `--new`: start afresh without the load list.
     pub new: bool,
     /// `--continue`: load the newest save without the load list.
@@ -49,6 +51,7 @@ impl LaunchOptions {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--experimental-ragdoll" => options.experimental_ragdoll = true,
+                "--trace-avatar-proxies" => options.trace_avatar_proxies = true,
                 "--new" => options.new = true,
                 "--continue" => options.continue_game = true,
                 "--vram" => {
@@ -162,6 +165,7 @@ mod tests {
             parse(&[]),
             LaunchOptions {
                 experimental_ragdoll: false,
+                trace_avatar_proxies: false,
                 new: false,
                 continue_game: false,
                 vram_gb: None,
@@ -179,6 +183,7 @@ mod tests {
             parse(&["--vram", "12", "--new"]),
             LaunchOptions {
                 experimental_ragdoll: false,
+                trace_avatar_proxies: false,
                 new: true,
                 continue_game: false,
                 vram_gb: Some(12.0),
@@ -192,6 +197,7 @@ mod tests {
             parse(&["--new", "--vram", "7.5"]),
             LaunchOptions {
                 experimental_ragdoll: false,
+                trace_avatar_proxies: false,
                 new: true,
                 continue_game: false,
                 vram_gb: Some(7.5),
@@ -222,6 +228,7 @@ mod tests {
             parse(&["--vram", "--new"]),
             LaunchOptions {
                 experimental_ragdoll: false,
+                trace_avatar_proxies: false,
                 new: true,
                 continue_game: false,
                 vram_gb: None,
