@@ -288,6 +288,15 @@ pub(crate) struct Carrier {
 }
 
 impl Carrier {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::player) fn stop_for_impact(&mut self) -> bool {
+        if matches!(self.leg, Leg::Taken { .. }) {
+            return false;
+        }
+        self.speed = 0.0;
+        true
+    }
+
     /// Parked in its bay, at the start of its schedule.
     pub(crate) fn new() -> Self {
         Self {
@@ -879,14 +888,19 @@ pub(crate) fn drive_carrier(
     time: Res<Time>,
     terrain: Res<Terrain>,
     others: InTheWay,
-    mut carriers: Query<(&mut Carrier, &mut Transform, &mut Seat)>,
+    mut carriers: Query<(
+        &mut Carrier,
+        &mut Transform,
+        &mut Seat,
+        Has<super::ImpactYield>,
+    )>,
     mut wheels: Wheels,
 ) {
     let dt = time.delta_secs();
-    let Ok((mut carrier, mut pose, mut seat)) = carriers.single_mut() else {
+    let Ok((mut carrier, mut pose, mut seat, impact_yield)) = carriers.single_mut() else {
         return;
     };
-    if !matches!(carrier.leg, Leg::Taken { .. }) {
+    if !impact_yield && !matches!(carrier.leg, Leg::Taken { .. }) {
         carrier.advance(dt, |at, toward| {
             others
                 .iter()

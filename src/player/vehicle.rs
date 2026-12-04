@@ -149,6 +149,11 @@ impl Default for Vehicle {
 #[derive(Component)]
 pub(crate) struct Driving(pub(crate) Entity);
 
+/// A confirmed physical-avatar contact holds the autonomous hull still
+/// until its vicinity is clear. The native adapter alone inserts it.
+#[derive(Component)]
+pub(super) struct ImpactYield;
+
 /// Something the stalker can climb into and drive: its footprint, which
 /// they reach for its door and step out beside, and whether it stands still
 /// for them to get in.

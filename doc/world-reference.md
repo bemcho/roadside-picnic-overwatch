@@ -3451,7 +3451,11 @@ the stalker stands still.
   use the pre-contact vertical speed and actual accepted drop; 6.5 m/s
   downward speed triggers physical recovery, ordinary hops and step-downs
   continue animation-led. The adapter runs once per render interval, not
-  once per fixed tick. Vehicle yielding and controls are unchanged.
+  once per fixed tick. A confirmed physical hit resets the involved autonomous
+  mover's speed and holds it near the downed avatar, preventing continuing
+  push from its existing braking distance. Ordinary yielding resumes when
+  the body clears the source or regains ordinary pose. Player-controlled and
+  parked vehicles are untouched.
   Physical ownership blocks boarding and new rescue input. Native simulation
   remains active with unseen animation graphs suspended; pause freezes its
   clock. Load's Respawn event clears all transient bodies before fixed

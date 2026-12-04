@@ -155,7 +155,8 @@ physical/recovery pose exclusively controls the body. The camera follows the
 displaced gameplay root and controls return after a clear supported rise.
 Moving ground vehicles can cause a knockdown during contact; fast falls
 can trigger one on accepted landing. Ordinary traffic yielding and hopping
-remain intact. While physical, boarding and new rescue requests are disabled.
+remain intact. A confirmed hard contact makes the involved autonomous
+vehicle stop and keep yielding while the physical body stays nearby. While physical, boarding and new rescue requests are disabled.
 Pause freezes the solver; load and respawn remove transient bodies. Fatal
 events retain their existing authored death path. A physical-state save
 records a nearby clear logical standing point, using the same save format.

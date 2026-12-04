@@ -2213,7 +2213,9 @@ handoff. The accepted pair displacement uses one render dt regardless of
 the number of fixed updates. Pose the ordinary hull's local collision
 pillars with both transforms, solve horizontal swept entry, check vertical
 overlap and closing/hull approach speed. The earliest valid source emits
-one event; its contact latch remains until the hull clears the avatar.
+one event; its contact latch remains until the hull clears the avatar. A confirmed pose handoff stops the involved
+autonomous mover and holds its ordinary lane motion near the physical avatar;
+uninvolved traffic and player-driven vehicles retain their controls.
 Transitions from airborne to grounded use actual vertical drop and the
 pre-contact motion. Neither detector changes stock movement.
 

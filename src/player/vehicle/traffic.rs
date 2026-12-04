@@ -279,6 +279,13 @@ pub(crate) struct Traffic {
     roll: f32,
 }
 
+impl Traffic {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::player) fn stop_for_impact(&mut self) {
+        self.speed = 0.0;
+    }
+}
+
 /// A roof beacon's glow, lit for half of each flash; `phase` staggers a pair.
 #[derive(Component)]
 pub(crate) struct Beacon {
@@ -478,14 +485,22 @@ pub(crate) fn drive_traffic(
     time: Res<Time>,
     terrain: Res<Terrain>,
     others: Others,
-    mut cars: Query<(Entity, &mut Traffic, &mut Transform), Without<CarWheel>>,
+    mut cars: Query<
+        (
+            Entity,
+            &mut Traffic,
+            &mut Transform,
+            Has<super::ImpactYield>,
+        ),
+        Without<CarWheel>,
+    >,
     mut wheels: Wheels,
     parents: Query<&ChildOf>,
 ) {
     let dt = time.delta_secs();
     let fleet: Vec<(Entity, Vec2, Vec2)> = cars
         .iter()
-        .map(|(entity, car, transform)| {
+        .map(|(entity, car, transform, _)| {
             (
                 entity,
                 transform.translation.xz(),
@@ -493,15 +508,16 @@ pub(crate) fn drive_traffic(
             )
         })
         .collect();
-    for (entity, mut car, mut transform) in &mut cars {
+    for (entity, mut car, mut transform, impact_yield) in &mut cars {
         let me = (
             entity,
             transform.translation.xz(),
             car.lane.heading(car.along),
         );
-        let blocked = others
-            .iter()
-            .any(|other| in_the_way(me.1, me.2, other.translation.xz()))
+        let blocked = impact_yield
+            || others
+                .iter()
+                .any(|other| in_the_way(me.1, me.2, other.translation.xz()))
             || fleet.iter().any(|&other| yields(me, other));
         let sharp = (0..5).any(|k| car.lane.bend(car.along + 3.0 * k as f32).abs() > SHARP);
         let target = match (blocked, sharp) {
@@ -529,7 +545,7 @@ pub(crate) fn drive_traffic(
         let car = parents
             .iter_ancestors(entity)
             .find_map(|ancestor| cars.get(ancestor).ok());
-        if let Some((_, car, _)) = car {
+        if let Some((_, car, _, _)) = car {
             let gear = (car.steer, car.roll, [Vec3::ZERO; 4]);
             pose_wheel(&mut transform, wheel.slot, wheel.rest, gear);
         }

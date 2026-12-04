@@ -8,7 +8,10 @@ use bevy::prelude::*;
 use crate::{
     player::{
         Dying, ExclusiveAvatarPose, Locomotion, Player, Respawn,
-        vehicle::{Carrier, Driving, Patrol, Traffic, Vehicle},
+        vehicle::{
+            Carrier, Driving, ImpactYield, Patrol, Traffic, Vehicle, drive_carrier, drive_patrol,
+            drive_traffic,
+        },
     },
     states::{AppState, CutScene, InGamePhase},
     world::{Body, Collider, Pillar, Slung},
@@ -62,6 +65,7 @@ struct Contacts {
     actor: Option<ActorSample>,
     hulls: HashMap<Entity, Transform>,
     latched: HashSet<Entity>,
+    pending_vehicle: Option<(Entity, Knockdown)>,
 }
 
 impl Contacts {
@@ -84,6 +88,14 @@ pub(super) fn install(app: &mut App) {
             PostUpdate,
             detect
                 .before(super::recovery::receive_requests)
+                .run_if(in_state(AppState::InGame)),
+        )
+        .add_systems(
+            Update,
+            release_yields
+                .before(drive_traffic)
+                .before(drive_patrol)
+                .before(drive_carrier)
                 .run_if(in_state(AppState::InGame)),
         )
         .add_systems(OnExit(AppState::InGame), clear_contacts);
@@ -117,6 +129,7 @@ fn detect(
     mut contacts: ResMut<Contacts>,
     mut requests: MessageWriter<Knockdown>,
 ) {
+    contacts.pending_vehicle = None;
     if respawns.read().count() > 0 || *scene.get() != CutScene::Off {
         contacts.latched.clear();
         return;
@@ -188,11 +201,13 @@ fn detect(
             "Avatar A10: vehicle contact {entity:?} fraction={:.3} closing={:.3}m/s point={:?} delta_velocity={:?}",
             hit.fraction, hit.speed, hit.point, hit.impulse
         );
-        requests.write(Knockdown {
+        let request = Knockdown {
             target: now.entity,
             point: hit.point,
             impulse: hit.impulse,
-        });
+        };
+        contacts.pending_vehicle = Some((entity, request));
+        requests.write(request);
     } else if let Some(hit) = landing(old, now, dt) {
         info!(
             "Avatar A10: hard landing at {:?} downward_speed={:.3}m/s delta_velocity={:?}",
@@ -203,6 +218,59 @@ fn detect(
             point: hit.point,
             impulse: hit.impulse,
         });
+    }
+}
+
+/// Only the request that actually took physical pose ownership may stop the
+/// involved autonomous mover. A staged/rejected event and the player-driven
+/// armored vehicle have no braking side effect.
+pub(super) fn confirm_vehicle_impact(world: &mut World, accepted: Knockdown) {
+    let Some((source, request)) = world
+        .get_resource_mut::<Contacts>()
+        .and_then(|mut contacts| contacts.pending_vehicle.take())
+    else {
+        return;
+    };
+    if request.target != accepted.target
+        || request.point != accepted.point
+        || request.impulse != accepted.impulse
+    {
+        return;
+    }
+    let stopped = if let Some(mut traffic) = world.get_mut::<Traffic>(source) {
+        traffic.stop_for_impact();
+        true
+    } else if let Some(mut patrol) = world.get_mut::<Patrol>(source) {
+        patrol.stop_for_impact();
+        true
+    } else if let Some(mut carrier) = world.get_mut::<Carrier>(source) {
+        carrier.stop_for_impact()
+    } else {
+        false
+    };
+    if stopped {
+        world.entity_mut(source).insert(ImpactYield);
+        info!("Avatar A10: autonomous hull {source:?} stopped for accepted impact");
+    }
+}
+
+fn release_yields(
+    mut commands: Commands,
+    mut respawns: MessageReader<Respawn>,
+    avatar: Query<&Transform, (With<Player>, With<super::RecoveryPhase>)>,
+    held: Query<(Entity, &Transform, &Collider), With<ImpactYield>>,
+) {
+    let reset = respawns.read().count() > 0;
+    let body = avatar.single().ok();
+    for (entity, pose, collider) in &held {
+        let near_body = body.is_some_and(|at| {
+            collider
+                .posed(&GlobalTransform::from(*pose))
+                .any(|pillar| pillar.xz().distance(at.translation.xz()) < pillar.radius + 2.0)
+        });
+        if reset || !near_body {
+            commands.entity(entity).remove::<ImpactYield>();
+        }
     }
 }
 
@@ -445,5 +513,66 @@ mod tests {
         // The load/respawn frame rejects even a plausible swept crossing.
         app.world_mut().write_message(Respawn);
         assert!(frame(&mut app, -1.0).is_empty());
+    }
+
+    #[test]
+    fn avatar_impact_emergency_yield_only_for_confirmed_autonomous_contact() {
+        use bevy::ecs::system::RunSystemOnce;
+        const HULL: &[Pillar] = &[Pillar {
+            x: 0.0,
+            z: 0.0,
+            radius: 0.8,
+            bottom: 0.0,
+            top: 1.6,
+        }];
+        let mut world = World::new();
+        world.init_resource::<Contacts>();
+        world.init_resource::<Messages<Respawn>>();
+        let actor = world
+            .spawn((
+                Player::default(),
+                Transform::from_xyz(1.0, 0.0, 0.0),
+                super::super::RecoveryPhase::KnockedDown,
+            ))
+            .id();
+        let patrol = world
+            .spawn((Patrol::default(), Collider(HULL), Transform::IDENTITY))
+            .id();
+        let car = world
+            .spawn((Vehicle::default(), Collider(HULL), Transform::IDENTITY))
+            .id();
+        let hit = Knockdown {
+            target: actor,
+            point: Vec3::Y,
+            impulse: Vec3::X,
+        };
+        world.resource_mut::<Contacts>().pending_vehicle = Some((patrol, hit));
+        confirm_vehicle_impact(
+            &mut world,
+            Knockdown {
+                impulse: Vec3::Z,
+                ..hit
+            },
+        );
+        assert!(world.get::<ImpactYield>(patrol).is_none());
+        world.resource_mut::<Contacts>().pending_vehicle = Some((car, hit));
+        confirm_vehicle_impact(&mut world, hit);
+        assert!(world.get::<ImpactYield>(car).is_none());
+        world.resource_mut::<Contacts>().pending_vehicle = Some((patrol, hit));
+        confirm_vehicle_impact(&mut world, hit);
+        assert!(world.get::<ImpactYield>(patrol).is_some());
+        world
+            .run_system_once(release_yields)
+            .expect("yield while beside body");
+        assert!(world.get::<ImpactYield>(patrol).is_some());
+        world
+            .get_mut::<Transform>(actor)
+            .expect("actor")
+            .translation
+            .x = 4.0;
+        world
+            .run_system_once(release_yields)
+            .expect("release after separation");
+        assert!(world.get::<ImpactYield>(patrol).is_none());
     }
 }

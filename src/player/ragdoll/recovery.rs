@@ -351,6 +351,7 @@ fn enter_knockdown(
         rise: None,
         blocked: false,
     });
+    super::impact::confirm_vehicle_impact(world, impact);
     info!(
         "Avatar A9: knockdown, point={:?}, inherited_velocity={velocity:?}, impulse={:?}",
         impact.point, impact.impulse
