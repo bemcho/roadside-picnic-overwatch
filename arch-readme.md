@@ -891,8 +891,9 @@ world reference and **Experimental avatar laboratory** in the controls.
 The native stock app separately installs `RagdollCollisionPlugin` (A8),
 which mirrors terrain and live game colliders only around the player and
 explicitly tagged physical segments. Its warm region follows the ordinary
-player but the solver sleeps unless tagged rigid bodies are active; controlled
-walking is still the pillar-based gameplay controller. Segment markers keep
+player but Avian's main schedule sets sleep until tagged segments are present,
+including the extra scene transform propagation; controlled walking is still
+the pillar-based gameplay controller. Segment markers keep
 their collision source tiles streamed, and their predicted region is gathered
 before each solver step. The experiment's pose handoff remains separate.
 

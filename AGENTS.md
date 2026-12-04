@@ -138,7 +138,8 @@ The ordinary native game installs `player/ragdoll/collision.rs`: Avian mirrors
 only the rendered surface and posed solid pillars near the stalker and tagged
 physical avatar segments. No rigid body is attached to the controlled stalker;
 the existing movement and action controls are unchanged. The mirror keeps warm
-geometry and sleeps its solver while no tagged rigid body requires simulation.
+geometry while the Avian schedule (including extra transform propagation)
+sleeps until physical segments are tagged.
 Add `--trace-avatar-proxies` (native) to log `Avatar A8 collision:` once per
 second with player position, floor/static/kinematic/segment counts and source
 movement/removal counters. The web build excludes the native bridge.

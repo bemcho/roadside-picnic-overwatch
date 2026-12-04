@@ -2050,8 +2050,9 @@ after the camera or player moves away. The source streamer retains neighboring
 Source mirrors are keyed by gameplay entity and pillar index; prune absent
 or out-of-range sources, update changed geometry/poses in place, and use
 kinematic bodies for real moving vehicles. Native physics runs at 120 Hz with
-six substeps only when tagged rigid bodies exist in Running. Environment shapes
-exclude mutual collision. The fixed schedule gathers before Avian Prepare,
+six substeps only when tagged rigid bodies exist in Running. Its main
+schedule sets sleep when no tagged segments exist, bypassing redundant
+full-scene transform propagation. Environment shapes exclude mutual collision. The fixed schedule gathers before Avian Prepare,
 while the warm ordinary-player region updates after ordinary transform
 propagation. A9 will own physical segments and their pose transfer.
 

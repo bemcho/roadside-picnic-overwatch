@@ -3377,8 +3377,10 @@ the stalker stands still.
   props) or despawning its source removes the mirror. Cars, carrier, galosh,
   patrol, traffic, rescue helicopter and pedestrians have kinematic proxies;
   ordinary gameplay continues to own their transforms.
-  Native Avian uses 120 Hz and six substeps; it is paused with no tagged
-  rigid bodies, and outside Running. Warm mirrors follow propagated stock
+  Native Avian uses 120 Hz and six substeps; its main schedule sets, including
+  full-scene transform propagation, stay asleep with no tagged physical
+  segments. The simulation clock is paused with no tagged rigid bodies and
+  outside Running. Warm mirrors follow propagated stock
   transforms in PostUpdate; during physics the mirror updates before Prepare
   in FixedPostUpdate. Environment colliders cannot collide with one another.
   Kinematic velocity follows observed stock displacement, is retained through
