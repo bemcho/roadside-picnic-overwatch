@@ -155,7 +155,6 @@ fn floating_name(target: Entity, name: &'static str, color: Color) -> impl Bundl
             ..default()
         },
         TextColor(color),
-        TextShadow::default(),
         Node {
             position_type: PositionType::Absolute,
             ..default()
@@ -215,35 +214,101 @@ fn draw_artifact_rings(
 /// What K marks: anomalies and artifacts.
 type Marked = Or<(With<Anomaly>, With<ZoneArtifact>)>;
 
-/// Keeps each name over its anomaly on screen, hidden while it is behind
-/// the camera.
+/// Gap in logical pixels kept between two stacked label rows.
+const ROW_GAP: f32 = 2.0;
+
+/// A label's screen box: top-left corner and size, in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LabelBox {
+    min: Vec2,
+    size: Vec2,
+}
+
+impl LabelBox {
+    fn overlaps(&self, other: &LabelBox) -> bool {
+        self.min.x < other.min.x + other.size.x
+            && other.min.x < self.min.x + self.size.x
+            && self.min.y < other.min.y + other.size.y
+            && other.min.y < self.min.y + self.size.y
+    }
+}
+
+/// How far down (logical pixels) each box must move so none overlaps an
+/// earlier one. The boxes come in priority order: the first never moves and
+/// each later one steps down by whole rows until it is clear, so the result
+/// depends only on the order and the boxes, and a box that overlaps nothing
+/// stays put.
+fn stack_rows(boxes: &[LabelBox]) -> Vec<f32> {
+    let mut placed: Vec<LabelBox> = Vec::with_capacity(boxes.len());
+    let mut shifts = Vec::with_capacity(boxes.len());
+    for label in boxes {
+        let row = label.size.y + ROW_GAP;
+        let mut shift = 0.0;
+        let mut moved = *label;
+        while placed.iter().any(|other| moved.overlaps(other)) {
+            shift += row;
+            moved.min.y = label.min.y + shift;
+        }
+        placed.push(moved);
+        shifts.push(shift);
+    }
+    shifts
+}
+
+/// Keeps each name over its anomaly (or an artifact's below its ring) on
+/// screen, hidden while it is behind the camera, with overlapping names
+/// stacked into rows: anomalies keep their place, artifacts step down.
 fn place_names(
     cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
     marked: Query<(&GlobalTransform, Option<&Collectible>), Marked>,
     claimed: Res<Claimed>,
-    mut names: Query<(&HighlightName, &ComputedNode, &mut Node, &mut Visibility)>,
+    mut names: Query<(
+        Entity,
+        &HighlightName,
+        &ComputedNode,
+        &mut Node,
+        &mut Visibility,
+    )>,
 ) {
     let Ok((camera, eye)) = cameras.single() else {
         return;
     };
-    for (name, size, mut node, mut shown) in &mut names {
+    // (artifact?, target, label, box): sorted so the order is the same every frame.
+    let mut shown: Vec<(bool, Entity, Entity, LabelBox)> = Vec::new();
+    for (label, name, size, _, mut visibility) in &mut names {
         // An artifact taken while K is on loses its name.
         let on_screen = marked.get(name.0).ok().and_then(|(at, item)| {
             if item.is_some_and(|&item| claimed.contains(item)) {
                 return None;
             }
-            camera
-                .world_to_viewport(eye, at.translation() + Vec3::Y * NAME_LIFT)
-                .ok()
+            // An artifact's name sits at its ring, an anomaly's floats over it.
+            let lift = if item.is_some() { 0.0 } else { NAME_LIFT };
+            let at = camera
+                .world_to_viewport(eye, at.translation() + Vec3::Y * lift)
+                .ok()?;
+            Some((item.is_some(), at))
         });
-        let Some(at) = on_screen else {
-            shown.set_if_neq(Visibility::Hidden);
+        let Some((is_artifact, at)) = on_screen else {
+            visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
-        let half = size.size() * size.inverse_scale_factor() / 2.0;
-        node.left = Val::Px(at.x - half.x);
-        node.top = Val::Px(at.y - half.y);
-        shown.set_if_neq(Visibility::Inherited);
+        let size = size.size() * size.inverse_scale_factor();
+        // Below the ring for an artifact, centred over the point for an anomaly.
+        let min = if is_artifact {
+            Vec2::new(at.x - size.x / 2.0, at.y + ROW_GAP)
+        } else {
+            at - size / 2.0
+        };
+        shown.push((is_artifact, name.0, label, LabelBox { min, size }));
+    }
+    shown.sort_by_key(|&(is_artifact, target, ..)| (is_artifact, target));
+    let boxes: Vec<LabelBox> = shown.iter().map(|shown| shown.3).collect();
+    for ((_, _, label, label_box), shift) in shown.iter().zip(stack_rows(&boxes)) {
+        if let Ok((_, _, _, mut node, mut visibility)) = names.get_mut(*label) {
+            node.left = Val::Px(label_box.min.x);
+            node.top = Val::Px(label_box.min.y + shift);
+            visibility.set_if_neq(Visibility::Inherited);
+        }
     }
 }
 
@@ -280,6 +345,45 @@ mod tests {
             "round the partner"
         );
         assert!((near + bolt.radius).abs() < 1e-3, "and round this pole");
+    }
+
+    fn label(x: f32, y: f32) -> LabelBox {
+        LabelBox {
+            min: Vec2::new(x, y),
+            size: Vec2::new(80.0, 18.0),
+        }
+    }
+
+    #[test]
+    fn overlapping_labels_are_separated_and_clear_ones_stay() {
+        let boxes = [
+            label(100.0, 100.0),
+            label(110.0, 105.0),
+            label(400.0, 300.0),
+        ];
+        let shifts = stack_rows(&boxes);
+        assert_eq!(shifts[0], 0.0, "the first never moves");
+        assert!(shifts[1] > 0.0, "the overlapping one steps down");
+        assert_eq!(shifts[2], 0.0, "a clear one stays put");
+        let moved = LabelBox {
+            min: Vec2::new(110.0, 105.0 + shifts[1]),
+            ..boxes[1]
+        };
+        assert!(!moved.overlaps(&boxes[0]));
+        // Three on one spot make three rows.
+        let pile = stack_rows(&[label(0.0, 0.0), label(0.0, 0.0), label(0.0, 0.0)]);
+        assert_eq!(pile[2], 2.0 * pile[1]);
+    }
+
+    #[test]
+    fn stacking_is_stable_under_a_small_camera_move() {
+        let at = |dx: f32| {
+            [
+                label(100.0 + dx, 100.0),
+                label(110.0 + dx, 108.0 + dx / 10.0),
+            ]
+        };
+        assert_eq!(stack_rows(&at(0.0)), stack_rows(&at(1.5)));
     }
 
     #[test]

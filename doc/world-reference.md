@@ -88,7 +88,7 @@ off on leaving the game. It also marks every artifact still lying in the Zone
 (`ZoneArtifact`; not one in `Claimed`, nor the hangar showcase): a 0.9 m ring on the
 ground in green-cyan (`ARTIFACT_GLOW`, apart from the anomalies' magenta) and its
 title (`ARTIFACT_COPY`) over it in matching colour; one taken while K is on loses
-its ring and name, and K again clears both kinds. The map's pencil marks and the
+its ring and name, and K again clears both kinds. Names read where they crowd: an artifact's name sits just below its ring (an anomaly's floats 2.5 m over it), and any boxes that still overlap on screen are stacked into rows by `stack_rows` (priority order: anomalies first, then artifacts, each by entity; a later one steps down whole rows, so the layout is deterministic and does not flicker under small camera moves; tests `overlapping_labels_are_separated_and_clear_ones_stay`, `stacking_is_stable_under_a_small_camera_move`). The labels carry no `TextShadow`: its dark offset copy read as a second faint text under each name. The map's pencil marks and the
 natural tells are untouched.
 Point-and-click orders (`player/orders.rs`) use grid A* over collider pillars,
 deep water and ground too steep (`player/path.rs`); the vehicle follows them with an autopilot
