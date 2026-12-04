@@ -14,12 +14,13 @@ use bevy::state::state::StateTransitionSystems;
 
 use crate::launch::LaunchOptions;
 use crate::player::vehicle::{Carrier, Driving, Seat, Vehicle};
-use crate::player::{Player, Respawn, spawn_transform};
+use crate::player::{Dying, ExclusiveAvatarPose, Player, Respawn, spawn_transform};
 use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::story::expedition::{Leg, MORNING, Walk, WalkScene, borscht_door};
 use crate::story::{Chapter, Finished};
 use crate::world::{
-    Explored, MapMarks, Slung, Terrain, WorldClock, drop_spot, landing_spot, parked_car,
+    Collider, Explored, Helicopter, MapMarks, Slung, Terrain, Unclimbable, Weight, WorldClock,
+    drop_spot, landing_spot, parked_car,
 };
 use crate::zone::carry::PlacedProps;
 use crate::zone::collect::Claimed;
@@ -489,8 +490,31 @@ fn now() -> u64 {
 }
 
 /// The stalker as saved: at the wheel, or in the rescue helicopter's hands.
-type SavedStalker<'w, 's> =
-    Query<'w, 's, (&'static Transform, Option<&'static Driving>, Has<Slung>), With<Player>>;
+type SavedStalker<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Transform,
+        Option<&'static Driving>,
+        Has<Slung>,
+        Has<ExclusiveAvatarPose>,
+        Has<Dying>,
+    ),
+    With<Player>,
+>;
+
+type SavedSolids<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Collider,
+        &'static GlobalTransform,
+        Has<Unclimbable>,
+        Has<Seat>,
+        Has<Helicopter>,
+        Option<&'static Weight>,
+    ),
+>;
 
 /// The resources the save reads, as [`RestoredResources`] restores them.
 type SavedResources<'w> = (
@@ -536,14 +560,18 @@ fn save_progress(
         claimed,
         (wrecks, fleet, carried, bald_impacts, nuts, placed, map_marks, dropped, stashed),
     ): SavedResources,
-    stalkers: SavedStalker,
+    (stalkers, _solids): (SavedStalker, SavedSolids),
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
     seats: Query<(&Transform, &Seat, Has<Slung>), Without<Player>>,
     carriers: Query<&Carrier>,
     (mut requests, mut saved): (MessageReader<SaveTo>, MessageWriter<ProgressSaved>),
 ) {
-    let (Some(explored), Some(clock), Ok((stalker, driving, aboard)), Ok((car, slung))) =
-        (explored, clock, stalkers.single(), cars.single())
+    let (
+        Some(explored),
+        Some(clock),
+        Ok((stalker, driving, aboard, _physical_pose, dying)),
+        Ok((car, slung)),
+    ) = (explored, clock, stalkers.single(), cars.single())
     else {
         return;
     };
@@ -557,7 +585,7 @@ fn save_progress(
     // hangar; so too mid-chapter, which is not saved and starts over in the
     // yard. Saved at the wheel, they come back standing beside what they
     // drove.
-    let dead = phase.is_some_and(|phase| *phase.get() == InGamePhase::Dead);
+    let dead = dying || phase.is_some_and(|phase| *phase.get() == InGamePhase::Dead);
     let walking = expedition.is_some_and(|walk| *walk.get() == Expedition::UnderWay);
     let retrying_walk = dead
         && walking
@@ -586,6 +614,10 @@ fn save_progress(
                 .xzy()
         }
         None if aboard => landing_spot(&terrain),
+        #[cfg(not(target_arch = "wasm32"))]
+        None if _physical_pose => {
+            crate::player::ragdoll::safe_save_point(&terrain, stalker.translation, _solids.iter())
+        }
         None => stalker.translation,
     };
     let forward = car.rotation * Vec3::Z;

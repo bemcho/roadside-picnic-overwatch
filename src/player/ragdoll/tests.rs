@@ -187,7 +187,7 @@ fn avatar_proxy_moving_velocity_survives_repeated_ticks_and_teleport() {
 }
 
 #[test]
-fn avatar_proxy_normal_game_plugin_solves_floor_and_thin_pillar_contact() {
+fn avatar_lifecycle_pause_and_unseen_avatar_proxy_solves_floor_and_thin_pillar_contact() {
     use bevy::{state::app::StatesPlugin, time::TimeUpdateStrategy};
     use std::time::Duration;
 
@@ -227,6 +227,7 @@ fn avatar_proxy_normal_game_plugin_solves_floor_and_thin_pillar_contact() {
             RigidBody::Dynamic,
             avian3d::prelude::SleepingDisabled,
             PhysicsCollider::sphere(radius),
+            ViewVisibility::HIDDEN,
             Transform::from_xyz(x, ground + 1., z),
         ))
         .id();
