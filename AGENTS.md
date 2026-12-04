@@ -137,14 +137,14 @@ stalker's world position (X, Y, Z in meters; Y is up).
 The ordinary native game installs `player/ragdoll/collision.rs`: Avian mirrors
 only the rendered surface and posed solid pillars near the stalker and tagged
 physical avatar segments. No rigid body is attached while the stalker is controlled;
-physical recovery uses tagged articulated segments during staged knockdowns. The mirror keeps warm
-geometry while the Avian schedule (including extra transform propagation)
+physical recovery uses tagged articulated segments during knockdowns.
+The mirror keeps warm geometry while the Avian schedule (including extra transform propagation)
 sleeps until physical segments are tagged.
 Add `--trace-avatar-proxies` (native) to log `Avatar A8 collision:` once per
 second with player position, floor/static/kinematic/segment counts and source
 movement/removal counters. The web build excludes the native bridge.
 
-## Playable avatar recovery (native staging)
+## Playable avatar recovery (native)
 
 The ordinary game supports physical knockdowns and safe front/back get-ups.
 Start with `--stage-knockdown` using a scratch save; wait for
@@ -153,7 +153,23 @@ rear and oblique staged impacts, F6 stages a low ceiling only after the
 settled body fits, and F8 removes that ceiling. While down and rising, the
 physical/recovery pose exclusively controls the body. The camera follows the
 displaced gameplay root and controls return after a clear supported rise.
-Automatic vehicle-hit and hard-landing triggers are queued under A10.
+Moving ground vehicles can cause a knockdown during contact; fast falls
+can trigger one on accepted landing. Ordinary traffic yielding and hopping
+remain intact. A confirmed hard contact makes the involved autonomous
+vehicle stop and keep yielding while the physical body stays nearby.
+If that stopped hull alone prevents a supported rise, it can retreat up to
+1.25 m along its existing lane, slowly and only across checked clear space.
+The avatar stays at its real resting location and other obstructions still
+prevent recovery.
+While physical, boarding and new rescue requests are disabled.
+Pause freezes the solver; load and respawn remove transient bodies. Fatal
+events retain their existing authored death path. A physical-state save
+records a nearby clear logical standing point, using the same save format.
+For a scratch-save A10 fixture use `--stage-natural-impact`: F9 spawns a
+traffic sedan at a moving starting condition on a temporary lane, driven by
+ordinary yielding/braking; F10 starts the actor 4 m up and the ordinary
+controller falls. F11 removes the staged sedan after ordinary control returns.
+These fixtures emit no Knockdown message directly.
 
 ## Experimental avatar laboratory (native, opt-in)
 
@@ -163,8 +179,9 @@ cargo run --locked -j 2 --profile playtest --features experimental-ragdoll -- --
 
 This starts a separate labelled sandbox, without loading any save or installing
 the normal game/player/death systems. The feature alone does not enter it.
-The ordinary game uses the A8 local collision bridge and staged A9 recovery.
-The automatic experimental crossing and landing fixtures stay in this separate app. The sandbox uses the existing stalker and armored-car assets,
+The ordinary game uses the A8 collision bridge, A9 recovery and A10 native
+impact producers. The laboratory retains its independent crossing and landing
+fixtures. The sandbox uses the existing stalker and armored-car assets,
 the actual terrain triangles and bounded local collision.
 
 - **WASD**, **Shift**, **Space** — animation-led walk, run and ordinary hop

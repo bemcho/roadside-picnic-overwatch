@@ -781,7 +781,9 @@ pub(super) fn stop_for_physical_pose(world: &mut World, entity: Entity) {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn resume_from_physical_pose(world: &mut World, entity: Entity, time: f32) {
-    let idle = world.resource::<StalkerAnimations>().node(Gait::Idle);
+    let idle = world
+        .get_resource::<StalkerAnimations>()
+        .and_then(|animations| animations.node(Gait::Idle));
     let Some(idle) = idle else { return };
     if let Some(mut player) = world.get_mut::<AnimationPlayer>(entity) {
         let mut transitions = AnimationTransitions::new();

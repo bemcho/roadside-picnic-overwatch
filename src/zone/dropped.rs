@@ -124,8 +124,17 @@ pub(super) fn lay_down(
 }
 
 /// The stalker on foot.
-type OnFoot<'w, 's> =
-    Query<'w, 's, &'static Transform, (With<Player>, Without<Driving>, Without<Dying>)>;
+type OnFoot<'w, 's> = Query<
+    'w,
+    's,
+    &'static Transform,
+    (
+        With<Player>,
+        Without<Driving>,
+        Without<Dying>,
+        Without<crate::player::ExclusiveAvatarPose>,
+    ),
+>;
 
 /// A drop asked for: the thing is let go of at the stalker's feet, and
 /// stays untaken until they step away.

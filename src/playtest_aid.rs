@@ -11,6 +11,7 @@
 //! `--stage-knockdown` enables opt-in staged impacts on the normal avatar.
 
 mod knockdown;
+mod natural_impact;
 
 use bevy::prelude::*;
 
@@ -50,6 +51,7 @@ pub struct Aid {
     pub orders: Vec<Vec2>,
     pub carry_load: Option<f32>,
     pub stage_knockdown: bool,
+    pub stage_natural_impact: bool,
 }
 
 impl Aid {
@@ -85,6 +87,7 @@ impl Aid {
                     );
                 }
                 "--stage-knockdown" => aid.stage_knockdown = true,
+                "--stage-natural-impact" => aid.stage_natural_impact = true,
                 _ => {}
             }
         }
@@ -96,6 +99,7 @@ impl Aid {
             && self.orders.is_empty()
             && self.carry_load.is_none()
             && !self.stage_knockdown
+            && !self.stage_natural_impact
     }
 }
 
@@ -149,6 +153,9 @@ impl Plugin for PlaytestAidPlugin {
         info!("Playtest aid: {aid:?}");
         if aid.stage_knockdown {
             knockdown::install(app);
+        }
+        if aid.stage_natural_impact {
+            natural_impact::install(app);
         }
         app.insert_resource(ScriptedOrders::new(aid.orders.clone()))
             .insert_resource(aid)

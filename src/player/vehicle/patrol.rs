@@ -51,6 +51,39 @@ pub(crate) struct Patrol {
     suspension: [Vec3; 4],
 }
 
+impl Patrol {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::player) fn stop_for_impact(&mut self) {
+        self.speed = 0.0;
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::player) fn retreat_if_clear(
+        &mut self,
+        pose: &mut Transform,
+        terrain: &Terrain,
+        distance: f32,
+        clear: impl FnOnce(&Transform) -> bool,
+    ) -> bool {
+        let along = (self.along - distance).rem_euclid(lap());
+        let (at, heading, _) = on_loop(along);
+        let yaw = Quat::from_rotation_y(heading.x.atan2(heading.y));
+        let support = contact::sample(at, yaw, |p| terrain.mesh_height_at(p));
+        let candidate = Transform::from_translation(at.extend(support.height).xzy())
+            .with_rotation(support.rotation)
+            .with_scale(pose.scale);
+        if !clear(&candidate) {
+            return false;
+        }
+        self.along = along;
+        self.roll -= distance / WHEEL_RADIUS;
+        self.speed = 0.0;
+        self.suspension = support.suspension();
+        *pose = candidate;
+        true
+    }
+}
+
 /// A wheel pivot of a car the game drives: a patrol or Harmont's traffic.
 #[derive(Component)]
 pub(crate) struct CarWheel {
@@ -202,22 +235,26 @@ pub(crate) fn drive_patrol(
     time: Res<Time>,
     terrain: Res<Terrain>,
     others: InTheWay,
-    mut patrols: Query<(Entity, &mut Patrol, &mut Transform), Without<CarWheel>>,
+    mut patrols: Query<
+        (Entity, &mut Patrol, &mut Transform, Has<super::ImpactYield>),
+        Without<CarWheel>,
+    >,
     mut wheels: Wheels,
     parents: Query<&ChildOf>,
 ) {
     let dt = time.delta_secs();
     let cars: Vec<(Entity, Vec2)> = patrols
         .iter()
-        .map(|(entity, _, transform)| (entity, transform.translation.xz()))
+        .map(|(entity, _, transform, _)| (entity, transform.translation.xz()))
         .collect();
-    for (entity, mut patrol, mut transform) in &mut patrols {
+    for (entity, mut patrol, mut transform, impact_yield) in &mut patrols {
         let (at, heading, turning) = on_loop(patrol.along);
-        let blocked = others
-            .iter()
-            .map(|other| other.translation.xz())
-            .chain(cars.iter().filter(|car| car.0 != entity).map(|car| car.1))
-            .any(|other| in_the_way(at, heading, other));
+        let blocked = impact_yield
+            || others
+                .iter()
+                .map(|other| other.translation.xz())
+                .chain(cars.iter().filter(|car| car.0 != entity).map(|car| car.1))
+                .any(|other| in_the_way(at, heading, other));
         let target = match (blocked, turning) {
             (true, _) => 0.0,
             (false, true) => TURNING,
@@ -248,7 +285,7 @@ pub(crate) fn drive_patrol(
         let patrol = parents
             .iter_ancestors(entity)
             .find_map(|ancestor| patrols.get(ancestor).ok());
-        if let Some((_, patrol, _)) = patrol {
+        if let Some((_, patrol, _, _)) = patrol {
             let gear = (patrol.steer, patrol.roll, patrol.suspension);
             pose_wheel(&mut transform, wheel.slot, wheel.rest, gear);
         }

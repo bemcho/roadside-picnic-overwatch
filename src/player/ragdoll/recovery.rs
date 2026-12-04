@@ -1,8 +1,10 @@
-//! Physical pose ownership of the normal native avatar. A staged impact is
+//! Physical pose ownership of the normal native avatar. An impact is
 //! handed over after the final evaluated animation pose, and the solver owns
 //! it until a supported, obstruction-checked recovery can finish.
 use avian3d::prelude::PhysicsSystems;
-use bevy::{app::AnimationSystems, prelude::*, transform::TransformSystems};
+use bevy::{
+    app::AnimationSystems, ecs::message::MessageCursor, prelude::*, transform::TransformSystems,
+};
 
 use crate::{
     player::{
@@ -34,10 +36,11 @@ pub(crate) enum RecoveryPhase {
 }
 
 #[derive(Resource, Default)]
-struct PlayableRecovery {
+pub(super) struct PlayableRecovery {
     avatar: Option<Avatar>,
     pending: Vec<Knockdown>,
     reset: bool,
+    respawns: MessageCursor<Respawn>,
 }
 
 struct Avatar {
@@ -125,6 +128,10 @@ pub(super) fn install(app: &mut App) {
         )
         .add_systems(
             FixedPostUpdate,
+            cancel_before_physics.before(PhysicsSystems::First),
+        )
+        .add_systems(
+            FixedPostUpdate,
             sample_physics
                 .after(PhysicsSystems::Last)
                 .run_if(in_state(InGamePhase::Running)),
@@ -185,16 +192,45 @@ pub(crate) fn physical_recovery_clearance(
         .then(|| avatar.rig.recovery_clearance(world))
 }
 
-fn receive_requests(
+pub(super) fn receive_requests(
     mut impacts: MessageReader<Knockdown>,
-    mut respawns: MessageReader<Respawn>,
+    respawns: Res<Messages<Respawn>>,
     mut state: ResMut<PlayableRecovery>,
 ) {
     state.pending.clear();
     state.pending.extend(impacts.read().copied());
-    state.reset = respawns.read().count() > 0;
+    let reset = state.respawns.read(&respawns).count() > 0;
+    state.reset |= reset;
     if state.reset {
         state.pending.clear();
+    }
+}
+
+/// A load resumes in StateTransition and emits Respawn before fixed ticks.
+/// Clear the previous physical bodies before that first resumed tick, with
+/// the same message cursor used by the render-frame cleanup (zero ticks).
+fn cancel_before_physics(world: &mut World) {
+    world.resource_scope(|world, mut state: Mut<PlayableRecovery>| {
+        let reset = state
+            .respawns
+            .read(world.resource::<Messages<Respawn>>())
+            .count()
+            > 0;
+        if !reset {
+            return;
+        }
+        state.reset = true;
+        state.pending.clear();
+        if let Some(avatar) = state.avatar.as_mut() {
+            reset_avatar(world, avatar);
+        }
+    });
+}
+
+fn reset_avatar(world: &mut World, avatar: &mut Avatar) {
+    avatar.previous = None;
+    if avatar.active.is_some() || avatar.death_handoff {
+        finish_pose(world, avatar, false);
     }
 }
 
@@ -227,17 +263,18 @@ fn running(world: &World) -> bool {
 // an old staged pose to overwrite their newly chosen root or death pose.
 fn clean_interrupted(world: &mut World) {
     world.resource_scope(|world, mut state: Mut<PlayableRecovery>| {
-        let reset = state.reset;
+        let reset = std::mem::take(&mut state.reset);
         let Some(avatar) = state.avatar.as_mut() else {
             return;
         };
         if reset {
-            avatar.previous = None;
+            reset_avatar(world, avatar);
+            return;
         }
         if avatar.active.is_none() {
             return;
         }
-        if world.get::<Dying>(avatar.player).is_some() && !reset {
+        if world.get::<Dying>(avatar.player).is_some() {
             // DeathPoseSystems may now capture the final physical silhouette.
             // Retain the exclusive marker through authored death so that
             // neither the idle model pitch nor an old effort/feet sample can
@@ -248,8 +285,7 @@ fn clean_interrupted(world: &mut World) {
             world.entity_mut(avatar.player).remove::<RecoveryPhase>();
             return;
         }
-        if reset
-            || world.get::<Driving>(avatar.player).is_some()
+        if world.get::<Driving>(avatar.player).is_some()
             || world.get::<Slung>(avatar.player).is_some()
             || world.get::<Player>(avatar.player).is_none()
             || *world.resource::<State<CutScene>>().get() == CutScene::Playing
@@ -348,6 +384,7 @@ fn enter_knockdown(
         blocked: false,
         diagnostic_elapsed: 0.0,
     });
+    super::impact::confirm_vehicle_impact(world, impact);
     info!(
         "Avatar A9: knockdown, point={:?}, inherited_velocity={velocity:?}, impulse={:?}",
         impact.point, impact.impulse
@@ -478,6 +515,8 @@ fn try_recover(world: &mut World, avatar: &mut Avatar, active: &mut ActiveRecove
             info!("Avatar A9: recovery blocked at {:?}", hips.translation);
             active.blocked = true;
         }
+        let samples = avatar.rig.recovery_clearance(world);
+        super::clearance::try_retreat(world, hips.translation, &samples);
         return;
     };
     let front = basis * Vec3::Z;
@@ -827,5 +866,294 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    fn active_lifecycle_fixture() -> (App, Entity) {
+        // The joint-removal hooks require the actual Avian JointGraph.
+        // Reuse the solver test app rather than constructing a mock world.
+        let mut app = super::super::rig::tests::proof_app();
+        let world = app.world_mut();
+        world.insert_resource(State::new(CutScene::Off));
+        world.init_resource::<Messages<Respawn>>();
+        world.init_resource::<PlayableRecovery>();
+        let player = activate_lifecycle_fixture(world);
+        (app, player)
+    }
+
+    fn activate_lifecycle_fixture(world: &mut World) -> Entity {
+        use crate::player::ragdoll::rig::tests::stalker_fixture;
+        let player = stalker_fixture(world);
+        world.entity_mut(player).insert(Player::default());
+        if let Some(terrain) = world.get_resource::<Terrain>() {
+            let at = Vec2::new(840.0, -108.0);
+            let y = terrain.mesh_height_at(at);
+            world
+                .get_mut::<Transform>(player)
+                .expect("root")
+                .translation = Vec3::new(at.x, y + 0.8, at.y);
+        }
+        let model = world.get::<Children>(player).expect("model")[0];
+        let animator = world.spawn(AnimationPlayer::default()).id();
+        let rig = Rig::resolve(world, player).expect("rig");
+        let idle = rig.bind_pose();
+        let mut avatar = Avatar {
+            player,
+            model,
+            animator,
+            rig,
+            idle: Some(IdlePose {
+                bones: idle,
+                time: 0.05,
+            }),
+            previous: Some(Transform::IDENTITY),
+            active: None,
+            death_handoff: false,
+        };
+        enter_knockdown(
+            world,
+            &mut avatar,
+            Knockdown {
+                target: player,
+                point: Vec3::Y,
+                impulse: Vec3::ZERO,
+            },
+            Vec3::ZERO,
+            Vec3::ZERO,
+        );
+        world.resource_mut::<PlayableRecovery>().avatar = Some(avatar);
+        player
+    }
+
+    fn physical_parts(world: &mut World) -> usize {
+        world
+            .query_filtered::<Entity, With<super::super::collision::RagdollCollisionRegion>>()
+            .iter(world)
+            .count()
+    }
+
+    fn physical_joints(world: &mut World) -> usize {
+        use avian3d::prelude::{RevoluteJoint, SphericalJoint};
+        world
+            .query_filtered::<Entity, Or<(With<RevoluteJoint>, With<SphericalJoint>)>>()
+            .iter(world)
+            .count()
+    }
+
+    #[test]
+    fn avatar_lifecycle_load_and_respawn_clear_before_fixed_ticks() {
+        let (mut app, player) = active_lifecycle_fixture();
+        let world = app.world_mut();
+        assert_eq!(physical_parts(world), 12);
+        assert_eq!(physical_joints(world), 11);
+        world.write_message(Respawn);
+        cancel_before_physics(world);
+        assert_eq!(physical_parts(world), 0);
+        assert_eq!(physical_joints(world), 0);
+        assert!(world.get::<ExclusiveAvatarPose>(player).is_none());
+        assert!(world.get::<RecoveryPhase>(player).is_none());
+        assert!(world.resource::<PlayableRecovery>().reset);
+        // Multiple physics ticks cannot consume the same message twice.
+        cancel_before_physics(world);
+        clean_interrupted(world);
+        cancel_before_physics(world);
+        assert!(!world.resource::<PlayableRecovery>().reset);
+        assert!(
+            world
+                .resource::<PlayableRecovery>()
+                .avatar
+                .as_ref()
+                .expect("avatar")
+                .previous
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn avatar_lifecycle_load_and_respawn_zero_fixed_ticks() {
+        use bevy::ecs::system::RunSystemOnce;
+        let (mut app, player) = active_lifecycle_fixture();
+        let world = app.world_mut();
+        world.init_resource::<Messages<Knockdown>>();
+        world.write_message(Respawn);
+        world.write_message(Knockdown {
+            target: player,
+            point: Vec3::Y,
+            impulse: Vec3::X,
+        });
+        world.run_system_once(receive_requests).expect("receive");
+        clean_interrupted(world);
+        assert_eq!(physical_parts(world), 0);
+        assert_eq!(physical_joints(world), 0);
+        assert!(world.get::<RecoveryPhase>(player).is_none());
+        assert!(world.resource::<PlayableRecovery>().pending.is_empty());
+        cancel_before_physics(world);
+        assert!(!world.resource::<PlayableRecovery>().reset);
+    }
+
+    #[test]
+    fn avatar_lifecycle_death_override_retains_authored_owner() {
+        let (mut app, player) = active_lifecycle_fixture();
+        let world = app.world_mut();
+        let root = *world.get::<Transform>(player).expect("root");
+        world.entity_mut(player).insert(crate::player::death::dying(
+            crate::player::DeathMotion::Heat,
+            &root,
+            0.0,
+        ));
+        clean_interrupted(world);
+        assert_eq!(physical_parts(world), 0);
+        assert_eq!(physical_joints(world), 0);
+        assert!(world.get::<Dying>(player).is_some());
+        assert!(world.get::<RecoveryPhase>(player).is_none());
+        assert!(world.get::<ExclusiveAvatarPose>(player).is_some());
+        assert!(
+            world
+                .resource::<PlayableRecovery>()
+                .avatar
+                .as_ref()
+                .expect("avatar")
+                .death_handoff
+        );
+        world.entity_mut(player).remove::<Dying>();
+        world.write_message(Respawn);
+        cancel_before_physics(world);
+        assert!(world.get::<ExclusiveAvatarPose>(player).is_none());
+    }
+
+    #[test]
+    fn avatar_lifecycle_pause_and_unseen_graph_with_real_fixed_schedule_and_load() {
+        use crate::player::ragdoll::collision::RagdollCollisionRegion;
+        use avian3d::prelude::Position;
+        use bevy::{
+            animation::AnimatedBy, camera::visibility::ViewVisibility, mesh::skinning::SkinnedMesh,
+            state::app::StatesPlugin, time::TimeUpdateStrategy,
+        };
+        use std::time::Duration;
+
+        #[derive(Resource, Default)]
+        struct ResumeProbe(Vec<usize>);
+        fn load_style_respawn(mut messages: MessageWriter<Respawn>) {
+            messages.write(Respawn);
+        }
+        fn probe(parts: Query<(), With<RagdollCollisionRegion>>, mut log: ResMut<ResumeProbe>) {
+            log.0.push(parts.iter().count());
+        }
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, StatesPlugin))
+            .insert_resource(crate::launch::LaunchOptions::default())
+            .insert_resource(Terrain::new())
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
+            .init_state::<AppState>()
+            .add_sub_state::<InGamePhase>()
+            .add_sub_state::<CutScene>()
+            .add_message::<Respawn>()
+            .add_plugins((
+                crate::player::ragdoll::RagdollCollisionPlugin,
+                crate::player::ragdoll::RagdollRecoveryPlugin,
+            ))
+            .init_resource::<crate::render::SeenRigs>()
+            .init_resource::<ResumeProbe>()
+            .add_systems(
+                Update,
+                (
+                    crate::render::note_seen_rigs,
+                    crate::render::freeze_unseen_rigs,
+                )
+                    .chain(),
+            )
+            .add_systems(OnEnter(InGamePhase::Running), load_style_respawn)
+            .add_systems(
+                FixedPostUpdate,
+                probe
+                    .after(cancel_before_physics)
+                    .before(PhysicsSystems::First),
+            );
+        app.finish();
+        app.cleanup();
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        app.update();
+
+        let player = activate_lifecycle_fixture(app.world_mut());
+        let animator = app
+            .world()
+            .resource::<PlayableRecovery>()
+            .avatar
+            .as_ref()
+            .expect("active avatar")
+            .animator;
+        app.world_mut()
+            .entity_mut(animator)
+            .insert(AnimationGraphHandle::default());
+        let bone = app.world_mut().spawn(AnimatedBy(animator)).id();
+        app.world_mut().spawn((
+            SkinnedMesh {
+                inverse_bindposes: Handle::default(),
+                joints: vec![bone],
+            },
+            ViewVisibility::HIDDEN,
+        ));
+        let body = app
+            .world_mut()
+            .query_filtered::<Entity, With<RagdollCollisionRegion>>()
+            .iter(app.world())
+            .next()
+            .expect("physical segment");
+        let before = app
+            .world()
+            .get::<Position>(body)
+            .expect("physical position")
+            .0;
+        app.update();
+        assert!(app.world().get::<AnimationGraphHandle>(animator).is_none());
+        *app.world_mut().resource_mut::<TimeUpdateStrategy>() =
+            TimeUpdateStrategy::ManualDuration(Duration::from_millis(34));
+        app.update(); // four fixed updates while graph is unseen
+        let after = app
+            .world()
+            .get::<Position>(body)
+            .expect("physical position")
+            .0;
+        assert!(after.distance(before) > 0.001);
+        assert!(app.world().get::<RecoveryPhase>(player).is_some());
+
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Paused);
+        app.update();
+        let paused = app
+            .world()
+            .get::<Position>(body)
+            .expect("paused position")
+            .0;
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(
+            app.world()
+                .get::<Position>(body)
+                .expect("paused position")
+                .0,
+            paused
+        );
+
+        app.world_mut().resource_mut::<ResumeProbe>().0.clear();
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Running);
+        app.update(); // respawn emitted in the transition, before physics
+        let ticks = &app.world().resource::<ResumeProbe>().0;
+        assert!(
+            ticks.len() >= 2,
+            "expected multiple resumed ticks: {ticks:?}"
+        );
+        assert!(
+            ticks.iter().all(|count| *count == 0),
+            "old parts reached solver: {ticks:?}"
+        );
+        assert_eq!(physical_parts(app.world_mut()), 0);
+        assert_eq!(physical_joints(app.world_mut()), 0);
+        assert!(app.world().get::<ExclusiveAvatarPose>(player).is_none());
     }
 }

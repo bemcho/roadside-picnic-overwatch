@@ -19,6 +19,8 @@ pub(super) use galosh::HOVER_ROUTING;
 pub(crate) use galosh::fly_galosh;
 pub(crate) use galosh::{DECK, Galosh, spawn_galosh};
 pub(super) use patrol::{Patrol, drive_patrol, spawn_patrol};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use traffic::stage_crossing;
 pub(super) use traffic::{Traffic, drive_traffic, flash_beacons, spawn_traffic};
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -146,6 +148,16 @@ impl Default for Vehicle {
 
 #[derive(Component)]
 pub(crate) struct Driving(pub(crate) Entity);
+
+/// A confirmed physical-avatar contact holds the autonomous hull still
+/// until its vicinity is clear. The native adapter alone inserts it.
+#[derive(Component)]
+pub(super) struct ImpactYield {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) remaining: f32,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) reported_unsafe_retreat: bool,
+}
 
 /// Something the stalker can climb into and drive: its footprint, which
 /// they reach for its door and step out beside, and whether it stands still
@@ -473,14 +485,26 @@ fn attach_wheels(
 
 /// Gets the stalker into the nearest open seat they can reach, or out of the
 /// one they drive, on E.
-/// The stalker on the rescue helicopter's cable or aboard it.
-type SlungStalker<'w, 's> = Query<'w, 's, (), (With<Player>, With<Slung>)>;
+/// The stalker cannot board while held by the helicopter or a physical pose.
+type BoardingBlocked<'w, 's> = Query<
+    'w,
+    's,
+    (),
+    (
+        With<Player>,
+        Or<(
+            With<Slung>,
+            With<super::ExclusiveAvatarPose>,
+            With<super::Dying>,
+        )>,
+    ),
+>;
 
 pub(crate) fn interact_vehicle(
     mut commands: Commands,
     (keys, expedition): (Res<ButtonInput<KeyCode>>, Option<Res<State<Expedition>>>),
     terrain: Res<Terrain>,
-    (colliders, slung): (Solids, SlungStalker),
+    (colliders, slung): (Solids, BoardingBlocked),
     mut seats: Query<(Entity, &Seat, &Transform, Option<&mut Vehicle>), Without<Player>>,
     mut players: Driver,
     mut cameras: Query<&mut OrbitCamera>,

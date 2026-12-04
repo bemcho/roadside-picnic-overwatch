@@ -279,6 +279,38 @@ pub(crate) struct Traffic {
     roll: f32,
 }
 
+impl Traffic {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::player) fn stop_for_impact(&mut self) {
+        self.speed = 0.0;
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::player) fn retreat_if_clear(
+        &mut self,
+        pose: &mut Transform,
+        terrain: &Terrain,
+        distance: f32,
+        clear: impl FnOnce(&Transform) -> bool,
+    ) -> bool {
+        let along = (self.along - distance).rem_euclid(self.lane.length());
+        let at = self.lane.point(along);
+        let heading = self.lane.heading(along);
+        let (height, rotation) = settle(self.model, at, heading, |p| terrain.mesh_height_at(p));
+        let candidate = Transform::from_xyz(at.x, height, at.y)
+            .with_rotation(rotation)
+            .with_scale(pose.scale);
+        if !clear(&candidate) {
+            return false;
+        }
+        self.along = along;
+        self.roll -= distance / (self.model.wheel_radius * self.model.scale);
+        self.speed = 0.0;
+        *pose = candidate;
+        true
+    }
+}
+
 /// A roof beacon's glow, lit for half of each flash; `phase` staggers a pair.
 #[derive(Component)]
 pub(crate) struct Beacon {
@@ -341,6 +373,47 @@ pub(crate) fn spawn_traffic(
                 }
             });
     }
+}
+
+/// Native playtest starting condition. The stock traffic mover drives this
+/// sedan on its temporary lane, including its usual yielding and braking.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn stage_crossing(world: &mut World, center: Vec2, direction: Vec2) -> Entity {
+    let model = &SEDAN;
+    let side = direction.perp() * 20.0;
+    let near = center - direction * 20.0;
+    let far = center + direction * 20.0;
+    let lane = Lane {
+        points: vec![near, far, far + side, near + side],
+        reached: vec![0.0, 40.0, 60.0, 100.0, 120.0],
+    };
+    let along = 13.5;
+    let at = lane.point(along);
+    let heading = lane.heading(along);
+    let (height, rotation) = settle(model, at, heading, |point| {
+        world.resource::<Terrain>().mesh_height_at(point)
+    });
+    let scene = assets::load_vehicle_scene(world.resource::<AssetServer>(), model.path);
+    world
+        .spawn((
+            Name::new("A10 staged traffic sedan"),
+            Traffic {
+                model,
+                lane,
+                along,
+                speed: model.cruise,
+                steer: 0.0,
+                roll: 0.0,
+            },
+            Collider(model.collider),
+            Underfoot(Footing::Metal),
+            Transform::from_xyz(at.x, height, at.y)
+                .with_rotation(rotation)
+                .with_scale(Vec3::splat(model.scale)),
+            WorldAssetRoot(scene),
+        ))
+        .observe(attach_wheels)
+        .id()
 }
 
 /// Flashes the roof beacons; a pair takes turns.
@@ -437,14 +510,22 @@ pub(crate) fn drive_traffic(
     time: Res<Time>,
     terrain: Res<Terrain>,
     others: Others,
-    mut cars: Query<(Entity, &mut Traffic, &mut Transform), Without<CarWheel>>,
+    mut cars: Query<
+        (
+            Entity,
+            &mut Traffic,
+            &mut Transform,
+            Has<super::ImpactYield>,
+        ),
+        Without<CarWheel>,
+    >,
     mut wheels: Wheels,
     parents: Query<&ChildOf>,
 ) {
     let dt = time.delta_secs();
     let fleet: Vec<(Entity, Vec2, Vec2)> = cars
         .iter()
-        .map(|(entity, car, transform)| {
+        .map(|(entity, car, transform, _)| {
             (
                 entity,
                 transform.translation.xz(),
@@ -452,15 +533,16 @@ pub(crate) fn drive_traffic(
             )
         })
         .collect();
-    for (entity, mut car, mut transform) in &mut cars {
+    for (entity, mut car, mut transform, impact_yield) in &mut cars {
         let me = (
             entity,
             transform.translation.xz(),
             car.lane.heading(car.along),
         );
-        let blocked = others
-            .iter()
-            .any(|other| in_the_way(me.1, me.2, other.translation.xz()))
+        let blocked = impact_yield
+            || others
+                .iter()
+                .any(|other| in_the_way(me.1, me.2, other.translation.xz()))
             || fleet.iter().any(|&other| yields(me, other));
         let sharp = (0..5).any(|k| car.lane.bend(car.along + 3.0 * k as f32).abs() > SHARP);
         let target = match (blocked, sharp) {
@@ -488,7 +570,7 @@ pub(crate) fn drive_traffic(
         let car = parents
             .iter_ancestors(entity)
             .find_map(|ancestor| cars.get(ancestor).ok());
-        if let Some((_, car, _)) = car {
+        if let Some((_, car, _, _)) = car {
             let gear = (car.steer, car.roll, [Vec3::ZERO; 4]);
             pose_wheel(&mut transform, wheel.slot, wheel.rest, gear);
         }
@@ -551,6 +633,45 @@ mod tests {
             assert!(a.distance(b) <= ds + 1e-3, "jump at {a}");
             assert!(a.distance(b) > 0.5 * ds, "stall at {a}");
         }
+    }
+
+    #[test]
+    fn avatar_impact_clearance_rejects_route_step_without_moving_traffic() {
+        let terrain = Terrain::new();
+        let points = vec![
+            Vec2::new(980.0, -162.0),
+            Vec2::new(1020.0, -162.0),
+            Vec2::new(1020.0, -142.0),
+            Vec2::new(980.0, -142.0),
+        ];
+        let lane = Lane {
+            points,
+            reached: vec![0., 40., 60., 100., 120.],
+        };
+        let mut car = Traffic {
+            model: &SEDAN,
+            lane,
+            along: 13.5,
+            speed: 0.,
+            steer: 0.,
+            roll: 2.0,
+        };
+        let at = car.lane.point(car.along);
+        let (y, rotation) = settle(car.model, at, car.lane.heading(car.along), |p| {
+            terrain.mesh_height_at(p)
+        });
+        let mut pose = Transform::from_xyz(at.x, y, at.y)
+            .with_rotation(rotation)
+            .with_scale(Vec3::splat(car.model.scale));
+        let before = pose;
+        assert!(!car.retreat_if_clear(&mut pose, &terrain, 0.05, |_| false));
+        assert_eq!(pose, before);
+        assert_eq!(car.along, 13.5);
+        assert_eq!(car.roll, 2.0);
+        assert!(car.retreat_if_clear(&mut pose, &terrain, 0.05, |_| true));
+        assert!((car.along - 13.45).abs() < 1e-5);
+        assert!(pose.translation.x < before.translation.x);
+        assert!(car.roll < 2.0);
     }
 
     #[test]
