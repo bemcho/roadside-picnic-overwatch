@@ -3,8 +3,9 @@
 //! helper needed to set a thing down; with nothing carried, E takes the last
 //! thing stored back out if a slot is free (a big one too, with no helper).
 //! What it holds, `Stored`, is saved (`stashed` line). `Claimed` is not
-//! touched: a stored thing still counts as taken and stays hidden
-//! (`collect::hide_claimed`). A vehicle nearer than the locker keeps its E
+//! touched: a stored artifact or loot still counts as taken and stays hidden
+//! (`collect::hide_claimed`), a stored prop stays hidden because
+//! `carry::is_moved` consults `Stored`. A vehicle at least as near as the locker keeps its E
 //! (`interact_vehicle`), so this runs first and takes the key only when the
 //! locker is the nearest thing to use.
 
@@ -95,8 +96,11 @@ fn unload(inventory: &mut Inventory, stored: &mut Stored) -> (Vec<Collectible>, 
             return (put_in, true);
         }
         inventory.put_down(item);
-        stored.0.push(item);
-        put_in.push(item);
+        // Never twice: a stored prop taken again from where it lay is only put down.
+        if !stored.0.contains(&item) {
+            stored.0.push(item);
+            put_in.push(item);
+        }
     }
     (put_in, false)
 }

@@ -1684,7 +1684,7 @@ the stalker stands still.
   exhibit light on top of that soft fill.
   The stash locker (`zone/locker.rs`, `Locker`): a plain steel cabinet of cuboids
   (a placeholder; the Tripo model is queued in `todo-tripo3d.md`) against the
-  east wall by the door, hangar frame (13.9, 1.0) facing in, with three collider
+  east wall between two artifact tables, hangar frame (13.9, 1.0) facing in, with three collider
   posts and a hover line (`Place::Locker`, "Stash locker"). The route-clearance
   test covers its collider. See **Inventory** for what E does there.
   The workshop and tool rack, jack, map board, lab bench, table, and toilet
@@ -2466,9 +2466,12 @@ the stalker stands still.
   needs no helper, only a free slot; with none free the existing refusal line
   says why and nothing moves. With things carried and stored, E unloads, it
   never swaps; with neither, E does nothing. `Claimed` is never touched, so
-  the HUD's artifact count keeps counting what is stored and its entity stays
-  hidden (`hide_claimed`). A vehicle seat the stalker can enter that is nearer
-  than the locker keeps E: `use_locker` runs `.before(interact_vehicle)` and
+  the HUD's artifact count keeps counting what is stored. An artifact or stash
+  loot entity stays hidden because it stays claimed (`hide_claimed`); a prop
+  (never claimed) stays hidden because `carry::is_moved` also consults `Stored`
+  (`hide_moved_rows`, and R cannot take it again from its baked spot). Unloading
+  never stores a thing twice. A vehicle seat the stalker can enter that is at
+  least as near as the locker keeps E: `use_locker` runs `.before(interact_vehicle)` and
   clears `just_pressed(E)` only when the locker is the nearest target. The
   messages `Unloaded`, `Retrieved` and `LockerFull` give the HUD lines
   ("Stashed: ...", "Took from the stash: ...", the full line); a refused take
@@ -3834,10 +3837,9 @@ the stalker stands still.
   past the cap or a prop no longer carryable is dropped on reading, and a save
   without the line loads the locker empty. Loading in place and a new game
   set `Stored` from the save like `Inventory`; a replay and a Chapter 4 retry
-  keep the newest save's. Loading sets
-  `Inventory` with `Claimed`, a replay and a Chapter 4 retry keep the newest
-  save's. A carried prop is `prop <row> <x0> <z0>` on that line, `x0 z0`
-  the row's baked spot to 2 decimals. After it come optional `placed <row>
+  keep the newest save's. Loading sets `Inventory` with `Claimed`. A carried
+  or stashed prop is `prop <row> <x0> <z0>` on its line, `x0 z0` the row's
+  baked spot to 2 decimals. After it come optional `placed <row>
   <x0> <z0> <x> <z> <yaw>` lines, one per prop put down
   (`zone::carry::PlacedProps`, oldest first, at most 64). A DressingLab
   rebake renumbers rows, so a prop is found by its baked spot

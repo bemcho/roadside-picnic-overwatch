@@ -73,7 +73,7 @@ This is an active prototype rather than a finished campaign.
 | `Ctrl` | Hold to crawl |
 | `G` | Throw a nut toward the pointer (on foot or from the galosh) |
 | Walk into a solid | Climb onto a rock, building or other solid |
-| `E` | Enter or exit the armored vehicle, the galosh while it stands, or the Institute carrier while it stands still; in Chapter 1, lift the full empty |
+| `E` | Enter or exit the armored vehicle, the galosh while it stands, or the Institute carrier while it stands still; in Chapter 1, lift the full empty; in the hangar beside the stash locker, unload what you carry into it, or with empty hands take the last thing back |
 | `W/S`, `A/D` (vehicle) | Accelerate/reverse, steer |
 | `X` | Chapter 4: "Down!" - Arthur drops prone for 4 s (stops a bolt within 1.5 s) |
 | `Z` | Chapter 4: "Wait" - Arthur holds until `Z` again; come back to him to cut his trail |

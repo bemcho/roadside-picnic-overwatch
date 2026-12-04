@@ -10,6 +10,7 @@ use bevy::window::PrimaryWindow;
 
 use super::collect::{Collected, Collectible, Hoard, PickupRefused};
 use super::inventory::{Helpers, Inventory, helpers_near};
+use super::locker::Stored;
 use super::nuts::aim;
 use crate::assets::zone::ZoneProp;
 use crate::player::{Driving, Dying, Player, PlayerCamera, cast_to_ground};
@@ -79,13 +80,19 @@ impl FromIterator<Placed> for PlacedProps {
     }
 }
 
-/// Whether dressing row `row` is away from its baked spot: carried or placed.
-pub(crate) fn is_moved(row: u16, inventory: &Inventory, placed: &PlacedProps) -> bool {
-    placed.contains(row)
-        || inventory.carried().contains(&Collectible {
-            hoard: Hoard::Prop,
-            id: row,
-        })
+/// Whether dressing row `row` is away from its baked spot: carried, placed
+/// or left in the hangar's locker.
+pub(crate) fn is_moved(
+    row: u16,
+    inventory: &Inventory,
+    placed: &PlacedProps,
+    stored: &Stored,
+) -> bool {
+    let item = Collectible {
+        hoard: Hoard::Prop,
+        id: row,
+    };
+    placed.contains(row) || inventory.carried().contains(&item) || stored.items().contains(&item)
 }
 
 /// Whether the last prop taken is a cairn stone, the one prop thrown
@@ -151,7 +158,7 @@ pub(super) fn carry_props(
     (keys, pointer): (Res<ButtonInput<KeyCode>>, Pointer),
     stalker: OnFoot,
     (helpers, props): (Helpers, Query<(&Carryable, &GlobalTransform)>),
-    (mut inventory, mut placed): (ResMut<Inventory>, ResMut<PlacedProps>),
+    (mut inventory, mut placed, stored): (ResMut<Inventory>, ResMut<PlacedProps>, Res<Stored>),
     (mut taken, mut refused): (MessageWriter<Collected>, MessageWriter<PickupRefused>),
 ) {
     if !keys.just_pressed(KeyCode::KeyR) {
@@ -167,7 +174,7 @@ pub(super) fn carry_props(
     };
     let nearest = props
         .iter()
-        .filter(|(prop, _)| prop.placed || !is_moved(prop.row, &inventory, &placed))
+        .filter(|(prop, _)| prop.placed || !is_moved(prop.row, &inventory, &placed, &stored))
         .map(|(prop, pose)| (prop.row, pose.translation()))
         .filter(|&(_, at)| in_reach(at))
         .min_by(|a, b| feet.distance(a.1).total_cmp(&feet.distance(b.1)));
@@ -320,7 +327,8 @@ mod tests {
         assert!(is_moved(
             row,
             world.resource::<Inventory>(),
-            world.resource::<PlacedProps>()
+            world.resource::<PlacedProps>(),
+            world.resource::<Stored>()
         ));
         // Walk off: nothing else in reach, so R puts it down ahead (+Z).
         app.world_mut()
