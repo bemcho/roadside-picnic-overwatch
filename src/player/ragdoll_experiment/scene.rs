@@ -95,6 +95,7 @@ pub(super) struct Lab {
     upright: Vec<(Entity, Transform)>,
     stand: Option<Vec3>,
     face_up: bool,
+    camera_focus: Option<Vec3>,
     pending_fall: Option<impact::Hit>,
     scene_ready: bool,
     paused: bool,
@@ -395,6 +396,7 @@ fn reset(world: &mut World, lab: &mut Lab) {
     lab.rest_clock = 0.0;
     lab.recovery_start.clear();
     lab.stand = None;
+    lab.camera_focus = None;
     play(world, lab, 0);
     info!("Experimental fixture reset");
 }
@@ -670,7 +672,13 @@ pub(super) fn pose(world: &mut World) {
             advance_recovery(world, &mut lab, &mut rig, dt);
         } else if lab.mode == Mode::Controlled
             && lab.upright.is_empty()
-            && lab.animator.as_ref().is_some_and(|a| a.playing == 0)
+            && lab.animator.as_ref().is_some_and(|a| {
+                a.playing == 0
+                    && world
+                        .get::<AnimationPlayer>(a.entity)
+                        .and_then(|player| player.animation(a.nodes[0]))
+                        .is_some_and(|active| active.seek_time() > 0.03)
+            })
         {
             // Snapshot an actual idle key, not the outstretched bind pose.
             lab.upright = current_pose(world, &rig);
@@ -691,14 +699,11 @@ fn current_pose(world: &World, rig: &Rig) -> Vec<(Entity, Transform)> {
         .collect()
 }
 
-/// The stock standing cylinder checks support/headroom; reserve an extra
-/// radius during the rise for tucked arms and knees. Conservative on purpose:
-/// if a source approaches while rising, reactivate the physical pose.
-fn clear_recovery(world: &mut World, rest: Vec3) -> Option<Vec3> {
+fn solid_poses(world: &mut World) -> Vec<(Collider, GlobalTransform)> {
     let mut solids = world.query::<(&Collider, &GlobalTransform, &Transform, Option<&ChildOf>)>();
     // Most laboratory sources are roots. Read their current local poses
     // rather than last frame's propagated transform.
-    let posed: Vec<_> = solids
+    solids
         .iter(world)
         .map(|(collider, global, local, parent)| {
             (
@@ -710,7 +715,14 @@ fn clear_recovery(world: &mut World, rest: Vec3) -> Option<Vec3> {
                 },
             )
         })
-        .collect();
+        .collect()
+}
+
+/// The stock standing cylinder checks support/headroom; reserve an extra
+/// radius during the rise for tucked arms and knees. Conservative on purpose:
+/// if a source approaches while rising, reactivate the physical pose.
+fn clear_recovery(world: &mut World, rest: Vec3) -> Option<Vec3> {
+    let posed = solid_poses(world);
     let stand = ground::clear_standing(
         world.resource::<Terrain>(),
         rest,
@@ -767,18 +779,46 @@ fn try_recover(world: &mut World, lab: &mut Lab, rig: &mut Rig) {
     );
 }
 
+fn proposed_pose_clear(world: &mut World, rig: &Rig, stand: Vec3) -> bool {
+    let terrain = world.resource::<Terrain>();
+    if rig
+        .recovery_points(world)
+        .iter()
+        .any(|point| point.y < terrain.mesh_height_at(point.xz()) - 0.05)
+    {
+        return false;
+    }
+    let samples = rig.recovery_clearance(world);
+    solid_poses(world).iter().all(|(solid, pose)| {
+        solid.posed(pose).all(|pillar| {
+            if pillar.top <= stand.y + 0.02 {
+                return true;
+            }
+            samples.iter().all(|(center, radius)| {
+                center.y + radius <= pillar.bottom
+                    || center.y - radius >= pillar.top
+                    || center.xz().distance_squared(pillar.xz()) >= (pillar.radius + radius).powi(2)
+            })
+        })
+    })
+}
+
+fn resume_physics(world: &mut World, lab: &mut Lab, rig: &mut Rig, at: Vec3) {
+    // An obstacle or the slope invalidated a recovery sample. Start from the
+    // last clear pose, not from the rejected pose or the original impact.
+    rig.activate(world, Vec3::ZERO, Vec3::ZERO, at, Vec3::ZERO);
+    lab.recovery_start.clear();
+    lab.stand = None;
+    lab.mode = Mode::KnockedDown;
+    lab.rest_clock = 0.0;
+}
+
 fn advance_recovery(world: &mut World, lab: &mut Lab, rig: &mut Rig, dt: f32) {
     let Some(stand) = lab.stand else { return };
     let still_clear = clear_recovery(world, stand + Vec3::Y * 0.5)
         .is_some_and(|current| (current - stand).length() < 0.08);
     if !still_clear {
-        // A moving obstacle entered the reserve. Transfer the current blend
-        // pose back to physics rather than finish rising through a solid.
-        rig.activate(world, Vec3::ZERO, Vec3::ZERO, stand, Vec3::ZERO);
-        lab.recovery_start.clear();
-        lab.stand = None;
-        lab.mode = Mode::KnockedDown;
-        lab.rest_clock = 0.0;
+        resume_physics(world, lab, rig, stand);
         return;
     }
     lab.recovery_clock += dt;
@@ -789,12 +829,16 @@ fn advance_recovery(world: &mut World, lab: &mut Lab, rig: &mut Rig, dt: f32) {
     } else {
         lab.upright.clone()
     };
-    let t = fraction * fraction * (3.0 - 2.0 * fraction);
-    for ((entity, from), (_, to)) in lab.recovery_start.iter().zip(&target) {
-        if let Some(mut local) = world.get_mut::<Transform>(*entity) {
-            local.translation = from.translation.lerp(to.translation, t);
-            local.rotation = from.rotation.slerp(to.rotation, t).normalize();
+    let last = current_pose(world, rig);
+    rig.recovery_pose(world, fraction, lab.face_up, &lab.recovery_start, &target);
+    if !proposed_pose_clear(world, rig, stand) {
+        for (entity, before) in last {
+            if let Some(mut local) = world.get_mut::<Transform>(entity) {
+                *local = before;
+            }
         }
+        resume_physics(world, lab, rig, stand);
+        return;
     }
     if fraction == 1.0 {
         lab.mode = Mode::Controlled;
@@ -806,14 +850,17 @@ fn advance_recovery(world: &mut World, lab: &mut Lab, rig: &mut Rig, dt: f32) {
 }
 
 pub(super) fn presentation(world: &mut World) {
-    world.resource_scope(|world, lab: Mut<Lab>| {
+    world.resource_scope(|world, mut lab: Mut<Lab>| {
         let at = if matches!(lab.mode, Mode::KnockedDown | Mode::Settling) {
             lab.rig.as_ref().and_then(|rig| rig.hips(world)).map(|hips| hips.translation)
         } else {
             lab.root.and_then(|root| world.get::<Transform>(root)).map(|at| at.translation + Vec3::Y)
         };
-        let Some(aim) = at else { return };
+        let Some(desired) = at else { return };
         let dt = world.resource::<Time>().delta_secs();
+        let previous = lab.camera_focus.unwrap_or(desired);
+        let aim = previous.lerp(desired, 1.0 - (-5.0 * dt).exp());
+        lab.camera_focus = Some(aim);
         let mut cameras = world.query_filtered::<&mut Transform, With<LabCamera>>();
         for mut camera in cameras.iter_mut(world) {
             let goal = aim + Vec3::new(5.5, 3.8, -7.5);
