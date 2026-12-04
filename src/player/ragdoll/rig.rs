@@ -911,6 +911,86 @@ impl Rig {
         Some((self.hips(world)?.rotation * self.bind_rotations[0].inverse()).normalize())
     }
 
+    /// All physical segments, not just the pelvis. Store a fixed-window
+    /// anchor so numerical velocity chatter cannot conceal real drift.
+    pub(in crate::player) fn rest_pose(&self) -> Vec<(Vec3, Quat)> {
+        self.bodies
+            .iter()
+            .map(|body| (body.current.position, body.current.rotation))
+            .collect()
+    }
+
+    pub(in crate::player) fn rest_pose_change(&self, anchor: &[(Vec3, Quat)]) -> (f32, f32) {
+        if self.bodies.len() != anchor.len() || anchor.is_empty() {
+            return (f32::INFINITY, f32::INFINITY);
+        }
+        self.bodies.iter().zip(anchor).zip(PARTS).enumerate().fold(
+            (0.0_f32, 0.0_f32),
+            |(core, limbs), (index, ((body, (position, rotation)), part))| {
+                let radius = match part.shape {
+                    Shape::Box(dimensions) => dimensions.length() * 0.5,
+                    Shape::Capsule { radius, length } => radius + length * 0.5,
+                    Shape::Sphere(radius) => radius,
+                } * body.scale;
+                let angle = body.current.rotation.angle_between(*rotation);
+                // Conservative maximal displacement of a point on the proxy.
+                let distance = body.current.position.distance(*position) + radius * angle;
+                if index < 4 {
+                    (core.max(distance), limbs)
+                } else {
+                    (core, limbs.max(distance))
+                }
+            },
+        )
+    }
+
+    /// Only an actual upward contact with non-avatar world geometry supports
+    /// recovery. Being pinned against a wall or stationary mid-air is not rest.
+    pub(in crate::player) fn supported(&self, world: &World) -> bool {
+        let Some(graph) = world.get_resource::<ContactGraph>() else {
+            return false;
+        };
+        self.bodies.iter().any(|body| {
+            graph
+                .contact_pairs_with(body.entity)
+                .filter(|pair| pair.is_touching())
+                .any(|pair| {
+                    let (other, direction) = if pair.collider1 == body.entity {
+                        (pair.collider2, -1.0)
+                    } else {
+                        (pair.collider1, 1.0)
+                    };
+                    world
+                        .get::<RigidBody>(other)
+                        .is_some_and(|rigid| *rigid != RigidBody::Dynamic)
+                        && pair
+                            .manifolds
+                            .iter()
+                            .any(|manifold| direction * manifold.normal.y > 0.5)
+                })
+        })
+    }
+
+    /// Segment-by-segment solver velocity for diagnosing persistent rest chatter.
+    pub(in crate::player) fn rest_diagnostics(
+        &self,
+        world: &World,
+    ) -> Vec<(&'static str, f32, f32)> {
+        self.bodies
+            .iter()
+            .zip(PARTS)
+            .map(|(body, part)| {
+                let linear = world
+                    .get::<LinearVelocity>(body.entity)
+                    .map_or(0.0, |v| v.0.length());
+                let angular = world
+                    .get::<AngularVelocity>(body.entity)
+                    .map_or(0.0, |v| v.0.length());
+                (NAMES[part.bone], linear, angular)
+            })
+            .collect()
+    }
+
     pub(in crate::player) fn speed(&self, world: &World) -> (f32, f32) {
         self.bodies.iter().fold((0.0_f32, 0.0_f32), |(v, w), b| {
             (

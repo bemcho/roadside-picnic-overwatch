@@ -3,7 +3,8 @@ use std::f32::consts::PI;
 use bevy::prelude::*;
 
 use crate::assets;
-use crate::world::{detail_range, range_scene_meshes};
+use crate::world::{Describe, Place, detail_range, range_scene_meshes};
+use crate::zone::locker::Locker;
 
 use super::{Collider, Pillar};
 
@@ -161,6 +162,79 @@ const TOOL_RACK: Prop = Prop {
     ],
 };
 
+/// The stash locker stands against the east wall facing in,
+/// between two artifact tables: clear of the central aisle and the parked
+/// car's route out. Hangar frame.
+const LOCKER_AT: Vec3 = Vec3::new(13.9, SLAB, 1.0);
+const LOCKER_YAW: f32 = -PI / 2.0;
+const LOCKER_SIZE: Vec3 = Vec3::new(1.0, 1.8, 0.5);
+/// Three posts across the locker's width, in its own frame.
+const LOCKER_PILLARS: &[Pillar] = &[
+    column(-0.32, 0.0, 0.26, 0.0, 1.8),
+    column(0.0, 0.0, 0.26, 0.0, 1.8),
+    column(0.32, 0.0, 0.26, 0.0, 1.8),
+];
+
+fn locker_pose() -> Transform {
+    Transform::from_translation(LOCKER_AT).with_rotation(Quat::from_rotation_y(LOCKER_YAW))
+}
+
+/// PLACEHOLDER until the Tripo locker lands (`todo-tripo3d.md`): a plain
+/// steel cabinet of cuboids, double doors on the face that points into the hall.
+fn spawn_locker(
+    interior: &mut ChildSpawnerCommands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    let steel = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.27, 0.31, 0.22),
+        metallic: 0.5,
+        perceptual_roughness: 0.62,
+        ..default()
+    });
+    let dark = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.08, 0.08, 0.07),
+        perceptual_roughness: 0.8,
+        ..default()
+    });
+    let body = meshes.add(Cuboid::new(LOCKER_SIZE.x, LOCKER_SIZE.y, LOCKER_SIZE.z));
+    let seam = meshes.add(Cuboid::new(0.012, LOCKER_SIZE.y - 0.1, 0.012));
+    let handle = meshes.add(Cuboid::new(0.03, 0.22, 0.03));
+    let front = LOCKER_SIZE.z / 2.0 + 0.006;
+    interior
+        .spawn((
+            Locker,
+            Name::new(crate::ui::text::LOCKER.title),
+            Describe {
+                place: Place::Locker,
+                radius: 0.8,
+                height: LOCKER_SIZE.y,
+            },
+            Collider(LOCKER_PILLARS),
+            locker_pose(),
+            Visibility::default(),
+        ))
+        .with_children(|locker| {
+            locker.spawn((
+                Mesh3d(body),
+                MeshMaterial3d(steel),
+                Transform::from_xyz(0.0, LOCKER_SIZE.y / 2.0, 0.0),
+            ));
+            locker.spawn((
+                Mesh3d(seam),
+                MeshMaterial3d(dark.clone()),
+                Transform::from_xyz(0.0, LOCKER_SIZE.y / 2.0, front),
+            ));
+            for side in [-1.0, 1.0] {
+                locker.spawn((
+                    Mesh3d(handle.clone()),
+                    MeshMaterial3d(dark.clone()),
+                    Transform::from_xyz(side * 0.07, 0.95, front + 0.012),
+                ));
+            }
+        });
+}
+
 pub(super) fn spawn_hangar_props(
     commands: &mut Commands,
     hall: Entity,
@@ -196,6 +270,7 @@ pub(super) fn spawn_hangar_props(
                 MeshMaterial3d(backing.clone()),
                 Transform::from_xyz(0.0, 0.455, -0.052),
             ));
+        spawn_locker(interior, meshes, materials);
         for prop in FURNITURE.iter().chain([&TOOL_RACK]) {
             interior.spawn(prop.spotlight());
         }
@@ -236,6 +311,7 @@ pub(super) fn colliders() -> impl Iterator<Item = (Collider, GlobalTransform)> {
         .iter()
         .chain([&TOOL_RACK])
         .map(|prop| (Collider(prop.pillars), prop.pose().into()))
+        .chain([(Collider(LOCKER_PILLARS), locker_pose().into())])
 }
 
 #[cfg(test)]
@@ -461,6 +537,90 @@ mod tests {
             format!("ANOMALY_POSTER_FNV1A64={hash:016x}").as_bytes(),
             "poster copy changed; rebake its image"
         );
+    }
+
+    /// The locker body's footprint at `pose`, as (min, max) in the hall's
+    /// plane; the yaw is a quarter turn, so it is a plain rectangle.
+    fn body_rect(pose: &Transform) -> (Vec2, Vec2) {
+        let corners = [-1.0, 1.0].into_iter().flat_map(|sx| {
+            [-1.0, 1.0].into_iter().map(move |sz| {
+                pose.transform_point(Vec3::new(
+                    sx * LOCKER_SIZE.x / 2.0,
+                    0.0,
+                    sz * LOCKER_SIZE.z / 2.0,
+                ))
+                .xz()
+            })
+        });
+        corners.fold((Vec2::MAX, Vec2::MIN), |(lo, hi), c| (lo.min(c), hi.max(c)))
+    }
+
+    /// Whether the locker body at `pose` overlaps an artifact table's square
+    /// top (the tables are `radius` wide each way from their centre).
+    fn overlaps_a_table(pose: &Transform) -> bool {
+        let (lo, hi) = body_rect(pose);
+        super::super::artifacts::colliders().any(|(collider, table)| {
+            let at = table.translation().xz();
+            let half = collider.0[0].radius;
+            lo.x < at.x + half && hi.x > at.x - half && lo.y < at.y + half && hi.y > at.y - half
+        })
+    }
+
+    /// The pillar circles (centre, radius) of every collider but the locker's.
+    fn other_circles() -> Vec<(Vec2, f32)> {
+        colliders()
+            .take(FURNITURE.len() + 1)
+            .chain(super::super::artifacts::colliders())
+            .flat_map(|(collider, pose)| {
+                collider
+                    .0
+                    .iter()
+                    .map(|pillar| {
+                        let at = pose.transform_point(Vec3::new(pillar.x, 0.0, pillar.z));
+                        (at.xz(), pillar.radius)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    fn post_circles(pose: &Transform) -> Vec<(Vec2, f32)> {
+        LOCKER_PILLARS
+            .iter()
+            .map(|pillar| {
+                let at = pose.transform_point(Vec3::new(pillar.x, 0.0, pillar.z));
+                (at.xz(), pillar.radius)
+            })
+            .collect()
+    }
+
+    #[test]
+    // The locker's posts overlap no prop or table pillar and its body no
+    // table top; the check can fail (the first try, z = 2.0, sat on a table),
+    // and the stalker can stand in front of it, within E's reach.
+    fn the_stash_locker_overlaps_no_table_or_prop_and_can_be_reached() {
+        let pose = locker_pose();
+        let others = other_circles();
+        for (post, radius) in post_circles(&pose) {
+            for &(at, other) in &others {
+                assert!(post.distance(at) > radius + other, "post {post} meets {at}");
+            }
+        }
+        assert!(!overlaps_a_table(&pose));
+        let old = Transform::from_xyz(LOCKER_AT.x, LOCKER_AT.y, 2.0).with_rotation(pose.rotation);
+        assert!(overlaps_a_table(&old), "the check sees the old overlap");
+        let front = pose.transform_point(Vec3::new(0.0, 0.0, 1.0)).xz();
+        let body = Body {
+            radius: 0.35,
+            height: 1.8,
+        };
+        let fixtures: Vec<_> = colliders()
+            .take(FURNITURE.len() + 1)
+            .chain(super::super::artifacts::colliders())
+            .collect();
+        let obstacles = fixtures.iter().map(|(collider, pose)| (collider, pose));
+        assert_eq!(push_out(front, 0.0, body, obstacles), front);
+        assert!(front.distance(pose.translation.xz()) <= crate::zone::locker::REACH);
     }
 
     #[test]

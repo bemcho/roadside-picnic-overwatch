@@ -63,9 +63,41 @@ struct IdlePose {
 
 struct ActiveRecovery {
     phase: RecoveryPhase,
-    rest: f32,
+    rest: RestWindow,
     rise: Option<Rise>,
     blocked: bool,
+    diagnostic_elapsed: f32,
+}
+
+// Require sustained, supported pose stability. Instantaneous velocity is
+// still a hard safety guard; low-amplitude contact jitter is judged by the
+// actual segment envelopes over the whole dwell, not its angular derivative.
+#[derive(Default)]
+struct RestWindow {
+    elapsed: f32,
+    anchor: Vec<(Vec3, Quat)>,
+}
+
+impl RestWindow {
+    fn admits(supported: bool, linear: f32, angular: f32, core: f32, limbs: f32) -> bool {
+        supported && linear < 0.50 && angular < 4.0 && core < 0.035 && limbs < 0.055
+    }
+
+    fn observe(&mut self, rig: &Rig, world: &World, dt: f32) -> bool {
+        if self.anchor.is_empty() {
+            self.anchor = rig.rest_pose();
+        }
+        let (linear, angular) = rig.speed(world);
+        let (core, limbs) = rig.rest_pose_change(&self.anchor);
+        if Self::admits(rig.supported(world), linear, angular, core, limbs) {
+            self.elapsed += dt;
+            true
+        } else {
+            self.elapsed = 0.0;
+            self.anchor.clear();
+            false
+        }
+    }
 }
 
 struct Rise {
@@ -347,9 +379,10 @@ fn enter_knockdown(
     }
     avatar.active = Some(ActiveRecovery {
         phase: RecoveryPhase::KnockedDown,
-        rest: 0.0,
+        rest: RestWindow::default(),
         rise: None,
         blocked: false,
+        diagnostic_elapsed: 0.0,
     });
     super::impact::confirm_vehicle_impact(world, impact);
     info!(
@@ -379,16 +412,19 @@ fn sample_physics(world: &mut World) {
         avatar
             .rig
             .measure_floor(|point| terrain.mesh_height_at(point));
-        let (linear, angular) = avatar.rig.speed(world);
-        let phase = if linear < 0.15 && angular < 0.8 {
-            active.rest += dt;
+        let settling = active.rest.observe(&avatar.rig, world, dt) && active.rest.elapsed >= 0.15;
+        active.diagnostic_elapsed += dt;
+        if active.diagnostic_elapsed >= 1.0 {
+            active.diagnostic_elapsed = 0.0;
+            let (core, limbs) = avatar.rig.rest_pose_change(&active.rest.anchor);
+            info!(
+                "Avatar A9: rest sample progress={:.3} supported={} core={core:.4} limbs={limbs:.4} segments={:?}",
+                active.rest.elapsed, avatar.rig.supported(world), avatar.rig.rest_diagnostics(world)
+            );
+        }
+        let phase = if settling {
             RecoveryPhase::Settling
         } else {
-            active.rest = if linear < 0.25 && angular < 1.2 {
-                (active.rest - 2.0 * dt).max(0.0)
-            } else {
-                0.0
-            };
             RecoveryPhase::KnockedDown
         };
         if phase != active.phase {
@@ -420,7 +456,7 @@ fn update_recovery(world: &mut World) {
                 advance_rise(world, avatar, &mut active, rise, dt);
             } else {
                 follow_physical_root(world, avatar, alpha);
-                if active.phase == RecoveryPhase::Settling && active.rest >= 0.6 {
+                if active.phase == RecoveryPhase::Settling && active.rest.elapsed >= 0.6 {
                     try_recover(world, avatar, &mut active);
                 }
                 avatar.active = Some(active);
@@ -551,11 +587,12 @@ fn advance_rise(
                 .activate(world, Vec3::ZERO, Vec3::ZERO, rise.stand, Vec3::ZERO);
             avatar.rig.set_collision_regions(world);
             active.phase = RecoveryPhase::KnockedDown;
-            active.rest = 0.0;
+            active.rest = RestWindow::default();
             change_phase(world, avatar, RecoveryPhase::KnockedDown);
             info!("Avatar A9: recovery sample blocked; returning to physical rest");
             avatar.active = Some(ActiveRecovery {
                 rise: None,
+                rest: std::mem::take(&mut active.rest),
                 ..*active
             });
             return;
@@ -568,6 +605,7 @@ fn advance_rise(
     }
     avatar.active = Some(ActiveRecovery {
         rise: Some(rise),
+        rest: std::mem::take(&mut active.rest),
         ..*active
     });
 }
@@ -655,6 +693,67 @@ mod tests {
     use super::*;
 
     #[test]
+    fn avatar_recovery_rest_window_distinguishes_chatter_from_motion() {
+        // Instantaneous derivative from a tiny distal joint oscillation
+        // exceeds the old 0.8 rad/s gate. The actual stable envelope admits it.
+        assert!(RestWindow::admits(true, 0.18, 1.5, 0.012, 0.02));
+        // The same slow reading cannot conceal cumulative sliding or rolling.
+        assert!(!RestWindow::admits(true, 0.09, 0.4, 0.06, 0.02));
+        assert!(!RestWindow::admits(true, 0.09, 0.4, 0.01, 0.07));
+        assert!(!RestWindow::admits(false, 0.01, 0.1, 0.0, 0.0));
+        assert!(!RestWindow::admits(true, 0.6, 0.1, 0.0, 0.0));
+        assert!(!RestWindow::admits(true, 0.1, 5.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn avatar_recovery_rear_slope_solver_probe() {
+        use crate::player::ragdoll::rig::tests::{proof_app, stalker_fixture};
+        use avian3d::prelude::{Collider, Gravity, RigidBody};
+        let mut app = proof_app();
+        let world = app.world_mut();
+        world.insert_resource(Gravity(Vec3::NEG_Y * 9.81));
+        // Reproduce the measured playable rear start grade and heading. The
+        // real evaluated animation pose is only available in the game trace.
+        let origin = Vec3::new(993.6039, 1.8717015, -161.02177);
+        let slope = Quat::from_rotation_z(0.10062_f32.atan());
+        world.spawn((
+            RigidBody::Static,
+            Collider::cuboid(40.0, 0.2, 40.0),
+            Transform::from_translation(origin + slope * Vec3::NEG_Y * 0.1).with_rotation(slope),
+        ));
+        let root = stalker_fixture(world);
+        *world.get_mut::<Transform>(root).expect("root") =
+            Transform::from_translation(origin).with_rotation(Quat::from_rotation_y(0.20826));
+        let mut rig = Rig::resolve(world, root).expect("rig");
+        let hit = origin + Vec3::new(-0.04964, 0.95, -0.23482);
+        rig.activate(
+            world,
+            Vec3::ZERO,
+            Vec3::ZERO,
+            hit,
+            Vec3::new(0.78567, 0.0, 3.71789),
+        );
+        let mut rest = RestWindow::default();
+        let mut completed = false;
+        for tick in 0..1440 {
+            app.update();
+            let world = app.world_mut();
+            rig.sample(world);
+            rest.observe(&rig, world, 1.0 / 120.0);
+            completed |= rest.elapsed >= 0.6;
+            if tick % 120 == 119 {
+                println!(
+                    "rear slope t={} hips={:?} segment speeds={:?}",
+                    (tick + 1) / 120,
+                    rig.hips(world),
+                    rig.rest_diagnostics(world)
+                );
+            }
+        }
+        assert!(completed, "rear slope must reach stable supported rest");
+    }
+
+    #[test]
     fn avatar_recovery_preserves_accepted_velocity() {
         let mut motion = Locomotion::default();
         motion.vertical_speed = -3.0;
@@ -676,24 +775,26 @@ mod tests {
     #[test]
     fn avatar_recovery_preserves_current_pose_and_single_pose_owner() {
         use crate::player::ragdoll::{
-            collision::RagdollCollisionRegion, rig::tests::stalker_fixture,
+            collision::RagdollCollisionRegion,
+            rig::tests::{proof_app, stalker_fixture},
         };
-        let mut world = World::new();
+        let mut app = proof_app();
+        let world = app.world_mut();
         world.insert_resource(State::new(CutScene::Off));
-        let player = stalker_fixture(&mut world);
+        let player = stalker_fixture(world);
         world.entity_mut(player).insert(Player::default());
         let model = world.get::<Children>(player).expect("model hierarchy")[0];
         let mut animation = AnimationPlayer::default();
         animation.play(AnimationNodeIndex::new(1)).repeat();
         let animator = world.spawn(animation).id();
-        let rig = Rig::resolve(&world, player).expect("actual rig fixture");
+        let rig = Rig::resolve(world, player).expect("actual rig fixture");
         let idle = rig.bind_pose();
         let arm = idle[6].0;
         world
             .get_mut::<Transform>(arm)
             .expect("animated arm")
             .rotation *= Quat::from_rotation_x(0.3);
-        let before = rig.recovery_points(&world);
+        let before = rig.recovery_points(world);
         let mut avatar = Avatar {
             player,
             model,
@@ -708,7 +809,7 @@ mod tests {
             death_handoff: false,
         };
         enter_knockdown(
-            &mut world,
+            world,
             &mut avatar,
             Knockdown {
                 target: player,
@@ -734,7 +835,7 @@ mod tests {
         assert_eq!(
             world
                 .query_filtered::<Entity, With<RagdollCollisionRegion>>()
-                .iter(&world)
+                .iter(world)
                 .count(),
             12
         );
@@ -751,15 +852,15 @@ mod tests {
         let mut root = world.get_mut::<Transform>(player).expect("player root");
         root.translation += Vec3::new(0.5, -0.3, 0.1);
         root.rotation = Quat::from_rotation_y(0.5);
-        avatar.rig.write_pose(&mut world, 1.0);
-        for (before, after) in before.iter().zip(avatar.rig.recovery_points(&world)) {
+        avatar.rig.write_pose(world, 1.0);
+        for (before, after) in before.iter().zip(avatar.rig.recovery_points(world)) {
             assert!(before.distance(after) < 0.002, "{before:?} -> {after:?}");
         }
-        avatar.rig.teardown(&mut world);
+        avatar.rig.teardown(world);
         assert_eq!(
             world
                 .query_filtered::<Entity, With<RagdollCollisionRegion>>()
-                .iter(&world)
+                .iter(world)
                 .count(),
             0
         );
