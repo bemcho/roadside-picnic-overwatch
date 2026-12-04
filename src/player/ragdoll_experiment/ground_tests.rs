@@ -104,9 +104,22 @@ fn avatar_proxy_tracks_a_thin_moving_pillar_and_drops_a_removed_source() {
         app.world().get::<RigidBody>(proxy),
         Some(&RigidBody::Kinematic)
     );
+    // A fixture teleport discards the old pose history immediately, even
+    // when no fixed schedule will run (pause/reset).
+    forget_source(app.world_mut(), entity);
+    assert!(app.world().get_entity(proxy).is_err());
+    assert!(app.world().resource::<SolidMirrors>().0.is_empty());
+    app.update();
+    let rebuilt = app.world().resource::<SolidMirrors>().0[&(entity, 0)].entity;
+    assert_ne!(proxy, rebuilt);
+    assert!(
+        app.world()
+            .get::<LinearVelocity>(rebuilt)
+            .is_none_or(|v| v.0 == Vec3::ZERO)
+    );
     app.world_mut().despawn(entity);
     app.update();
-    assert!(app.world().get_entity(proxy).is_err());
+    assert!(app.world().get_entity(rebuilt).is_err());
 }
 
 #[test]
@@ -127,4 +140,50 @@ fn avatar_proxy_bounds_solid_mirrors_and_filters_environment_pairs() {
     for i in 1..=12 {
         assert!(environment.interacts_with(CollisionLayers::from_bits(1 << i, 1)));
     }
+}
+
+#[test]
+fn avatar_lifecycle_floor_mirrors_reconcile_paused_reset_and_exit() {
+    let mut world = World::new();
+    world.insert_resource(Terrain::new());
+    world.insert_resource(Time::<Fixed>::from_hz(120.));
+    world.init_resource::<Assets<Mesh>>();
+    world.init_resource::<SolidMirrors>();
+    world.insert_resource(FloorTiles {
+        material: Handle::default(),
+        tiles: HashMap::new(),
+    });
+    let root = world
+        .spawn((GroundAnchor, Transform::from_xyz(840., 0., -108.)))
+        .id();
+    reset_region(&mut world);
+    let baseline = world.resource::<FloorTiles>().tiles.clone();
+    assert_eq!(baseline.len(), 9);
+    for _ in 0..3 {
+        world
+            .get_mut::<Transform>(root)
+            .expect("anchor")
+            .translation
+            .x += 100.;
+        reset_region(&mut world);
+        assert_eq!(world.resource::<FloorTiles>().tiles.len(), baseline.len());
+        let previous = world.resource::<FloorTiles>().tiles.clone();
+        world
+            .get_mut::<Transform>(root)
+            .expect("anchor")
+            .translation
+            .x -= 100.;
+        reset_region(&mut world);
+        assert_eq!(world.resource::<FloorTiles>().tiles.len(), baseline.len());
+        assert!(previous.values().all(|&id| world.get_entity(id).is_err()));
+    }
+    let ids: Vec<_> = world
+        .resource::<FloorTiles>()
+        .tiles
+        .values()
+        .copied()
+        .collect();
+    teardown(&mut world);
+    assert!(!world.contains_resource::<FloorTiles>());
+    assert!(ids.into_iter().all(|id| world.get_entity(id).is_err()));
 }

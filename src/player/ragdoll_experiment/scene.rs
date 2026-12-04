@@ -1,6 +1,7 @@
 //! Separate player, vehicle crossing and lifecycle. The sandbox does not add
 //! Player, Died, SavePlugin, or any of the Zone's gameplay resources.
 use bevy::prelude::*;
+use bevy::window::WindowCloseRequested;
 use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets::STALKER_MODEL;
@@ -290,15 +291,32 @@ fn bind_actor(world: &mut World, lab: &mut Lab) {
     info!("Experimental rig ready; sandbox does not use player saves");
 }
 
+fn quit(world: &mut World) {
+    world.resource_scope(|world, mut lab: Mut<Lab>| {
+        if let Some(mut rig) = lab.rig.take() {
+            rig.teardown(world);
+        }
+        lab.paused = true;
+    });
+    ground::teardown(world);
+    world.write_message(AppExit::Success);
+}
+
+pub(super) fn close_window(world: &mut World) {
+    if world
+        .resource_mut::<Messages<WindowCloseRequested>>()
+        .drain()
+        .next()
+        .is_some()
+    {
+        quit(world);
+    }
+}
+
 pub(super) fn input(world: &mut World) {
     let keys = world.resource::<ButtonInput<KeyCode>>().clone();
     if keys.just_pressed(KeyCode::KeyQ) {
-        world.resource_scope(|world, mut lab: Mut<Lab>| {
-            if let Some(rig) = &mut lab.rig {
-                rig.teardown(world);
-            }
-        });
-        world.write_message(AppExit::Success);
+        quit(world);
         return;
     }
     world.resource_scope(|world, mut lab: Mut<Lab>| {
@@ -403,6 +421,7 @@ fn start_bog_drop(world: &mut World, lab: &mut Lab) {
     // Teleport is a fixture setup, not an impact. The next fixed update
     // gathers the rendered/physical terrain under its new anchor.
     lab.last_body = None;
+    ground::reset_region(world);
     snap_camera(world, lab, start + Vec3::Y * 3.0);
     drop_actor(world, lab);
     info!("Experimental mud drop: center={center:?} grade={grade:.3}");
@@ -438,6 +457,9 @@ fn begin_crossing(world: &mut World, lab: &mut Lab, approach: Vec2, offset: Vec2
     lab.car_hit = false;
     lab.last_body = Some(at.translation);
     // Move to the starting pose without sweeping the reset teleport.
+    if let Some(car) = lab.car {
+        ground::forget_source(world, car);
+    }
     pose_car(world, lab, origin, -approach);
 }
 
@@ -483,6 +505,7 @@ fn reset(world: &mut World, lab: &mut Lab) {
     let aim = point(world.resource::<Terrain>(), CENTER) + Vec3::Y;
     snap_camera(world, lab, aim);
     play(world, lab, 0);
+    ground::reset_region(world);
     info!("Experimental fixture reset");
 }
 
@@ -962,6 +985,7 @@ fn try_recover(world: &mut World, lab: &mut Lab, rig: &mut Rig) {
     report_motion(world, rig, "begin recovery");
     let angular_peak = rig.raw_angular_peak;
     rig.teardown(world);
+    ground::reset_region(world);
     lab.mode = Mode::GettingUp;
     lab.recovery_clock = 0.0;
     lab.velocity = Vec3::ZERO;

@@ -16,6 +16,7 @@ use bevy::window::WindowPlugin;
 pub(crate) fn run() {
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        close_when_requested: false,
         primary_window: Some(Window {
             title: "Roadside Picnic — experimental ragdoll sandbox (no saves)".into(),
             ..default()
@@ -27,6 +28,7 @@ pub(crate) fn run() {
     .insert_resource(SubstepCount(6))
     .init_resource::<scene::Lab>()
     .add_systems(Startup, scene::setup)
+    .add_systems(Last, scene::close_window)
     .add_systems(
         Update,
         (scene::input, scene::control, scene::presentation).chain(),

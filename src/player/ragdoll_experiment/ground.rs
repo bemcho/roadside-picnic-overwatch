@@ -6,6 +6,7 @@ use avian3d::prelude::{
     Collider as PhysicsCollider, CollisionLayers, LinearVelocity, PhysicsSystems, Position,
     RigidBody,
 };
+use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 
 use crate::player::STANDING;
@@ -309,6 +310,46 @@ fn mirror_solids(
         commands.entity(old.entity).despawn();
         false
     });
+}
+
+/// Discard moving-source history on a teleport; never turn a replay reset
+/// into an enormous kinematic velocity on the next fixed tick.
+pub(super) fn forget_source(world: &mut World, source: Entity) {
+    forget_mirrors(world, |(entity, _)| entity == source);
+}
+
+fn forget_mirrors(world: &mut World, remove: impl Fn((Entity, usize)) -> bool) {
+    let Some(mut mirrors) = world.get_resource_mut::<SolidMirrors>() else {
+        return;
+    };
+    let gone: Vec<_> = mirrors
+        .0
+        .extract_if(|key, _| remove(*key))
+        .map(|(_, mirror)| mirror.entity)
+        .collect();
+    for entity in gone {
+        world.despawn(entity);
+    }
+}
+
+/// Keep only the controlled local floor after teardown. Reconcile immediately
+/// even when paused, rather than retaining tiles around the last fallen pose.
+pub(super) fn reset_region(world: &mut World) {
+    forget_mirrors(world, |_| true);
+    if world.contains_resource::<FloorTiles>()
+        && let Err(error) = world.run_system_once(update_floor)
+    {
+        error!("Experimental floor reset failed: {error}");
+    }
+}
+
+pub(super) fn teardown(world: &mut World) {
+    forget_mirrors(world, |_| true);
+    if let Some(mut floor) = world.remove_resource::<FloorTiles>() {
+        for (_, entity) in floor.tiles.drain() {
+            world.despawn(entity);
+        }
+    }
 }
 
 /// Choose support under the resting pelvis; the whole standing cylinder must
