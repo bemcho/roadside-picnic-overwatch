@@ -141,7 +141,7 @@ the actual terrain triangles and bounded local collision.
 - **F1/F2/F3** — front, rear or oblique armored-car crossing
 - **F4** — near-miss crossing (control)
 - **F5** — 5 m hard landing
-- **F6** — car crossing next to a low roof; the car stops after the contact
+- **F6** — hard landing, then stage a real low ceiling only if clear of the settled body; the standing query rejects the rise
 - **F7** — hard landing on a deterministic shallow mire slope selected from
   the actual baked bogs (its location and grade are logged)
 - **F8** — isolated fatal-override fixture: discard transient physics and

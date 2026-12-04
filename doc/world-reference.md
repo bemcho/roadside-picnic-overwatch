@@ -3132,21 +3132,26 @@ the stalker stands still.
   8 m/s armored-car fixture reuses the game's model, posed pillars and tire fit.
   The sweep uses previous/current relative motion and accepted closing velocity;
   crossing at 3 m/s or more relinquishes pose control before physical contact,
-  and the kinematic car supplies the actual impulse. Lesser/glancing touches
+  and the kinematic car supplies the actual impulse, then retreats after a
+  short carry. Lesser/glancing touches
   and the near-miss fixture remain controlled; hard landings preserve incoming
   vertical velocity instead of applying a second shove. Avian 0.8 uses 120 Hz,
   six substeps, 12 body proxies and 11 bounded joints derived from the real rig.
   Locally mirrored terrain detail triangles and source-indexed upright pillars
-  remain around the actor and dynamic parts, not a second full-world simulation.
+  remain around the actor and swept dynamic parts (2.5 m solid padding), not a
+  second full-world simulation; environment collision layers exclude other
+  environment shapes.
   The experimental preview colors follow `Terrain::footing_at`; the mud color
   is illustrative, not the production terrain shader or a new mire physics law.
   The F7 fixture selects the shallow (at most 0.20 m water) baked mire sample
   with rendered grade nearest 0.30 among grades 0.05–0.65; F7 drops the actor
-  5 m there and R returns to the firm-ground origin. F6 supplies a low ceiling
-  and terminating car crossing, F8 is a fatal-reset fixture, with no stock
+  5 m there and R returns to the firm-ground origin. F6 stages a real low ceiling
+  only after a hard landing settles and the resting body envelope is clear.
+  F8 is a fatal-reset fixture, with no stock
   death or save involvement. The feet/root remain animation-led until a real
   handoff; physics writes the interpolated pose parent-first and teardown removes
-  its bodies/joints. Settling requires 0.6 s below 0.15 m/s and 0.8 rad/s; a
+  its bodies/joints. Settling accumulates 0.6 s below 0.15 m/s and 0.8 rad/s;
+  brief mild corrections decrement the clock, significant motion resets it. A
   safe supported location and full standing reserve are checked before a
   distinct face-up/down recovery. Each proposed key pose is checked against
   terrain support and a conservative envelope of nearby pillars; an obstruction

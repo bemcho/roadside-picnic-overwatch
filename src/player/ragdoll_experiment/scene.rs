@@ -850,15 +850,18 @@ fn clear_recovery(world: &mut World, rest: Vec3) -> Option<Vec3> {
 
 /// Stage an actual obstruction around a settled body, never intersect it.
 /// The two narrow supports lie beside, rather than along, its long axis.
-fn install_blocker(world: &mut World, lab: &mut Lab, rig: &Rig, rest: Vec3, basis: Quat) {
-    let Some(roof) = lab.roof else { return };
-    let ground = point(world.resource::<Terrain>(), rest.xz());
+fn blocker_pose(
+    terrain: &Terrain,
+    rest: Vec3,
+    basis: Quat,
+    samples: &[(Vec3, f32)],
+) -> Option<Transform> {
+    let ground = point(terrain, rest.xz());
     let head = (basis * Vec3::Y).xz().normalize_or_zero();
     let side = Vec2::new(head.y, -head.x);
     let pose = Transform::from_translation(ground)
         .with_rotation(Quat::from_rotation_y(side.x.atan2(side.y)));
-    let samples = rig.recovery_clearance(world);
-    let envelope_clear = Collider(LOW_ROOF)
+    Collider(LOW_ROOF)
         .posed(&GlobalTransform::from(pose))
         .all(|pillar| {
             samples.iter().all(|(center, radius)| {
@@ -866,12 +869,28 @@ fn install_blocker(world: &mut World, lab: &mut Lab, rig: &Rig, rest: Vec3, basi
                     || center.y - radius >= pillar.top
                     || center.xz().distance_squared(pillar.xz()) >= (pillar.radius + radius).powi(2)
             })
-        });
-    if envelope_clear && let Some(mut transform) = world.get_mut::<Transform>(roof) {
+        })
+        .then_some(pose)
+}
+
+fn install_blocker(world: &mut World, lab: &mut Lab, rig: &Rig, rest: Vec3, basis: Quat) {
+    let Some(roof) = lab.roof else { return };
+    let Some(pose) = blocker_pose(
+        world.resource::<Terrain>(),
+        rest,
+        basis,
+        &rig.recovery_clearance(world),
+    ) else {
+        return;
+    };
+    if let Some(mut transform) = world.get_mut::<Transform>(roof) {
         *transform = pose;
         lab.roof_installed = true;
         report_motion(world, rig, "blocked recovery fixture");
-        info!("Experimental low ceiling placed at {ground:?}; body envelope clear");
+        info!(
+            "Experimental low ceiling placed at {:?}; body envelope clear",
+            pose.translation
+        );
     }
 }
 
@@ -1072,6 +1091,21 @@ mod tests {
         assert!(terrain.water_depth_at(center.x, center.y) <= 0.20);
         assert_eq!(bog_fixture(&terrain), Some((center, grade)));
         println!("F7 fixture: {center:?}, grade {grade:.3}");
+    }
+
+    #[test]
+    fn avatar_recovery_blocker_admits_prone_body_but_rejects_standing() {
+        let terrain = Terrain::new();
+        let ground = point(&terrain, CENTER);
+        let rest = ground + Vec3::Y * 0.25;
+        let basis = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        let prone = [(rest, 0.23), (rest + Vec3::Z * 0.7, 0.18)];
+        let roof = blocker_pose(&terrain, rest, basis, &prone).expect("prone clearance");
+        let collider = Collider(LOW_ROOF);
+        let pose = GlobalTransform::from(roof);
+        assert!(ground::clear_standing(&terrain, rest, []).is_some());
+        assert!(ground::clear_standing(&terrain, rest, [(&collider, &pose)]).is_none());
+        assert!(blocker_pose(&terrain, rest, basis, &[(ground + Vec3::Y * 1.3, 0.2)]).is_none());
     }
 
     #[test]

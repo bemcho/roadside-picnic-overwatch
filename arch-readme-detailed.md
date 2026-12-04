@@ -2002,8 +2002,10 @@ flowchart LR
 The game floor mesh itself supplies triangles to the sandbox's rendered and
 physics tiles; terrain preview colors come from the game footing rather than
 a duplicate height or surface model. Nearby game pillars mirror by source
-entity/index, including the kinematic moving car, and release stale proxies
-as the local region changes. F7 moves the fixture to a shallow, sloped baked
+entity/index, including the kinematic moving car that retreats after contact,
+and release stale proxies outside a padded sweep. Environment layers exclude
+mutual environment contact. F6 stages a low ceiling only once the settled
+body’s envelope is clear, so the actual standing query determines obstruction. F7 moves the fixture to a shallow, sloped baked
 mire selected deterministically; it does not load the Zone's other scenery,
 anomalies or gameplay systems. Recovery starts from the physical pelvis
 location, checks support and a standing reserve, then validates proposed pose
