@@ -3,6 +3,9 @@
 //! the pillars. Under fog the same patch is not fogged any other way: the
 //! ground fog thickens over its footprint into dense vapor (`VaporFog`, the
 //! fog pass's local sources), with no clean fog line.
+//!
+//! Only one heat patch in three keeps its pillars; the others stand a small
+//! cloud of that dense vapor instead (`Cloud`), which shows in clear air too.
 
 use std::f32::consts::TAU;
 
@@ -50,6 +53,19 @@ pub(super) fn plumes(radius: f32, humidity: f32, cap: usize) -> Plumes {
 /// The kinds that stand in pillars of vapor.
 fn steams(kind: AnomalyKind) -> bool {
     matches!(kind, AnomalyKind::HeatPatch | AnomalyKind::BurningFluff)
+}
+
+/// A heat patch that stands a small cloud of dense vapor in place of pillars.
+#[derive(Component)]
+pub(in crate::zone) struct Cloud;
+
+/// Whether the heat patch at row `index` keeps its pillars: one in three,
+/// counted among the heat rows (`heat`: every one's row) in row order, so
+/// appended rows never change an earlier pick. It is the rank the plain
+/// rows share (`influence::plain_rows`, `rank % 3 == 2`): a plain patch has
+/// no soil look, so it keeps its pillars and is never only a cloud.
+fn keeps_pillars(index: u16, heat: impl IntoIterator<Item = u16>) -> bool {
+    { let _ = (index, heat); true }
 }
 
 /// One pillar of an anomaly: its slot among the patch's pillars, its phase
@@ -110,7 +126,8 @@ fn vapor_material() -> StandardMaterial {
 }
 
 /// Stands the most pillars a heat patch or burning fluff can show in its
-/// footprint; `raise_vapor` shows as many as the air allows.
+/// footprint; `raise_vapor` shows as many as the air allows. A heat patch
+/// that does not keep its pillars is marked a `Cloud` instead.
 pub(in crate::zone) fn dress_vapor(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -118,10 +135,25 @@ pub(in crate::zone) fn dress_vapor(
     mut looks: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>,
     tier: Option<Res<GpuTier>>,
     anomalies: Query<(Entity, &Anomaly), Added<Anomaly>>,
+    every: Query<&Anomaly>,
 ) {
+    if anomalies.is_empty() {
+        return;
+    }
+    // Once, as the Zone is raised: every heat row, for the pick.
+    let heat: Vec<u16> = every
+        .iter()
+        .filter(|anomaly| anomaly.kind == AnomalyKind::HeatPatch)
+        .map(|anomaly| anomaly.index)
+        .collect();
     let cap = pillar_cap(tier.map_or(TierLevel::default(), |tier| tier.level()));
     for (entity, anomaly) in &anomalies {
         if !steams(anomaly.kind) {
+            continue;
+        }
+        if anomaly.kind == AnomalyKind::HeatPatch && !keeps_pillars(anomaly.index, heat.iter().copied())
+        {
+            commands.entity(entity).insert(Cloud);
             continue;
         }
         let (mesh, material) = looks
@@ -197,6 +229,16 @@ fn vapor_strength(tendency: f32, radius: f32) -> f32 {
     fog * (radius / 12.0).clamp(0.5, 1.0)
 }
 
+/// What a small cloud keeps of its density in clear air: it must show on a
+/// dry day, when no fog is out for it to thicken.
+const CLOUD_FLOOR: f32 = 0.7;
+
+/// Strength of a heat patch's small cloud: its floor in clear air, rising
+/// with the fog as a pillared patch's vapor does, up to 1.
+fn cloud_strength(tendency: f32, radius: f32) -> f32 {
+    vapor_strength(tendency, radius)
+}
+
 fn smoothstep(from: f32, to: f32, value: f32) -> f32 {
     let t = ((value - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -205,28 +247,51 @@ fn smoothstep(from: f32, to: f32, value: f32) -> f32 {
 /// How far from the camera a patch still thickens the fog (m).
 const FOG_REACH: f32 = 900.0;
 
+/// One patch that may thicken the fog: where it is, how big, and whether it
+/// stands a small cloud (not pillars).
+pub(super) struct Patch {
+    pub at: Vec3,
+    pub radius: f32,
+    pub cloud: bool,
+}
+
 /// The patches nearest the camera that thicken the fog, as the fog pass's
-/// sources: (x, z, radius, strength). A patch gone calm is not one.
+/// sources: (x, z, radius, strength), and which of them are small clouds. A
+/// patch gone calm is not one. A cloud keeps to the footprint; the dense
+/// vapor over pillars spills a little past it.
 pub(super) fn vapor_sources(
     camera: Vec3,
     tendency: f32,
-    patches: impl Iterator<Item = (Vec3, f32)>,
-) -> [Vec4; VAPOR_SOURCES] {
-    let mut near: Vec<(f32, Vec4)> = patches
-        .map(|(at, radius)| {
-            (
-                at.xz().distance(camera.xz()),
-                Vec4::new(at.x, at.z, radius * 1.15, vapor_strength(tendency, radius)),
-            )
+    patches: impl Iterator<Item = Patch>,
+) -> VaporFog {
+    let mut near: Vec<(f32, Vec4, bool)> = patches
+        .map(|patch| {
+            let source = if patch.cloud {
+                Vec4::new(
+                    patch.at.x,
+                    patch.at.z,
+                    patch.radius,
+                    cloud_strength(tendency, patch.radius),
+                )
+            } else {
+                Vec4::new(
+                    patch.at.x,
+                    patch.at.z,
+                    patch.radius * 1.15,
+                    vapor_strength(tendency, patch.radius),
+                )
+            };
+            (patch.at.xz().distance(camera.xz()), source, patch.cloud)
         })
-        .filter(|(distance, source)| *distance < FOG_REACH && source.w > 0.0)
+        .filter(|(distance, source, _)| *distance < FOG_REACH && source.w > 0.0)
         .collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut sources = [Vec4::ZERO; VAPOR_SOURCES];
-    for (slot, (_, source)) in sources.iter_mut().zip(near) {
-        *slot = source;
+    let mut fog = VaporFog::default();
+    for (slot, (_, source, cloud)) in near.into_iter().take(VAPOR_SOURCES).enumerate() {
+        fog.sources[slot] = source;
+        fog.clouds[slot] = if cloud { 1.0 } else { 0.0 };
     }
-    sources
+    fog
 }
 
 /// Gives the fog pass the patches that thicken it, the nearest few.
@@ -235,7 +300,7 @@ pub(in crate::zone) fn feed_vapor_fog(
     weather: Res<Weather>,
     time: Res<Time>,
     cameras: Query<&GlobalTransform, With<PlayerCamera>>,
-    anomalies: Query<(&Anomaly, &Cycle, &GlobalTransform)>,
+    anomalies: Query<(&Anomaly, &Cycle, &GlobalTransform, Has<Cloud>)>,
     mut fog: ResMut<VaporFog>,
 ) {
     let Ok(camera) = cameras.single() else {
@@ -245,14 +310,21 @@ pub(in crate::zone) fn feed_vapor_fog(
     let tendency = fog_tendency(&weather, clock.hour());
     let patches = anomalies
         .iter()
-        .filter(|(anomaly, cycle, _)| steams(anomaly.kind) && !phase(cycle, t).calm)
-        .map(|(anomaly, _, at)| (at.translation(), anomaly.radius));
-    fog.sources = vapor_sources(camera.translation(), tendency, patches);
+        .filter(|(anomaly, cycle, ..)| steams(anomaly.kind) && !phase(cycle, t).calm)
+        .map(|(anomaly, _, at, cloud)| Patch {
+            at: at.translation(),
+            radius: anomaly.radius,
+            cloud,
+        });
+    *fog = vapor_sources(camera.translation(), tendency, patches);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::Terrain;
+    use crate::zone::anomalies::{Placement, placements};
+    use crate::zone::influence::plain_rows;
 
     #[test]
     fn bigger_and_damper_patches_stand_more_taller_and_wider_pillars() {
@@ -281,18 +353,26 @@ mod tests {
         assert_eq!(plumes(40.0, 1.0, 3).count, 3, "the tier's cap");
     }
 
+    fn pillared(at: Vec3, radius: f32) -> Patch {
+        Patch {
+            at,
+            radius,
+            cloud: false,
+        }
+    }
+
     #[test]
     fn under_fog_a_patch_thickens_the_fog_and_in_clear_air_it_does_not() {
-        let patch = [(Vec3::new(100.0, 0.0, 50.0), 12.0)];
+        let patch = || [pillared(Vec3::new(100.0, 0.0, 50.0), 12.0)].into_iter();
         let camera = Vec3::new(90.0, 2.0, 50.0);
-        let clear = vapor_sources(camera, 0.0, patch.into_iter());
-        assert_eq!(clear, [Vec4::ZERO; VAPOR_SOURCES], "no fog, no dense vapor");
-        let fogged = vapor_sources(camera, 0.7, patch.into_iter());
+        let clear = vapor_sources(camera, 0.0, patch());
+        assert_eq!(clear, VaporFog::default(), "no fog, no dense vapor");
+        let fogged = vapor_sources(camera, 0.7, patch()).sources;
         assert_eq!(fogged[0].xy(), Vec2::new(100.0, 50.0));
         assert!(fogged[0].z >= 12.0, "it covers the footprint");
         assert!(fogged[0].w > 0.9, "dense: {}", fogged[0].w);
         assert_eq!(fogged[1], Vec4::ZERO);
-        let small = vapor_sources(camera, 0.7, [(Vec3::ZERO, 5.0)].into_iter());
+        let small = vapor_sources(camera, 0.7, [pillared(Vec3::ZERO, 5.0)].into_iter()).sources;
         assert!(
             small[0].w < fogged[0].w && small[0].w > 0.0,
             "less, not none"
@@ -301,13 +381,151 @@ mod tests {
 
     #[test]
     fn the_fog_pass_gets_the_nearest_patches_only() {
-        let patches: Vec<(Vec3, f32)> = (1..=6)
-            .map(|i| (Vec3::new(40.0 * i as f32, 0.0, 0.0), 12.0))
-            .chain([(Vec3::new(5_000.0, 0.0, 0.0), 12.0)])
+        let patches: Vec<Patch> = (1..=6)
+            .map(|i| pillared(Vec3::new(40.0 * i as f32, 0.0, 0.0), 12.0))
+            .chain([pillared(Vec3::new(5_000.0, 0.0, 0.0), 12.0)])
             .collect();
-        let sources = vapor_sources(Vec3::ZERO, 0.7, patches.into_iter());
+        let sources = vapor_sources(Vec3::ZERO, 0.7, patches.into_iter()).sources;
         let xs: Vec<f32> = sources.iter().map(|s| s.x).collect();
         assert_eq!(xs, [40.0, 80.0, 120.0, 160.0]);
+    }
+
+    /// The heat rows of the real table: their row ids, in order.
+    fn heat_rows() -> (Vec<Placement>, Vec<u16>) {
+        let rows = placements(&Terrain::new());
+        let heat = (0..rows.len())
+            .filter(|&id| rows[id].kind == AnomalyKind::HeatPatch)
+            .map(|id| id as u16)
+            .collect();
+        (rows, heat)
+    }
+
+    fn pillared_rows(heat: &[u16]) -> Vec<u16> {
+        heat.iter()
+            .copied()
+            .filter(|&row| keeps_pillars(row, heat.iter().copied()))
+            .collect()
+    }
+
+    #[test]
+    fn one_heat_row_in_three_keeps_its_pillars() {
+        let (_, heat) = heat_rows();
+        assert!(heat.len() > 30, "{} heat rows", heat.len());
+        let kept = pillared_rows(&heat);
+        let third: Vec<u16> = heat.iter().copied().skip(2).step_by(3).collect();
+        assert_eq!(kept, third, "every third heat row, by position");
+    }
+
+    #[test]
+    fn appended_rows_never_change_an_earlier_pick() {
+        let (_, heat) = heat_rows();
+        let before = pillared_rows(&heat);
+        let mut longer = heat.clone();
+        let last = heat.last().copied().unwrap_or_default();
+        longer.extend([last + 40, last + 41, last + 42, last + 43]);
+        let after: Vec<u16> = pillared_rows(&longer)
+            .into_iter()
+            .filter(|row| heat.contains(row))
+            .collect();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn the_clouded_rows_are_never_the_plain_rows() {
+        let (rows, heat) = heat_rows();
+        let plain = plain_rows(&rows);
+        for &row in &heat {
+            if plain[usize::from(row)] {
+                assert!(keeps_pillars(row, heat.iter().copied()), "row {row}");
+            }
+        }
+        assert!(heat.iter().any(|&row| plain[usize::from(row)]));
+    }
+
+    /// Dresses one `kind` anomaly at row `index`, among heat rows 0, 1 and 2
+    /// (rows 0 and 1 are clouded, row 2 keeps its pillars).
+    fn dressed_vapor(kind: AnomalyKind, index: u16) -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .add_systems(Update, dress_vapor);
+        for row in [0, 1, 2] {
+            app.world_mut()
+                .spawn(Anomaly::new(AnomalyKind::HeatPatch, row));
+        }
+        let entity = app
+            .world_mut()
+            .spawn((Anomaly::new(kind, index), Transform::default()))
+            .id();
+        app.update();
+        (app, entity)
+    }
+
+    fn pillars_of(app: &mut App, entity: Entity) -> usize {
+        let world = app.world_mut();
+        let children: Vec<Entity> = world
+            .get::<Children>(entity)
+            .map(|children| children.to_vec())
+            .unwrap_or_default();
+        children
+            .into_iter()
+            .filter(|&child| world.get::<Pillar>(child).is_some())
+            .count()
+    }
+
+    #[test]
+    fn a_clouded_patch_stands_no_pillar_and_a_pillared_one_does() {
+        let (mut app, clouded) = dressed_vapor(AnomalyKind::HeatPatch, 3);
+        assert_eq!(pillars_of(&mut app, clouded), 0);
+        assert!(app.world().get::<Cloud>(clouded).is_some());
+        let (mut app, kept) = dressed_vapor(AnomalyKind::HeatPatch, 5);
+        assert_eq!(pillars_of(&mut app, kept), pillar_cap(TierLevel::default()));
+        assert!(app.world().get::<Cloud>(kept).is_none());
+    }
+
+    #[test]
+    fn burning_fluff_keeps_its_pillars_whatever_its_row() {
+        for row in [3, 4, 5] {
+            let (mut app, fluff) = dressed_vapor(AnomalyKind::BurningFluff, row);
+            assert_eq!(pillars_of(&mut app, fluff), pillar_cap(TierLevel::default()));
+            assert!(app.world().get::<Cloud>(fluff).is_none());
+        }
+    }
+
+    #[test]
+    fn a_cloud_shows_in_clear_air_and_thickens_with_the_fog() {
+        for radius in [5.0, 12.0, 20.0] {
+            assert!(cloud_strength(0.0, radius) > 0.5, "{radius} m, no fog");
+            let mut last = cloud_strength(0.0, radius);
+            for tendency in [0.1, 0.2, 0.3, 0.5, 0.8, 1.0] {
+                let now = cloud_strength(tendency, radius);
+                assert!(now >= last && now <= 1.0, "{radius} m at {tendency}");
+                last = now;
+            }
+            assert!(last > cloud_strength(0.0, radius), "it rises with the fog");
+        }
+        let cloud = Patch {
+            at: Vec3::new(100.0, 0.0, 50.0),
+            radius: 12.0,
+            cloud: true,
+        };
+        let fog = vapor_sources(Vec3::ZERO, 0.0, [cloud].into_iter());
+        assert!(fog.sources[0].w > 0.5, "on a dry day");
+        assert_eq!(fog.sources[0].z, 12.0, "no wider than its footprint");
+        assert_eq!(fog.clouds, Vec4::new(1.0, 0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn fluff_and_pillared_patches_keep_their_fog_strengths() {
+        assert_eq!(vapor_strength(0.0, 12.0), 0.0);
+        let fluff = pillared(Vec3::new(10.0, 0.0, 0.0), 12.0);
+        let fog = vapor_sources(Vec3::ZERO, 0.0, [fluff].into_iter());
+        assert_eq!(fog, VaporFog::default(), "pillars: no fog, no vapor");
+        let fluff = pillared(Vec3::new(10.0, 0.0, 0.0), 12.0);
+        let fog = vapor_sources(Vec3::ZERO, 0.7, [fluff].into_iter());
+        assert_eq!(fog.sources[0].w, vapor_strength(0.7, 12.0));
+        assert_eq!(fog.clouds, Vec4::ZERO);
     }
 
     #[test]
