@@ -1421,6 +1421,57 @@ mod tests {
     }
 
     #[test]
+    fn avatar_roll_rotated_free_camera_and_order_intent() {
+        use actions::RollDirection;
+        let (mut app, player) = responsive_app();
+        let start = feet(&app, player);
+        {
+            let world = app.world_mut();
+            let mut cameras = world.query::<&mut OrbitCamera>();
+            let mut camera = cameras.single_mut(world).unwrap();
+            camera.yaw = PI / 2.0;
+            camera.free_focus = Some(Vec2::new(5.0, 5.0));
+        }
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::KeyW);
+        keys.press(KeyCode::KeyB);
+        advance_update(&mut app, Duration::from_millis(100));
+        let roll = app.world().get::<Locomotion>(player).unwrap().roll.unwrap();
+        assert_eq!(roll.pose, RollDirection::Right);
+        assert!((feet(&app, player).xz() - start.xz()).distance(-0.3 * Vec2::X) < 1e-4);
+
+        // A route supplies the direction when there is no WASD intent.
+        // Relative to an avatar now facing world +X, a -Z waypoint is left.
+        let (mut app, player) = responsive_app();
+        let start = feet(&app, player);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .rotation = Quat::from_rotation_y(PI / 2.0);
+        app.world_mut().get_mut::<MoveOrder>(player).unwrap().give(
+            vec![start.xz() - 10.0 * Vec2::Y],
+            start.xz(),
+            false,
+            0.1,
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyB);
+        advance_update(&mut app, Duration::from_millis(100));
+        let roll = app.world().get::<Locomotion>(player).unwrap().roll.unwrap();
+        assert_eq!(roll.pose, RollDirection::Left);
+        assert!((feet(&app, player).xz() - start.xz()).distance(-0.3 * Vec2::Y) < 1e-4);
+        assert!(
+            !app.world()
+                .get::<MoveOrder>(player)
+                .unwrap()
+                .has_waypoints()
+        );
+        let facing = app.world().get::<Transform>(player).unwrap().rotation * Vec3::Z;
+        assert!(facing.distance(Vec3::X) < 1e-5);
+    }
+
+    #[test]
     fn avatar_roll_immediate_start() {
         let (mut app, player) = responsive_app();
         let start = feet(&app, player);
