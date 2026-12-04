@@ -917,6 +917,8 @@ update; a relative swept contact or accepted hard landing sends the same
 Knockdown message. Contact episodes are latched and no fixed tick can emit a
 second one from the same render interval. Only a confirmed actual impact
 stops its autonomous vehicle and holds it nearby until the body clears.
+When that hull alone blocks recovery, a bounded, collision-checked retreat
+along its existing lane can clear the reserve without moving the avatar.
 Pause, load/respawn and authored
 death preserve their existing authorities; save records a supported logical
 standing point, not physical joints. The opt-in natural-impact aid supplies

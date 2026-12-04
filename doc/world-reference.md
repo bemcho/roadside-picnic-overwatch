@@ -3480,7 +3480,16 @@ the stalker stands still.
   mover's speed and holds it near the downed avatar, preventing continuing
   push from its existing braking distance. Ordinary yielding resumes when
   the body clears the source or regains ordinary pose. Player-controlled and
-  parked vehicles are untouched.
+  parked vehicles are untouched. If the confirmed stopped hull alone blocks
+  the resting avatar's supported standing envelope, `ragdoll/clearance.rs`
+  allows the autonomous mover to retreat along its existing lane. The total
+  route travel is capped at 1.25 m and speed at 0.65 m/s, in steps no larger
+  than 5 cm. Each preview must increase clearance toward the resting pelvis
+  and sweep its actual hull cylinders clear of posed solids, other traffic
+  and pedestrians. Existing prone-body contacts may only separate. An
+  unsafe step leaves the route and hull pose unchanged. A real ceiling or
+  additional blocking solid still prevents the rise. The avatar is never
+  moved by this clearance maneuver.
   Physical ownership blocks boarding and new rescue input. Native simulation
   remains active with unseen animation graphs suspended; pause freezes its
   clock. Load's Respawn event clears all transient bodies before fixed

@@ -172,6 +172,10 @@ Moving ground vehicles can cause a knockdown during contact; fast falls
 can trigger one on accepted landing. Ordinary traffic yielding and hopping
 remain intact. A confirmed hard contact makes the involved autonomous
 vehicle stop and keep yielding while the physical body stays nearby.
+If that stopped hull alone prevents a supported rise, it can retreat up to
+1.25 m along its existing lane, slowly and only across checked clear space.
+The avatar stays at its real resting location and other obstructions still
+prevent recovery.
 While physical, boarding and new rescue requests are disabled.
 Pause freezes the solver; load and respawn remove transient bodies. Fatal
 events retain their existing authored death path. A physical-state save

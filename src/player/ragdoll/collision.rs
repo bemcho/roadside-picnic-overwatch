@@ -242,6 +242,18 @@ pub(super) fn nearby_game_solids(
     world: &mut World,
     at: Vec2,
 ) -> Vec<(GameCollider, GlobalTransform)> {
+    nearby_game_sources(world, at, SOLID_PAD)
+        .into_iter()
+        .map(|(_, collider, pose)| (collider, pose))
+        .collect()
+}
+
+/// Live source identities and geometry, including parented game objects.
+pub(super) fn nearby_game_sources(
+    world: &mut World,
+    at: Vec2,
+    pad: f32,
+) -> Vec<(Entity, GameCollider, GlobalTransform)> {
     world.resource_scope(|world, mut local: Mut<LocalCollision>| {
         let mut solids = world.query::<(
             Entity,
@@ -260,8 +272,8 @@ pub(super) fn nearby_game_solids(
                 };
                 let scale = pose.to_scale_rotation_translation().0.abs().max_element();
                 let extent = source_extent(collider, &mut local.extents) * scale;
-                (at.distance_squared(pose.translation().xz()) <= (extent + SOLID_PAD).powi(2))
-                    .then_some((*collider, pose))
+                (at.distance_squared(pose.translation().xz()) <= (extent + pad).powi(2))
+                    .then_some((entity, *collider, pose))
             })
             .collect()
     })

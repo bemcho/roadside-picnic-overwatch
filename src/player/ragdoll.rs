@@ -1,4 +1,5 @@
 //! Native local collision bridge and selectively articulated playable avatar.
+mod clearance;
 pub(crate) mod collision;
 mod impact;
 pub(in crate::player) mod placement;

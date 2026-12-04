@@ -249,7 +249,10 @@ pub(super) fn confirm_vehicle_impact(world: &mut World, accepted: Knockdown) {
         false
     };
     if stopped {
-        world.entity_mut(source).insert(ImpactYield);
+        world.entity_mut(source).insert(ImpactYield {
+            remaining: super::clearance::MAX_RETREAT,
+            reported_unsafe_retreat: false,
+        });
         info!("Avatar A10: autonomous hull {source:?} stopped for accepted impact");
     }
 }
@@ -258,17 +261,21 @@ fn release_yields(
     mut commands: Commands,
     mut respawns: MessageReader<Respawn>,
     avatar: Query<&Transform, (With<Player>, With<super::RecoveryPhase>)>,
-    held: Query<(Entity, &Transform, Option<&Collider>), With<ImpactYield>>,
+    held: Query<(Entity, &Transform, Option<&Collider>, &ImpactYield)>,
 ) {
     let reset = respawns.read().count() > 0;
     let body = avatar.single().ok();
-    for (entity, pose, collider) in &held {
+    for (entity, pose, collider, hold) in &held {
         let near_body = body.zip(collider).is_some_and(|(at, collider)| {
             collider
                 .posed(&GlobalTransform::from(*pose))
                 .any(|pillar| pillar.xz().distance(at.translation.xz()) < pillar.radius + 2.0)
         });
         if reset || !near_body {
+            info!(
+                "Avatar A10: released autonomous hull {entity:?}, checked clearance route travel={:.3}m",
+                super::clearance::MAX_RETREAT - hold.remaining
+            );
             commands.entity(entity).remove::<ImpactYield>();
         }
     }

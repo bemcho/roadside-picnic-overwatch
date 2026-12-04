@@ -515,6 +515,8 @@ fn try_recover(world: &mut World, avatar: &mut Avatar, active: &mut ActiveRecove
             info!("Avatar A9: recovery blocked at {:?}", hips.translation);
             active.blocked = true;
         }
+        let samples = avatar.rig.recovery_clearance(world);
+        super::clearance::try_retreat(world, hips.translation, &samples);
         return;
     };
     let front = basis * Vec3::Z;

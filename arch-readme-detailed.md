@@ -2214,8 +2214,13 @@ the number of fixed updates. Pose the ordinary hull's local collision
 pillars with both transforms, solve horizontal swept entry, check vertical
 overlap and closing/hull approach speed. The earliest valid source emits
 one event; its contact latch remains until the hull clears the avatar. A confirmed pose handoff stops the involved
-autonomous mover and holds its ordinary lane motion near the physical avatar;
-uninvolved traffic and player-driven vehicles retain their controls.
+autonomous mover and holds its ordinary lane motion near the physical avatar.
+Uninvolved traffic and player-driven vehicles retain their controls.
+If the actual settled stand is blocked, `ragdoll/clearance.rs` checks whether
+that held source is the sole obstruction and previews a reverse lane step.
+The ordinary traffic, patrol or carrier route state and posed hull change
+only after a continuous local collision check accepts the step. The maneuver
+has a fixed 1.25 m route budget and leaves the physical actor untouched.
 Transitions from airborne to grounded use actual vertical drop and the
 pre-contact motion. Neither detector changes stock movement.
 

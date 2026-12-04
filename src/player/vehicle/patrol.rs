@@ -56,6 +56,32 @@ impl Patrol {
     pub(in crate::player) fn stop_for_impact(&mut self) {
         self.speed = 0.0;
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::player) fn retreat_if_clear(
+        &mut self,
+        pose: &mut Transform,
+        terrain: &Terrain,
+        distance: f32,
+        clear: impl FnOnce(&Transform) -> bool,
+    ) -> bool {
+        let along = (self.along - distance).rem_euclid(lap());
+        let (at, heading, _) = on_loop(along);
+        let yaw = Quat::from_rotation_y(heading.x.atan2(heading.y));
+        let support = contact::sample(at, yaw, |p| terrain.mesh_height_at(p));
+        let candidate = Transform::from_translation(at.extend(support.height).xzy())
+            .with_rotation(support.rotation)
+            .with_scale(pose.scale);
+        if !clear(&candidate) {
+            return false;
+        }
+        self.along = along;
+        self.roll -= distance / WHEEL_RADIUS;
+        self.speed = 0.0;
+        self.suspension = support.suspension();
+        *pose = candidate;
+        true
+    }
 }
 
 /// A wheel pivot of a car the game drives: a patrol or Harmont's traffic.

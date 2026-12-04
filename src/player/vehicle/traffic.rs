@@ -284,6 +284,31 @@ impl Traffic {
     pub(in crate::player) fn stop_for_impact(&mut self) {
         self.speed = 0.0;
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::player) fn retreat_if_clear(
+        &mut self,
+        pose: &mut Transform,
+        terrain: &Terrain,
+        distance: f32,
+        clear: impl FnOnce(&Transform) -> bool,
+    ) -> bool {
+        let along = (self.along - distance).rem_euclid(self.lane.length());
+        let at = self.lane.point(along);
+        let heading = self.lane.heading(along);
+        let (height, rotation) = settle(self.model, at, heading, |p| terrain.mesh_height_at(p));
+        let candidate = Transform::from_xyz(at.x, height, at.y)
+            .with_rotation(rotation)
+            .with_scale(pose.scale);
+        if !clear(&candidate) {
+            return false;
+        }
+        self.along = along;
+        self.roll -= distance / (self.model.wheel_radius * self.model.scale);
+        self.speed = 0.0;
+        *pose = candidate;
+        true
+    }
 }
 
 /// A roof beacon's glow, lit for half of each flash; `phase` staggers a pair.
@@ -608,6 +633,45 @@ mod tests {
             assert!(a.distance(b) <= ds + 1e-3, "jump at {a}");
             assert!(a.distance(b) > 0.5 * ds, "stall at {a}");
         }
+    }
+
+    #[test]
+    fn avatar_impact_clearance_rejects_route_step_without_moving_traffic() {
+        let terrain = Terrain::new();
+        let points = vec![
+            Vec2::new(980.0, -162.0),
+            Vec2::new(1020.0, -162.0),
+            Vec2::new(1020.0, -142.0),
+            Vec2::new(980.0, -142.0),
+        ];
+        let lane = Lane {
+            points,
+            reached: vec![0., 40., 60., 100., 120.],
+        };
+        let mut car = Traffic {
+            model: &SEDAN,
+            lane,
+            along: 13.5,
+            speed: 0.,
+            steer: 0.,
+            roll: 2.0,
+        };
+        let at = car.lane.point(car.along);
+        let (y, rotation) = settle(car.model, at, car.lane.heading(car.along), |p| {
+            terrain.mesh_height_at(p)
+        });
+        let mut pose = Transform::from_xyz(at.x, y, at.y)
+            .with_rotation(rotation)
+            .with_scale(Vec3::splat(car.model.scale));
+        let before = pose;
+        assert!(!car.retreat_if_clear(&mut pose, &terrain, 0.05, |_| false));
+        assert_eq!(pose, before);
+        assert_eq!(car.along, 13.5);
+        assert_eq!(car.roll, 2.0);
+        assert!(car.retreat_if_clear(&mut pose, &terrain, 0.05, |_| true));
+        assert!((car.along - 13.45).abs() < 1e-5);
+        assert!(pose.translation.x < before.translation.x);
+        assert!(car.roll < 2.0);
     }
 
     #[test]
