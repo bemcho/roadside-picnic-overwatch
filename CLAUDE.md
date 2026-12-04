@@ -147,13 +147,24 @@ stalker's world position (X, Y, Z in meters; Y is up).
 
 The ordinary native game installs `player/ragdoll/collision.rs`: Avian mirrors
 only the rendered surface and posed solid pillars near the stalker and tagged
-physical avatar segments. No rigid body is attached to the controlled stalker;
-the existing movement and action controls are unchanged. The mirror keeps warm
+physical avatar segments. No rigid body is attached while the stalker is controlled;
+physical recovery uses tagged articulated segments during staged knockdowns. The mirror keeps warm
 geometry while the Avian schedule (including extra transform propagation)
 sleeps until physical segments are tagged.
 Add `--trace-avatar-proxies` (native) to log `Avatar A8 collision:` once per
 second with player position, floor/static/kinematic/segment counts and source
 movement/removal counters. The web build excludes the native bridge.
+
+## Playable avatar recovery (native staging)
+
+The ordinary game supports physical knockdowns and safe front/back get-ups.
+Start with `--stage-knockdown` using a scratch save; wait for
+`Avatar A9: evaluated idle ready` in the game log. F1/F2/F3 trigger front,
+rear and oblique staged impacts, F6 stages a low ceiling only after the
+settled body fits, and F8 removes that ceiling. While down and rising, the
+physical/recovery pose exclusively controls the body. The camera follows the
+displaced gameplay root and controls return after a clear supported rise.
+Automatic vehicle-hit and hard-landing triggers are queued under A10.
 
 ## Experimental avatar laboratory (native, opt-in)
 
@@ -163,8 +174,8 @@ cargo run --locked -j 2 --profile playtest --features experimental-ragdoll -- --
 
 This starts a separate labelled sandbox, without loading any save or installing
 the normal game/player/death systems. The feature alone does not enter it.
-The ordinary game now uses the A8 local collision bridge. The experimental
-pose controller and impact fixtures remain confined to this separate app. The sandbox uses the existing stalker and armored-car assets,
+The ordinary game uses the A8 local collision bridge and staged A9 recovery.
+The automatic experimental crossing and landing fixtures stay in this separate app. The sandbox uses the existing stalker and armored-car assets,
 the actual terrain triangles and bounded local collision.
 
 - **WASD**, **Shift**, **Space** — animation-led walk, run and ordinary hop

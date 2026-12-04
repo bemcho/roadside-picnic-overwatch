@@ -132,6 +132,18 @@ pub(crate) fn bind_playable_rig(
     });
 }
 
+pub(crate) fn playable_recovery_ready(world: &World, player: Entity) -> bool {
+    world
+        .get_resource::<PlayableRecovery>()
+        .and_then(|state| state.avatar.as_ref())
+        .is_some_and(|avatar| {
+            avatar.player == player
+                && avatar.idle.is_some()
+                && avatar.active.is_none()
+                && !avatar.death_handoff
+        })
+}
+
 pub(crate) fn physical_recovery_clearance(
     world: &World,
     player: Entity,

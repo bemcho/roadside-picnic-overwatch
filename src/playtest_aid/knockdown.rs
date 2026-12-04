@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::{
     player::{
         Locomotion, Player,
-        ragdoll::{Knockdown, RecoveryPhase, physical_recovery_clearance},
+        ragdoll::{Knockdown, RecoveryPhase, physical_recovery_clearance, playable_recovery_ready},
         vehicle::Driving,
     },
     states::{AppState, CutScene, InGamePhase},
@@ -128,6 +128,10 @@ fn begin_trial(world: &mut World, case: Case, time: f32) -> Option<Trial> {
     )>();
     let (player, actor, locomotion) = players.single(world).ok()?;
     if !locomotion.grounded {
+        return None;
+    }
+    if !playable_recovery_ready(world, player) {
+        warn!("Playtest aid: A9 wait for the evaluated idle readiness log before staging");
         return None;
     }
     let pose = *actor;
