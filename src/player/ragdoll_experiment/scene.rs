@@ -5,6 +5,7 @@ use bevy::window::WindowCloseRequested;
 use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets::STALKER_MODEL;
+use crate::player::ragdoll::placement;
 use crate::player::vehicle::{HullModel, experiment_car_pose};
 use crate::world::{BOGS, Collider, Footing, Pillar, Terrain};
 use crate::zone::HullKind;
@@ -886,19 +887,11 @@ fn solid_poses(world: &mut World) -> Vec<(Collider, GlobalTransform)> {
 /// if a source approaches while rising, reactivate the physical pose.
 fn clear_recovery(world: &mut World, rest: Vec3) -> Option<Vec3> {
     let posed = solid_poses(world);
-    let stand = ground::clear_standing(
+    placement::clear_recovery(
         world.resource::<Terrain>(),
         rest,
         posed.iter().map(|(c, t)| (c, t)),
-    )?;
-    let blocked = posed.iter().any(|(collider, global)| {
-        collider.posed(global).any(|pillar| {
-            (pillar.xz() - stand.xz()).length_squared() < (pillar.radius + 0.85).powi(2)
-                && pillar.top > stand.y + 0.02
-                && pillar.bottom < stand.y + 1.85
-        })
-    });
-    (!blocked).then_some(stand)
+    )
 }
 
 /// Stage an actual obstruction around a settled body, never intersect it.
@@ -1000,27 +993,16 @@ fn try_recover(world: &mut World, lab: &mut Lab, rig: &mut Rig) {
 }
 
 fn proposed_pose_clear(world: &mut World, rig: &Rig, stand: Vec3) -> bool {
-    let terrain = world.resource::<Terrain>();
-    if rig
-        .recovery_points(world)
-        .iter()
-        .any(|point| point.y < terrain.mesh_height_at(point.xz()) - 0.05)
-    {
-        return false;
-    }
+    let points = rig.recovery_points(world);
     let samples = rig.recovery_clearance(world);
-    solid_poses(world).iter().all(|(solid, pose)| {
-        solid.posed(pose).all(|pillar| {
-            if pillar.top <= stand.y + 0.02 {
-                return true;
-            }
-            samples.iter().all(|(center, radius)| {
-                center.y + radius <= pillar.bottom
-                    || center.y - radius >= pillar.top
-                    || center.xz().distance_squared(pillar.xz()) >= (pillar.radius + radius).powi(2)
-            })
-        })
-    })
+    let posed = solid_poses(world);
+    placement::proposed_pose_clear(
+        world.resource::<Terrain>(),
+        stand,
+        &points,
+        &samples,
+        posed.iter().map(|(c, t)| (c, t)),
+    )
 }
 
 fn resume_physics(world: &mut World, lab: &mut Lab, rig: &mut Rig, at: Vec3) {
@@ -1157,8 +1139,8 @@ mod tests {
         let roof = blocker_pose(&terrain, rest, basis, &prone).expect("prone clearance");
         let collider = Collider(LOW_ROOF);
         let pose = GlobalTransform::from(roof);
-        assert!(ground::clear_standing(&terrain, rest, []).is_some());
-        assert!(ground::clear_standing(&terrain, rest, [(&collider, &pose)]).is_none());
+        assert!(placement::clear_standing(&terrain, rest, []).is_some());
+        assert!(placement::clear_standing(&terrain, rest, [(&collider, &pose)]).is_none());
         assert!(blocker_pose(&terrain, rest, basis, &[(ground + Vec3::Y * 1.3, 0.2)]).is_none());
     }
 
