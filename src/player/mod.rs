@@ -1113,6 +1113,69 @@ mod tests {
     }
 
     #[test]
+    fn avatar_actions_crouch_headroom() {
+        let (mut app, player) = responsive_app();
+        let before = feet(&app, player);
+        // Roof low enough for the intended crouch, too low for standing.
+        const ROOF: &[crate::world::Pillar] = &[crate::world::Pillar {
+            x: 0.0,
+            z: 0.0,
+            radius: 0.8,
+            bottom: 1.3,
+            top: 1.6,
+        }];
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::AltLeft);
+        advance_update(&mut app, Duration::from_millis(16));
+        let roof = Transform::from_translation(before);
+        app.world_mut()
+            .spawn((Collider(ROOF), GlobalTransform::from(roof)));
+        // Releasing Alt while beneath the roof must retain the low stance and
+        // must not eject the actor horizontally to make room for standing.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::AltLeft);
+        advance_update(&mut app, Duration::from_millis(16));
+        assert!(before.distance(feet(&app, player)) < 0.01);
+    }
+
+    #[test]
+    fn avatar_actions_jump_and_land() {
+        let (mut app, player) = responsive_app();
+        let before = feet(&app, player);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Space);
+        advance_update(&mut app, Duration::from_millis(16));
+        assert!(feet(&app, player).y > before.y);
+        assert!(
+            !app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .grounded
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::Space);
+        for _ in 0..100 {
+            advance_update(&mut app, Duration::from_millis(16));
+        }
+        assert!(
+            app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .grounded
+        );
+        let before = feet(&app, player);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        advance_update(&mut app, Duration::from_millis(16));
+        assert!(feet(&app, player).xz().distance(before.xz()) > 0.01);
+    }
+
+    #[test]
     fn avatar_effort_immediate_load_and_injury_caps() {
         let (mut app, player) = responsive_app();
         let at = Vec2::new(840.0, -108.0);
