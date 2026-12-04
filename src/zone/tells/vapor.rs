@@ -65,7 +65,7 @@ pub(in crate::zone) struct Cloud;
 /// rows share (`influence::plain_rows`, `rank % 3 == 2`): a plain patch has
 /// no soil look, so it keeps its pillars and is never only a cloud.
 fn keeps_pillars(index: u16, heat: impl IntoIterator<Item = u16>) -> bool {
-    { let _ = (index, heat); true }
+    heat.into_iter().filter(|&row| row < index).count() % 3 == 2
 }
 
 /// One pillar of an anomaly: its slot among the patch's pillars, its phase
@@ -236,7 +236,7 @@ const CLOUD_FLOOR: f32 = 0.7;
 /// Strength of a heat patch's small cloud: its floor in clear air, rising
 /// with the fog as a pillared patch's vapor does, up to 1.
 fn cloud_strength(tendency: f32, radius: f32) -> f32 {
-    vapor_strength(tendency, radius)
+    CLOUD_FLOOR + (1.0 - CLOUD_FLOOR) * vapor_strength(tendency, radius)
 }
 
 fn smoothstep(from: f32, to: f32, value: f32) -> f32 {
