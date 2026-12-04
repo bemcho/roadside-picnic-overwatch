@@ -11,7 +11,7 @@
 
 use bevy::prelude::*;
 
-use crate::player::{ScriptedOrders, scripted_orders};
+use crate::player::{Player, ScriptedOrders, effort::CarryLoad, move_player, scripted_orders};
 use crate::states::AppState;
 use crate::world::placing;
 
@@ -45,6 +45,7 @@ pub struct Placement {
 pub struct Aid {
     pub places: Vec<Placement>,
     pub orders: Vec<Vec2>,
+    pub carry_load: Option<f32>,
 }
 
 impl Aid {
@@ -69,6 +70,16 @@ impl Aid {
                         );
                     }
                 }
+                "--carry-load" => {
+                    let value = args.next().ok_or("--carry-load needs 0..1")?;
+                    aid.carry_load = Some(
+                        value
+                            .parse::<f32>()
+                            .ok()
+                            .filter(|v| (0.0..=1.0).contains(v))
+                            .ok_or("--carry-load needs a finite value in 0..1")?,
+                    );
+                }
                 _ => {}
             }
         }
@@ -76,7 +87,7 @@ impl Aid {
     }
 
     fn is_empty(&self) -> bool {
-        self.places.is_empty() && self.orders.is_empty()
+        self.places.is_empty() && self.orders.is_empty() && self.carry_load.is_none()
     }
 }
 
@@ -98,6 +109,21 @@ fn point(pair: &str) -> Option<Vec2> {
     at.is_finite().then_some(at)
 }
 
+/// A development fixture, not an inventory provider or a saved field.
+fn apply_carry_load(
+    mut commands: Commands,
+    aid: Res<Aid>,
+    players: Query<Entity, (With<Player>, Without<CarryLoad>)>,
+) {
+    let Some(load) = aid.carry_load else {
+        return;
+    };
+    for player in &players {
+        commands.entity(player).insert(CarryLoad(load));
+        info!("Playtest aid: carry load {load}");
+    }
+}
+
 pub struct PlaytestAidPlugin;
 
 impl Plugin for PlaytestAidPlugin {
@@ -117,7 +143,12 @@ impl Plugin for PlaytestAidPlugin {
             .insert_resource(aid)
             .add_systems(
                 Update,
-                (placing(), scripted_orders()).run_if(in_state(AppState::InGame)),
+                (
+                    placing(),
+                    scripted_orders(),
+                    apply_carry_load.before(move_player),
+                )
+                    .run_if(in_state(AppState::InGame)),
             );
     }
 }
@@ -180,6 +211,19 @@ mod tests {
     }
 
     #[test]
+    fn avatar_effort_playtest_load_is_explicit_and_bounded() {
+        assert_eq!(parse(&[]).expect("no flags").carry_load, None);
+        for value in ["0", "0.5", "1"] {
+            let aid = parse(&["--carry-load", value]).expect("normalized fixture");
+            assert!(!aid.is_empty());
+            assert_eq!(aid.carry_load, value.parse().ok());
+        }
+        for value in ["-0.1", "1.1", "nan", "inf"] {
+            assert!(parse(&["--carry-load", value]).is_err());
+        }
+    }
+
+    #[test]
     fn malformed_flags_are_errors_not_panics() {
         for args in [
             &["--place"][..],
@@ -192,6 +236,7 @@ mod tests {
             &["--orders", "1,2 3"],
             &["--orders", "a,b"],
             &["--orders", "1,nan"],
+            &["--carry-load"],
         ] {
             assert!(parse(args).is_err(), "{args:?}");
         }

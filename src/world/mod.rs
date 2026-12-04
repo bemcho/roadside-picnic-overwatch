@@ -58,6 +58,8 @@ pub(crate) use cordon::{Boom, InstitutePass, PATROL_RADIUS, PATROL_TURNS};
 #[cfg(test)]
 pub(crate) use cordon::{CRAWL_HOLE, PERIMETER_GATE};
 pub(crate) use cordon::{in_zone, inside_yard};
+#[cfg(all(feature = "experimental-ragdoll", not(target_arch = "wasm32")))]
+pub(crate) use dressing::BOGS;
 pub(crate) use dressing::{Carryable, baked_spot, carryable, resolve_prop};
 #[cfg(test)]
 pub(crate) use dressing::{heft, row_count as dressing_row_count};
@@ -66,6 +68,7 @@ pub(crate) use dump::{
     Ground, grade, in_yard, metal_distance, near_site, polyline_distance, zone_footprints,
 };
 pub(crate) use explosions::Blast;
+pub(crate) use footing::contact_under;
 pub use footing::{Footing, Underfoot, footing_under};
 pub(crate) use golden_sphere::{SPHERE_LAYER, SPHERE_SHADOW_LAYER};
 pub(crate) use ground_fog::{

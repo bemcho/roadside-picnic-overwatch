@@ -48,11 +48,14 @@ of `todo-issues.md`, delete that entry there in the same commit.
 
 ### Responsive avatar and selective ragdolls
 
-**Agent 2 ready:** Start with **A3** (A1/A2 merged) for the workflow proof of
-concept. **A12** is independently ready (A7 merged), in the opt-in sandbox
-only. A4 waits for A3; A5 and A6 wait for A4. A8-A11 retain their listed
-dependencies and the ragdoll rollout hold below; assignment does not authorize
-stock-avatar integration. Keep each item open until its own evidence is in.
+**Agent 2 ready:** **A4** is ready (A1-A3 verified; A3's paired gait/audio
+proof is under the 2026-12-04 Avatar A3 review). **A12** is complete as an
+opt-in sandbox only; the recorded evidence and limitations are in
+`/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A12/report.md`.
+A5 and A6 wait for A4.
+A8-A11 retain their listed dependencies and the ragdoll rollout hold below;
+assignment does not authorize stock-avatar integration. Keep each item open
+until its own evidence is in.
 
 Approved direction (2026-12-01): **very crisp, responsive controls first**; animation follows accepted movement, physical ragdolls only for involuntary knockdowns/falls. Mud changes capability and visible effort. Expose a future carried-load input (four small artefacts OR one large, no mixing), but **do not implement inventory, hiding/stashes, trading or upgrades here**; missing inventory means empty load. Ragdolls do not depend on inventory, and nothing automatically unloads at the Institute: illegal expeditions, guards and guns remain dangerous. Keep the existing bog task's 0.5x walking/no-run rule in one shared effort policy, not a second stacked slowdown.
 
@@ -65,12 +68,11 @@ Detailed tasks, interfaces, failing-test names, commands and release gates: `~/P
 **Ragdoll rollout hold (2026-12-03, user direction):** The new ragdoll is experimental
 and must not replace, alter, or take control of the existing playable avatar.
 Use the ragdoll portions of A8-A11 and the linked plan as technical references
-for the isolated A12 experiment below. This hold takes precedence over any older
+for the completed isolated A12 experiment. This hold takes precedence over any older
 instructions to wire ragdolls into ordinary gameplay. A1-A6 are unaffected.
 Passing tests, recording footage, or merging the sandbox does not lift the hold:
 integration or replacement needs the user's separate, explicit approval.
 
-- [ ] **[agent-2]** **Avatar A3: Add one mud/bog/load effort policy.** Add `src/player/effort.rs`, wire it through `player/{mod,animation}.rs`, `world/footing.rs` and audio. Consume actual supporting surface, water depth, optional bog input and normalized future load; never use historical `Claimed` counts as carried weight. Reduce pace/jump/roll capability and show effort without delayed input; retain some walking at full load. **Done when:** `avatar_effort_` tests cover empty/partial/full fixtures, metal above mud, water interactions and bog penalties applied once, with matching gait/audio recordings. Plan task A3; depends on A1+A2. Coordinate with the existing dressing/bog task.
 - [ ] **[agent-2]** **Avatar A4: Add real crouch and responsive jump/landing.** Add `src/player/actions.rs` and update `player/{mod,animation}.rs`, the rig generator and affected gait consumers. Introduce exclusive-action priority, proposed Left Alt crouch with headroom-aware collider, and takeoff/air/landing presentation; preserve Ctrl prone/crawl and Space jump. **Done when:** `avatar_actions_` tests prove same-frame valid jump, no ordinary landing lock, safe blocked standing, unchanged prone behavior and one action owner; render on uneven ground. Plan task A4; depends on A1+A2+A3.
 - [ ] **[agent-2]** **Avatar A5: Add a deliberate collision-safe roll.** In `player/{actions,mod,animation,effort}.rs` and the rig generator, implement roll with a non-conflicting binding as an authored action, not ragdoll motion; use bounded collision-safe travel, limited steering, reduced range under burden and prompt recovery when blocked. No invulnerability frames. **Done when:** `avatar_roll_` tests and wall/slope/mud recordings prove immediate acceptance, no tunneling/deep-water bypass and no unexpected queued roll. Plan task A5; depends on A4.
 - [ ] **[agent-2]** **Avatar A6: Animate interruptible artefact pickup.** In `player/{actions,animation}.rs`, `zone/collect.rs` and the rig generator, replace immediate claiming with proximity-initiated reach/bend and exactly-once hand-contact commit. Recheck reach/target and future capacity provider at contact; cancel pre-contact on movement, jump, roll or takeover without granting/losing an item. Never force movement into an anomaly. **Done when:** `avatar_pickup_` and collection tests cover interruption, missing targets, repeated contact, pause/unseen rigs and old saves; recovery after commit is cancellable. Plan task A6; depends on A4. No inventory implementation.
@@ -80,108 +82,6 @@ integration or replacement needs the user's separate, explicit approval.
 - [ ] **[agent-2]** **Avatar A10: Connect real impacts and lifecycle safely.** Add swept relative-contact signals from existing vehicle movers and hard landings to `player/ragdoll.rs`; coordinate actions, `player/death.rs`, `save/mod.rs` and `render/rigs.rs`. Keep traffic yielding and vehicle handling intact; preserve authored anomaly deaths, guards/guns, rescue and story rules. Pause freezes physics; load/respawn clears transient bodies and restores a safe logical root, not saved joints. **Done when:** `avatar_impact_`/`avatar_lifecycle_` tests cover fast crossing, repeat contact, pause/unseen rigs, load/respawn, fatal overrides and zero/multiple physics ticks; scratch-save playtests pass. Plan task A10; depends on A5+A6+A9.
 - [ ] **[agent-2]** **Avatar A11: Verify the full avatar experience and document it.** Run the plan's targeted tests, `cargo check`, `cargo fmt -- --check`, `cargo clippy -- -D warnings`, and a release playtest with scratch saves. Compare measured input timings and CPU frame-time percentiles against baseline; record the surface/load/action/knockdown matrix and regressions for shared rigs, guards, guns, chapters, boarding/rescue and anomaly deaths. Update controls, world reference, architecture docs and any stale skills. **Done when:** measured/rendered evidence supports responsiveness and believable effort, all checks pass, and fixture-only load is not presented as implemented inventory. Plan task A11; depends on A1-A10.
 
-- [ ] **[agent-2]** **Avatar A12: Build a separate, opt-in player ragdoll experiment.**
-  Deliver a rendered, replayable test scene with a separate controllable stalker
-  using the real rig, not the existing player entity. A hard vehicle hit should
-  visibly take the character's balance, send their weight in the contact direction,
-  carry them into a believable fall and settle, then let them get up where they
-  landed. Use **Death Stranding** gameplay as the reference for bracing, weight,
-  ground contacts and recovery timing, not as evidence of its implementation.
-  Controlled movement stays animation-led and responsive; ordinary steps, hops
-  and weak contacts must not send the actor limp. Depends on A7 (done), not on
-  unfinished avatar actions or inventory work.
-
-  **Start from the A7 evidence, not its tuning.** `3a2f763` added only the headless
-  `examples/avatar_ragdoll.rs` proof and a dev-only Avian `=0.8.0` pin (`3d`,
-  `parry-f32`, `xpbd_joints`, defaults off) on Bevy 0.20.1. Ten focused tests passed
-  on an approximate 12-body/11-joint rig at 120 Hz with six substeps on a flat floor.
-  There was no rendered stalker, game terrain, vehicle contact, get-up, or gameplay
-  ragdoll footage. In a driven probe, a 0.60 rad twist limit allowed 1.10 rad of
-  twist; equal swing/twist bounds were a workaround, not anatomical validation.
-  The measured fall still reached ~2.1 cm below the floor and 61.0 rad/s before
-  a 20 rad/s guard (22 capped body-ticks), with residual settling jitter. Process
-  CPU was 1.133 ms/fixed step falling, 0.889 ms settled and 0.678 ms ground-only
-  under contention; these are headless measurements, not game-frame costs. See
-  `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-02-avatar-A7.md`.
-
-  1. **Isolate the sandbox first.** Gate the experimental module and optional Avian
-     runtime dependency behind a non-default native `experimental-ragdoll` Cargo
-     feature, and require `--experimental-ragdoll` to start the separate test scene
-     (`src/launch.rs`, `src/main.rs`; keep the implementation together under
-     `src/player/ragdoll_experiment/`). An ordinary launch, even with the feature
-     compiled, must register no experimental physics systems, spawn no proxies,
-     and leave A1/A2's same-update input, accepted-distance gait, and foot planting,
-     as well as the existing `Died`/`DeathOutcome` and save paths, unchanged.
-     Label the test mode, reject its flag without build support, and use only a
-     private scratch save or no persistence; never read or write normal save slots.
-     Instantiate the existing stalker rig separately; any new get-up clips are
-     sandbox-only. Do not edit the shipped rig or rebind stock controls.
-  2. **Prove the handoff and anatomical limits on the real rig.** Keep A7 runnable
-     as a baseline. Resolve bones by name and inspect the GLB's parent hierarchy,
-     bind rotations and scale. On the first eligible fixed tick, start from the
-     last evaluated pose, seed each body with `v + omega.cross(offset)` and the
-     accepted angular velocity, and apply the hit at its contact point. Write back
-     parent-first with stable scale and normalized rotations. Exactly one of
-     animation/foot planting, physics, or the get-up blend owns the pose at a time;
-     interpolate only the physical pose, not normal input. Drive knee/elbow flexion
-     and shoulder/hip swing and twist independently in tests on the chosen backend.
-     Keep the rig small and filter nearby self-contacts, but use verified constraints
-     rather than treating A7's equal bounds or speed clamp as a fix. Measure joint
-     gaps, penetration, raw angular peaks, guard use and resting jitter; visible
-     limb flips, repeated guard hits in normal trials, and persistent jitter fail
-     acceptance.
-  3. **Mirror local collisions and use real contact motion.** Use terrain's rendered
-     triangulation, `Collider::posed` and kinematic vehicle proxies, not a second
-     height function or a plane. Bound the mirror to the body's reachable region
-     and expand it before the next step can leave it. Keep needed proxies through
-     visual streaming; update or remove moved, crushed or despawned sources by
-     entity. Use a deterministic armored-car crossing fixture with the game's
-     collider and mover poses, so normal traffic can keep yielding. Sweep
-     previous/current relative poses; use contact point, normal and closing speed
-     for a bounded knockdown, once per contact episode. Distinguish near misses,
-     separating/glancing touches, light bracing and a genuine hit; do not apply the
-     same impact twice via a shove and the solver. Test fast crossings, hard vs
-     ordinary landings, slopes, tile edges, thin obstacles and disappearing sources.
-     No driving, traction, AI, injury or vehicle damage changes.
-  4. **Recover safely and tear down explicitly.** Use Controlled -> KnockedDown ->
-     Settling -> GettingUp -> Controlled, with a brief step/brace before a fall where
-     appropriate. Settle from measured body motion; choose a face-up or face-down
-     get-up from the resting pose. Use existing collision/footing queries for a
-     supported, clear standing pose near the resting body; check clearance through
-     the get-up path. If blocked by a rock, low ceiling, car, or missing support,
-     stay down safely and retry; never stand through solids or snap back to the
-     impact point. Keep the camera on a stable root, suppress conflicting actions
-     while down, and resume control on the first eligible update without replaying
-     queued actions. Pause freezes simulation and transition clocks; culling never
-     changes outcomes. Test zero/multiple fixed ticks and a fatal override in the
-     harness, not a new death path for the stock avatar. Explicitly remove joints,
-     bodies and proxies on recovery, reset/load, respawn or exit; assert live entity
-     IDs/counts return to baseline over repeated cycles. A scratch restore keeps
-     only a supported logical root, never joint state.
-  5. **Leave reproducible gameplay evidence.** Rerun
-     `cargo test --locked -j 2 --profile playtest --example avatar_ragdoll avatar_ragdoll_`
-     and `cargo run --locked -j 2 --profile playtest --example avatar_ragdoll`. Add
-     focused `avatar_proxy_`, `avatar_recovery_`, `avatar_impact_` and
-     `avatar_lifecycle_` experiment tests plus isolation regressions (default build
-     and feature build without the launch flag). Check `cargo tree --locked -e normal`
-     has no Avian by default; run `cargo check`, `cargo fmt -- --check` and strict
-     `cargo clippy -- -D warnings` with the applicable default and experimental
-     configurations. For the sandbox, run
-     `cargo run --locked --profile playtest --features experimental-ragdoll -- --experimental-ragdoll`
-     under the shared playtest lock/RAM rules. Save MP4s, the fixture/seed and exact
-     commands: front, rear and oblique car hits, a near-miss control, a hard landing,
-     a tumble on uneven/muddy ground, front/back get-ups and a blocked get-up that
-     remains down. Include an unmodified avatar/death control clip and compare
-     timing and weight against reference footage. On the same build profile/device,
-     report ordinary input latency, CPU frame p50/p95/p99 for stock and experiment
-     idle/active/settled, fixed-step cost and peak live body/proxy counts; don't
-     substitute the A7 CPU numbers for rendered measurements.
-
-  **Done when:** the sandbox is explicitly opt-in and reproducible, the stock avatar
-  and save/death behavior remain unchanged, and the real-rig tests and recorded footage
-  demonstrate stable, directional falls and safe recovery. Document limits and any
-  failing cases rather than marking them solved. This completes the experiment only;
-  the user decides whether it ever replaces or connects to the existing avatar.
 
 ## Medium priority
 

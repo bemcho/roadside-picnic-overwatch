@@ -5308,6 +5308,7 @@ dependencies = [
  "avian3d",
  "bevy",
  "naga",
+ "rustix 1.1.6",
  "wesl",
  "wgpu",
 ]

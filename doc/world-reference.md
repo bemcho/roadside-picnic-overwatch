@@ -2110,7 +2110,9 @@ the stalker stands still.
   `error!` naming the file, and its rows do not spawn. **Bogs:** each mud
   or oil bog row is a disc in `BOGS` (0.42 of the stand's footprint);
   inside it `footing_at` is mud (muddy steps) and the stalker is `Mired`:
-  half the walking pace, no running. **Stashes:** six hollow stumps in
+  half the walking pace, no running (the controller's shared effort policy,
+  not a second multiplier on top of mud or water). A raised solid such as a
+  metal wagon overrides the bog underneath it. **Stashes:** six hollow stumps in
   the woods off the walks, each with a heap of nuts and a flask (the lead
   canister stands in), a `Collectible` of `Hoard::Stash` taken on foot,
   saved as `claimed stash N`; N is the row of the append-only stash table,
@@ -3054,7 +3056,10 @@ the stalker stands still.
   first design (`MILDNESS` 0.5, -6 dB), through a one-pole low-pass near 2.5 kHz
   (`SOFTEN`) and a 12 ms attack (`ATTACK`), with the jump half as loud and
   lower (120 Hz); a landing plays the surface's running step. `world/footing.rs` decides it when a step lands.
-  Standing more than 8 cm above the rendered ground, the stalker is on a solid:
+  The smoothed effort value also shortens each step distance by up to 10%
+  and lowers normal footstep playback pitch by up to 12%, sharing the stride
+  scale used by the animation; the clip still follows the supporting surface.
+  Standing more than 8 cm above the rendered ground and within a step of a supporting solid, the stalker hears
   its `Underfoot` tag (vehicles, wagons and wrecks are metal, boulders and the
   roadside rocks rock, the marsh's rocks stepping stones and its mud mounds
   mud), or concrete (the asphalt step) for an untagged one such as a building.
@@ -3083,6 +3088,32 @@ the stalker stands still.
   reversing their phase when moving backward; Crawl also follows accepted travel.
   A blocked step or large teleport does not advance the cadence. Climb remains
   time-driven and a still prone body holds its crawl pose.
+  **Effort** (`player/effort.rs`): before steering, the controller reads
+  actual footing and water depth, and the dressing bog marker. Mud retains
+  72% of base pace; water retains 1 − 0.46 × depth in metres (depth capped
+  at 1), with no run from 0.5 m. A bog retains 50% and forbids running;
+  take the stricter surface penalty, never multiply bog/mud/water together.
+  Raised support excludes underlying water and bog. The optional normalized
+  `CarryLoad` component (absent or non-finite = empty) independently
+  retains 65% pace, 45% jump and 35% future roll capability at full load,
+  linearly scaled from empty; running remains available at the reduced
+  speed on firm ground even at full load. Surface impedance also scales jump
+  takeoff and climb rate. A soft leg keeps its
+  separate half-walk, no-run/no-jump rule. The limits apply immediately;
+  only the stride/pitch and pose feedback ease at 8 per second. The
+  stalker's spine leans forward by up to 12° times effort (separate from root
+  pitch and foot placement), and sticky ground adds up to 7 cm of swing-foot
+  lift using the existing bounded leg solve, with a slow-start extraction
+  envelope. No stance contact is displaced. Neither layer owns an airborne,
+  climbing, prone, driving or exclusive-action pose. Culled/paused clip
+  frames retain the base spine rotation without accumulating lean, and the
+  death handoff captures the last displayed effort pose. The existing
+  collision sweep and water traversal limits still apply. No inventory
+  provider or saved load is added here: native playtest-only
+  `--carry-load 0|0.5|1` supplies a fixture for measurement. In this fixture
+  only, each created footstep audio sink logs its footing, gait, pitch, effort,
+  accepted position and simulation time (`Playtest aid: footstep`), so actual
+  emitted gait/audio events can be aligned to a game-only WAV and footage.
   **Foot placement** (`player/animation/feet.rs`): after Bevy's animation and the
   soft-leg wobble, each stance foot retains its contact point on rendered terrain
   or a supporting posed collider, following that collider if it moves. The
@@ -3157,6 +3188,57 @@ the stalker stands still.
   `DeathMotion`), the remains' handoff; `recover_the_dead` clears `Dying` and
   `Maimed` on a `Respawn` (a load sends one too), dropping an outcome still held:
   the splash outlasts every beat, so only a death the respawn undoes is.
+- **Experimental ragdoll laboratory (A12, not the stock stalker):**
+  `src/player/ragdoll_experiment/{mod,scene,rig,ground,impact,timing}.rs`.
+  The separate native app is enabled only by both Cargo's non-default
+  `experimental-ragdoll` feature and `--experimental-ragdoll`; default game
+  builds have no runtime Avian dependency, and flagged runs never install the
+  stock save, gameplay, or death paths. The GLB and the five named stock
+  animations are not changed. The isolated actor walks at 2.0 m/s, runs at
+  4.2 m/s and hops normally; gait phase follows accepted travel. A deterministic
+  8 m/s armored-car fixture reuses the game's model, posed pillars and tire fit.
+  The sweep uses previous/current relative motion and accepted closing velocity;
+  the same relative sweep predicts a 0.28 s animation-led brace cue for
+  an imminent hard contact, without consuming input. Crossing at 3 m/s or
+  more relinquishes pose control before physical contact,
+  and the kinematic car supplies the actual impulse, then retreats after a
+  short carry. Lesser/glancing touches
+  and the near-miss fixture remain controlled; hard landings preserve incoming
+  vertical velocity instead of applying a second shove. Avian 0.8 uses 120 Hz,
+  six substeps, 12 body proxies and 11 bounded joints derived from the real rig.
+  Locally mirrored terrain detail triangles and source-indexed upright pillars
+  remain around the actor and swept dynamic parts (2.5 m solid padding), not a
+  second full-world simulation; environment collision layers exclude other
+  environment shapes.
+  The experimental preview colors follow `Terrain::footing_at`; the mud color
+  is illustrative, not the production terrain shader or a new mire physics law.
+  The F7 fixture selects the shallow (at most 0.20 m water) baked mire sample
+  with rendered grade nearest 0.30 among grades 0.05–0.65; F7 drops the actor
+  5 m there and R returns to the firm-ground origin. F6 stages a real low ceiling
+  only after a hard landing settles and the resting body envelope is clear.
+  F8 is a fatal-reset fixture, with no stock
+  death or save involvement. The feet/root remain animation-led until a real
+  handoff; physics writes the interpolated pose parent-first and teardown removes
+  its bodies/joints. Settling accumulates 0.6 s below 0.15 m/s and 0.8 rad/s;
+  brief mild corrections decrement the clock, significant motion resets it. A
+  safe supported location and full standing reserve are checked before a
+  distinct face-up/down recovery. Each proposed key pose is checked against
+  terrain support and a conservative envelope of nearby pillars; an obstruction
+  or unsupported rise returns control to physics, rather than standing through it.
+  Esc stops the experiment's clocks and pose progress. No persistence; no
+  integration with the stock avatar until separate user approval. The verified
+  A12 experiment is documented with exact binary, replay commands, footage,
+  headless tests and stock comparison in
+  `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A12/report.md`.
+  The final fixture run completes five clear recoveries, keeps the obstructed
+  body down, and exits with no physical proxies. The deliberately small
+  authored get-ups and skin/car proxy overlap are not production IK/collision
+  fidelity; the muddy hard drop has a transient 5.4 cm max joint gap and
+  6.6 cm estimated support-point overlap (not exact manifold depth). Ordinary
+  raw angular peaks exceed 30 rad/s with no hidden speed cap. The final
+  rendered CPU measurements compare two separate scene workloads, not the
+  cost of injecting ragdolls into the stock Zone.
+
 - **Sky & lighting** (`src/world/mod.rs`, `weather.rs`) use Bevy's physical `Atmosphere` with
   a `SunDisk` lit at `lux::RAW_SUNLIGHT` and a moon at `MOON_LUX`; the camera runs HDR at
   `Exposure { ev100: 13.0 }` by day, eased toward 9.0 at night by `light_the_sky`. Tune light

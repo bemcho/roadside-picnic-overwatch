@@ -48,7 +48,7 @@ pub struct Underfoot(pub Footing);
 /// How far above the rendered ground feet must be to stand on a solid.
 const RAISED: f32 = 0.08;
 /// The footprint searched for that solid.
-const FOOT_RADIUS: f32 = 0.25;
+const FOOT_RADIUS: f32 = 0.35;
 
 /// What feet at `feet` land on: the solid they stand on, else the ground.
 pub fn footing_under<'a>(
@@ -56,14 +56,25 @@ pub fn footing_under<'a>(
     feet: Vec3,
     solids: impl IntoIterator<Item = (&'a Collider, &'a GlobalTransform, Option<&'a Underfoot>)>,
 ) -> Footing {
+    contact_under(terrain, feet, solids).0
+}
+
+/// The shared footing query also distinguishes a raised support from the
+/// terrain, so underlying water or bog does not slow someone on a wagon.
+pub(crate) fn contact_under<'a>(
+    terrain: &Terrain,
+    feet: Vec3,
+    solids: impl IntoIterator<Item = (&'a Collider, &'a GlobalTransform, Option<&'a Underfoot>)>,
+) -> (Footing, bool) {
     let ground = terrain.mesh_height_at(feet.xz());
     if feet.y > ground + RAISED
         && let Some((top, tag)) = support(feet.xz(), feet.y, FOOT_RADIUS, solids)
         && top > ground + RAISED
+        && feet.y - top <= super::collision::STEP_HEIGHT
     {
-        return tag.map_or(Footing::Asphalt, |tag| tag.0);
+        return (tag.map_or(Footing::Asphalt, |tag| tag.0), true);
     }
-    terrain.footing_at(feet.xz())
+    (terrain.footing_at(feet.xz()), false)
 }
 
 #[cfg(test)]

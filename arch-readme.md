@@ -785,7 +785,15 @@ floor. The numbers are in `doc/world-reference.md`.
 ### On-foot code path
 
 `Player` holds movement speeds. `Locomotion` holds live velocity, vertical
-velocity, grounded state, and `Gait`. `MoveOrder` holds the waypoints of a
+velocity, grounded state, `Gait`, and smoothed presentation effort.
+`player/effort.rs` computes immediate capability limits from the shared
+footing/contact query, water and dressing bog marker, and optional normalized
+`CarryLoad`; no inventory provider is installed. Raised supporting solids
+override the wet ground beneath them; mud/water/bog do not stack. The
+animation and footsteps share the stride scale, driven by accepted travel;
+the stalker's extra spine lean and mud swing-foot lift leave stance anchors,
+shared NPC clips and other action owners intact.
+`MoveOrder` holds the waypoints of a
 point-and-click order and its clicked stops: `issue_move_order` ray-casts the
 click onto the rendered terrain (`orders::cast_to_ground`) and plans the route
 with grid A* around collider pillars, deep water and ground too steep for the
@@ -847,6 +855,25 @@ character model's root transform in `PostUpdate` must run before `DeathPoseSyste
 under the pause menu, unlike game time) and writes one `DeathOutcome` at the
 motion's beat; a respawn clears it. A system that moves a mortal NPC must skip
 a body with `Dying` (filter `Without<Dying>`), or it walks on mid-death.
+
+### Opt-in experimental avatar (separate app)
+
+The native `experimental-ragdoll` feature enables an optional Avian dependency.
+Only the explicit `--experimental-ragdoll` flag branches out of `main` before
+normal plugins are installed. The isolated `player/ragdoll_experiment` app does
+not create a `Player`, stock death, save, story, or Zone state. The control
+module owns its own actor root, named animation graph, replay vehicle and
+`Controlled → KnockedDown → Settling → GettingUp → Controlled` lifecycle.
+`FixedUpdate` sweeps the fixture contact against posed game pillars;
+`FixedPostUpdate` mirrors local rendered triangles and solids before the
+120 Hz physics step and samples solved poses after it. `PostUpdate` after
+animation but before transform propagation writes either interpolated physics
+or a checked recovery; only one source owns bones at once. The recovery root
+is the supported resting location, not the old impact point. The sandbox's
+F7 mire scenario also reuses actual game footing and rendered grade, and R/F8
+tear down transient simulation. See **Experimental ragdoll laboratory** in the
+world reference and **Experimental avatar laboratory** in the controls.
+This is not permission to replace or hook the stock avatar.
 
 ### Armored vehicle code path
 
