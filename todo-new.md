@@ -58,9 +58,11 @@ A3's paired gait/audio proof is under the 2026-12-04 Avatar A3 review.
 **A12** is complete as an opt-in sandbox only; its recorded evidence and
 limitations are in
 `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A12/report.md`.
-A8-A11 retain their listed dependencies and the ragdoll rollout hold below;
-assignment does not authorize stock-avatar integration. Keep each item open
-until its own evidence is in.
+A8's native playable-world collision bridge is implemented; its targeted tests
+exercise actual terrain and thin-pillar contacts, moving sources and retention
+through the scenery streamer. A8 evidence:
+`/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A8-factory/`.
+A9–A11 retain the pose/impact rollout hold below.
 
 Approved direction (2026-12-01): **very crisp, responsive controls first**; animation follows accepted movement, physical ragdolls only for involuntary knockdowns/falls. Mud changes capability and visible effort. Expose a future carried-load input (four small artefacts OR one large, no mixing), but **do not implement inventory, hiding/stashes, trading or upgrades here**; missing inventory means empty load. Ragdolls do not depend on inventory, and nothing automatically unloads at the Institute: illegal expeditions, guards and guns remain dangerous. Keep the existing bog task's 0.5x walking/no-run rule in one shared effort policy, not a second stacked slowdown.
 
@@ -70,16 +72,19 @@ Approved direction (2026-12-01): **very crisp, responsive controls first**; anim
 
 Detailed tasks, interfaces, failing-test names, commands and release gates: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/plans/2026-12-01-responsive-avatar.md`. Approved design: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/specs/2026-12-01-responsive-avatar-design.md`. A1-A6 can ship independently of physics; A7 is an independent compatibility gate. These are planned work, not implemented features.
 
-**Ragdoll rollout hold (2026-12-03, user direction):** The new ragdoll is experimental
-and must not replace, alter, or take control of the existing playable avatar.
-Use the ragdoll portions of A8-A11 and the linked plan as technical references
-for the completed isolated A12 experiment. This hold takes precedence over any older
-instructions to wire ragdolls into ordinary gameplay. A1-A6 are unaffected.
-Passing tests, recording footage, or merging the sandbox does not lift the hold:
-integration or replacement needs the user's separate, explicit approval.
+**Ragdoll rollout hold (2026-12-03, amended 2026-12-04):** The user has
+approved A8 integration in the playable world. A9–A11 remain separate
+from the normal pose controller: the experimental ragdoll must not take
+control of the playable avatar until separately authorized. The completed
+A12 isolated experiment is the technical reference for pose and impacts.
+Passing tests, recording footage or merging the sandbox does not itself
+authorize this next stage.
 
-- [ ] **[agent-2]** **Avatar A8: Mirror bounded local collision for ragdolls.** Add `src/player/ragdoll/collision.rs` using Terrain's rendered-surface triangulation, `Collider::posed`, source-entity tracking and kinematic vehicle proxies. Keep required proxies across visual streaming, remove/update crushed/moved/despawned sources, and expand before a body escapes its region. **Done when:** `avatar_proxy_` tests cover surface agreement, tile edges, moving vehicles, thin obstacles and source removal; counts remain bounded. Plan task A8; depends on A7. No full-world physics conversion.
-  - A7 retained an isolated Avian 0.8 proof (`examples/avatar_ragdoll.rs`, Bevy 0.20.1 unchanged). It uses symmetric ball bounds because the XPBD solver did not honor independent swing and twist bounds in a driven probe. Its fall needed an angular guard and still had contact jitter. Resolve anatomical limits and explicit body/joint teardown before enabling ragdolls in gameplay; the example is not production tuning.
+A7's isolated Avian 0.8 example used symmetric ball bounds after its
+independent swing/twist probe failed. Adopt the A12 laboratory's verified
+separate anatomical limits and explicit teardown before A9 enables physical
+pose ownership in the playable scene.
+
 - [ ] **[agent-2]** **Avatar A9: Add physical knockdown and safe get-up.** In `player/{ragdoll,mod,animation,actions}.rs` and the rig generator, implement Controlled -> KnockedDown -> Settling -> GettingUp -> Controlled with current-pose/velocity transfer, limited joints, front/back get-ups and clear supported recovery placement. Keep one pose owner and the camera on a stable gameplay root. **Done when:** `avatar_recovery_` tests and front/rear/oblique slope impacts show no return-to-impact teleport, floor penetration, standing through ceilings or animation/physics fighting. Plan task A9; depends on A2+A4+A8.
 - [ ] **[agent-2]** **Avatar A10: Connect real impacts and lifecycle safely.** Add swept relative-contact signals from existing vehicle movers and hard landings to `player/ragdoll.rs`; coordinate actions, `player/death.rs`, `save/mod.rs` and `render/rigs.rs`. Keep traffic yielding and vehicle handling intact; preserve authored anomaly deaths, guards/guns, rescue and story rules. Pause freezes physics; load/respawn clears transient bodies and restores a safe logical root, not saved joints. **Done when:** `avatar_impact_`/`avatar_lifecycle_` tests cover fast crossing, repeat contact, pause/unseen rigs, load/respawn, fatal overrides and zero/multiple physics ticks; scratch-save playtests pass. Plan task A10; depends on A5+A6+A9.
 - [ ] **[agent-2]** **Avatar A11: Verify the full avatar experience and document it.** Run the plan's targeted tests, `cargo check`, `cargo fmt -- --check`, `cargo clippy -- -D warnings`, and a release playtest with scratch saves. Compare measured input timings and CPU frame-time percentiles against baseline; record the surface/load/action/knockdown matrix and regressions for shared rigs, guards, guns, chapters, boarding/rescue and anomaly deaths. Update controls, world reference, architecture docs and any stale skills. **Done when:** measured/rendered evidence supports responsiveness and believable effort, all checks pass, and fixture-only load is not presented as implemented inventory. Plan task A11; depends on A1-A10.

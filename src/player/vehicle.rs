@@ -19,7 +19,7 @@ pub(super) use galosh::HOVER_ROUTING;
 pub(crate) use galosh::fly_galosh;
 pub(crate) use galosh::{DECK, Galosh, spawn_galosh};
 pub(super) use patrol::{Patrol, drive_patrol, spawn_patrol};
-pub(super) use traffic::{drive_traffic, flash_beacons, spawn_traffic};
+pub(super) use traffic::{Traffic, drive_traffic, flash_beacons, spawn_traffic};
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 

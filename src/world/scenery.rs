@@ -686,6 +686,75 @@ mod tests {
         assert_eq!(children.len(), 12);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn avatar_proxy_kept_by_actual_scenery_streaming_until_body_clear() {
+        use crate::player::ragdoll::collision::{
+            PhysicsProxySource, RagdollCollisionRegion, install_test_bridge,
+        };
+        let (mut app, player) = streaming_app([IVec2::ZERO]);
+        // Stream the real rock collider through spawn_tile_objects.
+        let rock = Site {
+            kind: Kind::Rock,
+            pose: Transform::from_xyz(64., 0., 64.),
+            seed: 1,
+        };
+        app.world_mut()
+            .resource_mut::<Scenery>()
+            .sites
+            .get_mut(&IVec2::ZERO)
+            .expect("tile")
+            .solids
+            .push(rock);
+        install_test_bridge(&mut app);
+        let part = app
+            .world_mut()
+            .spawn((
+                RagdollCollisionRegion,
+                Transform::from_translation(rock.pose.translation),
+            ))
+            .id();
+        app.update();
+        let source = {
+            let mut q = app
+                .world_mut()
+                .query_filtered::<(Entity, &GlobalTransform), With<Collider>>();
+            q.iter(app.world())
+                .find(|(_, pose)| pose.translation() == rock.pose.translation)
+                .expect("streamed rock")
+                .0
+        };
+        let proxies = |world: &mut World| {
+            let mut q = world.query::<(Entity, &PhysicsProxySource)>();
+            q.iter(world)
+                .filter(|(_, proxy)| proxy.0 == source)
+                .map(|(entity, _)| entity)
+                .collect::<Vec<_>>()
+        };
+        let mirrored = proxies(app.world_mut());
+        assert!(!mirrored.is_empty());
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation
+            .x = TILE_SIZE * 4.;
+        app.update();
+        assert!(active(&app).contains(&IVec2::ZERO));
+        assert!(
+            mirrored
+                .iter()
+                .all(|&id| app.world().get_entity(id).is_ok())
+        );
+        // Removing the region stops retaining its stream anchor, even if
+        // A9 reuses the physical entity rather than despawning it.
+        app.world_mut()
+            .entity_mut(part)
+            .remove::<RagdollCollisionRegion>();
+        app.update();
+        assert!(!active(&app).contains(&IVec2::ZERO));
+        assert!(proxies(app.world_mut()).is_empty());
+    }
+
     #[test]
     fn distant_colliders_unload_and_return_at_the_same_position() {
         let mut app = App::new();

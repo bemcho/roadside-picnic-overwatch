@@ -114,6 +114,7 @@ fn main() {
     #[cfg(not(target_arch = "wasm32"))]
     app.add_plugins((
         RamSourcePlugin,
+        player::ragdoll::RagdollCollisionPlugin,
         frame_trace::FrameTracePlugin,
         collider_dump::ColliderDumpPlugin,
         playtest_aid::PlaytestAidPlugin,
