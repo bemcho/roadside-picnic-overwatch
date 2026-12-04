@@ -77,7 +77,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **I** — open / close the list of what the stalker carries (four small things and
   one big; the game goes on). A big thing (a death lamp, a full empty) is lifted
   only with a helper within 4 m (Kirill, Tender or the galosh); a full pocket
-  leaves the artifact lying and says so. Dying drops it all where you fall
+  leaves the artifact lying and says so. **Tab** (list open) chooses a thing, **U**
+  puts it down where you stand (list closed: the last one taken); you take it
+  back by stepping away and walking onto it. Dying drops it all where you fall
 - **M** — open / close the Harmont map, found anomalies pencilled on it
   roughly (a few metres off, size rounded); nothing undiscovered shows. Over
   the open map: **mouse wheel** zooms it around the pointer (whole map to a
@@ -157,7 +159,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
 | Zone dressing (the baked rows by tile, tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, carried props: R, `heft`, `Hoard::Prop`, `PlacedProps`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake,moved}.rs`, `zone/{stash,carry}.rs`, generated `world/dressing/rows.rs`, `zone/stash/rows.rs` |
 | Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/{hulls,wreckage,wreck}.rs` |
-| Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, the list on I) | `zone/{artifacts,collect,inventory,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
+| Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, U's drop and where dropped things lie, the list on I) | `zone/{artifacts,collect,inventory,dropped,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs` |

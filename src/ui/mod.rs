@@ -31,6 +31,7 @@ use crate::states::{AppState, CutScene, InGamePhase};
 use crate::world::{ArtifactDisplay, Errand, MapMarks, RescueMenu, Sky, Weather, WorldClock};
 use crate::zone::artifacts::ARTIFACTS;
 use crate::zone::collect::{Collected, Collectible, Hoard, PickupRefused};
+use crate::zone::dropped::Laid;
 use crate::zone::stash::STASHES;
 use crate::zone::{AnomalyKind, NutPouch, PouchAction, PouchChanged, Stranded, ZoneRun};
 
@@ -741,6 +742,7 @@ fn show_taken_notice(
     time: Res<Time>,
     mut taken: MessageReader<Collected>,
     mut refused: MessageReader<PickupRefused>,
+    mut laid: MessageReader<Laid>,
     notice: Single<(&mut HudTaken, &mut Text, &mut Visibility)>,
 ) {
     let (mut notice, mut line, mut visibility) = notice.into_inner();
@@ -754,7 +756,10 @@ fn show_taken_notice(
     let turned_away = refused.read().map(|refused| {
         item_title(refused.item).map(|title| text::pickup_refused(refused.reason, title))
     });
-    for words in taken.chain(turned_away).flatten() {
+    let put_down = laid
+        .read()
+        .map(|laid| item_title(laid.0).map(text::thing_laid));
+    for words in taken.chain(turned_away).chain(put_down).flatten() {
         line.0 = words;
         notice.seconds_left = TAKEN_NOTICE_SECONDS;
     }

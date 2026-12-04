@@ -1,28 +1,38 @@
 //! The carried list: I opens a panel of what the stalker carries (four
 //! small slots and one big), I or Esc closes it. It does not pause the Zone,
-//! and it redraws when the carried things change (a pickup, a load).
+//! and it redraws when the carried things change (a pickup, a load). Tab
+//! chooses a thing in it and U puts it down where the stalker stands; with
+//! the list closed U puts down the last thing taken (`zone/dropped.rs`).
 
 use bevy::prelude::*;
 
 use super::saves::{CHOSEN_COLOR, DIM_COLOR, ROW_COLOR, label};
 use super::{item_title, text};
 use crate::states::{AppState, CutScene, InGamePhase, InventoryView};
+use crate::zone::collect::Collectible;
+use crate::zone::dropped::DropItem;
 use crate::zone::inventory::{BIG_SLOTS, Inventory, SMALL_SLOTS, Weight};
 
 pub(super) struct InventoryPlugin;
 
 impl Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(InventoryView::Open), draw_list)
+        app.init_resource::<Chosen>()
+            .add_systems(
+                OnEnter(InventoryView::Open),
+                (reset_choice, draw_list).chain(),
+            )
             .add_systems(OnExit(InventoryView::Open), close_list)
             .add_systems(OnExit(InGamePhase::Running), shut_list)
             .add_systems(
                 Update,
                 (
                     toggle_list,
+                    choose_thing.run_if(in_state(InventoryView::Open)),
+                    put_down_thing,
                     draw_list
                         .run_if(in_state(InventoryView::Open))
-                        .run_if(resource_changed::<Inventory>),
+                        .run_if(list_changed),
                 )
                     .chain()
                     .run_if(in_state(AppState::InGame)),
@@ -32,6 +42,72 @@ impl Plugin for InventoryPlugin {
 
 #[derive(Component)]
 struct ListRoot;
+
+/// Which listed thing U puts down, by its place in `listed`.
+#[derive(Resource, Default)]
+struct Chosen(usize);
+
+/// The carried things or the choice among them changed.
+fn list_changed(carried: Res<Inventory>, chosen: Res<Chosen>) -> bool {
+    carried.is_changed() || chosen.is_changed()
+}
+
+fn reset_choice(mut chosen: ResMut<Chosen>) {
+    chosen.0 = 0;
+}
+
+/// The carried things in the order the list shows them: small, then big.
+fn listed(carried: &Inventory) -> Vec<Collectible> {
+    [Weight::Small, Weight::Big]
+        .into_iter()
+        .flat_map(|weight| {
+            carried
+                .carried()
+                .iter()
+                .copied()
+                .filter(move |&item| Weight::of(item) == weight)
+        })
+        .collect()
+}
+
+/// Tab moves the choice to the next carried thing, round to the first.
+fn choose_thing(
+    keys: Res<ButtonInput<KeyCode>>,
+    carried: Res<Inventory>,
+    mut chosen: ResMut<Chosen>,
+) {
+    let count = carried.carried().len();
+    if keys.just_pressed(KeyCode::Tab) && count > 0 {
+        chosen.0 = (chosen.0 + 1) % count;
+    }
+}
+
+/// U puts down the chosen thing while the list is open, else the last one
+/// taken. The Zone's `drop_carried` does it if the stalker stands on foot.
+fn put_down_thing(
+    keys: Res<ButtonInput<KeyCode>>,
+    phase: Res<State<InGamePhase>>,
+    view: Res<State<InventoryView>>,
+    carried: Res<Inventory>,
+    chosen: Res<Chosen>,
+    mut asks: MessageWriter<DropItem>,
+) {
+    if !keys.just_pressed(KeyCode::KeyU) || *phase.get() != InGamePhase::Running {
+        return;
+    }
+    let item = match view.get() {
+        InventoryView::Open => {
+            let things = listed(&carried);
+            things
+                .get(chosen.0.min(things.len().saturating_sub(1)))
+                .copied()
+        }
+        InventoryView::Closed => carried.carried().last().copied(),
+    };
+    if let Some(item) = item {
+        asks.write(DropItem(item));
+    }
+}
 
 /// I opens the list while the Zone runs and no scene plays; I or Esc closes
 /// it at any time.
@@ -91,9 +167,12 @@ fn slots(carried: &Inventory) -> Vec<(&'static str, Option<&'static str>)> {
 fn draw_list(
     mut commands: Commands,
     carried: Res<Inventory>,
+    chosen: Res<Chosen>,
     roots: Query<Entity, With<ListRoot>>,
 ) {
     close_list(commands.reborrow(), roots);
+    let chosen = chosen.0.min(carried.carried().len().saturating_sub(1));
+    let mut filled = 0;
     let panel = commands
         .spawn((
             ListRoot,
@@ -129,7 +208,17 @@ fn draw_list(
             .id();
         commands.spawn((label(name, 2.6, DIM_COLOR), ChildOf(row)));
         let (words, color) = match title {
-            Some(title) => (title, ROW_COLOR),
+            Some(title) => {
+                filled += 1;
+                (
+                    title,
+                    if filled - 1 == chosen {
+                        CHOSEN_COLOR
+                    } else {
+                        ROW_COLOR
+                    },
+                )
+            }
             None => (text::INVENTORY_EMPTY_SLOT, DIM_COLOR),
         };
         commands.spawn((label(words, 2.6, color), ChildOf(row)));
@@ -187,6 +276,7 @@ mod tests {
             .add_sub_state::<CutScene>()
             .add_sub_state::<InventoryView>()
             .init_resource::<Inventory>()
+            .add_message::<DropItem>()
             .init_resource::<ButtonInput<KeyCode>>()
             .add_plugins(InventoryPlugin);
         app.world_mut()
@@ -198,6 +288,7 @@ mod tests {
 
     fn press(app: &mut App, key: KeyCode) {
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(key);
         keys.clear();
         keys.press(key);
         app.update();
@@ -259,5 +350,52 @@ mod tests {
                     .to_owned()
             )
         );
+    }
+
+    fn asked(app: &mut App) -> Vec<Collectible> {
+        app.world_mut()
+            .resource_mut::<Messages<DropItem>>()
+            .drain()
+            .map(|ask| ask.0)
+            .collect()
+    }
+
+    fn carry(app: &mut App, kinds: &[ArtifactKind]) -> Vec<Collectible> {
+        let things: Vec<Collectible> = kinds.iter().map(|&kind| row_of(kind)).collect();
+        for &thing in &things {
+            app.world_mut()
+                .resource_mut::<Inventory>()
+                .take(thing, true)
+                .expect("it fits");
+        }
+        things
+    }
+
+    #[test]
+    // U with the list closed puts down the last thing taken; with it open,
+    // Tab chooses (small things first, then the big one) and U puts that down.
+    fn u_puts_down_the_last_thing_or_the_one_chosen_in_the_list() {
+        let mut app = app();
+        press(&mut app, KeyCode::KeyU);
+        assert!(asked(&mut app).is_empty(), "nothing carried, nothing asked");
+        let things = carry(
+            &mut app,
+            &[
+                ArtifactKind::DeathLamp,
+                ArtifactKind::SoSo,
+                ArtifactKind::Bracelet,
+            ],
+        );
+        press(&mut app, KeyCode::KeyU);
+        assert_eq!(asked(&mut app), [things[2]], "the last taken");
+        press(&mut app, KeyCode::KeyI);
+        press(&mut app, KeyCode::KeyU);
+        assert_eq!(asked(&mut app), [things[1]], "the first listed");
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::KeyU);
+        assert_eq!(asked(&mut app), [things[2]], "the second listed");
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::KeyU);
+        assert_eq!(asked(&mut app), [things[0]], "the big one is listed last");
     }
 }

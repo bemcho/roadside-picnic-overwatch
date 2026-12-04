@@ -2702,9 +2702,15 @@ Why it is built this way:
   stalker steps away). `helped` is any `Helper` (Kirill and Tender `#[require]`
   it) or `Galosh` within `HELPER_REACH` of the feet, the same helpers Chapter
   1's lift uses, no new system. `drop_on_death` reads `Died` for the stalker
-  in any `InGame` phase and releases every carried thing: `Claimed::release`
-  and the thing's entity moved to the death spot's ground. The positions are
-  not saved. The list (`ui/inventory.rs`) is `InventoryView`, a sub-state of
+  in any `InGame` phase and lets go of every carried thing through
+  `dropped::lay_down`, as U does for one (`DropItem`, sent by
+  `ui/inventory.rs`, read by `drop_carried`): `Claimed::release` plus a row in
+  the `Dropped` resource. `place_dropped` moves each `Collectible` entity to
+  its dropped spot (grounded) or back to its `Home` (the baked transform
+  `note_homes` keeps), so a load in place needs no entity bookkeeping; the
+  save's `dropped` lines restore `Dropped`. `Grace` holds a just-dropped
+  thing out of `collect_on_foot` until the stalker steps out of its reach once.
+  The list (`ui/inventory.rs`) is `InventoryView`, a sub-state of
   `InGame` apart from `InGamePhase` so the game runs on under it;
   `toggle_pause` ignores an Esc while it is open. The save's `carried` line
   restores through `FromIterator<Collectible>`, which re-checks the slots.
