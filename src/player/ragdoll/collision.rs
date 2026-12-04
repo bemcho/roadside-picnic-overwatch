@@ -81,6 +81,19 @@ pub(super) fn install(app: &mut App) {
             ..default()
         })
         .add_observer(remove_region_anchor)
+        // Avian's Prepare propagates the whole scene's transforms by default.
+        // Keep those systems asleep too while only warm proxy shapes exist.
+        .configure_sets(
+            FixedPostUpdate,
+            (
+                PhysicsSystems::First,
+                PhysicsSystems::Prepare,
+                PhysicsSystems::StepSimulation,
+                PhysicsSystems::Writeback,
+                PhysicsSystems::Last,
+            )
+                .run_if(any_with_component::<RagdollCollisionRegion>),
+        )
         // Stock movement happens in Update, and some sources are children of
         // streamed tiles. Read their current pose after propagation.
         .add_systems(
@@ -105,7 +118,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(OnExit(AppState::InGame), clear_local_collision);
 }
 
-fn remove_region_anchor(region: On<Remove, RagdollCollisionRegion>, mut commands: Commands) {
+fn remove_region_anchor(region: On<Remove<RagdollCollisionRegion>>, mut commands: Commands) {
     commands.entity(region.entity).try_remove::<StreamAnchor>();
 }
 
@@ -246,7 +259,7 @@ type Parts<'w, 's> = Query<
     's,
     (
         &'static Transform,
-        Option<&'static Position>,
+        Option<Ref<'static, Position>>,
         Option<&'static LinearVelocity>,
     ),
     With<RagdollCollisionRegion>,
@@ -270,7 +283,10 @@ fn sync_local_collision(
         .iter()
         .map(|pose| (pose.translation.xz(), pose.translation.xz()))
         .chain(parts.iter().map(|(transform, position, velocity)| {
-            let at = position.map_or(transform.translation, |p| p.0).xz();
+            let at = position
+                .filter(|position| !position.is_added())
+                .map_or(transform.translation, |p| p.0)
+                .xz();
             let velocity = velocity
                 .map_or(Vec2::ZERO, |v| v.0.xz())
                 .clamp_length_max(SPEED_LIMIT);
@@ -283,7 +299,6 @@ fn sync_local_collision(
     let mut live = HashSet::new();
     let timing = SourceTiming {
         now: time.elapsed_secs(),
-        frame_dt: time.delta_secs().max(1. / 120.),
         solver_dt: if parts.is_empty() {
             0.
         } else {
@@ -355,7 +370,6 @@ fn sync_local_collision(
 #[derive(Clone, Copy)]
 struct SourceTiming {
     now: f32,
-    frame_dt: f32,
     solver_dt: f32,
 }
 
@@ -382,7 +396,8 @@ fn sync_pillar(
         let velocity = if !moving || displacement.length() > 8. {
             Vec3::ZERO
         } else if displacement != Vec3::ZERO {
-            (displacement / timing.frame_dt).clamp_length_max(SPEED_LIMIT)
+            (displacement / (timing.now - old.sampled_at).max(1. / 120.))
+                .clamp_length_max(SPEED_LIMIT)
         } else if old.sampled_at == timing.now {
             // Several fixed ticks may consume the same stock-source sample.
             old.velocity
@@ -402,7 +417,12 @@ fn sync_pillar(
             // one fixed step behind the authoritative stock pose so each
             // tick ends at that pose rather than accumulating drift.
             let start = current - velocity * timing.solver_dt;
-            proxy.insert((mode, Position(start), LinearVelocity(velocity)));
+            proxy.insert((
+                mode,
+                Position(start),
+                Transform::from_translation(start),
+                LinearVelocity(velocity),
+            ));
         }
         if old.pillar.radius != pillar.radius
             || (old.pillar.top - old.pillar.bottom - (pillar.top - pillar.bottom)).abs() > 0.0001
@@ -475,13 +495,11 @@ fn clear_local_collision(
 ) {
     clock.pause();
     clock.advance_by(std::time::Duration::ZERO);
-    for entity in local
-        .floors
-        .drain()
-        .map(|(_, e)| e)
-        .chain(local.solids.drain().map(|(_, m)| m.entity))
-    {
+    for (_, entity) in local.floors.drain() {
         commands.entity(entity).despawn();
+    }
+    for (_, mirror) in local.solids.drain() {
+        commands.entity(mirror.entity).despawn();
     }
 }
 

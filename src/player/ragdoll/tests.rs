@@ -214,12 +214,18 @@ fn avatar_proxy_normal_game_plugin_solves_floor_and_thin_pillar_contact() {
     root(&mut app, Vec3::new(x, ground, z));
     app.world_mut()
         .spawn((GameCollider(THIN), Transform::from_xyz(x + 0.7, ground, z)));
+    // Initialise the warm local geometry while every physics schedule set is
+    // asleep, just as it runs for an ordinarily controlled player.
+    app.update();
+    assert_eq!(app.world().resource::<LocalCollision>().floors.len(), 9);
+    assert!(app.world().resource::<Time<Physics>>().is_paused());
     let radius = 0.2;
     let body = app
         .world_mut()
         .spawn((
             RagdollCollisionRegion,
             RigidBody::Dynamic,
+            avian3d::prelude::SleepingDisabled,
             PhysicsCollider::sphere(radius),
             Transform::from_xyz(x, ground + 1., z),
         ))
