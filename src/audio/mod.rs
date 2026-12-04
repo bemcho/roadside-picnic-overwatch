@@ -203,6 +203,7 @@ impl StepClock {
         }
         let (clip, stride) = match gait {
             Gait::Walk => (0, 0.64),
+            Gait::CrouchWalk => (0, 0.45),
             Gait::Run => (1, 1.20),
             Gait::Crawl => (2, 0.39),
             _ => (0, 1.0),
@@ -218,7 +219,11 @@ impl StepClock {
             }
             self.distance = stride * 0.75;
         }
-        if !matches!(gait, Gait::Walk | Gait::Run | Gait::Crawl) || distance < 0.001 {
+        if !matches!(
+            gait,
+            Gait::Walk | Gait::Run | Gait::Crawl | Gait::CrouchWalk
+        ) || distance < 0.001
+        {
             return None;
         }
         self.distance += distance;
