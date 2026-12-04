@@ -234,7 +234,7 @@ impl StalkerAnimations {
 
 /// An action or physical simulation temporarily owns the player's pose.
 #[derive(Component)]
-pub(super) struct ExclusiveAvatarPose;
+pub(crate) struct ExclusiveAvatarPose;
 
 /// Points from the player's model child to the gait driving it.
 #[derive(Component)]
@@ -298,7 +298,7 @@ pub(super) fn synchronize_stalker_transitions(
     mut commands: Commands,
     phase: Res<State<InGamePhase>>,
     animations: Res<StalkerAnimations>,
-    dying: Query<(), With<Dying>>,
+    dying: Query<(), Or<(With<Dying>, With<ExclusiveAvatarPose>)>>,
     animators: StalkerTransitions,
 ) {
     for (entity, animator, graph, transitions, held) in &animators {
@@ -394,6 +394,13 @@ pub(super) fn attach_stalker_animator(
             }
             if let Some(arm) = arm {
                 animator.insert(arm);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let (player, model_entity) = (model.player, ready.entity);
+                commands.queue(move |world: &mut World| {
+                    super::ragdoll::bind_playable_rig(world, player, model_entity, entity);
+                });
             }
         }
     }
@@ -658,7 +665,7 @@ pub(super) fn animate_stalker(
 /// Tips the body face-down while crawling and stands it back up otherwise.
 pub(super) fn pose_stalker_body(
     time: Res<Time>,
-    gaits: Query<&super::Locomotion>,
+    gaits: Query<&super::Locomotion, Without<ExclusiveAvatarPose>>,
     mut models: Query<(&mut StalkerModel, &mut Transform)>,
 ) {
     for (mut model, mut transform) in &mut models {
@@ -694,7 +701,7 @@ pub(super) fn pose_stalker_body(
 pub(super) fn swing_coat(
     time: Res<Time>,
     wind: Res<Wind>,
-    stalkers: Query<(&Transform, &super::Locomotion)>,
+    stalkers: Query<(&Transform, &super::Locomotion), Without<ExclusiveAvatarPose>>,
     mut bones: Query<(&mut CoatBone, &mut Transform), Without<super::Locomotion>>,
 ) {
     let blend = 1.0 - (-COAT_RATE * time.delta_secs()).exp();
@@ -733,13 +740,68 @@ pub(super) fn pause_stalker_animation(
 }
 
 pub(super) fn resume_stalker_animation(
-    dying: Query<(), With<Dying>>,
+    dying: Query<(), Or<(With<Dying>, With<ExclusiveAvatarPose>)>>,
     mut players: Query<(&StalkerAnimator, &mut AnimationPlayer)>,
 ) {
     for (animator, mut player) in &mut players {
         if !dying.contains(animator.player) {
             player.resume_all();
         }
+    }
+}
+
+/// Capture one actual raw idle sample before foot/effort overlays. The same
+/// idle clock is used when handing the final recovery pose back to animation.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn evaluated_idle_time(world: &World, entity: Entity) -> Option<f32> {
+    let animator = world.get::<StalkerAnimator>(entity)?;
+    if animator.shown != Pose::Gait(Gait::Idle)
+        || world.get::<AnimationGraphHandle>(entity).is_none()
+    {
+        return None;
+    }
+    let animations = world.get_resource::<StalkerAnimations>()?;
+    let node = animations.node(Gait::Idle)?;
+    let player = world.get::<AnimationPlayer>(entity)?;
+    let active = player.animation(node)?;
+    (active.seek_time() > 0.03 && active.weight() >= 0.999).then_some(active.seek_time())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn stop_for_physical_pose(world: &mut World, entity: Entity) {
+    if let Some(mut animator) = world.get_mut::<AnimationPlayer>(entity) {
+        animator.stop_all();
+    }
+    world.entity_mut(entity).remove::<(AnimationTransitions, HeldStalkerTransitions)>();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn resume_from_physical_pose(world: &mut World, entity: Entity, time: f32) {
+    let idle = world.resource::<StalkerAnimations>().node(Gait::Idle);
+    let Some(idle) = idle else { return };
+    if let Some(mut player) = world.get_mut::<AnimationPlayer>(entity) {
+        let mut transitions = AnimationTransitions::new();
+        player.stop_all();
+        transitions
+            .play(&mut player, idle, Duration::ZERO)
+            .repeat()
+            .set_seek_time(time);
+        if let Some(mut animator) = world.get_mut::<StalkerAnimator>(entity) {
+            animator.shown = Gait::Idle.into();
+            animator.previous_position = None;
+        }
+        world.entity_mut(entity).insert(transitions);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn clear_model_pitch(world: &mut World, entity: Entity) {
+    if let Some(mut model) = world.get_mut::<StalkerModel>(entity) {
+        model.pitch = 0.0;
+    }
+    if let Some(mut transform) = world.get_mut::<Transform>(entity) {
+        transform.rotation = Quat::IDENTITY;
+        transform.translation = Vec3::ZERO;
     }
 }
 

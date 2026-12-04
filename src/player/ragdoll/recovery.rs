@@ -1,0 +1,475 @@
+//! Physical pose ownership of the normal native avatar. A staged impact is
+//! handed over after the final evaluated animation pose, and the solver owns
+//! it until a supported, obstruction-checked recovery can finish.
+use avian3d::prelude::PhysicsSystems;
+use bevy::{
+    app::AnimationSystems, prelude::*, transform::TransformSystems,
+};
+
+use crate::{
+    player::{
+        Driving, Dying, Locomotion, Maimed, MoveOrder, Player, Respawn,
+        animation::{self, ExclusiveAvatarPose},
+        DeathPoseSystems,
+    },
+    states::{AppState, CutScene, InGamePhase},
+    world::{Collider, Slung, Terrain},
+};
+
+use super::{placement, rig::Rig};
+
+/// World-space contact and requested whole-avatar change in velocity (m/s).
+/// The articulated rig converts this to a bounded point impulse.
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct Knockdown {
+    pub target: Entity,
+    pub point: Vec3,
+    pub impulse: Vec3,
+}
+
+/// A controlled player has no RecoveryPhase. All three phases have exclusive
+/// ownership of the avatar bones and suppress ordinary movement.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RecoveryPhase {
+    KnockedDown,
+    Settling,
+    GettingUp,
+}
+
+#[derive(Resource, Default)]
+struct PlayableRecovery {
+    avatar: Option<Avatar>,
+    pending: Vec<Knockdown>,
+    reset: bool,
+}
+
+struct Avatar {
+    player: Entity,
+    model: Entity,
+    animator: Entity,
+    rig: Rig,
+    idle: Option<IdlePose>,
+    previous: Option<Transform>,
+    active: Option<ActiveRecovery>,
+}
+
+type BonePose = Vec<(Entity, Transform)>;
+
+struct IdlePose {
+    bones: BonePose,
+    time: f32,
+}
+
+struct ActiveRecovery {
+    phase: RecoveryPhase,
+    rest: f32,
+    rise: Option<Rise>,
+    blocked: bool,
+}
+
+struct Rise {
+    start: BonePose,
+    stand: Vec3,
+    face_up: bool,
+    elapsed: f32,
+}
+
+pub(super) fn install(app: &mut App) {
+    app.init_resource::<PlayableRecovery>()
+        .add_message::<Knockdown>()
+        .add_systems(
+            PostUpdate,
+            (receive_requests, clean_interrupted, capture_idle)
+                .chain()
+                .after(AnimationSystems)
+                .before(DeathPoseSystems)
+                .run_if(in_state(AppState::InGame)),
+        )
+        .add_systems(
+            PostUpdate,
+            update_recovery
+                .after(DeathPoseSystems)
+                .before(animation::remember_stalker_pose)
+                .before(TransformSystems::Propagate)
+                .run_if(in_state(AppState::InGame)),
+        )
+        .add_systems(
+            FixedPostUpdate,
+            sample_physics
+                .after(PhysicsSystems::Last)
+                .run_if(in_state(InGamePhase::Running)),
+        )
+        .add_systems(OnExit(AppState::InGame), discard_rig);
+}
+
+/// Called by the scene-ready observer while the bones still hold their bind
+/// pose. Anatomical joint axes must not be calibrated from a running clip.
+pub(crate) fn bind_playable_rig(world: &mut World, player: Entity, model: Entity, animator: Entity) {
+    if !world.contains_resource::<PlayableRecovery>() {
+        return;
+    }
+    let Some(rig) = Rig::resolve(world, player) else {
+        warn!("Avatar A9: missing named bones; physical handoff unavailable");
+        return;
+    };
+    world.resource_scope(|world, mut state: Mut<PlayableRecovery>| {
+        if let Some(mut old) = state.avatar.take() {
+            old.rig.teardown(world);
+        }
+        state.avatar = Some(Avatar {
+            player,
+            model,
+            animator,
+            rig,
+            idle: None,
+            previous: None,
+            active: None,
+        });
+    });
+}
+
+pub(crate) fn physical_recovery_clearance(world: &World, player: Entity) -> Option<Vec<(Vec3, f32)>> {
+    let avatar = world.get_resource::<PlayableRecovery>()?.avatar.as_ref()?;
+    (avatar.player == player && avatar.active.is_some())
+        .then(|| avatar.rig.recovery_clearance(world))
+}
+
+pub(crate) fn physical_body_basis(world: &World, player: Entity) -> Option<Quat> {
+    let avatar = world.get_resource::<PlayableRecovery>()?.avatar.as_ref()?;
+    if avatar.player != player || avatar.active.is_none() {
+        return None;
+    }
+    avatar.rig.body_basis(world)
+}
+
+fn receive_requests(
+    mut impacts: MessageReader<Knockdown>,
+    mut respawns: MessageReader<Respawn>,
+    mut state: ResMut<PlayableRecovery>,
+) {
+    state.pending.clear();
+    state.pending.extend(impacts.read().copied());
+    state.reset = respawns.read().count() > 0;
+}
+
+fn capture_idle(world: &mut World) {
+    world.resource_scope(|world, mut state: Mut<PlayableRecovery>| {
+        let Some(avatar) = state.avatar.as_mut() else { return };
+        if avatar.active.is_some() || avatar.idle.is_some() {
+            return;
+        }
+        if world.get::<Dying>(avatar.player).is_some() {
+            return;
+        }
+        let Some(time) = animation::evaluated_idle_time(world, avatar.animator) else {
+            return;
+        };
+        if let Some(bones) = avatar.rig.current_pose(world) {
+            avatar.idle = Some(IdlePose { bones, time });
+            info!("Avatar A9: evaluated idle ready");
+        }
+    });
+}
+
+fn running(world: &World) -> bool {
+    *world.resource::<State<InGamePhase>>().get() == InGamePhase::Running
+}
+
+// Fatal/respawn overrides are already part of the normal game. Never allow
+// an old staged pose to overwrite their newly chosen root or death pose.
+fn clean_interrupted(world: &mut World) {
+    world.resource_scope(|world, mut state: Mut<PlayableRecovery>| {
+        let reset = state.reset;
+        let Some(avatar) = state.avatar.as_mut() else { return };
+        if reset {
+            avatar.previous = None;
+        }
+        if avatar.active.is_some()
+            && (reset
+                || world.get::<Dying>(avatar.player).is_some()
+                || world.get::<Driving>(avatar.player).is_some()
+                || world.get::<Slung>(avatar.player).is_some()
+                || world.get::<Player>(avatar.player).is_none())
+        {
+            finish_pose(world, avatar, false);
+        }
+    });
+}
+
+fn discard_rig(world: &mut World) {
+    if let Some(mut avatar) = world.resource_mut::<PlayableRecovery>().avatar.take() {
+        avatar.rig.teardown(world);
+    }
+}
+
+/// Use actual accepted displacement (including rolls and slopes), not
+/// requested velocity before collision. Avoid converting a teleport into
+/// a physical launch, and use the airborne controller's vertical velocity.
+fn accepted_velocity(before: Option<Transform>, now: Transform, motion: &Locomotion, dt: f32) -> Vec3 {
+    let delta = before.map_or(Vec3::ZERO, |prior| now.translation - prior.translation);
+    let horizontal = if dt > 0.0 && delta.xz().length() <= 6.0 * dt + 0.05 {
+        (delta.xz() / dt).clamp_length_max(6.0)
+    } else {
+        Vec2::ZERO
+    };
+    Vec3::new(horizontal.x, if motion.grounded { 0.0 } else { motion.vertical_speed }, horizontal.y)
+}
+
+fn enter_knockdown(world: &mut World, avatar: &mut Avatar, impact: Knockdown, velocity: Vec3) {
+    if !impact.point.is_finite() || !impact.impulse.is_finite() || avatar.idle.is_none()
+        || world.get::<Dying>(avatar.player).is_some()
+        || world.get::<Driving>(avatar.player).is_some()
+        || world.get::<Slung>(avatar.player).is_some()
+        || world.get::<Maimed>(avatar.player).is_some()
+        || *world.resource::<State<CutScene>>().get() != CutScene::Off
+        || avatar.rig.current_pose(world).is_none()
+    {
+        return;
+    }
+    // This system runs after evaluated clip, effort, feet and pickup IK.
+    // Start at that skin's pose; the animator's graph no longer has clips.
+    avatar.rig.activate(world, velocity, Vec3::ZERO, impact.point, impact.impulse);
+    avatar.rig.set_collision_regions(world);
+    animation::stop_for_physical_pose(world, avatar.animator);
+    world.entity_mut(avatar.player).insert((ExclusiveAvatarPose, RecoveryPhase::KnockedDown));
+    if let Some(mut order) = world.get_mut::<MoveOrder>(avatar.player) {
+        order.cancel();
+    }
+    if let Some(mut motion) = world.get_mut::<Locomotion>(avatar.player) {
+        *motion = Locomotion::default();
+        motion.interrupt_actions();
+    }
+    avatar.active = Some(ActiveRecovery {
+        phase: RecoveryPhase::KnockedDown,
+        rest: 0.0,
+        rise: None,
+        blocked: false,
+    });
+    info!("Avatar A9: knockdown, point={:?}, inherited_velocity={velocity:?}, impulse={:?}", impact.point, impact.impulse);
+}
+
+fn change_phase(world: &mut World, avatar: &Avatar, phase: RecoveryPhase) {
+    world.entity_mut(avatar.player).insert(phase);
+}
+
+fn sample_physics(world: &mut World) {
+    let dt = world.resource::<Time<Fixed>>().delta_secs();
+    world.resource_scope(|world, mut state: Mut<PlayableRecovery>| {
+        let Some(avatar) = state.avatar.as_mut() else { return };
+        let Some(active) = avatar.active.as_mut() else { return };
+        if active.phase == RecoveryPhase::GettingUp {
+            return;
+        }
+        avatar.rig.sample(world);
+        let terrain = world.resource::<Terrain>();
+        avatar.rig.measure_floor(|point| terrain.mesh_height_at(point));
+        let (linear, angular) = avatar.rig.speed(world);
+        let phase = if linear < 0.15 && angular < 0.8 {
+            active.rest += dt;
+            RecoveryPhase::Settling
+        } else {
+            active.rest = if linear < 0.25 && angular < 1.2 {
+                (active.rest - 2.0 * dt).max(0.0)
+            } else { 0.0 };
+            RecoveryPhase::KnockedDown
+        };
+        if phase != active.phase {
+            active.phase = phase;
+            change_phase(world, avatar, phase);
+        }
+    });
+}
+
+fn update_recovery(world: &mut World) {
+    if !running(world) {
+        return;
+    }
+    let dt = world.resource::<Time>().delta_secs();
+    let alpha = world.resource::<Time<Fixed>>().overstep_fraction();
+    world.resource_scope(|world, mut state: Mut<PlayableRecovery>| {
+        let requests = std::mem::take(&mut state.pending);
+        let Some(avatar) = state.avatar.as_mut() else { return };
+        if let Some(mut active) = avatar.active.take() {
+            if let Some(rise) = active.rise.take() {
+                advance_rise(world, avatar, &mut active, rise, dt);
+            } else {
+                follow_physical_root(world, avatar, alpha);
+                if active.phase == RecoveryPhase::Settling && active.rest >= 0.6 {
+                    try_recover(world, avatar, &mut active);
+                }
+                avatar.active = Some(active);
+            }
+            return;
+        }
+        let (Some(root), Some(motion)) = (world.get::<Transform>(avatar.player).copied(), world.get::<Locomotion>(avatar.player)) else { return };
+        let velocity = accepted_velocity(avatar.previous.replace(root), root, motion, dt);
+        if let Some(impact) = requests.into_iter().find(|impact| impact.target == avatar.player) {
+            enter_knockdown(world, avatar, impact, velocity);
+        }
+    });
+}
+
+// Keep the camera/gameplay focus on a yaw-only root tracking the displaced
+// pelvis. Reconstruct every simulated bone's world pose on this root.
+fn follow_physical_root(world: &mut World, avatar: &Avatar, alpha: f32) {
+    if let Some(hips) = avatar.rig.hips(world) {
+        let at = hips.translation;
+        let ground = world.resource::<Terrain>().mesh_height_at(at.xz());
+        if let Some(mut root) = world.get_mut::<Transform>(avatar.player) {
+            root.translation = at.with_y((at.y - 0.85).max(ground));
+        }
+    }
+    avatar.rig.write_pose(world, alpha);
+}
+
+fn solid_poses(world: &mut World) -> Vec<(Collider, GlobalTransform)> {
+    let mut solids = world.query::<(&Collider, &GlobalTransform, &Transform, Option<&ChildOf>)>();
+    solids.iter(world).map(|(collider, global, local, parent)| {
+        (*collider, if parent.is_none() { GlobalTransform::from(*local) } else { *global })
+    }).collect()
+}
+
+fn clear_stand(world: &mut World, rest: Vec3) -> Option<Vec3> {
+    let solids = solid_poses(world);
+    placement::clear_recovery(world.resource::<Terrain>(), rest, solids.iter().map(|(solid, pose)| (solid, pose)))
+}
+
+fn try_recover(world: &mut World, avatar: &mut Avatar, active: &mut ActiveRecovery) {
+    let (Some(hips), Some(basis)) = (avatar.rig.hips(world), avatar.rig.body_basis(world)) else {
+        return;
+    };
+    let Some(stand) = clear_stand(world, hips.translation) else {
+        if !active.blocked {
+            info!("Avatar A9: recovery blocked at {:?}", hips.translation);
+            active.blocked = true;
+        }
+        return;
+    };
+    let front = basis * Vec3::Z;
+    let face_up = front.y > 0.0;
+    let head = (basis * Vec3::Y).xz().normalize_or_zero();
+    let heading = if front.y.abs() > 0.5 {
+        if face_up { -head } else { head }
+    } else {
+        front.xz()
+    };
+    let yaw = heading.x.atan2(heading.y);
+    if let Some(mut root) = world.get_mut::<Transform>(avatar.player) {
+        root.translation = stand;
+        root.rotation = Quat::from_rotation_y(yaw);
+    }
+    animation::clear_model_pitch(world, avatar.model);
+    // Rebase onto a clear supported standing target without changing the
+    // displayed world-space skin. No original impact position is retained.
+    avatar.rig.write_pose(world, 1.0);
+    let Some(start) = avatar.rig.current_pose(world) else { return };
+    report_motion(world, &avatar.rig, "settled");
+    avatar.rig.teardown(world);
+    active.phase = RecoveryPhase::GettingUp;
+    active.rise = Some(Rise { start, stand, face_up, elapsed: 0.0 });
+    change_phase(world, avatar, RecoveryPhase::GettingUp);
+    info!("Avatar A9: getting up, stand={stand:?}, rest={:?}, face_up={face_up}", hips.translation);
+}
+
+fn advance_rise(world: &mut World, avatar: &mut Avatar, active: &mut ActiveRecovery, mut rise: Rise, dt: f32) {
+    // Check intermediate pose samples even when the display misses a frame.
+    let mut remaining = dt.min(0.25);
+    let duration = if rise.face_up { 1.85 } else { 1.60 };
+    while remaining > 0.0 {
+        let step = remaining.min(1.0 / 120.0);
+        remaining -= step;
+        rise.elapsed = (rise.elapsed + step).min(duration);
+        let Some(last) = avatar.rig.current_pose(world) else { return };
+        let still_clear = clear_stand(world, rise.stand + Vec3::Y * 0.5)
+            .is_some_and(|stand| stand.distance(rise.stand) < 0.08);
+        if !still_clear || !sample_rise(world, avatar, &rise, rise.elapsed / duration) {
+            restore_pose(world, &last);
+            // Resume from the last clear displayed pose, never from a
+            // rejected sample or the original impact coordinates.
+            avatar.rig.activate(world, Vec3::ZERO, Vec3::ZERO, rise.stand, Vec3::ZERO);
+            avatar.rig.set_collision_regions(world);
+            active.phase = RecoveryPhase::KnockedDown;
+            active.rest = 0.0;
+            change_phase(world, avatar, RecoveryPhase::KnockedDown);
+            info!("Avatar A9: recovery sample blocked; returning to physical rest");
+            avatar.active = Some(ActiveRecovery { rise: None, ..*active });
+            return;
+        }
+        if rise.elapsed >= duration {
+            finish_pose(world, avatar, true);
+            info!("Avatar A9: recovered at {:?}", rise.stand);
+            return;
+        }
+    }
+    avatar.active = Some(ActiveRecovery { rise: Some(rise), ..*active });
+}
+
+fn sample_rise(world: &mut World, avatar: &Avatar, rise: &Rise, fraction: f32) -> bool {
+    let Some(idle) = &avatar.idle else { return false };
+    avatar.rig.recovery_pose(world, fraction, rise.face_up, &rise.start, &idle.bones);
+    let terrain = world.resource::<Terrain>();
+    let correction = avatar.rig.recovery_points(world).iter()
+        .map(|point| terrain.mesh_height_at(point.xz()) - point.y)
+        .fold(f32::NEG_INFINITY, f32::max);
+    if correction.abs() <= 0.18 {
+        avatar.rig.align_recovery_support(world, fraction, correction);
+    }
+    let points = avatar.rig.recovery_points(world);
+    let samples = avatar.rig.recovery_clearance(world);
+    let solids = solid_poses(world);
+    placement::proposed_pose_clear(world.resource::<Terrain>(), rise.stand, &points, &samples, solids.iter().map(|(solid, pose)| (solid, pose)))
+}
+
+fn restore_pose(world: &mut World, pose: &[(Entity, Transform)]) {
+    for &(entity, before) in pose {
+        if let Some(mut local) = world.get_mut::<Transform>(entity) {
+            *local = before;
+        }
+    }
+}
+
+fn finish_pose(world: &mut World, avatar: &mut Avatar, recovered: bool) {
+    avatar.rig.teardown(world);
+    avatar.active = None;
+    avatar.previous = None;
+    if world.get::<Player>(avatar.player).is_none() {
+        return;
+    }
+    animation::clear_model_pitch(world, avatar.model);
+    if let Some(idle) = &avatar.idle {
+        restore_pose(world, &idle.bones);
+        animation::resume_from_physical_pose(world, avatar.animator, idle.time);
+    }
+    if world.get::<Dying>(avatar.player).is_some()
+        && let Some(mut player) = world.get_mut::<AnimationPlayer>(avatar.animator)
+    {
+        player.pause_all();
+    }
+    world.entity_mut(avatar.player).remove::<(ExclusiveAvatarPose, RecoveryPhase)>();
+    if recovered && let Some(mut motion) = world.get_mut::<Locomotion>(avatar.player) {
+        motion.stand_still();
+    }
+}
+
+fn report_motion(world: &World, rig: &Rig, context: &str) {
+    let (linear, angular) = rig.speed(world);
+    info!("Avatar A9 ({context}): gap={:.4}m floor_overlap_est={:.4}m angular_peak={:.2}rad/s current={linear:.3}m/s/{angular:.3}rad/s",
+          rig.max_joint_gap, rig.max_floor_penetration, rig.raw_angular_peak);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn avatar_recovery_preserves_accepted_velocity() {
+        let mut motion = Locomotion::default();
+        motion.vertical_speed = -3.0;
+        let before = Transform::from_translation(Vec3::ZERO);
+        let now = Transform::from_translation(Vec3::new(0.03, -0.1, -0.04));
+        let velocity = accepted_velocity(Some(before), now, &motion, 0.02);
+        assert!(velocity.distance(Vec3::new(1.5, -3.0, -2.0)) < 1e-5);
+        let shifted = Transform::from_translation(Vec3::new(100.0, 2.0, 100.0));
+        assert_eq!(accepted_velocity(Some(before), shifted, &motion, 0.02), Vec3::new(0.0,-3.0,0.0));
+    }
+}
