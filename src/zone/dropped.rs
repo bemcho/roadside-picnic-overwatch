@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use super::carry::{Placed, PlacedProps};
 use super::collect::{Claimed, Collectible, Hoard, REACH};
 use super::inventory::Inventory;
+use super::thrown::Flight;
 use crate::player::{Driving, Dying, Player};
 use crate::world::Terrain;
 
@@ -82,6 +83,10 @@ impl FromIterator<(Collectible, Vec2)> for Dropped {
 pub(super) struct Grace(Vec<Collectible>);
 
 impl Grace {
+    pub(super) fn push(&mut self, item: Collectible) {
+        self.0.push(item);
+    }
+
     pub(super) fn holds(&self, item: Collectible) -> bool {
         self.0.contains(&item)
     }
@@ -167,7 +172,7 @@ pub(super) fn note_homes(
 pub(super) fn place_dropped(
     dropped: Res<Dropped>,
     terrain: Res<Terrain>,
-    mut lying: Query<(&Collectible, &mut Transform, &Home)>,
+    mut lying: Query<(&Collectible, &mut Transform, &Home), Without<Flight>>,
     fresh: Query<(), Added<Home>>,
 ) {
     if !dropped.is_changed() && fresh.is_empty() {

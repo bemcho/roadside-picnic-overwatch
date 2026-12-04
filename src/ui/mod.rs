@@ -33,6 +33,7 @@ use crate::zone::artifacts::ARTIFACTS;
 use crate::zone::collect::{Collected, Collectible, Hoard, PickupRefused};
 use crate::zone::dropped::Laid;
 use crate::zone::stash::STASHES;
+use crate::zone::thrown::{ThrowRefused, Thrown};
 use crate::zone::{AnomalyKind, NutPouch, PouchAction, PouchChanged, Stranded, ZoneRun};
 
 const ARTIFACT_READ_RANGE: f32 = 3.2;
@@ -742,7 +743,11 @@ fn show_taken_notice(
     time: Res<Time>,
     mut taken: MessageReader<Collected>,
     mut refused: MessageReader<PickupRefused>,
-    mut laid: MessageReader<Laid>,
+    (mut laid, mut thrown, mut too_heavy): (
+        MessageReader<Laid>,
+        MessageReader<Thrown>,
+        MessageReader<ThrowRefused>,
+    ),
     notice: Single<(&mut HudTaken, &mut Text, &mut Visibility)>,
 ) {
     let (mut notice, mut line, mut visibility) = notice.into_inner();
@@ -759,7 +764,19 @@ fn show_taken_notice(
     let put_down = laid
         .read()
         .map(|laid| item_title(laid.0).map(text::thing_laid));
-    for words in taken.chain(turned_away).chain(put_down).flatten() {
+    let flung = thrown
+        .read()
+        .map(|thrown| item_title(thrown.0).map(text::thing_thrown));
+    let heavy = too_heavy
+        .read()
+        .map(|refused| item_title(refused.0).map(text::thing_too_heavy));
+    for words in taken
+        .chain(turned_away)
+        .chain(put_down)
+        .chain(flung)
+        .chain(heavy)
+        .flatten()
+    {
         line.0 = words;
         notice.seconds_left = TAKEN_NOTICE_SECONDS;
     }
@@ -1004,6 +1021,8 @@ pub(crate) mod tests {
         .add_message::<Collected>()
         .add_message::<crate::zone::collect::PickupRefused>()
         .add_message::<Laid>()
+        .add_message::<Thrown>()
+        .add_message::<ThrowRefused>()
         .configure_sets(
             PostUpdate,
             (UiSystems::Prepare, UiSystems::Layout, UiSystems::PostLayout).chain(),
@@ -1205,6 +1224,8 @@ pub(crate) mod tests {
             .add_message::<Collected>()
             .add_message::<PickupRefused>()
             .add_message::<Laid>()
+            .add_message::<Thrown>()
+            .add_message::<ThrowRefused>()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 250,
             )))

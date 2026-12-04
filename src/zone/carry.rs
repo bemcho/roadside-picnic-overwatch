@@ -136,7 +136,7 @@ pub(super) struct Pointer<'w, 's> {
 }
 
 impl Pointer<'_, '_> {
-    fn ground(&self) -> Option<Vec3> {
+    pub(super) fn ground(&self) -> Option<Vec3> {
         let cursor = self.windows.single().ok()?.cursor_position()?;
         let (camera, eye) = self.cameras.single().ok()?;
         let ray = camera.viewport_to_world(eye, cursor).ok()?;

@@ -56,12 +56,19 @@ pub(super) fn across(from: Vec3, to: Vec3) -> Vec2 {
 }
 
 /// The stalker throws on foot or from the galosh's deck, not from inside a car's armor.
-pub(super) fn may_throw(driving: Option<&Driving>, galoshes: &Query<(), With<Galosh>>) -> bool {
+pub(in crate::zone) fn may_throw(
+    driving: Option<&Driving>,
+    galoshes: &Query<(), With<Galosh>>,
+) -> bool {
     driving.is_none_or(|driving| galoshes.contains(driving.0))
 }
 
 /// Where the pointer meets the ground, if it does.
-pub(super) fn pointer_ground(terrain: &Terrain, window: &Window, cameras: &Aim) -> Option<Vec3> {
+pub(in crate::zone) fn pointer_ground(
+    terrain: &Terrain,
+    window: &Window,
+    cameras: &Aim,
+) -> Option<Vec3> {
     let cursor = window.cursor_position()?;
     let (camera, eye) = cameras.single().ok()?;
     let ray = camera.viewport_to_world(eye, cursor).ok()?;
