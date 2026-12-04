@@ -73,6 +73,7 @@ impl Plugin for GameAudioPlugin {
                     toggle_mute,
                     (
                         play_actions,
+                        report_effort_steps,
                         sync_engine,
                         stems::sync_ambience_stems,
                         creatures::play_creature_sounds,
@@ -250,11 +251,49 @@ struct Walker<'w, 's> {
     player: AudioPlayerState<'w, 's>,
     terrain: Res<'w, Terrain>,
     solids: Solids<'w, 's>,
+    #[cfg(not(target_arch = "wasm32"))]
+    aid: Option<Res<'w, crate::playtest_aid::Aid>>,
 }
 
 impl Walker<'_, '_> {
     fn underfoot(&self, feet: Vec3) -> Footing {
         footing_under(&self.terrain, feet, supporting_solids(&self.solids))
+    }
+
+    fn trace_effort_steps(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self
+            .aid
+            .as_ref()
+            .is_some_and(|aid| aid.carry_load.is_some());
+        #[cfg(target_arch = "wasm32")]
+        false
+    }
+}
+
+/// Added only to steps from an explicit native load fixture. Report the
+/// actual mixer sink, not merely a requested step before audio can play it.
+#[derive(Component)]
+struct EffortStep {
+    footing: Footing,
+    gait: Gait,
+    pitch: f32,
+    effort: f32,
+    at: Vec3,
+}
+
+fn report_effort_steps(time: Res<Time>, steps: Query<&EffortStep, Added<AudioSink>>) {
+    for step in &steps {
+        info!(
+            "Playtest aid: footstep {:?} {:?} pitch={:.4} effort={:.4} x={:.3} z={:.3} sim={:.3}",
+            step.footing,
+            step.gait,
+            step.pitch,
+            step.effort,
+            step.at.x,
+            step.at.z,
+            time.elapsed_secs_f64()
+        );
     }
 }
 
@@ -274,29 +313,44 @@ fn play_actions(
     let seated = driving.is_some();
     let changed_seat = clock.driving != seated;
     clock.driving = seated;
-    let mut one_shot = |sound: &Handle<AudioSource>, speed| {
-        commands.spawn((
+    let mut one_shot = |sound: &Handle<AudioSource>, speed, trace: Option<EffortStep>| {
+        let mut entity = commands.spawn((
             AudioPlayer(sound.clone()),
             mode.settings(PlaybackSettings::DESPAWN.with_speed(speed)),
             DespawnOnExit(AppState::InGame),
         ));
+        if let Some(step) = trace {
+            entity.insert(step);
+        }
     };
     if !ambience.is_empty() && running {
         if changed_seat {
-            one_shot(if seated { &sounds.enter } else { &sounds.exit }, 1.0);
+            one_shot(if seated { &sounds.enter } else { &sounds.exit }, 1.0, None);
         }
         if seated || changed_seat {
             clock.previous = None;
         } else if let Some((clip, speed)) =
             clock.advance(at.translation, locomotion.gait, locomotion.effort)
         {
-            // Only when a step lands: what is underfoot is looked up a few times a second.
-            let underfoot = || &sounds.steps[walker.underfoot(at.translation) as usize];
-            match clip {
-                3 => one_shot(&sounds.jump, speed),
-                // A landing is a heavy running step on whatever it lands on.
-                4 => one_shot(&underfoot()[1], 0.86),
-                _ => one_shot(&underfoot()[clip], speed),
+            if clip == 3 {
+                one_shot(&sounds.jump, speed, None);
+            } else {
+                // Only when a step lands: what is underfoot is looked up a few times a second.
+                let footing = walker.underfoot(at.translation);
+                let underfoot = &sounds.steps[footing as usize];
+                if clip == 4 {
+                    // A landing is a heavy running step on whatever it lands on.
+                    one_shot(&underfoot[1], 0.86, None);
+                } else {
+                    let trace = walker.trace_effort_steps().then_some(EffortStep {
+                        footing,
+                        gait: locomotion.gait,
+                        pitch: speed,
+                        effort: locomotion.effort,
+                        at: at.translation,
+                    });
+                    one_shot(&underfoot[clip], speed, trace);
+                }
             }
         }
     }

@@ -3074,7 +3074,10 @@ the stalker stands still.
   death handoff captures the last displayed effort pose. The existing
   collision sweep and water traversal limits still apply. No inventory
   provider or saved load is added here: native playtest-only
-  `--carry-load 0|0.5|1` supplies a fixture for measurement.
+  `--carry-load 0|0.5|1` supplies a fixture for measurement. In this fixture
+  only, each created footstep audio sink logs its footing, gait, pitch, effort,
+  accepted position and simulation time (`Playtest aid: footstep`), so actual
+  emitted gait/audio events can be aligned to a game-only WAV and footage.
   **Foot placement** (`player/animation/feet.rs`): after Bevy's animation and the
   soft-leg wobble, each stance foot retains its contact point on rendered terrain
   or a supporting posed collider, following that collider if it moves. The
