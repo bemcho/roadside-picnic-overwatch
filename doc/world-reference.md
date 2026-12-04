@@ -1904,7 +1904,12 @@ the stalker stands still.
   shows it) and rises to 1 with the fog tendency and size, as a pillared
   patch's does. Clouds and fluff share the 4 `VAPOR_SOURCES`, the nearest
   first; the march reaches up only as high as the sources on need (7 m for
-  pillars' vapor, 3 m for clouds, none with none on).
+  pillars' vapor, 3 m for clouds, none with none on), and in clear air
+  (tendency 0) it runs only while some source is on (`march_ground_fog`).
+  `VAPOR_SOURCES` stays 4: in the walks the nearest patch shows whole, and
+  the fog pass's per-step cost is a four-entry loop that only runs inside
+  the march, so raising it was not measured and not done; a fifth patch in
+  view would show no cloud until it is among the 4 nearest.
 
   **Plain rows** (a harder Zone, user ruling 2026-12-03): every third row of
   a kind (`index % 3 == 2` counted among that kind's rows, baked and
