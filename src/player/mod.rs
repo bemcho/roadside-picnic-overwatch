@@ -1251,6 +1251,45 @@ mod tests {
     }
 
     #[test]
+    fn avatar_roll_immediate_start() {
+        let (mut app, player) = responsive_app();
+        let start = feet(&app, player);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyB);
+        advance_update(&mut app, Duration::from_millis(40));
+        assert!(feet(&app, player).xz().distance(start.xz()) > 0.05);
+    }
+
+    #[test]
+    fn avatar_roll_load_scale() {
+        let distance = |load| {
+            let (mut app, player) = responsive_app();
+            let start = feet(&app, player);
+            app.world_mut()
+                .entity_mut(player)
+                .insert(effort::CarryLoad(load));
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::KeyB);
+            advance_update(&mut app, Duration::from_millis(20));
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .clear_just_pressed(KeyCode::KeyB);
+            for _ in 0..50 {
+                advance_update(&mut app, Duration::from_millis(20));
+            }
+            start.xz().distance(feet(&app, player).xz())
+        };
+        let empty = distance(0.0);
+        let full = distance(1.0);
+        assert!(
+            empty > 1.0 && full > 0.1 && full < empty * 0.5,
+            "{empty}, {full}"
+        );
+    }
+
+    #[test]
     fn avatar_actions_crouch_headroom() {
         let (mut app, player) = responsive_app();
         let before = feet(&app, player);

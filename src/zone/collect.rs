@@ -220,6 +220,16 @@ mod tests {
     }
 
     #[test]
+    fn avatar_pickup_cancel_before_contact() {
+        let mut app = app();
+        lay(&mut app, 3, Vec3::new(0.8, 0.2, 0.0));
+        app.world_mut()
+            .spawn((Player::default(), Transform::default()));
+        app.update();
+        assert!(collected(&mut app).is_empty(), "approach must first reach");
+    }
+
+    #[test]
     // Walking within reach takes it once: one message, one claim, and the
     // taken one hides; the one out of reach stays.
     fn the_stalker_on_foot_takes_one_within_reach_once() {
