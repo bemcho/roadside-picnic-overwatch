@@ -291,6 +291,23 @@ fn contact_weight(gait: Gait, phase: f32, side: usize) -> f32 {
     smooth(start - fade, start + fade, p) * (1.0 - smooth(end - fade, end + fade, p))
 }
 
+/// Extra lift for sticky ground, starting gently as the boot extracts.
+/// It is zero through the authored stance and at both swing boundaries.
+fn swing_lift(gait: Gait, phase: f32, side: usize, mud_effort: f32) -> f32 {
+    let (start, end) = match gait {
+        Gait::Walk => (0.25, 0.75),
+        Gait::Run => (0.35, 0.65),
+        _ => return 0.0,
+    };
+    let p = (phase + if side == 0 { 0.0 } else { 0.5 }).rem_euclid(1.0);
+    let swing = ((p - end).rem_euclid(1.0)) / (1.0 - (end - start));
+    if swing >= 1.0 {
+        return 0.0;
+    }
+    let envelope = (std::f32::consts::PI * swing.powf(1.3)).sin().powi(2);
+    0.07 * mud_effort.clamp(0.0, 1.0) * envelope
+}
+
 fn new_plant(foot: Vec3, rotation: Quat, support: Support) -> Plant {
     let contact = Vec3::new(foot.x, support.height, foot.z);
     if let Some((entity, pose)) = support.collider {
@@ -544,9 +561,16 @@ pub(in crate::player) fn plant_stalker_feet(
                 || contact_weight(gait, animator.phase, side),
                 |(previous, remaining)| previous[side] * remaining,
             );
+            let lift = if fade.is_none() {
+                swing_lift(gait, animator.phase, side, locomotion.mud_effort)
+            } else {
+                0.0
+            };
             if contact <= 0.0 {
                 leg.plant = None;
-                continue;
+                if lift <= 0.0 {
+                    continue;
+                }
             }
             if fade.is_some() && leg.plant.is_none() {
                 continue;
@@ -566,45 +590,52 @@ pub(in crate::player) fn plant_stalker_feet(
             let (_, hip_rotation, hip_position) = hip.to_scale_rotation_translation();
             let (_, knee_rotation, knee_position) = knee.to_scale_rotation_translation();
             let (_, foot_rotation, foot_position) = foot.to_scale_rotation_translation();
-            let plant = leg.plant.get_or_insert_with(|| {
-                let support = support_at(
-                    &terrain,
-                    foot_position.xz(),
-                    root_position.y,
-                    walkable(&colliders),
-                );
-                new_plant(foot_position, foot_rotation, support)
-            });
-            let planted = {
-                let helper = transforms.p0();
-                planted_pose(plant, root_position.y, &terrain, &colliders, &helper)
+            let (desired, desired_rotation) = if contact <= 0.0 {
+                // An airborne swing foot may lift; no contact anchor is moved.
+                (foot_position + Vec3::Y * lift, foot_rotation)
+            } else {
+                let plant = leg.plant.get_or_insert_with(|| {
+                    let support = support_at(
+                        &terrain,
+                        foot_position.xz(),
+                        root_position.y,
+                        walkable(&colliders),
+                    );
+                    new_plant(foot_position, foot_rotation, support)
+                });
+                let planted = {
+                    let helper = transforms.p0();
+                    planted_pose(plant, root_position.y, &terrain, &colliders, &helper)
+                };
+                let Some((point, rotation)) = planted else {
+                    leg.plant = None;
+                    continue;
+                };
+                let target = point + Vec3::Y * leg.sole;
+                if target.distance_squared(foot_position) > MAX_HOLD * MAX_HOLD {
+                    leg.plant = None;
+                    continue;
+                }
+                if fade.is_none() {
+                    plant.weight = (plant.weight + PLANT_RATE * time.delta_secs()).min(1.0);
+                }
+                let weight = contact * plant.weight;
+                let angle = foot_rotation.angle_between(rotation);
+                let foot_weight = if angle > MAX_FOOT_TURN {
+                    weight * MAX_FOOT_TURN / angle
+                } else {
+                    weight
+                };
+                (
+                    foot_position.lerp(target, weight),
+                    foot_rotation.slerp(rotation, foot_weight),
+                )
             };
-            let Some((point, rotation)) = planted else {
-                leg.plant = None;
-                continue;
-            };
-            let target = point + Vec3::Y * leg.sole;
-            if target.distance_squared(foot_position) > MAX_HOLD * MAX_HOLD {
-                leg.plant = None;
-                continue;
-            }
-            if fade.is_none() {
-                plant.weight = (plant.weight + PLANT_RATE * time.delta_secs()).min(1.0);
-            }
-            let weight = contact * plant.weight;
-            let desired = foot_position.lerp(target, weight);
             let Some((thigh_turn, shin_turn)) =
                 solve_leg(hip_position, knee_position, foot_position, desired, forward)
             else {
                 continue;
             };
-            let angle = foot_rotation.angle_between(rotation);
-            let foot_weight = if angle > MAX_FOOT_TURN {
-                weight * MAX_FOOT_TURN / angle
-            } else {
-                weight
-            };
-            let desired_rotation = foot_rotation.slerp(rotation, foot_weight);
 
             let mut poses = transforms.p1();
             let Ok([mut thigh, mut shin, mut ankle]) =
@@ -638,6 +669,29 @@ mod tests {
     use super::*;
     use crate::player::DeathMotion;
     use crate::world::Pillar;
+
+    #[test]
+    fn avatar_effort_mud_swing_lift_spares_stance_and_stays_bounded() {
+        // Left walk stance is .25..75; the right is half a cycle later.
+        assert_eq!(swing_lift(Gait::Walk, 0.5, 0, 1.0), 0.0);
+        assert_eq!(swing_lift(Gait::Walk, 0.0, 1, 1.0), 0.0);
+        assert_eq!(swing_lift(Gait::Walk, 0.75, 0, 1.0), 0.0);
+        assert!(swing_lift(Gait::Walk, 0.0, 0, 1.0) > 0.05);
+        assert_eq!(swing_lift(Gait::Walk, 0.0, 0, 0.0), 0.0);
+        for gait in [Gait::Walk, Gait::Run] {
+            for tick in 0..1000 {
+                let phase = tick as f32 / 1000.0;
+                let lift = swing_lift(gait, phase, 0, 1.0);
+                assert!((0.0..=0.07001).contains(&lift));
+                if contact_weight(gait, phase, 0) >= 1.0 {
+                    assert_eq!(lift, 0.0);
+                }
+            }
+        }
+        for gait in [Gait::Idle, Gait::Jump, Gait::Prone, Gait::Climb] {
+            assert_eq!(swing_lift(gait, 0.0, 0, 1.0), 0.0);
+        }
+    }
 
     const PLATFORM: [Pillar; 1] = [Pillar {
         x: 0.0,

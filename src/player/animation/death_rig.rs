@@ -6,6 +6,10 @@
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
+use super::{ExclusiveAvatarPose, Gait};
+use crate::player::{Driving, Locomotion, Player};
+use crate::world::Slung;
+
 use super::dying::{BoneRole, DeathClock, DeathMotion, Dying, DyingPose, pose};
 
 /// The bone names of a human rig, by [`BoneRole`].
@@ -99,6 +103,81 @@ pub(crate) struct RoleBone {
     model: Entity,
     role: BoneRole,
     held: Option<Held>,
+}
+
+/// The stalker's authored spine curve plus a restrained effort lean.
+/// Remember the last raw/shown pair for paused or culled animation frames.
+#[derive(Component, Default)]
+pub(in crate::player) struct EffortSpine {
+    previous: Option<(Quat, Quat)>,
+}
+
+impl EffortSpine {
+    fn overlay(&mut self, current: Quat, effort: f32) -> Quat {
+        let raw =
+            self.previous.take().map_or(
+                current,
+                |(raw, shown)| {
+                    if current == shown { raw } else { current }
+                },
+            );
+        let angle = 12.0_f32.to_radians() * effort.clamp(0.0, 1.0);
+        // This rig's upright spine has local +X across the shoulders.
+        let shown = if angle > 0.0 {
+            (raw * Quat::from_rotation_x(angle)).normalize()
+        } else {
+            raw
+        };
+        self.previous = Some((raw, shown));
+        shown
+    }
+}
+
+pub(in crate::player) type EffortOwners<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Locomotion,
+        Has<Dying>,
+        Has<Driving>,
+        Has<Slung>,
+        Has<ExclusiveAvatarPose>,
+    ),
+    With<Player>,
+>;
+
+/// Applied after the clip, before foot correction and death capture. On the
+/// handoff frame the last shown lean is held for the authored death pose.
+pub(in crate::player) fn pose_effort_spine(
+    owners: EffortOwners,
+    mut spines: Query<(&RoleBone, &mut EffortSpine, &mut Transform)>,
+) {
+    for (bone, mut layer, mut pose) in &mut spines {
+        let Ok((locomotion, dying, driving, slung, exclusive)) = owners.get(bone.body) else {
+            continue;
+        };
+        if bone.held.is_some() || exclusive {
+            // Do not write joints owned by an exclusive pose, including its
+            // handoff to death; retain the old pair in case no clip rewrites.
+            continue;
+        }
+        if dying {
+            if let Some((raw, shown)) = layer.previous
+                && raw != shown
+            {
+                pose.rotation = shown;
+            }
+            continue;
+        }
+        let grounded = locomotion.grounded
+            && matches!(locomotion.gait, Gait::Idle | Gait::Walk | Gait::Run)
+            && !driving
+            && !slung;
+        pose.rotation = layer.overlay(
+            pose.rotation,
+            if grounded { locomotion.effort } else { 0.0 },
+        );
+    }
 }
 
 /// A role bone as the body died: its parent's turn in the model, and its own.
@@ -292,6 +371,123 @@ mod tests {
     use crate::player::Maimed;
 
     use super::*;
+
+    #[test]
+    fn avatar_effort_spine_never_accumulates_when_clips_hold() {
+        let raw = Quat::from_rotation_z(0.1);
+        let mut layer = EffortSpine::default();
+        let shown = layer.overlay(raw, 0.5);
+        assert!(raw.angle_between(shown) > 0.09);
+        for _ in 0..120 {
+            assert_eq!(layer.overlay(shown, 0.5), shown);
+        }
+        // Fresh clip samples replace the base, and leaving effort restores it.
+        let fresh = Quat::from_rotation_y(-0.2);
+        let leaned = layer.overlay(fresh, 1.0);
+        assert!(fresh.angle_between(leaned) <= 12.1_f32.to_radians());
+        assert_eq!(layer.overlay(leaned, 0.0), fresh);
+    }
+
+    #[test]
+    fn avatar_effort_spine_yields_to_actions_and_death() {
+        let mut app = App::new();
+        app.add_systems(Update, pose_effort_spine);
+        let body = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Locomotion {
+                    grounded: true,
+                    gait: Gait::Walk,
+                    effort: 1.0,
+                    ..default()
+                },
+            ))
+            .id();
+        let model = app.world_mut().spawn_empty().id();
+        let spine = app
+            .world_mut()
+            .spawn((
+                RoleBone {
+                    body,
+                    model,
+                    role: BoneRole::Spine,
+                    held: None,
+                },
+                EffortSpine::default(),
+                Transform::default(),
+            ))
+            .id();
+        let npc = app
+            .world_mut()
+            .spawn((
+                RoleBone {
+                    body,
+                    model,
+                    role: BoneRole::Spine,
+                    held: None,
+                },
+                Transform::default(),
+            ))
+            .id();
+        app.update();
+        let leaned = app.world().get::<Transform>(spine).expect("spine").rotation;
+        assert_ne!(leaned, Quat::IDENTITY);
+        assert_eq!(
+            app.world().get::<Transform>(npc).expect("NPC").rotation,
+            Quat::IDENTITY
+        );
+        for gait in [Gait::Climb, Gait::Jump, Gait::Crawl, Gait::Prone] {
+            app.world_mut()
+                .get_mut::<Locomotion>(body)
+                .expect("player")
+                .gait = gait;
+            app.update();
+            assert_eq!(
+                app.world().get::<Transform>(spine).expect("spine").rotation,
+                Quat::IDENTITY
+            );
+        }
+        app.world_mut()
+            .get_mut::<Locomotion>(body)
+            .expect("player")
+            .gait = Gait::Walk;
+        app.update();
+        app.world_mut().entity_mut(body).insert(ExclusiveAvatarPose);
+        let external = Quat::from_rotation_y(0.4);
+        app.world_mut()
+            .get_mut::<Transform>(spine)
+            .expect("spine")
+            .rotation = external;
+        app.update();
+        assert_eq!(
+            app.world().get::<Transform>(spine).expect("spine").rotation,
+            external
+        );
+        app.world_mut()
+            .entity_mut(body)
+            .remove::<ExclusiveAvatarPose>();
+        app.world_mut()
+            .get_mut::<Transform>(spine)
+            .expect("spine")
+            .rotation = Quat::IDENTITY;
+        app.update();
+        app.world_mut().entity_mut(body).insert(Dying {
+            motion: DeathMotion::Bald,
+            t0: 0.0,
+            at: Vec3::ZERO,
+            yaw: 0.0,
+        });
+        app.world_mut()
+            .get_mut::<Transform>(spine)
+            .expect("spine")
+            .rotation = Quat::IDENTITY;
+        app.update();
+        assert_eq!(
+            app.world().get::<Transform>(spine).expect("spine").rotation,
+            leaned
+        );
+    }
 
     /// The same turn: `angle_between` reads ~3e-4 rad for equal f32 turns.
     fn same(a: Quat, b: Quat) -> bool {

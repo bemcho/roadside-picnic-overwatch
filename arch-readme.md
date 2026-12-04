@@ -782,7 +782,15 @@ floor. The numbers are in `doc/world-reference.md`.
 ### On-foot code path
 
 `Player` holds movement speeds. `Locomotion` holds live velocity, vertical
-velocity, grounded state, and `Gait`. `MoveOrder` holds the waypoints of a
+velocity, grounded state, `Gait`, and smoothed presentation effort.
+`player/effort.rs` computes immediate capability limits from the shared
+footing/contact query, water and dressing bog marker, and optional normalized
+`CarryLoad`; no inventory provider is installed. Raised supporting solids
+override the wet ground beneath them; mud/water/bog do not stack. The
+animation and footsteps share the stride scale, driven by accepted travel;
+the stalker's extra spine lean and mud swing-foot lift leave stance anchors,
+shared NPC clips and other action owners intact.
+`MoveOrder` holds the waypoints of a
 point-and-click order and its clicked stops: `issue_move_order` ray-casts the
 click onto the rendered terrain (`orders::cast_to_ground`) and plans the route
 with grid A* around collider pillars, deep water and ground too steep for the

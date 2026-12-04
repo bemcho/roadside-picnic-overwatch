@@ -2074,7 +2074,9 @@ the stalker stands still.
   `error!` naming the file, and its rows do not spawn. **Bogs:** each mud
   or oil bog row is a disc in `BOGS` (0.42 of the stand's footprint);
   inside it `footing_at` is mud (muddy steps) and the stalker is `Mired`:
-  half the walking pace, no running. **Stashes:** six hollow stumps in
+  half the walking pace, no running (the controller's shared effort policy,
+  not a second multiplier on top of mud or water). A raised solid such as a
+  metal wagon overrides the bog underneath it. **Stashes:** six hollow stumps in
   the woods off the walks, each with a heap of nuts and a flask (the lead
   canister stands in), a `Collectible` of `Hoard::Stash` taken on foot,
   saved as `claimed stash N`; N is the row of the append-only stash table,
@@ -3018,7 +3020,10 @@ the stalker stands still.
   first design (`MILDNESS` 0.5, -6 dB), through a one-pole low-pass near 2.5 kHz
   (`SOFTEN`) and a 12 ms attack (`ATTACK`), with the jump half as loud and
   lower (120 Hz); a landing plays the surface's running step. `world/footing.rs` decides it when a step lands.
-  Standing more than 8 cm above the rendered ground, the stalker is on a solid:
+  The smoothed effort value also shortens each step distance by up to 10%
+  and lowers normal footstep playback pitch by up to 12%, sharing the stride
+  scale used by the animation; the clip still follows the supporting surface.
+  Standing more than 8 cm above the rendered ground and within a step of a supporting solid, the stalker hears
   its `Underfoot` tag (vehicles, wagons and wrecks are metal, boulders and the
   roadside rocks rock, the marsh's rocks stepping stones and its mud mounds
   mud), or concrete (the asphalt step) for an untagged one such as a building.
@@ -3047,6 +3052,32 @@ the stalker stands still.
   reversing their phase when moving backward; Crawl also follows accepted travel.
   A blocked step or large teleport does not advance the cadence. Climb remains
   time-driven and a still prone body holds its crawl pose.
+  **Effort** (`player/effort.rs`): before steering, the controller reads
+  actual footing and water depth, and the dressing bog marker. Mud retains
+  72% of base pace; water retains 1 − 0.46 × depth in metres (depth capped
+  at 1), with no run from 0.5 m. A bog retains 50% and forbids running;
+  take the stricter surface penalty, never multiply bog/mud/water together.
+  Raised support excludes underlying water and bog. The optional normalized
+  `CarryLoad` component (absent or non-finite = empty) independently
+  retains 65% pace, 45% jump and 35% future roll capability at full load,
+  linearly scaled from empty; running remains available at the reduced
+  speed on firm ground even at full load. Surface impedance also scales jump
+  takeoff and climb rate. A soft leg keeps its
+  separate half-walk, no-run/no-jump rule. The limits apply immediately;
+  only the stride/pitch and pose feedback ease at 8 per second. The
+  stalker's spine leans forward by up to 12° times effort (separate from root
+  pitch and foot placement), and sticky ground adds up to 7 cm of swing-foot
+  lift using the existing bounded leg solve, with a slow-start extraction
+  envelope. No stance contact is displaced. Neither layer owns an airborne,
+  climbing, prone, driving or exclusive-action pose. Culled/paused clip
+  frames retain the base spine rotation without accumulating lean, and the
+  death handoff captures the last displayed effort pose. The existing
+  collision sweep and water traversal limits still apply. No inventory
+  provider or saved load is added here: native playtest-only
+  `--carry-load 0|0.5|1` supplies a fixture for measurement. In this fixture
+  only, each created footstep audio sink logs its footing, gait, pitch, effort,
+  accepted position and simulation time (`Playtest aid: footstep`), so actual
+  emitted gait/audio events can be aligned to a game-only WAV and footage.
   **Foot placement** (`player/animation/feet.rs`): after Bevy's animation and the
   soft-leg wobble, each stance foot retains its contact point on rendered terrain
   or a supporting posed collider, following that collider if it moves. The
