@@ -3,7 +3,8 @@
 //! the hand-placed rows. The rows live in the generated `scatter/rows.rs`;
 //! the save keys anomalies by index, so a later bake may only append to it.
 //! The first batch (design 6, rows 41-86) takes its kinds' seeded sizes;
-//! the maze's walls (rows 87 on, `maze.rs`) are sized by design.
+//! the maze's walls (rows 87-152, `maze.rs`) are sized by design, and so are
+//! the saturation's (rows 153 on, `saturation.rs`).
 
 use bevy::prelude::*;
 
@@ -60,6 +61,12 @@ pub(crate) const FIRST: u16 = 41;
 pub(crate) const FIRST_BATCH: usize = 46;
 #[cfg(test)]
 pub(crate) const MAZE_FIRST: u16 = FIRST + FIRST_BATCH as u16;
+/// How many rows the maze's walls appended: rows 87-152. The saturation's
+/// follow from `SATURATION_FIRST` (`saturation.rs`).
+#[cfg(test)]
+pub(crate) const MAZE_ROWS: usize = 66;
+#[cfg(test)]
+pub(crate) const SATURATION_FIRST: u16 = MAZE_FIRST + MAZE_ROWS as u16;
 
 /// The appended rows, sorted by kind, then west to east.
 pub(crate) const SCATTER: &[ScatterRow] = include!("scatter/rows.rs");
@@ -201,11 +208,17 @@ mod tests {
         let all = placements(&Terrain::new());
         assert_eq!(all.len(), usize::from(FIRST) + SCATTER.len());
         let baked = &crate::zone::footprint::FOOTPRINTS[usize::from(FIRST)..];
-        for ((placement, row), baked) in all[usize::from(FIRST)..].iter().zip(SCATTER).zip(baked) {
+        let rows = all[usize::from(FIRST)..].iter().zip(SCATTER).zip(baked);
+        for (i, ((placement, row), baked)) in rows.enumerate() {
             assert_eq!(placement.kind, row.kind);
             assert_eq!(placement.at.xz(), row.at);
+            // The maze's walls lie as round discs; the saturation's wobble.
             if let Some(radius) = row.radius {
-                assert_eq!(*baked, crate::zone::footprint::Footprint::round(radius));
+                if index(i) < SATURATION_FIRST {
+                    assert_eq!(*baked, crate::zone::footprint::Footprint::round(radius));
+                } else {
+                    assert!(baked.radius <= radius + 0.01, "row {}", index(i));
+                }
             }
             assert_eq!(placement.footprint(), *baked);
             assert_eq!(placement.link, row.partner);

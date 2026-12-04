@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 
+use super::dropped::{Dropped, Grace};
 use super::inventory::{Helpers, Inventory, Refusal, helpers_near};
 use crate::player::{
     Driving, Dying, Gait, Locomotion, MoveOrder, Player,
@@ -123,7 +124,7 @@ type PickupOwner<'w, 's> = Query<
     'w,
     's,
     (
-        &'static Transform,
+        &'static mut Transform,
         &'static mut Locomotion,
         &'static MoveOrder,
         Has<Driving>,
@@ -144,14 +145,18 @@ pub(crate) fn collect_on_foot(
     helpers: Helpers,
     collectibles: Query<(&Collectible, &GlobalTransform)>,
     (mut claimed, mut inventory): (ResMut<Claimed>, ResMut<Inventory>),
+    (mut dropped, mut grace): (ResMut<Dropped>, ResMut<Grace>),
     (mut collected, mut refusals): (MessageWriter<Collected>, MessageWriter<PickupRefused>),
     mut refused: Local<Option<Collectible>>,
 ) {
-    let Ok((stalker, mut motion, order, driving, dying, slung, trace)) = stalkers.single_mut()
+    let Ok((mut stalker, mut motion, order, driving, dying, slung, trace)) = stalkers.single_mut()
     else {
         return;
     };
     let feet = stalker.translation;
+    if !driving && !dying && !slung {
+        grace.release_left(feet.xz(), &dropped);
+    }
     let allowed = motion.grounded
         && motion.posture == Posture::Standing
         && motion.gait == Gait::Idle
@@ -185,7 +190,10 @@ pub(crate) fn collect_on_foot(
                 motion.cancel_pickup();
                 return;
             };
-            if claimed.contains(*item) || !in_pickup_reach(feet, pose.translation()) {
+            if claimed.contains(*item)
+                || grace.holds(*item)
+                || !in_pickup_reach(feet, pose.translation())
+            {
                 motion.cancel_pickup();
                 return;
             }
@@ -194,6 +202,7 @@ pub(crate) fn collect_on_foot(
                 match inventory.take(*item, helped) {
                     Ok(()) => {
                         claimed.claim(*item);
+                        dropped.lift(*item);
                         collected.write(Collected {
                             hoard: item.hoard,
                             id: item.id,
@@ -227,7 +236,7 @@ pub(crate) fn collect_on_foot(
         let mut nearest = None;
         for (&item, pose) in &collectibles {
             let at = pose.translation();
-            if !in_pickup_reach(feet, at) || claimed.contains(item) {
+            if !in_pickup_reach(feet, at) || claimed.contains(item) || grace.holds(item) {
                 continue;
             }
             if let Err(reason) = inventory.check(item, helped) {
@@ -249,6 +258,12 @@ pub(crate) fn collect_on_foot(
             }
         }
         if let Some((_, _, target, at)) = nearest {
+            // The authored contact is forward-right of the root. Face that
+            // hand toward the item in place, without changing feet or route.
+            if let Some(toward) = (at - feet).xz().try_normalize() {
+                const HAND_HEADING: f32 = -0.735;
+                stalker.rotation = Quat::from_rotation_y(toward.x.atan2(toward.y) - HAND_HEADING);
+            }
             motion.pickup = Some(PickupState {
                 target,
                 at,
@@ -311,6 +326,8 @@ mod tests {
             .add_message::<PickupRefused>()
             .init_resource::<Claimed>()
             .init_resource::<Inventory>()
+            .init_resource::<Dropped>()
+            .init_resource::<Grace>()
             .insert_resource(State::new(InGamePhase::Running))
             .add_systems(
                 Update,

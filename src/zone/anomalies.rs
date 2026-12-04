@@ -212,6 +212,39 @@ impl Anomaly {
             shape: self.shape,
         }
     }
+
+    /// How big it is against its kind's usual, 1.0 for the story's rows: a
+    /// scatter row's ghost or shimmer takes its whirl, tell, sound and drift
+    /// from it (`whirl_pace`, `drift_pace`).
+    pub(crate) fn variety(&self) -> f32 {
+        if self.index < scatter::FIRST {
+            1.0
+        } else {
+            self.radius / self.kind.radius()
+        }
+    }
+}
+
+/// How fast a ghost of `variety` whirls against the usual: the bigger, the
+/// slower, a small one's spin a trap.
+pub(crate) fn whirl_pace(variety: f32) -> f32 {
+    1.0 / variety
+}
+
+/// The smallest, the usual and the largest shimmer, and the pace each
+/// drifts at (the usual 1.0).
+pub(crate) const SHIMMER_SIZES: [f32; 3] = [0.5, 1.0, 2.5];
+pub(crate) const SHIMMER_PACES: [f32; 3] = [3.0, 1.0, 0.5];
+
+/// How fast a shimmer of `variety` drifts (and ticks) against the usual: a
+/// small one is quick and a big one slow, the pace falling evenly with the
+/// size's logarithm between the sizes above.
+pub(crate) fn drift_pace(variety: f32) -> f32 {
+    let variety = variety.clamp(SHIMMER_SIZES[0], SHIMMER_SIZES[2]);
+    let leg = usize::from(variety > SHIMMER_SIZES[1]);
+    let (small, large) = (SHIMMER_SIZES[leg], SHIMMER_SIZES[leg + 1]);
+    let along = (variety / small).ln() / (large / small).ln();
+    SHIMMER_PACES[leg] * (SHIMMER_PACES[leg + 1] / SHIMMER_PACES[leg]).powf(along)
 }
 
 /// The grinder at the head of the Golden Sphere's crater ramp spans the 9 m
@@ -391,7 +424,7 @@ pub(super) fn throw_shoved(
 ) {
     for (body, mut pose, &Shoved(by), motion) in &mut bodies {
         if let Some(mut motion) = motion {
-            motion.cancel_actions();
+            motion.interrupt_actions();
         }
         let at = pose.translation.xz() + by;
         pose.translation = at.extend(terrain.mesh_height_at(at)).xzy();

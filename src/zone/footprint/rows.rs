@@ -176,136 +176,1376 @@
     Footprint::new(13.80, [0.1668, 1.8325, 0.0857, -0.6983, 0.0580, -0.2078, 0.0394, -2.9649]),
     // 86: HeatPatch, 15.44 m, reaching 17.58 m
     Footprint::new(15.44, [0.0935, 0.7357, 0.0519, 2.4771, 0.0317, -0.7617, 0.0224, 1.2348]),
-    // 87: HeatPatch, a maze wall's round 12.41 m
+    // 87: HeatPatch, 12.41 m, reaching 12.41 m
     Footprint::new(12.41, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 88: HeatPatch, a maze wall's round 13.13 m
+    // 88: HeatPatch, 13.13 m, reaching 13.13 m
     Footprint::new(13.13, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 89: MosquitoBald, a maze wall's round 16.10 m
+    // 89: MosquitoBald, 16.10 m, reaching 16.10 m
     Footprint::new(16.10, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 90: MosquitoBald, a maze wall's round 24.50 m
+    // 90: MosquitoBald, 24.50 m, reaching 24.50 m
     Footprint::new(24.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 91: MosquitoBald, a maze wall's round 29.80 m
+    // 91: MosquitoBald, 29.80 m, reaching 29.80 m
     Footprint::new(29.80, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 92: HeatPatch, a maze wall's round 12.40 m
+    // 92: HeatPatch, 12.40 m, reaching 12.40 m
     Footprint::new(12.40, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 93: MosquitoBald, a maze wall's round 26.12 m
+    // 93: MosquitoBald, 26.12 m, reaching 26.12 m
     Footprint::new(26.12, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 94: HeatPatch, a maze wall's round 9.11 m
+    // 94: HeatPatch, 9.11 m, reaching 9.11 m
     Footprint::new(9.11, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 95: MosquitoBald, a maze wall's round 22.39 m
+    // 95: MosquitoBald, 22.39 m, reaching 22.39 m
     Footprint::new(22.39, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 96: HeatPatch, a maze wall's round 19.20 m
+    // 96: HeatPatch, 19.20 m, reaching 19.20 m
     Footprint::new(19.20, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 97: MosquitoBald, a maze wall's round 22.91 m
+    // 97: MosquitoBald, 22.91 m, reaching 22.91 m
     Footprint::new(22.91, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 98: MosquitoBald, a maze wall's round 28.65 m
+    // 98: MosquitoBald, 28.65 m, reaching 28.65 m
     Footprint::new(28.65, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 99: HeatPatch, a maze wall's round 14.16 m
+    // 99: HeatPatch, 14.16 m, reaching 14.16 m
     Footprint::new(14.16, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 100: MosquitoBald, a maze wall's round 31.15 m
+    // 100: MosquitoBald, 31.15 m, reaching 31.15 m
     Footprint::new(31.15, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 101: MosquitoBald, a maze wall's round 27.41 m
+    // 101: MosquitoBald, 27.41 m, reaching 27.41 m
     Footprint::new(27.41, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 102: MosquitoBald, a maze wall's round 18.98 m
+    // 102: MosquitoBald, 18.98 m, reaching 18.98 m
     Footprint::new(18.98, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 103: MosquitoBald, a maze wall's round 30.10 m
+    // 103: MosquitoBald, 30.10 m, reaching 30.10 m
     Footprint::new(30.10, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 104: MosquitoBald, a maze wall's round 29.02 m
+    // 104: MosquitoBald, 29.02 m, reaching 29.02 m
     Footprint::new(29.02, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 105: HeatPatch, a maze wall's round 7.47 m
+    // 105: HeatPatch, 7.47 m, reaching 7.47 m
     Footprint::new(7.47, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 106: HeatPatch, a maze wall's round 15.15 m
+    // 106: HeatPatch, 15.15 m, reaching 15.15 m
     Footprint::new(15.15, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 107: HeatPatch, a maze wall's round 14.06 m
+    // 107: HeatPatch, 14.06 m, reaching 14.06 m
     Footprint::new(14.06, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 108: MosquitoBald, a maze wall's round 31.50 m
+    // 108: MosquitoBald, 31.50 m, reaching 31.50 m
     Footprint::new(31.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 109: MosquitoBald, a maze wall's round 19.82 m
+    // 109: MosquitoBald, 19.82 m, reaching 19.82 m
     Footprint::new(19.82, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 110: HeatPatch, a maze wall's round 12.90 m
+    // 110: HeatPatch, 12.90 m, reaching 12.90 m
     Footprint::new(12.90, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 111: HeatPatch, a maze wall's round 15.60 m
+    // 111: HeatPatch, 15.60 m, reaching 15.60 m
     Footprint::new(15.60, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 112: MosquitoBald, a maze wall's round 19.69 m
+    // 112: MosquitoBald, 19.69 m, reaching 19.69 m
     Footprint::new(19.69, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 113: MosquitoBald, a maze wall's round 31.50 m
+    // 113: MosquitoBald, 31.50 m, reaching 31.50 m
     Footprint::new(31.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 114: MosquitoBald, a maze wall's round 21.13 m
+    // 114: MosquitoBald, 21.13 m, reaching 21.13 m
     Footprint::new(21.13, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 115: HeatPatch, a maze wall's round 13.68 m
+    // 115: HeatPatch, 13.68 m, reaching 13.68 m
     Footprint::new(13.68, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 116: HeatPatch, a maze wall's round 7.26 m
+    // 116: HeatPatch, 7.26 m, reaching 7.26 m
     Footprint::new(7.26, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 117: HeatPatch, a maze wall's round 18.74 m
+    // 117: HeatPatch, 18.74 m, reaching 18.74 m
     Footprint::new(18.74, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 118: MosquitoBald, a maze wall's round 17.78 m
+    // 118: MosquitoBald, 17.78 m, reaching 17.78 m
     Footprint::new(17.78, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 119: HeatPatch, a maze wall's round 13.14 m
+    // 119: HeatPatch, 13.14 m, reaching 13.14 m
     Footprint::new(13.14, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 120: HeatPatch, a maze wall's round 13.64 m
+    // 120: HeatPatch, 13.64 m, reaching 13.64 m
     Footprint::new(13.64, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 121: HeatPatch, a maze wall's round 19.20 m
+    // 121: HeatPatch, 19.20 m, reaching 19.20 m
     Footprint::new(19.20, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 122: HeatPatch, a maze wall's round 18.58 m
+    // 122: HeatPatch, 18.58 m, reaching 18.58 m
     Footprint::new(18.58, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 123: MosquitoBald, a maze wall's round 21.50 m
+    // 123: MosquitoBald, 21.50 m, reaching 21.50 m
     Footprint::new(21.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 124: MosquitoBald, a maze wall's round 21.09 m
+    // 124: MosquitoBald, 21.09 m, reaching 21.09 m
     Footprint::new(21.09, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 125: HeatPatch, a maze wall's round 16.84 m
+    // 125: HeatPatch, 16.84 m, reaching 16.84 m
     Footprint::new(16.84, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 126: MosquitoBald, a maze wall's round 28.75 m
+    // 126: MosquitoBald, 28.75 m, reaching 28.75 m
     Footprint::new(28.75, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 127: MosquitoBald, a maze wall's round 19.23 m
+    // 127: MosquitoBald, 19.23 m, reaching 19.23 m
     Footprint::new(19.23, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 128: MosquitoBald, a maze wall's round 31.50 m
+    // 128: MosquitoBald, 31.50 m, reaching 31.50 m
     Footprint::new(31.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 129: HeatPatch, a maze wall's round 17.51 m
+    // 129: HeatPatch, 17.51 m, reaching 17.51 m
     Footprint::new(17.51, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 130: MosquitoBald, a maze wall's round 22.06 m
+    // 130: MosquitoBald, 22.06 m, reaching 22.06 m
     Footprint::new(22.06, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 131: HeatPatch, a maze wall's round 17.33 m
+    // 131: HeatPatch, 17.33 m, reaching 17.33 m
     Footprint::new(17.33, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 132: MosquitoBald, a maze wall's round 31.50 m
+    // 132: MosquitoBald, 31.50 m, reaching 31.50 m
     Footprint::new(31.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 133: MosquitoBald, a maze wall's round 19.08 m
+    // 133: MosquitoBald, 19.08 m, reaching 19.08 m
     Footprint::new(19.08, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 134: MosquitoBald, a maze wall's round 22.00 m
+    // 134: MosquitoBald, 22.00 m, reaching 22.00 m
     Footprint::new(22.00, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 135: MosquitoBald, a maze wall's round 20.56 m
+    // 135: MosquitoBald, 20.56 m, reaching 20.56 m
     Footprint::new(20.56, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 136: HeatPatch, a maze wall's round 13.96 m
+    // 136: HeatPatch, 13.96 m, reaching 13.96 m
     Footprint::new(13.96, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 137: MosquitoBald, a maze wall's round 20.24 m
+    // 137: MosquitoBald, 20.24 m, reaching 20.24 m
     Footprint::new(20.24, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 138: MosquitoBald, a maze wall's round 30.61 m
+    // 138: MosquitoBald, 30.61 m, reaching 30.61 m
     Footprint::new(30.61, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 139: MosquitoBald, a maze wall's round 23.58 m
+    // 139: MosquitoBald, 23.58 m, reaching 23.58 m
     Footprint::new(23.58, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 140: MosquitoBald, a maze wall's round 26.46 m
+    // 140: MosquitoBald, 26.46 m, reaching 26.46 m
     Footprint::new(26.46, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 141: HeatPatch, a maze wall's round 9.17 m
+    // 141: HeatPatch, 9.17 m, reaching 9.17 m
     Footprint::new(9.17, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 142: MosquitoBald, a maze wall's round 26.13 m
+    // 142: MosquitoBald, 26.13 m, reaching 26.13 m
     Footprint::new(26.13, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 143: HeatPatch, a maze wall's round 15.16 m
+    // 143: HeatPatch, 15.16 m, reaching 15.16 m
     Footprint::new(15.16, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 144: MosquitoBald, a maze wall's round 31.50 m
+    // 144: MosquitoBald, 31.50 m, reaching 31.50 m
     Footprint::new(31.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 145: MosquitoBald, a maze wall's round 23.88 m
+    // 145: MosquitoBald, 23.88 m, reaching 23.88 m
     Footprint::new(23.88, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 146: HeatPatch, a maze wall's round 13.25 m
+    // 146: HeatPatch, 13.25 m, reaching 13.25 m
     Footprint::new(13.25, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 147: HeatPatch, a maze wall's round 11.14 m
+    // 147: HeatPatch, 11.14 m, reaching 11.14 m
     Footprint::new(11.14, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 148: HeatPatch, a maze wall's round 11.91 m
+    // 148: HeatPatch, 11.91 m, reaching 11.91 m
     Footprint::new(11.91, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 149: HeatPatch, a maze wall's round 12.81 m
+    // 149: HeatPatch, 12.81 m, reaching 12.81 m
     Footprint::new(12.81, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 150: HeatPatch, a maze wall's round 14.11 m
+    // 150: HeatPatch, 14.11 m, reaching 14.11 m
     Footprint::new(14.11, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 151: HeatPatch, a maze wall's round 11.78 m
+    // 151: HeatPatch, 11.78 m, reaching 11.78 m
     Footprint::new(11.78, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
-    // 152: HeatPatch, a maze wall's round 13.01 m
+    // 152: HeatPatch, 13.01 m, reaching 13.01 m
     Footprint::new(13.01, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 153: MosquitoBald x1.00 of 16.68 m, reaching 16.68 m
+    Footprint::new(16.68, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 154: MosquitoBald x1.00 of 14.3 m, reaching 14.30 m
+    Footprint::new(14.30, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 155: MosquitoBald x1.00 of 15.05 m, reaching 15.05 m
+    Footprint::new(15.05, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 156: MosquitoBald x1.00 of 27.2 m, reaching 27.20 m
+    Footprint::new(27.20, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 157: MosquitoBald x1.00 of 26.24 m, reaching 26.24 m
+    Footprint::new(26.24, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 158: MosquitoBald x1.00 of 14.29 m, reaching 14.29 m
+    Footprint::new(14.29, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 159: MosquitoBald x1.00 of 13.64 m, reaching 13.64 m
+    Footprint::new(13.64, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 160: MosquitoBald x1.00 of 18.54 m, reaching 18.54 m
+    Footprint::new(18.54, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 161: MosquitoBald x1.00 of 28.52 m, reaching 28.52 m
+    Footprint::new(28.52, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 162: MosquitoBald x1.00 of 24.16 m, reaching 24.16 m
+    Footprint::new(24.16, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 163: MosquitoBald x1.00 of 29.18 m, reaching 29.18 m
+    Footprint::new(29.18, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 164: MosquitoBald x1.00 of 23.67 m, reaching 23.67 m
+    Footprint::new(23.67, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 165: MosquitoBald x1.00 of 30.4 m, reaching 30.40 m
+    Footprint::new(30.40, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 166: MosquitoBald x1.00 of 17.64 m, reaching 17.64 m
+    Footprint::new(17.64, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 167: MosquitoBald x1.00 of 15.84 m, reaching 15.84 m
+    Footprint::new(15.84, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 168: MosquitoBald x1.00 of 22.28 m, reaching 22.28 m
+    Footprint::new(22.28, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 169: MosquitoBald x1.00 of 20.27 m, reaching 20.27 m
+    Footprint::new(20.27, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 170: MosquitoBald x1.00 of 24.24 m, reaching 24.24 m
+    Footprint::new(24.24, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 171: MosquitoBald x1.00 of 29.79 m, reaching 29.79 m
+    Footprint::new(29.79, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 172: MosquitoBald x1.00 of 26.2 m, reaching 26.20 m
+    Footprint::new(26.20, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 173: MosquitoBald x1.00 of 28.51 m, reaching 28.51 m
+    Footprint::new(28.51, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 174: MosquitoBald x1.00 of 14.69 m, reaching 14.69 m
+    Footprint::new(14.69, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 175: MosquitoBald x1.00 of 15.04 m, reaching 15.04 m
+    Footprint::new(15.04, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 176: MosquitoBald x1.00 of 24.28 m, reaching 24.28 m
+    Footprint::new(24.28, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 177: MosquitoBald x1.00 of 18.46 m, reaching 18.46 m
+    Footprint::new(18.46, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 178: MosquitoBald x1.00 of 23.24 m, reaching 23.24 m
+    Footprint::new(23.24, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 179: MosquitoBald x1.00 of 26.94 m, reaching 26.94 m
+    Footprint::new(26.94, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 180: MosquitoBald x1.00 of 20.04 m, reaching 20.04 m
+    Footprint::new(20.04, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 181: MosquitoBald x1.00 of 24.92 m, reaching 24.92 m
+    Footprint::new(24.92, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 182: MosquitoBald x1.00 of 27.68 m, reaching 27.68 m
+    Footprint::new(27.68, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 183: MosquitoBald x1.00 of 14.66 m, reaching 14.66 m
+    Footprint::new(14.66, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 184: MosquitoBald x1.00 of 17.84 m, reaching 17.84 m
+    Footprint::new(17.84, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 185: MosquitoBald x1.00 of 24.86 m, reaching 24.86 m
+    Footprint::new(24.86, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 186: MosquitoBald x1.00 of 16.04 m, reaching 16.04 m
+    Footprint::new(16.04, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 187: MosquitoBald x1.00 of 15.18 m, reaching 15.18 m
+    Footprint::new(15.18, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 188: MosquitoBald x1.00 of 25.5 m, reaching 25.50 m
+    Footprint::new(25.50, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 189: MosquitoBald x1.00 of 17.84 m, reaching 17.84 m
+    Footprint::new(17.84, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 190: MosquitoBald x1.00 of 13.8 m, reaching 13.80 m
+    Footprint::new(13.80, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 191: MosquitoBald x1.00 of 30.47 m, reaching 30.47 m
+    Footprint::new(30.47, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 192: MosquitoBald x1.00 of 13.63 m, reaching 13.63 m
+    Footprint::new(13.63, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 193: MosquitoBald x1.00 of 21.2 m, reaching 21.20 m
+    Footprint::new(21.20, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 194: MosquitoBald x1.00 of 13.89 m, reaching 13.89 m
+    Footprint::new(13.89, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 195: MosquitoBald x1.00 of 21.49 m, reaching 21.49 m
+    Footprint::new(21.49, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 196: MosquitoBald x1.00 of 17.14 m, reaching 17.14 m
+    Footprint::new(17.14, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 197: MosquitoBald x1.00 of 18.15 m, reaching 18.15 m
+    Footprint::new(18.15, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 198: MosquitoBald x1.00 of 30.6 m, reaching 30.60 m
+    Footprint::new(30.60, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 199: MosquitoBald x1.00 of 13.88 m, reaching 13.88 m
+    Footprint::new(13.88, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 200: MosquitoBald x1.00 of 29.51 m, reaching 29.51 m
+    Footprint::new(29.51, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 201: MosquitoBald x1.00 of 21.06 m, reaching 21.06 m
+    Footprint::new(21.06, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 202: MosquitoBald x1.00 of 17.36 m, reaching 17.36 m
+    Footprint::new(17.36, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 203: MosquitoBald x1.00 of 14.83 m, reaching 14.83 m
+    Footprint::new(14.83, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 204: MosquitoBald x1.00 of 17.2 m, reaching 17.20 m
+    Footprint::new(17.20, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 205: MosquitoBald x1.00 of 25.24 m, reaching 25.24 m
+    Footprint::new(25.24, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 206: MosquitoBald x1.00 of 14.9 m, reaching 14.90 m
+    Footprint::new(14.90, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 207: MosquitoBald x1.00 of 25.96 m, reaching 25.96 m
+    Footprint::new(25.96, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 208: MosquitoBald x1.00 of 13.9 m, reaching 13.90 m
+    Footprint::new(13.90, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 209: MosquitoBald x1.00 of 17.7 m, reaching 17.70 m
+    Footprint::new(17.70, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 210: MosquitoBald x1.00 of 23.12 m, reaching 23.12 m
+    Footprint::new(23.12, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 211: MosquitoBald x1.00 of 18.26 m, reaching 18.26 m
+    Footprint::new(18.26, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 212: MosquitoBald x1.00 of 23.44 m, reaching 23.44 m
+    Footprint::new(23.44, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 213: MosquitoBald x1.00 of 22.18 m, reaching 22.18 m
+    Footprint::new(22.18, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 214: MosquitoBald x1.00 of 29.79 m, reaching 29.79 m
+    Footprint::new(29.79, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 215: MosquitoBald x1.00 of 21.18 m, reaching 21.18 m
+    Footprint::new(21.18, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 216: MosquitoBald x1.00 of 31.49 m, reaching 31.49 m
+    Footprint::new(31.49, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 217: MosquitoBald x1.00 of 28.39 m, reaching 28.39 m
+    Footprint::new(28.39, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 218: MosquitoBald x1.00 of 18.33 m, reaching 18.33 m
+    Footprint::new(18.33, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 219: MosquitoBald x1.00 of 21.76 m, reaching 21.76 m
+    Footprint::new(21.76, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 220: MosquitoBald x1.00 of 14.65 m, reaching 14.65 m
+    Footprint::new(14.65, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 221: MosquitoBald x1.00 of 16.88 m, reaching 16.88 m
+    Footprint::new(16.88, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 222: MosquitoBald x1.00 of 14.62 m, reaching 14.62 m
+    Footprint::new(14.62, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 223: MosquitoBald x1.00 of 14.71 m, reaching 14.71 m
+    Footprint::new(14.71, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 224: MosquitoBald x1.00 of 16.22 m, reaching 16.22 m
+    Footprint::new(16.22, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 225: MosquitoBald x1.00 of 16.33 m, reaching 16.33 m
+    Footprint::new(16.33, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 226: MosquitoBald x1.00 of 19.49 m, reaching 19.49 m
+    Footprint::new(19.49, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 227: MosquitoBald x1.00 of 25.72 m, reaching 25.72 m
+    Footprint::new(25.72, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 228: MosquitoBald x1.00 of 25.19 m, reaching 25.19 m
+    Footprint::new(25.19, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 229: MosquitoBald x1.00 of 28.37 m, reaching 28.37 m
+    Footprint::new(28.37, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 230: MosquitoBald x1.00 of 29.04 m, reaching 29.04 m
+    Footprint::new(29.04, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 231: MosquitoBald x1.00 of 20.91 m, reaching 20.91 m
+    Footprint::new(20.91, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 232: MosquitoBald x1.00 of 29.05 m, reaching 29.05 m
+    Footprint::new(29.05, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 233: MosquitoBald x1.00 of 19.2 m, reaching 19.20 m
+    Footprint::new(19.20, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 234: MosquitoBald x1.00 of 24.47 m, reaching 24.47 m
+    Footprint::new(24.47, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 235: MosquitoBald x1.00 of 23.88 m, reaching 23.88 m
+    Footprint::new(23.88, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 236: MosquitoBald x1.00 of 30.76 m, reaching 30.76 m
+    Footprint::new(30.76, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 237: MosquitoBald x1.00 of 17.9 m, reaching 17.90 m
+    Footprint::new(17.90, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 238: MosquitoBald x1.00 of 25.4 m, reaching 25.40 m
+    Footprint::new(25.40, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 239: MosquitoBald x1.00 of 14.76 m, reaching 14.76 m
+    Footprint::new(14.76, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 240: MosquitoBald x1.00 of 24.54 m, reaching 24.54 m
+    Footprint::new(24.54, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 241: MosquitoBald x1.00 of 14.77 m, reaching 14.77 m
+    Footprint::new(14.77, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 242: MosquitoBald x1.00 of 16.02 m, reaching 16.02 m
+    Footprint::new(16.02, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 243: MosquitoBald x1.00 of 25.58 m, reaching 25.58 m
+    Footprint::new(25.58, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 244: MosquitoBald x1.00 of 13.77 m, reaching 13.77 m
+    Footprint::new(13.77, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 245: MosquitoBald x1.00 of 16.79 m, reaching 16.79 m
+    Footprint::new(16.79, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 246: MosquitoBald x1.00 of 16.18 m, reaching 16.18 m
+    Footprint::new(16.18, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 247: MosquitoBald x1.00 of 13.82 m, reaching 13.82 m
+    Footprint::new(13.82, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 248: MosquitoBald x1.00 of 14.53 m, reaching 14.53 m
+    Footprint::new(14.53, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 249: MosquitoBald x1.00 of 14.97 m, reaching 14.97 m
+    Footprint::new(14.97, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 250: MosquitoBald x1.00 of 19.4 m, reaching 19.40 m
+    Footprint::new(19.40, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 251: MosquitoBald x1.00 of 15.48 m, reaching 15.48 m
+    Footprint::new(15.48, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 252: MosquitoBald x1.00 of 16.46 m, reaching 16.46 m
+    Footprint::new(16.46, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 253: MosquitoBald x1.00 of 19.17 m, reaching 19.17 m
+    Footprint::new(19.17, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 254: MosquitoBald x1.00 of 16.31 m, reaching 16.31 m
+    Footprint::new(16.31, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 255: MosquitoBald x1.00 of 30.13 m, reaching 30.13 m
+    Footprint::new(30.13, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 256: MosquitoBald x1.00 of 15.49 m, reaching 15.49 m
+    Footprint::new(15.49, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 257: MosquitoBald x1.00 of 26.33 m, reaching 26.33 m
+    Footprint::new(26.33, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 258: MosquitoBald x1.00 of 17.43 m, reaching 17.43 m
+    Footprint::new(17.43, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 259: MosquitoBald x1.00 of 15.55 m, reaching 15.55 m
+    Footprint::new(15.55, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 260: MosquitoBald x1.00 of 15.82 m, reaching 15.82 m
+    Footprint::new(15.82, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 261: MosquitoBald x1.00 of 29.16 m, reaching 29.16 m
+    Footprint::new(29.16, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 262: MosquitoBald x1.00 of 14.14 m, reaching 14.14 m
+    Footprint::new(14.14, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 263: MosquitoBald x1.00 of 21.64 m, reaching 21.64 m
+    Footprint::new(21.64, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 264: MosquitoBald x1.00 of 29.48 m, reaching 29.48 m
+    Footprint::new(29.48, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 265: MosquitoBald x1.00 of 13.88 m, reaching 13.88 m
+    Footprint::new(13.88, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 266: MosquitoBald x1.00 of 13.79 m, reaching 13.79 m
+    Footprint::new(13.79, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 267: MosquitoBald x1.00 of 25.86 m, reaching 25.86 m
+    Footprint::new(25.86, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 268: MosquitoBald x1.00 of 26.91 m, reaching 26.91 m
+    Footprint::new(26.91, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 269: MosquitoBald x1.00 of 13.96 m, reaching 13.96 m
+    Footprint::new(13.96, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 270: MosquitoBald x1.00 of 17.07 m, reaching 17.07 m
+    Footprint::new(17.07, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 271: MosquitoBald x1.00 of 15.48 m, reaching 15.48 m
+    Footprint::new(15.48, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 272: MosquitoBald x1.00 of 15.23 m, reaching 15.23 m
+    Footprint::new(15.23, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 273: MosquitoBald x1.00 of 28.61 m, reaching 28.61 m
+    Footprint::new(28.61, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 274: MosquitoBald x1.00 of 28.29 m, reaching 28.29 m
+    Footprint::new(28.29, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 275: MosquitoBald x1.00 of 20.06 m, reaching 20.06 m
+    Footprint::new(20.06, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 276: MosquitoBald x1.00 of 24.05 m, reaching 24.05 m
+    Footprint::new(24.05, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 277: MosquitoBald x1.00 of 25.51 m, reaching 25.51 m
+    Footprint::new(25.51, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 278: MosquitoBald x1.00 of 22.61 m, reaching 22.61 m
+    Footprint::new(22.61, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 279: MosquitoBald x1.00 of 22.14 m, reaching 22.14 m
+    Footprint::new(22.14, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 280: MosquitoBald x1.00 of 24.21 m, reaching 24.21 m
+    Footprint::new(24.21, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 281: MosquitoBald x1.00 of 16.23 m, reaching 16.23 m
+    Footprint::new(16.23, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 282: MosquitoBald x1.00 of 17.56 m, reaching 17.56 m
+    Footprint::new(17.56, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 283: MosquitoBald x1.00 of 16.1 m, reaching 16.10 m
+    Footprint::new(16.10, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 284: MosquitoBald x1.00 of 14.49 m, reaching 14.49 m
+    Footprint::new(14.49, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 285: MosquitoBald x1.00 of 19.98 m, reaching 19.98 m
+    Footprint::new(19.98, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 286: MosquitoBald x1.00 of 30.56 m, reaching 30.56 m
+    Footprint::new(30.56, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 287: MosquitoBald x1.00 of 14.59 m, reaching 14.59 m
+    Footprint::new(14.59, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 288: MosquitoBald x1.00 of 19.7 m, reaching 19.70 m
+    Footprint::new(19.70, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 289: MosquitoBald x1.00 of 23.01 m, reaching 23.01 m
+    Footprint::new(23.01, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 290: MosquitoBald x1.00 of 19.7 m, reaching 19.70 m
+    Footprint::new(19.70, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 291: MosquitoBald x1.00 of 26.17 m, reaching 26.17 m
+    Footprint::new(26.17, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 292: MosquitoBald x1.00 of 28.78 m, reaching 28.78 m
+    Footprint::new(28.78, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 293: MosquitoBald x1.00 of 13.64 m, reaching 13.64 m
+    Footprint::new(13.64, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 294: MosquitoBald x1.00 of 23.31 m, reaching 23.31 m
+    Footprint::new(23.31, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 295: MosquitoBald x1.00 of 22.58 m, reaching 22.58 m
+    Footprint::new(22.58, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 296: MosquitoBald x1.00 of 23.02 m, reaching 23.02 m
+    Footprint::new(23.02, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 297: MosquitoBald x1.00 of 28.98 m, reaching 28.98 m
+    Footprint::new(28.98, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 298: MosquitoBald x1.00 of 22.1 m, reaching 22.10 m
+    Footprint::new(22.10, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 299: MosquitoBald x1.00 of 14.26 m, reaching 14.26 m
+    Footprint::new(14.26, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 300: MosquitoBald x1.00 of 18.96 m, reaching 18.96 m
+    Footprint::new(18.96, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 301: MosquitoBald x1.00 of 30.14 m, reaching 30.14 m
+    Footprint::new(30.14, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 302: MosquitoBald x1.00 of 17.07 m, reaching 17.07 m
+    Footprint::new(17.07, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 303: MosquitoBald x1.00 of 28.89 m, reaching 28.89 m
+    Footprint::new(28.89, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 304: MosquitoBald x1.00 of 29.99 m, reaching 29.99 m
+    Footprint::new(29.99, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 305: MosquitoBald x1.00 of 19.84 m, reaching 19.84 m
+    Footprint::new(19.84, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 306: MosquitoBald x1.00 of 15.08 m, reaching 15.08 m
+    Footprint::new(15.08, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 307: MosquitoBald x1.00 of 14.79 m, reaching 14.79 m
+    Footprint::new(14.79, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 308: MosquitoBald x1.00 of 26.66 m, reaching 26.66 m
+    Footprint::new(26.66, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 309: MosquitoBald x1.00 of 25.36 m, reaching 25.36 m
+    Footprint::new(25.36, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 310: MosquitoBald x1.00 of 25.44 m, reaching 25.44 m
+    Footprint::new(25.44, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 311: MosquitoBald x1.00 of 17.53 m, reaching 17.53 m
+    Footprint::new(17.53, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 312: MosquitoBald x1.00 of 17.14 m, reaching 17.14 m
+    Footprint::new(17.14, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 313: MosquitoBald x1.00 of 21.62 m, reaching 21.62 m
+    Footprint::new(21.62, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 314: MosquitoBald x1.00 of 17.85 m, reaching 17.85 m
+    Footprint::new(17.85, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 315: MosquitoBald x1.00 of 28.7 m, reaching 28.70 m
+    Footprint::new(28.70, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 316: MosquitoBald x1.00 of 14.77 m, reaching 14.77 m
+    Footprint::new(14.77, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 317: MosquitoBald x1.00 of 24.12 m, reaching 24.12 m
+    Footprint::new(24.12, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 318: MosquitoBald x1.00 of 28.07 m, reaching 28.07 m
+    Footprint::new(28.07, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 319: MosquitoBald x1.00 of 25.65 m, reaching 25.65 m
+    Footprint::new(25.65, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 320: MosquitoBald x1.00 of 15.3 m, reaching 15.30 m
+    Footprint::new(15.30, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 321: MosquitoBald x1.00 of 18.59 m, reaching 18.59 m
+    Footprint::new(18.59, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 322: MosquitoBald x1.00 of 24.87 m, reaching 24.87 m
+    Footprint::new(24.87, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 323: MosquitoBald x1.00 of 30.71 m, reaching 30.71 m
+    Footprint::new(30.71, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 324: MosquitoBald x1.00 of 14.92 m, reaching 14.92 m
+    Footprint::new(14.92, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 325: MosquitoBald x1.00 of 15.3 m, reaching 15.30 m
+    Footprint::new(15.30, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 326: MosquitoBald x1.00 of 29.79 m, reaching 29.79 m
+    Footprint::new(29.79, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 327: MosquitoBald x1.00 of 21.77 m, reaching 21.77 m
+    Footprint::new(21.77, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 328: MosquitoBald x1.00 of 16.7 m, reaching 16.70 m
+    Footprint::new(16.70, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 329: MosquitoBald x1.00 of 16.74 m, reaching 16.74 m
+    Footprint::new(16.74, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 330: MosquitoBald x1.00 of 17.69 m, reaching 17.69 m
+    Footprint::new(17.69, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 331: MosquitoBald x1.00 of 16.3 m, reaching 16.30 m
+    Footprint::new(16.30, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 332: MosquitoBald x1.00 of 21.31 m, reaching 21.31 m
+    Footprint::new(21.31, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 333: MosquitoBald x1.00 of 22.48 m, reaching 22.48 m
+    Footprint::new(22.48, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 334: MosquitoBald x1.00 of 20.55 m, reaching 20.55 m
+    Footprint::new(20.55, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 335: MosquitoBald x1.00 of 24 m, reaching 24.00 m
+    Footprint::new(24.00, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 336: MosquitoBald x1.00 of 14.93 m, reaching 14.93 m
+    Footprint::new(14.93, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 337: MosquitoBald x1.00 of 15.54 m, reaching 15.54 m
+    Footprint::new(15.54, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 338: MosquitoBald x1.00 of 13.56 m, reaching 13.56 m
+    Footprint::new(13.56, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 339: MosquitoBald x1.00 of 20.56 m, reaching 20.56 m
+    Footprint::new(20.56, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 340: MosquitoBald x1.00 of 24.98 m, reaching 24.98 m
+    Footprint::new(24.98, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 341: MosquitoBald x1.00 of 20.9 m, reaching 20.90 m
+    Footprint::new(20.90, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 342: MosquitoBald x1.00 of 15.84 m, reaching 15.84 m
+    Footprint::new(15.84, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 343: MosquitoBald x1.00 of 16.48 m, reaching 16.48 m
+    Footprint::new(16.48, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 344: MosquitoBald x1.00 of 19.96 m, reaching 19.96 m
+    Footprint::new(19.96, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 345: MosquitoBald x1.00 of 21.65 m, reaching 21.65 m
+    Footprint::new(21.65, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 346: MosquitoBald x1.00 of 22.07 m, reaching 22.07 m
+    Footprint::new(22.07, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 347: MosquitoBald x1.00 of 14.04 m, reaching 14.04 m
+    Footprint::new(14.04, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 348: MosquitoBald x1.00 of 26.64 m, reaching 26.64 m
+    Footprint::new(26.64, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 349: MosquitoBald x1.00 of 18.8 m, reaching 18.80 m
+    Footprint::new(18.80, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 350: MosquitoBald x1.00 of 16.46 m, reaching 16.46 m
+    Footprint::new(16.46, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 351: MosquitoBald x1.00 of 23.01 m, reaching 23.01 m
+    Footprint::new(23.01, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 352: MosquitoBald x1.00 of 17.3 m, reaching 17.30 m
+    Footprint::new(17.30, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 353: MosquitoBald x1.00 of 18.41 m, reaching 18.41 m
+    Footprint::new(18.41, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 354: MosquitoBald x1.00 of 17.72 m, reaching 17.72 m
+    Footprint::new(17.72, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 355: MosquitoBald x1.00 of 13.9 m, reaching 13.90 m
+    Footprint::new(13.90, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 356: MosquitoBald x1.00 of 28.04 m, reaching 28.04 m
+    Footprint::new(28.04, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 357: MosquitoBald x1.00 of 29.47 m, reaching 29.47 m
+    Footprint::new(29.47, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 358: MosquitoBald x1.00 of 18.98 m, reaching 18.98 m
+    Footprint::new(18.98, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 359: MosquitoBald x1.00 of 18.26 m, reaching 18.26 m
+    Footprint::new(18.26, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 360: MosquitoBald x1.00 of 23.45 m, reaching 23.45 m
+    Footprint::new(23.45, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 361: MosquitoBald x1.00 of 27.15 m, reaching 27.15 m
+    Footprint::new(27.15, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 362: MosquitoBald x1.00 of 23.88 m, reaching 23.88 m
+    Footprint::new(23.88, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 363: MosquitoBald x1.00 of 30.75 m, reaching 30.75 m
+    Footprint::new(30.75, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 364: MosquitoBald x1.00 of 15.31 m, reaching 15.31 m
+    Footprint::new(15.31, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 365: MosquitoBald x1.00 of 20.35 m, reaching 20.35 m
+    Footprint::new(20.35, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 366: MosquitoBald x1.00 of 18 m, reaching 18.00 m
+    Footprint::new(18.00, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 367: MosquitoBald x1.00 of 16.47 m, reaching 16.47 m
+    Footprint::new(16.47, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 368: MosquitoBald x1.00 of 18.47 m, reaching 18.47 m
+    Footprint::new(18.47, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 369: MosquitoBald x1.00 of 19.53 m, reaching 19.53 m
+    Footprint::new(19.53, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 370: MosquitoBald x1.00 of 15.58 m, reaching 15.58 m
+    Footprint::new(15.58, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 371: MosquitoBald x1.00 of 19.83 m, reaching 19.83 m
+    Footprint::new(19.83, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 372: MosquitoBald x1.00 of 30.58 m, reaching 30.58 m
+    Footprint::new(30.58, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 373: MosquitoBald x1.00 of 14.57 m, reaching 14.57 m
+    Footprint::new(14.57, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 374: MosquitoBald x1.00 of 26.99 m, reaching 26.99 m
+    Footprint::new(26.99, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 375: MosquitoBald x1.00 of 15.13 m, reaching 15.13 m
+    Footprint::new(15.13, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 376: MosquitoBald x1.00 of 28.77 m, reaching 28.77 m
+    Footprint::new(28.77, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 377: MosquitoBald x1.00 of 21.06 m, reaching 21.06 m
+    Footprint::new(21.06, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 378: MosquitoBald x1.00 of 20.53 m, reaching 20.53 m
+    Footprint::new(20.53, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 379: MosquitoBald x1.00 of 29.07 m, reaching 29.07 m
+    Footprint::new(29.07, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 380: MosquitoBald x1.00 of 17.2 m, reaching 17.20 m
+    Footprint::new(17.20, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 381: MosquitoBald x1.00 of 25.98 m, reaching 25.98 m
+    Footprint::new(25.98, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 382: MosquitoBald x1.00 of 28.46 m, reaching 28.46 m
+    Footprint::new(28.46, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 383: MosquitoBald x1.00 of 25.04 m, reaching 25.04 m
+    Footprint::new(25.04, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 384: MosquitoBald x1.00 of 22 m, reaching 22.00 m
+    Footprint::new(22.00, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 385: MosquitoBald x1.00 of 14.75 m, reaching 14.75 m
+    Footprint::new(14.75, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 386: MosquitoBald x1.00 of 21.33 m, reaching 21.33 m
+    Footprint::new(21.33, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 387: MosquitoBald x1.00 of 25.43 m, reaching 25.43 m
+    Footprint::new(25.43, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 388: MosquitoBald x1.00 of 27.49 m, reaching 27.49 m
+    Footprint::new(27.49, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 389: MosquitoBald x1.00 of 19.28 m, reaching 19.28 m
+    Footprint::new(19.28, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 390: MosquitoBald x1.00 of 16.08 m, reaching 16.08 m
+    Footprint::new(16.08, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 391: MosquitoBald x1.00 of 20.93 m, reaching 20.93 m
+    Footprint::new(20.93, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 392: MosquitoBald x1.00 of 17.28 m, reaching 17.28 m
+    Footprint::new(17.28, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 393: MosquitoBald x1.00 of 18.35 m, reaching 18.35 m
+    Footprint::new(18.35, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 394: MosquitoBald x1.00 of 21.84 m, reaching 21.84 m
+    Footprint::new(21.84, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 395: MosquitoBald x1.00 of 20.9 m, reaching 20.90 m
+    Footprint::new(20.90, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 396: MosquitoBald x1.00 of 29.22 m, reaching 29.22 m
+    Footprint::new(29.22, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 397: MosquitoBald x1.00 of 28.65 m, reaching 28.65 m
+    Footprint::new(28.65, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 398: MosquitoBald x1.00 of 17.25 m, reaching 17.25 m
+    Footprint::new(17.25, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 399: MosquitoBald x1.00 of 22.71 m, reaching 22.71 m
+    Footprint::new(22.71, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 400: MosquitoBald x1.00 of 22.22 m, reaching 22.22 m
+    Footprint::new(22.22, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 401: MosquitoBald x1.00 of 29.08 m, reaching 29.08 m
+    Footprint::new(29.08, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 402: MosquitoBald x1.00 of 18.49 m, reaching 18.49 m
+    Footprint::new(18.49, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 403: MosquitoBald x1.00 of 18.77 m, reaching 18.77 m
+    Footprint::new(18.77, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 404: MosquitoBald x1.00 of 26.32 m, reaching 26.32 m
+    Footprint::new(26.32, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 405: MosquitoBald x1.00 of 18.51 m, reaching 18.51 m
+    Footprint::new(18.51, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 406: MosquitoBald x1.00 of 27.73 m, reaching 27.73 m
+    Footprint::new(27.73, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 407: MosquitoBald x1.00 of 26.63 m, reaching 26.63 m
+    Footprint::new(26.63, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 408: MosquitoBald x1.00 of 15.16 m, reaching 15.16 m
+    Footprint::new(15.16, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 409: MosquitoBald x1.00 of 29.12 m, reaching 29.12 m
+    Footprint::new(29.12, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 410: MosquitoBald x1.00 of 29.12 m, reaching 29.12 m
+    Footprint::new(29.12, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 411: MosquitoBald x1.00 of 15.03 m, reaching 15.03 m
+    Footprint::new(15.03, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 412: MosquitoBald x1.00 of 21.33 m, reaching 21.33 m
+    Footprint::new(21.33, [0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]),
+    // 413: WitchsJelly x1.00 of 1.35 m, reaching 1.58 m
+    Footprint::new(1.35, [0.1399, 2.9719, 0.0554, 2.8887, 0.0501, 1.9107, 0.0411, 2.3542]),
+    // 414: WitchsJelly x1.00 of 1.8 m, reaching 2.13 m
+    Footprint::new(1.80, [0.1389, -0.4856, 0.0674, 0.9054, 0.0316, 1.7494, 0.0326, 2.2316]),
+    // 415: WitchsJelly x1.00 of 1.28 m, reaching 1.56 m
+    Footprint::new(1.28, [0.1324, 3.0710, 0.0582, 2.6112, 0.0520, 1.8374, 0.0286, 0.9844]),
+    // 416: WitchsJelly x1.00 of 1.04 m, reaching 1.22 m
+    Footprint::new(1.04, [0.1622, -1.5599, 0.0567, 1.5637, 0.0359, -0.8996, 0.0382, -2.6090]),
+    // 417: WitchsJelly x1.00 of 1.33 m, reaching 1.49 m
+    Footprint::new(1.33, [0.0666, -0.6802, 0.0428, -2.9826, 0.0325, -2.3085, 0.0238, 0.9549]),
+    // 418: WitchsJelly x1.00 of 2.29 m, reaching 2.68 m
+    Footprint::new(2.29, [0.1225, 1.8531, 0.0662, 1.6904, 0.0611, -0.4821, 0.0293, -0.2108]),
+    // 419: WitchsJelly x1.00 of 2.39 m, reaching 3.11 m
+    Footprint::new(2.39, [0.1295, -1.2242, 0.0984, 0.3384, 0.0561, 2.4692, 0.0397, -1.0316]),
+    // 420: WitchsJelly x1.00 of 1.35 m, reaching 1.58 m
+    Footprint::new(1.35, [0.0779, -2.8870, 0.0737, 0.1436, 0.0334, -0.9665, 0.0300, 2.5286]),
+    // 421: WitchsJelly x1.00 of 1.79 m, reaching 2.13 m
+    Footprint::new(1.79, [0.1094, -3.0736, 0.1034, 1.4824, 0.0575, 2.9586, 0.0380, -2.2356]),
+    // 422: WitchsJelly x1.00 of 2.51 m, reaching 2.80 m
+    Footprint::new(2.51, [0.0869, -0.0542, 0.0417, -1.9659, 0.0281, 0.7187, 0.0272, 0.7428]),
+    // 423: WitchsJelly x1.00 of 2.4 m, reaching 3.01 m
+    Footprint::new(2.40, [0.1294, -1.9859, 0.0705, 1.0900, 0.0658, -2.0042, 0.0379, -0.9589]),
+    // 424: WitchsJelly x1.00 of 1.66 m, reaching 1.95 m
+    Footprint::new(1.66, [0.1165, 0.7663, 0.0840, -2.4201, 0.0553, -0.8857, 0.0344, 1.3849]),
+    // 425: WitchsJelly x1.00 of 1.87 m, reaching 2.44 m
+    Footprint::new(1.87, [0.1664, 0.0179, 0.0823, 1.2551, 0.0480, 0.0182, 0.0503, 0.5275]),
+    // 426: WitchsJelly x1.00 of 1.81 m, reaching 2.22 m
+    Footprint::new(1.81, [0.1355, -0.3362, 0.0916, 1.2569, 0.0583, 2.3987, 0.0380, 1.7205]),
+    // 427: WitchsJelly x1.00 of 1.97 m, reaching 2.44 m
+    Footprint::new(1.97, [0.1309, 0.2397, 0.0998, -0.1814, 0.0671, 1.2653, 0.0315, -2.8577]),
+    // 428: WitchsJelly x1.00 of 1.39 m, reaching 1.60 m
+    Footprint::new(1.39, [0.0874, 2.5472, 0.0662, -2.4794, 0.0444, -3.0217, 0.0203, 1.3226]),
+    // 429: WitchsJelly x1.00 of 2.4 m, reaching 2.93 m
+    Footprint::new(2.40, [0.1102, 2.1364, 0.0672, -0.1636, 0.0402, -2.3219, 0.0196, -2.8100]),
+    // 430: WitchsJelly x1.00 of 0.97 m, reaching 1.18 m
+    Footprint::new(0.97, [0.1158, 2.1147, 0.0840, -0.8877, 0.0517, -2.7097, 0.0263, -2.0211]),
+    // 431: WitchsJelly x1.00 of 1.31 m, reaching 1.49 m
+    Footprint::new(1.31, [0.0833, 3.1170, 0.0280, 1.0418, 0.0288, 0.8554, 0.0149, -0.6004]),
+    // 432: WitchsJelly x1.00 of 1.57 m, reaching 1.81 m
+    Footprint::new(1.57, [0.1224, -2.1126, 0.0666, -1.5183, 0.0228, 2.7436, 0.0270, -0.2726]),
+    // 433: WitchsJelly x1.00 of 2.43 m, reaching 2.76 m
+    Footprint::new(2.43, [0.0961, -2.5442, 0.0599, -1.1590, 0.0345, 2.8304, 0.0166, 0.8177]),
+    // 434: WitchsJelly x1.00 of 1.67 m, reaching 1.91 m
+    Footprint::new(1.67, [0.1051, -1.9783, 0.0730, 1.6576, 0.0373, -1.2399, 0.0265, 2.7680]),
+    // 435: WitchsJelly x1.00 of 2.49 m, reaching 3.10 m
+    Footprint::new(2.49, [0.1804, 3.0347, 0.0629, -1.0365, 0.0429, -2.0145, 0.0351, 2.1542]),
+    // 436: WitchsJelly x1.00 of 1.07 m, reaching 1.31 m
+    Footprint::new(1.07, [0.1201, 2.9540, 0.0636, -2.7510, 0.0306, 0.3607, 0.0420, 0.6142]),
+    // 437: WitchsJelly x1.00 of 2.22 m, reaching 2.59 m
+    Footprint::new(2.22, [0.1069, 0.3672, 0.0601, 0.5608, 0.0263, -0.7088, 0.0351, -1.6855]),
+    // 438: WitchsJelly x1.00 of 2.12 m, reaching 2.39 m
+    Footprint::new(2.12, [0.0936, -1.4672, 0.0657, -1.9442, 0.0494, 0.2900, 0.0405, -0.7824]),
+    // 439: WitchsJelly x1.00 of 1.17 m, reaching 1.48 m
+    Footprint::new(1.17, [0.1214, 2.2417, 0.0684, -2.1418, 0.0573, -0.5067, 0.0471, -0.4816]),
+    // 440: WitchsJelly x1.00 of 1.02 m, reaching 1.16 m
+    Footprint::new(1.02, [0.0860, -0.8704, 0.0712, 1.5604, 0.0437, 2.3145, 0.0257, -2.7633]),
+    // 441: WitchsJelly x1.00 of 1.24 m, reaching 1.39 m
+    Footprint::new(1.24, [0.0965, 0.7531, 0.0490, 2.6558, 0.0560, -1.5715, 0.0294, 0.2081]),
+    // 442: WitchsJelly x1.00 of 1.11 m, reaching 1.32 m
+    Footprint::new(1.11, [0.1246, -2.1587, 0.0685, -3.1401, 0.0277, 2.3119, 0.0305, -1.9814]),
+    // 443: WitchsJelly x1.00 of 2.48 m, reaching 3.05 m
+    Footprint::new(2.48, [0.1371, 1.9826, 0.0832, -2.3975, 0.0372, -0.6760, 0.0443, -2.0871]),
+    // 444: WitchsJelly x1.00 of 1.55 m, reaching 1.77 m
+    Footprint::new(1.55, [0.1290, 2.4816, 0.0657, -2.4067, 0.0575, 1.6202, 0.0264, -1.8249]),
+    // 445: WitchsJelly x1.00 of 1.98 m, reaching 2.40 m
+    Footprint::new(1.98, [0.1753, 2.8569, 0.0762, -1.2564, 0.0484, -1.9956, 0.0483, -2.4133]),
+    // 446: WitchsJelly x1.00 of 2.32 m, reaching 2.69 m
+    Footprint::new(2.32, [0.1244, -0.1641, 0.0579, -1.1031, 0.0313, 1.5042, 0.0222, -2.4113]),
+    // 447: WitchsJelly x1.00 of 1.47 m, reaching 1.68 m
+    Footprint::new(1.47, [0.1087, -0.8097, 0.0442, -0.9280, 0.0435, 0.6272, 0.0244, -2.8940]),
+    // 448: WitchsJelly x1.00 of 0.98 m, reaching 1.08 m
+    Footprint::new(0.98, [0.0680, 1.9530, 0.0462, -0.3626, 0.0234, 1.5713, 0.0186, -1.4190]),
+    // 449: WitchsJelly x1.00 of 2.23 m, reaching 2.77 m
+    Footprint::new(2.23, [0.1250, 2.9803, 0.0977, 0.9440, 0.0555, -2.9487, 0.0458, -2.9857]),
+    // 450: WitchsJelly x1.00 of 1.35 m, reaching 1.62 m
+    Footprint::new(1.35, [0.1246, 0.8923, 0.0594, -0.0695, 0.0365, 3.1086, 0.0245, 0.9222]),
+    // 451: WitchsJelly x1.00 of 2.44 m, reaching 2.77 m
+    Footprint::new(2.44, [0.0571, -0.3486, 0.0441, -2.3921, 0.0294, 0.2307, 0.0217, -2.0634]),
+    // 452: WitchsJelly x1.00 of 1.36 m, reaching 1.56 m
+    Footprint::new(1.36, [0.0914, -1.4456, 0.0572, 2.3012, 0.0310, 2.6193, 0.0216, -1.1568]),
+    // 453: WitchsJelly x1.00 of 1.43 m, reaching 1.78 m
+    Footprint::new(1.43, [0.1607, 0.9145, 0.0569, -0.5382, 0.0664, 2.0033, 0.0348, 2.1623]),
+    // 454: WitchsJelly x1.00 of 1.07 m, reaching 1.31 m
+    Footprint::new(1.07, [0.1395, 1.7232, 0.0948, 3.0825, 0.0540, 1.1585, 0.0507, 2.9090]),
+    // 455: WitchsJelly x1.00 of 1.35 m, reaching 1.66 m
+    Footprint::new(1.35, [0.1685, 1.2878, 0.0774, 0.7968, 0.0366, 1.4520, 0.0299, -1.4189]),
+    // 456: WitchsJelly x1.00 of 2.01 m, reaching 2.41 m
+    Footprint::new(2.01, [0.1213, 0.3909, 0.0496, -2.0550, 0.0249, 2.4462, 0.0324, -2.4843]),
+    // 457: WitchsJelly x1.00 of 1.36 m, reaching 1.60 m
+    Footprint::new(1.36, [0.1366, -0.1517, 0.0917, 1.2213, 0.0446, 2.9938, 0.0409, -2.3865]),
+    // 458: WitchsJelly x1.00 of 2.03 m, reaching 2.45 m
+    Footprint::new(2.03, [0.0858, 2.3325, 0.0592, 0.9977, 0.0486, -1.3350, 0.0197, 2.8136]),
+    // 459: WitchsJelly x1.00 of 2.55 m, reaching 3.25 m
+    Footprint::new(2.55, [0.1466, 1.5100, 0.0948, -3.0680, 0.0421, -2.3406, 0.0331, -3.0588]),
+    // 460: WitchsJelly x1.00 of 2.06 m, reaching 2.48 m
+    Footprint::new(2.06, [0.1012, 1.3011, 0.0659, -2.9876, 0.0446, -2.6678, 0.0240, -0.8556]),
+    // 461: WitchsJelly x1.00 of 2.42 m, reaching 2.76 m
+    Footprint::new(2.42, [0.0812, -1.6864, 0.0353, -2.5784, 0.0304, 2.0799, 0.0138, -0.2947]),
+    // 462: WitchsJelly x1.00 of 2.45 m, reaching 2.88 m
+    Footprint::new(2.45, [0.0998, 1.2048, 0.0532, 3.1358, 0.0411, -2.5068, 0.0191, 2.9316]),
+    // 463: WitchsJelly x1.00 of 2.39 m, reaching 2.85 m
+    Footprint::new(2.39, [0.0782, -0.3445, 0.0461, 3.1365, 0.0451, -0.1414, 0.0265, -3.0325]),
+    // 464: WitchsJelly x1.00 of 1.69 m, reaching 1.90 m
+    Footprint::new(1.69, [0.0608, -1.2652, 0.0478, 1.9320, 0.0299, -1.9019, 0.0150, -2.8589]),
+    // 465: WitchsJelly x1.00 of 2.38 m, reaching 2.73 m
+    Footprint::new(2.38, [0.0789, 0.4090, 0.0390, 1.2783, 0.0241, 1.4702, 0.0197, 0.2962]),
+    // 466: WitchsJelly x1.00 of 1.76 m, reaching 1.99 m
+    Footprint::new(1.76, [0.0721, 1.4621, 0.0512, 1.3271, 0.0412, -1.8108, 0.0239, -2.2325]),
+    // 467: WitchsJelly x1.00 of 1.69 m, reaching 1.86 m
+    Footprint::new(1.69, [0.0829, -0.3801, 0.0300, -1.6711, 0.0259, 2.1934, 0.0142, -2.2142]),
+    // 468: WitchsJelly x1.00 of 1.81 m, reaching 2.17 m
+    Footprint::new(1.81, [0.1681, 2.3570, 0.0826, 3.1137, 0.0526, 1.4738, 0.0386, 3.0775]),
+    // 469: WitchsJelly x1.00 of 1.51 m, reaching 1.78 m
+    Footprint::new(1.51, [0.1245, -0.1377, 0.0578, 0.0360, 0.0298, 2.4501, 0.0197, -0.2886]),
+    // 470: WitchsJelly x1.00 of 1.55 m, reaching 1.71 m
+    Footprint::new(1.55, [0.0762, 3.0632, 0.0543, 0.6073, 0.0342, 2.4255, 0.0200, 0.1546]),
+    // 471: WitchsJelly x1.00 of 2.08 m, reaching 2.54 m
+    Footprint::new(2.08, [0.1361, 1.4628, 0.0659, -1.9818, 0.0530, 1.2769, 0.0491, 1.1070]),
+    // 472: WitchsJelly x1.00 of 1.66 m, reaching 1.96 m
+    Footprint::new(1.66, [0.1285, 3.0488, 0.0649, 2.2726, 0.0288, 2.8359, 0.0189, -0.4641]),
+    // 473: MerryGhost x1.00 of 1.75 m, reaching 2.00 m
+    Footprint::new(1.75, [0.1053, 1.9084, 0.0453, -0.6415, 0.0352, -1.1430, 0.0409, -0.5579]),
+    // 474: MerryGhost x1.00 of 14 m, reaching 16.49 m
+    Footprint::new(14.00, [0.0987, 0.5921, 0.0550, -2.2914, 0.0449, 1.9263, 0.0313, 0.9741]),
+    // 475: MerryGhost x1.00 of 1.75 m, reaching 2.08 m
+    Footprint::new(1.75, [0.1297, 0.6990, 0.0429, -0.6335, 0.0285, 0.6853, 0.0364, -1.6598]),
+    // 476: MerryGhost x1.00 of 7 m, reaching 8.06 m
+    Footprint::new(7.00, [0.1201, -2.3578, 0.0906, -0.6037, 0.0592, -2.6409, 0.0501, 1.2258]),
+    // 477: MerryGhost x1.00 of 7 m, reaching 8.02 m
+    Footprint::new(7.00, [0.0965, 1.3191, 0.0577, 2.3778, 0.0378, -1.3522, 0.0205, 0.1935]),
+    // 478: MerryGhost x1.00 of 3.5 m, reaching 4.09 m
+    Footprint::new(3.50, [0.1239, 0.3574, 0.0670, -2.1920, 0.0407, -1.2395, 0.0168, 1.6476]),
+    // 479: MerryGhost x1.00 of 1.75 m, reaching 2.10 m
+    Footprint::new(1.75, [0.1210, -0.4565, 0.0804, -0.6293, 0.0562, -2.5266, 0.0218, 1.9495]),
+    // 480: MerryGhost x1.00 of 1.75 m, reaching 2.09 m
+    Footprint::new(1.75, [0.0934, 2.9314, 0.0957, -2.6507, 0.0575, 2.2396, 0.0237, 0.7364]),
+    // 481: MerryGhost x1.00 of 14 m, reaching 17.27 m
+    Footprint::new(14.00, [0.1293, 0.0750, 0.0506, -2.3320, 0.0536, -0.1979, 0.0337, 2.0659]),
+    // 482: MerryGhost x1.00 of 1.75 m, reaching 2.00 m
+    Footprint::new(1.75, [0.1100, 0.2466, 0.0636, 0.1324, 0.0372, -2.0570, 0.0159, 2.2873]),
+    // 483: MerryGhost x1.00 of 1.75 m, reaching 2.08 m
+    Footprint::new(1.75, [0.1107, -0.6161, 0.0437, 2.2667, 0.0330, -0.3738, 0.0262, 0.6420]),
+    // 484: MerryGhost x1.00 of 7 m, reaching 8.06 m
+    Footprint::new(7.00, [0.0894, 2.2687, 0.0934, 2.6271, 0.0465, 0.4840, 0.0234, -2.9257]),
+    // 485: MerryGhost x1.00 of 3.5 m, reaching 3.87 m
+    Footprint::new(3.50, [0.0712, 0.8386, 0.0512, -2.4419, 0.0298, -2.2878, 0.0171, 0.3737]),
+    // 486: MerryGhost x1.00 of 1.75 m, reaching 1.98 m
+    Footprint::new(1.75, [0.0820, 0.6241, 0.0366, 0.5171, 0.0259, -0.9928, 0.0207, -0.4296]),
+    // 487: MerryGhost x1.00 of 3.5 m, reaching 4.45 m
+    Footprint::new(3.50, [0.1319, 0.0188, 0.0814, -2.4641, 0.0729, -0.3914, 0.0377, 1.6611]),
+    // 488: MerryGhost x1.00 of 1.75 m, reaching 2.02 m
+    Footprint::new(1.75, [0.1029, -2.9569, 0.0463, -2.7992, 0.0282, 2.6482, 0.0217, 1.7094]),
+    // 489: MerryGhost x1.00 of 14 m, reaching 17.60 m
+    Footprint::new(14.00, [0.1362, 1.1569, 0.0684, 0.1582, 0.0638, 0.1693, 0.0466, 1.2577]),
+    // 490: MerryGhost x1.00 of 3.5 m, reaching 4.04 m
+    Footprint::new(3.50, [0.0802, -2.1316, 0.0487, -1.8836, 0.0374, 1.9611, 0.0161, 1.8618]),
+    // 491: MerryGhost x1.00 of 1.75 m, reaching 2.04 m
+    Footprint::new(1.75, [0.0976, 1.8079, 0.0493, 2.8070, 0.0306, -1.2296, 0.0180, -2.4543]),
+    // 492: MerryGhost x1.00 of 14 m, reaching 16.25 m
+    Footprint::new(14.00, [0.0969, 2.2403, 0.0291, -2.1993, 0.0289, -2.7787, 0.0252, -0.8733]),
+    // 493: MerryGhost x1.00 of 7 m, reaching 8.51 m
+    Footprint::new(7.00, [0.1419, 0.2158, 0.0995, -1.4971, 0.0447, -2.3927, 0.0310, -0.3568]),
+    // 494: MerryGhost x1.00 of 14 m, reaching 17.37 m
+    Footprint::new(14.00, [0.1241, -2.6759, 0.0743, -0.4473, 0.0307, 1.5339, 0.0239, -2.0430]),
+    // 495: MerryGhost x1.00 of 14 m, reaching 16.18 m
+    Footprint::new(14.00, [0.0802, 2.8349, 0.0480, 1.4408, 0.0215, 0.7341, 0.0204, -0.8000]),
+    // 496: MerryGhost x1.00 of 1.75 m, reaching 2.05 m
+    Footprint::new(1.75, [0.0855, -2.5346, 0.0609, 1.8028, 0.0266, 0.9875, 0.0176, 0.8691]),
+    // 497: MerryGhost x1.00 of 3.5 m, reaching 4.09 m
+    Footprint::new(3.50, [0.1208, 0.3194, 0.0563, 0.5287, 0.0462, -2.1311, 0.0293, 0.0359]),
+    // 498: MerryGhost x1.00 of 14 m, reaching 16.20 m
+    Footprint::new(14.00, [0.0821, -3.0164, 0.0644, 3.1030, 0.0266, 0.3270, 0.0274, 1.0128]),
+    // 499: MerryGhost x1.00 of 3.5 m, reaching 4.28 m
+    Footprint::new(3.50, [0.1512, -0.6455, 0.0624, 2.0943, 0.0582, 0.4443, 0.0355, 0.5146]),
+    // 500: MerryGhost x1.00 of 7 m, reaching 8.39 m
+    Footprint::new(7.00, [0.0919, -0.8855, 0.0632, -2.1912, 0.0310, 3.0723, 0.0311, -2.7940]),
+    // 501: MerryGhost x1.00 of 1.75 m, reaching 1.94 m
+    Footprint::new(1.75, [0.0936, -0.6685, 0.0282, -2.7290, 0.0197, 1.7558, 0.0135, -3.0240]),
+    // 502: MerryGhost x1.00 of 7 m, reaching 8.25 m
+    Footprint::new(7.00, [0.0921, 1.9166, 0.0702, 1.6102, 0.0319, -1.7884, 0.0397, -1.2403]),
+    // 503: MerryGhost x1.00 of 14 m, reaching 16.71 m
+    Footprint::new(14.00, [0.1115, -2.5070, 0.0712, -1.2646, 0.0332, -1.2416, 0.0241, 1.5621]),
+    // 504: MerryGhost x1.00 of 7 m, reaching 8.88 m
+    Footprint::new(7.00, [0.1554, 0.1676, 0.1075, 2.0069, 0.0535, 0.8094, 0.0283, 1.9360]),
+    // 505: MerryGhost x1.00 of 7 m, reaching 7.94 m
+    Footprint::new(7.00, [0.1218, 1.7895, 0.0390, 2.0923, 0.0412, 0.9192, 0.0226, 0.7484]),
+    // 506: MerryGhost x1.00 of 14 m, reaching 16.91 m
+    Footprint::new(14.00, [0.1061, 0.5941, 0.0837, -3.0834, 0.0548, -2.6528, 0.0407, -1.9057]),
+    // 507: MerryGhost x1.00 of 1.75 m, reaching 2.00 m
+    Footprint::new(1.75, [0.0949, 0.9631, 0.0346, 0.2815, 0.0208, -0.4504, 0.0214, 1.0358]),
+    // 508: MerryGhost x1.00 of 1.75 m, reaching 1.98 m
+    Footprint::new(1.75, [0.0838, 2.7891, 0.0489, -1.9023, 0.0283, 2.2999, 0.0268, 0.7749]),
+    // 509: MerryGhost x1.00 of 14 m, reaching 17.42 m
+    Footprint::new(14.00, [0.1323, -0.0325, 0.1062, 0.9771, 0.0552, -1.9167, 0.0415, -0.1782]),
+    // 510: MerryGhost x1.00 of 3.5 m, reaching 3.89 m
+    Footprint::new(3.50, [0.0566, -2.1034, 0.0411, 0.1862, 0.0326, 0.0108, 0.0227, -2.5450]),
+    // 511: MerryGhost x1.00 of 7 m, reaching 8.03 m
+    Footprint::new(7.00, [0.0621, -2.9998, 0.0553, 0.5424, 0.0338, -1.7198, 0.0175, -2.7603]),
+    // 512: MerryGhost x1.00 of 14 m, reaching 17.29 m
+    Footprint::new(14.00, [0.1601, -1.1439, 0.0680, 0.3877, 0.0669, -1.4348, 0.0471, 2.3558]),
+    // 513: MerryGhost x1.00 of 1.75 m, reaching 2.18 m
+    Footprint::new(1.75, [0.1528, 1.2921, 0.0601, -2.2601, 0.0541, 0.8904, 0.0414, 0.3023]),
+    // 514: MerryGhost x1.00 of 7 m, reaching 8.22 m
+    Footprint::new(7.00, [0.1407, 2.7595, 0.0586, -2.1871, 0.0453, 1.8275, 0.0282, 3.1242]),
+    // 515: MerryGhost x1.00 of 3.5 m, reaching 4.00 m
+    Footprint::new(3.50, [0.0731, 1.3156, 0.0456, -1.3877, 0.0378, -1.8978, 0.0281, 1.7569]),
+    // 516: MerryGhost x1.00 of 3.5 m, reaching 4.25 m
+    Footprint::new(3.50, [0.1507, -2.1835, 0.0726, -2.3339, 0.0456, 0.1237, 0.0479, -2.9560]),
+    // 517: MerryGhost x1.00 of 14 m, reaching 18.16 m
+    Footprint::new(14.00, [0.1767, 1.7761, 0.0622, -0.0611, 0.0428, 2.8552, 0.0316, 0.8703]),
+    // 518: MerryGhost x1.00 of 3.5 m, reaching 4.17 m
+    Footprint::new(3.50, [0.1114, -1.0574, 0.0577, -0.8652, 0.0386, -0.1691, 0.0161, -0.8284]),
+    // 519: MerryGhost x1.00 of 1.75 m, reaching 2.03 m
+    Footprint::new(1.75, [0.1215, 1.4100, 0.0495, 0.3357, 0.0322, 1.2352, 0.0210, -2.4615]),
+    // 520: MerryGhost x1.00 of 7 m, reaching 7.63 m
+    Footprint::new(7.00, [0.0779, -2.7276, 0.0378, 1.7483, 0.0223, 2.7250, 0.0242, 2.5585]),
+    // 521: MerryGhost x1.00 of 1.75 m, reaching 2.15 m
+    Footprint::new(1.75, [0.1212, -0.2073, 0.0763, -0.4347, 0.0464, -2.0316, 0.0205, -1.7942]),
+    // 522: MerryGhost x1.00 of 14 m, reaching 16.44 m
+    Footprint::new(14.00, [0.0818, 0.1460, 0.0479, -2.7057, 0.0398, -0.5282, 0.0276, 1.9846]),
+    // 523: MerryGhost x1.00 of 7 m, reaching 7.86 m
+    Footprint::new(7.00, [0.0764, -2.7659, 0.0623, -2.7902, 0.0345, 3.0184, 0.0207, -1.5134]),
+    // 524: MerryGhost x1.00 of 7 m, reaching 7.81 m
+    Footprint::new(7.00, [0.0592, 1.6877, 0.0512, 1.6869, 0.0274, -1.7311, 0.0228, 2.8066]),
+    // 525: MerryGhost x1.00 of 1.75 m, reaching 1.98 m
+    Footprint::new(1.75, [0.0706, 2.3062, 0.0427, -0.7740, 0.0332, 2.4322, 0.0279, -0.7051]),
+    // 526: MerryGhost x1.00 of 7 m, reaching 8.27 m
+    Footprint::new(7.00, [0.1386, 1.8890, 0.0507, -1.8577, 0.0275, 2.0171, 0.0248, 1.8324]),
+    // 527: MerryGhost x1.00 of 1.75 m, reaching 2.04 m
+    Footprint::new(1.75, [0.0993, -1.1903, 0.0508, 2.2413, 0.0334, 0.0130, 0.0192, 2.1020]),
+    // 528: MerryGhost x1.00 of 14 m, reaching 17.24 m
+    Footprint::new(14.00, [0.1714, -1.3622, 0.0631, -0.3699, 0.0360, -2.7818, 0.0323, 0.7564]),
+    // 529: MerryGhost x1.00 of 1.75 m, reaching 1.97 m
+    Footprint::new(1.75, [0.0974, -2.3468, 0.0460, -2.5108, 0.0416, -1.5240, 0.0334, -2.2422]),
+    // 530: MerryGhost x1.00 of 3.5 m, reaching 3.86 m
+    Footprint::new(3.50, [0.0722, 0.4760, 0.0559, 2.2647, 0.0212, -2.9709, 0.0174, -0.3356]),
+    // 531: MerryGhost x1.00 of 3.5 m, reaching 4.25 m
+    Footprint::new(3.50, [0.1006, -2.4966, 0.0499, -0.0175, 0.0436, 1.3111, 0.0299, -2.1915]),
+    // 532: MerryGhost x1.00 of 7 m, reaching 8.98 m
+    Footprint::new(7.00, [0.1751, 1.0949, 0.0587, -2.9778, 0.0658, 2.2168, 0.0293, -1.0355]),
+    // 533: MerryGhost x1.00 of 1.75 m, reaching 2.24 m
+    Footprint::new(1.75, [0.1675, 0.9026, 0.0669, -0.4749, 0.0623, -2.5180, 0.0346, 0.9383]),
+    // 534: MerryGhost x1.00 of 3.5 m, reaching 4.09 m
+    Footprint::new(3.50, [0.1057, 2.1655, 0.0473, 2.3286, 0.0343, -2.1742, 0.0236, 2.7825]),
+    // 535: MerryGhost x1.00 of 7 m, reaching 8.02 m
+    Footprint::new(7.00, [0.0949, -0.4179, 0.0366, 0.6983, 0.0313, -2.8586, 0.0230, -0.3695]),
+    // 536: MerryGhost x1.00 of 7 m, reaching 7.71 m
+    Footprint::new(7.00, [0.0946, -2.1744, 0.0282, -1.8119, 0.0219, -0.0447, 0.0149, -1.2446]),
+    // 537: MerryGhost x1.00 of 7 m, reaching 7.86 m
+    Footprint::new(7.00, [0.0969, -1.7455, 0.0648, -0.6683, 0.0409, -0.6945, 0.0277, 0.7727]),
+    // 538: MerryGhost x1.00 of 3.5 m, reaching 3.93 m
+    Footprint::new(3.50, [0.0797, 1.4470, 0.0698, 0.5864, 0.0331, -0.5004, 0.0201, -1.0430]),
+    // 539: MerryGhost x1.00 of 14 m, reaching 16.31 m
+    Footprint::new(14.00, [0.1247, 0.9647, 0.0510, -2.0789, 0.0422, -2.7540, 0.0301, 2.1303]),
+    // 540: MerryGhost x1.00 of 7 m, reaching 8.26 m
+    Footprint::new(7.00, [0.1239, 0.1932, 0.0637, -0.4759, 0.0315, -3.0041, 0.0328, -1.1050]),
+    // 541: MerryGhost x1.00 of 14 m, reaching 16.89 m
+    Footprint::new(14.00, [0.0977, -3.0979, 0.0737, -2.1432, 0.0517, 0.7323, 0.0364, -3.0148]),
+    // 542: MerryGhost x1.00 of 1.75 m, reaching 2.07 m
+    Footprint::new(1.75, [0.1274, 2.2399, 0.0727, 2.9710, 0.0591, 2.2048, 0.0338, 1.8845]),
+    // 543: MerryGhost x1.00 of 3.5 m, reaching 4.30 m
+    Footprint::new(3.50, [0.1517, -3.1142, 0.0673, -2.6077, 0.0576, -2.0764, 0.0470, 1.8971]),
+    // 544: MerryGhost x1.00 of 1.75 m, reaching 1.97 m
+    Footprint::new(1.75, [0.0886, 1.3093, 0.0401, -2.2661, 0.0276, -1.6839, 0.0235, 0.1436]),
+    // 545: MerryGhost x1.00 of 3.5 m, reaching 4.05 m
+    Footprint::new(3.50, [0.1403, 1.1064, 0.0651, -2.6976, 0.0387, -1.6347, 0.0293, 2.5496]),
+    // 546: MerryGhost x1.00 of 14 m, reaching 17.80 m
+    Footprint::new(14.00, [0.1347, -0.5446, 0.0996, -0.8469, 0.0654, -0.8463, 0.0449, 2.6279]),
+    // 547: MerryGhost x1.00 of 3.5 m, reaching 4.29 m
+    Footprint::new(3.50, [0.1473, 0.8942, 0.0782, -2.6957, 0.0410, 1.7975, 0.0369, 0.9609]),
+    // 548: MerryGhost x1.00 of 7 m, reaching 8.01 m
+    Footprint::new(7.00, [0.0843, -1.5516, 0.0505, -3.0938, 0.0405, 1.6393, 0.0200, -1.4468]),
+    // 549: MerryGhost x1.00 of 3.5 m, reaching 3.96 m
+    Footprint::new(3.50, [0.0739, 2.7735, 0.0396, -1.6305, 0.0383, 1.2532, 0.0162, 0.6291]),
+    // 550: MerryGhost x1.00 of 3.5 m, reaching 3.88 m
+    Footprint::new(3.50, [0.0777, 0.4608, 0.0390, 2.1805, 0.0250, 1.6585, 0.0185, -1.3692]),
+    // 551: MerryGhost x1.00 of 14 m, reaching 16.82 m
+    Footprint::new(14.00, [0.0999, -2.3744, 0.0471, 0.3351, 0.0353, 2.3359, 0.0263, -2.0522]),
+    // 552: MerryGhost x1.00 of 3.5 m, reaching 4.21 m
+    Footprint::new(3.50, [0.1157, -0.9115, 0.1098, 1.6206, 0.0570, 1.4495, 0.0294, 0.3757]),
+    // 553: MerryGhost x1.00 of 1.75 m, reaching 2.09 m
+    Footprint::new(1.75, [0.1540, 2.5311, 0.0649, -0.0186, 0.0563, 1.8188, 0.0352, 2.8169]),
+    // 554: MerryGhost x1.00 of 3.5 m, reaching 4.11 m
+    Footprint::new(3.50, [0.1116, -2.2924, 0.0789, 0.4166, 0.0409, -2.3603, 0.0294, 2.6915]),
+    // 555: MerryGhost x1.00 of 1.75 m, reaching 2.10 m
+    Footprint::new(1.75, [0.1226, -2.7843, 0.0440, 1.7376, 0.0304, 2.0770, 0.0267, -0.0119]),
+    // 556: MerryGhost x1.00 of 7 m, reaching 8.53 m
+    Footprint::new(7.00, [0.0887, 0.6163, 0.0560, 1.3338, 0.0511, 2.4304, 0.0411, 1.7078]),
+    // 557: MerryGhost x1.00 of 14 m, reaching 16.63 m
+    Footprint::new(14.00, [0.0969, -0.3336, 0.0454, -0.5302, 0.0358, -0.0769, 0.0168, -1.2425]),
+    // 558: MerryGhost x1.00 of 14 m, reaching 16.44 m
+    Footprint::new(14.00, [0.1076, 2.6638, 0.1018, 1.1619, 0.0591, 2.5253, 0.0259, -2.1638]),
+    // 559: MerryGhost x1.00 of 3.5 m, reaching 3.96 m
+    Footprint::new(3.50, [0.0730, -1.1740, 0.0465, -2.9509, 0.0259, 1.5071, 0.0178, 1.9845]),
+    // 560: MerryGhost x1.00 of 3.5 m, reaching 3.97 m
+    Footprint::new(3.50, [0.1067, 2.6830, 0.0516, -1.6960, 0.0301, 2.4608, 0.0144, 0.0350]),
+    // 561: MerryGhost x1.00 of 14 m, reaching 17.01 m
+    Footprint::new(14.00, [0.1287, -1.1356, 0.0533, -0.4930, 0.0520, 2.6676, 0.0319, -0.8561]),
+    // 562: MerryGhost x1.00 of 14 m, reaching 16.64 m
+    Footprint::new(14.00, [0.0977, -1.4420, 0.0546, 1.0857, 0.0370, -2.7750, 0.0251, -2.1528]),
+    // 563: MerryGhost x1.00 of 3.5 m, reaching 4.21 m
+    Footprint::new(3.50, [0.1818, -1.1631, 0.0682, 1.3842, 0.0599, 0.1474, 0.0352, -1.3884]),
+    // 564: MerryGhost x1.00 of 7 m, reaching 7.96 m
+    Footprint::new(7.00, [0.1015, -2.0164, 0.0525, -2.2186, 0.0301, -0.0463, 0.0189, 2.3815]),
+    // 565: MerryGhost x1.00 of 14 m, reaching 16.72 m
+    Footprint::new(14.00, [0.1305, -2.6935, 0.0971, -2.5553, 0.0485, 0.2147, 0.0410, -1.5837]),
+    // 566: MerryGhost x1.00 of 14 m, reaching 16.58 m
+    Footprint::new(14.00, [0.0968, -0.1321, 0.0534, 1.3676, 0.0400, -0.7471, 0.0276, 1.6766]),
+    // 567: MerryGhost x1.00 of 7 m, reaching 8.76 m
+    Footprint::new(7.00, [0.1399, 2.9401, 0.1093, -2.3510, 0.0422, -0.0775, 0.0319, -1.9165]),
+    // 568: MerryGhost x1.00 of 1.75 m, reaching 2.22 m
+    Footprint::new(1.75, [0.1677, -2.0114, 0.0581, -0.8436, 0.0690, 2.2900, 0.0452, -0.1912]),
+    // 569: MerryGhost x1.00 of 14 m, reaching 16.10 m
+    Footprint::new(14.00, [0.1048, 1.5132, 0.0482, -1.0893, 0.0305, 0.8580, 0.0236, -2.0526]),
+    // 570: MerryGhost x1.00 of 1.75 m, reaching 2.33 m
+    Footprint::new(1.75, [0.1779, -3.0308, 0.0982, 2.1325, 0.0333, 0.1611, 0.0263, -0.6955]),
+    // 571: MerryGhost x1.00 of 1.75 m, reaching 2.09 m
+    Footprint::new(1.75, [0.0918, 2.4341, 0.0702, -2.4068, 0.0368, -0.7848, 0.0228, -1.6794]),
+    // 572: MerryGhost x1.00 of 1.75 m, reaching 2.06 m
+    Footprint::new(1.75, [0.1291, -0.7782, 0.0699, -1.9377, 0.0565, 0.0300, 0.0357, 0.4736]),
+    // 573: MerryGhost x1.00 of 3.5 m, reaching 4.24 m
+    Footprint::new(3.50, [0.1132, -0.0981, 0.0501, -0.6069, 0.0396, -1.0354, 0.0277, 0.3182]),
+    // 574: MerryGhost x1.00 of 3.5 m, reaching 4.25 m
+    Footprint::new(3.50, [0.1721, 1.3108, 0.0679, 1.4067, 0.0522, -1.2000, 0.0262, -3.0167]),
+    // 575: MerryGhost x1.00 of 1.75 m, reaching 2.05 m
+    Footprint::new(1.75, [0.1153, 1.0540, 0.0523, -0.0261, 0.0337, 1.0950, 0.0177, -0.1853]),
+    // 576: MerryGhost x1.00 of 14 m, reaching 16.77 m
+    Footprint::new(14.00, [0.1363, -2.6918, 0.0638, 2.5818, 0.0527, -0.7040, 0.0352, 1.0393]),
+    // 577: MerryGhost x1.00 of 14 m, reaching 16.14 m
+    Footprint::new(14.00, [0.0761, -0.6109, 0.0651, -0.9049, 0.0335, -1.2255, 0.0218, 1.5244]),
+    // 578: MerryGhost x1.00 of 7 m, reaching 7.82 m
+    Footprint::new(7.00, [0.0973, -1.3363, 0.0347, -2.2305, 0.0339, 0.7854, 0.0166, -3.1108]),
+    // 579: MerryGhost x1.00 of 3.5 m, reaching 4.52 m
+    Footprint::new(3.50, [0.1234, 2.0126, 0.1003, -0.9193, 0.0557, -2.8909, 0.0412, 2.2145]),
+    // 580: MerryGhost x1.00 of 7 m, reaching 7.78 m
+    Footprint::new(7.00, [0.0942, 0.1183, 0.0589, -1.5513, 0.0259, 2.9788, 0.0246, 2.3048]),
+    // 581: MerryGhost x1.00 of 3.5 m, reaching 3.92 m
+    Footprint::new(3.50, [0.0790, -1.5432, 0.0390, 2.9196, 0.0264, -0.6597, 0.0202, 1.3393]),
+    // 582: MerryGhost x1.00 of 7 m, reaching 8.00 m
+    Footprint::new(7.00, [0.0823, -3.0297, 0.0480, -2.4929, 0.0248, -2.1888, 0.0185, -0.0498]),
+    // 583: MerryGhost x1.00 of 3.5 m, reaching 4.30 m
+    Footprint::new(3.50, [0.1145, -1.4334, 0.0629, -1.6281, 0.0409, 3.0070, 0.0270, -2.6574]),
+    // 584: MerryGhost x1.00 of 14 m, reaching 16.04 m
+    Footprint::new(14.00, [0.1330, -0.5345, 0.0701, 1.3044, 0.0499, 2.0463, 0.0268, -2.6955]),
+    // 585: MerryGhost x1.00 of 14 m, reaching 16.59 m
+    Footprint::new(14.00, [0.1201, -2.8815, 0.0572, 0.1702, 0.0293, 2.2476, 0.0233, 2.3305]),
+    // 586: MerryGhost x1.00 of 14 m, reaching 17.33 m
+    Footprint::new(14.00, [0.1383, 2.0629, 0.0675, -0.8468, 0.0500, -1.0207, 0.0327, 1.7547]),
+    // 587: MerryGhost x1.00 of 7 m, reaching 7.91 m
+    Footprint::new(7.00, [0.0878, 2.1354, 0.0308, 1.2884, 0.0223, 2.8956, 0.0225, -1.6541]),
+    // 588: MerryGhost x1.00 of 3.5 m, reaching 4.30 m
+    Footprint::new(3.50, [0.1399, 0.7775, 0.0706, -1.1321, 0.0699, 1.4210, 0.0466, 1.5975]),
+    // 589: MerryGhost x1.00 of 1.75 m, reaching 2.01 m
+    Footprint::new(1.75, [0.1344, 2.3031, 0.0683, -1.2909, 0.0372, 1.2547, 0.0230, -1.5329]),
+    // 590: MerryGhost x1.00 of 7 m, reaching 8.62 m
+    Footprint::new(7.00, [0.1599, -0.5437, 0.0740, 0.1406, 0.0622, 2.9698, 0.0255, -0.5089]),
+    // 591: MerryGhost x1.00 of 7 m, reaching 8.17 m
+    Footprint::new(7.00, [0.0811, -0.6664, 0.0504, -0.3954, 0.0356, -1.7119, 0.0148, -2.3429]),
+    // 592: MerryGhost x1.00 of 7 m, reaching 8.36 m
+    Footprint::new(7.00, [0.1672, 0.0425, 0.0549, 3.1202, 0.0353, 2.2754, 0.0295, 1.3736]),
+    // 593: Lightning x0.81 of 4 m, reaching 4.02 m, shrunk from x1.13: Road(Vec2(-526.71826, 588.1))
+    Footprint::new(3.24, [0.1463, 1.0295, 0.0978, 2.3212, 0.0584, -2.4802, 0.0433, 1.3624]),
+    // 594: Lightning x0.84 of 4 m, reaching 4.00 m, shrunk from x1.04: Road(Vec2(-525.5518, 585.9694))
+    Footprint::new(3.35, [0.0818, 2.4914, 0.0479, -2.1185, 0.0455, -0.3124, 0.0294, 1.3967]),
+    // 595: Lightning x0.82 of 4 m, reaching 4.02 m, shrunk from x0.84: Road(Vec2(-512.48596, 541.686))
+    Footprint::new(3.28, [0.1113, 1.9939, 0.0699, -1.3069, 0.0347, 2.5556, 0.0331, 0.0124]),
+    // 596: Lightning x0.83 of 4 m, reaching 3.82 m
+    Footprint::new(3.34, [0.1067, 1.6750, 0.0697, -2.3795, 0.0462, 1.2391, 0.0373, 1.6222]),
+    // 597: Lightning x0.80 of 4 m, reaching 3.82 m
+    Footprint::new(3.20, [0.1193, -0.8272, 0.0653, 0.3124, 0.0330, 0.7545, 0.0289, -0.6500]),
+    // 598: Lightning x0.89 of 4 m, reaching 4.00 m, shrunk from x1.13: Road(Vec2(-260.75638, 97.1))
+    Footprint::new(3.55, [0.1236, -1.7173, 0.0425, 0.9589, 0.0321, -0.4057, 0.0182, 2.2048]),
+    // 599: Lightning x0.84 of 4 m, reaching 4.00 m, shrunk from x1.00: Road(Vec2(-51.042706, 231.0))
+    Footprint::new(3.37, [0.1073, -0.8164, 0.0486, 2.2234, 0.0443, 2.7693, 0.0358, 0.4983]),
+    // 600: Lightning x0.87 of 4 m, reaching 3.99 m, shrunk from x0.89: Road(Vec2(-48.11082, 222.76747))
+    Footprint::new(3.49, [0.1009, -2.8408, 0.0532, 2.5722, 0.0342, -0.6628, 0.0172, 2.6575]),
+    // 601: Lightning x0.87 of 4 m, reaching 4.00 m, shrunk from x0.87: Road(Vec2(77.33302, -656.99896))
+    Footprint::new(3.48, [0.1279, -3.0234, 0.0556, 2.5319, 0.0550, 2.3392, 0.0500, -3.1268]),
+    // 602: Lightning x0.88 of 4 m, reaching 4.00 m, shrunk from x1.07: Road(Vec2(83.02184, -669.4))
+    Footprint::new(3.53, [0.0612, -1.9555, 0.0468, -0.1549, 0.0284, 1.8411, 0.0185, -0.3382]),
+    // 603: HeatPatch x1.00 of 14.66 m, reaching 16.55 m
+    Footprint::new(14.66, [0.0854, 1.1983, 0.0418, -2.5692, 0.0213, -1.9073, 0.0227, -2.1745]),
+    // 604: HeatPatch x1.00 of 13.71 m, reaching 16.11 m
+    Footprint::new(13.71, [0.0882, -2.2887, 0.0601, -1.6218, 0.0371, -2.1657, 0.0358, 2.7844]),
+    // 605: HeatPatch x1.00 of 16.9 m, reaching 20.04 m
+    Footprint::new(16.90, [0.0935, -2.8793, 0.0777, 0.7671, 0.0304, 2.5125, 0.0353, -1.3870]),
+    // 606: HeatPatch x1.00 of 13.17 m, reaching 16.38 m
+    Footprint::new(13.17, [0.1355, -0.8239, 0.0535, 2.9260, 0.0580, -0.6433, 0.0326, 0.7642]),
+    // 607: HeatPatch x1.00 of 17.02 m, reaching 20.85 m
+    Footprint::new(17.02, [0.1761, -2.1881, 0.0703, -2.0647, 0.0446, -2.3551, 0.0470, -0.0193]),
+    // 608: HeatPatch x1.00 of 13.61 m, reaching 15.23 m
+    Footprint::new(13.61, [0.0507, 0.1827, 0.0458, 0.3168, 0.0329, -0.9370, 0.0208, -1.8128]),
+    // 609: HeatPatch x1.00 of 12.93 m, reaching 16.08 m
+    Footprint::new(12.93, [0.1304, 2.0439, 0.1032, -0.4179, 0.0408, -3.0827, 0.0277, -2.2090]),
+    // 610: HeatPatch x1.00 of 8.34 m, reaching 10.90 m
+    Footprint::new(8.34, [0.1645, -1.6167, 0.0702, 1.1087, 0.0580, -2.0565, 0.0542, 1.1023]),
+    // 611: HeatPatch x1.00 of 8.61 m, reaching 9.96 m
+    Footprint::new(8.61, [0.1651, 2.1409, 0.0584, -1.8303, 0.0428, 0.9015, 0.0299, -2.3543]),
+    // 612: HeatPatch x1.00 of 16.26 m, reaching 19.75 m
+    Footprint::new(16.26, [0.1439, 2.8221, 0.0488, -0.1094, 0.0435, -1.2583, 0.0204, -1.3484]),
+    // 613: HeatPatch x1.00 of 10.34 m, reaching 13.23 m
+    Footprint::new(10.34, [0.1728, -1.0231, 0.0583, 0.1790, 0.0664, -1.4203, 0.0360, -2.3801]),
+    // 614: HeatPatch x1.00 of 9.06 m, reaching 10.62 m
+    Footprint::new(9.06, [0.1507, -1.6605, 0.0682, 1.8144, 0.0444, -1.4236, 0.0566, -2.5047]),
+    // 615: HeatPatch x1.00 of 15.73 m, reaching 19.24 m
+    Footprint::new(15.73, [0.0915, 0.4422, 0.0736, -1.6749, 0.0523, 2.8808, 0.0376, -0.4142]),
+    // 616: HeatPatch x1.00 of 13.71 m, reaching 17.65 m
+    Footprint::new(13.71, [0.1156, 1.6841, 0.0810, -3.0599, 0.0748, -2.6738, 0.0314, -2.2808]),
+    // 617: HeatPatch x1.00 of 18.45 m, reaching 23.52 m
+    Footprint::new(18.45, [0.1622, -1.0727, 0.0858, 2.9804, 0.0437, -0.4566, 0.0312, 1.5893]),
+    // 618: HeatPatch x1.00 of 8.19 m, reaching 8.94 m
+    Footprint::new(8.19, [0.0655, 3.0515, 0.0463, -1.8866, 0.0310, 2.5745, 0.0175, 0.0148]),
+    // 619: HeatPatch x1.00 of 13.26 m, reaching 15.22 m
+    Footprint::new(13.26, [0.0683, -1.3554, 0.0598, 0.6273, 0.0265, 1.1559, 0.0267, -1.7060]),
+    // 620: HeatPatch x1.00 of 9.74 m, reaching 12.62 m
+    Footprint::new(9.74, [0.1858, 0.4883, 0.0736, -2.5514, 0.0525, -0.8704, 0.0334, 3.0562]),
+    // 621: HeatPatch x1.00 of 17.27 m, reaching 21.45 m
+    Footprint::new(17.27, [0.1493, 1.9900, 0.1024, -0.5303, 0.0438, 2.5450, 0.0324, -2.1257]),
+    // 622: HeatPatch x1.00 of 7.84 m, reaching 9.45 m
+    Footprint::new(7.84, [0.1280, 1.0005, 0.0905, -0.5682, 0.0551, 1.0394, 0.0303, 2.3092]),
+    // 623: HeatPatch x1.00 of 8.39 m, reaching 10.29 m
+    Footprint::new(8.39, [0.1606, -0.0147, 0.0594, 0.6375, 0.0563, 2.0626, 0.0357, -3.1267]),
+    // 624: HeatPatch x1.00 of 13.93 m, reaching 18.34 m
+    Footprint::new(13.93, [0.1582, -1.7831, 0.0796, -2.7178, 0.0469, 2.3455, 0.0338, 1.7844]),
+    // 625: HeatPatch x1.00 of 18.21 m, reaching 21.66 m
+    Footprint::new(18.21, [0.1315, 2.9566, 0.0592, -1.6457, 0.0342, -1.4786, 0.0358, -3.0792]),
+    // 626: HeatPatch x1.00 of 18.06 m, reaching 22.90 m
+    Footprint::new(18.06, [0.1417, 1.6376, 0.0698, 2.6437, 0.0583, -1.2888, 0.0611, -2.4386]),
+    // 627: HeatPatch x1.00 of 8.91 m, reaching 10.17 m
+    Footprint::new(8.91, [0.0951, 1.5841, 0.0616, 0.5350, 0.0300, -2.7953, 0.0194, -1.3449]),
+    // 628: HeatPatch x1.00 of 12.8 m, reaching 15.70 m
+    Footprint::new(12.80, [0.1418, 2.6869, 0.0416, 0.6127, 0.0458, -2.6061, 0.0290, 2.9846]),
+    // 629: HeatPatch x1.00 of 17.64 m, reaching 20.27 m
+    Footprint::new(17.64, [0.0860, -2.8854, 0.0401, -2.8039, 0.0261, 0.8389, 0.0294, -0.9917]),
+    // 630: HeatPatch x1.00 of 8.77 m, reaching 10.94 m
+    Footprint::new(8.77, [0.1417, 1.6849, 0.0911, 0.0021, 0.0386, -0.5572, 0.0300, 3.0255]),
+    // 631: HeatPatch x1.00 of 19.1 m, reaching 23.96 m
+    Footprint::new(19.10, [0.1722, 1.3762, 0.0811, 0.6109, 0.0369, 2.8110, 0.0292, -2.4999]),
+    // 632: HeatPatch x1.00 of 8.02 m, reaching 9.94 m
+    Footprint::new(8.02, [0.1455, -0.8456, 0.0938, 1.1995, 0.0422, 1.8663, 0.0323, 0.6799]),
+    // 633: HeatPatch x1.00 of 7.29 m, reaching 9.33 m
+    Footprint::new(7.29, [0.1412, 0.5842, 0.0937, -2.6951, 0.0381, 1.1556, 0.0294, -0.6438]),
+    // 634: HeatPatch x1.00 of 11.28 m, reaching 12.41 m
+    Footprint::new(11.28, [0.0832, -1.7902, 0.0309, -2.5576, 0.0292, 0.3464, 0.0141, 2.8446]),
+    // 635: HeatPatch x1.00 of 9.39 m, reaching 11.39 m
+    Footprint::new(9.39, [0.1115, 1.5271, 0.0938, -2.7744, 0.0650, -0.0950, 0.0353, -0.3238]),
+    // 636: HeatPatch x1.00 of 9.2 m, reaching 10.47 m
+    Footprint::new(9.20, [0.0855, 1.5150, 0.0392, 0.1015, 0.0364, 2.0912, 0.0174, 1.7905]),
+    // 637: HeatPatch x1.00 of 14.06 m, reaching 16.52 m
+    Footprint::new(14.06, [0.1122, -1.4803, 0.0660, 0.5263, 0.0287, -0.5580, 0.0322, 0.5624]),
+    // 638: HeatPatch x1.00 of 14.83 m, reaching 18.45 m
+    Footprint::new(14.83, [0.1972, -0.4888, 0.0553, 2.5178, 0.0584, 1.5402, 0.0284, 2.0420]),
+    // 639: HeatPatch x1.00 of 15.1 m, reaching 17.63 m
+    Footprint::new(15.10, [0.0988, -2.8220, 0.0720, -0.6508, 0.0501, 0.1071, 0.0394, -0.7908]),
+    // 640: HeatPatch x1.00 of 9.25 m, reaching 11.08 m
+    Footprint::new(9.25, [0.1104, 0.8372, 0.0853, -2.9314, 0.0452, -1.6406, 0.0441, -2.0008]),
+    // 641: HeatPatch x1.00 of 10.9 m, reaching 12.72 m
+    Footprint::new(10.90, [0.1094, -1.7291, 0.0445, 2.3889, 0.0249, -2.4050, 0.0300, -0.5679]),
+    // 642: HeatPatch x1.00 of 8.75 m, reaching 9.91 m
+    Footprint::new(8.75, [0.1026, 1.2394, 0.0497, -0.5036, 0.0403, 0.8154, 0.0223, 2.8611]),
+    // 643: HeatPatch x1.00 of 10.9 m, reaching 12.23 m
+    Footprint::new(10.90, [0.0900, -2.3827, 0.0359, -0.2634, 0.0213, -2.4781, 0.0177, 2.5228]),
+    // 644: HeatPatch x1.00 of 10.04 m, reaching 10.96 m
+    Footprint::new(10.04, [0.0967, 2.6791, 0.0340, 1.9750, 0.0232, 1.8095, 0.0230, 1.8525]),
+    // 645: HeatPatch x1.00 of 11.82 m, reaching 13.23 m
+    Footprint::new(11.82, [0.1015, 1.5488, 0.0345, 2.6223, 0.0236, 1.0509, 0.0203, 1.1150]),
+    // 646: HeatPatch x1.00 of 18.95 m, reaching 24.04 m
+    Footprint::new(18.95, [0.1400, 0.2608, 0.0790, -2.9730, 0.0340, -0.2314, 0.0294, 2.4454]),
+    // 647: HeatPatch x1.00 of 15.19 m, reaching 18.17 m
+    Footprint::new(15.19, [0.1332, 2.7934, 0.0802, -0.4176, 0.0345, 2.3956, 0.0311, -2.7759]),
+    // 648: HeatPatch x1.00 of 8.41 m, reaching 10.08 m
+    Footprint::new(8.41, [0.0917, -1.4234, 0.0820, -2.6975, 0.0459, -3.1065, 0.0356, -0.0602]),
+    // 649: HeatPatch x1.00 of 7.98 m, reaching 9.16 m
+    Footprint::new(7.98, [0.1117, 2.7539, 0.0588, 0.9943, 0.0381, -3.1140, 0.0243, -1.1163]),
+    // 650: HeatPatch x1.00 of 18.59 m, reaching 22.43 m
+    Footprint::new(18.59, [0.1695, 2.6372, 0.0806, 0.0581, 0.0566, 2.3215, 0.0395, -0.0766]),
+    // 651: HeatPatch x1.00 of 17.39 m, reaching 21.33 m
+    Footprint::new(17.39, [0.1131, -2.5556, 0.1096, -0.6111, 0.0490, 2.1484, 0.0327, 0.4959]),
+    // 652: HeatPatch x1.00 of 14.02 m, reaching 17.10 m
+    Footprint::new(14.02, [0.1387, 3.0000, 0.1036, 0.9027, 0.0724, 2.9366, 0.0329, 2.6988]),
+    // 653: HeatPatch x1.00 of 10.32 m, reaching 13.34 m
+    Footprint::new(10.32, [0.1410, 0.7691, 0.1142, 0.2012, 0.0444, -0.7186, 0.0443, 0.8909]),
+    // 654: HeatPatch x1.00 of 10.55 m, reaching 12.63 m
+    Footprint::new(10.55, [0.1101, -0.0434, 0.0942, -1.9839, 0.0360, -0.3816, 0.0446, -0.5059]),
+    // 655: HeatPatch x1.00 of 7.55 m, reaching 9.18 m
+    Footprint::new(7.55, [0.1665, 1.8254, 0.0780, -2.7332, 0.0684, 1.2620, 0.0369, -2.5709]),
+    // 656: HeatPatch x1.00 of 18.17 m, reaching 22.09 m
+    Footprint::new(18.17, [0.1136, 1.5993, 0.0548, 2.1046, 0.0334, 2.5159, 0.0262, -1.7691]),
+    // 657: HeatPatch x1.00 of 16.28 m, reaching 18.74 m
+    Footprint::new(16.28, [0.1009, -0.4818, 0.0636, 1.8397, 0.0422, 0.4092, 0.0196, -0.2539]),
+    // 658: HeatPatch x1.00 of 15.72 m, reaching 17.81 m
+    Footprint::new(15.72, [0.0804, 2.7098, 0.0528, -0.0536, 0.0281, 0.8901, 0.0265, -2.5928]),
+    // 659: HeatPatch x1.00 of 13.83 m, reaching 17.12 m
+    Footprint::new(13.83, [0.0975, 1.1886, 0.0651, 2.0010, 0.0534, 2.3670, 0.0231, 3.0501]),
+    // 660: HeatPatch x1.00 of 15.28 m, reaching 17.70 m
+    Footprint::new(15.28, [0.1236, 1.6633, 0.0683, 0.6346, 0.0413, 0.3882, 0.0404, -1.4916]),
+    // 661: HeatPatch x1.00 of 17.31 m, reaching 19.58 m
+    Footprint::new(17.31, [0.0705, -2.9728, 0.0450, 1.8266, 0.0285, -0.6176, 0.0219, 0.4577]),
+    // 662: HeatPatch x1.00 of 15.71 m, reaching 19.45 m
+    Footprint::new(15.71, [0.1501, -1.3281, 0.0615, -2.3962, 0.0314, 2.3918, 0.0316, -2.4321]),
+    // 663: HeatPatch x1.00 of 8.77 m, reaching 10.53 m
+    Footprint::new(8.77, [0.1482, -0.0658, 0.0619, -0.7844, 0.0402, -3.1410, 0.0282, -0.7632]),
+    // 664: HeatPatch x1.00 of 10.76 m, reaching 12.70 m
+    Footprint::new(10.76, [0.1645, -2.1459, 0.0571, -0.0647, 0.0455, -0.3026, 0.0242, 0.3997]),
+    // 665: HeatPatch x1.00 of 14.17 m, reaching 16.57 m
+    Footprint::new(14.17, [0.0770, 0.2309, 0.0803, 0.4729, 0.0262, 1.0093, 0.0221, -1.4612]),
+    // 666: HeatPatch x1.00 of 7.71 m, reaching 9.79 m
+    Footprint::new(7.71, [0.1163, 1.1015, 0.0812, 2.9782, 0.0623, -2.3986, 0.0527, -2.5911]),
+    // 667: HeatPatch x1.00 of 12.24 m, reaching 13.92 m
+    Footprint::new(12.24, [0.0986, -1.3272, 0.0492, 0.8108, 0.0263, -1.4200, 0.0193, -2.7644]),
+    // 668: HeatPatch x1.00 of 8.59 m, reaching 9.97 m
+    Footprint::new(8.59, [0.1326, -2.8320, 0.0607, 0.0068, 0.0360, -0.7113, 0.0211, -0.1216]),
+    // 669: HeatPatch x1.00 of 18.01 m, reaching 22.43 m
+    Footprint::new(18.01, [0.1282, -0.7427, 0.0698, 3.0483, 0.0430, -0.4881, 0.0325, -2.9191]),
+    // 670: HeatPatch x1.00 of 13.02 m, reaching 15.26 m
+    Footprint::new(13.02, [0.1121, -0.2719, 0.0611, 1.5904, 0.0208, -2.0375, 0.0164, -0.6086]),
+    // 671: HeatPatch x1.00 of 15.19 m, reaching 17.37 m
+    Footprint::new(15.19, [0.0678, -0.2311, 0.0582, 0.0385, 0.0377, 0.7948, 0.0234, 2.5586]),
+    // 672: HeatPatch x1.00 of 8.07 m, reaching 9.23 m
+    Footprint::new(8.07, [0.1036, 2.8179, 0.0481, -1.9921, 0.0285, -2.7708, 0.0164, 1.9283]),
+    // 673: HeatPatch x1.00 of 9.49 m, reaching 11.65 m
+    Footprint::new(9.49, [0.1288, 0.7076, 0.1043, -1.7010, 0.0360, -0.1444, 0.0384, 0.4103]),
+    // 674: HeatPatch x1.00 of 8.85 m, reaching 9.81 m
+    Footprint::new(8.85, [0.0892, -1.7094, 0.0351, 2.9754, 0.0263, -1.3238, 0.0233, -0.4541]),
+    // 675: HeatPatch x1.00 of 9.95 m, reaching 11.27 m
+    Footprint::new(9.95, [0.1051, 2.3110, 0.0508, -0.4876, 0.0371, 1.8357, 0.0224, -3.0908]),
+    // 676: HeatPatch x1.00 of 7.9 m, reaching 9.31 m
+    Footprint::new(7.90, [0.1342, 2.5619, 0.0629, 1.9855, 0.0328, -1.4151, 0.0201, 1.3631]),
+    // 677: HeatPatch x1.00 of 8.18 m, reaching 9.45 m
+    Footprint::new(8.18, [0.1282, 0.5051, 0.0802, 2.6567, 0.0421, -2.9603, 0.0300, 0.3788]),
+    // 678: HeatPatch x1.00 of 10.76 m, reaching 12.51 m
+    Footprint::new(10.76, [0.1121, -2.7537, 0.0789, 1.1239, 0.0559, -2.3169, 0.0216, 0.7078]),
+    // 679: HeatPatch x1.00 of 8.67 m, reaching 10.70 m
+    Footprint::new(8.67, [0.1277, -1.5905, 0.0631, 2.5531, 0.0572, -2.9829, 0.0306, 1.7171]),
+    // 680: HeatPatch x1.00 of 8.18 m, reaching 10.02 m
+    Footprint::new(8.18, [0.1041, -0.9244, 0.0987, 0.0866, 0.0609, 1.8046, 0.0314, -2.6190]),
+    // 681: HeatPatch x1.00 of 7.36 m, reaching 9.14 m
+    Footprint::new(7.36, [0.1182, -2.2661, 0.0952, -0.0071, 0.0576, -2.5639, 0.0396, -0.2118]),
+    // 682: HeatPatch x1.00 of 9.18 m, reaching 10.28 m
+    Footprint::new(9.18, [0.1040, -0.7847, 0.0537, 0.3469, 0.0386, 1.2072, 0.0342, 2.7574]),
+    // 683: HeatPatch x1.00 of 14.25 m, reaching 17.08 m
+    Footprint::new(14.25, [0.0928, -1.6303, 0.0616, -0.2125, 0.0515, 1.2073, 0.0362, 2.5338]),
+    // 684: HeatPatch x1.00 of 8.2 m, reaching 9.73 m
+    Footprint::new(8.20, [0.0866, 2.7176, 0.0755, 2.9570, 0.0528, 1.4344, 0.0286, -0.7375]),
+    // 685: HeatPatch x1.00 of 7.73 m, reaching 9.76 m
+    Footprint::new(7.73, [0.1328, 1.1858, 0.0822, -1.2822, 0.0319, -2.9417, 0.0269, -0.3113]),
+    // 686: HeatPatch x1.00 of 11.5 m, reaching 12.48 m
+    Footprint::new(11.50, [0.0608, -1.8728, 0.0428, 0.2717, 0.0330, -0.5551, 0.0159, -1.1651]),
+    // 687: HeatPatch x1.00 of 15.62 m, reaching 17.79 m
+    Footprint::new(15.62, [0.0896, -1.0014, 0.0306, 2.5704, 0.0205, -2.9932, 0.0259, -0.2943]),
+    // 688: HeatPatch x1.00 of 14.62 m, reaching 16.18 m
+    Footprint::new(14.62, [0.0800, -2.3769, 0.0395, -0.2653, 0.0359, -2.1374, 0.0260, 0.2808]),
+    // 689: HeatPatch x1.00 of 8.29 m, reaching 9.13 m
+    Footprint::new(8.29, [0.0895, -0.7854, 0.0537, 1.8335, 0.0309, 2.1782, 0.0253, -2.7103]),
+    // 690: HeatPatch x1.00 of 13.18 m, reaching 15.12 m
+    Footprint::new(13.18, [0.1365, -1.7048, 0.0694, 2.8660, 0.0494, -0.4730, 0.0540, -2.0058]),
+    // 691: HeatPatch x1.00 of 7.39 m, reaching 9.61 m
+    Footprint::new(7.39, [0.1626, -1.9956, 0.0522, 2.9345, 0.0577, 2.1457, 0.0305, 0.7565]),
+    // 692: HeatPatch x1.00 of 14.17 m, reaching 17.43 m
+    Footprint::new(14.17, [0.0923, 0.2797, 0.0864, -2.9845, 0.0477, -1.1229, 0.0345, 2.5164]),
+    // 693: HeatPatch x1.00 of 11.05 m, reaching 13.63 m
+    Footprint::new(11.05, [0.1176, 1.7189, 0.0972, -1.5895, 0.0622, -2.8558, 0.0303, 2.7149]),
+    // 694: HeatPatch x1.00 of 13.74 m, reaching 15.98 m
+    Footprint::new(13.74, [0.1132, -0.9176, 0.0434, -0.4755, 0.0483, 0.8439, 0.0212, -0.9983]),
+    // 695: HeatPatch x1.00 of 13.32 m, reaching 16.16 m
+    Footprint::new(13.32, [0.1401, -0.1500, 0.0608, 0.5388, 0.0513, 0.7503, 0.0308, -2.1322]),
+    // 696: HeatPatch x1.00 of 9.39 m, reaching 10.43 m
+    Footprint::new(9.39, [0.0983, -0.7032, 0.0555, -0.7675, 0.0368, 2.3622, 0.0277, 0.7340]),
+    // 697: HeatPatch x1.00 of 14.53 m, reaching 17.17 m
+    Footprint::new(14.53, [0.1062, 1.1951, 0.0645, -0.0250, 0.0333, 2.1135, 0.0384, 2.6170]),
+    // 698: HeatPatch x1.00 of 12.18 m, reaching 14.83 m
+    Footprint::new(12.18, [0.0929, -1.0372, 0.0603, -2.5225, 0.0388, -2.6493, 0.0376, 2.6655]),
+    // 699: HeatPatch x1.00 of 14.24 m, reaching 17.62 m
+    Footprint::new(14.24, [0.1127, -0.6329, 0.0727, -0.1874, 0.0444, -1.0636, 0.0212, -0.4361]),
+    // 700: HeatPatch x1.00 of 18.19 m, reaching 21.83 m
+    Footprint::new(18.19, [0.1014, 0.5035, 0.0686, -1.5623, 0.0304, 0.6946, 0.0323, -0.2370]),
+    // 701: HeatPatch x1.00 of 9.63 m, reaching 10.78 m
+    Footprint::new(9.63, [0.0891, -2.1481, 0.0713, -2.5915, 0.0405, -1.3094, 0.0303, -1.3722]),
+    // 702: HeatPatch x1.00 of 8.65 m, reaching 10.36 m
+    Footprint::new(8.65, [0.1273, 2.1713, 0.0645, 0.6021, 0.0400, 0.1351, 0.0328, -1.1452]),
+    // 703: CrawlingShimmer x1.00 of 11.88 m, reaching 13.77 m
+    Footprint::new(11.88, [0.0924, -0.4123, 0.0402, 1.3428, 0.0415, 0.2935, 0.0222, 0.0996]),
+    // 704: CrawlingShimmer x1.00 of 9.59 m, reaching 11.30 m
+    Footprint::new(9.59, [0.1155, -2.3674, 0.0411, -1.2890, 0.0468, 2.1273, 0.0200, 1.6544]),
+    // 705: CrawlingShimmer x1.00 of 5.48 m, reaching 6.49 m
+    Footprint::new(5.48, [0.1142, -0.7629, 0.0987, -2.5823, 0.0517, 1.8284, 0.0427, -0.0526]),
+    // 706: CrawlingShimmer x1.00 of 7.06 m, reaching 7.93 m
+    Footprint::new(7.06, [0.0623, -1.9679, 0.0405, 0.4091, 0.0287, 1.3546, 0.0282, -0.3079]),
+    // 707: CrawlingShimmer x1.00 of 8.29 m, reaching 9.37 m
+    Footprint::new(8.29, [0.0845, -1.2297, 0.0451, 2.0758, 0.0205, -1.7446, 0.0227, -3.0066]),
+    // 708: CrawlingShimmer x1.00 of 7.58 m, reaching 9.07 m
+    Footprint::new(7.58, [0.1129, 2.1701, 0.0491, 2.4392, 0.0304, -2.3703, 0.0222, -2.6543]),
+    // 709: CrawlingShimmer x1.00 of 4.27 m, reaching 5.20 m
+    Footprint::new(4.27, [0.1629, 2.7322, 0.0693, 2.9836, 0.0590, 2.4140, 0.0363, -0.5062]),
+    // 710: CrawlingShimmer x1.00 of 7.04 m, reaching 8.30 m
+    Footprint::new(7.04, [0.1398, -0.0808, 0.0728, 0.8761, 0.0273, -2.1579, 0.0213, 2.0052]),
+    // 711: CrawlingShimmer x1.00 of 10.63 m, reaching 12.01 m
+    Footprint::new(10.63, [0.1039, 1.1344, 0.0605, -0.6578, 0.0321, 0.1621, 0.0165, -2.1118]),
+    // 712: CrawlingShimmer x1.00 of 9.57 m, reaching 11.29 m
+    Footprint::new(9.57, [0.1327, -1.1639, 0.0863, -1.7603, 0.0658, -0.2223, 0.0370, 0.8181]),
+    // 713: CrawlingShimmer x1.00 of 7.74 m, reaching 8.73 m
+    Footprint::new(7.74, [0.0828, 0.0938, 0.0483, 1.8961, 0.0311, -0.2024, 0.0267, -0.1423]),
+    // 714: CrawlingShimmer x1.00 of 8.07 m, reaching 9.45 m
+    Footprint::new(8.07, [0.0903, -1.7395, 0.0516, 2.1092, 0.0336, -1.7603, 0.0270, 0.9938]),
+    // 715: CrawlingShimmer x1.00 of 9.42 m, reaching 10.95 m
+    Footprint::new(9.42, [0.0822, -1.8295, 0.0624, -1.1056, 0.0351, 1.5139, 0.0155, -1.8377]),
+    // 716: CrawlingShimmer x1.00 of 5.45 m, reaching 6.12 m
+    Footprint::new(5.45, [0.0883, -1.8562, 0.0506, -1.5652, 0.0426, 0.8940, 0.0185, -0.2566]),
+    // 717: CrawlingShimmer x1.00 of 8.79 m, reaching 9.76 m
+    Footprint::new(8.79, [0.0860, -2.7720, 0.0414, -3.0621, 0.0271, -0.7121, 0.0130, -2.3044]),
+    // 718: CrawlingShimmer x1.00 of 8.24 m, reaching 9.70 m
+    Footprint::new(8.24, [0.1589, -0.0805, 0.0470, -0.4737, 0.0439, 2.7861, 0.0369, -2.3302]),
+    // 719: CrawlingShimmer x1.00 of 10.27 m, reaching 13.60 m
+    Footprint::new(10.27, [0.1135, -1.5981, 0.1094, -2.9027, 0.0681, 2.4674, 0.0551, 0.6467]),
+    // 720: CrawlingShimmer x1.00 of 9.35 m, reaching 11.88 m
+    Footprint::new(9.35, [0.1689, -1.8826, 0.0672, -0.0365, 0.0387, 2.6575, 0.0427, 2.7113]),
+    // 721: CrawlingShimmer x1.00 of 10.68 m, reaching 13.70 m
+    Footprint::new(10.68, [0.1525, 2.1552, 0.0781, -1.0009, 0.0758, 2.1325, 0.0354, 0.7247]),
+    // 722: CrawlingShimmer x1.00 of 4.02 m, reaching 4.92 m
+    Footprint::new(4.02, [0.1134, -1.1713, 0.0632, -2.2730, 0.0477, 1.9956, 0.0393, 1.4088]),
+    // 723: CrawlingShimmer x1.00 of 5.57 m, reaching 6.78 m
+    Footprint::new(5.57, [0.1787, 2.9113, 0.0611, -2.7902, 0.0525, 1.6116, 0.0282, 2.1875]),
+    // 724: CrawlingShimmer x1.00 of 9.64 m, reaching 10.77 m
+    Footprint::new(9.64, [0.0954, 2.5968, 0.0353, 0.0960, 0.0327, 0.8234, 0.0197, 0.9541]),
+    // 725: CrawlingShimmer x1.00 of 6.35 m, reaching 7.15 m
+    Footprint::new(6.35, [0.0669, -1.2932, 0.0369, 0.9596, 0.0262, 2.1564, 0.0268, -2.4733]),
+    // 726: CrawlingShimmer x1.00 of 3.62 m, reaching 4.37 m
+    Footprint::new(3.62, [0.1239, -1.4522, 0.0555, -0.0109, 0.0462, 3.0631, 0.0360, -3.0958]),
+    // 727: CrawlingShimmer x1.00 of 13 m, reaching 16.74 m
+    Footprint::new(13.00, [0.1619, -1.6633, 0.0647, -1.3999, 0.0664, -2.1286, 0.0314, -1.9398]),
+    // 728: CrawlingShimmer x1.00 of 7.26 m, reaching 8.87 m
+    Footprint::new(7.26, [0.1263, 2.5824, 0.0575, -0.7199, 0.0586, -3.1006, 0.0402, 0.2759]),
+    // 729: CrawlingShimmer x1.00 of 7.07 m, reaching 8.87 m
+    Footprint::new(7.07, [0.1154, 2.3083, 0.0783, -2.2597, 0.0428, -1.7559, 0.0292, -0.6824]),
+    // 730: CrawlingShimmer x1.00 of 14.48 m, reaching 18.72 m
+    Footprint::new(14.48, [0.1579, 0.3708, 0.0909, -0.8419, 0.0583, 0.0214, 0.0256, 0.0751]),
+    // 731: CrawlingShimmer x1.00 of 9.19 m, reaching 10.84 m
+    Footprint::new(9.19, [0.1218, 2.2315, 0.0765, -3.0378, 0.0375, -0.4488, 0.0340, 2.6402]),
+    // 732: CrawlingShimmer x1.00 of 3.58 m, reaching 4.38 m
+    Footprint::new(3.58, [0.1324, 2.2559, 0.0702, 1.3385, 0.0417, -1.0816, 0.0235, -1.0649]),
+    // 733: CrawlingShimmer x1.00 of 5.31 m, reaching 6.13 m
+    Footprint::new(5.31, [0.0756, -0.3206, 0.0549, -2.7586, 0.0353, -1.4756, 0.0200, 1.9937]),
+    // 734: CrawlingShimmer x1.00 of 3.87 m, reaching 4.79 m
+    Footprint::new(3.87, [0.0957, -2.9904, 0.0780, -0.7421, 0.0524, 1.3403, 0.0205, -3.0758]),
+    // 735: CrawlingShimmer x1.00 of 3.54 m, reaching 4.18 m
+    Footprint::new(3.54, [0.1158, -2.7694, 0.0728, 0.7007, 0.0459, -0.6129, 0.0336, 1.5598]),
+    // 736: CrawlingShimmer x1.00 of 8.7 m, reaching 11.56 m
+    Footprint::new(8.70, [0.1541, -1.9882, 0.1123, -3.0913, 0.0454, 2.7375, 0.0274, 2.1827]),
+    // 737: CrawlingShimmer x1.00 of 13.89 m, reaching 15.92 m
+    Footprint::new(13.89, [0.1130, -0.5115, 0.0654, 2.3117, 0.0353, 1.3471, 0.0320, -0.0714]),
+    // 738: CrawlingShimmer x1.00 of 8.79 m, reaching 10.03 m
+    Footprint::new(8.79, [0.1127, -2.0443, 0.0558, 1.7166, 0.0403, -0.3200, 0.0268, 2.9772]),
+    // 739: CrawlingShimmer x1.00 of 5.13 m, reaching 6.36 m
+    Footprint::new(5.13, [0.1518, -1.9068, 0.0753, -2.7229, 0.0611, 0.4090, 0.0302, 1.3438]),
+    // 740: CrawlingShimmer x1.00 of 5.45 m, reaching 6.41 m
+    Footprint::new(5.45, [0.1246, -2.1087, 0.0428, -1.4344, 0.0241, -3.0824, 0.0310, -2.8448]),
+    // 741: CrawlingShimmer x1.00 of 3.53 m, reaching 4.15 m
+    Footprint::new(3.53, [0.1155, -0.8158, 0.0802, -3.0273, 0.0485, 0.1505, 0.0356, -0.2347]),
+    // 742: CrawlingShimmer x1.00 of 5.81 m, reaching 7.55 m
+    Footprint::new(5.81, [0.1396, 2.5229, 0.0804, -2.9460, 0.0435, -1.1901, 0.0495, 0.5223]),
+    // 743: CrawlingShimmer x1.00 of 7.52 m, reaching 8.89 m
+    Footprint::new(7.52, [0.1274, 0.7322, 0.0637, 1.4511, 0.0437, -1.5091, 0.0360, 2.5606]),
+    // 744: CrawlingShimmer x1.00 of 4.9 m, reaching 6.11 m
+    Footprint::new(4.90, [0.0832, -2.6718, 0.0835, -1.2599, 0.0539, 0.8408, 0.0327, 1.9560]),
+    // 745: CrawlingShimmer x1.00 of 13.94 m, reaching 15.27 m
+    Footprint::new(13.94, [0.0611, 0.9971, 0.0429, -0.1204, 0.0343, -0.2948, 0.0143, -3.0438]),
+    // 746: CrawlingShimmer x1.00 of 7.99 m, reaching 8.78 m
+    Footprint::new(7.99, [0.0695, 1.3059, 0.0355, -1.3265, 0.0278, -1.0238, 0.0236, -0.6357]),
+    // 747: CrawlingShimmer x1.00 of 6.48 m, reaching 7.24 m
+    Footprint::new(6.48, [0.0541, 1.2152, 0.0493, -2.7625, 0.0278, -0.3795, 0.0207, -2.8140]),
+    // 748: CrawlingShimmer x1.00 of 9.77 m, reaching 12.12 m
+    Footprint::new(9.77, [0.1609, 1.6508, 0.0997, 0.5514, 0.0343, -3.0286, 0.0481, -0.3719]),
+    // 749: CrawlingShimmer x1.00 of 7.96 m, reaching 9.75 m
+    Footprint::new(7.96, [0.1270, 1.2436, 0.0755, 2.1987, 0.0454, -1.5627, 0.0289, -2.2349]),
+    // 750: CrawlingShimmer x1.00 of 5.36 m, reaching 6.28 m
+    Footprint::new(5.36, [0.1391, -1.2528, 0.0637, -0.3286, 0.0282, 0.6570, 0.0290, 3.0332]),
+    // 751: CrawlingShimmer x1.00 of 6.35 m, reaching 7.30 m
+    Footprint::new(6.35, [0.0655, -1.7880, 0.0512, 0.0650, 0.0201, 2.5230, 0.0172, -2.2776]),
+    // 752: CrawlingShimmer x1.00 of 10.01 m, reaching 11.17 m
+    Footprint::new(10.01, [0.0890, 1.7390, 0.0570, -1.2227, 0.0263, -1.1080, 0.0188, -2.4362]),
+    // 753: CrawlingShimmer x1.00 of 6.19 m, reaching 6.85 m
+    Footprint::new(6.19, [0.0754, -0.4315, 0.0504, 0.4687, 0.0248, -1.3856, 0.0217, 3.0666]),
+    // 754: CrawlingShimmer x1.00 of 5.87 m, reaching 6.59 m
+    Footprint::new(5.87, [0.0798, 2.5446, 0.0430, 0.6096, 0.0254, -1.3485, 0.0247, -0.0664]),
+    // 755: CrawlingShimmer x1.00 of 7.75 m, reaching 9.59 m
+    Footprint::new(7.75, [0.1672, -1.1293, 0.0796, -1.2753, 0.0455, -2.9568, 0.0476, -0.1535]),
+    // 756: CrawlingShimmer x1.00 of 4.97 m, reaching 5.84 m
+    Footprint::new(4.97, [0.1334, -1.2497, 0.0725, 0.9204, 0.0590, -0.9681, 0.0473, -2.8825]),
+    // 757: CrawlingShimmer x1.00 of 11.07 m, reaching 12.63 m
+    Footprint::new(11.07, [0.0831, -1.7296, 0.0575, 1.1898, 0.0318, 2.0558, 0.0189, 2.7681]),
+    // 758: CrawlingShimmer x1.00 of 11.66 m, reaching 14.44 m
+    Footprint::new(11.66, [0.1261, -1.2922, 0.1101, 0.2879, 0.0703, 1.0837, 0.0333, 2.7364]),
+    // 759: CrawlingShimmer x1.00 of 3.08 m, reaching 4.06 m
+    Footprint::new(3.08, [0.1417, -0.7910, 0.0781, -1.9196, 0.0494, -2.5536, 0.0604, -2.7117]),
+    // 760: CrawlingShimmer x1.00 of 11.92 m, reaching 14.11 m
+    Footprint::new(11.92, [0.0787, -0.5697, 0.0615, -0.4934, 0.0238, -0.4458, 0.0233, -0.6067]),
+    // 761: CrawlingShimmer x1.00 of 11.78 m, reaching 13.98 m
+    Footprint::new(11.78, [0.1089, -1.5442, 0.0625, 2.4148, 0.0233, -2.3500, 0.0268, 0.5839]),
+    // 762: CrawlingShimmer x1.00 of 5.76 m, reaching 6.98 m
+    Footprint::new(5.76, [0.1529, -2.1761, 0.0797, 1.9685, 0.0409, -2.9771, 0.0366, 2.2691]),
+    // 763: CrawlingShimmer x1.00 of 4.11 m, reaching 4.84 m
+    Footprint::new(4.11, [0.1186, 0.6221, 0.0738, 2.0400, 0.0339, -1.4190, 0.0365, -2.6472]),
+    // 764: CrawlingShimmer x1.00 of 10.91 m, reaching 13.32 m
+    Footprint::new(10.91, [0.1155, 0.8537, 0.0701, 1.0929, 0.0422, 1.9101, 0.0202, 0.1532]),
+    // 765: CrawlingShimmer x1.00 of 12.8 m, reaching 15.25 m
+    Footprint::new(12.80, [0.1077, 1.3620, 0.0613, 1.1748, 0.0452, 2.9490, 0.0253, 1.1657]),
+    // 766: CrawlingShimmer x1.00 of 7.2 m, reaching 8.77 m
+    Footprint::new(7.20, [0.1485, 2.2866, 0.0623, 0.8619, 0.0510, -0.8119, 0.0348, 0.1702]),
+    // 767: CrawlingShimmer x1.00 of 14.49 m, reaching 18.92 m
+    Footprint::new(14.49, [0.1550, 3.1128, 0.1115, 1.8380, 0.0389, -1.6521, 0.0444, -1.9152]),
+    // 768: CrawlingShimmer x1.00 of 6.65 m, reaching 7.78 m
+    Footprint::new(6.65, [0.0848, 3.1203, 0.0626, -1.5516, 0.0436, -1.0846, 0.0238, -1.0514]),
+    // 769: CrawlingShimmer x1.00 of 14.9 m, reaching 17.46 m
+    Footprint::new(14.90, [0.1177, -1.5960, 0.0810, -0.9030, 0.0318, 1.3202, 0.0310, 1.2542]),
+    // 770: CrawlingShimmer x1.00 of 12.17 m, reaching 15.06 m
+    Footprint::new(12.17, [0.1240, -2.3522, 0.0532, 0.6137, 0.0512, 1.8870, 0.0262, -1.6641]),
+    // 771: CrawlingShimmer x1.00 of 11.02 m, reaching 12.95 m
+    Footprint::new(11.02, [0.1648, 2.9007, 0.0710, 2.9127, 0.0565, 3.1310, 0.0527, 1.9922]),
+    // 772: CrawlingShimmer x1.00 of 5.2 m, reaching 6.34 m
+    Footprint::new(5.20, [0.1252, -0.5957, 0.0728, 1.9970, 0.0472, -1.5326, 0.0252, -2.0512]),
 ]

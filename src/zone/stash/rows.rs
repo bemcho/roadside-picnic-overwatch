@@ -5,7 +5,7 @@
 
 use super::Stash;
 
-pub(crate) const STASHES: [Stash; 10] = [
+pub(crate) const STASHES: [Stash; 23] = [
     Stash::new("stash:-336:432", -336.0, 432.0, 5.223),
     Stash::new("stash:-384:592", -384.0, 592.0, 5.2373),
     Stash::new("stash:-448:496", -448.0, 496.0, 1.0869),
@@ -16,4 +16,17 @@ pub(crate) const STASHES: [Stash; 10] = [
     Stash::new("stash:-368:592", -368.0, 592.0, 0.5199),
     Stash::new("stash:224:-688", 224.0, -688.0, 5.3803),
     Stash::new("stash:304:-624", 304.0, -624.0, 4.8264),
+    Stash::new("stash:-368:464", -368.0, 464.0, 0.9681),
+    Stash::new("stash:-400:656", -400.0, 656.0, 5.4023),
+    Stash::new("stash:-448:544", -448.0, 544.0, 3.3996),
+    Stash::new("stash:208:-768", 208.0, -768.0, 2.348),
+    Stash::new("stash:256:-672", 256.0, -672.0, 3.7968),
+    Stash::new("stash:-304:432", -304.0, 432.0, 6.2251),
+    Stash::new("stash:-352:544", -352.0, 544.0, 1.5568),
+    Stash::new("stash:-400:640", -400.0, 640.0, 1.3799),
+    Stash::new("stash:-416:464", -416.0, 464.0, 2.4026),
+    Stash::new("stash:-464:560", -464.0, 560.0, 0.3683),
+    Stash::new("stash:224:-720", 224.0, -720.0, 0.1662),
+    Stash::new("stash:256:-624", 256.0, -624.0, 1.2905),
+    Stash::new("stash:272:-816", 272.0, -816.0, 0.0431),
 ];

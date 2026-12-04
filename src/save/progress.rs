@@ -10,6 +10,7 @@ use crate::world::Explored;
 use crate::world::{MapMarks, baked_spot, resolve_prop};
 use crate::zone::carry::{Placed, PlacedProps};
 use crate::zone::collect::{Claimed, Collectible, Hoard};
+use crate::zone::dropped::Dropped;
 use crate::zone::inventory::Inventory;
 use crate::zone::remains::{RemainsKind, RemainsRecord, Victim};
 use crate::zone::{
@@ -42,6 +43,11 @@ const CARRIED: &str = "carried";
 /// first), written after the carried line; `x0 z0` is the row's baked spot,
 /// as on the carried line. The older `placed <row> <x> <z> <yaw>` reads by id.
 const PLACED: &str = "placed";
+/// The key of a dropped thing's line, `dropped <hoard> <id> <x> <z>`, one per
+/// artifact or stash loot the stalker let go of (`zone::dropped::Dropped`,
+/// oldest first), written after the placed lines. A prop is never on it: it
+/// is placed.
+const DROPPED: &str = "dropped";
 /// The key of a vehicle wreck's line, one per wreck, written after the remains.
 const WRECK: &str = "wreck";
 /// The key of a wrecked vehicle's line, one per hull the anomalies have
@@ -89,6 +95,9 @@ pub(crate) struct Progress {
     /// The props put down as markers (`placed` lines); none in a save from
     /// before them.
     pub placed: PlacedProps,
+    /// The artifacts and stash loot lying where they were dropped (`dropped`
+    /// lines); none in a save from before them.
+    pub dropped: Dropped,
     /// The vehicle wrecks the Zone keeps (`wreck` lines).
     pub wrecks: WreckLog,
     /// Which of the stalker's vehicles are wrecked (`damage` lines, one per
@@ -135,6 +144,7 @@ impl Progress {
             .collect();
         let carried = carried_line(&self.carried);
         let placed: String = self.placed.placed().iter().map(placed_line).collect();
+        let dropped: String = self.dropped.lying().iter().map(dropped_line).collect();
         let wrecks: String = self.wrecks.records().iter().map(wreck_line).collect();
         let damage = damage_lines(&self.fleet);
         let marks = self.marks.to_lines();
@@ -155,7 +165,7 @@ impl Progress {
             format!("finished {}\n", chapters.join(" "))
         };
         format!(
-            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{placed}{wrecks}{damage}{marks}{chapter}{chapter_four}{finished}{NUTS} {nuts}\nsurveyed {surveyed}\n",
+            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{placed}{dropped}{wrecks}{damage}{marks}{chapter}{chapter_four}{finished}{NUTS} {nuts}\nsurveyed {surveyed}\n",
             self.saved_at, self.hours, self.car_yaw
         )
     }
@@ -180,6 +190,8 @@ impl Progress {
             lines.into_iter().partition(|line| key(line) == CARRIED);
         let (placed, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == PLACED);
+        let (dropped, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == DROPPED);
         let (wrecks, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == WRECK);
         let (damage, lines): (Vec<&str>, Vec<&str>) =
@@ -281,6 +293,10 @@ impl Progress {
                 .find_map(|line| carried_things(line))
                 .unwrap_or_default(),
             placed: placed.iter().filter_map(|line| placed_prop(line)).collect(),
+            dropped: dropped
+                .iter()
+                .filter_map(|line| dropped_thing(line))
+                .collect(),
             wrecks: read_wrecks(&wrecks),
             fleet: read_damage(&damage),
             marks: MapMarks::from_lines(&marks),
@@ -407,6 +423,33 @@ fn placed_prop(line: &str) -> Option<Placed> {
         at: Vec2::new(finite(x)?, finite(z)?),
         yaw: finite(yaw)?,
     })
+}
+
+/// `dropped <hoard> <id> <x> <z>`.
+fn dropped_line((item, at): &(Collectible, Vec2)) -> String {
+    format!(
+        "{DROPPED} {} {} {} {}\n",
+        item.hoard.word(),
+        item.id,
+        at.x,
+        at.y
+    )
+}
+
+/// One `dropped` line's thing and place; none when it is damaged or names a
+/// prop (props are placed, never dropped).
+fn dropped_thing(line: &str) -> Option<(Collectible, Vec2)> {
+    let [_, hoard, id, x, z] = line.split_whitespace().collect::<Vec<_>>()[..] else {
+        return None;
+    };
+    let hoard = Hoard::from_word(hoard).filter(|&hoard| hoard != Hoard::Prop)?;
+    Some((
+        Collectible {
+            hoard,
+            id: id.parse().ok()?,
+        },
+        Vec2::new(finite(x)?, finite(z)?),
+    ))
 }
 
 /// `remains <id> <kind> <anomaly> <of> <x> <z> <yaw> [shape...]`.
@@ -620,6 +663,7 @@ pub(crate) fn sample() -> Progress {
             .collect(),
         carried: Inventory::default(),
         placed: PlacedProps::default(),
+        dropped: Dropped::default(),
         wrecks: sample_wrecks(),
         fleet: sample_fleet(),
         marks: MapMarks::default(),
@@ -1171,6 +1215,83 @@ mod tests {
             assert_eq!(read.carried, Inventory::default(), "{bad} dropped alone");
             assert_eq!(read.claimed, saved.claimed);
         }
+    }
+
+    #[test]
+    // Dropped artifacts and loot follow the placed props, oldest first, and
+    // read back where they lie; an older save has none and no line.
+    fn dropped_things_are_saved_where_they_lie() {
+        let mut saved = progress();
+        saved.dropped = [
+            (thing(Hoard::Artifact, 17), Vec2::new(12.5, -3.25)),
+            (thing(Hoard::Stash, 2), Vec2::new(-400.0, 80.75)),
+        ]
+        .into_iter()
+        .collect();
+        let text = saved.to_text();
+        assert!(
+            text.contains("dropped artifact 17 12.5 -3.25\ndropped stash 2 -400 80.75\nwreck 2 "),
+            "{text}"
+        );
+        assert_eq!(Progress::from_text(&text), Some(saved.clone()));
+        let moved = text
+            .replace(
+                "dropped artifact 17 12.5 -3.25\ndropped stash 2 -400 80.75\n",
+                "",
+            )
+            .replace(
+                "surveyed",
+                "dropped artifact 17 12.5 -3.25\ndropped stash 2 -400 80.75\nsurveyed",
+            );
+        assert_eq!(Progress::from_text(&moved), Some(saved));
+        let read = Progress::from_text(V2_WITHOUT_REMAINS).expect("a v2 save reads");
+        assert_eq!(read.dropped, Dropped::default());
+        assert!(!progress().to_text().contains("dropped"), "none, no line");
+    }
+
+    #[test]
+    fn a_bad_dropped_line_is_dropped_alone() {
+        let mut saved = progress();
+        saved.dropped = [(thing(Hoard::Artifact, 17), Vec2::new(1.0, 2.0))]
+            .into_iter()
+            .collect();
+        let good = saved.to_text();
+        for bad in [
+            "dropped",
+            "dropped artifact 3",
+            "dropped artifact 3 1",
+            "dropped artifact 3 1 2 3",
+            "dropped cache 3 1 2",
+            "dropped artifact x 1 2",
+            "dropped artifact -3 1 2",
+            "dropped artifact 70000 1 2",
+            "dropped artifact 3 NaN 2",
+            "dropped artifact 3 1 inf",
+            "dropped prop 3 1 2",
+        ] {
+            let text = good.replace("chapter1", &format!("{bad}\nchapter1"));
+            let read = Progress::from_text(&text).expect("the save still reads");
+            assert_eq!(read.dropped, saved.dropped, "{bad} dropped alone");
+        }
+    }
+
+    #[test]
+    // More lines than the cap keep the newest, as `Dropped::lay` does.
+    fn a_save_reads_its_newest_dropped_things_up_to_the_cap() {
+        let lines: String = (0..40)
+            .map(|id| format!("dropped artifact {id} {id} 1\n"))
+            .collect();
+        let text = progress()
+            .to_text()
+            .replace("chapter1", &format!("{lines}chapter1"));
+        let read = Progress::from_text(&text).expect("the save reads");
+        let ids: Vec<u16> = read
+            .dropped
+            .lying()
+            .iter()
+            .map(|(item, _)| item.id)
+            .collect();
+        assert_eq!(ids, (8..40).collect::<Vec<_>>());
     }
 
     #[test]

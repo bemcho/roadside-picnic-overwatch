@@ -48,11 +48,13 @@ stalker's world position (X, Y, Z in meters; Y is up).
   rises. They lie just outside the edge of the anomalies that bred them, within
   reach from outside: nuts still read where the edge is
 - **G** — throw a nut toward the pointer (on foot or from the galosh's deck); a
-  small cross on the ground shows where it will land (12 m at most): an
+  small cross on the ground shows where it will land (12 m at most; it shows
+  too while a stone is carried, for R): an
   anomaly under it gives itself away
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
   mask; a lead canister or boards need a helper), or with none there put the
-  last one taken down a step ahead, toward the pointer, to mark an anomaly
+  last one taken down a step ahead, toward the pointer, to mark an anomaly; a
+  stone is thrown instead to where the pointer's aim cross lies (12 m at most)
 - **Ctrl** (hold) — crawl prone
 - **E** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
@@ -81,7 +83,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **I** — open / close the list of what the stalker carries (four small things and
   one big; the game goes on). A big thing (a death lamp, a full empty) is lifted
   only with a helper within 4 m (Kirill, Tender or the galosh); a full pocket
-  leaves the artifact lying and says so. Dying drops it all where you fall
+  leaves the artifact lying and says so. **Tab** (list open) chooses a thing, **U**
+  puts it down where you stand (list closed: the last one taken); you take it
+  back by stepping away and walking onto it. Dying drops it all where you fall
 - **M** — open / close the Harmont map, found anomalies pencilled on it
   roughly (a few metres off, size rounded); nothing undiscovered shows. Over
   the open map: **mouse wheel** zooms it around the pointer (whole map to a
@@ -125,7 +129,8 @@ stalker's world position (X, Y, Z in meters; Y is up).
   `machine` are put down at (x, z) and lured straight into the nearest anomaly
   (it judges them, the remains log keeps the body; each logs a `Playtest aid:` line
   when placed and when its lure ends: taken by which anomaly and body kept, reached
-  the centre alive, or downed), `gun-lock` is a Mutt standing
+  the centre alive, or downed; a placed Mutt has a spare spawn slot, so its body is a
+  `carcass` like a Zone Mutt's), `gun-lock` is a Mutt standing
   still in a Perimeter gun's sight; `--orders` queues world waypoints for the
   stalker as if Shift-clicked, the first at once. `--carry-load 0|0.5|1` is a
   native playtest fixture for the effort policy without an inventory provider;
@@ -188,11 +193,11 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, Mutts' whine, keep-out and bolt, anomaly carcasses, machine wrecks and flies kept for good) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,feral_dog,movement,mutants,wary,victims,bodies,swarm,machines,downed}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
-| Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows; the maze's walls and their plugs, pinned); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,highlight,nuts,nuts/aim,markers,garage,bake,scatter,maze}.rs`, generated `zone/footprint/rows.rs`, `zone/maze/plugs.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
+| Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows; the maze's walls and their plugs, pinned; the saturation wave, its ghost classes, shimmer sizes and bolts); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,tells/vapor,highlight,nuts,nuts/aim,markers,garage,bake,scatter,maze,saturation}.rs`, generated `zone/footprint/rows.rs`, `zone/maze/plugs.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
 | Zone dressing (the baked rows by tile, tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, carried props: R, `heft`, `Hoard::Prop`, `PlacedProps`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake,moved}.rs`, `zone/{stash,carry}.rs`, generated `world/dressing/rows.rs`, `zone/stash/rows.rs` |
 | Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/{hulls,wreckage,wreck}.rs` |
-| Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, the list on I) | `zone/{artifacts,collect,inventory,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
+| Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, U's drop and where dropped things lie, the list on I) | `zone/{artifacts,collect,inventory,dropped,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs` |
@@ -213,7 +218,9 @@ Rules that hold everywhere:
 - **Collision:** give every new solid model a `Collider` (upright `Pillar`s);
   mark fences `Unclimbable`. Regenerate `src/world/pillars/*.rs` with
   `tools/trim_tree_base.py` (rocks with `--fit`, see **Rocks**; relief and checkpoints:
-  `tools/sample_landmark_ground.py`) whenever the source geometry changes.
+  `tools/sample_landmark_ground.py`) whenever the source geometry changes, then
+  fit the sites, Harmont, vehicles and props with `tools/fit_collision_pillars.py`
+  (see **Collision**).
 - **Imported models only:** no procedural plant or tree geometry.
 - **GLB pipeline:** finish every new or re-exported runtime GLB with
   `python3 tools/compress_glb_textures.py <glb>...`, and run it last (Blender

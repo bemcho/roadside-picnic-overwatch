@@ -188,12 +188,12 @@ pub struct Locomotion {
 }
 
 impl Locomotion {
-    pub(crate) fn cancel_actions(&mut self) {
+    /// An external impact owns this update; the next input update decides
+    /// afresh, so collection cannot start another reach in the impact frame.
+    pub(crate) fn interrupt_actions(&mut self) {
         self.roll = None;
-        self.cancel_pickup();
-        if self.action == AvatarAction::Roll {
-            self.action = AvatarAction::Free;
-        }
+        self.pickup = None;
+        self.action = AvatarAction::Overridden;
     }
 
     pub(crate) fn cancel_pickup(&mut self) {

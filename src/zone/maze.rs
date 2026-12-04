@@ -27,7 +27,7 @@ use super::anomalies::AnomalyKind;
 use super::artifact_bake::{FOOTPRINT_GAP, LOOSE_FOOTPRINT_GAP};
 use super::artifacts::ARTIFACTS;
 use super::bake::{Inputs, features, lattice, open_ground, score, snap, zone_window};
-use super::scatter::{FIRST_BATCH, SCATTER, ScatterRow};
+use super::scatter::{FIRST_BATCH, MAZE_ROWS, SCATTER, ScatterRow};
 use crate::dump::{out_dir, write_csv};
 
 /// One plug: a row of dead groves from one edge to the next, closing the
@@ -103,7 +103,7 @@ fn number(field: &str) -> f32 {
 pub(crate) fn batch(inputs: &Inputs) -> Vec<ScatterRow> {
     let rows_csv = layout_dir().join("maze_rows.csv");
     let Ok(text) = fs::read_to_string(&rows_csv) else {
-        return SCATTER[FIRST_BATCH..].to_vec();
+        return SCATTER[FIRST_BATCH..FIRST_BATCH + MAZE_ROWS].to_vec();
     };
     let rows: Vec<ScatterRow> = csv_rows(&text)
         .iter()
@@ -229,7 +229,7 @@ fn dump_maze_artifacts() {
 /// Rocks, buildings and trees stream with their tiles and are not in it, so
 /// it only ever counts more ways than the game has: the pins hold the walls
 /// this module adds, and MazeLab's report the whole Zone.
-mod pins {
+pub(crate) mod pins {
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;
 
@@ -258,7 +258,7 @@ mod pins {
     /// from every wall.
     const OPEN_CLEARANCE: f32 = 3.0;
 
-    pub(super) struct Grid {
+    pub(crate) struct Grid {
         min: Vec2,
         nx: usize,
         nz: usize,
@@ -438,6 +438,15 @@ mod pins {
         /// `passings`): each found closes an 80 m band round it but at the
         /// shared ends. Their lengths, the shortest first.
         pub fn ways(&self, from: &[usize], to: &[usize]) -> Vec<f32> {
+            self.way_paths(from, to)
+                .into_iter()
+                .map(|(_, length)| length)
+                .collect()
+        }
+
+        /// The same ways (`ways`) as the cells they run through, each with its
+        /// length.
+        pub fn way_paths(&self, from: &[usize], to: &[usize]) -> Vec<(Vec<Vec2>, f32)> {
             let straight = self.at(from[0]).distance(self.at(to[0]));
             // Every end cell stays open, not every fourth as along a way.
             let reach = (straight / 4.0).clamp(20.0, KEEP_APART) + 2.0 * STEP;
@@ -448,18 +457,18 @@ mod pins {
                     .for_each(|cell| ends[cell] = true);
             }
             let mut allowed = self.open.clone();
-            let mut found: Vec<f32> = Vec::new();
+            let mut found: Vec<(Vec<Vec2>, f32)> = Vec::new();
             while found.len() < 4 {
                 let Some((cells, length)) = self.shortest(&allowed, from, to) else {
                     break;
                 };
                 if found
                     .first()
-                    .is_some_and(|&first| length > MAX_DETOUR * first)
+                    .is_some_and(|&(_, first)| length > MAX_DETOUR * first)
                 {
                     break;
                 }
-                found.push(length);
+                found.push((cells.iter().map(|&cell| self.at(cell)).collect(), length));
                 for (cell, near) in self.band(&cells, KEEP_APART).into_iter().enumerate() {
                     allowed[cell] &= !near || ends[cell];
                 }
@@ -493,7 +502,7 @@ mod pins {
     /// The places the pairs join: the Perimeter's two ways in (just inside),
     /// the Garage (the marked road's end) and the Quarry (its haul road's
     /// junction).
-    pub(super) fn places() -> [(&'static str, Vec<Vec2>); 3] {
+    pub(crate) fn places() -> [(&'static str, Vec<Vec2>); 3] {
         let inside = Vec2::new(-8.0, 0.0);
         let garage = *marked_road().last().expect("a road");
         [
@@ -551,7 +560,7 @@ mod tests {
 
     use super::super::anomalies::placements;
     use super::super::markers::marked_road;
-    use super::super::scatter::{FIRST_BATCH, SCATTER};
+    use super::super::scatter::{FIRST_BATCH, MAZE_ROWS, SCATTER};
     use super::PLUGS;
     use super::pins::{CELL_AREA, Grid, before_maze, longest_open, places};
     use crate::world::{Terrain, chapter_four_track, in_zone};
@@ -596,9 +605,9 @@ mod tests {
 
     /// FNV-1a over the maze's rows: kind, place and designed radius.
     fn maze_digest() -> u64 {
-        SCATTER[FIRST_BATCH..]
-            .iter()
-            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, row| {
+        SCATTER[FIRST_BATCH..FIRST_BATCH + MAZE_ROWS].iter().fold(
+            0xcbf2_9ce4_8422_2325_u64,
+            |hash, row| {
                 let words = [
                     row.kind as u32,
                     row.at.x.to_bits(),
@@ -611,7 +620,8 @@ mod tests {
                     .fold(hash, |hash, byte| {
                         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
                     })
-            })
+            },
+        )
     }
 
     #[test]
@@ -670,7 +680,8 @@ mod tests {
     // The maze's rows (87 on) keep their kind, place and size: the save's
     // `found` keys. A later bake only appends.
     fn the_maze_rows_never_move() {
-        assert_eq!(SCATTER.len() - FIRST_BATCH, 66);
+        assert_eq!(MAZE_ROWS, 66);
+        assert!(SCATTER.len() >= FIRST_BATCH + MAZE_ROWS);
         assert_eq!(
             maze_digest(),
             0xdff5_b21f_e790_7557,
@@ -718,10 +729,6 @@ mod tests {
             .filter(|&cell| was[cell] && after.open[cell] && !is[cell])
             .count();
         println!("sealed {:.0} m²", sealed as f32 * CELL_AREA);
-        println!(
-            "maze rows {} digest {:#x}",
-            SCATTER.len() - FIRST_BATCH,
-            maze_digest()
-        );
+        println!("maze rows {} digest {:#x}", MAZE_ROWS, maze_digest());
     }
 }

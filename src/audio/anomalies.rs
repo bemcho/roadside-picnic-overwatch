@@ -25,7 +25,7 @@ use crate::states::{AppState, InGamePhase};
 use crate::world::{CreatureCue, CreatureKind, CreatureSound, FLY_DAYLIGHT, Swarm, WorldClock};
 use crate::zone::footprint::LARGEST_BALD;
 use crate::zone::senses::{Bubble, GHOST_RISE, STRIKE_WARNING, Senses, Stir, Torn};
-use crate::zone::{AnomalyDischarged, AnomalyKind, Landing, NutLanded};
+use crate::zone::{AnomalyDischarged, AnomalyKind, Landing, NutLanded, drift_pace};
 
 use super::falloff::{self, Reach};
 use super::nuts::NutSounds;
@@ -126,11 +126,15 @@ pub(super) fn loudness(hum: Hum, stir: Stir, across: f32) -> f32 {
     peak * near * phase
 }
 
-/// A whistle rises in pitch as the ghost nears its whirl, a buzz as the
-/// bolt nears its strike.
-fn pitch(hum: Hum, stir: Stir) -> f32 {
+/// A whistle rises in pitch as the ghost nears its whirl, lower in a big
+/// one's throat, a buzz as the bolt nears its strike; a shimmer ticks as
+/// fast as it drifts (`variety`: its size against the usual).
+fn pitch(hum: Hum, stir: Stir, variety: f32) -> f32 {
     match (hum, stir) {
-        (Hum::GhostWhistle, Stir::Rising { left }) => 0.6 + 0.6 * ramp(left, GHOST_RISE),
+        (Hum::GhostWhistle, Stir::Rising { left }) => {
+            (0.6 + 0.6 * ramp(left, GHOST_RISE)) / variety.sqrt()
+        }
+        (Hum::ShimmerTick, _) => drift_pace(variety),
         (Hum::BoltBuzz, Stir::Warning { left }) => 0.85 + 0.25 * ramp(left, STRIKE_WARNING),
         _ => 1.0,
     }
@@ -201,7 +205,7 @@ fn hear(
                     hum,
                     at: center.translation() + Vec3::Y,
                     gain,
-                    speed: pitch(hum, near.stir),
+                    speed: pitch(hum, near.stir, near.variety),
                 });
             }
         }
@@ -399,7 +403,9 @@ pub(super) fn play_whirls(
             continue;
         };
         let at = center.translation() + Vec3::Y;
-        cue(&mut commands, &sounds.gust, (at, ear), Reach::Gust, 0.9);
+        // A big one's gust is louder, a small one's slighter.
+        let volume = 0.9 * near.variety.sqrt().clamp(0.7, 1.6);
+        cue(&mut commands, &sounds.gust, (at, ear), Reach::Gust, volume);
         flush.write(CreatureSound {
             kind: CreatureKind::Sparrow,
             cue: CreatureCue::Wings,

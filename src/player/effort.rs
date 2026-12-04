@@ -171,7 +171,13 @@ mod tests {
     fn avatar_effort_platform_over_mud() {
         use crate::world::Pillar;
         let terrain = Terrain::new();
-        let at = Vec2::new(238.0, -524.0);
+        // A dry bog's centre from the baked table (a fixed spot goes stale when
+        // the dressing is re-baked), so only the mire makes it mud.
+        let at = crate::world::BOGS
+            .iter()
+            .map(|bog| bog.at)
+            .find(|at| terrain.water_depth_at(at.x, at.y) <= 0.0)
+            .expect("the baked table holds a dry bog");
         assert_eq!(terrain.footing_at(at), Footing::Mud);
         let ground = terrain.mesh_height_at(at);
         let feet = at.extend(ground + 1.0).xzy();

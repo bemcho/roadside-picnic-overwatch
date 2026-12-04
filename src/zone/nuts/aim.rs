@@ -1,5 +1,5 @@
 //! The aim cross: while a throw is possible, a small cross lies on the ground
-//! where the nut would come down, the pointer's ground point held to `RANGE`.
+//! where a nut (or a carried stone) would come down, the pointer's ground point held to `RANGE`.
 //! A plain reticle: it marks nothing of the world and shows no arc.
 
 use bevy::gizmos::config::{GizmoConfig, GizmoConfigGroup, GizmoLineConfig};
@@ -11,6 +11,8 @@ use crate::player::{Driving, Galosh, cast_to_ground};
 use crate::states::{CutScene, InGamePhase};
 use crate::ui::map_is_open;
 use crate::world::Terrain;
+use crate::zone::carry::holds_stone;
+use crate::zone::inventory::Inventory;
 
 /// Half a metre each way: a cross a metre across.
 const ARM: f32 = 0.5;
@@ -69,7 +71,7 @@ pub(super) fn pointer_ground(terrain: &Terrain, window: &Window, cameras: &Aim) 
 /// Where a throw from `from` toward `target` comes down: held to `RANGE`, on
 /// the rendered ground the flying nut lands on. Throwing aims at this point,
 /// so a target beyond the range, at another height, lands where the cross lies.
-pub(super) fn landing_point(terrain: &Terrain, from: Vec3, target: Vec3) -> Vec3 {
+pub(in crate::zone) fn landing_point(terrain: &Terrain, from: Vec3, target: Vec3) -> Vec3 {
     let at = from.xz() + across(from, target);
     at.extend(terrain.mesh_height_at(at)).xzy()
 }
@@ -80,10 +82,10 @@ fn cross_at(
     terrain: &Terrain,
     stalker: Vec3,
     throws: bool,
-    pouch: NutPouch,
+    ammo: bool,
     target: Option<Vec3>,
 ) -> Option<Vec3> {
-    if !throws || pouch.remaining() == 0 {
+    if !throws || !ammo {
         return None;
     }
     Some(landing_point(terrain, stalker, target?))
@@ -91,7 +93,7 @@ fn cross_at(
 
 fn draw_aim_cross(
     (mut dark, mut pale): (Gizmos<AimDark>, Gizmos<AimPale>),
-    (terrain, pouch): (Res<Terrain>, Res<NutPouch>),
+    (terrain, pouch, inventory): (Res<Terrain>, Res<NutPouch>, Res<Inventory>),
     (window, cameras): (Single<&Window, With<PrimaryWindow>>, Aim),
     (stalkers, galoshes): (Thrower, Query<(), With<Galosh>>),
 ) {
@@ -100,7 +102,9 @@ fn draw_aim_cross(
     };
     let target = pointer_ground(&terrain, &window, &cameras);
     let throws = may_throw(driving, &galoshes);
-    let Some(centre) = cross_at(&terrain, stalker.translation, throws, *pouch, target) else {
+    // A stone is thrown on foot (R), a nut also from the galosh's deck (G).
+    let ammo = pouch.remaining() > 0 || (driving.is_none() && holds_stone(&inventory));
+    let Some(centre) = cross_at(&terrain, stalker.translation, throws, ammo, target) else {
         return;
     };
     stroke(&mut dark, centre + Vec3::Y * LIFT, DARK);
@@ -130,13 +134,7 @@ mod tests {
 
     fn cross(stalker: Vec3, pouch: u8, throws: bool, target: Option<Vec3>) -> Option<Vec3> {
         let terrain = Terrain::new();
-        cross_at(
-            &terrain,
-            stalker,
-            throws,
-            NutPouch::with_count(pouch),
-            target,
-        )
+        cross_at(&terrain, stalker, throws, pouch > 0, target)
     }
 
     #[test]

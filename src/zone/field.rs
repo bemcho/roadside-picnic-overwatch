@@ -55,7 +55,7 @@ pub(crate) struct FieldHit {
 
 /// Every anomaly in the Zone, found or not, for whatever needs to keep out
 /// of them, flee them or sound near them. Positions are read live, since a
-/// shimmer drifts. A linear scan: the Zone holds under a hundred, so no
+/// shimmer drifts. A linear scan, each anomaly first cut by its bound: no
 /// spatial index until a measurement asks for one.
 #[derive(SystemParam)]
 pub(crate) struct AnomalyField<'w, 's> {
@@ -79,7 +79,8 @@ impl AnomalyField<'_, '_> {
     )]
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn edge_distance(&self, point: Vec3) -> Option<FieldHit> {
-        self.hits(point).min_by(|a, b| a.edge.total_cmp(&b.edge))
+        self.hits(point, f32::INFINITY)
+            .min_by(|a, b| a.edge.total_cmp(&b.edge))
     }
 
     /// Whether `point` is inside an anomaly widened by `margin` meters (0:
@@ -94,30 +95,38 @@ impl AnomalyField<'_, '_> {
 
     /// Every anomaly `point` is inside of, widened by `margin` meters.
     pub(crate) fn near(&self, point: Vec3, margin: f32) -> impl Iterator<Item = FieldHit> {
-        self.hits(point).filter(move |hit| hit.edge < margin)
+        self.hits(point, margin)
+            .filter(move |hit| hit.edge < margin)
     }
 
     /// Every anomaly whose edge lies within `distance` of `point` across the
     /// ground, however high above or below it the point is.
     pub(crate) fn around(&self, point: Vec3, distance: f32) -> impl Iterator<Item = FieldHit> {
-        self.hits(point).filter(move |hit| hit.across < distance)
+        self.hits(point, distance)
+            .filter(move |hit| hit.across < distance)
     }
 
-    fn hits(&self, point: Vec3) -> impl Iterator<Item = FieldHit> {
+    /// Every anomaly whose edge may lie within `within` of `point` across
+    /// the ground: the rest are dropped by a bound on their outline, so a
+    /// Zone of hundreds costs a distance each, not an outline each.
+    fn hits(&self, point: Vec3, within: f32) -> impl Iterator<Item = FieldHit> {
         self.anomalies
             .iter()
-            .map(move |(entity, anomaly, center, link)| {
+            .filter_map(move |(entity, anomaly, center, link)| {
                 let link = link.map(|link| link.0);
                 let (offset, height) = footprint_offset(center.translation(), link, point);
                 let footprint = anomaly.footprint();
-                FieldHit {
+                if offset.length() - footprint.bound() >= within {
+                    return None;
+                }
+                Some(FieldHit {
                     entity,
                     index: anomaly.index,
                     kind: anomaly.kind,
                     offset,
                     edge: footprint_edge(footprint, anomaly.kind.reach(), offset, height),
                     across: footprint.edge(offset),
-                }
+                })
             })
     }
 }
