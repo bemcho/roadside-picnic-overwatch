@@ -443,6 +443,9 @@ fn begin_crossing(
 
 fn reset(world: &mut World, lab: &mut Lab) {
     if let Some(rig) = &mut lab.rig {
+        if matches!(lab.mode, Mode::KnockedDown | Mode::Settling) {
+            report_motion(world, rig, "reset whilst down");
+        }
         rig.teardown(world);
         for (entity, bind) in rig.bind_pose() {
             if let Some(mut local) = world.get_mut::<Transform>(entity) {
@@ -724,6 +727,14 @@ pub(super) fn advance_fixture(world: &mut World) {
     });
 }
 
+fn report_motion(world: &World, rig: &Rig, context: &str) {
+    let (linear, angular) = rig.speed(world);
+    info!(
+        "Experimental motion ({context}): gap={:.4} m floor_overlap_est={:.4} m angular_peak={:.2} rad/s current={linear:.3} m/s/{angular:.3} rad/s",
+        rig.max_joint_gap, rig.max_floor_penetration, rig.raw_angular_peak
+    );
+}
+
 /// Follow measured settling, rather than a timer starting at the impact.
 pub(super) fn sample_physics(world: &mut World) {
     let dt = world.resource::<Time<Fixed>>().delta_secs();
@@ -735,13 +746,21 @@ pub(super) fn sample_physics(world: &mut World) {
             return;
         };
         rig.sample(world);
+        let terrain = world.resource::<Terrain>();
+        rig.measure_floor(|at| terrain.mesh_height_at(at));
         let (linear, angular) = rig.speed(world);
         if linear < 0.15 && angular < 0.8 {
             lab.mode = Mode::Settling;
             lab.rest_clock += dt;
         } else {
             lab.mode = Mode::KnockedDown;
-            lab.rest_clock = 0.0;
+            // A small, brief contact correction does not erase every stable
+            // sample. Significant motion still resets the settling clock.
+            if linear < 0.25 && angular < 1.2 {
+                lab.rest_clock = (lab.rest_clock - dt * 2.0).max(0.0);
+            } else {
+                lab.rest_clock = 0.0;
+            }
         }
         lab.rig = Some(rig);
     });
@@ -756,7 +775,7 @@ pub(super) fn pose(world: &mut World) {
         };
         if matches!(lab.mode, Mode::KnockedDown | Mode::Settling) {
             rig.write_pose(world, alpha);
-            if lab.rest_clock > 0.6 && !lab.paused {
+            if lab.mode == Mode::Settling && lab.rest_clock > 0.6 && !lab.paused {
                 try_recover(world, &mut lab, &mut rig);
             }
         } else if lab.mode == Mode::GettingUp && !lab.paused {
@@ -855,6 +874,7 @@ fn try_recover(world: &mut World, lab: &mut Lab, rig: &mut Rig) {
     // recovery blend own the bones. No return-to-impact teleport.
     rig.write_pose(world, 1.0);
     lab.recovery_start = current_pose(world, rig);
+    report_motion(world, rig, "begin recovery");
     let angular_peak = rig.raw_angular_peak;
     rig.teardown(world);
     lab.mode = Mode::GettingUp;
@@ -897,7 +917,15 @@ fn proposed_pose_clear(world: &mut World, rig: &Rig, stand: Vec3) -> bool {
 fn resume_physics(world: &mut World, lab: &mut Lab, rig: &mut Rig, at: Vec3) {
     // An obstacle or the slope invalidated a recovery sample. Start from the
     // last clear pose, not from the rejected pose or the original impact.
+    let prior = (
+        rig.max_joint_gap,
+        rig.max_floor_penetration,
+        rig.raw_angular_peak,
+    );
     rig.activate(world, Vec3::ZERO, Vec3::ZERO, at, Vec3::ZERO);
+    rig.max_joint_gap = prior.0;
+    rig.max_floor_penetration = prior.1;
+    rig.raw_angular_peak = prior.2;
     lab.recovery_start.clear();
     lab.stand = None;
     lab.mode = Mode::KnockedDown;
@@ -922,6 +950,15 @@ fn advance_recovery(world: &mut World, lab: &mut Lab, rig: &mut Rig, dt: f32) {
     };
     let last = current_pose(world, rig);
     rig.recovery_pose(world, fraction, lab.face_up, &lab.recovery_start, &target);
+    let terrain = world.resource::<Terrain>();
+    let correction = rig
+        .recovery_points(world)
+        .iter()
+        .map(|p| terrain.mesh_height_at(p.xz()) - p.y)
+        .fold(f32::NEG_INFINITY, f32::max);
+    if correction.abs() <= 0.18 {
+        rig.align_recovery_support(world, fraction, correction);
+    }
     if !proposed_pose_clear(world, rig, stand) {
         for (entity, before) in last {
             if let Some(mut local) = world.get_mut::<Transform>(entity) {
