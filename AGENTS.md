@@ -1,0 +1,476 @@
+# AGENTS.md
+
+This file provides guidance to Codex (claude.ai/code) when working with code in this repository.
+
+## Load the Bevy skill first
+
+For any game development, debugging, or playtesting request in this checkout, load the
+`bevy-game-dev` skill as the first action if it is not already loaded. The checkout
+itself is the trigger: a request like "the ground still looks flat" need not mention
+Bevy, Roadside-Picnic, or the skill by name.
+
+If the skill is missing from discovery, read
+`~/Projects/agentic/agentic-tooling/skills/bevy-game-dev/SKILL.md` if available.
+If neither is available, continue with the project guidance below.
+
+## Project Overview
+
+**Roadside-Picnic** is a sci-fi game built in Rust with the [Bevy](https://bevyengine.org) game engine.
+The setting is inspired by the Strugatsky brothers' novel *Roadside Picnic*: a mysterious, dangerous
+area called **the Zone**, full of deadly **anomalies**, coveted **artifacts**, and the **stalkers**
+who risk their lives to enter it and smuggle artifacts out.
+
+Themes: exploration, survival, anomaly physics, artifact hunting, atmospheric dread.
+
+The upper-right in-game HUD shows the smoothed frame rate and, under it, the
+stalker's world position (X, Y, Z in meters; Y is up).
+
+## Controls
+
+- **Up/Down, Enter** (or the mouse) — on the hangar splash, once loading finishes,
+  choose a save to load, a finished chapter to replay or a new game; **Del** deletes
+  the save under the cursor (it asks first)
+- **Left click** — move the stalker there (pathfinding around obstacles and deep
+  water; long trips run). While driving, click to drive there (as near as the
+  vehicle can get, where it stops).
+- **Shift + left click** — add a waypoint after the orders already given; a pulsing
+  ring marks each one until it is reached and a thin line traces the route. A
+  route started with Shift-clicks waits until Shift is released
+- **WASD** — steer directly (camera-relative) and cancel a click order; hold **Shift** to run
+- Walk into a rock, building or other solid to **climb** onto it; the cordon walls,
+  checkpoints, trees and guards can't be climbed
+- **Space** — jump
+- Walk onto an artifact (on foot) to take it; the HUD names it and the count
+  rises. They lie just outside the edge of the anomalies that bred them, within
+  reach from outside: nuts still read where the edge is
+- **G** — throw a nut toward the pointer (on foot or from the galosh's deck); a
+  small cross on the ground shows where it will land (12 m at most): an
+  anomaly under it gives itself away
+- **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
+  mask; a lead canister or boards need a helper), or with none there put the
+  last one taken down a step ahead, toward the pointer, to mark an anomaly
+- **Ctrl** (hold) — crawl prone
+- **E** — enter or exit the armored vehicle, the galosh while it stands, or the
+  Institute carrier while it stands still; get out of a wreck the jelly sank or heat
+  stuck with you aboard (in time); in Chapter 1, by the full empty, lift it; **W/S** to accelerate/reverse, **A/D** to steer, **Space** to brake
+- **1–9** — by the rescue helicopter on its pad east of the hangar: send it to
+  extract that item (for now the armored car) from the Zone
+- **H** — out in the Zone on Institute business (not through the crawl hole):
+  call the rescue helicopter to winch you up and fly you home, or, at the
+  wheel of the car, to lift the car home with you in it; it follows you if
+  you move
+- **X** / **Z** — on Chapter 4's walk (E and H do nothing then): **X**, "Down!",
+  drops Arthur prone for 4 s or until X again, and stops him if he has bolted
+  for a hazard (within 1.5 s); **Z**, "Wait", holds him where he stands until Z
+  again, and Red coming back within 2 m of him then cuts the trail so it
+  restarts from Arthur
+- **Mouse wheel** — zoom from over the shoulder out to the whole map; pitch steepens with zoom
+- **Right mouse drag** — rotate the camera
+- **Arrow keys / middle drag / screen edges** — roam the camera freely
+- **F** — toggle the free camera (hold the view where it is) and following the stalker
+- **C** — find the stalker: the camera returns to following them from wherever it roams
+- **Mouse pointer** — hover over a site, landmark, building, water, creature,
+  the car or an exhibit for its description (unsurveyed places show only their kind)
+- **T** (hold) — time-lapse the day/night cycle (40× speed)
+- **Esc** — pause / resume; during a Chapter 1 or 4 cut scene, **Esc** or
+  **Enter** skips it
+- **I** — open / close the list of what the stalker carries (four small things and
+  one big; the game goes on). A big thing (a death lamp, a full empty) is lifted
+  only with a helper within 4 m (Kirill, Tender or the galosh); a full pocket
+  leaves the artifact lying and says so. Dying drops it all where you fall
+- **M** — open / close the Harmont map, found anomalies pencilled on it
+  roughly (a few metres off, size rounded); nothing undiscovered shows. Over
+  the open map: **mouse wheel** zooms it around the pointer (whole map to a
+  quarter of its width), a **left drag** slides it, **right click** drops your
+  own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
+  **Esc** drops the pin; WASD, Q, N and M are note letters while it is open),
+  right click on a pin rubs it out, a left drag on one moves it. Up to 64
+  pins, saved with the game, never revealing anything
+- **N** — mute / unmute game audio
+- **V** — lift / restore the fog of war (for testing)
+- **K** — highlight every anomaly, and ring and name every artifact still lying in the Zone (for testing)
+- **F5** — pause and open the save list (six slots; a used one asks before
+  overwriting). The autosave also writes every minute, after danger (an
+  anomaly passed close, the Perimeter crossed, a chapter finished) and on quitting
+- **L** (paused) — open the load list: load a save in place, replay a chapter, start anew
+- **Q** — quit
+- Start with `cargo run --release -- --new` to begin afresh, or `-- --continue` to
+  load the newest save, past the splash's load list
+- `cargo run --release -- --vram <GB>` caps the video memory the game uses:
+  normally it caps the driver's live budget (by default the game takes what
+  the driver's budget allows); where the driver can't report VRAM, it is the
+  card size the fallback budget assumes (6 GB without it). See **RAM and
+  GPU** in `doc/world-reference.md`.
+- `cargo run --release -- --gpu-tier <modest|strong|exceptional>` forces the
+  effects tier (normally decided from the card's size, and on 6 GB+ cards
+  whether it has hardware ray tracing) and pins the sun's shadows at its
+  starting level; otherwise the GPU governor steps them with the GPU time
+  each frame takes. See **RAM and GPU**.
+- `cargo run --release -- --target-fps <N>` sets the frame rate the GPU
+  governor keeps the GPU's time within (normally the display's refresh, at
+  most 60): 30 on a weak card spends its GPU on quality at 30 FPS.
+- `cargo run --profile playtest -- --trace-frames <FILE>` writes one CSV row per
+  in-game frame (time, camera height, scans admitted, evicted and landed on the
+  GPU, GPU time, VRAM use, shadow level) for hunting hitches; TraceLab reads it. See **RAM and GPU**.
+- `cargo run --profile playtest -- --dump-colliders <FILE>` enters the Zone on
+  its own, sweeps a stream anchor over the whole map, writes every posed
+  collider pillar to a CSV and quits, leaving the save alone. See **Collision**.
+- `cargo run --profile playtest -- --continue --place <mutt|machine|gun-lock> <x> <z>`
+  (repeatable) and `--orders "x,z x,z ..."` are the playtest-only scene aid
+  (`src/playtest_aid.rs`, native only, nothing without the flags): `mutt` and
+  `machine` are put down at (x, z) and lured straight into the nearest anomaly
+  (it judges them, the remains log keeps the body; each logs a `Playtest aid:` line
+  when placed and when its lure ends: taken by which anomaly and body kept, reached
+  the centre alive, or downed), `gun-lock` is a Mutt standing
+  still in a Perimeter gun's sight; `--orders` queues world waypoints for the
+  stalker as if Shift-clicked, the first at once. `walk.sh` passes them after `--`.
+
+## World reference
+
+`doc/world-reference.md` describes every system below in detail: behaviour,
+measured numbers (ranges, sizes, speeds) and the asset pipeline commands that
+rebuild its models. **Read the system's section there before changing it or its
+assets, and update it in the same change.** Sections are bullets named as here.
+
+| Section | Code |
+|---|---|
+| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places}.rs`, `ui/{tooltip,map,map_view,map_pins,locator}.rs`, `world/marks.rs` |
+| Terrain, roads, ground LODs, terrain textures; Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material}.rs`, `shaders/terrain.wesl`, `tools/bake_road_kit.py` |
+| Water | `world/{hydrology,water}.rs` |
+| Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
+| Ground fog and clouds | `world/ground_fog.rs`, `ground_fog/`, `shaders/ground_fog.wesl` |
+| Scenery (trees, rocks, reeds, tile streaming), tree falls | `world/{scenery,canopy,tree_fall}.rs` |
+| Plants (weeds, bushes, three LOD tiers) | `world/plants.rs`, `shaders/plant_wind.wesl`, `tools/build_far_plant_lods.py` |
+| Vegetation (clusters at landmarks) | `world/trees.rs` |
+| Cordons (yard, Perimeter, gates, crawl hole, belts) | `world/cordon.rs` |
+| Perimeter guns (laser scan, trespass, tracers, downed creatures) | `world/turrets.rs`, `turrets/{scan,fire,beam}.rs`, `wildlife/downed.rs`, `audio/guns.rs` |
+| Sites (Harmont map, 32 scan placements, stand-ins, relief, Institute lights, Borscht windows) | `world/{sites,map,institute,borscht}.rs` |
+| Quarry ramp (haul road, `Surface::Ramp`, collision off the cut, scan cut, `tools/plan_quarry_ramp.py`); Golden Sphere's crater road (on through the Quarry rim) | `world/{quarry_ramp,ramp_cut}.rs`, `world/{roads,terrain,sites}.rs`, `shaders/ramp_cut.wesl`, `tools/trace_crater_backdrop.py`, generated `world/pillars/{quarry_ramp,golden_crater_ramp,golden_crater_backdrop}.rs` |
+| Golden Sphere (hover, pool, ferrofluid, reflections and UHD scan per GPU tier) | `world/golden_sphere.rs`, `world/golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `shaders/{ferrofluid,golden_sphere}.wesl`, `tools/smooth_golden_sphere.py` |
+| New Harmont; Railway (and the planned pylon line); Marsh props; Rocks | `world/{town,railway,pylons,marsh,rocks}.rs` |
+| Guards; UN patrol; Harmont traffic; Institute carrier; Institute helicopters; Rescue helicopter (helipad, pad lights, extraction, rotor sound) | `world/{guards,helicopters,rescue}.rs`, `world/rescue/lights.rs`, `audio/rotors.rs`, `tools/bake_helipad.py`, `player/vehicle/{patrol,traffic,carrier,carrier_track,track_loop}.rs` |
+| Townsfolk (New Harmont pedestrians, scientists at the Institute) | `world/townsfolk.rs` |
+| Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, Mutts' whine, keep-out and bolt, anomaly carcasses, machine wrecks and flies kept for good) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,feral_dog,movement,mutants,wary,victims,bodies,swarm,machines,downed}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
+| Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
+| Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
+| Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows; the maze's walls and their plugs, pinned); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,highlight,nuts,nuts/aim,markers,garage,bake,scatter,maze}.rs`, generated `zone/footprint/rows.rs`, `zone/maze/plugs.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
+| Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
+| Zone dressing (the baked rows by tile, tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, carried props: R, `heft`, `Hoard::Prop`, `PlacedProps`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake,moved}.rs`, `zone/{stash,carry}.rs`, generated `world/dressing/rows.rs`, `zone/stash/rows.rs` |
+| Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/{hulls,wreckage,wreck}.rs` |
+| Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, the list on I) | `zone/{artifacts,collect,inventory,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
+| Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
+| Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
+| Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs` |
+| Audio (the one distance law, `Reach` and `gain`; footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies; anomaly voices, cues and fly buzz; the wind heard in rare spells: `spell`, `GustScheduler`) | `audio/`, `audio/{ambience,stems,anomalies,wind,falloff}.rs`, `world/footing.rs`, `zone/senses.rs` |
+| Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
+| Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
+| Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
+| RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, the GPU governor and `--target-fps`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/{mod,rigs,gpu_time,governor}.rs`, `frame_trace.rs` |
+| Entering the Zone (curtain) | `ui/curtain.rs` |
+| Saves (slots, format, the remains, claimed, wreck and damage lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
+| Death splash (the beat, gray-out, titles by cause, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
+
+Rules that hold everywhere:
+
+- **Ground:** sample heights through the `Terrain` resource (`height_at`;
+  `mesh_height_at` for the rendered surface, `water_depth_at` for traversal).
+  Never hardcode ground heights.
+- **Collision:** give every new solid model a `Collider` (upright `Pillar`s);
+  mark fences `Unclimbable`. Regenerate `src/world/pillars/*.rs` with
+  `tools/trim_tree_base.py` (rocks with `--fit`, see **Rocks**; relief and checkpoints:
+  `tools/sample_landmark_ground.py`) whenever the source geometry changes.
+- **Imported models only:** no procedural plant or tree geometry.
+- **GLB pipeline:** finish every new or re-exported runtime GLB with
+  `python3 tools/compress_glb_textures.py <glb>...`, and run it last (Blender
+  and glTF Transform cannot read the converted textures). Edit pipeline scripts
+  and regenerate; never hand-edit a generated GLB. A `uhd/` scan then gets
+  `python3 tools/split_scan_meshes.py <glb>...` (it reads compressed GLBs), so
+  no primitive is over 8 MB and its upload spreads over frames.
+- **Stand-ins** (`low/` site models): never ground or recenter them.
+- **VRAM:** all scans at once outgrow a 6 GB GPU; dense scans stream in near a
+  `StreamAnchor` and show light stand-ins elsewhere. Load streamed UHD scans
+  only through `GpuScans` (`assets::uhd(path)`), never straight from the
+  `AssetServer`.
+- **Hangar:** never save the `parts/` kit over `medium/hangar.glb`; remeasure
+  walls and pendant mounts in `base.rs` if its geometry changes; the walkway
+  lines are shader constants, move them with the exhibit rows. Do not replace
+  the primary showcase artifact with an LOD.
+- **Keep clear:** the hangar's central aisle and the parked vehicle's bay route,
+  the yard's staging area and driveway, the roads.
+- **Lighting:** tune light and emissive values in physical units for the
+  daytime exposure (EV 13); steer the look with the clock, `HAZE` and the
+  weather rather than adding ambient light.
+- **Map:** `map(px, py)` maps `doc/Roadside_map.jpg` to the world at 2.4 m per
+  pixel. Harmont lies on +X of the Perimeter, the Zone on -X (`in_zone`).
+  Mutants keep to the Zone; Harmont, the hangar yard and the occupied vehicle
+  are safe.
+
+## Build & Run Commands
+
+```bash
+# Development run (fast, unoptimized)
+cargo run
+
+# Development run with fast relinking and asset hot reload (the `dev` feature)
+cargo dev
+
+# Release build (playable framerates; the shipping build, ~3.5 min to rebuild the game)
+cargo run --release
+
+# Playtest build: release speed within a few percent, rebuilds in ~35 s
+# (no cross-crate LTO, 16 codegen units; the binary lands in target/playtest/)
+cargo run --profile playtest
+
+# Type-check only (faster iteration than full builds)
+cargo check
+
+# Lint with project-wide defaults
+cargo clippy -- -D warnings
+
+# Format
+cargo fmt
+
+# Run tests
+cargo test
+
+# One module, or one exact test
+cargo test world::base::artifacts -- --nocapture
+cargo test world::base::artifacts::tests::idle_motion_bobs_and_turns_from_a_stable_rest_pose -- --exact --nocapture
+
+# World dumps for the Julia tools (TerrainLab, RouteLab, DressingLab, MazeLab), no
+# window needed: masks/ (TerrainLab's field.bin + meta.json, plus masks.bin and
+# wetlands.bin), turrets.csv, routes.json, alignments.json (railway, pylon line,
+# Perimeter and its ways in), anomalies.csv + zone.json, story_routes.json (both
+# chapters, complete), roads.json, sites.csv, zone_props.csv and the posed
+# dressing (dressing.csv, dressing_pillars.csv), the maze's spots, artifacts
+# and plugs (maze_spots.csv, maze_artifacts.csv, maze_plugs.csv) in
+# target/world-dump/ (or $WORLD_DUMP_DIR); see src/dump.rs
+cargo test --release dump_ -- --ignored --nocapture
+# The anomaly scatter (zone/bake.rs): its lattice and candidates into the same
+# folder, and the appended rows into src/zone/scatter/rows.rs (append-only;
+# the maze's walls from MazeLab's layout in <dump>/maze/, their plugs into
+# src/zone/maze/plugs.rs, see zone/maze.rs); then draw them for review as
+# scatter_overlay.png
+cargo test --release bake_scatter -- --ignored --nocapture
+python3 tools/plot_scatter_overlay.py --scale 2
+# The colliders stream by tile, so they are dumped by the running game instead
+cargo run --profile playtest -- --dump-colliders target/world-dump/colliders.csv
+
+# Format check (CI-style)
+cargo fmt -- --check
+
+# Validate a changed GLB, before compress_glb_textures.py: the game's embedded
+# KTX2 is not core glTF, so a compressed GLB always reports
+# TEXTURE_INVALID_IMAGE_MIME_TYPE, IMAGE_UNRECOGNIZED_FORMAT and
+# VALUE_NOT_IN_LIST for each 'image/ktx2' image, and only those are expected
+npx @gltf-transform/cli validate path/to/model.glb
+
+# Offline meshlet preprocessing of dense UHD scans (slow, opt-in feature)
+cargo run --release --example meshletize --features meshlet_processor -- in.glb out.meshlet_mesh
+
+# Update Bevy + plugins to latest compatible versions
+cargo update
+```
+
+Run everything from the repository root so Bevy resolves `assets/`.
+
+> **Always prefer `cargo check` during iterative edits.** It is several times faster than a full build.
+> It cannot prove runtime WESL compilation, GLB loading, HUD layout, audio output or terrain
+> LOD seams: visual, shader, asset, animation and audio changes need a `cargo run --profile playtest`
+> (or `--release`) check.
+
+### Hot reloading (development only)
+
+Never enable these features in release, playtest or `wasm32` builds. Pass them on the command line rather than
+adding them to the default features in `Cargo.toml`. `cargo dev` (an alias in `.cargo/config.toml`
+for `cargo run --features dev`) turns on `bevy/dynamic_linking` and `bevy/file_watcher` together;
+keep them out of the playtest build, whose FPS must match release and whose binary the playtest
+scripts start without Cargo (a dynamically linked one would not find Bevy's library).
+
+- **Assets:** the `file_watcher` feature makes the `AssetServer` watch `assets/` and reload textures,
+  shaders, meshes, audio and scenes on save, with no restart. Run
+  `cargo run --features bevy/file_watcher`. Only assets loaded from file paths reload; procedural
+  terrain and synthesized audio are rebuilt only on restart.
+- **Rust code:** the `hotpatching` feature patches edits made inside existing system bodies (logic,
+  math, constants) into the running game. It uses Dioxus Subsecond via the Dioxus CLI:
+  `dx serve --hotpatch --features bevy/hotpatching`. New types, component or resource changes, system
+  signature changes and newly registered systems still need a normal rebuild.
+- **Fast rebuilds:** add `bevy/dynamic_linking` (for example,
+  `cargo run --features bevy/dynamic_linking,bevy/file_watcher`) to cut incremental compile times.
+
+## Architecture Conventions
+
+This project follows idiomatic Bevy ECS. Read these before adding code:
+
+- **Systems are functions, not structs.** Prefer plain functions over implementing `System` trait.
+- **Group systems into plugins** via `Plugin` impls (`WorldPlugin`, `ZonePlugin`, `PlayerPlugin`, etc.).
+  Each plugin owns its related components, resources, and systems.
+- **States:** use Bevy `States` for top-level flow (`AppState::Loading` → `AppState::InGame`)
+  and `SubStates` for gameplay overlays (`InGamePhase::Running`/`Paused`, toggled with Esc; `Dead` while
+  the death splash runs; `CutScene::Off`/`Playing` while a story cut scene has the camera;
+  `Expedition::Off`/`UnderWay` while Chapter 4's walk is on).
+  Never use boolean resources for state. Pausing must never despawn the Zone.
+- **Spawn objects in `OnEnter` schedules** rather than `Startup`, and despawn them in `OnExit`.
+  `Startup` only loads handles (`preload_game_assets`, the plugins' `preload_*`/`load_*`
+  systems). Preload every asset an `OnEnter(AppState::InGame)` path needs, or the splash
+  turns Ready before that model or material exists.
+- **Ordering:** systems that write local transforms of rendered children run in `PostUpdate`
+  before `TransformSystems::Propagate`; use `.chain()` or explicit ordering when one system
+  consumes another's changes.
+- **Define components in the plugin's module** as `#[derive(Component)]` structs, with `#[require(...)]`
+  for required components instead of bundling.
+- **Queries:** keep systems lean and precise — filter with `With`/`Without`, use `Query` data access
+  over `Commands` mutations when possible.
+- **Messages** for one-shot communication (Bevy 0.20: `#[derive(Message)]`, `add_message`,
+  `MessageWriter`/`MessageReader`; e.g. `Died`, `Respawn`, `CreatureSound`, `TreeBreak`). Avoid
+  sending messages via resources. Scene-ready hooks are `On<WorldInstanceReady>` observers.
+- **Assets:** runtime paths are constants in `src/assets/mod.rs`, loaded via `AssetServer`;
+  startup handles are held in `PreloadedAssets`. `load_single_primitive` takes exactly mesh 0,
+  primitive 0, material 0; use a `#Scene0` scene for multipart models.
+- **Precalculate once.** Anything derivable from the assets or the fixed seeds is computed once — baked into the
+  runtime files by the asset pipeline, or computed once and cached — never at every load, re-admission or frame
+  (e.g. tangents are baked into normal-mapped GLBs). Where something must stay at runtime, say why in a comment.
+- **Two kinds of artifact:** the hangar showcase (`world/base/artifacts.rs`) is decorative;
+  the gameplay artifacts (`zone/artifacts.rs`, `ZoneArtifact`) lie in the Zone and are taken
+  through `zone/collect.rs`. They share models and copy only. Don't conflate them.
+- **Physics/collision:** if a physics plugin is added, declare it in Cargo.toml and keep its systems
+  isolated from game logic where practical.
+- **WASM support is a goal.** Keep the crate compatible with `wasm32-unknown-unknown` builds:
+  no `std::thread`/`std::net` in game code, gate platform-specific code with `#[cfg(target_arch = "wasm32")]`.
+
+### Module layout
+
+`src/main.rs` composes Bevy with seven project plugins: `GameAudioPlugin`,
+`WorldPlugin`, `PlayerPlugin`, `ZonePlugin`, `StoryPlugin`, `UiPlugin` and `SavePlugin`.
+
+```
+src/
+├── main.rs          # App entry point: default plugins + state setup
+├── states.rs        # AppState + InGamePhase + CutScene + Expedition, pause toggle
+├── save/            # seven save slots, their text format, loading in place, the autosave
+├── frame_trace.rs   # --trace-frames: one CSV row per frame (native only)
+├── collider_dump.rs # --dump-colliders: sweep the map, write every collider (native only)
+├── playtest_aid.rs  # --place / --orders: stage creatures and waypoints for playtests (native only)
+├── dump.rs          # world dumps for the offline tools (ignored tests; tests only)
+├── assets/          # asset path constants + startup preload handles
+├── audio/           # synthesized ambience, effects, positional creature cues
+├── player/          # stalker, animation, camera, orders/pathfinding, vehicle
+├── render/          # renderer tuning (CPU light clustering, unseen rigs' animation)
+├── zone/            # anomalies and their tells, nuts, the marked road, the Garage's
+│                    #   spots, Chapter 4's hazards and the crater seal, the saved
+│                    #   victim remains (remains.rs); the artifacts the
+│                    #   anomalies breed (artifacts.rs, baked rows) and the
+│                    #   reusable collectibles (collect.rs)
+├── story/           # Chapter 1: stages, Kirill and Tender, the full empty, HUD lines;
+│                    #   expedition/: Chapter 4's walk (legs, Arthur, the trail)
+├── world/           # terrain, water, roads, scenery, base, sites, wildlife, weather, fog
+│   └── pillars/     # generated collision and relief data (tools/trim_tree_base.py,
+│                    #   tools/sample_landmark_ground.py) — regenerate, don't hand-edit
+└── ui/              # splash, save menu, curtain, death splash, HUD, tooltips; ui/text.rs holds display strings
+```
+
+The world is rebuilt deterministically from fixed seeds and placements; there is
+no physics crate or networking. `save/` keeps the player's progress: the
+`Explored` survey, the clock, where the stalker, their car and (once taken)
+the Institute carrier stand, the anomalies found, the artifacts taken and the chapters finished, in
+seven plain text slots (`saves/autosave.txt`, `save-1.txt` to `save-6.txt` under
+`$XDG_DATA_HOME/roadside-picnic`, `~/.local/share/roadside-picnic`, `%APPDATA%`
+or `~/Library/Application Support`), each written atomically. The autosave
+writes every minute, after danger and on quitting; the player saves from the
+F5 list and loads from the splash's list or the pause menu (L), in place over
+the running Zone. The web build keeps none. Playtests should set
+`XDG_DATA_HOME` to a scratch folder so they neither load nor overwrite the
+player's saves (`walk.sh` does, and enters with `--continue`). See **Saves** in
+`doc/world-reference.md`.
+
+### Asset tiers
+
+`assets/models/<kind>/` is split into `low/`, `medium/` and `uhd/`. Landmarks,
+sites, both checkpoints and the stalker use their `uhd/` scans; the sites stream
+theirs in near the view and show `low/` stand-ins built from the same scans
+elsewhere. Other runtime paths in `src/assets/mod.rs` load `medium/`, with `uhd/`
+used for close-up swaps (e.g. the 4K shrub GLBs in `plants.rs`, six showcase
+artifacts' 4K scans within 8 m); trees show `low/` crown cards from afar.
+
+`assets/` holds only files the game loads (every runtime path, `concat!`-built
+ones included, is a string in the release binary). Unused tiers and pipeline
+sources (reference boards, hangar parts, the old stalker, the soldier's
+unrigged scans, eight unused artifact generations) are in
+`~/Projects/agentic/archive/RoadSide-Picnic/archived/roadside-picnic-unused-assets-2026-11-22.zip`, with sha256 sums in its `MANIFEST.txt`, and in the Git LFS
+history. Restore them from the repo root before re-running a pipeline that
+needs them: `unzip -n <zip> 'assets/*' -d .`.
+
+### Assets workspace
+
+`~/Projects/agentic/archive/RoadSide-Picnic` is the **assets workspace**, or just **the
+workspace**: whenever a request says "workspace", it means this folder. It holds
+the Tripo generations (task records in `models/tripo-out/`, their concept and
+preview images in `images/<name>-<id8>/`), every source model by category and
+tier under `models/<kind>/{low,medium,uhd}/`, the reference boards and the
+`archived/` zip above. Look there first for a source to build or texture an
+asset from, and follow its `AGENTS.md` for where generated files go.
+
+### Further reading
+
+- `arch-readme.md` — runtime graph, per-frame schedule and frame lifecycle,
+  coupling pitfalls, and recipes saying where each piece of new content goes and
+  why ("Where new things go", then "How to add a static site model / hangar prop /
+  artifact / creature / terrain feature / shader / gameplay event / bush or weed /
+  gun / character type / building / environment quantity / Chapter 4 hazard or leg /
+  vehicle"). Read the relevant recipe before adding such content, and keep it in
+  sync with architectural changes.
+- `arch-readme-detailed.md` — each subsystem's code paths end to end, with
+  mermaid diagrams, constants and the why behind each design (cited to comments,
+  tests and commits). Keep it in sync with the code paths it describes.
+- `doc/world-reference.md` — every system's behaviour, numbers and asset
+  pipelines (indexed under World reference above).
+- `README.md` — per-OS system dependencies (ALSA etc.) and troubleshooting.
+- `doc/` — the README's showcase video and GIF (`media/`), lore, map layout and landmark references (`harmont_zone_landmarks.csv`,
+  `Roadside_map.jpg`).
+- `todo-issues.md` — the work queue of defects in this repo's tooling (`tools/`,
+  pipeline, build and playtest setup). Record any you find there, read it before
+  using or changing that tooling, and delete an entry in the commit that fixes it.
+  Game features and bugs go in `todo-new.md`; the items carried over from the
+  old `doc/to-do.txt` are queued at the end of `todo-issues.md`; when an item
+  added to `todo-new.md` covers one of them, delete it there in the same commit.
+- `todo-new.md` — the work queue of game features and bugs, under high, medium
+  and very low priority. Work it top down, and delete an item in the commit
+  that finishes it.
+- `todo-tripo3d.md` — the queue of paid Tripo generations waiting for credits.
+  Once the credits run out (the studio credits reset on 2026-12-20), the game
+  uses placeholders (reused, Blender or procedural models) and each wanted
+  generation is queued there with its placeholder, prompt, recipe and credits.
+- `agent-skills.json` pins the agent skills for this repo; install them with
+  `python3 tools/setup_agent_skills.py` (`--source-dir` or
+  `ROADSIDE_PICNIC_AGENTIC_TOOLING` for a local agentic-tooling checkout).
+  The `tripo-*` skills are billable: confirm the credit plan before generating.
+
+## Code Style
+
+- **No `unwrap()` in game logic.** Use `Option`/`Result` handling, or `expect()` with a message
+  only where failure is impossible by construction.
+- `cargo clippy -- -D warnings` must pass before declaring a change done.
+- Name ECS systems `verb_noun` (e.g. `move_player`, `detect_anomaly_collisions`).
+- Prefer small focused systems over monolithic ones; split when a system exceeds ~60 lines.
+- Keep systems generic-free unless truly needed; Bevy's typed queries are enough.
+- `use` statements: `std` first, then external crates, then `crate` modules, then `super` modules.
+- Comments: `//` for explanations of non-obvious logic; avoid commenting obvious code.
+- All text shown to players must go through localization-ready constants/resources, never hardcoded strings.
+
+## Dependencies
+
+- **Bevy is the only engine.** Do not add another engine or framework.
+- Plugin choices should be minimal and justified — each added crate increases compile time.
+- Keep Cargo.toml organized with comments grouping `[dependencies]`.
+
+## Testing
+
+- Unit-test pure logic (artifact pricing, inventory weight, anomaly damage formulas) with `#[cfg(test)]` mods.
+- Integration smoke tests: spawn the `App` with plugins and step the schedule manually.
+- No snapshot/golden tests for graphics.
+
+## Git Workflow
+
+- Commit messages in imperative mood, e.g. `add stalker movement system`.
+- One logical change per commit.
+- Do not commit `target/` or local asset dumps (see `.gitignore`).
