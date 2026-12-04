@@ -535,7 +535,11 @@ pub(crate) type Walker<'w, 's> = Query<
         Option<&'static effort::CarryLoad>,
         Has<Dying>,
     ),
-    (Without<Driving>, Without<Slung>, Without<animation::ExclusiveAvatarPose>),
+    (
+        Without<Driving>,
+        Without<Slung>,
+        Without<animation::ExclusiveAvatarPose>,
+    ),
 >;
 
 /// WASD movement relative to where the camera looks, Shift to run, Space to

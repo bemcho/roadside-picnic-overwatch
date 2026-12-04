@@ -772,7 +772,9 @@ pub(super) fn stop_for_physical_pose(world: &mut World, entity: Entity) {
     if let Some(mut animator) = world.get_mut::<AnimationPlayer>(entity) {
         animator.stop_all();
     }
-    world.entity_mut(entity).remove::<(AnimationTransitions, HeldStalkerTransitions)>();
+    world
+        .entity_mut(entity)
+        .remove::<(AnimationTransitions, HeldStalkerTransitions)>();
 }
 
 #[cfg(not(target_arch = "wasm32"))]

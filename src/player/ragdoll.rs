@@ -1,12 +1,11 @@
 //! Native local collision bridge and selectively articulated playable avatar.
 pub(crate) mod collision;
 pub(in crate::player) mod placement;
-pub(in crate::player) mod rig;
 mod recovery;
+pub(in crate::player) mod rig;
 
 pub(crate) use recovery::{
-    Knockdown, RecoveryPhase, bind_playable_rig, physical_body_basis,
-    physical_recovery_clearance,
+    Knockdown, RecoveryPhase, bind_playable_rig, physical_recovery_clearance,
 };
 
 pub(crate) struct RagdollCollisionPlugin;

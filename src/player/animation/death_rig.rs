@@ -327,7 +327,14 @@ const LIMP_RATE: f32 = 1.3;
 /// clip, which writes it afresh each frame. A dying body's pose wins.
 pub(crate) fn limp_maimed(
     time: Res<Time>,
-    limping: Query<(), (With<crate::player::Maimed>, Without<Dying>, Without<ExclusiveAvatarPose>)>,
+    limping: Query<
+        (),
+        (
+            With<crate::player::Maimed>,
+            Without<Dying>,
+            Without<ExclusiveAvatarPose>,
+        ),
+    >,
     mut bones: Query<(&RoleBone, &mut Transform)>,
 ) {
     let wobble = LIMP * (time.elapsed_secs() * std::f32::consts::TAU * LIMP_RATE).sin();
