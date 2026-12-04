@@ -18,6 +18,25 @@ a 64 x 64 height grid over the model's footprint. The game lays the middle of th
 facing the road on the land there, and the terrain just below the rest. Pillars whose top
 stays within `--step` meters of that ground (at `--scale`) are walkable surface and are
 dropped.
+
+Fitting (`--fit`, models whose pillars stand a cell off, ColliderLab's `colliderfit.jl`
+measures it): every pillar file stands a disc of 0.6 cells on each column the surface
+touches, so it reaches up to 1.3 cells past the model, times the placed scale. `--fit T`
+clips each disc to stand at most T model units off the model's plan footprint and patches
+what that uncovers (`pillar_fit.py`; pass 0.25 m over the largest placed scale). It reads
+the pillars of the file given with `--from-pillars` (the one it writes to, to refit in
+place) instead of re-sampling the GLB, so a ground file written from an older scan stays
+valid; fitting a fitted file again changes nothing.
+
+    python3 tools/sample_landmark_ground.py assets/models/harmont/uhd/harmont_05.glb \
+        src/world/pillars/harmont_05.rs --from-pillars src/world/pillars/harmont_05.rs \
+        --cell 0.006 --fit 0.0015 --ground mesh --band 0.0106
+
+`--ground` (model units, or `mesh` for the lowest vertex) with `--band` (a stalker's 1.8 m in
+model units) clips the pillars standing in the body's band to the model's section there.
+`--no-patch` only clips (a diorama with its own ground, where the footprint is the slab);
+`--only NODE` keeps one mesh node (a vehicle's Body without its wheels). The options are
+kept on the file's second line.
 """
 
 import argparse
@@ -25,13 +44,20 @@ import json
 import struct
 from pathlib import Path
 
+import re
+import sys
+
 import numpy as np
 from scipy import ndimage
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pillar_fit import Footprint, clip_pillars, fit_pillars, surface_samples  # noqa: E402
 
 COMPONENTS = {5126: np.float32, 5125: np.uint32, 5123: np.uint16, 5121: np.uint8}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 GRID = 64
 FINE = 384
+CHUNK = 250_000  # triangles sampled at once when fitting
 
 
 def load(path):
@@ -74,6 +100,63 @@ def surface_points(path, spacing=0.002):
                     (a[:, None] + (b - a)[:, None] * u[None, :, None] + (c - a)[:, None] * v[None, :, None]).reshape(-1, 3)
                 )
     return np.concatenate(points)
+
+
+def node_matrix(node):
+    if "matrix" in node:
+        return np.array(node["matrix"], dtype=np.float64).reshape(4, 4, order="F")
+    x, y, z, w = node.get("rotation", [0, 0, 0, 1])
+    rotation = np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ])
+    pose = np.eye(4)
+    pose[:3, :3] = rotation * np.array(node.get("scale", [1, 1, 1]))[None, :]
+    pose[:3, 3] = node.get("translation", [0, 0, 0])
+    return pose
+
+
+def world_corners(path, only=None):
+    """Every triangle the default scene draws, posed by its node transforms
+    (the frame the game draws the model in): an m x 3 x 3 float32 array. `only` keeps
+    the mesh nodes of that name."""
+    gltf, binary = load(path)
+    corners = []
+
+    def visit(index, parent):
+        node = gltf["nodes"][index]
+        pose = parent @ node_matrix(node)
+        if "mesh" in node and only in (None, node.get("name")):
+            for primitive in gltf["meshes"][node["mesh"]]["primitives"]:
+                if primitive.get("mode", 4) != 4:
+                    continue
+                local = accessor(gltf, binary, primitive["attributes"]["POSITION"]).astype(np.float64)
+                points = (local @ pose[:3, :3].T + pose[:3, 3]).astype(np.float32)  # a diorama is millions
+                if "indices" in primitive:
+                    index_list = accessor(gltf, binary, primitive["indices"]).reshape(-1, 3)
+                else:
+                    index_list = np.arange(len(points)).reshape(-1, 3)
+                corners.append(points[index_list])
+        for child in node.get("children", []):
+            visit(child, pose)
+
+    scenes = gltf.get("scenes")
+    roots = scenes[gltf.get("scene", 0)]["nodes"] if scenes else range(len(gltf["nodes"]))
+    for root in roots:
+        visit(root, np.eye(4))
+    if not corners:
+        raise ValueError(f"{path}: no triangles" + (f" in node {only}" if only else ""))
+    return np.concatenate(corners)
+
+
+PILLAR_LINE = re.compile(
+    r"Pillar \{ x: (\S+), z: (\S+), radius: (\S+), bottom: (\S+), top: (\S+) \}"
+)
+
+
+def read_pillars(path):
+    return [tuple(float(v) for v in m.groups()) for m in PILLAR_LINE.finditer(path.read_text())]
 
 
 def fill_empty(grid):
@@ -132,6 +215,68 @@ def pillars(points, cell):
             yield keys[start, 0] * cell, keys[start, 1] * cell, low, high
 
 
+def clip_only(pillars, corners, args, ground):
+    """`--no-patch`: clip to the plan footprint, rasterised triangle chunk by
+    chunk (a diorama is millions of triangles, too many to sample at once)."""
+    low = min(p[3] for p in pillars)
+    high = max(p[4] for p in pillars)
+    grid, pad = args.fit / 4, args.cell * args.widen + args.fit
+    flat = corners.reshape(-1, 3)
+    plan_bounds = [flat[:, [0, 2]].min(axis=0), flat[:, [0, 2]].max(axis=0)]
+    plan = Footprint(None, grid, pad, plan_bounds)
+    section = None
+    if ground is not None:
+        section = Footprint(None, grid, pad, plan_bounds)
+    for start in range(0, len(corners), CHUNK):
+        samples = surface_samples(corners[start:start + CHUNK], args.fit / 8)
+        plan.add(samples[(samples[:, 1] >= low) & (samples[:, 1] <= high)])
+        if section is not None:
+            section.add(samples[(samples[:, 1] >= ground) & (samples[:, 1] <= ground + args.band)])
+    plan.close()
+    if section is not None:
+        if section.occupied.any():
+            section.close()
+        else:
+            section = None
+    return clip_pillars(pillars, plan, section, args.fit, ground, args.band)
+
+
+def fit_file(args):
+    if args.fit is None:
+        sys.exit("--from-pillars goes with --fit")
+    if (args.ground is None) != (args.band is None):
+        sys.exit("--ground and --band go together")
+    pillars = read_pillars(args.from_pillars)
+    header = args.from_pillars.read_text().split("\n")[0]
+    corners = world_corners(args.glb, args.only)
+    corners[..., 0] *= args.widen
+    pillars = [(x * args.widen, z, r * args.widen, low, high) for x, z, r, low, high in pillars]
+    ground = None
+    if args.ground is not None:
+        ground = float(corners[..., 1].min()) if args.ground == "mesh" else float(args.ground)
+    if args.no_patch:
+        fitted = clip_only(pillars, corners, args, ground)
+    else:
+        samples = surface_samples(corners, args.fit / 8)
+        fitted = fit_pillars(pillars, samples, args.fit, args.cell * args.widen, ground, args.band, keep_open=True)
+    fitted = [(x / args.widen, z, r / args.widen, low, high) for x, z, r, low, high in fitted]
+    options = f"--cell {args.cell:g} --fit {args.fit:g}"
+    if args.ground is not None:
+        options += f" --ground {args.ground} --band {args.band:g}"
+    options += " --no-patch" * args.no_patch
+    options += f" --only {args.only}" * bool(args.only)
+    options += f" --widen {args.widen:g}" * (args.widen != 1.0)
+    with args.pillars.open("w") as out:
+        out.write(f"{header}\n// Options: {options}\n&[\n")
+        for x, z, radius, low, high in sorted(fitted, key=lambda p: (p[0], p[1], p[3])):
+            out.write(
+                f"    Pillar {{ x: {x:.4f}, z: {z:.4f}, radius: {radius:.4f}, "
+                f"bottom: {low:.4f}, top: {high:.4f} }},\n"
+            )
+        out.write("]\n")
+    print(f"PILLARS {len(pillars)} -> {len(fitted)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("glb", type=Path)
@@ -143,7 +288,17 @@ def main():
     parser.add_argument("--step", type=float, default=0.28, help="meters above the ground that stay walkable")
     parser.add_argument("--spacing", type=float, default=0.002,
                         help="surface lattice spacing, model units (a prop in meters wants about a quarter --cell)")
+    parser.add_argument("--from-pillars", type=Path, help="fit this pillar file instead of re-sampling the GLB")
+    parser.add_argument("--fit", type=float, help="most the pillars may stand off the model, model units")
+    parser.add_argument("--ground", help="model units where the land meets the model, or 'mesh' (its lowest vertex)")
+    parser.add_argument("--band", type=float, help="a walking body's height above --ground, model units")
+    parser.add_argument("--no-patch", action="store_true", help="only clip the pillars, do not patch the gaps")
+    parser.add_argument("--only", help="fit against this mesh node only")
+    parser.add_argument("--widen", type=float, default=1.0,
+                        help="the game stretches the model in x by this (discs scale with x): fit in that frame")
     args = parser.parse_args()
+    if args.from_pillars:
+        return fit_file(args)
 
     points = surface_points(args.glb, args.spacing)
     lo3, hi3 = points.min(axis=0), points.max(axis=0)

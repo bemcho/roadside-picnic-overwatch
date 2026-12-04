@@ -2912,16 +2912,45 @@ the stalker stands still.
   checkpoints, trees, guards, vegetation clusters, marsh trees) fence bodies
   out at any height (`fence_out`).
   Pillar files come from the model on a grid of upright columns, a disc of 0.6
-  cells on each column the surface touches, so they overshoot the model by up
+  cells on each column the surface touches, so they overshot the model by up
   to 1.1-1.3 cells times the placed scale. ColliderLab's fit
   (`~/Projects/Hobby/julia-projects/ColliderLab`, `bin/colliderfit.jl`) measures
   every mapped solid's pillars against its GLB, per height slab and in the
-  body band, and ranks them by the metres they stand off the model; measured
-  2026-12-03, sites and Harmont buildings stand about one cell (1-2 m at
-  their scales) off. `tools/trim_tree_base.py --fit` bounds it (see Rocks).
+  body band, and ranks them by the metres they stand off the model. Every file
+  but the procedural ones is fitted: `tools/fit_collision_pillars.py` runs
+  `tools/sample_landmark_ground.py --from-pillars <the unfitted file> --fit T`
+  (via `tools/pillar_fit.py`) over the 67 non-rock files fitted here, from their state at
+  `f3296e6`, and writes the options on each file's second line. It clips every
+  disc to stand at most T off the model's plan footprint, T being 0.15 m over
+  the largest scale the solid is placed at (0.1 m for solids up to 8 m per
+  unit, 0.2 m for the dioramas; the Borscht is fitted in its 2x-stretched
+  frame), and patches only what the clipping uncovered, so a courtyard the old
+  discs left open stays open. Models with a body band (1.8 m over `ground`:
+  buildings, vehicles, props, the sites with a flat footing) also clip the
+  discs a walking body meets to the model's section there. The dioramas (the
+  sites with a `_ground.rs` relief: Ridge, Golden Sphere, Marsh...) are only
+  clipped, never patched, since their plan footprint is the whole slab and
+  their relief file stays as it was; the vehicle that moves parts (the rescue
+  helicopter) is fitted to its `Body` node alone. Measured 2026-12-04 (the fit
+  before -> after; the worst metres off the model, plan or body band):
+  | kind | solids | offenders | worst m | pillars |
+  |---|---|---|---|---|
+  | sites | 24 | 24 -> 0 | 1.95 -> 0.25 | 30,812 -> 31,675 |
+  | Harmont buildings, warehouse | 18 | 18 -> 0 | 1.28 -> 0.20 | 6,016 -> 7,777 |
+  | vehicles | 11 | 8 -> 0 | 1.49 -> 0.20 | 4,304 -> 4,505 |
+  | dressing props | 9 | 7 -> 0 | 1.11 -> 0.16 | 492 -> 598 |
+  | wreck props | 7 | 7 -> 0 | 0.85 -> 0.11 | 329 -> 461 |
+  | vegetation stands | 4 | 4 -> 0 | 0.43 -> 0.15 | 300 -> 295 |
+  | checkpoint | 1 | 1 -> 0 | 0.36 -> 0.18 | 785 -> 771 |
+  `doc/collider-fit-audit.csv` keeps that run (each solid, its file's hash,
+  worst metres, footprint share off the model), written by
+  `tools/fit_collision_pillars.py --audit metrics.json`;
+  `collision::tests::every_pillar_file_was_audited_within_the_bound` fails if a
+  file changed since, or any solid stands over 0.3 m or 10% off.
   `collision::tests::the_other_pillar_files_are_pinned` hashes every pillar
-  file but the rocks': regenerate one, measure it with the fit, then pin the
-  printed hash.
+  file but the rocks': regenerate one, measure it with the fit, rewrite the
+  audit, then pin the printed hash. `--dump-colliders` has to be re-run before
+  the fit's placement counts match again.
   Every query poses pillars through `Collider::posed` and scans every spawned
   collider; there is no broadphase on purpose. Measured 2026-11-30 (traced playtest
   build, RTX 2060 on Xvfb): `move_player` with its four queries costs 0.27 ms a

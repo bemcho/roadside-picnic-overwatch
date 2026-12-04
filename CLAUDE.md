@@ -211,7 +211,9 @@ Rules that hold everywhere:
 - **Collision:** give every new solid model a `Collider` (upright `Pillar`s);
   mark fences `Unclimbable`. Regenerate `src/world/pillars/*.rs` with
   `tools/trim_tree_base.py` (rocks with `--fit`, see **Rocks**; relief and checkpoints:
-  `tools/sample_landmark_ground.py`) whenever the source geometry changes.
+  `tools/sample_landmark_ground.py`) whenever the source geometry changes, then
+  fit the sites, Harmont, vehicles and props with `tools/fit_collision_pillars.py`
+  (see **Collision**).
 - **Imported models only:** no procedural plant or tree geometry.
 - **GLB pipeline:** finish every new or re-exported runtime GLB with
   `python3 tools/compress_glb_textures.py <glb>...`, and run it last (Blender

@@ -945,7 +945,9 @@ must be represented by multiple separated vertical intervals. Use `--fit T`
 (with `--ground`/`--band` for a model standing on the land) to keep every disc
 within T model units of the model, as the rocks do (`tools/pillar_fit.py`,
 **Rocks** in `doc/world-reference.md`); a plain grid overshoots by about a
-cell times the placed scale.
+cell times the placed scale. The sites, Harmont, vehicles and props are fitted
+afterwards by `tools/fit_collision_pillars.py` (**Collision** in
+`doc/world-reference.md`).
 
 `pillars/quarry_ramp.rs` is generated differently: `tools/plan_quarry_ramp.py`
 bakes the quarry ramp's centerline (model units) from

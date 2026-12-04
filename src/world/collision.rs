@@ -366,7 +366,7 @@ mod tests {
     /// then pin the hash the failure prints.
     #[test]
     fn the_other_pillar_files_are_pinned() {
-        const PINNED: u64 = 0xd8d1_18c9_8282_5c13;
+        const PINNED: u64 = 0x0693_537c_deb1_165a;
         let mut files: Vec<_> = std::fs::read_dir("src/world/pillars")
             .expect("the pillar files")
             .map(|entry| entry.expect("a pillar file").path())
@@ -392,5 +392,57 @@ mod tests {
             }
         }
         assert_eq!(hash, PINNED, "a pillar file changed: pin {hash:#x}");
+    }
+
+    /// FNV-1a over a pillar file's bytes, blind to Windows line ends (the
+    /// hash `tools/fit_collision_pillars.py --audit` writes).
+    fn file_hash(path: &std::path::Path) -> u64 {
+        std::fs::read(path)
+            .expect("a pillar file")
+            .iter()
+            .filter(|&&byte| byte != b'\r')
+            .fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            })
+    }
+
+    /// ColliderLab's fit (`colliderfit.jl`) of every pillar-file solid is
+    /// kept in `doc/collider-fit-audit.csv`, written by
+    /// `tools/fit_collision_pillars.py --audit`: no solid stands more than
+    /// 0.3 m off its model (plan or body band) or has more than a tenth of
+    /// its footprint where the model is not, and each file is the one that
+    /// was measured. Regenerate a pillar file, re-run the fit, rewrite the
+    /// audit and re-pin the hash above.
+    #[test]
+    fn every_pillar_file_was_audited_within_the_bound() {
+        let audit = std::fs::read_to_string("doc/collider-fit-audit.csv").expect("the audit");
+        let mut rows = audit.lines();
+        assert_eq!(
+            rows.next(),
+            Some("solid,pillars,hash,worst_m,off_footprint")
+        );
+        let mut audited = 0;
+        for row in rows {
+            let [solid, file, hash, worst, off]: [&str; 5] = row
+                .split(',')
+                .collect::<Vec<_>>()
+                .try_into()
+                .unwrap_or_else(|_| panic!("a malformed audit row: {row}"));
+            let measured = file_hash(std::path::Path::new(file));
+            assert_eq!(
+                format!("{measured:016x}"),
+                hash,
+                "{solid}: {file} changed since the audit"
+            );
+            let worst: f32 = worst.parse().expect("metres");
+            let off: f32 = off.parse().expect("a share");
+            assert!(worst <= 0.30, "{solid} stands {worst} m off its model");
+            assert!(
+                off <= 0.10,
+                "{solid}: {off} of its footprint is off the model"
+            );
+            audited += 1;
+        }
+        assert!(audited >= 75, "only {audited} solids audited");
     }
 }
