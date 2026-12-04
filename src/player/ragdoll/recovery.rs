@@ -738,24 +738,26 @@ mod tests {
     #[test]
     fn avatar_recovery_preserves_current_pose_and_single_pose_owner() {
         use crate::player::ragdoll::{
-            collision::RagdollCollisionRegion, rig::tests::stalker_fixture,
+            collision::RagdollCollisionRegion,
+            rig::tests::{proof_app, stalker_fixture},
         };
-        let mut world = World::new();
+        let mut app = proof_app();
+        let world = app.world_mut();
         world.insert_resource(State::new(CutScene::Off));
-        let player = stalker_fixture(&mut world);
+        let player = stalker_fixture(world);
         world.entity_mut(player).insert(Player::default());
         let model = world.get::<Children>(player).expect("model hierarchy")[0];
         let mut animation = AnimationPlayer::default();
         animation.play(AnimationNodeIndex::new(1)).repeat();
         let animator = world.spawn(animation).id();
-        let rig = Rig::resolve(&world, player).expect("actual rig fixture");
+        let rig = Rig::resolve(world, player).expect("actual rig fixture");
         let idle = rig.bind_pose();
         let arm = idle[6].0;
         world
             .get_mut::<Transform>(arm)
             .expect("animated arm")
             .rotation *= Quat::from_rotation_x(0.3);
-        let before = rig.recovery_points(&world);
+        let before = rig.recovery_points(world);
         let mut avatar = Avatar {
             player,
             model,
@@ -770,7 +772,7 @@ mod tests {
             death_handoff: false,
         };
         enter_knockdown(
-            &mut world,
+            world,
             &mut avatar,
             Knockdown {
                 target: player,
@@ -796,7 +798,7 @@ mod tests {
         assert_eq!(
             world
                 .query_filtered::<Entity, With<RagdollCollisionRegion>>()
-                .iter(&world)
+                .iter(world)
                 .count(),
             12
         );
@@ -813,15 +815,15 @@ mod tests {
         let mut root = world.get_mut::<Transform>(player).expect("player root");
         root.translation += Vec3::new(0.5, -0.3, 0.1);
         root.rotation = Quat::from_rotation_y(0.5);
-        avatar.rig.write_pose(&mut world, 1.0);
-        for (before, after) in before.iter().zip(avatar.rig.recovery_points(&world)) {
+        avatar.rig.write_pose(world, 1.0);
+        for (before, after) in before.iter().zip(avatar.rig.recovery_points(world)) {
             assert!(before.distance(after) < 0.002, "{before:?} -> {after:?}");
         }
-        avatar.rig.teardown(&mut world);
+        avatar.rig.teardown(world);
         assert_eq!(
             world
                 .query_filtered::<Entity, With<RagdollCollisionRegion>>()
-                .iter(&world)
+                .iter(world)
                 .count(),
             0
         );

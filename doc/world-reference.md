@@ -3443,9 +3443,10 @@ the stalker stands still.
   and pending actions, and mark the root's pose as exclusive. During
   KnockedDown and Settling, interpolate solved world poses back onto the
   existing skeleton parent-first. The stable, yaw-only gameplay root follows
-  the displaced pelvis so the camera does not tumble. Settle for 0.6 s
-  below 0.15 m/s linear and 0.8 rad/s angular speed (minor corrections decay
-  that clock, large motion resets it). Stand at the current supported pelvis
+  the displaced pelvis so the camera does not tumble. Require 0.6 s of
+  upward world contact with no more than 3.5 cm core or 5.5 cm limb proxy
+  displacement (including rotation), resetting the window above 0.50 m/s or
+  4 rad/s instantaneous segment speed. Stand at the current supported pelvis
   location if a 0.85 m radius/1.85 m high reserve fits; retain physical rest
   if blocked. Rebase the player while reconstructing the final simulated
   skin, remove all articulated bodies and joints, then rise face-down over
