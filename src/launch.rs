@@ -22,6 +22,8 @@ pub const DEFAULT_VRAM_GB: f32 = 6.0;
 
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct LaunchOptions {
+    /// Explicitly enter the separate, persistence-free experiment.
+    pub experimental_ragdoll: bool,
     /// `--new`: start afresh without the load list.
     pub new: bool,
     /// `--continue`: load the newest save without the load list.
@@ -46,6 +48,7 @@ impl LaunchOptions {
         let mut args = args.into_iter().peekable();
         while let Some(arg) = args.next() {
             match arg.as_str() {
+                "--experimental-ragdoll" => options.experimental_ragdoll = true,
                 "--new" => options.new = true,
                 "--continue" => options.continue_game = true,
                 "--vram" => {
@@ -87,7 +90,7 @@ impl LaunchOptions {
     /// Whether the player's progress is read and written: not by a dump run,
     /// which starts afresh and quits on its own.
     pub fn keeps_progress(&self) -> bool {
-        self.dump_colliders.is_none()
+        self.dump_colliders.is_none() && !self.experimental_ragdoll
     }
 
     /// Whether the splash enters the Zone at once instead of offering the
@@ -135,6 +138,15 @@ mod tests {
     }
 
     #[test]
+    fn avatar_lifecycle_experiment_is_explicit_and_persistence_free() {
+        assert!(!parse(&[]).experimental_ragdoll);
+        assert!(parse(&[]).keeps_progress());
+        let opts = parse(&["--experimental-ragdoll", "--continue"]);
+        assert!(opts.experimental_ragdoll);
+        assert!(!opts.keeps_progress());
+    }
+
+    #[test]
     fn continue_parses() {
         let options = parse(&["--continue"]);
         assert!(options.continue_game && !options.new);
@@ -149,6 +161,7 @@ mod tests {
         assert_eq!(
             parse(&[]),
             LaunchOptions {
+                experimental_ragdoll: false,
                 new: false,
                 continue_game: false,
                 vram_gb: None,
@@ -165,6 +178,7 @@ mod tests {
         assert_eq!(
             parse(&["--vram", "12", "--new"]),
             LaunchOptions {
+                experimental_ragdoll: false,
                 new: true,
                 continue_game: false,
                 vram_gb: Some(12.0),
@@ -177,6 +191,7 @@ mod tests {
         assert_eq!(
             parse(&["--new", "--vram", "7.5"]),
             LaunchOptions {
+                experimental_ragdoll: false,
                 new: true,
                 continue_game: false,
                 vram_gb: Some(7.5),
@@ -206,6 +221,7 @@ mod tests {
         assert_eq!(
             parse(&["--vram", "--new"]),
             LaunchOptions {
+                experimental_ragdoll: false,
                 new: true,
                 continue_game: false,
                 vram_gb: None,

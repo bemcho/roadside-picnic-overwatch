@@ -1,0 +1,102 @@
+//! Swept contact against a moving posed pillar. The fixture moves in a
+//! straight line without steering, so its pillar axes translate linearly.
+use bevy::prelude::*;
+
+use crate::world::Pillar;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Hit {
+    pub point: Vec3,
+    pub velocity: Vec3,
+    pub fraction: f32,
+}
+
+/// Sweep the actor's horizontal capsule against a translating cylinder.
+/// Both positions represent the actor's feet. A contact enters the true
+/// horizontal swept disc and overlaps the vertical interval at that time.
+pub(super) fn sweep(old_body: Vec3, body: Vec3, old: Pillar, new: Pillar, dt: f32) -> Option<Hit> {
+    let radius = old.radius.max(new.radius) + 0.30;
+    let start = old_body.xz() - old.xz();
+    let end = body.xz() - new.xz();
+    let delta = end - start;
+    let a = delta.length_squared();
+    if a <= 1e-10 || dt <= 0.0 {
+        return None;
+    }
+    let b = start.dot(delta);
+    let c = start.length_squared() - radius * radius;
+    // An already-overlapping pair must exit before it can trigger another hit.
+    if c <= 0.0 || b >= 0.0 {
+        return None;
+    }
+    let disc = b * b - a * c;
+    if disc <= 0.0 {
+        return None;
+    }
+    let t = (-b - disc.sqrt()) / a;
+    if !(0.0..=1.0).contains(&t) {
+        return None;
+    }
+    let feet = old_body.lerp(body, t);
+    let bottom = old.bottom.lerp(new.bottom, t);
+    let top = old.top.lerp(new.top, t);
+    if feet.y + 1.75 < bottom || feet.y > top {
+        return None;
+    }
+    let outward = (start + delta * t).normalize_or_zero();
+    let closing = -delta.dot(outward) / dt;
+    // Light touches don't take the controlled actor's balance.
+    if closing < 3.0 {
+        return None;
+    }
+    let point = feet - Vec3::new(outward.x, 0.0, outward.y) * 0.30;
+    Some(Hit {
+        fraction: t,
+        point: point.with_y((feet.y + 0.8).clamp(bottom, top)),
+        // Seed a bounded directional velocity; the vehicle proxy provides
+        // ordinary subsequent contact, not a second scripted shove.
+        velocity: Vec3::new(outward.x, 0.0, outward.y) * (closing * 0.35).min(4.5),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn car(x: f32, z: f32) -> Pillar {
+        Pillar {
+            x,
+            z,
+            radius: 0.8,
+            bottom: 0.0,
+            top: 1.8,
+        }
+    }
+
+    #[test]
+    fn avatar_impact_fast_crossing_is_directional() {
+        let hit = sweep(Vec3::ZERO, Vec3::ZERO, car(-4.0, 0.0), car(4.0, 0.0), 0.2)
+            .expect("must not tunnel");
+        assert!(hit.velocity.x > 0.0);
+        assert!(hit.velocity.z.abs() < 0.001);
+    }
+
+    #[test]
+    fn avatar_impact_near_miss_and_separation_are_not_knockdown() {
+        let origin = Vec3::ZERO;
+        for (old, new) in [
+            (car(-4.0, 1.2), car(4.0, 1.2)),
+            (car(-1.0, 0.0), car(-4.0, 0.0)),
+        ] {
+            assert!(sweep(origin, origin, old, new, 0.2).is_none());
+        }
+    }
+
+    #[test]
+    fn avatar_impact_weak_touch_and_high_clearance_do_not_knock_down() {
+        let origin = Vec3::ZERO;
+        assert!(sweep(origin, origin, car(-2.0, 0.0), car(-1.0, 0.0), 1.0).is_none());
+        let above = Vec3::Y * 3.0;
+        assert!(sweep(above, above, car(-4.0, 0.0), car(4.0, 0.0), 0.2).is_none());
+    }
+}

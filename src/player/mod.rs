@@ -6,6 +6,8 @@ mod death;
 mod lamps;
 mod orders;
 mod path;
+#[cfg(all(feature = "experimental-ragdoll", not(target_arch = "wasm32")))]
+pub(crate) mod ragdoll_experiment;
 mod route;
 pub(crate) mod vehicle;
 

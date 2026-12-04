@@ -251,6 +251,15 @@ impl Vehicle {
 /// Slower than this (m/s), a vehicle stands.
 pub(crate) const UNDER_WAY: f32 = 0.3;
 
+/// The sandbox's deterministic straight crossing uses the stock tire fit.
+#[cfg(all(feature = "experimental-ragdoll", not(target_arch = "wasm32")))]
+pub(super) fn experiment_car_pose(at: Vec2, heading: Quat, terrain: &Terrain) -> Transform {
+    let fit = contact::sample(at, heading, |point| terrain.mesh_height_at(point));
+    Transform::from_xyz(at.x, fit.height, at.y)
+        .with_rotation(fit.rotation)
+        .with_scale(Vec3::splat(MODEL_SCALE))
+}
+
 /// What a wreck of a hull is built from: the vehicle's own scene, the scale
 /// of its root (which also scales its colliders), the model's pose under the
 /// root, and its collider upright and lying on its roof.
