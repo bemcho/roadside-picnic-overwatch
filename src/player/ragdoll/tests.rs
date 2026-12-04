@@ -130,3 +130,151 @@ fn avatar_proxy_tile_boundary_and_sweep_are_bounded() {
     assert!(tiles.contains(&tile_at(at + Vec2::new(12., 0.))));
     assert!(tiles.len() <= 16);
 }
+
+#[test]
+fn avatar_proxy_moving_velocity_survives_repeated_ticks_and_teleport() {
+    let mut app = app();
+    root(&mut app, Vec3::ZERO);
+    app.world_mut()
+        .spawn((RagdollCollisionRegion, Transform::IDENTITY));
+    let source = app
+        .world_mut()
+        .spawn((GameCollider(THIN), Vehicle::default(), Transform::IDENTITY))
+        .id();
+    app.update();
+    app.world_mut()
+        .get_mut::<Transform>(source)
+        .expect("vehicle")
+        .translation
+        .x = 0.1;
+    app.world_mut().run_schedule(Update);
+    let proxy = app.world().resource::<LocalCollision>().solids[&(source, 0)].entity;
+    let velocity = app
+        .world()
+        .get::<LinearVelocity>(proxy)
+        .expect("velocity")
+        .0;
+    assert!(velocity.x > 0.);
+    app.world_mut().run_schedule(Update);
+    assert_eq!(
+        app.world()
+            .get::<LinearVelocity>(proxy)
+            .expect("velocity")
+            .0,
+        velocity
+    );
+
+    // Move the player along with the source, as in a save-load teleport.
+    let player = {
+        let mut q = app.world_mut().query_filtered::<Entity, With<Player>>();
+        q.single(app.world()).expect("player")
+    };
+    for entity in [player, source] {
+        app.world_mut()
+            .get_mut::<Transform>(entity)
+            .expect("pose")
+            .translation
+            .x = 100.;
+    }
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<LinearVelocity>(proxy)
+            .expect("velocity")
+            .0,
+        Vec3::ZERO
+    );
+}
+
+#[test]
+fn avatar_proxy_normal_game_plugin_solves_floor_and_thin_pillar_contact() {
+    use bevy::{state::app::StatesPlugin, time::TimeUpdateStrategy};
+    use std::time::Duration;
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, TransformPlugin, StatesPlugin))
+        .insert_resource(LaunchOptions::default())
+        .insert_resource(Terrain::new())
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
+        .init_state::<AppState>()
+        .add_sub_state::<InGamePhase>()
+        .add_plugins(crate::player::ragdoll::RagdollCollisionPlugin);
+    app.finish();
+    app.cleanup();
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::InGame);
+    app.update();
+
+    let (x, z) = crate::world::SPAWN;
+    let ground = app
+        .world()
+        .resource::<Terrain>()
+        .mesh_height_at(Vec2::new(x, z));
+    root(&mut app, Vec3::new(x, ground, z));
+    app.world_mut()
+        .spawn((GameCollider(THIN), Transform::from_xyz(x + 0.7, ground, z)));
+    let radius = 0.2;
+    let body = app
+        .world_mut()
+        .spawn((
+            RagdollCollisionRegion,
+            RigidBody::Dynamic,
+            PhysicsCollider::sphere(radius),
+            Transform::from_xyz(x, ground + 1., z),
+        ))
+        .id();
+    *app.world_mut().resource_mut::<TimeUpdateStrategy>() =
+        TimeUpdateStrategy::ManualDuration(Duration::from_nanos(8_333_334));
+    for _ in 0..180 {
+        app.update();
+    }
+    let at = app
+        .world()
+        .get::<Position>(body)
+        .expect("physics position")
+        .0;
+    assert!(
+        (at.y - ground - radius).abs() < 0.08,
+        "floor contact at {at:?}, ground {ground}"
+    );
+    for _ in 0..80 {
+        app.world_mut()
+            .get_mut::<LinearVelocity>(body)
+            .expect("dynamic speed")
+            .0
+            .x = 2.;
+        app.update();
+    }
+    let blocked = app
+        .world()
+        .get::<Position>(body)
+        .expect("physics position")
+        .0;
+    assert!(
+        blocked.x > x + 0.25 && blocked.x <= x + 0.7 - radius + 0.05,
+        "thin pillar contact at {blocked:?}"
+    );
+
+    let before_pause = blocked;
+    app.world_mut()
+        .resource_mut::<NextState<InGamePhase>>()
+        .set(InGamePhase::Paused);
+    app.update();
+    let paused = app
+        .world()
+        .get::<Position>(body)
+        .expect("paused physics position")
+        .0;
+    assert_eq!(paused, before_pause);
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_eq!(
+        app.world()
+            .get::<Position>(body)
+            .expect("physics position")
+            .0,
+        paused
+    );
+}

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use avian3d::prelude::{
     Collider as PhysicsCollider, CollisionLayers, LinearVelocity, MaxLinearSpeed, Physics,
-    PhysicsPlugins, PhysicsSystems, PhysicsTime, Position, RigidBody,
+    PhysicsPlugins, PhysicsSystems, PhysicsTime, Position, RigidBody, SubstepCount,
 };
 use bevy::prelude::*;
 use bevy::transform::{TransformSystems, helper::TransformHelper};
@@ -16,7 +16,10 @@ use crate::{
         vehicle::{Patrol, Seat, Traffic},
     },
     states::{AppState, InGamePhase},
-    world::{Collider as GameCollider, Pedestrian, Pillar, Recoverable, StreamAnchor, Terrain},
+    world::{
+        Collider as GameCollider, Helicopter, Pedestrian, Pillar, Recoverable, StreamAnchor,
+        Terrain,
+    },
 };
 
 // The source streamer keeps at least a 128 m tile on each side of an anchor.
@@ -30,7 +33,11 @@ const SOLID_PAD: f32 = 2.5;
 /// stream anchor, but a displaced limb needs its own source collision tiles.
 /// A9 should remove this component (or despawn the segment) on recovery.
 #[derive(Component)]
-#[require(StreamAnchor, MaxLinearSpeed = MaxLinearSpeed(SPEED_LIMIT))]
+#[require(
+    StreamAnchor,
+    MaxLinearSpeed = MaxLinearSpeed(SPEED_LIMIT),
+    CollisionLayers = CollisionLayers::from_bits(2, 1)
+)]
 pub(crate) struct RagdollCollisionRegion;
 
 /// The gameplay entity that owns a mirrored cylinder.
@@ -66,7 +73,9 @@ pub(super) fn install(app: &mut App) {
     let trace = app.world().resource::<LaunchOptions>().trace_avatar_proxies;
     app.add_plugins(PhysicsPlugins::new(FixedPostUpdate));
     app.world_mut().resource_mut::<Time<Physics>>().pause();
-    app.init_resource::<LocalCollision>()
+    app.insert_resource(Time::<Fixed>::from_hz(120.))
+        .insert_resource(SubstepCount(6))
+        .init_resource::<LocalCollision>()
         .insert_resource(CollisionTrace {
             enabled: trace,
             ..default()
@@ -109,6 +118,7 @@ fn update_physics_clock(
         clock.unpause();
     } else {
         clock.pause();
+        clock.advance_by(std::time::Duration::ZERO);
     }
     // Warm collision geometry alone requires no solver ticks.
 }
@@ -226,6 +236,7 @@ type Sources<'w, 's> = Query<
         Has<Patrol>,
         Has<Traffic>,
         Has<Recoverable>,
+        Has<Helicopter>,
         Has<Pedestrian>,
     ),
 >;
@@ -241,6 +252,7 @@ type Parts<'w, 's> = Query<
     With<RagdollCollisionRegion>,
 >;
 
+#[allow(clippy::too_many_arguments)] // Systems read independently owned ECS resources.
 fn sync_local_collision(
     mut commands: Commands,
     terrain: Res<Terrain>,
@@ -288,6 +300,7 @@ fn sync_local_collision(
         patrol,
         traffic,
         recoverable,
+        helicopter,
         pedestrian,
     ) in &sources
     {
@@ -307,7 +320,7 @@ fn sync_local_collision(
         if !near_sweep(&sweeps, pose.translation().xz(), extent + SOLID_PAD) {
             continue;
         }
-        let moving = seat || patrol || traffic || recoverable || pedestrian;
+        let moving = seat || patrol || traffic || recoverable || helicopter || pedestrian;
         for (index, pillar) in collider.posed(&pose).enumerate() {
             if pillar.radius <= 0.
                 || pillar.top <= pillar.bottom
@@ -455,7 +468,13 @@ fn report_trace(
     );
 }
 
-fn clear_local_collision(mut commands: Commands, mut local: ResMut<LocalCollision>) {
+fn clear_local_collision(
+    mut commands: Commands,
+    mut local: ResMut<LocalCollision>,
+    mut clock: ResMut<Time<Physics>>,
+) {
+    clock.pause();
+    clock.advance_by(std::time::Duration::ZERO);
     for entity in local
         .floors
         .drain()
