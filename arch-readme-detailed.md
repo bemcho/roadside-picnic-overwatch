@@ -1932,11 +1932,15 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
    1.2 m/s (scaled by effort) onto a climbable solid ahead.
 8. Snap down when within 0.5 m of the ground, else fall. `JumpPose` follows
    rising/falling state and a 0.2 s landing presentation without locking input.
-9. Set the derived gait for the animation (`animate_stalker`, `pose_stalker_body`,
+9. A valid B edge uses the current facing as the basis for four-direction
+   roll selection and cancels the route, preserving facing throughout the
+   roll. Its clock and collision sweep remain authoritative; subsequent
+   steering bends travel but does not change the selected clip.
+10. Set the derived gait for the animation (`animate_stalker`, `pose_stalker_body`,
    `swing_coat`). A stationary crouch is still, but neither crouch gait is prone.
 
 The player's `Gltf` is preloaded as a whole; after its scene is ready,
-`prepare_stalker_animations` resolves nine required player clips by name and
+`prepare_stalker_animations` resolves fourteen required player clips by name and
 builds the graph, refreshing it after a reload; a missing name disables the
 graph and foot correction with an error rather than using another index.
 The animator samples the accepted root displacement after `move_player`,

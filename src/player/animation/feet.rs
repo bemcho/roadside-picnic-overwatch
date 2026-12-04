@@ -440,7 +440,7 @@ pub(in crate::player) fn remember_stalker_pose(
         if !plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch)
             || matches!(
                 visual_pose(locomotion),
-                Pose::Land | Pose::Roll | Pose::Pickup
+                Pose::Land | Pose::Roll(_) | Pose::Pickup
             )
         {
             rig.displayed = None;
@@ -482,7 +482,7 @@ pub(in crate::player) fn plant_stalker_feet(
             && (!plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch)
                 || matches!(
                     visual_pose(locomotion),
-                    Pose::Land | Pose::Roll | Pose::Pickup
+                    Pose::Land | Pose::Roll(_) | Pose::Pickup
                 ))
         {
             rig.reset_contacts();
@@ -520,7 +520,7 @@ pub(in crate::player) fn plant_stalker_feet(
         if !plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch)
             || matches!(
                 visual_pose(locomotion),
-                Pose::Land | Pose::Roll | Pose::Pickup
+                Pose::Land | Pose::Roll(_) | Pose::Pickup
             )
         {
             rig.reset_contacts();

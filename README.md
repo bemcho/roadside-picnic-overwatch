@@ -68,7 +68,7 @@ This is an active prototype rather than a finished campaign.
 | `W/A/S/D` | Camera-relative walk; cancels a click order |
 | `Shift` | Run |
 | `Space` | Jump; while driving, brake |
-| `B` | Grounded roll; steer lightly with WASD |
+| `B` | Forward roll at rest; hold WASD for forward, backward or side roll relative to starting facing; steer lightly during the roll |
 | `Left Alt` | Hold to crouch |
 | `Ctrl` | Hold to crawl |
 | `G` | Throw a nut toward the pointer (on foot or from the galosh) |

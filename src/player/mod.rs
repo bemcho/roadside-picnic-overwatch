@@ -652,11 +652,8 @@ pub(crate) fn move_player(
         && locomotion.grounded
         && actions::body_fits(old_feet, actions::ROLL_BODY, posed_solids(&colliders))
     {
-        let roll_direction = direction
-            .xz()
-            .try_normalize()
-            .unwrap_or_else(|| (transform.rotation * Vec3::Z).xz());
-        locomotion.roll = actions::begin_roll(roll_direction, true);
+        locomotion.roll =
+            actions::begin_roll(direction.xz(), (transform.rotation * Vec3::Z).xz(), true);
         order.cancel();
     }
     if locomotion.roll.is_some() {
@@ -925,7 +922,6 @@ fn move_roll(
         Gait::CrouchIdle
     };
     transform.translation = at;
-    transform.rotation = Quat::from_rotation_y(roll.direction.x.atan2(roll.direction.y));
 }
 
 fn ground_gait(posture: Posture, moving: bool, running: bool) -> Gait {
@@ -1396,7 +1392,6 @@ mod tests {
     #[test]
     fn avatar_roll_four_directions_preserve_start_facing() {
         // Camera yaw zero: S moves +Z, W -Z, D +X and A -X.
-        // Rotate the actor through a quarter turn without changing the camera.
         let cases = [
             (None, Vec2::Y),
             (Some(KeyCode::KeyW), -Vec2::Y),
