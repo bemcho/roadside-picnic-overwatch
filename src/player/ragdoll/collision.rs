@@ -255,10 +255,8 @@ pub(super) fn nearby_game_solids(
             .filter_map(|(entity, collider, transform, global, parent)| {
                 let pose = if parent.is_none() {
                     GlobalTransform::from(*transform)
-                } else if *global == GlobalTransform::IDENTITY {
-                    live_game_pose(world, entity).unwrap_or(*global)
                 } else {
-                    *global
+                    live_game_pose(world, entity).unwrap_or(*global)
                 };
                 let scale = pose.to_scale_rotation_translation().0.abs().max_element();
                 let extent = source_extent(collider, &mut local.extents) * scale;

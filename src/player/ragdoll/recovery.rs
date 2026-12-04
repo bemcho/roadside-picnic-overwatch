@@ -48,6 +48,7 @@ struct Avatar {
     idle: Option<IdlePose>,
     previous: Option<Transform>,
     active: Option<ActiveRecovery>,
+    death_handoff: bool,
 }
 
 type BonePose = Vec<(Entity, Transform)>;
@@ -126,6 +127,7 @@ pub(crate) fn bind_playable_rig(
             idle: None,
             previous: None,
             active: None,
+            death_handoff: false,
         });
     });
 }
@@ -147,6 +149,9 @@ fn receive_requests(
     state.pending.clear();
     state.pending.extend(impacts.read().copied());
     state.reset = respawns.read().count() > 0;
+    if state.reset {
+        state.pending.clear();
+    }
 }
 
 fn capture_idle(world: &mut World) {
@@ -185,12 +190,26 @@ fn clean_interrupted(world: &mut World) {
         if reset {
             avatar.previous = None;
         }
-        if avatar.active.is_some()
-            && (reset
-                || world.get::<Dying>(avatar.player).is_some()
-                || world.get::<Driving>(avatar.player).is_some()
-                || world.get::<Slung>(avatar.player).is_some()
-                || world.get::<Player>(avatar.player).is_none())
+        if avatar.active.is_none() {
+            return;
+        }
+        if world.get::<Dying>(avatar.player).is_some() && !reset {
+            // DeathPoseSystems may now capture the final physical silhouette.
+            // Retain the exclusive marker through authored death so that
+            // neither the idle model pitch nor an old effort/feet sample can
+            // overwrite that pose before the death owner captures it.
+            avatar.rig.teardown(world);
+            avatar.active = None;
+            avatar.death_handoff = true;
+            world.entity_mut(avatar.player).remove::<RecoveryPhase>();
+            return;
+        }
+        if reset
+            || world.get::<Driving>(avatar.player).is_some()
+            || world.get::<Slung>(avatar.player).is_some()
+            || world.get::<Player>(avatar.player).is_none()
+            || *world.resource::<State<CutScene>>().get() == CutScene::Playing
+            || avatar.rig.current_pose(world).is_none()
         {
             finish_pose(world, avatar, false);
         }
@@ -331,9 +350,7 @@ fn sample_physics(world: &mut World) {
 }
 
 fn update_recovery(world: &mut World) {
-    if !running(world) {
-        return;
-    }
+    let running = running(world);
     let dt = world.resource::<Time>().delta_secs();
     let alpha = world.resource::<Time<Fixed>>().overstep_fraction();
     world.resource_scope(|world, mut state: Mut<PlayableRecovery>| {
@@ -341,6 +358,14 @@ fn update_recovery(world: &mut World) {
         let Some(avatar) = state.avatar.as_mut() else {
             return;
         };
+        if avatar.death_handoff && world.get::<Dying>(avatar.player).is_none() {
+            // After the death pose systems relinquish their held pose, restart
+            // the idle clip at the newly respawned/restored gameplay root.
+            finish_pose(world, avatar, false);
+        }
+        if !running || avatar.death_handoff {
+            return;
+        }
         if let Some(mut active) = avatar.active.take() {
             if let Some(rise) = active.rise.take() {
                 advance_rise(world, avatar, &mut active, rise, dt);
@@ -465,6 +490,7 @@ fn advance_rise(
         remaining -= step;
         rise.elapsed = (rise.elapsed + step).min(duration);
         let Some(last) = avatar.rig.current_pose(world) else {
+            finish_pose(world, avatar, true);
             return;
         };
         if !still_clear || !sample_rise(world, avatar, &rise, rise.elapsed / duration, &solids) {
@@ -544,6 +570,7 @@ fn restore_pose(world: &mut World, pose: &[(Entity, Transform)]) {
 fn finish_pose(world: &mut World, avatar: &mut Avatar, recovered: bool) {
     avatar.rig.teardown(world);
     avatar.active = None;
+    avatar.death_handoff = false;
     avatar.previous = None;
     if world.get::<Player>(avatar.player).is_none() {
         return;
@@ -629,6 +656,7 @@ mod tests {
             }),
             previous: None,
             active: None,
+            death_handoff: false,
         };
         enter_knockdown(
             &mut world,
