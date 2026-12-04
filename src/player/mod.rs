@@ -1394,6 +1394,38 @@ mod tests {
     }
 
     #[test]
+    fn avatar_roll_four_directions_preserve_start_facing() {
+        // Camera yaw zero: S moves +Z, W -Z, D +X and A -X.
+        // Rotate the actor through a quarter turn without changing the camera.
+        let cases = [
+            (None, Vec2::Y),
+            (Some(KeyCode::KeyW), -Vec2::Y),
+            (Some(KeyCode::KeyD), Vec2::X),
+            (Some(KeyCode::KeyA), -Vec2::X),
+        ];
+        for (key, expected) in cases {
+            let (mut app, player) = responsive_app();
+            let start = feet(&app, player);
+            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            if let Some(key) = key {
+                input.press(key);
+            }
+            input.press(KeyCode::KeyB);
+            advance_update(&mut app, Duration::from_millis(20));
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .reset_all();
+            for _ in 0..39 {
+                advance_update(&mut app, Duration::from_millis(20));
+            }
+            let moved = feet(&app, player).xz() - start.xz();
+            assert!(moved.distance(expected * 2.4) < 0.001, "{key:?}: {moved}");
+            let facing = app.world().get::<Transform>(player).unwrap().rotation * Vec3::Z;
+            assert!(facing.distance(Vec3::Z) < 1e-5, "{key:?}: {facing}");
+        }
+    }
+
+    #[test]
     fn avatar_roll_immediate_start() {
         let (mut app, player) = responsive_app();
         let start = feet(&app, player);
