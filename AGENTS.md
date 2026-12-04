@@ -163,7 +163,7 @@ records a nearby clear logical standing point, using the same save format.
 For a scratch-save A10 fixture use `--stage-natural-impact`: F9 spawns a
 traffic sedan at a moving starting condition on a temporary lane, driven by
 ordinary yielding/braking; F10 starts the actor 4 m up and the ordinary
-controller falls; F11 removes the staged sedan. These fixtures emit no
+controller falls; F11 removes the staged sedan only after ordinary control returns. These fixtures emit no
 Knockdown message directly.
 
 ## Experimental avatar laboratory (native, opt-in)

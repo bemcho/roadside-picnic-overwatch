@@ -3495,7 +3495,7 @@ the stalker stands still.
   For an opt-in scratch-save check, `--stage-natural-impact` enables F9
   (ordinary traffic sedan starts in motion and runs through the normal
   yielding/braking mover), F10 (4 m airborne start, normal freefall and
-  landing), F11 (remove staged sedan), with actual `Avatar A10:` contact and
+  landing), F11 (clean up staged sedan after ordinary control returns), with actual `Avatar A10:` contact and
   landing log lines.
 - **Experimental ragdoll laboratory (A12, isolated app):**
   `src/player/ragdoll_experiment/{mod,scene,ground,impact,timing}.rs`; shared

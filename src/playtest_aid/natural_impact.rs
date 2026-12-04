@@ -47,10 +47,6 @@ fn stage(world: &mut World) {
         return;
     }
     world.resource_scope(|world, mut fixture: Mut<Fixture>| {
-        if remove && let Some(car) = fixture.car.take() {
-            world.entity_mut(car).despawn();
-            info!("Playtest aid: A10 staged vehicle removed");
-        }
         let mut players = world.query_filtered::<(Entity, &Transform, &Locomotion), (
             With<Player>,
             Without<Dying>,
@@ -59,9 +55,19 @@ fn stage(world: &mut World) {
             Without<ExclusiveAvatarPose>,
         )>();
         let Ok((entity, at, motion)) = players.single(world) else {
+            if remove {
+                info!("Playtest aid: A10 vehicle cleanup deferred until ordinary control");
+            }
             return;
         };
         if !motion.grounded || !playable_recovery_ready(world, entity) {
+            return;
+        }
+        if remove && let Some(car) = fixture.car.take() {
+            if let Ok(car) = world.get_entity_mut(car) {
+                car.despawn();
+            }
+            info!("Playtest aid: A10 staged vehicle removed after control returned");
             return;
         }
         if crossing && fixture.car.is_none() {
