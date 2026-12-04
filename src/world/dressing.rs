@@ -510,7 +510,12 @@ impl Plugin for DressingPlugin {
                 PreUpdate,
                 stream_dressing.run_if(resource_exists::<DressingTiles>),
             )
-            .add_systems(Update, mire_in_bogs.run_if(in_state(AppState::InGame)))
+            .add_systems(
+                Update,
+                mire_in_bogs
+                    .before(crate::player::move_player)
+                    .run_if(in_state(AppState::InGame)),
+            )
             // Also while paused: a save loaded in place moves props back.
             .add_systems(
                 Update,

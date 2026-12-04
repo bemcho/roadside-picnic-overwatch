@@ -48,11 +48,12 @@ of `todo-issues.md`, delete that entry there in the same commit.
 
 ### Responsive avatar and selective ragdolls
 
-**Agent 2 ready:** Start with **A3** (A1/A2 merged) for the workflow proof of
-concept. **A12** is independently ready (A7 merged), in the opt-in sandbox
-only. A4 waits for A3; A5 and A6 wait for A4. A8-A11 retain their listed
-dependencies and the ragdoll rollout hold below; assignment does not authorize
-stock-avatar integration. Keep each item open until its own evidence is in.
+**Agent 2 ready:** **A4** is ready (A1-A3 verified; A3's paired gait/audio
+proof is under the 2026-12-04 Avatar A3 review). **A12** is independently
+ready (A7 merged), in the opt-in sandbox only. A5 and A6 wait for A4.
+A8-A11 retain their listed dependencies and the ragdoll rollout hold below;
+assignment does not authorize stock-avatar integration. Keep each item open
+until its own evidence is in.
 
 Approved direction (2026-12-01): **very crisp, responsive controls first**; animation follows accepted movement, physical ragdolls only for involuntary knockdowns/falls. Mud changes capability and visible effort. Expose a future carried-load input (four small artefacts OR one large, no mixing), but **do not implement inventory, hiding/stashes, trading or upgrades here**; missing inventory means empty load. Ragdolls do not depend on inventory, and nothing automatically unloads at the Institute: illegal expeditions, guards and guns remain dangerous. Keep the existing bog task's 0.5x walking/no-run rule in one shared effort policy, not a second stacked slowdown.
 
@@ -70,7 +71,6 @@ instructions to wire ragdolls into ordinary gameplay. A1-A6 are unaffected.
 Passing tests, recording footage, or merging the sandbox does not lift the hold:
 integration or replacement needs the user's separate, explicit approval.
 
-- [ ] **[agent-2]** **Avatar A3: Add one mud/bog/load effort policy.** Add `src/player/effort.rs`, wire it through `player/{mod,animation}.rs`, `world/footing.rs` and audio. Consume actual supporting surface, water depth, optional bog input and normalized future load; never use historical `Claimed` counts as carried weight. Reduce pace/jump/roll capability and show effort without delayed input; retain some walking at full load. **Done when:** `avatar_effort_` tests cover empty/partial/full fixtures, metal above mud, water interactions and bog penalties applied once, with matching gait/audio recordings. Plan task A3; depends on A1+A2. Coordinate with the existing dressing/bog task.
 - [ ] **[agent-2]** **Avatar A4: Add real crouch and responsive jump/landing.** Add `src/player/actions.rs` and update `player/{mod,animation}.rs`, the rig generator and affected gait consumers. Introduce exclusive-action priority, proposed Left Alt crouch with headroom-aware collider, and takeoff/air/landing presentation; preserve Ctrl prone/crawl and Space jump. **Done when:** `avatar_actions_` tests prove same-frame valid jump, no ordinary landing lock, safe blocked standing, unchanged prone behavior and one action owner; render on uneven ground. Plan task A4; depends on A1+A2+A3.
 - [ ] **[agent-2]** **Avatar A5: Add a deliberate collision-safe roll.** In `player/{actions,mod,animation,effort}.rs` and the rig generator, implement roll with a non-conflicting binding as an authored action, not ragdoll motion; use bounded collision-safe travel, limited steering, reduced range under burden and prompt recovery when blocked. No invulnerability frames. **Done when:** `avatar_roll_` tests and wall/slope/mud recordings prove immediate acceptance, no tunneling/deep-water bypass and no unexpected queued roll. Plan task A5; depends on A4.
 - [ ] **[agent-2]** **Avatar A6: Animate interruptible artefact pickup.** In `player/{actions,animation}.rs`, `zone/collect.rs` and the rig generator, replace immediate claiming with proximity-initiated reach/bend and exactly-once hand-contact commit. Recheck reach/target and future capacity provider at contact; cancel pre-contact on movement, jump, roll or takeover without granting/losing an item. Never force movement into an anomaly. **Done when:** `avatar_pickup_` and collection tests cover interruption, missing targets, repeated contact, pause/unseen rigs and old saves; recovery after commit is cancellable. Plan task A6; depends on A4. No inventory implementation.

@@ -20,13 +20,11 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::player::{
-    Gait, Locomotion, Player,
+    Gait, Locomotion, Player, Solids, supporting_solids,
     vehicle::{Carrier, Driving, Vehicle},
 };
 use crate::states::{AppState, InGamePhase, SplashPhase};
-use crate::world::{
-    Blast, Collider, CreatureSound, Footing, GunSound, Terrain, Underfoot, footing_under,
-};
+use crate::world::{Blast, CreatureSound, Footing, GunSound, Terrain, footing_under};
 use crate::zone::NutLanded;
 
 const SAMPLE_RATE: u32 = 22_050;
@@ -75,6 +73,7 @@ impl Plugin for GameAudioPlugin {
                     toggle_mute,
                     (
                         play_actions,
+                        report_effort_steps,
                         sync_engine,
                         stems::sync_ambience_stems,
                         creatures::play_creature_sounds,
@@ -194,7 +193,7 @@ struct StepClock {
 }
 
 impl StepClock {
-    fn advance(&mut self, pos: Vec3, gait: Gait) -> Option<(usize, f32)> {
+    fn advance(&mut self, pos: Vec3, gait: Gait, effort: f32) -> Option<(usize, f32)> {
         let previous = self.previous.replace(pos);
         let old_gait = std::mem::replace(&mut self.gait, gait);
         let distance = previous.map_or(0.0, |p| p.xz().distance(pos.xz()));
@@ -208,6 +207,7 @@ impl StepClock {
             Gait::Crawl => (2, 0.39),
             _ => (0, 1.0),
         };
+        let stride = stride * crate::player::effort::stride_scale(effort);
         if gait != old_gait {
             if gait == Gait::Jump {
                 return Some((3, 1.0));
@@ -227,7 +227,10 @@ impl StepClock {
         }
         self.distance %= stride;
         self.variation = (self.variation + 1) % 4;
-        Some((clip, [0.93, 1.06, 0.98, 1.11][self.variation]))
+        Some((
+            clip,
+            [0.93, 1.06, 0.98, 1.11][self.variation] * crate::player::effort::step_pitch(effort),
+        ))
     }
 }
 
@@ -247,20 +250,50 @@ type AudioPlayerState<'w, 's> = Query<
 struct Walker<'w, 's> {
     player: AudioPlayerState<'w, 's>,
     terrain: Res<'w, Terrain>,
-    solids: Query<
-        'w,
-        's,
-        (
-            &'static Collider,
-            &'static GlobalTransform,
-            Option<&'static Underfoot>,
-        ),
-    >,
+    solids: Solids<'w, 's>,
+    #[cfg(not(target_arch = "wasm32"))]
+    aid: Option<Res<'w, crate::playtest_aid::Aid>>,
 }
 
 impl Walker<'_, '_> {
     fn underfoot(&self, feet: Vec3) -> Footing {
-        footing_under(&self.terrain, feet, self.solids.iter())
+        footing_under(&self.terrain, feet, supporting_solids(&self.solids))
+    }
+
+    fn trace_effort_steps(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self
+            .aid
+            .as_ref()
+            .is_some_and(|aid| aid.carry_load.is_some());
+        #[cfg(target_arch = "wasm32")]
+        false
+    }
+}
+
+/// Added only to steps from an explicit native load fixture. Report the
+/// actual mixer sink, not merely a requested step before audio can play it.
+#[derive(Component)]
+struct EffortStep {
+    footing: Footing,
+    gait: Gait,
+    pitch: f32,
+    effort: f32,
+    at: Vec3,
+}
+
+fn report_effort_steps(time: Res<Time>, steps: Query<&EffortStep, Added<AudioSink>>) {
+    for step in &steps {
+        info!(
+            "Playtest aid: footstep {:?} {:?} pitch={:.4} effort={:.4} x={:.3} z={:.3} sim={:.3}",
+            step.footing,
+            step.gait,
+            step.pitch,
+            step.effort,
+            step.at.x,
+            step.at.z,
+            time.elapsed_secs_f64()
+        );
     }
 }
 
@@ -280,27 +313,44 @@ fn play_actions(
     let seated = driving.is_some();
     let changed_seat = clock.driving != seated;
     clock.driving = seated;
-    let mut one_shot = |sound: &Handle<AudioSource>, speed| {
-        commands.spawn((
+    let mut one_shot = |sound: &Handle<AudioSource>, speed, trace: Option<EffortStep>| {
+        let mut entity = commands.spawn((
             AudioPlayer(sound.clone()),
             mode.settings(PlaybackSettings::DESPAWN.with_speed(speed)),
             DespawnOnExit(AppState::InGame),
         ));
+        if let Some(step) = trace {
+            entity.insert(step);
+        }
     };
     if !ambience.is_empty() && running {
         if changed_seat {
-            one_shot(if seated { &sounds.enter } else { &sounds.exit }, 1.0);
+            one_shot(if seated { &sounds.enter } else { &sounds.exit }, 1.0, None);
         }
         if seated || changed_seat {
             clock.previous = None;
-        } else if let Some((clip, speed)) = clock.advance(at.translation, locomotion.gait) {
-            // Only when a step lands: what is underfoot is looked up a few times a second.
-            let underfoot = || &sounds.steps[walker.underfoot(at.translation) as usize];
-            match clip {
-                3 => one_shot(&sounds.jump, speed),
-                // A landing is a heavy running step on whatever it lands on.
-                4 => one_shot(&underfoot()[1], 0.86),
-                _ => one_shot(&underfoot()[clip], speed),
+        } else if let Some((clip, speed)) =
+            clock.advance(at.translation, locomotion.gait, locomotion.effort)
+        {
+            if clip == 3 {
+                one_shot(&sounds.jump, speed, None);
+            } else {
+                // Only when a step lands: what is underfoot is looked up a few times a second.
+                let footing = walker.underfoot(at.translation);
+                let underfoot = &sounds.steps[footing as usize];
+                if clip == 4 {
+                    // A landing is a heavy running step on whatever it lands on.
+                    one_shot(&underfoot[1], 0.86, None);
+                } else {
+                    let trace = walker.trace_effort_steps().then_some(EffortStep {
+                        footing,
+                        gait: locomotion.gait,
+                        pitch: speed,
+                        effort: locomotion.effort,
+                        at: at.translation,
+                    });
+                    one_shot(&underfoot[clip], speed, trace);
+                }
             }
         }
     }
@@ -374,23 +424,49 @@ mod tests {
     #[test]
     fn steps_follow_distance_instead_of_keys_and_do_not_play_on_teleport() {
         let mut clock = StepClock::default();
-        assert!(clock.advance(Vec3::ZERO, Gait::Idle).is_none());
+        assert!(clock.advance(Vec3::ZERO, Gait::Idle, 0.0).is_none());
         for _ in 0..10 {
-            assert!(clock.advance(Vec3::ZERO, Gait::Walk).is_none());
+            assert!(clock.advance(Vec3::ZERO, Gait::Walk, 0.0).is_none());
         }
         assert_eq!(
-            clock.advance(Vec3::X * 0.3, Gait::Walk).map(|p| p.0),
+            clock.advance(Vec3::X * 0.3, Gait::Walk, 0.0).map(|p| p.0),
             Some(0)
         );
         assert_eq!(
-            clock.advance(Vec3::X * 0.7, Gait::Run).map(|p| p.0),
+            clock.advance(Vec3::X * 0.7, Gait::Run, 0.0).map(|p| p.0),
             Some(1)
         );
         assert_eq!(
-            clock.advance(Vec3::X * 0.81, Gait::Crawl).map(|p| p.0),
+            clock.advance(Vec3::X * 0.81, Gait::Crawl, 0.0).map(|p| p.0),
             Some(2)
         );
-        assert!(clock.advance(Vec3::X * 40.0, Gait::Idle).is_none());
+        assert!(clock.advance(Vec3::X * 40.0, Gait::Idle, 0.0).is_none());
+    }
+
+    #[test]
+    fn avatar_effort_steps_follow_the_shared_stride_and_pitch() {
+        // Advance identical accepted travel, not elapsed time or held input.
+        let mut empty = StepClock::default();
+        let mut burdened = StepClock::default();
+        empty.advance(Vec3::ZERO, Gait::Walk, 0.0);
+        burdened.advance(Vec3::ZERO, Gait::Walk, 1.0);
+        let mut steps = (0, 0);
+        let mut first_pitch = (None, None);
+        for tick in 1..=200 {
+            let at = Vec3::X * (tick as f32 * 0.05);
+            if let Some((clip, pitch)) = empty.advance(at, Gait::Walk, 0.0) {
+                assert_eq!(clip, 0);
+                steps.0 += 1;
+                first_pitch.0.get_or_insert(pitch);
+            }
+            if let Some((clip, pitch)) = burdened.advance(at, Gait::Walk, 1.0) {
+                assert_eq!(clip, 0);
+                steps.1 += 1;
+                first_pitch.1.get_or_insert(pitch);
+            }
+        }
+        assert!(steps.1 > steps.0);
+        assert!(first_pitch.1.expect("burdened footstep") < first_pitch.0.expect("empty footstep"));
     }
 
     #[test]

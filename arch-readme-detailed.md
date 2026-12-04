@@ -1908,7 +1908,12 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
 `move_player` (`player/mod.rs`) each frame:
 
 1. WASD (camera-relative) cancels a click order; Shift runs.
-2. Pick the gait: crawl on Ctrl, jump on Space while grounded.
+2. Query `player/effort.rs` capabilities from actual `contact_under`
+   supporting surface, water, bog and optional normalized load; prefer the
+   strongest surface penalty (not stacked). Pick the gait and cap run/jump
+   accordingly, preserving injury and prone restrictions. Full load scales
+   run continuously on firm ground; the bog remains no-run. Capabilities
+   apply immediately, unlike the smoothed stride/pitch and pose feedback.
 3. Steer planar velocity every Update: accelerate at up to 150 m/s² and
    brake or reverse at up to 600 m/s², capped to the selected pace and, for an
    order, the distance to its next waypoint.
@@ -1917,7 +1922,7 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
 5. `can_wade` refuses steps into water deeper than 1.05 m (0.28 m crawling),
    unless they move out of deeper water.
 6. Ground at `mesh_height_at`, raised by `support_height` onto a pillar top.
-7. `climb_top` lifts the stalker at 1.2 m/s onto a climbable solid ahead.
+7. `climb_top` lifts the stalker at up to 1.2 m/s (scaled by effort) onto a climbable solid ahead.
 8. Snap down when within 0.5 m of the ground, else fall.
 9. Set the gait for the animation (`animate_stalker`, `pose_stalker_body`,
    `swing_coat`).
@@ -1927,11 +1932,14 @@ The player's `Gltf` is preloaded as a whole; after its scene is ready,
 builds the graph, refreshing it after a reload; a missing name disables the
 graph and foot correction with an error rather than using another index.
 The animator samples the accepted root displacement after `move_player`,
-advances the walk/run cycles by 1.5/2.7 m of travel, and reverses the phase for
+advances the walk/run cycles by 1.5/2.7 m of travel, modestly shortened by the shared effort stride scale, and reverses the phase for
 backward travel. A large teleport does not become a stride. After
-`AnimationSystems`, `plant_stalker_feet` follows each stance ankle's contact
+`AnimationSystems`, `pose_effort_spine` adds bounded forward lean to the
+stalker-only spine and preserves its raw clip rotation for paused/culled
+frames; then `plant_stalker_feet` follows each stance ankle's contact
 on terrain or the posed, possibly moving, supporting collider. Its two-bone
-solve limits correction and reach. A stop fades stride anchors across the clip
+solve limits correction and reach, and adds a phase-bounded 7 cm maximum
+mud lift to the swing foot without changing stance anchors. A stop fades stride anchors across the clip
 blend before replanting from settled idle; a new stride likewise waits for its
 blend before acquiring anchors. It stands aside for prone, crawl, jump, climb,
 driving, sling, a pitched body, `ExclusiveAvatarPose`, or an unseen rig whose
@@ -2563,7 +2571,7 @@ flowchart TD
 |---|---|
 | Ambience | Three stems (`synth_ambience_stems`): base (drone, moans, pings) and birds, 150 s each at 22,050 Hz from one seeded `XorShift64` in the old layer order (the removed wind's draws are skipped, so each layer is unchanged), 0.5 s edge fades, times `MIX_GAIN` 7.4689 (the gain the old mix's normalization to RMS 0.19 gave, with the wind in it, so every layer keeps its loudness; now RMS 0.13), `tanh` soft clip; insects, a 12 s loop of whole buzz cycles at RMS 0.045. Each looped from `OnEnter(InGame)` as a `Layer`; `sync_ambience_stems` (`stems.rs`) eases the birds and insects (1 s time constant) to `zone::senses::quiet` at the listener's ear, the insects times `WorldClock::daylight`; it runs while paused, as the old loop played on |
 | Hangar hum, ready chime | 8 s loop on `OnEnter(Loading)`, two notes on `OnEnter(SplashPhase::Ready)`; both `DespawnOnExit(Loading)` |
-| Footsteps | `StepClock::advance` (`audio/mod.rs:179`) counts planar travel: a step every 0.64 m walking, 1.20 running, 0.39 crawling; pitch cycles 0.93/1.06/0.98/1.11; over 1.5 m in one frame counts as a teleport and resets. Each step plays the clip for `footing_under` (`world/footing.rs`): the solid's `Underfoot` tag when the feet are 8 cm or more above the ground, else `Terrain::footing_at`; a landing plays the running clip at 0.86 speed |
+| Footsteps | `StepClock::advance` (`audio/mod.rs:179`) counts planar travel: a step every 0.64 m walking, 1.20 running, 0.39 crawling; pitch cycles 0.93/1.06/0.98/1.11; smoothed effort shortens stride up to 10% (matching animation) and lowers pitch up to 12%; over 1.5 m in one frame counts as a teleport and resets. Each step plays the clip for `footing_under` (`world/footing.rs`): the solid's `Underfoot` tag when the feet are 8 cm or more above the ground, else `Terrain::footing_at`; a landing plays the running clip at 0.86 speed |
 | Engine | `sync_engine` (`:269`): speed `0.82 + 0.95 load`, volume `0.30 + 0.45 load`; paused with the game |
 | Creatures | `CreatureSound` cues, sorted by (priority, distance), at most 20 voices and 11 of them steps, each alive 2.4 s (`audio/creatures.rs:9-10, 156-172`) |
 | Distance law | `audio/falloff.rs`: `Reach` (per sound class, metres) and the pure `gain(distance, reach)` (inverse distance past a floor of reach/8, smoothstep cut over the last 30%), with `distance(ears, at)` from the `Ears` and `engine_scale(reach)` as the `SpatialScale` so rodio only pans |
@@ -2588,8 +2596,10 @@ forever; a respawn would play a burst. The test name says it:
 `steps_follow_distance_instead_of_keys_and_do_not_play_on_teleport`
 (`audio/mod.rs:335`).
 
-**Why the ground is read when a step lands.** `footing_under` walks every
-collider and samples the terrain and road mask, a few times a second only;
+**Why audio reads support when a step lands.** The movement effort query
+checks the present supporting surface before steering; audio uses the same
+stalker-support filter and samples the accepted end pose only when a step
+lands. The collider scan is skipped on terrain-level feet;
 `Terrain::footing_at` mirrors the terrain shader's layer order (water, road
 mask, paving, steep rock, wetness, exposed earth) on the CPU, so what is heard
 matches what is drawn. The 24 clips are synthesized once with the rest of the
