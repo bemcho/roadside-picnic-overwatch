@@ -1,5 +1,5 @@
 """Auto-rig a Tripo stalker and bake the Crawl/Idle/Jump/Run/Walk clips into a GLB
-(with --player-locomotion, also CrouchIdle/CrouchWalk/JumpFall/JumpLand;
+(with --player-locomotion, also CrouchIdle/CrouchWalk/JumpFall/JumpLand/Roll/Pickup;
 with --tavern, also seven sitting and bar clips).
 
 The unrigged sources below (soldier/uhd/soldier.glb, soldier/medium, stalker/*) are
@@ -103,7 +103,7 @@ Blender coords: Z up, model front faces -Y, character's left is +X (glTF: front 
   --walk-arms     the Walk clip's arm swing at the shoulder, in degrees (default 18); the
                   elbow bend grows in proportion.
   --player-locomotion  bake planted Walk, Run and CrouchIdle/CrouchWalk plus
-                  distinct jump phases for the soldier only; without it the shared
+                  distinct jump phases, Roll and Pickup for the soldier only; without it the shared
                   NPC rigs retain their existing clips.
   --armature      the source is already rigged (a Tripo biped rig): keep its skeleton and
                   weights and bake the clips onto it through TRIPO_BONES (or HUMANOID_BONES).
@@ -765,7 +765,7 @@ def rot(x=0.0, y=0.0, z=0.0):
             @ Matrix.Rotation(math.radians(x), 3, 'X'))
 
 
-def key(action_name, frames, pose_at, loop=True):
+def key(action_name, frames, pose_at, loop=True, roll_support=False):
     rig.animation_data_create()
     act = bpy.data.actions.new(action_name)
     act.use_fake_user = True
@@ -786,6 +786,16 @@ def key(action_name, frames, pose_at, loop=True):
         # converted to the hip bone's own rest axes.
         hips.location = rest[hips.name].inverted() @ Vector(
             (0, pose.get('_back', 0.0), pose.get('_lift', 0.0)))
+        if roll_support and 0 < f < frames:
+            # The support changes from soles, through the tucked back, and
+            # back to soles. Ground the evaluated skin, not the rotating hip
+            # or a standing capsule. Keep the crouch endpoints exact.
+            bpy.context.view_layer.update()
+            skin = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            row = skin.matrix_world[2]
+            floor = (vertex_array(skin) @ np.array(row[:3]) + row[3]).min()
+            hips.location += rest[hips.name].inverted() @ Vector(
+                (0, 0, 0.012 / GAME_SCALE - floor))
         hips.keyframe_insert('location', frame=f)
     # Keys sit on whole frames, so linear keys equal the sampled values exactly.
     for fc in act.fcurves:
@@ -989,12 +999,53 @@ def player_land(t):
                        24*absorb, 0.0, hip_limit=-0.15*absorb / GAME_SCALE)
 
 
+def player_roll(t):
+    """Forward tuck over the shoulders; the controller owns travel and yaw."""
+    start = player_crouch(0.0, False)
+    tuck = {'spine': rot(x=45), 'chest': rot(x=45),
+            'neck': rot(x=16), 'head': rot(x=20)}
+    for side, mirror in (('L', 1), ('R', -1)):
+        tuck[f'thigh.{side}'] = rot(x=-124, y=mirror * 6)
+        tuck[f'shin.{side}'] = rot(x=145)
+        tuck[f'foot.{side}'] = rot(x=-21)
+        tuck[f'upper_arm.{side}'] = rot(x=-60, y=-mirror * 10)
+        tuck[f'forearm.{side}'] = rot(x=-115)
+    amount = min(1.0, t / 0.2, (1 - t) / 0.2)
+    amount = amount * amount * (3 - 2 * amount)
+    q = {}
+    for name, target in tuck.items():
+        initial = start.get(name, Matrix.Identity(3))
+        q[name] = initial.to_quaternion().slerp(target.to_quaternion(), amount).to_matrix()
+    turn = t * t * (3 - 2 * t)
+    q['hips'] = rot(x=360 * turn)
+    q['_lift'] = start['_lift']
+    q['_back'] = start['_back'] * (1 - amount)
+    return q
+
+
+def player_pickup(t):
+    """Bend from standing, reach with the right hand at 0.4 s, and recover."""
+    reach = math.sin(math.pi * t) ** 2
+    q = player_gait(t, 0.0, (0.25, 0.75), 0.0, 0.0, 8, 105 * reach,
+                    0.0, hip_limit=-0.515 * reach / GAME_SCALE,
+                    hip_back=0.20 * reach)
+    q['upper_arm.R'] = rot(x=-118 * reach)
+    q['forearm.R'] = rot(x=-8 + 5 * reach)
+    q['hand.R'] = rot(x=-5 * reach)
+    q['upper_arm.L'] = rot(x=-70 * reach)
+    q['forearm.L'] = rot(x=-8 - 55 * reach)
+    q['head'] = rot(x=-40 * reach)
+    return q
+
+
 if A.player_locomotion:
     key('CrouchIdle', 60, lambda t: player_crouch(t, False))
     key('CrouchWalk', 30, lambda t: player_crouch(t, True))
     key('Jump', 6, jump, loop=False)
     key('JumpFall', 9, player_fall, loop=False)
     key('JumpLand', 6, player_land, loop=False)
+    key('Roll', 24, player_roll, loop=False, roll_support=True)
+    key('Pickup', 24, player_pickup, loop=False)
 else:
     key('Jump', 15, jump, loop=False)
 
