@@ -9,10 +9,10 @@ use avian3d::prelude::{
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 
-use crate::player::STANDING;
-use crate::world::{
-    Collider as GameCollider, Footing, Pillar, TERRAIN_HALF_SIZE, Terrain, support_height,
-};
+#[cfg(test)]
+use crate::player::ragdoll::placement::clear_standing;
+
+use crate::world::{Collider as GameCollider, Footing, Pillar, Terrain};
 
 #[derive(Component)]
 pub(super) struct GroundAnchor;
@@ -350,46 +350,6 @@ pub(super) fn teardown(world: &mut World) {
             world.despawn(entity);
         }
     }
-}
-
-/// Choose support under the resting pelvis; the whole standing cylinder must
-/// fit in place through the rise. A roof above the pelvis is never a floor.
-pub(super) fn clear_standing<'a>(
-    terrain: &Terrain,
-    rest: Vec3,
-    solids: impl IntoIterator<Item = (&'a GameCollider, &'a GlobalTransform)>,
-) -> Option<Vec3> {
-    let at = rest.xz();
-    if !rest.is_finite() || at.abs().max_element() > TERRAIN_HALF_SIZE {
-        return None;
-    }
-    let solids: Vec<_> = solids.into_iter().collect();
-    let ground = terrain.mesh_height_at(at);
-    let floor = support_height(
-        at,
-        rest.y - crate::world::STEP_HEIGHT,
-        STANDING.radius,
-        solids.iter().copied(),
-    )
-    .unwrap_or(ground)
-    .max(ground);
-    if !(-0.15..=1.1).contains(&(rest.y - floor)) {
-        return None;
-    }
-    if floor <= ground + 0.08
-        && (terrain.water_depth_at(at.x, at.y) > 1.05
-            || terrain.mesh_patch(at - 0.1, at + 0.1).grade_at(at) > 1.)
-    {
-        return None;
-    }
-    let blocked = solids.into_iter().any(|(solid, pose)| {
-        solid.posed(pose).any(|p| {
-            p.xz().distance_squared(at) < (STANDING.radius + p.radius).powi(2)
-                && p.top > floor + 0.015
-                && p.bottom < floor + STANDING.height
-        })
-    });
-    (!blocked).then_some(Vec3::new(at.x, floor, at.y))
 }
 
 #[cfg(test)]

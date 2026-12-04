@@ -896,7 +896,24 @@ player but Avian's main schedule sets sleep until tagged segments are present,
 including the extra scene transform propagation; controlled walking is still
 the pillar-based gameplay controller. Segment markers keep
 their collision source tiles streamed, and their predicted region is gathered
-before each solver step. The experiment's pose handoff remains separate.
+before each solver step.
+
+### Selective playable recovery (native)
+
+A9 installs `player::ragdoll::recovery` with the bridge. The scene-ready
+observer resolves named bones and anatomical axes in bind pose; one actual
+evaluated idle supplies the recovery endpoint. The `Knockdown` message is
+consumed after animation and all ordinary pose overlays, before transforms
+propagate. Active animation clips stop and the player's exclusive marker
+prevents ordinary movement and bone writers. FixedPostUpdate samples solved
+poses at 120 Hz. PostUpdate reconstructs the skinned pose from interpolated
+bodies on a stable gameplay root tracking the pelvis. The shared rig and
+placement helpers are reused by the sandbox. Supported recovery rebases the
+root with the physical skin preserved, removes joints and bodies, and checks
+the authored rise's support and volume samples; then it restores the idle
+clip and ordinary movement. Obstruction returns to physical rest. The
+`--stage-knockdown` playtest aid supplies the explicit messages and low ceiling;
+production impact producers remain A10.
 
 ### Armored vehicle code path
 

@@ -39,8 +39,8 @@ use crate::world::{
 };
 
 use actions::{AvatarAction, JumpPose, PickupState, Posture, RollState};
-pub(crate) use animation::Gait;
 pub(crate) use animation::{DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Dying, Rig};
+pub(crate) use animation::{ExclusiveAvatarPose, Gait};
 use animation::{
     StalkerModel, animate_stalker, attach_stalker_animator, capture_dying_rigs, limp_maimed,
     load_stalker_animations, pause_stalker_animation, plant_stalker_feet, pose_dying_bones,
@@ -535,7 +535,11 @@ pub(crate) type Walker<'w, 's> = Query<
         Option<&'static effort::CarryLoad>,
         Has<Dying>,
     ),
-    (Without<Driving>, Without<Slung>),
+    (
+        Without<Driving>,
+        Without<Slung>,
+        Without<animation::ExclusiveAvatarPose>,
+    ),
 >;
 
 /// WASD movement relative to where the camera looks, Shift to run, Space to

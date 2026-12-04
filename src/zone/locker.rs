@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use super::collect::{Collectible, Hoard, PickupRefused};
 use super::inventory::{Inventory, Weight};
 use crate::player::vehicle::Seat;
-use crate::player::{Driving, Dying, Locomotion, Player};
+use crate::player::{Driving, Dying, ExclusiveAvatarPose, Locomotion, Player};
 use crate::states::Expedition;
 use crate::world::{Slung, carryable};
 
@@ -115,6 +115,7 @@ type OnFoot<'w, 's> = Query<
         Without<Driving>,
         Without<Dying>,
         Without<Slung>,
+        Without<ExclusiveAvatarPose>,
     ),
 >;
 
@@ -490,8 +491,8 @@ mod tests {
     }
 
     #[test]
-    fn driving_slung_or_on_chapter_fours_walk_does_nothing() {
-        for case in 0..3 {
+    fn avatar_recovery_or_other_exclusive_control_blocks_locker() {
+        for case in 0..4 {
             let mut app = app();
             carry(&mut app, &[small(0)]);
             let stalker = app
@@ -506,8 +507,13 @@ mod tests {
                 1 => {
                     app.world_mut().entity_mut(stalker).insert(Slung);
                 }
-                _ => {
+                2 => {
                     app.insert_resource(State::new(Expedition::UnderWay));
+                }
+                _ => {
+                    app.world_mut()
+                        .entity_mut(stalker)
+                        .insert(ExclusiveAvatarPose);
                 }
             }
             press_e(&mut app);

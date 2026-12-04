@@ -1,4 +1,4 @@
-//! Physical pose bridge for the experiment only. The shipped animation rig is read,
+//! Shared physical pose bridge. The shipped animation rig is read,
 //! never modified on disk. Physics bodies live outside the scaled skin hierarchy.
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -130,16 +130,16 @@ struct Body {
     current: Pose,
 }
 
-pub(super) struct Rig {
+pub(in crate::player) struct Rig {
     root: Entity,
     bind: Vec<(Entity, Transform)>,
     bind_rotations: Vec<Quat>,
     brace: [Option<(Quat, Quat)>; NAMES.len()],
     bodies: Vec<Body>,
     joints: Vec<Entity>,
-    pub(super) raw_angular_peak: f32,
-    pub(super) max_joint_gap: f32,
-    pub(super) max_floor_penetration: f32,
+    pub(in crate::player) raw_angular_peak: f32,
+    pub(in crate::player) max_joint_gap: f32,
+    pub(in crate::player) max_floor_penetration: f32,
 }
 
 fn global(world: &World, mut entity: Entity) -> Option<GlobalTransform> {
@@ -343,7 +343,7 @@ fn part_bottom(pose: Transform, part: &Part) -> Vec3 {
 }
 
 impl Rig {
-    pub(super) fn resolve(world: &World, root: Entity) -> Option<Self> {
+    pub(in crate::player) fn resolve(world: &World, root: Entity) -> Option<Self> {
         let mut bind = Vec::new();
         let mut bind_rotations = Vec::new();
         let root_rotation = global(world, root)?.compute_transform().rotation;
@@ -367,8 +367,30 @@ impl Rig {
         })
     }
 
-    pub(super) fn bind_pose(&self) -> Vec<(Entity, Transform)> {
+    #[cfg(any(feature = "experimental-ragdoll", test))]
+    pub(in crate::player) fn bind_pose(&self) -> Vec<(Entity, Transform)> {
         self.bind.clone()
+    }
+
+    /// Snapshot all evaluated local transforms in the resolved bone order.
+    /// A partial pose cannot safely start a recovery transition.
+    pub(in crate::player) fn current_pose(
+        &self,
+        world: &World,
+    ) -> Option<Vec<(Entity, Transform)>> {
+        self.bind
+            .iter()
+            .map(|(entity, _)| Some((*entity, *world.get::<Transform>(*entity)?)))
+            .collect()
+    }
+
+    /// Only playable-world segments participate in the streamed collision bridge.
+    pub(in crate::player) fn set_collision_regions(&self, world: &mut World) {
+        for body in &self.bodies {
+            if let Ok(mut entity) = world.get_entity_mut(body.entity) {
+                entity.insert(super::collision::RagdollCollisionRegion);
+            }
+        }
     }
 
     /// Small non-owning anticipatory brace on the animation-led avatar.
@@ -376,7 +398,8 @@ impl Rig {
     /// steering and accepted ground motion are not interrupted. Cache the
     /// base/output pair for an unchanged track to prevent additive drift
     /// on bones that did not receive a fresh animation sample this frame.
-    pub(super) fn brace_pose(&mut self, world: &mut World, strength: f32) {
+    #[cfg(any(feature = "experimental-ragdoll", test))]
+    pub(in crate::player) fn brace_pose(&mut self, world: &mut World, strength: f32) {
         const PITCH_DEGREES: [(usize, f32); 8] = [
             (1, 6.0),
             (2, 8.0),
@@ -409,7 +432,7 @@ impl Rig {
         }
     }
 
-    pub(super) fn activate(
+    pub(in crate::player) fn activate(
         &mut self,
         world: &mut World,
         linear: Vec3,
@@ -588,7 +611,7 @@ impl Rig {
         }
     }
 
-    pub(super) fn sample(&mut self, world: &World) {
+    pub(in crate::player) fn sample(&mut self, world: &World) {
         for body in &mut self.bodies {
             if let Some(pose) = read_body(world, body.entity) {
                 body.previous = body.current;
@@ -637,7 +660,7 @@ impl Rig {
     /// comes from the sandbox's rendered triangle height query, not a plane.
     /// On sloping ground this is a support-point overlap estimate, not an
     /// exact contact manifold penetration.
-    pub(super) fn measure_floor(&mut self, height_at: impl Fn(Vec2) -> f32) {
+    pub(in crate::player) fn measure_floor(&mut self, height_at: impl Fn(Vec2) -> f32) {
         for (part, body) in PARTS.iter().zip(&self.bodies) {
             let pose = Transform::from_translation(
                 body.current.position - body.current.rotation * body.center,
@@ -651,7 +674,7 @@ impl Rig {
         }
     }
 
-    pub(super) fn write_pose(&self, world: &mut World, alpha: f32) {
+    pub(in crate::player) fn write_pose(&self, world: &mut World, alpha: f32) {
         for (part, body) in PARTS.iter().zip(&self.bodies) {
             let entity = self.bind[part.bone].0;
             let rotation = body
@@ -679,7 +702,7 @@ impl Rig {
         }
     }
 
-    pub(super) fn hips(&self, world: &World) -> Option<Transform> {
+    pub(in crate::player) fn hips(&self, world: &World) -> Option<Transform> {
         let body = self.bodies.first()?;
         let pose = read_body(world, body.entity)?;
         Some(
@@ -691,7 +714,7 @@ impl Rig {
     /// Pose-only recovery. Exactly the first and last samples use the live
     /// resting pose and evaluated idle respectively. The intermediate authored
     /// stages use source local axes and are projected onto root-level support.
-    pub(super) fn recovery_pose(
+    pub(in crate::player) fn recovery_pose(
         &self,
         world: &mut World,
         fraction: f32,
@@ -774,7 +797,7 @@ impl Rig {
     /// Correct the root-level authored support plane for the actual sloping
     /// surface without moving the standing root. The caller calculates the
     /// maximum terrain-minus-sample height and still checks solid clearance.
-    pub(super) fn align_recovery_support(
+    pub(in crate::player) fn align_recovery_support(
         &self,
         world: &mut World,
         fraction: f32,
@@ -814,7 +837,7 @@ impl Rig {
         }
     }
 
-    pub(super) fn recovery_points(&self, world: &World) -> Vec<Vec3> {
+    pub(in crate::player) fn recovery_points(&self, world: &World) -> Vec<Vec3> {
         let mut points = Vec::with_capacity(PARTS.len() + 8);
         for part in &PARTS {
             if let Some(pose) = global(world, self.bind[part.bone].0) {
@@ -845,7 +868,7 @@ impl Rig {
     /// Conservative sphere samples of the proxy envelope for testing moving
     /// solids along the authored recovery path. Unlike support points, these
     /// include upper-body volume and carry their clearance radii in meters.
-    pub(super) fn recovery_clearance(&self, world: &World) -> Vec<(Vec3, f32)> {
+    pub(in crate::player) fn recovery_clearance(&self, world: &World) -> Vec<(Vec3, f32)> {
         let mut samples = Vec::new();
         for part in &PARTS {
             let Some(pose) = global(world, self.bind[part.bone].0) else {
@@ -884,11 +907,91 @@ impl Rig {
         samples
     }
 
-    pub(super) fn body_basis(&self, world: &World) -> Option<Quat> {
+    pub(in crate::player) fn body_basis(&self, world: &World) -> Option<Quat> {
         Some((self.hips(world)?.rotation * self.bind_rotations[0].inverse()).normalize())
     }
 
-    pub(super) fn speed(&self, world: &World) -> (f32, f32) {
+    /// All physical segments, not just the pelvis. Store a fixed-window
+    /// anchor so numerical velocity chatter cannot conceal real drift.
+    pub(in crate::player) fn rest_pose(&self) -> Vec<(Vec3, Quat)> {
+        self.bodies
+            .iter()
+            .map(|body| (body.current.position, body.current.rotation))
+            .collect()
+    }
+
+    pub(in crate::player) fn rest_pose_change(&self, anchor: &[(Vec3, Quat)]) -> (f32, f32) {
+        if self.bodies.len() != anchor.len() || anchor.is_empty() {
+            return (f32::INFINITY, f32::INFINITY);
+        }
+        self.bodies.iter().zip(anchor).zip(PARTS).enumerate().fold(
+            (0.0_f32, 0.0_f32),
+            |(core, limbs), (index, ((body, (position, rotation)), part))| {
+                let radius = match part.shape {
+                    Shape::Box(dimensions) => dimensions.length() * 0.5,
+                    Shape::Capsule { radius, length } => radius + length * 0.5,
+                    Shape::Sphere(radius) => radius,
+                } * body.scale;
+                let angle = body.current.rotation.angle_between(*rotation);
+                // Conservative maximal displacement of a point on the proxy.
+                let distance = body.current.position.distance(*position) + radius * angle;
+                if index < 4 {
+                    (core.max(distance), limbs)
+                } else {
+                    (core, limbs.max(distance))
+                }
+            },
+        )
+    }
+
+    /// Only an actual upward contact with non-avatar world geometry supports
+    /// recovery. Being pinned against a wall or stationary mid-air is not rest.
+    pub(in crate::player) fn supported(&self, world: &World) -> bool {
+        let Some(graph) = world.get_resource::<ContactGraph>() else {
+            return false;
+        };
+        self.bodies.iter().any(|body| {
+            graph
+                .contact_pairs_with(body.entity)
+                .filter(|pair| pair.is_touching())
+                .any(|pair| {
+                    let (other, direction) = if pair.collider1 == body.entity {
+                        (pair.collider2, -1.0)
+                    } else {
+                        (pair.collider1, 1.0)
+                    };
+                    world
+                        .get::<RigidBody>(other)
+                        .is_some_and(|rigid| *rigid != RigidBody::Dynamic)
+                        && pair
+                            .manifolds
+                            .iter()
+                            .any(|manifold| direction * manifold.normal.y > 0.5)
+                })
+        })
+    }
+
+    /// Segment-by-segment solver velocity for diagnosing persistent rest chatter.
+    pub(in crate::player) fn rest_diagnostics(
+        &self,
+        world: &World,
+    ) -> Vec<(&'static str, f32, f32)> {
+        self.bodies
+            .iter()
+            .zip(PARTS)
+            .map(|(body, part)| {
+                let linear = world
+                    .get::<LinearVelocity>(body.entity)
+                    .map_or(0.0, |v| v.0.length());
+                let angular = world
+                    .get::<AngularVelocity>(body.entity)
+                    .map_or(0.0, |v| v.0.length());
+                (NAMES[part.bone], linear, angular)
+            })
+            .collect()
+    }
+
+    pub(in crate::player) fn speed(&self, world: &World) -> (f32, f32) {
         self.bodies.iter().fold((0.0_f32, 0.0_f32), |(v, w), b| {
             (
                 v.max(
@@ -905,7 +1008,7 @@ impl Rig {
         })
     }
 
-    pub(super) fn teardown(&mut self, world: &mut World) {
+    pub(in crate::player) fn teardown(&mut self, world: &mut World) {
         self.brace = [None; NAMES.len()];
         for entity in self.joints.drain(..) {
             world.despawn(entity);
@@ -917,12 +1020,71 @@ impl Rig {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(in crate::player) mod tests {
     use super::*;
 
     #[test]
     fn avatar_impact_rigid_velocity_transfer() {
         assert_eq!(transfer_velocity(Vec3::X, Vec3::Y, Vec3::Z), 2.0 * Vec3::X);
+    }
+
+    #[test]
+    fn avatar_recovery_evaluated_snapshot_preserves_all_local_bones() {
+        let mut world = World::new();
+        let root = stalker_fixture(&mut world);
+        let rig = Rig::resolve(&world, root).expect("fixture rig");
+        let entity = rig.bind[0].0;
+        let altered =
+            Transform::from_xyz(0.01, 0.42, 0.16).with_rotation(Quat::from_rotation_x(0.35));
+        *world.get_mut::<Transform>(entity).expect("hips") = altered;
+        let pose = rig.current_pose(&world).expect("complete evaluated pose");
+        assert_eq!(pose.len(), NAMES.len());
+        assert_eq!(pose[0], (entity, altered));
+        assert_ne!(pose[0], rig.bind_pose()[0]);
+        world.despawn(entity);
+        assert!(rig.current_pose(&world).is_none());
+    }
+
+    #[test]
+    fn avatar_recovery_stock_regions_keep_exact_segment_layers() {
+        use crate::player::ragdoll::collision::RagdollCollisionRegion;
+        let mut app = proof_app();
+        let root = stalker_fixture(app.world_mut());
+        let mut rig = Rig::resolve(app.world(), root).expect("fixture rig");
+        rig.activate(
+            app.world_mut(),
+            Vec3::ZERO,
+            Vec3::ZERO,
+            Vec3::ZERO,
+            Vec3::ZERO,
+        );
+        for body in &rig.bodies {
+            assert!(
+                app.world()
+                    .get::<RagdollCollisionRegion>(body.entity)
+                    .is_none()
+            );
+        }
+        rig.set_collision_regions(app.world_mut());
+        for (index, body) in rig.bodies.iter().enumerate() {
+            assert!(
+                app.world()
+                    .get::<RagdollCollisionRegion>(body.entity)
+                    .is_some()
+            );
+            assert_eq!(
+                app.world().get::<CollisionLayers>(body.entity),
+                Some(&body_layers(index))
+            );
+        }
+        rig.teardown(app.world_mut());
+        assert_eq!(
+            app.world_mut()
+                .query::<&RagdollCollisionRegion>()
+                .iter(app.world())
+                .count(),
+            0
+        );
     }
 
     #[test]
@@ -938,7 +1100,7 @@ pub(super) mod tests {
     }
     // Bind transforms sampled from the shipped GLB (meters at unit scale).
     // Deliberately include nonidentity arm and leg rotations.
-    pub(in crate::player::ragdoll_experiment) fn stalker_fixture(world: &mut World) -> Entity {
+    pub(in crate::player) fn stalker_fixture(world: &mut World) -> Entity {
         let root = world.spawn(Transform::from_xyz(0.0, 1.0, 0.0)).id();
         let model = world
             .spawn((Transform::from_scale(Vec3::splat(1.84)), ChildOf(root)))
@@ -1037,7 +1199,7 @@ pub(super) mod tests {
         root
     }
 
-    pub(in crate::player::ragdoll_experiment) fn proof_app() -> App {
+    pub(in crate::player) fn proof_app() -> App {
         use bevy::app::{TaskPoolOptions, TaskPoolPlugin};
         use bevy::time::TimeUpdateStrategy;
         use std::time::Duration;

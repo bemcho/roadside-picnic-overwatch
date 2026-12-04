@@ -146,8 +146,12 @@ pub(crate) fn lob(from: Vec3, to: Vec3) -> Vec3 {
 }
 
 /// The stalker throwing a nut: on foot, or from the galosh's deck.
-pub(super) type Thrower<'w, 's> =
-    Query<'w, 's, (&'static Transform, Option<&'static Driving>), With<Player>>;
+pub(super) type Thrower<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Transform, Option<&'static Driving>),
+    (With<Player>, Without<crate::player::ExclusiveAvatarPose>),
+>;
 
 /// The camera the pointer aims through.
 pub(super) type Aim<'w, 's> =

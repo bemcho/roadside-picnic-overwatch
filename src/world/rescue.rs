@@ -359,7 +359,7 @@ type Stalker<'w, 's> = Query<
         Has<Trespasser>,
         Has<Slung>,
     ),
-    With<Player>,
+    (With<Player>, Without<crate::player::ExclusiveAvatarPose>),
 >;
 
 /// Fills the HUD's [`RescueMenu`] and sends the helicopter on the errand the
