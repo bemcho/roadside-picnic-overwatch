@@ -258,12 +258,12 @@ fn release_yields(
     mut commands: Commands,
     mut respawns: MessageReader<Respawn>,
     avatar: Query<&Transform, (With<Player>, With<super::RecoveryPhase>)>,
-    held: Query<(Entity, &Transform, &Collider), With<ImpactYield>>,
+    held: Query<(Entity, &Transform, Option<&Collider>), With<ImpactYield>>,
 ) {
     let reset = respawns.read().count() > 0;
     let body = avatar.single().ok();
     for (entity, pose, collider) in &held {
-        let near_body = body.is_some_and(|at| {
+        let near_body = body.zip(collider).is_some_and(|(at, collider)| {
             collider
                 .posed(&GlobalTransform::from(*pose))
                 .any(|pillar| pillar.xz().distance(at.translation.xz()) < pillar.radius + 2.0)
@@ -573,6 +573,19 @@ mod tests {
         world
             .run_system_once(release_yields)
             .expect("release after separation");
+        assert!(world.get::<ImpactYield>(patrol).is_none());
+        world
+            .get_mut::<Transform>(actor)
+            .expect("actor")
+            .translation
+            .x = 1.0;
+        world.resource_mut::<Contacts>().pending_vehicle = Some((patrol, hit));
+        confirm_vehicle_impact(&mut world, hit);
+        assert!(world.get::<ImpactYield>(patrol).is_some());
+        world.write_message(Respawn);
+        world
+            .run_system_once(release_yields)
+            .expect("release on load/respawn");
         assert!(world.get::<ImpactYield>(patrol).is_none());
     }
 }
