@@ -1293,6 +1293,46 @@ pub(in crate::player) mod tests {
     }
 
     #[test]
+    fn avatar_recovery_rear_slope_solver_probe() {
+        let mut app = proof_app();
+        let world = app.world_mut();
+        world.insert_resource(Gravity(Vec3::NEG_Y * 9.81));
+        // Reproduce the measured playable rear start grade and heading. The
+        // real evaluated animation pose is only available in the game trace.
+        let slope = Quat::from_rotation_z(0.10062_f32.atan());
+        world.spawn((
+            RigidBody::Static,
+            Collider::cuboid(40.0, 0.2, 40.0),
+            Transform::from_translation(slope * Vec3::NEG_Y * 0.1).with_rotation(slope),
+        ));
+        let root = stalker_fixture(world);
+        *world.get_mut::<Transform>(root).expect("root") =
+            Transform::from_rotation(Quat::from_rotation_y(0.20826));
+        let mut rig = Rig::resolve(world, root).expect("rig");
+        let hit = Vec3::new(-0.04964, 0.95, -0.23482);
+        rig.activate(
+            world,
+            Vec3::ZERO,
+            Vec3::ZERO,
+            hit,
+            Vec3::new(0.78567, 0.0, 3.71789),
+        );
+        for tick in 0..1440 {
+            app.update();
+            let world = app.world_mut();
+            rig.sample(world);
+            if tick % 120 == 119 {
+                println!(
+                    "rear slope t={} hips={:?} segment speeds={:?}",
+                    (tick + 1) / 120,
+                    rig.hips(world),
+                    rig.rest_diagnostics(world)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn avatar_recovery_authored_faces_are_distinct_and_supported() {
         for face_up in [true, false] {
             let mut world = World::new();
