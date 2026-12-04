@@ -73,8 +73,32 @@ fn take_back(
     inventory: &mut Inventory,
     stored: &mut Stored,
 ) -> Option<Result<Collectible, PickupRefused>> {
-    let _ = (inventory, stored);
-    None
+    let item = *stored.0.last()?;
+    Some(match inventory.take(item, true) {
+        Ok(()) => {
+            stored.0.pop();
+            Ok(item)
+        }
+        Err(reason) => Err(PickupRefused { item, reason }),
+    })
+}
+
+/// Moves what is carried into the locker, small things first, each in the
+/// order taken, until the cap. Returns what went in and whether it stopped
+/// at the cap.
+fn unload(inventory: &mut Inventory, stored: &mut Stored) -> (Vec<Collectible>, bool) {
+    let mut carried = inventory.carried().to_vec();
+    carried.sort_by_key(|&item| Weight::of(item) == Weight::Big);
+    let mut put_in = Vec::new();
+    for item in carried {
+        if stored.is_full() {
+            return (put_in, true);
+        }
+        inventory.put_down(item);
+        stored.0.push(item);
+        put_in.push(item);
+    }
+    (put_in, false)
 }
 
 /// The stalker on foot and standing, for the locker.
@@ -112,7 +136,50 @@ pub(super) fn use_locker(
     (mut inventory, mut stored): (ResMut<Inventory>, ResMut<Stored>),
     mut report: Reports,
 ) {
-    let _ = (&mut keys, &expedition, &stalker, &lockers, &seats, &mut inventory, &mut stored, &mut report);
+    let walking = expedition.is_some_and(|state| *state.get() == Expedition::UnderWay);
+    if !keys.just_pressed(KeyCode::KeyE) || walking {
+        return;
+    }
+    let Ok((feet, locomotion)) = stalker.single() else {
+        return;
+    };
+    let near = lockers
+        .iter()
+        .map(|locker| locker.translation().xz().distance(feet.translation.xz()))
+        .min_by(f32::total_cmp)
+        .filter(|&distance| distance <= REACH);
+    let Some(near) = near else {
+        return;
+    };
+    // A vehicle at least as near keeps its E (`interact_vehicle`).
+    let seat = seats
+        .iter()
+        .filter(|(seat, at)| seat.can_enter(locomotion, at, feet.translation))
+        .map(|(seat, at)| seat.distance(at, feet.translation))
+        .min_by(f32::total_cmp);
+    if seat.is_some_and(|seat| seat <= near) {
+        return;
+    }
+    if inventory.carried().is_empty() {
+        match take_back(&mut inventory, &mut stored) {
+            None => return,
+            Some(Ok(item)) => {
+                report.retrieved.write(Retrieved(item));
+            }
+            Some(Err(refusal)) => {
+                report.refused.write(refusal);
+            }
+        }
+    } else {
+        let (put_in, full) = unload(&mut inventory, &mut stored);
+        if !put_in.is_empty() {
+            report.unloaded.write(Unloaded(put_in));
+        }
+        if full {
+            report.full.write(LockerFull);
+        }
+    }
+    keys.clear_just_pressed(KeyCode::KeyE);
 }
 
 #[cfg(test)]
@@ -198,7 +265,10 @@ mod tests {
     }
 
     fn drained<M: Message>(app: &mut App) -> Vec<M> {
-        app.world_mut().resource_mut::<Messages<M>>().drain().collect()
+        app.world_mut()
+            .resource_mut::<Messages<M>>()
+            .drain()
+            .collect()
     }
 
     fn stored(app: &App) -> Vec<Collectible> {
@@ -210,8 +280,14 @@ mod tests {
     }
 
     fn move_stalker(app: &mut App, x: f32) {
-        let mut query = app.world_mut().query_filtered::<&mut Transform, With<Player>>();
-        query.single_mut(app.world_mut()).expect("one stalker").translation.x = x;
+        let mut query = app
+            .world_mut()
+            .query_filtered::<&mut Transform, With<Player>>();
+        query
+            .single_mut(app.world_mut())
+            .expect("one stalker")
+            .translation
+            .x = x;
     }
 
     #[test]

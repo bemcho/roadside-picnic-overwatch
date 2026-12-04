@@ -3,7 +3,8 @@ use std::f32::consts::PI;
 use bevy::prelude::*;
 
 use crate::assets;
-use crate::world::{detail_range, range_scene_meshes};
+use crate::world::{Describe, Place, detail_range, range_scene_meshes};
+use crate::zone::locker::Locker;
 
 use super::{Collider, Pillar};
 
@@ -161,6 +162,78 @@ const TOOL_RACK: Prop = Prop {
     ],
 };
 
+/// The stash locker stands against the east wall by the door, facing in:
+/// clear of the central aisle and the parked car's route out. Hangar frame.
+const LOCKER_AT: Vec3 = Vec3::new(13.9, SLAB, 2.0);
+const LOCKER_YAW: f32 = -PI / 2.0;
+const LOCKER_SIZE: Vec3 = Vec3::new(1.0, 1.8, 0.5);
+/// Three posts across the locker's width, in its own frame.
+const LOCKER_PILLARS: &[Pillar] = &[
+    column(-0.32, 0.0, 0.26, 0.0, 1.8),
+    column(0.0, 0.0, 0.26, 0.0, 1.8),
+    column(0.32, 0.0, 0.26, 0.0, 1.8),
+];
+
+fn locker_pose() -> Transform {
+    Transform::from_translation(LOCKER_AT).with_rotation(Quat::from_rotation_y(LOCKER_YAW))
+}
+
+/// PLACEHOLDER until the Tripo locker lands (`todo-tripo3d.md`): a plain
+/// steel cabinet of cuboids, double doors on the face that points into the hall.
+fn spawn_locker(
+    interior: &mut ChildSpawnerCommands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    let steel = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.27, 0.31, 0.22),
+        metallic: 0.5,
+        perceptual_roughness: 0.62,
+        ..default()
+    });
+    let dark = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.08, 0.08, 0.07),
+        perceptual_roughness: 0.8,
+        ..default()
+    });
+    let body = meshes.add(Cuboid::new(LOCKER_SIZE.x, LOCKER_SIZE.y, LOCKER_SIZE.z));
+    let seam = meshes.add(Cuboid::new(0.012, LOCKER_SIZE.y - 0.1, 0.012));
+    let handle = meshes.add(Cuboid::new(0.03, 0.22, 0.03));
+    let front = LOCKER_SIZE.z / 2.0 + 0.006;
+    interior
+        .spawn((
+            Locker,
+            Name::new(crate::ui::text::LOCKER.title),
+            Describe {
+                place: Place::Locker,
+                radius: 0.8,
+                height: LOCKER_SIZE.y,
+            },
+            Collider(LOCKER_PILLARS),
+            locker_pose(),
+            Visibility::default(),
+        ))
+        .with_children(|locker| {
+            locker.spawn((
+                Mesh3d(body),
+                MeshMaterial3d(steel),
+                Transform::from_xyz(0.0, LOCKER_SIZE.y / 2.0, 0.0),
+            ));
+            locker.spawn((
+                Mesh3d(seam),
+                MeshMaterial3d(dark.clone()),
+                Transform::from_xyz(0.0, LOCKER_SIZE.y / 2.0, front),
+            ));
+            for side in [-1.0, 1.0] {
+                locker.spawn((
+                    Mesh3d(handle.clone()),
+                    MeshMaterial3d(dark.clone()),
+                    Transform::from_xyz(side * 0.07, 0.95, front + 0.012),
+                ));
+            }
+        });
+}
+
 pub(super) fn spawn_hangar_props(
     commands: &mut Commands,
     hall: Entity,
@@ -196,6 +269,7 @@ pub(super) fn spawn_hangar_props(
                 MeshMaterial3d(backing.clone()),
                 Transform::from_xyz(0.0, 0.455, -0.052),
             ));
+        spawn_locker(interior, meshes, materials);
         for prop in FURNITURE.iter().chain([&TOOL_RACK]) {
             interior.spawn(prop.spotlight());
         }
@@ -236,6 +310,7 @@ pub(super) fn colliders() -> impl Iterator<Item = (Collider, GlobalTransform)> {
         .iter()
         .chain([&TOOL_RACK])
         .map(|prop| (Collider(prop.pillars), prop.pose().into()))
+        .chain([(Collider(LOCKER_PILLARS), locker_pose().into())])
 }
 
 #[cfg(test)]

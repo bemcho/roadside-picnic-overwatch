@@ -22,6 +22,8 @@ pub enum Place {
     Site(SiteKind),
     DerailedTrain,
     Hangar,
+    /// The hangar's stash locker.
+    Locker,
     Checkpoint,
     Yard,
     Town,

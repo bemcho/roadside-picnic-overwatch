@@ -68,7 +68,7 @@ pub(crate) use wreckage::{Stranded, WreckLog, WreckRecord, Wrecked, kind_from_wo
 
 use bevy::prelude::*;
 
-use crate::states::{AppState, InGamePhase};
+use crate::states::{AppState, CutScene, InGamePhase};
 
 pub struct ZonePlugin;
 
@@ -110,6 +110,10 @@ impl Plugin for ZonePlugin {
             .init_resource::<carry::PlacedProps>()
             .init_resource::<dropped::Dropped>()
             .init_resource::<dropped::Grace>()
+            .init_resource::<locker::Stored>()
+            .add_message::<locker::Unloaded>()
+            .add_message::<locker::Retrieved>()
+            .add_message::<locker::LockerFull>()
             .add_message::<dropped::DropItem>()
             .add_message::<dropped::Laid>()
             .add_message::<thrown::ThrowItem>()
@@ -132,6 +136,14 @@ impl Plugin for ZonePlugin {
                     .chain(),
             )
             .add_systems(OnExit(AppState::InGame), despawn_zone_objects)
+            // The key is taken before `interact_vehicle` reads it.
+            .add_systems(
+                Update,
+                locker::use_locker
+                    .before(crate::player::interact_vehicle)
+                    .run_if(in_state(InGamePhase::Running))
+                    .run_if(in_state(CutScene::Off)),
+            )
             .add_systems(
                 Update,
                 (

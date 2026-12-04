@@ -193,6 +193,7 @@ fn describe(place: Place) -> (&'static str, &'static Entry) {
         Place::Site(kind) => (text::KIND_SITE, &sites[kind as usize]),
         Place::DerailedTrain => (text::KIND_LANDMARK, &text::DERAILED_TRAIN),
         Place::Hangar => (text::KIND_BUILDING, &text::HANGAR),
+        Place::Locker => (text::KIND_FIXTURE, &text::LOCKER),
         Place::Checkpoint => (text::KIND_BUILDING, &text::CHECKPOINT),
         Place::Yard => (text::KIND_SITE, &text::YARD),
         Place::Town => (text::KIND_LANDMARK, &text::TOWN),

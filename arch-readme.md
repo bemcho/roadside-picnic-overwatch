@@ -1460,7 +1460,7 @@ than stretching `sites.rs` into a universal object registry.
    - uniform scale,
    - collision pillars.
 5. If it needs a light, reuse the prop's `spotlight` pattern.
-6. Extend or add a route-clearance test. The north door and diagonal armored
+6. Extend or add a route-clearance test (`props::colliders()` feeds it). The north door and diagonal armored
    vehicle route are both invariants.
 
 A printed notice can instead use a baked image on a wall-backed mesh. The

@@ -2782,6 +2782,9 @@ Why it is built this way:
   `InGame` apart from `InGamePhase` so the game runs on under it;
   `toggle_pause` ignores an Esc while it is open. The save's `carried` line
   restores through `FromIterator<Collectible>`, which re-checks the slots.
+  The hangar's stash (`zone/locker.rs`) holds a second list, `Stored` (64 at
+  most, the `stashed` line); E at the locker moves things between it and
+  `Inventory` without touching `Claimed`.
 - **Props carried as markers are a third hoard** (`zone/carry.rs`,
   `world/dressing/moved.rs`). A dressing row's index is its `Hoard::Prop`
   id, so the `carried` line, `Weight::of`, the slot and helper rules and the
@@ -2806,7 +2809,7 @@ Why it is built this way:
 `StoryPlugin` (`story/`) plays Chapter 1 over this. `Chapter { stage, since, entered }`
 is a resource; `advance_chapter` gathers `Facts` (aboard, positions, a `LiftEmpty` from
 `claim_lift`, which takes an E by the full empty off the input
-`.before(interact_vehicle)` so the galosh beside it cannot board the stalker, Kirill arrived, homing, the shimmer clear, seconds in the stage)
+`.before(interact_vehicle)` so the galosh beside it cannot board the stalker (the hangar's stash locker, `zone/locker.rs::use_locker`, takes E the same way, only when it is the nearest thing to use: its distance against the nearest enterable `Seat::distance`), Kirill arrived, homing, the shimmer clear, seconds in the stage)
 and asks the pure `next_stage`; `enter_stage` acts once per change and keeps
 the stage it acted on in `Chapter`, so a restart clears it (the clock skipped
 on to the next 10:00 on boarding, `WorldClock::skip_to`, so the run is by day
