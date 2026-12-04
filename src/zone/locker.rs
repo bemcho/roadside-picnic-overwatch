@@ -114,6 +114,9 @@ type OnFoot<'w, 's> = Query<
     ),
 >;
 
+/// What the stalker could climb into instead.
+type Seats<'w, 's> = Query<'w, 's, (&'static Seat, &'static Transform), Without<Player>>;
+
 /// The messages E at the locker writes.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct Reports<'w> {
@@ -129,10 +132,8 @@ pub(super) struct Reports<'w> {
 pub(super) fn use_locker(
     (mut keys, expedition): (ResMut<ButtonInput<KeyCode>>, Option<Res<State<Expedition>>>),
     stalker: OnFoot,
-    (lockers, seats): (
-        Query<&GlobalTransform, With<Locker>>,
-        Query<(&Seat, &Transform), Without<Player>>,
-    ),
+    lockers: Query<&GlobalTransform, With<Locker>>,
+    seats: Seats,
     (mut inventory, mut stored): (ResMut<Inventory>, ResMut<Stored>),
     mut report: Reports,
 ) {
