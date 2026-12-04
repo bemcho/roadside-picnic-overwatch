@@ -131,8 +131,17 @@ fn put_spot(
 }
 
 /// The stalker on foot.
-type OnFoot<'w, 's> =
-    Query<'w, 's, &'static Transform, (With<Player>, Without<Driving>, Without<Dying>)>;
+type OnFoot<'w, 's> = Query<
+    'w,
+    's,
+    &'static Transform,
+    (
+        With<Player>,
+        Without<Driving>,
+        Without<Dying>,
+        Without<crate::player::ExclusiveAvatarPose>,
+    ),
+>;
 
 /// The pointer's ground point, through the stalker's camera.
 #[derive(bevy::ecs::system::SystemParam)]

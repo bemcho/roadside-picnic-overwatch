@@ -8,6 +8,9 @@
 //! so it judges them and keeps their bodies (`zone::remains`); `gun-lock` is a
 //! Mutt standing still, for a Perimeter gun to lock (put it in the guns' sight,
 //! within 400 m of the wall). A malformed flag is logged and ignored.
+//! `--stage-knockdown` enables opt-in staged impacts on the normal avatar.
+
+mod knockdown;
 
 use bevy::prelude::*;
 
@@ -46,6 +49,7 @@ pub struct Aid {
     pub places: Vec<Placement>,
     pub orders: Vec<Vec2>,
     pub carry_load: Option<f32>,
+    pub stage_knockdown: bool,
 }
 
 impl Aid {
@@ -80,6 +84,7 @@ impl Aid {
                             .ok_or("--carry-load needs a finite value in 0..1")?,
                     );
                 }
+                "--stage-knockdown" => aid.stage_knockdown = true,
                 _ => {}
             }
         }
@@ -87,7 +92,10 @@ impl Aid {
     }
 
     fn is_empty(&self) -> bool {
-        self.places.is_empty() && self.orders.is_empty() && self.carry_load.is_none()
+        self.places.is_empty()
+            && self.orders.is_empty()
+            && self.carry_load.is_none()
+            && !self.stage_knockdown
     }
 }
 
@@ -139,6 +147,9 @@ impl Plugin for PlaytestAidPlugin {
             return;
         }
         info!("Playtest aid: {aid:?}");
+        if aid.stage_knockdown {
+            knockdown::install(app);
+        }
         app.insert_resource(ScriptedOrders::new(aid.orders.clone()))
             .insert_resource(aid)
             .add_systems(
@@ -221,6 +232,14 @@ mod tests {
         for value in ["-0.1", "1.1", "nan", "inf"] {
             assert!(parse(&["--carry-load", value]).is_err());
         }
+    }
+
+    #[test]
+    fn staged_knockdown_is_opt_in() {
+        assert!(!parse(&[]).expect("no flags").stage_knockdown);
+        let aid = parse(&["--stage-knockdown"]).expect("opt-in");
+        assert!(aid.stage_knockdown);
+        assert!(!aid.is_empty());
     }
 
     #[test]

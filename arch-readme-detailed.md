@@ -2002,8 +2002,8 @@ wobbles the left shin over the clip; `cure_in_yard` and a respawn clear it.
 sandbox loads the unchanged stalker GLB and named clips and instantiates an
 isolated root and a deterministic crossing fixture based on the car's
 `HullModel`/contact fit. No normal `Player`, `Died`, `SavePlugin` or stock
-scene is registered. Native stock builds now link Avian for A8 local source
-mirrors; the headless A7 example remains independent.
+scene is registered. Native stock builds link Avian for A8 local source
+mirrors and A9 staged recovery; the headless A7 example remains independent.
 
 ```mermaid
 flowchart LR
@@ -2032,8 +2032,9 @@ location, checks support and a standing reserve, then validates proposed pose
 samples against terrain and solid envelopes; rejected samples restore the
 last clear pose and re-enter physics. Reset/fatal-override discards all bodies
 and joints and returns to the firm fixture. Camera position/aim follow a
-smoothed stable focus, not the tumbling bones' rotation. A8 authorizes only
-the stock-world collision bridge; pose control and real impacts are later tasks.
+smoothed stable focus, not the tumbling bones' rotation. A9 shares the rig
+and recovery placement queries; the lab's automatic fixture contacts stay
+in its own app.
 
 #### Native A8 collision bridge
 
@@ -2054,7 +2055,39 @@ six substeps only when tagged rigid bodies exist in Running. Its main
 schedule sets sleep when no tagged segments exist, bypassing redundant
 full-scene transform propagation. Environment shapes exclude mutual collision. The fixed schedule gathers before Avian Prepare,
 while the warm ordinary-player region updates after ordinary transform
-propagation. A9 will own physical segments and their pose transfer.
+propagation. A9 owns the physical segments during staged game knockdowns.
+
+#### Native A9 playable pose ownership
+
+`ragdoll/recovery.rs` binds the normal scene's rig before animation,
+caches a raw evaluated idle once, and consumes `Knockdown` after
+`DeathPoseSystems` but before remembering the displayed feet and before
+transform propagation. The message only starts while running, on foot and
+without competing story/death ownership. Stop the animator's active clips;
+`ExclusiveAvatarPose` suppresses movement, clip choice, pitch, coat, feet,
+effort and pickup overlays. FixedPostUpdate samples solver poses and measures
+rest. The interpolated skin uses the existing hierarchy and a stable player
+root; no camera follows a rigid body's orientation.
+
+```mermaid
+flowchart LR
+  C["Controlled: evaluated clip + overlays"] -->|Knockdown| K["KnockedDown: interpolated solved skin"]
+  K -->|low speed| S["Settling: accumulate measured rest"]
+  S -->|movement| K
+  S -->|supported clear standing reserve| U["GettingUp: rebased authored rise"]
+  U -->|blocked sample| K
+  U -->|clear completion| C
+```
+
+The rise checks the current supported resting location and samples an
+authored face-up/down pose key path on a yaw-only root. Nearby live game
+colliders are collected once per update using cached source bounds; sample
+checks reuse that snapshot. Bodies and joints are explicitly destroyed on
+rise, re-created at the last clear pose on rejection, and discarded if a
+competing death or scene transition takes ownership. Recovery resumes the
+same evaluated idle endpoint. F1/F2/F3 and F6/F8 are available only in the
+normal app with `--stage-knockdown`; the later A10 task adds actual impact
+producers and complete lifecycle verification.
 
 ### 7.5 Driving
 

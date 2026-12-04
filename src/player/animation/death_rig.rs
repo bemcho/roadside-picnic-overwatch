@@ -323,11 +323,22 @@ pub(crate) fn pose_dying_bones(
 const LIMP: f32 = 0.2;
 const LIMP_RATE: f32 = 1.3;
 
+type LimpingOwners<'w, 's> = Query<
+    'w,
+    's,
+    (),
+    (
+        With<crate::player::Maimed>,
+        Without<Dying>,
+        Without<ExclusiveAvatarPose>,
+    ),
+>;
+
 /// Wobbles the left shin of a body with a soft leg (`Maimed`) over its
 /// clip, which writes it afresh each frame. A dying body's pose wins.
 pub(crate) fn limp_maimed(
     time: Res<Time>,
-    limping: Query<(), (With<crate::player::Maimed>, Without<Dying>)>,
+    limping: LimpingOwners,
     mut bones: Query<(&RoleBone, &mut Transform)>,
 ) {
     let wobble = LIMP * (time.elapsed_secs() * std::f32::consts::TAU * LIMP_RATE).sin();

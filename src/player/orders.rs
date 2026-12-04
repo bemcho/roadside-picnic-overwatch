@@ -351,7 +351,11 @@ type Orderable<'w, 's> = Query<
         &'static mut MoveOrder,
         Option<&'static Driving>,
     ),
-    (With<Player>, Without<Slung>),
+    (
+        With<Player>,
+        Without<Slung>,
+        Without<super::animation::ExclusiveAvatarPose>,
+    ),
 >;
 
 pub(super) fn issue_move_order(

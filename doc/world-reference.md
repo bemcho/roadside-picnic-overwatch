@@ -3428,15 +3428,48 @@ the stalker stands still.
   Kinematic velocity follows observed stock displacement, is retained through
   repeated ticks of the same stock sample and starts one fixed step behind
   the authoritative pose so it does not drift. A jump of more than 8 m
-  drops stale velocity. No stock pose handoff, knockdown or impact activation
-  is introduced by A8. `--trace-avatar-proxies` outputs live counts and
+  drops stale velocity. A9 uses the same bridge during staged playable
+  knockdowns. `--trace-avatar-proxies` outputs live counts and
   source-update totals once per second; the web build uses its existing
   collision queries only.
-- **Experimental ragdoll laboratory (A12, not the stock stalker):**
-  `src/player/ragdoll_experiment/{mod,scene,rig,ground,impact,timing}.rs`.
+- **Playable avatar physical recovery (A9, native):**
+  `src/player/ragdoll/{recovery,rig,placement}.rs` shares the lab's 12
+  articulated bodies, 11 anatomically limited joints and authored face-up/down
+  rise key poses. The normal player begins controlled. A world-space
+  `Knockdown` message targets the player at a contact point with a requested
+  delta velocity; the rig applies the bounded point impulse and inherits
+  accepted root displacement, vertical velocity and yaw velocity. Capture
+  the current skin after the gait clip, effort, feet and pickup overlays,
+  before transform propagation; stop active clip evaluation, cancel the route
+  and pending actions, and mark the root's pose as exclusive. During
+  KnockedDown and Settling, interpolate solved world poses back onto the
+  existing skeleton parent-first. The stable, yaw-only gameplay root follows
+  the displaced pelvis so the camera does not tumble. Require 0.6 s of
+  upward world contact with no more than 3.5 cm core or 5.5 cm limb proxy
+  displacement (including rotation), resetting the window above 0.50 m/s or
+  4 rad/s instantaneous segment speed. Stand at the current supported pelvis
+  location if a 0.85 m radius/1.85 m high reserve fits; retain physical rest
+  if blocked. Rebase the player while reconstructing the final simulated
+  skin, remove all articulated bodies and joints, then rise face-down over
+  1.60 s or face-up over 1.85 s. Query live nearby source colliders once per
+  update and check the recovered pose's support and solid samples at up to
+  120 Hz; reject floor overlap greater than 5 cm or obstructed volume.
+  Re-enter physics from the last clear pose if the rise becomes blocked.
+  Resume the evaluated idle clip and the stock controller at the settled
+  location after the rise. Pause holds the physics and recovery clocks.
+  The ordinary game has no automatic Knockdown emitters yet; A10 adds real
+  vehicle crossings, hard landings and full lifecycle integration. Staged
+  impacts are enabled with `--stage-knockdown`, after the initial evaluated
+  idle sample. F1, F2, F3 stage front, rear and oblique impulses; F6 stages
+  a real, visible overhead collider after the body settles and its current
+  envelope is clear; F8 removes it. The normal web build never installs
+  native ragdoll simulation.
+- **Experimental ragdoll laboratory (A12, isolated app):**
+  `src/player/ragdoll_experiment/{mod,scene,ground,impact,timing}.rs`; shared
+  rig, anatomical limits and clearance under `src/player/ragdoll/`.
   The separate native app is enabled only by both Cargo's non-default
   `experimental-ragdoll` feature and `--experimental-ragdoll`; native stock
-  builds use Avian for A8 local collision only, and flagged runs never install the
+  builds use Avian for A8 collision and staged A9 recovery, and flagged runs never install the
   stock save, gameplay, or death paths. The lab reuses the stock GLB,
   resolving Idle, Walk, Run and Jump by name; A4 added stock clips and
   shortened Jump without connecting the lab to the ordinary controller. The isolated actor walks at 2.0 m/s, runs at
@@ -3471,7 +3504,7 @@ the stalker stands still.
   terrain support and a conservative envelope of nearby pillars; an obstruction
   or unsupported rise returns control to physics, rather than standing through it.
   Esc stops the experiment's clocks and pose progress. No persistence; its
-  physical pose controller and impact fixtures remain separate from the stock avatar. The verified
+  lab scene and automatic crossing/landing fixtures remain separate from the stock avatar. The verified
   A12 experiment is documented with exact binary, replay commands, footage,
   headless tests and stock comparison in
   `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A12/report.md`.
