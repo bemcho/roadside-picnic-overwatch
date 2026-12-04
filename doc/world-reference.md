@@ -3374,7 +3374,8 @@ the stalker stands still.
   `report_deaths` writes one `DeathOutcome { who, cause, at, anomaly_index,
   position, yaw, pose }` (`position` is where the hips come to rest, lowered with the
   body's squash, so a bald's remains lie flat, `pose` the
-  `DeathMotion`), the remains' handoff; `recover_the_dead` clears `Dying` and
+  `DeathMotion`), the remains' handoff (`zone::remains::record_deaths`, see
+  **Saves**); `recover_the_dead` clears `Dying` and
   `Maimed` on a `Respawn` (a load sends one too), dropping an outcome still held:
   the splash outlasts every beat, so only a death the respawn undoes is.
 - **Native local avatar collision bridge (A8):**
@@ -3786,7 +3787,18 @@ the stalker stands still.
   the youngest ids (`RemainsLog::insert`, whatever the order they come in, so
   an evicted group never comes back); the bodies are capped apart, per
   anomaly (3 carcasses, 2 wrecks) and in the Zone (48 carcasses, 24 wrecks),
-  so they never push out a person's remains. After the remains an optional
+  so they never push out a person's remains. A person's death lays its record
+  from the `DeathOutcome` at the motion's beat (`record_deaths`, under
+  `next_id`, at the body's resting `position` and `yaw`, no shape), seconds
+  before the splash's retry or load carries the log on, so it is laid once.
+  The cause gives the kind (`anomaly_remains`): bald `silhouette`, grinder
+  `candle`, jelly `boot`, ghost `body`, lightning `scorch`, heat `ash`. Arthur
+  leaves that kind (his sacrifice's outcome, normal or skipped, is the only
+  one written, so one record); Red, who wakes at the hangar, leaves `gear`
+  alone for those same causes; the shimmer, the cobweb and fluff, a stopped
+  heart, mutants, guns and any other death leave nothing, and so does Kirill's
+  or Tender's. A jelly's non-fatal maiming (`Maimed`) writes no outcome and
+  so no record. After the remains an optional
   `fallen <slot>...` line lists every mutant taken for good, lying or long
   sunk out; a word that is not a slot is dropped alone. A death on Chapter
   4's walk retries the newest save with the fatal try's remains merged in

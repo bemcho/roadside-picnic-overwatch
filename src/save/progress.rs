@@ -782,7 +782,6 @@ mod tests {
         progress.remains.records().iter().map(|r| r.id).collect()
     }
 
-
     #[test]
     fn a_persons_death_record_reads_back_from_the_save() {
         use crate::player::{Cause, DeathMotion, DeathOutcome, Who};

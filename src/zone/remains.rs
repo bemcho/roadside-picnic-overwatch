@@ -343,32 +343,66 @@ impl RemainsLog {
     }
 }
 
-/// What an anomaly of `kind` leaves of a body it killed; the harmless
-/// kinds and the shimmer (which only stuns) leave none.
+/// What an anomaly of `kind` leaves of a body it killed; the kinds that do
+/// not kill, and the shimmer (which only stuns), leave none.
 pub(crate) fn anomaly_remains(kind: AnomalyKind) -> Option<RemainsKind> {
-    let _ = kind;
-    None
+    match kind {
+        AnomalyKind::MosquitoBald => Some(RemainsKind::Silhouette),
+        AnomalyKind::MeatGrinder => Some(RemainsKind::Candle),
+        AnomalyKind::WitchsJelly => Some(RemainsKind::Boot),
+        AnomalyKind::MerryGhost => Some(RemainsKind::Body),
+        AnomalyKind::Lightning => Some(RemainsKind::Scorch),
+        AnomalyKind::HeatPatch => Some(RemainsKind::Ash),
+        AnomalyKind::CrawlingShimmer
+        | AnomalyKind::SilverCobweb
+        | AnomalyKind::BurningFluff
+        | AnomalyKind::Shadow => None,
+    }
 }
 
 /// What a death leaves, and of whom: Arthur the kind his killer's table row
 /// gives; Red, who wakes at the hangar, gear alone; the other story
 /// characters and the deaths no anomaly caused, nothing.
 pub(crate) fn remains_of(who: Who, cause: Cause) -> Option<(RemainsKind, Victim)> {
-    let _ = (who, cause);
-    None
+    let kind = match cause {
+        Cause::Anomaly { kind, .. } => anomaly_remains(kind)?,
+        Cause::HeartFailure { .. } | Cause::Mutant | Cause::Gun | Cause::Other => return None,
+    };
+    match who {
+        Who::Stalker => Some((RemainsKind::Gear, Victim::Red)),
+        Who::Arthur => Some((kind, Victim::Arthur)),
+        Who::Kirill | Who::Tender => None,
+    }
 }
 
-/// The record `outcome` leaves under `id`, if its death leaves any.
+/// The record `outcome` leaves under `id`, if its death leaves any: where
+/// the body came to rest, the way it lay.
 pub(crate) fn death_record(outcome: &DeathOutcome, id: u64) -> Option<RemainsRecord> {
-    let _ = (outcome, id);
-    None
+    let (kind, of) = remains_of(outcome.who, outcome.cause)?;
+    Some(RemainsRecord {
+        id,
+        kind,
+        anomaly: outcome.anomaly_index.map_or(0, usize::from),
+        of,
+        at: outcome.position.xz(),
+        yaw: outcome.yaw,
+        shape: Vec::new(),
+    })
 }
 
 /// Lays the remains of every person's death, once the death motion has
-/// handed its outcome on: before the death splash's retry or load, which
-/// carry the log on (`RemainsLog::merged`).
-pub(crate) fn record_deaths(mut outcomes: MessageReader<DeathOutcome>, mut log: ResMut<RemainsLog>) {
-    let _ = (outcomes.read().count(), &mut log);
+/// handed its outcome on: seconds before the death splash's retry or load,
+/// which carry the log on (`RemainsLog::merged`), so each is laid once.
+pub(crate) fn record_deaths(
+    mut outcomes: MessageReader<DeathOutcome>,
+    mut log: ResMut<RemainsLog>,
+) {
+    for outcome in outcomes.read() {
+        let id = log.next_id();
+        if let Some(record) = death_record(outcome, id) {
+            log.insert(record);
+        }
+    }
 }
 
 impl RemainsKind {
@@ -616,7 +650,6 @@ mod tests {
         assert_eq!(RemainsLog::merged(&newest, &RemainsLog::default()), newest);
     }
 
-
     fn deadly(kind: AnomalyKind) -> Cause {
         Cause::Anomaly { kind, index: 12 }
     }
@@ -706,7 +739,12 @@ mod tests {
     #[test]
     fn a_death_lays_one_record_where_the_body_came_to_rest() {
         let mut app = death_app();
-        let wrung = outcome(Who::Arthur, AnomalyKind::MeatGrinder, Vec3::new(-40.0, 5.0, 90.0), 1.25);
+        let wrung = outcome(
+            Who::Arthur,
+            AnomalyKind::MeatGrinder,
+            Vec3::new(-40.0, 5.0, 90.0),
+            1.25,
+        );
         write(&mut app, wrung);
         app.update();
         app.update();
@@ -729,13 +767,22 @@ mod tests {
     fn two_deaths_lay_two_records_under_fresh_ids_within_the_cap() {
         let mut app = death_app();
         let at = Vec3::new(1.0, 0.0, 2.0);
-        write(&mut app, outcome(Who::Stalker, AnomalyKind::Lightning, at, 0.0));
-        write(&mut app, outcome(Who::Arthur, AnomalyKind::HeatPatch, at, 0.0));
+        write(
+            &mut app,
+            outcome(Who::Stalker, AnomalyKind::Lightning, at, 0.0),
+        );
+        write(
+            &mut app,
+            outcome(Who::Arthur, AnomalyKind::HeatPatch, at, 0.0),
+        );
         let log = app.world().resource::<RemainsLog>();
         let kinds: Vec<_> = log.records().iter().map(|r| (r.id, r.kind)).collect();
         assert_eq!(kinds, [(0, RemainsKind::Gear), (1, RemainsKind::Ash)]);
         for _ in 0..REMAINS_CAP + 5 {
-            write(&mut app, outcome(Who::Stalker, AnomalyKind::Lightning, at, 0.0));
+            write(
+                &mut app,
+                outcome(Who::Stalker, AnomalyKind::Lightning, at, 0.0),
+            );
         }
         let log = app.world().resource::<RemainsLog>();
         assert_eq!(log.records().len(), REMAINS_CAP);
@@ -761,7 +808,10 @@ mod tests {
     fn a_retry_keeps_the_death_once() {
         let mut app = death_app();
         let at = Vec3::new(7.0, 1.0, 8.0);
-        write(&mut app, outcome(Who::Arthur, AnomalyKind::MosquitoBald, at, 0.5));
+        write(
+            &mut app,
+            outcome(Who::Arthur, AnomalyKind::MosquitoBald, at, 0.5),
+        );
         let live = app.world().resource::<RemainsLog>().clone();
         let newest = RemainsLog::default();
         let retried = RemainsLog::merged(&newest, &live);

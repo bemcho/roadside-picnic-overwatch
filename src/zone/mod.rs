@@ -188,6 +188,9 @@ impl Plugin for ZonePlugin {
                     inventory::drop_on_death
                         .before(collect::hide_claimed)
                         .run_if(in_state(AppState::InGame)),
+                    // Likewise: the outcome comes at the motion's beat, in
+                    // the phase of the splash.
+                    remains::record_deaths.run_if(in_state(AppState::InGame)),
                     // Also while paused: a save loaded in place sets `Dropped`.
                     (dropped::note_homes, dropped::place_dropped)
                         .chain()
