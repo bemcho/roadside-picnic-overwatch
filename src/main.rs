@@ -115,6 +115,7 @@ fn main() {
     app.add_plugins((
         RamSourcePlugin,
         player::ragdoll::RagdollCollisionPlugin,
+        player::ragdoll::RagdollRecoveryPlugin,
         frame_trace::FrameTracePlugin,
         collider_dump::ColliderDumpPlugin,
         playtest_aid::PlaytestAidPlugin,

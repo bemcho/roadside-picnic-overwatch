@@ -236,6 +236,46 @@ fn source_extent(collider: &GameCollider, extents: &mut HashMap<(usize, usize), 
         })
 }
 
+/// The same broad source bounds used by the mirror, read at live gameplay
+/// transforms once per recovery update. Reuse cached immutable hull extents.
+pub(super) fn nearby_game_solids(
+    world: &mut World,
+    at: Vec2,
+) -> Vec<(GameCollider, GlobalTransform)> {
+    world.resource_scope(|world, mut local: Mut<LocalCollision>| {
+        let mut solids = world.query::<(
+            Entity,
+            &GameCollider,
+            &Transform,
+            &GlobalTransform,
+            Option<&ChildOf>,
+        )>();
+        solids
+            .iter(world)
+            .filter_map(|(entity, collider, transform, global, parent)| {
+                let pose = if parent.is_none() {
+                    GlobalTransform::from(*transform)
+                } else {
+                    live_game_pose(world, entity).unwrap_or(*global)
+                };
+                let scale = pose.to_scale_rotation_translation().0.abs().max_element();
+                let extent = source_extent(collider, &mut local.extents) * scale;
+                (at.distance_squared(pose.translation().xz()) <= (extent + SOLID_PAD).powi(2))
+                    .then_some((*collider, pose))
+            })
+            .collect()
+    })
+}
+
+fn live_game_pose(world: &World, mut entity: Entity) -> Option<GlobalTransform> {
+    let mut pose = GlobalTransform::from(*world.get::<Transform>(entity)?);
+    while let Some(parent) = world.get::<ChildOf>(entity) {
+        entity = parent.parent();
+        pose = *world.get::<Transform>(entity)? * pose;
+    }
+    Some(pose)
+}
+
 type Sources<'w, 's> = Query<
     'w,
     's,

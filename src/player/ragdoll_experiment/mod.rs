@@ -2,7 +2,7 @@
 //! for a normal game, even in a binary compiled with experimental-ragdoll.
 mod ground;
 mod impact;
-mod rig;
+use super::ragdoll::rig;
 mod scene;
 #[cfg(target_os = "linux")]
 pub(crate) mod timing;
