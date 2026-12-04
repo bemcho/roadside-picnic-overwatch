@@ -912,7 +912,13 @@ root with the physical skin preserved, removes joints and bodies, and checks
 the authored rise's support and volume samples; then it restores the idle
 clip and ordinary movement. Obstruction returns to physical rest. The
 `--stage-knockdown` playtest aid supplies the explicit messages and low ceiling;
-production impact producers remain A10.
+A10 samples accepted player and ground-vehicle motion around each render
+update; a relative swept contact or accepted hard landing sends the same
+Knockdown message. Contact episodes are latched and no fixed tick can emit a
+second one from the same render interval. Pause, load/respawn and authored
+death preserve their existing authorities; save records a supported logical
+standing point, not physical joints. The opt-in natural-impact aid supplies
+ordinary mover/airborne startup conditions.
 
 ### Armored vehicle code path
 

@@ -123,6 +123,29 @@ mod tests {
     use crate::world::Pillar;
 
     #[test]
+    fn avatar_lifecycle_save_near_displaced_body_but_clear_of_ceiling() {
+        const ROOF: &[Pillar] = &[Pillar {
+            x: 0.0,
+            z: 0.0,
+            radius: 1.0,
+            bottom: 1.0,
+            top: 1.15,
+        }];
+        let terrain = Terrain::new();
+        let at = Vec2::new(840., -108.);
+        let root = Vec3::new(at.x, terrain.mesh_height_at(at), at.y);
+        let obstacle = Collider(ROOF);
+        let pose = GlobalTransform::from_translation(root);
+        assert_eq!(safe_save_point(&terrain, root, []), root);
+        let saved = safe_save_point(&terrain, root, [(&obstacle, &pose)]);
+        assert!(saved.distance(root) >= 1.35 && saved.distance(root) <= 4.1);
+        assert_eq!(
+            clear_standing(&terrain, saved + Vec3::Y * 0.85, [(&obstacle, &pose)]),
+            Some(saved)
+        );
+    }
+
+    #[test]
     fn avatar_recovery_reserves_space_for_the_rise() {
         const SIDE: &[Pillar] = &[Pillar {
             x: 0.7,

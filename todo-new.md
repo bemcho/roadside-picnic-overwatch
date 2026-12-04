@@ -65,7 +65,7 @@ through the scenery streamer. A8 evidence:
 A9's explicit native playable knockdown and supported recovery now use
 the shared A12 rig and A8 collision. Its staged evidence is in
 `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A9-factory/`.
-A10–A11 retain the automatic-impact rollout hold below.
+The A10 integration is separately authorized; A11 remains the full integrated experience check.
 
 Approved direction (2026-12-01): **very crisp, responsive controls first**; animation follows accepted movement, physical ragdolls only for involuntary knockdowns/falls. Mud changes capability and visible effort. Expose a future carried-load input (four small artefacts OR one large, no mixing), but **do not implement inventory, hiding/stashes, trading or upgrades here**; missing inventory means empty load. Ragdolls do not depend on inventory, and nothing automatically unloads at the Institute: illegal expeditions, guards and guns remain dangerous. Keep the existing bog task's 0.5x walking/no-run rule in one shared effort policy, not a second stacked slowdown.
 
@@ -77,9 +77,9 @@ Detailed tasks, interfaces, failing-test names, commands and release gates: `~/P
 
 **Ragdoll rollout hold (2026-12-03, amended 2026-12-04):** The user
 approved A8's playable-world collision bridge and A9's staged impacts and
-physical recovery in the playable game. A10's automatic production
-vehicle and landing impact signals and A11's full integrated experience
-remain separately authorized stages. A12's isolated experiment remains
+physical recovery in the playable game, and has authorized A10’s
+automatic production vehicle and landing impact signals. A11's full
+integrated experience remains a separate verification stage. A12's isolated experiment remains
 the technical reference for the shared rig and the impact adapters.
 
 - [ ] **[agent-2]** **Avatar A10: Connect real impacts and lifecycle safely.** Add swept relative-contact signals from existing vehicle movers and hard landings to `player/ragdoll.rs`; coordinate actions, `player/death.rs`, `save/mod.rs` and `render/rigs.rs`. Keep traffic yielding and vehicle handling intact; preserve authored anomaly deaths, guards/guns, rescue and story rules. Pause freezes physics; load/respawn clears transient bodies and restores a safe logical root, not saved joints. **Done when:** `avatar_impact_`/`avatar_lifecycle_` tests cover fast crossing, repeat contact, pause/unseen rigs, load/respawn, fatal overrides and zero/multiple physics ticks; scratch-save playtests pass. Plan task A10; depends on A5+A6+A9.

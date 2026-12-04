@@ -3403,7 +3403,7 @@ the stalker stands still.
   Kinematic velocity follows observed stock displacement, is retained through
   repeated ticks of the same stock sample and starts one fixed step behind
   the authoritative pose so it does not drift. A jump of more than 8 m
-  drops stale velocity. A9 uses the same bridge during staged playable
+  drops stale velocity. A9 and A10 use the same bridge during playable
   knockdowns. `--trace-avatar-proxies` outputs live counts and
   source-update totals once per second; the web build uses its existing
   collision queries only.
@@ -3431,19 +3431,47 @@ the stalker stands still.
   Re-enter physics from the last clear pose if the rise becomes blocked.
   Resume the evaluated idle clip and the stock controller at the settled
   location after the rise. Pause holds the physics and recovery clocks.
-  The ordinary game has no automatic Knockdown emitters yet; A10 adds real
-  vehicle crossings, hard landings and full lifecycle integration. Staged
+  Automatic impacts use the A10 adapter below. Staged
   impacts are enabled with `--stage-knockdown`, after the initial evaluated
   idle sample. F1, F2, F3 stage front, rear and oblique impulses; F6 stages
   a real, visible overhead collider after the body settles and its current
   envelope is clear; F8 removes it. The normal web build never installs
   native ragdoll simulation.
+- **Playable-world impacts and lifecycle (A10, native):**
+  `player/ragdoll/impact.rs` samples the ordinary player and the posed ground
+  vehicle hulls (armored car, patrol, civilian traffic, Institute carrier)
+  before and after each render's movement. A relative horizontal swept
+  cylinder contact must overlap the avatar's actual posture height, close
+  at 3 m/s or faster, and have at least 0.8 m/s of approaching hull motion.
+  An accepted event carries a bounded point impulse (0.35 of relative speed,
+  capped at 4 m/s delta velocity). The earliest contact per render wins and
+  a source stays latched until the player clears its hull by 15 cm. Stationary
+  hulls, grazing/separating contacts, warps, boarded/slung avatars and ongoing
+  physical poses never retrigger. Grounded transitions from a falling pose
+  use the pre-contact vertical speed and actual accepted drop; 6.5 m/s
+  downward speed triggers physical recovery, ordinary hops and step-downs
+  continue animation-led. The adapter runs once per render interval, not
+  once per fixed tick. Vehicle yielding and controls are unchanged.
+  Physical ownership blocks boarding and new rescue input. Native simulation
+  remains active with unseen animation graphs suspended; pause freezes its
+  clock. Load's Respawn event clears all transient bodies before fixed
+  physics can resume (and before the PostUpdate fallback if no ticks occur).
+  Fatal events retain the displayed silhouette for the authored death
+  owner, which removes transient bodies and takes precedence.
+  Save writes the usual position field using a nearby supported clear
+  standing point (search radii 0.5, 1, 2, 3 and 4 m around the displaced
+  root, with the hangar as the last resort), never a physical pose or joint.
+  For an opt-in scratch-save check, `--stage-natural-impact` enables F9
+  (ordinary traffic sedan starts in motion and runs through the normal
+  yielding/braking mover), F10 (4 m airborne start, normal freefall and
+  landing), F11 (remove staged sedan), with actual `Avatar A10:` contact and
+  landing log lines.
 - **Experimental ragdoll laboratory (A12, isolated app):**
   `src/player/ragdoll_experiment/{mod,scene,ground,impact,timing}.rs`; shared
   rig, anatomical limits and clearance under `src/player/ragdoll/`.
   The separate native app is enabled only by both Cargo's non-default
   `experimental-ragdoll` feature and `--experimental-ragdoll`; native stock
-  builds use Avian for A8 collision and staged A9 recovery, and flagged runs never install the
+  builds use Avian for A8 collision and A9/A10 recovery, and flagged runs never install the
   stock save, gameplay, or death paths. The lab reuses the stock GLB,
   resolving Idle, Walk, Run and Jump by name; A4 added stock clips and
   shortened Jump without connecting the lab to the ordinary controller. The isolated actor walks at 2.0 m/s, runs at

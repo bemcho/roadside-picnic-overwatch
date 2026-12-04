@@ -370,4 +370,79 @@ mod tests {
             36.0
         ));
     }
+
+    #[test]
+    fn avatar_impact_small_hit_and_repeat_contact_episodes() {
+        use bevy::ecs::message::MessageCursor;
+        use std::time::Duration;
+        const HULL: &[Pillar] = &[Pillar {
+            x: 0.0,
+            z: 0.0,
+            radius: 0.8,
+            bottom: 0.0,
+            top: 1.6,
+        }];
+        #[derive(Resource)]
+        struct NextHullX(f32);
+        fn move_hull(next: Res<NextHullX>, mut hull: Query<&mut Transform, With<Vehicle>>) {
+            hull.single_mut().expect("test hull").translation.x = next.0;
+        }
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<Contacts>()
+            .insert_resource(State::new(CutScene::Off))
+            .insert_resource(State::new(InGamePhase::Running))
+            .insert_resource(NextHullX(-1.5))
+            .add_message::<Respawn>()
+            .add_message::<Knockdown>()
+            .add_systems(Update, (snapshot, move_hull, detect, detect).chain());
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Transform::IDENTITY,
+                Locomotion {
+                    grounded: true,
+                    ..default()
+                },
+            ))
+            .id();
+        app.world_mut().spawn((
+            Vehicle::default(),
+            Collider(HULL),
+            Transform::from_xyz(-1.5, 0., 0.),
+        ));
+        let mut reader = MessageCursor::<Knockdown>::default();
+        let mut frame = |app: &mut App, hull_x| {
+            app.world_mut().resource_mut::<NextHullX>().0 = hull_x;
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_millis(100));
+            app.update();
+            reader
+                .read(app.world().resource::<Messages<Knockdown>>())
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        // Weak entry does not knock down.
+        assert!(frame(&mut app, -1.42).is_empty());
+        let hits = frame(&mut app, -1.0);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].target, player);
+        assert!(frame(&mut app, -0.9).is_empty());
+        assert!(frame(&mut app, -3.0).is_empty());
+        let next = frame(&mut app, -1.0);
+        assert_eq!(next.len(), 1);
+        // Pausing and resuming during the same episode cannot relaunch.
+        app.world_mut()
+            .insert_resource(State::new(InGamePhase::Paused));
+        assert!(frame(&mut app, -1.15).is_empty());
+        app.world_mut()
+            .insert_resource(State::new(InGamePhase::Running));
+        assert!(frame(&mut app, -0.75).is_empty());
+        assert!(frame(&mut app, -3.0).is_empty());
+        // The load/respawn frame rejects even a plausible swept crossing.
+        app.world_mut().write_message(Respawn);
+        assert!(frame(&mut app, -1.0).is_empty());
+    }
 }

@@ -343,6 +343,47 @@ pub(crate) fn spawn_traffic(
     }
 }
 
+/// Native playtest starting condition. The stock traffic mover drives this
+/// sedan on its temporary lane, including its usual yielding and braking.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn stage_crossing(world: &mut World, center: Vec2, direction: Vec2) -> Entity {
+    let model = &SEDAN;
+    let side = direction.perp() * 20.0;
+    let near = center - direction * 20.0;
+    let far = center + direction * 20.0;
+    let lane = Lane {
+        points: vec![near, far, far + side, near + side],
+        reached: vec![0.0, 40.0, 60.0, 100.0, 120.0],
+    };
+    let along = 13.5;
+    let at = lane.point(along);
+    let heading = lane.heading(along);
+    let (height, rotation) = settle(model, at, heading, |point| {
+        world.resource::<Terrain>().mesh_height_at(point)
+    });
+    let scene = assets::load_vehicle_scene(world.resource::<AssetServer>(), model.path);
+    world
+        .spawn((
+            Name::new("A10 staged traffic sedan"),
+            Traffic {
+                model,
+                lane,
+                along,
+                speed: model.cruise,
+                steer: 0.0,
+                roll: 0.0,
+            },
+            Collider(model.collider),
+            Underfoot(Footing::Metal),
+            Transform::from_xyz(at.x, height, at.y)
+                .with_rotation(rotation)
+                .with_scale(Vec3::splat(model.scale)),
+            WorldAssetRoot(scene),
+        ))
+        .observe(attach_wheels)
+        .id()
+}
+
 /// Flashes the roof beacons; a pair takes turns.
 pub(crate) fn flash_beacons(time: Res<Time>, mut beacons: Query<(&Beacon, &mut Visibility)>) {
     let cycle = time.elapsed_secs() * BEACON_RATE;

@@ -2003,7 +2003,7 @@ sandbox loads the unchanged stalker GLB and named clips and instantiates an
 isolated root and a deterministic crossing fixture based on the car's
 `HullModel`/contact fit. No normal `Player`, `Died`, `SavePlugin` or stock
 scene is registered. Native stock builds link Avian for A8 local source
-mirrors and A9 staged recovery; the headless A7 example remains independent.
+mirrors, A9 recovery and A10 native impact adapters; the headless A7 example remains independent.
 
 ```mermaid
 flowchart LR
@@ -2055,7 +2055,7 @@ six substeps only when tagged rigid bodies exist in Running. Its main
 schedule sets sleep when no tagged segments exist, bypassing redundant
 full-scene transform propagation. Environment shapes exclude mutual collision. The fixed schedule gathers before Avian Prepare,
 while the warm ordinary-player region updates after ordinary transform
-propagation. A9 owns the physical segments during staged game knockdowns.
+propagation. A9 owns the physical segments during game knockdowns.
 
 #### Native A9 playable pose ownership
 
@@ -2086,7 +2086,7 @@ checks reuse that snapshot. Bodies and joints are explicitly destroyed on
 rise, re-created at the last clear pose on rejection, and discarded if a
 competing death or scene transition takes ownership. Recovery resumes the
 same evaluated idle endpoint. F1/F2/F3 and F6/F8 are available only in the
-normal app with `--stage-knockdown`; the later A10 task adds actual impact
+normal app with `--stage-knockdown`; A10 adds actual impact
 producers and complete lifecycle verification.
 
 ### 7.5 Driving
@@ -2204,6 +2204,30 @@ and `TrackLinkL/R`. A re-export that renames a node silently freezes it.
   `Ears`.
 - The free group (`drive_patrol`, `drive_traffic`, `flash_beacons`) is unordered
   against the chain; nothing in the chain reads their output in the same frame.
+
+#### Native A10 movement impact and lifecycle
+
+`ragdoll/impact.rs` captures actor/root and hull transforms in PreUpdate;
+PostUpdate runs the relative sweep before the existing `receive_requests`
+handoff. The accepted pair displacement uses one render dt regardless of
+the number of fixed updates. Pose the ordinary hull's local collision
+pillars with both transforms, solve horizontal swept entry, check vertical
+overlap and closing/hull approach speed. The earliest valid source emits
+one event; its contact latch remains until the hull clears the avatar.
+Transitions from airborne to grounded use actual vertical drop and the
+pre-contact motion. Neither detector changes stock movement.
+
+A shared Respawn cursor in recovery consumes reset before the fixed
+physics sets or in PostUpdate if the frame has no fixed tick. The reset
+invalidates the pending knockdown and clears the old physical rig;
+existing save restoration selects the actual logical root. Dying removes
+physical segments but leaves the displayed silhouette for the authored
+death systems; save while physically down selects a nearby clear standing
+point with the same persistent schema. Render visibility only suspends
+animation graphs, never the physical simulation. The optional
+`--stage-natural-impact` helper creates a starting traffic/airborne setup
+without directly emitting an impact.
+
 
 ## 8. Time, weather, light and fog
 

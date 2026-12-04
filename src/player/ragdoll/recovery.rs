@@ -765,16 +765,29 @@ mod tests {
     }
 
     fn active_lifecycle_fixture() -> (World, Entity) {
-        use crate::player::ragdoll::rig::tests::stalker_fixture;
         let mut world = World::new();
         world.insert_resource(State::new(CutScene::Off));
         world.init_resource::<Messages<Respawn>>();
         world.init_resource::<PlayableRecovery>();
-        let player = stalker_fixture(&mut world);
+        let player = activate_lifecycle_fixture(&mut world);
+        (world, player)
+    }
+
+    fn activate_lifecycle_fixture(world: &mut World) -> Entity {
+        use crate::player::ragdoll::rig::tests::stalker_fixture;
+        let player = stalker_fixture(world);
         world.entity_mut(player).insert(Player::default());
+        if let Some(terrain) = world.get_resource::<Terrain>() {
+            let at = Vec2::new(840.0, -108.0);
+            let y = terrain.mesh_height_at(at);
+            world
+                .get_mut::<Transform>(player)
+                .expect("root")
+                .translation = Vec3::new(at.x, y + 0.8, at.y);
+        }
         let model = world.get::<Children>(player).expect("model")[0];
         let animator = world.spawn(AnimationPlayer::default()).id();
-        let rig = Rig::resolve(&world, player).expect("rig");
+        let rig = Rig::resolve(world, player).expect("rig");
         let idle = rig.bind_pose();
         let mut avatar = Avatar {
             player,
@@ -790,7 +803,7 @@ mod tests {
             death_handoff: false,
         };
         enter_knockdown(
-            &mut world,
+            world,
             &mut avatar,
             Knockdown {
                 target: player,
@@ -801,7 +814,7 @@ mod tests {
             Vec3::ZERO,
         );
         world.resource_mut::<PlayableRecovery>().avatar = Some(avatar);
-        (world, player)
+        player
     }
 
     fn physical_parts(world: &mut World) -> usize {
@@ -883,5 +896,141 @@ mod tests {
         world.write_message(Respawn);
         cancel_before_physics(&mut world);
         assert!(world.get::<ExclusiveAvatarPose>(player).is_none());
+    }
+
+    #[test]
+    fn avatar_lifecycle_pause_and_unseen_graph_with_real_fixed_schedule_and_load() {
+        use crate::player::ragdoll::collision::RagdollCollisionRegion;
+        use avian3d::prelude::Position;
+        use bevy::{
+            animation::AnimatedBy, camera::visibility::ViewVisibility, mesh::skinning::SkinnedMesh,
+            state::app::StatesPlugin, time::TimeUpdateStrategy,
+        };
+        use std::time::Duration;
+
+        #[derive(Resource, Default)]
+        struct ResumeProbe(Vec<usize>);
+        fn load_style_respawn(mut messages: MessageWriter<Respawn>) {
+            messages.write(Respawn);
+        }
+        fn probe(parts: Query<(), With<RagdollCollisionRegion>>, mut log: ResMut<ResumeProbe>) {
+            log.0.push(parts.iter().count());
+        }
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, StatesPlugin))
+            .insert_resource(crate::launch::LaunchOptions::default())
+            .insert_resource(Terrain::new())
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
+            .init_state::<AppState>()
+            .add_sub_state::<InGamePhase>()
+            .add_sub_state::<CutScene>()
+            .add_message::<Respawn>()
+            .add_plugins((
+                crate::player::ragdoll::RagdollCollisionPlugin,
+                crate::player::ragdoll::RagdollRecoveryPlugin,
+            ))
+            .init_resource::<crate::render::SeenRigs>()
+            .init_resource::<ResumeProbe>()
+            .add_systems(
+                Update,
+                (
+                    crate::render::note_seen_rigs,
+                    crate::render::freeze_unseen_rigs,
+                )
+                    .chain(),
+            )
+            .add_systems(OnEnter(InGamePhase::Running), load_style_respawn)
+            .add_systems(
+                FixedPostUpdate,
+                probe
+                    .after(cancel_before_physics)
+                    .before(PhysicsSystems::First),
+            );
+        app.finish();
+        app.cleanup();
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        app.update();
+
+        let player = activate_lifecycle_fixture(app.world_mut());
+        let animator = app
+            .world()
+            .resource::<PlayableRecovery>()
+            .avatar
+            .as_ref()
+            .expect("active avatar")
+            .animator;
+        app.world_mut()
+            .entity_mut(animator)
+            .insert(AnimationGraphHandle::default());
+        let bone = app.world_mut().spawn(AnimatedBy(animator)).id();
+        app.world_mut().spawn((
+            SkinnedMesh {
+                inverse_bindposes: Handle::default(),
+                joints: vec![bone],
+            },
+            ViewVisibility::HIDDEN,
+        ));
+        let body = app
+            .world_mut()
+            .query_filtered::<Entity, With<RagdollCollisionRegion>>()
+            .iter(app.world())
+            .next()
+            .expect("physical segment");
+        let before = app
+            .world()
+            .get::<Position>(body)
+            .expect("physical position")
+            .0;
+        app.update();
+        assert!(app.world().get::<AnimationGraphHandle>(animator).is_none());
+        *app.world_mut().resource_mut::<TimeUpdateStrategy>() =
+            TimeUpdateStrategy::ManualDuration(Duration::from_millis(34));
+        app.update(); // four fixed updates while graph is unseen
+        let after = app
+            .world()
+            .get::<Position>(body)
+            .expect("physical position")
+            .0;
+        assert!(after.distance(before) > 0.001);
+        assert!(app.world().get::<RecoveryPhase>(player).is_some());
+
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Paused);
+        app.update();
+        let paused = app
+            .world()
+            .get::<Position>(body)
+            .expect("paused position")
+            .0;
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(
+            app.world()
+                .get::<Position>(body)
+                .expect("paused position")
+                .0,
+            paused
+        );
+
+        app.world_mut().resource_mut::<ResumeProbe>().0.clear();
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Running);
+        app.update(); // respawn emitted in the transition, before physics
+        let ticks = &app.world().resource::<ResumeProbe>().0;
+        assert!(
+            ticks.len() >= 2,
+            "expected multiple resumed ticks: {ticks:?}"
+        );
+        assert!(
+            ticks.iter().all(|count| *count == 0),
+            "old parts reached solver: {ticks:?}"
+        );
+        assert_eq!(physical_parts(app.world_mut()), 0);
+        assert!(app.world().get::<ExclusiveAvatarPose>(player).is_none());
     }
 }
