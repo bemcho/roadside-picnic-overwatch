@@ -15,8 +15,11 @@
 //! - **Shimmers** 0.5 to 2.5 times the usual 6 m, log-uniform (`drift_pace`
 //!   gives the speed from the size), on dry open flat ground, their swing
 //!   (`shimmer_line`) kept off every marked route.
-//! - **Lightning** in linked pairs on the same wet ground the first batch's
-//!   pairs fell back to (`bake::fallback_score`), spread far apart.
+//! - **Lightning** in linked pairs on a road's shoulder (the railway's bed
+//!   counts) and close to metal (user ruling 2026-12-04, replacing the wet
+//!   ground of the first batch's fallback): both poles within
+//!   `LIGHTNING_REACH` of metal, the bolt's middle nearest it, off the marked
+//!   routes. Such ground is scarce: five pairs fit.
 //! - **Jellies, heat patches and balds** by their own rules, sized like the
 //!   first batch's (balds 3-7 times 4.5 m, heat and jellies 0.6-1.6).
 //!   Grinders (on the railway's bed), fluff (by the rails and pylons) and
@@ -42,7 +45,7 @@ use super::anomalies::{AnomalyKind, Placement, placements};
 use super::artifact_bake::{FOOTPRINT_GAP, LOOSE_FOOTPRINT_GAP};
 use super::artifacts::ARTIFACTS;
 use super::bake::{
-    Bake, CORRIDOR, Features, Inputs, ROUTE_BED, fallback_score, playable, score, snap,
+    Bake, CORRIDOR, Features, Inputs, LIGHTNING_REACH, ROUTE_BED, playable, score, snap,
 };
 use super::footprint_bake::round;
 use super::maze::PLUGS;
@@ -71,10 +74,10 @@ const LANE_CELL: f32 = 4.0;
 /// the yard.
 const SAMPLE: f32 = 4.0;
 /// A lightning pair's poles keep this far from any other bolt.
-const BOLT_SPREAD: f32 = 120.0;
+const BOLT_SPREAD: f32 = 30.0;
 /// The wave's rows, by their digest (`the_wave_never_moves`).
 #[cfg(test)]
-const WAVE_DIGEST: u64 = 12_995_328_168_775_193_230;
+const WAVE_DIGEST: u64 = 10_097_906_852_005_434_977;
 /// A bolt's footprint, worst case: its largest factor and the wobble.
 const BOLT_REACH: f32 = 4.0 * 1.25 * WOBBLE;
 
@@ -86,7 +89,7 @@ pub(crate) const GHOST_CLASSES: [f32; 4] = [0.5, 1.0, 2.0, 4.0];
 /// choose (the scarcest ground first); lightning counts pairs. A kind
 /// short of room places what fits.
 pub(crate) const WAVE: [(AnomalyKind, usize); 6] = [
-    (AnomalyKind::Lightning, 8),
+    (AnomalyKind::Lightning, 5),
     (AnomalyKind::MerryGhost, 120),
     (AnomalyKind::CrawlingShimmer, 70),
     (AnomalyKind::WitchsJelly, 60),
@@ -205,7 +208,7 @@ fn suits(kind: AnomalyKind, f: &Features) -> bool {
                 && f.wood < super::bake::OPEN
                 && f.wetness < super::bake::HEAT_WET
         }
-        AnomalyKind::Lightning => fallback_score(kind, f).is_some(),
+        AnomalyKind::Lightning => f.metal <= LIGHTNING_REACH,
         _ => score(kind, f).is_some(),
     }
 }
@@ -230,12 +233,14 @@ fn radius(kind: AnomalyKind, n: usize, u: f32) -> Option<f32> {
 impl Wave<'_> {
     /// Ground sampled over a disc of `reach` at `at`, and its rim: nothing
     /// there may be water, road, yard or outside the playable Zone.
-    fn ground_ok(&self, at: Vec2, reach: f32) -> bool {
+    fn ground_ok(&self, at: Vec2, reach: f32, roads: bool) -> bool {
         let steps = (reach / SAMPLE).ceil() as i32;
         let spot = |p: Vec2| {
             playable(p) && {
                 let ground = Ground::at(&self.inputs.terrain, p);
-                ground.water_depth <= 0.0 && ground.base_mask <= 0.0 && ground.road_mask < 0.5
+                ground.water_depth <= 0.0
+                    && ground.base_mask <= 0.0
+                    && (roads || ground.road_mask < 0.5)
             }
         };
         let rim = (0..16).all(|i| spot(at + Vec2::from_angle(TAU * i as f32 / 16.0) * reach));
@@ -311,10 +316,19 @@ impl Wave<'_> {
     fn fits(&self, kind: AnomalyKind, at: Vec2, to: Option<Vec2>, reach: f32) -> bool {
         self.spaced(kind, at, to, reach)
             && self.routes_ok(at, reach, ROUTE_BED + ROUTE_MARGIN)
-            && !near_site(at, reach + CORRIDOR + GAP)
-            && self.lanes_ok(at, reach)
+            && !near_site(
+                at,
+                if kind == AnomalyKind::Lightning {
+                    // A bolt stands close by its metal; the site's corridor stays.
+                    reach
+                } else {
+                    reach + CORRIDOR + GAP
+                },
+            )
+            // A bolt stands on its road, which the lanes follow: the pins judge it.
+            && (kind == AnomalyKind::Lightning || self.lanes_ok(at, reach))
             && Self::artifacts_ok(at, reach)
-            && self.ground_ok(at, reach)
+            && self.ground_ok(at, reach, kind == AnomalyKind::Lightning)
     }
 }
 
@@ -400,21 +414,34 @@ pub(crate) fn batch(inputs: &Inputs, baked: &Bake) -> Vec<ScatterRow> {
     sorted(rows)
 }
 
-/// Lightning pairs: poles 8-14 m apart on wet ground, best-ranked first
-/// (`fallback_score`), each pair `BOLT_SPREAD` from any other bolt.
+/// Lightning pairs (user ruling 2026-12-04: on a road, between or close to
+/// metal): both poles within `LIGHTNING_REACH` of metal and in a road's
+/// shoulder reach (`Ground::road_distance`), 8-14 m apart, a footprint may
+/// cover a road (a bolt arcs over it). Poles nearest metal first, each
+/// pair's partner the one that puts the bolt's middle nearest metal and
+/// over a road; each pair `BOLT_SPREAD` from any other bolt.
 fn pairs(wave: &mut Wave, spots: &[(Vec2, Features)], wanted: usize, rows: &mut Vec<ScatterRow>) {
     let kind = AnomalyKind::Lightning;
+    let terrain = &wave.inputs.terrain;
     let mut ranked: Vec<usize> = (0..spots.len())
         .filter(|&i| suits(kind, &spots[i].1))
+        .filter(|&i| Ground::at(terrain, spots[i].0).road_distance.is_some())
         .collect();
-    let rank = |i: usize| fallback_score(kind, &spots[i].1).unwrap_or(f32::MIN);
-    ranked.sort_by(|&a, &b| rank(b).total_cmp(&rank(a)));
+    let rank = |i: usize| spots[i].1.metal;
+    ranked.sort_by(|&a, &b| rank(a).total_cmp(&rank(b)));
+    // The bolt's middle: close to metal, best over the road.
+    let between = |a: Vec2, b: Vec2| {
+        let middle = a.midpoint(b);
+        crate::world::metal_distance(middle) - 20.0 * terrain.road_mask(middle.x, middle.y)
+    };
     let far = |wave: &Wave, at: Vec2| {
         wave.taken
             .iter()
             .filter(|other| other.kind == kind)
             .all(|other| other.at.distance(at) >= BOLT_SPREAD)
     };
+    println!("saturation: {} spots by metal and road", ranked.len());
+    let (mut crowded, mut lone) = (0, 0);
     let mut placed = 0;
     for &i in &ranked {
         if placed >= wanted {
@@ -422,18 +449,22 @@ fn pairs(wave: &mut Wave, spots: &[(Vec2, Features)], wanted: usize, rows: &mut 
         }
         let a = spots[i].0;
         if !far(wave, a) {
+            crowded += 1;
             continue;
         }
-        let partner = ranked.iter().map(|&j| spots[j].0).find(|&b| {
-            let span = a.distance(b);
-            (8.0..=14.0).contains(&span)
-                && wave.fits(kind, a, Some(b), BOLT_REACH)
-                && wave.fits(kind, b, Some(a), BOLT_REACH)
-        });
+        let partner = ranked
+            .iter()
+            .map(|&j| spots[j].0)
+            .filter(|&b| {
+                (8.0..=14.0).contains(&a.distance(b))
+                    && wave.fits(kind, a, Some(b), BOLT_REACH)
+                    && wave.fits(kind, b, Some(a), BOLT_REACH)
+            })
+            .min_by(|&x, &y| between(a, x).total_cmp(&between(a, y)));
         let Some(b) = partner else {
+            lone += 1;
             continue;
         };
-        // The poles' own footprints are one segment's.
         let first = SATURATION_FIRST + rows.len() as u16;
         wave.taken.push(Taken {
             kind,
@@ -452,8 +483,22 @@ fn pairs(wave: &mut Wave, spots: &[(Vec2, Features)], wanted: usize, rows: &mut 
             },
         ]);
         placed += 1;
+        println!(
+            "saturation: bolt {placed}: poles ({:.1}, {:.1}) and ({:.1}, {:.1}); metal {:.1} / {:.1} m, middle {:.1} m; road {:?} / {:?} m",
+            a.x,
+            a.y,
+            b.x,
+            b.y,
+            crate::world::metal_distance(a),
+            crate::world::metal_distance(b),
+            crate::world::metal_distance(a.midpoint(b)),
+            Ground::at(terrain, a).road_distance,
+            Ground::at(terrain, b).road_distance
+        );
     }
-    println!("saturation: Lightning {placed} pairs of {wanted}");
+    println!(
+        "saturation: Lightning {placed} pairs of {wanted} ({crowded} spots near a pair, {lone} without a partner)"
+    );
 }
 
 /// The wave by kind, then west to east, its partners renumbered to match.
@@ -640,6 +685,30 @@ mod tests {
             for (_, b) in &bolts[i + 1..] {
                 let apart = a.at.distance(b.at);
                 assert!(apart <= 14.0 || apart >= BOLT_SPREAD - 28.0, "{apart}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_new_bolts_stand_by_a_road_and_close_to_metal() {
+        let terrain = Terrain::new();
+        let routes = Inputs::new();
+        for (_, row) in placed()
+            .iter()
+            .filter(|(_, r)| r.kind == AnomalyKind::Lightning)
+        {
+            assert!(
+                Ground::at(&terrain, row.at).road_distance.is_some(),
+                "the pole at {} is off the roads' reach",
+                row.at
+            );
+            assert!(
+                crate::world::metal_distance(row.at) <= LIGHTNING_REACH,
+                "the pole at {} is far from metal",
+                row.at
+            );
+            for route in routes.routes() {
+                assert!(polyline_distance(route, row.at) >= ROUTE_BED, "{}", row.at);
             }
         }
     }

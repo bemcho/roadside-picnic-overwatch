@@ -67,7 +67,7 @@ pub(crate) const HEAT_GRADE: f32 = 0.08;
 const GHOST_REACH: f32 = 40.0;
 /// Lightning wants wet ground near the railway or metal.
 const LIGHTNING_WET: f32 = 0.5;
-const LIGHTNING_REACH: f32 = 25.0;
+pub(crate) const LIGHTNING_REACH: f32 = 25.0;
 /// A lightning pair's poles stand this far apart.
 const PAIR_SPAN: (f32, f32) = (8.0, 14.0);
 /// A heat patch keeps this far from water, on ground no wetter than this.
@@ -1256,8 +1256,10 @@ mod tests {
         // The saturation follows the walls (`saturation.rs`).
         rows.extend(super::super::saturation::batch(&inputs, &baked));
         // The save keys anomalies by index: a bake may only append.
+        // The saturation's block (`saturation.rs`) is the one part still free.
+        let kept = usize::from(super::super::scatter::SATURATION_FIRST - FIRST);
         assert!(
-            rows.starts_with(SCATTER),
+            rows.starts_with(&SCATTER[..kept]),
             "this bake would move committed rows: append a new batch or migrate the save"
         );
         let table = concat!(env!("CARGO_MANIFEST_DIR"), "/src/zone/scatter/rows.rs");

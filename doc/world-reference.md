@@ -2005,13 +2005,13 @@ the stalker stands still.
   route tests walk the marked road and Chapter 4 round the rows and plugs
   (`player/orders.rs`). The rows breed no artifacts yet: that needs
   `bake_artifacts` on a fresh `--dump-colliders`.
-  **The saturation** (`src/zone/saturation.rs`, tests only; rows 153-778,
-  626 rows appended by `bake_scatter` after the maze's, `.sized` by design;
+  **The saturation** (`src/zone/saturation.rs`, tests only; rows 153-772,
+  620 rows appended by `bake_scatter` after the maze's, `.sized` by design;
   2026-12-03, todo items "Saturate the whole Zone", "More merry ghosts, four
   different kinds", "More green lightnings" and "Crawling shimmers of
   different sizes and speeds", one bake). Random-sequential fill of the bake's
   legal lattice spots, a kind after another from the scarcest ground:
-  lightning 8 pairs (16 rows), merry ghost 120, crawling shimmer 70, witch's
+  lightning 5 pairs (10 rows), merry ghost 120, crawling shimmer 70, witch's
   jelly 60, heat patch 100, mosquito bald 260 (grinders, fluff and cobwebs
   keep to the first batch: their ground is road or interior). Each row's worst
   outline (mean radius x 1.35, a bald's 1.0) keeps 6 m (12 m of its own kind)
@@ -2037,21 +2037,28 @@ the stalker stands still.
   `variety` times as large, the tick's playback speed the pace; the swing
   stays 30 m off every marked route; the open ground's and Chapter 4's sent
   shimmer keep variety 1 (rows under 41 are the story's). **Lightning** pairs
-  lie by the first batch's fallback (wet ground ranked by nearness to the
-  railway or metal, 8-14 m apart), 120 m from any other bolt; the book names
-  no places for the green lightning, so these follow the bake's rule alone.
+  (user ruling 2026-12-04, replacing the wet-ground fallback for the new
+  pairs only; the first batch's three stay) stand on or beside a road, both
+  poles on a road's shoulder reach (at most 11 m from its middle, the
+  railway bed's 6 m counting too, never the marked road's or a story
+  route's bed) and within `LIGHTNING_REACH` 25 m of the bake's metal (the
+  substations, the rolling stock, the derailed train), 8-14 m apart with the
+  bolt's middle the spot nearest metal and over a road, 30 m from any other
+  bolt; the bolt's footprint may cover a road (it arcs over it). Such
+  ground is scarce: five pairs fit (of eight wanted). The book names no
+  places for the green lightning, so these follow the bake's rule alone.
   Jellies, heat patches and balds are sized as the first batch's kinds
   (jelly and heat 0.6-1.6 times, bald 3-7 times). The footprint bake wobbles
   them like any scatter row (a bald round) and found nothing to shrink.
   Density over the 675 ha of the bake's window: 153 rows (0.23 per ha) ->
-  779 (1.15 per ha, 5.1 times), 1.6% -> 8.7% of the ground under a footprint;
+  773 (1.15 per ha, 5.0 times), 1.6% -> about 8.7% of the ground under a footprint;
   every 500 m cell of the Zone's interior now holds 9-46 rows (before 0-30,
-  most of them on the way to the Sphere); MazeLab on the 779: 4 ways each
+  most of them on the way to the Sphere); MazeLab on the 773: 4 ways each
   between the Perimeter, the Garage and the Quarry, directness 1.13 / 1.09 /
   1.15, the Sphere 1 way, 14 sealed pockets of 400 m2 or more (16 before), 83%
   of the walkable 598 ha in one open field (anomalies take 61 ha), the
-  marked road's longest untripped stretch 91 m, Chapter 4's track 509 m
-  (unchanged: the lanes and route clearance keep it open). Pinned in
+  marked road's longest untripped stretch 91 m, Chapter 4's track 380 m
+  (509 before: the bolts trip more of it). Pinned in
   `saturation.rs` (counts, the wave's digest, ghost classes and paces,
   shimmer sizes, paces and swings, bolts linked and spread, no row in a
   forbidden zone or overlapping another, density at least 4 times) beside
@@ -2060,8 +2067,8 @@ the stalker stands still.
   the artifact table and its digest are unchanged, and the one test tying
   artifacts to anomalies reads only rows that breed). Regenerate: `dump_`
   tests, `bake_scatter`, `bake_footprints`, a new dump, MazeLab, DressingLab
-  (`--iterations 120000`: coverage 0.94, 20 000 left it at 0.85) and
-  `bake_dressing` (1 286 rows in 274 tiles, 10 stashes kept).
+  (`--iterations 400000`: coverage 0.94; 120 000 left it at 0.88, 20 000 at 0.85) and
+  `bake_dressing` (1 357 rows in 290 tiles, 10 stashes kept).
 - **Zone dressing inputs** (`src/zone/dump.rs`, `src/story/dump.rs`,
   `src/world/dump.rs`; design 8, plan `2026-12-01-zone-ambient-saturation`,
   task 1): what DressingLab (`~/Projects/Hobby/julia-projects/DressingLab`)
