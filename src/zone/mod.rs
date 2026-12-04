@@ -31,6 +31,7 @@ mod highlight;
 mod hulls;
 pub(crate) mod influence;
 pub(crate) mod inventory;
+pub(crate) mod locker;
 pub(crate) mod markers;
 #[cfg(test)]
 pub(crate) mod maze;
