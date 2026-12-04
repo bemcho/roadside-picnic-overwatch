@@ -12,6 +12,7 @@ use crate::zone::carry::{Placed, PlacedProps};
 use crate::zone::collect::{Claimed, Collectible, Hoard};
 use crate::zone::dropped::Dropped;
 use crate::zone::inventory::Inventory;
+use crate::zone::locker::Stored;
 use crate::zone::remains::{RemainsKind, RemainsRecord, Victim};
 use crate::zone::{
     BaldImpact, BaldImpacts, Fleet, HullKind, NutPouch, RemainsLog, WreckLog, WreckRecord,
@@ -38,6 +39,7 @@ const CLAIMED: &str = "claimed";
 /// its row's baked spot, `prop <row> <x0> <z0>`, so a rebake that renumbers
 /// the dressing finds it again (`world::resolve_prop`).
 const CARRIED: &str = "carried";
+const STASHED: &str = "stashed";
 /// The key of a placed prop's line, `placed <row> <x0> <z0> <x> <z> <yaw>`,
 /// one per prop the stalker put down (`zone::carry::PlacedProps`, oldest
 /// first), written after the carried line; `x0 z0` is the row's baked spot,
@@ -92,6 +94,9 @@ pub(crate) struct Progress {
     /// What the stalker still carries (the `carried` line); none in a save
     /// from before the inventory.
     pub carried: Inventory,
+    /// What the hangar's locker holds (the `stashed` line); empty in a save
+    /// from before it.
+    pub stashed: Stored,
     /// The props put down as markers (`placed` lines); none in a save from
     /// before them.
     pub placed: PlacedProps,
@@ -142,7 +147,8 @@ impl Progress {
             .into_iter()
             .filter_map(|hoard| claimed_line(&self.claimed, hoard))
             .collect();
-        let carried = carried_line(&self.carried);
+        let carried = things_line(CARRIED, self.carried.carried());
+        let stashed = things_line(STASHED, self.stashed.items());
         let placed: String = self.placed.placed().iter().map(placed_line).collect();
         let dropped: String = self.dropped.lying().iter().map(dropped_line).collect();
         let wrecks: String = self.wrecks.records().iter().map(wreck_line).collect();
@@ -165,7 +171,7 @@ impl Progress {
             format!("finished {}\n", chapters.join(" "))
         };
         format!(
-            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{placed}{dropped}{wrecks}{damage}{marks}{chapter}{chapter_four}{finished}{NUTS} {nuts}\nsurveyed {surveyed}\n",
+            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{stashed}{placed}{dropped}{wrecks}{damage}{marks}{chapter}{chapter_four}{finished}{NUTS} {nuts}\nsurveyed {surveyed}\n",
             self.saved_at, self.hours, self.car_yaw
         )
     }
@@ -188,6 +194,8 @@ impl Progress {
             lines.into_iter().partition(|line| key(line) == CLAIMED);
         let (carried, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == CARRIED);
+        let (stashed, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == STASHED);
         let (placed, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == PLACED);
         let (dropped, lines): (Vec<&str>, Vec<&str>) =
@@ -290,7 +298,13 @@ impl Progress {
                 .collect(),
             carried: carried
                 .iter()
-                .find_map(|line| carried_things(line))
+                .find_map(|line| listed_things(line))
+                .map(Inventory::from_iter)
+                .unwrap_or_default(),
+            stashed: stashed
+                .iter()
+                .find_map(|line| listed_things(line))
+                .map(Stored::from_iter)
                 .unwrap_or_default(),
             placed: placed.iter().filter_map(|line| placed_prop(line)).collect(),
             dropped: dropped
@@ -338,10 +352,10 @@ fn claims(line: &str) -> Option<Vec<(Hoard, u16)>> {
     (!ids.is_empty()).then_some(ids)
 }
 
-/// `carried <hoard> <id>...`, or nothing when the stalker carries nothing.
-fn carried_line(carried: &Inventory) -> String {
-    let things: Vec<String> = carried
-        .carried()
+/// `<word> <hoard> <id>...` (`carried`, `stashed`), or nothing when there are
+/// no things.
+fn things_line(word: &str, things: &[Collectible]) -> String {
+    let things: Vec<String> = things
         .iter()
         .map(|item| {
             let spot = match item.hoard {
@@ -354,7 +368,7 @@ fn carried_line(carried: &Inventory) -> String {
     if things.is_empty() {
         String::new()
     } else {
-        format!("{CARRIED} {}\n", things.join(" "))
+        format!("{word} {}\n", things.join(" "))
     }
 }
 
@@ -373,9 +387,10 @@ fn saved_row(row: &str, spot: Option<(&str, &str)>) -> Option<Option<u16>> {
     })
 }
 
-/// What one `carried` line holds; none when any part of it is damaged. A
-/// prop whose baked spot holds no carryable row any more is dropped alone.
-fn carried_things(line: &str) -> Option<Inventory> {
+/// What one `carried` or `stashed` line lists; none when any part of it is
+/// damaged. A prop whose baked spot holds no carryable row any more is
+/// dropped alone.
+fn listed_things(line: &str) -> Option<Vec<Collectible>> {
     let mut words = line.split_whitespace().skip(1).peekable();
     words.peek()?;
     let mut things = Vec::new();
@@ -393,7 +408,7 @@ fn carried_things(line: &str) -> Option<Inventory> {
             things.push(Collectible { hoard, id });
         }
     }
-    Some(things.into_iter().collect())
+    Some(things)
 }
 
 /// `placed <row> <x0> <z0> <x> <z> <yaw>`.
@@ -662,6 +677,7 @@ pub(crate) fn sample() -> Progress {
             .into_iter()
             .collect(),
         carried: Inventory::default(),
+        stashed: Stored::default(),
         placed: PlacedProps::default(),
         dropped: Dropped::default(),
         wrecks: sample_wrecks(),
@@ -1058,6 +1074,47 @@ mod tests {
             !progress().to_text().contains("carried"),
             "nothing, no line"
         );
+    }
+
+    #[test]
+    // The stash follows the carried line, with the same codec: an artifact,
+    // stash loot and a prop; an older save loads it empty, a repeat or a
+    // thing past the cap is dropped.
+    fn the_stashed_things_follow_the_carried_line_and_an_old_save_has_none() {
+        let prop = props(1)[0];
+        let mut saved = progress();
+        saved.carried = [thing(Hoard::Artifact, 17)].into_iter().collect();
+        saved.stashed = [
+            thing(Hoard::Artifact, 2),
+            thing(Hoard::Stash, 3),
+            thing(Hoard::Prop, prop),
+        ]
+        .into_iter()
+        .collect();
+        let text = saved.to_text();
+        let line = format!(
+            "carried artifact 17\nstashed artifact 2 stash 3 prop {prop}{}\nwreck 2 ",
+            spot_words(prop)
+        );
+        assert!(text.contains(&line), "{text}");
+        assert_eq!(Progress::from_text(&text), Some(saved.clone()));
+        let old = Progress::from_text(V2_WITHOUT_REMAINS).expect("a v2 save reads");
+        assert_eq!(old.stashed, Stored::default());
+        assert!(
+            !progress().to_text().contains("stashed"),
+            "nothing, no line"
+        );
+
+        let repeated = text.replace("stashed artifact 2 ", "stashed artifact 2 artifact 2 ");
+        let read = Progress::from_text(&repeated).expect("it reads");
+        assert_eq!(read.stashed, saved.stashed, "a repeat is dropped");
+        let many: Vec<String> = (0..70).map(|id| format!("artifact {id}")).collect();
+        let crowded = text.replace(
+            "stashed artifact 2 stash 3",
+            &format!("stashed {} stash 3", many.join(" ")),
+        );
+        let read = Progress::from_text(&crowded).expect("it reads");
+        assert_eq!(read.stashed.items().len(), crate::zone::locker::CAPACITY);
     }
 
     /// The first `n` dressing rows that carry off.

@@ -25,6 +25,7 @@ use crate::zone::carry::PlacedProps;
 use crate::zone::collect::Claimed;
 use crate::zone::dropped::Dropped;
 use crate::zone::inventory::Inventory;
+use crate::zone::locker::Stored;
 use crate::zone::{BaldImpacts, Discoveries, Fleet, NutPouch, RemainsLog, WreckLog};
 
 mod autosave;
@@ -224,6 +225,7 @@ type RestoredResources<'w> = (
         Option<ResMut<'w, PlacedProps>>,
         Option<ResMut<'w, MapMarks>>,
         Option<ResMut<'w, Dropped>>,
+        Option<ResMut<'w, Stored>>,
     ),
 );
 
@@ -242,7 +244,7 @@ fn restore_progress(
         walk,
         remains,
         claimed,
-        (wrecks, fleet, carried, bald_impacts, nuts, placed, map_marks, dropped),
+        (wrecks, fleet, carried, bald_impacts, nuts, placed, map_marks, dropped, stashed),
     ): RestoredResources,
     mut stalkers: Stalker,
     mut cars: Car,
@@ -304,6 +306,9 @@ fn restore_progress(
     }
     if let Some(mut carried) = carried {
         *carried = progress.carried.clone();
+    }
+    if let Some(mut stashed) = stashed {
+        *stashed = progress.stashed.clone();
     }
     // `dressing::moved` puts the props where this save left them.
     if let Some(mut placed) = placed {
@@ -438,6 +443,7 @@ pub(crate) fn new_game(terrain: &Terrain) -> Progress {
         nuts: NutPouch::default(),
         claimed: Claimed::default(),
         carried: Inventory::default(),
+        stashed: Stored::default(),
         placed: PlacedProps::default(),
         dropped: Dropped::default(),
         wrecks: Default::default(),
@@ -458,6 +464,7 @@ impl Progress {
             nuts: newest.nuts,
             claimed: newest.claimed.clone(),
             carried: newest.carried.clone(),
+            stashed: newest.stashed.clone(),
             placed: newest.placed.clone(),
             dropped: newest.dropped.clone(),
             wrecks: newest.wrecks.clone(),
@@ -504,6 +511,7 @@ type SavedResources<'w> = (
         Option<Res<'w, PlacedProps>>,
         Option<Res<'w, MapMarks>>,
         Option<Res<'w, Dropped>>,
+        Option<Res<'w, Stored>>,
     ),
 );
 
@@ -526,7 +534,7 @@ fn save_progress(
         walk,
         remains,
         claimed,
-        (wrecks, fleet, carried, bald_impacts, nuts, placed, map_marks, dropped),
+        (wrecks, fleet, carried, bald_impacts, nuts, placed, map_marks, dropped, stashed),
     ): SavedResources,
     stalkers: SavedStalker,
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
@@ -602,6 +610,7 @@ fn save_progress(
         nuts: nuts.map(|pouch| *pouch).unwrap_or_default(),
         claimed: claimed.map(|claimed| claimed.clone()).unwrap_or_default(),
         carried: carried.map(|carried| carried.clone()).unwrap_or_default(),
+        stashed: stashed.map(|stashed| stashed.clone()).unwrap_or_default(),
         placed: placed.map(|placed| placed.clone()).unwrap_or_default(),
         dropped: dropped.map(|dropped| dropped.clone()).unwrap_or_default(),
         wrecks: wrecks.map(|log| log.clone()).unwrap_or_default(),
@@ -957,6 +966,15 @@ mod tests {
             .into_iter()
             .collect::<Inventory>(),
         );
+        // A stale stash from the game before the load.
+        world.insert_resource(
+            [Collectible {
+                hoard: Hoard::Artifact,
+                id: 41,
+            }]
+            .into_iter()
+            .collect::<Stored>(),
+        );
         world.init_resource::<Messages<SaveRestored>>();
         let stalker = world.spawn((Player::default(), Transform::default())).id();
         let car = world.spawn((Vehicle::default(), Transform::default())).id();
@@ -966,6 +984,12 @@ mod tests {
         saved.carried = [Collectible {
             hoard: Hoard::Stash,
             id: 1,
+        }]
+        .into_iter()
+        .collect();
+        saved.stashed = [Collectible {
+            hoard: Hoard::Stash,
+            id: 2,
         }]
         .into_iter()
         .collect();
@@ -997,6 +1021,11 @@ mod tests {
             *world.resource::<Inventory>(),
             saved.carried,
             "what was carried then"
+        );
+        assert_eq!(
+            *world.resource::<Stored>(),
+            saved.stashed,
+            "the locker holds what it held then, not what the last game left"
         );
         assert!(world.resource::<Chapter>().done());
         assert_eq!(world.resource::<Messages<SaveRestored>>().len(), 1);
@@ -1182,6 +1211,7 @@ mod tests {
         assert_eq!(start.remains, newest.remains, "the Zone remembers");
         assert_eq!(start.claimed, newest.claimed, "what was taken stays taken");
         assert_eq!(start.carried, newest.carried, "and what was carried");
+        assert_eq!(start.stashed, newest.stashed, "and what was stashed");
         assert!(!start.chapter_one);
         assert_eq!(start.carrier, None);
         assert_eq!(start.hours, 9.0);
@@ -1196,6 +1226,7 @@ mod tests {
         assert!(fresh.found.is_empty() && fresh.finished.is_empty() && !fresh.chapter_one);
         assert!(fresh.remains.records().is_empty());
         assert_eq!(fresh.claimed, Claimed::default());
+        assert_eq!(fresh.stashed, Stored::default(), "the locker starts empty");
         // Only Harmont is known; the Zone's corner cell is not.
         assert!(
             fresh
