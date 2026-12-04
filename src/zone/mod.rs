@@ -19,6 +19,7 @@ pub(crate) mod carry;
 pub(crate) mod chapter_four;
 pub(crate) mod collect;
 pub(crate) mod crater_seal;
+pub(crate) mod dropped;
 #[cfg(test)]
 mod dump;
 pub(crate) mod field;
@@ -99,6 +100,10 @@ impl Plugin for ZonePlugin {
             .init_resource::<collect::Claimed>()
             .init_resource::<inventory::Inventory>()
             .init_resource::<carry::PlacedProps>()
+            .init_resource::<dropped::Dropped>()
+            .init_resource::<dropped::Grace>()
+            .add_message::<dropped::DropItem>()
+            .add_message::<dropped::Laid>()
             .add_message::<collect::Collected>()
             .add_message::<collect::PickupRefused>()
             .add_systems(
@@ -144,6 +149,7 @@ impl Plugin for ZonePlugin {
                     )
                         .chain(),
                     anomalies::record_found,
+                    dropped::drop_carried,
                     collect::collect_on_foot,
                     carry::carry_props,
                     nuts::pouch::refill_from_stashes,
@@ -162,6 +168,13 @@ impl Plugin for ZonePlugin {
                     // phase turned to the death splash.
                     inventory::drop_on_death
                         .before(collect::hide_claimed)
+                        .run_if(in_state(AppState::InGame)),
+                    // Also while paused: a save loaded in place sets `Dropped`.
+                    (dropped::note_homes, dropped::place_dropped)
+                        .chain()
+                        .after(inventory::drop_on_death)
+                        .after(dropped::drop_carried)
+                        .after(collect::collect_on_foot)
                         .run_if(in_state(AppState::InGame)),
                     artifacts::stream_artifact_scan.run_if(in_state(InGamePhase::Running)),
                 ),

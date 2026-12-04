@@ -2348,16 +2348,32 @@ the stalker stands still.
   Kirill and Tender carry `Helper`, the galosh is found by its `Galosh`). A
   refused thing stays lying, unclaimed and shown, and `PickupRefused` makes the
   HUD's notice line say why (`text::pickup_refused`), once per thing, not every
-  frame the stalker stands over it. Only props are put down (R, **Carried
-  props** under Zone dressing); otherwise a stalker lets go only by dying.
-  On `Died` for the stalker (`drop_on_death`) a carried prop is placed on
-  the drop ring (`PlacedProps`, so it is saved there) and every other carried
-  thing is un-claimed (`Claimed::release`, so `hide_claimed` shows it) and its
-  entity moved to the ground where they fell (one on the spot, several on a
-  0.6 m ring); the dropped places are not saved, so after a load a thing lies
-  at its baked row again. I opens the list (`InventoryView::Open`, sub-state of
+  frame the stalker stands over it. R puts a prop down (**Carried props**
+  under Zone dressing); **U** lets go of anything (`zone/dropped.rs`): with the
+  list closed the last thing taken, with it open the thing chosen by **Tab**
+  (small ones first, then the big; the chosen row is lit). `DropItem` is read
+  by `drop_carried` on foot only (not at the wheel): a carried thing leaves
+  its slot (a big one needs no helper) and `lay_down` lays it at the stalker's
+  feet: a prop is placed (`PlacedProps`), anything else is the SAME row on the
+  ground again: its claim is undone (`Claimed::release`, so `hide_claimed`
+  shows it and the HUD's artifact count falls: it counts what is taken, not
+  found) and `Dropped` (resource, at most `MAX_DROPPED` = 32, past it the
+  oldest goes back to its baked spot) records where it lies;
+  `place_dropped` moves the entity there, grounded through `Terrain`, or back
+  to its `Home` (its baked transform, noted as it appears) when `Dropped` does
+  not list it (a load of a save without the line, a taken-back thing). `Laid`
+  makes the HUD say "Put down: <title>". A thing just dropped is not taken
+  back until the stalker has stepped out of its reach once (`Grace`, in
+  `collect_on_foot`; the pickup reach rule is unchanged), so standing still
+  never re-takes it; walking onto it again takes it (claim, slot, and
+  `Dropped::lift`). Selling or handing things over is out of scope (queued).
+  On `Died` for the stalker (`drop_on_death`) every carried thing is laid
+  down the same way: a prop is placed on the drop ring, anything else is
+  un-claimed and recorded in `Dropped` on that ring (one on the spot, several
+  on a 0.6 m ring), so a save keeps it there. I opens the list (`InventoryView::Open`, sub-state of
   `InGame`, so the game does not pause): a panel at the right, four small
-  rows and one big, each the carried thing's title or "-"; I or Esc closes it
+  rows and one big, each the carried thing's title or "-", the footer naming
+  Tab and U; I or Esc closes it
   (`toggle_pause` leaves Esc to it), and a pause, death or cut scene shuts it. Artifacts do not regrow yet (queued very low:
   after an emission).
 - **Nuts** (`src/zone/nuts.rs`): G throws a nut toward the pointer on a
@@ -3644,7 +3660,16 @@ the stalker stands still.
   newest save's. Loading sets `Claimed` from the save (`hide_claimed` puts
   back what was taken after it), a chapter replay keeps the newest save's set
   and a Chapter 4 retry loads the newest save's (what the fatal walk took lies
-  there again). After them come the vehicle wrecks, `wreck <id> <hull> <kind> <anomaly> <seed>
+  there again). After the placed lines come optional `dropped <hoard> <id> <x>
+  <z>` lines (`zone::dropped::Dropped`, oldest first, at most 32; hoard
+  `artifact` or `stash`, never `prop`: a prop is placed): where each artifact
+  or stash loot the stalker let go of, by U or at a death, lies; a damaged
+  line (an unknown or `prop` hoard, a missing or non-`u16` id, a coordinate
+  that is not finite, extra words) is dropped alone, and past the cap the
+  oldest lines go. Loading sets `Dropped` with the rest (so a thing dropped
+  after the save goes back to its baked row), a replay keeps the newest
+  save's, and a save without the lines drops nothing: old saves read as
+  before. The thing itself is un-claimed, so it is on no `claimed` line. After them come the vehicle wrecks, `wreck <id> <hull> <kind> <anomaly> <seed>
   <x> <z> <yaw> <cx> <cz>` (hull `car`, `carrier` or `galosh`; kind the
   anomaly's word, `bald` ... `shimmer`; yaw to 0.1 mrad, so a hull facing
   down an axis saves `0`; cx, cz the anomaly's center; at most

@@ -4,16 +4,17 @@
 //! thing (a death lamp, a full empty) is not lifted alone: a crew mate or the
 //! galosh's deck must be within reach, as Chapter 1's full empty needs
 //! Kirill. Dying drops everything where the stalker falls, lying to be taken
-//! again (a dressing prop is placed there, `carry::PlacedProps`); the save
-//! keeps what is carried (`carried` line).
+//! again (`dropped.rs`: U drops one thing by choice, too); the save keeps
+//! what is carried (`carried` line) and where dropped things lie.
 
 use bevy::prelude::*;
 
 use super::artifacts::ARTIFACTS;
-use super::carry::{Placed, PlacedProps};
+use super::carry::PlacedProps;
 use super::collect::{Claimed, Collectible, Hoard};
+use super::dropped::{Dropped, lay_down};
 use crate::player::{Died, Galosh, Who};
-use crate::world::{Terrain, carryable};
+use crate::world::carryable;
 
 /// Small things the stalker carries at once.
 pub(crate) const SMALL_SLOTS: usize = 4;
@@ -155,15 +156,12 @@ fn drop_spots(at: Vec2, count: usize) -> Vec<Vec2> {
         .collect()
 }
 
-/// A stalker who dies lets go of everything: each thing is put back to be
-/// taken, lying on the ground where they fell; a prop is placed there, so the
-/// save keeps it where it fell.
+/// A stalker who dies lets go of everything: each thing is laid down on the
+/// ground where they fell (`dropped::lay_down`), so the save keeps it there.
 pub(super) fn drop_on_death(
     mut died: MessageReader<Died>,
-    terrain: Res<Terrain>,
     mut inventory: ResMut<Inventory>,
-    (mut claimed, mut placed): (ResMut<Claimed>, ResMut<PlacedProps>),
-    mut lying: Query<(&Collectible, &mut Transform)>,
+    (mut claimed, mut dropped, mut placed): (ResMut<Claimed>, ResMut<Dropped>, ResMut<PlacedProps>),
 ) {
     let Some(at) = died
         .read()
@@ -172,24 +170,10 @@ pub(super) fn drop_on_death(
     else {
         return;
     };
-    if inventory.carried().is_empty() {
-        return;
-    }
     let items = inventory.drop_all();
     let spots = drop_spots(at, items.len());
     for (item, spot) in items.into_iter().zip(spots) {
-        if item.hoard == Hoard::Prop {
-            placed.put(Placed {
-                row: item.id,
-                at: spot,
-                yaw: 0.0,
-            });
-            continue;
-        }
-        claimed.release(item);
-        for (_, mut pose) in lying.iter_mut().filter(|(lying, _)| **lying == item) {
-            pose.translation = spot.extend(terrain.mesh_height_at(spot)).xzy();
-        }
+        lay_down(item, spot, (&mut claimed, &mut dropped, &mut placed));
     }
 }
 
@@ -207,7 +191,10 @@ pub(super) fn helpers_near(helpers: &Helpers, feet: Vec3) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::Terrain;
     use crate::zone::artifacts::ArtifactKind;
+    use crate::zone::carry::Placed;
+    use crate::zone::dropped::{note_homes, place_dropped};
 
     /// The first baked row of `kind`.
     fn row_of(kind: ArtifactKind) -> Collectible {
@@ -330,7 +317,8 @@ mod tests {
             .init_resource::<Claimed>()
             .init_resource::<Inventory>()
             .init_resource::<PlacedProps>()
-            .add_systems(Update, drop_on_death);
+            .init_resource::<Dropped>()
+            .add_systems(Update, (note_homes, drop_on_death, place_dropped).chain());
         let item = row_of(ArtifactKind::SoSo);
         let lying = app
             .world_mut()
@@ -361,6 +349,11 @@ mod tests {
         app.update();
         assert!(app.world().resource::<Inventory>().carried().is_empty());
         assert_eq!(*app.world().resource::<Claimed>(), Claimed::default());
+        assert_eq!(
+            app.world().resource::<Dropped>().lying().len(),
+            1,
+            "the save keeps where it lies"
+        );
         let at = app
             .world()
             .get::<Transform>(lying)
