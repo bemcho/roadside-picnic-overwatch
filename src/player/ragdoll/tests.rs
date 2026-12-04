@@ -1,5 +1,5 @@
 use super::*;
-use crate::world::Collider as GameCollider;
+use crate::{player::vehicle::Vehicle, world::Collider as GameCollider};
 
 const THIN: &[Pillar] = &[Pillar {
     x: 0.,
