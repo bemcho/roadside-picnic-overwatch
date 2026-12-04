@@ -782,6 +782,32 @@ mod tests {
         progress.remains.records().iter().map(|r| r.id).collect()
     }
 
+
+    #[test]
+    fn a_persons_death_record_reads_back_from_the_save() {
+        use crate::player::{Cause, DeathMotion, DeathOutcome, Who};
+        use crate::zone::AnomalyKind;
+        let outcome = DeathOutcome {
+            who: Who::Arthur,
+            cause: Cause::Anomaly {
+                kind: AnomalyKind::MeatGrinder,
+                index: 41,
+            },
+            at: Vec3::new(12.0, 3.0, -300.0),
+            anomaly_index: Some(41),
+            position: Vec3::new(12.5, 3.0, -300.75),
+            yaw: -0.25,
+            pose: DeathMotion::Grinder,
+        };
+        let mut saved = progress();
+        let id = saved.remains.next_id();
+        let record = crate::zone::remains::death_record(&outcome, id).expect("a candle");
+        assert!(saved.remains.insert(record.clone()));
+        let read = Progress::from_text(&saved.to_text()).expect("reads");
+        assert_eq!(read.remains.records().last(), Some(&record));
+        assert_eq!(read, saved);
+    }
+
     #[test]
     fn progress_reads_back_as_written() {
         let mut saved = progress();

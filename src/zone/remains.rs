@@ -13,6 +13,7 @@ use bevy::prelude::*;
 
 use super::AnomalyKind;
 use super::senses::WildlifeTaken;
+use crate::player::{Cause, DeathOutcome, Who};
 use crate::world::CreatureKind;
 
 /// At most this many victim groups are kept; the oldest goes first.
@@ -342,6 +343,34 @@ impl RemainsLog {
     }
 }
 
+/// What an anomaly of `kind` leaves of a body it killed; the harmless
+/// kinds and the shimmer (which only stuns) leave none.
+pub(crate) fn anomaly_remains(kind: AnomalyKind) -> Option<RemainsKind> {
+    let _ = kind;
+    None
+}
+
+/// What a death leaves, and of whom: Arthur the kind his killer's table row
+/// gives; Red, who wakes at the hangar, gear alone; the other story
+/// characters and the deaths no anomaly caused, nothing.
+pub(crate) fn remains_of(who: Who, cause: Cause) -> Option<(RemainsKind, Victim)> {
+    let _ = (who, cause);
+    None
+}
+
+/// The record `outcome` leaves under `id`, if its death leaves any.
+pub(crate) fn death_record(outcome: &DeathOutcome, id: u64) -> Option<RemainsRecord> {
+    let _ = (outcome, id);
+    None
+}
+
+/// Lays the remains of every person's death, once the death motion has
+/// handed its outcome on: before the death splash's retry or load, which
+/// carry the log on (`RemainsLog::merged`).
+pub(crate) fn record_deaths(mut outcomes: MessageReader<DeathOutcome>, mut log: ResMut<RemainsLog>) {
+    let _ = (outcomes.read().count(), &mut log);
+}
+
 impl RemainsKind {
     pub const ALL: [Self; 10] = [
         Self::Silhouette,
@@ -585,6 +614,161 @@ mod tests {
         assert_eq!(RemainsLog::merged(&merged, &live), merged);
         assert_eq!(RemainsLog::merged(&merged, &merged), merged);
         assert_eq!(RemainsLog::merged(&newest, &RemainsLog::default()), newest);
+    }
+
+
+    fn deadly(kind: AnomalyKind) -> Cause {
+        Cause::Anomaly { kind, index: 12 }
+    }
+
+    #[test]
+    fn each_anomaly_leaves_its_own_remains_or_none() {
+        use AnomalyKind::*;
+        let table = [
+            (MosquitoBald, Some(RemainsKind::Silhouette)),
+            (MeatGrinder, Some(RemainsKind::Candle)),
+            (WitchsJelly, Some(RemainsKind::Boot)),
+            (MerryGhost, Some(RemainsKind::Body)),
+            (Lightning, Some(RemainsKind::Scorch)),
+            (HeatPatch, Some(RemainsKind::Ash)),
+            (CrawlingShimmer, None),
+            (SilverCobweb, None),
+            (BurningFluff, None),
+            (Shadow, None),
+        ];
+        assert_eq!(table.len(), AnomalyKind::ALL.len());
+        for (kind, expected) in table {
+            assert_eq!(anomaly_remains(kind), expected, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn arthur_leaves_his_killers_remains_and_red_gear_alone() {
+        for kind in AnomalyKind::ALL {
+            let expected = anomaly_remains(kind);
+            assert_eq!(
+                remains_of(Who::Arthur, deadly(kind)),
+                expected.map(|kind| (kind, Victim::Arthur)),
+                "{kind:?}"
+            );
+            assert_eq!(
+                remains_of(Who::Stalker, deadly(kind)),
+                expected.map(|_| (RemainsKind::Gear, Victim::Red)),
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn deaths_no_anomaly_caused_and_the_other_characters_leave_nothing() {
+        let anomaly_free = [
+            Cause::HeartFailure { index: 3 },
+            Cause::Mutant,
+            Cause::Gun,
+            Cause::Other,
+        ];
+        for cause in anomaly_free {
+            for who in [Who::Stalker, Who::Arthur, Who::Kirill, Who::Tender] {
+                assert_eq!(remains_of(who, cause), None, "{who:?} {cause:?}");
+            }
+        }
+        for who in [Who::Kirill, Who::Tender] {
+            let grinder = deadly(AnomalyKind::MeatGrinder);
+            assert_eq!(remains_of(who, grinder), None, "{who:?}");
+        }
+    }
+
+    fn outcome(who: Who, kind: AnomalyKind, at: Vec3, yaw: f32) -> DeathOutcome {
+        DeathOutcome {
+            who,
+            cause: deadly(kind),
+            at,
+            anomaly_index: Some(12),
+            position: at + Vec3::new(0.5, 0.3, -0.25),
+            yaw,
+            pose: crate::player::DeathMotion::Slump,
+        }
+    }
+
+    fn death_app() -> App {
+        let mut app = App::new();
+        app.add_message::<DeathOutcome>()
+            .init_resource::<RemainsLog>()
+            .add_systems(Update, record_deaths);
+        app
+    }
+
+    fn write(app: &mut App, outcome: DeathOutcome) {
+        app.world_mut().write_message(outcome);
+        app.update();
+    }
+
+    #[test]
+    fn a_death_lays_one_record_where_the_body_came_to_rest() {
+        let mut app = death_app();
+        let wrung = outcome(Who::Arthur, AnomalyKind::MeatGrinder, Vec3::new(-40.0, 5.0, 90.0), 1.25);
+        write(&mut app, wrung);
+        app.update();
+        app.update();
+        let log = app.world().resource::<RemainsLog>();
+        assert_eq!(
+            log.records(),
+            [RemainsRecord {
+                id: 0,
+                kind: RemainsKind::Candle,
+                anomaly: 12,
+                of: Victim::Arthur,
+                at: Vec2::new(-39.5, 89.75),
+                yaw: 1.25,
+                shape: Vec::new(),
+            }]
+        );
+    }
+
+    #[test]
+    fn two_deaths_lay_two_records_under_fresh_ids_within_the_cap() {
+        let mut app = death_app();
+        let at = Vec3::new(1.0, 0.0, 2.0);
+        write(&mut app, outcome(Who::Stalker, AnomalyKind::Lightning, at, 0.0));
+        write(&mut app, outcome(Who::Arthur, AnomalyKind::HeatPatch, at, 0.0));
+        let log = app.world().resource::<RemainsLog>();
+        let kinds: Vec<_> = log.records().iter().map(|r| (r.id, r.kind)).collect();
+        assert_eq!(kinds, [(0, RemainsKind::Gear), (1, RemainsKind::Ash)]);
+        for _ in 0..REMAINS_CAP + 5 {
+            write(&mut app, outcome(Who::Stalker, AnomalyKind::Lightning, at, 0.0));
+        }
+        let log = app.world().resource::<RemainsLog>();
+        assert_eq!(log.records().len(), REMAINS_CAP);
+        assert_eq!(log.next_id(), REMAINS_CAP as u64 + 7);
+        assert_eq!(log.records()[0].id, 7, "the oldest went first");
+    }
+
+    #[test]
+    fn a_death_that_leaves_nothing_and_a_maiming_write_no_record() {
+        let mut app = death_app();
+        let mut slump = outcome(Who::Stalker, AnomalyKind::Lightning, Vec3::ZERO, 0.0);
+        slump.cause = Cause::Gun;
+        write(&mut app, slump);
+        // A maiming hands no outcome on: nobody died.
+        app.world_mut().spawn(crate::player::Maimed);
+        app.update();
+        assert!(app.world().resource::<RemainsLog>().records().is_empty());
+    }
+
+    #[test]
+    // The splash's retry merges the live log into the newest save's, and a
+    // second retry merges again: the death stays once.
+    fn a_retry_keeps_the_death_once() {
+        let mut app = death_app();
+        let at = Vec3::new(7.0, 1.0, 8.0);
+        write(&mut app, outcome(Who::Arthur, AnomalyKind::MosquitoBald, at, 0.5));
+        let live = app.world().resource::<RemainsLog>().clone();
+        let newest = RemainsLog::default();
+        let retried = RemainsLog::merged(&newest, &live);
+        assert_eq!(retried.records().len(), 1);
+        assert_eq!(retried.records()[0].kind, RemainsKind::Silhouette);
+        assert_eq!(RemainsLog::merged(&retried, &live), retried);
+        assert_eq!(RemainsLog::merged(&retried, &retried), retried);
     }
 
     #[test]
