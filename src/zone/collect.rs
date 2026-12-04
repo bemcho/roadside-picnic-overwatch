@@ -573,6 +573,31 @@ mod tests {
     }
 
     #[test]
+    fn avatar_pickup_rechecks_helper_at_contact() {
+        let mut app = app();
+        let (_, id) = lay_kind(&mut app, ArtifactKind::FullEmpty, 0, Vec3::ZERO);
+        spawn_stalker(&mut app);
+        let helper = app
+            .world_mut()
+            .spawn((
+                Helper,
+                GlobalTransform::from_xyz(HELPER_REACH - 0.5, 0.0, 0.0),
+            ))
+            .id();
+        tick(&mut app, 2);
+        *app.world_mut()
+            .get_mut::<GlobalTransform>(helper)
+            .expect("helper") = GlobalTransform::from_xyz(HELPER_REACH + 0.5, 0.0, 0.0);
+        tick(&mut app, 10);
+        assert!(collected(&mut app).is_empty());
+        assert_eq!(refusals(&mut app), [Refusal::NeedsHelper]);
+        assert!(!app.world().resource::<Claimed>().contains(Collectible {
+            hoard: Hoard::Artifact,
+            id
+        }));
+    }
+
+    #[test]
     fn driving_or_dying_takes_nothing() {
         for state in ["driving", "dying"] {
             let mut app = app();

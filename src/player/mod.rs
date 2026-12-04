@@ -893,7 +893,7 @@ fn move_roll(
         let next = at.xz() + stride;
         let pushed = push_out(next, at.y, body, solids(colliders, false));
         let pushed = fence_out(pushed, at.y, body, solids(colliders, true));
-        let support = supported_ground(terrain, colliders, next, at.y, body);
+        let support = supported_ground(terrain, colliders, next, at.y, Posture::Crouching.body());
         if pushed.distance_squared(next) > 1e-8
             || support.xz().distance_squared(next) > 1e-8
             || !terrain.can_wade(at.xz(), next, 0.28)
