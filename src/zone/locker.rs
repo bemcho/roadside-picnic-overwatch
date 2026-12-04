@@ -187,7 +187,7 @@ mod tests {
     use super::*;
     use crate::zone::artifacts::{ARTIFACTS, ArtifactKind};
     use crate::zone::collect::Claimed;
-    use crate::zone::inventory::{BIG_SLOTS, SMALL_SLOTS};
+    use crate::zone::inventory::SMALL_SLOTS;
 
     fn nth_of(kind: ArtifactKind, n: usize) -> Collectible {
         let (id, _) = ARTIFACTS
@@ -204,6 +204,14 @@ mod tests {
 
     fn small(n: usize) -> Collectible {
         nth_of(ArtifactKind::SoSo, n)
+    }
+
+    /// Stash loot: always a small thing.
+    fn loot(id: u16) -> Collectible {
+        Collectible {
+            hoard: Hoard::Stash,
+            id,
+        }
     }
 
     fn big() -> Collectible {
@@ -362,27 +370,24 @@ mod tests {
     }
 
     #[test]
-    // A take-back with no slot free says why and moves nothing: with nothing
-    // carried only a taken-up inventory could refuse, so fill the one slot
-    // that the stored thing needs by another route (a full small pocket is
-    // impossible with empty hands; the refusal path is exercised directly).
+    // A take-back with no slot free says why and moves nothing. E only gets
+    // here with empty hands, so the refusal is exercised on `take_back`.
     fn a_refused_take_back_says_why_and_moves_nothing() {
         let mut inventory = Inventory::default();
         for n in 0..SMALL_SLOTS {
-            inventory.take(small(n), true).expect("room");
+            inventory.take(loot(n as u16), true).expect("room");
         }
-        let mut stored: Stored = [small(9)].into_iter().collect();
+        let mut stored: Stored = [loot(9)].into_iter().collect();
         let refused = take_back(&mut inventory, &mut stored);
         assert_eq!(
             refused,
             Some(Err(PickupRefused {
-                item: small(9),
+                item: loot(9),
                 reason: crate::zone::inventory::Refusal::NoRoom
             }))
         );
-        assert_eq!(stored.items(), [small(9)]);
+        assert_eq!(stored.items(), [loot(9)]);
         assert_eq!(inventory.carried().len(), SMALL_SLOTS);
-        let _ = BIG_SLOTS;
     }
 
     #[test]
