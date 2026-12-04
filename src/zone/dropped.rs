@@ -154,7 +154,7 @@ pub(super) fn drop_carried(
 /// Notes where each collectible was baked.
 pub(super) fn note_homes(
     mut commands: Commands,
-    fresh: Query<(Entity, &Transform), (Added<Collectible>, Without<Home>)>,
+    fresh: Query<(Entity, &Transform), Added<Collectible>>,
 ) {
     for (thing, pose) in &fresh {
         commands.entity(thing).insert(Home(pose.translation));
