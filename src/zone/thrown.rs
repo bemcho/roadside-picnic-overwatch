@@ -86,8 +86,7 @@ pub(super) fn aim_throws(
 
 /// Throws each asked thing: frees its slot and settles its row where it lands.
 pub(super) fn throw_carried(
-    mut commands: Commands,
-    mut asks: MessageReader<ThrowAt>,
+    (mut commands, mut asks): (Commands, MessageReader<ThrowAt>),
     (terrain, stalkers): (Res<crate::world::Terrain>, Thrower),
     mut inventory: ResMut<Inventory>,
     (mut claimed, mut dropped, mut placed, mut grace): (
