@@ -40,13 +40,19 @@ impl Posture {
         }
     }
 
-    /// Lowering always fits. Raising needs clearance at the actual feet;
-    /// a blocked prone stand can become crouching when that much fits.
+    /// Prefer the requested posture, then the highest lower posture that
+    /// fits at the actual feet. Revalidate even an unchanged standing request:
+    /// saves store feet only and a collider can stream in after a restore.
+    /// If nothing fits, let the normal collision solver separate the body.
     pub(super) fn resolve(self, requested: Self, fits: impl Fn(Body) -> bool) -> Self {
-        if requested.body().height <= self.body().height || fits(requested.body()) {
+        if fits(requested.body()) {
             requested
-        } else if self == Self::Prone && fits(CROUCH) {
+        } else if requested == Self::Standing && fits(CROUCH) {
             Self::Crouching
+        } else if requested != Self::Prone && fits(PRONE) {
+            Self::Prone
+        } else if requested.body().height <= self.body().height {
+            requested
         } else {
             self
         }

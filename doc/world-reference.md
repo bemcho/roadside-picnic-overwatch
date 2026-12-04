@@ -2858,7 +2858,10 @@ the stalker stands still.
   `player/actions.rs` permits lowering immediately, but raising only if the
   posed pillars have headroom at the feet, including raised unclimbable
   pillars. Releasing a low stance keeps it when blocked; from prone the
-  stalker may rise to crouching if that fits. Reject a step that would raise
+  stalker may rise to crouching if that fits. Since saves store feet only,
+  revalidate standing at each supported update, including after load and
+  collision streaming; retain the highest requested-or-lower stance that
+  fits at the saved feet. No posture field is added to the save. Reject a step that would raise
   the body into a ceiling, and clamp vertical ascent at overhead contact.
   Give every new solid model a `Collider`.
   A collider with a `Weight` (trees by size, the marsh props) gives way to a
@@ -3059,7 +3062,7 @@ the stalker stands still.
   accepted horizontal travel, one cycle per 1.5 m and 2.7 m respectively,
   reversing their phase when moving backward; Crawl also follows accepted travel.
   CrouchWalk has a 0.9 m cycle with its own low, planted-foot stance.
-  On the rebuilt soldier mesh, 48 Hz skinned samples (97 idle and 49 walk)
+  On the rebuilt soldier mesh, 60 Hz skinned samples (121 idle and 61 walk)
   reach at most 1.1384 m above the soles, with less than 1 mm
   floor penetration on level support. Runtime anchoring handles uneven ground.
   The authored rising, falling and landing clips are 0.2, 0.3 and 0.2 s;

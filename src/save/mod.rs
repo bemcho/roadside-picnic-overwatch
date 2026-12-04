@@ -1004,6 +1004,82 @@ mod tests {
     }
 
     #[test]
+    fn avatar_actions_restore_under_ceiling_keeps_saved_feet() {
+        use crate::player::{Gait, Locomotion, actions::Posture, move_player, respawn_player};
+        use crate::world::{Collider, Pillar};
+
+        let mut world = restorable();
+        world.init_resource::<ButtonInput<KeyCode>>();
+        world.init_resource::<Messages<Respawn>>();
+        let stalker = world
+            .query_filtered::<Entity, With<Player>>()
+            .single(&world)
+            .expect("stalker");
+        let mut saved = progress();
+        saved.stalker = Vec3::new(
+            0.0,
+            world.resource::<Terrain>().mesh_height_at(Vec2::ZERO),
+            0.0,
+        );
+        const ROOF: &[Pillar] = &[Pillar {
+            x: 0.0,
+            z: 0.0,
+            radius: 1.0,
+            bottom: 1.3,
+            top: 1.5,
+        }];
+        let roof = world
+            .spawn((
+                Collider(ROOF),
+                GlobalTransform::from_translation(saved.stalker),
+            ))
+            .id();
+        // The real load's respawn first clears every transient action, then
+        // restore_progress copies the saved feet back over its hangar spot.
+        world.write_message(Respawn);
+        world.run_system_cached(respawn_player).expect("respawn");
+        world.flush();
+        restore(&mut world, saved.clone());
+        world.run_system_cached(move_player).expect("movement");
+        let pose = world.get::<Transform>(stalker).expect("pose");
+        let motion = world.get::<Locomotion>(stalker).expect("motion");
+        assert_eq!(pose.translation, saved.stalker);
+        assert_eq!(motion.posture, Posture::Crouching);
+        assert_eq!(motion.gait, Gait::CrouchIdle);
+        // The same feet in an old/new save without that obstruction restore
+        // the default standing stance. No persistent posture field needed.
+        world.despawn(roof);
+        world.write_message(Respawn);
+        world.run_system_cached(respawn_player).expect("respawn");
+        world.flush();
+        restore(&mut world, saved.clone());
+        world.run_system_cached(move_player).expect("movement");
+        assert_eq!(
+            world.get::<Transform>(stalker).expect("pose").translation,
+            saved.stalker
+        );
+        assert_eq!(
+            world.get::<Locomotion>(stalker).expect("motion").posture,
+            Posture::Standing
+        );
+        // If the tile's collider arrived after the saved position, the next
+        // update still lowers at the feet rather than pushing them out.
+        world.spawn((
+            Collider(ROOF),
+            GlobalTransform::from_translation(saved.stalker),
+        ));
+        world.run_system_cached(move_player).expect("movement");
+        assert_eq!(
+            world.get::<Transform>(stalker).expect("pose").translation,
+            saved.stalker
+        );
+        assert_eq!(
+            world.get::<Locomotion>(stalker).expect("motion").posture,
+            Posture::Crouching
+        );
+    }
+
+    #[test]
     fn restoring_an_unfinished_chapter_starts_it_over() {
         let mut world = restorable();
         world.insert_resource(Chapter::finished());
