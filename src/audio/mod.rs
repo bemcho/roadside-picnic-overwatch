@@ -20,13 +20,11 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::player::{
-    Gait, Locomotion, Player,
+    Gait, Locomotion, Player, Solids, supporting_solids,
     vehicle::{Carrier, Driving, Vehicle},
 };
 use crate::states::{AppState, InGamePhase, SplashPhase};
-use crate::world::{
-    Blast, Collider, CreatureSound, Footing, GunSound, Terrain, Underfoot, footing_under,
-};
+use crate::world::{Blast, CreatureSound, Footing, GunSound, Terrain, footing_under};
 use crate::zone::NutLanded;
 
 const SAMPLE_RATE: u32 = 22_050;
@@ -194,7 +192,7 @@ struct StepClock {
 }
 
 impl StepClock {
-    fn advance(&mut self, pos: Vec3, gait: Gait) -> Option<(usize, f32)> {
+    fn advance(&mut self, pos: Vec3, gait: Gait, effort: f32) -> Option<(usize, f32)> {
         let previous = self.previous.replace(pos);
         let old_gait = std::mem::replace(&mut self.gait, gait);
         let distance = previous.map_or(0.0, |p| p.xz().distance(pos.xz()));
@@ -208,6 +206,7 @@ impl StepClock {
             Gait::Crawl => (2, 0.39),
             _ => (0, 1.0),
         };
+        let stride = stride * crate::player::effort::stride_scale(effort);
         if gait != old_gait {
             if gait == Gait::Jump {
                 return Some((3, 1.0));
@@ -227,7 +226,10 @@ impl StepClock {
         }
         self.distance %= stride;
         self.variation = (self.variation + 1) % 4;
-        Some((clip, [0.93, 1.06, 0.98, 1.11][self.variation]))
+        Some((
+            clip,
+            [0.93, 1.06, 0.98, 1.11][self.variation] * crate::player::effort::step_pitch(effort),
+        ))
     }
 }
 
@@ -247,20 +249,12 @@ type AudioPlayerState<'w, 's> = Query<
 struct Walker<'w, 's> {
     player: AudioPlayerState<'w, 's>,
     terrain: Res<'w, Terrain>,
-    solids: Query<
-        'w,
-        's,
-        (
-            &'static Collider,
-            &'static GlobalTransform,
-            Option<&'static Underfoot>,
-        ),
-    >,
+    solids: Solids<'w, 's>,
 }
 
 impl Walker<'_, '_> {
     fn underfoot(&self, feet: Vec3) -> Footing {
-        footing_under(&self.terrain, feet, self.solids.iter())
+        footing_under(&self.terrain, feet, supporting_solids(&self.solids))
     }
 }
 
@@ -293,7 +287,9 @@ fn play_actions(
         }
         if seated || changed_seat {
             clock.previous = None;
-        } else if let Some((clip, speed)) = clock.advance(at.translation, locomotion.gait) {
+        } else if let Some((clip, speed)) =
+            clock.advance(at.translation, locomotion.gait, locomotion.effort)
+        {
             // Only when a step lands: what is underfoot is looked up a few times a second.
             let underfoot = || &sounds.steps[walker.underfoot(at.translation) as usize];
             match clip {
@@ -374,23 +370,49 @@ mod tests {
     #[test]
     fn steps_follow_distance_instead_of_keys_and_do_not_play_on_teleport() {
         let mut clock = StepClock::default();
-        assert!(clock.advance(Vec3::ZERO, Gait::Idle).is_none());
+        assert!(clock.advance(Vec3::ZERO, Gait::Idle, 0.0).is_none());
         for _ in 0..10 {
-            assert!(clock.advance(Vec3::ZERO, Gait::Walk).is_none());
+            assert!(clock.advance(Vec3::ZERO, Gait::Walk, 0.0).is_none());
         }
         assert_eq!(
-            clock.advance(Vec3::X * 0.3, Gait::Walk).map(|p| p.0),
+            clock.advance(Vec3::X * 0.3, Gait::Walk, 0.0).map(|p| p.0),
             Some(0)
         );
         assert_eq!(
-            clock.advance(Vec3::X * 0.7, Gait::Run).map(|p| p.0),
+            clock.advance(Vec3::X * 0.7, Gait::Run, 0.0).map(|p| p.0),
             Some(1)
         );
         assert_eq!(
-            clock.advance(Vec3::X * 0.81, Gait::Crawl).map(|p| p.0),
+            clock.advance(Vec3::X * 0.81, Gait::Crawl, 0.0).map(|p| p.0),
             Some(2)
         );
-        assert!(clock.advance(Vec3::X * 40.0, Gait::Idle).is_none());
+        assert!(clock.advance(Vec3::X * 40.0, Gait::Idle, 0.0).is_none());
+    }
+
+    #[test]
+    fn avatar_effort_steps_follow_the_shared_stride_and_pitch() {
+        // Advance identical accepted travel, not elapsed time or held input.
+        let mut empty = StepClock::default();
+        let mut burdened = StepClock::default();
+        empty.advance(Vec3::ZERO, Gait::Walk, 0.0);
+        burdened.advance(Vec3::ZERO, Gait::Walk, 1.0);
+        let mut steps = (0, 0);
+        let mut first_pitch = (None, None);
+        for tick in 1..=200 {
+            let at = Vec3::X * (tick as f32 * 0.05);
+            if let Some((clip, pitch)) = empty.advance(at, Gait::Walk, 0.0) {
+                assert_eq!(clip, 0);
+                steps.0 += 1;
+                first_pitch.0.get_or_insert(pitch);
+            }
+            if let Some((clip, pitch)) = burdened.advance(at, Gait::Walk, 1.0) {
+                assert_eq!(clip, 0);
+                steps.1 += 1;
+                first_pitch.1.get_or_insert(pitch);
+            }
+        }
+        assert!(steps.1 > steps.0);
+        assert!(first_pitch.1.expect("burdened footstep") < first_pitch.0.expect("empty footstep"));
     }
 
     #[test]

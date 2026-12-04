@@ -452,7 +452,12 @@ pub(super) fn animate_stalker(
             animator.phase = (active.seek_time() / clip.duration()).rem_euclid(1.0);
         }
         let forward = (transform.rotation * Vec3::Z).xz().normalize_or_zero();
-        animator.phase = advance_stride_phase(animator.phase, gait, accepted, forward);
+        animator.phase = advance_stride_phase(
+            animator.phase,
+            gait,
+            accepted / super::effort::stride_scale(locomotion.effort),
+            forward,
+        );
         if suspended {
             continue;
         }

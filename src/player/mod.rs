@@ -3,6 +3,7 @@
 mod animation;
 mod camera;
 mod death;
+pub(crate) mod effort;
 mod lamps;
 mod orders;
 mod path;
@@ -28,8 +29,8 @@ use crate::assets::STALKER_MODEL;
 use crate::states::{AppState, CutScene, InGamePhase};
 use crate::world::{
     Body, CAMERA_FAR, Collider, Crusher, SPAWN, SPHERE_LAYER, Slung, StreamAnchor,
-    TERRAIN_HALF_SIZE, Terrain, Unclimbable, Weight, camera_distance_fog, camera_fog, climb_top,
-    fence_out, push_out, support_height,
+    TERRAIN_HALF_SIZE, Terrain, Unclimbable, Underfoot, Weight, camera_distance_fog, camera_fog,
+    climb_top, fence_out, push_out, support_height,
 };
 
 pub(crate) use animation::Gait;
@@ -97,9 +98,6 @@ const CLIMB_SPEED: f32 = 1.2;
 /// The share of the walking pace left on a soft leg.
 const LIMP_PACE: f32 = 0.5;
 
-/// The share of the walking pace left wading through a bog's mud.
-const MIRE_PACE: f32 = 0.5;
-
 /// Reaches a full run from rest in 30 ms.
 const ACCELERATION: f32 = 150.0;
 /// Stops or begins reversing a full run within one 120 Hz update.
@@ -111,7 +109,7 @@ const BRAKING: f32 = 600.0;
 pub(crate) struct Mired;
 
 /// The solids that stop the stalker: unclimbable ones (`fence`) or the rest.
-type Solids<'w, 's> = Query<
+pub(crate) type Solids<'w, 's> = Query<
     'w,
     's,
     (
@@ -119,6 +117,7 @@ type Solids<'w, 's> = Query<
         &'static GlobalTransform,
         Option<&'static Weight>,
         Has<Unclimbable>,
+        Option<&'static Underfoot>,
     ),
 >;
 
@@ -128,10 +127,20 @@ fn solids<'a>(
 ) -> impl Iterator<Item = (&'a Collider, &'a GlobalTransform)> {
     colliders
         .iter()
-        .filter(move |&(_, _, weight, unclimbable)| {
+        .filter(move |&(_, _, weight, unclimbable, _)| {
             unclimbable == fence && STALKER.blocked_by(weight)
         })
         .map(|(collider, transform, ..)| (collider, transform))
+}
+
+/// Only solids that support the stalker also contribute their footstep tag.
+pub(crate) fn supporting_solids<'a>(
+    colliders: &'a Solids,
+) -> impl Iterator<Item = (&'a Collider, &'a GlobalTransform, Option<&'a Underfoot>)> {
+    colliders
+        .iter()
+        .filter(|&(_, _, weight, fence, _)| !fence && STALKER.blocked_by(weight))
+        .map(|(collider, pose, _, _, tag)| (collider, pose, tag))
 }
 
 /// The stalker. Movement speeds are data, not magic numbers in systems.
@@ -163,6 +172,8 @@ pub struct Locomotion {
     pub vertical_speed: f32,
     pub grounded: bool,
     pub gait: Gait,
+    /// Smoothed presentation only; capabilities apply immediately.
+    pub(crate) effort: f32,
 }
 
 impl Locomotion {
@@ -481,7 +492,7 @@ pub(crate) fn respawn_player(
 }
 
 /// The stalker on their own feet: not at a wheel or in the rescue helicopter's hands.
-type Walker<'w, 's> = Query<
+pub(crate) type Walker<'w, 's> = Query<
     'w,
     's,
     (
@@ -491,6 +502,7 @@ type Walker<'w, 's> = Query<
         &'static mut MoveOrder,
         Has<Maimed>,
         Has<Mired>,
+        Option<&'static effort::CarryLoad>,
     ),
     (Without<Driving>, Without<Slung>),
 >;
@@ -503,7 +515,7 @@ type Walker<'w, 's> = Query<
 /// travel, walks through solids lighter than them, climbs the others they press
 /// against (all but the unclimbable ones), and stays on the terrain or the top
 /// they stand on unless airborne.
-fn move_player(
+pub(crate) fn move_player(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     terrain: Res<Terrain>,
@@ -511,7 +523,7 @@ fn move_player(
     cameras: Query<&OrbitCamera>,
     mut players: Walker,
 ) {
-    let Ok((player, mut locomotion, mut transform, mut order, maimed, mired)) =
+    let Ok((player, mut locomotion, mut transform, mut order, maimed, mired, load)) =
         players.single_mut()
     else {
         return;
@@ -544,11 +556,19 @@ fn move_player(
         Vec3::new(toward.x, 0.0, toward.y)
     });
 
+    let context = effort::context_at(
+        &terrain,
+        transform.translation,
+        supporting_solids(&colliders),
+        mired,
+        effort::normalized_load(load),
+    );
+    let caps = effort::capabilities(context);
     let crawling =
         locomotion.grounded && keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     let running = !crawling
         && !maimed
-        && !mired
+        && caps.can_run
         && (keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
             || ordered.is_some() && order.runs());
     let speed = if crawling {
@@ -560,10 +580,10 @@ fn move_player(
     } else {
         player.walk_speed
     };
-    let speed = if mired { speed * MIRE_PACE } else { speed };
-    let wading = terrain.water_depth_at(transform.translation.x, transform.translation.z);
-    let speed = speed * (1.0 - 0.46 * wading.min(1.0));
+    let speed = speed * caps.speed_scale;
     let dt = time.delta_secs();
+    // A smooth visible/sounded effort change never delays the cap itself.
+    locomotion.effort += (1.0 - caps.speed_scale - locomotion.effort) * response(8.0, dt);
     let desired = direction.xz() * speed;
     locomotion.planar_velocity =
         steer_velocity(locomotion.planar_velocity, desired, dt).clamp_length_max(speed);
@@ -620,10 +640,14 @@ fn move_player(
     );
 
     if locomotion.grounded && !crawling && !maimed && keys.just_pressed(KeyCode::Space) {
-        locomotion.vertical_speed = player.jump_speed;
+        locomotion.vertical_speed = player.jump_speed * caps.jump_scale;
     }
     let (y, vertical_speed, grounded) = match climb {
-        Some(top) => ((feet + CLIMB_SPEED * dt).min(top), 0.0, true),
+        Some(top) => (
+            (feet + CLIMB_SPEED * caps.speed_scale * dt).min(top),
+            0.0,
+            true,
+        ),
         None => fall(
             transform.translation.y,
             locomotion.vertical_speed,
@@ -857,7 +881,7 @@ mod tests {
         }
         let locomotion = app.world().get::<Locomotion>(player).expect("player");
         let speed = locomotion.planar_velocity.length();
-        let half = Player::default().walk_speed * MIRE_PACE;
+        let half = Player::default().walk_speed * 0.5;
         assert!((speed - half).abs() < 0.1, "wading at {speed}");
     }
 
@@ -1079,6 +1103,66 @@ mod tests {
             ))
             .id();
         (app, player)
+    }
+
+    #[test]
+    fn avatar_effort_immediate_load_and_injury_caps() {
+        let (mut app, player) = responsive_app();
+        let at = Vec2::new(840.0, -108.0);
+        let terrain = app.world().resource::<Terrain>();
+        assert_ne!(terrain.footing_at(at), crate::world::Footing::Mud);
+        let ground = terrain.mesh_height_at(at);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation = at.extend(ground).xzy();
+        app.world_mut()
+            .entity_mut(player)
+            .insert(effort::CarryLoad(1.0));
+        let dt = Duration::from_millis(20);
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::KeyW);
+            keys.press(KeyCode::ShiftLeft);
+        }
+        let before = feet(&app, player);
+        advance_update(&mut app, dt);
+        let state = app.world().get::<Locomotion>(player).expect("player");
+        assert_eq!(state.gait, Gait::Walk);
+        assert!((state.planar_velocity.length() - 1.8 * 0.65).abs() < 1e-4);
+        assert!(before.xz().distance(feet(&app, player).xz()) > 0.0);
+        assert!(
+            state.effort > 0.0 && state.effort < 0.35,
+            "only presentation eases"
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Space);
+        advance_update(&mut app, dt);
+        let state = app.world().get::<Locomotion>(player).expect("player");
+        assert_eq!(state.gait, Gait::Jump);
+        assert!(
+            state.vertical_speed > 0.0
+                && state.vertical_speed < Player::default().jump_speed * 0.46
+        );
+
+        // Injury wins, even after the fixture load is removed.
+        app.world_mut()
+            .entity_mut(player)
+            .remove::<effort::CarryLoad>()
+            .insert(Maimed);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .expect("player")
+            .translation = at.extend(ground).xzy();
+        app.world_mut()
+            .get_mut::<Locomotion>(player)
+            .expect("player")
+            .stand_still();
+        advance_update(&mut app, dt);
+        let state = app.world().get::<Locomotion>(player).expect("player");
+        assert!(state.grounded && state.gait == Gait::Walk);
+        assert!((state.planar_velocity.length() - 0.9).abs() < 1e-4);
     }
 
     fn advance_update(app: &mut App, dt: Duration) {
@@ -1369,7 +1453,7 @@ mod tests {
         app.world_mut().entity_mut(player).insert(Mired);
         let before = feet(&app, player);
         responsive_step(&mut app, player, dt);
-        let speed = Player::default().walk_speed * MIRE_PACE;
+        let speed = Player::default().walk_speed * 0.5;
         let actual = planar_velocity(&app, player).length();
         assert!(actual <= speed + 1e-4, "mired but still moving at {actual}");
         assert!(before.xz().distance(feet(&app, player).xz()) <= speed * dt.as_secs_f32() + 1e-5);
