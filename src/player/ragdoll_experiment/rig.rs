@@ -4,6 +4,13 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 
 const DENSITY: f32 = 800.0;
+// Capsules represent the thick interior of a clothed character, not its
+// full rotational envelope. The experimental effective inertia also damps
+// sharp contact projections. On the bind-pose drop probe, increasing from
+// 1 to 6 and damping the bodies reduced high contact projections; there
+// is deliberately no post-solver speed guard. This is experimental tuning,
+// not a measurement of the real character's inertia.
+const INERTIA_SCALE: f32 = 6.0;
 const NAMES: [&str; 19] = [
     "hips",
     "spine",
@@ -243,6 +250,11 @@ impl Rig {
             let position = pose.translation + pose.rotation * center;
             let rotation = pose.rotation.normalize();
             let collider = shape(part, pose.scale.x);
+            let mass = collider.mass_properties(DENSITY);
+            let inertia = AngularInertia::new_with_local_frame(
+                mass.principal_angular_inertia * INERTIA_SCALE,
+                mass.local_inertial_frame,
+            );
             let entity = world
                 .spawn((
                     RigidBody::Dynamic,
@@ -257,8 +269,13 @@ impl Rig {
                     )),
                     AngularVelocity(angular),
                     ColliderDensity(DENSITY),
+                    (inertia, NoAutoAngularInertia),
                     LinearDamping(0.5),
-                    AngularDamping(5.0),
+                    AngularDamping(12.0),
+                    SleepThreshold {
+                        linear: 0.12,
+                        angular: 0.8,
+                    },
                     Friction::new(0.8),
                     Restitution::new(0.0),
                     // Keep distant limb contacts. A fixed layer per physical segment
@@ -322,11 +339,7 @@ impl Rig {
                             .with_local_anchor2(anchor2)
                             .with_local_basis1(basis1)
                             .with_local_basis2(basis2)
-                            .with_hinge_axis(if part.bone == 14 || part.bone == 17 {
-                                -Vec3::X
-                            } else {
-                                Vec3::X
-                            })
+                            .with_hinge_axis(Vec3::X)
                             .with_angle_limits(min, max),
                         JointCollisionDisabled,
                         JointDamping {
@@ -369,8 +382,9 @@ impl Rig {
         let props = collider.mass_properties(DENSITY);
         let frame = body.current.rotation * props.local_inertial_frame;
         let lever = (contact - body.current.position).clamp_length_max(0.22);
-        let delta_angular =
-            frame * ((frame.inverse() * lever.cross(impulse)) / props.principal_angular_inertia);
+        let delta_angular = frame
+            * ((frame.inverse() * lever.cross(impulse))
+                / (props.principal_angular_inertia * INERTIA_SCALE));
         // Bound the *input impulse*, not the solver's subsequent motion. A
         // glancing hit on a small proxy must not receive the entire mass's
         // momentum and spin violently. Preserve the same force/torque ratio.
@@ -434,6 +448,10 @@ impl Rig {
         )
     }
 
+    pub(super) fn body_basis(&self, world: &World) -> Option<Quat> {
+        Some((self.hips(world)?.rotation * self.bind_rotations[0].inverse()).normalize())
+    }
+
     pub(super) fn speed(&self, world: &World) -> (f32, f32) {
         self.bodies.iter().fold((0.0_f32, 0.0_f32), |(v, w), b| {
             (
@@ -480,5 +498,354 @@ mod tests {
     #[test]
     fn avatar_impact_xpbd_axis_remap() {
         assert_eq!(Vec3::X.any_orthonormal_vector(), Vec3::Y);
+    }
+    // Bind transforms sampled from the shipped GLB (meters at unit scale).
+    // Deliberately include nonidentity arm and leg rotations.
+    fn stalker_fixture(world: &mut World) -> Entity {
+        let root = world.spawn(Transform::from_xyz(0.0, 1.0, 0.0)).id();
+        let model = world
+            .spawn((Transform::from_scale(Vec3::splat(1.84)), ChildOf(root)))
+            .id();
+        let rows: [(Option<usize>, [f32; 3], [f32; 4]); 19] = [
+            (None, [0.0, 0.488663, 0.0], [0.0, 0.0, 0.0, 1.0]),
+            (Some(0), [0.0, 0.078186, 0.0], [0.0, 0.0, 0.0, 1.0]),
+            (Some(1), [0.0, 0.097733, 0.0], [0.0, 0.0, 0.0, 1.0]),
+            (Some(2), [0.0, 0.107506, 0.0], [0.0, 0.0, 0.0, 1.0]),
+            (Some(3), [0.0, 0.048866, 0.0], [0.0, 0.0, 0.0, 1.0]),
+            (
+                Some(2),
+                [0.03, 0.092846, 0.0],
+                [-0.573943, -0.413025, -0.413025, 0.573943],
+            ),
+            (
+                Some(5),
+                [0.0, 0.113449, 0.0],
+                [-0.541227, -0.389481, 0.319863, 0.673101],
+            ),
+            (
+                Some(6),
+                [0.0, 0.144935, 0.0],
+                [-0.24796, -0.096009, 0.055908, 0.962379],
+            ),
+            (
+                Some(7),
+                [0.0, 0.154683, 0.0],
+                [0.214809, -0.049017, 0.038138, 0.974679],
+            ),
+            (
+                Some(2),
+                [-0.03, 0.092846, 0.0],
+                [-0.573943, 0.413025, 0.413025, 0.573943],
+            ),
+            (
+                Some(9),
+                [0.0, 0.113449, 0.0],
+                [-0.541227, 0.389481, -0.319863, 0.673101],
+            ),
+            (
+                Some(10),
+                [0.0, 0.144935, 0.0],
+                [-0.24796, 0.096009, -0.055908, 0.962379],
+            ),
+            (
+                Some(11),
+                [0.0, 0.154683, 0.0],
+                [0.214809, 0.049017, -0.038138, 0.974679],
+            ),
+            (
+                Some(0),
+                [0.072949, 0.0, 0.002909],
+                [0.998809, 0.024372, 0.024381, 0.034523],
+            ),
+            (
+                Some(13),
+                [0.0, 0.215782, 0.0],
+                [0.130561, 0.012403, -0.005413, 0.991348],
+            ),
+            (
+                Some(14),
+                [0.0, 0.19462, 0.0],
+                [-0.573375, -0.045223, 0.012535, 0.817948],
+            ),
+            (
+                Some(0),
+                [-0.072949, 0.0, 0.002909],
+                [0.998809, -0.024372, -0.024381, 0.034523],
+            ),
+            (
+                Some(16),
+                [0.0, 0.215782, 0.0],
+                [0.130561, -0.012403, 0.005413, 0.991348],
+            ),
+            (
+                Some(17),
+                [0.0, 0.19462, 0.0],
+                [-0.573375, 0.045223, -0.012535, 0.817948],
+            ),
+        ];
+        let mut bones = Vec::new();
+        for (name, (parent, translation, rotation)) in NAMES.into_iter().zip(rows) {
+            let parent = parent.map_or(model, |i| bones[i]);
+            bones.push(
+                world
+                    .spawn((
+                        Name::new(name),
+                        Transform::from_translation(Vec3::from_array(translation))
+                            .with_rotation(Quat::from_array(rotation).normalize()),
+                        ChildOf(parent),
+                    ))
+                    .id(),
+            );
+        }
+        root
+    }
+
+    fn proof_app() -> App {
+        use bevy::app::{TaskPoolOptions, TaskPoolPlugin};
+        use bevy::time::TimeUpdateStrategy;
+        use std::time::Duration;
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins.set(TaskPoolPlugin {
+                task_pool_options: TaskPoolOptions::with_num_threads(2),
+            }),
+            TransformPlugin,
+            PhysicsPlugins::default(),
+        ))
+        .insert_resource(Time::<Fixed>::from_hz(120.0))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
+        .insert_resource(SubstepCount(6))
+        .insert_resource(Gravity(Vec3::ZERO));
+        app.finish();
+        app.cleanup();
+        app.update();
+        *app.world_mut().resource_mut::<TimeUpdateStrategy>() =
+            TimeUpdateStrategy::ManualDuration(Duration::from_nanos(8_333_334));
+        app
+    }
+
+    #[test]
+    fn avatar_lifecycle_rig_handoff_and_teardown() {
+        let mut app = proof_app();
+        let root = stalker_fixture(app.world_mut());
+        let mut rig = Rig::resolve(app.world(), root).expect("all source bones");
+        let initial = rig.bind_pose();
+        for _ in 0..3 {
+            let world = app.world_mut();
+            let arm = initial[6].0;
+            world.get_mut::<Transform>(arm).expect("arm").rotation *= Quat::from_rotation_z(0.3);
+            let before = global(world, arm).expect("bone world").compute_transform();
+            rig.activate(world, Vec3::Z, Vec3::Y, Vec3::ZERO, Vec3::ZERO);
+            assert_eq!(rig.bodies.len(), 12);
+            assert_eq!(rig.joints.len(), 11);
+            for body in &rig.bodies {
+                assert!(world.get::<Position>(body.entity).is_some());
+                let expected = transfer_velocity(Vec3::Z, Vec3::Y, body.current.position - Vec3::Y);
+                assert!(
+                    world
+                        .get::<LinearVelocity>(body.entity)
+                        .expect("velocity")
+                        .0
+                        .distance(expected)
+                        < 1e-5
+                );
+            }
+            rig.write_pose(world, 1.0);
+            let after = global(world, arm).expect("bone world").compute_transform();
+            assert!(before.translation.distance(after.translation) < 1e-5);
+            assert!(before.rotation.dot(after.rotation).abs() > 0.99999);
+            let bodies: Vec<_> = rig.bodies.iter().map(|b| b.entity).collect();
+            let joints = rig.joints.clone();
+            rig.teardown(world);
+            assert!(
+                bodies
+                    .iter()
+                    .chain(&joints)
+                    .all(|&e| world.get_entity(e).is_err())
+            );
+            for (entity, pose) in &initial {
+                *world.get_mut::<Transform>(*entity).expect("bone") = *pose;
+            }
+        }
+    }
+
+    #[test]
+    fn avatar_impact_real_bind_fall_metrics() {
+        let mut app = proof_app();
+        let world = app.world_mut();
+        world.insert_resource(Gravity(Vec3::NEG_Y * 9.81));
+        world.spawn((
+            RigidBody::Static,
+            Collider::cuboid(40.0, 0.2, 40.0),
+            Transform::from_xyz(0.0, -0.1, 0.0),
+        ));
+        let root = stalker_fixture(world);
+        let mut rig = Rig::resolve(world, root).expect("rig");
+        let start = global(world, rig.bind[0].0).expect("hips").translation();
+        rig.activate(world, Vec3::ZERO, Vec3::ZERO, start, 2.5 * Vec3::Z);
+        let mut peak_gap = 0.0_f32;
+        let mut low = 10.0_f32;
+        let mut max_rest = 0.0_f32;
+        for tick in 0..960 {
+            app.update();
+            let world = app.world_mut();
+            rig.sample(world);
+            rig.write_pose(world, 1.0);
+            for (index, part) in PARTS.iter().enumerate() {
+                let body = &rig.bodies[index];
+                let pose = read_body(world, body.entity).expect("physical pose");
+                let aabb = world.get::<Collider>(body.entity).expect("collider").aabb(
+                    pose.position,
+                    pose.rotation,
+                    0.0,
+                );
+                low = low.min(aabb.min.y);
+                assert!(pose.position.is_finite() && pose.rotation.is_finite());
+                let bone = global(world, rig.bind[part.bone].0)
+                    .expect("source")
+                    .compute_transform();
+                assert!(
+                    bone.translation
+                        .distance(pose.position - pose.rotation * body.center)
+                        < 1e-4
+                );
+                if let Some(parent) = part.parent {
+                    let joint = rig.joints[index - 1];
+                    let (a, b) = if let Some(j) = world.get::<SphericalJoint>(joint) {
+                        (
+                            j.local_anchor1().expect("anchor"),
+                            j.local_anchor2().expect("anchor"),
+                        )
+                    } else {
+                        let j = world.get::<RevoluteJoint>(joint).expect("hinge");
+                        (
+                            j.local_anchor1().expect("anchor"),
+                            j.local_anchor2().expect("anchor"),
+                        )
+                    };
+                    let parent = rig.bodies[parent].current;
+                    let gap = (parent.position + parent.rotation * a)
+                        .distance(pose.position + pose.rotation * b);
+                    peak_gap = peak_gap.max(gap);
+                }
+            }
+            if tick > 720 {
+                max_rest = max_rest.max(rig.speed(world).1);
+            }
+        }
+        let end = rig.hips(app.world()).expect("hips").translation;
+        println!(
+            "real bind fall: hips {start:?} -> {end:?}, gap {peak_gap:.4}, floor {low:.4}, raw angular peak {:.3}, rest peak {:.3}, final speed {:?}",
+            rig.raw_angular_peak,
+            max_rest,
+            rig.speed(app.world())
+        );
+        assert!(end.y < start.y - 0.7 && end.z > 0.15);
+        assert!(peak_gap < 0.02);
+        assert!(low > -0.04);
+        assert!(rig.raw_angular_peak < 35.0);
+        assert!(max_rest < 0.8);
+        assert!(rig.body_basis(app.world()).expect("body basis").is_finite());
+        assert!(rig.speed(app.world()).0 < 0.2);
+        rig.teardown(app.world_mut());
+    }
+
+    #[test]
+    fn avatar_impact_independent_xpbd_swing_twist() {
+        for (axis, expected) in [(Vec3::Y, 0.6), (Vec3::X, 1.1), (Vec3::Z, 1.1)] {
+            let mut app = proof_app();
+            let world = app.world_mut();
+            let parent = world
+                .spawn((
+                    RigidBody::Static,
+                    Collider::sphere(0.1),
+                    Transform::IDENTITY,
+                ))
+                .id();
+            let child = world
+                .spawn((
+                    RigidBody::Dynamic,
+                    Collider::sphere(0.1),
+                    Transform::IDENTITY,
+                    AngularVelocity::ZERO,
+                    AngularDamping(10.0),
+                    SleepingDisabled,
+                ))
+                .id();
+            world.spawn((
+                SphericalJoint::new(parent, child)
+                    .with_twist_axis(Vec3::X)
+                    .with_swing_limits(-1.1, 1.1)
+                    .with_twist_limits(-0.6, 0.6),
+                JointCollisionDisabled,
+            ));
+            let mut peak = 0.0_f32;
+            for _ in 0..180 {
+                app.world_mut()
+                    .get_mut::<AngularVelocity>(child)
+                    .expect("child")
+                    .0 = axis * 12.0;
+                app.update();
+                let rotation = app.world().get::<Rotation>(child).expect("rotation").0;
+                let angle = (2.0 * rotation.xyz().dot(axis).atan2(rotation.w)).abs();
+                peak = peak.max(angle);
+            }
+            println!("remapped spherical axis {axis:?}: peak={peak:.5}");
+            assert!(
+                (expected - 0.05..expected + 0.1).contains(&peak),
+                "axis {axis:?}, expected {expected}, measured {peak}"
+            );
+        }
+    }
+
+    #[test]
+    fn avatar_impact_rig_hinges_limit_both_directions() {
+        for (part, direction, expected) in [
+            (5, -1.0, 1.65),
+            (5, 1.0, 0.25),
+            (9, -1.0, 0.18),
+            (9, 1.0, 1.65),
+        ] {
+            let mut app = proof_app();
+            let world = app.world_mut();
+            let parent = world
+                .spawn((
+                    RigidBody::Static,
+                    Collider::sphere(0.1),
+                    Transform::IDENTITY,
+                ))
+                .id();
+            let child = world
+                .spawn((
+                    RigidBody::Dynamic,
+                    Collider::sphere(0.1),
+                    Transform::IDENTITY,
+                    AngularVelocity::ZERO,
+                    AngularDamping(10.0),
+                    SleepingDisabled,
+                ))
+                .id();
+            let Limit::Hinge(min, max) = PARTS[part].limit else {
+                panic!("hinge fixture")
+            };
+            world.spawn((
+                RevoluteJoint::new(parent, child)
+                    .with_hinge_axis(Vec3::X)
+                    .with_angle_limits(min, max),
+                JointCollisionDisabled,
+            ));
+            let mut peak = 0.0_f32;
+            for _ in 0..180 {
+                app.world_mut()
+                    .get_mut::<AngularVelocity>(child)
+                    .expect("child")
+                    .0 = Vec3::X * direction * 12.0;
+                app.update();
+                let rotation = app.world().get::<Rotation>(child).expect("rotation").0;
+                peak = peak.max((2.0 * rotation.x.atan2(rotation.w)).abs());
+            }
+            println!("hinge {part} direction {direction} peak={peak:.5}");
+            assert!((expected - 0.05..expected + 0.1).contains(&peak));
+        }
     }
 }
