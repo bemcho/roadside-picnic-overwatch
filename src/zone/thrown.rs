@@ -18,7 +18,7 @@ use super::dropped::{Dropped, Grace, lay_down};
 use super::inventory::{Inventory, Weight};
 use super::nuts::aim::{landing_point, may_throw};
 use super::nuts::{Landing, NutLanded, Thrower, lies_within};
-use crate::player::Galosh;
+use crate::player::{Galosh, Player};
 use crate::world::TERRAIN_HALF_SIZE;
 
 /// How long a thrown thing is in the air, in seconds.
@@ -97,7 +97,7 @@ pub(super) fn throw_carried(
         ResMut<Grace>,
     ),
     anomalies: Query<(Entity, &Anomaly, &GlobalTransform, Option<&Link>)>,
-    mut things: Query<(Entity, &Collectible, &mut Transform), Without<Anomaly>>,
+    mut things: Query<(Entity, &Collectible, &mut Transform), Without<Player>>,
     mut report: Reports,
 ) {
     let Ok((stalker, _)) = stalkers.single() else {
