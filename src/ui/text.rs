@@ -157,6 +157,7 @@ pub const ARTIFACT_COPY: [Entry; 14] = [
 pub const KIND_LANDMARK: &str = "Landmark";
 pub const KIND_SITE: &str = "Site";
 pub const KIND_BUILDING: &str = "Building";
+pub const KIND_FIXTURE: &str = "Hangar fixture";
 pub const KIND_SWAMP: &str = "Swamp";
 pub const KIND_LAKE: &str = "Lake";
 pub const KIND_COAST: &str = "Coast";
@@ -292,6 +293,10 @@ pub const DERAILED_TRAIN: Entry = Entry {
 pub const HANGAR: Entry = Entry {
     title: "Institute hangar",
     description: "Base camp on the Harmont side: the workshop, the map board, the boot and the recovered artifacts. The Zone's creatures stay out.",
+};
+pub const LOCKER: Entry = Entry {
+    title: "Stash locker",
+    description: "A steel locker against the hangar wall. E beside it leaves what you carry; with empty hands, E takes the last thing back.",
 };
 pub const CHECKPOINT: Entry = Entry {
     title: "UN checkpoint",
@@ -679,6 +684,16 @@ pub const DRESSING_COPY: [Entry; 16] = [
 pub fn thing_laid(title: &str) -> String {
     format!("Put down: {title}")
 }
+
+pub fn things_stashed(titles: &[&str]) -> String {
+    format!("Stashed: {}", titles.join(", "))
+}
+
+pub fn thing_taken_from_stash(title: &str) -> String {
+    format!("Took from the stash: {title}")
+}
+
+pub const STASH_FULL: &str = "The stash is full: the rest stays with you";
 
 pub fn thing_thrown(title: &str) -> String {
     format!("Threw: {title}")
