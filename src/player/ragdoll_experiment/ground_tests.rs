@@ -79,6 +79,7 @@ fn avatar_proxy_tracks_a_thin_moving_pillar_and_drops_a_removed_source() {
             MovingSolid,
         ))
         .id();
+    app.world_mut().spawn((GroundAnchor, Transform::IDENTITY));
     app.init_resource::<SolidMirrors>()
         .add_systems(Update, mirror_solids);
     app.world_mut()
@@ -106,4 +107,24 @@ fn avatar_proxy_tracks_a_thin_moving_pillar_and_drops_a_removed_source() {
     app.world_mut().despawn(entity);
     app.update();
     assert!(app.world().get_entity(proxy).is_err());
+}
+
+#[test]
+fn avatar_proxy_bounds_solid_mirrors_and_filters_environment_pairs() {
+    let near = Pillar {
+        x: 10.,
+        z: 0.,
+        radius: 0.3,
+        bottom: 0.,
+        top: 1.,
+    };
+    let far = Pillar { x: 20., ..near };
+    assert!(!near_swept_actor(near, Vec2::ZERO, Vec2::ZERO));
+    assert!(near_swept_actor(near, Vec2::ZERO, Vec2::X * 12.));
+    assert!(!near_swept_actor(far, Vec2::ZERO, Vec2::X * 12.));
+    let environment = environment_layers();
+    assert!(!environment.interacts_with(environment));
+    for i in 1..=12 {
+        assert!(environment.interacts_with(CollisionLayers::from_bits(1 << i, 1)));
+    }
 }

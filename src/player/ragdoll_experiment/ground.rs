@@ -3,7 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use avian3d::prelude::{
-    Collider as PhysicsCollider, LinearVelocity, PhysicsSystems, Position, RigidBody,
+    Collider as PhysicsCollider, CollisionLayers, LinearVelocity, PhysicsSystems, Position,
+    RigidBody,
 };
 use bevy::prelude::*;
 
@@ -29,6 +30,7 @@ struct SolidMirrors(HashMap<(Entity, usize), Mirror>);
 struct Mirror {
     entity: Entity,
     pillar: Pillar,
+    velocity: Vec3,
 }
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -148,6 +150,7 @@ impl FloorTiles {
                 commands
                     .spawn((
                         RigidBody::Static,
+                        environment_layers(),
                         PhysicsCollider::trimesh(vertices, faces),
                         Mesh3d(meshes.add(mesh)),
                         MeshMaterial3d(self.material.clone()),
@@ -155,14 +158,6 @@ impl FloorTiles {
                     .id()
             });
         }
-    }
-
-    fn includes(&self, pillar: Pillar) -> bool {
-        // A wide obstacle can overlap a tile even when its centre lies outside.
-        let low = tile_at(pillar.xz() - pillar.radius);
-        let high = tile_at(pillar.xz() + pillar.radius);
-        (low.y..=high.y)
-            .any(|z| (low.x..=high.x).any(|x| self.tiles.contains_key(&IVec2::new(x, z))))
     }
 }
 
@@ -191,6 +186,20 @@ fn update_floor(
     floor.sync(&mut commands, &mut meshes, &terrain, &needed);
 }
 
+// Keep the environment from solving thousands of overlapping pillars against
+// each other; only the ragdoll's individual segment layers need these shapes.
+fn environment_layers() -> CollisionLayers {
+    CollisionLayers::from_bits(1, !1)
+}
+
+fn near_swept_actor(pillar: Pillar, from: Vec2, to: Vec2) -> bool {
+    // Generous pad covers the full standing silhouette, limbs, solver margin
+    // and next-step fixture motion (8 m/s). The predicted dynamic sweep grows
+    // with actual speed rather than assuming a fixed maximum body velocity.
+    let nearest = pillar.xz().clamp(from.min(to), from.max(to));
+    nearest.distance_squared(pillar.xz()) <= (pillar.radius + 2.5).powi(2)
+}
+
 fn center(pillar: Pillar) -> Vec3 {
     Vec3::new(pillar.x, (pillar.bottom + pillar.top) * 0.5, pillar.z)
 }
@@ -211,10 +220,25 @@ type SolidSources<'w, 's> = Query<
 fn mirror_solids(
     mut commands: Commands,
     time: Res<Time<Fixed>>,
-    floor: Res<FloorTiles>,
+    roots: Query<&Transform, With<GroundAnchor>>,
+    dynamics: Query<(&Position, &LinearVelocity, &RigidBody)>,
     sources: SolidSources,
     mut mirrors: ResMut<SolidMirrors>,
 ) {
+    let dt = time.timestep().as_secs_f32();
+    let swept: Vec<_> = roots
+        .iter()
+        .map(|t| {
+            let at = t.translation.xz();
+            (at, at)
+        })
+        .chain(
+            dynamics
+                .iter()
+                .filter(|(_, _, body)| **body == RigidBody::Dynamic)
+                .map(|(pos, speed, _)| (pos.0.xz(), (pos.0 + speed.0 * dt).xz())),
+        )
+        .collect();
     let mut live = HashSet::new();
     for (source, collider, local, global, parent, moving) in &sources {
         // Fixture movers are roots, so use this fixed tick's pose before propagation.
@@ -224,7 +248,12 @@ fn mirror_solids(
             *global
         };
         for (index, pillar) in collider.posed(&pose).enumerate() {
-            if !floor.includes(pillar) || pillar.top <= pillar.bottom || pillar.radius <= 0. {
+            if pillar.top <= pillar.bottom
+                || pillar.radius <= 0.
+                || !swept
+                    .iter()
+                    .any(|&(from, to)| near_swept_actor(pillar, from, to))
+            {
                 continue;
             }
             let key = (source, index);
@@ -239,13 +268,10 @@ fn mirror_solids(
                 let mut proxy = commands.entity(old.entity);
                 let previous = center(old.pillar);
                 let current = center(pillar);
-                if moving {
+                if moving && (current != previous || old.velocity != Vec3::ZERO) {
                     // Advance from the old pose to the new one during this solver step.
-                    proxy.insert((
-                        mode,
-                        Position(previous),
-                        LinearVelocity((current - previous) / time.timestep().as_secs_f32()),
-                    ));
+                    old.velocity = (current - previous) / dt;
+                    proxy.insert((mode, Position(previous), LinearVelocity(old.velocity)));
                 } else if current != previous {
                     proxy.insert((mode, Position(current), LinearVelocity::ZERO));
                 }
@@ -258,9 +284,21 @@ fn mirror_solids(
                 old.pillar = pillar;
             } else {
                 let entity = commands
-                    .spawn((mode, shape(), Transform::from_translation(center(pillar))))
+                    .spawn((
+                        mode,
+                        environment_layers(),
+                        shape(),
+                        Transform::from_translation(center(pillar)),
+                    ))
                     .id();
-                mirrors.0.insert(key, Mirror { entity, pillar });
+                mirrors.0.insert(
+                    key,
+                    Mirror {
+                        entity,
+                        pillar,
+                        velocity: Vec3::ZERO,
+                    },
+                );
             }
         }
     }

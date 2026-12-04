@@ -65,6 +65,7 @@ struct Crossing {
     speed: f32,
     end: f32,
     hold_on_hit: bool,
+    retreat_at: Option<f32>,
 }
 
 struct Animator {
@@ -168,11 +169,11 @@ pub(super) fn setup(
     commands.spawn((
         LabCamera,
         Camera3d::default(),
-        Transform::from_translation(aim + Vec3::new(5.5, 3.8, -7.5)).looking_at(aim, Vec3::Y),
+        Transform::from_translation(aim + Vec3::new(5.0, 4.4, -2.0)).looking_at(aim, Vec3::Y),
     ));
     commands.spawn((
         DirectionalLight {
-            illuminance: 18_000.0,
+            illuminance: 55_000.0,
             shadow_maps_enabled: true,
             ..default()
         },
@@ -180,7 +181,7 @@ pub(super) fn setup(
     ));
     commands.insert_resource(GlobalAmbientLight {
         color: Color::WHITE,
-        brightness: 350.0,
+        brightness: 800.0,
         ..default()
     });
     commands.spawn((
@@ -432,6 +433,7 @@ fn begin_crossing(
         speed: 8.0,
         end: 16.0,
         hold_on_hit,
+        retreat_at: None,
     });
     lab.car_hit = false;
     lab.last_body = Some(at.translation);
@@ -640,6 +642,16 @@ pub(super) fn advance_fixture(world: &mut World) {
         if let Some(mut crossing) = lab.crossing {
             let old = lab.car.and_then(|car| world.get::<Transform>(car)).copied();
             crossing.distance += crossing.speed * dt;
+            // After a short carry, a non-blocking fixture reverses along the
+            // same path to clear the body. F6 deliberately stays parked.
+            if crossing
+                .retreat_at
+                .is_some_and(|at| crossing.distance >= at)
+            {
+                crossing.retreat_at = None;
+                crossing.speed = -6.0;
+                crossing.end = 0.0;
+            }
             pose_car(
                 world,
                 &lab,
@@ -666,10 +678,17 @@ pub(super) fn advance_fixture(world: &mut World) {
                         // Leave the fixture parked near the roof rather
                         // than sweep the actor through it and away.
                         crossing.end = crossing.distance + 0.9;
+                    } else {
+                        crossing.retreat_at = Some(crossing.distance + 0.9);
                     }
                 }
             }
-            lab.crossing = (crossing.distance < crossing.end).then_some(crossing);
+            let driving = if crossing.speed >= 0.0 {
+                crossing.distance < crossing.end
+            } else {
+                crossing.distance > crossing.end
+            };
+            lab.crossing = driving.then_some(crossing);
         }
         if lab.mode != Mode::Controlled {
             return;
@@ -928,7 +947,7 @@ fn snap_camera(world: &mut World, lab: &mut Lab, aim: Vec3) {
     let mut cameras = world.query_filtered::<&mut Transform, With<LabCamera>>();
     for mut camera in cameras.iter_mut(world) {
         *camera =
-            Transform::from_translation(aim + Vec3::new(5.5, 3.8, -7.5)).looking_at(aim, Vec3::Y);
+            Transform::from_translation(aim + Vec3::new(5.0, 4.4, -2.0)).looking_at(aim, Vec3::Y);
     }
 }
 
@@ -946,7 +965,7 @@ pub(super) fn presentation(world: &mut World) {
         lab.camera_focus = Some(aim);
         let mut cameras = world.query_filtered::<&mut Transform, With<LabCamera>>();
         for mut camera in cameras.iter_mut(world) {
-            let goal = aim + Vec3::new(5.5, 3.8, -7.5);
+            let goal = aim + Vec3::new(5.0, 4.4, -2.0);
             camera.translation = camera.translation.lerp(goal, 1.0 - (-5.0 * dt).exp());
             camera.look_at(aim, Vec3::Y);
         }
