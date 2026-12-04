@@ -464,9 +464,10 @@ mod tests {
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::KeyW);
-        walk_to(&mut app, stalker, ground(&app, 5.0, 0.0));
+        let (out, back) = (ground(&app, 5.0, 0.0), ground(&app, 0.0, 0.0));
+        walk_to(&mut app, stalker, out);
         propagate(&mut app, lying);
-        walk_to(&mut app, stalker, ground(&app, 0.0, 0.0));
+        walk_to(&mut app, stalker, back);
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .release(KeyCode::KeyW);
@@ -479,7 +480,7 @@ mod tests {
     #[test]
     // The save's `dropped` lines keep a thrown thing's spot.
     fn a_thrown_things_spot_survives_a_save_round_trip() {
-        let (mut app, item, _, stalker) = app();
+        let (mut app, item, _, _) = app();
         throw(&mut app, item, 9.0, 3.0);
         let mut progress = crate::save::progress_sample();
         progress.dropped = app.world().resource::<Dropped>().clone();
