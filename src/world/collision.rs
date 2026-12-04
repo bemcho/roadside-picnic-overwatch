@@ -437,7 +437,10 @@ mod tests {
             let worst: f32 = worst.parse().expect("metres");
             let off: f32 = off.parse().expect("a share");
             assert!(worst <= 0.30, "{solid} stands {worst} m off its model");
-            assert!(off <= 0.10, "{solid}: {off} of its footprint is off the model");
+            assert!(
+                off <= 0.10,
+                "{solid}: {off} of its footprint is off the model"
+            );
             audited += 1;
         }
         assert!(audited >= 75, "only {audited} solids audited");
