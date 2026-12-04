@@ -134,6 +134,7 @@ pub(super) struct Rig {
     root: Entity,
     bind: Vec<(Entity, Transform)>,
     bind_rotations: Vec<Quat>,
+    brace: [Option<(Quat, Quat)>; NAMES.len()],
     bodies: Vec<Body>,
     joints: Vec<Entity>,
     pub(super) raw_angular_peak: f32,
@@ -357,6 +358,7 @@ impl Rig {
             root,
             bind,
             bind_rotations,
+            brace: [None; NAMES.len()],
             bodies: Vec::new(),
             joints: Vec::new(),
             raw_angular_peak: 0.0,
@@ -367,6 +369,44 @@ impl Rig {
 
     pub(super) fn bind_pose(&self) -> Vec<(Entity, Transform)> {
         self.bind.clone()
+    }
+
+    /// Small non-owning anticipatory brace on the animation-led avatar.
+    /// Hands come up and the trunk bends; legs/root remain animation-led so
+    /// steering and accepted ground motion are not interrupted. Cache the
+    /// base/output pair for an unchanged track to prevent additive drift
+    /// on bones that did not receive a fresh animation sample this frame.
+    pub(super) fn brace_pose(&mut self, world: &mut World, strength: f32) {
+        const PITCH_DEGREES: [(usize, f32); 8] = [
+            (1, 6.0),
+            (2, 8.0),
+            (3, -3.0),
+            (4, -5.0),
+            (6, -30.0),
+            (7, -28.0),
+            (10, -30.0),
+            (11, -28.0),
+        ];
+        if !self.bodies.is_empty() {
+            return;
+        }
+        let strength = strength.clamp(0.0, 1.0);
+        for (index, pitch) in PITCH_DEGREES {
+            let Some(mut local) = world.get_mut::<Transform>(self.bind[index].0) else {
+                continue;
+            };
+            let current = local.rotation;
+            let base = self.brace[index]
+                .filter(|(_, output)| output.dot(current).abs() > 0.999999)
+                .map_or(current, |(base, _)| base);
+            let result = (base * Quat::from_rotation_x(pitch.to_radians() * strength)).normalize();
+            local.rotation = result;
+            self.brace[index] = if strength > 0.0 {
+                Some((base, result))
+            } else {
+                None
+            };
+        }
     }
 
     pub(super) fn activate(
@@ -383,6 +423,9 @@ impl Rig {
         let root = global(world, self.root)
             .expect("resolved actor")
             .compute_transform();
+        // The existing braced source transforms become the first simulated
+        // pose; the overlay itself no longer owns anything after handoff.
+        self.brace = [None; NAMES.len()];
         self.raw_angular_peak = 0.0;
         self.max_joint_gap = 0.0;
         self.max_floor_penetration = 0.0;
@@ -863,6 +906,7 @@ impl Rig {
     }
 
     pub(super) fn teardown(&mut self, world: &mut World) {
+        self.brace = [None; NAMES.len()];
         for entity in self.joints.drain(..) {
             world.despawn(entity);
         }
@@ -1257,6 +1301,59 @@ pub(super) mod tests {
                 assert!(overlap(&world).abs() < 1e-4);
             }
         }
+    }
+
+    #[test]
+    fn avatar_impact_brace_is_bounded_and_does_not_accumulate() {
+        let mut world = World::new();
+        let root = stalker_fixture(&mut world);
+        let mut rig = Rig::resolve(&world, root).expect("rig");
+        let neutral = rig.bind_pose();
+        let arm = neutral[6].0;
+        rig.brace_pose(&mut world, 0.9);
+        let braced = *world.get::<Transform>(arm).expect("arm");
+        assert!(braced.rotation.angle_between(neutral[6].1.rotation) > 0.2);
+        assert!(braced.rotation.angle_between(neutral[6].1.rotation) < 0.6);
+        for _ in 0..120 {
+            rig.brace_pose(&mut world, 0.9);
+        }
+        assert!(
+            world
+                .get::<Transform>(arm)
+                .expect("arm")
+                .rotation
+                .dot(braced.rotation)
+                .abs()
+                > 0.99999
+        );
+        rig.brace_pose(&mut world, 0.0);
+        assert!(
+            world
+                .get::<Transform>(arm)
+                .expect("arm")
+                .rotation
+                .dot(neutral[6].1.rotation)
+                .abs()
+                > 0.99999
+        );
+        // A freshly evaluated animation pose becomes the new base.
+        let animated = neutral[6].1.rotation * Quat::from_rotation_z(0.12);
+        world.get_mut::<Transform>(arm).expect("arm").rotation = animated;
+        rig.brace_pose(&mut world, 0.65);
+        rig.brace_pose(&mut world, 0.0);
+        assert!(
+            world
+                .get::<Transform>(arm)
+                .expect("arm")
+                .rotation
+                .dot(animated)
+                .abs()
+                > 0.99999
+        );
+        assert_eq!(
+            world.get::<Transform>(arm).expect("arm").translation,
+            neutral[6].1.translation
+        );
     }
 
     #[test]
