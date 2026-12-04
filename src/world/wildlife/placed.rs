@@ -11,7 +11,7 @@ use super::bodies::Lies;
 use super::downed::Downed;
 use super::machines::{Machine, MachineYard};
 use super::movement::Wildlife;
-use super::mutants::{Mutant, Placed};
+use super::mutants::{Mutant, MutantSlot, Placed};
 use super::{HERD_VIEW, Kind, Route, Terrain, WildlifeModels, spawn_seen};
 use crate::playtest_aid::{Aid, PlaceKind};
 use crate::zone::field::AnomalyField;
@@ -31,6 +31,13 @@ fn nearest_anomaly(field: &AnomalyField, at: Vec2, ground: f32) -> Option<Vec2> 
         hit.kind, hit.index, hit.edge
     );
     Some(at - hit.offset)
+}
+
+/// The spawn slot of the `number`th placed Mutt: counted down from the top of
+/// the range, above every slot `spawn_routes` hands out, so an anomaly's take
+/// of it is a carcass the log keeps (and `fallen` remembers) like a Zone Mutt's.
+fn spare_slot(number: usize) -> u16 {
+    u16::MAX.saturating_sub(u16::try_from(number).unwrap_or(u16::MAX))
 }
 
 /// A creature the aid put down, numbered in the order asked for, so the log
@@ -107,6 +114,7 @@ fn place_requested(
                     .insert((
                         Mutant::new(Kind::Mutt, route),
                         Placed(lure),
+                        MutantSlot(spare_slot(number)),
                         aided,
                     ));
                 }
@@ -251,7 +259,7 @@ mod tests {
         assert_eq!(lure, None);
     }
 
-    /// What a lured creature is: a Mutt as the aid puts it down (no spawn
+    /// What a lured creature is: a Mutt as the aid puts it down (its spare
     /// slot), a Mutt of the Zone (slot 3) or a machine.
     #[derive(Clone, Copy, Debug)]
     enum Lured {
@@ -310,9 +318,11 @@ mod tests {
                 app.world_mut()
                     .entity_mut(mutt)
                     .insert((Mutant::new(Kind::Mutt, route), Placed(lure)));
-                if matches!(creature, Lured::SlottedMutt) {
-                    app.world_mut().entity_mut(mutt).insert(MutantSlot(3));
-                }
+                let slot = match creature {
+                    Lured::SlottedMutt => 3,
+                    _ => spare_slot(0),
+                };
+                app.world_mut().entity_mut(mutt).insert(MutantSlot(slot));
             }
             Lured::Machine => {
                 let heading = lure.and_then(|lure| (lure - at).try_normalize());
@@ -357,13 +367,21 @@ mod tests {
                     (body.species, body.anomaly, body.pose),
                     (Kind::Mutt, 7, pose)
                 );
-                assert_eq!(
-                    body.slot,
-                    matches!(creature, Lured::SlottedMutt).then_some(3)
-                );
+                let slot = match creature {
+                    Lured::SlottedMutt => 3,
+                    _ => spare_slot(0),
+                };
+                assert_eq!(body.slot, Some(slot), "{kind:?} {creature:?}: a carcass");
                 assert!(body.at.distance(SPOT) < kind.radius() + 0.5, "{body:?}");
             }
         }
+    }
+
+    #[test]
+    fn spare_slots_count_down_and_stay_clear_of_the_zones() {
+        assert_eq!(spare_slot(0), u16::MAX);
+        assert_eq!(spare_slot(2), u16::MAX - 2);
+        assert!(spare_slot(0) > 5000, "above every spawn_routes slot");
     }
 
     #[test]
