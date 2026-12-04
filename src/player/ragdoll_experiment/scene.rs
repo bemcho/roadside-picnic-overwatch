@@ -101,6 +101,22 @@ pub(super) struct Lab {
     paused: bool,
 }
 
+impl Lab {
+    #[cfg(target_os = "linux")]
+    pub(super) fn sample_phase(&self) -> &'static str {
+        if self.paused {
+            return "paused";
+        }
+        match self.mode {
+            Mode::Controlled if self.velocity.length_squared() > 0.001 => "moving",
+            Mode::Controlled => "idle",
+            Mode::KnockedDown => "falling",
+            Mode::Settling => "settling",
+            Mode::GettingUp => "rising",
+        }
+    }
+}
+
 fn point(terrain: &Terrain, at: Vec2) -> Vec3 {
     Vec3::new(at.x, terrain.mesh_height_at(at), at.y)
 }

@@ -118,6 +118,8 @@ fn main() {
         collider_dump::ColliderDumpPlugin,
         playtest_aid::PlaytestAidPlugin,
     ));
+    #[cfg(all(feature = "experimental-ragdoll", target_os = "linux"))]
+    player::ragdoll_experiment::timing::install(&mut app);
     app.run();
 }
 

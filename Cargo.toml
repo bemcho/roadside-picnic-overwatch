@@ -34,8 +34,12 @@ wgpu = { version = "30", default-features = false, features = ["vulkan"] }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 avian3d = { version = "=0.8.0", default-features = false, features = ["3d", "parry-f32", "xpbd_joints"], optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Process CPU time for the optional experimental avatar measurements.
+rustix = { version = "1.1", features = ["time"], optional = true }
+
 [features]
-experimental-ragdoll = ["dep:avian3d"]
+experimental-ragdoll = ["dep:avian3d", "dep:rustix"]
 # Offline meshlet preprocessing of dense UHD scans for Bevy's virtual geometry
 # (slow, pulls meshopt + metis); only used by `examples/meshletize.rs`.
 meshlet_processor = ["bevy/meshlet_processor"]

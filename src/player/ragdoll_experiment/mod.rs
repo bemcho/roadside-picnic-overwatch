@@ -4,6 +4,8 @@ mod ground;
 mod impact;
 mod rig;
 mod scene;
+#[cfg(target_os = "linux")]
+pub(crate) mod timing;
 
 use avian3d::prelude::*;
 use bevy::app::AnimationSystems;
@@ -41,5 +43,7 @@ pub(crate) fn run() {
             .before(TransformSystems::Propagate),
     );
     ground::install(&mut app);
+    #[cfg(target_os = "linux")]
+    timing::install(&mut app);
     app.run();
 }
