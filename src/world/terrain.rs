@@ -455,6 +455,20 @@ impl Terrain {
         [exposed, wetness, ash, variation]
     }
 
+    /// Small patches of the actual detail grid for the isolated ragdoll scene.
+    #[cfg(all(feature = "experimental-ragdoll", not(target_arch = "wasm32")))]
+    pub(crate) const EXPERIMENT_TILE_SIZE: f32 = TILE_SIZE / 8.0;
+
+    #[cfg(all(feature = "experimental-ragdoll", not(target_arch = "wasm32")))]
+    pub(crate) fn experiment_ground_mesh(&self, tile: IVec2) -> Mesh {
+        self.build_grid(TerrainGrid {
+            origin: tile.as_vec2() * Self::EXPERIMENT_TILE_SIZE,
+            spacing: SPACING,
+            cells: CELLS / 8,
+        })
+        .0
+    }
+
     /// A shared lattice and normal halo make neighboring chunks meet exactly.
     pub(super) fn build_grid(&self, grid: TerrainGrid) -> (Mesh, Vec<WaterVertex>) {
         let TerrainGrid {

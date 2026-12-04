@@ -1,0 +1,109 @@
+use super::*;
+
+#[test]
+fn avatar_proxy_tile_edge_matches_rendered_terrain() {
+    let terrain = Terrain::new();
+    for x in [-129.1, -127.3, 127.9, 128.1] {
+        let at = Vec2::new(x, -422.7);
+        let mesh = terrain.experiment_ground_mesh(tile_at(at));
+        let positions = mesh
+            .attribute(Mesh::ATTRIBUTE_POSITION)
+            .expect("positions")
+            .as_float3()
+            .expect("xyz");
+        let ids: Vec<_> = mesh.indices().expect("indexed mesh").iter().collect();
+        let height = ids
+            .chunks_exact(3)
+            .find_map(|tri| {
+                let [a, b, c] = [tri[0], tri[1], tri[2]].map(|i| Vec3::from_array(positions[i]));
+                let (ab, ac, p) = (b.xz() - a.xz(), c.xz() - a.xz(), at - a.xz());
+                let v = p.perp_dot(ac) / ab.perp_dot(ac);
+                let w = ab.perp_dot(p) / ab.perp_dot(ac);
+                (v >= 0. && w >= 0. && v + w <= 1.)
+                    .then_some(a.y + v * (b.y - a.y) + w * (c.y - a.y))
+            })
+            .expect("point is on tile");
+        assert!((height - terrain.mesh_height_at(at)).abs() < 0.0001);
+    }
+}
+
+#[test]
+fn avatar_proxy_gathers_floor_ahead_of_fast_parts() {
+    let mut tiles = HashSet::new();
+    gather_tiles(&mut tiles, Vec2::new(-1., 0.), Vec2::new(33., 0.));
+    for x in [-1., 0., 16., 33.] {
+        assert!(tiles.contains(&tile_at(Vec2::new(x, 0.))));
+    }
+    assert!(tiles.len() <= 20);
+}
+
+#[test]
+fn avatar_recovery_requires_nearby_support_and_full_headroom() {
+    let terrain = Terrain::new();
+    let at = Vec2::new(840., -108.);
+    let floor = terrain.mesh_height_at(at);
+    let rest = Vec3::new(at.x, floor + 0.3, at.y);
+    let roof = GameCollider(&[Pillar {
+        x: 0.,
+        z: 0.,
+        radius: 0.6,
+        bottom: 0.9,
+        top: 1.,
+    }]);
+    let pose = GlobalTransform::from_translation(Vec3::new(at.x, floor, at.y));
+    assert!(clear_standing(&terrain, rest, []).is_some());
+    assert!(clear_standing(&terrain, rest, [(&roof, &pose)]).is_none());
+    assert!(clear_standing(&terrain, rest + Vec3::Y * 3., []).is_none());
+}
+
+#[test]
+fn avatar_proxy_tracks_a_thin_moving_pillar_and_drops_a_removed_source() {
+    let mut app = App::new();
+    app.insert_resource(Time::<Fixed>::from_hz(120.));
+    app.insert_resource(FloorTiles {
+        material: Handle::default(),
+        tiles: HashMap::new(),
+    });
+    let entity = app
+        .world_mut()
+        .spawn((
+            GameCollider(&[Pillar {
+                x: 0.,
+                z: 0.,
+                radius: 0.04,
+                bottom: 0.,
+                top: 1.,
+            }]),
+            Transform::IDENTITY,
+            GlobalTransform::IDENTITY,
+            MovingSolid,
+        ))
+        .id();
+    app.init_resource::<SolidMirrors>()
+        .add_systems(Update, mirror_solids);
+    app.world_mut()
+        .resource_mut::<FloorTiles>()
+        .tiles
+        .insert(IVec2::ZERO, entity);
+    app.update();
+    let proxy = app.world().resource::<SolidMirrors>().0[&(entity, 0)].entity;
+    app.world_mut()
+        .get_mut::<Transform>(entity)
+        .expect("fixture root")
+        .translation
+        .x = 2.;
+    app.update();
+    assert_eq!(
+        app.world().resource::<SolidMirrors>().0[&(entity, 0)]
+            .pillar
+            .x,
+        2.
+    );
+    assert_eq!(
+        app.world().get::<RigidBody>(proxy),
+        Some(&RigidBody::Kinematic)
+    );
+    app.world_mut().despawn(entity);
+    app.update();
+    assert!(app.world().get_entity(proxy).is_err());
+}
