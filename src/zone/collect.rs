@@ -415,6 +415,71 @@ mod tests {
     }
 
     #[test]
+    fn avatar_pickup_action_takeovers_and_post_contact_movement() {
+        for takeover in [KeyCode::Space, KeyCode::KeyB, KeyCode::KeyE, KeyCode::KeyH] {
+            let mut app = app();
+            lay(&mut app, 3, Vec3::ZERO);
+            let stalker = spawn_stalker(&mut app);
+            tick(&mut app, 2);
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(takeover);
+            tick(&mut app, 8);
+            assert!(
+                app.world()
+                    .get::<Locomotion>(stalker)
+                    .expect("motion")
+                    .pickup
+                    .is_none()
+            );
+            assert!(collected(&mut app).is_empty(), "{takeover:?} interrupts");
+        }
+        for rescued in [false, true] {
+            let mut app = app();
+            lay(&mut app, 3, Vec3::ZERO);
+            let stalker = spawn_stalker(&mut app);
+            tick(&mut app, 2);
+            if rescued {
+                app.world_mut().entity_mut(stalker).insert(Slung);
+            } else {
+                let car = app.world_mut().spawn_empty().id();
+                app.world_mut().entity_mut(stalker).insert(Driving(car));
+            }
+            tick(&mut app, 8);
+            assert!(collected(&mut app).is_empty());
+            assert!(
+                app.world()
+                    .get::<Locomotion>(stalker)
+                    .expect("motion")
+                    .pickup
+                    .is_none()
+            );
+        }
+        let mut app = app();
+        lay(&mut app, 3, Vec3::ZERO);
+        let stalker = spawn_stalker(&mut app);
+        tick(&mut app, 5);
+        assert_eq!(collected(&mut app), [3]);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        tick(&mut app, 1);
+        assert!(
+            app.world()
+                .get::<Locomotion>(stalker)
+                .expect("motion")
+                .pickup
+                .is_none()
+        );
+        assert_eq!(app.world().resource::<Inventory>().carried().len(), 1);
+        assert!(app.world().resource::<Claimed>().contains(Collectible {
+            hoard: Hoard::Artifact,
+            id: 3,
+        }));
+        assert!(collected(&mut app).is_empty());
+    }
+
+    #[test]
     fn avatar_pickup_shove_cancels_before_replacement() {
         use crate::zone::anomalies::{Shoved, throw_shoved};
         let mut app = app();

@@ -3,7 +3,10 @@
 
 use bevy::prelude::*;
 
-use super::{AnimationOwners, StalkerAnimator, feet::solve_leg};
+use super::{
+    StalkerAnimator,
+    feet::{FootOwners, solve_leg},
+};
 use crate::player::actions::PICKUP_CONTACT;
 use crate::states::InGamePhase;
 
@@ -43,7 +46,7 @@ pub(super) fn bind_arm(
 /// foot placement. Rotation only; neither the collider nor feet move.
 pub(in crate::player) fn pose_pickup_hand(
     phase: Res<State<InGamePhase>>,
-    owners: AnimationOwners,
+    owners: FootOwners,
     rigs: Query<(&StalkerAnimator, &PickupArm), With<AnimationGraphHandle>>,
     mut transforms: ParamSet<(TransformHelper, Query<&mut Transform>)>,
 ) {
@@ -51,8 +54,7 @@ pub(in crate::player) fn pose_pickup_hand(
         return;
     }
     for (animator, arm) in &rigs {
-        let Ok((motion, _, root, dying, driving, slung, exclusive)) = owners.get(animator.player)
-        else {
+        let Ok((motion, dying, driving, slung, exclusive)) = owners.get(animator.player) else {
             continue;
         };
         let Some(pickup) = motion.pickup else {
@@ -68,14 +70,16 @@ pub(in crate::player) fn pose_pickup_hand(
         let poses = {
             let helper = transforms.p0();
             (
+                helper.compute_global_transform(animator.player),
                 helper.compute_global_transform(arm.upper),
                 helper.compute_global_transform(arm.lower),
                 helper.compute_global_transform(arm.hand),
             )
         };
-        let (Ok(upper), Ok(lower), Ok(hand)) = poses else {
+        let (Ok(root), Ok(upper), Ok(lower), Ok(hand)) = poses else {
             continue;
         };
+        let (_, root_rotation, _) = root.to_scale_rotation_translation();
         let (_, upper_rotation, shoulder) = upper.to_scale_rotation_translation();
         let (_, lower_rotation, elbow) = lower.to_scale_rotation_translation();
         let wrist = hand.translation();
@@ -96,5 +100,21 @@ pub(in crate::player) fn pose_pickup_hand(
             (upper_parent.inverse() * upper_turn * upper_parent * upper.rotation).normalize();
         lower.rotation =
             (lower_parent.inverse() * lower_turn * lower_parent * lower.rotation).normalize();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn avatar_pickup_hand_pose_schedule_has_disjoint_transform_access() {
+        // The actual Bevy renderer schedule caught conflicting &Transform
+        // owner reads and the mutable arm query. Initialize this exact system
+        // headlessly so a future access conflict fails before GUI startup.
+        let mut app = App::new();
+        app.insert_resource(State::new(InGamePhase::Running))
+            .add_systems(Update, pose_pickup_hand);
+        app.update();
     }
 }
