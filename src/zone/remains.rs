@@ -344,7 +344,8 @@ impl RemainsLog {
 }
 
 /// What an anomaly of `kind` leaves of a body it killed; the kinds that do
-/// not kill, and the shimmer (which only stuns), leave none.
+/// not kill, and the shimmer (whose death the table gives no remains),
+/// leave none.
 pub(crate) fn anomaly_remains(kind: AnomalyKind) -> Option<RemainsKind> {
     match kind {
         AnomalyKind::MosquitoBald => Some(RemainsKind::Silhouette),
