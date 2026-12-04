@@ -1684,7 +1684,7 @@ the stalker stands still.
   exhibit light on top of that soft fill.
   The stash locker (`zone/locker.rs`, `Locker`): a plain steel cabinet of cuboids
   (a placeholder; the Tripo model is queued in `todo-tripo3d.md`) against the
-  east wall by the door, hangar frame (13.9, 2.0) facing in, with three collider
+  east wall by the door, hangar frame (13.9, 1.0) facing in, with three collider
   posts and a hover line (`Place::Locker`, "Stash locker"). The route-clearance
   test covers its collider. See **Inventory** for what E does there.
   The workshop and tool rack, jack, map board, lab bench, table, and toilet

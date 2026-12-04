@@ -162,9 +162,10 @@ const TOOL_RACK: Prop = Prop {
     ],
 };
 
-/// The stash locker stands against the east wall by the door, facing in:
-/// clear of the central aisle and the parked car's route out. Hangar frame.
-const LOCKER_AT: Vec3 = Vec3::new(13.9, SLAB, 2.0);
+/// The stash locker stands against the east wall by the door, facing in,
+/// between two artifact tables: clear of the central aisle and the parked
+/// car's route out. Hangar frame.
+const LOCKER_AT: Vec3 = Vec3::new(13.9, SLAB, 1.0);
 const LOCKER_YAW: f32 = -PI / 2.0;
 const LOCKER_SIZE: Vec3 = Vec3::new(1.0, 1.8, 0.5);
 /// Three posts across the locker's width, in its own frame.
@@ -536,6 +537,36 @@ mod tests {
             format!("ANOMALY_POSTER_FNV1A64={hash:016x}").as_bytes(),
             "poster copy changed; rebake its image"
         );
+    }
+
+    #[test]
+    // The locker's footprint overlaps none of the artifact tables or props,
+    // and the stalker can stand in front of it, within E's reach.
+    fn the_locker_stands_clear_of_the_tables_and_can_be_reached() {
+        let others: Vec<_> = colliders()
+            .take(FURNITURE.len() + 1)
+            .chain(super::super::artifacts::colliders())
+            .collect();
+        let pose = locker_pose();
+        let probe = Body {
+            radius: 0.05,
+            height: 1.0,
+        };
+        for x in [-0.45, 0.0, 0.45] {
+            for z in [-0.2, 0.0, 0.2] {
+                let at = pose.transform_point(Vec3::new(x, 0.0, z)).xz();
+                let obstacles = others.iter().map(|(collider, pose)| (collider, pose));
+                assert_eq!(push_out(at, 0.0, probe, obstacles), at, "{at}");
+            }
+        }
+        let front = pose.transform_point(Vec3::new(0.0, 0.0, 1.0)).xz();
+        let body = Body {
+            radius: 0.35,
+            height: 1.8,
+        };
+        let obstacles = others.iter().map(|(collider, pose)| (collider, pose));
+        assert_eq!(push_out(front, 0.0, body, obstacles), front);
+        assert!(front.distance(pose.translation.xz()) <= crate::zone::locker::REACH);
     }
 
     #[test]
