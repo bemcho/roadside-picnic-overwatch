@@ -293,17 +293,19 @@ pub(super) type StalkerTransitions<'w, 's> = Query<
     ),
 >;
 
+type HeldPoseOwners<'w, 's> = Query<'w, 's, (), Or<(With<Dying>, With<ExclusiveAvatarPose>)>>;
+
 /// Bevy advances transitions even when a player is paused or has no graph.
 pub(super) fn synchronize_stalker_transitions(
     mut commands: Commands,
     phase: Res<State<InGamePhase>>,
     animations: Res<StalkerAnimations>,
-    dying: Query<(), Or<(With<Dying>, With<ExclusiveAvatarPose>)>>,
+    held_pose: HeldPoseOwners,
     animators: StalkerTransitions,
 ) {
     for (entity, animator, graph, transitions, held) in &animators {
         let suspend = *phase.get() != InGamePhase::Running
-            || dying.contains(animator.player)
+            || held_pose.contains(animator.player)
             || !graph
             || animations.invalid;
         if suspend {
@@ -740,11 +742,11 @@ pub(super) fn pause_stalker_animation(
 }
 
 pub(super) fn resume_stalker_animation(
-    dying: Query<(), Or<(With<Dying>, With<ExclusiveAvatarPose>)>>,
+    held_pose: HeldPoseOwners,
     mut players: Query<(&StalkerAnimator, &mut AnimationPlayer)>,
 ) {
     for (animator, mut player) in &mut players {
-        if !dying.contains(animator.player) {
+        if !held_pose.contains(animator.player) {
             player.resume_all();
         }
     }
