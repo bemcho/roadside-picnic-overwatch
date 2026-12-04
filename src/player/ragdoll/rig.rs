@@ -911,6 +911,26 @@ impl Rig {
         Some((self.hips(world)?.rotation * self.bind_rotations[0].inverse()).normalize())
     }
 
+    /// Segment-by-segment solver velocity for diagnosing persistent rest chatter.
+    pub(in crate::player) fn rest_diagnostics(
+        &self,
+        world: &World,
+    ) -> Vec<(&'static str, f32, f32)> {
+        self.bodies
+            .iter()
+            .zip(PARTS)
+            .map(|(body, part)| {
+                let linear = world
+                    .get::<LinearVelocity>(body.entity)
+                    .map_or(0.0, |v| v.0.length());
+                let angular = world
+                    .get::<AngularVelocity>(body.entity)
+                    .map_or(0.0, |v| v.0.length());
+                (NAMES[part.bone], linear, angular)
+            })
+            .collect()
+    }
+
     pub(in crate::player) fn speed(&self, world: &World) -> (f32, f32) {
         self.bodies.iter().fold((0.0_f32, 0.0_f32), |(v, w), b| {
             (

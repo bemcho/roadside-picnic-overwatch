@@ -63,6 +63,7 @@ struct ActiveRecovery {
     rest: f32,
     rise: Option<Rise>,
     blocked: bool,
+    diagnostic_elapsed: f32,
 }
 
 struct Rise {
@@ -314,6 +315,7 @@ fn enter_knockdown(
         rest: 0.0,
         rise: None,
         blocked: false,
+        diagnostic_elapsed: 0.0,
     });
     info!(
         "Avatar A9: knockdown, point={:?}, inherited_velocity={velocity:?}, impulse={:?}",
@@ -343,6 +345,15 @@ fn sample_physics(world: &mut World) {
             .rig
             .measure_floor(|point| terrain.mesh_height_at(point));
         let (linear, angular) = avatar.rig.speed(world);
+        active.diagnostic_elapsed += dt;
+        if active.diagnostic_elapsed >= 1.0 {
+            active.diagnostic_elapsed = 0.0;
+            info!(
+                "Avatar A9: rest sample progress={:.3}, segments={:?}",
+                active.rest,
+                avatar.rig.rest_diagnostics(world)
+            );
+        }
         let phase = if linear < 0.15 && angular < 0.8 {
             active.rest += dt;
             RecoveryPhase::Settling
