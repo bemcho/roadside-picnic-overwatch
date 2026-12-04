@@ -243,8 +243,10 @@ mod tests {
 
     #[test]
     fn core_pillars_off_the_ramp_are_kept() {
-        // The corridor is 18 m wide and spirals 381 m through a 110 m scan.
-        assert_pillars_off_the_ramp_are_kept(CutScan::Core, 60);
+        // The corridor is 18 m wide and spirals 381 m through a 110 m scan; the
+        // fitted file has fewer, larger pillars (2349 of 3909 go), so a few more
+        // percent than the unfitted one.
+        assert_pillars_off_the_ramp_are_kept(CutScan::Core, 65);
     }
 
     fn assert_the_widest_mover_walks_the_ramp_unpushed(scan: CutScan) {
