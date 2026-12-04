@@ -59,7 +59,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **E** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
   stuck with you aboard (in time); in Chapter 1, by the full empty, lift it; on foot within 2 m of the stash
-  locker in the hangar (when no vehicle is nearer), unload everything you carry into
+  locker in the hangar (when no vehicle is at least as near), unload everything you carry into
   it (up to 64 things; the count of artifacts taken stays), or with empty hands
   take the last thing stored back if a slot is free; **W/S** to accelerate/reverse, **A/D** to steer, **Space** to brake
 - **1–9** — by the rescue helicopter on its pad east of the hangar: send it to

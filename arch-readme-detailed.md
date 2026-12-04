@@ -2811,10 +2811,10 @@ Why it is built this way:
   id, so the `carried` line, `Weight::of`, the slot and helper rules and the
   HUD's taken and refusal lines needed no new path; the const `dressing::heft`
   table says which rows move and how heavy they are. A prop is never
-  in `Claimed`: it is either carried (`Inventory`) or placed
+  in `Claimed`: it is carried (`Inventory`), placed
   (`PlacedProps`, oldest first, capped at 64 so saves stay small, the
-  oldest going home), and a row is "moved" when it is in either
-  (`is_moved`). The baked entity is hidden and its collider lifted while
+  oldest going home) or stashed (`Stored`, the hangar locker), and a row is
+  "moved" when it is in any of the three (`is_moved` also consults `Stored`). The baked entity is hidden and its collider lifted while
   moved, not despawned, because tiles stream and a load in place can move a
   prop home again; placed props are separate entities (`Carryable {
   placed: true }`) under the dressing root, rebuilt from the list on each

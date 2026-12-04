@@ -2212,8 +2212,8 @@ the stalker stands still.
   (`aim::landing_point`, held to the nuts' `RANGE` of 12 m, on the drawn
   ground); the cross shows for it as for a nut (see the aim cross, Nuts). It is a marker only: the throw is placed
   at once, sets nothing off and has no anomaly hint; the slot is freed and
-  the save keeps it where it lies. A placed prop is taken again with R. While a row is carried or
-  placed, `hide_moved_rows` hides its baked entity and lifts its collider
+  the save keeps it where it lies. A placed prop is taken again with R. While a row is carried, placed
+  or stashed, `hide_moved_rows` hides its baked entity and lifts its collider
   (the cairn stone's); `draw_placed_props` redraws every placed prop under
   the dressing root, grounded through `Row::pose` with no rise, whenever the
   list changes. The map and the hints do not show them. Throwing a stone to
