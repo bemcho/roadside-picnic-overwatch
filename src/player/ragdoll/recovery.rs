@@ -764,13 +764,16 @@ mod tests {
         );
     }
 
-    fn active_lifecycle_fixture() -> (World, Entity) {
-        let mut world = World::new();
+    fn active_lifecycle_fixture() -> (App, Entity) {
+        // The joint-removal hooks require the actual Avian JointGraph.
+        // Reuse the solver test app rather than constructing a mock world.
+        let mut app = super::super::rig::tests::proof_app();
+        let world = app.world_mut();
         world.insert_resource(State::new(CutScene::Off));
         world.init_resource::<Messages<Respawn>>();
         world.init_resource::<PlayableRecovery>();
-        let player = activate_lifecycle_fixture(&mut world);
-        (world, player)
+        let player = activate_lifecycle_fixture(world);
+        (app, player)
     }
 
     fn activate_lifecycle_fixture(world: &mut World) -> Entity {
@@ -824,20 +827,31 @@ mod tests {
             .count()
     }
 
+    fn physical_joints(world: &mut World) -> usize {
+        use avian3d::prelude::{RevoluteJoint, SphericalJoint};
+        world
+            .query_filtered::<Entity, Or<(With<RevoluteJoint>, With<SphericalJoint>)>>()
+            .iter(world)
+            .count()
+    }
+
     #[test]
     fn avatar_lifecycle_load_and_respawn_clear_before_fixed_ticks() {
-        let (mut world, player) = active_lifecycle_fixture();
-        assert_eq!(physical_parts(&mut world), 12);
+        let (mut app, player) = active_lifecycle_fixture();
+        let world = app.world_mut();
+        assert_eq!(physical_parts(world), 12);
+        assert_eq!(physical_joints(world), 11);
         world.write_message(Respawn);
-        cancel_before_physics(&mut world);
-        assert_eq!(physical_parts(&mut world), 0);
+        cancel_before_physics(world);
+        assert_eq!(physical_parts(world), 0);
+        assert_eq!(physical_joints(world), 0);
         assert!(world.get::<ExclusiveAvatarPose>(player).is_none());
         assert!(world.get::<RecoveryPhase>(player).is_none());
         assert!(world.resource::<PlayableRecovery>().reset);
         // Multiple physics ticks cannot consume the same message twice.
-        cancel_before_physics(&mut world);
-        clean_interrupted(&mut world);
-        cancel_before_physics(&mut world);
+        cancel_before_physics(world);
+        clean_interrupted(world);
+        cancel_before_physics(world);
         assert!(!world.resource::<PlayableRecovery>().reset);
         assert!(
             world
@@ -853,7 +867,8 @@ mod tests {
     #[test]
     fn avatar_lifecycle_load_and_respawn_zero_fixed_ticks() {
         use bevy::ecs::system::RunSystemOnce;
-        let (mut world, player) = active_lifecycle_fixture();
+        let (mut app, player) = active_lifecycle_fixture();
+        let world = app.world_mut();
         world.init_resource::<Messages<Knockdown>>();
         world.write_message(Respawn);
         world.write_message(Knockdown {
@@ -862,25 +877,28 @@ mod tests {
             impulse: Vec3::X,
         });
         world.run_system_once(receive_requests).expect("receive");
-        clean_interrupted(&mut world);
-        assert_eq!(physical_parts(&mut world), 0);
+        clean_interrupted(world);
+        assert_eq!(physical_parts(world), 0);
+        assert_eq!(physical_joints(world), 0);
         assert!(world.get::<RecoveryPhase>(player).is_none());
         assert!(world.resource::<PlayableRecovery>().pending.is_empty());
-        cancel_before_physics(&mut world);
+        cancel_before_physics(world);
         assert!(!world.resource::<PlayableRecovery>().reset);
     }
 
     #[test]
     fn avatar_lifecycle_death_override_retains_authored_owner() {
-        let (mut world, player) = active_lifecycle_fixture();
+        let (mut app, player) = active_lifecycle_fixture();
+        let world = app.world_mut();
         let root = *world.get::<Transform>(player).expect("root");
         world.entity_mut(player).insert(crate::player::death::dying(
             crate::player::DeathMotion::Heat,
             &root,
             0.0,
         ));
-        clean_interrupted(&mut world);
-        assert_eq!(physical_parts(&mut world), 0);
+        clean_interrupted(world);
+        assert_eq!(physical_parts(world), 0);
+        assert_eq!(physical_joints(world), 0);
         assert!(world.get::<Dying>(player).is_some());
         assert!(world.get::<RecoveryPhase>(player).is_none());
         assert!(world.get::<ExclusiveAvatarPose>(player).is_some());
@@ -894,7 +912,7 @@ mod tests {
         );
         world.entity_mut(player).remove::<Dying>();
         world.write_message(Respawn);
-        cancel_before_physics(&mut world);
+        cancel_before_physics(world);
         assert!(world.get::<ExclusiveAvatarPose>(player).is_none());
     }
 
@@ -1031,6 +1049,7 @@ mod tests {
             "old parts reached solver: {ticks:?}"
         );
         assert_eq!(physical_parts(app.world_mut()), 0);
+        assert_eq!(physical_joints(app.world_mut()), 0);
         assert!(app.world().get::<ExclusiveAvatarPose>(player).is_none());
     }
 }
