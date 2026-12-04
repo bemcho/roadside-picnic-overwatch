@@ -49,7 +49,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
   reach from outside: nuts still read where the edge is
 - **G** — throw a nut toward the pointer (on foot or from the galosh's deck); a
   small cross on the ground shows where it will land (12 m at most; it shows
-  too while a stone is carried, for R; J throws a carried thing there): an
+  too while any small thing is carried, for J or a stone's R): an
   anomaly under it gives itself away
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
   mask; a lead canister or boards need a helper), or with none there put the

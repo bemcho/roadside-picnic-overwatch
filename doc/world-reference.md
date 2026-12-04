@@ -2205,8 +2205,7 @@ the stalker stands still.
   row). A cairn stone is the exception: with the pointer more than 1 m
   away R throws it, and it lies where the nuts' aim cross lies
   (`aim::landing_point`, held to the nuts' `RANGE` of 12 m, on the drawn
-  ground); the cross shows on foot while a stone is the last prop taken
-  (`holds_stone`), as for a nut. It is a marker only: the throw is placed
+  ground); the cross shows for it as for a nut (see the aim cross, Nuts). It is a marker only: the throw is placed
   at once, sets nothing off and has no anomaly hint; the slot is freed and
   the save keeps it where it lies. A placed prop is taken again with R. While a row is carried or
   placed, `hide_moved_rows` hides its baked entity and lifts its collider
@@ -2486,7 +2485,7 @@ the stalker stands still.
   limited to 6× so they do not intrude into the whole-map view. In flight
   a 1.8 m streak trails the nut.
   The aim cross (`nuts/aim.rs`): while a throw is possible (on foot or on the
-  galosh's deck, a nut in the pouch, the pointer over the ground, the game
+  galosh's deck, a nut in the pouch or any small thing carried (`has_ammo`; a big thing alone shows none), the pointer over the ground, the game
   running, no cut scene, the map closed) a thin dark-and-pale cross a metre
   across lies flat on the ground at the nut's landing point: the pointer's
   ground point held to 12 m along the line from the stalker, on the rendered

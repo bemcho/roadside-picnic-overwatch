@@ -89,7 +89,7 @@ pub(crate) fn is_moved(row: u16, inventory: &Inventory, placed: &PlacedProps) ->
 }
 
 /// Whether the last prop taken is a cairn stone, the one prop thrown
-/// to the pointer (the aim cross shows for it, as for a nut).
+/// to the pointer by R.
 pub(crate) fn holds_stone(inventory: &Inventory) -> bool {
     inventory
         .last_prop()

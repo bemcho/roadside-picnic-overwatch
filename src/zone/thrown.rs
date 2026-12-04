@@ -129,10 +129,11 @@ pub(super) fn throw_carried(
         if item.hoard != Hoard::Prop {
             grace.push(item);
         }
-        let mut on = if wet { Landing::Water } else { Landing::Ground };
+        let mut on = Landing::Ground;
         if let Some((anomaly, kind, index)) = into.map(|(e, a, ..)| (e, a.kind, a.index)) {
             commands.entity(anomaly).insert(Found);
             if kind == AnomalyKind::MosquitoBald {
+                on = Landing::Bald;
                 report.discharges.write(AnomalyDischarged {
                     index,
                     kind,
@@ -400,6 +401,13 @@ mod tests {
         assert_eq!(discharges[0].index, 4);
         let at = app.world().resource::<Dropped>().at(item).expect("lies");
         assert!(at.distance(Vec2::new(8.0, 0.0)) < 1e-3, "inside it");
+        let mut sounds = Vec::new();
+        for _ in 0..12 {
+            app.update();
+            sounds.extend(drain::<NutLanded>(&mut app));
+        }
+        assert_eq!(sounds.len(), 1);
+        assert_eq!(sounds[0].on, Landing::Bald, "the bald's own sound");
     }
 
     #[test]
