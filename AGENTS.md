@@ -40,7 +40,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - Walk into a rock, building or other solid to **climb** onto it; the cordon walls,
   checkpoints, trees and guards can't be climbed
 - **Space** — jump when standing, with immediate takeoff and no ordinary landing lock
-- **B** — deliberate forward roll; steer lightly with WASD (no queued airborne roll)
+- **B** — deliberate forward roll at rest; hold WASD to roll forward, backward or sideways relative to the stalker’s starting facing. Input remains camera-relative; the stalker does not turn to roll sideways or backwards. Steer lightly during the roll (no queued airborne roll)
 - **Left Alt** (hold) — crouch; release to stand when there is enough headroom.
   Ctrl takes precedence and still crawls prone.
 - Stop within reach of an artifact on your feet to bend and take it; movement

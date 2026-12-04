@@ -173,7 +173,7 @@ pub(in crate::player) fn pose_effort_spine(
             && matches!(locomotion.gait, Gait::Idle | Gait::Walk | Gait::Run)
             && !matches!(
                 super::visual_pose(locomotion),
-                super::Pose::Land | super::Pose::Roll | super::Pose::Pickup
+                super::Pose::Land | super::Pose::Roll(_) | super::Pose::Pickup
             )
             && !driving
             && !slung;

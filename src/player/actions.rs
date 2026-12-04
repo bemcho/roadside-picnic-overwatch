@@ -27,15 +27,47 @@ const ROLL_STEER_RATE: f32 = 0.8;
 pub(crate) const PICKUP_SECONDS: f32 = 0.8;
 pub(crate) const PICKUP_CONTACT: f32 = 0.4;
 
+/// Authored roll direction relative to the avatar's facing at takeoff.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RollDirection {
+    Forward,
+    Back,
+    Left,
+    Right,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RollState {
     pub(super) direction: Vec2,
+    pub(crate) pose: RollDirection,
     pub(crate) elapsed: f32,
 }
 
-pub(super) fn begin_roll(direction: Vec2, grounded: bool) -> Option<RollState> {
-    (grounded && direction.is_finite()).then_some(RollState {
-        direction: direction.normalize_or(Vec2::Y),
+pub(super) fn begin_roll(requested: Vec2, facing: Vec2, grounded: bool) -> Option<RollState> {
+    if !grounded || !requested.is_finite() || !facing.is_finite() {
+        return None;
+    }
+    let forward = facing.normalize_or(Vec2::Y);
+    // The rig faces +Z; its left is local +X.
+    let left = Vec2::new(forward.y, -forward.x);
+    let requested = requested.normalize_or(forward);
+    let along = requested.dot(forward);
+    let across = requested.dot(left);
+    // Favour the forward/back axis on (including float-rounded) diagonal ties.
+    let (pose, direction) = if along.abs() + 1e-6 >= across.abs() {
+        if along >= 0.0 {
+            (RollDirection::Forward, forward)
+        } else {
+            (RollDirection::Back, -forward)
+        }
+    } else if across >= 0.0 {
+        (RollDirection::Left, left)
+    } else {
+        (RollDirection::Right, -left)
+    };
+    Some(RollState {
+        direction,
+        pose,
         elapsed: 0.0,
     })
 }
@@ -43,7 +75,9 @@ pub(super) fn begin_roll(direction: Vec2, grounded: bool) -> Option<RollState> {
 impl RollState {
     pub(super) fn advance(&mut self, requested: Vec2, dt: f32) -> f32 {
         let dt = dt.clamp(0.0, ROLL_SECONDS - self.elapsed);
-        if let Some(requested) = requested.try_normalize() {
+        if self.elapsed > 0.0
+            && let Some(requested) = requested.try_normalize()
+        {
             let angle = self.direction.angle_to(requested);
             self.direction =
                 Vec2::from_angle(angle.clamp(-ROLL_STEER_RATE * dt, ROLL_STEER_RATE * dt))
@@ -219,4 +253,40 @@ pub(super) fn ceiling_feet(
         })
         .map(|pillar| pillar.bottom - body.height)
         .reduce(f32::min)
+}
+
+#[cfg(test)]
+mod roll_tests {
+    use super::*;
+
+    #[test]
+    fn avatar_roll_cardinal_intent_uses_current_facing_and_stable_ties() {
+        let forward = Vec2::from_angle(0.63);
+        let left = Vec2::new(forward.y, -forward.x);
+        for (input, pose, expected) in [
+            (Vec2::ZERO, RollDirection::Forward, forward),
+            (forward, RollDirection::Forward, forward),
+            (-forward, RollDirection::Back, -forward),
+            (left, RollDirection::Left, left),
+            (-left, RollDirection::Right, -left),
+            (forward + left, RollDirection::Forward, forward),
+            (-forward + left, RollDirection::Back, -forward),
+            (forward * 0.3 - left, RollDirection::Right, -left),
+        ] {
+            let roll = begin_roll(input, forward, true).unwrap();
+            assert_eq!(roll.pose, pose);
+            assert!(roll.direction.distance(expected) < 1e-6);
+        }
+        assert!(begin_roll(forward, forward, false).is_none());
+    }
+
+    #[test]
+    fn avatar_roll_steering_changes_travel_but_not_chosen_pose() {
+        let mut roll = begin_roll(Vec2::X, Vec2::Y, true).unwrap();
+        roll.advance(Vec2::Y, 0.1);
+        assert_eq!(roll.direction, Vec2::X);
+        roll.advance(Vec2::Y, 0.2);
+        assert!((Vec2::X.angle_to(roll.direction) - 0.16).abs() < 1e-6);
+        assert_eq!(roll.pose, RollDirection::Left);
+    }
 }

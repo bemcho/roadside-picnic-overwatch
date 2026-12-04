@@ -19,6 +19,7 @@ use crate::assets::{PreloadedAssets, STALKER_MODEL};
 use crate::states::InGamePhase;
 use crate::world::Wind;
 
+use super::actions::RollDirection;
 use death_rig::EffortSpine;
 pub(super) use death_rig::pose_effort_spine;
 pub(crate) use death_rig::{
@@ -74,7 +75,7 @@ enum Pose {
     Gait(Gait),
     Fall,
     Land,
-    Roll,
+    Roll(RollDirection),
     Pickup,
 }
 
@@ -95,8 +96,8 @@ impl Pose {
 
 fn visual_pose(locomotion: &super::Locomotion) -> Pose {
     use super::actions::{JumpPose, Posture};
-    if locomotion.roll.is_some() {
-        return Pose::Roll;
+    if let Some(roll) = locomotion.roll {
+        return Pose::Roll(roll.pose);
     }
     if locomotion.pickup.is_some() {
         return Pose::Pickup;
@@ -116,7 +117,7 @@ fn visual_pose(locomotion: &super::Locomotion) -> Pose {
 }
 
 /// The graph's clip order; source clips are resolved by name, not glTF index.
-const CLIPS: [Pose; 11] = [
+const CLIPS: [Pose; 14] = [
     Pose::Gait(Gait::Crawl),
     Pose::Gait(Gait::Idle),
     Pose::Gait(Gait::Jump),
@@ -126,7 +127,10 @@ const CLIPS: [Pose; 11] = [
     Pose::Gait(Gait::CrouchWalk),
     Pose::Fall,
     Pose::Land,
-    Pose::Roll,
+    Pose::Roll(RollDirection::Forward),
+    Pose::Roll(RollDirection::Back),
+    Pose::Roll(RollDirection::Left),
+    Pose::Roll(RollDirection::Right),
     Pose::Pickup,
 ];
 
@@ -142,6 +146,9 @@ fn required_clip_names() -> &'static [&'static str] {
         "JumpFall",
         "JumpLand",
         "Roll",
+        "RollBack",
+        "RollLeft",
+        "RollRight",
         "Pickup",
     ]
 }
@@ -567,8 +574,8 @@ pub(super) fn animate_stalker(
                             animator.shown,
                             Pose::Gait(Gait::CrouchIdle | Gait::CrouchWalk)
                         );
-                let exclusive_pose = matches!(pose, Pose::Roll | Pose::Pickup)
-                    || matches!(animator.shown, Pose::Roll | Pose::Pickup);
+                let exclusive_pose = matches!(pose, Pose::Roll(_) | Pose::Pickup)
+                    || matches!(animator.shown, Pose::Roll(_) | Pose::Pickup);
                 if entering_crouch || exclusive_pose {
                     animation_player.stop_all();
                     *transitions = AnimationTransitions::new();
@@ -585,7 +592,7 @@ pub(super) fn animate_stalker(
             if let Some(clip) = clip {
                 if !matches!(
                     pose,
-                    Pose::Gait(Gait::Jump) | Pose::Fall | Pose::Land | Pose::Roll | Pose::Pickup
+                    Pose::Gait(Gait::Jump) | Pose::Fall | Pose::Land | Pose::Roll(_) | Pose::Pickup
                 ) {
                     clip.repeat();
                 }
@@ -609,7 +616,7 @@ pub(super) fn animate_stalker(
         }
         // Authoritative clocks also restore the exact pose after culling.
         let action_age = match pose {
-            Pose::Roll => locomotion.roll.map(|roll| roll.elapsed),
+            Pose::Roll(_) => locomotion.roll.map(|roll| roll.elapsed),
             Pose::Pickup => locomotion.pickup.map(|pickup| pickup.elapsed),
             _ => None,
         };
@@ -669,7 +676,7 @@ pub(super) fn pose_stalker_body(
         let blend = 1.0 - (-PITCH_RATE * time.delta_secs()).exp();
         if matches!(
             visual_pose(locomotion),
-            Pose::Gait(Gait::CrouchIdle | Gait::CrouchWalk) | Pose::Roll | Pose::Pickup
+            Pose::Gait(Gait::CrouchIdle | Gait::CrouchWalk) | Pose::Roll(_) | Pose::Pickup
         ) {
             model.pitch = 0.0;
         } else {
@@ -799,6 +806,25 @@ mod tests {
         assert!(!locomotion.gait.is_prone());
         let phase = advance_stride_phase(0.1, Gait::CrouchWalk, Vec2::Y * 0.18, Vec2::Y);
         assert!((phase - 0.3).abs() < 1e-5);
+    }
+
+    #[test]
+    fn avatar_roll_four_poses_map_to_the_four_authored_names() {
+        for (intent, direction, name) in [
+            (Vec2::Y, RollDirection::Forward, "Roll"),
+            (-Vec2::Y, RollDirection::Back, "RollBack"),
+            (Vec2::X, RollDirection::Left, "RollLeft"),
+            (-Vec2::X, RollDirection::Right, "RollRight"),
+        ] {
+            let motion = super::super::Locomotion {
+                roll: super::super::actions::begin_roll(intent, Vec2::Y, true),
+                ..default()
+            };
+            let pose = visual_pose(&motion);
+            assert_eq!(pose, Pose::Roll(direction));
+            let index = CLIPS.iter().position(|&clip| clip == pose).unwrap();
+            assert_eq!(required_clip_names()[index], name);
+        }
     }
 
     #[test]

@@ -3229,8 +3229,8 @@ the stalker stands still.
   `medium/` scan of the same soldier and `--weights-from` copies those weights onto
   the full mesh. `--player-locomotion` bakes planted Walk and Run for this model
   only; without it the shared rigs keep their five old clips. The stock player
-  requires eleven named clips: Crawl/Idle/Jump/Run/Walk/CrouchIdle/CrouchWalk/
-  JumpFall/JumpLand/Roll/Pickup. The player's graph waits for the parent `Gltf` and
+  requires fourteen named clips: Crawl/Idle/Jump/Run/Walk/CrouchIdle/CrouchWalk/
+  JumpFall/JumpLand/Roll/RollBack/RollLeft/RollRight/Pickup. The player's graph waits for the parent `Gltf` and
   resolves those names, refreshing them after a file reload; a missing name
   is logged as an error and disables the graph and foot correction rather than
   selecting a different clip. Guards, townsfolk and crew still use their own
@@ -3257,16 +3257,20 @@ the stalker stands still.
   its Space edge during the movement Update before climb, scales takeoff by
   effort, and follows actual rising/falling motion. The 0.2 s landing pose is
   cosmetic; ordinary movement and another valid jump may interrupt it.
-  B starts a deliberate roll on the same grounded Update, using current
-  input or facing and at most 0.8 rad/s of subsequent steering. The 0.8 s
-  authored roll travels at 3 m/s on dry unloaded support (up to 2.4 m),
+  B starts a deliberate roll on the same grounded Update. With no
+  movement input or active click route it rolls forward; otherwise the
+  camera-relative WASD or route direction selects the nearest of four local
+  directions relative to the actor’s starting facing (forward/back wins ties).
+  The actor retains that facing, including for backward and sideways rolls.
+  Subsequent steering can bend travel at most 0.8 rad/s without switching
+  the authored clip. Each 0.8 s roll travels at 3 m/s on dry unloaded support (up to 2.4 m),
   scaled by the common roll capability (35% when fully burdened). A
   0.82 m radius, 1.15 m high upright tumble envelope tests existing
   collision queries at steps no longer than 0.175 m, resampling ground
   and rejecting deeper water beyond 0.28 m, drops/steps above 0.4 m,
   ceilings and obstructions. A blocked step ends the roll promptly; valid
   jump takes priority, and invalid edges do not queue. Rolling is moving,
-  never prone or immune to hazards. The authored Pickup and Roll poses use
+  never prone or immune to hazards. The authored Pickup and four Roll poses use
   controller clocks, including after culling, with foot anchoring disabled.
   Pickup turns the authored right-hand bearing toward the item in place;
   it adds up to 0.18 m of wrist correction with length-preserving two-link
