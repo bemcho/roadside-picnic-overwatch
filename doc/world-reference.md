@@ -68,7 +68,11 @@ red-pencil cross (`pin_mark`) and opens a one-line note (up to `NOTE_CHARS` =
 40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
 note's while it is open, so WASD, Q, N and M type or do nothing, and Esc cancels
 the box and does not pause); right click on a pin rubs it out, a left drag on one
-moves it. Pins may stand on unsurveyed ground (they lie over the fog) and
+moves it (the left button's release is read from the button events, since hiding
+the press from the game also clears `pressed`; that is what had stopped every drag
+after one frame). A note is 15 px near-black red ink (`INK`) with a pale halo
+(`TextShadow`, `HALO`), readable over the paper and the fog; a test pins the
+contrast ratios. Pins may stand on unsurveyed ground (they lie over the fog) and
 reveal nothing. They are saved (see Saves, `mark` lines) and a load in place
 restores them; a full map says so in the hint line. Tests in `ui/map_view.rs`,
 `ui/map_pins.rs` and `world/marks.rs`.
