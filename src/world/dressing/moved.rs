@@ -97,3 +97,69 @@ pub(super) fn draw_placed_props(
         dress_item(&mut item, &row, pose, look);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::dressing_row_count;
+    use crate::zone::collect::{Collectible, Hoard};
+    use crate::zone::locker::Stored;
+
+    fn prop(row: u16) -> Collectible {
+        Collectible {
+            hoard: Hoard::Prop,
+            id: row,
+        }
+    }
+
+    fn app() -> (App, u16, Entity) {
+        let row = (0..dressing_row_count())
+            .find(|&id| crate::world::carryable(id).is_some())
+            .expect("a carryable row");
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Inventory>()
+            .init_resource::<PlacedProps>()
+            .init_resource::<Stored>()
+            .add_systems(Update, hide_moved_rows);
+        let entity = app
+            .world_mut()
+            .spawn((Carryable { row, placed: false }, Visibility::default()))
+            .id();
+        app.update();
+        (app, row, entity)
+    }
+
+    fn hidden(app: &App, entity: Entity) -> bool {
+        *app.world()
+            .get::<Visibility>(entity)
+            .expect("visible or not")
+            == Visibility::Hidden
+    }
+
+    #[test]
+    // A prop in the locker is neither carried nor placed, yet its baked row
+    // stays hidden: taken out again it is carried and still hidden; a save
+    // loaded in place rebuilds the stash and the row hides again.
+    fn a_stashed_prop_stays_hidden_from_stash_to_hands_and_after_a_load() {
+        let (mut app, row, entity) = app();
+        assert!(!hidden(&app, entity), "lies at its baked spot");
+        *app.world_mut().resource_mut::<Stored>() = [prop(row)].into_iter().collect();
+        app.update();
+        assert!(hidden(&app, entity), "in the locker");
+        *app.world_mut().resource_mut::<Stored>() = Stored::default();
+        app.world_mut()
+            .resource_mut::<Inventory>()
+            .take(prop(row), true)
+            .expect("room");
+        app.update();
+        assert!(hidden(&app, entity), "taken back out, carried");
+        app.world_mut().resource_mut::<Inventory>().drop_all();
+        app.update();
+        assert!(!hidden(&app, entity), "let go with nowhere: it lies again");
+        let loaded: Stored = [prop(row)].into_iter().collect();
+        *app.world_mut().resource_mut::<Stored>() = loaded;
+        app.update();
+        assert!(hidden(&app, entity), "after a load with the prop stashed");
+    }
+}

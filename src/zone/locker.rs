@@ -400,6 +400,7 @@ mod tests {
         assert!(drained::<Retrieved>(&mut app).is_empty());
         assert!(drained::<LockerFull>(&mut app).is_empty());
         assert!(drained::<PickupRefused>(&mut app).is_empty());
+        assert!(e_is_left(&app), "it did nothing, so E is left for others");
     }
 
     #[test]
@@ -434,6 +435,54 @@ mod tests {
         press_e(&mut app);
         assert_eq!(stored(&app), [small(0)], "the locker is nearer");
         assert!(!e_is_left(&app));
+    }
+
+    #[test]
+    // A seat strictly nearer than the locker (not just tied) keeps E too.
+    fn a_strictly_nearer_vehicle_keeps_the_key() {
+        let mut app = app();
+        carry(&mut app, &[small(0)]);
+        app.world_mut().spawn((
+            Seat::new(Vec2::new(1.0, 1.0), 1.5),
+            Transform::from_xyz(1.6, 0.0, 0.0),
+        ));
+        press_e(&mut app);
+        assert!(stored(&app).is_empty());
+        assert!(e_is_left(&app));
+    }
+
+    #[test]
+    // At the cap a big thing stays carried too, and the locker says it is full.
+    fn a_big_thing_stays_carried_when_the_locker_is_full() {
+        let mut app = app();
+        store(
+            &mut app,
+            (0..CAPACITY as u16).map(|id| Collectible {
+                hoard: Hoard::Stash,
+                id: id + 100,
+            }),
+        );
+        carry(&mut app, &[big()]);
+        press_e(&mut app);
+        assert_eq!(carried(&app), [big()]);
+        assert_eq!(app.world().resource::<Stored>().items().len(), CAPACITY);
+        assert_eq!(drained::<LockerFull>(&mut app), [LockerFull]);
+        assert!(drained::<Unloaded>(&mut app).is_empty());
+    }
+
+    #[test]
+    // A thing already stored is never stored twice (a prop that was taken
+    // again from where it lay, say): it is only put down.
+    fn unloading_never_stores_a_thing_twice() {
+        let mut inventory = Inventory::default();
+        inventory.take(loot(1), true).expect("room");
+        inventory.take(loot(2), true).expect("room");
+        let mut stored: Stored = [loot(1)].into_iter().collect();
+        let (put_in, full) = unload(&mut inventory, &mut stored);
+        assert_eq!(put_in, [loot(2)]);
+        assert!(!full);
+        assert_eq!(stored.items(), [loot(1), loot(2)]);
+        assert!(inventory.carried().is_empty());
     }
 
     #[test]

@@ -234,6 +234,7 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Inventory>()
             .init_resource::<PlacedProps>()
+            .init_resource::<crate::zone::locker::Stored>()
             .add_systems(Update, carry_props);
         app.world_mut()
             .spawn((Player::default(), Transform::default()));
@@ -341,6 +342,19 @@ mod tests {
         press_r(&mut app);
         assert_eq!(carried(&app), [prop(row)]);
         assert!(app.world().resource::<PlacedProps>().placed().is_empty());
+    }
+
+    #[test]
+    // A prop left in the hangar's locker is away from its baked spot: R
+    // finds nothing to take there.
+    fn a_stashed_prop_cannot_be_taken_again_from_its_baked_spot() {
+        let mut app = app();
+        let row = rows_of(Weight::Small, 1)[0];
+        lay(&mut app, row, Vec3::new(0.0, 0.0, 1.2));
+        *app.world_mut()
+            .resource_mut::<crate::zone::locker::Stored>() = [prop(row)].into_iter().collect();
+        press_r(&mut app);
+        assert!(carried(&app).is_empty(), "stored, so not lying there");
     }
 
     fn stone_row() -> u16 {

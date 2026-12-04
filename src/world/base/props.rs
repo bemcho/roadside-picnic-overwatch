@@ -162,7 +162,7 @@ const TOOL_RACK: Prop = Prop {
     ],
 };
 
-/// The stash locker stands against the east wall by the door, facing in,
+/// The stash locker stands against the east wall facing in,
 /// between two artifact tables: clear of the central aisle and the parked
 /// car's route out. Hangar frame.
 const LOCKER_AT: Vec3 = Vec3::new(13.9, SLAB, 1.0);
@@ -539,32 +539,86 @@ mod tests {
         );
     }
 
-    #[test]
-    // The locker's footprint overlaps none of the artifact tables or props,
-    // and the stalker can stand in front of it, within E's reach.
-    fn the_locker_stands_clear_of_the_tables_and_can_be_reached() {
-        let others: Vec<_> = colliders()
+    /// The locker body's footprint at `pose`, as (min, max) in the hall's
+    /// plane; the yaw is a quarter turn, so it is a plain rectangle.
+    fn body_rect(pose: &Transform) -> (Vec2, Vec2) {
+        let corners = [-1.0, 1.0].into_iter().flat_map(|sx| {
+            [-1.0, 1.0].into_iter().map(move |sz| {
+                pose.transform_point(Vec3::new(
+                    sx * LOCKER_SIZE.x / 2.0,
+                    0.0,
+                    sz * LOCKER_SIZE.z / 2.0,
+                ))
+                .xz()
+            })
+        });
+        corners.fold((Vec2::MAX, Vec2::MIN), |(lo, hi), c| (lo.min(c), hi.max(c)))
+    }
+
+    /// Whether the locker body at `pose` overlaps an artifact table's square
+    /// top (the tables are `radius` wide each way from their centre).
+    fn overlaps_a_table(pose: &Transform) -> bool {
+        let (lo, hi) = body_rect(pose);
+        super::super::artifacts::colliders().any(|(collider, table)| {
+            let at = table.translation().xz();
+            let half = collider.0[0].radius;
+            lo.x < at.x + half && hi.x > at.x - half && lo.y < at.y + half && hi.y > at.y - half
+        })
+    }
+
+    /// The pillar circles (centre, radius) of every collider but the locker's.
+    fn other_circles() -> Vec<(Vec2, f32)> {
+        colliders()
             .take(FURNITURE.len() + 1)
             .chain(super::super::artifacts::colliders())
-            .collect();
+            .flat_map(|(collider, pose)| {
+                collider
+                    .0
+                    .iter()
+                    .map(|pillar| {
+                        let at = pose.transform_point(Vec3::new(pillar.x, 0.0, pillar.z));
+                        (at.xz(), pillar.radius)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    fn post_circles(pose: &Transform) -> Vec<(Vec2, f32)> {
+        LOCKER_PILLARS
+            .iter()
+            .map(|pillar| {
+                let at = pose.transform_point(Vec3::new(pillar.x, 0.0, pillar.z));
+                (at.xz(), pillar.radius)
+            })
+            .collect()
+    }
+
+    #[test]
+    // The locker's posts overlap no prop or table pillar and its body no
+    // table top; the check can fail (the first try, z = 2.0, sat on a table),
+    // and the stalker can stand in front of it, within E's reach.
+    fn the_stash_locker_overlaps_no_table_or_prop_and_can_be_reached() {
         let pose = locker_pose();
-        let probe = Body {
-            radius: 0.05,
-            height: 1.0,
-        };
-        for x in [-0.45, 0.0, 0.45] {
-            for z in [-0.2, 0.0, 0.2] {
-                let at = pose.transform_point(Vec3::new(x, 0.0, z)).xz();
-                let obstacles = others.iter().map(|(collider, pose)| (collider, pose));
-                assert_eq!(push_out(at, 0.0, probe, obstacles), at, "{at}");
+        let others = other_circles();
+        for (post, radius) in post_circles(&pose) {
+            for &(at, other) in &others {
+                assert!(post.distance(at) > radius + other, "post {post} meets {at}");
             }
         }
+        assert!(!overlaps_a_table(&pose));
+        let old = Transform::from_xyz(LOCKER_AT.x, LOCKER_AT.y, 2.0).with_rotation(pose.rotation);
+        assert!(overlaps_a_table(&old), "the check sees the old overlap");
         let front = pose.transform_point(Vec3::new(0.0, 0.0, 1.0)).xz();
         let body = Body {
             radius: 0.35,
             height: 1.8,
         };
-        let obstacles = others.iter().map(|(collider, pose)| (collider, pose));
+        let fixtures: Vec<_> = colliders()
+            .take(FURNITURE.len() + 1)
+            .chain(super::super::artifacts::colliders())
+            .collect();
+        let obstacles = fixtures.iter().map(|(collider, pose)| (collider, pose));
         assert_eq!(push_out(front, 0.0, body, obstacles), front);
         assert!(front.distance(pose.translation.xz()) <= crate::zone::locker::REACH);
     }
