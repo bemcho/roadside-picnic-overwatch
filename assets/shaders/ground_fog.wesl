@@ -444,7 +444,9 @@ fn march_clouds(camera: vec3<f32>, ray: vec3<f32>, end: f32, jitter: f32) -> vec
 fn march_ground_fog(camera: vec3<f32>, ray: vec3<f32>, end: f32, jitter: f32) -> vec4<f32> {
     var transmittance = 1.0;
     var scattered = vec3(0.0);
-    if ground.weather.x * ground.weather.y <= 0.0 {
+    // No fog tendency leaves nothing to march, unless a small cloud stands.
+    let vapor_on = max(ground.vapor_look.x, ground.vapor_look.z) > 0.0;
+    if ground.weather.y <= 0.0 || (ground.weather.x <= 0.0 && !vapor_on) {
         return vec4(scattered, transmittance);
     }
     // Most clearance the ray can lose per meter over rising ground.
