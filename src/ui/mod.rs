@@ -987,6 +987,7 @@ pub(crate) mod tests {
         .init_resource::<bevy::input::mouse::AccumulatedMouseScroll>()
         .init_resource::<bevy::input::mouse::AccumulatedMouseMotion>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
+        .add_message::<bevy::input::mouse::MouseButtonInput>()
         .init_resource::<AudioMode>()
         .init_resource::<ZoneRun>()
         .init_resource::<Terrain>()
