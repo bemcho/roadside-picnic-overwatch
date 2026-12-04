@@ -144,7 +144,7 @@ pub(super) fn throw_carried(
                 on = Landing::Water;
             }
         }
-        match things.iter_mut().find(|(_, &lying, _)| lying == item) {
+        match things.iter_mut().find(|(_, lying, _)| **lying == item) {
             Some((thing, _, mut pose)) => {
                 pose.translation = hand;
                 commands.entity(thing).insert(Flight {
@@ -312,7 +312,7 @@ mod tests {
     // The slot frees, the claim goes, the thing flies and lies where aimed,
     // never past the nuts' range however far the pointer is.
     fn a_throw_frees_the_slot_and_lays_the_thing_at_most_a_range_away() {
-        let (mut app, item, lying, stalker) = app();
+        let (mut app, item, lying, _) = app();
         assert_eq!(carried(&app), 1);
         throw(&mut app, item, 200.0, 0.0);
         assert_eq!(carried(&app), 0);
@@ -383,7 +383,7 @@ mod tests {
     #[test]
     // A bald gives itself away to a thrown thing, which lies inside it.
     fn a_landing_in_an_anomaly_marks_it_found_and_discharges() {
-        let (mut app, item, _, stalker) = app();
+        let (mut app, item, _, _) = app();
         let centre = ground(&app, 8.0, 0.0);
         let bald = app
             .world_mut()

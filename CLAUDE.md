@@ -49,7 +49,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
   reach from outside: nuts still read where the edge is
 - **G** — throw a nut toward the pointer (on foot or from the galosh's deck); a
   small cross on the ground shows where it will land (12 m at most; it shows
-  too while a stone is carried, for R): an
+  too while a stone is carried, for R; J throws a carried thing there): an
   anomaly under it gives itself away
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
   mask; a lead canister or boards need a helper), or with none there put the
@@ -84,8 +84,14 @@ stalker's world position (X, Y, Z in meters; Y is up).
   one big; the game goes on). A big thing (a death lamp, a full empty) is lifted
   only with a helper within 4 m (Kirill, Tender or the galosh); a full pocket
   leaves the artifact lying and says so. **Tab** (list open) chooses a thing, **U**
-  puts it down where you stand (list closed: the last one taken); you take it
-  back by stepping away and walking onto it. Dying drops it all where you fall
+  puts it down where you stand and **J** throws it (see below); list closed: the
+  last one taken. You take a thing back by stepping away and walking onto it. Dying drops it all where you fall
+- **J** — throw a small carried thing toward the pointer (on foot or from the
+  galosh's deck; the list's Tab choice, else the last one taken): it flies to
+  where the aim cross would lie (12 m at most) and lies there like a dropped
+  thing; a big thing is too heavy (U sets it down); inside an anomaly it gives
+  the anomaly away and lies in it, out of reach; in deep water or off the map
+  it goes back to its baked spot
 - **M** — open / close the Harmont map, found anomalies pencilled on it
   roughly (a few metres off, size rounded); nothing undiscovered shows. Over
   the open map: **mouse wheel** zooms it around the pointer (whole map to a
@@ -197,7 +203,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Zone dressing inputs (DressingLab's dumps: anomaly table, story routes, road graph, sites, cordon) | `zone/dump.rs`, `story/dump.rs`, `world/dump.rs` |
 | Zone dressing (the baked rows by tile, tiers, grounding, colliders, bogs and `Mired`, stashes and `Hoard::Stash`, carried props: R, `heft`, `Hoard::Prop`, `PlacedProps`, regeneration) | `world/dressing.rs`, `world/dressing/{kit,bake,moved}.rs`, `zone/{stash,carry}.rs`, generated `world/dressing/rows.rs`, `zone/stash/rows.rs` |
 | Vehicles judged and wrecked (hull and occupant rules, `Fleet`, wreck log, placeholder, crumple, a crew stranded aboard a sunk or stuck wreck); Vehicle wreck deformation (squash, twist, sag, scorch; per-kind choice) | `zone/{hulls,wreckage,wreck}.rs` |
-| Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, U's drop and where dropped things lie, the list on I) | `zone/{artifacts,collect,inventory,dropped,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
+| Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, U's drop and J's throw and where dropped things lie, the list on I) | `zone/{artifacts,collect,inventory,dropped,thrown,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs` |

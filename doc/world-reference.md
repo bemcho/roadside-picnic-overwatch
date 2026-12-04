@@ -2435,17 +2435,35 @@ the stalker stands still.
   back until the stalker has stepped out of its reach once (`Grace`, in
   `collect_on_foot`; the pickup reach rule is unchanged), so standing still
   never re-takes it; walking onto it again takes it (claim, slot, and
-  `Dropped::lift`). Selling or handing things over is out of scope (queued).
+  `Dropped::lift`).
+  **J throws** a small thing (`zone/thrown.rs`): `ui/inventory.rs` writes
+  `ThrowItem` (the same choice as U, `picked_thing`), `aim_throws` pairs it
+  with the pointer's ground point (on foot or on the galosh's deck, as G;
+  none, no throw) and `throw_carried` frees the slot, lands it at
+  `aim::landing_point` (12 m at most, the nuts' `RANGE`) and settles the row
+  through `lay_down` at once, so a save made in flight is right; `Grace`
+  holds it. The eye sees a 0.8 s arc (`Flight`, 1.5 m high, from the hand at
+  1.5 m up; `place_dropped` skips a thing in flight) and `NutLanded` (the
+  nut's clink, `audio/nuts.rs`, `audio/anomalies.rs`: sound only) is written
+  as it lands. `Thrown` makes the HUD say "Threw: <title>". A big thing is
+  refused (`ThrowRefused`, "too heavy to throw; U sets it down"), stays
+  carried. A landing inside an anomaly's footprint (`nuts::lies_within`, the
+  nut's own test) marks it `Found`, writes `AnomalyDischarged` for a bald (as
+  a nut's slam does) and the thing lies in it with none of a nut's effects.
+  A landing in water deeper than 0.05 m (a nut's splash depth) or past
+  `TERRAIN_HALF_SIZE` leaves no record: the claim is released and the thing
+  is at its baked spot again. No save line is added (`dropped`, `placed`). Selling or handing things over is out of scope (queued).
   On `Died` for the stalker (`drop_on_death`) every carried thing is laid
   down the same way: a prop is placed on the drop ring, anything else is
   un-claimed and recorded in `Dropped` on that ring (one on the spot, several
   on a 0.6 m ring), so a save keeps it there. I opens the list (`InventoryView::Open`, sub-state of
   `InGame`, so the game does not pause): a panel at the right, four small
   rows and one big, each the carried thing's title or "-", the footer naming
-  Tab and U; I or Esc closes it
+  Tab, U and J; I or Esc closes it
   (`toggle_pause` leaves Esc to it), and a pause, death or cut scene shuts it. Artifacts do not regrow yet (queued very low:
   after an emission).
-- **Nuts** (`src/zone/nuts.rs`): G throws a nut toward the pointer on a
+- **Nuts** (`src/zone/nuts.rs`; J throws any small carried thing on the
+  same aim and range, see **Zone artifacts**, `zone/thrown.rs`): G throws a nut toward the pointer on a
   ballistic lob (flight 0.45–1.3 s, at most 12 m), on foot or from the
   galosh's deck, not from the car. Over an anomaly it gives it away and marks
   it `Found`: a bald yanks it down hard, an active ghost flings it up,
