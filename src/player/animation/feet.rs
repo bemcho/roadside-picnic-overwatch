@@ -3,7 +3,8 @@
 use bevy::prelude::*;
 
 use super::{
-    BLEND, Dying, ExclusiveAvatarPose, Gait, StalkerAnimations, StalkerAnimator, StalkerModel,
+    BLEND, Dying, ExclusiveAvatarPose, Gait, Pose, StalkerAnimations, StalkerAnimator,
+    StalkerModel, visual_pose,
 };
 use crate::player::{Driving, Locomotion, STALKER};
 use crate::states::InGamePhase;
@@ -154,7 +155,10 @@ pub(super) fn plant_enabled(gait: Gait, grounded: bool, exclusive: bool, pitch: 
     grounded
         && !exclusive
         && pitch.abs() < 0.03
-        && matches!(gait, Gait::Idle | Gait::Walk | Gait::Run)
+        && matches!(
+            gait,
+            Gait::Idle | Gait::Walk | Gait::Run | Gait::CrouchIdle | Gait::CrouchWalk
+        )
 }
 
 /// The two world-space joint turns needed to approach a bounded ankle target.
@@ -281,8 +285,8 @@ fn smooth(edge0: f32, edge1: f32, value: f32) -> f32 {
 
 fn contact_weight(gait: Gait, phase: f32, side: usize) -> f32 {
     let (start, end) = match gait {
-        Gait::Idle => return 1.0,
-        Gait::Walk => (0.25, 0.75),
+        Gait::Idle | Gait::CrouchIdle => return 1.0,
+        Gait::Walk | Gait::CrouchWalk => (0.25, 0.75),
         Gait::Run => (0.35, 0.65),
         _ => return 0.0,
     };
@@ -295,7 +299,7 @@ fn contact_weight(gait: Gait, phase: f32, side: usize) -> f32 {
 /// It is zero through the authored stance and at both swing boundaries.
 fn swing_lift(gait: Gait, phase: f32, side: usize, mud_effort: f32) -> f32 {
     let (start, end) = match gait {
-        Gait::Walk => (0.25, 0.75),
+        Gait::Walk | Gait::CrouchWalk => (0.25, 0.75),
         Gait::Run => (0.35, 0.65),
         _ => return 0.0,
     };
@@ -433,7 +437,9 @@ pub(in crate::player) fn remember_stalker_pose(
             rig.displayed = None;
             continue;
         };
-        if !plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch) {
+        if !plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch)
+            || visual_pose(locomotion) == Pose::Land
+        {
             rig.displayed = None;
             continue;
         }
@@ -470,7 +476,8 @@ pub(in crate::player) fn plant_stalker_feet(
         };
         // The body can pitch while its graph is culled, even on the death frame.
         if graph.is_none()
-            && !plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch)
+            && (!plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch)
+                || visual_pose(locomotion) == Pose::Land)
         {
             rig.reset_contacts();
             rig.displayed = None;
@@ -504,7 +511,9 @@ pub(in crate::player) fn plant_stalker_feet(
             rig.await_graph_pose = true;
             continue;
         }
-        if !plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch) {
+        if !plant_enabled(locomotion.gait, locomotion.grounded, false, model.pitch)
+            || visual_pose(locomotion) == Pose::Land
+        {
             rig.reset_contacts();
             continue;
         }
@@ -513,8 +522,18 @@ pub(in crate::player) fn plant_stalker_feet(
             continue;
         }
         let gait = locomotion.gait;
-        if gait == Gait::Idle
-            && let Some(previous @ (Gait::Walk | Gait::Run)) = rig.last_gait
+        let crouched = |gait| matches!(gait, Gait::CrouchIdle | Gait::CrouchWalk);
+        if rig
+            .last_gait
+            .is_some_and(|old| crouched(old) != crouched(gait))
+        {
+            rig.reset_contacts();
+            if !crouched(gait) {
+                rig.walk_settle = BLEND.as_secs_f32();
+            }
+        }
+        if matches!(gait, Gait::Idle | Gait::CrouchIdle)
+            && let Some(previous @ (Gait::Walk | Gait::Run | Gait::CrouchWalk)) = rig.last_gait
         {
             rig.walk_settle = 0.0;
             rig.idle_release = Some(IdleRelease {
@@ -524,7 +543,9 @@ pub(in crate::player) fn plant_stalker_feet(
                     contact_weight(previous, rig.last_phase, 1),
                 ],
             });
-        } else if matches!(gait, Gait::Walk | Gait::Run) && rig.last_gait == Some(Gait::Idle) {
+        } else if matches!(gait, Gait::Walk | Gait::Run | Gait::CrouchWalk)
+            && matches!(rig.last_gait, Some(Gait::Idle | Gait::CrouchIdle))
+        {
             rig.release();
             rig.idle_release = None;
             rig.walk_settle = BLEND.as_secs_f32();
@@ -669,6 +690,18 @@ mod tests {
     use super::*;
     use crate::player::DeathMotion;
     use crate::world::Pillar;
+
+    #[test]
+    fn avatar_actions_crouch_uses_planted_stride_contacts_only_while_supported() {
+        assert!(plant_enabled(Gait::CrouchIdle, true, false, 0.0));
+        assert!(plant_enabled(Gait::CrouchWalk, true, false, 0.0));
+        assert!(!plant_enabled(Gait::CrouchWalk, false, false, 0.0));
+        assert_eq!(contact_weight(Gait::CrouchIdle, 0.0, 0), 1.0);
+        assert_eq!(contact_weight(Gait::CrouchWalk, 0.0, 0), 0.0);
+        assert_eq!(contact_weight(Gait::CrouchWalk, 0.0, 1), 1.0);
+        assert_eq!(contact_weight(Gait::CrouchWalk, 0.5, 0), 1.0);
+        assert_eq!(swing_lift(Gait::CrouchWalk, 0.5, 0, 1.0), 0.0);
+    }
 
     #[test]
     fn avatar_effort_mud_swing_lift_spares_stance_and_stays_bounded() {
@@ -888,7 +921,7 @@ mod tests {
             .spawn((
                 StalkerAnimator {
                     player: owner,
-                    shown: Gait::Idle,
+                    shown: Gait::Idle.into(),
                     phase: 0.0,
                     previous_position: None,
                 },

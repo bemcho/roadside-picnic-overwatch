@@ -146,7 +146,10 @@ impl Fixture {
         app.insert_resource(StalkerAnimations {
             file: Handle::default(),
             graph: Some(graph.clone()),
-            nodes: vec![(Gait::Idle, idle, idle_clip), (Gait::Walk, walk, walk_clip)],
+            nodes: vec![
+                (Gait::Idle.into(), idle, idle_clip),
+                (Gait::Walk.into(), walk, walk_clip),
+            ],
             invalid: false,
         });
 
@@ -187,7 +190,7 @@ impl Fixture {
                 AnimationGraphHandle(graph),
                 StalkerAnimator {
                     player: owner,
-                    shown: Gait::Walk,
+                    shown: Gait::Walk.into(),
                     phase: 0.70,
                     previous_position: Some(at),
                 },

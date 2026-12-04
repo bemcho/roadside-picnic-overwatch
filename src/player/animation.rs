@@ -1,4 +1,4 @@
-//! Skeletal animation of the stalker: Crawl, Idle, Walk, Run, and Jump clips
+//! Skeletal animation of the stalker: walk, run, crouch, crawl and jump phases
 //! baked into the rigged model (see `tools/rig_stalker.py`), cross-faded by
 //! gait. Crawling also pitches the whole body face-down onto the ground. A rig
 //! built with coat bones (`--coat`) keeps them out of the clips: the skirt
@@ -34,6 +34,8 @@ pub enum Gait {
     Idle,
     Walk,
     Run,
+    CrouchIdle,
+    CrouchWalk,
     Jump,
     /// Crawling along the ground.
     Crawl,
@@ -51,7 +53,7 @@ impl Gait {
     /// Under way: anything but standing or lying still. What a crawling
     /// shimmer takes.
     pub(crate) fn is_moving(self) -> bool {
-        !matches!(self, Self::Idle | Self::Prone)
+        !matches!(self, Self::Idle | Self::CrouchIdle | Self::Prone)
     }
 
     /// The clip showing this gait; lying still holds the crawl pose, and
@@ -64,14 +66,73 @@ impl Gait {
     }
 }
 
-/// The graph's gait order; source clips are resolved by name, not glTF index.
-const CLIPS: [Gait; 5] = [Gait::Crawl, Gait::Idle, Gait::Jump, Gait::Run, Gait::Walk];
-
-fn required_clip_names() -> &'static [&'static str] {
-    &["Crawl", "Idle", "Jump", "Run", "Walk"]
+/// Presentation-only poses: airborne phases never change the gameplay gait.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pose {
+    Gait(Gait),
+    Fall,
+    Land,
 }
 
-fn resolve_named_clips(file: &Gltf) -> Result<[Handle<AnimationClip>; 5], String> {
+impl From<Gait> for Pose {
+    fn from(gait: Gait) -> Self {
+        Self::Gait(gait)
+    }
+}
+
+impl Pose {
+    fn clip(self) -> Self {
+        match self {
+            Self::Gait(gait) => Self::Gait(gait.clip()),
+            pose => pose,
+        }
+    }
+}
+
+fn visual_pose(locomotion: &super::Locomotion) -> Pose {
+    use super::actions::{JumpPose, Posture};
+    if locomotion.gait == Gait::Jump {
+        match locomotion.posture {
+            Posture::Crouching => return Pose::Gait(Gait::CrouchIdle),
+            Posture::Prone => return Pose::Gait(Gait::Prone),
+            Posture::Standing => {}
+        }
+    }
+    match (locomotion.gait, locomotion.jump_pose) {
+        (Gait::Jump, JumpPose::Falling) => Pose::Fall,
+        (Gait::Idle | Gait::Walk | Gait::Run, JumpPose::Landing { .. }) => Pose::Land,
+        (gait, _) => Pose::Gait(gait),
+    }
+}
+
+/// The graph's clip order; source clips are resolved by name, not glTF index.
+const CLIPS: [Pose; 9] = [
+    Pose::Gait(Gait::Crawl),
+    Pose::Gait(Gait::Idle),
+    Pose::Gait(Gait::Jump),
+    Pose::Gait(Gait::Run),
+    Pose::Gait(Gait::Walk),
+    Pose::Gait(Gait::CrouchIdle),
+    Pose::Gait(Gait::CrouchWalk),
+    Pose::Fall,
+    Pose::Land,
+];
+
+fn required_clip_names() -> &'static [&'static str] {
+    &[
+        "Crawl",
+        "Idle",
+        "Jump",
+        "Run",
+        "Walk",
+        "CrouchIdle",
+        "CrouchWalk",
+        "JumpFall",
+        "JumpLand",
+    ]
+}
+
+fn resolve_named_clips(file: &Gltf) -> Result<[Handle<AnimationClip>; CLIPS.len()], String> {
     let clips = required_clip_names()
         .iter()
         .map(|&name| {
@@ -81,7 +142,7 @@ fn resolve_named_clips(file: &Gltf) -> Result<[Handle<AnimationClip>; 5], String
                 .ok_or_else(|| format!("{STALKER_MODEL} is missing the required clip {name:?}"))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(clips.try_into().expect("one handle per required gait"))
+    Ok(clips.try_into().expect("one handle per required pose"))
 }
 
 fn advance_stride_phase(phase: f32, gait: Gait, displacement: Vec2, forward: Vec2) -> f32 {
@@ -89,6 +150,7 @@ fn advance_stride_phase(phase: f32, gait: Gait, displacement: Vec2, forward: Vec
     let cycle = match gait {
         Gait::Walk => 1.5,
         Gait::Run => 2.7,
+        Gait::CrouchWalk => 0.9,
         Gait::Crawl => 0.7 * (40.0 / 30.0),
         _ => return phase,
     };
@@ -132,18 +194,19 @@ const COAT_RATE: f32 = 6.0;
 pub(super) struct StalkerAnimations {
     file: Handle<Gltf>,
     graph: Option<Handle<AnimationGraph>>,
-    nodes: Vec<(Gait, AnimationNodeIndex, Handle<AnimationClip>)>,
+    nodes: Vec<(Pose, AnimationNodeIndex, Handle<AnimationClip>)>,
     invalid: bool,
 }
 
 impl StalkerAnimations {
-    fn track(&self, gait: Gait) -> Option<(AnimationNodeIndex, &Handle<AnimationClip>)> {
+    fn track(&self, gait: impl Into<Pose>) -> Option<(AnimationNodeIndex, &Handle<AnimationClip>)> {
+        let gait = gait.into();
         self.nodes
             .iter()
             .find_map(|(g, node, clip)| (*g == gait).then_some((*node, clip)))
     }
 
-    fn node(&self, gait: Gait) -> Option<AnimationNodeIndex> {
+    fn node(&self, gait: impl Into<Pose>) -> Option<AnimationNodeIndex> {
         self.track(gait).map(|(node, _)| node)
     }
 }
@@ -183,7 +246,7 @@ pub(super) struct CoatBone {
 #[derive(Component)]
 pub(super) struct StalkerAnimator {
     player: Entity,
-    shown: Gait,
+    shown: Pose,
     phase: f32,
     previous_position: Option<Vec2>,
 }
@@ -386,7 +449,7 @@ pub(super) fn prepare_stalker_animations(
                 transitions,
                 StalkerAnimator {
                     player: pending.player,
-                    shown: Gait::Idle,
+                    shown: Gait::Idle.into(),
                     phase: 0.0,
                     previous_position: pending.previous_position,
                 },
@@ -449,7 +512,7 @@ pub(super) fn animate_stalker(
         let gait = locomotion.gait;
         let suspended = !graph || transitions.is_none() || animations.invalid;
         if !suspended
-            && animator.shown == Gait::Climb
+            && animator.shown == Pose::Gait(Gait::Climb)
             && gait != Gait::Climb
             && let Some((node, clip)) = animations.track(Gait::Crawl)
             && let (Some(active), Some(clip)) = (animation_player.animation(node), clips.get(clip))
@@ -470,29 +533,59 @@ pub(super) fn animate_stalker(
         let Some(mut transitions) = transitions else {
             continue;
         };
-        if gait != animator.shown {
-            let Some(node) = animations.node(gait.clip()) else {
+        let pose = visual_pose(locomotion);
+        if pose != animator.shown {
+            let Some(node) = animations.node(pose.clip()) else {
                 continue;
             };
-            let clip = if gait.clip() == animator.shown.clip() {
+            let clip = if pose.clip() == animator.shown.clip() {
                 animation_player.animation_mut(node)
             } else {
-                Some(transitions.play(&mut animation_player, node, BLEND))
+                // On entering crouch the short collider is already active.
+                // Do not carry the standing silhouette through an obstruction.
+                let entering_crouch =
+                    matches!(pose, Pose::Gait(Gait::CrouchIdle | Gait::CrouchWalk))
+                        && !matches!(
+                            animator.shown,
+                            Pose::Gait(Gait::CrouchIdle | Gait::CrouchWalk)
+                        );
+                if entering_crouch {
+                    animation_player.stop_all();
+                    *transitions = AnimationTransitions::new();
+                }
+                let blend = if entering_crouch {
+                    Duration::ZERO
+                } else if matches!(pose, Pose::Fall | Pose::Land | Pose::Gait(Gait::Jump)) {
+                    Duration::from_millis(60)
+                } else {
+                    BLEND
+                };
+                Some(transitions.play(&mut animation_player, node, blend))
             };
             if let Some(clip) = clip {
-                // The jump clip tucks once and holds the pose until landing.
-                if gait != Gait::Jump {
+                if !matches!(pose, Pose::Gait(Gait::Jump) | Pose::Fall | Pose::Land) {
                     clip.repeat();
                 }
-                clip.set_speed(match gait {
-                    Gait::Idle | Gait::Jump | Gait::Climb => 1.0,
+                clip.set_speed(match pose {
+                    Pose::Gait(Gait::Idle | Gait::CrouchIdle | Gait::Jump | Gait::Climb)
+                    | Pose::Fall => 1.0,
                     _ => 0.0,
                 });
             }
-            animator.shown = gait;
+            animator.shown = pose;
         }
-        // Keep both fading locomotion clips in the same distance phase.
-        for gait in [Gait::Walk, Gait::Run] {
+        // Landing follows the controller's actual grounded clock, including
+        // after culling. It never controls displacement or consumes input.
+        if pose == Pose::Land
+            && let super::actions::JumpPose::Landing { age } = locomotion.jump_pose
+            && let Some((node, clip)) = animations.track(Pose::Land)
+            && let (Some(active), Some(clip)) =
+                (animation_player.animation_mut(node), clips.get(clip))
+        {
+            active.set_seek_time(age.clamp(0.0, clip.duration()));
+        }
+        // Keep fading locomotion clips in the same distance phase.
+        for gait in [Gait::Walk, Gait::Run, Gait::CrouchWalk] {
             if let Some((node, clip)) = animations.track(gait)
                 && let Some(active) = animation_player.animation_mut(node)
             {
@@ -529,13 +622,23 @@ pub(super) fn pose_stalker_body(
         let Ok(locomotion) = gaits.get(model.player) else {
             continue;
         };
-        let target = if locomotion.gait.is_prone() {
+        let target = if matches!(
+            visual_pose(locomotion),
+            Pose::Gait(Gait::Crawl | Gait::Prone)
+        ) {
             PRONE_PITCH
         } else {
             0.0
         };
         let blend = 1.0 - (-PITCH_RATE * time.delta_secs()).exp();
-        model.pitch += (target - model.pitch) * blend;
+        if matches!(
+            visual_pose(locomotion),
+            Pose::Gait(Gait::CrouchIdle | Gait::CrouchWalk)
+        ) {
+            model.pitch = 0.0;
+        } else {
+            model.pitch += (target - model.pitch) * blend;
+        }
         let down = model.pitch / PRONE_PITCH;
         // Pitching about +X tips the head toward +Z, where the model faces.
         transform.rotation = Quat::from_rotation_x(model.pitch);
@@ -556,7 +659,10 @@ pub(super) fn swing_coat(
         let Ok((body, locomotion)) = stalkers.get(bone.player) else {
             continue;
         };
-        let target = if locomotion.gait.is_prone() {
+        let target = if matches!(
+            visual_pose(locomotion),
+            Pose::Gait(Gait::Crawl | Gait::Prone)
+        ) {
             Vec2::ZERO
         } else {
             let air = wind.velocity - locomotion.planar_velocity;
@@ -598,7 +704,7 @@ pub(super) fn resume_stalker_animation(
 mod tests {
     use super::*;
 
-    fn clip_file() -> (Gltf, [Handle<AnimationClip>; 5]) {
+    fn clip_file() -> (Gltf, [Handle<AnimationClip>; CLIPS.len()]) {
         let mut clips = Assets::<AnimationClip>::default();
         let wanted = std::array::from_fn(|_| clips.add(AnimationClip::default()));
         let extra = clips.add(AnimationClip::default());
@@ -625,13 +731,38 @@ mod tests {
             named_animations: default(),
             source: None,
         };
-        for (name, clip) in ["Crawl", "Idle", "Jump", "Run", "Walk"]
-            .into_iter()
-            .zip(wanted.iter())
-        {
+        for (&name, clip) in required_clip_names().iter().zip(wanted.iter()) {
             file.named_animations.insert(name.into(), clip.clone());
         }
         (file, wanted)
+    }
+
+    #[test]
+    fn avatar_actions_visual_phases_follow_controller_without_changing_gait() {
+        use super::super::actions::{JumpPose, Posture};
+        let mut locomotion = super::super::Locomotion {
+            gait: Gait::Jump,
+            jump_pose: JumpPose::Rising,
+            ..default()
+        };
+        assert_eq!(visual_pose(&locomotion), Pose::Gait(Gait::Jump));
+        locomotion.jump_pose = JumpPose::Falling;
+        assert_eq!(visual_pose(&locomotion), Pose::Fall);
+        locomotion.posture = Posture::Crouching;
+        assert_eq!(visual_pose(&locomotion), Pose::Gait(Gait::CrouchIdle));
+        locomotion.posture = Posture::Prone;
+        assert_eq!(visual_pose(&locomotion), Pose::Gait(Gait::Prone));
+        locomotion.posture = Posture::Standing;
+        locomotion.gait = Gait::Run;
+        locomotion.jump_pose = JumpPose::Landing { age: 0.03 };
+        assert_eq!(visual_pose(&locomotion), Pose::Land);
+        assert_eq!(locomotion.gait, Gait::Run);
+        locomotion.gait = Gait::CrouchIdle;
+        assert_eq!(visual_pose(&locomotion), Pose::Gait(Gait::CrouchIdle));
+        assert!(!locomotion.gait.is_moving());
+        assert!(!locomotion.gait.is_prone());
+        let phase = advance_stride_phase(0.1, Gait::CrouchWalk, Vec2::Y * 0.18, Vec2::Y);
+        assert!((phase - 0.3).abs() < 1e-5);
     }
 
     #[test]
@@ -890,7 +1021,7 @@ mod tests {
         use bevy::time::TimeUpdateStrategy;
 
         let mut clips = Assets::<AnimationClip>::default();
-        let handles: [Handle<AnimationClip>; 5] = std::array::from_fn(|_| {
+        let handles: [Handle<AnimationClip>; CLIPS.len()] = std::array::from_fn(|_| {
             let mut clip = AnimationClip::default();
             clip.set_duration(1.0);
             clips.add(clip)
@@ -942,7 +1073,7 @@ mod tests {
                 AnimationGraphHandle(graph),
                 StalkerAnimator {
                     player: owner,
-                    shown: Gait::Walk,
+                    shown: Gait::Walk.into(),
                     phase: 0.0,
                     previous_position: None,
                 },
@@ -987,7 +1118,7 @@ mod tests {
     #[test]
     fn avatar_clips_follow_the_controllers_accepted_step_in_the_same_update() {
         let mut clips = Assets::<AnimationClip>::default();
-        let handles: [Handle<AnimationClip>; 5] = std::array::from_fn(|_| {
+        let handles: [Handle<AnimationClip>; CLIPS.len()] = std::array::from_fn(|_| {
             let mut clip = AnimationClip::default();
             clip.set_duration(1.0);
             clips.add(clip)
@@ -1051,7 +1182,7 @@ mod tests {
                 AnimationGraphHandle(graph),
                 StalkerAnimator {
                     player: owner,
-                    shown: Gait::Idle,
+                    shown: Gait::Idle.into(),
                     phase: 0.0,
                     previous_position: Some(start.xz()),
                 },
