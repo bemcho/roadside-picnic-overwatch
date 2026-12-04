@@ -845,6 +845,25 @@ under the pause menu, unlike game time) and writes one `DeathOutcome` at the
 motion's beat; a respawn clears it. A system that moves a mortal NPC must skip
 a body with `Dying` (filter `Without<Dying>`), or it walks on mid-death.
 
+### Opt-in experimental avatar (separate app)
+
+The native `experimental-ragdoll` feature enables an optional Avian dependency.
+Only the explicit `--experimental-ragdoll` flag branches out of `main` before
+normal plugins are installed. The isolated `player/ragdoll_experiment` app does
+not create a `Player`, stock death, save, story, or Zone state. The control
+module owns its own actor root, named animation graph, replay vehicle and
+`Controlled → KnockedDown → Settling → GettingUp → Controlled` lifecycle.
+`FixedUpdate` sweeps the fixture contact against posed game pillars;
+`FixedPostUpdate` mirrors local rendered triangles and solids before the
+120 Hz physics step and samples solved poses after it. `PostUpdate` after
+animation but before transform propagation writes either interpolated physics
+or a checked recovery; only one source owns bones at once. The recovery root
+is the supported resting location, not the old impact point. The sandbox's
+F7 mire scenario also reuses actual game footing and rendered grade, and R/F8
+tear down transient simulation. See **Experimental ragdoll laboratory** in the
+world reference and **Experimental avatar laboratory** in the controls.
+This is not permission to replace or hook the stock avatar.
+
 ### Armored vehicle code path
 
 `Driving` points from the player entity to the occupied vehicle. A click while

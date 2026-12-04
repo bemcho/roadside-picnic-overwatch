@@ -3121,6 +3121,41 @@ the stalker stands still.
   `DeathMotion`), the remains' handoff; `recover_the_dead` clears `Dying` and
   `Maimed` on a `Respawn` (a load sends one too), dropping an outcome still held:
   the splash outlasts every beat, so only a death the respawn undoes is.
+- **Experimental ragdoll laboratory (A12, not the stock stalker):**
+  `src/player/ragdoll_experiment/{mod,scene,rig,ground,impact,timing}.rs`.
+  The separate native app is enabled only by both Cargo's non-default
+  `experimental-ragdoll` feature and `--experimental-ragdoll`; default game
+  builds have no runtime Avian dependency, and flagged runs never install the
+  stock save, gameplay, or death paths. The GLB and the five named stock
+  animations are not changed. The isolated actor walks at 2.0 m/s, runs at
+  4.2 m/s and hops normally; gait phase follows accepted travel. A deterministic
+  8 m/s armored-car fixture reuses the game's model, posed pillars and tire fit.
+  The sweep uses previous/current relative motion and accepted closing velocity;
+  crossing at 3 m/s or more relinquishes pose control before physical contact,
+  and the kinematic car supplies the actual impulse. Lesser/glancing touches
+  and the near-miss fixture remain controlled; hard landings preserve incoming
+  vertical velocity instead of applying a second shove. Avian 0.8 uses 120 Hz,
+  six substeps, 12 body proxies and 11 bounded joints derived from the real rig.
+  Locally mirrored terrain detail triangles and source-indexed upright pillars
+  remain around the actor and dynamic parts, not a second full-world simulation.
+  The experimental preview colors follow `Terrain::footing_at`; the mud color
+  is illustrative, not the production terrain shader or a new mire physics law.
+  The F7 fixture selects the shallow (at most 0.20 m water) baked mire sample
+  with rendered grade nearest 0.30 among grades 0.05–0.65; F7 drops the actor
+  5 m there and R returns to the firm-ground origin. F6 supplies a low ceiling
+  and terminating car crossing, F8 is a fatal-reset fixture, with no stock
+  death or save involvement. The feet/root remain animation-led until a real
+  handoff; physics writes the interpolated pose parent-first and teardown removes
+  its bodies/joints. Settling requires 0.6 s below 0.15 m/s and 0.8 rad/s; a
+  safe supported location and full standing reserve are checked before a
+  distinct face-up/down recovery. Each proposed key pose is checked against
+  terrain support and a conservative envelope of nearby pillars; an obstruction
+  or unsupported rise returns control to physics, rather than standing through it.
+  Esc stops the experiment's clocks and pose progress. No persistence; no
+  integration with the stock avatar until separate user approval. The acceptance
+  item in `todo-new.md` remains open until actual footage and performance and
+  lifecycle evidence prove the whole experiment.
+
 - **Sky & lighting** (`src/world/mod.rs`, `weather.rs`) use Bevy's physical `Atmosphere` with
   a `SunDisk` lit at `lux::RAW_SUNLIGHT` and a moon at `MOON_LUX`; the camera runs HDR at
   `Exposure { ev100: 13.0 }` by day, eased toward 9.0 at night by `light_the_sky`. Tune light

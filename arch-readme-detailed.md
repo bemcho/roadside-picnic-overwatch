@@ -1975,6 +1975,44 @@ from a witch's jelly) halves `walk_speed` and blocks run and jump in
 `move_player`, and `limp_maimed` (in `DeathPoseSystems`, before the capture)
 wobbles the left shin over the clip; `cure_in_yard` and a respawn clear it.
 
+#### Separate A12 sandbox (native flag and feature only)
+
+`main` branches before stock plugin construction to
+`player/ragdoll_experiment::run` only for the explicit supported flag. The
+sandbox loads the unchanged stalker GLB and named clips and instantiates an
+isolated root and a deterministic crossing fixture based on the car's
+`HullModel`/contact fit. No normal `Player`, `Died`, `SavePlugin` or stock
+scene is registered. The optional runtime Avian dependency is not in a default
+build; the headless A7 example remains independent.
+
+```mermaid
+flowchart LR
+  U["Update: immediate intent + accepted travel"] --> F["FixedUpdate: swept relative fixture contact"]
+  F --> G["FixedPostUpdate: bounded floor and pillar mirrors"]
+  G --> P["Avian: 120 Hz, six substeps"]
+  P --> S["sample solved poses and settling"]
+  S --> W["PostUpdate: after AnimationSystems; before TransformSystems"]
+  W --> B{"pose owner"}
+  B --> A["Controlled: named animation"]
+  B --> R["KnockedDown/Settling: interpolated physical bones"]
+  B --> K["GettingUp: checked face-up/down pose keys"]
+  K -->|"support or clearance fails"| R
+```
+
+The game floor mesh itself supplies triangles to the sandbox's rendered and
+physics tiles; terrain preview colors come from the game footing rather than
+a duplicate height or surface model. Nearby game pillars mirror by source
+entity/index, including the kinematic moving car, and release stale proxies
+as the local region changes. F7 moves the fixture to a shallow, sloped baked
+mire selected deterministically; it does not load the Zone's other scenery,
+anomalies or gameplay systems. Recovery starts from the physical pelvis
+location, checks support and a standing reserve, then validates proposed pose
+samples against terrain and solid envelopes; rejected samples restore the
+last clear pose and re-enter physics. Reset/fatal-override discards all bodies
+and joints and returns to the firm fixture. Camera position/aim follow a
+smoothed stable focus, not the tumbling bones' rotation. The user must approve
+any later stock integration separately.
+
 ### 7.5 Driving
 
 ```mermaid

@@ -8,7 +8,9 @@ use avian3d::prelude::{
 use bevy::prelude::*;
 
 use crate::player::STANDING;
-use crate::world::{Collider as GameCollider, Pillar, TERRAIN_HALF_SIZE, Terrain, support_height};
+use crate::world::{
+    Collider as GameCollider, Footing, Pillar, TERRAIN_HALF_SIZE, Terrain, support_height,
+};
 
 #[derive(Component)]
 pub(super) struct GroundAnchor;
@@ -50,7 +52,7 @@ pub(super) fn setup_ground(
     center: Vec2,
 ) {
     let material = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.39, 0.41, 0.27),
+        base_color: Color::WHITE,
         perceptual_roughness: 0.95,
         ..default()
     });
@@ -77,6 +79,26 @@ fn gather_tiles(needed: &mut HashSet<IVec2>, from: Vec2, to: Vec2) {
             needed.insert(IVec2::new(x, z));
         }
     }
+}
+
+fn vertices_for_color(mesh: &Mesh) -> impl Iterator<Item = Vec2> + '_ {
+    mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        .and_then(|v| v.as_float3())
+        .expect("terrain builds float3 positions")
+        .iter()
+        .map(|pos| Vec2::new(pos[0], pos[2]))
+}
+
+fn footing_color(footing: Footing) -> [f32; 4] {
+    let color = match footing {
+        Footing::Mud => Color::srgb(0.25, 0.17, 0.10),
+        Footing::Weeds => Color::srgb(0.39, 0.41, 0.27),
+        Footing::Earth => Color::srgb(0.50, 0.38, 0.23),
+        Footing::Rock | Footing::Gravel | Footing::SteppingStones => Color::srgb(0.40, 0.40, 0.36),
+        Footing::Asphalt | Footing::Metal => Color::srgb(0.28, 0.29, 0.29),
+    }
+    .to_linear();
+    [color.red, color.green, color.blue, color.alpha]
 }
 
 impl FloorTiles {
@@ -111,11 +133,18 @@ impl FloorTiles {
                     .iter()
                     .collect();
                 let faces = ids
-                    .chunks_exact(3)
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
                     .map(|t| [t[0] as u32, t[1] as u32, t[2] as u32])
                     .collect();
-                // These are blend weights for the game's custom terrain shader.
-                mesh.remove_attribute(Mesh::ATTRIBUTE_COLOR);
+                // The game's custom shader interprets its vertex colors as
+                // blend weights. The sandbox uses StandardMaterial, so replace
+                // them with a readable local footing preview (visual only).
+                let colors: Vec<[f32; 4]> = vertices_for_color(&mesh)
+                    .map(|at| footing_color(terrain.footing_at(at)))
+                    .collect();
+                mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
                 commands
                     .spawn((
                         RigidBody::Static,

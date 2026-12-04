@@ -5,7 +5,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets::STALKER_MODEL;
 use crate::player::vehicle::{HullModel, experiment_car_pose};
-use crate::world::{Collider, Pillar, Terrain};
+use crate::world::{BOGS, Collider, Footing, Pillar, Terrain};
 use crate::zone::HullKind;
 
 use super::{ground, impact, rig::Rig};
@@ -95,6 +95,7 @@ pub(super) struct Lab {
     upright: Vec<(Entity, Transform)>,
     stand: Option<Vec3>,
     face_up: bool,
+    fixture_center: Option<Vec2>,
     camera_focus: Option<Vec3>,
     pending_fall: Option<impact::Hit>,
     scene_ready: bool,
@@ -300,20 +301,24 @@ pub(super) fn input(world: &mut World) {
             } else {
                 clock.unpause();
             }
-            if lab.mode == Mode::Controlled {
-                if let Some(anim) = &lab.animator {
-                    if let Some(mut player) = world.get_mut::<AnimationPlayer>(anim.entity) {
-                        if lab.paused {
-                            player.pause_all();
-                        } else {
-                            player.resume_all();
-                        }
-                    }
+            if lab.mode == Mode::Controlled
+                && let Some(anim) = &lab.animator
+                && let Some(mut player) = world.get_mut::<AnimationPlayer>(anim.entity)
+            {
+                if lab.paused {
+                    player.pause_all();
+                } else {
+                    player.resume_all();
                 }
             }
         }
+        if keys.just_pressed(KeyCode::F8) {
+            fatal_override(world, &mut lab);
+            return;
+        }
         if keys.just_pressed(KeyCode::KeyR) {
             reset(world, &mut lab);
+            return;
         }
         if lab.paused || lab.rig.is_none() || lab.mode != Mode::Controlled {
             return;
@@ -349,14 +354,64 @@ pub(super) fn input(world: &mut World) {
             }
             begin_crossing(world, &mut lab, -Vec2::X, Vec2::ZERO, true);
         }
-        if keys.just_pressed(KeyCode::F5) {
-            if let Some(mut at) = lab.root.and_then(|root| world.get_mut::<Transform>(root)) {
-                at.translation.y += 5.0;
-                lab.grounded = false;
-                lab.velocity.y = 0.0;
-            }
+        if keys.just_pressed(KeyCode::F7) {
+            start_bog_drop(world, &mut lab);
+        } else if keys.just_pressed(KeyCode::F5) {
+            drop_actor(world, &mut lab);
         }
     });
+}
+
+/// Deterministically choose a moderate slope from the baked mire discs,
+/// using the exact detail triangles rather than the analytic normal.
+fn bog_fixture(terrain: &Terrain) -> Option<(Vec2, f32)> {
+    BOGS.iter()
+        .flat_map(|bog| {
+            [Vec2::ZERO, Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y]
+                .map(|offset| bog.at + offset * (bog.radius * 0.45))
+        })
+        .filter_map(|at| {
+            if terrain.footing_at(at) != Footing::Mud || terrain.water_depth_at(at.x, at.y) > 0.20 {
+                return None;
+            }
+            let grade = terrain.sampled_mesh_patch(at - 0.1, at + 0.1)?.grade_at(at);
+            (0.05..=0.65).contains(&grade).then_some((at, grade))
+        })
+        .min_by(|a, b| (a.1 - 0.30).abs().total_cmp(&(b.1 - 0.30).abs()))
+}
+
+fn start_bog_drop(world: &mut World, lab: &mut Lab) {
+    let Some((center, grade)) = bog_fixture(world.resource::<Terrain>()) else {
+        warn!("Experimental F7: no suitable shallow mire slope found");
+        return;
+    };
+    reset(world, lab);
+    lab.fixture_center = Some(center);
+    let start = point(world.resource::<Terrain>(), center);
+    if let Some(mut pose) = lab.root.and_then(|root| world.get_mut::<Transform>(root)) {
+        pose.translation = start;
+    }
+    pose_car(world, lab, center + Vec2::new(-10.0, -10.0), Vec2::Y);
+    // Teleport is a fixture setup, not an impact. The next fixed update
+    // gathers the rendered/physical terrain under its new anchor.
+    lab.last_body = None;
+    snap_camera(world, lab, start + Vec3::Y * 3.0);
+    drop_actor(world, lab);
+    info!("Experimental mud drop: center={center:?} grade={grade:.3}");
+}
+
+fn drop_actor(world: &mut World, lab: &mut Lab) {
+    if let Some(mut at) = lab.root.and_then(|root| world.get_mut::<Transform>(root)) {
+        at.translation.y += 5.0;
+        lab.grounded = false;
+        lab.velocity.y = 0.0;
+    }
+}
+
+/// The isolated fatal override is intentionally just a fixture respawn.
+fn fatal_override(world: &mut World, lab: &mut Lab) {
+    reset(world, lab);
+    info!("Experimental fatal override: transient simulation cleared");
 }
 
 fn begin_crossing(
@@ -401,7 +456,9 @@ fn reset(world: &mut World, lab: &mut Lab) {
     }
     pose_car(world, lab, CENTER + Vec2::new(-10.0, -10.0), Vec2::Y);
     lab.mode = Mode::Controlled;
+    lab.fixture_center = None;
     lab.crossing = None;
+    lab.car_hit = false;
     lab.velocity = Vec3::ZERO;
     lab.angular_velocity = Vec3::ZERO;
     lab.stride = 0.0;
@@ -412,7 +469,8 @@ fn reset(world: &mut World, lab: &mut Lab) {
     lab.rest_clock = 0.0;
     lab.recovery_start.clear();
     lab.stand = None;
-    lab.camera_focus = None;
+    let aim = point(world.resource::<Terrain>(), CENTER) + Vec3::Y;
+    snap_camera(world, lab, aim);
     play(world, lab, 0);
     info!("Experimental fixture reset");
 }
@@ -442,10 +500,10 @@ fn play(world: &mut World, lab: &mut Lab, gait: usize) {
             player.play(anim.nodes[gait]).repeat();
             anim.playing = gait;
         }
-        if matches!(gait, 1 | 2) {
-            if let Some(active) = player.animation_mut(anim.nodes[gait]) {
-                active.set_seek_time(lab.stride * duration).set_speed(0.0);
-            }
+        if matches!(gait, 1 | 2)
+            && let Some(active) = player.animation_mut(anim.nodes[gait])
+        {
+            active.set_seek_time(lab.stride * duration).set_speed(0.0);
         }
     }
 }
@@ -482,8 +540,9 @@ pub(super) fn control(world: &mut World) {
             direction.x * right + direction.y * forward
         });
         let delta = direction * if run { RUN } else { WALK } * dt;
+        let center = lab.fixture_center.unwrap_or(CENTER);
         let mut xz =
-            (old.xz() + delta).clamp(CENTER - Vec2::splat(12.0), CENTER + Vec2::splat(12.0));
+            (old.xz() + delta).clamp(center - Vec2::splat(12.0), center + Vec2::splat(12.0));
         let before = pose.rotation;
         if direction != Vec2::ZERO {
             let desired = Quat::from_rotation_y(direction.x.atan2(direction.y));
@@ -587,29 +646,26 @@ pub(super) fn advance_fixture(world: &mut World) {
                 crossing.origin + crossing.direction * crossing.distance,
                 crossing.direction,
             );
-            if let (Some(old), Some(car)) = (old, lab.car) {
-                if let (Some(new), Some(collider)) =
+            if let (Some(old), Some(car)) = (old, lab.car)
+                && let (Some(new), Some(collider)) =
                     (world.get::<Transform>(car), world.get::<Collider>(car))
-                {
-                    if !lab.car_hit && lab.mode == Mode::Controlled {
-                        let hit = collider
-                            .posed(&GlobalTransform::from(old))
-                            .zip(collider.posed(&GlobalTransform::from(*new)))
-                            .filter_map(|(p, q)| {
-                                impact::sweep(old_body, body, lab.velocity, p, q, dt)
-                            })
-                            .min_by(|first, second| first.fraction.total_cmp(&second.fraction));
-                        if let Some(hit) = hit {
-                            if lab.pending_fall.is_none() {
-                                lab.pending_fall = Some(hit);
-                            }
-                            lab.car_hit = true;
-                            if crossing.hold_on_hit {
-                                // Leave the fixture parked near the roof rather
-                                // than sweep the actor through it and away.
-                                crossing.end = crossing.distance + 0.9;
-                            }
-                        }
+                && !lab.car_hit
+                && lab.mode == Mode::Controlled
+            {
+                let hit = collider
+                    .posed(&GlobalTransform::from(old))
+                    .zip(collider.posed(&GlobalTransform::from(*new)))
+                    .filter_map(|(p, q)| impact::sweep(old_body, body, lab.velocity, p, q, dt))
+                    .min_by(|first, second| first.fraction.total_cmp(&second.fraction));
+                if let Some(hit) = hit {
+                    if lab.pending_fall.is_none() {
+                        lab.pending_fall = Some(hit);
+                    }
+                    lab.car_hit = true;
+                    if crossing.hold_on_hit {
+                        // Leave the fixture parked near the roof rather
+                        // than sweep the actor through it and away.
+                        crossing.end = crossing.distance + 0.9;
                     }
                 }
             }
@@ -624,10 +680,10 @@ pub(super) fn advance_fixture(world: &mut World) {
         let Some(mut rig) = lab.rig.take() else {
             return;
         };
-        if let Some(anim) = &lab.animator {
-            if let Some(mut player) = world.get_mut::<AnimationPlayer>(anim.entity) {
-                player.stop_all();
-            }
+        if let Some(anim) = &lab.animator
+            && let Some(mut player) = world.get_mut::<AnimationPlayer>(anim.entity)
+        {
+            player.stop_all();
         }
         // The sweep changes pose owner before contact; the kinematic car
         // or terrain solver delivers the impulse at the true contact point.
@@ -865,6 +921,17 @@ fn advance_recovery(world: &mut World, lab: &mut Lab, rig: &mut Rig, dt: f32) {
     }
 }
 
+fn snap_camera(world: &mut World, lab: &mut Lab, aim: Vec3) {
+    // Fixture teleports are not traversed by the camera. Ordinary movement
+    // and physics still follow a stable filtered focus.
+    lab.camera_focus = Some(aim);
+    let mut cameras = world.query_filtered::<&mut Transform, With<LabCamera>>();
+    for mut camera in cameras.iter_mut(world) {
+        *camera =
+            Transform::from_translation(aim + Vec3::new(5.5, 3.8, -7.5)).looking_at(aim, Vec3::Y);
+    }
+}
+
 pub(super) fn presentation(world: &mut World) {
     world.resource_scope(|world, mut lab: Mut<Lab>| {
         let at = if matches!(lab.mode, Mode::KnockedDown | Mode::Settling) {
@@ -886,10 +953,96 @@ pub(super) fn presentation(world: &mut World) {
         let mut labels = world.query_filtered::<&mut Text, With<LabLabel>>();
         for mut label in labels.iter_mut(world) {
             label.0 = format!(
-                "EXPERIMENTAL RAGDOLL — no saves\n{:?} {}\nWASD / Shift / Space | F1 front, F2 rear, F3 oblique, F4 miss, F5 drop, F6 low roof | R reset | Esc pause | Q quit",
+                "EXPERIMENTAL RAGDOLL — no saves\n{:?} {}\nWASD / Shift / Space | F1 front, F2 rear, F3 oblique, F4 miss, F5 drop, F6 low roof, F7 muddy slope, F8 fatal reset | R reset | Esc pause | Q quit",
                 lab.mode,
                 if lab.paused { "(paused)" } else { "" }
             );
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::rig::tests::{proof_app, stalker_fixture};
+    use super::*;
+    use avian3d::prelude::RigidBody;
+
+    #[test]
+    fn avatar_proxy_f7_is_an_actual_shallow_mire_slope() {
+        let terrain = Terrain::new();
+        let (center, grade) = bog_fixture(&terrain).expect("baked mire with rendered slope");
+        assert_eq!(terrain.footing_at(center), Footing::Mud);
+        assert!((0.05..=0.65).contains(&grade));
+        assert!(terrain.water_depth_at(center.x, center.y) <= 0.20);
+        assert_eq!(bog_fixture(&terrain), Some((center, grade)));
+        println!("F7 fixture: {center:?}, grade {grade:.3}");
+    }
+
+    #[test]
+    fn avatar_lifecycle_pending_hit_is_consumed_once_and_fatal_override_tears_down() {
+        let mut app = proof_app();
+        let world = app.world_mut();
+        let root = stalker_fixture(world);
+        let rig = Rig::resolve(world, root).expect("real bind fixture");
+        world.insert_resource(Terrain::new());
+        world.init_resource::<ButtonInput<KeyCode>>();
+        world.insert_resource(Lab {
+            root: Some(root),
+            rig: Some(rig),
+            pending_fall: Some(impact::Hit {
+                point: Vec3::Y,
+                velocity: Vec3::Z,
+                fraction: 0.0,
+            }),
+            fixture_center: Some(Vec2::ONE),
+            ..default()
+        });
+        let body_count = |world: &mut World| world.query::<&RigidBody>().iter(world).count();
+        let baseline = body_count(world);
+        assert_eq!(world.resource::<Lab>().mode, Mode::Controlled);
+        advance_fixture(world);
+        assert_eq!(world.resource::<Lab>().mode, Mode::KnockedDown);
+        assert_eq!(body_count(world), baseline + 12);
+        for _ in 0..4 {
+            advance_fixture(world);
+        }
+        assert_eq!(body_count(world), baseline + 12);
+        // Pause freezes transition and physics clocks while down.
+        let before = world
+            .resource::<Lab>()
+            .rig
+            .as_ref()
+            .unwrap()
+            .hips(world)
+            .unwrap();
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Escape);
+        input(world);
+        assert!(world.resource::<Time<Virtual>>().is_paused());
+        for _ in 0..3 {
+            app.update();
+            sample_physics(app.world_mut());
+        }
+        let world = app.world_mut();
+        let lab = world.resource::<Lab>();
+        assert!(lab.paused);
+        assert_eq!(lab.rest_clock, 0.0);
+        assert_eq!(lab.rig.as_ref().unwrap().hips(world).unwrap(), before);
+        // Fatal override is available while paused and restores baseline bodies.
+        world.resource_mut::<ButtonInput<KeyCode>>().clear();
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::F8);
+        input(world);
+        let lab = world.resource::<Lab>();
+        assert_eq!(lab.mode, Mode::Controlled);
+        assert!(lab.pending_fall.is_none() && lab.crossing.is_none());
+        assert!(lab.fixture_center.is_none() && lab.stand.is_none());
+        assert_eq!(body_count(world), baseline);
+        assert_eq!(
+            world.get::<Transform>(root).unwrap().translation.xz(),
+            CENTER
+        );
+    }
 }

@@ -755,7 +755,7 @@ impl Rig {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -776,7 +776,7 @@ mod tests {
     }
     // Bind transforms sampled from the shipped GLB (meters at unit scale).
     // Deliberately include nonidentity arm and leg rotations.
-    fn stalker_fixture(world: &mut World) -> Entity {
+    pub(in crate::player::ragdoll_experiment) fn stalker_fixture(world: &mut World) -> Entity {
         let root = world.spawn(Transform::from_xyz(0.0, 1.0, 0.0)).id();
         let model = world
             .spawn((Transform::from_scale(Vec3::splat(1.84)), ChildOf(root)))
@@ -875,7 +875,7 @@ mod tests {
         root
     }
 
-    fn proof_app() -> App {
+    pub(in crate::player::ragdoll_experiment) fn proof_app() -> App {
         use bevy::app::{TaskPoolOptions, TaskPoolPlugin};
         use bevy::time::TimeUpdateStrategy;
         use std::time::Duration;
