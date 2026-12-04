@@ -48,11 +48,13 @@ of `todo-issues.md`, delete that entry there in the same commit.
 
 ### Responsive avatar and selective ragdolls
 
-**Agent 2 ready:** **A4** is ready (A1-A3 verified; A3's paired gait/audio
-proof is under the 2026-12-04 Avatar A3 review). **A12** is complete as an
-opt-in sandbox only; the recorded evidence and limitations are in
+**Agent 2 ready:** **A5** and **A6** are ready (A1-A4 verified). A4's
+headroom/crouch, responsive jump and scratch-save restore evidence is in
+`/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A4/README.md`;
+A3's paired gait/audio proof is under the 2026-12-04 Avatar A3 review.
+**A12** is complete as an opt-in sandbox only; its recorded evidence and
+limitations are in
 `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A12/report.md`.
-A5 and A6 wait for A4.
 A8-A11 retain their listed dependencies and the ragdoll rollout hold below;
 assignment does not authorize stock-avatar integration. Keep each item open
 until its own evidence is in.
@@ -73,7 +75,6 @@ instructions to wire ragdolls into ordinary gameplay. A1-A6 are unaffected.
 Passing tests, recording footage, or merging the sandbox does not lift the hold:
 integration or replacement needs the user's separate, explicit approval.
 
-- [ ] **[agent-2]** **Avatar A4: Add real crouch and responsive jump/landing.** Add `src/player/actions.rs` and update `player/{mod,animation}.rs`, the rig generator and affected gait consumers. Introduce exclusive-action priority, proposed Left Alt crouch with headroom-aware collider, and takeoff/air/landing presentation; preserve Ctrl prone/crawl and Space jump. **Done when:** `avatar_actions_` tests prove same-frame valid jump, no ordinary landing lock, safe blocked standing, unchanged prone behavior and one action owner; render on uneven ground. Plan task A4; depends on A1+A2+A3.
 - [ ] **[agent-2]** **Avatar A5: Add a deliberate collision-safe roll.** In `player/{actions,mod,animation,effort}.rs` and the rig generator, implement roll with a non-conflicting binding as an authored action, not ragdoll motion; use bounded collision-safe travel, limited steering, reduced range under burden and prompt recovery when blocked. No invulnerability frames. **Done when:** `avatar_roll_` tests and wall/slope/mud recordings prove immediate acceptance, no tunneling/deep-water bypass and no unexpected queued roll. Plan task A5; depends on A4.
 - [ ] **[agent-2]** **Avatar A6: Animate interruptible artefact pickup.** In `player/{actions,animation}.rs`, `zone/collect.rs` and the rig generator, replace immediate claiming with proximity-initiated reach/bend and exactly-once hand-contact commit. Recheck reach/target and future capacity provider at contact; cancel pre-contact on movement, jump, roll or takeover without granting/losing an item. Never force movement into an anomaly. **Done when:** `avatar_pickup_` and collection tests cover interruption, missing targets, repeated contact, pause/unseen rigs and old saves; recovery after commit is cancellable. Plan task A6; depends on A4. No inventory implementation.
 - [ ] **[agent-2]** **Avatar A8: Mirror bounded local collision for ragdolls.** Add `src/player/ragdoll/collision.rs` using Terrain's rendered-surface triangulation, `Collider::posed`, source-entity tracking and kinematic vehicle proxies. Keep required proxies across visual streaming, remove/update crushed/moved/despawned sources, and expand before a body escapes its region. **Done when:** `avatar_proxy_` tests cover surface agreement, tile edges, moving vehicles, thin obstacles and source removal; counts remain bounded. Plan task A8; depends on A7. No full-world physics conversion.

@@ -3186,8 +3186,9 @@ the stalker stands still.
   The separate native app is enabled only by both Cargo's non-default
   `experimental-ragdoll` feature and `--experimental-ragdoll`; default game
   builds have no runtime Avian dependency, and flagged runs never install the
-  stock save, gameplay, or death paths. The GLB and the five named stock
-  animations are not changed. The isolated actor walks at 2.0 m/s, runs at
+  stock save, gameplay, or death paths. The lab reuses the stock GLB,
+  resolving Idle, Walk, Run and Jump by name; A4 added stock clips and
+  shortened Jump without connecting the lab to the ordinary controller. The isolated actor walks at 2.0 m/s, runs at
   4.2 m/s and hops normally; gait phase follows accepted travel. A deterministic
   8 m/s armored-car fixture reuses the game's model, posed pillars and tire fit.
   The sweep uses previous/current relative motion and accepted closing velocity;

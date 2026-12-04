@@ -1746,7 +1746,7 @@ Characters are rigged GLBs that share one clip set. Pick the case first:
 
 | What | Where | Why |
 |---|---|---|
-| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, A-pose (`--a-pose`, arms fitted from the front silhouette by `tools/fit_held_out_arms.py`), `--armature`, `--weights-from`, player-only `--player-locomotion`), then `compress_glb_textures.py` | every rig keeps the five base names; the player-only option improves Walk/Run without changing shared rigs. `--tavern` adds seven named actions and `--drape` puts seated cloth on the legs |
+| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, A-pose (`--a-pose`, arms fitted from the front silhouette by `tools/fit_held_out_arms.py`), `--armature`, `--weights-from`, player-only `--player-locomotion`), then `compress_glb_textures.py` | every rig keeps the five base names; the player-only option improves Walk/Run/Jump and adds CrouchIdle/CrouchWalk/JumpFall/JumpLand without changing shared rigs. `--tavern` adds seven named actions and `--drape` puts seated cloth on the legs |
 | Clip contract | `required_clip_names` in `src/player/animation.rs`; `IDLE_CLIP`/`WALK_CLIP` in `guards.rs` and `townsfolk.rs` | the player and tavern resolve names; guards, townsfolk and crew still use indices 1 and 4, so preserve those rigs' clip order |
 | NPC model paths | `GUARDS` or `TOWNSFOLK`/`TOWNSFOLK_FAR` in `src/assets/mod.rs` (the far tier shares the near clips) | preload and the far swap iterate these tables |
 | NPC role or post | `Role` and `WALKERS` in `townsfolk.rs`, or the posts and sentries in `guards.rs` | one table per population keeps placement deterministic |
