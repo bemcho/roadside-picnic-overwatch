@@ -19,7 +19,8 @@ use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::story::expedition::{Leg, MORNING, Walk, WalkScene, borscht_door};
 use crate::story::{Chapter, Finished};
 use crate::world::{
-    Collider, Explored, MapMarks, Slung, Terrain, WorldClock, drop_spot, landing_spot, parked_car,
+    Collider, Explored, Helicopter, MapMarks, Slung, Terrain, Unclimbable, Weight, WorldClock,
+    drop_spot, landing_spot, parked_car,
 };
 use crate::zone::carry::PlacedProps;
 use crate::zone::collect::Claimed;
@@ -495,6 +496,19 @@ type SavedStalker<'w, 's> = Query<
     With<Player>,
 >;
 
+type SavedSolids<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Collider,
+        &'static GlobalTransform,
+        Has<Unclimbable>,
+        Has<Seat>,
+        Has<Helicopter>,
+        Option<&'static Weight>,
+    ),
+>;
+
 /// The resources the save reads, as [`RestoredResources`] restores them.
 type SavedResources<'w> = (
     Option<Res<'w, Explored>>,
@@ -538,7 +552,7 @@ fn save_progress(
         claimed,
         (wrecks, fleet, carried, bald_impacts, nuts, placed, map_marks, dropped),
     ): SavedResources,
-    (stalkers, _solids): (SavedStalker, Query<(&Collider, &GlobalTransform)>),
+    (stalkers, _solids): (SavedStalker, SavedSolids),
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
     seats: Query<(&Transform, &Seat, Has<Slung>), Without<Player>>,
     carriers: Query<&Carrier>,

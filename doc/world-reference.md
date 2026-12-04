@@ -3461,6 +3461,8 @@ the stalker stands still.
   Save writes the usual position field using a nearby supported clear
   standing point (search radii 0.5, 1, 2, 3 and 4 m around the displaced
   root, with the hangar as the last resort), never a physical pose or joint.
+  Moving/boardable hulls, unclimbable objects and crushable light props
+  cannot support this persisted position; they still obstruct standing.
   For an opt-in scratch-save check, `--stage-natural-impact` enables F9
   (ordinary traffic sedan starts in motion and runs through the normal
   yielding/braking mover), F10 (4 m airborne start, normal freefall and

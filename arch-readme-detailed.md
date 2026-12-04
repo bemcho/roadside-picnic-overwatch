@@ -2223,7 +2223,8 @@ invalidates the pending knockdown and clears the old physical rig;
 existing save restoration selects the actual logical root. Dying removes
 physical segments but leaves the displayed silhouette for the authored
 death systems; save while physically down selects a nearby clear standing
-point with the same persistent schema. Render visibility only suspends
+point with the same persistent schema and does not rely on movable hulls
+for support. Render visibility only suspends
 animation graphs, never the physical simulation. The optional
 `--stage-natural-impact` helper creates a starting traffic/airborne setup
 without directly emitting an impact.
