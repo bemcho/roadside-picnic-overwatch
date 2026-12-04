@@ -71,7 +71,9 @@ pub(crate) use explosions::Blast;
 pub(crate) use footing::contact_under;
 pub use footing::{Footing, Underfoot, footing_under};
 pub(crate) use golden_sphere::{SPHERE_LAYER, SPHERE_SHADOW_LAYER};
-pub(crate) use ground_fog::{CAMERA_FAR, camera_distance_fog, camera_fog};
+pub(crate) use ground_fog::{
+    CAMERA_FAR, VAPOR_SOURCES, VaporFog, camera_distance_fog, camera_fog, fog_tendency,
+};
 pub(crate) use helicopters::Helicopter;
 #[cfg(test)]
 pub(crate) use hydrology::SWAMP;
@@ -179,6 +181,7 @@ impl Plugin for WorldPlugin {
         .init_resource::<Terrain>()
         .init_resource::<crush::Trampled>()
         .init_resource::<PlantsGrowing>()
+        .init_resource::<VaporFog>()
         .init_resource::<RescueMenu>()
         .insert_resource(UhdFiles(uhd_files()))
         .add_message::<tree_fall::TreeBreak>()

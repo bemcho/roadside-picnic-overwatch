@@ -120,6 +120,7 @@ impl Plugin for ZonePlugin {
                 (
                     anomalies::restore_discoveries,
                     tells::dress_anomalies,
+                    tells::vapor::dress_vapor,
                     anomalies::cycle_anomalies,
                     anomalies::send_shimmers,
                     tells::drift_shimmers,
@@ -178,6 +179,8 @@ impl Plugin for ZonePlugin {
                     tells::turn_shadows,
                     tells::crackle_lightning,
                     tells::waver_haze,
+                    tells::vapor::raise_vapor,
+                    tells::vapor::feed_vapor_fog,
                     (
                         tells::weathered::dress_weathered,
                         tells::weathered::animate_weathered,

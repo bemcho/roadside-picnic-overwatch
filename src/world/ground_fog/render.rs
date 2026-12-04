@@ -72,7 +72,15 @@ pub(crate) struct GroundFog {
     /// The view's clear pocket: the focus (x, z), the radius clear around it
     /// and the distance clear from the camera.
     pub(super) mist_clear: Vec4,
+    /// Dense vapor over the nearest heat patches and fluff, where the fog
+    /// thickens: each (x, z, radius, strength), none where the strength is 0.
+    pub(super) vapor: [Vec4; VAPOR_SOURCES],
+    /// The dense vapor's top (m above the ground) and its extinction (1/m).
+    pub(super) vapor_look: Vec4,
 }
+
+/// How many patches the fog pass thickens at once.
+pub(crate) const VAPOR_SOURCES: usize = 4;
 
 /// The fog field texture, shared with the render world.
 #[derive(Resource, Clone, ExtractResource)]
