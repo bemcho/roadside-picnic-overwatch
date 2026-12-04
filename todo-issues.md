@@ -27,6 +27,24 @@ suggested fix.
 - **Where / when:** `tools/walk.sh`; found 2026-12-02 by the zone-dressing rebase playtest.
 - **Fix:** resolve `-b` with `realpath` (or accept `~`) before use, and say so in the usage line and in the bevy-game-dev skill's playtest notes.
 
+## DressingLab's default 20 000 annealing iterations fail coverage on the saturated table
+
+- **What:** After the saturation wave (773 anomalies), DressingLab at its default 20 000 iterations reaches coverage 0.85 and fails `--strict`; 120 000 gave 0.88; 400 000 gave 0.94, which passes.
+- **Where / when:** `~/Projects/Hobby/julia-projects/DressingLab`, `bake_dressing`; found 2026-12-04 by the zone-saturation re-bake.
+- **Fix:** raise the default (or scale it with the row count) and say so in the julia-tools skill's DressingLab section.
+
+## `cargo clippy --release --tests` has errors that the gate does not see
+
+- **What:** The gate runs `cargo clippy --release -- -D warnings` (no `--tests`), so test code is never linted; adding `--tests` shows errors that were already there (`src/zone/wreck.rs:591`, `chunks_exact`, `from_home`, and others).
+- **Where / when:** `src/zone/wreck.rs` and other test modules; found 2026-12-04 by the zone-saturation worker.
+- **Fix:** fix the existing errors, then add `--tests` to the gate in agentic-tooling `testing/roadside-queue/rpq`.
+
+## The footprint bake silently keeps a stale committed table when the row set is re-ordered
+
+- **What:** Re-baking the wave without first truncating `src/zone/footprint/rows.rs` to rows 0-152 keeps the stale committed rows, misaligned against the new scatter rows; it showed once as a footprint clash at rows 567 and 601.
+- **Where / when:** `src/zone/footprint_bake.rs`; found 2026-12-04 by the zone-saturation re-bake.
+- **Fix:** make the bake refuse a table whose row count or digest does not match the scatter rows, or state the truncation step in `doc/world-reference.md`.
+
 # Game items carried over from `doc/to-do.txt`
 
 Moved here on 2026-12-01 when `doc/to-do.txt` was dropped for `todo-new.md`;
