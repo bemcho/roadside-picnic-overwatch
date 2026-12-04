@@ -125,6 +125,7 @@ struct Pose {
 struct Body {
     entity: Entity,
     center: Vec3,
+    scale: f32,
     previous: Pose,
     current: Pose,
 }
@@ -136,6 +137,8 @@ pub(super) struct Rig {
     bodies: Vec<Body>,
     joints: Vec<Entity>,
     pub(super) raw_angular_peak: f32,
+    pub(super) max_joint_gap: f32,
+    pub(super) max_floor_penetration: f32,
 }
 
 fn global(world: &World, mut entity: Entity) -> Option<GlobalTransform> {
@@ -310,17 +313,32 @@ fn blend_local(from: Transform, to: Transform, t: f32) -> Transform {
 fn part_bottom(pose: Transform, part: &Part) -> Vec3 {
     let center = pose.translation + pose.rotation * (pose.scale * part.center);
     let scale = pose.scale.x;
-    let extent = match part.shape {
+    let local_up = pose.rotation.inverse() * Vec3::Y;
+    match part.shape {
         Shape::Box(size) => {
-            let local = pose.rotation.inverse() * Vec3::Y;
-            local.abs().dot(size * 0.5) * scale
+            let sign = |value: f32| {
+                if value.abs() < 1e-6 {
+                    0.0
+                } else {
+                    value.signum()
+                }
+            };
+            let contact = Vec3::new(sign(local_up.x), sign(local_up.y), sign(local_up.z));
+            center - pose.rotation * (contact * size * (scale * 0.5))
         }
         Shape::Capsule { radius, length } => {
-            (radius + (length * 0.5 - radius) * (pose.rotation * Vec3::Y).y.abs()) * scale
+            let axis = pose.rotation * Vec3::Y;
+            let direction = if axis.y.abs() < 1e-6 {
+                0.0
+            } else {
+                axis.y.signum()
+            };
+            center
+                - axis * (direction * (length * 0.5 - radius) * scale)
+                - Vec3::Y * (radius * scale)
         }
-        Shape::Sphere(radius) => radius * scale,
-    };
-    center - Vec3::Y * extent
+        Shape::Sphere(radius) => center - Vec3::Y * (radius * scale),
+    }
 }
 
 impl Rig {
@@ -342,6 +360,8 @@ impl Rig {
             bodies: Vec::new(),
             joints: Vec::new(),
             raw_angular_peak: 0.0,
+            max_joint_gap: 0.0,
+            max_floor_penetration: 0.0,
         })
     }
 
@@ -364,6 +384,8 @@ impl Rig {
             .expect("resolved actor")
             .compute_transform();
         self.raw_angular_peak = 0.0;
+        self.max_joint_gap = 0.0;
+        self.max_floor_penetration = 0.0;
         for (index, part) in PARTS.iter().enumerate() {
             let pose = global(world, self.bind[part.bone].0)
                 .expect("resolved bone")
@@ -405,10 +427,12 @@ impl Rig {
                     body_layers(index),
                 ))
                 .id();
+            let pose_scale = pose.scale.x;
             let pose = Pose { position, rotation };
             self.bodies.push(Body {
                 entity,
                 center,
+                scale: pose_scale,
                 previous: pose,
                 current: pose,
             });
@@ -531,6 +555,57 @@ impl Rig {
                 self.raw_angular_peak = self.raw_angular_peak.max(w.0.length());
             }
         }
+        self.max_joint_gap = self.max_joint_gap.max(self.joint_gap(world));
+    }
+
+    fn joint_gap(&self, world: &World) -> f32 {
+        let mut peak = 0.0_f32;
+        for (index, part) in PARTS.iter().enumerate().skip(1) {
+            let Some(parent_index) = part.parent else {
+                continue;
+            };
+            let Some(&joint) = self.joints.get(index - 1) else {
+                continue;
+            };
+            let Some(parent) = self.bodies.get(parent_index) else {
+                continue;
+            };
+            let Some(child) = self.bodies.get(index) else {
+                continue;
+            };
+            let anchors = if let Some(ball) = world.get::<SphericalJoint>(joint) {
+                ball.local_anchor1().zip(ball.local_anchor2())
+            } else if let Some(hinge) = world.get::<RevoluteJoint>(joint) {
+                hinge.local_anchor1().zip(hinge.local_anchor2())
+            } else {
+                None
+            };
+            if let Some((a, b)) = anchors {
+                let p = parent.current;
+                let q = child.current;
+                peak =
+                    peak.max((p.position + p.rotation * a).distance(q.position + q.rotation * b));
+            }
+        }
+        peak
+    }
+
+    /// Sample at the physical proxy's lowest world point. The terrain callback
+    /// comes from the sandbox's rendered triangle height query, not a plane.
+    /// On sloping ground this is a support-point overlap estimate, not an
+    /// exact contact manifold penetration.
+    pub(super) fn measure_floor(&mut self, height_at: impl Fn(Vec2) -> f32) {
+        for (part, body) in PARTS.iter().zip(&self.bodies) {
+            let pose = Transform::from_translation(
+                body.current.position - body.current.rotation * body.center,
+            )
+            .with_rotation(body.current.rotation)
+            .with_scale(Vec3::splat(body.scale));
+            let support = part_bottom(pose, part);
+            self.max_floor_penetration = self
+                .max_floor_penetration
+                .max(height_at(support.xz()) - support.y);
+        }
     }
 
     pub(super) fn write_pose(&self, world: &mut World, alpha: f32) {
@@ -650,6 +725,38 @@ impl Rig {
         }
         if let Some(mut pose) = world.get_mut::<Transform>(hip) {
             pose.translation += parent.affine().inverse().transform_vector3(shift);
+        }
+    }
+
+    /// Correct the root-level authored support plane for the actual sloping
+    /// surface without moving the standing root. The caller calculates the
+    /// maximum terrain-minus-sample height and still checks solid clearance.
+    pub(super) fn align_recovery_support(
+        &self,
+        world: &mut World,
+        fraction: f32,
+        height_delta: f32,
+    ) {
+        if !(0.0..1.0).contains(&fraction) || fraction == 0.0 || !height_delta.is_finite() {
+            return;
+        }
+        let hip = self.bind[0].0;
+        let Some(parent) = world
+            .get::<ChildOf>(hip)
+            .and_then(|p| global(world, p.parent()))
+        else {
+            return;
+        };
+        // Keep exact captured endpoints. Interior corrections follow actual
+        // support, tapering only just before the animation regains ownership.
+        let envelope = (fraction / 0.10)
+            .min((1.0 - fraction) / 0.10)
+            .clamp(0.0, 1.0);
+        if let Some(mut pose) = world.get_mut::<Transform>(hip) {
+            pose.translation += parent
+                .affine()
+                .inverse()
+                .transform_vector3(Vec3::Y * height_delta * envelope);
         }
     }
 
@@ -965,6 +1072,7 @@ pub(super) mod tests {
             app.update();
             let world = app.world_mut();
             rig.sample(world);
+            rig.measure_floor(|_| 0.0);
             rig.write_pose(world, 1.0);
             for (index, part) in PARTS.iter().enumerate() {
                 let body = &rig.bodies[index];
@@ -1017,6 +1125,8 @@ pub(super) mod tests {
         );
         assert!(end.y < start.y - 0.7 && end.z > 0.15);
         assert!(peak_gap < 0.02);
+        assert!((rig.max_joint_gap - peak_gap).abs() < 1e-5);
+        assert!((rig.max_floor_penetration + low).abs() < 1e-5);
         assert!(low > -0.04);
         assert!(rig.raw_angular_peak < 35.0);
         assert!(max_rest < 0.8);
@@ -1111,6 +1221,29 @@ pub(super) mod tests {
                         "planted boot midpoint"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn avatar_recovery_support_aligns_to_sloping_ground() {
+        let mut world = World::new();
+        let root = stalker_fixture(&mut world);
+        let rig = Rig::resolve(&world, root).expect("rig");
+        let target = rig.bind_pose();
+        let terrain = |p: Vec2| 1.0 + 0.25 * p.y;
+        for fraction in [0.25, 0.52, 0.76] {
+            for face_up in [true, false] {
+                rig.recovery_pose(&mut world, fraction, face_up, &target, &target);
+                let overlap = |world: &World| {
+                    rig.recovery_points(world)
+                        .iter()
+                        .map(|p| terrain(p.xz()) - p.y)
+                        .fold(f32::NEG_INFINITY, f32::max)
+                };
+                let correction = overlap(&world);
+                rig.align_recovery_support(&mut world, fraction, correction);
+                assert!(overlap(&world).abs() < 1e-4);
             }
         }
     }
