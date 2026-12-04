@@ -211,25 +211,44 @@ fn accepted_velocity(
     now: Transform,
     motion: &Locomotion,
     dt: f32,
-) -> Vec3 {
+) -> (Vec3, Vec3) {
     let delta = before.map_or(Vec3::ZERO, |prior| now.translation - prior.translation);
-    let horizontal = if dt > 0.0 && delta.xz().length() <= 6.0 * dt + 0.05 {
+    let accepted =
+        dt > 0.0 && delta.xz().length() <= 6.0 * dt + 0.05 && delta.y.abs() <= 20.0 * dt + 0.10;
+    let horizontal = if accepted {
         (delta.xz() / dt).clamp_length_max(6.0)
     } else {
         Vec2::ZERO
     };
-    Vec3::new(
-        horizontal.x,
-        if motion.grounded {
-            0.0
-        } else {
-            motion.vertical_speed
-        },
-        horizontal.y,
+    let angular = if accepted {
+        before.map_or(Vec3::ZERO, |prior| {
+            let relative = now.rotation * prior.rotation.inverse() * Vec3::Z;
+            Vec3::Y * (relative.x.atan2(relative.z) / dt).clamp(-12.0, 12.0)
+        })
+    } else {
+        Vec3::ZERO
+    };
+    (
+        Vec3::new(
+            horizontal.x,
+            if motion.grounded {
+                0.0
+            } else {
+                motion.vertical_speed
+            },
+            horizontal.y,
+        ),
+        angular,
     )
 }
 
-fn enter_knockdown(world: &mut World, avatar: &mut Avatar, impact: Knockdown, velocity: Vec3) {
+fn enter_knockdown(
+    world: &mut World,
+    avatar: &mut Avatar,
+    impact: Knockdown,
+    velocity: Vec3,
+    angular: Vec3,
+) {
     if !impact.point.is_finite()
         || !impact.impulse.is_finite()
         || avatar.idle.is_none()
@@ -246,7 +265,7 @@ fn enter_knockdown(world: &mut World, avatar: &mut Avatar, impact: Knockdown, ve
     // Start at that skin's pose; the animator's graph no longer has clips.
     avatar
         .rig
-        .activate(world, velocity, Vec3::ZERO, impact.point, impact.impulse);
+        .activate(world, velocity, angular, impact.point, impact.impulse);
     avatar.rig.set_collision_regions(world);
     animation::stop_for_physical_pose(world, avatar.animator);
     world
@@ -340,12 +359,13 @@ fn update_recovery(world: &mut World) {
         ) else {
             return;
         };
-        let velocity = accepted_velocity(avatar.previous.replace(root), root, motion, dt);
+        let (velocity, angular) =
+            accepted_velocity(avatar.previous.replace(root), root, motion, dt);
         if let Some(impact) = requests
             .into_iter()
             .find(|impact| impact.target == avatar.player)
         {
-            enter_knockdown(world, avatar, impact, velocity);
+            enter_knockdown(world, avatar, impact, velocity, angular);
         }
     });
 }
@@ -363,27 +383,13 @@ fn follow_physical_root(world: &mut World, avatar: &Avatar, alpha: f32) {
     avatar.rig.write_pose(world, alpha);
 }
 
-fn solid_poses(world: &mut World) -> Vec<(Collider, GlobalTransform)> {
-    let mut solids = world.query::<(&Collider, &GlobalTransform, &Transform, Option<&ChildOf>)>();
-    solids
-        .iter(world)
-        .map(|(collider, global, local, parent)| {
-            (
-                *collider,
-                if parent.is_none() {
-                    GlobalTransform::from(*local)
-                } else {
-                    *global
-                },
-            )
-        })
-        .collect()
-}
-
-fn clear_stand(world: &mut World, rest: Vec3) -> Option<Vec3> {
-    let solids = solid_poses(world);
+fn clear_stand(
+    terrain: &Terrain,
+    rest: Vec3,
+    solids: &[(Collider, GlobalTransform)],
+) -> Option<Vec3> {
     placement::clear_recovery(
-        world.resource::<Terrain>(),
+        terrain,
         rest,
         solids.iter().map(|(solid, pose)| (solid, pose)),
     )
@@ -393,7 +399,8 @@ fn try_recover(world: &mut World, avatar: &mut Avatar, active: &mut ActiveRecove
     let (Some(hips), Some(basis)) = (avatar.rig.hips(world), avatar.rig.body_basis(world)) else {
         return;
     };
-    let Some(stand) = clear_stand(world, hips.translation) else {
+    let solids = super::collision::nearby_game_solids(world, hips.translation.xz());
+    let Some(stand) = clear_stand(world.resource::<Terrain>(), hips.translation, &solids) else {
         if !active.blocked {
             info!("Avatar A9: recovery blocked at {:?}", hips.translation);
             active.blocked = true;
@@ -446,6 +453,13 @@ fn advance_rise(
     // Check intermediate pose samples even when the display misses a frame.
     let mut remaining = dt.min(0.25);
     let duration = if rise.face_up { 1.85 } else { 1.60 };
+    let solids = super::collision::nearby_game_solids(world, rise.stand.xz());
+    let still_clear = clear_stand(
+        world.resource::<Terrain>(),
+        rise.stand + Vec3::Y * 0.5,
+        &solids,
+    )
+    .is_some_and(|stand| stand.distance(rise.stand) < 0.08);
     while remaining > 0.0 {
         let step = remaining.min(1.0 / 120.0);
         remaining -= step;
@@ -453,9 +467,7 @@ fn advance_rise(
         let Some(last) = avatar.rig.current_pose(world) else {
             return;
         };
-        let still_clear = clear_stand(world, rise.stand + Vec3::Y * 0.5)
-            .is_some_and(|stand| stand.distance(rise.stand) < 0.08);
-        if !still_clear || !sample_rise(world, avatar, &rise, rise.elapsed / duration) {
+        if !still_clear || !sample_rise(world, avatar, &rise, rise.elapsed / duration, &solids) {
             restore_pose(world, &last);
             // Resume from the last clear displayed pose, never from a
             // rejected sample or the original impact coordinates.
@@ -485,7 +497,13 @@ fn advance_rise(
     });
 }
 
-fn sample_rise(world: &mut World, avatar: &Avatar, rise: &Rise, fraction: f32) -> bool {
+fn sample_rise(
+    world: &mut World,
+    avatar: &Avatar,
+    rise: &Rise,
+    fraction: f32,
+    solids: &[(Collider, GlobalTransform)],
+) -> bool {
     let Some(idle) = &avatar.idle else {
         return false;
     };
@@ -506,7 +524,6 @@ fn sample_rise(world: &mut World, avatar: &Avatar, rise: &Rise, fraction: f32) -
     }
     let points = avatar.rig.recovery_points(world);
     let samples = avatar.rig.recovery_clearance(world);
-    let solids = solid_poses(world);
     placement::proposed_pose_clear(
         world.resource::<Terrain>(),
         rise.stand,
@@ -567,12 +584,107 @@ mod tests {
         motion.vertical_speed = -3.0;
         let before = Transform::from_translation(Vec3::ZERO);
         let now = Transform::from_translation(Vec3::new(0.03, -0.1, -0.04));
-        let velocity = accepted_velocity(Some(before), now, &motion, 0.02);
+        let (velocity, angular) = accepted_velocity(Some(before), now, &motion, 0.02);
+        assert_eq!(angular, Vec3::ZERO);
         assert!(velocity.distance(Vec3::new(1.5, -3.0, -2.0)) < 1e-5);
+        let turning = now.with_rotation(Quat::from_rotation_y(0.12));
+        let (_, angular) = accepted_velocity(Some(before), turning, &motion, 0.02);
+        assert!(angular.distance(Vec3::Y * 6.0) < 1e-5);
         let shifted = Transform::from_translation(Vec3::new(100.0, 2.0, 100.0));
         assert_eq!(
-            accepted_velocity(Some(before), shifted, &motion, 0.02),
+            accepted_velocity(Some(before), shifted, &motion, 0.02).0,
             Vec3::new(0.0, -3.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn avatar_recovery_preserves_current_pose_and_single_pose_owner() {
+        use crate::player::ragdoll::{
+            collision::RagdollCollisionRegion, rig::tests::stalker_fixture,
+        };
+        let mut world = World::new();
+        world.insert_resource(State::new(CutScene::Off));
+        let player = stalker_fixture(&mut world);
+        world.entity_mut(player).insert(Player::default());
+        let model = world.get::<Children>(player).expect("model hierarchy")[0];
+        let mut animation = AnimationPlayer::default();
+        animation.play(AnimationNodeIndex::new(1)).repeat();
+        let animator = world.spawn(animation).id();
+        let rig = Rig::resolve(&world, player).expect("actual rig fixture");
+        let idle = rig.bind_pose();
+        let arm = idle[6].0;
+        world
+            .get_mut::<Transform>(arm)
+            .expect("animated arm")
+            .rotation *= Quat::from_rotation_x(0.3);
+        let before = rig.recovery_points(&world);
+        let mut avatar = Avatar {
+            player,
+            model,
+            animator,
+            rig,
+            idle: Some(IdlePose {
+                bones: idle,
+                time: 0.05,
+            }),
+            previous: None,
+            active: None,
+        };
+        enter_knockdown(
+            &mut world,
+            &mut avatar,
+            Knockdown {
+                target: player,
+                point: Vec3::Y,
+                impulse: Vec3::ZERO,
+            },
+            Vec3::Z * 2.0,
+            Vec3::Y,
+        );
+        assert_eq!(
+            world.get::<RecoveryPhase>(player),
+            Some(&RecoveryPhase::KnockedDown)
+        );
+        assert!(world.get::<ExclusiveAvatarPose>(player).is_some());
+        assert_eq!(
+            world
+                .get::<AnimationPlayer>(animator)
+                .expect("animator")
+                .playing_animations()
+                .count(),
+            0
+        );
+        assert_eq!(
+            world
+                .query_filtered::<Entity, With<RagdollCollisionRegion>>()
+                .iter(&world)
+                .count(),
+            12
+        );
+        assert!(
+            !world
+                .get::<Locomotion>(player)
+                .expect("locomotion")
+                .grounded
+        );
+
+        // The skin has already been evaluated at the hit. Rebasing an upright
+        // gameplay root to the displaced location must reconstruct every skin
+        // contact point from the same first physical pose, without a snap.
+        let mut root = world.get_mut::<Transform>(player).expect("player root");
+        root.translation += Vec3::new(0.5, -0.3, 0.1);
+        root.rotation = Quat::from_rotation_y(0.5);
+        avatar.rig.write_pose(&mut world, 1.0);
+        for (before, after) in before.iter().zip(avatar.rig.recovery_points(&world)) {
+            assert!(before.distance(after) < 0.002, "{before:?} -> {after:?}");
+        }
+        avatar.rig.teardown(&mut world);
+        assert_eq!(
+            world
+                .query_filtered::<Entity, With<RagdollCollisionRegion>>()
+                .iter(&world)
+                .count(),
+            0
         );
     }
 }

@@ -367,6 +367,7 @@ impl Rig {
         })
     }
 
+    #[cfg(any(feature = "experimental-ragdoll", test))]
     pub(in crate::player) fn bind_pose(&self) -> Vec<(Entity, Transform)> {
         self.bind.clone()
     }
@@ -397,6 +398,7 @@ impl Rig {
     /// steering and accepted ground motion are not interrupted. Cache the
     /// base/output pair for an unchanged track to prevent additive drift
     /// on bones that did not receive a fresh animation sample this frame.
+    #[cfg(any(feature = "experimental-ragdoll", test))]
     pub(in crate::player) fn brace_pose(&mut self, world: &mut World, strength: f32) {
         const PITCH_DEGREES: [(usize, f32); 8] = [
             (1, 6.0),
