@@ -14,6 +14,14 @@ pub(crate) struct RagdollCollisionPlugin;
 impl bevy::prelude::Plugin for RagdollCollisionPlugin {
     fn build(&self, app: &mut bevy::prelude::App) {
         collision::install(app);
+    }
+}
+
+/// Pose ownership requires the stock player's animation and lifecycle systems.
+pub(crate) struct RagdollRecoveryPlugin;
+
+impl bevy::prelude::Plugin for RagdollRecoveryPlugin {
+    fn build(&self, app: &mut bevy::prelude::App) {
         recovery::install(app);
     }
 }
