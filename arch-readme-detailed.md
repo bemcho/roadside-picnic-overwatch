@@ -2684,7 +2684,7 @@ fixed table: nine on open ground, the Garage's three, the bald past the
 10.3a), then the scatter's 46 rows, indices 41-86, chosen offline by the
 `bake_scatter` test from rules of where each kind forms, and the maze's 66
 wall rows, indices 87-152, laid by MazeLab and appended by the same bake
-(`maze.rs`; their dead-grove plugs are dressing rows): `scatter.rs`, and
+(`maze.rs`; their dead-grove plugs are dressing rows), and the saturation wave's 620 rows, indices 153-772 (`saturation.rs`: four sizes of merry ghost, shimmers 0.5-2.5 times, bolt pairs, jellies, heat patches and balds over the whole Zone; `Anomaly::variety` carries a row's size to its tell, whirl or drift and sounds): `scatter.rs`, and
 **Anomalies** in `doc/world-reference.md`), the derelict excavator (`chapter_four::spawn_excavator`) and the marked
 road's 27 poles (`markers.rs`), and after the anomalies the 81 baked artifacts
 (`artifacts::spawn_artifacts`, below). It then runs one

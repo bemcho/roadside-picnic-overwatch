@@ -21,9 +21,13 @@
 //!   an honest opening; comes nearer another row than `CORRIDOR` or than
 //!   their base footprints did; or shuts more of a site's corridor than
 //!   allowed), the factor shrinks to the largest that keeps them all.
-//! - **Maze rows** (87 on, `maze.rs`) are round discs of the radius the
+//! - **Maze rows** (87-152, `maze.rs`) are round discs of the radius the
 //!   wall builder gave them, so the plugs between them close exact joints;
 //!   the maze's own tests hold their rules.
+//! - **Saturation rows** (153 on, `saturation.rs`) have their radius by
+//!   design too (ghost classes, shimmer sizes), but wobble like any scatter
+//!   row (round for balds) and shrink by the same clash rules, which the
+//!   wave's spacing leaves nothing to shrink.
 //! - Balds, cobwebs, shadows and the ramp grinder (whose disc spans the
 //!   crater road's bed) stay round; every other footprint wobbles 15-35%
 //!   (story rows 15-22%) in harmonics 2-5 with seeded amplitudes and phases.
@@ -39,7 +43,7 @@ use super::anomalies::{AnomalyKind, Placement, authored_placements, segment_offs
 use super::bake::{CORRIDOR, CORRIDOR_SHUT, Inputs, ROUTE_BED, playable};
 use super::chapter_four::{OPENINGS, PANIC_BEATS, ramp_grinder};
 use super::footprint::{FOOTPRINTS, Footprint, HARMONICS, LARGEST_BALD, Shape};
-use super::scatter::{FIRST, SCATTER};
+use super::scatter::{FIRST, SATURATION_FIRST, SCATTER};
 use crate::world::{in_yard, lattice_hash, near_site, polyline_distance, zone_footprints};
 
 const SEED: u32 = 0xF007_9417;
@@ -371,7 +375,12 @@ fn scatter_shape(index: u16, kind: AnomalyKind) -> Shape {
 /// nothing, found by halving (every rule only tightens as a footprint
 /// grows, since a scaled outline holds the smaller one).
 pub(crate) fn size(inputs: &Inputs, others: &[Laid], row: &Laid) -> Grown {
-    let wanted = wanted_factor(row.index, row.kind);
+    // A saturation row's base is its designed radius: it wants all of it.
+    let wanted = if designed(row.index).is_some() {
+        1.0
+    } else {
+        wanted_factor(row.index, row.kind)
+    };
     let shape = scatter_shape(row.index, row.kind);
     let at = |factor: f32| row.with(snap(Footprint::new(row.base * factor, shape.0)));
     let base = row.with(Footprint::round(row.base));
@@ -427,7 +436,14 @@ pub(crate) fn floors(authored: &[Placement]) -> Vec<Laid> {
             let footprint = if index < FIRST {
                 story_footprint(index, placement)
             } else if let Some(radius) = designed(index) {
-                Footprint::round(radius)
+                if index < SATURATION_FIRST {
+                    Footprint::round(radius)
+                } else {
+                    snap(Footprint::new(
+                        radius,
+                        scatter_shape(index, placement.kind).0,
+                    ))
+                }
             } else {
                 let least = factors(placement.kind).0;
                 snap(Footprint::new(
@@ -457,7 +473,9 @@ pub(crate) fn bake(inputs: &Inputs, authored: &[Placement]) -> (Vec<Laid>, Vec<O
     for i in 0..laid.len() {
         if let Some(&committed) = FOOTPRINTS.get(i) {
             laid[i].footprint = committed;
-        } else if i >= usize::from(FIRST) && designed(i as u16).is_none() {
+        } else if i >= usize::from(FIRST)
+            && (designed(i as u16).is_none() || i >= usize::from(SATURATION_FIRST))
+        {
             let row = laid[i].with(Footprint::round(laid[i].base));
             let chosen = size(inputs, &laid, &row);
             laid[i] = chosen.laid;
@@ -483,9 +501,10 @@ mod tests {
         (authored, laid)
     }
 
-    /// The scatter rows the bake sizes: the first batch's, not the maze's.
+    /// The scatter rows the bake sizes by kind: the first batch's, not the
+    /// maze's walls nor the saturation's, which are sized by design.
     fn seeded(laid: &[Laid]) -> impl Iterator<Item = &Laid> {
-        laid[usize::from(FIRST)..]
+        laid[usize::from(FIRST)..usize::from(SATURATION_FIRST)]
             .iter()
             .filter(|row| designed(row.index).is_none())
     }
@@ -495,7 +514,7 @@ mod tests {
     fn maze_rows_keep_their_designed_disc() {
         let inputs = Inputs::new();
         let (_, laid) = committed(&inputs);
-        for row in &laid[usize::from(FIRST)..] {
+        for row in &laid[usize::from(FIRST)..usize::from(SATURATION_FIRST)] {
             if let Some(radius) = designed(row.index) {
                 assert_eq!(row.footprint, Footprint::round(radius), "row {}", row.index);
             }
@@ -608,7 +627,8 @@ mod tests {
     fn no_scatter_footprint_clashes() {
         let inputs = Inputs::new();
         let (_, laid) = committed(&inputs);
-        for row in seeded(&laid) {
+        let saturated = laid[usize::from(SATURATION_FIRST)..].iter();
+        for row in seeded(&laid).chain(saturated) {
             let base = row.with(Footprint::round(row.base));
             let clash = clash(&inputs, &laid, row, &base);
             assert_eq!(clash, None, "row {}", row.index);
