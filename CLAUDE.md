@@ -44,11 +44,13 @@ stalker's world position (X, Y, Z in meters; Y is up).
   rises. They lie just outside the edge of the anomalies that bred them, within
   reach from outside: nuts still read where the edge is
 - **G** — throw a nut toward the pointer (on foot or from the galosh's deck); a
-  small cross on the ground shows where it will land (12 m at most): an
+  small cross on the ground shows where it will land (12 m at most; it shows
+  too while a stone is carried, for R): an
   anomaly under it gives itself away
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
   mask; a lead canister or boards need a helper), or with none there put the
-  last one taken down a step ahead, toward the pointer, to mark an anomaly
+  last one taken down a step ahead, toward the pointer, to mark an anomaly; a
+  stone is thrown instead to where the pointer's aim cross lies (12 m at most)
 - **Ctrl** (hold) — crawl prone
 - **E** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
