@@ -32,6 +32,7 @@ use crate::world::{ArtifactDisplay, Errand, MapMarks, RescueMenu, Sky, Weather, 
 use crate::zone::artifacts::ARTIFACTS;
 use crate::zone::collect::{Collected, Collectible, Hoard, PickupRefused};
 use crate::zone::dropped::Laid;
+use crate::zone::locker::{LockerFull, Retrieved, Unloaded};
 use crate::zone::stash::STASHES;
 use crate::zone::thrown::{ThrowRefused, Thrown};
 use crate::zone::{AnomalyKind, NutPouch, PouchAction, PouchChanged, Stranded, ZoneRun};
@@ -748,6 +749,11 @@ fn show_taken_notice(
         MessageReader<Thrown>,
         MessageReader<ThrowRefused>,
     ),
+    (mut unloaded, mut retrieved, mut full): (
+        MessageReader<Unloaded>,
+        MessageReader<Retrieved>,
+        MessageReader<LockerFull>,
+    ),
     notice: Single<(&mut HudTaken, &mut Text, &mut Visibility)>,
 ) {
     let (mut notice, mut line, mut visibility) = notice.into_inner();
@@ -770,11 +776,26 @@ fn show_taken_notice(
     let heavy = too_heavy
         .read()
         .map(|refused| item_title(refused.0).map(text::thing_too_heavy));
+    let stashed = unloaded.read().map(|unloaded| {
+        let titles: Vec<&str> = unloaded
+            .0
+            .iter()
+            .filter_map(|&item| item_title(item))
+            .collect();
+        Some(text::things_stashed(&titles))
+    });
+    let fetched = retrieved
+        .read()
+        .map(|retrieved| item_title(retrieved.0).map(text::thing_taken_from_stash));
+    let stash_full = full.read().map(|_| Some(text::STASH_FULL.to_string()));
     for words in taken
         .chain(turned_away)
         .chain(put_down)
         .chain(flung)
         .chain(heavy)
+        .chain(stashed)
+        .chain(fetched)
+        .chain(stash_full)
         .flatten()
     {
         line.0 = words;
@@ -1023,6 +1044,9 @@ pub(crate) mod tests {
         .add_message::<Laid>()
         .add_message::<Thrown>()
         .add_message::<ThrowRefused>()
+        .add_message::<Unloaded>()
+        .add_message::<Retrieved>()
+        .add_message::<LockerFull>()
         .configure_sets(
             PostUpdate,
             (UiSystems::Prepare, UiSystems::Layout, UiSystems::PostLayout).chain(),
@@ -1226,6 +1250,9 @@ pub(crate) mod tests {
             .add_message::<Laid>()
             .add_message::<Thrown>()
             .add_message::<ThrowRefused>()
+            .add_message::<Unloaded>()
+            .add_message::<Retrieved>()
+            .add_message::<LockerFull>()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 250,
             )))

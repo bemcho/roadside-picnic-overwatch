@@ -1682,6 +1682,11 @@ the stalker stands still.
   local light probe and broad warm pendants keep the interior readable without
   changing outdoor lighting. Prop and artifact spotlights add focused task and
   exhibit light on top of that soft fill.
+  The stash locker (`zone/locker.rs`, `Locker`): a plain steel cabinet of cuboids
+  (a placeholder; the Tripo model is queued in `todo-tripo3d.md`) against the
+  east wall between two artifact tables, hangar frame (13.9, 1.0) facing in, with three collider
+  posts and a hover line (`Place::Locker`, "Stash locker"). The route-clearance
+  test covers its collider. See **Inventory** for what E does there.
   The workshop and tool rack, jack, map board, lab bench, table, and toilet
   use the hangar-local poses and collision in `src/world/base/props.rs`.
   Each prop also has a short-range warm spotlight without a shadow map.
@@ -2207,8 +2212,8 @@ the stalker stands still.
   (`aim::landing_point`, held to the nuts' `RANGE` of 12 m, on the drawn
   ground); the cross shows for it as for a nut (see the aim cross, Nuts). It is a marker only: the throw is placed
   at once, sets nothing off and has no anomaly hint; the slot is freed and
-  the save keeps it where it lies. A placed prop is taken again with R. While a row is carried or
-  placed, `hide_moved_rows` hides its baked entity and lifts its collider
+  the save keeps it where it lies. A placed prop is taken again with R. While a row is carried, placed
+  or stashed, `hide_moved_rows` hides its baked entity and lifts its collider
   (the cairn stone's); `draw_placed_props` redraws every placed prop under
   the dressing root, grounded through `Row::pose` with no rise, whenever the
   list changes. The map and the hints do not show them. Throwing a stone to
@@ -2451,7 +2456,26 @@ the stalker stands still.
   a nut's slam does) and the thing lies in it with none of a nut's effects.
   A landing in water deeper than 0.05 m (a nut's splash depth) or past
   `TERRAIN_HALF_SIZE` leaves no record: the claim is released and the thing
-  is at its baked spot again. No save line is added (`dropped`, `placed`). Selling or handing things over is out of scope (queued).
+  is at its baked spot again. No save line is added (`dropped`, `placed`). Selling or handing things to anyone is out of scope (queued).
+  **The hangar stash** (`zone/locker.rs`): E on foot within 2 m of the locker's
+  middle (not driving, not `Slung`, not Chapter 4's walk) unloads every carried
+  thing into `Stored`, the small ones in the order taken, then the big one (no
+  helper needed to set a thing down), up to 64 things; at the cap the rest stays
+  carried and the HUD says the stash is full. With nothing carried E takes the
+  last thing stored back through `Inventory::take(item, true)`: a big thing
+  needs no helper, only a free slot; with none free the existing refusal line
+  says why and nothing moves. With things carried and stored, E unloads, it
+  never swaps; with neither, E does nothing. `Claimed` is never touched, so
+  the HUD's artifact count keeps counting what is stored. An artifact or stash
+  loot entity stays hidden because it stays claimed (`hide_claimed`); a prop
+  (never claimed) stays hidden because `carry::is_moved` also consults `Stored`
+  (`hide_moved_rows`, and R cannot take it again from its baked spot). Unloading
+  never stores a thing twice. A vehicle seat the stalker can enter that is at
+  least as near as the locker keeps E: `use_locker` runs `.before(interact_vehicle)` and
+  clears `just_pressed(E)` only when the locker is the nearest target. The
+  messages `Unloaded`, `Retrieved` and `LockerFull` give the HUD lines
+  ("Stashed: ...", "Took from the stash: ...", the full line); a refused take
+  reuses `PickupRefused`. Saved in the `stashed` line (see **Saves**).
   On `Died` for the stalker (`drop_on_death`) every carried thing is laid
   down the same way: a prop is placed on the drop ring, anything else is
   un-claimed and recorded in `Dropped` on that ring (one on the spot, several
@@ -3807,10 +3831,15 @@ the stalker stands still.
   stalker still carries (`zone::inventory::Inventory`); a damaged line (an
   unknown hoard, an odd count, a non-`u16` id) is dropped alone and a save
   without one carries nothing; what no longer fits the slots is dropped on
-  reading, and a saved big thing needs no helper to come back. Loading sets
-  `Inventory` with `Claimed`, a replay and a Chapter 4 retry keep the newest
-  save's. A carried prop is `prop <row> <x0> <z0>` on that line, `x0 z0`
-  the row's baked spot to 2 decimals. After it come optional `placed <row>
+  reading, and a saved big thing needs no helper to come back. Right after it
+  an optional `stashed <hoard> <id>...` line, in the same form, keeps what the
+  hangar's locker holds (`zone::locker::Stored`, at most 64): a repeat, a thing
+  past the cap or a prop no longer carryable is dropped on reading, and a save
+  without the line loads the locker empty. Loading in place and a new game
+  set `Stored` from the save like `Inventory`; a replay and a Chapter 4 retry
+  keep the newest save's. Loading sets `Inventory` with `Claimed`. A carried
+  or stashed prop is `prop <row> <x0> <z0>` on its line, `x0 z0` the row's
+  baked spot to 2 decimals. After it come optional `placed <row>
   <x0> <z0> <x> <z> <yaw>` lines, one per prop put down
   (`zone::carry::PlacedProps`, oldest first, at most 64). A DressingLab
   rebake renumbers rows, so a prop is found by its baked spot
