@@ -135,17 +135,25 @@ type PickupOwner<'w, 's> = Query<
     With<Player>,
 >;
 
+type PickupInput<'w> = (
+    Res<'w, Time>,
+    Res<'w, ButtonInput<KeyCode>>,
+    Option<Res<'w, State<CutScene>>>,
+);
+
 /// Choose one collectible once and validate its identity, reach and capacity
 /// at hand contact. Do not move the controller toward an artifact.
-pub(crate) fn collect_on_foot(
-    time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
-    scene: Option<Res<State<CutScene>>>,
+pub(super) fn collect_on_foot(
+    (time, keys, scene): PickupInput,
     mut stalkers: PickupOwner,
     helpers: Helpers,
     collectibles: Query<(&Collectible, &GlobalTransform)>,
-    (mut claimed, mut inventory): (ResMut<Claimed>, ResMut<Inventory>),
-    (mut dropped, mut grace): (ResMut<Dropped>, ResMut<Grace>),
+    (mut claimed, mut inventory, mut dropped, mut grace): (
+        ResMut<Claimed>,
+        ResMut<Inventory>,
+        ResMut<Dropped>,
+        ResMut<Grace>,
+    ),
     (mut collected, mut refusals): (MessageWriter<Collected>, MessageWriter<PickupRefused>),
     mut refused: Local<Option<Collectible>>,
 ) {
@@ -403,6 +411,43 @@ mod tests {
             .resource_mut::<ButtonInput<KeyCode>>()
             .release(KeyCode::KeyW);
         tick(&mut app, 5);
+        assert_eq!(collected(&mut app), [3]);
+    }
+
+    #[test]
+    fn avatar_pickup_shove_cancels_before_replacement() {
+        use crate::zone::anomalies::{Shoved, throw_shoved};
+        let mut app = app();
+        app.world_mut()
+            .insert_resource(crate::world::Terrain::new());
+        lay(&mut app, 3, Vec3::ZERO);
+        let player = spawn_stalker(&mut app);
+        tick(&mut app, 2);
+        app.world_mut()
+            .entity_mut(player)
+            .insert(Shoved(Vec2::X * 0.1));
+        app.world_mut()
+            .run_system_cached(throw_shoved)
+            .expect("shove");
+        app.world_mut().flush();
+        tick(&mut app, 1);
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert!(motion.pickup.is_none());
+        assert_eq!(motion.action, AvatarAction::Overridden);
+        assert!(collected(&mut app).is_empty());
+    }
+
+    #[test]
+    fn avatar_pickup_faces_side_target_without_moving_feet() {
+        let mut app = app();
+        lay(&mut app, 3, -Vec3::X * 0.45);
+        let player = spawn_stalker(&mut app);
+        tick(&mut app, 1);
+        let pose = app.world().get::<Transform>(player).expect("pose");
+        assert_eq!(pose.translation, Vec3::ZERO);
+        let authored = Vec3::new(-0.3127, 0.0, 0.3453).normalize();
+        assert!((pose.rotation * authored).dot(Vec3::NEG_X) > 0.99);
+        tick(&mut app, 4);
         assert_eq!(collected(&mut app), [3]);
     }
 

@@ -3250,8 +3250,10 @@ the stalker stands still.
   jump takes priority, and invalid edges do not queue. Rolling is moving,
   never prone or immune to hazards. The authored Pickup and Roll poses use
   controller clocks, including after culling, with foot anchoring disabled.
-  Pickup adds bounded right arm correction toward nearby contact, using the
-  same length-preserving two-link constraints as planted feet. Cut
+  Pickup turns the authored right-hand bearing toward the item in place;
+  it adds up to 0.18 m of wrist correction with length-preserving two-link
+  constraints as for feet. Distant, unusually high or low targets retain
+  the original logical reach: cosmetic correction cannot extend arm length. Cut
   scenes or dying bodies take precedence over locomotion; boarding, rescue,
   respawn and load use the existing controller reset.
   **Effort** (`player/effort.rs`): before steering, the controller reads
@@ -3259,9 +3261,9 @@ the stalker stands still.
   72% of base pace; water retains 1 − 0.46 × depth in metres (depth capped
   at 1), with no run from 0.5 m. A bog retains 50% and forbids running;
   take the stricter surface penalty, never multiply bog/mud/water together.
-  Raised support excludes underlying water and bog. The optional normalized
-  `CarryLoad` component (absent or non-finite = empty) independently
-  retains 65% pace, 45% jump and 35% future roll capability at full load,
+  Raised support excludes underlying water and bog. The normalized load
+  from `Inventory` (occupied small slots / four, or full for any big item)
+  independently retains 65% pace, 45% jump and 35% roll capability at full load,
   linearly scaled from empty; running remains available at the reduced
   speed on firm ground even at full load. Surface impedance also scales jump
   takeoff and climb rate. A soft leg keeps its
@@ -3274,9 +3276,9 @@ the stalker stands still.
   climbing, prone, driving or exclusive-action pose. Culled/paused clip
   frames retain the base spine rotation without accumulating lean, and the
   death handoff captures the last displayed effort pose. The existing
-  collision sweep and water traversal limits still apply. No inventory
-  provider or saved load is added here: native playtest-only
-  `--carry-load 0|0.5|1` supplies a fixture for measurement. In this fixture
+  collision sweep and water traversal limits still apply. Load derives from
+  the saved inventory; controller-only apps without it use empty load. Native
+  playtest-only `--carry-load 0|0.5|1` overrides this provider for measurements. In this fixture
   only, each created footstep audio sink logs its footing, gait, pitch, effort,
   accepted position and simulation time (`Playtest aid: footstep`), so actual
   emitted gait/audio events can be aligned to a game-only WAV and footage.

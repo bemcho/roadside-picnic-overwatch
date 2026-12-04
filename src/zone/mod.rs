@@ -70,6 +70,10 @@ use crate::states::{AppState, InGamePhase};
 
 pub struct ZonePlugin;
 
+/// Collection runs after movement and before its visible action pose.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct PickupSystems;
+
 /// Per-run Zone statistics. Shown in the HUD and used for scoring.
 #[derive(Resource, Default)]
 pub struct ZoneRun {
@@ -152,7 +156,9 @@ impl Plugin for ZonePlugin {
                         .chain(),
                     anomalies::record_found,
                     dropped::drop_carried,
-                    collect::collect_on_foot.after(crate::player::move_player),
+                    collect::collect_on_foot
+                        .after(crate::player::move_player)
+                        .in_set(PickupSystems),
                     carry::carry_props,
                     nuts::pouch::refill_from_stashes,
                 )

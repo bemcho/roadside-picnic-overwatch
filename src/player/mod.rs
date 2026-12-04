@@ -316,7 +316,7 @@ impl Plugin for PlayerPlugin {
                     fit_view_to_zoom,
                     sync_order_markers,
                     prepare_stalker_animations,
-                    animate_stalker.after(crate::zone::collect::collect_on_foot),
+                    animate_stalker.after(crate::zone::PickupSystems),
                     pose_stalker_body,
                     swing_coat,
                 )
@@ -551,7 +551,10 @@ pub(crate) fn move_player(
     colliders: Solids,
     cameras: Query<&OrbitCamera>,
     mut players: Walker,
-    scene: Option<Res<State<CutScene>>>,
+    (scene, inventory): (
+        Option<Res<State<CutScene>>>,
+        Option<Res<crate::zone::inventory::Inventory>>,
+    ),
 ) {
     let Ok((player, mut locomotion, mut transform, mut order, maimed, mired, load, dying)) =
         players.single_mut()
@@ -633,7 +636,7 @@ pub(crate) fn move_player(
         transform.translation,
         supporting_solids(&colliders),
         mired,
-        effort::normalized_load(load),
+        effort::carried_load(load, inventory.as_deref()),
     );
     let caps = effort::capabilities(context);
     let dt = time.delta_secs();
@@ -1430,6 +1433,58 @@ mod tests {
     }
 
     #[test]
+    fn avatar_roll_actual_inventory_scales_travel_then_releases() {
+        use crate::zone::collect::{Collectible, Hoard};
+        use crate::zone::inventory::{Inventory, SMALL_SLOTS};
+        let (mut app, player) = responsive_app();
+        let start = feet(&app, player);
+        app.world_mut().init_resource::<Inventory>();
+        let run = |app: &mut App| {
+            app.world_mut()
+                .get_mut::<Transform>(player)
+                .expect("body")
+                .translation = start;
+            app.world_mut()
+                .get_mut::<Locomotion>(player)
+                .expect("motion")
+                .stand_still();
+            {
+                let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                keys.release(KeyCode::KeyB);
+                keys.press(KeyCode::KeyB);
+            }
+            advance_update(app, Duration::from_millis(20));
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .clear_just_pressed(KeyCode::KeyB);
+            for _ in 0..50 {
+                advance_update(app, Duration::from_millis(20));
+            }
+            start.xz().distance(feet(app, player).xz())
+        };
+        let empty = run(&mut app);
+        for id in 0..SMALL_SLOTS {
+            app.world_mut()
+                .resource_mut::<Inventory>()
+                .take(
+                    Collectible {
+                        hoard: Hoard::Stash,
+                        id: id as u16,
+                    },
+                    false,
+                )
+                .expect("small slot");
+        }
+        let full = run(&mut app);
+        app.world_mut().resource_mut::<Inventory>().drop_all();
+        let released = run(&mut app);
+        assert!(
+            empty > 1.0 && full < empty * 0.5 && (empty - released).abs() < 1e-4,
+            "empty={empty} full={full} released={released}"
+        );
+    }
+
+    #[test]
     fn avatar_roll_obstacle_and_depth() {
         let (mut app, player) = responsive_app();
         let start = feet(&app, player);
@@ -1516,6 +1571,7 @@ mod tests {
         {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             keys.release(KeyCode::Space);
+            keys.clear_just_pressed(KeyCode::Space);
             keys.release(KeyCode::KeyB);
             keys.press(KeyCode::KeyB);
         }

@@ -128,8 +128,8 @@ stalker's world position (X, Y, Z in meters; Y is up).
   the centre alive, or downed), `gun-lock` is a Mutt standing
   still in a Perimeter gun's sight; `--orders` queues world waypoints for the
   stalker as if Shift-clicked, the first at once. `--carry-load 0|0.5|1` is a
-  native playtest fixture for the effort policy without an inventory provider;
-  it logs actual footstep audio sink creation for cadence measurement.
+  native playtest fixture overriding the current carried-capacity policy;
+  it logs actual footstep sinks and action changes for measurement.
   `walk.sh` passes them after `--`.
 
 ## Experimental avatar laboratory (native, opt-in)

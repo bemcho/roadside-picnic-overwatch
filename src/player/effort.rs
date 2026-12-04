@@ -1,9 +1,10 @@
 //! One capability policy for the stalker's footing, water and carried load.
 
 use crate::world::{Collider, Footing, Terrain, Underfoot};
+use crate::zone::inventory::{Inventory, SMALL_SLOTS, Weight};
 use bevy::prelude::*;
 
-/// Future carried-load input, independent of the history of collected items.
+/// Native carried-load fixture, independent of the history of collected items.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub(crate) struct CarryLoad(pub f32);
 
@@ -26,6 +27,21 @@ pub(crate) struct MovementCaps {
 /// A malformed provider is treated as empty; otherwise the input is bounded.
 pub(super) fn normalized_load(load: Option<&CarryLoad>) -> f32 {
     load.map_or(0.0, |load| unit(load.0))
+}
+
+/// The native fixture overrides the actual carried capacity for matched
+/// measurements. Without a provider, a controller-only app is empty.
+pub(super) fn carried_load(fixture: Option<&CarryLoad>, inventory: Option<&Inventory>) -> f32 {
+    if fixture.is_some() {
+        return normalized_load(fixture);
+    }
+    inventory.map_or(0.0, |inventory| {
+        if inventory.count(Weight::Big) > 0 {
+            1.0
+        } else {
+            unit(inventory.count(Weight::Small) as f32 / SMALL_SLOTS as f32)
+        }
+    })
 }
 
 fn unit(value: f32) -> f32 {
@@ -133,6 +149,46 @@ mod tests {
         assert_eq!(normalized_load(Some(&CarryLoad(f32::NAN))), 0.0);
         assert_eq!(normalized_load(Some(&CarryLoad(-1.0))), 0.0);
         assert_eq!(normalized_load(Some(&CarryLoad(2.0))), 1.0);
+    }
+
+    #[test]
+    fn avatar_roll_inventory_load_provider() {
+        use crate::zone::collect::{Collectible, Hoard};
+        let mut inventory = Inventory::default();
+        assert_eq!(carried_load(None, None), 0.0);
+        assert_eq!(carried_load(None, Some(&inventory)), 0.0);
+        for index in 0..SMALL_SLOTS {
+            inventory
+                .take(
+                    Collectible {
+                        hoard: Hoard::Stash,
+                        id: index as u16,
+                    },
+                    false,
+                )
+                .expect("small slot");
+            assert_eq!(
+                carried_load(None, Some(&inventory)),
+                (index + 1) as f32 / SMALL_SLOTS as f32
+            );
+        }
+        assert_eq!(carried_load(Some(&CarryLoad(0.0)), Some(&inventory)), 0.0);
+        inventory.drop_all();
+        assert_eq!(carried_load(None, Some(&inventory)), 0.0);
+        let lamp = crate::zone::artifacts::ARTIFACTS
+            .iter()
+            .position(|row| row.kind.weight() == Weight::Big)
+            .expect("a big artifact");
+        inventory
+            .take(
+                Collectible {
+                    hoard: Hoard::Artifact,
+                    id: lamp as u16,
+                },
+                true,
+            )
+            .expect("big slot");
+        assert_eq!(carried_load(None, Some(&inventory)), 1.0);
     }
 
     #[test]

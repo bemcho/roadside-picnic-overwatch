@@ -789,8 +789,9 @@ velocity, grounded state, derived `Gait`, posture, action owner, jump phase,
 and smoothed presentation effort. `player/actions.rs` owns posture clearance
 and action priority; displacement belongs to the existing controller.
 `player/effort.rs` computes immediate capability limits from the shared
-footing/contact query, water and dressing bog marker, and optional normalized
-`CarryLoad`; no inventory provider is installed. Raised supporting solids
+footing/contact query, water and dressing bog marker, and normalized carried
+capacity from `Inventory` (small slots / four, big item = full), with
+`CarryLoad` the native fixture override. Raised supporting solids
 override the wet ground beneath them; mud/water/bog do not stack. The
 animation and footsteps share the stride scale, driven by accepted travel;
 the stalker's extra spine lean and mud swing-foot lift leave stance anchors,

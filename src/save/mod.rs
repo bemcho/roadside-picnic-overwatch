@@ -1382,7 +1382,11 @@ mod tests {
     fn loading_in_place_puts_the_saved_moment_back() {
         use bevy::state::app::StatesPlugin;
 
-        use crate::player::{Gait, Locomotion, respawn_player};
+        use crate::player::{
+            Gait, Locomotion,
+            actions::{AvatarAction, PickupState},
+            respawn_player,
+        };
 
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin))
@@ -1417,6 +1421,17 @@ mod tests {
         // Dead on their belly: only the respawn stands them up again.
         if let Some(mut locomotion) = app.world_mut().get_mut::<Locomotion>(stalker) {
             locomotion.gait = Gait::Crawl;
+            locomotion.action = AvatarAction::Pickup;
+            locomotion.pickup = Some(PickupState {
+                target: crate::zone::collect::Collectible {
+                    hoard: crate::zone::collect::Hoard::Artifact,
+                    id: 3,
+                },
+                at: Vec3::ZERO,
+                feet: Vec3::ZERO,
+                elapsed: 0.2,
+                committed: false,
+            });
         }
         app.world_mut().write_message(LoadSave(progress()));
         for _ in 0..3 {
@@ -1426,6 +1441,9 @@ mod tests {
         assert_eq!(at, Some(progress().stalker));
         let gait = app.world().get::<Locomotion>(stalker).map(|l| l.gait);
         assert_eq!(gait, Some(Gait::Idle), "the respawn ran");
+        let motion = app.world().get::<Locomotion>(stalker).expect("motion");
+        assert!(motion.pickup.is_none(), "loading clears pending reach");
+        assert_eq!(motion.action, AvatarAction::Free);
         assert!(app.world().resource::<Chapter>().done());
         assert_eq!(app.world().resource::<Discoveries>().0, [3, 9, 12].into());
         assert_eq!(app.world().resource::<WorldClock>().hours(), 31.25);
