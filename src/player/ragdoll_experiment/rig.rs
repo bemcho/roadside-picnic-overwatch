@@ -752,11 +752,22 @@ impl Rig {
         let envelope = (fraction / 0.10)
             .min((1.0 - fraction) / 0.10)
             .clamp(0.0, 1.0);
+        let nominal = height_delta * envelope;
+        // At the first non-zero recovery sample, distal skin tips (hands and
+        // boots) can still extend a little below their physical support proxy.
+        // Tapering twice would reject the same rest pose indefinitely. Lift
+        // only enough to clear the ordinary 5 cm terrain check, by at most
+        // 8 cm beyond the pose-only projection; larger overlaps still fail.
+        let correction = if fraction < 0.10 && height_delta > 0.0 {
+            nominal.max((height_delta - 0.04).clamp(0.0, 0.08))
+        } else {
+            nominal
+        };
         if let Some(mut pose) = world.get_mut::<Transform>(hip) {
             pose.translation += parent
                 .affine()
                 .inverse()
-                .transform_vector3(Vec3::Y * height_delta * envelope);
+                .transform_vector3(Vec3::Y * correction);
         }
     }
 
@@ -1246,6 +1257,52 @@ pub(super) mod tests {
                 assert!(overlap(&world).abs() < 1e-4);
             }
         }
+    }
+
+    #[test]
+    fn avatar_recovery_early_support_does_not_retry_forever() {
+        let mut world = World::new();
+        let root = stalker_fixture(&mut world);
+        let rig = Rig::resolve(&world, root).expect("rig");
+        let target = rig.bind_pose();
+        let hip = target[0].0;
+        world.get_mut::<Transform>(hip).expect("hip").rotation =
+            Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        rig.support_recovery(&mut world, 0.5);
+        // The physical proxy ends at the wrist/ankle. A loose unrepresented
+        // hand or boot tip in the resting skin can be slightly below the
+        // proxy's floor (the rear-hit prone case). Model 10cm below the
+        // approximate support samples at the transition.
+        world.get_mut::<Transform>(hip).expect("hip").translation.y -= 0.10 / 1.84;
+        let from: Vec<_> = target
+            .iter()
+            .map(|(e, _)| (*e, *world.get::<Transform>(*e).expect("rest")))
+            .collect();
+        let fraction = 0.02;
+        rig.recovery_pose(&mut world, fraction, false, &from, &target);
+        let overlap = |world: &World| {
+            rig.recovery_points(world)
+                .iter()
+                .map(|p| 1.0 - p.y)
+                .fold(f32::NEG_INFINITY, f32::max)
+        };
+        let correction = overlap(&world);
+        assert!(
+            correction > 0.05 && correction < 0.18,
+            "probe overlap={correction}"
+        );
+        let before = global(&world, hip).expect("hip").translation();
+        rig.align_recovery_support(&mut world, fraction, correction);
+        let after = global(&world, hip).expect("hip").translation();
+        assert!(
+            after.y - before.y <= 0.0801,
+            "do not abruptly lift more than 8cm"
+        );
+        assert!(
+            overlap(&world) <= 0.045,
+            "first-frame support remains unsafe: {}",
+            overlap(&world)
+        );
     }
 
     #[test]
