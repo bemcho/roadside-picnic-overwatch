@@ -11,28 +11,28 @@ use crate::zone::HullKind;
 use super::{ground, impact, rig::Rig};
 
 const CENTER: Vec2 = Vec2::new(840.0, -108.0);
-const ROOF: Vec2 = Vec2::new(846.0, -108.0);
+const ROOF_STORAGE: Vec2 = Vec2::new(850.0, -100.0);
 const LOW_ROOF: &[Pillar] = &[
     Pillar {
         x: 0.0,
         z: 0.0,
-        radius: 1.6,
-        bottom: 0.95,
-        top: 1.2,
+        radius: 0.95,
+        bottom: 1.25,
+        top: 1.40,
     },
     Pillar {
         x: 0.0,
-        z: -1.35,
-        radius: 0.14,
+        z: -1.0,
+        radius: 0.10,
         bottom: 0.0,
-        top: 0.95,
+        top: 1.25,
     },
     Pillar {
         x: 0.0,
-        z: 1.35,
-        radius: 0.14,
+        z: 1.0,
+        radius: 0.10,
         bottom: 0.0,
-        top: 0.95,
+        top: 1.25,
     },
 ];
 const WALK: f32 = 2.0;
@@ -64,7 +64,6 @@ struct Crossing {
     distance: f32,
     speed: f32,
     end: f32,
-    hold_on_hit: bool,
     retreat_at: Option<f32>,
 }
 
@@ -80,6 +79,9 @@ pub(super) struct Lab {
     root: Option<Entity>,
     gltf: Handle<Gltf>,
     car: Option<Entity>,
+    roof: Option<Entity>,
+    block_recovery: bool,
+    roof_installed: bool,
     rig: Option<Rig>,
     animator: Option<Animator>,
     mode: Mode,
@@ -161,7 +163,12 @@ pub(super) fn setup(
             WorldAssetRoot(hull.scene),
         ))
         .id();
-    spawn_roof(&mut commands, &mut meshes, &mut materials, &terrain);
+    lab.roof = Some(spawn_roof(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &terrain,
+    ));
     lab.root = Some(actor);
     lab.car = Some(car);
     lab.grounded = true;
@@ -207,15 +214,16 @@ fn spawn_roof(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     terrain: &Terrain,
-) {
+) -> Entity {
     let material = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.56, 0.29, 0.15),
+        base_color: Color::srgba(0.56, 0.29, 0.15, 0.35),
+        alpha_mode: AlphaMode::Blend,
         ..default()
     });
     commands
         .spawn((
             Collider(LOW_ROOF),
-            Transform::from_translation(point(terrain, ROOF)),
+            Transform::from_translation(point(terrain, ROOF_STORAGE)),
             Visibility::default(),
         ))
         .with_children(|parent| {
@@ -226,7 +234,8 @@ fn spawn_roof(
                     Transform::from_xyz(pillar.x, (pillar.bottom + pillar.top) * 0.5, pillar.z),
                 ));
             }
-        });
+        })
+        .id()
 }
 
 fn mark_ready(_: On<WorldInstanceReady>, mut lab: ResMut<Lab>) {
@@ -343,17 +352,15 @@ pub(super) fn input(world: &mut World) {
             (Vec2::ZERO, Vec2::ZERO)
         };
         if approach != Vec2::ZERO {
-            begin_crossing(world, &mut lab, approach, offset, false);
+            begin_crossing(world, &mut lab, approach, offset);
         }
-        // Enclosed test fixture: the body starts just beyond the roof's edge.
-        // The crossing carries it towards the low ceiling.
+        // Test a real obstruction over a safely settled hard landing. The
+        // fixture places a low ceiling only after the body has cleared its
+        // envelope, instead of crushing it between a moving car and roof.
         if keys.just_pressed(KeyCode::F6) {
             reset(world, &mut lab);
-            let at = point(world.resource::<Terrain>(), ROOF - Vec2::X * 2.1);
-            if let Some(mut pose) = lab.root.and_then(|root| world.get_mut::<Transform>(root)) {
-                pose.translation = at;
-            }
-            begin_crossing(world, &mut lab, -Vec2::X, Vec2::ZERO, true);
+            lab.block_recovery = true;
+            drop_actor(world, &mut lab);
         }
         if keys.just_pressed(KeyCode::F7) {
             start_bog_drop(world, &mut lab);
@@ -415,13 +422,7 @@ fn fatal_override(world: &mut World, lab: &mut Lab) {
     info!("Experimental fatal override: transient simulation cleared");
 }
 
-fn begin_crossing(
-    world: &mut World,
-    lab: &mut Lab,
-    approach: Vec2,
-    offset: Vec2,
-    hold_on_hit: bool,
-) {
+fn begin_crossing(world: &mut World, lab: &mut Lab, approach: Vec2, offset: Vec2) {
     let Some(at) = lab.root.and_then(|root| world.get::<Transform>(root)) else {
         return;
     };
@@ -432,7 +433,6 @@ fn begin_crossing(
         distance: 0.0,
         speed: 8.0,
         end: 16.0,
-        hold_on_hit,
         retreat_at: None,
     });
     lab.car_hit = false;
@@ -462,6 +462,12 @@ fn reset(world: &mut World, lab: &mut Lab) {
     pose_car(world, lab, CENTER + Vec2::new(-10.0, -10.0), Vec2::Y);
     lab.mode = Mode::Controlled;
     lab.fixture_center = None;
+    lab.block_recovery = false;
+    lab.roof_installed = false;
+    let roof_storage = point(world.resource::<Terrain>(), ROOF_STORAGE);
+    if let Some(mut roof) = lab.roof.and_then(|id| world.get_mut::<Transform>(id)) {
+        *roof = Transform::from_translation(roof_storage);
+    }
     lab.crossing = None;
     lab.car_hit = false;
     lab.velocity = Vec3::ZERO;
@@ -646,7 +652,7 @@ pub(super) fn advance_fixture(world: &mut World) {
             let old = lab.car.and_then(|car| world.get::<Transform>(car)).copied();
             crossing.distance += crossing.speed * dt;
             // After a short carry, a non-blocking fixture reverses along the
-            // same path to clear the body. F6 deliberately stays parked.
+            // same path to clear the body.
             if crossing
                 .retreat_at
                 .is_some_and(|at| crossing.distance >= at)
@@ -677,13 +683,7 @@ pub(super) fn advance_fixture(world: &mut World) {
                         lab.pending_fall = Some(hit);
                     }
                     lab.car_hit = true;
-                    if crossing.hold_on_hit {
-                        // Leave the fixture parked near the roof rather
-                        // than sweep the actor through it and away.
-                        crossing.end = crossing.distance + 0.9;
-                    } else {
-                        crossing.retreat_at = Some(crossing.distance + 0.9);
-                    }
+                    crossing.retreat_at = Some(crossing.distance + 0.9);
                 }
             }
             let driving = if crossing.speed >= 0.0 {
@@ -848,11 +848,47 @@ fn clear_recovery(world: &mut World, rest: Vec3) -> Option<Vec3> {
     (!blocked).then_some(stand)
 }
 
+/// Stage an actual obstruction around a settled body, never intersect it.
+/// The two narrow supports lie beside, rather than along, its long axis.
+fn install_blocker(world: &mut World, lab: &mut Lab, rig: &Rig, rest: Vec3, basis: Quat) {
+    let Some(roof) = lab.roof else { return };
+    let ground = point(world.resource::<Terrain>(), rest.xz());
+    let head = (basis * Vec3::Y).xz().normalize_or_zero();
+    let side = Vec2::new(head.y, -head.x);
+    let pose = Transform::from_translation(ground)
+        .with_rotation(Quat::from_rotation_y(side.x.atan2(side.y)));
+    let samples = rig.recovery_clearance(world);
+    let envelope_clear = Collider(LOW_ROOF)
+        .posed(&GlobalTransform::from(pose))
+        .all(|pillar| {
+            samples.iter().all(|(center, radius)| {
+                center.y + radius <= pillar.bottom
+                    || center.y - radius >= pillar.top
+                    || center.xz().distance_squared(pillar.xz()) >= (pillar.radius + radius).powi(2)
+            })
+        });
+    if envelope_clear && let Some(mut transform) = world.get_mut::<Transform>(roof) {
+        *transform = pose;
+        lab.roof_installed = true;
+        report_motion(world, rig, "blocked recovery fixture");
+        info!("Experimental low ceiling placed at {ground:?}; body envelope clear");
+    }
+}
+
 fn try_recover(world: &mut World, lab: &mut Lab, rig: &mut Rig) {
     let Some(hips) = rig.hips(world) else { return };
     let Some(basis) = rig.body_basis(world) else {
         return;
     };
+    if lab.block_recovery && !lab.roof_installed {
+        install_blocker(world, lab, rig, hips.translation, basis);
+        if !lab.roof_installed {
+            warn!(
+                "Experimental low ceiling fixture could not fit clear of body; normal recovery allowed"
+            );
+            lab.block_recovery = false;
+        }
+    }
     let Some(stand) = clear_recovery(world, hips.translation) else {
         return;
     };
@@ -937,6 +973,7 @@ fn advance_recovery(world: &mut World, lab: &mut Lab, rig: &mut Rig, dt: f32) {
     let still_clear = clear_recovery(world, stand + Vec3::Y * 0.5)
         .is_some_and(|current| (current - stand).length() < 0.08);
     if !still_clear {
+        info!("Experimental recovery rejected: standing reserve at {stand:?} became blocked");
         resume_physics(world, lab, rig, stand);
         return;
     }
@@ -960,6 +997,9 @@ fn advance_recovery(world: &mut World, lab: &mut Lab, rig: &mut Rig, dt: f32) {
         rig.align_recovery_support(world, fraction, correction);
     }
     if !proposed_pose_clear(world, rig, stand) {
+        info!(
+            "Experimental recovery rejected: pose sample fraction={fraction:.3} original support correction={correction:.3} m"
+        );
         for (entity, before) in last {
             if let Some(mut local) = world.get_mut::<Transform>(entity) {
                 *local = before;
@@ -1009,7 +1049,7 @@ pub(super) fn presentation(world: &mut World) {
         let mut labels = world.query_filtered::<&mut Text, With<LabLabel>>();
         for mut label in labels.iter_mut(world) {
             label.0 = format!(
-                "EXPERIMENTAL RAGDOLL — no saves\n{:?} {}\nWASD / Shift / Space | F1 front, F2 rear, F3 oblique, F4 miss, F5 drop, F6 low roof, F7 muddy slope, F8 fatal reset | R reset | Esc pause | Q quit",
+                "EXPERIMENTAL RAGDOLL — no saves\n{:?} {}\nWASD / Shift / Space | F1 front, F2 rear, F3 oblique, F4 miss, F5 drop, F6 blocked rise, F7 muddy slope, F8 fatal reset | R reset | Esc pause | Q quit",
                 lab.mode,
                 if lab.paused { "(paused)" } else { "" }
             );
