@@ -1,8 +1,9 @@
 //! The carried list: I opens a panel of what the stalker carries (four
 //! small slots and one big), I or Esc closes it. It does not pause the Zone,
 //! and it redraws when the carried things change (a pickup, a load). Tab
-//! chooses a thing in it and U puts it down where the stalker stands; with
-//! the list closed U puts down the last thing taken (`zone/dropped.rs`).
+//! chooses a thing in it and U puts it down where the stalker stands, J
+//! throws it toward the pointer; with the list closed they act on the last
+//! thing taken (`zone/dropped.rs`, `zone/thrown.rs`).
 
 use bevy::prelude::*;
 
@@ -12,6 +13,7 @@ use crate::states::{AppState, CutScene, InGamePhase, InventoryView};
 use crate::zone::collect::Collectible;
 use crate::zone::dropped::DropItem;
 use crate::zone::inventory::{BIG_SLOTS, Inventory, SMALL_SLOTS, Weight};
+use crate::zone::thrown::ThrowItem;
 
 pub(super) struct InventoryPlugin;
 
@@ -19,6 +21,7 @@ impl Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Chosen>()
             .add_message::<DropItem>()
+            .add_message::<ThrowItem>()
             .add_systems(
                 OnEnter(InventoryView::Open),
                 (reset_choice, draw_list).chain(),
@@ -44,7 +47,7 @@ impl Plugin for InventoryPlugin {
 #[derive(Component)]
 struct ListRoot;
 
-/// Which listed thing U puts down, by its place in `listed`.
+/// Which listed thing U and J act on, by its place in `listed`.
 #[derive(Resource, Default)]
 struct Chosen(usize);
 
@@ -83,30 +86,47 @@ fn choose_thing(
     }
 }
 
-/// U puts down the chosen thing while the list is open, else the last one
-/// taken. The Zone's `drop_carried` does it if the stalker stands on foot.
-fn put_down_thing(
-    keys: Res<ButtonInput<KeyCode>>,
-    phase: Res<State<InGamePhase>>,
-    view: Res<State<InventoryView>>,
-    carried: Res<Inventory>,
-    chosen: Res<Chosen>,
-    mut asks: MessageWriter<DropItem>,
-) {
-    if !keys.just_pressed(KeyCode::KeyU) || *phase.get() != InGamePhase::Running {
-        return;
+/// The thing U or J acts on: the chosen one while the list is open, else the
+/// last one taken; none when the Zone is not running.
+fn picked_thing(
+    phase: &State<InGamePhase>,
+    view: &State<InventoryView>,
+    carried: &Inventory,
+    chosen: &Chosen,
+) -> Option<Collectible> {
+    if *phase.get() != InGamePhase::Running {
+        return None;
     }
-    let item = match view.get() {
+    match view.get() {
         InventoryView::Open => {
-            let things = listed(&carried);
+            let things = listed(carried);
             things
                 .get(chosen.0.min(things.len().saturating_sub(1)))
                 .copied()
         }
         InventoryView::Closed => carried.carried().last().copied(),
+    }
+}
+
+/// U puts down, and J throws, the picked thing. The Zone's `drop_carried`
+/// and `throw_carried` do it if the stalker is able to.
+fn put_down_thing(
+    keys: Res<ButtonInput<KeyCode>>,
+    (phase, view): (Res<State<InGamePhase>>, Res<State<InventoryView>>),
+    (carried, chosen): (Res<Inventory>, Res<Chosen>),
+    (mut drops, mut throws): (MessageWriter<DropItem>, MessageWriter<ThrowItem>),
+) {
+    let dropping = keys.just_pressed(KeyCode::KeyU);
+    if !dropping && !keys.just_pressed(KeyCode::KeyJ) {
+        return;
+    }
+    let Some(item) = picked_thing(&phase, &view, &carried, &chosen) else {
+        return;
     };
-    if let Some(item) = item {
-        asks.write(DropItem(item));
+    if dropping {
+        drops.write(DropItem(item));
+    } else {
+        throws.write(ThrowItem(item));
     }
 }
 
@@ -278,6 +298,7 @@ mod tests {
             .add_sub_state::<InventoryView>()
             .init_resource::<Inventory>()
             .add_message::<DropItem>()
+            .add_message::<ThrowItem>()
             .init_resource::<ButtonInput<KeyCode>>()
             .add_plugins(InventoryPlugin);
         app.world_mut()
@@ -411,5 +432,57 @@ mod tests {
         tap(&mut app, KeyCode::Tab);
         tap(&mut app, KeyCode::KeyU);
         assert_eq!(asked(&mut app), [things[0]], "the big one is listed last");
+    }
+
+    fn thrown(app: &mut App) -> Vec<Collectible> {
+        app.world_mut()
+            .resource_mut::<Messages<ThrowItem>>()
+            .drain()
+            .map(|ask| ask.0)
+            .collect()
+    }
+
+    #[test]
+    // J with the list closed throws the last thing taken; with it open the
+    // one Tab chose; nothing carried, nothing asked; U still asks to drop.
+    fn j_throws_the_last_thing_or_the_one_chosen_and_u_still_drops() {
+        let mut app = app();
+        tap(&mut app, KeyCode::KeyJ);
+        assert!(
+            thrown(&mut app).is_empty(),
+            "nothing carried, nothing asked"
+        );
+        let things = carry(&mut app, &[ArtifactKind::SoSo, ArtifactKind::Bracelet]);
+        tap(&mut app, KeyCode::KeyJ);
+        assert_eq!(thrown(&mut app), [things[1]], "the last taken");
+        assert!(asked(&mut app).is_empty(), "J does not drop");
+        tap(&mut app, KeyCode::KeyU);
+        assert_eq!(asked(&mut app), [things[1]]);
+        assert!(thrown(&mut app).is_empty(), "U does not throw");
+        app.world_mut()
+            .resource_mut::<NextState<InventoryView>>()
+            .set(InventoryView::Open);
+        app.update();
+        thrown(&mut app);
+        tap(&mut app, KeyCode::KeyJ);
+        assert_eq!(thrown(&mut app), [things[0]], "the first listed");
+        tap(&mut app, KeyCode::Tab);
+        tap(&mut app, KeyCode::KeyJ);
+        assert_eq!(thrown(&mut app), [things[1]], "the second listed");
+    }
+
+    #[test]
+    // Nothing is thrown while the Zone is paused.
+    fn j_does_nothing_while_paused() {
+        let mut app = app();
+        carry(&mut app, &[ArtifactKind::SoSo]);
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Paused);
+        app.update();
+        app.update();
+        thrown(&mut app);
+        tap(&mut app, KeyCode::KeyJ);
+        assert!(thrown(&mut app).is_empty());
     }
 }

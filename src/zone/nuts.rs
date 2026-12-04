@@ -324,11 +324,7 @@ pub(super) fn fly_nuts(
         flight.resting = true;
         let landed_in = anomalies
             .iter()
-            .find(|(_, anomaly, center, link, ..)| {
-                let (offset, _) =
-                    footprint_offset(center.translation(), link.map(|link| link.0), at);
-                anomaly.footprint().edge(offset) < 0.0
-            })
+            .find(|(_, anomaly, center, link, ..)| lies_within(anomaly, center, *link, at))
             .map(|(entity, anomaly, ..)| (entity, anomaly.kind, anomaly.index));
         flight.lost |= landed_in.is_some();
         let wet = terrain.water_depth_at(at.x, at.z) > 0.05;
@@ -359,6 +355,18 @@ pub(super) fn fly_nuts(
             on,
         });
     }
+}
+
+/// Whether `at` lies on the ground an anomaly covers: what a landing nut, or
+/// a thrown thing, is judged by.
+pub(super) fn lies_within(
+    anomaly: &Anomaly,
+    center: &GlobalTransform,
+    link: Option<&Link>,
+    at: Vec3,
+) -> bool {
+    let (offset, _) = footprint_offset(center.translation(), link.map(|link| link.0), at);
+    anomaly.footprint().edge(offset) < 0.0
 }
 
 /// Lets an anomaly do `reaction` to a nut flying over it; true if that gave

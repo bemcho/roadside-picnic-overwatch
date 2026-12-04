@@ -1,0 +1,501 @@
+//! Throwing a carried thing: J (the list on I picks which, `ui/inventory.rs`)
+//! sends it flying toward the pointer, up to the nuts' `RANGE`, on foot or
+//! from the galosh's deck. The thing settles exactly as a dropped one does
+//! (`dropped::lay_down`), but where the aim cross lies, and the record is
+//! written at the throw so a save made in flight is already right; the arc
+//! on the thing's own entity is only for the eye. A big thing is not thrown.
+//! One that lands inside an anomaly gives it away as a nut does and lies in
+//! it, out of reach. One that lands in water or off the map is not recorded:
+//! it goes back to its baked spot.
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+
+use super::anomalies::{Anomaly, AnomalyDischarged, AnomalyKind, Found, Link};
+use super::carry::{PlacedProps, Pointer};
+use super::collect::{Claimed, Collectible, Hoard};
+use super::dropped::{Dropped, Grace, lay_down};
+use super::inventory::{Inventory, Weight};
+use super::nuts::aim::{landing_point, may_throw};
+use super::nuts::{Landing, NutLanded, Thrower, lies_within};
+use crate::player::{Galosh, Player};
+use crate::world::TERRAIN_HALF_SIZE;
+
+/// How long a thrown thing is in the air, in seconds.
+const FLIGHT_SECONDS: f32 = 0.8;
+/// How high the arc rises over the straight line, in meters.
+const ARC_HEIGHT: f32 = 1.5;
+/// Water deeper than this takes a landing, as for a nut's splash.
+const WET_DEPTH: f32 = 0.05;
+
+/// The stalker asks to throw a carried thing (J).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ThrowItem(pub Collectible);
+
+/// A throw with the pointer's ground point, which may lie past the range.
+#[derive(Message, Clone, Copy, Debug)]
+pub(super) struct ThrowAt {
+    item: Collectible,
+    target: Vec3,
+}
+
+/// A thing was thrown, for the HUD to name.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Thrown(pub Collectible);
+
+/// A thing is too heavy to throw, for the HUD to say so.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ThrowRefused(pub Collectible);
+
+/// A thing on its arc; `place_dropped` leaves it alone until it lands.
+#[derive(Component)]
+pub(super) struct Flight {
+    from: Vec3,
+    to: Vec3,
+    t: f32,
+    on: Landing,
+}
+
+/// Everything a throw says.
+#[derive(SystemParam)]
+pub(super) struct Reports<'w> {
+    thrown: MessageWriter<'w, Thrown>,
+    refused: MessageWriter<'w, ThrowRefused>,
+    landed: MessageWriter<'w, NutLanded>,
+    discharges: MessageWriter<'w, AnomalyDischarged>,
+}
+
+/// Pairs each throw asked for with the pointer's ground point; no throw
+/// where none is possible (at the armoured car's wheel, or no pointer on the ground).
+pub(super) fn aim_throws(
+    mut asks: MessageReader<ThrowItem>,
+    pointer: Pointer,
+    (stalkers, galoshes): (Thrower, Query<(), With<Galosh>>),
+    mut aimed: MessageWriter<ThrowAt>,
+) {
+    let allowed = stalkers
+        .single()
+        .is_ok_and(|(_, driving)| may_throw(driving, &galoshes));
+    let target = pointer.ground().filter(|_| allowed);
+    for &ThrowItem(item) in asks.read() {
+        if let Some(target) = target {
+            aimed.write(ThrowAt { item, target });
+        }
+    }
+}
+
+/// Throws each asked thing: frees its slot and settles its row where it lands.
+pub(super) fn throw_carried(
+    (mut commands, mut asks): (Commands, MessageReader<ThrowAt>),
+    (terrain, stalkers): (Res<crate::world::Terrain>, Thrower),
+    mut inventory: ResMut<Inventory>,
+    (mut claimed, mut dropped, mut placed, mut grace): (
+        ResMut<Claimed>,
+        ResMut<Dropped>,
+        ResMut<PlacedProps>,
+        ResMut<Grace>,
+    ),
+    anomalies: Query<(Entity, &Anomaly, &GlobalTransform, Option<&Link>)>,
+    mut things: Query<(Entity, &Collectible, &mut Transform), Without<Player>>,
+    mut report: Reports,
+) {
+    let Ok((stalker, _)) = stalkers.single() else {
+        asks.clear();
+        return;
+    };
+    let hand = stalker.translation + Vec3::Y * 1.5;
+    for &ThrowAt { item, target } in asks.read() {
+        if !inventory.carried().contains(&item) {
+            continue;
+        }
+        if Weight::of(item) == Weight::Big {
+            report.refused.write(ThrowRefused(item));
+            continue;
+        }
+        let landing = landing_point(&terrain, stalker.translation, target);
+        let at = landing.xz();
+        inventory.put_down(item);
+        report.thrown.write(Thrown(item));
+        let wet = terrain.water_depth_at(at.x, at.y) > WET_DEPTH;
+        let off_map = at.abs().max_element() > TERRAIN_HALF_SIZE;
+        let into = anomalies
+            .iter()
+            .find(|(_, anomaly, center, link)| lies_within(anomaly, center, *link, landing));
+        if wet || off_map || !lay_down(item, at, (&mut claimed, &mut dropped, &mut placed)) {
+            // No record: the thing is back at its baked spot.
+            claimed.release(item);
+            continue;
+        }
+        if item.hoard != Hoard::Prop {
+            grace.push(item);
+        }
+        let mut on = Landing::Ground;
+        if let Some((anomaly, kind, index)) = into.map(|(e, a, ..)| (e, a.kind, a.index)) {
+            commands.entity(anomaly).insert(Found);
+            if kind == AnomalyKind::MosquitoBald {
+                on = Landing::Bald;
+                report.discharges.write(AnomalyDischarged {
+                    index,
+                    kind,
+                    at: landing,
+                });
+            }
+            if kind == AnomalyKind::WitchsJelly {
+                on = Landing::Water;
+            }
+        }
+        match things.iter_mut().find(|(_, lying, _)| **lying == item) {
+            Some((thing, _, mut pose)) => {
+                pose.translation = hand;
+                commands.entity(thing).insert(Flight {
+                    from: hand,
+                    to: landing,
+                    t: 0.0,
+                    on,
+                });
+            }
+            None => {
+                report.landed.write(NutLanded { at: landing, on });
+            }
+        }
+    }
+}
+
+/// Where a thing `t` of the way through its flight is: the straight line
+/// plus a parabola that is zero at both ends.
+fn arc(from: Vec3, to: Vec3, t: f32) -> Vec3 {
+    from.lerp(to, t) + Vec3::Y * (ARC_HEIGHT * 4.0 * t * (1.0 - t))
+}
+
+/// Flies the things in the air, and sets each down with its clink.
+pub(super) fn fly_thrown(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut flying: Query<(Entity, &mut Transform, &mut Flight)>,
+    mut landed: MessageWriter<NutLanded>,
+) {
+    for (thing, mut pose, mut flight) in &mut flying {
+        flight.t = (flight.t + time.delta_secs() / FLIGHT_SECONDS).min(1.0);
+        pose.translation = arc(flight.from, flight.to, flight.t);
+        if flight.t >= 1.0 {
+            landed.write(NutLanded {
+                at: flight.to,
+                on: flight.on,
+            });
+            commands.entity(thing).remove::<Flight>();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::player::Player;
+    use crate::world::Terrain;
+    use crate::zone::artifacts::{ARTIFACTS, ArtifactKind};
+    use crate::zone::collect::{Collected, PickupRefused, collect_on_foot, hide_claimed};
+    use crate::zone::dropped::{Laid, note_homes, place_dropped};
+    use crate::zone::nuts::RANGE;
+    use bevy::time::TimeUpdateStrategy;
+    use std::time::Duration;
+
+    fn artifact(kind: ArtifactKind, n: usize) -> Collectible {
+        let (id, _) = ARTIFACTS
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.kind == kind)
+            .nth(n)
+            .expect("enough rows of the kind");
+        Collectible {
+            hoard: Hoard::Artifact,
+            id: u16::try_from(id).expect("under 65 536 rows"),
+        }
+    }
+
+    fn ground(app: &App, x: f32, z: f32) -> Vec3 {
+        let at = Vec2::new(x, z);
+        at.extend(app.world().resource::<Terrain>().mesh_height_at(at))
+            .xzy()
+    }
+
+    /// A stalker at the origin who has taken one thing lying beside them.
+    fn app() -> (App, Collectible, Entity, Entity) {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                100,
+            )))
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_message::<Collected>()
+            .add_message::<PickupRefused>()
+            .add_message::<Laid>()
+            .add_message::<ThrowAt>()
+            .add_message::<Thrown>()
+            .add_message::<ThrowRefused>()
+            .add_message::<NutLanded>()
+            .add_message::<AnomalyDischarged>()
+            .insert_resource(Terrain::new())
+            .init_resource::<Claimed>()
+            .init_resource::<Inventory>()
+            .init_resource::<PlacedProps>()
+            .init_resource::<Dropped>()
+            .init_resource::<Grace>()
+            .add_systems(
+                Update,
+                (
+                    note_homes,
+                    throw_carried,
+                    fly_thrown,
+                    collect_on_foot,
+                    place_dropped,
+                    hide_claimed,
+                )
+                    .chain(),
+            );
+        let item = artifact(ArtifactKind::SoSo, 0);
+        let at = ground(&app, 0.5, 0.0);
+        let lying = app
+            .world_mut()
+            .spawn((
+                item,
+                Transform::from_translation(at),
+                GlobalTransform::from_translation(at),
+                Visibility::default(),
+            ))
+            .id();
+        let feet = ground(&app, 0.0, 0.0);
+        let mut motion = crate::player::Locomotion::default();
+        motion.stand_still();
+        let stalker = app
+            .world_mut()
+            .spawn((Player::default(), Transform::from_translation(feet), motion))
+            .id();
+        for _ in 0..10 {
+            app.update();
+        }
+        (app, item, lying, stalker)
+    }
+
+    fn throw(app: &mut App, item: Collectible, x: f32, z: f32) {
+        let target = ground(app, x, z);
+        app.world_mut().write_message(ThrowAt { item, target });
+        app.update();
+    }
+
+    fn walk_to(app: &mut App, stalker: Entity, at: Vec3) {
+        app.world_mut()
+            .entity_mut(stalker)
+            .insert(Transform::from_translation(at));
+        app.update();
+    }
+
+    /// Settles the world's transforms, as `PostUpdate` does in the game.
+    fn propagate(app: &mut App, lying: Entity) {
+        let pose = *app.world().get::<Transform>(lying).expect("it lies");
+        app.world_mut()
+            .entity_mut(lying)
+            .insert(GlobalTransform::from(pose));
+    }
+
+    fn carried(app: &App) -> usize {
+        app.world().resource::<Inventory>().carried().len()
+    }
+
+    fn drain<M: Message>(app: &mut App) -> Vec<M> {
+        app.world_mut()
+            .resource_mut::<Messages<M>>()
+            .drain()
+            .collect()
+    }
+
+    #[test]
+    // The slot frees, the claim goes, the thing flies and lies where aimed,
+    // never past the nuts' range however far the pointer is.
+    fn a_throw_frees_the_slot_and_lays_the_thing_at_most_a_range_away() {
+        let (mut app, item, lying, _) = app();
+        assert_eq!(carried(&app), 1);
+        throw(&mut app, item, 200.0, 0.0);
+        assert_eq!(carried(&app), 0);
+        assert!(!app.world().resource::<Claimed>().contains(item));
+        let at = app.world().resource::<Dropped>().at(item).expect("lies");
+        assert!(at.distance(Vec2::ZERO) <= RANGE + 1e-3, "{at}");
+        assert!(at.distance(Vec2::ZERO) > RANGE - 1e-3, "held to the range");
+        assert_eq!(drain::<Thrown>(&mut app), [Thrown(item)]);
+        assert!(app.world().get::<Flight>(lying).is_some(), "in the air");
+        let mut clinks = 0;
+        for _ in 0..12 {
+            app.update();
+            clinks += drain::<NutLanded>(&mut app).len();
+        }
+        assert!(app.world().get::<Flight>(lying).is_none(), "landed");
+        let pose = app.world().get::<Transform>(lying).expect("it lies");
+        assert_eq!(pose.translation, ground(&app, at.x, at.y));
+        assert_eq!(clinks, 1, "it clinks once, as it lands");
+    }
+
+    #[test]
+    // A prop is placed, not recorded as dropped.
+    fn a_thrown_prop_is_placed() {
+        let (mut app, _, _, _) = app();
+        let row = (0..crate::world::dressing_row_count())
+            .find(|&id| {
+                crate::world::carryable(id).is_some_and(|(_, weight)| weight == Weight::Small)
+            })
+            .expect("a small carryable prop");
+        let prop = Collectible {
+            hoard: Hoard::Prop,
+            id: row,
+        };
+        app.world_mut()
+            .resource_mut::<Inventory>()
+            .take(prop, true)
+            .expect("it fits");
+        throw(&mut app, prop, 6.0, 0.0);
+        assert!(app.world().resource::<PlacedProps>().contains(row));
+        assert!(app.world().resource::<Dropped>().at(prop).is_none());
+        assert!(
+            !app.world()
+                .resource::<Inventory>()
+                .carried()
+                .contains(&prop)
+        );
+    }
+
+    #[test]
+    // A big thing stays carried and the HUD is told.
+    fn a_big_thing_is_refused_and_stays_carried() {
+        let (mut app, _, _, _) = app();
+        let lamp = artifact(ArtifactKind::DeathLamp, 0);
+        app.world_mut()
+            .resource_mut::<Inventory>()
+            .take(lamp, true)
+            .expect("it fits");
+        throw(&mut app, lamp, 5.0, 0.0);
+        assert!(
+            app.world()
+                .resource::<Inventory>()
+                .carried()
+                .contains(&lamp)
+        );
+        assert!(app.world().resource::<Dropped>().at(lamp).is_none());
+        assert_eq!(drain::<ThrowRefused>(&mut app), [ThrowRefused(lamp)]);
+        assert!(drain::<Thrown>(&mut app).is_empty());
+    }
+
+    #[test]
+    // A bald gives itself away to a thrown thing, which lies inside it.
+    fn a_landing_in_an_anomaly_marks_it_found_and_discharges() {
+        let (mut app, item, _, _) = app();
+        let centre = ground(&app, 8.0, 0.0);
+        let bald = app
+            .world_mut()
+            .spawn((
+                Anomaly::new(AnomalyKind::MosquitoBald, 4),
+                GlobalTransform::from_translation(centre),
+            ))
+            .id();
+        throw(&mut app, item, 8.0, 0.0);
+        assert!(app.world().get::<Found>(bald).is_some());
+        let discharges = drain::<AnomalyDischarged>(&mut app);
+        assert_eq!(discharges.len(), 1);
+        assert_eq!(discharges[0].index, 4);
+        let at = app.world().resource::<Dropped>().at(item).expect("lies");
+        assert!(at.distance(Vec2::new(8.0, 0.0)) < 1e-3, "inside it");
+        let mut sounds = Vec::new();
+        for _ in 0..12 {
+            app.update();
+            sounds.extend(drain::<NutLanded>(&mut app));
+        }
+        assert_eq!(sounds.len(), 1);
+        assert_eq!(sounds[0].on, Landing::Bald, "the bald's own sound");
+    }
+
+    #[test]
+    // Water and the edge of the map take no record: the thing is home again.
+    fn a_landing_in_deep_water_or_off_the_map_is_not_recorded() {
+        let (mut app, item, lying, stalker) = app();
+        let home = ground(&app, 0.5, 0.0);
+        let wet = {
+            let terrain = app.world().resource::<Terrain>();
+            let mut found = None;
+            'scan: for x in (-1500..1500).step_by(20) {
+                for z in (-1500..1500).step_by(20) {
+                    if terrain.water_depth_at(x as f32, z as f32) > 0.5 {
+                        found = Some(Vec2::new(x as f32, z as f32));
+                        break 'scan;
+                    }
+                }
+            }
+            found.expect("water on the map")
+        };
+        // Stand the stalker beside the water so the throw reaches it.
+        let beside = ground(&app, wet.x - 2.0, wet.y);
+        walk_to(&mut app, stalker, beside);
+        throw(&mut app, item, wet.x, wet.y);
+        assert_eq!(carried(&app), 0, "the slot is free all the same");
+        assert!(app.world().resource::<Dropped>().at(item).is_none());
+        assert!(!app.world().resource::<Claimed>().contains(item));
+        app.update();
+        assert_eq!(
+            app.world()
+                .get::<Transform>(lying)
+                .expect("it lies")
+                .translation,
+            home
+        );
+
+        let (mut app, item, _) = app_at_edge();
+        throw(&mut app, item, TERRAIN_HALF_SIZE + 50.0, 0.0);
+        assert!(app.world().resource::<Dropped>().at(item).is_none());
+    }
+
+    /// The stalker on the map's edge, holding a thing.
+    fn app_at_edge() -> (App, Collectible, Entity) {
+        let (mut app, item, lying, stalker) = app();
+        walk_to(
+            &mut app,
+            stalker,
+            Vec3::new(TERRAIN_HALF_SIZE - 1.0, 0.0, 0.0),
+        );
+        (app, item, lying)
+    }
+
+    #[test]
+    // As for a dropped thing: not taken while the stalker stays in reach of
+    // where it came down, taken once they have been out and back.
+    fn a_thrown_thing_is_taken_back_only_after_stepping_away() {
+        let (mut app, item, lying, stalker) = app();
+        throw(&mut app, item, 0.5, 0.0);
+        for _ in 0..15 {
+            app.update();
+        }
+        assert_eq!(carried(&app), 0, "the grace holds within reach");
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        let (out, back) = (ground(&app, 5.0, 0.0), ground(&app, 0.0, 0.0));
+        walk_to(&mut app, stalker, out);
+        propagate(&mut app, lying);
+        walk_to(&mut app, stalker, back);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::KeyW);
+        for _ in 0..10 {
+            app.update();
+        }
+        assert_eq!(carried(&app), 1, "taken back");
+    }
+
+    #[test]
+    // The save's `dropped` lines keep a thrown thing's spot.
+    fn a_thrown_things_spot_survives_a_save_round_trip() {
+        let (mut app, item, _, _) = app();
+        throw(&mut app, item, 9.0, 3.0);
+        let mut progress = crate::save::progress_sample();
+        progress.dropped = app.world().resource::<Dropped>().clone();
+        let loaded =
+            crate::save::Progress::from_text(&progress.to_text()).expect("the text reads back");
+        assert_eq!(loaded.dropped.at(item), progress.dropped.at(item));
+        assert!(loaded.dropped.at(item).is_some());
+    }
+}

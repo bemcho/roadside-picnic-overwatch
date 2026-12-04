@@ -89,7 +89,7 @@ pub(crate) fn is_moved(row: u16, inventory: &Inventory, placed: &PlacedProps) ->
 }
 
 /// Whether the last prop taken is a cairn stone, the one prop thrown
-/// to the pointer (the aim cross shows for it, as for a nut).
+/// to the pointer by R.
 pub(crate) fn holds_stone(inventory: &Inventory) -> bool {
     inventory
         .last_prop()
@@ -136,7 +136,7 @@ pub(super) struct Pointer<'w, 's> {
 }
 
 impl Pointer<'_, '_> {
-    fn ground(&self) -> Option<Vec3> {
+    pub(super) fn ground(&self) -> Option<Vec3> {
         let cursor = self.windows.single().ok()?.cursor_position()?;
         let (camera, eye) = self.cameras.single().ok()?;
         let ray = camera.viewport_to_world(eye, cursor).ok()?;

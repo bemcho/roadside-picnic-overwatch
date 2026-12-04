@@ -576,7 +576,7 @@ pub fn nuts_left(count: u8) -> String {
 
 /// The carried list (I): its title, hint, slot names and an empty slot.
 pub const INVENTORY_TITLE: &str = "CARRIED";
-pub const INVENTORY_HINT: &str = "Tab: choose   U: put it down   I or Esc: close";
+pub const INVENTORY_HINT: &str = "Tab: choose   U: put it down   J: throw it   I or Esc: close";
 pub const INVENTORY_SMALL: &str = "Small";
 pub const INVENTORY_BIG: &str = "Big";
 pub const INVENTORY_EMPTY_SLOT: &str = "-";
@@ -678,6 +678,14 @@ pub const DRESSING_COPY: [Entry; 16] = [
 
 pub fn thing_laid(title: &str) -> String {
     format!("Put down: {title}")
+}
+
+pub fn thing_thrown(title: &str) -> String {
+    format!("Threw: {title}")
+}
+
+pub fn thing_too_heavy(title: &str) -> String {
+    format!("{title} is too heavy to throw; U sets it down")
 }
 
 pub fn artifact_taken(title: &str) -> String {

@@ -2205,8 +2205,7 @@ the stalker stands still.
   row). A cairn stone is the exception: with the pointer more than 1 m
   away R throws it, and it lies where the nuts' aim cross lies
   (`aim::landing_point`, held to the nuts' `RANGE` of 12 m, on the drawn
-  ground); the cross shows on foot while a stone is the last prop taken
-  (`holds_stone`), as for a nut. It is a marker only: the throw is placed
+  ground); the cross shows for it as for a nut (see the aim cross, Nuts). It is a marker only: the throw is placed
   at once, sets nothing off and has no anomaly hint; the slot is freed and
   the save keeps it where it lies. A placed prop is taken again with R. While a row is carried or
   placed, `hide_moved_rows` hides its baked entity and lifts its collider
@@ -2435,17 +2434,35 @@ the stalker stands still.
   back until the stalker has stepped out of its reach once (`Grace`, in
   `collect_on_foot`; the pickup reach rule is unchanged), so standing still
   never re-takes it; walking onto it again takes it (claim, slot, and
-  `Dropped::lift`). Selling or handing things over is out of scope (queued).
+  `Dropped::lift`).
+  **J throws** a small thing (`zone/thrown.rs`): `ui/inventory.rs` writes
+  `ThrowItem` (the same choice as U, `picked_thing`), `aim_throws` pairs it
+  with the pointer's ground point (on foot or on the galosh's deck, as G;
+  none, no throw) and `throw_carried` frees the slot, lands it at
+  `aim::landing_point` (12 m at most, the nuts' `RANGE`) and settles the row
+  through `lay_down` at once, so a save made in flight is right; `Grace`
+  holds it. The eye sees a 0.8 s arc (`Flight`, 1.5 m high, from the hand at
+  1.5 m up; `place_dropped` skips a thing in flight) and `NutLanded` (the
+  nut's clink, `audio/nuts.rs`, `audio/anomalies.rs`: sound only) is written
+  as it lands. `Thrown` makes the HUD say "Threw: <title>". A big thing is
+  refused (`ThrowRefused`, "too heavy to throw; U sets it down"), stays
+  carried. A landing inside an anomaly's footprint (`nuts::lies_within`, the
+  nut's own test) marks it `Found`, writes `AnomalyDischarged` for a bald (as
+  a nut's slam does) and the thing lies in it with none of a nut's effects.
+  A landing in water deeper than 0.05 m (a nut's splash depth) or past
+  `TERRAIN_HALF_SIZE` leaves no record: the claim is released and the thing
+  is at its baked spot again. No save line is added (`dropped`, `placed`). Selling or handing things over is out of scope (queued).
   On `Died` for the stalker (`drop_on_death`) every carried thing is laid
   down the same way: a prop is placed on the drop ring, anything else is
   un-claimed and recorded in `Dropped` on that ring (one on the spot, several
   on a 0.6 m ring), so a save keeps it there. I opens the list (`InventoryView::Open`, sub-state of
   `InGame`, so the game does not pause): a panel at the right, four small
   rows and one big, each the carried thing's title or "-", the footer naming
-  Tab and U; I or Esc closes it
+  Tab, U and J; I or Esc closes it
   (`toggle_pause` leaves Esc to it), and a pause, death or cut scene shuts it. Artifacts do not regrow yet (queued very low:
   after an emission).
-- **Nuts** (`src/zone/nuts.rs`): G throws a nut toward the pointer on a
+- **Nuts** (`src/zone/nuts.rs`; J throws any small carried thing on the
+  same aim and range, see **Zone artifacts**, `zone/thrown.rs`): G throws a nut toward the pointer on a
   ballistic lob (flight 0.45–1.3 s, at most 12 m), on foot or from the
   galosh's deck, not from the car. Over an anomaly it gives it away and marks
   it `Found`: a bald yanks it down hard, an active ghost flings it up,
@@ -2468,7 +2485,7 @@ the stalker stands still.
   limited to 6× so they do not intrude into the whole-map view. In flight
   a 1.8 m streak trails the nut.
   The aim cross (`nuts/aim.rs`): while a throw is possible (on foot or on the
-  galosh's deck, a nut in the pouch, the pointer over the ground, the game
+  galosh's deck, a nut in the pouch or any small thing carried (`has_ammo`; a big thing alone shows none), the pointer over the ground, the game
   running, no cut scene, the map closed) a thin dark-and-pale cross a metre
   across lies flat on the ground at the nut's landing point: the pointer's
   ground point held to 12 m along the line from the stalker, on the rendered

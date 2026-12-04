@@ -1,5 +1,5 @@
 //! The aim cross: while a throw is possible, a small cross lies on the ground
-//! where a nut (or a carried stone) would come down, the pointer's ground point held to `RANGE`.
+//! where a nut (or any carried small thing, thrown with J or R) would come down, the pointer's ground point held to `RANGE`.
 //! A plain reticle: it marks nothing of the world and shows no arc.
 
 use bevy::gizmos::config::{GizmoConfig, GizmoConfigGroup, GizmoLineConfig};
@@ -11,8 +11,7 @@ use crate::player::{Driving, Galosh, cast_to_ground};
 use crate::states::{CutScene, InGamePhase};
 use crate::ui::map_is_open;
 use crate::world::Terrain;
-use crate::zone::carry::holds_stone;
-use crate::zone::inventory::Inventory;
+use crate::zone::inventory::{Inventory, Weight};
 
 /// Half a metre each way: a cross a metre across.
 const ARM: f32 = 0.5;
@@ -56,12 +55,19 @@ pub(super) fn across(from: Vec3, to: Vec3) -> Vec2 {
 }
 
 /// The stalker throws on foot or from the galosh's deck, not from inside a car's armor.
-pub(super) fn may_throw(driving: Option<&Driving>, galoshes: &Query<(), With<Galosh>>) -> bool {
+pub(in crate::zone) fn may_throw(
+    driving: Option<&Driving>,
+    galoshes: &Query<(), With<Galosh>>,
+) -> bool {
     driving.is_none_or(|driving| galoshes.contains(driving.0))
 }
 
 /// Where the pointer meets the ground, if it does.
-pub(super) fn pointer_ground(terrain: &Terrain, window: &Window, cameras: &Aim) -> Option<Vec3> {
+pub(in crate::zone) fn pointer_ground(
+    terrain: &Terrain,
+    window: &Window,
+    cameras: &Aim,
+) -> Option<Vec3> {
     let cursor = window.cursor_position()?;
     let (camera, eye) = cameras.single().ok()?;
     let ray = camera.viewport_to_world(eye, cursor).ok()?;
@@ -74,6 +80,12 @@ pub(super) fn pointer_ground(terrain: &Terrain, window: &Window, cameras: &Aim) 
 pub(in crate::zone) fn landing_point(terrain: &Terrain, from: Vec3, target: Vec3) -> Vec3 {
     let at = from.xz() + across(from, target);
     at.extend(terrain.mesh_height_at(at)).xzy()
+}
+
+/// Whether something can be thrown: a nut in the pouch or any small thing carried
+/// (a big thing cannot be thrown, so it counts for nothing).
+fn has_ammo(nuts_left: usize, small_carried: usize) -> bool {
+    nuts_left > 0 || small_carried > 0
 }
 
 /// Where the cross lies for a throw from `stalker` toward `target`; nothing
@@ -102,8 +114,10 @@ fn draw_aim_cross(
     };
     let target = pointer_ground(&terrain, &window, &cameras);
     let throws = may_throw(driving, &galoshes);
-    // A stone is thrown on foot (R), a nut also from the galosh's deck (G).
-    let ammo = pouch.remaining() > 0 || (driving.is_none() && holds_stone(&inventory));
+    let ammo = has_ammo(
+        usize::from(pouch.remaining()),
+        inventory.count(Weight::Small),
+    );
     let Some(centre) = cross_at(&terrain, stalker.translation, throws, ammo, target) else {
         return;
     };
@@ -159,6 +173,14 @@ mod tests {
                 "{metres} m: {along}"
             );
         }
+    }
+
+    #[test]
+    fn any_nut_or_small_thing_is_ammo_and_a_big_one_alone_is_not() {
+        assert!(has_ammo(3, 0), "nuts only");
+        assert!(has_ammo(0, 1), "a small thing only");
+        assert!(has_ammo(3, 2), "both");
+        assert!(!has_ammo(0, 0), "neither, a big thing alone included");
     }
 
     #[test]

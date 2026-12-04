@@ -42,6 +42,7 @@ pub(crate) mod scatter;
 pub(crate) mod senses;
 pub(crate) mod stash;
 mod tells;
+pub(crate) mod thrown;
 mod wreck;
 mod wreckage;
 
@@ -110,6 +111,10 @@ impl Plugin for ZonePlugin {
             .init_resource::<dropped::Grace>()
             .add_message::<dropped::DropItem>()
             .add_message::<dropped::Laid>()
+            .add_message::<thrown::ThrowItem>()
+            .add_message::<thrown::ThrowAt>()
+            .add_message::<thrown::Thrown>()
+            .add_message::<thrown::ThrowRefused>()
             .add_message::<collect::Collected>()
             .add_message::<collect::PickupRefused>()
             .add_systems(
@@ -156,6 +161,12 @@ impl Plugin for ZonePlugin {
                         .chain(),
                     anomalies::record_found,
                     dropped::drop_carried,
+                    (
+                        thrown::aim_throws,
+                        thrown::throw_carried,
+                        thrown::fly_thrown,
+                    )
+                        .chain(),
                     collect::collect_on_foot
                         .after(crate::player::move_player)
                         .in_set(PickupSystems),
@@ -182,6 +193,7 @@ impl Plugin for ZonePlugin {
                         .chain()
                         .after(inventory::drop_on_death)
                         .after(dropped::drop_carried)
+                        .after(thrown::throw_carried)
                         .after(collect::collect_on_foot)
                         .run_if(in_state(AppState::InGame)),
                     artifacts::stream_artifact_scan.run_if(in_state(InGamePhase::Running)),
