@@ -62,6 +62,16 @@ pub(super) fn context_at<'a>(
 pub(crate) fn capabilities(context: EffortContext) -> MovementCaps {
     let load = unit(context.load);
     let water = unit(context.water_depth);
+    let surface = surface_scale(context);
+    MovementCaps {
+        speed_scale: surface * (1.0 - 0.35 * load),
+        jump_scale: surface * (1.0 - 0.55 * load),
+        roll_scale: surface * (1.0 - 0.65 * load),
+        can_run: !context.bog && water < 0.5,
+    }
+}
+
+fn surface_scale(context: EffortContext) -> f32 {
     let mud = context.footing == Footing::Mud;
     let surface = if context.bog {
         0.5f32
@@ -70,13 +80,13 @@ pub(crate) fn capabilities(context: EffortContext) -> MovementCaps {
     } else {
         1.0
     };
-    let surface = surface.min(1.0 - 0.46 * water);
-    MovementCaps {
-        speed_scale: surface * (1.0 - 0.35 * load),
-        jump_scale: surface * (1.0 - 0.55 * load),
-        roll_scale: surface * (1.0 - 0.65 * load),
-        can_run: !context.bog && water < 0.5 && load < 0.8,
-    }
+    surface.min(1.0 - 0.46 * unit(context.water_depth))
+}
+
+/// A bog is the reference maximum for the extra mud extraction pose.
+/// Burden lowers capability without pretending dry ground is sticky.
+pub(super) fn mud_effort(context: EffortContext) -> f32 {
+    unit(2.0 * (1.0 - surface_scale(context)))
 }
 
 /// A modest shorter-stride target is shared by both clip and step clock.
@@ -111,7 +121,8 @@ mod tests {
         assert_eq!(empty.speed_scale, 1.0);
         assert_eq!(empty.jump_scale, 1.0);
         assert_eq!(empty.roll_scale, 1.0);
-        assert!(empty.can_run && partial.can_run && !full.can_run);
+        assert!(empty.can_run && partial.can_run && full.can_run);
+        assert_eq!(mud_effort(dry(1.0)), 0.0);
         for (a, b, c) in [
             (empty.speed_scale, partial.speed_scale, full.speed_scale),
             (empty.jump_scale, partial.jump_scale, full.jump_scale),
@@ -138,6 +149,7 @@ mod tests {
             ..mud
         });
         assert_eq!(bog.speed_scale, 0.5);
+        assert_eq!(mud_effort(EffortContext { bog: true, ..mud }), 1.0);
         assert_eq!(watery.speed_scale, bog.speed_scale);
         assert!(!bog.can_run && !watery.can_run);
         let dry_load = capabilities(dry(1.0));

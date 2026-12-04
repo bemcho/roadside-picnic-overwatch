@@ -18,6 +18,8 @@ use crate::assets::{PreloadedAssets, STALKER_MODEL};
 use crate::states::InGamePhase;
 use crate::world::Wind;
 
+use death_rig::EffortSpine;
+pub(super) use death_rig::pose_effort_spine;
 pub(crate) use death_rig::{
     DeathPoseSystems, DeathRig, Rig, capture_dying_rigs, limp_maimed, pose_dying_bones,
     pose_dying_rigs, tag_death_rig,
@@ -274,6 +276,10 @@ pub(super) fn attach_stalker_animator(
         let (Ok(name), Ok(rest)) = (names.get(entity), transforms.get(entity)) else {
             continue;
         };
+        // The shared NPC rigs never get the stalker's effort overlay.
+        if name.as_str() == "spine" {
+            commands.entity(entity).insert(EffortSpine::default());
+        }
         if let Some(link) = name.as_str().strip_prefix("Coat") {
             commands.entity(entity).insert(CoatBone {
                 player: model.player,

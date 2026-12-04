@@ -38,8 +38,9 @@ pub(crate) use animation::{DeathClock, DeathMotion, DeathPoseSystems, DeathRig, 
 use animation::{
     StalkerModel, animate_stalker, attach_stalker_animator, capture_dying_rigs, limp_maimed,
     load_stalker_animations, pause_stalker_animation, plant_stalker_feet, pose_dying_bones,
-    pose_dying_rigs, pose_stalker_body, prepare_stalker_animations, remember_stalker_pose,
-    resume_stalker_animation, swing_coat, synchronize_stalker_transitions, tag_death_rig,
+    pose_dying_rigs, pose_effort_spine, pose_stalker_body, prepare_stalker_animations,
+    remember_stalker_pose, resume_stalker_animation, swing_coat, synchronize_stalker_transitions,
+    tag_death_rig,
 };
 pub(crate) use camera::OrbitCamera;
 use camera::{
@@ -174,6 +175,7 @@ pub struct Locomotion {
     pub gait: Gait,
     /// Smoothed presentation only; capabilities apply immediately.
     pub(crate) effort: f32,
+    mud_effort: f32,
 }
 
 impl Locomotion {
@@ -349,6 +351,7 @@ impl Plugin for PlayerPlugin {
                 PostUpdate,
                 (
                     limp_maimed,
+                    pose_effort_spine,
                     plant_stalker_feet,
                     capture_dying_rigs,
                     pose_dying_rigs,
@@ -583,7 +586,9 @@ pub(crate) fn move_player(
     let speed = speed * caps.speed_scale;
     let dt = time.delta_secs();
     // A smooth visible/sounded effort change never delays the cap itself.
-    locomotion.effort += (1.0 - caps.speed_scale - locomotion.effort) * response(8.0, dt);
+    let easing = response(8.0, dt);
+    locomotion.effort += (1.0 - caps.speed_scale - locomotion.effort) * easing;
+    locomotion.mud_effort += (effort::mud_effort(context) - locomotion.mud_effort) * easing;
     let desired = direction.xz() * speed;
     locomotion.planar_velocity =
         steer_velocity(locomotion.planar_velocity, desired, dt).clamp_length_max(speed);
@@ -1123,7 +1128,6 @@ mod tests {
         {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             keys.press(KeyCode::KeyW);
-            keys.press(KeyCode::ShiftLeft);
         }
         let before = feet(&app, player);
         advance_update(&mut app, dt);
@@ -1135,6 +1139,13 @@ mod tests {
             state.effort > 0.0 && state.effort < 0.35,
             "only presentation eases"
         );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ShiftLeft);
+        advance_update(&mut app, dt);
+        let state = app.world().get::<Locomotion>(player).expect("player");
+        assert_eq!(state.gait, Gait::Run);
+        assert!((state.planar_velocity.length() - 4.5 * 0.65).abs() < 1e-4);
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::Space);

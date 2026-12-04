@@ -3060,10 +3060,18 @@ the stalker stands still.
   Raised support excludes underlying water and bog. The optional normalized
   `CarryLoad` component (absent or non-finite = empty) independently
   retains 65% pace, 45% jump and 35% future roll capability at full load,
-  linearly scaled from empty; from 0.8 load running is unavailable. Surface
-  impedance also scales jump takeoff and climb rate. A soft leg keeps its
+  linearly scaled from empty; running remains available at the reduced
+  speed on firm ground even at full load. Surface impedance also scales jump
+  takeoff and climb rate. A soft leg keeps its
   separate half-walk, no-run/no-jump rule. The limits apply immediately;
-  only the stride/pitch feedback eases at 8 per second. The existing
+  only the stride/pitch and pose feedback ease at 8 per second. The
+  stalker's spine leans forward by up to 12° times effort (separate from root
+  pitch and foot placement), and sticky ground adds up to 7 cm of swing-foot
+  lift using the existing bounded leg solve, with a slow-start extraction
+  envelope. No stance contact is displaced. Neither layer owns an airborne,
+  climbing, prone, driving or exclusive-action pose. Culled/paused clip
+  frames retain the base spine rotation without accumulating lean, and the
+  death handoff captures the last displayed effort pose. The existing
   collision sweep and water traversal limits still apply. No inventory
   provider or saved load is added here: native playtest-only
   `--carry-load 0|0.5|1` supplies a fixture for measurement.

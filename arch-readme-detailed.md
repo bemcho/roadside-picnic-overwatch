@@ -1911,8 +1911,9 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
 2. Query `player/effort.rs` capabilities from actual `contact_under`
    supporting surface, water, bog and optional normalized load; prefer the
    strongest surface penalty (not stacked). Pick the gait and cap run/jump
-   accordingly, preserving injury and prone restrictions. Capabilities apply
-   immediately, unlike the smoothed stride/pitch feedback.
+   accordingly, preserving injury and prone restrictions. Full load scales
+   run continuously on firm ground; the bog remains no-run. Capabilities
+   apply immediately, unlike the smoothed stride/pitch and pose feedback.
 3. Steer planar velocity every Update: accelerate at up to 150 m/s² and
    brake or reverse at up to 600 m/s², capped to the selected pace and, for an
    order, the distance to its next waypoint.
@@ -1933,9 +1934,12 @@ graph and foot correction with an error rather than using another index.
 The animator samples the accepted root displacement after `move_player`,
 advances the walk/run cycles by 1.5/2.7 m of travel, modestly shortened by the shared effort stride scale, and reverses the phase for
 backward travel. A large teleport does not become a stride. After
-`AnimationSystems`, `plant_stalker_feet` follows each stance ankle's contact
+`AnimationSystems`, `pose_effort_spine` adds bounded forward lean to the
+stalker-only spine and preserves its raw clip rotation for paused/culled
+frames; then `plant_stalker_feet` follows each stance ankle's contact
 on terrain or the posed, possibly moving, supporting collider. Its two-bone
-solve limits correction and reach. A stop fades stride anchors across the clip
+solve limits correction and reach, and adds a phase-bounded 7 cm maximum
+mud lift to the swing foot without changing stance anchors. A stop fades stride anchors across the clip
 blend before replanting from settled idle; a new stride likewise waits for its
 blend before acquiring anchors. It stands aside for prone, crawl, jump, climb,
 driving, sling, a pitched body, `ExclusiveAvatarPose`, or an unseen rig whose
