@@ -390,7 +390,10 @@ mod tests {
     // oldest goes home too.
     fn dropped_things_are_capped_and_go_home_when_not_recorded() {
         let mut dropped = Dropped::default();
-        let first = thing(ArtifactKind::SoSo, 0);
+        let first = Collectible {
+            hoard: Hoard::Artifact,
+            id: 0,
+        };
         let row = |id: usize| Collectible {
             hoard: Hoard::Artifact,
             id: u16::try_from(id).expect("a small id"),

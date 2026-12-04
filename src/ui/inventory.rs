@@ -402,6 +402,7 @@ mod tests {
             .resource_mut::<NextState<InventoryView>>()
             .set(InventoryView::Open);
         app.update();
+        asked(&mut app); // the update still sees the last tap
         tap(&mut app, KeyCode::KeyU);
         assert_eq!(asked(&mut app), [things[1]], "the first listed");
         tap(&mut app, KeyCode::Tab);
