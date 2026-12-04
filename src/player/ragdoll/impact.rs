@@ -104,6 +104,7 @@ fn snapshot(actor: Actor, hulls: Hulls, mut contacts: ResMut<Contacts>) {
 #[derive(Clone, Copy, Debug)]
 struct Hit {
     fraction: f32,
+    speed: f32,
     point: Vec3,
     impulse: Vec3,
 }
@@ -184,8 +185,8 @@ fn detect(
     if let Some((entity, hit)) = earliest {
         contacts.latched.insert(entity);
         info!(
-            "Avatar A10: vehicle contact {entity:?} point={:?} delta_velocity={:?}",
-            hit.point, hit.impulse
+            "Avatar A10: vehicle contact {entity:?} fraction={:.3} closing={:.3}m/s point={:?} delta_velocity={:?}",
+            hit.fraction, hit.speed, hit.point, hit.impulse
         );
         requests.write(Knockdown {
             target: now.entity,
@@ -194,8 +195,8 @@ fn detect(
         });
     } else if let Some(hit) = landing(old, now, dt) {
         info!(
-            "Avatar A10: hard landing at {:?} delta_velocity={:?}",
-            hit.point, hit.impulse
+            "Avatar A10: hard landing at {:?} downward_speed={:.3}m/s delta_velocity={:?}",
+            hit.point, hit.speed, hit.impulse
         );
         requests.write(Knockdown {
             target: now.entity,
@@ -266,6 +267,7 @@ fn sweep(old: ActorSample, now: ActorSample, a: Pillar, b: Pillar, dt: f32) -> O
     let point = feet - outward.extend(0.0).xzy() * now.body.radius;
     Some(Hit {
         fraction: t,
+        speed: closing,
         point: point.with_y((feet.y + height * 0.5).clamp(bottom, top)),
         impulse: outward.extend(0.0).xzy() * (closing * 0.35).min(4.0),
     })
@@ -286,6 +288,7 @@ fn landing(old: ActorSample, now: ActorSample, _dt: f32) -> Option<Hit> {
     let forward = (now.at.rotation * Vec3::Z).with_y(0.0).normalize_or_zero();
     Some(Hit {
         fraction: 1.0,
+        speed,
         point: feet + Vec3::Y * 0.8 + forward * 0.22,
         impulse: -Vec3::Y * (speed * 0.35).min(4.0),
     })
