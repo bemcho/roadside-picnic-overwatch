@@ -2095,7 +2095,13 @@ the stalker stands still.
   1 m ahead of the feet toward the pointer's ground point (the way the
   stalker faces without one), turned that way, as `PlacedProps` (oldest
   first, at most `MAX_PLACED` 64: past it the oldest goes back to its baked
-  row). A placed prop is taken again with R. While a row is carried or
+  row). A cairn stone is the exception: with the pointer more than 1 m
+  away R throws it, and it lies where the nuts' aim cross lies
+  (`aim::landing_point`, held to the nuts' `RANGE` of 12 m, on the drawn
+  ground); the cross shows on foot while a stone is the last prop taken
+  (`holds_stone`), as for a nut. It is a marker only: the throw is placed
+  at once, sets nothing off and has no anomaly hint; the slot is freed and
+  the save keeps it where it lies. A placed prop is taken again with R. While a row is carried or
   placed, `hide_moved_rows` hides its baked entity and lifts its collider
   (the cairn stone's); `draw_placed_props` redraws every placed prop under
   the dressing root, grounded through `Row::pose` with no rise, whenever the
