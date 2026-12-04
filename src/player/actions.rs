@@ -124,6 +124,22 @@ fn overlaps(feet: Vec3, body: Body, pillar: Pillar) -> bool {
     feet.xz().distance_squared(pillar.xz()) < (body.radius + pillar.radius).powi(2)
 }
 
+/// All stock postures have the same radius. Pose the local solids only once
+/// per grounded update and retain the lowest overlapping obstruction that
+/// can limit any of those postures.
+pub(super) fn headroom_obstruction(
+    feet: Vec3,
+    solids: impl Iterator<Item = Pillar>,
+) -> Option<Pillar> {
+    solids
+        .filter(|pillar| {
+            pillar.top > feet.y + STEP_HEIGHT
+                && pillar.bottom < feet.y + STANDING.height
+                && overlaps(feet, STANDING, *pillar)
+        })
+        .min_by(|a, b| a.bottom.total_cmp(&b.bottom))
+}
+
 /// Same cylinder and step-height convention as the traversal solver.
 pub(crate) fn can_stand(feet: Vec3, solids: impl Iterator<Item = Pillar>) -> bool {
     body_fits(feet, STANDING, solids)

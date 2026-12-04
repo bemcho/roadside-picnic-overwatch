@@ -558,13 +558,14 @@ pub(crate) fn move_player(
     let before_phase = std::mem::discriminant(&locomotion.jump_pose);
     let old_feet = transform.translation;
     if locomotion.grounded {
+        let obstruction = actions::headroom_obstruction(old_feet, posed_solids(&colliders));
         locomotion.posture = locomotion
             .posture
             .resolve(Posture::requested(&keys), |body| {
                 if body.height == STANDING.height {
-                    actions::can_stand(old_feet, posed_solids(&colliders))
+                    actions::can_stand(old_feet, obstruction.into_iter())
                 } else {
-                    actions::body_fits(old_feet, body, posed_solids(&colliders))
+                    actions::body_fits(old_feet, body, obstruction.into_iter())
                 }
             });
     }
