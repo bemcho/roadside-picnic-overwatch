@@ -2854,7 +2854,16 @@ the stalker stands still.
 - **Collision** (`src/world/collision.rs`): every solid model carries a `Collider`, a
   set of upright `Pillar`s posed by its `GlobalTransform`; `push_out` moves bodies out
   of them. Pillars under `STEP_HEIGHT` are stepped over, ones above the body are passed
-  under (crawling body is 0.5 m). Give every new solid model a `Collider`.
+  under (standing body 1.8 m, crouching 1.15 m, prone 0.5 m; radius 0.35 m).
+  `player/actions.rs` permits lowering immediately, but raising only if the
+  posed pillars have headroom at the feet, including raised unclimbable
+  pillars. Releasing a low stance keeps it when blocked; from prone the
+  stalker may rise to crouching if that fits. Since saves store feet only,
+  revalidate standing at each supported update, including after load and
+  collision streaming; retain the highest requested-or-lower stance that
+  fits at the saved feet. No posture field is added to the save. Reject a step that would raise
+  the body into a ceiling, and clamp vertical ascent at overhead contact.
+  Give every new solid model a `Collider`.
   A collider with a `Weight` (trees by size, the marsh props) gives way to a
   heavier `Crusher` (`world/crush.rs`): the stalker (90 kg), their car and the
   patrol (12 t) run through it and knock it down. Trees fall through
@@ -3020,7 +3029,8 @@ the stalker stands still.
   first design (`MILDNESS` 0.5, -6 dB), through a one-pole low-pass near 2.5 kHz
   (`SOFTEN`) and a 12 ms attack (`ATTACK`), with the jump half as loud and
   lower (120 Hz); a landing plays the surface's running step. `world/footing.rs` decides it when a step lands.
-  The smoothed effort value also shortens each step distance by up to 10%
+  Crouch walks use the walking clip family at a 0.45 m step spacing, while
+  stationary crouch-idle remains silent. The smoothed effort value also shortens each step distance by up to 10%
   and lowers normal footstep playback pitch by up to 12%, sharing the stride
   scale used by the animation; the clip still follows the supporting surface.
   Standing more than 8 cm above the rendered ground and within a step of a supporting solid, the stalker hears
@@ -3040,9 +3050,10 @@ the stalker stands still.
   distance weights would give the torso's sides to the arms, so bone heat runs on the
   `medium/` scan of the same soldier and `--weights-from` copies those weights onto
   the full mesh. `--player-locomotion` bakes planted Walk and Run for this model
-  only; without it the shared rigs keep their old clips. The five generated names
-  remain Crawl/Idle/Jump/Run/Walk. The player's graph waits for the parent `Gltf`
-  and resolves those names, refreshing them after a file reload; a missing name
+  only; without it the shared rigs keep their five old clips. The stock player
+  requires nine named clips: Crawl/Idle/Jump/Run/Walk/CrouchIdle/CrouchWalk/
+  JumpFall/JumpLand. The player's graph waits for the parent `Gltf` and
+  resolves those names, refreshing them after a file reload; a missing name
   is logged as an error and disables the graph and foot correction rather than
   selecting a different clip. Guards, townsfolk and crew still use their own
   five-clip index contracts, and the splash poses this rig's bones directly.
@@ -3050,8 +3061,26 @@ the stalker stands still.
   while crawling (the Crawl clip is posed standing). Walk and Run advance by
   accepted horizontal travel, one cycle per 1.5 m and 2.7 m respectively,
   reversing their phase when moving backward; Crawl also follows accepted travel.
+  CrouchWalk has a 0.9 m cycle with its own low, planted-foot stance.
+  On the rebuilt soldier mesh, 60 Hz skinned samples (121 idle and 61 walk)
+  reach at most 1.1384 m above the soles, with less than 1 mm
+  floor penetration on level support. Runtime anchoring handles uneven ground.
+  The authored rising, falling and landing clips are 0.2, 0.3 and 0.2 s;
+  presentation follows the controller rather than setting its gravity.
   A blocked step or large teleport does not advance the cadence. Climb remains
   time-driven and a still prone body holds its crawl pose.
+  **Actions** (`player/actions.rs`): Left Alt holds crouch at 1.0 m/s;
+  Ctrl still requests prone, taking precedence. Both low postures suppress
+  climbing, running and jumping, and remain low while falling off a ledge.
+  Crouch-idle is still for the moving-body hazards, crouch-walk moves, and
+  neither grants the prone-only rules of anomalies, the Golden Sphere or
+  the Perimeter. Arthur follows a crouch trail as a normal walk; his existing
+  rig and prone instructions are preserved. A valid standing jump consumes
+  its Space edge during the movement Update before climb, scales takeoff by
+  effort, and follows actual rising/falling motion. The 0.2 s landing pose is
+  cosmetic; ordinary movement and another valid jump may interrupt it. Cut
+  scenes or dying bodies take precedence over locomotion; boarding, rescue,
+  respawn and load use the existing controller reset.
   **Effort** (`player/effort.rs`): before steering, the controller reads
   actual footing and water depth, and the dressing bog marker. Mud retains
   72% of base pace; water retains 1 − 0.46 × depth in metres (depth capped
@@ -3157,8 +3186,9 @@ the stalker stands still.
   The separate native app is enabled only by both Cargo's non-default
   `experimental-ragdoll` feature and `--experimental-ragdoll`; default game
   builds have no runtime Avian dependency, and flagged runs never install the
-  stock save, gameplay, or death paths. The GLB and the five named stock
-  animations are not changed. The isolated actor walks at 2.0 m/s, runs at
+  stock save, gameplay, or death paths. The lab reuses the stock GLB,
+  resolving Idle, Walk, Run and Jump by name; A4 added stock clips and
+  shortened Jump without connecting the lab to the ordinary controller. The isolated actor walks at 2.0 m/s, runs at
   4.2 m/s and hops normally; gait phase follows accepted travel. A deterministic
   8 m/s armored-car fixture reuses the game's model, posed pillars and tire fit.
   The sweep uses previous/current relative motion and accepted closing velocity;

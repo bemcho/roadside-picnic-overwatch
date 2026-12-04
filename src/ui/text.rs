@@ -42,8 +42,8 @@ pub const HUD_POSITION_PENDING: &str = "X: -- Y: -- Z: --";
 pub const PROGRESS_SAVED: &str = "Progress saved";
 
 /// Hint shown in the HUD corner.
-pub const HUD_CONTROLS_HINT: &str = "Click: move | Shift+Click: waypoint | WASD: steer | Wheel: zoom | Arrows/Edges/Middle-drag: pan | F: free camera | C: find stalker | H: rescue | M: map | F5: save | Hold T: time-lapse | N: mute | ESC: pause | Q: quit";
-pub const HUD_CONTROLS_MUTED: &str = "Click: move | Shift+Click: waypoint | WASD: steer | Wheel: zoom | Arrows/Edges/Middle-drag: pan | F: free camera | C: find stalker | H: rescue | M: map | F5: save | Hold T: time-lapse | N: unmute | ESC: pause | Q: quit";
+pub const HUD_CONTROLS_HINT: &str = "Click: move | Shift+Click: waypoint | WASD: steer | Hold LAlt: crouch | Ctrl: prone | Space: jump | Wheel: zoom | Arrows/Edges/Middle-drag: pan | F: free camera | C: find stalker | H: rescue | M: map | F5: save | Hold T: time-lapse | N: mute | ESC: pause | Q: quit";
+pub const HUD_CONTROLS_MUTED: &str = "Click: move | Shift+Click: waypoint | WASD: steer | Hold LAlt: crouch | Ctrl: prone | Space: jump | Wheel: zoom | Arrows/Edges/Middle-drag: pan | F: free camera | C: find stalker | H: rescue | M: map | F5: save | Hold T: time-lapse | N: unmute | ESC: pause | Q: quit";
 pub const HUD_DRIVER_CONTROLS: &str = "Click: drive | Shift+Click: waypoint | W/S: accelerate/reverse | A/D: steer | SPACE: brake | F: free camera | C: find stalker | H: rescue | M: map | F5: save | N: mute";
 pub const HUD_DRIVER_MUTED: &str = "Click: drive | Shift+Click: waypoint | W/S: accelerate/reverse | A/D: steer | SPACE: brake | F: free camera | C: find stalker | H: rescue | M: map | F5: save | N: unmute";
 /// Shown while the view roams away from the stalker.

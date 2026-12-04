@@ -1809,8 +1809,8 @@ Outside the chain:
 
 | Type | Where | Holds |
 |---|---|---|
-| `Player` | `player/mod.rs` | Requires `Locomotion`, `MoveOrder`, `StreamAnchor`; walk 1.8, run 4.5, crawl 0.7 m/s, jump 3.65 m/s up |
-| `Locomotion` | | Velocity, `Gait` (`Idle`, `Walk`, `Run`, `Crawl`, `Jump`, `Climb`), air state |
+| `Player` | `player/mod.rs` | Requires `Locomotion`, `MoveOrder`, `StreamAnchor`; walk 1.8, run 4.5, crawl 0.7 m/s, jump 3.65 m/s up; crouch 1.0 m/s (`actions.rs`) |
+| `Locomotion` | | Velocity, derived `Gait`, `Posture`, exclusive `AvatarAction` owner, actual grounded/vertical state and cosmetic `JumpPose` |
 | `MoveOrder` | `player/orders.rs` | Waypoints, stops, pass flags, stall tracker; `give`, `append`, `hold`/`release` (Shift), `wants_replan`, `replace_leg`, `steer`, `track_progress`, `Turning{InPlace, Reversing}` |
 | `Mobility` | `player/path.rs:24` | Per-mover radius, deepest water and steepest grade |
 | `Driving(Entity)` | | On the stalker while seated; the vehicle entity |
@@ -1907,7 +1907,9 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
 
 `move_player` (`player/mod.rs`) each frame:
 
-1. WASD (camera-relative) cancels a click order; Shift runs.
+1. Cut scenes and dying bodies suppress controller ownership. Resolve requested
+   posture (Ctrl, Left Alt, standing) against posed-solid headroom. WASD
+   (camera-relative) cancels a click order; Shift runs when standing.
 2. Query `player/effort.rs` capabilities from actual `contact_under`
    supporting surface, water, bog and optional normalized load; prefer the
    strongest surface penalty (not stacked). Pick the gait and cap run/jump
@@ -1922,17 +1924,21 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
 5. `can_wade` refuses steps into water deeper than 1.05 m (0.28 m crawling),
    unless they move out of deeper water.
 6. Ground at `mesh_height_at`, raised by `support_height` onto a pillar top.
-7. `climb_top` lifts the stalker at up to 1.2 m/s (scaled by effort) onto a climbable solid ahead.
-8. Snap down when within 0.5 m of the ground, else fall.
-9. Set the gait for the animation (`animate_stalker`, `pose_stalker_body`,
-   `swing_coat`).
+7. Before raising the body, reject uphill displacement into a roof and cap
+   vertical motion at the first overhead surface. Takeoff owns its Update
+   ahead of standing climb; `climb_top` otherwise lifts the stalker at up to
+   1.2 m/s (scaled by effort) onto a climbable solid ahead.
+8. Snap down when within 0.5 m of the ground, else fall. `JumpPose` follows
+   rising/falling state and a 0.2 s landing presentation without locking input.
+9. Set the derived gait for the animation (`animate_stalker`, `pose_stalker_body`,
+   `swing_coat`). A stationary crouch is still, but neither crouch gait is prone.
 
 The player's `Gltf` is preloaded as a whole; after its scene is ready,
-`prepare_stalker_animations` resolves the five required clips by name and
+`prepare_stalker_animations` resolves nine required player clips by name and
 builds the graph, refreshing it after a reload; a missing name disables the
 graph and foot correction with an error rather than using another index.
 The animator samples the accepted root displacement after `move_player`,
-advances the walk/run cycles by 1.5/2.7 m of travel, modestly shortened by the shared effort stride scale, and reverses the phase for
+advances walk/run/crouch cycles by 1.5/2.7/0.9 m of travel, modestly shortened by the shared effort stride scale, and reverses the phase for
 backward travel. A large teleport does not become a stride. After
 `AnimationSystems`, `pose_effort_spine` adds bounded forward lean to the
 stalker-only spine and preserves its raw clip rotation for paused/culled

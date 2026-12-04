@@ -171,6 +171,7 @@ pub(in crate::player) fn pose_effort_spine(
         }
         let grounded = locomotion.grounded
             && matches!(locomotion.gait, Gait::Idle | Gait::Walk | Gait::Run)
+            && super::visual_pose(locomotion) != super::Pose::Land
             && !driving
             && !slung;
         pose.rotation = layer.overlay(

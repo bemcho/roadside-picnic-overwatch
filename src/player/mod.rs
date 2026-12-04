@@ -1,5 +1,6 @@
 //! Player: the stalker, their camera, and movement controls.
 
+pub(crate) mod actions;
 mod animation;
 mod camera;
 mod death;
@@ -30,11 +31,12 @@ use bevy::render::render_resource::TextureUsages;
 use crate::assets::STALKER_MODEL;
 use crate::states::{AppState, CutScene, InGamePhase};
 use crate::world::{
-    Body, CAMERA_FAR, Collider, Crusher, SPAWN, SPHERE_LAYER, Slung, StreamAnchor,
+    Body, CAMERA_FAR, Collider, Crusher, Pillar, SPAWN, SPHERE_LAYER, Slung, StreamAnchor,
     TERRAIN_HALF_SIZE, Terrain, Unclimbable, Underfoot, Weight, camera_distance_fog, camera_fog,
     climb_top, fence_out, push_out, support_height,
 };
 
+use actions::{AvatarAction, JumpPose, Posture};
 pub(crate) use animation::Gait;
 pub(crate) use animation::{DeathClock, DeathMotion, DeathPoseSystems, DeathRig, Dying, Rig};
 use animation::{
@@ -175,6 +177,9 @@ pub struct Locomotion {
     pub vertical_speed: f32,
     pub grounded: bool,
     pub gait: Gait,
+    pub(crate) posture: Posture,
+    pub(crate) action: AvatarAction,
+    pub(crate) jump_pose: JumpPose,
     /// Smoothed presentation only; capabilities apply immediately.
     pub(crate) effort: f32,
     mud_effort: f32,
@@ -508,12 +513,13 @@ pub(crate) type Walker<'w, 's> = Query<
         Has<Maimed>,
         Has<Mired>,
         Option<&'static effort::CarryLoad>,
+        Has<Dying>,
     ),
     (Without<Driving>, Without<Slung>),
 >;
 
 /// WASD movement relative to where the camera looks, Shift to run, Space to
-/// jump, Ctrl to crawl; without WASD input the stalker follows its
+/// jump, Left Alt to crouch, Ctrl to crawl; without WASD input the stalker follows its
 /// point-and-click [`MoveOrder`]. On a soft leg ([`Maimed`]) they limp at
 /// half their walking pace and can neither run nor jump; in a bog's mud
 /// ([`Mired`]) they wade at half pace and cannot run. The stalker turns to face the direction of
@@ -527,12 +533,43 @@ pub(crate) fn move_player(
     colliders: Solids,
     cameras: Query<&OrbitCamera>,
     mut players: Walker,
+    scene: Option<Res<State<CutScene>>>,
 ) {
-    let Ok((player, mut locomotion, mut transform, mut order, maimed, mired, load)) =
+    let Ok((player, mut locomotion, mut transform, mut order, maimed, mired, load, dying)) =
         players.single_mut()
     else {
         return;
     };
+    let overridden = dying || scene.is_some_and(|scene| *scene.get() == CutScene::Playing);
+    if AvatarAction::choose(overridden, locomotion.grounded, false) == AvatarAction::Overridden {
+        order.cancel();
+        locomotion.planar_velocity = Vec2::ZERO;
+        locomotion.action = AvatarAction::Overridden;
+        locomotion.jump_pose = JumpPose::Grounded;
+        if !dying && locomotion.grounded {
+            locomotion.gait = ground_gait(locomotion.posture, false, false);
+        }
+        return;
+    }
+    let before_posture = locomotion.posture;
+    let before_gait = locomotion.gait;
+    let before_grounded = locomotion.grounded;
+    let before_action = locomotion.action;
+    let before_phase = std::mem::discriminant(&locomotion.jump_pose);
+    let old_feet = transform.translation;
+    if locomotion.grounded {
+        let obstruction = actions::headroom_obstruction(old_feet, posed_solids(&colliders));
+        locomotion.posture = locomotion
+            .posture
+            .resolve(Posture::requested(&keys), |body| {
+                if body.height == STANDING.height {
+                    actions::can_stand(old_feet, obstruction.into_iter())
+                } else {
+                    actions::body_fits(old_feet, body, obstruction.into_iter())
+                }
+            });
+    }
+    let posture = locomotion.posture;
     let heading = cameras
         .single()
         .map_or(Quat::IDENTITY, OrbitCamera::heading);
@@ -569,15 +606,17 @@ pub(crate) fn move_player(
         effort::normalized_load(load),
     );
     let caps = effort::capabilities(context);
-    let crawling =
-        locomotion.grounded && keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
-    let running = !crawling
+    let crawling = posture == Posture::Prone;
+    let crouching = posture == Posture::Crouching;
+    let running = posture == Posture::Standing
         && !maimed
         && caps.can_run
         && (keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
             || ordered.is_some() && order.runs());
     let speed = if crawling {
         player.crawl_speed
+    } else if crouching {
+        actions::CROUCH_SPEED * if maimed { LIMP_PACE } else { 1.0 }
     } else if running {
         player.run_speed
     } else if maimed {
@@ -611,7 +650,7 @@ pub(crate) fn move_player(
     let step = Vec3::new(velocity.x, 0.0, velocity.y) * dt;
     let target = transform.translation + step;
     let feet = target.y;
-    let body = if crawling { PRONE } else { STANDING };
+    let body = posture.body();
     let from = transform.translation.xz();
     let limit = if crawling { 0.28 } else { 1.05 };
     // Keep a long frame from crossing a thin pillar between endpoint checks.
@@ -628,13 +667,30 @@ pub(crate) fn move_player(
         }
         clear = pushed;
     }
-    let ground = ground_position(&terrain, Vec3::new(clear.x, feet, clear.y));
-    let top = support_height(ground.xz(), feet, body.radius, solids(&colliders, false));
-    let ground = ground.with_y(top.map_or(ground.y, |top| top.max(ground.y)));
+    let mut ground = supported_ground(&terrain, &colliders, clear, feet, body);
     let toward = direction.xz().normalize_or_zero();
-    let climb = (!crawling && toward != Vec2::ZERO)
+    let jump = !maimed && posture == Posture::Standing && keys.just_pressed(KeyCode::Space);
+    locomotion.action = AvatarAction::choose(false, before_grounded, jump);
+    let climb = (posture == Posture::Standing
+        && locomotion.action == AvatarAction::Free
+        && toward != Vec2::ZERO)
         .then(|| climb_top(probe, feet, body, toward, solids(&colliders, false)))
         .flatten();
+    // Query overhead only if this update can rise. A planar clearance at the
+    // old feet cannot admit an uphill step into a roof. Reject the step or
+    // clamp a jump at its earliest overhead contact.
+    let mut ceiling = None;
+    if ground.y > feet
+        || locomotion.action == AvatarAction::Takeoff
+        || locomotion.vertical_speed > 0.0
+        || climb.is_some()
+    {
+        ceiling = actions::ceiling_feet(ground.with_y(feet), body, posed_solids(&colliders));
+        if ceiling.is_some_and(|limit| ground.y > limit + 1e-4) {
+            ground = supported_ground(&terrain, &colliders, from, feet, body);
+            ceiling = actions::ceiling_feet(ground.with_y(feet), body, posed_solids(&colliders));
+        }
+    }
     if dt > 0.0 && ground.xz().distance_squared(target.xz()) > 1e-8 {
         locomotion.planar_velocity = (ground.xz() - from).clamp_length_max(step.length()) / dt;
     }
@@ -646,10 +702,10 @@ pub(crate) fn move_player(
         Turning::InPlace,
     );
 
-    if locomotion.grounded && !crawling && !maimed && keys.just_pressed(KeyCode::Space) {
+    if locomotion.action == AvatarAction::Takeoff {
         locomotion.vertical_speed = player.jump_speed * caps.jump_scale;
     }
-    let (y, vertical_speed, grounded) = match climb {
+    let (mut y, mut vertical_speed, mut grounded) = match climb {
         Some(top) => (
             (feet + CLIMB_SPEED * caps.speed_scale * dt).min(top),
             0.0,
@@ -663,19 +719,101 @@ pub(crate) fn move_player(
             dt,
         ),
     };
+    if let Some(limit) = ceiling
+        && y > limit
+        && y > feet
+    {
+        // Keep the head just below contact despite floating-point addition.
+        y = (limit - 1e-4).max(feet);
+        vertical_speed = 0.0;
+        grounded = y <= ground.y + 1e-4;
+    }
     transform.translation = Vec3::new(ground.x, y, ground.z);
     locomotion.vertical_speed = vertical_speed;
     locomotion.grounded = grounded;
+    locomotion.jump_pose =
+        locomotion
+            .jump_pose
+            .advance(before_grounded, grounded, vertical_speed, dt);
+    if grounded {
+        locomotion.action = AvatarAction::Free;
+    } else if locomotion.action != AvatarAction::Takeoff {
+        locomotion.action = AvatarAction::Airborne;
+    }
     let moving = ground.xz().distance_squared(from) > 1e-8;
-    locomotion.gait = match (grounded, crawling, moving, running) {
-        _ if climb.is_some() => Gait::Climb,
-        (false, ..) => Gait::Jump,
-        (true, true, false, _) => Gait::Prone,
-        (true, true, true, _) => Gait::Crawl,
-        (true, false, false, _) => Gait::Idle,
-        (true, false, true, false) => Gait::Walk,
-        (true, false, true, true) => Gait::Run,
+    locomotion.gait = if climb.is_some() {
+        Gait::Climb
+    } else if !grounded {
+        Gait::Jump
+    } else {
+        ground_gait(posture, moving, running)
     };
+    // Use the established native load fixture for transition evidence. No
+    // extra logging is active in ordinary play.
+    if load.is_some()
+        && (posture != before_posture
+            || locomotion.gait != before_gait
+            || grounded != before_grounded
+            || locomotion.action != before_action
+            || std::mem::discriminant(&locomotion.jump_pose) != before_phase
+            || keys.just_pressed(KeyCode::Space)
+            || keys.any_just_pressed([
+                KeyCode::AltLeft,
+                KeyCode::ControlLeft,
+                KeyCode::ControlRight,
+            ])
+            || keys.any_just_released([
+                KeyCode::AltLeft,
+                KeyCode::ControlLeft,
+                KeyCode::ControlRight,
+            ]))
+    {
+        info!(
+            "Avatar action: t={:.4} at={:?} posture={:?} gait={:?} owner={:?} jump={:?} grounded={} vy={:.3} alt={} ctrl={} space_edge={}",
+            time.elapsed_secs(),
+            transform.translation,
+            posture,
+            locomotion.gait,
+            locomotion.action,
+            locomotion.jump_pose,
+            grounded,
+            vertical_speed,
+            keys.pressed(KeyCode::AltLeft),
+            keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]),
+            keys.just_pressed(KeyCode::Space),
+        );
+    }
+}
+
+fn ground_gait(posture: Posture, moving: bool, running: bool) -> Gait {
+    match (posture, moving, running) {
+        (Posture::Prone, false, _) => Gait::Prone,
+        (Posture::Prone, true, _) => Gait::Crawl,
+        (Posture::Crouching, false, _) => Gait::CrouchIdle,
+        (Posture::Crouching, true, _) => Gait::CrouchWalk,
+        (Posture::Standing, false, _) => Gait::Idle,
+        (Posture::Standing, true, false) => Gait::Walk,
+        (Posture::Standing, true, true) => Gait::Run,
+    }
+}
+
+fn posed_solids<'a>(colliders: &'a Solids) -> impl Iterator<Item = Pillar> + 'a {
+    colliders
+        .iter()
+        .filter(|&(_, _, weight, _, _)| STALKER.blocked_by(weight))
+        .flat_map(|(collider, pose, ..)| collider.posed(pose))
+}
+
+fn supported_ground(
+    terrain: &Terrain,
+    colliders: &Solids,
+    point: Vec2,
+    feet: f32,
+    body: Body,
+) -> Vec3 {
+    let ground = ground_position(terrain, Vec3::new(point.x, feet, point.y));
+    let top = support_height(ground.xz(), feet, body.radius, solids(colliders, false));
+    ground.with_y(top.map_or(ground.y, |top| top.max(ground.y)))
 }
 
 fn steer_velocity(current: Vec2, desired: Vec2, dt: f32) -> Vec2 {
@@ -1110,6 +1248,329 @@ mod tests {
             ))
             .id();
         (app, player)
+    }
+
+    #[test]
+    fn avatar_actions_crouch_headroom() {
+        let (mut app, player) = responsive_app();
+        let before = feet(&app, player);
+        // Roof low enough for the intended crouch, too low for standing.
+        const ROOF: &[crate::world::Pillar] = &[crate::world::Pillar {
+            x: 0.0,
+            z: 0.0,
+            radius: 0.8,
+            bottom: 1.3,
+            top: 1.6,
+        }];
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::AltLeft);
+        advance_update(&mut app, Duration::from_millis(16));
+        let roof = Transform::from_translation(before);
+        app.world_mut()
+            .spawn((Collider(ROOF), GlobalTransform::from(roof)));
+        // Releasing Alt while beneath the roof must retain the low stance and
+        // must not eject the actor horizontally to make room for standing.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::AltLeft);
+        advance_update(&mut app, Duration::from_millis(16));
+        assert!(before.distance(feet(&app, player)) < 0.01);
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert_eq!(motion.posture, Posture::Crouching);
+        assert_eq!(motion.gait, Gait::CrouchIdle);
+        assert!(!motion.gait.is_moving() && !motion.gait.is_prone());
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Space);
+        advance_update(&mut app, Duration::from_millis(16));
+        assert!(
+            app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .grounded
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset(KeyCode::Space);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        for _ in 0..125 {
+            advance_update(&mut app, Duration::from_millis(16));
+        }
+        assert!(feet(&app, player).xz().distance(before.xz()) > 1.2);
+        assert_eq!(
+            app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .posture,
+            Posture::Standing
+        );
+    }
+
+    #[test]
+    fn avatar_actions_prone_compatibility() {
+        let (mut app, player) = responsive_app();
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        for key in [
+            KeyCode::AltLeft,
+            KeyCode::ControlLeft,
+            KeyCode::KeyW,
+            KeyCode::Space,
+            KeyCode::ShiftLeft,
+        ] {
+            keys.press(key);
+        }
+        advance_update(&mut app, Duration::from_millis(16));
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert_eq!(motion.posture, Posture::Prone);
+        assert_eq!(motion.gait, Gait::Crawl);
+        assert_eq!(motion.action, AvatarAction::Free);
+        assert!(motion.grounded);
+        assert_eq!(motion.posture.body().height, PRONE.height);
+        assert!(planar_velocity(&app, player).length() <= Player::default().crawl_speed);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::ControlLeft);
+        advance_update(&mut app, Duration::from_millis(16));
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert_eq!(motion.posture, Posture::Crouching);
+        assert_eq!(motion.gait, Gait::CrouchWalk);
+        assert!(!motion.gait.is_prone());
+        assert!(motion.gait.is_moving());
+        assert!(motion.posture.body().height > PRONE.height);
+        assert!(planar_velocity(&app, player).length() <= actions::CROUCH_SPEED);
+    }
+
+    #[test]
+    fn avatar_actions_same_frame_priority() {
+        let (mut app, player) = responsive_app();
+        let before = feet(&app, player);
+        app.world_mut()
+            .insert_resource(State::new(CutScene::Playing));
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::Space);
+        keys.press(KeyCode::KeyW);
+        advance_update(&mut app, Duration::from_millis(16));
+        assert_eq!(feet(&app, player), before);
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert_eq!(motion.action, AvatarAction::Overridden);
+        assert_eq!(motion.jump_pose, JumpPose::Grounded);
+        app.world_mut().insert_resource(State::new(CutScene::Off));
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+        advance_update(&mut app, Duration::from_millis(16));
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert_eq!(motion.action, AvatarAction::Free);
+        assert!(motion.grounded, "blocked input is not queued");
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset(KeyCode::Space);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Space);
+        advance_update(&mut app, Duration::from_millis(16));
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert_eq!(motion.action, AvatarAction::Takeoff);
+        assert_eq!(motion.jump_pose, JumpPose::Rising);
+    }
+
+    #[test]
+    fn avatar_actions_death_owns_the_update_over_player_inputs() {
+        let (mut app, player) = responsive_app();
+        let before = feet(&app, player);
+        let pose = *app.world().get::<Transform>(player).expect("pose");
+        app.world_mut()
+            .entity_mut(player)
+            .insert(death::dying(DeathMotion::Slump, &pose, 0.0));
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        for key in [
+            KeyCode::Space,
+            KeyCode::AltLeft,
+            KeyCode::ControlLeft,
+            KeyCode::ShiftLeft,
+            KeyCode::KeyW,
+        ] {
+            keys.press(key);
+        }
+        advance_update(&mut app, Duration::from_millis(16));
+        assert_eq!(feet(&app, player), before);
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert_eq!(motion.action, AvatarAction::Overridden);
+        assert_eq!(motion.posture, Posture::Standing);
+        assert_eq!(motion.jump_pose, JumpPose::Grounded);
+        assert!(motion.grounded);
+    }
+
+    #[test]
+    fn avatar_actions_takeoff_owns_update_before_climb() {
+        let (mut app, player) = responsive_app();
+        let before = feet(&app, player);
+        const ROCK: &[crate::world::Pillar] = &[crate::world::Pillar {
+            x: 0.0,
+            z: -0.72,
+            radius: 0.4,
+            bottom: 0.0,
+            top: 1.2,
+        }];
+        app.world_mut()
+            .spawn((Collider(ROCK), GlobalTransform::from_translation(before)));
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::KeyW);
+        keys.press(KeyCode::Space);
+        advance_update(&mut app, Duration::from_millis(16));
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert!(feet(&app, player).y > before.y);
+        assert_eq!(motion.action, AvatarAction::Takeoff);
+        assert_eq!(motion.gait, Gait::Jump);
+        assert!(!motion.grounded);
+    }
+
+    #[test]
+    fn avatar_actions_crouch_rejects_uphill_step_into_ceiling() {
+        let (mut app, player) = responsive_app();
+        let before = feet(&app, player);
+        const ROOF_AND_STEP: &[crate::world::Pillar] = &[
+            crate::world::Pillar {
+                x: 0.0,
+                z: -1.0,
+                radius: 0.4,
+                bottom: 1.32,
+                top: 1.45,
+            },
+            crate::world::Pillar {
+                x: 0.0,
+                z: -1.0,
+                radius: 0.4,
+                bottom: -0.1,
+                top: 0.3,
+            },
+        ];
+        app.world_mut().spawn((
+            Collider(ROOF_AND_STEP),
+            GlobalTransform::from_translation(before),
+        ));
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::AltLeft);
+        keys.press(KeyCode::KeyW);
+        for _ in 0..80 {
+            advance_update(&mut app, Duration::from_millis(16));
+        }
+        let after = feet(&app, player);
+        assert!(
+            after.z < before.z - 0.1 && after.z > before.z - 0.4,
+            "{before:?} -> {after:?}"
+        );
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert_eq!(motion.posture, Posture::Crouching);
+        assert!(motion.grounded);
+        assert!(after.y < before.y + 0.15, "must never rise into the roof");
+    }
+
+    #[test]
+    fn avatar_actions_jump_ceiling() {
+        let (mut app, player) = responsive_app();
+        let before = feet(&app, player);
+        const ROOF: &[crate::world::Pillar] = &[crate::world::Pillar {
+            x: 0.0,
+            z: 0.0,
+            radius: 0.8,
+            bottom: 1.95,
+            top: 2.2,
+        }];
+        app.world_mut()
+            .spawn((Collider(ROOF), GlobalTransform::from_translation(before)));
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Space);
+        advance_update(&mut app, Duration::from_millis(16));
+        assert!(
+            feet(&app, player).y > before.y,
+            "valid input rises immediately"
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset(KeyCode::Space);
+        for _ in 0..50 {
+            advance_update(&mut app, Duration::from_millis(16));
+            assert!(feet(&app, player).y + STANDING.height <= before.y + 1.9501);
+            assert!(feet(&app, player).xz().distance(before.xz()) < 0.01);
+        }
+        assert!(
+            app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .grounded
+        );
+    }
+
+    #[test]
+    fn avatar_actions_jump_and_land() {
+        let (mut app, player) = responsive_app();
+        let before = feet(&app, player);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Space);
+        advance_update(&mut app, Duration::from_millis(16));
+        assert!(feet(&app, player).y > before.y);
+        assert!(
+            !app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .grounded
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset(KeyCode::Space);
+        for _ in 0..100 {
+            advance_update(&mut app, Duration::from_millis(16));
+            if app
+                .world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .grounded
+            {
+                break;
+            }
+        }
+        assert!(matches!(
+            app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .jump_pose,
+            JumpPose::Landing { .. }
+        ));
+        assert!(
+            app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .grounded
+        );
+        let before = feet(&app, player);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        advance_update(&mut app, Duration::from_millis(16));
+        assert!(feet(&app, player).xz().distance(before.xz()) > 0.01);
+        assert!(
+            app.world()
+                .get::<Locomotion>(player)
+                .expect("motion")
+                .grounded
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Space);
+        advance_update(&mut app, Duration::from_millis(16));
+        let motion = app.world().get::<Locomotion>(player).expect("motion");
+        assert_eq!(
+            motion.action,
+            AvatarAction::Takeoff,
+            "new jump interrupts landing pose"
+        );
+        assert_eq!(motion.jump_pose, JumpPose::Rising);
     }
 
     #[test]

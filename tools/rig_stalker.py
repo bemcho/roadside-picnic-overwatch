@@ -1,5 +1,6 @@
 """Auto-rig a Tripo stalker and bake the Crawl/Idle/Jump/Run/Walk clips into a GLB
-(with --tavern, also seven sitting and bar clips).
+(with --player-locomotion, also CrouchIdle/CrouchWalk/JumpFall/JumpLand;
+with --tavern, also seven sitting and bar clips).
 
 The unrigged sources below (soldier/uhd/soldier.glb, soldier/medium, stalker/*) are
 not in assets/ any more; restore them from the asset archive first (CLAUDE.md, Asset
@@ -101,8 +102,9 @@ Blender coords: Z up, model front faces -Y, character's left is +X (glTF: front 
   --image-format  JPEG re-encodes at quality 88; AUTO keeps the source image bytes.
   --walk-arms     the Walk clip's arm swing at the shoulder, in degrees (default 18); the
                   elbow bend grows in proportion.
-  --player-locomotion  bake planted, distance-matched Walk and Run for the soldier only;
-                  without it the shared NPC rigs retain their existing clips.
+  --player-locomotion  bake planted Walk, Run and CrouchIdle/CrouchWalk plus
+                  distinct jump phases for the soldier only; without it the shared
+                  NPC rigs retain their existing clips.
   --armature      the source is already rigged (a Tripo biped rig): keep its skeleton and
                   weights and bake the clips onto it through TRIPO_BONES (or HUMANOID_BONES).
   --center        shift the scan so its head sits on x = 0, where the spine is fitted (a
@@ -780,8 +782,10 @@ def key(action_name, frames, pose_at, loop=True):
             pb.location = Vector()
             pb.keyframe_insert('rotation_quaternion', frame=f)
         hips = rig.pose.bones[bone_name('hips')]
-        # The lift is along world up, in the hip bone's own rest axes.
-        hips.location = rest[hips.name].inverted() @ Vector((0, 0, pose.get('_lift', 0.0)))
+        # The lift and optional backward crouch shift are in world axes,
+        # converted to the hip bone's own rest axes.
+        hips.location = rest[hips.name].inverted() @ Vector(
+            (0, pose.get('_back', 0.0), pose.get('_lift', 0.0)))
         hips.keyframe_insert('location', frame=f)
     # Keys sit on whole frames, so linear keys equal the sampled values exactly.
     for fc in act.fcurves:
@@ -818,7 +822,7 @@ def gait(t, stride, knee_max, arm, elbow, lean, bob, twist):
     return q
 
 
-def player_gait(t, distance, stance, lift, arm, elbow, lean, twist, hip_limit=None):
+def player_gait(t, distance, stance, lift, arm, elbow, lean, twist, hip_limit=None, hip_back=0.0):
     """Keep each ankle on a level support through stance, with a lifted swing.
 
     The runtime advances a cycle by `distance` accepted meters. Solve in the
@@ -853,6 +857,8 @@ def player_gait(t, distance, stance, lift, arm, elbow, lean, twist, hip_limit=No
                        + (u**3 - u**2) * tangent)
             height = lift * math.sin(math.pi * u) ** 2
         targets[side] = (ankle.y - forward, ankle.z + height)
+        hip = hip.copy()
+        hip.y += hip_back / GAME_SCALE
         legs[side] = (hip, upper, lower, lengths)
 
     hip_lift = 0.0
@@ -888,6 +894,7 @@ def player_gait(t, distance, stance, lift, arm, elbow, lean, twist, hip_limit=No
     q['chest'] = rot(x=lean * 0.5, z=-1.5 * twist * math.sin(TAU * t))
     q['head'] = rot(x=-lean * 0.6)
     q['_lift'] = hip_lift
+    q['_back'] = hip_back / GAME_SCALE
     return q
 
 
@@ -943,7 +950,53 @@ def jump(t):
     return q
 
 
-key('Jump', 15, jump, loop=False)
+def player_crouch(t, moving):
+    # Lower both hips and solve the knees/ankles together. The game uses a
+    # 1.15m crouched collision body and advances a moving cycle per 0.9m.
+    breathing = 0.003 * math.sin(TAU * t) if not moving else 0.0
+    q = player_gait(t, 0.9 if moving else 0.0, (0.25, 0.75),
+                    0.055 if moving else 0.0, 10 if moving else 0.0,
+                    60, 51, 2 if moving else 0.0,
+                    hip_limit=-(0.51 + breathing) / GAME_SCALE, hip_back=0.20)
+    # Hands balance just ahead of the knees, rather than trailing beside the hips.
+    for side, offset in (('L', 0), ('R', 0.5)):
+        q[f'upper_arm.{side}'] = rot(x=-38 + 8 * math.sin(TAU * (t + offset)) if moving else -38)
+    return q
+
+
+def player_fall(t):
+    # Extend the legs for support as the controller descends, while the arms
+    # open into a small balancing pose. Translation is always controller-owned.
+    s = t*t*(3 - 2*t)
+    q = {}
+    for side, mirror in (('L', 1), ('R', -1)):
+        lead = 1.0 if side == 'L' else 0.6
+        q[f'thigh.{side}'] = rot(x=-55 * lead * (1-s) - 9*s)
+        q[f'shin.{side}'] = rot(x=80 * lead * (1-s) + 13*s)
+        q[f'foot.{side}'] = rot(x=-15*(1-s) - 4*s)
+        q[f'upper_arm.{side}'] = rot(x=-50*(1-s) - 18*s, y=-15*mirror*(1-s) + 16*mirror*s)
+        q[f'forearm.{side}'] = rot(x=-50*(1-s) - 24*s)
+    q['spine'] = rot(x=8*(1-s) + 3*s)
+    q['head'] = rot(x=-6*(1-s))
+    return q
+
+
+def player_land(t):
+    # Compress and extend with level soles. This visual recoil never locks
+    # the controller or postpones a second jump.
+    absorb = math.sin(math.pi * t)**2
+    return player_gait(t, 0.0, (0.25, 0.75), 0.0, 0.0, 20*absorb + 8,
+                       24*absorb, 0.0, hip_limit=-0.15*absorb / GAME_SCALE)
+
+
+if A.player_locomotion:
+    key('CrouchIdle', 60, lambda t: player_crouch(t, False))
+    key('CrouchWalk', 30, lambda t: player_crouch(t, True))
+    key('Jump', 6, jump, loop=False)
+    key('JumpFall', 9, player_fall, loop=False)
+    key('JumpLand', 6, player_land, loop=False)
+else:
+    key('Jump', 15, jump, loop=False)
 
 
 def crawl(t):

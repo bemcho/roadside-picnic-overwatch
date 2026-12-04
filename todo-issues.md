@@ -54,4 +54,15 @@ one in the same commit (carry over any note it has that the new item lacks).
 - **What:** a segfault on quitting (Q) a playtest build, after the save was written.
 - **Found:** once in about 5 walk.sh runs on 2026-11-29 (branch `chapter-one-polish`); it did not
   reproduce.
-- **Fix:** next time, run with `RUST_BACKTRACE=1` and catch a core dump.
+- **Reproduced:** 2026-12-04 during A4's scratch-save roof restore on game
+  revision `d8bcdce97fe8046676e37c3ed9cbc464a027964a`: the game logged
+  safe crouch restoration and a clear-standing exit, wrote its private
+  autosave, and died with SIGSEGV (139) on Q. No Rust panic was logged;
+  the core limit was zero. `RUST_BACKTRACE=1` and an unlimited core limit
+  on the identical repeat produced exit 0, so no new core was available.
+  Both raw runs are retained at
+  `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A4/verified-restore/`
+  and `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A4/verified-restore-retry/`.
+- **Fix:** capture a core or debugger backtrace on a reproducing quit, isolate
+  the crashing layer (graphics, audio or game teardown) before changing
+  code, and verify repeated clean exits on unchanged inputs.

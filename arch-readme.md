@@ -782,7 +782,9 @@ floor. The numbers are in `doc/world-reference.md`.
 ### On-foot code path
 
 `Player` holds movement speeds. `Locomotion` holds live velocity, vertical
-velocity, grounded state, `Gait`, and smoothed presentation effort.
+velocity, grounded state, derived `Gait`, posture, action owner, jump phase,
+and smoothed presentation effort. `player/actions.rs` owns posture clearance
+and action priority; displacement belongs to the existing controller.
 `player/effort.rs` computes immediate capability limits from the shared
 footing/contact query, water and dressing bog marker, and optional normalized
 `CarryLoad`; no inventory provider is installed. Raised supporting solids
@@ -825,13 +827,18 @@ waypoints change. `move_player`:
 4. rejects each step into disallowed deep water,
 5. samples `Terrain::mesh_height_at`, raised to a pillar top the body stands
    on (`support_height`),
-6. climbs a blocking solid ahead (`climb_top`, 1.2 m/s) or applies jump/gravity,
-7. selects `Idle/Walk/Run/Jump/Prone/Crawl/Climb`.
+6. rejects a step that would raise the body into a ceiling; a valid jump
+   takes priority over climbing and caps ascent at the first overhead contact,
+7. climbs a blocking solid ahead (`climb_top`, 1.2 m/s) when standing and no
+   airborne action owns the update, otherwise applies jump/gravity,
+8. selects the derived gait including `CrouchIdle/CrouchWalk`, preserving
+   prone, moving and airborne semantics. The landing clock is presentation only.
 
 The stalker scene is skinned in `player/animation.rs`. Its graph waits for the
-loaded `Gltf` and resolves Crawl, Idle, Jump, Run and Walk by name, refreshing
+loaded `Gltf` and resolves Crawl, Idle, Jump, Run, Walk, CrouchIdle, CrouchWalk,
+JumpFall and JumpLand by name, refreshing
 the graph after a reload; absent names disable it with an error, not fallback
-indices. Walk/run phase follows accepted body travel
+indices. Walk/run/crouch phase follows accepted body travel
 and reverses on backward movement. The two-leg solver in `player/animation/feet.rs`
 holds stance feet on terrain or posed supports after clips and before death poses.
 Stride anchors fade out before idle anchors are acquired. Pause and the initial
@@ -1739,7 +1746,7 @@ Characters are rigged GLBs that share one clip set. Pick the case first:
 
 | What | Where | Why |
 |---|---|---|
-| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, A-pose (`--a-pose`, arms fitted from the front silhouette by `tools/fit_held_out_arms.py`), `--armature`, `--weights-from`, player-only `--player-locomotion`), then `compress_glb_textures.py` | every rig keeps the five base names; the player-only option improves Walk/Run without changing shared rigs. `--tavern` adds seven named actions and `--drape` puts seated cloth on the legs |
+| Rigged model | `tools/rig_stalker.py` (its header has the exact command per source: Tripo raw, T-pose, A-pose (`--a-pose`, arms fitted from the front silhouette by `tools/fit_held_out_arms.py`), `--armature`, `--weights-from`, player-only `--player-locomotion`), then `compress_glb_textures.py` | every rig keeps the five base names; the player-only option improves Walk/Run/Jump and adds CrouchIdle/CrouchWalk/JumpFall/JumpLand without changing shared rigs. `--tavern` adds seven named actions and `--drape` puts seated cloth on the legs |
 | Clip contract | `required_clip_names` in `src/player/animation.rs`; `IDLE_CLIP`/`WALK_CLIP` in `guards.rs` and `townsfolk.rs` | the player and tavern resolve names; guards, townsfolk and crew still use indices 1 and 4, so preserve those rigs' clip order |
 | NPC model paths | `GUARDS` or `TOWNSFOLK`/`TOWNSFOLK_FAR` in `src/assets/mod.rs` (the far tier shares the near clips) | preload and the far swap iterate these tables |
 | NPC role or post | `Role` and `WALKERS` in `townsfolk.rs`, or the posts and sentries in `guards.rs` | one table per population keeps placement deterministic |

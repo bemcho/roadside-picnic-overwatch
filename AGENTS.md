@@ -39,7 +39,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **WASD** — steer directly (camera-relative) and cancel a click order; hold **Shift** to run
 - Walk into a rock, building or other solid to **climb** onto it; the cordon walls,
   checkpoints, trees and guards can't be climbed
-- **Space** — jump
+- **Space** — jump when standing, with immediate takeoff and no ordinary landing lock
+- **Left Alt** (hold) — crouch; release to stand when there is enough headroom.
+  Ctrl takes precedence and still crawls prone.
 - Walk onto an artifact (on foot) to take it; the HUD names it and the count
   rises. They lie just outside the edge of the anomalies that bred them, within
   reach from outside: nuts still read where the edge is
