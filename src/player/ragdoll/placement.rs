@@ -143,6 +143,13 @@ mod tests {
             clear_standing(&terrain, saved + Vec3::Y * 0.85, [(&obstacle, &pose)]),
             Some(saved)
         );
+        let progress = crate::save::Progress {
+            stalker: saved,
+            ..crate::save::progress_sample()
+        };
+        let restored =
+            crate::save::Progress::from_text(&progress.to_text()).expect("stock progress");
+        assert!(restored.stalker.distance(saved) < 0.002);
     }
 
     #[test]

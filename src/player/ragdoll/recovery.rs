@@ -36,7 +36,7 @@ pub(crate) enum RecoveryPhase {
 }
 
 #[derive(Resource, Default)]
-struct PlayableRecovery {
+pub(super) struct PlayableRecovery {
     avatar: Option<Avatar>,
     pending: Vec<Knockdown>,
     reset: bool,

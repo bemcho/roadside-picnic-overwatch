@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use crate::{
     player::{
-        Dying, ExclusiveAvatarPose, Locomotion, Player,
+        Dying, ExclusiveAvatarPose, Locomotion, Player, Respawn,
         ragdoll::playable_recovery_ready,
         vehicle::{Driving, stage_crossing},
     },
@@ -28,6 +28,7 @@ pub(super) fn install(app: &mut App) {
                 .run_if(in_state(InGamePhase::Running))
                 .run_if(in_state(CutScene::Off)),
         )
+        .add_systems(Update, clear.run_if(on_message::<Respawn>).before(stage))
         .add_systems(OnExit(AppState::InGame), clear);
 }
 
