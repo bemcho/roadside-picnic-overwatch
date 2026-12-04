@@ -8,7 +8,9 @@
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::input::mouse::{
+    AccumulatedMouseMotion, AccumulatedMouseScroll, MouseButtonInput, MouseScrollUnit,
+};
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 
@@ -21,7 +23,12 @@ use crate::world::{MAP_SIZE, METERS_PER_PIXEL, MapMarks, NOTE_CHARS, map};
 /// count as on it.
 const PIN: f32 = 18.0;
 const PIN_REACH: f32 = 11.0;
-const INK: Color = Color::srgba(0.45, 0.1, 0.08, 0.95);
+/// Near-black red pencil for the note, with a pale halo (a shadow) so it reads
+/// over the paper and over the dark fog.
+const INK: Color = Color::srgb(0.22, 0.02, 0.02);
+const HALO: Color = Color::srgb(0.96, 0.93, 0.84);
+const NOTE_SIZE: f32 = 15.0;
+const HALO_OFFSET: f32 = 1.2;
 
 /// A pin being placed: where, and the note typed so far.
 #[derive(Resource, Default, Debug, PartialEq)]
@@ -99,13 +106,21 @@ pub(super) fn map_input(
         ResMut<ButtonInput<KeyCode>>,
     ),
     (mut scroll, motion): (ResMut<AccumulatedMouseScroll>, Res<AccumulatedMouseMotion>),
-    mut typed: MessageReader<KeyboardInput>,
+    (mut typed, mut buttons): (
+        MessageReader<KeyboardInput>,
+        MessageReader<MouseButtonInput>,
+    ),
     maps: Query<&Visibility, With<MapOverlay>>,
     frames: Pointer,
     (mut view, mut marks, mut draft): (ResMut<MapView>, ResMut<MapMarks>, ResMut<MapDraft>),
     mut drag: Local<Option<Drag>>,
 ) {
     let presses: Vec<KeyboardInput> = typed.read().cloned().collect();
+    // The press is hidden from the game below (`reset`), which also clears
+    // `pressed`, so the release is read from the button events instead.
+    let let_go = buttons
+        .read()
+        .any(|b| b.button == MouseButton::Left && b.state == ButtonState::Released);
     let open = maps
         .single()
         .is_ok_and(|shown| *shown != Visibility::Hidden);
@@ -128,18 +143,17 @@ pub(super) fn map_input(
     let size = node.size() * node.inverse_scale_factor;
     let over = cursor.cursor_over;
     let at = cursor.normalized.map(|n| n + 0.5);
-    if let (Some(grab), Some(at)) = (*drag, at) {
-        if mouse.pressed(MouseButton::Left) {
-            match grab {
-                Drag::Sheet if size.min_element() > 0.0 => {
-                    *view = view.dragged(motion.delta / size);
-                }
-                Drag::Pin(index) => marks.move_to(index, world_at(view.to_map(at))),
-                Drag::Sheet => {}
+    if let (Some(grab), Some(at), false) = (*drag, at, let_go) {
+        match grab {
+            Drag::Sheet if size.min_element() > 0.0 => {
+                *view = view.dragged(motion.delta / size);
             }
-        } else {
-            *drag = None;
+            Drag::Pin(index) => marks.move_to(index, world_at(view.to_map(at))),
+            Drag::Sheet => {}
         }
+    }
+    if let_go {
+        *drag = None;
     }
     let (true, Some(at)) = (over, at) else {
         return;
@@ -155,9 +169,10 @@ pub(super) fn map_input(
     let spot = world_at(view.to_map(at));
     let pin = marks.nearest(spot, reach_metres(&view, size.x));
     if mouse.just_pressed(MouseButton::Left) {
-        *drag = match pin {
-            Some(index) => Some(Drag::Pin(index)),
-            None => Some(Drag::Sheet),
+        *drag = match (pin, let_go) {
+            (_, true) => None,
+            (Some(index), _) => Some(Drag::Pin(index)),
+            (None, _) => Some(Drag::Sheet),
         };
         mouse.reset(MouseButton::Left);
     }
@@ -220,15 +235,24 @@ pub(super) fn draw_pins(
             PinStroke,
             Text::new(note),
             TextFont {
-                font_size: FontSize::Px(12.0),
+                font_size: FontSize::Px(NOTE_SIZE),
                 ..default()
             },
             TextColor(INK),
+            TextShadow {
+                offset: Vec2::splat(HALO_OFFSET),
+                color: HALO,
+            },
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Percent(spot.x),
                 top: Val::Percent(spot.y),
-                margin: UiRect::new(Val::Px(PIN * 0.6), Val::ZERO, Val::Px(-7.0), Val::ZERO),
+                margin: UiRect::new(
+                    Val::Px(PIN * 0.6),
+                    Val::ZERO,
+                    Val::Px(-NOTE_SIZE * 0.6),
+                    Val::ZERO,
+                ),
                 ..default()
             },
             ChildOf(sheet),
@@ -272,6 +296,7 @@ mod tests {
             .init_resource::<AccumulatedMouseScroll>()
             .init_resource::<AccumulatedMouseMotion>()
             .add_message::<KeyboardInput>()
+            .add_message::<MouseButtonInput>()
             .init_resource::<MapView>()
             .init_resource::<MapMarks>()
             .init_resource::<MapDraft>()
@@ -421,6 +446,112 @@ mod tests {
             .delta = Vec2::new(0.0, 2.0);
         app.update();
         assert_eq!(app.world().resource::<MapView>().zoom, zoom);
+    }
+
+    /// WCAG relative luminance and contrast ratio of two sRGB colours.
+    fn luminance(c: Color) -> f32 {
+        let c = c.to_linear();
+        0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue
+    }
+
+    fn contrast(a: Color, b: Color) -> f32 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn a_note_reads_on_its_halo_over_the_paper_and_over_the_fog() {
+        // The map's paper is a mid-pale tan; the fog is `map::FOG`.
+        let paper = Color::srgb(0.72, 0.66, 0.54);
+        let fog = Color::srgb_u8(22, 24, 28);
+        assert!(contrast(INK, HALO) >= 7.0, "ink on its halo");
+        assert!(contrast(INK, paper) >= 4.5, "ink on the paper");
+        assert!(contrast(HALO, fog) >= 7.0, "halo against the fog");
+    }
+
+    fn release_left(app: &mut App) {
+        app.world_mut().write_message(MouseButtonInput {
+            button: MouseButton::Left,
+            state: ButtonState::Released,
+            window: Entity::PLACEHOLDER,
+        });
+    }
+
+    fn slide(app: &mut App, by: Vec2) {
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseMotion>()
+            .delta = by;
+        app.update();
+    }
+
+    fn press_left(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+    }
+
+    fn zoom_in(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseScroll>()
+            .delta = Vec2::new(0.0, 5.0);
+        app.update();
+    }
+
+    #[test]
+    fn a_left_drag_slides_the_zoomed_map_until_the_button_is_let_go() {
+        let mut app = app();
+        zoom_in(&mut app);
+        let start = *app.world().resource::<MapView>();
+        press_left(&mut app);
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<MouseButton>>()
+                .just_pressed(MouseButton::Left),
+            "the press never reaches the stalker's orders"
+        );
+        // Frames of holding the button: no new press event arrives.
+        slide(&mut app, Vec2::new(-100.0, 0.0));
+        slide(&mut app, Vec2::new(-100.0, 60.0));
+        let held = *app.world().resource::<MapView>();
+        let expected = start.dragged(Vec2::new(-0.2, 0.1));
+        assert!((held.center - expected.center).length() < 1e-5, "{held:?}");
+        assert!(
+            held.center.x > start.center.x,
+            "the map follows the pointer"
+        );
+        release_left(&mut app);
+        slide(&mut app, Vec2::new(-100.0, 0.0));
+        assert_eq!(*app.world().resource::<MapView>(), held, "let go");
+        slide(&mut app, Vec2::new(-100.0, 0.0));
+        assert_eq!(*app.world().resource::<MapView>(), held, "stays let go");
+    }
+
+    #[test]
+    fn a_drag_stays_inside_the_map_and_a_pin_drag_moves_only_the_pin() {
+        let mut app = app();
+        zoom_in(&mut app);
+        press_left(&mut app);
+        slide(&mut app, Vec2::new(-1.0e6, 1.0e6));
+        let view = *app.world().resource::<MapView>();
+        let (low, high) = (view.to_map(Vec2::ZERO), view.to_map(Vec2::ONE));
+        assert!(low.min_element() >= -1e-5 && high.max_element() <= 1.0 + 1e-5);
+        release_left(&mut app);
+        app.update();
+        // A pin under the pointer (the frame's middle): the drag takes it.
+        let mut marks = MapMarks::default();
+        marks.place(world_at(view.to_map(Vec2::splat(0.5))), "p");
+        app.insert_resource(marks);
+        press_left(&mut app);
+        let mut cursors = app.world_mut().query::<&mut RelativeCursorPosition>();
+        for mut cursor in cursors.iter_mut(app.world_mut()) {
+            cursor.normalized = Some(Vec2::new(0.2, 0.1));
+        }
+        slide(&mut app, Vec2::new(50.0, 50.0));
+        assert_eq!(*app.world().resource::<MapView>(), view, "the map stays");
+        let moved = app.world().resource::<MapMarks>().marks()[0].at;
+        let target = world_at(view.to_map(Vec2::new(0.7, 0.6)));
+        assert!(moved.distance(target) < 1e-2, "the pin follows the pointer");
     }
 
     #[test]
