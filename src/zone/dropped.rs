@@ -391,8 +391,12 @@ mod tests {
     fn dropped_things_are_capped_and_go_home_when_not_recorded() {
         let mut dropped = Dropped::default();
         let first = thing(ArtifactKind::SoSo, 0);
+        let row = |id: usize| Collectible {
+            hoard: Hoard::Artifact,
+            id: u16::try_from(id).expect("a small id"),
+        };
         for n in 0..=MAX_DROPPED {
-            assert!(dropped.lay(thing(ArtifactKind::SoSo, n), Vec2::new(n as f32, 1.0)));
+            assert!(dropped.lay(row(n), Vec2::new(n as f32, 1.0)));
         }
         assert_eq!(dropped.lying().len(), MAX_DROPPED);
         assert_eq!(dropped.at(first), None, "the oldest went home");

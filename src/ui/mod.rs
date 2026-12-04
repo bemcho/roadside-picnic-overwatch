@@ -1002,6 +1002,7 @@ pub(crate) mod tests {
         .add_message::<ProgressSaved>()
         .add_message::<Collected>()
         .add_message::<crate::zone::collect::PickupRefused>()
+        .add_message::<Laid>()
         .configure_sets(
             PostUpdate,
             (UiSystems::Prepare, UiSystems::Layout, UiSystems::PostLayout).chain(),
@@ -1202,6 +1203,7 @@ pub(crate) mod tests {
         app.add_plugins(MinimalPlugins)
             .add_message::<Collected>()
             .add_message::<PickupRefused>()
+            .add_message::<Laid>()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 250,
             )))

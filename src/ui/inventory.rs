@@ -18,6 +18,7 @@ pub(super) struct InventoryPlugin;
 impl Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Chosen>()
+            .add_message::<DropItem>()
             .add_systems(
                 OnEnter(InventoryView::Open),
                 (reset_choice, draw_list).chain(),
@@ -288,7 +289,6 @@ mod tests {
 
     fn press(app: &mut App, key: KeyCode) {
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        keys.release(key);
         keys.clear();
         keys.press(key);
         app.update();
@@ -371,12 +371,22 @@ mod tests {
         things
     }
 
+    /// One key tap, one frame: the key is released first so it counts as
+    /// pressed anew.
+    fn tap(app: &mut App, key: KeyCode) {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(key);
+        keys.clear();
+        keys.press(key);
+        app.update();
+    }
+
     #[test]
     // U with the list closed puts down the last thing taken; with it open,
     // Tab chooses (small things first, then the big one) and U puts that down.
     fn u_puts_down_the_last_thing_or_the_one_chosen_in_the_list() {
         let mut app = app();
-        press(&mut app, KeyCode::KeyU);
+        tap(&mut app, KeyCode::KeyU);
         assert!(asked(&mut app).is_empty(), "nothing carried, nothing asked");
         let things = carry(
             &mut app,
@@ -386,16 +396,19 @@ mod tests {
                 ArtifactKind::Bracelet,
             ],
         );
-        press(&mut app, KeyCode::KeyU);
+        tap(&mut app, KeyCode::KeyU);
         assert_eq!(asked(&mut app), [things[2]], "the last taken");
-        press(&mut app, KeyCode::KeyI);
-        press(&mut app, KeyCode::KeyU);
+        app.world_mut()
+            .resource_mut::<NextState<InventoryView>>()
+            .set(InventoryView::Open);
+        app.update();
+        tap(&mut app, KeyCode::KeyU);
         assert_eq!(asked(&mut app), [things[1]], "the first listed");
-        press(&mut app, KeyCode::Tab);
-        press(&mut app, KeyCode::KeyU);
+        tap(&mut app, KeyCode::Tab);
+        tap(&mut app, KeyCode::KeyU);
         assert_eq!(asked(&mut app), [things[2]], "the second listed");
-        press(&mut app, KeyCode::Tab);
-        press(&mut app, KeyCode::KeyU);
+        tap(&mut app, KeyCode::Tab);
+        tap(&mut app, KeyCode::KeyU);
         assert_eq!(asked(&mut app), [things[0]], "the big one is listed last");
     }
 }
