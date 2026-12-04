@@ -63,6 +63,8 @@ struct Crossing {
     origin: Vec2,
     distance: f32,
     speed: f32,
+    end: f32,
+    hold_on_hit: bool,
 }
 
 struct Animator {
@@ -90,6 +92,9 @@ pub(super) struct Lab {
     recovery_clock: f32,
     rest_clock: f32,
     recovery_start: Vec<(Entity, Transform)>,
+    upright: Vec<(Entity, Transform)>,
+    stand: Option<Vec3>,
+    face_up: bool,
     pending_fall: Option<impact::Hit>,
     scene_ready: bool,
     paused: bool,
@@ -278,6 +283,17 @@ pub(super) fn input(world: &mut World) {
             } else {
                 clock.unpause();
             }
+            if lab.mode == Mode::Controlled {
+                if let Some(anim) = &lab.animator {
+                    if let Some(mut player) = world.get_mut::<AnimationPlayer>(anim.entity) {
+                        if lab.paused {
+                            player.pause_all();
+                        } else {
+                            player.resume_all();
+                        }
+                    }
+                }
+            }
         }
         if keys.just_pressed(KeyCode::KeyR) {
             reset(world, &mut lab);
@@ -304,7 +320,7 @@ pub(super) fn input(world: &mut World) {
             (Vec2::ZERO, Vec2::ZERO)
         };
         if approach != Vec2::ZERO {
-            begin_crossing(world, &mut lab, approach, offset);
+            begin_crossing(world, &mut lab, approach, offset, false);
         }
         // Enclosed test fixture: the body starts just beyond the roof's edge.
         // The crossing carries it towards the low ceiling.
@@ -314,7 +330,7 @@ pub(super) fn input(world: &mut World) {
             if let Some(mut pose) = lab.root.and_then(|root| world.get_mut::<Transform>(root)) {
                 pose.translation = at;
             }
-            begin_crossing(world, &mut lab, -Vec2::X, Vec2::ZERO);
+            begin_crossing(world, &mut lab, -Vec2::X, Vec2::ZERO, true);
         }
         if keys.just_pressed(KeyCode::F5) {
             if let Some(mut at) = lab.root.and_then(|root| world.get_mut::<Transform>(root)) {
@@ -326,7 +342,13 @@ pub(super) fn input(world: &mut World) {
     });
 }
 
-fn begin_crossing(world: &mut World, lab: &mut Lab, approach: Vec2, offset: Vec2) {
+fn begin_crossing(
+    world: &mut World,
+    lab: &mut Lab,
+    approach: Vec2,
+    offset: Vec2,
+    hold_on_hit: bool,
+) {
     let Some(at) = lab.root.and_then(|root| world.get::<Transform>(root)) else {
         return;
     };
@@ -336,6 +358,8 @@ fn begin_crossing(world: &mut World, lab: &mut Lab, approach: Vec2, offset: Vec2
         origin,
         distance: 0.0,
         speed: 8.0,
+        end: 16.0,
+        hold_on_hit,
     });
     lab.car_hit = false;
     lab.last_body = Some(at.translation);
@@ -370,6 +394,7 @@ fn reset(world: &mut World, lab: &mut Lab) {
     lab.recovery_clock = 0.0;
     lab.rest_clock = 0.0;
     lab.recovery_start.clear();
+    lab.stand = None;
     play(world, lab, 0);
     info!("Experimental fixture reset");
 }
@@ -555,13 +580,20 @@ pub(super) fn advance_fixture(world: &mut World) {
                             .filter_map(|(p, q)| impact::sweep(old_body, body, p, q, dt))
                             .min_by(|first, second| first.fraction.total_cmp(&second.fraction));
                         if let Some(hit) = hit {
-                            lab.pending_fall = Some(hit);
+                            if lab.pending_fall.is_none() {
+                                lab.pending_fall = Some(hit);
+                            }
                             lab.car_hit = true;
+                            if crossing.hold_on_hit {
+                                // Leave the fixture parked near the roof rather
+                                // than sweep the actor through it and away.
+                                crossing.end = crossing.distance + 0.9;
+                            }
                         }
                     }
                 }
             }
-            lab.crossing = (crossing.distance < 16.0).then_some(crossing);
+            lab.crossing = (crossing.distance < crossing.end).then_some(crossing);
         }
         if lab.mode != Mode::Controlled {
             return;
@@ -582,7 +614,7 @@ pub(super) fn advance_fixture(world: &mut World) {
             lab.velocity,
             lab.angular_velocity,
             hit.point,
-            hit.velocity,
+            Vec3::ZERO,
         );
         lab.rig = Some(rig);
         lab.mode = Mode::KnockedDown;
@@ -606,7 +638,7 @@ pub(super) fn sample_physics(world: &mut World) {
         };
         rig.sample(world);
         let (linear, angular) = rig.speed(world);
-        if linear < 0.35 && angular < 1.2 {
+        if linear < 0.15 && angular < 0.8 {
             lab.mode = Mode::Settling;
             lab.rest_clock += dt;
         } else {
@@ -630,46 +662,20 @@ pub(super) fn pose(world: &mut World) {
                 try_recover(world, &mut lab, &mut rig);
             }
         } else if lab.mode == Mode::GettingUp && !lab.paused {
-            lab.recovery_clock += dt;
-            let fraction = (lab.recovery_clock / RECOVERY_SECONDS).clamp(0.0, 1.0);
-            let t = fraction * fraction * (3.0 - 2.0 * fraction);
-            for ((entity, from), (_, to)) in lab.recovery_start.iter().zip(rig.bind_pose()) {
-                if let Some(mut local) = world.get_mut::<Transform>(*entity) {
-                    local.translation = from.translation.lerp(to.translation, t);
-                    local.rotation = from.rotation.slerp(to.rotation, t).normalize();
-                }
-            }
-            if fraction == 1.0 {
-                lab.mode = Mode::Controlled;
-                lab.recovery_start.clear();
-                play(world, &mut lab, 0);
-                info!("Experimental recovery complete");
-            }
+            advance_recovery(world, &mut lab, &mut rig, dt);
+        } else if lab.mode == Mode::Controlled
+            && lab.upright.is_empty()
+            && lab.animator.as_ref().is_some_and(|a| a.playing == 0)
+        {
+            // Snapshot an actual idle key, not the outstretched bind pose.
+            lab.upright = current_pose(world, &rig);
         }
         lab.rig = Some(rig);
     });
 }
 
-fn try_recover(world: &mut World, lab: &mut Lab, rig: &mut Rig) {
-    let Some(hips) = rig.hips(world) else { return };
-    let mut solids = world.query::<(&Collider, &GlobalTransform)>();
-    let stand = ground::clear_standing(
-        world.resource::<Terrain>(),
-        hips.translation,
-        solids.iter(world),
-    );
-    let Some(stand) = stand else { return };
-    let Some(root) = lab.root else { return };
-    let front = hips.rotation * Vec3::Z;
-    let yaw = front.x.atan2(front.z);
-    if let Some(mut transform) = world.get_mut::<Transform>(root) {
-        *transform = Transform::from_translation(stand).with_rotation(Quat::from_rotation_y(yaw));
-    }
-    // Rebase root while preserving simulated global pose, then let only the
-    // recovery blend own the bones. No return-to-impact teleport.
-    rig.write_pose(world, 1.0);
-    lab.recovery_start = rig
-        .bind_pose()
+fn current_pose(world: &World, rig: &Rig) -> Vec<(Entity, Transform)> {
+    rig.bind_pose()
         .iter()
         .filter_map(|(id, _)| {
             world
@@ -677,16 +683,121 @@ fn try_recover(world: &mut World, lab: &mut Lab, rig: &mut Rig) {
                 .copied()
                 .map(|local| (*id, local))
         })
+        .collect()
+}
+
+/// The stock standing cylinder checks support/headroom; reserve an extra
+/// radius during the rise for tucked arms and knees. Conservative on purpose:
+/// if a source approaches while rising, reactivate the physical pose.
+fn clear_recovery(world: &mut World, rest: Vec3) -> Option<Vec3> {
+    let mut solids = world.query::<(&Collider, &GlobalTransform, &Transform, Option<&ChildOf>)>();
+    // Most laboratory sources are roots. Read their current local poses
+    // rather than last frame's propagated transform.
+    let posed: Vec<_> = solids
+        .iter(world)
+        .map(|(collider, global, local, parent)| {
+            (
+                *collider,
+                if parent.is_none() {
+                    GlobalTransform::from(*local)
+                } else {
+                    *global
+                },
+            )
+        })
         .collect();
+    let stand = ground::clear_standing(
+        world.resource::<Terrain>(),
+        rest,
+        posed.iter().map(|(c, t)| (c, t)),
+    )?;
+    let blocked = posed.iter().any(|(collider, global)| {
+        collider.posed(global).any(|pillar| {
+            (pillar.xz() - stand.xz()).length_squared() < (pillar.radius + 0.85).powi(2)
+                && pillar.top > stand.y + 0.02
+                && pillar.bottom < stand.y + 1.85
+        })
+    });
+    (!blocked).then_some(stand)
+}
+
+fn try_recover(world: &mut World, lab: &mut Lab, rig: &mut Rig) {
+    let Some(hips) = rig.hips(world) else { return };
+    let Some(basis) = rig.body_basis(world) else {
+        return;
+    };
+    let Some(stand) = clear_recovery(world, hips.translation) else {
+        return;
+    };
+    let Some(root) = lab.root else { return };
+    let front = basis * Vec3::Z;
+    let face_up = front.y > 0.0;
+    let head = (basis * Vec3::Y).xz().normalize_or_zero();
+    // Face down: push up towards the head. Face up: sit toward the feet.
+    let heading = if front.y.abs() > 0.5 {
+        if face_up { -head } else { head }
+    } else {
+        front.xz()
+    };
+    let yaw = heading.x.atan2(heading.y);
+    if let Some(mut transform) = world.get_mut::<Transform>(root) {
+        *transform = Transform::from_translation(stand).with_rotation(Quat::from_rotation_y(yaw));
+    }
+    // Rebase root while preserving simulated global pose, then let only the
+    // recovery blend own the bones. No return-to-impact teleport.
+    rig.write_pose(world, 1.0);
+    lab.recovery_start = current_pose(world, rig);
+    let angular_peak = rig.raw_angular_peak;
     rig.teardown(world);
     lab.mode = Mode::GettingUp;
     lab.recovery_clock = 0.0;
     lab.velocity = Vec3::ZERO;
+    lab.angular_velocity = Vec3::ZERO;
     lab.grounded = true;
+    lab.stand = Some(stand);
+    lab.face_up = face_up;
     info!(
-        "Experimental getting up at {:?} (rest {:?})",
+        "Experimental getting up at {:?} (rest {:?}, face_up={face_up}, angular peak={angular_peak:.2})",
         stand, hips.translation
     );
+}
+
+fn advance_recovery(world: &mut World, lab: &mut Lab, rig: &mut Rig, dt: f32) {
+    let Some(stand) = lab.stand else { return };
+    let still_clear = clear_recovery(world, stand + Vec3::Y * 0.5)
+        .is_some_and(|current| (current - stand).length() < 0.08);
+    if !still_clear {
+        // A moving obstacle entered the reserve. Transfer the current blend
+        // pose back to physics rather than finish rising through a solid.
+        rig.activate(world, Vec3::ZERO, Vec3::ZERO, stand, Vec3::ZERO);
+        lab.recovery_start.clear();
+        lab.stand = None;
+        lab.mode = Mode::KnockedDown;
+        lab.rest_clock = 0.0;
+        return;
+    }
+    lab.recovery_clock += dt;
+    let duration = RECOVERY_SECONDS + if lab.face_up { 0.25 } else { 0.0 };
+    let fraction = (lab.recovery_clock / duration).clamp(0.0, 1.0);
+    let target = if lab.upright.is_empty() {
+        rig.bind_pose()
+    } else {
+        lab.upright.clone()
+    };
+    let t = fraction * fraction * (3.0 - 2.0 * fraction);
+    for ((entity, from), (_, to)) in lab.recovery_start.iter().zip(&target) {
+        if let Some(mut local) = world.get_mut::<Transform>(*entity) {
+            local.translation = from.translation.lerp(to.translation, t);
+            local.rotation = from.rotation.slerp(to.rotation, t).normalize();
+        }
+    }
+    if fraction == 1.0 {
+        lab.mode = Mode::Controlled;
+        lab.recovery_start.clear();
+        lab.stand = None;
+        play(world, lab, 0);
+        info!("Experimental recovery complete");
+    }
 }
 
 pub(super) fn presentation(world: &mut World) {
