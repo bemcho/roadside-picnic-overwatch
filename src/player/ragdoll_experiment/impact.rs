@@ -70,6 +70,32 @@ pub(super) fn sweep(
     })
 }
 
+/// A short visual brace predicts the same relative hard contact as the
+/// authority sweep. It neither activates physics nor changes input.
+pub(super) fn anticipation(
+    feet: Vec3,
+    body_velocity: Vec3,
+    pillar: Pillar,
+    car_velocity: Vec2,
+) -> f32 {
+    const LEAD_SECONDS: f32 = 0.28;
+    let offset = car_velocity * LEAD_SECONDS;
+    let future = Pillar {
+        x: pillar.x + offset.x,
+        z: pillar.z + offset.y,
+        ..pillar
+    };
+    sweep(
+        feet,
+        feet + body_velocity * LEAD_SECONDS,
+        body_velocity,
+        pillar,
+        future,
+        LEAD_SECONDS,
+    )
+    .map_or(0.0, |hit| (1.0 - hit.fraction).clamp(0.0, 1.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,6 +108,23 @@ mod tests {
             bottom: 0.0,
             top: 1.8,
         }
+    }
+
+    #[test]
+    fn avatar_impact_brace_predicts_only_a_hard_closing_contact() {
+        assert!(anticipation(Vec3::ZERO, Vec3::ZERO, car(2.0, 0.0), -Vec2::X * 8.0) > 0.0);
+        assert_eq!(
+            anticipation(Vec3::ZERO, Vec3::ZERO, car(2.0, 3.0), -Vec2::X * 8.0),
+            0.0
+        );
+        assert_eq!(
+            anticipation(Vec3::ZERO, Vec3::ZERO, car(2.0, 0.0), Vec2::X * 8.0),
+            0.0
+        );
+        assert_eq!(
+            anticipation(Vec3::ZERO, Vec3::ZERO, car(1.2, 0.0), -Vec2::X),
+            0.0
+        );
     }
 
     #[test]

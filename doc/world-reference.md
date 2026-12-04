@@ -3131,7 +3131,9 @@ the stalker stands still.
   4.2 m/s and hops normally; gait phase follows accepted travel. A deterministic
   8 m/s armored-car fixture reuses the game's model, posed pillars and tire fit.
   The sweep uses previous/current relative motion and accepted closing velocity;
-  crossing at 3 m/s or more relinquishes pose control before physical contact,
+  the same relative sweep predicts a 0.28 s animation-led brace cue for
+  an imminent hard contact, without consuming input. Crossing at 3 m/s or
+  more relinquishes pose control before physical contact,
   and the kinematic car supplies the actual impulse, then retreats after a
   short carry. Lesser/glancing touches
   and the near-miss fixture remain controlled; hard landings preserve incoming

@@ -766,6 +766,32 @@ pub(super) fn sample_physics(world: &mut World) {
     });
 }
 
+fn brace_strength(world: &World, lab: &Lab) -> f32 {
+    let (Some(crossing), Some(root), Some(car)) = (lab.crossing, lab.root, lab.car) else {
+        return 0.0;
+    };
+    let (Some(body), Some(hull), Some(pose)) = (
+        world.get::<Transform>(root),
+        world.get::<Collider>(car),
+        world.get::<Transform>(car),
+    ) else {
+        return 0.0;
+    };
+    if lab.car_hit || crossing.speed <= 0.0 {
+        return 0.0;
+    }
+    hull.posed(&GlobalTransform::from(*pose))
+        .map(|pillar| {
+            impact::anticipation(
+                body.translation,
+                lab.velocity,
+                pillar,
+                crossing.direction * crossing.speed,
+            )
+        })
+        .fold(0.0, f32::max)
+}
+
 pub(super) fn pose(world: &mut World) {
     let dt = world.resource::<Time>().delta_secs();
     let alpha = world.resource::<Time<Fixed>>().overstep_fraction();
@@ -792,6 +818,10 @@ pub(super) fn pose(world: &mut World) {
         {
             // Snapshot an actual idle key, not the outstretched bind pose.
             lab.upright = current_pose(world, &rig);
+        }
+        if lab.mode == Mode::Controlled && !lab.paused {
+            let strength = brace_strength(world, &lab);
+            rig.brace_pose(world, strength);
         }
         lab.rig = Some(rig);
     });
