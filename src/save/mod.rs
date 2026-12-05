@@ -46,6 +46,14 @@ pub struct SavePlugin;
 #[derive(Message)]
 pub struct ProgressSaved;
 
+/// Saving is off for this run: the `--survey-all` playtest aid
+/// (`src/playtest_aid.rs`) inserts this, so the artificial survey it fills
+/// never reaches a save file, whether the autosave, an F5 slot or F12 writes
+/// it. Loading is untouched: the run still reads the scratch save it starts
+/// from.
+#[derive(Resource)]
+pub(crate) struct SavesOff;
+
 /// A save has been put back into the Zone (`restore_progress`), for what
 /// the save does not record to settle: the rescue helicopter lets go and
 /// flies home, a chapter started over berths its galosh.
@@ -70,16 +78,26 @@ impl Plugin for SavePlugin {
             .add_systems(Startup, prepare_saves);
         add_load_systems(app);
         autosave::add_autosave_systems(app);
-        app.add_systems(
-            Last,
-            (request_autosave, save_progress.run_if(on_message::<SaveTo>))
-                .chain()
-                .run_if(in_state(AppState::InGame))
-                .run_if(|launch: Res<LaunchOptions>| launch.keeps_progress())
-                .run_if(not(resource_exists::<SavedProgress>))
-                .run_if(not(resource_exists::<PendingLoad>)),
-        );
+        add_progress_writers(app);
     }
+}
+
+/// Every write of a save file: the autosave's minute, danger and quit
+/// requests and the F5 and F12 slots all arrive as a `SaveTo` that
+/// `save_progress` drains into `slots::write`. One registration, so a gate at
+/// its edge cannot miss a writer: `SavesOff` keeps `--survey-all`'s artificial
+/// survey out of every file.
+fn add_progress_writers(app: &mut App) {
+    app.add_systems(
+        Last,
+        (request_autosave, save_progress.run_if(on_message::<SaveTo>))
+            .chain()
+            .run_if(in_state(AppState::InGame))
+            .run_if(|launch: Res<LaunchOptions>| launch.keeps_progress())
+            .run_if(not(resource_exists::<SavedProgress>))
+            .run_if(not(resource_exists::<PendingLoad>))
+            .run_if(not(resource_exists::<SavesOff>)),
+    );
 }
 
 /// Load this progress over the Zone under way (from the pause menu, or
@@ -698,6 +716,35 @@ mod tests {
     use super::*;
     use crate::zone::collect::{Collectible, Hoard};
 
+    /// The tests that write real saves share one folder per process
+    /// (`slots::data_folder`), so they take turns.
+    #[cfg(not(target_arch = "wasm32"))]
+    static SAVES_FOLDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn saves_folder() -> std::sync::MutexGuard<'static, ()> {
+        SAVES_FOLDER
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// Where `slots.rs` writes a real save in tests.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_folder() -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("rp-test-data-{}", std::process::id()))
+    }
+
+    /// Wipes the shared test folder when the test ends.
+    #[cfg(not(target_arch = "wasm32"))]
+    struct TestSaves(std::path::PathBuf);
+
+    #[cfg(not(target_arch = "wasm32"))]
+    impl Drop for TestSaves {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn a_timer_save_in_a_cut_scene_keeps_the_danger_save_owed() {
         use std::time::Duration;
@@ -748,14 +795,8 @@ mod tests {
         use crate::story::Stage;
         use crate::zone::{AnomalyKind, Condition, HullKind, Stranded, WreckRecord, Wrecked};
 
-        struct TestSaves(std::path::PathBuf);
-        impl Drop for TestSaves {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-
-        let folder = std::env::temp_dir().join(format!("rp-test-data-{}", std::process::id()));
+        let _turn = saves_folder();
+        let folder = test_folder();
         let _ = std::fs::remove_dir_all(&folder);
         let _saves = TestSaves(folder);
         let mut fixture = progress();
@@ -988,6 +1029,69 @@ mod tests {
         assert_eq!(cars.len(), 1, "there is only one driveable car");
         assert_eq!(cars[0].0.translation, yard.translation);
         assert!(cars[0].1.is_some(), "the replacement has its seat");
+    }
+
+    /// The writer chain as `SavePlugin` registers it, over the least the
+    /// world needs to write a save: a stalker, the car, the survey and the
+    /// clock.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn saving_app() -> App {
+        use bevy::state::app::StatesPlugin;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_sub_state::<InGamePhase>()
+            .add_sub_state::<CutScene>()
+            .add_sub_state::<Expedition>()
+            .init_resource::<autosave::Autosave>()
+            .insert_resource(LaunchOptions::default())
+            .add_message::<SaveTo>()
+            .add_message::<ProgressSaved>()
+            .insert_resource(Terrain::new())
+            .insert_resource(Explored::default())
+            .insert_resource(WorldClock::default());
+        app.world_mut()
+            .spawn((Player::default(), Transform::default()));
+        app.world_mut()
+            .spawn((Vehicle::default(), Transform::default()));
+        // The plugin's own registration: the test cannot drift from it.
+        add_progress_writers(&mut app);
+        app
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn saves_off_writes_no_file_until_the_aid_is_gone() {
+        let _turn = saves_folder();
+        let folder = test_folder();
+        let _ = std::fs::remove_dir_all(&folder);
+        let _saves = TestSaves(folder.clone());
+        let slot = Slot::Player(6);
+        let file = folder.join("saves").join(slot.file_name());
+
+        let mut app = saving_app();
+        // What `--survey-all` leaves behind: the survey a fixture, no writer
+        // may persist it.
+        app.insert_resource(SavesOff);
+        app.world_mut().write_message(SaveTo(slot));
+        app.update();
+        assert!(!file.exists(), "--survey-all writes no save file");
+        assert!(
+            app.world().resource::<Messages<ProgressSaved>>().is_empty(),
+            "and nothing reports a save"
+        );
+
+        // The same registration without the aid's resource writes as before:
+        // the gate, not a broken writer, is what the test above sees.
+        app.world_mut().remove_resource::<SavesOff>();
+        app.world_mut().write_message(SaveTo(slot));
+        app.update();
+        assert!(file.exists(), "an ordinary run still saves");
+        assert!(
+            !app.world().resource::<Messages<ProgressSaved>>().is_empty(),
+            "and reports the save"
+        );
     }
 
     fn progress() -> Progress {
