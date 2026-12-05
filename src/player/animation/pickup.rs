@@ -16,6 +16,7 @@ pub(in crate::player) struct PickupArm {
     lower: Entity,
     hand: Entity,
     head: Option<Entity>,
+    displayed_hand_pose: Option<[Quat; 2]>,
 }
 
 pub(super) fn bind_arm(
@@ -42,6 +43,7 @@ pub(super) fn bind_arm(
         lower: joints[1]?,
         hand: joints[2]?,
         head: joints[3],
+        displayed_hand_pose: None,
     })
 }
 
@@ -63,19 +65,29 @@ fn face_target(gesture: Gesture, progress: f32) -> Vec3 {
 pub(in crate::player) fn pose_pickup_hand(
     phase: Res<State<InGamePhase>>,
     owners: FootOwners,
-    rigs: Query<(&StalkerAnimator, &PickupArm), With<AnimationGraphHandle>>,
+    mut rigs: Query<(&StalkerAnimator, &mut PickupArm), With<AnimationGraphHandle>>,
     mut transforms: ParamSet<(TransformHelper, Query<&mut Transform>)>,
 ) {
-    if *phase.get() != InGamePhase::Running {
-        return;
-    }
-    for (animator, arm) in &rigs {
+    for (animator, mut arm) in &mut rigs {
         let Ok((motion, dying, driving, slung, exclusive)) = owners.get(animator.player) else {
             continue;
         };
         if dying || driving || slung || exclusive {
+            arm.displayed_hand_pose = None;
             continue;
         }
+        // Paused players still evaluate clip curves and overwrite the IK.
+        if *phase.get() != InGamePhase::Running {
+            if let Some([upper_pose, lower_pose]) = arm.displayed_hand_pose
+                && let Ok([mut upper, mut lower]) =
+                    transforms.p1().get_many_mut([arm.upper, arm.lower])
+            {
+                upper.rotation = upper_pose;
+                lower.rotation = lower_pose;
+            }
+            continue;
+        }
+        arm.displayed_hand_pose = None;
         let (contact, weight, hand_gesture) = if let Some(pickup) = motion.pickup {
             let weight = (1.0 - (pickup.elapsed - PICKUP_CONTACT).abs() / 0.22).clamp(0.0, 1.0);
             (pickup.at + Vec3::Y * 0.18, weight, false)
@@ -130,12 +142,72 @@ pub(in crate::player) fn pose_pickup_hand(
             (upper_parent.inverse() * upper_turn * upper_parent * upper.rotation).normalize();
         lower.rotation =
             (lower_parent.inverse() * lower_turn * lower_parent * lower.rotation).normalize();
+        arm.displayed_hand_pose = Some([upper.rotation, lower.rotation]);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_hand_reaches_the_face_and_holds_its_displayed_pose_on_pause() {
+        let mut app = App::new();
+        app.insert_resource(State::new(InGamePhase::Running))
+            .add_systems(Update, pose_pickup_hand);
+        let world = app.world_mut();
+        let owner = world
+            .spawn((crate::player::Locomotion::default(), Transform::default()))
+            .id();
+        let joint = |world: &mut World, parent, x, y, z| {
+            world
+                .spawn((ChildOf(parent), Transform::from_xyz(x, y, z)))
+                .id()
+        };
+        let head = joint(world, owner, 0.0, 0.84, 0.0);
+        let upper = joint(world, owner, -0.10, 0.78, 0.0);
+        let lower = joint(world, upper, -0.02, -0.145, 0.0);
+        let hand = joint(world, lower, 0.01, -0.154, 0.02);
+        let mut idle = super::super::idle::IdleVariation::default();
+        idle.advance(true, 8.0);
+        idle.advance(true, 1.0);
+        world.spawn((
+            StalkerAnimator {
+                player: owner,
+                idle,
+                shown: super::super::Gait::Idle.into(),
+                phase: 0.0,
+                previous_position: None,
+            },
+            AnimationGraphHandle::default(),
+            PickupArm {
+                upper,
+                lower,
+                hand,
+                head: Some(head),
+                displayed_hand_pose: None,
+            },
+        ));
+        app.update();
+        let arm = |app: &App, joint| *app.world().get::<Transform>(joint).unwrap();
+        let wrist = arm(&app, upper)
+            .mul_transform(arm(&app, lower))
+            .transform_point(arm(&app, hand).translation);
+        assert!(
+            wrist.distance(arm(&app, head).transform_point(face_target(Gesture::Nose, 0.5)))
+                < 0.001
+        );
+        let posed = [arm(&app, upper).rotation, arm(&app, lower).rotation];
+        app.insert_resource(State::new(InGamePhase::Paused));
+        for bone in [upper, lower] {
+            app.world_mut().get_mut::<Transform>(bone).unwrap().rotation = Quat::IDENTITY;
+        }
+        app.update();
+        assert_eq!(
+            posed,
+            [arm(&app, upper).rotation, arm(&app, lower).rotation]
+        );
+    }
 
     #[test]
     fn avatar_pickup_hand_pose_schedule_has_disjoint_transform_access() {
