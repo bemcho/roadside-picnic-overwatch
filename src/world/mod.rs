@@ -66,7 +66,7 @@ pub(crate) use cordon::{in_zone, inside_yard};
 pub(crate) use dressing::BOGS;
 pub(crate) use dressing::{Carryable, baked_spot, carryable, resolve_prop};
 #[cfg(test)]
-pub(crate) use dressing::{heft, row_count as dressing_row_count};
+pub(crate) use dressing::{heft, prop_spots, row_count as dressing_row_count};
 #[cfg(test)]
 pub(crate) use dump::{
     Ground, grade, in_yard, metal_distance, near_site, polyline_distance, zone_footprints,
@@ -84,7 +84,9 @@ pub(crate) use hydrology::SWAMP;
 pub(crate) use indoors::Indoors;
 #[cfg(test)]
 pub(crate) use map::RAILWAY;
-pub(crate) use map::{MAP_SIZE, METERS_PER_PIXEL, map, map_pixel};
+pub(crate) use map::{
+    MAP_SIZE, METERS_PER_PIXEL, PAINTED_AT, SHEET_SIZE, map, sheet_pixel, sheet_world,
+};
 #[cfg(test)]
 pub use marks::MARK_CAP;
 pub use marks::{MapMarks, NOTE_CHARS};

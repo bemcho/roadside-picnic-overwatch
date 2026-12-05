@@ -51,13 +51,15 @@ stalker's world position (X, Y, Z in meters; Y is up).
   rises. They lie just outside the edge of the anomalies that bred them, within
   reach from outside: nuts still read where the edge is
 - **G** — throw a nut toward the pointer (on foot or from the galosh's deck); a
-  small cross on the ground shows where it will land (12 m at most; it shows
-  too while any small thing is carried, for J or a stone's R): an
+  ring with a centre dot on the ground shows where it will land (12 m at
+  most; past that it tightens, dims and goes dashed; a small translucent
+  miniature of the nut, or of the small thing J would throw, sits beside it;
+  it shows too while any small thing is carried, for J or a stone's R): an
   anomaly under it gives itself away
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
   mask; a lead canister or boards need a helper), or with none there put the
   last one taken down a step ahead, toward the pointer, to mark an anomaly; a
-  stone is thrown instead to where the pointer's aim cross lies (12 m at most)
+  stone is thrown instead to where the pointer's aim ring lies (12 m at most)
 - **Ctrl** (hold) — crawl prone
 - **F** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
@@ -95,7 +97,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
   hangar's stash locker (**E**) is the other place to leave things. Dying drops it all where you fall
 - **J** — throw a small carried thing toward the pointer (on foot or from the
   galosh's deck; the list's Tab choice, else the last one taken): it flies to
-  where the aim cross would lie (12 m at most) and lies there like a dropped
+  where the aim ring would lie (12 m at most) and lies there like a dropped
   thing; a big thing is too heavy (U sets it down); inside an anomaly it gives
   the anomaly away and lies in it, out of reach; in deep water or off the map
   it goes back to its baked spot
@@ -105,8 +107,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
   of a moving vehicle, never the cobweb, or a nut, stone or other thing they
   threw or laid coming down in it), a Zone site's place shows only once they have been
   within 10 m of it; nothing undiscovered shows. Over
-  the open map: **mouse wheel** zooms it around the pointer (whole map to a
-  quarter of its width), a **left drag** slides it, **right click** drops your
+  the open map: **mouse wheel** zooms it around the pointer (the whole world
+  out to a quarter of the painted map's width; it opens at the painted map),
+  a **left drag** slides it anywhere in the world, **right click** drops your
   own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
   **Esc** drops the pin; WASD, Q, N and M are note letters while it is open),
   right click on a pin rubs it out, a left drag on one moves it. Up to 64
@@ -238,7 +241,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 
 | Section | Code |
 |---|---|
-| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_view,map_pins,locator}.rs`, `world/marks.rs`, `tools/bake_site_covers.py` |
+| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_view,map_pins,locator}.rs`, `world/marks.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
 | Terrain, roads, ground LODs, terrain textures; Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material}.rs`, `shaders/terrain.wesl`, `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
@@ -307,7 +310,8 @@ Rules that hold everywhere:
   daytime exposure (EV 13); steer the look with the clock, `HAZE` and the
   weather rather than adding ambient light.
 - **Map:** `map(px, py)` maps `doc/Roadside_map.jpg` to the world at 2.4 m per
-  pixel. Harmont lies on +X of the Perimeter, the Zone on -X (`in_zone`).
+  pixel; the M screen's sheet (`sheet_pixel`, `SHEET_SIZE`, `PAINTED_AT`) carries
+  that image onto the whole world, baked by `tools/bake_world_map.py`. Harmont lies on +X of the Perimeter, the Zone on -X (`in_zone`).
   Mutants keep to the Zone; Harmont, the hangar yard and the occupied vehicle
   are safe.
 
