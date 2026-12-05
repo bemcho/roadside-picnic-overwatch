@@ -162,11 +162,12 @@ const TOOL_RACK: Prop = Prop {
     ],
 };
 
-/// The stash locker stands against the east wall facing in,
-/// between two artifact tables: clear of the central aisle and the parked
-/// car's route out. Hangar frame.
-const LOCKER_AT: Vec3 = Vec3::new(13.9, SLAB, 1.0);
-const LOCKER_YAW: f32 = -PI / 2.0;
+/// The stash locker stands against the south wall facing the hall, just west of
+/// the field-notes poster, so the briefing and the place to leave things are
+/// one spot. It is past the west row's walkway line, clear of the central
+/// aisle, the parked car's route and the tables. Hangar frame.
+const LOCKER_AT: Vec3 = Vec3::new(-9.6, SLAB, -17.4);
+const LOCKER_YAW: f32 = 0.0;
 const LOCKER_SIZE: Vec3 = Vec3::new(1.0, 1.8, 0.5);
 /// Three posts across the locker's width, in its own frame.
 const LOCKER_PILLARS: &[Pillar] = &[
@@ -291,19 +292,25 @@ pub(super) fn spawn_hangar_props(
             MeshMaterial3d(backing),
             Transform::from_translation(POSTER_AT - Vec3::Z * 0.13),
         ));
-        let lamp = POSTER_AT + Vec3::new(0.0, 1.1, 3.8);
-        interior.spawn((
-            SpotLight {
-                color: Color::srgb(1.0, 0.87, 0.71),
-                intensity: PROP_LIGHT_INTENSITY,
-                range: 7.0,
-                inner_angle: 0.5,
-                outer_angle: 0.85,
-                ..default()
-            },
-            Transform::from_translation(lamp).looking_at(POSTER_AT, Vec3::Y),
-        ));
+        interior.spawn(poster_lamp());
     });
+}
+
+/// The warm lamp before the poster, aimed at its middle. Its wide cone lights
+/// the whole sheet and reaches the stash locker beside it.
+fn poster_lamp() -> (SpotLight, Transform) {
+    let lamp = POSTER_AT + Vec3::new(0.0, 1.1, 3.8);
+    (
+        SpotLight {
+            color: Color::srgb(1.0, 0.87, 0.71),
+            intensity: PROP_LIGHT_INTENSITY,
+            range: 8.0,
+            inner_angle: 0.7,
+            outer_angle: 1.1,
+            ..default()
+        },
+        Transform::from_translation(lamp).looking_at(POSTER_AT, Vec3::Y),
+    )
 }
 
 #[cfg(test)]
@@ -313,6 +320,12 @@ pub(super) fn colliders() -> impl Iterator<Item = (Collider, GlobalTransform)> {
         .chain([&TOOL_RACK])
         .map(|prop| (Collider(prop.pillars), prop.pose().into()))
         .chain([(Collider(LOCKER_PILLARS), locker_pose().into())])
+}
+
+/// Where a stalker stands to use the locker: 1 m in front of its middle.
+#[cfg(test)]
+pub(super) fn locker_front() -> Vec2 {
+    locker_pose().transform_point(Vec3::Z).xz()
 }
 
 #[cfg(test)]
@@ -541,7 +554,7 @@ mod tests {
     }
 
     /// The locker body's footprint at `pose`, as (min, max) in the hall's
-    /// plane; the yaw is a quarter turn, so it is a plain rectangle.
+    /// plane; the yaw is a multiple of a quarter turn, so it is a plain rectangle.
     fn body_rect(pose: &Transform) -> (Vec2, Vec2) {
         let corners = [-1.0, 1.0].into_iter().flat_map(|sx| {
             [-1.0, 1.0].into_iter().map(move |sz| {
@@ -567,11 +580,16 @@ mod tests {
         })
     }
 
-    /// The pillar circles (centre, radius) of every collider but the locker's.
+    /// The pillar circles (centre, radius) of every collider but the locker's:
+    /// the props, the tables and the hall's walls.
     fn other_circles() -> Vec<(Vec2, f32)> {
         colliders()
             .take(FURNITURE.len() + 1)
             .chain(super::super::artifacts::colliders())
+            .chain([(
+                Collider(super::super::WALLS.as_slice()),
+                GlobalTransform::IDENTITY,
+            )])
             .flat_map(|(collider, pose)| {
                 collider
                     .0
@@ -595,22 +613,35 @@ mod tests {
             .collect()
     }
 
+    /// Whether a post of a locker at `pose` meets a prop, table or wall pillar.
+    fn posts_meet_something(pose: &Transform) -> bool {
+        let others = other_circles();
+        post_circles(pose).into_iter().any(|(post, radius)| {
+            others
+                .iter()
+                .any(|&(at, other)| post.distance(at) <= radius + other)
+        })
+    }
+
     #[test]
-    // The locker's posts overlap no prop or table pillar and its body no
-    // table top; the check can fail (the first try, z = 2.0, sat on a table),
-    // and the stalker can stand in front of it, within F's reach.
+    // The locker's posts overlap no prop, table or wall pillar and its body no
+    // table top; the check can fail (a locker on the first table or in the
+    // south wall fails it), and the stalker can stand in front of it, within
+    // F's reach.
     fn the_stash_locker_overlaps_no_table_or_prop_and_can_be_reached() {
         let pose = locker_pose();
-        let others = other_circles();
-        for (post, radius) in post_circles(&pose) {
-            for &(at, other) in &others {
-                assert!(post.distance(at) > radius + other, "post {post} meets {at}");
-            }
-        }
+        assert!(!posts_meet_something(&pose));
         assert!(!overlaps_a_table(&pose));
-        let old = Transform::from_xyz(LOCKER_AT.x, LOCKER_AT.y, 2.0).with_rotation(pose.rotation);
-        assert!(overlaps_a_table(&old), "the check sees the old overlap");
-        let front = pose.transform_point(Vec3::new(0.0, 0.0, 1.0)).xz();
+        let (_, first_table) = super::super::artifacts::colliders()
+            .next()
+            .expect("the showcase has a table");
+        let on_a_table =
+            Transform::from_translation(first_table.translation()).with_rotation(pose.rotation);
+        assert!(overlaps_a_table(&on_a_table), "the check sees a table");
+        let in_the_wall =
+            Transform::from_xyz(LOCKER_AT.x, LOCKER_AT.y, -18.0).with_rotation(pose.rotation);
+        assert!(posts_meet_something(&in_the_wall), "meets the wall");
+        let front = locker_front();
         let body = Body {
             radius: 0.35,
             height: 1.8,
@@ -622,6 +653,43 @@ mod tests {
         let obstacles = fixtures.iter().map(|(collider, pose)| (collider, pose));
         assert_eq!(push_out(front, 0.0, body, obstacles), front);
         assert!(front.distance(pose.translation.xz()) <= crate::zone::locker::REACH);
+    }
+
+    #[test]
+    // The briefing and the place to leave things are one spot: the locker
+    // stands against the south wall, facing the hall, a short step west of the
+    // poster, past the west row's walkway line (x = -5.4 in
+    // `shaders/cutaway.wesl`), so the central aisle stays clear.
+    fn the_stash_locker_stands_by_the_poster_clear_of_the_aisle() {
+        let pose = locker_pose();
+        let (lo, hi) = body_rect(&pose);
+        let poster_west_edge = POSTER_AT.x - POSTER_WIDTH / 2.0;
+        let gap = poster_west_edge - hi.x;
+        assert!((0.2..=1.0).contains(&gap), "{gap} m from the poster");
+        assert!(
+            (0.0..0.5).contains(&(lo.y - POSTER_AT.z)),
+            "the back is against the south wall"
+        );
+        assert!((pose.rotation * Vec3::Z).z > 0.99, "it faces the hall");
+        assert!(hi.x < -6.0, "west of the aisle and its walkway line");
+    }
+
+    #[test]
+    // The poster's warm lamp still reaches the locker's face (its left and
+    // right edges and its middle, at hand height): in range and well inside
+    // the cone, as Bevy shapes it between the inner and outer angles.
+    fn the_poster_lamp_reaches_the_locker_face() {
+        let (lamp, at) = poster_lamp();
+        let pose = locker_pose();
+        for x in [-0.5, 0.0, 0.5] {
+            let face = pose.transform_point(Vec3::new(x, 0.9, LOCKER_SIZE.z / 2.0));
+            let to_face = face - at.translation;
+            assert!(to_face.length() < lamp.range * 0.8, "x {x}: out of range");
+            let angle = Vec3::from(at.forward()).angle_between(to_face);
+            let (inner, outer) = (lamp.inner_angle.cos(), lamp.outer_angle.cos());
+            let cone = ((angle.cos() - outer) / (inner - outer)).clamp(0.0, 1.0);
+            assert!(cone.powi(2) > 0.3, "x {x}: {angle} rad off the axis");
+        }
     }
 
     #[test]
