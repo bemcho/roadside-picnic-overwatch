@@ -104,7 +104,7 @@ pub(super) fn apply_view(
         return;
     }
     let corner = view.to_screen(Vec2::ZERO) * 100.0;
-    let size = view.zoom / FRAME_SPAN * 100.0;
+    let size = (view.to_screen(Vec2::ONE) - view.to_screen(Vec2::ZERO)) * 100.0;
     for mut node in &mut sheets {
         node.set_if_neq(Node {
             left: Val::Percent(corner.x),

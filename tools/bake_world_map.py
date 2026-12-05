@@ -101,10 +101,14 @@ def contour_ink(height, x, z, size):
     return np.where(strong, 1.0, np.where(edge, 0.55, 0.0))
 
 
-def grid(size):
+def metres_per_pixel(source):
+    return float(re.search(r"METERS_PER_PIXEL: f32 = ([\d.]+)", source).group(1))
+
+
+def grid(size, source):
     """World (x, z) of each pixel centre of a `size`-square supersampled sheet; north is up."""
     px = (np.arange(size) + 0.5) / SS
-    xs = (size / SS / 2 - px) * 2.4
+    xs = (size / SS / 2 - px) * metres_per_pixel(source)
     return np.meshgrid(xs, xs)  # x along the columns, z down the rows
 
 
@@ -123,14 +127,15 @@ def line(canvas, a, b, value=1.0, width=1.0):
                     canvas[y, x] = max(canvas[y, x], value)
 
 
-def world_to_ss(at, size):
-    return (size / 2 - at[0] / 2.4 * SS, size / 2 - at[1] / 2.4 * SS)
+def world_to_ss(at, size, source):
+    scale = metres_per_pixel(source)
+    return (size / 2 - at[0] / scale * SS, size / 2 - at[1] / scale * SS)
 
 
-def drawn_ink(height, water, roads, painted_at, painted_size, source):
+def drawn_ink(height, water, roads, painted_at, source):
     sheet = int(const_pair(source, "SHEET_SIZE")[0])
     size = sheet * SS
-    x, z = grid(size)
+    x, z = grid(size, source)
     ink = np.zeros((size, size))
     ink = np.maximum(ink, contour_ink(height, x, z, (size, size)) * 0.55)
     wet = sample(water, x, z) > 0.15
@@ -148,7 +153,7 @@ def drawn_ink(height, water, roads, painted_at, painted_size, source):
     for y in range(0, size, 7 * SS):
         line(layer, (left, y), (right, y + 4 * SS), 0.45, 0.8)
     # The old railway: a double line.
-    points = [world_to_ss(p, size) for p in railway_points(source)]
+    points = [world_to_ss(p, size, source) for p in railway_points(source)]
     for a, b in zip(points, points[1:]):
         for offset in (-4 * SS / 2, 4 * SS / 2):
             line(layer, (a[0] + offset, a[1]), (b[0] + offset, b[1]), 0.8, 1.2)
@@ -171,7 +176,7 @@ def reduce(array):
 def compose(height, water, roads, source):
     painted = np.asarray(Image.open(PAINTED).convert("RGB"))
     painted_at = tuple(int(v) for v in const_pair(source, "PAINTED_AT"))
-    ink, wet, wash, size = drawn_ink(height, water, roads, painted_at, painted.shape[:2][::-1], source)
+    ink, wet, wash, size = drawn_ink(height, water, roads, painted_at, source)
     ink, wet, wash = reduce(ink), reduce(wet.astype(float)), reduce(wash)
     sheet = size // SS
     rng = np.random.default_rng(2412)
@@ -193,6 +198,10 @@ def main():
     parser.add_argument("--preview")
     args = parser.parse_args()
     source = MAP_RS.read_text()
+    center, painted_at, sheet = (const_pair(source, n) for n in ("CENTER", "PAINTED_AT", "SHEET_SIZE"))
+    assert (center[0] + painted_at[0], center[1] + painted_at[1]) == (sheet[0] / 2, sheet[1] / 2), (
+        "the world origin must lie at the sheet's middle"
+    )
     height, water, roads = load_field(args.field)
     out = compose(height, water, roads, source)
     Image.fromarray(out).save(OUT, optimize=True)

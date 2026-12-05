@@ -117,6 +117,15 @@ fn fog_size() -> UVec2 {
         .as_uvec2()
 }
 
+/// A baked cover rectangle (painted-image pixels) as its corners on the
+/// sheet, in percent of it: the sheet carries the image's offset.
+fn cover_box([x0, y0, x1, y1]: [f32; 4]) -> (Vec2, Vec2) {
+    (
+        (Vec2::new(x0, y0) + PAINTED_AT) / SHEET_SIZE * 100.0,
+        (Vec2::new(x1, y1) + PAINTED_AT) / SHEET_SIZE * 100.0,
+    )
+}
+
 /// Where a world position lies on the sheet, as a share of its width and height.
 pub(super) fn on_map(at: Vec2) -> Vec2 {
     sheet_pixel(at) / SHEET_SIZE
@@ -216,11 +225,7 @@ fn spawn_sheet(
     sheet.spawn((fill.clone(), stretched(server.load(assets::UI_MAP))));
     // Each painted site (icon and name) under smoke, from the baked rectangles.
     for &(index, [x0, y0, x1, y1]) in SITE_COVERS {
-        // The baked boxes are painted-image pixels; the sheet carries the image offset.
-        let (low, high) = (
-            (Vec2::new(x0, y0) + PAINTED_AT) / SHEET_SIZE * 100.0,
-            (Vec2::new(x1, y1) + PAINTED_AT) / SHEET_SIZE * 100.0,
-        );
+        let (low, high) = cover_box([x0, y0, x1, y1]);
         sheet.spawn((
             MapSiteCover(index),
             Node {
@@ -626,6 +631,19 @@ mod tests {
     }
 
     #[test]
+    fn a_site_cover_lies_where_the_painted_site_lies_on_the_sheet() {
+        for &(index, rect) in SITE_COVERS {
+            let (low, high) = cover_box(rect);
+            let (top_left, bottom_right) = (
+                on_map(map(rect[0], rect[1])) * 100.0,
+                on_map(map(rect[2], rect[3])) * 100.0,
+            );
+            assert!(low.distance(top_left) < 1e-3, "cover {index} corner");
+            assert!(high.distance(bottom_right) < 1e-3, "cover {index} corner");
+        }
+    }
+
+    #[test]
     fn an_old_save_loads_into_the_larger_sheet_and_shows_what_it_showed() {
         // The survey already spanned the whole world, so a save written
         // before the sheet grew restores to the same fog, and the extension
@@ -634,6 +652,8 @@ mod tests {
         let mut seen = Explored::default();
         seen.survey(Vec2::new(-600.0, 40.0));
         let saved: Vec<bool> = seen.cells().collect();
+        // What a save written before the sheet grew holds: 108 x 108 cells.
+        assert_eq!(saved.len(), 108 * 108);
         let restored = Explored::from_cells(saved).expect("an old save's survey");
         let fog = |explored: &Explored| {
             let size = fog_size();
