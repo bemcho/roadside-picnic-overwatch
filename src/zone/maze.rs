@@ -211,7 +211,7 @@ fn dump_maze_artifacts() {
         .iter()
         .enumerate()
         .map(|(id, row)| {
-            let clear = if row.from.is_none() {
+            let clear = if row.is_loose() {
                 LOOSE_FOOTPRINT_GAP
             } else {
                 FOOTPRINT_GAP
