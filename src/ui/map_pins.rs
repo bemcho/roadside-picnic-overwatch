@@ -1106,6 +1106,12 @@ mod tests {
             "east by a frame's tenth: {slid:?} from {start:?}"
         );
         assert_eq!(slid.center.y, start.center.y, "the other axis stays");
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .just_pressed(KeyCode::ArrowRight),
+            "the map took the press, not only the hold"
+        );
         // Let go: the view stops where it is.
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()

@@ -198,7 +198,10 @@ nowhere). The frame's delta is capped at 0.1 s (`SLIDE_MAX_STEP`), so a
 one-second hitch cannot throw the view across the world, and a step that would
 not move the view writes nothing, so an idle map redraws nothing. The slide runs
 in `map_input`'s place, chained right after it and before the note's capture,
-and does nothing while a note is being typed (the keyboard is the note's). The
+and does nothing while a note is being typed (the keyboard is the note's). While
+the map is up it takes the arrows: the press's `just_pressed` is cleared (the
+hold stays, and the roam stands down for it too), so nothing else sees an arrow
+pressed. The
 camera's own roam stands down behind the open map
 (`player/camera.rs::map_closed`, `pan_camera`'s run condition), so a held arrow
 slides the map and never also pans the camera; the roam's own keys (P, C), the

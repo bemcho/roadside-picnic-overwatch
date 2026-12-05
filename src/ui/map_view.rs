@@ -136,13 +136,25 @@ pub(super) fn arrow_slide(view: &MapView, held: Vec2, shift: bool, seconds: f32)
 /// only when it really moves, so an idle map redraws nothing.
 pub(super) fn scroll_map(
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
     maps: Query<&Visibility, With<MapOverlay>>,
     draft: Res<MapDraft>,
     mut view: ResMut<MapView>,
 ) {
     if draft.typing() || !super::map::map_is_open(maps) {
         return;
+    }
+    // The map takes the arrows. Its slide leans on the hold, so `pressed` stays
+    // (and the roam stands down for it, see `map_closed`, since the keyboard's
+    // repeat of a held key re-inserts `just_pressed` anyway); the press is taken
+    // so no other system sees a new one.
+    for arrow in [
+        KeyCode::ArrowRight,
+        KeyCode::ArrowLeft,
+        KeyCode::ArrowUp,
+        KeyCode::ArrowDown,
+    ] {
+        keys.clear_just_pressed(arrow);
     }
     let held = Vec2::new(
         f32::from(keys.pressed(KeyCode::ArrowRight)) - f32::from(keys.pressed(KeyCode::ArrowLeft)),
