@@ -15,6 +15,7 @@ const MAX_CORRECTION: f32 = 0.18;
 const MAX_HOLD: f32 = 0.45;
 const MAX_FOOT_TURN: f32 = 0.6;
 const PLANT_RATE: f32 = 12.0;
+const WALK_WIDTH_REDUCTION: f32 = 0.25;
 
 #[derive(Clone)]
 struct Plant {
@@ -46,6 +47,7 @@ struct DisplayedPose {
 struct IdleRelease {
     elapsed: f32,
     contact: [f32; 2],
+    from_walk: bool,
 }
 
 #[derive(Component, Clone)]
@@ -551,6 +553,7 @@ pub(in crate::player) fn plant_stalker_feet(
                     contact_weight(previous, rig.last_phase, 0),
                     contact_weight(previous, rig.last_phase, 1),
                 ],
+                from_walk: previous == Gait::Walk,
             });
         } else if matches!(gait, Gait::Walk | Gait::Run | Gait::CrouchWalk)
             && matches!(rig.last_gait, Some(Gait::Idle | Gait::CrouchIdle))
@@ -561,17 +564,13 @@ pub(in crate::player) fn plant_stalker_feet(
         }
         rig.last_gait = Some(gait);
         rig.last_phase = animator.phase;
-        if rig.walk_settle > 0.0 {
-            rig.walk_settle = (rig.walk_settle - time.delta_secs()).max(0.0);
-            if rig.walk_settle > 0.0 {
-                continue;
-            }
-        }
+        rig.walk_settle = (rig.walk_settle - time.delta_secs()).max(0.0);
+        let settling = rig.walk_settle > 0.0;
         let fade = if let Some(release) = rig.idle_release.as_mut() {
             release.elapsed += time.delta_secs();
             let remaining = 1.0 - release.elapsed / BLEND.as_secs_f32();
             if remaining > 0.0 {
-                Some((release.contact, remaining))
+                Some((*release, remaining))
             } else {
                 rig.release();
                 rig.idle_release = None;
@@ -586,24 +585,34 @@ pub(in crate::player) fn plant_stalker_feet(
         };
         let (_, root_rotation, root_position) = root.to_scale_rotation_translation();
         let forward = root_rotation * Vec3::Z;
+        let lateral = Vec3::Y.cross(forward).normalize_or_zero();
+        let narrowing = match (gait, fade) {
+            (Gait::Walk, _) => WALK_WIDTH_REDUCTION,
+            (_, Some((release, remaining))) if release.from_walk => {
+                WALK_WIDTH_REDUCTION * smooth(0.0, 1.0, remaining)
+            }
+            _ => 0.0,
+        };
         for (side, leg) in rig.legs.iter_mut().enumerate() {
-            let contact = fade.map_or_else(
-                || contact_weight(gait, animator.phase, side),
-                |(previous, remaining)| previous[side] * remaining,
-            );
-            let lift = if fade.is_none() {
+            // Only establish contacts once the walk clip has blended in. The
+            // width correction begins on the first frame of the stride.
+            let contact = match fade {
+                Some((release, remaining)) if leg.plant.is_some() => {
+                    release.contact[side] * remaining
+                }
+                None if !settling => contact_weight(gait, animator.phase, side),
+                _ => 0.0,
+            };
+            let lift = if !settling && fade.is_none() {
                 swing_lift(gait, animator.phase, side, locomotion.mud_effort)
             } else {
                 0.0
             };
             if contact <= 0.0 {
                 leg.plant = None;
-                if lift <= 0.0 {
+                if lift <= 0.0 && narrowing == 0.0 {
                     continue;
                 }
-            }
-            if fade.is_some() && leg.plant.is_none() {
-                continue;
             }
             let world = {
                 let helper = transforms.p0();
@@ -620,47 +629,48 @@ pub(in crate::player) fn plant_stalker_feet(
             let (_, hip_rotation, hip_position) = hip.to_scale_rotation_translation();
             let (_, knee_rotation, knee_position) = knee.to_scale_rotation_translation();
             let (_, foot_rotation, foot_position) = foot.to_scale_rotation_translation();
-            let (desired, desired_rotation) = if contact <= 0.0 {
-                // An airborne swing foot may lift; no contact anchor is moved.
-                (foot_position + Vec3::Y * lift, foot_rotation)
-            } else {
+            let lateral_offset = (foot_position - root_position).dot(lateral);
+            let stride_position = foot_position - lateral * (lateral_offset * narrowing);
+            let mut desired = stride_position + Vec3::Y * lift;
+            let mut desired_rotation = foot_rotation;
+            if contact > 0.0 {
                 let plant = leg.plant.get_or_insert_with(|| {
                     let support = support_at(
                         &terrain,
-                        foot_position.xz(),
+                        stride_position.xz(),
                         root_position.y,
                         walkable(&colliders),
                     );
-                    new_plant(foot_position, foot_rotation, support)
+                    new_plant(stride_position, foot_rotation, support)
                 });
                 let planted = {
                     let helper = transforms.p0();
                     planted_pose(plant, root_position.y, &terrain, &colliders, &helper)
-                };
-                let Some((point, rotation)) = planted else {
-                    leg.plant = None;
-                    continue;
-                };
-                let target = point + Vec3::Y * leg.sole;
-                if target.distance_squared(foot_position) > MAX_HOLD * MAX_HOLD {
-                    leg.plant = None;
-                    continue;
                 }
-                if fade.is_none() {
-                    plant.weight = (plant.weight + PLANT_RATE * time.delta_secs()).min(1.0);
-                }
-                let weight = contact * plant.weight;
-                let angle = foot_rotation.angle_between(rotation);
-                let foot_weight = if angle > MAX_FOOT_TURN {
-                    weight * MAX_FOOT_TURN / angle
+                .map(|(point, rotation)| (point + Vec3::Y * leg.sole, rotation))
+                .filter(|(target, _)| {
+                    target.distance_squared(foot_position) <= MAX_HOLD * MAX_HOLD
+                });
+                if let Some((target, rotation)) = planted {
+                    if fade.is_none() {
+                        plant.weight = (plant.weight + PLANT_RATE * time.delta_secs()).min(1.0);
+                    }
+                    let weight = contact * plant.weight;
+                    let angle = foot_rotation.angle_between(rotation);
+                    let foot_weight = if angle > MAX_FOOT_TURN {
+                        weight * MAX_FOOT_TURN / angle
+                    } else {
+                        weight
+                    };
+                    desired = stride_position.lerp(target, weight);
+                    desired_rotation = foot_rotation.slerp(rotation, foot_weight);
                 } else {
-                    weight
-                };
-                (
-                    foot_position.lerp(target, weight),
-                    foot_rotation.slerp(rotation, foot_weight),
-                )
-            };
+                    leg.plant = None;
+                    if narrowing == 0.0 {
+                        continue;
+                    }
+                }
+            }
             let Some((thigh_turn, shin_turn)) =
                 solve_leg(hip_position, knee_position, foot_position, desired, forward)
             else {
