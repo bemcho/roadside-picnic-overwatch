@@ -116,6 +116,7 @@ impl Plugin for ZonePlugin {
             .add_message::<locker::LockerFull>()
             .add_message::<dropped::DropItem>()
             .add_message::<dropped::Laid>()
+            .add_message::<thrown::Landed>()
             .add_message::<thrown::ThrowItem>()
             .add_message::<thrown::ThrowAt>()
             .add_message::<thrown::Thrown>()
@@ -184,6 +185,7 @@ impl Plugin for ZonePlugin {
                         .after(crate::player::move_player)
                         .in_set(PickupSystems),
                     carry::carry_props,
+                    thrown::find_by_landing,
                     nuts::pouch::refill_from_stashes,
                 )
                     .chain()
@@ -201,6 +203,8 @@ impl Plugin for ZonePlugin {
                     inventory::drop_on_death
                         .before(collect::hide_claimed)
                         .run_if(in_state(AppState::InGame)),
+                    // Likewise: the stalker's death marks its anomaly on the map.
+                    anomalies::find_killer.run_if(in_state(AppState::InGame)),
                     // Likewise: the outcome comes at the motion's beat, in
                     // the phase of the splash.
                     remains::record_deaths.run_if(in_state(AppState::InGame)),

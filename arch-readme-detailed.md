@@ -2793,7 +2793,7 @@ flowchart LR
     CY --> DS["drift_shimmers"] --> TR["trigger_anomalies<br/>effect(kind, phase, victim)"]
     TR --> SH["stop_hearts<br/>(HeartFailure timer -> Died)"]
     SH --> TN["throw_nut (G)"] --> FN["fly_nuts<br/>(reactions insert Found)"]
-    FN --> RF["record_found<br/>(Discoveries)"] --> PF["pencil_found<br/>(ui/map.rs: rough marks)"]
+    FN --> RF["record_found<br/>(Discoveries; find_killer / find_by_landing insert Found too)"] --> PF["pencil_found<br/>(ui/map.rs: rough marks)"]
 ```
 
 Why it is built this way:
@@ -2803,8 +2803,10 @@ Why it is built this way:
   behaviour is a unit test with no world (`anomalies.rs` tests). The systems only
   gather the victims (the stalker on foot; aboard the galosh, the galosh, not
   living; Arthur, a `Mortal` companion) and act on the result.
-- **Found is a component.** A nut's reaction, a death or an obvious kind
-  (grinder, fluff, ghost, shadow, heat) inserts `Found`; `record_found` reacts
+- **Found is a component.** Only the stalker's own acts insert it: a nut's
+  reaction, a thing they threw or laid coming down in it (`Landed`,
+  `find_by_landing`) or their death in it (`find_killer`); not the obvious
+  kinds at the start, nor any other body's death. `record_found` reacts
   to `Added<Found>` once: the save's `Discoveries`. No stakes and no hover
   text: the stalker's own nuts and the map's pencil marks (`ui/map.rs`) are
   all he has. Click orders do not steer round found anomalies either (the

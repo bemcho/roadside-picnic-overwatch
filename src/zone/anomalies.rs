@@ -321,7 +321,9 @@ impl Sends {
 #[derive(Component)]
 pub(crate) struct Sent(Drift);
 
-/// The stalker knows of it: by a nut, by its tell, or the hard way.
+/// The stalker's own act found it, and the map pencils it: they died in it,
+/// or a nut, a stone or another thing they threw or laid came down in it.
+/// A Mutt's, a machine's, a car's or a crew member's death in it does not.
 #[derive(Component)]
 pub(crate) struct Found;
 
@@ -570,9 +572,6 @@ pub(super) fn spawn_anomalies(
             Visibility::default(),
             ChildOf(root),
         ));
-        if kind.obvious() {
-            anomaly.insert(Found);
-        }
         if placement.temper == Temper::Sleeper {
             anomaly.insert(Sleep::Dormant);
         }
@@ -586,8 +585,7 @@ pub(super) fn spawn_anomalies(
 }
 
 /// Marks the anomalies a restored save had found, and unmarks those it had
-/// not (found since, in the game a load replaces). The obvious ones never
-/// enter the save and stay found.
+/// not (found since, in the game a load replaces).
 pub(super) fn restore_discoveries(
     mut commands: Commands,
     discoveries: Res<Discoveries>,
@@ -602,7 +600,7 @@ pub(super) fn restore_discoveries(
         let settled = found.as_ref().is_some_and(|found| !found.is_added());
         if saved && found.is_none() {
             commands.entity(entity).insert(Found);
-        } else if settled && !saved && !anomaly.kind.obvious() {
+        } else if settled && !saved {
             commands.entity(entity).remove::<Found>();
         }
     }
@@ -616,15 +614,29 @@ pub(crate) fn record_found(
     found: Query<&Anomaly, Added<Found>>,
 ) {
     for anomaly in &found {
-        if !anomaly.kind.obvious() {
-            discoveries.0.insert(anomaly.index);
-        }
+        discoveries.0.insert(anomaly.index);
     }
 }
 
 /// The stalker's own death in an anomaly puts it on the map. Another's death
 /// (crew, Arthur), a Mutt's or a wreck's does not.
-pub(super) fn find_killer(_deaths: MessageReader<Died>, _commands: Commands) {}
+pub(super) fn find_killer(
+    mut commands: Commands,
+    mut deaths: MessageReader<Died>,
+    anomalies: Query<(Entity, &Anomaly)>,
+) {
+    for died in deaths.read().filter(|died| died.who == Who::Stalker) {
+        let (Cause::Anomaly { index, .. } | Cause::HeartFailure { index }) = died.cause else {
+            continue;
+        };
+        for (entity, _) in anomalies
+            .iter()
+            .filter(|(_, anomaly)| anomaly.index == index)
+        {
+            commands.entity(entity).insert(Found);
+        }
+    }
+}
 
 /// Spends grinders and ghosts, and times the bolts; a bolt discharges as it
 /// strikes.
@@ -859,7 +871,6 @@ pub(super) fn trigger_anomalies(
                         offset,
                         anomaly.footprint().reach_toward(offset),
                     )));
-                    commands.entity(entity).insert(Found);
                     continue;
                 }
                 Effect::Kill => {}
@@ -870,7 +881,6 @@ pub(super) fn trigger_anomalies(
             if let Some(sleep) = sleep.as_deref_mut() {
                 *sleep = wake(*sleep, false, true, now);
             }
-            commands.entity(entity).insert(Found);
             run.anomalies_triggered += 1;
             let (index, kind) = (anomaly.index, anomaly.kind);
             deaths.write(Died {
@@ -1660,7 +1670,13 @@ mod tests {
     // map-find-tests: the stalker's own death in an anomaly puts it on the map.
     fn the_stalkers_death_in_an_anomaly_finds_it() {
         let bald = AnomalyKind::MosquitoBald;
-        let killed = death(Who::Stalker, Cause::Anomaly { kind: bald, index: 5 });
+        let killed = death(
+            Who::Stalker,
+            Cause::Anomaly {
+                kind: bald,
+                index: 5,
+            },
+        );
         assert_eq!(found_after(killed), vec![5]);
         let stopped = death(Who::Stalker, Cause::HeartFailure { index: 3 });
         assert_eq!(found_after(stopped), vec![3]);
@@ -1671,7 +1687,13 @@ mod tests {
     fn a_crew_members_or_other_death_finds_nothing() {
         let bald = AnomalyKind::MosquitoBald;
         for who in [Who::Arthur, Who::Kirill, Who::Tender] {
-            let killed = death(who, Cause::Anomaly { kind: bald, index: 5 });
+            let killed = death(
+                who,
+                Cause::Anomaly {
+                    kind: bald,
+                    index: 5,
+                },
+            );
             assert!(found_after(killed).is_empty(), "{who:?}");
         }
         assert!(found_after(death(Who::Stalker, Cause::Gun)).is_empty());

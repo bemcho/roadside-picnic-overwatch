@@ -37,7 +37,20 @@ pub(crate) struct ThrowItem(pub Collectible);
 pub(crate) struct Landed(pub Vec2);
 
 /// A thing laid down on an anomaly's ground gives it away.
-pub(super) fn find_by_landing(_landed: MessageReader<Landed>) {}
+pub(super) fn find_by_landing(
+    mut commands: Commands,
+    mut landed: MessageReader<Landed>,
+    anomalies: Query<(Entity, &Anomaly, &GlobalTransform, Option<&Link>)>,
+) {
+    for &Landed(at) in landed.read() {
+        let point = Vec3::new(at.x, 0.0, at.y);
+        for (anomaly, kind, center, link) in &anomalies {
+            if lies_within(kind, center, link, point) {
+                commands.entity(anomaly).insert(Found);
+            }
+        }
+    }
+}
 
 /// A throw with the pointer's ground point, which may lie past the range.
 #[derive(Message, Clone, Copy, Debug)]

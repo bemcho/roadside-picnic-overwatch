@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use super::carry::{Placed, PlacedProps};
 use super::collect::{Claimed, Collectible, Hoard, REACH};
 use super::inventory::Inventory;
-use super::thrown::Flight;
+use super::thrown::{Flight, Landed};
 use crate::player::{Driving, Dying, Player};
 use crate::world::Terrain;
 
@@ -144,7 +144,7 @@ pub(super) fn drop_carried(
     mut inventory: ResMut<Inventory>,
     (mut claimed, mut dropped, mut placed): (ResMut<Claimed>, ResMut<Dropped>, ResMut<PlacedProps>),
     mut grace: ResMut<Grace>,
-    mut laid: MessageWriter<Laid>,
+    (mut laid, mut landed): (MessageWriter<Laid>, MessageWriter<Landed>),
 ) {
     let Ok(stalker) = stalker.single() else {
         asks.clear();
@@ -162,6 +162,7 @@ pub(super) fn drop_carried(
             grace.0.push(item);
         }
         laid.write(Laid(item));
+        landed.write(Landed(feet));
     }
 }
 
@@ -202,10 +203,10 @@ mod tests {
     use super::*;
     use crate::player::Locomotion;
     use crate::zone::anomalies::{Anomaly, AnomalyKind, Found};
-    use crate::zone::thrown::{Landed, find_by_landing};
     use crate::zone::artifacts::{ARTIFACTS, ArtifactKind};
     use crate::zone::collect::{Collected, PickupRefused, collect_on_foot, hide_claimed};
     use crate::zone::inventory::Weight;
+    use crate::zone::thrown::{Landed, find_by_landing};
     use bevy::time::TimeUpdateStrategy;
     use std::time::Duration;
 

@@ -7,7 +7,7 @@ use bevy::prelude::*;
 
 #[cfg(test)]
 use crate::world::Explored;
-use crate::world::{MapMarks, baked_spot, resolve_prop};
+use crate::world::{MapMarks, SitesFound, baked_spot, resolve_prop};
 use crate::zone::carry::{Placed, PlacedProps};
 use crate::zone::collect::{Claimed, Collectible, Hoard};
 use crate::zone::dropped::Dropped;
@@ -59,6 +59,11 @@ const DAMAGE: &str = "damage";
 /// put on the M map (`world::MapMarks`), written after the damage lines. The
 /// note is the rest of the line, with `\\`, newline and carriage return escaped.
 const MARK: &str = "mark";
+/// The key of the line listing the Zone sites the stalker has come near,
+/// `sites <index>...` (`world::SitesFound`), written after the marks. Always
+/// written, even empty; a save without it is from before the rule and shows
+/// the sites in its surveyed cells.
+const SITES: &str = "sites";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Progress {
@@ -111,6 +116,9 @@ pub(crate) struct Progress {
     /// The player's own pins on the M map (`mark` lines); none in a save from
     /// before them.
     pub marks: MapMarks,
+    /// The Zone sites on the map (`sites` line); a save from before the line
+    /// shows those in its surveyed cells.
+    pub sites: SitesFound,
 }
 
 impl Progress {
@@ -154,6 +162,8 @@ impl Progress {
         let wrecks: String = self.wrecks.records().iter().map(wreck_line).collect();
         let damage = damage_lines(&self.fleet);
         let marks = self.marks.to_lines();
+        let sites: Vec<String> = self.sites.0.iter().map(u8::to_string).collect();
+        let sites = format!("{SITES} {}\n", sites.join(" ")).replace(" \n", "\n");
         let chapter = if self.chapter_one {
             "chapter1 done\n"
         } else {
@@ -171,7 +181,7 @@ impl Progress {
             format!("finished {}\n", chapters.join(" "))
         };
         format!(
-            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{stashed}{placed}{dropped}{wrecks}{damage}{marks}{chapter}{chapter_four}{finished}{NUTS} {nuts}\nsurveyed {surveyed}\n",
+            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{stashed}{placed}{dropped}{wrecks}{damage}{marks}{sites}{chapter}{chapter_four}{finished}{NUTS} {nuts}\nsurveyed {surveyed}\n",
             self.saved_at, self.hours, self.car_yaw
         )
     }
@@ -206,6 +216,8 @@ impl Progress {
             lines.into_iter().partition(|line| key(line) == DAMAGE);
         let (marks, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == MARK);
+        let (sites, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == SITES);
         let mut lines = lines.into_iter().peekable();
         let v1 = match lines.next()? {
             HEADER => false,
@@ -272,6 +284,17 @@ impl Progress {
                 _ => None,
             })
             .collect::<Option<_>>()?;
+        let sites = match sites.first() {
+            Some(line) => SitesFound(
+                line.split_whitespace()
+                    .skip(1)
+                    .filter_map(|index| index.parse().ok())
+                    .collect(),
+            ),
+            None => Explored::from_cells(surveyed.clone())
+                .map(|explored| SitesFound::surveyed(&explored))
+                .unwrap_or_default(),
+        };
         Some(Self {
             hours,
             stalker: Vec3::new(x, y, z),
@@ -314,6 +337,7 @@ impl Progress {
             wrecks: read_wrecks(&wrecks),
             fleet: read_damage(&damage),
             marks: MapMarks::from_lines(&marks),
+            sites,
         })
     }
 }
@@ -683,6 +707,7 @@ pub(crate) fn sample() -> Progress {
         wrecks: sample_wrecks(),
         fleet: sample_fleet(),
         marks: MapMarks::default(),
+        sites: SitesFound([2, 5].into()),
     }
 }
 
@@ -839,6 +864,26 @@ mod tests {
         let text = saved.to_text();
         assert!(!text.contains("found") && !text.contains("chapter1"));
         assert_eq!(Progress::from_text(&text), Some(saved));
+    }
+
+    #[test]
+    // map-site-tests: the sites line round trips, empty too, and an old save
+    // without it shows the sites in the cells it surveyed.
+    fn the_sites_found_round_trip_and_an_old_save_derives_them() {
+        let mut saved = progress();
+        assert!(saved.to_text().contains("\nsites 2 5\n"));
+        saved.sites = SitesFound::default();
+        let text = saved.to_text();
+        assert!(text.contains("\nsites\n"));
+        assert_eq!(Progress::from_text(&text), Some(saved.clone()));
+        // An old save: no line, but the whole Zone surveyed.
+        saved.surveyed = vec![true; saved.surveyed.len()];
+        let old = saved.to_text().replace("sites\n", "");
+        assert!(!old.contains("sites"));
+        let read = Progress::from_text(&old).expect("an old save loads");
+        let all = SitesFound::surveyed(&Explored::from_cells(saved.surveyed).expect("a survey"));
+        assert!(!all.0.is_empty());
+        assert_eq!(read.sites, all);
     }
 
     #[test]

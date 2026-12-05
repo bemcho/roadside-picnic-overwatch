@@ -2,7 +2,9 @@
 //! the stalker (or the car they drive), fog over every place they have not
 //! surveyed yet, and a few birds wheeling over it. Every anomaly found is
 //! pencilled on it by hand: a rough loop a few metres off and only roughly
-//! its size, with its name, so the map is a guide, not a guarantee. The fog
+//! its size, with its name, so the map is a guide, not a guarantee. Only the
+//! stalker's own acts find one. Each Zone site's painted place wears smoke
+//! until he has come within 10 m of it (`MapSiteCover`). The fog
 //! covers the pencil too, over ground not surveyed.
 //!
 //! The fog is a small texture, one texel per survey cell, stretched over the
@@ -21,7 +23,7 @@ use super::text;
 use crate::assets;
 use crate::player::Player;
 use crate::world::{
-    Explored, MAP_SIZE, METERS_PER_PIXEL, SURVEY_CELL, lattice_hash, map, map_pixel,
+    Explored, MAP_SIZE, METERS_PER_PIXEL, SURVEY_CELL, SitesFound, lattice_hash, map, map_pixel,
 };
 use crate::zone::{Anomaly, Found, Link, footprint_outline};
 
@@ -81,6 +83,11 @@ pub(super) struct MapPencil {
     radius: f32,
 }
 
+/// Smudged smoke over a Zone site's place on the painted map, until the
+/// stalker has come within reach of the site (`SitesFound`).
+#[derive(Component)]
+pub(super) struct MapSiteCover(u8);
+
 /// The name pencilled beside a mark.
 #[derive(Component)]
 pub(super) struct MapPencilNote;
@@ -96,6 +103,8 @@ const PENCIL_ROUNDING: f32 = 5.0;
 /// A mark is never drawn smaller than this, in pixels: most footprints are
 /// a few pixels across on the map.
 const PENCIL_MIN: f32 = 16.0;
+/// A site's cover is never smaller than this, in pixels.
+const SITE_COVER_MIN: f32 = 14.0;
 /// The red pencil of the player's own pins.
 pub(super) const PIN_RED: [u8; 3] = [150, 36, 28];
 const GRAPHITE: Color = Color::srgba(0.16, 0.15, 0.14, 0.9);
@@ -204,6 +213,28 @@ fn spawn_sheet(
         ..ImageNode::new(image)
     };
     sheet.spawn((fill.clone(), stretched(server.load(assets::UI_MAP))));
+    for (index, center, radius) in SitesFound::default().covered() {
+        let at = on_map(center) * 100.0;
+        let across = 2.0 * radius / (MAP_SIZE.x * METERS_PER_PIXEL) * 100.0;
+        sheet.spawn((
+            MapSiteCover(index),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Percent(at.x),
+                top: Val::Percent(at.y),
+                width: Val::Percent(across),
+                min_width: Val::Px(SITE_COVER_MIN),
+                aspect_ratio: Some(1.0),
+                border_radius: BorderRadius::MAX,
+                ..default()
+            },
+            UiTransform {
+                translation: Val2::percent(-50.0, -50.0),
+                ..UiTransform::IDENTITY
+            },
+            BackgroundColor(Color::srgb_u8(FOG_SMOKE[0], FOG_SMOKE[1], FOG_SMOKE[2])),
+        ));
+    }
     sheet.spawn((MapPencils(pencil), fill.clone()));
     sheet.spawn((MapFog, fill.clone(), stretched(fog)));
     for index in 0..BIRDS {
@@ -303,6 +334,25 @@ pub(super) fn update_map(
     };
     if let Some(data) = image.data.as_mut() {
         draw_fog(data, &explored);
+    }
+}
+
+/// Shows the smoke over the sites the stalker has not come near, and lifts
+/// it from those they have.
+pub(super) fn cover_sites(
+    found: Option<Res<SitesFound>>,
+    mut covers: Query<(&MapSiteCover, &mut Visibility)>,
+) {
+    let Some(found) = found else {
+        return;
+    };
+    for (cover, mut visibility) in &mut covers {
+        let wanted = if found.0.contains(&cover.0) {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+        visibility.set_if_neq(wanted);
     }
 }
 

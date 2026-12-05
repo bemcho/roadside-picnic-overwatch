@@ -12,6 +12,7 @@ use super::collect::{Collected, Collectible, Hoard, PickupRefused};
 use super::inventory::{Helpers, Inventory, helpers_near};
 use super::locker::Stored;
 use super::nuts::aim;
+use super::thrown::Landed;
 use crate::assets::zone::ZoneProp;
 use crate::player::{Driving, Dying, Player, PlayerCamera, cast_to_ground};
 use crate::world::{Carryable, Terrain, carryable};
@@ -168,7 +169,11 @@ pub(super) fn carry_props(
     stalker: OnFoot,
     (helpers, props): (Helpers, Query<(&Carryable, &GlobalTransform)>),
     (mut inventory, mut placed, stored): (ResMut<Inventory>, ResMut<PlacedProps>, Res<Stored>),
-    (mut taken, mut refused): (MessageWriter<Collected>, MessageWriter<PickupRefused>),
+    (mut taken, mut refused, mut landed): (
+        MessageWriter<Collected>,
+        MessageWriter<PickupRefused>,
+        MessageWriter<Landed>,
+    ),
 ) {
     if !keys.just_pressed(KeyCode::KeyR) {
         return;
@@ -224,6 +229,7 @@ pub(super) fn carry_props(
         yaw,
     }) {
         inventory.put_down(item);
+        landed.write(Landed(at));
     }
 }
 
@@ -232,8 +238,8 @@ mod tests {
     use super::*;
     use crate::world::dressing_row_count;
     use crate::zone::anomalies::{Anomaly, AnomalyKind, Found};
-    use crate::zone::thrown::{Landed, find_by_landing};
     use crate::zone::inventory::{HELPER_REACH, Helper, SMALL_SLOTS, Weight};
+    use crate::zone::thrown::{Landed, find_by_landing};
 
     /// The first `n` baked rows that carry off with `weight`.
     fn rows_of(weight: Weight, n: usize) -> Vec<u16> {
@@ -457,23 +463,6 @@ mod tests {
         press_r(&mut app);
         assert!(app.world().get::<Found>(bald).is_some());
         assert!(app.world().get::<Found>(far).is_none());
-    }
-
-    #[test]
-    // A stone thrown (R) lands where the pointer's aim cross lies, which is
-    // put_spot's point: the landing check is on that same point.
-    fn a_stone_landing_in_an_anomaly_finds_it() {
-        let mut app = app();
-        let row = stone_row();
-        assert!(
-            app.world_mut()
-                .resource_mut::<Inventory>()
-                .take(prop(row), false)
-                .is_ok()
-        );
-        let bald = bald_ahead(&mut app, PUT_AHEAD);
-        press_r(&mut app);
-        assert!(app.world().get::<Found>(bald).is_some());
     }
 
     #[test]

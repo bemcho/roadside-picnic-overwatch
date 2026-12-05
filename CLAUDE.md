@@ -97,7 +97,10 @@ stalker's world position (X, Y, Z in meters; Y is up).
   the anomaly away and lies in it, out of reach; in deep water or off the map
   it goes back to its baked spot
 - **M** — open / close the Harmont map, found anomalies pencilled on it
-  roughly (a few metres off, size rounded); nothing undiscovered shows. Over
+  roughly (a few metres off, size rounded); an anomaly is found only by the
+  stalker's own act (dying in it, or a nut, stone or other thing they threw or
+  laid coming down in it), a Zone site's place shows only once they have been
+  within 10 m of it; nothing undiscovered shows. Over
   the open map: **mouse wheel** zooms it around the pointer (whole map to a
   quarter of its width), a **left drag** slides it, **right click** drops your
   own pin and opens a one-line note (up to 40 characters; **Enter** keeps,

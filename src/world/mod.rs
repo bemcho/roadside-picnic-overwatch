@@ -87,7 +87,7 @@ pub(crate) use map::{MAP_SIZE, METERS_PER_PIXEL, map, map_pixel};
 #[cfg(test)]
 pub use marks::MARK_CAP;
 pub use marks::{MapMarks, NOTE_CHARS};
-pub use places::{Describe, Explored, Place, SURVEY_CELL, place_at, structure_on_ray};
+pub use places::{Describe, Explored, Place, SURVEY_CELL, SitesFound, place_at, structure_on_ray};
 pub(crate) use plants::PlantsGrowing;
 #[cfg(test)]
 pub(crate) use pylons::{PYLON_LINE, PylonLine};
@@ -252,6 +252,7 @@ impl Plugin for WorldPlugin {
                 plants::sway_full_plants,
                 weather::light_the_sky,
                 places::survey_around_stalker,
+                places::find_sites.run_if(resource_exists::<places::SitesFound>),
                 rescue::offer_rescue,
                 rescue::flash_pad_beacons,
                 borscht::light_borscht_windows,

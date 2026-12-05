@@ -19,8 +19,8 @@ use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::story::expedition::{Leg, MORNING, Walk, WalkScene, borscht_door};
 use crate::story::{Chapter, Finished};
 use crate::world::{
-    Collider, Explored, Helicopter, MapMarks, Slung, Terrain, Unclimbable, Weight, WorldClock,
-    drop_spot, landing_spot, parked_car,
+    Collider, Explored, Helicopter, MapMarks, SitesFound, Slung, Terrain, Unclimbable, Weight,
+    WorldClock, drop_spot, landing_spot, parked_car,
 };
 use crate::zone::carry::PlacedProps;
 use crate::zone::collect::Claimed;
@@ -227,6 +227,7 @@ type RestoredResources<'w> = (
         Option<ResMut<'w, MapMarks>>,
         Option<ResMut<'w, Dropped>>,
         Option<ResMut<'w, Stored>>,
+        Option<ResMut<'w, SitesFound>>,
     ),
 );
 
@@ -245,7 +246,7 @@ fn restore_progress(
         walk,
         remains,
         claimed,
-        (wrecks, fleet, carried, bald_impacts, nuts, placed, map_marks, dropped, stashed),
+        (wrecks, fleet, carried, bald_impacts, nuts, placed, map_marks, dropped, stashed, sites),
     ): RestoredResources,
     mut stalkers: Stalker,
     mut cars: Car,
@@ -326,6 +327,9 @@ fn restore_progress(
     }
     if let Some(mut fleet) = fleet {
         *fleet = progress.fleet;
+    }
+    if let Some(mut sites) = sites {
+        *sites = progress.sites.clone();
     }
     if let Some(mut map_marks) = map_marks {
         *map_marks = progress.marks.clone();
@@ -450,6 +454,7 @@ pub(crate) fn new_game(terrain: &Terrain) -> Progress {
         wrecks: Default::default(),
         fleet: Default::default(),
         marks: MapMarks::default(),
+        sites: SitesFound::default(),
     }
 }
 
@@ -470,6 +475,7 @@ impl Progress {
             dropped: newest.dropped.clone(),
             wrecks: newest.wrecks.clone(),
             marks: newest.marks.clone(),
+            sites: newest.sites.clone(),
             ..self
         }
     }
@@ -536,6 +542,7 @@ type SavedResources<'w> = (
         Option<Res<'w, MapMarks>>,
         Option<Res<'w, Dropped>>,
         Option<Res<'w, Stored>>,
+        Option<Res<'w, SitesFound>>,
     ),
 );
 
@@ -558,7 +565,7 @@ fn save_progress(
         walk,
         remains,
         claimed,
-        (wrecks, fleet, carried, bald_impacts, nuts, placed, map_marks, dropped, stashed),
+        (wrecks, fleet, carried, bald_impacts, nuts, placed, map_marks, dropped, stashed, sites),
     ): SavedResources,
     (stalkers, _solids): (SavedStalker, SavedSolids),
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
@@ -648,6 +655,7 @@ fn save_progress(
         wrecks: wrecks.map(|log| log.clone()).unwrap_or_default(),
         fleet: fleet.map(|fleet| *fleet).unwrap_or_default(),
         marks: map_marks.map(|marks| marks.clone()).unwrap_or_default(),
+        sites: sites.map(|sites| sites.clone()).unwrap_or_default(),
     };
     let last_words = walk_scene.is_some_and(|scene| scene.0 == Leg::Done);
     let mut progress = if walking {

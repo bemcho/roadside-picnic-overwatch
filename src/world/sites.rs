@@ -888,6 +888,20 @@ pub(super) fn outlines() -> impl Iterator<Item = (Vec2, f32, f32, Place)> {
         .chain([(DERAILED_TRAIN_CENTER, 21.0, 5.0, Place::DerailedTrain)])
 }
 
+/// The sites in the Zone as the map shows them: index into `LANDMARKS`,
+/// middle and the radius of the rough cylinder round the model (as
+/// `outlines` has it). Harmont's sites are known from the start.
+pub(super) fn zone_spots() -> impl Iterator<Item = (u8, Vec2, f32)> {
+    LANDMARKS
+        .into_iter()
+        .enumerate()
+        .filter(|(_, site)| site.in_zone())
+        .map(|(index, site)| {
+            let radius = site.model().half_meters().max_element();
+            (index as u8, site.center, radius)
+        })
+}
+
 /// The site or train whose ground holds `at`.
 pub(super) fn place_at(at: Vec2) -> Option<Place> {
     if at.distance_squared(DERAILED_TRAIN_CENTER) < TRAIN_PAD.powi(2) {

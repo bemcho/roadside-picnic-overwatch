@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 
-use super::anomalies::{Cycle, Effect, Found, Link, Phase, Sleep, Victim, effect, phase};
+use super::anomalies::{Cycle, Effect, Link, Phase, Sleep, Victim, effect, phase};
 use super::field::{footprint_edge, footprint_offset};
 use super::footprint::Footprint;
 use super::{Anomaly, AnomalyDischarged, AnomalyKind};
@@ -316,9 +316,6 @@ pub(super) fn judge_hulls(
                 center,
                 seed,
             });
-            if matches!(hit, HullEffect::Wreck | HullEffect::Flip) {
-                commands.entity(entity).insert(Found);
-            }
             let (offset, height, _) = reach(at + Vec3::Y * hull.seat_height());
             let seat = Victim {
                 offset,
