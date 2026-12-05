@@ -369,7 +369,7 @@ fn swap_preview_model(
                     .spawn((
                         ChildOf(root),
                         WorldAssetRoot(scene),
-                        Transform::default(),
+                        scene_pose(),
                         NotShadowCaster,
                     ))
                     .observe(ghost_scene);
@@ -563,6 +563,14 @@ fn draw_aim_reticle(
     }
 }
 
+/// The artifact scenes are one unit tall with their origin at the base, but
+/// `rest_height` puts the miniature's origin half a model up, as for the
+/// centred nut and sphere: drop the scene by half a unit so its base stands
+/// on the ground.
+fn scene_pose() -> Transform {
+    Transform::from_xyz(0.0, -0.5, 0.0)
+}
+
 /// Where a miniature of `size` metres rests at `at`: on the ground, or on
 /// the water's surface over a pond so it never sinks out of sight (the ring
 /// stays on the ground).
@@ -584,6 +592,15 @@ fn place_preview(terrain: &Terrain, pose: &mut Transform, ring: &Reticle, right:
 mod tests {
     use super::super::{GRAVITY, lob};
     use super::*;
+
+    #[test]
+    fn a_base_origin_scene_stands_on_the_ground_not_half_a_model_above_it() {
+        // The root's origin sits size / 2 above the ground; the scene's base is at its origin.
+        let size = 2.0;
+        let base = rest_height(&Terrain::new(), Vec2::ZERO, size) + scene_pose().translation.y * size;
+        let ground = Terrain::new().mesh_height_at(Vec2::ZERO);
+        assert!((base - ground - LIFT).abs() < 1e-4, "scene base {base} must be the ground {ground} plus the lift");
+    }
 
     /// Where a nut thrown with `velocity` from `from` comes down to `floor`.
     fn lands(from: Vec3, mut velocity: Vec3, floor: f32) -> Vec3 {
