@@ -11,7 +11,7 @@ mod map;
 mod map_pins;
 mod map_view;
 pub(crate) use inventory::{Chosen, thing_to_throw};
-pub(crate) use map::map_is_open;
+pub(crate) use map::{MapOverlay, map_is_open};
 mod pause;
 mod saves;
 mod splash;
