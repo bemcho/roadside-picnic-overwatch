@@ -45,7 +45,8 @@ use super::footing::{Footing, Underfoot};
 use super::places::{Describe, Place};
 use super::terrain::Terrain;
 use super::{StreamAnchor, Streamed, WorldRoot, anchor_distance, anchor_tiles, neighborhoods};
-use kit::{DressingKit, LookKit};
+pub(crate) use kit::DressingKit;
+use kit::LookKit;
 pub(crate) use rows::BOGS;
 use rows::{ROWS, SKIPPED, TILES};
 
