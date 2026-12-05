@@ -52,6 +52,10 @@ pub struct ProgressSaved;
 #[derive(Message)]
 pub(crate) struct SaveRestored;
 
+/// Systems that restore the saved world before visual reconciliation.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct RestoreProgress;
+
 /// Save the game into this slot at the end of the frame.
 #[derive(Message, Clone, Copy)]
 pub(crate) struct SaveTo(pub Slot);
@@ -155,6 +159,7 @@ fn add_load_systems(app: &mut App) {
     .add_systems(
         PostUpdate,
         restore_progress
+            .in_set(RestoreProgress)
             .before(TransformSystems::Propagate)
             .run_if(in_state(AppState::InGame))
             .run_if(resource_exists::<SavedProgress>),

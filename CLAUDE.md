@@ -59,7 +59,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
   mask; a lead canister or boards need a helper), or with none there put the
   last one taken down a step ahead, toward the pointer, to mark an anomaly; a
-  stone is thrown instead to where the pointer's aim ring lies (12 m at most)
+  stone is thrown instead, in an arc, to where the pointer's aim ring lies (12 m at most)
 - **Ctrl** (hold) — crawl prone
 - **F** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
@@ -99,11 +99,11 @@ stalker's world position (X, Y, Z in meters; Y is up).
   gas masks and the like lie about the hangar floor, its lab table and the west
   yard (a lead canister or boards need a helper). Dying drops it all where you fall
 - **J** — throw a small carried thing toward the pointer (on foot or from the
-  galosh's deck; the list's Tab choice, else the last one taken): it flies to
-  where the aim ring would lie (12 m at most) and lies there like a dropped
-  thing; a big thing is too heavy (U sets it down); inside an anomaly it gives
-  the anomaly away and lies in it, out of reach; in deep water or off the map
-  it goes back to its baked spot
+  galosh's deck; the list's Tab choice, else the last one taken). It comes
+  down at the aim ring (12 m at most), with a visible arc for collectibles
+  and cairn stones. A big thing is too heavy (U sets it down). A landing in
+  an anomaly reveals it. Deep water or an off-map landing sends the item
+  back to its baked spot, where a collectible settles for 3 s before pickup.
 - **M** — open / close the Harmont map, found anomalies pencilled on it
   roughly (a few metres off, size rounded); an anomaly is found only by the
   stalker's own act (dying in it, passing through it on foot or at the wheel
