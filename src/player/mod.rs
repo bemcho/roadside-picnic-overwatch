@@ -5,7 +5,7 @@ mod animation;
 mod camera;
 mod death;
 pub(crate) mod effort;
-mod lamps;
+pub(crate) mod lamps;
 mod orders;
 mod path;
 #[cfg(not(target_arch = "wasm32"))]

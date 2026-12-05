@@ -1,16 +1,19 @@
 //! Lamps for the dark: the stalker's head lamp and the galosh's bow lamp,
 //! lit once the daylight goes (`WorldClock::daylight`). The head lamp shines
-//! wherever the stalker faces, on foot or on the galosh's open deck (inside
-//! the car it is hidden with them); the galosh's only while someone flies it
-//! or its course recorder brings it home. The O key toggles the head lamp:
-//! automatic night lighting is the default, and a press flips it to a manual
-//! on or off that holds until the next press.
+//! wherever the stalker faces, on foot (aboard a vehicle the stalker is hidden
+//! and the lamp with them); the galosh's only while someone flies it or its
+//! course recorder brings it home. The O key toggles the head lamp: automatic
+//! night lighting is the default, and a real key-down flips it to a manual on
+//! or off that holds until the next one.
 
+use bevy::input::ButtonState;
+use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 
 use super::Player;
 use super::vehicle::{Driving, Galosh};
 use crate::states::CutScene;
+use crate::ui::MapDraft;
 use crate::world::WorldClock;
 
 /// Below this daylight the lamps come on.
@@ -68,13 +71,27 @@ impl HeadLampMode {
     }
 }
 
-/// Whether a press of the toggle acts: the key must be freshly pressed and
-/// not swallowed by a note being typed, a cut scene, or the wheel. A note
-/// being typed clears the key in `map_input` before this runs, so it arrives
-/// here as no fresh press (`pressed == false`); the other two are this
-/// system's to refuse.
-fn toggle_allowed(pressed: bool, in_scene: bool, at_the_wheel: bool) -> bool {
-    pressed && !in_scene && !at_the_wheel
+/// Whether an input message is a genuine press of the toggle key: a fresh
+/// key-down, never the keyboard repeating a key that is already held. A
+/// repeat is not a new press, so a held O stays one toggle however long it is
+/// held: across a note or a cut scene that had taken the first press, and
+/// after either has ended.
+fn toggles_lamp(input: &KeyboardInput) -> bool {
+    input.state == ButtonState::Pressed && !input.repeat && input.key_code == KeyCode::KeyO
+}
+
+/// Whether a genuine press of the toggle acts: not while a map note is being
+/// typed, a cut scene is playing, or the stalker drives. A note being typed
+/// clears the ordinary key state (`map_input`), which hides the key from
+/// anything reading `ButtonInput` but not from a reader of the raw messages,
+/// so the note is refused here by name.
+fn toggle_allowed(
+    fresh_press: bool,
+    typing_note: bool,
+    in_scene: bool,
+    at_the_wheel: bool,
+) -> bool {
+    fresh_press && !typing_note && !in_scene && !at_the_wheel
 }
 
 /// The galosh's searchlight shines only in the dark, and only while it is
@@ -85,7 +102,7 @@ fn bow_shines(dark: bool, flown: bool) -> bool {
 
 /// The head lamp, at brow height a little ahead of the face, looking down
 /// the way the stalker faces (+Z) to the ground a few meters on.
-pub(super) fn head_lamp() -> impl Bundle {
+pub(crate) fn head_lamp() -> impl Bundle {
     (
         NightLamp::Head,
         HeadLampMode::Auto,
@@ -123,10 +140,11 @@ pub(super) fn bow_lamp(deck: f32, bow: f32) -> impl Bundle {
     )
 }
 
-pub(super) fn light_night_lamps(
-    keys: Res<ButtonInput<KeyCode>>,
+pub(crate) fn light_night_lamps(
+    mut typed: MessageReader<KeyboardInput>,
     clock: Res<WorldClock>,
     scene: Option<Res<State<CutScene>>>,
+    draft: Option<Res<MapDraft>>,
     driver: Query<&Driving, With<Player>>,
     galoshes: Query<&Galosh>,
     mut lamps: Query<(
@@ -139,7 +157,16 @@ pub(super) fn light_night_lamps(
     let dark = clock.daylight() < DUSK;
     let driven = driver.single().ok().map(|driving| driving.0);
     let in_scene = scene.is_some_and(|scene| *scene.get() == CutScene::Playing);
-    let press = toggle_allowed(keys.just_pressed(KeyCode::KeyO), in_scene, driven.is_some());
+    let typing_note = draft.is_some_and(|draft| draft.typing());
+    // Every seat counts, the galosh's open deck too: boarding hides the
+    // stalker, and the head lamp with them, so a press there would switch
+    // something nobody can see.
+    let press = toggle_allowed(
+        typed.read().any(toggles_lamp),
+        typing_note,
+        in_scene,
+        driven.is_some(),
+    );
     for (&lamp, parent, mut visibility, mode) in &mut lamps {
         let owner = parent.parent();
         let flown = Some(owner) == driven || galoshes.get(owner).is_ok_and(Galosh::homing);
@@ -164,6 +191,7 @@ pub(super) fn light_night_lamps(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::input::keyboard::Key;
 
     #[test]
     fn automatic_lamp_follows_the_dark() {
@@ -198,12 +226,49 @@ mod tests {
 
     #[test]
     fn no_toggle_while_a_note_a_scene_or_the_wheel_has_the_keys() {
-        // A note being typed consumes the key in `map_input` (which clears it
-        // before this runs), so the press never arrives as a fresh press.
-        assert!(!toggle_allowed(false, false, false), "note typed");
-        assert!(!toggle_allowed(true, true, false), "cut scene");
-        assert!(!toggle_allowed(true, false, true), "at the wheel");
-        assert!(toggle_allowed(true, false, false), "ordinary press");
+        // A note being typed clears the key in `map_input` before this runs,
+        // but a reader of the raw messages still sees the press, so the note
+        // is refused by name.
+        assert!(
+            !toggle_allowed(true, true, false, false),
+            "note being typed"
+        );
+        assert!(!toggle_allowed(true, false, true, false), "cut scene");
+        assert!(!toggle_allowed(true, false, false, true), "at the wheel");
+        assert!(toggle_allowed(true, false, false, false), "ordinary press");
+        assert!(!toggle_allowed(false, false, false, false), "no press");
+    }
+
+    /// The message the keyboard would send for `state` of a key.
+    fn input(key_code: KeyCode, state: ButtonState, repeat: bool) -> KeyboardInput {
+        KeyboardInput {
+            key_code,
+            logical_key: Key::Character("o".into()),
+            state,
+            text: None,
+            repeat,
+            window: Entity::PLACEHOLDER,
+        }
+    }
+
+    #[test]
+    fn only_a_fresh_key_down_is_a_toggle() {
+        assert!(
+            toggles_lamp(&input(KeyCode::KeyO, ButtonState::Pressed, false)),
+            "a fresh key-down toggles"
+        );
+        assert!(
+            !toggles_lamp(&input(KeyCode::KeyO, ButtonState::Pressed, true)),
+            "the keyboard repeating a held key is not a new press"
+        );
+        assert!(
+            !toggles_lamp(&input(KeyCode::KeyO, ButtonState::Released, false)),
+            "letting go is not a press"
+        );
+        assert!(
+            !toggles_lamp(&input(KeyCode::KeyN, ButtonState::Pressed, false)),
+            "another key is not the toggle"
+        );
     }
 
     #[test]
@@ -213,11 +278,24 @@ mod tests {
         assert!(!bow_shines(false, true));
     }
 
+    /// The keyboard message for a fresh or repeated press of O, as the window
+    /// would turn the key into one.
+    fn press_o(app: &mut App, repeat: bool) {
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::KeyO,
+            logical_key: Key::Character("o".into()),
+            state: ButtonState::Pressed,
+            text: Some("o".into()),
+            repeat,
+            window: Entity::PLACEHOLDER,
+        });
+    }
+
     #[test]
     fn the_toggle_press_flips_the_head_lamp_in_the_world() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_message::<KeyboardInput>()
             .insert_resource(WorldClock::at(0.0)) // midnight: dark
             .add_systems(Update, light_night_lamps);
         let player = app.world_mut().spawn(Player::default()).id();
@@ -228,27 +306,17 @@ mod tests {
         assert!(lit(&app), "automatic on at night");
 
         // One press turns it off, and the choice holds through dawn.
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyO);
+        press_o(&mut app, false);
         app.update();
         assert!(!lit(&app), "press turned it off at night");
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .reset(KeyCode::KeyO);
         app.world_mut().resource_mut::<WorldClock>().skip_to(12.0); // noon: light
         app.update();
         assert!(!lit(&app), "off held through dawn");
 
         // Another press turns it on by day, and that holds through dusk.
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyO);
+        press_o(&mut app, false);
         app.update();
         assert!(lit(&app), "press turned it on by day");
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .reset(KeyCode::KeyO);
         app.world_mut().resource_mut::<WorldClock>().skip_to(0.0); // midnight again
         app.update();
         assert!(lit(&app), "on held through dusk");
@@ -258,7 +326,7 @@ mod tests {
     fn the_toggle_does_nothing_at_the_wheel() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .init_resource::<ButtonInput<KeyCode>>()
+            .add_message::<KeyboardInput>()
             .insert_resource(WorldClock::at(0.0))
             .add_systems(Update, light_night_lamps);
         let vehicle = app.world_mut().spawn_empty().id();
@@ -268,9 +336,7 @@ mod tests {
             .id();
         let lamp = app.world_mut().spawn((head_lamp(), ChildOf(player))).id();
         app.update();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyO);
+        press_o(&mut app, false);
         app.update();
         assert_eq!(
             *app.world().get::<HeadLampMode>(lamp).expect("lamp"),
