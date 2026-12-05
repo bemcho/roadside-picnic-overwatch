@@ -4076,13 +4076,43 @@ the stalker stands still.
   echo and recovers too. Any other render error, or a fourth recovery within a
   minute, quits as before, so a lasting error cannot make the screen flash. A
   full device recovery is not an option: the terrain, roads and scenery
-  meshes are render-only and could not be uploaded again. Measured on the 6 GB RTX 2060 (with five tree species): peak RSS
+  meshes are render-only and could not be uploaded again. The respawn after
+  the stalker's death is the one planned spike: the base's own uploads land
+  on a card the Zone's scans had filled to the budget (a car death in bald 0
+  on the 2060 logged `Out of Memory` and 14 validation errors, recovered by
+  the above; Bevy's shared shadow array growing a layer when the hangar's
+  spot lights enter view is the inferred failing allocation, not a measured
+  cause). During the splash the wanted set also moves and prefill admitted
+  about 500 MB of plant scans. So any `Died` starts `GpuScans::relocating`
+  (`gpu_scans/streaming.rs` `note_respawn_coming`, in Last before admissions):
+  scans leave `PREFILL_HEADROOM_GB` free and `plan` drops the least recently
+  shown unwanted scans down to it (one per frame). The death holds admissions
+  until the respawn or load is applied in Running, then for
+  `RESPAWN_SETTLE_SECONDS` (3 real seconds). A load or respawn without a death
+  starts just the settle. Another death starts the death hold again.
+  `ORPHANED_DEATH_SECONDS` (10 real minutes) is a bug safety net: if a death
+  is never followed by an applied respawn or load and the death splash is not
+  up, it releases the hold and logs a warning once. It ages by the length of
+  each frame, capped at one second (`ORPHAN_FRAME_CAP_SECONDS`), so a stall
+  of any length counts for at most one second, and every frame the splash (`InGamePhase::Dead`) is
+  up restarts it (`GpuScans::mourning`), so a genuine mourning never does. The splash counts virtual time, which clamps long
+  frames. The death itself raised the driver's usage by 130-570 MB in
+  the walks (`vram_mb`), and evicted scans' bytes can stay in the usage for
+  seconds (a night walk's stayed 4 s), so scans keep leaving during the hold
+  until the last reading shows `RESPAWN_FREE_GB` (0.6 GiB) free of the
+  driver's budget (`GpuScans::respawn_room`); a shortage with no unwanted
+  resident to evict is logged. The death splash (`ui/death.rs` `mourn`)
+  holds the wake-up or retry for up to `RESPAWN_WAIT_SECONDS` (5 virtual
+  seconds) until it does, without waiting if no reading exists
+  ("Respawn waits for free GPU memory" / "Respawn goes on" in the
+  log). Measured on the 6 GB RTX 2060 (with five tree species): peak RSS
   9.3–11.7 GiB, the fill 3.3 GB in 10–14 s warm or cold, 1.4–2.1 GB of scans
   on the GPU. All 42 scans of then would take about 4.4 GiB on the GPU, so every one
   would stay from a driver budget of about 7.4 GiB (a 10 GB card); that is an
   estimate (14 of the 24 site scans measured, the rest taken at ~107 MiB,
   plus 2.4 GiB for the rest of the game and the 0.5 GiB margin), not run on
   a larger card.
+  Known limit: a stale driver reading can persist indefinitely, causing extra eviction or waiting, or premature waking.
   *GPU tier* (`GpuTier`, `gpu_scans/tier.rs`): effects that scale with the GPU
   read one level, `Modest`, `Strong` or `Exceptional`, decided once at `Startup`
   (`settle_gpu_tier`, before the Zone spawns them) and fixed for the session.
@@ -4255,8 +4285,10 @@ the stalker stands still.
   stopped heart, whose cobweb is never told, and every other death), or the name
   of a story character who died ("ARTHUR IS GONE", "KIRILL IS GONE", "TENDER IS
   GONE", from `Fallen { who, cause }`); "You wake at the hangar,
-  alive and empty-handed." follows at 1.8 s (`ui/text.rs`). At 4.5 s the splash writes
-  `Respawn`, the stalker wakes at the hangar and the colour returns at once. While
+  alive and empty-handed." follows at 1.8 s (`ui/text.rs`). At 4.5 s the splash is ready to wake;
+  if the last GPU reading shows less than 0.6 GiB free, it waits up to 5 s
+  more (virtual time), then writes `Respawn` and the stalker wakes at the
+  hangar with the colour restored. No initial reading means no extra wait. While
   Chapter 4's walk is under way (`Expedition::UnderWay`) the line is "The walk is
   lost." and the splash writes `LoadSave` of the newest save instead, keeping what
   the fatal try found (the killer stays marked) and the survey; with no save, or off

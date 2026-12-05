@@ -264,6 +264,15 @@ systems:
    not evict what was prefilled. A prefill (`GpuScans::prefill`) queues
    after every ask, never evicts anything and is not stamped as shown, so a
    real want or a shrinking budget drops a prefilled scan before a shown one.
+   A `Died` is read in Last before `admit_scans`: admissions stop and
+   unwanted residents leave to reserve 0.5 GiB and seek 0.6 GiB of physical
+   driver headroom. The hold lasts until the respawn or load is applied and
+   through its 3 s real-time settle. Another death starts the death hold
+   again. An ordinary load or respawn gets just the settle. A 10-minute
+   real-time bug safety net (600 s of frames, each capped at one second, and
+   restarted while the death splash is up) releases a death hold with no
+   applied respawn or load and logs a warning once; a stall counts at most
+   one second and a genuine mourning never trips it.
 
 The preload list is also a contract. If a model is needed during `OnEnter` and
 is not preloaded, the splash can report ready before that asset is available.
@@ -295,8 +304,10 @@ Most persistent roots are tagged and despawned on leaving `InGame`. Pausing does
 not leave `AppState::InGame`; it switches the `InGamePhase` substate, so the
 world stays alive. Dying works the same way: `Died` switches to
 `InGamePhase::Dead`, `ui/death.rs` drains the player camera's `ColorGrading`
-to gray under a dark veil and the death words for 4.5 s, then writes `Respawn`
-and returns to `Running`. `Died { who, cause, at }` carries who died
+to gray under a dark veil and the death words for 4.5 s, then waits up to
+5 s more (virtual time) if the latest driver reading shows less than 0.6 GiB
+free. With enough room, no reading, or at the timeout it writes `Respawn`
+(or `LoadSave` on Chapter 4's walk) and returns to `Running`. `Died { who, cause, at }` carries who died
 (`Who::{Stalker, Arthur, Kirill, Tender}`), what killed them (`Cause`) and
 where: every body the anomalies and the guns may kill is a `Mortal(Who)`,
 Chapter 1's crew included. A required character's death takes the same path
