@@ -356,6 +356,7 @@ mod tests {
         let mut clinks = 0;
         for _ in 0..12 {
             app.update();
+            propagate(&mut app, lying);
             clinks += drain::<NutLanded>(&mut app).len();
         }
         assert!(app.world().get::<Flight>(lying).is_none(), "landed");
@@ -473,6 +474,8 @@ mod tests {
         assert!(app.world().resource::<Dropped>().at(item).is_none());
         assert!(!app.world().resource::<Claimed>().contains(item));
         assert!(app.world().get::<Flight>(lying).is_none(), "it never flew");
+        // The splash is written in the throw's frame: read it before it ages out.
+        let splashes = drain::<NutLanded>(&mut app);
         for _ in 0..3 {
             app.update();
         }
@@ -481,7 +484,6 @@ mod tests {
             Visibility::Inherited,
             "shown again at its baked spot"
         );
-        let splashes = drain::<NutLanded>(&mut app);
         assert_eq!(splashes.len(), 1, "{splashes:?}");
         assert_eq!(splashes[0].on, Landing::Water);
         assert!(splashes[0].at.xz().distance(wet) <= RANGE + 1e-3);
@@ -582,7 +584,8 @@ mod tests {
                 thing.insert(Flight {
                     from: at,
                     to: at,
-                    t: 0.0,
+                    // Far from landing for the whole test.
+                    t: -100.0,
                     on: Landing::Ground,
                 });
             }
