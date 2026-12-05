@@ -139,6 +139,14 @@ impl Downed {
         };
         size * (held + (0.9 - held) * sink)
     }
+
+    pub(super) fn jelly_float(&self) -> f32 {
+        if self.pose != Pose::HalfSunk {
+            return 0.0;
+        }
+        let (tip, sink) = fall(self.elapsed, self.lie);
+        tip * (1.0 - sink)
+    }
 }
 
 /// How far it has tipped over and sunk, each from 0 to 1, `elapsed` seconds

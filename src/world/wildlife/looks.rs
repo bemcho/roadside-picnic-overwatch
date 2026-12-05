@@ -58,12 +58,14 @@ impl MaterialExtension for Colloid {
 }
 
 impl Colloid {
+    pub(super) const WET_LINE: f32 = 0.14;
+
     fn at(terrain: &Terrain, center: Vec2) -> Self {
         let height = |offset| terrain.mesh_height_at(center + offset);
         let x = height(Vec2::X * 0.5) - height(Vec2::NEG_X * 0.5);
         let z = height(Vec2::Y * 0.5) - height(Vec2::NEG_Y * 0.5);
         // Wetting line near the top of the opaque, moving skin.
-        let level = height(Vec2::ZERO) + 0.14 - x * center.x - z * center.y;
+        let level = height(Vec2::ZERO) + Self::WET_LINE - x * center.x - z * center.y;
         Self {
             surface: Vec4::new(x, -1.0, z, level),
         }

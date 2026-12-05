@@ -1541,7 +1541,9 @@ the stalker stands still.
   textures and gains `ColloidMaterial`, whose fragment shader tints and
   smooths the immersed side. A local plane fitted to the rendered terrain
   puts the wetting line 0.14 m above ground; the effect blends in over the
-  0.04 m below that line. Machine wrecks use the same material paths (a
+  0.04 m below that line. The native Mutt settles using its skinned height
+  so that fur projects above the heaving dome and the underside stays wet.
+  Machine wrecks use the same material paths (a
   heat patch scorches machines, `zone/senses.rs`). A wet material is made
   once per source material per body. `Dressed` keeps the original handles
   for restoration, and a body awaiting its scene is retried next frame. A flattened

@@ -17,6 +17,7 @@ use crate::states::InGamePhase;
 use crate::world::terrain::MeshPatch;
 
 use super::downed::Downed;
+use super::looks::Colloid;
 use super::movement::Wildlife;
 use super::{Kind, Terrain, detail_range, rig};
 
@@ -344,6 +345,7 @@ pub(in crate::world) struct FallenDogGround {
     rotation: Quat,
     scale: Vec3,
     resting_y: f32,
+    skin_height: f32,
 }
 
 impl FallenDogGround {
@@ -366,6 +368,7 @@ impl FallenDogGround {
             rotation: pose.rotation,
             scale: pose.scale,
             resting_y: 0.0,
+            skin_height: 0.0,
         };
         ground.measure(pose, terrain);
         ground
@@ -381,18 +384,33 @@ impl FallenDogGround {
             pose.rotation,
             Vec3::new(center.x, 0.0, center.y),
         );
-        let lowest = self.points.iter().fold(f32::INFINITY, |lowest, point| {
+        let mut lowest = f32::INFINITY;
+        let mut highest = f32::NEG_INFINITY;
+        for point in &self.points {
             let point = matrix.transform_point3(*point);
             let height = self.patch.as_ref().map_or_else(
                 || terrain.mesh_height_at(point.xz()),
                 |patch| patch.height_at(point.xz()),
             );
-            lowest.min(point.y - height)
-        });
+            let clearance = point.y - height;
+            lowest = lowest.min(clearance);
+            highest = highest.max(clearance);
+        }
         self.center = center;
         self.rotation = pose.rotation;
         self.scale = pose.scale;
         self.resting_y = 0.01 - lowest;
+        self.skin_height = highest - lowest;
+    }
+
+    fn resting_height(&self, down: &Downed) -> f32 {
+        let sink = down.sink_depth();
+        let bottom = 0.01 - sink;
+        // Leave exposed fur above the opaque heaving skin, with the underside
+        // still below the material's wetting line even for a thin pose.
+        let rise = (Colloid::WET_LINE + 0.12 - self.skin_height - bottom)
+            .clamp(0.0, Colloid::WET_LINE - 0.06 - bottom);
+        self.resting_y - sink + down.jelly_float() * rise
     }
 
     fn needs_measure(&self, pose: &Transform) -> bool {
@@ -504,12 +522,12 @@ pub(in crate::world) fn ground_fallen_dogs(
             if ground.needs_measure(&pose) {
                 ground.measure(&pose, &terrain);
             }
-            pose.translation.y = ground.resting_y - down.sink_depth();
+            pose.translation.y = ground.resting_height(down);
         } else if let Some(points) =
             frozen_surface(animator, &children, &nodes, &skins, &meshes, &bindposes)
         {
             let ground = FallenDogGround::new(points, &pose, &terrain);
-            pose.translation.y = ground.resting_y - down.sink_depth();
+            pose.translation.y = ground.resting_height(down);
             commands.entity(entity).insert(ground);
         }
     }
@@ -1143,6 +1161,35 @@ mod tests {
         assert!(
             (-0.005..0.03).contains(&clearance),
             "wrung clearance {clearance}"
+        );
+
+        app.world_mut().entity_mut(owner).remove::<Downed>();
+        let colloid = Vec2::new(-278.48236, -253.7);
+        let ground = terrain.mesh_height_at(colloid);
+        let mut jelly_pose = steep_pose;
+        jelly_pose.translation = Vec3::new(colloid.x, ground, colloid.y);
+        jelly_pose.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        *app.world_mut().get_mut::<Transform>(owner).unwrap() = jelly_pose;
+        sample(&mut app, 1.7);
+        app.world_mut()
+            .entity_mut(owner)
+            .insert(Downed::remains(-1.0, Pose::HalfSunk));
+        for _ in 0..7 {
+            app.update();
+        }
+        let skin = skinned_points(app.world_mut());
+        let (low, high) = skin.iter().fold(
+            (f32::INFINITY, f32::NEG_INFINITY),
+            |(low, high), (_, point)| {
+                let height = point.y - terrain.mesh_height_at(point.xz());
+                (low.min(height), high.max(height))
+            },
+        );
+        assert!(low < 0.09 && high >= 0.23, "wet skin span {low}..{high}");
+        assert!(
+            app.world()
+                .get::<MeshMaterial3d<ColloidMaterial>>(mesh)
+                .is_some()
         );
     }
 
