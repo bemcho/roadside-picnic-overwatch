@@ -1284,7 +1284,7 @@ the stalker stands still.
   ground at its destination. Standing within 16 m of it while it rests, on
   foot, the stalker sees its menu (**Extract from the Zone**): what of theirs
   is out in the Zone (`Recoverable` and `in_zone`; for now the armored car),
-  numbered for keys 1-9. Out in the Zone on Institute business (on foot or at
+  numbered for keys 1-9. Selecting a listed item takes precedence over rolling. Out in the Zone on Institute business (on foot or at
   the wheel of their car, and not a `Trespasser` who came in through the crawl
   hole), **H** calls it to fly them out. Called from the car's wheel, it lifts
   the car with the stalker in it and sets both down by the pad; if they step
@@ -3386,7 +3386,7 @@ the stalker stands still.
   its Space edge during the movement Update before climb, scales takeoff by
   effort, and follows actual rising/falling motion. The 0.2 s landing pose is
   cosmetic; ordinary movement and another valid jump may interrupt it.
-  Q, E, B and V start a left, right, forward or backward roll respectively
+  Q, E, 2 and 3 start a left, right, forward or backward roll respectively
   on the grounded Update. The stalker keeps their starting facing and cancels
   the active click route. WASD can bend the travel at most 0.8 rad/s.
   Each roll lasts 0.8 s at 7.5 m/s on dry unloaded support (up to 6 m),

@@ -839,7 +839,7 @@ waypoints change. `move_player`:
    airborne action owns the update, otherwise applies jump/gravity,
 8. selects the derived gait including `CrouchIdle/CrouchWalk`, preserving
    prone, moving and airborne semantics. The landing clock is presentation only.
-   Q/E/B/V start a bounded left/right/forward/back roll (`RollState`, `move_roll`), which
+   Q/E/2/3 start a bounded left/right/forward/back roll (`RollState`, `move_roll`), which
    travels at up to 7.5 m/s for 0.8 s relative to starting
    facing without turning the root, then resamples support/collision/water
    every substep and returns immediately

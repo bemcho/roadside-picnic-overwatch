@@ -365,7 +365,7 @@ type Stalker<'w, 's> = Query<
 /// Fills the HUD's [`RescueMenu`] and sends the helicopter on the errand the
 /// stalker picks: a number key by its pad, H out in the Zone.
 pub(super) fn offer_rescue(
-    (keys, expedition): (Res<ButtonInput<KeyCode>>, Option<Res<State<Expedition>>>),
+    (mut keys, expedition): (ResMut<ButtonInput<KeyCode>>, Option<Res<State<Expedition>>>),
     terrain: Res<Terrain>,
     mut menu: ResMut<RescueMenu>,
     mut helicopters: Query<(&mut Helicopter, &mut RescueHelicopter)>,
@@ -402,12 +402,19 @@ pub(super) fn offer_rescue(
                 .map(|(entity, _, describe)| (entity, describe.place)),
         );
     }
-    let picked = OPTION_KEYS
+    let picked = menu
+        .options
         .iter()
-        .position(|&key| keys.just_pressed(key))
-        .and_then(|i| menu.options.get(i))
-        .and_then(|&(entity, _)| recoverables.get(entity).ok())
-        .map(|(entity, pose, _)| (Mission::new(entity, false), pose.translation.xz()));
+        .zip(OPTION_KEYS)
+        .find_map(|(&(entity, _), key)| {
+            if !keys.just_pressed(key) {
+                return None;
+            }
+            let (_, pose, _) = recoverables.get(entity).ok()?;
+            // A displayed extraction option owns its digit for this press.
+            keys.clear_just_pressed(key);
+            Some((Mission::new(entity, false), pose.translation.xz()))
+        });
     let called = (menu.can_call && keys.just_pressed(KeyCode::KeyH)).then(|| {
         let mission = match car {
             Some(car) => Mission::crewed(car, stalker),
@@ -988,6 +995,46 @@ mod tests {
         yard.press(KeyCode::KeyH);
         yard.step();
         assert!(yard.mission().is_some());
+    }
+
+    #[test]
+    fn only_listed_extraction_digits_take_precedence_over_a_roll() {
+        for (index, key) in [(1, KeyCode::Digit2), (2, KeyCode::Digit3)] {
+            let mut yard = Yard::new(BESIDE_PAD, IN_ZONE);
+            yard.press(key);
+            yard.app.update();
+            assert!(yard.mission().is_none());
+            assert!(
+                yard.app
+                    .world()
+                    .resource::<ButtonInput<KeyCode>>()
+                    .just_pressed(key)
+            );
+
+            // Populate this slot with another recoverable in the Zone.
+            for _ in 0..index {
+                let pose = *yard.app.world().get::<Transform>(yard.car).unwrap();
+                yard.app.world_mut().spawn((
+                    Recoverable,
+                    pose,
+                    Describe {
+                        place: Place::Vehicle,
+                        radius: 2.4,
+                        height: 2.6,
+                    },
+                ));
+            }
+            yard.press(key);
+            yard.app.update();
+            assert!(yard.mission().is_some());
+            assert!(
+                !yard
+                    .app
+                    .world()
+                    .resource::<ButtonInput<KeyCode>>()
+                    .just_pressed(key)
+            );
+        }
     }
 
     #[test]

@@ -369,8 +369,8 @@ mod tests {
             KeyCode::KeyW,
             KeyCode::KeyQ,
             KeyCode::KeyE,
-            KeyCode::KeyB,
-            KeyCode::KeyV,
+            KeyCode::Digit2,
+            KeyCode::Digit3,
         ];
         for key in movement {
             app.world_mut()

@@ -77,7 +77,7 @@ Approved direction (2026-12-01): **very crisp, responsive controls first**; anim
 
 **Ragdoll reference (2026-12-02):** Make the player's balance loss, impact reactions, falls and recovery feel as close as possible to **Death Stranding**, while keeping ordinary controls crisp. Compare against gameplay footage during tuning; do not assume the reference game's internal implementation.
 
-**Delivered coordination:** The separately implemented inventory capacity supersedes the early either/or proposal. B is the non-conflicting roll binding (forward at rest, all four directions with movement input); R remains the prop action.
+**Delivered coordination:** The separately implemented inventory capacity supersedes the early either/or proposal. Q/E/2/3 select left/right/forward/back rolls; R remains the prop action.
 
 Detailed tasks, interfaces, failing-test names, commands and release gates: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/plans/2026-12-01-responsive-avatar.md`. Approved design: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/specs/2026-12-01-responsive-avatar-design.md`. A1–A10 and the isolated A12 experiment have been implemented and verified separately; A11 completes integrated release acceptance.
 

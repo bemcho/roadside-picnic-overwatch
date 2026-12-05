@@ -1934,7 +1934,7 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
    1.2 m/s (scaled by effort) onto a climbable solid ahead.
 8. Snap down when within 0.5 m of the ground, else fall. `JumpPose` follows
    rising/falling state and a 0.2 s landing presentation without locking input.
-9. Q/E/B/V select left/right/forward/back relative to current facing
+9. Q/E/2/3 select left/right/forward/back relative to current facing
    and cancel the route, preserving facing throughout the
    roll. Its clock and collision sweep remain authoritative; subsequent
    steering bends travel but does not change the selected clip.
