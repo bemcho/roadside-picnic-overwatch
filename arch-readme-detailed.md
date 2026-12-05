@@ -2759,12 +2759,16 @@ flowchart TD
 building or site, then named ground" (`tooltip.rs:148-149`). "Places outside
 the surveyed land show only what kind of place they are" (`:3`).
 
-**The map** (M, `ui/map.rs`): a UI overlay over `doc/Roadside_map.jpg` with a
-106 x 58 fog image, one texel per 32 m survey cell, "redrawn only when the map
+**The map** (M, `ui/map.rs`): a UI overlay over the baked world sheet
+(`textures/ui/roadside_map_world.png`: 1440 px square, the painted
+`doc/Roadside_map.jpg` carried at `PAINTED_AT` and the rest drawn from the
+terrain dump by `tools/bake_world_map.py`) with a
+108 x 108 fog image, one texel per 32 m survey cell, "redrawn only when the map
 opens or the survey grows" (`map.rs:5-7`); opaque because "the UI blends in
 linear light" and any transparency shows the paper (`:23-25`). Opening it does
 not pause the game. Everything on it lies on one `MapSheet` node in a clipping
-`MapFrame`; `MapView` (`ui/map_view.rs`) is the zoom (1 to 4) and centre, and
+`MapFrame`; `MapView` (`ui/map_view.rs`) is the zoom (`ZOOM_MIN` 0.53, the whole world, to 4;
+1 is the painted map filling the frame) and the centre as a share of the sheet, and
 `apply_view` turns it into the sheet's size and offset, so zoom keeps the fog,
 pencil loops, birds and pins aligned. `map_pins::map_input` runs in `PreUpdate`
 after `InputSystems`: with the pointer over the open map it takes the wheel and

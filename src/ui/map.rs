@@ -23,8 +23,8 @@ use super::text;
 use crate::assets;
 use crate::player::Player;
 use crate::world::{
-    Explored, MAP_SIZE, METERS_PER_PIXEL, SITE_COVERS, SURVEY_CELL, SitesFound, lattice_hash, map,
-    map_pixel,
+    Explored, MAP_SIZE, METERS_PER_PIXEL, PAINTED_AT, SHEET_SIZE, SITE_COVERS, SURVEY_CELL,
+    SitesFound, lattice_hash, sheet_pixel, sheet_world,
 };
 use crate::zone::{Anomaly, Found, Link, footprint_outline};
 
@@ -108,16 +108,16 @@ const PENCIL_MIN: f32 = 16.0;
 pub(super) const PIN_RED: [u8; 3] = [150, 36, 28];
 const GRAPHITE: Color = Color::srgba(0.16, 0.15, 0.14, 0.9);
 
-/// The fog texture's size: one texel per survey cell across the map.
+/// The fog texture's size: one texel per survey cell across the sheet.
 fn fog_size() -> UVec2 {
-    (MAP_SIZE * METERS_PER_PIXEL / SURVEY_CELL)
+    (SHEET_SIZE * METERS_PER_PIXEL / SURVEY_CELL)
         .ceil()
         .as_uvec2()
 }
 
-/// Where a world position lies on the map, as a share of its width and height.
+/// Where a world position lies on the sheet, as a share of its width and height.
 pub(super) fn on_map(at: Vec2) -> Vec2 {
-    map_pixel(at) / MAP_SIZE
+    sheet_pixel(at) / SHEET_SIZE
 }
 
 pub(super) fn spawn_map(
@@ -214,14 +214,19 @@ fn spawn_sheet(
     sheet.spawn((fill.clone(), stretched(server.load(assets::UI_MAP))));
     // Each painted site (icon and name) under smoke, from the baked rectangles.
     for &(index, [x0, y0, x1, y1]) in SITE_COVERS {
+        // The baked boxes are painted-image pixels; the sheet carries the image offset.
+        let (low, high) = (
+            (Vec2::new(x0, y0) + PAINTED_AT) / SHEET_SIZE * 100.0,
+            (Vec2::new(x1, y1) + PAINTED_AT) / SHEET_SIZE * 100.0,
+        );
         sheet.spawn((
             MapSiteCover(index),
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Percent(x0 / MAP_SIZE.x * 100.0),
-                top: Val::Percent(y0 / MAP_SIZE.y * 100.0),
-                width: Val::Percent((x1 - x0) / MAP_SIZE.x * 100.0),
-                height: Val::Percent((y1 - y0) / MAP_SIZE.y * 100.0),
+                left: Val::Percent(low.x),
+                top: Val::Percent(low.y),
+                width: Val::Percent(high.x - low.x),
+                height: Val::Percent(high.y - low.y),
                 border_radius: BorderRadius::all(Val::Px(6.0)),
                 ..default()
             },
@@ -469,7 +474,7 @@ pub(super) fn pencil_found(
             .fold(0.0, f32::max);
         let (mark, radius) = pencil_mark(anomaly.index, at + middle, reach);
         let spot = on_map(mark) * 100.0;
-        let across = 2.0 * radius / (MAP_SIZE.x * METERS_PER_PIXEL) * 100.0;
+        let across = 2.0 * radius / (SHEET_SIZE.x * METERS_PER_PIXEL) * 100.0;
         commands.spawn((
             PencilStroke,
             MapPencil {
@@ -525,9 +530,9 @@ fn draw_fog(data: &mut [u8], explored: &Explored) {
     let size = fog_size();
     for (index, texel) in data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let cell = UVec2::new(index as u32 % size.x, index as u32 / size.x);
-        let pixel = (cell.as_vec2() + 0.5) / size.as_vec2() * MAP_SIZE;
+        let pixel = (cell.as_vec2() + 0.5) / size.as_vec2() * SHEET_SIZE;
         let patch = lattice_hash(cell.x as i32, cell.y as i32, 0x3F09);
-        let alpha = if explored.contains(map(pixel.x, pixel.y)) {
+        let alpha = if explored.contains(sheet_world(pixel)) {
             0
         } else {
             255
@@ -540,8 +545,8 @@ fn draw_fog(data: &mut [u8], explored: &Explored) {
     }
 }
 
-/// Where bird `index` flies over the map at `seconds`, as a share of the
-/// map's size, and whether its wings are up: slow loops spread over the map.
+/// Where bird `index` flies over the painted map at `seconds`, as a share of
+/// its size, and whether its wings are up: slow loops spread over the map.
 fn bird_at(index: usize, seconds: f32) -> (Vec2, bool) {
     let spread = index as f32 * 2.399_963;
     let center = Vec2::new(0.5 + 0.3 * spread.cos(), 0.5 + 0.28 * (spread * 1.7).sin());
@@ -553,7 +558,9 @@ fn bird_at(index: usize, seconds: f32) -> (Vec2, bool) {
 
 pub(super) fn fly_map_birds(time: Res<Time>, mut birds: Query<(&MapBird, &mut Node, &mut Text)>) {
     for (bird, mut node, mut glyph) in &mut birds {
-        let (at, wings_up) = bird_at(bird.0, time.elapsed_secs());
+        let (over_painted, wings_up) = bird_at(bird.0, time.elapsed_secs());
+        // The birds circle over the painted map, not the plain extension.
+        let at = (PAINTED_AT + over_painted * MAP_SIZE) / SHEET_SIZE;
         node.left = Val::Percent(at.x * 100.0);
         node.top = Val::Percent(at.y * 100.0);
         let shown = text::MAP_BIRD[usize::from(!wings_up)];
@@ -568,17 +575,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_map_projection_round_trips_and_spans_the_image() {
+    fn the_map_projection_round_trips_and_spans_the_sheet() {
         for at in [
             Vec2::ZERO,
             Vec2::new(840.0, -113.0),
             Vec2::new(-1500.0, 600.0),
+            Vec2::new(-1700.0, 1700.0),
         ] {
-            let pixel = map_pixel(at);
-            assert!(map(pixel.x, pixel.y).distance(at) < 1e-3);
+            let pixel = sheet_pixel(at);
+            assert!(sheet_world(pixel).distance(at) < 1e-3);
+            assert!(on_map(at).min_element() > 0.0 && on_map(at).max_element() < 1.0);
         }
-        assert_eq!(on_map(map(0.0, 0.0)), Vec2::ZERO);
-        assert_eq!(on_map(map(MAP_SIZE.x, MAP_SIZE.y)), Vec2::ONE);
+        assert_eq!(on_map(Vec2::ZERO), Vec2::splat(0.5));
+        // The painted image's corners keep their place on the sheet.
+        assert_eq!(on_map(map(0.0, 0.0)), PAINTED_AT / SHEET_SIZE);
+        assert_eq!(
+            on_map(map(MAP_SIZE.x, MAP_SIZE.y)),
+            (PAINTED_AT + MAP_SIZE) / SHEET_SIZE
+        );
+    }
+
+    #[test]
+    fn the_fog_covers_the_whole_sheet_one_texel_per_survey_cell() {
+        let size = fog_size();
+        assert_eq!(size, UVec2::splat(108));
+        assert!(size.x as f32 * SURVEY_CELL >= SHEET_SIZE.x * METERS_PER_PIXEL);
     }
 
     #[test]
@@ -666,7 +687,7 @@ mod tests {
     }
 
     #[test]
-    fn birds_stay_over_the_map() {
+    fn birds_stay_over_the_painted_map() {
         for index in 0..BIRDS {
             for step in 0..400 {
                 let (at, _) = bird_at(index, step as f32 * 0.7);

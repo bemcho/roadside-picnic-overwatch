@@ -17,7 +17,7 @@ use bevy::ui::RelativeCursorPosition;
 use super::map::{MapFrame, MapHint, MapOverlay, MapSheet, on_map};
 use super::map_view::MapView;
 use super::text;
-use crate::world::{MAP_SIZE, METERS_PER_PIXEL, MapMarks, NOTE_CHARS, map};
+use crate::world::{MAP_SIZE, METERS_PER_PIXEL, MapMarks, NOTE_CHARS, SHEET_SIZE, sheet_world};
 
 /// A pin's size on screen, in pixels, and how close the pointer must be to
 /// count as on it.
@@ -51,13 +51,13 @@ pub(super) enum Drag {
 #[derive(Component)]
 pub(super) struct PinStroke;
 
-/// The world position (x, z) of a point of the map, a share of it.
+/// The world position (x, z) of a point of the sheet, a share of it.
 fn world_at(map_share: Vec2) -> Vec2 {
-    map(map_share.x * MAP_SIZE.x, map_share.y * MAP_SIZE.y)
+    sheet_world(map_share * SHEET_SIZE)
 }
 
 /// How many metres a pin's reach covers at this zoom, for a frame `width`
-/// pixels wide.
+/// pixels wide (at zoom 1 the frame spans the painted map's width).
 fn reach_metres(view: &MapView, width: f32) -> f32 {
     PIN_REACH / (width * view.zoom) * MAP_SIZE.x * METERS_PER_PIXEL
 }
@@ -380,7 +380,8 @@ mod tests {
         let marks = app.world().resource::<MapMarks>();
         assert_eq!(marks.marks().len(), 1);
         assert_eq!(marks.marks()[0].note, "camp");
-        assert!(marks.marks()[0].at.distance(world_at(Vec2::splat(0.5))) < 1e-3);
+        let middle = world_at(MapView::default().to_map(Vec2::splat(0.5)));
+        assert!(marks.marks()[0].at.distance(middle) < 1e-3);
         assert_eq!(app.world().resource::<MapDraft>().0, None);
     }
 

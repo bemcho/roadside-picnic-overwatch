@@ -104,8 +104,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
   stalker's own act (dying in it, or a nut, stone or other thing they threw or
   laid coming down in it), a Zone site's place shows only once they have been
   within 10 m of it; nothing undiscovered shows. Over
-  the open map: **mouse wheel** zooms it around the pointer (whole map to a
-  quarter of its width), a **left drag** slides it, **right click** drops your
+  the open map: **mouse wheel** zooms it around the pointer (the whole world
+  out to a quarter of the painted map's width; it opens at the painted map),
+  a **left drag** slides it anywhere in the world, **right click** drops your
   own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
   **Esc** drops the pin; WASD, Q, N and M are note letters while it is open),
   right click on a pin rubs it out, a left drag on one moves it. Up to 64
@@ -237,7 +238,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 
 | Section | Code |
 |---|---|
-| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_view,map_pins,locator}.rs`, `world/marks.rs`, `tools/bake_site_covers.py` |
+| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_view,map_pins,locator}.rs`, `world/marks.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
 | Terrain, roads, ground LODs, terrain textures; Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material}.rs`, `shaders/terrain.wesl`, `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
@@ -306,7 +307,8 @@ Rules that hold everywhere:
   daytime exposure (EV 13); steer the look with the clock, `HAZE` and the
   weather rather than adding ambient light.
 - **Map:** `map(px, py)` maps `doc/Roadside_map.jpg` to the world at 2.4 m per
-  pixel. Harmont lies on +X of the Perimeter, the Zone on -X (`in_zone`).
+  pixel; the M screen's sheet (`sheet_pixel`, `SHEET_SIZE`, `PAINTED_AT`) carries
+  that image onto the whole world, baked by `tools/bake_world_map.py`. Harmont lies on +X of the Perimeter, the Zone on -X (`in_zone`).
   Mutants keep to the Zone; Harmont, the hangar yard and the occupied vehicle
   are safe.
 

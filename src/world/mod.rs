@@ -84,7 +84,9 @@ pub(crate) use hydrology::SWAMP;
 pub(crate) use indoors::Indoors;
 #[cfg(test)]
 pub(crate) use map::RAILWAY;
-pub(crate) use map::{MAP_SIZE, METERS_PER_PIXEL, map, map_pixel};
+pub(crate) use map::{
+    MAP_SIZE, METERS_PER_PIXEL, PAINTED_AT, SHEET_SIZE, map, map_pixel, sheet_pixel, sheet_world,
+};
 #[cfg(test)]
 pub use marks::MARK_CAP;
 pub use marks::{MapMarks, NOTE_CHARS};

@@ -1165,10 +1165,13 @@ Useful query relationships:
   outline (`places::structure_on_ray`; the hall uses its cut-away box), then the
   named ground under it (`places::place_at`). Places outside the `Explored`
   survey grid show only their kind.
-- the map overlay (`ui/map.rs`, M) stretches `assets::UI_MAP` over a frame
-  with the map's aspect; `world::map_pixel` places the stalker's marker, and a
+- the map overlay (`ui/map.rs`, M) stretches `assets::UI_MAP`, the baked square
+  sheet of the whole world (`tools/bake_world_map.py`: the painted map at
+  `world::PAINTED_AT` and terrain-drawn ground around it), over a frame with the
+  painted map's aspect; `world::sheet_pixel` places the stalker's marker, and a
   fog texture of one texel per survey cell is redrawn only when the map opens
-  or `Explored` changes; `ui/map_view.rs` (`MapView`) scales and slides the whole
+  or `Explored` changes; `ui/map_view.rs` (`MapView`: zoom `ZOOM_MIN` whole
+  world to 4, 1 the painted map) scales and slides the whole
   sheet for the wheel zoom and drag, and `ui/map_pins.rs` takes the open map's
   clicks and keys for the player's pins (`world::MapMarks`, saved as `mark`
   lines),
