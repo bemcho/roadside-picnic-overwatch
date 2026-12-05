@@ -32,12 +32,16 @@ const QUIET_SECONDS: [f32; 4] = [8.0, 10.0, 13.0, 15.0];
 pub(super) struct IdleVariation {
     next: usize,
     quiet: f32,
+    pub(super) cancel_squat: bool,
     active: Option<(Gesture, f32)>,
 }
 
 impl IdleVariation {
     pub(super) fn advance(&mut self, eligible: bool, dt: f32) {
         if !eligible {
+            // A culled graph or physical owner may defer pose selection.
+            // Keep the cancellation until the animator can release its clip.
+            self.cancel_squat |= self.squatting();
             self.quiet = 0.0;
             self.active = None;
         } else if let Some((gesture, age)) = self.active {

@@ -558,7 +558,6 @@ pub(super) fn animate_stalker(
             && locomotion.grounded
             && locomotion.action == super::actions::AvatarAction::Free
             && base_pose == Pose::Gait(Gait::Idle);
-        let cancel_squat = animator.idle.squatting() && !quiet;
         animator.idle.advance(quiet, time.delta_secs());
         if dying || driving || slung || exclusive {
             continue;
@@ -598,6 +597,7 @@ pub(super) fn animate_stalker(
         let Some(mut transitions) = transitions else {
             continue;
         };
+        let cancel_squat = std::mem::take(&mut animator.idle.cancel_squat);
         let pose = if animator.idle.squat_lowered() {
             Pose::WarmupSquat
         } else {
