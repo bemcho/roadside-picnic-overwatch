@@ -130,6 +130,7 @@ impl AnomalyKind {
     }
 
     /// Its tell shows from afar (the map still waits for the stalker's own find).
+    #[cfg(test)]
     pub(crate) fn obvious(self) -> bool {
         matches!(
             self,
