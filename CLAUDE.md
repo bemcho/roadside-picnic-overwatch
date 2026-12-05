@@ -119,6 +119,18 @@ stalker's world position (X, Y, Z in meters; Y is up).
   pins, saved with the game, never revealing anything
 - **N** — mute / unmute game audio
 - **F7** — lift / restore the fog of war (for testing)
+- **Anomalies and the eye** — the forces and the jelly are visible; only one in
+  three of the cobwebs, ghosts, shadows and shimmers show anything (the rest
+  are found by what they do). A nut, stone or thrown or put-down thing coming
+  down in any anomaly, the stalker's death in it, or the stalker or their car
+  coming into it (judged at their height, and only when their own step crosses
+  the current footprint's edge: a jump over a low one, a shimmer drifting over
+  a stalker standing still or stepping away, and the rescue flight home are
+  no entry), traces its true outline over the ground for 6 s (then 2 s of
+  fade); nothing is saved or
+  pencilled by that, a load or a respawn clears the traces behind in the frame
+  it arrives and counts the place it puts them as where they start, and stones
+  put down with R or U lie outside the footprint and start no clock
 - **K** — highlight every anomaly, and ring and name every artifact still lying in the Zone (for testing)
 - **F5** — pause and open the save list (six slots; a used one asks before
   overwriting). The autosave also writes every minute, after danger (an

@@ -200,6 +200,10 @@ pub(in crate::zone) fn dress_weathered(
     anomalies: Query<(Entity, &Anomaly, &Transform), Added<Anomaly>>,
 ) {
     for (entity, anomaly, pose) in &anomalies {
+        // A hidden ghost has no leaves in its air either.
+        if !super::shows_tell(anomaly.kind, anomaly.index) {
+            continue;
+        }
         let feet = pose.translation;
         match anomaly.kind {
             AnomalyKind::MerryGhost | AnomalyKind::HeatPatch => {
@@ -296,6 +300,37 @@ mod tests {
         assert!(first.translation.y > 0.1 && second.translation.y > 0.1);
         assert!((first.translation.xz() - second.translation.xz()).length() > 0.15);
         assert!(second.translation.xz().length() < 3.5);
+    }
+
+    #[test]
+    // A ghost whose row hides its tell has no leaves in its air; one that
+    // keeps it has them.
+    fn a_hidden_ghost_has_no_leaves() {
+        use crate::zone::tells::shows_tell;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<GltfMaterial>()
+            .insert_resource(Terrain::new())
+            .add_systems(Update, dress_weathered);
+        let ghost = AnomalyKind::MerryGhost;
+        let row = |shown| (41..).find(|&index| shows_tell(ghost, index) == shown);
+        let [kept, hidden] = [true, false].map(|shown| {
+            let index = row(shown).expect("both occur");
+            app.world_mut()
+                .spawn((Anomaly::new(ghost, index), Transform::default()))
+                .id()
+        });
+        app.update();
+        let leaves = |app: &App, entity| {
+            app.world()
+                .get::<Children>(entity)
+                .map_or(0, |children| children.len())
+        };
+        assert_eq!(leaves(&app, kept), LEAVES as usize);
+        assert_eq!(leaves(&app, hidden), 0);
     }
 
     #[test]
