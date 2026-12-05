@@ -186,10 +186,12 @@ mod tests {
         let after = before.zoomed(1.0, around);
         assert!(after.zoom > before.zoom);
         assert!((after.to_map(around) - under).length() < 1e-5);
+        // Zoomed out the sheet is narrower than the frame and stays centred
+        // sideways, so only the vertical point is kept.
         let out = MapView::default().zoomed(-1.0, around);
         let under = MapView::default().to_map(around);
         assert!(
-            (out.to_map(around) - under).length() < 1e-5,
+            (out.to_map(around).y - under.y).abs() < 1e-5,
             "zooming out too"
         );
     }
