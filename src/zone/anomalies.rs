@@ -1335,6 +1335,23 @@ mod tests {
     }
 
     #[test]
+    fn avatar_crouch_shimmer_still_distinguishes_idle_from_moving() {
+        let mut world = zone_with(AnomalyKind::CrawlingShimmer);
+        let mut crouching = Locomotion::default();
+        crouching.gait = Gait::CrouchIdle;
+        let red = world
+            .spawn((
+                Player::default(),
+                crouching,
+                Transform::from_xyz(-1.0, 0.0, 0.0),
+            ))
+            .id();
+        assert!(judge_for(&mut world, 0.5).is_empty());
+        world.get_mut::<Locomotion>(red).expect("player").gait = Gait::CrouchWalk;
+        assert_eq!(judge_for(&mut world, 0.1), vec![Who::Stalker]);
+    }
+
+    #[test]
     fn two_bodies_in_one_bald_die_once() {
         let mut world = zone_with(AnomalyKind::MosquitoBald);
         arthur_at(&mut world, 1.0, Gait::Walk);

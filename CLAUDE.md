@@ -40,7 +40,10 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - Walk into a rock, building or other solid to **climb** onto it; the cordon walls,
   checkpoints, trees and guards can't be climbed
 - **Space** — jump when standing, with immediate takeoff and no ordinary landing lock
-- **B** — deliberate forward roll; steer lightly with WASD (no queued airborne roll)
+- **B** — deliberate forward roll at rest; hold WASD to roll forward, backward or
+  sideways relative to the stalker's starting facing. Input stays camera-relative
+  and the roll retains that facing. Steer lightly during the roll (no queued
+  airborne roll).
 - **Left Alt** (hold) — crouch; release to stand when there is enough headroom.
   Ctrl takes precedence and still crawls prone.
 - Stop within reach of an artifact on your feet to bend and take it; movement
@@ -146,8 +149,10 @@ stalker's world position (X, Y, Z in meters; Y is up).
   `carcass` like a Zone Mutt's), `gun-lock` is a Mutt standing
   still in a Perimeter gun's sight; `--orders` queues world waypoints for the
   stalker as if Shift-clicked, the first at once. `--carry-load 0|0.5|1` is a
-  native playtest fixture overriding the current carried-capacity policy;
-  it logs actual footstep sinks and action changes for measurement.
+  native playtest fixture overriding the real inventory's current load. Each
+  small item contributes one quarter and a large item gives full load; normal
+  gameplay reads current carried items. The fixture logs actual footstep
+  sinks and action changes for measurement.
   `walk.sh` passes them after `--`.
 
 ## Local avatar collision bridge (native)
@@ -179,7 +184,8 @@ If that stopped hull alone prevents a supported rise, it can retreat up to
 1.25 m along its existing lane, slowly and only across checked clear space.
 The avatar stays at its real resting location and other obstructions still
 prevent recovery.
-While physical, boarding and new rescue requests are disabled.
+While physical, boarding, Chapter 1's manual full-empty lift, and new rescue
+requests are disabled.
 Pause freezes the solver; load and respawn remove transient bodies. Fatal
 events retain their existing authored death path. A physical-state save
 records a nearby clear logical standing point, using the same save format.

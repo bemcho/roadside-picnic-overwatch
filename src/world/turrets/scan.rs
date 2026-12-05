@@ -518,6 +518,10 @@ mod tests {
         let id = Entity::PLACEHOLDER;
         let standing = stalker_target(id, &zone, Gait::Walk, (true, false));
         assert_eq!(standing.map(|t| t.height), Some(STANDING));
+        for gait in [Gait::CrouchIdle, Gait::CrouchWalk] {
+            let crouched = stalker_target(id, &zone, gait, (true, false));
+            assert_eq!(crouched.map(|t| t.height), Some(STANDING));
+        }
         let crawling = stalker_target(id, &zone, Gait::Crawl, (true, false));
         assert_eq!(crawling.map(|t| t.height), Some(PRONE));
         assert!(stalker_target(id, &zone, Gait::Walk, (false, false)).is_none());
