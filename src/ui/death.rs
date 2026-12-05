@@ -202,8 +202,11 @@ pub(super) fn mourn(
     mut gradings: Query<&mut ColorGrading, With<PlayerCamera>>,
     (mut respawns, mut loads): (MessageWriter<Respawn>, MessageWriter<LoadSave>),
     walk: WalkLost,
-    mut next: ResMut<NextState<InGamePhase>>,
-    (scans, mut waiting): (Option<Res<GpuScans>>, Local<bool>),
+    (mut next, scans, mut waiting): (
+        ResMut<NextState<InGamePhase>>,
+        Option<Res<GpuScans>>,
+        Local<bool>,
+    ),
 ) {
     let (death, background) = &mut *splash;
     death.age += time.delta_secs();
