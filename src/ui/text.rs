@@ -46,7 +46,7 @@ pub fn controls_hint(driving: bool, muted: bool) -> String {
     let movement = if driving {
         "W/S accelerate or reverse | A/D steer | Space brake | F exit | Click to drive"
     } else {
-        "WASD move | Shift run | Space jump | Alt crouch | Ctrl crawl\nRoll: Q left | E right | 2 forward | 3 back"
+        "WASD move | Shift run | Space jump | Alt crouch | Ctrl crawl\nRoll: Q left | E right | 2 forward | 3 back (tap short, hold 2s for full distance)"
     };
     let sound = if muted { "unmute" } else { "mute" };
     format!("{movement}\nP free camera | C follow | M map | N {sound} | Esc pause / quit")
@@ -98,7 +98,7 @@ Shadow|SHADOW|A tyre shadow points toward the sun.|Silent.|Harmless.
 Lightning|GREEN LIGHTNING|Lilac sparks precede bolts; linked arcs leave glass streaks.|Rising buzz, crack and thunder.|Strikes every 9 s, even nuts; the prone are safe.
 HeatPatch|HEAT PATCH|Wavering air over cracked, dry soil.|A whine; dry grass crackles underfoot.|A nut glows. Flesh scorches after 2.5 seconds.
 CrawlingShimmer|CRAWLING SHIMMER|A drifting, refracting lump of air.|Ticks like a clock.|Takes whatever moves; hold perfectly still.
-WATCH THE GROUND.  TEST WITH A NUT.  COME BACK ALIVE."#;
+SOME GIVE NO SIGN UNTIL SOMETHING FALLS IN.  WATCH THE GROUND.  TEST WITH A NUT.  COME BACK ALIVE."#;
 
 pub const ARTIFACT_READOUT_LABEL: &str = "RECOVERED ARTIFACT";
 
