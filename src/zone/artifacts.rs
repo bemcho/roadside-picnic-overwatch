@@ -200,6 +200,19 @@ pub(crate) const LOOSE: [ArtifactKind; 4] = [
     ArtifactKind::WhiteRing,
 ];
 
+/// What lies by human leftovers: the common finds, a few uncommon ones.
+#[cfg(test)]
+pub(crate) const SITED: [ArtifactKind; 8] = [
+    ArtifactKind::Empty,
+    ArtifactKind::SoSo,
+    ArtifactKind::Bracelet,
+    ArtifactKind::WhiteRing,
+    ArtifactKind::Sponge,
+    ArtifactKind::PinsNeedles,
+    ArtifactKind::BlackSpark,
+    ArtifactKind::SpinningRing,
+];
+
 /// The kind of `brood` a `roll` in [0, 1) picks, weighted by tier.
 #[cfg(test)]
 pub(crate) fn pick(brood: &[ArtifactKind], roll: f32) -> Option<ArtifactKind> {
@@ -231,12 +244,16 @@ pub(crate) const NEST: (f32, f32) = (0.2, 0.7);
 pub(crate) const NEST_MARGIN: f32 = 0.2;
 
 /// One baked artifact: what, where, and the anomaly (its placement index)
-/// it was born of, or none for one lying loose.
+/// it was born of, or none for one lying loose or by a human leftover.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ArtifactRow {
     pub kind: ArtifactKind,
     pub at: Vec2,
     pub from: Option<u16>,
+    /// Lying by a site, building, wreck, stash or prop (`artifact_bake::sited`),
+    /// not in the open: no anomaly bred it, and it keeps no 150 m from the
+    /// loose ones.
+    pub sited: bool,
 }
 
 impl ArtifactRow {
@@ -245,6 +262,7 @@ impl ArtifactRow {
             kind,
             at: Vec2::new(x, z),
             from: Some(from),
+            sited: false,
         }
     }
 
@@ -253,7 +271,22 @@ impl ArtifactRow {
             kind,
             at: Vec2::new(x, z),
             from: None,
+            sited: false,
         }
+    }
+
+    /// One lying by a human leftover, appended after the loose ones.
+    pub(crate) const fn sited(kind: ArtifactKind, x: f32, z: f32) -> Self {
+        Self {
+            sited: true,
+            ..Self::loose(kind, x, z)
+        }
+    }
+
+    /// One lying in the open, bred by no anomaly and by no leftover.
+    #[cfg(test)]
+    pub(crate) const fn is_loose(&self) -> bool {
+        self.from.is_none() && !self.sited
     }
 }
 
@@ -496,8 +529,9 @@ mod tests {
 
     use super::super::anomalies::placements;
     use super::super::artifact_bake::{
-        APART, LOOSE_APART, LOOSE_COUNT, Measured, Pillars, artifact_ground, footprints,
-        loose_ground,
+        APART, FOOTPRINT_GAP, LOOSE_APART, LOOSE_COUNT, Leftover, Measured, Pillars, SITED_APART,
+        SITED_COUNT, SITED_REACH, anchors, artifact_ground, footprints, loose_ground,
+        standing_room,
     };
     use super::super::bake::Inputs;
     use super::*;
@@ -560,9 +594,9 @@ mod tests {
     }
 
     #[test]
-    fn the_zone_holds_100_to_200_artifacts_none_the_golden_sphere() {
+    fn the_zone_holds_100_to_300_artifacts_none_the_golden_sphere() {
         assert!(
-            (100..=200).contains(&ARTIFACTS.len()),
+            (100..=300).contains(&ARTIFACTS.len()),
             "{} artifacts",
             ARTIFACTS.len()
         );
@@ -571,7 +605,7 @@ mod tests {
                 .iter()
                 .all(|row| row.kind != ArtifactKind::GoldenSphere)
         );
-        let loose = ARTIFACTS.iter().filter(|row| row.from.is_none()).count();
+        let loose = ARTIFACTS.iter().filter(|row| row.is_loose()).count();
         assert_eq!(loose, LOOSE_COUNT);
     }
 
@@ -640,13 +674,13 @@ mod tests {
         for (id, row) in ARTIFACTS.iter().enumerate() {
             let legal = artifact_ground(&inputs, &all, &none, row.at, row.from);
             assert!(legal.is_ok(), "artifact {id} at {}: {legal:?}", row.at);
-            if row.from.is_none() {
+            if row.is_loose() {
                 let open = loose_ground(&inputs, &all, row.at);
                 assert!(open.is_ok(), "loose artifact {id}: {open:?}");
             }
             for (other, them) in ARTIFACTS.iter().enumerate().skip(id + 1) {
                 let apart = row.at.distance(them.at);
-                let least = if row.from.is_none() && them.from.is_none() {
+                let least = if row.is_loose() && them.is_loose() {
                     LOOSE_APART
                 } else {
                     APART
@@ -768,25 +802,32 @@ mod tests {
         );
     }
 
+    /// A hash of what, where and from which anomaly each row lies.
+    fn placed_digest(rows: &[ArtifactRow]) -> u64 {
+        rows.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, row| {
+            [
+                row.kind as u32,
+                row.at.x.to_bits(),
+                row.at.y.to_bits(),
+                row.from.map_or(u32::MAX, u32::from),
+            ]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .fold(hash, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            })
+        })
+    }
+
+    /// Rows `0..COMMITTED` are the born and loose ones (ids kept since the
+    /// artifacts' first bakes); the ones by human leftovers follow them.
+    const COMMITTED: usize = 168;
+
     #[test]
     fn the_committed_artifacts_never_move() {
-        let digest = ARTIFACTS
-            .iter()
-            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, row| {
-                [
-                    row.kind as u32,
-                    row.at.x.to_bits(),
-                    row.at.y.to_bits(),
-                    row.from.map_or(u32::MAX, u32::from),
-                ]
-                .into_iter()
-                .flat_map(u32::to_le_bytes)
-                .fold(hash, |hash, byte| {
-                    (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-                })
-            });
         assert_eq!(
-            digest, 0x2118_6342_1927_79C7,
+            placed_digest(&ARTIFACTS[..COMMITTED]),
+            0x2118_6342_1927_79C7,
             "the artifact table changed: append, never edit (the save keys by row)"
         );
         // The rows reach every kind of anomaly that breeds and has room.
@@ -797,5 +838,113 @@ mod tests {
             .map(|from| format!("{:?}", placed[usize::from(from)].kind))
             .collect();
         assert!(kinds.len() >= 8, "born of {kinds:?}");
+    }
+
+    #[test]
+    fn three_times_the_loose_ones_lie_by_human_leftovers_after_the_committed_rows() {
+        let sited: Vec<usize> = ARTIFACTS
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.sited)
+            .map(|(id, _)| id)
+            .collect();
+        assert!(
+            sited.len() >= SITED_COUNT,
+            "{} by leftovers, {SITED_COUNT} asked",
+            sited.len()
+        );
+        assert!(sited.iter().all(|&id| id >= COMMITTED), "appended");
+        assert!(ARTIFACTS[..COMMITTED].iter().all(|row| !row.sited));
+        assert!(ARTIFACTS[COMMITTED..].iter().all(|row| row.sited && row.from.is_none()));
+    }
+
+    #[test]
+    fn sited_artifacts_are_common_with_a_few_uncommon() {
+        let sited = &ARTIFACTS[COMMITTED..];
+        assert!(sited.iter().all(|row| SITED.contains(&row.kind)));
+        let uncommon = sited
+            .iter()
+            .filter(|row| row.kind.tier() == Tier::Uncommon)
+            .count();
+        assert!(
+            (1..=sited.len() / 4).contains(&uncommon),
+            "{uncommon} uncommon of {}",
+            sited.len()
+        );
+    }
+
+    #[test]
+    fn each_sited_artifact_lies_outside_every_anomaly_on_ground_with_room_to_stand() {
+        let inputs = Inputs::new();
+        let all = footprints(&inputs.terrain);
+        let none = Pillars::default();
+        for (id, row) in ARTIFACTS.iter().enumerate().skip(COMMITTED) {
+            let legal = artifact_ground(&inputs, &all, &none, row.at, None);
+            assert!(legal.is_ok(), "artifact {id} at {}: {legal:?}", row.at);
+            assert!(
+                all.iter().all(|a| a.edge(&inputs.terrain, row.at) >= FOOTPRINT_GAP),
+                "artifact {id} lies in or by a footprint"
+            );
+            assert!(
+                standing_room(&inputs, &all, &none, row.at),
+                "artifact {id} has no room to stand within reach"
+            );
+        }
+    }
+
+    #[test]
+    fn each_sited_artifact_lies_by_a_leftover_and_apart_from_every_other() {
+        let places = anchors();
+        for (id, row) in ARTIFACTS.iter().enumerate().skip(COMMITTED) {
+            assert!(
+                places.iter().any(|a| a.at.distance(row.at) <= a.near + SITED_REACH + 1.0),
+                "artifact {id} at {} lies by nothing",
+                row.at
+            );
+            for (other, them) in ARTIFACTS.iter().enumerate().take(id) {
+                let least = if them.sited { SITED_APART } else { APART };
+                assert!(
+                    row.at.distance(them.at) >= least,
+                    "artifacts {other} and {id}"
+                );
+            }
+        }
+        // All of the leftovers' kinds get one: sites, wrecks, stashes.
+        for kind in [Leftover::Site, Leftover::Wreck, Leftover::Stash] {
+            assert!(
+                ARTIFACTS[COMMITTED..].iter().any(|row| places.iter().any(|a| {
+                    a.kind == kind && a.at.distance(row.at) <= a.near + SITED_REACH + 1.0
+                })),
+                "none by a {kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    // The collider dump is not committed: with a fresh one in the dump folder
+    // (`--dump-colliders`), no sited artifact lies in a collider.
+    fn no_sited_artifact_lies_in_a_dumped_collider() {
+        let dump = crate::dump::out_dir().join("colliders.csv");
+        let Ok(csv) = std::fs::read_to_string(&dump) else {
+            return;
+        };
+        let pillars = Pillars::read(&csv);
+        let terrain = Terrain::new();
+        for (id, row) in ARTIFACTS.iter().enumerate().skip(COMMITTED) {
+            assert!(
+                !pillars.blocks(row.at, terrain.mesh_height_at(row.at)),
+                "artifact {id} at {} lies in a collider",
+                row.at
+            );
+        }
+    }
+
+    #[test]
+    fn the_sited_rows_are_pinned() {
+        assert_eq!(
+            (ARTIFACTS.len() - COMMITTED, placed_digest(&ARTIFACTS[COMMITTED..])),
+            (0, 0),
+            "pin the baked rows"
+        );
     }
 }
