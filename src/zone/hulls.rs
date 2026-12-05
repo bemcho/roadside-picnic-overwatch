@@ -2,7 +2,8 @@
 //! wrecked"): what an anomaly does to a hull, and, separately, to whoever
 //! rides in it. A wrecked hull does not by itself kill its crew; each
 //! occupant is judged at their own seat, behind the protection the hull
-//! gives (a closed car is a Faraday cage, the open galosh is not).
+//! gives (a closed car is a Faraday cage, the open galosh is not, though its
+//! deck hovers clear of a heat patch's scalding ground, so heat spares it).
 //!
 //! The two rules are pure (`hull_effect`, `occupant_effect`) so the whole
 //! table is tested without a world. `judge_hulls` applies the hull rule to
@@ -179,6 +180,9 @@ pub(crate) fn occupant_effect(
         judged => judged,
     };
     match kind {
+        // The galosh's deck hovers over the scalding ground, moving or
+        // standing; whoever rides it (the stalker, Kirill, Tender) is unhurt.
+        AnomalyKind::HeatPatch if hull == HullKind::Galosh => Effect::None,
         // The heat reaches only a crew that stops on it.
         AnomalyKind::HeatPatch if victim.moving => Effect::None,
         // Its threads hang in dim corners at a walker's height, not over a deck.
@@ -525,6 +529,33 @@ mod tests {
     }
 
     #[test]
+    // The galosh's deck hovers over scalding ground: its crew is unhurt
+    // whether it stands or moves. A stopped car's or carrier's crew is still
+    // judged, and so is a person on foot (also one who stepped off the galosh).
+    fn heat_spares_the_galosh_crew_and_still_scorches_the_rest() {
+        let heat = AnomalyKind::HeatPatch;
+        let judge = |hull, moving| {
+            occupant_effect(heat, heat.radius(), ACTIVE, seated(hull, moving), hull)
+        };
+        for moving in [false, true] {
+            assert_eq!(judge(HullKind::Galosh, moving), Effect::None, "{moving}");
+        }
+        for hull in [HullKind::Car, HullKind::Carrier] {
+            assert_eq!(judge(hull, false), Effect::Scorch, "{hull:?} stopped");
+            assert_eq!(judge(hull, true), Effect::None, "{hull:?} moving");
+        }
+        let on_foot = Victim {
+            height: 0.0,
+            ..seated(HullKind::Car, false)
+        };
+        assert_eq!(
+            effect(heat, heat.radius(), ACTIVE, on_foot),
+            Effect::Scorch,
+            "a person on foot"
+        );
+    }
+
+    #[test]
     fn only_the_colloid_and_scalding_ground_keep_a_crew_aboard_their_wreck() {
         for kind in AnomalyKind::ALL {
             let strands = matches!(kind, AnomalyKind::WitchsJelly | AnomalyKind::HeatPatch);
@@ -565,8 +596,9 @@ mod tests {
                 [E::None, E::None, E::Kill],
                 [E::None, E::None, E::Kill],
             ),
-            // The heat reaches a crew that stops on it, not one driving on.
-            (HeatPatch, [E::Scorch; 3], [E::None; 3]),
+            // The heat reaches a crew that stops on it, not one driving on,
+            // and never the galosh's, whose deck hovers over the ground.
+            (HeatPatch, [E::Scorch, E::Scorch, E::None], [E::None; 3]),
             // The shimmer takes a moving galosh's crew, as before.
             (CrawlingShimmer, [E::None; 3], [E::None, E::None, E::Kill]),
             (BurningFluff, [E::None; 3], [E::None; 3]),

@@ -2344,16 +2344,19 @@ the stalker stands still.
   | Jelly | sunk, crew aboard | sunk, crew aboard | none | drowns in 3 s unless out (F) / safe |
   | Ghost (active) | flipped | wreck | flipped | safe, set down / dies |
   | Lightning (striking) | wreck | wreck | none | safe (Faraday), set down / dies |
-  | Heat (stopped on it) | wreck, crew aboard | wreck, crew aboard | none | scorched unless out (F) / scorched |
+  | Heat (stopped on it) | wreck, crew aboard | wreck, crew aboard | none | scorched unless out (F) / safe, moving or stopped |
   | Shimmer | none | none | none | safe / dies if moving |
   | Fluff, cobweb, shadow | none | none | none | safe / safe |
 
   Occupant, judged at the seat (car 1.0 m, carrier 1.6 m, galosh deck
   1.25 m): a bald or grinder kills as on foot whatever the hull; heat
-  spares a moving vehicle's crew; the cobweb never reaches a rider; behind a
+  spares a moving vehicle's crew, and the galosh's crew (the stalker,
+  Kirill, Tender) moving or stopped, since the deck hovers over the
+  scalding ground (stepping off onto the patch is on foot again, and
+  scorches); the cobweb never reaches a rider; behind a
   closed hull (the car's Faraday cage) nothing else does; the open galosh's
-  crew is judged as on foot, so the shimmer still takes a moving galosh's
-  crew and spares a still one. A rider is never maimed or shoved: the
+  crew is judged as on foot (heat excepted), so the shimmer still takes a
+  moving galosh's crew and spares a still one. A rider is never maimed or shoved: the
   jelly's soft leg and the ghost's roll are for people on foot, and a whirl
   that meets a crewed galosh turns the hull over with its crew instead. A
   wrecked hull does not by itself kill, except that a wreck that strands its
