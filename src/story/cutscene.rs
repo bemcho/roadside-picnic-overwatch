@@ -339,7 +339,7 @@ fn end_cutscene(
 }
 
 /// Swallows the stalker's keys and clicks for the scene; Esc or Enter skips it.
-fn swallow_input(
+pub(crate) fn swallow_input(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     reel: Option<ResMut<Reel>>,
@@ -571,16 +571,17 @@ mod tests {
         assert!(!reel.advance(0.0));
     }
 
-    /// A press the scene swallowed never reaches the head lamp, even on the
-    /// frame the scene's state has already left `Playing` (the transitions run
-    /// between `PreUpdate` and `Update`, so the lamp sees `Off` there): the
-    /// reset takes the key from `ButtonInput`, while the message stays.
+    /// A press the scene took never switches the head lamp, and it does not
+    /// act after the scene has gone either: the lamp runs in `PreUpdate` after
+    /// the scene's own reset and reads the scene as the reset saw it (the
+    /// transitions run after `PreUpdate`), and it drains the frame's messages
+    /// whether or not it may act.
     #[test]
     fn a_swallowed_press_never_switches_the_head_lamp() {
         use bevy::input::ButtonState;
         use bevy::input::keyboard::{Key, KeyboardFocusLost, KeyboardInput, keyboard_input_system};
 
-        use crate::player::lamps::{HeadLampMode, head_lamp, light_night_lamps};
+        use crate::player::lamps::{HeadLampMode, head_lamp, toggle_head_lamp};
         use crate::world::WorldClock;
 
         /// The scene's own reset, as `swallow_input` makes it in `PreUpdate`.
@@ -599,15 +600,26 @@ mod tests {
             .add_message::<KeyboardInput>()
             .add_message::<KeyboardFocusLost>()
             .insert_resource(State::new(InGamePhase::Running))
+            .insert_resource(State::new(CutScene::Playing))
             .insert_resource(WorldClock::at(0.0)) // midnight: automatic on
             .add_systems(
                 PreUpdate,
-                (keyboard_input_system, scene_takes_input).chain(),
-            )
-            .add_systems(Update, light_night_lamps);
+                (keyboard_input_system, scene_takes_input, toggle_head_lamp).chain(),
+            );
+        fn lamp_mode(app: &App, lamp: Entity) -> HeadLampMode {
+            *app.world()
+                .get::<HeadLampMode>(lamp)
+                .expect("the head lamp")
+        }
+
         let player = app.world_mut().spawn(Player::default()).id();
         let lamp = app.world_mut().spawn((head_lamp(), ChildOf(player))).id();
         app.update();
+        assert_eq!(
+            lamp_mode(&app, lamp),
+            HeadLampMode::Auto,
+            "automatic at midnight"
+        );
 
         app.world_mut().write_message(KeyboardInput {
             key_code: KeyCode::KeyO,
@@ -621,14 +633,23 @@ mod tests {
         assert!(
             !app.world()
                 .resource::<ButtonInput<KeyCode>>()
-                .pressed(KeyCode::KeyO)
+                .pressed(KeyCode::KeyO),
+            "the scene took the key"
         );
         assert_eq!(
-            *app.world()
-                .get::<HeadLampMode>(lamp)
-                .expect("the head lamp"),
+            lamp_mode(&app, lamp),
             HeadLampMode::Auto,
             "a press the scene took never switches the lamp"
+        );
+
+        // The scene ends: the press it took must not be waiting in the lamp's
+        // message reader to act now that the lamp may.
+        app.insert_resource(State::new(CutScene::Off));
+        app.update();
+        assert_eq!(
+            lamp_mode(&app, lamp),
+            HeadLampMode::Auto,
+            "the ended scene left no press to act on"
         );
     }
 }

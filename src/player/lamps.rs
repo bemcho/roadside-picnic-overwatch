@@ -4,7 +4,10 @@
 //! and the lamp with them); the galosh's only while someone flies it or its
 //! course recorder brings it home. The O key toggles the head lamp: automatic
 //! night lighting is the default, and a real key-down the game still owns
-//! flips it to a manual on or off that holds until the next one.
+//! flips it to a manual on or off that holds until the next one. The key is
+//! read in its own `PreUpdate` system ([`toggle_head_lamp`]), so the phase it
+//! reads is the one the input gates read, before `StateTransition` resumes
+//! the game; [`light_night_lamps`] only shows the choice.
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
@@ -83,9 +86,9 @@ fn toggles_lamp(input: &KeyboardInput) -> bool {
 /// Whether a genuine press of the toggle acts: not while a map note is being
 /// typed, a cut scene is playing, or the stalker drives. `fresh_press` is both
 /// halves of one real press (the game-owned `just_pressed` and a non-repeat
-/// message, see [`light_night_lamps`]). The note is still refused by name: a
-/// note left open across a phase change is not yet cleared on the frame the
-/// game resumes, because `map_input` runs only while the game is running.
+/// message, see [`toggle_head_lamp`]). The note is also refused by name rather
+/// than only by its cleared keys, so the rule stands even if the lamp were
+/// ever ordered before `capture_note_keys`.
 fn toggle_allowed(
     fresh_press: bool,
     typing_note: bool,
@@ -141,22 +144,25 @@ pub(super) fn bow_lamp(deck: f32, bow: f32) -> impl Bundle {
     )
 }
 
-/// Switches the lamps: the head lamp by the dark or the stalker's own choice,
-/// the bow lamp by the dark alone.
+/// Switches the stalker's head lamp: one genuine press of the toggle key flips
+/// it, and [`light_night_lamps`] shows the choice on the same frame.
 ///
-/// The toggle needs both halves of one real press in the same frame. The
-/// `KeyboardInput` messages say the window sent a fresh key-down (never its
-/// repeat of a held key), and `ButtonInput::just_pressed` says the game still
-/// owned that press: `map_input` and `cutscene::swallow_input` clear the key
-/// while a note or a scene has the keyboard, and the state transitions that
-/// run between `PreUpdate` and `Update` mean a press swallowed on a scene's
-/// last frame is already gone from `ButtonInput` here. The messages are read
-/// to the end every frame, in every phase, even when nothing may act on them:
-/// an unread press waits for the next read and would switch the lamp after
-/// the pause, scene or note that refused it had ended, and `.any()` would stop
-/// at the first match and leave the rest.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn light_night_lamps(
+/// It runs in `PreUpdate`, after `InputSystems` and after the two systems that
+/// take the keyboard first (the map note's `capture_note_keys` and the cut
+/// scene's `swallow_input`), so it reads the keys and the phase exactly as
+/// they left them. `StateTransition` runs after `PreUpdate`, so a press made
+/// on the frame a pause, a death or a load ends is still that phase's and is
+/// refused; a system in `Update` would already see the resumed game.
+///
+/// The press needs both halves of one real key-down. The `KeyboardInput`
+/// messages say the window sent a fresh one (never its repeat of a held key),
+/// and `ButtonInput::just_pressed` says the game still owned it: a note or a
+/// cut scene clears the key while it has the keyboard. The messages are read
+/// to the end every frame, in every phase, so a press refused here cannot wait
+/// and act after the pause, scene or note that refused it ended, and `.any()`
+/// would stop at the first match and leave the rest.
+#[allow(clippy::too_many_arguments)] // every guard is read here, in one place
+pub(crate) fn toggle_head_lamp(
     mut typed: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<KeyCode>>,
     phase: Option<Res<State<InGamePhase>>>,
@@ -164,51 +170,58 @@ pub(crate) fn light_night_lamps(
     scene: Option<Res<State<CutScene>>>,
     draft: Option<Res<MapDraft>>,
     driver: Query<&Driving, With<Player>>,
-    galoshes: Query<&Galosh>,
-    mut lamps: Query<(
-        &NightLamp,
-        &ChildOf,
-        &mut Visibility,
-        Option<&mut HeadLampMode>,
-    )>,
+    mut modes: Query<&mut HeadLampMode>,
 ) {
     // Drain the frame's messages first, whatever comes next.
     let mut fresh_down = false;
     for input in typed.read() {
         fresh_down |= toggles_lamp(input);
     }
-    // A lamp only shows and switches in a running game, and the clock is
-    // spawned with the Zone, so neither is there in the loading splash.
-    let running = phase.is_some_and(|phase| *phase.get() == InGamePhase::Running);
+    // A toggle needs a running game, and the clock says what the automatic
+    // lamp shows now: in the loading splash neither is there.
+    if !phase.is_some_and(|phase| *phase.get() == InGamePhase::Running) {
+        return;
+    }
     let Some(clock) = clock else {
         return;
     };
-    if !running {
-        return;
-    }
-    let dark = clock.daylight() < DUSK;
-    let driven = driver.single().ok().map(|driving| driving.0);
-    let in_scene = scene.is_some_and(|scene| *scene.get() == CutScene::Playing);
     let typing_note = draft.is_some_and(|draft| draft.typing());
+    let in_scene = scene.is_some_and(|scene| *scene.get() == CutScene::Playing);
     // Every seat counts, the galosh's open deck too: boarding hides the
     // stalker, and the head lamp with them, so a press there would switch
     // something nobody can see.
-    let press = toggle_allowed(
+    let at_the_wheel = driver.single().is_ok();
+    if !toggle_allowed(
         keys.just_pressed(KeyCode::KeyO) && fresh_down,
         typing_note,
         in_scene,
-        driven.is_some(),
-    );
+        at_the_wheel,
+    ) {
+        return;
+    }
+    let dark = clock.daylight() < DUSK;
+    for mut mode in &mut modes {
+        *mode = mode.flipped(dark);
+    }
+}
+
+/// Shows the lamps: the stalker's head lamp by the dark or their own choice
+/// ([`HeadLampMode`], which [`toggle_head_lamp`] sets), the galosh's bow lamp
+/// by the dark alone, and only while someone flies it or it flies itself home.
+pub(super) fn light_night_lamps(
+    clock: Res<WorldClock>,
+    driver: Query<&Driving, With<Player>>,
+    galoshes: Query<&Galosh>,
+    mut lamps: Query<(&NightLamp, &ChildOf, &mut Visibility, Option<&HeadLampMode>)>,
+) {
+    let dark = clock.daylight() < DUSK;
+    let driven = driver.single().ok().map(|driving| driving.0);
     for (&lamp, parent, mut visibility, mode) in &mut lamps {
         let owner = parent.parent();
         let flown = Some(owner) == driven || galoshes.get(owner).is_ok_and(Galosh::homing);
         let lit = match (lamp, mode) {
-            (NightLamp::Head, Some(mut head)) => {
-                if press {
-                    *head = head.flipped(dark);
-                }
-                head.lit(dark)
-            }
+            (NightLamp::Head, Some(mode)) => mode.lit(dark),
+            // A head lamp spawned without a mode keeps the old rule.
             (NightLamp::Head, None) => dark,
             (NightLamp::Bow, _) => bow_shines(dark, flown),
         };
@@ -224,6 +237,9 @@ pub(crate) fn light_night_lamps(
 mod tests {
     use super::*;
     use bevy::input::keyboard::{Key, KeyboardFocusLost, keyboard_input_system};
+    use bevy::state::app::StatesPlugin;
+
+    use crate::states::AppState;
 
     #[test]
     fn automatic_lamp_follows_the_dark() {
@@ -342,8 +358,9 @@ mod tests {
     }
 
     /// The head lamp at midnight (automatic on), read through the real
-    /// keyboard path: the window's messages become `ButtonInput`, then the
-    /// lamp reads both, as it does in the game.
+    /// keyboard path in the game's own schedules: the window's messages become
+    /// `ButtonInput` in `PreUpdate`, the toggle reads both there, and `Update`
+    /// shows the mode.
     fn lamp_app() -> (App, Entity, Entity) {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
@@ -355,9 +372,10 @@ mod tests {
             .insert_resource(State::new(InGamePhase::Running))
             .insert_resource(WorldClock::at(0.0)) // midnight: dark
             .add_systems(
-                Update,
-                (keyboard_input_system, mark_owned_press, light_night_lamps).chain(),
-            );
+                PreUpdate,
+                (keyboard_input_system, mark_owned_press, toggle_head_lamp).chain(),
+            )
+            .add_systems(Update, light_night_lamps);
         let player = app.world_mut().spawn(Player::default()).id();
         let lamp = app.world_mut().spawn((head_lamp(), ChildOf(player))).id();
         (app, player, lamp)
@@ -414,25 +432,77 @@ mod tests {
         );
     }
 
+    /// The same lamp through the real `Main` schedule, with `StateTransition`
+    /// between `PreUpdate` and `Update` as in the game: a test can stage a
+    /// press on the very frame the game resumes.
+    fn resume_app() -> (App, Entity, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<Key>>()
+            .init_resource::<OwnedPress>()
+            .add_message::<KeyboardInput>()
+            .add_message::<KeyboardFocusLost>()
+            .init_state::<AppState>()
+            .add_sub_state::<InGamePhase>()
+            .insert_resource(WorldClock::at(0.0)) // midnight: dark
+            .add_systems(
+                PreUpdate,
+                (keyboard_input_system, mark_owned_press, toggle_head_lamp).chain(),
+            )
+            .add_systems(Update, light_night_lamps);
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        let player = app.world_mut().spawn(Player::default()).id();
+        let lamp = app.world_mut().spawn((head_lamp(), ChildOf(player))).id();
+        (app, player, lamp)
+    }
+
     #[test]
-    fn a_press_while_paused_never_acts_on_resume() {
-        let (mut app, _, lamp) = lamp_app();
-        app.update();
-        app.insert_resource(State::new(InGamePhase::Paused));
-        press_o(&mut app, false);
-        app.update();
-        assert_eq!(
-            lamp_mode(&app, lamp),
-            HeadLampMode::Auto,
-            "nothing acts while paused"
-        );
-        app.insert_resource(State::new(InGamePhase::Running));
-        app.update();
-        assert_eq!(
-            lamp_mode(&app, lamp),
-            HeadLampMode::Auto,
-            "the paused frame took the press"
-        );
+    fn a_press_on_the_resume_frame_is_refused() {
+        for stopped in [InGamePhase::Paused, InGamePhase::Dead] {
+            let (mut app, _, lamp) = resume_app();
+            app.update(); // the first frame enters the game: Running
+            app.world_mut()
+                .resource_mut::<NextState<InGamePhase>>()
+                .set(stopped.clone());
+            app.update();
+            assert_eq!(
+                *app.world().resource::<State<InGamePhase>>().get(),
+                stopped,
+                "the phase is the stopped one"
+            );
+
+            // The frame that resumes: `PreUpdate` still runs in the old phase
+            // (the transition is after it), and the game comes back in
+            // `Update` with the lamp in it.
+            press_o(&mut app, false);
+            app.world_mut()
+                .resource_mut::<NextState<InGamePhase>>()
+                .set(InGamePhase::Running);
+            app.update();
+            assert!(app.world().resource::<OwnedPress>().0, "the press was real");
+            assert_eq!(
+                *app.world().resource::<State<InGamePhase>>().get(),
+                InGamePhase::Running,
+                "the transition landed in that same frame"
+            );
+            assert_eq!(
+                lamp_mode(&app, lamp),
+                HeadLampMode::Auto,
+                "a press on the frame the game resumes is refused"
+            );
+
+            // A fresh press on a frame that is already running flips it once.
+            press_o(&mut app, false);
+            app.update();
+            assert_eq!(
+                lamp_mode(&app, lamp),
+                HeadLampMode::Off,
+                "one press in a running frame, one flip"
+            );
+        }
     }
 
     #[test]

@@ -24,6 +24,7 @@ use bevy::app::AnimationSystems;
 use bevy::camera::Exposure;
 use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::input::InputSystems;
 use bevy::light::AtmosphereEnvironmentMapLight;
 use bevy::pbr::{AtmosphereSettings, ScreenSpaceTransmission};
 use bevy::post_process::bloom::Bloom;
@@ -62,10 +63,10 @@ pub(crate) use orders::{ScriptedOrders, scripted_orders};
 use orders::{Turning, issue_move_order, prepare_order_markers, replan_order, sync_order_markers};
 pub(crate) use vehicle::{DECK, Driving, Galosh, fly_galosh, interact_vehicle, spawn_galosh};
 use vehicle::{
-    Driver, Patrol, Vehicle, drive_carrier, drive_patrol, drive_traffic, drive_vehicle,
-    flash_beacons, pose_wheels, run_carrier_tracks, spawn_carrier, spawn_patrol, spawn_traffic,
-    steer_carrier, sync_spotlight,
+    Driver, Patrol, Vehicle, drive_patrol, drive_traffic, flash_beacons, pose_wheels,
+    run_carrier_tracks, spawn_carrier, spawn_patrol, spawn_traffic, steer_carrier, sync_spotlight,
 };
+pub(crate) use vehicle::{drive_carrier, drive_vehicle};
 
 pub struct PlayerPlugin;
 
@@ -313,6 +314,7 @@ impl Plugin for PlayerPlugin {
                     fly_galosh,
                     pose_wheels,
                     sync_spotlight,
+                    lamps::light_night_lamps,
                     follow_player.run_if(in_state(CutScene::Off)),
                     fit_view_to_zoom,
                     sync_order_markers,
@@ -324,13 +326,21 @@ impl Plugin for PlayerPlugin {
                     .chain()
                     .run_if(in_state(InGamePhase::Running)),
             )
-            // Every frame and in every phase, unlike the chain above: it reads
-            // the keyboard's messages wherever the game is, so a press made
-            // while paused, loading or dead never waits to act on a running
-            // frame, and it refuses to act itself unless running. Ordered
-            // before `interact_vehicle`, so the F that leaves a seat and an O
-            // on the same frame still see the seat.
-            .add_systems(Update, lamps::light_night_lamps.before(interact_vehicle))
+            // The head lamp's toggle key, read where the game's other input
+            // gates read it: in `PreUpdate` after `InputSystems`, after the
+            // map note's key capture and after the cut scene's, so the phase,
+            // the scene and the keys are the ones those systems left, before
+            // `StateTransition` runs. A press on the frame a pause, a death or
+            // a load ends is refused, and an F that leaves a seat and an O on
+            // the same frame still see the seat (the vehicle interaction runs
+            // later, in `Update`).
+            .add_systems(
+                PreUpdate,
+                lamps::toggle_head_lamp
+                    .after(InputSystems)
+                    .after(crate::ui::capture_note_keys)
+                    .after(crate::story::swallow_input),
+            )
             .add_systems(
                 Update,
                 synchronize_stalker_transitions
