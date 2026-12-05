@@ -2003,7 +2003,7 @@ sandbox loads the unchanged stalker GLB and named clips and instantiates an
 isolated root and a deterministic crossing fixture based on the car's
 `HullModel`/contact fit. No normal `Player`, `Died`, `SavePlugin` or stock
 scene is registered. Native stock builds link Avian for A8 local source
-mirrors and A9 staged recovery; the headless A7 example remains independent.
+mirrors, A9 recovery and A10 native impact adapters; the headless A7 example remains independent.
 
 ```mermaid
 flowchart LR
@@ -2055,7 +2055,7 @@ six substeps only when tagged rigid bodies exist in Running. Its main
 schedule sets sleep when no tagged segments exist, bypassing redundant
 full-scene transform propagation. Environment shapes exclude mutual collision. The fixed schedule gathers before Avian Prepare,
 while the warm ordinary-player region updates after ordinary transform
-propagation. A9 owns the physical segments during staged game knockdowns.
+propagation. A9 owns the physical segments during game knockdowns.
 
 #### Native A9 playable pose ownership
 
@@ -2086,7 +2086,7 @@ checks reuse that snapshot. Bodies and joints are explicitly destroyed on
 rise, re-created at the last clear pose on rejection, and discarded if a
 competing death or scene transition takes ownership. Recovery resumes the
 same evaluated idle endpoint. F1/F2/F3 and F6/F8 are available only in the
-normal app with `--stage-knockdown`; the later A10 task adds actual impact
+normal app with `--stage-knockdown`; A10 adds actual impact
 producers and complete lifecycle verification.
 
 ### 7.5 Driving
@@ -2204,6 +2204,38 @@ and `TrackLinkL/R`. A re-export that renames a node silently freezes it.
   `Ears`.
 - The free group (`drive_patrol`, `drive_traffic`, `flash_beacons`) is unordered
   against the chain; nothing in the chain reads their output in the same frame.
+
+#### Native A10 movement impact and lifecycle
+
+`ragdoll/impact.rs` captures actor/root and hull transforms in PreUpdate;
+PostUpdate runs the relative sweep before the existing `receive_requests`
+handoff. The accepted pair displacement uses one render dt regardless of
+the number of fixed updates. Pose the ordinary hull's local collision
+pillars with both transforms, solve horizontal swept entry, check vertical
+overlap and closing/hull approach speed. The earliest valid source emits
+one event; its contact latch remains until the hull clears the avatar. A confirmed pose handoff stops the involved
+autonomous mover and holds its ordinary lane motion near the physical avatar.
+Uninvolved traffic and player-driven vehicles retain their controls.
+If the actual settled stand is blocked, `ragdoll/clearance.rs` checks whether
+that held source is the sole obstruction and previews a reverse lane step.
+The ordinary traffic, patrol or carrier route state and posed hull change
+only after a continuous local collision check accepts the step. The maneuver
+has a fixed 1.25 m route budget and leaves the physical actor untouched.
+Transitions from airborne to grounded use actual vertical drop and the
+pre-contact motion. Neither detector changes stock movement.
+
+A shared Respawn cursor in recovery consumes reset before the fixed
+physics sets or in PostUpdate if the frame has no fixed tick. The reset
+invalidates the pending knockdown and clears the old physical rig;
+existing save restoration selects the actual logical root. Dying removes
+physical segments but leaves the displayed silhouette for the authored
+death systems; save while physically down selects a nearby clear standing
+point with the same persistent schema and does not rely on movable hulls
+for support. Render visibility only suspends
+animation graphs, never the physical simulation. The optional
+`--stage-natural-impact` helper creates a starting traffic/airborne setup
+without directly emitting an impact.
+
 
 ## 8. Time, weather, light and fog
 
@@ -3280,7 +3312,7 @@ production (test-only `add_message` calls left out):
 | Message | Declared | Registered by | Writers | Readers |
 |---|---|---|---|---|
 | `Died { who, cause, at }` | `player/mod.rs` | `PlayerPlugin` | `trigger_anomalies` (`Cause::Anomaly { kind, index }`), `stop_hearts` (`Cause::HeartFailure { index }`; `zone/anomalies.rs`; the body's own `Who`), `fire_turrets` (`turrets/fire.rs`; the target's `who`, `Cause::Gun`), `move_mutants` (`wildlife/mutants.rs`; `Who::Stalker`, `Cause::Mutant`) | `die` (`ui/death.rs`): stores `Fallen { who, cause }`, sets `InGamePhase::Dead`; `start_dying` (`player/death.rs`): `Dying` on the body |
-| `DeathOutcome { who, cause, at, anomaly_index, position, yaw, pose }` | `player/death.rs` | `PlayerPlugin` | `report_deaths` at the motion's beat; `end_sacrifice` (`story/expedition/sacrifice.rs`) for Arthur's, as the rim scene ends | none yet (the remains, plan 03 Task 2) |
+| `DeathOutcome { who, cause, at, anomaly_index, position, yaw, pose }` | `player/death.rs` | `PlayerPlugin` | `report_deaths` at the motion's beat; `end_sacrifice` (`story/expedition/sacrifice.rs`) for Arthur's, as the rim scene ends | `record_deaths` (`zone/remains.rs`): one `RemainsRecord` per death that leaves any (`remains_of`), before the splash's retry or load |
 | `Sacrifice { victim, index, motion }` | `story/expedition/sacrifice.rs` | `ExpeditionPlugin` | `reach_grinder`, Arthur spared inside the ramp grinder's ring on the Rim | `take_sacrifice`: `begin_dying`, `AnomalyDischarged`, the grinder's rest |
 | `Collected { hoard, id, at }` | `zone/collect.rs` | `ZonePlugin` | `collect_on_foot` | `show_taken_notice` (`ui/mod.rs`): "Taken: <title>" for 3 s |
 | `PickupRefused { item, reason }` | `zone/collect.rs` | `ZonePlugin` | `collect_on_foot` (once per thing it turns away) | `show_taken_notice`: why it stays (`text::pickup_refused`) |

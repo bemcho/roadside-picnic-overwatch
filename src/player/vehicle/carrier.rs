@@ -288,6 +288,45 @@ pub(crate) struct Carrier {
 }
 
 impl Carrier {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::player) fn stop_for_impact(&mut self) -> bool {
+        if matches!(self.leg, Leg::Taken { .. }) {
+            return false;
+        }
+        self.speed = 0.0;
+        true
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::player) fn retreat_if_clear(
+        &mut self,
+        pose: &mut Transform,
+        terrain: &Terrain,
+        distance: f32,
+        clear: impl FnOnce(&Transform) -> bool,
+    ) -> bool {
+        let Some((path, sign)) = self.path() else {
+            return false;
+        };
+        let along = (self.along - sign * distance).clamp(0.0, path.length());
+        let travel = along - self.along;
+        if travel.abs() < 1e-4 {
+            return false;
+        }
+        let heading = path.heading(along);
+        let candidate = settled_at(path.point(along), heading, terrain, &[]).with_scale(pose.scale);
+        if !clear(&candidate) {
+            return false;
+        }
+        self.along = along;
+        self.yaw = heading.x.atan2(heading.y);
+        self.tracks[0] += travel;
+        self.tracks[1] += travel;
+        self.speed = 0.0;
+        *pose = candidate;
+        true
+    }
+
     /// Parked in its bay, at the start of its schedule.
     pub(crate) fn new() -> Self {
         Self {
@@ -879,14 +918,19 @@ pub(crate) fn drive_carrier(
     time: Res<Time>,
     terrain: Res<Terrain>,
     others: InTheWay,
-    mut carriers: Query<(&mut Carrier, &mut Transform, &mut Seat)>,
+    mut carriers: Query<(
+        &mut Carrier,
+        &mut Transform,
+        &mut Seat,
+        Has<super::ImpactYield>,
+    )>,
     mut wheels: Wheels,
 ) {
     let dt = time.delta_secs();
-    let Ok((mut carrier, mut pose, mut seat)) = carriers.single_mut() else {
+    let Ok((mut carrier, mut pose, mut seat, impact_yield)) = carriers.single_mut() else {
         return;
     };
-    if !matches!(carrier.leg, Leg::Taken { .. }) {
+    if !impact_yield && !matches!(carrier.leg, Leg::Taken { .. }) {
         carrier.advance(dt, |at, toward| {
             others
                 .iter()

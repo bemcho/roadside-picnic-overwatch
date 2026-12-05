@@ -40,7 +40,6 @@ of `todo-issues.md`, delete that entry there in the same commit.
   (`--check-heap`) also confirmed jelly death and hangar respawn and exited
   0 after Q. This does not identify the original corruption or rule out an
   intermittent fault.
-- [ ] **[agent-1]** **Turn people's deaths into remains records.** The remains log, its save lines, caps and the walk's retry merge are in (`zone/remains.rs`, branch `remains-persist`), and the anomalies' creature victims are laid in it, but no person's death is: `player::DeathOutcome { who, cause, at, anomaly_index, position, yaw, pose }` is written (`story/expedition/{mod,sacrifice}.rs`, `player/death.rs`) and nothing reads it into `RemainsLog::insert`. Add the cause-to-`RemainsKind` table (bald `silhouette`, grinder `candle`, jelly `boot`, ghost `body`, lightning `scorch`, heat `ash`; Red leaves `gear` only, since he wakes at the hangar; kinds with no gear leave nothing), one record per outcome under `next_id`, captured before the death splash's retry or load (`ui/death.rs` `mourn`). Arthur's sacrifice and the jelly's non-fatal maiming use explicit handoffs. **Done when:** tests for Red's gear-only outcome, the no-remains causes, Arthur's sacrifice (normal and skipped) and a retry that keeps the record once. Plan task 2: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/plans/2026-12-01-zone-persistent-remains.md`.
 - [ ] **[agent-1]** **Bodies kept by the anomalies: the looks left.** Mutants and machines taken by an anomaly now lie there for good (`world/wildlife/{victims,bodies}.rs`, branch `remains-persist`), posed by transform only (`downed::lay`: scale, roll, wring about the length). Left: (a) `Pose::Scorched` has no tint: darken the body's material once per species (a cached clone, not per body) for heat and a bolt; (b) a grinder's `Wrung` is a roll plus a squeeze, not the hull's twist (`wreck::Deformation::Twist`): bake a wrung pose per species into the rig, or deform a frozen copy of the skinned mesh once; (c) a jelly's half-sunk body has no colloid sheen on its sunk half. No Tripo; reuse the existing models.
 - [ ] **[agent-1]** **Seed and render anomaly remains.** Extend `src/zone/{remains,tells,mod}.rs` and `src/assets/mod.rs` with deterministic per-kind environmental remains, including jelly gear/canisters, lightning scorches, heat bottles/carcass, fluff gear/wire and cobweb valuables. Adapt the existing six grinder candles rather than duplicating them; allow only documented footprint overlaps. Depends on persistent remains and catalogue assets. **Done when:** seed IDs/placement are stable, walkability exceptions are tested and representative remains render in release. Plan: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/plans/2026-12-01-zone-persistent-remains.md`.
 - [ ] **[agent-1]** **Validate full-route occlusion and dressing performance.** Check actual visibility in-engine across every corridor and both chapters; terrain-only Julia viewshed is not proof of occlusion by buildings, vegetation or fog. Measure same-device frame-time p99 and VRAM. Depends on dressing loader and completed catalogue. **Done when:** actual hazard-tell coverage is at least 0.9, p99 is within 5% of baseline, and current VRAM tiers are respected. Plan: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/plans/2026-12-01-zone-ambient-saturation.md`.
@@ -63,7 +62,11 @@ through the scenery streamer. A8 evidence:
 A9's explicit native playable knockdown and supported recovery now use
 the shared A12 rig and A8 collision. Its staged evidence is in
 `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A9-factory/`.
-A10 is now authorized and is being delivered separately; A11 retains the rollout hold below.
+A10's native automatic vehicle/landing impact and lifecycle integration uses
+the normal movement controllers, bounded autonomous yielding/clearance and
+the existing save format. Its evidence and retained iterations are in
+`/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A10-factory/`.
+A11 retains the full integrated experience rollout hold below.
 
 Approved direction (2026-12-01): **very crisp, responsive controls first**; animation follows accepted movement, physical ragdolls only for involuntary knockdowns/falls. Mud changes capability and visible effort. Expose a future carried-load input (four small artefacts OR one large, no mixing), but **do not implement inventory, hiding/stashes, trading or upgrades here**; missing inventory means empty load. Ragdolls do not depend on inventory, and nothing automatically unloads at the Institute: illegal expeditions, guards and guns remain dangerous. Keep the existing bog task's 0.5x walking/no-run rule in one shared effort policy, not a second stacked slowdown.
 
@@ -76,12 +79,11 @@ Detailed tasks, interfaces, failing-test names, commands and release gates: `~/P
 **Ragdoll rollout hold (2026-12-03, amended 2026-12-04):** The user
 approved A8's playable-world collision bridge and A9's staged impacts and
 physical recovery in the playable game, and separately authorized A10's
-automatic production vehicle and landing impact signals. A10 is a separate
-delivery; A11's full integrated experience remains held for authorization.
+automatic production vehicle and landing impact signals. A11's full
+integrated experience remains held for authorization.
 A12's isolated experiment remains
 the technical reference for the shared rig and the impact adapters.
 
-- [ ] **[agent-2]** **Avatar A10: Connect real impacts and lifecycle safely.** Add swept relative-contact signals from existing vehicle movers and hard landings to `player/ragdoll.rs`; coordinate actions, `player/death.rs`, `save/mod.rs` and `render/rigs.rs`. Keep traffic yielding and vehicle handling intact; preserve authored anomaly deaths, guards/guns, rescue and story rules. Pause freezes physics; load/respawn clears transient bodies and restores a safe logical root, not saved joints. **Done when:** `avatar_impact_`/`avatar_lifecycle_` tests cover fast crossing, repeat contact, pause/unseen rigs, load/respawn, fatal overrides and zero/multiple physics ticks; scratch-save playtests pass. Plan task A10; depends on A5+A6+A9.
 - [ ] **[agent-2]** **Avatar A11: Verify the full avatar experience and document it.** Run the plan's targeted tests, `cargo check`, `cargo fmt -- --check`, `cargo clippy -- -D warnings`, and a release playtest with scratch saves. Compare measured input timings and CPU frame-time percentiles against baseline; record the surface/load/action/knockdown matrix and regressions for shared rigs, guards, guns, chapters, boarding/rescue and anomaly deaths. Update controls, world reference, architecture docs and any stale skills. **Done when:** measured/rendered evidence supports responsiveness and believable effort, all checks pass, and fixture-only load is not presented as implemented inventory. Plan task A11; depends on A1-A10.
 
 
