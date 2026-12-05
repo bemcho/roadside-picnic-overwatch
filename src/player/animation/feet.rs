@@ -169,13 +169,24 @@ pub(super) fn solve_leg(
     target: Vec3,
     forward: Vec3,
 ) -> Option<(Quat, Quat)> {
+    let target = ankle + (target - ankle).clamp_length_max(MAX_CORRECTION);
+    solve_two_link(hip, knee, ankle, target, forward)
+}
+
+/// Rotate two bones toward a reachable point, keeping both segment lengths.
+pub(super) fn solve_two_link(
+    hip: Vec3,
+    knee: Vec3,
+    ankle: Vec3,
+    target: Vec3,
+    forward: Vec3,
+) -> Option<(Quat, Quat)> {
     let upper = knee - hip;
     let lower = ankle - knee;
     let (a, b) = (upper.length(), lower.length());
     if !a.is_finite() || !b.is_finite() || a < 1e-4 || b < 1e-4 || !target.is_finite() {
         return None;
     }
-    let target = ankle + (target - ankle).clamp_length_max(MAX_CORRECTION);
     let toward = target - hip;
     let old_axis = (ankle - hip).try_normalize().unwrap_or(Vec3::NEG_Y);
     let direction = toward.try_normalize().unwrap_or(old_axis);
@@ -929,6 +940,7 @@ mod tests {
         let animator = world
             .spawn((
                 StalkerAnimator {
+                    idle: Default::default(),
                     player: owner,
                     shown: Gait::Idle.into(),
                     phase: 0.0,

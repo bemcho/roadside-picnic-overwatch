@@ -189,6 +189,7 @@ impl Fixture {
                 transitions,
                 AnimationGraphHandle(graph),
                 StalkerAnimator {
+                    idle: Default::default(),
                     player: owner,
                     shown: Gait::Walk.into(),
                     phase: 0.70,
