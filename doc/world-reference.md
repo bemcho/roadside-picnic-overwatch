@@ -2465,7 +2465,9 @@ the stalker stands still.
   points 0.8 m round it are legal ground, so a stalker can stand within the
   1 m reach; `no_sited_artifact_lies_in_a_dumped_collider` checks the colliders
   only when `WORLD_DUMP_DIR` holds a fresh `colliders.csv`, else it prints
-  SKIPPED). The first bake only appends: the committed rows are not
+  SKIPPED, which only shows with `--nocapture`: run
+  `WORLD_DUMP_DIR=<dump dir> cargo test --release no_sited_artifact_lies_in_a_dumped_collider -- --nocapture`
+  after a `--dump-colliders` and look for no SKIPPED line). The first bake only appends: the committed rows are not
   rebaked; a later bake keeps the sited rows where they lie. The maze's walls
   will append after them the same way. Every spot
   is playable dry Zone ground off the roads (the railway's bed is open), 8 m
@@ -2487,10 +2489,16 @@ the stalker stands still.
   needles, 7 so-so, 7 spinning ring, 6 wriggling magnet, 5 sponge, 5 white
   ring, 4 black spark, 4 lobster eyes, 3 itcher, 1 death lamp, 1 full empty;
   by source 18 bald, 10 fluff, 10 lightning, 9 jelly, 8 heat, 5 grinder, 5
-  ghost, 4 cobweb, 12 loose (rows 0-167); the 78 rows by human leftovers (168-245)
-  add 6 sponge, 6 pins & needles and more empty, so-so, bracelet, white ring
-  and a few black spark and spinning ring (see the census in the bake's
-  report: by anomaly `sited` 78).
+  ghost, 4 cobweb, 12 loose (rows 0-80 at the first bake; the 21 barren slots
+  and the 45 moved of 81 are that bake's too). All 168 rows before the sited
+  ones: 44 empty, 34 bracelet, 20 spinning ring, 18 black spark, 10 pins &
+  needles, 9 full empty, 7 so-so, 7 wriggling magnet, 6 sponge, 5 white ring,
+  4 lobster eyes, 3 itcher, 1 death lamp. The 78 rows by human leftovers
+  (168-245, by anomaly `sited` 78) are 19 white ring, 13 sponge, 13 bracelet,
+  12 empty, 10 pins & needles, 7 so-so, 3 black spark and 1 spinning ring, so
+  the 246 rows total 56 empty, 47 bracelet, 24 white ring, 21 spinning ring,
+  21 black spark, 20 pins & needles, 19 sponge, 14 so-so, 9 full empty, 7
+  wriggling magnet, 4 lobster eyes, 3 itcher and 1 death lamp.
   `spawn_artifacts` (OnEnter, after `spawn_anomalies`, under `ZoneRoot`) lays
   each kind's medium model (`ARTIFACT_PREVIEWS`, the showcase's preloaded
   handle) on `mesh_height_at`, hand-sized (0.18-0.45 m), turned by its row,
