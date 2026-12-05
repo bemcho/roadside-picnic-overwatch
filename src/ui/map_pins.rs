@@ -611,10 +611,11 @@ mod tests {
         point_at(&mut app, Vec2::new(-0.45, 0.0));
         slide(&mut app, Vec2::new(1.0, 0.0));
         let at = app.world().resource::<MapMarks>().marks()[0].at;
-        let half = crate::world::TERRAIN_HALF_SIZE;
+        // The clamp lands on the sheet's edge, which lies a few metres beyond the terrain's.
+        let half = SHEET_SIZE.x * METERS_PER_PIXEL / 2.0;
         assert!(
             at.abs().max_element() <= half + 1e-2,
-            "{at} is off the world"
+            "{at} is off the sheet"
         );
         assert!(on_sheet(crate::ui::map::on_map(at)));
     }

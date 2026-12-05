@@ -123,7 +123,8 @@ scale with it (16 px at least), text and pins keep their size. While the pointer
 is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 `PreUpdate` after `InputSystems`, clearing what it takes): the camera does not
 zoom and the click gives no order. The player's own pins (`ui/map_pins.rs`,
-`world::MapMarks`, at most `MARK_CAP` = 64): right click on the map drops a
+`world::MapMarks`, at most `MARK_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`
+drops, hits and clamps a drag to the sheet) drops a
 red-pencil cross (`pin_mark`) and opens a one-line note (up to `NOTE_CHARS` =
 40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
 note's while it is open, so WASD, Q, N and M type or do nothing, and Esc cancels
