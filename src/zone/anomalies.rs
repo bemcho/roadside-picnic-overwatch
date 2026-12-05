@@ -1,8 +1,10 @@
 //! The Zone's anomalies, after the novel: mostly invisible, each with its own
 //! tell, and deadly in its own way. A fixed table places them; what each does
 //! to whoever comes near is one pure rule (`effect`), so it can be tested
-//! without a world. A thrown nut (`nuts.rs`) or a death reveals one: it is
-//! then `Found`, staked out, described on hover and routed around.
+//! without a world. The stalker's own act reveals one: their death in it, or a
+//! nut, stone or other thing they threw or laid coming down in it. It is then
+//! `Found`: pencilled on the map and kept by the save (no stakes, no hover
+//! text, no routing round it).
 
 use std::collections::BTreeSet;
 

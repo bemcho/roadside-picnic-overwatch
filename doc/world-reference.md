@@ -73,7 +73,10 @@ a smudge of smoke (`MapSiteCover`, one node per row of `world::SITE_COVERS`,
 under the pencil and fog layers, lifted by `cover_sites`; the rectangles in
 map pixels were measured once from `doc/Roadside_map.jpg` by
 `tools/bake_site_covers.py`, which writes `src/world/site_covers.rs`; a site
-the map paints nothing for has no row and no cover) until the stalker has
+the map paints nothing for has no row and no cover; the Golden Sphere has two
+rows, its icon and its name, so the base map's "Meat Grinder" label beside
+the icon stays whole as painted, and a test, `every_site_cover_names_a_zone_site_and_lies_on_the_map`,
+keeps the index keys honest) until the stalker has
 come within `SITE_REACH` = 10 m of the edge of the circle of radius
 `half_meters().max_element()` round the site's model (`world::SitesFound`,
 `places::find_sites`, index among the landmarks; `sites::zone_spots`, worked
@@ -1829,7 +1832,8 @@ the stalker stands still.
   appended so the first 13 keep their indices (see
   **Chapter 4**: sleepers, linked bolts, a grinder spanning the crater road, a shimmer
   that is sent). Each is
-  invisible or near so until `Found`; one pure rule (`effect`) says what it
+  invisible or near so until the stalker's own act finds it (`Found`, which
+  only pencils it on the map); one pure rule (`effect`) says what it
   does to a victim (offset, height, moving, prone, living), tested without a
   world. Radius and reach (m): bald 4.5 / 25 (it kills anything under it,
   the galosh too); meat grinder 3 / 3 (kills the living, then lies spent

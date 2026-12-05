@@ -1227,7 +1227,20 @@ fn train_pose() -> Transform {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{Body, STEP_HEIGHT, TERRAIN_HALF_SIZE, Terrain, push_out};
+    use crate::world::{
+        Body, MAP_SIZE, SITE_COVERS, STEP_HEIGHT, TERRAIN_HALF_SIZE, Terrain, push_out,
+    };
+
+    // The baked covers key on the index in LANDMARKS, so a reorder must not slip by.
+    #[test]
+    fn every_site_cover_names_a_zone_site_and_lies_on_the_map() {
+        let zone: Vec<u8> = zone_spots().map(|(index, ..)| index).collect();
+        for &(index, [x0, y0, x1, y1]) in SITE_COVERS {
+            assert!(zone.contains(&index), "cover {index} is not a Zone site");
+            assert!(0.0 <= x0 && x0 < x1 && x1 <= MAP_SIZE.x, "cover {index} x");
+            assert!(0.0 <= y0 && y0 < y1 && y1 <= MAP_SIZE.y, "cover {index} y");
+        }
+    }
 
     /// Points across a site's footprint, in world space.
     fn footprint_samples(site: Landmark) -> impl Iterator<Item = Vec2> {
