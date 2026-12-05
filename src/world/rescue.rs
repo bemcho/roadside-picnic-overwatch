@@ -973,6 +973,21 @@ mod tests {
             .remove::<Trespasser>();
         yard.step();
         assert!(yard.menu().can_call && !yard.menu().open);
+
+        yard.app
+            .world_mut()
+            .entity_mut(yard.stalker)
+            .insert(crate::player::ExclusiveAvatarPose);
+        yard.press(KeyCode::KeyH);
+        yard.step();
+        assert!(!yard.menu().can_call && yard.mission().is_none());
+        yard.app
+            .world_mut()
+            .entity_mut(yard.stalker)
+            .remove::<crate::player::ExclusiveAvatarPose>();
+        yard.press(KeyCode::KeyH);
+        yard.step();
+        assert!(yard.mission().is_some());
     }
 
     #[test]
