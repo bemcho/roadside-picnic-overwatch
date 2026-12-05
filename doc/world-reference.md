@@ -3389,8 +3389,11 @@ the stalker stands still.
   Q, E, 2 and 3 start a left, right, forward or backward roll respectively
   on the grounded Update. The stalker keeps their starting facing and cancels
   the active click route. WASD can bend the travel at most 0.8 rad/s.
-  Each roll lasts 0.8 s at 7.5 m/s on dry unloaded support (up to 6 m),
-  scaled by the common roll capability (35% when fully burdened). A
+  Tapping (up to 0.1 s) moves 2 m on dry unloaded support. Holding the
+  initiating key extends the same roll linearly from 2 m at 0.1 s to 6 m
+  at 2 s. The roll starts immediately at 7.5 m/s. Releasing finishes the
+  remaining tumble, and holding past the limit requires a fresh press for
+  another roll. The full distance is scaled by the common roll capability (35% when fully burdened). A
   0.82 m radius, 1.15 m high upright tumble envelope tests existing
   collision queries at steps no longer than 0.175 m, resampling ground
   and rejecting deeper water beyond 0.28 m, drops/steps above 0.4 m,
