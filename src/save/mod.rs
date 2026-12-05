@@ -843,7 +843,6 @@ mod tests {
             .insert_resource(fixture.dropped.clone())
             .insert_resource(fixture.wrecks.clone())
             .insert_resource(fixture.fleet)
-            .add_systems(Update, crate::quit_on_q)
             .add_systems(
                 Last,
                 (request_autosave, save_progress.run_if(on_message::<SaveTo>)).chain(),
@@ -886,9 +885,7 @@ mod tests {
             .resource_mut::<NextState<InGamePhase>>()
             .set(InGamePhase::Dead);
         app.update();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyQ);
+        app.world_mut().write_message(AppExit::Success);
         app.update();
         let saved = slots::list()
             .into_iter()
@@ -902,6 +899,7 @@ mod tests {
             .entity_mut(car)
             .remove::<(Wrecked, Stranded)>()
             .insert((Seat::CAR, Slung, Visibility::Inherited));
+        app.world_mut().write_message(AppExit::Success);
         app.update();
         let intact = slots::newest().expect("the intact car was saved");
         assert_eq!(intact.car, drop_spot(app.world().resource::<Terrain>()));
@@ -919,6 +917,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<Expedition>>()
             .set(Expedition::UnderWay);
+        app.world_mut().write_message(AppExit::Success);
         app.update();
         let checkpointed = slots::newest().expect("the walk was saved");
         assert!(checkpointed.fleet.car.wrecked);
@@ -929,6 +928,7 @@ mod tests {
 
         // With no checkpoint, the walk's death falls back to a normal respawn.
         app.insert_resource(NewestSave(|| None));
+        app.world_mut().write_message(AppExit::Success);
         app.update();
         let no_checkpoint = slots::newest().expect("the fallback was saved");
         assert!(

@@ -255,7 +255,7 @@ impl Plugin for WorldPlugin {
                 weather::light_the_sky,
                 places::survey_around_stalker,
                 places::find_sites.run_if(resource_exists::<places::SitesFound>),
-                rescue::offer_rescue,
+                rescue::offer_rescue.before(crate::player::move_player),
                 rescue::flash_pad_beacons,
                 borscht::light_borscht_windows,
                 ground_fog::update_ground_fog,

@@ -1,6 +1,6 @@
 //! Cut scenes: a reel of camera shots over the running Zone, letterboxed and
 //! captioned. While one plays (`CutScene::Playing`) the follow camera stands
-//! aside, the stalker's keys and clicks are swallowed (all but quit, mute and
+//! aside, the stalker's keys and clicks are swallowed (all but the playtest shortcut, mute and
 //! save) and any click order is dropped, so the galosh settles and the stalker
 //! stands; Esc or Enter skips. The world goes on: a shimmer still crawls,
 //! Kirill still walks. A shot can be a black card, and can drain the colour.
@@ -15,8 +15,8 @@ use crate::states::{CutScene, InGamePhase};
 use crate::ui::text;
 use crate::world::{Indoors, Terrain, ViewFocus};
 
-/// Keys a cut scene leaves to the player: quit, mute, save.
-const KEPT: [KeyCode; 3] = [KeyCode::KeyQ, KeyCode::KeyN, KeyCode::F5];
+/// Keys a cut scene leaves to the player: playtest quit, mute, save.
+const KEPT: [KeyCode; 3] = [KeyCode::F12, KeyCode::KeyN, KeyCode::F5];
 /// How fast a card blacks out and the colour drains, per second.
 const CARD_RATE: f32 = 4.0;
 const DRAIN_RATE: f32 = 1.2;
