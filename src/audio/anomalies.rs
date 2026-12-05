@@ -1140,7 +1140,10 @@ mod tests {
             AnomalyKind::MerryGhost,
             1,
             Vec3::Z * 8.0,
-            whirls,
+            Cycle {
+                calm_until: 0.08,
+                next_strike: 0.0,
+            },
         );
         step(&mut far_ghost, 0.05);
         step(&mut far_ghost, 0.05);
