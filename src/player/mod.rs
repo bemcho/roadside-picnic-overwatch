@@ -51,8 +51,8 @@ use animation::{
 };
 pub(crate) use camera::OrbitCamera;
 use camera::{
-    Ears, LOOK_HEIGHT, fit_view_to_zoom, follow_player, grab_cursor_while_orbiting, orbit_camera,
-    pan_camera,
+    Ears, LOOK_HEIGHT, fit_view_to_zoom, follow_player, grab_cursor_while_orbiting, map_closed,
+    orbit_camera, pan_camera,
 };
 pub(crate) use death::{DeathOutcome, Maimed, Unreported, begin_dying, dying, motion, outcome};
 #[cfg(test)]
@@ -304,7 +304,10 @@ impl Plugin for PlayerPlugin {
                 Update,
                 (
                     orbit_camera.run_if(in_state(CutScene::Off)),
-                    pan_camera.run_if(in_state(CutScene::Off)),
+                    // The open map owns the arrow keys (`camera::map_closed`).
+                    pan_camera
+                        .run_if(in_state(CutScene::Off))
+                        .run_if(map_closed),
                     issue_move_order,
                     replan_order,
                     respawn_player,

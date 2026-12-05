@@ -332,8 +332,11 @@ pub(super) fn draw_pins(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use bevy::input::keyboard::{KeyboardFocusLost, keyboard_input_system};
+    use bevy::time::TimeUpdateStrategy;
 
     use crate::player::Player;
     use crate::player::lamps::{
@@ -342,6 +345,7 @@ mod tests {
     use crate::states::InGamePhase;
     use crate::states::InventoryView;
     use crate::ui::map::{FOG_SMOKE, KEYLINE, NOTE_FILL, PIN_FILL, ink};
+    use crate::ui::map_view::{arrow_slide, scroll_map};
     use crate::ui::tests::hud_app;
     use crate::world::{MARK_CAP, WorldClock, map};
     use crate::zone::collect::{Collectible, Hoard};
@@ -1050,6 +1054,105 @@ mod tests {
         assert_eq!(*app.world().resource::<MapView>(), held, "let go");
         slide(&mut app, Vec2::new(-100.0, 0.0));
         assert_eq!(*app.world().resource::<MapView>(), held, "stays let go");
+    }
+
+    /// The map's own arrow slide, with a fixed clock: a tenth of a second a
+    /// frame, so one held frame of a slide is measurable.
+    fn arrow_app() -> App {
+        let mut app = map_world();
+        app.add_systems(Update, (map_input, scroll_map, capture_note_keys).chain())
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                100,
+            )));
+        app.update();
+        app
+    }
+
+    fn show_map(app: &mut App, shown: bool) {
+        let visibility = if shown {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        let mut maps = app
+            .world_mut()
+            .query_filtered::<&mut Visibility, With<MapOverlay>>();
+        for mut map in maps.iter_mut(app.world_mut()) {
+            *map = visibility;
+        }
+    }
+
+    /// Holds the key down, as the OS does, and runs one frame.
+    fn hold_arrow(app: &mut App, key: KeyCode) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        app.update();
+    }
+
+    #[test]
+    fn the_arrows_slide_the_open_map_and_do_nothing_while_a_note_is_typed() {
+        let mut app = arrow_app();
+        app.insert_resource(MapView {
+            zoom: 2.0,
+            center: Vec2::splat(0.5),
+        });
+        let start = *app.world().resource::<MapView>();
+        hold_arrow(&mut app, KeyCode::ArrowRight);
+        let slid = *app.world().resource::<MapView>();
+        let step = arrow_slide(&start, Vec2::X, false, 0.1);
+        assert!(
+            (slid.center.x - start.center.x - step.x).abs() < 1e-5,
+            "east by a frame's tenth: {slid:?} from {start:?}"
+        );
+        assert_eq!(slid.center.y, start.center.y, "the other axis stays");
+        // Let go: the view stops where it is.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset(KeyCode::ArrowRight);
+        app.update();
+        assert_eq!(*app.world().resource::<MapView>(), slid);
+        // A note being typed owns the keyboard, the arrows with it.
+        right_click(&mut app);
+        assert!(
+            app.world().resource::<MapDraft>().typing(),
+            "the note is open"
+        );
+        hold_arrow(&mut app, KeyCode::ArrowRight);
+        assert_eq!(
+            *app.world().resource::<MapView>(),
+            slid,
+            "no slide into a note"
+        );
+        // The note closes: the arrows slide again.
+        type_key(&mut app, Key::Escape, None);
+        app.update();
+        assert!(!app.world().resource::<MapDraft>().typing());
+        hold_arrow(&mut app, KeyCode::ArrowRight);
+        assert!(
+            app.world().resource::<MapView>().center.x > slid.center.x,
+            "and slide again after it"
+        );
+    }
+
+    #[test]
+    fn a_closed_map_slides_nowhere() {
+        let mut app = arrow_app();
+        app.insert_resource(MapView {
+            zoom: 2.0,
+            center: Vec2::splat(0.5),
+        });
+        let view = *app.world().resource::<MapView>();
+        show_map(&mut app, false);
+        for key in [
+            KeyCode::ArrowRight,
+            KeyCode::ArrowLeft,
+            KeyCode::ArrowUp,
+            KeyCode::ArrowDown,
+        ] {
+            hold_arrow(&mut app, key);
+        }
+        assert_eq!(*app.world().resource::<MapView>(), view);
     }
 
     #[test]

@@ -138,12 +138,16 @@ impl Plugin for UiPlugin {
         .init_resource::<map_view::MapView>()
         .init_resource::<map_pins::MapDraft>()
         .init_resource::<MapMarks>()
-        // Before the game reads the wheel, clicks and keys the open map takes;
-        // the note's keys come after the click that may have opened the note.
+        // Before the game reads the wheel, clicks, keys and arrows the open map
+        // takes: the slide comes right after `map_input`, so the arrows are the
+        // map's before `Update` reads them (the camera's roam also stands down
+        // behind the open map, `player::camera::map_closed`), and before the
+        // note's keys, which come after the click that may have opened the note.
         .add_systems(
             PreUpdate,
             (
                 map_pins::map_input,
+                map_view::scroll_map,
                 map_pins::capture_note_keys.in_set(InputCapture),
             )
                 .chain()

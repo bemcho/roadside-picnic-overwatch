@@ -1,7 +1,7 @@
 //! Tactical orbit camera: scroll zooms from over the shoulder out to the whole
 //! map (pitch steepens with the zoom), right-drag rotates, and the arrow keys,
-//! middle-drag or the screen edges roam freely; P toggles the free camera, and C
-//! always finds the stalker again.
+//! middle-drag or the screen edges roam freely while the M map is closed; P
+//! toggles the free camera, and C always finds the stalker again.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -13,6 +13,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::render::{BALANCED, GpuQuality, LADDER};
 use crate::states::InGamePhase;
+use crate::ui::{MapOverlay, map_is_open};
 use crate::world::{CAMERA_FAR, StreamAnchor, TERRAIN_HALF_SIZE, Terrain, ViewFocus};
 
 use super::{Player, response, vehicle::Driving};
@@ -181,6 +182,14 @@ fn zoom_pitch(distance: f32) -> f32 {
     } else {
         tactical + (overview - tactical) * along(TACTICAL_DISTANCE, DISTANCE_LIMITS.1)
     }
+}
+
+/// The open map owns the arrow keys (M, `ui/map_view.rs::scroll_map`), so the
+/// roam stands down behind it: this is `pan_camera`'s run condition, and it is
+/// the one rule that keeps a held arrow from moving both the map and the
+/// camera.
+pub(super) fn map_closed(maps: Query<&Visibility, With<MapOverlay>>) -> bool {
+    !map_is_open(maps)
 }
 
 /// Roams the view with the arrow keys, a middle-button drag or the window edges.
@@ -354,8 +363,11 @@ pub(super) fn grab_cursor_while_orbiting(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::world::BASE;
+    use bevy::time::TimeUpdateStrategy;
 
     #[test]
     fn vehicle_alignment_eases_along_the_short_arc() {
@@ -434,6 +446,72 @@ mod tests {
         assert!(offset.z > 0.0 && offset.y > 0.0, "offset {offset}");
         assert!(offset.x.abs() < 1e-5);
         assert!((offset.length() - START_DISTANCE).abs() < 1e-4);
+    }
+
+    /// The roam with its run condition, a tenth of a second a frame, so a held
+    /// arrow moves the view a measurable step: the camera, the map (closed) and
+    /// the stalker.
+    fn roam_app() -> (App, Entity, Entity) {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<AccumulatedMouseMotion>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                100,
+            )))
+            .add_systems(Update, pan_camera.run_if(map_closed));
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.world_mut()
+            .spawn((Player::default(), Transform::from_xyz(40.0, 0.0, -120.0)));
+        let camera = app.world_mut().spawn(OrbitCamera::default()).id();
+        let map = app.world_mut().spawn((MapOverlay, Visibility::Hidden)).id();
+        app.update();
+        (app, camera, map)
+    }
+
+    fn free_focus(app: &App, camera: Entity) -> Option<Vec2> {
+        app.world()
+            .get::<OrbitCamera>(camera)
+            .expect("the orbit camera")
+            .free_focus
+    }
+
+    fn show_map(app: &mut App, map: Entity, shown: bool) {
+        let visibility = if shown {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        *app.world_mut()
+            .get_mut::<Visibility>(map)
+            .expect("the map's visibility") = visibility;
+    }
+
+    #[test]
+    fn a_held_arrow_roams_only_while_the_map_is_closed() {
+        let (mut app, camera, map) = roam_app();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ArrowRight);
+        app.update();
+        let roaming = free_focus(&app, camera).expect("the closed map lets the arrows roam");
+        assert!(roaming.x > 40.0, "east of the stalker, to {roaming}");
+        // The map opens with the arrow still held: the view stays where it is.
+        show_map(&mut app, map, true);
+        for frame in 0..3 {
+            app.update();
+            assert_eq!(
+                free_focus(&app, camera),
+                Some(roaming),
+                "the open map holds the view still on frame {frame}"
+            );
+        }
+        // Closed again with the arrow still held, the roam carries on.
+        show_map(&mut app, map, false);
+        app.update();
+        let again = free_focus(&app, camera).expect("roaming again");
+        assert!(again.x > roaming.x, "{again} against {roaming}");
     }
 
     #[test]

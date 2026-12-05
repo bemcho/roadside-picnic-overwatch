@@ -1,13 +1,15 @@
 //! How much of the M map shows: the wheel zooms around the pointer, from the
 //! whole world (the sheet, taller than the frame) in through the painted map
-//! (zoom 1, the default view) to a quarter of its width, and a drag slides the
-//! view anywhere on the sheet. The map is one sheet inside a clipping frame
-//! (`map::MapSheet`); scaling and sliding that sheet keeps everything on it
-//! aligned.
+//! (zoom 1, the default view) to a quarter of its width; a drag and the arrow
+//! keys slide the view anywhere on the sheet, the arrows half the visible sheet
+//! a second and three times that with Shift. The map is one sheet inside a
+//! clipping frame (`map::MapSheet`); scaling and sliding that sheet keeps
+//! everything on it aligned.
 
 use bevy::prelude::*;
 
 use super::map::{MapOverlay, MapSheet};
+use super::map_pins::MapDraft;
 use crate::world::{MAP_SIZE, PAINTED_AT, SHEET_SIZE};
 
 /// The most the map zooms in: a quarter of the painted map's width (and height) shows.
@@ -18,6 +20,13 @@ const FRAME_SPAN: Vec2 = Vec2::new(MAP_SIZE.x / SHEET_SIZE.x, MAP_SIZE.y / SHEET
 pub(super) const ZOOM_MIN: f32 = FRAME_SPAN.y;
 /// How much one notch of the wheel zooms.
 const ZOOM_STEP: f32 = 1.3;
+/// How fast a held arrow slides the map, in visible sheets a second, and how
+/// much faster it goes with Shift.
+const SLIDE_PER_SECOND: f32 = 0.5;
+const SLIDE_SHIFT: f32 = 3.0;
+/// The longest frame the slide takes at its word, in seconds: a hitch must not
+/// throw the view across the world.
+const SLIDE_MAX_STEP: f32 = 0.1;
 
 /// The part of the map in view: `center` is a share of the whole sheet
 /// (0..1 across and down), `zoom` how many times larger than the painted map
@@ -89,6 +98,67 @@ impl MapView {
         }
         .clamped()
     }
+
+    /// Slid so the view moves `by` across the sheet, a share of its width and
+    /// height (east and south positive), clamped to its edges as a drag is.
+    pub fn slid(self, by: Vec2) -> Self {
+        Self {
+            center: self.center + by,
+            ..self
+        }
+        .clamped()
+    }
+}
+
+/// Where the arrows carry the view in `seconds`: `held` is +1 for right and
+/// down, -1 for left and up, and the slide is half the visible sheet a second,
+/// three times that with Shift, normalised so a diagonal is no faster than a
+/// straight line, and never more than a tenth of a second's worth at a time.
+/// The straight slide is half the visible sheet whichever way it goes; a
+/// diagonal covers the same distance across the frame, its two axes normalised
+/// first so it is no faster than a straight slide.
+pub(super) fn arrow_slide(view: &MapView, held: Vec2, shift: bool, seconds: f32) -> Vec2 {
+    if held == Vec2::ZERO {
+        return Vec2::ZERO;
+    }
+    let pace = SLIDE_PER_SECOND * if shift { SLIDE_SHIFT } else { 1.0 };
+    let step = seconds.clamp(0.0, SLIDE_MAX_STEP);
+    held.normalize() * FRAME_SPAN / view.zoom * pace * step
+}
+
+/// While the open map owns the keyboard, a held arrow slides it (see
+/// [`arrow_slide`]). A note being typed owns the keyboard whole, so the arrows
+/// do nothing then; the camera's own roam stands down behind the open map
+/// (`player::camera::map_closed`), so no key moves two things at once.
+///
+/// This runs in `map_input`'s place (chained right after it, before the note's
+/// capture and before anything in `Update` reads a key), and it writes the view
+/// only when it really moves, so an idle map redraws nothing.
+pub(super) fn scroll_map(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    maps: Query<&Visibility, With<MapOverlay>>,
+    draft: Res<MapDraft>,
+    mut view: ResMut<MapView>,
+) {
+    if draft.typing() || !super::map::map_is_open(maps) {
+        return;
+    }
+    let held = Vec2::new(
+        f32::from(keys.pressed(KeyCode::ArrowRight)) - f32::from(keys.pressed(KeyCode::ArrowLeft)),
+        f32::from(keys.pressed(KeyCode::ArrowDown)) - f32::from(keys.pressed(KeyCode::ArrowUp)),
+    );
+    let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let step = arrow_slide(&view, held, shift, time.delta_secs());
+    if step == Vec2::ZERO {
+        return;
+    }
+    // Written only when the view really moves, so an idle map reports nothing
+    // changed and redraws nothing (`apply_view` reads it).
+    let slid = view.slid(step);
+    if slid != *view {
+        *view = slid;
+    }
 }
 
 /// Sizes and slides the sheet to the view while the map is shown.
@@ -118,6 +188,8 @@ pub(super) fn apply_view(
 
 #[cfg(test)]
 mod tests {
+    use std::f32::consts::FRAC_1_SQRT_2;
+
     use super::*;
 
     const EDGE: Vec2 = Vec2::new(0.9, 0.2);
@@ -227,5 +299,138 @@ mod tests {
         // Whole world in view: nothing to slide.
         let wide = default.zoomed(-50.0, EDGE);
         assert_eq!(wide.dragged(Vec2::splat(0.3)), wide);
+    }
+
+    /// A view zoomed in from the default, centred.
+    fn zoomed_in(zoom: f32) -> MapView {
+        MapView {
+            zoom,
+            center: Vec2::splat(0.5),
+        }
+    }
+
+    /// The share of the sheet the frame shows, at a view.
+    fn visible(view: MapView) -> Vec2 {
+        FRAME_SPAN / view.zoom
+    }
+
+    /// A slide across the sheet as a share of the frame, which is what moves on
+    /// screen.
+    fn frame(view: MapView, by: Vec2) -> Vec2 {
+        by * view.zoom / FRAME_SPAN
+    }
+
+    #[test]
+    fn the_arrows_slide_half_the_visible_sheet_a_second_at_any_zoom() {
+        for zoom in [2.0, 4.0] {
+            let view = zoomed_in(zoom);
+            for held in [Vec2::X, Vec2::Y, -Vec2::X, -Vec2::Y] {
+                let second = arrow_slide(&view, held, false, 1.0);
+                assert!(
+                    (second - 0.5 * visible(view) * held).abs().max_element() < 1e-6,
+                    "{second} at zoom {zoom}, held {held}"
+                );
+                let half = arrow_slide(&view, held, false, 0.5);
+                assert!((half - 0.5 * second).abs().max_element() < 1e-6);
+                // It is the same share of the frame whichever way it goes.
+                let across = frame(view, second).length();
+                assert!((across - 0.5).abs() < 1e-5, "{across} of the frame");
+            }
+            // The view follows the slide, and keeps its zoom.
+            let step = arrow_slide(&view, Vec2::X, false, 1.0);
+            let slid = view.slid(step);
+            assert!((slid.center.x - view.center.x - step.x).abs() < 1e-6);
+            assert_eq!(slid.center.y, view.center.y);
+            assert_eq!(slid.zoom, view.zoom);
+        }
+    }
+
+    #[test]
+    fn shift_slides_three_times_as_fast_and_a_diagonal_no_faster_than_a_line() {
+        let view = zoomed_in(4.0);
+        let plain = arrow_slide(&view, Vec2::X, false, 0.5);
+        let hurried = arrow_slide(&view, Vec2::X, true, 0.5);
+        assert!((hurried - 3.0 * plain).abs().max_element() < 1e-6);
+        // A diagonal covers the frame no faster than a straight slide, and both
+        // of its axes share it.
+        let straight = frame(view, arrow_slide(&view, Vec2::X, false, 0.5));
+        let diagonal = frame(view, arrow_slide(&view, Vec2::new(1.0, -1.0), false, 0.5));
+        assert!((diagonal.length() - straight.length()).abs() < 1e-6);
+        assert!((diagonal.x - straight.x * FRAC_1_SQRT_2).abs() < 1e-6);
+        assert!((diagonal.y + straight.x * FRAC_1_SQRT_2).abs() < 1e-6);
+        // Opposite arrows pull equally, and no time no slide.
+        assert_eq!(arrow_slide(&view, Vec2::ZERO, false, 0.5), Vec2::ZERO);
+        assert_eq!(arrow_slide(&view, Vec2::ONE, false, 0.0), Vec2::ZERO);
+    }
+
+    #[test]
+    fn a_slide_stops_at_the_sheets_edges_on_every_side() {
+        let view = zoomed_in(4.0);
+        for held in [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y] {
+            let mut slid = view;
+            for _ in 0..200 {
+                slid = slid.slid(arrow_slide(&slid, held, true, SLIDE_MAX_STEP));
+            }
+            let (low, high) = (slid.to_map(Vec2::ZERO), slid.to_map(Vec2::ONE));
+            assert!(
+                low.min_element() >= -1e-5 && high.max_element() <= 1.0 + 1e-5,
+                "held {held} slid off the sheet: {low} to {high}"
+            );
+            // The edge it ran into lies on the sheet's own edge, and the other
+            // axis has not moved.
+            let (axis, wanted) = match (held.x, held.y) {
+                (x, _) if x > 0.0 => (0, 1.0),
+                (x, _) if x < 0.0 => (0, 0.0),
+                (_, y) if y > 0.0 => (1, 1.0),
+                _ => (1, 0.0),
+            };
+            let reached = if wanted > 0.5 { high[axis] } else { low[axis] };
+            assert!((reached - wanted).abs() < 1e-5, "held {held}: {reached}");
+            assert!(
+                (slid.center[1 - axis] - view.center[1 - axis]).abs() < 1e-5,
+                "held {held} moved the other axis"
+            );
+        }
+    }
+
+    #[test]
+    fn a_slide_is_a_drag_of_the_same_share_and_stops_where_a_drag_stops() {
+        let view = MapView {
+            zoom: 2.5,
+            center: Vec2::new(0.3, 0.7),
+        };
+        for by in [Vec2::new(0.1, -0.05), Vec2::new(0.4, -0.9), Vec2::splat(2.0)] {
+            let slid = view.slid(by);
+            let dragged = view.dragged(-by * view.zoom / FRAME_SPAN);
+            assert!(
+                (slid.center - dragged.center).abs().max_element() < 1e-5,
+                "{by}: {slid:?} against {dragged:?}"
+            );
+            assert_eq!(slid.zoom, dragged.zoom);
+        }
+    }
+
+    #[test]
+    fn nothing_slides_while_the_whole_world_is_in_view() {
+        let wide = MapView::default().zoomed(-50.0, EDGE);
+        assert_eq!(wide.zoom, ZOOM_MIN);
+        for held in [Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y, Vec2::ONE] {
+            let step = arrow_slide(&wide, held, true, SLIDE_MAX_STEP);
+            assert_eq!(wide.slid(step), wide, "held {held} at the whole world");
+        }
+    }
+
+    #[test]
+    fn a_hitch_slides_no_further_than_a_tenth_of_a_second() {
+        let view = zoomed_in(2.0);
+        let tenth = arrow_slide(&view, Vec2::X, false, SLIDE_MAX_STEP);
+        assert_eq!(arrow_slide(&view, Vec2::X, false, 1.0), tenth);
+        assert_eq!(arrow_slide(&view, Vec2::X, false, 60.0), tenth);
+        assert_eq!(arrow_slide(&view, Vec2::X, false, 0.0), Vec2::ZERO);
+        assert_eq!(
+            arrow_slide(&view, Vec2::X, false, -0.5),
+            Vec2::ZERO,
+            "a clock that went backwards"
+        );
     }
 }
