@@ -2183,19 +2183,21 @@ mod tests {
     // member, a creature (any body that is not the stalker) finds nothing, and
     // neither does the Zone without a stalker.
     fn creatures_and_the_crew_passing_find_nothing() {
-        let mut world = passage_world();
-        let arthur = arthur_at(&mut world, 0.0, Gait::Walk);
-        let kirill = crew_at(&mut world, Who::Kirill, 0.3, Gait::Walk);
-        let creature = world.spawn(Transform::default()).id();
-        assert!(pass(&mut world).is_empty(), "no stalker at all");
-        let stalker = walker(&mut world, Vec3::new(50.0, 0.0, 0.0));
-        for step in 0..3 {
-            let at = Vec3::new(-3.0 + 3.0 * step as f32, 0.0, 0.0);
-            for body in [arthur, kirill, creature] {
-                move_to(&mut world, body, at);
+        // Each case has exactly one body, so a lost `With<Player>` would find it.
+        let bodies: [fn(&mut World) -> Entity; 4] = [
+            |world| arthur_at(world, 0.0, Gait::Walk),
+            |world| crew_at(world, Who::Kirill, 0.3, Gait::Walk),
+            |world| world.spawn(Transform::default()).id(),
+            |world| world.spawn((Player::default(), Slung, Transform::default())).id(),
+        ];
+        for spawn in bodies {
+            let mut world = passage_world();
+            assert!(pass(&mut world).is_empty(), "no stalker at all");
+            let body = spawn(&mut world);
+            for step in 0..3 {
+                move_to(&mut world, body, Vec3::new(-3.0 + 3.0 * step as f32, 0.0, 0.0));
+                assert!(pass(&mut world).is_empty());
             }
-            move_to(&mut world, stalker, Vec3::new(50.0, 0.0, 0.0));
-            assert!(pass(&mut world).is_empty());
         }
     }
 
@@ -2215,6 +2217,8 @@ mod tests {
         world.write_message(Respawn);
         move_to(&mut world, stalker, Vec3::new(3.0, 0.0, 0.0));
         assert!(pass(&mut world).is_empty(), "set down at the far side");
+        // The frame after a respawn only seeds the next segment.
+        assert!(pass(&mut world).is_empty(), "seeded at the far side");
         move_to(&mut world, stalker, Vec3::new(-3.0, 0.0, 0.0));
         assert_eq!(pass(&mut world), vec![1], "travel resumes after it");
 

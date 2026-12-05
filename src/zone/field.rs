@@ -109,7 +109,7 @@ impl AnomalyField<'_, '_> {
     /// Every anomaly the straight path from `from` to `to` enters: the
     /// stalker's travel between two frames, so a fast car or a hitch frame
     /// cannot skip a small footprint. Each is read at the path's deepest
-    /// point inside it (`swept_edge`).
+    /// point inside it (`swept_deepest`).
     pub(crate) fn swept(&self, from: Vec3, to: Vec3) -> impl Iterator<Item = FieldHit> {
         let middle = from.midpoint(to);
         let half = from.distance(to) / 2.0;

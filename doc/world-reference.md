@@ -57,13 +57,17 @@ it (`anomalies::find_killer` reads `Died` for `Who::Stalker` with a
 `Cause::Anomaly` index; a cobweb's `Cause::HeartFailure` finds nothing, for
 the stalker dies elsewhere and the game never tells the cobweb's part, test
 `the_stalkers_death_in_an_anomaly_finds_it`; `anomalies::record_finds` runs
-it right before `record_found` in the Running chain, so the killer is on the
+it before `record_found` in the Running chain, so the killer is on the
 `Discoveries` list the frame of the death and a Chapter 4 retry keeps it, test
 `the_killer_reaches_the_discoveries_and_survives_a_retry`), a nut they threw
 (G, `nuts.rs`: it finds any kind it lands in, reacting or not, test
 `a_nut_finds_every_kind_it_lands_in_and_none_it_misses`), a thing they threw (J, or R with a stone, `thrown.rs`), or laid
 down (U, or R's put-down, `carry.rs`/`dropped.rs` through the `Landed` message
-and `thrown::find_by_landing`) that comes down in it. No distance finds one,
+and `thrown::find_by_landing`) that comes down in it, or their own passage
+through it (`anomalies::find_passage`: the path travelled since the last
+frame, on foot or in the hull of a vehicle they drive while it moves, the
+cobweb excepted, test `a_driven_moving_hull_finds_it_and_a_parked_wrecked_or_slung_one_does_not`).
+Walking close, without entering, finds none,
 and neither do the `obvious()` kinds at the start, a Mutt's or machine's
 death, a wrecked car (`hulls.rs`), a ghost's shove or a crew member's or
 Arthur's death (tests `the_stalkers_death_in_an_anomaly_finds_it`,

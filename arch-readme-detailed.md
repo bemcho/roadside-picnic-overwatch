@@ -2833,8 +2833,8 @@ Why it is built this way:
   `PASSAGE_JUMP` 12 m, a respawn or load, or a change of ride joins no
   segment); not the obvious kinds at the start, nor any other body's death
   or passage. `record_finds` runs
-  `find_killer` right before `record_found`, so a death is on the list the
-  frame it happens and a Chapter 4 retry keeps it. `record_found` reacts
+  `find_killer` and `find_passage` before `record_found`, so a death is on
+  the list the frame it happens and a Chapter 4 retry keeps it. `record_found` reacts
   to `Added<Found>` once: the save's `Discoveries`. No stakes and no hover
   text: the stalker's own nuts and the map's pencil marks (`ui/map.rs`) are
   all he has. Click orders do not steer round found anomalies either (the
@@ -3274,8 +3274,9 @@ walk is lost."; at 4.5 s `mourn` asks `walk_retry`. On the walk with a save
 `Discoveries` and `Explored` present it writes `LoadSave(retry(newest, found,
 explored))`, otherwise `Respawn` as ever. `retry` keeps what the fatal try found
 and surveyed (the union of the two `found` lists and survey grids) over the
-save's own state, so the anomaly that killed stays marked (by design a retry
-keeps what the failed walk learned). The load is the ordinary one (section 4:
+save's own state, so the anomaly that killed and every one the fatal try
+passed through stay marked (by design a retry keeps what the failed walk
+learned: all of `Discoveries`). The load is the ordinary one (section 4:
 `apply_load` writes `Respawn`, `restore_progress` writes `SaveRestored`);
 `restore_progress` sets `Walk::starting()` or `Walk::finished()` from the save's
 `chapter_four`, `end_on_restore` clears `UnderWay` and `keep_arthur` puts Arthur
