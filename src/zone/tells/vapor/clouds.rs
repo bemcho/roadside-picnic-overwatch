@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use super::super::super::anomalies::{Anomaly, Cycle, phase};
 use super::super::super::footprint::Footprint;
 use super::Cloud;
+use crate::player::PlayerCamera;
 use crate::world::{Terrain, Weather, lattice_hash};
 
 /// How high a cloud hovers over the ground under it (m).
@@ -22,6 +23,10 @@ const BOB: f32 = 0.25;
 /// How far a cloud's puffs reach from its middle (m): the clearance it keeps
 /// from the outline.
 pub(super) const CLOUD_MARGIN: f32 = 2.4;
+/// Clouds farther than this from the camera (m) are hidden and not moved:
+/// the ground under each is sampled only for the few near ones, not for all
+/// of the map's clouds every frame.
+const CLOUD_REACH: f32 = 300.0;
 /// The most the wind pushes a cloud off its loop (m).
 const WIND_DRIFT: f32 = 3.0;
 
@@ -182,29 +187,33 @@ pub(super) fn stand_clouds(
 }
 
 /// Floats each cloud over its patch: along its loop, 2 m over the ground
-/// beneath it, hidden while the patch is calm.
+/// beneath it, hidden while the patch is calm or far from the camera.
 pub(in crate::zone) fn drift_clouds(
     time: Res<Time>,
     weather: Res<Weather>,
     terrain: Res<Terrain>,
+    cameras: Query<&GlobalTransform, With<PlayerCamera>>,
     patches: Query<(&Anomaly, &Cycle, &GlobalTransform, &Children), With<Cloud>>,
     mut clouds: Query<(&PetCloud, &mut Transform, &mut Visibility)>,
 ) {
+    let Ok(camera) = cameras.single() else {
+        return;
+    };
     let t = time.elapsed_secs();
     for (anomaly, cycle, at, children) in &patches {
-        let calm = phase(cycle, t).calm;
-        let footprint = anomaly.footprint();
         let centre = at.translation();
+        let hidden = phase(cycle, t).calm || centre.distance(camera.translation()) > CLOUD_REACH;
+        let footprint = anomaly.footprint();
         for child in children {
             let Ok((cloud, mut pose, mut shown)) = clouds.get_mut(*child) else {
                 continue;
             };
-            shown.set_if_neq(if calm {
+            shown.set_if_neq(if hidden {
                 Visibility::Hidden
             } else {
                 Visibility::Inherited
             });
-            if calm {
+            if hidden {
                 continue;
             }
             let offset = cloud_offset(
@@ -308,6 +317,10 @@ mod tests {
             .insert_resource(terrain.clone())
             .add_systems(Update, drift_clouds);
         let at = Vec3::new(-300.0, terrain.height_at(-300.0, 200.0), 200.0);
+        app.world_mut().spawn((
+            PlayerCamera,
+            GlobalTransform::from(Transform::from_translation(at + Vec3::new(20.0, 10.0, 0.0))),
+        ));
         let patch = app
             .world_mut()
             .spawn((
@@ -347,5 +360,47 @@ mod tests {
             found,
             cloud_count(Anomaly::new(AnomalyKind::HeatPatch, 3).radius)
         );
+    }
+
+    #[test]
+    fn clouds_far_from_the_camera_are_hidden_and_left_alone() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Weather::default())
+            .insert_resource(Terrain::new())
+            .add_systems(Update, drift_clouds);
+        app.world_mut().spawn((
+            PlayerCamera,
+            GlobalTransform::from(Transform::from_xyz(-300.0 + CLOUD_REACH + 50.0, 5.0, 200.0)),
+        ));
+        let anomaly = Anomaly::new(AnomalyKind::HeatPatch, 3);
+        let patch = app
+            .world_mut()
+            .spawn((
+                Anomaly::new(AnomalyKind::HeatPatch, 3),
+                Cycle::default(),
+                Cloud,
+                GlobalTransform::from(Transform::from_xyz(-300.0, 0.0, 200.0)),
+            ))
+            .id();
+        let look = (
+            Handle::<Mesh>::default(),
+            Handle::<StandardMaterial>::default(),
+        );
+        let mut commands = app.world_mut().commands();
+        stand_clouds(&mut commands, patch, &anomaly, &look);
+        app.world_mut().flush();
+        app.update();
+        let world = app.world_mut();
+        let mut query = world.query::<(&PetCloud, &Transform, &Visibility)>();
+        let seen: Vec<(Vec3, Visibility)> = query
+            .iter(world)
+            .map(|(_, pose, shown)| (pose.translation, *shown))
+            .collect();
+        assert_eq!(seen.len(), cloud_count(anomaly.radius));
+        for (at, shown) in seen {
+            assert_eq!(shown, Visibility::Hidden);
+            assert_eq!(at, Vec3::ZERO, "not moved, so no ground was sampled");
+        }
     }
 }

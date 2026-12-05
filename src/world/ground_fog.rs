@@ -94,8 +94,7 @@ const MIST_REACH: (f32, f32) = (720.0, 550.0);
 /// Cloud cover aloft from a clear day (a few fair-weather puffs) to a rainy one.
 const CLOUD_COVER: (f32, f32) = (0.3, 0.6);
 
-/// Where the fog turns to dense vapor, set by the zone's heat patches and
-/// burning fluff (`zone/tells/vapor.rs`) and read by `update_ground_fog`.
+/// Where the fog turns to dense vapor, set by the zone's burning fluff (`zone/tells/vapor.rs`) and read by `update_ground_fog`.
 #[derive(Resource, Default, Debug, PartialEq)]
 pub(crate) struct VaporFog {
     /// (x, z, radius, strength) of the nearest patches; strength 0 is none.

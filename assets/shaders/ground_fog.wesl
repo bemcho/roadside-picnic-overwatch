@@ -62,7 +62,7 @@ struct GroundFog {
     // The clear pocket the view keeps: the focus (x, z), the radius it is
     // clear around the focus and the distance clear from the camera (m).
     mist_clear: vec4<f32>,
-    // Dense vapor over the nearest heat patches and fluff: each (x, z, radius,
+    // Dense vapor over the nearest burning fluff: each (x, z, radius,
     // strength), none where the strength is 0.
     vapor: array<vec4<f32>, 4>,
     // The vapor's top (m above the ground, 0 while none stands) and its

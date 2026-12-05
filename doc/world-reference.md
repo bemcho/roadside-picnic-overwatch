@@ -312,8 +312,8 @@ the stalker stands still.
   contrast (a house 50 m away still shows at about a quarter of its contrast),
   densest on the ground and thinning upward, its top rising and falling
   between 1.5 and 8 m; the two blend over 60 m across the Perimeter. Drifting
-  banks fray its edges, and billows and wind break it up. Over a heat patch
-  or burning fluff the fog turns to dense vapor (`vapor_over_patches`, up to
+  banks fray its edges, and billows and wind break it up. Over burning fluff
+  (not heat patches: their clouds are separate puffs) the fog turns to dense vapor (`vapor_over_patches`, up to
   four patches at a time; see **Pillars of vapor** under Anomalies). Under an upscaler
   the pass draws into the main pass's smaller render area
   (`MainPassResolutionOverride`) and maps pixels by that area, so the fog stays
@@ -1918,7 +1918,7 @@ the stalker stands still.
   | Merry ghost | dead leaves circle and tumble in its dust devil over a heap of planks; calm after | a rising whistle (a bigger one's lower: pitch / sqrt(size)), a gust as it whirls (louder the bigger; the birds flush) | flings a nut up; shoves or kills while it plays |
   | Shadow | a tyre whose shadow falls toward the sun | silent | harmless |
   | Green lightning | lilac sparks for 1.5 s, then a bolt; scorched glassy streaks across a linked pair's gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
-  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; pillars of vapor on one patch in three, a small dense-fog cloud on the other two (see below); steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
+  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; pillars of vapor on one patch in three, 1-4 small pet clouds hovering at 2 m on the other two (see below), no fog cover; steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
   | Crawling shimmer | a refracting lump of air drifting ±45 m, by its row's size and pace (below) | ticks like a clock, as fast as it drifts | takes whatever moves |
 
   **Pillars of vapor** (`zone/tells/vapor.rs`): burning fluff and one heat
@@ -1939,8 +1939,8 @@ the stalker stands still.
   fading into the ordinary fog from 0.45 of the patch's radius out to its
   rim, so no clean line shows. Its strength is 0 in clear air and grows with
   the fog tendency (from 0.15, full by 0.5) and the patch's size; the march
-  only reaches up for it while some source is on. The streamed tile's
-  anomalies bring their pillars, so no budget beyond the tier's cap is spent.
+  only reaches up for it while some source is on. No budget beyond
+  the tier's cap is spent on pillars.
 
   **Small clouds** (heat patches only): the other two in three heat patches
   stand no pillar; they carry a `Cloud` marker and 1 to 4 small pet clouds
@@ -1954,7 +1954,7 @@ the stalker stands still.
   whine, steam after rain, effect, K, the nut's reveal). The count comes from
   the patch's radius (`cloud_count`, the real heat rows run 7.3 to 19.2 m):
   1 under 10 m, 2 under 13 m, 3 under 16 m, 4 above. Each cloud is a child of
-  the patch, a soft puff about 3 m across (one shared mesh of five overlapping
+  the patch, a soft puff about 4.7 m wide and 2.4 m tall (the mesh scaled 3x; one shared mesh of five overlapping
   lobes, each three nested shells of vertex alpha 0.17, and one shared
   alpha-blended `StandardMaterial`; no per-cloud clone), hovering 2 m over
   the ground under it (`Terrain::height_at`, so it follows slopes) with a

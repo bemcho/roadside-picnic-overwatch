@@ -498,23 +498,37 @@ mod tests {
     }
 
     #[test]
-    fn a_heat_patch_covers_no_fog() {
+    fn burning_fluff_feeds_the_fog_pass_and_a_heat_patch_does_not() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .insert_resource(Weather::default())
+            .insert_resource(Weather {
+                fog: 1.0,
+                ..default()
+            })
             .insert_resource(WorldClock::default())
             .init_resource::<VaporFog>()
             .add_systems(Update, feed_vapor_fog);
         app.world_mut()
             .spawn((PlayerCamera, GlobalTransform::default()));
-        app.world_mut().spawn((
-            Anomaly::new(AnomalyKind::HeatPatch, 5),
-            Cycle::default(),
-            GlobalTransform::from(Transform::from_xyz(10.0, 0.0, 0.0)),
-        ));
-        app.world_mut().resource_mut::<Weather>().fog = 1.0;
+        let heat = Anomaly::new(AnomalyKind::HeatPatch, 5);
+        let fluff = Anomaly::new(AnomalyKind::BurningFluff, 6);
+        let radius = fluff.radius;
+        for (anomaly, x) in [(heat, 5.0), (fluff, 10.0)] {
+            app.world_mut().spawn((
+                anomaly,
+                Cycle::default(),
+                GlobalTransform::from(Transform::from_xyz(x, 0.0, 0.0)),
+            ));
+        }
         app.update();
-        assert_eq!(*app.world().resource::<VaporFog>(), VaporFog::default());
+        let fog = app.world().resource::<VaporFog>();
+        let strength = vapor_strength(1.0, radius);
+        assert!(strength > 0.0);
+        assert_eq!(
+            fog.sources[0],
+            Vec4::new(10.0, 0.0, radius * 1.15, strength)
+        );
+        assert_eq!(fog.sources[1], Vec4::ZERO, "the heat patch took no slot");
     }
 
     #[test]

@@ -72,7 +72,7 @@ pub(crate) struct GroundFog {
     /// The view's clear pocket: the focus (x, z), the radius clear around it
     /// and the distance clear from the camera.
     pub(super) mist_clear: Vec4,
-    /// Dense vapor over the nearest heat patches and fluff, where the fog
+    /// Dense vapor over the nearest burning fluff, where the fog
     /// thickens: each (x, z, radius, strength), none where the strength is 0.
     pub(super) vapor: [Vec4; VAPOR_SOURCES],
     /// The dense vapor's top (m above the ground, 0 while none stands) and
