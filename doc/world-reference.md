@@ -1499,8 +1499,10 @@ the stalker stands still.
   the looks too (a heat patch leaves Mutts alone, `zone/senses.rs`, so heat
   scorches machine wrecks only). Seen in walks on 2026-12-05 against the
   same walks on main (`--place machine` into heat patch 151, `--place mutt`
-  into jelly 442, stalker 10 m off, noon): the scorched wreck is darker and
-  its embers are out; the jelly's body could not be told from main's, the
+  into jelly 442, stalker 8 to 10 m off, noon): the scorched wreck is darker
+  (about 0.74 of main's mean luminance) and its orange flecks are dimmer (they
+  are texture colour: the machine has no emissive, so the soot's emissive cut
+  changes nothing); the jelly's body could not be told from main's, the
   same dark blue blob lies over the jelly's centre with and without the looks
   (the sheen is unseen, see the todo item). A bolt left no body in the walk (a
   bolt strikes only now and then). Each is made once per source
