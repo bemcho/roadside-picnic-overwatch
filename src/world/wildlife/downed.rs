@@ -325,7 +325,11 @@ mod tests {
         let lying = |app: &App, id| *app.world().get::<Transform>(id).unwrap();
         let [flat, sunk, wrung, felled] = bodies.map(|id| lying(&app, id));
         assert!(flat.scale.y < 0.4 * pose.scale.y && flat.rotation == pose.rotation);
-        assert!(sunk.translation.y < pose.translation.y - 0.3 * pose.scale.x);
+        let submerged_depth = (felled.translation.y - sunk.translation.y) / pose.scale.x;
+        assert!(
+            (0.09..0.2).contains(&submerged_depth),
+            "the jelly holds the body just below the normal fallen pose: {submerged_depth}"
+        );
         assert!(wrung.scale.x < pose.scale.x && wrung.rotation != felled.rotation);
         assert!(felled.scale == pose.scale && felled.rotation != pose.rotation);
         for id in bodies {

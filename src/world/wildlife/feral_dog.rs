@@ -534,6 +534,7 @@ mod tests {
     use bevy::transform::TransformSystems;
     use bevy::world_serialization::WorldSerializationPlugin;
 
+    use super::super::looks::{ColloidMaterial, Dressed, dress_bodies};
     use super::*;
     use crate::render::{SeenRigs, freeze_unseen_rigs, note_seen_rigs};
     use crate::states::InGamePhase;
@@ -679,7 +680,8 @@ mod tests {
             bevy::animation::AnimationPlugin,
             GltfPlugin::default(),
         ))
-        .insert_resource(CompressedImageFormatSupport(CompressedImageFormats::BC));
+        .insert_resource(CompressedImageFormatSupport(CompressedImageFormats::BC))
+        .init_asset::<StandardMaterial>();
         app.finish();
         app.cleanup();
         let server = app.world().resource::<AssetServer>().clone();
@@ -1079,7 +1081,6 @@ mod tests {
             "fallen mesh ground clearance: {failures:?}"
         );
 
-        use super::super::looks::{ColloidMaterial, Dressed, dress_bodies};
         use crate::zone::remains::Pose;
         app.init_asset::<ColloidMaterial>()
             .add_systems(Update, dress_bodies);
@@ -1189,6 +1190,7 @@ mod tests {
             .insert_resource(State::new(InGamePhase::Running))
             .init_resource::<crate::zone::RemainsLog>()
             .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<Assets<ColloidMaterial>>()
             .insert_resource(DogLook {
                 scene: Handle::default(),
                 graph: Handle::default(),
