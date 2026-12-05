@@ -34,7 +34,7 @@ impl Look {
             Self::Scorched => {
                 // Soot: dark, dull and no longer glowing as it did.
                 paint.base_color = paint.base_color.darker(0.65);
-                paint.emissive = paint.emissive * 0.3;
+                paint.emissive *= 0.3;
                 paint.perceptual_roughness = paint.perceptual_roughness.max(0.9);
                 paint.metallic = 0.0;
             }
@@ -61,6 +61,14 @@ pub(super) struct Dressed {
 /// The made looks, by the material they were made from.
 type Made = HashMap<(AssetId<StandardMaterial>, Look), Handle<StandardMaterial>>;
 
+/// Bodies lying or dressed, with what they wear.
+type Bodies<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, Option<&'static Downed>, Option<&'static Dressed>),
+    Or<(With<Downed>, With<Dressed>)>,
+>;
+
 /// Dresses each body in the look its pose calls for, and undresses one
 /// that rises or lies otherwise. A body whose model is not there yet is
 /// tried again next frame.
@@ -68,7 +76,7 @@ pub(in crate::world) fn dress_bodies(
     mut commands: Commands,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut made: Local<Made>,
-    bodies: Query<(Entity, Option<&Downed>, Option<&Dressed>), Or<(With<Downed>, With<Dressed>)>>,
+    bodies: Bodies,
     children: Query<&Children>,
     mut meshes: Query<&mut MeshMaterial3d<StandardMaterial>>,
 ) {
