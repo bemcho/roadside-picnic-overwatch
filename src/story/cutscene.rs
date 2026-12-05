@@ -577,6 +577,7 @@ mod tests {
     /// reset takes the key from `ButtonInput`, while the message stays.
     #[test]
     fn a_swallowed_press_never_switches_the_head_lamp() {
+        use bevy::input::ButtonState;
         use bevy::input::keyboard::{Key, KeyboardFocusLost, KeyboardInput, keyboard_input_system};
 
         use crate::player::lamps::{HeadLampMode, head_lamp, light_night_lamps};
