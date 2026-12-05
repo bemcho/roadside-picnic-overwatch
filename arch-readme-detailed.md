@@ -2789,7 +2789,10 @@ pencil loops, birds and pins aligned. `map_pins::map_input` runs in `PreUpdate`
 after `InputSystems`: with the pointer over the open map it takes the wheel and
 the clicks (clearing them from the game's inputs); `capture_note_keys`, chained
 right after it, takes every key while a pin's note is open, including the keys of
-the frame the click opened it. The player's pins are `world::MapMarks` (saved as `mark`
+the frame the click opened it, and takes the draft mutably only when a press
+arrives, so an idle open note marks nothing changed and the pins are not rebuilt
+every frame. A drag held still writes neither the view nor the pin. The
+player's pins are `world::MapMarks` (saved as `mark`
 lines). Each painted Zone site (icon and name) wears a smoke `MapSiteCover`
 node, sized from the baked `SITE_COVERS` rectangles
 (`tools/bake_site_covers.py` -> `world/site_covers.rs`; two rows where one box
