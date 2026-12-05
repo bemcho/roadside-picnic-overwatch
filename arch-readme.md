@@ -268,8 +268,9 @@ systems:
    driver headroom. The hold lasts until the respawn or load is applied and
    through its 3 s real-time settle. Another death starts the death hold
    again. An ordinary load or respawn gets just the settle. A 10-minute
-   real-time bug safety net releases a death hold with no applied respawn
-   or load and logs a warning once.
+   real-time bug safety net (counted from the last frame the death splash
+   was up) releases a death hold with no applied respawn or load and logs a
+   warning once; a genuine mourning never trips it.
 
 The preload list is also a contract. If a model is needed during `OnEnter` and
 is not preloaded, the splash can report ready before that asset is available.

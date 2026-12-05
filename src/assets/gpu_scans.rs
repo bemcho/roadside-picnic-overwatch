@@ -286,6 +286,15 @@ impl GpuScans {
         self.shortage_warned = false;
     }
 
+    /// The death splash (`InGamePhase::Dead`) is up this frame: the mourning is
+    /// genuine however long frames stall, so the orphaned-death watchdog starts
+    /// over. Nothing to do outside a death hold.
+    pub fn mourning(&mut self, now: f32) {
+        if let RelocationHold::Dead { since } = &mut self.relocation {
+            *since = now;
+        }
+    }
+
     /// The respawn or load was applied: hold for the destination's uploads
     /// for three more seconds, even for a relocation without a death.
     pub fn respawned(&mut self, now: f32) {
@@ -305,8 +314,10 @@ impl GpuScans {
         self.relocation_ended.take()
     }
 
-    /// Mourning has no scheduled end. A ten-minute watchdog releases an
-    /// orphaned hold as a bug; only an applied relocation starts settling.
+    /// Mourning has no scheduled end. A ten-minute watchdog releases a hold whose
+    /// death splash is not up (an orphaned death, a bug): it counts from the last
+    /// frame the splash was up (`mourning`), so a genuine mourning never trips it;
+    /// only an applied relocation starts settling.
     fn expire_relocation(&mut self, now: f32) {
         let ended = match self.relocation {
             RelocationHold::Dead { since } if now - since >= ORPHANED_DEATH_SECONDS => {
@@ -1386,6 +1397,26 @@ mod tests {
         scans.want("plant", 0.0);
         assert_eq!(scans.plan(134.0).load, ["plant"], "settled");
         assert_eq!(scans.take_relocation_ended(), Some(RelocationEnd::Settled));
+    }
+
+    #[test]
+    fn mourning_restarts_the_orphan_watchdog_and_does_nothing_outside_a_death_hold() {
+        let mut idle = GpuScans::new(1 << 30);
+        idle.mourning(5.0);
+        assert!(idle.is_idle_of_relocation(), "no hold to restart");
+        let mut scans = GpuScans::new(1 << 30);
+        scans.relocating(0.0);
+        scans.mourning(500.0);
+        let _ = scans.plan(1000.0);
+        assert!(
+            !scans.is_idle_of_relocation(),
+            "600 s count from the last splash frame"
+        );
+        let _ = scans.plan(1100.0);
+        assert!(
+            scans.is_idle_of_relocation(),
+            "released 600 s after the splash was last up"
+        );
     }
 
     #[test]

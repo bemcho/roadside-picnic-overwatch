@@ -207,8 +207,12 @@ fn note_respawn_coming(
 ) {
     let now = time.elapsed_secs();
     let death = died.read().count() > 0;
-    let applied = phase.is_some_and(|phase| *phase.get() == InGamePhase::Running)
-        && respawns.read().count() > 0;
+    let in_phase =
+        |wanted: InGamePhase| phase.as_deref().is_some_and(|phase| *phase.get() == wanted);
+    let applied = in_phase(InGamePhase::Running) && respawns.read().count() > 0;
+    if in_phase(InGamePhase::Dead) {
+        scans.mourning(now);
+    }
     if death {
         // A new death wins even if a previous relocation was applied this frame.
         scans.relocating(now);
@@ -512,6 +516,34 @@ mod death_tests {
         );
         assert!(frame(&mut app, 2.0).is_empty(), "still settling");
         assert_eq!(frame(&mut app, 1.0), ["plant"]);
+    }
+
+    #[test]
+    fn a_death_splash_longer_than_the_watchdog_never_releases_the_hold() {
+        let mut app = relocation_app();
+        app.world_mut().write_message(crew_death());
+        assert!(frame(&mut app, 1.0).is_empty());
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Dead);
+        for minute in 1..=13 {
+            assert!(
+                frame(&mut app, 60.0).is_empty(),
+                "still mourning after {minute} minutes of stalls"
+            );
+        }
+        assert!(!app.world().resource::<GpuScans>().is_idle_of_relocation());
+    }
+
+    #[test]
+    fn an_orphaned_death_outside_the_splash_is_released_by_the_watchdog() {
+        let mut app = relocation_app();
+        app.world_mut().write_message(crew_death());
+        assert!(frame(&mut app, 1.0).is_empty());
+        // The phase stays Running: no splash, and no respawn ever follows.
+        let released = (0..8).any(|_| frame(&mut app, 100.0) == ["plant"]);
+        assert!(released, "the watchdog releases an orphaned hold");
+        assert!(app.world().resource::<GpuScans>().is_idle_of_relocation());
     }
 
     #[test]

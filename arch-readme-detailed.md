@@ -409,8 +409,9 @@ on Running it has been applied, or a load has restored the save. The hold
 lasts until that applied relocation, then for 3 real seconds (also for
 ordinary loads and respawns). A new death starts the death hold again and
 wins a mixed message batch. A bug safety net (`ORPHANED_DEATH_SECONDS`, 10
-real minutes) releases a death hold whose applied respawn or load never
-arrived and warns once. The reserve and admission hold expire together;
+real minutes since the death splash was last up, `GpuScans::mourning`)
+releases a death hold whose applied respawn or load never arrived and warns
+once; a genuine mourning never trips it. The reserve and admission hold expire together;
 a budget shortage may still prevent admissions.
 `admit_scans` runs only in InGame "so no `ram://` load starts before the fill
 is full" (`streaming.rs:163-165`).
