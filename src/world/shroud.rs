@@ -9,7 +9,7 @@
 //! shadow passes. What frustum culling may not cull (`NoFrustumCulling`, such
 //! as the locator ring), the terrain and the water always stay.
 //!
-//! F7 lifts and restores the shroud, for testing.
+//! V (or F7) lifts and restores the shroud, for testing.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
@@ -29,6 +29,10 @@ use super::places::{Explored, SURVEY_CELL, SURVEY_CELLS};
 use super::terrain::HALF_SIZE;
 use super::terrain_material::TerrainMaterial;
 use super::water::WaterMaterial;
+
+/// The keys that lift or restore the shroud, for testing. V is the original;
+/// F7 (its place while V was a roll) still works.
+const SHROUD_KEYS: [KeyCode; 2] = [KeyCode::KeyV, KeyCode::F7];
 
 /// Whether the shroud covers unsurveyed ground.
 #[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -101,7 +105,7 @@ fn toggle_shroud(
     shroud: Res<State<Shroud>>,
     mut next: ResMut<NextState<Shroud>>,
 ) {
-    if keys.just_pressed(KeyCode::F7) {
+    if keys.any_just_pressed(SHROUD_KEYS) {
         next.set(match shroud.get() {
             Shroud::Covered => Shroud::Lifted,
             Shroud::Lifted => Shroud::Covered,
@@ -209,6 +213,49 @@ mod tests {
         assert!(!shrouded(&explored, edge, 80.0));
         // Beyond the map's edge nothing is shrouded.
         assert!(!shrouded(&explored, Vec2::splat(5000.0), 2.0));
+    }
+
+    fn shroud_after_pressing(app: &mut App, key: KeyCode) -> Shroud {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+        // The state transition queued by the press applies on the next frame.
+        app.update();
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(key);
+        keys.clear();
+        *app.world().resource::<State<Shroud>>().get()
+    }
+
+    #[test]
+    fn v_and_f7_each_lift_and_restore_the_shroud_and_other_keys_do_not() {
+        let mut app = App::new();
+        app.add_plugins(bevy::state::app::StatesPlugin)
+            .init_state::<Shroud>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_systems(Update, toggle_shroud);
+        app.update();
+        assert_eq!(
+            shroud_after_pressing(&mut app, KeyCode::KeyK),
+            Shroud::Covered
+        );
+        assert_eq!(
+            shroud_after_pressing(&mut app, KeyCode::KeyV),
+            Shroud::Lifted
+        );
+        assert_eq!(
+            shroud_after_pressing(&mut app, KeyCode::F7),
+            Shroud::Covered
+        );
+        assert_eq!(shroud_after_pressing(&mut app, KeyCode::F7), Shroud::Lifted);
+        assert_eq!(
+            shroud_after_pressing(&mut app, KeyCode::KeyV),
+            Shroud::Covered
+        );
     }
 
     #[test]

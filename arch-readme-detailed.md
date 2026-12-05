@@ -1128,7 +1128,7 @@ flowchart LR
     P["stalker crosses a 32 m cell"] --> SV["survey_around_stalker: cells within 150 m"]
     SV --> EX["Explored, 108 x 108 bools"]
     EX --> PM["paint_shroud_mask: R8 image"]
-    V["F7 key: Shroud Covered or Lifted"] --> PM
+    V["V or F7 key: Shroud Covered or Lifted"] --> PM
     PM --> FP["fog pass: shroud_at, smoke over unsurveyed ground"]
     EX --> CS["cull_shrouded: drop entities from view and cascade lists"]
     EX --> UI["map fog, tooltips, save"]
@@ -2899,7 +2899,7 @@ Why it is built this way:
   before `fly_nuts` runs, so nothing the replaced game threw can come down in
   an anomaly once the stalker is home; a load also clears the resting ones
   (`SaveRestored`), while a death keeps them as the stalker's line in.
-- **K highlights every anomaly** (`highlight.rs`), a testing aid like F7:
+- **K highlights every anomaly** (`highlight.rs`), a testing aid like V's shroud:
   gizmo outlines at the near plane through `footprint_outline` (the one
   helper every footprint shape goes through) and projected UI names.
 - **Artifacts are a baked table** (`artifacts.rs`, design 9). Where each lies
@@ -3680,7 +3680,7 @@ so the next change in the area can fix it.
 | **Probe** | The Golden Sphere's six inactive cameras at its centre (`ProbeFace`), rendering the cube faces its mirrors sample |
 | **Ramp** | `Surface::Ramp`, a pit's haul road at a constant grade |
 | **Relief** | A 64 x 64 height grid sampled from a diorama scan |
-| **Shroud** | The fog of war over unsurveyed ground (F7 lifts it) |
+| **Shroud** | The fog of war over unsurveyed ground (V or F7 lifts it) |
 | **Sphere layer** | `SPHERE_LAYER` (1): the render layer only the Golden Sphere is on, seen by the player's camera, not by the probe; its shadow twin is on `SPHERE_SHADOW_LAYER` (2), seen by the Sun alone |
 | **Stand-in** | A site's `low/` model, drawn everywhere the full scan is not; also the capsule or box the Golden Sphere's mirror traces for the stalker or a vehicle on modest GPUs |
 | **Tile** | A 128 m square of terrain, the unit of scenery and collider streaming |
