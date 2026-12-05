@@ -820,7 +820,7 @@ pub(super) fn trigger_anomalies(
     let dt = time.delta_secs();
     for body in bodies(&stalkers, &companions, &rides) {
         let (mut scorching, mut soaking) = (false, false);
-        for (entity, anomaly, center, mut cycle, link, mut sleep) in &mut anomalies {
+        for (_, anomaly, center, mut cycle, link, mut sleep) in &mut anomalies {
             let (offset, height) =
                 footprint_offset(center.translation(), link.map(|link| link.0), body.at);
             let victim = Victim {

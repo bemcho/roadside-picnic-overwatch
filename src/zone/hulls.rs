@@ -256,7 +256,6 @@ pub(crate) fn hull_of(
 /// reports it (`trigger_anomalies`), or the bolt's own strike does.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn judge_hulls(
-    mut commands: Commands,
     time: Res<Time>,
     (mut loads, mut respawns): (MessageReader<LoadSave>, MessageReader<Respawn>),
     drivers: Query<&Driving, With<Player>>,
@@ -280,7 +279,7 @@ pub(super) fn judge_hulls(
         let at = pose.translation();
         let crewed = crewed == Some(vehicle);
         let acting = acting.entry(vehicle).or_default();
-        for (entity, anomaly, center, cycle, link, sleep) in &anomalies {
+        for (_, anomaly, center, cycle, link, sleep) in &anomalies {
             let center = center.translation();
             let link = link.map(|link| link.0);
             let reach = |point: Vec3| {

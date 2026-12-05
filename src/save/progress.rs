@@ -5,9 +5,7 @@ use std::fmt::Write;
 
 use bevy::prelude::*;
 
-#[cfg(test)]
-use crate::world::Explored;
-use crate::world::{MapMarks, SitesFound, baked_spot, resolve_prop};
+use crate::world::{Explored, MapMarks, SitesFound, baked_spot, resolve_prop};
 use crate::zone::carry::{Placed, PlacedProps};
 use crate::zone::collect::{Claimed, Collectible, Hoard};
 use crate::zone::dropped::Dropped;
