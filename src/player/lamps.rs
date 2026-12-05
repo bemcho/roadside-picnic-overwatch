@@ -139,20 +139,18 @@ pub(super) fn light_night_lamps(
     let driven = driver.single().ok().map(|driving| driving.0);
     let in_scene = scene.is_some_and(|scene| *scene.get() == CutScene::Playing);
     let press = toggle_allowed(keys.just_pressed(KeyCode::KeyO), in_scene, driven.is_some());
-    for (&lamp, parent, mut visibility, mut mode) in &mut lamps {
+    for (&lamp, parent, mut visibility, mode) in &mut lamps {
         let owner = parent.parent();
         let flown = Some(owner) == driven || galoshes.get(owner).is_ok_and(Galosh::homing);
-        let lit = match lamp {
-            NightLamp::Head => match mode.as_mut() {
-                Some(mode) => {
-                    if press {
-                        *mode = mode.flipped(dark);
-                    }
-                    mode.lit(dark)
+        let lit = match (lamp, mode) {
+            (NightLamp::Head, Some(mut head)) => {
+                if press {
+                    *head = head.flipped(dark);
                 }
-                None => dark,
-            },
-            NightLamp::Bow => bow_shines(dark, flown),
+                head.lit(dark)
+            }
+            (NightLamp::Head, None) => dark,
+            (NightLamp::Bow, _) => bow_shines(dark, flown),
         };
         visibility.set_if_neq(if lit {
             Visibility::Inherited

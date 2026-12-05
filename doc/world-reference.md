@@ -1851,8 +1851,10 @@ the stalker stands still.
   stalker's head lamp by hand: automatic night lighting is the default, and a
   press flips it to a manual on or off that holds through day and night until
   the next press (it does nothing while paused, in a cut scene, dead, in the
-  car, or while a map note is being typed). The choice is not saved: a load or
-  a new game starts back at automatic. Tests
+  car, or while a map note is being typed). Nothing about the choice goes into
+  a save: a new game or a load from the splash spawns the lamp fresh at
+  automatic (a load in place from the pause menu, which keeps the running
+  stalker, keeps its current choice). Tests
   `automatic_lamp_follows_the_dark`, `a_press_flips_the_lamp`,
   `a_manual_choice_holds_across_dusk_and_dawn`, `no_toggle_while_a_note_a_scene_or_the_wheel_has_the_keys`,
   `the_bow_lamp_shines_only_in_the_dark_and_in_flight`,
