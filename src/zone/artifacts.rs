@@ -855,7 +855,11 @@ mod tests {
         );
         assert!(sited.iter().all(|&id| id >= COMMITTED), "appended");
         assert!(ARTIFACTS[..COMMITTED].iter().all(|row| !row.sited));
-        assert!(ARTIFACTS[COMMITTED..].iter().all(|row| row.sited && row.from.is_none()));
+        assert!(
+            ARTIFACTS[COMMITTED..]
+                .iter()
+                .all(|row| row.sited && row.from.is_none())
+        );
     }
 
     #[test]
@@ -882,7 +886,8 @@ mod tests {
             let legal = artifact_ground(&inputs, &all, &none, row.at, None);
             assert!(legal.is_ok(), "artifact {id} at {}: {legal:?}", row.at);
             assert!(
-                all.iter().all(|a| a.edge(&inputs.terrain, row.at) >= FOOTPRINT_GAP),
+                all.iter()
+                    .all(|a| a.edge(&inputs.terrain, row.at) >= FOOTPRINT_GAP),
                 "artifact {id} lies in or by a footprint"
             );
             assert!(
@@ -897,7 +902,9 @@ mod tests {
         let places = anchors();
         for (id, row) in ARTIFACTS.iter().enumerate().skip(COMMITTED) {
             assert!(
-                places.iter().any(|a| a.at.distance(row.at) <= a.near + SITED_REACH + 1.0),
+                places
+                    .iter()
+                    .any(|a| a.at.distance(row.at) <= a.near + SITED_REACH + 1.0),
                 "artifact {id} at {} lies by nothing",
                 row.at
             );
@@ -912,9 +919,11 @@ mod tests {
         // All of the leftovers' kinds get one: sites, wrecks, stashes.
         for kind in [Leftover::Site, Leftover::Wreck, Leftover::Stash] {
             assert!(
-                ARTIFACTS[COMMITTED..].iter().any(|row| places.iter().any(|a| {
-                    a.kind == kind && a.at.distance(row.at) <= a.near + SITED_REACH + 1.0
-                })),
+                ARTIFACTS[COMMITTED..]
+                    .iter()
+                    .any(|row| places.iter().any(|a| {
+                        a.kind == kind && a.at.distance(row.at) <= a.near + SITED_REACH + 1.0
+                    })),
                 "none by a {kind:?}"
             );
         }
@@ -942,9 +951,12 @@ mod tests {
     #[test]
     fn the_sited_rows_are_pinned() {
         assert_eq!(
-            (ARTIFACTS.len() - COMMITTED, placed_digest(&ARTIFACTS[COMMITTED..])),
-            (0, 0),
-            "pin the baked rows"
+            (
+                ARTIFACTS.len() - COMMITTED,
+                placed_digest(&ARTIFACTS[COMMITTED..])
+            ),
+            (78, 0xFD1935DA4DB596E9),
+            "the rows by human leftovers changed: append, never edit"
         );
     }
 }

@@ -444,8 +444,8 @@ pub(crate) struct Anchor {
 fn leftover_of(prop: ZoneProp) -> Option<(Leftover, f32)> {
     use ZoneProp::*;
     match prop {
-        StationWagon | Sedan | Flatbed | Tanker | Boxcar | TankWagon | BogieWreck
-        | QuarryTruck | Galosh => Some((Leftover::Wreck, 3.5)),
+        StationWagon | Sedan | Flatbed | Tanker | Boxcar | TankWagon | BogieWreck | QuarryTruck
+        | Galosh => Some((Leftover::Wreck, 3.5)),
         Watchtower | Warehouse | HydraulicLift => Some((Leftover::Building, 4.0)),
         PapersAndBoards | TableClutter | RubberSuit => Some((Leftover::Gear, 1.5)),
         _ => None,
@@ -460,9 +460,8 @@ pub(crate) fn anchors() -> Vec<Anchor> {
         near: (footprint * 0.5).clamp(3.0, 12.0),
         kind: Leftover::Site,
     });
-    let props = prop_spots().filter_map(|(prop, at)| {
-        leftover_of(prop).map(|(kind, near)| Anchor { at, near, kind })
-    });
+    let props = prop_spots()
+        .filter_map(|(prop, at)| leftover_of(prop).map(|(kind, near)| Anchor { at, near, kind }));
     let stashes = STASHES.iter().map(|stash| Anchor {
         at: stash.at,
         near: 1.5,
@@ -488,7 +487,12 @@ fn quota(anchors: &[Anchor]) -> Vec<(Anchor, usize)> {
         let (places, each) = kind.quota();
         let mut of_kind: Vec<_> = anchors.iter().filter(|a| a.kind == kind).collect();
         of_kind.sort_by(|a, b| spot_hash(a.at).total_cmp(&spot_hash(b.at)));
-        chosen.extend(of_kind.into_iter().take(places).flat_map(|a| (0..each).map(move |slot| (*a, slot))));
+        chosen.extend(
+            of_kind
+                .into_iter()
+                .take(places)
+                .flat_map(|a| (0..each).map(move |slot| (*a, slot))),
+        );
     }
     chosen
 }
@@ -529,7 +533,7 @@ pub(crate) fn lie_by(
     let turn = lattice_hash(
         anchor.at.x.round() as i32,
         anchor.at.y.round() as i32,
-        SEED + 3 + slot as i32,
+        SEED + 3 + slot as u32,
     );
     let steps = (SITED_REACH / SITED_STEP) as usize;
     (0..steps)
@@ -539,9 +543,10 @@ pub(crate) fn lie_by(
             snap(anchor.at + Vec2::from_angle(angle) * (anchor.near + step as f32 * SITED_STEP))
         })
         .find(|&at| {
-            chosen.iter().all(|row| {
-                row.at.distance(at) >= if row.sited { SITED_APART } else { APART }
-            }) && artifact_ground(inputs, all, pillars, at, None).is_ok()
+            chosen
+                .iter()
+                .all(|row| row.at.distance(at) >= if row.sited { SITED_APART } else { APART })
+                && artifact_ground(inputs, all, pillars, at, None).is_ok()
                 && standing_room(inputs, all, pillars, at)
         })
 }
@@ -660,11 +665,7 @@ pub(crate) fn rebake(
                 nest(inputs, all, pillars, &others, own, row.kind, slot as i32)
             }
             None => {
-                let lying: Vec<_> = others
-                    .iter()
-                    .filter(|o| o.is_loose())
-                    .copied()
-                    .collect();
+                let lying: Vec<_> = others.iter().filter(|o| o.is_loose()).copied().collect();
                 let count = lying.len() + 1;
                 loose_from(inputs, all, pillars, &others, lying, count)
                     .pop()
@@ -874,10 +875,11 @@ mod tests {
         for row in rows {
             *by_kind.entry(format!("{:?}", row.kind)).or_insert(0) += 1;
             *by_tier.entry(format!("{:?}", row.kind.tier())).or_insert(0) += 1;
-            let from = row.from.map_or(
-                if row.sited { "sited" } else { "loose" }.into(),
-                |index| format!("{:?}", all[usize::from(index)].kind),
-            );
+            let from = row
+                .from
+                .map_or(if row.sited { "sited" } else { "loose" }.into(), |index| {
+                    format!("{:?}", all[usize::from(index)].kind)
+                });
             *by_anomaly.entry(from).or_insert(0) += 1;
         }
         println!("{} artifacts", rows.len());

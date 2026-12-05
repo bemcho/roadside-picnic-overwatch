@@ -2849,7 +2849,10 @@ Why it is built this way:
   each anomaly's `brood` picked by tier, a spot in the nest band
   `footprint_edge` +0.2..+0.7 m, outside on legal ground clear of the colliders dump)
   and appended to `artifacts/rows.rs`; a row is the save's ID, so the table
-  only grows (digest test). The brood, tiers and band are `cfg(test)`: the
+  only grows (digest test). Rows 168 on (`ArtifactRow::sited`) lie by the
+  Zone's sites, buildings, wrecks and stashes (`sited`/`lie_by`: nearest legal
+  spot on rings round each place, 8 m apart, with standing room); the first
+  bake only appended them. The brood, tiers and band are `cfg(test)`: the
   game reads only the rows ("precalculate once"). Each artifact is a parent
   with `Collectible`, `ZoneArtifact { kind, body }` and `Describe`, over its
   medium model (the showcase's preloaded handle) and an additive emissive
