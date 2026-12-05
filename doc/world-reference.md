@@ -2293,9 +2293,9 @@ the stalker stands still.
   stalker faces without one), turned that way, as `PlacedProps` (oldest
   first, at most `MAX_PLACED` 64: past it the oldest goes back to its baked
   row). A cairn stone is the exception: with the pointer more than 1 m
-  away R throws it, and it lies where the nuts' aim cross lies
+  away R throws it, and it lies where the nuts' aim ring lies
   (`aim::landing_point`, held to the nuts' `RANGE` of 12 m, on the drawn
-  ground); the cross shows for it as for a nut (see the aim cross, Nuts). It is a marker only: the throw is placed
+  ground); the ring shows for it as for a nut (see the aim reticle, Nuts). It is a marker only: the throw is placed
   at once, sets nothing off and has no anomaly hint; the slot is freed and
   the save keeps it where it lies. A placed prop is taken again with R. While a row is carried, placed
   or stashed, `hide_moved_rows` hides its baked entity and lifts its collider
@@ -2606,17 +2606,17 @@ the stalker stands still.
   running, no cut scene, the map closed) a ring with a small centre dot lies
   on the ground at the nut's landing point: the pointer's ground point held to 12 m
   along the line from the stalker, on the rendered ground (`mesh_height_at`,
-  where the nut comes down). Each of the ring's 40 points is lifted from its own
-  `mesh_height_at`, so it hugs a slope. Its radius is chosen so it spans about 24
+  where the nut comes down). Each of the ring's 36 points is lifted from its own
+  `mesh_height_at`, so it hugs a slope. Its radius is chosen so its radius is about 24
   screen pixels (`ring_radius`, from the pixels one metre spans at the landing
   point), clamped to 0.3-8 m: the same size from over the shoulder to the
   tactical zoom, growing no further on the whole map. Past the range
   (`is_held`: the pointer more than 12 m off, so the landing is held at the
-  limit) the ring tightens to 70%, dims and goes dashed (`reticle_style`).
+  limit) the ring tightens to 70% (the clamp does not apply again), dims and goes dashed in 3-segment dashes (`reticle_style`).
   Beside the ring, on the camera's right, hovers a small translucent
   miniature (one reused entity, `AimPreview`, one shared mesh and material per
-  kind, built once in `prepare_aim_look`): the hex nut while the pouch has a
-  nut (G), else a sphere tinted by hoard (artifact, stash, prop) for the
+  kind, built once in `prepare_aim_look`): the nut's own hex mesh (`NutLook::heap`, laid flat) while the pouch has a
+  nut (G; so J's or R's thing shows only with an empty pouch), else a sphere tinted by hoard (artifact, stash, prop) for the
   small thing J would throw (the list's Tab choice, else the last one
   taken: `ui::thing_to_throw`); none for a big thing. Gizmo lines at the near
   plane like K's outlines (a dark stroke under a pale one), one system, no

@@ -13,9 +13,9 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use super::{Aim, NutPouch, RANGE, Thrower};
+use super::{Aim, NUT_SIZE, NutLook, NutPouch, RANGE, Thrower, prepare_nuts};
 use crate::player::{Driving, Galosh, Player, cast_to_ground};
-use crate::states::{CutScene, InGamePhase, InventoryView};
+use crate::states::{AppState, CutScene, InGamePhase, InventoryView};
 use crate::ui::{Chosen, map_is_open, thing_to_throw};
 use crate::world::Terrain;
 use crate::zone::collect::{Collectible, Hoard};
@@ -26,11 +26,13 @@ const DOT: f32 = 0.1;
 const PREVIEW_ALPHA: f32 = 0.55;
 /// The miniature sits this many ring radii to the side and is this fraction of one.
 const PREVIEW_SIDE: f32 = 2.0;
-const PREVIEW_SIZE: f32 = 0.3;
+const PREVIEW_SIZE: f32 = 0.5;
 const RING_PX: f32 = 24.0;
 const RING_MIN: f32 = 0.3;
 const RING_MAX: f32 = 8.0;
-const SEGMENTS: usize = 40;
+const SEGMENTS: usize = 36;
+/// Segments per dash, and per gap, of a dashed ring.
+const DASH: usize = 3;
 /// How far over the ground the cross lies; the pale strokes ride a little higher.
 const LIFT: f32 = 0.05;
 const PALE_LIFT: f32 = 0.02;
@@ -56,13 +58,26 @@ impl Plugin for AimPlugin {
         };
         app.insert_gizmo_config(AimDark, strokes(5.0))
             .insert_gizmo_config(AimPale, strokes(2.0))
-            .add_systems(Startup, prepare_aim_look)
+            .add_systems(
+                OnEnter(AppState::InGame),
+                prepare_aim_look.after(prepare_nuts),
+            )
+            .add_systems(OnExit(AppState::InGame), clear_aim_look)
             .add_systems(
                 Update,
-                draw_aim_reticle
-                    .run_if(in_state(InGamePhase::Running))
-                    .run_if(in_state(CutScene::Off))
-                    .run_if(not(map_is_open)),
+                (
+                    draw_aim_reticle
+                        .run_if(in_state(InGamePhase::Running))
+                        .run_if(in_state(CutScene::Off))
+                        .run_if(not(map_is_open)),
+                    // Whenever the reticle is not drawn, the miniature goes too.
+                    hide_aim_preview.run_if(
+                        not(in_state(InGamePhase::Running))
+                            .or(not(in_state(CutScene::Off)))
+                            .or(map_is_open),
+                    ),
+                )
+                    .run_if(in_state(AppState::InGame)),
             );
     }
 }
@@ -168,6 +183,24 @@ enum Preview {
     Thing(Hoard),
 }
 
+impl Preview {
+    /// The radius of its shared mesh, to scale it to the ring.
+    fn mesh_radius(self) -> f32 {
+        match self {
+            Self::Nut => NUT_SIZE,
+            Self::Thing(_) => 1.0,
+        }
+    }
+
+    /// The nut's mesh is extruded along Z: lay it flat.
+    fn rotation(self) -> Quat {
+        match self {
+            Self::Nut => Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+            Self::Thing(_) => Quat::IDENTITY,
+        }
+    }
+}
+
 /// G's nut while the pouch has one, else the small thing J would throw.
 fn preview_for(nuts_left: usize, thing: Option<Collectible>) -> Option<Preview> {
     if nuts_left > 0 {
@@ -181,7 +214,7 @@ fn preview_for(nuts_left: usize, thing: Option<Collectible>) -> Option<Preview> 
 struct AimLook {
     nut: (Handle<Mesh>, Handle<StandardMaterial>),
     thing: Handle<Mesh>,
-    hoards: [Handle<StandardMaterial>; 3],
+    hoards: [Handle<StandardMaterial>; Hoard::ALL.len()],
 }
 
 /// The one reused miniature entity and what it shows now.
@@ -190,8 +223,8 @@ struct AimPreview(Option<Preview>);
 
 fn prepare_aim_look(
     mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    nuts: Res<NutLook>,
 ) {
     let mut ghost = |color: Color| {
         materials.add(StandardMaterial {
@@ -202,16 +235,10 @@ fn prepare_aim_look(
         })
     };
     let look = AimLook {
-        nut: (
-            meshes.add(Extrusion::new(RegularPolygon::new(1.0, 6), 1.0)),
-            ghost(Color::srgb(0.75, 0.76, 0.8)),
-        ),
+        // The hex nut's own mesh, in a translucent material of its own.
+        nut: (nuts.heap().0, ghost(Color::srgb(0.75, 0.76, 0.8))),
         thing: meshes.add(Sphere::new(1.0)),
-        hoards: [
-            ghost(Color::srgb(0.95, 0.8, 0.35)),
-            ghost(Color::srgb(0.6, 0.65, 0.7)),
-            ghost(Color::srgb(0.65, 0.55, 0.45)),
-        ],
+        hoards: Hoard::ALL.map(|hoard| ghost(hoard_tint(hoard))),
     };
     commands.spawn((
         AimPreview(None),
@@ -220,6 +247,30 @@ fn prepare_aim_look(
         NotShadowCaster,
     ));
     commands.insert_resource(look);
+}
+
+/// The tint of the sphere standing for a carried thing of this hoard.
+fn hoard_tint(hoard: Hoard) -> Color {
+    match hoard {
+        Hoard::Artifact => Color::srgb(0.95, 0.8, 0.35),
+        Hoard::Stash => Color::srgb(0.6, 0.65, 0.7),
+        Hoard::Prop => Color::srgb(0.65, 0.55, 0.45),
+    }
+}
+
+fn clear_aim_look(mut commands: Commands, previews: Query<Entity, With<AimPreview>>) {
+    for preview in &previews {
+        commands.entity(preview).despawn();
+    }
+    commands.remove_resource::<AimLook>();
+}
+
+/// The miniature is not shown while the reticle is not drawn (paused, dead,
+/// a cut scene, the map open): it would hang frozen in the world.
+fn hide_aim_preview(mut previews: Query<&mut Visibility, With<AimPreview>>) {
+    for mut visibility in &mut previews {
+        visibility.set_if_neq(Visibility::Hidden);
+    }
 }
 
 impl AimLook {
@@ -241,18 +292,61 @@ fn pixels_per_metre(camera: &Camera, eye: &GlobalTransform, at: Vec3) -> Option<
     Some(here.distance(aside))
 }
 
-/// Strokes a closed ring of points.
+/// Strokes a closed ring of points, in dashes of `DASH` segments with gaps as long when `dashed`.
 fn stroke_ring<G: GizmoConfigGroup>(
     gizmos: &mut Gizmos<G>,
     ring: &[Vec3; SEGMENTS],
     lift: f32,
     color: Color,
-    step: usize,
+    dashed: bool,
 ) {
-    for i in (0..SEGMENTS).step_by(step) {
+    for i in (0..SEGMENTS).filter(|i| !dashed || (i / DASH) % 2 == 0) {
         let (from, to) = (ring[i], ring[(i + 1) % SEGMENTS]);
         gizmos.line(from + Vec3::Y * lift, to + Vec3::Y * lift, color);
     }
+}
+
+/// What the ring looks like and where, decided from the stalker, the pointer
+/// and the view's scale alone: nothing of the world under the landing (an
+/// anomaly, water, jelly) is an input, so none can show through it.
+#[derive(Debug, PartialEq)]
+struct Reticle {
+    centre: Vec3,
+    held: bool,
+    radius: f32,
+    style: Style,
+}
+
+fn reticle(
+    terrain: &Terrain,
+    stalker: Vec3,
+    (throws, ammo): (bool, bool),
+    target: Option<Vec3>,
+    pixels_per_metre: f32,
+) -> Option<Reticle> {
+    let centre = cross_at(terrain, stalker, throws, ammo, target)?;
+    let held = target.is_some_and(|target| is_held(stalker, target));
+    Some(Reticle {
+        centre,
+        held,
+        radius: ring_radius(pixels_per_metre, held),
+        style: reticle_style(held),
+    })
+}
+
+/// Draws the ring with its centre dot.
+fn draw_ring(
+    (dark, pale): (&mut Gizmos<AimDark>, &mut Gizmos<AimPale>),
+    terrain: &Terrain,
+    ring: &Reticle,
+) {
+    let points = ring_points(terrain, ring.centre.xz(), ring.radius);
+    let dashed = ring.style.dashed;
+    stroke_ring(dark, &points, LIFT, DARK, dashed);
+    stroke_ring(pale, &points, LIFT + PALE_LIFT, ring.style.pale, dashed);
+    let dot = ring_points(terrain, ring.centre.xz(), ring.radius * DOT);
+    stroke_ring(dark, &dot, LIFT, DARK, false);
+    stroke_ring(pale, &dot, LIFT + PALE_LIFT, ring.style.pale, false);
 }
 
 /// The aim ring with its centre dot and, beside it, a translucent miniature
@@ -272,58 +366,69 @@ fn draw_aim_reticle(
     >,
 ) {
     let (entity, shown, pose, visibility) = &mut *preview;
-    **visibility = Visibility::Hidden;
-    let Ok((stalker, driving)) = stalkers.single() else {
-        return;
+    let placed = 'reticle: {
+        let Ok((stalker, driving)) = stalkers.single() else {
+            break 'reticle None;
+        };
+        let (Ok((camera, eye)), Some(look)) = (cameras.single(), look) else {
+            break 'reticle None;
+        };
+        let target = pointer_ground(&terrain, &window, &cameras);
+        let ammo = has_ammo(
+            usize::from(pouch.remaining()),
+            inventory.count(Weight::Small),
+        );
+        let throws = may_throw(driving, &galoshes);
+        let Some(scale) = target
+            .and_then(|at| cross_at(&terrain, stalker.translation, throws, ammo, Some(at)))
+            .and_then(|centre| pixels_per_metre(camera, eye, centre))
+        else {
+            break 'reticle None;
+        };
+        let Some(ring) = reticle(&terrain, stalker.translation, (throws, ammo), target, scale)
+        else {
+            break 'reticle None;
+        };
+        draw_ring((&mut dark, &mut pale), &terrain, &ring);
+        let thing = thing_to_throw(&view, &inventory, &chosen)
+            .filter(|&item| Weight::of(item) == Weight::Small);
+        let Some(kind) = preview_for(usize::from(pouch.remaining()), thing) else {
+            break 'reticle None;
+        };
+        if shown.0 != Some(kind) {
+            let (mesh, material) = look.of(kind);
+            commands
+                .entity(*entity)
+                .insert((Mesh3d(mesh), MeshMaterial3d(material)));
+            shown.0 = Some(kind);
+        }
+        Some((kind, ring, eye.right()))
     };
-    let target = pointer_ground(&terrain, &window, &cameras);
-    let throws = may_throw(driving, &galoshes);
-    let ammo = has_ammo(
-        usize::from(pouch.remaining()),
-        inventory.count(Weight::Small),
-    );
-    let Some(centre) = cross_at(&terrain, stalker.translation, throws, ammo, target) else {
-        return;
-    };
-    let held = target.is_some_and(|target| is_held(stalker.translation, target));
-    let Ok((camera, eye)) = cameras.single() else {
-        return;
-    };
-    let Some(scale) = pixels_per_metre(camera, eye, centre) else {
-        return;
-    };
-    let radius = ring_radius(scale, held);
-    let style = reticle_style(held);
-    let ring = ring_points(&terrain, centre.xz(), radius);
-    // A dashed ring skips every other segment.
-    let step = if style.dashed { 2 } else { 1 };
-    stroke_ring(&mut dark, &ring, LIFT, DARK, step);
-    stroke_ring(&mut pale, &ring, LIFT + PALE_LIFT, style.pale, step);
-    let dot = ring_points(&terrain, centre.xz(), radius * DOT);
-    stroke_ring(&mut pale, &dot, LIFT + PALE_LIFT, style.pale, 1);
-
-    let Some(look) = look else {
-        return;
-    };
-    let thing = thing_to_throw(&view, &inventory, &chosen)
-        .filter(|&item| Weight::of(item) == Weight::Small);
-    let Some(kind) = preview_for(usize::from(pouch.remaining()), thing) else {
-        return;
-    };
-    if shown.0 != Some(kind) {
-        let (mesh, material) = look.of(kind);
-        commands
-            .entity(*entity)
-            .insert((Mesh3d(mesh), MeshMaterial3d(material)));
-        shown.0 = Some(kind);
+    match placed {
+        Some((kind, ring, right)) => {
+            place_preview(&terrain, pose, kind, &ring, right);
+            visibility.set_if_neq(Visibility::Inherited);
+        }
+        None => {
+            visibility.set_if_neq(Visibility::Hidden);
+        }
     }
-    // Beside the ring, on the camera's right, hovering a little over the ground.
-    let side = Vec2::new(eye.right().x, eye.right().z).normalize_or(Vec2::X);
-    let at = centre.xz() + side * radius * PREVIEW_SIDE;
-    let size = radius * PREVIEW_SIZE;
+}
+
+/// Puts the miniature beside the ring, on the camera's right, a little over the ground.
+fn place_preview(
+    terrain: &Terrain,
+    pose: &mut Transform,
+    kind: Preview,
+    ring: &Reticle,
+    right: Dir3,
+) {
+    let side = Vec2::new(right.x, right.z).normalize_or(Vec2::X);
+    let at = ring.centre.xz() + side * ring.radius * PREVIEW_SIDE;
+    let size = ring.radius * PREVIEW_SIZE;
     pose.translation = at.extend(terrain.mesh_height_at(at) + size + LIFT).xzy();
-    pose.scale = Vec3::splat(size);
-    **visibility = Visibility::Inherited;
+    pose.scale = Vec3::splat(size / kind.mesh_radius());
+    pose.rotation = kind.rotation();
 }
 
 #[cfg(test)]
@@ -451,19 +556,66 @@ mod tests {
         assert_ne!(held.pale, free.pale, "dimmer when held");
     }
 
+    /// A deep-water spot and a dry one, found on the real terrain.
+    fn wet_and_dry(terrain: &Terrain) -> (Vec2, Vec2) {
+        let spots = || {
+            (-1500..1500).step_by(25).flat_map(|x| {
+                (-1500..1500)
+                    .step_by(25)
+                    .map(move |z| Vec2::new(x as f32, z as f32))
+            })
+        };
+        let wet = spots().find(|at| terrain.water_depth_at(at.x, at.y) > 0.5);
+        let dry = spots().find(|at| terrain.water_depth_at(at.x, at.y) == 0.0);
+        (
+            wet.expect("deep water somewhere"),
+            dry.expect("dry land somewhere"),
+        )
+    }
+
     #[test]
     fn the_reticle_looks_the_same_over_a_hidden_anomaly_water_or_dry() {
-        // The style is a function of the range limit alone: no anomaly, water
-        // or jelly is an input, so none can be given away.
+        // Nothing but the range reaches the style: the same stalker, the same
+        // distance, over deep water and over dry land, inside and past the range.
         let terrain = Terrain::new();
-        let water = Vec2::new(-300.0, 100.0);
-        let from = flat(&terrain, water - Vec2::X * 4.0);
-        let over_water = flat(&terrain, water);
-        let over_land = flat(&terrain, Vec2::new(44.0, -20.0));
-        let near = |target: Vec3| is_held(from, from + (target - from).normalize() * 4.0);
+        let (wet, dry) = wet_and_dry(&terrain);
+        for metres in [4.0, RANGE - 0.1, RANGE + 6.0] {
+            let look = |at: Vec2| {
+                let stalker = flat(&terrain, at);
+                let target = flat(&terrain, at + Vec2::new(0.6, 0.8) * metres);
+                reticle(&terrain, stalker, (true, true), Some(target), 40.0)
+                    .map(|r| (r.held, r.radius, r.style))
+            };
+            let (over_water, over_land) = (look(wet), look(dry));
+            assert!(over_water.is_some() && over_land.is_some());
+            assert_eq!(over_water, over_land, "{metres} m");
+        }
+        let held = reticle(
+            &terrain,
+            flat(&terrain, dry),
+            (true, true),
+            Some(flat(&terrain, dry + Vec2::X * 20.0)),
+            40.0,
+        );
         assert_eq!(
-            reticle_style(near(over_water)),
-            reticle_style(near(over_land))
+            held.map(|r| r.held),
+            Some(true),
+            "the check reaches the held state"
+        );
+    }
+
+    #[test]
+    fn the_miniature_hides_whenever_the_reticle_is_not_drawn() {
+        let mut app = App::new();
+        let preview = app
+            .world_mut()
+            .spawn((AimPreview(Some(Preview::Nut)), Visibility::Inherited))
+            .id();
+        app.add_systems(Update, hide_aim_preview);
+        app.update();
+        assert_eq!(
+            app.world().get::<Visibility>(preview),
+            Some(&Visibility::Hidden)
         );
     }
 
