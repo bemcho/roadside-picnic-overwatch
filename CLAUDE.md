@@ -40,7 +40,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - Walk into a rock, building or other solid to **climb** onto it; the cordon walls,
   checkpoints, trees and guards can't be climbed
 - **Space** — jump when standing, with immediate takeoff and no ordinary landing lock
-- **Q / E / 2 / 3** — Roll left / right / forward / back relative to the stalker’s facing. An unloaded roll covers 6 m in 0.8 s on firm ground. WASD steers during travel.
+- **Q / E / 2 / 3** — Roll left / right / forward / back relative to the stalker’s facing. Rolls start immediately. Tap for 2 m on firm ground without a load, or hold the same key to extend up to 6 m at two seconds. WASD steers during travel.
   sideways relative to the stalker's starting facing. Input stays camera-relative
   and the roll retains that facing. Steer lightly during the roll (no queued
   airborne roll).
