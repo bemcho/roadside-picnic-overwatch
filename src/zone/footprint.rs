@@ -172,6 +172,7 @@ impl SizeClass {
         Self::SOUND_REACH[self as usize]
     }
 
+    #[cfg(test)]
     /// The span across, in meters, this class starts at.
     pub(crate) fn start(self) -> f32 {
         Self::STARTS[self as usize]
