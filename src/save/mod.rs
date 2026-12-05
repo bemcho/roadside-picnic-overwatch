@@ -95,12 +95,13 @@ impl Default for NewestSave {
 }
 
 /// The walk tried again after a death: `newest`, keeping what the fatal try
-/// found and surveyed, so the anomaly that killed stays marked, and the
+/// found, came near and surveyed, so the anomaly that killed stays marked, and the
 /// remains it left (`RemainsLog::merged`), so the death stays in sight.
 pub(crate) fn retry(
     newest: Progress,
     found: &Discoveries,
     explored: &Explored,
+    sites: &SitesFound,
     remains: &RemainsLog,
 ) -> Progress {
     let mut marked: std::collections::BTreeSet<u16> = newest.found.iter().copied().collect();
@@ -117,6 +118,7 @@ pub(crate) fn retry(
         .collect();
     Progress {
         found: marked.into_iter().collect(),
+        sites: SitesFound(newest.sites.0.union(&sites.0).copied().collect()),
         surveyed,
         remains: RemainsLog::merged(&newest.remains, remains),
         ..newest
@@ -1340,11 +1342,15 @@ mod tests {
         };
         live.lay(body);
         let found = Discoveries([9, 27].into());
-        let retried = retry(newest.clone(), &found, &explored, &live);
+        // The fatal try came near a site the newest save never reached.
+        newest.sites = SitesFound([2].into());
+        let near = SitesFound([7].into());
+        let retried = retry(newest.clone(), &found, &explored, &near, &live);
+        assert_eq!(retried.sites, SitesFound([2, 7].into()), "the sites stay shown");
         assert_eq!(retried.found, vec![3, 9, 27], "the killer stays marked");
         assert_eq!(retried.remains, live, "the death stays in sight");
         // Dying again on the retry merges the same log: nothing doubles.
-        let again = retry(retried.clone(), &found, &explored, &live);
+        let again = retry(retried.clone(), &found, &explored, &near, &live);
         assert_eq!(again.remains, live);
         assert!(retried.surveyed[5] && retried.surveyed[8]);
         assert_eq!(retried.stalker, newest.stalker);

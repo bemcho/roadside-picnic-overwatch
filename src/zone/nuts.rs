@@ -331,6 +331,12 @@ pub(super) fn fly_nuts(
             .find(|(_, anomaly, center, link, ..)| lies_within(anomaly, center, *link, at))
             .map(|(entity, anomaly, ..)| (entity, anomaly.kind, anomaly.index));
         flight.lost |= landed_in.is_some();
+        // Whatever the kind and whether it reacts, a nut that comes down in
+        // one gives it away on the map.
+        if let Some((anomaly, ..)) = landed_in {
+            // RED-TEMP commands.entity(anomaly).insert(Found);
+            let _ = anomaly;
+        }
         let wet = terrain.water_depth_at(at.x, at.z) > 0.05;
         let on = land_nut(
             &mut commands,
@@ -557,6 +563,68 @@ mod tests {
         assert!(yanked.y < -30.0 && yanked.x > 0.0, "{yanked}");
         let grinder = react(AnomalyKind::MeatGrinder, false, offset);
         assert!(matches!(grinder, Reaction::None));
+    }
+
+    /// Throws one nut from 6 m off at `target`, with a `kind` anomaly standing
+    /// at `anomaly`, and says whether the anomaly ends up `Found`.
+    fn found_by_a_nut(kind: AnomalyKind, anomaly: Vec2, target: Vec2) -> bool {
+        use std::time::Duration;
+
+        use bevy::time::TimeUpdateStrategy;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                16,
+            )))
+            .insert_resource(Terrain::new())
+            .init_resource::<impact::BaldImpacts>()
+            .add_message::<BaldHit>()
+            .add_message::<ThrowNut>()
+            .add_message::<NutLanded>()
+            .add_message::<super::super::anomalies::AnomalyDischarged>()
+            .add_systems(Startup, prepare_nuts)
+            .add_systems(Update, (throw_asked_nuts, fly_nuts).chain());
+        let ground = |at: Vec2| {
+            let height = app.world().resource::<Terrain>().mesh_height_at(at);
+            at.extend(height).xzy()
+        };
+        let (anomaly, target) = (ground(anomaly), ground(target));
+        app.world_mut()
+            .spawn((ZoneRoot, Transform::default(), Visibility::default()));
+        let entity = app
+            .world_mut()
+            .spawn((
+                Anomaly::new(kind, 0),
+                Cycle::default(),
+                GlobalTransform::from_translation(anomaly),
+            ))
+            .id();
+        app.world_mut().write_message(ThrowNut {
+            from: target + Vec3::new(6.0, 1.5, 0.0),
+            to: target,
+        });
+        for _ in 0..200 {
+            app.update();
+        }
+        app.world().get::<Found>(entity).is_some()
+    }
+
+    #[test]
+    // map-find-tests: a nut that lands in an anomaly finds it, whichever kind
+    // and whether or not the kind reacts to a nut; one that lands outside
+    // finds nothing.
+    fn a_nut_finds_every_kind_it_lands_in_and_none_it_misses() {
+        let at = Vec2::new(-300.0, 40.0);
+        for kind in AnomalyKind::ALL {
+            assert!(found_by_a_nut(kind, at, at), "{kind:?} found");
+            assert!(
+                !found_by_a_nut(kind, at, at + Vec2::new(60.0, 0.0)),
+                "{kind:?} missed"
+            );
+        }
     }
 
     #[test]

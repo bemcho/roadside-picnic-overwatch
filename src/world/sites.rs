@@ -7,6 +7,7 @@
 //! ridge) carry a sampled relief that the terrain follows just below.
 
 use std::f32::consts::FRAC_PI_2;
+use std::sync::LazyLock;
 
 use bevy::gltf::GltfMaterial;
 use bevy::pbr::gltf::standard_material_from_gltf_material;
@@ -892,14 +893,19 @@ pub(super) fn outlines() -> impl Iterator<Item = (Vec2, f32, f32, Place)> {
 /// middle and the radius of the rough cylinder round the model (as
 /// `outlines` has it). Harmont's sites are known from the start.
 pub(super) fn zone_spots() -> impl Iterator<Item = (u8, Vec2, f32)> {
-    LANDMARKS
-        .into_iter()
-        .enumerate()
-        .filter(|(_, site)| site.in_zone())
-        .map(|(index, site)| {
-            let radius = site.model().half_meters().max_element();
-            (index as u8, site.center, radius)
-        })
+    // Worked out once: the radius reads each site's model.
+    static SPOTS: LazyLock<Vec<(u8, Vec2, f32)>> = LazyLock::new(|| {
+        LANDMARKS
+            .into_iter()
+            .enumerate()
+            .filter(|(_, site)| site.in_zone())
+            .map(|(index, site)| {
+                let radius = site.model().half_meters().max_element();
+                (index as u8, site.center, radius)
+            })
+            .collect()
+    });
+    SPOTS.iter().copied()
 }
 
 /// The site or train whose ground holds `at`.

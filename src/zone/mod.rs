@@ -173,7 +173,7 @@ impl Plugin for ZonePlugin {
                         nuts::impact::fly_mud,
                     )
                         .chain(),
-                    anomalies::record_found,
+                    anomalies::record_finds(),
                     dropped::drop_carried,
                     (
                         thrown::aim_throws,
@@ -202,8 +202,6 @@ impl Plugin for ZonePlugin {
                     inventory::drop_on_death
                         .before(collect::hide_claimed)
                         .run_if(in_state(AppState::InGame)),
-                    // Likewise: the stalker's death marks its anomaly on the map.
-                    anomalies::find_killer.run_if(in_state(AppState::InGame)),
                     // Likewise: the outcome comes at the motion's beat, in
                     // the phase of the splash.
                     remains::record_deaths.run_if(in_state(AppState::InGame)),

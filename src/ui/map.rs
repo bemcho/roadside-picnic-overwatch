@@ -23,7 +23,7 @@ use super::text;
 use crate::assets;
 use crate::player::Player;
 use crate::world::{
-    Explored, MAP_SIZE, METERS_PER_PIXEL, SURVEY_CELL, SitesFound, lattice_hash, map, map_pixel,
+    Explored, MAP_SIZE, METERS_PER_PIXEL, SITE_COVERS, SURVEY_CELL, SitesFound, lattice_hash, map, map_pixel,
 };
 use crate::zone::{Anomaly, Found, Link, footprint_outline};
 
@@ -103,8 +103,6 @@ const PENCIL_ROUNDING: f32 = 5.0;
 /// A mark is never drawn smaller than this, in pixels: most footprints are
 /// a few pixels across on the map.
 const PENCIL_MIN: f32 = 16.0;
-/// A site's cover is never smaller than this, in pixels.
-const SITE_COVER_MIN: f32 = 14.0;
 /// The red pencil of the player's own pins.
 pub(super) const PIN_RED: [u8; 3] = [150, 36, 28];
 const GRAPHITE: Color = Color::srgba(0.16, 0.15, 0.14, 0.9);
@@ -213,24 +211,18 @@ fn spawn_sheet(
         ..ImageNode::new(image)
     };
     sheet.spawn((fill.clone(), stretched(server.load(assets::UI_MAP))));
-    for (index, center, radius) in SitesFound::default().covered() {
-        let at = on_map(center) * 100.0;
-        let across = 2.0 * radius / (MAP_SIZE.x * METERS_PER_PIXEL) * 100.0;
+    // Each painted site (icon and name) under smoke, from the baked rectangles.
+    for &(index, [x0, y0, x1, y1]) in SITE_COVERS {
         sheet.spawn((
             MapSiteCover(index),
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Percent(at.x),
-                top: Val::Percent(at.y),
-                width: Val::Percent(across),
-                min_width: Val::Px(SITE_COVER_MIN),
-                aspect_ratio: Some(1.0),
-                border_radius: BorderRadius::MAX,
+                left: Val::Percent(x0 / MAP_SIZE.x * 100.0),
+                top: Val::Percent(y0 / MAP_SIZE.y * 100.0),
+                width: Val::Percent((x1 - x0) / MAP_SIZE.x * 100.0),
+                height: Val::Percent((y1 - y0) / MAP_SIZE.y * 100.0),
+                border_radius: BorderRadius::all(Val::Px(6.0)),
                 ..default()
-            },
-            UiTransform {
-                translation: Val2::percent(-50.0, -50.0),
-                ..UiTransform::IDENTITY
             },
             BackgroundColor(Color::srgb_u8(FOG_SMOKE[0], FOG_SMOKE[1], FOG_SMOKE[2])),
         ));

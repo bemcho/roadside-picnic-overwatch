@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 
+use bevy::ecs::schedule::{ScheduleConfigs, ScheduleSystem};
 use bevy::prelude::*;
 
 use super::field::{footprint_edge, footprint_offset};
@@ -619,15 +620,24 @@ pub(crate) fn record_found(
     }
 }
 
+/// The two systems that put the stalker's find on the list the save keeps,
+/// in the order that matters: the death is read before the list is, in the
+/// frame the stalker died.
+pub(super) fn record_finds() -> ScheduleConfigs<ScheduleSystem> {
+    (find_killer, record_found).chain()
+}
+
 /// The stalker's own death in an anomaly puts it on the map. Another's death
-/// (crew, Arthur), a Mutt's or a wreck's does not.
+/// (crew, Arthur), a Mutt's or a wreck's does not, and neither does a
+/// cobweb's heart failure: the stalker dies elsewhere, not in it, and the
+/// game never tells the cobweb's part.
 pub(super) fn find_killer(
     mut commands: Commands,
     mut deaths: MessageReader<Died>,
     anomalies: Query<(Entity, &Anomaly)>,
 ) {
     for died in deaths.read().filter(|died| died.who == Who::Stalker) {
-        let (Cause::Anomaly { index, .. } | Cause::HeartFailure { index }) = died.cause else {
+        let Cause::Anomaly { index, .. } = died.cause else {
             continue;
         };
         for (entity, _) in anomalies
@@ -1696,8 +1706,9 @@ mod tests {
             },
         );
         assert_eq!(found_after(killed), vec![5]);
+        // A cobweb's heart failure comes after the stalker left it: not found.
         let stopped = death(Who::Stalker, Cause::HeartFailure { index: 3 });
-        assert_eq!(found_after(stopped), vec![3]);
+        assert!(found_after(stopped).is_empty());
     }
 
     #[test]
@@ -1715,6 +1726,36 @@ mod tests {
             assert!(found_after(killed).is_empty(), "{who:?}");
         }
         assert!(found_after(death(Who::Stalker, Cause::Gun)).is_empty());
+    }
+
+    #[test]
+    // The stalker's death is on the list the save keeps in the frame it is
+    // read, so a Chapter 4 retry built from that list keeps the killer marked.
+    fn the_killer_reaches_the_discoveries_and_survives_a_retry() {
+        let mut app = App::new();
+        app.add_message::<Died>()
+            .init_resource::<Discoveries>()
+            .add_systems(Update, record_finds());
+        app.world_mut()
+            .spawn(Anomaly::new(AnomalyKind::MosquitoBald, 5));
+        app.world_mut().write_message(death(
+            Who::Stalker,
+            Cause::Anomaly {
+                kind: AnomalyKind::MosquitoBald,
+                index: 5,
+            },
+        ));
+        app.update();
+        let discoveries = app.world().resource::<Discoveries>();
+        assert!(discoveries.0.contains(&5), "recorded in the same frame");
+        let retried = crate::save::retry(
+            crate::save::new_game(&Terrain::new()),
+            discoveries,
+            &crate::world::Explored::default(),
+            &crate::world::SitesFound::default(),
+            &crate::zone::RemainsLog::default(),
+        );
+        assert_eq!(retried.found, vec![5]);
     }
 
     #[test]
