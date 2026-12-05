@@ -534,9 +534,8 @@ mod tests {
     // judged, and so is a person on foot (also one who stepped off the galosh).
     fn heat_spares_the_galosh_crew_and_still_scorches_the_rest() {
         let heat = AnomalyKind::HeatPatch;
-        let judge = |hull, moving| {
-            occupant_effect(heat, heat.radius(), ACTIVE, seated(hull, moving), hull)
-        };
+        let judge =
+            |hull, moving| occupant_effect(heat, heat.radius(), ACTIVE, seated(hull, moving), hull);
         for moving in [false, true] {
             assert_eq!(judge(HullKind::Galosh, moving), Effect::None, "{moving}");
         }
