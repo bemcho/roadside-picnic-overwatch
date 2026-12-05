@@ -27,7 +27,7 @@ const CARRY_REACH: f32 = 1.5;
 const PUT_AHEAD: f32 = 1.0;
 
 /// A prop put down: dressing row `row`, standing at `at` turned by `yaw`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Placed {
     pub row: u16,
     pub at: Vec2,
@@ -275,6 +275,16 @@ pub(super) fn carry_props(
 }
 
 #[cfg(test)]
+pub(crate) fn add_carry_test_system(app: &mut App) {
+    app.init_resource::<ButtonInput<KeyCode>>()
+        .add_message::<Collected>()
+        .add_message::<PickupRefused>()
+        .add_message::<Landed>()
+        .add_message::<StoneThrown>()
+        .add_systems(Update, carry_props);
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::world::dressing_row_count;
@@ -292,17 +302,13 @@ mod tests {
 
     fn app() -> App {
         let mut app = App::new();
+        add_carry_test_system(&mut app);
         app.add_plugins(MinimalPlugins)
-            .add_message::<Collected>()
-            .add_message::<PickupRefused>()
-            .add_message::<Landed>()
-            .add_message::<StoneThrown>()
             .insert_resource(Terrain::new())
-            .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Inventory>()
             .init_resource::<PlacedProps>()
             .init_resource::<crate::zone::locker::Stored>()
-            .add_systems(Update, (carry_props, find_by_landing).chain());
+            .add_systems(Update, find_by_landing.after(carry_props));
         app.world_mut()
             .spawn((Player::default(), Transform::default()));
         app

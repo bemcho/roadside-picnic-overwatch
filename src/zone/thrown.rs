@@ -226,7 +226,7 @@ fn arc(from: Vec3, to: Vec3, t: f32) -> Vec3 {
 }
 
 /// Flies the things in the air, and sets each down with its clink.
-pub(super) fn fly_thrown(
+pub(crate) fn fly_thrown(
     mut commands: Commands,
     time: Res<Time>,
     mut flying: Query<(Entity, &mut Transform, &mut Flight)>,

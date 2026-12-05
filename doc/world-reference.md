@@ -2334,9 +2334,12 @@ the stalker stands still.
   when the flight ends), and R does not take a stone in the air
   (`Without<Flight>`). A stone put down a step ahead does not fly. A placed prop is taken again with R. While a row is carried, placed
   or stashed, `hide_moved_rows` hides its baked entity and lifts its collider
-  (the cairn stone's); `draw_placed_props` redraws every placed prop under
-  the dressing root, grounded through `Row::pose` with no rise, whenever the
-  list changes. The map and the hints do not show them.
+  (the cairn stone's). `draw_placed_props` reconciles the marks under the
+  dressing root after gameplay and save restoration, grounding new marks
+  through `Row::pose` with no rise. A change to another mark leaves a flying
+  stone and its landing sound intact. A loaded save settles its stones at
+  their saved positions without replaying flights or landing sounds. The map
+  and the hints do not show them.
   **Regenerate** (after any change to the anomalies, roads, sites or
   catalogue): (1) `WORLD_DUMP_DIR=<dir> cargo test --release dump_ --
   --ignored`; (2) in `~/Projects/Hobby/julia-projects`, `julia -t auto

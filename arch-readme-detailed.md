@@ -2917,10 +2917,11 @@ Why it is built this way:
   oldest going home) or stashed (`Stored`, the hangar locker), and a row is
   "moved" when it is in any of the three (`is_moved` also consults `Stored`). The baked entity is hidden and its collider lifted while
   moved, not despawned, because tiles stream and a load in place can move a
-  prop home again; placed props are separate entities (`Carryable {
-  placed: true }`) under the dressing root, rebuilt from the list on each
-  change, because a carried prop may be put down in a tile far from its
-  own. `drop_on_death` places carried props on the drop ring instead of
+  prop home again. Placed props are separate entities (`Carryable {
+  placed: true }`) under the dressing root, because a carried prop may be
+  put down in a tile far from its own. Each mark keeps its entity and any
+  flight while its row, position and yaw match. A save restore places the
+  saved marks on the ground that frame. `drop_on_death` places carried props on the drop ring instead of
   releasing them, so where they fell is saved.
   Row indices are not stable across a DressingLab rebake (unlike the
   append-only stash table), so the save writes each prop's baked spot

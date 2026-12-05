@@ -527,24 +527,8 @@ impl Plugin for DressingPlugin {
                     .before(crate::player::move_player)
                     .run_if(in_state(AppState::InGame)),
             )
-            // Also while paused: a save loaded in place moves props back.
-            .add_systems(
-                Update,
-                (
-                    moved::hide_moved_rows,
-                    (
-                        moved::draw_placed_props,
-                        moved::launch_thrown_stones,
-                        moved::solidify_landed_stones,
-                    )
-                        .chain(),
-                )
-                    .run_if(resource_exists::<DressingTiles>)
-                    .run_if(resource_exists::<Inventory>)
-                    .run_if(resource_exists::<PlacedProps>)
-                    .run_if(resource_exists::<Stored>),
-            )
             .add_systems(OnExit(AppState::InGame), stop_dressing);
+        moved::add_systems(app);
     }
 }
 
