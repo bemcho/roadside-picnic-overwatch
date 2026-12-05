@@ -573,19 +573,22 @@ mod tests {
     }
 
     /// A press the scene took never switches the head lamp, and it does not
-    /// act after the scene has gone either: the lamp runs in `PreUpdate` after
-    /// the scene's own reset and reads the scene as the reset saw it (the
-    /// transitions run after `PreUpdate`), and it drains the frame's messages
-    /// whether or not it may act.
+    /// act after the scene has gone either: the lamp's capture drains the
+    /// frame's messages whether or not the frame allows a press, so only a
+    /// press that arrives after the scene is left to judge — and a repeat of
+    /// the held key is not a new press.
     #[test]
     fn a_swallowed_press_never_switches_the_head_lamp() {
         use bevy::input::ButtonState;
         use bevy::input::keyboard::{Key, KeyboardFocusLost, KeyboardInput, keyboard_input_system};
 
-        use crate::player::lamps::{HeadLampMode, head_lamp, toggle_head_lamp};
+        use crate::player::lamps::{
+            HeadLampMode, HeadLampPress, capture_head_lamp_press, head_lamp, toggle_head_lamp,
+        };
         use crate::world::WorldClock;
 
-        /// The scene's own reset, as `swallow_input` makes it in `PreUpdate`.
+        /// The scene's own reset, as `swallow_input` makes it in `PreUpdate`,
+        /// only while the scene plays.
         fn scene_takes_input(
             mut keys: ResMut<ButtonInput<KeyCode>>,
             mut mouse: ResMut<ButtonInput<MouseButton>>,
@@ -598,6 +601,7 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<Key>>()
             .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<HeadLampPress>()
             .add_message::<KeyboardInput>()
             .add_message::<KeyboardFocusLost>()
             .insert_resource(State::new(InGamePhase::Running))
@@ -605,12 +609,29 @@ mod tests {
             .insert_resource(WorldClock::at(0.0)) // midnight: automatic on
             .add_systems(
                 PreUpdate,
-                (keyboard_input_system, scene_takes_input, toggle_head_lamp).chain(),
-            );
+                (
+                    keyboard_input_system,
+                    scene_takes_input.run_if(in_state(CutScene::Playing)),
+                    capture_head_lamp_press,
+                )
+                    .chain(),
+            )
+            .add_systems(Update, toggle_head_lamp);
         fn lamp_mode(app: &App, lamp: Entity) -> HeadLampMode {
             *app.world()
                 .get::<HeadLampMode>(lamp)
                 .expect("the head lamp")
+        }
+        /// The message the window sends for the toggle key.
+        fn press_o(repeat: bool) -> KeyboardInput {
+            KeyboardInput {
+                key_code: KeyCode::KeyO,
+                logical_key: Key::Character("o".into()),
+                state: ButtonState::Pressed,
+                text: Some("o".into()),
+                repeat,
+                window: Entity::PLACEHOLDER,
+            }
         }
 
         let player = app.world_mut().spawn(Player::default()).id();
@@ -622,14 +643,7 @@ mod tests {
             "automatic at midnight"
         );
 
-        app.world_mut().write_message(KeyboardInput {
-            key_code: KeyCode::KeyO,
-            logical_key: Key::Character("o".into()),
-            state: ButtonState::Pressed,
-            text: Some("o".into()),
-            repeat: false,
-            window: Entity::PLACEHOLDER,
-        });
+        app.world_mut().write_message(press_o(false));
         app.update();
         assert!(
             !app.world()
@@ -643,10 +657,20 @@ mod tests {
             "a press the scene took never switches the lamp"
         );
 
-        // The scene ends: the press it took must not be waiting in the lamp's
-        // message reader to act now that the lamp may.
+        // The scene ends, and the key is still held: the OS repeats it, and
+        // `ButtonInput` takes the repeat back as a fresh press (asserted), but
+        // the message says it is a repeat, so the capture records nothing. A
+        // reader that had not drained the scene's press would find that older
+        // fresh message here and switch the lamp.
         app.insert_resource(State::new(CutScene::Off));
+        app.world_mut().write_message(press_o(true));
         app.update();
+        assert!(
+            app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .just_pressed(KeyCode::KeyO),
+            "the repeat really re-inserted just_pressed"
+        );
         assert_eq!(
             lamp_mode(&app, lamp),
             HeadLampMode::Auto,

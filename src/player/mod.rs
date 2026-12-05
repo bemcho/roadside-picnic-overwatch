@@ -286,6 +286,7 @@ impl Plugin for PlayerPlugin {
             .add_message::<Died>()
             .add_message::<DeathOutcome>()
             .init_resource::<DeathClock>()
+            .init_resource::<lamps::HeadLampPress>()
             .add_plugins(route::RoutePlugin)
             .add_systems(Startup, load_stalker_animations)
             .add_systems(
@@ -329,17 +330,20 @@ impl Plugin for PlayerPlugin {
             // The head lamp's toggle key, read where the game's other input
             // gates read it: in `PreUpdate` after `InputSystems` and after
             // `InputCapture` (the map note's key capture and the cut scene's
-            // swallow), so the phase, the scene and the keys are the ones
-            // those systems left, before `StateTransition` runs. A press on
-            // the frame a pause, a death or a load ends is refused, and an F
-            // that leaves a seat and an O on the same frame still see the
-            // seat (the vehicle interaction runs later, in `Update`).
+            // swallow), so the keys and the states are the ones those systems
+            // left, before `StateTransition` runs. The capture only records
+            // the press; `Update` takes the record before `interact_vehicle`
+            // and acts on it only if the frame still allows it there, so a
+            // scene, a pause or a death that the transition begins in the
+            // same frame refuses the press; a frame that ends one already
+            // refused it in `PreUpdate`.
             .add_systems(
                 PreUpdate,
-                lamps::toggle_head_lamp
+                lamps::capture_head_lamp_press
                     .after(InputSystems)
                     .after(InputCapture),
             )
+            .add_systems(Update, lamps::toggle_head_lamp.before(interact_vehicle))
             .add_systems(
                 Update,
                 synchronize_stalker_transitions

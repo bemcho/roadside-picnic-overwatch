@@ -1926,23 +1926,29 @@ the stalker stands still.
   driven (`sync_spotlight`). The **O** key toggles the stalker's head lamp by
   hand: automatic night lighting is the default, and a fresh key-down flips it
   to a manual on or off that holds through day and night until the next one.
-  The toggle is its own system, `toggle_head_lamp`, in `PreUpdate` after
-  `InputSystems` and after the `InputCapture` set (the two systems that take
-  the keyboard first: `ui::map_pins::capture_note_keys` for a map note and
-  `cutscene::swallow_input` for a scene), so it reads the keys, the phase and
-  the scene exactly as they left them; `StateTransition` runs after
-  `PreUpdate`, so a press made on the frame a pause, a death or a load ends is
-  still that phase's and is refused. One press needs both halves in the same
-  frame: `ButtonInput::just_pressed`, which says the game still owns the key
-  (the capture systems clear it while a note or a scene has the keyboard), and
-  a non-repeat `KeyboardInput` message, which says the window sent a real
-  key-down (an OS repeat re-inserts a press into a key that a note or a scene
-  cleared while it was held). The messages are read to the end every frame, in
-  every phase, even when the system then acts on none of them: a press made
-  while paused, loading or dead never waits to act later, two real presses in
-  one frame toggle once, and nothing is left for a later frame. It does
-  nothing while paused, in a cut scene, dead, in a vehicle, or while a map
-  note is being typed. Lighting is separate: `light_night_lamps` stays in the
+  A press counts only on a frame that allows it both before and after the
+  state transition, in two phases. `capture_head_lamp_press` in `PreUpdate`
+  (after `InputSystems` and after the `InputCapture` set: the two systems that
+  take the keyboard first, `ui::map_pins::capture_note_keys` for a map note and
+  `cutscene::swallow_input` for a scene) records a press the frame allows
+  before `StateTransition` in a `HeadLampPress` flag, and
+  `toggle_head_lamp` in `Update` (before `interact_vehicle`, with no run
+  condition) takes that record every frame before anything can return and
+  acts on it only if the frame still allows it then. The flag is written and
+  reset in the same frame, so a press never waits for a later one: a frame
+  that pauses, dies, loads, begins a cut scene or puts the stalker at a wheel
+  drops it, and a frame that ends a pause, a death or a scene never recorded
+  it. One press needs both halves in the same frame: `ButtonInput::just_pressed`,
+  which says the game still owns the key (the capture systems clear it while a
+  note or a scene has the keyboard), and a non-repeat `KeyboardInput` message,
+  which says the window sent a real key-down (an OS repeat re-inserts a press
+  into a key that a note or a scene cleared while it was held). The messages
+  are read to the end every frame, in `capture_head_lamp_press`, in every
+  phase, even when it then records none of them: a press made while paused,
+  loading or dead never waits to act later, two real presses in one frame
+  toggle once, and nothing is left for a later frame. The toggle does nothing
+  while paused, in a cut scene, dead, in a vehicle, or while a map note is
+  being typed. Lighting is separate: `light_night_lamps` stays in the
   `Update` chain (after the vehicle interaction and movement), only reads the
   mode, and shows the choice on the same frame the toggle made it, so the F
   that leaves a seat and an O on the same frame still see the seat. Nothing
@@ -1958,6 +1964,10 @@ the stalker stands still.
   `the_toggle_does_nothing_at_the_wheel`,
   `a_press_on_the_resume_frame_is_refused` (through the real `StateTransition`
   schedule, for `Paused` and `Dead`),
+  `a_press_on_the_frame_a_scene_begins_is_refused` (the scene cued in `Update`
+  and entered in the next frame's transition),
+  `a_press_the_transition_drops_never_acts_later` (a pause begun on the
+  press's own frame),
   `two_genuine_presses_in_one_frame_toggle_once`,
   `a_repeat_alone_does_not_toggle_the_lamp` and
   `a_refused_frame_leaves_no_press_for_a_later_one`, plus, through the real
@@ -1967,7 +1977,8 @@ the stalker stands still.
   `a_held_o_repeating_after_the_note_closes_does_not_switch_the_lamp` and
   `o_and_enter_in_one_frame_leave_the_head_lamp_alone`, and, through the
   scene's own reset in `story/cutscene.rs`,
-  `a_swallowed_press_never_switches_the_head_lamp`.
+  `a_swallowed_press_never_switches_the_head_lamp` (a repeat that really
+  re-inserts `just_pressed` after the scene ends).
 - **Anomalies** (`src/zone/{anomalies,field,tells}.rs`): the novel's ten kinds
   (`AnomalyKind`; what each does to a vehicle and its crew: **Vehicles
   judged and wrecked**), in a fixed table (`placements`): nine on open ground in the

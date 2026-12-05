@@ -336,7 +336,9 @@ mod tests {
     use bevy::input::keyboard::{KeyboardFocusLost, keyboard_input_system};
 
     use crate::player::Player;
-    use crate::player::lamps::{HeadLampMode, head_lamp, toggle_head_lamp};
+    use crate::player::lamps::{
+        HeadLampMode, HeadLampPress, capture_head_lamp_press, head_lamp, toggle_head_lamp,
+    };
     use crate::states::InGamePhase;
     use crate::states::InventoryView;
     use crate::ui::map::{FOG_SMOKE, KEYLINE, NOTE_FILL, PIN_FILL, ink};
@@ -431,10 +433,12 @@ mod tests {
     /// The map's real note path with the stalker's head lamp listening to the
     /// same keys, in the game's own schedule: `PreUpdate` turns the messages
     /// into `ButtonInput`, the click opens the note, the note takes the keys,
-    /// and only then the lamp reads what is left of them.
+    /// and only then the lamp's capture reads what is left of them; `Update`
+    /// takes the recorded press and applies it.
     fn lamp_app() -> (App, Entity) {
         let mut app = map_world();
         app.init_resource::<ButtonInput<Key>>()
+            .init_resource::<HeadLampPress>()
             .add_message::<KeyboardFocusLost>()
             .insert_resource(State::new(InGamePhase::Running))
             .insert_resource(WorldClock::at(0.0)) // midnight: the lamp is on
@@ -444,10 +448,11 @@ mod tests {
                     keyboard_input_system,
                     map_input,
                     capture_note_keys,
-                    toggle_head_lamp,
+                    capture_head_lamp_press,
                 )
                     .chain(),
-            );
+            )
+            .add_systems(Update, toggle_head_lamp);
         let player = app.world_mut().spawn(Player::default()).id();
         let lamp = app.world_mut().spawn((head_lamp(), ChildOf(player))).id();
         (app, lamp)
