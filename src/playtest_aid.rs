@@ -175,8 +175,15 @@ impl Plugin for PlaytestAidPlugin {
     }
 }
 
-fn agent_quit(keys: Res<ButtonInput<KeyCode>>, mut exits: MessageWriter<AppExit>) {
-    if keys.just_pressed(KeyCode::F12) {
+fn agent_quit(
+    mut keyboard: MessageReader<bevy::input::keyboard::KeyboardInput>,
+    mut exits: MessageWriter<AppExit>,
+) {
+    // Listen to the hardware events so a map note can still consume normal gameplay keys.
+    if keyboard
+        .read()
+        .any(|key| key.key_code == KeyCode::F12 && key.state.is_pressed() && !key.repeat)
+    {
         exits.write(AppExit::Success);
     }
 }

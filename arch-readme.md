@@ -194,7 +194,7 @@ flowchart LR
 | Day/night and weather | `src/world/weather.rs` | `WorldClock`, daily `Weather` (temperature, humidity, fog tendency), sun/moon, exposure |
 | Ground fog | `src/world/ground_fog.rs`, `ground_fog/{field,render}.rs` | Fog field texture, terrain-hugging raymarch pass with the clouds, the Zone mist on the Zone's map edges and the shroud's smoke, regional distance fog |
 | Places | `src/world/places.rs` | Named places at a point or along a ray, `Describe`, the `Explored` survey grid |
-| Fog of war | `src/world/shroud.rs` | `Shroud` state (V), survey mask texture for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
+| Fog of war | `src/world/shroud.rs` | `Shroud` state (F7), survey mask texture for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
 | Streaming | `src/world/landscape.rs`, `scenery.rs` | Async terrain build, LOD swaps, 3x3 scenery/collider streaming |
 | Site content | `src/world/sites.rs`, `institute.rs`, `borscht.rs`, `cordon.rs`, `base/` | Landmarks, the Institute's lamps, the Borscht's lit windows, wall/yard, hangar, props, vehicles, artifact showcase |
 | Cordons | `src/world/cordon.rs` | Yard wall and gap checkpoint, 3× Perimeter built from a baked box with relief parallax, a razor-wire strip and a sandbag row along the foot (`WallModel::batch` shears all three onto the ground, corners lap), the gates' `Boom`s (`Gate::Yard` lifts for the stalker, `Gate::Institute` for an `InstitutePass`), crawl hole (`hole_depth`) and its thicket, shelterbelts and belt trees (`tree_belt`) |
@@ -206,7 +206,7 @@ flowchart LR
 | Harmont traffic | `src/player/vehicle/traffic.rs` | Sweeper, sedans, ambulance, fire engine and panel van on `roads::traffic_routes`: right-hand lanes, U-turns, right of way, flashing roof beacons |
 | Institute carrier | `src/player/vehicle/carrier.rs` | Tracked carrier's expedition cycle (bay → Zone → pivot → home → back in), `InstitutePass`, counter-rolling track wheels (sprocket and idler at the belt's wrap radius from `carrier_track.rs`) and scanned track links (`CarrierLink`, `run_carrier_tracks`, loops in `carrier_track.rs`); patrols and traffic stop for it. The stalker can take it standing still (`Leg::Taken`, `steer_carrier`): tracked driving that fords 1.5 m, climbs 45° and rides over low rocks (`Footing`), its expedition over for the run; lamps lit out on an expedition or driven |
 | Institute helicopters | `src/world/helicopters.rs` | Two helicopters: rotor spin-up, climb from the Institute's roof pads, survey passes over the Zone, landing; `fly_helicopters` → `run_rescue` → `spin_rotors` in PostUpdate before propagation |
-| Rescue helicopter | `src/world/rescue.rs` | The yard's helipad and an on-call `Helicopter` (`on_call`, `fly_to`, `Hover`): `offer_rescue` (Update) fills `RescueMenu` for the HUD and dispatches on 1-9 or H; `run_rescue` works the winch, carries a `Slung` load (the `Recoverable` car, with or without the stalker at its wheel, or the stalker) and sets it down, retargeting the helicopter (`Helicopter::retarget`) while the stalker or their car moves before the lift. `Slung` keeps the stalker's movement, orders, E, the car's driving and the guns off the load; `save.rs` saves it where it is taken. `rescue/lights.rs`: the pad's green studs, flashing corner beacons (`flash_pad_beacons`, Update) and floodlight |
+| Rescue helicopter | `src/world/rescue.rs` | The yard's helipad and an on-call `Helicopter` (`on_call`, `fly_to`, `Hover`): `offer_rescue` (Update) fills `RescueMenu` for the HUD and dispatches on 1-9 or H; `run_rescue` works the winch, carries a `Slung` load (the `Recoverable` car, with or without the stalker at its wheel, or the stalker) and sets it down, retargeting the helicopter (`Helicopter::retarget`) while the stalker or their car moves before the lift. `Slung` keeps the stalker's movement, orders, F, the car's driving and the guns off the load; `save.rs` saves it where it is taken. `rescue/lights.rs`: the pad's green studs, flashing corner beacons (`flash_pad_beacons`, Update) and floodlight |
 | Wildlife | `src/world/wildlife/` | Shared rigs, gaits, flyers, predator/mutant AI, spatial cues, the Perimeter herd, the machine waves, the yard's mecha stag, `Downed` creatures |
 | Explosions | `src/world/explosions.rs` | A shot machine's `Blast` message: flash light, fireballs, sparks, debris and smoke as entity particles from a shared `BlastKit`; `set_off_blasts` → `burn_blasts` in PostUpdate after the wildlife |
 | Perimeter guns | `src/world/turrets.rs`, `turrets/{scan,fire,beam}.rs` | `TurretPlugin`: twelve guns on the Perimeter wall, Lissajous green laser scan (`LaserMaterial`), beam-touch detection (60% in ground fog), `Trespasser` marking, lock/spin/burst fire, pooled tracers, `GunSound` |
@@ -214,7 +214,7 @@ flowchart LR
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast`, `wind.rs` sounds each gust of `Wind` |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD, FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
-| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals (`Haze`), `Drift`; K's testing highlight and `footprint_outline` (`highlight.rs`); sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`; rows 87-152 are the maze's walls, tests only in `maze.rs`, plugs in generated `maze/plugs.rs`; rows 153 on the saturation wave, tests only in `saturation.rs`; a ghost's or shimmer's size sets its tell, whirl or drift, sound: `Anomaly::variety`, `whirl_pace`, `drift_pace`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring; `nuts/aim.rs`: the aim cross), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, the artifacts (`artifacts.rs`, generated `artifacts/rows.rs`, baked offline by `artifact_bake.rs`; the 4K swap `stream_artifact_scan`) and collectibles (`collect.rs`: `Collectible`, `Claimed`, `Collected`, `PickupRefused`, `collect_on_foot`, `hide_claimed`), the carried things (`inventory.rs`: `Inventory`, `Weight`, `Refusal`, `Helper`, `drop_on_death`; `dropped.rs`: U's `DropItem`, `Dropped`, `Grace`, `Home`, `place_dropped`; `thrown.rs`: J's `ThrowItem`, `ThrowAt`, `Thrown`, `ThrowRefused`, `Flight` (cleared by `clear_flights` on `SaveRestored`), landing by `nuts::landing_on`, the nut's rule for what a landing gives away; `locker.rs`: E's `use_locker`, `Stored`; the list on I in `ui/inventory.rs`), props carried off as markers (`carry.rs`: R's `carry_props`, `PlacedProps`, `MAX_PLACED`, `Hoard::Prop`; drawn by `world/dressing/moved.rs`), run counters (`count_artifacts` sets the artifacts' from `Claimed`) |
+| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals (`Haze`), `Drift`; K's testing highlight and `footprint_outline` (`highlight.rs`); sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`; rows 87-152 are the maze's walls, tests only in `maze.rs`, plugs in generated `maze/plugs.rs`; rows 153 on the saturation wave, tests only in `saturation.rs`; a ghost's or shimmer's size sets its tell, whirl or drift, sound: `Anomaly::variety`, `whirl_pace`, `drift_pace`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring; `nuts/aim.rs`: the aim cross), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, the artifacts (`artifacts.rs`, generated `artifacts/rows.rs`, baked offline by `artifact_bake.rs`; the 4K swap `stream_artifact_scan`) and collectibles (`collect.rs`: `Collectible`, `Claimed`, `Collected`, `PickupRefused`, `collect_on_foot`, `hide_claimed`), the carried things (`inventory.rs`: `Inventory`, `Weight`, `Refusal`, `Helper`, `drop_on_death`; `dropped.rs`: U's `DropItem`, `Dropped`, `Grace`, `Home`, `place_dropped`; `thrown.rs`: J's `ThrowItem`, `ThrowAt`, `Thrown`, `ThrowRefused`, `Flight` (cleared by `clear_flights` on `SaveRestored`), landing by `nuts::landing_on`, the nut's rule for what a landing gives away; `locker.rs`: F's `use_locker`, `Stored`; the list on I in `ui/inventory.rs`), props carried off as markers (`carry.rs`: R's `carry_props`, `PlacedProps`, `MAX_PLACED`, `Hoard::Prop`; drawn by `world/dressing/moved.rs`), run counters (`count_artifacts` sets the artifacts' from `Claimed`) |
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut-scene player (`cutscene.rs`: `Reel`, `Shot`, `Mark`, letterbox) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur, his orders (X, Z) and the trail line (`arthur.rs`, `arthur/look.rs`), the recorded `Trail` (`trail.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
@@ -308,7 +308,7 @@ Chapter 4's walk is a third overlay of `InGame`, the `Expedition` sub-state
 because plugins that know nothing of the story gate on it: a death loads the
 newest save instead of respawning (`ui/death.rs`), a save puts Red back at the
 Borscht's door (`save/mod.rs`), the danger autosave stays quiet, a click order
-ignores found anomalies (`player/orders.rs`), and E and H do nothing
+ignores found anomalies (`player/orders.rs`), and F and H do nothing
 (`interact_vehicle`, `offer_rescue`); a `bool` resource would have each of them
 import `story::expedition`, and the rule never to use one for state forbids it.
 `enter_leg` sets it on the briefing and clears it as Red reaches the Sphere's
@@ -343,7 +343,7 @@ Update, only while InGamePhase::Running
     -> sun/moon, exposure, distance-fog color
   survey around the stalker
   ground-fog uniforms, terrain fog ceiling, distance-fog range, cutaway
-  shroud toggle (V)
+  shroud toggle (F7)
   map overlay toggle (M), marker, fog and birds
   player/camera input
   click orders (Shift holds a new route), leg replanning
@@ -839,8 +839,8 @@ waypoints change. `move_player`:
    airborne action owns the update, otherwise applies jump/gravity,
 8. selects the derived gait including `CrouchIdle/CrouchWalk`, preserving
    prone, moving and airborne semantics. The landing clock is presentation only.
-   A B edge can instead start a bounded roll (`RollState`, `move_roll`), which
-   snaps travel to the nearest forward/back/left/right relative to starting
+   Q/E/B/V start a bounded left/right/forward/back roll (`RollState`, `move_roll`), which
+   travels at up to 7.5 m/s for 0.8 s relative to starting
    facing without turning the root, then resamples support/collision/water
    every substep and returns immediately
    when blocked. A later collection update can own a stationary reach
@@ -1158,7 +1158,7 @@ Useful query relationships:
 - controls change with `Driving` and `AudioMode`,
 - pause UI follows `InGamePhase`, not the world lifetime,
 - the weather line reads `WorldClock` and `Weather`,
-- the free-camera banner reads `OrbitCamera::roaming` (F toggles it in
+- the free-camera banner reads `OrbitCamera::roaming` (P toggles it in
   `pan_camera`, C always clears it to follow the stalker again),
 - hover tooltips (`ui/tooltip.rs`) cast the pointer's ray and choose, in order,
   a `Describe`d entity (creatures, the car, exhibits), a site or building
@@ -1925,7 +1925,7 @@ car's type exactly, so grep for `Vehicle` and `Carrier` to find each place:
 
 | What | Where | Why |
 |---|---|---|
-| Marker with `#[require(Seat)]`, spawned in `OnEnter(AppState::InGame)` | its own module under `player/vehicle/` | `Seat` is the shared contract: `interact_vehicle` (E), the HUD prompt and the Golden Sphere's reflections take any `Seat` |
+| Marker with `#[require(Seat)]`, spawned in `OnEnter(AppState::InGame)` | its own module under `player/vehicle/` | `Seat` is the shared contract: `interact_vehicle` (F), the HUD prompt and the Golden Sphere's reflections take any `Seat` |
 | Size, speeds, steering, ford depth, grip grade | constants beside the marker (the car's are at the top of `vehicle.rs`) | one place to tune |
 | Tyre contact points | `TIRE_POINTS` in `vehicle/contact.rs` for a new wheeled chassis | the car's are hard-coded there |
 | Mass | a `Crusher` constant, like `CAR` | it flattens plants and knocks down anything lighter (`world/crush.rs`); without a `Weight` it never moves when hit |
@@ -2032,7 +2032,7 @@ Before declaring a visual or gameplay feature complete:
 - inspect a release run from the repository root
 - inspect near and distant views, including a terrain tile boundary if relevant
 - verify pause behavior and N mute behavior if the feature affects motion/audio
-- verify the feature with the shroud covered and lifted (V) if it adds meshes
+- verify the feature with the shroud covered and lifted (F7) if it adds meshes
 
 ## Troubleshooting map
 
@@ -2041,7 +2041,7 @@ Before declaring a visual or gameplay feature complete:
 | Splash stays loading | `PreloadedAssets`, `SplashPhase`, asset log, missing recursive dependency |
 | Splash shows failure | first `Could not preload ...` log entry and its exact asset path |
 | `Path not found` under `target/release/assets` | launched the binary directly; use `cargo run --release` from the repo root |
-| Model is invisible | state spawn schedule, `WorldAssetRoot`, scene label, `VisibilityRange`, missing material, the shroud (press V), the GLB's own geometry (`glb-preview`) |
+| Model is invisible | state spawn schedule, `WorldAssetRoot`, scene label, `VisibilityRange`, missing material, the shroud (press F7), the GLB's own geometry (`glb-preview`) |
 | `invalid glTF file: expected value at line 1 column 1`, `Invalid PNG signature` | Git LFS pointer files; `git lfs install && git lfs pull` |
 | Model floats | grounded origin, `datum`, `mesh_height_at`, parent transform, scale |
 | Collision does not match mesh | stale `world/pillars/*.rs`, different runtime GLB, mismatched yaw/scale |

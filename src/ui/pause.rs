@@ -22,7 +22,7 @@ fn spawn_confirmation(mut commands: Commands) {
     draw(&mut commands, PausePage::ConfirmQuit);
 }
 
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Action {
     Open,
     Cancel,
@@ -129,5 +129,90 @@ fn click(
             exits.write(AppExit::Success);
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::states::{AppState, InGamePhase, toggle_pause};
+    use bevy::camera::NormalizedRenderTarget;
+    use bevy::picking::{
+        backend::HitData,
+        events::Pointer,
+        pointer::{Location, PointerId},
+    };
+    use bevy::state::app::StatesPlugin;
+
+    fn click_action(app: &mut App, action: Action, button: PointerButton) {
+        let w = app.world_mut();
+        let entity = w
+            .query::<(Entity, &Action)>()
+            .iter(w)
+            .find(|(_, a)| **a == action)
+            .unwrap()
+            .0;
+        w.trigger(PointerClick {
+            entity,
+            button,
+            pointer: Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: NormalizedRenderTarget::None {
+                        width: 1,
+                        height: 1,
+                    },
+                    position: Vec2::ZERO,
+                },
+            ),
+            hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+            duration: default(),
+            count: 1,
+        });
+        app.update();
+    }
+
+    fn key(app: &mut App, code: KeyCode) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(code);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.update();
+    }
+
+    #[test]
+    fn quitting_requires_two_distinct_primary_clicks() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_sub_state::<InGamePhase>()
+            .init_state::<SaveMenu>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_plugins(PausePlugin)
+            .add_systems(Update, toggle_pause);
+        app.update();
+        key(&mut app, KeyCode::Escape);
+        for code in [KeyCode::KeyQ, KeyCode::Enter, KeyCode::F12] {
+            key(&mut app, code);
+        }
+        let page = |app: &App| *app.world().resource::<State<PausePage>>().get();
+        assert_eq!(page(&app), PausePage::Menu);
+        click_action(&mut app, Action::Open, PointerButton::Primary);
+        assert_eq!(page(&app), PausePage::ConfirmQuit);
+        key(&mut app, KeyCode::Enter);
+        click_action(&mut app, Action::Quit, PointerButton::Secondary);
+        assert_eq!(page(&app), PausePage::ConfirmQuit);
+        click_action(&mut app, Action::Cancel, PointerButton::Primary);
+        assert_eq!(page(&app), PausePage::Menu);
+        click_action(&mut app, Action::Open, PointerButton::Primary);
+        key(&mut app, KeyCode::Escape);
+        assert_eq!(page(&app), PausePage::Menu);
+        click_action(&mut app, Action::Open, PointerButton::Primary);
+        assert!(app.should_exit().is_none());
+        click_action(&mut app, Action::Quit, PointerButton::Primary);
+        assert_eq!(app.should_exit(), Some(AppExit::Success));
     }
 }

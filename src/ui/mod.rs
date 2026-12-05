@@ -664,6 +664,7 @@ fn update_rescue_panel(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn update_vehicle_prompt(
     phase: Res<State<InGamePhase>>,
     audio: Res<AudioMode>,

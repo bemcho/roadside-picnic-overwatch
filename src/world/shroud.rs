@@ -9,7 +9,7 @@
 //! shadow passes. What frustum culling may not cull (`NoFrustumCulling`, such
 //! as the locator ring), the terrain and the water always stay.
 //!
-//! V lifts and restores the shroud, for testing.
+//! F7 lifts and restores the shroud, for testing.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
