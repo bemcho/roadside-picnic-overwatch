@@ -2786,9 +2786,18 @@ the "Meat Grinder" label and the lightning triangle at the quarry rim, the
 a cover over any of their ink (it prints each box's ink and how much of it a
 cover hides), and writes the same rectangles into `site_covers.rs` for the
 test-only guard `no_site_cover_hides_an_authored_base_map_mark` (`world/sites.rs`).
-A mark holds several rectangles where its art runs past a cover's ground: the
-peaks' drawing reaches the swamp's edge at y 616 and west to x 876, so it is
-four boxes skirting the Railway's and the Marsh's covers.
+The Ridge's drawing is not measured by eye: the script takes the jpg's ink
+(grey below 110, the red route left out), dilates it 3 px, labels the
+8-connected components and keeps those touching its seed boxes, dropping the
+sheet's own printing (one component spanning the map) by span and cutting the
+labels, compass, legend and crater rings out by position; it fails both when a
+rectangle leaves art outside it (printing the uncovered count and nearest box)
+and when a cover reaches any of it. A mark holds several rectangles where its
+art runs past a cover's ground: the peaks' drawing reaches the low foothills at
+y 633, x 871 at the swamp and x 893 mid-range, so it is five boxes skirting the
+Railway's cover, the Marsh's trimmed one and the compass rose, and
+`the_delta_reviews_counterexample_covers_are_caught` pins the two covers the
+delta review showed earlier guards missed.
 
 **The locator ring** (`ui/locator.rs`) is a world-space mesh, not a UI node: 96
 segments laid every frame on the rendered ground, read from a `MeshPatch` of the

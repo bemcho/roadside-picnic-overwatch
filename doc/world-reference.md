@@ -90,16 +90,23 @@ site's icon and name, never the map's own art, so the "Meat Grinder" label and
 the yellow lightning triangle at the quarry rim (Chapter 4's annotations, which
 name two anomalies and sit with the red story route), the lettering "THE
 QUARRY" and the Ridge's painted peaks are painted from the first frame. The
-bake script holds their rectangles in `AUTHORED_MARKS` and refuses to write a
-table whose covers reach any of their ink (every box's ink count, and the count
-under a cover, are printed on every run), and the same rectangles go into
-`src/world/site_covers.rs` (test only) so the gate's
+bake script holds their rectangles in `AUTHORED_MARKS`, derives the Ridge's
+mountain art from the jpg itself (the ink below grey 110 with the red story
+route left out, dilated 3 px and labelled; every 8-connected component that
+touches a seed box is the drawing, the sheet's printed linework dropped by span
+and the labels, compass, legend and crater rings cut out by position), and
+refuses to write a table whose rectangles leave a pixel of that art outside
+them or whose covers reach one (it prints the art's size, the uncovered count
+with the nearest box, and each cover's share of it), and the same rectangles go
+into `src/world/site_covers.rs` (test only) so the gate's
 `no_site_cover_hides_an_authored_base_map_mark` catches a hand-added cover that
 smokes one of them over. The Ridge's peaks run from the "Hills / Ridge" label
-down to the swamp's edge (y 616) and west to x 876, so that mark is four
-rectangles that skirt the Railway's and the Marsh's covers, and the guards
-check every one. The fog of war still hides whatever the stalker has
-not surveyed: these marks are painted, not revealed.
+down to the low foothills at y 633, west to x 871 (the southwest stroke at the
+swamp) and x 893 (the mid-range hachures), so that mark is five rectangles that
+skirt the Railway's cover, the trimmed Marsh's and the compass rose; the test
+`the_delta_reviews_counterexample_covers_are_caught` pins the two covers a
+review showed the earlier guards missed. The fog of war still hides whatever
+the stalker has not surveyed: these marks are painted, not revealed.
 Harmont's sites and the hangar are never covered. Tests
 `a_zone_site_shows_within_ten_metres_of_its_edge`,
 `harmont_and_the_hangar_are_never_covered`,

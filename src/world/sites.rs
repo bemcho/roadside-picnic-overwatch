@@ -1243,12 +1243,22 @@ mod tests {
         }
     }
 
+    /// A cover is apart from a mark when their half-open rectangles do not overlap.
+    fn apart(cover: [f32; 4], mark: [f32; 4]) -> bool {
+        let [cx0, cy0, cx1, cy1] = cover;
+        let [x0, y0, x1, y1] = mark;
+        cx1 <= x0 || x1 <= cx0 || cy1 <= y0 || y1 <= cy0
+    }
+
     // The base map's own marks stay painted from the start (user ruling 2026-12-05): a cover may
     // smoke over a site's icon and name, never over the Meat Grinder label, the lightning triangle,
-    // the quarry's lettering or the Ridge's peaks. The bake script measures the marks' ink; this
-    // keeps a hand-added cover honest when the script is not rerun. A mark whose art runs past a
-    // cover's ground holds several rectangles (the Ridge's peaks reach south beside and below the
-    // Marsh's cover): every one of them is checked.
+    // the quarry's lettering or the Ridge's peaks. The bake script derives the Ridge's art from the
+    // jpg's ink (the components that touch its seed boxes after a 3 px dilation, the sheet's printing
+    // dropped and the labels cut by position) and refuses to write this table when a rectangle
+    // under-covers that art or a cover reaches it; the rectangles are generated, so this table is
+    // what the script measured. This test keeps a hand-added cover honest when the script is not
+    // rerun. A mark whose art runs past a cover's ground holds several rectangles (the Ridge's peaks
+    // reach south beside and below the Marsh's cover): every one of them is checked.
     #[test]
     fn no_site_cover_hides_an_authored_base_map_mark() {
         assert_eq!(AUTHORED_MARKS.len(), 4, "the four marks the ruling keeps");
@@ -1257,14 +1267,41 @@ mod tests {
             for &[x0, y0, x1, y1] in boxes {
                 assert!(0.0 <= x0 && x0 < x1 && x1 <= MAP_SIZE.x, "{name} x");
                 assert!(0.0 <= y0 && y0 < y1 && y1 <= MAP_SIZE.y, "{name} y");
-                for &(index, [cx0, cy0, cx1, cy1]) in SITE_COVERS {
-                    let apart = cx1 <= x0 || x1 <= cx0 || cy1 <= y0 || y1 <= cy0;
+                for &(index, cover) in SITE_COVERS {
                     assert!(
-                        apart,
+                        apart(cover, [x0, y0, x1, y1]),
                         "cover {index} lies over {name}, which stays painted from the start"
                     );
                 }
             }
+        }
+    }
+
+    // The delta review's two counterexample covers: the round-1 widened Marsh cover and a box over
+    // the southwestern foothills. Both look harmless to the eye, and the first passed the round-1
+    // guard; they are literals here (either as a SITE_COVERS row would break the map) and go through
+    // the same `apart` predicate as above, so the gate sees them caught.
+    #[test]
+    fn the_delta_reviews_counterexample_covers_are_caught() {
+        let (name, boxes) = AUTHORED_MARKS
+            .iter()
+            .copied()
+            .find(|(name, _)| *name == "the Ridge peaks")
+            .expect("the Ridge peaks are an authored mark");
+        for (cover, why) in [
+            (
+                [740.0, 514.0, 1105.0, 578.0],
+                "the round-1 widened Marsh cover",
+            ),
+            (
+                [890.0, 617.0, 955.0, 634.0],
+                "a cover over the southwestern foothills",
+            ),
+        ] {
+            assert!(
+                boxes.iter().any(|&mark| !apart(cover, mark)),
+                "{why} must be caught by {name}"
+            );
         }
     }
 
