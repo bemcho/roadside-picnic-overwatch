@@ -41,15 +41,34 @@ pub const HUD_POSITION_PENDING: &str = "X: -- Y: -- Z: --";
 /// Shown for a moment after progress is saved (from the F5 list, every minute, on quitting).
 pub const PROGRESS_SAVED: &str = "Progress saved";
 
-/// Hint shown in the HUD corner.
-pub fn controls_hint(driving: bool, muted: bool) -> String {
+/// On foot: the keys for things carried and thrown.
+const HINT_ITEMS: &str = "G throw nut | R take / put prop | I carried (U put down, J throw)";
+/// Always: the camera, saving, time and the testing aids.
+const HINT_EXTRA: &str =
+    "Arrows pan | F5 save | T time-lapse (hold) | K show anomalies | V / F7 reveal all";
+/// On Chapter 4's walk: Red's orders to Arthur.
+const HINT_WALK: &str = "X Arthur down! | Z Arthur wait";
+
+/// Hint shown in the HUD corner. It names every key that has no prompt of its
+/// own (F, H and the number keys prompt where they apply): add a new key here.
+pub fn controls_hint(driving: bool, muted: bool, walking: bool) -> String {
     let movement = if driving {
         "W/S accelerate or reverse | A/D steer | Space brake | F exit | Click to drive"
     } else {
         "WASD move | Shift run | Space jump | Alt crouch | Ctrl crawl\nRoll: Q left | E right | 2 forward | 3 back (tap short, hold 2s for full distance)"
     };
     let sound = if muted { "unmute" } else { "mute" };
-    format!("{movement}\nP free camera | C follow | M map | N {sound} | Esc pause / quit")
+    let mut hint = String::from(movement);
+    if !driving {
+        hint.push_str(&format!("\n{HINT_ITEMS}"));
+    }
+    hint.push_str(&format!(
+        "\nP free camera | C follow | M map | O head lamp | N {sound} | Esc pause / quit\n{HINT_EXTRA}"
+    ));
+    if walking {
+        hint.push_str(&format!("\n{HINT_WALK}"));
+    }
+    hint
 }
 /// Shown while the view roams away from the stalker.
 pub const HUD_FREE_CAMERA: &str = "FREE CAMERA - P or C: follow the stalker";
@@ -881,3 +900,55 @@ pub const GPU_WARN_INTEGRATED: &str =
     "Running on the integrated GPU {chosen}: effects stay at the Modest tier.";
 /// The title of the desktop dialog the bail-out message appears in.
 pub const GPU_BAIL_TITLE: &str = "Roadside Picnic cannot start";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hint_names_every_key_without_a_prompt_of_its_own() {
+        let on_foot = controls_hint(false, false, false);
+        for key in [
+            "WASD",
+            "Shift",
+            "Space",
+            "Alt",
+            "Ctrl",
+            "Q left",
+            "E right",
+            "2 forward",
+            "3 back",
+            "G throw",
+            "R take",
+            "I carried",
+            "U put down",
+            "J throw",
+            "P free camera",
+            "C follow",
+            "M map",
+            "N mute",
+            "Esc pause",
+            "Arrows",
+            "F5 save",
+            "T time-lapse",
+            "K show anomalies",
+            "V / F7",
+        ] {
+            assert!(on_foot.contains(key), "the on-foot hint lacks {key}");
+        }
+    }
+
+    #[test]
+    fn the_hint_follows_the_mode() {
+        let driving = controls_hint(true, true, false);
+        assert!(driving.contains("W/S accelerate") && driving.contains("N unmute"));
+        assert!(
+            !driving.contains("G throw"),
+            "no carrying keys at the wheel"
+        );
+        assert!(driving.contains("F5 save") && driving.contains("V / F7"));
+        assert!(!controls_hint(false, false, false).contains("Arthur"));
+        let walking = controls_hint(false, false, true);
+        assert!(walking.contains("X Arthur down!") && walking.contains("Z Arthur wait"));
+    }
+}

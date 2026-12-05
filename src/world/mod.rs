@@ -100,7 +100,11 @@ pub(crate) use pylons::{PYLON_LINE, PylonLine};
 pub(crate) use quarry_ramp::CutScan;
 pub(crate) use rescue::{Errand, Recoverable, RescueMenu, Slung, drop_spot, landing_spot};
 pub(crate) use roads::{chapter_four_track, chapter_one_road, expedition_route, traffic_routes};
+#[cfg(test)]
+pub(crate) use site_covers::AUTHORED_MARKS;
 pub(crate) use site_covers::SITE_COVERS;
+#[cfg(test)]
+pub(crate) use site_covers::SITE_LETTERING;
 pub(crate) use sites::{borscht, garage_pose, golden_sphere_spot};
 #[cfg(test)]
 pub(crate) use sites::{crater_ramp, cut_scan, quarry_ramp};

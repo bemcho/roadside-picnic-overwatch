@@ -23,7 +23,9 @@ who risk their lives to enter it and smuggle artifacts out.
 Themes: exploration, survival, anomaly physics, artifact hunting, atmospheric dread.
 
 The upper-right in-game HUD shows the smoothed frame rate and, under it, the
-stalker's world position (X, Y, Z in meters; Y is up).
+stalker's world position (X, Y, Z in meters; Y is up). The bottom-left hint
+(`controls_hint` in `ui/text.rs`) names every key that has no prompt of its own:
+add a new key there.
 
 ## Controls
 
@@ -59,7 +61,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
   mask; a lead canister or boards need a helper), or with none there put the
   last one taken down a step ahead, toward the pointer, to mark an anomaly; a
-  stone is thrown instead to where the pointer's aim ring lies (12 m at most)
+  stone is thrown instead, in an arc, to where the pointer's aim ring lies (12 m at most)
 - **Ctrl** (hold) — crawl prone
 - **F** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
@@ -99,16 +101,20 @@ stalker's world position (X, Y, Z in meters; Y is up).
   gas masks and the like lie about the hangar floor, its lab table and the west
   yard (a lead canister or boards need a helper). Dying drops it all where you fall
 - **J** — throw a small carried thing toward the pointer (on foot or from the
-  galosh's deck; the list's Tab choice, else the last one taken): it flies to
-  where the aim ring would lie (12 m at most) and lies there like a dropped
-  thing; a big thing is too heavy (U sets it down); inside an anomaly it gives
-  the anomaly away and lies in it, out of reach; in deep water or off the map
-  it goes back to its baked spot
+  galosh's deck; the list's Tab choice, else the last one taken). It comes
+  down at the aim ring (12 m at most), with a visible arc for collectibles
+  and cairn stones. A big thing is too heavy (U sets it down). A landing in
+  an anomaly reveals it. Deep water or an off-map landing sends the item
+  back to its baked spot, where a collectible settles for 3 s before pickup.
 - **M** — open / close the Harmont map, found anomalies pencilled on it
   roughly (a few metres off, size rounded); an anomaly is found only by the
-  stalker's own act (dying in it, or a nut, stone or other thing they threw or
-  laid coming down in it), a Zone site's place shows only once they have been
-  within 10 m of it; nothing undiscovered shows. Over
+  stalker's own act (dying in it, passing through it on foot or at the wheel
+  of a moving vehicle, never the cobweb, or a nut, stone or other thing they
+  threw or laid coming down in it), a Zone site's place shows only once they have been
+  within 10 m of it; nothing else undiscovered shows, but the sheet's own
+  painted annotations -- the Meat Grinder label, the lightning triangle,
+  "THE QUARRY" and the Ridge's peaks and foothills -- are painted from the
+  first frame. Over
   the open map: **mouse wheel** zooms it around the pointer (the whole world
   out to a quarter of the painted map's width; it opens at the painted map),
   a **left drag** slides it anywhere in the world, **right click** drops your
@@ -118,7 +124,16 @@ stalker's world position (X, Y, Z in meters; Y is up).
   right click on a pin rubs it out, a left drag on one moves it. Up to 64
   pins, saved with the game, never revealing anything
 - **N** — mute / unmute game audio
-- **F7** — lift / restore the fog of war (for testing)
+- **O** — toggle the stalker's head lamp on and off (automatic night lighting
+  is the default; the choice holds until the next press). Only a genuine
+  key-down the game did not take for a note, a cut scene, a pause or a
+  vehicle counts; the keyboard's repeat of a held key is not a press. The
+  press is recorded in `PreUpdate` and applied in `Update`, and it toggles
+  only when the frame is eligible before and after the state transition, so a
+  frame that pauses, dies, loads or begins a cut scene drops it. Does nothing
+  while paused, in a cut scene, dead, in a vehicle (the car, the galosh or the
+  carrier), or while a map note is being typed
+- **V** (or **F7**) — lift / restore the fog of war: reveal everything (for testing)
 - **Anomalies and the eye** — the forces and the jelly are visible; only one in
   three of the cobwebs, ghosts, shadows and shimmers show anything (the rest
   are found by what they do). A nut, stone or thrown or put-down thing coming

@@ -4,8 +4,13 @@
 //! pencilled on it by hand: a rough loop a few metres off and only roughly
 //! its size, with its name, so the map is a guide, not a guarantee. Only the
 //! stalker's own acts find one. Each Zone site's painted place wears smoke
-//! until he has come within 10 m of it (`MapSiteCover`). The fog
-//! covers the pencil too, over ground not surveyed.
+//! until he has come within 10 m of it (`MapSiteCover`); the base map's own
+//! marks -- the Meat Grinder label and lightning triangle, the quarry's
+//! lettering, the Ridge's peaks and foothills -- stay painted from the start,
+//! and the baked `AUTHORED_MARKS` rectangles beside `SITE_COVERS` (test only)
+//! keep a cover off their ink, while `SITE_LETTERING` keeps a cover over every
+//! letter of a painted name. The fog covers the pencil too, over ground not
+//! surveyed.
 //!
 //! The fog is a small texture, one texel per survey cell, stretched over the
 //! map; linear filtering softens its edges. It is redrawn only when the map
@@ -34,7 +39,7 @@ const HEIGHT: f32 = 78.0;
 /// patches. Even a few percent of the bright paper would show through, since
 /// the UI blends in linear light.
 const FOG: [u8; 3] = [9, 10, 12];
-const FOG_SMOKE: [u8; 3] = [22, 24, 28];
+pub(super) const FOG_SMOKE: [u8; 3] = [22, 24, 28];
 const BIRDS: usize = 7;
 const MARKER: f32 = 12.0;
 
@@ -94,7 +99,7 @@ pub(super) struct MapSiteCover(u8);
 pub(super) struct MapPencilNote;
 
 /// Anything the pencil drew: a mark or its note, rubbed out together.
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub(super) struct PencilStroke;
 
 /// How far off a stalker pencils an anomaly, in metres, and the round
@@ -104,9 +109,108 @@ const PENCIL_ROUNDING: f32 = 5.0;
 /// A mark is never drawn smaller than this, in pixels: most footprints are
 /// a few pixels across on the map.
 const PENCIL_MIN: f32 = 16.0;
-/// The red pencil of the player's own pins.
-pub(super) const PIN_RED: [u8; 3] = [150, 36, 28];
-const GRAPHITE: Color = Color::srgba(0.16, 0.15, 0.14, 0.9);
+/// A found anomaly's name, in pixels: a shade over the pencil's own type, so
+/// its keyline leaves the letters readable.
+const PENCIL_NAME: f32 = 13.0;
+
+// The map's own palette, after Okabe and Ito's colour-blind-safe set, defined
+// here once for the pencil's names and the player's pins alike. It leans on
+// brightness and shape, not hue: the paper is a mid-pale tan, so only a very
+// dark tone reaches 7:1 against it, and the fog is near black, so only a very
+// bright one does. No single tone is both (`one_tone_cannot_read_over_both`
+// measures the gap), so every mark wears a bright fill and a near-black
+// keyline; `ui/map_pins.rs` holds the contrast tests.
+
+/// The near-black keyline around a bright fill, and the plate under a pin.
+pub(super) const KEYLINE: [u8; 3] = [10, 10, 12];
+/// The bright fill of a note and of a found anomaly's name.
+pub(super) const NOTE_FILL: [u8; 3] = [245, 243, 235];
+/// The player's own pin: Okabe and Ito's sky blue.
+pub(super) const PIN_FILL: [u8; 3] = [86, 180, 233];
+
+/// An sRGB triple as a UI colour.
+pub(super) fn ink(rgb: [u8; 3]) -> Color {
+    Color::srgb_u8(rgb[0], rgb[1], rgb[2])
+}
+
+/// The eight directions a label's keyline is stamped in: a `TextShadow` draws
+/// one offset copy, so a thick outline around the fill is eight of them.
+const KEYLINE_RING: [(f32, f32); 8] = [
+    (-1.0, -1.0),
+    (0.0, -1.0),
+    (1.0, -1.0),
+    (-1.0, 0.0),
+    (1.0, 0.0),
+    (-1.0, 1.0),
+    (0.0, 1.0),
+    (1.0, 1.0),
+];
+
+/// How thick a label's keyline is: about a tenth of its type, never thinner
+/// than a pixel.
+fn keyline_width(size: f32) -> f32 {
+    (size * 0.11).max(1.0)
+}
+
+/// Spawns `content` at `spot` (percent of `parent`, which must be a sized
+/// layer: the sheet or the pencil layer) as one readable label: the bright
+/// fill over a thick dark keyline, eight offset copies of the same text (a
+/// `TextShadow` draws one), so it reads over the pale paper and the black fog
+/// alike. `offset` is where the label sits from its spot, in pixels. Returns
+/// the fill, the one part a caller can tag further.
+///
+/// All nine copies share one `Node`: the same spot and the same margin, so
+/// every copy is laid out in the same available width and a long note wraps on
+/// the same word in its outline as in its fill. The keyline's offsets are
+/// post-layout `UiTransform` translations, which move a node without changing
+/// what it wraps at; a margin per copy would give each a different width.
+pub(super) fn spawn_bright_label<M: Bundle + Clone>(
+    commands: &mut Commands,
+    parent: Entity,
+    spot: Vec2,
+    offset: Vec2,
+    content: &str,
+    size: f32,
+    marked: M,
+) -> Entity {
+    let font = TextFont {
+        font_size: FontSize::Px(size),
+        ..default()
+    };
+    let width = keyline_width(size);
+    let layout = Node {
+        position_type: PositionType::Absolute,
+        left: Val::Percent(spot.x),
+        top: Val::Percent(spot.y),
+        margin: UiRect::new(Val::Px(offset.x), Val::ZERO, Val::Px(offset.y), Val::ZERO),
+        ..default()
+    };
+    let parts = KEYLINE_RING
+        .into_iter()
+        .map(|(dx, dy)| ((dx, dy), KEYLINE, false))
+        .chain([((0.0, 0.0), NOTE_FILL, true)]);
+    let mut fill = Entity::PLACEHOLDER;
+    for ((dx, dy), rgb, is_fill) in parts {
+        let part = commands
+            .spawn((
+                marked.clone(),
+                Text::new(content),
+                font.clone(),
+                TextColor(ink(rgb)),
+                layout.clone(),
+                UiTransform {
+                    translation: Val2::px(dx * width, dy * width),
+                    ..UiTransform::IDENTITY
+                },
+                ChildOf(parent),
+            ))
+            .id();
+        if is_fill {
+            fill = part;
+        }
+    }
+    fill
+}
 
 /// The fog texture's size: one texel per survey cell across the sheet. The sheet is exactly
 /// 108 cells wide, but `1440 * 2.4f32` rounds a hair above 3456 m, and a plain `ceil` would
@@ -223,7 +327,10 @@ fn spawn_sheet(
         ..ImageNode::new(image)
     };
     sheet.spawn((fill.clone(), stretched(server.load(assets::UI_MAP))));
-    // Each painted site (icon and name) under smoke, from the baked rectangles.
+    // Each painted site (icon and name) under smoke, from the baked rectangles. The covers are
+    // square-cornered: a rounded corner a few screen pixels across is a dozen map pixels, and the
+    // Marsh's tight box over the end of its name (892-917, 517-534) is only 25 by 17 -- rounding it
+    // would leave the letters at its corners showing, which is what the boxes are measured to hide.
     for &(index, [x0, y0, x1, y1]) in SITE_COVERS {
         let (low, high) = cover_box([x0, y0, x1, y1]);
         sheet.spawn((
@@ -234,7 +341,6 @@ fn spawn_sheet(
                 top: Val::Percent(low.y),
                 width: Val::Percent(high.x - low.x),
                 height: Val::Percent(high.y - low.y),
-                border_radius: BorderRadius::all(Val::Px(6.0)),
                 ..default()
             },
             BackgroundColor(Color::srgb_u8(FOG_SMOKE[0], FOG_SMOKE[1], FOG_SMOKE[2])),
@@ -426,22 +532,65 @@ fn pencil_loop() -> Image {
     square_image(SIZE, data)
 }
 
-/// The player's own pin, made once: a red-pencil cross, two strokes that
-/// wobble and overshoot a little, so it reads as another hand than the
-/// stalker's graphite loops.
+/// The player's own pin, made once: a sky-blue cross on a near-black diamond
+/// plate. The diamond says pin by its shape as well as its colour: nothing
+/// else on the map wears one (the stalker's marker is a filled disc, the
+/// stalker's finds are wobbly pencil ovals), and the plate is what carries the
+/// pin over the pale paper, where even a bright fill is only a faint tint.
 fn pin_mark() -> Image {
     const SIZE: usize = 32;
+    /// The plate's half-diagonal, in texels: room for the cross, clear of the
+    /// texture's edge.
+    const HALF: f32 = 14.0;
+    /// How thick the cross's strokes are, in texels, and how finely they are
+    /// walked: a hand's wobble, not a line drawing.
+    const RADIUS: f32 = 1.4;
+    const STEPS: usize = 200;
+
+    /// Blends the fill into one texel of the plate at `cover`; a texel off the
+    /// plate stays clear, so the cross never spills past the diamond.
+    fn blend(data: &mut [u8], size: usize, (x, y): (usize, usize), cover: f32, rgb: [u8; 3]) {
+        let texel = &mut data[(y * size + x) * 4..][..4];
+        if texel[3] == 0 {
+            return;
+        }
+        for (channel, &over) in rgb.iter().enumerate() {
+            let under = texel[channel] as f32;
+            texel[channel] = (over as f32 * cover + under * (1.0 - cover)) as u8;
+        }
+        texel[3] = texel[3].max((cover * 255.0) as u8);
+    }
+
     let mut data = vec![0u8; SIZE * SIZE * 4];
-    for (from, to) in [((6.0, 7.0), (26.0, 25.0)), ((25.0, 6.0), (7.0, 26.0))] {
-        for step in 0..120 {
-            let t = step as f32 / 120.0 * 1.08 - 0.04;
-            let wobble = (t * 11.0).sin() * 0.7;
+    let middle = SIZE as f32 / 2.0;
+    for spot in 0..SIZE * SIZE {
+        let (px, py) = ((spot % SIZE) as f32 + 0.5, (spot / SIZE) as f32 + 0.5);
+        let cover = (HALF + 0.5 - ((px - middle).abs() + (py - middle).abs())).clamp(0.0, 1.0);
+        if cover == 0.0 {
+            continue;
+        }
+        let texel = &mut data[spot * 4..][..4];
+        texel[..3].copy_from_slice(&KEYLINE);
+        texel[3] = (cover * 255.0) as u8;
+    }
+    let span = RADIUS.ceil() as usize + 1;
+    for (from, to) in [((10.0, 11.0), (22.0, 21.0)), ((22.0, 11.0), (10.0, 21.0))] {
+        for step in 0..STEPS {
+            let t = step as f32 / STEPS as f32 * 1.04 - 0.02;
+            let wobble = (t * 11.0).sin() * 0.5;
             let at = (
                 from.0 + (to.0 - from.0) * t + wobble,
                 from.1 + (to.1 - from.1) * t - wobble,
             );
-            let press = 0.7 + 0.3 * (t * 7.0).sin().abs();
-            stamp(&mut data, SIZE, at, press, PIN_RED);
+            for py in (at.1 as usize).saturating_sub(span)..SIZE.min(at.1 as usize + span + 1) {
+                for px in (at.0 as usize).saturating_sub(span)..SIZE.min(at.0 as usize + span + 1) {
+                    let near = Vec2::new(px as f32 + 0.5 - at.0, py as f32 + 0.5 - at.1).length();
+                    let cover = (RADIUS + 0.5 - near).clamp(0.0, 1.0);
+                    if cover > 0.0 {
+                        blend(&mut data, SIZE, (px, py), cover, PIN_FILL);
+                    }
+                }
+            }
         }
     }
     square_image(SIZE, data)
@@ -506,29 +655,16 @@ pub(super) fn pencil_found(
             },
             ChildOf(layer),
         ));
-        commands.spawn((
+        let fill = spawn_bright_label(
+            &mut commands,
+            layer,
+            spot,
+            Vec2::new(PENCIL_MIN * 0.6, -6.0),
+            text::ANOMALY_NAMES[anomaly.kind as usize],
+            PENCIL_NAME,
             PencilStroke,
-            MapPencilNote,
-            Text::new(text::ANOMALY_NAMES[anomaly.kind as usize]),
-            TextFont {
-                font_size: FontSize::Px(11.0),
-                ..default()
-            },
-            TextColor(GRAPHITE),
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Percent(spot.x),
-                top: Val::Percent(spot.y),
-                margin: UiRect::new(
-                    Val::Px(PENCIL_MIN * 0.6),
-                    Val::ZERO,
-                    Val::Px(-6.0),
-                    Val::ZERO,
-                ),
-                ..default()
-            },
-            ChildOf(layer),
-        ));
+        );
+        commands.entity(fill).insert(MapPencilNote);
     }
 }
 
@@ -744,6 +880,98 @@ mod tests {
         app.world_mut().entity_mut(found).insert(Found);
         app.update();
         assert_eq!(marks(&mut app), first, "pencilled again just where it was");
+    }
+
+    #[test]
+    fn every_copy_of_a_label_lays_out_the_same_so_no_copy_wraps_alone() {
+        // The outline is nine copies of one text. Each must be laid out in the
+        // same available width, or a note near a wrapping threshold wraps
+        // differently per copy and the outline drifts off its fill; the copies
+        // are moved by post-layout transforms, which change nothing they wrap
+        // at.
+        use bevy::ecs::system::RunSystemOnce;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        let parent = app.world_mut().spawn_empty().id();
+        let size = PENCIL_NAME;
+        app.world_mut()
+            .run_system_once(move |mut commands: Commands| {
+                spawn_bright_label(
+                    &mut commands,
+                    parent,
+                    Vec2::new(72.0, 31.0),
+                    Vec2::new(13.0, -10.0),
+                    "a forty character note along the paper edge ok",
+                    size,
+                    (),
+                );
+            })
+            .expect("spawns the label");
+        app.world_mut().flush();
+        let world = app.world_mut();
+        let parts = world
+            .query_filtered::<(&Node, &UiTransform), With<Text>>()
+            .iter(world)
+            .map(|(node, transform)| (node.clone(), *transform))
+            .collect::<Vec<_>>();
+        assert_eq!(parts.len(), KEYLINE_RING.len() + 1, "a ring and a fill");
+        let layout = parts[0].0.clone();
+        for (node, _) in &parts {
+            assert_eq!(*node, layout, "every copy shares one layout");
+        }
+        let width = keyline_width(size);
+        let offsets = parts
+            .iter()
+            .map(|(_, transform)| transform.translation)
+            .collect::<Vec<_>>();
+        assert!(
+            offsets.contains(&Val2::ZERO),
+            "the fill sits at the label's own spot"
+        );
+        for (index, offset) in offsets.iter().enumerate() {
+            for later in offsets.iter().skip(index + 1) {
+                assert_ne!(offset, later, "each copy is offset its own way");
+            }
+            for axis in [offset.x, offset.y] {
+                match axis {
+                    Val::Px(px) => assert!(
+                        px.abs() <= width + 1e-4,
+                        "a copy {px} px out, past the {width} px keyline"
+                    ),
+                    other => panic!("an offset in {other:?}, not in pixels"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_pin_wears_a_diamond_plate_so_shape_says_pin_and_not_only_hue() {
+        const SIZE: usize = 32;
+        const HALF: f32 = 14.0;
+        let image = pin_mark();
+        let data = image.data.expect("the pin's pixels");
+        let middle = SIZE as f32 / 2.0;
+        let (mut keyline, mut fill, mut off_plate) = (0usize, 0usize, 0usize);
+        for py in 0..SIZE {
+            for px in 0..SIZE {
+                let texel = &data[(py * SIZE + px) * 4..][..4];
+                if texel[3] == 0 {
+                    continue;
+                }
+                let (dx, dy) = (px as f32 + 0.5 - middle, py as f32 + 0.5 - middle);
+                if dx.abs() + dy.abs() > HALF + 0.5 {
+                    off_plate += 1;
+                }
+                if texel[..3] == KEYLINE {
+                    keyline += 1;
+                } else if texel[..3] == PIN_FILL {
+                    fill += 1;
+                }
+            }
+        }
+        assert_eq!(off_plate, 0, "the silhouette is a diamond, not a cross");
+        assert!(keyline > 150, "a plate of the keyline: {keyline} texels");
+        assert!(fill > 30, "a cross of the fill over it: {fill} texels");
     }
 
     #[test]

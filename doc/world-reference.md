@@ -40,10 +40,10 @@ and cost one cell read).
 Esc pauses the game. Click Quit, then confirm with a second click to autosave and exit.
 Cancel or Esc in the confirmation returns to the pause menu. Native automated walks
 can use F12 to autosave and exit when launched with `--agent-playtest`.
-F7 lifts the shroud for testing. M opens the Harmont map (`ui/map.rs`):
+V (or F7) lifts the shroud for testing. The bottom-left controls hint (`ui/text.rs::controls_hint`) names every key without a prompt of its own, by mode: on foot adds G, R, I (U, J), driving drops them, Chapter 4's walk adds X and Z; a new key goes there. M opens the Harmont map (`ui/map.rs`):
 the world map sheet (`textures/ui/roadside_map_world.png`, see below) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
-Only the stalker's own acts find an anomaly for the map (see below); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
+Only the stalker's own acts find an anomaly for the map (see below; a death in it, a thing they threw or laid coming down in it, or their passage through it: `find_passage` tests the path travelled since the last frame against every `Footprint` through `AnomalyField::swept`, on foot or in the hull of a vehicle they drive while it is under way, including autopilot, click orders and the final braking step, but not in a parked car, a wreck, one slung under the helicopter, or the cobweb's footprint, and not across a jump such as a load; the passage is not an anomaly going off, so `Anomalies triggered` ignores it); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
 wobbly graphite loop (one 64 px image drawn once, `pencil_loop`, turned per anomaly)
 missing the true centre by a fixed per-anomaly 3-8 m (`pencil_mark`, `lattice_hash`
 of its index, so the same across loads), sized to its reach rounded loosely to 5 m
@@ -57,13 +57,19 @@ it (`anomalies::find_killer` reads `Died` for `Who::Stalker` with a
 `Cause::Anomaly` index; a cobweb's `Cause::HeartFailure` finds nothing, for
 the stalker dies elsewhere and the game never tells the cobweb's part, test
 `the_stalkers_death_in_an_anomaly_finds_it`; `anomalies::record_finds` runs
-it right before `record_found` in the Running chain, so the killer is on the
+it before `record_found` in the Running chain, so the killer is on the
 `Discoveries` list the frame of the death and a Chapter 4 retry keeps it, test
 `the_killer_reaches_the_discoveries_and_survives_a_retry`), a nut they threw
 (G, `nuts.rs`: it finds any kind it lands in, reacting or not, test
 `a_nut_finds_every_kind_it_lands_in_and_none_it_misses`), a thing they threw (J, or R with a stone, `thrown.rs`), or laid
 down (U, or R's put-down, `carry.rs`/`dropped.rs` through the `Landed` message
-and `thrown::find_by_landing`) that comes down in it. No distance finds one,
+and `thrown::find_by_landing`) that comes down in it, or their own passage
+through it (`anomalies::find_passage`: the path travelled since the last
+frame, on foot or in the hull of a vehicle they drive while it moves, the
+cobweb excepted, test `a_driven_moving_hull_finds_it_and_a_parked_wrecked_or_slung_one_does_not`).
+The path has to enter the anomaly's vertical reach. The galosh at cruising
+height can pass above a low anomaly without discovering it.
+Walking close, without entering, finds none,
 and neither do the `obvious()` kinds at the start, a Mutt's or machine's
 death, a wrecked car (`hulls.rs`), a ghost's shove or a crew member's or
 Arthur's death (tests `the_stalkers_death_in_an_anomaly_finds_it`,
@@ -77,20 +83,82 @@ under the pencil and fog layers, lifted by `cover_sites`; the rectangles in
 map pixels were measured once from `doc/Roadside_map.jpg` by
 `tools/bake_site_covers.py`, which writes `src/world/site_covers.rs`; a site
 the map paints nothing for has no row and no cover; the Golden Sphere has two
-rows, its icon and its name, so the base map's "Meat Grinder" label beside
-the icon stays whole as painted, and a test, `every_site_cover_names_a_zone_site_and_lies_on_the_map`,
-keeps the index keys honest) until the stalker has
+rows, its icon and its name, and the Marsh three (its wide patch, the end of
+its name, and the "p"'s descender) and the Railway two (its upper and lower
+words, split so the Ridge's contour band beside the upper one stays clear); the test
+`every_site_cover_names_a_zone_site_and_lies_on_the_map` keeps the index keys
+honest) until the stalker has
 come within `SITE_REACH` = 10 m of the edge of the circle of radius
 `half_meters().max_element()` round the site's model (`world::SitesFound`,
 `places::find_sites`, index among the landmarks; `sites::zone_spots`, worked
 out once). A Chapter 4 retry keeps the sites the fatal try came near
 (`save::retry`).
+**The base map's own marks stay** (user ruling 2026-12-05): a cover hides a
+site's icon and name, never the map's own art, so the "Meat Grinder" label and
+the yellow lightning triangle at the quarry rim (Chapter 4's annotations, which
+name two anomalies and sit with the red story route), the lettering "THE
+QUARRY" and the Ridge's painted peaks and foothills are painted from the first
+frame. The bake script holds their rectangles in `AUTHORED_MARKS`, derives the
+Ridge's mountain art from the jpg itself (the ink below grey 200 with the red
+story route left out, dilated 1 px and labelled, 17,125 ink pixels in its five
+region boxes); everything inside the drawing's region is art by default, less
+the sheet's printing -- the one connected
+border/road/swamp-outline/crater network longer than 300 px, and the railway as
+its own long thin line -- dropped by those rules (3,085), the printed matter cut
+out by position -- the Marsh's label area and its icon, the marsh's reed symbols
+above that label, the compass and its N, the legend frame, the crater rings and
+THE QUARRY's lettering (1,121) -- and each painted site's label, which is not
+art: its own ink components, glyphs with a one-pixel anti-aliased rim (1,503),
+leave **11,416 art pixels**, and the script refuses to write a table whose
+rectangles leave a
+pixel of that art outside them or whose covers hide one or come within 4 px of
+one (it prints the art's size, the uncovered count with the nearest box, and
+each cover's hidden count and margin). The labels are cut by their own ink components, not by a
+box drawn round a letter: exactly three pixels of the whole map lie on a glyph's rim beyond a
+measured box (the "p" of "Swamp" at x 917) and `LETTERING_RIM_PIXELS` pins them, so any other
+label ink beyond its boxes -- a stroke that joined a glyph, or a moved label -- stops the bake;
+no mountain ink coincides with a glyph and there is no lettering-wins box and no loss cap.
+The same rectangles and the measured lettering boxes go into
+`src/world/site_covers.rs` (test only) so the gate catches a hand-added cover
+that smokes one of the marks over
+(`no_site_cover_hides_an_authored_base_map_mark`) or a cover trimmed so the end
+of a painted name shows (`every_painted_site_label_lies_inside_its_cover`).
+The Ridge's drawing runs from the "Hills / Ridge" label down to the drawing's
+last strokes at y 698 and from the swamp's bold boundary line west to x 730 (the
+region's west edge steps 862, 843, 820, 730 along that line, so no straight edge
+cuts a stroke; the north box keeps its old x 862 edge), so that mark is eight
+rectangles that tile its
+ground round the Railway's two covers (885-960 by 340-365 over "Railway" and
+858-977 by 365-386 over "Embankment"; the split frees the Ridge's contour band
+beside the upper word, whose strokes run down past it to (980, 357) and hold a
+rectangle of their own, 966-981 by 340-365), the Marsh's three (the wide one
+over the icon
+and name and two tight ones over the "mp" and its descender: one box would
+either leak the name or smoke the foothill hachure at x 919-942, y 528-536,
+whose nearest stroke stands 2 px from the "p") and the compass rose's top-left
+corner, every box keeping a 6 px guard beyond the art on its west and south
+edges. That protected drawing's ground also holds some swamp reeds and
+railway-side drawing the contract's wording ("the peaks, the hill body and the
+foothills") does not name: they are protected conservatively, off every cover,
+and no cover is forced to move for them.
+`the_cover_probes_a_review_showed_are_caught` pins the ten cover probes and
+`every_ridge_rectangle_reaches_the_edge_it_protects` each rectangle's four
+edges (so narrowing any one of them fails), while `bake_site_covers.py
+--self-test` replays all 23 probes on the jpg. The fog
+of war still hides whatever the stalker has not surveyed: these marks are
+painted, not revealed.
 Harmont's sites and the hangar are never covered. Tests
 `a_zone_site_shows_within_ten_metres_of_its_edge`,
 `harmont_and_the_hangar_are_never_covered`,
 `an_old_save_shows_the_sites_in_its_surveyed_cells`. Tests
 `a_pencil_mark_is_a_guide_not_a_guarantee`,
-`found_anomalies_are_pencilled_and_rubbed_out_when_unfound`.
+`found_anomalies_are_pencilled_and_rubbed_out_when_unfound`. Passage tests
+(`zone/anomalies.rs`, `zone/field.rs`):
+`a_path_across_a_small_anomaly_between_two_frames_finds_it`,
+`a_driven_moving_hull_finds_it_and_a_parked_wrecked_or_slung_one_does_not`,
+`the_cobweb_is_left_out_of_the_passage`,
+`creatures_and_the_crew_passing_find_nothing`,
+`a_jump_a_respawn_or_a_change_of_ride_is_not_travel`.
 Only what the stalker has found is on the map: the pencil follows `Found`, the
 site covers follow `SitesFound`, the fog follows `Explored`, and K's highlights and artifact rings are world gizmos
 the map never reads.
@@ -130,7 +198,8 @@ zoom and the click gives no order; with a note open, `map_pins::capture_note_key
 `reset_all`, so the game sees none of them. The player's own pins (`ui/map_pins.rs`,
 `world::MapMarks`, at most `MARK_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`
 drops, hits and clamps a drag to the sheet) drops a
-red-pencil cross (`pin_mark`) and opens a one-line note (up to `NOTE_CHARS` =
+pin (`pin_mark`: a sky-blue cross on a near-black diamond plate, the diamond so
+shape as well as hue says pin) and opens a one-line note (up to `NOTE_CHARS` =
 40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
 note's while it is open, so every key types or does nothing (I, U, J, G, M, WASD,
 Q, N: none opens the list, drops, throws, boards or closes the map), and Esc cancels
@@ -138,13 +207,40 @@ the box and does not pause; the capture runs after the click handler, so keys th
 reach the game in the very frame the click opens the note are the note's too); right click on a pin rubs it out, a left drag on one
 moves it (the left button's release is read from the button events, since hiding
 the press from the game also clears `pressed`; that is what had stopped every drag
-after one frame). A note is 15 px near-black red ink (`INK`) with a pale halo
-(`TextShadow`, `HALO`), readable over the paper and the fog; a test pins the
-contrast ratios. Pins may stand on unsurveyed ground (they lie over the fog) and
-reveal nothing. They are saved (see Saves, `mark` lines) and a load in place
-restores them; a full map says so in the hint line. Tests in `ui/map_view.rs`,
-`ui/map_pins.rs` and `world/marks.rs`.
-K (`zone/highlight.rs`, state `Highlight`, like F7's `Shroud`) highlights every
+after one frame). A note is 17 px (`NOTE_SIZE`) bright near-white fill
+(`NOTE_FILL`) over a thick near-black keyline (`KEYLINE`, eight offset copies of
+the text, since a `TextShadow` draws one; all nine copies share one layout and
+are shifted onto their offsets by a post-layout `UiTransform`, so a long note
+wraps on the same word in its outline as in its fill). `draw_pins` redraws only
+when the map opens or the pins or the open note box change, and nothing else
+marks them on an idle frame: `capture_note_keys` takes the draft mutably only
+when a key press arrives (its `reset_all` and its drain of the
+`KeyboardInput` queue stay unconditional while a note is open) and a drag held
+still writes neither the view nor the pin, so an idle open map rebuilds nothing.
+A found anomaly's pencilled name (13 px, `PENCIL_NAME`) wears
+the same two tones, but it is drawn in the pencil layer under the fog, so it
+shows over surveyed paper only and the smoke hides it elsewhere, where notes and
+pins lie above the fog and read there. The map's own marks and names share one
+colour-blind-safe palette, defined once in `ui/map.rs` after Okabe and Ito's set
+(the keyline, the note fill, and the pin's sky blue `PIN_FILL`); a test measures
+the pair at a sampled pale stretch of the paper and at the fog: one of a mark's
+two tones stands at least 7:1 off each under the ordinary eye and under
+protanopia, deuteranopia and tritanopia
+(`a_note_and_a_pin_read_on_the_paper_and_the_fog_for_every_colour_vision`, with
+Machado, Oliveira and Fernandes' 2009 matrices), it asserts the polarity too
+(the fill bright, the keyline near-black, so the old dark ink on a pale halo
+fails it), and another pins why one tone alone cannot do it
+(`one_tone_cannot_read_over_both_so_a_mark_wears_a_fill_and_a_keyline`). That is
+the promise at those samples, not at every tone the painted map carries: a
+background midway between the two tones on the contrast-ratio scale is the
+worst case, where neither tone reaches beyond the square root of the
+fill/keyline contrast, so it reads 4.21-4.22:1 for a note and 2.83-3.07:1 for a
+pin (a review's measurement over the whole painted map), against 17.7-17.9 (a
+note) and 8.0-9.5 (a pin) for the pair itself. Pins may stand on unsurveyed
+ground (they lie over the fog) and reveal nothing. They are saved (see Saves,
+`mark` lines) and a load in place restores them; a full map says so in the hint
+line. Tests in `ui/map_view.rs`, `ui/map_pins.rs` and `world/marks.rs`.
+K (`zone/highlight.rs`, state `Highlight`, like V's `Shroud`) highlights every
 anomaly, found or not, for testing: its true footprint (a linked bolt's whole
 gap included, `footprint_outline`) as a glowing gizmo line 0.15 m over the
 ground and its kind's name over it (UI text projected each frame). The lines
@@ -1879,11 +1975,68 @@ the stalker stands still.
 - **Night lamps** (`src/player/lamps.rs`): once the daylight drops below 0.3
   (`WorldClock::daylight`, from about half an hour after sunset) the stalker
   wears a head lamp, a warm 2·10⁶ lm spot at brow height looking 3 m ahead
-  wherever they face (on foot or on the galosh's deck; hidden with them in the
-  car), and the galosh lights a 4·10⁷ lm searchlight over its bow while it is
-  flown or flies itself home. Both cast shadows. The car keeps its own lamps,
-  lit whenever it is driven (`sync_spotlight`). Test
-  `lamps_shine_only_in_the_dark_and_the_bow_lamp_only_in_flight`.
+  wherever they face (on foot: boarding any vehicle — the car, the galosh or
+  the carrier — hides the stalker and the lamp with them), and the galosh
+  lights a 4·10⁷ lm searchlight over its bow while it is flown or flies itself
+  home. Both cast shadows. The car keeps its own lamps, lit whenever it is
+  driven (`sync_spotlight`). The **O** key toggles the stalker's head lamp by
+  hand: automatic night lighting is the default, and a fresh key-down flips it
+  to a manual on or off that holds through day and night until the next one.
+  A press counts only on a frame that allows it both before and after the
+  state transition, in two phases. `capture_head_lamp_press` in `PreUpdate`
+  (after `InputSystems` and after the `InputCapture` set: the two systems that
+  take the keyboard first, `ui::map_pins::capture_note_keys` for a map note and
+  `cutscene::swallow_input` for a scene) records a press the frame allows
+  before `StateTransition` in a `HeadLampPress` flag, and
+  `toggle_head_lamp` in `Update` (before `interact_vehicle`, with no run
+  condition) takes that record every frame before anything can return and
+  acts on it only if the frame still allows it then. The flag is written and
+  reset in the same frame, so a press never waits for a later one: a frame
+  that pauses, dies, loads or begins a cut scene drops it, a press at the wheel
+  is refused (it runs before the F that leaves the seat, so F+O when getting out
+  does nothing; F+O when getting in still toggles, the stalker being on foot
+  when it reads), and a frame that ends a pause, a death or a scene never recorded
+  it. One press needs both halves in the same frame: `ButtonInput::just_pressed`,
+  which says the game still owns the key (the capture systems clear it while a
+  note or a scene has the keyboard), and a non-repeat `KeyboardInput` message,
+  which says the window sent a real key-down (an OS repeat re-inserts a press
+  into a key that a note or a scene cleared while it was held). The messages
+  are read to the end every frame, in `capture_head_lamp_press`, in every
+  phase, even when it then records none of them: a press made while paused,
+  loading or dead never waits to act later, two real presses in one frame
+  toggle once, and nothing is left for a later frame. The toggle does nothing
+  while paused, in a cut scene, dead, in a vehicle, or while a map note is
+  being typed. Lighting is separate: `light_night_lamps` stays in the
+  `Update` chain (after the vehicle interaction and movement), only reads the
+  mode, and shows the choice on the same frame the toggle made it, so the F
+  that leaves a seat and an O on the same frame still see the seat. Nothing
+  about the choice goes into a save: a new game or a load from the splash
+  spawns the lamp fresh at automatic (a load in place from the pause menu,
+  which keeps the running stalker, keeps its current choice). Tests
+  `automatic_lamp_follows_the_dark`, `a_press_flips_the_lamp`,
+  `a_manual_choice_holds_across_dusk_and_dawn`,
+  `only_a_fresh_key_down_is_a_toggle`,
+  `no_toggle_while_a_note_a_scene_or_the_wheel_has_the_keys`,
+  `the_bow_lamp_shines_only_in_the_dark_and_in_flight`,
+  `the_toggle_press_flips_the_head_lamp_in_the_world`,
+  `the_toggle_does_nothing_at_the_wheel`,
+  `a_press_on_the_resume_frame_is_refused` (through the real `StateTransition`
+  schedule, for `Paused` and `Dead`),
+  `a_press_on_the_frame_a_scene_begins_is_refused` (the scene cued in `Update`
+  and entered in the next frame's transition),
+  `a_press_the_transition_drops_never_acts_later` (a pause begun on the
+  press's own frame),
+  `two_genuine_presses_in_one_frame_toggle_once`,
+  `a_repeat_alone_does_not_toggle_the_lamp` and
+  `a_refused_frame_leaves_no_press_for_a_later_one`, plus, through the real
+  note and keyboard path in `ui/map_pins.rs`,
+  `a_genuine_key_down_switches_the_head_lamp`,
+  `typing_o_into_a_note_leaves_the_head_lamp_alone`,
+  `a_held_o_repeating_after_the_note_closes_does_not_switch_the_lamp` and
+  `o_and_enter_in_one_frame_leave_the_head_lamp_alone`, and, through the
+  scene's own reset in `story/cutscene.rs`,
+  `a_swallowed_press_never_switches_the_head_lamp` (a repeat that really
+  re-inserts `just_pressed` after the scene ends).
 - **Anomalies** (`src/zone/{anomalies,field,tells}.rs`): the novel's ten kinds
   (`AnomalyKind`; what each does to a vehicle and its crew: **Vehicles
   judged and wrecked**), in a fixed table (`placements`): nine on open ground in the
@@ -1911,13 +2064,11 @@ the stalker stands still.
   own act finds an anomaly (a nut, stone or other thing thrown or laid
   coming down in it, a nut flying over a reacting one, their death in it) or
   the stalker or the car they drive comes into its footprint (judged at
-  their height, as every body is, so a jump over a low anomaly or the
-  helicopter's flight home, slung under it, is no entry; and only when their
-  own step crosses the current footprint's edge, comparing both positions
-  against that same footprint, so a shimmer drifting over a stalker standing
-  still or stepping away is none; driving, that position is the vehicle's own
-  origin, where the stalker rides, not the hull's seat height the anomaly
-  judges their crew at), the true
+  their height along the whole step, so even a fast crossing is caught.
+  For a vehicle, the path follows the driven hull up to its final braking
+  step. A jump over a low anomaly or a slung rescue flight is no entry, and
+  the step must start outside the current footprint so a drifting shimmer
+  sweeping over the stalker does nothing), the true
   `Footprint` outline (`footprint_outline`, a linked bolt's whole gap) is
   traced 0.15 m over the ground in a bright cyan-white gizmo line 4 px wide
   (so it stays readable at every zoom; the outline itself is never
@@ -2397,14 +2548,24 @@ the stalker stands still.
   row). A cairn stone is the exception: with the pointer more than 1 m
   away R throws it, and it lies where the nuts' aim ring lies
   (`aim::landing_point`, held to the nuts' `RANGE` of 12 m, on the drawn
-  ground); the ring shows for it as for a nut (see the aim reticle, Nuts). It is a marker only: the throw is placed
-  at once, sets nothing off and has no anomaly hint; the slot is freed and
-  the save keeps it where it lies. A placed prop is taken again with R. While a row is carried, placed
+  ground); the ring shows for it as for a nut (see the aim reticle, Nuts).
+  The throw frees the slot and records the mark at once. `Landed` marks an
+  anomaly at the spot as `Found` without triggering it. R and J both send a
+  placed stone along the same arc (`StoneThrown`, from the hand at 1.5 m
+  up; `launch_thrown_stones` in
+  `world/dressing/moved.rs`, chained after `draw_placed_props`, puts a
+  `Flight` on the drawn stone, which `thrown::fly_thrown` flies in 0.8 s,
+  1.5 m high, with the clink or splash as it lands); the stone is not solid
+  in the air (its collider goes and `solidify_landed_stones` gives it back
+  when the flight ends), and R does not take a stone in the air
+  (`Without<Flight>`). A stone put down a step ahead does not fly. A placed prop is taken again with R. While a row is carried, placed
   or stashed, `hide_moved_rows` hides its baked entity and lifts its collider
-  (the cairn stone's); `draw_placed_props` redraws every placed prop under
-  the dressing root, grounded through `Row::pose` with no rise, whenever the
-  list changes. The map and the hints do not show them. Throwing a stone to
-  the pointer is queued.
+  (the cairn stone's). `draw_placed_props` reconciles the marks under the
+  dressing root after gameplay and save restoration, grounding new marks
+  through `Row::pose` with no rise. A change to another mark leaves a flying
+  stone and its landing sound intact. A loaded save settles its stones at
+  their saved positions without replaying flights or landing sounds. The map
+  and the hints do not show them.
   **Regenerate** (after any change to the anomalies, roads, sites or
   catalogue): (1) `WORLD_DUMP_DIR=<dir> cargo test --release dump_ --
   --ignored`; (2) in `~/Projects/Hobby/julia-projects`, `julia -t auto
@@ -2665,9 +2826,11 @@ the stalker stands still.
   with the pointer's ground point (on foot or on the galosh's deck, as G;
   none, no throw) and `throw_carried` frees the slot, lands it at
   `aim::landing_point` (12 m at most, the nuts' `RANGE`) and settles the row
-  through `lay_down` at once, so a save made in flight is right; `Grace`
-  holds it. The eye sees a 0.8 s arc (`Flight`, 1.5 m high, from the hand at
-  1.5 m up; `place_dropped` skips a thing in flight) and `NutLanded` (the
+  through `lay_down` at once, so a save made in flight is right. `Grace`
+  holds dropped collectibles. A collectible or cairn stone flies a 0.8 s
+  arc (`Flight`, 1.5 m high, from the hand at 1.5 m up; `place_dropped`
+  skips a thing in flight). A cairn stone uses the placed-prop flight above;
+  other small loose props are placed directly. `NutLanded` (the
   nut's clink, `audio/nuts.rs`, `audio/anomalies.rs`: sound only) is written
   as it lands. `Thrown` makes the HUD say "Threw: <title>". A big thing is
   refused (`ThrowRefused`, "too heavy to throw; U sets it down"), stays
@@ -2677,7 +2840,10 @@ the stalker stands still.
   A landing in water deeper than 0.05 m (a nut's splash depth) or past
   `TERRAIN_HALF_SIZE` leaves no record: the claim is released and the thing
   is at its baked spot again, with the sound written at once (`NutLanded`:
-  `Water` for a wet landing, a plain `Ground` clink for a dry off-map one),
+  `Water` for a wet landing, a plain `Ground` clink for a dry off-map one;
+  and `Grace::settle` leaves a returned collectible untaken for
+  `RETURN_SETTLE_SECONDS` (3 s, `dropped.rs`), so a stalker standing within 1 m of its baked spot does not
+  take it straight back; once it has settled the ordinary pickup applies),
   and a jelly under the water marked `Found`: `nuts::landing_on` is the shared
   rule for what a nut or a thrown thing lands on (ground, water, bald) and
   for the sound; a thrown thing also marks any kind it lies in `Found`. A thing in
@@ -4055,13 +4221,43 @@ the stalker stands still.
   echo and recovers too. Any other render error, or a fourth recovery within a
   minute, quits as before, so a lasting error cannot make the screen flash. A
   full device recovery is not an option: the terrain, roads and scenery
-  meshes are render-only and could not be uploaded again. Measured on the 6 GB RTX 2060 (with five tree species): peak RSS
+  meshes are render-only and could not be uploaded again. The respawn after
+  the stalker's death is the one planned spike: the base's own uploads land
+  on a card the Zone's scans had filled to the budget (a car death in bald 0
+  on the 2060 logged `Out of Memory` and 14 validation errors, recovered by
+  the above; Bevy's shared shadow array growing a layer when the hangar's
+  spot lights enter view is the inferred failing allocation, not a measured
+  cause). During the splash the wanted set also moves and prefill admitted
+  about 500 MB of plant scans. So any `Died` starts `GpuScans::relocating`
+  (`gpu_scans/streaming.rs` `note_respawn_coming`, in Last before admissions):
+  scans leave `PREFILL_HEADROOM_GB` free and `plan` drops the least recently
+  shown unwanted scans down to it (one per frame). The death holds admissions
+  until the respawn or load is applied in Running, then for
+  `RESPAWN_SETTLE_SECONDS` (3 real seconds). A load or respawn without a death
+  starts just the settle. Another death starts the death hold again.
+  `ORPHANED_DEATH_SECONDS` (10 real minutes) is a bug safety net: if a death
+  is never followed by an applied respawn or load and the death splash is not
+  up, it releases the hold and logs a warning once. It ages by the length of
+  each frame, capped at one second (`ORPHAN_FRAME_CAP_SECONDS`), so a stall
+  of any length counts for at most one second, and every frame the splash (`InGamePhase::Dead`) is
+  up restarts it (`GpuScans::mourning`), so a genuine mourning never does. The splash counts virtual time, which clamps long
+  frames. The death itself raised the driver's usage by 130-570 MB in
+  the walks (`vram_mb`), and evicted scans' bytes can stay in the usage for
+  seconds (a night walk's stayed 4 s), so scans keep leaving during the hold
+  until the last reading shows `RESPAWN_FREE_GB` (0.6 GiB) free of the
+  driver's budget (`GpuScans::respawn_room`); a shortage with no unwanted
+  resident to evict is logged. The death splash (`ui/death.rs` `mourn`)
+  holds the wake-up or retry for up to `RESPAWN_WAIT_SECONDS` (5 virtual
+  seconds) until it does, without waiting if no reading exists
+  ("Respawn waits for free GPU memory" / "Respawn goes on" in the
+  log). Measured on the 6 GB RTX 2060 (with five tree species): peak RSS
   9.3–11.7 GiB, the fill 3.3 GB in 10–14 s warm or cold, 1.4–2.1 GB of scans
   on the GPU. All 42 scans of then would take about 4.4 GiB on the GPU, so every one
   would stay from a driver budget of about 7.4 GiB (a 10 GB card); that is an
   estimate (14 of the 24 site scans measured, the rest taken at ~107 MiB,
   plus 2.4 GiB for the rest of the game and the 0.5 GiB margin), not run on
   a larger card.
+  Known limit: a stale driver reading can persist indefinitely, causing extra eviction or waiting, or premature waking.
   *GPU tier* (`GpuTier`, `gpu_scans/tier.rs`): effects that scale with the GPU
   read one level, `Modest`, `Strong` or `Exceptional`, decided once at `Startup`
   (`settle_gpu_tier`, before the Zone spawns them) and fixed for the session.
@@ -4234,8 +4430,10 @@ the stalker stands still.
   stopped heart, whose cobweb is never told, and every other death), or the name
   of a story character who died ("ARTHUR IS GONE", "KIRILL IS GONE", "TENDER IS
   GONE", from `Fallen { who, cause }`); "You wake at the hangar,
-  alive and empty-handed." follows at 1.8 s (`ui/text.rs`). At 4.5 s the splash writes
-  `Respawn`, the stalker wakes at the hangar and the colour returns at once. While
+  alive and empty-handed." follows at 1.8 s (`ui/text.rs`). At 4.5 s the splash is ready to wake;
+  if the last GPU reading shows less than 0.6 GiB free, it waits up to 5 s
+  more (virtual time), then writes `Respawn` and the stalker wakes at the
+  hangar with the colour restored. No initial reading means no extra wait. While
   Chapter 4's walk is under way (`Expedition::UnderWay`) the line is "The walk is
   lost." and the splash writes `LoadSave` of the newest save instead, keeping what
   the fatal try found (the killer stays marked) and the survey; with no save, or off

@@ -87,14 +87,15 @@ deterministically from fixed seeds and placements. Only the player's progress
 is saved, in seven slot files (`save/slots.rs`: the autosave and Save 1 to 6).
 The splash's load list (`ui/saves.rs`, `SaveMenu::Load`) puts the chosen save
 into `SavedProgress` before entering the Zone (`--continue` takes the newest,
-`--new` none); `restore_progress` (PostUpdate) applies it (the `Explored` grid,
+`--new` none); `restore_progress` (PostUpdate, `RestoreProgress` set) applies it (the `Explored` grid,
 `WorldClock`, the stalker's, car's and carrier's transforms, the found
 anomalies, `Chapter` and `Finished`) and removes it. Loading over a running
 Zone is a respawn with the save on top: `LoadSave` -> `begin_load`
 (PostUpdate: resume) -> `apply_load` (`StateTransition`, right after the
 resume and before Update, so the old game runs no frame in between: `Respawn`,
 so every reader clears what the save replaces, then `SavedProgress`) ->
-`restore_progress`. Saving goes through
+`restore_progress`. Dressing reconciles the restored placed props in the same
+PostUpdate before transform propagation. Saving goes through
 `SaveTo(Slot)`: the F5 list writes a player slot, and `request_autosave`
 (`Last`) the autosave every 60 s, after danger (`save/autosave.rs`) and on an
 `AppExit` message; `save_progress` writes each slot atomically (temporary
@@ -185,7 +186,7 @@ flowchart LR
 | Render tuning | `src/render/mod.rs`, `rigs.rs`, `gpu_time.rs`, `governor.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility); `RenderDiagnosticsPlugin`'s timestamps summed into `GpuFrameTime` (`read_gpu_frame_time`), and `GpuGovernorPlugin` stepping the sun's shadow level (`GpuQuality`, `LADDER`) with GPU time against the frame budget (`govern_gpu_quality -> size_shadow_maps`, Update; `fit_view_to_zoom` refits the cascades), pinned by `--gpu-tier`, budget set by `--target-fps` |
 | GPU check | `src/gpu_check.rs` | `GpuCheckPlugin` (native): `check_gpu` in `PreStartup` logs the chosen adapter and the sysfs display devices and applies `verdict` (CPU rasterizer, or integrated while an NVIDIA device is unmatched: `AppExit::error()` with a message on stderr and the desktop; `--allow-slow-gpu` runs on) |
 | RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,upload,residency,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScans` budget, admission, prefill and eviction, paced upload (`UploadQueue`), render-world residency, live `VK_EXT_memory_budget` reading, `GpuTier` (modest, strong or exceptional from the card's size, or forced by `--gpu-tier`), the `ScanTraffic` message and the `--trace-frames` CSV (`FrameTracePlugin`) |
-| Player | `src/player/` | Stalker, camera, input, gravity, crawling, vehicle interaction, night lamps (`lamps.rs`: head lamp, galosh bow lamp) |
+| Player | `src/player/` | Stalker, camera, input, gravity, crawling, vehicle interaction, night lamps (`lamps.rs`: head lamp with the **O** key's automatic/on/off toggle, galosh bow lamp) |
 | Vehicle | `src/player/vehicle.rs`, `vehicle/contact.rs` | Throttle/steer, traction, four-tire terrain fit, wheels, spotlight |
 | World | `src/world/mod.rs` | World plugin, terrain/material setup, sky, fog, spawn and teardown |
 | Terrain | `src/world/terrain.rs`, `hydrology.rs`, `roads.rs` | Deterministic heights, water, road grading and masks |
@@ -193,8 +194,8 @@ flowchart LR
 | Golden Sphere | `src/world/golden_sphere.rs`, `golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `assets/shaders/{ferrofluid,golden_sphere}.wesl` | `GoldenSpherePlugin`: the hovering Sphere and its `HoverClock`, the ferrofluid pool (vertex-shader spikes, `Collider`), the six-camera reflection probe (strong and exceptional GPUs), ray-traced stand-ins (modest GPUs), the streamed UHD scan (exceptional GPUs), `SPHERE_LAYER` |
 | Day/night and weather | `src/world/weather.rs` | `WorldClock`, daily `Weather` (temperature, humidity, fog tendency), sun/moon, exposure |
 | Ground fog | `src/world/ground_fog.rs`, `ground_fog/{field,render}.rs` | Fog field texture, terrain-hugging raymarch pass with the clouds, the Zone mist on the Zone's map edges and the shroud's smoke, regional distance fog |
-| Places | `src/world/places.rs` | Named places at a point or along a ray, `Describe`, the `Explored` survey grid, `SitesFound` (the Zone sites the stalker came within 10 m of; the map's `SITE_COVERS` hide the rest) |
-| Fog of war | `src/world/shroud.rs` | `Shroud` state (F7), survey mask texture for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
+| Places | `src/world/places.rs` | Named places at a point or along a ray, `Describe`, the `Explored` survey grid, `SitesFound` (the Zone sites the stalker came within 10 m of; the map's `SITE_COVERS` hide the rest, never the base map's own marks, `AUTHORED_MARKS`, and every cover must hide all of a painted site's lettering, `SITE_LETTERING`; the Ridge's mark covers its peaks, hill body and foothills to the drawing's last stroke) |
+| Fog of war | `src/world/shroud.rs` | `Shroud` state (V or F7), survey mask texture for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
 | Streaming | `src/world/landscape.rs`, `scenery.rs` | Async terrain build, LOD swaps, 3x3 scenery/collider streaming |
 | Site content | `src/world/sites.rs`, `institute.rs`, `borscht.rs`, `cordon.rs`, `base/` | Landmarks, the Institute's lamps, the Borscht's lit windows, wall/yard, hangar, props, vehicles, artifact showcase |
 | Cordons | `src/world/cordon.rs` | Yard wall and gap checkpoint, 3× Perimeter built from a baked box with relief parallax, a razor-wire strip and a sandbag row along the foot (`WallModel::batch` shears all three onto the ground, corners lap), the gates' `Boom`s (`Gate::Yard` lifts for the stalker, `Gate::Institute` for an `InstitutePass`), crawl hole (`hole_depth`) and its thicket, shelterbelts and belt trees (`tree_belt`) |
@@ -263,6 +264,15 @@ systems:
    not evict what was prefilled. A prefill (`GpuScans::prefill`) queues
    after every ask, never evicts anything and is not stamped as shown, so a
    real want or a shrinking budget drops a prefilled scan before a shown one.
+   A `Died` is read in Last before `admit_scans`: admissions stop and
+   unwanted residents leave to reserve 0.5 GiB and seek 0.6 GiB of physical
+   driver headroom. The hold lasts until the respawn or load is applied and
+   through its 3 s real-time settle. Another death starts the death hold
+   again. An ordinary load or respawn gets just the settle. A 10-minute
+   real-time bug safety net (600 s of frames, each capped at one second, and
+   restarted while the death splash is up) releases a death hold with no
+   applied respawn or load and logs a warning once; a stall counts at most
+   one second and a genuine mourning never trips it.
 
 The preload list is also a contract. If a model is needed during `OnEnter` and
 is not preloaded, the splash can report ready before that asset is available.
@@ -294,8 +304,10 @@ Most persistent roots are tagged and despawned on leaving `InGame`. Pausing does
 not leave `AppState::InGame`; it switches the `InGamePhase` substate, so the
 world stays alive. Dying works the same way: `Died` switches to
 `InGamePhase::Dead`, `ui/death.rs` drains the player camera's `ColorGrading`
-to gray under a dark veil and the death words for 4.5 s, then writes `Respawn`
-and returns to `Running`. `Died { who, cause, at }` carries who died
+to gray under a dark veil and the death words for 4.5 s, then waits up to
+5 s more (virtual time) if the latest driver reading shows less than 0.6 GiB
+free. With enough room, no reading, or at the timeout it writes `Respawn`
+(or `LoadSave` on Chapter 4's walk) and returns to `Running`. `Died { who, cause, at }` carries who died
 (`Who::{Stalker, Arthur, Kirill, Tender}`), what killed them (`Cause`) and
 where: every body the anomalies and the guns may kill is a `Mortal(Who)`,
 Chapter 1's crew included. A required character's death takes the same path
@@ -343,7 +355,7 @@ Update, only while InGamePhase::Running
     -> sun/moon, exposure, distance-fog color
   survey around the stalker
   ground-fog uniforms, terrain fog ceiling, distance-fog range, cutaway
-  shroud toggle (F7)
+  shroud toggle (V or F7)
   map overlay toggle (M), marker, fog and birds
   player/camera input
   click orders (Shift holds a new route), leg replanning
@@ -1650,8 +1662,11 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
   the stalker). A big thing needs a `Helper` (Kirill, Tender) or the galosh
   within 4 m. R's `carry_props` (`zone/carry.rs`) writes the same two
   messages for a dressing prop (`Hoard::Prop`, never claimed); a prop put
-  down joins `PlacedProps` (resource, saved), which `world/dressing/moved.rs`
-  follows, so a load in place needs no message either. A carried cairn stone is thrown by R to `nuts::aim::landing_point` (the aim reticle's point) instead of put 1 m ahead.
+  down joins `PlacedProps` (resource, saved). `world/dressing/moved.rs`
+  reconciles changed marks and reseats every mark on `SaveRestored`. R throws
+  a cairn stone to the aim reticle when it is more than 1 m away. A dry J
+  stone throw uses the same placed-prop arc (`StoneThrown`,
+  `moved::launch_thrown_stones`, `zone/thrown.rs` `Flight`).
 - Ask where the anomalies reach through `zone::field`: `AnomalyField` (a
   `SystemParam`: `edge_distance`, `within`, `near`) over every anomaly, found
   or not, or the pure `footprint_offset` / `footprint_edge` that `effect`
@@ -1667,8 +1682,9 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
 - `LoadSave(Progress)`: load a save in place (`ui/saves.rs`; a death on Chapter
   4's walk sends it with the newest save, `ui/death.rs`). `SaveTo(Slot)`: write
   a slot.
-- `SaveRestored`: written by `restore_progress` once a save is back, read the
-  next frame where a load must differ from a death's respawn: the rescue
+- `SaveRestored`: written by `restore_progress` once a save is back. Dressing
+  reads it in the same PostUpdate to settle the saved marks and cancel their
+  flights. Other readers run on the next frame where a load must differ from a death's respawn: the rescue
   helicopter drops its whole errand (a death lets a car on the cable come
   home), Chapter 1 berths its galosh when the save's chapter is not done
   (a respawn leaves a finished chapter alone), and Chapter 4 ends its walk
@@ -2045,7 +2061,7 @@ Before declaring a visual or gameplay feature complete:
 - inspect a release run from the repository root
 - inspect near and distant views, including a terrain tile boundary if relevant
 - verify pause behavior and N mute behavior if the feature affects motion/audio
-- verify the feature with the shroud covered and lifted (F7) if it adds meshes
+- verify the feature with the shroud covered and lifted (V) if it adds meshes
 
 ## Troubleshooting map
 
@@ -2054,7 +2070,7 @@ Before declaring a visual or gameplay feature complete:
 | Splash stays loading | `PreloadedAssets`, `SplashPhase`, asset log, missing recursive dependency |
 | Splash shows failure | first `Could not preload ...` log entry and its exact asset path |
 | `Path not found` under `target/release/assets` | launched the binary directly; use `cargo run --release` from the repo root |
-| Model is invisible | state spawn schedule, `WorldAssetRoot`, scene label, `VisibilityRange`, missing material, the shroud (press F7), the GLB's own geometry (`glb-preview`) |
+| Model is invisible | state spawn schedule, `WorldAssetRoot`, scene label, `VisibilityRange`, missing material, the shroud (press V), the GLB's own geometry (`glb-preview`) |
 | `invalid glTF file: expected value at line 1 column 1`, `Invalid PNG signature` | Git LFS pointer files; `git lfs install && git lfs pull` |
 | Model floats | grounded origin, `datum`, `mesh_height_at`, parent transform, scale |
 | Collision does not match mesh | stale `world/pillars/*.rs`, different runtime GLB, mismatched yaw/scale |

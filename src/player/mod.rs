@@ -5,7 +5,7 @@ mod animation;
 mod camera;
 mod death;
 pub(crate) mod effort;
-mod lamps;
+pub(crate) mod lamps;
 mod orders;
 mod path;
 #[cfg(not(target_arch = "wasm32"))]
@@ -24,6 +24,7 @@ use bevy::app::AnimationSystems;
 use bevy::camera::Exposure;
 use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::input::InputSystems;
 use bevy::light::AtmosphereEnvironmentMapLight;
 use bevy::pbr::{AtmosphereSettings, ScreenSpaceTransmission};
 use bevy::post_process::bloom::Bloom;
@@ -31,7 +32,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureUsages;
 
 use crate::assets::STALKER_MODEL;
-use crate::states::{AppState, CutScene, InGamePhase};
+use crate::states::{AppState, CutScene, InGamePhase, InputCapture};
 use crate::world::{
     Body, CAMERA_FAR, Collider, Crusher, Pillar, SPAWN, SPHERE_LAYER, Slung, StreamAnchor,
     TERRAIN_HALF_SIZE, Terrain, Unclimbable, Underfoot, Weight, camera_distance_fog, camera_fog,
@@ -62,10 +63,10 @@ pub(crate) use orders::{ScriptedOrders, scripted_orders};
 use orders::{Turning, issue_move_order, prepare_order_markers, replan_order, sync_order_markers};
 pub(crate) use vehicle::{DECK, Driving, Galosh, fly_galosh, interact_vehicle, spawn_galosh};
 use vehicle::{
-    Driver, Patrol, Vehicle, drive_carrier, drive_patrol, drive_traffic, drive_vehicle,
-    flash_beacons, pose_wheels, run_carrier_tracks, spawn_carrier, spawn_patrol, spawn_traffic,
-    steer_carrier, sync_spotlight,
+    Driver, Patrol, Vehicle, drive_patrol, drive_traffic, flash_beacons, pose_wheels,
+    run_carrier_tracks, spawn_carrier, spawn_patrol, spawn_traffic, steer_carrier, sync_spotlight,
 };
+pub(crate) use vehicle::{drive_carrier, drive_vehicle};
 
 pub struct PlayerPlugin;
 
@@ -285,6 +286,7 @@ impl Plugin for PlayerPlugin {
             .add_message::<Died>()
             .add_message::<DeathOutcome>()
             .init_resource::<DeathClock>()
+            .init_resource::<lamps::HeadLampPress>()
             .add_plugins(route::RoutePlugin)
             .add_systems(Startup, load_stalker_animations)
             .add_systems(
@@ -325,6 +327,23 @@ impl Plugin for PlayerPlugin {
                     .chain()
                     .run_if(in_state(InGamePhase::Running)),
             )
+            // The head lamp's toggle key, read where the game's other input
+            // gates read it: in `PreUpdate` after `InputSystems` and after
+            // `InputCapture` (the map note's key capture and the cut scene's
+            // swallow), so the keys and the states are the ones those systems
+            // left, before `StateTransition` runs. The capture only records
+            // the press; `Update` takes the record before `interact_vehicle`
+            // and acts on it only if the frame still allows it there, so a
+            // scene, a pause or a death that the transition begins in the
+            // same frame refuses the press; a frame that ends one already
+            // refused it in `PreUpdate`.
+            .add_systems(
+                PreUpdate,
+                lamps::capture_head_lamp_press
+                    .after(InputSystems)
+                    .after(InputCapture),
+            )
+            .add_systems(Update, lamps::toggle_head_lamp.before(interact_vehicle))
             .add_systems(
                 Update,
                 synchronize_stalker_transitions
