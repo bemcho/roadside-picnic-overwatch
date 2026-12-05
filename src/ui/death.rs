@@ -334,6 +334,22 @@ mod tests {
     }
 
     #[test]
+    fn a_death_on_the_walk_keeps_its_remains_once_across_the_retry() {
+        let mut app = dying_app(true, a_save);
+        let mut live = RemainsLog::default();
+        let newest_ids = progress_sample().remains.records().len();
+        live.insert(crate::zone::remains::sample_record(0));
+        app.insert_resource(live);
+        die_and_mourn(&mut app);
+        let loads = app.world().resource::<Messages<LoadSave>>();
+        let mut reader = loads.get_cursor();
+        let LoadSave(progress) = reader.read(loads).next().expect("a load");
+        assert_eq!(progress.remains.records().len(), newest_ids + 1);
+        let laid = progress.remains.records().last().expect("the record");
+        assert_eq!(laid.at, crate::zone::remains::sample_record(0).at);
+    }
+
+    #[test]
     fn a_death_on_the_walk_without_a_save_respawns() {
         let mut app = dying_app(true, no_save);
         die_and_mourn(&mut app);
