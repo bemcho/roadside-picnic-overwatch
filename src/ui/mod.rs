@@ -9,7 +9,7 @@ mod inventory;
 mod locator;
 mod map;
 mod map_pins;
-mod map_view;
+pub(crate) mod map_view;
 pub(crate) use inventory::{Chosen, thing_to_throw};
 pub(crate) use map::{MapOverlay, map_is_open};
 pub(crate) use map_pins::MapDraft;
@@ -41,6 +41,14 @@ use crate::zone::thrown::{ThrowRefused, Thrown};
 use crate::zone::{AnomalyKind, NutPouch, PouchAction, PouchChanged, Stranded, ZoneRun};
 
 const ARTIFACT_READ_RANGE: f32 = 3.2;
+
+/// The keyboard the open map owns: the M toggle, then the arrows' slide, in
+/// that order. The camera's roam is ordered after the set
+/// (`player::camera::map_closed` gates it as well), so the toggle, the slide
+/// and the roam all read the same open state in one frame: the frame the map
+/// opens slides, the frame it closes roams, and no frame does both or neither.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct MapArrows;
 
 pub struct UiPlugin;
 
@@ -138,16 +146,12 @@ impl Plugin for UiPlugin {
         .init_resource::<map_view::MapView>()
         .init_resource::<map_pins::MapDraft>()
         .init_resource::<MapMarks>()
-        // Before the game reads the wheel, clicks, keys and arrows the open map
-        // takes: the slide comes right after `map_input`, so the arrows are the
-        // map's before `Update` reads them (the camera's roam also stands down
-        // behind the open map, `player::camera::map_closed`), and before the
-        // note's keys, which come after the click that may have opened the note.
+        // The pointer and the note's keys, before anything in `Update` reads
+        // them; the slide follows the toggle in `Update` (`MapArrows`).
         .add_systems(
             PreUpdate,
             (
                 map_pins::map_input,
-                map_view::scroll_map,
                 map_pins::capture_note_keys.in_set(InputCapture),
             )
                 .chain()
@@ -157,7 +161,8 @@ impl Plugin for UiPlugin {
         .add_systems(
             Update,
             (
-                map::toggle_map,
+                map::toggle_map.in_set(MapArrows),
+                map_view::scroll_map.in_set(MapArrows),
                 map::update_map,
                 map::cover_sites,
                 map::pencil_found,

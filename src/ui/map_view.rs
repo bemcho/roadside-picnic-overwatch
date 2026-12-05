@@ -32,7 +32,7 @@ const SLIDE_MAX_STEP: f32 = 0.1;
 /// (0..1 across and down), `zoom` how many times larger than the painted map
 /// fills the frame it is drawn.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub(super) struct MapView {
+pub(crate) struct MapView {
     pub zoom: f32,
     pub center: Vec2,
 }
@@ -116,9 +116,10 @@ impl MapView {
 /// straight line, and never more than a tenth of a second's worth at a time.
 /// The straight slide is half the visible sheet whichever way it goes; a
 /// diagonal covers the same distance across the frame, its two axes normalised
-/// first so it is no faster than a straight slide.
+/// first so it is no faster than a straight slide. A `seconds` that is not a
+/// finite number (a clock that is not a number) slides nothing.
 pub(super) fn arrow_slide(view: &MapView, held: Vec2, shift: bool, seconds: f32) -> Vec2 {
-    if held == Vec2::ZERO {
+    if held == Vec2::ZERO || !seconds.is_finite() {
         return Vec2::ZERO;
     }
     let pace = SLIDE_PER_SECOND * if shift { SLIDE_SHIFT } else { 1.0 };
@@ -131,30 +132,23 @@ pub(super) fn arrow_slide(view: &MapView, held: Vec2, shift: bool, seconds: f32)
 /// do nothing then; the camera's own roam stands down behind the open map
 /// (`player::camera::map_closed`), so no key moves two things at once.
 ///
-/// This runs in `map_input`'s place (chained right after it, before the note's
-/// capture and before anything in `Update` reads a key), and it writes the view
-/// only when it really moves, so an idle map redraws nothing.
+/// This runs in `Update` in `MapArrows`, right after the M toggle and before
+/// `apply_view`, so it reads the open state this frame's toggle has just
+/// settled: the frame the map opens slides, the frame it closes does not. It
+/// takes no key at all -- nothing else reads an arrow's `just_pressed` while
+/// the map is open in `Running` (the roam reads the hold and is gated, and the
+/// save and load menus open only outside `Running`) -- so there is no press to
+/// take. It writes the view only when it really moves, so an idle map redraws
+/// nothing.
 pub(super) fn scroll_map(
     time: Res<Time>,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    keys: Res<ButtonInput<KeyCode>>,
     maps: Query<&Visibility, With<MapOverlay>>,
     draft: Res<MapDraft>,
     mut view: ResMut<MapView>,
 ) {
     if draft.typing() || !super::map::map_is_open(maps) {
         return;
-    }
-    // The map takes the arrows. Its slide leans on the hold, so `pressed` stays
-    // (and the roam stands down for it, see `map_closed`, since the keyboard's
-    // repeat of a held key re-inserts `just_pressed` anyway); the press is taken
-    // so no other system sees a new one.
-    for arrow in [
-        KeyCode::ArrowRight,
-        KeyCode::ArrowLeft,
-        KeyCode::ArrowUp,
-        KeyCode::ArrowDown,
-    ] {
-        keys.clear_just_pressed(arrow);
     }
     let held = Vec2::new(
         f32::from(keys.pressed(KeyCode::ArrowRight)) - f32::from(keys.pressed(KeyCode::ArrowLeft)),
@@ -334,22 +328,36 @@ mod tests {
 
     #[test]
     fn the_arrows_slide_half_the_visible_sheet_a_second_at_any_zoom() {
+        // A frame's slide is capped at `SLIDE_MAX_STEP`, so a second of a held
+        // arrow is ten frames of that length (a slower frame is less).
+        const FRAMES: usize = 10;
         for zoom in [2.0, 4.0] {
             let view = zoomed_in(zoom);
             for held in [Vec2::X, Vec2::Y, -Vec2::X, -Vec2::Y] {
-                let second = arrow_slide(&view, held, false, 1.0);
+                let tenth = arrow_slide(&view, held, false, SLIDE_MAX_STEP);
                 assert!(
-                    (second - 0.5 * visible(view) * held).abs().max_element() < 1e-6,
-                    "{second} at zoom {zoom}, held {held}"
+                    (tenth - 0.05 * visible(view) * held).abs().max_element() < 1e-6,
+                    "{tenth} a frame at zoom {zoom}, held {held}"
                 );
-                let half = arrow_slide(&view, held, false, 0.5);
-                assert!((half - 0.5 * second).abs().max_element() < 1e-6);
+                let mut second = Vec2::ZERO;
+                let mut half = Vec2::ZERO;
+                for step in 0..FRAMES {
+                    second += tenth;
+                    if step < FRAMES / 2 {
+                        half += tenth;
+                    }
+                }
+                assert!(
+                    (second - 0.5 * visible(view) * held).abs().max_element() < 1e-5,
+                    "{second} in a second at zoom {zoom}, held {held}"
+                );
+                assert!((half - 0.5 * second).abs().max_element() < 1e-5);
                 // It is the same share of the frame whichever way it goes.
                 let across = frame(view, second).length();
                 assert!((across - 0.5).abs() < 1e-5, "{across} of the frame");
             }
             // The view follows the slide, and keeps its zoom.
-            let step = arrow_slide(&view, Vec2::X, false, 1.0);
+            let step = arrow_slide(&view, Vec2::X, false, SLIDE_MAX_STEP);
             let slid = view.slid(step);
             assert!((slid.center.x - view.center.x - step.x).abs() < 1e-6);
             assert_eq!(slid.center.y, view.center.y);
@@ -447,6 +455,16 @@ mod tests {
             arrow_slide(&view, Vec2::X, false, -0.5),
             Vec2::ZERO,
             "a clock that went backwards"
+        );
+        assert_eq!(
+            arrow_slide(&view, Vec2::X, false, f32::NAN),
+            Vec2::ZERO,
+            "a clock that is not a number"
+        );
+        assert_eq!(
+            arrow_slide(&view, Vec2::X, false, f32::INFINITY),
+            Vec2::ZERO,
+            "a clock that never stops"
         );
     }
 }

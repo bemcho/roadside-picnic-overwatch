@@ -3,9 +3,10 @@
 //! rubs it out, and a left drag on one moves it. While the pointer is over the
 //! map it belongs to the map: the wheel zooms it (not the camera), clicks and
 //! drags never reach the stalker's orders or the camera. While a note is
-//! typed the keyboard is the note's, so every key (WASD, Q, N, M, I, U, J, G)
-//! is a letter and Esc a cancel, none a game key, even in the frame the click
-//! opens the note.
+//! typed the keyboard and the pointer are the note's: every key (WASD, Q, N,
+//! M, I, U, J, G) is a letter and Esc a cancel, none a game key, even in the
+//! frame the click opens the note, and a left drag slides neither the sheet
+//! nor a pin until the note is kept or dropped.
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
@@ -116,7 +117,8 @@ type Pointer<'w, 's> =
 /// Runs before the game reads its input: while the pointer is over the open
 /// map, takes the wheel and the clicks (`capture_note_keys` takes the keys).
 /// It runs BEFORE `capture_note_keys`: a key action added here would act while
-/// a note is open, so gate it on `draft.0.is_none()`.
+/// a note is open, so gate it on `draft.0.is_none()`; a drag is gated the same
+/// way.
 pub(super) fn map_input(
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     (mut scroll, motion): (ResMut<AccumulatedMouseScroll>, Res<AccumulatedMouseMotion>),
@@ -147,25 +149,29 @@ pub(super) fn map_input(
     let size = node.size() * node.inverse_scale_factor;
     let over = cursor.cursor_over;
     let at = cursor.normalized.map(|n| n + 0.5);
+    // A note being typed has the pointer as it has the keys: neither the sheet
+    // nor a pin follows a drag, and a press starts none, until the note is kept
+    // or dropped. The click is still the map's (`reset` below).
+    let typing = draft.0.is_some();
     if let (Some(grab), Some(at), false) = (*drag, at, let_go) {
         // A held but still pointer moves nothing: writing the same value would
         // mark the view or the pin changed and redraw the whole map for an
         // unchanged picture.
         match grab {
-            Drag::Sheet if size.min_element() > 0.0 => {
+            Drag::Sheet if size.min_element() > 0.0 && !typing => {
                 let slid = view.dragged(motion.delta / size);
                 if slid != *view {
                     *view = slid;
                 }
             }
-            Drag::Pin(index) => {
+            Drag::Pin(index) if !typing => {
                 let share = view.to_map(at).clamp(Vec2::ZERO, Vec2::ONE);
                 let spot = world_at(share);
                 if marks.marks().get(index).map(|mark| mark.at) != Some(spot) {
                     marks.move_to(index, spot);
                 }
             }
-            Drag::Sheet => {}
+            Drag::Sheet | Drag::Pin(_) => {}
         }
     }
     if let_go {
@@ -190,11 +196,13 @@ pub(super) fn map_input(
         None
     };
     if mouse.just_pressed(MouseButton::Left) {
-        *drag = match (pin, let_go) {
-            (_, true) => None,
-            (Some(index), _) => Some(Drag::Pin(index)),
-            (None, _) => Some(Drag::Sheet),
-        };
+        if !typing {
+            *drag = match (pin, let_go) {
+                (_, true) => None,
+                (Some(index), _) => Some(Drag::Pin(index)),
+                (None, _) => Some(Drag::Sheet),
+            };
+        }
         mouse.reset(MouseButton::Left);
     }
     if mouse.just_pressed(MouseButton::Right) {
@@ -1056,11 +1064,14 @@ mod tests {
         assert_eq!(*app.world().resource::<MapView>(), held, "stays let go");
     }
 
-    /// The map's own arrow slide, with a fixed clock: a tenth of a second a
-    /// frame, so one held frame of a slide is measurable.
+    /// The map's own arrow slide in the schedules the game puts it in: the
+    /// pointer and the note's keys in `PreUpdate`, the slide in `Update` after
+    /// the M toggle. A fixed clock, a tenth of a second a frame, so one held
+    /// frame of a slide is measurable.
     fn arrow_app() -> App {
         let mut app = map_world();
-        app.add_systems(Update, (map_input, scroll_map, capture_note_keys).chain())
+        app.add_systems(PreUpdate, (map_input, capture_note_keys).chain())
+            .add_systems(Update, scroll_map)
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 100,
             )));
@@ -1106,11 +1117,15 @@ mod tests {
             "east by a frame's tenth: {slid:?} from {start:?}"
         );
         assert_eq!(slid.center.y, start.center.y, "the other axis stays");
+        // The map takes no press at all: nothing reads an arrow's `just_pressed`
+        // while it is open (`capture_note_keys` reads the messages, not the
+        // keys), so the save and load menus keep every press they are given --
+        // and they open only outside `Running`.
         assert!(
-            !app.world()
+            app.world()
                 .resource::<ButtonInput<KeyCode>>()
                 .just_pressed(KeyCode::ArrowRight),
-            "the map took the press, not only the hold"
+            "the slide leaves the press alone"
         );
         // Let go: the view stops where it is.
         app.world_mut()
@@ -1150,6 +1165,9 @@ mod tests {
         });
         let view = *app.world().resource::<MapView>();
         show_map(&mut app, false);
+        // Checked after every frame, not at the end: the four arrows are held
+        // together by the last frame and their displacements cancel there even
+        // without the open-map gate.
         for key in [
             KeyCode::ArrowRight,
             KeyCode::ArrowLeft,
@@ -1157,8 +1175,48 @@ mod tests {
             KeyCode::ArrowDown,
         ] {
             hold_arrow(&mut app, key);
+            assert_eq!(
+                *app.world().resource::<MapView>(),
+                view,
+                "{key:?} moved a hidden map"
+            );
         }
-        assert_eq!(*app.world().resource::<MapView>(), view);
+    }
+
+    #[test]
+    fn a_note_being_typed_holds_the_sheet_and_the_pins_still() {
+        let mut app = app();
+        zoom_in(&mut app);
+        let view = *app.world().resource::<MapView>();
+        right_click(&mut app);
+        assert!(
+            app.world().resource::<MapDraft>().typing(),
+            "the note is open"
+        );
+        // A drag over empty paper slides nothing while the note is typed.
+        press_left(&mut app);
+        slide(&mut app, Vec2::new(-120.0, 80.0));
+        assert_eq!(
+            *app.world().resource::<MapView>(),
+            view,
+            "no drag into a note"
+        );
+        release_left(&mut app);
+        // Nor does a drag that starts on a pin move it (or slide the sheet).
+        let mut marks = MapMarks::default();
+        let pinned = world_at(view.to_map(Vec2::splat(0.5)));
+        marks.place(pinned, "p");
+        app.insert_resource(marks);
+        press_left(&mut app);
+        slide(&mut app, Vec2::new(60.0, 40.0));
+        assert_eq!(
+            *app.world().resource::<MapView>(),
+            view,
+            "no slide from a pin either"
+        );
+        let marks = app.world().resource::<MapMarks>();
+        assert_eq!(marks.marks()[0].at, pinned, "the pin stays put");
+        release_left(&mut app);
     }
 
     #[test]

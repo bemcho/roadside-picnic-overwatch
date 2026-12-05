@@ -304,10 +304,15 @@ impl Plugin for PlayerPlugin {
                 Update,
                 (
                     orbit_camera.run_if(in_state(CutScene::Off)),
-                    // The open map owns the arrow keys (`camera::map_closed`).
+                    // The open map owns the arrows (`camera::map_closed`),
+                    // and the slide and this roam are ordered after the same
+                    // toggle (`ui::MapArrows`), so a held arrow slides the map
+                    // or roams the camera in a frame, never both and never
+                    // neither.
                     pan_camera
                         .run_if(in_state(CutScene::Off))
-                        .run_if(map_closed),
+                        .run_if(map_closed)
+                        .after(crate::ui::MapArrows),
                     issue_move_order,
                     replan_order,
                     respawn_player,

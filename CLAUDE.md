@@ -120,7 +120,8 @@ add a new key there.
   out to a quarter of the painted map's width; it opens at the painted map),
   a **left drag** or the **arrow keys** slides it anywhere in the world (the
   arrows half the visible sheet a second, three times that with **Shift**;
-  nothing slides while a pin's note is being typed), **right click** drops your
+  nothing slides while a pin's note is being typed, and a drag on a pin waits
+  with it), **right click** drops your
   own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
   **Esc** drops the pin; every key, I, U, J, G, WASD, Q, N and M too, is a note
   letter while it is open, never a game key),

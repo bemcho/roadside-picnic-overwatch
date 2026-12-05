@@ -2160,7 +2160,9 @@ nose, and needs the car on the ground. Respawning while seated parks the car.
 - `pan_camera`: arrow keys, middle drag and screen edges roam; P holds the view
   (`roaming`), C returns to the stalker. Its run condition `map_closed` stops it
   whole while the M map is open, which owns the arrows
-  (`ui/map_view.rs::scroll_map`).
+  (`ui/map_view.rs::scroll_map`), and it is ordered after the map's own key
+  systems (`ui::MapArrows`) so both read the open state the M toggle just
+  settled: the opening frame slides the map, the closing one roams the camera.
 - `follow_player`: follow rate 22 on foot; (12, 7, 12) while driving; the lag is
   capped at 1.4 m. It also poses `Ears` at the focus.
 - `fit_view_to_zoom`: far plane `max(CAMERA_FAR, 2.5 d + 800)`, sun shadow
@@ -2787,21 +2789,27 @@ not pause the game. Everything on it lies on one `MapSheet` node in a clipping
 `MapFrame`; `MapView` (`ui/map_view.rs`) is the zoom (`ZOOM_MIN` 0.53, the whole world, to 4;
 1 is the painted map filling the frame) and the centre as a share of the sheet, and
 `apply_view` turns it into the sheet's size and offset, so zoom keeps the fog,
-pencil loops, birds and pins aligned. `map_view::scroll_map`, chained between
-`map_input` and `capture_note_keys`, is where the arrows become the map's: with
-the map open and no note being typed it slides the view half the visible sheet a
-second (three times that with Shift, `arrow_slide`; `MapView::slid` clamps it
-exactly as `dragged` does, and the frame's delta is capped at 0.1 s), writing
-the view only when it moves. The camera's roam stands down behind the open map
-(`camera::map_closed`, `pan_camera`'s run condition), so the same held arrow
-never does both. `map_pins::map_input` runs in
+pencil loops, birds and pins aligned. `map_view::scroll_map`, in `Update` inside
+`ui::MapArrows` right after the M toggle, is where the arrows become the map's:
+with the map open and no note being typed it slides the view half the visible
+sheet a second (three times that with Shift, `arrow_slide`; `MapView::slid`
+clamps it exactly as `dragged` does, and the frame's delta is capped at 0.1 s),
+writing the view only when it moves. It takes no key -- nothing else reads an
+arrow's `just_pressed` while the map is open in `Running` -- so the map never
+touches `ButtonInput`. The camera's roam stands down behind the open map
+(`camera::map_closed`, `pan_camera`'s run condition) and is ordered after the
+same `MapArrows`, so the same held arrow never does both, and the toggle, the
+slide and the roam agree on the open state in every frame. `map_pins::map_input`
+runs in
 `PreUpdate`
 after `InputSystems`: with the pointer over the open map it takes the wheel and
 the clicks (clearing them from the game's inputs); `capture_note_keys`, chained
 right after it, takes every key while a pin's note is open, including the keys of
 the frame the click opened it, and takes the draft mutably only when a press
 arrives, so an idle open note marks nothing changed and the pins are not rebuilt
-every frame. A drag held still writes neither the view nor the pin. The
+every frame. A note being typed holds the pointer as it holds the keys: a left
+drag slides neither the sheet nor a pin until the note is kept or dropped. A
+drag held still writes neither the view nor the pin. The
 player's pins are `world::MapMarks` (saved as `mark`
 lines). Each painted Zone site (icon and name) wears a smoke `MapSiteCover`
 node, sized from the baked `SITE_COVERS` rectangles

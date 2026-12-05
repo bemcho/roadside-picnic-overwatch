@@ -197,16 +197,21 @@ sheet already fills does not slide at all (the whole world in view slides
 nowhere). The frame's delta is capped at 0.1 s (`SLIDE_MAX_STEP`), so a
 one-second hitch cannot throw the view across the world, and a step that would
 not move the view writes nothing, so an idle map redraws nothing. The slide runs
-in `map_input`'s place, chained right after it and before the note's capture,
-and does nothing while a note is being typed (the keyboard is the note's). While
-the map is up it takes the arrows: the press's `just_pressed` is cleared (the
-hold stays, and the roam stands down for it too), so nothing else sees an arrow
-pressed. The
+in `Update` in `MapArrows`, chained right after the M toggle and before
+`apply_view` (`ui/mod.rs`), so the toggle, the slide and the camera's roam all
+read the open state settled in their own frame: the frame the map opens slides,
+the frame it closes roams, and no frame does both or neither. It does nothing
+while a note is being typed (the keyboard is the note's). It takes no key at
+all: nothing else reads an arrow's `just_pressed` while the map is open in
+`Running` (the roam reads the hold and is gated; the save and load menus open
+only outside `Running`), so the map never touches `ButtonInput` and a press
+meant for a menu cannot be swallowed. The
 camera's own roam stands down behind the open map
-(`player/camera.rs::map_closed`, `pan_camera`'s run condition), so a held arrow
+(`player/camera.rs::map_closed`, `pan_camera`'s run condition) and is ordered
+after the same `MapArrows` (`player/mod.rs`), so a held arrow
 slides the map and never also pans the camera; the roam's own keys (P, C), the
 middle drag and the edge panning wait with it, and closing the map with an
-arrow still held resumes the roam where it stopped. The hint line under the map
+arrow still held roams from where the last slide stopped. The hint line under the map
 names it (`text::MAP_HINT`, "arrows / drag: slide"). The whole map is one sheet
 (`MapSheet`) inside a clipping frame (`MapFrame`) that `apply_view` sizes and
 slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
@@ -215,7 +220,9 @@ is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 `PreUpdate` after `InputSystems`, clearing what it takes): the camera does not
 zoom and the click gives no order; with a note open, `map_pins::capture_note_keys`
 (chained right after it) takes every key press for the note and clears them with
-`reset_all`, so the game sees none of them. The player's own pins (`ui/map_pins.rs`,
+`reset_all`, so the game sees none of them, and the pointer is the note's too:
+a left drag slides neither the sheet nor a pin until the note is kept or
+dropped. The player's own pins (`ui/map_pins.rs`,
 `world::MapMarks`, at most `MARK_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`
 drops, hits and clamps a drag to the sheet) drops a
 pin (`pin_mark`: a sky-blue cross on a near-black diamond plate, the diamond so
