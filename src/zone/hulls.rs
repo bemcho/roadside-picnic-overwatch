@@ -12,9 +12,11 @@
 //! and the galosh's heat protection to the seated Chapter 1 crew.
 //!
 //! The occupant judge reads who rides what in the same frame it changes:
-//! boarding and leaving (`interact_vehicle`) and the crew's walk and seat
-//! are ordered before it (`anomalies::judge_bodies`), each with the sync
-//! point Bevy inserts for their deferred commands.
+//! boarding and leaving (`interact_vehicle`) and the crew's seats
+//! (`note_crew_seats`, before the walk) are ordered before it
+//! (`anomalies::judge_bodies`) with the sync points Bevy inserts for their
+//! deferred commands; `walk_crew` moves transforms directly, so its edge
+//! needs only the order.
 
 use std::collections::HashMap;
 
@@ -839,6 +841,8 @@ mod tests {
     // 2.5 s scorch, its crew lives and its hull is left whole. The car, which
     // has its tyres burst, then scorches its driver aboard, as before.
     fn a_galosh_stopped_on_heat_spares_its_crew_and_a_car_does_not() {
+        use crate::player::Who;
+
         let (mut world, ..) = zone_with(AnomalyKind::HeatPatch, HullKind::Galosh, 1.0);
         run(&mut world, 40);
         assert!(drained::<crate::player::Died>(&mut world).is_empty());
@@ -850,16 +854,32 @@ mod tests {
             struck.iter().map(|s| (s.vehicle, s.effect)).next(),
             Some((car, HullEffect::Wreck))
         );
-        assert!(!drained::<crate::player::Died>(&mut world).is_empty());
+        let deaths = drained::<crate::player::Died>(&mut world);
+        assert!(
+            !deaths.is_empty()
+                && deaths
+                    .iter()
+                    .all(|death| (death.who, death.cause) == (Who::Stalker, heat_cause())),
+            "the car's driver, scorched aboard the stopped hull: {deaths:?}"
+        );
     }
 
     #[test]
     // Stepping off the galosh onto the patch is on foot again: it scorches.
     fn the_stalker_who_steps_off_the_galosh_onto_heat_scorches() {
+        use crate::player::Who;
+
         let (mut world, _, stalker) = zone_with(AnomalyKind::HeatPatch, HullKind::Galosh, 1.0);
         world.entity_mut(stalker).remove::<Driving>();
         run(&mut world, 40);
-        assert!(!drained::<crate::player::Died>(&mut world).is_empty());
+        let deaths = drained::<crate::player::Died>(&mut world);
+        assert!(
+            !deaths.is_empty()
+                && deaths
+                    .iter()
+                    .all(|death| (death.who, death.cause) == (Who::Stalker, heat_cause())),
+            "the stalker on foot on the patch: {deaths:?}"
+        );
     }
 
     #[test]
@@ -885,26 +905,44 @@ mod tests {
         run(&mut world, 40);
         let deaths = drained::<Died>(&mut world);
         assert!(!deaths.is_empty());
-        assert!(deaths.iter().all(|death| death.who == Who::Kirill));
+        assert!(
+            deaths
+                .iter()
+                .all(|death| (death.who, death.cause) == (Who::Kirill, heat_cause())),
+            "only the companion who stepped off, scorched by the heat: {deaths:?}"
+        );
+    }
+
+    /// The row the fixtures' one heat patch claims; `zone_with` and
+    /// `riding_app` both put it in row 7, and a death's cause carries the row.
+    const HEAT_ROW: u16 = 7;
+
+    fn heat_cause() -> crate::player::Cause {
+        crate::player::Cause::Anomaly {
+            kind: AnomalyKind::HeatPatch,
+            index: HEAT_ROW,
+        }
     }
 
     /// A headless app with the real systems in their real order, over one
     /// heat patch at the hangar yard's berth (dry ground, on the map, so the
     /// galosh's door spots are reachable): the stalker boards and leaves with
     /// `interact_vehicle`, the stage notes, walks and poses the crew, and the
-    /// body judge reads them all in the frame they changed.
+    /// body judge reads them all in the frame they changed. No companions are
+    /// spawned: `add_crew` adds the two only to the tests that judge them, so
+    /// a stalker test cannot fail on a crew death.
     struct Riding {
         app: App,
         stalker: Entity,
         galosh: Entity,
-        kirill: Entity,
-        tender: Entity,
+        /// Every death the frames wrote: the app rotates its message buffers
+        /// on every update, so a death is only readable for a frame or two.
+        deaths: Vec<crate::player::Died>,
     }
 
     fn riding_app(stage: crate::story::Stage) -> Riding {
+        use crate::player::Player;
         use crate::player::vehicle::Seat;
-        use crate::player::{Mortal, Player, Stride, Who};
-        use crate::story::crew::{Kirill, Tender, Walker};
         use crate::story::{BERTH, Chapter, ChapterGalosh};
 
         let terrain = crate::world::Terrain::new();
@@ -935,7 +973,7 @@ mod tests {
 
         let world = app.world_mut();
         world.spawn((
-            Anomaly::new(AnomalyKind::HeatPatch, 7),
+            Anomaly::new(AnomalyKind::HeatPatch, HEAT_ROW),
             Cycle::default(),
             GlobalTransform::from_translation(at(0.0)),
         ));
@@ -958,40 +996,53 @@ mod tests {
                 Visibility::Inherited,
             ))
             .id();
-        // Waiting far from the patch, out of the stalker's tests.
-        let kirill = world
-            .spawn((
-                Kirill,
-                Mortal(Who::Kirill),
-                Walker::default(),
-                Stride::default(),
-                Transform::from_translation(at(40.0)),
-                Visibility::Inherited,
-            ))
-            .id();
-        let tender = world
-            .spawn((
-                Tender,
-                Mortal(Who::Tender),
-                Walker::default(),
-                Stride::default(),
-                Transform::from_translation(at(42.0)),
-                Visibility::Inherited,
-            ))
-            .id();
         Riding {
             app,
             stalker,
             galosh,
-            kirill,
-            tender,
+            deaths: Vec::new(),
         }
     }
 
     impl Riding {
+        /// The two companions where `spawn_crew` leaves them, on their feet at
+        /// `crew::waiting_spot` beside the galosh: inside the fixture's patch,
+        /// so the real stage systems have to save them or leave them to the
+        /// heat. `note_crew_seats`, `walk_crew` and `seat_crew` then move them
+        /// as the stage says, from the first frame on; the test places nobody.
+        fn add_crew(&mut self) -> (Entity, Entity) {
+            use crate::player::{Mortal, Stride, Who};
+            use crate::story::BERTH;
+            use crate::story::crew::{Kirill, Tender, Walker};
+
+            let ground = self
+                .app
+                .world()
+                .resource::<crate::world::Terrain>()
+                .mesh_height_at(BERTH);
+            let mut spawn = |kirill: bool| {
+                let beside = BERTH + Vec2::new(-2.6, if kirill { 1.2 } else { -1.4 });
+                let mut member = self.app.world_mut().spawn((
+                    Walker::default(),
+                    Stride::default(),
+                    Transform::from_translation(beside.extend(ground).xzy()),
+                    Visibility::Inherited,
+                ));
+                if kirill {
+                    member.insert((Kirill, Mortal(Who::Kirill)));
+                } else {
+                    member.insert((Tender, Mortal(Who::Tender)));
+                }
+                member.id()
+            };
+            (spawn(true), spawn(false))
+        }
+
         /// One tenth of a second of game time: a real frame (`Main` runs the
         /// sub-schedules, each applying the commands of its last systems), then
-        /// whatever the very last of them left.
+        /// whatever the very last of them left. Every death is kept as it is
+        /// written: the app's message update rotates the buffers on each frame,
+        /// so a death from an earlier frame would be gone by the assertion.
         fn frame(&mut self) {
             self.app
                 .world_mut()
@@ -999,6 +1050,8 @@ mod tests {
                 .advance_by(std::time::Duration::from_millis(100));
             self.app.update();
             self.app.world_mut().flush();
+            self.deaths
+                .extend(drained::<crate::player::Died>(self.app.world_mut()));
             // The next frame's input starts clean, as the input system leaves it.
             self.app
                 .world_mut()
@@ -1019,8 +1072,9 @@ mod tests {
                 .press(KeyCode::KeyF);
         }
 
+        /// Every death since the last call, in the order the frames wrote them.
         fn deaths(&mut self) -> Vec<crate::player::Died> {
-            drained(self.app.world_mut())
+            std::mem::take(&mut self.deaths)
         }
 
         fn scorched(&self, entity: Entity) -> Option<f32> {
@@ -1028,18 +1082,6 @@ mod tests {
                 .world()
                 .get::<super::super::anomalies::Scorched>(entity)
                 .map(|scorched| scorched.0)
-        }
-
-        fn place(&mut self, entity: Entity, x: f32) {
-            use crate::story::BERTH;
-            let ground = self
-                .app
-                .world()
-                .resource::<crate::world::Terrain>()
-                .mesh_height_at(BERTH);
-            if let Some(mut pose) = self.app.world_mut().get_mut::<Transform>(entity) {
-                pose.translation = Vec3::new(BERTH.x + x, ground, BERTH.y);
-            }
         }
     }
 
@@ -1083,7 +1125,7 @@ mod tests {
     // B1 the other way: stepping off is judged the frame it happens, so heat
     // starts to work on the stalker at once, and kills as it always has.
     fn leaving_the_galosh_over_heat_burns_from_the_same_frame() {
-        use crate::player::Driving;
+        use crate::player::{Driving, Who};
         use crate::story::Stage;
 
         let mut ride = riding_app(Stage::Briefing);
@@ -1108,9 +1150,14 @@ mod tests {
             "still judged aboard on the frame they stepped off"
         );
         ride.frames(40);
-        assert!(
-            !ride.deaths().is_empty(),
-            "an on-foot stalker on the patch scorches as before"
+        let deaths = ride.deaths();
+        assert_eq!(
+            deaths
+                .iter()
+                .map(|death| (death.who, death.cause))
+                .collect::<Vec<_>>(),
+            [(Who::Stalker, heat_cause())],
+            "an on-foot stalker on the patch scorches as before: {deaths:?}"
         );
     }
 
@@ -1122,6 +1169,7 @@ mod tests {
         use crate::story::Stage;
 
         let mut ride = riding_app(Stage::Landing);
+        let (kirill, tender) = ride.add_crew();
         // Red at the controls, so only the companion who steps off is judged.
         ride.app
             .world_mut()
@@ -1129,15 +1177,11 @@ mod tests {
             .insert(crate::player::Driving(ride.galosh));
         ride.frames(2);
         assert!(
-            ride.scorched(ride.kirill).is_none(),
+            ride.scorched(kirill).is_none(),
             "aboard the deck over the patch"
         );
-        assert!(
-            ride.scorched(ride.tender).is_none(),
-            "Tender sits it out astern"
-        );
+        assert!(ride.scorched(tender).is_none(), "Tender sits it out astern");
         // The stage lets Kirill off the deck, to walk at Red's elbow.
-        let (stalker, kirill) = (ride.stalker, ride.kirill);
         ride.app
             .world_mut()
             .resource_mut::<crate::story::Chapter>()
@@ -1147,15 +1191,23 @@ mod tests {
             ride.scorched(kirill).is_some(),
             "a walking companion still treated as seated"
         );
+        assert!(
+            ride.scorched(tender).is_none(),
+            "Tender keeps the seat the stage left her"
+        );
         assert!(ride.deaths().is_empty(), "far short of the scorch limit");
         assert!(
-            ride.scorched(stalker).is_none(),
+            ride.scorched(ride.stalker).is_none(),
             "the galosh still spares its stalker"
         );
         ride.frames(40);
         let deaths = ride.deaths();
-        assert!(
-            deaths.iter().any(|death| death.who == Who::Kirill),
+        assert_eq!(
+            deaths
+                .iter()
+                .map(|death| (death.who, death.cause))
+                .collect::<Vec<_>>(),
+            [(Who::Kirill, heat_cause())],
             "Kirill walks the patch on foot and scorches: {deaths:?}"
         );
     }
@@ -1168,9 +1220,7 @@ mod tests {
         use crate::story::Stage;
 
         let mut ride = riding_app(Stage::Garage);
-        let (stalker, kirill) = (ride.stalker, ride.kirill);
-        ride.place(kirill, 0.5);
-        ride.place(stalker, 2.5);
+        let (kirill, tender) = ride.add_crew();
         ride.app
             .world_mut()
             .entity_mut(kirill)
@@ -1188,6 +1238,10 @@ mod tests {
             ride.scorched(kirill)
                 .is_some_and(|exposure| exposure < 2.45),
             "a seated companion's exposure cools, not grows"
+        );
+        assert!(
+            ride.scorched(tender).is_none(),
+            "Tender sits in the patch unhurt"
         );
     }
 

@@ -949,11 +949,15 @@ fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Bo
 
 /// The bodies' hazard judge, after every system that changes who rides what
 /// in the frame it judges: the stalker boards or leaves (`interact_vehicle`)
-/// and the story notes the crew's seats and walks them. Bevy 0.20's
-/// `AutoInsertApplyDeferredPass` puts a sync point on each of these edges
-/// (the earlier system has a deferred `Commands` buffer), so the judge reads
-/// the occupancy of this frame, not the last one's: the boarding and leaving
-/// frame and the frame a companion sits or steps off are judged as they are.
+/// and the story notes the crew's seats, then walks them. Bevy 0.20's
+/// `AutoInsertApplyDeferredPass` puts a sync point on an ordering edge whose
+/// earlier system has a deferred buffer: `interact_vehicle` and
+/// `note_crew_seats` both carry `Commands`, so their inserts are applied
+/// before the judge. So the judge reads the occupancy of this frame, not the
+/// last one's: the boarding and leaving frame and the frame a companion sits
+/// or steps off are judged as they are. `walk_crew` moves transforms
+/// directly (no deferred buffer), so its edge needs no sync point; one sync
+/// point can be shared by several edges.
 pub(super) fn judge_bodies() -> ScheduleConfigs<ScheduleSystem> {
     trigger_anomalies
         .after(crate::player::interact_vehicle)

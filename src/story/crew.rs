@@ -447,11 +447,13 @@ mod tests {
     #[test]
     // The pose and the seat are one decision: `seat_crew` puts each companion
     // where `crew_seat` says the stage seats them, and no further changes.
+    // The hull sails between readings, so a companion who merely stayed put
+    // cannot pass for one the deck carried.
     fn the_deck_s_pose_follows_the_same_stage_seats() {
         let mut world = World::new();
         world.insert_resource(Terrain::new());
         world.init_resource::<Chapter>();
-        world.spawn((ChapterGalosh, Transform::default()));
+        let galosh = world.spawn((ChapterGalosh, Transform::default())).id();
         let kirill = world
             .spawn((
                 Kirill,
@@ -474,24 +476,63 @@ mod tests {
                 .map(|pose| pose.translation)
                 .unwrap_or_default()
         };
-
-        let seated = |world: &World| {
+        // Where the deck's pose puts a seat with the hull where it stands.
+        let seat = |world: &World, seat| {
+            world
+                .get::<Transform>(galosh)
+                .map(|hull| hull.transform_point(seat))
+                .unwrap_or_default()
+        };
+        // Each companion's distance from the seat the stage gives them.
+        let aboard = |world: &World| {
             (
-                at(world, kirill).distance(KIRILL_SEAT),
-                at(world, tender).distance(TENDER_SEAT),
+                at(world, kirill).distance(seat(world, KIRILL_SEAT)),
+                at(world, tender).distance(seat(world, TENDER_SEAT)),
             )
+        };
+        let sail = |world: &mut World, to: Vec3| {
+            world
+                .get_mut::<Transform>(galosh)
+                .expect("the galosh stands")
+                .translation = to;
         };
 
         world.resource_mut::<Chapter>().stage = Stage::Outbound;
         world.run_system_cached(seat_crew).unwrap();
-        let (kirill_seat, tender_seat) = seated(&world);
+        let (kirill_seat, tender_seat) = aboard(&world);
         assert!(kirill_seat < 1e-4 && tender_seat < 1e-4, "both aboard");
 
+        // The deck sails on: both riders go with it.
+        let first = Vec3::new(30.0, 4.0, -12.0);
+        sail(&mut world, first);
+        world.run_system_cached(seat_crew).unwrap();
+        let (kirill_seat, tender_seat) = aboard(&world);
+        assert!(
+            kirill_seat < 1e-4 && tender_seat < 1e-4,
+            "both aboard, where the deck went"
+        );
+
+        // The stage lets Kirill off: he stays where the deck left him, and the
+        // deck sailing on under Tender does not carry him along.
         world.resource_mut::<Chapter>().stage = Stage::Garage;
         world.run_system_cached(seat_crew).unwrap();
-        let (kirill_seat, tender_seat) = seated(&world);
-        assert!(kirill_seat < 1e-4, "Kirill stepped off, where he stood");
-        assert!(tender_seat < 1e-4, "Tender still aboard");
+        let stepped_off = at(&world, kirill);
+        assert!(
+            stepped_off.distance(first + KIRILL_SEAT) < 1e-4,
+            "Kirill stepped off where he stood: {stepped_off}"
+        );
+        let second = first + Vec3::new(-8.0, 1.0, 5.0);
+        sail(&mut world, second);
+        world.run_system_cached(seat_crew).unwrap();
+        assert!(
+            at(&world, kirill).distance(stepped_off) < 1e-4,
+            "Kirill on foot was carried along with the deck"
+        );
+        let (_, tender_seat) = aboard(&world);
+        assert!(
+            tender_seat < 1e-4,
+            "Tender still aboard, where the deck went"
+        );
     }
 
     #[test]
