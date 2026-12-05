@@ -2435,7 +2435,7 @@ the stalker stands still.
   shared GLB mesh. The armored car, carrier, patrol, sedan and helicopter GLBs
   carry baked tangents and no vertex colours (the galosh has no tangents).
 - **Zone artifacts** (`src/zone/{artifacts,collect,artifact_bake}.rs`; design
-  9): 246 artifacts lie in the Zone (156 born of the anomalies, 12 loose, 78 by human leftovers), born of the anomalies (the seven placeholder
+  9): 246 artifacts lie in the Zone (156 born of the anomalies, 12 loose, 78 by human leftovers; the seven placeholder
   spheres are gone). Each anomaly kind breeds a few of the 14 kinds (`brood`:
   bald empty, spinning ring, full empty; grinder bracelet, wriggling magnet,
   death lamp; jelly sponge, lobster eyes; fluff pins & needles, black spark;
@@ -2463,7 +2463,9 @@ the stalker stands still.
   footprint by 1 m, off the routes by 8 m, clear of dumped colliders, 2 m
   apart) plus 8 m from each other and standing room (`standing_room`: 3 of 8
   points 0.8 m round it are legal ground, so a stalker can stand within the
-  1 m reach). The first bake only appends: the committed rows are not
+  1 m reach; `no_sited_artifact_lies_in_a_dumped_collider` checks the colliders
+  only when `WORLD_DUMP_DIR` holds a fresh `colliders.csv`, else it prints
+  SKIPPED). The first bake only appends: the committed rows are not
   rebaked; a later bake keeps the sited rows where they lie. The maze's walls
   will append after them the same way. Every spot
   is playable dry Zone ground off the roads (the railway's bed is open), 8 m
@@ -2485,7 +2487,10 @@ the stalker stands still.
   needles, 7 so-so, 7 spinning ring, 6 wriggling magnet, 5 sponge, 5 white
   ring, 4 black spark, 4 lobster eyes, 3 itcher, 1 death lamp, 1 full empty;
   by source 18 bald, 10 fluff, 10 lightning, 9 jelly, 8 heat, 5 grinder, 5
-  ghost, 4 cobweb, 12 loose.
+  ghost, 4 cobweb, 12 loose (rows 0-167); the 78 rows by human leftovers (168-245)
+  add 6 sponge, 6 pins & needles and more empty, so-so, bracelet, white ring
+  and a few black spark and spinning ring (see the census in the bake's
+  report: by anomaly `sited` 78).
   `spawn_artifacts` (OnEnter, after `spawn_anomalies`, under `ZoneRoot`) lays
   each kind's medium model (`ARTIFACT_PREVIEWS`, the showcase's preloaded
   handle) on `mesh_height_at`, hand-sized (0.18-0.45 m), turned by its row,

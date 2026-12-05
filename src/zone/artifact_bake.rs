@@ -11,6 +11,9 @@
 //! python3 tools/plot_scatter_overlay.py --artifacts --scale 2
 //! ```
 //!
+//! The first bake of the rows by human leftovers (`sited`) only appends them
+//! to the committed table; later bakes (`rebake`) keep them where they lie.
+//!
 //! Files land beside the world dumps (`crate::dump::out_dir`): the bake reads
 //! `colliders.csv` there and writes `artifacts.json` (every artifact, for the
 //! overlay). The table is only ever appended to: the bake refuses to write
@@ -401,7 +404,7 @@ pub(crate) const SITED_REACH: f32 = 16.0;
 /// `ROOM_POINTS` points `ROOM_RADIUS` round it are legal ground, so a
 /// stalker can stand within reach of it (`collect::REACH`).
 const ROOM_POINTS: usize = 8;
-const ROOM_RADIUS: f32 = 0.8;
+pub(crate) const ROOM_RADIUS: f32 = 0.8;
 const ROOM_LEAST: usize = 3;
 
 /// The human leftovers an artifact may lie by.
@@ -619,7 +622,7 @@ pub(crate) fn select(
 /// and source: a born one still just outside its anomaly's edge (and on legal
 /// ground) stays, else it nests again at the new edge in its slot; a loose
 /// one stays where its ground still allows, else takes the next open spot.
-/// A breeding anomaly with a slot no row fills tries again, appended. With
+/// A sited row (by a leftover) is kept as it lies. A breeding anomaly with a slot no row fills tries again, appended. With
 /// the slots left barren and the ids moved.
 pub(crate) fn rebake(
     inputs: &Inputs,

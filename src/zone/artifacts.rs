@@ -935,6 +935,10 @@ mod tests {
     fn no_sited_artifact_lies_in_a_dumped_collider() {
         let dump = crate::dump::out_dir().join("colliders.csv");
         let Ok(csv) = std::fs::read_to_string(&dump) else {
+            println!(
+                "SKIPPED: no {} (run --dump-colliders, WORLD_DUMP_DIR)",
+                dump.display()
+            );
             return;
         };
         let pillars = Pillars::read(&csv);
@@ -946,6 +950,23 @@ mod tests {
                 row.at
             );
         }
+    }
+
+    #[test]
+    fn a_sited_row_is_not_loose_and_the_standing_room_is_within_reach() {
+        assert!(
+            ARTIFACTS[0..COMMITTED]
+                .iter()
+                .filter(|r| r.is_loose())
+                .count()
+                == LOOSE_COUNT
+        );
+        assert!(!ArtifactRow::sited(ArtifactKind::Empty, 0.0, 0.0).is_loose());
+        assert!(ARTIFACTS[COMMITTED..].iter().all(|row| !row.is_loose()));
+        assert!(
+            super::super::artifact_bake::ROOM_RADIUS < crate::zone::collect::REACH,
+            "a stalker at a room point reaches the artifact"
+        );
     }
 
     #[test]

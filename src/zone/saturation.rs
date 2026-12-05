@@ -255,7 +255,7 @@ impl Wave<'_> {
     /// The artifacts' room: a loose one 25 m, one a anomaly bred 1 m.
     fn artifacts_ok(at: Vec2, reach: f32) -> bool {
         ARTIFACTS.iter().all(|artifact| {
-            let clear = if artifact.from.is_none() {
+            let clear = if artifact.is_loose() {
                 LOOSE_FOOTPRINT_GAP
             } else {
                 FOOTPRINT_GAP
