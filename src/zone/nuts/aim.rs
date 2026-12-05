@@ -11,9 +11,15 @@ use crate::player::{Driving, Galosh, cast_to_ground};
 use crate::states::{CutScene, InGamePhase};
 use crate::ui::map_is_open;
 use crate::world::Terrain;
+use crate::zone::collect::{Collectible, Hoard};
 use crate::zone::inventory::{Inventory, Weight};
 
 /// Half a metre each way: a cross a metre across.
+const RING_LIFT: f32 = 0.05;
+const RING_PX: f32 = 24.0;
+const RING_MIN: f32 = 0.3;
+const RING_MAX: f32 = 8.0;
+const SEGMENTS: usize = 40;
 const ARM: f32 = 0.5;
 /// How far over the ground the cross lies; the pale strokes ride a little higher.
 const LIFT: f32 = 0.05;
@@ -97,6 +103,40 @@ fn cross_at(
         return None;
     }
     Some(landing_point(terrain, stalker, target?))
+}
+
+
+/// Ring points on the rendered ground: STUB.
+fn ring_points(_terrain: &Terrain, _centre: Vec2, _radius: f32) -> [Vec3; SEGMENTS] {
+    [Vec3::ZERO; SEGMENTS]
+}
+
+fn ring_radius(_pixels_per_metre: f32, _held: bool) -> f32 {
+    0.0
+}
+
+fn is_held(_from: Vec3, _target: Vec3) -> bool {
+    false
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Style {
+    pale: Color,
+    dashed: bool,
+}
+
+fn reticle_style(_held: bool) -> Style {
+    Style { pale: PALE, dashed: false }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Preview {
+    Nut,
+    Thing(Hoard),
+}
+
+fn preview_for(_nuts: usize, _thing: Option<Collectible>) -> Option<Preview> {
+    None
 }
 
 fn draw_aim_cross(
@@ -189,6 +229,96 @@ mod tests {
         assert!(
             cross(stalker, 5, true, None).is_none(),
             "pointer off the ground"
+        );
+    }
+
+    fn flat(terrain: &Terrain, at: Vec2) -> Vec3 {
+        at.extend(terrain.mesh_height_at(at)).xzy()
+    }
+
+    #[test]
+    fn the_ring_hugs_the_rendered_ground_on_a_slope() {
+        let terrain = Terrain::new();
+        // Find a steep spot: the steepest of a coarse sweep.
+        let (mut steepest, mut at) = (0.0, Vec2::ZERO);
+        for i in 0..200 {
+            let p = Vec2::new(-900.0 + i as f32 * 9.0, 300.0);
+            let drop = (terrain.mesh_height_at(p) - terrain.mesh_height_at(p + Vec2::X * 2.0)).abs();
+            if drop > steepest {
+                (steepest, at) = (drop, p);
+            }
+        }
+        assert!(steepest > 0.3, "no slope found: {steepest}");
+        let ring = ring_points(&terrain, at, 1.0);
+        for point in ring {
+            let ground = terrain.mesh_height_at(point.xz());
+            assert!(
+                (point.y - ground - RING_LIFT).abs() < 1e-4,
+                "{point} over {ground}"
+            );
+            assert!((point.xz().distance(at) - 1.0).abs() < 1e-4);
+        }
+        let lo = ring.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+        let hi = ring.iter().map(|p| p.y).fold(f32::MIN, f32::max);
+        assert!(hi - lo > 0.05, "a flat ring on a slope: {}", hi - lo);
+    }
+
+    #[test]
+    fn the_ring_keeps_its_screen_size_within_its_clamp() {
+        // Pixels per metre from over the shoulder (large) out to the whole map (tiny).
+        for ppm in [400.0, 100.0, 30.0, 8.0, 2.0, 0.5, 0.05] {
+            let r = ring_radius(ppm, false);
+            assert!((RING_MIN..=RING_MAX).contains(&r), "{ppm}: {r}");
+            let px = r * ppm;
+            if (RING_PX / ppm) > RING_MIN && (RING_PX / ppm) < RING_MAX {
+                assert!((px - RING_PX).abs() < 1e-3, "{ppm}: {px} px");
+            }
+        }
+        assert!(ring_radius(1e-6, false) <= RING_MAX, "far zoom clamps");
+        assert!(ring_radius(1e6, false) >= RING_MIN, "near zoom clamps");
+    }
+
+    #[test]
+    fn past_the_range_the_landing_is_held_and_the_ring_tightens_and_dashes() {
+        let from = Vec3::new(10.0, 0.0, 10.0);
+        assert!(!is_held(from, from + Vec3::X * (RANGE - 0.5)));
+        assert!(is_held(from, from + Vec3::X * (RANGE + 0.5)));
+        assert!(is_held(from, from + Vec3::new(30.0, 5.0, 40.0)));
+        assert!(ring_radius(50.0, true) < ring_radius(50.0, false));
+        let (held, free) = (reticle_style(true), reticle_style(false));
+        assert!(held.dashed && !free.dashed);
+        assert_ne!(held.pale, free.pale, "dimmer when held");
+    }
+
+    #[test]
+    fn the_reticle_looks_the_same_over_a_hidden_anomaly_water_or_dry() {
+        // The style is a function of the range limit alone: no anomaly, water
+        // or jelly is an input, so none can be given away.
+        let terrain = Terrain::new();
+        let water = Vec2::new(-300.0, 100.0);
+        let from = flat(&terrain, water - Vec2::X * 4.0);
+        let over_water = flat(&terrain, water);
+        let over_land = flat(&terrain, Vec2::new(44.0, -20.0));
+        let near = |target: Vec3| is_held(from, from + (target - from).normalize() * 4.0);
+        assert_eq!(
+            reticle_style(near(over_water)),
+            reticle_style(near(over_land))
+        );
+    }
+
+    #[test]
+    fn the_miniature_is_the_nut_first_else_the_thing_to_throw() {
+        let item = |hoard| Collectible { hoard, id: 3 };
+        assert_eq!(preview_for(0, None), None);
+        assert_eq!(preview_for(4, None), Some(Preview::Nut));
+        assert_eq!(
+            preview_for(0, Some(item(Hoard::Artifact))),
+            Some(Preview::Thing(Hoard::Artifact))
+        );
+        assert_eq!(
+            preview_for(2, Some(item(Hoard::Prop))),
+            Some(Preview::Nut),
+            "G's nut shows while the pouch has one"
         );
     }
 }
