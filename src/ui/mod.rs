@@ -73,6 +73,8 @@ struct RescuePanel;
 struct HudControls {
     driving: bool,
     muted: bool,
+    /// Chapter 4's walk is under way.
+    walking: bool,
 }
 
 /// Banner shown while the camera roams free of the stalker.
@@ -361,8 +363,9 @@ fn spawn_hud(mut commands: Commands) {
             HudControls {
                 driving: false,
                 muted: false,
+                walking: false,
             },
-            Text::new(text::controls_hint(false, false)),
+            Text::new(text::controls_hint(false, false, false)),
             TextFont {
                 font_size: FontSize::Px(16.0),
                 ..default()
@@ -742,12 +745,17 @@ fn update_vehicle_prompt(
         ""
     };
     let muted = *audio == AudioMode::Muted;
+    let walking = expedition.is_some_and(|s| *s.get() == crate::states::Expedition::UnderWay);
     if prompt.0 != hint {
         prompt.0 = hint.to_owned();
     }
-    if (mode.driving, mode.muted) != (driving, muted) {
-        controls.0 = text::controls_hint(driving, muted);
-        *mode = HudControls { driving, muted };
+    if (mode.driving, mode.muted, mode.walking) != (driving, muted, walking) {
+        controls.0 = text::controls_hint(driving, muted, walking);
+        *mode = HudControls {
+            driving,
+            muted,
+            walking,
+        };
     }
 }
 
@@ -1513,6 +1521,7 @@ pub(crate) mod tests {
             HudControls {
                 driving: false,
                 muted: false,
+                walking: false,
             },
             Text::default(),
         ));

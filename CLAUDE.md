@@ -23,7 +23,9 @@ who risk their lives to enter it and smuggle artifacts out.
 Themes: exploration, survival, anomaly physics, artifact hunting, atmospheric dread.
 
 The upper-right in-game HUD shows the smoothed frame rate and, under it, the
-stalker's world position (X, Y, Z in meters; Y is up).
+stalker's world position (X, Y, Z in meters; Y is up). The bottom-left hint
+(`controls_hint` in `ui/text.rs`) names every key that has no prompt of its own:
+add a new key there.
 
 ## Controls
 
