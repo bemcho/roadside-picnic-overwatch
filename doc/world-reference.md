@@ -1483,10 +1483,13 @@ the stalker stands still.
   its `ArtifactDisplay` index through `ui::text::ARTIFACT_COPY` and shows the
   localized name and lore; the readout hides away from range and while paused.
   Beside the west row, a 5.25 × 3.5 m field-notes poster is backed against the
-  south wall, facing into the hall and lit by a warm spotlight. Its original
+  south wall, facing into the hall and lit by a warm spotlight (`poster_lamp`
+  in `base/props.rs`, a wide cone: inner 0.7 rad, outer 1.1 rad, range 8 m, so
+  its light also reaches the stash locker standing just west of the poster).
+  Its original
   ink sketches and typewritten look, sound and behaviour of all ten anomalies
-  are baked into one image on a static mesh, not a popup or a render-to-texture
-  camera. The frame sits within the wall's existing collision clearance, and
+  are baked into one image on a static mesh. The field notes warn that some
+  anomalies give no sign before something falls in. The frame sits within the wall's existing collision clearance, and
   the aisle, exhibits and vehicle route stay open. The copy is
   `ui::text::ANOMALY_POSTER`; after editing it, run
   `python3 tools/bake_hangar_poster.py` (Pillow and Liberation Mono) and
@@ -1770,11 +1773,20 @@ the stalker stands still.
   local light probe and broad warm pendants keep the interior readable without
   changing outdoor lighting. Prop and artifact spotlights add focused task and
   exhibit light on top of that soft fill.
-  The stash locker (`zone/locker.rs`, `Locker`): a plain steel cabinet of cuboids
+  The stash locker (`zone/locker.rs`, `Locker`): a pale enamelled steel cabinet with dark door pulls
   (a placeholder; the Tripo model is queued in `todo-tripo3d.md`) against the
-  east wall between two artifact tables, hangar frame (13.9, 1.0) facing in, with three collider
-  posts and a hover line (`Place::Locker`, "Stash locker"). The route-clearance
-  test covers its collider. See **Inventory** for what F does there.
+  south wall just west of the field-notes poster (see **Artifact showcase**), hangar
+  frame (-9.6, -17.4) facing the hall, so the briefing and the place to leave
+  things are one spot. It stands west of the west row's walkway line
+  (x = -5.4 in `shaders/cutaway.wesl`), 0.475 m from the poster's edge, with
+  three collider posts and a hover line (`Place::Locker`, "Stash locker"). The
+  poster's lamp reaches its face. The route-clearance test
+  (`player_spawn_and_vehicle_route_clear_the_furnished_hangar`) covers its
+  collider and walks from the car's bay to the poster's reading spot and the
+  locker's front; `props.rs`'s tests check that its posts meet no prop, table
+  or wall pillar, that it stands beside the poster out of the aisle, and that
+  the lamp reaches it. A stalker a few steps off gets a one-line tip, then F's
+  prompt in reach: see **Inventory** for what F and the tip say there.
   The workshop and tool rack, jack, map board, lab bench, table, and toilet
   use the hangar-local poses and collision in `src/world/base/props.rs`.
   Each prop also has a short-range warm spotlight without a shadow map.
@@ -2629,6 +2641,29 @@ the stalker stands still.
   ("Stashed: ...", "Took from the stash: ...", the full line; when an unload
   stops at the cap the one line says both: "Stashed: ... The stash is full ..."); a refused take
   reuses `PickupRefused` (not reachable today with empty hands, kept for a carry limit). Saved in the `stashed` line (see **Saves**).
+  **The locker's prompt and tip** (`update_vehicle_prompt` in `ui/mod.rs`, the
+  prompt line at the bottom of the screen, the one the vehicle prompt uses):
+  what F does there is `locker::Use::now`, by what is true now: `Stash` with
+  anything carried while the stash has room ("F: put carried items in the
+  stash"), `Retrieve` with empty hands and something stored ("F: retrieve the
+  last item from the stash"), nothing otherwise (no line, not even with the
+  stash full and the hands full: F then only says the stash is full). Within
+  `REACH` (2 m) of the locker's middle that is F's prompt, as before. Past it and
+  within `locker::TIP_RANGE` (4 m), `locker::tip` gives the same use as a tip,
+  one line from `ui/text.rs` ("Step up to the stash locker: F puts what you
+  carry in the stash" / "... F takes back the last thing stored"), only for a
+  stalker on foot who is grounded and free to act (not in the air, a roll, a
+  takeoff, driving, `Slung`, in physical recovery, on Chapter 4's walk), with
+  the game running and no cut scene. It is the lowest of the prompts: the
+  chapter's lift, F in reach, and "Press F to enter vehicle" come first. It
+  does not clash with the artifact tables' readout or the hover line because
+  each has its own slot: the tip is the prompt line (bottom, centered), the
+  readout a panel at the top (within 3.2 m of a table, and table 0 of the west
+  row is only 5 m from the locker, so both can show on the way from the poster),
+  the tooltip a box at the pointer; the locker's hover text says the same in
+  general terms. Pure tests: `zone/locker.rs` (`Use::now`, the tip's band,
+  edges and states) and `ui/mod.rs` (the line by distance, and its yielding to
+  a cut scene, the pause and a jump but not to a table's readout).
   On `Died` for the stalker (`drop_on_death`) every carried thing is laid
   down the same way: a prop is placed on the drop ring, anything else is
   un-claimed and recorded in `Dropped` on that ring (one on the spot, several
