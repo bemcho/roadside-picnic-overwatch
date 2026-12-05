@@ -49,7 +49,7 @@ struct ListRoot;
 
 /// Which listed thing U and J act on, by its place in `listed`.
 #[derive(Resource, Default)]
-struct Chosen(usize);
+pub(crate) struct Chosen(usize);
 
 /// The carried things or the choice among them changed.
 fn list_changed(carried: Res<Inventory>, chosen: Res<Chosen>) -> bool {
@@ -97,6 +97,15 @@ fn picked_thing(
     if *phase.get() != InGamePhase::Running {
         return None;
     }
+    thing_to_throw(view, carried, chosen)
+}
+
+/// The thing J would throw: the chosen one while the list is open, else the last taken.
+pub(crate) fn thing_to_throw(
+    view: &State<InventoryView>,
+    carried: &Inventory,
+    chosen: &Chosen,
+) -> Option<Collectible> {
     match view.get() {
         InventoryView::Open => {
             let things = listed(carried);

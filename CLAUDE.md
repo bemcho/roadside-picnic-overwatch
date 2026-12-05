@@ -51,13 +51,15 @@ stalker's world position (X, Y, Z in meters; Y is up).
   rises. They lie just outside the edge of the anomalies that bred them, within
   reach from outside: nuts still read where the edge is
 - **G** — throw a nut toward the pointer (on foot or from the galosh's deck); a
-  small cross on the ground shows where it will land (12 m at most; it shows
-  too while any small thing is carried, for J or a stone's R): an
+  ring with a centre dot on the ground shows where it will land (12 m at
+  most; past that it tightens, dims and goes dashed; a small translucent
+  miniature of the nut, or of the small thing J would throw, sits beside it;
+  it shows too while any small thing is carried, for J or a stone's R): an
   anomaly under it gives itself away
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
   mask; a lead canister or boards need a helper), or with none there put the
   last one taken down a step ahead, toward the pointer, to mark an anomaly; a
-  stone is thrown instead to where the pointer's aim cross lies (12 m at most)
+  stone is thrown instead to where the pointer's aim ring lies (12 m at most)
 - **Ctrl** (hold) — crawl prone
 - **F** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
@@ -95,7 +97,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
   hangar's stash locker (**E**) is the other place to leave things. Dying drops it all where you fall
 - **J** — throw a small carried thing toward the pointer (on foot or from the
   galosh's deck; the list's Tab choice, else the last one taken): it flies to
-  where the aim cross would lie (12 m at most) and lies there like a dropped
+  where the aim ring would lie (12 m at most) and lies there like a dropped
   thing; a big thing is too heavy (U sets it down); inside an anomaly it gives
   the anomaly away and lies in it, out of reach; in deep water or off the map
   it goes back to its baked spot
