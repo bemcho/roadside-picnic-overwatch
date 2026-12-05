@@ -1958,7 +1958,8 @@ the stalker stands still.
   lobes, each three nested shells of vertex alpha 0.17, and one shared
   alpha-blended `StandardMaterial`; no per-cloud clone), hovering 2 m over
   the ground under it (`Terrain::height_at`, so it follows slopes) with a
-  0.25 m bob (`cloud_lift`). `drift_clouds` moves it every frame in a lazy
+  0.25 m bob (`cloud_lift`). `drift_clouds` moves it every frame (beyond 300 m of the camera a cloud is
+  hidden and not moved: its pose depends only on time, so it resumes cleanly) in a lazy
   loop about its own home bearing (`cloud_offset`, periods of about 55 and 75
   s), pushed downwind by up to 3 m, and holds it inside the patch's outline
   (`Footprint::reach_toward`) with 2.4 m to spare, so no cloud ever leaves
