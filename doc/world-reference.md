@@ -2601,14 +2601,28 @@ the stalker stands still.
   Settled probes magnify to aim for an 11-pixel rag at tactical zoom,
   limited to 6× so they do not intrude into the whole-map view. In flight
   a 1.8 m streak trails the nut.
-  The aim cross (`nuts/aim.rs`): while a throw is possible (on foot or on the
+  The aim reticle (`nuts/aim.rs`, formerly the aim cross): while a throw is possible (on foot or on the
   galosh's deck, a nut in the pouch or any small thing carried (`has_ammo`; a big thing alone shows none), the pointer over the ground, the game
-  running, no cut scene, the map closed) a thin dark-and-pale cross a metre
-  across lies flat on the ground at the nut's landing point: the pointer's
-  ground point held to 12 m along the line from the stalker, on the rendered
-  ground (`mesh_height_at`, where the nut comes down). Gizmo lines at the near
-  plane like K's outlines, one system, no allocation; a plain reticle, it
-  marks nothing in the world and shows no arc.
+  running, no cut scene, the map closed) a ring with a small centre dot lies
+  on the ground at the nut's landing point: the pointer's ground point held to 12 m
+  along the line from the stalker, on the rendered ground (`mesh_height_at`,
+  where the nut comes down). Each of the ring's 40 points is lifted from its own
+  `mesh_height_at`, so it hugs a slope. Its radius is chosen so it spans about 24
+  screen pixels (`ring_radius`, from the pixels one metre spans at the landing
+  point), clamped to 0.3-8 m: the same size from over the shoulder to the
+  tactical zoom, growing no further on the whole map. Past the range
+  (`is_held`: the pointer more than 12 m off, so the landing is held at the
+  limit) the ring tightens to 70%, dims and goes dashed (`reticle_style`).
+  Beside the ring, on the camera's right, hovers a small translucent
+  miniature (one reused entity, `AimPreview`, one shared mesh and material per
+  kind, built once in `prepare_aim_look`): the hex nut while the pouch has a
+  nut (G), else a sphere tinted by hoard (artifact, stash, prop) for the
+  small thing J would throw (the list's Tab choice, else the last one
+  taken: `ui::thing_to_throw`); none for a big thing. Gizmo lines at the near
+  plane like K's outlines (a dark stroke under a pale one), one system, no
+  allocation per frame. Its look is a function of the range alone: it marks
+  nothing in the world, never changes over a hidden anomaly, water or jelly,
+  and shows no arc.
   Landing sends `NutLanded` (`Landing::Ground`, `Water` over 5 cm of water or
   the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce
   (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and

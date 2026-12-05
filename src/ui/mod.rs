@@ -10,6 +10,7 @@ mod locator;
 mod map;
 mod map_pins;
 mod map_view;
+pub(crate) use inventory::{Chosen, thing_to_throw};
 pub(crate) use map::map_is_open;
 mod saves;
 mod splash;

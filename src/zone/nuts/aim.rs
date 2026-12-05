@@ -1,31 +1,42 @@
-//! The aim cross: while a throw is possible, a small cross lies on the ground
-//! where a nut (or any carried small thing, thrown with J or R) would come down, the pointer's ground point held to `RANGE`.
-//! A plain reticle: it marks nothing of the world and shows no arc.
+//! The aim reticle: while a throw is possible, a ring with a small centre dot
+//! lies on the ground where a nut (or any carried small thing, thrown with J or
+//! R) would come down, the pointer's ground point held to `RANGE`. The ring
+//! follows the rendered ground and keeps about the same size on screen at any
+//! zoom (clamped); past the range it tightens, dims and goes dashed. Beside it
+//! a small translucent miniature shows what would be thrown: the nut while the
+//! pouch has one, else the small thing J would throw. A plain reticle: its
+//! look depends on the range alone, it marks nothing of the world (no
+//! anomaly, water or jelly changes it) and shows no arc.
 
 use bevy::gizmos::config::{GizmoConfig, GizmoConfigGroup, GizmoLineConfig};
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use super::{Aim, NutPouch, RANGE, Thrower};
 use crate::player::{Driving, Galosh, cast_to_ground};
-use crate::states::{CutScene, InGamePhase};
-use crate::ui::map_is_open;
+use crate::states::{CutScene, InGamePhase, InventoryView};
+use crate::ui::{Chosen, map_is_open, thing_to_throw};
 use crate::world::Terrain;
 use crate::zone::collect::{Collectible, Hoard};
 use crate::zone::inventory::{Inventory, Weight};
 
-/// Half a metre each way: a cross a metre across.
-const RING_LIFT: f32 = 0.05;
+const HELD_TIGHTEN: f32 = 0.7;
+const DOT: f32 = 0.1;
+const PREVIEW_ALPHA: f32 = 0.55;
+/// The miniature sits this many ring radii to the side and is this fraction of one.
+const PREVIEW_SIDE: f32 = 2.0;
+const PREVIEW_SIZE: f32 = 0.3;
 const RING_PX: f32 = 24.0;
 const RING_MIN: f32 = 0.3;
 const RING_MAX: f32 = 8.0;
 const SEGMENTS: usize = 40;
-const ARM: f32 = 0.5;
 /// How far over the ground the cross lies; the pale strokes ride a little higher.
 const LIFT: f32 = 0.05;
 const PALE_LIFT: f32 = 0.02;
 const DARK: Color = Color::srgb(0.04, 0.04, 0.05);
 const PALE: Color = Color::srgb(0.9, 0.88, 0.8);
+const HELD_PALE: Color = Color::srgb(0.55, 0.53, 0.48);
 
 /// The gizmo groups the cross is drawn with, at the near plane like K's
 /// outlines so the ground never hides it: a wide dark stroke under a thin pale one.
@@ -45,6 +56,7 @@ impl Plugin for AimPlugin {
         };
         app.insert_gizmo_config(AimDark, strokes(5.0))
             .insert_gizmo_config(AimPale, strokes(2.0))
+            .add_systems(Startup, prepare_aim_look)
             .add_systems(
                 Update,
                 draw_aim_cross
@@ -105,46 +117,158 @@ fn cross_at(
     Some(landing_point(terrain, stalker, target?))
 }
 
-
-/// Ring points on the rendered ground: STUB.
-fn ring_points(_terrain: &Terrain, _centre: Vec2, _radius: f32) -> [Vec3; SEGMENTS] {
-    [Vec3::ZERO; SEGMENTS]
+/// Ring points on the rendered ground: each one at its own `mesh_height_at`,
+/// so the ring follows a slope instead of cutting into it.
+fn ring_points(terrain: &Terrain, centre: Vec2, radius: f32) -> [Vec3; SEGMENTS] {
+    std::array::from_fn(|i| {
+        let turn = std::f32::consts::TAU * i as f32 / SEGMENTS as f32;
+        let at = centre + Vec2::from_angle(turn) * radius;
+        at.extend(terrain.mesh_height_at(at) + LIFT).xzy()
+    })
 }
 
-fn ring_radius(_pixels_per_metre: f32, _held: bool) -> f32 {
-    0.0
+/// The ring's radius in metres for the view's scale: `RING_PX` on screen
+/// while that fits `RING_MIN..=RING_MAX`, clamped both ways; tighter at the range limit.
+fn ring_radius(pixels_per_metre: f32, held: bool) -> f32 {
+    let radius = (RING_PX / pixels_per_metre.max(f32::EPSILON)).clamp(RING_MIN, RING_MAX);
+    if held { radius * HELD_TIGHTEN } else { radius }
 }
 
-fn is_held(_from: Vec3, _target: Vec3) -> bool {
-    false
+/// Whether the pointer lies past the range, so the landing is held at the limit.
+fn is_held(from: Vec3, target: Vec3) -> bool {
+    (target - from).xz().length() > RANGE
 }
 
+/// How the ring looks: a function of the range limit alone, so no hidden
+/// anomaly, water or jelly under the landing can change it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Style {
     pale: Color,
     dashed: bool,
 }
 
-fn reticle_style(_held: bool) -> Style {
-    Style { pale: PALE, dashed: false }
+fn reticle_style(held: bool) -> Style {
+    if held {
+        Style {
+            pale: HELD_PALE,
+            dashed: true,
+        }
+    } else {
+        Style {
+            pale: PALE,
+            dashed: false,
+        }
+    }
 }
 
+/// What the miniature beside the ring shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Preview {
     Nut,
     Thing(Hoard),
 }
 
-fn preview_for(_nuts: usize, _thing: Option<Collectible>) -> Option<Preview> {
-    None
+/// G's nut while the pouch has one, else the small thing J would throw.
+fn preview_for(nuts_left: usize, thing: Option<Collectible>) -> Option<Preview> {
+    if nuts_left > 0 {
+        return Some(Preview::Nut);
+    }
+    thing.map(|item| Preview::Thing(item.hoard))
 }
 
-fn draw_aim_cross(
+/// The translucent miniatures, built once: one shared mesh and material per kind.
+#[derive(Resource)]
+struct AimLook {
+    nut: (Handle<Mesh>, Handle<StandardMaterial>),
+    thing: Handle<Mesh>,
+    hoards: [Handle<StandardMaterial>; 3],
+}
+
+/// The one reused miniature entity and what it shows now.
+#[derive(Component)]
+struct AimPreview(Option<Preview>);
+
+fn prepare_aim_look(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let mut ghost = |color: Color| {
+        materials.add(StandardMaterial {
+            base_color: color.with_alpha(PREVIEW_ALPHA),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            ..default()
+        })
+    };
+    let look = AimLook {
+        nut: (
+            meshes.add(Extrusion::new(RegularPolygon::new(1.0, 6), 1.0)),
+            ghost(Color::srgb(0.75, 0.76, 0.8)),
+        ),
+        thing: meshes.add(Sphere::new(1.0)),
+        hoards: [
+            ghost(Color::srgb(0.95, 0.8, 0.35)),
+            ghost(Color::srgb(0.6, 0.65, 0.7)),
+            ghost(Color::srgb(0.65, 0.55, 0.45)),
+        ],
+    };
+    commands.spawn((
+        AimPreview(None),
+        Transform::default(),
+        Visibility::Hidden,
+        NotShadowCaster,
+    ));
+    commands.insert_resource(look);
+}
+
+impl AimLook {
+    fn of(&self, preview: Preview) -> (Handle<Mesh>, Handle<StandardMaterial>) {
+        match preview {
+            Preview::Nut => self.nut.clone(),
+            Preview::Thing(hoard) => {
+                let slot = Hoard::ALL.iter().position(|&h| h == hoard).unwrap_or(0);
+                (self.thing.clone(), self.hoards[slot].clone())
+            }
+        }
+    }
+}
+
+/// How many screen pixels one metre spans at `at`, along the camera's right.
+fn pixels_per_metre(camera: &Camera, eye: &GlobalTransform, at: Vec3) -> Option<f32> {
+    let here = camera.world_to_viewport(eye, at).ok()?;
+    let aside = camera.world_to_viewport(eye, at + eye.right() * 1.0).ok()?;
+    Some(here.distance(aside))
+}
+
+/// Strokes a closed ring of points.
+fn stroke_ring<G: GizmoConfigGroup>(
+    gizmos: &mut Gizmos<G>,
+    ring: &[Vec3; SEGMENTS],
+    lift: f32,
+    color: Color,
+    step: usize,
+) {
+    for i in (0..SEGMENTS).step_by(step) {
+        let (from, to) = (ring[i], ring[(i + 1) % SEGMENTS]);
+        gizmos.line(from + Vec3::Y * lift, to + Vec3::Y * lift, color);
+    }
+}
+
+/// The aim ring with its centre dot and, beside it, a translucent miniature
+/// of the thing to be thrown.
+fn draw_aim_reticle(
     (mut dark, mut pale): (Gizmos<AimDark>, Gizmos<AimPale>),
     (terrain, pouch, inventory): (Res<Terrain>, Res<NutPouch>, Res<Inventory>),
     (window, cameras): (Single<&Window, With<PrimaryWindow>>, Aim),
     (stalkers, galoshes): (Thrower, Query<(), With<Galosh>>),
+    (view, chosen): (Res<State<InventoryView>>, Res<Chosen>),
+    look: Option<Res<AimLook>>,
+    mut preview: Single<(Entity, &mut AimPreview, &mut Transform, &mut Visibility)>,
+    mut commands: Commands,
 ) {
+    let (entity, shown, pose, visibility) = &mut *preview;
+    **visibility = Visibility::Hidden;
     let Ok((stalker, driving)) = stalkers.single() else {
         return;
     };
@@ -157,13 +281,45 @@ fn draw_aim_cross(
     let Some(centre) = cross_at(&terrain, stalker.translation, throws, ammo, target) else {
         return;
     };
-    stroke(&mut dark, centre + Vec3::Y * LIFT, DARK);
-    stroke(&mut pale, centre + Vec3::Y * (LIFT + PALE_LIFT), PALE);
-}
+    let held = target.is_some_and(|target| is_held(stalker.translation, target));
+    let Ok((camera, eye)) = cameras.single() else {
+        return;
+    };
+    let Some(scale) = pixels_per_metre(camera, eye, centre) else {
+        return;
+    };
+    let radius = ring_radius(scale, held);
+    let style = reticle_style(held);
+    let ring = ring_points(&terrain, centre.xz(), radius);
+    // A dashed ring skips every other segment.
+    let step = if style.dashed { 2 } else { 1 };
+    stroke_ring(&mut dark, &ring, LIFT, DARK, step);
+    stroke_ring(&mut pale, &ring, LIFT + PALE_LIFT, style.pale, step);
+    let dot = ring_points(&terrain, centre.xz(), radius * DOT);
+    stroke_ring(&mut pale, &dot, LIFT + PALE_LIFT, style.pale, 1);
 
-fn stroke<G: GizmoConfigGroup>(gizmos: &mut Gizmos<G>, centre: Vec3, color: Color) {
-    gizmos.line(centre - Vec3::X * ARM, centre + Vec3::X * ARM, color);
-    gizmos.line(centre - Vec3::Z * ARM, centre + Vec3::Z * ARM, color);
+    let Some(look) = look else {
+        return;
+    };
+    let thing = thing_to_throw(&view, &inventory, &chosen)
+        .filter(|&item| Weight::of(item) == Weight::Small);
+    let Some(kind) = preview_for(usize::from(pouch.remaining()), thing) else {
+        return;
+    };
+    if shown.0 != Some(kind) {
+        let (mesh, material) = look.of(kind);
+        commands
+            .entity(*entity)
+            .insert((Mesh3d(mesh), MeshMaterial3d(material)));
+        shown.0 = Some(kind);
+    }
+    // Beside the ring, on the camera's right, hovering a little over the ground.
+    let side = Vec2::new(eye.right().x, eye.right().z).normalize_or(Vec2::X);
+    let at = centre.xz() + side * radius * PREVIEW_SIDE;
+    let size = radius * PREVIEW_SIZE;
+    pose.translation = at.extend(terrain.mesh_height_at(at) + size + LIFT).xzy();
+    pose.scale = Vec3::splat(size);
+    **visibility = Visibility::Inherited;
 }
 
 #[cfg(test)]
@@ -243,7 +399,8 @@ mod tests {
         let (mut steepest, mut at) = (0.0, Vec2::ZERO);
         for i in 0..200 {
             let p = Vec2::new(-900.0 + i as f32 * 9.0, 300.0);
-            let drop = (terrain.mesh_height_at(p) - terrain.mesh_height_at(p + Vec2::X * 2.0)).abs();
+            let drop =
+                (terrain.mesh_height_at(p) - terrain.mesh_height_at(p + Vec2::X * 2.0)).abs();
             if drop > steepest {
                 (steepest, at) = (drop, p);
             }
@@ -253,7 +410,7 @@ mod tests {
         for point in ring {
             let ground = terrain.mesh_height_at(point.xz());
             assert!(
-                (point.y - ground - RING_LIFT).abs() < 1e-4,
+                (point.y - ground - LIFT).abs() < 1e-4,
                 "{point} over {ground}"
             );
             assert!((point.xz().distance(at) - 1.0).abs() < 1e-4);
