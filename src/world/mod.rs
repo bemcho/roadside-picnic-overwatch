@@ -64,6 +64,8 @@ pub(crate) use cordon::{in_zone, inside_yard};
     all(feature = "experimental-ragdoll", not(target_arch = "wasm32"))
 ))]
 pub(crate) use dressing::BOGS;
+#[cfg(test)]
+pub(crate) use dressing::LOOSE_FIRST;
 pub(crate) use dressing::{Carryable, baked_spot, carryable, resolve_prop};
 #[cfg(test)]
 pub(crate) use dressing::{heft, prop_spots, row_count as dressing_row_count};

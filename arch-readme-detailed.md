@@ -2923,6 +2923,14 @@ Why it is built this way:
   change, because a carried prop may be put down in a tile far from its
   own. `drop_on_death` places carried props on the drop ring instead of
   releasing them, so where they fell is saved.
+  The hangar's loose props (`world/base/props.rs::LOOSE_PROPS`) are carryable
+  rows too, with ids from `dressing::LOOSE_FIRST` (0xFF00) up: `baked_row(id)`,
+  `carryable`, `baked_spot` and `resolve_prop` answer for them, so they ride
+  the carried, stashed, placed and dropped paths and the save lines unchanged
+  and need no table of their own in the save. A const table, not baked rows,
+  because a DressingLab rebake must not renumber what saves hold.
+  `dressing::spawn_loose_props` lays them once; a big one's pillars come
+  from `loose_pillars` (`row_pillars`), lifted while it is away.
   Row indices are not stable across a DressingLab rebake (unlike the
   append-only stash table), so the save writes each prop's baked spot
   beside its id and `world::resolve_prop` finds the row lying there on
