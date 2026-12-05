@@ -6,24 +6,23 @@ python3 tools/bake_site_covers.py --self-test
 `doc/Roadside_map.jpg` paints some sites as an icon and a name (the Garage's building, "Old Factory
 Ruins", "The Marsh / Swamp"), and the sites' world centres do not lie under that art. BOXES below were
 measured once by eye on enlarged crops of the jpg with a pixel grid: one rectangle per painted site
-(two or three where one box would cut a neighbouring painted label or the drawing's own strokes, as at
-the Golden Sphere, whose icon sits beside the base map's "Meat Grinder" label, and the Marsh, whose
-name ends two pixels from a foothill hachure), in map pixels (x0, y0, x1, y1), keyed by the site's
-index in `LANDMARKS` (`world/sites.rs`). A site the map paints nothing for has no row. The script
-checks that no box's edge cuts a stroke in two where it matters (a glyph or the icon's outline would
-show through the cover; an edge measured to a letter's own last column is listed in `LETTER_EDGES`),
-writes the Rust table that `ui/map.rs` sizes its cover nodes from, and with --preview draws the boxes
-on the map for review. Run once; nothing is measured at load or per frame. Requires Pillow, NumPy and
-SciPy.
+(two or more where one box would cut a neighbouring painted label or the drawing's own strokes -- the
+Golden Sphere's icon sits beside the base map's "Meat Grinder" label, the Marsh's name ends two pixels
+from a foothill hachure, and the Railway's upper word stands beside the Ridge's contour band), in map
+pixels (x0, y0, x1, y1), keyed by the site's index in `LANDMARKS` (`world/sites.rs`). A site the map
+paints nothing for has no row. The script checks that no box's edge cuts a stroke in two where it
+matters (a glyph or the icon's outline would show through the cover; an edge measured to a letter's
+own last column names its rim rows in `LETTER_EDGES`), writes the Rust table that `ui/map.rs` sizes its
+cover nodes from, and with --preview draws the boxes on the map for review. Run once; nothing is
+measured at load or per frame. Requires Pillow, NumPy and SciPy.
 
 A cover must hide every letter of the site's painted name, not just the dark middle of it: LETTERING is
 the measured content box (or boxes) of each painted site's name and icon, and the bake fails when a
 pixel of dark lettering (grey below LETTERING_INK) inside one of those boxes lies outside that site's
-covers. That is how the trimmed Marsh cover was caught leaking the end of "Swamp": its name runs to x
-916, so the site holds two tight boxes beside the wide one over the icon and the rest of the label
-(740, 514, 892, 578) -- the "mp" (892, 517, 917, 534) and the "p"'s descender below it (907, 533,
-911, 539), split because one box covering both would reach within 2 px of the foothill hachure at
-x 919-942, y 528-536.
+covers. The Marsh's name runs to x 916, so that site holds two tight boxes beside the wide one over
+the icon and the rest of the label -- the "mp" (892, 517, 917, 534) and the "p"'s descender below it
+(907, 533, 911, 539), split because one box covering both would reach within 2 px of the foothill
+hachure at x 919-942, y 528-536.
 
 AUTHORED_MARKS is the other half of the ruling (user, 2026-12-05): the base map's own marks stay
 painted from the first frame -- the "Meat Grinder" label and the yellow lightning triangle at the
@@ -56,10 +55,11 @@ faint marks down to (730-731, 696) all lie inside. The subtractions are:
   are the swamp's drawing, not the Ridge's relief);
 - each painted site's label (`LETTERING`), which is not art. The cut is the label's own ink
   components -- a glyph with its one-pixel anti-aliased rim -- not a box, so a mountain stroke beside
-  a letter stays art. Only three pixels of the whole map lie on a glyph's rim beyond its measured
-  box (the "p" of "Swamp", at x 917); `LETTERING_RIM` holds that rim to one pixel and the bake fails
-  if a label's ink strays further, which is what a stroke that really touched a glyph would do. No
-  mountain ink coincides with a glyph, so there is no lettering-wins box and no loss cap.
+  a letter stays art. Exactly three pixels of the whole map lie on a glyph's rim beyond its measured
+  box (the "p" of "Swamp", at x 917) and `LETTERING_RIM_PIXELS` pins them: the label ink beyond the
+  boxes must be exactly that set, so a stroke that really joined a glyph, or a label that moved,
+  fails the bake. No mountain ink coincides with a glyph, so there is no lettering-wins box and no
+  loss cap.
 
 The script then asserts that (1) every ink pixel of the art lies inside one of the Ridge's rectangles
 in AUTHORED_MARKS -- no rectangle may under-cover, and a failure prints the uncovered count and the
@@ -68,13 +68,13 @@ printing each cover's hidden count and its distance to the nearest stroke. Eithe
 bake, so neither a widened cover nor a trimmed rectangle can slip back in.
 
 `--self-test` builds everything in memory and replays the counterexamples reviews found -- the
-round-1 under-covering rectangles, a widened Marsh cover, three covers over the painting, the Marsh
-cover trimmed to x 892, a cover over the Marsh's "mp" foothill stroke at (919, 536), one over the
-water-mark hachure at (911-917, 547-551), the foothill box (843, 620, 857, 640), a box over blank
-foothill ground and a rectangle set whose southwest box stops at x 876 -- requiring each to be
-rejected by the bake's own checks and by the equivalent predicate the gate test uses (a cover must be
-apart from every mark rectangle, and every painted site's lettering must lie inside one of its
-covers). Keep it a table of probes, not a framework.
+round-1 under-covering rectangles, a rectangle set whose southwest box stops at x 876, the Marsh
+cover trimmed to x 892, a widened Marsh cover, covers over the painting and over its "mp" foothill
+stroke at (919, 536), over the water-mark hachure, over the foothills at (843, 620, 857, 640), over
+blank foothill ground, the Railway cover this bake replaces (858, 340, 977, 386) and a fourth label
+rim pixel -- requiring each to be rejected by the bake's own checks and by the equivalent predicates
+the gate test uses (a cover must be apart from every mark rectangle, and every painted site's
+lettering must lie inside one of its covers). Keep it a table of probes, not a framework.
 """
 
 import argparse
@@ -91,7 +91,9 @@ MAP = Path(__file__).resolve().parent.parent / "doc" / "Roadside_map.jpg"
 # ("The Marsh / Swamp"), past the wide box's trimmed east edge at x 892, so it holds two tight boxes:
 # one over the "m" and the "p" and one over the "p"'s descender, which hangs four rows below them. They
 # stand beside the Ridge's foothill hachure (x 919-942, y 528-536), so each keeps 4 px off it: the
-# letters' east edge is x 916 and the descender ends at y 537 (delta review 3, 2026-12-05).
+# letters' east edge is x 916 and the descender ends at y 537 (delta review 3, 2026-12-05). The Railway
+# is split too: its upper word stands beside the Ridge's contour band, which runs down past the word's
+# east end to (980, 357), so a cover over both words would smoke that band.
 BOXES = [
     (9, "Abandoned Suburbs", (498, 545, 602, 590)),
     (11, "Abandoned Suburbs (north)", (481, 181, 585, 226)),
@@ -101,7 +103,8 @@ BOXES = [
     (24, "The Marsh / Swamp (icon and name)", (740, 514, 892, 578)),
     (24, "The Marsh / Swamp (the end of its name)", (892, 517, 917, 534)),
     (24, "The Marsh / Swamp (the tail of its 'p')", (907, 533, 911, 539)),
-    (26, "Railway Embankment", (858, 340, 977, 386)),
+    (26, "Railway Embankment (upper line)", (885, 340, 960, 365)),
+    (26, "Railway Embankment (lower line)", (858, 365, 977, 386)),
     (29, "Hills / Ridge", (974, 165, 1088, 193)),
     # The icon box starts right of the base map's "Meat Grinder" label (x 1148-1208, y 305-345), which
     # AUTHORED_MARKS keeps painted; the name's box lies below that label and reaches left to cover "THE".
@@ -139,11 +142,11 @@ LETTERING = [
 # The base map's own marks, which stay painted from the start (user ruling 2026-12-05), as map-pixel
 # rectangles. No cover may reach their ink. A mark whose art runs past a cover, or past blank paper
 # between two of its parts, holds several rectangles: the Ridge's drawing runs from the "Hills / Ridge"
-# label down to the drawing's last stroke at y 698 and west to x 730, dividing round the Railway's cover
-# (858-977, 340-386), the Marsh's three (740-892, 514-578; 892-917, 517-534; 907-911, 533-539) and the
-# compass rose's top-left corner (x 979, y 592), so its boxes tile the drawing's ground without
-# swallowing a cover. Every box is at least 6 px beyond the art it holds on its west and south edges,
-# so no guard sits exactly on the drawing's last stroke.
+# label down to the drawing's last stroke at y 698 and west to x 730, dividing round the Railway's two
+# covers (885-960, 340-365 and 858-977, 365-386), the Marsh's three (740-892, 514-578; 892-917,
+# 517-534; 907-911, 533-539) and the compass rose's top-left corner (x 979, y 592), so its boxes tile
+# the drawing's ground without swallowing a cover. Every box is at least 6 px beyond the art it holds
+# on its west and south edges, so no guard sits exactly on the drawing's last stroke.
 AUTHORED_MARKS = [
     ("the Meat Grinder label", [(1148, 305, 1208, 345)]),
     ("the lightning triangle", [(1075, 323, 1108, 350)]),
@@ -151,8 +154,11 @@ AUTHORED_MARKS = [
     (
         "the Ridge peaks",
         [
-            (862, 194, 1118, 340),  # the peaks above the Railway's cover
-            (981, 340, 1118, 390),  # the band beside the Railway's label and its cover
+            (862, 194, 1118, 340),  # the peaks above the Railway's covers
+            # the contour band beside the Railway's upper word: its strokes run down past the word's
+            # east end to (980, 357), inside no other rectangle and off both covers
+            (966, 340, 981, 365),
+            (981, 340, 1118, 390),  # the band beside the Railway's label and its covers
             (862, 390, 1118, 514),  # the range's body above the Marsh's cover
             (918, 514, 1118, 578),  # the body east of the Marsh's tight boxes
             (892, 539, 918, 578),  # below them, east of the Marsh's wide one
@@ -175,10 +181,10 @@ RIDGE_REGION = [
     (730, 660, 979, 706),
 ]
 
-# Printed matter cut out of that art by position (map px), with what it is.
+# Printed matter cut out of that art by position (map px), with what it is. A painted site's label is
+# not here: `label_ink` cuts its own components, glyphs and rim, wherever they lie.
 RIDGE_PRINT = [
     ("the Hills / Ridge label", (968, 160, 1094, 197)),
-    ("the Railway Embankment label", (853, 334, 981, 390)),
     ("the Marsh / Swamp label and its icon", (750, 508, 882, 582)),
     ("the marsh's reeds above its label", (885, 455, 950, 522)),
     ("the compass rose and its N", (975, 592, 1065, 705)),
@@ -202,13 +208,14 @@ LINEWORK_THINNESS = 12
 MAX_INK_ON_EDGE = 0.15  # share of a box edge that may cut a dark stroke (ink on the edge with ink
 # just outside it) before the box is judged to cut a glyph in two
 MARGIN = 4  # pixels a cover must keep clear of the Ridge's art
-LETTERING_RIM = 1  # pixels of a glyph's anti-aliased rim a label's ink may reach beyond its measured
-# boxes: the cut follows the label's own components, so a mountain stroke that really touched a glyph
-# would stray further and fail the bake instead of being accepted as lettering
 MIN_MARK_INK = 100  # pixels of art a kept mark must hold across its boxes, so a mistyped mark cannot
 # pass by holding nothing
 MIN_BOX_INK = 20  # pixels of art each of a mark's boxes must hold: the southwest box holds 130, so
 # a mistyped box cannot pass by sitting on blank paper
+# The only label ink beyond its measured boxes: the anti-aliased rim of the "p" of "Swamp" at the
+# tight cover's east edge. The set is pinned, so a stroke that joins a glyph (or a moved label) fails
+# the bake instead of being accepted as rim.
+LETTERING_RIM_PIXELS = {(917, 527), (917, 528), (917, 529)}
 
 
 def load_map():
@@ -227,57 +234,68 @@ def mask_of(shape, boxes):
     return mask
 
 
-def edge_cut(gray, box, siblings, letters=()):
+def check_box(shape, box, name):
+    """A rectangle must lie on the map before anything indexes the image with it."""
+    x0, y0, x1, y1 = box
+    height, width = shape
+    assert 0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height, f"{name}: {box} leaves the map"
+
+
+def edge_strip(gray, box, edge, dark, ink, covered):
+    """One edge's dark pixels, the ink just outside it and which of those a sibling covers.
+
+    `outside` is None, and nothing is hidden, where the edge lies on the map's own border.
+    """
+    x0, y0, x1, y1 = box
+    height, width = gray.shape
+    horizontal = edge in ("top", "bottom")
+    at = {"top": y0, "bottom": y1 - 1, "left": x0, "right": x1 - 1}[edge]
+    out = at - 1 if edge in ("top", "left") else at + 1
+    on_edge = dark[at, x0:x1] if horizontal else dark[y0:y1, at]
+    if not 0 <= out < (height if horizontal else width):
+        return on_edge, None, np.zeros(on_edge.shape, dtype=bool)
+    outside = ink[out, x0:x1] if horizontal else ink[y0:y1, out]
+    hidden = covered[out, x0:x1] if horizontal else covered[y0:y1, out]
+    return on_edge, outside, hidden
+
+
+def edge_cut(gray, box, siblings, letters=None):
     """The worst share of a box's edge that cuts a stroke in two.
 
     A box may not end mid-stroke, leaving half of it outside: so an edge counts where it holds ink
     and the pixel just outside it is ink too. An edge that abuts a sibling's cover is not a cut,
-    since nothing can show through there, and neither is an edge in `letters`: a box measured to a
-    letter's own last column (the Marsh's tight box ends on the "p" at x 916 and cannot reach further
-    east, where the foothill hachure stands 2 px away) holds the letter's dark body with only its
-    one-pixel light rim outside, which is what `LETTERING_RIM` allows.
+    since nothing can show through there. `letters` exempts the stretch of an edge that stands on a
+    letter's own last column (rows of a left or right edge, columns of a top or bottom one): the
+    Marsh's tight box ends on the "p" at x 916, whose pinned rim is beyond it.
     """
+    check_box(gray.shape, box, "a cover")
+    letters = letters or {}
     x0, y0, x1, y1 = box
     dark = gray < LETTERING_INK
     ink = gray < INK
     covered = mask_of(gray.shape, siblings)
-    strips = [
-        ("top", dark[y0, x0:x1], ink[y0 - 1, x0:x1] if y0 else None, covered[y0 - 1, x0:x1]),
-        (
-            "bottom",
-            dark[y1 - 1, x0:x1],
-            ink[y1, x0:x1] if y1 < gray.shape[0] else None,
-            covered[y1, x0:x1],
-        ),
-        ("left", dark[y0:y1, x0], ink[y0:y1, x0 - 1] if x0 else None, covered[y0:y1, x0 - 1]),
-        (
-            "right",
-            dark[y0:y1, x1 - 1],
-            ink[y0:y1, x1] if x1 < gray.shape[1] else None,
-            covered[y0:y1, x1],
-        ),
-    ]
     worst = 0.0
-    for edge, on_edge, outside, hidden_outside in strips:
-        if edge in letters:
-            continue
-        exposed = ~hidden_outside
+    for edge in ("top", "bottom", "left", "right"):
+        on_edge, outside, hidden = edge_strip(gray, box, edge, dark, ink, covered)
+        exposed = ~hidden
+        if span := letters.get(edge):
+            base, end = (y0, y1) if edge in ("left", "right") else (x0, x1)
+            start, stop = max(span[0], base), min(span[1], end)
+            exposed[start - base : stop - base] = False
         if not exposed.any():
             continue
-        if outside is None:
-            worst = max(worst, float(on_edge[exposed].mean()))
-        else:
-            worst = max(worst, float((on_edge & outside)[exposed].mean()))
+        cuts = on_edge if outside is None else on_edge & outside
+        worst = max(worst, float(cuts[exposed].mean()))
     return worst
 
 
-# Box edges that stand on a letter's own last column, with why: see `edge_cut`. Every other edge of
-# every cover must keep clear of ink, as the bake asserts.
+# Box edges that stand on a letter's own last column, as the stretch of the edge that is exempt (rows
+# of a left or right edge, columns of a top or bottom one): see `edge_cut`. Every other edge of every
+# cover must keep clear of ink, as the bake asserts.
 LETTER_EDGES = {
-    (24, "The Marsh / Swamp (the end of its name)"): (
-        "right",
-        # the "p" of "Swamp" ends at x 916, and the foothill hachure lies 2 px beyond its rim at x 917
-    ),
+    # the "p" of "Swamp" ends at x 916; only the three rows of its pinned rim are exempt, since the
+    # foothill hachure stands 2 px beyond them at x 919
+    (24, "The Marsh / Swamp (the end of its name)"): {"right": (527, 530)},
 }
 
 
@@ -303,11 +321,11 @@ def label_ink(gray, red, linework):
     """Each painted site's own ink: the ink components that hold a dark glyph pixel in a measured box.
 
     A glyph comes with its one-pixel anti-aliased rim, which the components carry and a box cannot: the
-    dark pixels of "Swamp"'s "p" stop at x 916 while its rim runs to x 917, and the previous rounds cut
-    a box five columns past the cover to catch it. Cutting the components instead keeps a mountain
-    stroke that merely lies beside a letter in the art, and `check_lettering_rim` fails the bake if a
-    label's ink strays further than `LETTERING_RIM` beyond its boxes -- which is what a stroke that
-    really touched a glyph would do. Seeded from the boxes' dark pixels, so a stroke is not a label.
+    dark pixels of "Swamp"'s "p" stop at x 916 while its rim runs to x 917. Cutting the components
+    keeps a mountain stroke that merely lies beside a letter in the art, and `check_lettering_rim`
+    fails the bake if a label's ink beyond its boxes is anything but the pinned rim -- which is what a
+    stroke that really joined a glyph would be. Seeded from the boxes' dark pixels, so a stroke is not
+    a label.
     """
     ink = (gray < INK) & ~red
     dark = (gray < LETTERING_INK) & ~red
@@ -318,33 +336,30 @@ def label_ink(gray, red, linework):
 
 
 def check_lettering_rim(gray, labels, region):
-    """A label's ink stays within LETTERING_RIM px of its boxes: no mountain stroke coincides with a glyph.
+    """The label ink beyond its boxes is exactly the pinned rim: no mountain stroke coincides with a glyph.
 
-    Returns the label pixels that lie outside every lettering and printed-matter box (the glyphs' own
-    rim: 3 of them here). A stroke that really touched a glyph would join its component and stray
-    further, and the bake stops, asking for LETTERING to be measured again: that is all the old
-    lettering-wins box and its loss cap were for.
+    Returns those pixels. A stroke that really touched a glyph would join its component and appear
+    here, and so would a label that moved, so the bake stops and asks for LETTERING to be measured
+    again: that is all the old lettering-wins box and its loss cap were for.
     """
     boxes = mask_of(gray.shape, [box for _, _, held in LETTERING for box in held])
     printed = mask_of(gray.shape, [box for _, box in RIDGE_PRINT])
-    beyond = labels & ~boxes & ~printed & region
-    if not beyond.any():
-        print("   the labels' ink: none strays beyond its measured box")
-        return beyond
-    distance = ndimage.distance_transform_edt(~(boxes | printed))
-    count = int(beyond.sum())
-    furthest = float(distance[beyond].max())
-    pixels = [(int(x), int(y)) for y, x in zip(*np.nonzero(beyond))]
-    assert furthest <= LETTERING_RIM, (
-        f"{count} label pixel(s) stray up to {furthest:.1f} px beyond their boxes (the rim holds "
-        f"{LETTERING_RIM} px): a mountain stroke coincides with a glyph, so LETTERING must be measured "
-        f"again, near {pixels[0]}"
+    found = {
+        (int(x), int(y))
+        for y, x in zip(*np.nonzero(labels & ~boxes & ~printed & region))
+    }
+    extra, missing = found - LETTERING_RIM_PIXELS, LETTERING_RIM_PIXELS - found
+    assert not extra and not missing, (
+        f"the label ink beyond its measured boxes is not the pinned rim "
+        f"{sorted(LETTERING_RIM_PIXELS)}: {len(extra)} unexpected pixel(s) {sorted(extra)} and "
+        f"{len(missing)} pinned pixel(s) missing {sorted(missing)} -- a stroke that joined a glyph, "
+        "or a label that moved, means LETTERING must be measured again"
     )
     print(
-        f"   the labels' ink: {count} rim pixel(s) beyond their boxes, at most {furthest:.1f} px out "
-        f"(the rim holds {LETTERING_RIM}): {', '.join(f'({x}, {y})' for x, y in pixels)}"
+        "   the labels' ink: only the pinned rim pixels beyond their boxes, "
+        + ", ".join(f"({x}, {y})" for x, y in sorted(found))
     )
-    return beyond
+    return found
 
 
 def contains(outer, inner):
@@ -362,8 +377,12 @@ def apart(cover, mark):
 
 
 def derive_ridge_art(gray, red):
-    """The Ridge's art: the region's ink, less the sheet's printing, printed matter and labels."""
+    """The Ridge's art and the label ink it cut: the region's ink less printing, print and labels."""
     ink = (gray < INK) & ~red
+    for name, box in RIDGE_PRINT:
+        check_box(ink.shape, box, name)
+    for box in RIDGE_REGION:
+        check_box(ink.shape, box, "the drawing's region")
     region = mask_of(ink.shape, RIDGE_REGION)
     dilated = ndimage.binary_dilation(ink, iterations=DILATE)
     labels, objects = (ndimage.label(dilated, structure=np.ones((3, 3), int))[0], None)
@@ -396,9 +415,9 @@ def derive_ridge_art(gray, red):
     art &= ~labels_ink
     print(
         f"   the painted labels: {cut:5} ink pixels, the labels' own components: their glyphs, the "
-        f"{int(beyond.sum())} rim pixels by their boxes, and no mountain ink"
+        f"{len(beyond)} pinned rim pixels by their boxes, and no mountain ink"
     )
-    return art
+    return art, labels_ink
 
 
 def check_art_inside_rectangles(art, boxes):
@@ -418,7 +437,9 @@ def check_art_inside_rectangles(art, boxes):
 def check_covers_clear_of_art(art, rows, quiet=False):
     """No cover hides a pixel of the art, and none comes within MARGIN pixels of one."""
     distance = ndimage.distance_transform_edt(~art)
-    for index, name, (x0, y0, x1, y1) in rows:
+    for index, name, box in rows:
+        check_box(art.shape, box, f"cover {index} ({name})")
+        x0, y0, x1, y1 = box
         hidden = int(art[y0:y1, x0:x1].sum())
         margin = float(distance[y0:y1, x0:x1].min())
         if not quiet:
@@ -450,6 +471,7 @@ def check_lettering(gray, red, rows, quiet=False):
     for index, name, boxes in LETTERING:
         covered = mask_of(gray.shape, [box for i, _, box in rows if i == index])
         for box in boxes:
+            check_box(gray.shape, box, f"{name}'s lettering")
             x0, y0, x1, y1 = box
             glyphs = dark[y0:y1, x0:x1] & ~red[y0:y1, x0:x1]
             uncovered = int((glyphs & ~covered[y0:y1, x0:x1]).sum())
@@ -524,16 +546,19 @@ def preview(image, rows, marks):
 
 
 def self_test(gray, red):
-    """Every counterexample a review found must fail the bake and the gate's predicate."""
-    art = derive_ridge_art(gray, red)
+    """Every counterexample a review found must fail the bake's and the gate's predicates."""
+    art, labels = derive_ridge_art(gray, red)
+    region = mask_of(gray.shape, RIDGE_REGION)
     ridge = next(boxes for name, boxes in AUTHORED_MARKS if name == "the Ridge peaks")
     round_one = [(952, 194, 1116, 340), (980, 340, 1116, 386), (922, 386, 1116, 578), (876, 578, 1010, 616)]
     narrowed = [box for box in ridge if box != (724, 616, 979, 704)] + [(876, 616, 979, 704)]
     marsh_trimmed = [(index, name, box) for index, name, box in BOXES if index != 24] + [
         (24, "The Marsh / Swamp (icon and name)", (740, 514, 892, 578))
     ]
-    # Covers a review placed: over the painting, over the Marsh's "mp" foothill stroke, over the
-    # water-mark hachure, over the southwest foothills and over the drawing's south end.
+    # Covers reviews placed: over the painting, the Marsh's "mp" foothill stroke and the water-mark
+    # hachure, over the southwest foothills and the drawing's south end, and the old Railway cover
+    # this bake's split replaces (858, 340, 977, 386). The blank-ground box after them lies inside a
+    # mark's rectangle but over no ink, so only the gate's apart predicate rejects that one.
     hiding = [
         (24, "the probe's widened Marsh cover", (740, 514, 1105, 578)),
         (24, "the probe's foothill cover", (890, 617, 955, 634)),
@@ -543,51 +568,43 @@ def self_test(gray, red):
         (24, "the probe's cover over the water-mark hachure", (910, 545, 919, 553)),
         (24, "the probe's box (843, 620, 857, 640)", (843, 620, 857, 640)),
         (24, "the probe's cover (826, 620, 842, 640)", (826, 620, 842, 640)),
+        (26, "the probe's old Railway cover", (858, 340, 977, 386)),
     ]
+    blank = (24, "the probe's box over blank foothill ground", (900, 660, 960, 676))
+
+    def fourth_rim_pixel():
+        """Delta review 4's N2 probe: (917, 530), the pixel the jpg yields at grey 150, joins the rim."""
+        return check_lettering_rim(gray, labels | mask_of(gray.shape, [(917, 530, 918, 531)]), region)
+
     probes = [
         ("the round-1 under-covering rectangles", lambda: check_art_inside_rectangles(art, round_one)),
+        ("the southwest rectangle narrowed to x 876", lambda: check_art_inside_rectangles(art, narrowed)),
         (
-            "the southwest rectangle narrowed to x 876",
-            lambda: check_art_inside_rectangles(art, narrowed),
-        ),
-        (
-            "the Marsh cover trimmed to x 892 (its name leaks)",
+            "the gate's lettering predicate, the Marsh cover trimmed to x 892",
             lambda: check_lettering(gray, red, marsh_trimmed, quiet=True),
         ),
-    ] + [
-        (row[1], lambda row=row: check_covers_clear_of_art(art, BOXES + [row], quiet=True))
-        for row in hiding
+        ("the labels' rim predicate, a fourth rim pixel", fourth_rim_pixel),
     ]
+
+    def bake_ink(row):
+        return lambda: check_covers_clear_of_art(art, BOXES + [row], quiet=True)
+
+    def gate_cover(row):
+        return lambda: check_apart([row], AUTHORED_MARKS)
+
+    probes += [(f"the bake's ink predicate, {row[1]}", bake_ink(row)) for row in hiding]
+    probes += [(f"the gate's cover predicate, {row[1]}", gate_cover(row)) for row in hiding + [blank]]
     failures = 0
     for name, probe in probes:
         try:
             probe()
         except AssertionError as rejected:
-            print(f"ok   {name}:\n       the bake rejects it: {rejected}")
+            print(f"ok   {name}: {rejected}")
         else:
             failures += 1
             print(f"FAIL {name}: the bake accepted it")
-    # The gate's own predicates, replayed: a cover must be apart from every mark rectangle (so one
-    # over blank ground inside the mark's rectangles fails too), and every lettering box must lie
-    # inside one of its site's covers.
-    covers = hiding + [(24, "the probe's box over blank foothill ground", (900, 660, 960, 676))]
-    for index, name, cover in covers:
-        try:
-            check_apart([(index, name, cover)], AUTHORED_MARKS)
-        except AssertionError as rejected:
-            print(f"ok   the gate's cover predicate rejects {name}: {rejected}")
-        else:
-            failures += 1
-            print(f"FAIL the gate's cover predicate accepted {name}")
-    try:
-        check_lettering(gray, red, marsh_trimmed, quiet=True)
-    except AssertionError as rejected:
-        print(f"ok   the gate's lettering predicate rejects the trimmed Marsh cover: {rejected}")
-    else:
-        failures += 1
-        print("FAIL the gate's lettering predicate accepted the trimmed Marsh cover")
     assert failures == 0, f"{failures} probe(s) were not rejected"
-    print(f"\nall {len(probes) + len(covers) + 1} probes were rejected, and both gate predicates hold")
+    print(f"\nall {len(probes)} probes were rejected")
 
 
 def main():
@@ -601,14 +618,13 @@ def main():
         self_test(gray, red)
         return
     assert args.out, "usage: bake_site_covers.py OUT [--preview PNG] [--self-test]"
-    height, width = gray.shape
     for index, name, box in BOXES:
         siblings = [other for i, _, other in BOXES if i == index and other != box]
-        letters = LETTER_EDGES.get((index, name), ())
+        letters = LETTER_EDGES.get((index, name), {})
         cut = edge_cut(gray, box, siblings, letters)
         print(f"{index:2} {name:42} {box} edge cut {cut:.2f}")
         assert cut <= MAX_INK_ON_EDGE, f"{name}: the box edge cuts through art"
-    art = derive_ridge_art(gray, red)
+    art, _ = derive_ridge_art(gray, red)
     ridge = next(boxes for name, boxes in AUTHORED_MARKS if name == "the Ridge peaks")
     check_art_inside_rectangles(art, ridge)
     check_covers_clear_of_art(art, BOXES)
@@ -617,16 +633,15 @@ def main():
     for name, boxes in AUTHORED_MARKS:
         held = 0
         for box in boxes:
+            check_box(gray.shape, box, name)
             x0, y0, x1, y1 = box
-            assert 0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height, f"{name}: {box} leaves the map"
             in_box = int(((gray[y0:y1, x0:x1] < INK) & ~red[y0:y1, x0:x1]).sum())
             print(f"   {name:36} {box} ink {in_box:5}")
             assert in_box >= MIN_BOX_INK, f"{name}: {box} holds no art ({in_box} ink): mis-measured"
             held += in_box
         assert held >= MIN_MARK_INK, f"{name}: no art in its boxes ({held} ink): mis-measured"
     for index, name, box in BOXES:
-        x0, y0, x1, y1 = box
-        assert 0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height, f"{name}: {box} leaves the map"
+        check_box(gray.shape, box, name)
     write_table(args.out, BOXES, AUTHORED_MARKS, LETTERING)
     if args.preview:
         preview(image, BOXES, AUTHORED_MARKS).save(args.preview)

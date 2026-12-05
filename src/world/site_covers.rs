@@ -21,8 +21,10 @@ pub(crate) const SITE_COVERS: &[(u8, [f32; 4])] = &[
     (24, [892.0, 517.0, 917.0, 534.0]),
     // The Marsh / Swamp (the tail of its 'p')
     (24, [907.0, 533.0, 911.0, 539.0]),
-    // Railway Embankment
-    (26, [858.0, 340.0, 977.0, 386.0]),
+    // Railway Embankment (upper line)
+    (26, [885.0, 340.0, 960.0, 365.0]),
+    // Railway Embankment (lower line)
+    (26, [858.0, 365.0, 977.0, 386.0]),
     // Hills / Ridge
     (29, [974.0, 165.0, 1088.0, 193.0]),
     // The Golden Sphere (icon)
@@ -43,6 +45,7 @@ pub(crate) const AUTHORED_MARKS: &[(&str, &[[f32; 4]])] = &[
         "the Ridge peaks",
         &[
             [862.0, 194.0, 1118.0, 340.0],
+            [966.0, 340.0, 981.0, 365.0],
             [981.0, 340.0, 1118.0, 390.0],
             [862.0, 390.0, 1118.0, 514.0],
             [918.0, 514.0, 1118.0, 578.0],

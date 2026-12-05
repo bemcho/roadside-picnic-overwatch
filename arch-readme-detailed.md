@@ -2777,7 +2777,9 @@ takes every key. The player's pins are `world::MapMarks` (saved as `mark`
 lines). Each painted Zone site (icon and name) wears a smoke `MapSiteCover`
 node, sized from the baked `SITE_COVERS` rectangles
 (`tools/bake_site_covers.py` -> `world/site_covers.rs`; two rows where one box
-would cut a neighbouring label), until `SitesFound` lists the site
+would cut a neighbouring label, as for the Golden Sphere, the Marsh and the
+Railway, whose upper and lower words are split so the Ridge's contour band
+beside the upper one stays clear), until `SitesFound` lists the site
 (`places::find_sites`, `cover_sites`); it is saved as the `sites` line. Only
 the sites' own icons and names are covered: the base map's own marks stay
 painted from the first frame (user ruling 2026-12-05), so the script also holds
@@ -2803,26 +2805,33 @@ the 8-connected components and keeps **everything inside the drawing's region
 as art by default**, dropping only the sheet's own printing (the one border,
 road, swamp-outline and crater network longer than 300 px, plus the railway as
 its own long thin line -- a hachure near a bold line is its own short, thick
-component at one pixel) by those rules, cutting the labels, compass, legend,
-crater rings and the marsh's reed symbols above its label out by position, and
-cutting each painted site's label -- its measured boxes and their one-pixel
-anti-aliased rim, 253 of the 11,370 art pixels; it fails when a rectangle
+component at one pixel) by those rules, cutting the printed matter out by
+position -- the Marsh's label area and icon, the marsh's reed symbols above
+that label, the compass, the legend, the crater rings and THE QUARRY's
+lettering -- and cutting each painted site's label by its own ink components
+-- its glyphs with their one-pixel anti-aliased rim, 1,503 of the 11,416 art
+pixels; it fails when a rectangle
 leaves art outside it (printing the
 uncovered count and nearest box), when a cover hides any of it, and when a
-cover comes within 4 px of it. No mountain ink coincides with a glyph: three
-pixels of the map lie on a glyph's rim beyond a box (the "p" of "Swamp" at
-x 917), the rim holds one pixel, and a stroke touching a glyph would be dark on
-it and stop the bake -- so the lettering-wins box and the 10-pixel loss cap are
-gone. A mark holds several rectangles where
+cover comes within 4 px of it. No mountain ink coincides with a glyph: exactly
+three pixels of the map lie on a glyph's rim beyond a box (the "p" of "Swamp"
+at x 917), `LETTERING_RIM_PIXELS` pins them, and any other label ink beyond a
+box -- a stroke that joined a glyph, or a moved label -- stops the bake -- so
+the lettering-wins box and the 10-pixel loss cap are gone, and the Ridge's
+contour band beside the Railway's upper word counts as art. A mark holds
+several rectangles where
 its art runs past a cover's ground: the peaks' and foothills' drawing reaches
 the drawing's last stroke at y 698 and west to x 730 along the swamp's bold
-line, so it is seven boxes
+line, so it is eight boxes
 tiling that ground
-round the Railway's cover, the Marsh's three and the compass rose, and
-`the_cover_probes_a_review_showed_are_caught` pins the nine covers the reviews
-showed earlier guards miss while
+round the Railway's two covers, the Marsh's three and the compass rose, and
+`the_cover_probes_a_review_showed_are_caught` pins the ten covers the reviews
+showed earlier guards miss (the old Railway cover 858-977 by 340-386 among
+them) while
 `every_ridge_rectangle_reaches_the_edge_it_protects` pins each rectangle's four
-edges, so narrowing any single box fails.
+edges, so narrowing any single box fails. That protected ground also holds some
+swamp reeds and railway-side drawing the contract's wording does not name: they
+are protected conservatively and no cover is forced to move for them.
 
 **The locator ring** (`ui/locator.rs`) is a world-space mesh, not a UI node: 96
 segments laid every frame on the rendered ground, read from a `MeshPatch` of the

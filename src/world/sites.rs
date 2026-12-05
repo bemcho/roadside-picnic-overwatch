@@ -1280,13 +1280,14 @@ mod tests {
     }
 
     // The counterexample covers the reviews showed earlier guards miss: the round-1 widened Marsh
-    // cover, the southwestern foothill boxes, the cover over the faint strokes below y 634, and the
+    // cover, the southwestern foothill boxes, the cover over the faint strokes below y 634, the
     // delta review 3 covers -- over the Marsh's "mp" foothill stroke (919, 536), over the water-mark
     // hachure, over the foothills at (843, 620, 857, 640) and over blank ground inside the mark's
-    // southwest rectangle. Each looks harmless to the eye; they are literals here (any of them as a
-    // SITE_COVERS row would smoke the map) and go through the same `apart` predicate as above, so the
-    // gate sees them caught. `tools/bake_site_covers.py --self-test` replays the same probes on the
-    // jpg itself, where the ink checks can also be run.
+    // southwest rectangle -- and the old Railway cover (858, 340, 977, 386), which hid the Ridge's
+    // contour band beside the label's upper word. Each looks harmless to the eye; they are literals
+    // here (any of them as a SITE_COVERS row would smoke the map) and go through the same `apart`
+    // predicate as above, so the gate sees them caught. `tools/bake_site_covers.py --self-test`
+    // replays the same probes on the jpg itself, where the ink checks can also be run.
     #[test]
     fn the_cover_probes_a_review_showed_are_caught() {
         let (name, boxes) = AUTHORED_MARKS
@@ -1331,6 +1332,10 @@ mod tests {
                 [900.0, 660.0, 960.0, 676.0],
                 "a box over blank ground inside the mark's southwest rectangle",
             ),
+            (
+                [858.0, 340.0, 977.0, 386.0],
+                "delta review 4's old Railway cover, over the contour band beside its upper word",
+            ),
         ] {
             assert!(
                 boxes.iter().any(|&mark| !apart(cover, mark)),
@@ -1365,7 +1370,8 @@ mod tests {
     // showed that one combined "the mark reaches west of x 876 and south of y 634" assertion still
     // passes when a single rectangle is narrowed, because its neighbours reach past it; so every
     // rectangle now carries its own four bounds (the bake's measured art plus its guard on the west
-    // and south edges) and narrowing any one of them fails here. Widening a box stays free.
+    // and south edges) and narrowing any one of them fails here. Widening a box stays free. Delta
+    // review 4's contour band beside the Railway's label is the eighth.
     #[test]
     fn every_ridge_rectangle_reaches_the_edge_it_protects() {
         let (name, boxes) = AUTHORED_MARKS
@@ -1377,7 +1383,11 @@ mod tests {
         let edges = [
             (
                 [862.0, 194.0, 1118.0, 340.0],
-                "the peaks above the Railway's cover",
+                "the peaks above the Railway's covers",
+            ),
+            (
+                [966.0, 340.0, 981.0, 365.0],
+                "the contour band beside the Railway's upper word",
             ),
             (
                 [981.0, 340.0, 1118.0, 390.0],
