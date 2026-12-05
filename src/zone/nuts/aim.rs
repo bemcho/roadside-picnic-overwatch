@@ -8,7 +8,6 @@
 //! look depends on the range alone, it marks nothing of the world (no
 //! anomaly, water or jelly changes it) and shows no arc.
 
-use bevy::ecs::schedule::SystemCondition;
 use bevy::gizmos::config::{GizmoConfig, GizmoConfigGroup, GizmoLineConfig};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -72,11 +71,9 @@ impl Plugin for AimPlugin {
                         .run_if(in_state(CutScene::Off))
                         .run_if(not(map_is_open)),
                     // Whenever the reticle is not drawn, the miniature goes too.
-                    hide_aim_preview.run_if(
-                        not(in_state(InGamePhase::Running))
-                            .or(not(in_state(CutScene::Off)))
-                            .or(map_is_open),
-                    ),
+                    hide_aim_preview.run_if(not(in_state(InGamePhase::Running))),
+                    hide_aim_preview.run_if(not(in_state(CutScene::Off))),
+                    hide_aim_preview.run_if(map_is_open),
                 )
                     .run_if(in_state(AppState::InGame)),
             );
