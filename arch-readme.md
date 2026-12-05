@@ -1192,7 +1192,8 @@ Useful query relationships:
   or `Explored` changes; `ui/map_view.rs` (`MapView`: zoom `ZOOM_MIN` whole
   world to 4, 1 the painted map) scales and slides the whole
   sheet for the wheel zoom, the drag and the arrow keys (half the visible sheet
-  a second, three times that with Shift, clamped as a drag is), and
+  a second, three times that with Shift, clamped as a drag is; `MapArrows`
+  stands down for a whole cut scene, its first frame included), and
   `ui/map_pins.rs` takes the open map's
   clicks and keys for the player's pins (`world::MapMarks`, saved as `mark`
   lines),

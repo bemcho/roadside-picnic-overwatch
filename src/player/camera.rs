@@ -457,6 +457,15 @@ mod tests {
     /// ordered after the map's own key systems exactly as `PlayPlugin`
     /// registers it (`ui::MapArrows`). A tenth of a second a frame, so a held
     /// arrow moves a measurable step.
+    ///
+    /// `hud_app` already holds the three things `pan_camera` needs, so this
+    /// fixture spawns none of them again: its `PlayerCamera` requires the one
+    /// `OrbitCamera` (a second one makes `cameras.single_mut()` fail and the
+    /// roam returns at its first line without moving anything), the `Player`
+    /// whose `Transform` is the roam's origin while no free focus is set, and
+    /// an unfocused `PrimaryWindow` (`Single<&Window, With<PrimaryWindow>>`: no
+    /// window at all silently skips the system, and an unfocused one has no
+    /// cursor, so the window-edge push stays off).
     fn map_and_roam_app() -> (App, Entity) {
         let mut app = crate::ui::tests::hud_app();
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
@@ -470,7 +479,12 @@ mod tests {
                 .run_if(map_closed)
                 .after(crate::ui::MapArrows),
         );
-        let camera = app.world_mut().spawn(OrbitCamera::default()).id();
+        let mut orbits = app
+            .world_mut()
+            .query_filtered::<Entity, With<OrbitCamera>>();
+        let camera = orbits
+            .single(app.world())
+            .expect("the player camera's orbit, and no second one");
         app.update();
         (app, camera)
     }

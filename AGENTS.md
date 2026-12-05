@@ -90,9 +90,10 @@ stalker's world position (X, Y, Z in meters; Y is up).
   the first frame. Over
   the open map: **mouse wheel** zooms it around the pointer (whole map to a
   quarter of its width), a **left drag** or the **arrow keys** slides it (the
-  arrows half the visible sheet a second, three times that with **Shift**;
-  nothing slides while a pin's note is being typed, and a drag on a pin waits
-  with it), **right click** drops your
+  arrows half the visible sheet a second, three times that with **Shift**; a
+  cut scene takes the arrows and M until it ends; nothing slides while a pin's
+  note is being typed, and a drag in flight stops when a note opens over it),
+  **right click** drops your
   own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
   **Esc** drops the pin; WASD, Q, N and M are note letters while it is open),
   right click on a pin rubs it out, a left drag on one moves it. Up to 64

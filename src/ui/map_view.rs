@@ -130,7 +130,9 @@ pub(super) fn arrow_slide(view: &MapView, held: Vec2, shift: bool, seconds: f32)
 /// While the open map owns the keyboard, a held arrow slides it (see
 /// [`arrow_slide`]). A note being typed owns the keyboard whole, so the arrows
 /// do nothing then; the camera's own roam stands down behind the open map
-/// (`player::camera::map_closed`), so no key moves two things at once.
+/// (`player::camera::map_closed`), so no key moves two things at once. A cut
+/// scene has the screen: the whole set stands down for it (`ui::UiPlugin`),
+/// the frame one begins included.
 ///
 /// This runs in `Update` in `MapArrows`, right after the M toggle and before
 /// `apply_view`, so it reads the open state this frame's toggle has just

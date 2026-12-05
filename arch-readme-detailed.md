@@ -2163,6 +2163,11 @@ nose, and needs the car on the ground. Respawning while seated parks the car.
   (`ui/map_view.rs::scroll_map`), and it is ordered after the map's own key
   systems (`ui::MapArrows`) so both read the open state the M toggle just
   settled: the opening frame slides the map, the closing one roams the camera.
+  `MapArrows` itself stands down for a whole cut scene
+  (`in_state(CutScene::Off)`), its first frame and the pause-and-resume frame
+  within it included: there the scene's own `PreUpdate` swallow has not run, so
+  a held M or arrow could reopen and slide the map
+  `OnEnter(CutScene::Playing)` had just closed.
 - `follow_player`: follow rate 22 on foot; (12, 7, 12) while driving; the lag is
   capped at 1.4 m. It also poses `Ears` at the focus.
 - `fit_view_to_zoom`: far plane `max(CAMERA_FAR, 2.5 d + 800)`, sun shadow

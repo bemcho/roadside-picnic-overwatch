@@ -119,9 +119,10 @@ add a new key there.
   the open map: **mouse wheel** zooms it around the pointer (the whole world
   out to a quarter of the painted map's width; it opens at the painted map),
   a **left drag** or the **arrow keys** slides it anywhere in the world (the
-  arrows half the visible sheet a second, three times that with **Shift**;
-  nothing slides while a pin's note is being typed, and a drag on a pin waits
-  with it), **right click** drops your
+  arrows half the visible sheet a second, three times that with **Shift**; a
+  cut scene takes the arrows and M until it ends; nothing slides while a
+  pin's note is being typed, and a drag in flight stops when a note opens
+  over it), **right click** drops your
   own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
   **Esc** drops the pin; every key, I, U, J, G, WASD, Q, N and M too, is a note
   letter while it is open, never a game key),
