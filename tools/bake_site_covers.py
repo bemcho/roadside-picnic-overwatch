@@ -229,7 +229,9 @@ def load_map():
 def mask_of(shape, boxes):
     """The half-open map-pixel rectangles as one boolean mask."""
     mask = np.zeros(shape, dtype=bool)
-    for x0, y0, x1, y1 in boxes:
+    for box in boxes:
+        check_box(shape, box, "a mask rectangle")
+        x0, y0, x1, y1 = box
         mask[y0:y1, x0:x1] = True
     return mask
 

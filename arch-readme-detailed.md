@@ -2809,14 +2809,14 @@ component at one pixel) by those rules, cutting the printed matter out by
 position -- the Marsh's label area and icon, the marsh's reed symbols above
 that label, the compass, the legend, the crater rings and THE QUARRY's
 lettering -- and cutting each painted site's label by its own ink components
--- its glyphs with their one-pixel anti-aliased rim, 1,503 of the 11,416 art
-pixels; it fails when a rectangle
+-- its glyphs with their one-pixel anti-aliased rim, 1,503 pixels subtracted
+from the region's ink and so not among the 11,416 art pixels; it fails when a rectangle
 leaves art outside it (printing the
 uncovered count and nearest box), when a cover hides any of it, and when a
-cover comes within 4 px of it. No mountain ink coincides with a glyph: exactly
-three pixels of the map lie on a glyph's rim beyond a box (the "p" of "Swamp"
-at x 917), `LETTERING_RIM_PIXELS` pins them, and any other label ink beyond a
-box -- a stroke that joined a glyph, or a moved label -- stops the bake -- so
+cover comes within 4 px of it. No mountain ink coincides with a glyph: inside the
+Ridge region and outside the print exclusions exactly three pixels lie on a
+glyph's rim beyond a box (the "p" of "Swamp" at x 917), `LETTERING_RIM_PIXELS`
+pins them, and any other label ink beyond a box there -- a stroke that joined a glyph, or a moved label -- stops the bake -- so
 the lettering-wins box and the 10-pixel loss cap are gone, and the Ridge's
 contour band beside the Railway's upper word counts as art. A mark holds
 several rectangles where
