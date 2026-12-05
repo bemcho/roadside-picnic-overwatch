@@ -9,7 +9,6 @@
 //! look depends on the range alone, it marks nothing of the world (no
 //! anomaly, water or jelly changes it) and shows no arc.
 
-use bevy::ecs::schedule::SystemCondition;
 use bevy::gizmos::config::{GizmoConfig, GizmoConfigGroup, GizmoLineConfig};
 use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashMap;
@@ -21,7 +20,7 @@ use super::{Aim, NUT_SIZE, NutLook, NutPouch, RANGE, Thrower, prepare_nuts};
 use crate::assets::{self, ARTIFACT_PREVIEWS, zone::ZoneProp};
 use crate::player::{Driving, Galosh, Player, cast_to_ground};
 use crate::states::{AppState, CutScene, InGamePhase, InventoryView};
-use crate::ui::{Chosen, map_is_open, thing_to_throw};
+use crate::ui::{Chosen, MapOverlay, map_is_open, thing_to_throw};
 use crate::world::{DressingKit, Terrain, carryable};
 use crate::zone::artifacts::ARTIFACTS;
 use crate::zone::collect::{Collectible, Hoard};
@@ -74,9 +73,9 @@ impl Plugin for AimPlugin {
                 (
                     (draw_aim_reticle, swap_preview_model)
                         .chain()
-                        .run_if(reticle_is_drawn()),
+                        .run_if(reticle_is_drawn),
                     // Whenever the reticle is not drawn, the miniature goes too.
-                    hide_aim_preview.run_if(not(reticle_is_drawn())),
+                    hide_aim_preview.run_if(not(reticle_is_drawn)),
                 )
                     .run_if(in_state(AppState::InGame)),
             );
@@ -262,10 +261,12 @@ fn clear_aim_look(mut commands: Commands, previews: Query<Entity, With<AimPrevie
 
 /// Whether the reticle is drawn: running, no cut scene, the map shut. The
 /// miniature follows it, so it never hangs frozen in the world.
-fn reticle_is_drawn() -> impl SystemCondition<()> {
-    in_state(InGamePhase::Running)
-        .and(in_state(CutScene::Off))
-        .and(not(map_is_open))
+fn reticle_is_drawn(
+    phase: Res<State<InGamePhase>>,
+    scene: Res<State<CutScene>>,
+    maps: Query<&Visibility, With<MapOverlay>>,
+) -> bool {
+    *phase.get() == InGamePhase::Running && *scene.get() == CutScene::Off && !map_is_open(maps)
 }
 
 /// The miniature is not shown while the reticle is not drawn (paused, dead,
@@ -798,7 +799,7 @@ mod tests {
             .init_state::<AppState>()
             .add_sub_state::<InGamePhase>()
             .add_sub_state::<CutScene>()
-            .add_systems(Update, hide_aim_preview.run_if(not(reticle_is_drawn())));
+            .add_systems(Update, hide_aim_preview.run_if(not(reticle_is_drawn)));
         let preview = app
             .world_mut()
             .spawn((AimPreview(Some(Preview::Nut)), Visibility::Inherited))
@@ -867,7 +868,7 @@ mod tests {
         assert_eq!(visibility(&app, preview), Visibility::Inherited);
         let map = app
             .world_mut()
-            .spawn((crate::ui::MapOverlay, Visibility::Visible))
+            .spawn((MapOverlay, Visibility::Visible))
             .id();
         settle(&mut app);
         assert_eq!(
