@@ -1559,29 +1559,25 @@ the stalker stands still.
   (`Downed::remains`), posed as its anomaly leaves it (`zone::remains::Pose::of`,
   the hull rules' per-kind outcome): a bald presses it to `FLAT` 0.22 of its
   height and 1.3 times as long instead of tipping it, a jelly holds it rolled
-  and `HALF_SUNK` 0.45 of its height deep, a grinder rolls it and wrings it
-  `WRING` 0.9 rad about its length, thinner, a bolt or heat fells it
-  (`Scorched`), any other kind fells it on its side. *Looks*
-  (`wildlife/looks.rs`, `dress_bodies`, last in `mutant_steps`): a
-  `Scorched` body swaps its meshes' materials for a soot copy (colour
-  cut by 0.65 in linear luminance (`darker`, absolute: white 1.0 becomes 0.35 and a dark colour goes black), emissive 0.3x, roughness at least 0.9, no metal), a
-  `HalfSunk` one for a colloid copy (greener, roughness at most 0.35,
-  clearcoat 1, clearcoat roughness 0.06, reflectance 0.8, the colour mixed 30% toward green). Machine wrecks get
-  the looks too (a heat patch leaves Mutts alone, `zone/senses.rs`, so heat
-  scorches machine wrecks only). Seen in walks on 2026-12-05 against the
-  same walks on main (`--place machine` into heat patch 151, `--place mutt`
-  into jelly 442, stalker 8 to 10 m off, noon): the scorched wreck is darker
-  (about 0.74 of main's mean luminance) and its orange flecks are dimmer (they
-  are texture colour: the machine has no emissive, so the soot's emissive cut
-  changes nothing); the jelly's body could not be told from main's, the
-  same dark blue blob lies over the jelly's centre with and without the looks
-  (the sheen is unseen, see the todo item). A bolt left no body in the first walk (a
-  bolt strikes only now and then; the later walks placed none). Each is made once per source
-  material (so once per species, a `Local` cache; nothing is cloned per body
-  or frame), the body keeps its own handles in `Dressed` and gets them back
-  if it rises, and one whose model has not loaded is retried next frame. The
-  sheen coats the whole body, not only its sunk half: a height-limited gloss
-  would need a shader term. A flattened
+  and lowers it 0.12 m per unit of model scale from its normal fall contact,
+  leaving its upper side above the jelly skin. A grinder rolls and narrows
+  the body, while the articulated joints twist about its length. The
+  species' procedural rigs counter-rotate the shoulders and hindquarters;
+  the native Mutt uses its spine and two rear limb roots. A bolt or heat
+  fells a victim (`Scorched`), and any other kind fells it on its side.
+  *Looks* (`wildlife/looks.rs`, `dress_bodies`, last in `mutant_steps`): a
+  `Scorched` body swaps its meshes' materials for a shared soot copy. Soot
+  cuts linear luminance by 0.65, multiplies emissive by 0.3, raises roughness
+  to at least 0.9 and removes metallic. A `HalfSunk` body keeps its material
+  textures and gains `ColloidMaterial`, whose fragment shader tints and
+  smooths the immersed side. A local plane fitted to the rendered terrain
+  puts the wetting line 0.14 m above ground; the effect blends in over the
+  0.04 m below that line. The native Mutt settles using its skinned height
+  so that fur projects above the heaving dome and the underside stays wet.
+  Machine wrecks use the same material paths (a
+  heat patch scorches machines, `zone/senses.rs`). A wet material is made
+  once per source material per body. `Dressed` keeps the original handles
+  for restoration, and a body awaiting its scene is retried next frame. A flattened
   Mutt does not take the generic side-fall lift; its own skin is grounded
   below. A `Swarm` of 12 flies (`swarm.rs`, `Swarm::FOREVER`, shared speck
   mesh, circling within 0.6 m, 0.2 to 0.8 m up) hangs over it for as long as
@@ -1663,7 +1659,8 @@ the stalker stands still.
   23.4° slope fit inside it. Mutant movement, anomaly detection and the fall
   run in that order, with the downed insertion applied before the fall.
   `render/rigs.rs` freezes its unseen skeleton. On death the dog keeps its
-  frozen bones: `ground_fallen_dogs` captures the skinned surface once, uses a
+  frozen bones. A grinder bends the native spine and rear limb roots before
+  `ground_fallen_dogs` captures the skinned surface. The grounding uses a
   small directly sampled patch of the rendered terrain, and keeps its lowest
   vertex about 10 mm above that terrain throughout tipping or crushing. The
   measured height is reused while the body lies and sinks. The full skin was
@@ -1787,6 +1784,28 @@ the stalker stands still.
   or wall pillar, that it stands beside the poster out of the aisle, and that
   the lamp reaches it. A stalker a few steps off gets a one-line tip, then F's
   prompt in reach: see **Inventory** for what F and the tip say there.
+  **Loose props** (`world::base::LOOSE_PROPS`, `src/world/base/props.rs`;
+  user request 2026-12-05): 28 Zone-model props lie on the hangar floor
+  (west strip, between the artifact tables, along the back wall, two on the
+  lab table), and in the yard west of the hangar, taken with R, thrown with J
+  and put down with U exactly as a Zone prop. 24 are small (boots, boot
+  pairs, gas masks, ceramic containers, ampoule bundles: stepped through,
+  no collider) and 4 big (two lead canisters, two boards: a helper is needed,
+  the HUD refusal line applies; `loose_pillars` gives them a post and a low
+  slab). The budget is at most 40 small and 6 big, each one mesh instance
+  spawned once by `dressing::spawn_loose_props` (OnEnter InGame) and nothing
+  per frame at rest. They keep clear of the central aisle (hangar x -2 to 7),
+  the parked car's route and the carrier's bay, the locker's front, the
+  stalker's start, and in the yard of the driveway, the helipad and the
+  parked machines (tests in `props.rs`). The table is append-only const data,
+  NOT baked rows, so a DressingLab rebake renumbers none: ids are
+  `dressing::LOOSE_FIRST` (0xFF00) plus the index, and `carryable`,
+  `baked_spot`, `resolve_prop` and `baked_row` answer for them. They need
+  no save line of their own: carried, stashed and placed props already ride
+  the `carried`, `stashed` and `placed` lines (a loose prop is found by id
+  and spot, never renumbered), and `PlacedProps` caps what lies elsewhere at
+  64. A taken one hides (its pillars go) and a put-down one is redrawn solid
+  (`moved.rs`).
   The workshop and tool rack, jack, map board, lab bench, table, and toilet
   use the hangar-local poses and collision in `src/world/base/props.rs`.
   Each prop also has a short-range warm spotlight without a shadow map.
@@ -1953,7 +1972,7 @@ the stalker stands still.
 
   | Kind | Look | Sound | Behaviour |
   |---|---|---|---|
-  | Bald | weeds, grass and reeds pressed outwards; metal scraps squashed thin | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach |
+  | Bald | weeds, grass and reeds pressed outwards; metal scraps squashed thin | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach; its thrum is heard 3 to 15 m from its edge by its size |
   | Grinder | stems bent into a spiral, wrung sheet metal; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
   | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
   | Burning fluff | 18 white tufts drifting on the `Wind`; pillars of vapor rising from the patch (see below) | silent | burns the unsuited |
@@ -1994,7 +2013,10 @@ the stalker stands still.
   (`influence::plain_rows`), on purpose: a plain patch has no soil look, so
   it keeps its pillars and is never only a cloud; the clouded ones keep
   the cracked soil. Everything else of a heat patch is unchanged (haze,
-  whine, steam after rain, effect, K, the nut's reveal). The count comes from
+  whine, steam after rain, effect, K, the nut's reveal). GPU cost, measured 2026-12-05 on the RTX 2060 with the
+  tier forced (`--gpu-tier modest` and `strong`, standing 12 m from the 18.6 m four-cloud patch, row 122, while
+  other jobs compiled): `gpu_ms` median 12.2 and p95 15.3 ms on both tiers, inside the 16.7 ms budget, so the
+  clouds need no thinner shells on the Modest tier (a weaker card than the proxy is unmeasured). The count comes from
   the patch's radius (`cloud_count`, the real heat rows run 7.3 to 19.2 m):
   1 under 10 m, 2 under 13 m, 3 under 16 m, 4 above. Each cloud is a child of
   the patch, a soft puff about 4.7 m wide and 2.4 m tall (the mesh scaled 3x; one shared mesh of five overlapping
@@ -2721,7 +2743,8 @@ the stalker stands still.
   Landing sends `NutLanded` (`Landing::Ground`, `Water` over 5 cm of water or
   the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce
   (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and
-  the nut's crunch (heard to 160 m). A bald presses the nut flat and throws
+  the nut's crunch (heard to the bald's class reach past its edge, 3–25 m).
+  A bald presses the nut flat and throws
   eight mud clods into the air (up to about 0.6 m high). They fall within
   0.75 s; a crater stays on the terrain, not a circle marking the full
   footprint. The terrain mesh cannot be cut, so depth is mesh and shading
@@ -3337,7 +3360,8 @@ the stalker stands still.
   its edge, back to 1 over `FADE` 6 m, eased over about a second. Hushes:
   grinder 20 m and bald 15 m (both stems), a bolt 30 m only in its 1.5 s
   warning and for `STRUCK_HUSH` 5 s after a strike, jelly 8 m and heat 12 m
-  (insects only); a sleeper not yet woken hushes nothing. The insects play
+  (insects only); a sleeper not yet woken hushes nothing. These distances
+  are not class-scaled: the hush is an absence of ambience, not an anomaly voice. The insects play
   by day only (times `WorldClock::daylight`). The stems keep playing while
   paused, as the single loop did. The base and the birds play at the fixed
   `MIX_GAIN` 7.4689, the gain that once brought their mix (with the wind in
@@ -3389,9 +3413,34 @@ the stalker stands still.
   N mutes the wind; every clip leaves with the Zone.
   *Anomaly voices* (`audio/anomalies.rs`, all clips made once at startup in
   `AnomalySounds`): one looping spatial voice per (anomaly, `Hum`) heard at
-  the listener's ear, culled past `CULL` 60 m from the edge; its gain is
-  peak x `falloff::gain(across, Reach::Within(reach))` x the phase factor,
-  spatial scale 1/60 (so the gain, not the panner, fades it). Loops (reach from the edge, peak): bald
+  the listener's ear, culled past `CULL` 25 m from the edge; its gain is
+  peak x `falloff::gain(across, Reach::Within(carries))` x the phase factor,
+  spatial scale 1/`PAN_REACH` 75 (so the gain, not the panner, fades it).
+  Revisit this scale in slice 2: a wobbled xxl footprint could reach 67.5 m
+  from its centre, so with 25 m of sound reach the panner needs about 92.5 m.
+  *Size class and reach:* every anomaly voice carries 3 to 25 m past the
+  anomaly's edge by its size class (`footprint::SizeClass`, from the
+  footprint's span across, twice the mean radius `Footprint::span`: xs, s, m,
+  l, xl, xxl start at 5, 10, 20, 40, 70, 100 m; under 5 m is xs). This
+  uses the mean diameter, not twice the sampled maximum radius
+  (`Footprint::extent`): using extent would change the class of 56 of the
+  773 rows. Confirm mean vs maximum diameter, and class starts vs nominal
+  sizes, with the user before slice 2; the present rule stays as written. A class's
+  main-voice reach (`SizeClass::sound_reach`) is 3, 6, 10, 15, 20, 25 m. A
+  kind's main voice (a bald's thrum, the grinder's creak, the jelly's fizz, the
+  ghost's whistle, the bolt's buzz, the heat whine, the shimmer's tick) carries
+  that reach; its other voices keep their ratio to it (`Hum::carries`: a bald's
+  hiss is 6/15 of its thrum, 1.2 m for an xs bald, 10 m for an xxl one). The
+  one-shots (a bolt's crack and thunder, a bald's slam, a
+  ghost's gust, the jelly's pops, a torn cobweb's crackle, the heat patch's
+  dry grass) carry the main reach of their anomaly, measured from its edge, and
+  are silent past it. The story's rows go by class like the rest (the balds
+  there are xs: 3 m). The flies on remains keep their own 12 m. The baked rows
+  (773, including saturation rows 153–772): 204 xs, 121 s, 283 m, 165 l,
+  none xl or xxl yet; balds 3, 10 or 15 m, heat patches 6 or 10, ghosts and
+  shimmers 3, 6 or 10, grinders, lightning, jelly and cobwebs 3; the silent
+  fluff and shadow have class reaches of 6 and 3 m respectively. Loops (the base reach at which the
+  ratio is taken, peak; the table above scales them): bald
   hum, 31 and 31.3 Hz with harmonics beating at 0.3 Hz plus a 62/62.6 Hz
   octave pair as loud as the fundamental, for laptop speakers (15 m, 0.9) and inflow
   hiss (6 m, 0.35); fed grinder creak, fading over `SETTLING` 90 s after a
@@ -3400,13 +3449,15 @@ the stalker stands still.
   (30 m, 0.7); bolt buzz, 100 Hz odd harmonics and sparks, rising over the
   1.5 s warning (30 m, 0.8); heat tinnitus whine at 6.2 kHz (5 m, 0.25);
   shimmer ticking seven a second with a breeze while it drifts (20 m, 0.6);
-  flies over a `Swarm` by day (12 m, 0.5). Fluff, cobweb and shadow have no
+  flies over a `Swarm` by day (12 m, 0.5; not scaled). Fluff, cobweb and shadow have no
   loop; a sleeper not yet woken is silent. One-shots (`AnomalyCue`): a bolt's
-  crack and thunder once per strike, whichever pole reports it (full within
-  40 m, gone by 250); a bald's slam (the nut slam's clip, `nuts.rs`) for any
-  bald discharge except one with a nut slam within 9 m that frame, so a nut
+  crack and thunder once per strike, whichever pole reports it (the bolt's
+  class reach from its edge); a bald's slam (the nut slam's clip, `nuts.rs`) for any
+  bald discharge except one with a nut slam within twice `LARGEST_BALD`
+  (63 m) that frame, so a nut
   never slams twice; a ghost's gust as it starts to whirl, which also
-  flushes sparrows (`CreatureSound` `Wings`); a pop as each jelly bubble
+  emits the sparrow `CreatureSound` `Wings` audio cue within the 25 m cull
+  (formerly 60 m, no change to bird movement); a pop as each jelly bubble
   bursts (`Bubble::bursts`); a dry crackle for a torn cobweb (one a frame);
   and dry-grass crackle every `CRACKLE_STRIDE` 0.7 m the stalker walks on a
   heat patch. Pausing despawns every voice and cue; mute (N) starts new
@@ -3422,9 +3473,10 @@ the stalker stands still.
   camera's height, so the shoulder view and the zoom hear alike. Each sound's
   `SpatialScale` is `1/reach` (`engine_scale`), so rodio's own 1/d^2 attenuation
   stays off and only pans. Reaches (m): creature step 38, impact 40, nut clink
-  45, wings 51, whine 62, call 76, ghost gust 90, yelp 96, growl/alarm/strike
-  108, bird call 155, bald slam 160, thunder 250, rotor 400, gun 650, blast 900;
-  the small tell cues and anomaly hums use `Reach::Within(m)`. Before, each
+  45, wings 51, whine 62, call 76, yelp 96, growl/alarm/strike
+  108, bird call 155, rotor 400, gun 650, blast 900; every anomaly voice
+  (hums, a bald's slam, a ghost's gust, a bolt's crack, the tells' pops and
+  crackles) uses `Reach::Within(m)` by its size class, 3 to 25 m from its edge. Before, each
   class had its own near/far and a squared linear fade; pinned in `cargo test`
   (`falloff::tests`).
   *Footsteps* (`audio/footsteps.rs`) sound the ground underfoot: weeds, earth,

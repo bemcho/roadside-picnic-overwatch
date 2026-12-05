@@ -1958,7 +1958,10 @@ What it stops for is a query filter (`Others` in `traffic.rs`, `InTheWay` in
 drive through it.
 
 Keep clear: the hangar aisle, the parked car's bay route out of the hangar,
-the yard's staging area and driveway, and the roads. Ground parked vehicles
+the yard's staging area and driveway, and the roads. A loose prop the stalker
+can pick up in the hangar or yard is a row of the append-only
+`world/base/props.rs::LOOSE_PROPS` (not a baked dressing row; ids from
+`dressing::LOOSE_FIRST`), and the layout tests there hold it clear of those. Ground parked vehicles
 with `Terrain::mesh_height_at`. Light beacons and lamps in physical units.
 Compute tracks and routes once, at spawn or in a `LazyLock`.
 
