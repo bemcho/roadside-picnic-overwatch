@@ -75,8 +75,11 @@ pub(crate) struct GroundFog {
     /// Dense vapor over the nearest heat patches and fluff, where the fog
     /// thickens: each (x, z, radius, strength), none where the strength is 0.
     pub(super) vapor: [Vec4; VAPOR_SOURCES],
-    /// The dense vapor's top (m above the ground) and its extinction (1/m).
+    /// The dense vapor's top (m above the ground) and its extinction (1/m),
+    /// and the top of a small cloud (0 while none stands).
     pub(super) vapor_look: Vec4,
+    /// Per vapor source, 1 where it is a heat patch's small cloud.
+    pub(super) vapor_cloud: Vec4,
 }
 
 /// How many patches the fog pass thickens at once.

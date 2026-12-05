@@ -1860,11 +1860,11 @@ the stalker stands still.
   | Merry ghost | dead leaves circle and tumble in its dust devil over a heap of planks; calm after | a rising whistle (a bigger one's lower: pitch / sqrt(size)), a gust as it whirls (louder the bigger; the birds flush) | flings a nut up; shoves or kills while it plays |
   | Shadow | a tyre whose shadow falls toward the sun | silent | harmless |
   | Green lightning | lilac sparks for 1.5 s, then a bolt; scorched glassy streaks across a linked pair's gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
-  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; pillars of vapor (see below); steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
+  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; pillars of vapor on one patch in three, a small dense-fog cloud on the other two (see below); steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
   | Crawling shimmer | a refracting lump of air drifting ±45 m, by its row's size and pace (below) | ticks like a clock, as fast as it drifts | takes whatever moves |
 
-  **Pillars of vapor** (`zone/tells/vapor.rs`): a heat patch and burning
-  fluff each stand up to 3 (Modest), 5 (Strong) or 7 (Exceptional) soft,
+  **Pillars of vapor** (`zone/tells/vapor.rs`): burning fluff and one heat
+  patch in three each stand up to 3 (Modest), 5 (Strong) or 7 (Exceptional) soft,
   widening columns of vapor (one shared mesh and material, alpha-blended,
   fading at foot and top, leaning with the wind, kept inside the footprint
   and hidden while the patch is calm). `plumes(radius, humidity, cap)` says
@@ -1883,6 +1883,33 @@ the stalker stands still.
   (from 0.15, full by 0.5) and the patch's size; the march only reaches up
   for it while some source is on. The streamed tile's anomalies bring their
   pillars, so no budget beyond the tier's cap is spent.
+
+  **Small clouds** (heat patches only): the other two in three heat patches
+  stand no pillar; they carry a `Cloud` marker and the fog pass's dense
+  vapor over their footprint instead. The pick is `keeps_pillars`: among
+  the heat rows in row order (baked and hand-placed alike, the table's
+  `Anomaly::index`) the rows ranked `% 3 == 2` keep their pillars, so
+  appended rows never move an earlier pick. That is the plain rows' rank
+  (`influence::plain_rows`), on purpose: a plain patch has no soil look, so
+  it keeps its pillars and is never only a cloud; the clouded ones keep
+  the cracked soil. Everything else of a heat patch is unchanged (haze,
+  whine, steam after rain, effect, K, the nut's reveal). The cloud reuses
+  `vapor_over_patches` (`thicken` in `ground_fog.wesl`; `VaporFog.clouds`
+  flags the source, `vapor_look.z` is the cloud top): 3 m high
+  (`CLOUD_TOP`, 2.4-3.6 m with the curl noise), no wider than the patch's
+  radius (a pillared patch's vapor spills to 1.15 times it), the same 3 m
+  visibility, soft from 0.45 of the radius to the rim, drifting with the
+  wind through the fog's wind-advected curl noise. Its strength
+  (`cloud_strength`) is 0.7 in clear air (`CLOUD_FLOOR`, so a dry day still
+  shows it) and rises to 1 with the fog tendency and size, as a pillared
+  patch's does. Clouds and fluff share the 4 `VAPOR_SOURCES`, the nearest
+  first; the march reaches up only as high as the sources on need (7 m for
+  pillars' vapor, 3 m for clouds, none with none on), and in clear air
+  (tendency 0) it runs only while some source is on (`march_ground_fog`).
+  `VAPOR_SOURCES` stays 4: in the walks the nearest patch shows whole, and
+  the fog pass's per-step cost is a four-entry loop that only runs inside
+  the march, so raising it was not measured and not done; a fifth patch in
+  view would show no cloud until it is among the 4 nearest.
 
   **Plain rows** (a harder Zone, user ruling 2026-12-03): every third row of
   a kind (`index % 3 == 2` counted among that kind's rows, baked and

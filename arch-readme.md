@@ -23,8 +23,9 @@ state machine, shared asset preloading, and seven project plugins:
   mask consumed by terrain, vegetation and reed mesh generation (`influence.rs`),
   and where it hushes birds and insects or warns a Mutt in `senses.rs`,
   code-built tells including the weather-driven leaves and steam in
-  `tells/weathered.rs` and the humidity-driven pillars of vapor over heat
-  patches and fluff in `tells/vapor.rs` (which also feeds `VaporFog` to the
+  `tells/weathered.rs` and the humidity-driven pillars of vapor over one heat
+  patch in three and over fluff, and a small dense-fog cloud over the other heat
+  patches, in `tells/vapor.rs` (which also feeds `VaporFog` to the
   ground fog pass; every third row of a kind is baked plain by
   `influence::plain_rows`), `AnomalyDischarged`), thrown nuts (G), the marked road's
   27 poles, the Garage's

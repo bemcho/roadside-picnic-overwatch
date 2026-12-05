@@ -65,8 +65,11 @@ struct GroundFog {
     // Dense vapor over the nearest heat patches and fluff: each (x, z, radius,
     // strength), none where the strength is 0.
     vapor: array<vec4<f32>, 4>,
-    // The vapor's top (m above the ground) and its extinction (1/m).
+    // The vapor's top (m above the ground) and its extinction (1/m), and the
+    // top of a small cloud (0 while none stands).
     vapor_look: vec4<f32>,
+    // Per vapor source, 1 where it is a heat patch's small cloud.
+    vapor_cloud: vec4<f32>,
 }
 
 @group(1) @binding(0) var<uniform> ground: GroundFog;
@@ -129,26 +132,39 @@ struct FogSample {
     top: f32,
 }
 
-// Over a heat patch or burning fluff the fog is replaced by dense vapor: it
-// thickens and rises, and fades into the surrounding fog over the rim of the
-// patch, so there is no clean fog line.
-fn vapor_over_patches(p: vec3<f32>, h: f32, curl: f32, fog: FogSample) -> FogSample {
-    var k = 0.0;
-    for (var i = 0u; i < 4u; i += 1u) {
-        let source = ground.vapor[i];
-        let across = distance(p.xz, source.xy);
-        k = max(k, source.w * (1.0 - smoothstep(source.z * 0.45, source.z, across)));
-    }
+// Thickens the fog to dense vapor up to `top` over a source, by `k` (0-1).
+fn thicken(fog: FogSample, k: f32, top_height: f32, h: f32, curl: f32) -> FogSample {
     var out = fog;
     if k <= 0.0 {
         return out;
     }
-    let top = ground.vapor_look.x * (0.8 + 0.4 * curl);
+    let top = top_height * (0.8 + 0.4 * curl);
     let column = smoothstep(-1.6, -0.2, h) * (1.0 - smoothstep(top - 2.0, top, h));
     let dense = ground.vapor_look.y * column * (0.7 + 0.6 * curl);
     out.top = max(out.top, mix(out.top, top, k));
     out.extinction = max(out.extinction, mix(out.extinction, dense, k));
     return out;
+}
+
+// Over a heat patch or burning fluff the fog is replaced by dense vapor: it
+// thickens and rises, and fades into the surrounding fog over the rim of the
+// patch, so there is no clean fog line. A heat patch without pillars stands
+// a small, low cloud of it instead; the curl noise drifts with the wind.
+fn vapor_over_patches(p: vec3<f32>, h: f32, curl: f32, fog: FogSample) -> FogSample {
+    var pillars = 0.0;
+    var cloud = 0.0;
+    for (var i = 0u; i < 4u; i += 1u) {
+        let source = ground.vapor[i];
+        let across = distance(p.xz, source.xy);
+        let k = source.w * (1.0 - smoothstep(source.z * 0.45, source.z, across));
+        if ground.vapor_cloud[i] > 0.5 {
+            cloud = max(cloud, k);
+        } else {
+            pillars = max(pillars, k);
+        }
+    }
+    let out = thicken(fog, pillars, ground.vapor_look.x, h, curl);
+    return thicken(out, cloud, ground.vapor_look.z, h, curl);
 }
 
 fn hash2(p: vec2<f32>) -> f32 {
@@ -428,7 +444,9 @@ fn march_clouds(camera: vec3<f32>, ray: vec3<f32>, end: f32, jitter: f32) -> vec
 fn march_ground_fog(camera: vec3<f32>, ray: vec3<f32>, end: f32, jitter: f32) -> vec4<f32> {
     var transmittance = 1.0;
     var scattered = vec3(0.0);
-    if ground.weather.x * ground.weather.y <= 0.0 {
+    // No fog tendency leaves nothing to march, unless a small cloud stands.
+    let vapor_on = max(ground.vapor_look.x, ground.vapor_look.z) > 0.0;
+    if ground.weather.y <= 0.0 || (ground.weather.x <= 0.0 && !vapor_on) {
         return vec4(scattered, transmittance);
     }
     // Most clearance the ray can lose per meter over rising ground.
@@ -448,7 +466,7 @@ fn march_ground_fog(camera: vec3<f32>, ray: vec3<f32>, end: f32, jitter: f32) ->
         }
         let cell = textureSampleLevel(field_texture, field_sampler, uv, 0.0);
         let h = p.y - (cell.r + cell.g);
-        let ceiling = max(mix(ground.shape.y, ground.harmont.y, cell.a), ground.vapor_look.x * 1.3) + 0.6;
+        let ceiling = max(mix(ground.shape.y, ground.harmont.y, cell.a), max(ground.vapor_look.x, ground.vapor_look.z) * 1.3) + 0.6;
         if h > ceiling {
             if descent <= 0.0 {
                 break;
