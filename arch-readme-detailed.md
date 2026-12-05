@@ -2900,7 +2900,14 @@ Why it is built this way:
   restores through `FromIterator<Collectible>`, which re-checks the slots.
   The hangar's stash (`zone/locker.rs`) holds a second list, `Stored` (64 at
   most, the `stashed` line); F at the locker moves things between it and
-  `Inventory` without touching `Claimed`.
+  `Inventory` without touching `Claimed`. The locker stands by the field-notes
+  poster (south wall, west of it). What F will do there, `locker::Use::now`
+  (one pure rule over `Inventory` and `Stored`), is the HUD's prompt line within
+  `REACH` and its tip up to `TIP_RANGE` (`locker::tip`: the band and the
+  grounded-and-free check); `update_vehicle_prompt` ranks it below the lift and
+  the vehicle prompt and hides it in a cut scene. It shares the screen with a
+  table's artifact readout and the hover tooltip (their own slots), as the
+  tables stand within 5 m of the locker.
 - **Props carried as markers are a third hoard** (`zone/carry.rs`,
   `world/dressing/moved.rs`). A dressing row's index is its `Hoard::Prop`
   id, so the `carried` line, `Weight::of`, the slot and helper rules and the
@@ -2916,6 +2923,14 @@ Why it is built this way:
   change, because a carried prop may be put down in a tile far from its
   own. `drop_on_death` places carried props on the drop ring instead of
   releasing them, so where they fell is saved.
+  The hangar's loose props (`world/base/props.rs::LOOSE_PROPS`) are carryable
+  rows too, with ids from `dressing::LOOSE_FIRST` (0xFF00) up: `baked_row(id)`,
+  `carryable`, `baked_spot` and `resolve_prop` answer for them, so they ride
+  the carried, stashed, placed and dropped paths and the save lines unchanged
+  and need no table of their own in the save. A const table, not baked rows,
+  because a DressingLab rebake must not renumber what saves hold.
+  `dressing::spawn_loose_props` lays them once; a big one's pillars come
+  from `loose_pillars` (`row_pillars`), lifted while it is away.
   Row indices are not stable across a DressingLab rebake (unlike the
   append-only stash table), so the save writes each prop's baked spot
   beside its id and `world::resolve_prop` finds the row lying there on

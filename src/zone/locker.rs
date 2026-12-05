@@ -24,6 +24,9 @@ use crate::world::{Slung, carryable};
 pub(crate) const CAPACITY: usize = 64;
 /// How near the stalker stands to the locker's middle for F to use it, in meters.
 pub(crate) const REACH: f32 = 2.0;
+/// How near the stalker stands to the locker's middle for the HUD to tell what
+/// F will do there once they step up, in meters. Past `REACH`, so a tip, not F's prompt.
+pub(crate) const TIP_RANGE: f32 = 4.0;
 
 /// The locker prop; the entity carries its `Collider` and `Describe`.
 #[derive(Component)]
@@ -55,6 +58,28 @@ impl FromIterator<Collectible> for Stored {
             }
         }
         stored
+    }
+}
+
+/// What F does at the locker right now: all it has to tell the stalker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Use {
+    /// Puts what is carried in the stash.
+    Stash,
+    /// Takes the last thing stored back.
+    Retrieve,
+}
+
+impl Use {
+    /// What F would do for these hands and this stash, as `use_locker` decides
+    /// it; none when it would do nothing (a full stash with hands full too, or
+    /// nothing carried and nothing stored).
+    pub(crate) fn now(inventory: &Inventory, stored: &Stored) -> Option<Self> {
+        if !inventory.carried().is_empty() {
+            (!stored.is_full()).then_some(Self::Stash)
+        } else {
+            (!stored.items().is_empty()).then_some(Self::Retrieve)
+        }
     }
 }
 
@@ -124,21 +149,42 @@ type OnFoot<'w, 's> = Query<
 /// What the stalker could climb into instead.
 type Seats<'w, 's> = Query<'w, 's, (&'static Seat, &'static Transform), Without<Player>>;
 
+/// On both feet and free to act, as for a pickup: not mid-air or in a roll.
+fn free_to_act(locomotion: &Locomotion) -> bool {
+    locomotion.grounded && locomotion.action == AvatarAction::Free
+}
+
+/// How far the nearest locker's middle is from `feet`, along the ground.
+pub(crate) fn distance_to(
+    feet: Vec3,
+    lockers: &Query<&GlobalTransform, With<Locker>>,
+) -> Option<f32> {
+    lockers
+        .iter()
+        .map(|locker| locker.translation().xz().distance(feet.xz()))
+        .min_by(f32::total_cmp)
+}
+
+/// What the HUD tells a stalker `distance` from the locker, a few steps off:
+/// `using` (what F will do there), when they are past F's reach but within
+/// `TIP_RANGE`, grounded and free to act. In reach, F's own prompt speaks
+/// instead. The caller leaves out what is not walking about: driving,
+/// physical recovery, the pause, a cut scene.
+pub(crate) fn tip(distance: f32, locomotion: &Locomotion, using: Option<Use>) -> Option<Use> {
+    let off_by_a_few_steps = distance > REACH && distance <= TIP_RANGE;
+    using.filter(|_| off_by_a_few_steps && free_to_act(locomotion))
+}
+
 pub(crate) fn within_reach<'a>(
     feet: Vec3,
     locomotion: &Locomotion,
     lockers: &Query<&GlobalTransform, With<Locker>>,
     seats: impl Iterator<Item = (&'a Seat, &'a Transform)>,
 ) -> bool {
-    // On both feet and free to act, as for a pickup: not mid-air or in a roll.
-    if !locomotion.grounded || locomotion.action != AvatarAction::Free {
+    if !free_to_act(locomotion) {
         return false;
     }
-    let near = lockers
-        .iter()
-        .map(|locker| locker.translation().xz().distance(feet.xz()))
-        .min_by(f32::total_cmp)
-        .filter(|&distance| distance <= REACH);
+    let near = distance_to(feet, lockers).filter(|&distance| distance <= REACH);
     let Some(near) = near else {
         return false;
     };
@@ -568,6 +614,82 @@ mod tests {
                 interaction_is_left(&app),
                 "case {case}: F is not the locker's"
             );
+        }
+    }
+
+    fn standing() -> Locomotion {
+        let mut motion = Locomotion::default();
+        motion.stand_still();
+        motion
+    }
+
+    #[test]
+    // What F will do follows what is true now: carried things go in (unless
+    // the stash is full), empty hands take the last thing back, else nothing.
+    fn use_follows_what_is_carried_and_stored() {
+        let mut inventory = Inventory::default();
+        let empty = Stored::default();
+        let stocked: Stored = [small(5)].into_iter().collect();
+        assert_eq!(Use::now(&inventory, &empty), None, "nothing either way");
+        assert_eq!(Use::now(&inventory, &stocked), Some(Use::Retrieve));
+        inventory.take(small(0), true).expect("room to carry");
+        assert_eq!(Use::now(&inventory, &empty), Some(Use::Stash));
+        assert_eq!(
+            Use::now(&inventory, &stocked),
+            Some(Use::Stash),
+            "F never swaps"
+        );
+        let full: Stored = (0..CAPACITY as u16).map(|id| loot(id + 100)).collect();
+        assert!(full.is_full());
+        assert_eq!(Use::now(&inventory, &full), None, "nothing would fit");
+    }
+
+    #[test]
+    // The tip speaks past F's reach and no farther than `TIP_RANGE`, edges
+    // exact: in reach F's own prompt takes over.
+    fn the_tip_shows_only_between_reach_and_tip_range() {
+        let motion = standing();
+        assert!(REACH < TIP_RANGE);
+        for (distance, shown) in [
+            (0.0, false),
+            (REACH, false),
+            (REACH + 0.01, true),
+            (3.0, true),
+            (TIP_RANGE, true),
+            (TIP_RANGE + 0.01, false),
+            (20.0, false),
+        ] {
+            assert_eq!(
+                tip(distance, &motion, Some(Use::Stash)).is_some(),
+                shown,
+                "at {distance} m"
+            );
+        }
+    }
+
+    #[test]
+    // The tip repeats what F will do, and says nothing when F would do nothing.
+    fn the_tip_names_the_use_and_is_silent_without_one() {
+        let motion = standing();
+        for using in [Use::Stash, Use::Retrieve] {
+            assert_eq!(tip(3.0, &motion, Some(using)), Some(using));
+        }
+        assert_eq!(tip(3.0, &motion, None), None);
+    }
+
+    #[test]
+    // Mid-air, taking off or rolling the stalker is not free to act: no tip.
+    fn the_tip_waits_for_a_stalker_on_the_ground_and_free_to_act() {
+        assert_eq!(tip(3.0, &standing(), Some(Use::Stash)), Some(Use::Stash));
+        for case in 0..4 {
+            let mut motion = standing();
+            match case {
+                0 => motion.grounded = false,
+                1 => motion.action = AvatarAction::Airborne,
+                2 => motion.action = AvatarAction::Takeoff,
+                _ => motion.action = AvatarAction::Roll,
+            }
+            assert_eq!(tip(3.0, &motion, Some(Use::Stash)), None, "case {case}");
         }
     }
 }

@@ -208,7 +208,7 @@ pub(in crate::zone) fn raise_vapor(
     time: Res<Time>,
     weather: Res<Weather>,
     tier: Option<Res<GpuTier>>,
-    anomalies: Query<(&Anomaly, &Cycle, &Children)>,
+    anomalies: Query<(&Anomaly, &Cycle, &Children), Without<Cloud>>,
     mut pillars: Query<(&Pillar, &mut Transform, &mut Visibility)>,
 ) {
     let t = time.elapsed_secs();
@@ -533,13 +533,69 @@ mod tests {
 
     #[test]
     fn fluff_and_pillared_patches_keep_their_fog_strengths() {
+        // Literals, so a change to the curve shows: clear air gives none,
+        // a thick fog gives a big patch 1 and a small one half.
         assert_eq!(vapor_strength(0.0, 12.0), 0.0);
-        let fluff = pillared(Vec3::new(10.0, 0.0, 0.0), 12.0);
-        let fog = vapor_sources(Vec3::ZERO, 0.0, [fluff].into_iter());
+        assert_eq!(vapor_strength(0.7, 12.0), 1.0);
+        assert_eq!(vapor_strength(0.7, 6.0), 0.5);
+        let fluff = || pillared(Vec3::new(10.0, 0.0, 0.0), 12.0);
+        let fog = vapor_sources(Vec3::ZERO, 0.0, [fluff()].into_iter());
         assert_eq!(fog, VaporFog::default(), "pillars: no fog, no vapor");
-        let fluff = pillared(Vec3::new(10.0, 0.0, 0.0), 12.0);
-        let fog = vapor_sources(Vec3::ZERO, 0.7, [fluff].into_iter());
-        assert_eq!(fog.sources[0].w, vapor_strength(0.7, 12.0));
+        let fog = vapor_sources(Vec3::ZERO, 0.7, [fluff()].into_iter());
+        assert_eq!(fog.sources[0].w, 1.0);
+        let small = vapor_sources(Vec3::ZERO, 0.7, [pillared(Vec3::X, 6.0)].into_iter());
+        assert_eq!(small.sources[0].w, 0.5);
+    }
+
+    /// The rows below row 151 that keep their pillars: the plain heat rows
+    /// (`PINNED` in `zone/influence.rs`), written out.
+    const PILLARED_BELOW_151: [u16; 12] = [82, 85, 88, 96, 106, 111, 117, 121, 129, 141, 147, 150];
+
+    #[test]
+    fn the_pillared_heat_rows_below_151_are_the_pinned_ones() {
+        let (_, heat) = heat_rows();
+        let below: Vec<u16> = pillared_rows(&heat)
+            .into_iter()
+            .filter(|&row| row < 151)
+            .collect();
+        assert_eq!(below, PILLARED_BELOW_151);
+    }
+
+    #[test]
+    fn dressing_the_real_rows_clouds_exactly_the_heat_rows_not_every_third() {
+        let (rows, heat) = heat_rows();
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .add_systems(Update, dress_vapor);
+        // Every row of every kind, interleaved as in the Zone.
+        for (index, row) in rows.iter().enumerate() {
+            app.world_mut().spawn((
+                Anomaly {
+                    kind: row.kind,
+                    index: index as u16,
+                    radius: row.radius,
+                    shape: row.shape,
+                },
+                Transform::default(),
+            ));
+        }
+        app.update();
+        let world = app.world_mut();
+        let mut clouded: Vec<u16> = world
+            .query_filtered::<&Anomaly, With<Cloud>>()
+            .iter(world)
+            .map(|anomaly| anomaly.index)
+            .collect();
+        clouded.sort_unstable();
+        let third: Vec<u16> = heat.iter().copied().skip(2).step_by(3).collect();
+        let expected: Vec<u16> = heat
+            .iter()
+            .copied()
+            .filter(|row| !third.contains(row))
+            .collect();
+        assert_eq!(clouded, expected);
     }
 
     #[test]
