@@ -43,7 +43,7 @@ use ui::UiPlugin;
 use world::WorldPlugin;
 use zone::ZonePlugin;
 
-fn main() {
+fn main() -> AppExit {
     // A separate launch path; never install stock gameplay or saves in the
     // sandbox. Reject an unsupported explicit flag rather than starting a save.
     if std::env::args()
@@ -53,7 +53,7 @@ fn main() {
         #[cfg(all(feature = "experimental-ragdoll", not(target_arch = "wasm32")))]
         {
             player::ragdoll_experiment::run();
-            return;
+            return AppExit::Success;
         }
         #[cfg(not(all(feature = "experimental-ragdoll", not(target_arch = "wasm32"))))]
         {
@@ -125,7 +125,8 @@ fn main() {
     ));
     #[cfg(all(feature = "experimental-ragdoll", target_os = "linux"))]
     player::ragdoll_experiment::timing::install(&mut app);
-    app.run();
+    // The app's exit code is the process's: `gpu_check`'s bail-out is an error.
+    app.run()
 }
 
 /// Quits the app when Q is pressed.
