@@ -334,8 +334,7 @@ pub(super) fn fly_nuts(
         // Whatever the kind and whether it reacts, a nut that comes down in
         // one gives it away on the map.
         if let Some((anomaly, ..)) = landed_in {
-            // RED-TEMP commands.entity(anomaly).insert(Found);
-            let _ = anomaly;
+            commands.entity(anomaly).insert(Found);
         }
         let wet = terrain.water_depth_at(at.x, at.z) > 0.05;
         let on = land_nut(
