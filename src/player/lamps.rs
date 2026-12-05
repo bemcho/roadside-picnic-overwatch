@@ -26,8 +26,9 @@ pub(crate) enum NightLamp {
 
 /// How the stalker's head lamp is switched. `Auto` (the default) follows the
 /// dark; a press of the toggle key flips it to a manual `On` or `Off`, which
-/// holds through day and night until the next press. It is not saved: a new
-/// game or a load spawns the lamp fresh at `Auto`.
+/// holds through day and night until the next press. Nothing about it is
+/// saved: a new game or a load from the splash spawns the lamp fresh at
+/// `Auto` (a load in place keeps the running stalker, and its choice).
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) enum HeadLampMode {
     /// Follows the dark: lit at night, dark by day.
