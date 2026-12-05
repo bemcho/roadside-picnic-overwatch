@@ -263,9 +263,8 @@ fn draw_aim_reticle(
     (window, cameras): (Single<&Window, With<PrimaryWindow>>, Aim),
     (stalkers, galoshes): (Thrower, Query<(), With<Galosh>>),
     (view, chosen): (Res<State<InventoryView>>, Res<Chosen>),
-    look: Option<Res<AimLook>>,
+    (look, mut commands): (Option<Res<AimLook>>, Commands),
     mut preview: Single<(Entity, &mut AimPreview, &mut Transform, &mut Visibility)>,
-    mut commands: Commands,
 ) {
     let (entity, shown, pose, visibility) = &mut *preview;
     **visibility = Visibility::Hidden;
