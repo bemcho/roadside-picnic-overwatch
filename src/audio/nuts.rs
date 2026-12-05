@@ -216,7 +216,7 @@ mod tests {
         assert!(clink(30.0).is_some());
         assert!(clink(46.0).is_none());
         // An xs bald's slam is heard to 3 m past its edge, an xxl one's to 25.
-        let slam = |across, class| {
+        let slam = |across, class: SizeClass| {
             let reach = Reach::Within(class.sound_reach());
             settings((across, reach), pan, &mode)
         };
