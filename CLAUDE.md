@@ -40,7 +40,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - Walk into a rock, building or other solid to **climb** onto it; the cordon walls,
   checkpoints, trees and guards can't be climbed
 - **Space** — jump when standing, with immediate takeoff and no ordinary landing lock
-- **B** — deliberate forward roll at rest; hold WASD to roll forward, backward or
+- **Q / E / 2 / 3** — Roll left / right / forward / back relative to the stalker’s facing. Rolls start immediately. Tap for 2 m on firm ground without a load, or hold the same key to extend up to 6 m at two seconds. WASD steers during travel.
   sideways relative to the stalker's starting facing. Input stays camera-relative
   and the roll retains that facing. Steer lightly during the roll (no queued
   airborne roll).
@@ -61,7 +61,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
   last one taken down a step ahead, toward the pointer, to mark an anomaly; a
   stone is thrown instead to where the pointer's aim ring lies (12 m at most)
 - **Ctrl** (hold) — crawl prone
-- **E** — enter or exit the armored vehicle, the galosh while it stands, or the
+- **F** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
   stuck with you aboard (in time); in Chapter 1, by the full empty, lift it; on foot within 2 m of the stash
   locker in the hangar (when no vehicle is at least as near), unload everything you carry into
@@ -73,7 +73,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
   call the rescue helicopter to winch you up and fly you home, or, at the
   wheel of the car, to lift the car home with you in it; it follows you if
   you move
-- **X** / **Z** — on Chapter 4's walk (E and H do nothing then): **X**, "Down!",
+- **X** / **Z** — on Chapter 4's walk (F and H do nothing then): **X**, "Down!",
   drops Arthur prone for 4 s or until X again, and stops him if he has bolted
   for a hazard (within 1.5 s); **Z**, "Wait", holds him where he stands until Z
   again, and Red coming back within 2 m of him then cuts the trail so it
@@ -81,12 +81,12 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **Mouse wheel** — zoom from over the shoulder out to the whole map; pitch steepens with zoom
 - **Right mouse drag** — rotate the camera
 - **Arrow keys / middle drag / screen edges** — roam the camera freely
-- **F** — toggle the free camera (hold the view where it is) and following the stalker
+- **P** — toggle the free camera (hold the view where it is) and following the stalker
 - **C** — find the stalker: the camera returns to following them from wherever it roams
 - **Mouse pointer** — hover over a site, landmark, building, water, creature,
   the car or an exhibit for its description (unsurveyed places show only their kind)
 - **T** (hold) — time-lapse the day/night cycle (40× speed)
-- **Esc** — pause / resume; during a Chapter 1 or 4 cut scene, **Esc** or
+- **Esc** — pause / resume. To exit, click **Quit**, then **Quit** again to confirm; during a Chapter 1 or 4 cut scene, **Esc** or
   **Enter** skips it
 - **I** — open / close the list of what the stalker carries (four small things and
   one big; the game goes on). A big thing (a death lamp, a full empty) is lifted
@@ -113,13 +113,13 @@ stalker's world position (X, Y, Z in meters; Y is up).
   right click on a pin rubs it out, a left drag on one moves it. Up to 64
   pins, saved with the game, never revealing anything
 - **N** — mute / unmute game audio
-- **V** — lift / restore the fog of war (for testing)
+- **F7** — lift / restore the fog of war (for testing)
 - **K** — highlight every anomaly, and ring and name every artifact still lying in the Zone (for testing)
 - **F5** — pause and open the save list (six slots; a used one asks before
   overwriting). The autosave also writes every minute, after danger (an
   anomaly passed close, the Perimeter crossed, a chapter finished) and on quitting
 - **L** (paused) — open the load list: load a save in place, replay a chapter, start anew
-- **Q** — quit
+- **F12** — save and quit during a native run launched with `--agent-playtest`
 - Start with `cargo run --release -- --new` to begin afresh, or `-- --continue` to
   load the newest save, past the splash's load list
 - `cargo run --release -- --vram <GB>` caps the video memory the game uses:

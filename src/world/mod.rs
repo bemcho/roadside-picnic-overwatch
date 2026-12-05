@@ -66,7 +66,7 @@ pub(crate) use cordon::{in_zone, inside_yard};
 pub(crate) use dressing::BOGS;
 pub(crate) use dressing::{Carryable, baked_spot, carryable, resolve_prop};
 #[cfg(test)]
-pub(crate) use dressing::{heft, row_count as dressing_row_count};
+pub(crate) use dressing::{heft, prop_spots, row_count as dressing_row_count};
 #[cfg(test)]
 pub(crate) use dump::{
     Ground, grade, in_yard, metal_distance, near_site, polyline_distance, zone_footprints,
@@ -255,7 +255,7 @@ impl Plugin for WorldPlugin {
                 weather::light_the_sky,
                 places::survey_around_stalker,
                 places::find_sites.run_if(resource_exists::<places::SitesFound>),
-                rescue::offer_rescue,
+                rescue::offer_rescue.before(crate::player::move_player),
                 rescue::flash_pad_beacons,
                 borscht::light_borscht_windows,
                 ground_fog::update_ground_fog,

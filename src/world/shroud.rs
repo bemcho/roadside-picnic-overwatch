@@ -9,7 +9,7 @@
 //! shadow passes. What frustum culling may not cull (`NoFrustumCulling`, such
 //! as the locator ring), the terrain and the water always stay.
 //!
-//! V lifts and restores the shroud, for testing.
+//! F7 lifts and restores the shroud, for testing.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
@@ -101,7 +101,7 @@ fn toggle_shroud(
     shroud: Res<State<Shroud>>,
     mut next: ResMut<NextState<Shroud>>,
 ) {
-    if keys.just_pressed(KeyCode::KeyV) {
+    if keys.just_pressed(KeyCode::F7) {
         next.set(match shroud.get() {
             Shroud::Covered => Shroud::Lifted,
             Shroud::Lifted => Shroud::Covered,

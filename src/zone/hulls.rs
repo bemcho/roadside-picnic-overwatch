@@ -156,7 +156,7 @@ pub(crate) fn machine_effect(kind: AnomalyKind, phase: Phase, inside: bool) -> H
 
 /// Whether the wreck `kind` makes keeps its crew aboard: a hull sunk in the
 /// colloid or stuck on scalding ground stays where it was taken, and whoever
-/// is in it must get out (E) before the anomaly has them as it has someone
+/// is in it must get out (F) before the anomaly has them as it has someone
 /// standing there. Every other wreck throws its crew out.
 pub(crate) fn strands_crew(kind: AnomalyKind) -> bool {
     matches!(kind, AnomalyKind::WitchsJelly | AnomalyKind::HeatPatch)

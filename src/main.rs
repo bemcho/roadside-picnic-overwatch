@@ -117,8 +117,7 @@ fn main() -> AppExit {
             UiPlugin,
             SavePlugin,
         ))
-        .add_systems(Update, toggle_pause.run_if(in_state(AppState::InGame)))
-        .add_systems(Update, quit_on_q.run_if(in_state(AppState::InGame)));
+        .add_systems(Update, toggle_pause.run_if(in_state(AppState::InGame)));
     #[cfg(not(target_arch = "wasm32"))]
     app.add_plugins((
         RamSourcePlugin,
@@ -139,11 +138,4 @@ fn main() -> AppExit {
     player::ragdoll_experiment::timing::install(&mut app);
     // The app's exit code is the process's: `gpu_check`'s bail-out is an error.
     app.run()
-}
-
-/// Quits the app when Q is pressed.
-fn quit_on_q(keys: Res<ButtonInput<KeyCode>>, mut exits: MessageWriter<AppExit>) {
-    if keys.just_pressed(KeyCode::KeyQ) {
-        exits.write(AppExit::Success);
-    }
 }

@@ -12,6 +12,7 @@ mod map_pins;
 mod map_view;
 pub(crate) use inventory::{Chosen, thing_to_throw};
 pub(crate) use map::map_is_open;
+mod pause;
 mod saves;
 mod splash;
 pub mod text;
@@ -69,7 +70,10 @@ struct VehiclePrompt;
 struct RescuePanel;
 
 #[derive(Component)]
-struct HudControls;
+struct HudControls {
+    driving: bool,
+    muted: bool,
+}
 
 /// Banner shown while the camera roams free of the stalker.
 #[derive(Component)]
@@ -107,7 +111,7 @@ struct ArtifactReadoutDescription;
 
 /// Root marker for the pause menu overlay.
 #[derive(Component)]
-struct PauseMenuRoot;
+pub(super) struct PauseMenuRoot;
 
 /// A UI root's layout mode before the death splash took the screen.
 #[derive(Component)]
@@ -118,6 +122,7 @@ impl Plugin for UiPlugin {
         app.add_plugins((
             splash::SplashPlugin,
             saves::SavesPlugin,
+            pause::PausePlugin,
             inventory::InventoryPlugin,
             curtain::CurtainPlugin,
             FrameTimeDiagnosticsPlugin::new(20),
@@ -189,9 +194,7 @@ impl Plugin for UiPlugin {
             (death::restore_colour, restore_other_ui),
         )
         .add_systems(OnEnter(CutScene::Playing), (hide_hud, map::close_map))
-        .add_systems(OnExit(CutScene::Playing), show_hud)
-        .add_systems(OnEnter(InGamePhase::Paused), spawn_pause_menu)
-        .add_systems(OnExit(InGamePhase::Paused), despawn_pause_menu);
+        .add_systems(OnExit(CutScene::Playing), show_hud);
     }
 }
 
@@ -353,13 +356,17 @@ fn spawn_hud(mut commands: Commands) {
 
         // Bottom-left corner: controls hint.
         hud.spawn((
-            HudControls,
-            Text::new(text::HUD_CONTROLS_HINT),
+            HudControls {
+                driving: false,
+                muted: false,
+            },
+            Text::new(text::controls_hint(false, false)),
             TextFont {
                 font_size: FontSize::Px(16.0),
                 ..default()
             },
-            TextColor(Color::srgb(0.7, 0.7, 0.65)),
+            TextColor(Color::srgb(0.94, 0.94, 0.88)),
+            TextShadow::default(),
             Node {
                 position_type: PositionType::Absolute,
                 bottom: Val::Px(12.0),
@@ -659,16 +666,39 @@ fn update_rescue_panel(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn update_vehicle_prompt(
     phase: Res<State<InGamePhase>>,
     audio: Res<AudioMode>,
-    player: Query<(&Transform, &Locomotion, Option<&Driving>), With<Player>>,
-    (seats, stranded): (Query<(&Transform, &Seat)>, Query<&Stranded>),
+    player: Query<
+        (
+            &Transform,
+            &Locomotion,
+            Option<&Driving>,
+            Has<crate::player::ExclusiveAvatarPose>,
+            Has<crate::world::Slung>,
+        ),
+        With<Player>,
+    >,
+    (seats, stranded, lockers): (
+        Query<(&Seat, &Transform), Without<Player>>,
+        Query<&Stranded>,
+        Query<&GlobalTransform, With<crate::zone::locker::Locker>>,
+    ),
+    (chapter, expedition, inventory, stored): (
+        Option<Res<crate::story::Chapter>>,
+        Option<Res<State<crate::states::Expedition>>>,
+        Res<crate::zone::inventory::Inventory>,
+        Res<crate::zone::locker::Stored>,
+    ),
     mut prompts: Query<&mut Text, (With<VehiclePrompt>, Without<HudControls>)>,
-    mut controls: Query<&mut Text, With<HudControls>>,
+    mut controls: Query<(&mut Text, &mut HudControls)>,
 ) {
-    let (Ok((feet, locomotion, driving)), Ok(mut prompt), Ok(mut controls)) =
-        (player.single(), prompts.single_mut(), controls.single_mut())
+    let (
+        Ok((feet, locomotion, driving, recovering, slung)),
+        Ok(mut prompt),
+        Ok((mut controls, mut mode)),
+    ) = (player.single(), prompts.single_mut(), controls.single_mut())
     else {
         return;
     };
@@ -676,31 +706,46 @@ fn update_vehicle_prompt(
         .and_then(|driving| stranded.get(driving.0).ok())
         .map(|stranded| stranded_warning(stranded.0));
     let driving = driving.is_some();
-    let hint = if *phase.get() == InGamePhase::Paused {
+    let hint = if *phase.get() != InGamePhase::Running || slung {
         ""
     } else if let Some(warning) = warning {
         warning
     } else if driving {
         text::HUD_EXIT_VEHICLE
+    } else if recovering
+        || expedition.is_some_and(|s| *s.get() == crate::states::Expedition::UnderWay)
+    {
+        ""
+    } else if chapter.is_some_and(|c| crate::story::can_lift_here(&c, feet.translation)) {
+        text::HUD_LIFT
+    } else if crate::zone::locker::within_reach(
+        feet.translation,
+        locomotion,
+        &lockers,
+        seats.iter(),
+    ) {
+        if !inventory.carried().is_empty() {
+            text::HUD_STASH
+        } else if !stored.items().is_empty() {
+            text::HUD_RETRIEVE
+        } else {
+            ""
+        }
     } else if seats
         .iter()
-        .any(|(at, seat)| seat.can_enter(locomotion, at, feet.translation))
+        .any(|(seat, at)| seat.can_enter(locomotion, at, feet.translation))
     {
         text::HUD_ENTER_VEHICLE
     } else {
         ""
     };
-    let controls_hint = match (driving, *audio == AudioMode::Muted) {
-        (false, false) => text::HUD_CONTROLS_HINT,
-        (false, true) => text::HUD_CONTROLS_MUTED,
-        (true, false) => text::HUD_DRIVER_CONTROLS,
-        (true, true) => text::HUD_DRIVER_MUTED,
-    };
+    let muted = *audio == AudioMode::Muted;
     if prompt.0 != hint {
         prompt.0 = hint.to_owned();
     }
-    if controls.0 != controls_hint {
-        controls.0 = controls_hint.to_owned();
+    if (mode.driving, mode.muted) != (driving, muted) {
+        controls.0 = text::controls_hint(driving, muted);
+        *mode = HudControls { driving, muted };
     }
 }
 
@@ -913,77 +958,6 @@ fn nearest_artifact<'a>(
         .map(|(_, index)| index)
 }
 
-fn spawn_pause_menu(mut commands: Commands) {
-    let root = commands
-        .spawn((
-            PauseMenuRoot,
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                ..default()
-            },
-        ))
-        .id();
-
-    commands.entity(root).with_children(|menu| {
-        // Dimmed full-screen backdrop.
-        menu.spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Px(0.0),
-                left: Val::Px(0.0),
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
-        ));
-
-        // Centered "PAUSED" label.
-        menu.spawn((
-            Text::new(text::PAUSE_TITLE),
-            TextLayout::justify(Justify::Center),
-            TextFont {
-                font_size: FontSize::Px(40.0),
-                ..default()
-            },
-            TextColor(Color::srgb(0.9, 0.9, 0.85)),
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Percent(45.0),
-                left: Val::Percent(0.0),
-                width: Val::Percent(100.0),
-                ..default()
-            },
-        ));
-
-        // Below it: resume hint.
-        menu.spawn((
-            Text::new(text::PAUSE_HINT),
-            TextLayout::justify(Justify::Center),
-            TextFont {
-                font_size: FontSize::Px(18.0),
-                ..default()
-            },
-            TextColor(Color::srgb(0.7, 0.7, 0.65)),
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Percent(52.0),
-                left: Val::Percent(0.0),
-                width: Val::Percent(100.0),
-                ..default()
-            },
-        ));
-    });
-}
-
-fn despawn_pause_menu(mut commands: Commands, roots: Query<Entity, With<PauseMenuRoot>>) {
-    for root in &roots {
-        commands.entity(root).despawn();
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use std::time::Duration;
@@ -1027,6 +1001,7 @@ pub(crate) mod tests {
         .add_sub_state::<Expedition>()
         .add_sub_state::<InventoryView>()
         .init_resource::<crate::zone::inventory::Inventory>()
+        .init_resource::<crate::zone::locker::Stored>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         // The open map takes the wheel, the pointer's motion and typed notes.
@@ -1348,7 +1323,7 @@ pub(crate) mod tests {
     #[test]
     fn the_pause_menu_is_laid_out_as_ui() {
         let mut world = World::new();
-        RunSystemOnce::run_system_once(&mut world, spawn_pause_menu)
+        RunSystemOnce::run_system_once(&mut world, pause::spawn_pause_menu)
             .expect("the pause menu spawns");
         let mut roots = world.query_filtered::<Has<Node>, With<PauseMenuRoot>>();
         let rooted = roots.iter(&world).collect::<Vec<_>>();
