@@ -17,6 +17,7 @@ use crate::assets::UhdFiles;
 use crate::assets::ram_source::RamFill;
 use crate::assets::uhd;
 use crate::launch::{DEFAULT_VRAM_GB, LaunchOptions};
+use crate::player::{Died, Who};
 use crate::states::AppState;
 
 use super::recovery::handle_render_error;
@@ -57,9 +58,11 @@ impl Plugin for GpuScansPlugin {
             .insert_resource(RenderErrorHandler(handle_render_error))
             .init_resource::<UploadQueue>()
             .add_message::<ScanTraffic>()
+            .add_message::<Died>()
             .add_systems(
                 First,
-                (track_vram_budget, note_resident_scans).run_if(in_state(AppState::InGame)),
+                (track_vram_budget, note_resident_scans, note_stalker_death)
+                    .run_if(in_state(AppState::InGame)),
             )
             .add_systems(Startup, settle_gpu_tier)
             .add_systems(Update, (measure_scans, release_scan_parts).chain())
@@ -175,6 +178,18 @@ fn held_back(settings: &mut GltfLoaderSettings) {
 fn estimate_scans(fill: Res<RamFill>, mut scans: ResMut<GpuScans>) {
     for &(path, len) in fill.file_lens() {
         scans.estimate(path, len);
+    }
+}
+
+/// The stalker's death starts the respawn: the scans leave headroom for the
+/// base's uploads and the shadow maps made again there (`GpuScans::relocating`).
+fn note_stalker_death(
+    mut died: MessageReader<Died>,
+    mut scans: ResMut<GpuScans>,
+    time: Res<Time<Real>>,
+) {
+    if died.read().any(|died| died.who == Who::Stalker) {
+        scans.relocating(time.elapsed_secs());
     }
 }
 

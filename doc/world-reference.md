@@ -3830,7 +3830,16 @@ the stalker stands still.
   echo and recovers too. Any other render error, or a fourth recovery within a
   minute, quits as before, so a lasting error cannot make the screen flash. A
   full device recovery is not an option: the terrain, roads and scenery
-  meshes are render-only and could not be uploaded again. Measured on the 6 GB RTX 2060 (with five tree species): peak RSS
+  meshes are render-only and could not be uploaded again. The respawn after
+  the stalker's death is the one planned spike: the base's own uploads (its
+  spot lights' shadow maps) land and the sun's shadow map (268 MB at High) is
+  made again on a card the Zone's scans had filled to its budget (a car death
+  in bald 0 on the 2060 logged `Out of Memory` and 14 validation errors,
+  recovered by the above). So a `Died` of the stalker starts
+  `GpuScans::relocating`: for `RELOCATE_SECONDS` (15, past the 6 s splash) the
+  scans leave `PREFILL_HEADROOM_GB` free as behind the entry curtain, and
+  `plan` drops the least recently shown unwanted scans down to it before the
+  teleport lands. Measured on the 6 GB RTX 2060 (with five tree species): peak RSS
   9.3–11.7 GiB, the fill 3.3 GB in 10–14 s warm or cold, 1.4–2.1 GB of scans
   on the GPU. All 42 scans of then would take about 4.4 GiB on the GPU, so every one
   would stay from a driver budget of about 7.4 GiB (a 10 GB card); that is an

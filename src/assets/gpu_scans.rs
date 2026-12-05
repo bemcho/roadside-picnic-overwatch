@@ -50,6 +50,14 @@ pub const GPU_BYTES_PER_FILE_BYTE: f32 = 1.65;
 /// world's own uploads still land, every admission leaves it free
 /// (`GpuScans::entering`); past it, wanted and pinned scans keep the full budget.
 pub const PREFILL_HEADROOM_GB: f32 = 0.5;
+/// Seconds after the stalker's death in which the scans leave
+/// `PREFILL_HEADROOM_GB` free, as behind the entry curtain: the death splash
+/// runs about 6 s, then the respawn teleport lands the hangar's own uploads
+/// (its spot lights' shadow maps, meshes) on a card the Zone's scans had
+/// filled, and the sun's shadow map (268 MB at High) is made again; that
+/// allocation ran out of memory (main 3e3f80d, RTX 2060, `Out of Memory` and
+/// 14 validation errors at the respawn).
+pub const RELOCATE_SECONDS: f32 = 15.0;
 /// Seconds a dropped scan's bytes may take to leave the driver's usage before
 /// they stop holding room for other scans. Rendering lets go of a scan within
 /// a few frames, but wgpu's allocator keeps freed memory in its blocks (32-128
@@ -201,6 +209,10 @@ pub struct GpuScans {
     /// The world still uploads behind the entry curtain: every admission
     /// leaves `PREFILL_HEADROOM_GB` free.
     entering: bool,
+    /// Until when (seconds of real time) the world is about to be relocated:
+    /// scans leave `PREFILL_HEADROOM_GB` free, evicting down to it
+    /// (`relocating`).
+    relocating_until: Option<f32>,
     /// The game's VRAM use at the driver's last reading, for the frame trace.
     usage: Option<u64>,
     // Ordered, so equal distances and ages resolve the same way every run.
@@ -234,6 +246,19 @@ impl GpuScans {
     /// The entry curtain lifted: wanted and pinned scans may fill the whole budget.
     pub fn entered(&mut self) {
         self.entering = false;
+    }
+
+    /// The stalker died at `now`: the respawn teleport will upload the base's
+    /// world and re-make the shadow maps, so for `RELOCATE_SECONDS` the scans
+    /// leave `PREFILL_HEADROOM_GB` free, the next `plan`s dropping the
+    /// furthest unwanted scans to it before the teleport lands.
+    pub fn relocating(&mut self, now: f32) {
+        self.relocating_until = Some(now + RELOCATE_SECONDS);
+    }
+
+    /// Whether `relocating` still holds at `now`.
+    fn is_relocating(&self, now: f32) -> bool {
+        self.relocating_until.is_some_and(|until| now < until)
     }
 
     /// A new live budget; the next `plan` evicts down to it if needed.
@@ -422,7 +447,17 @@ impl GpuScans {
     pub fn plan(&mut self, now: f32) -> Admission {
         let mut admission = Admission::default();
         self.begin_plan(now);
-        if self.resident_bytes() > self.budget {
+        // While relocating, the headroom is no budget the scans may use.
+        let relocating = self.is_relocating(now);
+        if !relocating {
+            self.relocating_until = None;
+        }
+        let limit = if relocating {
+            self.budget.saturating_sub(gib(PREFILL_HEADROOM_GB))
+        } else {
+            self.budget
+        };
+        if self.resident_bytes() > limit {
             // The budget shrank. Drop one scan per plan: the reading's numbers lag the GPU's frees.
             admission.evict.extend(self.evict_over_budget(now));
         } else {
@@ -495,7 +530,7 @@ impl GpuScans {
     /// Bytes admission leaves free: `PREFILL_HEADROOM_GB` behind the entry
     /// curtain (`entering`), none past it.
     fn reserve(&self) -> u64 {
-        if self.entering {
+        if self.entering || self.relocating_until.is_some() {
             gib(PREFILL_HEADROOM_GB)
         } else {
             0
@@ -1196,6 +1231,30 @@ mod tests {
 
         scans.entered();
         assert_eq!(scans.plan(1.0).load, ["tree"], "the curtain is up");
+    }
+
+    #[test]
+    fn a_death_leaves_the_headroom_free_before_the_respawn_lands() {
+        let mut scans = GpuScans::new(gib(1.0));
+        fake_loaded(&mut scans, "old", 450 * MB, 0.0);
+        fake_loaded(&mut scans, "new", 450 * MB, 1.0);
+        assert!(scans.plan(2.0).evict.is_empty(), "900 MB fit 1 GiB");
+
+        scans.relocating(3.0);
+        assert_eq!(
+            scans.plan(4.0).evict,
+            ["old"],
+            "down to 1 GiB less the headroom"
+        );
+        assert!(scans.plan(5.0).evict.is_empty(), "450 MB fit 512 MB");
+
+        // It lapses: the whole budget is the scans' again.
+        let lapsed = 3.0 + RELOCATE_SECONDS + 1.0;
+        fake_loaded(&mut scans, "again", 450 * MB, lapsed);
+        assert!(
+            scans.plan(lapsed + 1.0).evict.is_empty(),
+            "900 MB fit 1 GiB"
+        );
     }
 
     #[test]
