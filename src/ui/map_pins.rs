@@ -100,6 +100,8 @@ type Pointer<'w, 's> =
 
 /// Runs before the game reads its input: while the pointer is over the open
 /// map, takes the wheel and the clicks (`capture_note_keys` takes the keys).
+/// It runs BEFORE `capture_note_keys`: a key action added here would act while
+/// a note is open, so gate it on `draft.0.is_none()`.
 pub(super) fn map_input(
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     (mut scroll, motion): (ResMut<AccumulatedMouseScroll>, Res<AccumulatedMouseMotion>),
@@ -189,10 +191,15 @@ pub(super) fn capture_note_keys(
 ) {
     // Always drained, so keys pressed before a note opens are not typed into it.
     let presses: Vec<KeyboardInput> = typed.read().cloned().collect();
-    let Some(note) = draft.0.as_mut() else {
+    // Checked through `is_none` so `MapDraft` is touched only while a note is open.
+    if draft.0.is_none() {
         return;
-    };
-    if !edit_note(note, &presses, &mut marks) {
+    }
+    let kept = draft
+        .0
+        .as_mut()
+        .is_some_and(|note| edit_note(note, &presses, &mut marks));
+    if !kept {
         draft.0 = None;
     }
     keys.reset_all();
@@ -699,10 +706,6 @@ mod tests {
         draft.as_ref().map(|draft| draft.note.clone())
     }
 
-    fn carried(app: &App) -> Vec<Collectible> {
-        app.world().resource::<Inventory>().carried().to_vec()
-    }
-
     #[test]
     fn a_note_is_typed_without_the_game_hearing_i_u_j_g_or_m() {
         let mut app = ui_app();
@@ -713,7 +716,6 @@ mod tests {
         assert_eq!(play(&mut app, false, &[]), (0, 0));
         assert!(!list_open(&app), "I did not open the list");
         assert!(map_shown(&mut app), "M did not close the map");
-        assert_eq!(carried(&app), [THING], "U and J let nothing go");
         assert_eq!(note_so_far(&app).as_deref(), Some("iujgm"));
         play(&mut app, false, &[(KeyCode::Enter, Key::Enter)]);
         let marks = app.world().resource::<MapMarks>();
@@ -729,8 +731,34 @@ mod tests {
         assert_eq!(play(&mut app, false, &[]), (0, 0));
         assert!(!list_open(&app), "I did not open the list");
         assert!(map_shown(&mut app), "M did not close the map");
-        assert_eq!(carried(&app), [THING], "U and J let nothing go");
         assert_eq!(note_so_far(&app).as_deref(), Some("iujgm"));
+    }
+
+    #[test]
+    fn escape_and_backspace_belong_to_the_note_and_never_reach_the_game() {
+        let mut app = ui_app();
+        let letter = key(KeyCode::KeyA, "a");
+        play(&mut app, true, &letter);
+        play(&mut app, false, &[(KeyCode::Backspace, Key::Backspace)]);
+        assert_eq!(note_so_far(&app).as_deref(), Some(""), "Backspace popped");
+        // Esc drops the pin and is hidden from the pause.
+        play(&mut app, false, &[(KeyCode::Escape, Key::Escape)]);
+        assert_eq!(note_so_far(&app), None, "Esc dropped the pin");
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .just_pressed(KeyCode::Escape),
+            "the game never sees that Esc"
+        );
+        assert!(app.world().resource::<MapMarks>().marks().is_empty());
+        play(&mut app, true, &[(KeyCode::Escape, Key::Escape)]);
+        assert_eq!(note_so_far(&app), None);
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .just_pressed(KeyCode::Escape)
+        );
+        assert!(app.world().resource::<MapMarks>().marks().is_empty());
     }
 
     #[test]

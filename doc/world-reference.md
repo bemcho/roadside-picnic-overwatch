@@ -104,7 +104,7 @@ is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 `PreUpdate` after `InputSystems`, clearing what it takes): the camera does not
 zoom and the click gives no order; with a note open, `map_pins::capture_note_keys`
 (chained right after it) takes every key press for the note and clears them with
-`reset_all`, so no game key reaches the game. The player's own pins (`ui/map_pins.rs`,
+`reset_all`, so the game sees none of them. The player's own pins (`ui/map_pins.rs`,
 `world::MapMarks`, at most `MARK_CAP` = 64): right click on the map drops a
 red-pencil cross (`pin_mark`) and opens a one-line note (up to `NOTE_CHARS` =
 40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
