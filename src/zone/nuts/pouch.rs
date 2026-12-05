@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-use crate::player::{Driving, Dying, Player};
+use crate::player::{Driving, Dying, Player, Respawn};
 use crate::save::SaveRestored;
 use crate::zone::collect::{Collected, Hoard, in_pickup_reach};
 use crate::zone::field::AnomalyField;
@@ -106,13 +106,22 @@ pub(in crate::zone) fn refill_from_stashes(
     }
 }
 
-pub(in crate::zone) fn clear_probes_on_load(
+/// A load replaces the pouch the save holds and a respawn ends the throw the
+/// stalker died with: what was in the air is dropped, so nothing the old game
+/// set off comes down in an anomaly once they are home. A laid probe is the
+/// stalker's own line into the Zone and stays through a respawn; a load has
+/// no nut to keep, so it takes every one.
+pub(in crate::zone) fn clear_probes_on_reset(
     mut commands: Commands,
-    mut restored: MessageReader<SaveRestored>,
-    probes: Query<Entity, With<Nut>>,
+    (mut respawns, mut restored): (MessageReader<Respawn>, MessageReader<SaveRestored>),
+    probes: Query<(Entity, &Nut)>,
 ) {
-    if restored.read().count() > 0 {
-        for probe in &probes {
+    let loaded = restored.read().count() > 0;
+    if !loaded && respawns.read().count() == 0 {
+        return;
+    }
+    for (probe, nut) in &probes {
+        if loaded || !nut.resting {
             commands.entity(probe).despawn();
         }
     }
@@ -147,6 +156,49 @@ mod tests {
                 Transform::from_translation(at),
             ))
             .id()
+    }
+
+    /// A nut on its way down.
+    fn flying(app: &mut App, at: Vec3) -> Entity {
+        app.world_mut()
+            .spawn((
+                Nut {
+                    velocity: Vec3::Y,
+                    resting: false,
+                    slammed: false,
+                    order: 1,
+                    shown: None,
+                    lost: false,
+                },
+                Transform::from_translation(at),
+            ))
+            .id()
+    }
+
+    #[test]
+    // A load keeps no nut at all; a death's respawn drops the one in the air
+    // and keeps the ones laid down, the stalker's own line into the Zone.
+    fn a_reset_drops_what_the_old_game_left_in_the_air() {
+        let mut app = App::new();
+        app.add_message::<Respawn>()
+            .add_message::<SaveRestored>()
+            .add_systems(Update, clear_probes_on_reset);
+        let laid = lay(&mut app, Vec3::X * 2.0, false);
+        let airborne = flying(&mut app, Vec3::Y);
+        app.world_mut().write_message(Respawn);
+        app.update();
+        let world = app.world();
+        assert!(
+            world.get_entity(airborne).is_err(),
+            "the throw ends with the life"
+        );
+        assert!(
+            world.get_entity(laid).is_ok(),
+            "the laid probe stays for the next walk"
+        );
+        app.world_mut().write_message(SaveRestored);
+        app.update();
+        assert!(app.world().get_entity(laid).is_err(), "a load keeps no nut");
     }
 
     #[test]

@@ -1873,10 +1873,13 @@ the stalker stands still.
   the limits** (`zone/reveal.rs`, component `Reveal`): when the stalker's
   own act finds an anomaly (a nut, stone or other thing thrown or laid
   coming down in it, a nut flying over a reacting one, their death in it) or
-  the stalker or the car they drive steps into its footprint (judged at
+  the stalker or the car they drive comes into its footprint (judged at
   their height, as every body is, so a jump over a low anomaly or the
-  helicopter's flight home, slung under it, is no entry, and by their own
-  step only, so a shimmer drifting over a standing stalker is none), the true
+  helicopter's flight home, slung under it, is no entry; and only when the
+  position they are judged by has changed into it, so a shimmer drifting over
+  a standing stalker is none; driving, that position is the vehicle's own
+  origin, where the stalker rides, not the hull's seat height the anomaly
+  judges their crew at), the true
   `Footprint` outline (`footprint_outline`, a linked bolt's whole gap) is
   traced 0.15 m over the ground in a bright cyan-white gizmo line 4 px wide
   (so it stays readable at every zoom; the outline itself is never
@@ -1885,8 +1888,9 @@ the stalker stands still.
   outside a footprint and restart nothing, so a ring of them round a large
   anomaly outlasts the trace: the duration is a ruling to confirm with the
   player. A load in place, a death's respawn and the save going back into the
-  Zone clear the traces of the save they left and count the place they land
-  as where the stalker starts, not a step. It is not saved, pencils nothing
+  Zone clear the traces of the save they left, in the frame they land and
+  before the drawing, and count the place they are put as where the stalker
+  starts, not a step. It is not saved, pencils nothing
   (`Found` alone does) and a creature's death or K starts none. Otherwise each is
   invisible or near so until the stalker's own act finds it (`Found`, which
   only pencils it on the map); one pure rule (`effect`) says what it
@@ -2677,7 +2681,9 @@ the stalker stands still.
   throw only clicks, and a stash adds up to five. A brief HUD readout shows
   the count when it changes. The save keeps
   `nuts N` (older saves start full); loading clears loose probes from the
-  replaced session, not the saved bald impacts. The 60 loose-probe limit is
+  replaced session, not the saved bald impacts, and a death's respawn drops
+  the ones still in the air (a laid probe stays, the stalker's line in). The
+  60 loose-probe limit is
   separate; exceeding it drops the oldest. To read from the
   tactical camera a nut (3.5 cm) carries a 30 cm off-white rag. It uses
   reflected light, not an emissive glint; only a heat patch still makes

@@ -2854,17 +2854,26 @@ Why it is built this way:
 - **An interaction reveals the limits** (`reveal.rs`): the sites that insert
   `Found` for the stalker's own act (`nuts::fly_nuts`, `thrown::{throw_carried,
   find_by_landing}`, `anomalies::find_killer`) insert `Reveal` with it, and
-  `reveal_entered` inserts it when the stalker's (or their car's) position
-  newly lies inside an anomaly the `AnomalyField` judges at their height
-  (`near(here, 0.0)`), by their own step only: `Without<Slung>` (the rescue
-  flight judges nothing) and the entry set is compared only across a frame
-  the position changed, so a drifting shimmer sweeping a standing stalker
-  starts nothing. It removes every `Reveal` on `LoadSave`, `Respawn` and
-  `SaveRestored`, counting the place the save or respawn lands them as where
-  they start. `age_reveals` runs its clock (6 s hold, 2 s fade, only while
-  `Running` and out of a cut scene) and `draw_reveals` traces
+  `reveal_entered` inserts it when the position the stalker (or the car they
+  drive, at its own origin) is judged by has changed since the frame before
+  and newly lies inside an anomaly the `AnomalyField` judges at their height
+  (`near(here, 0.0)`): `Without<Slung>` (the rescue flight judges nothing),
+  and nothing is judged in the frame the position is first seen, so a drifting
+  shimmer sweeping a standing stalker starts nothing. It removes every
+  `Reveal` on `LoadSave`, `Respawn` and `SaveRestored`, and the plugin orders
+  it after every producer and before `draw_reveals`, so a trace set off in the
+  frame a reset lands is never drawn; the place the save, the respawn or the
+  restore puts them is taken as where they start, on the first frame after the
+  reset that sees them (a respawn's move home comes a frame later than the
+  message), not as a step. `age_reveals` runs its clock (6 s hold, 2 s fade,
+  only while `Running` and out of a cut scene) and `draw_reveals` traces
   `footprint_outline` as a `RevealGizmos` linestrip. Nothing reads it but the
   drawing.
+- **A reset drops what the old game left moving** (`nuts/pouch.rs`,
+  `clear_probes_on_reset`): a load or a respawn takes every nut out of the air
+  before `fly_nuts` runs, so nothing the replaced game threw can come down in
+  an anomaly once the stalker is home; a load also clears the resting ones
+  (`SaveRestored`), while a death keeps them as the stalker's line in.
 - **K highlights every anomaly** (`highlight.rs`), a testing aid like F7:
   gizmo outlines at the near plane through `footprint_outline` (the one
   helper every footprint shape goes through) and projected UI names.

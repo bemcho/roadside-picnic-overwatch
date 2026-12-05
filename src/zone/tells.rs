@@ -1631,6 +1631,10 @@ mod tests {
             for index in kept {
                 let (mut app, anomaly) = dressed_row(kind, kind.radius(), index, None);
                 assert!(drawn(&mut app, anomaly) > 0, "{kind:?} row {index} kept");
+                assert!(
+                    !app.world().entity(anomaly).contains::<Mesh3d>(),
+                    "{kind:?} row {index}: the anomaly's own entity draws nothing"
+                );
             }
             let hidden = rows_of(kind, false, 3);
             // The shadow's three rows are the story's, all kept, so only the
@@ -1642,6 +1646,10 @@ mod tests {
                 let (mut app, anomaly) = dressed_row(kind, kind.radius(), index, None);
                 let children = descendants(&mut app, anomaly);
                 assert_eq!(drawn(&mut app, anomaly), 0, "{kind:?} row {index} hidden");
+                assert!(
+                    !app.world().entity(anomaly).contains::<Mesh3d>(),
+                    "{kind:?} row {index}: the anomaly's own entity draws nothing"
+                );
                 assert!(
                     children
                         .iter()

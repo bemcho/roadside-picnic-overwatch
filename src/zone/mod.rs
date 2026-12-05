@@ -166,7 +166,7 @@ impl Plugin for ZonePlugin {
                     anomalies::heal_on_respawn,
                     anomalies::stop_hearts,
                     (
-                        nuts::pouch::clear_probes_on_load,
+                        nuts::pouch::clear_probes_on_reset,
                         nuts::throw_nut,
                         nuts::throw_asked_nuts,
                         nuts::trim_nuts,
