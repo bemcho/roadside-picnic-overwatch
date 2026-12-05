@@ -1847,8 +1847,17 @@ the stalker stands still.
   wherever they face (on foot or on the galosh's deck; hidden with them in the
   car), and the galosh lights a 4·10⁷ lm searchlight over its bow while it is
   flown or flies itself home. Both cast shadows. The car keeps its own lamps,
-  lit whenever it is driven (`sync_spotlight`). Test
-  `lamps_shine_only_in_the_dark_and_the_bow_lamp_only_in_flight`.
+  lit whenever it is driven (`sync_spotlight`). The **O** key toggles the
+  stalker's head lamp by hand: automatic night lighting is the default, and a
+  press flips it to a manual on or off that holds through day and night until
+  the next press (it does nothing while paused, in a cut scene, dead, in the
+  car, or while a map note is being typed). The choice is not saved: a load or
+  a new game starts back at automatic. Tests
+  `automatic_lamp_follows_the_dark`, `a_press_flips_the_lamp`,
+  `a_manual_choice_holds_across_dusk_and_dawn`, `no_toggle_while_a_note_a_scene_or_the_wheel_has_the_keys`,
+  `the_bow_lamp_shines_only_in_the_dark_and_in_flight`,
+  `the_toggle_press_flips_the_head_lamp_in_the_world` and
+  `the_toggle_does_nothing_at_the_wheel`.
 - **Anomalies** (`src/zone/{anomalies,field,tells}.rs`): the novel's ten kinds
   (`AnomalyKind`; what each does to a vehicle and its crew: **Vehicles
   judged and wrecked**), in a fixed table (`placements`): nine on open ground in the

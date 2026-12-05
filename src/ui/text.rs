@@ -49,7 +49,9 @@ pub fn controls_hint(driving: bool, muted: bool) -> String {
         "WASD move | Shift run | Space jump | Alt crouch | Ctrl crawl\nRoll: Q left | E right | 2 forward | 3 back (tap short, hold 2s for full distance)"
     };
     let sound = if muted { "unmute" } else { "mute" };
-    format!("{movement}\nP free camera | C follow | M map | N {sound} | Esc pause / quit")
+    format!(
+        "{movement}\nP free camera | C follow | M map | O head lamp | N {sound} | Esc pause / quit"
+    )
 }
 /// Shown while the view roams away from the stalker.
 pub const HUD_FREE_CAMERA: &str = "FREE CAMERA - P or C: follow the stalker";

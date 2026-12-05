@@ -2,12 +2,15 @@
 //! lit once the daylight goes (`WorldClock::daylight`). The head lamp shines
 //! wherever the stalker faces, on foot or on the galosh's open deck (inside
 //! the car it is hidden with them); the galosh's only while someone flies it
-//! or its course recorder brings it home.
+//! or its course recorder brings it home. The O key toggles the head lamp:
+//! automatic night lighting is the default, and a press flips it to a manual
+//! on or off that holds until the next press.
 
 use bevy::prelude::*;
 
 use super::Player;
 use super::vehicle::{Driving, Galosh};
+use crate::states::CutScene;
 use crate::world::WorldClock;
 
 /// Below this daylight the lamps come on.
@@ -21,11 +24,70 @@ pub(crate) enum NightLamp {
     Bow,
 }
 
+/// How the stalker's head lamp is switched. `Auto` (the default) follows the
+/// dark; a press of the toggle key flips it to a manual `On` or `Off`, which
+/// holds through day and night until the next press. It is not saved: a new
+/// game or a load spawns the lamp fresh at `Auto`.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum HeadLampMode {
+    /// Follows the dark: lit at night, dark by day.
+    #[default]
+    Auto,
+    /// Lit whatever the light.
+    On,
+    /// Dark whatever the light.
+    Off,
+}
+
+impl HeadLampMode {
+    /// The lamp's effective state: automatic follows the dark, a manual
+    /// choice overrides it.
+    fn lit(self, dark: bool) -> bool {
+        match self {
+            HeadLampMode::Auto => dark,
+            HeadLampMode::On => true,
+            HeadLampMode::Off => false,
+        }
+    }
+
+    /// One press of the toggle: from automatic the lamp turns to the opposite
+    /// of what it shows now; a manual choice flips to the other.
+    fn flipped(self, dark: bool) -> Self {
+        match self {
+            HeadLampMode::Auto => {
+                if dark {
+                    HeadLampMode::Off
+                } else {
+                    HeadLampMode::On
+                }
+            }
+            HeadLampMode::On => HeadLampMode::Off,
+            HeadLampMode::Off => HeadLampMode::On,
+        }
+    }
+}
+
+/// Whether a press of the toggle acts: the key must be freshly pressed and
+/// not swallowed by a note being typed, a cut scene, or the wheel. A note
+/// being typed clears the key in `map_input` before this runs, so it arrives
+/// here as no fresh press (`pressed == false`); the other two are this
+/// system's to refuse.
+fn toggle_allowed(pressed: bool, in_scene: bool, at_the_wheel: bool) -> bool {
+    pressed && !in_scene && !at_the_wheel
+}
+
+/// The galosh's searchlight shines only in the dark, and only while it is
+/// flown or flies itself home.
+fn bow_shines(dark: bool, flown: bool) -> bool {
+    dark && flown
+}
+
 /// The head lamp, at brow height a little ahead of the face, looking down
 /// the way the stalker faces (+Z) to the ground a few meters on.
 pub(super) fn head_lamp() -> impl Bundle {
     (
         NightLamp::Head,
+        HeadLampMode::Auto,
         SpotLight {
             color: LAMP_COLOR,
             intensity: 2.0e6,
@@ -60,24 +122,39 @@ pub(super) fn bow_lamp(deck: f32, bow: f32) -> impl Bundle {
     )
 }
 
-/// Whether `lamp` shines: only in the dark, and the bow lamp only while the
-/// galosh is flown or flies itself home.
-fn shines(lamp: NightLamp, dark: bool, flown: bool) -> bool {
-    dark && (lamp == NightLamp::Head || flown)
-}
-
 pub(super) fn light_night_lamps(
+    keys: Res<ButtonInput<KeyCode>>,
     clock: Res<WorldClock>,
+    scene: Option<Res<State<CutScene>>>,
     driver: Query<&Driving, With<Player>>,
     galoshes: Query<&Galosh>,
-    mut lamps: Query<(&NightLamp, &ChildOf, &mut Visibility)>,
+    mut lamps: Query<(
+        &NightLamp,
+        &ChildOf,
+        &mut Visibility,
+        Option<&mut HeadLampMode>,
+    )>,
 ) {
     let dark = clock.daylight() < DUSK;
     let driven = driver.single().ok().map(|driving| driving.0);
-    for (&lamp, parent, mut visibility) in &mut lamps {
+    let in_scene = scene.is_some_and(|scene| *scene.get() == CutScene::Playing);
+    let press = toggle_allowed(keys.just_pressed(KeyCode::KeyO), in_scene, driven.is_some());
+    for (&lamp, parent, mut visibility, mut mode) in &mut lamps {
         let owner = parent.parent();
         let flown = Some(owner) == driven || galoshes.get(owner).is_ok_and(Galosh::homing);
-        visibility.set_if_neq(if shines(lamp, dark, flown) {
+        let lit = match lamp {
+            NightLamp::Head => match mode.as_mut() {
+                Some(mode) => {
+                    if press {
+                        *mode = mode.flipped(dark);
+                    }
+                    mode.lit(dark)
+                }
+                None => dark,
+            },
+            NightLamp::Bow => bow_shines(dark, flown),
+        };
+        visibility.set_if_neq(if lit {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -90,11 +167,116 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lamps_shine_only_in_the_dark_and_the_bow_lamp_only_in_flight() {
-        assert!(shines(NightLamp::Head, true, false));
-        assert!(!shines(NightLamp::Head, false, false));
-        assert!(!shines(NightLamp::Bow, true, false));
-        assert!(shines(NightLamp::Bow, true, true));
-        assert!(!shines(NightLamp::Bow, false, true));
+    fn automatic_lamp_follows_the_dark() {
+        assert!(HeadLampMode::Auto.lit(true), "lit at night");
+        assert!(!HeadLampMode::Auto.lit(false), "dark by day");
+    }
+
+    #[test]
+    fn a_press_flips_the_lamp() {
+        // At night the automatic lamp is on, so a press turns it off.
+        assert_eq!(HeadLampMode::Auto.flipped(true), HeadLampMode::Off);
+        // By day the automatic lamp is off, so a press turns it on.
+        assert_eq!(HeadLampMode::Auto.flipped(false), HeadLampMode::On);
+        // A manual choice flips to the other.
+        assert_eq!(HeadLampMode::On.flipped(true), HeadLampMode::Off);
+        assert_eq!(HeadLampMode::Off.flipped(false), HeadLampMode::On);
+    }
+
+    #[test]
+    fn a_manual_choice_holds_across_dusk_and_dawn() {
+        // Night, automatic on: one press turns it off.
+        let mut mode = HeadLampMode::Auto;
+        mode = mode.flipped(true);
+        assert!(!mode.lit(true), "off at night after a press");
+        // Dawn: the choice holds, still off by day.
+        assert!(!mode.lit(false), "off holds through dawn");
+        // One more press turns it on by day, and that holds through dusk.
+        mode = mode.flipped(false);
+        assert!(mode.lit(false), "on by day after a press");
+        assert!(mode.lit(true), "on holds through dusk");
+    }
+
+    #[test]
+    fn no_toggle_while_a_note_a_scene_or_the_wheel_has_the_keys() {
+        // A note being typed consumes the key in `map_input` (which clears it
+        // before this runs), so the press never arrives as a fresh press.
+        assert!(!toggle_allowed(false, false, false), "note typed");
+        assert!(!toggle_allowed(true, true, false), "cut scene");
+        assert!(!toggle_allowed(true, false, true), "at the wheel");
+        assert!(toggle_allowed(true, false, false), "ordinary press");
+    }
+
+    #[test]
+    fn the_bow_lamp_shines_only_in_the_dark_and_in_flight() {
+        assert!(bow_shines(true, true));
+        assert!(!bow_shines(true, false));
+        assert!(!bow_shines(false, true));
+    }
+
+    #[test]
+    fn the_toggle_press_flips_the_head_lamp_in_the_world() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(WorldClock::at(0.0)) // midnight: dark
+            .add_systems(Update, light_night_lamps);
+        let player = app.world_mut().spawn(Player::default()).id();
+        let lamp = app.world_mut().spawn((head_lamp(), ChildOf(player))).id();
+        let lit =
+            |app: &App| *app.world().get::<Visibility>(lamp).expect("lamp") != Visibility::Hidden;
+        app.update();
+        assert!(lit(&app), "automatic on at night");
+
+        // One press turns it off, and the choice holds through dawn.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyO);
+        app.update();
+        assert!(!lit(&app), "press turned it off at night");
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset(KeyCode::KeyO);
+        app.world_mut().resource_mut::<WorldClock>().skip_to(12.0); // noon: light
+        app.update();
+        assert!(!lit(&app), "off held through dawn");
+
+        // Another press turns it on by day, and that holds through dusk.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyO);
+        app.update();
+        assert!(lit(&app), "press turned it on by day");
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset(KeyCode::KeyO);
+        app.world_mut().resource_mut::<WorldClock>().skip_to(0.0); // midnight again
+        app.update();
+        assert!(lit(&app), "on held through dusk");
+    }
+
+    #[test]
+    fn the_toggle_does_nothing_at_the_wheel() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(WorldClock::at(0.0))
+            .add_systems(Update, light_night_lamps);
+        let vehicle = app.world_mut().spawn_empty().id();
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Driving(vehicle)))
+            .id();
+        let lamp = app.world_mut().spawn((head_lamp(), ChildOf(player))).id();
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyO);
+        app.update();
+        assert_eq!(
+            *app.world().get::<HeadLampMode>(lamp).expect("lamp"),
+            HeadLampMode::Auto,
+            "the wheel keeps the automatic choice"
+        );
     }
 }
