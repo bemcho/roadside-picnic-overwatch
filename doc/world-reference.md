@@ -2483,9 +2483,13 @@ the stalker stands still.
   a nut's slam does) and the thing lies in it with none of a nut's effects.
   A landing in water deeper than 0.05 m (a nut's splash depth) or past
   `TERRAIN_HALF_SIZE` leaves no record: the claim is released and the thing
-  is at its baked spot again. No save line is added (`dropped`, `placed`). Selling or handing things to anyone is out of scope (queued).
+  is at its baked spot again, with the splash (`NutLanded`, `Water`) written at
+  once, and a jelly under the water marked `Found`: `nuts::landing_on` is the one
+  rule for what a nut or a thrown thing lands on and gives away. A thing in
+  flight is not for `collect_on_foot` (`Without<Flight>`), and a save loaded in
+  place clears every `Flight` (`clear_flights`). No save line is added (`dropped`, `placed`). Selling or handing things to anyone is out of scope (queued).
   **The hangar stash** (`zone/locker.rs`): E on foot within 2 m of the locker's
-  middle (not driving, not `Slung`, not Chapter 4's walk) unloads every carried
+  middle (grounded and free to act, not in a roll; not driving, not `Slung`, not Chapter 4's walk) unloads every carried
   thing into `Stored`, the small ones in the order taken, then the big one (no
   helper needed to set a thing down), up to 64 things; at the cap the rest stays
   carried and the HUD says the stash is full. With nothing carried E takes the
@@ -2499,10 +2503,12 @@ the stalker stands still.
   (`hide_moved_rows`, and R cannot take it again from its baked spot). Unloading
   never stores a thing twice. A vehicle seat the stalker can enter that is at
   least as near as the locker keeps E: `use_locker` runs `.before(interact_vehicle)` and
-  clears `just_pressed(E)` only when the locker is the nearest target. The
+  clears `just_pressed(E)` only when the locker is the nearest target, and
+  `.before(PickupSystems)` so `collect_on_foot` never reads that E as a takeover. The
   messages `Unloaded`, `Retrieved` and `LockerFull` give the HUD lines
-  ("Stashed: ...", "Took from the stash: ...", the full line); a refused take
-  reuses `PickupRefused`. Saved in the `stashed` line (see **Saves**).
+  ("Stashed: ...", "Took from the stash: ...", the full line; when an unload
+  stops at the cap the one line says both: "Stashed: ... The stash is full ..."); a refused take
+  reuses `PickupRefused` (not reachable today with empty hands, kept for a carry limit). Saved in the `stashed` line (see **Saves**).
   On `Died` for the stalker (`drop_on_death`) every carried thing is laid
   down the same way: a prop is placed on the drop ring, anything else is
   un-claimed and recorded in `Dropped` on that ring (one on the spot, several

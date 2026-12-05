@@ -141,6 +141,8 @@ impl Plugin for ZonePlugin {
                 Update,
                 locker::use_locker
                     .before(crate::player::interact_vehicle)
+                    // The key is gone before `collect_on_foot` reads it as a takeover.
+                    .before(PickupSystems)
                     .run_if(in_state(InGamePhase::Running))
                     .run_if(in_state(CutScene::Off)),
             )
@@ -205,7 +207,11 @@ impl Plugin for ZonePlugin {
                     // the phase of the splash.
                     remains::record_deaths.run_if(in_state(AppState::InGame)),
                     // Also while paused: a save loaded in place sets `Dropped`.
-                    (dropped::note_homes, dropped::place_dropped)
+                    (
+                        thrown::clear_flights,
+                        dropped::note_homes,
+                        dropped::place_dropped,
+                    )
                         .chain()
                         .after(inventory::drop_on_death)
                         .after(dropped::drop_carried)

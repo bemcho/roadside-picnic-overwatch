@@ -6,7 +6,8 @@
 //! on the thing's own entity is only for the eye. A big thing is not thrown.
 //! One that lands inside an anomaly gives it away as a nut does and lies in
 //! it, out of reach. One that lands in water or off the map is not recorded:
-//! it goes back to its baked spot.
+//! it goes back to its baked spot, with the splash heard at once and a jelly
+//! under the water given away as a nut gives it (`nuts::landing_on`).
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -17,8 +18,9 @@ use super::collect::{Claimed, Collectible, Hoard};
 use super::dropped::{Dropped, Grace, lay_down};
 use super::inventory::{Inventory, Weight};
 use super::nuts::aim::{landing_point, may_throw};
-use super::nuts::{Landing, NutLanded, Thrower, lies_within};
+use super::nuts::{Landing, NutLanded, Thrower, landing_on, lies_within};
 use crate::player::{Galosh, Player};
+use crate::save::SaveRestored;
 use crate::world::TERRAIN_HALF_SIZE;
 
 /// How long a thrown thing is in the air, in seconds.
@@ -65,6 +67,14 @@ pub(super) struct Reports<'w> {
     discharges: MessageWriter<'w, AnomalyDischarged>,
 }
 
+/// Whether the stalker can throw now: on foot or from the galosh's deck, not
+/// from inside the armoured car.
+fn throw_allowed(stalkers: &Thrower, galoshes: &Query<(), With<Galosh>>) -> bool {
+    stalkers
+        .single()
+        .is_ok_and(|(_, driving)| may_throw(driving, galoshes))
+}
+
 /// Pairs each throw asked for with the pointer's ground point; no throw
 /// where none is possible (at the armoured car's wheel, or no pointer on the ground).
 pub(super) fn aim_throws(
@@ -73,10 +83,9 @@ pub(super) fn aim_throws(
     (stalkers, galoshes): (Thrower, Query<(), With<Galosh>>),
     mut aimed: MessageWriter<ThrowAt>,
 ) {
-    let allowed = stalkers
-        .single()
-        .is_ok_and(|(_, driving)| may_throw(driving, &galoshes));
-    let target = pointer.ground().filter(|_| allowed);
+    let target = pointer
+        .ground()
+        .filter(|_| throw_allowed(&stalkers, &galoshes));
     for &ThrowItem(item) in asks.read() {
         if let Some(target) = target {
             aimed.write(ThrowAt { item, target });
@@ -120,29 +129,30 @@ pub(super) fn throw_carried(
         let off_map = at.abs().max_element() > TERRAIN_HALF_SIZE;
         let into = anomalies
             .iter()
-            .find(|(_, anomaly, center, link)| lies_within(anomaly, center, *link, landing));
+            .find(|(_, anomaly, center, link)| lies_within(anomaly, center, *link, landing))
+            .map(|(entity, anomaly, ..)| (entity, anomaly.kind, anomaly.index));
+        // The nut's own rule: what it lands on and what it gives away.
+        let (on, found) = landing_on(into.map(|(entity, kind, _)| (entity, kind)), wet);
+        if let Some(anomaly) = found {
+            commands.entity(anomaly).insert(Found);
+        }
         if wet || off_map || !lay_down(item, at, (&mut claimed, &mut dropped, &mut placed)) {
-            // No record: the thing is back at its baked spot.
+            // No record: the thing is back at its baked spot, and the water
+            // (or the edge) is heard at once.
             claimed.release(item);
+            report.landed.write(NutLanded { at: landing, on });
             continue;
         }
         if item.hoard != Hoard::Prop {
             grace.push(item);
         }
-        let mut on = Landing::Ground;
-        if let Some((anomaly, kind, index)) = into.map(|(e, a, ..)| (e, a.kind, a.index)) {
+        if let Some((anomaly, AnomalyKind::MosquitoBald, index)) = into {
             commands.entity(anomaly).insert(Found);
-            if kind == AnomalyKind::MosquitoBald {
-                on = Landing::Bald;
-                report.discharges.write(AnomalyDischarged {
-                    index,
-                    kind,
-                    at: landing,
-                });
-            }
-            if kind == AnomalyKind::WitchsJelly {
-                on = Landing::Water;
-            }
+            report.discharges.write(AnomalyDischarged {
+                index,
+                kind: AnomalyKind::MosquitoBald,
+                at: landing,
+            });
         }
         match things.iter_mut().find(|(_, lying, _)| **lying == item) {
             Some((thing, _, mut pose)) => {
@@ -187,6 +197,24 @@ pub(super) fn fly_thrown(
     }
 }
 
+/// A save loaded in place puts every thing where the save says: none stays in
+/// the air to land at its old target.
+pub(super) fn clear_flights(
+    mut commands: Commands,
+    mut restored: MessageReader<SaveRestored>,
+    mut dropped: ResMut<Dropped>,
+    flying: Query<Entity, With<Flight>>,
+) {
+    if restored.read().count() == 0 {
+        return;
+    }
+    // `place_dropped` skips a thing in flight: have it seat them all again.
+    dropped.set_changed();
+    for thing in &flying {
+        commands.entity(thing).remove::<Flight>();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,6 +224,7 @@ mod tests {
     use crate::zone::collect::{Collected, PickupRefused, collect_on_foot, hide_claimed};
     use crate::zone::dropped::{Laid, note_homes, place_dropped};
     use crate::zone::nuts::RANGE;
+    use bevy::ecs::system::RunSystemOnce;
     use bevy::time::TimeUpdateStrategy;
     use std::time::Duration;
 
@@ -234,6 +263,7 @@ mod tests {
             .add_message::<ThrowRefused>()
             .add_message::<NutLanded>()
             .add_message::<AnomalyDischarged>()
+            .add_message::<SaveRestored>()
             .insert_resource(Terrain::new())
             .init_resource::<Claimed>()
             .init_resource::<Inventory>()
@@ -243,6 +273,7 @@ mod tests {
             .add_systems(
                 Update,
                 (
+                    clear_flights,
                     note_homes,
                     throw_carried,
                     fly_thrown,
@@ -410,32 +441,118 @@ mod tests {
         assert_eq!(sounds[0].on, Landing::Bald, "the bald's own sound");
     }
 
-    #[test]
-    // Water and the edge of the map take no record: the thing is home again.
-    fn a_landing_in_deep_water_or_off_the_map_is_not_recorded() {
-        let (mut app, item, lying, stalker) = app();
-        let home = ground(&app, 0.5, 0.0);
-        let wet = {
-            let terrain = app.world().resource::<Terrain>();
-            let mut found = None;
-            'scan: for x in (-1500..1500).step_by(20) {
-                for z in (-1500..1500).step_by(20) {
-                    if terrain.water_depth_at(x as f32, z as f32) > 0.5 {
-                        found = Some(Vec2::new(x as f32, z as f32));
-                        break 'scan;
-                    }
-                }
-            }
-            found.expect("water on the map")
-        };
+    /// A point of deep water on the map.
+    fn deep_water(app: &App) -> Vec2 {
+        let terrain = app.world().resource::<Terrain>();
+        (-1500..1500)
+            .step_by(20)
+            .flat_map(|x| (-1500..1500).step_by(20).map(move |z| (x, z)))
+            .map(|(x, z)| Vec2::new(x as f32, z as f32))
+            .find(|at| terrain.water_depth_at(at.x, at.y) > 0.5)
+            .expect("water on the map")
+    }
+
+    /// The stalker beside `wet`, who throws the held thing into it.
+    fn throw_into_water(app: &mut App, stalker: Entity, item: Collectible) -> Vec2 {
+        let wet = deep_water(app);
         // Stand the stalker beside the water so the throw reaches it.
-        let beside = ground(&app, wet.x - 2.0, wet.y);
-        walk_to(&mut app, stalker, beside);
-        throw(&mut app, item, wet.x, wet.y);
+        let beside = ground(app, wet.x - 2.0, wet.y);
+        walk_to(app, stalker, beside);
+        drain::<NutLanded>(app);
+        throw(app, item, wet.x, wet.y);
+        wet
+    }
+
+    #[test]
+    // Water takes no record: the thing is home again, the slot is free, and
+    // the splash is heard at once.
+    fn a_landing_in_deep_water_is_not_recorded_but_splashes() {
+        let (mut app, item, lying, stalker) = app();
+        let wet = throw_into_water(&mut app, stalker, item);
         assert_eq!(carried(&app), 0, "the slot is free all the same");
         assert!(app.world().resource::<Dropped>().at(item).is_none());
         assert!(!app.world().resource::<Claimed>().contains(item));
-        app.update();
+        assert!(app.world().get::<Flight>(lying).is_none(), "it never flew");
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(
+            *app.world().get::<Visibility>(lying).expect("it is there"),
+            Visibility::Inherited,
+            "shown again at its baked spot"
+        );
+        let splashes = drain::<NutLanded>(&mut app);
+        assert_eq!(splashes.len(), 1, "{splashes:?}");
+        assert_eq!(splashes[0].on, Landing::Water);
+        assert!(splashes[0].at.xz().distance(wet) <= RANGE + 1e-3);
+    }
+
+    #[test]
+    // A jelly under the water is given away as a nut gives it away.
+    fn a_landing_in_a_jelly_under_water_marks_it_found() {
+        let (mut app, item, _, stalker) = app();
+        let wet = deep_water(&app);
+        let centre = ground(&app, wet.x, wet.y);
+        let jelly = app
+            .world_mut()
+            .spawn((
+                Anomaly::new(AnomalyKind::WitchsJelly, 2),
+                GlobalTransform::from_translation(centre),
+            ))
+            .id();
+        throw_into_water(&mut app, stalker, item);
+        assert!(app.world().get::<Found>(jelly).is_some());
+        assert!(app.world().resource::<Dropped>().at(item).is_none());
+        let splashes = drain::<NutLanded>(&mut app);
+        assert_eq!(splashes.len(), 1);
+        assert_eq!(splashes[0].on, Landing::Water);
+    }
+
+    #[test]
+    // Off the map is no record either, and it is heard.
+    fn a_landing_off_the_map_is_not_recorded_but_heard() {
+        let (mut app, item, _) = app_at_edge();
+        drain::<NutLanded>(&mut app);
+        throw(&mut app, item, TERRAIN_HALF_SIZE + 50.0, 0.0);
+        assert!(app.world().resource::<Dropped>().at(item).is_none());
+        assert!(!app.world().resource::<Claimed>().contains(item));
+        assert_eq!(carried(&app), 0);
+        assert_eq!(drain::<NutLanded>(&mut app).len(), 1);
+    }
+
+    #[test]
+    // A heat patch is given away, but only a bald is discharged.
+    fn a_non_bald_landing_marks_it_found_and_discharges_nothing() {
+        let (mut app, item, _, _) = app();
+        let centre = ground(&app, 8.0, 0.0);
+        let heat = app
+            .world_mut()
+            .spawn((
+                Anomaly::new(AnomalyKind::HeatPatch, 3),
+                GlobalTransform::from_translation(centre),
+            ))
+            .id();
+        throw(&mut app, item, 8.0, 0.0);
+        assert!(app.world().get::<Found>(heat).is_some());
+        assert!(drain::<AnomalyDischarged>(&mut app).is_empty());
+        assert!(app.world().resource::<Dropped>().at(item).is_some());
+    }
+
+    #[test]
+    // A save loaded in place while a thing is in the air: it neither lands
+    // at its old target nor clinks, and sits where the save says.
+    fn a_load_in_place_cancels_a_flight() {
+        let (mut app, item, lying, _) = app();
+        let home = ground(&app, 0.5, 0.0);
+        throw(&mut app, item, 9.0, 3.0);
+        assert!(app.world().get::<Flight>(lying).is_some());
+        // What a load does: the save's own `Dropped` and `Claimed`.
+        *app.world_mut().resource_mut::<Dropped>() = Dropped::default();
+        app.world_mut().write_message(SaveRestored);
+        for _ in 0..12 {
+            app.update();
+        }
+        assert!(app.world().get::<Flight>(lying).is_none());
         assert_eq!(
             app.world()
                 .get::<Transform>(lying)
@@ -443,10 +560,61 @@ mod tests {
                 .translation,
             home
         );
+        assert!(drain::<NutLanded>(&mut app).is_empty(), "no late clink");
+    }
 
-        let (mut app, item, _) = app_at_edge();
-        throw(&mut app, item, TERRAIN_HALF_SIZE + 50.0, 0.0);
-        assert!(app.world().resource::<Dropped>().at(item).is_none());
+    #[test]
+    // A thing in the air, whose stale transform lies at the stalker's feet,
+    // is not taken; the same thing lying still is.
+    fn a_thing_in_flight_is_not_picked_up() {
+        let (mut app, _, _, _) = app();
+        let flying = artifact(ArtifactKind::SoSo, 1);
+        let still = artifact(ArtifactKind::SoSo, 2);
+        for (item, x, z) in [(flying, 0.3, 0.2), (still, 0.3, -0.2)] {
+            let at = ground(&app, x, z);
+            let mut thing = app.world_mut().spawn((
+                item,
+                Transform::from_translation(at),
+                GlobalTransform::from_translation(at),
+                Visibility::default(),
+            ));
+            if item == flying {
+                thing.insert(Flight {
+                    from: at,
+                    to: at,
+                    t: 0.0,
+                    on: Landing::Ground,
+                });
+            }
+        }
+        for _ in 0..15 {
+            app.update();
+        }
+        let inventory = app.world().resource::<Inventory>();
+        assert!(inventory.carried().contains(&still), "the control is taken");
+        assert!(!inventory.carried().contains(&flying));
+    }
+
+    #[test]
+    // No throw from inside the armoured car; the galosh's deck and the open
+    // ground are fine.
+    fn only_the_galosh_or_the_ground_may_throw() {
+        use crate::player::Driving;
+        let (mut app, _, _, stalker) = app();
+        let allowed = |app: &mut App| {
+            app.world_mut()
+                .run_system_once(|stalkers: Thrower, galoshes: Query<(), With<Galosh>>| {
+                    throw_allowed(&stalkers, &galoshes)
+                })
+                .expect("the gate runs")
+        };
+        assert!(allowed(&mut app), "on foot");
+        let car = app.world_mut().spawn_empty().id();
+        app.world_mut().entity_mut(stalker).insert(Driving(car));
+        assert!(!allowed(&mut app), "at the armoured car's wheel");
+        let deck = app.world_mut().spawn(Galosh::default()).id();
+        app.world_mut().entity_mut(stalker).insert(Driving(deck));
+        assert!(allowed(&mut app), "on the galosh's deck");
     }
 
     /// The stalker on the map's edge, holding a thing.

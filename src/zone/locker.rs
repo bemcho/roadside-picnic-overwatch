@@ -7,12 +7,14 @@
 //! (`collect::hide_claimed`), a stored prop stays hidden because
 //! `carry::is_moved` consults `Stored`. A vehicle at least as near as the locker keeps its E
 //! (`interact_vehicle`), so this runs first and takes the key only when the
-//! locker is the nearest thing to use.
+//! locker is the nearest thing to use. Only while grounded and free to act (not
+//! in the air or a roll), as a pickup is.
 
 use bevy::prelude::*;
 
 use super::collect::{Collectible, Hoard, PickupRefused};
 use super::inventory::{Inventory, Weight};
+use crate::player::actions::AvatarAction;
 use crate::player::vehicle::Seat;
 use crate::player::{Driving, Dying, ExclusiveAvatarPose, Locomotion, Player};
 use crate::states::Expedition;
@@ -149,6 +151,10 @@ pub(super) fn use_locker(
     let Ok((feet, locomotion)) = stalker.single() else {
         return;
     };
+    // On both feet and free to act, as for a pickup: not mid-air or in a roll.
+    if !locomotion.grounded || locomotion.action != AvatarAction::Free {
+        return;
+    }
     let near = lockers
         .iter()
         .map(|locker| locker.translation().xz().distance(feet.translation.xz()))
@@ -172,6 +178,8 @@ pub(super) fn use_locker(
             Some(Ok(item)) => {
                 report.retrieved.write(Retrieved(item));
             }
+            // Unreachable with empty hands today (a slot is always free); kept
+            // for a future carry limit that could refuse a big thing.
             Some(Err(refusal)) => {
                 report.refused.write(refusal);
             }
@@ -515,6 +523,29 @@ mod tests {
                         .entity_mut(stalker)
                         .insert(ExclusiveAvatarPose);
                 }
+            }
+            press_e(&mut app);
+            assert!(stored(&app).is_empty(), "case {case}");
+            assert_eq!(carried(&app), [small(0)], "case {case}");
+            assert!(e_is_left(&app), "case {case}: E is not the locker's");
+        }
+    }
+
+    #[test]
+    // Airborne, taking off or rolling: E is left for others and nothing moves.
+    fn e_does_nothing_in_the_air_or_during_a_roll() {
+        for case in 0..4 {
+            let mut app = app();
+            carry(&mut app, &[small(0)]);
+            let mut motion = app
+                .world_mut()
+                .query_filtered::<&mut Locomotion, With<Player>>();
+            let mut motion = motion.single_mut(app.world_mut()).expect("one stalker");
+            match case {
+                0 => motion.grounded = false,
+                1 => motion.action = AvatarAction::Airborne,
+                2 => motion.action = AvatarAction::Takeoff,
+                _ => motion.action = AvatarAction::Roll,
             }
             press_e(&mut app);
             assert!(stored(&app).is_empty(), "case {case}");

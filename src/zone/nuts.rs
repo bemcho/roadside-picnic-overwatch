@@ -401,6 +401,22 @@ fn show(
     shown
 }
 
+/// What a nut, or a thrown thing, comes down on, and the anomaly that gives
+/// itself away to it: one rule for both, so a jelly under water is found by a
+/// thrown thing as by a nut.
+pub(super) fn landing_on(
+    landed_in: Option<(Entity, AnomalyKind)>,
+    wet: bool,
+) -> (Landing, Option<Entity>) {
+    match landed_in {
+        Some((anomaly, AnomalyKind::WitchsJelly)) => (Landing::Water, Some(anomaly)),
+        Some((anomaly, AnomalyKind::HeatPatch)) => (Landing::Ground, Some(anomaly)),
+        Some((_, AnomalyKind::MosquitoBald)) => (Landing::Bald, None),
+        _ if wet => (Landing::Water, None),
+        _ => (Landing::Ground, None),
+    }
+}
+
 /// Lays a nut down in what it `landed_in`, and says what it came down on.
 fn land_nut(
     commands: &mut Commands,
@@ -412,27 +428,22 @@ fn land_nut(
 ) -> Landing {
     // The streak goes; the nut lies still now.
     commands.entity(nut).despawn_children();
+    let (on, found) = landing_on(landed_in, wet);
+    if let Some(anomaly) = found {
+        commands.entity(anomaly).insert(Found);
+    }
     match landed_in {
-        Some((anomaly, AnomalyKind::WitchsJelly)) => {
-            commands.entity(anomaly).insert(Found);
-            commands.entity(nut).despawn();
-            Landing::Water
-        }
-        Some((anomaly, AnomalyKind::HeatPatch)) => {
-            commands.entity(anomaly).insert(Found);
+        Some((_, AnomalyKind::WitchsJelly)) => commands.entity(nut).despawn(),
+        Some((_, AnomalyKind::HeatPatch)) => {
             commands
                 .entity(nut)
                 .insert(MeshMaterial3d(look.glowing.clone()));
-            Landing::Ground
         }
-        Some((_, AnomalyKind::MosquitoBald)) => {
-            // Pressed flat as a coin, face up.
-            pose.scale = Vec3::new(1.7, 0.10, 1.7);
-            Landing::Bald
-        }
-        _ if wet => Landing::Water,
-        _ => Landing::Ground,
+        // Pressed flat as a coin, face up.
+        Some((_, AnomalyKind::MosquitoBald)) => pose.scale = Vec3::new(1.7, 0.10, 1.7),
+        _ => {}
     }
+    on
 }
 
 type NutCamera<'w, 's> = Query<
