@@ -2679,8 +2679,9 @@ the stalker stands still.
   copy of its own paint on `WorldInstanceReady`: `ghost_scene`), a prop's
   kit mesh and paint (`DressingKit::prop_mesh`), the stash loot's flask (the lead
   canister), else a sphere tinted by hoard (artifact, stash, prop). Every model's base
-  stands on the ground plus a 2 cm lift, or on the water's surface plus that
-  lift over a pond (`rest_height`; the ring stays on the ground). The height is
+  stands on the ground plus a 2 cm lift, or over a pond on the sampled ground height plus the
+  water depth (an estimate of the water surface, not the rendered plane) plus that
+  lift (`rest_height`; the ring stays on the ground). The height is
   sampled at the miniature's centre and does not account for its footprint
   crossing a slope or shoreline. Artifact scenes are normalized by their
   longest side, not necessarily one unit tall. It follows the list's Tab
