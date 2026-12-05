@@ -1866,18 +1866,21 @@ the stalker stands still.
   (65 of 197: ghosts 39 of 124, shimmers 25 of 70, cobwebs 1 of 3) and the
   other 132 have no mesh, particle or effect at all (no ghost leaves
   either; a hidden cobweb keeps bare, invisible thread transforms so a body
-  brushing it still tears them with the crackle, and a hidden shimmer
-  still drifts). Rows 0-40 (the story's) all keep theirs. Overall 641 of the
-  773 rows show a tell (83%), 132 none. Physics, footprint and sounds do
+  brushing it still tears them with the crackle; a kept cobweb attaches its
+  shared mesh and material to each thread child, not the anomaly root, so the
+  threads can appear and tear independently; a hidden shimmer still drifts).
+  Rows 0-40 (the story's) all keep theirs. Overall 641 of the 773 rows show a
+  tell (83%), 132 none. Physics, footprint and sounds do
   not change, and K still outlines every anomaly. **An interaction shows
   the limits** (`zone/reveal.rs`, component `Reveal`): when the stalker's
   own act finds an anomaly (a nut, stone or other thing thrown or laid
   coming down in it, a nut flying over a reacting one, their death in it) or
   the stalker or the car they drive comes into its footprint (judged at
   their height, as every body is, so a jump over a low anomaly or the
-  helicopter's flight home, slung under it, is no entry; and only when the
-  position they are judged by has changed into it, so a shimmer drifting over
-  a standing stalker is none; driving, that position is the vehicle's own
+  helicopter's flight home, slung under it, is no entry; and only when their
+  own step crosses the current footprint's edge, comparing both positions
+  against that same footprint, so a shimmer drifting over a stalker standing
+  still or stepping away is none; driving, that position is the vehicle's own
   origin, where the stalker rides, not the hull's seat height the anomaly
   judges their crew at), the true
   `Footprint` outline (`footprint_outline`, a linked bolt's whole gap) is
@@ -1889,9 +1892,10 @@ the stalker stands still.
   anomaly outlasts the trace: the duration is a ruling to confirm with the
   player. A load in place, a death's respawn and the save going back into the
   Zone clear the traces of the save they left in the frame the message
-  lands, before the drawing, and count the place they are put as where the
-  stalker starts, not a step. It is not saved, pencils nothing
-  (`Found` alone does) and a creature's death or K starts none. Otherwise each is
+  lands: in PostUpdate after Update's writers and after save restoration and
+  transform propagation, before drawing and Last's gizmo preparation. The
+  place they are put is where the stalker starts, not a step. It is not saved,
+  pencils nothing (`Found` alone does) and a creature's death or K starts none. Otherwise each is
   invisible or near so until the stalker's own act finds it (`Found`, which
   only pencils it on the map); one pure rule (`effect`) says what it
   does to a victim (offset, height, moving, prone, living), tested without a

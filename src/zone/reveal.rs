@@ -11,15 +11,16 @@
 //! acts that find an anomaly), and nothing a creature does starts it.
 //!
 //! Entering is judged like every other body: at the stalker's height, and
-//! only when the position they are judged by has changed since the frame
-//! before and is now inside the footprint. On the ground that is their own
-//! step: a jump over a low anomaly is no entry, the rescue helicopter's
+//! only when their own step crosses the current footprint's edge (the
+//! previous and current positions are judged against the same footprint).
+//! A jump over a low anomaly is no entry, the rescue helicopter's
 //! flight home (they are `Slung` under it) judges nothing, and a shimmer that
-//! drifts or is sent over a standing stalker sweeps them rather than being
-//! entered. A load in place, a death's respawn and the save going back into
-//! the Zone take them where no step of theirs did: every trace the save they
-//! came from left goes in the frame the message lands, before anything is
-//! drawn, and the place they are put is where they start.
+//! drifts or is sent over a stalker standing still or stepping away sweeps
+//! them rather than being entered. A load in place, a death's respawn and the
+//! save going back into the Zone take them where no step of theirs did:
+//! every trace the save they came from left goes in the frame the message
+//! lands, before anything is drawn, and the place they are put is where
+//! they start.
 //!
 //! The trace holds `HOLD_SECONDS` and fades over `FADE_SECONDS`, and only a
 //! thing coming down inside an anomaly or the stalker's own step into one
@@ -34,11 +35,11 @@ use std::collections::HashSet;
 
 use bevy::gizmos::config::{GizmoConfig, GizmoConfigGroup, GizmoLineConfig};
 use bevy::prelude::*;
+use bevy::transform::TransformSystems;
 
 use super::anomalies::{Anomaly, Link};
 use super::field::AnomalyField;
 use super::footprint_outline;
-use super::{anomalies, nuts, thrown};
 use crate::player::{Player, Respawn};
 use crate::save::{LoadSave, SaveRestored};
 use crate::states::{AppState, CutScene, InGamePhase};
@@ -108,62 +109,42 @@ impl Plugin for RevealPlugin {
     }
 }
 
-/// Registers the three systems in the one order that keeps a trace from
-/// outliving the save it came from: every system that can set one off runs
-/// first, then the entry rule (which also clears them on a load, a respawn or
-/// a restore), then the clock and the drawing. Runs every frame in the Zone,
-/// as a load and a respawn must be seen whichever phase the game is in when
-/// they land. A new producer of `Reveal` must be named here, or the trace it
-/// sets off can be drawn for the frame a reset lands in
-/// (`a_nut_landing_on_the_frames_a_load_lands_draws_nothing` catches that).
+/// Run after Update's reveal and reset writers, and after save restoration
+/// (which writes SaveRestored before transform propagation in PostUpdate).
+/// This also samples the actual current footprint of a drifting anomaly and
+/// draws only after clearing, before Bevy prepares the gizmo mesh in Last.
+/// Resets must be seen even while paused or on the death splash.
 fn add_reveal_systems(app: &mut App) {
     app.add_systems(
-        Update,
-        reveal_entered
-            .after(nuts::fly_nuts)
-            .after(thrown::throw_carried)
-            .after(thrown::find_by_landing)
-            .after(anomalies::find_killer)
-            .run_if(in_state(AppState::InGame)),
-    )
-    .add_systems(
-        Update,
-        age_reveals
-            .after(reveal_entered)
-            .run_if(in_state(InGamePhase::Running))
-            .run_if(in_state(CutScene::Off)),
-    )
-    .add_systems(
-        Update,
-        draw_reveals
-            .after(reveal_entered)
+        PostUpdate,
+        (
+            reveal_entered,
+            age_reveals
+                .run_if(in_state(InGamePhase::Running))
+                .run_if(in_state(CutScene::Off)),
+            draw_reveals,
+        )
+            .chain()
+            .after(TransformSystems::Propagate)
             .run_if(in_state(AppState::InGame)),
     );
 }
 
-/// What the entry rule remembers between frames: what the stalker was
-/// inside, where they stood, and whether the game is about to put them down
-/// somewhere they did not walk to.
+/// The last position and overlaps. Without a previous position the next
+/// sample is a baseline, never an entry (first spawn, sling or reset).
 #[derive(Default)]
 struct Entered {
     inside: HashSet<Entity>,
     stood_at: Option<Vec3>,
-    /// A load, a respawn or a restore has taken them out of the game's own
-    /// doing: the next place they are seen is where they start, not a step.
-    /// It is read a frame or more later, not now: a death's splash writes the
-    /// respawn where the body fell and `respawn_player` moves it home in a
-    /// later frame, and a save puts them back in `PostUpdate` after the frame
-    /// the messages arrive in.
-    pending: bool,
 }
 
 /// The stalker, or the car they drive, comes into an anomaly's footprint:
-/// it activates. What does it is a change of the position they are judged by
-/// into one, so standing in an anomaly and leaving and entering again start
-/// it afresh, while a shimmer drifting over a standing stalker does not (their
-/// position did not change into it). The field judges them at their height,
-/// as it judges every other body, and nothing is judged while the helicopter
-/// has them slung. A load, a respawn or the save going back into the Zone
+/// it activates. Their own step must cross the edge of the current footprint,
+/// so leaving and entering again starts it afresh, while a shimmer drifting
+/// over a stalker standing still or walking away does not. The field judges
+/// them at their height, as it judges every other body, and nothing is
+/// judged while the helicopter has them slung. A load, a respawn or the
+/// save going back into the Zone
 /// takes them where no step of theirs did: every trace goes in that frame,
 /// before anything is drawn, and the place they are put is where they start.
 #[allow(clippy::too_many_arguments)]
@@ -180,7 +161,9 @@ fn reveal_entered(
     revealed: Query<Entity, With<Reveal>>,
     mut entered: Local<Entered>,
 ) {
-    if loads.read().count() + respawns.read().count() + restored.read().count() > 0 {
+    let reset = loads.read().count() + respawns.read().count() > 0;
+    let restored = restored.read().count() > 0;
+    if reset || restored {
         // The trace belongs to the save it came from, and it goes now, after
         // every system that could set one off this frame and before the
         // drawing: one frame of a stale ring is one frame of a disclosure.
@@ -189,11 +172,15 @@ fn reveal_entered(
         }
         entered.inside.clear();
         entered.stood_at = None;
-        // This frame's position is not where they are left: a death's splash
-        // writes the respawn where the body fell and the walk home comes a
-        // frame later, and a save is put back in `PostUpdate`. The baseline
-        // is the next frame that sees them.
-        entered.pending = true;
+        // A death's splash writes the respawn where the body fell, and the
+        // walk home comes later. A load puts them back only after resuming.
+        // With neither old position nor overlap, the next sample is a baseline.
+        // SaveRestored, unlike the request, says the relocation has happened.
+        if restored && let Ok(pose) = stalker.single() {
+            let here = pose.translation;
+            entered.stood_at = Some(here);
+            entered.inside = field.near(here, 0.0).map(|hit| hit.entity).collect();
+        }
         return;
     }
     let Ok(pose) = stalker.single() else {
@@ -203,16 +190,20 @@ fn reveal_entered(
     };
     let here = pose.translation;
     let now: HashSet<Entity> = field.near(here, 0.0).map(|hit| hit.entity).collect();
-    let stepped = entered.stood_at.is_none_or(|was| was != here);
-    entered.stood_at = Some(here);
-    if std::mem::take(&mut entered.pending) {
-        entered.inside = now;
-        return;
-    }
+    let previous = entered.stood_at.replace(here);
     let running = *phase.get() == InGamePhase::Running && *cut_scene.get() == CutScene::Off;
-    if running && stepped {
+    if running
+        && let Some(was) = previous
+        && was != here
+        && now.difference(&entered.inside).next().is_some()
+    {
+        // Compare both positions against today's footprint, not yesterday's
+        // moving boundary. Only do the second field query on a new overlap.
+        let swept_over: HashSet<Entity> = field.near(was, 0.0).map(|hit| hit.entity).collect();
         for &entity in now.difference(&entered.inside) {
-            commands.entity(entity).insert(Reveal::new());
+            if !swept_over.contains(&entity) {
+                commands.entity(entity).insert(Reveal::new());
+            }
         }
     }
     entered.inside = now;
@@ -452,6 +443,27 @@ mod tests {
     }
 
     #[test]
+    fn drifting_onto_a_stalker_stepping_away_is_not_an_entry() {
+        let (mut app, stalker, bald) = entry_app();
+        let radius = Anomaly::new(AnomalyKind::MosquitoBald, 3).radius;
+        let beside = 10.0 + radius + 0.5;
+        walk_to(&mut app, stalker, beside);
+        assert!(!revealed(&app, bald));
+        // The bald moves farther than the stalker's step away from it.
+        app.world_mut()
+            .entity_mut(bald)
+            .insert(GlobalTransform::from_xyz(11.0, 0.0, 0.0));
+        walk_to(&mut app, stalker, beside + 0.1);
+        assert!(
+            !revealed(&app, bald),
+            "the anomaly crossed the edge, not the stalker"
+        );
+        walk_to(&mut app, stalker, 30.0);
+        walk_to(&mut app, stalker, 11.0);
+        assert!(revealed(&app, bald), "a genuine step in still counts");
+    }
+
+    #[test]
     // Another save, or a death's respawn, must not hang the trace they left
     // over the place they come back to.
     fn a_load_or_a_respawn_clears_the_trace_it_left() {
@@ -466,6 +478,7 @@ mod tests {
             app.update();
         };
         // A live trace: the stalker steps into the bald.
+        walk_to(&mut app, stalker, 0.0);
         walk_to(&mut app, stalker, 10.0);
         assert!(revealed(&app, bald), "a live trace to clear");
         messages(&mut app, false);
@@ -502,14 +515,18 @@ mod tests {
         assert!(revealed(&app, bald), "their own step in still counts");
     }
 
-    /// What the drawing sees in a frame, kept for the assertion after it.
-    #[derive(Resource, Default)]
-    struct InView(bool);
+    /// The actual gizmo preparation in Last creates a handle only for a
+    /// group that drew vertices this frame. This app has only RevealGizmos.
+    fn ring_in_view(app: &App) -> bool {
+        app.world()
+            .resource::<bevy::gizmos::GizmoHandles>()
+            .handles()
+            .values()
+            .any(Option::is_some)
+    }
 
-    /// Stands where `draw_reveals` stands: after the entry rule has run, as
-    /// its query would, so a ring it would trace shows up here.
-    fn note_rings_in_view(mut in_view: ResMut<InView>, rings: Query<&Reveal>) {
-        in_view.0 = !rings.is_empty();
+    fn load_this_frame(mut loads: MessageWriter<LoadSave>) {
+        loads.write(LoadSave(crate::save::progress_sample()));
     }
 
     /// An app with the trace's own systems, in the plugin's order, and the
@@ -525,28 +542,31 @@ mod tests {
         use super::super::{AnomalyDischarged, ZoneRoot};
 
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-            .init_asset::<Mesh>()
-            .init_asset::<StandardMaterial>()
-            .add_plugins(RevealPlugin)
-            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-                16,
-            )))
-            .insert_resource(State::new(AppState::InGame))
-            .insert_resource(State::new(InGamePhase::Running))
-            .insert_resource(State::new(CutScene::Off))
-            .insert_resource(Terrain::new())
-            .init_resource::<InView>()
-            .add_message::<LoadSave>()
-            .add_message::<Respawn>()
-            .add_message::<SaveRestored>()
-            .add_message::<ThrowNut>()
-            .add_message::<NutLanded>()
-            .add_message::<AnomalyDischarged>()
-            .add_message::<BaldHit>()
-            .add_systems(Startup, prepare_nuts)
-            .add_systems(Update, (throw_asked_nuts, fly_nuts).chain())
-            .add_systems(Update, note_rings_in_view.after(reveal_entered));
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            bevy::transform::TransformPlugin,
+        ))
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<bevy::gizmos::GizmoAsset>()
+        .add_plugins(RevealPlugin)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            16,
+        )))
+        .insert_resource(State::new(AppState::InGame))
+        .insert_resource(State::new(InGamePhase::Running))
+        .insert_resource(State::new(CutScene::Off))
+        .insert_resource(Terrain::new())
+        .add_message::<LoadSave>()
+        .add_message::<Respawn>()
+        .add_message::<SaveRestored>()
+        .add_message::<ThrowNut>()
+        .add_message::<NutLanded>()
+        .add_message::<AnomalyDischarged>()
+        .add_message::<BaldHit>()
+        .add_systems(Startup, prepare_nuts)
+        .add_systems(Update, (throw_asked_nuts, fly_nuts).chain());
         let centre = Vec2::new(-300.0, 40.0);
         let ground = |app: &App, at: Vec2| {
             let height = app.world().resource::<Terrain>().mesh_height_at(at);
@@ -560,6 +580,7 @@ mod tests {
             .spawn((
                 Anomaly::new(AnomalyKind::MosquitoBald, 0),
                 Cycle::default(),
+                Transform::from_translation(target),
                 GlobalTransform::from_translation(target),
             ))
             .id();
@@ -577,11 +598,10 @@ mod tests {
     // frame it lands in.
     fn a_nut_landing_on_the_frames_a_load_lands_draws_nothing() {
         let (mut app, bald) = nut_app();
+        app.add_systems(Update, load_this_frame);
         let mut landed = false;
         for _ in 0..200 {
-            // The load lands on every frame, the airborne nut's included.
-            app.world_mut()
-                .write_message(LoadSave(crate::save::progress_sample()));
+            // A scheduled writer sends a load every frame, including the landing.
             app.update();
             if app.world().get::<Found>(bald).is_some() {
                 landed = true;
@@ -594,7 +614,34 @@ mod tests {
             app.world().get::<Reveal>(bald).is_none(),
             "no trace outlives the save it came from"
         );
-        assert!(!app.world().resource::<InView>().0, "the drawing sees none");
+        assert!(!ring_in_view(&app), "no gizmo vertices reach Last");
+    }
+
+    #[test]
+    fn a_nut_without_a_reset_draws_a_ring_until_a_scheduled_restore() {
+        let (mut app, bald) = nut_app();
+        for _ in 0..200 {
+            app.update();
+            if app.world().get::<Found>(bald).is_some() {
+                break;
+            }
+        }
+        assert!(revealed(&app, bald), "the nut activates the bald");
+        assert!(ring_in_view(&app), "the same fixture really draws a ring");
+        // As restore_progress does, announce the reset in PostUpdate.
+        app.add_systems(
+            PostUpdate,
+            (|mut restored: MessageWriter<SaveRestored>| {
+                restored.write(SaveRestored);
+            })
+            .before(bevy::transform::TransformSystems::Propagate),
+        );
+        app.update();
+        assert!(
+            !revealed(&app, bald),
+            "the restored frame has no old component"
+        );
+        assert!(!ring_in_view(&app), "the restored frame draws no ring");
     }
 
     #[test]

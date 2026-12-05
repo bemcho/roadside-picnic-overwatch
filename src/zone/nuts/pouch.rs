@@ -117,7 +117,8 @@ pub(in crate::zone) fn clear_probes_on_reset(
     probes: Query<(Entity, &Nut)>,
 ) {
     let loaded = restored.read().count() > 0;
-    if !loaded && respawns.read().count() == 0 {
+    let respawned = respawns.read().count() > 0;
+    if !loaded && !respawned {
         return;
     }
     for (probe, nut) in &probes {
@@ -199,6 +200,23 @@ mod tests {
         app.world_mut().write_message(SaveRestored);
         app.update();
         assert!(app.world().get_entity(laid).is_err(), "a load keeps no nut");
+    }
+
+    #[test]
+    fn a_restore_and_respawn_together_do_not_drop_the_next_throw() {
+        let mut app = App::new();
+        app.add_message::<Respawn>()
+            .add_message::<SaveRestored>()
+            .add_systems(Update, clear_probes_on_reset);
+        app.world_mut().write_message(Respawn);
+        app.world_mut().write_message(SaveRestored);
+        app.update();
+        let next = flying(&mut app, Vec3::Y);
+        app.update();
+        assert!(
+            app.world().get_entity(next).is_ok(),
+            "both reset readers were consumed"
+        );
     }
 
     #[test]
