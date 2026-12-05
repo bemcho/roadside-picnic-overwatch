@@ -1141,6 +1141,18 @@ flowchart LR
   `default` and `from_cells`, marks every cell from the Perimeter wall's
   column (`PERIMETER_X` 700 m) east, so a new game and a save from before
   that rule both open with the home side clear and only the Zone shrouded.
+- The native `--survey-all` playtest aid fills every cell (`Explored::survey_all`,
+  `survey_all_cells` in `playtest_aid.rs`, PostUpdate after `RestoreProgress`, so
+  a `--continue` or a load in place cannot undo it; `resource_exists_and_changed`
+  is its one survey condition, because Bevy runs every `run_if` and
+  `resource_changed` alone panics while the game is Loading and `Explored` does
+  not exist yet). It writes only the survey: `SitesFound` stays, so the map's
+  site covers do. The shroud, the map's fog and the tooltips all follow
+  `Explored`, so one flag clears the whole Zone's smoke. The aid also inserts
+  `save::SavesOff`, which `SavePlugin`'s one writer registration
+  (`add_progress_writers`) checks, so no save file takes the fixture survey:
+  neither the autosave's minute, danger or quit request, nor an F5 slot, nor
+  F12. Loading is untouched (`src/save/mod.rs`).
 - `paint_shroud_mask` (`shroud.rs:114-136`, InGame, also while paused) repaints
   the R8 mask only when `Explored` or the `Shroud` state changed.
 - The fog pass draws the smoke (section 8.4). Drawing it there, after

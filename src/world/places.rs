@@ -270,6 +270,15 @@ impl Explored {
         Self { seen }
     }
 
+    /// Every cell surveyed, nothing left under the fog: the `--survey-all`
+    /// playtest aid (`src/playtest_aid.rs`), so a walk can judge the whole map
+    /// sheet by eye. Only the survey: the sites the stalker has not come near
+    /// stay covered on the map, which follows `SitesFound`, not this grid.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn survey_all(&mut self) {
+        self.seen.fill(true);
+    }
+
     pub(crate) fn survey(&mut self, at: Vec2) {
         let reach = (SURVEY_RANGE / SURVEY_CELL).ceil() as i32;
         let center = ((at + HALF_SIZE) / SURVEY_CELL).floor().as_ivec2();
