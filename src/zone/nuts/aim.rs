@@ -260,12 +260,18 @@ fn clear_aim_look(mut commands: Commands, previews: Query<Entity, With<AimPrevie
 }
 
 /// Whether the reticle is drawn: running, no cut scene, the map shut. The
-/// miniature follows it, so it never hangs frozen in the world.
+/// miniature follows it, so it never hangs frozen in the world. The two states
+/// exist only in `AppState::InGame`, and Bevy evaluates every run condition of a
+/// system (the `in_state` that guards it too), so outside the game they are
+/// optional and mean "not drawn" rather than a panic at the splash.
 fn reticle_is_drawn(
-    phase: Res<State<InGamePhase>>,
-    scene: Res<State<CutScene>>,
+    phase: Option<Res<State<InGamePhase>>>,
+    scene: Option<Res<State<CutScene>>>,
     maps: Query<&Visibility, With<MapOverlay>>,
 ) -> bool {
+    let (Some(phase), Some(scene)) = (phase, scene) else {
+        return false;
+    };
     *phase.get() == InGamePhase::Running && *scene.get() == CutScene::Off && !map_is_open(maps)
 }
 
@@ -835,6 +841,27 @@ mod tests {
 
     fn visibility(app: &App, preview: Entity) -> Visibility {
         *app.world().get::<Visibility>(preview).expect("visibility")
+    }
+
+    #[test]
+    fn the_reticle_conditions_do_not_panic_before_the_game_states_exist() {
+        // The splash: `AppState` is not InGame, so neither sub-state resource exists.
+        let mut app = App::new();
+        app.add_plugins(bevy::state::app::StatesPlugin)
+            .init_state::<AppState>()
+            .add_sub_state::<InGamePhase>()
+            .add_sub_state::<CutScene>()
+            .add_systems(
+                Update,
+                (
+                    (|| panic!("the reticle is not drawn at the splash")).run_if(reticle_is_drawn),
+                    hide_aim_preview.run_if(not(reticle_is_drawn)),
+                )
+                    .run_if(in_state(AppState::InGame)),
+            );
+        assert!(app.world().get_resource::<State<InGamePhase>>().is_none());
+        app.update();
+        app.update();
     }
 
     #[test]
