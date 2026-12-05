@@ -164,6 +164,7 @@ pub(super) fn collect_on_foot(
         return;
     };
     let feet = stalker.translation;
+    grace.tick(time.delta_secs());
     if !driving && !dying && !slung {
         grace.release_left(feet.xz(), &dropped);
     }

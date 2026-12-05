@@ -64,7 +64,9 @@ pub(crate) use cordon::{in_zone, inside_yard};
     all(feature = "experimental-ragdoll", not(target_arch = "wasm32"))
 ))]
 pub(crate) use dressing::BOGS;
-pub(crate) use dressing::{Carryable, baked_spot, carryable, resolve_prop};
+#[cfg(test)]
+pub(crate) use dressing::LOOSE_FIRST;
+pub(crate) use dressing::{Carryable, DressingKit, baked_spot, carryable, resolve_prop};
 #[cfg(test)]
 pub(crate) use dressing::{heft, prop_spots, row_count as dressing_row_count};
 #[cfg(test)]
@@ -98,7 +100,11 @@ pub(crate) use pylons::{PYLON_LINE, PylonLine};
 pub(crate) use quarry_ramp::CutScan;
 pub(crate) use rescue::{Errand, Recoverable, RescueMenu, Slung, drop_spot, landing_spot};
 pub(crate) use roads::{chapter_four_track, chapter_one_road, expedition_route, traffic_routes};
+#[cfg(test)]
+pub(crate) use site_covers::AUTHORED_MARKS;
 pub(crate) use site_covers::SITE_COVERS;
+#[cfg(test)]
+pub(crate) use site_covers::SITE_LETTERING;
 pub(crate) use sites::{borscht, garage_pose, golden_sphere_spot};
 #[cfg(test)]
 pub(crate) use sites::{crater_ramp, cut_scan, quarry_ramp};
@@ -176,6 +182,7 @@ impl Plugin for WorldPlugin {
             MaterialPlugin::<base::CutawayMaterial>::default(),
             MaterialPlugin::<ramp_cut::RampCutMaterial>::default(),
             MaterialPlugin::<plants::PlantMaterial>::default(),
+            MaterialPlugin::<wildlife::ColloidMaterial>::default(),
             ground_fog::GroundFogRenderPlugin,
             shroud::ShroudPlugin,
             turrets::TurretPlugin,
@@ -331,8 +338,9 @@ impl Plugin for WorldPlugin {
                 wildlife::pose_dogs
                     .after(AnimationSystems)
                     .before(TransformSystems::Propagate),
+                wildlife::wring_dogs.after(wildlife::pose_dogs),
                 wildlife::ground_fallen_dogs
-                    .after(wildlife::pose_dogs)
+                    .after(wildlife::wring_dogs)
                     .before(TransformSystems::Propagate),
             )
                 .run_if(in_state(AppState::InGame)),

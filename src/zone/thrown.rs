@@ -7,19 +7,22 @@
 //! One that lands inside an anomaly gives it away as a nut does and lies in
 //! it, out of reach. One that lands in water or off the map is not recorded:
 //! it goes back to its baked spot, with the splash heard at once and a jelly
-//! under the water given away as a nut gives it (`nuts::landing_on`). Any
-//! anomaly under the landing is marked `Found`, whatever the kind.
+//! under the water given away as a nut gives it (`nuts::landing_on`), and
+//! it is left alone for `dropped::RETURN_SETTLE_SECONDS` before it can be
+//! taken again. Any anomaly under the landing is marked `Found`, whatever the
+//! kind.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use super::anomalies::{Anomaly, AnomalyDischarged, AnomalyKind, Found, Link};
-use super::carry::{PlacedProps, Pointer};
+use super::carry::{PlacedProps, Pointer, StoneThrown, is_stone};
 use super::collect::{Claimed, Collectible, Hoard};
 use super::dropped::{Dropped, Grace, lay_down};
 use super::inventory::{Inventory, Weight};
 use super::nuts::aim::{landing_point, may_throw};
 use super::nuts::{Landing, NutLanded, Thrower, landing_on, lies_within};
+use super::reveal::Reveal;
 use crate::player::{Galosh, Player};
 use crate::save::SaveRestored;
 use crate::world::TERRAIN_HALF_SIZE;
@@ -29,7 +32,9 @@ const FLIGHT_SECONDS: f32 = 0.8;
 /// How high the arc rises over the straight line, in meters.
 const ARC_HEIGHT: f32 = 1.5;
 /// Water deeper than this takes a landing, as for a nut's splash.
-const WET_DEPTH: f32 = 0.05;
+pub(super) const WET_DEPTH: f32 = 0.05;
+/// How high above the stalker's feet a thrown thing leaves the hand, in meters.
+pub(super) const HAND_HEIGHT: f32 = 1.5;
 
 /// The stalker asks to throw a carried thing (J).
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +54,7 @@ pub(super) fn find_by_landing(
         let point = Vec3::new(at.x, 0.0, at.y);
         for (anomaly, kind, center, link) in &anomalies {
             if lies_within(kind, center, link, point) {
-                commands.entity(anomaly).insert(Found);
+                commands.entity(anomaly).insert((Found, Reveal::new()));
             }
         }
     }
@@ -70,13 +75,32 @@ pub(crate) struct Thrown(pub Collectible);
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ThrowRefused(pub Collectible);
 
-/// A thing on its arc; `place_dropped` leaves it alone until it lands.
+/// A thing on its arc; `place_dropped` leaves it alone until it lands. A
+/// stone thrown with R or J flies it too (`world::dressing::moved`).
 #[derive(Component)]
-pub(super) struct Flight {
+pub(crate) struct Flight {
     from: Vec3,
     to: Vec3,
     t: f32,
     on: Landing,
+}
+
+impl Flight {
+    /// A flight from the hand at `from` to the ground at `to`, which comes
+    /// down `on` what its landing sound is.
+    pub(crate) fn new(from: Vec3, to: Vec3, on: Landing) -> Self {
+        Self {
+            from,
+            to,
+            t: 0.0,
+            on,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn to(&self) -> Vec3 {
+        self.to
+    }
 }
 
 /// Everything a throw says.
@@ -85,6 +109,7 @@ pub(super) struct Reports<'w> {
     thrown: MessageWriter<'w, Thrown>,
     refused: MessageWriter<'w, ThrowRefused>,
     landed: MessageWriter<'w, NutLanded>,
+    stones: MessageWriter<'w, StoneThrown>,
     discharges: MessageWriter<'w, AnomalyDischarged>,
 }
 
@@ -133,7 +158,7 @@ pub(super) fn throw_carried(
         asks.clear();
         return;
     };
-    let hand = stalker.translation + Vec3::Y * 1.5;
+    let hand = stalker.translation + Vec3::Y * HAND_HEIGHT;
     for &ThrowAt { item, target } in asks.read() {
         if !inventory.carried().contains(&item) {
             continue;
@@ -154,14 +179,18 @@ pub(super) fn throw_carried(
             .map(|(entity, anomaly, ..)| (entity, anomaly.kind, anomaly.index));
         // Whatever lies under the landing is given away, wet or dry, recorded or not.
         if let Some((anomaly, ..)) = into {
-            commands.entity(anomaly).insert(Found);
+            commands.entity(anomaly).insert((Found, Reveal::new()));
         }
         // The nut's own rule for what it lands on.
         let (on, _) = landing_on(into.map(|(entity, kind, _)| (entity, kind)), wet);
         if wet || off_map || !lay_down(item, at, (&mut claimed, &mut dropped, &mut placed)) {
             // No record: the thing is back at its baked spot, and the water
-            // (or the edge) is heard at once.
+            // (or the edge) is heard at once. It settles there a few seconds,
+            // so a stalker in reach of it does not take it straight back.
             claimed.release(item);
+            if item.hoard != Hoard::Prop {
+                grace.settle(item);
+            }
             report.landed.write(NutLanded { at: landing, on });
             continue;
         }
@@ -174,6 +203,14 @@ pub(super) fn throw_carried(
                 kind: AnomalyKind::MosquitoBald,
                 at: landing,
             });
+        }
+        if is_stone(item) {
+            report.stones.write(StoneThrown {
+                row: item.id,
+                from: hand,
+                on,
+            });
+            continue;
         }
         match things.iter_mut().find(|(_, lying, _)| **lying == item) {
             Some((thing, _, mut pose)) => {
@@ -192,6 +229,20 @@ pub(super) fn throw_carried(
     }
 }
 
+#[cfg(test)]
+pub(crate) fn add_throw_test_systems(app: &mut App) {
+    app.init_resource::<Claimed>()
+        .init_resource::<Dropped>()
+        .init_resource::<Grace>()
+        .add_message::<ThrowItem>()
+        .add_message::<ThrowAt>()
+        .add_message::<Thrown>()
+        .add_message::<ThrowRefused>()
+        .add_message::<AnomalyDischarged>()
+        .add_message::<StoneThrown>()
+        .add_systems(Update, (aim_throws, throw_carried).chain());
+}
+
 /// Where a thing `t` of the way through its flight is: the straight line
 /// plus a parabola that is zero at both ends.
 fn arc(from: Vec3, to: Vec3, t: f32) -> Vec3 {
@@ -199,7 +250,7 @@ fn arc(from: Vec3, to: Vec3, t: f32) -> Vec3 {
 }
 
 /// Flies the things in the air, and sets each down with its clink.
-pub(super) fn fly_thrown(
+pub(crate) fn fly_thrown(
     mut commands: Commands,
     time: Res<Time>,
     mut flying: Query<(Entity, &mut Transform, &mut Flight)>,
@@ -243,7 +294,7 @@ mod tests {
     use crate::world::Terrain;
     use crate::zone::artifacts::{ARTIFACTS, ArtifactKind};
     use crate::zone::collect::{Collected, PickupRefused, collect_on_foot, hide_claimed};
-    use crate::zone::dropped::{Laid, note_homes, place_dropped};
+    use crate::zone::dropped::{Laid, RETURN_SETTLE_SECONDS, note_homes, place_dropped};
     use crate::zone::nuts::RANGE;
     use bevy::ecs::system::RunSystemOnce;
     use bevy::time::TimeUpdateStrategy;
@@ -283,6 +334,7 @@ mod tests {
             .add_message::<Thrown>()
             .add_message::<ThrowRefused>()
             .add_message::<NutLanded>()
+            .add_message::<StoneThrown>()
             .add_message::<AnomalyDischarged>()
             .add_message::<SaveRestored>()
             .insert_resource(Terrain::new())
@@ -449,6 +501,10 @@ mod tests {
             .id();
         throw(&mut app, item, 8.0, 0.0);
         assert!(app.world().get::<Found>(bald).is_some());
+        assert!(
+            app.world().get::<Reveal>(bald).is_some(),
+            "and shows its limits for a moment"
+        );
         let discharges = drain::<AnomalyDischarged>(&mut app);
         assert_eq!(discharges.len(), 1);
         assert_eq!(discharges[0].index, 4);
@@ -520,6 +576,47 @@ mod tests {
             splashes[0].at.xz().distance(wet) < 1.0,
             "the splash is where it was aimed: {splashes:?}"
         );
+    }
+
+    /// The stalker standing 0.6 m from a thing lying at the water's edge,
+    /// holding it: the thing's baked spot is in reach of where they stand.
+    fn app_at_the_water() -> (App, Collectible, Vec2) {
+        let (mut app, item, lying, stalker) = app();
+        let wet = deep_water(&app);
+        let spot = ground(&app, wet.x, wet.y);
+        // Its baked spot is the water's: respawn the held thing there.
+        app.world_mut().entity_mut(lying).despawn();
+        app.world_mut().spawn((
+            item,
+            Transform::from_translation(spot),
+            GlobalTransform::from_translation(spot),
+            Visibility::default(),
+        ));
+        let beside = ground(&app, wet.x - 0.6, wet.y);
+        walk_to(&mut app, stalker, beside);
+        (app, item, wet)
+    }
+
+    #[test]
+    // A wet throw within reach of the thing's baked spot sends it home, where
+    // the stalker standing still does not take it back the same second; once
+    // it has settled the ordinary pickup works.
+    fn a_thing_sent_home_beside_the_stalker_is_not_retaken_at_once() {
+        let (mut app, item, wet) = app_at_the_water();
+        assert_eq!(carried(&app), 1, "held, so not taken from its spot");
+        throw(&mut app, item, wet.x, wet.y);
+        assert_eq!(carried(&app), 0);
+        assert!(!app.world().resource::<Claimed>().contains(item));
+        for _ in 0..10 {
+            app.update();
+        }
+        assert_eq!(carried(&app), 0, "a second on, it is still left alone");
+        assert!(!app.world().resource::<Claimed>().contains(item));
+        let settle = (RETURN_SETTLE_SECONDS / 0.1) as usize;
+        for _ in 0..settle + 10 {
+            app.update();
+        }
+        assert_eq!(carried(&app), 1, "settled, so taken as any thing is");
     }
 
     #[test]

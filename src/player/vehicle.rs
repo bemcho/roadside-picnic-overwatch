@@ -11,10 +11,8 @@ mod patrol;
 mod track_loop;
 mod traffic;
 
-pub(crate) use carrier::Carrier;
-pub(super) use carrier::{
-    CARRIER_ROUTING, drive_carrier, run_carrier_tracks, spawn_carrier, steer_carrier,
-};
+pub(super) use carrier::{CARRIER_ROUTING, run_carrier_tracks, spawn_carrier, steer_carrier};
+pub(crate) use carrier::{Carrier, drive_carrier};
 pub(super) use galosh::HOVER_ROUTING;
 pub(crate) use galosh::fly_galosh;
 pub(crate) use galosh::{DECK, Galosh, spawn_galosh};
@@ -152,7 +150,7 @@ pub(crate) struct Driving(pub(crate) Entity);
 /// A confirmed physical-avatar contact holds the autonomous hull still
 /// until its vicinity is clear. The native adapter alone inserts it.
 #[derive(Component)]
-pub(super) struct ImpactYield {
+pub(crate) struct ImpactYield {
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) remaining: f32,
     #[cfg(not(target_arch = "wasm32"))]

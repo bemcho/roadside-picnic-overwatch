@@ -23,7 +23,9 @@ who risk their lives to enter it and smuggle artifacts out.
 Themes: exploration, survival, anomaly physics, artifact hunting, atmospheric dread.
 
 The upper-right in-game HUD shows the smoothed frame rate and, under it, the
-stalker's world position (X, Y, Z in meters; Y is up).
+stalker's world position (X, Y, Z in meters; Y is up). The bottom-left hint
+(`controls_hint` in `ui/text.rs`) names every key that has no prompt of its own:
+add a new key there.
 
 ## Controls
 
@@ -53,20 +55,21 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **G** — throw a nut toward the pointer (on foot or from the galosh's deck); a
   ring with a centre dot on the ground shows where it will land (12 m at
   most; past that it tightens, dims and goes dashed; a small translucent
-  miniature of the nut, or of the small thing J would throw, sits beside it;
+  miniature of the nut, or the model of the small thing J would throw, sits beside it;
   it shows too while any small thing is carried, for J or a stone's R): an
   anomaly under it gives itself away
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
   mask; a lead canister or boards need a helper), or with none there put the
   last one taken down a step ahead, toward the pointer, to mark an anomaly; a
-  stone is thrown instead to where the pointer's aim ring lies (12 m at most)
+  stone is thrown instead, in an arc, to where the pointer's aim ring lies (12 m at most)
 - **Ctrl** (hold) — crawl prone
 - **F** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
   stuck with you aboard (in time); in Chapter 1, by the full empty, lift it; on foot within 2 m of the stash
-  locker in the hangar (when no vehicle is at least as near), unload everything you carry into
+  locker in the hangar, beside the field-notes poster (when no vehicle is at least as near),
+  unload everything you carry into
   it (up to 64 things; the count of artifacts taken stays), or with empty hands
-  take the last thing stored back if a slot is free; **W/S** to accelerate/reverse, **A/D** to steer, **Space** to brake
+  take the last thing stored back if a slot is free (a tip names which, from 4 m); **W/S** to accelerate/reverse, **A/D** to steer, **Space** to brake
 - **1–9** — by the rescue helicopter on its pad east of the hangar: send it to
   extract that item (for now the armored car) from the Zone
 - **H** — out in the Zone on Institute business (not through the crawl hole):
@@ -94,27 +97,55 @@ stalker's world position (X, Y, Z in meters; Y is up).
   leaves the artifact lying and says so. **Tab** (list open) chooses a thing, **U**
   puts it down where you stand and **J** throws it (see below); list closed: the
   last one taken. You take a thing back by stepping away and walking onto it; the
-  hangar's stash locker (**E**) is the other place to leave things. Dying drops it all where you fall
+  hangar's stash locker (**E**) is the other place to leave things; loose boots,
+  gas masks and the like lie about the hangar floor, its lab table and the west
+  yard (a lead canister or boards need a helper). Dying drops it all where you fall
 - **J** — throw a small carried thing toward the pointer (on foot or from the
-  galosh's deck; the list's Tab choice, else the last one taken): it flies to
-  where the aim ring would lie (12 m at most) and lies there like a dropped
-  thing; a big thing is too heavy (U sets it down); inside an anomaly it gives
-  the anomaly away and lies in it, out of reach; in deep water or off the map
-  it goes back to its baked spot
+  galosh's deck; the list's Tab choice, else the last one taken). It comes
+  down at the aim ring (12 m at most), with a visible arc for collectibles
+  and cairn stones. A big thing is too heavy (U sets it down). A landing in
+  an anomaly reveals it. Deep water or an off-map landing sends the item
+  back to its baked spot, where a collectible settles for 3 s before pickup.
 - **M** — open / close the Harmont map, found anomalies pencilled on it
   roughly (a few metres off, size rounded); an anomaly is found only by the
-  stalker's own act (dying in it, or a nut, stone or other thing they threw or
-  laid coming down in it), a Zone site's place shows only once they have been
-  within 10 m of it; nothing undiscovered shows. Over
+  stalker's own act (dying in it, passing through it on foot or at the wheel
+  of a moving vehicle, never the cobweb, or a nut, stone or other thing they
+  threw or laid coming down in it), a Zone site's place shows only once they have been
+  within 10 m of it; nothing else undiscovered shows, but the sheet's own
+  painted annotations -- the Meat Grinder label, the lightning triangle,
+  "THE QUARRY" and the Ridge's peaks and foothills -- are painted from the
+  first frame. Over
   the open map: **mouse wheel** zooms it around the pointer (the whole world
   out to a quarter of the painted map's width; it opens at the painted map),
   a **left drag** slides it anywhere in the world, **right click** drops your
   own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
-  **Esc** drops the pin; WASD, Q, N and M are note letters while it is open),
+  **Esc** drops the pin; every key, I, U, J, G, WASD, Q, N and M too, is a note
+  letter while it is open, never a game key),
   right click on a pin rubs it out, a left drag on one moves it. Up to 64
   pins, saved with the game, never revealing anything
 - **N** — mute / unmute game audio
-- **F7** — lift / restore the fog of war (for testing)
+- **O** — toggle the stalker's head lamp on and off (automatic night lighting
+  is the default; the choice holds until the next press). Only a genuine
+  key-down the game did not take for a note, a cut scene, a pause or a
+  vehicle counts; the keyboard's repeat of a held key is not a press. The
+  press is recorded in `PreUpdate` and applied in `Update`, and it toggles
+  only when the frame is eligible before and after the state transition, so a
+  frame that pauses, dies, loads or begins a cut scene drops it. Does nothing
+  while paused, in a cut scene, dead, in a vehicle (the car, the galosh or the
+  carrier), or while a map note is being typed
+- **V** (or **F7**) — lift / restore the fog of war: reveal everything (for testing)
+- **Anomalies and the eye** — the forces and the jelly are visible; only one in
+  three of the cobwebs, ghosts, shadows and shimmers show anything (the rest
+  are found by what they do). A nut, stone or thrown or put-down thing coming
+  down in any anomaly, the stalker's death in it, or the stalker or their car
+  coming into it (judged at their height, and only when their own step crosses
+  the current footprint's edge: a jump over a low one, a shimmer drifting over
+  a stalker standing still or stepping away, and the rescue flight home are
+  no entry), traces its true outline over the ground for 6 s (then 2 s of
+  fade); nothing is saved or
+  pencilled by that, a load or a respawn clears the traces behind in the frame
+  it arrives and counts the place it puts them as where they start, and stones
+  put down with R or U lie outside the footprint and start no clock
 - **K** — highlight every anomaly, and ring and name every artifact still lying in the Zone (for testing)
 - **F5** — pause and open the save list (six slots; a used one asks before
   overwriting). The autosave also writes every minute, after danger (an

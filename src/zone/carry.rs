@@ -11,8 +11,8 @@ use bevy::window::PrimaryWindow;
 use super::collect::{Collected, Collectible, Hoard, PickupRefused};
 use super::inventory::{Helpers, Inventory, helpers_near};
 use super::locker::Stored;
-use super::nuts::aim;
-use super::thrown::Landed;
+use super::nuts::{Landing, aim, landing_on};
+use super::thrown::{Flight, HAND_HEIGHT, Landed, WET_DEPTH};
 use crate::assets::zone::ZoneProp;
 use crate::player::{Driving, Dying, Player, PlayerCamera, cast_to_ground};
 use crate::world::{Carryable, Terrain, carryable};
@@ -27,11 +27,20 @@ const CARRY_REACH: f32 = 1.5;
 const PUT_AHEAD: f32 = 1.0;
 
 /// A prop put down: dressing row `row`, standing at `at` turned by `yaw`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Placed {
     pub row: u16,
     pub at: Vec2,
     pub yaw: f32,
+}
+
+/// A stone was thrown with R or J. `world::dressing::moved` gives the drawn
+/// stone its arc from the hand to the mark in `PlacedProps`.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct StoneThrown {
+    pub row: u16,
+    pub from: Vec3,
+    pub on: Landing,
 }
 
 /// The props lying away from their baked rows, oldest first.
@@ -99,10 +108,34 @@ pub(crate) fn is_moved(
 /// Whether the last prop taken is a cairn stone, the one prop thrown
 /// to the pointer by R.
 pub(crate) fn holds_stone(inventory: &Inventory) -> bool {
-    inventory
-        .last_prop()
-        .and_then(|item| carryable(item.id))
-        .is_some_and(|(prop, _)| prop == ZoneProp::CairnStone)
+    inventory.last_prop().is_some_and(is_stone)
+}
+
+pub(super) fn is_stone(item: Collectible) -> bool {
+    item.hoard == Hoard::Prop
+        && carryable(item.id).is_some_and(|(prop, _)| prop == ZoneProp::CairnStone)
+}
+
+/// Whether a stone with the pointer there is thrown to it, rather than put
+/// down a step ahead like any other prop.
+fn throws_stone(feet: Vec3, pointer: Option<Vec3>, stone: bool) -> bool {
+    stone && pointer.is_some_and(|at| (at - feet).xz().length() > PUT_AHEAD)
+}
+
+/// The flight a thrown stone makes to `at`, or none when it is put down.
+fn stone_thrown(
+    terrain: &Terrain,
+    row: u16,
+    feet: Vec3,
+    pointer: Option<Vec3>,
+    stone: bool,
+    at: Vec2,
+) -> Option<StoneThrown> {
+    throws_stone(feet, pointer, stone).then(|| StoneThrown {
+        row,
+        from: feet + Vec3::Y * HAND_HEIGHT,
+        on: landing_on(None, terrain.water_depth_at(at.x, at.y) > WET_DEPTH).0,
+    })
 }
 
 /// Where a prop comes to lie, and the turn it lies at. A stone with the
@@ -117,14 +150,14 @@ fn put_spot(
     facing: Vec3,
     stone: bool,
 ) -> (Vec2, f32) {
-    let toward = pointer.map(|at| (at - feet).xz());
-    let ahead = toward
+    let ahead = pointer
+        .map(|at| (at - feet).xz())
         .and_then(Vec2::try_normalize)
         .or_else(|| facing.xz().try_normalize())
         .unwrap_or(Vec2::Y);
     let yaw = ahead.x.atan2(ahead.y);
     match pointer {
-        Some(target) if stone && toward.is_some_and(|d| d.length() > PUT_AHEAD) => {
+        Some(target) if throws_stone(feet, pointer, stone) => {
             (aim::landing_point(terrain, feet, target).xz(), yaw)
         }
         _ => (feet.xz() + ahead * PUT_AHEAD, yaw),
@@ -167,12 +200,17 @@ impl Pointer<'_, '_> {
 pub(super) fn carry_props(
     (keys, pointer): (Res<ButtonInput<KeyCode>>, Pointer),
     stalker: OnFoot,
-    (helpers, props): (Helpers, Query<(&Carryable, &GlobalTransform)>),
+    // A stone in the air is not in reach: its pose is the hand's.
+    (helpers, props): (
+        Helpers,
+        Query<(&Carryable, &GlobalTransform), Without<Flight>>,
+    ),
     (mut inventory, mut placed, stored): (ResMut<Inventory>, ResMut<PlacedProps>, Res<Stored>),
-    (mut taken, mut refused, mut landed): (
+    (mut taken, mut refused, mut landed, mut flew): (
         MessageWriter<Collected>,
         MessageWriter<PickupRefused>,
         MessageWriter<Landed>,
+        MessageWriter<StoneThrown>,
     ),
 ) {
     if !keys.just_pressed(KeyCode::KeyR) {
@@ -216,10 +254,11 @@ pub(super) fn carry_props(
         return;
     };
     let stone = holds_stone(&inventory);
+    let aim = pointer.ground();
     let (at, yaw) = put_spot(
         &pointer.terrain,
         feet,
-        pointer.ground(),
+        aim,
         stalker.rotation * Vec3::Z,
         stone,
     );
@@ -230,7 +269,20 @@ pub(super) fn carry_props(
     }) {
         inventory.put_down(item);
         landed.write(Landed(at));
+        if let Some(flight) = stone_thrown(&pointer.terrain, item.id, feet, aim, stone, at) {
+            flew.write(flight);
+        }
     }
+}
+
+#[cfg(test)]
+pub(crate) fn add_carry_test_system(app: &mut App) {
+    app.init_resource::<ButtonInput<KeyCode>>()
+        .add_message::<Collected>()
+        .add_message::<PickupRefused>()
+        .add_message::<Landed>()
+        .add_message::<StoneThrown>()
+        .add_systems(Update, carry_props);
 }
 
 #[cfg(test)]
@@ -239,7 +291,7 @@ mod tests {
     use crate::world::dressing_row_count;
     use crate::zone::anomalies::{Anomaly, AnomalyKind, Found};
     use crate::zone::inventory::{HELPER_REACH, Helper, SMALL_SLOTS, Weight};
-    use crate::zone::thrown::{Landed, find_by_landing};
+    use crate::zone::thrown::find_by_landing;
 
     /// The first `n` baked rows that carry off with `weight`.
     fn rows_of(weight: Weight, n: usize) -> Vec<u16> {
@@ -251,16 +303,13 @@ mod tests {
 
     fn app() -> App {
         let mut app = App::new();
+        add_carry_test_system(&mut app);
         app.add_plugins(MinimalPlugins)
-            .add_message::<Collected>()
-            .add_message::<PickupRefused>()
-            .add_message::<Landed>()
             .insert_resource(Terrain::new())
-            .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Inventory>()
             .init_resource::<PlacedProps>()
             .init_resource::<crate::zone::locker::Stored>()
-            .add_systems(Update, (carry_props, find_by_landing).chain());
+            .add_systems(Update, find_by_landing.after(carry_props));
         app.world_mut()
             .spawn((Player::default(), Transform::default()));
         app
@@ -412,6 +461,21 @@ mod tests {
     }
 
     #[test]
+    // Only a stone, with the pointer beyond a step, flies; anything else is
+    // put down ahead.
+    fn only_a_stone_with_the_pointer_beyond_a_step_is_thrown() {
+        let feet = Vec3::new(3.0, 1.0, 4.0);
+        let aim = |metres: f32| Some(feet + Vec3::X * metres);
+        assert!(throws_stone(feet, aim(8.0), true));
+        assert!(!throws_stone(feet, aim(8.0), false), "a boot");
+        assert!(
+            !throws_stone(feet, aim(PUT_AHEAD - 0.1), true),
+            "within a step"
+        );
+        assert!(!throws_stone(feet, None, true), "no pointer on the ground");
+    }
+
+    #[test]
     // R with a stone in hand frees its slot and lays it down as a marker
     // that sets nothing off; only a stone counts as thrown.
     fn throwing_a_stone_frees_the_slot_and_marks_it() {
@@ -428,6 +492,15 @@ mod tests {
         assert!(carried(&app).is_empty(), "slot freed");
         assert!(app.world().resource::<PlacedProps>().contains(row));
         assert!(!holds_stone(app.world().resource::<Inventory>()));
+        // No pointer on the ground here, so the stone is put ahead, not thrown.
+        assert_eq!(
+            app.world_mut()
+                .resource_mut::<Messages<StoneThrown>>()
+                .drain()
+                .count(),
+            0,
+            "no flight for a stone put down"
+        );
         let boot = rows_of(Weight::Small, dressing_row_count().into())
             .into_iter()
             .find(|&id| carryable(id).is_some_and(|(prop, _)| prop != ZoneProp::CairnStone))
@@ -435,6 +508,34 @@ mod tests {
         let mut inventory = Inventory::default();
         assert!(inventory.take(prop(boot), false).is_ok());
         assert!(!holds_stone(&inventory));
+    }
+
+    #[test]
+    // A thrown stone's flight starts at the hand and lands on ground, or on
+    // water where the point is deep; a stone put down makes none.
+    fn a_thrown_stone_flies_from_the_hand_onto_ground_or_water() {
+        let terrain = Terrain::new();
+        let feet = Vec3::new(40.0, 2.0, -20.0);
+        let aim = Some(feet + Vec3::X * 8.0);
+        let grid = || {
+            (-1500..1500)
+                .step_by(20)
+                .flat_map(|x| (-1500..1500).step_by(20).map(move |z| (x, z)))
+                .map(|(x, z)| Vec2::new(x as f32, z as f32))
+        };
+        let wet = grid()
+            .find(|at| terrain.water_depth_at(at.x, at.y) > 0.5)
+            .expect("water on the map");
+        let dry = grid()
+            .find(|at| terrain.water_depth_at(at.x, at.y) == 0.0)
+            .expect("dry ground on the map");
+        let flight = |at| stone_thrown(&terrain, 7, feet, aim, true, at).expect("a throw");
+        assert_eq!(flight(dry).from, feet + Vec3::Y * HAND_HEIGHT);
+        assert_eq!(flight(dry).row, 7);
+        assert_eq!(flight(dry).on, Landing::Ground);
+        assert_eq!(flight(wet).on, Landing::Water);
+        assert!(stone_thrown(&terrain, 7, feet, aim, false, dry).is_none());
+        assert!(stone_thrown(&terrain, 7, feet, None, true, dry).is_none());
     }
 
     /// A bald centred `at` metres in front of the stalker at the origin.

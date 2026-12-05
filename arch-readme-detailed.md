@@ -156,7 +156,7 @@ stateDiagram-v2
         Running --> Paused : Esc
         Paused --> Running : Esc
         Running --> Dead : Died
-        Dead --> Running : after 4.5 s, with Respawn
+        Dead --> Running : after 4.5 s + up to 5 s headroom wait, Respawn or LoadSave
     }
     InGame --> [*] : AppExit (confirmed Quit, agent F12, window close, render failure)
 ```
@@ -400,8 +400,21 @@ stateDiagram-v2
 
 **Why each scheduling slot.** `track_vram_budget` and `note_resident_scans`
 run in `First`, so callers in `PreUpdate`/`Update` see this frame's residency;
-`admit_scans` runs in `Last`, after every caller's `want` (inferred from the
-schedule). It runs only in InGame "so no `ram://` load starts before the fill
+`note_respawn_coming` runs in `Last` before `admit_scans`, after deaths
+and save restoration in Update/PostUpdate and every caller's `want`.
+Any `Died` holds admissions and reserves 0.5 GiB, dropping unwanted
+residents one per frame if over the reduced budget or if physical driver
+headroom is below 0.6 GiB. A death's `Respawn` is not read while Dead:
+on Running it has been applied, or a load has restored the save. The hold
+lasts until that applied relocation, then for 3 real seconds (also for
+ordinary loads and respawns). A new death starts the death hold again and
+wins a mixed message batch. A bug safety net (`ORPHANED_DEATH_SECONDS`, 10
+real minutes of frames, each capped at one second, restarted every frame
+the death splash is up, `GpuScans::mourning`) releases a death hold whose
+applied respawn or load never arrived and warns once; a stall counts at most
+one second and a genuine mourning never trips it. The reserve and admission hold expire together;
+a budget shortage may still prevent admissions.
+`admit_scans` runs only in InGame "so no `ram://` load starts before the fill
 is full" (`streaming.rs:163-165`).
 
 ### 3.3 The live budget
@@ -681,7 +694,9 @@ sequenceDiagram
 - **Why a load is a respawn**: "every `Respawn` reader (most run only in
   `InGamePhase::Running`) clears what the load replaces in the same frame";
   `begin_load` resumes first, and `restore_progress` runs after them in
-  PostUpdate, "so the respawn's hangar spot never wins". `apply_load` runs in
+  PostUpdate in `RestoreProgress`, "so the respawn's hangar spot never wins".
+  Dressing reconciles saved props after that set and before transform
+  propagation. `apply_load` runs in
   `StateTransition` after `StateTransitionSystems::EnterSchedules`: in the
   frame the game resumes, before its Update, so the old game runs no frame
   between choosing a load and its respawn (in PreUpdate, gated on Running, it
@@ -1113,7 +1128,7 @@ flowchart LR
     P["stalker crosses a 32 m cell"] --> SV["survey_around_stalker: cells within 150 m"]
     SV --> EX["Explored, 108 x 108 bools"]
     EX --> PM["paint_shroud_mask: R8 image"]
-    V["F7 key: Shroud Covered or Lifted"] --> PM
+    V["V or F7 key: Shroud Covered or Lifted"] --> PM
     PM --> FP["fog pass: shroud_at, smoke over unsurveyed ground"]
     EX --> CS["cull_shrouded: drop entities from view and cascade lists"]
     EX --> UI["map fog, tooltips, save"]
@@ -1984,7 +1999,7 @@ flowchart LR
     S --> F["freeze_dying_clips (On Add Dying)"]
     S --> P["DeathPoseSystems: held * pose(motion, DeathClock - t0)"]
     S --> R["report_deaths: age >= beat -> DeathOutcome, once"]
-    U --> M["mourn: drain, titles and MOURNING count from the beat"]
+    U --> M["mourn: drain, titles and MOURNING count from the beat; up to 5 s for GPU headroom"]
     M --> RS["Respawn"] --> C["recover_the_dead: remove Dying, Maimed, a held outcome; thaw clips"]
 ```
 
@@ -2686,7 +2701,7 @@ flowchart TD
 | Rotors | `sync_rotor_sounds` (`audio/rotors.rs`): one looping spatial voice per `Helicopter` whose `rotor()` is above 0, moved onto it each frame; speed `0.35 + 0.65 r`, volume `r^0.7`; despawned when the rotor rests; paused with the game. The 2 s loop holds whole blade passes (11/s) and pre-warms its filters, so it repeats without a click |
 | Blasts | `play_blast_sounds` (`audio/blasts.rs`) on each `Blast`: a 2.6 s boom, `Reach::Blast` (full within 112 m, gone by 900 m) |
 | Wind | `audio/wind.rs`: `load_wind_sounds` builds the `PUFFS`, `FLAPS`, `WHISTLES`, `RUSTLES` and `CREAKS` banks once (an RBJ `Biquad`; whistles and creaks retune every 32 samples; rustles are random grains through a band, bunched at a rhythm; each variant normalized to peak 1). There is no steady bed: a looping band of noise sounded like water. `spell(Wind::seconds)` gates which gusts are heard (30-60 s of a 90 s slot in 60% of slots, from `lattice_hash`, eased over 4 s); `heard` = `gust x spell`; the weather's gust is untouched so the plants keep bending. Outdoors in Running, `play_wind_gusts` asks `GustScheduler::advance(heard, dt, exposed)`: a new generator per heard gust (seed from the gust count), each family's countdown drained at `Family::rate(gust)`, a variant drawn by `Odds { gust, weight }` excluding the last. The coat is exposed on foot or on the open galosh deck. `the_loudest_gust_leaves_the_mix_its_headroom` checks the scheduler's conservative input levels offline at four alignments. `mix_wind_cues` boosts them by 30% and limits their combined peak gain to 0.30. Sounds finish during pause; `clear_outdoor_wind` drops them on death or entering `Indoors`, where `sync_ambience_stems` also fades all three outdoor loops |
-| Anomalies | `audio/anomalies.rs`: `load_anomaly_sounds` builds 9 seamless loops (`seamless` pre-runs each closure's filters over the loop, and every tone runs whole cycles) and 5 one-shots once. `sync_anomaly_voices` asks `zone::senses::Senses::around(ear, CULL 60)` and keeps one `AnomalyVoice { source, hum }` per audible pair (`loudness(hum, stir, across)`), moving, gaining and pitching it each frame and despawning it when silent or not Running. `play_discharges` (bolt crack once per index per frame; bald slam via `NutSounds.slam` unless a `NutLanded { on: Bald }` within 9 m the same frame, since `fly_nuts` writes both together), `play_whirls` (ghost `stir == Active && was != Active`: gust plus a sparrow `Wings` cue), `play_tells` (`Bubble::bursts(before, now)`, `Added<Torn>`, `DryGrass` stride on a heat patch). **Why voices despawn rather than pause:** it makes pause and cull the same path, testable without an audio device |
+| Anomalies | `audio/anomalies.rs`: `load_anomaly_sounds` builds 9 seamless loops (`seamless` pre-runs each closure's filters over the loop, and every tone runs whole cycles) and 5 one-shots once. `sync_anomaly_voices` asks `zone::senses::Senses::around(ear, CULL 25)` and keeps one `AnomalyVoice { source, hum }` per audible pair (`loudness(hum, stir, across, class)`: `Hum::carries` scales each voice's base reach by the anomaly's `SizeClass::sound_reach` over its kind's main voice's base, so 3 m for xs to 25 m for xxl), moving, gaining and pitching it each frame and despawning it when silent or not Running. `play_discharges` (every anomaly cue goes through `cue(.., (across, class), ..)`, the law's `Reach::Within(class reach)` from the anomaly's edge; bolt crack once per index per frame; bald slam via `NutSounds.slam` unless a `NutLanded { on: Bald }` within twice `LARGEST_BALD` (63 m) the same frame, since `fly_nuts` writes both together), `play_whirls` (ghost `stir == Active && was != Active`: gust plus a sparrow `Wings` cue), `play_tells` (`Bubble::bursts(before, now)`, `Added<Torn>`, `DryGrass` stride on a heat patch). **Why voices despawn rather than pause:** it makes pause and cull the same path, testable without an audio device |
 
 **Why `Last`.** Bevy turns an `AudioPlayer` into a sink in `PostUpdate`.
 Running after that lets `toggle_mute` reach this frame's new sinks, and lets the
@@ -2772,13 +2787,70 @@ not pause the game. Everything on it lies on one `MapSheet` node in a clipping
 `apply_view` turns it into the sheet's size and offset, so zoom keeps the fog,
 pencil loops, birds and pins aligned. `map_pins::map_input` runs in `PreUpdate`
 after `InputSystems`: with the pointer over the open map it takes the wheel and
-the clicks (clearing them from the game's inputs), and with a pin's note open it
-takes every key. The player's pins are `world::MapMarks` (saved as `mark`
+the clicks (clearing them from the game's inputs); `capture_note_keys`, chained
+right after it, takes every key while a pin's note is open, including the keys of
+the frame the click opened it, and takes the draft mutably only when a press
+arrives, so an idle open note marks nothing changed and the pins are not rebuilt
+every frame. A drag held still writes neither the view nor the pin. The
+player's pins are `world::MapMarks` (saved as `mark`
 lines). Each painted Zone site (icon and name) wears a smoke `MapSiteCover`
 node, sized from the baked `SITE_COVERS` rectangles
 (`tools/bake_site_covers.py` -> `world/site_covers.rs`; two rows where one box
-would cut a neighbouring label), until `SitesFound` lists the site
-(`places::find_sites`, `cover_sites`); it is saved as the `sites` line.
+would cut a neighbouring label, as for the Golden Sphere, the Marsh and the
+Railway, whose upper and lower words are split so the Ridge's contour band
+beside the upper one stays clear), until `SitesFound` lists the site
+(`places::find_sites`, `cover_sites`); it is saved as the `sites` line. Only
+the sites' own icons and names are covered: the base map's own marks stay
+painted from the first frame (user ruling 2026-12-05), so the script also holds
+the "Meat Grinder" label and the lightning triangle at the quarry rim, the
+"THE QUARRY" lettering and the Ridge's peaks and foothills in `AUTHORED_MARKS`,
+fails to bake
+a cover over any of their ink (it prints each box's ink, each cover's hidden
+count and its distance to the nearest stroke), and writes the same rectangles
+into `site_covers.rs` for the test-only guard
+`no_site_cover_hides_an_authored_base_map_mark` (`world/sites.rs`). Each painted
+site's name and icon is measured too (`LETTERING`, and `SITE_LETTERING` in the
+generated file): a cover must hide every dark lettering pixel of it
+(`every_painted_site_label_lies_inside_its_cover`), which is how the Marsh's
+trimmed cover leaking the end of "Swamp" was caught -- the site now holds two
+tight boxes beside the wide one, over the "mp" (892-917, 517-534) and over the
+"p"'s descender (907-911, 533-539), because one box covering both would come
+within 2 px of the foothill hachure at x 919-942, y 528-536. The covers are
+square-cornered: a 6 px corner is a dozen map pixels and would uncover the
+letters at a tight box's corners. The Ridge's drawing is not
+measured by eye: the script takes the jpg's ink (grey below 200 -- the faint
+strokes go down to 190 -- with the red route left out), dilates it 1 px, labels
+the 8-connected components and keeps **everything inside the drawing's region
+as art by default**, dropping only the sheet's own printing (the one border,
+road, swamp-outline and crater network longer than 300 px, plus the railway as
+its own long thin line -- a hachure near a bold line is its own short, thick
+component at one pixel) by those rules, cutting the printed matter out by
+position -- the Marsh's label area and icon, the marsh's reed symbols above
+that label, the compass, the legend, the crater rings and THE QUARRY's
+lettering -- and cutting each painted site's label by its own ink components
+-- its glyphs with their one-pixel anti-aliased rim, 1,503 pixels subtracted
+from the region's ink and so not among the 11,416 art pixels; it fails when a rectangle
+leaves art outside it (printing the
+uncovered count and nearest box), when a cover hides any of it, and when a
+cover comes within 4 px of it. No mountain ink coincides with a glyph: inside the
+Ridge region and outside the print exclusions exactly three pixels lie on a
+glyph's rim beyond a box (the "p" of "Swamp" at x 917), `LETTERING_RIM_PIXELS`
+pins them, and any other label ink beyond a box there -- a stroke that joined a glyph, or a moved label -- stops the bake -- so
+the lettering-wins box and the 10-pixel loss cap are gone, and the Ridge's
+contour band beside the Railway's upper word counts as art. A mark holds
+several rectangles where
+its art runs past a cover's ground: the peaks' and foothills' drawing reaches
+the drawing's last stroke at y 698 and west to x 730 along the swamp's bold
+line, so it is eight boxes
+tiling that ground
+round the Railway's two covers, the Marsh's three and the compass rose, and
+`the_cover_probes_a_review_showed_are_caught` pins the ten covers the reviews
+showed earlier guards miss (the old Railway cover 858-977 by 340-386 among
+them) while
+`every_ridge_rectangle_reaches_the_edge_it_protects` pins each rectangle's four
+edges, so narrowing any single box fails. That protected ground also holds some
+swamp reeds and railway-side drawing the contract's wording does not name: they
+are protected conservatively and no cover is forced to move for them.
 
 **The locator ring** (`ui/locator.rs`) is a world-space mesh, not a UI node: 96
 segments laid every frame on the rendered ground, read from a `MeshPatch` of the
@@ -2810,11 +2882,11 @@ flowchart LR
     CY --> DS["drift_shimmers"] --> TR["trigger_anomalies<br/>effect(kind, phase, victim)"]
     TR --> SH["stop_hearts<br/>(HeartFailure timer -> Died)"]
     SH --> TN["throw_nut (G)"] --> FN["fly_nuts<br/>(a nut landing in any kind inserts Found)"]
-    FN --> FK["find_killer<br/>(the stalker's Died -> Found)"] --> RF["record_found<br/>(Discoveries)"] --> PF["pencil_found<br/>(ui/map.rs: rough marks)"]
+    FN --> FK["find_killer<br/>(the stalker's Died -> Found)"] --> FP["find_passage<br/>(the path travelled -> Found)"] --> RF["record_found<br/>(Discoveries)"] --> PF["pencil_found<br/>(ui/map.rs: rough marks)"]
 ```
 
-`find_killer` and `record_found` are one `record_finds()` pair, so a death is on
-the list the frame it happens. `throw_carried` and `find_by_landing` (the J
+`find_killer`, `find_passage` and `record_found` are one `record_finds()`
+chain, so a death or a passage is on the list the frame it happens. `throw_carried` and `find_by_landing` (the J
 throw, U, R) come later in the chain: their `Found` is recorded the next frame.
 
 Why it is built this way:
@@ -2826,12 +2898,20 @@ Why it is built this way:
   living; Arthur, a `Mortal` companion) and act on the result.
 - **Found is a component.** Only the stalker's own acts insert it: a nut
   landing in it (any kind, not only the ones that react), a thing they threw
-  or laid coming down in it (`Landed`, `find_by_landing`) or their death in it
+  or laid coming down in it (`Landed`, `find_by_landing`), their death in it
   (`find_killer`, which matches `Cause::Anomaly` only: a cobweb's heart failure
-  finds nothing, the stalker dies elsewhere); not the obvious
-  kinds at the start, nor any other body's death. `record_finds` runs
-  `find_killer` right before `record_found`, so a death is on the list the
-  frame it happens and a Chapter 4 retry keeps it. `record_found` reacts
+  finds nothing, the stalker dies elsewhere) or their passage through it
+  (`find_passage`: the stalker's own place on foot, or the hull of the vehicle
+  they drive while it is under way, including the final braking step. After
+  movement, `AnomalyField::swept` checks the segment from last frame's place.
+  It tests the closest approach to each circular footprint and capsule lobe
+  and also samples shaped footprints every quarter of their inner radius.
+  The cobweb is left out, `passage_finds`, and a step over
+  `PASSAGE_JUMP` 12 m, a respawn or load, or a change of ride joins no
+  segment); not the obvious kinds at the start, nor any other body's death
+  or passage. `record_finds` runs
+  `find_killer` and `find_passage` before `record_found`, so a death is on
+  the list the frame it happens and a Chapter 4 retry keeps it. `record_found` reacts
   to `Added<Found>` once: the save's `Discoveries`. No stakes and no hover
   text: the stalker's own nuts and the map's pencil marks (`ui/map.rs`) are
   all he has. Click orders do not steer round found anomalies either (the
@@ -2845,7 +2925,37 @@ Why it is built this way:
   (`specular_transmission` 1, roughness 0 so Bevy takes the single-fetch
   path, reflectance 0 so it never glints); on a `GpuTier` Modest card it is a
   faint alpha veil instead, so no screen copy is made for it.
-- **K highlights every anomaly** (`highlight.rs`), a testing aid like F7:
+- **One in three pale anomalies keeps a tell** (`tells::shows_tell`): a
+  per-row filter in `dress_anomalies` and `weathered::dress_weathered` (and
+  nowhere else: physics, `Footprint` and sounds do not read the tell's
+  children, save a hidden cobweb's bare `Thread` transforms that
+  `tear_threads` and the crackle need). `row_hash` of the index, rows 0-40
+  exempt; counts pinned by `a_third_of_the_four_pale_kinds_keep_their_tell`.
+- **An interaction reveals the limits** (`reveal.rs`): the sites that insert
+  `Found` for the stalker's own act (`nuts::fly_nuts`, `thrown::{throw_carried,
+  find_by_landing}`, `anomalies::find_killer`) insert `Reveal` with it, and
+  `reveal_entered` traces a footprint crossed by the same height-aware
+  swept path used for map discovery, from the stalker on foot or the
+  driven hull, including a final braking step. It checks the previous
+  overlap and the start against the current footprint so a drifting
+  shimmer sweeping a stationary or retreating stalker starts nothing. It removes every `Reveal` on `LoadSave`, `Respawn`
+  and `SaveRestored`. The plugin chains entry/clearing, ageing and drawing
+  in PostUpdate after `TransformSystems::Propagate`: all Update producers
+  and reset writers (including the save menu and death splash) have run, as
+  has `restore_progress` (before propagation), so the reset frame's trace
+  cannot reach Last's gizmo preparation. The next eligible sample after a
+  load or respawn request is a baseline, not a step; `SaveRestored` takes
+  the baseline at the actual restored position. `age_reveals` runs its clock
+  (6 s hold, 2 s fade, only while `Running` and out of a cut scene) and
+  `draw_reveals` traces
+  `footprint_outline` as a `RevealGizmos` linestrip. Nothing reads it but the
+  drawing.
+- **A reset drops what the old game left moving** (`nuts/pouch.rs`,
+  `clear_probes_on_reset`): a load or a respawn takes every nut out of the air
+  before `fly_nuts` runs, so nothing the replaced game threw can come down in
+  an anomaly once the stalker is home; a load also clears the resting ones
+  (`SaveRestored`), while a death keeps them as the stalker's line in.
+- **K highlights every anomaly** (`highlight.rs`), a testing aid like V's shroud:
   gizmo outlines at the near plane through `footprint_outline` (the one
   helper every footprint shape goes through) and projected UI names.
 - **Artifacts are a baked table** (`artifacts.rs`, design 9). Where each lies
@@ -2893,14 +3003,27 @@ Why it is built this way:
   save's `dropped` lines restore `Dropped`. J (`ThrowItem`, `zone/thrown.rs`)
   takes the same `lay_down` path at the aim reticle's landing point, with a
   cosmetic `Flight` arc on the entity that `place_dropped` skips. `Grace` holds a just-dropped
-  thing out of `collect_on_foot` until the stalker steps out of its reach once.
+  thing out of `collect_on_foot` until the stalker steps out of its reach once;
+  a thing a wet or off-map throw sent home is held for `RETURN_SETTLE_SECONDS`
+  (`Grace::settle`, ticked by `collect_on_foot`) instead, since it lies at its
+  baked spot, not in `Dropped`. R's stone throw reuses `Flight` and `fly_thrown`:
+  `carry_props` writes `StoneThrown`, `world/dressing/moved.rs`
+  `launch_thrown_stones` flies the drawn placed stone (collider off until
+  `solidify_landed_stones`).
   The list (`ui/inventory.rs`) is `InventoryView`, a sub-state of
   `InGame` apart from `InGamePhase` so the game runs on under it;
   `toggle_pause` ignores an Esc while it is open. The save's `carried` line
   restores through `FromIterator<Collectible>`, which re-checks the slots.
   The hangar's stash (`zone/locker.rs`) holds a second list, `Stored` (64 at
   most, the `stashed` line); F at the locker moves things between it and
-  `Inventory` without touching `Claimed`.
+  `Inventory` without touching `Claimed`. The locker stands by the field-notes
+  poster (south wall, west of it). What F will do there, `locker::Use::now`
+  (one pure rule over `Inventory` and `Stored`), is the HUD's prompt line within
+  `REACH` and its tip up to `TIP_RANGE` (`locker::tip`: the band and the
+  grounded-and-free check); `update_vehicle_prompt` ranks it below the lift and
+  the vehicle prompt and hides it in a cut scene. It shares the screen with a
+  table's artifact readout and the hover tooltip (their own slots), as the
+  tables stand within 5 m of the locker.
 - **Props carried as markers are a third hoard** (`zone/carry.rs`,
   `world/dressing/moved.rs`). A dressing row's index is its `Hoard::Prop`
   id, so the `carried` line, `Weight::of`, the slot and helper rules and the
@@ -2911,11 +3034,20 @@ Why it is built this way:
   oldest going home) or stashed (`Stored`, the hangar locker), and a row is
   "moved" when it is in any of the three (`is_moved` also consults `Stored`). The baked entity is hidden and its collider lifted while
   moved, not despawned, because tiles stream and a load in place can move a
-  prop home again; placed props are separate entities (`Carryable {
-  placed: true }`) under the dressing root, rebuilt from the list on each
-  change, because a carried prop may be put down in a tile far from its
-  own. `drop_on_death` places carried props on the drop ring instead of
+  prop home again. Placed props are separate entities (`Carryable {
+  placed: true }`) under the dressing root, because a carried prop may be
+  put down in a tile far from its own. Each mark keeps its entity and any
+  flight while its row, position and yaw match. A save restore places the
+  saved marks on the ground that frame. `drop_on_death` places carried props on the drop ring instead of
   releasing them, so where they fell is saved.
+  The hangar's loose props (`world/base/props.rs::LOOSE_PROPS`) are carryable
+  rows too, with ids from `dressing::LOOSE_FIRST` (0xFF00) up: `baked_row(id)`,
+  `carryable`, `baked_spot` and `resolve_prop` answer for them, so they ride
+  the carried, stashed, placed and dropped paths and the save lines unchanged
+  and need no table of their own in the save. A const table, not baked rows,
+  because a DressingLab rebake must not renumber what saves hold.
+  `dressing::spawn_loose_props` lays them once; a big one's pillars come
+  from `loose_pillars` (`row_pillars`), lifted while it is away.
   Row indices are not stable across a DressingLab rebake (unlike the
   append-only stash table), so the save writes each prop's baked spot
   beside its id and `world::resolve_prop` finds the row lying there on
@@ -2966,9 +3098,29 @@ plugins gate on it: `PlayerPlugin` runs `orbit_camera`, `pan_camera` and
 and `ViewFocus` transforms; `UiPlugin` hides and shows `UiRoot` on its
 transitions; the story panel hides on entry and `update_story_hud` waits for
 `Off`. `swallow_input` runs in `PreUpdate` after `InputSystems` and resets
-every pressed key but F12, N, F5 (and all mouse buttons), so Update-time
-readers, `toggle_pause` included, never see them; Esc or Enter just pressed
-sets `Reel.skipped` first. A scene begins a frame after it is cued (the
+every pressed key but F12, N, F5 (and all mouse buttons), so the game's
+`ButtonInput` readers, `toggle_pause` included, never see them; the
+`KeyboardInput` messages themselves stay in their stream, for whatever reads
+them raw. Such a reader must also ask `ButtonInput` whether the game still owns
+the key: the head lamp's **O** toggles only on a non-repeat key-down message
+*and* `ButtonInput::just_pressed` in the same frame, so a press a note or a
+scene swallowed, and an OS repeat that re-inserts one into a key the reset
+released while it was held, both do nothing. That toggle has two phases so a
+press counts only on a frame it is allowed both before and after
+`StateTransition`: `player::lamps::capture_head_lamp_press` is a `PreUpdate`
+system after `InputSystems` and the `InputCapture` set (`capture_note_keys` and
+`swallow_input`) that records the press in a `HeadLampPress` flag, and
+`player::lamps::toggle_head_lamp` is an `Update` system before
+`interact_vehicle` with no run condition that takes the flag every frame before
+anything can return and acts only if the frame still allows it (running, no
+note, no scene, no seat). A press on the frame a pause, a death or a scene
+begins is recorded and dropped; one on the frame one ends is never recorded.
+The capture reads the messages to the end every frame in every phase, so an
+unread press cannot wait for a later read. `MapDraft::typing` is asked by name
+too, so the note rule stands even if that ordering is ever changed. The
+lighting (`light_night_lamps`) stays in the `Update` chain and reads only the
+mode; it no longer reads keys. Esc or Enter just
+pressed sets `Reel.skipped` first. A scene begins a frame after it is cued (the
 transition runs after `PreUpdate`), so `begin_cutscene` takes that frame's
 input too, or a click there would give an order the scene never cancels.
 `swallow_input`, `roll_cutscene` and `show_letterbox` run only in
@@ -3040,7 +3192,7 @@ flowchart TD
     end
     subgraph LOSS["A death on the walk"]
         direction LR
-        D(["Died { who, cause, at }"]) --> DIE["die: Fallen,<br/>InGamePhase::Dead"] --> MO["mourn at 4.5 s<br/>walk_retry"]
+        D(["Died { who, cause, at }"]) --> DIE["die: Fallen,<br/>InGamePhase::Dead"] --> MO["mourn at 4.5 s<br/>up to 5 s headroom wait, walk_retry"]
         MO -->|"UnderWay and a newest save"| LS(["LoadSave(retry(newest, found, explored))"])
         MO -->|"otherwise"| RS(["Respawn"])
         LS --> AL["apply_load: Respawn, SavedProgress"] --> RP["restore_progress:<br/>Walk starting or finished, clock, Red at the door"] --> SR(["SaveRestored"])
@@ -3269,13 +3421,16 @@ the end `freeze` swaps in the shared final shape, drops the targets,
 
 **A death on the walk loads the newest save.** `die` stores `Fallen(who)` and
 stops the Zone; the splash names who and, with `Expedition::UnderWay`, says "The
-walk is lost."; at 4.5 s `mourn` asks `walk_retry`. On the walk with a save
+walk is lost."; at 4.5 s `mourn` is ready to wake, but waits up to another
+5 virtual seconds for 0.6 GiB free in the last driver reading (no reading
+does not delay it). It then asks `walk_retry`. On the walk with a save
 (`NewestSave`, `slots::newest`, a resource so a test can stand one in) and with
 `Discoveries` and `Explored` present it writes `LoadSave(retry(newest, found,
 explored))`, otherwise `Respawn` as ever. `retry` keeps what the fatal try found
 and surveyed (the union of the two `found` lists and survey grids) over the
-save's own state, so the anomaly that killed stays marked (by design a retry
-keeps what the failed walk learned). The load is the ordinary one (section 4:
+save's own state, so the anomaly that killed and every one the fatal try
+passed through stay marked (by design a retry keeps what the failed walk
+learned: all of `Discoveries`). The load is the ordinary one (section 4:
 `apply_load` writes `Respawn`, `restore_progress` writes `SaveRestored`);
 `restore_progress` sets `Walk::starting()` or `Walk::finished()` from the save's
 `chapter_four`, `end_on_restore` clears `UnderWay` and `keep_arthur` puts Arthur
@@ -3372,7 +3527,7 @@ flowchart LR
     TA["trigger_anomalies"] --> MD(["Died { who, cause, at }"])
     FT["fire_turrets"] --> MD
     MU["move_mutants"] --> MD
-    MD --> DS["die, then mourn: InGamePhase::Dead, 4.5 s"]
+    MD --> DS["die, then mourn: InGamePhase::Dead, 4.5 s + up to 5 s headroom wait"]
     DS --> MR(["Respawn"])
     DS -->|"on Chapter 4's walk"| ML(["LoadSave"])
     ML --> BL["begin_load, apply_load: Respawn, then restore_progress"]
@@ -3601,7 +3756,7 @@ so the next change in the area can fix it.
 | **Probe** | The Golden Sphere's six inactive cameras at its centre (`ProbeFace`), rendering the cube faces its mirrors sample |
 | **Ramp** | `Surface::Ramp`, a pit's haul road at a constant grade |
 | **Relief** | A 64 x 64 height grid sampled from a diorama scan |
-| **Shroud** | The fog of war over unsurveyed ground (F7 lifts it) |
+| **Shroud** | The fog of war over unsurveyed ground (V or F7 lifts it) |
 | **Sphere layer** | `SPHERE_LAYER` (1): the render layer only the Golden Sphere is on, seen by the player's camera, not by the probe; its shadow twin is on `SPHERE_SHADOW_LAYER` (2), seen by the Sun alone |
 | **Stand-in** | A site's `low/` model, drawn everywhere the full scan is not; also the capsule or box the Golden Sphere's mirror traces for the stalker or a vehicle on modest GPUs |
 | **Tile** | A 128 m square of terrain, the unit of scenery and collider streaming |
