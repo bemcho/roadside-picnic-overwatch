@@ -11,6 +11,7 @@ use bevy::prelude::*;
 
 use super::dropped::{Dropped, Grace};
 use super::inventory::{Helpers, Inventory, Refusal, helpers_near};
+use super::thrown::Flight;
 use crate::player::{
     Driving, Dying, Gait, Locomotion, MoveOrder, Player,
     actions::{AvatarAction, PICKUP_CONTACT, PICKUP_SECONDS, PickupState, Posture},
@@ -147,7 +148,8 @@ pub(super) fn collect_on_foot(
     (time, keys, scene): PickupInput,
     mut stalkers: PickupOwner,
     helpers: Helpers,
-    collectibles: Query<(&Collectible, &GlobalTransform)>,
+    // A thing in the air has a stale transform: not for the hand.
+    collectibles: Query<(&Collectible, &GlobalTransform), Without<Flight>>,
     (mut claimed, mut inventory, mut dropped, mut grace): (
         ResMut<Claimed>,
         ResMut<Inventory>,

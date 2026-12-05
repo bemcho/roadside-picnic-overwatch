@@ -38,6 +38,7 @@ use crate::player::{Mired, Player};
 use crate::states::AppState;
 use crate::zone::carry::PlacedProps;
 use crate::zone::inventory::{Inventory, Weight};
+use crate::zone::locker::Stored;
 
 use super::collision::{Collider, Pillar, Unclimbable};
 use super::footing::{Footing, Underfoot};
@@ -522,7 +523,8 @@ impl Plugin for DressingPlugin {
                 (moved::hide_moved_rows, moved::draw_placed_props)
                     .run_if(resource_exists::<DressingTiles>)
                     .run_if(resource_exists::<Inventory>)
-                    .run_if(resource_exists::<PlacedProps>),
+                    .run_if(resource_exists::<PlacedProps>)
+                    .run_if(resource_exists::<Stored>),
             )
             .add_systems(OnExit(AppState::InGame), stop_dressing);
     }

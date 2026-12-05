@@ -143,6 +143,48 @@ mod tests {
     }
 
     #[test]
+    // The collider goes with the hiding for a stashed prop, and comes back
+    // with it, apart from the visibility the same flag drives.
+    fn a_stashed_solid_prop_loses_its_collider_and_gets_it_back() {
+        let row = (0..dressing_row_count())
+            .find(|&id| {
+                crate::world::carryable(id).is_some()
+                    && ROWS
+                        .get(usize::from(id))
+                        .is_some_and(|row| row.look.solid().is_some())
+            })
+            .expect("a solid carryable row");
+        let pillars = ROWS[usize::from(row)].look.solid().expect("solid").pillars;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Inventory>()
+            .init_resource::<PlacedProps>()
+            .init_resource::<Stored>()
+            .add_systems(Update, hide_moved_rows);
+        let entity = app
+            .world_mut()
+            .spawn((
+                Carryable { row, placed: false },
+                Visibility::default(),
+                Collider(pillars),
+            ))
+            .id();
+        app.update();
+        assert!(app.world().get::<Collider>(entity).is_some(), "it stands");
+        *app.world_mut().resource_mut::<Stored>() = [prop(row)].into_iter().collect();
+        app.update();
+        assert!(hidden(&app, entity));
+        assert!(
+            app.world().get::<Collider>(entity).is_none(),
+            "no longer solid"
+        );
+        *app.world_mut().resource_mut::<Stored>() = Stored::default();
+        app.update();
+        assert!(!hidden(&app, entity));
+        assert!(app.world().get::<Collider>(entity).is_some(), "solid again");
+    }
+
+    #[test]
     // A prop in the locker is neither carried nor placed, yet its baked row
     // stays hidden: taken out again it is carried and still hidden; a save
     // loaded in place rebuilds the stash and the row hides again.
