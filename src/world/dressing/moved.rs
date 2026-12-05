@@ -138,7 +138,7 @@ fn draw_placed_props(
     }
 }
 
-/// Sends each stone just thrown (R) flying from the stalker's hand to where
+/// Sends each stone just thrown (R or J) flying from the stalker's hand to where
 /// it was drawn, as a thrown thing flies (`zone::thrown::fly_thrown`). Runs
 /// after `draw_placed_props`, so the drawn stone exists. A stone in the air is
 /// not solid: its pillars would hang at the stalker's own place.
@@ -447,6 +447,53 @@ mod tests {
                 .next()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn an_inventory_stone_throw_draws_a_flight_and_clinks_once_at_the_mark() {
+        use crate::zone::thrown::{ThrowItem, add_throw_test_systems};
+
+        let (mut app, row, _) = flight_app();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+        add_throw_test_systems(&mut app);
+        app.world_mut().write_message(ThrowItem(prop(row)));
+        advance(&mut app, 0);
+
+        let stone = placed_entity(&mut app, row);
+        let target = app
+            .world()
+            .get::<Flight>(stone)
+            .expect("J launches the stone")
+            .to();
+        assert!(app.world().resource::<Inventory>().carried().is_empty());
+        assert!(app.world().get::<Collider>(stone).is_none());
+        assert!(
+            app.world_mut()
+                .resource_mut::<Messages<NutLanded>>()
+                .drain()
+                .next()
+                .is_none()
+        );
+
+        advance(&mut app, 400);
+        let midway = app.world().get::<Transform>(stone).unwrap().translation;
+        assert!(midway.y > target.y, "the stone arcs above its landing spot");
+        advance(&mut app, 425);
+        assert_eq!(
+            app.world().get::<Transform>(stone).unwrap().translation,
+            target
+        );
+        assert!(app.world().get::<Flight>(stone).is_none());
+        assert!(app.world().get::<Collider>(stone).is_some());
+        let sounds: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<NutLanded>>()
+            .drain()
+            .collect();
+        assert_eq!(sounds.len(), 1);
+        assert_eq!(sounds[0].at, target);
     }
 
     #[test]

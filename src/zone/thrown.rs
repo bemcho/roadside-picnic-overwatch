@@ -16,7 +16,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use super::anomalies::{Anomaly, AnomalyDischarged, AnomalyKind, Found, Link};
-use super::carry::{PlacedProps, Pointer};
+use super::carry::{PlacedProps, Pointer, StoneThrown, is_stone};
 use super::collect::{Claimed, Collectible, Hoard};
 use super::dropped::{Dropped, Grace, lay_down};
 use super::inventory::{Inventory, Weight};
@@ -75,7 +75,7 @@ pub(crate) struct Thrown(pub Collectible);
 pub(crate) struct ThrowRefused(pub Collectible);
 
 /// A thing on its arc; `place_dropped` leaves it alone until it lands. A
-/// stone thrown with R flies it too (`world::dressing::moved`).
+/// stone thrown with R or J flies it too (`world::dressing::moved`).
 #[derive(Component)]
 pub(crate) struct Flight {
     from: Vec3,
@@ -108,6 +108,7 @@ pub(super) struct Reports<'w> {
     thrown: MessageWriter<'w, Thrown>,
     refused: MessageWriter<'w, ThrowRefused>,
     landed: MessageWriter<'w, NutLanded>,
+    stones: MessageWriter<'w, StoneThrown>,
     discharges: MessageWriter<'w, AnomalyDischarged>,
 }
 
@@ -202,6 +203,14 @@ pub(super) fn throw_carried(
                 at: landing,
             });
         }
+        if is_stone(item) {
+            report.stones.write(StoneThrown {
+                row: item.id,
+                from: hand,
+                on,
+            });
+            continue;
+        }
         match things.iter_mut().find(|(_, lying, _)| **lying == item) {
             Some((thing, _, mut pose)) => {
                 pose.translation = hand;
@@ -217,6 +226,20 @@ pub(super) fn throw_carried(
             }
         }
     }
+}
+
+#[cfg(test)]
+pub(crate) fn add_throw_test_systems(app: &mut App) {
+    app.init_resource::<Claimed>()
+        .init_resource::<Dropped>()
+        .init_resource::<Grace>()
+        .add_message::<ThrowItem>()
+        .add_message::<ThrowAt>()
+        .add_message::<Thrown>()
+        .add_message::<ThrowRefused>()
+        .add_message::<AnomalyDischarged>()
+        .add_message::<StoneThrown>()
+        .add_systems(Update, (aim_throws, throw_carried).chain());
 }
 
 /// Where a thing `t` of the way through its flight is: the straight line
@@ -310,6 +333,7 @@ mod tests {
             .add_message::<Thrown>()
             .add_message::<ThrowRefused>()
             .add_message::<NutLanded>()
+            .add_message::<StoneThrown>()
             .add_message::<AnomalyDischarged>()
             .add_message::<SaveRestored>()
             .insert_resource(Terrain::new())

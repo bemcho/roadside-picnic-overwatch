@@ -34,9 +34,8 @@ pub(crate) struct Placed {
     pub yaw: f32,
 }
 
-/// A stone was thrown with R and now lies at its place in `PlacedProps`: it
-/// flew from `from` (the hand) and comes down `on` ground or water, for its
-/// landing sound. `world::dressing::moved` gives the drawn stone its arc.
+/// A stone was thrown with R or J. `world::dressing::moved` gives the drawn
+/// stone its arc from the hand to the mark in `PlacedProps`.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub(crate) struct StoneThrown {
     pub row: u16,
@@ -109,10 +108,12 @@ pub(crate) fn is_moved(
 /// Whether the last prop taken is a cairn stone, the one prop thrown
 /// to the pointer by R.
 pub(crate) fn holds_stone(inventory: &Inventory) -> bool {
-    inventory
-        .last_prop()
-        .and_then(|item| carryable(item.id))
-        .is_some_and(|(prop, _)| prop == ZoneProp::CairnStone)
+    inventory.last_prop().is_some_and(is_stone)
+}
+
+pub(super) fn is_stone(item: Collectible) -> bool {
+    item.hoard == Hoard::Prop
+        && carryable(item.id).is_some_and(|(prop, _)| prop == ZoneProp::CairnStone)
 }
 
 /// Whether a stone with the pointer there is thrown to it, rather than put
@@ -290,7 +291,7 @@ mod tests {
     use crate::world::dressing_row_count;
     use crate::zone::anomalies::{Anomaly, AnomalyKind, Found};
     use crate::zone::inventory::{HELPER_REACH, Helper, SMALL_SLOTS, Weight};
-    use crate::zone::thrown::{Landed, find_by_landing};
+    use crate::zone::thrown::find_by_landing;
 
     /// The first `n` baked rows that carry off with `weight`.
     fn rows_of(weight: Weight, n: usize) -> Vec<u16> {

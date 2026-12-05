@@ -96,12 +96,11 @@ stalker's world position (X, Y, Z in meters; Y is up).
   last one taken. You take a thing back by stepping away and walking onto it; the
   hangar's stash locker (**E**) is the other place to leave things. Dying drops it all where you fall
 - **J** — throw a small carried thing toward the pointer (on foot or from the
-  galosh's deck; the list's Tab choice, else the last one taken): it flies to
-  where the aim ring would lie (12 m at most) and lies there like a dropped
-  thing; a big thing is too heavy (U sets it down); inside an anomaly it gives
-  the anomaly away and lies in it, out of reach; in deep water or off the map
-  it goes back to its baked spot and is left alone a few seconds (3 s) before
-  it can be taken again
+  galosh's deck; the list's Tab choice, else the last one taken). It comes
+  down at the aim ring (12 m at most), with a visible arc for collectibles
+  and cairn stones. A big thing is too heavy (U sets it down). A landing in
+  an anomaly reveals it. Deep water or an off-map landing sends the item
+  back to its baked spot, where a collectible settles for 3 s before pickup.
 - **M** — open / close the Harmont map, found anomalies pencilled on it
   roughly (a few metres off, size rounded); an anomaly is found only by the
   stalker's own act (dying in it, or a nut, stone or other thing they threw or
