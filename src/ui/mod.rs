@@ -674,6 +674,7 @@ fn update_vehicle_prompt(
             &Locomotion,
             Option<&Driving>,
             Has<crate::player::ExclusiveAvatarPose>,
+            Has<crate::world::Slung>,
         ),
         With<Player>,
     >,
@@ -682,15 +683,20 @@ fn update_vehicle_prompt(
         Query<&Stranded>,
         Query<&GlobalTransform, With<crate::zone::locker::Locker>>,
     ),
-    (chapter, expedition): (
+    (chapter, expedition, inventory, stored): (
         Option<Res<crate::story::Chapter>>,
         Option<Res<State<crate::states::Expedition>>>,
+        Res<crate::zone::inventory::Inventory>,
+        Res<crate::zone::locker::Stored>,
     ),
     mut prompts: Query<&mut Text, (With<VehiclePrompt>, Without<HudControls>)>,
     mut controls: Query<(&mut Text, &mut HudControls)>,
 ) {
-    let (Ok((feet, locomotion, driving, recovering)), Ok(mut prompt), Ok((mut controls, mut mode))) =
-        (player.single(), prompts.single_mut(), controls.single_mut())
+    let (
+        Ok((feet, locomotion, driving, recovering, slung)),
+        Ok(mut prompt),
+        Ok((mut controls, mut mode)),
+    ) = (player.single(), prompts.single_mut(), controls.single_mut())
     else {
         return;
     };
@@ -698,7 +704,7 @@ fn update_vehicle_prompt(
         .and_then(|driving| stranded.get(driving.0).ok())
         .map(|stranded| stranded_warning(stranded.0));
     let driving = driving.is_some();
-    let hint = if *phase.get() == InGamePhase::Paused {
+    let hint = if *phase.get() != InGamePhase::Running || slung {
         ""
     } else if let Some(warning) = warning {
         warning
@@ -716,7 +722,13 @@ fn update_vehicle_prompt(
         &lockers,
         seats.iter(),
     ) {
-        text::HUD_LOCKER
+        if !inventory.carried().is_empty() {
+            text::HUD_STASH
+        } else if !stored.items().is_empty() {
+            text::HUD_RETRIEVE
+        } else {
+            ""
+        }
     } else if seats
         .iter()
         .any(|(seat, at)| seat.can_enter(locomotion, at, feet.translation))
@@ -987,6 +999,7 @@ pub(crate) mod tests {
         .add_sub_state::<Expedition>()
         .add_sub_state::<InventoryView>()
         .init_resource::<crate::zone::inventory::Inventory>()
+        .init_resource::<crate::zone::locker::Stored>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         // The open map takes the wheel, the pointer's motion and typed notes.

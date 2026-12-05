@@ -34,7 +34,7 @@ fn draw(commands: &mut Commands, page: PausePage) {
         .spawn((
             PauseMenuRoot,
             DespawnOnExit(page),
-            GlobalZIndex(5),
+            GlobalZIndex(16),
             Node {
                 position_type: PositionType::Absolute,
                 width: percent(100),
@@ -71,6 +71,7 @@ fn draw(commands: &mut Commands, page: PausePage) {
         commands.spawn((
             ChildOf(root),
             Text::new(text::PAUSE_HINT),
+            TextLayout::justify(Justify::Center),
             TextFont {
                 font_size: FontSize::Px(18.0),
                 ..default()

@@ -889,6 +889,7 @@ mod tests {
             .entity_mut(car)
             .remove::<(Wrecked, Stranded)>()
             .insert((Seat::CAR, Slung, Visibility::Inherited));
+        app.world_mut().write_message(AppExit::Success);
         app.update();
         let intact = slots::newest().expect("the intact car was saved");
         assert_eq!(intact.car, drop_spot(app.world().resource::<Terrain>()));
@@ -906,6 +907,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<Expedition>>()
             .set(Expedition::UnderWay);
+        app.world_mut().write_message(AppExit::Success);
         app.update();
         let checkpointed = slots::newest().expect("the walk was saved");
         assert!(checkpointed.fleet.car.wrecked);
@@ -916,6 +918,7 @@ mod tests {
 
         // With no checkpoint, the walk's death falls back to a normal respawn.
         app.insert_resource(NewestSave(|| None));
+        app.world_mut().write_message(AppExit::Success);
         app.update();
         let no_checkpoint = slots::newest().expect("the fallback was saved");
         assert!(

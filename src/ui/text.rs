@@ -54,7 +54,8 @@ pub fn controls_hint(driving: bool, muted: bool) -> String {
 /// Shown while the view roams away from the stalker.
 pub const HUD_FREE_CAMERA: &str = "FREE CAMERA - P or C: follow the stalker";
 pub const HUD_LIFT: &str = "F: lift the full empty";
-pub const HUD_LOCKER: &str = "F: stash carried items or retrieve the last item";
+pub const HUD_STASH: &str = "F: put carried items in the stash";
+pub const HUD_RETRIEVE: &str = "F: retrieve the last item from the stash";
 pub const HUD_ENTER_VEHICLE: &str = "Press F to enter vehicle";
 /// The rescue helicopter's menu by its pad, and the call out in the Zone.
 pub const RESCUE_MENU_TITLE: &str = "EXTRACT FROM THE ZONE";
@@ -531,7 +532,7 @@ pub const MAP_BIRD: [&str; 2] = ["v", "-"];
 pub const PAUSE_QUIT: &str = "Quit";
 pub const PAUSE_CONFIRM: &str = "Are you sure you want to quit?";
 pub const PAUSE_CANCEL: &str = "Cancel";
-pub const PAUSE_HINT: &str = "ESC: resume | L: load game | F5: save";
+pub const PAUSE_HINT: &str = "Esc resume · L load · F5 save\nClick to move · Shift+click to queue · Wheel to zoom\nArrows / middle drag to pan · H rescue · Hold T for time-lapse";
 
 // The save menu (`ui/saves.rs`).
 pub const SAVE_LOAD_TITLE: &str = "LOAD GAME";
