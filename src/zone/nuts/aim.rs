@@ -8,6 +8,7 @@
 //! look depends on the range alone, it marks nothing of the world (no
 //! anomaly, water or jelly changes it) and shows no arc.
 
+use bevy::ecs::schedule::SystemCondition;
 use bevy::gizmos::config::{GizmoConfig, GizmoConfigGroup, GizmoLineConfig};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
