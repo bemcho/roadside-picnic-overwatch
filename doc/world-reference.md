@@ -2438,7 +2438,7 @@ the stalker stands still.
   shared GLB mesh. The armored car, carrier, patrol, sedan and helicopter GLBs
   carry baked tangents and no vertex colours (the galosh has no tangents).
 - **Zone artifacts** (`src/zone/{artifacts,collect,artifact_bake}.rs`; design
-  9): 81 artifacts lie in the Zone, born of the anomalies (the seven placeholder
+  9): 246 artifacts lie in the Zone (156 born of the anomalies, 12 loose, 78 by human leftovers; the seven placeholder
   spheres are gone). Each anomaly kind breeds a few of the 14 kinds (`brood`:
   bald empty, spinning ring, full empty; grinder bracelet, wriggling magnet,
   death lamp; jelly sponge, lobster eyes; fluff pins & needles, black spark;
@@ -2452,7 +2452,27 @@ the stalker stands still.
   +0.2 and +0.7 m, a bolt's with its link), within the 1 m pickup reach of a
   spot on the edge, so taking one never means stepping in; nuts still read
   where the edge is. Twelve common ones (empty, so-so, bracelet, white
-  ring) lie loose in the open, 25 m from any anomaly, 150 m apart. Every spot
+  ring) lie loose in the open, 25 m from any anomaly, 150 m apart.
+  **By human leftovers:** 78 more (rows 168-245, `ArtifactRow::sited`, appended
+  after the committed ones, which keep their ids and places) lie by the Zone's
+  sites (two each), ruined buildings (watchtower, warehouse, hydraulic lift),
+  cars and wrecks, stalkers' stashes and gear (papers, table clutter, a rubber
+  suit): `artifact_bake::sited` takes each kind's places in a hash's order (up
+  to 6 buildings, 14 wrecks, 8 stashes, 6 gear) and lays the artifact on the
+  nearest legal spot of rings round the place (`lie_by`: 24 bearings, 1 m
+  steps, 16 m deep). Kinds: the common six (empty, so-so, bracelet, white ring,
+  sponge, pins & needles) and two uncommon (black spark, spinning ring), by
+  `pick` on the spot's hash. The rules are the born ones' (outside every
+  footprint by 1 m, off the routes by 8 m, clear of dumped colliders, 2 m
+  apart) plus 8 m from each other and standing room (`standing_room`: 3 of 8
+  points 0.8 m round it are legal ground, so a stalker can stand within the
+  1 m reach; `no_sited_artifact_lies_in_a_dumped_collider` checks the colliders
+  only when `WORLD_DUMP_DIR` holds a fresh `colliders.csv`, else it prints
+  SKIPPED, which only shows with `--nocapture`: run
+  `WORLD_DUMP_DIR=<dump dir> cargo test --release no_sited_artifact_lies_in_a_dumped_collider -- --nocapture`
+  after a `--dump-colliders` and look for no SKIPPED line). The first bake only appends: the committed rows are not
+  rebaked; a later bake keeps the sited rows where they lie. The maze's walls
+  will append after them the same way. Every spot
   is playable dry Zone ground off the roads (the railway's bed is open), 8 m
   from the marked routes (15 m for loose ones), under a 0.6 grade, 1 m
   outside every other footprint, 2 m apart, outside sites for loose ones, and
@@ -2472,7 +2492,16 @@ the stalker stands still.
   needles, 7 so-so, 7 spinning ring, 6 wriggling magnet, 5 sponge, 5 white
   ring, 4 black spark, 4 lobster eyes, 3 itcher, 1 death lamp, 1 full empty;
   by source 18 bald, 10 fluff, 10 lightning, 9 jelly, 8 heat, 5 grinder, 5
-  ghost, 4 cobweb, 12 loose.
+  ghost, 4 cobweb, 12 loose (rows 0-80 at the first bake; the 21 barren slots
+  and the 45 moved of 81 are that bake's too). All 168 rows before the sited
+  ones: 44 empty, 34 bracelet, 20 spinning ring, 18 black spark, 10 pins &
+  needles, 9 full empty, 7 so-so, 7 wriggling magnet, 6 sponge, 5 white ring,
+  4 lobster eyes, 3 itcher, 1 death lamp. The 78 rows by human leftovers
+  (168-245, by anomaly `sited` 78) are 19 white ring, 13 sponge, 13 bracelet,
+  12 empty, 10 pins & needles, 7 so-so, 3 black spark and 1 spinning ring, so
+  the 246 rows total 56 empty, 47 bracelet, 24 white ring, 21 spinning ring,
+  21 black spark, 20 pins & needles, 19 sponge, 14 so-so, 9 full empty, 7
+  wriggling magnet, 4 lobster eyes, 3 itcher and 1 death lamp.
   `spawn_artifacts` (OnEnter, after `spawn_anomalies`, under `ZoneRoot`) lays
   each kind's medium model (`ARTIFACT_PREVIEWS`, the showcase's preloaded
   handle) on `mesh_height_at`, hand-sized (0.18-0.45 m), turned by its row,
