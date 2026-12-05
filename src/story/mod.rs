@@ -28,7 +28,10 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use crate::player::{Driving, Galosh, Player, Respawn, fly_galosh, interact_vehicle, spawn_galosh};
+use crate::player::{
+    Driving, ExclusiveAvatarPose, Galosh, Player, Respawn, fly_galosh, interact_vehicle,
+    spawn_galosh,
+};
 use crate::save::SaveRestored;
 use crate::states::{AppState, CutScene, InGamePhase};
 use crate::world::{Explored, Terrain, WorldClock, borscht};
@@ -308,11 +311,12 @@ struct LiftEmpty;
 
 /// In the Garage an E on foot by the full empty lifts it: the key is taken
 /// before `interact_vehicle` reads it, or a galosh parked beside the empty
-/// would take the stalker aboard instead.
+/// would take the stalker aboard instead. Physical recovery owns a downed
+/// stalker, so the player can lift the empty only after that owner releases.
 fn claim_lift(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     chapter: Res<Chapter>,
-    stalkers: Query<&Transform, (With<Player>, Without<Driving>)>,
+    stalkers: Query<&Transform, (With<Player>, Without<Driving>, Without<ExclusiveAvatarPose>)>,
     mut lifts: MessageWriter<LiftEmpty>,
 ) {
     if chapter.stage != Stage::Garage || !keys.just_pressed(KeyCode::KeyE) {
