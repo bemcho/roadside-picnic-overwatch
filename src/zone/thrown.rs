@@ -7,7 +7,8 @@
 //! One that lands inside an anomaly gives it away as a nut does and lies in
 //! it, out of reach. One that lands in water or off the map is not recorded:
 //! it goes back to its baked spot, with the splash heard at once and a jelly
-//! under the water given away as a nut gives it (`nuts::landing_on`).
+//! under the water given away as a nut gives it (`nuts::landing_on`). Any
+//! anomaly under the landing is marked `Found`, whatever the kind.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -131,11 +132,12 @@ pub(super) fn throw_carried(
             .iter()
             .find(|(_, anomaly, center, link)| lies_within(anomaly, center, *link, landing))
             .map(|(entity, anomaly, ..)| (entity, anomaly.kind, anomaly.index));
-        // The nut's own rule: what it lands on and what it gives away.
-        let (on, found) = landing_on(into.map(|(entity, kind, _)| (entity, kind)), wet);
-        if let Some(anomaly) = found {
+        // Whatever lies under the landing is given away, wet or dry, recorded or not.
+        if let Some((anomaly, ..)) = into {
             commands.entity(anomaly).insert(Found);
         }
+        // The nut's own rule for what it lands on.
+        let (on, _) = landing_on(into.map(|(entity, kind, _)| (entity, kind)), wet);
         if wet || off_map || !lay_down(item, at, (&mut claimed, &mut dropped, &mut placed)) {
             // No record: the thing is back at its baked spot, and the water
             // (or the edge) is heard at once.
@@ -146,8 +148,7 @@ pub(super) fn throw_carried(
         if item.hoard != Hoard::Prop {
             grace.push(item);
         }
-        if let Some((anomaly, AnomalyKind::MosquitoBald, index)) = into {
-            commands.entity(anomaly).insert(Found);
+        if let Some((_, AnomalyKind::MosquitoBald, index)) = into {
             report.discharges.write(AnomalyDischarged {
                 index,
                 kind: AnomalyKind::MosquitoBald,
@@ -476,9 +477,18 @@ mod tests {
         assert!(app.world().get::<Flight>(lying).is_none(), "it never flew");
         // The splash is written in the throw's frame: read it before it ages out.
         let splashes = drain::<NutLanded>(&mut app);
+        let home = ground(&app, 0.5, 0.0);
         for _ in 0..3 {
             app.update();
         }
+        assert_eq!(
+            app.world()
+                .get::<Transform>(lying)
+                .expect("it lies")
+                .translation,
+            home,
+            "back at its baked spot"
+        );
         assert_eq!(
             *app.world().get::<Visibility>(lying).expect("it is there"),
             Visibility::Inherited,
@@ -541,6 +551,38 @@ mod tests {
     }
 
     #[test]
+    // Any kind is given away, wet or dry; here a grinder, dry and recorded,
+    // and a cobweb in the water, unrecorded.
+    fn a_landing_in_any_anomaly_marks_it_found() {
+        let (mut app, item, _, _) = app();
+        let centre = ground(&app, 8.0, 0.0);
+        let grinder = app
+            .world_mut()
+            .spawn((
+                Anomaly::new(AnomalyKind::MeatGrinder, 5),
+                GlobalTransform::from_translation(centre),
+            ))
+            .id();
+        throw(&mut app, item, 8.0, 0.0);
+        assert!(app.world().get::<Found>(grinder).is_some(), "dry");
+        assert!(app.world().resource::<Dropped>().at(item).is_some());
+
+        let (mut app, item, _, stalker) = app();
+        let wet = deep_water(&app);
+        let centre = ground(&app, wet.x, wet.y);
+        let cobweb = app
+            .world_mut()
+            .spawn((
+                Anomaly::new(AnomalyKind::SilverCobweb, 6),
+                GlobalTransform::from_translation(centre),
+            ))
+            .id();
+        throw_into_water(&mut app, stalker, item);
+        assert!(app.world().get::<Found>(cobweb).is_some(), "wet");
+        assert!(app.world().resource::<Dropped>().at(item).is_none());
+    }
+
+    #[test]
     // A save loaded in place while a thing is in the air: it neither lands
     // at its old target nor clinks, and sits where the save says.
     fn a_load_in_place_cancels_a_flight() {
@@ -548,11 +590,15 @@ mod tests {
         let home = ground(&app, 0.5, 0.0);
         throw(&mut app, item, 9.0, 3.0);
         assert!(app.world().get::<Flight>(lying).is_some());
-        // What a load does: the save's own `Dropped` and `Claimed`.
+        // What a load does: the save's own `Dropped` (this one lays nothing).
+        // `Dropped::default()` alone is not a change; `clear_flights` marks it.
+        drain::<NutLanded>(&mut app);
         *app.world_mut().resource_mut::<Dropped>() = Dropped::default();
         app.world_mut().write_message(SaveRestored);
+        let mut clinks = 0;
         for _ in 0..12 {
             app.update();
+            clinks += drain::<NutLanded>(&mut app).len();
         }
         assert!(app.world().get::<Flight>(lying).is_none());
         assert_eq!(
@@ -562,7 +608,7 @@ mod tests {
                 .translation,
             home
         );
-        assert!(drain::<NutLanded>(&mut app).is_empty(), "no late clink");
+        assert_eq!(clinks, 0, "no late clink");
     }
 
     #[test]
