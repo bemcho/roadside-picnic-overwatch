@@ -541,13 +541,14 @@ mod tests {
     use bevy::asset::AssetPlugin;
     use bevy::camera::visibility::{ViewVisibility, VisibilityRange};
     use bevy::ecs::system::RunSystemOnce;
-    use bevy::gltf::GltfPlugin;
+    use bevy::gltf::{GltfMaterial, GltfPlugin};
     use bevy::image::{CompressedImageFormatSupport, CompressedImageFormats, ImagePlugin};
     use bevy::light::NotShadowCaster;
     use bevy::mesh::{
         MeshPlugin, VertexAttributeValues,
         skinning::{SkinnedMesh, SkinnedMeshInverseBindposes},
     };
+    use bevy::pbr::gltf::standard_material_from_gltf_material;
     use bevy::time::TimeUpdateStrategy;
     use bevy::transform::TransformSystems;
     use bevy::world_serialization::WorldSerializationPlugin;
@@ -731,6 +732,16 @@ mod tests {
             .duration();
         assert!((duration - 2.6).abs() < 0.0001);
         let scene_handle = file.default_scene.as_ref().unwrap().clone();
+        let [material] = file.materials.as_slice() else {
+            panic!("the Mutt fixture should have one authored material");
+        };
+        let skin_material = app
+            .world()
+            .resource::<Assets<GltfMaterial>>()
+            .get(material)
+            .expect("the authored Mutt material was loaded");
+        // The PBR glTF extension normally converts and attaches this material.
+        let skin_material = standard_material_from_gltf_material(skin_material);
         let scene = app
             .world()
             .resource::<Assets<WorldAsset>>()
@@ -1106,11 +1117,12 @@ mod tests {
         *app.world_mut().get_mut::<Transform>(owner).unwrap() = steep_pose;
         sample(&mut app, 1.7);
         let scene_paint = app
-            .world()
-            .get::<MeshMaterial3d<StandardMaterial>>(mesh)
-            .unwrap()
-            .0
-            .clone();
+            .world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(skin_material);
+        app.world_mut()
+            .entity_mut(mesh)
+            .insert(MeshMaterial3d(scene_paint.clone()));
         app.world_mut()
             .entity_mut(owner)
             .insert(Downed::remains(1.0, Pose::Scorched));
