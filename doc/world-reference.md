@@ -29,7 +29,10 @@ Harmont, the stalker's home side of the Perimeter (from the wall's 32 m
 column east), is surveyed from the start and in every loaded save, so only
 the Zone begins unsurveyed. The native playtest aid's `--survey-all` fills every
 cell of that grid, so a walk can judge the map's whole sheet by eye; the shroud
-lifts with it, and the map's site covers, which follow `SitesFound`, stay.
+lifts with it, and the map's site covers, which follow `SitesFound`, stay. It
+also turns saving off for the run (`save::SavesOff`): no save file — the
+autosave, an F5 slot or F12 — records the fixture survey, though the run still
+loads the save it started from.
 Unsurveyed ground lies under a shroud (fog of war, `world/shroud.rs`): the
 ground fog pass, drawn after the sky, covers it and the fog over it with
 opaque, slowly drifting black smoke from a mask texture of that grid (one

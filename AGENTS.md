@@ -145,7 +145,10 @@ stalker's world position (X, Y, Z in meters; Y is up).
   surveys every cell of the map, so a walk can judge the whole sheet by eye (its
   paper, its own painted marks, and the smoke left over the sites the stalker has
   not come near) without walking the Zone: it fills `Explored` (so the shroud
-  lifts with it) and leaves `SitesFound` alone, so the site covers stay.
+  lifts with it) and leaves `SitesFound` alone, so the site covers stay. Saves
+  are off for the run (`save::SavesOff`, one `info!` line says so): no writer
+  persists that survey, not the autosave, an F5 slot or F12, though the run
+  still loads.
   `walk.sh` passes them after `--`.
 
 ## Local avatar collision bridge (native)

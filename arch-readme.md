@@ -59,7 +59,9 @@ machine (`world/wildlife/placed.rs`) or a still one for the guns down, or to
 queue waypoints for the stalker (`player/orders.rs`, `ScriptedOrders`), or
 `--survey-all` asks it to survey every cell of the map (`world/places.rs`,
 `Explored::survey_all`), so a walk can judge the whole sheet by eye; it leaves
-`SitesFound` alone, so the sites the stalker has not come near stay covered.
+`SitesFound` alone, so the sites the stalker has not come near stay covered,
+and it puts the run's saves off (`save::SavesOff`), so the fixture survey never
+reaches a save file.
 
 World dumps for the offline Julia tools are ignored tests, not game code
 (`src/dump.rs`, `world/dump.rs`, `player/vehicle/dump.rs`, `zone/dump.rs`,
