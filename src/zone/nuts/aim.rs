@@ -59,7 +59,7 @@ impl Plugin for AimPlugin {
             .add_systems(Startup, prepare_aim_look)
             .add_systems(
                 Update,
-                draw_aim_cross
+                draw_aim_reticle
                     .run_if(in_state(InGamePhase::Running))
                     .run_if(in_state(CutScene::Off))
                     .run_if(not(map_is_open)),
