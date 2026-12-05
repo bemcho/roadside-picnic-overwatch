@@ -26,6 +26,7 @@ pub(super) use artifacts::{
     animate_artifacts, stream_full_artifacts, uhd_files as artifact_uhd_files,
 };
 pub(super) use cutaway::{CutawayMaterial, update_cutaway};
+pub(super) use props::{LOOSE_PROPS, loose_pillars};
 
 use cutaway::{Cutaway, CutawayShell, RoofFixture};
 
@@ -435,6 +436,20 @@ mod tests {
         while walk.y <= DOOR_Z * MODEL_SCALE + 1.0 {
             assert_eq!(push_out(walk, 0.0, body, obstacles()), walk);
             walk.y += 0.2;
+        }
+        // From beside the car's bay to the poster's reading spot, then on to
+        // the stash locker's front beside it: the whole way is open.
+        let route = [
+            Vec2::new(0.0, -4.0),
+            Vec2::new(-6.0, -15.0),
+            props::locker_front(),
+        ];
+        for leg in route.windows(2) {
+            let steps = (leg[0].distance(leg[1]) / 0.2).ceil() as u32;
+            for step in 0..=steps {
+                let at = leg[0].lerp(leg[1], step as f32 / steps as f32);
+                assert_eq!(push_out(at, 0.0, body, obstacles()), at, "blocked at {at}");
+            }
         }
         let forward = vehicle.rotation * Vec3::Z;
         while vehicle.translation.z <= MODEL_SCALE * 0.4932 + 3.0 {
