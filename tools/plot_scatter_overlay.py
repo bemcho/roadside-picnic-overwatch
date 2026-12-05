@@ -158,7 +158,10 @@ def main():
             colour = TIER_COLOURS.get(artifact["tier"], (255, 255, 255))
             draw.polygon([(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)],
                          fill=colour, outline=(0, 0, 0))
-            if artifact["from"] is None:
+            if artifact.get("sited"):
+                # Lying by a site, building, wreck or stash: ringed.
+                draw.ellipse((cx - 9, cy - 9, cx + 9, cy + 9), outline=(255, 140, 0), width=2)
+            elif artifact["from"] is None:
                 draw.text((cx + 6, cy - 6), artifact["kind"], fill=colour, stroke_width=2,
                           stroke_fill=(0, 0, 0))
 
@@ -174,7 +177,7 @@ def main():
              f"{args.scale:g} m/px, x right, z down"]
     if artifacts:
         notes += [f"diamonds: {len(artifacts)} artifacts",
-                  "white common, cyan uncommon, magenta rare", "named: loose"]
+                  "white common, cyan uncommon, magenta rare", "named: loose", "orange ring: by a leftover"]
     for note in notes:
         draw.text((8, y), note, fill=(255, 255, 255), stroke_width=2, stroke_fill=(0, 0, 0))
         y += 14
