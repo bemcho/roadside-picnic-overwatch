@@ -241,6 +241,38 @@ fn flat(radius: f32) -> Mesh {
         .rotated_by(Quat::from_rotation_x(-FRAC_PI_2))
 }
 
+/// Whether the anomaly of `kind` at row `index` has a visible tell at all.
+/// The forces (bald, grinder, heat, fluff, bolt) and the jelly, which nothing
+/// else gives away, always do. Of the cobweb, ghost, shadow and shimmer
+/// scatter rows a stable one in three does (a hash of the row, never a
+/// roll: the same on every load), and the story's rows 0-40 all do, since
+/// Chapters 1 and 4 lean on them. Only what the eye sees is gated: the
+/// anomaly's physics, footprint and sounds are the same either way.
+pub(crate) fn shows_tell(kind: AnomalyKind, index: u16) -> bool {
+    match kind {
+        AnomalyKind::SilverCobweb
+        | AnomalyKind::MerryGhost
+        | AnomalyKind::Shadow
+        | AnomalyKind::CrawlingShimmer => index < FIRST || row_hash(index).is_multiple_of(3),
+        _ => true,
+    }
+}
+
+/// A well mixed hash of a row's index; the salt was picked so that each of
+/// the gated kinds keeps close to a third of its scatter rows (pinned by
+/// `a_third_of_the_four_pale_kinds_keep_their_tell`).
+fn row_hash(index: u16) -> u32 {
+    const SALT: u32 = 6;
+    let mut x = u32::from(index)
+        .wrapping_mul(0x9E37_79B9)
+        .wrapping_add(SALT);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x85EB_CA6B);
+    x ^= x >> 13;
+    x = x.wrapping_mul(0xC2B2_AE35);
+    x ^ (x >> 16)
+}
+
 /// Dresses each new anomaly in its tell.
 /// A new anomaly: where it stands, whether a shimmer waits to be sent, and
 /// a bolt's linked partner.
@@ -268,6 +300,7 @@ pub(super) fn dress_anomalies(
             .clone();
         let looks = (meshes.as_mut(), materials.as_mut());
         let seed = anomaly.index as i32;
+        let tell = shows_tell(anomaly.kind, anomaly.index);
         let mut parent = commands.entity(entity);
         match anomaly.kind {
             // Nothing of its own over the ground: the pressed grass, its
@@ -276,9 +309,11 @@ pub(super) fn dress_anomalies(
             AnomalyKind::MeatGrinder => grinder(&mut parent, looks.0, &air, anomaly),
             AnomalyKind::WitchsJelly => jelly(&mut parent, looks, seed, anomaly.footprint()),
             AnomalyKind::BurningFluff => fluff(&mut parent, looks, seed, anomaly.radius),
-            AnomalyKind::SilverCobweb => cobweb(&mut parent, looks, pose.translation),
-            AnomalyKind::MerryGhost => ghost(&mut parent, looks, anomaly.variety()),
-            AnomalyKind::Shadow => shadow(&mut parent, looks),
+            AnomalyKind::SilverCobweb => cobweb(&mut parent, looks, pose.translation, tell),
+            AnomalyKind::MerryGhost if tell => ghost(&mut parent, looks, anomaly.variety()),
+            AnomalyKind::Shadow if tell => shadow(&mut parent, looks),
+            // Hidden: nothing to see (`shows_tell`).
+            AnomalyKind::MerryGhost | AnomalyKind::Shadow => {}
             AnomalyKind::Lightning => {
                 let across = link.map(|link| link.0 - pose.translation.xz());
                 let look = bolt_look.get_or_insert_with(|| BoltLook::new(looks));
@@ -287,7 +322,9 @@ pub(super) fn dress_anomalies(
             AnomalyKind::HeatPatch => heat(&mut parent, looks.0, &air, anomaly),
             AnomalyKind::CrawlingShimmer => {
                 let variety = anomaly.variety();
-                shimmer(&mut parent, looks, variety);
+                if tell {
+                    shimmer(&mut parent, looks, variety);
+                }
                 // Along the marked road, well off it, until Chapter 1
                 // sends it across; one Chapter 4's walk sends waits still.
                 let home = pose.translation.xz();
@@ -377,30 +414,37 @@ fn fluff(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32, rad
     }
 }
 
-fn cobweb(parent: &mut EntityCommands, (meshes, materials): Looks, at: Vec3) {
-    let silver = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.85, 0.87, 0.9),
-        emissive: LinearRgba::rgb(0.25, 0.26, 0.3),
-        metallic: 1.0,
-        perceptual_roughness: 0.2,
-        ..default()
+/// The cobweb's threads, drawn if `shown`. A hidden web keeps them as bare
+/// transforms with nothing to render, so a body brushing one still tears it
+/// with its dry crackle (`tear_threads`).
+fn cobweb(parent: &mut EntityCommands, (meshes, materials): Looks, at: Vec3, shown: bool) {
+    let silver = shown.then(|| {
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.85, 0.87, 0.9),
+            emissive: LinearRgba::rgb(0.25, 0.26, 0.3),
+            metallic: 1.0,
+            perceptual_roughness: 0.2,
+            ..default()
+        })
     });
-    let strand = meshes.add(Cylinder::new(0.006, 1.0));
-    for (low, high) in garage::cobweb_threads() {
-        let (low, high) = (low - at, high - at);
-        let middle = (low + high) / 2.0;
-        let along = (high - low).normalize_or(Vec3::Y);
-        parent.with_child((
-            Thread,
-            Mesh3d(strand.clone()),
-            MeshMaterial3d(silver.clone()),
-            Transform::from_translation(middle)
+    let strand = shown.then(|| meshes.add(Cylinder::new(0.006, 1.0)));
+    parent.with_children(|children| {
+        for (low, high) in garage::cobweb_threads() {
+            let (low, high) = (low - at, high - at);
+            let along = (high - low).normalize_or(Vec3::Y);
+            let transform = Transform::from_translation((low + high) / 2.0)
                 .with_rotation(Quat::from_rotation_arc(Vec3::Y, along))
-                .with_scale(Vec3::new(1.0, low.distance(high), 1.0)),
-            Visibility::Hidden,
-            NotShadowCaster,
-        ));
-    }
+                .with_scale(Vec3::new(1.0, low.distance(high), 1.0));
+            let mut thread = children.spawn((Thread, transform, Visibility::Hidden));
+            if let (Some(strand), Some(silver)) = (&strand, &silver) {
+                thread.insert((
+                    Mesh3d(strand.clone()),
+                    MeshMaterial3d(silver.clone()),
+                    NotShadowCaster,
+                ));
+            }
+        }
+    });
 }
 
 /// A ghost's dust devil and the planks it circles, `variety` times the
@@ -1031,6 +1075,8 @@ pub(super) fn drift_shimmers(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::LazyLock;
+
     use super::super::anomalies::Found;
     use super::*;
 
@@ -1451,6 +1497,192 @@ mod tests {
             let looks = looks(&mut app, anomaly);
             assert_eq!(looks.len(), count, "{kind:?}");
             assert!(looks.iter().all(|(haze, ..)| !haze), "{kind:?}");
+        }
+    }
+
+    const PALE: [AnomalyKind; 4] = [
+        AnomalyKind::SilverCobweb,
+        AnomalyKind::MerryGhost,
+        AnomalyKind::Shadow,
+        AnomalyKind::CrawlingShimmer,
+    ];
+
+    /// Every row's kind and index; the Zone's placements are built once for
+    /// the tests that count them.
+    fn every_row() -> Vec<(AnomalyKind, u16)> {
+        static ROWS: LazyLock<Vec<(AnomalyKind, u16)>> = LazyLock::new(|| {
+            crate::zone::placements(&Terrain::new())
+                .iter()
+                .enumerate()
+                .map(|(index, row)| (row.kind, index as u16))
+                .collect()
+        });
+        ROWS.clone()
+    }
+
+    #[test]
+    // The real counts over the 773 rows, pinned: 493 forces (bald, grinder,
+    // heat, fluff, bolt) and 75 jellies keep their tell, 8 of the pale kinds'
+    // rows are the story's (0-40) and keep it, and of the 197 scatter rows of
+    // cobweb, ghost and shimmer (no shadow among them) 65 keep it and 132 are
+    // hidden: 641 of 773 rows (83%) show a tell, 132 (17%) none.
+    fn a_third_of_the_four_pale_kinds_keep_their_tell() {
+        let rows = every_row();
+        assert_eq!(rows.len(), 773);
+        let count = |keep: &dyn Fn(AnomalyKind, u16) -> bool| {
+            rows.iter()
+                .filter(|&&(kind, index)| keep(kind, index))
+                .count()
+        };
+        let pale = |kind| PALE.contains(&kind);
+        let force = |kind| !pale(kind) && kind != AnomalyKind::WitchsJelly;
+        assert_eq!(count(&|kind, _| force(kind)), 493);
+        assert_eq!(count(&|kind, _| kind == AnomalyKind::WitchsJelly), 75);
+        assert_eq!(count(&|kind, index| pale(kind) && index < FIRST), 8);
+        assert_eq!(count(&|kind, index| pale(kind) && index >= FIRST), 197);
+        assert_eq!(
+            count(&|kind, index| pale(kind) && index >= FIRST && shows_tell(kind, index)),
+            65
+        );
+        assert_eq!(count(&|kind, index| !shows_tell(kind, index)), 132);
+        assert_eq!(count(&shows_tell), 641);
+        // Each kind close to a third on its own.
+        for (kind, scatter, kept) in [
+            (AnomalyKind::MerryGhost, 124, 39),
+            (AnomalyKind::CrawlingShimmer, 70, 25),
+            (AnomalyKind::SilverCobweb, 3, 1),
+        ] {
+            let rows = || rows.iter().filter(|&&(k, i)| k == kind && i >= FIRST);
+            assert_eq!(rows().count(), scatter, "{kind:?}");
+            assert_eq!(
+                rows().filter(|&&(k, i)| shows_tell(k, i)).count(),
+                kept,
+                "{kind:?}"
+            );
+        }
+    }
+
+    #[test]
+    // A row's answer is a function of its kind and index alone: the same on
+    // every call, so on every load. Rows pinned by hand, including the pair
+    // the walks visit: 525 kept, 526 hidden.
+    fn the_pick_is_stable_and_spares_forces_jellies_and_the_story() {
+        let rows = every_row();
+        for &(kind, index) in &rows {
+            assert_eq!(shows_tell(kind, index), shows_tell(kind, index));
+            if !PALE.contains(&kind) || index < FIRST {
+                assert!(shows_tell(kind, index), "{kind:?} row {index}");
+            }
+        }
+        // Literal rows: a ghost 42 m from another, one of each answer.
+        assert_eq!(rows[525], (AnomalyKind::MerryGhost, 525));
+        assert_eq!(rows[526], (AnomalyKind::MerryGhost, 526));
+        assert!(shows_tell(AnomalyKind::MerryGhost, 525), "row 525 kept");
+        assert!(!shows_tell(AnomalyKind::MerryGhost, 526), "row 526 hidden");
+        // And not by kind alone: both answers occur among the pale rows.
+        let scatter_pale = rows
+            .iter()
+            .filter(|&&(kind, index)| PALE.contains(&kind) && index >= FIRST);
+        assert!(scatter_pale.clone().any(|&(k, i)| shows_tell(k, i)));
+        assert!(scatter_pale.clone().any(|&(k, i)| !shows_tell(k, i)));
+    }
+
+    /// The first `n` real rows of `kind` that are hidden, and that are kept.
+    fn rows_of(kind: AnomalyKind, shown: bool, n: usize) -> Vec<u16> {
+        every_row()
+            .into_iter()
+            .filter(|&(k, i)| k == kind && shows_tell(k, i) == shown)
+            .map(|(_, index)| index)
+            .take(n)
+            .collect()
+    }
+
+    /// Every descendant of `anomaly`, however deep.
+    fn descendants(app: &mut App, anomaly: Entity) -> Vec<Entity> {
+        let world = app.world_mut();
+        let mut found = Vec::new();
+        let mut stack = vec![anomaly];
+        while let Some(entity) = stack.pop() {
+            if entity != anomaly {
+                found.push(entity);
+            }
+            if let Some(children) = world.get::<Children>(entity) {
+                stack.extend(children.iter());
+            }
+        }
+        found
+    }
+
+    /// How many of `anomaly`'s descendants draw something.
+    fn drawn(app: &mut App, anomaly: Entity) -> usize {
+        let children = descendants(app, anomaly);
+        let world = app.world();
+        children
+            .iter()
+            .filter(|child| world.entity(**child).contains::<Mesh3d>())
+            .count()
+    }
+
+    #[test]
+    // A hidden row of each pale kind spawns nothing to see, a kept one does;
+    // the shimmer still drifts and the cobweb still has its threads to tear.
+    fn a_hidden_row_dresses_nothing_a_kept_one_does() {
+        for kind in PALE {
+            let kept = rows_of(kind, true, 2);
+            assert!(!kept.is_empty(), "{kind:?}: a kept row to dress");
+            for index in kept {
+                let (mut app, anomaly) = dressed_row(kind, kind.radius(), index, None);
+                assert!(drawn(&mut app, anomaly) > 0, "{kind:?} row {index} kept");
+                assert!(
+                    !app.world().entity(anomaly).contains::<Mesh3d>(),
+                    "{kind:?} row {index}: the anomaly's own entity draws nothing"
+                );
+            }
+            let hidden = rows_of(kind, false, 3);
+            // The shadow's three rows are the story's, all kept, so only the
+            // other three kinds have a hidden row to prove.
+            if kind != AnomalyKind::Shadow {
+                assert!(!hidden.is_empty(), "{kind:?}: a hidden row to prove");
+            }
+            for index in hidden {
+                let (mut app, anomaly) = dressed_row(kind, kind.radius(), index, None);
+                let children = descendants(&mut app, anomaly);
+                assert_eq!(drawn(&mut app, anomaly), 0, "{kind:?} row {index} hidden");
+                assert!(
+                    !app.world().entity(anomaly).contains::<Mesh3d>(),
+                    "{kind:?} row {index}: the anomaly's own entity draws nothing"
+                );
+                assert!(
+                    children
+                        .iter()
+                        .all(|child| app.world().entity(*child).contains::<Thread>()),
+                    "{kind:?} row {index}: nothing but the cobweb's threads"
+                );
+                let world = app.world_mut();
+                assert_eq!(
+                    world.entity(anomaly).contains::<Drift>(),
+                    kind == AnomalyKind::CrawlingShimmer,
+                    "{kind:?}: a hidden shimmer still drifts"
+                );
+                if kind == AnomalyKind::SilverCobweb {
+                    assert_eq!(
+                        children.len(),
+                        garage::cobweb_threads().len(),
+                        "every thread is there to tear"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    // The forces and the jelly are dressed whatever their row.
+    fn forces_and_jellies_are_dressed_on_every_row() {
+        for kind in [AnomalyKind::WitchsJelly, AnomalyKind::BurningFluff] {
+            for index in [41, 77, 130, 412] {
+                let (mut app, anomaly) = dressed_row(kind, kind.radius(), index, None);
+                assert!(drawn(&mut app, anomaly) > 0, "{kind:?} row {index}");
+            }
         }
     }
 

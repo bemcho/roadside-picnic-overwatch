@@ -96,6 +96,14 @@ pub enum SaveMenu {
     Save,
 }
 
+/// The systems that take the keyboard from the game before gameplay reads
+/// it: a map note's keys (`ui::map_pins::capture_note_keys`) and a cut
+/// scene's (`story::cutscene::swallow_input`). Anything that reads a raw
+/// `KeyboardInput` press must run after this set, so it sees the keys, the
+/// phase and the scene as those systems left them.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct InputCapture;
+
 /// Toggles [`InGamePhase`] between `Running` and `Paused` on Escape.
 pub fn toggle_pause(
     keys: Res<ButtonInput<KeyCode>>,

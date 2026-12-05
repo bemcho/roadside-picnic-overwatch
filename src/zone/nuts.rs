@@ -25,6 +25,7 @@ use super::anomalies::{
     Anomaly, AnomalyDischarged, AnomalyKind, Cycle, Found, Link, STRIKE_WARNING, Sleep, phase, wake,
 };
 use super::field::footprint_offset;
+use super::reveal::Reveal;
 use crate::player::{Driving, Galosh, Player, PlayerCamera};
 use crate::world::{Terrain, Wind};
 use impact::{BaldHit, ImpactLook};
@@ -36,6 +37,7 @@ pub(super) const RANGE: f32 = 12.0;
 /// The maximum pouch count and the independent limit on loose probes.
 const MAX_NUTS: usize = 60;
 const NUT_SIZE: f32 = 0.035;
+const NUT_THICKNESS: f32 = NUT_SIZE;
 const GRAVITY: f32 = 9.81;
 /// How a bald takes a nut: toward its middle and down, hard.
 const BALD_PULL: f32 = 40.0;
@@ -87,13 +89,20 @@ pub(super) struct NutLook {
     streak: (Handle<Mesh>, Handle<StandardMaterial>),
 }
 
+fn bare_nut_mesh() -> Mesh {
+    Mesh::from(Extrusion::new(
+        RegularPolygon::new(NUT_SIZE, 6),
+        NUT_THICKNESS,
+    ))
+}
+
 pub(super) fn prepare_nuts(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     commands.insert_resource(NutLook {
-        bare: meshes.add(Extrusion::new(RegularPolygon::new(NUT_SIZE, 6), NUT_SIZE)),
+        bare: meshes.add(bare_nut_mesh()),
         steel: materials.add(StandardMaterial {
             base_color: Color::srgb(0.55, 0.55, 0.57),
             metallic: 0.9,
@@ -317,7 +326,7 @@ pub(super) fn fly_nuts(
                 || (anomaly.kind == AnomalyKind::MeatGrinder && !calm);
             if show(reaction, &mut flight, &mut cycle, sleep.as_deref_mut(), now) {
                 flight.shown = Some(entity);
-                commands.entity(entity).insert(Found);
+                commands.entity(entity).insert((Found, Reveal::new()));
             }
         }
         let ground = terrain.mesh_height_at(at.xz());
@@ -334,7 +343,7 @@ pub(super) fn fly_nuts(
         // Whatever the kind and whether it reacts, a nut that comes down in
         // one gives it away on the map.
         if let Some((anomaly, ..)) = landed_in {
-            commands.entity(anomaly).insert(Found);
+            commands.entity(anomaly).insert((Found, Reveal::new()));
         }
         let wet = terrain.water_depth_at(at.x, at.z) > 0.05;
         let on = land_nut(
@@ -435,7 +444,7 @@ fn land_nut(
     commands.entity(nut).despawn_children();
     let (on, found) = landing_on(landed_in, wet);
     if let Some(anomaly) = found {
-        commands.entity(anomaly).insert(Found);
+        commands.entity(anomaly).insert((Found, Reveal::new()));
     }
     match landed_in {
         Some((_, AnomalyKind::WitchsJelly)) => commands.entity(nut).despawn(),
@@ -619,7 +628,14 @@ mod tests {
         for _ in 0..200 {
             app.update();
         }
-        app.world().get::<Found>(entity).is_some()
+        // Whatever finds it also makes it show its limits for a moment.
+        let found = app.world().get::<Found>(entity).is_some();
+        assert_eq!(
+            found,
+            app.world().get::<Reveal>(entity).is_some(),
+            "{kind:?}"
+        );
+        found
     }
 
     #[test]

@@ -37,6 +37,7 @@ pub(crate) mod markers;
 pub(crate) mod maze;
 mod nuts;
 pub(crate) mod remains;
+mod reveal;
 #[cfg(test)]
 mod saturation;
 pub(crate) mod scatter;
@@ -90,6 +91,7 @@ pub(crate) struct ZoneRoot;
 impl Plugin for ZonePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((highlight::HighlightPlugin, nuts::aim::AimPlugin))
+            .add_plugins(reveal::RevealPlugin)
             .init_resource::<ZoneRun>()
             .init_resource::<Discoveries>()
             .init_resource::<RemainsLog>()
@@ -117,6 +119,7 @@ impl Plugin for ZonePlugin {
             .add_message::<dropped::DropItem>()
             .add_message::<dropped::Laid>()
             .add_message::<thrown::Landed>()
+            .add_message::<carry::StoneThrown>()
             .add_message::<thrown::ThrowItem>()
             .add_message::<thrown::ThrowAt>()
             .add_message::<thrown::Thrown>()
@@ -164,7 +167,7 @@ impl Plugin for ZonePlugin {
                     anomalies::heal_on_respawn,
                     anomalies::stop_hearts,
                     (
-                        nuts::pouch::clear_probes_on_load,
+                        nuts::pouch::clear_probes_on_reset,
                         nuts::throw_nut,
                         nuts::throw_asked_nuts,
                         nuts::trim_nuts,

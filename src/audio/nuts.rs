@@ -1,16 +1,18 @@
 //! A thrown nut coming down: a metallic clink and a little bounce on the
 //! ground, a plop in water, and in a mosquito bald a heavy pressure thump that
-//! crunches it flat, heard much farther than a clink.
+//! crunches it flat, heard only within the bald's class reach.
 
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use bevy::audio::{PlaybackSettings, SpatialListener, Volume};
+use bevy::audio::{PlaybackSettings, SpatialListener, SpatialScale, Volume};
 use bevy::prelude::*;
 
 use crate::states::{AppState, InGamePhase};
+use crate::zone::senses::Senses;
 use crate::zone::{Landing, NutLanded, PouchAction, PouchChanged};
 
+use super::anomalies::{PAN_REACH, slam_heard};
 use super::falloff::{self, Reach};
 use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
 
@@ -104,16 +106,13 @@ fn slam() -> Arc<[u8]> {
     })
 }
 
-/// How far a nut's landing carries.
-fn reach(on: Landing) -> Reach {
-    match on {
-        Landing::Ground | Landing::Water => Reach::Clink,
-        Landing::Bald => Reach::Slam,
-    }
-}
-
-fn settings(distance: f32, on: Landing, mode: &AudioMode) -> Option<PlaybackSettings> {
-    let reach = reach(on);
+/// A landing heard from `distance` meters, by `reach`'s law; `pan` is the
+/// spatial scale the engine pans by.
+fn settings(
+    (distance, reach): (f32, Reach),
+    pan: SpatialScale,
+    mode: &AudioMode,
+) -> Option<PlaybackSettings> {
     let loudness = falloff::gain(distance, reach);
     if loudness <= 0.0 {
         return None;
@@ -122,17 +121,37 @@ fn settings(distance: f32, on: Landing, mode: &AudioMode) -> Option<PlaybackSett
         mode.settings(
             PlaybackSettings::DESPAWN
                 .with_spatial(true)
-                .with_spatial_scale(falloff::engine_scale(reach))
+                .with_spatial_scale(pan)
                 .with_volume(Volume::Linear(loudness)),
         ),
     )
+}
+
+/// How a nut landing at `at` is heard from `ear`, and the scale the engine
+/// pans it by: a clink or plop by its distance, a bald's slam by its
+/// anomaly's size class, from the bald's edge (`anomalies::slam_heard`).
+fn landing_heard(
+    senses: &Senses,
+    ear: Vec3,
+    nut: &NutLanded,
+) -> Option<((f32, Reach), SpatialScale)> {
+    match nut.on {
+        Landing::Bald => {
+            let heard = slam_heard(senses, ear, nut.at)?;
+            Some((heard, SpatialScale::new(1.0 / PAN_REACH)))
+        }
+        Landing::Ground | Landing::Water => {
+            let heard = (falloff::distance(ear, nut.at), Reach::Clink);
+            Some((heard, falloff::engine_scale(Reach::Clink)))
+        }
+    }
 }
 
 pub(super) fn play_nut_sounds(
     mut commands: Commands,
     (mode, phase): (Res<AudioMode>, Res<State<InGamePhase>>),
     sounds: Res<NutSounds>,
-    listener: Query<&GlobalTransform, With<SpatialListener>>,
+    (senses, listener): (Senses, Query<&GlobalTransform, With<SpatialListener>>),
     mut landed: MessageReader<NutLanded>,
     mut pouch: MessageReader<PouchChanged>,
 ) {
@@ -147,8 +166,10 @@ pub(super) fn play_nut_sounds(
         return;
     }
     for nut in landed.read() {
-        let distance = falloff::distance(listener.translation(), nut.at);
-        let Some(playback) = settings(distance, nut.on, &mode) else {
+        let Some((heard, pan)) = landing_heard(&senses, listener.translation(), nut) else {
+            continue;
+        };
+        let Some(playback) = settings(heard, pan, &mode) else {
             continue;
         };
         let sound = match nut.on {
@@ -185,12 +206,23 @@ pub(super) fn play_nut_sounds(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zone::footprint::SizeClass;
 
     #[test]
-    fn a_bald_slam_carries_farther_than_a_clink() {
+    fn a_clink_carries_45_m_and_a_slam_only_its_anomalys_reach() {
         let mode = AudioMode::default();
-        assert!(settings(30.0, Landing::Ground, &mode).is_some());
-        assert!(settings(46.0, Landing::Ground, &mode).is_none());
-        assert!(settings(120.0, Landing::Bald, &mode).is_some());
+        let pan = falloff::engine_scale(Reach::Clink);
+        let clink = |distance| settings((distance, Reach::Clink), pan, &mode);
+        assert!(clink(30.0).is_some());
+        assert!(clink(46.0).is_none());
+        // An xs bald's slam is heard to 3 m past its edge, an xxl one's to 25.
+        let slam = |across, class: SizeClass| {
+            let reach = Reach::Within(class.sound_reach());
+            settings((across, reach), pan, &mode)
+        };
+        assert!(slam(2.9, SizeClass::Xs).is_some());
+        assert!(slam(3.0, SizeClass::Xs).is_none());
+        assert!(slam(24.9, SizeClass::Xxl).is_some());
+        assert!(slam(25.0, SizeClass::Xxl).is_none());
     }
 }

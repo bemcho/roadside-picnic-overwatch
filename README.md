@@ -87,7 +87,7 @@ This is an active prototype rather than a finished campaign.
 | `Esc` | Pause/resume. Click **Quit**, then **Quit** again to confirm. **Cancel** returns to the pause menu. |
 | `M` | Open/close the map |
 | `N` | Mute/unmute audio |
-| `F7` | Lift/restore the fog of war (for testing) |
+| `V` / `F7` | Lift/restore the fog of war: reveal everything (for testing) |
 | `F5` | Save progress |
 | `F12` | Save and quit in native runs launched with `--agent-playtest` |
 
