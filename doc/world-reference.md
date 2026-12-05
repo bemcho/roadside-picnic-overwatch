@@ -1766,7 +1766,7 @@ the stalker stands still.
   local light probe and broad warm pendants keep the interior readable without
   changing outdoor lighting. Prop and artifact spotlights add focused task and
   exhibit light on top of that soft fill.
-  The stash locker (`zone/locker.rs`, `Locker`): a plain steel cabinet of cuboids
+  The stash locker (`zone/locker.rs`, `Locker`): a pale enamelled steel cabinet with dark door pulls
   (a placeholder; the Tripo model is queued in `todo-tripo3d.md`) against the
   east wall between two artifact tables, hangar frame (13.9, 1.0) facing in, with three collider
   posts and a hover line (`Place::Locker`, "Stash locker"). The route-clearance
