@@ -56,6 +56,10 @@ pub const HUD_FREE_CAMERA: &str = "FREE CAMERA - P or C: follow the stalker";
 pub const HUD_LIFT: &str = "F: lift the full empty";
 pub const HUD_STASH: &str = "F: put carried items in the stash";
 pub const HUD_RETRIEVE: &str = "F: retrieve the last item from the stash";
+/// A few steps from the stash locker, out of F's reach: what F will do there.
+pub const HUD_STASH_TIP: &str = "Step up to the stash locker: F puts what you carry in the stash";
+pub const HUD_RETRIEVE_TIP: &str =
+    "Step up to the stash locker: F takes back the last thing stored";
 pub const HUD_ENTER_VEHICLE: &str = "Press F to enter vehicle";
 /// The rescue helicopter's menu by its pad, and the call out in the Zone.
 pub const RESCUE_MENU_TITLE: &str = "EXTRACT FROM THE ZONE";

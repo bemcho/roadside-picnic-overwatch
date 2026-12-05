@@ -2893,7 +2893,14 @@ Why it is built this way:
   restores through `FromIterator<Collectible>`, which re-checks the slots.
   The hangar's stash (`zone/locker.rs`) holds a second list, `Stored` (64 at
   most, the `stashed` line); F at the locker moves things between it and
-  `Inventory` without touching `Claimed`.
+  `Inventory` without touching `Claimed`. The locker stands by the field-notes
+  poster (south wall, west of it). What F will do there, `locker::Use::now`
+  (one pure rule over `Inventory` and `Stored`), is the HUD's prompt line within
+  `REACH` and its tip up to `TIP_RANGE` (`locker::tip`: the band and the
+  grounded-and-free check); `update_vehicle_prompt` ranks it below the lift and
+  the vehicle prompt and hides it in a cut scene. It shares the screen with a
+  table's artifact readout and the hover tooltip (their own slots), as the
+  tables stand within 5 m of the locker.
 - **Props carried as markers are a third hoard** (`zone/carry.rs`,
   `world/dressing/moved.rs`). A dressing row's index is its `Hoard::Prop`
   id, so the `carried` line, `Weight::of`, the slot and helper rules and the

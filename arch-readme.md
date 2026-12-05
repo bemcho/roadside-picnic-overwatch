@@ -705,7 +705,11 @@ owns the fourteen display pedestals, their spotlights, and idle animation.
 The static anomaly field-notes poster is a wall-backed mesh in `base/props.rs`:
 its copy lives in `ui/text.rs`, its original sketches and texture are baked by
 `tools/bake_hangar_poster.py`, and its image is preloaded through `assets`.
-It has no UI, camera or per-frame update.
+It has no UI, camera or per-frame update. The stash locker (`zone/locker.rs`;
+body, pillars and pose in `base/props.rs`) stands against the same south wall,
+just west of the poster, outside the west walkway line, so the briefing and the
+stash are one spot; the poster's wide warm lamp (`poster_lamp`) lights both.
+Move the locker only with the clearance tests in `props.rs` and `base.rs`.
 The static crawler, quarry truck, sedan, and train are in the level rear yard.
 
 The hall shell's `CutawayMaterial` (`base/cutaway.rs`, `shaders/cutaway.wesl`)
@@ -1154,7 +1158,10 @@ Useful query relationships:
 - FPS reads Bevy's smoothed frame-time diagnostic,
 - the position line reads the `Player` transform (the car carries it while driving),
 - the vehicle prompt checks `Seat::can_enter` (the car and the Institute
-  carrier both carry a `Seat`; `interact_vehicle` boards the nearest open one),
+  carrier both carry a `Seat`; `interact_vehicle` boards the nearest open one);
+  the same line shows F's stash-locker prompt within 2 m and a tip up to 4 m
+  (`locker::Use::now`, `locker::tip`), after the vehicle prompt (an artifact
+  table's readout and the hover tooltip have slots of their own),
 - controls change with `Driving` and `AudioMode`,
 - pause UI follows `InGamePhase`, not the world lifetime,
 - the weather line reads `WorldClock` and `Weather`,
