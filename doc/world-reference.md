@@ -3843,7 +3843,14 @@ the stalker stands still.
   `note_respawn_coming`, one log line each at start and end): for
   `RELOCATE_SECONDS` (15) the scans leave `PREFILL_HEADROOM_GB` free, `plan`
   drops the least recently shown unwanted scans down to it (one per frame) and
-  admits nothing until `RESPAWN_SETTLE_SECONDS` (3) after the `Respawn`. Measured on the 6 GB RTX 2060 (with five tree species): peak RSS
+  admits nothing until `RESPAWN_SETTLE_SECONDS` (3) after the `Respawn`. The death itself raised the driver's usage by 130-570 MB in
+  the walks (`vram_mb`), and evicted scans' bytes can stay in the usage for
+  seconds (a night walk's stayed 4 s), so scans keep leaving until the last
+  reading shows `RESPAWN_FREE_GB` (0.6) free of the driver's budget
+  (`GpuScans::respawn_room`), and the death splash (`ui/death.rs` `mourn`)
+  holds the wake-up at the hangar for up to `RESPAWN_WAIT_SECONDS` (5) until
+  it does ("Respawn waits for free GPU memory" / "Respawn goes on" in the
+  log). Measured on the 6 GB RTX 2060 (with five tree species): peak RSS
   9.3–11.7 GiB, the fill 3.3 GB in 10–14 s warm or cold, 1.4–2.1 GB of scans
   on the GPU. All 42 scans of then would take about 4.4 GiB on the GPU, so every one
   would stay from a driver budget of about 7.4 GiB (a 10 GB card); that is an

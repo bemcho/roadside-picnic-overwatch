@@ -8,6 +8,7 @@
 use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
 
+use crate::assets::gpu_scans::{GpuScans, RESPAWN_WAIT_SECONDS};
 use crate::player::{Cause, DeathMotion, Died, PlayerCamera, Respawn, Who, motion};
 use crate::save::{LoadSave, NewestSave, Progress, retry};
 use crate::states::{Expedition, InGamePhase};
@@ -202,6 +203,8 @@ pub(super) fn mourn(
     (mut respawns, mut loads): (MessageWriter<Respawn>, MessageWriter<LoadSave>),
     walk: WalkLost,
     mut next: ResMut<NextState<InGamePhase>>,
+    scans: Option<Res<GpuScans>>,
+    mut waiting: Local<bool>,
 ) {
     let (death, background) = &mut *splash;
     death.age += time.delta_secs();
@@ -215,7 +218,20 @@ pub(super) fn mourn(
         grading.global.post_saturation = 1.0 - drained(age);
         grading.global.exposure = DIM * drained(age);
     }
+    // The stalker wakes only once the driver shows room for the base's
+    // uploads and the shadow maps made again there, or after a bounded wait.
+    let room = scans.is_none_or(|scans| scans.respawn_room());
+    if age >= MOURNING && !room && age < MOURNING + RESPAWN_WAIT_SECONDS {
+        if !*waiting {
+            *waiting = true;
+            info!("Respawn waits for free GPU memory");
+        }
+        return;
+    }
     if age >= MOURNING {
+        if std::mem::take(&mut *waiting) {
+            info!("Respawn goes on");
+        }
         match walk_retry(walk) {
             Some(progress) => {
                 loads.write(LoadSave(progress));

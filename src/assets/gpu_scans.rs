@@ -58,6 +58,14 @@ pub const PREFILL_HEADROOM_GB: f32 = 0.5;
 /// allocation ran out of memory (main 3e3f80d, RTX 2060, `Out of Memory` and
 /// 14 validation errors at the respawn).
 pub const RELOCATE_SECONDS: f32 = 15.0;
+/// GiB the driver must report free before the respawn teleport: Bevy's shared
+/// shadow array growing a layer (about 320 MiB) and the base's uploads. The
+/// death itself raised the usage by 130-570 MB (walks, 2060), and evicted scans'
+/// bytes may stay in the usage for seconds, so eviction goes on past
+/// `PREFILL_HEADROOM_GB` until the reading shows this free (`respawn_room`).
+pub const RESPAWN_FREE_GB: f32 = 0.6;
+/// Seconds the respawn may wait for `RESPAWN_FREE_GB` to show free.
+pub const RESPAWN_WAIT_SECONDS: f32 = 5.0;
 /// Seconds after the respawn lands in which no scan is admitted yet, so the
 /// base's uploads and the shadow maps made again get the room first.
 pub const RESPAWN_SETTLE_SECONDS: f32 = 3.0;
@@ -225,6 +233,8 @@ pub struct GpuScans {
     relocation_ended: bool,
     /// The game's VRAM use at the driver's last reading, for the frame trace.
     usage: Option<u64>,
+    /// The driver's budget at its last reading (`note_usage`).
+    driver_budget: Option<u64>,
     // Ordered, so equal distances and ages resolve the same way every run.
     scans: BTreeMap<&'static str, Scan>,
     warned: HashSet<&'static str>,
@@ -335,8 +345,18 @@ impl GpuScans {
     }
 
     /// Notes the game's VRAM use from a driver reading.
-    pub fn note_usage(&mut self, usage: u64) {
+    pub fn note_usage(&mut self, usage: u64, driver_budget: u64) {
         self.usage = Some(usage);
+        self.driver_budget = Some(driver_budget);
+    }
+
+    /// Whether `RESPAWN_FREE_GB` of the driver's budget showed free at the last
+    /// reading; true where there is no reading to ask.
+    pub fn respawn_room(&self) -> bool {
+        match (self.usage, self.driver_budget) {
+            (Some(usage), Some(budget)) => usage + gib(RESPAWN_FREE_GB) <= budget,
+            _ => true,
+        }
     }
 
     /// The game's VRAM use at the last driver reading; `None` before one, and
@@ -487,7 +507,10 @@ impl GpuScans {
         } else {
             self.budget
         };
-        if self.resident_bytes() > limit {
+        // Until the respawn, scans go on leaving while the reading shows too
+        // little free (the death's own growth, bytes freed late).
+        let short = relocating && now < self.hold_until && !self.respawn_room();
+        if self.resident_bytes() > limit || short {
             // The budget shrank. Drop one scan per plan: the reading's numbers lag the GPU's frees.
             admission.evict.extend(self.evict_over_budget(now));
         } else if now >= self.hold_until {
@@ -1287,6 +1310,32 @@ mod tests {
         assert!(
             scans.plan(lapsed + 2.0).evict.is_empty(),
             "900 MB fit 1 GiB"
+        );
+    }
+
+    #[test]
+    fn scans_keep_leaving_until_the_reading_shows_room_for_the_respawn() {
+        let mut scans = GpuScans::new(gib(4.0));
+        fake_loaded(&mut scans, "a", 100 * MB, 0.0);
+        fake_loaded(&mut scans, "b", 100 * MB, 1.0);
+        assert!(scans.respawn_room(), "no reading, no wait");
+        scans.note_usage(gib(5.5), gib(6.0)); // 0.5 GiB free of the 0.6 needed
+        assert!(!scans.respawn_room());
+
+        scans.relocating(2.0);
+        assert_eq!(
+            scans.plan(3.0).evict,
+            ["a"],
+            "within the budget, still short"
+        );
+        assert_eq!(scans.plan(4.0).evict, ["b"]);
+        scans.note_usage(gib(5.3), gib(6.0));
+        assert!(scans.respawn_room());
+        scans.estimate_exact("c", 100 * MB);
+        fake_loaded(&mut scans, "keep", 100 * MB, 5.0);
+        assert!(
+            scans.plan(6.0).evict.is_empty(),
+            "room shows: nothing more leaves"
         );
     }
 
