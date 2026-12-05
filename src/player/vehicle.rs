@@ -11,10 +11,8 @@ mod patrol;
 mod track_loop;
 mod traffic;
 
-pub(crate) use carrier::Carrier;
-pub(super) use carrier::{
-    CARRIER_ROUTING, drive_carrier, run_carrier_tracks, spawn_carrier, steer_carrier,
-};
+pub(super) use carrier::{CARRIER_ROUTING, run_carrier_tracks, spawn_carrier, steer_carrier};
+pub(crate) use carrier::{Carrier, drive_carrier};
 pub(super) use galosh::HOVER_ROUTING;
 pub(crate) use galosh::fly_galosh;
 pub(crate) use galosh::{DECK, Galosh, spawn_galosh};
