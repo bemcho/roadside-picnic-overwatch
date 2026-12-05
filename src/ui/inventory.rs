@@ -33,7 +33,7 @@ impl Plugin for InventoryPlugin {
                 (
                     toggle_list,
                     choose_thing.run_if(in_state(InventoryView::Open)),
-                    put_down_thing,
+                    put_down_or_throw_thing,
                     draw_list
                         .run_if(in_state(InventoryView::Open))
                         .run_if(list_changed),
@@ -110,7 +110,7 @@ fn picked_thing(
 
 /// U puts down, and J throws, the picked thing. The Zone's `drop_carried`
 /// and `throw_carried` do it if the stalker is able to.
-fn put_down_thing(
+fn put_down_or_throw_thing(
     keys: Res<ButtonInput<KeyCode>>,
     (phase, view): (Res<State<InGamePhase>>, Res<State<InventoryView>>),
     (carried, chosen): (Res<Inventory>, Res<Chosen>),

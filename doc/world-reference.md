@@ -1524,7 +1524,27 @@ the stalker stands still.
   height and 1.3 times as long instead of tipping it, a jelly holds it rolled
   and `HALF_SUNK` 0.45 of its height deep, a grinder rolls it and wrings it
   `WRING` 0.9 rad about its length, thinner, a bolt or heat fells it
-  (`Scorched`, no tint yet), any other kind fells it on its side. A flattened
+  (`Scorched`), any other kind fells it on its side. *Looks*
+  (`wildlife/looks.rs`, `dress_bodies`, last in `mutant_steps`): a
+  `Scorched` body swaps its meshes' materials for a soot copy (colour
+  cut by 0.65 in linear luminance (`darker`, absolute: white 1.0 becomes 0.35 and a dark colour goes black), emissive 0.3x, roughness at least 0.9, no metal), a
+  `HalfSunk` one for a colloid copy (greener, roughness at most 0.35,
+  clearcoat 1, clearcoat roughness 0.06, reflectance 0.8, the colour mixed 30% toward green). Machine wrecks get
+  the looks too (a heat patch leaves Mutts alone, `zone/senses.rs`, so heat
+  scorches machine wrecks only). Seen in walks on 2026-12-05 against the
+  same walks on main (`--place machine` into heat patch 151, `--place mutt`
+  into jelly 442, stalker 8 to 10 m off, noon): the scorched wreck is darker
+  (about 0.74 of main's mean luminance) and its orange flecks are dimmer (they
+  are texture colour: the machine has no emissive, so the soot's emissive cut
+  changes nothing); the jelly's body could not be told from main's, the
+  same dark blue blob lies over the jelly's centre with and without the looks
+  (the sheen is unseen, see the todo item). A bolt left no body in the first walk (a
+  bolt strikes only now and then; the later walks placed none). Each is made once per source
+  material (so once per species, a `Local` cache; nothing is cloned per body
+  or frame), the body keeps its own handles in `Dressed` and gets them back
+  if it rises, and one whose model has not loaded is retried next frame. The
+  sheen coats the whole body, not only its sunk half: a height-limited gloss
+  would need a shader term. A flattened
   Mutt does not take the generic side-fall lift; its own skin is grounded
   below. A `Swarm` of 12 flies (`swarm.rs`, `Swarm::FOREVER`, shared speck
   mesh, circling within 0.6 m, 0.2 to 0.8 m up) hangs over it for as long as
@@ -2517,9 +2537,15 @@ the stalker stands still.
   a nut's slam does) and the thing lies in it with none of a nut's effects.
   A landing in water deeper than 0.05 m (a nut's splash depth) or past
   `TERRAIN_HALF_SIZE` leaves no record: the claim is released and the thing
-  is at its baked spot again. No save line is added (`dropped`, `placed`). Selling or handing things to anyone is out of scope (queued).
+  is at its baked spot again, with the sound written at once (`NutLanded`:
+  `Water` for a wet landing, a plain `Ground` clink for a dry off-map one),
+  and a jelly under the water marked `Found`: `nuts::landing_on` is the shared
+  rule for what a nut or a thrown thing lands on (ground, water, bald) and
+  for the sound; a thrown thing also marks any kind it lies in `Found`. A thing in
+  flight is not for `collect_on_foot` (`Without<Flight>`), and a save loaded in
+  place clears every `Flight` (`clear_flights`). No save line is added (`dropped`, `placed`). Selling or handing things to anyone is out of scope (queued).
   **The hangar stash** (`zone/locker.rs`): E on foot within 2 m of the locker's
-  middle (not driving, not `Slung`, not Chapter 4's walk) unloads every carried
+  middle (grounded and free to act, not in a roll; not driving, not `Slung`, not Chapter 4's walk) unloads every carried
   thing into `Stored`, the small ones in the order taken, then the big one (no
   helper needed to set a thing down), up to 64 things; at the cap the rest stays
   carried and the HUD says the stash is full. With nothing carried E takes the
@@ -2533,10 +2559,12 @@ the stalker stands still.
   (`hide_moved_rows`, and R cannot take it again from its baked spot). Unloading
   never stores a thing twice. A vehicle seat the stalker can enter that is at
   least as near as the locker keeps E: `use_locker` runs `.before(interact_vehicle)` and
-  clears `just_pressed(E)` only when the locker is the nearest target. The
+  clears `just_pressed(E)` only when the locker is the nearest target, and
+  `.before(PickupSystems)` so `collect_on_foot` never reads that E as a takeover. The
   messages `Unloaded`, `Retrieved` and `LockerFull` give the HUD lines
-  ("Stashed: ...", "Took from the stash: ...", the full line); a refused take
-  reuses `PickupRefused`. Saved in the `stashed` line (see **Saves**).
+  ("Stashed: ...", "Took from the stash: ...", the full line; when an unload
+  stops at the cap the one line says both: "Stashed: ... The stash is full ..."); a refused take
+  reuses `PickupRefused` (not reachable today with empty hands, kept for a carry limit). Saved in the `stashed` line (see **Saves**).
   On `Died` for the stalker (`drop_on_death`) every carried thing is laid
   down the same way: a prop is placed on the drop ring, anything else is
   un-claimed and recorded in `Dropped` on that ring (one on the spot, several

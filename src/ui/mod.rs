@@ -777,18 +777,24 @@ fn show_taken_notice(
     let heavy = too_heavy
         .read()
         .map(|refused| item_title(refused.0).map(text::thing_too_heavy));
-    let stashed = unloaded.read().map(|unloaded| {
-        let titles: Vec<&str> = unloaded
-            .0
-            .iter()
-            .filter_map(|&item| item_title(item))
-            .collect();
-        Some(text::things_stashed(&titles))
-    });
+    // The cap's line joins the "Stashed" line of the same frame, not replaces it.
+    let locker_full = full.read().count() > 0;
+    let stashed: Vec<_> = unloaded
+        .read()
+        .map(|unloaded| {
+            let titles: Vec<&str> = unloaded
+                .0
+                .iter()
+                .filter_map(|&item| item_title(item))
+                .collect();
+            Some(text::things_stashed(&titles, locker_full))
+        })
+        .collect();
     let fetched = retrieved
         .read()
         .map(|retrieved| item_title(retrieved.0).map(text::thing_taken_from_stash));
-    let stash_full = full.read().map(|_| Some(text::STASH_FULL.to_string()));
+    let stash_full =
+        (locker_full && stashed.is_empty()).then(|| Some(text::STASH_FULL.to_string()));
     for words in taken
         .chain(turned_away)
         .chain(put_down)
@@ -1285,6 +1291,57 @@ pub(crate) mod tests {
             .single(world)
             .expect("one taken line in the HUD");
         assert_eq!(*visibility, Visibility::Hidden, "gone after a few seconds");
+    }
+
+    /// The HUD's taken line after `write` sends its messages, one frame.
+    fn taken_line(write: impl FnOnce(&mut World)) -> String {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Collected>()
+            .add_message::<PickupRefused>()
+            .add_message::<Laid>()
+            .add_message::<Thrown>()
+            .add_message::<ThrowRefused>()
+            .add_message::<Unloaded>()
+            .add_message::<Retrieved>()
+            .add_message::<LockerFull>()
+            .add_systems(Startup, spawn_hud)
+            .add_systems(Update, show_taken_notice);
+        app.update();
+        write(app.world_mut());
+        app.update();
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Text, With<HudTaken>>()
+            .single(world)
+            .expect("one taken line in the HUD")
+            .0
+            .clone()
+    }
+
+    #[test]
+    // An unload that stops at the cap says what went in and that the stash is
+    // full, in the one line; a full locker alone says only the latter.
+    fn a_full_stash_line_keeps_the_stashed_line() {
+        let item = Collectible {
+            hoard: Hoard::Artifact,
+            id: 0,
+        };
+        let title = item_title(item).expect("a title");
+        let both = taken_line(|world| {
+            world.write_message(Unloaded(vec![item]));
+            world.write_message(LockerFull);
+        });
+        assert_eq!(both, text::things_stashed(&[title], true));
+        assert!(both.starts_with("Stashed: ") && both.contains(text::STASH_FULL));
+        let alone = taken_line(|world| {
+            world.write_message(LockerFull);
+        });
+        assert_eq!(alone, text::STASH_FULL);
+        let unloaded = taken_line(|world| {
+            world.write_message(Unloaded(vec![item]));
+        });
+        assert_eq!(unloaded, text::things_stashed(&[title], false));
     }
 
     #[test]

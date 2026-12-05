@@ -3,6 +3,7 @@
 mod bodies;
 mod downed;
 mod feral_dog;
+mod looks;
 mod machines;
 mod movement;
 mod mutants;
@@ -57,6 +58,7 @@ pub(super) fn mutant_steps() -> ScheduleConfigs<ScheduleSystem> {
         bodies::keep_wrecks,
         bodies::keep_flies,
         fell_downed,
+        looks::dress_bodies,
     )
         .chain()
 }
