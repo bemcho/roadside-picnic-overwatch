@@ -3045,9 +3045,29 @@ plugins gate on it: `PlayerPlugin` runs `orbit_camera`, `pan_camera` and
 and `ViewFocus` transforms; `UiPlugin` hides and shows `UiRoot` on its
 transitions; the story panel hides on entry and `update_story_hud` waits for
 `Off`. `swallow_input` runs in `PreUpdate` after `InputSystems` and resets
-every pressed key but F12, N, F5 (and all mouse buttons), so Update-time
-readers, `toggle_pause` included, never see them; Esc or Enter just pressed
-sets `Reel.skipped` first. A scene begins a frame after it is cued (the
+every pressed key but F12, N, F5 (and all mouse buttons), so the game's
+`ButtonInput` readers, `toggle_pause` included, never see them; the
+`KeyboardInput` messages themselves stay in their stream, for whatever reads
+them raw. Such a reader must also ask `ButtonInput` whether the game still owns
+the key: the head lamp's **O** toggles only on a non-repeat key-down message
+*and* `ButtonInput::just_pressed` in the same frame, so a press a note or a
+scene swallowed, and an OS repeat that re-inserts one into a key the reset
+released while it was held, both do nothing. That toggle has two phases so a
+press counts only on a frame it is allowed both before and after
+`StateTransition`: `player::lamps::capture_head_lamp_press` is a `PreUpdate`
+system after `InputSystems` and the `InputCapture` set (`capture_note_keys` and
+`swallow_input`) that records the press in a `HeadLampPress` flag, and
+`player::lamps::toggle_head_lamp` is an `Update` system before
+`interact_vehicle` with no run condition that takes the flag every frame before
+anything can return and acts only if the frame still allows it (running, no
+note, no scene, no seat). A press on the frame a pause, a death or a scene
+begins is recorded and dropped; one on the frame one ends is never recorded.
+The capture reads the messages to the end every frame in every phase, so an
+unread press cannot wait for a later read. `MapDraft::typing` is asked by name
+too, so the note rule stands even if that ordering is ever changed. The
+lighting (`light_night_lamps`) stays in the `Update` chain and reads only the
+mode; it no longer reads keys. Esc or Enter just
+pressed sets `Reel.skipped` first. A scene begins a frame after it is cued (the
 transition runs after `PreUpdate`), so `begin_cutscene` takes that frame's
 input too, or a click there would give an order the scene never cancels.
 `swallow_input`, `roll_cutscene` and `show_letterbox` run only in

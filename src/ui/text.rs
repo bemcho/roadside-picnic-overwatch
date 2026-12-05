@@ -63,7 +63,7 @@ pub fn controls_hint(driving: bool, muted: bool, walking: bool) -> String {
         hint.push_str(&format!("\n{HINT_ITEMS}"));
     }
     hint.push_str(&format!(
-        "\nP free camera | C follow | M map | N {sound} | Esc pause / quit\n{HINT_EXTRA}"
+        "\nP free camera | C follow | M map | O head lamp | N {sound} | Esc pause / quit\n{HINT_EXTRA}"
     ));
     if walking {
         hint.push_str(&format!("\n{HINT_WALK}"));

@@ -29,9 +29,20 @@ const PIN_REACH: f32 = 11.0;
 /// black fog alike.
 const NOTE_SIZE: f32 = 17.0;
 
-/// A pin being placed: where, and the note typed so far.
+/// A pin being placed: where, and the note typed so far. While it is open
+/// [`capture_note_keys`] takes the keyboard and clears `ButtonInput`; the
+/// `KeyboardInput` messages stay in their stream, so a system that reads them
+/// itself (the head lamp's O) asks [`MapDraft::typing`] by name as well, not
+/// only the cleared keys.
 #[derive(Resource, Default, Debug, PartialEq)]
-pub(super) struct MapDraft(Option<Draft>);
+pub(crate) struct MapDraft(Option<Draft>);
+
+impl MapDraft {
+    /// Whether a note is open and takes the keyboard.
+    pub(crate) fn typing(&self) -> bool {
+        self.0.is_some()
+    }
+}
 
 #[derive(Debug, PartialEq)]
 struct Draft {
@@ -322,16 +333,25 @@ pub(super) fn draw_pins(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::input::keyboard::{KeyboardFocusLost, keyboard_input_system};
+
+    use crate::player::Player;
+    use crate::player::lamps::{
+        HeadLampMode, HeadLampPress, capture_head_lamp_press, head_lamp, toggle_head_lamp,
+    };
+    use crate::states::InGamePhase;
     use crate::states::InventoryView;
     use crate::ui::map::{FOG_SMOKE, KEYLINE, NOTE_FILL, PIN_FILL, ink};
     use crate::ui::tests::hud_app;
-    use crate::world::{MARK_CAP, map};
+    use crate::world::{MARK_CAP, WorldClock, map};
     use crate::zone::collect::{Collectible, Hoard};
     use crate::zone::dropped::DropItem;
     use crate::zone::inventory::Inventory;
     use crate::zone::thrown::ThrowItem;
 
-    fn app() -> App {
+    /// The map's resources, the overlay and the frame it covers, without its
+    /// systems: a rig puts them in the schedule the game uses.
+    fn map_world() -> App {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .init_resource::<ButtonInput<MouseButton>>()
@@ -342,8 +362,7 @@ mod tests {
             .add_message::<MouseButtonInput>()
             .init_resource::<MapView>()
             .init_resource::<MapMarks>()
-            .init_resource::<MapDraft>()
-            .add_systems(Update, (map_input, capture_note_keys).chain());
+            .init_resource::<MapDraft>();
         let world = app.world_mut();
         world.spawn((MapOverlay, Visibility::Inherited));
         world.spawn((
@@ -358,6 +377,12 @@ mod tests {
                 ..default()
             },
         ));
+        app
+    }
+
+    fn app() -> App {
+        let mut app = map_world();
+        app.add_systems(Update, (map_input, capture_note_keys).chain());
         app
     }
 
@@ -391,6 +416,192 @@ mod tests {
         }
         type_key(app, Key::Enter, Some("\r"));
         app.update();
+    }
+
+    /// The message the window sends for a key-down, fresh or repeated.
+    fn key_down(app: &mut App, key_code: KeyCode, key: Key, text: Option<&str>, repeat: bool) {
+        app.world_mut().write_message(KeyboardInput {
+            key_code,
+            logical_key: key,
+            state: ButtonState::Pressed,
+            text: text.map(Into::into),
+            repeat,
+            window: Entity::PLACEHOLDER,
+        });
+    }
+
+    /// The map's real note path with the stalker's head lamp listening to the
+    /// same keys, in the game's own schedule: `PreUpdate` turns the messages
+    /// into `ButtonInput`, the click opens the note, the note takes the keys,
+    /// and only then the lamp's capture reads what is left of them; `Update`
+    /// takes the recorded press and applies it.
+    fn lamp_app() -> (App, Entity) {
+        let mut app = map_world();
+        app.init_resource::<ButtonInput<Key>>()
+            .init_resource::<HeadLampPress>()
+            .add_message::<KeyboardFocusLost>()
+            .insert_resource(State::new(InGamePhase::Running))
+            .insert_resource(WorldClock::at(0.0)) // midnight: the lamp is on
+            .add_systems(
+                PreUpdate,
+                (
+                    keyboard_input_system,
+                    map_input,
+                    capture_note_keys,
+                    capture_head_lamp_press,
+                )
+                    .chain(),
+            )
+            .add_systems(Update, toggle_head_lamp);
+        let player = app.world_mut().spawn(Player::default()).id();
+        let lamp = app.world_mut().spawn((head_lamp(), ChildOf(player))).id();
+        (app, lamp)
+    }
+
+    fn lamp_mode(app: &App, lamp: Entity) -> HeadLampMode {
+        *app.world()
+            .get::<HeadLampMode>(lamp)
+            .expect("the head lamp")
+    }
+
+    #[test]
+    fn a_genuine_key_down_switches_the_head_lamp() {
+        let (mut app, lamp) = lamp_app();
+        app.update();
+        assert_eq!(lamp_mode(&app, lamp), HeadLampMode::Auto);
+        key_down(
+            &mut app,
+            KeyCode::KeyO,
+            Key::Character("o".into()),
+            Some("o"),
+            false,
+        );
+        app.update();
+        assert_eq!(lamp_mode(&app, lamp), HeadLampMode::Off, "O turned it off");
+        // The keyboard repeating the held key is not a second press.
+        key_down(
+            &mut app,
+            KeyCode::KeyO,
+            Key::Character("o".into()),
+            Some("o"),
+            true,
+        );
+        app.update();
+        assert_eq!(
+            lamp_mode(&app, lamp),
+            HeadLampMode::Off,
+            "the held key did not toggle again"
+        );
+    }
+
+    #[test]
+    fn typing_o_into_a_note_leaves_the_head_lamp_alone() {
+        let (mut app, lamp) = lamp_app();
+        right_click(&mut app); // the real click opens the note
+        assert!(app.world().resource::<MapDraft>().typing());
+        key_down(
+            &mut app,
+            KeyCode::KeyO,
+            Key::Character("o".into()),
+            Some("o"),
+            false,
+        );
+        app.update();
+        assert_eq!(
+            lamp_mode(&app, lamp),
+            HeadLampMode::Auto,
+            "a key pressed while a note is typed is the note's"
+        );
+        assert_eq!(
+            app.world()
+                .resource::<MapDraft>()
+                .0
+                .as_ref()
+                .expect("the note")
+                .note,
+            "o",
+            "the letter went into the note"
+        );
+    }
+
+    #[test]
+    fn a_held_o_repeating_after_the_note_closes_does_not_switch_the_lamp() {
+        let (mut app, lamp) = lamp_app();
+        right_click(&mut app);
+        // A held O: its first press belongs to the note, and the keyboard goes
+        // on repeating the key while it is held.
+        key_down(
+            &mut app,
+            KeyCode::KeyO,
+            Key::Character("o".into()),
+            Some("o"),
+            false,
+        );
+        app.update();
+        key_down(
+            &mut app,
+            KeyCode::KeyO,
+            Key::Character("o".into()),
+            Some("o"),
+            true,
+        );
+        app.update();
+        // Enter keeps the note and closes it; the key is still held.
+        key_down(&mut app, KeyCode::Enter, Key::Enter, Some("\r"), false);
+        app.update();
+        assert!(
+            !app.world().resource::<MapDraft>().typing(),
+            "the note closed"
+        );
+        assert!(
+            app.world().resource::<MapMarks>().marks()[0]
+                .note
+                .contains('o'),
+            "the keys pressed while it was open went into the note"
+        );
+        // The next repeat arrives with no note to take it: it is still the one
+        // press, not a new one.
+        key_down(
+            &mut app,
+            KeyCode::KeyO,
+            Key::Character("o".into()),
+            Some("o"),
+            true,
+        );
+        app.update();
+        assert_eq!(
+            lamp_mode(&app, lamp),
+            HeadLampMode::Auto,
+            "a repeat of a held key is not a new press"
+        );
+    }
+
+    #[test]
+    fn o_and_enter_in_one_frame_leave_the_head_lamp_alone() {
+        let (mut app, lamp) = lamp_app();
+        right_click(&mut app); // the real click opens the note
+        assert!(app.world().resource::<MapDraft>().typing());
+        // O goes into the note and Enter keeps it, both on one frame: by the
+        // time the lamp runs the note has closed, so `typing()` alone would
+        // not refuse it.
+        key_down(
+            &mut app,
+            KeyCode::KeyO,
+            Key::Character("o".into()),
+            Some("o"),
+            false,
+        );
+        key_down(&mut app, KeyCode::Enter, Key::Enter, Some("\r"), false);
+        app.update();
+        assert!(
+            !app.world().resource::<MapDraft>().typing(),
+            "Enter kept the note and closed it"
+        );
+        assert_eq!(
+            lamp_mode(&app, lamp),
+            HeadLampMode::Auto,
+            "the note took the O"
+        );
     }
 
     #[test]
