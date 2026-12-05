@@ -36,9 +36,7 @@ use bevy::prelude::*;
 use crate::assets::zone::{ZoneDecal, ZoneProp};
 use crate::player::{Mired, Player};
 use crate::states::AppState;
-use crate::zone::carry::PlacedProps;
-use crate::zone::inventory::{Inventory, Weight};
-use crate::zone::locker::Stored;
+use crate::zone::inventory::Weight;
 
 use super::collision::{Collider, Pillar, Unclimbable};
 use super::footing::{Footing, Underfoot};
