@@ -17,7 +17,7 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
@@ -166,7 +166,8 @@ fn check_gpu(
         info.device_type,
         devices.join(", ")
     );
-    let allow_slow = launch.allow_slow_gpu || std::env::var_os("ROADSIDE_ALLOW_SLOW_GPU").is_some();
+    let allow_slow = launch.allow_slow_gpu
+        || std::env::var("ROADSIDE_ALLOW_SLOW_GPU").is_ok_and(|value| value == "1");
     match verdict(&adapter, &machine, allow_slow) {
         Verdict::Run => {}
         Verdict::RunWarn(message) => warn!("GPU: {message}"),
@@ -179,22 +180,48 @@ fn check_gpu(
     }
 }
 
-/// Best effort: a game started from a launcher has no terminal to read.
+/// The desktop dialog programs to try in order, each with its arguments.
+fn dialog_commands(message: &str) -> [(&'static str, Vec<String>); 3] {
+    let title = GPU_BAIL_TITLE.to_string();
+    [
+        (
+            "zenity",
+            vec![
+                "--error".into(),
+                "--title".into(),
+                title.clone(),
+                format!("--text={message}"),
+            ],
+        ),
+        // kdialog's `--error` takes the text that follows it, so `--title` goes first.
+        (
+            "kdialog",
+            vec![
+                "--title".into(),
+                title.clone(),
+                "--error".into(),
+                message.into(),
+            ],
+        ),
+        (
+            "notify-send",
+            vec!["-u".into(), "critical".into(), title, message.into()],
+        ),
+    ]
+}
+
+/// Best effort: a game started from a launcher has no terminal to read. The
+/// first dialog program that starts is left running (the game quits at once),
+/// so a modal dialog never holds the process or freezes the blank window.
 fn show_on_desktop(message: &str) {
-    let dialogs: [(&str, [&str; 3]); 3] = [
-        ("zenity", ["--error", "--title", GPU_BAIL_TITLE]),
-        ("kdialog", ["--error", "--title", GPU_BAIL_TITLE]),
-        ("notify-send", ["-u", "critical", GPU_BAIL_TITLE]),
-    ];
-    for (program, args) in dialogs {
-        let mut command = Command::new(program);
-        command.args(args);
-        // zenity's text is `--text=`, kdialog's and notify-send's the last argument.
-        match program {
-            "zenity" => command.arg(format!("--text={message}")),
-            _ => command.arg(message),
-        };
-        if command.status().is_ok_and(|status| status.success()) {
+    for (program, args) in dialog_commands(message) {
+        let started = Command::new(program)
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        if started.is_ok() {
             return;
         }
     }
@@ -328,5 +355,27 @@ mod tests {
         assert_eq!(machine_gpus(&root), vec![NVIDIA_PCI, INTEL_PCI]);
         let _ = fs::remove_dir_all(&root);
         assert!(machine_gpus(&root).is_empty());
+    }
+
+    #[test]
+    fn each_dialog_program_gets_the_message_where_it_reads_it() {
+        let dialogs = dialog_commands("boom");
+        let args = |program: &str| {
+            dialogs
+                .iter()
+                .find(|(name, _)| *name == program)
+                .map(|(_, args)| args.clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            args("zenity").last().map(String::as_str),
+            Some("--text=boom")
+        );
+        // `--error` takes the text after it, so a leading `--title` would be swallowed.
+        assert_eq!(
+            args("kdialog"),
+            ["--title", GPU_BAIL_TITLE, "--error", "boom"]
+        );
+        assert_eq!(args("notify-send").last().map(String::as_str), Some("boom"));
     }
 }

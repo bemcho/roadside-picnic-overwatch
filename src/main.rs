@@ -10,7 +10,13 @@ mod collider_dump;
 mod dump;
 #[cfg(not(target_arch = "wasm32"))]
 mod frame_trace;
-#[cfg(not(target_arch = "wasm32"))]
+// The cfg of the direct `wgpu` dependency in Cargo.toml (macOS has none).
+#[cfg(any(
+    windows,
+    target_os = "linux",
+    target_os = "android",
+    target_os = "freebsd"
+))]
 mod gpu_check;
 mod launch;
 mod player;
@@ -119,10 +125,16 @@ fn main() -> AppExit {
         player::ragdoll::RagdollCollisionPlugin,
         player::ragdoll::RagdollRecoveryPlugin,
         frame_trace::FrameTracePlugin,
-        gpu_check::GpuCheckPlugin,
         collider_dump::ColliderDumpPlugin,
         playtest_aid::PlaytestAidPlugin,
     ));
+    #[cfg(any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_os = "freebsd"
+    ))]
+    app.add_plugins(gpu_check::GpuCheckPlugin);
     #[cfg(all(feature = "experimental-ragdoll", target_os = "linux"))]
     player::ragdoll_experiment::timing::install(&mut app);
     // The app's exit code is the process's: `gpu_check`'s bail-out is an error.

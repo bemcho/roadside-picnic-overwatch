@@ -3680,10 +3680,12 @@ the stalker stands still.
   mismatch" means reboot after a driver update); a non-discrete adapter alone
   runs with a logged warning (Modest tier); a discrete adapter runs. A bail
   prints the message to stderr and the log, shows it with `zenity`, `kdialog`
-  or `notify-send` (best effort) and exits with an error code before the splash.
+  or `notify-send` (best effort; the first that starts is left running) and
+  quits after that first update with an error code, before the Zone is built.
   `--allow-slow-gpu` or `ROADSIDE_ALLOW_SLOW_GPU=1` turns the bail into a
-  warning. There is no FPS backstop or benchmark.
-  behind the splash the `ram://` asset source reads every streamed UHD scan
+  warning. There is no FPS backstop or benchmark, and no check on macOS or the
+  web build (the module follows the cfg of the direct `wgpu` dependency).
+  Behind the splash the `ram://` asset source reads every streamed UHD scan
   (the 46 in `world::uhd_files`: the three trees, the plants, the sites
   nearest the hangar first, then the showcase's six artifact scans; on
   exceptional GPUs the Golden Sphere's scan last)
