@@ -253,7 +253,7 @@ pub(crate) fn shows_tell(kind: AnomalyKind, index: u16) -> bool {
         AnomalyKind::SilverCobweb
         | AnomalyKind::MerryGhost
         | AnomalyKind::Shadow
-        | AnomalyKind::CrawlingShimmer => index < FIRST || row_hash(index) % 3 == 0,
+        | AnomalyKind::CrawlingShimmer => index < FIRST || row_hash(index).is_multiple_of(3),
         _ => true,
     }
 }
