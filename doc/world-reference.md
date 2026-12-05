@@ -91,11 +91,14 @@ the yellow lightning triangle at the quarry rim (Chapter 4's annotations, which
 name two anomalies and sit with the red story route), the lettering "THE
 QUARRY" and the Ridge's painted peaks are painted from the first frame. The
 bake script holds their rectangles in `AUTHORED_MARKS` and refuses to write a
-table whose covers reach any of their ink (the four marks' ink counts, and the
-count under a cover, are printed on every run), and the same rectangles go into
+table whose covers reach any of their ink (every box's ink count, and the count
+under a cover, are printed on every run), and the same rectangles go into
 `src/world/site_covers.rs` (test only) so the gate's
 `no_site_cover_hides_an_authored_base_map_mark` catches a hand-added cover that
-smokes one of them over. The fog of war still hides whatever the stalker has
+smokes one of them over. The Ridge's peaks run from the "Hills / Ridge" label
+down to the swamp's edge (y 616) and west to x 876, so that mark is four
+rectangles that skirt the Railway's and the Marsh's covers, and the guards
+check every one. The fog of war still hides whatever the stalker has
 not surveyed: these marks are painted, not revealed.
 Harmont's sites and the hangar are never covered. Tests
 `a_zone_site_shows_within_ten_metres_of_its_edge`,

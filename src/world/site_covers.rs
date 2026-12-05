@@ -28,10 +28,19 @@ pub(crate) const SITE_COVERS: &[(u8, [f32; 4])] = &[
 
 /// The base map's authored marks, by name, as map-pixel rectangles: no site cover
 /// may reach their ink (user ruling 2026-12-05: they stay painted from the start).
+/// A mark holds several rectangles where its art runs past a cover's ground.
 #[cfg(test)]
-pub(crate) const AUTHORED_MARKS: &[(&str, [f32; 4])] = &[
-    ("the Meat Grinder label", [1148.0, 305.0, 1208.0, 345.0]),
-    ("the lightning triangle", [1075.0, 323.0, 1108.0, 350.0]),
-    ("THE QUARRY title", [1168.0, 90.0, 1312.0, 116.0]),
-    ("the Ridge peaks", [980.0, 194.0, 1116.0, 456.0]),
+pub(crate) const AUTHORED_MARKS: &[(&str, &[[f32; 4]])] = &[
+    ("the Meat Grinder label", &[[1148.0, 305.0, 1208.0, 345.0]]),
+    ("the lightning triangle", &[[1075.0, 323.0, 1108.0, 350.0]]),
+    ("THE QUARRY title", &[[1168.0, 90.0, 1312.0, 116.0]]),
+    (
+        "the Ridge peaks",
+        &[
+            [952.0, 194.0, 1116.0, 340.0],
+            [980.0, 340.0, 1116.0, 386.0],
+            [922.0, 386.0, 1116.0, 578.0],
+            [876.0, 578.0, 1010.0, 616.0],
+        ],
+    ),
 ];

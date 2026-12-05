@@ -83,7 +83,10 @@ stalker's world position (X, Y, Z in meters; Y is up).
   only with a helper within 4 m (Kirill, Tender or the galosh); a full pocket
   leaves the artifact lying and says so. Dying drops it all where you fall
 - **M** — open / close the Harmont map, found anomalies pencilled on it
-  roughly (a few metres off, size rounded); nothing undiscovered shows. Over
+  roughly (a few metres off, size rounded); nothing else undiscovered shows,
+  but the sheet's own painted annotations -- the Meat Grinder label, the
+  lightning triangle, "THE QUARRY" and the Ridge's peaks -- are painted from
+  the first frame. Over
   the open map: **mouse wheel** zooms it around the pointer (whole map to a
   quarter of its width), a **left drag** slides it, **right click** drops your
   own pin and opens a one-line note (up to 40 characters; **Enter** keeps,

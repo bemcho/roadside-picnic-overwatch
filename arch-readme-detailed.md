@@ -2783,9 +2783,12 @@ the sites' own icons and names are covered: the base map's own marks stay
 painted from the first frame (user ruling 2026-12-05), so the script also holds
 the "Meat Grinder" label and the lightning triangle at the quarry rim, the
 "THE QUARRY" lettering and the Ridge's peaks in `AUTHORED_MARKS`, fails to bake
-a cover over any of their ink (it prints each mark's ink and how much of it a
+a cover over any of their ink (it prints each box's ink and how much of it a
 cover hides), and writes the same rectangles into `site_covers.rs` for the
 test-only guard `no_site_cover_hides_an_authored_base_map_mark` (`world/sites.rs`).
+A mark holds several rectangles where its art runs past a cover's ground: the
+peaks' drawing reaches the swamp's edge at y 616 and west to x 876, so it is
+four boxes skirting the Railway's and the Marsh's covers.
 
 **The locator ring** (`ui/locator.rs`) is a world-space mesh, not a UI node: 96
 segments laid every frame on the rendered ground, read from a `MeshPatch` of the
