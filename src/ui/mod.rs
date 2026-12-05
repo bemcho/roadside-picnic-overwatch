@@ -720,15 +720,14 @@ fn update_vehicle_prompt(
     let tip = locker::distance_to(feet.translation, &lockers)
         .filter(|_| on_screen)
         .and_then(|distance| locker::tip(distance, locomotion, using));
+    let walking = expedition.is_some_and(|s| *s.get() == crate::states::Expedition::UnderWay);
     let hint = if *phase.get() != InGamePhase::Running || slung {
         ""
     } else if let Some(warning) = warning {
         warning
     } else if driving {
         text::HUD_EXIT_VEHICLE
-    } else if recovering
-        || expedition.is_some_and(|s| *s.get() == crate::states::Expedition::UnderWay)
-    {
+    } else if recovering || walking {
         ""
     } else if chapter.is_some_and(|c| crate::story::can_lift_here(&c, feet.translation)) {
         text::HUD_LIFT
@@ -745,7 +744,6 @@ fn update_vehicle_prompt(
         ""
     };
     let muted = *audio == AudioMode::Muted;
-    let walking = expedition.is_some_and(|s| *s.get() == crate::states::Expedition::UnderWay);
     if prompt.0 != hint {
         prompt.0 = hint.to_owned();
     }
