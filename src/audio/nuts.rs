@@ -1,6 +1,6 @@
 //! A thrown nut coming down: a metallic clink and a little bounce on the
 //! ground, a plop in water, and in a mosquito bald a heavy pressure thump that
-//! crunches it flat, heard much farther than a clink.
+//! crunches it flat, heard only within the bald's class reach.
 
 use std::f32::consts::TAU;
 use std::sync::Arc;

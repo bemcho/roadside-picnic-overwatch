@@ -560,11 +560,41 @@ mod tests {
 
         let inputs = Inputs::new();
         let (_, laid) = committed(&inputs);
+        assert_eq!(laid.len(), 773);
         let mut count = [0; 6];
         let mut reach: BTreeMap<String, (f32, f32)> = BTreeMap::new();
+        // Six committed rows already sit within 5 cm of a class start.
+        // Pin their exact spans and classes rather than changing the bake.
+        let near_edges = [
+            (53, 4.98, SizeClass::Xs),
+            (285, 39.96, SizeClass::M),
+            (422, 5.02, SizeClass::Xs),
+            (435, 4.98, SizeClass::Xs),
+            (443, 4.96, SizeClass::Xs),
+            (752, 20.02, SizeClass::M),
+        ];
         for row in &laid {
+            let span = row.footprint.span();
             let class = SizeClass::of(row.footprint);
-            assert!(row.footprint.span() >= class.start() || class == SizeClass::Xs);
+            assert!(span >= class.start() || class == SizeClass::Xs);
+            let near = SizeClass::STARTS
+                .iter()
+                .any(|edge| (span - edge).abs() <= 0.05);
+            let pinned = near_edges.iter().find(|(index, _, _)| *index == row.index);
+            match pinned {
+                Some((_, expected_span, expected_class)) => {
+                    assert!(
+                        near && (span - expected_span).abs() < 1e-4 && class == *expected_class,
+                        "row {}: pinned near-edge span {span} m, class {class:?} changed",
+                        row.index
+                    );
+                }
+                None => assert!(
+                    !near,
+                    "row {}: span {span} m within 0.05 m of a class start",
+                    row.index
+                ),
+            }
             count[class as usize] += 1;
             let (low, high) = reach
                 .entry(format!("{:?}", row.kind))
@@ -572,14 +602,22 @@ mod tests {
             *low = low.min(class.sound_reach());
             *high = high.max(class.sound_reach());
         }
-        // 153 rows: none yet in xl or xxl (the biggest bald spans 63 m).
-        assert_eq!(count, [63, 13, 45, 32, 0, 0]);
+        // All 773 rows, including saturation rows 153–772; none in xl or xxl.
+        assert_eq!(count, [204, 121, 283, 165, 0, 0]);
         let reach: Vec<_> = reach.into_iter().collect();
         let range = |kind: &str| reach.iter().find(|(name, _)| name == kind).map(|(_, r)| *r);
         assert_eq!(range("MosquitoBald"), Some((3.0, 15.0)));
         assert_eq!(range("HeatPatch"), Some((6.0, 10.0)));
-        assert_eq!(range("CrawlingShimmer"), Some((6.0, 6.0)));
-        for kind in ["MeatGrinder", "MerryGhost", "Lightning", "WitchsJelly"] {
+        assert_eq!(range("CrawlingShimmer"), Some((3.0, 10.0)));
+        assert_eq!(range("MerryGhost"), Some((3.0, 10.0)));
+        assert_eq!(range("BurningFluff"), Some((6.0, 6.0))); // silent
+        for kind in [
+            "MeatGrinder",
+            "Lightning",
+            "WitchsJelly",
+            "SilverCobweb",
+            "Shadow",
+        ] {
             assert_eq!(range(kind), Some((3.0, 3.0)), "{kind}");
         }
     }

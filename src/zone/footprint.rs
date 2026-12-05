@@ -268,8 +268,10 @@ mod tests {
         assert_eq!(SizeClass::of(Footprint::round(13.5)), SizeClass::M);
         assert_eq!(SizeClass::of(Footprint::round(31.5)), SizeClass::L);
         assert_eq!(SizeClass::of(Footprint::round(50.0)), SizeClass::Xxl);
-        assert_eq!(PUDDLE.span(), 20.0);
-        assert_eq!(SizeClass::of(PUDDLE), SizeClass::M);
+        let wobbly = Footprint::new(9.5, [0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(wobbly.span(), 19.0);
+        assert_eq!(SizeClass::of(wobbly), SizeClass::S);
+        assert_eq!(SizeClass::of_span(2.0 * wobbly.extent()), SizeClass::M);
     }
 
     #[test]

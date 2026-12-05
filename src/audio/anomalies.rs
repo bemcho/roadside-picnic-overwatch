@@ -84,7 +84,7 @@ impl Hum {
     ];
 
     /// Meters from the edge it carries to for an anomaly whose main voice
-    /// carries 15 to 30 m, and its gain at the edge. See `carries`.
+    /// carries 3 to 30 m before class scaling, and its gain at the edge. See `carries`.
     fn reach(self) -> (f32, f32) {
         match self {
             Self::BaldThrum => (15.0, 0.9),
@@ -98,9 +98,7 @@ impl Hum {
             Self::Flies => (12.0, 0.5),
         }
     }
-}
 
-impl Hum {
     /// The base reach of the main voice of this hum's kind: the thrum for a
     /// bald's hiss, itself for every other.
     fn main_reach(self) -> f32 {
@@ -407,6 +405,10 @@ pub(super) fn play_discharges(
         nuts.clear();
         return;
     };
+    if discharges.is_empty() {
+        nuts.clear();
+        return;
+    }
     let nut_slams: Vec<Vec3> = nuts
         .read()
         .filter(|nut| nut.on == Landing::Bald)
@@ -802,6 +804,7 @@ mod tests {
     fn every_voice_carries_its_classs_reach_and_a_kinds_voices_keep_their_ratio() {
         use AnomalyKind::*;
         for class in SizeClass::ALL {
+            assert!(CULL >= class.sound_reach(), "{class:?}");
             for kind in [
                 MosquitoBald,
                 MeatGrinder,
@@ -1068,20 +1071,20 @@ mod tests {
         };
         // The anomaly that goes off (row 4) lies by the ear: an xs one,
         // heard to 3 m past its edge.
-        let discharge = |app: &mut App, kind, at: Vec3| {
-            anomaly(app, kind, 4, Vec3::X * 4.0, Cycle::default());
+        let discharge = |app: &mut App, kind, center: f32, at: Vec3| {
+            anomaly(app, kind, 4, Vec3::X * center, Cycle::default());
             app.world_mut()
                 .resource_mut::<Messages<AnomalyDischarged>>()
                 .write(AnomalyDischarged { index: 4, kind, at });
         };
-        discharge(&mut app, AnomalyKind::Lightning, Vec3::X * 10.0);
-        discharge(&mut app, AnomalyKind::Lightning, Vec3::X * 14.0);
+        discharge(&mut app, AnomalyKind::Lightning, 4.0, Vec3::X * 10.0);
+        discharge(&mut app, AnomalyKind::Lightning, 4.0, Vec3::X * 14.0);
         step(&mut app, 0.05);
         assert_eq!(cues(&mut app), [strike]);
 
         let mut nut = ear(AudioMode::Audible);
         nut.update();
-        discharge(&mut nut, AnomalyKind::MosquitoBald, Vec3::X * 10.0);
+        discharge(&mut nut, AnomalyKind::MosquitoBald, 4.0, Vec3::X * 10.0);
         nut.world_mut()
             .resource_mut::<Messages<NutLanded>>()
             .write(NutLanded {
@@ -1092,7 +1095,7 @@ mod tests {
         assert!(cues(&mut nut).is_empty());
         let mut taken = ear(AudioMode::Audible);
         taken.update();
-        discharge(&mut taken, AnomalyKind::MosquitoBald, Vec3::X * 10.0);
+        discharge(&mut taken, AnomalyKind::MosquitoBald, 4.0, Vec3::X * 10.0);
         step(&mut taken, 0.05);
         assert_eq!(cues(&mut taken), [slam]);
 
@@ -1121,64 +1124,123 @@ mod tests {
             .collect();
         assert_eq!(flushed, [(CreatureKind::Sparrow, CreatureCue::Wings)]);
 
+        // Both xs discharges are within CULL but beyond their 3 m reach.
+        for kind in [AnomalyKind::Lightning, AnomalyKind::MosquitoBald] {
+            let mut far = ear(AudioMode::Audible);
+            far.update();
+            discharge(&mut far, kind, 10.0, Vec3::X * 10.0);
+            step(&mut far, 0.05);
+            assert!(cues(&mut far).is_empty(), "{kind:?}");
+        }
+
+        let mut far_ghost = ear(AudioMode::Audible);
+        far_ghost.update();
+        anomaly(
+            &mut far_ghost,
+            AnomalyKind::MerryGhost,
+            1,
+            Vec3::Z * 8.0,
+            whirls,
+        );
+        step(&mut far_ghost, 0.05);
+        step(&mut far_ghost, 0.05);
+        assert!(cues(&mut far_ghost).is_empty(), "gust");
+
         let mut muted = ear(AudioMode::Muted);
         muted.update();
-        discharge(&mut muted, AnomalyKind::Lightning, Vec3::X * 10.0);
+        discharge(&mut muted, AnomalyKind::Lightning, 4.0, Vec3::X * 10.0);
         step(&mut muted, 0.05);
         assert!(cues(&mut muted).is_empty());
+    }
+
+    #[test]
+    fn a_nut_slam_is_heard_only_within_its_xs_balds_reach() {
+        for (across, heard) in [(2.0, true), (10.0, false)] {
+            let mut app = ear(AudioMode::Audible);
+            app.add_message::<crate::zone::PouchChanged>()
+                .add_systems(Update, super::super::nuts::play_nut_sounds);
+            app.update();
+            let at = Vec3::X * (4.5 + across);
+            anomaly(&mut app, AnomalyKind::MosquitoBald, 0, at, Cycle::default());
+            app.world_mut()
+                .resource_mut::<Messages<NutLanded>>()
+                .write(NutLanded {
+                    at,
+                    on: Landing::Bald,
+                });
+            step(&mut app, 0.05);
+            let slam = app.world().resource::<NutSounds>().slam.id();
+            let world = app.world_mut();
+            let slams = world
+                .query::<&AudioPlayer>()
+                .iter(world)
+                .filter(|player| player.0.id() == slam)
+                .count();
+            assert_eq!(slams, usize::from(heard), "{across} m past the edge");
+        }
     }
 
     #[test]
     // A jelly's bubbles pop as they burst, a torn cobweb crackles once, and
     // heat-dry grass crackles under a stalker walking it, not standing.
     fn bubbles_pop_cobwebs_tear_and_scorched_grass_crackles_underfoot() {
-        let mut app = ear(AudioMode::Audible);
-        app.update();
-        let pop = app.world().resource::<AnomalySounds>().pop.id();
-        let jelly = anomaly(
-            &mut app,
-            AnomalyKind::WitchsJelly,
-            6,
-            Vec3::X * 3.0,
-            Cycle::default(),
-        );
-        app.world_mut().spawn((
-            Bubble::new(0.85),
-            GlobalTransform::from_translation(Vec3::X * 3.0),
-            ChildOf(jelly),
-        ));
-        for _ in 0..10 {
-            step(&mut app, 0.05);
+        for (center, heard) in [(3.0, true), (8.0, false)] {
+            let mut app = ear(AudioMode::Audible);
+            app.update();
+            let pop = app.world().resource::<AnomalySounds>().pop.id();
+            let jelly = anomaly(
+                &mut app,
+                AnomalyKind::WitchsJelly,
+                6,
+                Vec3::X * center,
+                Cycle::default(),
+            );
+            app.world_mut().spawn((
+                Bubble::new(0.85),
+                GlobalTransform::from_translation(Vec3::X * center),
+                ChildOf(jelly),
+            ));
+            for _ in 0..10 {
+                step(&mut app, 0.05);
+            }
+            assert_eq!(
+                cues(&mut app),
+                if heard { vec![pop] } else { vec![] },
+                "pop at {center}"
+            );
+
+            let mut web = ear(AudioMode::Audible);
+            web.update();
+            let tear = web.world().resource::<AnomalySounds>().tear.id();
+            let cobweb = anomaly(
+                &mut web,
+                AnomalyKind::SilverCobweb,
+                7,
+                Vec3::X * center,
+                Cycle::default(),
+            );
+            web.world_mut().spawn((
+                Torn,
+                GlobalTransform::from_translation(Vec3::X * center),
+                ChildOf(cobweb),
+            ));
+            step(&mut web, 0.05);
+            step(&mut web, 0.05);
+            assert_eq!(
+                cues(&mut web),
+                if heard { vec![tear] } else { vec![] },
+                "tear at {center}"
+            );
         }
-        assert_eq!(cues(&mut app), [pop]);
 
-        let mut web = ear(AudioMode::Audible);
-        web.update();
-        let tear = web.world().resource::<AnomalySounds>().tear.id();
-        let cobweb = anomaly(
-            &mut web,
-            AnomalyKind::SilverCobweb,
-            7,
-            Vec3::X * 3.0,
-            Cycle::default(),
-        );
-        web.world_mut().spawn((
-            Torn,
-            GlobalTransform::from_translation(Vec3::X * 3.0),
-            ChildOf(cobweb),
-        ));
-        step(&mut web, 0.05);
-        step(&mut web, 0.05);
-        assert_eq!(cues(&mut web), [tear]);
-
-        let crackles = |walk: f32| {
+        let crackles = |walk: f32, center: f32| {
             let mut heat = ear(AudioMode::Audible);
             heat.update();
             anomaly(
                 &mut heat,
                 AnomalyKind::HeatPatch,
                 5,
-                Vec3::ZERO,
+                Vec3::X * center,
                 Cycle::default(),
             );
             let stalker = heat
@@ -1190,12 +1252,14 @@ mod tests {
                     .get_mut::<Transform>(stalker)
                     .unwrap()
                     .translation
-                    .x = i as f32 * walk;
+                    .x = center + i as f32 * walk;
                 step(&mut heat, 0.05);
             }
             cues(&mut heat).len()
         };
-        assert!(crackles(0.06) >= 1);
-        assert_eq!(crackles(0.0), 0);
+        assert!(crackles(0.06, 0.0) >= 1);
+        assert_eq!(crackles(0.0, 0.0), 0);
+        // Radius 12 m, class M: 12 m past the edge exceeds its 10 m reach.
+        assert_eq!(crackles(0.06, 24.0), 0);
     }
 }
