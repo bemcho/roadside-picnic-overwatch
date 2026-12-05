@@ -203,7 +203,7 @@ fn note_respawn_coming(
     mut respawns: MessageReader<Respawn>,
     mut scans: ResMut<GpuScans>,
     time: Res<Time<Real>>,
-    phase: Option<Res<State<InGamePhase>>>,
+    phase: Option<Res<bevy::prelude::State<InGamePhase>>>,
 ) {
     let now = time.elapsed_secs();
     let death = died.read().count() > 0;
