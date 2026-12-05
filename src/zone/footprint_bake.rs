@@ -488,6 +488,7 @@ pub(crate) fn bake(inputs: &Inputs, authored: &[Placement]) -> (Vec<Laid>, Vec<O
 #[cfg(test)]
 mod tests {
     use super::super::bake::overlay_json;
+    use super::super::footprint::SizeClass;
     use super::super::scatter::{MAZE_FIRST, SCATTER};
     use super::*;
 
@@ -548,6 +549,38 @@ mod tests {
             .filter(|row| row.kind == AnomalyKind::MosquitoBald)
         {
             assert!(row.footprint.extent() <= LARGEST_BALD, "row {}", row.index);
+        }
+    }
+
+    #[test]
+    // The sound rule reads the baked sizes: how many rows fall in each
+    // class, and the reach of each kind's main voice past its edge.
+    fn the_baked_rows_fall_in_size_classes_that_set_how_far_each_sounds() {
+        use std::collections::BTreeMap;
+
+        let inputs = Inputs::new();
+        let (_, laid) = committed(&inputs);
+        let mut count = [0; 6];
+        let mut reach: BTreeMap<String, (f32, f32)> = BTreeMap::new();
+        for row in &laid {
+            let class = SizeClass::of(row.footprint);
+            assert!(row.footprint.span() >= class.start() || class == SizeClass::Xs);
+            count[class as usize] += 1;
+            let (low, high) = reach
+                .entry(format!("{:?}", row.kind))
+                .or_insert((f32::MAX, 0.0));
+            *low = low.min(class.sound_reach());
+            *high = high.max(class.sound_reach());
+        }
+        // 153 rows: none yet in xl or xxl (the biggest bald spans 63 m).
+        assert_eq!(count, [63, 13, 45, 32, 0, 0]);
+        let reach: Vec<_> = reach.into_iter().collect();
+        let range = |kind: &str| reach.iter().find(|(name, _)| name == kind).map(|(_, r)| *r);
+        assert_eq!(range("MosquitoBald"), Some((3.0, 15.0)));
+        assert_eq!(range("HeatPatch"), Some((6.0, 10.0)));
+        assert_eq!(range("CrawlingShimmer"), Some((6.0, 6.0)));
+        for kind in ["MeatGrinder", "MerryGhost", "Lightning", "WitchsJelly"] {
+            assert_eq!(range(kind), Some((3.0, 3.0)), "{kind}");
         }
     }
 

@@ -30,19 +30,14 @@ pub(super) enum Reach {
     BirdCall,
     /// A nut's clink or plop.
     Clink,
-    /// A bald's slam.
-    Slam,
-    /// A ghost's gust.
-    Gust,
-    /// A bolt's crack and thunder.
-    Thunder,
     /// A Perimeter gun's fire.
     Gun,
     /// A machine's blast.
     Blast,
     /// A helicopter's rotor.
     Rotor,
-    /// A sound with a reach of its own: an anomaly's hum, by meters from its edge.
+    /// A sound with a reach of its own: an anomaly's voice, by meters from its
+    /// edge (`SizeClass::sound_reach`).
     Within(f32),
 }
 
@@ -56,13 +51,10 @@ impl Reach {
             Self::Wings => 51.0,
             Self::Whine => 62.0,
             Self::Voice => 76.0,
-            Self::Gust => 90.0,
             Self::Yelp => 96.0,
             Self::Growl => 108.0,
             Self::BirdCall => 155.0,
-            Self::Slam => 160.0,
             Self::Rotor => 400.0,
-            Self::Thunder => 250.0,
             Self::Gun => 650.0,
             Self::Blast => 900.0,
             Self::Within(metres) => metres.max(1.0),
@@ -110,8 +102,9 @@ pub(super) fn distance(ears: Vec3, at: Vec3) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zone::footprint::SizeClass;
 
-    const CLASSES: [Reach; 16] = [
+    const CLASSES: [Reach; 13] = [
         Reach::Footstep,
         Reach::Impact,
         Reach::Wings,
@@ -121,9 +114,6 @@ mod tests {
         Reach::Growl,
         Reach::BirdCall,
         Reach::Clink,
-        Reach::Slam,
-        Reach::Gust,
-        Reach::Thunder,
         Reach::Gun,
         Reach::Blast,
         Reach::Rotor,
@@ -165,6 +155,23 @@ mod tests {
         for reach in CLASSES {
             let end = reach.metres();
             assert!(gain(end - 0.01 * end, reach) < 0.01, "{reach:?}");
+        }
+    }
+
+    #[test]
+    fn an_anomalys_main_voice_carries_3_m_for_xs_to_25_m_for_xxl() {
+        assert_eq!(SizeClass::Xs.sound_reach(), 3.0);
+        assert_eq!(SizeClass::Xxl.sound_reach(), 25.0);
+        let reaches = SizeClass::ALL.map(SizeClass::sound_reach);
+        assert!(
+            reaches.windows(2).all(|pair| pair[0] < pair[1]),
+            "{reaches:?}"
+        );
+        // Through the one law: silent at the reach, heard just inside it.
+        for class in SizeClass::ALL {
+            let reach = Reach::Within(class.sound_reach());
+            assert!(gain(class.sound_reach() - 0.1, reach) > 0.0, "{class:?}");
+            assert_eq!(gain(class.sound_reach(), reach), 0.0, "{class:?}");
         }
     }
 
