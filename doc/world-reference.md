@@ -4482,8 +4482,11 @@ the stalker stands still.
   `candle`, jelly `boot`, ghost `body`, lightning `scorch`, heat `ash`. Arthur
   leaves that kind. The first Arthur candle kept for a grinder preserves its
   original resting position and yaw when Chapter 4 is retried or replayed,
-  even if he falls differently. This also folds duplicate candles already in
-  a save into its first candle for each grinder. Red, who wakes at the hangar, leaves `gear`
+  even if he falls differently. Loading a save also folds the duplicate
+  candles an old save already holds at one grinder into the first laid, in
+  creation-id order whichever order its `remains` lines stand in and before
+  the caps see them (`RemainsLog::restored`), so the original's pose is the
+  one kept. Red, who wakes at the hangar, leaves `gear`
   alone for those same causes; the shimmer, the cobweb and fluff, a stopped
   heart, mutants, guns and any other death leave nothing, and so does Kirill's
   or Tender's. A jelly's non-fatal maiming (`Maimed`) writes no outcome and

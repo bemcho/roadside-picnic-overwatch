@@ -526,9 +526,18 @@ fn fallen_line(log: &RemainsLog) -> String {
 
 /// The groups the `remains` lines hold and the mutants the `fallen` lines
 /// name; a line that doesn't read is dropped, as is a second group under an
-/// id already read, and a word that isn't a slot.
+/// id already read, and a word that isn't a slot. The groups are normalised
+/// to creation order and one Arthur candle per grinder first
+/// (`RemainsLog::restored`), so the lines' order never changes the log.
 fn read_remains(lines: &[&str], fallen: &[&str]) -> RemainsLog {
-    let mut log = RemainsLog::default();
+    let mut records = Vec::with_capacity(lines.len());
+    for line in lines {
+        match remains_record(line) {
+            Some(record) => records.push(record),
+            None => warn!("Dropped a damaged line from a save: {line}"),
+        }
+    }
+    let mut log = RemainsLog::restored(records);
     for slot in fallen
         .iter()
         .flat_map(|line| line.split_whitespace().skip(1))
@@ -536,14 +545,6 @@ fn read_remains(lines: &[&str], fallen: &[&str]) -> RemainsLog {
         match slot.parse() {
             Ok(slot) => log.fall(slot),
             Err(_) => warn!("Dropped a damaged fallen slot from a save: {slot}"),
-        }
-    }
-    for line in lines {
-        match remains_record(line) {
-            Some(record) => {
-                log.insert(record);
-            }
-            None => warn!("Dropped a damaged line from a save: {line}"),
         }
     }
     log
@@ -1032,6 +1033,88 @@ mod tests {
         );
         assert_eq!(kept(&moved), Some(vec![4, 11]));
         assert_eq!(Progress::from_text(&moved), Some(progress()));
+    }
+
+    /// `text` with `lines` added after the found anomalies' line.
+    fn with_remains(text: &str, lines: &[String]) -> String {
+        let block: String = lines.concat();
+        text.replacen("\nsites", &format!("\n{block}sites"), 1)
+    }
+
+    /// Arthur's candle at grinder row 41, laid under `id` at `at` and `yaw`.
+    fn candle(id: u64, at: Vec2, yaw: f32) -> RemainsRecord {
+        RemainsRecord {
+            id,
+            kind: RemainsKind::Candle,
+            anomaly: 41,
+            of: Victim::Arthur,
+            at,
+            yaw,
+            shape: Vec::new(),
+        }
+    }
+
+    #[test]
+    // An old save can hold Arthur's candle twice at one grinder, laid before
+    // retries stopped adding one, in any line order: loading keeps the first
+    // laid, its pose included, and writes one line back.
+    fn an_old_saves_second_arthur_candle_folds_into_the_first_laid() {
+        let mut saved = progress();
+        saved.remains = RemainsLog::default();
+        let base = saved.to_text();
+        let original = candle(3, Vec2::new(12.0, -300.75), -0.25);
+        let retry = candle(9, Vec2::new(13.5, -298.25), 1.0);
+        let in_order = [remains_line(&original), remains_line(&retry)];
+        let reversed = [remains_line(&retry), remains_line(&original)];
+        let first = Progress::from_text(&with_remains(&base, &in_order)).expect("a save");
+        let second = Progress::from_text(&with_remains(&base, &reversed)).expect("a save");
+        assert_eq!(second, first, "the lines' order changes nothing");
+        assert_eq!(first.remains.records(), [original]);
+        let written = first.to_text();
+        assert_eq!(
+            written
+                .lines()
+                .filter(|line| line.starts_with("remains "))
+                .count(),
+            1,
+            "{written}"
+        );
+        assert_eq!(Progress::from_text(&written), Some(first));
+    }
+
+    #[test]
+    // A save at the cap holding a duplicate candle pair: the pair folds
+    // before the caps see it, so no eviction happens and the same records
+    // survive whichever order the lines stand in.
+    fn a_save_at_the_cap_with_a_duplicate_candle_pair_reads_the_same_in_either_order() {
+        use crate::zone::remains::{REMAINS_CAP, sample_record};
+
+        let mut saved = progress();
+        saved.remains = RemainsLog::default();
+        let base = saved.to_text();
+        let original = candle(2, Vec2::new(12.0, -300.75), -0.25);
+        let retry = candle(17, Vec2::new(8.0, -290.0), 1.0);
+        let mut lines: Vec<RemainsRecord> = (0..REMAINS_CAP as u64)
+            .map(|id| match id {
+                2 => original.clone(),
+                17 => retry.clone(),
+                id => sample_record(id),
+            })
+            .collect();
+        let text_of = |lines: &[RemainsRecord]| {
+            let lines: Vec<String> = lines.iter().map(remains_line).collect();
+            with_remains(&base, &lines)
+        };
+        let first = Progress::from_text(&text_of(&lines)).expect("a save");
+        lines.reverse();
+        let second = Progress::from_text(&text_of(&lines)).expect("a save");
+        assert_eq!(second, first, "the lines' order changes nothing");
+        assert_eq!(first.remains.records().len(), REMAINS_CAP - 1);
+        assert!(
+            first.remains.records().contains(&original),
+            "the first laid candle, its pose included, is the one kept"
+        );
+        assert!(!first.remains.records().contains(&retry));
     }
 
     #[test]

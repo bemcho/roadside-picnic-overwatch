@@ -324,6 +324,28 @@ impl RemainsLog {
             .is_ok()
     }
 
+    /// The log a save's lines hold, whatever order they stand in: the ids
+    /// normalised to creation order, each grinder's Arthur candle folded into
+    /// the first one laid, and only then the caps, so an old save holding two
+    /// candles at one grinder reads back as the game now keeps it and the cap
+    /// evicts the same groups whichever order the lines came in.
+    pub fn restored(records: impl IntoIterator<Item = RemainsRecord>) -> Self {
+        let mut records: Vec<RemainsRecord> = records.into_iter().collect();
+        // A stable sort: two lines under one id keep the save's order, and
+        // `insert` keeps the first of them.
+        records.sort_by_key(|record| record.id);
+        let mut candle_rows = BTreeSet::new();
+        records.retain(|record| match record.arthur_candle_row() {
+            Some(row) => candle_rows.insert(row),
+            None => true,
+        });
+        let mut log = Self::default();
+        for record in records {
+            log.insert(record);
+        }
+        log
+    }
+
     /// Drops the oldest records `of` a class until `cap` are left.
     fn keep_youngest(&mut self, cap: usize, of: impl Fn(Class) -> bool) {
         let count = self.records.iter().filter(|kept| of(kept.class())).count();
@@ -554,6 +576,64 @@ mod tests {
         assert!(!log.insert(moved), "a kept id is not added twice");
         assert_eq!(log.records().len(), REMAINS_CAP);
         assert_eq!(log.records()[4], sample_record(5));
+    }
+
+    /// Arthur's candle at `row`, laid under `id` at `at` and `yaw`.
+    fn candle(id: u64, row: usize, at: Vec2, yaw: f32) -> RemainsRecord {
+        RemainsRecord {
+            id,
+            kind: RemainsKind::Candle,
+            anomaly: row,
+            of: Victim::Arthur,
+            at,
+            yaw,
+            shape: Vec::new(),
+        }
+    }
+
+    #[test]
+    // An old save may hold a second candle at a grinder, laid before retries
+    // stopped adding one: reading it keeps the first laid, with its pose,
+    // whichever order the lines stand in.
+    fn restored_folds_duplicate_candles_into_the_first_laid_whatever_the_line_order() {
+        let original = candle(3, 41, Vec2::new(12.0, -300.75), -0.25);
+        let retry = candle(9, 41, Vec2::new(13.5, -298.25), 1.0);
+        let gear = sample_record(5);
+        let forward = RemainsLog::restored([gear.clone(), original.clone(), retry.clone()]);
+        let backward = RemainsLog::restored([retry, original.clone(), gear.clone()]);
+        assert_eq!(forward, backward);
+        assert_eq!(forward.records(), [original, gear]);
+        assert_eq!(forward.next_id(), 6, "the ids keep their creation order");
+    }
+
+    #[test]
+    // The pair is folded before the caps see it: the duplicate never fills a
+    // place a real group would hold, and when the cap takes the original laid
+    // candle it leaves none at that grinder, not the retry's.
+    fn restored_folds_candles_before_the_cap_evicts() {
+        let lines: Vec<RemainsRecord> = (0..REMAINS_CAP as u64 + 3)
+            .map(|id| match id {
+                0 => candle(0, 41, Vec2::new(12.0, -300.75), -0.25),
+                id if id == REMAINS_CAP as u64 + 2 => candle(id, 41, Vec2::new(13.5, -298.25), 1.0),
+                id => sample_record(id),
+            })
+            .collect();
+        let mut shuffled = lines.clone();
+        shuffled.rotate_left(11);
+        let restored = RemainsLog::restored(lines);
+        assert_eq!(restored, RemainsLog::restored(shuffled));
+        assert_eq!(
+            ids(&restored),
+            (2..REMAINS_CAP as u64 + 2).collect::<Vec<_>>(),
+            "the two oldest, the candle among them, went first"
+        );
+        assert!(
+            restored
+                .records()
+                .iter()
+                .all(|record| record.arthur_candle_row().is_none()),
+            "the retry laid no candle at an evicted grinder's row"
+        );
     }
 
     fn mutt(slot: u16, anomaly: u16) -> CreatureBody {
