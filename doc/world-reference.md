@@ -3957,9 +3957,10 @@ the stalker stands still.
   starts just the settle. Another death starts the death hold again.
   `ORPHANED_DEATH_SECONDS` (10 real minutes) is a bug safety net: if a death
   is never followed by an applied respawn or load and the death splash is not
-  up, it releases the hold and logs a warning once. It counts from the last
-  frame the splash (`InGamePhase::Dead`) was up (`GpuScans::mourning`), so a
-  genuine mourning, however long its frames stall, never trips it. The splash counts virtual time, which clamps long
+  up, it releases the hold and logs a warning once. It ages by the length of
+  each frame, capped at one second (`ORPHAN_FRAME_CAP_SECONDS`), so no stall
+  of any length trips it, and every frame the splash (`InGamePhase::Dead`) is
+  up restarts it (`GpuScans::mourning`), so a genuine mourning never does. The splash counts virtual time, which clamps long
   frames. The death itself raised the driver's usage by 130-570 MB in
   the walks (`vram_mb`), and evicted scans' bytes can stay in the usage for
   seconds (a night walk's stayed 4 s), so scans keep leaving during the hold

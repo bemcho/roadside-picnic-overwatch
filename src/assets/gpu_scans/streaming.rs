@@ -536,12 +536,41 @@ mod death_tests {
     }
 
     #[test]
+    fn stalls_before_the_splash_phase_applies_do_not_release_the_hold() {
+        let mut app = relocation_app();
+        // Like a mutant's death in PostUpdate: the splash's Update has not seen it yet.
+        app.add_systems(
+            PostUpdate,
+            |mut died: MessageWriter<Died>, mut sent: Local<bool>| {
+                if !*sent {
+                    *sent = true;
+                    died.write(crew_death());
+                }
+            },
+        );
+        assert!(frame(&mut app, 1.0).is_empty(), "death before Last");
+        assert!(
+            frame(&mut app, 700.0).is_empty(),
+            "a 700 s stall while the phase is still Running"
+        );
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Dead);
+        assert!(
+            frame(&mut app, 700.0).is_empty(),
+            "and another as Dead applies"
+        );
+        assert!(frame(&mut app, 700.0).is_empty(), "and one more while Dead");
+        assert!(!app.world().resource::<GpuScans>().is_idle_of_relocation());
+    }
+
+    #[test]
     fn an_orphaned_death_outside_the_splash_is_released_by_the_watchdog() {
         let mut app = relocation_app();
         app.world_mut().write_message(crew_death());
         assert!(frame(&mut app, 1.0).is_empty());
         // The phase stays Running: no splash, and no respawn ever follows.
-        let released = (0..8).any(|_| frame(&mut app, 100.0) == ["plant"]);
+        let released = (0..700).any(|_| frame(&mut app, 1.0) == ["plant"]);
         assert!(released, "the watchdog releases an orphaned hold");
         assert!(app.world().resource::<GpuScans>().is_idle_of_relocation());
     }

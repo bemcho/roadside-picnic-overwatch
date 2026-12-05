@@ -53,6 +53,9 @@ pub const PREFILL_HEADROOM_GB: f32 = 0.5;
 /// Bug safety net in real seconds for a death never followed by a respawn
 /// or load. Normal mourning ends only on the applied relocation.
 const ORPHANED_DEATH_SECONDS: f32 = 600.0;
+/// One frame ages the orphaned-death watchdog by at most this many seconds,
+/// so a stall of any length (a suspended machine, a frozen window) cannot trip it.
+const ORPHAN_FRAME_CAP_SECONDS: f32 = 1.0;
 /// GiB the driver must report free before the respawn teleport: the base's
 /// uploads and the inferred growth of Bevy's shared shadow array. The
 /// death itself raised the usage by 130-570 MB (walks, 2060), and evicted scans'
@@ -191,7 +194,10 @@ enum RelocationHold {
     #[default]
     Idle,
     Dead {
-        since: f32,
+        /// Seconds of frames since the death or the splash last being up.
+        age: f32,
+        /// The previous frame's time, to measure the next frame's length.
+        seen: f32,
     },
     Settling {
         until: f32,
@@ -282,16 +288,20 @@ impl GpuScans {
     /// admissions until the applied respawn or load. A new death starts
     /// mourning again, including the orphaned-death bug safety net.
     pub fn relocating(&mut self, now: f32) {
-        self.relocation = RelocationHold::Dead { since: now };
+        self.relocation = RelocationHold::Dead {
+            age: 0.0,
+            seen: now,
+        };
         self.shortage_warned = false;
     }
 
     /// The death splash (`InGamePhase::Dead`) is up this frame: the mourning is
-    /// genuine however long frames stall, so the orphaned-death watchdog starts
-    /// over. Nothing to do outside a death hold.
+    /// genuine, so the orphaned-death watchdog starts over. Nothing to do
+    /// outside a death hold.
     pub fn mourning(&mut self, now: f32) {
-        if let RelocationHold::Dead { since } = &mut self.relocation {
-            *since = now;
+        if let RelocationHold::Dead { age, seen } = &mut self.relocation {
+            *age = 0.0;
+            *seen = now;
         }
     }
 
@@ -315,15 +325,21 @@ impl GpuScans {
     }
 
     /// Mourning has no scheduled end. A ten-minute watchdog releases a hold whose
-    /// death splash is not up (an orphaned death, a bug): it counts from the last
-    /// frame the splash was up (`mourning`), so a genuine mourning never trips it;
-    /// only an applied relocation starts settling.
+    /// death splash is never up (an orphaned death, a bug). It ages by the
+    /// length of each frame, capped at `ORPHAN_FRAME_CAP_SECONDS`, so no stall
+    /// trips it, and the splash being up (`mourning`) restarts it, so a genuine
+    /// mourning never does; only an applied relocation starts settling.
     fn expire_relocation(&mut self, now: f32) {
-        let ended = match self.relocation {
-            RelocationHold::Dead { since } if now - since >= ORPHANED_DEATH_SECONDS => {
+        let ended = match &mut self.relocation {
+            RelocationHold::Dead { age, seen } => {
+                *age += (now - *seen).clamp(0.0, ORPHAN_FRAME_CAP_SECONDS);
+                *seen = now;
+                if *age < ORPHANED_DEATH_SECONDS {
+                    return;
+                }
                 RelocationEnd::OrphanedDeath
             }
-            RelocationHold::Settling { until } if now >= until => RelocationEnd::Settled,
+            RelocationHold::Settling { until } if now >= *until => RelocationEnd::Settled,
             _ => return,
         };
         self.relocation = RelocationHold::Idle;
@@ -1406,16 +1422,41 @@ mod tests {
         assert!(idle.is_idle_of_relocation(), "no hold to restart");
         let mut scans = GpuScans::new(1 << 30);
         scans.relocating(0.0);
-        scans.mourning(500.0);
-        let _ = scans.plan(1000.0);
+        for t in 1..=400 {
+            let _ = scans.plan(t as f32);
+        }
+        scans.mourning(400.0);
+        for t in 401..1000 {
+            let _ = scans.plan(t as f32);
+        }
         assert!(
             !scans.is_idle_of_relocation(),
-            "600 s count from the last splash frame"
+            "599 s of frames since the splash was last up"
         );
-        let _ = scans.plan(1100.0);
+        let _ = scans.plan(1000.0);
         assert!(
             scans.is_idle_of_relocation(),
-            "released 600 s after the splash was last up"
+            "released 600 s of frames after the splash was last up"
+        );
+    }
+
+    #[test]
+    fn a_stall_of_any_length_ages_the_orphan_watchdog_by_one_frame_cap() {
+        let mut scans = GpuScans::new(1 << 30);
+        scans.relocating(0.0);
+        let _ = scans.plan(1.0e6);
+        assert!(
+            !scans.is_idle_of_relocation(),
+            "one stalled frame counts one second"
+        );
+        for t in 1..599 {
+            let _ = scans.plan(1.0e6 + t as f32);
+        }
+        assert!(!scans.is_idle_of_relocation(), "599 s counted so far");
+        let _ = scans.plan(1.0e6 + 599.0);
+        assert!(
+            scans.is_idle_of_relocation(),
+            "600 s of frames, stall included"
         );
     }
 
@@ -1424,8 +1465,10 @@ mod tests {
         let mut scans = GpuScans::new(gib(1.0));
         scans.relocating(10.0);
         scans.estimate_exact("plant", 100 * MB);
-        scans.want("plant", 0.0);
-        assert!(scans.plan(609.9).load.is_empty());
+        for t in 11..610 {
+            scans.want("plant", 0.0);
+            assert!(scans.plan(t as f32).load.is_empty());
+        }
         assert_eq!(scans.take_relocation_ended(), None);
         scans.want("plant", 0.0);
         assert_eq!(scans.plan(610.0).load, ["plant"]);
