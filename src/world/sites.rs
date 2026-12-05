@@ -1228,8 +1228,8 @@ fn train_pose() -> Transform {
 mod tests {
     use super::*;
     use crate::world::{
-        AUTHORED_MARKS, Body, MAP_SIZE, SITE_COVERS, STEP_HEIGHT, TERRAIN_HALF_SIZE, Terrain,
-        push_out,
+        AUTHORED_MARKS, Body, MAP_SIZE, SITE_COVERS, SITE_LETTERING, STEP_HEIGHT,
+        TERRAIN_HALF_SIZE, Terrain, push_out,
     };
 
     // The baked covers key on the index in LANDMARKS, so a reorder must not slip by.
@@ -1253,12 +1253,13 @@ mod tests {
     // The base map's own marks stay painted from the start (user ruling 2026-12-05): a cover may
     // smoke over a site's icon and name, never over the Meat Grinder label, the lightning triangle,
     // the quarry's lettering or the Ridge's peaks. The bake script derives the Ridge's art from the
-    // jpg's ink (the components that touch its seed boxes after a 3 px dilation, the sheet's printing
-    // dropped and the labels cut by position) and refuses to write this table when a rectangle
-    // under-covers that art or a cover reaches it; the rectangles are generated, so this table is
-    // what the script measured. This test keeps a hand-added cover honest when the script is not
-    // rerun. A mark whose art runs past a cover's ground holds several rectangles (the Ridge's peaks
-    // reach south beside and below the Marsh's cover): every one of them is checked.
+    // jpg's ink (grey below 200, everything inside the drawing's region after a 1 px dilation, less
+    // the sheet's printing, the printed matter and the painted lettering) and
+    // refuses to write this table when a rectangle under-covers that art or a cover comes within 4
+    // px of it; the rectangles are generated, so this table is what the script measured. This test
+    // keeps a hand-added cover honest when the script is not rerun. A mark whose art runs past a
+    // cover's ground holds several rectangles (the Ridge's peaks reach south beside and below the
+    // Marsh's two covers): every one of them is checked.
     #[test]
     fn no_site_cover_hides_an_authored_base_map_mark() {
         assert_eq!(AUTHORED_MARKS.len(), 4, "the four marks the ruling keeps");
@@ -1277,12 +1278,14 @@ mod tests {
         }
     }
 
-    // The delta review's two counterexample covers: the round-1 widened Marsh cover and a box over
-    // the southwestern foothills. Both look harmless to the eye, and the first passed the round-1
-    // guard; they are literals here (either as a SITE_COVERS row would break the map) and go through
-    // the same `apart` predicate as above, so the gate sees them caught.
+    // The counterexample covers the reviews showed earlier guards miss: the round-1 widened Marsh
+    // cover, the southwestern foothill boxes and the cover over the faint strokes below y 634. Each
+    // looks harmless to the eye; they are literals here (any of them as a SITE_COVERS row would
+    // smoke the map) and go through the same `apart` predicate as above, so the gate sees them
+    // caught. `tools/bake_site_covers.py --self-test` replays the same probes on the jpg itself,
+    // where the ink checks can also be run.
     #[test]
-    fn the_delta_reviews_counterexample_covers_are_caught() {
+    fn the_cover_probes_a_review_showed_are_caught() {
         let (name, boxes) = AUTHORED_MARKS
             .iter()
             .copied()
@@ -1297,12 +1300,69 @@ mod tests {
                 [890.0, 617.0, 955.0, 634.0],
                 "a cover over the southwestern foothills",
             ),
+            (
+                [855.0, 616.0, 876.0, 634.0],
+                "the delta review's cover over the southwest stroke",
+            ),
+            (
+                [870.0, 634.0, 955.0, 651.0],
+                "a cover under the drawing's faint southern strokes",
+            ),
         ] {
             assert!(
                 boxes.iter().any(|&mark| !apart(cover, mark)),
                 "{why} must be caught by {name}"
             );
         }
+    }
+
+    // Every painted site's measured lettering must lie inside one of its covers: a trimmed cover
+    // that leaves the end of a name showing (the Marsh's "mp" past x 892) fails here, and the bake's
+    // own ink check fails the same trim on the jpg.
+    #[test]
+    fn every_painted_site_label_lies_inside_its_cover() {
+        for &(index, lettering) in SITE_LETTERING {
+            assert!(
+                SITE_COVERS
+                    .iter()
+                    .any(|&(cover_index, cover)| cover_index == index && contains(cover, lettering)),
+                "site {index}'s lettering {lettering:?} is not inside one of its covers"
+            );
+        }
+    }
+
+    /// Whether the half-open rectangle `inner` lies inside `outer`.
+    fn contains(outer: [f32; 4], inner: [f32; 4]) -> bool {
+        let [ox0, oy0, ox1, oy1] = outer;
+        let [x0, y0, x1, y1] = inner;
+        ox0 <= x0 && oy0 <= y0 && x1 <= ox1 && y1 <= oy1
+    }
+
+    // The rectangles the bake derives must reach the drawing's real edges, as the under-covering sets
+    // a review showed do not: round 1 ended at x 922 for the range's body and y 616 for the foothills,
+    // and its successor set had a fifth box whose west edge sat at x 876 over the southwest stroke.
+    // These are properties, not a pinned rectangle list, so re-measuring the boxes stays free.
+    #[test]
+    fn the_ridge_mark_reaches_the_drawings_west_and_south_edges() {
+        let (name, boxes) = AUTHORED_MARKS
+            .iter()
+            .copied()
+            .find(|(name, _)| *name == "the Ridge peaks")
+            .expect("the Ridge peaks are an authored mark");
+        assert!(
+            boxes.iter().any(|&[x0, ..]| x0 < 876.0),
+            "{name} must reach west of x 876"
+        );
+        assert!(
+            boxes
+                .iter()
+                .any(|&[x0, y0, _, y1]| x0 < 922.0 && y0 >= 386.0 && y1 <= 578.0),
+            "{name} must reach west of x 922 over the range's body"
+        );
+        assert!(
+            boxes.iter().any(|&[.., y1]| y1 > 634.0),
+            "{name} must reach south of y 634"
+        );
     }
 
     /// Points across a site's footprint, in world space.

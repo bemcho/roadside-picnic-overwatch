@@ -2783,21 +2783,35 @@ the sites' own icons and names are covered: the base map's own marks stay
 painted from the first frame (user ruling 2026-12-05), so the script also holds
 the "Meat Grinder" label and the lightning triangle at the quarry rim, the
 "THE QUARRY" lettering and the Ridge's peaks in `AUTHORED_MARKS`, fails to bake
-a cover over any of their ink (it prints each box's ink and how much of it a
-cover hides), and writes the same rectangles into `site_covers.rs` for the
-test-only guard `no_site_cover_hides_an_authored_base_map_mark` (`world/sites.rs`).
-The Ridge's drawing is not measured by eye: the script takes the jpg's ink
-(grey below 110, the red route left out), dilates it 3 px, labels the
-8-connected components and keeps those touching its seed boxes, dropping the
-sheet's own printing (one component spanning the map) by span and cutting the
-labels, compass, legend and crater rings out by position; it fails both when a
-rectangle leaves art outside it (printing the uncovered count and nearest box)
-and when a cover reaches any of it. A mark holds several rectangles where its
-art runs past a cover's ground: the peaks' drawing reaches the low foothills at
-y 633, x 871 at the swamp and x 893 mid-range, so it is five boxes skirting the
-Railway's cover, the Marsh's trimmed one and the compass rose, and
-`the_delta_reviews_counterexample_covers_are_caught` pins the two covers the
-delta review showed earlier guards missed.
+a cover over any of their ink (it prints each box's ink, each cover's hidden
+count and its distance to the nearest stroke), and writes the same rectangles
+into `site_covers.rs` for the test-only guard
+`no_site_cover_hides_an_authored_base_map_mark` (`world/sites.rs`). Each painted
+site's name and icon is measured too (`LETTERING`, and `SITE_LETTERING` in the
+generated file): a cover must hide every dark lettering pixel of it
+(`every_painted_site_label_lies_inside_its_cover`), which is how the Marsh's
+trimmed cover leaking the end of "Swamp" was caught -- the site now holds a
+tight box over the "mp" beside the wide one. The Ridge's drawing is not
+measured by eye: the script takes the jpg's ink (grey below 200 -- the faint
+strokes go down to 190 -- with the red route left out), dilates it 1 px, labels
+the 8-connected components and keeps **everything inside the drawing's region
+as art by default**, dropping only the sheet's own printing (the one border,
+road, swamp-outline and crater network longer than 300 px, plus the railway as
+its own long thin line -- a hachure near a bold line is its own short, thick
+component at one pixel) by those rules, cutting the labels, compass, legend,
+crater rings and the marsh's reed symbols and water marks out by position, and
+cutting each painted site's lettering, which is not art; it fails when a rectangle leaves art outside it (printing the
+uncovered count and nearest box), when a cover hides any of it, and when a
+cover comes within 4 px of it. Where lettering and the ridge share the paper,
+lettering wins: the "mp" glyph box and the 10 Ridge pixels it touches are cut
+out of the art, counted and capped at 12. A mark holds several rectangles where
+its art runs past a cover's ground: the peaks' drawing reaches the faint
+strokes at y 646 and west to the region's edge at x 862, so it is eight boxes
+tiling that ground
+round the Railway's cover, the Marsh's two and the compass rose, and
+`the_cover_probes_a_review_showed_are_caught` pins the covers the reviews
+showed earlier guards miss while
+`the_ridge_mark_reaches_the_drawings_west_and_south_edges` pins the extent.
 
 **The locator ring** (`ui/locator.rs`) is a world-space mesh, not a UI node: 96
 segments laid every frame on the rendered ground, read from a `MeshPatch` of the

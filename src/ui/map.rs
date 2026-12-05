@@ -8,7 +8,8 @@
 //! marks -- the Meat Grinder label and lightning triangle, the quarry's
 //! lettering, the Ridge's peaks -- stay painted from the start, and the baked
 //! `AUTHORED_MARKS` rectangles beside `SITE_COVERS` (test only) keep a cover
-//! off their ink. The fog covers the pencil too, over ground not surveyed.
+//! off their ink, while `SITE_LETTERING` keeps a cover over every letter of a
+//! painted name. The fog covers the pencil too, over ground not surveyed.
 //!
 //! The fog is a small texture, one texel per survey cell, stretched over the
 //! map; linear filtering softens its edges. It is redrawn only when the map

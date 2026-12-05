@@ -91,22 +91,36 @@ the yellow lightning triangle at the quarry rim (Chapter 4's annotations, which
 name two anomalies and sit with the red story route), the lettering "THE
 QUARRY" and the Ridge's painted peaks are painted from the first frame. The
 bake script holds their rectangles in `AUTHORED_MARKS`, derives the Ridge's
-mountain art from the jpg itself (the ink below grey 110 with the red story
-route left out, dilated 3 px and labelled; every 8-connected component that
-touches a seed box is the drawing, the sheet's printed linework dropped by span
-and the labels, compass, legend and crater rings cut out by position), and
-refuses to write a table whose rectangles leave a pixel of that art outside
-them or whose covers reach one (it prints the art's size, the uncovered count
-with the nearest box, and each cover's share of it), and the same rectangles go
-into `src/world/site_covers.rs` (test only) so the gate's
-`no_site_cover_hides_an_authored_base_map_mark` catches a hand-added cover that
-smokes one of them over. The Ridge's peaks run from the "Hills / Ridge" label
-down to the low foothills at y 633, west to x 871 (the southwest stroke at the
-swamp) and x 893 (the mid-range hachures), so that mark is five rectangles that
-skirt the Railway's cover, the trimmed Marsh's and the compass rose; the test
-`the_delta_reviews_counterexample_covers_are_caught` pins the two covers a
-review showed the earlier guards missed. The fog of war still hides whatever
-the stalker has not surveyed: these marks are painted, not revealed.
+mountain art from the jpg itself (the ink below grey 200 with the red story
+route left out, dilated 1 px and labelled); everything inside the drawing's
+region is art by default, less the sheet's printing -- the one connected
+border/road/swamp-outline/crater network longer than 300 px, and the railway as
+its own long thin line -- dropped by those rules, the labels, compass, legend,
+crater rings, quarry lettering and the marsh's reed symbols and water marks cut
+out by position, and each painted site's lettering, which is not art, and refuses to write a table whose rectangles leave a pixel of that
+art outside them or whose covers hide one or come within 4 px of one (it prints
+the art's size, the uncovered count with the nearest box, and each cover's
+hidden count and margin). Where lettering and the Ridge's ink truly share the
+paper -- the Marsh's "mp" sits two pixels from the foot's hachures -- lettering
+wins: the glyph box and the ink it touches are cut out of the art, and the 10
+Ridge pixels thereby accepted as hidden are printed every run and capped at 12.
+The same rectangles and the measured lettering boxes go into
+`src/world/site_covers.rs` (test only) so the gate catches a hand-added cover
+that smokes one of the marks over
+(`no_site_cover_hides_an_authored_base_map_mark`) or a cover trimmed so the end
+of a painted name shows (`every_painted_site_label_lies_inside_its_cover`).
+The Ridge's drawing runs from the "Hills / Ridge" label down to the faint
+strokes at y 646, west to the region's edge at x 862, so that mark is eight
+rectangles that tile its
+ground round the Railway's cover, the Marsh's two (the wide one over the icon
+and name, the tight one over the "mp": one box would either leak the name or
+smoke the foothill at x 910-940, y 553-568) and the compass rose's top-left
+corner; `the_cover_probes_a_review_showed_are_caught` pins the four cover
+probes and `the_ridge_mark_reaches_the_drawings_west_and_south_edges` the
+extent a review showed two earlier rectangle sets missed, while
+`bake_site_covers.py --self-test` replays all seven probes on the jpg. The fog
+of war still hides whatever the stalker has not surveyed: these marks are
+painted, not revealed.
 Harmont's sites and the hangar are never covered. Tests
 `a_zone_site_shows_within_ten_metres_of_its_edge`,
 `harmont_and_the_hangar_are_never_covered`,
