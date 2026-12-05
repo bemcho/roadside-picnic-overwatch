@@ -8,7 +8,9 @@
 //! frame the click opens the note, and a left drag already in flight stops when
 //! a note opens over it (dropped, not paused: keeping the note with the button
 //! still down hands back no drag), so it slides neither the sheet nor a pin
-//! until the note is kept or dropped.
+//! until the note is kept or dropped. The drop belongs to the opening click
+//! itself, so a note kept or dropped in that same frame (`capture_note_keys`
+//! reads Enter or Esc after this system) leaves no drag behind either.
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
@@ -215,8 +217,20 @@ pub(super) fn map_input(
     }
     if mouse.just_pressed(MouseButton::Right) {
         match pin {
-            Some(index) => marks.remove(index),
+            // The pin goes, and the drag on it with it: a stale index would
+            // shove whichever pin is later placed at it.
+            Some(index) => {
+                marks.remove(index);
+                *drag = None;
+            }
             None if draft.0.is_none() && !marks.is_full() && on_sheet(share) => {
+                // The note takes the pointer from this click on, so a drag in
+                // flight ends here, not when a later frame notices the note:
+                // `capture_note_keys` runs next and Enter or Esc can close the
+                // note again in this same frame, after which no frame ever sees
+                // `typing` and the drag would slide the sheet or shove the pin
+                // as if the note had never opened.
+                *drag = None;
                 draft.0 = Some(Draft {
                     at: spot,
                     note: String::new(),
@@ -418,6 +432,21 @@ mod tests {
     }
 
     fn right_click(app: &mut App) {
+        let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        mouse.release(MouseButton::Right);
+        mouse.clear();
+        mouse.press(MouseButton::Right);
+        app.update();
+    }
+
+    /// One frame with the pointer still: a right click and Enter arrive
+    /// together, as they can after a hitch (`capture_note_keys` runs right
+    /// after `map_input`, so Enter closes in the frame the click opened).
+    fn right_click_and_enter(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseMotion>()
+            .delta = Vec2::ZERO;
+        type_key(app, Key::Enter, Some("\r"));
         let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
         mouse.release(MouseButton::Right);
         mouse.clear();
@@ -1312,6 +1341,101 @@ mod tests {
         );
         release_left(&mut app);
         app.update();
+    }
+
+    #[test]
+    fn a_note_kept_in_the_frame_it_opens_ends_the_drag_in_flight() {
+        // A sheet drag is live and a right click opens a note with Enter in the
+        // same frame: the note is kept before any later frame can see it open.
+        // Ending the drag only on a frame that finds `typing()` would let it
+        // outlive the note and slide the sheet from the very next frame, as if
+        // the note had never taken the pointer.
+        let mut app = app();
+        zoom_in(&mut app);
+        let start = *app.world().resource::<MapView>();
+        point_at(&mut app, Vec2::new(0.2, 0.2));
+        press_left(&mut app);
+        slide(&mut app, Vec2::new(-100.0, 0.0));
+        let dragging = *app.world().resource::<MapView>();
+        assert_ne!(dragging, start, "the drag slides the sheet");
+        // The chord frame itself has a still pointer, so it moves nothing on
+        // its own; the frames after it are where a surviving drag would show.
+        right_click_and_enter(&mut app);
+        assert!(!app.world().resource::<MapDraft>().typing());
+        assert_eq!(
+            app.world().resource::<MapMarks>().marks().len(),
+            1,
+            "Enter kept the pin in the frame the click opened it"
+        );
+        assert_eq!(
+            *app.world().resource::<MapView>(),
+            dragging,
+            "a still pointer moves nothing on the chord frame"
+        );
+        // No release is sent: the button is still held. The drag the note ended
+        // must not come back now that the note is gone.
+        slide(&mut app, Vec2::new(-100.0, 0.0));
+        assert_eq!(
+            *app.world().resource::<MapView>(),
+            dragging,
+            "the drag is gone with the note it opened"
+        );
+        slide(&mut app, Vec2::new(-100.0, 0.0));
+        assert_eq!(
+            *app.world().resource::<MapView>(),
+            dragging,
+            "and it stays gone while the button is held"
+        );
+        // A fresh press is a fresh drag: let go, press again away from the pin
+        // the kept note left behind (its spot is where the pointer was).
+        release_left(&mut app);
+        app.update();
+        point_at(&mut app, Vec2::new(0.15, 0.15));
+        press_left(&mut app);
+        slide(&mut app, Vec2::new(-100.0, 0.0));
+        assert_ne!(
+            *app.world().resource::<MapView>(),
+            dragging,
+            "a new press starts a new drag"
+        );
+    }
+
+    #[test]
+    fn rubbing_out_the_pin_a_drag_holds_ends_the_drag_with_it() {
+        // Right-clicking a dragged pin removes it; the drag's index must not
+        // outlive it, or the button still held shoves whichever pin is placed
+        // at that index next.
+        let mut app = app();
+        zoom_in(&mut app);
+        let view = *app.world().resource::<MapView>();
+        let mut marks = MapMarks::default();
+        marks.place(world_at(view.to_map(Vec2::splat(0.5))), "held");
+        app.insert_resource(marks);
+        press_left(&mut app);
+        // The pin follows the pointer: move it off the frame's middle and then
+        // give the drag a frame's motion, as a real drag does.
+        point_at(&mut app, Vec2::new(-0.1, -0.1));
+        slide(&mut app, Vec2::new(10.0, 10.0));
+        let dragged = app.world().resource::<MapMarks>().marks()[0].at;
+        assert!(dragged.distance(world_at(view.to_map(Vec2::splat(0.5)))) > 0.0);
+        right_click(&mut app);
+        assert!(
+            app.world().resource::<MapMarks>().marks().is_empty(),
+            "the click rubbed the dragged pin out"
+        );
+        // The next pin takes the removed one's index. It is far from the
+        // pointer, so a drag still holding that index would pull it there.
+        let view = *app.world().resource::<MapView>();
+        let fresh = world_at(view.to_map(Vec2::new(0.1, 0.1)));
+        app.world_mut()
+            .resource_mut::<MapMarks>()
+            .place(fresh, "fresh");
+        slide(&mut app, Vec2::new(-30.0, -20.0));
+        assert_eq!(
+            app.world().resource::<MapMarks>().marks()[0].at,
+            fresh,
+            "the removed pin's drag took no new pin with it"
+        );
     }
 
     #[test]

@@ -203,8 +203,9 @@ read the open state settled in their own frame: the frame the map opens slides,
 the frame it closes roams, and no frame does both or neither. The set stands
 down for a whole cut scene (`MapArrows.run_if(in_state(CutScene::Off))`,
 `ui/mod.rs`), the frame a scene begins included, and the pause-and-resume frame
-within one too: there the scene's `PreUpdate` swallow has not run, so a held M
-or arrow could otherwise reopen and slide the map that
+within one too: `begin_cutscene` takes the entry frame's input, but not the
+frame a pause resumes, where the scene's `PreUpdate` swallow has not run either,
+so a held M or arrow could otherwise reopen and slide the map that
 `OnEnter(CutScene::Playing)` had just closed. It does
 nothing while a note is being typed (the keyboard is the note's). It takes no key at
 all: nothing else reads an arrow's `just_pressed` while the map is open in
@@ -226,8 +227,9 @@ is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 zoom and the click gives no order; with a note open, `map_pins::capture_note_keys`
 (chained right after it) takes every key press for the note and clears them with
 `reset_all`, so the game sees none of them, and the pointer is the note's too:
-a left drag already in flight stops when a note opens over it (it is dropped,
-not paused, so keeping the note with the button still down hands back no drag),
+a left drag already in flight stops when a note opens over it (it is dropped
+where the click opens it, not paused, so keeping the note with the button still
+down - or keeping or cancelling it in that same frame - hands back no drag),
 and a press starts none until the note is kept or
 dropped. The player's own pins (`ui/map_pins.rs`,
 `world::MapMarks`, at most `MARK_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`

@@ -463,9 +463,9 @@ mod tests {
     /// `OrbitCamera` (a second one makes `cameras.single_mut()` fail and the
     /// roam returns at its first line without moving anything), the `Player`
     /// whose `Transform` is the roam's origin while no free focus is set, and
-    /// an unfocused `PrimaryWindow` (`Single<&Window, With<PrimaryWindow>>`: no
-    /// window at all silently skips the system, and an unfocused one has no
-    /// cursor, so the window-edge push stays off).
+    /// the `PrimaryWindow` (`Single<&Window, With<PrimaryWindow>>`: no window at
+    /// all silently skips the system). That window is `Window::default()`, which
+    /// is focused; it is its absent cursor that keeps the window-edge push off.
     fn map_and_roam_app() -> (App, Entity) {
         let mut app = crate::ui::tests::hud_app();
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
