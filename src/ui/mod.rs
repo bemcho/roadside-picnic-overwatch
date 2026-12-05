@@ -709,7 +709,12 @@ fn update_vehicle_prompt(
         ""
     } else if chapter.is_some_and(|c| crate::story::can_lift_here(&c, feet.translation)) {
         text::HUD_LIFT
-    } else if crate::zone::locker::within_reach(feet.translation, locomotion, &lockers, &seats) {
+    } else if crate::zone::locker::within_reach(
+        feet.translation,
+        locomotion,
+        &lockers,
+        seats.iter(),
+    ) {
         text::HUD_LOCKER
     } else if seats
         .iter()

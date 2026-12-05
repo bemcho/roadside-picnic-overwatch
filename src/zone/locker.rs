@@ -124,11 +124,11 @@ type OnFoot<'w, 's> = Query<
 /// What the stalker could climb into instead.
 type Seats<'w, 's> = Query<'w, 's, (&'static Seat, &'static Transform), Without<Player>>;
 
-pub(crate) fn within_reach(
+pub(crate) fn within_reach<'a>(
     feet: Vec3,
     locomotion: &Locomotion,
     lockers: &Query<&GlobalTransform, With<Locker>>,
-    seats: &Seats,
+    seats: impl Iterator<Item = (&'a Seat, &'a Transform)>,
 ) -> bool {
     // On both feet and free to act, as for a pickup: not mid-air or in a roll.
     if !locomotion.grounded || locomotion.action != AvatarAction::Free {
@@ -144,7 +144,6 @@ pub(crate) fn within_reach(
     };
     // A vehicle at least as near keeps its F (`interact_vehicle`).
     let seat = seats
-        .iter()
         .filter(|(seat, at)| seat.can_enter(locomotion, at, feet))
         .map(|(seat, at)| seat.distance(at, feet))
         .min_by(f32::total_cmp);
@@ -178,7 +177,7 @@ pub(super) fn use_locker(
     let Ok((feet, locomotion)) = stalker.single() else {
         return;
     };
-    if !within_reach(feet.translation, locomotion, &lockers, &seats) {
+    if !within_reach(feet.translation, locomotion, &lockers, seats.iter()) {
         return;
     }
     if inventory.carried().is_empty() {
