@@ -106,8 +106,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
   it goes back to its baked spot
 - **M** — open / close the Harmont map, found anomalies pencilled on it
   roughly (a few metres off, size rounded); an anomaly is found only by the
-  stalker's own act (dying in it, or a nut, stone or other thing they threw or
-  laid coming down in it), a Zone site's place shows only once they have been
+  stalker's own act (dying in it, passing through it on foot or at the wheel
+  of a moving vehicle, never the cobweb, or a nut, stone or other thing they
+  threw or laid coming down in it), a Zone site's place shows only once they have been
   within 10 m of it; nothing undiscovered shows. Over
   the open map: **mouse wheel** zooms it around the pointer (the whole world
   out to a quarter of the painted map's width; it opens at the painted map),

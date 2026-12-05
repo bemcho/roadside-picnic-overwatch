@@ -33,17 +33,18 @@
 
 use std::collections::HashSet;
 
+use bevy::diagnostic::FrameCount;
 use bevy::gizmos::config::{GizmoConfig, GizmoConfigGroup, GizmoLineConfig};
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 
-use super::anomalies::{Anomaly, Link};
+use super::anomalies::{Anomaly, Link, Mounts, Passage, Wanderers, passage_of};
 use super::field::AnomalyField;
 use super::footprint_outline;
-use crate::player::{Player, Respawn};
+use crate::player::Respawn;
 use crate::save::{LoadSave, SaveRestored};
 use crate::states::{AppState, CutScene, InGamePhase};
-use crate::world::{Slung, Terrain};
+use crate::world::Terrain;
 
 /// The trace holds at full strength this long, then fades over
 /// `FADE_SECONDS`. The estimate (no test can time a human): three small
@@ -135,7 +136,7 @@ fn add_reveal_systems(app: &mut App) {
 #[derive(Default)]
 struct Entered {
     inside: HashSet<Entity>,
-    stood_at: Option<Vec3>,
+    passage: Option<Passage>,
 }
 
 /// The stalker, or the car they drive, comes into an anomaly's footprint:
@@ -156,13 +157,15 @@ fn reveal_entered(
         MessageReader<Respawn>,
         MessageReader<SaveRestored>,
     ),
-    stalker: Query<&Transform, (With<Player>, Without<Slung>)>,
+    (stalkers, mounts): (Wanderers, Mounts),
+    frames: Res<FrameCount>,
     field: AnomalyField,
     revealed: Query<Entity, With<Reveal>>,
     mut entered: Local<Entered>,
 ) {
     let reset = loads.read().count() + respawns.read().count() > 0;
     let restored = restored.read().count() > 0;
+    let passage = passage_of(&stalkers, &mounts, frames.0);
     if reset || restored {
         // The trace belongs to the save it came from, and it goes now, after
         // every system that could set one off this frame and before the
@@ -170,43 +173,31 @@ fn reveal_entered(
         for entity in &revealed {
             commands.entity(entity).remove::<Reveal>();
         }
-        entered.inside.clear();
-        entered.stood_at = None;
-        // A death's splash writes the respawn where the body fell, and the
-        // walk home comes later. A load puts them back only after resuming.
-        // With neither old position nor overlap, the next sample is a baseline.
-        // SaveRestored, unlike the request, says the relocation has happened.
-        if restored && let Ok(pose) = stalker.single() {
-            let here = pose.translation;
-            entered.stood_at = Some(here);
-            entered.inside = field.near(here, 0.0).map(|hit| hit.entity).collect();
+        *entered = Entered::default();
+        // A request can arrive before relocation. SaveRestored says the new
+        // position is already in place and can serve as the next baseline.
+        if restored && let Some(here) = passage {
+            entered.inside = field.near(here.at, 0.0).map(|hit| hit.entity).collect();
+            entered.passage = Some(here);
         }
         return;
     }
-    let Ok(pose) = stalker.single() else {
-        entered.inside.clear();
-        entered.stood_at = None;
+    let Some(here) = passage else {
+        *entered = Entered::default();
         return;
     };
-    let here = pose.translation;
-    let now: HashSet<Entity> = field.near(here, 0.0).map(|hit| hit.entity).collect();
-    let previous = entered.stood_at.replace(here);
+    let previous = entered.passage.replace(here);
     let running = *phase.get() == InGamePhase::Running && *cut_scene.get() == CutScene::Off;
-    if running
-        && let Some(was) = previous
-        && was != here
-        && now.difference(&entered.inside).next().is_some()
-    {
-        // Compare both positions against today's footprint, not yesterday's
-        // moving boundary. Only do the second field query on a new overlap.
-        let swept_over: HashSet<Entity> = field.near(was, 0.0).map(|hit| hit.entity).collect();
-        for &entity in now.difference(&entered.inside) {
-            if !swept_over.contains(&entity) {
-                commands.entity(entity).insert(Reveal::new());
+    if running && let Some(from) = here.travel_from(previous) {
+        for hit in field.swept(from, here.at) {
+            // Previous overlap and current containment distinguish entering
+            // from being swept by an anomaly that moved under the stalker.
+            if !entered.inside.contains(&hit.entity) && !field.contains(hit.entity, from) {
+                commands.entity(hit.entity).insert(Reveal::new());
             }
         }
     }
-    entered.inside = now;
+    entered.inside = field.near(here.at, 0.0).map(|hit| hit.entity).collect();
 }
 
 /// Runs the clock of every trace and ends the spent ones.
@@ -250,6 +241,8 @@ mod tests {
     use bevy::time::TimeUpdateStrategy;
 
     use super::*;
+    use crate::player::Player;
+    use crate::world::Slung;
     use crate::zone::AnomalyKind;
     use crate::zone::Found;
     use crate::zone::footprint::FOOTPRINTS;
@@ -371,13 +364,41 @@ mod tests {
         walk_to(&mut app, stalker, 10.0);
         assert_eq!(app.world().get::<Reveal>(bald), Some(&aged(3.0)));
         // Out and in again does.
-        walk_to(&mut app, stalker, 10.0 + radius + 5.0);
+        walk_to(&mut app, stalker, 10.0 + radius + 1.0);
         walk_to(&mut app, stalker, 10.0);
         assert_eq!(app.world().get::<Reveal>(bald), Some(&Reveal::new()));
         // The trace alone: the act that enters pencils nothing.
         assert!(
             app.world().get::<Found>(bald).is_none(),
             "entering never pencils the map"
+        );
+    }
+
+    #[test]
+    fn a_driven_hull_can_cross_the_whole_footprint_while_braking() {
+        use crate::player::{Driving, Galosh};
+
+        let (mut app, stalker, bald) = entry_app();
+        app.world_mut().entity_mut(bald).insert((
+            Anomaly::new(AnomalyKind::Shadow, 1),
+            GlobalTransform::default(),
+        ));
+        let hull = app
+            .world_mut()
+            .spawn((Galosh::default(), Transform::from_xyz(-3.0, 0.0, 0.0)))
+            .id();
+        app.world_mut().entity_mut(stalker).insert(Driving(hull));
+        walk_to(&mut app, stalker, 20.0);
+        walk_to(&mut app, hull, 3.0);
+        assert!(!revealed(&app, bald), "a parked hull does not enter");
+
+        app.world_mut().get_mut::<Galosh>(hull).unwrap().under_way = true;
+        walk_to(&mut app, hull, 3.0);
+        app.world_mut().get_mut::<Galosh>(hull).unwrap().under_way = false;
+        walk_to(&mut app, hull, -3.0);
+        assert!(
+            revealed(&app, bald),
+            "the braking step crosses the footprint"
         );
     }
 
@@ -394,7 +415,9 @@ mod tests {
         };
         at(&mut app, 10.0, 40.0);
         assert!(!revealed(&app, bald), "40 m up");
-        at(&mut app, 10.0, 0.0);
+        for height in (0..=35).rev().step_by(5) {
+            at(&mut app, 10.0, height as f32);
+        }
         assert!(revealed(&app, bald), "on the ground inside");
         assert!(app.world().get::<Found>(bald).is_none(), "and unpencilled");
     }
@@ -436,7 +459,7 @@ mod tests {
         app.update();
         assert!(!revealed(&app, bald), "the drift is not their step");
         // They leave and walk back in: that is.
-        walk_to(&mut app, stalker, 200.0);
+        walk_to(&mut app, stalker, beside + radius + 1.0);
         assert!(!revealed(&app, bald));
         walk_to(&mut app, stalker, beside);
         assert!(revealed(&app, bald), "their own step in");
@@ -458,7 +481,7 @@ mod tests {
             !revealed(&app, bald),
             "the anomaly crossed the edge, not the stalker"
         );
-        walk_to(&mut app, stalker, 30.0);
+        walk_to(&mut app, stalker, beside + 1.0);
         walk_to(&mut app, stalker, 11.0);
         assert!(revealed(&app, bald), "a genuine step in still counts");
     }
@@ -484,7 +507,11 @@ mod tests {
         messages(&mut app, false);
         assert!(!revealed(&app, bald), "a respawn leaves no trace behind");
         // And a load in place, on a trace refreshed in between.
-        walk_to(&mut app, stalker, 30.0);
+        walk_to(
+            &mut app,
+            stalker,
+            10.0 + Anomaly::new(AnomalyKind::MosquitoBald, 3).radius + 1.0,
+        );
         walk_to(&mut app, stalker, 10.0);
         assert!(revealed(&app, bald));
         messages(&mut app, true);
@@ -510,7 +537,11 @@ mod tests {
             "the game's move is no step of theirs"
         );
         // Their own step in, from outside, still traces it.
-        walk_to(&mut app, stalker, 200.0);
+        walk_to(
+            &mut app,
+            stalker,
+            10.0 + Anomaly::new(AnomalyKind::MosquitoBald, 3).radius + 1.0,
+        );
         walk_to(&mut app, stalker, 10.0);
         assert!(revealed(&app, bald), "their own step in still counts");
     }
