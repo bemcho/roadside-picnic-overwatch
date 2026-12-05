@@ -1721,7 +1721,7 @@ mod tests {
     #[test]
     fn an_anomaly_missing_from_the_save_is_unfound() {
         let mut world = World::new();
-        world.insert_resource(Discoveries::default());
+        world.insert_resource(Discoveries([8].into()));
         let hidden = world
             .spawn((Anomaly::new(AnomalyKind::MosquitoBald, 7), Found))
             .id();
@@ -1737,6 +1737,7 @@ mod tests {
             .run_system_cached(restore_discoveries)
             .expect("the system runs");
         world.flush();
+        // The grinder is saved; the bald is not, and no kind stays found by itself.
         let hidden = world.entity(hidden);
         assert!(!hidden.contains::<Found>());
         assert!(world.entity(plain).contains::<Found>());
