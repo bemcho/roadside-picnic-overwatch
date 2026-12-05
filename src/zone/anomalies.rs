@@ -1,11 +1,15 @@
 //! The Zone's anomalies, after the novel: mostly invisible, each with its own
 //! tell, and deadly in its own way. A fixed table places them; what each does
 //! to whoever comes near is one pure rule (`effect`), so it can be tested
-//! without a world. A thrown nut (`nuts.rs`) or a death reveals one: it is
-//! then `Found`, staked out, described on hover and routed around.
+//! without a world. The stalker's own act reveals one: their death in it, or a
+//! nut, stone or other thing they threw or laid coming down in it. It is then
+//! `Found`: pencilled on the map and kept by the save (no stakes, no hover
+//! text, no routing round it).
 
 use std::collections::BTreeSet;
 
+use bevy::ecs::schedule::ScheduleConfigs;
+use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
 
 use super::field::{footprint_edge, footprint_offset};
@@ -129,7 +133,8 @@ impl AnomalyKind {
         }
     }
 
-    /// Its tell shows from afar, so it is known from the start.
+    /// Its tell shows from afar (the map still waits for the stalker's own find).
+    #[cfg(test)]
     pub(crate) fn obvious(self) -> bool {
         matches!(
             self,
@@ -321,7 +326,9 @@ impl Sends {
 #[derive(Component)]
 pub(crate) struct Sent(Drift);
 
-/// The stalker knows of it: by a nut, by its tell, or the hard way.
+/// The stalker's own act found it, and the map pencils it: they died in it,
+/// or a nut, a stone or another thing they threw or laid came down in it.
+/// A Mutt's, a machine's, a car's or a crew member's death in it does not.
 #[derive(Component)]
 pub(crate) struct Found;
 
@@ -570,9 +577,6 @@ pub(super) fn spawn_anomalies(
             Visibility::default(),
             ChildOf(root),
         ));
-        if kind.obvious() {
-            anomaly.insert(Found);
-        }
         if placement.temper == Temper::Sleeper {
             anomaly.insert(Sleep::Dormant);
         }
@@ -586,8 +590,7 @@ pub(super) fn spawn_anomalies(
 }
 
 /// Marks the anomalies a restored save had found, and unmarks those it had
-/// not (found since, in the game a load replaces). The obvious ones never
-/// enter the save and stay found.
+/// not (found since, in the game a load replaces).
 pub(super) fn restore_discoveries(
     mut commands: Commands,
     discoveries: Res<Discoveries>,
@@ -602,7 +605,7 @@ pub(super) fn restore_discoveries(
         let settled = found.as_ref().is_some_and(|found| !found.is_added());
         if saved && found.is_none() {
             commands.entity(entity).insert(Found);
-        } else if settled && !saved && !anomaly.kind.obvious() {
+        } else if settled && !saved {
             commands.entity(entity).remove::<Found>();
         }
     }
@@ -616,8 +619,35 @@ pub(crate) fn record_found(
     found: Query<&Anomaly, Added<Found>>,
 ) {
     for anomaly in &found {
-        if !anomaly.kind.obvious() {
-            discoveries.0.insert(anomaly.index);
+        discoveries.0.insert(anomaly.index);
+    }
+}
+
+/// The two systems that put the stalker's find on the list the save keeps,
+/// in the order that matters: the death is read before the list is, in the
+/// frame the stalker died.
+pub(super) fn record_finds() -> ScheduleConfigs<ScheduleSystem> {
+    (find_killer, record_found).chain()
+}
+
+/// The stalker's own death in an anomaly puts it on the map. Another's death
+/// (crew, Arthur), a Mutt's or a wreck's does not, and neither does a
+/// cobweb's heart failure: the stalker dies elsewhere, not in it, and the
+/// game never tells the cobweb's part.
+pub(super) fn find_killer(
+    mut commands: Commands,
+    mut deaths: MessageReader<Died>,
+    anomalies: Query<(Entity, &Anomaly)>,
+) {
+    for died in deaths.read().filter(|died| died.who == Who::Stalker) {
+        let Cause::Anomaly { index, .. } = died.cause else {
+            continue;
+        };
+        for (entity, _) in anomalies
+            .iter()
+            .filter(|(_, anomaly)| anomaly.index == index)
+        {
+            commands.entity(entity).insert(Found);
         }
     }
 }
@@ -804,7 +834,7 @@ pub(super) fn trigger_anomalies(
     let dt = time.delta_secs();
     for body in bodies(&stalkers, &companions, &rides) {
         let (mut scorching, mut soaking) = (false, false);
-        for (entity, anomaly, center, mut cycle, link, mut sleep) in &mut anomalies {
+        for (_, anomaly, center, mut cycle, link, mut sleep) in &mut anomalies {
             let (offset, height) =
                 footprint_offset(center.translation(), link.map(|link| link.0), body.at);
             let victim = Victim {
@@ -855,7 +885,6 @@ pub(super) fn trigger_anomalies(
                         offset,
                         anomaly.footprint().reach_toward(offset),
                     )));
-                    commands.entity(entity).insert(Found);
                     continue;
                 }
                 Effect::Kill => {}
@@ -866,7 +895,6 @@ pub(super) fn trigger_anomalies(
             if let Some(sleep) = sleep.as_deref_mut() {
                 *sleep = wake(*sleep, false, true, now);
             }
-            commands.entity(entity).insert(Found);
             run.anomalies_triggered += 1;
             let (index, kind) = (anomaly.index, anomaly.kind);
             deaths.write(Died {
@@ -1275,7 +1303,7 @@ mod tests {
             .query_filtered::<(), (With<Anomaly>, With<Found>)>()
             .iter(&world)
             .count();
-        assert_eq!(found, 1, "the bald gave itself away");
+        assert_eq!(found, 0, "a companion's death puts nothing on the map");
     }
 
     #[test]
@@ -1642,10 +1670,120 @@ mod tests {
         assert!(!phase(&cycle, cycle.calm_until + 1.0).calm);
     }
 
+    /// Runs `find_killer` over `died`, and says which anomaly indices came out found.
+    fn found_after(died: Died) -> Vec<u16> {
+        let mut world = World::new();
+        world.init_resource::<Messages<Died>>();
+        for index in [3, 5] {
+            world.spawn(Anomaly::new(AnomalyKind::MosquitoBald, index));
+        }
+        world.write_message(died);
+        world
+            .run_system_cached(find_killer)
+            .expect("the system runs");
+        world.flush();
+        world
+            .query_filtered::<&Anomaly, With<Found>>()
+            .iter(&world)
+            .map(|anomaly| anomaly.index)
+            .collect()
+    }
+
+    fn death(who: Who, cause: Cause) -> Died {
+        Died {
+            who,
+            cause,
+            at: Vec3::ZERO,
+        }
+    }
+
+    #[test]
+    // map-find-tests: the stalker's own death in an anomaly puts it on the map.
+    fn the_stalkers_death_in_an_anomaly_finds_it() {
+        let bald = AnomalyKind::MosquitoBald;
+        let killed = death(
+            Who::Stalker,
+            Cause::Anomaly {
+                kind: bald,
+                index: 5,
+            },
+        );
+        assert_eq!(found_after(killed), vec![5]);
+        // A cobweb's heart failure comes after the stalker left it: not found.
+        let stopped = death(Who::Stalker, Cause::HeartFailure { index: 3 });
+        assert!(found_after(stopped).is_empty());
+    }
+
+    #[test]
+    // Another's death (crew, Arthur), or one by a gun, finds nothing.
+    fn a_crew_members_or_other_death_finds_nothing() {
+        let bald = AnomalyKind::MosquitoBald;
+        for who in [Who::Arthur, Who::Kirill, Who::Tender] {
+            let killed = death(
+                who,
+                Cause::Anomaly {
+                    kind: bald,
+                    index: 5,
+                },
+            );
+            assert!(found_after(killed).is_empty(), "{who:?}");
+        }
+        assert!(found_after(death(Who::Stalker, Cause::Gun)).is_empty());
+    }
+
+    #[test]
+    // The stalker's death is on the list the save keeps in the frame it is
+    // read, so a Chapter 4 retry built from that list keeps the killer marked.
+    fn the_killer_reaches_the_discoveries_and_survives_a_retry() {
+        let mut app = App::new();
+        app.add_message::<Died>()
+            .init_resource::<Discoveries>()
+            .add_systems(Update, record_finds());
+        app.world_mut()
+            .spawn(Anomaly::new(AnomalyKind::MosquitoBald, 5));
+        app.world_mut().write_message(death(
+            Who::Stalker,
+            Cause::Anomaly {
+                kind: AnomalyKind::MosquitoBald,
+                index: 5,
+            },
+        ));
+        app.update();
+        let discoveries = app.world().resource::<Discoveries>();
+        assert!(discoveries.0.contains(&5), "recorded in the same frame");
+        let retried = crate::save::retry(
+            crate::save::new_game(&Terrain::new()),
+            discoveries,
+            &crate::world::Explored::default(),
+            &crate::world::SitesFound::default(),
+            &crate::zone::RemainsLog::default(),
+        );
+        assert_eq!(retried.found, vec![5]);
+    }
+
+    #[test]
+    // map-find-tests: no find by distance, and none by the obvious kinds at start.
+    fn nothing_is_found_at_the_start_or_by_walking_close() {
+        let mut world = World::new();
+        world.insert_resource(Terrain::new());
+        world.spawn(ZoneRoot);
+        world
+            .run_system_cached(spawn_anomalies)
+            .expect("the system runs");
+        world.flush();
+        let all = world.query::<&Anomaly>().iter(&world).count();
+        assert!(all > 0);
+        let found = world
+            .query_filtered::<(), (With<Anomaly>, With<Found>)>()
+            .iter(&world)
+            .count();
+        assert_eq!(found, 0, "not even the obvious kinds");
+    }
+
     #[test]
     fn an_anomaly_missing_from_the_save_is_unfound() {
         let mut world = World::new();
-        world.insert_resource(Discoveries::default());
+        world.insert_resource(Discoveries([8].into()));
         let hidden = world
             .spawn((Anomaly::new(AnomalyKind::MosquitoBald, 7), Found))
             .id();
@@ -1661,6 +1799,7 @@ mod tests {
             .run_system_cached(restore_discoveries)
             .expect("the system runs");
         world.flush();
+        // The grinder is saved; the bald is not, and no kind stays found by itself.
         let hidden = world.entity(hidden);
         assert!(!hidden.contains::<Found>());
         assert!(world.entity(plain).contains::<Found>());

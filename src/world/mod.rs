@@ -34,6 +34,7 @@ mod roads;
 mod rocks;
 mod scenery;
 mod shroud;
+mod site_covers;
 mod sites;
 mod terrain;
 mod terrain_material;
@@ -87,7 +88,7 @@ pub(crate) use map::{MAP_SIZE, METERS_PER_PIXEL, map, map_pixel};
 #[cfg(test)]
 pub use marks::MARK_CAP;
 pub use marks::{MapMarks, NOTE_CHARS};
-pub use places::{Describe, Explored, Place, SURVEY_CELL, place_at, structure_on_ray};
+pub use places::{Describe, Explored, Place, SURVEY_CELL, SitesFound, place_at, structure_on_ray};
 pub(crate) use plants::PlantsGrowing;
 #[cfg(test)]
 pub(crate) use pylons::{PYLON_LINE, PylonLine};
@@ -95,6 +96,7 @@ pub(crate) use pylons::{PYLON_LINE, PylonLine};
 pub(crate) use quarry_ramp::CutScan;
 pub(crate) use rescue::{Errand, Recoverable, RescueMenu, Slung, drop_spot, landing_spot};
 pub(crate) use roads::{chapter_four_track, chapter_one_road, expedition_route, traffic_routes};
+pub(crate) use site_covers::SITE_COVERS;
 pub(crate) use sites::{borscht, garage_pose, golden_sphere_spot};
 #[cfg(test)]
 pub(crate) use sites::{crater_ramp, cut_scan, quarry_ramp};
@@ -252,6 +254,7 @@ impl Plugin for WorldPlugin {
                 plants::sway_full_plants,
                 weather::light_the_sky,
                 places::survey_around_stalker,
+                places::find_sites.run_if(resource_exists::<places::SitesFound>),
                 rescue::offer_rescue,
                 rescue::flash_pad_beacons,
                 borscht::light_borscht_windows,

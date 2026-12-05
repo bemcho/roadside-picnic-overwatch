@@ -2770,7 +2770,11 @@ pencil loops, birds and pins aligned. `map_pins::map_input` runs in `PreUpdate`
 after `InputSystems`: with the pointer over the open map it takes the wheel and
 the clicks (clearing them from the game's inputs), and with a pin's note open it
 takes every key. The player's pins are `world::MapMarks` (saved as `mark`
-lines).
+lines). Each painted Zone site (icon and name) wears a smoke `MapSiteCover`
+node, sized from the baked `SITE_COVERS` rectangles
+(`tools/bake_site_covers.py` -> `world/site_covers.rs`; two rows where one box
+would cut a neighbouring label), until `SitesFound` lists the site
+(`places::find_sites`, `cover_sites`); it is saved as the `sites` line.
 
 **The locator ring** (`ui/locator.rs`) is a world-space mesh, not a UI node: 96
 segments laid every frame on the rendered ground, read from a `MeshPatch` of the
@@ -2801,9 +2805,13 @@ flowchart LR
     DR --> CY["cycle_anomalies<br/>(grinder rest, ghost, bolts)"]
     CY --> DS["drift_shimmers"] --> TR["trigger_anomalies<br/>effect(kind, phase, victim)"]
     TR --> SH["stop_hearts<br/>(HeartFailure timer -> Died)"]
-    SH --> TN["throw_nut (G)"] --> FN["fly_nuts<br/>(reactions insert Found)"]
-    FN --> RF["record_found<br/>(Discoveries)"] --> PF["pencil_found<br/>(ui/map.rs: rough marks)"]
+    SH --> TN["throw_nut (G)"] --> FN["fly_nuts<br/>(a nut landing in any kind inserts Found)"]
+    FN --> FK["find_killer<br/>(the stalker's Died -> Found)"] --> RF["record_found<br/>(Discoveries)"] --> PF["pencil_found<br/>(ui/map.rs: rough marks)"]
 ```
+
+`find_killer` and `record_found` are one `record_finds()` pair, so a death is on
+the list the frame it happens. `throw_carried` and `find_by_landing` (the J
+throw, U, R) come later in the chain: their `Found` is recorded the next frame.
 
 Why it is built this way:
 
@@ -2812,8 +2820,14 @@ Why it is built this way:
   behaviour is a unit test with no world (`anomalies.rs` tests). The systems only
   gather the victims (the stalker on foot; aboard the galosh, the galosh, not
   living; Arthur, a `Mortal` companion) and act on the result.
-- **Found is a component.** A nut's reaction, a death or an obvious kind
-  (grinder, fluff, ghost, shadow, heat) inserts `Found`; `record_found` reacts
+- **Found is a component.** Only the stalker's own acts insert it: a nut
+  landing in it (any kind, not only the ones that react), a thing they threw
+  or laid coming down in it (`Landed`, `find_by_landing`) or their death in it
+  (`find_killer`, which matches `Cause::Anomaly` only: a cobweb's heart failure
+  finds nothing, the stalker dies elsewhere); not the obvious
+  kinds at the start, nor any other body's death. `record_finds` runs
+  `find_killer` right before `record_found`, so a death is on the list the
+  frame it happens and a Chapter 4 retry keeps it. `record_found` reacts
   to `Added<Found>` once: the save's `Discoveries`. No stakes and no hover
   text: the stalker's own nuts and the map's pencil marks (`ui/map.rs`) are
   all he has. Click orders do not steer round found anomalies either (the

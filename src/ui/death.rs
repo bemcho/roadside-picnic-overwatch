@@ -11,7 +11,7 @@ use bevy::render::view::ColorGrading;
 use crate::player::{Cause, DeathMotion, Died, PlayerCamera, Respawn, Who, motion};
 use crate::save::{LoadSave, NewestSave, Progress, retry};
 use crate::states::{Expedition, InGamePhase};
-use crate::world::Explored;
+use crate::world::{Explored, SitesFound};
 use crate::zone::{Discoveries, RemainsLog};
 
 use super::text;
@@ -170,13 +170,14 @@ type WalkLost<'w> = (
     Option<Res<'w, NewestSave>>,
     Option<Res<'w, Discoveries>>,
     Option<Res<'w, Explored>>,
+    Option<Res<'w, SitesFound>>,
     Option<Res<'w, RemainsLog>>,
 );
 
 /// The save a death loads: on the walk, the newest, keeping its killer
 /// marked; `None` off the walk, or with no save, and the stalker wakes at
 /// the hangar instead.
-fn walk_retry((expedition, newest, found, explored, remains): WalkLost) -> Option<Progress> {
+fn walk_retry((expedition, newest, found, explored, sites, remains): WalkLost) -> Option<Progress> {
     let walking = expedition.is_some_and(|walk| *walk.get() == Expedition::UnderWay);
     let (found, explored) = found.zip(explored)?;
     let newest = newest.filter(|_| walking).and_then(|newest| (newest.0)())?;
@@ -185,6 +186,7 @@ fn walk_retry((expedition, newest, found, explored, remains): WalkLost) -> Optio
         newest,
         &found,
         &explored,
+        &sites.as_deref().cloned().unwrap_or_default(),
         remains.as_deref().unwrap_or(&none),
     ))
 }

@@ -47,7 +47,7 @@ state machine, shared asset preloading, and seven project plugins:
   `trail.rs`), and its cut scenes (`shots.rs`, played by Chapter 1's
   `cutscene.rs`). The `Expedition` sub-state is what the other plugins read.
 - `UiPlugin`: splash, the save menu (`ui/saves.rs`, `SaveMenu` state), loading state, entry curtain, death splash, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
-- `SavePlugin` (`src/save/`): seven save slots (survey, clock, stalker, car, a taken carrier, the anomalies found, the victim remains and the chapters finished), loading in place and the danger autosave.
+- `SavePlugin` (`src/save/`): seven save slots (survey, clock, stalker, car, a taken carrier, the anomalies found, the Zone sites come near, the victim remains and the chapters finished), loading in place and the danger autosave.
 
 Native builds also add `FrameTracePlugin` (`src/frame_trace.rs`), which does
 nothing unless `--trace-frames <FILE>` names a CSV to log every frame to,
@@ -193,7 +193,7 @@ flowchart LR
 | Golden Sphere | `src/world/golden_sphere.rs`, `golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `assets/shaders/{ferrofluid,golden_sphere}.wesl` | `GoldenSpherePlugin`: the hovering Sphere and its `HoverClock`, the ferrofluid pool (vertex-shader spikes, `Collider`), the six-camera reflection probe (strong and exceptional GPUs), ray-traced stand-ins (modest GPUs), the streamed UHD scan (exceptional GPUs), `SPHERE_LAYER` |
 | Day/night and weather | `src/world/weather.rs` | `WorldClock`, daily `Weather` (temperature, humidity, fog tendency), sun/moon, exposure |
 | Ground fog | `src/world/ground_fog.rs`, `ground_fog/{field,render}.rs` | Fog field texture, terrain-hugging raymarch pass with the clouds, the Zone mist on the Zone's map edges and the shroud's smoke, regional distance fog |
-| Places | `src/world/places.rs` | Named places at a point or along a ray, `Describe`, the `Explored` survey grid |
+| Places | `src/world/places.rs` | Named places at a point or along a ray, `Describe`, the `Explored` survey grid, `SitesFound` (the Zone sites the stalker came within 10 m of; the map's `SITE_COVERS` hide the rest) |
 | Fog of war | `src/world/shroud.rs` | `Shroud` state (F7), survey mask texture for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
 | Streaming | `src/world/landscape.rs`, `scenery.rs` | Async terrain build, LOD swaps, 3x3 scenery/collider streaming |
 | Site content | `src/world/sites.rs`, `institute.rs`, `borscht.rs`, `cordon.rs`, `base/` | Landmarks, the Institute's lamps, the Borscht's lit windows, wall/yard, hangar, props, vehicles, artifact showcase |

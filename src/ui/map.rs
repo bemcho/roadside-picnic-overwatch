@@ -2,7 +2,9 @@
 //! the stalker (or the car they drive), fog over every place they have not
 //! surveyed yet, and a few birds wheeling over it. Every anomaly found is
 //! pencilled on it by hand: a rough loop a few metres off and only roughly
-//! its size, with its name, so the map is a guide, not a guarantee. The fog
+//! its size, with its name, so the map is a guide, not a guarantee. Only the
+//! stalker's own acts find one. Each Zone site's painted place wears smoke
+//! until he has come within 10 m of it (`MapSiteCover`). The fog
 //! covers the pencil too, over ground not surveyed.
 //!
 //! The fog is a small texture, one texel per survey cell, stretched over the
@@ -21,7 +23,8 @@ use super::text;
 use crate::assets;
 use crate::player::Player;
 use crate::world::{
-    Explored, MAP_SIZE, METERS_PER_PIXEL, SURVEY_CELL, lattice_hash, map, map_pixel,
+    Explored, MAP_SIZE, METERS_PER_PIXEL, SITE_COVERS, SURVEY_CELL, SitesFound, lattice_hash, map,
+    map_pixel,
 };
 use crate::zone::{Anomaly, Found, Link, footprint_outline};
 
@@ -80,6 +83,11 @@ pub(super) struct MapPencil {
     at: Vec2,
     radius: f32,
 }
+
+/// Smudged smoke over a Zone site's place on the painted map, until the
+/// stalker has come within reach of the site (`SitesFound`).
+#[derive(Component)]
+pub(super) struct MapSiteCover(u8);
 
 /// The name pencilled beside a mark.
 #[derive(Component)]
@@ -204,6 +212,22 @@ fn spawn_sheet(
         ..ImageNode::new(image)
     };
     sheet.spawn((fill.clone(), stretched(server.load(assets::UI_MAP))));
+    // Each painted site (icon and name) under smoke, from the baked rectangles.
+    for &(index, [x0, y0, x1, y1]) in SITE_COVERS {
+        sheet.spawn((
+            MapSiteCover(index),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Percent(x0 / MAP_SIZE.x * 100.0),
+                top: Val::Percent(y0 / MAP_SIZE.y * 100.0),
+                width: Val::Percent((x1 - x0) / MAP_SIZE.x * 100.0),
+                height: Val::Percent((y1 - y0) / MAP_SIZE.y * 100.0),
+                border_radius: BorderRadius::all(Val::Px(6.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(FOG_SMOKE[0], FOG_SMOKE[1], FOG_SMOKE[2])),
+        ));
+    }
     sheet.spawn((MapPencils(pencil), fill.clone()));
     sheet.spawn((MapFog, fill.clone(), stretched(fog)));
     for index in 0..BIRDS {
@@ -303,6 +327,25 @@ pub(super) fn update_map(
     };
     if let Some(data) = image.data.as_mut() {
         draw_fog(data, &explored);
+    }
+}
+
+/// Shows the smoke over the sites the stalker has not come near, and lifts
+/// it from those they have.
+pub(super) fn cover_sites(
+    found: Option<Res<SitesFound>>,
+    mut covers: Query<(&MapSiteCover, &mut Visibility)>,
+) {
+    let Some(found) = found else {
+        return;
+    };
+    for (cover, mut visibility) in &mut covers {
+        let wanted = if found.0.contains(&cover.0) {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+        visibility.set_if_neq(wanted);
     }
 }
 

@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use super::carry::{Placed, PlacedProps};
 use super::collect::{Claimed, Collectible, Hoard, REACH};
 use super::inventory::Inventory;
-use super::thrown::Flight;
+use super::thrown::{Flight, Landed};
 use crate::player::{Driving, Dying, Player};
 use crate::world::Terrain;
 
@@ -144,7 +144,7 @@ pub(super) fn drop_carried(
     mut inventory: ResMut<Inventory>,
     (mut claimed, mut dropped, mut placed): (ResMut<Claimed>, ResMut<Dropped>, ResMut<PlacedProps>),
     mut grace: ResMut<Grace>,
-    mut laid: MessageWriter<Laid>,
+    (mut laid, mut landed): (MessageWriter<Laid>, MessageWriter<Landed>),
 ) {
     let Ok(stalker) = stalker.single() else {
         asks.clear();
@@ -162,6 +162,7 @@ pub(super) fn drop_carried(
             grace.0.push(item);
         }
         laid.write(Laid(item));
+        landed.write(Landed(feet));
     }
 }
 
@@ -201,9 +202,11 @@ pub(super) fn place_dropped(
 mod tests {
     use super::*;
     use crate::player::Locomotion;
+    use crate::zone::anomalies::{Anomaly, AnomalyKind, Found};
     use crate::zone::artifacts::{ARTIFACTS, ArtifactKind};
     use crate::zone::collect::{Collected, PickupRefused, collect_on_foot, hide_claimed};
     use crate::zone::inventory::Weight;
+    use crate::zone::thrown::{Landed, find_by_landing};
     use bevy::time::TimeUpdateStrategy;
     use std::time::Duration;
 
@@ -239,6 +242,7 @@ mod tests {
             .add_message::<PickupRefused>()
             .add_message::<DropItem>()
             .add_message::<Laid>()
+            .add_message::<Landed>()
             .insert_resource(Terrain::new())
             .init_resource::<Claimed>()
             .init_resource::<Inventory>()
@@ -250,6 +254,7 @@ mod tests {
                 (
                     note_homes,
                     drop_carried,
+                    find_by_landing,
                     collect_on_foot,
                     place_dropped,
                     hide_claimed,
@@ -327,6 +332,37 @@ mod tests {
             app.world().resource::<Dropped>().at(item),
             Some(Vec2::new(30.0, -12.0))
         );
+    }
+
+    #[test]
+    // map-find-tests: a thing dropped (U) inside an anomaly gives it away;
+    // one dropped outside does not.
+    fn a_drop_inside_an_anomaly_finds_it() {
+        let (mut app, item, _, stalker) = app();
+        let centre = ground(&app, 30.0, -12.0);
+        let bald = app
+            .world_mut()
+            .spawn((
+                Anomaly::new(AnomalyKind::MosquitoBald, 4),
+                GlobalTransform::from_translation(centre),
+            ))
+            .id();
+        walk_to(&mut app, stalker, 60.0, -12.0);
+        app.world_mut().write_message(DropItem(item));
+        app.update();
+        assert!(app.world().get::<Found>(bald).is_none(), "far from it");
+        let (mut app, item, _, stalker) = self::app();
+        let bald = app
+            .world_mut()
+            .spawn((
+                Anomaly::new(AnomalyKind::MosquitoBald, 4),
+                GlobalTransform::from_translation(centre),
+            ))
+            .id();
+        walk_to(&mut app, stalker, 30.0, -12.0);
+        app.world_mut().write_message(DropItem(item));
+        app.update();
+        assert!(app.world().get::<Found>(bald).is_some(), "dropped in it");
     }
 
     #[test]

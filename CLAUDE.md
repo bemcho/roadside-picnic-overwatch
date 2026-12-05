@@ -100,7 +100,10 @@ stalker's world position (X, Y, Z in meters; Y is up).
   the anomaly away and lies in it, out of reach; in deep water or off the map
   it goes back to its baked spot
 - **M** — open / close the Harmont map, found anomalies pencilled on it
-  roughly (a few metres off, size rounded); nothing undiscovered shows. Over
+  roughly (a few metres off, size rounded); an anomaly is found only by the
+  stalker's own act (dying in it, or a nut, stone or other thing they threw or
+  laid coming down in it), a Zone site's place shows only once they have been
+  within 10 m of it; nothing undiscovered shows. Over
   the open map: **mouse wheel** zooms it around the pointer (whole map to a
   quarter of its width), a **left drag** slides it, **right click** drops your
   own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
@@ -234,7 +237,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 
 | Section | Code |
 |---|---|
-| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places}.rs`, `ui/{tooltip,map,map_view,map_pins,locator}.rs`, `world/marks.rs` |
+| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_view,map_pins,locator}.rs`, `world/marks.rs`, `tools/bake_site_covers.py` |
 | Terrain, roads, ground LODs, terrain textures; Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material}.rs`, `shaders/terrain.wesl`, `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
@@ -474,7 +477,7 @@ src/
 The world is rebuilt deterministically from fixed seeds and placements.
 Ordinary gameplay uses its pillar queries; native avatar collision mirrors
 use Avian 0.8 locally, and there is no networking. `save/` keeps the player's progress: the
-`Explored` survey, the clock, where the stalker, their car and (once taken)
+`Explored` survey, the Zone sites come near (`sites` line), the clock, where the stalker, their car and (once taken)
 the Institute carrier stand, the anomalies found, the artifacts taken and the chapters finished, in
 seven plain text slots (`saves/autosave.txt`, `save-1.txt` to `save-6.txt` under
 `$XDG_DATA_HOME/roadside-picnic`, `~/.local/share/roadside-picnic`, `%APPDATA%`
