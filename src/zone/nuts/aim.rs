@@ -63,11 +63,7 @@ pub(in crate::zone) fn may_throw(
 }
 
 /// Where the pointer meets the ground, if it does.
-pub(in crate::zone) fn pointer_ground(
-    terrain: &Terrain,
-    window: &Window,
-    cameras: &Aim,
-) -> Option<Vec3> {
+pub(super) fn pointer_ground(terrain: &Terrain, window: &Window, cameras: &Aim) -> Option<Vec3> {
     let cursor = window.cursor_position()?;
     let (camera, eye) = cameras.single().ok()?;
     let ray = camera.viewport_to_world(eye, cursor).ok()?;

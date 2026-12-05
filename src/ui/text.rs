@@ -685,8 +685,14 @@ pub fn thing_laid(title: &str) -> String {
     format!("Put down: {title}")
 }
 
-pub fn things_stashed(titles: &[&str]) -> String {
-    format!("Stashed: {}", titles.join(", "))
+/// What went into the stash; `full` adds that the locker stopped taking things.
+pub fn things_stashed(titles: &[&str], full: bool) -> String {
+    let line = format!("Stashed: {}", titles.join(", "));
+    if full {
+        format!("{line}. {STASH_FULL}")
+    } else {
+        line
+    }
 }
 
 pub fn thing_taken_from_stash(title: &str) -> String {
