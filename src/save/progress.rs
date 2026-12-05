@@ -276,7 +276,7 @@ impl Progress {
         if chapter_four {
             finished.insert(4);
         }
-        let surveyed = field("surveyed", false)??
+        let surveyed: Vec<bool> = field("surveyed", false)??
             .chars()
             .map(|cell| match cell {
                 '0' => Some(false),
