@@ -1017,6 +1017,7 @@ mod tests {
                 yard.app.world_mut().spawn((
                     Recoverable,
                     pose,
+                    Visibility::default(),
                     Describe {
                         place: Place::Vehicle,
                         radius: 2.4,
@@ -1026,7 +1027,10 @@ mod tests {
             }
             yard.press(key);
             yard.app.update();
-            assert!(yard.mission().is_some());
+            assert_eq!(
+                yard.mission().map(|mission| mission.load),
+                Some(yard.menu().options[index].0)
+            );
             assert!(
                 !yard
                     .app
