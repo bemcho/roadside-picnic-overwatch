@@ -3,6 +3,9 @@ use std::f32::consts::PI;
 use bevy::prelude::*;
 
 use crate::assets;
+use crate::assets::zone::ZoneProp;
+use crate::world::dressing::{Look, Row};
+use crate::world::terrain::BASE;
 use crate::world::{Describe, Place, detail_range, range_scene_meshes};
 use crate::zone::locker::Locker;
 
@@ -236,6 +239,76 @@ fn spawn_locker(
         });
 }
 
+/// One loose prop at `x`, `z` in the hangar frame (the hall stands unturned on
+/// its pad), `rise` above the floor under it.
+const fn loose(prop: ZoneProp, x: f32, z: f32, rise: f32, yaw: f32) -> Row {
+    Row::new(Look::Prop(prop), BASE.0 + x, BASE.1 + z, rise, yaw, 1.0)
+}
+
+/// The height of the lab table's top in meters: its pillars' 0.51 model
+/// units at the table's 1.81 scale.
+const TABLE_TOP: f32 = 0.51 * 1.81;
+
+/// The loose props of the hangar floor, its table and the west yard, which
+/// the stalker takes with R and throws with J like a Zone prop
+/// (`dressing::LOOSE_FIRST` ids). APPEND ONLY: a save holds an entry by its
+/// index. Models are the Zone's own (`ZoneProp`, no new asset): small are the
+/// boots, gas masks, ceramic and ampoule props; the two big ones, a lead
+/// canister and boards, need a helper and stand solid (`loose_pillars`).
+/// Budget: 24 small and 4 big, each one mesh instance and nothing per frame
+/// at rest. They keep clear of the central aisle (x -2 to 7), the parked
+/// car's route out, the carrier's bay and the stash locker's front, and in
+/// the yard of the driveway, the pad and the parked machines; the layout
+/// tests hold them to it.
+pub(crate) const LOOSE_PROPS: &[Row] = &[
+    // The west floor, between the artifact tables and the wall.
+    loose(ZoneProp::Boot, -12.2, -3.2, 0.0, 0.8),
+    loose(ZoneProp::BootPair, -11.0, -1.0, 0.0, 2.2),
+    loose(ZoneProp::GasMask, -12.5, 1.6, 0.0, -0.6),
+    loose(ZoneProp::CeramicContainer, -10.6, 3.2, 0.0, 0.0),
+    loose(ZoneProp::AmpouleBundle, -12.0, 5.2, 0.0, 1.1),
+    loose(ZoneProp::Boot, -10.2, 7.0, 0.0, -2.0),
+    loose(ZoneProp::GasMask, -12.6, 9.0, 0.0, 2.7),
+    loose(ZoneProp::BootPair, -10.8, 10.4, 0.0, 0.4),
+    loose(ZoneProp::LeadCanister, -13.0, -0.4, 0.0, 0.0),
+    loose(ZoneProp::PapersAndBoards, -12.9, 7.4, 0.0, 0.2),
+    // Between the artifact tables, west and east.
+    loose(ZoneProp::AmpouleBundle, -7.35, -3.0, 0.0, 0.5),
+    loose(ZoneProp::CeramicContainer, -7.35, 5.0, 0.0, 1.7),
+    loose(ZoneProp::Boot, 13.0, 5.0, 0.0, 3.0),
+    loose(ZoneProp::GasMask, 13.0, 9.0, 0.0, -1.4),
+    // Along the back wall and beside the walkway.
+    loose(ZoneProp::BootPair, -3.4, -15.2, 0.0, 0.9),
+    loose(ZoneProp::Boot, 9.0, -13.0, 0.0, -0.3),
+    loose(ZoneProp::CeramicContainer, -3.2, -6.0, 0.0, 2.4),
+    loose(ZoneProp::AmpouleBundle, -3.2, -1.0, 0.0, -1.0),
+    // On the lab table.
+    loose(ZoneProp::AmpouleBundle, 9.85, -5.15, TABLE_TOP, 0.3),
+    loose(ZoneProp::GasMask, 9.95, -5.75, TABLE_TOP, -0.8),
+    // The yard west of the hangar.
+    loose(ZoneProp::Boot, -20.5, -6.5, 0.0, 1.3),
+    loose(ZoneProp::GasMask, -22.5, -3.0, 0.0, -2.2),
+    loose(ZoneProp::AmpouleBundle, -20.2, -0.5, 0.0, 0.6),
+    loose(ZoneProp::BootPair, -23.0, 2.5, 0.0, 2.0),
+    loose(ZoneProp::CeramicContainer, -20.8, 5.5, 0.0, 0.0),
+    loose(ZoneProp::Boot, -22.6, 8.0, 0.0, -0.9),
+    loose(ZoneProp::LeadCanister, -21.5, -9.0, 0.0, 0.0),
+    loose(ZoneProp::PapersAndBoards, -20.0, 10.5, 0.0, 1.0),
+];
+
+/// What a big loose prop stands on, in its own frame and meters: a post for
+/// the canister, a low slab for the boards. The small ones are stepped
+/// through, as the Zone's are.
+pub(crate) const fn loose_pillars(prop: ZoneProp) -> Option<&'static [Pillar]> {
+    const CANISTER: &[Pillar] = &[column(0.0, 0.0, 0.18, 0.0, 0.55)];
+    const BOARDS: &[Pillar] = &[column(0.0, 0.0, 0.35, 0.0, 0.08)];
+    match prop {
+        ZoneProp::LeadCanister => Some(CANISTER),
+        ZoneProp::PapersAndBoards => Some(BOARDS),
+        _ => None,
+    }
+}
+
 pub(super) fn spawn_hangar_props(
     commands: &mut Commands,
     hall: Entity,
@@ -313,6 +386,18 @@ pub(super) fn colliders() -> impl Iterator<Item = (Collider, GlobalTransform)> {
         .chain([&TOOL_RACK])
         .map(|prop| (Collider(prop.pillars), prop.pose().into()))
         .chain([(Collider(LOCKER_PILLARS), locker_pose().into())])
+        .chain(LOOSE_PROPS.iter().filter_map(|row| {
+            let Look::Prop(prop) = row.look else {
+                return None;
+            };
+            let at = row.at - Vec2::from(BASE);
+            Some((
+                Collider(loose_pillars(prop)?),
+                Transform::from_xyz(at.x, SLAB, at.y)
+                    .with_rotation(Quat::from_rotation_y(row.yaw))
+                    .into(),
+            ))
+        }))
 }
 
 #[cfg(test)]
@@ -649,5 +734,163 @@ mod tests {
         assert_eq!(push(center, 0.5), center);
         let leg = pose.transform_point(Vec3::new(0.16, 0.0, 0.39)).xz();
         assert_ne!(push(leg, 0.5), leg);
+    }
+
+    /// Where a loose prop stands in the hangar frame.
+    fn hall_at(row: &Row) -> Vec2 {
+        row.at - Vec2::from(BASE)
+    }
+
+    /// The yard's props lie west of the hangar's outer wall (x -16.9).
+    fn in_yard(row: &Row) -> bool {
+        hall_at(row).x < -17.0
+    }
+
+    fn prop_of(row: &Row) -> ZoneProp {
+        let Look::Prop(prop) = row.look else {
+            panic!("a loose prop is a Zone prop");
+        };
+        prop
+    }
+
+    /// Every pillar circle (centre, radius in meters) of the hall's fixed
+    /// furniture, rack, locker and the artifact tables.
+    fn fixture_circles() -> Vec<(Vec2, f32)> {
+        colliders()
+            .take(FURNITURE.len() + 2)
+            .chain(super::super::artifacts::colliders())
+            .flat_map(|(collider, pose)| {
+                let (scale, _, _) = pose.to_scale_rotation_translation();
+                collider
+                    .0
+                    .iter()
+                    .map(|pillar| {
+                        let at = pose.transform_point(Vec3::new(pillar.x, 0.0, pillar.z));
+                        (at.xz(), pillar.radius * scale.x)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    #[test]
+    // Every loose prop has a Zone model the kit builds (a baked row uses it),
+    // a weight (small or big), the pillars that go with it (none for the small
+    // ones, which are stepped through), an id no baked row holds, and the
+    // table stays inside the budget of 40 small and 6 big.
+    fn every_loose_prop_has_a_model_a_weight_and_a_budget() {
+        use crate::world::dressing::{LOOSE_FIRST, baked_row};
+        use crate::zone::inventory::Weight;
+        let drawn: Vec<ZoneProp> = crate::world::prop_spots().map(|(prop, _)| prop).collect();
+        let (mut small, mut big) = (0, 0);
+        for (index, row) in LOOSE_PROPS.iter().enumerate() {
+            let prop = prop_of(row);
+            assert!(drawn.contains(&prop), "{prop:?} has no baked row: no look");
+            assert!(Look::Prop(prop).solid().is_none(), "{prop:?} is no stone");
+            let weight = crate::world::heft(prop).expect("a loose prop can be carried");
+            assert_eq!(loose_pillars(prop).is_some(), weight == Weight::Big);
+            match weight {
+                Weight::Small => small += 1,
+                Weight::Big => big += 1,
+            }
+            let id = LOOSE_FIRST + u16::try_from(index).expect("few props");
+            assert_eq!(crate::world::carryable(id), Some((prop, weight)));
+            assert_eq!(baked_row(id), Some(*row));
+            assert_eq!(crate::world::baked_spot(id), Some(row.at));
+        }
+        assert!(small <= 40 && big <= 6, "{small} small, {big} big");
+        assert!(small > 0 && big > 0);
+        assert!(
+            crate::world::dressing_row_count() < LOOSE_FIRST,
+            "ids differ"
+        );
+        assert!(LOOSE_PROPS.len() < usize::from(u16::MAX - LOOSE_FIRST));
+    }
+
+    #[test]
+    // No two loose props overlap, none stands on furniture, a table, the
+    // locker or a wall, and the aisle, the parked car's route, the carrier's
+    // bay, the locker's front and the stalker's start stay clear; the yard
+    // ones keep off the driveway, the helipad and the parked machines.
+    fn loose_props_overlap_nothing_and_keep_the_lanes_clear() {
+        const ABOUT: f32 = 0.45;
+        for (i, a) in LOOSE_PROPS.iter().enumerate() {
+            for b in &LOOSE_PROPS[..i] {
+                assert!(a.at.distance(b.at) >= 0.55, "{} meets {}", a.at, b.at);
+            }
+        }
+        let car = crate::player::vehicle::parked_vehicle(Vec3::ZERO);
+        let heading = (car.rotation * Vec3::Z).xz();
+        let car_from = car.translation.xz() - heading * 3.0;
+        let car_to = car.translation.xz() + heading * 14.0;
+        let locker_front = locker_pose().transform_point(Vec3::Z).xz();
+        let spawn = Vec2::new(
+            crate::world::terrain::SPAWN.0,
+            crate::world::terrain::SPAWN.1,
+        ) - Vec2::from(BASE);
+        let fixtures = fixture_circles();
+        for row in LOOSE_PROPS {
+            let at = hall_at(row);
+            if in_yard(row) {
+                assert!(crate::world::cordon::inside_yard(row.at), "{at} is outside");
+                assert!(at.x < -18.5, "{at} crowds the hangar wall");
+                assert!(at.x.abs() > 10.0, "{at} is on the driveway");
+                assert!(row.at.distance(crate::world::rescue::PAD) > 20.0, "{at}");
+                assert!(at.y.abs() < 14.0, "{at} is level with the hangar");
+                continue;
+            }
+            assert!(
+                !(-2.0 - ABOUT..=7.0 + ABOUT).contains(&at.x),
+                "{at} in the aisle"
+            );
+            let along = (at - car_from).dot(heading).clamp(0.0, 17.0);
+            assert!(
+                at.distance(car_from + heading * along) > 3.0,
+                "{at} on the car's route"
+            );
+            assert!(at.distance(locker_front) > 2.5, "{at} by the locker");
+            assert!(at.distance(spawn) > 3.0, "{at} on the stalker's start");
+            for wall in super::super::WALLS.iter() {
+                assert!(
+                    at.distance(Vec2::new(wall.x, wall.z)) > wall.radius + ABOUT,
+                    "{at} in the wall"
+                );
+            }
+            if row.rise > 0.0 {
+                continue;
+            }
+            for &(post, radius) in &fixtures {
+                assert!(at.distance(post) > radius + ABOUT, "{at} meets {post}");
+            }
+        }
+    }
+
+    #[test]
+    // The props on the lab table lie on its top, at its height.
+    fn the_props_on_the_table_lie_on_its_top() {
+        let table = FURNITURE
+            .iter()
+            .find(|prop| prop.model == assets::HANGAR_TABLE)
+            .expect("the hangar has a table");
+        let mut on_it = 0;
+        for row in LOOSE_PROPS.iter().filter(|row| row.rise > 0.0) {
+            on_it += 1;
+            assert!((row.rise - TABLE_TOP).abs() < 1e-4);
+            let rel = Quat::from_rotation_y(table.yaw).inverse()
+                * (hall_at(row) - table.at.xz()).extend(0.0).xzy();
+            assert!(rel.x.abs() < 0.35 && rel.z.abs() < 0.8, "{rel} off the top");
+        }
+        assert_eq!(on_it, 2);
+    }
+
+    #[test]
+    // The hangar floor and the yard prop are on the level pad.
+    fn loose_props_lie_on_level_ground() {
+        let terrain = crate::world::terrain::Terrain::new();
+        let floor = terrain.height_at(BASE.0, BASE.1);
+        for row in LOOSE_PROPS {
+            let ground = terrain.mesh_height_at(row.at);
+            assert!((ground - floor).abs() < 0.25, "{} on a slope", row.at);
+        }
     }
 }

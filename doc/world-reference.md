@@ -1771,6 +1771,28 @@ the stalker stands still.
   east wall between two artifact tables, hangar frame (13.9, 1.0) facing in, with three collider
   posts and a hover line (`Place::Locker`, "Stash locker"). The route-clearance
   test covers its collider. See **Inventory** for what F does there.
+  **Loose props** (`world::base::LOOSE_PROPS`, `src/world/base/props.rs`;
+  user request 2026-12-05): 28 Zone-model props lie on the hangar floor
+  (west strip, between the artifact tables, along the back wall, two on the
+  lab table), and in the yard west of the hangar, taken with R, thrown with J
+  and put down with U exactly as a Zone prop. 24 are small (boots, boot
+  pairs, gas masks, ceramic containers, ampoule bundles: stepped through,
+  no collider) and 4 big (two lead canisters, two boards: a helper is needed,
+  the HUD refusal line applies; `loose_pillars` gives them a post and a low
+  slab). The budget is at most 40 small and 6 big, each one mesh instance
+  spawned once by `dressing::spawn_loose_props` (OnEnter InGame) and nothing
+  per frame at rest. They keep clear of the central aisle (hangar x -2 to 7),
+  the parked car's route and the carrier's bay, the locker's front, the
+  stalker's start, and in the yard of the driveway, the helipad and the
+  parked machines (tests in `props.rs`). The table is append-only const data,
+  NOT baked rows, so a DressingLab rebake renumbers none: ids are
+  `dressing::LOOSE_FIRST` (0xFF00) plus the index, and `carryable`,
+  `baked_spot`, `resolve_prop` and `baked_row` answer for them. They need
+  no save line of their own: carried, stashed and placed props already ride
+  the `carried`, `stashed` and `placed` lines (a loose prop is found by id
+  and spot, never renumbered), and `PlacedProps` caps what lies elsewhere at
+  64. A taken one hides (its pillars go) and a put-down one is redrawn solid
+  (`moved.rs`).
   The workshop and tool rack, jack, map board, lab bench, table, and toilet
   use the hangar-local poses and collision in `src/world/base/props.rs`.
   Each prop also has a short-range warm spotlight without a shadow map.

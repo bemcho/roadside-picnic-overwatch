@@ -1555,4 +1555,33 @@ mod tests {
         let read = Progress::from_text(&unfinished).expect("a v1 save reads");
         assert!(read.finished.is_empty());
     }
+
+    #[test]
+    // A hangar prop rides the same lines as a baked one: carried, stashed and
+    // placed read back by id and spot, with no line of their own.
+    fn hangar_props_are_saved_on_the_carried_stashed_and_placed_lines() {
+        use crate::world::dressing::LOOSE_FIRST;
+        let [a, b, c] = [LOOSE_FIRST, LOOSE_FIRST + 1, LOOSE_FIRST + 2];
+        let mut saved = progress();
+        saved.carried = [thing(Hoard::Prop, a)].into_iter().collect();
+        saved.stashed = [thing(Hoard::Prop, b)].into_iter().collect();
+        saved.placed = [Placed {
+            row: c,
+            at: Vec2::new(851.5, -110.25),
+            yaw: 0.5,
+        }]
+        .into_iter()
+        .collect();
+        let text = saved.to_text();
+        assert!(
+            text.contains(&format!("carried prop {a}{}\n", spot_words(a))),
+            "{text}"
+        );
+        assert!(spot_words(a).len() > 4, "a spot is written");
+        assert_eq!(Progress::from_text(&text), Some(saved));
+        // The same prop with a spot that is not its own is dropped alone.
+        let wrong = text.replace(&spot_words(a), " 1.00 1.00");
+        let read = Progress::from_text(&wrong).expect("it reads");
+        assert!(read.carried.carried().is_empty(), "no prop lies there");
+    }
 }

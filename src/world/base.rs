@@ -26,6 +26,7 @@ pub(super) use artifacts::{
     animate_artifacts, stream_full_artifacts, uhd_files as artifact_uhd_files,
 };
 pub(super) use cutaway::{CutawayMaterial, update_cutaway};
+pub(super) use props::{LOOSE_PROPS, loose_pillars};
 
 use cutaway::{Cutaway, CutawayShell, RoofFixture};
 
