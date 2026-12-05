@@ -2483,9 +2483,11 @@ the stalker stands still.
   a nut's slam does) and the thing lies in it with none of a nut's effects.
   A landing in water deeper than 0.05 m (a nut's splash depth) or past
   `TERRAIN_HALF_SIZE` leaves no record: the claim is released and the thing
-  is at its baked spot again, with the splash (`NutLanded`, `Water`) written at
-  once, and a jelly under the water marked `Found`: `nuts::landing_on` is the one
-  rule for what a nut or a thrown thing lands on and gives away. A thing in
+  is at its baked spot again, with the sound written at once (`NutLanded`:
+  `Water` for a wet landing, a plain `Ground` clink for a dry off-map one),
+  and a jelly under the water marked `Found`: `nuts::landing_on` is the shared
+  rule for what a nut or a thrown thing lands on (ground, water, bald) and
+  for the sound; a thrown thing also marks any kind it lies in `Found`. A thing in
   flight is not for `collect_on_foot` (`Without<Flight>`), and a save loaded in
   place clears every `Flight` (`clear_flights`). No save line is added (`dropped`, `placed`). Selling or handing things to anyone is out of scope (queued).
   **The hangar stash** (`zone/locker.rs`): E on foot within 2 m of the locker's
