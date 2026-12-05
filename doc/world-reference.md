@@ -2669,7 +2669,7 @@ the stalker stands still.
   tactical zoom, growing no further on the whole map. Past the range
   (`is_held`: the pointer more than 12 m off, so the landing is held at the
   limit) the ring tightens to 70% (the clamp does not apply again), dims and goes dashed in 3-segment dashes (`reticle_style`).
-  Beside the ring, on the camera's right, hovers a small translucent
+  Beside the ring, on the camera's right, rests a small translucent
   miniature (one reused entity, `AimPreview`, its model a child replaced when
   what it shows changes, so a fresh `Aabb` comes with it; `AimLook` is built
   once in `prepare_aim_look`): the nut's own hex mesh (`NutLook::heap`, laid flat) while the pouch has a
@@ -2678,13 +2678,17 @@ the stalker stands still.
   scene (`ARTIFACT_PREVIEWS`, one handle per kind, never a 4K scan; every mesh gets a translucent
   copy of its own paint on `WorldInstanceReady`: `ghost_scene`), a prop's
   kit mesh and paint (`DressingKit::prop_mesh`), the stash loot's flask (the lead
-  canister), else a sphere tinted by hoard (artifact, stash, prop). It rests on the ground, or
-  on the water's surface over a pond (`rest_height`; the ring stays on the ground). It follows the
-  list's Tab choice, else the last one
-  taken (`ui::thing_to_throw`); none for a big thing. Gizmo lines at the near
-  plane like K's outlines (a dark stroke under a pale one), one system, no
-  allocation per frame. Its look is a function of the range alone: it marks
-  nothing in the world, never changes over a hidden anomaly, water or jelly,
+  canister), else a sphere tinted by hoard (artifact, stash, prop). Every model's base
+  stands on the ground plus a 2 cm lift, or on the water's surface plus that
+  lift over a pond (`rest_height`; the ring stays on the ground). The height is
+  sampled at the miniature's centre and does not account for its footprint
+  crossing a slope or shoreline. Artifact scenes are normalized by their
+  longest side, not necessarily one unit tall. It follows the list's Tab
+  choice, else the last one taken (`ui::thing_to_throw`); none for a big thing.
+  Gizmo lines at the near plane like K's outlines (a dark stroke under a pale
+  one); the miniature itself allocates nothing per frame while its model is
+  unchanged. Its look is a function of the range alone: it marks nothing in
+  the world, never changes over a hidden anomaly, water or jelly,
   and shows no arc.
   Landing sends `NutLanded` (`Landing::Ground`, `Water` over 5 cm of water or
   the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce

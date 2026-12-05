@@ -16,7 +16,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 
-use super::{Aim, NUT_SIZE, NutLook, NutPouch, RANGE, Thrower, prepare_nuts};
+use super::{Aim, NUT_SIZE, NUT_THICKNESS, NutLook, NutPouch, RANGE, Thrower, prepare_nuts};
 use crate::assets::{self, ARTIFACT_PREVIEWS, zone::ZoneProp};
 use crate::player::{Driving, Galosh, Player, cast_to_ground};
 use crate::states::{AppState, CutScene, InGamePhase, InventoryView};
@@ -41,6 +41,8 @@ const DASH: usize = 3;
 /// How far over the ground the cross lies; the pale strokes ride a little higher.
 const LIFT: f32 = 0.05;
 const PALE_LIFT: f32 = 0.02;
+/// Gap between the miniature's base and the sampled surface.
+const PREVIEW_LIFT: f32 = 0.02;
 const DARK: Color = Color::srgb(0.04, 0.04, 0.05);
 const PALE: Color = Color::srgb(0.9, 0.88, 0.8);
 const HELD_PALE: Color = Color::srgb(0.55, 0.53, 0.48);
@@ -335,14 +337,24 @@ fn mesh_bounds(mesh: &Mesh) -> Option<(Vec3, Vec3)> {
     }))
 }
 
-/// The pose that centres the box `min..max` on the origin with its longest
-/// side one unit; `None` for a box with no size.
+/// The pose that centres the box `min..max` horizontally with its bottom at
+/// -0.5 and its longest side one unit; `None` for a box with no size.
 fn fit_unit(min: Vec3, max: Vec3) -> Option<Transform> {
     let longest = (max - min).max_element();
     (longest > f32::EPSILON).then(|| {
         let scale = longest.recip();
-        Transform::from_translation(-(min + max) * 0.5 * scale).with_scale(Vec3::splat(scale))
+        let centre = (min + max) * 0.5;
+        let base = Vec3::new(centre.x, min.y, centre.z);
+        Transform::from_translation(-base * scale - Vec3::Y * 0.5).with_scale(Vec3::splat(scale))
     })
+}
+
+/// Lay the extruded nut flat, one unit across, with its bottom at -0.5.
+fn nut_pose() -> Transform {
+    let scale = (2.0 * NUT_SIZE).recip();
+    Transform::from_xyz(0.0, NUT_THICKNESS * scale * 0.5 - 0.5, 0.0)
+        .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))
+        .with_scale(Vec3::splat(scale))
 }
 
 /// Builds the model under the miniature whenever what it shows changes.
@@ -363,13 +375,7 @@ fn swap_preview_model(
         };
         let shape = look.shape(preview, kit.as_deref());
         let (model, pose, paint) = match shape {
-            Shape::Nut => (
-                look.nut.0.clone(),
-                // The extruded nut lies along Z: stand its axis up; its width is 2 * NUT_SIZE.
-                Transform::from_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))
-                    .with_scale(Vec3::splat((2.0 * NUT_SIZE).recip())),
-                look.nut.1.clone(),
-            ),
+            Shape::Nut => (look.nut.0.clone(), nut_pose(), look.nut.1.clone()),
             Shape::Scene(scene) => {
                 commands
                     .spawn((
@@ -569,10 +575,9 @@ fn draw_aim_reticle(
     }
 }
 
-/// The artifact scenes are one unit tall with their origin at the base, but
-/// `rest_height` puts the miniature's origin half a model up, as for the
-/// centred nut and sphere: drop the scene by half a unit so its base stands
-/// on the ground.
+/// The artifact scenes have their origin at the base and their longest side
+/// one unit. Like the other models, their base belongs half a unit below
+/// the miniature's origin.
 fn scene_pose() -> Transform {
     Transform::from_xyz(0.0, -0.5, 0.0)
 }
@@ -581,7 +586,7 @@ fn scene_pose() -> Transform {
 /// the water's surface over a pond so it never sinks out of sight (the ring
 /// stays on the ground).
 fn rest_height(terrain: &Terrain, at: Vec2, size: f32) -> f32 {
-    terrain.mesh_height_at(at) + terrain.water_depth_at(at.x, at.y) + size * 0.5 + LIFT
+    terrain.mesh_height_at(at) + terrain.water_depth_at(at.x, at.y) + size * 0.5 + PREVIEW_LIFT
 }
 
 /// Puts the miniature beside the ring, on the camera's right, a little over
@@ -607,7 +612,7 @@ mod tests {
             rest_height(&Terrain::new(), Vec2::ZERO, size) + scene_pose().translation.y * size;
         let ground = Terrain::new().mesh_height_at(Vec2::ZERO);
         assert!(
-            (base - ground - LIFT).abs() < 1e-4,
+            (base - ground - PREVIEW_LIFT).abs() < 1e-4,
             "scene base {base} must be the ground {ground} plus the lift"
         );
     }
@@ -811,11 +816,13 @@ mod tests {
         let surface = terrain.mesh_height_at(wet) + depth;
         let wet_rest = rest_height(&terrain, wet, size);
         assert!(
-            (wet_rest - (surface + size * 0.5 + LIFT)).abs() < 1e-4,
+            (wet_rest - (surface + size * 0.5 + PREVIEW_LIFT)).abs() < 1e-4,
             "{wet_rest} over a surface at {surface}"
         );
         let dry_rest = rest_height(&terrain, dry, size);
-        assert!((dry_rest - (terrain.mesh_height_at(dry) + size * 0.5 + LIFT)).abs() < 1e-4);
+        assert!(
+            (dry_rest - (terrain.mesh_height_at(dry) + size * 0.5 + PREVIEW_LIFT)).abs() < 1e-4
+        );
     }
 
     /// An app with the states the reticle's conditions read, running `hide_aim_preview`
@@ -1002,11 +1009,21 @@ mod tests {
     }
 
     #[test]
-    fn a_miniature_model_is_fitted_to_one_unit_and_centred() {
-        let fit = fit_unit(Vec3::new(0.0, 0.0, -1.0), Vec3::new(2.0, 1.0, 1.0)).expect("a fit");
-        assert_eq!(fit.scale, Vec3::splat(0.5));
-        // The box's centre (1, 0.5, 0) lands on the origin.
-        assert!(fit.transform_point(Vec3::new(1.0, 0.5, 0.0)).length() < 1e-6);
+    fn a_miniature_model_is_fitted_to_one_unit_and_grounded() {
+        let min = Vec3::new(1.0, 2.0, -3.0);
+        for size in [
+            Vec3::new(4.0, 1.0, 2.0),
+            Vec3::new(2.0, 4.0, 1.0),
+            Vec3::splat(2.0),
+        ] {
+            let fit = fit_unit(min, min + size).expect("a fit");
+            let bottom = fit.transform_point(min);
+            let top = fit.transform_point(min + size);
+            assert!((bottom.y + 0.5).abs() < 1e-4, "bottom of {size:?}");
+            assert!(((top - bottom).max_element() - 1.0).abs() < 1e-4);
+            assert!((bottom.x + top.x).abs() < 1e-4);
+            assert!((bottom.z + top.z).abs() < 1e-4);
+        }
         assert!(
             fit_unit(Vec3::ONE, Vec3::ONE).is_none(),
             "a point has no size"
@@ -1016,6 +1033,15 @@ mod tests {
             mesh_bounds(&cuboid),
             Some((Vec3::new(-1.0, -0.5, -0.5), Vec3::new(1.0, 0.5, 0.5)))
         );
+    }
+
+    #[test]
+    fn the_flat_nut_miniature_is_grounded() {
+        let mesh = super::super::bare_nut_mesh();
+        let (min, max) = mesh_bounds(&mesh).expect("nut bounds");
+        let pose = nut_pose();
+        let bottom = pose.transform_point(min).y.min(pose.transform_point(max).y);
+        assert!((bottom + 0.5).abs() < 1e-4, "nut bottom {bottom}");
     }
 
     #[test]
