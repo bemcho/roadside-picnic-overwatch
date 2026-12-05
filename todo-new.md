@@ -66,25 +66,27 @@ A10's native automatic vehicle/landing impact and lifecycle integration uses
 the normal movement controllers, bounded autonomous yielding/clearance and
 the existing save format. Its evidence and retained iterations are in
 `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A10-factory/`.
-A11 retains the full integrated experience rollout hold below.
+A11 completed integrated acceptance on 2026-12-05: the strict project
+gate and 21 stock release matrix scenes passed; the matched performance
+comparison, scope limits and actual inventory proof are recorded in
+`/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-05-avatar-A11-factory/`.
 
-Approved direction (2026-12-01): **very crisp, responsive controls first**; animation follows accepted movement, physical ragdolls only for involuntary knockdowns/falls. Mud changes capability and visible effort. Expose a future carried-load input (four small artefacts OR one large, no mixing), but **do not implement inventory, hiding/stashes, trading or upgrades here**; missing inventory means empty load. Ragdolls do not depend on inventory, and nothing automatically unloads at the Institute: illegal expeditions, guards and guns remain dangerous. Keep the existing bog task's 0.5x walking/no-run rule in one shared effort policy, not a second stacked slowdown.
+Approved direction (2026-12-01): **very crisp, responsive controls first**; animation follows accepted movement, physical ragdolls only for involuntary knockdowns/falls. Mud changes capability and visible effort. Use the separately delivered carried inventory as the load input; **do not add inventory, hiding/stashes, trading or upgrades in the avatar work**. The stock capacity is four small and one large slot; mixed inventory is supported. Missing inventory means empty load, and the opt-in normalized load fixture is for measurement only. Ragdolls do not depend on inventory, and nothing automatically unloads at the Institute: illegal expeditions, guards and guns remain dangerous. Keep the existing bog task's 0.5x walking/no-run rule in one shared effort policy, not a second stacked slowdown.
 
 **Ragdoll reference (2026-12-02):** Make the player's balance loss, impact reactions, falls and recovery feel as close as possible to **Death Stranding**, while keeping ordinary controls crisp. Compare against gameplay footage during tuning; do not assume the reference game's internal implementation.
 
-**Coordination before implementation:** The newer inventory item above says 3-4 small items *and* one big item, conflicting with the earlier either/or ruling recorded here; confirm capacity before enforcing it. The prop-marker item proposes R, so choose a non-conflicting roll binding rather than assuming R is free.
+**Delivered coordination:** The separately implemented inventory capacity supersedes the early either/or proposal. B is the non-conflicting roll binding (forward at rest, all four directions with movement input); R remains the prop action.
 
-Detailed tasks, interfaces, failing-test names, commands and release gates: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/plans/2026-12-01-responsive-avatar.md`. Approved design: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/specs/2026-12-01-responsive-avatar-design.md`. A1-A6 can ship independently of physics; A7 is an independent compatibility gate. These are planned work, not implemented features.
+Detailed tasks, interfaces, failing-test names, commands and release gates: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/plans/2026-12-01-responsive-avatar.md`. Approved design: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/specs/2026-12-01-responsive-avatar-design.md`. A1–A10 and the isolated A12 experiment have been implemented and verified separately; A11 completes integrated release acceptance.
 
-**Ragdoll rollout hold (2026-12-03, amended 2026-12-04):** The user
+**Ragdoll rollout approvals (2026-12-03 through 2026-12-05):** The user
 approved A8's playable-world collision bridge and A9's staged impacts and
 physical recovery in the playable game, and separately authorized A10's
-automatic production vehicle and landing impact signals. A11's full
-integrated experience remains held for authorization.
+automatic production vehicle and landing impact signals, and A11’s
+integrated verification and documentation.
 A12's isolated experiment remains
 the technical reference for the shared rig and the impact adapters.
 
-- [ ] **[agent-2]** **Avatar A11: Verify the full avatar experience and document it.** Run the plan's targeted tests, `cargo check`, `cargo fmt -- --check`, `cargo clippy -- -D warnings`, and a release playtest with scratch saves. Compare measured input timings and CPU frame-time percentiles against baseline; record the surface/load/action/knockdown matrix and regressions for shared rigs, guards, guns, chapters, boarding/rescue and anomaly deaths. Update controls, world reference, architecture docs and any stale skills. **Done when:** measured/rendered evidence supports responsiveness and believable effort, all checks pass, and fixture-only load is not presented as implemented inventory. Plan task A11; depends on A1-A10.
 
 
 ## Medium priority

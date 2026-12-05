@@ -1486,6 +1486,8 @@ mod tests {
             .press(KeyCode::KeyB);
         advance_update(&mut app, Duration::from_millis(40));
         assert!(feet(&app, player).xz().distance(start.xz()) > 0.05);
+        let gait = app.world().get::<Locomotion>(player).expect("player").gait;
+        assert!(gait.is_moving() && !gait.is_prone());
     }
 
     #[test]
