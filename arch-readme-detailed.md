@@ -2858,8 +2858,8 @@ Why it is built this way:
   drive, at its own origin) is judged by has changed since the frame before
   and newly lies inside an anomaly the `AnomalyField` judges at their height
   (`near(here, 0.0)`): `Without<Slung>` (the rescue flight judges nothing),
-  and nothing is judged in the frame the position is first seen, so a drifting
-  shimmer sweeping a standing stalker starts nothing. It removes every
+  and the inside set is compared only across a frame the position changed, so
+  a drifting shimmer sweeping a standing stalker starts nothing. It removes every
   `Reveal` on `LoadSave`, `Respawn` and `SaveRestored`, and the plugin orders
   it after every producer and before `draw_reveals`, so a trace set off in the
   frame a reset lands is never drawn; the place the save, the respawn or the

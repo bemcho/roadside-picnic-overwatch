@@ -109,8 +109,8 @@ pub(in crate::zone) fn refill_from_stashes(
 /// A load replaces the pouch the save holds and a respawn ends the throw the
 /// stalker died with: what was in the air is dropped, so nothing the old game
 /// set off comes down in an anomaly once they are home. A laid probe is the
-/// stalker's own line into the Zone and stays through a respawn; a load has
-/// no nut to keep, so it takes every one.
+/// stalker's own line into the Zone and stays through a respawn; a load puts
+/// back a pouch with no nut in the world, so it takes every one.
 pub(in crate::zone) fn clear_probes_on_reset(
     mut commands: Commands,
     (mut respawns, mut restored): (MessageReader<Respawn>, MessageReader<SaveRestored>),

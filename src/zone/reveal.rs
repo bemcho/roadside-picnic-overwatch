@@ -104,7 +104,7 @@ impl Plugin for RevealPlugin {
                 ..default()
             },
         );
-        schedule(app);
+        add_reveal_systems(app);
     }
 }
 
@@ -116,7 +116,7 @@ impl Plugin for RevealPlugin {
 /// they land. A new producer of `Reveal` must be named here, or the trace it
 /// sets off can be drawn for the frame a reset lands in
 /// (`a_nut_landing_on_the_frames_a_load_lands_draws_nothing` catches that).
-fn schedule(app: &mut App) {
+fn add_reveal_systems(app: &mut App) {
     app.add_systems(
         Update,
         reveal_entered
@@ -189,7 +189,12 @@ fn reveal_entered(
         }
         entered.inside.clear();
         entered.stood_at = None;
+        // This frame's position is not where they are left: a death's splash
+        // writes the respawn where the body fell and the walk home comes a
+        // frame later, and a save is put back in `PostUpdate`. The baseline
+        // is the next frame that sees them.
         entered.pending = true;
+        return;
     }
     let Ok(pose) = stalker.single() else {
         entered.inside.clear();
