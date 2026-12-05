@@ -554,18 +554,18 @@ mod tests {
     // Any kind is given away, wet or dry; here a grinder, dry and recorded,
     // and a cobweb in the water, unrecorded.
     fn a_landing_in_any_anomaly_marks_it_found() {
-        let (mut app, item, _, _) = app();
-        let centre = ground(&app, 8.0, 0.0);
-        let grinder = app
+        let (mut dry, item, _, _) = app();
+        let centre = ground(&dry, 8.0, 0.0);
+        let grinder = dry
             .world_mut()
             .spawn((
                 Anomaly::new(AnomalyKind::MeatGrinder, 5),
                 GlobalTransform::from_translation(centre),
             ))
             .id();
-        throw(&mut app, item, 8.0, 0.0);
-        assert!(app.world().get::<Found>(grinder).is_some(), "dry");
-        assert!(app.world().resource::<Dropped>().at(item).is_some());
+        throw(&mut dry, item, 8.0, 0.0);
+        assert!(dry.world().get::<Found>(grinder).is_some(), "dry");
+        assert!(dry.world().resource::<Dropped>().at(item).is_some());
 
         let (mut app, item, _, stalker) = app();
         let wet = deep_water(&app);
