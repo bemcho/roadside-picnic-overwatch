@@ -399,7 +399,11 @@ mod tests {
             zoom: 2.5,
             center: Vec2::new(0.3, 0.7),
         };
-        for by in [Vec2::new(0.1, -0.05), Vec2::new(0.4, -0.9), Vec2::splat(2.0)] {
+        for by in [
+            Vec2::new(0.1, -0.05),
+            Vec2::new(0.4, -0.9),
+            Vec2::splat(2.0),
+        ] {
             let slid = view.slid(by);
             let dragged = view.dragged(-by * view.zoom / FRAME_SPAN);
             assert!(

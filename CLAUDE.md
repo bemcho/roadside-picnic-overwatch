@@ -83,7 +83,8 @@ add a new key there.
   restarts from Arthur
 - **Mouse wheel** — zoom from over the shoulder out to the whole map; pitch steepens with zoom
 - **Right mouse drag** — rotate the camera
-- **Arrow keys / middle drag / screen edges** — roam the camera freely
+- **Arrow keys / middle drag / screen edges** — roam the camera freely, except
+  with the map open: then the arrows slide the map and the roam stands down
 - **P** — toggle the free camera (hold the view where it is) and following the stalker
 - **C** — find the stalker: the camera returns to following them from wherever it roams
 - **Mouse pointer** — hover over a site, landmark, building, water, creature,
@@ -117,7 +118,9 @@ add a new key there.
   first frame. Over
   the open map: **mouse wheel** zooms it around the pointer (the whole world
   out to a quarter of the painted map's width; it opens at the painted map),
-  a **left drag** slides it anywhere in the world, **right click** drops your
+  a **left drag** or the **arrow keys** slides it anywhere in the world (the
+  arrows half the visible sheet a second, three times that with **Shift**;
+  nothing slides while a pin's note is being typed), **right click** drops your
   own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
   **Esc** drops the pin; every key, I, U, J, G, WASD, Q, N and M too, is a note
   letter while it is open, never a game key),
