@@ -125,13 +125,17 @@ slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
 scale with it (16 px at least), text and pins keep their size. While the pointer
 is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 `PreUpdate` after `InputSystems`, clearing what it takes): the camera does not
-zoom and the click gives no order. The player's own pins (`ui/map_pins.rs`,
+zoom and the click gives no order; with a note open, `map_pins::capture_note_keys`
+(chained right after it) takes every key press for the note and clears them with
+`reset_all`, so the game sees none of them. The player's own pins (`ui/map_pins.rs`,
 `world::MapMarks`, at most `MARK_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`
 drops, hits and clamps a drag to the sheet) drops a
 red-pencil cross (`pin_mark`) and opens a one-line note (up to `NOTE_CHARS` =
 40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
-note's while it is open, so WASD, Q, N and M type or do nothing, and Esc cancels
-the box and does not pause); right click on a pin rubs it out, a left drag on one
+note's while it is open, so every key types or does nothing (I, U, J, G, M, WASD,
+Q, N: none opens the list, drops, throws, boards or closes the map), and Esc cancels
+the box and does not pause; the capture runs after the click handler, so keys that
+reach the game in the very frame the click opens the note are the note's too); right click on a pin rubs it out, a left drag on one
 moves it (the left button's release is read from the button events, since hiding
 the press from the game also clears `pressed`; that is what had stopped every drag
 after one frame). A note is 15 px near-black red ink (`INK`) with a pale halo
