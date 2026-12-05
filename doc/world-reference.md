@@ -1504,8 +1504,8 @@ the stalker stands still.
   are texture colour: the machine has no emissive, so the soot's emissive cut
   changes nothing); the jelly's body could not be told from main's, the
   same dark blue blob lies over the jelly's centre with and without the looks
-  (the sheen is unseen, see the todo item). A bolt left no body in the walk (a
-  bolt strikes only now and then). Each is made once per source
+  (the sheen is unseen, see the todo item). A bolt left no body in the first walk (a
+  bolt strikes only now and then; the later walks placed none). Each is made once per source
   material (so once per species, a `Local` cache; nothing is cloned per body
   or frame), the body keeps its own handles in `Dressed` and gets them back
   if it rises, and one whose model has not loaded is retried next frame. The
