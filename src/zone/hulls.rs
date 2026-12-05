@@ -8,7 +8,8 @@
 //! The two rules are pure (`hull_effect`, `occupant_effect`) so the whole
 //! table is tested without a world. `judge_hulls` applies the hull rule to
 //! the stalker's vehicles once per trigger and sends [`HullStruck`];
-//! `trigger_anomalies` applies the occupant rule to the stalker at the wheel.
+//! `trigger_anomalies` applies the occupant rule to the stalker at the wheel
+//! and the galosh's heat protection to the seated Chapter 1 crew.
 
 use std::collections::HashMap;
 
@@ -854,6 +855,32 @@ mod tests {
         world.entity_mut(stalker).remove::<Driving>();
         run(&mut world, 40);
         assert!(!drained::<crate::player::Died>(&mut world).is_empty());
+    }
+
+    #[test]
+    fn seated_chapter_crew_survive_heat_until_they_step_off() {
+        use crate::player::{Died, Mortal, Stride, Who};
+        use crate::story::ChapterGaloshRider;
+
+        let (mut world, ..) = zone_with(AnomalyKind::HeatPatch, HullKind::Galosh, 1.0);
+        let crew = [(Who::Kirill, 1.0), (Who::Tender, -1.9)].map(|(who, z)| {
+            world
+                .spawn((
+                    Mortal(who),
+                    Stride::default(),
+                    Transform::from_xyz(1.0, HullKind::Galosh.seat_height(), z),
+                    ChapterGaloshRider,
+                ))
+                .id()
+        });
+        run(&mut world, 40);
+        assert!(drained::<Died>(&mut world).is_empty());
+
+        world.entity_mut(crew[0]).remove::<ChapterGaloshRider>();
+        run(&mut world, 40);
+        let deaths = drained::<Died>(&mut world);
+        assert!(!deaths.is_empty());
+        assert!(deaths.iter().all(|death| death.who == Who::Kirill));
     }
 
     #[test]

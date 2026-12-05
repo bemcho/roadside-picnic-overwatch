@@ -24,6 +24,7 @@ use crate::player::{
     Cause, Died, Driving, Galosh, Locomotion, Maimed, Mortal, Player, Respawn, Stride, Who,
 };
 use crate::save::LoadSave;
+use crate::story::ChapterGaloshRider;
 use crate::world::{Terrain, map};
 
 /// The kinds of anomaly the Zone holds.
@@ -710,7 +711,7 @@ type Stalkers<'w, 's> = Query<
     With<Player>,
 >;
 
-/// The other mortal bodies: Arthur, unless a scene spares him.
+/// The other mortal bodies: the Chapter 1 crew and Arthur, unless spared.
 type Companions<'w, 's> = Query<
     'w,
     's,
@@ -720,6 +721,7 @@ type Companions<'w, 's> = Query<
         &'static Stride,
         &'static Transform,
         Has<HeartFailure>,
+        Has<ChapterGaloshRider>,
     ),
     (Without<Player>, Without<Spared>),
 >;
@@ -748,7 +750,12 @@ impl Body {
         phase: Phase,
         victim: Victim,
     ) -> Effect {
-        match self.ride {
+        // The scripted Chapter 1 seats share the galosh's heat protection.
+        // Their other encounters retain the companion rules.
+        match self
+            .ride
+            .filter(|_| self.who == Who::Stalker || kind == AnomalyKind::HeatPatch)
+        {
             Some(hull) => occupant_effect(kind, footprint, phase, victim, hull),
             None => effect(kind, footprint, phase, victim),
         }
@@ -770,7 +777,7 @@ type Rides<'w, 's> = Query<
 /// Every body the anomalies act on: the stalker, on foot or at their seat in
 /// whatever they ride (judged there behind its hull's protection, moving as
 /// it moves; aboard a wreck that stranded them, as someone standing where
-/// it stands), and the companions on foot.
+/// it stands), and the companions at their feet or on their galosh seats.
 fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Body> {
     let stalker =
         stalkers
@@ -800,7 +807,7 @@ fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Bo
             });
     let others = companions
         .iter()
-        .map(|(entity, mortal, stride, pose, touched)| Body {
+        .map(|(entity, mortal, stride, pose, touched, seated)| Body {
             who: mortal.0,
             entity,
             at: pose.translation,
@@ -808,7 +815,7 @@ fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Bo
             low: stride.0.is_prone(),
             living: true,
             touched,
-            ride: None,
+            ride: seated.then_some(HullKind::Galosh),
         });
     stalker.into_iter().chain(others).collect()
 }

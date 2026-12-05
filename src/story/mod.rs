@@ -277,6 +277,10 @@ pub(crate) struct StoryRoot;
 #[derive(Component)]
 pub(crate) struct ChapterGalosh;
 
+/// A Chapter 1 companion seated on the galosh's deck.
+#[derive(Component)]
+pub(crate) struct ChapterGaloshRider;
+
 fn spawn_story(
     mut commands: Commands,
     time: Res<Time>,

@@ -12,7 +12,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
-use super::{BERTH, Chapter, ChapterGalosh, Stage, StoryRoot, scene};
+use super::{BERTH, Chapter, ChapterGalosh, ChapterGaloshRider, Stage, StoryRoot, scene};
 use crate::assets::{PreloadedAssets, TOWNSFOLK};
 use crate::player::{DECK, DeathRig, Dying, Gait, Mortal, Player, Rig, Stride, Who};
 use crate::world::{Describe, Place, Terrain};
@@ -243,8 +243,14 @@ fn kirill_goal(stage: Stage, kirill: Vec2, red: Vec2, entered: bool) -> Option<V
 
 /// A crew member still on their feet: a dying one is left to the death motion.
 type Standing<F> = (F, Without<Dying>);
-/// A crew member as the deck seats them: placed, shown or hidden, and which.
-type Seat<'a> = (&'a mut Transform, &'a mut Visibility, Has<Kirill>);
+/// A crew member as the deck seats them: their pose, visibility and seat status.
+type Seat<'a> = (
+    Entity,
+    &'a mut Transform,
+    &'a mut Visibility,
+    Has<Kirill>,
+    Has<ChapterGaloshRider>,
+);
 
 /// Walks Kirill where the stage wants him on foot, and keeps his `Stride`
 /// (what the anomalies judge) in step. A dying Kirill walks no further.
@@ -311,15 +317,21 @@ fn garage_floor(at: Vec2) -> f32 {
 /// Seats the crew on the galosh's deck while it carries them, keeps them
 /// waiting in the yard before the run, and sees them home after it.
 pub(super) fn seat_crew(
+    mut commands: Commands,
     chapter: Res<Chapter>,
     terrain: Res<Terrain>,
     galoshes: Query<&Transform, (With<ChapterGalosh>, Without<Walker>)>,
     mut crew: Query<Seat, Standing<With<Walker>>>,
 ) {
     let Ok(galosh) = galoshes.single() else {
+        for (entity, _, _, _, seated) in &crew {
+            if seated {
+                commands.entity(entity).remove::<ChapterGaloshRider>();
+            }
+        }
         return;
     };
-    for (mut pose, mut shown, kirill) in &mut crew {
+    for (entity, mut pose, mut shown, kirill, seated) in &mut crew {
         let look = if kirill { 0 } else { 1 };
         let aboard = match chapter.stage {
             Stage::Briefing => {
@@ -337,6 +349,11 @@ pub(super) fn seat_crew(
         if let Some(seat) = aboard {
             pose.translation = galosh.transform_point(seat);
             pose.rotation = galosh.rotation;
+            if !seated {
+                commands.entity(entity).insert(ChapterGaloshRider);
+            }
+        } else if seated {
+            commands.entity(entity).remove::<ChapterGaloshRider>();
         }
         shown.set_if_neq(if chapter.done() {
             Visibility::Hidden
@@ -349,6 +366,48 @@ pub(super) fn seat_crew(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_heat_protection_follows_the_chapter_crew_seats() {
+        let mut world = World::new();
+        world.insert_resource(Terrain::new());
+        world.init_resource::<Chapter>();
+        let galosh = world.spawn((ChapterGalosh, Transform::default())).id();
+        let kirill = world
+            .spawn((
+                Kirill,
+                Walker::default(),
+                Transform::default(),
+                Visibility::Inherited,
+            ))
+            .id();
+        let tender = world
+            .spawn((
+                Tender,
+                Walker::default(),
+                Transform::default(),
+                Visibility::Inherited,
+            ))
+            .id();
+
+        world.run_system_cached(seat_crew).unwrap();
+        assert!(world.get::<ChapterGaloshRider>(kirill).is_none());
+        assert!(world.get::<ChapterGaloshRider>(tender).is_none());
+
+        world.resource_mut::<Chapter>().stage = Stage::Outbound;
+        world.run_system_cached(seat_crew).unwrap();
+        assert!(world.get::<ChapterGaloshRider>(kirill).is_some());
+        assert!(world.get::<ChapterGaloshRider>(tender).is_some());
+
+        world.resource_mut::<Chapter>().stage = Stage::Garage;
+        world.run_system_cached(seat_crew).unwrap();
+        assert!(world.get::<ChapterGaloshRider>(kirill).is_none());
+        assert!(world.get::<ChapterGaloshRider>(tender).is_some());
+
+        world.despawn(galosh);
+        world.run_system_cached(seat_crew).unwrap();
+        assert!(world.get::<ChapterGaloshRider>(tender).is_none());
+    }
 
     #[test]
     fn kirill_comes_round_the_empty_by_way_of_the_cobweb() {
