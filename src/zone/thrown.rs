@@ -496,7 +496,10 @@ mod tests {
         );
         assert_eq!(splashes.len(), 1, "{splashes:?}");
         assert_eq!(splashes[0].on, Landing::Water);
-        assert!(splashes[0].at.xz().distance(wet) <= RANGE + 1e-3);
+        assert!(
+            splashes[0].at.xz().distance(wet) < 1.0,
+            "the splash is where it was aimed: {splashes:?}"
+        );
     }
 
     #[test]
@@ -591,9 +594,12 @@ mod tests {
         throw(&mut app, item, 9.0, 3.0);
         assert!(app.world().get::<Flight>(lying).is_some());
         // What a load does: the save's own `Dropped` (this one lays nothing).
-        // `Dropped::default()` alone is not a change; `clear_flights` marks it.
+        // One frame consumes that change (`place_dropped` skips the flying
+        // thing), so only `clear_flights`' own re-seat can bring it home.
         drain::<NutLanded>(&mut app);
         *app.world_mut().resource_mut::<Dropped>() = Dropped::default();
+        app.update();
+        drain::<NutLanded>(&mut app);
         app.world_mut().write_message(SaveRestored);
         let mut clinks = 0;
         for _ in 0..12 {
@@ -618,7 +624,7 @@ mod tests {
         let (mut app, _, _, _) = app();
         let flying = artifact(ArtifactKind::SoSo, 1);
         let still = artifact(ArtifactKind::SoSo, 2);
-        for (item, x, z) in [(flying, 0.3, 0.2), (still, 0.3, -0.2)] {
+        for (item, x, z) in [(flying, 0.05, 0.0), (still, 0.4, -0.2)] {
             let at = ground(&app, x, z);
             let mut thing = app.world_mut().spawn((
                 item,

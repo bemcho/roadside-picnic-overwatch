@@ -725,4 +725,41 @@ mod tests {
             assert_eq!(sleep, Sleep::Dormant, "spent from {state:?}");
         }
     }
+
+    #[test]
+    // What a landing comes down on, and which anomaly it gives away, for
+    // every kind dry and wet.
+    fn landing_on_covers_every_kind_dry_and_wet() {
+        use AnomalyKind::*;
+        let anomaly = Entity::from_raw_u32(7).expect("a valid entity");
+        for kind in [
+            MosquitoBald,
+            MeatGrinder,
+            WitchsJelly,
+            BurningFluff,
+            SilverCobweb,
+            MerryGhost,
+            Shadow,
+            Lightning,
+            HeatPatch,
+            CrawlingShimmer,
+        ] {
+            for wet in [false, true] {
+                let expected = match (kind, wet) {
+                    (MosquitoBald, _) => (Landing::Bald, None),
+                    (WitchsJelly, _) => (Landing::Water, Some(anomaly)),
+                    (HeatPatch, _) => (Landing::Ground, Some(anomaly)),
+                    (_, true) => (Landing::Water, None),
+                    (_, false) => (Landing::Ground, None),
+                };
+                assert_eq!(
+                    landing_on(Some((anomaly, kind)), wet),
+                    expected,
+                    "{kind:?} wet={wet}"
+                );
+            }
+        }
+        assert_eq!(landing_on(None, false), (Landing::Ground, None));
+        assert_eq!(landing_on(None, true), (Landing::Water, None));
+    }
 }
