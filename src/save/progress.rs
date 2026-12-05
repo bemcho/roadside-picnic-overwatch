@@ -928,7 +928,9 @@ mod tests {
         assert_eq!(read.found, vec![3, 9, 12]);
         assert_eq!(
             read.to_text(),
-            V2_WITHOUT_REMAINS.replace("surveyed ", "nuts 60\nsurveyed "),
+            V2_WITHOUT_REMAINS
+                .replace("chapter1", "sites\nchapter1")
+                .replace("surveyed ", "nuts 60\nsurveyed "),
         );
         let v1 = "roadside-picnic progress 1\nhours 9\nstalker 1 2 3\ncar 4 5 6 0.5\nsurveyed 01\n";
         let read = Progress::from_text(v1).expect("a v1 save reads");
@@ -947,7 +949,7 @@ mod tests {
         let text = saved.to_text();
         assert!(
             text.contains(
-                "\nfound 3 9 12\nremains 4 gear 7 red -120.5 64.25 1.5\nremains 11 candle 41 arthur 12 -300.75 -0.25 0.5 2 1\nchapter1 done\n"
+                "\nfound 3 9 12\nremains 4 gear 7 red -120.5 64.25 1.5\nremains 11 candle 41 arthur 12 -300.75 -0.25 0.5 2 1\nsites 2 5\nchapter1 done\n"
             ),
             "{text}"
         );
@@ -1454,7 +1456,7 @@ mod tests {
         let text = saved.to_text();
         assert!(
             text.contains(
-                "-0.25 0.5 2 1\nclaimed artifact 2 17\nwreck 2 car bald 7 12345 -80.5 40.25 0.75 -81 42\nwreck 5 galosh ghost 30 9 -80.5 40.25 0.75 -81 42\ndamage car wrecked\ndamage galosh wrecked\nchapter1 done\n"
+                "-0.25 0.5 2 1\nclaimed artifact 2 17\nwreck 2 car bald 7 12345 -80.5 40.25 0.75 -81 42\nwreck 5 galosh ghost 30 9 -80.5 40.25 0.75 -81 42\ndamage car wrecked\ndamage galosh wrecked\nsites 2 5\nchapter1 done\n"
             ),
             "{text}"
         );
