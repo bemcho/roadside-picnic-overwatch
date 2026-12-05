@@ -68,28 +68,28 @@ This is an active prototype rather than a finished campaign.
 | `W/A/S/D` | Camera-relative walk; cancels a click order |
 | `Shift` | Run |
 | `Space` | Jump; while driving, brake |
-| `B` | Forward roll at rest; hold WASD for forward, backward or side roll relative to starting facing; steer lightly during the roll |
+| `Q / E / 2 / 3` | Roll left / right / forward / back relative to the stalker’s facing. Rolls start immediately. Tap for 2 m on firm ground without a load, or hold the same key to extend up to 6 m at two seconds. WASD steers during travel. |
 | `Left Alt` | Hold to crouch |
 | `Ctrl` | Hold to crawl |
 | `G` | Throw a nut toward the pointer (on foot or from the galosh) |
 | Walk into a solid | Climb onto a rock, building or other solid |
-| `E` | Enter or exit the armored vehicle, the galosh while it stands, or the Institute carrier while it stands still; in Chapter 1, lift the full empty; in the hangar beside the stash locker, unload what you carry into it, or with empty hands take the last thing back |
+| `F` | Enter or exit the armored vehicle, the galosh while it stands, or the Institute carrier while it stands still; in Chapter 1, lift the full empty; in the hangar beside the stash locker, unload what you carry into it, or with empty hands take the last thing back |
 | `W/S`, `A/D` (vehicle) | Accelerate/reverse, steer |
 | `X` | Chapter 4: "Down!" - Arthur drops prone for 4 s (stops a bolt within 1.5 s) |
 | `Z` | Chapter 4: "Wait" - Arthur holds until `Z` again; come back to him to cut his trail |
 | Right mouse drag | Rotate the camera |
 | Mouse wheel | Zoom from over the shoulder out to the whole map |
 | Arrow keys / middle drag / screen edges | Roam the camera |
-| `F` | Toggle the free camera |
+| `P` | Toggle the free camera |
 | `C` | Find the stalker (the camera follows them again) |
 | Mouse pointer | Hover over a place, creature or vehicle for its description |
 | `T` | Hold to time-lapse the day/night cycle |
-| `Esc` | Pause/resume |
+| `Esc` | Pause/resume. Click **Quit**, then **Quit** again to confirm. **Cancel** returns to the pause menu. |
 | `M` | Open/close the map |
 | `N` | Mute/unmute audio |
-| `V` | Lift/restore the fog of war (for testing) |
+| `F7` | Lift/restore the fog of war (for testing) |
 | `F5` | Save progress |
-| `Q` | Quit |
+| `F12` | Save and quit in native runs launched with `--agent-playtest` |
 
 ## Requirements
 

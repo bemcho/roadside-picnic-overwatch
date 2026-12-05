@@ -2,7 +2,7 @@
   "source": {
     "repository": "git@github.com:bemcho/agentic-tooling.git",
     "fallback_repository": "https://github.com/bemcho/agentic-tooling.git",
-    "revision": "d3d6029"
+    "revision": "9511d2ac8ceb9ed66580804af1138d7c2aea7415"
   },
   "skills": [
     "bevy-game-dev",

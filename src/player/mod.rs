@@ -650,7 +650,8 @@ pub(crate) fn move_player(
     // Input edges are consumed here; an invalid airborne/low request cannot
     // become a queued roll after landing. A simultaneous valid jump wins.
     let jump = !maimed && posture == Posture::Standing && keys.just_pressed(KeyCode::Space);
-    if keys.just_pressed(KeyCode::KeyB)
+    let roll_key = actions::RollDirection::pressed(&keys);
+    if let Some(pose) = roll_key
         && locomotion.roll.is_none()
         && !maimed
         && !jump
@@ -658,11 +659,11 @@ pub(crate) fn move_player(
         && locomotion.grounded
         && actions::body_fits(old_feet, actions::ROLL_BODY, posed_solids(&colliders))
     {
-        locomotion.roll =
-            actions::begin_roll(direction.xz(), (transform.rotation * Vec3::Z).xz(), true);
+        locomotion.roll = Some(pose.start((transform.rotation * Vec3::Z).xz()));
         order.cancel();
     }
-    if locomotion.roll.is_some() {
+    if let Some(roll) = &mut locomotion.roll {
+        roll.read_key(&keys);
         locomotion.cancel_pickup();
         move_roll(
             &terrain,
@@ -689,7 +690,7 @@ pub(crate) fn move_player(
         || posture != Posture::Standing
         || direction != Vec3::ZERO
         || keys.just_pressed(KeyCode::Space)
-        || keys.just_pressed(KeyCode::KeyB)
+        || roll_key.is_some()
     {
         locomotion.cancel_pickup();
     }
@@ -888,8 +889,7 @@ fn move_roll(
 ) {
     let Some(mut roll) = motion.roll else { return };
     let body = actions::ROLL_BODY;
-    let dt = roll.advance(requested, dt);
-    let distance = actions::ROLL_SPEED * scale * dt;
+    let distance = roll.advance(requested, dt) * scale;
     let pieces = (distance / (STANDING.radius * 0.5)).ceil().max(1.0) as u32;
     let stride = roll.direction * (distance / pieces as f32);
     let from = transform.translation;
@@ -916,7 +916,7 @@ fn move_roll(
     motion.jump_pose = JumpPose::Grounded;
     motion.posture = Posture::Crouching;
     motion.grounded = true;
-    motion.roll = (!blocked && roll.elapsed < actions::ROLL_SECONDS).then_some(roll);
+    motion.roll = (!blocked && !roll.finished()).then_some(roll);
     motion.action = if motion.roll.is_some() {
         AvatarAction::Roll
     } else {
@@ -1397,32 +1397,110 @@ mod tests {
 
     #[test]
     fn avatar_roll_four_directions_preserve_start_facing() {
-        // Camera yaw zero: S moves +Z, W -Z, D +X and A -X.
-        let cases = [
-            (None, Vec2::Y),
-            (Some(KeyCode::KeyW), -Vec2::Y),
-            (Some(KeyCode::KeyD), Vec2::X),
-            (Some(KeyCode::KeyA), -Vec2::X),
-        ];
-        for (key, expected) in cases {
-            let (mut app, player) = responsive_app();
-            let start = feet(&app, player);
-            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            if let Some(key) = key {
-                input.press(key);
-            }
-            input.press(KeyCode::KeyB);
-            advance_update(&mut app, Duration::from_millis(20));
-            app.world_mut()
-                .resource_mut::<ButtonInput<KeyCode>>()
-                .reset_all();
-            for _ in 0..39 {
+        use actions::RollDirection::*;
+        for yaw in [0.0, PI / 2.0] {
+            for (key, pose, local) in [
+                (KeyCode::Digit2, Forward, Vec3::Z),
+                (KeyCode::Digit3, Back, Vec3::NEG_Z),
+                (KeyCode::KeyQ, Left, Vec3::X),
+                (KeyCode::KeyE, Right, Vec3::NEG_X),
+            ] {
+                let (mut app, player) = responsive_app();
+                let start = feet(&app, player);
+                let facing = Quat::from_rotation_y(yaw);
+                app.world_mut()
+                    .get_mut::<Transform>(player)
+                    .unwrap()
+                    .rotation = facing;
+                app.world_mut()
+                    .resource_mut::<ButtonInput<KeyCode>>()
+                    .press(key);
                 advance_update(&mut app, Duration::from_millis(20));
+                assert_eq!(
+                    app.world()
+                        .get::<Locomotion>(player)
+                        .unwrap()
+                        .roll
+                        .unwrap()
+                        .pose,
+                    pose
+                );
+                app.world_mut()
+                    .resource_mut::<ButtonInput<KeyCode>>()
+                    .clear_just_pressed(key);
+                for _ in 1..110 {
+                    advance_update(&mut app, Duration::from_millis(20));
+                }
+                let moved = feet(&app, player).xz() - start.xz();
+                let expected = (facing * local).xz();
+                assert!(moved.distance(expected * 6.0) < 0.001, "{key:?}: {moved}");
+                let after = app.world().get::<Transform>(player).unwrap().rotation * Vec3::Z;
+                assert!(after.distance(facing * Vec3::Z) < 1e-5);
             }
-            let moved = feet(&app, player).xz() - start.xz();
-            assert!(moved.distance(expected * 2.4) < 0.001, "{key:?}: {moved}");
-            let facing = app.world().get::<Transform>(player).unwrap().rotation * Vec3::Z;
-            assert!(facing.distance(Vec3::Z) < 1e-5, "{key:?}: {facing}");
+        }
+    }
+
+    #[test]
+    fn avatar_roll_hold_distance_and_cap_follow_only_the_starting_key() {
+        for key in [
+            KeyCode::Digit2,
+            KeyCode::Digit3,
+            KeyCode::KeyQ,
+            KeyCode::KeyE,
+        ] {
+            for (held_ms, metres) in [
+                (0, 2.0),
+                (60, 2.0),
+                (100, 2.0),
+                (1000, 3.89474),
+                (2000, 6.0),
+                (3000, 6.0),
+            ] {
+                let (mut app, player) = responsive_app();
+                let start = feet(&app, player);
+                let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                keys.press(key);
+                if held_ms == 0 {
+                    keys.release(key);
+                }
+                for index in 0..(held_ms / 20) {
+                    advance_update(&mut app, Duration::from_millis(20));
+                    if index == 0 {
+                        assert!(feet(&app, player).xz().distance(start.xz()) > 0.14);
+                        app.world_mut()
+                            .resource_mut::<ButtonInput<KeyCode>>()
+                            .clear();
+                    }
+                }
+                let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                keys.release(key);
+                if held_ms > 0 && held_ms < 2000 {
+                    let other = if key == KeyCode::Digit2 {
+                        KeyCode::KeyE
+                    } else {
+                        KeyCode::Digit2
+                    };
+                    keys.press(other);
+                }
+                for _ in 0..20 {
+                    advance_update(&mut app, Duration::from_millis(20));
+                    app.world_mut()
+                        .resource_mut::<ButtonInput<KeyCode>>()
+                        .clear();
+                }
+                let distance = feet(&app, player).xz().distance(start.xz());
+                assert!(
+                    (distance - metres).abs() < 0.001,
+                    "{key:?} held {held_ms}ms: {distance}"
+                );
+                assert!(
+                    app.world()
+                        .get::<Locomotion>(player)
+                        .unwrap()
+                        .roll
+                        .is_none()
+                );
+            }
         }
     }
 
@@ -1440,14 +1518,14 @@ mod tests {
         }
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
         keys.press(KeyCode::KeyW);
-        keys.press(KeyCode::KeyB);
+        keys.press(KeyCode::Digit2);
         advance_update(&mut app, Duration::from_millis(100));
         let roll = app.world().get::<Locomotion>(player).unwrap().roll.unwrap();
-        assert_eq!(roll.pose, RollDirection::Right);
-        assert!((feet(&app, player).xz() - start.xz()).distance(-0.3 * Vec2::X) < 1e-4);
+        assert_eq!(roll.pose, RollDirection::Forward);
+        assert!((feet(&app, player).xz() - start.xz()).distance(0.75 * Vec2::Y) < 1e-4);
 
-        // A route supplies the direction when there is no WASD intent.
-        // Relative to an avatar now facing world +X, a -Z waypoint is left.
+        // The roll key overrides the route and cancels its waypoints.
+        // Relative to an avatar now facing world +X, the forward roll travels +X.
         let (mut app, player) = responsive_app();
         let start = feet(&app, player);
         app.world_mut()
@@ -1462,11 +1540,11 @@ mod tests {
         );
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyB);
+            .press(KeyCode::Digit2);
         advance_update(&mut app, Duration::from_millis(100));
         let roll = app.world().get::<Locomotion>(player).unwrap().roll.unwrap();
-        assert_eq!(roll.pose, RollDirection::Left);
-        assert!((feet(&app, player).xz() - start.xz()).distance(-0.3 * Vec2::Y) < 1e-4);
+        assert_eq!(roll.pose, RollDirection::Forward);
+        assert!((feet(&app, player).xz() - start.xz()).distance(0.75 * Vec2::X) < 1e-4);
         assert!(
             !app.world()
                 .get::<MoveOrder>(player)
@@ -1483,7 +1561,7 @@ mod tests {
         let start = feet(&app, player);
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyB);
+            .press(KeyCode::Digit2);
         advance_update(&mut app, Duration::from_millis(40));
         assert!(feet(&app, player).xz().distance(start.xz()) > 0.05);
         let gait = app.world().get::<Locomotion>(player).expect("player").gait;
@@ -1500,11 +1578,11 @@ mod tests {
                 .insert(effort::CarryLoad(load));
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
-                .press(KeyCode::KeyB);
+                .press(KeyCode::Digit2);
             advance_update(&mut app, Duration::from_millis(20));
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
-                .clear_just_pressed(KeyCode::KeyB);
+                .clear_just_pressed(KeyCode::Digit2);
             for _ in 0..50 {
                 advance_update(&mut app, Duration::from_millis(20));
             }
@@ -1536,13 +1614,13 @@ mod tests {
                 .stand_still();
             {
                 let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-                keys.release(KeyCode::KeyB);
-                keys.press(KeyCode::KeyB);
+                keys.reset(KeyCode::Digit2);
+                keys.press(KeyCode::Digit2);
             }
             advance_update(app, Duration::from_millis(20));
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
-                .clear_just_pressed(KeyCode::KeyB);
+                .clear_just_pressed(KeyCode::Digit2);
             for _ in 0..50 {
                 advance_update(app, Duration::from_millis(20));
             }
@@ -1589,7 +1667,7 @@ mod tests {
         ));
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyB);
+            .press(KeyCode::Digit2);
         advance_update(&mut app, Duration::from_millis(750));
         let at = feet(&app, player);
         assert!(
@@ -1605,7 +1683,7 @@ mod tests {
         );
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .clear_just_pressed(KeyCode::KeyB);
+            .clear_just_pressed(KeyCode::Digit2);
         advance_update(&mut app, Duration::from_millis(20));
         assert_eq!(
             app.world()
@@ -1628,8 +1706,7 @@ mod tests {
             .translation = start;
         {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            keys.press(KeyCode::KeyA);
-            keys.press(KeyCode::KeyB);
+            keys.press(KeyCode::KeyE);
         }
         advance_update(&mut app, Duration::from_millis(100));
         assert_eq!(feet(&app, player).xz(), start.xz());
@@ -1648,7 +1725,7 @@ mod tests {
         {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             keys.press(KeyCode::Space);
-            keys.press(KeyCode::KeyB);
+            keys.press(KeyCode::Digit2);
         }
         advance_update(&mut app, Duration::from_millis(20));
         let motion = app.world().get::<Locomotion>(player).expect("motion");
@@ -1658,13 +1735,13 @@ mod tests {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             keys.release(KeyCode::Space);
             keys.clear_just_pressed(KeyCode::Space);
-            keys.release(KeyCode::KeyB);
-            keys.press(KeyCode::KeyB);
+            keys.release(KeyCode::Digit2);
+            keys.press(KeyCode::Digit2);
         }
         advance_update(&mut app, Duration::from_millis(20));
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .clear_just_pressed(KeyCode::KeyB);
+            .clear_just_pressed(KeyCode::Digit2);
         for _ in 0..60 {
             advance_update(&mut app, Duration::from_millis(20));
             assert!(

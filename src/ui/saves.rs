@@ -32,6 +32,7 @@ impl Plugin for SavesPlugin {
                 // The web build keeps no saves: no lists to open.
                 (open_save_menu, open_load_menu)
                     .run_if(|| cfg!(not(target_arch = "wasm32")))
+                    .run_if(not(in_state(crate::states::PausePage::ConfirmQuit)))
                     .run_if(in_state(SaveMenu::Closed))
                     .run_if(in_state(AppState::InGame))
                     .run_if(in_state(CutScene::Off)),
