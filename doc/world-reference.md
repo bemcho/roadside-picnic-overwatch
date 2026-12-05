@@ -1987,7 +1987,10 @@ the stalker stands still.
   (`influence::plain_rows`), on purpose: a plain patch has no soil look, so
   it keeps its pillars and is never only a cloud; the clouded ones keep
   the cracked soil. Everything else of a heat patch is unchanged (haze,
-  whine, steam after rain, effect, K, the nut's reveal). The count comes from
+  whine, steam after rain, effect, K, the nut's reveal). GPU cost, measured 2026-12-05 on the RTX 2060 with the
+  tier forced (`--gpu-tier modest` and `strong`, standing 12 m from the 18.6 m four-cloud patch, row 122, while
+  other jobs compiled): `gpu_ms` median 12.2 and p95 15.3 ms on both tiers, inside the 16.7 ms budget, so the
+  clouds need no thinner shells on the Modest tier (a weaker card than the proxy is unmeasured). The count comes from
   the patch's radius (`cloud_count`, the real heat rows run 7.3 to 19.2 m):
   1 under 10 m, 2 under 13 m, 3 under 16 m, 4 above. Each cloud is a child of
   the patch, a soft puff about 4.7 m wide and 2.4 m tall (the mesh scaled 3x; one shared mesh of five overlapping
