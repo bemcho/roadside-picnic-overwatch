@@ -537,18 +537,22 @@ mod tests {
         // a thick fog gives a big patch 1 and a small one half.
         assert_eq!(vapor_strength(0.0, 12.0), 0.0);
         assert_eq!(vapor_strength(0.7, 12.0), 1.0);
-        assert_eq!(vapor_strength(0.7, 6.0), 0.5);
+        // 4 m is below the clamp (4/12 = 0.33 -> 0.5), 24 m above it (-> 1.0), 9 m on the ratio itself.
+        assert_eq!(vapor_strength(0.7, 4.0), 0.5);
+        assert_eq!(vapor_strength(0.7, 9.0), 0.75);
+        assert_eq!(vapor_strength(0.7, 24.0), 1.0);
         let fluff = || pillared(Vec3::new(10.0, 0.0, 0.0), 12.0);
         let fog = vapor_sources(Vec3::ZERO, 0.0, [fluff()].into_iter());
         assert_eq!(fog, VaporFog::default(), "pillars: no fog, no vapor");
         let fog = vapor_sources(Vec3::ZERO, 0.7, [fluff()].into_iter());
         assert_eq!(fog.sources[0].w, 1.0);
-        let small = vapor_sources(Vec3::ZERO, 0.7, [pillared(Vec3::X, 6.0)].into_iter());
+        let small = vapor_sources(Vec3::ZERO, 0.7, [pillared(Vec3::X, 4.0)].into_iter());
         assert_eq!(small.sources[0].w, 0.5);
     }
 
     /// The rows below row 151 that keep their pillars: the plain heat rows
-    /// (`PINNED` in `zone/influence.rs`), written out.
+    /// (`PINNED` in `zone/influence.rs`), written out. Kept equal to `PINNED`'s HeatPatch rows by hand and
+    /// never derived from the code (`keeps_pillars`): a change to either must show here.
     const PILLARED_BELOW_151: [u16; 12] = [82, 85, 88, 96, 106, 111, 117, 121, 129, 141, 147, 150];
 
     #[test]
