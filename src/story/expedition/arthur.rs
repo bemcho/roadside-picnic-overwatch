@@ -662,6 +662,8 @@ mod tests {
     fn he_walks_crawls_and_runs_as_red_did_but_no_faster_than_he_can_catch_up() {
         assert_eq!(follow_gait(Gait::Prone), Gait::Crawl);
         assert_eq!(follow_gait(Gait::Climb), Gait::Walk);
+        assert_eq!(follow_gait(Gait::CrouchIdle), Gait::Walk);
+        assert_eq!(follow_gait(Gait::CrouchWalk), Gait::Walk);
         assert_eq!(pace(Gait::Crawl), Player::default().crawl_speed);
         assert_eq!(pace(Gait::Walk), Player::default().walk_speed);
         assert_eq!(pace(Gait::Run), CATCH_UP);
