@@ -602,7 +602,8 @@ mod tests {
     fn the_fog_covers_the_whole_sheet_one_texel_per_survey_cell() {
         let size = fog_size();
         assert_eq!(size, UVec2::splat(108));
-        assert!(size.x as f32 * SURVEY_CELL >= SHEET_SIZE.x * METERS_PER_PIXEL);
+        // Covers the sheet to within the f32 noise of 1440 * 2.4 (see `fog_size`).
+        assert!(size.x as f32 * SURVEY_CELL >= SHEET_SIZE.x * METERS_PER_PIXEL - 0.01);
     }
 
     #[test]
