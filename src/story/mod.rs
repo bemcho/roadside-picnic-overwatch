@@ -122,7 +122,7 @@ pub(crate) struct Facts {
     pub aboard: bool,
     pub galosh: Vec2,
     pub stalker: Vec2,
-    /// Within reach of the full empty and pressing E.
+    /// Within reach of the full empty and pressing F.
     pub lifting: bool,
     /// Kirill stands at the full empty's other side.
     pub kirill_ready: bool,
@@ -173,7 +173,7 @@ pub(crate) fn next_stage(stage: Stage, facts: Facts) -> Option<Stage> {
         {
             Some(Stage::Garage)
         }
-        // On foot (`claim_lift` keeps that E from boarding a galosh beside it).
+        // On foot (`claim_lift` keeps that F from boarding a galosh beside it).
         Stage::Garage if facts.lifting && !facts.aboard => Some(Stage::Lifting),
         Stage::Lifting if facts.kirill_ready && !facts.aboard => Some(Stage::Carry),
         Stage::Carry if facts.aboard && facts.seconds > 2.0 => Some(Stage::Return),
@@ -302,16 +302,16 @@ fn despawn_story(mut commands: Commands, roots: Query<Entity, With<StoryRoot>>) 
     }
 }
 
-/// How near the full empty an E on foot lifts it.
+/// How near the full empty an F on foot lifts it.
 const LIFT_REACH: f32 = 2.0;
 
-/// An E by the full empty in the Garage (`claim_lift`).
+/// An F by the full empty in the Garage (`claim_lift`).
 #[derive(Message)]
 struct LiftEmpty;
 
 type OnFoot = (With<Player>, Without<Driving>, Without<ExclusiveAvatarPose>);
 
-/// In the Garage an E on foot by the full empty lifts it: the key is taken
+/// In the Garage an F on foot by the full empty lifts it: the key is taken
 /// before `interact_vehicle` reads it, or a galosh parked beside the empty
 /// would take the stalker aboard instead. Physical recovery owns a downed
 /// stalker, so the player can lift the empty only after that owner releases.
@@ -321,14 +321,14 @@ fn claim_lift(
     stalkers: Query<&Transform, OnFoot>,
     mut lifts: MessageWriter<LiftEmpty>,
 ) {
-    if chapter.stage != Stage::Garage || !keys.just_pressed(KeyCode::KeyE) {
+    if chapter.stage != Stage::Garage || !keys.just_pressed(KeyCode::KeyF) {
         return;
     }
     let Ok(stalker) = stalkers.single() else {
         return;
     };
     if stalker.translation.xz().distance(garage::full_empty().xz()) < LIFT_REACH {
-        keys.clear_just_pressed(KeyCode::KeyE);
+        keys.clear_just_pressed(KeyCode::KeyF);
         lifts.write(LiftEmpty);
     }
 }
@@ -696,16 +696,16 @@ mod tests {
             .id();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyE);
+            .press(KeyCode::KeyF);
         app.update();
         assert!(
             app.world().resource::<Messages<LiftEmpty>>().is_empty(),
-            "physical recovery owns the actor, so E cannot lift the full empty"
+            "physical recovery owns the actor, so F cannot lift the full empty"
         );
         assert!(
             app.world()
                 .resource::<ButtonInput<KeyCode>>()
-                .just_pressed(KeyCode::KeyE),
+                .just_pressed(KeyCode::KeyF),
             "a blocked lift must not consume the input"
         );
 
@@ -714,13 +714,13 @@ mod tests {
             .entity_mut(player)
             .remove::<crate::player::ExclusiveAvatarPose>();
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        keys.release(KeyCode::KeyE);
+        keys.release(KeyCode::KeyF);
         keys.clear();
-        keys.press(KeyCode::KeyE);
+        keys.press(KeyCode::KeyF);
         app.update();
         let keys = app.world().resource::<ButtonInput<KeyCode>>();
         assert!(
-            !keys.just_pressed(KeyCode::KeyE),
+            !keys.just_pressed(KeyCode::KeyF),
             "the galosh never sees it"
         );
         let lifts = app.world().resource::<Messages<LiftEmpty>>();
@@ -786,7 +786,7 @@ mod tests {
         assert_eq!(
             at(Stage::Garage, boarding),
             None,
-            "an E that boards lifts nothing"
+            "an F that boards lifts nothing"
         );
         let ready = Facts {
             kirill_ready: true,
@@ -804,7 +804,7 @@ mod tests {
             None,
             "on foot"
         );
-        assert_eq!(at(Stage::Carry, aboard(landing)), None, "not on the same E");
+        assert_eq!(at(Stage::Carry, aboard(landing)), None, "not on the same F");
         let loaded = Facts {
             seconds: 5.0,
             ..aboard(landing)

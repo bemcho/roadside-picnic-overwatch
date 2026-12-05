@@ -597,7 +597,7 @@ mod tests {
     #[test]
     // The locker's posts overlap no prop or table pillar and its body no
     // table top; the check can fail (the first try, z = 2.0, sat on a table),
-    // and the stalker can stand in front of it, within E's reach.
+    // and the stalker can stand in front of it, within F's reach.
     fn the_stash_locker_overlaps_no_table_or_prop_and_can_be_reached() {
         let pose = locker_pose();
         let others = other_circles();

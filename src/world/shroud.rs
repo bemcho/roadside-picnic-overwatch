@@ -101,7 +101,7 @@ fn toggle_shroud(
     shroud: Res<State<Shroud>>,
     mut next: ResMut<NextState<Shroud>>,
 ) {
-    if keys.just_pressed(KeyCode::KeyV) {
+    if keys.just_pressed(KeyCode::F7) {
         next.set(match shroud.get() {
             Shroud::Covered => Shroud::Lifted,
             Shroud::Lifted => Shroud::Covered,

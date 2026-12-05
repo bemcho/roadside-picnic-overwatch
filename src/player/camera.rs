@@ -202,7 +202,7 @@ pub(super) fn pan_camera(
         orbit.free_focus = None;
         return;
     }
-    if keys.just_pressed(KeyCode::KeyF) {
+    if keys.just_pressed(KeyCode::KeyP) {
         orbit.free_focus = match orbit.free_focus {
             Some(_) => None,
             None => players.single().ok().map(|player| player.translation.xz()),
@@ -465,9 +465,9 @@ mod tests {
 
         let press_f = |app: &mut App| {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            keys.release(KeyCode::KeyF);
+            keys.release(KeyCode::KeyP);
             keys.clear();
-            keys.press(KeyCode::KeyF);
+            keys.press(KeyCode::KeyP);
             app.update();
             app.world()
                 .get::<OrbitCamera>(camera)

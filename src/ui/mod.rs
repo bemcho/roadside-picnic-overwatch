@@ -11,6 +11,7 @@ mod map;
 mod map_pins;
 mod map_view;
 pub(crate) use map::map_is_open;
+mod pause;
 mod saves;
 mod splash;
 pub mod text;
@@ -106,7 +107,7 @@ struct ArtifactReadoutDescription;
 
 /// Root marker for the pause menu overlay.
 #[derive(Component)]
-struct PauseMenuRoot;
+pub(super) struct PauseMenuRoot;
 
 /// A UI root's layout mode before the death splash took the screen.
 #[derive(Component)]
@@ -117,6 +118,7 @@ impl Plugin for UiPlugin {
         app.add_plugins((
             splash::SplashPlugin,
             saves::SavesPlugin,
+            pause::PausePlugin,
             inventory::InventoryPlugin,
             curtain::CurtainPlugin,
             FrameTimeDiagnosticsPlugin::new(20),
@@ -187,9 +189,7 @@ impl Plugin for UiPlugin {
             (death::restore_colour, restore_other_ui),
         )
         .add_systems(OnEnter(CutScene::Playing), (hide_hud, map::close_map))
-        .add_systems(OnExit(CutScene::Playing), show_hud)
-        .add_systems(OnEnter(InGamePhase::Paused), spawn_pause_menu)
-        .add_systems(OnExit(InGamePhase::Paused), despawn_pause_menu);
+        .add_systems(OnExit(CutScene::Playing), show_hud);
     }
 }
 
@@ -352,12 +352,13 @@ fn spawn_hud(mut commands: Commands) {
         // Bottom-left corner: controls hint.
         hud.spawn((
             HudControls,
-            Text::new(text::HUD_CONTROLS_HINT),
+            Text::new(text::controls_hint(false, false)),
             TextFont {
                 font_size: FontSize::Px(16.0),
                 ..default()
             },
-            TextColor(Color::srgb(0.7, 0.7, 0.65)),
+            TextColor(Color::srgb(0.94, 0.94, 0.88)),
+            TextShadow::default(),
             Node {
                 position_type: PositionType::Absolute,
                 bottom: Val::Px(12.0),
@@ -664,6 +665,7 @@ fn update_vehicle_prompt(
     (seats, stranded): (Query<(&Transform, &Seat)>, Query<&Stranded>),
     mut prompts: Query<&mut Text, (With<VehiclePrompt>, Without<HudControls>)>,
     mut controls: Query<&mut Text, With<HudControls>>,
+    mut previous_hint: Local<Option<(bool, bool)>>,
 ) {
     let (Ok((feet, locomotion, driving)), Ok(mut prompt), Ok(mut controls)) =
         (player.single(), prompts.single_mut(), controls.single_mut())
@@ -688,17 +690,13 @@ fn update_vehicle_prompt(
     } else {
         ""
     };
-    let controls_hint = match (driving, *audio == AudioMode::Muted) {
-        (false, false) => text::HUD_CONTROLS_HINT,
-        (false, true) => text::HUD_CONTROLS_MUTED,
-        (true, false) => text::HUD_DRIVER_CONTROLS,
-        (true, true) => text::HUD_DRIVER_MUTED,
-    };
+    let muted = *audio == AudioMode::Muted;
     if prompt.0 != hint {
         prompt.0 = hint.to_owned();
     }
-    if controls.0 != controls_hint {
-        controls.0 = controls_hint.to_owned();
+    if previous_hint.as_ref() != Some(&(driving, muted)) {
+        controls.0 = text::controls_hint(driving, muted);
+        *previous_hint = Some((driving, muted));
     }
 }
 
@@ -909,77 +907,6 @@ fn nearest_artifact<'a>(
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, index)| index)
-}
-
-fn spawn_pause_menu(mut commands: Commands) {
-    let root = commands
-        .spawn((
-            PauseMenuRoot,
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                ..default()
-            },
-        ))
-        .id();
-
-    commands.entity(root).with_children(|menu| {
-        // Dimmed full-screen backdrop.
-        menu.spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Px(0.0),
-                left: Val::Px(0.0),
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
-        ));
-
-        // Centered "PAUSED" label.
-        menu.spawn((
-            Text::new(text::PAUSE_TITLE),
-            TextLayout::justify(Justify::Center),
-            TextFont {
-                font_size: FontSize::Px(40.0),
-                ..default()
-            },
-            TextColor(Color::srgb(0.9, 0.9, 0.85)),
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Percent(45.0),
-                left: Val::Percent(0.0),
-                width: Val::Percent(100.0),
-                ..default()
-            },
-        ));
-
-        // Below it: resume hint.
-        menu.spawn((
-            Text::new(text::PAUSE_HINT),
-            TextLayout::justify(Justify::Center),
-            TextFont {
-                font_size: FontSize::Px(18.0),
-                ..default()
-            },
-            TextColor(Color::srgb(0.7, 0.7, 0.65)),
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Percent(52.0),
-                left: Val::Percent(0.0),
-                width: Val::Percent(100.0),
-                ..default()
-            },
-        ));
-    });
-}
-
-fn despawn_pause_menu(mut commands: Commands, roots: Query<Entity, With<PauseMenuRoot>>) {
-    for root in &roots {
-        commands.entity(root).despawn();
-    }
 }
 
 #[cfg(test)]
@@ -1346,7 +1273,7 @@ pub(crate) mod tests {
     #[test]
     fn the_pause_menu_is_laid_out_as_ui() {
         let mut world = World::new();
-        RunSystemOnce::run_system_once(&mut world, spawn_pause_menu)
+        RunSystemOnce::run_system_once(&mut world, pause::spawn_pause_menu)
             .expect("the pause menu spawns");
         let mut roots = world.query_filtered::<Has<Node>, With<PauseMenuRoot>>();
         let rooted = roots.iter(&world).collect::<Vec<_>>();

@@ -833,7 +833,6 @@ mod tests {
             .insert_resource(fixture.dropped.clone())
             .insert_resource(fixture.wrecks.clone())
             .insert_resource(fixture.fleet)
-            .add_systems(Update, crate::quit_on_q)
             .add_systems(
                 Last,
                 (request_autosave, save_progress.run_if(on_message::<SaveTo>)).chain(),
@@ -876,9 +875,7 @@ mod tests {
             .resource_mut::<NextState<InGamePhase>>()
             .set(InGamePhase::Dead);
         app.update();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyQ);
+        app.world_mut().write_message(AppExit::Success);
         app.update();
         let saved = slots::list()
             .into_iter()
