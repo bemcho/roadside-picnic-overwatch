@@ -46,8 +46,6 @@ of `todo-issues.md`, delete that entry there in the same commit.
 
 ### Responsive avatar and selective ragdolls
 
-- [ ] **[agent-2]** **Narrow the stalker’s stance on the first walking step and vary the standing idle.** As walking starts, draw the feet closer together into the walking stance. On stopping, settle back into the existing wider stance. Between stretches of quiet standing, occasionally play a varied gesture such as touching the nose or scratching the head, or a warm-up such as a squat, stretch or set of push-ups. A movement or roll input should interrupt the animation immediately. Verify the start, stop and interruption in a close-up playtest, including an idle long enough to show both a hand gesture and a warm-up.
-
 **Agent 2:** A1–A6 are verified; A5's controlled roll and A6's interruptible
 pickup evidence are in
 `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A5-A6-factory/`.
