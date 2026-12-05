@@ -129,7 +129,7 @@ impl AnomalyKind {
         }
     }
 
-    /// Its tell shows from afar, so it is known from the start.
+    /// Its tell shows from afar (the map still waits for the stalker's own find).
     pub(crate) fn obvious(self) -> bool {
         matches!(
             self,
@@ -621,6 +621,10 @@ pub(crate) fn record_found(
         }
     }
 }
+
+/// The stalker's own death in an anomaly puts it on the map. Another's death
+/// (crew, Arthur), a Mutt's or a wreck's does not.
+pub(super) fn find_killer(_deaths: MessageReader<Died>, _commands: Commands) {}
 
 /// Spends grinders and ghosts, and times the bolts; a bolt discharges as it
 /// strikes.
@@ -1275,7 +1279,7 @@ mod tests {
             .query_filtered::<(), (With<Anomaly>, With<Found>)>()
             .iter(&world)
             .count();
-        assert_eq!(found, 1, "the bald gave itself away");
+        assert_eq!(found, 0, "a companion's death puts nothing on the map");
     }
 
     #[test]
@@ -1623,6 +1627,73 @@ mod tests {
         cycle.calm_until = 20.0 + GHOST_PERIOD - GHOST_ACTIVE;
         assert!(phase(&cycle, 30.0).calm);
         assert!(!phase(&cycle, cycle.calm_until + 1.0).calm);
+    }
+
+    /// Runs `find_killer` over `died`, and says which anomaly indices came out found.
+    fn found_after(died: Died) -> Vec<u16> {
+        let mut world = World::new();
+        world.init_resource::<Messages<Died>>();
+        for index in [3, 5] {
+            world.spawn(Anomaly::new(AnomalyKind::MosquitoBald, index));
+        }
+        world.write_message(died);
+        world
+            .run_system_cached(find_killer)
+            .expect("the system runs");
+        world.flush();
+        world
+            .query_filtered::<&Anomaly, With<Found>>()
+            .iter(&world)
+            .map(|anomaly| anomaly.index)
+            .collect()
+    }
+
+    fn death(who: Who, cause: Cause) -> Died {
+        Died {
+            who,
+            cause,
+            at: Vec3::ZERO,
+        }
+    }
+
+    #[test]
+    // map-find-tests: the stalker's own death in an anomaly puts it on the map.
+    fn the_stalkers_death_in_an_anomaly_finds_it() {
+        let bald = AnomalyKind::MosquitoBald;
+        let killed = death(Who::Stalker, Cause::Anomaly { kind: bald, index: 5 });
+        assert_eq!(found_after(killed), vec![5]);
+        let stopped = death(Who::Stalker, Cause::HeartFailure { index: 3 });
+        assert_eq!(found_after(stopped), vec![3]);
+    }
+
+    #[test]
+    // Another's death (crew, Arthur), or one by a gun, finds nothing.
+    fn a_crew_members_or_other_death_finds_nothing() {
+        let bald = AnomalyKind::MosquitoBald;
+        for who in [Who::Arthur, Who::Kirill, Who::Tender] {
+            let killed = death(who, Cause::Anomaly { kind: bald, index: 5 });
+            assert!(found_after(killed).is_empty(), "{who:?}");
+        }
+        assert!(found_after(death(Who::Stalker, Cause::Gun)).is_empty());
+    }
+
+    #[test]
+    // map-find-tests: no find by distance, and none by the obvious kinds at start.
+    fn nothing_is_found_at_the_start_or_by_walking_close() {
+        let mut world = World::new();
+        world.insert_resource(Terrain::new());
+        world.spawn(ZoneRoot);
+        world
+            .run_system_cached(spawn_anomalies)
+            .expect("the system runs");
+        world.flush();
+        let all = world.query::<&Anomaly>().iter(&world).count();
+        assert!(all > 0);
+        let found = world
+            .query_filtered::<(), (With<Anomaly>, With<Found>)>()
+            .iter(&world)
+            .count();
+        assert_eq!(found, 0, "not even the obvious kinds");
     }
 
     #[test]

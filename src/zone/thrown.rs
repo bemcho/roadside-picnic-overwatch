@@ -32,6 +32,13 @@ const WET_DEPTH: f32 = 0.05;
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ThrowItem(pub Collectible);
 
+/// A thing the stalker laid down (U, R) at this ground point.
+#[derive(Message, Clone, Copy, Debug)]
+pub(crate) struct Landed(pub Vec2);
+
+/// A thing laid down on an anomaly's ground gives it away.
+pub(super) fn find_by_landing(_landed: MessageReader<Landed>) {}
+
 /// A throw with the pointer's ground point, which may lie past the range.
 #[derive(Message, Clone, Copy, Debug)]
 pub(super) struct ThrowAt {
