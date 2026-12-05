@@ -2886,7 +2886,13 @@ Why it is built this way:
   save's `dropped` lines restore `Dropped`. J (`ThrowItem`, `zone/thrown.rs`)
   takes the same `lay_down` path at the aim cross's landing point, with a
   cosmetic `Flight` arc on the entity that `place_dropped` skips. `Grace` holds a just-dropped
-  thing out of `collect_on_foot` until the stalker steps out of its reach once.
+  thing out of `collect_on_foot` until the stalker steps out of its reach once;
+  a thing a wet or off-map throw sent home is held for `RETURN_SETTLE_SECONDS`
+  (`Grace::settle`, ticked by `collect_on_foot`) instead, since it lies at its
+  baked spot, not in `Dropped`. R's stone throw reuses `Flight` and `fly_thrown`:
+  `carry_props` writes `StoneThrown`, `world/dressing/moved.rs`
+  `launch_thrown_stones` flies the drawn placed stone (collider off until
+  `solidify_landed_stones`).
   The list (`ui/inventory.rs`) is `InventoryView`, a sub-state of
   `InGame` apart from `InGamePhase` so the game runs on under it;
   `toggle_pause` ignores an Esc while it is open. The save's `carried` line

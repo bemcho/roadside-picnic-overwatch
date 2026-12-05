@@ -31,7 +31,9 @@ const FLIGHT_SECONDS: f32 = 0.8;
 /// How high the arc rises over the straight line, in meters.
 const ARC_HEIGHT: f32 = 1.5;
 /// Water deeper than this takes a landing, as for a nut's splash.
-const WET_DEPTH: f32 = 0.05;
+pub(super) const WET_DEPTH: f32 = 0.05;
+/// How high above the stalker's feet a thrown thing leaves the hand, in meters.
+pub(super) const HAND_HEIGHT: f32 = 1.5;
 
 /// The stalker asks to throw a carried thing (J).
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,13 +74,32 @@ pub(crate) struct Thrown(pub Collectible);
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ThrowRefused(pub Collectible);
 
-/// A thing on its arc; `place_dropped` leaves it alone until it lands.
+/// A thing on its arc; `place_dropped` leaves it alone until it lands. A
+/// stone thrown with R flies it too (`world::dressing::moved`).
 #[derive(Component)]
-pub(super) struct Flight {
+pub(crate) struct Flight {
     from: Vec3,
     to: Vec3,
     t: f32,
     on: Landing,
+}
+
+impl Flight {
+    /// A flight from the hand at `from` to the ground at `to`, which comes
+    /// down `on` what its landing sound is.
+    pub(crate) fn new(from: Vec3, to: Vec3, on: Landing) -> Self {
+        Self {
+            from,
+            to,
+            t: 0.0,
+            on,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn to(&self) -> Vec3 {
+        self.to
+    }
 }
 
 /// Everything a throw says.
@@ -135,7 +156,7 @@ pub(super) fn throw_carried(
         asks.clear();
         return;
     };
-    let hand = stalker.translation + Vec3::Y * 1.5;
+    let hand = stalker.translation + Vec3::Y * HAND_HEIGHT;
     for &ThrowAt { item, target } in asks.read() {
         if !inventory.carried().contains(&item) {
             continue;

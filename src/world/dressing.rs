@@ -520,7 +520,15 @@ impl Plugin for DressingPlugin {
             // Also while paused: a save loaded in place moves props back.
             .add_systems(
                 Update,
-                (moved::hide_moved_rows, moved::draw_placed_props)
+                (
+                    moved::hide_moved_rows,
+                    (
+                        moved::draw_placed_props,
+                        moved::launch_thrown_stones,
+                        moved::solidify_landed_stones,
+                    )
+                        .chain(),
+                )
                     .run_if(resource_exists::<DressingTiles>)
                     .run_if(resource_exists::<Inventory>)
                     .run_if(resource_exists::<PlacedProps>)

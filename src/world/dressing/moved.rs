@@ -9,9 +9,10 @@ use super::rows::ROWS;
 use super::{Carryable, DressingTiles, Row, dress_item};
 use crate::world::collision::Collider;
 use crate::world::terrain::Terrain;
-use crate::zone::carry::{PlacedProps, is_moved};
+use crate::zone::carry::{PlacedProps, StoneThrown, is_moved};
 use crate::zone::inventory::Inventory;
 use crate::zone::locker::Stored;
+use crate::zone::thrown::Flight;
 
 /// Hides each baked carryable row that is carried or placed, and shows it
 /// again once it is not (a save loaded in place, the oldest mark past the
@@ -100,6 +101,49 @@ pub(super) fn draw_placed_props(
             ChildOf(tiles.root),
         ));
         dress_item(&mut item, &row, pose, look);
+    }
+}
+
+/// Sends each stone just thrown (R) flying from the stalker's hand to where
+/// it was drawn, as a thrown thing flies (`zone::thrown::fly_thrown`). Runs
+/// after `draw_placed_props`, so the drawn stone exists. A stone in the air is
+/// not solid: its pillars would hang at the stalker's own place.
+pub(super) fn launch_thrown_stones(
+    mut commands: Commands,
+    mut thrown: MessageReader<StoneThrown>,
+    mut stones: Query<(Entity, &Carryable, &mut Transform)>,
+) {
+    for &StoneThrown { row, from, on } in thrown.read() {
+        let Some((stone, _, mut pose)) = stones
+            .iter_mut()
+            .find(|(_, prop, _)| prop.placed && prop.row == row)
+        else {
+            continue;
+        };
+        commands
+            .entity(stone)
+            .insert(Flight::new(from, pose.translation, on))
+            .remove::<Collider>();
+        pose.translation = from;
+    }
+}
+
+/// Makes a stone solid again once its flight ends (it came down, or a save
+/// loaded in place cut it short), as it was drawn.
+pub(super) fn solidify_landed_stones(
+    mut commands: Commands,
+    mut landed: RemovedComponents<Flight>,
+    stones: Query<&Carryable, Without<Collider>>,
+) {
+    for stone in landed.read() {
+        let pillars = stones
+            .get(stone)
+            .ok()
+            .and_then(|prop| ROWS.get(usize::from(prop.row)))
+            .and_then(|row| row.look.solid());
+        if let Some(solid) = pillars {
+            commands.entity(stone).insert(Collider(solid.pillars));
+        }
     }
 }
 
@@ -208,5 +252,61 @@ mod tests {
         *app.world_mut().resource_mut::<Stored>() = loaded;
         app.update();
         assert!(hidden(&app, entity), "after a load with the prop stashed");
+    }
+
+    #[test]
+    // A stone thrown with R leaves the hand and flies to where it was drawn,
+    // not solid in the air; its flight over, it stands solid as drawn.
+    fn a_thrown_stone_flies_unsolid_and_comes_down_solid() {
+        let (row, pillars) = (0..dressing_row_count())
+            .find_map(|id| {
+                crate::world::carryable(id)?;
+                Some((id, ROWS.get(usize::from(id))?.look.solid()?.pillars))
+            })
+            .expect("a solid carryable row");
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<StoneThrown>()
+            .add_systems(
+                Update,
+                (launch_thrown_stones, solidify_landed_stones).chain(),
+            );
+        let (hand, landing) = (Vec3::new(1.0, 1.5, 2.0), Vec3::new(9.0, 0.2, 2.0));
+        let spawn = |app: &mut App, row: u16, placed: bool| {
+            app.world_mut()
+                .spawn((
+                    Carryable { row, placed },
+                    Transform::from_translation(landing),
+                    Collider(pillars),
+                ))
+                .id()
+        };
+        // The baked row of the same number is no stone of the throw's.
+        let baked = spawn(&mut app, row, false);
+        let stone = spawn(&mut app, row, true);
+        app.world_mut().write_message(StoneThrown {
+            row,
+            from: hand,
+            on: crate::zone::Landing::Ground,
+        });
+        app.update();
+        let flight = app.world().get::<Flight>(stone).expect("it flies");
+        assert_eq!(flight.to(), landing, "to where it was drawn");
+        assert_eq!(
+            app.world().get::<Transform>(stone).expect("it").translation,
+            hand
+        );
+        assert!(
+            app.world().get::<Collider>(stone).is_none(),
+            "not solid in the air"
+        );
+        assert!(
+            app.world().get::<Flight>(baked).is_none(),
+            "the baked row stays"
+        );
+        assert!(app.world().get::<Collider>(baked).is_some());
+        app.world_mut().entity_mut(stone).remove::<Flight>();
+        app.update();
+        assert!(app.world().get::<Collider>(stone).is_some(), "solid again");
     }
 }

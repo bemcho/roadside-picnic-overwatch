@@ -57,7 +57,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
   mask; a lead canister or boards need a helper), or with none there put the
   last one taken down a step ahead, toward the pointer, to mark an anomaly; a
-  stone is thrown instead to where the pointer's aim cross lies (12 m at most)
+  stone is thrown instead, in an arc, to where the pointer's aim cross lies (12 m at most)
 - **Ctrl** (hold) — crawl prone
 - **F** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
@@ -98,7 +98,8 @@ stalker's world position (X, Y, Z in meters; Y is up).
   where the aim cross would lie (12 m at most) and lies there like a dropped
   thing; a big thing is too heavy (U sets it down); inside an anomaly it gives
   the anomaly away and lies in it, out of reach; in deep water or off the map
-  it goes back to its baked spot
+  it goes back to its baked spot and is left alone a few seconds (3 s) before
+  it can be taken again
 - **M** — open / close the Harmont map, found anomalies pencilled on it
   roughly (a few metres off, size rounded); an anomaly is found only by the
   stalker's own act (dying in it, or a nut, stone or other thing they threw or

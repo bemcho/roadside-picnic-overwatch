@@ -2300,12 +2300,19 @@ the stalker stands still.
   (`aim::landing_point`, held to the nuts' `RANGE` of 12 m, on the drawn
   ground); the cross shows for it as for a nut (see the aim cross, Nuts). It is a marker only: the throw is placed
   at once, sets nothing off and has no anomaly hint; the slot is freed and
-  the save keeps it where it lies. A placed prop is taken again with R. While a row is carried, placed
+  the save keeps it where it lies. The eye sees the stone fly the arc a
+  thrown thing flies (`StoneThrown`, written by `carry_props` with the hand
+  at 1.5 m up and `landing_on(None, wet)`; `launch_thrown_stones` in
+  `world/dressing/moved.rs`, chained after `draw_placed_props`, puts a
+  `Flight` on the drawn stone, which `thrown::fly_thrown` flies in 0.8 s,
+  1.5 m high, with the clink or splash as it lands); the stone is not solid
+  in the air (its collider goes and `solidify_landed_stones` gives it back
+  when the flight ends), and R does not take a stone in the air
+  (`Without<Flight>`). A stone put down a step ahead does not fly. A placed prop is taken again with R. While a row is carried, placed
   or stashed, `hide_moved_rows` hides its baked entity and lifts its collider
   (the cairn stone's); `draw_placed_props` redraws every placed prop under
   the dressing root, grounded through `Row::pose` with no rise, whenever the
-  list changes. The map and the hints do not show them. Throwing a stone to
-  the pointer is queued.
+  list changes. The map and the hints do not show them.
   **Regenerate** (after any change to the anomalies, roads, sites or
   catalogue): (1) `WORLD_DUMP_DIR=<dir> cargo test --release dump_ --
   --ignored`; (2) in `~/Projects/Hobby/julia-projects`, `julia -t auto
@@ -2545,7 +2552,10 @@ the stalker stands still.
   A landing in water deeper than 0.05 m (a nut's splash depth) or past
   `TERRAIN_HALF_SIZE` leaves no record: the claim is released and the thing
   is at its baked spot again, with the sound written at once (`NutLanded`:
-  `Water` for a wet landing, a plain `Ground` clink for a dry off-map one),
+  `Water` for a wet landing, a plain `Ground` clink for a dry off-map one;
+  and `Grace::settle` leaves it untaken for `RETURN_SETTLE_SECONDS` (3 s,
+  `dropped.rs`), so a stalker standing within 1 m of its baked spot does not
+  take it straight back; once it has settled the ordinary pickup applies),
   and a jelly under the water marked `Found`: `nuts::landing_on` is the shared
   rule for what a nut or a thrown thing lands on (ground, water, bald) and
   for the sound; a thrown thing also marks any kind it lies in `Found`. A thing in

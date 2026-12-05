@@ -1641,7 +1641,7 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
   within 4 m. R's `carry_props` (`zone/carry.rs`) writes the same two
   messages for a dressing prop (`Hoard::Prop`, never claimed); a prop put
   down joins `PlacedProps` (resource, saved), which `world/dressing/moved.rs`
-  follows, so a load in place needs no message either. A carried cairn stone is thrown by R to `nuts::aim::landing_point` (the aim cross's point) instead of put 1 m ahead.
+  follows, so a load in place needs no message either. A carried cairn stone is thrown by R to `nuts::aim::landing_point` (the aim cross's point) instead of put 1 m ahead, flying the arc a thrown thing flies (`StoneThrown`, `moved::launch_thrown_stones`, `zone/thrown.rs` `Flight`).
 - Ask where the anomalies reach through `zone::field`: `AnomalyField` (a
   `SystemParam`: `edge_distance`, `within`, `near`) over every anomaly, found
   or not, or the pure `footprint_offset` / `footprint_edge` that `effect`
