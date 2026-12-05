@@ -121,6 +121,22 @@ fn throws_stone(feet: Vec3, pointer: Option<Vec3>, stone: bool) -> bool {
     stone && pointer.is_some_and(|at| (at - feet).xz().length() > PUT_AHEAD)
 }
 
+/// The flight a thrown stone makes to `at`, or none when it is put down.
+fn stone_thrown(
+    terrain: &Terrain,
+    row: u16,
+    feet: Vec3,
+    pointer: Option<Vec3>,
+    stone: bool,
+    at: Vec2,
+) -> Option<StoneThrown> {
+    throws_stone(feet, pointer, stone).then(|| StoneThrown {
+        row,
+        from: feet + Vec3::Y * HAND_HEIGHT,
+        on: landing_on(None, terrain.water_depth_at(at.x, at.y) > WET_DEPTH).0,
+    })
+}
+
 /// Where a prop comes to lie, and the turn it lies at. A stone with the
 /// pointer beyond `PUT_AHEAD` is thrown to where the aim cross lies
 /// (`aim::landing_point`, held to the nuts' `RANGE`); any other prop, or a
@@ -252,13 +268,8 @@ pub(super) fn carry_props(
     }) {
         inventory.put_down(item);
         landed.write(Landed(at));
-        if throws_stone(feet, aim, stone) {
-            let wet = pointer.terrain.water_depth_at(at.x, at.y) > WET_DEPTH;
-            flew.write(StoneThrown {
-                row: item.id,
-                from: feet + Vec3::Y * HAND_HEIGHT,
-                on: landing_on(None, wet).0,
-            });
+        if let Some(flight) = stone_thrown(&pointer.terrain, item.id, feet, aim, stone, at) {
+            flew.write(flight);
         }
     }
 }
@@ -490,6 +501,34 @@ mod tests {
         let mut inventory = Inventory::default();
         assert!(inventory.take(prop(boot), false).is_ok());
         assert!(!holds_stone(&inventory));
+    }
+
+    #[test]
+    // A thrown stone's flight starts at the hand and lands on ground, or on
+    // water where the point is deep; a stone put down makes none.
+    fn a_thrown_stone_flies_from_the_hand_onto_ground_or_water() {
+        let terrain = Terrain::new();
+        let feet = Vec3::new(40.0, 2.0, -20.0);
+        let aim = Some(feet + Vec3::X * 8.0);
+        let grid = || {
+            (-1500..1500)
+                .step_by(20)
+                .flat_map(|x| (-1500..1500).step_by(20).map(move |z| (x, z)))
+                .map(|(x, z)| Vec2::new(x as f32, z as f32))
+        };
+        let wet = grid()
+            .find(|at| terrain.water_depth_at(at.x, at.y) > 0.5)
+            .expect("water on the map");
+        let dry = grid()
+            .find(|at| terrain.water_depth_at(at.x, at.y) == 0.0)
+            .expect("dry ground on the map");
+        let flight = |at| stone_thrown(&terrain, 7, feet, aim, true, at).expect("a throw");
+        assert_eq!(flight(dry).from, feet + Vec3::Y * HAND_HEIGHT);
+        assert_eq!(flight(dry).row, 7);
+        assert_eq!(flight(dry).on, Landing::Ground);
+        assert_eq!(flight(wet).on, Landing::Water);
+        assert!(stone_thrown(&terrain, 7, feet, aim, false, dry).is_none());
+        assert!(stone_thrown(&terrain, 7, feet, None, true, dry).is_none());
     }
 
     /// A bald centred `at` metres in front of the stalker at the origin.
