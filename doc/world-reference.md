@@ -1481,8 +1481,8 @@ the stalker stands still.
   Beside the west row, a 5.25 × 3.5 m field-notes poster is backed against the
   south wall, facing into the hall and lit by a warm spotlight. Its original
   ink sketches and typewritten look, sound and behaviour of all ten anomalies
-  are baked into one image on a static mesh, not a popup or a render-to-texture
-  camera. The frame sits within the wall's existing collision clearance, and
+  are baked into one image on a static mesh. The field notes warn that some
+  anomalies give no sign before something falls in. The frame sits within the wall's existing collision clearance, and
   the aisle, exhibits and vehicle route stay open. The copy is
   `ui::text::ANOMALY_POSTER`; after editing it, run
   `python3 tools/bake_hangar_poster.py` (Pillow and Liberation Mono) and
