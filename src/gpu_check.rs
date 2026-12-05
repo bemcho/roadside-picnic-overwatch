@@ -324,7 +324,8 @@ mod tests {
         // A stray file, not a device directory.
         fs::write(root.join("stray"), "x").expect("stray");
 
-        assert_eq!(machine_gpus(&root), vec![INTEL_PCI, NVIDIA_PCI]);
+        // Sorted by vendor id.
+        assert_eq!(machine_gpus(&root), vec![NVIDIA_PCI, INTEL_PCI]);
         let _ = fs::remove_dir_all(&root);
         assert!(machine_gpus(&root).is_empty());
     }
