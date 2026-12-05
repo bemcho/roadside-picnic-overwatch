@@ -630,7 +630,18 @@ pub(crate) fn record_found(
 /// in the order that matters: the death is read before the list is, in the
 /// frame the stalker died.
 pub(super) fn record_finds() -> ScheduleConfigs<ScheduleSystem> {
-    (find_killer, find_passage, record_found).chain()
+    use crate::player::{drive_carrier, drive_vehicle, fly_galosh, move_player};
+
+    (
+        find_killer,
+        find_passage
+            .after(move_player)
+            .after(drive_vehicle)
+            .after(fly_galosh)
+            .after(drive_carrier),
+        record_found,
+    )
+        .chain()
 }
 
 /// The stalker's own death in an anomaly puts it on the map. Another's death
@@ -669,6 +680,7 @@ pub(super) struct Passage {
     by: Option<Entity>,
     at: Vec3,
     frame: u32,
+    moving: bool,
 }
 
 /// The stalker, unless a rescue has them slung.
@@ -681,7 +693,7 @@ type Mounts<'w, 's> = Query<
     'w,
     's,
     (
-        &'static GlobalTransform,
+        &'static Transform,
         AnyOf<(&'static Vehicle, &'static Galosh, &'static Carrier)>,
     ),
     (Without<Stranded>, Without<Slung>),
@@ -695,8 +707,8 @@ fn passage_finds(kind: AnomalyKind) -> bool {
 }
 
 /// The stalker's passage this frame: their own place on foot, or the hull
-/// of the vehicle they drive while it is under way (its autopilot or a click
-/// order too); none in a parked car or a wreck.
+/// of the vehicle they drive. Parked poses are retained for the first frame
+/// of motion, and a wreck ends the passage.
 fn passage_of(stalkers: &Wanderers, mounts: &Mounts, frame: u32) -> Option<Passage> {
     let (pose, driving) = stalkers.single().ok()?;
     let Some(Driving(vehicle)) = driving else {
@@ -704,14 +716,16 @@ fn passage_of(stalkers: &Wanderers, mounts: &Mounts, frame: u32) -> Option<Passa
             by: None,
             at: pose.translation,
             frame,
+            moving: true,
         });
     };
     let (hull, parts) = mounts.get(*vehicle).ok()?;
     let (_, moving) = hull_of(parts)?;
-    moving.then(|| Passage {
+    Some(Passage {
         by: Some(*vehicle),
-        at: hull.translation(),
+        at: hull.translation,
         frame,
+        moving,
     })
 }
 
@@ -740,13 +754,16 @@ pub(super) fn find_passage(
         return;
     };
     *last = Some(now);
-    let from = before
-        .filter(|before| {
-            before.by == now.by
-                && before.frame + 1 == now.frame
-                && before.at.distance(now.at) <= PASSAGE_JUMP
-        })
-        .map_or(now.at, |before| before.at);
+    let before = before.filter(|before| {
+        before.by == now.by
+            && before.frame + 1 == now.frame
+            && before.at.distance(now.at) <= PASSAGE_JUMP
+    });
+    let from = before.map_or(now.at, |before| before.at);
+    let braking_step = before.is_some_and(|before| before.moving && before.at != now.at);
+    if !now.moving && !braking_step {
+        return;
+    }
     for hit in field.swept(from, now.at) {
         if passage_finds(hit.kind) && !found.contains(hit.entity) {
             commands.entity(hit.entity).insert(Found);
@@ -2117,7 +2134,7 @@ mod tests {
     fn found_driving(hull: impl Bundle) -> Vec<u16> {
         let mut world = passage_world();
         let vehicle = world
-            .spawn((hull, GlobalTransform::from_xyz(-3.0, 0.0, 0.0)))
+            .spawn((hull, Transform::from_xyz(-3.0, 0.0, 0.0)))
             .id();
         world.spawn((
             Player::default(),
@@ -2125,9 +2142,7 @@ mod tests {
             Driving(vehicle),
         ));
         pass(&mut world);
-        world
-            .entity_mut(vehicle)
-            .insert(GlobalTransform::from_xyz(3.0, 0.0, 0.0));
+        move_to(&mut world, vehicle, Vec3::new(3.0, 0.0, 0.0));
         pass(&mut world)
     }
 
@@ -2177,6 +2192,20 @@ mod tests {
         let wreck = (moving_galosh(), Stranded(AnomalyKind::WitchsJelly));
         assert!(found_driving(wreck).is_empty(), "a wreck");
         assert!(found_driving((moving_galosh(), Slung)).is_empty(), "slung");
+    }
+
+    #[test]
+    fn a_driven_hull_still_finds_what_it_crosses_as_it_comes_to_a_stop() {
+        let mut world = passage_world();
+        let hull = world
+            .spawn((moving_galosh(), Transform::from_xyz(-3.0, 0.0, 0.0)))
+            .id();
+        world.spawn((Player::default(), Transform::default(), Driving(hull)));
+        assert!(pass(&mut world).is_empty());
+
+        world.get_mut::<Galosh>(hull).unwrap().under_way = false;
+        move_to(&mut world, hull, Vec3::new(3.0, 0.0, 0.0));
+        assert_eq!(pass(&mut world), vec![1]);
     }
 
     #[test]

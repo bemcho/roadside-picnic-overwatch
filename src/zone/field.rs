@@ -5,7 +5,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use super::anomalies::{Anomaly, AnomalyKind, Link, segment_offset};
-use super::footprint::Footprint;
+use super::footprint::{Footprint, Shape};
 
 /// Where `point` stands relative to an anomaly centred on `center`: its
 /// offset on the ground plane (XZ) from the centre, or, for a bolt linked to
@@ -175,27 +175,86 @@ const MAX_SAMPLES: usize = 256;
 /// The point of the straight path `from`..`to` deepest inside a footprint
 /// centred on `anchor` (its centre and its bolt's partner pole, as
 /// `footprint_offset` takes them), with its signed edge distance
-/// (`footprint_edge`): negative when the path enters it. The path is sampled
-/// every quarter of the footprint's guaranteed inner radius, so no chord
-/// longer than that is skipped, outline wobble included.
+/// (`footprint_edge`): negative when the path enters it. Check the nearest
+/// approach as well as regularly spaced samples to catch short grazes.
 fn swept_deepest(
     footprint: Footprint,
     reach: f32,
     (center, link): (Vec3, Option<Vec2>),
     (from, to): (Vec3, Vec3),
 ) -> (Vec3, f32) {
+    let edge_at = |point| {
+        let (offset, height) = footprint_offset(center, link, point);
+        (point, footprint_edge(footprint, reach, offset, height))
+    };
+    let nearest = nearest_approach(center, reach, link, from, to).map(edge_at);
+    if footprint.shape == Shape::ROUND {
+        return nearest.unwrap_or_else(|| edge_at(from));
+    }
     let inner = footprint.radius * (1.0 - footprint.shape.wobble()).max(0.25);
     let steps = (from.distance(to) / (inner / 4.0))
         .ceil()
         .clamp(1.0, MAX_SAMPLES as f32) as usize;
     (0..=steps)
-        .map(|step| {
-            let point = from.lerp(to, step as f32 / steps as f32);
-            let (offset, height) = footprint_offset(center, link, point);
-            (point, footprint_edge(footprint, reach, offset, height))
-        })
+        .map(|step| edge_at(from.lerp(to, step as f32 / steps as f32)))
+        .chain(nearest)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .expect("a path has at least its two ends")
+}
+
+/// Nearest point on the part of the path below an anomaly's reach. For a
+/// linked bolt, the nearest pair of points either touches an endpoint of
+/// one of the segments, or the two segments cross.
+fn nearest_approach(
+    center: Vec3,
+    reach: f32,
+    link: Option<Vec2>,
+    mut from: Vec3,
+    mut to: Vec3,
+) -> Option<Vec3> {
+    let ceiling = center.y + reach;
+    if from.y >= ceiling && to.y >= ceiling {
+        return None;
+    }
+    if from.y >= ceiling {
+        from = to.lerp(from, ((ceiling - to.y) / (from.y - to.y)).next_down());
+        from.y = from.y.min(ceiling.next_down());
+    }
+    if to.y >= ceiling {
+        to = from.lerp(to, ((ceiling - from.y) / (to.y - from.y)).next_down());
+        to.y = to.y.min(ceiling.next_down());
+    }
+
+    let start = from.xz();
+    let direction = to.xz() - start;
+    let length_squared = direction.length_squared();
+    if length_squared == 0.0 {
+        return Some(from);
+    }
+    let closest_to = |point: Vec2| (point - start).dot(direction) / length_squared;
+    let center = center.xz();
+    let mut fractions = [0.0, 1.0, closest_to(center), 0.0, 0.0];
+    if let Some(partner) = link {
+        fractions[3] = closest_to(partner);
+        let bolt = partner - center;
+        let cross = direction.perp_dot(bolt);
+        if cross != 0.0 {
+            fractions[4] = (center - start).perp_dot(bolt) / cross;
+        }
+    }
+    fractions
+        .into_iter()
+        .map(|fraction| from.lerp(to, fraction.clamp(0.0, 1.0)))
+        .min_by(|a, b| {
+            let distance = |point: Vec3| {
+                link.map_or_else(
+                    || point.xz() - center,
+                    |partner| segment_offset(point.xz(), center, partner),
+                )
+                .length_squared()
+            };
+            distance(*a).total_cmp(&distance(*b))
+        })
 }
 
 #[cfg(test)]
@@ -207,6 +266,24 @@ mod tests {
 
     const BALD_RADIUS: f32 = 4.5;
     const BALD_REACH: f32 = 25.0;
+
+    #[test]
+    fn a_short_round_graze_is_found_between_two_points_outside() {
+        let from = Vec3::new(-0.16, 0.0, 1.499);
+        let to = Vec3::new(0.16, 0.0, 1.499);
+        let footprint = Footprint::round(1.5);
+        assert!(footprint.edge(from.xz()) > 0.0 && footprint.edge(to.xz()) > 0.0);
+        let (_, edge) = swept_deepest(footprint, 2.0, (Vec3::ZERO, None), (from, to));
+        assert!(edge < 0.0);
+
+        let (_, edge) = swept_deepest(
+            footprint,
+            2.0,
+            (Vec3::ZERO, Some(Vec2::new(6.0, 0.0))),
+            (Vec3::new(7.499, 0.0, -0.16), Vec3::new(7.499, 0.0, 0.16)),
+        );
+        assert!(edge < 0.0, "grazes the bolt's far pole");
+    }
 
     fn edge(center: Vec3, link: Option<Vec2>, point: Vec3) -> f32 {
         let (offset, height) = footprint_offset(center, link, point);

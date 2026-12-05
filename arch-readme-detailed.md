@@ -2830,10 +2830,11 @@ Why it is built this way:
   (`find_killer`, which matches `Cause::Anomaly` only: a cobweb's heart failure
   finds nothing, the stalker dies elsewhere) or their passage through it
   (`find_passage`: the stalker's own place on foot, or the hull of the vehicle
-  they drive while `hull_of` says it is under way, from last frame's place to
-  this one through `AnomalyField::swept`, which samples the path every quarter
-  of the footprint's inner radius so a fast car or a hitch frame cannot skip a
-  small one; the cobweb is left out, `passage_finds`, and a step over
+  they drive while it is under way, including the final braking step. After
+  movement, `AnomalyField::swept` checks the segment from last frame's place.
+  It tests the closest approach to each circular footprint and capsule lobe
+  and also samples shaped footprints every quarter of their inner radius.
+  The cobweb is left out, `passage_finds`, and a step over
   `PASSAGE_JUMP` 12 m, a respawn or load, or a change of ride joins no
   segment); not the obvious kinds at the start, nor any other body's death
   or passage. `record_finds` runs
