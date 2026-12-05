@@ -6,24 +6,30 @@ python3 tools/bake_site_covers.py --self-test
 `doc/Roadside_map.jpg` paints some sites as an icon and a name (the Garage's building, "Old Factory
 Ruins", "The Marsh / Swamp"), and the sites' world centres do not lie under that art. BOXES below were
 measured once by eye on enlarged crops of the jpg with a pixel grid: one rectangle per painted site
-(two where one box would cut a neighbouring painted label, as at the Golden Sphere, whose icon sits
-beside the base map's "Meat Grinder" label), in map pixels (x0, y0, x1, y1), keyed by the site's index in
-`LANDMARKS` (`world/sites.rs`). A site the map paints nothing for has no row. The script checks that no
-box's edge cuts through ink (a glyph or the icon's outline would show through the cover), writes the Rust
-table that `ui/map.rs` sizes its cover nodes from, and with --preview draws the boxes on the map for
-review. Run once; nothing is measured at load or per frame. Requires Pillow, NumPy and SciPy.
+(two or three where one box would cut a neighbouring painted label or the drawing's own strokes, as at
+the Golden Sphere, whose icon sits beside the base map's "Meat Grinder" label, and the Marsh, whose
+name ends two pixels from a foothill hachure), in map pixels (x0, y0, x1, y1), keyed by the site's
+index in `LANDMARKS` (`world/sites.rs`). A site the map paints nothing for has no row. The script
+checks that no box's edge cuts a stroke in two where it matters (a glyph or the icon's outline would
+show through the cover; an edge measured to a letter's own last column is listed in `LETTER_EDGES`),
+writes the Rust table that `ui/map.rs` sizes its cover nodes from, and with --preview draws the boxes
+on the map for review. Run once; nothing is measured at load or per frame. Requires Pillow, NumPy and
+SciPy.
 
 A cover must hide every letter of the site's painted name, not just the dark middle of it: LETTERING is
 the measured content box (or boxes) of each painted site's name and icon, and the bake fails when a
 pixel of dark lettering (grey below LETTERING_INK) inside one of those boxes lies outside that site's
 covers. That is how the trimmed Marsh cover was caught leaking the end of "Swamp": its name runs to x
-916, so the site holds a second, tight box over the "mp" (892, 517, 918, 542) beside the wide one over
-the icon and the rest of the label (740, 514, 892, 578).
+916, so the site holds two tight boxes beside the wide one over the icon and the rest of the label
+(740, 514, 892, 578) -- the "mp" (892, 517, 917, 534) and the "p"'s descender below it (907, 533,
+911, 539), split because one box covering both would reach within 2 px of the foothill hachure at
+x 919-942, y 528-536.
 
 AUTHORED_MARKS is the other half of the ruling (user, 2026-12-05): the base map's own marks stay
 painted from the first frame -- the "Meat Grinder" label and the yellow lightning triangle at the
 quarry rim (Chapter 4's annotations, which sit with the red story route), the lettering "THE QUARRY"
-and the Ridge's painted peaks (terrain art, not site icons). So no cover may reach their ink: the
+and the Ridge's peak, hill body and foothills (terrain art, not site icons). So no cover may reach
+their ink: the
 script fails rather than bake a table that smokes one of them over, and the same rectangles go into
 `src/world/site_covers.rs` for the gate (`world/sites.rs`, test
 `no_site_cover_hides_an_authored_base_map_mark`), which keeps a hand-added cover honest even when
@@ -32,23 +38,28 @@ this script is not rerun. A mark holds as many rectangles as its art needs; a ma
 
 The Ridge's mountain art is not measured by eye. `derive_ridge_art` takes the map's ink (grey below
 INK -- the drawing's faint strokes are down to grey 190 -- with the red story route left out) inside
-the drawing's region (`RIDGE_REGION`: the map north of the compass rose at y 592, and west of the
-rose's left edge at x 979 down to the drawing's last strokes, which reach y 646) and keeps
-**everything in it as art by default**, subtracting only what the paper itself prints:
+the drawing's region and keeps **everything in it as art by default**, subtracting only what the
+paper itself prints. `RIDGE_REGION` is the peaks and the range's body north of the compass rose at
+y 592, then, west of the rose's left edge at x 979, the foothills and the plain's contours south of
+the swamp, down to the drawing's last strokes at y 698. Its west edge steps along the swamp's bold
+boundary line (x 862, 843, 820) and opens west to x 730 south of y 660, where the line has turned
+away, so no straight edge cuts a stroke: the stroke the review measured at (858-862, 622), the
+dashes out to (843-847, 633-635) and (851-854, 627-629), the contour at (823-849, 643-661) and the
+faint marks down to (730-731, 696) all lie inside. The subtractions are:
 
 - the sheet's linework, dropped by two structural rules: its border, roads, swamp outline and crater
   rings are the one connected network longer than `LINEWORK_EXTENT` on the barely dilated ink, and
   the railway is its own long thin component (`LINEWORK_LINE`); at one pixel a hachure near the
   swamp's bold line is a short, thick component of its own and stays art;
 - printed matter cut by position (`RIDGE_PRINT`: the labels, the compass rose and its N, the legend
-  frame, the crater rings and quarry lettering, and the marsh's reed symbols and water marks around
-  its label, which are the swamp's drawing, not the Ridge's relief);
-- each painted site's lettering (`LETTERING`), which is not art; and the lettering touch below.
-
-Where lettering and mountain ink truly share the paper -- the Marsh's "mp" sits two pixels from the
-Ridge's foot hachures -- lettering wins: `LETTERING_TOUCH` cuts the glyph box and the ink it touches
-out of the art, and the Ridge pixels thereby accepted as hidden are counted, printed every run and
-capped at `MAX_LETTERING_LOSS` (the current table accepts 10).
+  frame, the crater rings and quarry lettering, and the marsh's reed symbols above its label, which
+  are the swamp's drawing, not the Ridge's relief);
+- each painted site's label (`LETTERING`), which is not art. The cut is the label's own ink
+  components -- a glyph with its one-pixel anti-aliased rim -- not a box, so a mountain stroke beside
+  a letter stays art. Only three pixels of the whole map lie on a glyph's rim beyond its measured
+  box (the "p" of "Swamp", at x 917); `LETTERING_RIM` holds that rim to one pixel and the bake fails
+  if a label's ink strays further, which is what a stroke that really touched a glyph would do. No
+  mountain ink coincides with a glyph, so there is no lettering-wins box and no loss cap.
 
 The script then asserts that (1) every ink pixel of the art lies inside one of the Ridge's rectangles
 in AUTHORED_MARKS -- no rectangle may under-cover, and a failure prints the uncovered count and the
@@ -58,7 +69,9 @@ bake, so neither a widened cover nor a trimmed rectangle can slip back in.
 
 `--self-test` builds everything in memory and replays the counterexamples reviews found -- the
 round-1 under-covering rectangles, a widened Marsh cover, three covers over the painting, the Marsh
-cover trimmed to x 892 and a foothill box whose west edge sits at x 876 -- requiring each to be
+cover trimmed to x 892, a cover over the Marsh's "mp" foothill stroke at (919, 536), one over the
+water-mark hachure at (911-917, 547-551), the foothill box (843, 620, 857, 640), a box over blank
+foothill ground and a rectangle set whose southwest box stops at x 876 -- requiring each to be
 rejected by the bake's own checks and by the equivalent predicate the gate test uses (a cover must be
 apart from every mark rectangle, and every painted site's lettering must lie inside one of its
 covers). Keep it a table of probes, not a framework.
@@ -75,9 +88,10 @@ from scipy import ndimage
 MAP = Path(__file__).resolve().parent.parent / "doc" / "Roadside_map.jpg"
 
 # (index in LANDMARKS, name, (x0, y0, x1, y1)), in index order. The Marsh's name runs to x 916
-# ("The Marsh / Swamp"), past the wide box's trimmed east edge at x 892, so it holds a second, tight
-# box over the "mp" and the line stroke beside it; the wide box stays clear of the hatched foothill at
-# x 910-940, y 553-568 (delta review, 2026-12-05).
+# ("The Marsh / Swamp"), past the wide box's trimmed east edge at x 892, so it holds two tight boxes:
+# one over the "m" and the "p" and one over the "p"'s descender, which hangs four rows below them. They
+# stand beside the Ridge's foothill hachure (x 919-942, y 528-536), so each keeps 4 px off it: the
+# letters' east edge is x 916 and the descender ends at y 537 (delta review 3, 2026-12-05).
 BOXES = [
     (9, "Abandoned Suburbs", (498, 545, 602, 590)),
     (11, "Abandoned Suburbs (north)", (481, 181, 585, 226)),
@@ -85,7 +99,8 @@ BOXES = [
     (15, "Old Factory Ruins", (620, 228, 724, 275)),
     (19, "The Garage", (730, 207, 841, 315)),
     (24, "The Marsh / Swamp (icon and name)", (740, 514, 892, 578)),
-    (24, "The Marsh / Swamp (the end of its name)", (892, 517, 918, 542)),
+    (24, "The Marsh / Swamp (the end of its name)", (892, 517, 917, 534)),
+    (24, "The Marsh / Swamp (the tail of its 'p')", (907, 533, 911, 539)),
     (26, "Railway Embankment", (858, 340, 977, 386)),
     (29, "Hills / Ridge", (974, 165, 1088, 193)),
     # The icon box starts right of the base map's "Meat Grinder" label (x 1148-1208, y 305-345), which
@@ -109,7 +124,8 @@ LETTERING = [
         "The Marsh / Swamp (Witches' Jelly)",
         [
             (742, 514, 892, 542),  # "The Marsh / Swa", up to the wide box's east edge
-            (892, 517, 918, 542),  # "mp" -- inside the tight box, whose top is above the lowercase tops
+            (892, 517, 917, 534),  # "mp" -- the letters' last column is x 916
+            (907, 533, 911, 539),  # the "p"'s descender, hanging below the bowl to y 537
             (759, 553, 876, 578),  # "(Witches' Jelly)"
             (795, 536, 861, 553),  # the small painted marsh icon between the lines
         ],
@@ -120,18 +136,14 @@ LETTERING = [
     (31, "The Golden Sphere (name)", [(1185, 362, 1296, 378), (1207, 384, 1276, 400)]),
 ]
 
-# Where lettering and the Ridge's ink truly share the paper: the "mp" of "Swamp" sits two pixels from
-# the foot's hachures, so its glyph box is cut together with the ink it touches (lettering wins), and
-# the Ridge pixels thereby accepted as hidden are counted and capped (the current table: 10).
-LETTERING_TOUCH = [(24, "The Marsh / Swamp's \"mp\"", (892, 517, 923, 542))]
-
 # The base map's own marks, which stay painted from the start (user ruling 2026-12-05), as map-pixel
 # rectangles. No cover may reach their ink. A mark whose art runs past a cover, or past blank paper
 # between two of its parts, holds several rectangles: the Ridge's drawing runs from the "Hills / Ridge"
-# label down to the faint strokes at y 646, west to the region's edge at x 862, dividing round the
-# Railway's cover
-# (858-977, 340-386), the Marsh's two (740-892, 514-578 and 892-918, 517-542) and the compass rose's
-# top-left corner (x 979, y 592), so its boxes tile the drawing's ground without swallowing a cover.
+# label down to the drawing's last stroke at y 698 and west to x 730, dividing round the Railway's cover
+# (858-977, 340-386), the Marsh's three (740-892, 514-578; 892-917, 517-534; 907-911, 533-539) and the
+# compass rose's top-left corner (x 979, y 592), so its boxes tile the drawing's ground without
+# swallowing a cover. Every box is at least 6 px beyond the art it holds on its west and south edges,
+# so no guard sits exactly on the drawing's last stroke.
 AUTHORED_MARKS = [
     ("the Meat Grinder label", [(1148, 305, 1208, 345)]),
     ("the lightning triangle", [(1075, 323, 1108, 350)]),
@@ -142,19 +154,26 @@ AUTHORED_MARKS = [
             (862, 194, 1118, 340),  # the peaks above the Railway's cover
             (981, 340, 1118, 390),  # the band beside the Railway's label and its cover
             (862, 390, 1118, 514),  # the range's body above the Marsh's cover
-            (918, 514, 1118, 578),  # the body east of the Marsh's tight box
-            (892, 542, 918, 578),  # below that tight box, east of the Marsh's wide one
+            (918, 514, 1118, 578),  # the body east of the Marsh's tight boxes
+            (892, 539, 918, 578),  # below them, east of the Marsh's wide one
             (862, 578, 1118, 616),  # the southwest foot below the Marsh's cover
-            (862, 616, 979, 634),  # the low foothills west of the compass rose
-            (862, 634, 960, 652),  # the faint strokes at the drawing's south end
+            (724, 616, 979, 704),  # the foothills southwest to the drawing's last stroke
         ],
     ),
 ]
 
-# Where the Ridge's drawing lives: the map north of the compass rose at y 592 and, west of the rose's
-# left edge at x 979, down to the drawing's last strokes. The last faint ones reach y 646, so the
-# region keeps a few pixels of margin below them.
-RIDGE_REGION = [(862, 194, 1118, 592), (862, 592, 979, 652)]
+# Where the Ridge's drawing lives: the range and its peaks north of the compass rose at y 592, then,
+# west of the rose's left edge at x 979, the foothills and the plain's contours south of the swamp,
+# down to the drawing's last strokes at y 698. The west edge steps in along the swamp's bold boundary
+# line (x 862, x 843, x 820) and opens west (x 730) where the line has turned away south of y 660, so
+# no straight edge cuts a stroke of the drawing: the last one is the faint mark at (730-731, 696).
+RIDGE_REGION = [
+    (862, 194, 1118, 592),
+    (862, 592, 979, 620),
+    (843, 620, 979, 632),
+    (820, 632, 979, 660),
+    (730, 660, 979, 706),
+]
 
 # Printed matter cut out of that art by position (map px), with what it is.
 RIDGE_PRINT = [
@@ -162,7 +181,6 @@ RIDGE_PRINT = [
     ("the Railway Embankment label", (853, 334, 981, 390)),
     ("the Marsh / Swamp label and its icon", (750, 508, 882, 582)),
     ("the marsh's reeds above its label", (885, 455, 950, 522)),
-    ("the marsh's water mark below its label", (890, 535, 918, 556)),
     ("the compass rose and its N", (975, 592, 1065, 705)),
     ("the legend frame", (1072, 582, 1367, 719)),
     ("the Golden Sphere's crater rings and labels", (1100, 124, 1368, 480)),
@@ -181,13 +199,16 @@ LINEWORK_LINE = 150  # ... and a long line this long that is thinner than LINEWO
 # px of its length is printing too: the railway runs 228 px at 6 px per px, while the ridge's hatched
 # body is 236 px at 50 and stays art
 LINEWORK_THINNESS = 12
-MAX_INK_ON_EDGE = 0.15  # share of a box edge that may be ink (map lines pass through) before it cuts a glyph
+MAX_INK_ON_EDGE = 0.15  # share of a box edge that may cut a dark stroke (ink on the edge with ink
+# just outside it) before the box is judged to cut a glyph in two
 MARGIN = 4  # pixels a cover must keep clear of the Ridge's art
-MAX_LETTERING_LOSS = 12  # Ridge pixels a cover may accept as hidden where its lettering touches them
+LETTERING_RIM = 1  # pixels of a glyph's anti-aliased rim a label's ink may reach beyond its measured
+# boxes: the cut follows the label's own components, so a mountain stroke that really touched a glyph
+# would stray further and fail the bake instead of being accepted as lettering
 MIN_MARK_INK = 100  # pixels of art a kept mark must hold across its boxes, so a mistyped mark cannot
 # pass by holding nothing
-MIN_BOX_INK = 20  # pixels of art each of a mark's boxes must hold: the faint southern box holds 64,
-# so a mistyped box cannot pass by sitting on blank paper
+MIN_BOX_INK = 20  # pixels of art each of a mark's boxes must hold: the southwest box holds 130, so
+# a mistyped box cannot pass by sitting on blank paper
 
 
 def load_map():
@@ -206,26 +227,58 @@ def mask_of(shape, boxes):
     return mask
 
 
-def edge_ink(gray, box, siblings):
-    """The worst share of dark ink on a box's edges, ignoring an edge that abuts a sibling's cover.
+def edge_cut(gray, box, siblings, letters=()):
+    """The worst share of a box's edge that cuts a stroke in two.
 
-    The Marsh's tight box over the end of its name starts on the glyph itself: its left edge is the
-    wide box's east edge, so no letter can show through there and that edge is not a cut.
+    A box may not end mid-stroke, leaving half of it outside: so an edge counts where it holds ink
+    and the pixel just outside it is ink too. An edge that abuts a sibling's cover is not a cut,
+    since nothing can show through there, and neither is an edge in `letters`: a box measured to a
+    letter's own last column (the Marsh's tight box ends on the "p" at x 916 and cannot reach further
+    east, where the foothill hachure stands 2 px away) holds the letter's dark body with only its
+    one-pixel light rim outside, which is what `LETTERING_RIM` allows.
     """
     x0, y0, x1, y1 = box
+    dark = gray < LETTERING_INK
+    ink = gray < INK
     covered = mask_of(gray.shape, siblings)
     strips = [
-        (gray[y0, x0:x1], covered[y0 - 1, x0:x1] if y0 else np.ones(x1 - x0, bool)),  # top
-        (gray[y1 - 1, x0:x1], covered[y1, x0:x1] if y1 < gray.shape[0] else np.ones(x1 - x0, bool)),  # bottom
-        (gray[y0:y1, x0], covered[y0:y1, x0 - 1] if x0 else np.ones(y1 - y0, bool)),  # left
-        (gray[y0:y1, x1 - 1], covered[y0:y1, x1] if x1 < gray.shape[1] else np.ones(y1 - y0, bool)),  # right
+        ("top", dark[y0, x0:x1], ink[y0 - 1, x0:x1] if y0 else None, covered[y0 - 1, x0:x1]),
+        (
+            "bottom",
+            dark[y1 - 1, x0:x1],
+            ink[y1, x0:x1] if y1 < gray.shape[0] else None,
+            covered[y1, x0:x1],
+        ),
+        ("left", dark[y0:y1, x0], ink[y0:y1, x0 - 1] if x0 else None, covered[y0:y1, x0 - 1]),
+        (
+            "right",
+            dark[y0:y1, x1 - 1],
+            ink[y0:y1, x1] if x1 < gray.shape[1] else None,
+            covered[y0:y1, x1],
+        ),
     ]
     worst = 0.0
-    for edge, hidden_outside in strips:
+    for edge, on_edge, outside, hidden_outside in strips:
+        if edge in letters:
+            continue
         exposed = ~hidden_outside
-        if exposed.any():
-            worst = max(worst, float((edge[exposed] < LETTERING_INK).mean()))
+        if not exposed.any():
+            continue
+        if outside is None:
+            worst = max(worst, float(on_edge[exposed].mean()))
+        else:
+            worst = max(worst, float((on_edge & outside)[exposed].mean()))
     return worst
+
+
+# Box edges that stand on a letter's own last column, with why: see `edge_cut`. Every other edge of
+# every cover must keep clear of ink, as the bake asserts.
+LETTER_EDGES = {
+    (24, "The Marsh / Swamp (the end of its name)"): (
+        "right",
+        # the "p" of "Swamp" ends at x 916, and the foothill hachure lies 2 px beyond its rim at x 917
+    ),
+}
 
 
 def box_distance(x, y, box):
@@ -246,6 +299,54 @@ def nearest_box(pixels, boxes):
     return best
 
 
+def label_ink(gray, red, linework):
+    """Each painted site's own ink: the ink components that hold a dark glyph pixel in a measured box.
+
+    A glyph comes with its one-pixel anti-aliased rim, which the components carry and a box cannot: the
+    dark pixels of "Swamp"'s "p" stop at x 916 while its rim runs to x 917, and the previous rounds cut
+    a box five columns past the cover to catch it. Cutting the components instead keeps a mountain
+    stroke that merely lies beside a letter in the art, and `check_lettering_rim` fails the bake if a
+    label's ink strays further than `LETTERING_RIM` beyond its boxes -- which is what a stroke that
+    really touched a glyph would do. Seeded from the boxes' dark pixels, so a stroke is not a label.
+    """
+    ink = (gray < INK) & ~red
+    dark = (gray < LETTERING_INK) & ~red
+    seeds = mask_of(ink.shape, [box for _, _, held in LETTERING for box in held]) & dark
+    labels = ndimage.label(ink, structure=np.ones((3, 3), int))[0]
+    held = np.unique(labels[seeds & ~linework & (labels > 0)])
+    return np.isin(labels, held)
+
+
+def check_lettering_rim(gray, labels, region):
+    """A label's ink stays within LETTERING_RIM px of its boxes: no mountain stroke coincides with a glyph.
+
+    Returns the label pixels that lie outside every lettering and printed-matter box (the glyphs' own
+    rim: 3 of them here). A stroke that really touched a glyph would join its component and stray
+    further, and the bake stops, asking for LETTERING to be measured again: that is all the old
+    lettering-wins box and its loss cap were for.
+    """
+    boxes = mask_of(gray.shape, [box for _, _, held in LETTERING for box in held])
+    printed = mask_of(gray.shape, [box for _, box in RIDGE_PRINT])
+    beyond = labels & ~boxes & ~printed & region
+    if not beyond.any():
+        print("   the labels' ink: none strays beyond its measured box")
+        return beyond
+    distance = ndimage.distance_transform_edt(~(boxes | printed))
+    count = int(beyond.sum())
+    furthest = float(distance[beyond].max())
+    pixels = [(int(x), int(y)) for y, x in zip(*np.nonzero(beyond))]
+    assert furthest <= LETTERING_RIM, (
+        f"{count} label pixel(s) stray up to {furthest:.1f} px beyond their boxes (the rim holds "
+        f"{LETTERING_RIM} px): a mountain stroke coincides with a glyph, so LETTERING must be measured "
+        f"again, near {pixels[0]}"
+    )
+    print(
+        f"   the labels' ink: {count} rim pixel(s) beyond their boxes, at most {furthest:.1f} px out "
+        f"(the rim holds {LETTERING_RIM}): {', '.join(f'({x}, {y})' for x, y in pixels)}"
+    )
+    return beyond
+
+
 def contains(outer, inner):
     """Whether the half-open rectangle `inner` lies inside `outer`."""
     ox0, oy0, ox1, oy1 = outer
@@ -261,7 +362,7 @@ def apart(cover, mark):
 
 
 def derive_ridge_art(gray, red):
-    """The Ridge's art: the region's ink, less the sheet's printing, printed matter and lettering."""
+    """The Ridge's art: the region's ink, less the sheet's printing, printed matter and labels."""
     ink = (gray < INK) & ~red
     region = mask_of(ink.shape, RIDGE_REGION)
     dilated = ndimage.binary_dilation(ink, iterations=DILATE)
@@ -289,20 +390,13 @@ def derive_ridge_art(gray, red):
         cut = int(art[y0:y1, x0:x1].sum())
         print(f"   {name:52} cut {cut:5} printed pixels")
         art[y0:y1, x0:x1] = False
-    for index, name, boxes in LETTERING:
-        for x0, y0, x1, y1 in boxes:
-            art[y0:y1, x0:x1] = False
-    accepted = 0
-    for _, name, (x0, y0, x1, y1) in LETTERING_TOUCH:
-        cut = int(art[y0:y1, x0:x1].sum())
-        print(
-            f"   the lettering touch: {name} {(x0, y0, x1, y1)} accepts {cut:3} Ridge pixels as hidden "
-            f"(the cap is {MAX_LETTERING_LOSS})"
-        )
-        accepted += cut
-        art[y0:y1, x0:x1] = False
-    assert accepted <= MAX_LETTERING_LOSS, (
-        f"the lettering touch hides {accepted} Ridge pixels, over its {MAX_LETTERING_LOSS} px cap"
+    labels_ink = label_ink(gray, red, work)
+    beyond = check_lettering_rim(gray, labels_ink, region)
+    cut = int((art & labels_ink).sum())
+    art &= ~labels_ink
+    print(
+        f"   the painted labels: {cut:5} ink pixels, the labels' own components: their glyphs, the "
+        f"{int(beyond.sum())} rim pixels by their boxes, and no mountain ink"
     )
     return art
 
@@ -434,50 +528,35 @@ def self_test(gray, red):
     art = derive_ridge_art(gray, red)
     ridge = next(boxes for name, boxes in AUTHORED_MARKS if name == "the Ridge peaks")
     round_one = [(952, 194, 1116, 340), (980, 340, 1116, 386), (922, 386, 1116, 578), (876, 578, 1010, 616)]
-    narrowed = [
-        (862, 194, 1118, 340),
-        (981, 340, 1118, 390),
-        (862, 390, 1118, 514),
-        (918, 514, 1118, 578),
-        (892, 542, 918, 578),
-        (862, 578, 1118, 616),
-        (876, 616, 979, 634),  # the probe: this box's west edge moved from x 862 to x 876
-        (862, 634, 960, 652),
-    ]
+    narrowed = [box for box in ridge if box != (724, 616, 979, 704)] + [(876, 616, 979, 704)]
     marsh_trimmed = [(index, name, box) for index, name, box in BOXES if index != 24] + [
         (24, "The Marsh / Swamp (icon and name)", (740, 514, 892, 578))
+    ]
+    # Covers a review placed: over the painting, over the Marsh's "mp" foothill stroke, over the
+    # water-mark hachure, over the southwest foothills and over the drawing's south end.
+    hiding = [
+        (24, "the probe's widened Marsh cover", (740, 514, 1105, 578)),
+        (24, "the probe's foothill cover", (890, 617, 955, 634)),
+        (24, "the probe's foot cover", (855, 616, 876, 634)),
+        (24, "the probe's south cover", (870, 634, 955, 651)),
+        (24, "the probe's cover over the 'mp' stroke at (919, 536)", (918, 530, 926, 539)),
+        (24, "the probe's cover over the water-mark hachure", (910, 545, 919, 553)),
+        (24, "the probe's box (843, 620, 857, 640)", (843, 620, 857, 640)),
+        (24, "the probe's cover (826, 620, 842, 640)", (826, 620, 842, 640)),
     ]
     probes = [
         ("the round-1 under-covering rectangles", lambda: check_art_inside_rectangles(art, round_one)),
         (
-            "the Marsh cover widened to (740, 514, 1105, 578)",
-            lambda: check_covers_clear_of_art(
-                art, BOXES + [(24, "the probe's widened Marsh cover", (740, 514, 1105, 578))], quiet=True
-            ),
-        ),
-        (
-            "a cover (890, 617, 955, 634)",
-            lambda: check_covers_clear_of_art(
-                art, BOXES + [(24, "the probe's foothill cover", (890, 617, 955, 634))], quiet=True
-            ),
-        ),
-        (
-            "a cover (855, 616, 876, 634)",
-            lambda: check_covers_clear_of_art(
-                art, BOXES + [(24, "the probe's foot cover", (855, 616, 876, 634))], quiet=True
-            ),
-        ),
-        (
-            "a cover (870, 634, 955, 651)",
-            lambda: check_covers_clear_of_art(
-                art, BOXES + [(24, "the probe's south cover", (870, 634, 955, 651))], quiet=True
-            ),
+            "the southwest rectangle narrowed to x 876",
+            lambda: check_art_inside_rectangles(art, narrowed),
         ),
         (
             "the Marsh cover trimmed to x 892 (its name leaks)",
             lambda: check_lettering(gray, red, marsh_trimmed, quiet=True),
         ),
-        ("a fifth rectangle whose west edge is x 876", lambda: check_art_inside_rectangles(art, narrowed)),
+    ] + [
+        (row[1], lambda row=row: check_covers_clear_of_art(art, BOXES + [row], quiet=True))
+        for row in hiding
     ]
     failures = 0
     for name, probe in probes:
@@ -488,14 +567,10 @@ def self_test(gray, red):
         else:
             failures += 1
             print(f"FAIL {name}: the bake accepted it")
-    # The gate's own predicates, replayed on the same probes: a cover must be apart from every mark
-    # rectangle, and every lettering box must lie inside one of its site's covers.
-    covers = [
-        (24, "the probe's widened Marsh cover", (740, 514, 1105, 578)),
-        (24, "the probe's foothill cover", (890, 617, 955, 634)),
-        (24, "the probe's foot cover", (855, 616, 876, 634)),
-        (24, "the probe's south cover", (870, 634, 955, 651)),
-    ]
+    # The gate's own predicates, replayed: a cover must be apart from every mark rectangle (so one
+    # over blank ground inside the mark's rectangles fails too), and every lettering box must lie
+    # inside one of its site's covers.
+    covers = hiding + [(24, "the probe's box over blank foothill ground", (900, 660, 960, 676))]
     for index, name, cover in covers:
         try:
             check_apart([(index, name, cover)], AUTHORED_MARKS)
@@ -512,7 +587,7 @@ def self_test(gray, red):
         failures += 1
         print("FAIL the gate's lettering predicate accepted the trimmed Marsh cover")
     assert failures == 0, f"{failures} probe(s) were not rejected"
-    print(f"\nall {len(probes)} probes were rejected, and both gate predicates hold")
+    print(f"\nall {len(probes) + len(covers) + 1} probes were rejected, and both gate predicates hold")
 
 
 def main():
@@ -529,9 +604,10 @@ def main():
     height, width = gray.shape
     for index, name, box in BOXES:
         siblings = [other for i, _, other in BOXES if i == index and other != box]
-        ink = edge_ink(gray, box, siblings)
-        print(f"{index:2} {name:42} {box} edge ink {ink:.2f}")
-        assert ink <= MAX_INK_ON_EDGE, f"{name}: the box edge cuts through art"
+        letters = LETTER_EDGES.get((index, name), ())
+        cut = edge_cut(gray, box, siblings, letters)
+        print(f"{index:2} {name:42} {box} edge cut {cut:.2f}")
+        assert cut <= MAX_INK_ON_EDGE, f"{name}: the box edge cuts through art"
     art = derive_ridge_art(gray, red)
     ridge = next(boxes for name, boxes in AUTHORED_MARKS if name == "the Ridge peaks")
     check_art_inside_rectangles(art, ridge)

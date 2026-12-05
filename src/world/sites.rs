@@ -1252,14 +1252,15 @@ mod tests {
 
     // The base map's own marks stay painted from the start (user ruling 2026-12-05): a cover may
     // smoke over a site's icon and name, never over the Meat Grinder label, the lightning triangle,
-    // the quarry's lettering or the Ridge's peaks. The bake script derives the Ridge's art from the
-    // jpg's ink (grey below 200, everything inside the drawing's region after a 1 px dilation, less
-    // the sheet's printing, the printed matter and the painted lettering) and
-    // refuses to write this table when a rectangle under-covers that art or a cover comes within 4
-    // px of it; the rectangles are generated, so this table is what the script measured. This test
+    // the quarry's lettering or the Ridge's peaks and foothills. The bake script derives the Ridge's
+    // art from the jpg's ink (grey below 200, everything inside the drawing's region after a 1 px
+    // dilation, less the sheet's printing, the printed matter and the painted labels and their rim)
+    // and refuses to write this table when a rectangle under-covers that art or a cover comes within
+    // 4 px of it; the rectangles are generated, so this table is what the script measured. This test
     // keeps a hand-added cover honest when the script is not rerun. A mark whose art runs past a
     // cover's ground holds several rectangles (the Ridge's peaks reach south beside and below the
-    // Marsh's two covers): every one of them is checked.
+    // Marsh's three covers, and on to the foothills' last stroke at (730-731, 696)): every one of
+    // them is checked.
     #[test]
     fn no_site_cover_hides_an_authored_base_map_mark() {
         assert_eq!(AUTHORED_MARKS.len(), 4, "the four marks the ruling keeps");
@@ -1279,11 +1280,13 @@ mod tests {
     }
 
     // The counterexample covers the reviews showed earlier guards miss: the round-1 widened Marsh
-    // cover, the southwestern foothill boxes and the cover over the faint strokes below y 634. Each
-    // looks harmless to the eye; they are literals here (any of them as a SITE_COVERS row would
-    // smoke the map) and go through the same `apart` predicate as above, so the gate sees them
-    // caught. `tools/bake_site_covers.py --self-test` replays the same probes on the jpg itself,
-    // where the ink checks can also be run.
+    // cover, the southwestern foothill boxes, the cover over the faint strokes below y 634, and the
+    // delta review 3 covers -- over the Marsh's "mp" foothill stroke (919, 536), over the water-mark
+    // hachure, over the foothills at (843, 620, 857, 640) and over blank ground inside the mark's
+    // southwest rectangle. Each looks harmless to the eye; they are literals here (any of them as a
+    // SITE_COVERS row would smoke the map) and go through the same `apart` predicate as above, so the
+    // gate sees them caught. `tools/bake_site_covers.py --self-test` replays the same probes on the
+    // jpg itself, where the ink checks can also be run.
     #[test]
     fn the_cover_probes_a_review_showed_are_caught() {
         let (name, boxes) = AUTHORED_MARKS
@@ -1307,6 +1310,26 @@ mod tests {
             (
                 [870.0, 634.0, 955.0, 651.0],
                 "a cover under the drawing's faint southern strokes",
+            ),
+            (
+                [918.0, 530.0, 926.0, 539.0],
+                "delta review 3's cover over the Marsh's \"mp\" stroke at (919, 536)",
+            ),
+            (
+                [910.0, 545.0, 919.0, 553.0],
+                "delta review 3's cover over the water-mark hachure",
+            ),
+            (
+                [843.0, 620.0, 857.0, 640.0],
+                "delta review 3's box (843, 620, 857, 640) over the foothills",
+            ),
+            (
+                [826.0, 620.0, 842.0, 640.0],
+                "a box further west along the same foothill hachures",
+            ),
+            (
+                [900.0, 660.0, 960.0, 676.0],
+                "a box over blank ground inside the mark's southwest rectangle",
             ),
         ] {
             assert!(
@@ -1338,31 +1361,76 @@ mod tests {
         ox0 <= x0 && oy0 <= y0 && x1 <= ox1 && y1 <= oy1
     }
 
-    // The rectangles the bake derives must reach the drawing's real edges, as the under-covering sets
-    // a review showed do not: round 1 ended at x 922 for the range's body and y 616 for the foothills,
-    // and its successor set had a fifth box whose west edge sat at x 876 over the southwest stroke.
-    // These are properties, not a pinned rectangle list, so re-measuring the boxes stays free.
+    // The Ridge's rectangles, each edge measured against the drawing it protects. Delta review 3
+    // showed that one combined "the mark reaches west of x 876 and south of y 634" assertion still
+    // passes when a single rectangle is narrowed, because its neighbours reach past it; so every
+    // rectangle now carries its own four bounds (the bake's measured art plus its guard on the west
+    // and south edges) and narrowing any one of them fails here. Widening a box stays free.
     #[test]
-    fn the_ridge_mark_reaches_the_drawings_west_and_south_edges() {
+    fn every_ridge_rectangle_reaches_the_edge_it_protects() {
         let (name, boxes) = AUTHORED_MARKS
             .iter()
             .copied()
             .find(|(name, _)| *name == "the Ridge peaks")
             .expect("the Ridge peaks are an authored mark");
-        assert!(
-            boxes.iter().any(|&[x0, ..]| x0 < 876.0),
-            "{name} must reach west of x 876"
+        // (west edge at most, north edge at most, east edge at least, south edge at least), why.
+        let edges = [
+            (
+                [862.0, 194.0, 1118.0, 340.0],
+                "the peaks above the Railway's cover",
+            ),
+            (
+                [981.0, 340.0, 1118.0, 390.0],
+                "the band beside the Railway's label",
+            ),
+            (
+                [862.0, 390.0, 1118.0, 514.0],
+                "the range's body above the Marsh's cover",
+            ),
+            (
+                [918.0, 514.0, 1118.0, 578.0],
+                "the body east of the Marsh's tight covers",
+            ),
+            ([892.0, 539.0, 918.0, 578.0], "the band below those covers"),
+            (
+                [862.0, 578.0, 1118.0, 616.0],
+                "the southwest foot below the Marsh's cover",
+            ),
+            (
+                [724.0, 616.0, 979.0, 704.0],
+                "the foothills southwest to the drawing's last stroke",
+            ),
+        ];
+        assert_eq!(
+            boxes.len(),
+            edges.len(),
+            "{name} holds {} rectangles, not {}",
+            boxes.len(),
+            edges.len()
         );
-        assert!(
-            boxes
-                .iter()
-                .any(|&[x0, y0, _, y1]| x0 < 922.0 && y0 >= 386.0 && y1 <= 578.0),
-            "{name} must reach west of x 922 over the range's body"
-        );
-        assert!(
-            boxes.iter().any(|&[.., y1]| y1 > 634.0),
-            "{name} must reach south of y 634"
-        );
+        for (i, (rect, (edge, why))) in boxes.iter().zip(edges).enumerate() {
+            let [west, north, east, south] = *rect;
+            assert!(
+                west <= edge[0],
+                "{name} {i} ({why}): west edge {west} misses x {}",
+                edge[0]
+            );
+            assert!(
+                north <= edge[1],
+                "{name} {i} ({why}): north edge {north} misses y {}",
+                edge[1]
+            );
+            assert!(
+                east >= edge[2],
+                "{name} {i} ({why}): east edge {east} misses x {}",
+                edge[2]
+            );
+            assert!(
+                south >= edge[3],
+                "{name} {i} ({why}): south edge {south} misses y {}",
+                edge[3]
+            );
+        }
     }
 
     /// Points across a site's footprint, in world space.

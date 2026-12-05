@@ -85,7 +85,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **M** — open / close the Harmont map, found anomalies pencilled on it
   roughly (a few metres off, size rounded); nothing else undiscovered shows,
   but the sheet's own painted annotations -- the Meat Grinder label, the
-  lightning triangle, "THE QUARRY" and the Ridge's peaks -- are painted from
+  lightning triangle, "THE QUARRY" and the Ridge's peaks and foothills -- are painted from
   the first frame. Over
   the open map: **mouse wheel** zooms it around the pointer (whole map to a
   quarter of its width), a **left drag** slides it, **right click** drops your

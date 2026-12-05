@@ -107,7 +107,8 @@ stalker's world position (X, Y, Z in meters; Y is up).
   laid coming down in it), a Zone site's place shows only once they have been
   within 10 m of it; nothing else undiscovered shows, but the sheet's own
   painted annotations -- the Meat Grinder label, the lightning triangle,
-  "THE QUARRY" and the Ridge's peaks -- are painted from the first frame. Over
+  "THE QUARRY" and the Ridge's peaks and foothills -- are painted from the
+  first frame. Over
   the open map: **mouse wheel** zooms it around the pointer (the whole world
   out to a quarter of the painted map's width; it opens at the painted map),
   a **left drag** slides it anywhere in the world, **right click** drops your

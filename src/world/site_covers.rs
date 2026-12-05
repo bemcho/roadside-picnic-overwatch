@@ -18,7 +18,9 @@ pub(crate) const SITE_COVERS: &[(u8, [f32; 4])] = &[
     // The Marsh / Swamp (icon and name)
     (24, [740.0, 514.0, 892.0, 578.0]),
     // The Marsh / Swamp (the end of its name)
-    (24, [892.0, 517.0, 918.0, 542.0]),
+    (24, [892.0, 517.0, 917.0, 534.0]),
+    // The Marsh / Swamp (the tail of its 'p')
+    (24, [907.0, 533.0, 911.0, 539.0]),
     // Railway Embankment
     (26, [858.0, 340.0, 977.0, 386.0]),
     // Hills / Ridge
@@ -44,10 +46,9 @@ pub(crate) const AUTHORED_MARKS: &[(&str, &[[f32; 4]])] = &[
             [981.0, 340.0, 1118.0, 390.0],
             [862.0, 390.0, 1118.0, 514.0],
             [918.0, 514.0, 1118.0, 578.0],
-            [892.0, 542.0, 918.0, 578.0],
+            [892.0, 539.0, 918.0, 578.0],
             [862.0, 578.0, 1118.0, 616.0],
-            [862.0, 616.0, 979.0, 634.0],
-            [862.0, 634.0, 960.0, 652.0],
+            [724.0, 616.0, 979.0, 704.0],
         ],
     ),
 ];
@@ -79,7 +80,9 @@ pub(crate) const SITE_LETTERING: &[(u8, [f32; 4])] = &[
     // The Marsh / Swamp (Witches' Jelly)
     (24, [742.0, 514.0, 892.0, 542.0]),
     // The Marsh / Swamp (Witches' Jelly)
-    (24, [892.0, 517.0, 918.0, 542.0]),
+    (24, [892.0, 517.0, 917.0, 534.0]),
+    // The Marsh / Swamp (Witches' Jelly)
+    (24, [907.0, 533.0, 911.0, 539.0]),
     // The Marsh / Swamp (Witches' Jelly)
     (24, [759.0, 553.0, 876.0, 578.0]),
     // The Marsh / Swamp (Witches' Jelly)
