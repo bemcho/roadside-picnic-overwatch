@@ -663,7 +663,7 @@ const PASSAGE_JUMP: f32 = 12.0;
 /// it (the vehicle at the wheel, none on foot): the segment to the next
 /// frame's is what they travelled.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Passage {
+pub(super) struct Passage {
     by: Option<Entity>,
     at: Vec3,
 }
