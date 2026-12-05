@@ -573,6 +573,7 @@ pub(super) fn fly_map_birds(time: Res<Time>, mut birds: Query<(&MapBird, &mut No
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::map;
 
     #[test]
     fn the_map_projection_round_trips_and_spans_the_sheet() {
@@ -618,6 +619,42 @@ mod tests {
             alpha(Vec2::new(-1200.0, 400.0)),
             255,
             "the smoke hides the map"
+        );
+    }
+
+    #[test]
+    fn an_old_save_loads_into_the_larger_sheet_and_shows_what_it_showed() {
+        // The survey already spanned the whole world, so a save written
+        // before the sheet grew restores to the same fog, and the extension
+        // beyond the painted frame follows the same rule: Harmont's side
+        // (east of the Perimeter) clear, the Zone's black until surveyed.
+        let mut seen = Explored::default();
+        seen.survey(Vec2::new(-600.0, 40.0));
+        let saved: Vec<bool> = seen.cells().collect();
+        let restored = Explored::from_cells(saved).expect("an old save's survey");
+        let fog = |explored: &Explored| {
+            let size = fog_size();
+            let mut data = vec![0; (size.x * size.y * 4) as usize];
+            draw_fog(&mut data, explored);
+            data
+        };
+        assert_eq!(fog(&seen), fog(&restored));
+        let size = fog_size();
+        let data = fog(&restored);
+        let alpha = |at: Vec2| {
+            let cell = (on_map(at) * size.as_vec2()).as_uvec2();
+            data[((cell.y * size.x + cell.x) * 4 + 3) as usize]
+        };
+        assert_eq!(alpha(Vec2::new(-600.0, 40.0)), 0, "what it surveyed");
+        assert_eq!(
+            alpha(Vec2::new(1500.0, 1600.0)),
+            0,
+            "Harmont north of the painted frame"
+        );
+        assert_eq!(
+            alpha(Vec2::new(-1500.0, 1600.0)),
+            255,
+            "the Zone's far corner"
         );
     }
 

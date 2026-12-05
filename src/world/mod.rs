@@ -85,7 +85,7 @@ pub(crate) use indoors::Indoors;
 #[cfg(test)]
 pub(crate) use map::RAILWAY;
 pub(crate) use map::{
-    MAP_SIZE, METERS_PER_PIXEL, PAINTED_AT, SHEET_SIZE, map, map_pixel, sheet_pixel, sheet_world,
+    MAP_SIZE, METERS_PER_PIXEL, PAINTED_AT, SHEET_SIZE, map, sheet_pixel, sheet_world,
 };
 #[cfg(test)]
 pub use marks::MARK_CAP;
