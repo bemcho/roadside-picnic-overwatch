@@ -11,7 +11,7 @@ mod map;
 mod map_pins;
 mod map_view;
 pub(crate) use inventory::{Chosen, thing_to_throw};
-pub(crate) use map::map_is_open;
+pub(crate) use map::{MapOverlay, map_is_open};
 mod pause;
 mod saves;
 mod splash;
@@ -135,10 +135,12 @@ impl Plugin for UiPlugin {
         .init_resource::<map_view::MapView>()
         .init_resource::<map_pins::MapDraft>()
         .init_resource::<MapMarks>()
-        // Before the game reads the wheel, clicks and keys the open map takes.
+        // Before the game reads the wheel, clicks and keys the open map takes;
+        // the note's keys come after the click that may have opened the note.
         .add_systems(
             PreUpdate,
-            map_pins::map_input
+            (map_pins::map_input, map_pins::capture_note_keys)
+                .chain()
                 .after(InputSystems)
                 .run_if(in_state(InGamePhase::Running)),
         )

@@ -40,12 +40,14 @@ use crate::zone::carry::PlacedProps;
 use crate::zone::inventory::{Inventory, Weight};
 use crate::zone::locker::Stored;
 
+use super::base::{LOOSE_PROPS, loose_pillars};
 use super::collision::{Collider, Pillar, Unclimbable};
 use super::footing::{Footing, Underfoot};
 use super::places::{Describe, Place};
 use super::terrain::Terrain;
 use super::{StreamAnchor, Streamed, WorldRoot, anchor_distance, anchor_tiles, neighborhoods};
-use kit::{DressingKit, LookKit};
+pub(crate) use kit::DressingKit;
+use kit::LookKit;
 pub(crate) use rows::BOGS;
 use rows::{ROWS, SKIPPED, TILES};
 
@@ -281,10 +283,33 @@ pub(crate) const fn heft(prop: ZoneProp) -> Option<Weight> {
     }
 }
 
+/// The first id of the hangar's loose props (`base::LOOSE_PROPS`): they ride
+/// the carried, stashed and placed machinery as rows past every baked one, so
+/// a rebake renumbers none of them, and a save holds one by its table index.
+pub(crate) const LOOSE_FIRST: u16 = 0xFF00;
+
+/// Row `id` of the baked table, or entry `id - LOOSE_FIRST` of the hangar's.
+pub(crate) fn baked_row(id: u16) -> Option<Row> {
+    match id.checked_sub(LOOSE_FIRST) {
+        Some(index) => LOOSE_PROPS.get(usize::from(index)).copied(),
+        None => ROWS.get(usize::from(id)).copied(),
+    }
+}
+
+/// What row `id` stands on once the stalker has put it back: its look's
+/// pillars, or a big loose prop's own.
+fn row_pillars(id: u16) -> Option<&'static [Pillar]> {
+    let look = baked_row(id)?.look;
+    match look {
+        Look::Prop(prop) if id >= LOOSE_FIRST => loose_pillars(prop),
+        _ => look.solid().map(|solid| solid.pillars),
+    }
+}
+
 /// Row `id`'s prop and weight when it can be carried off; `None` for any
 /// other row or no such row.
 pub(crate) fn carryable(id: u16) -> Option<(ZoneProp, Weight)> {
-    match ROWS.get(usize::from(id))?.look {
+    match baked_row(id)?.look {
         Look::Prop(prop) => Some((prop, heft(prop)?)),
         _ => None,
     }
@@ -298,13 +323,19 @@ pub(crate) const SAVED_SPOT_SLACK: f32 = 0.5;
 /// the prop is found again after a rebake renumbers the rows.
 pub(crate) fn baked_spot(id: u16) -> Option<Vec2> {
     carryable(id)?;
-    ROWS.get(usize::from(id)).map(|row| row.at)
+    baked_row(id).map(|row| row.at)
 }
 
 /// The carryable row a save means by `id` baked at `spot`: `id` while that
 /// row still lies there, else the carryable row nearest the spot within
 /// `SAVED_SPOT_SLACK` (a rebake renumbered them); none when it is gone.
 pub(crate) fn resolve_prop(id: u16, spot: Vec2) -> Option<u16> {
+    // The hangar's loose props never renumber: found by id or not at all.
+    if id >= LOOSE_FIRST {
+        return baked_spot(id)
+            .filter(|at| at.distance(spot) <= SAVED_SPOT_SLACK)
+            .map(|_| id);
+    }
     resolve_in(&ROWS, id, spot)
 }
 
@@ -516,7 +547,10 @@ pub(super) struct DressingPlugin;
 impl Plugin for DressingPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, kit::preload_dressing)
-            .add_systems(OnEnter(AppState::InGame), start_dressing)
+            .add_systems(
+                OnEnter(AppState::InGame),
+                (start_dressing, spawn_loose_props).chain(),
+            )
             .add_systems(
                 PreUpdate,
                 stream_dressing.run_if(resource_exists::<DressingTiles>),
@@ -577,6 +611,36 @@ fn start_dressing(mut commands: Commands, kit: kit::KitInputs) {
         index: TILES.iter().map(|tile| (tile.key(), *tile)).collect(),
         active: HashMap::default(),
     });
+}
+
+/// Lays the hangar's loose props (`base::LOOSE_PROPS`) once, with the same
+/// look, tooltip and `Carryable` a baked row gets; a big one stands solid.
+/// A look the kit lacks is skipped, as in the tiles.
+fn spawn_loose_props(
+    mut commands: Commands,
+    terrain: Res<Terrain>,
+    kit: Res<DressingKit>,
+    tiles: Res<DressingTiles>,
+) {
+    for (index, row) in (LOOSE_FIRST..).zip(LOOSE_PROPS) {
+        let Some(look) = kit.look(row.look) else {
+            continue;
+        };
+        let pose = row.pose(&terrain, look.footprint);
+        let mut item = commands.spawn((
+            Name::new("loose prop"),
+            pose,
+            Carryable {
+                row: index,
+                placed: false,
+            },
+            ChildOf(tiles.root),
+        ));
+        dress_item(&mut item, row, pose, look);
+        if let Some(pillars) = row_pillars(index) {
+            item.insert(Collider(pillars));
+        }
+    }
 }
 
 fn stop_dressing(mut commands: Commands) {
