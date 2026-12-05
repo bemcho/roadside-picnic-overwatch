@@ -825,14 +825,15 @@ mod tests {
     fn a_persons_death_record_reads_back_from_the_save() {
         use crate::player::{Cause, DeathMotion, DeathOutcome, Who};
         use crate::zone::AnomalyKind;
+        let grinder = 42; // The sample save already has Arthur's candle at row 41.
         let outcome = DeathOutcome {
             who: Who::Arthur,
             cause: Cause::Anomaly {
                 kind: AnomalyKind::MeatGrinder,
-                index: 41,
+                index: grinder,
             },
             at: Vec3::new(12.0, 3.0, -300.0),
-            anomaly_index: Some(41),
+            anomaly_index: Some(grinder),
             position: Vec3::new(12.5, 3.0, -300.75),
             yaw: -0.25,
             pose: DeathMotion::Grinder,
