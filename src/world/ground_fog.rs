@@ -94,22 +94,16 @@ const MIST_REACH: (f32, f32) = (720.0, 550.0);
 /// Cloud cover aloft from a clear day (a few fair-weather puffs) to a rainy one.
 const CLOUD_COVER: (f32, f32) = (0.3, 0.6);
 
-/// Where the fog turns to dense vapor, set by the zone's heat patches and
-/// burning fluff (`zone/tells/vapor.rs`) and read by `update_ground_fog`.
+/// Where the fog turns to dense vapor, set by the zone's burning fluff (`zone/tells/vapor.rs`) and read by `update_ground_fog`.
 #[derive(Resource, Default, Debug, PartialEq)]
 pub(crate) struct VaporFog {
     /// (x, z, radius, strength) of the nearest patches; strength 0 is none.
     pub sources: [Vec4; VAPOR_SOURCES],
-    /// Per source, 1 where it is a heat patch's small cloud and not the
-    /// dense vapor of pillars.
-    pub clouds: Vec4,
 }
 
 /// Dense vapor's top above the ground (m) and its visibility (m): thicker
 /// than the thickest bank, and taller than the layer's top.
 const VAPOR_TOP: f32 = 7.0;
-/// A small cloud's top above the ground (m).
-const CLOUD_TOP: f32 = 3.0;
 const VAPOR_VISIBILITY: f32 = 3.0;
 
 pub(crate) fn camera_fog() -> GroundFog {
@@ -153,7 +147,6 @@ pub(super) fn clear_ground_fog(fog: &mut GroundFog) {
     fog.clouds = Vec4::ZERO;
     fog.mist = Vec4::ZERO;
     fog.vapor = [Vec4::ZERO; VAPOR_SOURCES];
-    fog.vapor_cloud = Vec4::ZERO;
 }
 
 /// The Zone mist's uniform: the height none of it rises above (the highest
@@ -223,16 +216,13 @@ pub(super) fn update_ground_fog(
         fog.ambient = (sky * exposure.exposure() / PI).extend(0.0);
         fog.mist = mist;
         fog.vapor = vapor.sources;
-        fog.vapor_cloud = vapor.clouds;
-        // The march only reaches up for vapor while some patch gives it off:
-        // as high as pillars' vapor and as small clouds each need.
-        let on = |cloud: bool| {
-            let on = |(source, flag): (&Vec4, f32)| source.w > 0.0 && (flag > 0.5) == cloud;
-            vapor.sources.iter().zip(vapor.clouds.to_array()).any(on)
+        // The march only reaches up for vapor while some source gives it off.
+        let top = if vapor.sources.iter().any(|source| source.w > 0.0) {
+            VAPOR_TOP
+        } else {
+            0.0
         };
-        let top = if on(false) { VAPOR_TOP } else { 0.0 };
-        let cloud_top = if on(true) { CLOUD_TOP } else { 0.0 };
-        fog.vapor_look = Vec4::new(top, 3.912 / VAPOR_VISIBILITY, cloud_top, 0.0);
+        fog.vapor_look = Vec4::new(top, 3.912 / VAPOR_VISIBILITY, 0.0, 0.0);
         let farther = height * OVERVIEW_CLEARANCE;
         fog.mist_shown = Vec4::new(MIST_SHOWN.0 + farther, MIST_SHOWN.1 + farther, 0.0, 0.0);
         let to_focus = camera.translation.distance(focus.translation);
