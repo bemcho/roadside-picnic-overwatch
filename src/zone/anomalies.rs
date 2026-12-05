@@ -17,6 +17,7 @@ use bevy::prelude::*;
 use super::field::{AnomalyField, footprint_edge, footprint_offset};
 use super::footprint::{self, Footprint, Shape};
 use super::hulls::{HullKind, hull_of, occupant_effect};
+use super::reveal::Reveal;
 use super::tells::Drift;
 use super::wreckage::Stranded;
 use super::{ZoneRoot, chapter_four, crater_seal, garage, markers, scatter};
@@ -661,7 +662,7 @@ pub(super) fn find_killer(
             .iter()
             .filter(|(_, anomaly)| anomaly.index == index)
         {
-            commands.entity(entity).insert(Found);
+            commands.entity(entity).insert((Found, Reveal::new()));
         }
     }
 }
@@ -678,18 +679,31 @@ const PASSAGE_JUMP: f32 = 12.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Passage {
     by: Option<Entity>,
-    at: Vec3,
+    pub(super) at: Vec3,
     frame: u32,
     moving: bool,
 }
 
+impl Passage {
+    /// Where this frame's movement started, including a hull's final braking step.
+    pub(super) fn travel_from(self, previous: Option<Self>) -> Option<Vec3> {
+        let before = previous?;
+        (before.by == self.by
+            && before.frame.wrapping_add(1) == self.frame
+            && before.at != self.at
+            && before.at.distance(self.at) <= PASSAGE_JUMP
+            && (before.moving || self.moving))
+            .then_some(before.at)
+    }
+}
+
 /// The stalker, unless a rescue has them slung.
-type Wanderers<'w, 's> =
+pub(super) type Wanderers<'w, 's> =
     Query<'w, 's, (&'static Transform, Option<&'static Driving>), (With<Player>, Without<Slung>)>;
 
 /// The vehicles whose passage is the stalker's: not a wreck that holds its
 /// crew, and not one hanging from the rescue helicopter.
-type Mounts<'w, 's> = Query<
+pub(super) type Mounts<'w, 's> = Query<
     'w,
     's,
     (
@@ -709,7 +723,7 @@ fn passage_finds(kind: AnomalyKind) -> bool {
 /// The stalker's passage this frame: their own place on foot, or the hull
 /// of the vehicle they drive. Parked poses are retained for the first frame
 /// of motion, and a wreck ends the passage.
-fn passage_of(stalkers: &Wanderers, mounts: &Mounts, frame: u32) -> Option<Passage> {
+pub(super) fn passage_of(stalkers: &Wanderers, mounts: &Mounts, frame: u32) -> Option<Passage> {
     let (pose, driving) = stalkers.single().ok()?;
     let Some(Driving(vehicle)) = driving else {
         return Some(Passage {
@@ -754,17 +768,11 @@ pub(super) fn find_passage(
         return;
     };
     *last = Some(now);
-    let before = before.filter(|before| {
-        before.by == now.by
-            && before.frame + 1 == now.frame
-            && before.at.distance(now.at) <= PASSAGE_JUMP
-    });
-    let from = before.map_or(now.at, |before| before.at);
-    let braking_step = before.is_some_and(|before| before.moving && before.at != now.at);
-    if !now.moving && !braking_step {
+    let from = now.travel_from(before);
+    if !now.moving && from.is_none() {
         return;
     }
-    for hit in field.swept(from, now.at) {
+    for hit in field.swept(from.unwrap_or(now.at), now.at) {
         if passage_finds(hit.kind) && !found.contains(hit.entity) {
             commands.entity(hit.entity).insert(Found);
         }
@@ -1801,11 +1809,19 @@ mod tests {
             .run_system_cached(find_killer)
             .expect("the system runs");
         world.flush();
-        world
+        let found: Vec<u16> = world
             .query_filtered::<&Anomaly, With<Found>>()
             .iter(&world)
             .map(|anomaly| anomaly.index)
-            .collect()
+            .collect();
+        // The death that finds it also shows its limits; no other does.
+        let shown: Vec<u16> = world
+            .query_filtered::<&Anomaly, With<Reveal>>()
+            .iter(&world)
+            .map(|anomaly| anomaly.index)
+            .collect();
+        assert_eq!(found, shown);
+        found
     }
 
     fn death(who: Who, cause: Cause) -> Died {

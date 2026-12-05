@@ -1899,7 +1899,42 @@ the stalker stands still.
   and the maze's 66 wall rows (indices 87-152, **The maze** below),
   appended so the first 13 keep their indices (see
   **Chapter 4**: sleepers, linked bolts, a grinder spanning the crater road, a shimmer
-  that is sent). Each is
+  that is sent). **What the eye sees is gated** (`tells::shows_tell`): the
+  forces (bald, grinder, heat patch, burning fluff, lightning bolt) and every
+  witch's jelly (nothing else gives it away) keep their tell as it is; of
+  the scatter rows of the four pale kinds (cobweb, merry ghost, shadow,
+  crawling shimmer) a stable hash of the row index keeps one in three
+  (65 of 197: ghosts 39 of 124, shimmers 25 of 70, cobwebs 1 of 3) and the
+  other 132 have no mesh, particle or effect at all (no ghost leaves
+  either; a hidden cobweb keeps bare, invisible thread transforms so a body
+  brushing it still tears them with the crackle; a kept cobweb attaches its
+  shared mesh and material to each thread child, not the anomaly root, so the
+  threads can appear and tear independently; a hidden shimmer still drifts).
+  Rows 0-40 (the story's) all keep theirs. Overall 641 of the 773 rows show a
+  tell (83%), 132 none. Physics, footprint and sounds do
+  not change, and K still outlines every anomaly. **An interaction shows
+  the limits** (`zone/reveal.rs`, component `Reveal`): when the stalker's
+  own act finds an anomaly (a nut, stone or other thing thrown or laid
+  coming down in it, a nut flying over a reacting one, their death in it) or
+  the stalker or the car they drive comes into its footprint (judged at
+  their height along the whole step, so even a fast crossing is caught.
+  For a vehicle, the path follows the driven hull up to its final braking
+  step. A jump over a low anomaly or a slung rescue flight is no entry, and
+  the step must start outside the current footprint so a drifting shimmer
+  sweeping over the stalker does nothing), the true
+  `Footprint` outline (`footprint_outline`, a linked bolt's whole gap) is
+  traced 0.15 m over the ground in a bright cyan-white gizmo line 4 px wide
+  (so it stays readable at every zoom; the outline itself is never
+  enlarged), held 6 s and faded over 2 s; a new interaction restarts it,
+  hidden kinds and visible ones alike. Stones put down with R or U lie
+  outside a footprint and restart nothing, so a ring of them round a large
+  anomaly outlasts the trace: the duration is a ruling to confirm with the
+  player. A load in place, a death's respawn and the save going back into the
+  Zone clear the traces of the save they left in the frame the message
+  lands: in PostUpdate after Update's writers and after save restoration and
+  transform propagation, before drawing and Last's gizmo preparation. The
+  place they are put is where the stalker starts, not a step. It is not saved,
+  pencils nothing (`Found` alone does) and a creature's death or K starts none. Otherwise each is
   invisible or near so until the stalker's own act finds it (`Found`, which
   only pencils it on the map); one pure rule (`effect`) says what it
   does to a victim (offset, height, moving, prone, living), tested without a
@@ -2715,7 +2750,9 @@ the stalker stands still.
   throw only clicks, and a stash adds up to five. A brief HUD readout shows
   the count when it changes. The save keeps
   `nuts N` (older saves start full); loading clears loose probes from the
-  replaced session, not the saved bald impacts. The 60 loose-probe limit is
+  replaced session, not the saved bald impacts, and a death's respawn drops
+  the ones still in the air (a laid probe stays, the stalker's line in). The
+  60 loose-probe limit is
   separate; exceeding it drops the oldest. To read from the
   tactical camera a nut (3.5 cm) carries a 30 cm off-white rag. It uses
   reflected light, not an emissive glint; only a heat patch still makes

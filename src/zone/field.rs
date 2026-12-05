@@ -99,6 +99,15 @@ impl AnomalyField<'_, '_> {
             .filter(move |hit| hit.edge < margin)
     }
 
+    /// Whether this point is inside the current footprint of one anomaly.
+    pub(super) fn contains(&self, entity: Entity, point: Vec3) -> bool {
+        self.anomalies
+            .get(entity)
+            .is_ok_and(|(_, anomaly, center, link)| {
+                hit_at(entity, anomaly, center, link.map(|link| link.0), point).edge < 0.0
+            })
+    }
+
     /// Every anomaly whose edge lies within `distance` of `point` across the
     /// ground, however high above or below it the point is.
     pub(crate) fn around(&self, point: Vec3, distance: f32) -> impl Iterator<Item = FieldHit> {
