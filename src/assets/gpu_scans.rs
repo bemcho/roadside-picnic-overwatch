@@ -50,6 +50,23 @@ pub const GPU_BYTES_PER_FILE_BYTE: f32 = 1.65;
 /// world's own uploads still land, every admission leaves it free
 /// (`GpuScans::entering`); past it, wanted and pinned scans keep the full budget.
 pub const PREFILL_HEADROOM_GB: f32 = 0.5;
+/// Bug safety net in real seconds for a death never followed by a respawn
+/// or load. Normal mourning ends only on the applied relocation.
+const ORPHANED_DEATH_SECONDS: f32 = 600.0;
+/// One frame ages the orphaned-death watchdog by at most this many seconds,
+/// so a stall of any length (a suspended machine, a frozen window) counts for at most one second.
+const ORPHAN_FRAME_CAP_SECONDS: f32 = 1.0;
+/// GiB the driver must report free before the respawn teleport: the base's
+/// uploads and the inferred growth of Bevy's shared shadow array. The
+/// death itself raised the usage by 130-570 MB (walks, 2060), and evicted scans'
+/// bytes may stay in the usage for seconds, so eviction goes on past
+/// `PREFILL_HEADROOM_GB` until the reading shows this free (`respawn_room`).
+pub const RESPAWN_FREE_GB: f32 = 0.6;
+/// Seconds the respawn may wait for `RESPAWN_FREE_GB` to show free.
+pub const RESPAWN_WAIT_SECONDS: f32 = 5.0;
+/// Seconds after a respawn or load lands in which no scan is admitted yet,
+/// so the destination's uploads and shadow allocations get the room first.
+pub const RESPAWN_SETTLE_SECONDS: f32 = 3.0;
 /// Seconds a dropped scan's bytes may take to leave the driver's usage before
 /// they stop holding room for other scans. Rendering lets go of a scan within
 /// a few frames, but wgpu's allocator keeps freed memory in its blocks (32-128
@@ -170,6 +187,29 @@ struct Free {
     at: f32,
 }
 
+/// The admission hold lasts from death until the applied respawn or load,
+/// then through the destination's real-time settle.
+#[derive(Default)]
+enum RelocationHold {
+    #[default]
+    Idle,
+    Dead {
+        /// Seconds of frames since the death or the splash last being up.
+        age: f32,
+        /// The previous frame's time, to measure the next frame's length.
+        seen: f32,
+    },
+    Settling {
+        until: f32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RelocationEnd {
+    Settled,
+    OrphanedDeath,
+}
+
 /// The scans that may hold a GPU copy, within a byte budget.
 ///
 /// A scan is off the GPU, loading (admitted, size not yet measured) or loaded.
@@ -201,8 +241,16 @@ pub struct GpuScans {
     /// The world still uploads behind the entry curtain: every admission
     /// leaves `PREFILL_HEADROOM_GB` free.
     entering: bool,
+    /// Lifecycle of the relocation reserve and admission hold.
+    relocation: RelocationHold,
+    /// Whether a shortage with no evictable resident has been logged.
+    shortage_warned: bool,
+    /// A relocation lapsed and nobody has said so yet (`take_relocation_ended`).
+    relocation_ended: Option<RelocationEnd>,
     /// The game's VRAM use at the driver's last reading, for the frame trace.
     usage: Option<u64>,
+    /// The driver's budget at its last reading (`note_usage`).
+    driver_budget: Option<u64>,
     // Ordered, so equal distances and ages resolve the same way every run.
     scans: BTreeMap<&'static str, Scan>,
     warned: HashSet<&'static str>,
@@ -234,6 +282,68 @@ impl GpuScans {
     /// The entry curtain lifted: wanted and pinned scans may fill the whole budget.
     pub fn entered(&mut self) {
         self.entering = false;
+    }
+
+    /// Any required character died. Reserve headroom and stop new
+    /// admissions until the applied respawn or load. A new death starts
+    /// mourning again, including the orphaned-death bug safety net.
+    pub fn relocating(&mut self, now: f32) {
+        self.relocation = RelocationHold::Dead {
+            age: 0.0,
+            seen: now,
+        };
+        self.shortage_warned = false;
+    }
+
+    /// The death splash (`InGamePhase::Dead`) is up this frame: the mourning is
+    /// genuine, so the orphaned-death watchdog starts over. Nothing to do
+    /// outside a death hold.
+    pub fn mourning(&mut self, now: f32) {
+        if let RelocationHold::Dead { age, seen } = &mut self.relocation {
+            *age = 0.0;
+            *seen = now;
+        }
+    }
+
+    /// The respawn or load was applied: hold for the destination's uploads
+    /// for three more seconds, even for a relocation without a death.
+    pub fn respawned(&mut self, now: f32) {
+        self.relocation = RelocationHold::Settling {
+            until: now + RESPAWN_SETTLE_SECONDS,
+        };
+    }
+
+    /// Whether no relocation is under way (for tests of the system that starts it).
+    #[cfg(test)]
+    pub fn is_idle_of_relocation(&self) -> bool {
+        matches!(self.relocation, RelocationHold::Idle)
+    }
+
+    /// Whether a relocation lapsed since the last call, once, for the log.
+    fn take_relocation_ended(&mut self) -> Option<RelocationEnd> {
+        self.relocation_ended.take()
+    }
+
+    /// Mourning has no scheduled end. A ten-minute watchdog releases a hold whose
+    /// death splash is never up (an orphaned death, a bug). It ages by the
+    /// length of each frame, capped at `ORPHAN_FRAME_CAP_SECONDS`, so a stall
+    /// counts for at most one second, and the splash being up (`mourning`) restarts it, so a genuine
+    /// mourning never does; only an applied relocation starts settling.
+    fn expire_relocation(&mut self, now: f32) {
+        let ended = match &mut self.relocation {
+            RelocationHold::Dead { age, seen } => {
+                *age += (now - *seen).clamp(0.0, ORPHAN_FRAME_CAP_SECONDS);
+                *seen = now;
+                if *age < ORPHANED_DEATH_SECONDS {
+                    return;
+                }
+                RelocationEnd::OrphanedDeath
+            }
+            RelocationHold::Settling { until } if now >= *until => RelocationEnd::Settled,
+            _ => return,
+        };
+        self.relocation = RelocationHold::Idle;
+        self.relocation_ended = Some(ended);
     }
 
     /// A new live budget; the next `plan` evicts down to it if needed.
@@ -280,8 +390,18 @@ impl GpuScans {
     }
 
     /// Notes the game's VRAM use from a driver reading.
-    pub fn note_usage(&mut self, usage: u64) {
+    pub fn note_usage(&mut self, usage: u64, driver_budget: u64) {
         self.usage = Some(usage);
+        self.driver_budget = Some(driver_budget);
+    }
+
+    /// Whether `RESPAWN_FREE_GB` of the driver's budget showed free at the last
+    /// reading; true where there is no reading to ask.
+    pub fn respawn_room(&self) -> bool {
+        match (self.usage, self.driver_budget) {
+            (Some(usage), Some(budget)) => budget.saturating_sub(usage) >= gib(RESPAWN_FREE_GB),
+            _ => true,
+        }
     }
 
     /// The game's VRAM use at the last driver reading; `None` before one, and
@@ -422,10 +542,29 @@ impl GpuScans {
     pub fn plan(&mut self, now: f32) -> Admission {
         let mut admission = Admission::default();
         self.begin_plan(now);
-        if self.resident_bytes() > self.budget {
-            // The budget shrank. Drop one scan per plan: the reading's numbers lag the GPU's frees.
-            admission.evict.extend(self.evict_over_budget(now));
+        // While relocating, the headroom is no budget the scans may use.
+        self.expire_relocation(now);
+        let relocating = !matches!(self.relocation, RelocationHold::Idle);
+        let limit = if relocating {
+            self.budget.saturating_sub(gib(PREFILL_HEADROOM_GB))
         } else {
+            self.budget
+        };
+        // Through the relocation, scans go on leaving while the reading shows too
+        // little free (the death's own growth, bytes freed late).
+        let short = relocating && !self.respawn_room();
+        if !short {
+            self.shortage_warned = false;
+        }
+        if self.resident_bytes() > limit || short {
+            // The budget shrank. Drop one scan per plan: the reading's numbers lag the GPU's frees.
+            if let Some(path) = self.evict_over_budget(now) {
+                admission.evict.push(path);
+            } else if short && !self.shortage_warned {
+                self.shortage_warned = true;
+                warn!("UHD scans: relocation headroom short, no unwanted resident scans to evict");
+            }
+        } else if !relocating {
             for path in self.pending() {
                 self.admit(path, now, &mut admission);
             }
@@ -493,9 +632,9 @@ impl GpuScans {
     }
 
     /// Bytes admission leaves free: `PREFILL_HEADROOM_GB` behind the entry
-    /// curtain (`entering`), none past it.
+    /// curtain or during a relocation, none otherwise.
     fn reserve(&self) -> u64 {
-        if self.entering {
+        if self.entering || !matches!(self.relocation, RelocationHold::Idle) {
             gib(PREFILL_HEADROOM_GB)
         } else {
             0
@@ -1196,6 +1335,230 @@ mod tests {
 
         scans.entered();
         assert_eq!(scans.plan(1.0).load, ["tree"], "the curtain is up");
+    }
+
+    #[test]
+    fn a_death_leaves_the_headroom_free_before_the_respawn_lands() {
+        let mut scans = GpuScans::new(gib(1.0));
+        fake_loaded(&mut scans, "old", 450 * MB, 0.0);
+        fake_loaded(&mut scans, "new", 450 * MB, 1.0);
+        assert!(scans.plan(2.0).evict.is_empty(), "900 MB fit 1 GiB");
+
+        scans.relocating(3.0);
+        assert_eq!(
+            scans.plan(4.0).evict,
+            ["old"],
+            "down to 1 GiB less the headroom"
+        );
+        assert!(scans.plan(5.0).evict.is_empty(), "450 MB fit 512 MB");
+
+        // After the applied respawn settles, the whole budget is the scans' again.
+        scans.respawned(6.0);
+        let lapsed = 9.0;
+        assert!(scans.plan(lapsed).load.is_empty());
+        assert_eq!(scans.take_relocation_ended(), Some(RelocationEnd::Settled));
+        assert_eq!(scans.take_relocation_ended(), None);
+        fake_loaded(&mut scans, "again", 450 * MB, lapsed + 1.0);
+        assert!(
+            scans.plan(lapsed + 2.0).evict.is_empty(),
+            "900 MB fit 1 GiB"
+        );
+    }
+
+    #[test]
+    fn scans_keep_leaving_until_the_reading_shows_room_for_the_respawn() {
+        let mut scans = GpuScans::new(gib(4.0));
+        fake_loaded(&mut scans, "a", 100 * MB, 0.0);
+        fake_loaded(&mut scans, "b", 100 * MB, 1.0);
+        fake_loaded(&mut scans, "keep", 100 * MB, 2.0);
+        assert!(scans.respawn_room(), "no reading, no wait");
+        scans.note_usage(gib(5.5), gib(6.0));
+        assert!(!scans.respawn_room());
+
+        scans.relocating(3.0);
+        assert_eq!(
+            scans.plan(4.0).evict,
+            ["a"],
+            "within the budget, still short"
+        );
+        assert_eq!(scans.plan(5.0).evict, ["b"]);
+        scans.note_usage(gib(5.3), gib(6.0));
+        assert!(scans.respawn_room());
+        assert!(
+            scans.plan(6.0).evict.is_empty(),
+            "room shows during the hold"
+        );
+        assert_eq!(scans.resident_bytes(), 100 * MB, "eligible resident stays");
+    }
+
+    #[test]
+    fn no_scan_is_admitted_between_the_death_and_the_respawn_settling() {
+        let mut scans = GpuScans::new(gib(1.0));
+        scans.relocating(10.0);
+        scans.estimate_exact("plant", 100 * MB);
+        scans.want("plant", 0.0);
+        assert!(scans.plan(11.0).load.is_empty(), "held through the splash");
+        // Real time has run far ahead of the clamped virtual death clock.
+        for now in [40.0, 70.0, 100.0, 130.0] {
+            scans.want("plant", 0.0);
+            assert!(scans.plan(now).load.is_empty(), "still mourning at {now}");
+            assert_eq!(scans.take_relocation_ended(), None);
+        }
+        scans.respawned(131.0);
+        scans.want("plant", 0.0);
+        assert!(
+            scans.plan(133.9).load.is_empty(),
+            "held while the base lands"
+        );
+        scans.want("plant", 0.0);
+        assert_eq!(scans.plan(134.0).load, ["plant"], "settled");
+        assert_eq!(scans.take_relocation_ended(), Some(RelocationEnd::Settled));
+    }
+
+    #[test]
+    fn mourning_restarts_the_orphan_watchdog_and_does_nothing_outside_a_death_hold() {
+        let mut idle = GpuScans::new(1 << 30);
+        idle.mourning(5.0);
+        assert!(idle.is_idle_of_relocation(), "no hold to restart");
+        let mut scans = GpuScans::new(1 << 30);
+        scans.relocating(0.0);
+        for t in 1..=400 {
+            let _ = scans.plan(t as f32);
+        }
+        scans.mourning(400.0);
+        for t in 401..1000 {
+            let _ = scans.plan(t as f32);
+        }
+        assert!(
+            !scans.is_idle_of_relocation(),
+            "599 s of frames since the splash was last up"
+        );
+        let _ = scans.plan(1000.0);
+        assert!(
+            scans.is_idle_of_relocation(),
+            "released 600 s of frames after the splash was last up"
+        );
+    }
+
+    #[test]
+    fn a_stall_of_any_length_ages_the_orphan_watchdog_by_one_frame_cap() {
+        let mut scans = GpuScans::new(1 << 30);
+        scans.relocating(0.0);
+        let _ = scans.plan(1.0e6);
+        assert!(
+            !scans.is_idle_of_relocation(),
+            "one stalled frame counts one second"
+        );
+        for t in 1..599 {
+            let _ = scans.plan(1.0e6 + t as f32);
+        }
+        assert!(!scans.is_idle_of_relocation(), "599 s counted so far");
+        let _ = scans.plan(1.0e6 + 599.0);
+        assert!(
+            scans.is_idle_of_relocation(),
+            "600 s of frames, stall included"
+        );
+    }
+
+    #[test]
+    fn an_orphaned_death_releases_the_hold_and_reports_the_bug_once() {
+        let mut scans = GpuScans::new(gib(1.0));
+        scans.relocating(10.0);
+        scans.estimate_exact("plant", 100 * MB);
+        for t in 11..610 {
+            scans.want("plant", 0.0);
+            assert!(scans.plan(t as f32).load.is_empty());
+        }
+        assert_eq!(scans.take_relocation_ended(), None);
+        scans.want("plant", 0.0);
+        assert_eq!(scans.plan(610.0).load, ["plant"]);
+        assert_eq!(
+            scans.take_relocation_ended(),
+            Some(RelocationEnd::OrphanedDeath)
+        );
+        scans.plan(611.0);
+        assert_eq!(scans.take_relocation_ended(), None);
+    }
+
+    #[test]
+    fn a_second_death_keeps_mourning_or_restarts_it_during_settling() {
+        let mut scans = GpuScans::new(gib(1.0));
+        scans.relocating(0.0);
+        scans.relocating(590.0);
+        scans.want("plant", 0.0);
+        assert!(scans.plan(600.0).load.is_empty(), "still Dead");
+        scans.respawned(601.0);
+        scans.relocating(603.0);
+        scans.want("plant", 0.0);
+        assert!(scans.plan(604.0).load.is_empty(), "Dead again");
+        scans.want("plant", 0.0);
+        assert!(scans.plan(723.0).load.is_empty(), "still Dead");
+        scans.respawned(724.0);
+        scans.want("plant", 0.0);
+        assert!(scans.plan(726.9).load.is_empty());
+        scans.want("plant", 0.0);
+        assert_eq!(scans.plan(727.0).load, ["plant"]);
+    }
+
+    #[test]
+    fn a_respawn_without_death_holds_admissions_only_for_the_settle() {
+        let mut scans = GpuScans::new(gib(1.0));
+        scans.respawned(10.0);
+        scans.want("plant", 0.0);
+        assert!(scans.plan(12.9).load.is_empty());
+        scans.want("plant", 0.0);
+        assert_eq!(scans.plan(13.0).load, ["plant"]);
+    }
+
+    #[test]
+    fn the_relocation_hold_never_evicts_a_wanted_resident() {
+        let mut scans = GpuScans::new(gib(1.0));
+        fake_loaded(&mut scans, "wanted", 700 * MB, 0.0);
+        fake_loaded(&mut scans, "idle", 100 * MB, 1.0);
+        scans.relocating(2.0);
+        scans.note_usage(gib(5.8), gib(6.0));
+        scans.want("wanted", 30.0);
+        assert_eq!(scans.plan(3.0).evict, ["idle"]);
+        scans.want("wanted", 30.0);
+        assert!(scans.plan(4.0).evict.is_empty());
+        assert_eq!(scans.resident_bytes(), 700 * MB);
+    }
+
+    #[test]
+    fn a_scan_larger_than_the_reserved_budget_can_load_once_after_settling() {
+        let mut scans = GpuScans::new(gib(1.0));
+        scans.estimate_exact("large", 700 * MB);
+        scans.relocating(0.0);
+        for now in [1.0, 2.0, 3.0] {
+            scans.want("large", 0.0);
+            assert_eq!(scans.plan(now), Admission::default());
+        }
+        scans.respawned(4.0);
+        scans.want("large", 0.0);
+        assert_eq!(scans.plan(6.9), Admission::default());
+        scans.want("large", 0.0);
+        assert_eq!(scans.plan(7.0).load, ["large"]);
+        scans.measured("large", Some(700 * MB));
+        confirm(&mut scans, "large");
+        // No longer wanted: if the reduced reserve survived the settle, this
+        // would be evicted and have to be reloaded on the next want.
+        assert_eq!(scans.plan(8.0), Admission::default());
+        scans.want("large", 0.0);
+        assert_eq!(scans.plan(9.0), Admission::default());
+        assert_eq!(scans.resident_bytes(), 700 * MB);
+    }
+
+    #[test]
+    fn respawn_room_handles_over_budget_and_extreme_readings() {
+        let mut scans = GpuScans::new(gib(1.0));
+        scans.note_usage(u64::MAX, u64::MAX);
+        assert!(!scans.respawn_room());
+        scans.note_usage(gib(6.0), gib(5.0));
+        assert!(!scans.respawn_room());
+        scans.note_usage(0, gib(0.5));
+        assert!(!scans.respawn_room());
+        scans.note_usage(0, gib(RESPAWN_FREE_GB));
+        assert!(scans.respawn_room());
     }
 
     #[test]

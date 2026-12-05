@@ -73,6 +73,8 @@ struct RescuePanel;
 struct HudControls {
     driving: bool,
     muted: bool,
+    /// Chapter 4's walk is under way.
+    walking: bool,
 }
 
 /// Banner shown while the camera roams free of the stalker.
@@ -361,8 +363,9 @@ fn spawn_hud(mut commands: Commands) {
             HudControls {
                 driving: false,
                 muted: false,
+                walking: false,
             },
-            Text::new(text::controls_hint(false, false)),
+            Text::new(text::controls_hint(false, false, false)),
             TextFont {
                 font_size: FontSize::Px(16.0),
                 ..default()
@@ -717,15 +720,14 @@ fn update_vehicle_prompt(
     let tip = locker::distance_to(feet.translation, &lockers)
         .filter(|_| on_screen)
         .and_then(|distance| locker::tip(distance, locomotion, using));
+    let walking = expedition.is_some_and(|s| *s.get() == crate::states::Expedition::UnderWay);
     let hint = if *phase.get() != InGamePhase::Running || slung {
         ""
     } else if let Some(warning) = warning {
         warning
     } else if driving {
         text::HUD_EXIT_VEHICLE
-    } else if recovering
-        || expedition.is_some_and(|s| *s.get() == crate::states::Expedition::UnderWay)
-    {
+    } else if recovering || walking {
         ""
     } else if chapter.is_some_and(|c| crate::story::can_lift_here(&c, feet.translation)) {
         text::HUD_LIFT
@@ -745,9 +747,13 @@ fn update_vehicle_prompt(
     if prompt.0 != hint {
         prompt.0 = hint.to_owned();
     }
-    if (mode.driving, mode.muted) != (driving, muted) {
-        controls.0 = text::controls_hint(driving, muted);
-        *mode = HudControls { driving, muted };
+    if (mode.driving, mode.muted, mode.walking) != (driving, muted, walking) {
+        controls.0 = text::controls_hint(driving, muted, walking);
+        *mode = HudControls {
+            driving,
+            muted,
+            walking,
+        };
     }
 }
 
@@ -1513,6 +1519,7 @@ pub(crate) mod tests {
             HudControls {
                 driving: false,
                 muted: false,
+                walking: false,
             },
             Text::default(),
         ));

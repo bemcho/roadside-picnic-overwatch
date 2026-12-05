@@ -40,7 +40,7 @@ and cost one cell read).
 Esc pauses the game. Click Quit, then confirm with a second click to autosave and exit.
 Cancel or Esc in the confirmation returns to the pause menu. Native automated walks
 can use F12 to autosave and exit when launched with `--agent-playtest`.
-F7 lifts the shroud for testing. M opens the Harmont map (`ui/map.rs`):
+V (or F7) lifts the shroud for testing. The bottom-left controls hint (`ui/text.rs::controls_hint`) names every key without a prompt of its own, by mode: on foot adds G, R, I (U, J), driving drops them, Chapter 4's walk adds X and Z; a new key goes there. M opens the Harmont map (`ui/map.rs`):
 the world map sheet (`textures/ui/roadside_map_world.png`, see below) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
 Only the stalker's own acts find an anomaly for the map (see below; a death in it, a thing they threw or laid coming down in it, or their passage through it: `find_passage` tests the path travelled since the last frame against every `Footprint` through `AnomalyField::swept`, on foot or in the hull of a vehicle they drive while it is under way, including autopilot, click orders and the final braking step, but not in a parked car, a wreck, one slung under the helicopter, or the cobweb's footprint, and not across a jump such as a load; the passage is not an anomaly going off, so `Anomalies triggered` ignores it); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
@@ -184,7 +184,7 @@ note) and 8.0-9.5 (a pin) for the pair itself. Pins may stand on unsurveyed
 ground (they lie over the fog) and reveal nothing. They are saved (see Saves,
 `mark` lines) and a load in place restores them; a full map says so in the hint
 line. Tests in `ui/map_view.rs`, `ui/map_pins.rs` and `world/marks.rs`.
-K (`zone/highlight.rs`, state `Highlight`, like F7's `Shroud`) highlights every
+K (`zone/highlight.rs`, state `Highlight`, like V's `Shroud`) highlights every
 anomaly, found or not, for testing: its true footprint (a linked bolt's whole
 gap included, `footprint_outline`) as a glowing gizmo line 0.15 m over the
 ground and its kind's name over it (UI text projected each frame). The lines
@@ -2435,14 +2435,24 @@ the stalker stands still.
   row). A cairn stone is the exception: with the pointer more than 1 m
   away R throws it, and it lies where the nuts' aim ring lies
   (`aim::landing_point`, held to the nuts' `RANGE` of 12 m, on the drawn
-  ground); the ring shows for it as for a nut (see the aim reticle, Nuts). It is a marker only: the throw is placed
-  at once, sets nothing off and has no anomaly hint; the slot is freed and
-  the save keeps it where it lies. A placed prop is taken again with R. While a row is carried, placed
+  ground); the ring shows for it as for a nut (see the aim reticle, Nuts).
+  The throw frees the slot and records the mark at once. `Landed` marks an
+  anomaly at the spot as `Found` without triggering it. R and J both send a
+  placed stone along the same arc (`StoneThrown`, from the hand at 1.5 m
+  up; `launch_thrown_stones` in
+  `world/dressing/moved.rs`, chained after `draw_placed_props`, puts a
+  `Flight` on the drawn stone, which `thrown::fly_thrown` flies in 0.8 s,
+  1.5 m high, with the clink or splash as it lands); the stone is not solid
+  in the air (its collider goes and `solidify_landed_stones` gives it back
+  when the flight ends), and R does not take a stone in the air
+  (`Without<Flight>`). A stone put down a step ahead does not fly. A placed prop is taken again with R. While a row is carried, placed
   or stashed, `hide_moved_rows` hides its baked entity and lifts its collider
-  (the cairn stone's); `draw_placed_props` redraws every placed prop under
-  the dressing root, grounded through `Row::pose` with no rise, whenever the
-  list changes. The map and the hints do not show them. Throwing a stone to
-  the pointer is queued.
+  (the cairn stone's). `draw_placed_props` reconciles the marks under the
+  dressing root after gameplay and save restoration, grounding new marks
+  through `Row::pose` with no rise. A change to another mark leaves a flying
+  stone and its landing sound intact. A loaded save settles its stones at
+  their saved positions without replaying flights or landing sounds. The map
+  and the hints do not show them.
   **Regenerate** (after any change to the anomalies, roads, sites or
   catalogue): (1) `WORLD_DUMP_DIR=<dir> cargo test --release dump_ --
   --ignored`; (2) in `~/Projects/Hobby/julia-projects`, `julia -t auto
@@ -2699,9 +2709,11 @@ the stalker stands still.
   with the pointer's ground point (on foot or on the galosh's deck, as G;
   none, no throw) and `throw_carried` frees the slot, lands it at
   `aim::landing_point` (12 m at most, the nuts' `RANGE`) and settles the row
-  through `lay_down` at once, so a save made in flight is right; `Grace`
-  holds it. The eye sees a 0.8 s arc (`Flight`, 1.5 m high, from the hand at
-  1.5 m up; `place_dropped` skips a thing in flight) and `NutLanded` (the
+  through `lay_down` at once, so a save made in flight is right. `Grace`
+  holds dropped collectibles. A collectible or cairn stone flies a 0.8 s
+  arc (`Flight`, 1.5 m high, from the hand at 1.5 m up; `place_dropped`
+  skips a thing in flight). A cairn stone uses the placed-prop flight above;
+  other small loose props are placed directly. `NutLanded` (the
   nut's clink, `audio/nuts.rs`, `audio/anomalies.rs`: sound only) is written
   as it lands. `Thrown` makes the HUD say "Threw: <title>". A big thing is
   refused (`ThrowRefused`, "too heavy to throw; U sets it down"), stays
@@ -2711,7 +2723,10 @@ the stalker stands still.
   A landing in water deeper than 0.05 m (a nut's splash depth) or past
   `TERRAIN_HALF_SIZE` leaves no record: the claim is released and the thing
   is at its baked spot again, with the sound written at once (`NutLanded`:
-  `Water` for a wet landing, a plain `Ground` clink for a dry off-map one),
+  `Water` for a wet landing, a plain `Ground` clink for a dry off-map one;
+  and `Grace::settle` leaves a returned collectible untaken for
+  `RETURN_SETTLE_SECONDS` (3 s, `dropped.rs`), so a stalker standing within 1 m of its baked spot does not
+  take it straight back; once it has settled the ordinary pickup applies),
   and a jelly under the water marked `Found`: `nuts::landing_on` is the shared
   rule for what a nut or a thrown thing lands on (ground, water, bald) and
   for the sound; a thrown thing also marks any kind it lies in `Found`. A thing in
@@ -4089,13 +4104,43 @@ the stalker stands still.
   echo and recovers too. Any other render error, or a fourth recovery within a
   minute, quits as before, so a lasting error cannot make the screen flash. A
   full device recovery is not an option: the terrain, roads and scenery
-  meshes are render-only and could not be uploaded again. Measured on the 6 GB RTX 2060 (with five tree species): peak RSS
+  meshes are render-only and could not be uploaded again. The respawn after
+  the stalker's death is the one planned spike: the base's own uploads land
+  on a card the Zone's scans had filled to the budget (a car death in bald 0
+  on the 2060 logged `Out of Memory` and 14 validation errors, recovered by
+  the above; Bevy's shared shadow array growing a layer when the hangar's
+  spot lights enter view is the inferred failing allocation, not a measured
+  cause). During the splash the wanted set also moves and prefill admitted
+  about 500 MB of plant scans. So any `Died` starts `GpuScans::relocating`
+  (`gpu_scans/streaming.rs` `note_respawn_coming`, in Last before admissions):
+  scans leave `PREFILL_HEADROOM_GB` free and `plan` drops the least recently
+  shown unwanted scans down to it (one per frame). The death holds admissions
+  until the respawn or load is applied in Running, then for
+  `RESPAWN_SETTLE_SECONDS` (3 real seconds). A load or respawn without a death
+  starts just the settle. Another death starts the death hold again.
+  `ORPHANED_DEATH_SECONDS` (10 real minutes) is a bug safety net: if a death
+  is never followed by an applied respawn or load and the death splash is not
+  up, it releases the hold and logs a warning once. It ages by the length of
+  each frame, capped at one second (`ORPHAN_FRAME_CAP_SECONDS`), so a stall
+  of any length counts for at most one second, and every frame the splash (`InGamePhase::Dead`) is
+  up restarts it (`GpuScans::mourning`), so a genuine mourning never does. The splash counts virtual time, which clamps long
+  frames. The death itself raised the driver's usage by 130-570 MB in
+  the walks (`vram_mb`), and evicted scans' bytes can stay in the usage for
+  seconds (a night walk's stayed 4 s), so scans keep leaving during the hold
+  until the last reading shows `RESPAWN_FREE_GB` (0.6 GiB) free of the
+  driver's budget (`GpuScans::respawn_room`); a shortage with no unwanted
+  resident to evict is logged. The death splash (`ui/death.rs` `mourn`)
+  holds the wake-up or retry for up to `RESPAWN_WAIT_SECONDS` (5 virtual
+  seconds) until it does, without waiting if no reading exists
+  ("Respawn waits for free GPU memory" / "Respawn goes on" in the
+  log). Measured on the 6 GB RTX 2060 (with five tree species): peak RSS
   9.3–11.7 GiB, the fill 3.3 GB in 10–14 s warm or cold, 1.4–2.1 GB of scans
   on the GPU. All 42 scans of then would take about 4.4 GiB on the GPU, so every one
   would stay from a driver budget of about 7.4 GiB (a 10 GB card); that is an
   estimate (14 of the 24 site scans measured, the rest taken at ~107 MiB,
   plus 2.4 GiB for the rest of the game and the 0.5 GiB margin), not run on
   a larger card.
+  Known limit: a stale driver reading can persist indefinitely, causing extra eviction or waiting, or premature waking.
   *GPU tier* (`GpuTier`, `gpu_scans/tier.rs`): effects that scale with the GPU
   read one level, `Modest`, `Strong` or `Exceptional`, decided once at `Startup`
   (`settle_gpu_tier`, before the Zone spawns them) and fixed for the session.
@@ -4268,8 +4313,10 @@ the stalker stands still.
   stopped heart, whose cobweb is never told, and every other death), or the name
   of a story character who died ("ARTHUR IS GONE", "KIRILL IS GONE", "TENDER IS
   GONE", from `Fallen { who, cause }`); "You wake at the hangar,
-  alive and empty-handed." follows at 1.8 s (`ui/text.rs`). At 4.5 s the splash writes
-  `Respawn`, the stalker wakes at the hangar and the colour returns at once. While
+  alive and empty-handed." follows at 1.8 s (`ui/text.rs`). At 4.5 s the splash is ready to wake;
+  if the last GPU reading shows less than 0.6 GiB free, it waits up to 5 s
+  more (virtual time), then writes `Respawn` and the stalker wakes at the
+  hangar with the colour restored. No initial reading means no extra wait. While
   Chapter 4's walk is under way (`Expedition::UnderWay`) the line is "The walk is
   lost." and the splash writes `LoadSave` of the newest save instead, keeping what
   the fatal try found (the killer stays marked) and the survey; with no save, or off

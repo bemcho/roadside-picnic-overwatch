@@ -3,11 +3,12 @@
 //! (`DeathMotion::beat`), so the player sees what took them; then the view
 //! drains to gray and dims, a veil flushes dark red and settles to black, the
 //! words fade in, and `MOURNING` seconds after the beat they wake at the
-//! hangar (`Respawn`).
+//! hangar (`Respawn`), with a bounded wait for GPU headroom first.
 
 use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
 
+use crate::assets::gpu_scans::{GpuScans, RESPAWN_WAIT_SECONDS};
 use crate::player::{Cause, DeathMotion, Died, PlayerCamera, Respawn, Who, motion};
 use crate::save::{LoadSave, NewestSave, Progress, retry};
 use crate::states::{Expedition, InGamePhase};
@@ -191,6 +192,11 @@ fn walk_retry((expedition, newest, found, explored, sites, remains): WalkLost) -
     ))
 }
 
+/// At the end of mourning, wait for room or the bounded timeout.
+fn ready_to_wake(age: f32, room: bool) -> bool {
+    age >= MOURNING && (room || age >= MOURNING + RESPAWN_WAIT_SECONDS)
+}
+
 /// Once the death motion's beat has played, drains the view, darkens the
 /// veil and fades the words in, then wakes the stalker at the hangar, or, on
 /// Chapter 4's walk, loads the newest save.
@@ -201,7 +207,11 @@ pub(super) fn mourn(
     mut gradings: Query<&mut ColorGrading, With<PlayerCamera>>,
     (mut respawns, mut loads): (MessageWriter<Respawn>, MessageWriter<LoadSave>),
     walk: WalkLost,
-    mut next: ResMut<NextState<InGamePhase>>,
+    (mut next, scans, mut waiting): (
+        ResMut<NextState<InGamePhase>>,
+        Option<Res<GpuScans>>,
+        Local<bool>,
+    ),
 ) {
     let (death, background) = &mut *splash;
     death.age += time.delta_secs();
@@ -215,17 +225,28 @@ pub(super) fn mourn(
         grading.global.post_saturation = 1.0 - drained(age);
         grading.global.exposure = DIM * drained(age);
     }
-    if age >= MOURNING {
-        match walk_retry(walk) {
-            Some(progress) => {
-                loads.write(LoadSave(progress));
-            }
-            None => {
-                respawns.write(Respawn);
-            }
+    // Wake only once the driver shows room for the destination's uploads
+    // and shadow allocations, or after a bounded wait.
+    let room = scans.is_none_or(|scans| scans.respawn_room());
+    if !ready_to_wake(age, room) {
+        if age >= MOURNING && !*waiting {
+            *waiting = true;
+            info!("Respawn waits for free GPU memory");
         }
-        next.set(InGamePhase::Running);
+        return;
     }
+    if std::mem::take(&mut *waiting) {
+        info!("Respawn goes on");
+    }
+    match walk_retry(walk) {
+        Some(progress) => {
+            loads.write(LoadSave(progress));
+        }
+        None => {
+            respawns.write(Respawn);
+        }
+    }
+    next.set(InGamePhase::Running);
 }
 
 /// Gives the view its colour back.
@@ -319,6 +340,89 @@ mod tests {
             }
         }
         assert_eq!(phase(app), InGamePhase::Running);
+    }
+
+    #[test]
+    fn wake_gate_checks_mourning_room_and_timeout() {
+        assert!(!ready_to_wake(MOURNING - 0.1, true));
+        assert!(!ready_to_wake(MOURNING, false));
+        assert!(ready_to_wake(MOURNING, true));
+        assert!(!ready_to_wake(MOURNING + 4.9, false));
+        assert!(ready_to_wake(MOURNING + 5.0, false));
+    }
+
+    fn start_mourning(walking: bool, usage: Option<u64>) -> App {
+        let mut app = dying_app(walking, a_save);
+        let mut scans = GpuScans::new(1 << 30);
+        if let Some(usage) = usage {
+            scans.note_usage(usage, 6 << 30);
+        }
+        app.insert_resource(scans);
+        step(&mut app, 0.0);
+        app.world_mut().write_message(died(Who::Stalker));
+        step(&mut app, 0.0);
+        step(&mut app, 0.0);
+        assert_eq!(phase(&app), InGamePhase::Dead);
+        app
+    }
+
+    fn assert_no_wake(app: &App) {
+        assert!(app.world().resource::<Messages<Respawn>>().is_empty());
+        assert!(app.world().resource::<Messages<LoadSave>>().is_empty());
+        assert_eq!(phase(app), InGamePhase::Dead);
+    }
+
+    fn assert_wake(app: &App, walking: bool) {
+        assert_eq!(
+            app.world().resource::<Messages<Respawn>>().is_empty(),
+            walking
+        );
+        assert_ne!(
+            app.world().resource::<Messages<LoadSave>>().is_empty(),
+            walking
+        );
+    }
+
+    #[test]
+    fn a_short_reading_delays_both_respawn_and_retry_until_room_shows() {
+        for walking in [false, true] {
+            let mut app = start_mourning(walking, Some(6 << 30));
+            step(&mut app, beat(Cause::Other) + MOURNING + 0.1);
+            assert_no_wake(&app);
+            app.world_mut()
+                .resource_mut::<GpuScans>()
+                .note_usage(5 << 30, 6 << 30);
+            step(&mut app, 0.0);
+            assert_wake(&app, walking);
+            step(&mut app, 0.0);
+            assert_eq!(phase(&app), InGamePhase::Running);
+        }
+    }
+
+    #[test]
+    fn a_short_reading_releases_both_respawn_and_retry_at_the_timeout() {
+        for walking in [false, true] {
+            let mut app = start_mourning(walking, Some(6 << 30));
+            step(&mut app, beat(Cause::Other) + MOURNING + 4.9);
+            assert_no_wake(&app);
+            step(&mut app, 0.2);
+            assert_wake(&app, walking);
+            step(&mut app, 0.0);
+            assert_eq!(phase(&app), InGamePhase::Running);
+        }
+    }
+
+    #[test]
+    fn a_sufficient_or_missing_reading_never_delays_respawn_or_retry() {
+        for walking in [false, true] {
+            for usage in [Some(5 << 30), None] {
+                let mut app = start_mourning(walking, usage);
+                step(&mut app, beat(Cause::Other) + MOURNING + 0.1);
+                assert_wake(&app, walking);
+                step(&mut app, 0.0);
+                assert_eq!(phase(&app), InGamePhase::Running);
+            }
+        }
     }
 
     #[test]

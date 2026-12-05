@@ -176,6 +176,24 @@ fn band(start: Option<f32>, end: f32) -> VisibilityRange {
 pub(crate) struct DressingKit(HashMap<Look, LookKit>);
 
 impl DressingKit {
+    #[cfg(test)]
+    pub fn test_kit(look: Look) -> Self {
+        Self(HashMap::from_iter([(
+            look,
+            LookKit {
+                draw: Draw::Mesh {
+                    near: Handle::default(),
+                    far: None,
+                    material: Handle::default(),
+                },
+                reach: look.reach(),
+                casts: false,
+                footprint: look.solid().map(|solid| footprint(solid.pillars)),
+                size: None,
+            },
+        )]))
+    }
+
     /// The look's kit; `None` when its file failed to load.
     pub fn look(&self, look: Look) -> Option<&LookKit> {
         self.0.get(&look)

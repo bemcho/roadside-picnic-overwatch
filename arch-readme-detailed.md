@@ -156,7 +156,7 @@ stateDiagram-v2
         Running --> Paused : Esc
         Paused --> Running : Esc
         Running --> Dead : Died
-        Dead --> Running : after 4.5 s, with Respawn
+        Dead --> Running : after 4.5 s + up to 5 s headroom wait, Respawn or LoadSave
     }
     InGame --> [*] : AppExit (confirmed Quit, agent F12, window close, render failure)
 ```
@@ -400,8 +400,21 @@ stateDiagram-v2
 
 **Why each scheduling slot.** `track_vram_budget` and `note_resident_scans`
 run in `First`, so callers in `PreUpdate`/`Update` see this frame's residency;
-`admit_scans` runs in `Last`, after every caller's `want` (inferred from the
-schedule). It runs only in InGame "so no `ram://` load starts before the fill
+`note_respawn_coming` runs in `Last` before `admit_scans`, after deaths
+and save restoration in Update/PostUpdate and every caller's `want`.
+Any `Died` holds admissions and reserves 0.5 GiB, dropping unwanted
+residents one per frame if over the reduced budget or if physical driver
+headroom is below 0.6 GiB. A death's `Respawn` is not read while Dead:
+on Running it has been applied, or a load has restored the save. The hold
+lasts until that applied relocation, then for 3 real seconds (also for
+ordinary loads and respawns). A new death starts the death hold again and
+wins a mixed message batch. A bug safety net (`ORPHANED_DEATH_SECONDS`, 10
+real minutes of frames, each capped at one second, restarted every frame
+the death splash is up, `GpuScans::mourning`) releases a death hold whose
+applied respawn or load never arrived and warns once; a stall counts at most
+one second and a genuine mourning never trips it. The reserve and admission hold expire together;
+a budget shortage may still prevent admissions.
+`admit_scans` runs only in InGame "so no `ram://` load starts before the fill
 is full" (`streaming.rs:163-165`).
 
 ### 3.3 The live budget
@@ -681,7 +694,9 @@ sequenceDiagram
 - **Why a load is a respawn**: "every `Respawn` reader (most run only in
   `InGamePhase::Running`) clears what the load replaces in the same frame";
   `begin_load` resumes first, and `restore_progress` runs after them in
-  PostUpdate, "so the respawn's hangar spot never wins". `apply_load` runs in
+  PostUpdate in `RestoreProgress`, "so the respawn's hangar spot never wins".
+  Dressing reconciles saved props after that set and before transform
+  propagation. `apply_load` runs in
   `StateTransition` after `StateTransitionSystems::EnterSchedules`: in the
   frame the game resumes, before its Update, so the old game runs no frame
   between choosing a load and its respawn (in PreUpdate, gated on Running, it
@@ -1113,7 +1128,7 @@ flowchart LR
     P["stalker crosses a 32 m cell"] --> SV["survey_around_stalker: cells within 150 m"]
     SV --> EX["Explored, 108 x 108 bools"]
     EX --> PM["paint_shroud_mask: R8 image"]
-    V["F7 key: Shroud Covered or Lifted"] --> PM
+    V["V or F7 key: Shroud Covered or Lifted"] --> PM
     PM --> FP["fog pass: shroud_at, smoke over unsurveyed ground"]
     EX --> CS["cull_shrouded: drop entities from view and cascade lists"]
     EX --> UI["map fog, tooltips, save"]
@@ -1984,7 +1999,7 @@ flowchart LR
     S --> F["freeze_dying_clips (On Add Dying)"]
     S --> P["DeathPoseSystems: held * pose(motion, DeathClock - t0)"]
     S --> R["report_deaths: age >= beat -> DeathOutcome, once"]
-    U --> M["mourn: drain, titles and MOURNING count from the beat"]
+    U --> M["mourn: drain, titles and MOURNING count from the beat; up to 5 s for GPU headroom"]
     M --> RS["Respawn"] --> C["recover_the_dead: remove Dying, Maimed, a held outcome; thaw clips"]
 ```
 
@@ -2887,7 +2902,7 @@ Why it is built this way:
   before `fly_nuts` runs, so nothing the replaced game threw can come down in
   an anomaly once the stalker is home; a load also clears the resting ones
   (`SaveRestored`), while a death keeps them as the stalker's line in.
-- **K highlights every anomaly** (`highlight.rs`), a testing aid like F7:
+- **K highlights every anomaly** (`highlight.rs`), a testing aid like V's shroud:
   gizmo outlines at the near plane through `footprint_outline` (the one
   helper every footprint shape goes through) and projected UI names.
 - **Artifacts are a baked table** (`artifacts.rs`, design 9). Where each lies
@@ -2935,7 +2950,13 @@ Why it is built this way:
   save's `dropped` lines restore `Dropped`. J (`ThrowItem`, `zone/thrown.rs`)
   takes the same `lay_down` path at the aim reticle's landing point, with a
   cosmetic `Flight` arc on the entity that `place_dropped` skips. `Grace` holds a just-dropped
-  thing out of `collect_on_foot` until the stalker steps out of its reach once.
+  thing out of `collect_on_foot` until the stalker steps out of its reach once;
+  a thing a wet or off-map throw sent home is held for `RETURN_SETTLE_SECONDS`
+  (`Grace::settle`, ticked by `collect_on_foot`) instead, since it lies at its
+  baked spot, not in `Dropped`. R's stone throw reuses `Flight` and `fly_thrown`:
+  `carry_props` writes `StoneThrown`, `world/dressing/moved.rs`
+  `launch_thrown_stones` flies the drawn placed stone (collider off until
+  `solidify_landed_stones`).
   The list (`ui/inventory.rs`) is `InventoryView`, a sub-state of
   `InGame` apart from `InGamePhase` so the game runs on under it;
   `toggle_pause` ignores an Esc while it is open. The save's `carried` line
@@ -2960,10 +2981,11 @@ Why it is built this way:
   oldest going home) or stashed (`Stored`, the hangar locker), and a row is
   "moved" when it is in any of the three (`is_moved` also consults `Stored`). The baked entity is hidden and its collider lifted while
   moved, not despawned, because tiles stream and a load in place can move a
-  prop home again; placed props are separate entities (`Carryable {
-  placed: true }`) under the dressing root, rebuilt from the list on each
-  change, because a carried prop may be put down in a tile far from its
-  own. `drop_on_death` places carried props on the drop ring instead of
+  prop home again. Placed props are separate entities (`Carryable {
+  placed: true }`) under the dressing root, because a carried prop may be
+  put down in a tile far from its own. Each mark keeps its entity and any
+  flight while its row, position and yaw match. A save restore places the
+  saved marks on the ground that frame. `drop_on_death` places carried props on the drop ring instead of
   releasing them, so where they fell is saved.
   The hangar's loose props (`world/base/props.rs::LOOSE_PROPS`) are carryable
   rows too, with ids from `dressing::LOOSE_FIRST` (0xFF00) up: `baked_row(id)`,
@@ -3097,7 +3119,7 @@ flowchart TD
     end
     subgraph LOSS["A death on the walk"]
         direction LR
-        D(["Died { who, cause, at }"]) --> DIE["die: Fallen,<br/>InGamePhase::Dead"] --> MO["mourn at 4.5 s<br/>walk_retry"]
+        D(["Died { who, cause, at }"]) --> DIE["die: Fallen,<br/>InGamePhase::Dead"] --> MO["mourn at 4.5 s<br/>up to 5 s headroom wait, walk_retry"]
         MO -->|"UnderWay and a newest save"| LS(["LoadSave(retry(newest, found, explored))"])
         MO -->|"otherwise"| RS(["Respawn"])
         LS --> AL["apply_load: Respawn, SavedProgress"] --> RP["restore_progress:<br/>Walk starting or finished, clock, Red at the door"] --> SR(["SaveRestored"])
@@ -3326,7 +3348,9 @@ the end `freeze` swaps in the shared final shape, drops the targets,
 
 **A death on the walk loads the newest save.** `die` stores `Fallen(who)` and
 stops the Zone; the splash names who and, with `Expedition::UnderWay`, says "The
-walk is lost."; at 4.5 s `mourn` asks `walk_retry`. On the walk with a save
+walk is lost."; at 4.5 s `mourn` is ready to wake, but waits up to another
+5 virtual seconds for 0.6 GiB free in the last driver reading (no reading
+does not delay it). It then asks `walk_retry`. On the walk with a save
 (`NewestSave`, `slots::newest`, a resource so a test can stand one in) and with
 `Discoveries` and `Explored` present it writes `LoadSave(retry(newest, found,
 explored))`, otherwise `Respawn` as ever. `retry` keeps what the fatal try found
@@ -3430,7 +3454,7 @@ flowchart LR
     TA["trigger_anomalies"] --> MD(["Died { who, cause, at }"])
     FT["fire_turrets"] --> MD
     MU["move_mutants"] --> MD
-    MD --> DS["die, then mourn: InGamePhase::Dead, 4.5 s"]
+    MD --> DS["die, then mourn: InGamePhase::Dead, 4.5 s + up to 5 s headroom wait"]
     DS --> MR(["Respawn"])
     DS -->|"on Chapter 4's walk"| ML(["LoadSave"])
     ML --> BL["begin_load, apply_load: Respawn, then restore_progress"]
@@ -3659,7 +3683,7 @@ so the next change in the area can fix it.
 | **Probe** | The Golden Sphere's six inactive cameras at its centre (`ProbeFace`), rendering the cube faces its mirrors sample |
 | **Ramp** | `Surface::Ramp`, a pit's haul road at a constant grade |
 | **Relief** | A 64 x 64 height grid sampled from a diorama scan |
-| **Shroud** | The fog of war over unsurveyed ground (F7 lifts it) |
+| **Shroud** | The fog of war over unsurveyed ground (V or F7 lifts it) |
 | **Sphere layer** | `SPHERE_LAYER` (1): the render layer only the Golden Sphere is on, seen by the player's camera, not by the probe; its shadow twin is on `SPHERE_SHADOW_LAYER` (2), seen by the Sun alone |
 | **Stand-in** | A site's `low/` model, drawn everywhere the full scan is not; also the capsule or box the Golden Sphere's mirror traces for the stalker or a vehicle on modest GPUs |
 | **Tile** | A 128 m square of terrain, the unit of scenery and collider streaming |

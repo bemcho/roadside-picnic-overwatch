@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use bevy::asset::{LoadState, RecursiveDependencyLoadState, RenderAssetUsages};
-use bevy::ecs::system::SystemParam;
+use bevy::ecs::system::{ScheduleSystem, SystemParam};
 use bevy::gltf::{Gltf, GltfLoaderSettings, GltfMaterial, GltfMesh};
 use bevy::prelude::*;
 use bevy::render::error_handler::RenderErrorHandler;
@@ -17,13 +17,14 @@ use crate::assets::UhdFiles;
 use crate::assets::ram_source::RamFill;
 use crate::assets::uhd;
 use crate::launch::{DEFAULT_VRAM_GB, LaunchOptions};
-use crate::states::AppState;
+use crate::player::{Died, Respawn};
+use crate::states::{AppState, InGamePhase};
 
 use super::recovery::handle_render_error;
 use super::residency::{ScanParts, ScanResidency, publish_scan_residency, scan_bytes};
 use super::upload::{UploadQueue, release_scan_parts};
 use super::vram::{settle_gpu_tier, track_vram_budget};
-use super::{GpuScans, GpuTier, State, gb, scan_budget};
+use super::{GpuScans, GpuTier, RelocationEnd, State, gb, scan_budget};
 
 /// Loads the scans `GpuScans` admits, learns when they are on the GPU, and
 /// keeps the budget on the driver's live VRAM reading.
@@ -57,13 +58,15 @@ impl Plugin for GpuScansPlugin {
             .insert_resource(RenderErrorHandler(handle_render_error))
             .init_resource::<UploadQueue>()
             .add_message::<ScanTraffic>()
+            .add_message::<Died>()
+            .add_message::<Respawn>()
             .add_systems(
                 First,
                 (track_vram_budget, note_resident_scans).run_if(in_state(AppState::InGame)),
             )
             .add_systems(Startup, settle_gpu_tier)
-            .add_systems(Update, (measure_scans, release_scan_parts).chain())
-            .add_systems(Last, admit_scans.run_if(in_state(AppState::InGame)));
+            .add_systems(Update, (measure_scans, release_scan_parts).chain());
+        register_scan_admission(app, admit_scans);
         #[cfg(not(target_arch = "wasm32"))]
         app.add_systems(OnEnter(AppState::InGame), estimate_scans)
             .add_systems(
@@ -79,6 +82,19 @@ impl Plugin for GpuScansPlugin {
             );
         }
     }
+}
+
+/// Both gameplay and the headless planning fixture use this scheduling chain.
+fn register_scan_admission<M>(
+    app: &mut App,
+    admission: impl IntoScheduleConfigs<ScheduleSystem, M>,
+) {
+    app.add_systems(
+        Last,
+        (note_respawn_coming, admission)
+            .chain()
+            .run_if(in_state(AppState::InGame)),
+    );
 }
 
 /// The strong handles that keep a scan's GPU copy alive; dropping them frees it.
@@ -178,6 +194,35 @@ fn estimate_scans(fill: Res<RamFill>, mut scans: ResMut<GpuScans>) {
     }
 }
 
+/// Runs in Last before admissions, so a death in Update or PostUpdate
+/// stops admissions that frame. A normal death's Respawn is sent during
+/// Dead; keep it unread until Running, when the player has applied it.
+/// Loads send Respawn before Update and restore the save in PostUpdate.
+fn note_respawn_coming(
+    mut died: MessageReader<Died>,
+    mut respawns: MessageReader<Respawn>,
+    mut scans: ResMut<GpuScans>,
+    time: Res<Time<Real>>,
+    phase: Option<Res<bevy::prelude::State<InGamePhase>>>,
+) {
+    let now = time.elapsed_secs();
+    let death = died.read().count() > 0;
+    let in_phase =
+        |wanted: InGamePhase| phase.as_deref().is_some_and(|phase| *phase.get() == wanted);
+    let applied = in_phase(InGamePhase::Running) && respawns.read().count() > 0;
+    if in_phase(InGamePhase::Dead) {
+        scans.mourning(now);
+    }
+    if death {
+        // A new death wins even if a previous relocation was applied this frame.
+        scans.relocating(now);
+        info!("UHD scans: headroom held, nothing admitted, from the death to the respawn");
+    } else if applied {
+        scans.respawned(now);
+        info!("UHD scans: relocation applied, admissions held for settling");
+    }
+}
+
 /// Applies this frame's plan: evicted scans drop their handles, which frees
 /// their GPU copy, and admitted ones start loading. It runs only in game, so
 /// no `ram://` load starts before the fill is full.
@@ -189,6 +234,15 @@ pub(crate) fn admit_scans(
     mut traffic: MessageWriter<ScanTraffic>,
 ) {
     let admission = scans.plan(time.elapsed_secs());
+    match scans.take_relocation_ended() {
+        Some(RelocationEnd::Settled) => info!("UHD scans: relocation reserve expired"),
+        Some(RelocationEnd::OrphanedDeath) => {
+            warn!(
+                "UHD scans: death was never followed by a respawn or load within ten minutes; releasing orphaned relocation reserve (bug)"
+            );
+        }
+        None => {}
+    }
     for path in admission.evict {
         scans.unload(path);
         residency.lock().forget(path);
@@ -367,5 +421,187 @@ mod tests {
             frame(&mut app).is_empty(),
             "c does not fit the 70 MB left beyond the headroom"
         );
+    }
+}
+
+#[cfg(test)]
+mod death_tests {
+    use std::time::Duration;
+
+    use bevy::state::app::StatesPlugin;
+
+    use super::*;
+
+    #[derive(Resource, Default)]
+    struct FrameAdmissions(Vec<&'static str>);
+
+    fn record_admissions(
+        mut scans: ResMut<GpuScans>,
+        time: Res<Time<Real>>,
+        mut admissions: ResMut<FrameAdmissions>,
+    ) {
+        admissions.0 = scans.plan(time.elapsed_secs()).load;
+    }
+
+    fn relocation_app() -> App {
+        let mut app = App::new();
+        app.add_plugins(StatesPlugin)
+            .insert_state(AppState::InGame)
+            .add_sub_state::<InGamePhase>()
+            .init_resource::<Time<Real>>()
+            .insert_resource(GpuScans::new(1 << 30))
+            .add_message::<Died>()
+            .add_message::<Respawn>()
+            .init_resource::<FrameAdmissions>();
+        register_scan_admission(&mut app, record_admissions);
+        app.update();
+        app
+    }
+
+    fn frame(app: &mut App, seconds: f32) -> Vec<&'static str> {
+        app.world_mut()
+            .resource_mut::<Time<Real>>()
+            .advance_by(Duration::from_secs_f32(seconds));
+        app.world_mut()
+            .resource_mut::<GpuScans>()
+            .want("plant", 0.0);
+        app.update();
+        std::mem::take(&mut app.world_mut().resource_mut::<FrameAdmissions>().0)
+    }
+
+    fn crew_death() -> Died {
+        Died {
+            who: crate::player::Who::Kirill,
+            cause: crate::player::Cause::default(),
+            at: Vec3::ZERO,
+        }
+    }
+
+    #[test]
+    fn an_update_death_stops_admission_that_frame_and_waits_for_the_applied_respawn() {
+        let mut app = relocation_app();
+        assert!(app.world().resource::<GpuScans>().is_idle_of_relocation());
+        app.add_systems(
+            Update,
+            |mut died: MessageWriter<Died>, mut sent: Local<bool>| {
+                if !*sent {
+                    *sent = true;
+                    died.write(crew_death());
+                }
+            },
+        );
+        assert!(frame(&mut app, 1.0).is_empty(), "same frame as death");
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Dead);
+        assert!(frame(&mut app, 30.0).is_empty(), "long real-time stall");
+        for _ in 0..3 {
+            assert!(frame(&mut app, 30.0).is_empty(), "still Dead during stalls");
+        }
+
+        // Like mourn: request a respawn during Dead's Update, transition to
+        // Running on the next frame. The request itself is not the teleport.
+        app.add_systems(
+            Update,
+            (|mut respawns: MessageWriter<Respawn>, mut next: ResMut<NextState<InGamePhase>>| {
+                respawns.write(Respawn);
+                next.set(InGamePhase::Running);
+            })
+            .run_if(in_state(InGamePhase::Dead)),
+        );
+        assert!(frame(&mut app, 1.0).is_empty(), "wake requested");
+        assert!(
+            frame(&mut app, 10.0).is_empty(),
+            "wake applied after another stall"
+        );
+        assert!(frame(&mut app, 2.0).is_empty(), "still settling");
+        assert_eq!(frame(&mut app, 1.0), ["plant"]);
+    }
+
+    #[test]
+    fn a_death_splash_longer_than_the_watchdog_never_releases_the_hold() {
+        let mut app = relocation_app();
+        app.world_mut().write_message(crew_death());
+        assert!(frame(&mut app, 1.0).is_empty());
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Dead);
+        for minute in 1..=13 {
+            assert!(
+                frame(&mut app, 60.0).is_empty(),
+                "still mourning after {minute} minutes of stalls"
+            );
+        }
+        assert!(!app.world().resource::<GpuScans>().is_idle_of_relocation());
+    }
+
+    #[test]
+    fn stalls_before_the_splash_phase_applies_do_not_release_the_hold() {
+        let mut app = relocation_app();
+        // Like a mutant's death in PostUpdate: the splash's Update has not seen it yet.
+        app.add_systems(
+            PostUpdate,
+            |mut died: MessageWriter<Died>, mut sent: Local<bool>| {
+                if !*sent {
+                    *sent = true;
+                    died.write(crew_death());
+                }
+            },
+        );
+        assert!(frame(&mut app, 1.0).is_empty(), "death before Last");
+        assert!(
+            frame(&mut app, 700.0).is_empty(),
+            "a 700 s stall while the phase is still Running"
+        );
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Dead);
+        assert!(
+            frame(&mut app, 700.0).is_empty(),
+            "and another as Dead applies"
+        );
+        assert!(frame(&mut app, 700.0).is_empty(), "and one more while Dead");
+        assert!(!app.world().resource::<GpuScans>().is_idle_of_relocation());
+    }
+
+    #[test]
+    fn an_orphaned_death_outside_the_splash_is_released_by_the_watchdog() {
+        let mut app = relocation_app();
+        app.world_mut().write_message(crew_death());
+        assert!(frame(&mut app, 1.0).is_empty());
+        // The phase stays Running: no splash, and no respawn ever follows.
+        let released = (0..700).any(|_| frame(&mut app, 1.0) == ["plant"]);
+        assert!(released, "the watchdog releases an orphaned hold");
+        assert!(app.world().resource::<GpuScans>().is_idle_of_relocation());
+    }
+
+    #[test]
+    fn a_post_update_death_stops_admission_that_frame() {
+        let mut app = relocation_app();
+        app.add_systems(PostUpdate, |mut died: MessageWriter<Died>| {
+            died.write(crew_death());
+        });
+        assert!(frame(&mut app, 1.0).is_empty(), "death before Last");
+        assert!(!app.world().resource::<GpuScans>().is_idle_of_relocation());
+    }
+
+    #[test]
+    fn a_running_respawn_starts_a_settle_but_a_new_death_wins_a_mixed_batch() {
+        let mut app = relocation_app();
+        app.world_mut().write_message(Respawn);
+        assert!(
+            frame(&mut app, 1.0).is_empty(),
+            "ordinary load also relocates"
+        );
+        app.world_mut().write_message(Respawn);
+        app.world_mut().write_message(crew_death());
+        assert!(frame(&mut app, 1.0).is_empty());
+        assert!(
+            frame(&mut app, 4.0).is_empty(),
+            "new death holds past the settle"
+        );
+        app.world_mut().write_message(Respawn);
+        assert!(frame(&mut app, 1.0).is_empty());
+        assert_eq!(frame(&mut app, 3.0), ["plant"]);
     }
 }
