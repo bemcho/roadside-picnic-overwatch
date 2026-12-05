@@ -53,7 +53,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **G** — throw a nut toward the pointer (on foot or from the galosh's deck); a
   ring with a centre dot on the ground shows where it will land (12 m at
   most; past that it tightens, dims and goes dashed; a small translucent
-  miniature of the nut, or of the small thing J would throw, sits beside it;
+  miniature of the nut, or the model of the small thing J would throw, sits beside it;
   it shows too while any small thing is carried, for J or a stone's R): an
   anomaly under it gives itself away
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas

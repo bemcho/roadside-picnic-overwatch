@@ -37,6 +37,7 @@ pub(super) const RANGE: f32 = 12.0;
 /// The maximum pouch count and the independent limit on loose probes.
 const MAX_NUTS: usize = 60;
 const NUT_SIZE: f32 = 0.035;
+const NUT_THICKNESS: f32 = NUT_SIZE;
 const GRAVITY: f32 = 9.81;
 /// How a bald takes a nut: toward its middle and down, hard.
 const BALD_PULL: f32 = 40.0;
@@ -88,13 +89,20 @@ pub(super) struct NutLook {
     streak: (Handle<Mesh>, Handle<StandardMaterial>),
 }
 
+fn bare_nut_mesh() -> Mesh {
+    Mesh::from(Extrusion::new(
+        RegularPolygon::new(NUT_SIZE, 6),
+        NUT_THICKNESS,
+    ))
+}
+
 pub(super) fn prepare_nuts(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     commands.insert_resource(NutLook {
-        bare: meshes.add(Extrusion::new(RegularPolygon::new(NUT_SIZE, 6), NUT_SIZE)),
+        bare: meshes.add(bare_nut_mesh()),
         steel: materials.add(StandardMaterial {
             base_color: Color::srgb(0.55, 0.55, 0.57),
             metallic: 0.9,

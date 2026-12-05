@@ -103,7 +103,7 @@ enum Draw {
 }
 
 /// One look, ready to spawn.
-pub(super) struct LookKit {
+pub(crate) struct LookKit {
     draw: Draw,
     reach: Reach,
     /// Whether its near tier casts shadows: hand-sized items' would not
@@ -173,12 +173,22 @@ fn band(start: Option<f32>, end: f32) -> VisibilityRange {
 
 /// Every used look, built.
 #[derive(Resource)]
-pub(super) struct DressingKit(HashMap<Look, LookKit>);
+pub(crate) struct DressingKit(HashMap<Look, LookKit>);
 
 impl DressingKit {
     /// The look's kit; `None` when its file failed to load.
     pub fn look(&self, look: Look) -> Option<&LookKit> {
         self.0.get(&look)
+    }
+
+    /// A catalogue prop's near mesh with its paint, for what only needs the
+    /// shape (the throw reticle's miniature); `None` for a look with no
+    /// single mesh.
+    pub fn prop_mesh(&self, prop: ZoneProp) -> Option<(Handle<Mesh>, Handle<StandardMaterial>)> {
+        match &self.look(Look::Prop(prop))?.draw {
+            Draw::Mesh { near, material, .. } => Some((near.clone(), material.clone())),
+            Draw::Scene(_) => None,
+        }
     }
 }
 
