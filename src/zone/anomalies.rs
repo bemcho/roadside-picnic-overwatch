@@ -1,10 +1,11 @@
 //! The Zone's anomalies, after the novel: mostly invisible, each with its own
 //! tell, and deadly in its own way. A fixed table places them; what each does
 //! to whoever comes near is one pure rule (`effect`), so it can be tested
-//! without a world. The stalker's own act reveals one: their death in it, or a
-//! nut, stone or other thing they threw or laid coming down in it. It is then
-//! `Found`: pencilled on the map and kept by the save (no stakes, no hover
-//! text, no routing round it).
+//! without a world. The stalker's own act reveals one: their death in it, a
+//! nut, stone or other thing they threw or laid coming down in it, or their
+//! passage through it (`find_passage`: on foot, or at the wheel of a moving
+//! vehicle; never the cobweb). It is then `Found`: pencilled on the map and
+//! kept by the save (no stakes, no hover text, no routing round it).
 
 use std::collections::BTreeSet;
 
@@ -12,7 +13,7 @@ use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
 
-use super::field::{footprint_edge, footprint_offset};
+use super::field::{AnomalyField, footprint_edge, footprint_offset};
 use super::footprint::{self, Footprint, Shape};
 use super::hulls::{HullKind, hull_of, occupant_effect};
 use super::tells::Drift;
@@ -23,7 +24,7 @@ use crate::player::{
     Cause, Died, Driving, Galosh, Locomotion, Maimed, Mortal, Player, Respawn, Stride, Who,
 };
 use crate::save::LoadSave;
-use crate::world::{Terrain, map};
+use crate::world::{Slung, Terrain, map};
 
 /// The kinds of anomaly the Zone holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -327,8 +328,9 @@ impl Sends {
 pub(crate) struct Sent(Drift);
 
 /// The stalker's own act found it, and the map pencils it: they died in it,
-/// or a nut, a stone or another thing they threw or laid came down in it.
-/// A Mutt's, a machine's, a car's or a crew member's death in it does not.
+/// they passed through it, or a nut, a stone or another thing they threw or
+/// laid came down in it. A Mutt's, a machine's, a car's or a crew member's
+/// death or passage does not.
 #[derive(Component)]
 pub(crate) struct Found;
 
@@ -627,7 +629,7 @@ pub(crate) fn record_found(
 /// in the order that matters: the death is read before the list is, in the
 /// frame the stalker died.
 pub(super) fn record_finds() -> ScheduleConfigs<ScheduleSystem> {
-    (find_killer, record_found).chain()
+    (find_killer, find_passage, record_found).chain()
 }
 
 /// The stalker's own death in an anomaly puts it on the map. Another's death
@@ -648,6 +650,96 @@ pub(super) fn find_killer(
             .filter(|(_, anomaly)| anomaly.index == index)
         {
             commands.entity(entity).insert(Found);
+        }
+    }
+}
+
+/// The farthest the stalker moves in one frame and still has travelled
+/// (m): the fastest vehicle (24 m/s) over the longest frame the clock allows
+/// (a quarter second) is 6 m, so a longer step is a jump, a load or a lift.
+const PASSAGE_JUMP: f32 = 12.0;
+
+/// Where the stalker's passage stood in the last frame, and what carried
+/// it (the vehicle at the wheel, none on foot): the segment to the next
+/// frame's is what they travelled.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Passage {
+    by: Option<Entity>,
+    at: Vec3,
+}
+
+/// The stalker, unless a rescue has them slung.
+type Wanderers<'w, 's> =
+    Query<'w, 's, (&'static Transform, Option<&'static Driving>), (With<Player>, Without<Slung>)>;
+
+/// The vehicles whose passage is the stalker's: not a wreck that holds its
+/// crew, and not one hanging from the rescue helicopter.
+type Mounts<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static GlobalTransform,
+        AnyOf<(&'static Vehicle, &'static Galosh, &'static Carrier)>,
+    ),
+    (Without<Stranded>, Without<Slung>),
+>;
+
+/// Whether passing through an anomaly of `kind` gives it away. The cobweb
+/// does not: the stalker's heart fails only after they left it, and the game
+/// never tells the cobweb's part (see `find_killer`).
+fn passage_finds(kind: AnomalyKind) -> bool {
+    kind != AnomalyKind::SilverCobweb
+}
+
+/// The stalker's passage this frame: their own place on foot, or the hull
+/// of the vehicle they drive while it is under way (its autopilot or a click
+/// order too); none in a parked car or a wreck.
+fn passage_of(stalkers: &Wanderers, mounts: &Mounts) -> Option<Passage> {
+    let (pose, driving) = stalkers.single().ok()?;
+    let Some(Driving(vehicle)) = driving else {
+        return Some(Passage {
+            by: None,
+            at: pose.translation,
+        });
+    };
+    let (hull, parts) = mounts.get(*vehicle).ok()?;
+    let (_, moving) = hull_of(parts)?;
+    moving.then(|| Passage {
+        by: Some(*vehicle),
+        at: hull.translation(),
+    })
+}
+
+/// The stalker's passage through an anomaly puts it on the map, though they
+/// lived: every anomaly their path since the last frame entered, on foot or
+/// aboard a vehicle moving under them. A creature's, a crew member's or
+/// Arthur's passage does not, nor the cobweb's (`passage_finds`); nor does it
+/// count as the anomaly going off (`Anomalies triggered`).
+pub(super) fn find_passage(
+    mut commands: Commands,
+    homeward: Homeward,
+    (stalkers, mounts): (Wanderers, Mounts),
+    field: AnomalyField,
+    found: Query<(), With<Found>>,
+    mut last: Local<Option<Passage>>,
+) {
+    // The bodies are being brought home: this step is a jump, not travel.
+    let now = if bringing_home(homeward) {
+        None
+    } else {
+        passage_of(&stalkers, &mounts)
+    };
+    let before = last.take();
+    let Some(now) = now else {
+        return;
+    };
+    *last = Some(now);
+    let from = before
+        .filter(|before| before.by == now.by && before.at.distance(now.at) <= PASSAGE_JUMP)
+        .map_or(now.at, |before| before.at);
+    for hit in field.swept(from, now.at) {
+        if passage_finds(hit.kind) && !found.contains(hit.entity) {
+            commands.entity(hit.entity).insert(Found);
         }
     }
 }
@@ -1737,6 +1829,8 @@ mod tests {
     fn the_killer_reaches_the_discoveries_and_survives_a_retry() {
         let mut app = App::new();
         app.add_message::<Died>()
+            .add_message::<Respawn>()
+            .add_message::<LoadSave>()
             .init_resource::<Discoveries>()
             .add_systems(Update, record_finds());
         app.world_mut()
@@ -1951,5 +2045,224 @@ mod tests {
         let kirill = crew_at(&mut world, Who::Kirill, 0.3, Gait::Walk);
         assert!(judge_for(&mut world, 0.2).is_empty());
         assert!(world.get::<HeartFailure>(kirill).is_some(), "any other web");
+    }
+
+    /// A world for `find_passage`: a shadow (row 1, 1.5 m across) at the
+    /// origin and a cobweb (row 2, 1 m) at x = 100.
+    fn passage_world() -> World {
+        let mut world = World::new();
+        world.init_resource::<Messages<Respawn>>();
+        world.init_resource::<Messages<LoadSave>>();
+        for (kind, index, x) in [
+            (AnomalyKind::Shadow, 1, 0.0),
+            (AnomalyKind::SilverCobweb, 2, 100.0),
+        ] {
+            world.spawn((
+                Anomaly::new(kind, index),
+                GlobalTransform::from_xyz(x, 0.0, 0.0),
+            ));
+        }
+        world
+    }
+
+    /// The stalker on foot at `at`.
+    fn walker(world: &mut World, at: Vec3) -> Entity {
+        world
+            .spawn((Player::default(), Transform::from_translation(at)))
+            .id()
+    }
+
+    /// Runs `find_passage` for one frame, and says which rows are found so far.
+    fn pass(world: &mut World) -> Vec<u16> {
+        world
+            .run_system_cached(find_passage)
+            .expect("the system runs");
+        world.flush();
+        let mut rows: Vec<u16> = world
+            .query_filtered::<&Anomaly, With<Found>>()
+            .iter(world)
+            .map(|anomaly| anomaly.index)
+            .collect();
+        rows.sort_unstable();
+        rows
+    }
+
+    fn move_to(world: &mut World, body: Entity, at: Vec3) {
+        world
+            .entity_mut(body)
+            .insert(Transform::from_translation(at));
+    }
+
+    fn moving_galosh() -> Galosh {
+        let mut galosh = Galosh::default();
+        galosh.under_way = true;
+        galosh
+    }
+
+    /// What a stalker at the wheel of `hull` finds rolling from x = -3 to
+    /// x = 3 over the shadow, their own body far from the road.
+    fn found_driving(hull: impl Bundle) -> Vec<u16> {
+        let mut world = passage_world();
+        let vehicle = world
+            .spawn((hull, GlobalTransform::from_xyz(-3.0, 0.0, 0.0)))
+            .id();
+        world.spawn((
+            Player::default(),
+            Transform::from_xyz(500.0, 0.0, 500.0),
+            Driving(vehicle),
+        ));
+        pass(&mut world);
+        world
+            .entity_mut(vehicle)
+            .insert(GlobalTransform::from_xyz(3.0, 0.0, 0.0));
+        pass(&mut world)
+    }
+
+    #[test]
+    // map-passover: the stalker's own place inside an anomaly finds it; a
+    // place beside its edge finds nothing.
+    fn standing_in_an_anomaly_finds_it_and_beside_its_edge_finds_nothing() {
+        let mut world = passage_world();
+        let stalker = walker(&mut world, Vec3::new(1.6, 0.0, 0.0));
+        assert!(pass(&mut world).is_empty(), "0.1 m outside the 1.5 m edge");
+        move_to(&mut world, stalker, Vec3::new(1.4, 0.0, 0.0));
+        assert_eq!(pass(&mut world), vec![1]);
+    }
+
+    #[test]
+    // map-passover: a step whose ends both lie outside still finds what the
+    // path between them crosses; a path beside the edge finds nothing.
+    fn a_path_across_a_small_anomaly_between_two_frames_finds_it() {
+        let mut world = passage_world();
+        let corners = [
+            Vec3::new(-3.0, 0.0, 1.6),
+            Vec3::new(3.0, 0.0, 1.6),
+            Vec3::new(3.0, 0.0, -1.6),
+            Vec3::new(-3.0, 0.0, -1.6),
+            Vec3::new(-3.0, 0.0, 0.0),
+        ];
+        let stalker = walker(&mut world, corners[0]);
+        for corner in corners {
+            move_to(&mut world, stalker, corner);
+            assert!(
+                pass(&mut world).is_empty(),
+                "round it, 0.1 m beside {corner}"
+            );
+        }
+        move_to(&mut world, stalker, Vec3::new(3.0, 0.0, 0.0));
+        assert_eq!(pass(&mut world), vec![1], "6 m between two frames");
+    }
+
+    #[test]
+    // map-passover: the hull of a moving vehicle the stalker drives finds it,
+    // by the hull's own place; a parked car, an idle boat, a wreck that holds
+    // its crew and one hanging from the helicopter find nothing.
+    fn a_driven_moving_hull_finds_it_and_a_parked_wrecked_or_slung_one_does_not() {
+        assert_eq!(found_driving(moving_galosh()), vec![1]);
+        assert!(found_driving(Vehicle::default()).is_empty(), "parked car");
+        assert!(found_driving(Galosh::default()).is_empty(), "idle boat");
+        let wreck = (moving_galosh(), Stranded(AnomalyKind::WitchsJelly));
+        assert!(found_driving(wreck).is_empty(), "a wreck");
+        assert!(found_driving((moving_galosh(), Slung)).is_empty(), "slung");
+    }
+
+    #[test]
+    // map-passover: the cobweb is left out of the passage: finding it would
+    // give the heart failure's death away. Every other kind counts.
+    fn the_cobweb_is_left_out_of_the_passage() {
+        let mut world = passage_world();
+        walker(&mut world, Vec3::new(100.0, 0.0, 0.0));
+        assert!(pass(&mut world).is_empty());
+        for kind in AnomalyKind::ALL {
+            assert_eq!(passage_finds(kind), kind != AnomalyKind::SilverCobweb);
+        }
+    }
+
+    #[test]
+    // map-passover: only the stalker's own passage counts: Arthur, a crew
+    // member, a creature (any body that is not the stalker) finds nothing, and
+    // neither does the Zone without a stalker.
+    fn creatures_and_the_crew_passing_find_nothing() {
+        let mut world = passage_world();
+        let arthur = arthur_at(&mut world, 0.0, Gait::Walk);
+        let kirill = crew_at(&mut world, Who::Kirill, 0.3, Gait::Walk);
+        let creature = world.spawn(Transform::default()).id();
+        assert!(pass(&mut world).is_empty(), "no stalker at all");
+        let stalker = walker(&mut world, Vec3::new(50.0, 0.0, 0.0));
+        for step in 0..3 {
+            let at = Vec3::new(-3.0 + 3.0 * step as f32, 0.0, 0.0);
+            for body in [arthur, kirill, creature] {
+                move_to(&mut world, body, at);
+            }
+            move_to(&mut world, stalker, Vec3::new(50.0, 0.0, 0.0));
+            assert!(pass(&mut world).is_empty());
+        }
+    }
+
+    #[test]
+    // map-passover: a step beyond one frame's travel (a load, a lift), a
+    // respawn and a change of ride are not travel: no segment joins them.
+    fn a_jump_a_respawn_or_a_change_of_ride_is_not_travel() {
+        let mut world = passage_world();
+        let stalker = walker(&mut world, Vec3::new(-30.0, 0.0, 0.0));
+        pass(&mut world);
+        move_to(&mut world, stalker, Vec3::new(30.0, 0.0, 0.0));
+        assert!(pass(&mut world).is_empty(), "60 m crosses it, but jumps");
+
+        let mut world = passage_world();
+        let stalker = walker(&mut world, Vec3::new(-3.0, 0.0, 0.0));
+        pass(&mut world);
+        world.write_message(Respawn);
+        move_to(&mut world, stalker, Vec3::new(3.0, 0.0, 0.0));
+        assert!(pass(&mut world).is_empty(), "set down at the far side");
+        move_to(&mut world, stalker, Vec3::new(-3.0, 0.0, 0.0));
+        assert_eq!(pass(&mut world), vec![1], "travel resumes after it");
+
+        let mut world = passage_world();
+        let stalker = walker(&mut world, Vec3::new(-3.0, 0.0, 0.0));
+        pass(&mut world);
+        let boat = world
+            .spawn((moving_galosh(), GlobalTransform::from_xyz(3.0, 0.0, 0.0)))
+            .id();
+        world.entity_mut(stalker).insert(Driving(boat));
+        assert!(pass(&mut world).is_empty(), "boarding is not a crossing");
+    }
+
+    #[test]
+    // map-passover: a pass is kept by the save like any find, never taken
+    // back by a later frame, and is not an anomaly going off.
+    fn a_pass_is_recorded_for_the_save_and_never_counts_as_triggered() {
+        let mut app = App::new();
+        app.add_message::<Died>()
+            .add_message::<Respawn>()
+            .add_message::<LoadSave>()
+            .init_resource::<Discoveries>()
+            .init_resource::<super::super::ZoneRun>()
+            .add_systems(Update, record_finds());
+        let shadow = app
+            .world_mut()
+            .spawn((
+                Anomaly::new(AnomalyKind::Shadow, 1),
+                GlobalTransform::default(),
+            ))
+            .id();
+        let stalker = walker(app.world_mut(), Vec3::new(0.5, 0.0, 0.0));
+        app.update();
+        assert_eq!(app.world().resource::<Discoveries>().0, [1].into());
+        move_to(app.world_mut(), stalker, Vec3::new(40.0, 0.0, 0.0));
+        app.update();
+        app.update();
+        assert!(app.world().entity(shadow).contains::<Found>());
+        assert_eq!(app.world().resource::<Discoveries>().0, [1].into());
+        let run = app.world().resource::<super::super::ZoneRun>();
+        assert_eq!(run.anomalies_triggered, 0, "the HUD counts what went off");
+        let retried = crate::save::retry(
+            crate::save::new_game(&Terrain::new()),
+            app.world().resource::<Discoveries>(),
+            &crate::world::Explored::default(),
+            &crate::world::SitesFound::default(),
+            &crate::zone::RemainsLog::default(),
+        );
+        assert_eq!(retried.found, vec![1]);
     }
 }

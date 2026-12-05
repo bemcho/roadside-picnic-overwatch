@@ -106,6 +106,32 @@ impl AnomalyField<'_, '_> {
             .filter(move |hit| hit.across < distance)
     }
 
+    /// Every anomaly the straight path from `from` to `to` enters: the
+    /// stalker's travel between two frames, so a fast car or a hitch frame
+    /// cannot skip a small footprint. Each is read at the path's deepest
+    /// point inside it (`swept_edge`).
+    pub(crate) fn swept(&self, from: Vec3, to: Vec3) -> impl Iterator<Item = FieldHit> {
+        let middle = from.midpoint(to);
+        let half = from.distance(to) / 2.0;
+        self.anomalies
+            .iter()
+            .filter_map(move |(entity, anomaly, center, link)| {
+                let link = link.map(|link| link.0);
+                let footprint = anomaly.footprint();
+                let (offset, _) = footprint_offset(center.translation(), link, middle);
+                if offset.length() - footprint.bound() >= half {
+                    return None;
+                }
+                let (point, edge) = swept_deepest(
+                    footprint,
+                    anomaly.kind.reach(),
+                    (center.translation(), link),
+                    (from, to),
+                );
+                (edge < 0.0).then(|| hit_at(entity, anomaly, center, link, point))
+            })
+    }
+
     /// Every anomaly whose edge may lie within `within` of `point` across
     /// the ground: the rest are dropped by a bound on their outline, so a
     /// Zone of hundreds costs a distance each, not an outline each.
@@ -114,21 +140,62 @@ impl AnomalyField<'_, '_> {
             .iter()
             .filter_map(move |(entity, anomaly, center, link)| {
                 let link = link.map(|link| link.0);
-                let (offset, height) = footprint_offset(center.translation(), link, point);
-                let footprint = anomaly.footprint();
-                if offset.length() - footprint.bound() >= within {
+                let (offset, _) = footprint_offset(center.translation(), link, point);
+                if offset.length() - anomaly.footprint().bound() >= within {
                     return None;
                 }
-                Some(FieldHit {
-                    entity,
-                    index: anomaly.index,
-                    kind: anomaly.kind,
-                    offset,
-                    edge: footprint_edge(footprint, anomaly.kind.reach(), offset, height),
-                    across: footprint.edge(offset),
-                })
+                Some(hit_at(entity, anomaly, center, link, point))
             })
     }
+}
+
+/// One anomaly as the field sees it from `point`.
+fn hit_at(
+    entity: Entity,
+    anomaly: &Anomaly,
+    center: &GlobalTransform,
+    link: Option<Vec2>,
+    point: Vec3,
+) -> FieldHit {
+    let (offset, height) = footprint_offset(center.translation(), link, point);
+    let footprint = anomaly.footprint();
+    FieldHit {
+        entity,
+        index: anomaly.index,
+        kind: anomaly.kind,
+        offset,
+        edge: footprint_edge(footprint, anomaly.kind.reach(), offset, height),
+        across: footprint.edge(offset),
+    }
+}
+
+/// Most samples a path is cut into: paths are a frame's travel, a few meters.
+const MAX_SAMPLES: usize = 256;
+
+/// The point of the straight path `from`..`to` deepest inside a footprint
+/// centred on `anchor` (its centre and its bolt's partner pole, as
+/// `footprint_offset` takes them), with its signed edge distance
+/// (`footprint_edge`): negative when the path enters it. The path is sampled
+/// every quarter of the footprint's guaranteed inner radius, so no chord
+/// longer than that is skipped, outline wobble included.
+fn swept_deepest(
+    footprint: Footprint,
+    reach: f32,
+    (center, link): (Vec3, Option<Vec2>),
+    (from, to): (Vec3, Vec3),
+) -> (Vec3, f32) {
+    let inner = footprint.radius * (1.0 - footprint.shape.wobble()).max(0.25);
+    let steps = (from.distance(to) / (inner / 4.0))
+        .ceil()
+        .clamp(1.0, MAX_SAMPLES as f32) as usize;
+    (0..=steps)
+        .map(|step| {
+            let point = from.lerp(to, step as f32 / steps as f32);
+            let (offset, height) = footprint_offset(center, link, point);
+            (point, footprint_edge(footprint, reach, offset, height))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .expect("a path has at least its two ends")
 }
 
 #[cfg(test)]
@@ -350,5 +417,105 @@ mod tests {
         // Over the gap but above the bolt's 12 m reach.
         let above = beside_middle.with_y(30.0);
         assert!(!ask(&mut world, move |field| field.within(above, 0.0)));
+    }
+
+    /// How deep into a footprint centred on the origin the path goes: the
+    /// bald's reach unless `reach` says otherwise.
+    fn deepest(footprint: Footprint, reach: f32, from: Vec3, to: Vec3) -> f32 {
+        swept_deepest(footprint, reach, (Vec3::ZERO, None), (from, to)).1
+    }
+
+    #[test]
+    // A hitch frame at 20 m/s moves the car 1.8 m, a faster one past a small
+    // footprint: neither end is inside, the chord between them is.
+    fn a_path_across_a_small_disc_is_inside_though_neither_end_is() {
+        let disc = Footprint::round(1.6);
+        let (from, to) = (Vec3::new(-3.0, 0.0, 1.5), Vec3::new(3.0, 0.0, 1.5));
+        assert!(deepest(disc, 0.6, from, from) > 0.0);
+        assert!(deepest(disc, 0.6, to, to) > 0.0);
+        assert!(
+            deepest(disc, 0.6, from, to) < 0.0,
+            "the chord is 1.1 m long"
+        );
+        // The same path beside the edge finds nothing.
+        let (from, to) = (Vec3::new(-3.0, 0.0, 1.7), Vec3::new(3.0, 0.0, 1.7));
+        assert!(deepest(disc, 0.6, from, to) > 0.0);
+    }
+
+    #[test]
+    // A path reads at its deepest point, and a still one is just its point.
+    fn the_deepest_point_of_a_path_is_where_it_comes_nearest_the_center() {
+        let disc = Footprint::round(4.0);
+        let (point, edge) = swept_deepest(
+            disc,
+            3.0,
+            (Vec3::ZERO, None),
+            (Vec3::new(-6.0, 0.0, 1.0), Vec3::new(6.0, 0.0, 1.0)),
+        );
+        assert!(point.x.abs() < 0.5 && point.z == 1.0, "{point}");
+        assert!((edge - (1.0 - 4.0)).abs() < 0.05, "{edge}");
+        let still = Vec3::new(1.0, 0.0, 0.0);
+        assert_eq!(deepest(disc, 3.0, still, still), -3.0);
+    }
+
+    #[test]
+    // The outline's lobe is found by sampling, where the path's nearest point
+    // to the center is outside it.
+    fn a_path_through_a_lobe_is_inside_though_its_nearest_point_is_not() {
+        use crate::zone::footprint::Shape;
+        let shape = Shape([
+            0.3,
+            -std::f32::consts::FRAC_PI_2,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ]);
+        let lobed = Footprint { radius: 3.0, shape };
+        assert!(
+            lobed.edge(Vec2::new(3.2, 0.0)) > 0.0,
+            "nearest point is out"
+        );
+        let (from, to) = (Vec3::new(3.2, 0.0, -4.0), Vec3::new(3.2, 0.0, 4.0));
+        assert!(deepest(lobed, 3.0, from, to) < 0.0);
+    }
+
+    #[test]
+    // A path over a bolt's gap is inside it, as a point is; high above the
+    // reach it is not.
+    fn a_path_follows_a_linked_bolt_and_its_reach() {
+        let anchor = (Vec3::ZERO, Some(Vec2::new(20.0, 0.0)));
+        let bolt = Footprint::round(4.0);
+        let (from, to) = (Vec3::new(8.0, 0.0, 3.0), Vec3::new(12.0, 0.0, 3.0));
+        assert!(swept_deepest(bolt, 12.0, anchor, (from, to)).1 < 0.0);
+        let (from, to) = (from.with_y(30.0), to.with_y(30.0));
+        assert!(swept_deepest(bolt, 12.0, anchor, (from, to)).1 > 0.0);
+    }
+
+    #[test]
+    // The field names every anomaly a path enters and none it passes beside,
+    // found or not, each read where the path is deepest in it.
+    fn the_field_sweeps_a_path_through_its_anomalies() {
+        let mut world = World::new();
+        let jelly = lay(&mut world, AnomalyKind::WitchsJelly, 4, Vec3::ZERO);
+        lay(
+            &mut world,
+            AnomalyKind::Shadow,
+            5,
+            Vec3::new(0.0, 0.0, 12.0),
+        );
+        world.entity_mut(jelly).insert(Found);
+        let (from, to) = (Vec3::new(-5.0, 0.0, 0.5), Vec3::new(5.0, 0.0, 0.5));
+        let hits = ask(&mut world, move |field| {
+            field.swept(from, to).collect::<Vec<_>>()
+        });
+        assert_eq!(hits.len(), 1);
+        assert_eq!((hits[0].entity, hits[0].index), (jelly, 4));
+        assert!(hits[0].edge < 0.0);
+        let (from, to) = (Vec3::new(-5.0, 0.0, 3.0), Vec3::new(5.0, 0.0, 3.0));
+        let beside = ask(&mut world, move |field| field.swept(from, to).count());
+        assert_eq!(beside, 0);
     }
 }
