@@ -824,7 +824,7 @@ mod tests {
             Visibility::Inherited,
             "running, no scene, no map: drawn"
         );
-        let mut settle = |app: &mut App| {
+        let settle = |app: &mut App| {
             app.update();
             app.update();
         };
