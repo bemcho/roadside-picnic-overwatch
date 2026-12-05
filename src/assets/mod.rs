@@ -126,8 +126,9 @@ pub const GATLING_TURRET_FAR: &str = "models/props/low/gatling_turret.glb";
 pub const NAVAL_TURRET_FAR: &str = "models/props/low/naval_turret.glb";
 /// The UN marking for the patrol car's flanks: blue on a transparent ground.
 pub const UN_DECAL: &str = "textures/decals/un_flank.png";
-/// The Harmont map (`doc/Roadside_map.jpg`) shown on M.
-pub const UI_MAP: &str = "textures/ui/roadside_map.png";
+/// The M map's sheet: the painted Harmont map (`doc/Roadside_map.jpg`) on the
+/// whole world (`tools/bake_world_map.py`).
+pub const UI_MAP: &str = "textures/ui/roadside_map_world.png";
 pub const VEHICLE_CRAWLER: &str = "models/vehicles/medium/vehicle-crawler.glb";
 pub const VEHICLE_QUARRY: &str = "models/vehicles/medium/vehicle-quarry.glb";
 pub const VEHICLE_SEDAN: &str = "models/vehicles/medium/vehicle-sedan.glb";

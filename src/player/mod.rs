@@ -662,7 +662,8 @@ pub(crate) fn move_player(
         locomotion.roll = Some(pose.start((transform.rotation * Vec3::Z).xz()));
         order.cancel();
     }
-    if locomotion.roll.is_some() {
+    if let Some(roll) = &mut locomotion.roll {
+        roll.read_key(&keys);
         locomotion.cancel_pickup();
         move_roll(
             &terrain,
@@ -888,8 +889,7 @@ fn move_roll(
 ) {
     let Some(mut roll) = motion.roll else { return };
     let body = actions::ROLL_BODY;
-    let dt = roll.advance(requested, dt);
-    let distance = actions::ROLL_SPEED * scale * dt;
+    let distance = roll.advance(requested, dt) * scale;
     let pieces = (distance / (STANDING.radius * 0.5)).ceil().max(1.0) as u32;
     let stride = roll.direction * (distance / pieces as f32);
     let from = transform.translation;
@@ -916,7 +916,7 @@ fn move_roll(
     motion.jump_pose = JumpPose::Grounded;
     motion.posture = Posture::Crouching;
     motion.grounded = true;
-    motion.roll = (!blocked && roll.elapsed < actions::ROLL_SECONDS).then_some(roll);
+    motion.roll = (!blocked && !roll.finished()).then_some(roll);
     motion.action = if motion.roll.is_some() {
         AvatarAction::Roll
     } else {
@@ -1427,8 +1427,8 @@ mod tests {
                 );
                 app.world_mut()
                     .resource_mut::<ButtonInput<KeyCode>>()
-                    .reset_all();
-                for _ in 1..40 {
+                    .clear_just_pressed(key);
+                for _ in 1..110 {
                     advance_update(&mut app, Duration::from_millis(20));
                 }
                 let moved = feet(&app, player).xz() - start.xz();
@@ -1436,27 +1436,69 @@ mod tests {
                 assert!(moved.distance(expected * 6.0) < 0.001, "{key:?}: {moved}");
                 let after = app.world().get::<Transform>(player).unwrap().rotation * Vec3::Z;
                 assert!(after.distance(facing * Vec3::Z) < 1e-5);
+            }
+        }
+    }
 
+    #[test]
+    fn avatar_roll_hold_distance_and_cap_follow_only_the_starting_key() {
+        for key in [
+            KeyCode::Digit2,
+            KeyCode::Digit3,
+            KeyCode::KeyQ,
+            KeyCode::KeyE,
+        ] {
+            for (held_ms, metres) in [
+                (0, 2.0),
+                (60, 2.0),
+                (100, 2.0),
+                (1000, 3.89474),
+                (2000, 6.0),
+                (3000, 6.0),
+            ] {
                 let (mut app, player) = responsive_app();
-                let run_key = if expected.y > 0.5 {
-                    KeyCode::KeyS
-                } else if expected.y < -0.5 {
-                    KeyCode::KeyW
-                } else if expected.x > 0.5 {
-                    KeyCode::KeyD
-                } else {
-                    KeyCode::KeyA
-                };
+                let start = feet(&app, player);
                 let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-                keys.press(run_key);
-                keys.press(KeyCode::ShiftLeft);
-                for _ in 0..40 {
-                    advance_update(&mut app, Duration::from_millis(20));
+                keys.press(key);
+                if held_ms == 0 {
+                    keys.release(key);
                 }
-                let run = feet(&app, player).xz() - start.xz();
+                for index in 0..(held_ms / 20) {
+                    advance_update(&mut app, Duration::from_millis(20));
+                    if index == 0 {
+                        assert!(feet(&app, player).xz().distance(start.xz()) > 0.14);
+                        app.world_mut()
+                            .resource_mut::<ButtonInput<KeyCode>>()
+                            .clear();
+                    }
+                }
+                let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                keys.release(key);
+                if held_ms > 0 && held_ms < 2000 {
+                    let other = if key == KeyCode::Digit2 {
+                        KeyCode::KeyE
+                    } else {
+                        KeyCode::Digit2
+                    };
+                    keys.press(other);
+                }
+                for _ in 0..20 {
+                    advance_update(&mut app, Duration::from_millis(20));
+                    app.world_mut()
+                        .resource_mut::<ButtonInput<KeyCode>>()
+                        .clear();
+                }
+                let distance = feet(&app, player).xz().distance(start.xz());
                 assert!(
-                    run.dot(expected) > 2.0 && moved.length() > run.length(),
-                    "{pose:?}: rolled {moved}, ran {run}"
+                    (distance - metres).abs() < 0.001,
+                    "{key:?} held {held_ms}ms: {distance}"
+                );
+                assert!(
+                    app.world()
+                        .get::<Locomotion>(player)
+                        .unwrap()
+                        .roll
+                        .is_none()
                 );
             }
         }
@@ -1572,7 +1614,7 @@ mod tests {
                 .stand_still();
             {
                 let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-                keys.release(KeyCode::Digit2);
+                keys.reset(KeyCode::Digit2);
                 keys.press(KeyCode::Digit2);
             }
             advance_update(app, Duration::from_millis(20));

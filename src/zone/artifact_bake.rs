@@ -11,6 +11,9 @@
 //! python3 tools/plot_scatter_overlay.py --artifacts --scale 2
 //! ```
 //!
+//! The first bake of the rows by human leftovers (`sited`) only appends them
+//! to the committed table; later bakes (`rebake`) keep them where they lie.
+//!
 //! Files land beside the world dumps (`crate::dump::out_dir`): the bake reads
 //! `colliders.csv` there and writes `artifacts.json` (every artifact, for the
 //! overlay). The table is only ever appended to: the bake refuses to write
@@ -23,12 +26,15 @@ use std::ops::RangeInclusive;
 use bevy::prelude::*;
 
 use super::anomalies::{AnomalyKind, placements};
-use super::artifacts::{ArtifactKind, ArtifactRow, LOOSE, NEST, brood, pick};
+use super::artifacts::{ArtifactKind, ArtifactRow, LOOSE, NEST, SITED, brood, pick};
 use super::bake::{Inputs, lattice, playable, zone_window};
 use super::field::{footprint_edge, footprint_offset};
 use super::footprint::Footprint;
+use super::stash::STASHES;
+use crate::assets::zone::ZoneProp;
 use crate::world::{
     Ground, RAILWAY, STEP_HEIGHT, Terrain, grade, in_yard, lattice_hash, polyline_distance,
+    prop_spots, zone_footprints,
 };
 
 /// Any two artifacts lie this far apart at least, the loose ones `LOOSE_APART`.
@@ -336,6 +342,7 @@ pub(crate) fn nest(
             kind,
             at,
             from: Some(footprint.index),
+            sited: false,
         })
 }
 
@@ -383,6 +390,195 @@ fn loose_from(
     found
 }
 
+/// How many lie by human leftovers at least: three times the loose ones.
+pub(crate) const SITED_COUNT: usize = 3 * LOOSE_COUNT;
+/// Two sited ones keep this far apart, so a place's pair is not a pile and
+/// the ones of near places spread.
+pub(crate) const SITED_APART: f32 = 8.0;
+/// A leftover's artifact lies on a ring of this many bearings, at depths
+/// of `SITED_STEP` from the leftover's own `near` out to `SITED_REACH` past it.
+const SITED_BEARINGS: usize = 24;
+const SITED_STEP: f32 = 1.0;
+pub(crate) const SITED_REACH: f32 = 16.0;
+/// The standing room a lying artifact asks of its surroundings: this many of
+/// `ROOM_POINTS` points `ROOM_RADIUS` round it are legal ground, so a
+/// stalker can stand within reach of it (`collect::REACH`).
+const ROOM_POINTS: usize = 8;
+pub(crate) const ROOM_RADIUS: f32 = 0.8;
+const ROOM_LEAST: usize = 3;
+
+/// The human leftovers an artifact may lie by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Leftover {
+    /// A site of the Zone (its ruins and yards): two each.
+    Site,
+    /// A watchtower, warehouse or hydraulic lift of the dressing.
+    Building,
+    /// A car, a wagon, a truck or a galosh left lying.
+    Wreck,
+    /// A stalker's stash.
+    Stash,
+    /// A stalker's gear lying about: papers, a table, a rubber suit.
+    Gear,
+}
+
+impl Leftover {
+    /// How many places of this kind the bake lays artifacts by (a hash of
+    /// each place's spot picks which), and how many artifacts each place gets.
+    fn quota(self) -> (usize, usize) {
+        match self {
+            Self::Site => (usize::MAX, 2),
+            Self::Building => (6, 1),
+            Self::Wreck => (14, 1),
+            Self::Stash => (8, 1),
+            Self::Gear => (6, 1),
+        }
+    }
+}
+
+/// A place an artifact may lie by: its middle and how near its first ring is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Anchor {
+    pub at: Vec2,
+    pub near: f32,
+    pub kind: Leftover,
+}
+
+fn leftover_of(prop: ZoneProp) -> Option<(Leftover, f32)> {
+    use ZoneProp::*;
+    match prop {
+        StationWagon | Sedan | Flatbed | Tanker | Boxcar | TankWagon | BogieWreck | QuarryTruck
+        | Galosh => Some((Leftover::Wreck, 3.5)),
+        Watchtower | Warehouse | HydraulicLift => Some((Leftover::Building, 4.0)),
+        PapersAndBoards | TableClutter | RubberSuit => Some((Leftover::Gear, 1.5)),
+        _ => None,
+    }
+}
+
+/// Every place of the Zone an artifact may lie by, by kind and in a stable
+/// order: the sites, then the dressing's props, then the stashes.
+pub(crate) fn anchors() -> Vec<Anchor> {
+    let sites = zone_footprints().map(|(at, footprint)| Anchor {
+        at,
+        near: (footprint * 0.5).clamp(3.0, 12.0),
+        kind: Leftover::Site,
+    });
+    let props = prop_spots()
+        .filter_map(|(prop, at)| leftover_of(prop).map(|(kind, near)| Anchor { at, near, kind }));
+    let stashes = STASHES.iter().map(|stash| Anchor {
+        at: stash.at,
+        near: 1.5,
+        kind: Leftover::Stash,
+    });
+    sites
+        .chain(props)
+        .chain(stashes)
+        .filter(|anchor| playable(anchor.at))
+        .collect()
+}
+
+/// The anchors the bake lies by, each kind cut to its quota in a hash's order.
+fn quota(anchors: &[Anchor]) -> Vec<(Anchor, usize)> {
+    let mut chosen = Vec::new();
+    for kind in [
+        Leftover::Site,
+        Leftover::Building,
+        Leftover::Wreck,
+        Leftover::Stash,
+        Leftover::Gear,
+    ] {
+        let (places, each) = kind.quota();
+        let mut of_kind: Vec<_> = anchors.iter().filter(|a| a.kind == kind).collect();
+        of_kind.sort_by(|a, b| spot_hash(a.at).total_cmp(&spot_hash(b.at)));
+        chosen.extend(
+            of_kind
+                .into_iter()
+                .take(places)
+                .flat_map(|a| (0..each).map(move |slot| (*a, slot))),
+        );
+    }
+    chosen
+}
+
+fn spot_hash(at: Vec2) -> f32 {
+    lattice_hash(at.x.round() as i32, at.y.round() as i32, SEED + 2)
+}
+
+/// Whether a stalker can stand within reach of `at`: some of the points
+/// round it are legal ground for an artifact too.
+pub(crate) fn standing_room(
+    inputs: &Inputs,
+    all: &[Measured],
+    pillars: &Pillars,
+    at: Vec2,
+) -> bool {
+    (0..ROOM_POINTS)
+        .filter(|point| {
+            let angle = TAU * *point as f32 / ROOM_POINTS as f32;
+            let stand = at + Vec2::from_angle(angle) * ROOM_RADIUS;
+            artifact_ground(inputs, all, pillars, stand, None).is_ok()
+        })
+        .count()
+        >= ROOM_LEAST
+}
+
+/// Where the `slot`th artifact by `anchor` lies: the nearest legal spot on
+/// rings round it, from a bearing its place and slot choose, apart from every
+/// artifact `chosen`, with room to stand within reach.
+pub(crate) fn lie_by(
+    inputs: &Inputs,
+    all: &[Measured],
+    pillars: &Pillars,
+    chosen: &[ArtifactRow],
+    anchor: &Anchor,
+    slot: usize,
+) -> Option<Vec2> {
+    let turn = lattice_hash(
+        anchor.at.x.round() as i32,
+        anchor.at.y.round() as i32,
+        SEED + 3 + slot as u32,
+    );
+    let steps = (SITED_REACH / SITED_STEP) as usize;
+    (0..steps)
+        .flat_map(|step| (0..SITED_BEARINGS).map(move |bearing| (step, bearing)))
+        .map(|(step, bearing)| {
+            let angle = TAU * (turn + bearing as f32 / SITED_BEARINGS as f32);
+            snap(anchor.at + Vec2::from_angle(angle) * (anchor.near + step as f32 * SITED_STEP))
+        })
+        .find(|&at| {
+            chosen
+                .iter()
+                .all(|row| row.at.distance(at) >= if row.sited { SITED_APART } else { APART })
+                && artifact_ground(inputs, all, pillars, at, None).is_ok()
+                && standing_room(inputs, all, pillars, at)
+        })
+}
+
+/// The artifacts lying by human leftovers, appended after `chosen`: one or
+/// two by each place the quotas pick, of the common kinds with a few
+/// uncommon (`SITED`), by the hash of their spot. Returns the places that
+/// found no legal ground, too.
+pub(crate) fn sited(
+    inputs: &Inputs,
+    all: &[Measured],
+    pillars: &Pillars,
+    chosen: &[ArtifactRow],
+) -> (Vec<ArtifactRow>, Vec<Anchor>) {
+    let mut found: Vec<ArtifactRow> = Vec::new();
+    let mut barren = Vec::new();
+    for (anchor, slot) in quota(&anchors()) {
+        let taken: Vec<ArtifactRow> = chosen.iter().chain(&found).copied().collect();
+        match lie_by(inputs, all, pillars, &taken, &anchor, slot) {
+            Some(at) => {
+                let kind = pick(&SITED, spot_hash(at)).expect("sited kinds are not rare");
+                found.push(ArtifactRow::sited(kind, at.x, at.y));
+            }
+            None => barren.push(anchor),
+        }
+    }
+    (found, barren)
+}
+
 /// An anomaly that should have bred and found no legal nest.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Barren {
@@ -426,7 +622,7 @@ pub(crate) fn select(
 /// and source: a born one still just outside its anomaly's edge (and on legal
 /// ground) stays, else it nests again at the new edge in its slot; a loose
 /// one stays where its ground still allows, else takes the next open spot.
-/// A breeding anomaly with a slot no row fills tries again, appended. With
+/// A sited row (by a leftover) is kept as it lies. A breeding anomaly with a slot no row fills tries again, appended. With
 /// the slots left barren and the ids moved.
 pub(crate) fn rebake(
     inputs: &Inputs,
@@ -437,11 +633,16 @@ pub(crate) fn rebake(
     let terrain = &inputs.terrain;
     let (mut rows, mut barren, mut moved) = (Vec::new(), Vec::new(), Vec::new());
     for (id, row) in committed.iter().enumerate() {
+        if row.sited {
+            // Appended after the rest; `sited` placed it clear of everything.
+            rows.push(*row);
+            continue;
+        }
         let others: Vec<ArtifactRow> = rows.iter().chain(&committed[id + 1..]).copied().collect();
         let apart = |least: f32, loose_only: bool| {
             others
                 .iter()
-                .filter(|other| !loose_only || other.from.is_none())
+                .filter(|other| !loose_only || other.is_loose())
                 .all(|other| other.at.distance(row.at) >= least)
         };
         let stays = apart(APART, false)
@@ -467,11 +668,7 @@ pub(crate) fn rebake(
                 nest(inputs, all, pillars, &others, own, row.kind, slot as i32)
             }
             None => {
-                let lying: Vec<_> = others
-                    .iter()
-                    .filter(|o| o.from.is_none())
-                    .copied()
-                    .collect();
+                let lying: Vec<_> = others.iter().filter(|o| o.is_loose()).copied().collect();
                 let count = lying.len() + 1;
                 loose_from(inputs, all, pillars, &others, lying, count)
                     .pop()
@@ -641,14 +838,25 @@ mod tests {
         println!("{} static pillars from {}", pillars.len(), dump.display());
 
         // The save keys artifacts by row: a bake keeps every committed id's
-        // kind and source, moving it only to its anomaly's new edge.
-        let (rows, barren) = if ARTIFACTS.is_empty() {
+        // kind and source, moving it only to its anomaly's new edge. The
+        // first bake of the ones by human leftovers only appends: the
+        // committed rows stay where they lie.
+        let (mut rows, barren) = if ARTIFACTS.is_empty() {
             select(&inputs, &all, &pillars)
+        } else if ARTIFACTS.iter().all(|row| !row.sited) {
+            (ARTIFACTS.to_vec(), Vec::new())
         } else {
             let (rows, barren, moved) = rebake(&inputs, &all, &pillars, ARTIFACTS);
             println!("moved {} ids: {moved:?}", moved.len());
             (rows, barren)
         };
+        // The ones by human leftovers are appended once; later bakes keep them.
+        if rows.iter().all(|row| !row.sited) {
+            let (found, none) = sited(&inputs, &all, &pillars, &rows);
+            println!("{} places found no legal ground: {none:?}", none.len());
+            assert!(found.len() >= SITED_COUNT, "only {} sited", found.len());
+            rows.extend(found);
+        }
         assert!(
             rows.iter()
                 .zip(ARTIFACTS)
@@ -670,9 +878,11 @@ mod tests {
         for row in rows {
             *by_kind.entry(format!("{:?}", row.kind)).or_insert(0) += 1;
             *by_tier.entry(format!("{:?}", row.kind.tier())).or_insert(0) += 1;
-            let from = row.from.map_or("loose".into(), |index| {
-                format!("{:?}", all[usize::from(index)].kind)
-            });
+            let from = row
+                .from
+                .map_or(if row.sited { "sited" } else { "loose" }.into(), |index| {
+                    format!("{:?}", all[usize::from(index)].kind)
+                });
             *by_anomaly.entry(from).or_insert(0) += 1;
         }
         println!("{} artifacts", rows.len());
@@ -700,6 +910,21 @@ mod tests {
                         ),
                     )
                 }
+                None if row.sited => {
+                    let near = anchors()
+                        .into_iter()
+                        .min_by(|a, b| a.at.distance(row.at).total_cmp(&b.at.distance(row.at)))
+                        .map_or("nothing".into(), |a| {
+                            format!("{:?} {:.1} m off", a.kind, a.at.distance(row.at))
+                        });
+                    (
+                        format!("by a leftover: {near}"),
+                        format!(
+                            "ArtifactRow::sited({:?}, {:.1}, {:.1})",
+                            row.kind, row.at.x, row.at.y
+                        ),
+                    )
+                }
                 None => (
                     "loose".to_string(),
                     format!(
@@ -721,11 +946,12 @@ mod tests {
             .map(|(id, row)| {
                 let from = row.from.map_or("null".into(), |index| index.to_string());
                 format!(
-                    "{{\"id\":{id},\"kind\":\"{:?}\",\"tier\":\"{:?}\",\"x\":{:.1},\"z\":{:.1},\"from\":{from}}}",
+                    "{{\"id\":{id},\"kind\":\"{:?}\",\"tier\":\"{:?}\",\"x\":{:.1},\"z\":{:.1},\"from\":{from},\"sited\":{}}}",
                     row.kind,
                     row.kind.tier(),
                     row.at.x,
-                    row.at.y
+                    row.at.y,
+                    row.sited
                 )
             })
             .collect();
