@@ -2847,6 +2847,37 @@ Why it is built this way:
   (`specular_transmission` 1, roughness 0 so Bevy takes the single-fetch
   path, reflectance 0 so it never glints); on a `GpuTier` Modest card it is a
   faint alpha veil instead, so no screen copy is made for it.
+- **One in three pale anomalies keeps a tell** (`tells::shows_tell`): a
+  per-row filter in `dress_anomalies` and `weathered::dress_weathered` (and
+  nowhere else: physics, `Footprint` and sounds do not read the tell's
+  children, save a hidden cobweb's bare `Thread` transforms that
+  `tear_threads` and the crackle need). `row_hash` of the index, rows 0-40
+  exempt; counts pinned by `a_third_of_the_four_pale_kinds_keep_their_tell`.
+- **An interaction reveals the limits** (`reveal.rs`): the sites that insert
+  `Found` for the stalker's own act (`nuts::fly_nuts`, `thrown::{throw_carried,
+  find_by_landing}`, `anomalies::find_killer`) insert `Reveal` with it, and
+  `reveal_entered` inserts it on a new overlap only if the previous position
+  was outside the same current footprint that the stalker (or the car they
+  drive, at its own origin) now lies inside, judged by `AnomalyField` at their
+  height (`near(here, 0.0)`): `Without<Slung>` (the rescue flight judges
+  nothing). A drifting shimmer sweeping a stalker standing still or moving
+  away starts nothing. It removes every `Reveal` on `LoadSave`, `Respawn`
+  and `SaveRestored`. The plugin chains entry/clearing, ageing and drawing
+  in PostUpdate after `TransformSystems::Propagate`: all Update producers
+  and reset writers (including the save menu and death splash) have run, as
+  has `restore_progress` (before propagation), so the reset frame's trace
+  cannot reach Last's gizmo preparation. The next eligible sample after a
+  load or respawn request is a baseline, not a step; `SaveRestored` takes
+  the baseline at the actual restored position. `age_reveals` runs its clock
+  (6 s hold, 2 s fade, only while `Running` and out of a cut scene) and
+  `draw_reveals` traces
+  `footprint_outline` as a `RevealGizmos` linestrip. Nothing reads it but the
+  drawing.
+- **A reset drops what the old game left moving** (`nuts/pouch.rs`,
+  `clear_probes_on_reset`): a load or a respawn takes every nut out of the air
+  before `fly_nuts` runs, so nothing the replaced game threw can come down in
+  an anomaly once the stalker is home; a load also clears the resting ones
+  (`SaveRestored`), while a death keeps them as the stalker's line in.
 - **K highlights every anomaly** (`highlight.rs`), a testing aid like F7:
   gizmo outlines at the near plane through `footprint_outline` (the one
   helper every footprint shape goes through) and projected UI names.
