@@ -1066,6 +1066,7 @@ mod tests {
             .insert_resource(terrain.clone())
             .insert_resource(State::new(InGamePhase::Running))
             .init_resource::<crate::zone::RemainsLog>()
+            .init_resource::<Assets<StandardMaterial>>()
             .insert_resource(DogLook {
                 scene: Handle::default(),
                 graph: Handle::default(),

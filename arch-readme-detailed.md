@@ -2464,6 +2464,12 @@ is the body (one per mutant, so a load can never show it lying and walking);
 its place in `spawn_routes` is fixed by the terrain and sites, so a save
 names it without entity ids. Machines come in waves and are not kept
 between runs, so a wreck is respawned from its record (`spawn_wreck`).
+**Why the looks swap handles** (`looks.rs`, `dress_bodies`): a species' meshes
+share one material, so a scorched or jellied body cannot be tinted in place.
+The system swaps each mesh's handle for a copy made once per source material
+(a `Local` cache keyed by source and look) and keeps the originals in
+`Dressed` to put back when the body rises; per-body clones would grow with
+the 48-carcass cap, and a per-frame tint would repeat what is fixed.
 
 | Temperament | Behaviour | Numbers |
 |---|---|---|

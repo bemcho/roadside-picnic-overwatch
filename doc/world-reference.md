@@ -1490,7 +1490,27 @@ the stalker stands still.
   height and 1.3 times as long instead of tipping it, a jelly holds it rolled
   and `HALF_SUNK` 0.45 of its height deep, a grinder rolls it and wrings it
   `WRING` 0.9 rad about its length, thinner, a bolt or heat fells it
-  (`Scorched`, no tint yet), any other kind fells it on its side. A flattened
+  (`Scorched`), any other kind fells it on its side. *Looks*
+  (`wildlife/looks.rs`, `dress_bodies`, last in `mutant_steps`): a
+  `Scorched` body swaps its meshes' materials for a soot copy (colour
+  cut by 0.65 in linear luminance (`darker`, absolute: white 1.0 becomes 0.35 and a dark colour goes black), emissive 0.3x, roughness at least 0.9, no metal), a
+  `HalfSunk` one for a colloid copy (greener, roughness at most 0.35,
+  clearcoat 1, clearcoat roughness 0.06, reflectance 0.8, the colour mixed 30% toward green). Machine wrecks get
+  the looks too (a heat patch leaves Mutts alone, `zone/senses.rs`, so heat
+  scorches machine wrecks only). Seen in walks on 2026-12-05 against the
+  same walks on main (`--place machine` into heat patch 151, `--place mutt`
+  into jelly 442, stalker 8 to 10 m off, noon): the scorched wreck is darker
+  (about 0.74 of main's mean luminance) and its orange flecks are dimmer (they
+  are texture colour: the machine has no emissive, so the soot's emissive cut
+  changes nothing); the jelly's body could not be told from main's, the
+  same dark blue blob lies over the jelly's centre with and without the looks
+  (the sheen is unseen, see the todo item). A bolt left no body in the first walk (a
+  bolt strikes only now and then; the later walks placed none). Each is made once per source
+  material (so once per species, a `Local` cache; nothing is cloned per body
+  or frame), the body keeps its own handles in `Dressed` and gets them back
+  if it rises, and one whose model has not loaded is retried next frame. The
+  sheen coats the whole body, not only its sunk half: a height-limited gloss
+  would need a shader term. A flattened
   Mutt does not take the generic side-fall lift; its own skin is grounded
   below. A `Swarm` of 12 flies (`swarm.rs`, `Swarm::FOREVER`, shared speck
   mesh, circling within 0.6 m, 0.2 to 0.8 m up) hangs over it for as long as
