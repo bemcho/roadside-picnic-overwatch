@@ -184,8 +184,7 @@ impl Plugin for ZonePlugin {
                     collect::collect_on_foot
                         .after(crate::player::move_player)
                         .in_set(PickupSystems),
-                    carry::carry_props,
-                    thrown::find_by_landing,
+                    (carry::carry_props, thrown::find_by_landing).chain(),
                     nuts::pouch::refill_from_stashes,
                 )
                     .chain()
