@@ -15,6 +15,7 @@ use bevy::prelude::*;
 use super::field::{footprint_edge, footprint_offset};
 use super::footprint::{self, Footprint, Shape};
 use super::hulls::{HullKind, hull_of, occupant_effect};
+use super::reveal::Reveal;
 use super::tells::Drift;
 use super::wreckage::Stranded;
 use super::{ZoneRoot, chapter_four, crater_seal, garage, markers, scatter};
@@ -647,7 +648,7 @@ pub(super) fn find_killer(
             .iter()
             .filter(|(_, anomaly)| anomaly.index == index)
         {
-            commands.entity(entity).insert(Found);
+            commands.entity(entity).insert((Found, Reveal::new()));
         }
     }
 }
@@ -1682,11 +1683,19 @@ mod tests {
             .run_system_cached(find_killer)
             .expect("the system runs");
         world.flush();
-        world
+        let found: Vec<u16> = world
             .query_filtered::<&Anomaly, With<Found>>()
             .iter(&world)
             .map(|anomaly| anomaly.index)
-            .collect()
+            .collect();
+        // The death that finds it also shows its limits; no other does.
+        let shown: Vec<u16> = world
+            .query_filtered::<&Anomaly, With<Reveal>>()
+            .iter(&world)
+            .map(|anomaly| anomaly.index)
+            .collect();
+        assert_eq!(found, shown);
+        found
     }
 
     fn death(who: Who, cause: Cause) -> Died {
