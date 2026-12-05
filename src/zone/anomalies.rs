@@ -2201,14 +2201,22 @@ mod tests {
             |world| arthur_at(world, 0.0, Gait::Walk),
             |world| crew_at(world, Who::Kirill, 0.3, Gait::Walk),
             |world| world.spawn(Transform::default()).id(),
-            |world| world.spawn((Player::default(), Slung, Transform::default())).id(),
+            |world| {
+                world
+                    .spawn((Player::default(), Slung, Transform::default()))
+                    .id()
+            },
         ];
         for spawn in bodies {
             let mut world = passage_world();
             assert!(pass(&mut world).is_empty(), "no stalker at all");
             let body = spawn(&mut world);
             for step in 0..3 {
-                move_to(&mut world, body, Vec3::new(-3.0 + 3.0 * step as f32, 0.0, 0.0));
+                move_to(
+                    &mut world,
+                    body,
+                    Vec3::new(-3.0 + 3.0 * step as f32, 0.0, 0.0),
+                );
                 assert!(pass(&mut world).is_empty());
             }
         }
