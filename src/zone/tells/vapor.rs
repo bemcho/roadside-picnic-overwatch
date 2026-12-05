@@ -151,7 +151,8 @@ pub(in crate::zone) fn dress_vapor(
         if !steams(anomaly.kind) {
             continue;
         }
-        if anomaly.kind == AnomalyKind::HeatPatch && !keeps_pillars(anomaly.index, heat.iter().copied())
+        if anomaly.kind == AnomalyKind::HeatPatch
+            && !keeps_pillars(anomaly.index, heat.iter().copied())
         {
             commands.entity(entity).insert(Cloud);
             continue;
@@ -488,7 +489,10 @@ mod tests {
     fn burning_fluff_keeps_its_pillars_whatever_its_row() {
         for row in [3, 4, 5] {
             let (mut app, fluff) = dressed_vapor(AnomalyKind::BurningFluff, row);
-            assert_eq!(pillars_of(&mut app, fluff), pillar_cap(TierLevel::default()));
+            assert_eq!(
+                pillars_of(&mut app, fluff),
+                pillar_cap(TierLevel::default())
+            );
             assert!(app.world().get::<Cloud>(fluff).is_none());
         }
     }
