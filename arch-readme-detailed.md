@@ -2845,6 +2845,19 @@ Why it is built this way:
   (`specular_transmission` 1, roughness 0 so Bevy takes the single-fetch
   path, reflectance 0 so it never glints); on a `GpuTier` Modest card it is a
   faint alpha veil instead, so no screen copy is made for it.
+- **One in three pale anomalies keeps a tell** (`tells::shows_tell`): a
+  per-row filter in `dress_anomalies` and `weathered::dress_weathered` (and
+  nowhere else: physics, `Footprint` and sounds do not read the tell's
+  children, save a hidden cobweb's bare `Thread` transforms that
+  `tear_threads` and the crackle need). `row_hash` of the index, rows 0-40
+  exempt; counts pinned by `a_third_of_the_four_pale_kinds_keep_their_tell`.
+- **An interaction reveals the limits** (`reveal.rs`): the sites that insert
+  `Found` for the stalker's own act (`nuts::fly_nuts`, `thrown::{throw_carried,
+  find_by_landing}`, `anomalies::find_killer`) insert `Reveal` with it, and
+  `reveal_entered` inserts it when the stalker's (or their car's) position
+  newly lies inside a footprint (`nuts::lies_within`). `age_reveals` runs its
+  clock (6 s hold, 2 s fade) and `draw_reveals` traces `footprint_outline`
+  as a `RevealGizmos` linestrip. Nothing reads it but the drawing.
 - **K highlights every anomaly** (`highlight.rs`), a testing aid like F7:
   gizmo outlines at the near plane through `footprint_outline` (the one
   helper every footprint shape goes through) and projected UI names.

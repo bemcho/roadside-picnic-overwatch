@@ -1858,7 +1858,28 @@ the stalker stands still.
   and the maze's 66 wall rows (indices 87-152, **The maze** below),
   appended so the first 13 keep their indices (see
   **Chapter 4**: sleepers, linked bolts, a grinder spanning the crater road, a shimmer
-  that is sent). Each is
+  that is sent). **What the eye sees is gated** (`tells::shows_tell`): the
+  forces (bald, grinder, heat patch, burning fluff, lightning bolt) and every
+  witch's jelly (nothing else gives it away) keep their tell as it is; of
+  the scatter rows of the four pale kinds (cobweb, merry ghost, shadow,
+  crawling shimmer) a stable hash of the row index keeps one in three
+  (65 of 197: ghosts 39 of 124, shimmers 25 of 70, cobwebs 1 of 3) and the
+  other 132 have no mesh, particle or effect at all (no ghost leaves
+  either; a hidden cobweb keeps bare, invisible thread transforms so a body
+  brushing it still tears them with the crackle, and a hidden shimmer
+  still drifts). Rows 0-40 (the story's) all keep theirs. Overall 641 of the
+  773 rows show a tell (83%), 132 none. Physics, footprint and sounds do
+  not change, and K still outlines every anomaly. **An interaction shows
+  the limits** (`zone/reveal.rs`, component `Reveal`): when the stalker's
+  own act finds an anomaly (a nut, stone or other thing thrown or laid
+  coming down in it, a nut flying over a reacting one, their death in it) or
+  the stalker or the car they drive enters its footprint, the true
+  `Footprint` outline (`footprint_outline`, a linked bolt's whole gap) is
+  traced 0.15 m over the ground in a bright cyan-white gizmo line 4 px wide
+  (so it stays readable at every zoom; the outline itself is never
+  enlarged), held 6 s and faded over 2 s; a new interaction restarts it,
+  hidden kinds and visible ones alike. It is not saved, pencils nothing
+  (`Found` alone does) and a creature's death or K starts none. Otherwise each is
   invisible or near so until the stalker's own act finds it (`Found`, which
   only pencils it on the map); one pure rule (`effect`) says what it
   does to a victim (offset, height, moving, prone, living), tested without a

@@ -37,6 +37,7 @@ pub(crate) mod markers;
 pub(crate) mod maze;
 mod nuts;
 pub(crate) mod remains;
+mod reveal;
 #[cfg(test)]
 mod saturation;
 pub(crate) mod scatter;
@@ -90,6 +91,7 @@ pub(crate) struct ZoneRoot;
 impl Plugin for ZonePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((highlight::HighlightPlugin, nuts::aim::AimPlugin))
+            .add_plugins(reveal::RevealPlugin)
             .init_resource::<ZoneRun>()
             .init_resource::<Discoveries>()
             .init_resource::<RemainsLog>()
