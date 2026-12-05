@@ -299,7 +299,7 @@ pub(in crate::world) fn wring_dogs(
             }
             (Some(_), Some(frozen)) => {
                 for &(joint, rotation) in &frozen.0 {
-                    if let Ok((_, _, mut pose)) = joints.get_mut(joint) {
+                    if let Ok((_, _, pose)) = joints.get_mut(joint) {
                         pose.map_unchanged(|pose| &mut pose.rotation)
                             .set_if_neq(rotation);
                     }

@@ -136,7 +136,8 @@ pub(in crate::world) fn dress_bodies(
                 Look::Scorched => {
                     let handle = soots.entry(source.id()).or_insert_with(|| {
                         let base = materials.get(source).expect("body material was checked");
-                        materials.add(soot(base))
+                        let paint = soot(base);
+                        materials.add(paint)
                     });
                     mesh.try_remove::<MeshMaterial3d<ColloidMaterial>>()
                         .try_insert(MeshMaterial3d(handle.clone()));
