@@ -51,10 +51,10 @@ pub(super) fn bind_arm(
 // The wrist stops in front of the face so the hand lies outside the mesh.
 fn face_target(gesture: Gesture, progress: f32) -> Vec3 {
     match gesture {
-        Gesture::Nose => Vec3::new(-0.027, 0.051, 0.090),
+        Gesture::Nose => Vec3::new(-0.015, 0.045, 0.130),
         Gesture::Scratch => {
             let stroke = (progress * std::f32::consts::TAU * 4.0).sin();
-            Vec3::new(-0.073, 0.122 + 0.011 * stroke, 0.026)
+            Vec3::new(-0.080, 0.110 + 0.011 * stroke, 0.027)
         }
         Gesture::Squat => unreachable!("only hand gestures have a face target"),
     }
@@ -122,12 +122,13 @@ pub(in crate::player) fn pose_pickup_hand(
         let (_, upper_rotation, shoulder) = upper.to_scale_rotation_translation();
         let (_, lower_rotation, elbow) = lower.to_scale_rotation_translation();
         let wrist = hand.translation();
-        let target = wrist.lerp(contact, weight);
         let bend = root_rotation * Vec3::NEG_X;
         let rotation = if hand_gesture {
-            solve_two_link(shoulder, elbow, wrist, target, bend)
+            // Blend the solved joint rotations. Moving the wrist target through
+            // the chest can switch elbow planes halfway through the reach.
+            solve_two_link(shoulder, elbow, wrist, contact, bend)
         } else {
-            solve_leg(shoulder, elbow, wrist, target, bend)
+            solve_leg(shoulder, elbow, wrist, wrist.lerp(contact, weight), bend)
         };
         let Some((upper_turn, lower_turn)) = rotation else {
             continue;
@@ -138,10 +139,13 @@ pub(in crate::player) fn pose_pickup_hand(
         };
         let upper_parent = upper_rotation * upper.rotation.inverse();
         let lower_parent = upper_turn * lower_rotation * lower.rotation.inverse();
-        upper.rotation =
+        let upper_goal =
             (upper_parent.inverse() * upper_turn * upper_parent * upper.rotation).normalize();
-        lower.rotation =
+        let lower_goal =
             (lower_parent.inverse() * lower_turn * lower_parent * lower.rotation).normalize();
+        let joint_weight = if hand_gesture { weight } else { 1.0 };
+        upper.rotation = upper.rotation.slerp(upper_goal, joint_weight);
+        lower.rotation = lower.rotation.slerp(lower_goal, joint_weight);
         arm.displayed_hand_pose = Some([upper.rotation, lower.rotation]);
     }
 }
