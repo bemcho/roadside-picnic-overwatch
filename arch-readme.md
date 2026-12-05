@@ -856,8 +856,9 @@ Stride anchors fade out before idle anchors are acquired. Pause and the initial
 death handoff retain the last displayed planted pose without advancing clip or
 blend clocks; a culled rig that loses planting eligibility discards that
 snapshot. The authored death writer remains the last transform writer.
-`ExclusiveAvatarPose` on the player yields that correction to a future action or
-physics owner, which must also take ownership of the animation graph.
+`ExclusiveAvatarPose` on the player yields that correction to native physical
+recovery, which also takes control of the player's animation graph and releases
+it after a supported get-up or lifecycle reset.
 
 A dying body's motion (`Dying`, `player/animation/dying.rs`) is a pure curve per
 `DeathMotion`, laid over the clip by `DeathPoseSystems` in `PostUpdate`

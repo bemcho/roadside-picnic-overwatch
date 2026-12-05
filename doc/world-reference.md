@@ -3362,9 +3362,8 @@ the stalker stands still.
   the stride anchors fade through the 180 ms clip blend, then idle feet anchor
   from the settled pose; restarting a stride waits for its blend before planting.
   It yields to prone/crawl, jump, climb, driving, rescue sling, a pitched body or
-  `ExclusiveAvatarPose` (the handoff marker for a future exclusive action/physics
-  owner), and releases anchors while the unseen-rig optimization has removed the
-  graph. Clip and transition clocks hold while paused or unseen. Pausing restores
+  `ExclusiveAvatarPose` (the native physical recovery handoff marker), and
+  releases anchors while the unseen-rig optimization has removed the graph. Clip and transition clocks hold while paused or unseen. Pausing restores
   the last displayed planted pose after raw curves; death hands that pose to the
   authored death capture once, before the death writer takes over. If a culled
   rig's gait, grounding or pitch makes planting ineligible, its old planted pose

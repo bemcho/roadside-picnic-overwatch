@@ -1913,10 +1913,12 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
    posture (Ctrl, Left Alt, standing) against posed-solid headroom. WASD
    (camera-relative) cancels a click order; Shift runs when standing.
 2. Query `player/effort.rs` capabilities from actual `contact_under`
-   supporting surface, water, bog and optional normalized load; prefer the
-   strongest surface penalty (not stacked). Pick the gait and cap run/jump
-   accordingly, preserving injury and prone restrictions. Full load scales
-   run continuously on firm ground; the bog remains no-run. Capabilities
+   supporting surface, water, bog and current carried capacity; prefer the
+   strongest surface penalty (not stacked). Load comes from the shared
+   `Inventory` resource (small slots divided by four, or full if any big item
+   is carried); only the native `CarryLoad` fixture overrides it. Pick the gait
+   and cap run/jump accordingly, preserving injury and prone restrictions.
+   Full load scales run continuously on firm ground; the bog remains no-run. Capabilities
    apply immediately, unlike the smoothed stride/pitch and pose feedback.
 3. Steer planar velocity every Update: accelerate at up to 150 m/s² and
    brake or reverse at up to 600 m/s², capped to the selected pace and, for an
@@ -1960,8 +1962,9 @@ pose; on death it hands that pose to capture once before the authored writer.
 If a culled rig loses planting eligibility, it discards that snapshot,
 including on the death frame, so the live body pose is captured instead.
 The displayed-pose record reads after the death writer, and player clip and
-blend clocks do not advance while paused or unseen. Future exclusive actions
-must claim the marker and manage animation-graph ownership.
+blend clocks do not advance while paused or unseen. Native physical recovery
+claims the exclusive marker and animation graph until the supported rise,
+fatal handoff or lifecycle reset.
 
 A body with `Dying` is posed after all of that, in `PostUpdate`
 (`DeathPoseSystems`, after `AnimationSystems`, before transform propagation):
