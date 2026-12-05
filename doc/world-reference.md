@@ -3951,13 +3951,14 @@ the stalker stands still.
   about 500 MB of plant scans. So any `Died` starts `GpuScans::relocating`
   (`gpu_scans/streaming.rs` `note_respawn_coming`, in Last before admissions):
   scans leave `PREFILL_HEADROOM_GB` free and `plan` drops the least recently
-  shown unwanted scans down to it (one per frame). Nothing is admitted until
-  the respawn or retry load is applied in Running and
-  `RESPAWN_SETTLE_SECONDS` (3 real seconds) have passed; a load or respawn
-  without a death starts just the settle. Another death restarts the hold;
-  `ABANDONED_DEATH_SECONDS` (60 real seconds) is the fallback for a death
-  without a respawn, not the expected splash duration (virtual time clamps
-  long frames). The death itself raised the driver's usage by 130-570 MB in
+  shown unwanted scans down to it (one per frame). The death holds admissions
+  until the respawn or load is applied in Running, then for
+  `RESPAWN_SETTLE_SECONDS` (3 real seconds). A load or respawn without a death
+  starts just the settle. Another death starts the death hold again.
+  `ORPHANED_DEATH_SECONDS` (10 real minutes) is a bug safety net: if a death
+  is never followed by an applied respawn or load, it releases the hold and
+  logs a warning once. The splash counts virtual time, which clamps long
+  frames. The death itself raised the driver's usage by 130-570 MB in
   the walks (`vram_mb`), and evicted scans' bytes can stay in the usage for
   seconds (a night walk's stayed 4 s), so scans keep leaving during the hold
   until the last reading shows `RESPAWN_FREE_GB` (0.6 GiB) free of the
@@ -3973,6 +3974,7 @@ the stalker stands still.
   estimate (14 of the 24 site scans measured, the rest taken at ~107 MiB,
   plus 2.4 GiB for the rest of the game and the 0.5 GiB margin), not run on
   a larger card.
+  Known limit: a stale driver reading can persist indefinitely, causing extra eviction or waiting, or premature waking.
   *GPU tier* (`GpuTier`, `gpu_scans/tier.rs`): effects that scale with the GPU
   read one level, `Modest`, `Strong` or `Exceptional`, decided once at `Startup`
   (`settle_gpu_tier`, before the Zone spawns them) and fixed for the session.

@@ -50,10 +50,9 @@ pub const GPU_BYTES_PER_FILE_BYTE: f32 = 1.65;
 /// world's own uploads still land, every admission leaves it free
 /// (`GpuScans::entering`); past it, wanted and pinned scans keep the full budget.
 pub const PREFILL_HEADROOM_GB: f32 = 0.5;
-/// Real-time fallback for a death whose respawn never arrives. The splash
-/// uses clamped virtual time, so allow long stalls without reopening scan
-/// admissions before the teleport, but never hold them forever.
-pub const ABANDONED_DEATH_SECONDS: f32 = 60.0;
+/// Bug safety net in real seconds for a death never followed by a respawn
+/// or load. Normal mourning ends only on the applied relocation.
+const ORPHANED_DEATH_SECONDS: f32 = 600.0;
 /// GiB the driver must report free before the respawn teleport: the base's
 /// uploads and the inferred growth of Bevy's shared shadow array. The
 /// death itself raised the usage by 130-570 MB (walks, 2060), and evicted scans'
@@ -185,6 +184,26 @@ struct Free {
     at: f32,
 }
 
+/// The admission hold lasts from death until the applied respawn or load,
+/// then through the destination's real-time settle.
+#[derive(Default)]
+enum RelocationHold {
+    #[default]
+    Idle,
+    Dead {
+        since: f32,
+    },
+    Settling {
+        until: f32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RelocationEnd {
+    Settled,
+    OrphanedDeath,
+}
+
 /// The scans that may hold a GPU copy, within a byte budget.
 ///
 /// A scan is off the GPU, loading (admitted, size not yet measured) or loaded.
@@ -216,14 +235,12 @@ pub struct GpuScans {
     /// The world still uploads behind the entry curtain: every admission
     /// leaves `PREFILL_HEADROOM_GB` free.
     entering: bool,
-    /// Real-time deadline for the relocation reserve and admission hold:
-    /// initially the abandoned-death fallback, replaced by the settle
-    /// deadline once the respawn or load has been applied.
-    relocating_until: Option<f32>,
+    /// Lifecycle of the relocation reserve and admission hold.
+    relocation: RelocationHold,
     /// Whether a shortage with no evictable resident has been logged.
     shortage_warned: bool,
     /// A relocation lapsed and nobody has said so yet (`take_relocation_ended`).
-    relocation_ended: bool,
+    relocation_ended: Option<RelocationEnd>,
     /// The game's VRAM use at the driver's last reading, for the frame trace.
     usage: Option<u64>,
     /// The driver's budget at its last reading (`note_usage`).
@@ -262,32 +279,44 @@ impl GpuScans {
     }
 
     /// Any required character died. Reserve headroom and stop new
-    /// admissions until the respawn, with a fallback for an abandoned death.
+    /// admissions until the applied respawn or load. A new death starts
+    /// mourning again, including the orphaned-death bug safety net.
     pub fn relocating(&mut self, now: f32) {
-        self.relocating_until = Some(now + ABANDONED_DEATH_SECONDS);
+        self.relocation = RelocationHold::Dead { since: now };
         self.shortage_warned = false;
     }
 
     /// The respawn or load was applied: hold for the destination's uploads
     /// for three more seconds, even for a relocation without a death.
     pub fn respawned(&mut self, now: f32) {
-        self.relocating_until = Some(now + RESPAWN_SETTLE_SECONDS);
+        self.relocation = RelocationHold::Settling {
+            until: now + RESPAWN_SETTLE_SECONDS,
+        };
     }
 
     /// Whether no relocation is under way (for tests of the system that starts it).
     #[cfg(test)]
     pub fn is_idle_of_relocation(&self) -> bool {
-        self.relocating_until.is_none()
+        matches!(self.relocation, RelocationHold::Idle)
     }
 
     /// Whether a relocation lapsed since the last call, once, for the log.
-    pub fn take_relocation_ended(&mut self) -> bool {
-        std::mem::take(&mut self.relocation_ended)
+    fn take_relocation_ended(&mut self) -> Option<RelocationEnd> {
+        self.relocation_ended.take()
     }
 
-    /// Whether `relocating` still holds at `now`.
-    fn is_relocating(&self, now: f32) -> bool {
-        self.relocating_until.is_some_and(|until| now < until)
+    /// Mourning has no scheduled end. A ten-minute watchdog releases an
+    /// orphaned hold as a bug; only an applied relocation starts settling.
+    fn expire_relocation(&mut self, now: f32) {
+        let ended = match self.relocation {
+            RelocationHold::Dead { since } if now - since >= ORPHANED_DEATH_SECONDS => {
+                RelocationEnd::OrphanedDeath
+            }
+            RelocationHold::Settling { until } if now >= until => RelocationEnd::Settled,
+            _ => return,
+        };
+        self.relocation = RelocationHold::Idle;
+        self.relocation_ended = Some(ended);
     }
 
     /// A new live budget; the next `plan` evicts down to it if needed.
@@ -487,10 +516,8 @@ impl GpuScans {
         let mut admission = Admission::default();
         self.begin_plan(now);
         // While relocating, the headroom is no budget the scans may use.
-        let relocating = self.is_relocating(now);
-        if !relocating && self.relocating_until.take().is_some() {
-            self.relocation_ended = true;
-        }
+        self.expire_relocation(now);
+        let relocating = !matches!(self.relocation, RelocationHold::Idle);
         let limit = if relocating {
             self.budget.saturating_sub(gib(PREFILL_HEADROOM_GB))
         } else {
@@ -580,7 +607,7 @@ impl GpuScans {
     /// Bytes admission leaves free: `PREFILL_HEADROOM_GB` behind the entry
     /// curtain or during a relocation, none otherwise.
     fn reserve(&self) -> u64 {
-        if self.entering || self.relocating_until.is_some() {
+        if self.entering || !matches!(self.relocation, RelocationHold::Idle) {
             gib(PREFILL_HEADROOM_GB)
         } else {
             0
@@ -1298,11 +1325,12 @@ mod tests {
         );
         assert!(scans.plan(5.0).evict.is_empty(), "450 MB fit 512 MB");
 
-        // It lapses: the whole budget is the scans' again, and it says so once.
-        let lapsed = 3.0 + ABANDONED_DEATH_SECONDS + 1.0;
+        // After the applied respawn settles, the whole budget is the scans' again.
+        scans.respawned(6.0);
+        let lapsed = 9.0;
         assert!(scans.plan(lapsed).load.is_empty());
-        assert!(scans.take_relocation_ended());
-        assert!(!scans.take_relocation_ended());
+        assert_eq!(scans.take_relocation_ended(), Some(RelocationEnd::Settled));
+        assert_eq!(scans.take_relocation_ended(), None);
         fake_loaded(&mut scans, "again", 450 * MB, lapsed + 1.0);
         assert!(
             scans.plan(lapsed + 2.0).evict.is_empty(),
@@ -1344,28 +1372,58 @@ mod tests {
         scans.want("plant", 0.0);
         assert!(scans.plan(11.0).load.is_empty(), "held through the splash");
         // Real time has run far ahead of the clamped virtual death clock.
-        scans.want("plant", 0.0);
-        assert!(scans.plan(45.0).load.is_empty(), "still mourning");
-        scans.respawned(46.0);
+        for now in [40.0, 70.0, 100.0, 130.0] {
+            scans.want("plant", 0.0);
+            assert!(scans.plan(now).load.is_empty(), "still mourning at {now}");
+            assert_eq!(scans.take_relocation_ended(), None);
+        }
+        scans.respawned(131.0);
         scans.want("plant", 0.0);
         assert!(
-            scans.plan(48.9).load.is_empty(),
+            scans.plan(133.9).load.is_empty(),
             "held while the base lands"
         );
         scans.want("plant", 0.0);
-        assert_eq!(scans.plan(49.0).load, ["plant"], "settled");
-        assert!(scans.take_relocation_ended());
+        assert_eq!(scans.plan(134.0).load, ["plant"], "settled");
+        assert_eq!(scans.take_relocation_ended(), Some(RelocationEnd::Settled));
     }
 
     #[test]
-    fn a_second_death_restarts_the_abandoned_death_deadline() {
+    fn an_orphaned_death_releases_the_hold_and_reports_the_bug_once() {
+        let mut scans = GpuScans::new(gib(1.0));
+        scans.relocating(10.0);
+        scans.estimate_exact("plant", 100 * MB);
+        scans.want("plant", 0.0);
+        assert!(scans.plan(609.9).load.is_empty());
+        assert_eq!(scans.take_relocation_ended(), None);
+        scans.want("plant", 0.0);
+        assert_eq!(scans.plan(610.0).load, ["plant"]);
+        assert_eq!(
+            scans.take_relocation_ended(),
+            Some(RelocationEnd::OrphanedDeath)
+        );
+        scans.plan(611.0);
+        assert_eq!(scans.take_relocation_ended(), None);
+    }
+
+    #[test]
+    fn a_second_death_keeps_mourning_or_restarts_it_during_settling() {
         let mut scans = GpuScans::new(gib(1.0));
         scans.relocating(0.0);
-        scans.relocating(50.0);
+        scans.relocating(590.0);
         scans.want("plant", 0.0);
-        assert!(scans.plan(61.0).load.is_empty());
+        assert!(scans.plan(600.0).load.is_empty(), "still Dead");
+        scans.respawned(601.0);
+        scans.relocating(603.0);
         scans.want("plant", 0.0);
-        assert_eq!(scans.plan(110.0).load, ["plant"]);
+        assert!(scans.plan(604.0).load.is_empty(), "Dead again");
+        scans.want("plant", 0.0);
+        assert!(scans.plan(723.0).load.is_empty(), "still Dead");
+        scans.respawned(724.0);
+        scans.want("plant", 0.0);
+        assert!(scans.plan(726.9).load.is_empty());
+        scans.want("plant", 0.0);
+        assert_eq!(scans.plan(727.0).load, ["plant"]);
     }
 
     #[test]

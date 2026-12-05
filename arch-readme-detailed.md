@@ -405,11 +405,13 @@ and save restoration in Update/PostUpdate and every caller's `want`.
 Any `Died` holds admissions and reserves 0.5 GiB, dropping unwanted
 residents one per frame if over the reduced budget or if physical driver
 headroom is below 0.6 GiB. A death's `Respawn` is not read while Dead:
-on Running it has been applied, or a load has restored the save. The
-deadline is then 3 real seconds from the applied relocation (also for
-ordinary loads and respawns), instead of the 60 s abandoned-death fallback.
-A new death wins a mixed message batch. The reserve and admission hold
-expire together; a budget shortage may still prevent admissions.
+on Running it has been applied, or a load has restored the save. The hold
+lasts until that applied relocation, then for 3 real seconds (also for
+ordinary loads and respawns). A new death starts the death hold again and
+wins a mixed message batch. A bug safety net (`ORPHANED_DEATH_SECONDS`, 10
+real minutes) releases a death hold whose applied respawn or load never
+arrived and warns once. The reserve and admission hold expire together;
+a budget shortage may still prevent admissions.
 `admit_scans` runs only in InGame "so no `ram://` load starts before the fill
 is full" (`streaming.rs:163-165`).
 
