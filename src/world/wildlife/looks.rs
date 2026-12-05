@@ -95,8 +95,10 @@ type Bodies<'w, 's> = Query<
 pub(in crate::world) fn dress_bodies(
     mut commands: Commands,
     terrain: Res<Terrain>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut colloid: ResMut<Assets<ColloidMaterial>>,
+    (mut materials, mut colloid): (
+        ResMut<Assets<StandardMaterial>>,
+        ResMut<Assets<ColloidMaterial>>,
+    ),
     mut soots: Local<Soots>,
     bodies: Bodies,
     children: Query<&Children>,
