@@ -101,6 +101,11 @@ impl Downed {
         }
     }
 
+    /// How it lies.
+    pub(super) fn pose(&self) -> Pose {
+        self.pose
+    }
+
     /// Whether it was taken for good, lying or gone.
     pub(super) fn for_good(&self) -> bool {
         self.for_good
