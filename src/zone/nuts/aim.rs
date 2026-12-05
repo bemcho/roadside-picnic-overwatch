@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use super::{Aim, NutPouch, RANGE, Thrower};
-use crate::player::{Driving, Galosh, cast_to_ground};
+use crate::player::{Driving, Galosh, Player, cast_to_ground};
 use crate::states::{CutScene, InGamePhase, InventoryView};
 use crate::ui::{Chosen, map_is_open, thing_to_throw};
 use crate::world::Terrain;
@@ -264,7 +264,12 @@ fn draw_aim_reticle(
     (stalkers, galoshes): (Thrower, Query<(), With<Galosh>>),
     (view, chosen): (Res<State<InventoryView>>, Res<Chosen>),
     (look, mut commands): (Option<Res<AimLook>>, Commands),
-    mut preview: Single<(Entity, &mut AimPreview, &mut Transform, &mut Visibility)>,
+    // `Without<Player>` proves this `&mut Transform` disjoint from `Thrower`'s `&Transform`;
+    // without it Bevy refuses the system (B0001) on the first frame.
+    mut preview: Single<
+        (Entity, &mut AimPreview, &mut Transform, &mut Visibility),
+        Without<Player>,
+    >,
 ) {
     let (entity, shown, pose, visibility) = &mut *preview;
     **visibility = Visibility::Hidden;
