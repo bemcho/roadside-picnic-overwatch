@@ -108,9 +108,11 @@ const PENCIL_MIN: f32 = 16.0;
 pub(super) const PIN_RED: [u8; 3] = [150, 36, 28];
 const GRAPHITE: Color = Color::srgba(0.16, 0.15, 0.14, 0.9);
 
-/// The fog texture's size: one texel per survey cell across the sheet.
+/// The fog texture's size: one texel per survey cell across the sheet. The sheet is exactly
+/// 108 cells wide, but `1440 * 2.4f32` rounds a hair above 3456 m, and a plain `ceil` would
+/// make a 109th texel and so shrink every texel to 31.7 m, a cell of drift at the far edge.
 fn fog_size() -> UVec2 {
-    (SHEET_SIZE * METERS_PER_PIXEL / SURVEY_CELL)
+    (SHEET_SIZE * METERS_PER_PIXEL / SURVEY_CELL - Vec2::splat(1e-3))
         .ceil()
         .as_uvec2()
 }
