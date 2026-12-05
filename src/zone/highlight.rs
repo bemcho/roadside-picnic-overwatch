@@ -41,7 +41,7 @@ const RING_RADIUS: f32 = 0.9;
 /// The gizmo group the outlines are drawn with: at the near plane, so they
 /// show through hills and the weather (the fog pass marches no fog in front
 /// of them). Only the shroud hides them, when the camera itself hangs over
-/// unsurveyed ground; V lifts it.
+/// unsurveyed ground; F7 lifts it.
 #[derive(Default, Reflect, GizmoConfigGroup)]
 struct HighlightGizmos;
 
