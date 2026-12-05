@@ -3536,6 +3536,56 @@ the stalker stands still.
   yielding/braking mover), F10 (4 m airborne start, normal freefall and
   landing), F11 (clean up staged sedan after ordinary control returns), with actual `Avatar A10:` contact and
   landing log lines.
+- **Integrated native avatar acceptance (A11):** A11 retains measured
+  input/surface/load, action and physical recovery evidence (commands,
+  exact binaries, traces, regression checks and release recordings) in
+  `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-05-avatar-A11-factory/`.
+  The real load provider is ordinary inventory (four small and one large
+  slots, including mixed collections); the native carry-load override is
+  a measurement aid, not additional inventory. Chapter 1 full-empty lift
+  now obeys the same exclusive physical pose restriction as boarding.
+  An actual extended prone traverse crossed the Perimeter crawl hole.
+  The matched playtest-profile replay before A8 and after A10 on the same
+  RTX 2060 shows warmed idle aggregate process CPU p50/p95/p99
+  66.400/76.427/98.537 → 71.851/83.686/93.196 ms; mixed motion
+  68.619/77.104/87.889 → 74.663/87.274/98.011 ms. CPU here sums game
+  threads, sampled near individual frame flushes, not wall/frame time.
+  Other intervening world and inventory changes prevent assigning that
+  difference solely to the native physics. Similar GPU medians and
+  achieved frame-trace means near 27–29 FPS are separate measurements.
+  The shipping release replay uses a different optimization profile;
+  it is contextual rather than a matched causal baseline. Actual
+  rendering at 60 or 120 FPS remains unverified; simulated Update timings
+  at 30/60/120 Hz are separate from captured-video cadence and visible
+  HUD response.
+  The dry-ground controller measurements match A1: first accepted Update
+  at 30/60/120 Hz yields 4.500/2.500/1.250 m/s, reaches 90% of target
+  in 33.3 ms at each rate, stops and reverses in 33.3/16.7/8.3 ms,
+  and coasts zero. Before A1, the corresponding stop times were
+  266.7/250.0/250.0 ms with 0.181/0.213/0.230 m coast.
+  Actual warmed shipping scene input produced first visible HUD change
+  in 110.5–121.6 and 123.5–135.8 ms, with S reversal in 112.3–124.0 ms
+  at an observed 25.64 FPS; these bounds include display/capture delay
+  and are not direct input-to-photon or internal controller latency.
+  The six matched real-ground fixture runs retained sound, motion,
+  jump height and roll travel. Firm roll travel at empty/half/full was
+  2.400/1.620/0.840 m; bog roll 1.200/0.810/0.420 m. Firm jump height
+  was 0.664/0.350/0.137 m and bog 0.167/0.087/0.029 m. Bog did not
+  accept running. Real four-small-item and Full Empty load runs also
+  rolled 0.840 m, then dropping one small gave 1.230 m and dropping
+  the large item 2.400 m. No load override in either real inventory run.
+  The staged front, rear and oblique impacts, blocked ceiling and natural
+  autonomous traffic/hard landing all demonstrate physical authority
+  and return to ordinary accepted movement. Real roll into an active bald
+  retained the authored death and remains path, with ordinary respawn.
+  The tighter train roof held crouch after Alt release and blocked jump;
+  a back roll stopped at a wall and relinquished its action. The strict
+  release gate passed 1,355 tests with zero failures and 23 ignored.
+  Stock release scenes exercised car/galosh boarding, driving, dismount,
+  rescue, both chapters, and guard/turret presentation. The gun footage
+  showed ordinary scanning (no hit observed); exact headless systems
+  cover gun targeting and other anomaly branches. The full release matrix
+  and limitations are indexed in the retained report.
 - **Experimental ragdoll laboratory (A12, isolated app):**
   `src/player/ragdoll_experiment/{mod,scene,ground,impact,timing}.rs`; shared
   rig, anatomical limits and clearance under `src/player/ragdoll/`.
