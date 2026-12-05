@@ -150,7 +150,7 @@ pub(crate) struct Driving(pub(crate) Entity);
 /// A confirmed physical-avatar contact holds the autonomous hull still
 /// until its vicinity is clear. The native adapter alone inserts it.
 #[derive(Component)]
-pub(super) struct ImpactYield {
+pub(crate) struct ImpactYield {
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) remaining: f32,
     #[cfg(not(target_arch = "wasm32"))]
