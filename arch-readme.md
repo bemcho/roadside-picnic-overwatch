@@ -24,9 +24,9 @@ state machine, shared asset preloading, and seven project plugins:
   and where it hushes birds and insects or warns a Mutt in `senses.rs`,
   code-built tells including the weather-driven leaves and steam in
   `tells/weathered.rs` and the humidity-driven pillars of vapor over one heat
-  patch in three and over fluff, and a small dense-fog cloud over the other heat
-  patches, in `tells/vapor.rs` (which also feeds `VaporFog` to the
-  ground fog pass; every third row of a kind is baked plain by
+  patch in three and over fluff, and one to four small pet clouds hovering over the other
+  heat patches (`tells/vapor/clouds.rs`), in `tells/vapor.rs` (which also feeds
+  fluff's `VaporFog` to the ground fog pass; every third row of a kind is baked plain by
   `influence::plain_rows`), `AnomalyDischarged`), thrown nuts (G), the marked road's
   27 poles, the Garage's
   spots, Chapter 4's hazards (`chapter_four.rs`, `crater_seal.rs`) and the
