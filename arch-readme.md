@@ -194,7 +194,7 @@ flowchart LR
 | Day/night and weather | `src/world/weather.rs` | `WorldClock`, daily `Weather` (temperature, humidity, fog tendency), sun/moon, exposure |
 | Ground fog | `src/world/ground_fog.rs`, `ground_fog/{field,render}.rs` | Fog field texture, terrain-hugging raymarch pass with the clouds, the Zone mist on the Zone's map edges and the shroud's smoke, regional distance fog |
 | Places | `src/world/places.rs` | Named places at a point or along a ray, `Describe`, the `Explored` survey grid, `SitesFound` (the Zone sites the stalker came within 10 m of; the map's `SITE_COVERS` hide the rest) |
-| Fog of war | `src/world/shroud.rs` | `Shroud` state (F7), survey mask texture for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
+| Fog of war | `src/world/shroud.rs` | `Shroud` state (V or F7), survey mask texture for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
 | Streaming | `src/world/landscape.rs`, `scenery.rs` | Async terrain build, LOD swaps, 3x3 scenery/collider streaming |
 | Site content | `src/world/sites.rs`, `institute.rs`, `borscht.rs`, `cordon.rs`, `base/` | Landmarks, the Institute's lamps, the Borscht's lit windows, wall/yard, hangar, props, vehicles, artifact showcase |
 | Cordons | `src/world/cordon.rs` | Yard wall and gap checkpoint, 3× Perimeter built from a baked box with relief parallax, a razor-wire strip and a sandbag row along the foot (`WallModel::batch` shears all three onto the ground, corners lap), the gates' `Boom`s (`Gate::Yard` lifts for the stalker, `Gate::Institute` for an `InstitutePass`), crawl hole (`hole_depth`) and its thicket, shelterbelts and belt trees (`tree_belt`) |
@@ -343,7 +343,7 @@ Update, only while InGamePhase::Running
     -> sun/moon, exposure, distance-fog color
   survey around the stalker
   ground-fog uniforms, terrain fog ceiling, distance-fog range, cutaway
-  shroud toggle (F7)
+  shroud toggle (V or F7)
   map overlay toggle (M), marker, fog and birds
   player/camera input
   click orders (Shift holds a new route), leg replanning
@@ -2045,7 +2045,7 @@ Before declaring a visual or gameplay feature complete:
 - inspect a release run from the repository root
 - inspect near and distant views, including a terrain tile boundary if relevant
 - verify pause behavior and N mute behavior if the feature affects motion/audio
-- verify the feature with the shroud covered and lifted (F7) if it adds meshes
+- verify the feature with the shroud covered and lifted (V) if it adds meshes
 
 ## Troubleshooting map
 
@@ -2054,7 +2054,7 @@ Before declaring a visual or gameplay feature complete:
 | Splash stays loading | `PreloadedAssets`, `SplashPhase`, asset log, missing recursive dependency |
 | Splash shows failure | first `Could not preload ...` log entry and its exact asset path |
 | `Path not found` under `target/release/assets` | launched the binary directly; use `cargo run --release` from the repo root |
-| Model is invisible | state spawn schedule, `WorldAssetRoot`, scene label, `VisibilityRange`, missing material, the shroud (press F7), the GLB's own geometry (`glb-preview`) |
+| Model is invisible | state spawn schedule, `WorldAssetRoot`, scene label, `VisibilityRange`, missing material, the shroud (press V), the GLB's own geometry (`glb-preview`) |
 | `invalid glTF file: expected value at line 1 column 1`, `Invalid PNG signature` | Git LFS pointer files; `git lfs install && git lfs pull` |
 | Model floats | grounded origin, `datum`, `mesh_height_at`, parent transform, scale |
 | Collision does not match mesh | stale `world/pillars/*.rs`, different runtime GLB, mismatched yaw/scale |

@@ -119,7 +119,7 @@ stalker's world position (X, Y, Z in meters; Y is up).
   right click on a pin rubs it out, a left drag on one moves it. Up to 64
   pins, saved with the game, never revealing anything
 - **N** — mute / unmute game audio
-- **F7** — lift / restore the fog of war (for testing)
+- **V** (or **F7**) — lift / restore the fog of war: reveal everything (for testing)
 - **Anomalies and the eye** — the forces and the jelly are visible; only one in
   three of the cobwebs, ghosts, shadows and shimmers show anything (the rest
   are found by what they do). A nut, stone or thrown or put-down thing coming
