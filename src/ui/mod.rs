@@ -10,7 +10,9 @@ mod locator;
 mod map;
 mod map_pins;
 mod map_view;
+pub(crate) use inventory::{Chosen, thing_to_throw};
 pub(crate) use map::map_is_open;
+mod pause;
 mod saves;
 mod splash;
 pub mod text;
@@ -32,7 +34,7 @@ use crate::world::{ArtifactDisplay, Errand, MapMarks, RescueMenu, Sky, Weather, 
 use crate::zone::artifacts::ARTIFACTS;
 use crate::zone::collect::{Collected, Collectible, Hoard, PickupRefused};
 use crate::zone::dropped::Laid;
-use crate::zone::locker::{LockerFull, Retrieved, Unloaded};
+use crate::zone::locker::{self, LockerFull, Retrieved, Unloaded};
 use crate::zone::stash::STASHES;
 use crate::zone::thrown::{ThrowRefused, Thrown};
 use crate::zone::{AnomalyKind, NutPouch, PouchAction, PouchChanged, Stranded, ZoneRun};
@@ -68,7 +70,10 @@ struct VehiclePrompt;
 struct RescuePanel;
 
 #[derive(Component)]
-struct HudControls;
+struct HudControls {
+    driving: bool,
+    muted: bool,
+}
 
 /// Banner shown while the camera roams free of the stalker.
 #[derive(Component)]
@@ -106,7 +111,7 @@ struct ArtifactReadoutDescription;
 
 /// Root marker for the pause menu overlay.
 #[derive(Component)]
-struct PauseMenuRoot;
+pub(super) struct PauseMenuRoot;
 
 /// A UI root's layout mode before the death splash took the screen.
 #[derive(Component)]
@@ -117,6 +122,7 @@ impl Plugin for UiPlugin {
         app.add_plugins((
             splash::SplashPlugin,
             saves::SavesPlugin,
+            pause::PausePlugin,
             inventory::InventoryPlugin,
             curtain::CurtainPlugin,
             FrameTimeDiagnosticsPlugin::new(20),
@@ -188,9 +194,7 @@ impl Plugin for UiPlugin {
             (death::restore_colour, restore_other_ui),
         )
         .add_systems(OnEnter(CutScene::Playing), (hide_hud, map::close_map))
-        .add_systems(OnExit(CutScene::Playing), show_hud)
-        .add_systems(OnEnter(InGamePhase::Paused), spawn_pause_menu)
-        .add_systems(OnExit(InGamePhase::Paused), despawn_pause_menu);
+        .add_systems(OnExit(CutScene::Playing), show_hud);
     }
 }
 
@@ -352,13 +356,17 @@ fn spawn_hud(mut commands: Commands) {
 
         // Bottom-left corner: controls hint.
         hud.spawn((
-            HudControls,
-            Text::new(text::HUD_CONTROLS_HINT),
+            HudControls {
+                driving: false,
+                muted: false,
+            },
+            Text::new(text::controls_hint(false, false)),
             TextFont {
                 font_size: FontSize::Px(16.0),
                 ..default()
             },
-            TextColor(Color::srgb(0.7, 0.7, 0.65)),
+            TextColor(Color::srgb(0.94, 0.94, 0.88)),
+            TextShadow::default(),
             Node {
                 position_type: PositionType::Absolute,
                 bottom: Val::Px(12.0),
@@ -658,16 +666,40 @@ fn update_rescue_panel(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn update_vehicle_prompt(
     phase: Res<State<InGamePhase>>,
     audio: Res<AudioMode>,
-    player: Query<(&Transform, &Locomotion, Option<&Driving>), With<Player>>,
-    (seats, stranded): (Query<(&Transform, &Seat)>, Query<&Stranded>),
+    player: Query<
+        (
+            &Transform,
+            &Locomotion,
+            Option<&Driving>,
+            Has<crate::player::ExclusiveAvatarPose>,
+            Has<crate::world::Slung>,
+        ),
+        With<Player>,
+    >,
+    (seats, stranded, lockers): (
+        Query<(&Seat, &Transform), Without<Player>>,
+        Query<&Stranded>,
+        Query<&GlobalTransform, With<locker::Locker>>,
+    ),
+    (chapter, expedition, cut_scene, inventory, stored): (
+        Option<Res<crate::story::Chapter>>,
+        Option<Res<State<crate::states::Expedition>>>,
+        Option<Res<State<CutScene>>>,
+        Res<crate::zone::inventory::Inventory>,
+        Res<locker::Stored>,
+    ),
     mut prompts: Query<&mut Text, (With<VehiclePrompt>, Without<HudControls>)>,
-    mut controls: Query<&mut Text, With<HudControls>>,
+    mut controls: Query<(&mut Text, &mut HudControls)>,
 ) {
-    let (Ok((feet, locomotion, driving)), Ok(mut prompt), Ok(mut controls)) =
-        (player.single(), prompts.single_mut(), controls.single_mut())
+    let (
+        Ok((feet, locomotion, driving, recovering, slung)),
+        Ok(mut prompt),
+        Ok((mut controls, mut mode)),
+    ) = (player.single(), prompts.single_mut(), controls.single_mut())
     else {
         return;
     };
@@ -675,31 +707,56 @@ fn update_vehicle_prompt(
         .and_then(|driving| stranded.get(driving.0).ok())
         .map(|stranded| stranded_warning(stranded.0));
     let driving = driving.is_some();
-    let hint = if *phase.get() == InGamePhase::Paused {
+    let using = locker::Use::now(&inventory, &stored);
+    // The tip is the lowest of the prompts, in the prompt line; a table's
+    // readout (a panel at the top) and the pointer's tooltip have slots of their
+    // own, so they can all show. A cut scene has the screen to itself.
+    let on_screen = cut_scene.is_none_or(|state| *state.get() == CutScene::Off);
+    let tip = locker::distance_to(feet.translation, &lockers)
+        .filter(|_| on_screen)
+        .and_then(|distance| locker::tip(distance, locomotion, using));
+    let hint = if *phase.get() != InGamePhase::Running || slung {
         ""
     } else if let Some(warning) = warning {
         warning
     } else if driving {
         text::HUD_EXIT_VEHICLE
+    } else if recovering
+        || expedition.is_some_and(|s| *s.get() == crate::states::Expedition::UnderWay)
+    {
+        ""
+    } else if chapter.is_some_and(|c| crate::story::can_lift_here(&c, feet.translation)) {
+        text::HUD_LIFT
+    } else if locker::within_reach(feet.translation, locomotion, &lockers, seats.iter()) {
+        using.map_or("", |using| locker_words(using, true))
     } else if seats
         .iter()
-        .any(|(at, seat)| seat.can_enter(locomotion, at, feet.translation))
+        .any(|(seat, at)| seat.can_enter(locomotion, at, feet.translation))
     {
         text::HUD_ENTER_VEHICLE
+    } else if let Some(using) = tip {
+        locker_words(using, false)
     } else {
         ""
     };
-    let controls_hint = match (driving, *audio == AudioMode::Muted) {
-        (false, false) => text::HUD_CONTROLS_HINT,
-        (false, true) => text::HUD_CONTROLS_MUTED,
-        (true, false) => text::HUD_DRIVER_CONTROLS,
-        (true, true) => text::HUD_DRIVER_MUTED,
-    };
+    let muted = *audio == AudioMode::Muted;
     if prompt.0 != hint {
         prompt.0 = hint.to_owned();
     }
-    if controls.0 != controls_hint {
-        controls.0 = controls_hint.to_owned();
+    if (mode.driving, mode.muted) != (driving, muted) {
+        controls.0 = text::controls_hint(driving, muted);
+        *mode = HudControls { driving, muted };
+    }
+}
+
+/// What the HUD says of the stash locker: F's prompt within its reach, the tip
+/// a few steps off.
+fn locker_words(using: locker::Use, in_reach: bool) -> &'static str {
+    match (using, in_reach) {
+        (locker::Use::Stash, true) => text::HUD_STASH,
+        (locker::Use::Retrieve, true) => text::HUD_RETRIEVE,
+        (locker::Use::Stash, false) => text::HUD_STASH_TIP,
+        (locker::Use::Retrieve, false) => text::HUD_RETRIEVE_TIP,
     }
 }
 
@@ -912,77 +969,6 @@ fn nearest_artifact<'a>(
         .map(|(_, index)| index)
 }
 
-fn spawn_pause_menu(mut commands: Commands) {
-    let root = commands
-        .spawn((
-            PauseMenuRoot,
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                ..default()
-            },
-        ))
-        .id();
-
-    commands.entity(root).with_children(|menu| {
-        // Dimmed full-screen backdrop.
-        menu.spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Px(0.0),
-                left: Val::Px(0.0),
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
-        ));
-
-        // Centered "PAUSED" label.
-        menu.spawn((
-            Text::new(text::PAUSE_TITLE),
-            TextLayout::justify(Justify::Center),
-            TextFont {
-                font_size: FontSize::Px(40.0),
-                ..default()
-            },
-            TextColor(Color::srgb(0.9, 0.9, 0.85)),
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Percent(45.0),
-                left: Val::Percent(0.0),
-                width: Val::Percent(100.0),
-                ..default()
-            },
-        ));
-
-        // Below it: resume hint.
-        menu.spawn((
-            Text::new(text::PAUSE_HINT),
-            TextLayout::justify(Justify::Center),
-            TextFont {
-                font_size: FontSize::Px(18.0),
-                ..default()
-            },
-            TextColor(Color::srgb(0.7, 0.7, 0.65)),
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Percent(52.0),
-                left: Val::Percent(0.0),
-                width: Val::Percent(100.0),
-                ..default()
-            },
-        ));
-    });
-}
-
-fn despawn_pause_menu(mut commands: Commands, roots: Query<Entity, With<PauseMenuRoot>>) {
-    for root in &roots {
-        commands.entity(root).despawn();
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use std::time::Duration;
@@ -1026,6 +1012,7 @@ pub(crate) mod tests {
         .add_sub_state::<Expedition>()
         .add_sub_state::<InventoryView>()
         .init_resource::<crate::zone::inventory::Inventory>()
+        .init_resource::<crate::zone::locker::Stored>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         // The open map takes the wheel, the pointer's motion and typed notes.
@@ -1347,7 +1334,7 @@ pub(crate) mod tests {
     #[test]
     fn the_pause_menu_is_laid_out_as_ui() {
         let mut world = World::new();
-        RunSystemOnce::run_system_once(&mut world, spawn_pause_menu)
+        RunSystemOnce::run_system_once(&mut world, pause::spawn_pause_menu)
             .expect("the pause menu spawns");
         let mut roots = world.query_filtered::<Has<Node>, With<PauseMenuRoot>>();
         let rooted = roots.iter(&world).collect::<Vec<_>>();
@@ -1492,5 +1479,152 @@ pub(crate) mod tests {
             app.world().get::<Visibility>(readout),
             Some(&Visibility::Hidden)
         );
+    }
+
+    /// A walking stalker at the origin, grounded, with the prompt line and the
+    /// controls hint the system writes; no car, no chapter, hands empty.
+    fn prompt_app() -> App {
+        let mut app = App::new();
+        app.add_plugins(StatesPlugin)
+            .init_state::<AppState>()
+            .add_sub_state::<InGamePhase>()
+            .add_sub_state::<CutScene>()
+            .init_resource::<AudioMode>()
+            .init_resource::<crate::zone::inventory::Inventory>()
+            .init_resource::<locker::Stored>()
+            .add_systems(Update, update_vehicle_prompt);
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        app.update();
+        app.update();
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Transform::IDENTITY))
+            .id();
+        app.world_mut()
+            .get_mut::<Locomotion>(player)
+            .expect("player locomotion")
+            .grounded = true;
+        app.world_mut().spawn((VehiclePrompt, Text::default()));
+        app.world_mut().spawn((
+            HudControls {
+                driving: false,
+                muted: false,
+            },
+            Text::default(),
+        ));
+        app
+    }
+
+    /// The prompt line after one frame with the stalker `distance` m from a
+    /// locker at (10, 0, 0).
+    fn prompt_at(app: &mut App, distance: f32) -> String {
+        let mut stalker = app
+            .world_mut()
+            .query_filtered::<&mut Transform, With<Player>>();
+        stalker
+            .single_mut(app.world_mut())
+            .expect("one stalker")
+            .translation = Vec3::X * (10.0 - distance);
+        app.update();
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Text, With<VehiclePrompt>>()
+            .single(world)
+            .expect("one prompt line")
+            .0
+            .clone()
+    }
+
+    fn carried_thing() -> Collectible {
+        Collectible {
+            hoard: Hoard::Artifact,
+            id: 0,
+        }
+    }
+
+    #[test]
+    // A few steps from the locker the prompt line tells what F will do there,
+    // by what is true now; in reach it is F's own prompt; farther, and with
+    // nothing to do either way, it is blank.
+    fn the_locker_tip_tells_what_f_will_do_a_few_steps_off() {
+        let mut app = prompt_app();
+        app.world_mut()
+            .spawn((locker::Locker, GlobalTransform::from_xyz(10.0, 0.0, 0.0)));
+        assert_eq!(prompt_at(&mut app, 3.0), "", "nothing carried or stored");
+
+        let thing = carried_thing();
+        app.world_mut()
+            .resource_mut::<crate::zone::inventory::Inventory>()
+            .take(thing, true)
+            .expect("room to carry");
+        assert_eq!(prompt_at(&mut app, 3.0), text::HUD_STASH_TIP);
+        assert_eq!(prompt_at(&mut app, locker::TIP_RANGE), text::HUD_STASH_TIP);
+        assert_eq!(prompt_at(&mut app, locker::TIP_RANGE + 0.5), "");
+        assert_eq!(prompt_at(&mut app, 1.5), text::HUD_STASH, "in reach");
+
+        app.world_mut()
+            .resource_mut::<crate::zone::inventory::Inventory>()
+            .put_down(thing);
+        *app.world_mut().resource_mut::<locker::Stored>() = [thing].into_iter().collect();
+        assert_eq!(prompt_at(&mut app, 3.0), text::HUD_RETRIEVE_TIP);
+        assert_eq!(prompt_at(&mut app, 1.5), text::HUD_RETRIEVE, "in reach");
+    }
+
+    #[test]
+    // The tip is for a stalker walking about: not while a cut scene has the
+    // screen, the game is paused, or in the air; a table's readout (its own
+    // panel at the top of the screen) does not hide it.
+    fn the_locker_tip_yields_to_cut_scenes_pauses_and_jumps_not_to_readouts() {
+        let mut app = prompt_app();
+        app.world_mut()
+            .spawn((locker::Locker, GlobalTransform::from_xyz(10.0, 0.0, 0.0)));
+        app.world_mut()
+            .resource_mut::<crate::zone::inventory::Inventory>()
+            .take(carried_thing(), true)
+            .expect("room to carry");
+        assert_eq!(prompt_at(&mut app, 3.0), text::HUD_STASH_TIP);
+
+        // A table 2 m from the stalker, inside the readout's range: both show.
+        let table = app
+            .world_mut()
+            .spawn((
+                ArtifactDisplay { index: 0 },
+                GlobalTransform::from_xyz(9.0, 0.0, 0.0),
+            ))
+            .id();
+        assert_eq!(prompt_at(&mut app, 3.0), text::HUD_STASH_TIP);
+        app.world_mut().despawn(table);
+
+        let mut motion = app
+            .world_mut()
+            .query_filtered::<&mut Locomotion, With<Player>>();
+        motion
+            .single_mut(app.world_mut())
+            .expect("one stalker")
+            .grounded = false;
+        assert_eq!(prompt_at(&mut app, 3.0), "", "in the air");
+        motion
+            .single_mut(app.world_mut())
+            .expect("one stalker")
+            .grounded = true;
+
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Playing);
+        app.update();
+        assert_eq!(prompt_at(&mut app, 3.0), "", "a cut scene");
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Off);
+        app.update();
+        assert_eq!(prompt_at(&mut app, 3.0), text::HUD_STASH_TIP);
+
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Paused);
+        app.update();
+        assert_eq!(prompt_at(&mut app, 3.0), "", "paused");
     }
 }

@@ -1,11 +1,11 @@
 //! The hangar's stash: a steel locker (`world/base/props.rs`) where the
-//! stalker leaves what they carry. E beside it unloads everything into it, no
-//! helper needed to set a thing down; with nothing carried, E takes the last
+//! stalker leaves what they carry. F beside it unloads everything into it, no
+//! helper needed to set a thing down; with nothing carried, F takes the last
 //! thing stored back out if a slot is free (a big one too, with no helper).
 //! What it holds, `Stored`, is saved (`stashed` line). `Claimed` is not
 //! touched: a stored artifact or loot still counts as taken and stays hidden
 //! (`collect::hide_claimed`), a stored prop stays hidden because
-//! `carry::is_moved` consults `Stored`. A vehicle at least as near as the locker keeps its E
+//! `carry::is_moved` consults `Stored`. A vehicle at least as near as the locker keeps its F
 //! (`interact_vehicle`), so this runs first and takes the key only when the
 //! locker is the nearest thing to use. Only while grounded and free to act (not
 //! in the air or a roll), as a pickup is.
@@ -22,8 +22,11 @@ use crate::world::{Slung, carryable};
 
 /// Things the locker holds at most.
 pub(crate) const CAPACITY: usize = 64;
-/// How near the stalker stands to the locker's middle for E to use it, in meters.
+/// How near the stalker stands to the locker's middle for F to use it, in meters.
 pub(crate) const REACH: f32 = 2.0;
+/// How near the stalker stands to the locker's middle for the HUD to tell what
+/// F will do there once they step up, in meters. Past `REACH`, so a tip, not F's prompt.
+pub(crate) const TIP_RANGE: f32 = 4.0;
 
 /// The locker prop; the entity carries its `Collider` and `Describe`.
 #[derive(Component)]
@@ -55,6 +58,28 @@ impl FromIterator<Collectible> for Stored {
             }
         }
         stored
+    }
+}
+
+/// What F does at the locker right now: all it has to tell the stalker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Use {
+    /// Puts what is carried in the stash.
+    Stash,
+    /// Takes the last thing stored back.
+    Retrieve,
+}
+
+impl Use {
+    /// What F would do for these hands and this stash, as `use_locker` decides
+    /// it; none when it would do nothing (a full stash with hands full too, or
+    /// nothing carried and nothing stored).
+    pub(crate) fn now(inventory: &Inventory, stored: &Stored) -> Option<Self> {
+        if !inventory.carried().is_empty() {
+            (!stored.is_full()).then_some(Self::Stash)
+        } else {
+            (!stored.items().is_empty()).then_some(Self::Retrieve)
+        }
     }
 }
 
@@ -124,7 +149,54 @@ type OnFoot<'w, 's> = Query<
 /// What the stalker could climb into instead.
 type Seats<'w, 's> = Query<'w, 's, (&'static Seat, &'static Transform), Without<Player>>;
 
-/// The messages E at the locker writes.
+/// On both feet and free to act, as for a pickup: not mid-air or in a roll.
+fn free_to_act(locomotion: &Locomotion) -> bool {
+    locomotion.grounded && locomotion.action == AvatarAction::Free
+}
+
+/// How far the nearest locker's middle is from `feet`, along the ground.
+pub(crate) fn distance_to(
+    feet: Vec3,
+    lockers: &Query<&GlobalTransform, With<Locker>>,
+) -> Option<f32> {
+    lockers
+        .iter()
+        .map(|locker| locker.translation().xz().distance(feet.xz()))
+        .min_by(f32::total_cmp)
+}
+
+/// What the HUD tells a stalker `distance` from the locker, a few steps off:
+/// `using` (what F will do there), when they are past F's reach but within
+/// `TIP_RANGE`, grounded and free to act. In reach, F's own prompt speaks
+/// instead. The caller leaves out what is not walking about: driving,
+/// physical recovery, the pause, a cut scene.
+pub(crate) fn tip(distance: f32, locomotion: &Locomotion, using: Option<Use>) -> Option<Use> {
+    let off_by_a_few_steps = distance > REACH && distance <= TIP_RANGE;
+    using.filter(|_| off_by_a_few_steps && free_to_act(locomotion))
+}
+
+pub(crate) fn within_reach<'a>(
+    feet: Vec3,
+    locomotion: &Locomotion,
+    lockers: &Query<&GlobalTransform, With<Locker>>,
+    seats: impl Iterator<Item = (&'a Seat, &'a Transform)>,
+) -> bool {
+    if !free_to_act(locomotion) {
+        return false;
+    }
+    let near = distance_to(feet, lockers).filter(|&distance| distance <= REACH);
+    let Some(near) = near else {
+        return false;
+    };
+    // A vehicle at least as near keeps its F (`interact_vehicle`).
+    let seat = seats
+        .filter(|(seat, at)| seat.can_enter(locomotion, at, feet))
+        .map(|(seat, at)| seat.distance(at, feet))
+        .min_by(f32::total_cmp);
+    seat.is_none_or(|seat| seat > near)
+}
+
+/// The messages F at the locker writes.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct Reports<'w> {
     unloaded: MessageWriter<'w, Unloaded>,
@@ -133,7 +205,7 @@ pub(super) struct Reports<'w> {
     refused: MessageWriter<'w, PickupRefused>,
 }
 
-/// E beside the locker, when it is the nearest thing to use: unloads what is
+/// F beside the locker, when it is the nearest thing to use: unloads what is
 /// carried, or with nothing carried takes the last thing stored back. Takes
 /// the key before `interact_vehicle` reads it, as `claim_lift` does.
 pub(super) fn use_locker(
@@ -145,31 +217,13 @@ pub(super) fn use_locker(
     mut report: Reports,
 ) {
     let walking = expedition.is_some_and(|state| *state.get() == Expedition::UnderWay);
-    if !keys.just_pressed(KeyCode::KeyE) || walking {
+    if !keys.just_pressed(KeyCode::KeyF) || walking {
         return;
     }
     let Ok((feet, locomotion)) = stalker.single() else {
         return;
     };
-    // On both feet and free to act, as for a pickup: not mid-air or in a roll.
-    if !locomotion.grounded || locomotion.action != AvatarAction::Free {
-        return;
-    }
-    let near = lockers
-        .iter()
-        .map(|locker| locker.translation().xz().distance(feet.translation.xz()))
-        .min_by(f32::total_cmp)
-        .filter(|&distance| distance <= REACH);
-    let Some(near) = near else {
-        return;
-    };
-    // A vehicle at least as near keeps its E (`interact_vehicle`).
-    let seat = seats
-        .iter()
-        .filter(|(seat, at)| seat.can_enter(locomotion, at, feet.translation))
-        .map(|(seat, at)| seat.distance(at, feet.translation))
-        .min_by(f32::total_cmp);
-    if seat.is_some_and(|seat| seat <= near) {
+    if !within_reach(feet.translation, locomotion, &lockers, seats.iter()) {
         return;
     }
     if inventory.carried().is_empty() {
@@ -193,7 +247,7 @@ pub(super) fn use_locker(
             report.full.write(LockerFull);
         }
     }
-    keys.clear_just_pressed(KeyCode::KeyE);
+    keys.clear_just_pressed(KeyCode::KeyF);
 }
 
 #[cfg(test)]
@@ -274,16 +328,16 @@ mod tests {
 
     fn press_e(app: &mut App) {
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        keys.release(KeyCode::KeyE);
+        keys.release(KeyCode::KeyF);
         keys.clear();
-        keys.press(KeyCode::KeyE);
+        keys.press(KeyCode::KeyF);
         app.update();
     }
 
-    fn e_is_left(app: &App) -> bool {
+    fn interaction_is_left(app: &App) -> bool {
         app.world()
             .resource::<ButtonInput<KeyCode>>()
-            .just_pressed(KeyCode::KeyE)
+            .just_pressed(KeyCode::KeyF)
     }
 
     fn drained<M: Message>(app: &mut App) -> Vec<M> {
@@ -327,7 +381,7 @@ mod tests {
             drained::<Unloaded>(&mut app),
             [Unloaded(vec![small(0), small(1), big()])]
         );
-        assert!(!e_is_left(&app), "the locker took the key");
+        assert!(!interaction_is_left(&app), "the locker took the key");
     }
 
     #[test]
@@ -357,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    // With nothing carried E takes the last thing stored back, a big one with
+    // With nothing carried F takes the last thing stored back, a big one with
     // no helper; a thing is not stored twice, the claim is not touched.
     fn e_with_empty_hands_takes_the_last_thing_back_even_a_big_one() {
         let mut app = app();
@@ -368,11 +422,11 @@ mod tests {
         assert_eq!(stored(&app), [small(0), small(1)]);
         assert_eq!(drained::<Retrieved>(&mut app), [Retrieved(big())]);
         assert!(app.world().resource::<Claimed>().contains(big()));
-        assert!(!e_is_left(&app));
+        assert!(!interaction_is_left(&app));
     }
 
     #[test]
-    // Carried things and stored things: E unloads, it never swaps.
+    // Carried things and stored things: F unloads, it never swaps.
     fn e_with_things_on_both_sides_unloads_and_never_swaps() {
         let mut app = app();
         store(&mut app, [small(5)]);
@@ -384,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    // A take-back with no slot free says why and moves nothing. E only gets
+    // A take-back with no slot free says why and moves nothing. F only gets
     // here with empty hands, so the refusal is exercised on `take_back`.
     fn a_refused_take_back_says_why_and_moves_nothing() {
         let mut inventory = Inventory::default();
@@ -413,11 +467,14 @@ mod tests {
         assert!(drained::<Retrieved>(&mut app).is_empty());
         assert!(drained::<LockerFull>(&mut app).is_empty());
         assert!(drained::<PickupRefused>(&mut app).is_empty());
-        assert!(e_is_left(&app), "it did nothing, so E is left for others");
+        assert!(
+            interaction_is_left(&app),
+            "it did nothing, so F is left for others"
+        );
     }
 
     #[test]
-    // Past two meters of the locker's middle E is left for others.
+    // Past two meters of the locker's middle F is left for others.
     fn out_of_reach_does_nothing() {
         let mut app = app();
         carry(&mut app, &[small(0)]);
@@ -425,11 +482,11 @@ mod tests {
         press_e(&mut app);
         assert!(stored(&app).is_empty());
         assert_eq!(carried(&app), [small(0)]);
-        assert!(e_is_left(&app), "not the locker's key");
+        assert!(interaction_is_left(&app), "not the locker's key");
     }
 
     #[test]
-    // A seat the stalker can enter that is nearer than the locker keeps E;
+    // A seat the stalker can enter that is nearer than the locker keeps F;
     // one farther lets the locker have it.
     fn a_nearer_vehicle_keeps_the_key_and_a_farther_one_does_not() {
         let mut app = app();
@@ -440,18 +497,18 @@ mod tests {
             .spawn((seat, Transform::from_xyz(2.0, 0.0, 0.0)))
             .id();
         press_e(&mut app);
-        assert!(stored(&app).is_empty(), "the car is nearer: the car's E");
-        assert!(e_is_left(&app));
+        assert!(stored(&app).is_empty(), "the car is nearer: the car's F");
+        assert!(interaction_is_left(&app));
         app.world_mut()
             .entity_mut(car)
             .insert(Transform::from_xyz(2.4, 0.0, 0.0));
         press_e(&mut app);
         assert_eq!(stored(&app), [small(0)], "the locker is nearer");
-        assert!(!e_is_left(&app));
+        assert!(!interaction_is_left(&app));
     }
 
     #[test]
-    // A seat strictly nearer than the locker (not just tied) keeps E too.
+    // A seat strictly nearer than the locker (not just tied) keeps F too.
     fn a_strictly_nearer_vehicle_keeps_the_key() {
         let mut app = app();
         carry(&mut app, &[small(0)]);
@@ -461,7 +518,7 @@ mod tests {
         ));
         press_e(&mut app);
         assert!(stored(&app).is_empty());
-        assert!(e_is_left(&app));
+        assert!(interaction_is_left(&app));
     }
 
     #[test]
@@ -527,12 +584,15 @@ mod tests {
             press_e(&mut app);
             assert!(stored(&app).is_empty(), "case {case}");
             assert_eq!(carried(&app), [small(0)], "case {case}");
-            assert!(e_is_left(&app), "case {case}: E is not the locker's");
+            assert!(
+                interaction_is_left(&app),
+                "case {case}: F is not the locker's"
+            );
         }
     }
 
     #[test]
-    // Airborne, taking off or rolling: E is left for others and nothing moves.
+    // Airborne, taking off or rolling: F is left for others and nothing moves.
     fn e_does_nothing_in_the_air_or_during_a_roll() {
         for case in 0..4 {
             let mut app = app();
@@ -550,7 +610,86 @@ mod tests {
             press_e(&mut app);
             assert!(stored(&app).is_empty(), "case {case}");
             assert_eq!(carried(&app), [small(0)], "case {case}");
-            assert!(e_is_left(&app), "case {case}: E is not the locker's");
+            assert!(
+                interaction_is_left(&app),
+                "case {case}: F is not the locker's"
+            );
+        }
+    }
+
+    fn standing() -> Locomotion {
+        let mut motion = Locomotion::default();
+        motion.stand_still();
+        motion
+    }
+
+    #[test]
+    // What F will do follows what is true now: carried things go in (unless
+    // the stash is full), empty hands take the last thing back, else nothing.
+    fn use_follows_what_is_carried_and_stored() {
+        let mut inventory = Inventory::default();
+        let empty = Stored::default();
+        let stocked: Stored = [small(5)].into_iter().collect();
+        assert_eq!(Use::now(&inventory, &empty), None, "nothing either way");
+        assert_eq!(Use::now(&inventory, &stocked), Some(Use::Retrieve));
+        inventory.take(small(0), true).expect("room to carry");
+        assert_eq!(Use::now(&inventory, &empty), Some(Use::Stash));
+        assert_eq!(
+            Use::now(&inventory, &stocked),
+            Some(Use::Stash),
+            "F never swaps"
+        );
+        let full: Stored = (0..CAPACITY as u16).map(|id| loot(id + 100)).collect();
+        assert!(full.is_full());
+        assert_eq!(Use::now(&inventory, &full), None, "nothing would fit");
+    }
+
+    #[test]
+    // The tip speaks past F's reach and no farther than `TIP_RANGE`, edges
+    // exact: in reach F's own prompt takes over.
+    fn the_tip_shows_only_between_reach_and_tip_range() {
+        let motion = standing();
+        assert!(REACH < TIP_RANGE);
+        for (distance, shown) in [
+            (0.0, false),
+            (REACH, false),
+            (REACH + 0.01, true),
+            (3.0, true),
+            (TIP_RANGE, true),
+            (TIP_RANGE + 0.01, false),
+            (20.0, false),
+        ] {
+            assert_eq!(
+                tip(distance, &motion, Some(Use::Stash)).is_some(),
+                shown,
+                "at {distance} m"
+            );
+        }
+    }
+
+    #[test]
+    // The tip repeats what F will do, and says nothing when F would do nothing.
+    fn the_tip_names_the_use_and_is_silent_without_one() {
+        let motion = standing();
+        for using in [Use::Stash, Use::Retrieve] {
+            assert_eq!(tip(3.0, &motion, Some(using)), Some(using));
+        }
+        assert_eq!(tip(3.0, &motion, None), None);
+    }
+
+    #[test]
+    // Mid-air, taking off or rolling the stalker is not free to act: no tip.
+    fn the_tip_waits_for_a_stalker_on_the_ground_and_free_to_act() {
+        assert_eq!(tip(3.0, &standing(), Some(Use::Stash)), Some(Use::Stash));
+        for case in 0..4 {
+            let mut motion = standing();
+            match case {
+                0 => motion.grounded = false,
+                1 => motion.action = AvatarAction::Airborne,
+                2 => motion.action = AvatarAction::Takeoff,
+                _ => motion.action = AvatarAction::Roll,
+            }
+            assert_eq!(tip(3.0, &motion, Some(Use::Stash)), None, "case {case}");
         }
     }
 }

@@ -22,6 +22,7 @@ pub const SPLASH_HANGAR: &str = "textures/splash/hangar.png";
 pub const STALKER_MODEL: &str = "models/soldier/uhd/soldier_rigged.glb";
 pub const TERRAIN_SHADER: &str = "shaders/terrain.wesl";
 pub const WATER_SHADER: &str = "shaders/water.wesl";
+pub const COLLOID_SHADER: &str = "shaders/colloid.wesl";
 pub const CUTAWAY_SHADER: &str = "shaders/cutaway.wesl";
 pub const RAMP_CUT_SHADER: &str = "shaders/ramp_cut.wesl";
 pub const GROUND_FOG_SHADER: &str = "shaders/ground_fog.wesl";
@@ -126,8 +127,9 @@ pub const GATLING_TURRET_FAR: &str = "models/props/low/gatling_turret.glb";
 pub const NAVAL_TURRET_FAR: &str = "models/props/low/naval_turret.glb";
 /// The UN marking for the patrol car's flanks: blue on a transparent ground.
 pub const UN_DECAL: &str = "textures/decals/un_flank.png";
-/// The Harmont map (`doc/Roadside_map.jpg`) shown on M.
-pub const UI_MAP: &str = "textures/ui/roadside_map.png";
+/// The M map's sheet: the painted Harmont map (`doc/Roadside_map.jpg`) on the
+/// whole world (`tools/bake_world_map.py`).
+pub const UI_MAP: &str = "textures/ui/roadside_map_world.png";
 pub const VEHICLE_CRAWLER: &str = "models/vehicles/medium/vehicle-crawler.glb";
 pub const VEHICLE_QUARRY: &str = "models/vehicles/medium/vehicle-quarry.glb";
 pub const VEHICLE_SEDAN: &str = "models/vehicles/medium/vehicle-sedan.glb";
@@ -387,6 +389,7 @@ pub(crate) fn preload_game_assets(server: Res<AssetServer>, mut assets: ResMut<P
         server.load::<Shader>(TERRAIN_SHADER).untyped(),
         server.load::<Shader>(WATER_SHADER).untyped(),
         server.load::<Shader>(CUTAWAY_SHADER).untyped(),
+        server.load::<Shader>(COLLOID_SHADER).untyped(),
         server.load::<Shader>(RAMP_CUT_SHADER).untyped(),
         server.load::<Shader>(GROUND_FOG_SHADER).untyped(),
         server.load::<Shader>(PLANT_WIND_SHADER).untyped(),

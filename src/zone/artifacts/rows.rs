@@ -337,4 +337,160 @@
     ArtifactRow::born(Bracelet, -223.9, -147.8, 151),
     // 167: HeatPatch 152, 0.3 m outside
     ArtifactRow::born(Bracelet, -51.9, -129.5, 152),
+    // 168: by a leftover: Site 8.1 m off
+    ArtifactRow::sited(Sponge, -285.8, 79.0),
+    // 169: by a leftover: Site 8.1 m off
+    ArtifactRow::sited(Empty, -284.7, 70.5),
+    // 170: by a leftover: Building 5.5 m off
+    ArtifactRow::sited(PinsNeedles, 122.8, 251.4),
+    // 171: by a leftover: Gear 9.7 m off
+    ArtifactRow::sited(WhiteRing, 120.9, 235.7),
+    // 172: by a leftover: Site 12.0 m off
+    ArtifactRow::sited(BlackSpark, 236.1, 26.4),
+    // 173: by a leftover: Site 12.0 m off
+    ArtifactRow::sited(Bracelet, 244.1, 30.4),
+    // 174: by a leftover: Site 12.1 m off
+    ArtifactRow::sited(WhiteRing, -156.1, -694.1),
+    // 175: by a leftover: Site 12.0 m off
+    ArtifactRow::sited(Empty, -160.8, -686.4),
+    // 176: by a leftover: Site 12.0 m off
+    ArtifactRow::sited(Bracelet, -1052.4, 139.8),
+    // 177: by a leftover: Site 12.0 m off
+    ArtifactRow::sited(WhiteRing, -1047.1, 163.1),
+    // 178: by a leftover: Site 8.1 m off
+    ArtifactRow::sited(WhiteRing, -480.6, -117.9),
+    // 179: by a leftover: Site 8.1 m off
+    ArtifactRow::sited(WhiteRing, -488.6, -117.6),
+    // 180: by a leftover: Site 12.0 m off
+    ArtifactRow::sited(SoSo, -424.6, -161.0),
+    // 181: by a leftover: Site 12.0 m off
+    ArtifactRow::sited(PinsNeedles, -401.2, -166.2),
+    // 182: by a leftover: Building 10.8 m off
+    ArtifactRow::sited(WhiteRing, -194.4, 183.1),
+    // 183: by a leftover: Site 12.0 m off
+    ArtifactRow::sited(WhiteRing, -218.3, 180.8),
+    // 184: by a leftover: Site 12.0 m off
+    ArtifactRow::sited(PinsNeedles, -1218.1, 76.7),
+    // 185: by a leftover: Site 21.0 m off
+    ArtifactRow::sited(WhiteRing, -1230.6, 63.2),
+    // 186: by a leftover: Site 8.8 m off
+    ArtifactRow::sited(WhiteRing, 452.8, 128.7),
+    // 187: by a leftover: Site 8.9 m off
+    ArtifactRow::sited(PinsNeedles, 446.2, 121.0),
+    // 188: by a leftover: Site 8.9 m off
+    ArtifactRow::sited(Bracelet, -79.5, 231.9),
+    // 189: by a leftover: Site 8.9 m off
+    ArtifactRow::sited(Bracelet, -88.2, 229.2),
+    // 190: by a leftover: Site 9.1 m off
+    ArtifactRow::sited(Bracelet, -541.1, 557.7),
+    // 191: by a leftover: Site 9.0 m off
+    ArtifactRow::sited(BlackSpark, -542.6, 549.2),
+    // 192: by a leftover: Gear 3.5 m off
+    ArtifactRow::sited(WhiteRing, 407.6, 78.9),
+    // 193: by a leftover: Gear 7.7 m off
+    ArtifactRow::sited(PinsNeedles, 407.2, 70.5),
+    // 194: by a leftover: Site 5.6 m off
+    ArtifactRow::sited(Bracelet, 353.1, -234.1),
+    // 195: by a leftover: Site 5.6 m off
+    ArtifactRow::sited(WhiteRing, 345.4, -231.4),
+    // 196: by a leftover: Site 8.1 m off
+    ArtifactRow::sited(Sponge, 102.1, -652.2),
+    // 197: by a leftover: Site 8.1 m off
+    ArtifactRow::sited(Empty, 102.7, -642.2),
+    // 198: by a leftover: Site 9.0 m off
+    ArtifactRow::sited(SoSo, 174.1, 148.5),
+    // 199: by a leftover: Site 8.9 m off
+    ArtifactRow::sited(Sponge, 178.1, 156.7),
+    // 200: by a leftover: Site 13.0 m off
+    ArtifactRow::sited(Empty, -795.9, -39.8),
+    // 201: by a leftover: Site 14.0 m off
+    ArtifactRow::sited(PinsNeedles, -815.4, -34.9),
+    // 202: by a leftover: Site 10.3 m off
+    ArtifactRow::sited(PinsNeedles, -234.4, 89.3),
+    // 203: by a leftover: Site 10.3 m off
+    ArtifactRow::sited(Bracelet, -236.1, 109.9),
+    // 204: by a leftover: Site 11.9 m off
+    ArtifactRow::sited(SoSo, 402.3, 359.1),
+    // 205: by a leftover: Site 12.0 m off
+    ArtifactRow::sited(WhiteRing, 417.2, 361.9),
+    // 206: by a leftover: Site 12.0 m off
+    ArtifactRow::sited(SoSo, 353.7, -437.4),
+    // 207: by a leftover: Site 12.0 m off
+    ArtifactRow::sited(Sponge, 353.9, -416.9),
+    // 208: by a leftover: Site 10.3 m off
+    ArtifactRow::sited(WhiteRing, -483.2, 567.5),
+    // 209: by a leftover: Site 10.3 m off
+    ArtifactRow::sited(Empty, -493.3, 559.7),
+    // 210: by a leftover: Site 12.0 m off
+    ArtifactRow::sited(WhiteRing, 21.8, 290.3),
+    // 211: by a leftover: Site 12.0 m off
+    ArtifactRow::sited(Empty, 24.8, 310.2),
+    // 212: by a leftover: Building 4.0 m off
+    ArtifactRow::sited(PinsNeedles, 676.6, -1098.5),
+    // 213: by a leftover: Building 4.0 m off
+    ArtifactRow::sited(SpinningRing, 672.6, -863.6),
+    // 214: by a leftover: Building 4.0 m off
+    ArtifactRow::sited(Sponge, 677.4, 456.8),
+    // 215: by a leftover: Building 4.0 m off
+    ArtifactRow::sited(WhiteRing, 668.5, -739.1),
+    // 216: by a leftover: Building 4.0 m off
+    ArtifactRow::sited(Sponge, 119.5, 258.9),
+    // 217: by a leftover: Building 4.0 m off
+    ArtifactRow::sited(Sponge, 682.5, 1421.2),
+    // 218: by a leftover: Wreck 3.5 m off
+    ArtifactRow::sited(WhiteRing, -606.2, 759.8),
+    // 219: by a leftover: Wreck 3.5 m off
+    ArtifactRow::sited(Sponge, -612.9, 774.2),
+    // 220: by a leftover: Wreck 7.5 m off
+    ArtifactRow::sited(Sponge, -676.3, -136.6),
+    // 221: by a leftover: Wreck 7.5 m off
+    ArtifactRow::sited(BlackSpark, 44.1, 230.6),
+    // 222: by a leftover: Wreck 7.5 m off
+    ArtifactRow::sited(Bracelet, -281.9, -773.3),
+    // 223: by a leftover: Wreck 7.5 m off
+    ArtifactRow::sited(Bracelet, 80.1, 209.4),
+    // 224: by a leftover: Wreck 3.5 m off
+    ArtifactRow::sited(SoSo, 155.2, -790.8),
+    // 225: by a leftover: Wreck 7.5 m off
+    ArtifactRow::sited(Empty, -121.0, -733.6),
+    // 226: by a leftover: Wreck 7.6 m off
+    ArtifactRow::sited(WhiteRing, 4.0, 239.9),
+    // 227: by a leftover: Wreck 7.5 m off
+    ArtifactRow::sited(PinsNeedles, -660.8, -175.8),
+    // 228: by a leftover: Wreck 3.5 m off
+    ArtifactRow::sited(Empty, -420.1, 360.9),
+    // 229: by a leftover: Wreck 7.5 m off
+    ArtifactRow::sited(Empty, 15.9, 245.9),
+    // 230: by a leftover: Wreck 7.5 m off
+    ArtifactRow::sited(Sponge, 135.3, -215.6),
+    // 231: by a leftover: Wreck 3.5 m off
+    ArtifactRow::sited(Bracelet, 371.3, -189.1),
+    // 232: by a leftover: Stash 1.5 m off
+    ArtifactRow::sited(Empty, -401.4, 640.6),
+    // 233: by a leftover: Stash 1.5 m off
+    ArtifactRow::sited(PinsNeedles, -303.1, 465.2),
+    // 234: by a leftover: Stash 1.5 m off
+    ArtifactRow::sited(Sponge, 255.3, -670.7),
+    // 235: by a leftover: Stash 1.5 m off
+    ArtifactRow::sited(SoSo, -353.3, 544.8),
+    // 236: by a leftover: Stash 1.5 m off
+    ArtifactRow::sited(Empty, 225.0, -718.9),
+    // 237: by a leftover: Stash 1.5 m off
+    ArtifactRow::sited(SoSo, -415.0, 465.1),
+    // 238: by a leftover: Stash 1.5 m off
+    ArtifactRow::sited(Sponge, -334.5, 432.3),
+    // 239: by a leftover: Stash 1.5 m off
+    ArtifactRow::sited(WhiteRing, 302.5, -623.9),
+    // 240: by a leftover: Gear 1.5 m off
+    ArtifactRow::sited(Empty, 611.4, -175.0),
+    // 241: by a leftover: Gear 1.5 m off
+    ArtifactRow::sited(Bracelet, -50.7, 212.0),
+    // 242: by a leftover: Gear 1.5 m off
+    ArtifactRow::sited(Sponge, -991.1, -882.3),
+    // 243: by a leftover: Gear 7.5 m off
+    ArtifactRow::sited(Bracelet, -734.4, 700.2),
+    // 244: by a leftover: Gear 1.5 m off
+    ArtifactRow::sited(WhiteRing, 444.8, 136.7),
+    // 245: by a leftover: Gear 1.5 m off
+    ArtifactRow::sited(Bracelet, 582.9, -1249.3),
 ]

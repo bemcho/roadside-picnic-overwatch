@@ -484,7 +484,7 @@ fn attach_wheels(
 }
 
 /// Gets the stalker into the nearest open seat they can reach, or out of the
-/// one they drive, on E.
+/// one they drive, on F.
 /// The stalker cannot board while held by the helicopter or a physical pose.
 type BoardingBlocked<'w, 's> = Query<
     'w,
@@ -512,7 +512,7 @@ pub(crate) fn interact_vehicle(
     // Not on the rescue helicopter's cable or aboard it, nor on Chapter 4's
     // walk, which is made on foot.
     let walking = expedition.is_some_and(|state| *state.get() == Expedition::UnderWay);
-    if !keys.just_pressed(KeyCode::KeyE) || !slung.is_empty() || walking {
+    if !keys.just_pressed(KeyCode::KeyF) || !slung.is_empty() || walking {
         return;
     }
     let Ok((player, mut feet, mut locomotion, mut visibility, driving)) = players.single_mut()
@@ -1403,14 +1403,14 @@ mod tests {
             ))
             .id();
 
-        press(&mut app, KeyCode::KeyE);
+        press(&mut app, KeyCode::KeyF);
         app.update();
         assert!(app.world().get::<Driving>(player).is_none());
         assert_eq!(
             app.world().get::<Visibility>(spotlight),
             Some(&Visibility::Hidden)
         );
-        release(&mut app, KeyCode::KeyE);
+        release(&mut app, KeyCode::KeyF);
         app.world_mut()
             .get_mut::<Transform>(player)
             .expect("player")
@@ -1420,15 +1420,15 @@ mod tests {
         app.world_mut()
             .entity_mut(player)
             .insert(crate::player::ExclusiveAvatarPose);
-        press(&mut app, KeyCode::KeyE);
+        press(&mut app, KeyCode::KeyF);
         app.update();
         assert!(app.world().get::<Driving>(player).is_none());
         app.world_mut()
             .entity_mut(player)
             .remove::<crate::player::ExclusiveAvatarPose>();
-        release(&mut app, KeyCode::KeyE);
+        release(&mut app, KeyCode::KeyF);
 
-        press(&mut app, KeyCode::KeyE);
+        press(&mut app, KeyCode::KeyF);
         app.update();
         assert_eq!(
             app.world().get::<Driving>(player).map(|d| d.0),
@@ -1444,7 +1444,7 @@ mod tests {
         );
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .clear_just_pressed(KeyCode::KeyE);
+            .clear_just_pressed(KeyCode::KeyF);
         press(&mut app, KeyCode::KeyW);
         press(&mut app, KeyCode::KeyA);
         for _ in 0..15 {
@@ -1466,8 +1466,8 @@ mod tests {
         );
         release(&mut app, KeyCode::KeyW);
         release(&mut app, KeyCode::KeyA);
-        release(&mut app, KeyCode::KeyE);
-        press(&mut app, KeyCode::KeyE);
+        release(&mut app, KeyCode::KeyF);
+        press(&mut app, KeyCode::KeyF);
         app.update();
         assert!(app.world().get::<Driving>(player).is_none());
         assert_eq!(

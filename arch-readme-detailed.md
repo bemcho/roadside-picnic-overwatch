@@ -125,7 +125,7 @@ messages.
 | 5 | `init_state::<AppState>`, `add_sub_state::<SplashPhase>`, `add_sub_state::<InGamePhase>` (`main.rs:56-58`) | States before any plugin that uses `in_state` |
 | 6 | `PreloadedAssets` + `Startup: preload_game_assets` (`main.rs:59-60`) | The splash's readiness list |
 | 7 | the seven project plugins (`main.rs`) | Audio, World, Player, Zone, Story, Ui, Save |
-| 8 | `toggle_pause`, `quit_on_q` in `Update` while `InGame` (`main.rs:69-70`) | App-wide keys |
+| 8 | `toggle_pause` in `Update` while `InGame`, plus the quit confirmation in `ui/pause.rs` | App-wide keys |
 | 9 | `RamSourcePlugin` and `FrameTracePlugin` (native only, `main.rs:73-74`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `FrameTracePlugin` does nothing without `--trace-frames`, and otherwise reads `GpuScansPlugin`'s `ScanTraffic` (and `GpuScans`' driver reading), `RenderTuningPlugin`'s `GpuFrameTime` and `GpuQuality`, and runs after `admit_scans` in `Last` |
 
 ```mermaid
@@ -136,7 +136,7 @@ flowchart LR
     GPU --> RT["RenderTuningPlugin"]
     RT --> ST["states + PreloadedAssets"]
     ST --> SIX["Audio, World, Player, Zone, Ui, Save"]
-    SIX --> KEYS["toggle_pause, quit_on_q"]
+    SIX --> KEYS["toggle_pause, pause menu"]
     KEYS --> RAMPL["RamSourcePlugin"]
 ```
 
@@ -158,7 +158,7 @@ stateDiagram-v2
         Running --> Dead : Died
         Dead --> Running : after 4.5 s, with Respawn
     }
-    InGame --> [*] : AppExit (Q, window close, render failure)
+    InGame --> [*] : AppExit (confirmed Quit, agent F12, window close, render failure)
 ```
 
 | State | Declared | Set by |
@@ -1113,7 +1113,7 @@ flowchart LR
     P["stalker crosses a 32 m cell"] --> SV["survey_around_stalker: cells within 150 m"]
     SV --> EX["Explored, 108 x 108 bools"]
     EX --> PM["paint_shroud_mask: R8 image"]
-    V["V key: Shroud Covered or Lifted"] --> PM
+    V["F7 key: Shroud Covered or Lifted"] --> PM
     PM --> FP["fog pass: shroud_at, smoke over unsurveyed ground"]
     EX --> CS["cull_shrouded: drop entities from view and cascade lists"]
     EX --> UI["map fog, tooltips, save"]
@@ -1934,8 +1934,8 @@ ground for the carrier's 4.6 m)" (`path.rs:197-199`).
    1.2 m/s (scaled by effort) onto a climbable solid ahead.
 8. Snap down when within 0.5 m of the ground, else fall. `JumpPose` follows
    rising/falling state and a 0.2 s landing presentation without locking input.
-9. A valid B edge uses the current facing as the basis for four-direction
-   roll selection and cancels the route, preserving facing throughout the
+9. Q/E/2/3 select left/right/forward/back relative to current facing
+   and cancel the route, preserving facing throughout the
    roll. Its clock and collision sweep remain authoritative; subsequent
    steering bends travel but does not change the selected clip.
 10. Set the derived gait for the animation (`animate_stalker`, `pose_stalker_body`,
@@ -2133,7 +2133,7 @@ flowchart TD
 - **Camera.** The camera does not swing behind the car under the autopilot, so
   a tactical view stays put.
 
-**Enter and exit** (`interact_vehicle`, E): enter takes the nearest `can_enter`
+**Enter and exit** (`interact_vehicle`, F): enter takes the nearest `can_enter`
 seat within 1.65 m. Exit tries the right side, then the left, the tail and the
 nose, and needs the car on the ground. Respawning while seated parks the car.
 
@@ -2142,7 +2142,7 @@ nose, and needs the car on the ground. Respawning while seated parks the car.
 - `orbit_camera`: wheel zoom x0.84 per notch, 6 m to 4,600 m; pitch log-
   interpolated through 0.3, 0.98 and 1.4 rad, so zooming out also tilts toward
   a map view. Right drag rotates.
-- `pan_camera`: arrow keys, middle drag and screen edges roam; F holds the view
+- `pan_camera`: arrow keys, middle drag and screen edges roam; P holds the view
   (`roaming`), C returns to the stalker.
 - `follow_player`: follow rate 22 on foot; (12, 7, 12) while driving; the lag is
   capped at 1.4 m. It also poses `Ears` at the focus.
@@ -2759,12 +2759,16 @@ flowchart TD
 building or site, then named ground" (`tooltip.rs:148-149`). "Places outside
 the surveyed land show only what kind of place they are" (`:3`).
 
-**The map** (M, `ui/map.rs`): a UI overlay over `doc/Roadside_map.jpg` with a
-106 x 58 fog image, one texel per 32 m survey cell, "redrawn only when the map
+**The map** (M, `ui/map.rs`): a UI overlay over the baked world sheet
+(`textures/ui/roadside_map_world.png`: 1440 px square, the painted
+`doc/Roadside_map.jpg` carried at `PAINTED_AT` and the rest drawn from the
+terrain dump by `tools/bake_world_map.py`) with a
+108 x 108 fog image, one texel per 32 m survey cell, "redrawn only when the map
 opens or the survey grows" (`map.rs:5-7`); opaque because "the UI blends in
 linear light" and any transparency shows the paper (`:23-25`). Opening it does
 not pause the game. Everything on it lies on one `MapSheet` node in a clipping
-`MapFrame`; `MapView` (`ui/map_view.rs`) is the zoom (1 to 4) and centre, and
+`MapFrame`; `MapView` (`ui/map_view.rs`) is the zoom (`ZOOM_MIN` 0.53, the whole world, to 4;
+1 is the painted map filling the frame) and the centre as a share of the sheet, and
 `apply_view` turns it into the sheet's size and offset, so zoom keeps the fog,
 pencil loops, birds and pins aligned. `map_pins::map_input` runs in `PreUpdate`
 after `InputSystems`: with the pointer over the open map it takes the wheel and
@@ -2841,7 +2845,7 @@ Why it is built this way:
   (`specular_transmission` 1, roughness 0 so Bevy takes the single-fetch
   path, reflectance 0 so it never glints); on a `GpuTier` Modest card it is a
   faint alpha veil instead, so no screen copy is made for it.
-- **K highlights every anomaly** (`highlight.rs`), a testing aid like V:
+- **K highlights every anomaly** (`highlight.rs`), a testing aid like F7:
   gizmo outlines at the near plane through `footprint_outline` (the one
   helper every footprint shape goes through) and projected UI names.
 - **Artifacts are a baked table** (`artifacts.rs`, design 9). Where each lies
@@ -2849,7 +2853,10 @@ Why it is built this way:
   each anomaly's `brood` picked by tier, a spot in the nest band
   `footprint_edge` +0.2..+0.7 m, outside on legal ground clear of the colliders dump)
   and appended to `artifacts/rows.rs`; a row is the save's ID, so the table
-  only grows (digest test). The brood, tiers and band are `cfg(test)`: the
+  only grows (digest test). Rows 168 on (`ArtifactRow::sited`) lie by the
+  Zone's sites, buildings, wrecks and stashes (`sited`/`lie_by`: nearest legal
+  spot on rings round each place, 8 m apart, with standing room); the first
+  bake only appended them. The brood, tiers and band are `cfg(test)`: the
   game reads only the rows ("precalculate once"). Each artifact is a parent
   with `Collectible`, `ZoneArtifact { kind, body }` and `Describe`, over its
   medium model (the showcase's preloaded handle) and an additive emissive
@@ -2864,7 +2871,7 @@ Why it is built this way:
   `hide_claimed` and `count_artifacts` run on `Claimed` changes in any
   `InGame` phase, so a save loaded in place (`restore_progress` sets
   `Claimed`) shows again what was taken after it, and the HUD count can't
-  drift from the save. Pickup needs no key: E keeps the vehicle, carrier and
+  drift from the save. Pickup needs no key: F keeps the vehicle, carrier and
   full-empty uses. The save keeps `claimed <hoard> <id>...` lines; stash loot
   (design 8) adds a `Hoard`.
 - **Carrying is a second set beside the claims** (`zone/inventory.rs`).
@@ -2884,7 +2891,7 @@ Why it is built this way:
   its dropped spot (grounded) or back to its `Home` (the baked transform
   `note_homes` keeps), so a load in place needs no entity bookkeeping; the
   save's `dropped` lines restore `Dropped`. J (`ThrowItem`, `zone/thrown.rs`)
-  takes the same `lay_down` path at the aim cross's landing point, with a
+  takes the same `lay_down` path at the aim reticle's landing point, with a
   cosmetic `Flight` arc on the entity that `place_dropped` skips. `Grace` holds a just-dropped
   thing out of `collect_on_foot` until the stalker steps out of its reach once.
   The list (`ui/inventory.rs`) is `InventoryView`, a sub-state of
@@ -2892,8 +2899,15 @@ Why it is built this way:
   `toggle_pause` ignores an Esc while it is open. The save's `carried` line
   restores through `FromIterator<Collectible>`, which re-checks the slots.
   The hangar's stash (`zone/locker.rs`) holds a second list, `Stored` (64 at
-  most, the `stashed` line); E at the locker moves things between it and
-  `Inventory` without touching `Claimed`.
+  most, the `stashed` line); F at the locker moves things between it and
+  `Inventory` without touching `Claimed`. The locker stands by the field-notes
+  poster (south wall, west of it). What F will do there, `locker::Use::now`
+  (one pure rule over `Inventory` and `Stored`), is the HUD's prompt line within
+  `REACH` and its tip up to `TIP_RANGE` (`locker::tip`: the band and the
+  grounded-and-free check); `update_vehicle_prompt` ranks it below the lift and
+  the vehicle prompt and hides it in a cut scene. It shares the screen with a
+  table's artifact readout and the hover tooltip (their own slots), as the
+  tables stand within 5 m of the locker.
 - **Props carried as markers are a third hoard** (`zone/carry.rs`,
   `world/dressing/moved.rs`). A dressing row's index is its `Hoard::Prop`
   id, so the `carried` line, `Weight::of`, the slot and helper rules and the
@@ -2918,11 +2932,11 @@ Why it is built this way:
 `StoryPlugin` (`story/`) plays Chapter 1 over this. `Chapter { stage, since, entered }`
 is a resource; `advance_chapter` gathers `Facts` (aboard, positions, a `LiftEmpty` from
 `claim_lift`, Kirill arrived, homing, the shimmer clear, seconds in the stage)
-and asks the pure `next_stage`. `claim_lift` takes E by the full empty off the
+and asks the pure `next_stage`. `claim_lift` takes F by the full empty off the
 input before `interact_vehicle` so the nearby galosh cannot board the stalker.
 The query excludes `ExclusiveAvatarPose`, preserving the current story stage
-until a fresh E after physical recovery. The hangar's stash locker,
-`zone/locker.rs::use_locker`, takes E the same way only when it is strictly
+until a fresh F after physical recovery. The hangar's stash locker,
+`zone/locker.rs::use_locker`, takes F the same way only when it is strictly
 nearer than the nearest enterable `Seat::distance`.
 `enter_stage` acts once per change and keeps
 the stage it acted on in `Chapter`, so a restart clears it (the clock skipped
@@ -2959,7 +2973,7 @@ plugins gate on it: `PlayerPlugin` runs `orbit_camera`, `pan_camera` and
 and `ViewFocus` transforms; `UiPlugin` hides and shows `UiRoot` on its
 transitions; the story panel hides on entry and `update_story_hud` waits for
 `Off`. `swallow_input` runs in `PreUpdate` after `InputSystems` and resets
-every pressed key but Q, N, F5 (and all mouse buttons), so Update-time
+every pressed key but F12, N, F5 (and all mouse buttons), so Update-time
 readers, `toggle_pause` included, never see them; Esc or Enter just pressed
 sets `Reel.skipped` first. A scene begins a frame after it is cued (the
 transition runs after `PreUpdate`), so `begin_cutscene` takes that frame's
@@ -3213,7 +3227,7 @@ and judges such a rider as someone standing where the hull stands
 (`ride: None`, at the hull's origin, not moving), so the on-foot rule's
 jelly immersion (`Immersed`, `Maimed`, death at 3 s) or heat scorch (2.5 s)
 applies unchanged, with the ordinary `Died { cause: Cause::Anomaly }`. The
-placeholder has no `Seat`, so `interact_vehicle` ignores E there;
+placeholder has no `Seat`, so `interact_vehicle` ignores F there;
 `escape_wrecks`, chained after `wreck_hulls`, takes the key
 (`clear_just_pressed`, so nothing seats them again), steps the stalker out at
 `clear_exit`'s door spot (measured from the stowed `Seat`) and removes
@@ -3358,7 +3372,7 @@ production (test-only `add_message` calls left out):
 | `SaveTo` | `save/mod.rs` | `SavePlugin` | `request_autosave`, the F5 list (`ui/saves.rs`) | `save_progress` |
 | `LoadSave` | `save/mod.rs` | `SavePlugin` | the load list in the Zone (`ui/saves.rs`); `mourn`, a death on Chapter 4's walk, with the newest save | `begin_load` |
 | `ScanTraffic` | `gpu_scans/streaming.rs` | `GpuScansPlugin` | `admit_scans` (`Loading`, `Left`), `note_resident_scans` (`Landed`) | `trace_frame` (`frame_trace.rs`, only with `--trace-frames`) |
-| `AppExit` (Bevy) | | Bevy | `quit_on_q` (`main.rs:74-76`), GPU recovery (`gpu_scans/recovery.rs:66`) | `request_autosave` (`save/mod.rs`) |
+| `AppExit` (Bevy) | | Bevy | pause-menu confirmation (`ui/pause.rs`), opt-in F12 (`playtest_aid.rs`), GPU recovery (`gpu_scans/recovery.rs:66`) | `request_autosave` (`save/mod.rs`) |
 
 ```mermaid
 flowchart LR
@@ -3386,7 +3400,7 @@ flowchart LR
     AS["admit_scans"] --> ST(["ScanTraffic"])
     NR["note_resident_scans"] --> ST
     ST --> TF["trace_frame"]
-    Q["quit_on_q"] --> AX(["AppExit"])
+    Q["Confirmed Quit or agent F12"] --> AX(["AppExit"])
     AX --> SD["request_autosave"]
 ```
 
@@ -3594,7 +3608,7 @@ so the next change in the area can fix it.
 | **Probe** | The Golden Sphere's six inactive cameras at its centre (`ProbeFace`), rendering the cube faces its mirrors sample |
 | **Ramp** | `Surface::Ramp`, a pit's haul road at a constant grade |
 | **Relief** | A 64 x 64 height grid sampled from a diorama scan |
-| **Shroud** | The fog of war over unsurveyed ground (V lifts it) |
+| **Shroud** | The fog of war over unsurveyed ground (F7 lifts it) |
 | **Sphere layer** | `SPHERE_LAYER` (1): the render layer only the Golden Sphere is on, seen by the player's camera, not by the probe; its shadow twin is on `SPHERE_SHADOW_LAYER` (2), seen by the Sun alone |
 | **Stand-in** | A site's `low/` model, drawn everywhere the full scan is not; also the capsule or box the Golden Sphere's mirror traces for the stalker or a vehicle on modest GPUs |
 | **Tile** | A 128 m square of terrain, the unit of scenery and collider streaming |

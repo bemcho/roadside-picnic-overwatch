@@ -17,7 +17,7 @@ use bevy::ui::RelativeCursorPosition;
 use super::map::{MapFrame, MapHint, MapOverlay, MapSheet, on_map};
 use super::map_view::MapView;
 use super::text;
-use crate::world::{MAP_SIZE, METERS_PER_PIXEL, MapMarks, NOTE_CHARS, map};
+use crate::world::{MAP_SIZE, METERS_PER_PIXEL, MapMarks, NOTE_CHARS, SHEET_SIZE, sheet_world};
 
 /// A pin's size on screen, in pixels, and how close the pointer must be to
 /// count as on it.
@@ -51,13 +51,19 @@ pub(super) enum Drag {
 #[derive(Component)]
 pub(super) struct PinStroke;
 
-/// The world position (x, z) of a point of the map, a share of it.
+/// The world position (x, z) of a point of the sheet, a share of it.
 fn world_at(map_share: Vec2) -> Vec2 {
-    map(map_share.x * MAP_SIZE.x, map_share.y * MAP_SIZE.y)
+    sheet_world(map_share * SHEET_SIZE)
+}
+
+/// Whether a point of the map (a share of the sheet) lies on the sheet: zoomed
+/// out, the frame's black bars beside it are not map.
+fn on_sheet(share: Vec2) -> bool {
+    share.cmpge(Vec2::ZERO).all() && share.cmple(Vec2::ONE).all()
 }
 
 /// How many metres a pin's reach covers at this zoom, for a frame `width`
-/// pixels wide.
+/// pixels wide (at zoom 1 the frame spans the painted map's width).
 fn reach_metres(view: &MapView, width: f32) -> f32 {
     PIN_REACH / (width * view.zoom) * MAP_SIZE.x * METERS_PER_PIXEL
 }
@@ -148,7 +154,10 @@ pub(super) fn map_input(
             Drag::Sheet if size.min_element() > 0.0 => {
                 *view = view.dragged(motion.delta / size);
             }
-            Drag::Pin(index) => marks.move_to(index, world_at(view.to_map(at))),
+            Drag::Pin(index) => {
+                let share = view.to_map(at).clamp(Vec2::ZERO, Vec2::ONE);
+                marks.move_to(index, world_at(share));
+            }
             Drag::Sheet => {}
         }
     }
@@ -166,8 +175,13 @@ pub(super) fn map_input(
         *view = view.zoomed(notches, at);
         scroll.delta = Vec2::ZERO;
     }
-    let spot = world_at(view.to_map(at));
-    let pin = marks.nearest(spot, reach_metres(&view, size.x));
+    let share = view.to_map(at);
+    let spot = world_at(share);
+    let pin = if on_sheet(share) {
+        marks.nearest(spot, reach_metres(&view, size.x))
+    } else {
+        None
+    };
     if mouse.just_pressed(MouseButton::Left) {
         *drag = match (pin, let_go) {
             (_, true) => None,
@@ -179,7 +193,7 @@ pub(super) fn map_input(
     if mouse.just_pressed(MouseButton::Right) {
         match pin {
             Some(index) => marks.remove(index),
-            None if draft.0.is_none() && !marks.is_full() => {
+            None if draft.0.is_none() && !marks.is_full() && on_sheet(share) => {
                 draft.0 = Some(Draft {
                     at: spot,
                     note: String::new(),
@@ -286,7 +300,7 @@ pub(super) fn draw_pins(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::MARK_CAP;
+    use crate::world::{MARK_CAP, map};
 
     fn app() -> App {
         let mut app = App::new();
@@ -365,22 +379,32 @@ mod tests {
         for c in ["c", "a", "m", "p"] {
             type_key(&mut app, Key::Character(c.into()), Some(c));
         }
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyW);
+        let movement = [
+            KeyCode::KeyW,
+            KeyCode::KeyQ,
+            KeyCode::KeyE,
+            KeyCode::Digit2,
+            KeyCode::Digit3,
+        ];
+        for key in movement {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(key);
+        }
         app.update();
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
         assert!(
-            !app.world()
-                .resource::<ButtonInput<KeyCode>>()
-                .pressed(KeyCode::KeyW),
-            "WASD is blocked while the box has focus"
+            !keys.any_pressed(movement) && !keys.any_just_pressed(movement),
+            "typing a note consumes movement and roll keys"
         );
         type_key(&mut app, Key::Enter, Some("\r"));
         app.update();
         let marks = app.world().resource::<MapMarks>();
         assert_eq!(marks.marks().len(), 1);
         assert_eq!(marks.marks()[0].note, "camp");
-        assert!(marks.marks()[0].at.distance(world_at(Vec2::splat(0.5))) < 1e-3);
+        // The frame's middle at the default view is the painted map's middle.
+        let middle = map(MAP_SIZE.x / 2.0, MAP_SIZE.y / 2.0);
+        assert!(marks.marks()[0].at.distance(middle) < 1e-3);
         assert_eq!(app.world().resource::<MapDraft>().0, None);
     }
 
@@ -552,6 +576,56 @@ mod tests {
         let moved = app.world().resource::<MapMarks>().marks()[0].at;
         let target = world_at(view.to_map(Vec2::new(0.7, 0.6)));
         assert!(moved.distance(target) < 1e-2, "the pin follows the pointer");
+    }
+
+    fn point_at(app: &mut App, normalized: Vec2) {
+        let mut cursors = app.world_mut().query::<&mut RelativeCursorPosition>();
+        for mut cursor in cursors.iter_mut(app.world_mut()) {
+            cursor.normalized = Some(normalized);
+        }
+    }
+
+    #[test]
+    fn zoomed_out_the_black_bars_beside_the_sheet_take_no_pin() {
+        let mut app = app();
+        let out = MapView::default().zoomed(-50.0, Vec2::splat(0.5));
+        app.insert_resource(out);
+        // Left of the sheet (it spans about 0.23..0.77 of the frame's width).
+        point_at(&mut app, Vec2::new(-0.45, 0.0));
+        assert!(!on_sheet(out.to_map(Vec2::new(0.05, 0.5))));
+        right_click(&mut app);
+        assert_eq!(
+            app.world().resource::<MapDraft>().0,
+            None,
+            "no pin in the bar"
+        );
+        point_at(&mut app, Vec2::ZERO);
+        right_click(&mut app);
+        assert!(
+            app.world().resource::<MapDraft>().0.is_some(),
+            "on the sheet it does"
+        );
+    }
+
+    #[test]
+    fn a_pin_dragged_into_the_bars_stays_on_the_world() {
+        let mut app = app();
+        let out = MapView::default().zoomed(-50.0, Vec2::splat(0.5));
+        app.insert_resource(out);
+        let mut marks = MapMarks::default();
+        marks.place(world_at(out.to_map(Vec2::splat(0.5))), "p");
+        app.insert_resource(marks);
+        press_left(&mut app);
+        point_at(&mut app, Vec2::new(-0.45, 0.0));
+        slide(&mut app, Vec2::new(1.0, 0.0));
+        let at = app.world().resource::<MapMarks>().marks()[0].at;
+        // The clamp lands on the sheet's edge, which lies a few metres beyond the terrain's.
+        let half = SHEET_SIZE.x * METERS_PER_PIXEL / 2.0;
+        assert!(
+            at.abs().max_element() <= half + 1e-2,
+            "{at} is off the sheet"
+        );
+        assert!(on_sheet(crate::ui::map::on_map(at)));
     }
 
     #[test]

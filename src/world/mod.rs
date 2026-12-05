@@ -66,7 +66,7 @@ pub(crate) use cordon::{in_zone, inside_yard};
 pub(crate) use dressing::BOGS;
 pub(crate) use dressing::{Carryable, baked_spot, carryable, resolve_prop};
 #[cfg(test)]
-pub(crate) use dressing::{heft, row_count as dressing_row_count};
+pub(crate) use dressing::{heft, prop_spots, row_count as dressing_row_count};
 #[cfg(test)]
 pub(crate) use dump::{
     Ground, grade, in_yard, metal_distance, near_site, polyline_distance, zone_footprints,
@@ -84,7 +84,9 @@ pub(crate) use hydrology::SWAMP;
 pub(crate) use indoors::Indoors;
 #[cfg(test)]
 pub(crate) use map::RAILWAY;
-pub(crate) use map::{MAP_SIZE, METERS_PER_PIXEL, map, map_pixel};
+pub(crate) use map::{
+    MAP_SIZE, METERS_PER_PIXEL, PAINTED_AT, SHEET_SIZE, map, sheet_pixel, sheet_world,
+};
 #[cfg(test)]
 pub use marks::MARK_CAP;
 pub use marks::{MapMarks, NOTE_CHARS};
@@ -174,6 +176,7 @@ impl Plugin for WorldPlugin {
             MaterialPlugin::<base::CutawayMaterial>::default(),
             MaterialPlugin::<ramp_cut::RampCutMaterial>::default(),
             MaterialPlugin::<plants::PlantMaterial>::default(),
+            MaterialPlugin::<wildlife::ColloidMaterial>::default(),
             ground_fog::GroundFogRenderPlugin,
             shroud::ShroudPlugin,
             turrets::TurretPlugin,
@@ -255,7 +258,7 @@ impl Plugin for WorldPlugin {
                 weather::light_the_sky,
                 places::survey_around_stalker,
                 places::find_sites.run_if(resource_exists::<places::SitesFound>),
-                rescue::offer_rescue,
+                rescue::offer_rescue.before(crate::player::move_player),
                 rescue::flash_pad_beacons,
                 borscht::light_borscht_windows,
                 ground_fog::update_ground_fog,
@@ -329,8 +332,9 @@ impl Plugin for WorldPlugin {
                 wildlife::pose_dogs
                     .after(AnimationSystems)
                     .before(TransformSystems::Propagate),
+                wildlife::wring_dogs.after(wildlife::pose_dogs),
                 wildlife::ground_fallen_dogs
-                    .after(wildlife::pose_dogs)
+                    .after(wildlife::wring_dogs)
                     .before(TransformSystems::Propagate),
             )
                 .run_if(in_state(AppState::InGame)),

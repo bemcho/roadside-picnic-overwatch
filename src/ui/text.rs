@@ -42,13 +42,25 @@ pub const HUD_POSITION_PENDING: &str = "X: -- Y: -- Z: --";
 pub const PROGRESS_SAVED: &str = "Progress saved";
 
 /// Hint shown in the HUD corner.
-pub const HUD_CONTROLS_HINT: &str = "Click: move | Shift+Click: waypoint | WASD: steer | Hold LAlt: crouch | Ctrl: prone | Space: jump | B: roll | Wheel: zoom | Arrows/Edges/Middle-drag: pan | F: free camera | C: find stalker | H: rescue | M: map | F5: save | Hold T: time-lapse | N: mute | ESC: pause | Q: quit";
-pub const HUD_CONTROLS_MUTED: &str = "Click: move | Shift+Click: waypoint | WASD: steer | Hold LAlt: crouch | Ctrl: prone | Space: jump | B: roll | Wheel: zoom | Arrows/Edges/Middle-drag: pan | F: free camera | C: find stalker | H: rescue | M: map | F5: save | Hold T: time-lapse | N: unmute | ESC: pause | Q: quit";
-pub const HUD_DRIVER_CONTROLS: &str = "Click: drive | Shift+Click: waypoint | W/S: accelerate/reverse | A/D: steer | SPACE: brake | F: free camera | C: find stalker | H: rescue | M: map | F5: save | N: mute";
-pub const HUD_DRIVER_MUTED: &str = "Click: drive | Shift+Click: waypoint | W/S: accelerate/reverse | A/D: steer | SPACE: brake | F: free camera | C: find stalker | H: rescue | M: map | F5: save | N: unmute";
+pub fn controls_hint(driving: bool, muted: bool) -> String {
+    let movement = if driving {
+        "W/S accelerate or reverse | A/D steer | Space brake | F exit | Click to drive"
+    } else {
+        "WASD move | Shift run | Space jump | Alt crouch | Ctrl crawl\nRoll: Q left | E right | 2 forward | 3 back (tap short, hold 2s for full distance)"
+    };
+    let sound = if muted { "unmute" } else { "mute" };
+    format!("{movement}\nP free camera | C follow | M map | N {sound} | Esc pause / quit")
+}
 /// Shown while the view roams away from the stalker.
-pub const HUD_FREE_CAMERA: &str = "FREE CAMERA - F or C: follow the stalker";
-pub const HUD_ENTER_VEHICLE: &str = "Press E to enter vehicle";
+pub const HUD_FREE_CAMERA: &str = "FREE CAMERA - P or C: follow the stalker";
+pub const HUD_LIFT: &str = "F: lift the full empty";
+pub const HUD_STASH: &str = "F: put carried items in the stash";
+pub const HUD_RETRIEVE: &str = "F: retrieve the last item from the stash";
+/// A few steps from the stash locker, out of F's reach: what F will do there.
+pub const HUD_STASH_TIP: &str = "Step up to the stash locker: F puts what you carry in the stash";
+pub const HUD_RETRIEVE_TIP: &str =
+    "Step up to the stash locker: F takes back the last thing stored";
+pub const HUD_ENTER_VEHICLE: &str = "Press F to enter vehicle";
 /// The rescue helicopter's menu by its pad, and the call out in the Zone.
 pub const RESCUE_MENU_TITLE: &str = "EXTRACT FROM THE ZONE";
 pub const RESCUE_NOTHING: &str = "Nothing of ours is out in the Zone.";
@@ -62,11 +74,11 @@ pub const RESCUE_SETTING_DOWN: &str = "Rescue helicopter: setting down";
 pub fn rescue_option(number: usize, title: &str) -> String {
     format!("{number}  {title}")
 }
-pub const HUD_EXIT_VEHICLE: &str = "Press E to exit vehicle";
+pub const HUD_EXIT_VEHICLE: &str = "Press F to exit vehicle";
 /// Aboard a hull the witches' jelly is sinking: out before it has them.
-pub const HUD_SUNK_IN_JELLY: &str = "The jelly has the wheels. Get out! (E)";
+pub const HUD_SUNK_IN_JELLY: &str = "The jelly has the wheels. Get out! (F)";
 /// Aboard a hull stopped on a heat patch, its tyres burst: out before it scalds them.
-pub const HUD_STUCK_ON_HEAT: &str = "The tyres have burst and the floor is scalding. Get out! (E)";
+pub const HUD_STUCK_ON_HEAT: &str = "The tyres have burst and the floor is scalding. Get out! (F)";
 
 /// A described thing: its name and a line or two about it.
 pub struct Entry {
@@ -90,7 +102,7 @@ Shadow|SHADOW|A tyre shadow points toward the sun.|Silent.|Harmless.
 Lightning|GREEN LIGHTNING|Lilac sparks precede bolts; linked arcs leave glass streaks.|Rising buzz, crack and thunder.|Strikes every 9 s, even nuts; the prone are safe.
 HeatPatch|HEAT PATCH|Wavering air over cracked, dry soil.|A whine; dry grass crackles underfoot.|A nut glows. Flesh scorches after 2.5 seconds.
 CrawlingShimmer|CRAWLING SHIMMER|A drifting, refracting lump of air.|Ticks like a clock.|Takes whatever moves; hold perfectly still.
-WATCH THE GROUND.  TEST WITH A NUT.  COME BACK ALIVE."#;
+SOME GIVE NO SIGN UNTIL SOMETHING FALLS IN.  WATCH THE GROUND.  TEST WITH A NUT.  COME BACK ALIVE."#;
 
 pub const ARTIFACT_READOUT_LABEL: &str = "RECOVERED ARTIFACT";
 
@@ -296,7 +308,7 @@ pub const HANGAR: Entry = Entry {
 };
 pub const LOCKER: Entry = Entry {
     title: "Stash locker",
-    description: "A steel locker against the hangar wall. E beside it leaves what you carry; with empty hands, E takes the last thing back.",
+    description: "A steel locker against the hangar wall. F beside it leaves what you carry; with empty hands, F takes the last thing back.",
 };
 pub const CHECKPOINT: Entry = Entry {
     title: "UN checkpoint",
@@ -332,7 +344,7 @@ pub const COAST: Entry = Entry {
 };
 pub const VEHICLE: Entry = Entry {
     title: "Armored vehicle",
-    description: "The stalkers' armored car. Press E beside it to get in, then click to drive.",
+    description: "The stalkers' armored car. Press F beside it to get in, then click to drive.",
 };
 pub const GUARD: Entry = Entry {
     title: "UN soldier",
@@ -521,7 +533,10 @@ pub const MAP_NOTE_CARET: &str = "_";
 pub const MAP_BIRD: [&str; 2] = ["v", "-"];
 
 /// Hint shown in the pause menu.
-pub const PAUSE_HINT: &str = "ESC: resume | L: load game | F5: save";
+pub const PAUSE_QUIT: &str = "Quit";
+pub const PAUSE_CONFIRM: &str = "Are you sure you want to quit?";
+pub const PAUSE_CANCEL: &str = "Cancel";
+pub const PAUSE_HINT: &str = "Esc resume | L load | F5 save\nClick to move | Shift+click to queue | Wheel to zoom\nArrows / middle drag to pan | H rescue | Hold T for time-lapse";
 
 // The save menu (`ui/saves.rs`).
 pub const SAVE_LOAD_TITLE: &str = "LOAD GAME";
@@ -748,16 +763,16 @@ pub const CHAPTER_ONE_TITLE: &str = "Chapter 1: The full empty";
 
 /// What to do now in Chapter 1, indexed like `story::Stage`.
 pub const CHAPTER_ONE_OBJECTIVES: [&str; 12] = [
-    "Kirill and Tender wait by the galosh in the yard. Board it (E).",
+    "Kirill and Tender wait by the galosh in the yard. Board it (F).",
     "Fly slow ahead along the markers into the Zone (click ahead on the road).",
     "Stop and hold still until it passes.",
     "Keep along the markers to the last one, the twenty-seventh.",
     "Past the last marker nobody vouches for the way. Throw nuts (G) toward the Garage, find the bald and fly around it.",
     "A bald lies across the way. Fly round it, wide, to the Garage.",
-    "Set the galosh down by the Garage and climb off (E).",
+    "Set the galosh down by the Garage and climb off (F).",
     "Find the full empty in the Garage. Mind the pit, and keep Kirill close.",
     "Lift it with Kirill.",
-    "Carry the full empty to the galosh, slowly, and load it (E).",
+    "Carry the full empty to the galosh, slowly, and load it (F).",
     "Kirill has set the course recorder: the galosh flies the same way home.",
     "Chapter 1 is done.",
 ];

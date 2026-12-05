@@ -177,7 +177,8 @@ pub(super) fn collect_on_foot(
         && !slung
         && !scene.is_some_and(|scene| *scene.get() == CutScene::Playing)
         && !keys.any_pressed([KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD])
-        && !keys.any_just_pressed([KeyCode::Space, KeyCode::KeyB, KeyCode::KeyE, KeyCode::KeyH]);
+        && crate::player::actions::RollDirection::pressed(&keys).is_none()
+        && !keys.any_just_pressed([KeyCode::Space, KeyCode::KeyF, KeyCode::KeyH]);
     if !allowed {
         motion.cancel_pickup();
         *refused = None;
@@ -418,7 +419,15 @@ mod tests {
 
     #[test]
     fn avatar_pickup_action_takeovers_and_post_contact_movement() {
-        for takeover in [KeyCode::Space, KeyCode::KeyB, KeyCode::KeyE, KeyCode::KeyH] {
+        for takeover in [
+            KeyCode::Space,
+            KeyCode::Digit2,
+            KeyCode::Digit3,
+            KeyCode::KeyQ,
+            KeyCode::KeyE,
+            KeyCode::KeyF,
+            KeyCode::KeyH,
+        ] {
             let mut app = app();
             lay(&mut app, 3, Vec3::ZERO);
             let stalker = spawn_stalker(&mut app);

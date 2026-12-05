@@ -271,7 +271,7 @@ pub(super) fn wreck_hulls(
 type StrandedWrecks<'w, 's> =
     Query<'w, 's, (&'static Transform, &'static Stowed), (With<Stranded>, Without<Player>)>;
 
-/// Gets the crew out of a wreck that stranded them, on E: they step down
+/// Gets the crew out of a wreck that stranded them, on F: they step down
 /// beside it, into whatever the anomaly does to someone standing there.
 pub(super) fn escape_wrecks(
     mut commands: Commands,
@@ -280,7 +280,7 @@ pub(super) fn escape_wrecks(
     wrecks: StrandedWrecks,
     mut drivers: Drivers,
 ) {
-    if !keys.just_pressed(KeyCode::KeyE) {
+    if !keys.just_pressed(KeyCode::KeyF) {
         return;
     }
     for (stalker, driving, feet, locomotion, visibility) in &mut drivers {
@@ -288,7 +288,7 @@ pub(super) fn escape_wrecks(
             continue;
         };
         // Taken here, so `interact_vehicle` doesn't seat them again.
-        keys.clear_just_pressed(KeyCode::KeyE);
+        keys.clear_just_pressed(KeyCode::KeyF);
         let at = (pose, &stowed.seat, terrain.as_ref());
         // With every door blocked, out where the hull stands: the wreck's
         // collider then pushes them clear.
@@ -1156,7 +1156,7 @@ mod tests {
 
     /// The stalker at the wheel of a car the witches' jelly (row 3) has just
     /// sunk, a tenth of a second a frame, with the anomalies judging them
-    /// and E to press: the jelly lies under its back wheels, so the doors
+    /// and F to press: the jelly lies under its back wheels, so the doors
     /// open onto dry ground.
     fn sunk_in_jelly() -> (App, Entity, Entity) {
         use std::time::Duration;
@@ -1237,14 +1237,14 @@ mod tests {
     }
 
     #[test]
-    // Out with E after a second: on foot beside the sunk car, maimed by the
+    // Out with F after a second: on foot beside the sunk car, maimed by the
     // colloid they waded out of, and alive.
     fn a_driver_getting_out_of_a_sunk_car_in_time_lives() {
         let (mut app, car, stalker) = sunk_in_jelly();
         assert!(deaths_over(&mut app, 1.0).is_empty());
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyE);
+            .press(KeyCode::KeyF);
         let died = deaths_over(&mut app, 0.1);
         let world = app.world();
         assert!(died.is_empty());
@@ -1267,7 +1267,7 @@ mod tests {
         assert!(feet.xz().distance(car_at.xz()) > 1.0, "beside the car");
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .release(KeyCode::KeyE);
+            .release(KeyCode::KeyF);
         assert!(deaths_over(&mut app, 4.0).is_empty(), "alive on foot");
         assert!(
             app.world().get::<Driving>(stalker).is_none(),

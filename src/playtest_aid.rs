@@ -140,6 +140,10 @@ pub struct PlaytestAidPlugin;
 
 impl Plugin for PlaytestAidPlugin {
     fn build(&self, app: &mut App) {
+        if std::env::args().any(|arg| arg == "--agent-playtest") {
+            info!("Agent playtest quit shortcut: F12");
+            app.add_systems(Update, agent_quit.run_if(in_state(AppState::InGame)));
+        }
         let aid = match Aid::parse(std::env::args().skip(1)) {
             Ok(aid) => aid,
             Err(reason) => {
@@ -168,6 +172,19 @@ impl Plugin for PlaytestAidPlugin {
                 )
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+fn agent_quit(
+    mut keyboard: MessageReader<bevy::input::keyboard::KeyboardInput>,
+    mut exits: MessageWriter<AppExit>,
+) {
+    // Listen to the hardware events so a map note can still consume normal gameplay keys.
+    if keyboard
+        .read()
+        .any(|key| key.key_code == KeyCode::F12 && key.state.is_pressed() && !key.repeat)
+    {
+        exits.write(AppExit::Success);
     }
 }
 
