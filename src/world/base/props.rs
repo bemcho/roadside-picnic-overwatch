@@ -187,10 +187,11 @@ fn spawn_locker(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
-    let steel = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.27, 0.31, 0.22),
-        metallic: 0.5,
-        perceptual_roughness: 0.62,
+    // Light enamel and dark pulls keep the door hardware legible under the hangar lamps.
+    let enamel = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.74, 0.77, 0.65),
+        metallic: 0.0,
+        perceptual_roughness: 0.58,
         ..default()
     });
     let dark = materials.add(StandardMaterial {
@@ -199,8 +200,8 @@ fn spawn_locker(
         ..default()
     });
     let body = meshes.add(Cuboid::new(LOCKER_SIZE.x, LOCKER_SIZE.y, LOCKER_SIZE.z));
-    let seam = meshes.add(Cuboid::new(0.012, LOCKER_SIZE.y - 0.1, 0.012));
-    let handle = meshes.add(Cuboid::new(0.03, 0.22, 0.03));
+    let seam = meshes.add(Cuboid::new(0.022, LOCKER_SIZE.y - 0.1, 0.012));
+    let handle = meshes.add(Cuboid::new(0.055, 0.27, 0.065));
     let front = LOCKER_SIZE.z / 2.0 + 0.006;
     interior
         .spawn((
@@ -218,7 +219,7 @@ fn spawn_locker(
         .with_children(|locker| {
             locker.spawn((
                 Mesh3d(body),
-                MeshMaterial3d(steel),
+                MeshMaterial3d(enamel),
                 Transform::from_xyz(0.0, LOCKER_SIZE.y / 2.0, 0.0),
             ));
             locker.spawn((
@@ -230,7 +231,7 @@ fn spawn_locker(
                 locker.spawn((
                     Mesh3d(handle.clone()),
                     MeshMaterial3d(dark.clone()),
-                    Transform::from_xyz(side * 0.07, 0.95, front + 0.012),
+                    Transform::from_xyz(side * 0.10, 0.95, front + 0.03),
                 ));
             }
         });

@@ -14,8 +14,12 @@ const CROUCH: Body = Body {
 };
 const LANDING_SECONDS: f32 = 0.2;
 
-pub(super) const ROLL_SECONDS: f32 = 0.8;
-pub(super) const ROLL_SPEED: f32 = 7.5;
+const ROLL_CLIP_SECONDS: f32 = 0.8;
+const ROLL_SPEED: f32 = 7.5;
+const FULL_ROLL_METRES: f32 = ROLL_SPEED * ROLL_CLIP_SECONDS;
+const TAP_ROLL_METRES: f32 = FULL_ROLL_METRES / 3.0;
+const TAP_WINDOW: f32 = 0.1;
+const FULL_HOLD_SECONDS: f32 = 2.0;
 /// The tumble sweeps a wider silhouette than a standing body. A conservative
 /// upright cylinder encloses the sampled skinned roll without tipping through
 /// the floor or an obstacle.
@@ -40,19 +44,26 @@ pub(crate) enum RollDirection {
 pub(crate) struct RollState {
     pub(super) direction: Vec2,
     pub(crate) pose: RollDirection,
-    pub(crate) elapsed: f32,
+    held_seconds: f32,
+    released: bool,
+    /// Progress through the single authored tumble, expressed in tap-distance metres.
+    tumble_metres: f32,
 }
 
 impl RollDirection {
     pub(crate) fn pressed(keys: &ButtonInput<KeyCode>) -> Option<Self> {
-        [
-            (KeyCode::Digit2, Self::Forward),
-            (KeyCode::Digit3, Self::Back),
-            (KeyCode::KeyQ, Self::Left),
-            (KeyCode::KeyE, Self::Right),
-        ]
-        .into_iter()
-        .find_map(|(key, pose)| keys.just_pressed(key).then_some(pose))
+        [Self::Forward, Self::Back, Self::Left, Self::Right]
+            .into_iter()
+            .find(|pose| keys.just_pressed(pose.key()))
+    }
+
+    fn key(self) -> KeyCode {
+        match self {
+            Self::Forward => KeyCode::Digit2,
+            Self::Back => KeyCode::Digit3,
+            Self::Left => KeyCode::KeyQ,
+            Self::Right => KeyCode::KeyE,
+        }
     }
 
     pub(super) fn start(self, facing: Vec2) -> RollState {
@@ -68,24 +79,56 @@ impl RollDirection {
         RollState {
             direction,
             pose: self,
-            elapsed: 0.0,
+            held_seconds: 0.0,
+            released: false,
+            tumble_metres: 0.0,
         }
     }
 }
 
 impl RollState {
+    pub(super) fn read_key(&mut self, keys: &ButtonInput<KeyCode>) {
+        let key = self.pose.key();
+        self.released |=
+            !keys.pressed(key) || (self.tumble_metres > 0.0 && keys.just_released(key));
+    }
+
+    pub(super) fn finished(self) -> bool {
+        self.tumble_metres >= TAP_ROLL_METRES
+    }
+
+    pub(super) fn clip_time(self) -> f32 {
+        ROLL_CLIP_SECONDS * (self.tumble_metres / TAP_ROLL_METRES)
+    }
+
+    /// The opening burst and the recovery both travel at dodge speed. While
+    /// held, spread the remainder of the tumble and the extra metres over 2 s.
     pub(super) fn advance(&mut self, requested: Vec2, dt: f32) -> f32 {
-        let dt = dt.clamp(0.0, ROLL_SECONDS - self.elapsed);
-        if self.elapsed > 0.0
+        let before = self.tumble_metres;
+        let mut extension = 0.0;
+        let step = if self.released {
+            let step = dt.min((TAP_ROLL_METRES - before) / ROLL_SPEED);
+            self.tumble_metres = (before + ROLL_SPEED * dt).min(TAP_ROLL_METRES);
+            step
+        } else {
+            let old = self.held_seconds;
+            self.held_seconds = (old + dt).min(FULL_HOLD_SECONDS);
+            let extending = |t: f32| ((t - TAP_WINDOW) / (FULL_HOLD_SECONDS - TAP_WINDOW)).max(0.0);
+            let fraction = extending(self.held_seconds);
+            self.tumble_metres = self.held_seconds.min(TAP_WINDOW) * ROLL_SPEED
+                + fraction * (TAP_ROLL_METRES - TAP_WINDOW * ROLL_SPEED);
+            extension = (fraction - extending(old)) * (FULL_ROLL_METRES - TAP_ROLL_METRES);
+            self.held_seconds - old
+        };
+        if before > 0.0
             && let Some(requested) = requested.try_normalize()
         {
             let angle = self.direction.angle_to(requested);
             self.direction =
-                Vec2::from_angle(angle.clamp(-ROLL_STEER_RATE * dt, ROLL_STEER_RATE * dt))
+                Vec2::from_angle(angle.clamp(-ROLL_STEER_RATE * step, ROLL_STEER_RATE * step))
                     .rotate(self.direction);
         }
-        self.elapsed += dt;
-        dt
+        self.tumble_metres - before + extension
     }
 }
 

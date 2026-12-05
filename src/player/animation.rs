@@ -662,7 +662,7 @@ pub(super) fn animate_stalker(
         }
         // Authoritative clocks also restore the exact pose after culling.
         let action_age = match pose {
-            Pose::Roll(_) => locomotion.roll.map(|roll| roll.elapsed),
+            Pose::Roll(_) => locomotion.roll.map(|roll| roll.clip_time()),
             Pose::Pickup => locomotion.pickup.map(|pickup| pickup.elapsed),
             _ => None,
         };
