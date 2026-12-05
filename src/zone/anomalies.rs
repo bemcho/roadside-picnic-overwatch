@@ -9,6 +9,7 @@
 
 use std::collections::BTreeSet;
 
+use bevy::diagnostic::FrameCount;
 use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
@@ -661,11 +662,13 @@ const PASSAGE_JUMP: f32 = 12.0;
 
 /// Where the stalker's passage stood in the last frame, and what carried
 /// it (the vehicle at the wheel, none on foot): the segment to the next
-/// frame's is what they travelled.
+/// frame's is what they travelled. `frame` is the frame it was read in: a
+/// pause (the system does not run) or a load made meanwhile breaks the chain.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Passage {
     by: Option<Entity>,
     at: Vec3,
+    frame: u32,
 }
 
 /// The stalker, unless a rescue has them slung.
@@ -694,12 +697,13 @@ fn passage_finds(kind: AnomalyKind) -> bool {
 /// The stalker's passage this frame: their own place on foot, or the hull
 /// of the vehicle they drive while it is under way (its autopilot or a click
 /// order too); none in a parked car or a wreck.
-fn passage_of(stalkers: &Wanderers, mounts: &Mounts) -> Option<Passage> {
+fn passage_of(stalkers: &Wanderers, mounts: &Mounts, frame: u32) -> Option<Passage> {
     let (pose, driving) = stalkers.single().ok()?;
     let Some(Driving(vehicle)) = driving else {
         return Some(Passage {
             by: None,
             at: pose.translation,
+            frame,
         });
     };
     let (hull, parts) = mounts.get(*vehicle).ok()?;
@@ -707,6 +711,7 @@ fn passage_of(stalkers: &Wanderers, mounts: &Mounts) -> Option<Passage> {
     moving.then(|| Passage {
         by: Some(*vehicle),
         at: hull.translation(),
+        frame,
     })
 }
 
@@ -721,13 +726,14 @@ pub(super) fn find_passage(
     (stalkers, mounts): (Wanderers, Mounts),
     field: AnomalyField,
     found: Query<(), With<Found>>,
+    frames: Res<FrameCount>,
     mut last: Local<Option<Passage>>,
 ) {
     // The bodies are being brought home: this step is a jump, not travel.
     let now = if bringing_home(homeward) {
         None
     } else {
-        passage_of(&stalkers, &mounts)
+        passage_of(&stalkers, &mounts, frames.0)
     };
     let before = last.take();
     let Some(now) = now else {
@@ -735,7 +741,11 @@ pub(super) fn find_passage(
     };
     *last = Some(now);
     let from = before
-        .filter(|before| before.by == now.by && before.at.distance(now.at) <= PASSAGE_JUMP)
+        .filter(|before| {
+            before.by == now.by
+                && before.frame + 1 == now.frame
+                && before.at.distance(now.at) <= PASSAGE_JUMP
+        })
         .map_or(now.at, |before| before.at);
     for hit in field.swept(from, now.at) {
         if passage_finds(hit.kind) && !found.contains(hit.entity) {
@@ -1832,6 +1842,7 @@ mod tests {
             .add_message::<Respawn>()
             .add_message::<LoadSave>()
             .init_resource::<Discoveries>()
+            .init_resource::<FrameCount>()
             .add_systems(Update, record_finds());
         app.world_mut()
             .spawn(Anomaly::new(AnomalyKind::MosquitoBald, 5));
@@ -2053,6 +2064,7 @@ mod tests {
         let mut world = World::new();
         world.init_resource::<Messages<Respawn>>();
         world.init_resource::<Messages<LoadSave>>();
+        world.init_resource::<FrameCount>();
         for (kind, index, x) in [
             (AnomalyKind::Shadow, 1, 0.0),
             (AnomalyKind::SilverCobweb, 2, 100.0),
@@ -2074,6 +2086,7 @@ mod tests {
 
     /// Runs `find_passage` for one frame, and says which rows are found so far.
     fn pass(world: &mut World) -> Vec<u16> {
+        world.resource_mut::<FrameCount>().0 += 1;
         world
             .run_system_cached(find_passage)
             .expect("the system runs");
@@ -2230,6 +2243,14 @@ mod tests {
             .id();
         world.entity_mut(stalker).insert(Driving(boat));
         assert!(pass(&mut world).is_empty(), "boarding is not a crossing");
+
+        // A pause runs no frame of the system: a load made then is a jump.
+        let mut world = passage_world();
+        let stalker = walker(&mut world, Vec3::new(-3.0, 0.0, 0.0));
+        pass(&mut world);
+        world.resource_mut::<FrameCount>().0 += 40;
+        move_to(&mut world, stalker, Vec3::new(3.0, 0.0, 0.0));
+        assert!(pass(&mut world).is_empty(), "frames passed unseen");
     }
 
     #[test]
@@ -2242,6 +2263,7 @@ mod tests {
             .add_message::<LoadSave>()
             .init_resource::<Discoveries>()
             .init_resource::<super::super::ZoneRun>()
+            .init_resource::<FrameCount>()
             .add_systems(Update, record_finds());
         let shadow = app
             .world_mut()
