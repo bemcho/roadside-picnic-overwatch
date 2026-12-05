@@ -92,6 +92,12 @@ impl Footprint {
         offset.length() - self.reach_toward(offset)
     }
 
+    /// How wide it is across: twice the mean reach, whatever the outline's
+    /// wobble (cheap, and the same for a given row every frame).
+    pub(crate) fn span(&self) -> f32 {
+        2.0 * self.radius
+    }
+
     /// The farthest it can reach on any bearing, at most, without sampling:
     /// the radius with the outline's amplitudes added.
     pub(crate) fn bound(&self) -> f32 {
@@ -121,6 +127,55 @@ impl Footprint {
                 direction * self.reach_toward(direction)
             })
             .collect()
+    }
+}
+
+/// An anomaly's size class, by its span across (`Footprint::span`): xs, s, m,
+/// l, xl and xxl start at 5, 10, 20, 40, 70 and 100 m. Anything under 5 m
+/// (a cobweb, a jelly) is xs, anything past 100 m xxl. What sounds carry is
+/// by class (`sound_reach`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum SizeClass {
+    Xs,
+    S,
+    M,
+    L,
+    Xl,
+    Xxl,
+}
+
+impl SizeClass {
+    pub(crate) const ALL: [Self; 6] = [Self::Xs, Self::S, Self::M, Self::L, Self::Xl, Self::Xxl];
+    /// The span across, in meters, each class starts at.
+    pub(crate) const STARTS: [f32; 6] = [5.0, 10.0, 20.0, 40.0, 70.0, 100.0];
+
+    /// The class of a span across, in meters.
+    pub(crate) fn of_span(span: f32) -> Self {
+        let class = Self::STARTS.iter().rposition(|&start| span >= start);
+        Self::ALL[class.unwrap_or(0)]
+    }
+
+    /// The class of `footprint`.
+    pub(crate) fn of(footprint: Footprint) -> Self {
+        Self::of_span(footprint.span())
+    }
+
+    /// Meters past its edge an anomaly of this class's main voice carries
+    /// (`audio/falloff.rs` takes it as `Reach::Within`): 3 m for xs to 25 m
+    /// for xxl, the farthest any anomaly is heard. Its other voices keep
+    /// their ratio to the main one, and its one-shots (a bald's slam, a
+    /// ghost's gust, a bolt's crack, the tells' pops and crackles) carry it.
+    const SOUND_REACH: [f32; 6] = [3.0, 6.0, 10.0, 15.0, 20.0, 25.0];
+
+    /// Meters past its edge an anomaly of this class is heard (`SOUND_REACH`).
+    pub(crate) fn sound_reach(self) -> f32 {
+        Self::SOUND_REACH[self as usize]
+    }
+
+    #[cfg(test)]
+    /// The span across, in meters, this class starts at.
+    pub(crate) fn start(self) -> f32 {
+        Self::STARTS[self as usize]
     }
 }
 
@@ -187,6 +242,36 @@ mod tests {
         assert_eq!(disc.extent(), 13.5);
         assert_eq!(Shape::ROUND.wobble(), 0.0);
         assert_eq!(Footprint::from(4.5), Footprint::round(4.5));
+    }
+
+    #[test]
+    fn the_class_is_the_spans_from_xs_at_5_m_to_xxl_at_100_m() {
+        assert_eq!(SizeClass::STARTS[0], 5.0);
+        assert_eq!(SizeClass::STARTS[5], 100.0);
+        for (i, class) in SizeClass::ALL.into_iter().enumerate() {
+            assert_eq!(class.start(), SizeClass::STARTS[i]);
+            assert_eq!(SizeClass::of_span(class.start()), class);
+            if let Some(&next) = SizeClass::STARTS.get(i + 1) {
+                assert_eq!(SizeClass::of_span(next - 0.01), class);
+            }
+        }
+        // Under 5 m is xs, past 100 m is xxl.
+        assert_eq!(SizeClass::of_span(1.0), SizeClass::Xs);
+        assert_eq!(SizeClass::of_span(0.0), SizeClass::Xs);
+        assert_eq!(SizeClass::of_span(250.0), SizeClass::Xxl);
+    }
+
+    #[test]
+    fn a_footprints_class_comes_from_its_span_not_its_outline() {
+        // A 9 m bald (4.5 m radius) spans 9 m: xs; a 13.5 m one 27 m: m.
+        assert_eq!(SizeClass::of(Footprint::round(4.5)), SizeClass::Xs);
+        assert_eq!(SizeClass::of(Footprint::round(13.5)), SizeClass::M);
+        assert_eq!(SizeClass::of(Footprint::round(31.5)), SizeClass::L);
+        assert_eq!(SizeClass::of(Footprint::round(50.0)), SizeClass::Xxl);
+        let wobbly = Footprint::new(9.5, [0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(wobbly.span(), 19.0);
+        assert_eq!(SizeClass::of(wobbly), SizeClass::S);
+        assert_eq!(SizeClass::of_span(2.0 * wobbly.extent()), SizeClass::M);
     }
 
     #[test]

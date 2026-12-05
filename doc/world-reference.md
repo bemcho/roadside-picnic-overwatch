@@ -1968,7 +1968,7 @@ the stalker stands still.
 
   | Kind | Look | Sound | Behaviour |
   |---|---|---|---|
-  | Bald | weeds, grass and reeds pressed outwards; metal scraps squashed thin | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach |
+  | Bald | weeds, grass and reeds pressed outwards; metal scraps squashed thin | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach; its thrum is heard 3 to 15 m from its edge by its size |
   | Grinder | stems bent into a spiral, wrung sheet metal; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
   | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
   | Burning fluff | 18 white tufts drifting on the `Wind`; pillars of vapor rising from the patch (see below) | silent | burns the unsuited |
@@ -2739,7 +2739,8 @@ the stalker stands still.
   Landing sends `NutLanded` (`Landing::Ground`, `Water` over 5 cm of water or
   the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce
   (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and
-  the nut's crunch (heard to 160 m). A bald presses the nut flat and throws
+  the nut's crunch (heard to the bald's class reach past its edge, 3–25 m).
+  A bald presses the nut flat and throws
   eight mud clods into the air (up to about 0.6 m high). They fall within
   0.75 s; a crater stays on the terrain, not a circle marking the full
   footprint. The terrain mesh cannot be cut, so depth is mesh and shading
@@ -3355,7 +3356,8 @@ the stalker stands still.
   its edge, back to 1 over `FADE` 6 m, eased over about a second. Hushes:
   grinder 20 m and bald 15 m (both stems), a bolt 30 m only in its 1.5 s
   warning and for `STRUCK_HUSH` 5 s after a strike, jelly 8 m and heat 12 m
-  (insects only); a sleeper not yet woken hushes nothing. The insects play
+  (insects only); a sleeper not yet woken hushes nothing. These distances
+  are not class-scaled: the hush is an absence of ambience, not an anomaly voice. The insects play
   by day only (times `WorldClock::daylight`). The stems keep playing while
   paused, as the single loop did. The base and the birds play at the fixed
   `MIX_GAIN` 7.4689, the gain that once brought their mix (with the wind in
@@ -3407,9 +3409,34 @@ the stalker stands still.
   N mutes the wind; every clip leaves with the Zone.
   *Anomaly voices* (`audio/anomalies.rs`, all clips made once at startup in
   `AnomalySounds`): one looping spatial voice per (anomaly, `Hum`) heard at
-  the listener's ear, culled past `CULL` 60 m from the edge; its gain is
-  peak x `falloff::gain(across, Reach::Within(reach))` x the phase factor,
-  spatial scale 1/60 (so the gain, not the panner, fades it). Loops (reach from the edge, peak): bald
+  the listener's ear, culled past `CULL` 25 m from the edge; its gain is
+  peak x `falloff::gain(across, Reach::Within(carries))` x the phase factor,
+  spatial scale 1/`PAN_REACH` 75 (so the gain, not the panner, fades it).
+  Revisit this scale in slice 2: a wobbled xxl footprint could reach 67.5 m
+  from its centre, so with 25 m of sound reach the panner needs about 92.5 m.
+  *Size class and reach:* every anomaly voice carries 3 to 25 m past the
+  anomaly's edge by its size class (`footprint::SizeClass`, from the
+  footprint's span across, twice the mean radius `Footprint::span`: xs, s, m,
+  l, xl, xxl start at 5, 10, 20, 40, 70, 100 m; under 5 m is xs). This
+  uses the mean diameter, not twice the sampled maximum radius
+  (`Footprint::extent`): using extent would change the class of 56 of the
+  773 rows. Confirm mean vs maximum diameter, and class starts vs nominal
+  sizes, with the user before slice 2; the present rule stays as written. A class's
+  main-voice reach (`SizeClass::sound_reach`) is 3, 6, 10, 15, 20, 25 m. A
+  kind's main voice (a bald's thrum, the grinder's creak, the jelly's fizz, the
+  ghost's whistle, the bolt's buzz, the heat whine, the shimmer's tick) carries
+  that reach; its other voices keep their ratio to it (`Hum::carries`: a bald's
+  hiss is 6/15 of its thrum, 1.2 m for an xs bald, 10 m for an xxl one). The
+  one-shots (a bolt's crack and thunder, a bald's slam, a
+  ghost's gust, the jelly's pops, a torn cobweb's crackle, the heat patch's
+  dry grass) carry the main reach of their anomaly, measured from its edge, and
+  are silent past it. The story's rows go by class like the rest (the balds
+  there are xs: 3 m). The flies on remains keep their own 12 m. The baked rows
+  (773, including saturation rows 153–772): 204 xs, 121 s, 283 m, 165 l,
+  none xl or xxl yet; balds 3, 10 or 15 m, heat patches 6 or 10, ghosts and
+  shimmers 3, 6 or 10, grinders, lightning, jelly and cobwebs 3; the silent
+  fluff and shadow have class reaches of 6 and 3 m respectively. Loops (the base reach at which the
+  ratio is taken, peak; the table above scales them): bald
   hum, 31 and 31.3 Hz with harmonics beating at 0.3 Hz plus a 62/62.6 Hz
   octave pair as loud as the fundamental, for laptop speakers (15 m, 0.9) and inflow
   hiss (6 m, 0.35); fed grinder creak, fading over `SETTLING` 90 s after a
@@ -3418,13 +3445,15 @@ the stalker stands still.
   (30 m, 0.7); bolt buzz, 100 Hz odd harmonics and sparks, rising over the
   1.5 s warning (30 m, 0.8); heat tinnitus whine at 6.2 kHz (5 m, 0.25);
   shimmer ticking seven a second with a breeze while it drifts (20 m, 0.6);
-  flies over a `Swarm` by day (12 m, 0.5). Fluff, cobweb and shadow have no
+  flies over a `Swarm` by day (12 m, 0.5; not scaled). Fluff, cobweb and shadow have no
   loop; a sleeper not yet woken is silent. One-shots (`AnomalyCue`): a bolt's
-  crack and thunder once per strike, whichever pole reports it (full within
-  40 m, gone by 250); a bald's slam (the nut slam's clip, `nuts.rs`) for any
-  bald discharge except one with a nut slam within 9 m that frame, so a nut
+  crack and thunder once per strike, whichever pole reports it (the bolt's
+  class reach from its edge); a bald's slam (the nut slam's clip, `nuts.rs`) for any
+  bald discharge except one with a nut slam within twice `LARGEST_BALD`
+  (63 m) that frame, so a nut
   never slams twice; a ghost's gust as it starts to whirl, which also
-  flushes sparrows (`CreatureSound` `Wings`); a pop as each jelly bubble
+  emits the sparrow `CreatureSound` `Wings` audio cue within the 25 m cull
+  (formerly 60 m, no change to bird movement); a pop as each jelly bubble
   bursts (`Bubble::bursts`); a dry crackle for a torn cobweb (one a frame);
   and dry-grass crackle every `CRACKLE_STRIDE` 0.7 m the stalker walks on a
   heat patch. Pausing despawns every voice and cue; mute (N) starts new
@@ -3440,9 +3469,10 @@ the stalker stands still.
   camera's height, so the shoulder view and the zoom hear alike. Each sound's
   `SpatialScale` is `1/reach` (`engine_scale`), so rodio's own 1/d^2 attenuation
   stays off and only pans. Reaches (m): creature step 38, impact 40, nut clink
-  45, wings 51, whine 62, call 76, ghost gust 90, yelp 96, growl/alarm/strike
-  108, bird call 155, bald slam 160, thunder 250, rotor 400, gun 650, blast 900;
-  the small tell cues and anomaly hums use `Reach::Within(m)`. Before, each
+  45, wings 51, whine 62, call 76, yelp 96, growl/alarm/strike
+  108, bird call 155, rotor 400, gun 650, blast 900; every anomaly voice
+  (hums, a bald's slam, a ghost's gust, a bolt's crack, the tells' pops and
+  crackles) uses `Reach::Within(m)` by its size class, 3 to 25 m from its edge. Before, each
   class had its own near/far and a squared linear fade; pinned in `cargo test`
   (`falloff::tests`).
   *Footsteps* (`audio/footsteps.rs`) sound the ground underfoot: weeds, earth,
