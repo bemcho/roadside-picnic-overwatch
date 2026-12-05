@@ -127,6 +127,7 @@ impl Plugin for RevealPlugin {
 /// them slung. A load, a respawn or the save going back into the Zone moves
 /// them where no step of theirs took them: the trace stays behind and the
 /// place they land is where they start.
+#[allow(clippy::too_many_arguments)]
 fn reveal_entered(
     mut commands: Commands,
     (phase, cut_scene): (Res<State<InGamePhase>>, Res<State<CutScene>>),

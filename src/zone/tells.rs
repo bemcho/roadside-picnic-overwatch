@@ -434,7 +434,7 @@ fn cobweb(parent: &mut EntityCommands, (meshes, materials): Looks, at: Vec3, sho
         let transform = Transform::from_translation((low + high) / 2.0)
             .with_rotation(Quat::from_rotation_arc(Vec3::Y, along))
             .with_scale(Vec3::new(1.0, low.distance(high), 1.0));
-        let mut thread = parent.with_child((Thread, transform, Visibility::Hidden));
+        let thread = parent.with_child((Thread, transform, Visibility::Hidden));
         if let (Some(strand), Some(silver)) = (&strand, &silver) {
             thread.insert((
                 Mesh3d(strand.clone()),
