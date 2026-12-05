@@ -2855,9 +2855,16 @@ Why it is built this way:
   `Found` for the stalker's own act (`nuts::fly_nuts`, `thrown::{throw_carried,
   find_by_landing}`, `anomalies::find_killer`) insert `Reveal` with it, and
   `reveal_entered` inserts it when the stalker's (or their car's) position
-  newly lies inside a footprint (`nuts::lies_within`). `age_reveals` runs its
-  clock (6 s hold, 2 s fade) and `draw_reveals` traces `footprint_outline`
-  as a `RevealGizmos` linestrip. Nothing reads it but the drawing.
+  newly lies inside an anomaly the `AnomalyField` judges at their height
+  (`near(here, 0.0)`), by their own step only: `Without<Slung>` (the rescue
+  flight judges nothing) and the entry set is compared only across a frame
+  the position changed, so a drifting shimmer sweeping a standing stalker
+  starts nothing. It removes every `Reveal` on `LoadSave`, `Respawn` and
+  `SaveRestored`, counting the place the save or respawn lands them as where
+  they start. `age_reveals` runs its clock (6 s hold, 2 s fade, only while
+  `Running` and out of a cut scene) and `draw_reveals` traces
+  `footprint_outline` as a `RevealGizmos` linestrip. Nothing reads it but the
+  drawing.
 - **K highlights every anomaly** (`highlight.rs`), a testing aid like F7:
   gizmo outlines at the near plane through `footprint_outline` (the one
   helper every footprint shape goes through) and projected UI names.

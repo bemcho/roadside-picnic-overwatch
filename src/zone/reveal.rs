@@ -9,6 +9,23 @@
 //! radius of its own. It is for the player's eyes only: no component of it is
 //! saved, it pencils nothing on the map (`Found` does that, and only for the
 //! acts that find an anomaly), and nothing a creature does starts it.
+//!
+//! Entering is judged like every other body: at the stalker's height, by
+//! their own step. A jump over a low anomaly is no entry, the rescue
+//! helicopter's flight home (they are `Slung` under it) judges nothing, and a
+//! shimmer that drifts or is sent over a standing stalker sweeps them rather
+//! than being entered. A load in place, a death's respawn and the save going
+//! back into the Zone clear every trace the save they came from left, and the
+//! place they land is where they start, not a step.
+//!
+//! The trace holds `HOLD_SECONDS` and fades over `FADE_SECONDS`, and only a
+//! thing coming down inside an anomaly or the stalker's own step into one
+//! restarts that clock. Stones put down with R or U are laid outside the
+//! footprint on purpose (they outline the edge; `thrown::find_by_landing`
+//! fires only for a landing inside), so they start nothing: a ring of three
+//! stones round a large anomaly takes longer to lay than the trace lasts and
+//! outlasts it. The duration is therefore a ruling to confirm with the
+//! player, not a measurement; a longer hold goes in `HOLD_SECONDS`.
 
 use std::collections::HashSet;
 
@@ -16,11 +33,12 @@ use bevy::gizmos::config::{GizmoConfig, GizmoConfigGroup, GizmoLineConfig};
 use bevy::prelude::*;
 
 use super::anomalies::{Anomaly, Link};
+use super::field::AnomalyField;
 use super::footprint_outline;
-use super::nuts::lies_within;
-use crate::player::Player;
+use crate::player::{Player, Respawn};
+use crate::save::{LoadSave, SaveRestored};
 use crate::states::{AppState, CutScene, InGamePhase};
-use crate::world::Terrain;
+use crate::world::{Slung, Terrain};
 
 /// The trace holds at full strength this long, then fades over
 /// `FADE_SECONDS`. The estimate (no test can time a human): three small
@@ -28,6 +46,8 @@ use crate::world::Terrain;
 /// to aim and 0.8 s of flight each; the ring must outlast that so the stalker
 /// can see where the first one fell against the edge. Six seconds held and two
 /// of fade leave the margin, and any new interaction starts the clock over.
+/// Stones put down with R or U start no clock (see the module comment), so a
+/// ring made that way is the one case the hold does not cover.
 pub(crate) const HOLD_SECONDS: f32 = 6.0;
 pub(crate) const FADE_SECONDS: f32 = 2.0;
 /// Points on the traced outline, and how far over the ground it runs.
@@ -80,38 +100,72 @@ impl Plugin for RevealPlugin {
                 ..default()
             },
         )
+        // Every frame in the Zone: a load and a respawn must be seen
+        // whichever phase the game is in when they land.
+        .add_systems(Update, reveal_entered.run_if(in_state(AppState::InGame)))
         .add_systems(
             Update,
-            (reveal_entered, age_reveals)
-                .chain()
+            age_reveals
+                .after(reveal_entered)
                 .run_if(in_state(InGamePhase::Running))
                 .run_if(in_state(CutScene::Off)),
         )
-        .add_systems(Update, draw_reveals.run_if(in_state(AppState::InGame)));
+        .add_systems(
+            Update,
+            draw_reveals
+                .after(reveal_entered)
+                .run_if(in_state(AppState::InGame)),
+        );
     }
 }
 
 /// The stalker, or the car they drive, comes into an anomaly's footprint:
-/// it activates. It is the act that does it, so standing in one and leaving
-/// and entering again start it afresh.
+/// it activates. It is their own step that does it, so standing in one and
+/// leaving and entering again start it afresh, while a shimmer drifting over
+/// a standing stalker does not. The field judges them at their height, as it
+/// judges every other body, and nothing is judged while the helicopter has
+/// them slung. A load, a respawn or the save going back into the Zone moves
+/// them where no step of theirs took them: the trace stays behind and the
+/// place they land is where they start.
 fn reveal_entered(
     mut commands: Commands,
-    stalker: Query<&Transform, With<Player>>,
-    anomalies: Query<(Entity, &Anomaly, &GlobalTransform, Option<&Link>)>,
+    (phase, cut_scene): (Res<State<InGamePhase>>, Res<State<CutScene>>),
+    (mut loads, mut respawns, mut restored): (
+        MessageReader<LoadSave>,
+        MessageReader<Respawn>,
+        MessageReader<SaveRestored>,
+    ),
+    stalker: Query<&Transform, (With<Player>, Without<Slung>)>,
+    field: AnomalyField,
+    revealed: Query<Entity, With<Reveal>>,
     mut inside: Local<HashSet<Entity>>,
+    mut stood_at: Local<Option<Vec3>>,
 ) {
-    let Ok(stalker) = stalker.single() else {
+    let moved_by_the_game =
+        loads.read().count() + respawns.read().count() + restored.read().count() > 0;
+    if moved_by_the_game {
+        for entity in &revealed {
+            commands.entity(entity).remove::<Reveal>();
+        }
+    }
+    let Ok(pose) = stalker.single() else {
+        inside.clear();
+        *stood_at = None;
         return;
     };
-    let now: HashSet<Entity> = anomalies
-        .iter()
-        .filter(|(_, anomaly, center, link)| {
-            lies_within(anomaly, center, *link, stalker.translation)
-        })
-        .map(|(entity, ..)| entity)
-        .collect();
-    for &entity in now.difference(&inside) {
-        commands.entity(entity).insert(Reveal::new());
+    let here = pose.translation;
+    let now: HashSet<Entity> = field.near(here, 0.0).map(|hit| hit.entity).collect();
+    let stepped = stood_at.is_none_or(|was| was != here);
+    *stood_at = Some(here);
+    if moved_by_the_game {
+        *inside = now;
+        return;
+    }
+    let running = *phase.get() == InGamePhase::Running && *cut_scene.get() == CutScene::Off;
+    if running && stepped {
+        for &entity in now.difference(&inside) {
+            commands.entity(entity).insert(Reveal::new());
+        }
     }
     *inside = now;
 }
@@ -158,6 +212,7 @@ mod tests {
 
     use super::*;
     use crate::zone::AnomalyKind;
+    use crate::zone::Found;
     use crate::zone::footprint::FOOTPRINTS;
 
     fn aged(seconds: f32) -> Reveal {
@@ -229,10 +284,16 @@ mod tests {
         );
     }
 
-    /// An app with the entry rule, one stalker and one bald 10 m along +X.
+    /// An app with the entry rule, one stalker, one bald 10 m along +X and
+    /// the states a load or a respawn is reported through.
     fn entry_app() -> (App, Entity, Entity) {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
+            .insert_resource(State::new(InGamePhase::Running))
+            .insert_resource(State::new(CutScene::Off))
+            .add_message::<LoadSave>()
+            .add_message::<Respawn>()
+            .add_message::<SaveRestored>()
             .add_systems(Update, reveal_entered);
         let world = app.world_mut();
         let stalker = world
@@ -254,14 +315,18 @@ mod tests {
         app.update();
     }
 
+    fn revealed(app: &App, anomaly: Entity) -> bool {
+        app.world().get::<Reveal>(anomaly).is_some()
+    }
+
     #[test]
     fn entering_reveals_once_per_entry_and_standing_beside_the_edge_nothing() {
         let (mut app, stalker, bald) = entry_app();
         let radius = Anomaly::new(AnomalyKind::MosquitoBald, 3).radius;
         walk_to(&mut app, stalker, 10.0 - radius - 0.5);
-        assert!(app.world().get::<Reveal>(bald).is_none(), "beside the edge");
+        assert!(!revealed(&app, bald), "beside the edge");
         walk_to(&mut app, stalker, 10.0 - radius + 0.5);
-        assert!(app.world().get::<Reveal>(bald).is_some(), "entered");
+        assert!(revealed(&app, bald), "entered");
         // Aged by hand: staying in does not start it over.
         app.world_mut().entity_mut(bald).insert(aged(3.0));
         walk_to(&mut app, stalker, 10.0);
@@ -270,6 +335,87 @@ mod tests {
         walk_to(&mut app, stalker, 10.0 + radius + 5.0);
         walk_to(&mut app, stalker, 10.0);
         assert_eq!(app.world().get::<Reveal>(bald), Some(&Reveal::new()));
+        // The trace alone: the act that enters pencils nothing.
+        assert!(
+            app.world().get::<Found>(bald).is_none(),
+            "entering never pencils the map"
+        );
+    }
+
+    #[test]
+    // The field judges the stalker at their height, as it judges every body,
+    // and the helicopter's flight home is no act of theirs.
+    fn entering_is_judged_at_the_stalkers_height_and_never_while_slung() {
+        let (mut app, stalker, bald) = entry_app();
+        let at = |app: &mut App, x: f32, y: f32| {
+            app.world_mut()
+                .entity_mut(stalker)
+                .insert(Transform::from_xyz(x, y, 0.0));
+            app.update();
+        };
+        // 40 m up over the bald: over its 25 m reach, as a jump or a bolt's
+        // gap would be.
+        at(&mut app, 10.0, 40.0);
+        assert!(!revealed(&app, bald), "40 m up");
+        // Down on the ground inside it, the same place does.
+        at(&mut app, 10.0, 0.0);
+        assert!(revealed(&app, bald), "on the ground inside");
+        // Slung under the rescue helicopter nothing is judged, and a step
+        // along the flight is no entry.
+        app.world_mut().entity_mut(bald).remove::<Reveal>();
+        app.world_mut().entity_mut(stalker).insert(Slung);
+        at(&mut app, 11.0, 0.0);
+        assert!(!revealed(&app, bald), "slung");
+        assert!(app.world().get::<Found>(bald).is_none(), "and unpencilled");
+    }
+
+    #[test]
+    // A drifting or sent shimmer that sweeps a standing stalker is not their
+    // act; their own step into it, after leaving, is.
+    fn an_anomaly_that_moves_onto_a_standing_stalker_reveals_nothing() {
+        let (mut app, stalker, bald) = entry_app();
+        let radius = Anomaly::new(AnomalyKind::MosquitoBald, 3).radius;
+        let beside = 10.0 + radius + 1.0;
+        walk_to(&mut app, stalker, beside);
+        assert!(!revealed(&app, bald));
+        // The anomaly comes to them.
+        app.world_mut()
+            .entity_mut(bald)
+            .insert(GlobalTransform::from_xyz(beside, 0.0, 0.0));
+        app.update();
+        assert!(!revealed(&app, bald), "the drift is not their step");
+        // They leave and walk back in: that is.
+        walk_to(&mut app, stalker, 200.0);
+        assert!(!revealed(&app, bald));
+        walk_to(&mut app, stalker, beside);
+        assert!(revealed(&app, bald), "their own step in");
+    }
+
+    #[test]
+    // Another save, or a death's respawn, must not hang the trace they left
+    // over the place they come back to.
+    fn a_load_or_a_respawn_clears_the_trace_it_left() {
+        let (mut app, stalker, bald) = entry_app();
+        let messages = |app: &mut App, load: bool| {
+            if load {
+                app.world_mut()
+                    .write_message(LoadSave(crate::save::progress_sample()));
+            } else {
+                app.world_mut().write_message(Respawn);
+            }
+            app.update();
+        };
+        // A live trace: the stalker steps into the bald.
+        walk_to(&mut app, stalker, 10.0);
+        assert!(revealed(&app, bald), "a live trace to clear");
+        messages(&mut app, false);
+        assert!(!revealed(&app, bald), "a respawn leaves no trace behind");
+        // And a load in place, on a trace refreshed in between.
+        walk_to(&mut app, stalker, 30.0);
+        walk_to(&mut app, stalker, 10.0);
+        assert!(revealed(&app, bald));
+        messages(&mut app, true);
+        assert!(!revealed(&app, bald), "a load leaves none either");
     }
 
     #[test]

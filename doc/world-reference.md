@@ -1873,12 +1873,20 @@ the stalker stands still.
   the limits** (`zone/reveal.rs`, component `Reveal`): when the stalker's
   own act finds an anomaly (a nut, stone or other thing thrown or laid
   coming down in it, a nut flying over a reacting one, their death in it) or
-  the stalker or the car they drive enters its footprint, the true
+  the stalker or the car they drive steps into its footprint (judged at
+  their height, as every body is, so a jump over a low anomaly or the
+  helicopter's flight home, slung under it, is no entry, and by their own
+  step only, so a shimmer drifting over a standing stalker is none), the true
   `Footprint` outline (`footprint_outline`, a linked bolt's whole gap) is
   traced 0.15 m over the ground in a bright cyan-white gizmo line 4 px wide
   (so it stays readable at every zoom; the outline itself is never
   enlarged), held 6 s and faded over 2 s; a new interaction restarts it,
-  hidden kinds and visible ones alike. It is not saved, pencils nothing
+  hidden kinds and visible ones alike. Stones put down with R or U lie
+  outside a footprint and restart nothing, so a ring of them round a large
+  anomaly outlasts the trace: the duration is a ruling to confirm with the
+  player. A load in place, a death's respawn and the save going back into the
+  Zone clear the traces of the save they left and count the place they land
+  as where the stalker starts, not a step. It is not saved, pencils nothing
   (`Found` alone does) and a creature's death or K starts none. Otherwise each is
   invisible or near so until the stalker's own act finds it (`Found`, which
   only pencils it on the map); one pure rule (`effect`) says what it

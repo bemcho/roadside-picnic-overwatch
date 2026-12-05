@@ -418,44 +418,30 @@ fn fluff(parent: &mut EntityCommands, (meshes, materials): Looks, seed: i32, rad
 /// transforms with nothing to render, so a body brushing one still tears it
 /// with its dry crackle (`tear_threads`).
 fn cobweb(parent: &mut EntityCommands, (meshes, materials): Looks, at: Vec3, shown: bool) {
-    if !shown {
-        for (low, high) in garage::cobweb_threads() {
-            let (low, high) = (low - at, high - at);
-            parent.with_child((
-                Thread,
-                Transform::from_translation((low + high) / 2.0)
-                    .with_rotation(Quat::from_rotation_arc(
-                        Vec3::Y,
-                        (high - low).normalize_or(Vec3::Y),
-                    ))
-                    .with_scale(Vec3::new(1.0, low.distance(high), 1.0)),
-                Visibility::Hidden,
-            ));
-        }
-        return;
-    }
-    let silver = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.85, 0.87, 0.9),
-        emissive: LinearRgba::rgb(0.25, 0.26, 0.3),
-        metallic: 1.0,
-        perceptual_roughness: 0.2,
-        ..default()
+    let silver = shown.then(|| {
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.85, 0.87, 0.9),
+            emissive: LinearRgba::rgb(0.25, 0.26, 0.3),
+            metallic: 1.0,
+            perceptual_roughness: 0.2,
+            ..default()
+        })
     });
-    let strand = meshes.add(Cylinder::new(0.006, 1.0));
+    let strand = shown.then(|| meshes.add(Cylinder::new(0.006, 1.0)));
     for (low, high) in garage::cobweb_threads() {
         let (low, high) = (low - at, high - at);
-        let middle = (low + high) / 2.0;
         let along = (high - low).normalize_or(Vec3::Y);
-        parent.with_child((
-            Thread,
-            Mesh3d(strand.clone()),
-            MeshMaterial3d(silver.clone()),
-            Transform::from_translation(middle)
-                .with_rotation(Quat::from_rotation_arc(Vec3::Y, along))
-                .with_scale(Vec3::new(1.0, low.distance(high), 1.0)),
-            Visibility::Hidden,
-            NotShadowCaster,
-        ));
+        let transform = Transform::from_translation((low + high) / 2.0)
+            .with_rotation(Quat::from_rotation_arc(Vec3::Y, along))
+            .with_scale(Vec3::new(1.0, low.distance(high), 1.0));
+        let mut thread = parent.with_child((Thread, transform, Visibility::Hidden));
+        if let (Some(strand), Some(silver)) = (&strand, &silver) {
+            thread.insert((
+                Mesh3d(strand.clone()),
+                MeshMaterial3d(silver.clone()),
+                NotShadowCaster,
+            ));
+        }
     }
 }
 
@@ -1087,6 +1073,8 @@ pub(super) fn drift_shimmers(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::LazyLock;
+
     use super::super::anomalies::Found;
     use super::*;
 
@@ -1517,13 +1505,17 @@ mod tests {
         AnomalyKind::CrawlingShimmer,
     ];
 
-    /// Every row's kind and index.
+    /// Every row's kind and index; the Zone's placements are built once for
+    /// the tests that count them.
     fn every_row() -> Vec<(AnomalyKind, u16)> {
-        crate::zone::placements(&Terrain::new())
-            .iter()
-            .enumerate()
-            .map(|(index, row)| (row.kind, index as u16))
-            .collect()
+        static ROWS: LazyLock<Vec<(AnomalyKind, u16)>> = LazyLock::new(|| {
+            crate::zone::placements(&Terrain::new())
+                .iter()
+                .enumerate()
+                .map(|(index, row)| (row.kind, index as u16))
+                .collect()
+        });
+        ROWS.clone()
     }
 
     #[test]
@@ -1570,7 +1562,8 @@ mod tests {
 
     #[test]
     // A row's answer is a function of its kind and index alone: the same on
-    // every call, so on every load.
+    // every call, so on every load. Rows pinned by hand, including the pair
+    // the walks visit: 525 kept, 526 hidden.
     fn the_pick_is_stable_and_spares_forces_jellies_and_the_story() {
         let rows = every_row();
         for &(kind, index) in &rows {
@@ -1579,6 +1572,11 @@ mod tests {
                 assert!(shows_tell(kind, index), "{kind:?} row {index}");
             }
         }
+        // Literal rows: a ghost 42 m from another, one of each answer.
+        assert_eq!(rows[525], (AnomalyKind::MerryGhost, 525));
+        assert_eq!(rows[526], (AnomalyKind::MerryGhost, 526));
+        assert!(shows_tell(AnomalyKind::MerryGhost, 525), "row 525 kept");
+        assert!(!shows_tell(AnomalyKind::MerryGhost, 526), "row 526 hidden");
         // And not by kind alone: both answers occur among the pale rows.
         let scatter_pale = rows
             .iter()
@@ -1597,18 +1595,30 @@ mod tests {
             .collect()
     }
 
-    /// Every descendant of `anomaly` that draws something.
-    fn drawn(app: &mut App, anomaly: Entity) -> usize {
+    /// Every descendant of `anomaly`, however deep.
+    fn descendants(app: &mut App, anomaly: Entity) -> Vec<Entity> {
         let world = app.world_mut();
-        let mut count = 0;
+        let mut found = Vec::new();
         let mut stack = vec![anomaly];
         while let Some(entity) = stack.pop() {
-            count += usize::from(world.entity(entity).contains::<Mesh3d>());
+            if entity != anomaly {
+                found.push(entity);
+            }
             if let Some(children) = world.get::<Children>(entity) {
                 stack.extend(children.iter());
             }
         }
-        count
+        found
+    }
+
+    /// How many of `anomaly`'s descendants draw something.
+    fn drawn(app: &mut App, anomaly: Entity) -> usize {
+        let children = descendants(app, anomaly);
+        let world = app.world();
+        children
+            .iter()
+            .filter(|child| world.entity(**child).contains::<Mesh3d>())
+            .count()
     }
 
     #[test]
@@ -1616,13 +1626,28 @@ mod tests {
     // the shimmer still drifts and the cobweb still has its threads to tear.
     fn a_hidden_row_dresses_nothing_a_kept_one_does() {
         for kind in PALE {
-            for index in rows_of(kind, true, 2) {
+            let kept = rows_of(kind, true, 2);
+            assert!(!kept.is_empty(), "{kind:?}: a kept row to dress");
+            for index in kept {
                 let (mut app, anomaly) = dressed_row(kind, kind.radius(), index, None);
                 assert!(drawn(&mut app, anomaly) > 0, "{kind:?} row {index} kept");
             }
-            for index in rows_of(kind, false, 3) {
+            let hidden = rows_of(kind, false, 3);
+            // The shadow's three rows are the story's, all kept, so only the
+            // other three kinds have a hidden row to prove.
+            if kind != AnomalyKind::Shadow {
+                assert!(!hidden.is_empty(), "{kind:?}: a hidden row to prove");
+            }
+            for index in hidden {
                 let (mut app, anomaly) = dressed_row(kind, kind.radius(), index, None);
+                let children = descendants(&mut app, anomaly);
                 assert_eq!(drawn(&mut app, anomaly), 0, "{kind:?} row {index} hidden");
+                assert!(
+                    children
+                        .iter()
+                        .all(|child| app.world().entity(*child).contains::<Thread>()),
+                    "{kind:?} row {index}: nothing but the cobweb's threads"
+                );
                 let world = app.world_mut();
                 assert_eq!(
                     world.entity(anomaly).contains::<Drift>(),
@@ -1630,11 +1655,11 @@ mod tests {
                     "{kind:?}: a hidden shimmer still drifts"
                 );
                 if kind == AnomalyKind::SilverCobweb {
-                    let threads = world
-                        .query_filtered::<(), With<Thread>>()
-                        .iter(world)
-                        .count();
-                    assert_eq!(threads, garage::cobweb_threads().len());
+                    assert_eq!(
+                        children.len(),
+                        garage::cobweb_threads().len(),
+                        "every thread is there to tear"
+                    );
                 }
             }
         }
