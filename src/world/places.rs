@@ -3,6 +3,8 @@
 //! they stand. The stalker surveys the map as they travel; places further out
 //! stay unexplored.
 
+use std::collections::BTreeSet;
+
 use bevy::prelude::*;
 
 use crate::player::Player;
@@ -286,8 +288,59 @@ impl Explored {
     }
 }
 
+/// How near the stalker comes to a site, from its edge, to know where it
+/// lies; the map covers the place of every Zone site until then.
+pub const SITE_REACH: f32 = 10.0;
+
+/// The Zone's sites (by their index among the landmarks) the stalker has
+/// come within [`SITE_REACH`] of: the map shows only these. Harmont's sites
+/// and the hangar are known from the start and never listed.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct SitesFound(pub BTreeSet<u8>);
+
+impl SitesFound {
+    /// Every Zone site in a surveyed cell: what a save from before this rule
+    /// had on its map, since the survey was all it asked.
+    pub fn surveyed(explored: &Explored) -> Self {
+        Self(
+            sites::zone_spots()
+                .filter(|&(_, center, _)| explored.contains(center))
+                .map(|(index, ..)| index)
+                .collect(),
+        )
+    }
+
+    /// The Zone sites still covered on the map: index, middle, radius.
+    pub fn covered(&self) -> impl Iterator<Item = (u8, Vec2, f32)> + '_ {
+        sites::zone_spots().filter(|(index, ..)| !self.0.contains(index))
+    }
+
+    /// Notes every Zone site within reach of the stalker at `at`.
+    pub fn reach(&mut self, at: Vec2) {
+        for (index, center, radius) in sites::zone_spots() {
+            if at.distance(center) - radius <= SITE_REACH {
+                self.0.insert(index);
+            }
+        }
+    }
+}
+
 pub(super) fn start_survey(mut commands: Commands) {
     commands.insert_resource(Explored::default());
+    commands.insert_resource(SitesFound::default());
+}
+
+pub(super) fn find_sites(players: Query<&Transform, With<Player>>, mut found: ResMut<SitesFound>) {
+    let Ok(player) = players.single() else {
+        return;
+    };
+    let at = player.translation.xz();
+    let covered = found
+        .covered()
+        .any(|(_, center, radius)| at.distance(center) - radius <= SITE_REACH);
+    if covered {
+        found.reach(at);
+    }
 }
 
 pub(super) fn survey_around_stalker(
@@ -312,6 +365,50 @@ mod tests {
     use super::super::hydrology::SWAMP;
     use super::super::sites::LANDMARKS;
     use super::*;
+
+    /// A point `metres` from the edge of the first Zone site, on its -X side.
+    fn beside_a_zone_site(metres: f32) -> (u8, Vec2) {
+        let (index, center, radius) = sites::zone_spots().next().expect("a Zone site");
+        (index, center - Vec2::X * (radius + metres))
+    }
+
+    #[test]
+    // map-site-tests: nine metres from a site's edge shows it, eleven does not.
+    fn a_zone_site_shows_within_ten_metres_of_its_edge() {
+        let (index, near) = beside_a_zone_site(9.0);
+        let mut found = SitesFound::default();
+        found.reach(near);
+        assert!(found.0.contains(&index));
+        let (index, far) = beside_a_zone_site(11.0);
+        let mut found = SitesFound::default();
+        found.reach(far);
+        assert!(!found.0.contains(&index));
+    }
+
+    #[test]
+    // map-site-tests: Harmont's sites and the hangar are never covered.
+    fn harmont_and_the_hangar_are_never_covered() {
+        let covered = SitesFound::default().covered().count();
+        assert!(covered > 0 && covered < 32, "only the Zone's sites");
+        assert!(
+            sites::zone_spots().all(|(_, center, _)| cordon::in_zone(center)),
+            "Harmont sites are left out"
+        );
+        assert!(
+            sites::zone_spots().all(|(_, center, _)| center.distance(Vec2::from(BASE)) > 100.0),
+            "the hangar is not one"
+        );
+    }
+
+    #[test]
+    // map-site-tests: a save from before the rule shows the sites it surveyed.
+    fn an_old_save_shows_the_sites_in_its_surveyed_cells() {
+        let (index, center, _) = sites::zone_spots().next().expect("a Zone site");
+        let mut explored = Explored::default();
+        assert!(!SitesFound::surveyed(&explored).0.contains(&index));
+        explored.survey(center);
+        assert!(SitesFound::surveyed(&explored).0.contains(&index));
+    }
 
     #[test]
     fn ground_points_name_the_hangar_water_and_sites() {

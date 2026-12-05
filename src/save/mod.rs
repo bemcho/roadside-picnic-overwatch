@@ -19,8 +19,8 @@ use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::story::expedition::{Leg, MORNING, Walk, WalkScene, borscht_door};
 use crate::story::{Chapter, Finished};
 use crate::world::{
-    Collider, Explored, Helicopter, MapMarks, Slung, Terrain, Unclimbable, Weight, WorldClock,
-    drop_spot, landing_spot, parked_car,
+    Collider, Explored, Helicopter, MapMarks, SitesFound, Slung, Terrain, Unclimbable, Weight,
+    WorldClock, drop_spot, landing_spot, parked_car,
 };
 use crate::zone::carry::PlacedProps;
 use crate::zone::collect::Claimed;
@@ -95,12 +95,13 @@ impl Default for NewestSave {
 }
 
 /// The walk tried again after a death: `newest`, keeping what the fatal try
-/// found and surveyed, so the anomaly that killed stays marked, and the
+/// found, came near and surveyed, so the anomaly that killed stays marked, and the
 /// remains it left (`RemainsLog::merged`), so the death stays in sight.
 pub(crate) fn retry(
     newest: Progress,
     found: &Discoveries,
     explored: &Explored,
+    sites: &SitesFound,
     remains: &RemainsLog,
 ) -> Progress {
     let mut marked: std::collections::BTreeSet<u16> = newest.found.iter().copied().collect();
@@ -117,6 +118,7 @@ pub(crate) fn retry(
         .collect();
     Progress {
         found: marked.into_iter().collect(),
+        sites: SitesFound(newest.sites.0.union(&sites.0).copied().collect()),
         surveyed,
         remains: RemainsLog::merged(&newest.remains, remains),
         ..newest
@@ -227,6 +229,7 @@ type RestoredResources<'w> = (
         Option<ResMut<'w, MapMarks>>,
         Option<ResMut<'w, Dropped>>,
         Option<ResMut<'w, Stored>>,
+        Option<ResMut<'w, SitesFound>>,
     ),
 );
 
@@ -245,7 +248,7 @@ fn restore_progress(
         walk,
         remains,
         claimed,
-        (wrecks, fleet, carried, bald_impacts, nuts, placed, map_marks, dropped, stashed),
+        (wrecks, fleet, carried, bald_impacts, nuts, placed, map_marks, dropped, stashed, sites),
     ): RestoredResources,
     mut stalkers: Stalker,
     mut cars: Car,
@@ -326,6 +329,9 @@ fn restore_progress(
     }
     if let Some(mut fleet) = fleet {
         *fleet = progress.fleet;
+    }
+    if let Some(mut sites) = sites {
+        *sites = progress.sites.clone();
     }
     if let Some(mut map_marks) = map_marks {
         *map_marks = progress.marks.clone();
@@ -450,6 +456,7 @@ pub(crate) fn new_game(terrain: &Terrain) -> Progress {
         wrecks: Default::default(),
         fleet: Default::default(),
         marks: MapMarks::default(),
+        sites: SitesFound::default(),
     }
 }
 
@@ -470,6 +477,7 @@ impl Progress {
             dropped: newest.dropped.clone(),
             wrecks: newest.wrecks.clone(),
             marks: newest.marks.clone(),
+            sites: newest.sites.clone(),
             ..self
         }
     }
@@ -536,6 +544,7 @@ type SavedResources<'w> = (
         Option<Res<'w, MapMarks>>,
         Option<Res<'w, Dropped>>,
         Option<Res<'w, Stored>>,
+        Option<Res<'w, SitesFound>>,
     ),
 );
 
@@ -558,7 +567,7 @@ fn save_progress(
         walk,
         remains,
         claimed,
-        (wrecks, fleet, carried, bald_impacts, nuts, placed, map_marks, dropped, stashed),
+        (wrecks, fleet, carried, bald_impacts, nuts, placed, map_marks, dropped, stashed, sites),
     ): SavedResources,
     (stalkers, _solids): (SavedStalker, SavedSolids),
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
@@ -648,6 +657,7 @@ fn save_progress(
         wrecks: wrecks.map(|log| log.clone()).unwrap_or_default(),
         fleet: fleet.map(|fleet| *fleet).unwrap_or_default(),
         marks: map_marks.map(|marks| marks.clone()).unwrap_or_default(),
+        sites: sites.map(|sites| sites.clone()).unwrap_or_default(),
     };
     let last_words = walk_scene.is_some_and(|scene| scene.0 == Leg::Done);
     let mut progress = if walking {
@@ -1332,11 +1342,19 @@ mod tests {
         };
         live.lay(body);
         let found = Discoveries([9, 27].into());
-        let retried = retry(newest.clone(), &found, &explored, &live);
+        // The fatal try came near a site the newest save never reached.
+        newest.sites = SitesFound([2].into());
+        let near = SitesFound([7].into());
+        let retried = retry(newest.clone(), &found, &explored, &near, &live);
+        assert_eq!(
+            retried.sites,
+            SitesFound([2, 7].into()),
+            "the sites stay shown"
+        );
         assert_eq!(retried.found, vec![3, 9, 27], "the killer stays marked");
         assert_eq!(retried.remains, live, "the death stays in sight");
         // Dying again on the retry merges the same log: nothing doubles.
-        let again = retry(retried.clone(), &found, &explored, &live);
+        let again = retry(retried.clone(), &found, &explored, &near, &live);
         assert_eq!(again.remains, live);
         assert!(retried.surveyed[5] && retried.surveyed[8]);
         assert_eq!(retried.stalker, newest.stalker);

@@ -141,6 +141,7 @@ impl Plugin for UiPlugin {
             (
                 map::toggle_map,
                 map::update_map,
+                map::cover_sites,
                 map::pencil_found,
                 map::fly_map_birds,
                 map_view::apply_view,

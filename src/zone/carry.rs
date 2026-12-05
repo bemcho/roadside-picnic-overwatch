@@ -12,6 +12,7 @@ use super::collect::{Collected, Collectible, Hoard, PickupRefused};
 use super::inventory::{Helpers, Inventory, helpers_near};
 use super::locker::Stored;
 use super::nuts::aim;
+use super::thrown::Landed;
 use crate::assets::zone::ZoneProp;
 use crate::player::{Driving, Dying, Player, PlayerCamera, cast_to_ground};
 use crate::world::{Carryable, Terrain, carryable};
@@ -168,7 +169,11 @@ pub(super) fn carry_props(
     stalker: OnFoot,
     (helpers, props): (Helpers, Query<(&Carryable, &GlobalTransform)>),
     (mut inventory, mut placed, stored): (ResMut<Inventory>, ResMut<PlacedProps>, Res<Stored>),
-    (mut taken, mut refused): (MessageWriter<Collected>, MessageWriter<PickupRefused>),
+    (mut taken, mut refused, mut landed): (
+        MessageWriter<Collected>,
+        MessageWriter<PickupRefused>,
+        MessageWriter<Landed>,
+    ),
 ) {
     if !keys.just_pressed(KeyCode::KeyR) {
         return;
@@ -224,6 +229,7 @@ pub(super) fn carry_props(
         yaw,
     }) {
         inventory.put_down(item);
+        landed.write(Landed(at));
     }
 }
 
@@ -231,7 +237,9 @@ pub(super) fn carry_props(
 mod tests {
     use super::*;
     use crate::world::dressing_row_count;
+    use crate::zone::anomalies::{Anomaly, AnomalyKind, Found};
     use crate::zone::inventory::{HELPER_REACH, Helper, SMALL_SLOTS, Weight};
+    use crate::zone::thrown::{Landed, find_by_landing};
 
     /// The first `n` baked rows that carry off with `weight`.
     fn rows_of(weight: Weight, n: usize) -> Vec<u16> {
@@ -246,12 +254,13 @@ mod tests {
         app.add_plugins(MinimalPlugins)
             .add_message::<Collected>()
             .add_message::<PickupRefused>()
+            .add_message::<Landed>()
             .insert_resource(Terrain::new())
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Inventory>()
             .init_resource::<PlacedProps>()
             .init_resource::<crate::zone::locker::Stored>()
-            .add_systems(Update, carry_props);
+            .add_systems(Update, (carry_props, find_by_landing).chain());
         app.world_mut()
             .spawn((Player::default(), Transform::default()));
         app
@@ -426,6 +435,34 @@ mod tests {
         let mut inventory = Inventory::default();
         assert!(inventory.take(prop(boot), false).is_ok());
         assert!(!holds_stone(&inventory));
+    }
+
+    /// A bald centred `at` metres in front of the stalker at the origin.
+    fn bald_ahead(app: &mut App, ahead: f32) -> Entity {
+        app.world_mut()
+            .spawn((
+                Anomaly::new(AnomalyKind::MosquitoBald, 4),
+                GlobalTransform::from_translation(Vec3::new(0.0, 0.0, ahead)),
+            ))
+            .id()
+    }
+
+    #[test]
+    // map-find-tests: a prop put down (R) on an anomaly's ground gives it away.
+    fn a_prop_put_down_in_an_anomaly_finds_it() {
+        let mut app = app();
+        let row = rows_of(Weight::Small, 1)[0];
+        assert!(
+            app.world_mut()
+                .resource_mut::<Inventory>()
+                .take(prop(row), false)
+                .is_ok()
+        );
+        let bald = bald_ahead(&mut app, PUT_AHEAD);
+        let far = bald_ahead(&mut app, 50.0);
+        press_r(&mut app);
+        assert!(app.world().get::<Found>(bald).is_some());
+        assert!(app.world().get::<Found>(far).is_none());
     }
 
     #[test]

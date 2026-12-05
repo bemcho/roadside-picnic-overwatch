@@ -7,6 +7,7 @@
 //! ridge) carry a sampled relief that the terrain follows just below.
 
 use std::f32::consts::FRAC_PI_2;
+use std::sync::LazyLock;
 
 use bevy::gltf::GltfMaterial;
 use bevy::pbr::gltf::standard_material_from_gltf_material;
@@ -888,6 +889,25 @@ pub(super) fn outlines() -> impl Iterator<Item = (Vec2, f32, f32, Place)> {
         .chain([(DERAILED_TRAIN_CENTER, 21.0, 5.0, Place::DerailedTrain)])
 }
 
+/// The sites in the Zone as the map shows them: index into `LANDMARKS`,
+/// middle and the radius of the rough cylinder round the model (as
+/// `outlines` has it). Harmont's sites are known from the start.
+pub(super) fn zone_spots() -> impl Iterator<Item = (u8, Vec2, f32)> {
+    // Worked out once: the radius reads each site's model.
+    static SPOTS: LazyLock<Vec<(u8, Vec2, f32)>> = LazyLock::new(|| {
+        LANDMARKS
+            .into_iter()
+            .enumerate()
+            .filter(|(_, site)| site.in_zone())
+            .map(|(index, site)| {
+                let radius = site.model().half_meters().max_element();
+                (index as u8, site.center, radius)
+            })
+            .collect()
+    });
+    SPOTS.iter().copied()
+}
+
 /// The site or train whose ground holds `at`.
 pub(super) fn place_at(at: Vec2) -> Option<Place> {
     if at.distance_squared(DERAILED_TRAIN_CENTER) < TRAIN_PAD.powi(2) {
@@ -1207,7 +1227,20 @@ fn train_pose() -> Transform {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{Body, STEP_HEIGHT, TERRAIN_HALF_SIZE, Terrain, push_out};
+    use crate::world::{
+        Body, MAP_SIZE, SITE_COVERS, STEP_HEIGHT, TERRAIN_HALF_SIZE, Terrain, push_out,
+    };
+
+    // The baked covers key on the index in LANDMARKS, so a reorder must not slip by.
+    #[test]
+    fn every_site_cover_names_a_zone_site_and_lies_on_the_map() {
+        let zone: Vec<u8> = zone_spots().map(|(index, ..)| index).collect();
+        for &(index, [x0, y0, x1, y1]) in SITE_COVERS {
+            assert!(zone.contains(&index), "cover {index} is not a Zone site");
+            assert!(0.0 <= x0 && x0 < x1 && x1 <= MAP_SIZE.x, "cover {index} x");
+            assert!(0.0 <= y0 && y0 < y1 && y1 <= MAP_SIZE.y, "cover {index} y");
+        }
+    }
 
     /// Points across a site's footprint, in world space.
     fn footprint_samples(site: Landmark) -> impl Iterator<Item = Vec2> {

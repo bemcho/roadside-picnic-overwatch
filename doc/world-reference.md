@@ -40,19 +40,56 @@ and cost one cell read).
 V lifts the shroud for testing. M opens the Harmont map (`ui/map.rs`):
 `doc/Roadside_map.jpg` (as `textures/ui/roadside_map.png`) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
-Every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
+Only the stalker's own acts find an anomaly for the map (see below); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
 wobbly graphite loop (one 64 px image drawn once, `pencil_loop`, turned per anomaly)
 missing the true centre by a fixed per-anomaly 3-8 m (`pencil_mark`, `lattice_hash`
 of its index, so the same across loads), sized to its reach rounded loosely to 5 m
 (×0.8-1.3, never the exact footprint; 16 px at least), with the kind's name
 (`text::ANOMALY_NAMES`). The marks lie under the fog, so ones on unsurveyed
-ground stay hidden (the obvious kinds are found from the start); they are
-redrawn as the map opens or a find changes, and a load that unfinds one rubs it
-out. Nothing new is saved: they follow `Found`/`Discoveries`. Tests
+ground stay hidden; they are redrawn as the map opens or a find changes, and
+a load that unfinds one rubs it out. They follow `Found`/`Discoveries` (the
+`found` line). **What finds an anomaly** (`Found`, which only the map and the
+save read; no tell, hover or order depends on it): the stalker's own death in
+it (`anomalies::find_killer` reads `Died` for `Who::Stalker` with a
+`Cause::Anomaly` index; a cobweb's `Cause::HeartFailure` finds nothing, for
+the stalker dies elsewhere and the game never tells the cobweb's part, test
+`the_stalkers_death_in_an_anomaly_finds_it`; `anomalies::record_finds` runs
+it right before `record_found` in the Running chain, so the killer is on the
+`Discoveries` list the frame of the death and a Chapter 4 retry keeps it, test
+`the_killer_reaches_the_discoveries_and_survives_a_retry`), a nut they threw
+(G, `nuts.rs`: it finds any kind it lands in, reacting or not, test
+`a_nut_finds_every_kind_it_lands_in_and_none_it_misses`), a thing they threw (J, or R with a stone, `thrown.rs`), or laid
+down (U, or R's put-down, `carry.rs`/`dropped.rs` through the `Landed` message
+and `thrown::find_by_landing`) that comes down in it. No distance finds one,
+and neither do the `obvious()` kinds at the start, a Mutt's or machine's
+death, a wrecked car (`hulls.rs`), a ghost's shove or a crew member's or
+Arthur's death (tests `the_stalkers_death_in_an_anomaly_finds_it`,
+`a_crew_members_or_other_death_finds_nothing`,
+`nothing_is_found_at_the_start_or_by_walking_close`,
+`a_drop_inside_an_anomaly_finds_it`, `a_prop_put_down_in_an_anomaly_finds_it`,
+`a_landing_in_an_anomaly_marks_it_found_and_discharges`). **Sites:** the
+painted map shows every site, so each Zone site's painted icon and name wear
+a smudge of smoke (`MapSiteCover`, one node per row of `world::SITE_COVERS`,
+under the pencil and fog layers, lifted by `cover_sites`; the rectangles in
+map pixels were measured once from `doc/Roadside_map.jpg` by
+`tools/bake_site_covers.py`, which writes `src/world/site_covers.rs`; a site
+the map paints nothing for has no row and no cover; the Golden Sphere has two
+rows, its icon and its name, so the base map's "Meat Grinder" label beside
+the icon stays whole as painted, and a test, `every_site_cover_names_a_zone_site_and_lies_on_the_map`,
+keeps the index keys honest) until the stalker has
+come within `SITE_REACH` = 10 m of the edge of the circle of radius
+`half_meters().max_element()` round the site's model (`world::SitesFound`,
+`places::find_sites`, index among the landmarks; `sites::zone_spots`, worked
+out once). A Chapter 4 retry keeps the sites the fatal try came near
+(`save::retry`).
+Harmont's sites and the hangar are never covered. Tests
+`a_zone_site_shows_within_ten_metres_of_its_edge`,
+`harmont_and_the_hangar_are_never_covered`,
+`an_old_save_shows_the_sites_in_its_surveyed_cells`. Tests
 `a_pencil_mark_is_a_guide_not_a_guarantee`,
 `found_anomalies_are_pencilled_and_rubbed_out_when_unfound`.
 Only what the stalker has found is on the map: the pencil follows `Found`, the
-fog follows `Explored`, and K's highlights and artifact rings are world gizmos
+site covers follow `SitesFound`, the fog follows `Explored`, and K's highlights and artifact rings are world gizmos
 the map never reads.
 The wheel zooms the map around the pointer (`ui/map_view.rs`: `MapView`, from
 the whole map in to a quarter of its width and height, `ZOOM_MAX` 4, 1.3x a
@@ -1795,7 +1832,8 @@ the stalker stands still.
   appended so the first 13 keep their indices (see
   **Chapter 4**: sleepers, linked bolts, a grinder spanning the crater road, a shimmer
   that is sent). Each is
-  invisible or near so until `Found`; one pure rule (`effect`) says what it
+  invisible or near so until the stalker's own act finds it (`Found`, which
+  only pencils it on the map); one pure rule (`effect`) says what it
   does to a victim (offset, height, moving, prone, living), tested without a
   world. Radius and reach (m): bald 4.5 / 25 (it kills anything under it,
   the galosh too); meat grinder 3 / 3 (kills the living, then lies spent
@@ -2941,7 +2979,7 @@ the stalker stands still.
     is lost." Where a death off the walk writes `Respawn`, one on the walk writes `LoadSave`
     of the newest save (`NewestSave`, `slots::newest`) through `save::retry`, which keeps
     what the fatal try found and surveyed, so the anomaly that killed, Red or Arthur, stays
-    marked (it is `Found` on killing); with no save (the web, or none yet) it writes
+    marked (`find_killer` finds it on the stalker's death only: Arthur's leaves it unmarked); with no save (the web, or none yet) it writes
     `Respawn`. The load runs the usual way (`apply_load` → `Respawn`, `restore_progress`,
     `SaveRestored`): `end_on_restore` sets `Expedition::Off` and cuts the trail (on a bare
     `Respawn` it also sets `Walk::starting()`), the save's `chapter_four` sets
@@ -3993,7 +4031,11 @@ the stalker stands still.
   a v1 file still reads (no date: the lists show and sort it by the
   file's modification time), as does a v2 one from before Chapter 4 (no
   `chapter4 done`: not done). A chapter that stands done is always among those
-  finished. After `found` come optional victim-remains lines, one per group,
+  finished. A `sites <index>...` line (always written, empty too; after the
+  `mark` lines) lists the Zone sites the stalker has come within 10 m of
+  (`world::SitesFound`); a save without it is from before the rule and shows
+  the sites in the cells it surveyed (`SitesFound::surveyed`), as it did.
+  After `found` come optional victim-remains lines, one per group,
   oldest first: `remains <id> <kind> <anomaly> <of> <x> <z> <yaw> [shape...]`
   (`zone/remains.rs`: `RemainsLog`, `RemainsRecord`). The id is unique and
   given in creation order (`RemainsLog::next_id`); kind is what lies there

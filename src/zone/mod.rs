@@ -116,6 +116,7 @@ impl Plugin for ZonePlugin {
             .add_message::<locker::LockerFull>()
             .add_message::<dropped::DropItem>()
             .add_message::<dropped::Laid>()
+            .add_message::<thrown::Landed>()
             .add_message::<thrown::ThrowItem>()
             .add_message::<thrown::ThrowAt>()
             .add_message::<thrown::Thrown>()
@@ -174,7 +175,7 @@ impl Plugin for ZonePlugin {
                         nuts::impact::fly_mud,
                     )
                         .chain(),
-                    anomalies::record_found,
+                    anomalies::record_finds(),
                     dropped::drop_carried,
                     (
                         thrown::aim_throws,
@@ -185,7 +186,7 @@ impl Plugin for ZonePlugin {
                     collect::collect_on_foot
                         .after(crate::player::move_player)
                         .in_set(PickupSystems),
-                    carry::carry_props,
+                    (carry::carry_props, thrown::find_by_landing).chain(),
                     nuts::pouch::refill_from_stashes,
                 )
                     .chain()
