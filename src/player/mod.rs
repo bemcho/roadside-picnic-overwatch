@@ -32,7 +32,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureUsages;
 
 use crate::assets::STALKER_MODEL;
-use crate::states::{AppState, CutScene, InGamePhase};
+use crate::states::{AppState, CutScene, InGamePhase, InputCapture};
 use crate::world::{
     Body, CAMERA_FAR, Collider, Crusher, Pillar, SPAWN, SPHERE_LAYER, Slung, StreamAnchor,
     TERRAIN_HALF_SIZE, Terrain, Unclimbable, Underfoot, Weight, camera_distance_fog, camera_fog,
@@ -327,19 +327,18 @@ impl Plugin for PlayerPlugin {
                     .run_if(in_state(InGamePhase::Running)),
             )
             // The head lamp's toggle key, read where the game's other input
-            // gates read it: in `PreUpdate` after `InputSystems`, after the
-            // map note's key capture and after the cut scene's, so the phase,
-            // the scene and the keys are the ones those systems left, before
-            // `StateTransition` runs. A press on the frame a pause, a death or
-            // a load ends is refused, and an F that leaves a seat and an O on
-            // the same frame still see the seat (the vehicle interaction runs
-            // later, in `Update`).
+            // gates read it: in `PreUpdate` after `InputSystems` and after
+            // `InputCapture` (the map note's key capture and the cut scene's
+            // swallow), so the phase, the scene and the keys are the ones
+            // those systems left, before `StateTransition` runs. A press on
+            // the frame a pause, a death or a load ends is refused, and an F
+            // that leaves a seat and an O on the same frame still see the
+            // seat (the vehicle interaction runs later, in `Update`).
             .add_systems(
                 PreUpdate,
                 lamps::toggle_head_lamp
                     .after(InputSystems)
-                    .after(crate::ui::capture_note_keys)
-                    .after(crate::story::swallow_input),
+                    .after(InputCapture),
             )
             .add_systems(
                 Update,

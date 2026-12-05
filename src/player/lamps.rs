@@ -147,12 +147,13 @@ pub(super) fn bow_lamp(deck: f32, bow: f32) -> impl Bundle {
 /// Switches the stalker's head lamp: one genuine press of the toggle key flips
 /// it, and [`light_night_lamps`] shows the choice on the same frame.
 ///
-/// It runs in `PreUpdate`, after `InputSystems` and after the two systems that
-/// take the keyboard first (the map note's `capture_note_keys` and the cut
-/// scene's `swallow_input`), so it reads the keys and the phase exactly as
-/// they left them. `StateTransition` runs after `PreUpdate`, so a press made
-/// on the frame a pause, a death or a load ends is still that phase's and is
-/// refused; a system in `Update` would already see the resumed game.
+/// It runs in `PreUpdate`, after `InputSystems` and after the `InputCapture`
+/// set (the map note's `capture_note_keys` and the cut scene's
+/// `swallow_input`), so it reads the keys and the phase exactly as they left
+/// them.
+/// `StateTransition` runs after `PreUpdate`, so a press made on the frame a
+/// pause, a death or a load ends is still that phase's and is refused; a
+/// system in `Update` would already see the resumed game.
 ///
 /// The press needs both halves of one real key-down. The `KeyboardInput`
 /// messages say the window sent a fresh one (never its repeat of a held key),
@@ -275,8 +276,8 @@ mod tests {
     #[test]
     fn no_toggle_while_a_note_a_scene_or_the_wheel_has_the_keys() {
         // A note or a scene clears the key before this runs, and the head lamp
-        // needs the cleared `ButtonInput` as well as the message, so the note
-        // is also refused by name for the frame `map_input` could not run.
+        // needs the cleared `ButtonInput` as well as the message; the note is
+        // also refused by name, not only by its cleared key.
         assert!(
             !toggle_allowed(true, true, false, false),
             "note being typed"

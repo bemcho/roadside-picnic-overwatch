@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
 
 use crate::player::{MoveOrder, OrbitCamera, Player, PlayerCamera, Respawn};
-use crate::states::{CutScene, InGamePhase};
+use crate::states::{CutScene, InGamePhase, InputCapture};
 use crate::ui::text;
 use crate::world::{Indoors, Terrain, ViewFocus};
 
@@ -202,6 +202,7 @@ impl Plugin for CutscenePlugin {
             // just as a scene began.
             swallow_input
                 .after(InputSystems)
+                .in_set(InputCapture)
                 .run_if(playing())
                 .run_if(in_state(InGamePhase::Running)),
         )
@@ -339,7 +340,7 @@ fn end_cutscene(
 }
 
 /// Swallows the stalker's keys and clicks for the scene; Esc or Enter skips it.
-pub(crate) fn swallow_input(
+fn swallow_input(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     reel: Option<ResMut<Reel>>,

@@ -1927,8 +1927,8 @@ the stalker stands still.
   hand: automatic night lighting is the default, and a fresh key-down flips it
   to a manual on or off that holds through day and night until the next one.
   The toggle is its own system, `toggle_head_lamp`, in `PreUpdate` after
-  `InputSystems` and after the two systems that take the keyboard first
-  (`ui::map_pins::capture_note_keys` for a map note and
+  `InputSystems` and after the `InputCapture` set (the two systems that take
+  the keyboard first: `ui::map_pins::capture_note_keys` for a map note and
   `cutscene::swallow_input` for a scene), so it reads the keys, the phase and
   the scene exactly as they left them; `StateTransition` runs after
   `PreUpdate`, so a press made on the frame a pause, a death or a load ends is

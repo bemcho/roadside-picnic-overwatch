@@ -21,9 +21,6 @@ mod hud;
 mod scene;
 mod shots;
 
-/// The cut scene's input swallow, which every keyboard reader must run after.
-pub(crate) use cutscene::swallow_input;
-
 use std::collections::BTreeSet;
 
 use bevy::app::HierarchyPropagatePlugin;

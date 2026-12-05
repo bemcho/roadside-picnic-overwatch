@@ -29,11 +29,11 @@ const PIN_REACH: f32 = 11.0;
 /// black fog alike.
 const NOTE_SIZE: f32 = 17.0;
 
-/// A pin being placed: where, and the note typed so far. While it is open the
-/// keyboard is the note's, which [`map_input`] says by clearing `ButtonInput`.
-/// The `KeyboardInput` messages stay, so a system that reads them itself (the
-/// head lamp's O) asks [`MapDraft::typing`] for the one frame `map_input`
-/// cannot run: a phase change lands between `PreUpdate` and `Update`.
+/// A pin being placed: where, and the note typed so far. While it is open
+/// [`capture_note_keys`] takes the keyboard and clears `ButtonInput`; the
+/// `KeyboardInput` messages stay in their stream, so a system that reads them
+/// itself (the head lamp's O) asks [`MapDraft::typing`] by name as well, not
+/// only the cleared keys.
 #[derive(Resource, Default, Debug, PartialEq)]
 pub(crate) struct MapDraft(Option<Draft>);
 

@@ -12,7 +12,7 @@ mod map_pins;
 mod map_view;
 pub(crate) use inventory::{Chosen, thing_to_throw};
 pub(crate) use map::{MapOverlay, map_is_open};
-pub(crate) use map_pins::{MapDraft, capture_note_keys};
+pub(crate) use map_pins::MapDraft;
 mod pause;
 mod saves;
 mod splash;
@@ -30,7 +30,7 @@ use crate::player::{
     vehicle::{Driving, Seat},
 };
 use crate::save::ProgressSaved;
-use crate::states::{AppState, CutScene, InGamePhase};
+use crate::states::{AppState, CutScene, InGamePhase, InputCapture};
 use crate::world::{ArtifactDisplay, Errand, MapMarks, RescueMenu, Sky, Weather, WorldClock};
 use crate::zone::artifacts::ARTIFACTS;
 use crate::zone::collect::{Collected, Collectible, Hoard, PickupRefused};
@@ -142,7 +142,10 @@ impl Plugin for UiPlugin {
         // the note's keys come after the click that may have opened the note.
         .add_systems(
             PreUpdate,
-            (map_pins::map_input, map_pins::capture_note_keys)
+            (
+                map_pins::map_input,
+                map_pins::capture_note_keys.in_set(InputCapture),
+            )
                 .chain()
                 .after(InputSystems)
                 .run_if(in_state(InGamePhase::Running)),

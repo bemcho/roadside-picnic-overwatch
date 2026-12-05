@@ -3054,8 +3054,8 @@ the key: the head lamp's **O** toggles only on a non-repeat key-down message
 scene swallowed, and an OS repeat that re-inserts one into a key the reset
 released while it was held, both do nothing. That toggle
 (`player::lamps::toggle_head_lamp`) is itself a `PreUpdate` system, ordered
-after `InputSystems`, `capture_note_keys` and `swallow_input`: it reads the
-phase before `StateTransition` runs, so a press made on the frame a pause, a
+after `InputSystems` and the `InputCapture` set (`capture_note_keys` and
+`swallow_input`): it reads the phase before `StateTransition` runs, so a press made on the frame a pause, a
 death or a load ends is still that phase's and is refused, and it reads the
 messages to the end every frame in every phase, so an unread press cannot wait
 for a later read. `MapDraft::typing` is asked by name too, so the note rule
