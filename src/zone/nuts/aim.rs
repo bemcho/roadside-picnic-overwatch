@@ -597,9 +597,13 @@ mod tests {
     fn a_base_origin_scene_stands_on_the_ground_not_half_a_model_above_it() {
         // The root's origin sits size / 2 above the ground; the scene's base is at its origin.
         let size = 2.0;
-        let base = rest_height(&Terrain::new(), Vec2::ZERO, size) + scene_pose().translation.y * size;
+        let base =
+            rest_height(&Terrain::new(), Vec2::ZERO, size) + scene_pose().translation.y * size;
         let ground = Terrain::new().mesh_height_at(Vec2::ZERO);
-        assert!((base - ground - LIFT).abs() < 1e-4, "scene base {base} must be the ground {ground} plus the lift");
+        assert!(
+            (base - ground - LIFT).abs() < 1e-4,
+            "scene base {base} must be the ground {ground} plus the lift"
+        );
     }
 
     /// Where a nut thrown with `velocity` from `from` comes down to `floor`.
