@@ -924,23 +924,52 @@ mod tests {
         }
     }
 
-    /// A headless app with the real systems in their real order, over one
-    /// heat patch at the hangar yard's berth (dry ground, on the map, so the
-    /// galosh's door spots are reachable): the stalker boards and leaves with
-    /// `interact_vehicle`, the stage notes, walks and poses the crew, and the
-    /// body judge reads them all in the frame they changed. No companions are
-    /// spawned: `add_crew` adds the two only to the tests that judge them, so
-    /// a stalker test cannot fail on a crew death.
+    /// A headless app over one heat patch at the hangar yard's berth (dry
+    /// ground, on the map, so the galosh's door spots are reachable). It adds
+    /// the body judge through `anomalies::judge_bodies`, the configuration the
+    /// Zone plugin itself adds, so the test and the game cannot drift on its
+    /// order. `riding_app` is the stalker's app; `riding_app_with_crew` adds
+    /// the stage's crew for the tests that judge companions.
     struct Riding {
         app: App,
         stalker: Entity,
         galosh: Entity,
+        /// Whether the crew's notes and walk are registered, which only the
+        /// companions' tests need (`add_crew` refuses an app without them).
+        crew_wired: bool,
         /// Every death the frames wrote: the app rotates its message buffers
         /// on every update, so a death is only readable for a frame or two.
         deaths: Vec<crate::player::Died>,
     }
 
+    /// The stalker's app: `interact_vehicle` and the bodies' judge, and
+    /// nothing else that could apply their commands. Both are the real
+    /// systems, the judge in `judge_bodies`' production configuration, whose
+    /// `.after(interact_vehicle)` edge Bevy's `AutoInsertApplyDeferredPass`
+    /// turns into the sync point that lets the judge read this frame's
+    /// boarding or leaving.
+    ///
+    /// The crew's chain is deliberately absent. `note_crew_seats` carries
+    /// `Commands` too, so its own sync point (on the judge's
+    /// `.after(note_crew_seats)` edge) would flush the vehicle's commands
+    /// ahead of the judge, and a fixture that dropped the
+    /// `.after(interact_vehicle)` edge would still pass. With only these two
+    /// systems in `Update`, deleting that edge leaves the judge reading last
+    /// frame's occupancy.
     fn riding_app(stage: crate::story::Stage) -> Riding {
+        riding_app_with(stage, false)
+    }
+
+    /// The companions' app: the same, plus the stage's seat notes and the walk
+    /// (`walk_systems`, which production runs after the stalker's boarding,
+    /// its chain following `fly_galosh`) and `seat_crew`'s pose, for the tests
+    /// that judge companions. A stalker-only claim must not use it: the crew
+    /// chain syncs the judge for the reason above.
+    fn riding_app_with_crew(stage: crate::story::Stage) -> Riding {
+        riding_app_with(stage, true)
+    }
+
+    fn riding_app_with(stage: crate::story::Stage, crew: bool) -> Riding {
         use crate::player::Player;
         use crate::player::vehicle::Seat;
         use crate::story::{BERTH, Chapter, ChapterGalosh};
@@ -965,11 +994,16 @@ mod tests {
             Update,
             (
                 crate::player::interact_vehicle,
-                crate::story::crew::walk_systems(),
                 super::super::anomalies::judge_bodies(),
             ),
-        )
-        .add_systems(PostUpdate, crate::story::crew::seat_crew);
+        );
+        if crew {
+            app.add_systems(
+                Update,
+                crate::story::crew::walk_systems().after(crate::player::interact_vehicle),
+            )
+            .add_systems(PostUpdate, crate::story::crew::seat_crew);
+        }
 
         let world = app.world_mut();
         world.spawn((
@@ -1000,6 +1034,7 @@ mod tests {
             app,
             stalker,
             galosh,
+            crew_wired: crew,
             deaths: Vec::new(),
         }
     }
@@ -1011,6 +1046,10 @@ mod tests {
         /// heat. `note_crew_seats`, `walk_crew` and `seat_crew` then move them
         /// as the stage says, from the first frame on; the test places nobody.
         fn add_crew(&mut self) -> (Entity, Entity) {
+            assert!(
+                self.crew_wired,
+                "the companions' tests need `riding_app_with_crew`"
+            );
             use crate::player::{Mortal, Stride, Who};
             use crate::story::BERTH;
             use crate::story::crew::{Kirill, Tender, Walker};
@@ -1168,7 +1207,7 @@ mod tests {
         use crate::player::Who;
         use crate::story::Stage;
 
-        let mut ride = riding_app(Stage::Landing);
+        let mut ride = riding_app_with_crew(Stage::Landing);
         let (kirill, tender) = ride.add_crew();
         // Red at the controls, so only the companion who steps off is judged.
         ride.app
@@ -1219,7 +1258,7 @@ mod tests {
     fn a_companion_who_sits_is_spared_the_same_frame() {
         use crate::story::Stage;
 
-        let mut ride = riding_app(Stage::Garage);
+        let mut ride = riding_app_with_crew(Stage::Garage);
         let (kirill, tender) = ride.add_crew();
         ride.app
             .world_mut()
