@@ -153,6 +153,12 @@ fn keyline_width(size: f32) -> f32 {
 /// `TextShadow` draws one), so it reads over the pale paper and the black fog
 /// alike. `offset` is where the label sits from its spot, in pixels. Returns
 /// the fill, the one part a caller can tag further.
+///
+/// All nine copies share one `Node`: the same spot and the same margin, so
+/// every copy is laid out in the same available width and a long note wraps on
+/// the same word in its outline as in its fill. The keyline's offsets are
+/// post-layout `UiTransform` translations, which move a node without changing
+/// what it wraps at; a margin per copy would give each a different width.
 pub(super) fn spawn_bright_label<M: Bundle + Clone>(
     commands: &mut Commands,
     parent: Entity,
@@ -167,25 +173,29 @@ pub(super) fn spawn_bright_label<M: Bundle + Clone>(
         ..default()
     };
     let width = keyline_width(size);
+    let layout = Node {
+        position_type: PositionType::Absolute,
+        left: Val::Percent(spot.x),
+        top: Val::Percent(spot.y),
+        margin: UiRect::new(Val::Px(offset.x), Val::ZERO, Val::Px(offset.y), Val::ZERO),
+        ..default()
+    };
     let parts = KEYLINE_RING
         .into_iter()
         .map(|(dx, dy)| ((dx, dy), KEYLINE, false))
         .chain([((0.0, 0.0), NOTE_FILL, true)]);
     let mut fill = Entity::PLACEHOLDER;
     for ((dx, dy), rgb, is_fill) in parts {
-        let (left, top) = (offset.x + dx * width, offset.y + dy * width);
         let part = commands
             .spawn((
                 marked.clone(),
                 Text::new(content),
                 font.clone(),
                 TextColor(ink(rgb)),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Percent(spot.x),
-                    top: Val::Percent(spot.y),
-                    margin: UiRect::new(Val::Px(left), Val::ZERO, Val::Px(top), Val::ZERO),
-                    ..default()
+                layout.clone(),
+                UiTransform {
+                    translation: Val2::px(dx * width, dy * width),
+                    ..UiTransform::IDENTITY
                 },
                 ChildOf(parent),
             ))
@@ -863,6 +873,68 @@ mod tests {
         app.world_mut().entity_mut(found).insert(Found);
         app.update();
         assert_eq!(marks(&mut app), first, "pencilled again just where it was");
+    }
+
+    #[test]
+    fn every_copy_of_a_label_lays_out_the_same_so_no_copy_wraps_alone() {
+        // The outline is nine copies of one text. Each must be laid out in the
+        // same available width, or a note near a wrapping threshold wraps
+        // differently per copy and the outline drifts off its fill; the copies
+        // are moved by post-layout transforms, which change nothing they wrap
+        // at.
+        use bevy::ecs::system::RunSystemOnce;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        let parent = app.world_mut().spawn_empty().id();
+        let size = PENCIL_NAME;
+        app.world_mut()
+            .run_system_once(move |mut commands: Commands| {
+                spawn_bright_label(
+                    &mut commands,
+                    parent,
+                    Vec2::new(72.0, 31.0),
+                    Vec2::new(13.0, -10.0),
+                    "a forty character note along the paper edge ok",
+                    size,
+                    (),
+                );
+            })
+            .expect("spawns the label");
+        app.world_mut().flush();
+        let world = app.world_mut();
+        let parts = world
+            .query_filtered::<(&Node, &UiTransform), With<Text>>()
+            .iter(world)
+            .map(|(node, transform)| (node.clone(), *transform))
+            .collect::<Vec<_>>();
+        assert_eq!(parts.len(), KEYLINE_RING.len() + 1, "a ring and a fill");
+        let layout = parts[0].0.clone();
+        for (node, _) in &parts {
+            assert_eq!(*node, layout, "every copy shares one layout");
+        }
+        let width = keyline_width(size);
+        let offsets = parts
+            .iter()
+            .map(|(_, transform)| transform.translation)
+            .collect::<Vec<_>>();
+        assert!(
+            offsets.contains(&Val2::ZERO),
+            "the fill sits at the label's own spot"
+        );
+        for (index, offset) in offsets.iter().enumerate() {
+            for later in offsets.iter().skip(index + 1) {
+                assert_ne!(offset, later, "each copy is offset its own way");
+            }
+            for axis in [offset.x, offset.y] {
+                match axis {
+                    Val::Px(px) => assert!(
+                        px.abs() <= width + 1e-4,
+                        "a copy {px} px out, past the {width} px keyline"
+                    ),
+                    other => panic!("an offset in {other:?}, not in pixels"),
+                }
+            }
+        }
     }
 
     #[test]

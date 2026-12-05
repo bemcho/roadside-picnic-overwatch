@@ -137,19 +137,33 @@ moves it (the left button's release is read from the button events, since hiding
 the press from the game also clears `pressed`; that is what had stopped every drag
 after one frame). A note is 17 px (`NOTE_SIZE`) bright near-white fill
 (`NOTE_FILL`) over a thick near-black keyline (`KEYLINE`, eight offset copies of
-the text, since a `TextShadow` draws one), and a found anomaly's pencilled name
-(13 px, `PENCIL_NAME`) wears the same two tones: both read over the pale paper
-and the black fog alike. The map's own marks and names share one
+the text, since a `TextShadow` draws one; all nine copies share one layout and
+are shifted onto their offsets by a post-layout `UiTransform`, so a long note
+wraps on the same word in its outline as in its fill). `draw_pins` redraws only
+when the map opens or the pins or the open note box change, so an idle open map
+rebuilds nothing. A found anomaly's pencilled name (13 px, `PENCIL_NAME`) wears
+the same two tones, but it is drawn in the pencil layer under the fog, so it
+shows over surveyed paper only and the smoke hides it elsewhere, where notes and
+pins lie above the fog and read there. The map's own marks and names share one
 colour-blind-safe palette, defined once in `ui/map.rs` after Okabe and Ito's set
 (the keyline, the note fill, and the pin's sky blue `PIN_FILL`); a test measures
-the fill/keyline pair at 7:1 against the paper and against the fog under the
-ordinary eye and under protanopia, deuteranopia and tritanopia
+the pair at a sampled pale stretch of the paper and at the fog: one of a mark's
+two tones stands at least 7:1 off each under the ordinary eye and under
+protanopia, deuteranopia and tritanopia
 (`a_note_and_a_pin_read_on_the_paper_and_the_fog_for_every_colour_vision`, with
-Machado, Oliveira and Fernandes' 2009 matrices), and another pins why one tone
-alone cannot do it (`one_tone_cannot_read_over_both_so_a_mark_wears_a_fill_and_a_keyline`). Pins may stand on unsurveyed ground (they lie over the fog) and
-reveal nothing. They are saved (see Saves, `mark` lines) and a load in place
-restores them; a full map says so in the hint line. Tests in `ui/map_view.rs`,
-`ui/map_pins.rs` and `world/marks.rs`.
+Machado, Oliveira and Fernandes' 2009 matrices), it asserts the polarity too
+(the fill bright, the keyline near-black, so the old dark ink on a pale halo
+fails it), and another pins why one tone alone cannot do it
+(`one_tone_cannot_read_over_both_so_a_mark_wears_a_fill_and_a_keyline`). That is
+the promise at those samples, not at every tone the painted map carries: a
+background midway between the two tones on the contrast-ratio scale is the
+worst case, where neither tone reaches beyond the square root of the
+fill/keyline contrast, so it reads 4.21-4.22:1 for a note and 2.83-3.07:1 for a
+pin (a review's measurement over the whole painted map), against 17.7-17.9 (a
+note) and 8.0-9.5 (a pin) for the pair itself. Pins may stand on unsurveyed
+ground (they lie over the fog) and reveal nothing. They are saved (see Saves,
+`mark` lines) and a load in place restores them; a full map says so in the hint
+line. Tests in `ui/map_view.rs`, `ui/map_pins.rs` and `world/marks.rs`.
 K (`zone/highlight.rs`, state `Highlight`, like F7's `Shroud`) highlights every
 anomaly, found or not, for testing: its true footprint (a linked bolt's whole
 gap included, `footprint_outline`) as a glowing gizmo line 0.15 m over the

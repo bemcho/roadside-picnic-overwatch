@@ -135,9 +135,19 @@ pub(super) fn map_input(
         }
         return;
     }
-    if let Some(note) = draft.0.as_mut() {
-        if !edit_note(note, &presses, &mut marks) {
-            draft.0 = None;
+    if draft.0.is_some() {
+        // Only a key press touches the draft. Merely taking it mutably would
+        // mark the resource changed, and `draw_pins` rebuilds every pin and
+        // note when it changes, so an idle open map (up to 64 pins) would
+        // despawn and respawn its labels every frame.
+        if !presses.is_empty() {
+            let stays = draft
+                .0
+                .as_mut()
+                .is_some_and(|note| edit_note(note, &presses, &mut marks));
+            if !stays {
+                draft.0 = None;
+            }
         }
         keys.reset_all();
     }
@@ -441,6 +451,55 @@ mod tests {
         );
     }
 
+    /// What the map has drawn: a pin and the nine parts of its note, per
+    /// label, in a stable order.
+    fn drawn(app: &mut App) -> Vec<Entity> {
+        let world = app.world_mut();
+        let mut strokes = world
+            .query_filtered::<Entity, With<PinStroke>>()
+            .iter(world)
+            .collect::<Vec<_>>();
+        strokes.sort_unstable();
+        strokes
+    }
+
+    #[test]
+    fn an_idle_frame_draws_the_same_pins_and_notes_again() {
+        // `draw_pins` redraws when the marks or the open note box change, so a
+        // frame with no input may not report either as changed: otherwise an
+        // idle open map (up to 64 pins, 640 entities) despawns and respawns
+        // every pin and note every frame.
+        let mut app = app();
+        app.add_systems(Update, draw_pins);
+        app.world_mut().spawn(MapSheet(Handle::default()));
+        app.world_mut().spawn((MapHint, Text::new("")));
+        let mut marks = MapMarks::default();
+        // Off the frame's middle, where the right click below drops its box.
+        marks.place(world_at(Vec2::new(0.2, 0.2)), "camp");
+        marks.place(world_at(Vec2::new(0.3, 0.7)), "the jelly");
+        app.insert_resource(marks);
+        app.update();
+        let first = drawn(&mut app);
+        assert_eq!(first.len(), 2 * (1 + 9), "two pins, each with its note");
+        for frame in 0..5 {
+            app.update();
+            assert_eq!(drawn(&mut app), first, "idle frame {frame} redrew them");
+        }
+        // An open note box is drawn too, and idle frames leave it alone as well.
+        right_click(&mut app);
+        app.update();
+        let open = drawn(&mut app);
+        assert_eq!(open.len(), 3 * (1 + 9), "the box's pin and note too");
+        for frame in 0..5 {
+            app.update();
+            assert_eq!(
+                drawn(&mut app),
+                open,
+                "idle frame {frame} with the box open"
+            );
+        }
+    }
+
     #[test]
     fn the_wheel_zooms_the_map_only_while_the_pointer_is_over_it() {
         let mut app = app();
@@ -469,8 +528,17 @@ mod tests {
     /// The contrast a mark or a label must reach against whatever it lies on.
     const READABLE: f32 = 7.0;
 
-    /// The painted map's paper, sampled where the map is palest: what a note
-    /// has to stand out from.
+    /// The tones the outline design leans on: the fill is the bright one (no
+    /// dimmer than mid grey, whose linear luminance is 0.214) and the keyline
+    /// the dark one. The old note (near-black ink, 0.010) over its pale halo
+    /// (0.849) fails both.
+    const BRIGHT: f32 = 0.2;
+    const DARK: f32 = 0.05;
+
+    /// A pale stretch of the painted paper: what a note usually sits on, and
+    /// what this test samples. It is not the palest painted tone (white is):
+    /// the contrast test's comment says what the samples promise and what a
+    /// painted tone between the mark's own two tones reads at.
     const PAPER: [u8; 3] = [184, 168, 138];
 
     /// A colour as linear RGB: the space the dichromacy matrices work in.
@@ -557,6 +625,17 @@ mod tests {
         }
     }
 
+    /// The palette's promise, measured two ways. On the sampled pale paper and
+    /// on the fog one of a mark's two tones stands at least 7:1 off the
+    /// background (the tightest cell is the pin on the fog under deuteranopia,
+    /// 7.21:1), and the fill is at least 7:1 off its own keyline. Those two
+    /// samples are not every painted tone: a painted tone lying between the
+    /// mark's two tones reads at the geometric mean of the fill/keyline
+    /// contrast at worst, so the weakest painted paper the review measured
+    /// reads 4.21-4.22:1 for a note and 2.83-3.07:1 for a pin (the internal
+    /// fill/keyline contrast is 17.7-17.9 and 8.0-9.5). The polarity is
+    /// asserted too: the old dark note ink over a pale halo would otherwise
+    /// pass on the halo's brightness alone.
     #[test]
     fn a_note_and_a_pin_read_on_the_paper_and_the_fog_for_every_colour_vision() {
         let paper = ink(PAPER);
@@ -575,6 +654,18 @@ mod tests {
                     assert!(
                         pair >= READABLE,
                         "{what}'s fill against its keyline: {pair:.2}:1 under {vision_name}"
+                    );
+                    let (fill, keyline) = (
+                        luminance(seen(mark.fill, vision)),
+                        luminance(seen(mark.keyline, vision)),
+                    );
+                    assert!(
+                        fill >= BRIGHT,
+                        "{what}'s fill is not the bright tone: {fill:.3} under {vision_name}"
+                    );
+                    assert!(
+                        keyline <= DARK,
+                        "{what}'s keyline is not the dark tone: {keyline:.3} under {vision_name}"
                     );
                 }
             }
