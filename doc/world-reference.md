@@ -41,7 +41,7 @@ Esc pauses the game. Click Quit, then confirm with a second click to autosave an
 Cancel or Esc in the confirmation returns to the pause menu. Native automated walks
 can use F12 to autosave and exit when launched with `--agent-playtest`.
 F7 lifts the shroud for testing. M opens the Harmont map (`ui/map.rs`):
-`doc/Roadside_map.jpg` (as `textures/ui/roadside_map.png`) with the stalker's
+the world map sheet (`textures/ui/roadside_map_world.png`, see below) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
 Only the stalker's own acts find an anomaly for the map (see below); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
 wobbly graphite loop (one 64 px image drawn once, `pencil_loop`, turned per anomaly)
@@ -94,16 +94,40 @@ Harmont's sites and the hangar are never covered. Tests
 Only what the stalker has found is on the map: the pencil follows `Found`, the
 site covers follow `SitesFound`, the fog follows `Explored`, and K's highlights and artifact rings are world gizmos
 the map never reads.
-The wheel zooms the map around the pointer (`ui/map_view.rs`: `MapView`, from
-the whole map in to a quarter of its width and height, `ZOOM_MAX` 4, 1.3x a
-notch) and a left drag slides it when zoomed. The whole map is one sheet
+**The sheet** (`world/map.rs`, `tools/bake_world_map.py`): the painted map covers
+only 3.2 x 1.7 km of the 3.44 km square world (the audit: all 32 sites, the
+Chapter 1 and 4 routes and the crater road lie inside the painted frame; beyond
+it lie the northern and southern 0.9 km of the world, ~306 of the 732 scatter
+anomalies, the Perimeter and the railway on to the world's edge, and the
+strips 105 m wide at the east and west edges). The sheet is one baked 1440 x
+1440 px image (RGBA8 in VRAM: 8.3 MB, no mips; PNG 2.4 MB in LFS) at the painted
+scale of 2.4 m per pixel, the world origin at its middle (`SHEET_SIZE`; `sheet_pixel`
+and `sheet_world` convert, `map`/`map_pixel` still speak painted-image pixels,
+carried over by `PAINTED_AT` = (15, 337)). The painted image lies on it untouched
+(the script asserts it); outside the image's rectangle the script draws the
+ground from the game's own terrain dump in the paper's ink: contours every 10 m
+(a stronger line every 50 m), a faint hill wash, water, roads, the railway's double line
+and the Perimeter wall's bar carried on to the edge, and a ruled border at the
+world's edge. Rebake after a terrain change: `cargo test --release dump_masks
+-- --ignored`, then `python3 tools/bake_world_map.py`. The fog texture is 108 x 108
+(one texel per 32 m survey cell over the sheet); the survey (`Explored`) and the
+saves already spanned the whole world, so old saves load and show what they
+showed. The birds circle over the painted part, the site covers' baked boxes
+(painted pixels) are offset by `PAINTED_AT` when their nodes are spawned.
+The wheel zooms the map around the pointer (`ui/map_view.rs`: `MapView`, a
+centre as a share of the sheet; zoom 1.0, the default view, is the painted map
+filling the frame as before; out to `ZOOM_MIN` = 768/1440 = 0.53, the whole
+world fitting the frame's height, the narrower sheet then centred on the dark
+frame; in to `ZOOM_MAX` 4, a quarter of the painted map's width; 1.3x a notch)
+and a left drag slides the view anywhere on the sheet. The whole map is one sheet
 (`MapSheet`) inside a clipping frame (`MapFrame`) that `apply_view` sizes and
 slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
 scale with it (16 px at least), text and pins keep their size. While the pointer
 is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 `PreUpdate` after `InputSystems`, clearing what it takes): the camera does not
 zoom and the click gives no order. The player's own pins (`ui/map_pins.rs`,
-`world::MapMarks`, at most `MARK_CAP` = 64): right click on the map drops a
+`world::MapMarks`, at most `MARK_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`
+drops, hits and clamps a drag to the sheet) drops a
 red-pencil cross (`pin_mark`) and opens a one-line note (up to `NOTE_CHARS` =
 40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
 note's while it is open, so WASD, Q, N and M type or do nothing, and Esc cancels
