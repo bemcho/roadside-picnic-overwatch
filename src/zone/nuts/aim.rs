@@ -298,7 +298,7 @@ fn stroke_ring<G: GizmoConfigGroup>(
     color: Color,
     dashed: bool,
 ) {
-    for i in (0..SEGMENTS).filter(|i| !dashed || (i / DASH) % 2 == 0) {
+    for i in (0..SEGMENTS).filter(|i| !dashed || (i / DASH).is_multiple_of(2)) {
         let (from, to) = (ring[i], ring[(i + 1) % SEGMENTS]);
         gizmos.line(from + Vec3::Y * lift, to + Vec3::Y * lift, color);
     }
