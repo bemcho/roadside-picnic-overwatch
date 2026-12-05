@@ -10,6 +10,8 @@ mod collider_dump;
 mod dump;
 #[cfg(not(target_arch = "wasm32"))]
 mod frame_trace;
+#[cfg(not(target_arch = "wasm32"))]
+mod gpu_check;
 mod launch;
 mod player;
 #[cfg(not(target_arch = "wasm32"))]
@@ -117,6 +119,7 @@ fn main() {
         player::ragdoll::RagdollCollisionPlugin,
         player::ragdoll::RagdollRecoveryPlugin,
         frame_trace::FrameTracePlugin,
+        gpu_check::GpuCheckPlugin,
         collider_dump::ColliderDumpPlugin,
         playtest_aid::PlaytestAidPlugin,
     ));

@@ -398,6 +398,11 @@ repository, or a local copy of it, before they can install the optional skills.
   and `git lfs pull` in the checkout.
 - **The game reports paths under `target/.../assets`:** start it with
   `cargo run`/`cargo run --release`, not the executable directly.
+- **The game refuses to start, saying a GPU is unusable (hybrid laptops):** the
+  NVIDIA card is installed but Vulkan cannot use it, so the game would fall back
+  to the integrated GPU and run at about 1 frame per second. Run `nvidia-smi`:
+  a "Driver/library version mismatch" after a driver update means reboot. To run
+  anyway, start with `--allow-slow-gpu` (or `ROADSIDE_ALLOW_SLOW_GPU=1`).
 - **No sound:** confirm the system output device, then press `N` once to avoid
   testing with the game muted. The audio is synthesized at runtime.
 - **Long first compile:** Bevy and GPU/audio dependencies are large; subsequent

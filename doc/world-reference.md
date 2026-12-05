@@ -3617,7 +3617,20 @@ the stalker stands still.
   (`ctt_arguments("depth")`), full mip chains; their PNG sources stay in the
   assets workspace.
 - **RAM and GPU** (`src/assets/ram_source.rs`, `src/assets/gpu_scans.rs`,
-  `gpu_scans/{vram,tier}.rs`, `src/launch.rs`):
+  `gpu_scans/{vram,tier}.rs`, `src/launch.rs`, `src/gpu_check.rs`):
+  at start (`PreStartup`, native only) `gpu_check` logs one `GPU: using <adapter>
+  (<type>); the machine's display devices: ...` line, the adapter wgpu chose
+  next to the display-class PCI devices in `/sys/bus/pci/devices` (independent
+  of any driver, so an NVIDIA card whose Vulkan driver is broken still shows).
+  The rule: a CPU rasterizer (llvmpipe) bails; a non-discrete adapter bails
+  while the machine has an NVIDIA device (vendor `0x10de`) that is not the
+  adapter (the message names both GPUs and says to try `nvidia-smi`; a "version
+  mismatch" means reboot after a driver update); a non-discrete adapter alone
+  runs with a logged warning (Modest tier); a discrete adapter runs. A bail
+  prints the message to stderr and the log, shows it with `zenity`, `kdialog`
+  or `notify-send` (best effort) and exits with an error code before the splash.
+  `--allow-slow-gpu` or `ROADSIDE_ALLOW_SLOW_GPU=1` turns the bail into a
+  warning. There is no FPS backstop or benchmark.
   behind the splash the `ram://` asset source reads every streamed UHD scan
   (the 46 in `world::uhd_files`: the three trees, the plants, the sites
   nearest the hangar first, then the showcase's six artifact scans; on
