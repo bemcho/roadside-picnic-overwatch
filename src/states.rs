@@ -42,6 +42,14 @@ pub enum InGamePhase {
     Dead,
 }
 
+#[derive(SubStates, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[source(InGamePhase = InGamePhase::Paused)]
+pub(crate) enum PausePage {
+    #[default]
+    Menu,
+    ConfirmQuit,
+}
+
 /// Who has the view: the player, or one of the story's cut scenes, which
 /// take the camera and the controls while the Zone goes on (`story/cutscene.rs`).
 /// A sub-state of [`AppState::InGame`] rather than of `Running`, so pausing
@@ -94,6 +102,8 @@ pub fn toggle_pause(
     phase: Res<State<InGamePhase>>,
     menu: Res<State<SaveMenu>>,
     inventory: Option<Res<State<InventoryView>>>,
+    page: Option<Res<State<PausePage>>>,
+    next_page: Option<ResMut<NextState<PausePage>>>,
     mut next_phase: ResMut<NextState<InGamePhase>>,
 ) {
     // Esc in the save menu closes the menu, back to the pause menu; Esc over
@@ -104,6 +114,11 @@ pub fn toggle_pause(
     }
     match phase.get() {
         InGamePhase::Running => next_phase.set(InGamePhase::Paused),
+        InGamePhase::Paused if page.is_some_and(|p| *p.get() == PausePage::ConfirmQuit) => {
+            if let Some(mut next) = next_page {
+                next.set(PausePage::Menu);
+            }
+        }
         InGamePhase::Paused => next_phase.set(InGamePhase::Running),
         InGamePhase::Dead => {}
     }

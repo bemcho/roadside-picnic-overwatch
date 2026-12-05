@@ -15,7 +15,7 @@ const CROUCH: Body = Body {
 const LANDING_SECONDS: f32 = 0.2;
 
 pub(super) const ROLL_SECONDS: f32 = 0.8;
-pub(super) const ROLL_SPEED: f32 = 3.0;
+pub(super) const ROLL_SPEED: f32 = 7.5;
 /// The tumble sweeps a wider silhouette than a standing body. A conservative
 /// upright cylinder encloses the sampled skinned roll without tipping through
 /// the floor or an obstacle.
@@ -43,33 +43,34 @@ pub(crate) struct RollState {
     pub(crate) elapsed: f32,
 }
 
-pub(super) fn begin_roll(requested: Vec2, facing: Vec2, grounded: bool) -> Option<RollState> {
-    if !grounded || !requested.is_finite() || !facing.is_finite() {
-        return None;
+impl RollDirection {
+    pub(crate) fn pressed(keys: &ButtonInput<KeyCode>) -> Option<Self> {
+        [
+            (KeyCode::KeyB, Self::Forward),
+            (KeyCode::KeyV, Self::Back),
+            (KeyCode::KeyQ, Self::Left),
+            (KeyCode::KeyE, Self::Right),
+        ]
+        .into_iter()
+        .find_map(|(key, pose)| keys.just_pressed(key).then_some(pose))
     }
-    let forward = facing.normalize_or(Vec2::Y);
-    // The rig faces +Z; its left is local +X.
-    let left = Vec2::new(forward.y, -forward.x);
-    let requested = requested.normalize_or(forward);
-    let along = requested.dot(forward);
-    let across = requested.dot(left);
-    // Favour the forward/back axis on (including float-rounded) diagonal ties.
-    let (pose, direction) = if along.abs() + 1e-6 >= across.abs() {
-        if along >= 0.0 {
-            (RollDirection::Forward, forward)
-        } else {
-            (RollDirection::Back, -forward)
+
+    pub(super) fn start(self, facing: Vec2) -> RollState {
+        let forward = facing.normalize_or(Vec2::Y);
+        // The rig faces +Z; its left is local +X.
+        let left = Vec2::new(forward.y, -forward.x);
+        let direction = match self {
+            Self::Forward => forward,
+            Self::Back => -forward,
+            Self::Left => left,
+            Self::Right => -left,
+        };
+        RollState {
+            direction,
+            pose: self,
+            elapsed: 0.0,
         }
-    } else if across >= 0.0 {
-        (RollDirection::Left, left)
-    } else {
-        (RollDirection::Right, -left)
-    };
-    Some(RollState {
-        direction,
-        pose,
-        elapsed: 0.0,
-    })
+    }
 }
 
 impl RollState {
@@ -260,29 +261,8 @@ mod roll_tests {
     use super::*;
 
     #[test]
-    fn avatar_roll_cardinal_intent_uses_current_facing_and_stable_ties() {
-        let forward = Vec2::from_angle(0.63);
-        let left = Vec2::new(forward.y, -forward.x);
-        for (input, pose, expected) in [
-            (Vec2::ZERO, RollDirection::Forward, forward),
-            (forward, RollDirection::Forward, forward),
-            (-forward, RollDirection::Back, -forward),
-            (left, RollDirection::Left, left),
-            (-left, RollDirection::Right, -left),
-            (forward + left, RollDirection::Forward, forward),
-            (-forward + left, RollDirection::Back, -forward),
-            (forward * 0.3 - left, RollDirection::Right, -left),
-        ] {
-            let roll = begin_roll(input, forward, true).unwrap();
-            assert_eq!(roll.pose, pose);
-            assert!(roll.direction.distance(expected) < 1e-6);
-        }
-        assert!(begin_roll(forward, forward, false).is_none());
-    }
-
-    #[test]
     fn avatar_roll_steering_changes_travel_but_not_chosen_pose() {
-        let mut roll = begin_roll(Vec2::X, Vec2::Y, true).unwrap();
+        let mut roll = RollDirection::Left.start(Vec2::Y);
         roll.advance(Vec2::Y, 0.1);
         assert_eq!(roll.direction, Vec2::X);
         roll.advance(Vec2::Y, 0.2);

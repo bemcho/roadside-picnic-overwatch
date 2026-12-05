@@ -365,15 +365,23 @@ mod tests {
         for c in ["c", "a", "m", "p"] {
             type_key(&mut app, Key::Character(c.into()), Some(c));
         }
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyW);
+        let movement = [
+            KeyCode::KeyW,
+            KeyCode::KeyQ,
+            KeyCode::KeyE,
+            KeyCode::KeyB,
+            KeyCode::KeyV,
+        ];
+        for key in movement {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(key);
+        }
         app.update();
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
         assert!(
-            !app.world()
-                .resource::<ButtonInput<KeyCode>>()
-                .pressed(KeyCode::KeyW),
-            "WASD is blocked while the box has focus"
+            !keys.any_pressed(movement) && !keys.any_just_pressed(movement),
+            "typing a note consumes movement and roll keys"
         );
         type_key(&mut app, Key::Enter, Some("\r"));
         app.update();

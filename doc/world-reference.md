@@ -37,7 +37,10 @@ visible lists after Bevy's own culling, so it costs no draws or shadow passes.
 Bevy refills those lists every frame, so the filter runs every frame too: 0.24-0.43
 ms on a Zone walk and in the hangar yard (most entities stand on surveyed ground
 and cost one cell read).
-V lifts the shroud for testing. M opens the Harmont map (`ui/map.rs`):
+Esc pauses the game. Click Quit, then confirm with a second click to autosave and exit.
+Cancel or Esc in the confirmation returns to the pause menu. Native automated walks
+can use F12 to autosave and exit when launched with `--agent-playtest`.
+F7 lifts the shroud for testing. M opens the Harmont map (`ui/map.rs`):
 `doc/Roadside_map.jpg` (as `textures/ui/roadside_map.png`) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
 Only the stalker's own acts find an anomaly for the map (see below); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
@@ -113,7 +116,7 @@ contrast ratios. Pins may stand on unsurveyed ground (they lie over the fog) and
 reveal nothing. They are saved (see Saves, `mark` lines) and a load in place
 restores them; a full map says so in the hint line. Tests in `ui/map_view.rs`,
 `ui/map_pins.rs` and `world/marks.rs`.
-K (`zone/highlight.rs`, state `Highlight`, like V's `Shroud`) highlights every
+K (`zone/highlight.rs`, state `Highlight`, like F7's `Shroud`) highlights every
 anomaly, found or not, for testing: its true footprint (a linked bolt's whole
 gap included, `footprint_outline`) as a glowing gizmo line 0.15 m over the
 ground and its kind's name over it (UI text projected each frame). The lines
@@ -1226,7 +1229,7 @@ the stalker stands still.
   do not slide on them. The lower run travels toward -Z going forward; links nod up to
   about 4 degrees where the scanned belt dips under each road wheel. Change the
   loops and radii by regenerating `carrier_track.rs`, never by hand.
-  The stalker can take it with E whenever it stands still (in its bay, waiting
+  The stalker can take it with F whenever it stands still (in its bay, waiting
   out in the Zone, or where they left it): its expedition stops for the rest of
   the run and it drives on its tracks (W/S up to 10 m/s ahead and 3 m/s astern
   at 3 m/s², braking at 8 m/s²; A/D turn it at 0.6 rad/s, on the spot when it
@@ -1243,7 +1246,7 @@ the stalker stands still.
   its fording depth or steepest grade. Four lamps (two headlamps on the upper
   glacis, 50 m; two shadow-casting floods on the cab roof, 180 m) burn while
   it is out on an expedition or driven, as the car's do while driven
-  (`Lamp`, `mount_spotlights`). Its engine plays the car's engine sound. E puts the stalker down
+  (`Lamp`, `mount_spotlights`). Its engine plays the car's engine sound. F puts the stalker down
   beside it (`Seat`, shared with the car). Once taken it is saved where they
   left it (a `carrier x z yaw` line in the save) and stands there again on the
   next start; saved at its wheel, they come back beside it.
@@ -1297,7 +1300,7 @@ the stalker stands still.
   8 m under it, winches them
   up and aboard (hidden, riding at the cabin) and sets them down off the pad's
   south edge (`landing_spot`). While it holds something (`Slung`), the
-  stalker's own movement, orders, E and the car's driving leave it alone and
+  stalker's own movement, orders, F and the car's driving leave it alone and
   the guns do not see the stalker; the save keeps it where the helicopter
   takes it. It turns back if the stalker drives the car off before it lifts
   (one fetched from the menu), takes the wheel of another vehicle or leaves the
@@ -1743,7 +1746,7 @@ the stalker stands still.
   (a placeholder; the Tripo model is queued in `todo-tripo3d.md`) against the
   east wall between two artifact tables, hangar frame (13.9, 1.0) facing in, with three collider
   posts and a hover line (`Place::Locker`, "Stash locker"). The route-clearance
-  test covers its collider. See **Inventory** for what E does there.
+  test covers its collider. See **Inventory** for what F does there.
   The workshop and tool rack, jack, map board, lab bench, table, and toilet
   use the hangar-local poses and collision in `src/world/base/props.rs`.
   Each prop also has a short-range warm spotlight without a shadow map.
@@ -1768,11 +1771,11 @@ the stalker stands still.
   straight instead, if that is free, so a car nosed against a rock can still
   back out at full lock.
   Slopes beyond tire grip cause downhill sliding; the car and stalker fall at 9.81 m/s².
-  E lets the stalker out on the first clear door spot (left, right, back, front,
+  F lets the stalker out on the first clear door spot (left, right, back, front,
   0.9 m from the hull) within 1.2 m of the hull's height. On a bank too steep
   for any (`exit_position`), they bail out onto the roof (`roof_spot`: over the
   middle of the footprint, on the car collider's highest pillar there), so the
-  stuck car stays a shelter: E there gets them back in, since entry
+  stuck car stays a shelter: F there gets them back in, since entry
   (`Seat::distance`) reaches from 1.2 m below the hull up to 0.6 m above its
   roof, within 1.65 m of its footprint. With the roof blocked too, they step
   out on the clear door spot nearest the hull's height, so a car stuck there
@@ -1788,7 +1791,7 @@ the stalker stands still.
   The vehicle uses mipmaps and anisotropic filtering to keep angled armor sharp.
   Regenerate `src/world/pillars/armored_vehicle.rs` with `tools/trim_tree_base.py`
   after mesh changes. In the Zone the anomalies take it for good: a bald
-  crushes it and its crew, the jelly sinks it (out with E within 3 s), a
+  crushes it and its crew, the jelly sinks it (out with F within 3 s), a
   whirl throws it on its roof (`OVERTURNED_CAR` pillars), a bolt kills its
   engine and tyres, heat under it standing bursts them (see **Vehicles
   judged and wrecked**).
@@ -1796,7 +1799,7 @@ the stalker stands still.
   platform (калоша) from Chapter 1, a Tripo model (`assets::GALOSH`, task
   `galosh-4f98cba4` in the workspace's `models/tripo-out/`, 4K textures,
   compressed with `tools/compress_glb_textures.py`) scaled 7× to a 7 by 2 m
-  hull, bow along the entity's +Z. It is boarded and left with E like the car
+  hull, bow along the entity's +Z. It is boarded and left with F like the car
   (`Seat`, deck at `DECK` 1.25 m), but only while it stands (`seat.open`):
   settled at 0.6 m and still. Under way it climbs at 1.2 m/s to `CRUISE`
   (5 m, Red's "five meters, no higher") before moving, cruises at 6 m/s,
@@ -2338,10 +2341,10 @@ the stalker stands still.
   |---|---|---|---|---|
   | Bald | wreck | wreck | wreck | dies / dies |
   | Grinder (crewed, not spent) | wreck | wreck | wreck | dies / dies |
-  | Jelly | sunk, crew aboard | sunk, crew aboard | none | drowns in 3 s unless out (E) / safe |
+  | Jelly | sunk, crew aboard | sunk, crew aboard | none | drowns in 3 s unless out (F) / safe |
   | Ghost (active) | flipped | wreck | flipped | safe, set down / dies |
   | Lightning (striking) | wreck | wreck | none | safe (Faraday), set down / dies |
-  | Heat (stopped on it) | wreck, crew aboard | wreck, crew aboard | none | scorched unless out (E) / scorched |
+  | Heat (stopped on it) | wreck, crew aboard | wreck, crew aboard | none | scorched unless out (F) / scorched |
   | Shimmer | none | none | none | safe / dies if moving |
   | Fluff, cobweb, shadow | none | none | none | safe / safe |
 
@@ -2358,11 +2361,11 @@ the stalker stands still.
   placeholder, the stalker still `Driving` it) and `bodies` then judges them
   as someone standing where the hull stands: the jelly's 3 s immersion
   (`Maimed` meanwhile) or the heat's 2.5 s scorch kills them aboard
-  (`Cause::Anomaly`), unless E (`escape_wrecks`, which takes the key) sets
+  (`Cause::Anomaly`), unless F (`escape_wrecks`, which takes the key) sets
   them down at a door spot, on foot in whatever the anomaly still does
   there. The HUD's vehicle prompt warns them meanwhile ("The jelly has the
-  wheels. Get out! (E)"; heat: "The tyres have burst and the floor is
-  scalding. Get out! (E)"). A wreck goes nowhere with its crew aboard
+  wheels. Get out! (F)"; heat: "The tyres have burst and the floor is
+  scalding. Get out! (F)"). A wreck goes nowhere with its crew aboard
   (`drive_vehicle` and `steer_carrier` skip `Wrecked`). Each
   trigger is judged once (`judge_hulls`, `HullStruck`), and discharges the
   anomaly unless a crewed occupant's own death does; a wreck or flip marks the
@@ -2484,7 +2487,7 @@ the stalker stands still.
   resident (`stream_artifact_scan`). The tooltip names it "Artifact" with its
   `ARTIFACT_COPY` entry. Taking one: stop on foot within 1.0 m across and
   1.5 m up (`collect::collect_on_foot`, after `move_player` and
-  `trigger_anomalies`; E keeps its other uses). An authored reach begins while
+  `trigger_anomalies`; F keeps its other uses). An authored reach begins while
   standing and grounded. At 0.4 s it rechecks the target, reach, and inventory
   capacity before the single claim. Movement, jump, roll, boarding, rescue,
   injury shove or target loss can cancel before contact; the 0.4 s recovery
@@ -2548,23 +2551,23 @@ the stalker stands still.
   for the sound; a thrown thing also marks any kind it lies in `Found`. A thing in
   flight is not for `collect_on_foot` (`Without<Flight>`), and a save loaded in
   place clears every `Flight` (`clear_flights`). No save line is added (`dropped`, `placed`). Selling or handing things to anyone is out of scope (queued).
-  **The hangar stash** (`zone/locker.rs`): E on foot within 2 m of the locker's
+  **The hangar stash** (`zone/locker.rs`): F on foot within 2 m of the locker's
   middle (grounded and free to act, not in a roll; not driving, not `Slung`, not Chapter 4's walk) unloads every carried
   thing into `Stored`, the small ones in the order taken, then the big one (no
   helper needed to set a thing down), up to 64 things; at the cap the rest stays
-  carried and the HUD says the stash is full. With nothing carried E takes the
+  carried and the HUD says the stash is full. With nothing carried F takes the
   last thing stored back through `Inventory::take(item, true)`: a big thing
   needs no helper, only a free slot; with none free the existing refusal line
-  says why and nothing moves. With things carried and stored, E unloads, it
-  never swaps; with neither, E does nothing. `Claimed` is never touched, so
+  says why and nothing moves. With things carried and stored, F unloads, it
+  never swaps; with neither, F does nothing. `Claimed` is never touched, so
   the HUD's artifact count keeps counting what is stored. An artifact or stash
   loot entity stays hidden because it stays claimed (`hide_claimed`); a prop
   (never claimed) stays hidden because `carry::is_moved` also consults `Stored`
   (`hide_moved_rows`, and R cannot take it again from its baked spot). Unloading
   never stores a thing twice. A vehicle seat the stalker can enter that is at
-  least as near as the locker keeps E: `use_locker` runs `.before(interact_vehicle)` and
-  clears `just_pressed(E)` only when the locker is the nearest target, and
-  `.before(PickupSystems)` so `collect_on_foot` never reads that E as a takeover. The
+  least as near as the locker keeps F: `use_locker` runs `.before(interact_vehicle)` and
+  clears `just_pressed(F)` only when the locker is the nearest target, and
+  `.before(PickupSystems)` so `collect_on_foot` never reads that F as a takeover. The
   messages `Unloaded`, `Retrieved` and `LockerFull` give the HUD lines
   ("Stashed: ...", "Took from the stash: ...", the full line; when an unload
   stops at the cap the one line says both: "Stashed: ... The stash is full ..."); a refused take
@@ -2782,9 +2785,9 @@ the stalker stands still.
   Unmarked at the 27th marker (nuts) → Bald within 15 m of the barring
   bald, aboard (`barring_bald`; the galosh stops in 4.5 m) → Landing within
   40 m of the Garage's landing (from Unmarked too) → Garage once the stalker is off (Kirill follows two paces
-  behind; Tender stays aboard) → Lifting on E within 2 m of the full empty
+  behind; Tender stays aboard) → Lifting on F within 2 m of the full empty
   while in ordinary control,
-  on foot (`claim_lift` takes that E before the galosh's boarding reads it,
+  on foot (`claim_lift` takes that F before the galosh's boarding reads it,
   so a galosh parked beside the empty does not take the stalker aboard)
   (Kirill steps round the empty at 0.7 m/s, 1 m wide of it on his own side,
   his walk clip slowed to match, then backs in by the canisters through the
@@ -2876,7 +2879,7 @@ the stalker stands still.
   are constants in `evening.rs`. Every part begins on a cut (tested). While a scene
   plays (`CutScene::Playing`, a sub-state of `InGame`) the follow camera
   stands aside, the stalker's order is cancelled and every key and click is
-  swallowed in `PreUpdate` but Q, N and F5 (F5 opens no save list during
+  swallowed in `PreUpdate` but F12, N and F5 (F5 opens no save list during
   a scene: press it again after); Esc or Enter skips; the HUD and
   the story panel hide behind 11% and 15% letterbox bars, captions in the
   lower one. The `ViewFocus` follows the shot's look point, so the place
@@ -2894,7 +2897,7 @@ the stalker stands still.
   needs the story. `UnderWay` runs from the briefing's start to Red's reaching the Sphere
   (and ends on any `SaveRestored`). While it does, a death of Red's or Arthur's loads the
   newest save, a save puts Red back at the Borscht's door, foot orders ignore found
-  anomalies, the danger autosave stays quiet, the clock is held leg by leg, and E and H do
+  anomalies, the danger autosave stays quiet, the clock is held leg by leg, and F and H do
   nothing (the HUD says "The walk is on foot." for 3 s). Mutants still hunt only Red. The
   HUD panel (`story/hud.rs`) speaks for Chapter 1 until it is done and then for Chapter 4:
   its title, a line per leg and Red's own line for 9 s after each leg begins
@@ -3374,13 +3377,10 @@ the stalker stands still.
   its Space edge during the movement Update before climb, scales takeoff by
   effort, and follows actual rising/falling motion. The 0.2 s landing pose is
   cosmetic; ordinary movement and another valid jump may interrupt it.
-  B starts a deliberate roll on the same grounded Update. With no
-  movement input or active click route it rolls forward; otherwise the
-  camera-relative WASD or route direction selects the nearest of four local
-  directions relative to the actor’s starting facing (forward/back wins ties).
-  The actor retains that facing, including for backward and sideways rolls.
-  Subsequent steering can bend travel at most 0.8 rad/s without switching
-  the authored clip. Each 0.8 s roll travels at 3 m/s on dry unloaded support (up to 2.4 m),
+  Q, E, B and V start a left, right, forward or backward roll respectively
+  on the grounded Update. The stalker keeps their starting facing and cancels
+  the active click route. WASD can bend the travel at most 0.8 rad/s.
+  Each roll lasts 0.8 s at 7.5 m/s on dry unloaded support (up to 6 m),
   scaled by the common roll capability (35% when fully burdened). A
   0.82 m radius, 1.15 m high upright tumble envelope tests existing
   collision queries at steps no longer than 0.175 m, resampling ground
@@ -3585,8 +3585,8 @@ the stalker stands still.
   additional blocking solid still prevents the rise. The avatar is never
   moved by this clearance maneuver.
   Physical ownership blocks boarding, Chapter 1's manual full-empty lift,
-  and new rescue input. A blocked lift consumes neither E nor a story
-  message; a new E after recovery uses the ordinary lift rule. Native simulation
+  and new rescue input. A blocked lift consumes neither F nor a story
+  message; a new F after recovery uses the ordinary lift rule. Native simulation
   remains active with unseen animation graphs suspended; pause freezes its
   clock. Load's Respawn event clears all transient bodies before fixed
   physics can resume (and before the PostUpdate fallback if no ticks occur).
@@ -3633,7 +3633,7 @@ the stalker stands still.
   in 110.5–121.6 and 123.5–135.8 ms, with S reversal in 112.3–124.0 ms
   at an observed 25.64 FPS; these bounds include display/capture delay
   and are not direct input-to-photon or internal controller latency.
-  The six matched real-ground fixture runs retained sound, motion,
+  In the earlier 3 m/s roll baseline, six matched real-ground runs retained sound, motion,
   jump height and roll travel. Firm roll travel at empty/half/full was
   2.400/1.620/0.840 m; bog roll 1.200/0.810/0.420 m. Firm jump height
   was 0.664/0.350/0.137 m and bog 0.167/0.087/0.029 m. Bog did not

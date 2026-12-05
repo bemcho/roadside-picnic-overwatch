@@ -878,14 +878,14 @@ mod tests {
 
     #[test]
     fn avatar_roll_four_poses_map_to_the_four_authored_names() {
-        for (intent, direction, name) in [
-            (Vec2::Y, RollDirection::Forward, "Roll"),
-            (-Vec2::Y, RollDirection::Back, "RollBack"),
-            (Vec2::X, RollDirection::Left, "RollLeft"),
-            (-Vec2::X, RollDirection::Right, "RollRight"),
+        for (direction, name) in [
+            (RollDirection::Forward, "Roll"),
+            (RollDirection::Back, "RollBack"),
+            (RollDirection::Left, "RollLeft"),
+            (RollDirection::Right, "RollRight"),
         ] {
             let motion = super::super::Locomotion {
-                roll: super::super::actions::begin_roll(intent, Vec2::Y, true),
+                roll: Some(direction.start(Vec2::Y)),
                 ..default()
             };
             let pose = visual_pose(&motion);

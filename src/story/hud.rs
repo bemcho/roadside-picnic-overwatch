@@ -15,7 +15,7 @@ use crate::ui::text;
 
 /// How long Red's line stays up.
 const LINE_SECONDS: f32 = 9.0;
-/// How long "The walk is on foot." stays up after E or H.
+/// How long "The walk is on foot." stays up after F or H.
 const ON_FOOT_SECONDS: f32 = 3.0;
 
 #[derive(Component)]
@@ -126,7 +126,7 @@ fn shouted(said: &'static str, bolting: bool, asked: Option<f32>) -> &'static st
     }
 }
 
-/// When E or H was last pressed on the walk, in elapsed seconds: the
+/// When F or H was last pressed on the walk, in elapsed seconds: the
 /// vehicles and the rescue helicopter stay out of it.
 pub(super) fn note_ride_asked(
     time: Res<Time>,
@@ -134,7 +134,7 @@ pub(super) fn note_ride_asked(
     expedition: Res<State<Expedition>>,
     mut asked: ResMut<RideAsked>,
 ) {
-    let riding = keys.any_just_pressed([KeyCode::KeyE, KeyCode::KeyH]);
+    let riding = keys.any_just_pressed([KeyCode::KeyF, KeyCode::KeyH]);
     if riding && *expedition.get() == Expedition::UnderWay {
         asked.0 = Some(time.elapsed_secs());
     }

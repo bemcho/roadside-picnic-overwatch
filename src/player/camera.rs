@@ -1,6 +1,6 @@
 //! Tactical orbit camera: scroll zooms from over the shoulder out to the whole
 //! map (pitch steepens with the zoom), right-drag rotates, and the arrow keys,
-//! middle-drag or the screen edges roam freely; F toggles the free camera, and C
+//! middle-drag or the screen edges roam freely; P toggles the free camera, and C
 //! always finds the stalker again.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -184,7 +184,7 @@ fn zoom_pitch(distance: f32) -> f32 {
 }
 
 /// Roams the view with the arrow keys, a middle-button drag or the window edges.
-/// F toggles between the free camera (held where it is) and following the
+/// P toggles between the free camera (held where it is) and following the
 /// stalker; C always brings the view back to the stalker.
 pub(super) fn pan_camera(
     time: Res<Time>,
@@ -202,7 +202,7 @@ pub(super) fn pan_camera(
         orbit.free_focus = None;
         return;
     }
-    if keys.just_pressed(KeyCode::KeyF) {
+    if keys.just_pressed(KeyCode::KeyP) {
         orbit.free_focus = match orbit.free_focus {
             Some(_) => None,
             None => players.single().ok().map(|player| player.translation.xz()),
@@ -465,9 +465,9 @@ mod tests {
 
         let press_f = |app: &mut App| {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            keys.release(KeyCode::KeyF);
+            keys.release(KeyCode::KeyP);
             keys.clear();
-            keys.press(KeyCode::KeyF);
+            keys.press(KeyCode::KeyP);
             app.update();
             app.world()
                 .get::<OrbitCamera>(camera)
