@@ -130,6 +130,13 @@ fn vapor_material() -> StandardMaterial {
     }
 }
 
+/// The meshes and materials `dress_vapor` makes once and shares.
+#[derive(Default)]
+pub(in crate::zone) struct Looks {
+    pillar: Option<(Handle<Mesh>, Handle<StandardMaterial>)>,
+    cloud: Option<clouds::CloudLook>,
+}
+
 /// Stands the most pillars a heat patch or burning fluff can show in its
 /// footprint; `raise_vapor` shows as many as the air allows. A heat patch
 /// that does not keep its pillars is marked a `Cloud` and stands its small
@@ -138,8 +145,7 @@ pub(in crate::zone) fn dress_vapor(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut looks: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>,
-    mut cloud_looks: Local<Option<clouds::CloudLook>>,
+    mut looks: Local<Looks>,
     tier: Option<Res<GpuTier>>,
     anomalies: Query<(Entity, &Anomaly), Added<Anomaly>>,
     every: Query<&Anomaly>,
@@ -162,12 +168,14 @@ pub(in crate::zone) fn dress_vapor(
             && !keeps_pillars(anomaly.index, heat.iter().copied())
         {
             commands.entity(entity).insert(Cloud);
-            let look =
-                cloud_looks.get_or_insert_with(|| clouds::cloud_look(&mut meshes, &mut materials));
+            let look = looks
+                .cloud
+                .get_or_insert_with(|| clouds::cloud_look(&mut meshes, &mut materials));
             clouds::stand_clouds(&mut commands, entity, anomaly, look);
             continue;
         }
         let (mesh, material) = looks
+            .pillar
             .get_or_insert_with(|| (meshes.add(pillar_mesh()), materials.add(vapor_material())));
         let footprint = anomaly.footprint();
         let seed = i32::from(anomaly.index);
