@@ -56,7 +56,10 @@ and `ColliderDumpPlugin` (`src/collider_dump.rs`), which does nothing unless
 and `PlaytestAidPlugin` (`src/playtest_aid.rs`), which does nothing unless
 `--place <kind> <x> <z>` or `--orders "x,z ..."` asks it to put a lured Mutt or
 machine (`world/wildlife/placed.rs`) or a still one for the guns down, or to
-queue waypoints for the stalker (`player/orders.rs`, `ScriptedOrders`).
+queue waypoints for the stalker (`player/orders.rs`, `ScriptedOrders`), or
+`--survey-all` asks it to survey every cell of the map (`world/places.rs`,
+`Explored::survey_all`), so a walk can judge the whole sheet by eye; it leaves
+`SitesFound` alone, so the sites the stalker has not come near stay covered.
 
 World dumps for the offline Julia tools are ignored tests, not game code
 (`src/dump.rs`, `world/dump.rs`, `player/vehicle/dump.rs`, `zone/dump.rs`,

@@ -141,7 +141,11 @@ stalker's world position (X, Y, Z in meters; Y is up).
   still in a Perimeter gun's sight; `--orders` queues world waypoints for the
   stalker as if Shift-clicked, the first at once. `--carry-load 0|0.5|1` is a
   native playtest fixture overriding the current carried-capacity policy;
-  it logs actual footstep sinks and action changes for measurement.
+  it logs actual footstep sinks and action changes for measurement. `--survey-all`
+  surveys every cell of the map, so a walk can judge the whole sheet by eye (its
+  paper, its own painted marks, and the smoke left over the sites the stalker has
+  not come near) without walking the Zone: it fills `Explored` (so the shroud
+  lifts with it) and leaves `SitesFound` alone, so the site covers stay.
   `walk.sh` passes them after `--`.
 
 ## Local avatar collision bridge (native)
@@ -438,7 +442,7 @@ src/
 ├── save/            # seven save slots, their text format, loading in place, the autosave
 ├── frame_trace.rs   # --trace-frames: one CSV row per frame (native only)
 ├── collider_dump.rs # --dump-colliders: sweep the map, write every collider (native only)
-├── playtest_aid.rs  # --place / --orders: stage creatures and waypoints for playtests (native only)
+├── playtest_aid.rs  # --place / --orders / --survey-all: stage creatures, waypoints and a full survey (native only)
 ├── dump.rs          # world dumps for the offline tools (ignored tests; tests only)
 ├── assets/          # asset path constants + startup preload handles
 ├── audio/           # synthesized ambience, effects, positional creature cues

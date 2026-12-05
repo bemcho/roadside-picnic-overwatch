@@ -27,7 +27,10 @@ and his map.
 The stalker surveys an `Explored` grid within 150 m as they travel.
 Harmont, the stalker's home side of the Perimeter (from the wall's 32 m
 column east), is surveyed from the start and in every loaded save, so only
-the Zone begins unsurveyed. Unsurveyed ground lies under a shroud (fog of war, `world/shroud.rs`): the
+the Zone begins unsurveyed. The native playtest aid's `--survey-all` fills every
+cell of that grid, so a walk can judge the map's whole sheet by eye; the shroud
+lifts with it, and the map's site covers, which follow `SitesFound`, stay.
+Unsurveyed ground lies under a shroud (fog of war, `world/shroud.rs`): the
 ground fog pass, drawn after the sky, covers it and the fog over it with
 opaque, slowly drifting black smoke from a mask texture of that grid (one
 texel per 32 m cell, its edges softened and wobbled), so nothing of it shows

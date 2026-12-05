@@ -1,8 +1,10 @@
 //! Playtest-only scene aid, so walks no script can stage by pointer still run:
 //! `--place <kind> <x> <z>` (repeatable) puts one thing down in the Zone,
 //! `--orders "x,z x,z ..."` queues world-coordinate waypoints for the stalker
-//! as if Shift-clicked. Native only, like `--dump-colliders`; without the
-//! flags the plugin adds nothing.
+//! as if Shift-clicked, and `--survey-all` surveys every cell of the map, so a
+//! walk can judge the whole sheet's paper, its covers and its own painted
+//! marks by eye. Native only, like `--dump-colliders`; without the flags the
+//! plugin adds nothing.
 //!
 //! Kinds: `mutt` and `machine` are lured to the nearest anomaly and enter it,
 //! so it judges them and keeps their bodies (`zone::remains`); `gun-lock` is a
@@ -16,8 +18,9 @@ mod natural_impact;
 use bevy::prelude::*;
 
 use crate::player::{Player, ScriptedOrders, effort::CarryLoad, move_player, scripted_orders};
+use crate::save::RestoreProgress;
 use crate::states::AppState;
-use crate::world::placing;
+use crate::world::{Explored, placing};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlaceKind {
@@ -49,6 +52,8 @@ pub struct Placement {
 pub struct Aid {
     pub places: Vec<Placement>,
     pub orders: Vec<Vec2>,
+    /// `--survey-all`: every map cell surveyed.
+    pub survey_all: bool,
     pub carry_load: Option<f32>,
     pub stage_knockdown: bool,
     pub stage_natural_impact: bool,
@@ -88,6 +93,7 @@ impl Aid {
                 }
                 "--stage-knockdown" => aid.stage_knockdown = true,
                 "--stage-natural-impact" => aid.stage_natural_impact = true,
+                "--survey-all" => aid.survey_all = true,
                 _ => {}
             }
         }
@@ -97,6 +103,7 @@ impl Aid {
     fn is_empty(&self) -> bool {
         self.places.is_empty()
             && self.orders.is_empty()
+            && !self.survey_all
             && self.carry_load.is_none()
             && !self.stage_knockdown
             && !self.stage_natural_impact
@@ -136,6 +143,21 @@ fn apply_carry_load(
     }
 }
 
+/// Every map cell surveyed (`--survey-all`), so a walk sees the whole sheet:
+/// the smoke lifts from it, and its own painted marks and the covers left over
+/// the Zone sites can be judged by eye. The site covers follow `SitesFound`,
+/// which this never writes, so the sites the stalker has not come near stay
+/// covered, as the map shows until they walk there.
+fn survey_all_cells(explored: Option<ResMut<Explored>>) {
+    let Some(mut explored) = explored else {
+        return;
+    };
+    if explored.cells().all(|seen| seen) {
+        return;
+    }
+    explored.survey_all();
+}
+
 pub struct PlaytestAidPlugin;
 
 impl Plugin for PlaytestAidPlugin {
@@ -160,6 +182,20 @@ impl Plugin for PlaytestAidPlugin {
         }
         if aid.stage_natural_impact {
             natural_impact::install(app);
+        }
+        if aid.survey_all {
+            // Filled after a load has put the save's survey back
+            // (`save::restore_progress`, PostUpdate), so `--continue`'s load
+            // cannot undo it, and again whenever `Explored` is replaced by a
+            // load in place: the stalker's own surveying only ever adds cells.
+            app.add_systems(
+                PostUpdate,
+                survey_all_cells
+                    .after(RestoreProgress)
+                    .run_if(in_state(AppState::InGame))
+                    .run_if(resource_exists::<Explored>)
+                    .run_if(resource_changed::<Explored>),
+            );
         }
         app.insert_resource(ScriptedOrders::new(aid.orders.clone()))
             .insert_resource(aid)
@@ -191,6 +227,7 @@ fn agent_quit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::SitesFound;
 
     fn parse(args: &[&str]) -> Result<Aid, String> {
         Aid::parse(args.iter().map(|arg| arg.to_string()))
@@ -264,6 +301,46 @@ mod tests {
         let aid = parse(&["--stage-knockdown"]).expect("opt-in");
         assert!(aid.stage_knockdown);
         assert!(!aid.is_empty());
+    }
+
+    #[test]
+    fn survey_all_is_a_bare_opt_in_flag() {
+        let none = parse(&[]).expect("no flags");
+        assert!(!none.survey_all);
+        assert!(none.is_empty());
+        let aid = parse(&["--continue", "--survey-all"]).expect("opt-in");
+        assert!(aid.survey_all);
+        assert!(!aid.is_empty());
+        // A bare flag: it asks for no placements, waypoints or load fixture.
+        assert!(aid.places.is_empty() && aid.orders.is_empty());
+        assert_eq!(aid.carry_load, None);
+    }
+
+    #[test]
+    fn the_survey_fills_every_cell_and_leaves_the_sites_found_alone() {
+        let mut world = World::new();
+        world.insert_resource(Explored::default());
+        world.insert_resource(SitesFound::default());
+        let covered = |world: &World| world.resource::<SitesFound>().covered().count();
+        let untouched = covered(&world);
+        assert!(untouched > 0, "a fresh game covers every Zone site");
+        assert!(
+            world.resource::<Explored>().cells().any(|seen| !seen),
+            "a fresh game leaves the Zone unsurveyed"
+        );
+        world
+            .run_system_cached(survey_all_cells)
+            .expect("the aid surveys");
+        assert!(world.resource::<Explored>().cells().all(|seen| seen));
+        // The covers stay: the aid never derives `SitesFound` from the survey,
+        // though a filled survey would uncover every site if it did.
+        assert_eq!(covered(&world), untouched);
+        assert!(
+            SitesFound::surveyed(world.resource::<Explored>())
+                .covered()
+                .count()
+                < untouched
+        );
     }
 
     #[test]

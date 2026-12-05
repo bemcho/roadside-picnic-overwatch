@@ -1141,6 +1141,11 @@ flowchart LR
   `default` and `from_cells`, marks every cell from the Perimeter wall's
   column (`PERIMETER_X` 700 m) east, so a new game and a save from before
   that rule both open with the home side clear and only the Zone shrouded.
+- The native `--survey-all` playtest aid fills every cell (`Explored::survey_all`,
+  `survey_all_cells` in `playtest_aid.rs`, PostUpdate after `RestoreProgress`, so
+  a `--continue` or a load in place cannot undo it). It writes only the survey:
+  `SitesFound` stays, so the map's site covers do. The shroud, the map's fog and
+  the tooltips all follow `Explored`, so one flag clears the whole Zone's smoke.
 - `paint_shroud_mask` (`shroud.rs:114-136`, InGame, also while paused) repaints
   the R8 mask only when `Explored` or the `Shroud` state changed.
 - The fog pass draws the smoke (section 8.4). Drawing it there, after
