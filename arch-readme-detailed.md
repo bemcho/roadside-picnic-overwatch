@@ -156,7 +156,7 @@ stateDiagram-v2
         Running --> Paused : Esc
         Paused --> Running : Esc
         Running --> Dead : Died
-        Dead --> Running : after 4.5 s, with Respawn
+        Dead --> Running : after 4.5 s + up to 5 s headroom wait, Respawn or LoadSave
     }
     InGame --> [*] : AppExit (confirmed Quit, agent F12, window close, render failure)
 ```
@@ -400,8 +400,17 @@ stateDiagram-v2
 
 **Why each scheduling slot.** `track_vram_budget` and `note_resident_scans`
 run in `First`, so callers in `PreUpdate`/`Update` see this frame's residency;
-`admit_scans` runs in `Last`, after every caller's `want` (inferred from the
-schedule). It runs only in InGame "so no `ram://` load starts before the fill
+`note_respawn_coming` runs in `Last` before `admit_scans`, after deaths
+and save restoration in Update/PostUpdate and every caller's `want`.
+Any `Died` holds admissions and reserves 0.5 GiB, dropping unwanted
+residents one per frame if over the reduced budget or if physical driver
+headroom is below 0.6 GiB. A death's `Respawn` is not read while Dead:
+on Running it has been applied, or a load has restored the save. The
+deadline is then 3 real seconds from the applied relocation (also for
+ordinary loads and respawns), instead of the 60 s abandoned-death fallback.
+A new death wins a mixed message batch. The reserve and admission hold
+expire together; a budget shortage may still prevent admissions.
+`admit_scans` runs only in InGame "so no `ram://` load starts before the fill
 is full" (`streaming.rs:163-165`).
 
 ### 3.3 The live budget
@@ -1984,7 +1993,7 @@ flowchart LR
     S --> F["freeze_dying_clips (On Add Dying)"]
     S --> P["DeathPoseSystems: held * pose(motion, DeathClock - t0)"]
     S --> R["report_deaths: age >= beat -> DeathOutcome, once"]
-    U --> M["mourn: drain, titles and MOURNING count from the beat"]
+    U --> M["mourn: drain, titles and MOURNING count from the beat; up to 5 s for GPU headroom"]
     M --> RS["Respawn"] --> C["recover_the_dead: remove Dying, Maimed, a held outcome; thaw clips"]
 ```
 
@@ -3047,7 +3056,7 @@ flowchart TD
     end
     subgraph LOSS["A death on the walk"]
         direction LR
-        D(["Died { who, cause, at }"]) --> DIE["die: Fallen,<br/>InGamePhase::Dead"] --> MO["mourn at 4.5 s<br/>walk_retry"]
+        D(["Died { who, cause, at }"]) --> DIE["die: Fallen,<br/>InGamePhase::Dead"] --> MO["mourn at 4.5 s<br/>up to 5 s headroom wait, walk_retry"]
         MO -->|"UnderWay and a newest save"| LS(["LoadSave(retry(newest, found, explored))"])
         MO -->|"otherwise"| RS(["Respawn"])
         LS --> AL["apply_load: Respawn, SavedProgress"] --> RP["restore_progress:<br/>Walk starting or finished, clock, Red at the door"] --> SR(["SaveRestored"])
@@ -3276,7 +3285,9 @@ the end `freeze` swaps in the shared final shape, drops the targets,
 
 **A death on the walk loads the newest save.** `die` stores `Fallen(who)` and
 stops the Zone; the splash names who and, with `Expedition::UnderWay`, says "The
-walk is lost."; at 4.5 s `mourn` asks `walk_retry`. On the walk with a save
+walk is lost."; at 4.5 s `mourn` is ready to wake, but waits up to another
+5 virtual seconds for 0.6 GiB free in the last driver reading (no reading
+does not delay it). It then asks `walk_retry`. On the walk with a save
 (`NewestSave`, `slots::newest`, a resource so a test can stand one in) and with
 `Discoveries` and `Explored` present it writes `LoadSave(retry(newest, found,
 explored))`, otherwise `Respawn` as ever. `retry` keeps what the fatal try found
@@ -3379,7 +3390,7 @@ flowchart LR
     TA["trigger_anomalies"] --> MD(["Died { who, cause, at }"])
     FT["fire_turrets"] --> MD
     MU["move_mutants"] --> MD
-    MD --> DS["die, then mourn: InGamePhase::Dead, 4.5 s"]
+    MD --> DS["die, then mourn: InGamePhase::Dead, 4.5 s + up to 5 s headroom wait"]
     DS --> MR(["Respawn"])
     DS -->|"on Chapter 4's walk"| ML(["LoadSave"])
     ML --> BL["begin_load, apply_load: Respawn, then restore_progress"]
