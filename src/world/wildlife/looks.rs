@@ -1,120 +1,160 @@
-//! How the anomalies leave a body looking (`zone::remains::Pose`). Heat and
-//! a bolt scorch it dark; a jelly coats it in colloid. Each look is one
-//! material made once per source material (so once per species) and cached;
-//! a body swaps its handles for it while it lies and gets its own back if
-//! it rises, so no body or frame clones a material.
+//! Soot uses a shared material per source. Colloid uses a local surface plane
+//! so only submerged fragments take on its gloss.
 
 use std::collections::HashMap;
 
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
+use bevy::render::render_resource::AsBindGroup;
+use bevy::shader::ShaderRef;
 
+use super::Terrain;
 use super::downed::Downed;
+use crate::assets;
 use crate::zone::remains::Pose;
 
-/// A look an anomaly gives a body.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Look {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Look {
     Scorched,
     Sheen,
 }
 
 impl Look {
-    pub(super) fn of(pose: Pose) -> Option<Self> {
+    fn of(pose: Pose) -> Option<Self> {
         match pose {
             Pose::Scorched => Some(Self::Scorched),
             Pose::HalfSunk => Some(Self::Sheen),
             _ => None,
         }
     }
+}
 
-    /// `source` as this look has it.
-    fn paint(self, source: &StandardMaterial) -> StandardMaterial {
-        let mut paint = source.clone();
-        match self {
-            Self::Scorched => {
-                // Soot: dark, dull and no longer glowing as it did.
-                paint.base_color = paint.base_color.darker(0.65);
-                paint.emissive *= 0.3;
-                paint.perceptual_roughness = paint.perceptual_roughness.max(0.9);
-                paint.metallic = 0.0;
-            }
-            Self::Sheen => {
-                // Wet colloid: a bright glassy coat over a cool, greener body.
-                paint.base_color = paint.base_color.mix(&Color::srgb(0.25, 0.45, 0.4), 0.3);
-                paint.perceptual_roughness = paint.perceptual_roughness.min(0.35);
-                paint.clearcoat = 1.0;
-                paint.clearcoat_perceptual_roughness = 0.06;
-                paint.reflectance = 0.8;
-            }
-        }
-        paint
+fn soot(source: &StandardMaterial) -> StandardMaterial {
+    let mut paint = source.clone();
+    paint.base_color = paint.base_color.darker(0.65);
+    paint.emissive *= 0.3;
+    paint.perceptual_roughness = paint.perceptual_roughness.max(0.9);
+    paint.metallic = 0.0;
+    paint
+}
+
+pub(in crate::world) type ColloidMaterial = ExtendedMaterial<StandardMaterial, Colloid>;
+
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
+pub(in crate::world) struct Colloid {
+    /// A plane in world space with Y as its dependent coordinate.
+    #[uniform(100)]
+    surface: Vec4,
+}
+
+impl MaterialExtension for Colloid {
+    fn fragment_shader() -> ShaderRef {
+        assets::COLLOID_SHADER.into()
+    }
+
+    fn deferred_fragment_shader() -> ShaderRef {
+        assets::COLLOID_SHADER.into()
     }
 }
 
-/// A body wearing a look: the materials it swapped out, by mesh entity.
+impl Colloid {
+    fn at(terrain: &Terrain, center: Vec2) -> Self {
+        let height = |offset| terrain.mesh_height_at(center + offset);
+        let x = height(Vec2::X * 0.5) - height(Vec2::NEG_X * 0.5);
+        let z = height(Vec2::Y * 0.5) - height(Vec2::NEG_Y * 0.5);
+        // Wetting line near the top of the opaque, moving skin.
+        let level = height(Vec2::ZERO) + 0.14 - x * center.x - z * center.y;
+        Self {
+            surface: Vec4::new(x, -1.0, z, level),
+        }
+    }
+}
+
+/// The materials a dressed body swapped out, by mesh entity.
 #[derive(Component)]
 pub(super) struct Dressed {
     look: Look,
-    own: Vec<(Entity, Handle<StandardMaterial>)>,
+    pub(super) own: Vec<(Entity, Handle<StandardMaterial>)>,
 }
 
-/// The made looks, by the material they were made from.
-type Made = HashMap<(AssetId<StandardMaterial>, Look), Handle<StandardMaterial>>;
-
-/// Bodies lying or dressed, with what they wear.
+type Soots = HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>;
 type Bodies<'w, 's> = Query<
     'w,
     's,
-    (Entity, Option<&'static Downed>, Option<&'static Dressed>),
+    (
+        Entity,
+        &'static Transform,
+        Option<&'static Downed>,
+        Option<&'static Dressed>,
+    ),
     Or<(With<Downed>, With<Dressed>)>,
 >;
 
-/// Dresses each body in the look its pose calls for, and undresses one
-/// that rises or lies otherwise. A body whose model is not there yet is
-/// tried again next frame.
+/// Swap materials once when a look changes. A body with no loaded mesh yet
+/// is tried again next frame.
 pub(in crate::world) fn dress_bodies(
     mut commands: Commands,
+    terrain: Res<Terrain>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut made: Local<Made>,
+    mut colloid: ResMut<Assets<ColloidMaterial>>,
+    mut soots: Local<Soots>,
     bodies: Bodies,
     children: Query<&Children>,
-    mut meshes: Query<&mut MeshMaterial3d<StandardMaterial>>,
+    meshes: Query<&MeshMaterial3d<StandardMaterial>>,
 ) {
-    for (body, down, dressed) in &bodies {
+    for (body, at, down, dressed) in &bodies {
         let want = down.and_then(|down| Look::of(down.pose()));
         if dressed.map(|dressed| dressed.look) == want {
             continue;
         }
-        if let Some(dressed) = dressed {
-            for (mesh, own) in &dressed.own {
-                if let Ok(mut worn) = meshes.get_mut(*mesh) {
-                    worn.0 = own.clone();
-                }
+        let own = dressed.map_or_else(
+            || {
+                children
+                    .iter_descendants(body)
+                    .filter_map(|mesh| Some((mesh, meshes.get(mesh).ok()?.0.clone())))
+                    .collect()
+            },
+            |dressed| dressed.own.clone(),
+        );
+        let Some(look) = want else {
+            for (mesh, source) in own {
+                commands
+                    .entity(mesh)
+                    .try_remove::<MeshMaterial3d<ColloidMaterial>>()
+                    .try_insert(MeshMaterial3d(source));
             }
             commands.entity(body).try_remove::<Dressed>();
-        }
-        let Some(look) = want else {
             continue;
         };
-        let own: Vec<_> = children
-            .iter_descendants(body)
-            .filter_map(|mesh| Some((mesh, meshes.get(mesh).ok()?.0.clone())))
-            .collect();
-        // Not yet loaded, or a material not there yet: try again next frame.
         if own.is_empty() || own.iter().any(|(_, source)| !materials.contains(source)) {
             continue;
         }
+        let mut wet = HashMap::new();
         for (mesh, source) in &own {
-            let Ok(mut worn) = meshes.get_mut(*mesh) else {
-                continue;
-            };
-            worn.0 = made
-                .entry((source.id(), look))
-                .or_insert_with(|| {
-                    let paint = materials.get(source).map(|source| look.paint(source));
-                    materials.add(paint.unwrap_or_default())
-                })
-                .clone();
+            let mut mesh = commands.entity(*mesh);
+            match look {
+                Look::Scorched => {
+                    let handle = soots.entry(source.id()).or_insert_with(|| {
+                        let base = materials.get(source).expect("body material was checked");
+                        materials.add(soot(base))
+                    });
+                    mesh.try_remove::<MeshMaterial3d<ColloidMaterial>>()
+                        .try_insert(MeshMaterial3d(handle.clone()));
+                }
+                Look::Sheen => {
+                    let handle = wet.entry(source.id()).or_insert_with(|| {
+                        colloid.add(ColloidMaterial {
+                            base: materials
+                                .get(source)
+                                .expect("body material was checked")
+                                .clone(),
+                            extension: Colloid::at(&terrain, at.translation.xz()),
+                        })
+                    });
+                    mesh.try_remove::<MeshMaterial3d<StandardMaterial>>()
+                        .try_insert(MeshMaterial3d(handle.clone()));
+                }
+            }
         }
         commands.entity(body).try_insert(Dressed { look, own });
     }
@@ -144,6 +184,8 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((MinimalPlugins, AssetPlugin::default()))
                 .init_asset::<StandardMaterial>()
+                .init_asset::<ColloidMaterial>()
+                .insert_resource(Terrain::new())
                 .add_systems(Update, dress_bodies);
             let mut materials = app.world_mut().resource_mut::<Assets<StandardMaterial>>();
             let dog_paint = materials.add(paint(0.7));
@@ -158,7 +200,11 @@ mod tests {
         /// A body lying as `pose` with one mesh child wearing `paint`;
         /// returns the body and its mesh.
         fn body(&mut self, pose: Pose, paint: &Handle<StandardMaterial>) -> (Entity, Entity) {
-            let body = self.app.world_mut().spawn(Downed::remains(1.0, pose)).id();
+            let body = self
+                .app
+                .world_mut()
+                .spawn((Downed::remains(1.0, pose), Transform::default()))
+                .id();
             let mesh = self
                 .app
                 .world_mut()
@@ -216,16 +262,47 @@ mod tests {
     fn a_jellied_body_gets_the_sheen_and_a_felled_one_keeps_its_paint() {
         let mut scene = Scene::new();
         let dog_paint = scene.dog_paint.clone();
-        let (_, sunk) = scene.body(Pose::HalfSunk, &dog_paint);
+        let (body, sunk) = scene.body(Pose::HalfSunk, &dog_paint);
         let (_, burnt) = scene.body(Pose::Scorched, &dog_paint);
         let (_, felled) = scene.body(Pose::Felled, &dog_paint);
         scene.app.update();
         assert_eq!(scene.worn(felled), dog_paint);
-        assert_ne!(scene.worn(sunk), scene.worn(burnt));
-        let materials = scene.app.world().resource::<Assets<StandardMaterial>>();
-        let coat = materials.get(&scene.worn(sunk)).unwrap();
-        assert!(coat.clearcoat > 0.9 && coat.perceptual_roughness <= 0.35);
-        assert_eq!(materials.get(&scene.worn(burnt)).unwrap().clearcoat, 0.0);
+        let world = scene.app.world();
+        let handle = &world
+            .get::<MeshMaterial3d<ColloidMaterial>>(sunk)
+            .unwrap()
+            .0;
+        let coat = world
+            .resource::<Assets<ColloidMaterial>>()
+            .get(handle)
+            .unwrap();
+        let terrain = world.resource::<Terrain>();
+        let height = terrain.mesh_height_at(Vec2::ZERO);
+        let plane = coat.extension.surface;
+        assert!(plane.dot(Vec4::new(0.0, height, 0.0, 1.0)) > 0.0);
+        assert!(plane.dot(Vec4::new(0.0, height + 0.25, 0.0, 1.0)) < 0.0);
+        let materials = world.resource::<Assets<StandardMaterial>>();
+        assert_eq!(
+            coat.base.perceptual_roughness,
+            materials.get(&dog_paint).unwrap().perceptual_roughness
+        );
+        assert_ne!(scene.worn(burnt), dog_paint);
+        assert!(
+            world
+                .get::<MeshMaterial3d<StandardMaterial>>(sunk)
+                .is_none()
+        );
+
+        scene.app.world_mut().entity_mut(body).remove::<Downed>();
+        scene.app.update();
+        assert_eq!(scene.worn(sunk), dog_paint);
+        assert!(
+            scene
+                .app
+                .world()
+                .get::<MeshMaterial3d<ColloidMaterial>>(sunk)
+                .is_none()
+        );
     }
 
     #[test]
@@ -249,7 +326,7 @@ mod tests {
         let body = scene
             .app
             .world_mut()
-            .spawn(Downed::remains(1.0, Pose::Scorched))
+            .spawn((Downed::remains(1.0, Pose::Scorched), Transform::default()))
             .id();
         scene.app.update();
         assert!(scene.app.world().get::<Dressed>(body).is_none());
@@ -269,7 +346,7 @@ mod tests {
     // soot cuts it to 0.35 of full, not to black.
     fn soot_cuts_a_white_factor_to_grey() {
         let white = StandardMaterial::default();
-        let soot = Look::Scorched.paint(&white);
+        let soot = soot(&white);
         let grey = soot.base_color.luminance();
         assert!((grey - 0.35).abs() < 0.02, "got {grey}");
     }

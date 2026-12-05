@@ -174,6 +174,7 @@ impl Plugin for WorldPlugin {
             MaterialPlugin::<base::CutawayMaterial>::default(),
             MaterialPlugin::<ramp_cut::RampCutMaterial>::default(),
             MaterialPlugin::<plants::PlantMaterial>::default(),
+            MaterialPlugin::<wildlife::ColloidMaterial>::default(),
             ground_fog::GroundFogRenderPlugin,
             shroud::ShroudPlugin,
             turrets::TurretPlugin,
@@ -329,8 +330,9 @@ impl Plugin for WorldPlugin {
                 wildlife::pose_dogs
                     .after(AnimationSystems)
                     .before(TransformSystems::Propagate),
+                wildlife::wring_dogs.after(wildlife::pose_dogs),
                 wildlife::ground_fallen_dogs
-                    .after(wildlife::pose_dogs)
+                    .after(wildlife::wring_dogs)
                     .before(TransformSystems::Propagate),
             )
                 .run_if(in_state(AppState::InGame)),

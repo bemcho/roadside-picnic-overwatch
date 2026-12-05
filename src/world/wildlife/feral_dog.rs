@@ -2,6 +2,7 @@
 
 use std::f32::consts::TAU;
 
+use bevy::animation::AnimatedBy;
 use bevy::gltf::Gltf;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{
@@ -277,6 +278,62 @@ pub(in crate::world) fn pose_dogs(
     }
 }
 
+#[derive(Component)]
+pub(in crate::world) struct WrungDog(Vec<(Entity, Quat)>);
+
+/// The dog's long axis is +X in its source armature. Twist the front and
+/// rear in opposing directions, caching the resulting local rotations so
+/// paused and culled animation cannot repeatedly compound the bend.
+pub(in crate::world) fn wring_dogs(
+    mut commands: Commands,
+    downed: Query<&Downed>,
+    dogs: Query<(Entity, &DogAnimator, Option<&WrungDog>)>,
+    children: Query<&Children>,
+    mut joints: Query<(&AnimatedBy, &Name, &mut Transform)>,
+) {
+    for (entity, dog, frozen) in &dogs {
+        let side = downed.get(dog.owner).ok().and_then(Downed::wring_side);
+        match (side, frozen) {
+            (None, Some(_)) => {
+                commands.entity(entity).remove::<WrungDog>();
+            }
+            (Some(_), Some(frozen)) => {
+                for &(joint, rotation) in &frozen.0 {
+                    if let Ok((_, _, mut pose)) = joints.get_mut(joint) {
+                        pose.map_unchanged(|pose| &mut pose.rotation)
+                            .set_if_neq(rotation);
+                    }
+                }
+            }
+            (Some(side), None) => {
+                let mut frozen = Vec::new();
+                for joint in children.iter_descendants(entity) {
+                    let Ok((by, name, mut pose)) = joints.get_mut(joint) else {
+                        continue;
+                    };
+                    if by.0 != entity {
+                        continue;
+                    }
+                    let rotation = match name.as_str() {
+                        "tripo::Spine_0" => Quat::from_rotation_x(0.50 * side) * pose.rotation,
+                        "tripo::Spine_1" => pose.rotation * Quat::from_rotation_y(0.27 * side),
+                        "tripo::1_Left_Limb_0" | "tripo::1_Right_Limb_0" => {
+                            Quat::from_rotation_x(-0.45 * side) * pose.rotation
+                        }
+                        _ => continue,
+                    };
+                    pose.rotation = rotation;
+                    frozen.push((joint, rotation));
+                }
+                if !frozen.is_empty() {
+                    commands.entity(entity).insert(WrungDog(frozen));
+                }
+            }
+            (None, None) => {}
+        }
+    }
+}
+
 /// The frozen skinned surface, in owner space, and the ground beneath its fall.
 #[derive(Component)]
 pub(in crate::world) struct FallenDogGround {
@@ -462,7 +519,6 @@ pub(in crate::world) fn ground_fallen_dogs(
 mod tests {
     use std::time::{Duration, Instant};
 
-    use bevy::animation::AnimatedBy;
     use bevy::app::AnimationSystems;
     use bevy::asset::AssetPlugin;
     use bevy::camera::visibility::{ViewVisibility, VisibilityRange};
@@ -695,7 +751,8 @@ mod tests {
             PostUpdate,
             (
                 pose_dogs.after(AnimationSystems),
-                ground_fallen_dogs.after(pose_dogs),
+                wring_dogs.after(pose_dogs),
+                ground_fallen_dogs.after(wring_dogs),
             )
                 .before(TransformSystems::Propagate),
         );
@@ -1020,6 +1077,71 @@ mod tests {
         assert!(
             failures.is_empty(),
             "fallen mesh ground clearance: {failures:?}"
+        );
+
+        use super::super::looks::{ColloidMaterial, Dressed, dress_bodies};
+        use crate::zone::remains::Pose;
+        app.init_asset::<ColloidMaterial>()
+            .add_systems(Update, dress_bodies);
+        app.world_mut().entity_mut(owner).remove::<Downed>();
+        *app.world_mut().get_mut::<Transform>(owner).unwrap() = steep_pose;
+        sample(&mut app, 1.7);
+        let scene_paint = app
+            .world()
+            .get::<MeshMaterial3d<StandardMaterial>>(mesh)
+            .unwrap()
+            .0
+            .clone();
+        app.world_mut()
+            .entity_mut(owner)
+            .insert(Downed::remains(1.0, Pose::Scorched));
+        app.update();
+        let painted = app
+            .world()
+            .get::<Dressed>(owner)
+            .expect("the real dog wears soot");
+        assert!(
+            painted
+                .own
+                .iter()
+                .any(|(entity, source)| *entity == mesh && *source == scene_paint)
+        );
+        assert_ne!(
+            app.world()
+                .get::<MeshMaterial3d<StandardMaterial>>(mesh)
+                .unwrap()
+                .0,
+            scene_paint
+        );
+
+        app.world_mut().entity_mut(owner).remove::<Downed>();
+        *app.world_mut().get_mut::<Transform>(owner).unwrap() = steep_pose;
+        sample(&mut app, 1.7);
+        let held: Vec<_> = joints
+            .iter()
+            .map(|&joint| app.world().get::<Transform>(joint).unwrap().rotation)
+            .collect();
+        app.world_mut()
+            .entity_mut(owner)
+            .insert(Downed::remains(1.0, Pose::Wrung));
+        for _ in 0..7 {
+            app.update();
+        }
+        let twisted = app
+            .world()
+            .get::<WrungDog>(player)
+            .expect("the real rig is twisted");
+        assert_eq!(twisted.0.len(), 4);
+        for (&joint, before) in joints.iter().zip(held) {
+            let after = app.world().get::<Transform>(joint).unwrap().rotation;
+            if twisted.0.iter().any(|(bent, _)| *bent == joint) {
+                assert!(after.angle_between(before) > 0.2);
+            }
+        }
+        let clearance = mesh_clearance(app.world_mut());
+        assert!(
+            (-0.005..0.03).contains(&clearance),
+            "wrung clearance {clearance}"
         );
     }
 
