@@ -6,7 +6,8 @@
 //! (`dropped` lines); a loaded save without the record sends the thing back
 //! to its baked spot (`Home`). A prop is placed instead (`PlacedProps`), which
 //! the save already keeps. Stopping by a dropped thing takes it back, but
-//! not before the stalker has stepped out of its reach once (`Grace`).
+//! not before the stalker has stepped out of its reach once (`Grace`); a thing
+//! a throw sent home (water, the map's edge) waits `RETURN_SETTLE_SECONDS`.
 
 use bevy::prelude::*;
 
@@ -77,23 +78,46 @@ impl FromIterator<(Collectible, Vec2)> for Dropped {
     }
 }
 
-/// What was just dropped and has not been left yet: the stalker does not
-/// take it back while still standing over it.
+/// How long a thing that came home from the water (or off the map) is left
+/// alone, in seconds, so a stalker standing within reach of its baked spot does
+/// not take it straight back.
+pub(crate) const RETURN_SETTLE_SECONDS: f32 = 3.0;
+
+/// Things the stalker does not take back yet: what was just dropped, until
+/// they have stepped out of its reach, and what a throw sent home, for
+/// `RETURN_SETTLE_SECONDS`.
 #[derive(Resource, Default)]
-pub(super) struct Grace(Vec<Collectible>);
+pub(super) struct Grace {
+    until_left: Vec<Collectible>,
+    settling: Vec<(Collectible, f32)>,
+}
 
 impl Grace {
     pub(super) fn push(&mut self, item: Collectible) {
-        self.0.push(item);
+        self.until_left.push(item);
+    }
+
+    /// `item` came home by itself: it stays untaken for a few seconds.
+    pub(super) fn settle(&mut self, item: Collectible) {
+        self.settling.retain(|(settling, _)| *settling != item);
+        self.settling.push((item, RETURN_SETTLE_SECONDS));
     }
 
     pub(super) fn holds(&self, item: Collectible) -> bool {
-        self.0.contains(&item)
+        self.until_left.contains(&item) || self.settling.iter().any(|(held, _)| *held == item)
+    }
+
+    /// Runs the settling clocks down by `seconds`.
+    pub(super) fn tick(&mut self, seconds: f32) {
+        self.settling.retain_mut(|(_, left)| {
+            *left -= seconds;
+            *left > 0.0
+        });
     }
 
     /// Ends the grace of whatever the stalker at `feet` has stepped away from.
     pub(super) fn release_left(&mut self, feet: Vec2, dropped: &Dropped) {
-        self.0.retain(|&item| {
+        self.until_left.retain(|&item| {
             dropped
                 .at(item)
                 .is_some_and(|at| at.distance(feet) <= REACH)
@@ -159,7 +183,7 @@ pub(super) fn drop_carried(
         }
         inventory.put_down(item);
         if item.hoard != Hoard::Prop {
-            grace.0.push(item);
+            grace.push(item);
         }
         laid.write(Laid(item));
         landed.write(Landed(feet));
@@ -504,5 +528,31 @@ mod tests {
                 .translation,
             home
         );
+    }
+
+    #[test]
+    // A thing sent home is held for the settle and then let go, whatever the
+    // stalker does about its reach; a thing dropped is held until stepped away.
+    fn a_settling_thing_is_held_for_the_settle_only() {
+        let item = thing(ArtifactKind::SoSo, 0);
+        let dropped = Dropped::default();
+        let mut grace = Grace::default();
+        grace.settle(item);
+        assert!(grace.holds(item));
+        // Standing at the spot (nothing is recorded there) does not release it.
+        grace.release_left(Vec2::ZERO, &dropped);
+        grace.tick(RETURN_SETTLE_SECONDS - 0.1);
+        assert!(grace.holds(item), "still settling");
+        grace.tick(0.2);
+        assert!(!grace.holds(item), "settled");
+
+        // Settling again restarts the clock; another thing is not held by it.
+        let other = thing(ArtifactKind::SoSo, 1);
+        grace.settle(item);
+        grace.tick(RETURN_SETTLE_SECONDS - 0.1);
+        grace.settle(item);
+        grace.tick(0.5);
+        assert!(grace.holds(item), "the clock restarted");
+        assert!(!grace.holds(other));
     }
 }

@@ -7,8 +7,10 @@
 //! One that lands inside an anomaly gives it away as a nut does and lies in
 //! it, out of reach. One that lands in water or off the map is not recorded:
 //! it goes back to its baked spot, with the splash heard at once and a jelly
-//! under the water given away as a nut gives it (`nuts::landing_on`). Any
-//! anomaly under the landing is marked `Found`, whatever the kind.
+//! under the water given away as a nut gives it (`nuts::landing_on`), and
+//! it is left alone for `dropped::RETURN_SETTLE_SECONDS` before it can be
+//! taken again. Any anomaly under the landing is marked `Found`, whatever the
+//! kind.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -160,8 +162,12 @@ pub(super) fn throw_carried(
         let (on, _) = landing_on(into.map(|(entity, kind, _)| (entity, kind)), wet);
         if wet || off_map || !lay_down(item, at, (&mut claimed, &mut dropped, &mut placed)) {
             // No record: the thing is back at its baked spot, and the water
-            // (or the edge) is heard at once.
+            // (or the edge) is heard at once. It settles there a few seconds,
+            // so a stalker in reach of it does not take it straight back.
             claimed.release(item);
+            if item.hoard != Hoard::Prop {
+                grace.settle(item);
+            }
             report.landed.write(NutLanded { at: landing, on });
             continue;
         }
@@ -243,7 +249,7 @@ mod tests {
     use crate::world::Terrain;
     use crate::zone::artifacts::{ARTIFACTS, ArtifactKind};
     use crate::zone::collect::{Collected, PickupRefused, collect_on_foot, hide_claimed};
-    use crate::zone::dropped::{Laid, note_homes, place_dropped};
+    use crate::zone::dropped::{Laid, RETURN_SETTLE_SECONDS, note_homes, place_dropped};
     use crate::zone::nuts::RANGE;
     use bevy::ecs::system::RunSystemOnce;
     use bevy::time::TimeUpdateStrategy;
@@ -520,6 +526,47 @@ mod tests {
             splashes[0].at.xz().distance(wet) < 1.0,
             "the splash is where it was aimed: {splashes:?}"
         );
+    }
+
+    /// The stalker standing 0.6 m from a thing lying at the water's edge,
+    /// holding it: the thing's baked spot is in reach of where they stand.
+    fn app_at_the_water() -> (App, Collectible, Vec2) {
+        let (mut app, item, lying, stalker) = app();
+        let wet = deep_water(&app);
+        let spot = ground(&app, wet.x, wet.y);
+        // Its baked spot is the water's: respawn the held thing there.
+        app.world_mut().entity_mut(lying).despawn();
+        app.world_mut().spawn((
+            item,
+            Transform::from_translation(spot),
+            GlobalTransform::from_translation(spot),
+            Visibility::default(),
+        ));
+        let beside = ground(&app, wet.x - 0.6, wet.y);
+        walk_to(&mut app, stalker, beside);
+        (app, item, wet)
+    }
+
+    #[test]
+    // A wet throw within reach of the thing's baked spot sends it home, where
+    // the stalker standing still does not take it back the same second; once
+    // it has settled the ordinary pickup works.
+    fn a_thing_sent_home_beside_the_stalker_is_not_retaken_at_once() {
+        let (mut app, item, wet) = app_at_the_water();
+        assert_eq!(carried(&app), 1, "held, so not taken from its spot");
+        throw(&mut app, item, wet.x, wet.y);
+        assert_eq!(carried(&app), 0);
+        assert!(!app.world().resource::<Claimed>().contains(item));
+        for _ in 0..10 {
+            app.update();
+        }
+        assert_eq!(carried(&app), 0, "a second on, it is still left alone");
+        assert!(!app.world().resource::<Claimed>().contains(item));
+        let settle = (RETURN_SETTLE_SECONDS / 0.1) as usize;
+        for _ in 0..settle + 10 {
+            app.update();
+        }
+        assert_eq!(carried(&app), 1, "settled, so taken as any thing is");
     }
 
     #[test]
