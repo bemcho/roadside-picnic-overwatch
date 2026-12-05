@@ -540,8 +540,8 @@ pub const CREATURE_COPY: [Entry; 16] = [
 /// Title shown in the pause menu.
 pub const PAUSE_TITLE: &str = "PAUSED";
 pub const MAP_TITLE: &str = "HARMONT AND THE ZONE";
-/// One line inside the map frame at 1280 x 720 (about 912 px of the frame's
-/// 1030 px in the 16 px monospace face), and never wrapped.
+/// One line under the map frame at 1280 x 720: about 912 px of the frame's
+/// 1030 px in the 16 px monospace face, so it never wraps.
 pub const MAP_HINT: &str = "M: close the map | wheel: zoom | arrows / drag: slide | right click: a pin, again to rub it out";
 /// The hint while a pin's note is being typed.
 pub const MAP_HINT_NOTE: &str = "Type a note | Enter: keep it | Esc: drop the pin";

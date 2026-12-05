@@ -1191,7 +1191,9 @@ Useful query relationships:
   fog texture of one texel per survey cell is redrawn only when the map opens
   or `Explored` changes; `ui/map_view.rs` (`MapView`: zoom `ZOOM_MIN` whole
   world to 4, 1 the painted map) scales and slides the whole
-  sheet for the wheel zoom and drag, and `ui/map_pins.rs` takes the open map's
+  sheet for the wheel zoom, the drag and the arrow keys (half the visible sheet
+  a second, three times that with Shift, clamped as a drag is), and
+  `ui/map_pins.rs` takes the open map's
   clicks and keys for the player's pins (`world::MapMarks`, saved as `mark`
   lines),
 - the locator ring (`ui/locator.rs`) is a world-space mesh, not a UI node: each

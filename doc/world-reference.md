@@ -187,7 +187,24 @@ centre as a share of the sheet; zoom 1.0, the default view, is the painted map
 filling the frame as before; out to `ZOOM_MIN` = 768/1440 = 0.53, the whole
 world fitting the frame's height, the narrower sheet then centred on the dark
 frame; in to `ZOOM_MAX` 4, a quarter of the painted map's width; 1.3x a notch)
-and a left drag slides the view anywhere on the sheet. The whole map is one sheet
+and a left drag slides the view anywhere on the sheet. The four arrows slide it
+too (`map_view::scroll_map` reads them and `arrow_slide` steps the view, which
+`MapView::slid` applies): half of the visible sheet a second, three times that
+with Shift, a diagonal covered at a straight slide's speed across the frame (its
+two axes normalised first, so a corner is not 1.4x faster), at every zoom and
+clamped to the sheet's edges by the same `clamped` a drag uses, so an axis the
+sheet already fills does not slide at all (the whole world in view slides
+nowhere). The frame's delta is capped at 0.1 s (`SLIDE_MAX_STEP`), so a
+one-second hitch cannot throw the view across the world, and a step that would
+not move the view writes nothing, so an idle map redraws nothing. The slide runs
+in `map_input`'s place, chained right after it and before the note's capture,
+and does nothing while a note is being typed (the keyboard is the note's). The
+camera's own roam stands down behind the open map
+(`player/camera.rs::map_closed`, `pan_camera`'s run condition), so a held arrow
+slides the map and never also pans the camera; the roam's own keys (P, C), the
+middle drag and the edge panning wait with it, and closing the map with an
+arrow still held resumes the roam where it stopped. The hint line under the map
+names it (`text::MAP_HINT`, "arrows / drag: slide"). The whole map is one sheet
 (`MapSheet`) inside a clipping frame (`MapFrame`) that `apply_view` sizes and
 slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
 scale with it (16 px at least), text and pins keep their size. While the pointer
