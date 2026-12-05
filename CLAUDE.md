@@ -111,7 +111,10 @@ add a new key there.
   stalker's own act (dying in it, passing through it on foot or at the wheel
   of a moving vehicle, never the cobweb, or a nut, stone or other thing they
   threw or laid coming down in it), a Zone site's place shows only once they have been
-  within 10 m of it; nothing undiscovered shows. Over
+  within 10 m of it; nothing else undiscovered shows, but the sheet's own
+  painted annotations -- the Meat Grinder label, the lightning triangle,
+  "THE QUARRY" and the Ridge's peaks and foothills -- are painted from the
+  first frame. Over
   the open map: **mouse wheel** zooms it around the pointer (the whole world
   out to a quarter of the painted map's width; it opens at the painted map),
   a **left drag** slides it anywhere in the world, **right click** drops your

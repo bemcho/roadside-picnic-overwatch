@@ -4,8 +4,13 @@
 //! pencilled on it by hand: a rough loop a few metres off and only roughly
 //! its size, with its name, so the map is a guide, not a guarantee. Only the
 //! stalker's own acts find one. Each Zone site's painted place wears smoke
-//! until he has come within 10 m of it (`MapSiteCover`). The fog
-//! covers the pencil too, over ground not surveyed.
+//! until he has come within 10 m of it (`MapSiteCover`); the base map's own
+//! marks -- the Meat Grinder label and lightning triangle, the quarry's
+//! lettering, the Ridge's peaks and foothills -- stay painted from the start,
+//! and the baked `AUTHORED_MARKS` rectangles beside `SITE_COVERS` (test only)
+//! keep a cover off their ink, while `SITE_LETTERING` keeps a cover over every
+//! letter of a painted name. The fog covers the pencil too, over ground not
+//! surveyed.
 //!
 //! The fog is a small texture, one texel per survey cell, stretched over the
 //! map; linear filtering softens its edges. It is redrawn only when the map
@@ -322,7 +327,10 @@ fn spawn_sheet(
         ..ImageNode::new(image)
     };
     sheet.spawn((fill.clone(), stretched(server.load(assets::UI_MAP))));
-    // Each painted site (icon and name) under smoke, from the baked rectangles.
+    // Each painted site (icon and name) under smoke, from the baked rectangles. The covers are
+    // square-cornered: a rounded corner a few screen pixels across is a dozen map pixels, and the
+    // Marsh's tight box over the end of its name (892-917, 517-534) is only 25 by 17 -- rounding it
+    // would leave the letters at its corners showing, which is what the boxes are measured to hide.
     for &(index, [x0, y0, x1, y1]) in SITE_COVERS {
         let (low, high) = cover_box([x0, y0, x1, y1]);
         sheet.spawn((
@@ -333,7 +341,6 @@ fn spawn_sheet(
                 top: Val::Percent(low.y),
                 width: Val::Percent(high.x - low.x),
                 height: Val::Percent(high.y - low.y),
-                border_radius: BorderRadius::all(Val::Px(6.0)),
                 ..default()
             },
             BackgroundColor(Color::srgb_u8(FOG_SMOKE[0], FOG_SMOKE[1], FOG_SMOKE[2])),
