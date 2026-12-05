@@ -203,8 +203,7 @@ pub(super) fn mourn(
     (mut respawns, mut loads): (MessageWriter<Respawn>, MessageWriter<LoadSave>),
     walk: WalkLost,
     mut next: ResMut<NextState<InGamePhase>>,
-    scans: Option<Res<GpuScans>>,
-    mut waiting: Local<bool>,
+    (scans, mut waiting): (Option<Res<GpuScans>>, Local<bool>),
 ) {
     let (death, background) = &mut *splash;
     death.age += time.delta_secs();
