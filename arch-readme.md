@@ -270,8 +270,8 @@ systems:
    again. An ordinary load or respawn gets just the settle. A 10-minute
    real-time bug safety net (600 s of frames, each capped at one second, and
    restarted while the death splash is up) releases a death hold with no
-   applied respawn or load and logs a warning once; neither a stall nor a
-   genuine mourning trips it.
+   applied respawn or load and logs a warning once; a stall counts at most
+   one second and a genuine mourning never trips it.
 
 The preload list is also a contract. If a model is needed during `OnEnter` and
 is not preloaded, the splash can report ready before that asset is available.

@@ -411,8 +411,8 @@ ordinary loads and respawns). A new death starts the death hold again and
 wins a mixed message batch. A bug safety net (`ORPHANED_DEATH_SECONDS`, 10
 real minutes of frames, each capped at one second, restarted every frame
 the death splash is up, `GpuScans::mourning`) releases a death hold whose
-applied respawn or load never arrived and warns once; neither a stall nor a
-genuine mourning trips it. The reserve and admission hold expire together;
+applied respawn or load never arrived and warns once; a stall counts at most
+one second and a genuine mourning never trips it. The reserve and admission hold expire together;
 a budget shortage may still prevent admissions.
 `admit_scans` runs only in InGame "so no `ram://` load starts before the fill
 is full" (`streaming.rs:163-165`).

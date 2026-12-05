@@ -54,7 +54,7 @@ pub const PREFILL_HEADROOM_GB: f32 = 0.5;
 /// or load. Normal mourning ends only on the applied relocation.
 const ORPHANED_DEATH_SECONDS: f32 = 600.0;
 /// One frame ages the orphaned-death watchdog by at most this many seconds,
-/// so a stall of any length (a suspended machine, a frozen window) cannot trip it.
+/// so a stall of any length (a suspended machine, a frozen window) counts for at most one second.
 const ORPHAN_FRAME_CAP_SECONDS: f32 = 1.0;
 /// GiB the driver must report free before the respawn teleport: the base's
 /// uploads and the inferred growth of Bevy's shared shadow array. The
@@ -326,8 +326,8 @@ impl GpuScans {
 
     /// Mourning has no scheduled end. A ten-minute watchdog releases a hold whose
     /// death splash is never up (an orphaned death, a bug). It ages by the
-    /// length of each frame, capped at `ORPHAN_FRAME_CAP_SECONDS`, so no stall
-    /// trips it, and the splash being up (`mourning`) restarts it, so a genuine
+    /// length of each frame, capped at `ORPHAN_FRAME_CAP_SECONDS`, so a stall
+    /// counts for at most one second, and the splash being up (`mourning`) restarts it, so a genuine
     /// mourning never does; only an applied relocation starts settling.
     fn expire_relocation(&mut self, now: f32) {
         let ended = match &mut self.relocation {
