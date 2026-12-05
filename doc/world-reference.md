@@ -125,13 +125,17 @@ slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
 scale with it (16 px at least), text and pins keep their size. While the pointer
 is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 `PreUpdate` after `InputSystems`, clearing what it takes): the camera does not
-zoom and the click gives no order. The player's own pins (`ui/map_pins.rs`,
+zoom and the click gives no order; with a note open, `map_pins::capture_note_keys`
+(chained right after it) takes every key press for the note and clears them with
+`reset_all`, so the game sees none of them. The player's own pins (`ui/map_pins.rs`,
 `world::MapMarks`, at most `MARK_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`
 drops, hits and clamps a drag to the sheet) drops a
 red-pencil cross (`pin_mark`) and opens a one-line note (up to `NOTE_CHARS` =
 40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
-note's while it is open, so WASD, Q, N and M type or do nothing, and Esc cancels
-the box and does not pause); right click on a pin rubs it out, a left drag on one
+note's while it is open, so every key types or does nothing (I, U, J, G, M, WASD,
+Q, N: none opens the list, drops, throws, boards or closes the map), and Esc cancels
+the box and does not pause; the capture runs after the click handler, so keys that
+reach the game in the very frame the click opens the note are the note's too); right click on a pin rubs it out, a left drag on one
 moves it (the left button's release is read from the button events, since hiding
 the press from the game also clears `pressed`; that is what had stopped every drag
 after one frame). A note is 15 px near-black red ink (`INK`) with a pale halo
@@ -2770,15 +2774,27 @@ the stalker stands still.
   tactical zoom, growing no further on the whole map. Past the range
   (`is_held`: the pointer more than 12 m off, so the landing is held at the
   limit) the ring tightens to 70% (the clamp does not apply again), dims and goes dashed in 3-segment dashes (`reticle_style`).
-  Beside the ring, on the camera's right, hovers a small translucent
-  miniature (one reused entity, `AimPreview`, one shared mesh and material per
-  kind, built once in `prepare_aim_look`): the nut's own hex mesh (`NutLook::heap`, laid flat) while the pouch has a
-  nut (G; so J's or R's thing shows only with an empty pouch), else a sphere tinted by hoard (artifact, stash, prop) for the
-  small thing J would throw (the list's Tab choice, else the last one
-  taken: `ui::thing_to_throw`); none for a big thing. Gizmo lines at the near
-  plane like K's outlines (a dark stroke under a pale one), one system, no
-  allocation per frame. Its look is a function of the range alone: it marks
-  nothing in the world, never changes over a hidden anomaly, water or jelly,
+  Beside the ring, on the camera's right, rests a small translucent
+  miniature (one reused entity, `AimPreview`, its model a child replaced when
+  what it shows changes, so a fresh `Aabb` comes with it; `AimLook` is built
+  once in `prepare_aim_look`): the nut's own hex mesh (`NutLook::heap`, laid flat) while the pouch has a
+  nut (G; so J's or R's thing shows only with an empty pouch), else the real model of the
+  small thing J would throw, fitted to one unit and scaled to the ring: an artifact's medium
+  scene (`ARTIFACT_PREVIEWS`, one handle per kind, never a 4K scan; every mesh gets a translucent
+  copy of its own paint on `WorldInstanceReady`: `ghost_scene`), a prop's
+  kit mesh and paint (`DressingKit::prop_mesh`), the stash loot's flask (the lead
+  canister), else a sphere tinted by hoard (artifact, stash, prop). Every model's base
+  stands on the ground plus a 2 cm lift, or over a pond on the sampled ground height plus the
+  water depth (an estimate of the water surface, not the rendered plane) plus that
+  lift (`rest_height`; the ring stays on the ground). The height is
+  sampled at the miniature's centre and does not account for its footprint
+  crossing a slope or shoreline. Artifact scenes are normalized by their
+  longest side, not necessarily one unit tall. It follows the list's Tab
+  choice, else the last one taken (`ui::thing_to_throw`); none for a big thing.
+  Gizmo lines at the near plane like K's outlines (a dark stroke under a pale
+  one); the miniature itself allocates nothing per frame while its model is
+  unchanged. Its look is a function of the range alone: it marks nothing in
+  the world, never changes over a hidden anomaly, water or jelly,
   and shows no arc.
   Landing sends `NutLanded` (`Landing::Ground`, `Water` over 5 cm of water or
   the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce
