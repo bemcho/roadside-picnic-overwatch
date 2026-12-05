@@ -41,7 +41,7 @@ Esc pauses the game. Click Quit, then confirm with a second click to autosave an
 Cancel or Esc in the confirmation returns to the pause menu. Native automated walks
 can use F12 to autosave and exit when launched with `--agent-playtest`.
 F7 lifts the shroud for testing. M opens the Harmont map (`ui/map.rs`):
-`doc/Roadside_map.jpg` (as `textures/ui/roadside_map.png`) with the stalker's
+the world map sheet (`textures/ui/roadside_map_world.png`, see below) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
 Only the stalker's own acts find an anomaly for the map (see below); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
 wobbly graphite loop (one 64 px image drawn once, `pencil_loop`, turned per anomaly)
@@ -94,16 +94,40 @@ Harmont's sites and the hangar are never covered. Tests
 Only what the stalker has found is on the map: the pencil follows `Found`, the
 site covers follow `SitesFound`, the fog follows `Explored`, and K's highlights and artifact rings are world gizmos
 the map never reads.
-The wheel zooms the map around the pointer (`ui/map_view.rs`: `MapView`, from
-the whole map in to a quarter of its width and height, `ZOOM_MAX` 4, 1.3x a
-notch) and a left drag slides it when zoomed. The whole map is one sheet
+**The sheet** (`world/map.rs`, `tools/bake_world_map.py`): the painted map covers
+only 3.2 x 1.7 km of the 3.44 km square world (the audit: all 32 sites, the
+Chapter 1 and 4 routes and the crater road lie inside the painted frame; beyond
+it lie the northern and southern 0.9 km of the world, ~306 of the 732 scatter
+anomalies, the Perimeter and the railway on to the world's edge, and the
+strips 105 m wide at the east and west edges). The sheet is one baked 1440 x
+1440 px image (RGBA8 in VRAM: 8.3 MB, no mips; PNG 2.4 MB in LFS) at the painted
+scale of 2.4 m per pixel, the world origin at its middle (`SHEET_SIZE`; `sheet_pixel`
+and `sheet_world` convert, `map`/`map_pixel` still speak painted-image pixels,
+carried over by `PAINTED_AT` = (15, 337)). The painted image lies on it untouched
+(the script asserts it); outside the image's rectangle the script draws the
+ground from the game's own terrain dump in the paper's ink: contours every 10 m
+(a stronger line every 50 m), a faint hill wash, water, roads, the railway's double line
+and the Perimeter wall's bar carried on to the edge, and a ruled border at the
+world's edge. Rebake after a terrain change: `cargo test --release dump_masks
+-- --ignored`, then `python3 tools/bake_world_map.py`. The fog texture is 108 x 108
+(one texel per 32 m survey cell over the sheet); the survey (`Explored`) and the
+saves already spanned the whole world, so old saves load and show what they
+showed. The birds circle over the painted part, the site covers' baked boxes
+(painted pixels) are offset by `PAINTED_AT` when their nodes are spawned.
+The wheel zooms the map around the pointer (`ui/map_view.rs`: `MapView`, a
+centre as a share of the sheet; zoom 1.0, the default view, is the painted map
+filling the frame as before; out to `ZOOM_MIN` = 768/1440 = 0.53, the whole
+world fitting the frame's height, the narrower sheet then centred on the dark
+frame; in to `ZOOM_MAX` 4, a quarter of the painted map's width; 1.3x a notch)
+and a left drag slides the view anywhere on the sheet. The whole map is one sheet
 (`MapSheet`) inside a clipping frame (`MapFrame`) that `apply_view` sizes and
 slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
 scale with it (16 px at least), text and pins keep their size. While the pointer
 is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 `PreUpdate` after `InputSystems`, clearing what it takes): the camera does not
 zoom and the click gives no order. The player's own pins (`ui/map_pins.rs`,
-`world::MapMarks`, at most `MARK_CAP` = 64): right click on the map drops a
+`world::MapMarks`, at most `MARK_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`
+drops, hits and clamps a drag to the sheet) drops a
 red-pencil cross (`pin_mark`) and opens a one-line note (up to `NOTE_CHARS` =
 40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
 note's while it is open, so WASD, Q, N and M type or do nothing, and Esc cancels
@@ -315,8 +339,8 @@ the stalker stands still.
   contrast (a house 50 m away still shows at about a quarter of its contrast),
   densest on the ground and thinning upward, its top rising and falling
   between 1.5 and 8 m; the two blend over 60 m across the Perimeter. Drifting
-  banks fray its edges, and billows and wind break it up. Over a heat patch
-  or burning fluff the fog turns to dense vapor (`vapor_over_patches`, up to
+  banks fray its edges, and billows and wind break it up. Over burning fluff
+  (not heat patches: their clouds are separate puffs) the fog turns to dense vapor (`vapor_over_patches`, up to
   four patches at a time; see **Pillars of vapor** under Anomalies). Under an upscaler
   the pass draws into the main pass's smaller render area
   (`MainPassResolutionOverride`) and maps pixels by that area, so the fog stays
@@ -1921,7 +1945,7 @@ the stalker stands still.
   | Merry ghost | dead leaves circle and tumble in its dust devil over a heap of planks; calm after | a rising whistle (a bigger one's lower: pitch / sqrt(size)), a gust as it whirls (louder the bigger; the birds flush) | flings a nut up; shoves or kills while it plays |
   | Shadow | a tyre whose shadow falls toward the sun | silent | harmless |
   | Green lightning | lilac sparks for 1.5 s, then a bolt; scorched glassy streaks across a linked pair's gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
-  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; pillars of vapor on one patch in three, a small dense-fog cloud on the other two (see below); steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
+  | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; pillars of vapor on one patch in three, 1-4 small pet clouds hovering at 2 m on the other two (see below), no fog cover; steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
   | Crawling shimmer | a refracting lump of air drifting ±45 m, by its row's size and pace (below) | ticks like a clock, as fast as it drifts | takes whatever moves |
 
   **Pillars of vapor** (`zone/tells/vapor.rs`): burning fluff and one heat
@@ -1933,44 +1957,44 @@ the stalker stands still.
   humidity))` (at least 1), `height = (3 + 0.6 radius) * (0.6 + 0.8 humidity)`
   m, `width = (0.5 + 0.1 radius) * (0.7 + 0.6 humidity)` m at the foot, with
   `humidity` from `Weather` (0-1); a 12 m patch shows 1 pillar of 6 m in
-  dry air and 4 of 14 m in saturated air. Under fog they need no look of
-  their own: `feed_vapor_fog` hands the 4 patches nearest the camera
-  (within 900 m, not calm) to the fog pass (`VaporFog`, the `vapor` and
-  `vapor_look` uniform fields, `VAPOR_SOURCES`), and `ground_fog.wesl`
-  `vapor_over_patches` replaces the fog over the footprint with dense vapor
-  (3 m visibility, up to 7 m high, curl-noised), fading into the ordinary
-  fog from 0.45 of the patch's radius out to its rim, so no clean line
-  shows. Its strength is 0 in clear air and grows with the fog tendency
-  (from 0.15, full by 0.5) and the patch's size; the march only reaches up
-  for it while some source is on. The streamed tile's anomalies bring their
-  pillars, so no budget beyond the tier's cap is spent.
+  dry air and 4 of 14 m in saturated air. A heat patch covers no fog (user
+  ruling 2026-12-05); only burning fluff does: `feed_vapor_fog` hands the 4
+  fluff patches nearest the camera (within 900 m, not calm) to the fog pass
+  (`VaporFog`, the `vapor` and `vapor_look` uniform fields, `VAPOR_SOURCES`),
+  and `ground_fog.wesl` `vapor_over_patches` replaces the fog over the
+  footprint with dense vapor (3 m visibility, up to 7 m high, curl-noised),
+  fading into the ordinary fog from 0.45 of the patch's radius out to its
+  rim, so no clean line shows. Its strength is 0 in clear air and grows with
+  the fog tendency (from 0.15, full by 0.5) and the patch's size; the march
+  only reaches up for it while some source is on. No budget beyond
+  the tier's cap is spent on pillars.
 
   **Small clouds** (heat patches only): the other two in three heat patches
-  stand no pillar; they carry a `Cloud` marker and the fog pass's dense
-  vapor over their footprint instead. The pick is `keeps_pillars`: among
+  stand no pillar; they carry a `Cloud` marker and 1 to 4 small pet clouds
+  instead (`zone/tells/vapor/clouds.rs`). The pick is `keeps_pillars`: among
   the heat rows in row order (baked and hand-placed alike, the table's
   `Anomaly::index`) the rows ranked `% 3 == 2` keep their pillars, so
   appended rows never move an earlier pick. That is the plain rows' rank
   (`influence::plain_rows`), on purpose: a plain patch has no soil look, so
   it keeps its pillars and is never only a cloud; the clouded ones keep
   the cracked soil. Everything else of a heat patch is unchanged (haze,
-  whine, steam after rain, effect, K, the nut's reveal). The cloud reuses
-  `vapor_over_patches` (`thicken` in `ground_fog.wesl`; `VaporFog.clouds`
-  flags the source, `vapor_look.z` is the cloud top): 3 m high
-  (`CLOUD_TOP`, 2.4-3.6 m with the curl noise), no wider than the patch's
-  radius (a pillared patch's vapor spills to 1.15 times it), the same 3 m
-  visibility, soft from 0.45 of the radius to the rim, drifting with the
-  wind through the fog's wind-advected curl noise. Its strength
-  (`cloud_strength`) is 0.7 in clear air (`CLOUD_FLOOR`, so a dry day still
-  shows it) and rises to 1 with the fog tendency and size, as a pillared
-  patch's does. Clouds and fluff share the 4 `VAPOR_SOURCES`, the nearest
-  first; the march reaches up only as high as the sources on need (7 m for
-  pillars' vapor, 3 m for clouds, none with none on), and in clear air
-  (tendency 0) it runs only while some source is on (`march_ground_fog`).
-  `VAPOR_SOURCES` stays 4: in the walks the nearest patch shows whole, and
-  the fog pass's per-step cost is a four-entry loop that only runs inside
-  the march, so raising it was not measured and not done; a fifth patch in
-  view would show no cloud until it is among the 4 nearest.
+  whine, steam after rain, effect, K, the nut's reveal). The count comes from
+  the patch's radius (`cloud_count`, the real heat rows run 7.3 to 19.2 m):
+  1 under 10 m, 2 under 13 m, 3 under 16 m, 4 above. Each cloud is a child of
+  the patch, a soft puff about 4.7 m wide and 2.4 m tall (the mesh scaled 3x; one shared mesh of five overlapping
+  lobes, each three nested shells of vertex alpha 0.17, and one shared
+  alpha-blended `StandardMaterial`; no per-cloud clone), hovering 2 m over
+  the ground under it (`Terrain::height_at`, so it follows slopes) with a
+  0.25 m bob (`cloud_lift`). `drift_clouds` moves it every frame (beyond 300 m of the camera a cloud is
+  hidden and not moved: its pose depends only on time, so it resumes cleanly) in a lazy
+  loop about its own home bearing (`cloud_offset`, periods of about 55 and 75
+  s), pushed downwind by up to 3 m, and holds it inside the patch's outline
+  (`Footprint::reach_toward`) with 2.4 m to spare, so no cloud ever leaves
+  the patch whatever the wind. A cloud does not shy from the stalker. The
+  patch's calm hides them as it hides pillars. They are ordinary lit
+  geometry: the ground fog pass fogs them with the scene by depth, the sun
+  and moon light them, and a faint warm emissive (the heat's glow) keeps
+  them from going black at night. No fog source is spent on them.
 
   **Plain rows** (a harder Zone, user ruling 2026-12-03): every third row of
   a kind (`index % 3 == 2` counted among that kind's rows, baked and
@@ -2296,9 +2320,9 @@ the stalker stands still.
   stalker faces without one), turned that way, as `PlacedProps` (oldest
   first, at most `MAX_PLACED` 64: past it the oldest goes back to its baked
   row). A cairn stone is the exception: with the pointer more than 1 m
-  away R throws it, and it lies where the nuts' aim cross lies
+  away R throws it, and it lies where the nuts' aim ring lies
   (`aim::landing_point`, held to the nuts' `RANGE` of 12 m, on the drawn
-  ground); the cross shows for it as for a nut (see the aim cross, Nuts). It is a marker only: the throw is placed
+  ground); the ring shows for it as for a nut (see the aim reticle, Nuts). It is a marker only: the throw is placed
   at once, sets nothing off and has no anomaly hint; the slot is freed and
   the save keeps it where it lies. The eye sees the stone fly the arc a
   thrown thing flies (`StoneThrown`, written by `carry_props` with the hand
@@ -2445,7 +2469,7 @@ the stalker stands still.
   shared GLB mesh. The armored car, carrier, patrol, sedan and helicopter GLBs
   carry baked tangents and no vertex colours (the galosh has no tangents).
 - **Zone artifacts** (`src/zone/{artifacts,collect,artifact_bake}.rs`; design
-  9): 81 artifacts lie in the Zone, born of the anomalies (the seven placeholder
+  9): 246 artifacts lie in the Zone (156 born of the anomalies, 12 loose, 78 by human leftovers; the seven placeholder
   spheres are gone). Each anomaly kind breeds a few of the 14 kinds (`brood`:
   bald empty, spinning ring, full empty; grinder bracelet, wriggling magnet,
   death lamp; jelly sponge, lobster eyes; fluff pins & needles, black spark;
@@ -2459,7 +2483,27 @@ the stalker stands still.
   +0.2 and +0.7 m, a bolt's with its link), within the 1 m pickup reach of a
   spot on the edge, so taking one never means stepping in; nuts still read
   where the edge is. Twelve common ones (empty, so-so, bracelet, white
-  ring) lie loose in the open, 25 m from any anomaly, 150 m apart. Every spot
+  ring) lie loose in the open, 25 m from any anomaly, 150 m apart.
+  **By human leftovers:** 78 more (rows 168-245, `ArtifactRow::sited`, appended
+  after the committed ones, which keep their ids and places) lie by the Zone's
+  sites (two each), ruined buildings (watchtower, warehouse, hydraulic lift),
+  cars and wrecks, stalkers' stashes and gear (papers, table clutter, a rubber
+  suit): `artifact_bake::sited` takes each kind's places in a hash's order (up
+  to 6 buildings, 14 wrecks, 8 stashes, 6 gear) and lays the artifact on the
+  nearest legal spot of rings round the place (`lie_by`: 24 bearings, 1 m
+  steps, 16 m deep). Kinds: the common six (empty, so-so, bracelet, white ring,
+  sponge, pins & needles) and two uncommon (black spark, spinning ring), by
+  `pick` on the spot's hash. The rules are the born ones' (outside every
+  footprint by 1 m, off the routes by 8 m, clear of dumped colliders, 2 m
+  apart) plus 8 m from each other and standing room (`standing_room`: 3 of 8
+  points 0.8 m round it are legal ground, so a stalker can stand within the
+  1 m reach; `no_sited_artifact_lies_in_a_dumped_collider` checks the colliders
+  only when `WORLD_DUMP_DIR` holds a fresh `colliders.csv`, else it prints
+  SKIPPED, which only shows with `--nocapture`: run
+  `WORLD_DUMP_DIR=<dump dir> cargo test --release no_sited_artifact_lies_in_a_dumped_collider -- --nocapture`
+  after a `--dump-colliders` and look for no SKIPPED line). The first bake only appends: the committed rows are not
+  rebaked; a later bake keeps the sited rows where they lie. The maze's walls
+  will append after them the same way. Every spot
   is playable dry Zone ground off the roads (the railway's bed is open), 8 m
   from the marked routes (15 m for loose ones), under a 0.6 grade, 1 m
   outside every other footprint, 2 m apart, outside sites for loose ones, and
@@ -2479,7 +2523,16 @@ the stalker stands still.
   needles, 7 so-so, 7 spinning ring, 6 wriggling magnet, 5 sponge, 5 white
   ring, 4 black spark, 4 lobster eyes, 3 itcher, 1 death lamp, 1 full empty;
   by source 18 bald, 10 fluff, 10 lightning, 9 jelly, 8 heat, 5 grinder, 5
-  ghost, 4 cobweb, 12 loose.
+  ghost, 4 cobweb, 12 loose (rows 0-80 at the first bake; the 21 barren slots
+  and the 45 moved of 81 are that bake's too). All 168 rows before the sited
+  ones: 44 empty, 34 bracelet, 20 spinning ring, 18 black spark, 10 pins &
+  needles, 9 full empty, 7 so-so, 7 wriggling magnet, 6 sponge, 5 white ring,
+  4 lobster eyes, 3 itcher, 1 death lamp. The 78 rows by human leftovers
+  (168-245, by anomaly `sited` 78) are 19 white ring, 13 sponge, 13 bracelet,
+  12 empty, 10 pins & needles, 7 so-so, 3 black spark and 1 spinning ring, so
+  the 246 rows total 56 empty, 47 bracelet, 24 white ring, 21 spinning ring,
+  21 black spark, 20 pins & needles, 19 sponge, 14 so-so, 9 full empty, 7
+  wriggling magnet, 4 lobster eyes, 3 itcher and 1 death lamp.
   `spawn_artifacts` (OnEnter, after `spawn_anomalies`, under `ZoneRoot`) lays
   each kind's medium model (`ARTIFACT_PREVIEWS`, the showcase's preloaded
   handle) on `mesh_height_at`, hand-sized (0.18-0.45 m), turned by its row,
@@ -2614,14 +2667,28 @@ the stalker stands still.
   Settled probes magnify to aim for an 11-pixel rag at tactical zoom,
   limited to 6× so they do not intrude into the whole-map view. In flight
   a 1.8 m streak trails the nut.
-  The aim cross (`nuts/aim.rs`): while a throw is possible (on foot or on the
+  The aim reticle (`nuts/aim.rs`, formerly the aim cross): while a throw is possible (on foot or on the
   galosh's deck, a nut in the pouch or any small thing carried (`has_ammo`; a big thing alone shows none), the pointer over the ground, the game
-  running, no cut scene, the map closed) a thin dark-and-pale cross a metre
-  across lies flat on the ground at the nut's landing point: the pointer's
-  ground point held to 12 m along the line from the stalker, on the rendered
-  ground (`mesh_height_at`, where the nut comes down). Gizmo lines at the near
-  plane like K's outlines, one system, no allocation; a plain reticle, it
-  marks nothing in the world and shows no arc.
+  running, no cut scene, the map closed) a ring with a small centre dot lies
+  on the ground at the nut's landing point: the pointer's ground point held to 12 m
+  along the line from the stalker, on the rendered ground (`mesh_height_at`,
+  where the nut comes down). Each of the ring's 36 points is lifted from its own
+  `mesh_height_at`, so it hugs a slope. Its radius is chosen so its radius is about 24
+  screen pixels (`ring_radius`, from the pixels one metre spans at the landing
+  point), clamped to 0.3-8 m: the same size from over the shoulder to the
+  tactical zoom, growing no further on the whole map. Past the range
+  (`is_held`: the pointer more than 12 m off, so the landing is held at the
+  limit) the ring tightens to 70% (the clamp does not apply again), dims and goes dashed in 3-segment dashes (`reticle_style`).
+  Beside the ring, on the camera's right, hovers a small translucent
+  miniature (one reused entity, `AimPreview`, one shared mesh and material per
+  kind, built once in `prepare_aim_look`): the nut's own hex mesh (`NutLook::heap`, laid flat) while the pouch has a
+  nut (G; so J's or R's thing shows only with an empty pouch), else a sphere tinted by hoard (artifact, stash, prop) for the
+  small thing J would throw (the list's Tab choice, else the last one
+  taken: `ui::thing_to_throw`); none for a big thing. Gizmo lines at the near
+  plane like K's outlines (a dark stroke under a pale one), one system, no
+  allocation per frame. Its look is a function of the range alone: it marks
+  nothing in the world, never changes over a hidden anomaly, water or jelly,
+  and shows no arc.
   Landing sends `NutLanded` (`Landing::Ground`, `Water` over 5 cm of water or
   the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce
   (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and

@@ -237,6 +237,7 @@ impl Plugin for ZonePlugin {
                     tells::crackle_lightning,
                     tells::waver_haze,
                     tells::vapor::raise_vapor,
+                    tells::vapor::drift_clouds,
                     tells::vapor::feed_vapor_fog,
                     (
                         tells::weathered::dress_weathered,

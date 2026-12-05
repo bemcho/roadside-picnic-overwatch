@@ -138,7 +138,7 @@ fn stone_thrown(
 }
 
 /// Where a prop comes to lie, and the turn it lies at. A stone with the
-/// pointer beyond `PUT_AHEAD` is thrown to where the aim cross lies
+/// pointer beyond `PUT_AHEAD` is thrown to where the aim ring lies
 /// (`aim::landing_point`, held to the nuts' `RANGE`); any other prop, or a
 /// pointer within a step, puts it `PUT_AHEAD` in front of the feet toward the
 /// pointer, else the way the stalker faces.
@@ -432,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    // A stone with the pointer beyond a step lands on the aim cross's point,
+    // A stone with the pointer beyond a step lands on the aim ring's point,
     // held to RANGE; a boot, or a pointer within a step, is put 1 m ahead.
     fn a_stone_is_thrown_to_the_pointer_within_range() {
         let terrain = Terrain::new();

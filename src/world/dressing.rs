@@ -332,6 +332,16 @@ pub(crate) fn row_count() -> u16 {
     u16::try_from(ROWS.len()).expect("under 65 536 rows")
 }
 
+/// Where every baked Zone prop stands, for the artifact bake: the cars,
+/// wrecks and ruined buildings among them are the places artifacts lie by.
+#[cfg(test)]
+pub(crate) fn prop_spots() -> impl Iterator<Item = (ZoneProp, Vec2)> {
+    ROWS.iter().filter_map(|row| match row.look {
+        Look::Prop(prop) => Some((prop, row.at)),
+        _ => None,
+    })
+}
+
 /// A loose prop the stalker can take with R: row `row` of the table, lying
 /// where it was baked or, `placed`, where the stalker put it down.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
