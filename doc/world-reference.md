@@ -128,15 +128,25 @@ is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 zoom and the click gives no order. The player's own pins (`ui/map_pins.rs`,
 `world::MapMarks`, at most `MARK_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`
 drops, hits and clamps a drag to the sheet) drops a
-red-pencil cross (`pin_mark`) and opens a one-line note (up to `NOTE_CHARS` =
+pin (`pin_mark`: a sky-blue cross on a near-black diamond plate, the diamond so
+shape as well as hue says pin) and opens a one-line note (up to `NOTE_CHARS` =
 40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
 note's while it is open, so WASD, Q, N and M type or do nothing, and Esc cancels
 the box and does not pause); right click on a pin rubs it out, a left drag on one
 moves it (the left button's release is read from the button events, since hiding
 the press from the game also clears `pressed`; that is what had stopped every drag
-after one frame). A note is 15 px near-black red ink (`INK`) with a pale halo
-(`TextShadow`, `HALO`), readable over the paper and the fog; a test pins the
-contrast ratios. Pins may stand on unsurveyed ground (they lie over the fog) and
+after one frame). A note is 17 px (`NOTE_SIZE`) bright near-white fill
+(`NOTE_FILL`) over a thick near-black keyline (`KEYLINE`, eight offset copies of
+the text, since a `TextShadow` draws one), and a found anomaly's pencilled name
+(13 px, `PENCIL_NAME`) wears the same two tones: both read over the pale paper
+and the black fog alike. The map's own marks and names share one
+colour-blind-safe palette, defined once in `ui/map.rs` after Okabe and Ito's set
+(the keyline, the note fill, and the pin's sky blue `PIN_FILL`); a test measures
+the fill/keyline pair at 7:1 against the paper and against the fog under the
+ordinary eye and under protanopia, deuteranopia and tritanopia
+(`a_note_and_a_pin_read_on_the_paper_and_the_fog_for_every_colour_vision`, with
+Machado, Oliveira and Fernandes' 2009 matrices), and another pins why one tone
+alone cannot do it (`one_tone_cannot_read_over_both_so_a_mark_wears_a_fill_and_a_keyline`). Pins may stand on unsurveyed ground (they lie over the fog) and
 reveal nothing. They are saved (see Saves, `mark` lines) and a load in place
 restores them; a full map says so in the hint line. Tests in `ui/map_view.rs`,
 `ui/map_pins.rs` and `world/marks.rs`.

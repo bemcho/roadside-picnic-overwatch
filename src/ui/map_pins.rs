@@ -14,21 +14,19 @@ use bevy::input::mouse::{
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 
-use super::map::{MapFrame, MapHint, MapOverlay, MapSheet, on_map};
+use super::map::{MapFrame, MapHint, MapOverlay, MapSheet, on_map, spawn_bright_label};
 use super::map_view::MapView;
 use super::text;
 use crate::world::{MAP_SIZE, METERS_PER_PIXEL, MapMarks, NOTE_CHARS, SHEET_SIZE, sheet_world};
 
 /// A pin's size on screen, in pixels, and how close the pointer must be to
 /// count as on it.
-const PIN: f32 = 18.0;
+const PIN: f32 = 22.0;
 const PIN_REACH: f32 = 11.0;
-/// Near-black red pencil for the note, with a pale halo (a shadow) so it reads
-/// over the paper and over the dark fog.
-const INK: Color = Color::srgb(0.22, 0.02, 0.02);
-const HALO: Color = Color::srgb(0.96, 0.93, 0.84);
-const NOTE_SIZE: f32 = 15.0;
-const HALO_OFFSET: f32 = 1.2;
+/// The note's type, in pixels, and its fill: bright, with a thick near-black
+/// keyline (`map::KEYLINE`), so it reads over the pale paper and over the
+/// black fog alike.
+const NOTE_SIZE: f32 = 17.0;
 
 /// A pin being placed: where, and the note typed so far.
 #[derive(Resource, Default, Debug, PartialEq)]
@@ -48,7 +46,7 @@ pub(super) enum Drag {
 }
 
 /// A pin or the note being drawn, rubbed out together when they change.
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub(super) struct PinStroke;
 
 /// The world position (x, z) of a point of the sheet, a share of it.
@@ -205,6 +203,43 @@ pub(super) fn map_input(
     }
 }
 
+/// Spawns the player's pin at `spot`, a share of the sheet's width and height:
+/// the palette's cross on its diamond plate.
+fn spawn_pin(commands: &mut Commands, sheet: Entity, image: Handle<Image>, spot: Vec2) {
+    commands.spawn((
+        PinStroke,
+        ImageNode::new(image),
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Percent(spot.x),
+            top: Val::Percent(spot.y),
+            width: Val::Px(PIN),
+            height: Val::Px(PIN),
+            ..default()
+        },
+        UiTransform {
+            translation: Val2::px(-PIN / 2.0, -PIN / 2.0),
+            ..UiTransform::IDENTITY
+        },
+        ChildOf(sheet),
+    ));
+}
+
+/// Spawns one note beside its pin: the bright fill over a thick dark keyline,
+/// a little larger than the pencilled names so the player's own hand reads at
+/// a glance.
+fn spawn_note(commands: &mut Commands, sheet: Entity, spot: Vec2, note: &str) {
+    spawn_bright_label(
+        commands,
+        sheet,
+        spot,
+        Vec2::new(PIN * 0.6, -NOTE_SIZE * 0.6),
+        note,
+        NOTE_SIZE,
+        PinStroke,
+    );
+}
+
 /// Draws the pins and the note being typed whenever they change or the map
 /// opens, and sets the hint under the map to match.
 pub(super) fn draw_pins(
@@ -226,62 +261,20 @@ pub(super) fn draw_pins(
     for stroke in &drawn {
         commands.entity(stroke).despawn();
     }
-    let pin = |at: Vec2, note: String| {
-        let spot = on_map(at) * 100.0;
-        let glyph = (
-            PinStroke,
-            ImageNode::new(image.clone()),
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Percent(spot.x),
-                top: Val::Percent(spot.y),
-                width: Val::Px(PIN),
-                height: Val::Px(PIN),
-                ..default()
-            },
-            UiTransform {
-                translation: Val2::px(-PIN / 2.0, -PIN / 2.0),
-                ..UiTransform::IDENTITY
-            },
-            ChildOf(sheet),
-        );
-        let label = (
-            PinStroke,
-            Text::new(note),
-            TextFont {
-                font_size: FontSize::Px(NOTE_SIZE),
-                ..default()
-            },
-            TextColor(INK),
-            TextShadow {
-                offset: Vec2::splat(HALO_OFFSET),
-                color: HALO,
-            },
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Percent(spot.x),
-                top: Val::Percent(spot.y),
-                margin: UiRect::new(
-                    Val::Px(PIN * 0.6),
-                    Val::ZERO,
-                    Val::Px(-NOTE_SIZE * 0.6),
-                    Val::ZERO,
-                ),
-                ..default()
-            },
-            ChildOf(sheet),
-        );
-        (glyph, label)
-    };
     for mark in marks.marks() {
-        let (glyph, label) = pin(mark.at, mark.note.clone());
-        commands.spawn(glyph);
-        commands.spawn(label);
+        let spot = on_map(mark.at) * 100.0;
+        spawn_pin(&mut commands, sheet, image.clone(), spot);
+        spawn_note(&mut commands, sheet, spot, &mark.note);
     }
     if let Some(Draft { at, note }) = &draft.0 {
-        let (glyph, label) = pin(*at, format!("{note}{}", text::MAP_NOTE_CARET));
-        commands.spawn(glyph);
-        commands.spawn(label);
+        let spot = on_map(*at) * 100.0;
+        spawn_pin(&mut commands, sheet, image.clone(), spot);
+        spawn_note(
+            &mut commands,
+            sheet,
+            spot,
+            &format!("{note}{}", text::MAP_NOTE_CARET),
+        );
     }
     let words = if draft.0.is_some() {
         text::MAP_HINT_NOTE
@@ -300,6 +293,7 @@ pub(super) fn draw_pins(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::map::{FOG_SMOKE, KEYLINE, NOTE_FILL, PIN_FILL, ink};
     use crate::world::{MARK_CAP, map};
 
     fn app() -> App {
@@ -472,25 +466,143 @@ mod tests {
         assert_eq!(app.world().resource::<MapView>().zoom, zoom);
     }
 
-    /// WCAG relative luminance and contrast ratio of two sRGB colours.
-    fn luminance(c: Color) -> f32 {
+    /// The contrast a mark or a label must reach against whatever it lies on.
+    const READABLE: f32 = 7.0;
+
+    /// The painted map's paper, sampled where the map is palest: what a note
+    /// has to stand out from.
+    const PAPER: [u8; 3] = [184, 168, 138];
+
+    /// A colour as linear RGB: the space the dichromacy matrices work in.
+    fn linear(c: Color) -> Vec3 {
         let c = c.to_linear();
-        0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue
+        Vec3::new(c.red, c.green, c.blue)
     }
 
-    fn contrast(a: Color, b: Color) -> f32 {
-        let (a, b) = (luminance(a), luminance(b));
+    /// WCAG relative luminance of a colour given as linear RGB.
+    fn luminance(lin: Vec3) -> f32 {
+        0.2126 * lin.x + 0.7152 * lin.y + 0.0722 * lin.z
+    }
+
+    /// A colour as a dichromacy sees it, by one of the matrices below.
+    fn seen(c: Color, vision: [[f32; 3]; 3]) -> Vec3 {
+        let c = linear(c);
+        let row = |r: [f32; 3]| (r[0] * c.x + r[1] * c.y + r[2] * c.z).clamp(0.0, 1.0);
+        Vec3::new(row(vision[0]), row(vision[1]), row(vision[2]))
+    }
+
+    /// The WCAG contrast ratio of two colours as one colour vision sees them.
+    fn contrast(a: Color, b: Color, vision: [[f32; 3]; 3]) -> f32 {
+        let (a, b) = (luminance(seen(a, vision)), luminance(seen(b, vision)));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
+    /// The ordinary eye, and the three dichromacies as Machado, Oliveira and
+    /// Fernandes (2009) give them at full severity: a linear-RGB matrix each.
+    const VISION: [(&str, [[f32; 3]; 3]); 4] = [
+        (
+            "ordinary",
+            [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        ),
+        (
+            "protanopia",
+            [
+                [0.152_286, 1.052_583, -0.204_868],
+                [0.114_503, 0.786_281, 0.099_216],
+                [-0.003_882, -0.048_116, 1.051_998],
+            ],
+        ),
+        (
+            "deuteranopia",
+            [
+                [0.367_322, 0.860_646, -0.227_968],
+                [0.280_085, 0.672_501, 0.047_413],
+                [-0.011_820, 0.042_940, 0.968_881],
+            ],
+        ),
+        (
+            "tritanopia",
+            [
+                [1.255_528, -0.076_749, -0.178_779],
+                [-0.078_411, 0.930_809, 0.147_602],
+                [0.004_733, 0.691_367, 0.303_900],
+            ],
+        ),
+    ];
+
+    /// A mark in the map's palette: the bright fill that carries it over the
+    /// black fog, and the near-black keyline that carries it over the pale
+    /// paper.
+    #[derive(Clone, Copy)]
+    struct Mark {
+        fill: Color,
+        keyline: Color,
+    }
+
+    impl Mark {
+        fn new(fill: [u8; 3]) -> Mark {
+            Mark {
+                fill: ink(fill),
+                keyline: ink(KEYLINE),
+            }
+        }
+
+        /// How plainly the mark reads on `background` to `vision`: its stronger
+        /// tone against the background, and the gap between its own two tones
+        /// (a mark whose fill and keyline match is only a smudge of one).
+        fn reading(&self, background: Color, vision: [[f32; 3]; 3]) -> (f32, f32) {
+            let fill = contrast(self.fill, background, vision);
+            let keyline = contrast(self.keyline, background, vision);
+            (fill.max(keyline), contrast(self.fill, self.keyline, vision))
+        }
+    }
+
     #[test]
-    fn a_note_reads_on_its_halo_over_the_paper_and_over_the_fog() {
-        // The map's paper is a mid-pale tan; the fog is `map::FOG`.
-        let paper = Color::srgb(0.72, 0.66, 0.54);
-        let fog = Color::srgb_u8(22, 24, 28);
-        assert!(contrast(INK, HALO) >= 7.0, "ink on its halo");
-        assert!(contrast(INK, paper) >= 4.5, "ink on the paper");
-        assert!(contrast(HALO, fog) >= 7.0, "halo against the fog");
+    fn a_note_and_a_pin_read_on_the_paper_and_the_fog_for_every_colour_vision() {
+        let paper = ink(PAPER);
+        let fog = ink(FOG_SMOKE);
+        for (vision_name, vision) in VISION {
+            for (behind, background) in [("paper", paper), ("fog", fog)] {
+                for (what, mark) in [
+                    ("the note and a pencilled name", Mark::new(NOTE_FILL)),
+                    ("the pin", Mark::new(PIN_FILL)),
+                ] {
+                    let (stands, pair) = mark.reading(background, vision);
+                    assert!(
+                        stands >= READABLE,
+                        "{what} on the {behind}: {stands:.2}:1 under {vision_name}"
+                    );
+                    assert!(
+                        pair >= READABLE,
+                        "{what}'s fill against its keyline: {pair:.2}:1 under {vision_name}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn one_tone_cannot_read_over_both_so_a_mark_wears_a_fill_and_a_keyline() {
+        // Why the pair: a tone reaching READABLE against the pale paper must be
+        // darker than the palest one that reaches it against the near-black fog,
+        // so no tone does both and the map's marks lean on brightness, not hue.
+        let paper = luminance(linear(ink(PAPER)));
+        let fog = luminance(linear(ink(FOG_SMOKE)));
+        let brightest_on_paper = (paper + 0.05) / READABLE - 0.05;
+        let darkest_on_fog = READABLE * (fog + 0.05) - 0.05;
+        assert!(
+            brightest_on_paper < darkest_on_fog,
+            "a tone in {brightest_on_paper:.3}..{darkest_on_fog:.3} would do both"
+        );
+        for level in 0..=255u8 {
+            let grey = Color::srgb_u8(level, level, level);
+            let on_paper = contrast(grey, ink(PAPER), VISION[0].1);
+            let on_fog = contrast(grey, ink(FOG_SMOKE), VISION[0].1);
+            assert!(
+                on_paper < READABLE || on_fog < READABLE,
+                "grey {level} clears both: {on_paper:.2} and {on_fog:.2}"
+            );
+        }
     }
 
     fn release_left(app: &mut App) {
