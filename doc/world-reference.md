@@ -1936,8 +1936,10 @@ the stalker stands still.
   condition) takes that record every frame before anything can return and
   acts on it only if the frame still allows it then. The flag is written and
   reset in the same frame, so a press never waits for a later one: a frame
-  that pauses, dies, loads, begins a cut scene or puts the stalker at a wheel
-  drops it, and a frame that ends a pause, a death or a scene never recorded
+  that pauses, dies, loads or begins a cut scene drops it, a press at the wheel
+  is refused (it runs before the F that leaves the seat, so F+O when getting out
+  does nothing; F+O when getting in still toggles, the stalker being on foot
+  when it reads), and a frame that ends a pause, a death or a scene never recorded
   it. One press needs both halves in the same frame: `ButtonInput::just_pressed`,
   which says the game still owns the key (the capture systems clear it while a
   note or a scene has the keyboard), and a non-repeat `KeyboardInput` message,
