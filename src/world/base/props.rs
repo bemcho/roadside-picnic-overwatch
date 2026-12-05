@@ -843,7 +843,9 @@ mod tests {
                 !(-2.0 - ABOUT..=7.0 + ABOUT).contains(&at.x),
                 "{at} in the aisle"
             );
-            let along = (at - car_from).dot(heading).clamp(0.0, 17.0);
+            let along = (at - car_from)
+                .dot(heading)
+                .clamp(0.0, car_from.distance(car_to));
             assert!(
                 at.distance(car_from + heading * along) > 3.0,
                 "{at} on the car's route"

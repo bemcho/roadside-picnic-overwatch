@@ -1560,7 +1560,7 @@ mod tests {
     // A hangar prop rides the same lines as a baked one: carried, stashed and
     // placed read back by id and spot, with no line of their own.
     fn hangar_props_are_saved_on_the_carried_stashed_and_placed_lines() {
-        use crate::world::dressing::LOOSE_FIRST;
+        use crate::world::LOOSE_FIRST;
         let [a, b, c] = [LOOSE_FIRST, LOOSE_FIRST + 1, LOOSE_FIRST + 2];
         let mut saved = progress();
         saved.carried = [thing(Hoard::Prop, a)].into_iter().collect();
