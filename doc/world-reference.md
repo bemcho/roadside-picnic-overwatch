@@ -51,8 +51,14 @@ a load that unfinds one rubs it out. They follow `Found`/`Discoveries` (the
 `found` line). **What finds an anomaly** (`Found`, which only the map and the
 save read; no tell, hover or order depends on it): the stalker's own death in
 it (`anomalies::find_killer` reads `Died` for `Who::Stalker` with a
-`Cause::Anomaly` or `Cause::HeartFailure` index), a nut they threw (G,
-`nuts.rs`), a thing they threw (J, or R with a stone, `thrown.rs`), or laid
+`Cause::Anomaly` index; a cobweb's `Cause::HeartFailure` finds nothing, for
+the stalker dies elsewhere and the game never tells the cobweb's part, test
+`the_stalkers_death_in_an_anomaly_finds_it`; `anomalies::record_finds` runs
+it right before `record_found` in the Running chain, so the killer is on the
+`Discoveries` list the frame of the death and a Chapter 4 retry keeps it, test
+`the_killer_reaches_the_discoveries_and_survives_a_retry`), a nut they threw
+(G, `nuts.rs`: it finds any kind it lands in, reacting or not, test
+`a_nut_finds_every_kind_it_lands_in_and_none_it_misses`), a thing they threw (J, or R with a stone, `thrown.rs`), or laid
 down (U, or R's put-down, `carry.rs`/`dropped.rs` through the `Landed` message
 and `thrown::find_by_landing`) that comes down in it. No distance finds one,
 and neither do the `obvious()` kinds at the start, a Mutt's or machine's
@@ -62,11 +68,17 @@ Arthur's death (tests `the_stalkers_death_in_an_anomaly_finds_it`,
 `nothing_is_found_at_the_start_or_by_walking_close`,
 `a_drop_inside_an_anomaly_finds_it`, `a_prop_put_down_in_an_anomaly_finds_it`,
 `a_landing_in_an_anomaly_marks_it_found_and_discharges`). **Sites:** the
-painted map shows every site, so each Zone site's place wears a smudge of
-smoke (`MapSiteCover`, a disc of the site's outline radius, 14 px at least,
-under the pencil and fog layers, lifted by `cover_sites`) until the stalker
-has come within `SITE_REACH` = 10 m of its edge (`world::SitesFound`,
-`places::find_sites`, index among the landmarks; `sites::zone_spots`).
+painted map shows every site, so each Zone site's painted icon and name wear
+a smudge of smoke (`MapSiteCover`, one node per row of `world::SITE_COVERS`,
+under the pencil and fog layers, lifted by `cover_sites`; the rectangles in
+map pixels were measured once from `doc/Roadside_map.jpg` by
+`tools/bake_site_covers.py`, which writes `src/world/site_covers.rs`; a site
+the map paints nothing for has no row and no cover) until the stalker has
+come within `SITE_REACH` = 10 m of the edge of the circle of radius
+`half_meters().max_element()` round the site's model (`world::SitesFound`,
+`places::find_sites`, index among the landmarks; `sites::zone_spots`, worked
+out once). A Chapter 4 retry keeps the sites the fatal try came near
+(`save::retry`).
 Harmont's sites and the hangar are never covered. Tests
 `a_zone_site_shows_within_ten_metres_of_its_edge`,
 `harmont_and_the_hangar_are_never_covered`,

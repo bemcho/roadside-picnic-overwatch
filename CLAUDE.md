@@ -477,7 +477,7 @@ src/
 The world is rebuilt deterministically from fixed seeds and placements.
 Ordinary gameplay uses its pillar queries; native avatar collision mirrors
 use Avian 0.8 locally, and there is no networking. `save/` keeps the player's progress: the
-`Explored` survey, the clock, where the stalker, their car and (once taken)
+`Explored` survey, the Zone sites come near (`sites` line), the clock, where the stalker, their car and (once taken)
 the Institute carrier stand, the anomalies found, the artifacts taken and the chapters finished, in
 seven plain text slots (`saves/autosave.txt`, `save-1.txt` to `save-6.txt` under
 `$XDG_DATA_HOME/roadside-picnic`, `~/.local/share/roadside-picnic`, `%APPDATA%`

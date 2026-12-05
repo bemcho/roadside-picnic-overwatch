@@ -6,7 +6,8 @@
 
 use std::collections::BTreeSet;
 
-use bevy::ecs::schedule::{ScheduleConfigs, ScheduleSystem};
+use bevy::ecs::schedule::ScheduleConfigs;
+use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
 
 use super::field::{footprint_edge, footprint_offset};
