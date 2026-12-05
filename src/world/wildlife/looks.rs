@@ -91,7 +91,7 @@ pub(in crate::world) fn dress_bodies(
                     worn.0 = own.clone();
                 }
             }
-            commands.entity(body).remove::<Dressed>();
+            commands.entity(body).try_remove::<Dressed>();
         }
         let Some(look) = want else {
             continue;
@@ -100,7 +100,8 @@ pub(in crate::world) fn dress_bodies(
             .iter_descendants(body)
             .filter_map(|mesh| Some((mesh, meshes.get(mesh).ok()?.0.clone())))
             .collect();
-        if own.is_empty() {
+        // Not yet loaded, or a material not there yet: try again next frame.
+        if own.is_empty() || own.iter().any(|(_, source)| !materials.contains(source)) {
             continue;
         }
         for (mesh, source) in &own {
@@ -115,7 +116,7 @@ pub(in crate::world) fn dress_bodies(
                 })
                 .clone();
         }
-        commands.entity(body).insert(Dressed { look, own });
+        commands.entity(body).try_insert(Dressed { look, own });
     }
 }
 
