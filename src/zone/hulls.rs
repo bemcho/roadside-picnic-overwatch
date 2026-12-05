@@ -828,6 +828,25 @@ mod tests {
     }
 
     #[test]
+    // The galosh's deck hovers over the patch: stopped on it well past the
+    // 2.5 s scorch, its crew lives and its hull is left whole. The car, which
+    // has its tyres burst, then scorches its driver aboard, as before.
+    fn a_galosh_stopped_on_heat_spares_its_crew_and_a_car_does_not() {
+        let (mut world, ..) = zone_with(AnomalyKind::HeatPatch, HullKind::Galosh, 1.0);
+        run(&mut world, 40);
+        assert!(drained::<crate::player::Died>(&mut world).is_empty());
+        assert!(drained::<HullStruck>(&mut world).is_empty());
+        let (mut world, car, _) = zone_with(AnomalyKind::HeatPatch, HullKind::Car, 1.0);
+        run(&mut world, 40);
+        let struck = drained::<HullStruck>(&mut world);
+        assert_eq!(
+            struck.iter().map(|s| (s.vehicle, s.effect)).next(),
+            Some((car, HullEffect::Wreck))
+        );
+        assert!(!drained::<crate::player::Died>(&mut world).is_empty());
+    }
+
+    #[test]
     // The grinder takes the living: an empty car rolls through it unharmed,
     // and the same car with its driver aboard is wrung, driver and all.
     fn the_grinder_wrings_a_crewed_car_and_lets_an_empty_one_pass() {
