@@ -2613,6 +2613,10 @@ the stalker stands still.
   spares a moving vehicle's crew. The galosh's deck hovers over the scalding
   ground, so it spares the stalker and Chapter 1's seated Kirill and Tender
   whether it moves or stops. Anyone stepping off onto the patch can scorch.
+  The judge reads who rides what in the frame it changes: boarding or
+  leaving the galosh, and a companion the stage seats or lets off the deck
+  to walk, are judged on that very frame (`judge_bodies` orders the judge
+  after `interact_vehicle` and the crew's seat and walk).
   The Chapter 1 companions keep their usual reactions to other anomalies.
   The cobweb never reaches the stalker aboard a vehicle; behind a
   closed hull (the car's Faraday cage) nothing else does; the open galosh's

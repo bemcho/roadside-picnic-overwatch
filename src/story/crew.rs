@@ -9,6 +9,8 @@
 
 use std::time::Duration;
 
+use bevy::ecs::schedule::ScheduleConfigs;
+use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 
@@ -36,6 +38,10 @@ const CARRY_SPAN: f32 = 1.4;
 const ARRIVED: f32 = 0.15;
 /// How wide Kirill steps round the full empty.
 const ROUND_EMPTY: f32 = 1.0;
+/// Where the crew rides the galosh's deck: Kirill at the controls, Tender
+/// sitting it out astern, in spots relative to the hull.
+const KIRILL_SEAT: Vec3 = Vec3::new(-0.3, DECK, 1.0);
+const TENDER_SEAT: Vec3 = Vec3::new(0.3, DECK, -1.9);
 
 /// A crew mate helps lift what a stalker cannot lift alone.
 #[derive(Component)]
@@ -243,18 +249,65 @@ fn kirill_goal(stage: Stage, kirill: Vec2, red: Vec2, entered: bool) -> Option<V
 
 /// A crew member still on their feet: a dying one is left to the death motion.
 type Standing<F> = (F, Without<Dying>);
-/// A crew member as the deck seats them: their pose, visibility and seat status.
-type Seat<'a> = (
-    Entity,
-    &'a mut Transform,
-    &'a mut Visibility,
-    Has<Kirill>,
-    Has<ChapterGaloshRider>,
-);
+/// A crew member as the deck poses them: their pose, visibility and whether
+/// they are Kirill (whose look and seat differ from Tender's).
+type Seat<'a> = (&'a mut Transform, &'a mut Visibility, Has<Kirill>);
+
+/// A crew member as the seat note reads them: who they are, which look is
+/// theirs, and whether they already ride the deck.
+type Seats<'w, 's> =
+    Query<'w, 's, (Entity, Has<Kirill>, Has<ChapterGaloshRider>), (With<Walker>, Without<Dying>)>;
+
+/// Where `stage` seats this crew member: on the galosh's deck, at a spot
+/// relative to the hull, or on foot (`None`). The stage alone decides, so the
+/// walk, the deck's pose and the anomalies' seat note all agree on it.
+pub(crate) fn crew_seat(stage: Stage, kirill: bool) -> Option<Vec3> {
+    match stage {
+        // Waiting in the yard, home after it, or done: nobody rides the deck.
+        Stage::Briefing | Stage::Done => None,
+        Stage::Garage | Stage::Lifting | Stage::Carry if kirill => None,
+        _ if kirill => Some(KIRILL_SEAT),
+        _ => Some(TENDER_SEAT),
+    }
+}
+
+/// The crew's `Update` systems in the order the hazards' judge needs them:
+/// the stage notes who rides the deck, then the walk steps whoever is on foot,
+/// both before the judge reads them that same frame.
+pub(crate) fn walk_systems() -> ScheduleConfigs<ScheduleSystem> {
+    (note_crew_seats, walk_crew).chain()
+}
+
+/// Notes who rides the galosh's deck before the walk and the anomalies' judge
+/// read it: the stage decides the seats, and `walk_crew` steps a crew member
+/// off in the same frame that stage lets them walk, so the marker cannot wait
+/// for `seat_crew`'s PostUpdate pose. The same-frame remark holds for a
+/// companion who sits down as the stage turns: they are spared from that
+/// frame, not the next.
+pub(crate) fn note_crew_seats(
+    mut commands: Commands,
+    chapter: Res<Chapter>,
+    galoshes: Query<(), With<ChapterGalosh>>,
+    crew: Seats,
+) {
+    let deck = galoshes.single().is_ok();
+    for (entity, kirill, seated) in &crew {
+        let aboard = deck && crew_seat(chapter.stage, kirill).is_some();
+        match (aboard, seated) {
+            (true, false) => {
+                commands.entity(entity).insert(ChapterGaloshRider);
+            }
+            (false, true) => {
+                commands.entity(entity).remove::<ChapterGaloshRider>();
+            }
+            _ => {}
+        }
+    }
+}
 
 /// Walks Kirill where the stage wants him on foot, and keeps his `Stride`
 /// (what the anomalies judge) in step. A dying Kirill walks no further.
-pub(super) fn walk_crew(
+pub(crate) fn walk_crew(
     time: Res<Time>,
     terrain: Res<Terrain>,
     chapter: Res<Chapter>,
@@ -314,46 +367,28 @@ fn garage_floor(at: Vec2) -> f32 {
     }
 }
 
-/// Seats the crew on the galosh's deck while it carries them, keeps them
-/// waiting in the yard before the run, and sees them home after it.
-pub(super) fn seat_crew(
-    mut commands: Commands,
+/// Poses the crew on the galosh's deck while it carries them, keeps them
+/// waiting in the yard before the run, and sees them home after it. Who rides
+/// the deck is noted earlier in the frame (`note_crew_seats`); this poses
+/// them before the transforms propagate, so the deck's motion shows at once.
+pub(crate) fn seat_crew(
     chapter: Res<Chapter>,
     terrain: Res<Terrain>,
     galoshes: Query<&Transform, (With<ChapterGalosh>, Without<Walker>)>,
     mut crew: Query<Seat, Standing<With<Walker>>>,
 ) {
     let Ok(galosh) = galoshes.single() else {
-        for (entity, _, _, _, seated) in &crew {
-            if seated {
-                commands.entity(entity).remove::<ChapterGaloshRider>();
-            }
-        }
         return;
     };
-    for (entity, mut pose, mut shown, kirill, seated) in &mut crew {
-        let look = if kirill { 0 } else { 1 };
-        let aboard = match chapter.stage {
-            Stage::Briefing => {
-                let at = waiting_spot(look);
-                *pose = Transform::from_translation(at.extend(terrain.mesh_height_at(at)).xzy())
-                    .with_rotation(Quat::from_rotation_y(FRAC_PI_2_EAST));
-                None
-            }
-            Stage::Garage | Stage::Lifting | Stage::Carry if kirill => None,
-            // Kirill at the controls, Tender sitting it out astern.
-            Stage::Done => None,
-            _ if kirill => Some(Vec3::new(-0.3, DECK, 1.0)),
-            _ => Some(Vec3::new(0.3, DECK, -1.9)),
-        };
-        if let Some(seat) = aboard {
+    for (mut pose, mut shown, kirill) in &mut crew {
+        if chapter.stage == Stage::Briefing {
+            let at = waiting_spot(if kirill { 0 } else { 1 });
+            *pose = Transform::from_translation(at.extend(terrain.mesh_height_at(at)).xzy())
+                .with_rotation(Quat::from_rotation_y(FRAC_PI_2_EAST));
+        }
+        if let Some(seat) = crew_seat(chapter.stage, kirill) {
             pose.translation = galosh.transform_point(seat);
             pose.rotation = galosh.rotation;
-            if !seated {
-                commands.entity(entity).insert(ChapterGaloshRider);
-            }
-        } else if seated {
-            commands.entity(entity).remove::<ChapterGaloshRider>();
         }
         shown.set_if_neq(if chapter.done() {
             Visibility::Hidden
@@ -390,23 +425,73 @@ mod tests {
             ))
             .id();
 
-        world.run_system_cached(seat_crew).unwrap();
+        world.run_system_cached(note_crew_seats).unwrap();
         assert!(world.get::<ChapterGaloshRider>(kirill).is_none());
         assert!(world.get::<ChapterGaloshRider>(tender).is_none());
 
         world.resource_mut::<Chapter>().stage = Stage::Outbound;
-        world.run_system_cached(seat_crew).unwrap();
+        world.run_system_cached(note_crew_seats).unwrap();
         assert!(world.get::<ChapterGaloshRider>(kirill).is_some());
         assert!(world.get::<ChapterGaloshRider>(tender).is_some());
 
         world.resource_mut::<Chapter>().stage = Stage::Garage;
-        world.run_system_cached(seat_crew).unwrap();
+        world.run_system_cached(note_crew_seats).unwrap();
         assert!(world.get::<ChapterGaloshRider>(kirill).is_none());
         assert!(world.get::<ChapterGaloshRider>(tender).is_some());
 
         world.despawn(galosh);
-        world.run_system_cached(seat_crew).unwrap();
+        world.run_system_cached(note_crew_seats).unwrap();
         assert!(world.get::<ChapterGaloshRider>(tender).is_none());
+    }
+
+    #[test]
+    // The pose and the seat are one decision: `seat_crew` puts each companion
+    // where `crew_seat` says the stage seats them, and no further changes.
+    fn the_deck_s_pose_follows_the_same_stage_seats() {
+        let mut world = World::new();
+        world.insert_resource(Terrain::new());
+        world.init_resource::<Chapter>();
+        world.spawn((ChapterGalosh, Transform::default()));
+        let kirill = world
+            .spawn((
+                Kirill,
+                Walker::default(),
+                Transform::default(),
+                Visibility::Inherited,
+            ))
+            .id();
+        let tender = world
+            .spawn((
+                Tender,
+                Walker::default(),
+                Transform::default(),
+                Visibility::Inherited,
+            ))
+            .id();
+        let at = |world: &World, entity| {
+            world
+                .get::<Transform>(entity)
+                .map(|pose| pose.translation)
+                .unwrap_or_default()
+        };
+
+        let seated = |world: &World| {
+            (
+                at(world, kirill).distance(KIRILL_SEAT),
+                at(world, tender).distance(TENDER_SEAT),
+            )
+        };
+
+        world.resource_mut::<Chapter>().stage = Stage::Outbound;
+        world.run_system_cached(seat_crew).unwrap();
+        let (kirill_seat, tender_seat) = seated(&world);
+        assert!(kirill_seat < 1e-4 && tender_seat < 1e-4, "both aboard");
+
+        world.resource_mut::<Chapter>().stage = Stage::Garage;
+        world.run_system_cached(seat_crew).unwrap();
+        let (kirill_seat, tender_seat) = seated(&world);
+        assert!(kirill_seat < 1e-4, "Kirill stepped off, where he stood");
+        assert!(tender_seat < 1e-4, "Tender still aboard");
     }
 
     #[test]

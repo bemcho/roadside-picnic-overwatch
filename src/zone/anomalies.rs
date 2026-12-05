@@ -947,6 +947,20 @@ fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Bo
     stalker.into_iter().chain(others).collect()
 }
 
+/// The bodies' hazard judge, after every system that changes who rides what
+/// in the frame it judges: the stalker boards or leaves (`interact_vehicle`)
+/// and the story notes the crew's seats and walks them. Bevy 0.20's
+/// `AutoInsertApplyDeferredPass` puts a sync point on each of these edges
+/// (the earlier system has a deferred `Commands` buffer), so the judge reads
+/// the occupancy of this frame, not the last one's: the boarding and leaving
+/// frame and the frame a companion sits or steps off are judged as they are.
+pub(super) fn judge_bodies() -> ScheduleConfigs<ScheduleSystem> {
+    trigger_anomalies
+        .after(crate::player::interact_vehicle)
+        .after(crate::story::crew::note_crew_seats)
+        .after(crate::story::crew::walk_crew)
+}
+
 /// Kills, scorches or marks whoever an anomaly takes. The first death in a
 /// frame is the only one: the Zone stops for it.
 pub(super) fn trigger_anomalies(
