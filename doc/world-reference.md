@@ -43,7 +43,7 @@ can use F12 to autosave and exit when launched with `--agent-playtest`.
 F7 lifts the shroud for testing. M opens the Harmont map (`ui/map.rs`):
 `doc/Roadside_map.jpg` (as `textures/ui/roadside_map.png`) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
-Only the stalker's own acts find an anomaly for the map (see below); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
+Only the stalker's own acts find an anomaly for the map (see below; a death in it, a thing they threw or laid coming down in it, or their passage through it: `find_passage` tests the path travelled since the last frame against every `Footprint` through `AnomalyField::swept`, on foot or in the hull of a vehicle they drive while it is under way, the autopilot and click orders included, but not in a parked car, a wreck, one slung under the helicopter, or the cobweb's footprint, and not across a jump such as a load; the passage is not an anomaly going off, so `Anomalies triggered` ignores it); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
 wobbly graphite loop (one 64 px image drawn once, `pencil_loop`, turned per anomaly)
 missing the true centre by a fixed per-anomaly 3-8 m (`pencil_mark`, `lattice_hash`
 of its index, so the same across loads), sized to its reach rounded loosely to 5 m
@@ -90,7 +90,13 @@ Harmont's sites and the hangar are never covered. Tests
 `harmont_and_the_hangar_are_never_covered`,
 `an_old_save_shows_the_sites_in_its_surveyed_cells`. Tests
 `a_pencil_mark_is_a_guide_not_a_guarantee`,
-`found_anomalies_are_pencilled_and_rubbed_out_when_unfound`.
+`found_anomalies_are_pencilled_and_rubbed_out_when_unfound`. Passage tests
+(`zone/anomalies.rs`, `zone/field.rs`):
+`a_path_across_a_small_anomaly_between_two_frames_finds_it`,
+`a_driven_moving_hull_finds_it_and_a_parked_wrecked_or_slung_one_does_not`,
+`the_cobweb_is_left_out_of_the_passage`,
+`creatures_and_the_crew_passing_find_nothing`,
+`a_jump_a_respawn_or_a_change_of_ride_is_not_travel`.
 Only what the stalker has found is on the map: the pencil follows `Found`, the
 site covers follow `SitesFound`, the fog follows `Explored`, and K's highlights and artifact rings are world gizmos
 the map never reads.

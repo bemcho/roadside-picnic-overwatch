@@ -2806,11 +2806,11 @@ flowchart LR
     CY --> DS["drift_shimmers"] --> TR["trigger_anomalies<br/>effect(kind, phase, victim)"]
     TR --> SH["stop_hearts<br/>(HeartFailure timer -> Died)"]
     SH --> TN["throw_nut (G)"] --> FN["fly_nuts<br/>(a nut landing in any kind inserts Found)"]
-    FN --> FK["find_killer<br/>(the stalker's Died -> Found)"] --> RF["record_found<br/>(Discoveries)"] --> PF["pencil_found<br/>(ui/map.rs: rough marks)"]
+    FN --> FK["find_killer<br/>(the stalker's Died -> Found)"] --> FP["find_passage<br/>(the path travelled -> Found)"] --> RF["record_found<br/>(Discoveries)"] --> PF["pencil_found<br/>(ui/map.rs: rough marks)"]
 ```
 
-`find_killer` and `record_found` are one `record_finds()` pair, so a death is on
-the list the frame it happens. `throw_carried` and `find_by_landing` (the J
+`find_killer`, `find_passage` and `record_found` are one `record_finds()`
+chain, so a death or a passage is on the list the frame it happens. `throw_carried` and `find_by_landing` (the J
 throw, U, R) come later in the chain: their `Found` is recorded the next frame.
 
 Why it is built this way:
@@ -2822,10 +2822,17 @@ Why it is built this way:
   living; Arthur, a `Mortal` companion) and act on the result.
 - **Found is a component.** Only the stalker's own acts insert it: a nut
   landing in it (any kind, not only the ones that react), a thing they threw
-  or laid coming down in it (`Landed`, `find_by_landing`) or their death in it
+  or laid coming down in it (`Landed`, `find_by_landing`), their death in it
   (`find_killer`, which matches `Cause::Anomaly` only: a cobweb's heart failure
-  finds nothing, the stalker dies elsewhere); not the obvious
-  kinds at the start, nor any other body's death. `record_finds` runs
+  finds nothing, the stalker dies elsewhere) or their passage through it
+  (`find_passage`: the stalker's own place on foot, or the hull of the vehicle
+  they drive while `hull_of` says it is under way, from last frame's place to
+  this one through `AnomalyField::swept`, which samples the path every quarter
+  of the footprint's inner radius so a fast car or a hitch frame cannot skip a
+  small one; the cobweb is left out, `passage_finds`, and a step over
+  `PASSAGE_JUMP` 12 m, a respawn or load, or a change of ride joins no
+  segment); not the obvious kinds at the start, nor any other body's death
+  or passage. `record_finds` runs
   `find_killer` right before `record_found`, so a death is on the list the
   frame it happens and a Chapter 4 retry keeps it. `record_found` reacts
   to `Added<Found>` once: the save's `Discoveries`. No stakes and no hover
