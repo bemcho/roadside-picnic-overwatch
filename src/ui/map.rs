@@ -23,7 +23,8 @@ use super::text;
 use crate::assets;
 use crate::player::Player;
 use crate::world::{
-    Explored, MAP_SIZE, METERS_PER_PIXEL, SITE_COVERS, SURVEY_CELL, SitesFound, lattice_hash, map, map_pixel,
+    Explored, MAP_SIZE, METERS_PER_PIXEL, SITE_COVERS, SURVEY_CELL, SitesFound, lattice_hash, map,
+    map_pixel,
 };
 use crate::zone::{Anomaly, Found, Link, footprint_outline};
 

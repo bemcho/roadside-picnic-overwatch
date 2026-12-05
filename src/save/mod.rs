@@ -1346,7 +1346,11 @@ mod tests {
         newest.sites = SitesFound([2].into());
         let near = SitesFound([7].into());
         let retried = retry(newest.clone(), &found, &explored, &near, &live);
-        assert_eq!(retried.sites, SitesFound([2, 7].into()), "the sites stay shown");
+        assert_eq!(
+            retried.sites,
+            SitesFound([2, 7].into()),
+            "the sites stay shown"
+        );
         assert_eq!(retried.found, vec![3, 9, 27], "the killer stays marked");
         assert_eq!(retried.remains, live, "the death stays in sight");
         // Dying again on the retry merges the same log: nothing doubles.
