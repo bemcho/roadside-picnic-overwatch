@@ -7,6 +7,7 @@
 mod death_rig;
 mod dying;
 pub(super) mod feet;
+mod idle;
 mod pickup;
 
 use std::f32::consts::TAU;
@@ -77,6 +78,7 @@ enum Pose {
     Land,
     Roll(RollDirection),
     Pickup,
+    WarmupSquat,
 }
 
 impl From<Gait> for Pose {
@@ -89,6 +91,7 @@ impl Pose {
     fn clip(self) -> Self {
         match self {
             Self::Gait(gait) => Self::Gait(gait.clip()),
+            Self::WarmupSquat => Self::Gait(Gait::CrouchIdle),
             pose => pose,
         }
     }
@@ -266,6 +269,7 @@ pub(super) struct CoatBone {
 /// The animation player inside the stalker's model, and the gait it shows.
 #[derive(Component)]
 pub(super) struct StalkerAnimator {
+    idle: idle::IdleVariation,
     player: Entity,
     shown: Pose,
     phase: f32,
@@ -482,6 +486,7 @@ pub(super) fn prepare_stalker_animations(
                 AnimationGraphHandle(graph.clone()),
                 transitions,
                 StalkerAnimator {
+                    idle: Default::default(),
                     player: pending.player,
                     shown: Gait::Idle.into(),
                     phase: 0.0,
@@ -502,6 +507,7 @@ pub(super) type AnimationOwners<'w, 's> = Query<
         Has<super::Driving>,
         Has<crate::world::Slung>,
         Has<ExclusiveAvatarPose>,
+        Option<&'static super::MoveOrder>,
     ),
 >;
 
@@ -511,6 +517,8 @@ pub(super) fn animate_stalker(
     animations: Res<StalkerAnimations>,
     clips: Res<Assets<AnimationClip>>,
     owners: AnimationOwners,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    scene: Option<Res<State<crate::states::CutScene>>>,
     mut animators: Query<(
         &mut StalkerAnimator,
         &mut AnimationPlayer,
@@ -518,8 +526,15 @@ pub(super) fn animate_stalker(
         Has<AnimationGraphHandle>,
     )>,
 ) {
+    let wants_movement = keys.as_ref().is_some_and(|keys| {
+        keys.any_pressed([KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD])
+            || RollDirection::pressed(keys).is_some()
+    });
+    let in_scene = scene
+        .as_ref()
+        .is_some_and(|scene| *scene.get() != crate::states::CutScene::Off);
     for (mut animator, mut animation_player, transitions, graph) in &mut animators {
-        let Ok((locomotion, player, transform, dying, driving, slung, exclusive)) =
+        let Ok((locomotion, player, transform, dying, driving, slung, exclusive, order)) =
             owners.get(animator.player)
         else {
             continue;
@@ -529,6 +544,21 @@ pub(super) fn animate_stalker(
             .previous_position
             .replace(at)
             .map_or(Vec2::ZERO, |previous| at - previous);
+        let base_pose = visual_pose(locomotion);
+        let quiet = graph
+            && transitions.is_some()
+            && !animations.invalid
+            && !dying
+            && !driving
+            && !slung
+            && !exclusive
+            && !in_scene
+            && !wants_movement
+            && !order.is_some_and(super::MoveOrder::has_waypoints)
+            && locomotion.grounded
+            && locomotion.action == super::actions::AvatarAction::Free
+            && base_pose == Pose::Gait(Gait::Idle);
+        animator.idle.advance(quiet, time.delta_secs());
         if dying || driving || slung || exclusive {
             continue;
         }
@@ -567,12 +597,17 @@ pub(super) fn animate_stalker(
         let Some(mut transitions) = transitions else {
             continue;
         };
-        let pose = visual_pose(locomotion);
-        if pose != animator.shown {
+        let cancel_squat = std::mem::take(&mut animator.idle.cancel_squat);
+        let pose = if animator.idle.squat_lowered() {
+            Pose::WarmupSquat
+        } else {
+            base_pose
+        };
+        if pose != animator.shown || cancel_squat {
             let Some(node) = animations.node(pose.clip()) else {
                 continue;
             };
-            let clip = if pose.clip() == animator.shown.clip() {
+            let clip = if pose.clip() == animator.shown.clip() && !cancel_squat {
                 animation_player.animation_mut(node)
             } else {
                 // On entering crouch the short collider is already active.
@@ -585,12 +620,14 @@ pub(super) fn animate_stalker(
                         );
                 let exclusive_pose = matches!(pose, Pose::Roll(_) | Pose::Pickup)
                     || matches!(animator.shown, Pose::Roll(_) | Pose::Pickup);
-                if entering_crouch || exclusive_pose {
+                if entering_crouch || exclusive_pose || cancel_squat {
                     animation_player.stop_all();
                     *transitions = AnimationTransitions::new();
                 }
-                let blend = if entering_crouch || exclusive_pose {
+                let blend = if entering_crouch || exclusive_pose || cancel_squat {
                     Duration::ZERO
+                } else if pose == Pose::WarmupSquat || animator.shown == Pose::WarmupSquat {
+                    idle::SQUAT_BLEND
                 } else if matches!(pose, Pose::Fall | Pose::Land | Pose::Gait(Gait::Jump)) {
                     Duration::from_millis(60)
                 } else {
@@ -1202,6 +1239,7 @@ mod tests {
                 transitions,
                 AnimationGraphHandle(graph),
                 StalkerAnimator {
+                    idle: Default::default(),
                     player: owner,
                     shown: Gait::Walk.into(),
                     phase: 0.0,
@@ -1311,6 +1349,7 @@ mod tests {
                 transitions,
                 AnimationGraphHandle(graph),
                 StalkerAnimator {
+                    idle: Default::default(),
                     player: owner,
                     shown: Gait::Idle.into(),
                     phase: 0.0,

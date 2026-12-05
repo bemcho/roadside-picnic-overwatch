@@ -421,8 +421,8 @@ mod tests {
     fn avatar_pickup_action_takeovers_and_post_contact_movement() {
         for takeover in [
             KeyCode::Space,
-            KeyCode::KeyB,
-            KeyCode::KeyV,
+            KeyCode::Digit2,
+            KeyCode::Digit3,
             KeyCode::KeyQ,
             KeyCode::KeyE,
             KeyCode::KeyF,

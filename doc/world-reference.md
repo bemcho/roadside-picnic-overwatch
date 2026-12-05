@@ -1284,7 +1284,7 @@ the stalker stands still.
   ground at its destination. Standing within 16 m of it while it rests, on
   foot, the stalker sees its menu (**Extract from the Zone**): what of theirs
   is out in the Zone (`Recoverable` and `in_zone`; for now the armored car),
-  numbered for keys 1-9. Out in the Zone on Institute business (on foot or at
+  numbered for keys 1-9. Selecting a listed item takes precedence over rolling. Out in the Zone on Institute business (on foot or at
   the wheel of their car, and not a `Trespasser` who came in through the crawl
   hole), **H** calls it to fly them out. Called from the car's wheel, it lifts
   the car with the stalker in it and sets both down by the pad; if they step
@@ -3359,6 +3359,15 @@ the stalker stands still.
   while crawling (the Crawl clip is posed standing). Walk and Run advance by
   accepted horizontal travel, one cycle per 1.5 m and 2.7 m respectively,
   reversing their phase when moving backward; Crawl also follows accepted travel.
+  From the first walking step, ankle targets move 25% closer to the player's
+  centerline. Planted feet stay on their contact points. When walking stops,
+  the feet blend back to the wider standing pose over 180 ms.
+  While standing quietly on the ground the stalker occasionally touches their
+  nose, scratches their head or performs a squat. The hand gestures reach
+  head-relative targets using the right arm. The squat blends the existing
+  standing and crouch clips without changing the gameplay posture or collider.
+  Quiet intervals last 8–15 seconds. Movement and roll input interrupt the
+  gesture immediately, and pause holds the displayed pose.
   CrouchWalk has a 0.9 m cycle with its own low, planted-foot stance.
   On the rebuilt soldier mesh, 60 Hz skinned samples (121 idle and 61 walk)
   reach at most 1.1384 m above the soles, with less than 1 mm
@@ -3377,7 +3386,7 @@ the stalker stands still.
   its Space edge during the movement Update before climb, scales takeoff by
   effort, and follows actual rising/falling motion. The 0.2 s landing pose is
   cosmetic; ordinary movement and another valid jump may interrupt it.
-  Q, E, B and V start a left, right, forward or backward roll respectively
+  Q, E, 2 and 3 start a left, right, forward or backward roll respectively
   on the grounded Update. The stalker keeps their starting facing and cancels
   the active click route. WASD can bend the travel at most 0.8 rad/s.
   Each roll lasts 0.8 s at 7.5 m/s on dry unloaded support (up to 6 m),

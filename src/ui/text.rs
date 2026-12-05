@@ -46,7 +46,7 @@ pub fn controls_hint(driving: bool, muted: bool) -> String {
     let movement = if driving {
         "W/S accelerate or reverse | A/D steer | Space brake | F exit | Click to drive"
     } else {
-        "WASD move | Shift run | Space jump | Alt crouch | Ctrl crawl\nRoll: Q left | E right | B forward | V back"
+        "WASD move | Shift run | Space jump | Alt crouch | Ctrl crawl\nRoll: Q left | E right | 2 forward | 3 back"
     };
     let sound = if muted { "unmute" } else { "mute" };
     format!("{movement}\nP free camera | C follow | M map | N {sound} | Esc pause / quit")

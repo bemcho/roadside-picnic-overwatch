@@ -46,8 +46,8 @@ pub(crate) struct RollState {
 impl RollDirection {
     pub(crate) fn pressed(keys: &ButtonInput<KeyCode>) -> Option<Self> {
         [
-            (KeyCode::KeyB, Self::Forward),
-            (KeyCode::KeyV, Self::Back),
+            (KeyCode::Digit2, Self::Forward),
+            (KeyCode::Digit3, Self::Back),
             (KeyCode::KeyQ, Self::Left),
             (KeyCode::KeyE, Self::Right),
         ]
