@@ -31,9 +31,10 @@ const NOTE_SIZE: f32 = 15.0;
 const HALO_OFFSET: f32 = 1.2;
 
 /// A pin being placed: where, and the note typed so far. While it is open the
-/// keyboard is the note's, and any system that reads the key messages itself
-/// (the head lamp's O) asks [`MapDraft::typing`] rather than trusting the
-/// cleared `ButtonInput`.
+/// keyboard is the note's, which [`map_input`] says by clearing `ButtonInput`.
+/// The `KeyboardInput` messages stay, so a system that reads them itself (the
+/// head lamp's O) asks [`MapDraft::typing`] for the one frame `map_input`
+/// cannot run: a phase change lands between `PreUpdate` and `Update`.
 #[derive(Resource, Default, Debug, PartialEq)]
 pub(crate) struct MapDraft(Option<Draft>);
 
@@ -117,7 +118,8 @@ type Pointer<'w, 's> =
 /// map, or a note is being typed, takes the wheel, the clicks and the keys.
 /// Clearing the keys hides them from anything reading `ButtonInput`, not from
 /// a system reading the `KeyboardInput` messages itself (the head lamp's O):
-/// that one refuses a press through [`MapDraft::typing`] instead.
+/// that one takes a press only from a key `ButtonInput` still owns, and asks
+/// [`MapDraft::typing`] for the frame this system could not clear it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn map_input(
     (mut mouse, mut keys): (
@@ -317,6 +319,7 @@ mod tests {
 
     use crate::player::Player;
     use crate::player::lamps::{HeadLampMode, head_lamp, light_night_lamps};
+    use crate::states::InGamePhase;
     use crate::world::{MARK_CAP, WorldClock, map};
 
     fn app() -> App {
@@ -400,6 +403,7 @@ mod tests {
         let mut app = app();
         app.init_resource::<ButtonInput<Key>>()
             .add_message::<KeyboardFocusLost>()
+            .insert_resource(State::new(InGamePhase::Running))
             .insert_resource(WorldClock::at(0.0)) // midnight: the lamp is on
             .add_systems(Update, keyboard_input_system.before(map_input))
             .add_systems(Update, light_night_lamps.after(map_input));
@@ -523,6 +527,34 @@ mod tests {
             lamp_mode(&app, lamp),
             HeadLampMode::Auto,
             "a repeat of a held key is not a new press"
+        );
+    }
+
+    #[test]
+    fn o_and_enter_in_one_frame_leave_the_head_lamp_alone() {
+        let (mut app, lamp) = lamp_app();
+        right_click(&mut app); // the real click opens the note
+        assert!(app.world().resource::<MapDraft>().typing());
+        // O goes into the note and Enter keeps it, both on one frame: by the
+        // time the lamp runs the note has closed, so `typing()` alone would
+        // not refuse it.
+        key_down(
+            &mut app,
+            KeyCode::KeyO,
+            Key::Character("o".into()),
+            Some("o"),
+            false,
+        );
+        key_down(&mut app, KeyCode::Enter, Key::Enter, Some("\r"), false);
+        app.update();
+        assert!(
+            !app.world().resource::<MapDraft>().typing(),
+            "Enter kept the note and closed it"
+        );
+        assert_eq!(
+            lamp_mode(&app, lamp),
+            HeadLampMode::Auto,
+            "the note took the O"
         );
     }
 

@@ -2966,9 +2966,19 @@ plugins gate on it: `PlayerPlugin` runs `orbit_camera`, `pan_camera` and
 and `ViewFocus` transforms; `UiPlugin` hides and shows `UiRoot` on its
 transitions; the story panel hides on entry and `update_story_hud` waits for
 `Off`. `swallow_input` runs in `PreUpdate` after `InputSystems` and resets
-every pressed key but F12, N, F5 (and all mouse buttons), so Update-time
-readers, `toggle_pause` included, never see them; Esc or Enter just pressed
-sets `Reel.skipped` first. A scene begins a frame after it is cued (the
+every pressed key but F12, N, F5 (and all mouse buttons), so the game's
+`ButtonInput` readers, `toggle_pause` included, never see them; the
+`KeyboardInput` messages themselves stay in their stream, for whatever reads
+them raw. Such a reader must also ask `ButtonInput` whether the game still owns
+the key: the head lamp's **O** toggles only on a non-repeat key-down message
+*and* `ButtonInput::just_pressed` in the same frame, so a press a note or a
+scene swallowed, and an OS repeat that re-inserts one into a key the reset
+released while it was held, both do nothing. The lamp reads the messages to
+the end every frame in every phase (an unread press would wait for the next
+read, and a press made while paused must not act on the frame the game
+resumes); a phase change between `PreUpdate` and `Update` is why it also asks
+`MapDraft::typing` (`map_input` runs only while running). Esc or Enter just
+pressed sets `Reel.skipped` first. A scene begins a frame after it is cued (the
 transition runs after `PreUpdate`), so `begin_cutscene` takes that frame's
 input too, or a click there would give an order the scene never cancels.
 `swallow_input`, `roll_cutscene` and `show_letterbox` run only in

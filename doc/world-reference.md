@@ -1851,24 +1851,41 @@ the stalker stands still.
   driven (`sync_spotlight`). The **O** key toggles the stalker's head lamp by
   hand: automatic night lighting is the default, and a fresh key-down flips it
   to a manual on or off that holds through day and night until the next one.
-  Only a real key-down counts: the keyboard repeating a held O is never a
-  second press, so holding the key across a note, a cut scene or a pause
-  cannot switch the lamp. It does nothing while paused, in a cut scene, dead,
-  in a vehicle, or while a map note is being typed. Nothing about the choice
-  goes into a save: a new game or a load from the splash spawns the lamp fresh
-  at automatic (a load in place from the pause menu, which keeps the running
-  stalker, keeps its current choice). Tests
+  One press needs both halves in the same frame: `ButtonInput::just_pressed`,
+  which says the game still owns the key (`map_input` and
+  `cutscene::swallow_input` clear it while a note or a scene has the keyboard,
+  and state transitions run between `PreUpdate` and `Update`, so a scene's
+  last-frame press is already cleared when the lamp reads), and a non-repeat
+  `KeyboardInput` message, which says the window sent a real key-down (an OS
+  repeat re-inserts a press into a key that a note or a scene cleared while it
+  was held). The messages are read to the end every frame, in every phase,
+  even when the system then acts on none of them: a press made while paused,
+  loading or dead never waits to act on the frame the game resumes, two real
+  presses in one frame toggle once, and nothing is left for a later frame. It
+  does nothing while paused, in a cut scene, dead, in a vehicle, or while a
+  map note is being typed, and it runs before `interact_vehicle`, so the F
+  that leaves a seat and an O on the same frame still see the seat. Nothing
+  about the choice goes into a save: a new game or a load from the splash
+  spawns the lamp fresh at automatic (a load in place from the pause menu,
+  which keeps the running stalker, keeps its current choice). Tests
   `automatic_lamp_follows_the_dark`, `a_press_flips_the_lamp`,
   `a_manual_choice_holds_across_dusk_and_dawn`,
   `only_a_fresh_key_down_is_a_toggle`,
   `no_toggle_while_a_note_a_scene_or_the_wheel_has_the_keys`,
   `the_bow_lamp_shines_only_in_the_dark_and_in_flight`,
-  `the_toggle_press_flips_the_head_lamp_in_the_world` and
-  `the_toggle_does_nothing_at_the_wheel`, plus, through the real note and
-  keyboard path in `ui/map_pins.rs`,
+  `the_toggle_press_flips_the_head_lamp_in_the_world`,
+  `the_toggle_does_nothing_at_the_wheel`,
+  `a_press_while_paused_never_acts_on_resume`,
+  `two_genuine_presses_in_one_frame_toggle_once`,
+  `a_repeat_alone_does_not_toggle_the_lamp` and
+  `a_refused_frame_leaves_no_press_for_a_later_one`, plus, through the real
+  note and keyboard path in `ui/map_pins.rs`,
   `a_genuine_key_down_switches_the_head_lamp`,
-  `typing_o_into_a_note_leaves_the_head_lamp_alone` and
-  `a_held_o_repeating_after_the_note_closes_does_not_switch_the_lamp`.
+  `typing_o_into_a_note_leaves_the_head_lamp_alone`,
+  `a_held_o_repeating_after_the_note_closes_does_not_switch_the_lamp` and
+  `o_and_enter_in_one_frame_leave_the_head_lamp_alone`, and, through the
+  scene's own reset in `story/cutscene.rs`,
+  `a_swallowed_press_never_switches_the_head_lamp`.
 - **Anomalies** (`src/zone/{anomalies,field,tells}.rs`): the novel's ten kinds
   (`AnomalyKind`; what each does to a vehicle and its crew: **Vehicles
   judged and wrecked**), in a fixed table (`placements`): nine on open ground in the

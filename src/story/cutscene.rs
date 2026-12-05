@@ -570,4 +570,64 @@ mod tests {
         reel.skipped = true;
         assert!(!reel.advance(0.0));
     }
+
+    /// A press the scene swallowed never reaches the head lamp, even on the
+    /// frame the scene's state has already left `Playing` (the transitions run
+    /// between `PreUpdate` and `Update`, so the lamp sees `Off` there): the
+    /// reset takes the key from `ButtonInput`, while the message stays.
+    #[test]
+    fn a_swallowed_press_never_switches_the_head_lamp() {
+        use bevy::input::keyboard::{Key, KeyboardFocusLost, KeyboardInput, keyboard_input_system};
+
+        use crate::player::lamps::{HeadLampMode, head_lamp, light_night_lamps};
+        use crate::world::WorldClock;
+
+        /// The scene's own reset, as `swallow_input` makes it in `PreUpdate`.
+        fn scene_takes_input(
+            mut keys: ResMut<ButtonInput<KeyCode>>,
+            mut mouse: ResMut<ButtonInput<MouseButton>>,
+        ) {
+            take_input(&mut keys, &mut mouse);
+        }
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<Key>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_message::<KeyboardInput>()
+            .add_message::<KeyboardFocusLost>()
+            .insert_resource(State::new(InGamePhase::Running))
+            .insert_resource(WorldClock::at(0.0)) // midnight: automatic on
+            .add_systems(
+                PreUpdate,
+                (keyboard_input_system, scene_takes_input).chain(),
+            )
+            .add_systems(Update, light_night_lamps);
+        let player = app.world_mut().spawn(Player::default()).id();
+        let lamp = app.world_mut().spawn((head_lamp(), ChildOf(player))).id();
+        app.update();
+
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::KeyO,
+            logical_key: Key::Character("o".into()),
+            state: ButtonState::Pressed,
+            text: Some("o".into()),
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .pressed(KeyCode::KeyO)
+        );
+        assert_eq!(
+            *app.world()
+                .get::<HeadLampMode>(lamp)
+                .expect("the head lamp"),
+            HeadLampMode::Auto,
+            "a press the scene took never switches the lamp"
+        );
+    }
 }

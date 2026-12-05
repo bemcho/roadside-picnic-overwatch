@@ -92,10 +92,11 @@ stalker's world position (X, Y, Z in meters; Y is up).
   pins, saved with the game, never revealing anything
 - **N** — mute / unmute game audio
 - **O** — toggle the stalker's head lamp on and off (automatic night lighting
-  is the default; the choice holds until the next press, and the keyboard's
-  repeat of a held key is not a press). Does nothing while paused, in a cut
-  scene, dead, in a vehicle (the car, the galosh or the carrier), or while a
-  map note is being typed
+  is the default; the choice holds until the next press). Only a genuine
+  key-down the game did not take for a note, a cut scene, a pause or a
+  vehicle counts; the keyboard's repeat of a held key is not a press. Does
+  nothing while paused, in a cut scene, dead, in a vehicle (the car, the
+  galosh or the carrier), or while a map note is being typed
 - **F7** — lift / restore the fog of war (for testing)
 - **K** — highlight every anomaly, and ring and name every artifact still lying in the Zone (for testing)
 - **F5** — pause and open the save list (six slots; a used one asks before

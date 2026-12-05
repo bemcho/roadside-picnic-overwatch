@@ -313,7 +313,6 @@ impl Plugin for PlayerPlugin {
                     fly_galosh,
                     pose_wheels,
                     sync_spotlight,
-                    lamps::light_night_lamps,
                     follow_player.run_if(in_state(CutScene::Off)),
                     fit_view_to_zoom,
                     sync_order_markers,
@@ -325,6 +324,13 @@ impl Plugin for PlayerPlugin {
                     .chain()
                     .run_if(in_state(InGamePhase::Running)),
             )
+            // Every frame and in every phase, unlike the chain above: it reads
+            // the keyboard's messages wherever the game is, so a press made
+            // while paused, loading or dead never waits to act on a running
+            // frame, and it refuses to act itself unless running. Ordered
+            // before `interact_vehicle`, so the F that leaves a seat and an O
+            // on the same frame still see the seat.
+            .add_systems(Update, lamps::light_night_lamps.before(interact_vehicle))
             .add_systems(
                 Update,
                 synchronize_stalker_transitions
