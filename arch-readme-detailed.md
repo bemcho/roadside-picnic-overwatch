@@ -681,7 +681,9 @@ sequenceDiagram
 - **Why a load is a respawn**: "every `Respawn` reader (most run only in
   `InGamePhase::Running`) clears what the load replaces in the same frame";
   `begin_load` resumes first, and `restore_progress` runs after them in
-  PostUpdate, "so the respawn's hangar spot never wins". `apply_load` runs in
+  PostUpdate in `RestoreProgress`, "so the respawn's hangar spot never wins".
+  Dressing reconciles saved props after that set and before transform
+  propagation. `apply_load` runs in
   `StateTransition` after `StateTransitionSystems::EnterSchedules`: in the
   frame the game resumes, before its Update, so the old game runs no frame
   between choosing a load and its respawn (in PreUpdate, gated on Running, it

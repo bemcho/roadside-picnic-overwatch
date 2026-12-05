@@ -18,7 +18,8 @@ use crate::zone::thrown::Flight;
 
 pub(super) fn add_systems(app: &mut App) {
     // Update publishes placements and advances flights. A save restores the
-    // marks in PostUpdate. Reconcile both before propagating their poses.
+    // marks in PostUpdate. Reconcile both before propagating their poses,
+    // including while paused so a loaded save always settles its props.
     app.add_systems(
         PostUpdate,
         (
@@ -425,8 +426,14 @@ mod tests {
         advance(&mut app, 250);
         app.add_systems(
             PostUpdate,
-            (|mut restored: MessageWriter<SaveRestored>| {
+            (move |mut restored: MessageWriter<SaveRestored>,
+                   mut thrown: MessageWriter<StoneThrown>| {
                 restored.write(SaveRestored);
+                thrown.write(StoneThrown {
+                    row,
+                    from: Vec3::Y * 10.0,
+                    on: Landing::Ground,
+                });
             })
             .in_set(RestoreProgress)
             .run_if(run_once),
