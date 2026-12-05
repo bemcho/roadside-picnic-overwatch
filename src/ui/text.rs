@@ -44,12 +44,12 @@ pub const PROGRESS_SAVED: &str = "Progress saved";
 /// Hint shown in the HUD corner.
 pub fn controls_hint(driving: bool, muted: bool) -> String {
     let movement = if driving {
-        "W/S accelerate or reverse · A/D steer · Space brake · F exit · Click to drive"
+        "W/S accelerate or reverse | A/D steer | Space brake | F exit | Click to drive"
     } else {
-        "WASD move · Shift run · Space jump · Alt crouch · Ctrl crawl\nRoll: Q left · E right · B forward · V back"
+        "WASD move | Shift run | Space jump | Alt crouch | Ctrl crawl\nRoll: Q left | E right | B forward | V back"
     };
     let sound = if muted { "unmute" } else { "mute" };
-    format!("{movement}\nP free camera · C follow · M map · N {sound} · Esc pause / quit")
+    format!("{movement}\nP free camera | C follow | M map | N {sound} | Esc pause / quit")
 }
 /// Shown while the view roams away from the stalker.
 pub const HUD_FREE_CAMERA: &str = "FREE CAMERA - P or C: follow the stalker";
@@ -532,7 +532,7 @@ pub const MAP_BIRD: [&str; 2] = ["v", "-"];
 pub const PAUSE_QUIT: &str = "Quit";
 pub const PAUSE_CONFIRM: &str = "Are you sure you want to quit?";
 pub const PAUSE_CANCEL: &str = "Cancel";
-pub const PAUSE_HINT: &str = "Esc resume · L load · F5 save\nClick to move · Shift+click to queue · Wheel to zoom\nArrows / middle drag to pan · H rescue · Hold T for time-lapse";
+pub const PAUSE_HINT: &str = "Esc resume | L load | F5 save\nClick to move | Shift+click to queue | Wheel to zoom\nArrows / middle drag to pan | H rescue | Hold T for time-lapse";
 
 // The save menu (`ui/saves.rs`).
 pub const SAVE_LOAD_TITLE: &str = "LOAD GAME";
