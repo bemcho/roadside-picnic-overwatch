@@ -181,7 +181,8 @@ If that stopped hull alone prevents a supported rise, it can retreat up to
 1.25 m along its existing lane, slowly and only across checked clear space.
 The avatar stays at its real resting location and other obstructions still
 prevent recovery.
-While physical, boarding and new rescue requests are disabled.
+While physical, boarding, Chapter 1's manual full-empty lift, and new rescue
+requests are disabled.
 Pause freezes the solver; load and respawn remove transient bodies. Fatal
 events retain their existing authored death path. A physical-state save
 records a nearby clear logical standing point, using the same save format.

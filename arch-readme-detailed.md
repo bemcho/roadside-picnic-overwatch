@@ -2897,9 +2897,14 @@ Why it is built this way:
 
 `StoryPlugin` (`story/`) plays Chapter 1 over this. `Chapter { stage, since, entered }`
 is a resource; `advance_chapter` gathers `Facts` (aboard, positions, a `LiftEmpty` from
-`claim_lift`, which takes an E by the full empty off the input
-`.before(interact_vehicle)` so the galosh beside it cannot board the stalker (the hangar's stash locker, `zone/locker.rs::use_locker`, takes E the same way, only when it is the nearest thing to use: its distance against the nearest enterable `Seat::distance`), Kirill arrived, homing, the shimmer clear, seconds in the stage)
-and asks the pure `next_stage`; `enter_stage` acts once per change and keeps
+`claim_lift`, Kirill arrived, homing, the shimmer clear, seconds in the stage)
+and asks the pure `next_stage`. `claim_lift` takes E by the full empty off the
+input before `interact_vehicle` so the nearby galosh cannot board the stalker.
+The query excludes `ExclusiveAvatarPose`, preserving the current story stage
+until a fresh E after physical recovery. The hangar's stash locker,
+`zone/locker.rs::use_locker`, takes E the same way only when it is strictly
+nearer than the nearest enterable `Seat::distance`.
+`enter_stage` acts once per change and keeps
 the stage it acted on in `Chapter`, so a restart clears it (the clock skipped
 on to the next 10:00 on boarding, `WorldClock::skip_to`, so the run is by day
 as in the novel; `Galosh::fly_home` on the return, the `WorldClock` released 5 h 10 min on at the end, and on to

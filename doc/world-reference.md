@@ -2716,7 +2716,8 @@ the stalker stands still.
   Unmarked at the 27th marker (nuts) → Bald within 15 m of the barring
   bald, aboard (`barring_bald`; the galosh stops in 4.5 m) → Landing within
   40 m of the Garage's landing (from Unmarked too) → Garage once the stalker is off (Kirill follows two paces
-  behind; Tender stays aboard) → Lifting on E within 2 m of the full empty,
+  behind; Tender stays aboard) → Lifting on E within 2 m of the full empty
+  while in ordinary control,
   on foot (`claim_lift` takes that E before the galosh's boarding reads it,
   so a galosh parked beside the empty does not take the stalker aboard)
   (Kirill steps round the empty at 0.7 m/s, 1 m wide of it on his own side,
@@ -3517,7 +3518,9 @@ the stalker stands still.
   unsafe step leaves the route and hull pose unchanged. A real ceiling or
   additional blocking solid still prevents the rise. The avatar is never
   moved by this clearance maneuver.
-  Physical ownership blocks boarding and new rescue input. Native simulation
+  Physical ownership blocks boarding, Chapter 1's manual full-empty lift,
+  and new rescue input. A blocked lift consumes neither E nor a story
+  message; a new E after recovery uses the ordinary lift rule. Native simulation
   remains active with unseen animation graphs suspended; pause freezes its
   clock. Load's Respawn event clears all transient bodies before fixed
   physics can resume (and before the PostUpdate fallback if no ticks occur).
