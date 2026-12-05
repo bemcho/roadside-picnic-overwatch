@@ -58,6 +58,9 @@ pub const PREFILL_HEADROOM_GB: f32 = 0.5;
 /// allocation ran out of memory (main 3e3f80d, RTX 2060, `Out of Memory` and
 /// 14 validation errors at the respawn).
 pub const RELOCATE_SECONDS: f32 = 15.0;
+/// Seconds after the respawn lands in which no scan is admitted yet, so the
+/// base's uploads and the shadow maps made again get the room first.
+pub const RESPAWN_SETTLE_SECONDS: f32 = 3.0;
 /// Seconds a dropped scan's bytes may take to leave the driver's usage before
 /// they stop holding room for other scans. Rendering lets go of a scan within
 /// a few frames, but wgpu's allocator keeps freed memory in its blocks (32-128
@@ -213,6 +216,13 @@ pub struct GpuScans {
     /// scans leave `PREFILL_HEADROOM_GB` free, evicting down to it
     /// (`relocating`).
     relocating_until: Option<f32>,
+    /// No scan is admitted before this time (`relocating`, `respawned`): the
+    /// wanted set moves with the car and the death camera, and the admissions
+    /// of those seconds (about 500 MB of plant scans in a car death in bald 0)
+    /// would refill the headroom before the teleport.
+    hold_until: f32,
+    /// A relocation lapsed and nobody has said so yet (`take_relocation_ended`).
+    relocation_ended: bool,
     /// The game's VRAM use at the driver's last reading, for the frame trace.
     usage: Option<u64>,
     // Ordered, so equal distances and ages resolve the same way every run.
@@ -254,6 +264,26 @@ impl GpuScans {
     /// furthest unwanted scans to it before the teleport lands.
     pub fn relocating(&mut self, now: f32) {
         self.relocating_until = Some(now + RELOCATE_SECONDS);
+        self.hold_until = now + RELOCATE_SECONDS;
+    }
+
+    /// The respawn teleport happened at `now`: admissions stay held only
+    /// `RESPAWN_SETTLE_SECONDS` more, not for the rest of `RELOCATE_SECONDS`.
+    pub fn respawned(&mut self, now: f32) {
+        if self.relocating_until.is_some() {
+            self.hold_until = now + RESPAWN_SETTLE_SECONDS;
+        }
+    }
+
+    /// Whether no relocation is under way (for tests of the system that starts it).
+    #[cfg(test)]
+    pub fn is_idle_of_relocation(&self) -> bool {
+        self.relocating_until.is_none()
+    }
+
+    /// Whether a relocation lapsed since the last call, once, for the log.
+    pub fn take_relocation_ended(&mut self) -> bool {
+        std::mem::take(&mut self.relocation_ended)
     }
 
     /// Whether `relocating` still holds at `now`.
@@ -449,8 +479,8 @@ impl GpuScans {
         self.begin_plan(now);
         // While relocating, the headroom is no budget the scans may use.
         let relocating = self.is_relocating(now);
-        if !relocating {
-            self.relocating_until = None;
+        if !relocating && self.relocating_until.take().is_some() {
+            self.relocation_ended = true;
         }
         let limit = if relocating {
             self.budget.saturating_sub(gib(PREFILL_HEADROOM_GB))
@@ -460,7 +490,7 @@ impl GpuScans {
         if self.resident_bytes() > limit {
             // The budget shrank. Drop one scan per plan: the reading's numbers lag the GPU's frees.
             admission.evict.extend(self.evict_over_budget(now));
-        } else {
+        } else if now >= self.hold_until {
             for path in self.pending() {
                 self.admit(path, now, &mut admission);
             }
@@ -1248,12 +1278,36 @@ mod tests {
         );
         assert!(scans.plan(5.0).evict.is_empty(), "450 MB fit 512 MB");
 
-        // It lapses: the whole budget is the scans' again.
+        // It lapses: the whole budget is the scans' again, and it says so once.
         let lapsed = 3.0 + RELOCATE_SECONDS + 1.0;
-        fake_loaded(&mut scans, "again", 450 * MB, lapsed);
+        assert!(scans.plan(lapsed).load.is_empty());
+        assert!(scans.take_relocation_ended());
+        assert!(!scans.take_relocation_ended());
+        fake_loaded(&mut scans, "again", 450 * MB, lapsed + 1.0);
         assert!(
-            scans.plan(lapsed + 1.0).evict.is_empty(),
+            scans.plan(lapsed + 2.0).evict.is_empty(),
             "900 MB fit 1 GiB"
+        );
+    }
+
+    #[test]
+    fn no_scan_is_admitted_between_the_death_and_the_respawn_settling() {
+        let mut scans = GpuScans::new(gib(1.0));
+        scans.relocating(10.0);
+        scans.estimate_exact("plant", 100 * MB);
+        scans.want("plant", 0.0);
+        assert!(scans.plan(11.0).load.is_empty(), "held through the splash");
+        scans.want("plant", 0.0);
+        scans.respawned(16.0);
+        assert!(
+            scans.plan(17.0).load.is_empty(),
+            "held while the base lands"
+        );
+        scans.want("plant", 0.0);
+        assert_eq!(
+            scans.plan(16.0 + RESPAWN_SETTLE_SECONDS).load,
+            ["plant"],
+            "settled"
         );
     }
 

@@ -17,7 +17,7 @@ use crate::assets::UhdFiles;
 use crate::assets::ram_source::RamFill;
 use crate::assets::uhd;
 use crate::launch::{DEFAULT_VRAM_GB, LaunchOptions};
-use crate::player::{Died, Who};
+use crate::player::{Died, Respawn};
 use crate::states::AppState;
 
 use super::recovery::handle_render_error;
@@ -59,9 +59,10 @@ impl Plugin for GpuScansPlugin {
             .init_resource::<UploadQueue>()
             .add_message::<ScanTraffic>()
             .add_message::<Died>()
+            .add_message::<Respawn>()
             .add_systems(
                 First,
-                (track_vram_budget, note_resident_scans, note_stalker_death)
+                (track_vram_budget, note_resident_scans, note_respawn_coming)
                     .run_if(in_state(AppState::InGame)),
             )
             .add_systems(Startup, settle_gpu_tier)
@@ -181,15 +182,25 @@ fn estimate_scans(fill: Res<RamFill>, mut scans: ResMut<GpuScans>) {
     }
 }
 
-/// The stalker's death starts the respawn: the scans leave headroom for the
-/// base's uploads and the shadow maps made again there (`GpuScans::relocating`).
-fn note_stalker_death(
+/// A death that sends the stalker back to base (`Died`, then `Respawn`) makes
+/// the scans leave headroom and admit nothing until the base's uploads and the
+/// shadow maps made again there have landed (`GpuScans::relocating`).
+fn note_respawn_coming(
     mut died: MessageReader<Died>,
+    mut respawns: MessageReader<Respawn>,
     mut scans: ResMut<GpuScans>,
     time: Res<Time<Real>>,
 ) {
-    if died.read().any(|died| died.who == Who::Stalker) {
-        scans.relocating(time.elapsed_secs());
+    let now = time.elapsed_secs();
+    if died.read().count() > 0 {
+        scans.relocating(now);
+        info!("UHD scans: headroom held, nothing admitted, from the death to the respawn");
+    }
+    if respawns.read().count() > 0 {
+        scans.respawned(now);
+    }
+    if scans.take_relocation_ended() {
+        info!("UHD scans: headroom released");
     }
 }
 
@@ -382,5 +393,30 @@ mod tests {
             frame(&mut app).is_empty(),
             "c does not fit the 70 MB left beyond the headroom"
         );
+    }
+}
+
+#[cfg(test)]
+mod death_tests {
+    use super::*;
+
+    #[test]
+    fn a_death_holds_the_scans_until_the_respawn_settles() {
+        let mut app = App::new();
+        app.init_resource::<Time<Real>>()
+            .insert_resource(GpuScans::new(1 << 30))
+            .add_message::<Died>()
+            .add_message::<Respawn>()
+            .add_systems(Update, note_respawn_coming);
+        app.update();
+        assert!(app.world().resource::<GpuScans>().is_idle_of_relocation());
+
+        app.world_mut().write_message(Died {
+            who: crate::player::Who::Kirill,
+            cause: crate::player::Cause::default(),
+            at: Vec3::ZERO,
+        });
+        app.update();
+        assert!(!app.world().resource::<GpuScans>().is_idle_of_relocation());
     }
 }
