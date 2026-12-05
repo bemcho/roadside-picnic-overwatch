@@ -263,4 +263,14 @@ mod tests {
         scene.app.update();
         assert_ne!(scene.worn(mesh), dog_paint);
     }
+
+    #[test]
+    // The real species have a white colour factor under their texture:
+    // soot cuts it to 0.35 of full, not to black.
+    fn soot_cuts_a_white_factor_to_grey() {
+        let white = StandardMaterial::default();
+        let soot = Look::Scorched.paint(&white);
+        let grey = soot.base_color.luminance();
+        assert!((grey - 0.35).abs() < 0.02, "got {grey}");
+    }
 }

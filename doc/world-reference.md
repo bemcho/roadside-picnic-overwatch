@@ -1493,9 +1493,9 @@ the stalker stands still.
   (`Scorched`), any other kind fells it on its side. *Looks*
   (`wildlife/looks.rs`, `dress_bodies`, last in `mutant_steps`): a
   `Scorched` body swaps its meshes' materials for a soot copy (colour
-  darkened 0.65, emissive 0.3x, roughness at least 0.9, no metal), a
+  cut by 0.65 in linear luminance (`darker`, absolute: white 1.0 becomes 0.35 and a dark colour goes black), emissive 0.3x, roughness at least 0.9, no metal), a
   `HalfSunk` one for a colloid copy (greener, roughness at most 0.35,
-  clearcoat 1, clearcoat roughness 0.06, reflectance 0.8). Machine wrecks get
+  clearcoat 1, clearcoat roughness 0.06, reflectance 0.8, the colour mixed 30% toward green). Machine wrecks get
   the looks too (a heat patch leaves Mutts alone, `zone/senses.rs`, so heat
   scorches machine wrecks only). The looks have not been seen on screen yet
   (walk pending, GPU outage). Each is made once per source
