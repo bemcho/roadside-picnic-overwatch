@@ -107,7 +107,8 @@ stalker's world position (X, Y, Z in meters; Y is up).
   the open map: **mouse wheel** zooms it around the pointer (whole map to a
   quarter of its width), a **left drag** slides it, **right click** drops your
   own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
-  **Esc** drops the pin; WASD, Q, N and M are note letters while it is open),
+  **Esc** drops the pin; every key, I, U, J, G, WASD, Q, N and M too, is a note
+  letter while it is open, never a game key),
   right click on a pin rubs it out, a left drag on one moves it. Up to 64
   pins, saved with the game, never revealing anything
 - **N** — mute / unmute game audio
