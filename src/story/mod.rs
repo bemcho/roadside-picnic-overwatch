@@ -309,6 +309,8 @@ const LIFT_REACH: f32 = 2.0;
 #[derive(Message)]
 struct LiftEmpty;
 
+type OnFoot = (With<Player>, Without<Driving>, Without<ExclusiveAvatarPose>);
+
 /// In the Garage an E on foot by the full empty lifts it: the key is taken
 /// before `interact_vehicle` reads it, or a galosh parked beside the empty
 /// would take the stalker aboard instead. Physical recovery owns a downed
@@ -316,7 +318,7 @@ struct LiftEmpty;
 fn claim_lift(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     chapter: Res<Chapter>,
-    stalkers: Query<&Transform, (With<Player>, Without<Driving>, Without<ExclusiveAvatarPose>)>,
+    stalkers: Query<&Transform, OnFoot>,
     mut lifts: MessageWriter<LiftEmpty>,
 ) {
     if chapter.stage != Stage::Garage || !keys.just_pressed(KeyCode::KeyE) {
