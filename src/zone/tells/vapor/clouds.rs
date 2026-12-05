@@ -314,7 +314,7 @@ mod tests {
                 Anomaly::new(AnomalyKind::HeatPatch, 3),
                 Cycle::default(),
                 Cloud,
-                Transform::from_translation(at),
+                GlobalTransform::from(Transform::from_translation(at)),
             ))
             .id();
         let look = (
