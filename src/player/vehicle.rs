@@ -1417,6 +1417,17 @@ mod tests {
             .translation
             .x = flat.x + HALF_EXTENTS.x + 0.5;
 
+        app.world_mut()
+            .entity_mut(player)
+            .insert(crate::player::ExclusiveAvatarPose);
+        press(&mut app, KeyCode::KeyE);
+        app.update();
+        assert!(app.world().get::<Driving>(player).is_none());
+        app.world_mut()
+            .entity_mut(player)
+            .remove::<crate::player::ExclusiveAvatarPose>();
+        release(&mut app, KeyCode::KeyE);
+
         press(&mut app, KeyCode::KeyE);
         app.update();
         assert_eq!(
