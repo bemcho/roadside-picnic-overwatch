@@ -206,6 +206,11 @@ pub(crate) struct RemainsRecord {
 }
 
 impl RemainsRecord {
+    /// Arthur's candle at a grinder survives retries even when he falls differently.
+    fn arthur_candle_row(&self) -> Option<usize> {
+        (self.of == Victim::Arthur && self.kind == RemainsKind::Candle).then_some(self.anomaly)
+    }
+
     /// The same remains, whatever id they were given: how a retry knows a
     /// group both logs hold.
     fn same_as(&self, other: &Self) -> bool {
@@ -284,11 +289,19 @@ impl RemainsLog {
         id
     }
 
-    /// Keeps `record` unless its id is already kept, then drops the oldest
-    /// of its class beyond the caps. Whatever the order records come in,
-    /// the youngest of each class are kept, so a group once evicted never
-    /// comes back from an older copy of the log. Returns whether it is kept.
+    /// Keeps `record` if its id is new and it is the first Arthur candle at
+    /// its grinder, then drops the oldest of its class beyond the caps.
+    /// An evicted group never comes back from an older copy of the log.
+    /// Returns whether the record is kept.
     pub fn insert(&mut self, record: RemainsRecord) -> bool {
+        if let Some(row) = record.arthur_candle_row()
+            && self
+                .records
+                .iter()
+                .any(|kept| kept.arthur_candle_row() == Some(row))
+        {
+            return false;
+        }
         let id = record.id;
         let class = record.class();
         let Err(at) = self.records.binary_search_by_key(&id, |kept| kept.id) else {
@@ -377,13 +390,17 @@ pub(crate) fn remains_of(who: Who, cause: Cause) -> Option<(RemainsKind, Victim)
 }
 
 /// The record `outcome` leaves under `id`, if its death leaves any: where
-/// the body came to rest, the way it lay.
+/// the body came to rest, the way it lay, and the row of the anomaly that
+/// killed it, as the cause names it.
 pub(crate) fn death_record(outcome: &DeathOutcome, id: u64) -> Option<RemainsRecord> {
     let (kind, of) = remains_of(outcome.who, outcome.cause)?;
+    let Cause::Anomaly { index, .. } = outcome.cause else {
+        return None;
+    };
     Some(RemainsRecord {
         id,
         kind,
-        anomaly: outcome.anomaly_index.map_or(0, usize::from),
+        anomaly: usize::from(index),
         of,
         at: outcome.position.xz(),
         yaw: outcome.yaw,
@@ -400,9 +417,22 @@ pub(crate) fn record_deaths(
 ) {
     for outcome in outcomes.read() {
         let id = log.next_id();
-        if let Some(record) = death_record(outcome, id) {
-            log.insert(record);
+        let Some(record) = death_record(outcome, id) else {
+            continue;
+        };
+        let (kind, of, at, anomaly) = (record.kind, record.of, record.at, record.anomaly);
+        if !log.insert(record) {
+            continue;
         }
+        // The only trace of a laid record before the next autosave.
+        info!(
+            "Remains laid: {} of {} at ({:.1}, {:.1}), anomaly {}, id {id}",
+            kind.word(),
+            of.word(),
+            at.x,
+            at.y,
+            anomaly,
+        );
     }
 }
 
@@ -670,7 +700,10 @@ mod tests {
             (BurningFluff, None),
             (Shadow, None),
         ];
-        assert_eq!(table.len(), AnomalyKind::ALL.len());
+        for kind in AnomalyKind::ALL {
+            let rows = table.iter().filter(|(row, _)| *row == kind).count();
+            assert_eq!(rows, 1, "{kind:?} is in the table once");
+        }
         for (kind, expected) in table {
             assert_eq!(anomaly_remains(kind), expected, "{kind:?}");
         }
@@ -707,8 +740,25 @@ mod tests {
             }
         }
         for who in [Who::Kirill, Who::Tender] {
-            let grinder = deadly(AnomalyKind::MeatGrinder);
-            assert_eq!(remains_of(who, grinder), None, "{who:?}");
+            for kind in AnomalyKind::ALL {
+                assert_eq!(remains_of(who, deadly(kind)), None, "{who:?} {kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    // The cause names the killer's row; `anomaly_index` is the game's own
+    // books, and a death without one must not fall back to row 0.
+    fn a_record_takes_its_anomaly_row_from_the_cause() {
+        let mut death = outcome(Who::Arthur, AnomalyKind::MeatGrinder, Vec3::ZERO, 0.0);
+        death.cause = Cause::Anomaly {
+            kind: AnomalyKind::MeatGrinder,
+            index: 31,
+        };
+        for books in [None, Some(5), Some(31)] {
+            death.anomaly_index = books;
+            let record = death_record(&death, 0).expect("a record");
+            assert_eq!(record.anomaly, 31, "books {books:?}");
         }
     }
 
@@ -792,15 +842,21 @@ mod tests {
     }
 
     #[test]
-    fn a_death_that_leaves_nothing_and_a_maiming_write_no_record() {
+    // A maiming hands no outcome on, so it leaves none: that arm is run
+    // against the jelly itself (`zone::anomalies`' tests).
+    fn a_death_that_leaves_nothing_writes_no_record() {
         let mut app = death_app();
         let mut slump = outcome(Who::Stalker, AnomalyKind::Lightning, Vec3::ZERO, 0.0);
         slump.cause = Cause::Gun;
         write(&mut app, slump);
-        // A maiming hands no outcome on: nobody died.
-        app.world_mut().spawn(crate::player::Maimed);
-        app.update();
         assert!(app.world().resource::<RemainsLog>().records().is_empty());
+        // The system is live: the next death, by an anomaly, lays one.
+        let at = Vec3::new(3.0, 0.0, 4.0);
+        write(
+            &mut app,
+            outcome(Who::Stalker, AnomalyKind::Lightning, at, 0.0),
+        );
+        assert_eq!(app.world().resource::<RemainsLog>().records().len(), 1);
     }
 
     #[test]
@@ -820,6 +876,50 @@ mod tests {
         assert_eq!(retried.records()[0].kind, RemainsKind::Silhouette);
         assert_eq!(RemainsLog::merged(&retried, &live), retried);
         assert_eq!(RemainsLog::merged(&retried, &retried), retried);
+    }
+
+    #[test]
+    fn replaying_the_sacrifice_keeps_the_first_arthur_candle_at_each_grinder() {
+        let mut app = death_app();
+        let first = outcome(
+            Who::Arthur,
+            AnomalyKind::MeatGrinder,
+            Vec3::new(7.0, 1.0, 8.0),
+            0.5,
+        );
+        write(&mut app, first);
+        let live = app.world().resource::<RemainsLog>().clone();
+        let retried = RemainsLog::merged(&RemainsLog::default(), &live);
+        app.insert_resource(retried);
+
+        let replay = outcome(
+            Who::Arthur,
+            AnomalyKind::MeatGrinder,
+            Vec3::new(8.0, 1.0, 9.0),
+            1.0,
+        );
+        write(&mut app, replay);
+        let log = app.world().resource::<RemainsLog>();
+        assert_eq!(log.records(), live.records());
+
+        let mut separate_try = death_app();
+        write(&mut separate_try, replay);
+        let separate_log = separate_try.world().resource::<RemainsLog>();
+        assert_eq!(RemainsLog::merged(log, separate_log), live);
+
+        write(
+            &mut app,
+            DeathOutcome {
+                cause: Cause::Anomaly {
+                    kind: AnomalyKind::MeatGrinder,
+                    index: 13,
+                },
+                ..replay
+            },
+        );
+        let log = app.world().resource::<RemainsLog>();
+        assert_eq!(log.records().len(), 2);
+        assert_eq!(log.records()[1].anomaly, 13);
     }
 
     #[test]
