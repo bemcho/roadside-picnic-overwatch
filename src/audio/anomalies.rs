@@ -2,11 +2,15 @@
 //! - loops: one spatial voice per (anomaly, `Hum`) the listener can hear,
 //!   its gain from the anomaly's `Stir` and the listener's distance across
 //!   the ground from its edge, none past `CULL` (the rotor pattern,
-//!   `rotors.rs`); the flies over remains by day;
+//!   `rotors.rs`); the flies over remains by day. Every anomaly voice carries
+//!   3 m (xs) to 25 m (xxl) past its edge by its size class
+//!   (`SizeClass::sound_reach`), a kind's secondary voices in the same ratio
+//!   to its main one as before (`Hum::carries`);
 //! - one-shots (`AnomalyCue`): a bolt's crack and thunder, a bald's slam on
 //!   anything but a nut (whose slam `nuts.rs` plays), a ghost's gust as it
 //!   whirls (which flushes the birds), the jelly's bubbles popping, a torn
-//!   cobweb's crackle and heat-dried grass underfoot.
+//!   cobweb's crackle and heat-dried grass underfoot; each carries its
+//!   anomaly's main reach, from the edge.
 //!
 //! Fluff and shadow are silent, and so is an armed grinder: its hush (the
 //! ambience stems, `stems.rs`) is its tell. Every voice is gone when the
@@ -23,16 +27,21 @@ use bevy::prelude::*;
 use crate::player::Player;
 use crate::states::{AppState, InGamePhase};
 use crate::world::{CreatureCue, CreatureKind, CreatureSound, FLY_DAYLIGHT, Swarm, WorldClock};
-use crate::zone::footprint::LARGEST_BALD;
-use crate::zone::senses::{Bubble, GHOST_RISE, STRIKE_WARNING, Senses, Stir, Torn};
+use crate::zone::footprint::{LARGEST_BALD, SizeClass};
+use crate::zone::senses::{Bubble, GHOST_RISE, STRIKE_WARNING, Sensed, Senses, Stir, Torn};
 use crate::zone::{AnomalyDischarged, AnomalyKind, Landing, NutLanded, drift_pace};
 
 use super::falloff::{self, Reach};
 use super::nuts::NutSounds;
 use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
 
-/// No anomaly is heard farther than this from its edge, in meters.
-pub(super) const CULL: f32 = 60.0;
+/// No anomaly is heard farther than this from its edge, in meters: the
+/// reach of an xxl one's main voice (`SizeClass::sound_reach`).
+pub(super) const CULL: f32 = 25.0;
+/// The engine's panning scale covers the centre of the widest anomaly (an
+/// xxl one, 50 m from edge to centre) heard from its farthest edge, so the
+/// law's gain alone sets the loudness.
+pub(super) const PAN_REACH: f32 = CULL + 50.0;
 /// Seconds a grinder creaks as it settles after feeding.
 const SETTLING: f32 = 90.0;
 /// Meters of heat-dried grass walked between crackles.
@@ -74,7 +83,8 @@ impl Hum {
         Self::Flies,
     ];
 
-    /// Meters from the edge it carries to, and its gain at the edge.
+    /// Meters from the edge it carries to for an anomaly whose main voice
+    /// carries 3 to 30 m before class scaling, and its gain at the edge. See `carries`.
     fn reach(self) -> (f32, f32) {
         match self {
             Self::BaldThrum => (15.0, 0.9),
@@ -86,6 +96,27 @@ impl Hum {
             Self::HeatWhine => (5.0, 0.25),
             Self::ShimmerTick => (20.0, 0.6),
             Self::Flies => (12.0, 0.5),
+        }
+    }
+
+    /// The base reach of the main voice of this hum's kind: the thrum for a
+    /// bald's hiss, itself for every other.
+    fn main_reach(self) -> f32 {
+        match self {
+            Self::BaldHiss => Self::BaldThrum.reach().0,
+            hum => hum.reach().0,
+        }
+    }
+
+    /// Meters from the edge this hum carries to for an anomaly of `class`:
+    /// the kind's main voice carries the class's reach, its other voices the
+    /// same share of it as their base reach has of the main one's (a bald's
+    /// hiss, 6 m to the thrum's 15). The flies on remains belong to the
+    /// remains, not to a class.
+    fn carries(self, class: SizeClass) -> f32 {
+        match self {
+            Self::Flies => self.reach().0,
+            hum => hum.reach().0 * class.sound_reach() / hum.main_reach(),
         }
     }
 }
@@ -111,9 +142,9 @@ fn ramp(left: f32, seconds: f32) -> f32 {
 
 /// How loud `hum` is `across` meters from its anomaly's edge, while the
 /// anomaly stirs so; 0 is silent.
-pub(super) fn loudness(hum: Hum, stir: Stir, across: f32) -> f32 {
-    let (reach, peak) = hum.reach();
-    let near = falloff::gain(across.max(0.0), Reach::Within(reach));
+pub(super) fn loudness(hum: Hum, stir: Stir, across: f32, class: SizeClass) -> f32 {
+    let peak = hum.reach().1;
+    let near = falloff::gain(across.max(0.0), Reach::Within(hum.carries(class)));
     let phase = match (hum, stir) {
         (_, Stir::Dormant) => 0.0,
         (Hum::GrinderCreak, Stir::Fed { ago }) => (1.0 - ago / SETTLING).max(0.0),
@@ -198,7 +229,7 @@ fn hear(
             continue;
         };
         for &hum in hums(near.hit.kind) {
-            let gain = loudness(hum, near.stir, near.hit.across);
+            let gain = loudness(hum, near.stir, near.hit.across, near.class);
             if gain > 0.0 {
                 heard.push(Heard {
                     source: near.hit.entity,
@@ -211,7 +242,12 @@ fn hear(
         }
     }
     for (swarm, at) in swarms {
-        let gain = loudness(Hum::Flies, Stir::Armed, at.xz().distance(ear.xz()));
+        let gain = loudness(
+            Hum::Flies,
+            Stir::Armed,
+            at.xz().distance(ear.xz()),
+            SizeClass::Xs,
+        );
         if gain > 0.0 {
             heard.push(Heard {
                 source: swarm,
@@ -291,8 +327,8 @@ pub(super) fn sync_anomaly_voices(
             mode.settings(
                 PlaybackSettings::LOOP
                     .with_spatial(true)
-                    // Full within the cull: the gain above does the fading.
-                    .with_spatial_scale(SpatialScale::new(1.0 / CULL))
+                    // Full within the pan reach: the gain above does the fading.
+                    .with_spatial_scale(SpatialScale::new(1.0 / PAN_REACH))
                     .with_volume(Volume::Linear(now.gain))
                     .with_speed(now.speed),
             ),
@@ -315,15 +351,31 @@ fn ear(
         .map(GlobalTransform::translation)
 }
 
-/// Plays `clip` once at `at`, full within `near` meters of `ear` and gone by `far`.
+/// How a bald's slam on a nut landing at `at` is heard from `ear`: meters
+/// from the bald's edge and the reach its class gives it; none if the bald
+/// is out of earshot.
+pub(super) fn slam_heard(senses: &Senses, ear: Vec3, at: Vec3) -> Option<(f32, Reach)> {
+    let bald = senses
+        .field()
+        .near(at, 0.0)
+        .find(|hit| hit.kind == AnomalyKind::MosquitoBald)?;
+    let near = senses
+        .around(ear, CULL)
+        .find(|near| near.hit.index == bald.index)?;
+    Some((near.hit.across, Reach::Within(near.class.sound_reach())))
+}
+
+/// Plays `clip` once at `at`, as loud as an anomaly of `class` is heard
+/// from `across` meters from its edge: its main voice's reach, none past it.
 fn cue(
     commands: &mut Commands,
     clip: &Handle<AudioSource>,
-    (at, ear): (Vec3, Vec3),
-    reach: Reach,
+    at: Vec3,
+    (across, class): (f32, SizeClass),
     volume: f32,
 ) {
-    let loudness = falloff::gain(falloff::distance(ear, at), reach);
+    let reach = Reach::Within(class.sound_reach());
+    let loudness = falloff::gain(across.max(0.0), reach);
     if loudness <= 0.0 {
         return;
     }
@@ -332,7 +384,7 @@ fn cue(
         AudioPlayer(clip.clone()),
         PlaybackSettings::DESPAWN
             .with_spatial(true)
-            .with_spatial_scale(falloff::engine_scale(reach))
+            .with_spatial_scale(SpatialScale::new(1.0 / PAN_REACH))
             .with_volume(Volume::Linear(volume * loudness)),
         Transform::from_translation(at),
         DespawnOnExit(AppState::InGame),
@@ -345,7 +397,7 @@ pub(super) fn play_discharges(
     mut commands: Commands,
     (sounds, nut_sounds): (Res<AnomalySounds>, Res<NutSounds>),
     (mode, phase): (Res<AudioMode>, Res<State<InGamePhase>>),
-    listener: Query<&GlobalTransform, With<SpatialListener>>,
+    (senses, listener): (Senses, Query<&GlobalTransform, With<SpatialListener>>),
     (mut discharges, mut nuts): (MessageReader<AnomalyDischarged>, MessageReader<NutLanded>),
 ) {
     let Some(ear) = ear(&mode, &phase, &listener) else {
@@ -353,6 +405,10 @@ pub(super) fn play_discharges(
         nuts.clear();
         return;
     };
+    if discharges.is_empty() {
+        nuts.clear();
+        return;
+    }
     let nut_slams: Vec<Vec3> = nuts
         .read()
         .filter(|nut| nut.on == Landing::Bald)
@@ -360,23 +416,23 @@ pub(super) fn play_discharges(
         .collect();
     let same_bald = 2.0 * LARGEST_BALD;
     let mut struck = Vec::new();
+    // The anomalies in earshot: one past the cull is silent.
+    let audible: Vec<Sensed> = senses.around(ear, CULL).collect();
     for blast in discharges.read() {
+        let Some(heard) = audible.iter().find(|near| near.hit.index == blast.index) else {
+            continue;
+        };
+        let heard = (heard.hit.across, heard.class);
         match blast.kind {
             AnomalyKind::Lightning if !struck.contains(&blast.index) => {
                 struck.push(blast.index);
-                cue(
-                    &mut commands,
-                    &sounds.strike,
-                    (blast.at, ear),
-                    Reach::Thunder,
-                    1.0,
-                );
+                cue(&mut commands, &sounds.strike, blast.at, heard, 1.0);
             }
             AnomalyKind::MosquitoBald
                 if !nut_slams.iter().any(|at| at.distance(blast.at) < same_bald) =>
             {
                 let slam = &nut_sounds.slam;
-                cue(&mut commands, slam, (blast.at, ear), Reach::Slam, 1.0);
+                cue(&mut commands, slam, blast.at, heard, 1.0);
             }
             _ => {}
         }
@@ -405,7 +461,8 @@ pub(super) fn play_whirls(
         let at = center.translation() + Vec3::Y;
         // A big one's gust is louder, a small one's slighter.
         let volume = 0.9 * near.variety.sqrt().clamp(0.7, 1.6);
-        cue(&mut commands, &sounds.gust, (at, ear), Reach::Gust, volume);
+        let heard = (near.hit.across, near.class);
+        cue(&mut commands, &sounds.gust, at, heard, volume);
         flush.write(CreatureSound {
             kind: CreatureKind::Sparrow,
             cue: CreatureCue::Wings,
@@ -442,15 +499,16 @@ impl DryGrass {
 
 /// The tells' small sounds: bubbles popping on a jelly as they burst, a
 /// cobweb's dry crackle as it is torn (one a frame), and heat-dried grass
-/// crackling under the stalker's feet.
+/// crackling under the stalker's feet. Each is heard as far as its
+/// anomaly's main voice carries, from its edge.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn play_tells(
     mut commands: Commands,
     (sounds, time): (Res<AnomalySounds>, Res<Time>),
     (mode, phase): (Res<AudioMode>, Res<State<InGamePhase>>),
     (senses, listener): (Senses, Query<&GlobalTransform, With<SpatialListener>>),
-    bubbles: Query<(&Bubble, &GlobalTransform)>,
-    torn: Query<&GlobalTransform, Added<Torn>>,
+    bubbles: Query<(&Bubble, &GlobalTransform, &ChildOf)>,
+    torn: Query<(&GlobalTransform, &ChildOf), Added<Torn>>,
     stalker: Query<&Transform, With<Player>>,
     mut grass: Local<DryGrass>,
 ) {
@@ -459,23 +517,26 @@ pub(super) fn play_tells(
     };
     let now = time.elapsed_secs();
     let before = now - time.delta_secs();
-    for (bubble, at) in &bubbles {
-        if bubble.bursts(before, now) {
-            cue(
-                &mut commands,
-                &sounds.pop,
-                (at.translation(), ear),
-                Reach::Within(25.0),
-                0.5,
-            );
+    let audible: Vec<Sensed> = senses.around(ear, CULL).collect();
+    let heard_by = |anomaly: Entity| {
+        audible
+            .iter()
+            .find(|near| near.hit.entity == anomaly)
+            .map(|near| (near.hit.across, near.class))
+    };
+    for (bubble, at, parent) in &bubbles {
+        if let Some(heard) = heard_by(parent.parent()).filter(|_| bubble.bursts(before, now)) {
+            cue(&mut commands, &sounds.pop, at.translation(), heard, 0.5);
         }
     }
-    if let Some(thread) = torn.iter().next() {
+    if let Some((thread, parent)) = torn.iter().next()
+        && let Some(heard) = heard_by(parent.parent())
+    {
         cue(
             &mut commands,
             &sounds.tear,
-            (thread.translation(), ear),
-            Reach::Within(30.0),
+            thread.translation(),
+            heard,
             0.7,
         );
     }
@@ -484,15 +545,12 @@ pub(super) fn play_tells(
         let on_heat = senses
             .field()
             .near(at, 0.0)
-            .any(|hit| hit.kind == AnomalyKind::HeatPatch);
-        if grass.crackles(at, on_heat) {
-            cue(
-                &mut commands,
-                &sounds.crackle,
-                (at, ear),
-                Reach::Within(25.0),
-                0.6,
-            );
+            .find(|hit| hit.kind == AnomalyKind::HeatPatch);
+        let heard = on_heat.and_then(|hit| heard_by(hit.entity));
+        if grass.crackles(at, on_heat.is_some())
+            && let Some(heard) = heard
+        {
+            cue(&mut commands, &sounds.crackle, at, heard, 0.6);
         }
     }
 }
@@ -686,17 +744,18 @@ mod tests {
 
     #[test]
     // Each loop sounds only in its anomaly's phase and within its reach of
-    // the edge; nothing sounds past the cull.
+    // the edge (here an l one's, 15 m for the main voice); nothing sounds
+    // past the cull.
     fn each_anomaly_hums_only_in_its_phase_and_reach() {
         use Stir::*;
-        let at = loudness;
+        let at = |hum, stir, across| loudness(hum, stir, across, SizeClass::L);
         assert!(at(Hum::BaldThrum, Armed, 14.0) > 0.0 && at(Hum::BaldThrum, Armed, 16.0) == 0.0);
         assert_eq!(at(Hum::BaldThrum, Dormant, 1.0), 0.0);
         assert!(at(Hum::BaldHiss, Armed, 5.0) > 0.0 && at(Hum::BaldHiss, Armed, 7.0) == 0.0);
         assert_eq!(at(Hum::GrinderCreak, Armed, 2.0), 0.0);
         assert!(at(Hum::GrinderCreak, Fed { ago: 10.0 }, 5.0) > 0.0);
         assert_eq!(at(Hum::GrinderCreak, Fed { ago: 200.0 }, 5.0), 0.0);
-        assert!(at(Hum::JellyFizz, Armed, 2.5) > 0.0 && at(Hum::JellyFizz, Armed, 3.5) == 0.0);
+        assert!(at(Hum::JellyFizz, Armed, 14.5) > 0.0 && at(Hum::JellyFizz, Armed, 15.5) == 0.0);
         let whistle = |left| at(Hum::GhostWhistle, Rising { left }, 5.0);
         assert!(0.0 < whistle(2.9) && whistle(2.9) < whistle(0.5));
         assert_eq!(at(Hum::GhostWhistle, Spent, 5.0), 0.0);
@@ -704,7 +763,7 @@ mod tests {
         let buzz = |left| at(Hum::BoltBuzz, Warning { left }, 5.0);
         assert!(0.0 < buzz(1.4) && buzz(1.4) < buzz(0.1));
         assert_eq!(at(Hum::BoltBuzz, Struck { ago: 3.0 }, 5.0), 0.0);
-        assert!(at(Hum::HeatWhine, Armed, 4.0) > 0.0 && at(Hum::HeatWhine, Armed, 6.0) == 0.0);
+        assert!(at(Hum::HeatWhine, Armed, 14.0) > 0.0 && at(Hum::HeatWhine, Armed, 16.0) == 0.0);
         assert!(at(Hum::ShimmerTick, Active, 10.0) > 0.0);
         assert_eq!(at(Hum::ShimmerTick, Armed, 10.0), 0.0);
         for kind in [
@@ -724,6 +783,59 @@ mod tests {
             ] {
                 assert_eq!(at(hum, stir, CULL), 0.0, "{hum:?}");
             }
+        }
+    }
+
+    /// A phase in which `hum` sounds.
+    fn sounding(hum: Hum) -> Stir {
+        match hum {
+            Hum::GrinderCreak => Stir::Fed { ago: 1.0 },
+            Hum::GhostWhistle => Stir::Rising { left: 1.0 },
+            Hum::BoltBuzz => Stir::Warning { left: 1.0 },
+            Hum::ShimmerTick => Stir::Active,
+            _ => Stir::Armed,
+        }
+    }
+
+    #[test]
+    // A kind's main voice carries its class's reach (3 m for xs to 25 m for
+    // xxl), its other voices the same share of it as before, and each is
+    // silent at its own reach.
+    fn every_voice_carries_its_classs_reach_and_a_kinds_voices_keep_their_ratio() {
+        use AnomalyKind::*;
+        for class in SizeClass::ALL {
+            assert!(CULL >= class.sound_reach(), "{class:?}");
+            for kind in [
+                MosquitoBald,
+                MeatGrinder,
+                WitchsJelly,
+                MerryGhost,
+                Lightning,
+                HeatPatch,
+                CrawlingShimmer,
+            ] {
+                let voices = hums(kind);
+                let main = voices[0];
+                assert!((main.carries(class) - class.sound_reach()).abs() < 1e-4);
+                for &hum in voices {
+                    let ratio = hum.reach().0 / main.reach().0;
+                    assert!((hum.carries(class) / main.carries(class) - ratio).abs() < 1e-4);
+                    assert!(hum.carries(class) <= 25.0 + 1e-4, "{hum:?}");
+                    let (inside, edge) = (hum.carries(class) - 0.01, hum.carries(class));
+                    assert!(loudness(hum, sounding(hum), inside, class) > 0.0);
+                    assert_eq!(loudness(hum, sounding(hum), edge, class), 0.0);
+                }
+            }
+        }
+        // A bald's hiss stays at 6/15 of its thrum, and falls under 3 m for an
+        // xs bald (1.2 m).
+        let (thrum, hiss) = (Hum::BaldThrum, Hum::BaldHiss);
+        assert!((hiss.carries(SizeClass::Xs) - 1.2).abs() < 1e-4);
+        assert!((thrum.carries(SizeClass::Xxl) - 25.0).abs() < 1e-4);
+        assert!((hiss.carries(SizeClass::Xxl) - 10.0).abs() < 1e-4);
+        // The flies on remains keep their own 12 m whatever the class.
+        for class in SizeClass::ALL {
+            assert_eq!(Hum::Flies.carries(class), 12.0);
         }
     }
 
@@ -884,7 +996,7 @@ mod tests {
             calm_until: 2.0,
             next_strike: 0.0,
         };
-        let ghost = anomaly(&mut app, AnomalyKind::MerryGhost, 1, Vec3::Z * 8.0, rising);
+        let ghost = anomaly(&mut app, AnomalyKind::MerryGhost, 1, Vec3::Z * 5.0, rising);
         anomaly(
             &mut app,
             AnomalyKind::MosquitoBald,
@@ -957,19 +1069,22 @@ mod tests {
                 world.resource::<super::super::nuts::NutSounds>().slam.id(),
             )
         };
-        let discharge = |app: &mut App, kind, at: Vec3| {
+        // The anomaly that goes off (row 4) lies by the ear: an xs one,
+        // heard to 3 m past its edge.
+        let discharge = |app: &mut App, kind, center: f32, at: Vec3| {
+            anomaly(app, kind, 4, Vec3::X * center, Cycle::default());
             app.world_mut()
                 .resource_mut::<Messages<AnomalyDischarged>>()
                 .write(AnomalyDischarged { index: 4, kind, at });
         };
-        discharge(&mut app, AnomalyKind::Lightning, Vec3::X * 10.0);
-        discharge(&mut app, AnomalyKind::Lightning, Vec3::X * 14.0);
+        discharge(&mut app, AnomalyKind::Lightning, 4.0, Vec3::X * 10.0);
+        discharge(&mut app, AnomalyKind::Lightning, 4.0, Vec3::X * 14.0);
         step(&mut app, 0.05);
         assert_eq!(cues(&mut app), [strike]);
 
         let mut nut = ear(AudioMode::Audible);
         nut.update();
-        discharge(&mut nut, AnomalyKind::MosquitoBald, Vec3::X * 10.0);
+        discharge(&mut nut, AnomalyKind::MosquitoBald, 4.0, Vec3::X * 10.0);
         nut.world_mut()
             .resource_mut::<Messages<NutLanded>>()
             .write(NutLanded {
@@ -980,7 +1095,7 @@ mod tests {
         assert!(cues(&mut nut).is_empty());
         let mut taken = ear(AudioMode::Audible);
         taken.update();
-        discharge(&mut taken, AnomalyKind::MosquitoBald, Vec3::X * 10.0);
+        discharge(&mut taken, AnomalyKind::MosquitoBald, 4.0, Vec3::X * 10.0);
         step(&mut taken, 0.05);
         assert_eq!(cues(&mut taken), [slam]);
 
@@ -994,7 +1109,7 @@ mod tests {
             &mut ghost,
             AnomalyKind::MerryGhost,
             1,
-            Vec3::Z * 8.0,
+            Vec3::Z * 5.0,
             whirls,
         );
         step(&mut ghost, 0.05);
@@ -1009,46 +1124,126 @@ mod tests {
             .collect();
         assert_eq!(flushed, [(CreatureKind::Sparrow, CreatureCue::Wings)]);
 
+        // Both xs discharges are within CULL but beyond their 3 m reach.
+        for kind in [AnomalyKind::Lightning, AnomalyKind::MosquitoBald] {
+            let mut far = ear(AudioMode::Audible);
+            far.update();
+            discharge(&mut far, kind, 10.0, Vec3::X * 10.0);
+            step(&mut far, 0.05);
+            assert!(cues(&mut far).is_empty(), "{kind:?}");
+        }
+
+        let mut far_ghost = ear(AudioMode::Audible);
+        far_ghost.update();
+        anomaly(
+            &mut far_ghost,
+            AnomalyKind::MerryGhost,
+            1,
+            Vec3::Z * 8.0,
+            Cycle {
+                calm_until: 0.08,
+                next_strike: 0.0,
+            },
+        );
+        step(&mut far_ghost, 0.05);
+        step(&mut far_ghost, 0.05);
+        assert!(cues(&mut far_ghost).is_empty(), "gust");
+
         let mut muted = ear(AudioMode::Muted);
         muted.update();
-        discharge(&mut muted, AnomalyKind::Lightning, Vec3::X * 10.0);
+        discharge(&mut muted, AnomalyKind::Lightning, 4.0, Vec3::X * 10.0);
         step(&mut muted, 0.05);
         assert!(cues(&mut muted).is_empty());
+    }
+
+    #[test]
+    fn a_nut_slam_is_heard_only_within_its_xs_balds_reach() {
+        for (across, heard) in [(2.0, true), (10.0, false)] {
+            let mut app = ear(AudioMode::Audible);
+            app.add_message::<crate::zone::PouchChanged>()
+                .add_systems(Update, super::super::nuts::play_nut_sounds);
+            app.update();
+            let at = Vec3::X * (4.5 + across);
+            anomaly(&mut app, AnomalyKind::MosquitoBald, 0, at, Cycle::default());
+            app.world_mut()
+                .resource_mut::<Messages<NutLanded>>()
+                .write(NutLanded {
+                    at,
+                    on: Landing::Bald,
+                });
+            step(&mut app, 0.05);
+            let slam = app.world().resource::<NutSounds>().slam.id();
+            let world = app.world_mut();
+            let slams = world
+                .query::<&AudioPlayer>()
+                .iter(world)
+                .filter(|player| player.0.id() == slam)
+                .count();
+            assert_eq!(slams, usize::from(heard), "{across} m past the edge");
+        }
     }
 
     #[test]
     // A jelly's bubbles pop as they burst, a torn cobweb crackles once, and
     // heat-dry grass crackles under a stalker walking it, not standing.
     fn bubbles_pop_cobwebs_tear_and_scorched_grass_crackles_underfoot() {
-        let mut app = ear(AudioMode::Audible);
-        app.update();
-        let pop = app.world().resource::<AnomalySounds>().pop.id();
-        app.world_mut().spawn((
-            Bubble::new(0.85),
-            GlobalTransform::from_translation(Vec3::X * 4.0),
-        ));
-        for _ in 0..10 {
-            step(&mut app, 0.05);
+        for (center, heard) in [(3.0, true), (8.0, false)] {
+            let mut app = ear(AudioMode::Audible);
+            app.update();
+            let pop = app.world().resource::<AnomalySounds>().pop.id();
+            let jelly = anomaly(
+                &mut app,
+                AnomalyKind::WitchsJelly,
+                6,
+                Vec3::X * center,
+                Cycle::default(),
+            );
+            app.world_mut().spawn((
+                Bubble::new(0.85),
+                GlobalTransform::from_translation(Vec3::X * center),
+                ChildOf(jelly),
+            ));
+            for _ in 0..10 {
+                step(&mut app, 0.05);
+            }
+            assert_eq!(
+                cues(&mut app),
+                if heard { vec![pop] } else { vec![] },
+                "pop at {center}"
+            );
+
+            let mut web = ear(AudioMode::Audible);
+            web.update();
+            let tear = web.world().resource::<AnomalySounds>().tear.id();
+            let cobweb = anomaly(
+                &mut web,
+                AnomalyKind::SilverCobweb,
+                7,
+                Vec3::X * center,
+                Cycle::default(),
+            );
+            web.world_mut().spawn((
+                Torn,
+                GlobalTransform::from_translation(Vec3::X * center),
+                ChildOf(cobweb),
+            ));
+            step(&mut web, 0.05);
+            step(&mut web, 0.05);
+            assert_eq!(
+                cues(&mut web),
+                if heard { vec![tear] } else { vec![] },
+                "tear at {center}"
+            );
         }
-        assert_eq!(cues(&mut app), [pop]);
 
-        let mut web = ear(AudioMode::Audible);
-        web.update();
-        let tear = web.world().resource::<AnomalySounds>().tear.id();
-        web.world_mut()
-            .spawn((Torn, GlobalTransform::from_translation(Vec3::X * 3.0)));
-        step(&mut web, 0.05);
-        step(&mut web, 0.05);
-        assert_eq!(cues(&mut web), [tear]);
-
-        let crackles = |walk: f32| {
+        let crackles = |walk: f32, center: f32| {
             let mut heat = ear(AudioMode::Audible);
             heat.update();
             anomaly(
                 &mut heat,
                 AnomalyKind::HeatPatch,
                 5,
-                Vec3::ZERO,
+                Vec3::X * center,
                 Cycle::default(),
             );
             let stalker = heat
@@ -1060,12 +1255,14 @@ mod tests {
                     .get_mut::<Transform>(stalker)
                     .unwrap()
                     .translation
-                    .x = i as f32 * walk;
+                    .x = center + i as f32 * walk;
                 step(&mut heat, 0.05);
             }
             cues(&mut heat).len()
         };
-        assert!(crackles(0.06) >= 1);
-        assert_eq!(crackles(0.0), 0);
+        assert!(crackles(0.06, 0.0) >= 1);
+        assert_eq!(crackles(0.0, 0.0), 0);
+        // Radius 12 m, class M: 12 m past the edge exceeds its 10 m reach.
+        assert_eq!(crackles(0.06, 24.0), 0);
     }
 }

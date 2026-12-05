@@ -26,10 +26,8 @@ const RETURN: f32 = 45.0;
 const FLAT: f32 = 0.22;
 /// How far it rolls, short of lying flat, in radians.
 const ROLL: f32 = 1.45;
-/// How deep a jelly holds its victim, as a share of its height.
-const HALF_SUNK: f32 = 0.45;
-/// How far a grinder wrings its victim about its length, in radians.
-const WRING: f32 = 0.9;
+/// How far a jelly sinks a fallen body below its normal ground contact.
+const HALF_SUNK: f32 = 0.12;
 
 /// A creature brought down: it stops moving and posing until it returns.
 #[derive(Component, Clone, Copy, Debug)]
@@ -106,6 +104,11 @@ impl Downed {
         self.pose
     }
 
+    /// A signed twist for the creature's own articulated skin.
+    pub(super) fn wring_side(&self) -> Option<f32> {
+        (self.pose == Pose::Wrung).then_some(self.side)
+    }
+
     /// Whether it was taken for good, lying or gone.
     pub(super) fn for_good(&self) -> bool {
         self.for_good
@@ -135,6 +138,14 @@ impl Downed {
             0.0
         };
         size * (held + (0.9 - held) * sink)
+    }
+
+    pub(super) fn jelly_float(&self) -> f32 {
+        if self.pose != Pose::HalfSunk {
+            return 0.0;
+        }
+        let (tip, sink) = fall(self.elapsed, self.lie);
+        tip * (1.0 - sink)
     }
 }
 
@@ -233,7 +244,7 @@ fn lay(pose: &mut Transform, rest: &Transform, how: Pose, turn: f32) {
             pose.scale = rest.scale * Vec3::new(1.0 + 0.3 * tip, 1.0 - (1.0 - FLAT) * tip, 1.0);
         }
         Pose::Wrung => {
-            pose.rotation = rest.rotation * roll * Quat::from_rotation_x(WRING * turn);
+            pose.rotation = rest.rotation * roll * Quat::from_rotation_x(0.2 * turn);
             pose.scale =
                 rest.scale * Vec3::new(1.0 - 0.3 * tip, 1.0 - 0.15 * tip, 1.0 + 0.15 * tip);
         }
@@ -322,7 +333,11 @@ mod tests {
         let lying = |app: &App, id| *app.world().get::<Transform>(id).unwrap();
         let [flat, sunk, wrung, felled] = bodies.map(|id| lying(&app, id));
         assert!(flat.scale.y < 0.4 * pose.scale.y && flat.rotation == pose.rotation);
-        assert!(sunk.translation.y < pose.translation.y - 0.3 * pose.scale.x);
+        let submerged_depth = (felled.translation.y - sunk.translation.y) / pose.scale.x;
+        assert!(
+            (0.09..0.2).contains(&submerged_depth),
+            "the jelly holds the body just below the normal fallen pose: {submerged_depth}"
+        );
         assert!(wrung.scale.x < pose.scale.x && wrung.rotation != felled.rotation);
         assert!(felled.scale == pose.scale && felled.rotation != pose.rotation);
         for id in bodies {

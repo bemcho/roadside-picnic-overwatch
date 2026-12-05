@@ -25,6 +25,7 @@ use super::anomalies::{
     Anomaly, AnomalyDischarged, AnomalyKind, Cycle, Found, Link, STRIKE_WARNING, Sleep, phase, wake,
 };
 use super::field::footprint_offset;
+use super::reveal::Reveal;
 use crate::player::{Driving, Galosh, Player, PlayerCamera};
 use crate::world::{Terrain, Wind};
 use impact::{BaldHit, ImpactLook};
@@ -325,7 +326,7 @@ pub(super) fn fly_nuts(
                 || (anomaly.kind == AnomalyKind::MeatGrinder && !calm);
             if show(reaction, &mut flight, &mut cycle, sleep.as_deref_mut(), now) {
                 flight.shown = Some(entity);
-                commands.entity(entity).insert(Found);
+                commands.entity(entity).insert((Found, Reveal::new()));
             }
         }
         let ground = terrain.mesh_height_at(at.xz());
@@ -342,7 +343,7 @@ pub(super) fn fly_nuts(
         // Whatever the kind and whether it reacts, a nut that comes down in
         // one gives it away on the map.
         if let Some((anomaly, ..)) = landed_in {
-            commands.entity(anomaly).insert(Found);
+            commands.entity(anomaly).insert((Found, Reveal::new()));
         }
         let wet = terrain.water_depth_at(at.x, at.z) > 0.05;
         let on = land_nut(
@@ -443,7 +444,7 @@ fn land_nut(
     commands.entity(nut).despawn_children();
     let (on, found) = landing_on(landed_in, wet);
     if let Some(anomaly) = found {
-        commands.entity(anomaly).insert(Found);
+        commands.entity(anomaly).insert((Found, Reveal::new()));
     }
     match landed_in {
         Some((_, AnomalyKind::WitchsJelly)) => commands.entity(nut).despawn(),
@@ -627,7 +628,14 @@ mod tests {
         for _ in 0..200 {
             app.update();
         }
-        app.world().get::<Found>(entity).is_some()
+        // Whatever finds it also makes it show its limits for a moment.
+        let found = app.world().get::<Found>(entity).is_some();
+        assert_eq!(
+            found,
+            app.world().get::<Reveal>(entity).is_some(),
+            "{kind:?}"
+        );
+        found
     }
 
     #[test]
