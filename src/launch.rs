@@ -7,7 +7,8 @@
 //! sets the frame rate the governor keeps GPU time within; `--trace-frames
 //! <FILE>` writes one CSV row per frame for hitch hunts (`frame_trace`);
 //! `--dump-colliders <FILE>` sweeps the world, writes every collider to a CSV
-//! and quits (`collider_dump`).
+//! and quits (`collider_dump`); `--allow-slow-gpu` runs on a weak GPU where a
+//! stronger one is installed (`gpu_check`).
 //! Unknown arguments are ignored.
 
 use std::path::PathBuf;
@@ -42,6 +43,9 @@ pub struct LaunchOptions {
     /// `--target-fps`: the frame rate the GPU governor keeps the GPU's time
     /// within, instead of the display's refresh rate.
     pub target_fps: Option<f32>,
+    /// `--allow-slow-gpu`: run on a CPU or integrated GPU although a faster
+    /// NVIDIA card is installed (`gpu_check`).
+    pub allow_slow_gpu: bool,
 }
 
 impl LaunchOptions {
@@ -52,6 +56,7 @@ impl LaunchOptions {
             match arg.as_str() {
                 "--experimental-ragdoll" => options.experimental_ragdoll = true,
                 "--trace-avatar-proxies" => options.trace_avatar_proxies = true,
+                "--allow-slow-gpu" => options.allow_slow_gpu = true,
                 "--new" => options.new = true,
                 "--continue" => options.continue_game = true,
                 "--vram" => {
@@ -173,6 +178,7 @@ mod tests {
                 trace_frames: None,
                 dump_colliders: None,
                 target_fps: None,
+                allow_slow_gpu: false,
             }
         );
     }
@@ -191,6 +197,7 @@ mod tests {
                 trace_frames: None,
                 dump_colliders: None,
                 target_fps: None,
+                allow_slow_gpu: false,
             }
         );
         assert_eq!(
@@ -205,6 +212,7 @@ mod tests {
                 trace_frames: None,
                 dump_colliders: None,
                 target_fps: None,
+                allow_slow_gpu: false,
             }
         );
     }
@@ -236,8 +244,15 @@ mod tests {
                 trace_frames: None,
                 dump_colliders: None,
                 target_fps: None,
+                allow_slow_gpu: false,
             }
         );
+    }
+
+    #[test]
+    fn allow_slow_gpu_is_a_plain_flag() {
+        assert!(!parse(&[]).allow_slow_gpu);
+        assert!(parse(&["--allow-slow-gpu", "--new"]).allow_slow_gpu);
     }
 
     #[test]

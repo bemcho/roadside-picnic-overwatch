@@ -857,3 +857,12 @@ pub const SCENE_THE_JELLY: &str = "By the door, a pit of witch's jelly. It eats 
 pub const SCENE_THE_EMPTY: &str = "And three steps from the canisters: a full empty.";
 /// Shown in the letterbox while a cut scene plays.
 pub const SCENE_SKIP: &str = "Esc / Enter: skip";
+
+/// `gpu_check`: the game refuses to crawl on the wrong GPU. `{chosen}` and
+/// `{installed}` are filled with the adapter's and the machine's NVIDIA GPU's names.
+pub const GPU_BAIL_CPU: &str = "Roadside Picnic found only a software renderer ({chosen}) and would run at about 1 frame per second.\nCheck the graphics driver (for NVIDIA: run nvidia-smi in a terminal; a \"version mismatch\" means reboot after a driver update).\nStart with --allow-slow-gpu (or ROADSIDE_ALLOW_SLOW_GPU=1) to run anyway.";
+pub const GPU_BAIL_UNUSABLE_NVIDIA: &str = "Roadside Picnic would run on {chosen}, but this machine has an NVIDIA GPU ({installed}) that Vulkan cannot use, so the game would crawl at about 1 frame per second.\nTry nvidia-smi in a terminal: a \"Driver/library version mismatch\" means reboot after a driver update.\nStart with --allow-slow-gpu (or ROADSIDE_ALLOW_SLOW_GPU=1) to run anyway.";
+pub const GPU_WARN_INTEGRATED: &str =
+    "Running on the integrated GPU {chosen}: effects stay at the Modest tier.";
+/// The title of the desktop dialog the bail-out message appears in.
+pub const GPU_BAIL_TITLE: &str = "Roadside Picnic cannot start";
