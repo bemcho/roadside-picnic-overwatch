@@ -721,8 +721,9 @@ fn passage_finds(kind: AnomalyKind) -> bool {
 }
 
 /// The stalker's passage this frame: their own place on foot, or the hull
-/// of the vehicle they drive. Parked poses are retained for the first frame
-/// of motion, and a wreck ends the passage.
+/// of the vehicle they drive. The hull's height matters even for the galosh.
+/// Parked poses are retained for the first frame of motion, and a wreck ends
+/// the passage.
 pub(super) fn passage_of(stalkers: &Wanderers, mounts: &Mounts, frame: u32) -> Option<Passage> {
     let (pose, driving) = stalkers.single().ok()?;
     let Some(Driving(vehicle)) = driving else {
@@ -2225,6 +2226,27 @@ mod tests {
     }
 
     #[test]
+    fn a_galosh_finds_a_low_anomaly_only_if_its_hull_enters() {
+        let mut world = passage_world();
+        let hull = world
+            .spawn((moving_galosh(), Transform::from_xyz(-3.0, 5.0, 0.0)))
+            .id();
+        world.spawn((Player::default(), Transform::default(), Driving(hull)));
+        assert!(pass(&mut world).is_empty());
+
+        move_to(&mut world, hull, Vec3::new(3.0, 5.0, 0.0));
+        assert!(
+            pass(&mut world).is_empty(),
+            "the hull passes over its reach"
+        );
+
+        move_to(&mut world, hull, Vec3::new(3.0, 0.0, 0.0));
+        assert!(pass(&mut world).is_empty(), "the hull descends beside it");
+        move_to(&mut world, hull, Vec3::new(-3.0, 0.0, 0.0));
+        assert_eq!(pass(&mut world), vec![1], "the low pass crosses it");
+    }
+
+    #[test]
     // map-passover: the cobweb is left out of the passage: finding it would
     // give the heart failure's death away. Every other kind counts.
     fn the_cobweb_is_left_out_of_the_passage() {
@@ -2292,10 +2314,12 @@ mod tests {
         let stalker = walker(&mut world, Vec3::new(-3.0, 0.0, 0.0));
         pass(&mut world);
         let boat = world
-            .spawn((moving_galosh(), GlobalTransform::from_xyz(3.0, 0.0, 0.0)))
+            .spawn((moving_galosh(), Transform::from_xyz(3.0, 0.0, 0.0)))
             .id();
         world.entity_mut(stalker).insert(Driving(boat));
         assert!(pass(&mut world).is_empty(), "boarding is not a crossing");
+        move_to(&mut world, boat, Vec3::new(-3.0, 0.0, 0.0));
+        assert_eq!(pass(&mut world), vec![1], "then the moving hull crosses");
 
         // A pause runs no frame of the system: a load made then is a jump.
         let mut world = passage_world();

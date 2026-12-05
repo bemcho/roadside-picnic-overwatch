@@ -67,6 +67,8 @@ and `thrown::find_by_landing`) that comes down in it, or their own passage
 through it (`anomalies::find_passage`: the path travelled since the last
 frame, on foot or in the hull of a vehicle they drive while it moves, the
 cobweb excepted, test `a_driven_moving_hull_finds_it_and_a_parked_wrecked_or_slung_one_does_not`).
+The path has to enter the anomaly's vertical reach. The galosh at cruising
+height can pass above a low anomaly without discovering it.
 Walking close, without entering, finds none,
 and neither do the `obvious()` kinds at the start, a Mutt's or machine's
 death, a wrecked car (`hulls.rs`), a ghost's shove or a crew member's or
