@@ -2774,8 +2774,9 @@ not pause the game. Everything on it lies on one `MapSheet` node in a clipping
 `apply_view` turns it into the sheet's size and offset, so zoom keeps the fog,
 pencil loops, birds and pins aligned. `map_pins::map_input` runs in `PreUpdate`
 after `InputSystems`: with the pointer over the open map it takes the wheel and
-the clicks (clearing them from the game's inputs), and with a pin's note open it
-takes every key. The player's pins are `world::MapMarks` (saved as `mark`
+the clicks (clearing them from the game's inputs); `capture_note_keys`, chained
+right after it, takes every key while a pin's note is open, including the keys of
+the frame the click opened it. The player's pins are `world::MapMarks` (saved as `mark`
 lines). Each painted Zone site (icon and name) wears a smoke `MapSiteCover`
 node, sized from the baked `SITE_COVERS` rectangles
 (`tools/bake_site_covers.py` -> `world/site_covers.rs`; two rows where one box
@@ -2812,11 +2813,11 @@ flowchart LR
     CY --> DS["drift_shimmers"] --> TR["trigger_anomalies<br/>effect(kind, phase, victim)"]
     TR --> SH["stop_hearts<br/>(HeartFailure timer -> Died)"]
     SH --> TN["throw_nut (G)"] --> FN["fly_nuts<br/>(a nut landing in any kind inserts Found)"]
-    FN --> FK["find_killer<br/>(the stalker's Died -> Found)"] --> RF["record_found<br/>(Discoveries)"] --> PF["pencil_found<br/>(ui/map.rs: rough marks)"]
+    FN --> FK["find_killer<br/>(the stalker's Died -> Found)"] --> FP["find_passage<br/>(the path travelled -> Found)"] --> RF["record_found<br/>(Discoveries)"] --> PF["pencil_found<br/>(ui/map.rs: rough marks)"]
 ```
 
-`find_killer` and `record_found` are one `record_finds()` pair, so a death is on
-the list the frame it happens. `throw_carried` and `find_by_landing` (the J
+`find_killer`, `find_passage` and `record_found` are one `record_finds()`
+chain, so a death or a passage is on the list the frame it happens. `throw_carried` and `find_by_landing` (the J
 throw, U, R) come later in the chain: their `Found` is recorded the next frame.
 
 Why it is built this way:
@@ -2828,12 +2829,20 @@ Why it is built this way:
   living; Arthur, a `Mortal` companion) and act on the result.
 - **Found is a component.** Only the stalker's own acts insert it: a nut
   landing in it (any kind, not only the ones that react), a thing they threw
-  or laid coming down in it (`Landed`, `find_by_landing`) or their death in it
+  or laid coming down in it (`Landed`, `find_by_landing`), their death in it
   (`find_killer`, which matches `Cause::Anomaly` only: a cobweb's heart failure
-  finds nothing, the stalker dies elsewhere); not the obvious
-  kinds at the start, nor any other body's death. `record_finds` runs
-  `find_killer` right before `record_found`, so a death is on the list the
-  frame it happens and a Chapter 4 retry keeps it. `record_found` reacts
+  finds nothing, the stalker dies elsewhere) or their passage through it
+  (`find_passage`: the stalker's own place on foot, or the hull of the vehicle
+  they drive while it is under way, including the final braking step. After
+  movement, `AnomalyField::swept` checks the segment from last frame's place.
+  It tests the closest approach to each circular footprint and capsule lobe
+  and also samples shaped footprints every quarter of their inner radius.
+  The cobweb is left out, `passage_finds`, and a step over
+  `PASSAGE_JUMP` 12 m, a respawn or load, or a change of ride joins no
+  segment); not the obvious kinds at the start, nor any other body's death
+  or passage. `record_finds` runs
+  `find_killer` and `find_passage` before `record_found`, so a death is on
+  the list the frame it happens and a Chapter 4 retry keeps it. `record_found` reacts
   to `Added<Found>` once: the save's `Discoveries`. No stakes and no hover
   text: the stalker's own nuts and the map's pencil marks (`ui/map.rs`) are
   all he has. Click orders do not steer round found anomalies either (the
@@ -2856,12 +2865,11 @@ Why it is built this way:
 - **An interaction reveals the limits** (`reveal.rs`): the sites that insert
   `Found` for the stalker's own act (`nuts::fly_nuts`, `thrown::{throw_carried,
   find_by_landing}`, `anomalies::find_killer`) insert `Reveal` with it, and
-  `reveal_entered` inserts it on a new overlap only if the previous position
-  was outside the same current footprint that the stalker (or the car they
-  drive, at its own origin) now lies inside, judged by `AnomalyField` at their
-  height (`near(here, 0.0)`): `Without<Slung>` (the rescue flight judges
-  nothing). A drifting shimmer sweeping a stalker standing still or moving
-  away starts nothing. It removes every `Reveal` on `LoadSave`, `Respawn`
+  `reveal_entered` traces a footprint crossed by the same height-aware
+  swept path used for map discovery, from the stalker on foot or the
+  driven hull, including a final braking step. It checks the previous
+  overlap and the start against the current footprint so a drifting
+  shimmer sweeping a stationary or retreating stalker starts nothing. It removes every `Reveal` on `LoadSave`, `Respawn`
   and `SaveRestored`. The plugin chains entry/clearing, ageing and drawing
   in PostUpdate after `TransformSystems::Propagate`: all Update producers
   and reset writers (including the save menu and death splash) have run, as
@@ -3329,8 +3337,9 @@ walk is lost."; at 4.5 s `mourn` asks `walk_retry`. On the walk with a save
 `Discoveries` and `Explored` present it writes `LoadSave(retry(newest, found,
 explored))`, otherwise `Respawn` as ever. `retry` keeps what the fatal try found
 and surveyed (the union of the two `found` lists and survey grids) over the
-save's own state, so the anomaly that killed stays marked (by design a retry
-keeps what the failed walk learned). The load is the ordinary one (section 4:
+save's own state, so the anomaly that killed and every one the fatal try
+passed through stay marked (by design a retry keeps what the failed walk
+learned: all of `Discoveries`). The load is the ordinary one (section 4:
 `apply_load` writes `Respawn`, `restore_progress` writes `SaveRestored`);
 `restore_progress` sets `Walk::starting()` or `Walk::finished()` from the save's
 `chapter_four`, `end_on_restore` clears `UnderWay` and `keep_arthur` puts Arthur

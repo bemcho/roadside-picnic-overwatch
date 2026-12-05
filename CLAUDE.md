@@ -106,14 +106,16 @@ stalker's world position (X, Y, Z in meters; Y is up).
   back to its baked spot, where a collectible settles for 3 s before pickup.
 - **M** — open / close the Harmont map, found anomalies pencilled on it
   roughly (a few metres off, size rounded); an anomaly is found only by the
-  stalker's own act (dying in it, or a nut, stone or other thing they threw or
-  laid coming down in it), a Zone site's place shows only once they have been
+  stalker's own act (dying in it, passing through it on foot or at the wheel
+  of a moving vehicle, never the cobweb, or a nut, stone or other thing they
+  threw or laid coming down in it), a Zone site's place shows only once they have been
   within 10 m of it; nothing undiscovered shows. Over
   the open map: **mouse wheel** zooms it around the pointer (the whole world
   out to a quarter of the painted map's width; it opens at the painted map),
   a **left drag** slides it anywhere in the world, **right click** drops your
   own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
-  **Esc** drops the pin; WASD, Q, N and M are note letters while it is open),
+  **Esc** drops the pin; every key, I, U, J, G, WASD, Q, N and M too, is a note
+  letter while it is open, never a game key),
   right click on a pin rubs it out, a left drag on one moves it. Up to 64
   pins, saved with the game, never revealing anything
 - **N** — mute / unmute game audio

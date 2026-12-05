@@ -43,7 +43,7 @@ can use F12 to autosave and exit when launched with `--agent-playtest`.
 F7 lifts the shroud for testing. M opens the Harmont map (`ui/map.rs`):
 the world map sheet (`textures/ui/roadside_map_world.png`, see below) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
-Only the stalker's own acts find an anomaly for the map (see below); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
+Only the stalker's own acts find an anomaly for the map (see below; a death in it, a thing they threw or laid coming down in it, or their passage through it: `find_passage` tests the path travelled since the last frame against every `Footprint` through `AnomalyField::swept`, on foot or in the hull of a vehicle they drive while it is under way, including autopilot, click orders and the final braking step, but not in a parked car, a wreck, one slung under the helicopter, or the cobweb's footprint, and not across a jump such as a load; the passage is not an anomaly going off, so `Anomalies triggered` ignores it); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
 wobbly graphite loop (one 64 px image drawn once, `pencil_loop`, turned per anomaly)
 missing the true centre by a fixed per-anomaly 3-8 m (`pencil_mark`, `lattice_hash`
 of its index, so the same across loads), sized to its reach rounded loosely to 5 m
@@ -57,13 +57,19 @@ it (`anomalies::find_killer` reads `Died` for `Who::Stalker` with a
 `Cause::Anomaly` index; a cobweb's `Cause::HeartFailure` finds nothing, for
 the stalker dies elsewhere and the game never tells the cobweb's part, test
 `the_stalkers_death_in_an_anomaly_finds_it`; `anomalies::record_finds` runs
-it right before `record_found` in the Running chain, so the killer is on the
+it before `record_found` in the Running chain, so the killer is on the
 `Discoveries` list the frame of the death and a Chapter 4 retry keeps it, test
 `the_killer_reaches_the_discoveries_and_survives_a_retry`), a nut they threw
 (G, `nuts.rs`: it finds any kind it lands in, reacting or not, test
 `a_nut_finds_every_kind_it_lands_in_and_none_it_misses`), a thing they threw (J, or R with a stone, `thrown.rs`), or laid
 down (U, or R's put-down, `carry.rs`/`dropped.rs` through the `Landed` message
-and `thrown::find_by_landing`) that comes down in it. No distance finds one,
+and `thrown::find_by_landing`) that comes down in it, or their own passage
+through it (`anomalies::find_passage`: the path travelled since the last
+frame, on foot or in the hull of a vehicle they drive while it moves, the
+cobweb excepted, test `a_driven_moving_hull_finds_it_and_a_parked_wrecked_or_slung_one_does_not`).
+The path has to enter the anomaly's vertical reach. The galosh at cruising
+height can pass above a low anomaly without discovering it.
+Walking close, without entering, finds none,
 and neither do the `obvious()` kinds at the start, a Mutt's or machine's
 death, a wrecked car (`hulls.rs`), a ghost's shove or a crew member's or
 Arthur's death (tests `the_stalkers_death_in_an_anomaly_finds_it`,
@@ -90,7 +96,13 @@ Harmont's sites and the hangar are never covered. Tests
 `harmont_and_the_hangar_are_never_covered`,
 `an_old_save_shows_the_sites_in_its_surveyed_cells`. Tests
 `a_pencil_mark_is_a_guide_not_a_guarantee`,
-`found_anomalies_are_pencilled_and_rubbed_out_when_unfound`.
+`found_anomalies_are_pencilled_and_rubbed_out_when_unfound`. Passage tests
+(`zone/anomalies.rs`, `zone/field.rs`):
+`a_path_across_a_small_anomaly_between_two_frames_finds_it`,
+`a_driven_moving_hull_finds_it_and_a_parked_wrecked_or_slung_one_does_not`,
+`the_cobweb_is_left_out_of_the_passage`,
+`creatures_and_the_crew_passing_find_nothing`,
+`a_jump_a_respawn_or_a_change_of_ride_is_not_travel`.
 Only what the stalker has found is on the map: the pencil follows `Found`, the
 site covers follow `SitesFound`, the fog follows `Explored`, and K's highlights and artifact rings are world gizmos
 the map never reads.
@@ -125,13 +137,17 @@ slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
 scale with it (16 px at least), text and pins keep their size. While the pointer
 is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 `PreUpdate` after `InputSystems`, clearing what it takes): the camera does not
-zoom and the click gives no order. The player's own pins (`ui/map_pins.rs`,
+zoom and the click gives no order; with a note open, `map_pins::capture_note_keys`
+(chained right after it) takes every key press for the note and clears them with
+`reset_all`, so the game sees none of them. The player's own pins (`ui/map_pins.rs`,
 `world::MapMarks`, at most `MARK_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`
 drops, hits and clamps a drag to the sheet) drops a
 red-pencil cross (`pin_mark`) and opens a one-line note (up to `NOTE_CHARS` =
 40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
-note's while it is open, so WASD, Q, N and M type or do nothing, and Esc cancels
-the box and does not pause); right click on a pin rubs it out, a left drag on one
+note's while it is open, so every key types or does nothing (I, U, J, G, M, WASD,
+Q, N: none opens the list, drops, throws, boards or closes the map), and Esc cancels
+the box and does not pause; the capture runs after the click handler, so keys that
+reach the game in the very frame the click opens the note are the note's too); right click on a pin rubs it out, a left drag on one
 moves it (the left button's release is read from the button events, since hiding
 the press from the game also clears `pressed`; that is what had stopped every drag
 after one frame). A note is 15 px near-black red ink (`INK`) with a pale halo
@@ -1907,13 +1923,11 @@ the stalker stands still.
   own act finds an anomaly (a nut, stone or other thing thrown or laid
   coming down in it, a nut flying over a reacting one, their death in it) or
   the stalker or the car they drive comes into its footprint (judged at
-  their height, as every body is, so a jump over a low anomaly or the
-  helicopter's flight home, slung under it, is no entry; and only when their
-  own step crosses the current footprint's edge, comparing both positions
-  against that same footprint, so a shimmer drifting over a stalker standing
-  still or stepping away is none; driving, that position is the vehicle's own
-  origin, where the stalker rides, not the hull's seat height the anomaly
-  judges their crew at), the true
+  their height along the whole step, so even a fast crossing is caught.
+  For a vehicle, the path follows the driven hull up to its final braking
+  step. A jump over a low anomaly or a slung rescue flight is no entry, and
+  the step must start outside the current footprint so a drifting shimmer
+  sweeping over the stalker does nothing), the true
   `Footprint` outline (`footprint_outline`, a linked bolt's whole gap) is
   traced 0.15 m over the ground in a bright cyan-white gizmo line 4 px wide
   (so it stays readable at every zoom; the outline itself is never
