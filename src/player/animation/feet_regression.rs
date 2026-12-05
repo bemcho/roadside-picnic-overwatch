@@ -364,6 +364,45 @@ fn same_pose(actual: [Transform; 8], expected: [Transform; 8]) {
 }
 
 #[test]
+fn avatar_foot_first_walking_step_narrows_and_stop_restores_the_stance() {
+    let mut fixture = Fixture::new();
+    let width = |fixture: &Fixture| {
+        (fixture.foot(fixture.left[2]).x - fixture.foot(fixture.right[2]).x).abs()
+    };
+    fixture.gait(Gait::Idle);
+    fixture.tick(30);
+    let standing = width(&fixture);
+    assert!((standing - 0.30).abs() < 0.01, "authored width: {standing}");
+
+    fixture.gait(Gait::Walk);
+    fixture.tick(1);
+    let first_step = width(&fixture);
+    assert!(
+        first_step < standing - 0.05,
+        "first walking step measures {first_step} against idle width {standing}"
+    );
+    fixture.tick(20);
+    let walking = width(&fixture);
+    assert!(walking < standing - 0.05, "walking width: {walking}");
+
+    fixture.gait(Gait::Idle);
+    fixture.tick(1);
+    let first_stop_frame = width(&fixture);
+    assert!(
+        first_stop_frame < standing - 0.04,
+        "stopping snapped straight to {first_stop_frame} from {walking}"
+    );
+    fixture.tick(5);
+    let releasing = width(&fixture);
+    assert!(
+        releasing > first_stop_frame + 0.01 && releasing < standing - 0.01,
+        "expected the stop blend to widen {first_stop_frame} toward {standing}, got {releasing}"
+    );
+    fixture.tick(25);
+    assert!((width(&fixture) - standing).abs() < 0.01);
+}
+
+#[test]
 fn avatar_foot_idle_replants_after_stopping_a_stride() {
     let mut fixture = Fixture::new();
     let anchor = fixture.foot(fixture.left[2]);
@@ -406,8 +445,7 @@ fn avatar_foot_idle_replants_after_stopping_a_stride() {
         .world_mut()
         .get_mut::<Transform>(fixture.owner)
         .unwrap()
-        .translation
-        .z += 0.03;
+        .translation += Vec3::new(0.03, 0.0, 0.03);
     fixture.tick(1);
     let moved = fixture.foot(fixture.left[2]);
     assert!(
