@@ -44,17 +44,17 @@ pub const PROGRESS_SAVED: &str = "Progress saved";
 /// Hint shown in the HUD corner.
 pub fn controls_hint(driving: bool, muted: bool) -> String {
     let movement = if driving {
-        "W/S accelerate or reverse · A/D steer · Space brake · F exit vehicle"
+        "W/S accelerate or reverse · A/D steer · Space brake · F exit · Click to drive"
     } else {
         "WASD move · Shift run · Space jump · Alt crouch · Ctrl crawl\nRoll: Q left · E right · B forward · V back"
     };
     let sound = if muted { "unmute" } else { "mute" };
-    format!(
-        "{movement}\nClick to move · Shift+click waypoint · P free camera · C follow · M map · N {sound} · Esc pause / quit"
-    )
+    format!("{movement}\nP free camera · C follow · M map · N {sound} · Esc pause / quit")
 }
 /// Shown while the view roams away from the stalker.
 pub const HUD_FREE_CAMERA: &str = "FREE CAMERA - P or C: follow the stalker";
+pub const HUD_LIFT: &str = "F: lift the full empty";
+pub const HUD_LOCKER: &str = "F: stash carried items or retrieve the last item";
 pub const HUD_ENTER_VEHICLE: &str = "Press F to enter vehicle";
 /// The rescue helicopter's menu by its pad, and the call out in the Zone.
 pub const RESCUE_MENU_TITLE: &str = "EXTRACT FROM THE ZONE";

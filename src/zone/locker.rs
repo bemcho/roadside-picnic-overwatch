@@ -124,6 +124,33 @@ type OnFoot<'w, 's> = Query<
 /// What the stalker could climb into instead.
 type Seats<'w, 's> = Query<'w, 's, (&'static Seat, &'static Transform), Without<Player>>;
 
+pub(crate) fn within_reach(
+    feet: Vec3,
+    locomotion: &Locomotion,
+    lockers: &Query<&GlobalTransform, With<Locker>>,
+    seats: &Seats,
+) -> bool {
+    // On both feet and free to act, as for a pickup: not mid-air or in a roll.
+    if !locomotion.grounded || locomotion.action != AvatarAction::Free {
+        return false;
+    }
+    let near = lockers
+        .iter()
+        .map(|locker| locker.translation().xz().distance(feet.xz()))
+        .min_by(f32::total_cmp)
+        .filter(|&distance| distance <= REACH);
+    let Some(near) = near else {
+        return false;
+    };
+    // A vehicle at least as near keeps its F (`interact_vehicle`).
+    let seat = seats
+        .iter()
+        .filter(|(seat, at)| seat.can_enter(locomotion, at, feet))
+        .map(|(seat, at)| seat.distance(at, feet))
+        .min_by(f32::total_cmp);
+    seat.is_none_or(|seat| seat > near)
+}
+
 /// The messages F at the locker writes.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct Reports<'w> {
@@ -151,25 +178,7 @@ pub(super) fn use_locker(
     let Ok((feet, locomotion)) = stalker.single() else {
         return;
     };
-    // On both feet and free to act, as for a pickup: not mid-air or in a roll.
-    if !locomotion.grounded || locomotion.action != AvatarAction::Free {
-        return;
-    }
-    let near = lockers
-        .iter()
-        .map(|locker| locker.translation().xz().distance(feet.translation.xz()))
-        .min_by(f32::total_cmp)
-        .filter(|&distance| distance <= REACH);
-    let Some(near) = near else {
-        return;
-    };
-    // A vehicle at least as near keeps its F (`interact_vehicle`).
-    let seat = seats
-        .iter()
-        .filter(|(seat, at)| seat.can_enter(locomotion, at, feet.translation))
-        .map(|(seat, at)| seat.distance(at, feet.translation))
-        .min_by(f32::total_cmp);
-    if seat.is_some_and(|seat| seat <= near) {
+    if !within_reach(feet.translation, locomotion, &lockers, &seats) {
         return;
     }
     if inventory.carried().is_empty() {

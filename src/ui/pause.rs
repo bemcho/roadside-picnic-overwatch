@@ -90,7 +90,6 @@ fn draw(commands: &mut Commands, page: PausePage) {
         commands
             .spawn((
                 ChildOf(row),
-                Button,
                 action,
                 Node {
                     padding: UiRect::axes(px(24), px(9)),

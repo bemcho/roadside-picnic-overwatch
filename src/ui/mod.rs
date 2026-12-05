@@ -69,7 +69,10 @@ struct VehiclePrompt;
 struct RescuePanel;
 
 #[derive(Component)]
-struct HudControls;
+struct HudControls {
+    driving: bool,
+    muted: bool,
+}
 
 /// Banner shown while the camera roams free of the stalker.
 #[derive(Component)]
@@ -351,7 +354,10 @@ fn spawn_hud(mut commands: Commands) {
 
         // Bottom-left corner: controls hint.
         hud.spawn((
-            HudControls,
+            HudControls {
+                driving: false,
+                muted: false,
+            },
             Text::new(text::controls_hint(false, false)),
             TextFont {
                 font_size: FontSize::Px(16.0),
@@ -661,13 +667,28 @@ fn update_rescue_panel(
 fn update_vehicle_prompt(
     phase: Res<State<InGamePhase>>,
     audio: Res<AudioMode>,
-    player: Query<(&Transform, &Locomotion, Option<&Driving>), With<Player>>,
-    (seats, stranded): (Query<(&Transform, &Seat)>, Query<&Stranded>),
+    player: Query<
+        (
+            &Transform,
+            &Locomotion,
+            Option<&Driving>,
+            Has<crate::player::ExclusiveAvatarPose>,
+        ),
+        With<Player>,
+    >,
+    (seats, stranded, lockers): (
+        Query<(&Seat, &Transform), Without<Player>>,
+        Query<&Stranded>,
+        Query<&GlobalTransform, With<crate::zone::locker::Locker>>,
+    ),
+    (chapter, expedition): (
+        Option<Res<crate::story::Chapter>>,
+        Option<Res<State<crate::states::Expedition>>>,
+    ),
     mut prompts: Query<&mut Text, (With<VehiclePrompt>, Without<HudControls>)>,
-    mut controls: Query<&mut Text, With<HudControls>>,
-    mut previous_hint: Local<Option<(bool, bool)>>,
+    mut controls: Query<(&mut Text, &mut HudControls)>,
 ) {
-    let (Ok((feet, locomotion, driving)), Ok(mut prompt), Ok(mut controls)) =
+    let (Ok((feet, locomotion, driving, recovering)), Ok(mut prompt), Ok((mut controls, mut mode))) =
         (player.single(), prompts.single_mut(), controls.single_mut())
     else {
         return;
@@ -682,9 +703,17 @@ fn update_vehicle_prompt(
         warning
     } else if driving {
         text::HUD_EXIT_VEHICLE
+    } else if recovering
+        || expedition.is_some_and(|s| *s.get() == crate::states::Expedition::UnderWay)
+    {
+        ""
+    } else if chapter.is_some_and(|c| crate::story::can_lift_here(&c, feet.translation)) {
+        text::HUD_LIFT
+    } else if crate::zone::locker::within_reach(feet.translation, locomotion, &lockers, &seats) {
+        text::HUD_LOCKER
     } else if seats
         .iter()
-        .any(|(at, seat)| seat.can_enter(locomotion, at, feet.translation))
+        .any(|(seat, at)| seat.can_enter(locomotion, at, feet.translation))
     {
         text::HUD_ENTER_VEHICLE
     } else {
@@ -694,9 +723,9 @@ fn update_vehicle_prompt(
     if prompt.0 != hint {
         prompt.0 = hint.to_owned();
     }
-    if previous_hint.as_ref() != Some(&(driving, muted)) {
+    if (mode.driving, mode.muted) != (driving, muted) {
         controls.0 = text::controls_hint(driving, muted);
-        *previous_hint = Some((driving, muted));
+        *mode = HudControls { driving, muted };
     }
 }
 

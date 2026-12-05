@@ -305,6 +305,10 @@ fn despawn_story(mut commands: Commands, roots: Query<Entity, With<StoryRoot>>) 
 /// How near the full empty an F on foot lifts it.
 const LIFT_REACH: f32 = 2.0;
 
+pub(crate) fn can_lift_here(chapter: &Chapter, feet: Vec3) -> bool {
+    chapter.stage == Stage::Garage && feet.xz().distance(garage::full_empty().xz()) < LIFT_REACH
+}
+
 /// An F by the full empty in the Garage (`claim_lift`).
 #[derive(Message)]
 struct LiftEmpty;
@@ -321,13 +325,13 @@ fn claim_lift(
     stalkers: Query<&Transform, OnFoot>,
     mut lifts: MessageWriter<LiftEmpty>,
 ) {
-    if chapter.stage != Stage::Garage || !keys.just_pressed(KeyCode::KeyF) {
+    if !keys.just_pressed(KeyCode::KeyF) {
         return;
     }
     let Ok(stalker) = stalkers.single() else {
         return;
     };
-    if stalker.translation.xz().distance(garage::full_empty().xz()) < LIFT_REACH {
+    if can_lift_here(&chapter, stalker.translation) {
         keys.clear_just_pressed(KeyCode::KeyF);
         lifts.write(LiftEmpty);
     }
