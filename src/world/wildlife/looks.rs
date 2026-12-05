@@ -62,16 +62,53 @@ pub(super) struct Dressed {
 type Made = HashMap<(AssetId<StandardMaterial>, Look), Handle<StandardMaterial>>;
 
 /// Dresses each body in the look its pose calls for, and undresses one
-/// that rises or lies otherwise.
+/// that rises or lies otherwise. A body whose model is not there yet is
+/// tried again next frame.
 pub(in crate::world) fn dress_bodies(
     mut commands: Commands,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut made: Local<Made>,
-    bodies: Query<(Entity, &Downed, Option<&Dressed>)>,
-    undressed: Query<(Entity, &Dressed), Without<Downed>>,
+    bodies: Query<(Entity, Option<&Downed>, Option<&Dressed>), Or<(With<Downed>, With<Dressed>)>>,
     children: Query<&Children>,
     mut meshes: Query<&mut MeshMaterial3d<StandardMaterial>>,
 ) {
+    for (body, down, dressed) in &bodies {
+        let want = down.and_then(|down| Look::of(down.pose()));
+        if dressed.map(|dressed| dressed.look) == want {
+            continue;
+        }
+        if let Some(dressed) = dressed {
+            for (mesh, own) in &dressed.own {
+                if let Ok(mut worn) = meshes.get_mut(*mesh) {
+                    worn.0 = own.clone();
+                }
+            }
+            commands.entity(body).remove::<Dressed>();
+        }
+        let Some(look) = want else {
+            continue;
+        };
+        let own: Vec<_> = children
+            .iter_descendants(body)
+            .filter_map(|mesh| Some((mesh, meshes.get(mesh).ok()?.0.clone())))
+            .collect();
+        if own.is_empty() {
+            continue;
+        }
+        for (mesh, source) in &own {
+            let Ok(mut worn) = meshes.get_mut(*mesh) else {
+                continue;
+            };
+            worn.0 = made
+                .entry((source.id(), look))
+                .or_insert_with(|| {
+                    let paint = materials.get(source).map(|source| look.paint(source));
+                    materials.add(paint.unwrap_or_default())
+                })
+                .clone();
+        }
+        commands.entity(body).insert(Dressed { look, own });
+    }
 }
 
 #[cfg(test)]
@@ -112,11 +149,7 @@ mod tests {
         /// A body lying as `pose` with one mesh child wearing `paint`;
         /// returns the body and its mesh.
         fn body(&mut self, pose: Pose, paint: &Handle<StandardMaterial>) -> (Entity, Entity) {
-            let body = self
-                .app
-                .world_mut()
-                .spawn(Downed::remains(1.0, pose))
-                .id();
+            let body = self.app.world_mut().spawn(Downed::remains(1.0, pose)).id();
             let mesh = self
                 .app
                 .world_mut()
@@ -136,7 +169,10 @@ mod tests {
         }
 
         fn made(&self) -> usize {
-            self.app.world().resource::<Assets<StandardMaterial>>().len()
+            self.app
+                .world()
+                .resource::<Assets<StandardMaterial>>()
+                .len()
         }
     }
 
