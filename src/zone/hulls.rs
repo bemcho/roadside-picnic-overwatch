@@ -181,7 +181,9 @@ pub(crate) fn occupant_effect(
     };
     match kind {
         // The galosh's deck hovers over the scalding ground, moving or
-        // standing; whoever rides it (the stalker, Kirill, Tender) is unhurt.
+        // standing; the stalker aboard it (and any body judged with
+        // `ride: Some(Galosh)`) is unhurt. Companions are judged on foot
+        // (`ride: None` in `bodies`), so Chapter 1's seated crew still scorch.
         AnomalyKind::HeatPatch if hull == HullKind::Galosh => Effect::None,
         // The heat reaches only a crew that stops on it.
         AnomalyKind::HeatPatch if victim.moving => Effect::None,
@@ -842,6 +844,15 @@ mod tests {
             struck.iter().map(|s| (s.vehicle, s.effect)).next(),
             Some((car, HullEffect::Wreck))
         );
+        assert!(!drained::<crate::player::Died>(&mut world).is_empty());
+    }
+
+    #[test]
+    // Stepping off the galosh onto the patch is on foot again: it scorches.
+    fn the_stalker_who_steps_off_the_galosh_onto_heat_scorches() {
+        let (mut world, _, stalker) = zone_with(AnomalyKind::HeatPatch, HullKind::Galosh, 1.0);
+        world.entity_mut(stalker).remove::<Driving>();
+        run(&mut world, 40);
         assert!(!drained::<crate::player::Died>(&mut world).is_empty());
     }
 

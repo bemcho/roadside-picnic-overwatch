@@ -2350,10 +2350,12 @@ the stalker stands still.
 
   Occupant, judged at the seat (car 1.0 m, carrier 1.6 m, galosh deck
   1.25 m): a bald or grinder kills as on foot whatever the hull; heat
-  spares a moving vehicle's crew, and the galosh's crew (the stalker,
-  Kirill, Tender) moving or stopped, since the deck hovers over the
-  scalding ground (stepping off onto the patch is on foot again, and
-  scorches); the cobweb never reaches a rider; behind a
+  spares a moving vehicle's crew, and the stalker aboard the galosh
+  (any body judged with `ride: Some(Galosh)`) moving or stopped, since the
+  deck hovers over the scalding ground (stepping off onto the patch is on
+  foot again, and scorches). Companions are judged on foot (`bodies` gives
+  them `ride: None`), so Chapter 1's seated Kirill and Tender still scorch
+  under a stopped galosh (queued in `todo-new.md`); the cobweb never reaches a rider; behind a
   closed hull (the car's Faraday cage) nothing else does; the open galosh's
   crew is judged as on foot (heat excepted), so the shimmer still takes a
   moving galosh's crew and spares a still one. A rider is never maimed or shoved: the
