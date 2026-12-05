@@ -20,6 +20,7 @@ use super::dropped::{Dropped, Grace, lay_down};
 use super::inventory::{Inventory, Weight};
 use super::nuts::aim::{landing_point, may_throw};
 use super::nuts::{Landing, NutLanded, Thrower, landing_on, lies_within};
+use super::reveal::Reveal;
 use crate::player::{Galosh, Player};
 use crate::save::SaveRestored;
 use crate::world::TERRAIN_HALF_SIZE;
@@ -49,7 +50,7 @@ pub(super) fn find_by_landing(
         let point = Vec3::new(at.x, 0.0, at.y);
         for (anomaly, kind, center, link) in &anomalies {
             if lies_within(kind, center, link, point) {
-                commands.entity(anomaly).insert(Found);
+                commands.entity(anomaly).insert((Found, Reveal::new()));
             }
         }
     }
@@ -154,7 +155,7 @@ pub(super) fn throw_carried(
             .map(|(entity, anomaly, ..)| (entity, anomaly.kind, anomaly.index));
         // Whatever lies under the landing is given away, wet or dry, recorded or not.
         if let Some((anomaly, ..)) = into {
-            commands.entity(anomaly).insert(Found);
+            commands.entity(anomaly).insert((Found, Reveal::new()));
         }
         // The nut's own rule for what it lands on.
         let (on, _) = landing_on(into.map(|(entity, kind, _)| (entity, kind)), wet);
@@ -449,6 +450,10 @@ mod tests {
             .id();
         throw(&mut app, item, 8.0, 0.0);
         assert!(app.world().get::<Found>(bald).is_some());
+        assert!(
+            app.world().get::<Reveal>(bald).is_some(),
+            "and shows its limits for a moment"
+        );
         let discharges = drain::<AnomalyDischarged>(&mut app);
         assert_eq!(discharges.len(), 1);
         assert_eq!(discharges[0].index, 4);

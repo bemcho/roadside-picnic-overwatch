@@ -56,6 +56,10 @@ pub const HUD_FREE_CAMERA: &str = "FREE CAMERA - P or C: follow the stalker";
 pub const HUD_LIFT: &str = "F: lift the full empty";
 pub const HUD_STASH: &str = "F: put carried items in the stash";
 pub const HUD_RETRIEVE: &str = "F: retrieve the last item from the stash";
+/// A few steps from the stash locker, out of F's reach: what F will do there.
+pub const HUD_STASH_TIP: &str = "Step up to the stash locker: F puts what you carry in the stash";
+pub const HUD_RETRIEVE_TIP: &str =
+    "Step up to the stash locker: F takes back the last thing stored";
 pub const HUD_ENTER_VEHICLE: &str = "Press F to enter vehicle";
 /// The rescue helicopter's menu by its pad, and the call out in the Zone.
 pub const RESCUE_MENU_TITLE: &str = "EXTRACT FROM THE ZONE";
@@ -98,7 +102,7 @@ Shadow|SHADOW|A tyre shadow points toward the sun.|Silent.|Harmless.
 Lightning|GREEN LIGHTNING|Lilac sparks precede bolts; linked arcs leave glass streaks.|Rising buzz, crack and thunder.|Strikes every 9 s, even nuts; the prone are safe.
 HeatPatch|HEAT PATCH|Wavering air over cracked, dry soil.|A whine; dry grass crackles underfoot.|A nut glows. Flesh scorches after 2.5 seconds.
 CrawlingShimmer|CRAWLING SHIMMER|A drifting, refracting lump of air.|Ticks like a clock.|Takes whatever moves; hold perfectly still.
-WATCH THE GROUND.  TEST WITH A NUT.  COME BACK ALIVE."#;
+SOME GIVE NO SIGN UNTIL SOMETHING FALLS IN.  WATCH THE GROUND.  TEST WITH A NUT.  COME BACK ALIVE."#;
 
 pub const ARTIFACT_READOUT_LABEL: &str = "RECOVERED ARTIFACT";
 

@@ -160,3 +160,52 @@ fn a_saved_prop_resolves_by_its_baked_spot() {
     let spot = baked_spot(stone).expect("baked");
     assert_eq!(resolve_prop(stone, spot), Some(stone));
 }
+
+#[test]
+// The hangar's loose props are carryable rows past every baked one: a save
+// finds one by its id and spot, a wrong spot or an id past the table finds
+// none, and a baked id still resolves as before.
+fn a_hangar_prop_resolves_by_its_id_and_spot() {
+    let first = LOOSE_FIRST;
+    let spot = baked_spot(first).expect("the first loose prop");
+    assert_eq!(resolve_prop(first, spot), Some(first));
+    assert_eq!(resolve_prop(first, spot + Vec2::X * 0.4), Some(first));
+    assert_eq!(resolve_prop(first, spot + Vec2::X * 3.0), None, "moved");
+    assert_eq!(resolve_prop(u16::MAX, spot), None, "no such prop");
+    assert_eq!(carryable(u16::MAX), None);
+    let last = LOOSE_FIRST + u16::try_from(LOOSE_PROPS.len()).expect("few") - 1;
+    assert!(carryable(last).is_some());
+    assert!(carryable(last + 1).is_none(), "one past the table");
+}
+
+#[test]
+// A hangar prop is put down and taken up through `PlacedProps` like a baked
+// one, and a big one gets its pillars back wherever it lies.
+fn a_hangar_prop_can_be_placed_and_a_big_one_is_solid() {
+    use crate::zone::carry::{Placed, PlacedProps};
+    let small = (LOOSE_FIRST..)
+        .zip(LOOSE_PROPS)
+        .find(|(id, _)| carryable(*id).is_some_and(|(_, weight)| weight == Weight::Small))
+        .map(|(id, _)| id)
+        .expect("a small loose prop");
+    let big = (LOOSE_FIRST..)
+        .zip(LOOSE_PROPS)
+        .find(|(id, _)| carryable(*id).is_some_and(|(_, weight)| weight == Weight::Big))
+        .map(|(id, _)| id)
+        .expect("a big loose prop");
+    let mut placed = PlacedProps::default();
+    for row in [small, big] {
+        assert!(placed.put(Placed {
+            row,
+            at: Vec2::new(5.0, 6.0),
+            yaw: 0.5,
+        }));
+    }
+    assert!(placed.contains(small) && placed.contains(big));
+    assert!(
+        row_pillars(small).is_none(),
+        "a small one is stepped through"
+    );
+    assert!(row_pillars(big).is_some(), "a big one stands solid");
+    assert!(placed.lift(big) && !placed.contains(big));
+}

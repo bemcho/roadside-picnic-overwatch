@@ -64,9 +64,10 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **F** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
   stuck with you aboard (in time); in Chapter 1, by the full empty, lift it; on foot within 2 m of the stash
-  locker in the hangar (when no vehicle is at least as near), unload everything you carry into
+  locker in the hangar, beside the field-notes poster (when no vehicle is at least as near),
+  unload everything you carry into
   it (up to 64 things; the count of artifacts taken stays), or with empty hands
-  take the last thing stored back if a slot is free; **W/S** to accelerate/reverse, **A/D** to steer, **Space** to brake
+  take the last thing stored back if a slot is free (a tip names which, from 4 m); **W/S** to accelerate/reverse, **A/D** to steer, **Space** to brake
 - **1–9** — by the rescue helicopter on its pad east of the hangar: send it to
   extract that item (for now the armored car) from the Zone
 - **H** — out in the Zone on Institute business (not through the crawl hole):
@@ -94,7 +95,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
   leaves the artifact lying and says so. **Tab** (list open) chooses a thing, **U**
   puts it down where you stand and **J** throws it (see below); list closed: the
   last one taken. You take a thing back by stepping away and walking onto it; the
-  hangar's stash locker (**E**) is the other place to leave things. Dying drops it all where you fall
+  hangar's stash locker (**E**) is the other place to leave things; loose boots,
+  gas masks and the like lie about the hangar floor, its lab table and the west
+  yard (a lead canister or boards need a helper). Dying drops it all where you fall
 - **J** — throw a small carried thing toward the pointer (on foot or from the
   galosh's deck; the list's Tab choice, else the last one taken): it flies to
   where the aim ring would lie (12 m at most) and lies there like a dropped
@@ -115,6 +118,18 @@ stalker's world position (X, Y, Z in meters; Y is up).
   pins, saved with the game, never revealing anything
 - **N** — mute / unmute game audio
 - **F7** — lift / restore the fog of war (for testing)
+- **Anomalies and the eye** — the forces and the jelly are visible; only one in
+  three of the cobwebs, ghosts, shadows and shimmers show anything (the rest
+  are found by what they do). A nut, stone or thrown or put-down thing coming
+  down in any anomaly, the stalker's death in it, or the stalker or their car
+  coming into it (judged at their height, and only when their own step crosses
+  the current footprint's edge: a jump over a low one, a shimmer drifting over
+  a stalker standing still or stepping away, and the rescue flight home are
+  no entry), traces its true outline over the ground for 6 s (then 2 s of
+  fade); nothing is saved or
+  pencilled by that, a load or a respawn clears the traces behind in the frame
+  it arrives and counts the place it puts them as where they start, and stones
+  put down with R or U lie outside the footprint and start no clock
 - **K** — highlight every anomaly, and ring and name every artifact still lying in the Zone (for testing)
 - **F5** — pause and open the save list (six slots; a used one asks before
   overwriting). The autosave also writes every minute, after danger (an

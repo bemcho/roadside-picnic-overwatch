@@ -13,6 +13,7 @@ use super::anomalies::{
     STRIKE_PERIOD, Sleep, Victim, effect, phase, wake,
 };
 use super::field::{AnomalyField, FieldHit};
+use super::footprint::SizeClass;
 use super::hulls::{HullEffect, machine_effect};
 use super::tells::Drift;
 pub(crate) use super::tells::{Bubble, Torn};
@@ -191,6 +192,8 @@ pub(crate) struct Sensed {
     pub was: Stir,
     /// How big it is against its kind's usual (`Anomaly::variety`).
     pub variety: f32,
+    /// Its size class, which sets how far its sounds carry.
+    pub class: SizeClass,
 }
 
 /// Every anomaly with what it is doing, for what senses it.
@@ -281,6 +284,7 @@ impl Senses<'_, '_> {
                 stir: stir_at(now),
                 was: stir_at(before),
                 variety: anomaly.variety(),
+                class: SizeClass::of(anomaly.footprint()),
             })
         })
     }

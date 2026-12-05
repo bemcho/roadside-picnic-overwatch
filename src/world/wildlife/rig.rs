@@ -31,6 +31,17 @@ mod tests {
     }
 
     #[test]
+    fn grinder_counter_rotates_the_shoulders_and_hindquarters() {
+        let forward = Bone::Head(Vec3::new(0.0, 0.36, 0.45));
+        let rear = Bone::Head(Vec3::new(0.0, 0.36, -0.45));
+        let spin = |bone, side| (wrung_joint(bone, side).rotation * Vec3::X).y;
+        assert!(spin(forward, 1.0) > 0.5);
+        assert!(spin(rear, 1.0) < -0.5);
+        assert!(spin(forward, -1.0) < -0.5);
+        assert_eq!(wrung_joint(Bone::Body, 1.0), Transform::IDENTITY);
+    }
+
+    #[test]
     fn grounded_steps_plant_one_foot_and_lift_the_other() {
         let terrain = Terrain::new();
         let mut motion = Wildlife::new(Kind::Heron, route(), None);
@@ -726,12 +737,26 @@ fn bone_pose(
     }
 }
 
-/// The creatures whose rigs follow their motion: not one a gun brought down.
+/// Keep the middle of the trunk anchored and counter-rotate the shoulders
+/// and hindquarters around the body axis. The mesh weights blend the joints.
+fn wrung_joint(bone: Bone, side: f32) -> Transform {
+    let pivot = bone.pivot();
+    let rotation = Quat::from_rotation_z(side * 0.6 * (pivot.z / 0.45).clamp(-1.0, 1.0));
+    let axis = Vec3::Y * 0.36;
+    Transform::from_translation(axis + rotation * (pivot - axis)).with_rotation(rotation)
+}
+
+/// Live rigs and bodies bent by a grinder.
 type Posed<'w, 's> = Query<
     'w,
     's,
-    (&'static Wildlife, &'static Transform, &'static Articulation),
-    (Without<VisualPart>, Without<Downed>),
+    (
+        &'static Wildlife,
+        &'static Transform,
+        &'static Articulation,
+        Option<&'static Downed>,
+    ),
+    Without<VisualPart>,
 >;
 
 pub(in crate::world) fn pose_wildlife(
@@ -741,7 +766,17 @@ pub(in crate::world) fn pose_wildlife(
     mut parts: Query<(&mut Transform, Option<&mut Visibility>), With<VisualPart>>,
 ) {
     let camera = camera.single().ok();
-    for (motion, at, rig) in &wildlife {
+    for (motion, at, rig, down) in &wildlife {
+        if let Some(down) = down {
+            if let Some(side) = down.wring_side() {
+                for &(bone, entity) in &rig.joints {
+                    if let Ok((mut transform, _)) = parts.get_mut(entity) {
+                        transform.set_if_neq(wrung_joint(bone, side));
+                    }
+                }
+            }
+            continue;
+        }
         if camera.is_some_and(|camera| {
             at.translation.distance_squared(camera.translation) > (rig.distance + 27.0).powi(2)
         }) {
