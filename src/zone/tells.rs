@@ -428,21 +428,23 @@ fn cobweb(parent: &mut EntityCommands, (meshes, materials): Looks, at: Vec3, sho
         })
     });
     let strand = shown.then(|| meshes.add(Cylinder::new(0.006, 1.0)));
-    for (low, high) in garage::cobweb_threads() {
-        let (low, high) = (low - at, high - at);
-        let along = (high - low).normalize_or(Vec3::Y);
-        let transform = Transform::from_translation((low + high) / 2.0)
-            .with_rotation(Quat::from_rotation_arc(Vec3::Y, along))
-            .with_scale(Vec3::new(1.0, low.distance(high), 1.0));
-        let thread = parent.with_child((Thread, transform, Visibility::Hidden));
-        if let (Some(strand), Some(silver)) = (&strand, &silver) {
-            thread.insert((
-                Mesh3d(strand.clone()),
-                MeshMaterial3d(silver.clone()),
-                NotShadowCaster,
-            ));
+    parent.with_children(|children| {
+        for (low, high) in garage::cobweb_threads() {
+            let (low, high) = (low - at, high - at);
+            let along = (high - low).normalize_or(Vec3::Y);
+            let transform = Transform::from_translation((low + high) / 2.0)
+                .with_rotation(Quat::from_rotation_arc(Vec3::Y, along))
+                .with_scale(Vec3::new(1.0, low.distance(high), 1.0));
+            let mut thread = children.spawn((Thread, transform, Visibility::Hidden));
+            if let (Some(strand), Some(silver)) = (&strand, &silver) {
+                thread.insert((
+                    Mesh3d(strand.clone()),
+                    MeshMaterial3d(silver.clone()),
+                    NotShadowCaster,
+                ));
+            }
         }
-    }
+    });
 }
 
 /// A ghost's dust devil and the planks it circles, `variety` times the
