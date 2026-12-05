@@ -1331,10 +1331,13 @@ mod tests {
         assert_eq!(scans.plan(4.0).evict, ["b"]);
         scans.note_usage(gib(5.3), gib(6.0));
         assert!(scans.respawn_room());
+        // The base has landed; admissions are held for the settle, then a scan may come in.
+        scans.respawned(5.0);
+        let settled = 5.0 + RESPAWN_SETTLE_SECONDS;
         scans.estimate_exact("c", 100 * MB);
-        fake_loaded(&mut scans, "keep", 100 * MB, 5.0);
+        fake_loaded(&mut scans, "keep", 100 * MB, settled);
         assert!(
-            scans.plan(6.0).evict.is_empty(),
+            scans.plan(settled + 1.0).evict.is_empty(),
             "room shows: nothing more leaves"
         );
     }
