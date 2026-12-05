@@ -36,9 +36,7 @@ use bevy::prelude::*;
 use crate::assets::zone::{ZoneDecal, ZoneProp};
 use crate::player::{Mired, Player};
 use crate::states::AppState;
-use crate::zone::carry::PlacedProps;
-use crate::zone::inventory::{Inventory, Weight};
-use crate::zone::locker::Stored;
+use crate::zone::inventory::Weight;
 
 use super::base::{LOOSE_PROPS, loose_pillars};
 use super::collision::{Collider, Pillar, Unclimbable};
@@ -561,16 +559,8 @@ impl Plugin for DressingPlugin {
                     .before(crate::player::move_player)
                     .run_if(in_state(AppState::InGame)),
             )
-            // Also while paused: a save loaded in place moves props back.
-            .add_systems(
-                Update,
-                (moved::hide_moved_rows, moved::draw_placed_props)
-                    .run_if(resource_exists::<DressingTiles>)
-                    .run_if(resource_exists::<Inventory>)
-                    .run_if(resource_exists::<PlacedProps>)
-                    .run_if(resource_exists::<Stored>),
-            )
             .add_systems(OnExit(AppState::InGame), stop_dressing);
+        moved::add_systems(app);
     }
 }
 

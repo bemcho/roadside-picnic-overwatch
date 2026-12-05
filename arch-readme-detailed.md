@@ -694,7 +694,9 @@ sequenceDiagram
 - **Why a load is a respawn**: "every `Respawn` reader (most run only in
   `InGamePhase::Running`) clears what the load replaces in the same frame";
   `begin_load` resumes first, and `restore_progress` runs after them in
-  PostUpdate, "so the respawn's hangar spot never wins". `apply_load` runs in
+  PostUpdate in `RestoreProgress`, "so the respawn's hangar spot never wins".
+  Dressing reconciles saved props after that set and before transform
+  propagation. `apply_load` runs in
   `StateTransition` after `StateTransitionSystems::EnterSchedules`: in the
   frame the game resumes, before its Update, so the old game runs no frame
   between choosing a load and its respawn (in PreUpdate, gated on Running, it
@@ -2945,7 +2947,13 @@ Why it is built this way:
   save's `dropped` lines restore `Dropped`. J (`ThrowItem`, `zone/thrown.rs`)
   takes the same `lay_down` path at the aim reticle's landing point, with a
   cosmetic `Flight` arc on the entity that `place_dropped` skips. `Grace` holds a just-dropped
-  thing out of `collect_on_foot` until the stalker steps out of its reach once.
+  thing out of `collect_on_foot` until the stalker steps out of its reach once;
+  a thing a wet or off-map throw sent home is held for `RETURN_SETTLE_SECONDS`
+  (`Grace::settle`, ticked by `collect_on_foot`) instead, since it lies at its
+  baked spot, not in `Dropped`. R's stone throw reuses `Flight` and `fly_thrown`:
+  `carry_props` writes `StoneThrown`, `world/dressing/moved.rs`
+  `launch_thrown_stones` flies the drawn placed stone (collider off until
+  `solidify_landed_stones`).
   The list (`ui/inventory.rs`) is `InventoryView`, a sub-state of
   `InGame` apart from `InGamePhase` so the game runs on under it;
   `toggle_pause` ignores an Esc while it is open. The save's `carried` line
@@ -2970,10 +2978,11 @@ Why it is built this way:
   oldest going home) or stashed (`Stored`, the hangar locker), and a row is
   "moved" when it is in any of the three (`is_moved` also consults `Stored`). The baked entity is hidden and its collider lifted while
   moved, not despawned, because tiles stream and a load in place can move a
-  prop home again; placed props are separate entities (`Carryable {
-  placed: true }`) under the dressing root, rebuilt from the list on each
-  change, because a carried prop may be put down in a tile far from its
-  own. `drop_on_death` places carried props on the drop ring instead of
+  prop home again. Placed props are separate entities (`Carryable {
+  placed: true }`) under the dressing root, because a carried prop may be
+  put down in a tile far from its own. Each mark keeps its entity and any
+  flight while its row, position and yaw match. A save restore places the
+  saved marks on the ground that frame. `drop_on_death` places carried props on the drop ring instead of
   releasing them, so where they fell is saved.
   The hangar's loose props (`world/base/props.rs::LOOSE_PROPS`) are carryable
   rows too, with ids from `dressing::LOOSE_FIRST` (0xFF00) up: `baked_row(id)`,

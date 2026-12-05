@@ -119,6 +119,7 @@ impl Plugin for ZonePlugin {
             .add_message::<dropped::DropItem>()
             .add_message::<dropped::Laid>()
             .add_message::<thrown::Landed>()
+            .add_message::<carry::StoneThrown>()
             .add_message::<thrown::ThrowItem>()
             .add_message::<thrown::ThrowAt>()
             .add_message::<thrown::Thrown>()

@@ -87,14 +87,15 @@ deterministically from fixed seeds and placements. Only the player's progress
 is saved, in seven slot files (`save/slots.rs`: the autosave and Save 1 to 6).
 The splash's load list (`ui/saves.rs`, `SaveMenu::Load`) puts the chosen save
 into `SavedProgress` before entering the Zone (`--continue` takes the newest,
-`--new` none); `restore_progress` (PostUpdate) applies it (the `Explored` grid,
+`--new` none); `restore_progress` (PostUpdate, `RestoreProgress` set) applies it (the `Explored` grid,
 `WorldClock`, the stalker's, car's and carrier's transforms, the found
 anomalies, `Chapter` and `Finished`) and removes it. Loading over a running
 Zone is a respawn with the save on top: `LoadSave` -> `begin_load`
 (PostUpdate: resume) -> `apply_load` (`StateTransition`, right after the
 resume and before Update, so the old game runs no frame in between: `Respawn`,
 so every reader clears what the save replaces, then `SavedProgress`) ->
-`restore_progress`. Saving goes through
+`restore_progress`. Dressing reconciles the restored placed props in the same
+PostUpdate before transform propagation. Saving goes through
 `SaveTo(Slot)`: the F5 list writes a player slot, and `request_autosave`
 (`Last`) the autosave every 60 s, after danger (`save/autosave.rs`) and on an
 `AppExit` message; `save_progress` writes each slot atomically (temporary
@@ -1661,8 +1662,11 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
   the stalker). A big thing needs a `Helper` (Kirill, Tender) or the galosh
   within 4 m. R's `carry_props` (`zone/carry.rs`) writes the same two
   messages for a dressing prop (`Hoard::Prop`, never claimed); a prop put
-  down joins `PlacedProps` (resource, saved), which `world/dressing/moved.rs`
-  follows, so a load in place needs no message either. A carried cairn stone is thrown by R to `nuts::aim::landing_point` (the aim reticle's point) instead of put 1 m ahead.
+  down joins `PlacedProps` (resource, saved). `world/dressing/moved.rs`
+  reconciles changed marks and reseats every mark on `SaveRestored`. R throws
+  a cairn stone to the aim reticle when it is more than 1 m away. A dry J
+  stone throw uses the same placed-prop arc (`StoneThrown`,
+  `moved::launch_thrown_stones`, `zone/thrown.rs` `Flight`).
 - Ask where the anomalies reach through `zone::field`: `AnomalyField` (a
   `SystemParam`: `edge_distance`, `within`, `near`) over every anomaly, found
   or not, or the pure `footprint_offset` / `footprint_edge` that `effect`
@@ -1678,8 +1682,9 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
 - `LoadSave(Progress)`: load a save in place (`ui/saves.rs`; a death on Chapter
   4's walk sends it with the newest save, `ui/death.rs`). `SaveTo(Slot)`: write
   a slot.
-- `SaveRestored`: written by `restore_progress` once a save is back, read the
-  next frame where a load must differ from a death's respawn: the rescue
+- `SaveRestored`: written by `restore_progress` once a save is back. Dressing
+  reads it in the same PostUpdate to settle the saved marks and cancel their
+  flights. Other readers run on the next frame where a load must differ from a death's respawn: the rescue
   helicopter drops its whole errand (a death lets a car on the cable come
   home), Chapter 1 berths its galosh when the save's chapter is not done
   (a respawn leaves a finished chapter alone), and Chapter 4 ends its walk
