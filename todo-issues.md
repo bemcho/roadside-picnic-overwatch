@@ -9,6 +9,29 @@ entry in the same commit as the fix), and report new and open entries to the
 human. Each entry: what is wrong, how it shows, where, when it was found, and a
 suggested fix.
 
+## Frame trace cannot measure per-frame CPU cost
+
+- **What:** `src/frame_trace.rs` writes elapsed frame time, scan traffic,
+  delayed GPU timestamps, VRAM and shadow quality to the nine-column
+  `--trace-frames` CSV. It has no CPU timing, so existing traces cannot
+  reconstruct per-frame process CPU or main-app CPU work; elapsed frame
+  intervals also include waiting and scheduling.
+- **Where / when:** 2026-12-05, Avatar A11's matched before/after acceptance.
+  The worker used the external observer
+  `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-05-avatar-A11-factory/measurements/sample_frame_cpu.py`.
+  It samples Linux's cumulative game-process CPU clock on trace flush
+  notifications, records coalesced rows, and only attributes CPU deltas to
+  adjacent frame indices. This approximates total process CPU across
+  threads, with notification timing uncertainty; it is neither main-app
+  wall time nor isolated physics-step cost.
+- **Suggested fix:** Add a backward-compatible opt-in CPU trace (or a separate
+  versioned file/explicit flag), with timestamps at the actual frame
+  boundary and named CPU metric and units. Keep the existing nine columns
+  unchanged for TraceLab and current readers. If exposing `MainCpuTime`
+  and process CPU, distinguish those measurements and retain the existing
+  elapsed and GPU timings. Test inactive/default behavior and verify paired
+  captures on the same exact executable.
+
 ## No tree crown-card bake for a new canopy species
 
 - **What:** The canopy accepts a low tier, but `tools/` has no repeatable way

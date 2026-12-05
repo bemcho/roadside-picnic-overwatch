@@ -28,7 +28,10 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use crate::player::{Driving, Galosh, Player, Respawn, fly_galosh, interact_vehicle, spawn_galosh};
+use crate::player::{
+    Driving, ExclusiveAvatarPose, Galosh, Player, Respawn, fly_galosh, interact_vehicle,
+    spawn_galosh,
+};
 use crate::save::SaveRestored;
 use crate::states::{AppState, CutScene, InGamePhase};
 use crate::world::{Explored, Terrain, WorldClock, borscht};
@@ -306,13 +309,16 @@ const LIFT_REACH: f32 = 2.0;
 #[derive(Message)]
 struct LiftEmpty;
 
+type OnFoot = (With<Player>, Without<Driving>, Without<ExclusiveAvatarPose>);
+
 /// In the Garage an E on foot by the full empty lifts it: the key is taken
 /// before `interact_vehicle` reads it, or a galosh parked beside the empty
-/// would take the stalker aboard instead.
+/// would take the stalker aboard instead. Physical recovery owns a downed
+/// stalker, so the player can lift the empty only after that owner releases.
 fn claim_lift(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     chapter: Res<Chapter>,
-    stalkers: Query<&Transform, (With<Player>, Without<Driving>)>,
+    stalkers: Query<&Transform, OnFoot>,
     mut lifts: MessageWriter<LiftEmpty>,
 ) {
     if chapter.stage != Stage::Garage || !keys.just_pressed(KeyCode::KeyE) {
@@ -680,13 +686,37 @@ mod tests {
                 ..Chapter::starting(0.0)
             })
             .add_systems(Update, claim_lift);
-        app.world_mut().spawn((
-            Player::default(),
-            Transform::from_translation(garage::full_empty() + Vec3::X),
-        ));
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Transform::from_translation(garage::full_empty() + Vec3::X),
+                crate::player::ExclusiveAvatarPose,
+            ))
+            .id();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::KeyE);
+        app.update();
+        assert!(
+            app.world().resource::<Messages<LiftEmpty>>().is_empty(),
+            "physical recovery owns the actor, so E cannot lift the full empty"
+        );
+        assert!(
+            app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .just_pressed(KeyCode::KeyE),
+            "a blocked lift must not consume the input"
+        );
+
+        // A completed physical recovery removes the exclusive marker.
+        app.world_mut()
+            .entity_mut(player)
+            .remove::<crate::player::ExclusiveAvatarPose>();
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(KeyCode::KeyE);
+        keys.clear();
+        keys.press(KeyCode::KeyE);
         app.update();
         let keys = app.world().resource::<ButtonInput<KeyCode>>();
         assert!(

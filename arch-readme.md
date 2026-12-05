@@ -857,8 +857,9 @@ Stride anchors fade out before idle anchors are acquired. Pause and the initial
 death handoff retain the last displayed planted pose without advancing clip or
 blend clocks; a culled rig that loses planting eligibility discards that
 snapshot. The authored death writer remains the last transform writer.
-`ExclusiveAvatarPose` on the player yields that correction to a future action or
-physics owner, which must also take ownership of the animation graph.
+`ExclusiveAvatarPose` on the player yields that correction to native physical
+recovery, which also takes control of the player's animation graph and releases
+it after a supported get-up or lifecycle reset.
 
 A dying body's motion (`Dying`, `player/animation/dying.rs`) is a pure curve per
 `DeathMotion`, laid over the clip by `DeathPoseSystems` in `PostUpdate`
@@ -921,9 +922,10 @@ second one from the same render interval. Only a confirmed actual impact
 stops its autonomous vehicle and holds it nearby until the body clears.
 When that hull alone blocks recovery, a bounded, collision-checked retreat
 along its existing lane can clear the reserve without moving the avatar.
-Pause, load/respawn and authored
-death preserve their existing authorities; save records a supported logical
-standing point, not physical joints. The opt-in natural-impact aid supplies
+Boarding, new rescue requests and the Chapter 1 full-empty lift respect
+the physical owner until recovery releases it. Pause, load/respawn and
+authored death preserve their existing authorities; save records a supported
+logical standing point, not physical joints. The opt-in natural-impact aid supplies
 ordinary mover/airborne startup conditions.
 
 ### Armored vehicle code path
