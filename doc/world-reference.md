@@ -77,14 +77,26 @@ under the pencil and fog layers, lifted by `cover_sites`; the rectangles in
 map pixels were measured once from `doc/Roadside_map.jpg` by
 `tools/bake_site_covers.py`, which writes `src/world/site_covers.rs`; a site
 the map paints nothing for has no row and no cover; the Golden Sphere has two
-rows, its icon and its name, so the base map's "Meat Grinder" label beside
-the icon stays whole as painted, and a test, `every_site_cover_names_a_zone_site_and_lies_on_the_map`,
-keeps the index keys honest) until the stalker has
+rows, its icon and its name; the test
+`every_site_cover_names_a_zone_site_and_lies_on_the_map` keeps the index keys
+honest) until the stalker has
 come within `SITE_REACH` = 10 m of the edge of the circle of radius
 `half_meters().max_element()` round the site's model (`world::SitesFound`,
 `places::find_sites`, index among the landmarks; `sites::zone_spots`, worked
 out once). A Chapter 4 retry keeps the sites the fatal try came near
 (`save::retry`).
+**The base map's own marks stay** (user ruling 2026-12-05): a cover hides a
+site's icon and name, never the map's own art, so the "Meat Grinder" label and
+the yellow lightning triangle at the quarry rim (Chapter 4's annotations, which
+name two anomalies and sit with the red story route), the lettering "THE
+QUARRY" and the Ridge's painted peaks are painted from the first frame. The
+bake script holds their rectangles in `AUTHORED_MARKS` and refuses to write a
+table whose covers reach any of their ink (the four marks' ink counts, and the
+count under a cover, are printed on every run), and the same rectangles go into
+`src/world/site_covers.rs` (test only) so the gate's
+`no_site_cover_hides_an_authored_base_map_mark` catches a hand-added cover that
+smokes one of them over. The fog of war still hides whatever the stalker has
+not surveyed: these marks are painted, not revealed.
 Harmont's sites and the hangar are never covered. Tests
 `a_zone_site_shows_within_ten_metres_of_its_edge`,
 `harmont_and_the_hangar_are_never_covered`,

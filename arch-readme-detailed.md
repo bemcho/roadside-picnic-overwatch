@@ -2778,7 +2778,14 @@ lines). Each painted Zone site (icon and name) wears a smoke `MapSiteCover`
 node, sized from the baked `SITE_COVERS` rectangles
 (`tools/bake_site_covers.py` -> `world/site_covers.rs`; two rows where one box
 would cut a neighbouring label), until `SitesFound` lists the site
-(`places::find_sites`, `cover_sites`); it is saved as the `sites` line.
+(`places::find_sites`, `cover_sites`); it is saved as the `sites` line. Only
+the sites' own icons and names are covered: the base map's own marks stay
+painted from the first frame (user ruling 2026-12-05), so the script also holds
+the "Meat Grinder" label and the lightning triangle at the quarry rim, the
+"THE QUARRY" lettering and the Ridge's peaks in `AUTHORED_MARKS`, fails to bake
+a cover over any of their ink (it prints each mark's ink and how much of it a
+cover hides), and writes the same rectangles into `site_covers.rs` for the
+test-only guard `no_site_cover_hides_an_authored_base_map_mark` (`world/sites.rs`).
 
 **The locator ring** (`ui/locator.rs`) is a world-space mesh, not a UI node: 96
 segments laid every frame on the rendered ground, read from a `MeshPatch` of the

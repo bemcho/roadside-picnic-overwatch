@@ -4,8 +4,11 @@
 //! pencilled on it by hand: a rough loop a few metres off and only roughly
 //! its size, with its name, so the map is a guide, not a guarantee. Only the
 //! stalker's own acts find one. Each Zone site's painted place wears smoke
-//! until he has come within 10 m of it (`MapSiteCover`). The fog
-//! covers the pencil too, over ground not surveyed.
+//! until he has come within 10 m of it (`MapSiteCover`); the base map's own
+//! marks -- the Meat Grinder label and lightning triangle, the quarry's
+//! lettering, the Ridge's peaks -- stay painted from the start, and the baked
+//! `AUTHORED_MARKS` rectangles beside `SITE_COVERS` (test only) keep a cover
+//! off their ink. The fog covers the pencil too, over ground not surveyed.
 //!
 //! The fog is a small texture, one texel per survey cell, stretched over the
 //! map; linear filtering softens its edges. It is redrawn only when the map

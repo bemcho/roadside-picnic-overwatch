@@ -1228,7 +1228,8 @@ fn train_pose() -> Transform {
 mod tests {
     use super::*;
     use crate::world::{
-        Body, MAP_SIZE, SITE_COVERS, STEP_HEIGHT, TERRAIN_HALF_SIZE, Terrain, push_out,
+        AUTHORED_MARKS, Body, MAP_SIZE, SITE_COVERS, STEP_HEIGHT, TERRAIN_HALF_SIZE, Terrain,
+        push_out,
     };
 
     // The baked covers key on the index in LANDMARKS, so a reorder must not slip by.
@@ -1239,6 +1240,26 @@ mod tests {
             assert!(zone.contains(&index), "cover {index} is not a Zone site");
             assert!(0.0 <= x0 && x0 < x1 && x1 <= MAP_SIZE.x, "cover {index} x");
             assert!(0.0 <= y0 && y0 < y1 && y1 <= MAP_SIZE.y, "cover {index} y");
+        }
+    }
+
+    // The base map's own marks stay painted from the start (user ruling 2026-12-05): a cover may
+    // smoke over a site's icon and name, never over the Meat Grinder label, the lightning triangle,
+    // the quarry's lettering or the Ridge's peaks. The bake script measures the marks' ink; this
+    // keeps a hand-added cover honest when the script is not rerun.
+    #[test]
+    fn no_site_cover_hides_an_authored_base_map_mark() {
+        assert_eq!(AUTHORED_MARKS.len(), 4, "the four marks the ruling keeps");
+        for &(name, [x0, y0, x1, y1]) in AUTHORED_MARKS {
+            assert!(0.0 <= x0 && x0 < x1 && x1 <= MAP_SIZE.x, "{name} x");
+            assert!(0.0 <= y0 && y0 < y1 && y1 <= MAP_SIZE.y, "{name} y");
+            for &(index, [cx0, cy0, cx1, cy1]) in SITE_COVERS {
+                let apart = cx1 <= x0 || x1 <= cx0 || cy1 <= y0 || y1 <= cy0;
+                assert!(
+                    apart,
+                    "cover {index} lies over {name}, which stays painted from the start"
+                );
+            }
         }
     }
 
