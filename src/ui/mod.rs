@@ -9,7 +9,7 @@ mod inventory;
 mod locator;
 mod map;
 mod map_pins;
-mod map_view;
+pub(crate) mod map_view;
 pub(crate) use inventory::{Chosen, thing_to_throw};
 pub(crate) use map::{MapOverlay, map_is_open};
 pub(crate) use map_pins::MapDraft;
@@ -41,6 +41,18 @@ use crate::zone::thrown::{ThrowRefused, Thrown};
 use crate::zone::{AnomalyKind, NutPouch, PouchAction, PouchChanged, Stranded, ZoneRun};
 
 const ARTIFACT_READ_RANGE: f32 = 3.2;
+
+/// The keyboard the open map owns: the M toggle, then the arrows' slide, in
+/// that order. The camera's roam is ordered after the set
+/// (`player::camera::map_closed` gates it as well), so the toggle, the slide
+/// and the roam all read the same open state in one frame: the frame the map
+/// opens slides, the frame it closes roams, and no frame does both or neither.
+/// The set stands down for a whole cut scene (`MapArrows.run_if`,
+/// `UiPlugin::build`), the frame one begins and the frame a paused one is
+/// resumed included: in both, the scene's `PreUpdate` swallow has not run, so
+/// its M and arrows would otherwise reach `Update`.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct MapArrows;
 
 pub struct UiPlugin;
 
@@ -138,8 +150,8 @@ impl Plugin for UiPlugin {
         .init_resource::<map_view::MapView>()
         .init_resource::<map_pins::MapDraft>()
         .init_resource::<MapMarks>()
-        // Before the game reads the wheel, clicks and keys the open map takes;
-        // the note's keys come after the click that may have opened the note.
+        // The pointer and the note's keys, before anything in `Update` reads
+        // them; the slide follows the toggle in `Update` (`MapArrows`).
         .add_systems(
             PreUpdate,
             (
@@ -153,7 +165,8 @@ impl Plugin for UiPlugin {
         .add_systems(
             Update,
             (
-                map::toggle_map,
+                map::toggle_map.in_set(MapArrows),
+                map_view::scroll_map.in_set(MapArrows),
                 map::update_map,
                 map::cover_sites,
                 map::pencil_found,
@@ -164,6 +177,17 @@ impl Plugin for UiPlugin {
                 .chain()
                 .run_if(in_state(InGamePhase::Running)),
         )
+        // A cut scene has the screen, and two frames leave its own input
+        // swallow (`story::cutscene::swallow_input`) behind: the frame one
+        // begins (its `PreUpdate` still saw `CutScene::Off`) and the frame a
+        // paused one resumes (the swallow does not run while paused). In both,
+        // M and a held arrow reach `Update`, after `OnEnter(CutScene::Playing)`
+        // has closed the map (`map::close_map`). Gated here, exactly the M
+        // toggle and the arrow slide stand down for the whole scene -- the
+        // toggle could otherwise reopen the map during it (older than the
+        // slide) and the slide would carry a held arrow through it -- and
+        // nothing else about the map changes.
+        .configure_sets(Update, MapArrows.run_if(in_state(CutScene::Off)))
         .add_systems(
             Update,
             (update_hud_stats, update_hud_weather).run_if(in_state(InGamePhase::Running)),
@@ -1244,6 +1268,120 @@ pub(crate) mod tests {
             .set(CutScene::Off);
         app.update();
         assert!(hud_line::<RescuePanel>(&mut app).1, "scene ended");
+    }
+
+    /// Whether the Harmont map shows, read straight from its own visibility.
+    fn map_open(app: &mut App) -> bool {
+        let world = app.world_mut();
+        let mut maps = world.query_filtered::<&Visibility, With<map::MapOverlay>>();
+        maps.single(world)
+            .is_ok_and(|shown| *shown != Visibility::Hidden)
+    }
+
+    /// Where the map's view looks: a share of the whole sheet.
+    fn map_view_state(app: &App) -> map_view::MapView {
+        *app.world().resource::<map_view::MapView>()
+    }
+
+    /// A fresh press of `key` as the frame's only new one: nothing here clears
+    /// `ButtonInput` between frames as `keyboard_input_system` does.
+    fn press_key(app: &mut App, key: KeyCode) {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(key);
+        keys.clear();
+        keys.press(key);
+    }
+
+    #[test]
+    fn a_cut_scene_takes_the_map_arrows_and_the_m_press_that_begins_it() {
+        // The frame a scene begins is the frame its own `PreUpdate` swallow
+        // (`story::cutscene::swallow_input`) misses: it still sees
+        // `CutScene::Off`. `StateTransition` then runs
+        // `OnEnter(CutScene::Playing)` -> `map::close_map`, and `Update`'s
+        // toggle must not put the map back nor let a held arrow slide it.
+        // This app has the real `UiPlugin` and no `swallow_input` at all,
+        // which is that frame at its worst.
+        let mut app = hud_app();
+        app.insert_resource(map_view::MapView {
+            zoom: 2.0,
+            center: Vec2::splat(0.5),
+        });
+        let start = map_view_state(&app);
+        press_key(&mut app, KeyCode::ArrowRight);
+        press_key(&mut app, KeyCode::KeyM);
+        app.update();
+        assert!(map_open(&mut app), "M opened the map");
+        let rested = map_view_state(&app);
+        assert_ne!(
+            rested, start,
+            "the opening frame slides the held arrow's view"
+        );
+
+        // The scene begins while M is pressed and the arrow is held.
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Playing);
+        press_key(&mut app, KeyCode::KeyM);
+        app.update();
+        assert!(
+            !map_open(&mut app),
+            "the scene closed the map, and its first frame's M did not reopen it"
+        );
+        assert_eq!(
+            map_view_state(&app),
+            rested,
+            "nor did the held arrow slide it while the scene opened"
+        );
+
+        // Frames on inside the scene: M stays down, the arrow slides nothing.
+        for frame in 0..3 {
+            press_key(&mut app, KeyCode::KeyM);
+            app.update();
+            assert!(
+                !map_open(&mut app),
+                "M stays down during the scene, frame {frame}"
+            );
+            assert_eq!(
+                map_view_state(&app),
+                rested,
+                "and nothing slides, frame {frame}"
+            );
+        }
+
+        // Pausing inside the scene and resuming it is the frame the shipped
+        // game really leaves open: the scene's own `PreUpdate` swallow does not
+        // run while paused, and on the frame the phase returns to `Running` it
+        // has still not run, so an M pressed then reaches `Update`.
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Paused);
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Running);
+        press_key(&mut app, KeyCode::KeyM);
+        app.update();
+        assert!(
+            !map_open(&mut app),
+            "the resume frame's M does not reopen the map either"
+        );
+        assert_eq!(map_view_state(&app), rested, "and the arrow slides nothing");
+
+        // The scene ends: the map is the player's again, arrow and all.
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Off);
+        press_key(&mut app, KeyCode::KeyM);
+        app.update();
+        assert!(
+            map_open(&mut app),
+            "the map opens again once the scene ends"
+        );
+        assert!(
+            map_view_state(&app).center.x > rested.center.x,
+            "and the held arrow slides it again, from {rested:?} to {:?}",
+            map_view_state(&app)
+        );
     }
 
     #[test]

@@ -193,7 +193,38 @@ centre as a share of the sheet; zoom 1.0, the default view, is the painted map
 filling the frame as before; out to `ZOOM_MIN` = 768/1440 = 0.53, the whole
 world fitting the frame's height, the narrower sheet then centred on the dark
 frame; in to `ZOOM_MAX` 4, a quarter of the painted map's width; 1.3x a notch)
-and a left drag slides the view anywhere on the sheet. The whole map is one sheet
+and a left drag slides the view anywhere on the sheet. The four arrows slide it
+too (`map_view::scroll_map` reads them and `arrow_slide` steps the view, which
+`MapView::slid` applies): half of the visible sheet a second, three times that
+with Shift, a diagonal covered at a straight slide's speed across the frame (its
+two axes normalised first, so a corner is not 1.4x faster), at every zoom and
+clamped to the sheet's edges by the same `clamped` a drag uses, so an axis the
+sheet already fills does not slide at all (the whole world in view slides
+nowhere). The frame's delta is capped at 0.1 s (`SLIDE_MAX_STEP`), so a
+one-second hitch cannot throw the view across the world, and a step that would
+not move the view writes nothing, so an idle map redraws nothing. The slide runs
+in `Update` in `MapArrows`, chained right after the M toggle and before
+`apply_view` (`ui/mod.rs`), so the toggle, the slide and the camera's roam all
+read the open state settled in their own frame: the frame the map opens slides,
+the frame it closes roams, and no frame does both or neither. The set stands
+down for a whole cut scene (`MapArrows.run_if(in_state(CutScene::Off))`,
+`ui/mod.rs`), the frame a scene begins included, and the pause-and-resume frame
+within one too: `begin_cutscene` takes the entry frame's input, but not the
+frame a pause resumes, where the scene's `PreUpdate` swallow has not run either,
+so a held M or arrow could otherwise reopen and slide the map that
+`OnEnter(CutScene::Playing)` had just closed. It does
+nothing while a note is being typed (the keyboard is the note's). It takes no key at
+all: nothing else reads an arrow's `just_pressed` while the map is open in
+`Running` (the roam reads the hold and is gated; the save and load menus open
+only outside `Running`), so the map never touches `ButtonInput` and a press
+meant for a menu cannot be swallowed. The
+camera's own roam stands down behind the open map
+(`player/camera.rs::map_closed`, `pan_camera`'s run condition) and is ordered
+after the same `MapArrows` (`player/mod.rs`), so a held arrow
+slides the map and never also pans the camera; the roam's own keys (P, C), the
+middle drag and the edge panning wait with it, and closing the map with an
+arrow still held roams from where the last slide stopped. The hint line under the map
+names it (`text::MAP_HINT`, "arrows / drag: slide"). The whole map is one sheet
 (`MapSheet`) inside a clipping frame (`MapFrame`) that `apply_view` sizes and
 slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
 scale with it (16 px at least), text and pins keep their size. While the pointer
@@ -201,7 +232,12 @@ is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 `PreUpdate` after `InputSystems`, clearing what it takes): the camera does not
 zoom and the click gives no order; with a note open, `map_pins::capture_note_keys`
 (chained right after it) takes every key press for the note and clears them with
-`reset_all`, so the game sees none of them. The player's own pins (`ui/map_pins.rs`,
+`reset_all`, so the game sees none of them, and the pointer is the note's too:
+a left drag already in flight stops when a note opens over it (it is dropped
+where the click opens it, not paused, so keeping the note with the button still
+down - or keeping or cancelling it in that same frame - hands back no drag),
+and a press starts none until the note is kept or
+dropped. The player's own pins (`ui/map_pins.rs`,
 `world::MapMarks`, at most `MARK_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`
 drops, hits and clamps a drag to the sheet) drops a
 pin (`pin_mark`: a sky-blue cross on a near-black diamond plate, the diamond so

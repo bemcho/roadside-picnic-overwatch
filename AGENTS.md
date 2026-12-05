@@ -70,7 +70,8 @@ stalker's world position (X, Y, Z in meters; Y is up).
   restarts from Arthur
 - **Mouse wheel** — zoom from over the shoulder out to the whole map; pitch steepens with zoom
 - **Right mouse drag** — rotate the camera
-- **Arrow keys / middle drag / screen edges** — roam the camera freely
+- **Arrow keys / middle drag / screen edges** — roam the camera freely, except
+  with the map open: then the arrows slide the map and the roam stands down
 - **P** — toggle the free camera (hold the view where it is) and following the stalker
 - **C** — find the stalker: the camera returns to following them from wherever it roams
 - **Mouse pointer** — hover over a site, landmark, building, water, creature,
@@ -88,7 +89,11 @@ stalker's world position (X, Y, Z in meters; Y is up).
   lightning triangle, "THE QUARRY" and the Ridge's peaks and foothills -- are painted from
   the first frame. Over
   the open map: **mouse wheel** zooms it around the pointer (whole map to a
-  quarter of its width), a **left drag** slides it, **right click** drops your
+  quarter of its width), a **left drag** or the **arrow keys** slides it (the
+  arrows half the visible sheet a second, three times that with **Shift**; a
+  cut scene takes the arrows and M until it ends; nothing slides while a pin's
+  note is being typed, and a drag in flight stops when a note opens over it),
+  **right click** drops your
   own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
   **Esc** drops the pin; WASD, Q, N and M are note letters while it is open),
   right click on a pin rubs it out, a left drag on one moves it. Up to 64
