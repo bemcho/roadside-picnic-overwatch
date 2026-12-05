@@ -1497,8 +1497,13 @@ the stalker stands still.
   `HalfSunk` one for a colloid copy (greener, roughness at most 0.35,
   clearcoat 1, clearcoat roughness 0.06, reflectance 0.8, the colour mixed 30% toward green). Machine wrecks get
   the looks too (a heat patch leaves Mutts alone, `zone/senses.rs`, so heat
-  scorches machine wrecks only). The looks have not been seen on screen yet
-  (walk pending, GPU outage). Each is made once per source
+  scorches machine wrecks only). Seen in walks on 2026-12-05 against the
+  same walks on main (`--place machine` into heat patch 151, `--place mutt`
+  into jelly 442, stalker 10 m off, noon): the scorched wreck is darker and
+  its embers are out; the jelly's body could not be told from main's, the
+  same dark blue blob lies over the jelly's centre with and without the looks
+  (the sheen is unseen, see the todo item). A bolt left no body in the walk (a
+  bolt strikes only now and then). Each is made once per source
   material (so once per species, a `Local` cache; nothing is cloned per body
   or frame), the body keeps its own handles in `Dressed` and gets them back
   if it rises, and one whose model has not loaded is retried next frame. The
