@@ -35,7 +35,10 @@ use super::{WorldRoot, detail_range};
 const SKY_FLOCK_MULTIPLIER: usize = 5;
 
 pub(super) use downed::{Downed, fell_downed};
-pub(super) use feral_dog::{animate_dogs, ground_fallen_dogs, pose_dogs, preload_dog, prepare_dog};
+pub(super) use feral_dog::{
+    animate_dogs, ground_fallen_dogs, pose_dogs, preload_dog, prepare_dog, wring_dogs,
+};
+pub(super) use looks::ColloidMaterial;
 pub(super) use machines::{launch_machines, march_machines};
 pub(super) use movement::move_wildlife;
 pub(super) use mutants::move_mutants;

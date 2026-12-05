@@ -43,7 +43,7 @@ can use F12 to autosave and exit when launched with `--agent-playtest`.
 F7 lifts the shroud for testing. M opens the Harmont map (`ui/map.rs`):
 the world map sheet (`textures/ui/roadside_map_world.png`, see below) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
-Only the stalker's own acts find an anomaly for the map (see below); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
+Only the stalker's own acts find an anomaly for the map (see below; a death in it, a thing they threw or laid coming down in it, or their passage through it: `find_passage` tests the path travelled since the last frame against every `Footprint` through `AnomalyField::swept`, on foot or in the hull of a vehicle they drive while it is under way, including autopilot, click orders and the final braking step, but not in a parked car, a wreck, one slung under the helicopter, or the cobweb's footprint, and not across a jump such as a load; the passage is not an anomaly going off, so `Anomalies triggered` ignores it); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
 wobbly graphite loop (one 64 px image drawn once, `pencil_loop`, turned per anomaly)
 missing the true centre by a fixed per-anomaly 3-8 m (`pencil_mark`, `lattice_hash`
 of its index, so the same across loads), sized to its reach rounded loosely to 5 m
@@ -57,13 +57,19 @@ it (`anomalies::find_killer` reads `Died` for `Who::Stalker` with a
 `Cause::Anomaly` index; a cobweb's `Cause::HeartFailure` finds nothing, for
 the stalker dies elsewhere and the game never tells the cobweb's part, test
 `the_stalkers_death_in_an_anomaly_finds_it`; `anomalies::record_finds` runs
-it right before `record_found` in the Running chain, so the killer is on the
+it before `record_found` in the Running chain, so the killer is on the
 `Discoveries` list the frame of the death and a Chapter 4 retry keeps it, test
 `the_killer_reaches_the_discoveries_and_survives_a_retry`), a nut they threw
 (G, `nuts.rs`: it finds any kind it lands in, reacting or not, test
 `a_nut_finds_every_kind_it_lands_in_and_none_it_misses`), a thing they threw (J, or R with a stone, `thrown.rs`), or laid
 down (U, or R's put-down, `carry.rs`/`dropped.rs` through the `Landed` message
-and `thrown::find_by_landing`) that comes down in it. No distance finds one,
+and `thrown::find_by_landing`) that comes down in it, or their own passage
+through it (`anomalies::find_passage`: the path travelled since the last
+frame, on foot or in the hull of a vehicle they drive while it moves, the
+cobweb excepted, test `a_driven_moving_hull_finds_it_and_a_parked_wrecked_or_slung_one_does_not`).
+The path has to enter the anomaly's vertical reach. The galosh at cruising
+height can pass above a low anomaly without discovering it.
+Walking close, without entering, finds none,
 and neither do the `obvious()` kinds at the start, a Mutt's or machine's
 death, a wrecked car (`hulls.rs`), a ghost's shove or a crew member's or
 Arthur's death (tests `the_stalkers_death_in_an_anomaly_finds_it`,
@@ -90,7 +96,13 @@ Harmont's sites and the hangar are never covered. Tests
 `harmont_and_the_hangar_are_never_covered`,
 `an_old_save_shows_the_sites_in_its_surveyed_cells`. Tests
 `a_pencil_mark_is_a_guide_not_a_guarantee`,
-`found_anomalies_are_pencilled_and_rubbed_out_when_unfound`.
+`found_anomalies_are_pencilled_and_rubbed_out_when_unfound`. Passage tests
+(`zone/anomalies.rs`, `zone/field.rs`):
+`a_path_across_a_small_anomaly_between_two_frames_finds_it`,
+`a_driven_moving_hull_finds_it_and_a_parked_wrecked_or_slung_one_does_not`,
+`the_cobweb_is_left_out_of_the_passage`,
+`creatures_and_the_crew_passing_find_nothing`,
+`a_jump_a_respawn_or_a_change_of_ride_is_not_travel`.
 Only what the stalker has found is on the map: the pencil follows `Found`, the
 site covers follow `SitesFound`, the fog follows `Explored`, and K's highlights and artifact rings are world gizmos
 the map never reads.
@@ -125,14 +137,18 @@ slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
 scale with it (16 px at least), text and pins keep their size. While the pointer
 is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 `PreUpdate` after `InputSystems`, clearing what it takes): the camera does not
-zoom and the click gives no order. The player's own pins (`ui/map_pins.rs`,
+zoom and the click gives no order; with a note open, `map_pins::capture_note_keys`
+(chained right after it) takes every key press for the note and clears them with
+`reset_all`, so the game sees none of them. The player's own pins (`ui/map_pins.rs`,
 `world::MapMarks`, at most `MARK_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`
 drops, hits and clamps a drag to the sheet) drops a
 pin (`pin_mark`: a sky-blue cross on a near-black diamond plate, the diamond so
 shape as well as hue says pin) and opens a one-line note (up to `NOTE_CHARS` =
 40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
-note's while it is open, so WASD, Q, N and M type or do nothing, and Esc cancels
-the box and does not pause); right click on a pin rubs it out, a left drag on one
+note's while it is open, so every key types or does nothing (I, U, J, G, M, WASD,
+Q, N: none opens the list, drops, throws, boards or closes the map), and Esc cancels
+the box and does not pause; the capture runs after the click handler, so keys that
+reach the game in the very frame the click opens the note are the note's too); right click on a pin rubs it out, a left drag on one
 moves it (the left button's release is read from the button events, since hiding
 the press from the game also clears `pressed`; that is what had stopped every drag
 after one frame). A note is 17 px (`NOTE_SIZE`) bright near-white fill
@@ -140,8 +156,12 @@ after one frame). A note is 17 px (`NOTE_SIZE`) bright near-white fill
 the text, since a `TextShadow` draws one; all nine copies share one layout and
 are shifted onto their offsets by a post-layout `UiTransform`, so a long note
 wraps on the same word in its outline as in its fill). `draw_pins` redraws only
-when the map opens or the pins or the open note box change, so an idle open map
-rebuilds nothing. A found anomaly's pencilled name (13 px, `PENCIL_NAME`) wears
+when the map opens or the pins or the open note box change, and nothing else
+marks them on an idle frame: `capture_note_keys` takes the draft mutably only
+when a key press arrives (its `reset_all` and its drain of the
+`KeyboardInput` queue stay unconditional while a note is open) and a drag held
+still writes neither the view nor the pin, so an idle open map rebuilds nothing.
+A found anomaly's pencilled name (13 px, `PENCIL_NAME`) wears
 the same two tones, but it is drawn in the pencil layer under the fog, so it
 shows over surveyed paper only and the smoke hides it elsewhere, where notes and
 pins lie above the fog and read there. The map's own marks and names share one
@@ -1503,7 +1523,10 @@ the stalker stands still.
   its `ArtifactDisplay` index through `ui::text::ARTIFACT_COPY` and shows the
   localized name and lore; the readout hides away from range and while paused.
   Beside the west row, a 5.25 × 3.5 m field-notes poster is backed against the
-  south wall, facing into the hall and lit by a warm spotlight. Its original
+  south wall, facing into the hall and lit by a warm spotlight (`poster_lamp`
+  in `base/props.rs`, a wide cone: inner 0.7 rad, outer 1.1 rad, range 8 m, so
+  its light also reaches the stash locker standing just west of the poster).
+  Its original
   ink sketches and typewritten look, sound and behaviour of all ten anomalies
   are baked into one image on a static mesh. The field notes warn that some
   anomalies give no sign before something falls in. The frame sits within the wall's existing collision clearance, and
@@ -1576,29 +1599,25 @@ the stalker stands still.
   (`Downed::remains`), posed as its anomaly leaves it (`zone::remains::Pose::of`,
   the hull rules' per-kind outcome): a bald presses it to `FLAT` 0.22 of its
   height and 1.3 times as long instead of tipping it, a jelly holds it rolled
-  and `HALF_SUNK` 0.45 of its height deep, a grinder rolls it and wrings it
-  `WRING` 0.9 rad about its length, thinner, a bolt or heat fells it
-  (`Scorched`), any other kind fells it on its side. *Looks*
-  (`wildlife/looks.rs`, `dress_bodies`, last in `mutant_steps`): a
-  `Scorched` body swaps its meshes' materials for a soot copy (colour
-  cut by 0.65 in linear luminance (`darker`, absolute: white 1.0 becomes 0.35 and a dark colour goes black), emissive 0.3x, roughness at least 0.9, no metal), a
-  `HalfSunk` one for a colloid copy (greener, roughness at most 0.35,
-  clearcoat 1, clearcoat roughness 0.06, reflectance 0.8, the colour mixed 30% toward green). Machine wrecks get
-  the looks too (a heat patch leaves Mutts alone, `zone/senses.rs`, so heat
-  scorches machine wrecks only). Seen in walks on 2026-12-05 against the
-  same walks on main (`--place machine` into heat patch 151, `--place mutt`
-  into jelly 442, stalker 8 to 10 m off, noon): the scorched wreck is darker
-  (about 0.74 of main's mean luminance) and its orange flecks are dimmer (they
-  are texture colour: the machine has no emissive, so the soot's emissive cut
-  changes nothing); the jelly's body could not be told from main's, the
-  same dark blue blob lies over the jelly's centre with and without the looks
-  (the sheen is unseen, see the todo item). A bolt left no body in the first walk (a
-  bolt strikes only now and then; the later walks placed none). Each is made once per source
-  material (so once per species, a `Local` cache; nothing is cloned per body
-  or frame), the body keeps its own handles in `Dressed` and gets them back
-  if it rises, and one whose model has not loaded is retried next frame. The
-  sheen coats the whole body, not only its sunk half: a height-limited gloss
-  would need a shader term. A flattened
+  and lowers it 0.12 m per unit of model scale from its normal fall contact,
+  leaving its upper side above the jelly skin. A grinder rolls and narrows
+  the body, while the articulated joints twist about its length. The
+  species' procedural rigs counter-rotate the shoulders and hindquarters;
+  the native Mutt uses its spine and two rear limb roots. A bolt or heat
+  fells a victim (`Scorched`), and any other kind fells it on its side.
+  *Looks* (`wildlife/looks.rs`, `dress_bodies`, last in `mutant_steps`): a
+  `Scorched` body swaps its meshes' materials for a shared soot copy. Soot
+  cuts linear luminance by 0.65, multiplies emissive by 0.3, raises roughness
+  to at least 0.9 and removes metallic. A `HalfSunk` body keeps its material
+  textures and gains `ColloidMaterial`, whose fragment shader tints and
+  smooths the immersed side. A local plane fitted to the rendered terrain
+  puts the wetting line 0.14 m above ground; the effect blends in over the
+  0.04 m below that line. The native Mutt settles using its skinned height
+  so that fur projects above the heaving dome and the underside stays wet.
+  Machine wrecks use the same material paths (a
+  heat patch scorches machines, `zone/senses.rs`). A wet material is made
+  once per source material per body. `Dressed` keeps the original handles
+  for restoration, and a body awaiting its scene is retried next frame. A flattened
   Mutt does not take the generic side-fall lift; its own skin is grounded
   below. A `Swarm` of 12 flies (`swarm.rs`, `Swarm::FOREVER`, shared speck
   mesh, circling within 0.6 m, 0.2 to 0.8 m up) hangs over it for as long as
@@ -1680,7 +1699,8 @@ the stalker stands still.
   23.4° slope fit inside it. Mutant movement, anomaly detection and the fall
   run in that order, with the downed insertion applied before the fall.
   `render/rigs.rs` freezes its unseen skeleton. On death the dog keeps its
-  frozen bones: `ground_fallen_dogs` captures the skinned surface once, uses a
+  frozen bones. A grinder bends the native spine and rear limb roots before
+  `ground_fallen_dogs` captures the skinned surface. The grounding uses a
   small directly sampled patch of the rendered terrain, and keeps its lowest
   vertex about 10 mm above that terrain throughout tipping or crushing. The
   measured height is reused while the body lies and sinks. The full skin was
@@ -1790,11 +1810,42 @@ the stalker stands still.
   local light probe and broad warm pendants keep the interior readable without
   changing outdoor lighting. Prop and artifact spotlights add focused task and
   exhibit light on top of that soft fill.
-  The stash locker (`zone/locker.rs`, `Locker`): a plain steel cabinet of cuboids
+  The stash locker (`zone/locker.rs`, `Locker`): a pale enamelled steel cabinet with dark door pulls
   (a placeholder; the Tripo model is queued in `todo-tripo3d.md`) against the
-  east wall between two artifact tables, hangar frame (13.9, 1.0) facing in, with three collider
-  posts and a hover line (`Place::Locker`, "Stash locker"). The route-clearance
-  test covers its collider. See **Inventory** for what F does there.
+  south wall just west of the field-notes poster (see **Artifact showcase**), hangar
+  frame (-9.6, -17.4) facing the hall, so the briefing and the place to leave
+  things are one spot. It stands west of the west row's walkway line
+  (x = -5.4 in `shaders/cutaway.wesl`), 0.475 m from the poster's edge, with
+  three collider posts and a hover line (`Place::Locker`, "Stash locker"). The
+  poster's lamp reaches its face. The route-clearance test
+  (`player_spawn_and_vehicle_route_clear_the_furnished_hangar`) covers its
+  collider and walks from the car's bay to the poster's reading spot and the
+  locker's front; `props.rs`'s tests check that its posts meet no prop, table
+  or wall pillar, that it stands beside the poster out of the aisle, and that
+  the lamp reaches it. A stalker a few steps off gets a one-line tip, then F's
+  prompt in reach: see **Inventory** for what F and the tip say there.
+  **Loose props** (`world::base::LOOSE_PROPS`, `src/world/base/props.rs`;
+  user request 2026-12-05): 28 Zone-model props lie on the hangar floor
+  (west strip, between the artifact tables, along the back wall, two on the
+  lab table), and in the yard west of the hangar, taken with R, thrown with J
+  and put down with U exactly as a Zone prop. 24 are small (boots, boot
+  pairs, gas masks, ceramic containers, ampoule bundles: stepped through,
+  no collider) and 4 big (two lead canisters, two boards: a helper is needed,
+  the HUD refusal line applies; `loose_pillars` gives them a post and a low
+  slab). The budget is at most 40 small and 6 big, each one mesh instance
+  spawned once by `dressing::spawn_loose_props` (OnEnter InGame) and nothing
+  per frame at rest. They keep clear of the central aisle (hangar x -2 to 7),
+  the parked car's route and the carrier's bay, the locker's front, the
+  stalker's start, and in the yard of the driveway, the helipad and the
+  parked machines (tests in `props.rs`). The table is append-only const data,
+  NOT baked rows, so a DressingLab rebake renumbers none: ids are
+  `dressing::LOOSE_FIRST` (0xFF00) plus the index, and `carryable`,
+  `baked_spot`, `resolve_prop` and `baked_row` answer for them. They need
+  no save line of their own: carried, stashed and placed props already ride
+  the `carried`, `stashed` and `placed` lines (a loose prop is found by id
+  and spot, never renumbered), and `PlacedProps` caps what lies elsewhere at
+  64. A taken one hides (its pillars go) and a put-down one is redrawn solid
+  (`moved.rs`).
   The workshop and tool rack, jack, map board, lab bench, table, and toilet
   use the hangar-local poses and collision in `src/world/base/props.rs`.
   Each prop also has a short-range warm spotlight without a shadow map.
@@ -1882,7 +1933,42 @@ the stalker stands still.
   and the maze's 66 wall rows (indices 87-152, **The maze** below),
   appended so the first 13 keep their indices (see
   **Chapter 4**: sleepers, linked bolts, a grinder spanning the crater road, a shimmer
-  that is sent). Each is
+  that is sent). **What the eye sees is gated** (`tells::shows_tell`): the
+  forces (bald, grinder, heat patch, burning fluff, lightning bolt) and every
+  witch's jelly (nothing else gives it away) keep their tell as it is; of
+  the scatter rows of the four pale kinds (cobweb, merry ghost, shadow,
+  crawling shimmer) a stable hash of the row index keeps one in three
+  (65 of 197: ghosts 39 of 124, shimmers 25 of 70, cobwebs 1 of 3) and the
+  other 132 have no mesh, particle or effect at all (no ghost leaves
+  either; a hidden cobweb keeps bare, invisible thread transforms so a body
+  brushing it still tears them with the crackle; a kept cobweb attaches its
+  shared mesh and material to each thread child, not the anomaly root, so the
+  threads can appear and tear independently; a hidden shimmer still drifts).
+  Rows 0-40 (the story's) all keep theirs. Overall 641 of the 773 rows show a
+  tell (83%), 132 none. Physics, footprint and sounds do
+  not change, and K still outlines every anomaly. **An interaction shows
+  the limits** (`zone/reveal.rs`, component `Reveal`): when the stalker's
+  own act finds an anomaly (a nut, stone or other thing thrown or laid
+  coming down in it, a nut flying over a reacting one, their death in it) or
+  the stalker or the car they drive comes into its footprint (judged at
+  their height along the whole step, so even a fast crossing is caught.
+  For a vehicle, the path follows the driven hull up to its final braking
+  step. A jump over a low anomaly or a slung rescue flight is no entry, and
+  the step must start outside the current footprint so a drifting shimmer
+  sweeping over the stalker does nothing), the true
+  `Footprint` outline (`footprint_outline`, a linked bolt's whole gap) is
+  traced 0.15 m over the ground in a bright cyan-white gizmo line 4 px wide
+  (so it stays readable at every zoom; the outline itself is never
+  enlarged), held 6 s and faded over 2 s; a new interaction restarts it,
+  hidden kinds and visible ones alike. Stones put down with R or U lie
+  outside a footprint and restart nothing, so a ring of them round a large
+  anomaly outlasts the trace: the duration is a ruling to confirm with the
+  player. A load in place, a death's respawn and the save going back into the
+  Zone clear the traces of the save they left in the frame the message
+  lands: in PostUpdate after Update's writers and after save restoration and
+  transform propagation, before drawing and Last's gizmo preparation. The
+  place they are put is where the stalker starts, not a step. It is not saved,
+  pencils nothing (`Found` alone does) and a creature's death or K starts none. Otherwise each is
   invisible or near so until the stalker's own act finds it (`Found`, which
   only pencils it on the map); one pure rule (`effect`) says what it
   does to a victim (offset, height, moving, prone, living), tested without a
@@ -1961,7 +2047,7 @@ the stalker stands still.
 
   | Kind | Look | Sound | Behaviour |
   |---|---|---|---|
-  | Bald | weeds, grass and reeds pressed outwards; metal scraps squashed thin | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach |
+  | Bald | weeds, grass and reeds pressed outwards; metal scraps squashed thin | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach; its thrum is heard 3 to 15 m from its edge by its size |
   | Grinder | stems bent into a spiral, wrung sheet metal; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
   | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
   | Burning fluff | 18 white tufts drifting on the `Wind`; pillars of vapor rising from the patch (see below) | silent | burns the unsuited |
@@ -2002,7 +2088,10 @@ the stalker stands still.
   (`influence::plain_rows`), on purpose: a plain patch has no soil look, so
   it keeps its pillars and is never only a cloud; the clouded ones keep
   the cracked soil. Everything else of a heat patch is unchanged (haze,
-  whine, steam after rain, effect, K, the nut's reveal). The count comes from
+  whine, steam after rain, effect, K, the nut's reveal). GPU cost, measured 2026-12-05 on the RTX 2060 with the
+  tier forced (`--gpu-tier modest` and `strong`, standing 12 m from the 18.6 m four-cloud patch, row 122, while
+  other jobs compiled): `gpu_ms` median 12.2 and p95 15.3 ms on both tiers, inside the 16.7 ms budget, so the
+  clouds need no thinner shells on the Modest tier (a weaker card than the proxy is unmeasured). The count comes from
   the patch's radius (`cloud_count`, the real heat rows run 7.3 to 19.2 m):
   1 under 10 m, 2 under 13 m, 3 under 16 m, 4 above. Each cloud is a child of
   the patch, a soft puff about 4.7 m wide and 2.4 m tall (the mesh scaled 3x; one shared mesh of five overlapping
@@ -2649,6 +2738,29 @@ the stalker stands still.
   ("Stashed: ...", "Took from the stash: ...", the full line; when an unload
   stops at the cap the one line says both: "Stashed: ... The stash is full ..."); a refused take
   reuses `PickupRefused` (not reachable today with empty hands, kept for a carry limit). Saved in the `stashed` line (see **Saves**).
+  **The locker's prompt and tip** (`update_vehicle_prompt` in `ui/mod.rs`, the
+  prompt line at the bottom of the screen, the one the vehicle prompt uses):
+  what F does there is `locker::Use::now`, by what is true now: `Stash` with
+  anything carried while the stash has room ("F: put carried items in the
+  stash"), `Retrieve` with empty hands and something stored ("F: retrieve the
+  last item from the stash"), nothing otherwise (no line, not even with the
+  stash full and the hands full: F then only says the stash is full). Within
+  `REACH` (2 m) of the locker's middle that is F's prompt, as before. Past it and
+  within `locker::TIP_RANGE` (4 m), `locker::tip` gives the same use as a tip,
+  one line from `ui/text.rs` ("Step up to the stash locker: F puts what you
+  carry in the stash" / "... F takes back the last thing stored"), only for a
+  stalker on foot who is grounded and free to act (not in the air, a roll, a
+  takeoff, driving, `Slung`, in physical recovery, on Chapter 4's walk), with
+  the game running and no cut scene. It is the lowest of the prompts: the
+  chapter's lift, F in reach, and "Press F to enter vehicle" come first. It
+  does not clash with the artifact tables' readout or the hover line because
+  each has its own slot: the tip is the prompt line (bottom, centered), the
+  readout a panel at the top (within 3.2 m of a table, and table 0 of the west
+  row is only 5 m from the locker, so both can show on the way from the poster),
+  the tooltip a box at the pointer; the locker's hover text says the same in
+  general terms. Pure tests: `zone/locker.rs` (`Use::now`, the tip's band,
+  edges and states) and `ui/mod.rs` (the line by distance, and its yielding to
+  a cut scene, the pause and a jump but not to a table's readout).
   On `Died` for the stalker (`drop_on_death`) every carried thing is laid
   down the same way: a prop is placed on the drop ring, anything else is
   un-claimed and recorded in `Dropped` on that ring (one on the spot, several
@@ -2672,7 +2784,9 @@ the stalker stands still.
   throw only clicks, and a stash adds up to five. A brief HUD readout shows
   the count when it changes. The save keeps
   `nuts N` (older saves start full); loading clears loose probes from the
-  replaced session, not the saved bald impacts. The 60 loose-probe limit is
+  replaced session, not the saved bald impacts, and a death's respawn drops
+  the ones still in the air (a laid probe stays, the stalker's line in). The
+  60 loose-probe limit is
   separate; exceeding it drops the oldest. To read from the
   tactical camera a nut (3.5 cm) carries a 30 cm off-white rag. It uses
   reflected light, not an emissive glint; only a heat patch still makes
@@ -2693,20 +2807,33 @@ the stalker stands still.
   tactical zoom, growing no further on the whole map. Past the range
   (`is_held`: the pointer more than 12 m off, so the landing is held at the
   limit) the ring tightens to 70% (the clamp does not apply again), dims and goes dashed in 3-segment dashes (`reticle_style`).
-  Beside the ring, on the camera's right, hovers a small translucent
-  miniature (one reused entity, `AimPreview`, one shared mesh and material per
-  kind, built once in `prepare_aim_look`): the nut's own hex mesh (`NutLook::heap`, laid flat) while the pouch has a
-  nut (G; so J's or R's thing shows only with an empty pouch), else a sphere tinted by hoard (artifact, stash, prop) for the
-  small thing J would throw (the list's Tab choice, else the last one
-  taken: `ui::thing_to_throw`); none for a big thing. Gizmo lines at the near
-  plane like K's outlines (a dark stroke under a pale one), one system, no
-  allocation per frame. Its look is a function of the range alone: it marks
-  nothing in the world, never changes over a hidden anomaly, water or jelly,
+  Beside the ring, on the camera's right, rests a small translucent
+  miniature (one reused entity, `AimPreview`, its model a child replaced when
+  what it shows changes, so a fresh `Aabb` comes with it; `AimLook` is built
+  once in `prepare_aim_look`): the nut's own hex mesh (`NutLook::heap`, laid flat) while the pouch has a
+  nut (G; so J's or R's thing shows only with an empty pouch), else the real model of the
+  small thing J would throw, fitted to one unit and scaled to the ring: an artifact's medium
+  scene (`ARTIFACT_PREVIEWS`, one handle per kind, never a 4K scan; every mesh gets a translucent
+  copy of its own paint on `WorldInstanceReady`: `ghost_scene`), a prop's
+  kit mesh and paint (`DressingKit::prop_mesh`), the stash loot's flask (the lead
+  canister), else a sphere tinted by hoard (artifact, stash, prop). Every model's base
+  stands on the ground plus a 2 cm lift, or over a pond on the sampled ground height plus the
+  water depth (an estimate of the water surface, not the rendered plane) plus that
+  lift (`rest_height`; the ring stays on the ground). The height is
+  sampled at the miniature's centre and does not account for its footprint
+  crossing a slope or shoreline. Artifact scenes are normalized by their
+  longest side, not necessarily one unit tall. It follows the list's Tab
+  choice, else the last one taken (`ui::thing_to_throw`); none for a big thing.
+  Gizmo lines at the near plane like K's outlines (a dark stroke under a pale
+  one); the miniature itself allocates nothing per frame while its model is
+  unchanged. Its look is a function of the range alone: it marks nothing in
+  the world, never changes over a hidden anomaly, water or jelly,
   and shows no arc.
   Landing sends `NutLanded` (`Landing::Ground`, `Water` over 5 cm of water or
   the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce
   (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and
-  the nut's crunch (heard to 160 m). A bald presses the nut flat and throws
+  the nut's crunch (heard to the bald's class reach past its edge, 3–25 m).
+  A bald presses the nut flat and throws
   eight mud clods into the air (up to about 0.6 m high). They fall within
   0.75 s; a crater stays on the terrain, not a circle marking the full
   footprint. The terrain mesh cannot be cut, so depth is mesh and shading
@@ -3322,7 +3449,8 @@ the stalker stands still.
   its edge, back to 1 over `FADE` 6 m, eased over about a second. Hushes:
   grinder 20 m and bald 15 m (both stems), a bolt 30 m only in its 1.5 s
   warning and for `STRUCK_HUSH` 5 s after a strike, jelly 8 m and heat 12 m
-  (insects only); a sleeper not yet woken hushes nothing. The insects play
+  (insects only); a sleeper not yet woken hushes nothing. These distances
+  are not class-scaled: the hush is an absence of ambience, not an anomaly voice. The insects play
   by day only (times `WorldClock::daylight`). The stems keep playing while
   paused, as the single loop did. The base and the birds play at the fixed
   `MIX_GAIN` 7.4689, the gain that once brought their mix (with the wind in
@@ -3374,9 +3502,34 @@ the stalker stands still.
   N mutes the wind; every clip leaves with the Zone.
   *Anomaly voices* (`audio/anomalies.rs`, all clips made once at startup in
   `AnomalySounds`): one looping spatial voice per (anomaly, `Hum`) heard at
-  the listener's ear, culled past `CULL` 60 m from the edge; its gain is
-  peak x `falloff::gain(across, Reach::Within(reach))` x the phase factor,
-  spatial scale 1/60 (so the gain, not the panner, fades it). Loops (reach from the edge, peak): bald
+  the listener's ear, culled past `CULL` 25 m from the edge; its gain is
+  peak x `falloff::gain(across, Reach::Within(carries))` x the phase factor,
+  spatial scale 1/`PAN_REACH` 75 (so the gain, not the panner, fades it).
+  Revisit this scale in slice 2: a wobbled xxl footprint could reach 67.5 m
+  from its centre, so with 25 m of sound reach the panner needs about 92.5 m.
+  *Size class and reach:* every anomaly voice carries 3 to 25 m past the
+  anomaly's edge by its size class (`footprint::SizeClass`, from the
+  footprint's span across, twice the mean radius `Footprint::span`: xs, s, m,
+  l, xl, xxl start at 5, 10, 20, 40, 70, 100 m; under 5 m is xs). This
+  uses the mean diameter, not twice the sampled maximum radius
+  (`Footprint::extent`): using extent would change the class of 56 of the
+  773 rows. Confirm mean vs maximum diameter, and class starts vs nominal
+  sizes, with the user before slice 2; the present rule stays as written. A class's
+  main-voice reach (`SizeClass::sound_reach`) is 3, 6, 10, 15, 20, 25 m. A
+  kind's main voice (a bald's thrum, the grinder's creak, the jelly's fizz, the
+  ghost's whistle, the bolt's buzz, the heat whine, the shimmer's tick) carries
+  that reach; its other voices keep their ratio to it (`Hum::carries`: a bald's
+  hiss is 6/15 of its thrum, 1.2 m for an xs bald, 10 m for an xxl one). The
+  one-shots (a bolt's crack and thunder, a bald's slam, a
+  ghost's gust, the jelly's pops, a torn cobweb's crackle, the heat patch's
+  dry grass) carry the main reach of their anomaly, measured from its edge, and
+  are silent past it. The story's rows go by class like the rest (the balds
+  there are xs: 3 m). The flies on remains keep their own 12 m. The baked rows
+  (773, including saturation rows 153–772): 204 xs, 121 s, 283 m, 165 l,
+  none xl or xxl yet; balds 3, 10 or 15 m, heat patches 6 or 10, ghosts and
+  shimmers 3, 6 or 10, grinders, lightning, jelly and cobwebs 3; the silent
+  fluff and shadow have class reaches of 6 and 3 m respectively. Loops (the base reach at which the
+  ratio is taken, peak; the table above scales them): bald
   hum, 31 and 31.3 Hz with harmonics beating at 0.3 Hz plus a 62/62.6 Hz
   octave pair as loud as the fundamental, for laptop speakers (15 m, 0.9) and inflow
   hiss (6 m, 0.35); fed grinder creak, fading over `SETTLING` 90 s after a
@@ -3385,13 +3538,15 @@ the stalker stands still.
   (30 m, 0.7); bolt buzz, 100 Hz odd harmonics and sparks, rising over the
   1.5 s warning (30 m, 0.8); heat tinnitus whine at 6.2 kHz (5 m, 0.25);
   shimmer ticking seven a second with a breeze while it drifts (20 m, 0.6);
-  flies over a `Swarm` by day (12 m, 0.5). Fluff, cobweb and shadow have no
+  flies over a `Swarm` by day (12 m, 0.5; not scaled). Fluff, cobweb and shadow have no
   loop; a sleeper not yet woken is silent. One-shots (`AnomalyCue`): a bolt's
-  crack and thunder once per strike, whichever pole reports it (full within
-  40 m, gone by 250); a bald's slam (the nut slam's clip, `nuts.rs`) for any
-  bald discharge except one with a nut slam within 9 m that frame, so a nut
+  crack and thunder once per strike, whichever pole reports it (the bolt's
+  class reach from its edge); a bald's slam (the nut slam's clip, `nuts.rs`) for any
+  bald discharge except one with a nut slam within twice `LARGEST_BALD`
+  (63 m) that frame, so a nut
   never slams twice; a ghost's gust as it starts to whirl, which also
-  flushes sparrows (`CreatureSound` `Wings`); a pop as each jelly bubble
+  emits the sparrow `CreatureSound` `Wings` audio cue within the 25 m cull
+  (formerly 60 m, no change to bird movement); a pop as each jelly bubble
   bursts (`Bubble::bursts`); a dry crackle for a torn cobweb (one a frame);
   and dry-grass crackle every `CRACKLE_STRIDE` 0.7 m the stalker walks on a
   heat patch. Pausing despawns every voice and cue; mute (N) starts new
@@ -3407,9 +3562,10 @@ the stalker stands still.
   camera's height, so the shoulder view and the zoom hear alike. Each sound's
   `SpatialScale` is `1/reach` (`engine_scale`), so rodio's own 1/d^2 attenuation
   stays off and only pans. Reaches (m): creature step 38, impact 40, nut clink
-  45, wings 51, whine 62, call 76, ghost gust 90, yelp 96, growl/alarm/strike
-  108, bird call 155, bald slam 160, thunder 250, rotor 400, gun 650, blast 900;
-  the small tell cues and anomaly hums use `Reach::Within(m)`. Before, each
+  45, wings 51, whine 62, call 76, yelp 96, growl/alarm/strike
+  108, bird call 155, rotor 400, gun 650, blast 900; every anomaly voice
+  (hums, a bald's slam, a ghost's gust, a bolt's crack, the tells' pops and
+  crackles) uses `Reach::Within(m)` by its size class, 3 to 25 m from its edge. Before, each
   class had its own near/far and a squared linear fade; pinned in `cargo test`
   (`falloff::tests`).
   *Footsteps* (`audio/footsteps.rs`) sound the ground underfoot: weeds, earth,

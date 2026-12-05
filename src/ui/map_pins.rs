@@ -3,8 +3,9 @@
 //! rubs it out, and a left drag on one moves it. While the pointer is over the
 //! map it belongs to the map: the wheel zooms it (not the camera), clicks and
 //! drags never reach the stalker's orders or the camera. While a note is
-//! typed the keyboard is the note's, so WASD, Q, N, M and Esc are letters and
-//! a cancel, not game keys.
+//! typed the keyboard is the note's, so every key (WASD, Q, N, M, I, U, J, G)
+//! is a letter and Esc a cancel, none a game key, even in the frame the click
+//! opens the note.
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
@@ -102,24 +103,18 @@ type Pointer<'w, 's> =
     Query<'w, 's, (&'static RelativeCursorPosition, &'static ComputedNode), With<MapFrame>>;
 
 /// Runs before the game reads its input: while the pointer is over the open
-/// map, or a note is being typed, takes the wheel, the clicks and the keys.
-#[allow(clippy::too_many_arguments)]
+/// map, takes the wheel and the clicks (`capture_note_keys` takes the keys).
+/// It runs BEFORE `capture_note_keys`: a key action added here would act while
+/// a note is open, so gate it on `draft.0.is_none()`.
 pub(super) fn map_input(
-    (mut mouse, mut keys): (
-        ResMut<ButtonInput<MouseButton>>,
-        ResMut<ButtonInput<KeyCode>>,
-    ),
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
     (mut scroll, motion): (ResMut<AccumulatedMouseScroll>, Res<AccumulatedMouseMotion>),
-    (mut typed, mut buttons): (
-        MessageReader<KeyboardInput>,
-        MessageReader<MouseButtonInput>,
-    ),
+    mut buttons: MessageReader<MouseButtonInput>,
     maps: Query<&Visibility, With<MapOverlay>>,
     frames: Pointer,
     (mut view, mut marks, mut draft): (ResMut<MapView>, ResMut<MapMarks>, ResMut<MapDraft>),
     mut drag: Local<Option<Drag>>,
 ) {
-    let presses: Vec<KeyboardInput> = typed.read().cloned().collect();
     // The press is hidden from the game below (`reset`), which also clears
     // `pressed`, so the release is read from the button events instead.
     let let_go = buttons
@@ -135,22 +130,6 @@ pub(super) fn map_input(
         }
         return;
     }
-    if draft.0.is_some() {
-        // Only a key press touches the draft. Merely taking it mutably would
-        // mark the resource changed, and `draw_pins` rebuilds every pin and
-        // note when it changes, so an idle open map (up to 64 pins) would
-        // despawn and respawn its labels every frame.
-        if !presses.is_empty() {
-            let stays = draft
-                .0
-                .as_mut()
-                .is_some_and(|note| edit_note(note, &presses, &mut marks));
-            if !stays {
-                draft.0 = None;
-            }
-        }
-        keys.reset_all();
-    }
     let Ok((cursor, node)) = frames.single() else {
         return;
     };
@@ -158,13 +137,22 @@ pub(super) fn map_input(
     let over = cursor.cursor_over;
     let at = cursor.normalized.map(|n| n + 0.5);
     if let (Some(grab), Some(at), false) = (*drag, at, let_go) {
+        // A held but still pointer moves nothing: writing the same value would
+        // mark the view or the pin changed and redraw the whole map for an
+        // unchanged picture.
         match grab {
             Drag::Sheet if size.min_element() > 0.0 => {
-                *view = view.dragged(motion.delta / size);
+                let slid = view.dragged(motion.delta / size);
+                if slid != *view {
+                    *view = slid;
+                }
             }
             Drag::Pin(index) => {
                 let share = view.to_map(at).clamp(Vec2::ZERO, Vec2::ONE);
-                marks.move_to(index, world_at(share));
+                let spot = world_at(share);
+                if marks.marks().get(index).map(|mark| mark.at) != Some(spot) {
+                    marks.move_to(index, spot);
+                }
             }
             Drag::Sheet => {}
         }
@@ -250,6 +238,37 @@ fn spawn_note(commands: &mut Commands, sheet: Entity, spot: Vec2, note: &str) {
     );
 }
 
+/// Runs right after `map_input`, before the game reads its keys: while a note
+/// is open (the click that opened it counts, so its own frame's keys are
+/// already the note's) every key press goes to the note and is hidden from the
+/// game, so I, U, J, G, M and Esc are letters and a cancel, not game keys.
+pub(super) fn capture_note_keys(
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut typed: MessageReader<KeyboardInput>,
+    (mut draft, mut marks): (ResMut<MapDraft>, ResMut<MapMarks>),
+) {
+    // Always drained, so keys pressed before a note opens are not typed into it.
+    let presses: Vec<KeyboardInput> = typed.read().cloned().collect();
+    // Checked through `is_none` so `MapDraft` is touched only while a note is open.
+    if draft.0.is_none() {
+        return;
+    }
+    // Only a key press touches the draft. Merely taking it mutably marks the
+    // resource changed, and `draw_pins` rebuilds every pin and note when it
+    // changes, so an idle open map (up to 64 pins) would despawn and respawn
+    // its labels every frame.
+    if !presses.is_empty() {
+        let kept = draft
+            .0
+            .as_mut()
+            .is_some_and(|note| edit_note(note, &presses, &mut marks));
+        if !kept {
+            draft.0 = None;
+        }
+    }
+    keys.reset_all();
+}
+
 /// Draws the pins and the note being typed whenever they change or the map
 /// opens, and sets the hint under the map to match.
 pub(super) fn draw_pins(
@@ -303,8 +322,14 @@ pub(super) fn draw_pins(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::states::InventoryView;
     use crate::ui::map::{FOG_SMOKE, KEYLINE, NOTE_FILL, PIN_FILL, ink};
+    use crate::ui::tests::hud_app;
     use crate::world::{MARK_CAP, map};
+    use crate::zone::collect::{Collectible, Hoard};
+    use crate::zone::dropped::DropItem;
+    use crate::zone::inventory::Inventory;
+    use crate::zone::thrown::ThrowItem;
 
     fn app() -> App {
         let mut app = App::new();
@@ -318,7 +343,7 @@ mod tests {
             .init_resource::<MapView>()
             .init_resource::<MapMarks>()
             .init_resource::<MapDraft>()
-            .add_systems(Update, map_input);
+            .add_systems(Update, (map_input, capture_note_keys).chain());
         let world = app.world_mut();
         world.spawn((MapOverlay, Visibility::Inherited));
         world.spawn((
@@ -463,16 +488,28 @@ mod tests {
         strokes
     }
 
+    /// Five frames with no input, each of which must hand back the very same
+    /// entities.
+    fn idle_frames(app: &mut App, expected: &[Entity], what: &str) {
+        for frame in 0..5 {
+            app.update();
+            assert_eq!(drawn(app), expected, "idle frame {frame}: {what}");
+        }
+    }
+
     #[test]
     fn an_idle_frame_draws_the_same_pins_and_notes_again() {
         // `draw_pins` redraws when the marks or the open note box change, so a
         // frame with no input may not report either as changed: otherwise an
         // idle open map (up to 64 pins, 640 entities) despawns and respawns
         // every pin and note every frame.
-        let mut app = app();
-        app.add_systems(Update, draw_pins);
-        app.world_mut().spawn(MapSheet(Handle::default()));
-        app.world_mut().spawn((MapHint, Text::new("")));
+        //
+        // This is the game's own UI, so the chain is the integrated one:
+        // `map_input` then `capture_note_keys` in `PreUpdate`, `draw_pins` in
+        // `Update`. `capture_note_keys` took the draft mutably every frame a
+        // note is open; that alone marks `MapDraft` changed, so the open-note
+        // and typed-letter assertions below are the regression.
+        let mut app = ui_app();
         let mut marks = MapMarks::default();
         // Off the frame's middle, where the right click below drops its box.
         marks.place(world_at(Vec2::new(0.2, 0.2)), "camp");
@@ -481,23 +518,73 @@ mod tests {
         app.update();
         let first = drawn(&mut app);
         assert_eq!(first.len(), 2 * (1 + 9), "two pins, each with its note");
-        for frame in 0..5 {
-            app.update();
-            assert_eq!(drawn(&mut app), first, "idle frame {frame} redrew them");
-        }
+        idle_frames(&mut app, &first, "an idle open map");
         // An open note box is drawn too, and idle frames leave it alone as well.
-        right_click(&mut app);
-        app.update();
+        assert_eq!(play(&mut app, true, &[]), (0, 0));
         let open = drawn(&mut app);
         assert_eq!(open.len(), 3 * (1 + 9), "the box's pin and note too");
-        for frame in 0..5 {
-            app.update();
+        idle_frames(&mut app, &open, "an idle open note");
+        // A typed letter is input, so one redraw is right; the frames after it
+        // are idle again and must not rebuild the note a second time.
+        play(&mut app, false, &key(KeyCode::KeyA, "a"));
+        assert_eq!(note_so_far(&app).as_deref(), Some("a"));
+        let typed = drawn(&mut app);
+        assert_eq!(typed.len(), 3 * (1 + 9));
+        idle_frames(&mut app, &typed, "after a typed letter");
+    }
+
+    /// Counts the frames on which anything the open map draws from changed.
+    #[derive(Resource, Default)]
+    struct Touched(usize);
+
+    fn touch_map_resources(
+        mut touched: ResMut<Touched>,
+        (view, marks, draft): (Res<MapView>, Res<MapMarks>, Res<MapDraft>),
+    ) {
+        if view.is_changed() || marks.is_changed() || draft.is_changed() {
+            touched.0 += 1;
+        }
+    }
+
+    #[test]
+    fn a_held_still_drag_marks_nothing_changed() {
+        // Holding the button without moving the pointer must not report the
+        // view or the pin changed: there is nothing new to draw.
+        let mut app = app();
+        app.init_resource::<Touched>();
+        app.add_systems(Update, touch_map_resources.after(capture_note_keys));
+        app.update();
+        zoom_in(&mut app);
+        // The press lands on the map with no pin under it: a sheet drag.
+        press_left(&mut app);
+        app.world_mut().resource_mut::<Touched>().0 = 0;
+        for frame in 0..3 {
+            slide(&mut app, Vec2::ZERO);
             assert_eq!(
-                drawn(&mut app),
-                open,
-                "idle frame {frame} with the box open"
+                app.world().resource::<Touched>().0,
+                0,
+                "the map was reported changed on held-still frame {frame}"
             );
         }
+        release_left(&mut app);
+        app.update();
+        // The same for a pin held under the pointer: it stays where it is.
+        let view = *app.world().resource::<MapView>();
+        let mut marks = MapMarks::default();
+        marks.place(world_at(view.to_map(Vec2::splat(0.5))), "p");
+        app.insert_resource(marks);
+        press_left(&mut app);
+        app.world_mut().resource_mut::<Touched>().0 = 0;
+        for frame in 0..3 {
+            slide(&mut app, Vec2::ZERO);
+            assert_eq!(
+                app.world().resource::<Touched>().0,
+                0,
+                "a held pin was reported changed on frame {frame}"
+            );
+        }
+        let at = app.world().resource::<MapMarks>().marks()[0].at;
+        assert_eq!(at, world_at(view.to_map(Vec2::splat(0.5))));
     }
 
     #[test]
@@ -842,5 +929,187 @@ mod tests {
         assert!(!explored.contains(far), "a pin reveals nothing");
         explored.survey(Vec2::new(840.0, -113.0));
         assert_eq!(marks.marks().len(), 1);
+    }
+
+    const THING: Collectible = Collectible {
+        hoard: Hoard::Artifact,
+        id: 0,
+    };
+
+    /// The game's own UI (`UiPlugin`: the carried list's `toggle_list` and
+    /// `put_down_or_throw_thing`, the map's `toggle_map`, the pins' two
+    /// `PreUpdate` systems) with the map open, the pointer over it and one
+    /// thing carried.
+    fn ui_app() -> App {
+        let mut app = hud_app();
+        let world = app.world_mut();
+        let frame = world
+            .query_filtered::<Entity, With<MapFrame>>()
+            .single(world)
+            .expect("the map's frame");
+        world.entity_mut(frame).insert((
+            RelativeCursorPosition {
+                cursor_over: true,
+                normalized: Some(Vec2::ZERO),
+            },
+            ComputedNode {
+                size: Vec2::new(1000.0, 600.0),
+                inverse_scale_factor: 1.0,
+                ..default()
+            },
+        ));
+        world
+            .resource_mut::<Inventory>()
+            .take(THING, true)
+            .expect("it fits");
+        play(&mut app, false, &key(KeyCode::KeyM, "m"));
+        play(&mut app, false, &[]);
+        assert!(map_shown(&mut app), "M opened the map");
+        app
+    }
+
+    fn key(code: KeyCode, letter: &str) -> [(KeyCode, Key); 1] {
+        [(code, Key::Character(letter.into()))]
+    }
+
+    /// I, U, J, G and M: open the list, put down, throw, throw a nut, close
+    /// the map.
+    fn game_keys() -> Vec<(KeyCode, Key)> {
+        [
+            (KeyCode::KeyI, "i"),
+            (KeyCode::KeyU, "u"),
+            (KeyCode::KeyJ, "j"),
+            (KeyCode::KeyG, "g"),
+            (KeyCode::KeyM, "m"),
+        ]
+        .into_iter()
+        .map(|(code, letter)| (code, Key::Character(letter.into())))
+        .collect()
+    }
+
+    /// One frame of the real game: the keyboard system forgets last frame's
+    /// keys and takes this frame's (a right click, these presses), then the
+    /// schedules run. Returns how many things the game was asked to put down
+    /// and to throw.
+    fn play(app: &mut App, click: bool, presses: &[(KeyCode, Key)]) -> (usize, usize) {
+        let world = app.world_mut();
+        let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+        keys.reset_all();
+        for (code, _) in presses {
+            keys.press(*code);
+        }
+        let mut mouse = world.resource_mut::<ButtonInput<MouseButton>>();
+        mouse.reset_all();
+        if click {
+            mouse.press(MouseButton::Right);
+        }
+        for (code, key) in presses {
+            let text = match key {
+                Key::Character(letter) => Some(letter.clone()),
+                _ => None,
+            };
+            world.write_message(KeyboardInput {
+                key_code: *code,
+                logical_key: key.clone(),
+                state: ButtonState::Pressed,
+                text,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+        }
+        app.update();
+        let world = app.world_mut();
+        (
+            world.resource_mut::<Messages<DropItem>>().drain().count(),
+            world.resource_mut::<Messages<ThrowItem>>().drain().count(),
+        )
+    }
+
+    fn map_shown(app: &mut App) -> bool {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Visibility, With<MapOverlay>>()
+            .single(world)
+            .is_ok_and(|shown| *shown != Visibility::Hidden)
+    }
+
+    fn list_open(app: &App) -> bool {
+        *app.world().resource::<State<InventoryView>>().get() == InventoryView::Open
+    }
+
+    fn note_so_far(app: &App) -> Option<String> {
+        let draft = &app.world().resource::<MapDraft>().0;
+        draft.as_ref().map(|draft| draft.note.clone())
+    }
+
+    #[test]
+    fn a_note_is_typed_without_the_game_hearing_i_u_j_g_or_m() {
+        let mut app = ui_app();
+        assert_eq!(play(&mut app, true, &[]), (0, 0));
+        assert_eq!(note_so_far(&app).as_deref(), Some(""), "the note is open");
+        assert_eq!(play(&mut app, false, &game_keys()), (0, 0));
+        // A state change the keys asked for would land one frame later.
+        assert_eq!(play(&mut app, false, &[]), (0, 0));
+        assert!(!list_open(&app), "I did not open the list");
+        assert!(map_shown(&mut app), "M did not close the map");
+        assert_eq!(note_so_far(&app).as_deref(), Some("iujgm"));
+        play(&mut app, false, &[(KeyCode::Enter, Key::Enter)]);
+        let marks = app.world().resource::<MapMarks>();
+        assert_eq!(marks.marks().len(), 1);
+        assert_eq!(marks.marks()[0].note, "iujgm");
+    }
+
+    #[test]
+    fn the_keys_of_the_frame_the_click_opens_the_note_are_the_notes_too() {
+        let mut app = ui_app();
+        // The click and the keys land in one frame, as after a hitch.
+        assert_eq!(play(&mut app, true, &game_keys()), (0, 0));
+        assert_eq!(play(&mut app, false, &[]), (0, 0));
+        assert!(!list_open(&app), "I did not open the list");
+        assert!(map_shown(&mut app), "M did not close the map");
+        assert_eq!(note_so_far(&app).as_deref(), Some("iujgm"));
+    }
+
+    #[test]
+    fn escape_and_backspace_belong_to_the_note_and_never_reach_the_game() {
+        let mut app = ui_app();
+        let letter = key(KeyCode::KeyA, "a");
+        play(&mut app, true, &letter);
+        play(&mut app, false, &[(KeyCode::Backspace, Key::Backspace)]);
+        assert_eq!(note_so_far(&app).as_deref(), Some(""), "Backspace popped");
+        // Esc drops the pin and is hidden from the pause.
+        play(&mut app, false, &[(KeyCode::Escape, Key::Escape)]);
+        assert_eq!(note_so_far(&app), None, "Esc dropped the pin");
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .just_pressed(KeyCode::Escape),
+            "the game never sees that Esc"
+        );
+        assert!(app.world().resource::<MapMarks>().marks().is_empty());
+        play(&mut app, true, &[(KeyCode::Escape, Key::Escape)]);
+        assert_eq!(note_so_far(&app), None);
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .just_pressed(KeyCode::Escape)
+        );
+        assert!(app.world().resource::<MapMarks>().marks().is_empty());
+    }
+
+    #[test]
+    fn the_same_keys_reach_the_game_when_no_note_is_open() {
+        let mut app = ui_app();
+        play(&mut app, false, &key(KeyCode::KeyI, "i"));
+        play(&mut app, false, &[]);
+        assert!(list_open(&app), "I opens the list");
+        play(&mut app, false, &key(KeyCode::KeyI, "i"));
+        play(&mut app, false, &[]);
+        assert!(!list_open(&app), "I closes it");
+        assert_eq!(play(&mut app, false, &key(KeyCode::KeyU, "u")), (1, 0));
+        assert_eq!(play(&mut app, false, &key(KeyCode::KeyJ, "j")), (0, 1));
+        play(&mut app, false, &key(KeyCode::KeyM, "m"));
+        assert!(!map_shown(&mut app), "M closes the map");
+        assert_eq!(note_so_far(&app), None);
     }
 }

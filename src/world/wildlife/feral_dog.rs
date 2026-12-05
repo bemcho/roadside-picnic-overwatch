@@ -2,6 +2,7 @@
 
 use std::f32::consts::TAU;
 
+use bevy::animation::AnimatedBy;
 use bevy::gltf::Gltf;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{
@@ -16,6 +17,7 @@ use crate::states::InGamePhase;
 use crate::world::terrain::MeshPatch;
 
 use super::downed::Downed;
+use super::looks::Colloid;
 use super::movement::Wildlife;
 use super::{Kind, Terrain, detail_range, rig};
 
@@ -277,6 +279,62 @@ pub(in crate::world) fn pose_dogs(
     }
 }
 
+#[derive(Component)]
+pub(in crate::world) struct WrungDog(Vec<(Entity, Quat)>);
+
+/// The dog's long axis is +X in its source armature. Twist the front and
+/// rear in opposing directions, caching the resulting local rotations so
+/// paused and culled animation cannot repeatedly compound the bend.
+pub(in crate::world) fn wring_dogs(
+    mut commands: Commands,
+    downed: Query<&Downed>,
+    dogs: Query<(Entity, &DogAnimator, Option<&WrungDog>)>,
+    children: Query<&Children>,
+    mut joints: Query<(&AnimatedBy, &Name, &mut Transform)>,
+) {
+    for (entity, dog, frozen) in &dogs {
+        let side = downed.get(dog.owner).ok().and_then(Downed::wring_side);
+        match (side, frozen) {
+            (None, Some(_)) => {
+                commands.entity(entity).remove::<WrungDog>();
+            }
+            (Some(_), Some(frozen)) => {
+                for &(joint, rotation) in &frozen.0 {
+                    if let Ok((_, _, pose)) = joints.get_mut(joint) {
+                        pose.map_unchanged(|pose| &mut pose.rotation)
+                            .set_if_neq(rotation);
+                    }
+                }
+            }
+            (Some(side), None) => {
+                let mut frozen = Vec::new();
+                for joint in children.iter_descendants(entity) {
+                    let Ok((by, name, mut pose)) = joints.get_mut(joint) else {
+                        continue;
+                    };
+                    if by.0 != entity {
+                        continue;
+                    }
+                    let rotation = match name.as_str() {
+                        "tripo::Spine_0" => Quat::from_rotation_x(0.50 * side) * pose.rotation,
+                        "tripo::Spine_1" => pose.rotation * Quat::from_rotation_y(0.27 * side),
+                        "tripo::1_Left_Limb_0" | "tripo::1_Right_Limb_0" => {
+                            Quat::from_rotation_x(-0.45 * side) * pose.rotation
+                        }
+                        _ => continue,
+                    };
+                    pose.rotation = rotation;
+                    frozen.push((joint, rotation));
+                }
+                if !frozen.is_empty() {
+                    commands.entity(entity).insert(WrungDog(frozen));
+                }
+            }
+            (None, None) => {}
+        }
+    }
+}
+
 /// The frozen skinned surface, in owner space, and the ground beneath its fall.
 #[derive(Component)]
 pub(in crate::world) struct FallenDogGround {
@@ -287,6 +345,7 @@ pub(in crate::world) struct FallenDogGround {
     rotation: Quat,
     scale: Vec3,
     resting_y: f32,
+    skin_height: f32,
 }
 
 impl FallenDogGround {
@@ -309,6 +368,7 @@ impl FallenDogGround {
             rotation: pose.rotation,
             scale: pose.scale,
             resting_y: 0.0,
+            skin_height: 0.0,
         };
         ground.measure(pose, terrain);
         ground
@@ -324,18 +384,33 @@ impl FallenDogGround {
             pose.rotation,
             Vec3::new(center.x, 0.0, center.y),
         );
-        let lowest = self.points.iter().fold(f32::INFINITY, |lowest, point| {
+        let mut lowest = f32::INFINITY;
+        let mut highest = f32::NEG_INFINITY;
+        for point in &self.points {
             let point = matrix.transform_point3(*point);
             let height = self.patch.as_ref().map_or_else(
                 || terrain.mesh_height_at(point.xz()),
                 |patch| patch.height_at(point.xz()),
             );
-            lowest.min(point.y - height)
-        });
+            let clearance = point.y - height;
+            lowest = lowest.min(clearance);
+            highest = highest.max(clearance);
+        }
         self.center = center;
         self.rotation = pose.rotation;
         self.scale = pose.scale;
         self.resting_y = 0.01 - lowest;
+        self.skin_height = highest - lowest;
+    }
+
+    fn resting_height(&self, down: &Downed) -> f32 {
+        let sink = down.sink_depth();
+        let bottom = 0.01 - sink;
+        // Leave exposed fur above the opaque heaving skin, with the underside
+        // still below the material's wetting line even for a thin pose.
+        let rise = (Colloid::WET_LINE + 0.12 - self.skin_height - bottom)
+            .clamp(0.0, Colloid::WET_LINE - 0.06 - bottom);
+        self.resting_y - sink + down.jelly_float() * rise
     }
 
     fn needs_measure(&self, pose: &Transform) -> bool {
@@ -447,12 +522,12 @@ pub(in crate::world) fn ground_fallen_dogs(
             if ground.needs_measure(&pose) {
                 ground.measure(&pose, &terrain);
             }
-            pose.translation.y = ground.resting_y - down.sink_depth();
+            pose.translation.y = ground.resting_height(down);
         } else if let Some(points) =
             frozen_surface(animator, &children, &nodes, &skins, &meshes, &bindposes)
         {
             let ground = FallenDogGround::new(points, &pose, &terrain);
-            pose.translation.y = ground.resting_y - down.sink_depth();
+            pose.translation.y = ground.resting_height(down);
             commands.entity(entity).insert(ground);
         }
     }
@@ -462,22 +537,23 @@ pub(in crate::world) fn ground_fallen_dogs(
 mod tests {
     use std::time::{Duration, Instant};
 
-    use bevy::animation::AnimatedBy;
     use bevy::app::AnimationSystems;
     use bevy::asset::AssetPlugin;
     use bevy::camera::visibility::{ViewVisibility, VisibilityRange};
     use bevy::ecs::system::RunSystemOnce;
-    use bevy::gltf::GltfPlugin;
+    use bevy::gltf::{GltfMaterial, GltfPlugin};
     use bevy::image::{CompressedImageFormatSupport, CompressedImageFormats, ImagePlugin};
     use bevy::light::NotShadowCaster;
     use bevy::mesh::{
         MeshPlugin, VertexAttributeValues,
         skinning::{SkinnedMesh, SkinnedMeshInverseBindposes},
     };
+    use bevy::pbr::gltf::standard_material_from_gltf_material;
     use bevy::time::TimeUpdateStrategy;
     use bevy::transform::TransformSystems;
     use bevy::world_serialization::WorldSerializationPlugin;
 
+    use super::super::looks::{ColloidMaterial, Dressed, dress_bodies};
     use super::*;
     use crate::render::{SeenRigs, freeze_unseen_rigs, note_seen_rigs};
     use crate::states::InGamePhase;
@@ -623,7 +699,8 @@ mod tests {
             bevy::animation::AnimationPlugin,
             GltfPlugin::default(),
         ))
-        .insert_resource(CompressedImageFormatSupport(CompressedImageFormats::BC));
+        .insert_resource(CompressedImageFormatSupport(CompressedImageFormats::BC))
+        .init_asset::<StandardMaterial>();
         app.finish();
         app.cleanup();
         let server = app.world().resource::<AssetServer>().clone();
@@ -655,6 +732,16 @@ mod tests {
             .duration();
         assert!((duration - 2.6).abs() < 0.0001);
         let scene_handle = file.default_scene.as_ref().unwrap().clone();
+        let [material] = file.materials.as_slice() else {
+            panic!("the Mutt fixture should have one authored material");
+        };
+        let skin_material = app
+            .world()
+            .resource::<Assets<GltfMaterial>>()
+            .get(material)
+            .expect("the authored Mutt material was loaded");
+        // The PBR glTF extension normally converts and attaches this material.
+        let skin_material = standard_material_from_gltf_material(skin_material);
         let scene = app
             .world()
             .resource::<Assets<WorldAsset>>()
@@ -695,7 +782,8 @@ mod tests {
             PostUpdate,
             (
                 pose_dogs.after(AnimationSystems),
-                ground_fallen_dogs.after(pose_dogs),
+                wring_dogs.after(pose_dogs),
+                ground_fallen_dogs.after(wring_dogs),
             )
                 .before(TransformSystems::Propagate),
         );
@@ -1021,6 +1109,100 @@ mod tests {
             failures.is_empty(),
             "fallen mesh ground clearance: {failures:?}"
         );
+
+        use crate::zone::remains::Pose;
+        app.init_asset::<ColloidMaterial>()
+            .add_systems(Update, dress_bodies);
+        app.world_mut().entity_mut(owner).remove::<Downed>();
+        *app.world_mut().get_mut::<Transform>(owner).unwrap() = steep_pose;
+        sample(&mut app, 1.7);
+        let scene_paint = app
+            .world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(skin_material);
+        app.world_mut()
+            .entity_mut(mesh)
+            .insert(MeshMaterial3d(scene_paint.clone()));
+        app.world_mut()
+            .entity_mut(owner)
+            .insert(Downed::remains(1.0, Pose::Scorched));
+        app.update();
+        let painted = app
+            .world()
+            .get::<Dressed>(owner)
+            .expect("the real dog wears soot");
+        assert!(
+            painted
+                .own
+                .iter()
+                .any(|(entity, source)| *entity == mesh && *source == scene_paint)
+        );
+        assert_ne!(
+            app.world()
+                .get::<MeshMaterial3d<StandardMaterial>>(mesh)
+                .unwrap()
+                .0,
+            scene_paint
+        );
+
+        app.world_mut().entity_mut(owner).remove::<Downed>();
+        *app.world_mut().get_mut::<Transform>(owner).unwrap() = steep_pose;
+        sample(&mut app, 1.7);
+        let held: Vec<_> = joints
+            .iter()
+            .map(|&joint| app.world().get::<Transform>(joint).unwrap().rotation)
+            .collect();
+        app.world_mut()
+            .entity_mut(owner)
+            .insert(Downed::remains(1.0, Pose::Wrung));
+        for _ in 0..7 {
+            app.update();
+        }
+        let twisted = app
+            .world()
+            .get::<WrungDog>(player)
+            .expect("the real rig is twisted");
+        assert_eq!(twisted.0.len(), 4);
+        for (&joint, before) in joints.iter().zip(held) {
+            let after = app.world().get::<Transform>(joint).unwrap().rotation;
+            if twisted.0.iter().any(|(bent, _)| *bent == joint) {
+                assert!(after.angle_between(before) > 0.2);
+            }
+        }
+        let clearance = mesh_clearance(app.world_mut());
+        assert!(
+            (-0.005..0.03).contains(&clearance),
+            "wrung clearance {clearance}"
+        );
+
+        app.world_mut().entity_mut(owner).remove::<Downed>();
+        let colloid = Vec2::new(-278.48236, -253.7);
+        let ground = terrain.mesh_height_at(colloid);
+        let mut jelly_pose = steep_pose;
+        jelly_pose.translation = Vec3::new(colloid.x, ground, colloid.y);
+        jelly_pose.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        *app.world_mut().get_mut::<Transform>(owner).unwrap() = jelly_pose;
+        sample(&mut app, 1.7);
+        app.world_mut()
+            .entity_mut(owner)
+            .insert(Downed::remains(-1.0, Pose::HalfSunk));
+        for _ in 0..7 {
+            app.update();
+        }
+        let skin = skinned_points(app.world_mut());
+        let (low, high) = skin.iter().fold(
+            (f32::INFINITY, f32::NEG_INFINITY),
+            |(low, high), (_, point)| {
+                let height = point.y - terrain.mesh_height_at(point.xz());
+                (low.min(height), high.max(height))
+            },
+        );
+        assert!(low < 0.09 && high >= 0.23, "wet skin span {low}..{high}");
+        assert!(
+            app.world()
+                .get::<MeshMaterial3d<ColloidMaterial>>(mesh)
+                .is_some()
+        );
     }
 
     #[test]
@@ -1067,6 +1249,7 @@ mod tests {
             .insert_resource(State::new(InGamePhase::Running))
             .init_resource::<crate::zone::RemainsLog>()
             .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<Assets<ColloidMaterial>>()
             .insert_resource(DogLook {
                 scene: Handle::default(),
                 graph: Handle::default(),
