@@ -2688,7 +2688,7 @@ flowchart TD
 | Rotors | `sync_rotor_sounds` (`audio/rotors.rs`): one looping spatial voice per `Helicopter` whose `rotor()` is above 0, moved onto it each frame; speed `0.35 + 0.65 r`, volume `r^0.7`; despawned when the rotor rests; paused with the game. The 2 s loop holds whole blade passes (11/s) and pre-warms its filters, so it repeats without a click |
 | Blasts | `play_blast_sounds` (`audio/blasts.rs`) on each `Blast`: a 2.6 s boom, `Reach::Blast` (full within 112 m, gone by 900 m) |
 | Wind | `audio/wind.rs`: `load_wind_sounds` builds the `PUFFS`, `FLAPS`, `WHISTLES`, `RUSTLES` and `CREAKS` banks once (an RBJ `Biquad`; whistles and creaks retune every 32 samples; rustles are random grains through a band, bunched at a rhythm; each variant normalized to peak 1). There is no steady bed: a looping band of noise sounded like water. `spell(Wind::seconds)` gates which gusts are heard (30-60 s of a 90 s slot in 60% of slots, from `lattice_hash`, eased over 4 s); `heard` = `gust x spell`; the weather's gust is untouched so the plants keep bending. Outdoors in Running, `play_wind_gusts` asks `GustScheduler::advance(heard, dt, exposed)`: a new generator per heard gust (seed from the gust count), each family's countdown drained at `Family::rate(gust)`, a variant drawn by `Odds { gust, weight }` excluding the last. The coat is exposed on foot or on the open galosh deck. `the_loudest_gust_leaves_the_mix_its_headroom` checks the scheduler's conservative input levels offline at four alignments. `mix_wind_cues` boosts them by 30% and limits their combined peak gain to 0.30. Sounds finish during pause; `clear_outdoor_wind` drops them on death or entering `Indoors`, where `sync_ambience_stems` also fades all three outdoor loops |
-| Anomalies | `audio/anomalies.rs`: `load_anomaly_sounds` builds 9 seamless loops (`seamless` pre-runs each closure's filters over the loop, and every tone runs whole cycles) and 5 one-shots once. `sync_anomaly_voices` asks `zone::senses::Senses::around(ear, CULL 60)` and keeps one `AnomalyVoice { source, hum }` per audible pair (`loudness(hum, stir, across)`), moving, gaining and pitching it each frame and despawning it when silent or not Running. `play_discharges` (bolt crack once per index per frame; bald slam via `NutSounds.slam` unless a `NutLanded { on: Bald }` within 9 m the same frame, since `fly_nuts` writes both together), `play_whirls` (ghost `stir == Active && was != Active`: gust plus a sparrow `Wings` cue), `play_tells` (`Bubble::bursts(before, now)`, `Added<Torn>`, `DryGrass` stride on a heat patch). **Why voices despawn rather than pause:** it makes pause and cull the same path, testable without an audio device |
+| Anomalies | `audio/anomalies.rs`: `load_anomaly_sounds` builds 9 seamless loops (`seamless` pre-runs each closure's filters over the loop, and every tone runs whole cycles) and 5 one-shots once. `sync_anomaly_voices` asks `zone::senses::Senses::around(ear, CULL 25)` and keeps one `AnomalyVoice { source, hum }` per audible pair (`loudness(hum, stir, across, class)`: `Hum::carries` scales each voice's base reach by the anomaly's `SizeClass::sound_reach` over its kind's main voice's base, so 3 m for xs to 25 m for xxl), moving, gaining and pitching it each frame and despawning it when silent or not Running. `play_discharges` (every anomaly cue goes through `cue(.., (across, class), ..)`, the law's `Reach::Within(class reach)` from the anomaly's edge; bolt crack once per index per frame; bald slam via `NutSounds.slam` unless a `NutLanded { on: Bald }` within twice `LARGEST_BALD` (63 m) the same frame, since `fly_nuts` writes both together), `play_whirls` (ghost `stir == Active && was != Active`: gust plus a sparrow `Wings` cue), `play_tells` (`Bubble::bursts(before, now)`, `Added<Torn>`, `DryGrass` stride on a heat patch). **Why voices despawn rather than pause:** it makes pause and cull the same path, testable without an audio device |
 
 **Why `Last`.** Bevy turns an `AudioPlayer` into a sink in `PostUpdate`.
 Running after that lets `toggle_mute` reach this frame's new sinks, and lets the
@@ -2908,7 +2908,14 @@ Why it is built this way:
   restores through `FromIterator<Collectible>`, which re-checks the slots.
   The hangar's stash (`zone/locker.rs`) holds a second list, `Stored` (64 at
   most, the `stashed` line); F at the locker moves things between it and
-  `Inventory` without touching `Claimed`.
+  `Inventory` without touching `Claimed`. The locker stands by the field-notes
+  poster (south wall, west of it). What F will do there, `locker::Use::now`
+  (one pure rule over `Inventory` and `Stored`), is the HUD's prompt line within
+  `REACH` and its tip up to `TIP_RANGE` (`locker::tip`: the band and the
+  grounded-and-free check); `update_vehicle_prompt` ranks it below the lift and
+  the vehicle prompt and hides it in a cut scene. It shares the screen with a
+  table's artifact readout and the hover tooltip (their own slots), as the
+  tables stand within 5 m of the locker.
 - **Props carried as markers are a third hoard** (`zone/carry.rs`,
   `world/dressing/moved.rs`). A dressing row's index is its `Hoard::Prop`
   id, so the `carried` line, `Weight::of`, the slot and helper rules and the
@@ -2925,6 +2932,14 @@ Why it is built this way:
   flight while its row, position and yaw match. A save restore places the
   saved marks on the ground that frame. `drop_on_death` places carried props on the drop ring instead of
   releasing them, so where they fell is saved.
+  The hangar's loose props (`world/base/props.rs::LOOSE_PROPS`) are carryable
+  rows too, with ids from `dressing::LOOSE_FIRST` (0xFF00) up: `baked_row(id)`,
+  `carryable`, `baked_spot` and `resolve_prop` answer for them, so they ride
+  the carried, stashed, placed and dropped paths and the save lines unchanged
+  and need no table of their own in the save. A const table, not baked rows,
+  because a DressingLab rebake must not renumber what saves hold.
+  `dressing::spawn_loose_props` lays them once; a big one's pillars come
+  from `loose_pillars` (`row_pillars`), lifted while it is away.
   Row indices are not stable across a DressingLab rebake (unlike the
   append-only stash table), so the save writes each prop's baked spot
   beside its id and `world::resolve_prop` finds the row lying there on

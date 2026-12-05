@@ -6,8 +6,7 @@ use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 
 use super::kit::DressingKit;
-use super::rows::ROWS;
-use super::{Carryable, DressingTiles, Row, dress_item};
+use super::{Carryable, DressingTiles, Row, baked_row, dress_item, row_pillars};
 use crate::save::{RestoreProgress, SaveRestored};
 use crate::world::collision::Collider;
 use crate::world::terrain::Terrain;
@@ -67,15 +66,12 @@ fn hide_moved_rows(
             Visibility::Inherited
         });
         // A hidden cairn stone must not block the way it no longer stands in.
-        let pillars = ROWS
-            .get(usize::from(prop.row))
-            .and_then(|row| row.look.solid());
-        match (away, solid, pillars) {
+        match (away, solid, row_pillars(prop.row)) {
             (true, true, _) => {
                 commands.entity(entity).remove::<Collider>();
             }
             (false, false, Some(pillars)) => {
-                commands.entity(entity).insert(Collider(pillars.pillars));
+                commands.entity(entity).insert(Collider(pillars));
             }
             _ => {}
         }
@@ -111,7 +107,7 @@ fn draw_placed_props(
         if retained.contains(&mark) {
             continue;
         }
-        let Some(baked) = ROWS.get(usize::from(mark.row)) else {
+        let Some(baked) = baked_row(mark.row) else {
             continue;
         };
         let Some(look) = kit.look(baked.look) else {
@@ -122,7 +118,7 @@ fn draw_placed_props(
             at: mark.at,
             rise: 0.0,
             yaw: mark.yaw,
-            ..*baked
+            ..baked
         };
         let pose = row.pose(&terrain, look.footprint);
         let mut item = commands.spawn((
@@ -136,6 +132,12 @@ fn draw_placed_props(
             ChildOf(tiles.root),
         ));
         dress_item(&mut item, &row, pose, look);
+        // A big loose prop of the hangar stays solid wherever it is put.
+        if row.look.solid().is_none()
+            && let Some(pillars) = row_pillars(mark.row)
+        {
+            item.insert(Collider(pillars));
+        }
     }
 }
 
@@ -178,16 +180,16 @@ fn solidify_landed_stones(
         let pillars = stones
             .get(stone)
             .ok()
-            .and_then(|prop| ROWS.get(usize::from(prop.row)))
-            .and_then(|row| row.look.solid());
-        if let Some(solid) = pillars {
-            commands.entity(stone).insert(Collider(solid.pillars));
+            .and_then(|prop| row_pillars(prop.row));
+        if let Some(pillars) = pillars {
+            commands.entity(stone).insert(Collider(pillars));
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::rows::ROWS;
     use super::*;
     use crate::world::dressing_row_count;
     use crate::zone::collect::{Collectible, Hoard};
@@ -558,5 +560,45 @@ mod tests {
         app.world_mut().entity_mut(stone).remove::<Flight>();
         app.update();
         assert!(app.world().get::<Collider>(stone).is_some(), "solid again");
+    }
+
+    #[test]
+    // A big loose prop of the hangar is hidden and not solid while carried,
+    // and stands solid again once let go: its pillars come from the hangar's
+    // table, not from its look.
+    fn a_big_loose_prop_loses_its_collider_while_carried_and_gets_it_back() {
+        let row = (crate::world::dressing::LOOSE_FIRST..)
+            .zip(crate::world::dressing::LOOSE_PROPS)
+            .find(|(id, _)| row_pillars(*id).is_some())
+            .map(|(id, _)| id)
+            .expect("a big loose prop");
+        let pillars = row_pillars(row).expect("solid");
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Inventory>()
+            .init_resource::<PlacedProps>()
+            .init_resource::<Stored>()
+            .add_systems(Update, hide_moved_rows);
+        let entity = app
+            .world_mut()
+            .spawn((
+                Carryable { row, placed: false },
+                Visibility::default(),
+                Collider(pillars),
+            ))
+            .id();
+        app.update();
+        assert!(app.world().get::<Collider>(entity).is_some(), "it stands");
+        app.world_mut()
+            .resource_mut::<Inventory>()
+            .take(prop(row), true)
+            .expect("room and a helper");
+        app.update();
+        assert!(hidden(&app, entity));
+        assert!(app.world().get::<Collider>(entity).is_none());
+        app.world_mut().resource_mut::<Inventory>().drop_all();
+        app.update();
+        assert!(!hidden(&app, entity));
+        assert!(app.world().get::<Collider>(entity).is_some(), "solid again");
     }
 }

@@ -488,6 +488,7 @@ pub(crate) fn bake(inputs: &Inputs, authored: &[Placement]) -> (Vec<Laid>, Vec<O
 #[cfg(test)]
 mod tests {
     use super::super::bake::overlay_json;
+    use super::super::footprint::SizeClass;
     use super::super::scatter::{MAZE_FIRST, SCATTER};
     use super::*;
 
@@ -548,6 +549,76 @@ mod tests {
             .filter(|row| row.kind == AnomalyKind::MosquitoBald)
         {
             assert!(row.footprint.extent() <= LARGEST_BALD, "row {}", row.index);
+        }
+    }
+
+    #[test]
+    // The sound rule reads the baked sizes: how many rows fall in each
+    // class, and the reach of each kind's main voice past its edge.
+    fn the_baked_rows_fall_in_size_classes_that_set_how_far_each_sounds() {
+        use std::collections::BTreeMap;
+
+        let inputs = Inputs::new();
+        let (_, laid) = committed(&inputs);
+        assert_eq!(laid.len(), 773);
+        let mut count = [0; 6];
+        let mut reach: BTreeMap<String, (f32, f32)> = BTreeMap::new();
+        // Six committed rows already sit within 5 cm of a class start.
+        // Pin their exact spans and classes rather than changing the bake.
+        let near_edges = [
+            (53, 4.98, SizeClass::Xs),
+            (285, 39.96, SizeClass::M),
+            (422, 5.02, SizeClass::Xs),
+            (435, 4.98, SizeClass::Xs),
+            (443, 4.96, SizeClass::Xs),
+            (752, 20.02, SizeClass::M),
+        ];
+        for row in &laid {
+            let span = row.footprint.span();
+            let class = SizeClass::of(row.footprint);
+            assert!(span >= class.start() || class == SizeClass::Xs);
+            let near = SizeClass::STARTS
+                .iter()
+                .any(|edge| (span - edge).abs() <= 0.05);
+            let pinned = near_edges.iter().find(|(index, _, _)| *index == row.index);
+            match pinned {
+                Some((_, expected_span, expected_class)) => {
+                    assert!(
+                        near && (span - expected_span).abs() < 1e-4 && class == *expected_class,
+                        "row {}: pinned near-edge span {span} m, class {class:?} changed",
+                        row.index
+                    );
+                }
+                None => assert!(
+                    !near,
+                    "row {}: span {span} m within 0.05 m of a class start",
+                    row.index
+                ),
+            }
+            count[class as usize] += 1;
+            let (low, high) = reach
+                .entry(format!("{:?}", row.kind))
+                .or_insert((f32::MAX, 0.0));
+            *low = low.min(class.sound_reach());
+            *high = high.max(class.sound_reach());
+        }
+        // All 773 rows, including saturation rows 153–772; none in xl or xxl.
+        assert_eq!(count, [204, 121, 283, 165, 0, 0]);
+        let reach: Vec<_> = reach.into_iter().collect();
+        let range = |kind: &str| reach.iter().find(|(name, _)| name == kind).map(|(_, r)| *r);
+        assert_eq!(range("MosquitoBald"), Some((3.0, 15.0)));
+        assert_eq!(range("HeatPatch"), Some((6.0, 10.0)));
+        assert_eq!(range("CrawlingShimmer"), Some((3.0, 10.0)));
+        assert_eq!(range("MerryGhost"), Some((3.0, 10.0)));
+        assert_eq!(range("BurningFluff"), Some((6.0, 6.0))); // silent
+        for kind in [
+            "MeatGrinder",
+            "Lightning",
+            "WitchsJelly",
+            "SilverCobweb",
+            "Shadow",
+        ] {
+            assert_eq!(range(kind), Some((3.0, 3.0)), "{kind}");
         }
     }
 

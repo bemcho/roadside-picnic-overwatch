@@ -64,9 +64,10 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **F** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
   stuck with you aboard (in time); in Chapter 1, by the full empty, lift it; on foot within 2 m of the stash
-  locker in the hangar (when no vehicle is at least as near), unload everything you carry into
+  locker in the hangar, beside the field-notes poster (when no vehicle is at least as near),
+  unload everything you carry into
   it (up to 64 things; the count of artifacts taken stays), or with empty hands
-  take the last thing stored back if a slot is free; **W/S** to accelerate/reverse, **A/D** to steer, **Space** to brake
+  take the last thing stored back if a slot is free (a tip names which, from 4 m); **W/S** to accelerate/reverse, **A/D** to steer, **Space** to brake
 - **1–9** — by the rescue helicopter on its pad east of the hangar: send it to
   extract that item (for now the armored car) from the Zone
 - **H** — out in the Zone on Institute business (not through the crawl hole):
@@ -94,7 +95,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
   leaves the artifact lying and says so. **Tab** (list open) chooses a thing, **U**
   puts it down where you stand and **J** throws it (see below); list closed: the
   last one taken. You take a thing back by stepping away and walking onto it; the
-  hangar's stash locker (**E**) is the other place to leave things. Dying drops it all where you fall
+  hangar's stash locker (**E**) is the other place to leave things; loose boots,
+  gas masks and the like lie about the hangar floor, its lab table and the west
+  yard (a lead canister or boards need a helper). Dying drops it all where you fall
 - **J** — throw a small carried thing toward the pointer (on foot or from the
   galosh's deck; the list's Tab choice, else the last one taken). It comes
   down at the aim ring (12 m at most), with a visible arc for collectibles
