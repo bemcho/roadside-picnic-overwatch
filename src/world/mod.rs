@@ -308,14 +308,21 @@ impl Plugin for WorldPlugin {
         )
         .add_systems(
             PostUpdate,
+            wildlife::reset_waves
+                .after(crate::save::RestoreProgress)
+                .before(wildlife::launch_machines)
+                .run_if(in_state(AppState::InGame)),
+        )
+        .add_systems(
+            PostUpdate,
             (
                 (
-                    // Not before a saved clock is restored, or that jump would send a second wave.
+                    // Wait for restoration, then reset before launching or marching.
                     wildlife::launch_machines
-                        .run_if(not(resource_exists::<crate::save::SavedProgress>)),
+                        .run_if(not(resource_exists::<crate::save::SavedProgress>))
+                        .before(wildlife::march_machines),
                     wildlife::move_wildlife,
                     wildlife::mutant_steps(),
-                    wildlife::march_machines,
                     (wildlife::dress_swarms, wildlife::buzz_swarms).chain(),
                 ),
                 (
