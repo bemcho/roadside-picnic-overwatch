@@ -120,39 +120,23 @@ const TAKEN_NOTICE_SECONDS: f32 = 3.0;
 const HINT_BOTTOM: f32 = 12.0;
 const HINT_LEFT: f32 = 12.0;
 const HINT_FONT: f32 = 16.0;
-/// The tallest the hint gets: on foot during Chapter 4's walk, movement and
-/// rolls, the items line, the camera line, the aids line, then X and Z.
-#[cfg(test)]
-const HINT_LINES: usize = 6;
-/// Bevy's default line height, a multiple of the font size.
-#[cfg(test)]
-const LINE_HEIGHT: f32 = 1.2;
-/// The bottom-centre prompt stack: the vehicle prompt and the rescue panel,
-/// as shares of the window's height, and their fonts.
-const VEHICLE_PROMPT_BOTTOM: f32 = 14.0;
+/// One flex column above the controls hint, in bottom-to-top order.
+#[derive(Component)]
+struct BottomHud;
+
+/// Its four boxes retain their own text and visibility state.
+#[derive(Component)]
+struct BottomHudBox;
+
+// Keep the widest line of even the six-line Chapter 4 hint below the column:
+// 12 px bottom margin + 6 * 16 * 1.2 px of text + at least 8 px of air.
+const BOTTOM_HUD_MIN: f32 = 136.0;
+const BOTTOM_HUD_GAP: f32 = 8.0;
 const VEHICLE_PROMPT_FONT: f32 = 22.0;
-const RESCUE_PANEL_BOTTOM: f32 = 19.0;
 const RESCUE_FONT: f32 = 20.0;
-/// The two notices' fonts.
 const SAVED_FONT: f32 = 18.0;
 const TAKEN_FONT: f32 = 20.0;
-/// How many rescue menu lines the notices are laid out to clear: the title
-/// and up to three entries. Today's Zone offers one or two things to fetch;
-/// a longer list (the panel takes up to nine) rises into a notice that shows
-/// at the same moment, and wants the bottom-centre stack as one column. Only
-/// the layout test reads it: the offsets below are the numbers it holds to it.
-#[cfg(test)]
-const NOTICE_CLEARS_RESCUE_LINES: usize = 4;
-/// Above the hint, the vehicle prompt and a menu of `NOTICE_CLEARS_RESCUE_LINES`
-/// lines (96 px at the default line height, no padding): 12 px of air above
-/// that menu at 720p, 66 px at 1080p.
-const SAVED_NOTICE_BOTTOM: Val = Val::Percent(34.0);
-/// The notices have independent timers and may coexist: this upper slot
-/// clears the saved line by 14.4 px at 720p and 32.4 px at 1080p.
-const TAKEN_NOTICE_BOTTOM: Val = Val::Percent(39.0);
-/// Minimum clear air above the prompts and between the notices at both sizes.
-#[cfg(test)]
-const NOTICE_GAP: f32 = 8.0;
+const LINE_HEIGHT: f32 = 1.2;
 
 #[derive(Component, Default)]
 struct HudPouch {
@@ -266,15 +250,21 @@ impl Plugin for UiPlugin {
         .add_systems(
             PostUpdate,
             (
-                update_vehicle_prompt,
+                (
+                    update_vehicle_prompt,
+                    update_rescue_panel,
+                    show_saved_notice,
+                    show_taken_notice,
+                    layout_bottom_hud,
+                )
+                    .chain()
+                    .before(VisibilitySystems::VisibilityPropagate)
+                    .before(UiSystems::Prepare),
                 // Before visibility propagates, so the frame the map opens the
                 // hint is gone from the screen too, not a frame later.
                 hide_hint_under_map.before(VisibilitySystems::VisibilityPropagate),
-                update_rescue_panel,
                 update_artifact_readout,
                 update_free_camera_banner,
-                show_saved_notice,
-                show_taken_notice,
                 show_pouch.run_if(resource_exists::<NutPouch>),
                 tooltip::update_tooltip.before(VisibilitySystems::VisibilityPropagate),
                 locator::update_locator,
@@ -509,50 +499,6 @@ fn spawn_hud(mut commands: Commands) {
         ));
 
         hud.spawn((
-            HudSaved::default(),
-            Text::new(text::PROGRESS_SAVED),
-            Visibility::Hidden,
-            TextFont {
-                font_size: FontSize::Px(SAVED_FONT),
-                ..default()
-            },
-            TextColor(Color::srgb(0.85, 0.85, 0.8)),
-            TextShadow {
-                offset: Vec2::splat(1.0),
-                ..default()
-            },
-            TextLayout::justify(Justify::Center),
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                bottom: SAVED_NOTICE_BOTTOM,
-                ..default()
-            },
-        ));
-
-        hud.spawn((
-            HudTaken::default(),
-            Text::default(),
-            Visibility::Hidden,
-            TextFont {
-                font_size: FontSize::Px(TAKEN_FONT),
-                ..default()
-            },
-            TextColor(Color::srgb(0.97, 0.9, 0.66)),
-            TextShadow {
-                offset: Vec2::splat(1.0),
-                ..default()
-            },
-            TextLayout::justify(Justify::Center),
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                bottom: TAKEN_NOTICE_BOTTOM,
-                ..default()
-            },
-        ));
-
-        hud.spawn((
             HudPouch::default(),
             Text::default(),
             Visibility::Hidden,
@@ -574,42 +520,104 @@ fn spawn_hud(mut commands: Commands) {
         ));
 
         hud.spawn((
-            VehiclePrompt,
-            Text::default(),
-            TextFont {
-                font_size: FontSize::Px(VEHICLE_PROMPT_FONT),
-                ..default()
-            },
-            TextColor(Color::srgb(0.97, 0.9, 0.66)),
-            TextLayout::justify(Justify::Center),
+            BottomHud,
             Node {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
-                bottom: Val::Percent(VEHICLE_PROMPT_BOTTOM),
+                bottom: Val::Px(BOTTOM_HUD_MIN),
+                flex_direction: FlexDirection::ColumnReverse,
                 ..default()
             },
-        ));
+        ))
+        .with_children(|column| {
+            column.spawn((
+                VehiclePrompt,
+                BottomHudBox,
+                Text::default(),
+                Visibility::Hidden,
+                TextFont {
+                    font_size: FontSize::Px(VEHICLE_PROMPT_FONT),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.97, 0.9, 0.66)),
+                TextLayout::justify(Justify::Center),
+                Node {
+                    display: Display::None,
+                    flex_shrink: 0.0,
+                    width: Val::Percent(100.0),
+                    ..default()
+                },
+            ));
 
-        hud.spawn((
-            RescuePanel,
-            Text::default(),
-            TextFont {
-                font_size: FontSize::Px(RESCUE_FONT),
-                ..default()
-            },
-            TextColor(Color::srgb(0.97, 0.9, 0.66)),
-            TextShadow {
-                offset: Vec2::splat(1.0),
-                ..default()
-            },
-            TextLayout::justify(Justify::Center),
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                bottom: Val::Percent(RESCUE_PANEL_BOTTOM),
-                ..default()
-            },
-        ));
+            column.spawn((
+                RescuePanel,
+                BottomHudBox,
+                Text::default(),
+                Visibility::Hidden,
+                TextFont {
+                    font_size: FontSize::Px(RESCUE_FONT),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.97, 0.9, 0.66)),
+                TextShadow {
+                    offset: Vec2::splat(1.0),
+                    ..default()
+                },
+                TextLayout::justify(Justify::Center),
+                Node {
+                    display: Display::None,
+                    flex_shrink: 0.0,
+                    width: Val::Percent(100.0),
+                    ..default()
+                },
+            ));
+
+            column.spawn((
+                HudSaved::default(),
+                BottomHudBox,
+                Text::new(text::PROGRESS_SAVED),
+                Visibility::Hidden,
+                TextFont {
+                    font_size: FontSize::Px(SAVED_FONT),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.85, 0.85, 0.8)),
+                TextShadow {
+                    offset: Vec2::splat(1.0),
+                    ..default()
+                },
+                TextLayout::justify(Justify::Center),
+                Node {
+                    display: Display::None,
+                    flex_shrink: 0.0,
+                    width: Val::Percent(100.0),
+                    ..default()
+                },
+            ));
+
+            column.spawn((
+                HudTaken::default(),
+                BottomHudBox,
+                Text::default(),
+                Visibility::Hidden,
+                TextFont {
+                    font_size: FontSize::Px(TAKEN_FONT),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.97, 0.9, 0.66)),
+                TextShadow {
+                    offset: Vec2::splat(1.0),
+                    ..default()
+                },
+                TextLayout::justify(Justify::Center),
+                Node {
+                    display: Display::None,
+                    flex_shrink: 0.0,
+                    width: Val::Percent(100.0),
+                    ..default()
+                },
+            ));
+        });
 
         tooltip::spawn_tooltip(hud);
 
@@ -907,6 +915,78 @@ fn stranded_warning(kind: AnomalyKind) -> &'static str {
     }
 }
 
+/// Lay out the visible boxes before Bevy measures text and propagates
+/// visibility. Margins are relative to the box below, not screen slots:
+/// a taller menu or notice pushes everything above it, and Display::None
+/// removes both the box and its margin.
+#[allow(clippy::type_complexity)]
+fn layout_bottom_hud(
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    mut column: Single<&mut Node, (With<BottomHud>, Without<BottomHudBox>)>,
+    mut boxes: Query<
+        (
+            &mut Node,
+            &Text,
+            &mut Visibility,
+            Has<VehiclePrompt>,
+            Has<RescuePanel>,
+            Has<HudSaved>,
+        ),
+        (With<BottomHudBox>, Without<BottomHud>),
+    >,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let height = window.height();
+    let bottom = (height * 0.14).max(BOTTOM_HUD_MIN);
+    // Preserve the old composition for one vehicle line, a two-line rescue
+    // menu and one saved line. Only the hint clearance can move the first
+    // two up at 720p. Real text heights, not these reference heights, drive
+    // the flex layout; extra lines never consume another box's clearance.
+    let vehicle_gap =
+        (height * 0.19 - bottom - VEHICLE_PROMPT_FONT * LINE_HEIGHT).max(BOTTOM_HUD_GAP);
+    let rescue_gap = (height * 0.34
+        - bottom
+        - VEHICLE_PROMPT_FONT * LINE_HEIGHT
+        - vehicle_gap
+        - 2.0 * RESCUE_FONT * LINE_HEIGHT)
+        .max(BOTTOM_HUD_GAP);
+    let saved_gap = (height * 0.05 - SAVED_FONT * LINE_HEIGHT).max(BOTTOM_HUD_GAP);
+    if column.bottom != Val::Px(bottom) {
+        column.bottom = Val::Px(bottom);
+    }
+    for (mut node, text, mut visibility, vehicle, rescue, saved) in &mut boxes {
+        if vehicle || rescue {
+            visibility.set_if_neq(if text.0.is_empty() {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            });
+        }
+        let display = if *visibility == Visibility::Hidden {
+            Display::None
+        } else {
+            Display::Flex
+        };
+        let gap = if vehicle {
+            vehicle_gap
+        } else if rescue {
+            rescue_gap
+        } else if saved {
+            saved_gap
+        } else {
+            0.0
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        if node.margin.top != Val::Px(gap) {
+            node.margin.top = Val::Px(gap);
+        }
+    }
+}
+
 fn show_saved_notice(
     time: Res<Time>,
     mut saves: MessageReader<ProgressSaved>,
@@ -1129,6 +1209,10 @@ pub(crate) mod tests {
     use crate::world::{PlantsGrowing, Terrain};
 
     pub(crate) fn hud_app() -> App {
+        hud_app_with_layout(None)
+    }
+
+    fn hud_app_with_layout(size: Option<UVec2>) -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -1185,15 +1269,27 @@ pub(crate) mod tests {
         .add_message::<Unloaded>()
         .add_message::<Retrieved>()
         .add_message::<LockerFull>()
-        .configure_sets(
-            PostUpdate,
-            (UiSystems::Prepare, UiSystems::Layout, UiSystems::PostLayout).chain(),
-        )
-        .add_systems(
-            PostUpdate,
-            update_clipping_system.in_set(UiSystems::PostLayout),
-        )
         .add_plugins(UiPlugin);
+
+        if size.is_some() {
+            // Actual Bevy UI/text layout, without a renderer or OS window.
+            app.init_asset::<bevy::image::TextureAtlasLayout>()
+                .init_resource::<bevy::input::touch::Touches>()
+                .init_resource::<bevy::picking::hover::HoverMap>()
+                .init_resource::<bevy::picking::events::PointerState>()
+                .add_message::<bevy::picking::pointer::PointerInput>()
+                .add_message::<bevy::picking::backend::PointerHits>()
+                .add_plugins((bevy::text::TextPlugin, bevy::ui::UiPlugin));
+        } else {
+            app.configure_sets(
+                PostUpdate,
+                (UiSystems::Prepare, UiSystems::Layout, UiSystems::PostLayout).chain(),
+            )
+            .add_systems(
+                PostUpdate,
+                update_clipping_system.in_set(UiSystems::PostLayout),
+            );
+        }
 
         let player = app
             .world_mut()
@@ -1204,13 +1300,22 @@ pub(crate) mod tests {
             .expect("player locomotion")
             .grounded = true;
         app.world_mut().spawn((Seat::CAR, Transform::IDENTITY));
+        let mut camera = Camera::default();
+        let mut window = Window::default();
+        if let Some(size) = size {
+            camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+                physical_size: size,
+                scale_factor: 1.0,
+            });
+            window.resolution = bevy::window::WindowResolution::new(size.x, size.y);
+        }
         app.world_mut().spawn((
             PlayerCamera,
-            Camera::default(),
+            camera,
             Transform::IDENTITY,
             GlobalTransform::IDENTITY,
         ));
-        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.world_mut().spawn((window, PrimaryWindow));
         for _ in 0..4 {
             app.update();
         }
@@ -1262,88 +1367,148 @@ pub(crate) mod tests {
             })
     }
 
+    fn hud_rect<T: Component>(app: &mut App) -> Rect {
+        let world = app.world_mut();
+        let (node, transform) = world
+            .query_filtered::<(&ComputedNode, &UiGlobalTransform), With<T>>()
+            .single(world)
+            .expect("one laid-out HUD node");
+        Rect::from_center_size(transform.translation, node.size())
+    }
+
+    fn bottom_hud_app(size: UVec2, entries: usize, notice: &str) -> App {
+        let mut app = hud_app_with_layout(Some(size));
+        let world = app.world_mut();
+        *world.resource_mut::<RescueMenu>() = RescueMenu {
+            open: true,
+            options: vec![(Entity::PLACEHOLDER, crate::world::Place::Vehicle); entries],
+            ..default()
+        };
+        // Stress the layout against the tallest hint even though the vehicle
+        // prompt and Chapter 4's walk do not normally show together.
+        world
+            .query_filtered::<&mut Text, With<HudControls>>()
+            .single_mut(world)
+            .expect("controls hint")
+            .0 = text::controls_hint(false, false, true);
+        world
+            .query_filtered::<&mut Text, With<HudTaken>>()
+            .single_mut(world)
+            .expect("taken notice")
+            .0 = notice.to_owned();
+        world
+            .query::<&mut HudTaken>()
+            .single_mut(world)
+            .expect("taken timer")
+            .seconds_left = TAKEN_NOTICE_SECONDS;
+        world.write_message(ProgressSaved);
+        app.update();
+        app.update();
+        app
+    }
+
+    fn bottom_hud_rects(app: &mut App) -> [Rect; 5] {
+        [
+            hud_rect::<HudControls>(app),
+            hud_rect::<VehiclePrompt>(app),
+            hud_rect::<RescuePanel>(app),
+            hud_rect::<HudSaved>(app),
+            hud_rect::<HudTaken>(app),
+        ]
+    }
+
     #[test]
-    fn the_bottom_notices_sit_clear_above_the_hint_and_the_prompts() {
-        fn node<T: Component>(app: &mut App) -> Node {
-            let world = app.world_mut();
-            world
-                .query_filtered::<&Node, With<T>>()
-                .single(world)
-                .expect("one HUD node")
-                .clone()
+    fn full_bottom_hud_fits_without_overlaps() {
+        assert_eq!(
+            rescue_lines(&RescueMenu {
+                open: true,
+                ..default()
+            })
+            .lines()
+            .count(),
+            2
+        );
+        for size in [UVec2::new(1280, 720), UVec2::new(1920, 1080)] {
+            let mut app = bottom_hud_app(
+                size,
+                RescueMenu::MAX_OPTIONS + 1,
+                "Taken: one\nTaken: two\nTaken: three\nTaken: four",
+            );
+            assert_eq!(hud_line::<RescuePanel>(&mut app).0.lines().count(), 10);
+            assert_eq!(hud_line::<HudControls>(&mut app).0.lines().count(), 6);
+            assert!(hud_line::<HudTaken>(&mut app).1);
+            assert!(hud_line::<HudSaved>(&mut app).1);
+            let rects = bottom_hud_rects(&mut app);
+            for rect in rects {
+                assert!(rect.width() > 0.0 && rect.height() > 0.0, "{rect:?}");
+                assert!(
+                    rect.min.cmpge(Vec2::ZERO).all() && rect.max.cmple(size.as_vec2()).all(),
+                    "{rect:?} outside {size:?}"
+                );
+            }
+            // Bottom-to-top order and vertical separation guarantee clearance
+            // even over the widest line of the left-aligned hint.
+            for pair in rects.windows(2) {
+                assert!(
+                    pair[0].min.y - pair[1].max.y >= 6.0,
+                    "{pair:?} overlap or lack clearance at {size:?}"
+                );
+            }
+            assert!(rects[2].height() >= 230.0);
+            assert!(rects[4].height() >= 90.0);
         }
-        fn pixels(value: Val, extent: f32) -> f32 {
-            match value {
-                Val::Px(px) => px,
-                Val::Percent(share) => share / 100.0 * extent,
-                other => panic!("not a bottom offset: {other:?}"),
+    }
+
+    #[test]
+    fn one_entry_bottom_hud_preserves_positions_except_hint_clearance() {
+        for (size, expected_bottoms) in [
+            (UVec2::new(1280, 720), [136.0, 170.4, 244.8, 280.8]),
+            (UVec2::new(1920, 1080), [151.2, 205.2, 367.2, 421.2]),
+        ] {
+            let mut app = bottom_hud_app(size, 1, "Taken: boot");
+            let rects = bottom_hud_rects(&mut app);
+            for (rect, bottom) in rects[1..].iter().zip(expected_bottoms) {
+                assert!(
+                    (size.y as f32 - rect.max.y - bottom).abs() <= 6.0,
+                    "{rect:?} not within 6 px of {bottom} at {size:?}"
+                );
+                assert!((rect.center().x - size.x as f32 / 2.0).abs() <= 1.0);
             }
         }
-        let mut app = hud_app();
-        // Count explicit lines, not additional visual lines from text wrapping.
-        // The hint's tallest mode: the walk's extra X and Z line on foot.
-        let tallest = [false, true]
-            .into_iter()
-            .flat_map(|driving| [false, true].map(|walking| (driving, walking)))
-            .map(|(driving, walking)| text::controls_hint(driving, false, walking).lines().count())
-            .max()
-            .expect("a hint");
-        assert_eq!(
-            tallest, HINT_LINES,
-            "the hint grew: move the notice lines up with it"
-        );
-        // Even the empty menu includes its title and a second line. Exercise
-        // the actual formatter with every selectable entry, plus one that
-        // cannot be selected by a digit and must not add another line.
-        let empty_menu = RescueMenu {
-            open: true,
-            ..default()
-        };
-        let full_menu = RescueMenu {
-            open: true,
-            options: vec![
-                (Entity::PLACEHOLDER, crate::world::Place::Vehicle);
-                RescueMenu::MAX_OPTIONS + 1
-            ],
-            ..default()
-        };
-        let empty_lines = rescue_lines(&empty_menu).lines().count();
-        let full_lines = rescue_lines(&full_menu).lines().count();
-        assert_eq!(empty_lines, 2);
-        assert_eq!(full_lines, 1 + RescueMenu::MAX_OPTIONS);
-        let rescue_line_count = NOTICE_CLEARS_RESCUE_LINES;
+    }
 
-        let hint_bottom = node::<HudControls>(&mut app).bottom;
-        let vehicle = node::<VehiclePrompt>(&mut app).bottom;
-        let rescue = node::<RescuePanel>(&mut app);
-        let saved = node::<HudSaved>(&mut app).bottom;
-        let taken = node::<HudTaken>(&mut app).bottom;
-        for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0)] {
-            let hint_bottom = pixels(hint_bottom, height);
-            let hint_top = hint_bottom + tallest as f32 * HINT_FONT * LINE_HEIGHT;
-            let vehicle_top = pixels(vehicle, height) + VEHICLE_PROMPT_FONT * LINE_HEIGHT;
-            let rescue_top = pixels(rescue.bottom, height)
-                + rescue_line_count as f32 * RESCUE_FONT * LINE_HEIGHT
-                + pixels(rescue.padding.top, width)
-                + pixels(rescue.padding.bottom, width);
-            let saved = pixels(saved, height);
-            assert!(
-                saved >= hint_top + NOTICE_GAP,
-                "the saved line overlaps the controls hint at {height}"
-            );
-            assert!(
-                saved >= vehicle_top + NOTICE_GAP,
-                "the saved line overlaps the vehicle prompt at {height}"
-            );
-            assert!(
-                saved >= rescue_top + NOTICE_GAP,
-                "the saved line is too close to the rescue menu at {height}"
-            );
-            let taken = pixels(taken, height);
-            assert!(
-                taken >= saved + SAVED_FONT * LINE_HEIGHT + NOTICE_GAP,
-                "the taken line overlaps the saved one at {height}"
-            );
+    #[test]
+    fn expired_notice_and_empty_prompts_do_not_reserve_space() {
+        for (size, expected_bottom) in [
+            (UVec2::new(1280, 720), 136.0),
+            (UVec2::new(1920, 1080), 151.2),
+        ] {
+            let mut app = bottom_hud_app(size, 1, "Taken: boot");
+            let before = hud_rect::<HudTaken>(&mut app);
+            let world = app.world_mut();
+            world
+                .query::<&mut HudSaved>()
+                .single_mut(world)
+                .expect("saved timer")
+                .seconds_left = 0.0;
+            app.update();
+            let hidden = hud_rect::<HudSaved>(&mut app);
+            assert_eq!(hidden.size(), Vec2::ZERO);
+            assert!(!hud_line::<HudSaved>(&mut app).1);
+            assert!(hud_rect::<HudTaken>(&mut app).max.y > before.max.y + 20.0);
+
+            let world = app.world_mut();
+            let seat = world
+                .query_filtered::<Entity, With<Seat>>()
+                .single(world)
+                .expect("one seat");
+            world.despawn(seat);
+            *world.resource_mut::<RescueMenu>() = RescueMenu::default();
+            app.update();
+            assert_eq!(hud_rect::<VehiclePrompt>(&mut app).size(), Vec2::ZERO);
+            assert_eq!(hud_rect::<RescuePanel>(&mut app).size(), Vec2::ZERO);
+            let taken = hud_rect::<HudTaken>(&mut app);
+            assert!((size.y as f32 - taken.max.y - expected_bottom).abs() <= 2.0);
         }
     }
 

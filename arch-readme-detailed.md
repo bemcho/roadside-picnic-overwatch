@@ -2783,7 +2783,7 @@ frame; the precalculate-once inventory lists it as not baked yet.
 | `toggle_map` -> `update_map` -> `fly_map_birds` | Update, Running | Map marker and fog texture |
 | `update_hud_stats`, `update_hud_weather` | Update, Running | Zone counters, clock and weather line |
 | `update_fps`, `update_hud_position` | Update, InGame (also paused) | Upper-right FPS and X/Y/Z |
-| `update_vehicle_prompt`, `hide_hint_under_map`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, the controls hint's visibility, tooltip panel, ring vertices |
+| `update_vehicle_prompt`, `hide_hint_under_map`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `show_taken_notice`, `layout_bottom_hud`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, the controls hint's visibility, tooltip panel, ring vertices |
 | `spawn_pause_menu` / `despawn_pause_menu` | OnEnter/OnExit(Paused) | Pause overlay |
 
 Every displayed string lives in `ui/text.rs`: "Kept in one place so they can
@@ -2826,19 +2826,25 @@ the panel must hide before it: a resize with the map open tests one old
 rectangle for one frame). Off the
 frame, on the dark bands round it, the world is described as before; a pin's
 note and the map's hint line are the map's own writing and are untouched.
-The centre-aligned notices (`show_saved_notice`, `show_taken_notice`)
-have independent timers and may coexist. Their bottom offsets are
-`SAVED_NOTICE_BOTTOM` 34% and `TAKEN_NOTICE_BOTTOM` 39% of the window's
-height. The rescue panel at 19% holds its title and either an empty-menu
-line or the entries (20 px font, 1.2 line height, zero padding); the
-notices are laid out to clear a menu of `NOTICE_CLEARS_RESCUE_LINES` (four)
-lines, today's Zone offering one or two things to fetch, so a longer list
-rises into a notice showing at the same moment. At 1280×720 / 1920×1080 the
-saved line clears the tallest controls hint (six lines) by 117.6 / 240 px,
-the vehicle prompt at 14% by 117.6 / 189.6 px, and that menu by 12 / 66 px.
-The taken line is another 36 / 54 px above the saved line's bottom, leaving
-14.4 / 32.4 px above its top. A layout test requires at least 8 px of
-clearance at both sizes, counting explicit lines, not text wrapping; playtests must check the rendered result.
+The bottom-centre HUD is one absolute `BottomHud` flex column
+(`ColumnReverse`) containing four relative `BottomHudBox` text nodes, from
+bottom to top: vehicle prompt, rescue panel, Saved, Taken. The notice systems
+retain their independent timers and text; `layout_bottom_hud` follows the
+four text/timer systems and runs before both visibility propagation and UI
+preparation. Empty prompts and hidden notices use `Display::None`: the box
+and its margin disappear from layout. The column's bottom is
+max(14% of the window height, 136 px); the six-line 16 px controls hint
+with a 12 px bottom margin tops out at 127.2 px, so it stays clear across
+its full width. Responsive top margins on the lower boxes preserve the
+one-entry composition, with at least 8 px between boxes. At 720p the
+reference bottom offsets (all boxes showing) are 136, 170.4, 244.8 and
+280.8 px; the first two rise 35.2 and 33.6 px from the old positions to
+clear the hint. At 1080p the offsets remain 151.2, 205.2, 367.2 and
+421.2 px. Extra lines grow the flex layout rather than colliding with a
+fixed slot. The regression tests use real Bevy UI layout and text
+measurement (not offset arithmetic) for the nine-entry menu and four-line
+Taken notice, window bounds, one-entry reference positions and hidden-box
+collapse at 720p and 1080p.
 
 **The map** (M, `ui/map.rs`): a UI overlay over the baked world sheet
 (`textures/ui/roadside_map_world.png`: 1440 px square, the painted
