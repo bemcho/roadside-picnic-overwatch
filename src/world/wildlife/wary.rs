@@ -56,9 +56,9 @@ pub(super) fn deeper(fences: &[Fence], delta: Vec2) -> bool {
 
 /// What a Mutt senses of the anomalies around it.
 #[derive(Default)]
-pub(super) struct Wariness {
-    pub whining: bool,
-    pub fences: Vec<Fence>,
+pub(in crate::world) struct Wariness {
+    pub(super) whining: bool,
+    pub(super) fences: Vec<Fence>,
 }
 
 /// What the Mutts read of the Zone: the anomalies near them, and those
@@ -67,6 +67,7 @@ pub(super) struct Wariness {
 pub(in crate::world) struct MuttSenses<'w, 's> {
     senses: Senses<'w, 's>,
     discharges: MessageReader<'w, 's, AnomalyDischarged>,
+    scratch: Local<'s, Wariness>,
 }
 
 impl MuttSenses<'_, '_> {
@@ -76,12 +77,22 @@ impl MuttSenses<'_, '_> {
     }
 
     /// What a Mutt standing at `at` senses.
-    pub(super) fn sense(&self, at: Vec3) -> Wariness {
-        wariness(&self.senses, at)
+    pub(super) fn sense(&mut self, at: Vec3, sensing: bool) -> &Wariness {
+        if sensing {
+            wariness(&self.senses, at, &mut self.scratch);
+        } else {
+            self.scratch.reset();
+        }
+        &self.scratch
     }
 }
 
 impl Wariness {
+    fn reset(&mut self) {
+        self.whining = false;
+        self.fences.clear();
+    }
+
     pub(super) fn clear(&self) -> bool {
         self.fences
             .iter()
@@ -89,9 +100,10 @@ impl Wariness {
     }
 }
 
-/// The same live keep-out for Mutts and marching machines.
-pub(super) fn wariness(senses: &Senses, at: Vec3) -> Wariness {
-    let mut wary = Wariness::default();
+/// Read the live keep-outs into reusable scratch storage. The field drops
+/// distant footprints by their conservative bounds before reading their shape.
+pub(super) fn wariness(senses: &Senses, at: Vec3, wary: &mut Wariness) {
+    wary.reset();
     for near in senses.around(at, WHINE_REACH) {
         let Some(sense) = mutt_sense(near.hit.kind, near.stir) else {
             continue;
@@ -106,7 +118,6 @@ pub(super) fn wariness(senses: &Senses, at: Vec3) -> Wariness {
             });
         }
     }
-    wary
 }
 
 /// Seconds from a Mutt's `count`th whine to its next: 2 to 4, by its home.
@@ -438,6 +449,14 @@ mod tests {
                 if sensing {
                     assert!(log.records().is_empty());
                     assert!(world.get::<Downed>(den.mutant).is_none());
+                    if species == Kind::Hexadeer {
+                        let keep = AnomalyKind::MosquitoBald.radius() + 4.0;
+                        assert!(
+                            (keep - 0.05..=keep + 0.5).contains(&den.from_home()),
+                            "sensing walker stopped at {} m",
+                            den.from_home()
+                        );
+                    }
                 } else {
                     let [(id, body)] = log.bodies().collect::<Vec<_>>()[..] else {
                         panic!("one body");
@@ -450,6 +469,142 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn fallen_hexadeer_stays_gone_after_corpse_eviction_and_save_load() {
+        use super::super::bodies::{Lies, keep_mutants};
+        use super::super::downed::{Downed, fell_downed};
+        use super::super::mutants::MutantSlot;
+        use super::super::victims::take_mutants;
+        use crate::world::explosions::Blast;
+        use crate::zone::remains::{CARCASSES_PER_ANOMALY, CreatureBody};
+        use crate::zone::{RemainsLog, senses::WildlifeTaken};
+
+        let mut den = Den::seeded(
+            Kind::Hexadeer,
+            10.0,
+            &[(AnomalyKind::MosquitoBald, 0.0)],
+            None,
+            false,
+        );
+        // Use a production ordinary-animal slot, not a mutant's slot.
+        let slot = (1000_u16..)
+            .zip(super::super::ground_routes(&den.terrain))
+            .chain((2000_u16..).zip(super::super::perimeter_herd(&den.terrain)))
+            .find(|&(_, (kind, route))| {
+                kind == Kind::Hexadeer && super::super::zone_walker(kind, route)
+            })
+            .expect("a slotted Zone Hexadeer")
+            .0;
+        den.app
+            .init_resource::<RemainsLog>()
+            .add_message::<WildlifeTaken>()
+            .add_message::<Blast>()
+            .add_systems(
+                Update,
+                (take_mutants, keep_mutants, fell_downed)
+                    .chain()
+                    .after(move_mutants)
+                    .after(move_wildlife),
+            );
+        den.app
+            .world_mut()
+            .entity_mut(den.mutant)
+            .insert((MutantSlot(slot), Visibility::Inherited));
+        den.run(20.0);
+        {
+            let mut log = den.app.world_mut().resource_mut::<RemainsLog>();
+            let (id, body) = log.bodies().next().expect("fallen Hexadeer");
+            assert_eq!((body.species, body.slot), (Kind::Hexadeer, Some(slot)));
+            // Three newer carcasses at the same anomaly evict the first.
+            for offset in 1..=CARCASSES_PER_ANOMALY as u16 {
+                log.lay(CreatureBody {
+                    slot: Some(slot + offset),
+                    ..body
+                });
+            }
+            assert!(log.bodies().all(|(kept, _)| kept != id));
+            assert!(log.fallen().contains(&slot));
+        }
+        den.run(50.0); // Past both sinking and the ordinary 45 s gun return.
+        let world = den.app.world();
+        assert_eq!(
+            world.get::<Visibility>(den.mutant),
+            Some(&Visibility::Hidden)
+        );
+        assert!(world.get::<Lies>(den.mutant).is_none());
+        assert!(world.get::<Downed>(den.mutant).unwrap().for_good());
+
+        let mut saved = crate::save::new_game(&den.terrain);
+        saved.remains = world.resource::<RemainsLog>().clone();
+        let saved = crate::save::Progress::from_text(&saved.to_text()).expect("saved remains");
+        assert!(saved.remains.fallen().contains(&slot));
+        assert!(
+            saved
+                .remains
+                .bodies()
+                .all(|(_, body)| body.slot != Some(slot))
+        );
+
+        // A freshly spawned walker at the same slot, without an anomaly
+        // that could kill it a second time, must be hidden and stay down.
+        let mut loaded = Den::seeded(Kind::Hexadeer, 10.0, &[], None, false);
+        loaded
+            .app
+            .insert_resource(saved.remains)
+            .add_message::<Blast>()
+            .add_systems(
+                Update,
+                (keep_mutants, fell_downed).chain().before(move_wildlife),
+            );
+        loaded
+            .app
+            .world_mut()
+            .entity_mut(loaded.mutant)
+            .insert((MutantSlot(slot), Visibility::Inherited));
+        loaded.run(50.0);
+        let world = loaded.app.world();
+        assert_eq!(
+            world.get::<Visibility>(loaded.mutant),
+            Some(&Visibility::Hidden)
+        );
+        assert!(world.get::<Lies>(loaded.mutant).is_none());
+        assert!(world.get::<Downed>(loaded.mutant).unwrap().for_good());
+    }
+
+    #[test]
+    fn reusing_wariness_replaces_the_previous_walkers_fences() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.insert_resource(Time::<()>::default());
+        world.spawn((
+            Anomaly::new(AnomalyKind::MosquitoBald, 0),
+            Cycle::default(),
+            GlobalTransform::IDENTITY,
+        ));
+        world
+            .run_system_once(|senses: Senses| {
+                let mut scratch = Wariness::default();
+                let at = Vec3::new(9.0, 0.0, 0.0);
+                wariness(&senses, at, &mut scratch);
+                assert!(scratch.whining);
+                assert!(deeper(&scratch.fences, Vec2::new(-1.0, 0.0)));
+                assert!(!deeper(&scratch.fences, Vec2::X));
+                let capacity = scratch.fences.capacity();
+
+                wariness(&senses, Vec3::X * 100.0, &mut scratch);
+                assert!(!scratch.whining);
+                assert!(scratch.fences.is_empty());
+                assert_eq!(scratch.fences.capacity(), capacity);
+
+                wariness(&senses, at, &mut scratch);
+                assert_eq!(scratch.fences.len(), 1);
+                assert_eq!(scratch.fences.capacity(), capacity);
+                assert!(deeper(&scratch.fences, Vec2::new(-1.0, 0.0)));
+            })
+            .expect("live field");
     }
 
     #[test]

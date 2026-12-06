@@ -1,4 +1,4 @@
-//! Sparse, decorative wildlife using shared skinned meshes.
+//! Sparse wildlife using shared skinned meshes, with lethal Zone encounters.
 
 mod bodies;
 mod downed;
@@ -948,8 +948,8 @@ pub(in crate::world) mod tests {
     fn real_zone_walking_creatures_have_a_stable_two_thirds_sensing_split() {
         let terrain = Terrain::new();
         let seeds = || {
-            mutants::spawn_routes(&terrain)
-                .0
+            let (routes, anchor) = mutants::spawn_routes(&terrain);
+            let creatures = routes
                 .into_iter()
                 .chain(
                     ground_routes(&terrain)
@@ -962,19 +962,38 @@ pub(in crate::world) mod tests {
                         kind,
                         route.center,
                         route.phase,
-                        wary::senses_anomalies(kind, route),
+                        Wildlife::new(kind, route, None).senses_anomalies,
                         route.radius,
                         route.speed,
                     )
                 })
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (creatures, anchor)
         };
-        let creatures = seeds();
-        assert_eq!(creatures, seeds());
+        let (creatures, anchor) = seeds();
+        assert_eq!(creatures, seeds().0);
         let sensing = creatures.iter().filter(|creature| creature.3).count();
         println!("Zone creatures: {sensing}/{} sense", creatures.len());
         let fraction = sensing as f32 / creatures.len() as f32;
-        assert!((0.50..=0.83).contains(&fraction), "{fraction}");
+        assert!((0.55..=0.78).contains(&fraction), "{fraction}");
+
+        // The production Mutt pack near (0, -240), not a fabricated seed.
+        let anchor = anchor.expect("production Mutt pack anchor");
+        assert!(anchor.center.distance(Vec2::new(5.83, -243.45)) < 1.0);
+        let mut pack: Vec<_> = creatures
+            .iter()
+            .filter(|creature| creature.0 == Kind::Mutt && creature.1 == anchor.center)
+            .map(|creature| (creature.2, creature.3))
+            .collect();
+        pack.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(pack.len(), 3);
+        for ((phase, sensing), (expected_phase, expected_sensing)) in
+            pack.into_iter()
+                .zip([(1.09, false), (3.19, true), (5.28, true)])
+        {
+            assert!((phase - expected_phase).abs() < 0.05, "{phase}");
+            assert_eq!(sensing, expected_sensing, "pack Mutt phase {phase}");
+        }
         let anomalies = crate::zone::placements(&terrain);
         for (kind, center, phase, senses, radius, speed) in creatures {
             let route = Route {

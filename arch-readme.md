@@ -1145,8 +1145,10 @@ per-creature home/phase/species hash gives about two thirds of Zone walking
 animals and mutants anomaly sense, independent of visual tells. Sensing
 mutants use `wary::MuttSenses` and keep-out fences fed to `step`; Mutts whine
 and other mutants snort/balk. Ordinary walking animals use the same fences
-on patrol. Machines always avoid; birds and actual Mutt discharge startles
-are unchanged. `take_mutants` (`victims.rs`) judges mutants and slotted Zone
+on patrol. Each mover reuses system-local fence scratch across creatures;
+ordinary pursuit and flight skip the fence read, and the field cuts distant
+footprints by their bounds. Machines always avoid; birds and actual Mutt
+discharge startles are unchanged. `take_mutants` (`victims.rs`) judges mutants and slotted Zone
 ground walkers within 182 m (or an active pack) with the zone's own `effect`, `take_machines`
 judges the marching machines with the hull rules (`hulls::machine_effect`);
 each lays the body for good (`Downed::remains`, posed by

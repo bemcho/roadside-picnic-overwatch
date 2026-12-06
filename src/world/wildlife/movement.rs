@@ -143,7 +143,7 @@ impl Wildlife {
         &mut self,
         entity: Entity,
         pose: &mut Transform,
-        (terrain, senses): (&Terrain, &Senses),
+        (terrain, senses, scratch): (&Terrain, &Senses, &mut Wariness),
         dt: f32,
         nearby: &[Animal],
     ) {
@@ -175,12 +175,14 @@ impl Wildlife {
             let travel = at - from;
             (at, if at == patrol { tangent } else { travel })
         } else {
-            let sensed = if self.senses_anomalies {
-                wariness(senses, pose.translation)
-            } else {
-                Wariness::default()
-            };
-            self.step_ground(entity, (terrain, &sensed.fences), from, patrol, dt, nearby)
+            self.step_ground(
+                entity,
+                (terrain, senses, scratch),
+                pose.translation,
+                patrol,
+                dt,
+                nearby,
+            )
         };
         self.apply_travel(pose, terrain, at, facing, dt);
     }
@@ -226,12 +228,13 @@ impl Wildlife {
     fn step_ground(
         &mut self,
         entity: Entity,
-        (terrain, fences): (&Terrain, &[Fence]),
-        from: Vec2,
+        (terrain, senses, scratch): (&Terrain, &Senses, &mut Wariness),
+        position: Vec3,
         patrol: Vec2,
         dt: f32,
         nearby: &[Animal],
     ) -> (Vec2, Vec2) {
+        let from = position.xz();
         self.lunge = 0.0;
         if self.kind == Kind::Frostwolf
             && let Some(step) = self.hunt(terrain, from, dt, nearby)
@@ -263,6 +266,15 @@ impl Wildlife {
             return (at, at - from);
         }
         let delta = (patrol - from).clamp_length_max(1.8 * dt);
+        // Scenic and oblivious walkers, stationary patrols, and the chase
+        // and flee paths above need no keep-out query. The live field
+        // cheaply rejects each distant footprint before reading its outline.
+        let fences = if self.senses_anomalies && delta != Vec2::ZERO {
+            wariness(senses, position, scratch);
+            &scratch.fences[..]
+        } else {
+            &[]
+        };
         // The prechecked orbit is safe even on the scenic side of the border.
         let at = if (patrol - from).length() < 1.8 * dt && !deeper(fences, delta) {
             patrol
@@ -362,6 +374,7 @@ pub(in crate::world) fn move_wildlife(
     senses: Senses,
     mut animals: Animals,
     mut nearby: Local<Vec<Animal>>,
+    mut scratch: Local<Wariness>,
     mut sounds: MessageWriter<CreatureSound>,
 ) {
     let dt = time.delta_secs();
@@ -382,7 +395,13 @@ pub(in crate::world) fn move_wildlife(
     for (entity, mut pose, mut motion) in &mut animals {
         let before = MotionSound::before(pose.translation, &motion);
         let prior = motion.hunt;
-        motion.step(entity, &mut pose, (&terrain, &senses), dt, &nearby);
+        motion.step(
+            entity,
+            &mut pose,
+            (&terrain, &senses, &mut scratch),
+            dt,
+            &nearby,
+        );
         let target = motion.hunt.target();
         let pursued = motion.kind == Kind::Hexadeer
             && nearby

@@ -13,7 +13,7 @@ use crate::world::{
 use super::downed::Downed;
 use super::movement::{Wildlife, smooth};
 use super::sound::MotionSound;
-use super::wary::{BOLT, FRIGHT, Fence, MuttSenses, Wariness, deeper, whine_gap};
+use super::wary::{BOLT, FRIGHT, Fence, MuttSenses, deeper, whine_gap};
 use super::{BASE, CreatureSound, Cue, HALF_SIZE, Kind, Route, SiteFauna, Terrain, site_fauna};
 
 pub(super) const VIEW_DISTANCE: f32 = 125.0;
@@ -565,11 +565,7 @@ pub(in crate::world) fn move_mutants(
         });
         let before = MotionSound::before(pose.translation, &animation);
         let mutt = animation.kind == Kind::Mutt;
-        let sensed = if animation.senses_anomalies {
-            wary.sense(pose.translation)
-        } else {
-            Wariness::default()
-        };
+        let sensed = wary.sense(pose.translation, animation.senses_anomalies);
         let bolted = mutt && mutant.startle(from, &blasts);
         let prior = mutant.activity;
         let mut intent = mutant.decide(from, (pose.rotation * Vec3::Z).xz(), target, dt, pack_time);

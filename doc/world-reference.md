@@ -1700,9 +1700,11 @@ the stalker stands still.
   (`perimeter_herd`: hexadeer, frostwolves and chameleons, two every 150 m)
   grazes 100 to 400 m west of the Perimeter along the guns' stretch, shown
   from 450 m (others 100 m) so they can be seen from the wall; the Perimeter
-  guns shoot them, and a `Downed` creature stops moving and posing until it
-  returns (a machine does not return; see Mutants). Wildlife is otherwise
-  decorative and has no collision.
+  guns shoot them, and a gun-downed creature stops moving and posing
+  until it returns (a machine does not return; see Mutants). Zone frostwolves
+  and hexadeer can also be taken by lethal anomalies: their carcasses persist
+  under the remains caps and their fallen slots never return, even after the
+  corpses sink or the game is saved and loaded. Wildlife has no collision.
   *Birds and the anomalies* (`movement.rs`, `zone/senses.rs`): a flying bird
   whose next point lies within `BIRD_MARGIN` 3 m of an anomaly's footprint,
   and no more than its reach plus 3 m above it (`AnomalyField::near`), is
@@ -1788,6 +1790,9 @@ the stalker stands still.
   `step` rejects steps deeper inside the keep-out (grinder 6 m, bald 4,
   bolt 5, jelly 2, heat 3, ghost 4); one inside may step out or along.
   Ordinary Zone frostwolves and hexadeer use the same fences on patrol.
+  Each movement system reuses its own fence scratch storage, cleared before
+  a read, with distant footprints rejected by their live bounds. Ordinary
+  hunters and fleeing prey skip the fence read on those overriding paths.
   The oblivious third receive neither premonition cue nor keep-out.
   A chase, strike or flight from a predator can override avoidance; the
   existing placement lure walks straight in regardless of the seed.

@@ -2483,8 +2483,11 @@ an oblivious Mutt. Sensing Mutts whine; other mutants snort and balk. After
 `Attack` or `Flee`), and `step` gets the fences unless `lured()` (`Chase` or
 `Attack`): a candidate step is rejected when `deeper` (it lands farther inside
 a keep-out than the creature stands now). Ground walkers share the fences
-on patrol; pursuit or flight from a predator can override them. The fences approximate each footprint
-by its axis offset, so no field query runs per candidate. **Why a separate
+on patrol; pursuit or flight from a predator bypasses the fence read.
+Each mover retains its own scratch buffer, clears it before reading a new
+creature, and rejects distant footprints by their live bounds. Fences keep
+the footprint outline and linked pole in creature-relative coordinates,
+so no field query runs per candidate. **Why a separate
 `Flee`:** the plan asked for a Mutt-only state; the fleshdeer's evasion is a
 different path, and `Flee` takes priority over everything in `decide`.
 
