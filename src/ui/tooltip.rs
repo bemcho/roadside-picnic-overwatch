@@ -76,8 +76,11 @@ pub(super) fn update_tooltip(
     ),
     window: Single<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
-    (terrain, explored): (Res<Terrain>, Option<Res<Explored>>),
-    stalker: Query<&Transform, With<Player>>,
+    (terrain, explored, stalker): (
+        Res<Terrain>,
+        Option<Res<Explored>>,
+        Query<&Transform, With<Player>>,
+    ),
     things: Query<(&Describe, &GlobalTransform, &InheritedVisibility)>,
     (mut tooltip, mut lines): TooltipPanel,
     mut since: Local<f32>,
