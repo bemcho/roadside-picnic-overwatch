@@ -1191,7 +1191,8 @@ Useful query relationships:
   the same line shows F's stash-locker prompt within 2 m and a tip up to 4 m
   (`locker::Use::now`, `locker::tip`), after the vehicle prompt (an artifact
   table's readout and the hover tooltip have slots of their own),
-- controls change with `Driving` and `AudioMode`,
+- controls change with `Driving` and `AudioMode`, and stand aside while the
+  map is open (`hide_hint_under_map`; the map's own hint line has that corner),
 - pause UI follows `InGamePhase`, not the world lifetime,
 - the weather line reads `WorldClock` and `Weather`,
 - the free-camera banner reads `OrbitCamera::roaming` (P toggles it in
@@ -1200,7 +1201,10 @@ Useful query relationships:
   a `Describe`d entity (creatures, the car, exhibits), a site or building
   outline (`places::structure_on_ray`; the hall uses its cut-away box), then the
   named ground under it (`places::place_at`). Places outside the `Explored`
-  survey grid show only their kind.
+  survey grid show only their kind. While the map is open the pointer on its
+  frame is the map's, so the description steps aside there and stays off the
+  frame (`tooltip_steps_aside`, `map::pointer_over_frame`); a pin's note and
+  the map's hint line are the map's own and stay.
 - the map overlay (`ui/map.rs`, M) stretches `assets::UI_MAP`, the baked square
   sheet of the whole world (`tools/bake_world_map.py`: the painted map at
   `world::PAINTED_AT` and terrain-drawn ground around it), over a frame with the
