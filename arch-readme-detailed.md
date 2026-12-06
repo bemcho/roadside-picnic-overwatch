@@ -2401,7 +2401,7 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 
 | Group | Schedule, gate | Order |
 |---|---|---|
-| `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> fell_downed), march_machines, dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, and `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
+| `reset_waves` (after `RestoreProgress`, before `launch_machines`) -> `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> (march_machines -> take_machines -> power_down_machines) -> keep_* -> fell_downed), dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, a machine is marched, then judged by the anomalies (`take_machines`), then stopped at the wall or when boxed in (`power_down_machines`) so a wreck an anomaly made wins over an ordinary stop (`machine_steps`, `world/wildlife.rs`), and `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
 | `animate_dogs` -> Bevy `AnimationSystems` -> `pose_dogs` -> `ground_fallen_dogs` | PostUpdate, InGame, before transform propagation | After mutant movement and downing: playback follows accepted travel; living and frozen fallen skins are grounded after the clip is evaluated |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
 | `patrol_guards -> animate_guards`; townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running | chains as listed (`world/mod.rs:247-264`) |
@@ -2410,7 +2410,7 @@ Creatures run in `PostUpdate`, after the stalker has moved in `Update`, so they
 react to this frame's position, and before transform propagation, so their
 pose is drawn this frame. Mutant movement, anomaly casualties and falling are
 ordered with deferred insertions applied between them; the other motion systems
-remain independent. A machine sent by
+remain independent, except the machines' own three steps (march, judge, power down), which are ordered. A machine sent by
 `launch_machines` this frame joins the march next frame (its spawn is a command).
 
 ### 9.2 Wildlife rigs
@@ -2532,10 +2532,13 @@ spawn long after the Zone opens.
 
 ```mermaid
 flowchart LR
-    CL["WorldClock hours"] --> LA["launch_machines: Waves::due, every 12 h, first on entry"]
+    CL["WorldClock hours"] --> LA["launch_machines: Waves::due, every 3 h, first on entry, six per wave"]
     LA -->|"wave(n): lattice_hash kind, start, heading, speed"| SP["spawn_seen under MachineYard + Machine"]
-    SP --> MA["march_machines: one heading, apply_travel, MotionSound"]
-    MA -->|"x >= PERIMETER_X - 4"| DW["Downed (powers down)"]
+    SP --> MA["march_machines: shared keep-out, eastward legs, apply_travel, MotionSound"]
+    MA --> TK["take_machines: anomaly judges the new pose"]
+    TK --> PD["power_down_machines: wall or boxed in, only if not already Downed"]
+    PD -->|"x >= PERIMETER_X - 4 or boxed in"| DW["Downed (powers down)"]
+    TK -->|"taken"| DW
     GUN["fire_turrets"] -->|"hit"| DW
     DW --> FD["fell_downed: fall, lie, sink, despawn"]
     FD -->|"Downed::shot, first frame"| BL["Blast message"]
@@ -2568,12 +2571,26 @@ flowchart LR
 - **Why it waits for `SavedProgress`.** The restore jumps the clock on the
   first in-game frame; a wave sent before it would be followed at once by a
   second.
-- **Why one heading.** The machines are blind: no routing, no collision,
-  water beds walked like dry ground. `wave` only starts them on dry ground
-  (`dry_ground`) and aims every heading (±0.17 rad of east from about x -510)
-  at the guns' stretch, which a test checks with `guarded_span`.
-- **Why `MOST` 15.** The T time-lapse runs the clock 40 times faster, a wave
-  every 18 s; the cap keeps a held key from filling the Zone.
+- **Why `reset_waves` clears the machines.** A load in place (the pause
+  menu's L, the splash list, a respawn after death) writes `SaveRestored`
+  after `RestoreProgress`; the marchers belong to the timeline being left, so
+  `reset_waves` despawns them, resets the unsaved `Waves` resource to wave
+  zero due `WAVE_HOURS` after the restored clock (a fresh entry launches at
+  once, a restore waits three game hours) and `keep_wrecks` rebuilds the saved
+  scrap from the remains log. It runs before `launch_machines`, so the new
+  timeline can never be launched into from the old one.
+- **Why march, judge, power down.** An anomaly takes a machine from the pose it
+  just moved to; had the wall stop come first, `take_machines`' `Without<Downed>`
+  would skip a machine the anomaly should have taken. The order is the only
+  thing that keeps a wreck an anomaly made from becoming an ordinary stop.
+- **Why eastward legs.** Machines share the Mutts' `wary` keep-outs, read
+  the actual footprints and steer in half-meter legs with a 4 m look-ahead.
+  The seeded heading breaks ties; travel never turns west. A boxed-in or
+  sideways-stalled machine powers down. They still walk water beds like dry
+  ground and head to the guns' stretch, tested against `guarded_span`.
+- **Why `MOST` 36.** Six machines every 3 real minutes (every 4.5 s holding
+  T) means roughly six waves can march at once. Only the ones within 450 m
+  show; the distant ones still simulate and can leave scrap.
 - `preload_wildlife` preloads each creature's whole `Gltf` too: the machines'
   texture is an external KTX2 shared by three files, and a material's
   dependency state does not wait for it.
@@ -2691,7 +2708,7 @@ flowchart TD
         TM["toggle_mute, no state gate"] --> GROUP["InGame only, unordered among themselves"]
         GROUP --> PA["play_actions: steps and landings by footing_under, jump, doors"]
         GROUP --> SE["sync_engine"]
-        GROUP --> SS["sync_ambience_stems: birds and insects hushed by zone::senses::quiet at the ear"]
+        GROUP --> SS["sync_ambience_stems: birds and insects hushed by zone::senses::quiet at the ear; the insects only in the Zone"]
         GROUP --> PC["play_creature_sounds"]
         GROUP --> PG["play_gun_sounds"]
         GROUP --> SR["sync_rotor_sounds"]
@@ -2712,7 +2729,7 @@ flowchart TD
 
 | Path | How |
 |---|---|
-| Ambience | Three stems (`synth_ambience_stems`): base (drone, moans, pings) and birds, 150 s each at 22,050 Hz from one seeded `XorShift64` in the old layer order (the removed wind's draws are skipped, so each layer is unchanged), 0.5 s edge fades, times `MIX_GAIN` 7.4689 (the gain the old mix's normalization to RMS 0.19 gave, with the wind in it, so every layer keeps its loudness; now RMS 0.13), `tanh` soft clip; insects, a 12 s loop of whole buzz cycles at RMS 0.02 (a soft bed under the base). Each looped from `OnEnter(InGame)` as a `Layer`; `sync_ambience_stems` (`stems.rs`) eases the birds and insects (1 s time constant) to `zone::senses::quiet` at the listener's ear, the insects times `WorldClock::daylight`; it runs while paused, as the old loop played on |
+| Ambience | Three stems (`synth_ambience_stems`): base (drone, moans, pings) and birds, 150 s each at 22,050 Hz from one seeded `XorShift64` in the old layer order (the removed wind's draws are skipped, so each layer is unchanged), 0.5 s edge fades, times `MIX_GAIN` 7.4689 (the gain the old mix's normalization to RMS 0.19 gave, with the wind in it, so every layer keeps its loudness; now RMS 0.13), `tanh` soft clip; insects, a 12 s loop of whole buzz cycles at RMS 0.02 (a soft bed under the base). Each looped from `OnEnter(InGame)` as a `Layer`; `sync_ambience_stems` (`stems.rs`) eases the birds and insects (1 s time constant) to `zone::senses::quiet` at the listener's ear, the insects times `WorldClock::daylight` and `world::zone_depth_gain` (0 at the Perimeter and on its Harmont side, 1 from 40 m inside the Zone: the insects, and so their cicada-like rasp, are silent over the hangar yard and Harmont, while the drone plays everywhere); it runs while paused, as the old loop played on |
 | Hangar hum, ready chime | 8 s loop on `OnEnter(Loading)`, two notes on `OnEnter(SplashPhase::Ready)`; both `DespawnOnExit(Loading)` |
 | Footsteps | `StepClock::advance` (`audio/mod.rs:179`) counts planar travel: a step every 0.64 m walking, 1.20 running, 0.39 crawling; pitch cycles 0.93/1.06/0.98/1.11; smoothed effort shortens stride up to 10% (matching animation) and lowers pitch up to 12%; over 1.5 m in one frame counts as a teleport and resets. Each step plays the clip for `footing_under` (`world/footing.rs`): the solid's `Underfoot` tag when the feet are 8 cm or more above the ground, else `Terrain::footing_at`; a landing plays the running clip at 0.86 speed |
 | Engine | `sync_engine` (`:269`): speed `0.82 + 0.95 load`, volume `0.30 + 0.45 load`; paused with the game |
@@ -2766,7 +2783,7 @@ frame; the precalculate-once inventory lists it as not baked yet.
 | `toggle_map` -> `update_map` -> `fly_map_birds` | Update, Running | Map marker and fog texture |
 | `update_hud_stats`, `update_hud_weather` | Update, Running | Zone counters, clock and weather line |
 | `update_fps`, `update_hud_position` | Update, InGame (also paused) | Upper-right FPS and X/Y/Z |
-| `update_vehicle_prompt`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, tooltip panel, ring vertices |
+| `update_vehicle_prompt`, `hide_hint_under_map`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, the controls hint's visibility, tooltip panel, ring vertices |
 | `spawn_pause_menu` / `despawn_pause_menu` | OnEnter/OnExit(Paused) | Pause overlay |
 
 Every displayed string lives in `ui/text.rs`: "Kept in one place so they can
@@ -2798,7 +2815,18 @@ place is then passed through `tooltip_wanted`: the hall's own balloon hides
 while the stalker stands inside its footprint (`places::inside_hall`; the
 table `HIDDEN_WHILE_INSIDE`, today the hangar alone), while things inside it
 (exhibits, the locker, the car) keep theirs and another building's is never
-hidden. The centre-aligned notices (`show_saved_notice`, `show_taken_notice`)
+hidden.
+The open map
+is not the world: `tooltip_steps_aside` hides the panel while the map is open
+and the pointer lies on its frame (`map::pointer_over_frame` over the frame's
+laid-out `ComputedNode` size and `UiGlobalTransform` centre, so the frame the
+map opens is right and no stale `RelativeCursorPosition` is read; it is the
+previous frame's layout, because UI layout runs after `VisibilityPropagate` and
+the panel must hide before it: a resize with the map open tests one old
+rectangle for one frame). Off the
+frame, on the dark bands round it, the world is described as before; a pin's
+note and the map's hint line are the map's own writing and are untouched.
+The centre-aligned notices (`show_saved_notice`, `show_taken_notice`)
 have independent timers and may coexist. Their bottom offsets are
 `SAVED_NOTICE_BOTTOM` 34% and `TAKEN_NOTICE_BOTTOM` 39% of the window's
 height. The rescue panel at 19% holds its title and either an empty-menu
@@ -2855,8 +2883,12 @@ lines). The player's pen is `ui/map_pen.rs` with `world::MapStrokes` (saved as
 stroke - only while the button is still down in that frame, so a press and
 release delivered together start nothing - in the colour of one of five
 Okabe-Ito swatches at the frame's
-bottom-left (`MapPen`, default orange, kept across the map's open and close and
-not saved); the pen adds a point only after 4 screen pixels of movement,
+bottom-left or keys 1–5 (`MapPen`, default orange, kept across the map's open and close and
+not saved); `capture_note_keys` consumes digits 1–9 while the map is open,
+selecting colours only for 1–5 and only outside a draft (otherwise all digits
+type into the note), and tracks the physical digit releases in
+`KeyboardInput` so repeats remain consumed after map closure until release.
+Rolls and rescue commands never see a captured hold. The pen adds a point only after 4 screen pixels of movement,
 simplifies the release to 1.5 screen pixels (Ramer-Douglas-Peucker in world
 metres), caps at 64 strokes, 256 points a stroke and 4096 in all, and draws the
 strokes as rounded bars in a `MapInk` layer of the sheet, positioned by sheet
@@ -2867,7 +2899,16 @@ the window, the window losing focus (`CursorLeft`/`WindowFocused`: Bevy sends no
 release for a button let go outside), a
 rub-out, a cap, the pause menu, the death splash and a cut scene -- goes
 through `map_pen::end_stroke`, and a held button never resumes one. The player's
-notes are lifted one global UI layer above the map overlay
+notes wrap within the inner frame width minus two 4 px margins (minimum
+one em). They are placed right of the pin, left if needed, or clamped in both
+axes; an over-tall note is top-aligned and clipped. Before UI layout in
+PostUpdate, `place_notes` uses the previous measurements to update each
+existing copy's persistent `UiTransform` (placement plus immutable keyline
+offset) only when different. Layout itself uses that transform, so idle
+placement marks nothing changed. Panning repositions the labels; a resize
+lags by one layout frame, with rewrap placement settling after measurement.
+Off-frame notes are hidden. They are
+lifted one global UI layer above the map overlay
 (`map_pins::NOTE_LAYER`), so the palette's swatches at the frame's bottom-left
 can never hide them; the swatches stay clickable (`swatch_at` takes a left press
 before a pin or the pen) and are only crossed by the note's glyphs and keyline. A right

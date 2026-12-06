@@ -227,6 +227,23 @@ pub(crate) fn in_zone(at: Vec2) -> bool {
     at.x < PERIMETER_X
 }
 
+/// How far inside the Zone the ambience rises to full, in meters. The Zone
+/// begins as a border: the Perimeter's thorn belt grows `15` m in from the
+/// wall (`PERIMETER_BELT`), and the gate's road crosses the line under the
+/// guns. Forty meters puts the insects up in open grass past that belt on
+/// every way in, and keeps the bed from popping mid-lane as a car passes the
+/// boom.
+pub(crate) const ZONE_DEPTH_FADE: f32 = 40.0;
+
+/// How far into the Zone `at` lies, for the ambience: 0 at the Perimeter
+/// (`in_zone`'s line) and everywhere on its Harmont side (the hangar yard,
+/// Harmont, the checkpoints), rising smoothly to 1 `ZONE_DEPTH_FADE` meters
+/// inside the Zone, and never falling as one goes in. The insects are heard
+/// only where it is above 0 (`audio::stems`).
+pub(crate) fn zone_depth_gain(at: Vec3) -> f32 {
+    smoothstep(0.0, ZONE_DEPTH_FADE, PERIMETER_X - at.x)
+}
+
 /// How deep the crawl hole is dug at `at`: `HOLE_DEPTH` on its floor, easing
 /// to nothing at its rim.
 pub(super) fn hole_depth(at: Vec2) -> f32 {
@@ -2209,5 +2226,59 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    // The insects' place gate: nothing on the safe side of the Perimeter, full
+    // deep in the Zone, and a smooth rise across the line between.
+    fn the_zone_bed_is_silent_at_the_hangar_and_harmont_and_full_inside() {
+        let at = |x: f32, z: f32| zone_depth_gain(Vec3::new(x, 1.7, z));
+        // The hangar the user stood in, the stalker's spawn in it and the
+        // yard's four corners and gate all lie on the safe side.
+        assert!(!in_zone(Vec2::from(BASE)));
+        assert_eq!(at(BASE.0, BASE.1), 0.0);
+        assert_eq!(at(crate::world::SPAWN.0, crate::world::SPAWN.1), 0.0);
+        for corner in [YARD_MIN, YARD_MAX, Vec2::new(YARD_MIN.x, YARD_MAX.y), GATE] {
+            assert!(!in_zone(corner), "{corner}");
+            assert_eq!(at(corner.x, corner.y), 0.0, "{corner}");
+        }
+        // Harmont's plaza, the town's middle.
+        let plaza = super::super::town::PLAZA;
+        assert_eq!(at(plaza.x, plaza.y), 0.0);
+        // Everywhere on the safe side, right up to the line.
+        let mut x = PERIMETER_X;
+        while x <= HALF_SIZE {
+            assert_eq!(at(x, 0.0), 0.0, "x {x}");
+            x += 5.0;
+        }
+        // Deep in the Zone, from its middle out to the far edge.
+        let middle = (PERIMETER_X - HALF_SIZE) / 2.0;
+        assert_eq!(at(middle, 0.0), 1.0);
+        assert_eq!(at(-HALF_SIZE + 4.0, -400.0), 1.0);
+    }
+
+    #[test]
+    fn the_zone_bed_rises_over_forty_meters_without_a_step_or_a_fall() {
+        let inside = |meters: f32| zone_depth_gain(Vec3::new(PERIMETER_X - meters, 1.7, 0.0));
+        assert_eq!(inside(0.0), 0.0);
+        assert!((inside(20.0) - 0.5).abs() < 1e-6, "{}", inside(20.0));
+        assert_eq!(inside(40.0), 1.0);
+        // Monotone and continuous across the line: a quarter meter never
+        // moves it more than the smoothstep's steepest slope allows.
+        let mut previous = 0.0;
+        let mut meters = -60.0;
+        while meters <= 100.0 {
+            let gain = inside(meters);
+            assert!((0.0..=1.0).contains(&gain), "{gain} at {meters}");
+            assert!(gain >= previous - 1e-6, "falls at {meters}");
+            let next = inside(meters + 0.25);
+            assert!(
+                (next - gain).abs() < 0.02,
+                "a step at {meters}: {gain} then {next}"
+            );
+            previous = gain;
+            meters += 0.25;
+        }
+        assert_eq!(previous, 1.0);
     }
 }

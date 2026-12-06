@@ -20,6 +20,7 @@ mod splash;
 pub mod text;
 mod tooltip;
 
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::diagnostic::{Diagnostic, DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::input::InputSystems;
 use bevy::prelude::*;
@@ -207,13 +208,13 @@ impl Plugin for UiPlugin {
         .add_systems(
             PreUpdate,
             (
-                map_pins::map_input,
+                map_pins::map_input.run_if(in_state(InGamePhase::Running)),
+                // Drain physical digit releases even during a pause or load.
                 map_pins::capture_note_keys.in_set(InputCapture),
             )
                 .chain()
                 .after(InputSystems)
-                .after(UiSystems::Focus)
-                .run_if(in_state(InGamePhase::Running)),
+                .after(UiSystems::Focus),
         )
         .add_systems(
             Update,
@@ -236,6 +237,12 @@ impl Plugin for UiPlugin {
             )
                 .chain()
                 .run_if(in_state(InGamePhase::Running)),
+        )
+        .add_systems(
+            PostUpdate,
+            map_pins::place_notes
+                .before(UiSystems::Layout)
+                .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
         )
         // A cut scene has the screen, and two frames leave its own input
         // swallow (`story::cutscene::swallow_input`) behind: the frame one
@@ -260,13 +267,16 @@ impl Plugin for UiPlugin {
             PostUpdate,
             (
                 update_vehicle_prompt,
+                // Before visibility propagates, so the frame the map opens the
+                // hint is gone from the screen too, not a frame later.
+                hide_hint_under_map.before(VisibilitySystems::VisibilityPropagate),
                 update_rescue_panel,
                 update_artifact_readout,
                 update_free_camera_banner,
                 show_saved_notice,
                 show_taken_notice,
                 show_pouch.run_if(resource_exists::<NutPouch>),
-                tooltip::update_tooltip,
+                tooltip::update_tooltip.before(VisibilitySystems::VisibilityPropagate),
                 locator::update_locator,
             )
                 .run_if(in_state(AppState::InGame)),
@@ -854,6 +864,30 @@ fn update_vehicle_prompt(
     }
 }
 
+/// Whether the bottom-left controls hint shows. The open map covers that corner
+/// and keeps a hint line of its own there (`text::MAP_HINT`), so the HUD's
+/// stands aside while it is open and returns the frame it closes. Nothing else
+/// hides it: the pause menu, a cut scene and the splash keep today's behaviour
+/// (a scene takes the whole HUD, and the map closes with it).
+pub(super) fn controls_hint_shows(map_open: bool) -> bool {
+    !map_open
+}
+
+/// Shows the HUD's controls hint, and hides it under the open map.
+fn hide_hint_under_map(
+    maps: Query<&Visibility, With<MapOverlay>>,
+    mut hint: Query<&mut Visibility, (With<HudControls>, Without<MapOverlay>)>,
+) {
+    let wanted = if controls_hint_shows(map_is_open(maps)) {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    for mut visibility in &mut hint {
+        visibility.set_if_neq(wanted);
+    }
+}
+
 /// What the HUD says of the stash locker: F's prompt within its reach, the tip
 /// a few steps off.
 fn locker_words(using: locker::Use, in_reach: bool) -> &'static str {
@@ -1211,6 +1245,23 @@ pub(crate) mod tests {
         displayed(world, entity)
     }
 
+    /// Whether every pin's note -- the map's own writing -- is in the visible
+    /// tree. (A note lives inside the map's clipping frame, and this app runs
+    /// no layout, so the clip is not what this asks about.)
+    fn pin_notes_shown(app: &mut App) -> bool {
+        let world = app.world_mut();
+        let notes: Vec<Entity> = world
+            .query_filtered::<Entity, (With<Text>, With<map_pins::PinStroke>)>()
+            .iter(world)
+            .collect();
+        !notes.is_empty()
+            && notes.iter().all(|&note| {
+                world
+                    .get::<InheritedVisibility>(note)
+                    .is_some_and(|visible| visible.get())
+            })
+    }
+
     #[test]
     fn the_bottom_notices_sit_clear_above_the_hint_and_the_prompts() {
         fn node<T: Component>(app: &mut App) -> Node {
@@ -1374,7 +1425,12 @@ pub(crate) mod tests {
             hud_line::<VehiclePrompt>(&mut app),
             (text::HUD_ENTER_VEHICLE.to_owned(), true)
         );
-        assert!(hud_line::<HudControls>(&mut app).1);
+        // The respawn leaves the map as it was, open: the map is what keeps the
+        // hint hidden now, not the death.
+        assert!(
+            !hud_line::<HudControls>(&mut app).1,
+            "the hint stays under the map the respawn reopened"
+        );
         assert!(shown::<map::MapOverlay>(&mut app), "map can be used again");
         assert!(displayed(app.world(), grid));
         assert_eq!(
@@ -1449,6 +1505,81 @@ pub(crate) mod tests {
         keys.release(key);
         keys.clear();
         keys.press(key);
+    }
+
+    #[test]
+    fn the_open_map_is_what_takes_the_controls_hint() {
+        assert!(
+            controls_hint_shows(false),
+            "the hint shows with the map closed"
+        );
+        assert!(
+            !controls_hint_shows(true),
+            "the map's own hint line owns the corner while it is open"
+        );
+    }
+
+    #[test]
+    fn the_map_hides_the_controls_hint_and_gives_it_back() {
+        let mut app = hud_app();
+        assert!(hud_line::<HudControls>(&mut app).1, "the hint shows");
+        // Paused with the map closed: the hint keeps today's place.
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Paused);
+        app.update();
+        assert!(
+            hud_line::<HudControls>(&mut app).1,
+            "the pause menu leaves the hint alone"
+        );
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Running);
+        app.update();
+        // A pin and its note, so the map's own writing is there to keep.
+        let mut marks = crate::world::MapMarks::default();
+        marks.place(Vec2::ZERO, "camp");
+        app.insert_resource(marks);
+        press_key(&mut app, KeyCode::KeyM);
+        app.update();
+        assert!(map_open(&mut app), "M opened the map");
+        assert!(!hud_line::<HudControls>(&mut app).1, "the map hid the hint");
+        assert!(
+            shown::<map::MapHint>(&mut app),
+            "the map's own hint line stays"
+        );
+        assert!(pin_notes_shown(&mut app), "a pin's own note stays");
+        // Closing it gives the hint back in the same frame.
+        press_key(&mut app, KeyCode::KeyM);
+        app.update();
+        assert!(!map_open(&mut app), "M closed the map");
+        assert!(hud_line::<HudControls>(&mut app).1, "the hint came back");
+        // A cut scene closes the map and takes the HUD whole; the hint comes
+        // back with the HUD, and for the HUD's reason, not the map's.
+        press_key(&mut app, KeyCode::KeyM);
+        app.update();
+        assert!(map_open(&mut app), "M opened the map again");
+        // The game clears `just_pressed` every frame (`PreUpdate`); this app has no
+        // input plugin, so left latched it would toggle the map again once the
+        // scene's frames let `toggle_map` run.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Playing);
+        app.update();
+        assert!(!map_open(&mut app), "the scene closed the map");
+        assert!(
+            !hud_line::<HudControls>(&mut app).1,
+            "the HUD is the scene's"
+        );
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Off);
+        app.update();
+        assert!(hud_line::<HudControls>(&mut app).1, "the hint returns");
+        assert!(!map_open(&mut app), "and the map stays closed");
     }
 
     #[test]

@@ -413,9 +413,10 @@ Update, only while InGamePhase::Running
 PostUpdate, before Transform propagation
   player clips -> soft-leg wobble -> planted-foot/pose handoff -> death-pose
     capture and overrides (`DeathPoseSystems`) -> read-only displayed-pose record
-  machine waves set out; wildlife route/mutant AI and the machines' blind march
-  (Downed creatures skip them), downed creatures fall (machines despawn; a
-  shot one sends a Blast first)
+  restored saves reset machine waves; waves set out; wildlife route/mutant AI
+  and machine avoidance march -> machine anomaly judgement -> ordinary power-down
+  (Downed creatures skip the march), downed creatures fall (machines despawn;
+  a shot one sends a Blast first)
   shared creature rig pose
   blasts set off -> particles burn out
   trample plants, knock down lighter solids
@@ -1101,12 +1102,17 @@ frozen skin is grounded against the rendered terrain through its fall and sink.
 - mutt/chimera: aggressive; notices, chases, braces, lunges, impacts, then recovers.
 
 `world/wildlife/machines.rs` owns the Zone's machines (mecha stag, claw drone,
-disc walker): `launch_machines` sends a wave of five from the Zone's middle on
-entry and every 12 in-game hours (`WorldClock`, after a save is restored), kept
-under one `MachineYard` root with the shared `WildlifeModels` resource;
-`march_machines` walks each blindly east on one heading, with `apply_travel`
-and `MotionSound`, until the guns down it or it meets the wall and powers down
-(`Downed`). `fell_downed` despawns a machine once it has sunk; one the guns
+disc walker): `launch_machines` sends a wave of six from the Zone's middle on
+fresh entry and every 3 in-game hours (cap 36), kept
+under one `MachineYard` root with the shared `WildlifeModels` resource.
+After `RestoreProgress`, `reset_waves` consumes `SaveRestored`, clears
+the old machine entities and resets the unsaved `Waves` resource to wave zero
+due 3 hours after the restored `WorldClock`; `keep_wrecks` rebuilds saved scrap.
+`march_machines` steers each east around the shared Mutt keep-outs, with `apply_travel`
+and `MotionSound`, until the guns down it or it meets the wall or is boxed in and powers down
+(`Downed`). The ordered machine steps march, judge the new pose with
+`take_machines`, then apply ordinary stops with `power_down_machines` so
+anomaly wrecks take precedence. `fell_downed` despawns a machine once it has sunk; one the guns
 shot (`Downed::shot`) writes a `Blast` as it starts to fall, which
 `world/explosions.rs` turns into particles and `audio/blasts.rs` into a boom.
 `yard_mecha` adds one mecha stag on an ordinary wildlife `Route` in the hangar
@@ -1191,7 +1197,8 @@ Useful query relationships:
   the same line shows F's stash-locker prompt within 2 m and a tip up to 4 m
   (`locker::Use::now`, `locker::tip`), after the vehicle prompt (an artifact
   table's readout and the hover tooltip have slots of their own),
-- controls change with `Driving` and `AudioMode`,
+- controls change with `Driving` and `AudioMode`, and stand aside while the
+  map is open (`hide_hint_under_map`; the map's own hint line has that corner),
 - pause UI follows `InGamePhase`, not the world lifetime,
 - the weather line reads `WorldClock` and `Weather`,
 - the free-camera banner reads `OrbitCamera::roaming` (P toggles it in
@@ -1203,7 +1210,10 @@ Useful query relationships:
   survey grid show only their kind. The hall's own tooltip is withheld while
   the stalker stands inside its footprint (`places::inside_hall`, the table
   `tooltip::HIDDEN_WHILE_INSIDE`, today the hangar alone); things standing
-  inside it keep theirs.
+  inside it keep theirs. While the map is open the pointer on its
+  frame is the map's, so the description steps aside there and stays off the
+  frame (`tooltip_steps_aside`, `map::pointer_over_frame`); a pin's note and
+  the map's hint line are the map's own and stay.
 - the map overlay (`ui/map.rs`, M) stretches `assets::UI_MAP`, the baked square
   sheet of the whole world (`tools/bake_world_map.py`: the painted map at
   `world::PAINTED_AT` and terrain-drawn ground around it), over a frame with the
@@ -1215,8 +1225,14 @@ Useful query relationships:
   second, three times that with Shift, clamped to the sheet's edges;
   `MapArrows` stands down for a whole cut scene, its first frame included),
   `ui/map_pins.rs` takes the open map's clicks and keys for the player's pins
-  (`world::MapMarks`, saved as `mark` lines), and `ui/map_pen.rs` draws the
-  player's own strokes with the left button (five swatches, world-space
+  (`world::MapMarks`, saved as `mark` lines). Nine-copy notes wrap to the inner
+  frame width minus two 4 px margins (minimum one em) and clamp in both axes,
+  top-aligned if too tall. `place_notes` persists the placement plus each
+  keyline offset in `UiTransform` before layout, writing only changed
+  transforms; preceding measurements introduce one layout frame of resize lag.
+  Captured digits remain suppressed until physical release even after closing
+  the map. `ui/map_pen.rs` draws the
+  player's own strokes with the left button (five swatches or keys 1–5, world-space
   polylines over the sheet's ink layer, `world::MapStrokes`, saved as `stroke`
   lines, rebuilt only on zoom or a change),
 - the locator ring (`ui/locator.rs`) is a world-space mesh, not a UI node: each
@@ -1241,7 +1257,9 @@ Important paths:
 - engine sound follows occupied vehicle load,
 - the ambience is three loops (`stems.rs`: base, birds, insects), each a
   `Layer` whose gain `sync_ambience_stems` sets from `zone::senses::quiet` at
-  the listener's ear and the daylight, fading all three with `Indoors`,
+  the listener's ear, the daylight and the insects' place
+  (`world::zone_depth_gain`: silent at the Perimeter and on its Harmont side,
+  full 40 m inside the Zone), fading all three with `Indoors`,
 - the wind (`wind.rs`) is not in the ambience and has no steady bed:
   `play_wind_gusts` (Running only) spawns `WindCue` one-shots from
   `GustScheduler` for each gust heard in a `spell`. `mix_wind_cues` boosts

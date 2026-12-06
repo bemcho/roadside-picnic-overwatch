@@ -9,6 +9,7 @@ use crate::player::{Player, PlayerCamera, cast_to_ground};
 use crate::states::InGamePhase;
 use crate::world::{CreatureKind, Describe, Explored, Place, Terrain, place_at, structure_on_ray};
 
+use super::map::{MapFrame, MapOverlay, map_is_open, pointer_over_frame};
 use super::text::{self, Entry};
 
 /// Seconds between looks at what the pointer is over.
@@ -64,23 +65,47 @@ pub(super) fn spawn_tooltip(hud: &mut ChildSpawnerCommands) {
 }
 
 type TooltipPanel<'w, 's> = (
-    Single<'w, 's, (&'static mut Node, &'static mut Visibility), With<Tooltip>>,
+    // `Without<MapOverlay>` keeps this write disjoint from the map's read in `MapPointer`.
+    Single<
+        'w,
+        's,
+        (&'static mut Node, &'static mut Visibility),
+        (With<Tooltip>, Without<MapOverlay>),
+    >,
     Query<'w, 's, (&'static mut Text, &'static TooltipLine)>,
+);
+
+/// Where the pointer is and where the player's camera looks.
+type PointerView<'w, 's> = (
+    Single<'w, 's, &'static Window, With<PrimaryWindow>>,
+    Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<PlayerCamera>>,
+);
+
+/// The open map and the frame whose ground it covers.
+type MapPointer<'w, 's> = (
+    Query<'w, 's, &'static Visibility, With<MapOverlay>>,
+    Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform), With<MapFrame>>,
+);
+
+/// The ground the pointer's ray meets (heights, what is surveyed) and the
+/// stalker, whose place decides whether the hall's own balloon shows.
+type GroundAndStalker<'w, 's> = (
+    Res<'w, Terrain>,
+    Option<Res<'w, Explored>>,
+    Query<'w, 's, &'static Transform, With<Player>>,
 );
 
 /// Reads the pointer, the camera, the world it points at and the stalker the
 /// hall's own balloon must not name from within; a Bevy system's arguments.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn update_tooltip(
     (time, phase, mouse): (
         Res<Time>,
         Res<State<InGamePhase>>,
         Res<ButtonInput<MouseButton>>,
     ),
-    window: Single<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
-    (terrain, explored): (Res<Terrain>, Option<Res<Explored>>),
-    stalker: Query<&Transform, With<Player>>,
+    (window, cameras): PointerView,
+    (maps, frames): MapPointer,
+    (terrain, explored, stalker): GroundAndStalker,
     things: Query<(&Describe, &GlobalTransform, &InheritedVisibility)>,
     (mut tooltip, mut lines): TooltipPanel,
     mut since: Local<f32>,
@@ -96,6 +121,22 @@ pub(super) fn update_tooltip(
         visibility.set_if_neq(Visibility::Hidden);
         return;
     };
+    // The open map covers the world under the pointer with a sheet and pins of
+    // its own: the pointer there is the map's, so the world's description steps
+    // aside. Off the frame, on the dark bands round it, the world shows as it
+    // always did.
+    // The frame's rectangle is the previous frame's layout: UI layout runs after
+    // `VisibilityPropagate`, so ordering this after `UiSystems::PostLayout` and
+    // before the propagation is a schedule cycle (the game aborts at start). A
+    // resize with the map open therefore tests one old rectangle, for one frame.
+    let on_frame = frames.single().is_ok_and(|(frame, at)| {
+        let pointer = window.physical_cursor_position().unwrap_or_default();
+        pointer_over_frame(frame.size(), at.translation, pointer)
+    });
+    if tooltip_steps_aside(map_is_open(maps), on_frame) {
+        visibility.set_if_neq(Visibility::Hidden);
+        return;
+    }
     let size = window.size();
     let left = if cursor.x + OFFSET.x + WIDTH > size.x {
         cursor.x - OFFSET.x - WIDTH
@@ -155,6 +196,14 @@ pub(super) fn update_tooltip(
         }
     }
     visibility.set_if_neq(Visibility::Inherited);
+}
+
+/// Whether the world's hover description steps aside: while the map is open
+/// and the pointer lies on its frame, the pointer is the map's, not the
+/// world's. Off the frame the world shows as it always did, and the map's own
+/// writing (a pin's note, its hint line) is not this panel and never goes.
+pub(super) fn tooltip_steps_aside(map_open: bool, pointer_on_frame: bool) -> bool {
+    map_open && pointer_on_frame
 }
 
 /// Places whose own hover balloon hides while the stalker stands inside them:
@@ -277,6 +326,23 @@ fn describe(place: Place) -> (&'static str, &'static Entry) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_open_maps_frame_is_not_the_worlds_to_describe() {
+        assert!(!tooltip_steps_aside(false, false), "the map is closed");
+        assert!(
+            !tooltip_steps_aside(false, true),
+            "with the map closed there is no sheet to stand on"
+        );
+        assert!(
+            tooltip_steps_aside(true, true),
+            "the open map's own sheet takes the pointer"
+        );
+        assert!(
+            !tooltip_steps_aside(true, false),
+            "off the frame, on the bands round it, the world stays"
+        );
+    }
 
     #[test]
     fn the_pointer_names_a_creature_before_the_ground_behind_it() {

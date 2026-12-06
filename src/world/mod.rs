@@ -56,10 +56,12 @@ pub use collision::{
 };
 #[cfg(test)]
 pub(crate) use cordon::PERIMETER_X;
+#[cfg(test)]
+pub(crate) use cordon::ZONE_DEPTH_FADE;
 pub(crate) use cordon::{Boom, InstitutePass, PATROL_RADIUS, PATROL_TURNS};
 #[cfg(test)]
 pub(crate) use cordon::{CRAWL_HOLE, PERIMETER_GATE};
-pub(crate) use cordon::{in_zone, inside_yard};
+pub(crate) use cordon::{in_zone, inside_yard, zone_depth_gain};
 #[cfg(any(
     test,
     all(feature = "experimental-ragdoll", not(target_arch = "wasm32"))
@@ -306,14 +308,21 @@ impl Plugin for WorldPlugin {
         )
         .add_systems(
             PostUpdate,
+            wildlife::reset_waves
+                .after(crate::save::RestoreProgress)
+                .before(wildlife::launch_machines)
+                .run_if(in_state(AppState::InGame)),
+        )
+        .add_systems(
+            PostUpdate,
             (
                 (
-                    // Not before a saved clock is restored, or that jump would send a second wave.
+                    // Wait for restoration, then reset before launching or marching.
                     wildlife::launch_machines
-                        .run_if(not(resource_exists::<crate::save::SavedProgress>)),
+                        .run_if(not(resource_exists::<crate::save::SavedProgress>))
+                        .before(wildlife::march_machines),
                     wildlife::move_wildlife,
                     wildlife::mutant_steps(),
-                    wildlife::march_machines,
                     (wildlife::dress_swarms, wildlife::buzz_swarms).chain(),
                 ),
                 (
