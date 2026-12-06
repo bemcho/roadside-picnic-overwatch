@@ -1804,8 +1804,8 @@ the stalker stands still.
   pieces, one per third landmark in the Zone and a 4 by 9 grid, where a
   route fits); nothing respawns one,
   so a fallen mutant is a lasting loss and the Zone empties slowly as the
-  anomalies take them. The machines' waves (below) refill at 5 per 12
-  in-game hours, never more than `MOST` 15 marching, and their wrecks do not
+  anomalies take them. The machines' waves (below) refill at 6 per 3
+  in-game hours, never more than `MOST` 36 marching, and their wrecks do not
   count toward it. A mutant is judged as a person would be (`Senses::takes`),
   but the jelly, which only softens a person's leg (`Effect::Maim`), takes an
   animal outright: it has no one to walk it out. Headless tests lure a Mutt
@@ -1883,16 +1883,36 @@ the stalker stands still.
   *Machines* (`src/world/wildlife/machines.rs`): a mecha stag (`Mechastag`, 2.3 m
   to the antler tips), a claw drone (`Clawdrone`, 2.0 m, two clawed feet) and a
   disc walker (`Discdrone`, 2.6 m, a flat disc on two thin legs). A wave of
-  `WAVE_SIZE` 5 sets out from the middle of the Zone (`ZONE_MIDDLE`, halfway
-  from the map's west edge to the Perimeter, x ≈ -510, z 0) on entering the
-  Zone, then every `WAVE_HOURS` 12 in-game hours (12 real minutes; the T
-  time-lapse runs them 40 times faster), not before a saved clock is restored.
-  No new machines set out while `MOST` 15 are about. The wave number fixes
-  each machine (`lattice_hash`): its kind, its start on dry ground within
-  `SCATTER` 28 m of the middle, its heading within `STRAY` ±0.17 rad of due
-  east and its speed, 1.1 to 1.5 m/s. They march blindly: one heading, over
-  water beds, slopes and ruins alike, no route, no turning, no collision.
-  Every heading meets the wall inside the guns' stretch, so the Perimeter guns
+  `WAVE_SIZE` 6 sets out from the middle of the Zone (`ZONE_MIDDLE`, halfway
+  from the map's west edge to the Perimeter, x ≈ -510, z 0) on entering a
+  new Zone, then every `WAVE_HOURS` 3 in-game hours (3 real minutes; the T
+  time-lapse runs them 40 times faster). On every save restoration (startup,
+  load in place or respawn from save), `SaveRestored` clears the old marchers
+  and resets the runtime `Waves` resource to wave zero due three game hours
+  after the restored clock. The player sees no marching waves until then;
+  the saved scrap is rebuilt from the remains log. Neither the deadline nor
+  the marching machines are saved.
+  The cap `MOST` is 36 marching (about six waves at once; wrecks do not count).
+  The wave number and index fix each machine (`lattice_hash`): its kind,
+  its rolled start within `SCATTER` 28 m of the middle, its preferred heading
+  within `STRAY` ±0.17 rad of due east and speed, 1.1 to 1.5 m/s. A start
+  covered by the central maze or wet ground searches east up to 120 m, with
+  small lateral offsets, for clear dry ground. They walk over water beds,
+  slopes and ruins alike, but share the Mutts' live `wariness` / `deeper`
+  keep-out (the actual footprint, including linked bolts and its edge margin).
+  Each half-meter leg looks 4 m ahead (1 m in a narrow passage), choosing
+  the safe direction closest to the seeded east heading. It must stay inside the guns' z span and cannot
+  travel west; no safe direction, or 6 m of nearly sideways travel, powers it
+  down rather than looping. A dormant sleeper is unsensed. On this baked
+  table 683 of 773 anomalies (88.4%) are sensed initially; 687 if all four
+  sleepers are awake. This checkout uses the Mutt's kind/stir gate, not a
+  separate per-machine probability: both machines and Mutts call the same
+  `wariness` function and its `zone::senses::mutt_sense` predicate, so the
+  separately planned perception change belongs in the shared gate.
+  Only machines within 450 m show
+  (`spawn_seen`); distant ones still march and are judged, so simulation
+  cost is not bounded by the number visible.
+  The march aims for the wall inside the guns' stretch, so the Perimeter guns
   shoot them on the way; one that reaches the wall (`WALL_STOP`, 4 m short of
   `PERIMETER_X`, about 15 minutes' walk) powers down there. Either way it
   falls as a `Downed` creature does, sinks and is despawned instead of
@@ -1901,7 +1921,13 @@ the stalker stands still.
   ground hull like the carrier, its engine its crew, its feet on the ground
   at every step): a bald, a jelly, an active grinder, a whirling ghost, a
   bolt as it strikes and heat take it; a cobweb, fluff, a shadow and the
-  shimmer let it walk on. One taken (`take_machines`) stays there for good as
+  shimmer let it walk on. A sleeper that wakes under a machine may still take
+  it; marching updates the pose (including travel before a failed replan)
+  before hull judgement, and an ordinary power-down is committed only after
+  judgement so a same-frame anomaly take wins. The native `--place machine`
+  lure deliberately bypasses avoidance, while `--place machine-march` stages
+  an ordinary eastbound walker (saves off); both wait for save restoration.
+  One taken (`take_machines`) stays there for good as
   scrap, posed by the same `Pose` as a carcass, and smoulders
   (`explosions::Smoulder`): every 7 to 19 s, fixed by its remains id, three
   sparks hop and a puff of smoke rises from the blast kit. Its record is
