@@ -1210,6 +1210,18 @@ pub(super) fn spawn_solids(parent: &mut ChildSpawnerCommands, tile: IVec2) {
     }
 }
 
+/// The same static site and train pillars as `spawn_solids`, posed without
+/// a streamed world for the offline dressing placement check.
+#[cfg(test)]
+pub(super) fn posed_site_pillars() -> Vec<Pillar> {
+    let mut pillars = Vec::new();
+    for site in LANDMARKS {
+        pillars.extend(Collider(site.solids()).posed(&GlobalTransform::from(site.pose())));
+    }
+    pillars.extend(Collider(TRAIN_PILLARS).posed(&GlobalTransform::from(train_pose())));
+    pillars
+}
+
 /// The train lies along the embankment it left, listing toward it.
 fn train_pose() -> Transform {
     let rail = LANDMARKS[DERAILED_RAIL];

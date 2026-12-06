@@ -1787,7 +1787,10 @@ flowchart LR
   J --> B[bake_dressing ignored test]
   B --> R[dressing/rows.rs ROWS TILES BOGS]
   B --> S[zone/stash/rows.rs append-only]
+  B --> P[dressing/particles/rows.rs]
   R --> T[stream_dressing per 128 m tile]
+  P --> T
+  T --> E[LeafKit shared mesh or Swarm::FOREVER]
   T --> I[spawn_row: pose, tiers, Collider, Describe]
   R --> F[Terrain::footing_at mud] --> M[mire_in_bogs: Mired]
   S --> L[spawn_stashes: Collectible Hoard::Stash]
@@ -1803,7 +1806,16 @@ builds every used look once on `OnEnter(InGame)` from files
 `preload_dressing` put in `PreloadedAssets` (the dead grove alone is a
 `Scene0`); grounding and tooltips read the looks' const pillars, not the
 meshes. Colliders spawn with their tile, since the collision check poses
-every pillar of every collider. The stashes' loot spawns once with the Zone
+every pillar of every collider. `tile_index` joins the model ranges with
+particle spots without changing model row IDs, so even a particle-only
+tile streams. `particles::prepare_leaves` builds one static lit mesh and
+extended material. `leaf_fall.wesl` moves its vertices and normals using
+one shared, fixed-size wind buffer updated by `flutter_leaves` after
+`blow_wind`; pause holds the running wind clock and settles motion
+vectors. No mesh updates. A fly row uses `Swarm::FOREVER` and the wildlife
+`dress_swarms` / `buzz_swarms` systems plus the existing audio voice
+selector, without a carcass or persistent remains. Hierarchical tile
+despawn removes both effects and the flies' children. The stashes' loot spawns once with the Zone
 (not streamed), so `hide_claimed` sees it when a save loads in place.
 
 ## 7. The stalker, orders and vehicles
