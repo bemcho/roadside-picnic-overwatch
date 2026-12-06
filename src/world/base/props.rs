@@ -253,11 +253,12 @@ const fn loose(prop: ZoneProp, x: f32, z: f32, rise: f32, yaw: f32) -> Row {
 /// few millimetres above the planks.
 const TABLE_MODEL_TOP: f32 = 0.50;
 
-/// The height of the lab table's top above the hangar floor in meters: the
-/// table's own `SLAB` lift (its legs stand on the slab) and the planks at
-/// the table's 1.81 scale. A loose row's `rise` is measured from the floor
-/// under it, so the table's lift is part of it; reading the height from the
-/// pillars alone left both props sunk in the top.
+/// The height of the lab table's top above the terrain pad the hall stands
+/// on (not above the rendered floor plate) in meters: the table's own `SLAB`
+/// lift and the planks at the table's 1.81 scale. A loose row's `rise` is
+/// measured from the ground under it, so the table's lift is part of it;
+/// reading the height from the pillars alone left both props sunk in the
+/// top.
 const TABLE_TOP: f32 = SLAB + TABLE_MODEL_TOP * 1.81;
 
 /// The loose props of the hangar floor, its table and the west yard, which
