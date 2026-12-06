@@ -168,13 +168,13 @@ impl Plugin for UiPlugin {
         .add_systems(
             PreUpdate,
             (
-                map_pins::map_input,
+                map_pins::map_input.run_if(in_state(InGamePhase::Running)),
+                // Drain physical digit releases even during a pause or load.
                 map_pins::capture_note_keys.in_set(InputCapture),
             )
                 .chain()
                 .after(InputSystems)
-                .after(UiSystems::Focus)
-                .run_if(in_state(InGamePhase::Running)),
+                .after(UiSystems::Focus),
         )
         .add_systems(
             Update,
@@ -197,6 +197,12 @@ impl Plugin for UiPlugin {
             )
                 .chain()
                 .run_if(in_state(InGamePhase::Running)),
+        )
+        .add_systems(
+            PostUpdate,
+            map_pins::place_notes
+                .before(UiSystems::Layout)
+                .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
         )
         // A cut scene has the screen, and two frames leave its own input
         // swallow (`story::cutscene::swallow_input`) behind: the frame one

@@ -39,7 +39,8 @@ pub(super) use feral_dog::{
     animate_dogs, ground_fallen_dogs, pose_dogs, preload_dog, prepare_dog, wring_dogs,
 };
 pub(super) use looks::ColloidMaterial;
-pub(super) use machines::{launch_machines, march_machines};
+use machines::Waves;
+pub(super) use machines::{launch_machines, march_machines, reset_waves};
 pub(super) use movement::move_wildlife;
 pub(super) use mutants::move_mutants;
 #[cfg(not(target_arch = "wasm32"))]
@@ -48,7 +49,19 @@ pub(super) use rig::pose_wildlife;
 pub(crate) use sound::{CreatureSound, Cue};
 pub(crate) use swarm::{FLY_DAYLIGHT, Swarm};
 pub(super) use swarm::{buzz_swarms, dress_swarms};
-pub(super) use victims::{take_machines, take_mutants};
+use victims::take_machines;
+pub(super) use victims::take_mutants;
+
+/// Judge the moved pose before marking an ordinary stop Downed: otherwise
+/// judgement's Without<Downed> could miss a machine the anomaly just took.
+fn machine_steps() -> ScheduleConfigs<ScheduleSystem> {
+    (
+        march_machines.before(take_machines),
+        take_machines,
+        machines::power_down_machines.after(take_machines),
+    )
+        .into_configs()
+}
 
 /// The mutants' steps, the anomalies taking mutants and machines, the
 /// bodies kept in step with the remains log, then the falls.
@@ -56,7 +69,7 @@ pub(super) fn mutant_steps() -> ScheduleConfigs<ScheduleSystem> {
     (
         move_mutants,
         take_mutants,
-        take_machines,
+        machine_steps(),
         bodies::keep_mutants,
         bodies::keep_wrecks,
         bodies::keep_flies,
@@ -315,6 +328,7 @@ pub(super) fn spawn_wildlife(
             ));
         });
     commands.insert_resource(models);
+    commands.insert_resource(Waves::default());
 }
 
 fn ground_routes(terrain: &Terrain) -> Vec<(Kind, Route)> {
