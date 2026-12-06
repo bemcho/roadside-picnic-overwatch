@@ -3,24 +3,32 @@
 //! `--orders "x,z x,z ..."` queues world-coordinate waypoints for the stalker
 //! as if Shift-clicked, and `--survey-all` surveys every cell of the map, so a
 //! walk can judge the whole sheet's paper, its covers and its own painted
-//! marks by eye; that flag also turns the run's saves off, so the survey a
-//! fixture filled can never reach a save file. Native only, like
+//! marks by eye. The fixtures that fill or stage such a thing turn the run's
+//! saves off, so none of it can reach a save file. Native only, like
 //! `--dump-colliders`; without the flags the plugin adds nothing.
 //!
 //! Kinds: `mutt` and `machine` are lured to the nearest anomaly and enter it,
 //! so it judges them and keeps their bodies (`zone::remains`); `gun-lock` is a
 //! Mutt standing still, for a Perimeter gun to lock (put it in the guns' sight,
 //! within 400 m of the wall); `galosh` moves the real Chapter 1 galosh to
-//! (x, z) and seats the stalker aboard, as if F had been pressed, so a walk
-//! that must show the galosh on an anomaly is one step and not a drive there.
-//! A malformed flag is logged and ignored. `--stage-knockdown` enables opt-in
-//! staged impacts on the normal avatar.
+//! (x, z) **standing** (not at its flying altitude) and seats the stalker
+//! aboard, as if F had been pressed, so a walk that must show the galosh on an
+//! anomaly is one step and not a drive there. `--orders` cannot ride with
+//! `--place galosh`: boarding drops the stalker's order, so the refusal names
+//! it. A malformed flag is logged and ignored. `--stage-knockdown` enables
+//! opt-in staged impacts on the normal avatar.
 //!
 //! The fixtures that a save's load would undo are staged after it
-//! (`add_after_the_load`): `save::restore_progress` puts the save's stalker
-//! back in PostUpdate, and the story re-berths its galosh on the next Update;
-//! an order planned before them is planned from the hangar spawn the load is
+//! (`add_after_the_load`), in `AppState::InGame` and only while no
+//! `save::SavedProgress` is pending: `save::restore_progress` puts the save's
+//! stalker back in PostUpdate (and leaves `SavedProgress` in place when it
+//! cannot finish), and the story re-berths its galosh on the next Update. An
+//! order planned before them is planned from the hangar spawn the load is
 //! about to replace, and walks the stalker home instead of to its waypoint.
+//!
+//! What a fixture fills or stages is not the run's progress: `--survey-all`
+//! and `--place galosh` insert `save::SavesOff`, so no writer (the autosave, an
+//! F5 slot, F12) saves it.
 
 mod galosh;
 mod knockdown;
@@ -29,7 +37,7 @@ mod natural_impact;
 use bevy::prelude::*;
 
 use crate::player::{Player, ScriptedOrders, effort::CarryLoad, move_player, scripted_orders};
-use crate::save::{RestoreProgress, SavesOff};
+use crate::save::{RestoreProgress, SavedProgress, SavesOff};
 use crate::states::AppState;
 use crate::world::{Explored, placing};
 
@@ -110,7 +118,30 @@ impl Aid {
                 _ => {}
             }
         }
+        // Boarding the galosh drops the stalker's order
+        // (`player/orders.rs` `sync_order_markers` cancels it on the frame the
+        // `Driving` appears), so a route asked for with it would be lost.
+        if aid.stages_galosh() && !aid.orders.is_empty() {
+            return Err(
+                "--orders cannot ride with --place galosh: boarding the galosh drops the \
+                 stalker's order, so the waypoints would be lost"
+                    .into(),
+            );
+        }
         Ok(aid)
+    }
+
+    /// `--place galosh`: this run stages the galosh fixture.
+    fn stages_galosh(&self) -> bool {
+        self.places
+            .iter()
+            .any(|place| place.kind == PlaceKind::Galosh)
+    }
+
+    /// Whether the run's saves must stay off: what a fixture fills or stages is
+    /// not the run's progress, so no writer may save it (`save::SavesOff`).
+    fn turns_saves_off(&self) -> bool {
+        self.survey_all || self.stages_galosh()
     }
 
     fn is_empty(&self) -> bool {
@@ -219,9 +250,13 @@ impl Plugin for PlaytestAidPlugin {
             // cannot undo it, and again whenever `Explored` is replaced by a
             // load in place: the stalker's own surveying only ever adds cells.
             add_survey_all_systems(app);
-            // The survey is a fixture, not the run's progress: nothing it
-            // fills reaches a save file (`save::SavesOff` gates every writer).
-            info!("--survey-all: saves are off");
+        }
+        if aid.turns_saves_off() {
+            // A fixture is not the run's progress: nothing it fills or stages
+            // reaches a save file (`save::SavesOff` gates every writer), so a
+            // direct run in the player's own save folder neither autosaves nor
+            // F12-saves a surveyed map or a staged galosh.
+            info!("Playtest aid: saves are off (a staged fixture is not this run's progress)");
             app.insert_resource(SavesOff);
         }
         app.insert_resource(ScriptedOrders::new(aid.orders.clone()))
@@ -242,12 +277,27 @@ impl Plugin for PlaytestAidPlugin {
 /// Staged sooner, the order came from the hangar spawn the load replaced (the
 /// walk then walked home instead of to its waypoint) and the galosh went back
 /// to its berth.
+///
+/// Both wait for the load to finish: `save::SavedProgress` is removed as the
+/// restore completes and stays when `restore_progress` returns early because
+/// the game cannot take the save yet. Both also run only in `AppState::InGame`
+/// (as the other aids do): registered without it, the galosh fixture burned
+/// its settle frames while the game was still `Loading` and then refused for
+/// the rest of the run.
 fn add_after_the_load(app: &mut App) {
     app.add_systems(
         PostUpdate,
-        galosh::place_galosh.after(crate::save::RestoreProgress),
+        galosh::place_galosh
+            .after(RestoreProgress)
+            .run_if(in_state(AppState::InGame)),
     )
-    .add_systems(PostUpdate, scripted_orders().after(galosh::place_galosh));
+    .add_systems(
+        PostUpdate,
+        scripted_orders()
+            .after(galosh::place_galosh)
+            .run_if(in_state(AppState::InGame))
+            .run_if(not(resource_exists::<SavedProgress>)),
+    );
 }
 
 fn agent_quit(
@@ -317,49 +367,131 @@ mod tests {
         app
     }
 
-    /// The bug this pins: `--orders` was queued in Update, before
-    /// `save::restore_progress` (PostUpdate) put the save's stalker back, so
-    /// the leg was planned from the hangar spawn and the walk walked home
-    /// (`rpq walk -x 620 -z 92 --orders 605.5,92` ended at X 840 Z -108). The
-    /// probe below records whether an order exists while the load restores.
+    /// The bug this pins: `--orders` was planned before `save::restore_progress`
+    /// (PostUpdate) put the save's stalker back, so the leg came from the
+    /// hangar spawn the load replaced (`rpq walk -x 620 -z 92 --orders
+    /// 605.5,92` walked off toward the hangar instead). The probe here walks
+    /// one frame of the real `move_player` and reads the pace the plan asked
+    /// for: `MoveOrder::give` makes any leg past 9 m a run, so a waypoint 6.5 m
+    /// from the restored spot is walked and the same waypoint 311 m from the
+    /// hangar spawn is run. The waypoint is chosen for that alone; the order's
+    /// own waypoints are private to `player`.
     #[test]
-    fn the_waypoints_wait_for_the_load_to_put_the_stalker_back() {
-        use crate::player::{MoveOrder, Player};
+    fn the_waypoints_are_planned_from_where_the_load_put_the_stalker() {
+        use std::time::Duration;
+
+        use crate::player::{Gait, Locomotion, MoveOrder, Player, move_player};
         use crate::world::Terrain;
 
-        #[derive(Resource, Default)]
-        struct Probe(Vec<bool>);
+        let saved = Vec2::new(620.0, 92.0);
+        let hangar = Vec2::new(840.0, -108.0);
+        let waypoint = Vec2::new(613.5, 92.0);
 
         let mut app = aid_app();
         app.insert_resource(Terrain::new())
-            .insert_resource(ScriptedOrders::new(vec![Vec2::new(605.5, 92.0)]))
-            .insert_resource(Probe::default());
+            // Everything `add_after_the_load` registers reads these: the galosh
+            // fixture its `Aid`, the scripted orders their waypoints.
+            .insert_resource(Aid::default())
+            .insert_resource(ScriptedOrders::new(vec![waypoint]))
+            .insert_resource(ButtonInput::<KeyCode>::default());
+        let terrain = app.world().resource::<Terrain>();
+        let (spawn_ground, saved_ground) = (
+            terrain.mesh_height_at(hangar),
+            terrain.mesh_height_at(saved),
+        );
         let player = app
             .world_mut()
-            .spawn((Player::default(), Transform::from_xyz(840.0, 1.0, -108.0)))
+            .spawn((
+                Player::default(),
+                crate::player::vehicle::grounded_idle(),
+                Transform::from_xyz(hangar.x, spawn_ground, hangar.y),
+            ))
             .id();
         // The load, as `save::restore_progress` is registered: the same
         // schedule and set, putting the save's own spot back.
         app.add_systems(
             PostUpdate,
-            (|mut probe: ResMut<Probe>, orders: Query<&MoveOrder>| {
-                probe.0.push(orders.iter().any(MoveOrder::has_waypoints));
+            (move |mut stalkers: Query<&mut Transform, With<Player>>| {
+                if let Ok(mut feet) = stalkers.single_mut() {
+                    feet.translation = Vec3::new(saved.x, saved_ground, saved.y);
+                }
             })
             .in_set(crate::save::RestoreProgress),
         );
         // The plugin's own registration: the test cannot drift from it.
         add_after_the_load(&mut app);
         app.update();
-        assert_eq!(
-            app.world().resource::<Probe>().0,
-            [false],
-            "no order may be planned before the load puts the stalker back"
-        );
         assert!(
             app.world()
                 .get::<MoveOrder>(player)
                 .is_some_and(MoveOrder::has_waypoints),
-            "and the waypoint is given once the load has"
+            "the waypoint is given once the load has put the stalker back"
+        );
+        // One frame of the walker: a short leg is walked, a 311 m one run.
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_millis(100));
+        app.world_mut()
+            .run_system_cached(move_player)
+            .expect("the stalker walks");
+        assert_eq!(
+            app.world()
+                .get::<Locomotion>(player)
+                .expect("locomotion")
+                .gait,
+            Gait::Walk,
+            "the leg was planned from the restored spot, not the hangar spawn"
+        );
+        let feet = app
+            .world()
+            .get::<Transform>(player)
+            .expect("the stalker")
+            .translation;
+        assert!(
+            feet.xz().distance(saved) > 0.01,
+            "and the order sets it moving: {feet}"
+        );
+    }
+
+    /// `restore_progress` returns early when the game cannot take the save
+    /// (no survey, clock, stalker or car), leaving `SavedProgress` behind: the
+    /// waypoints must stay queued for the restore that does finish, and not be
+    /// spent on the world it was about to replace.
+    #[test]
+    fn the_waypoints_wait_while_a_save_is_still_pending() {
+        use crate::player::{MoveOrder, Player};
+        use crate::save::SavedProgress;
+        use crate::world::Terrain;
+
+        let mut app = aid_app();
+        app.insert_resource(Terrain::new())
+            .insert_resource(Aid::default())
+            // Short enough to route anywhere the ground is clear; this test
+            // reads whether the waypoint is given, not where the leg goes.
+            .insert_resource(ScriptedOrders::new(vec![Vec2::new(832.0, -108.0)]))
+            .insert_resource(SavedProgress(crate::save::progress_sample()));
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Transform::from_xyz(840.0, 1.0, -108.0)))
+            .id();
+        add_after_the_load(&mut app);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(
+            !app.world()
+                .get::<MoveOrder>(player)
+                .is_some_and(MoveOrder::has_waypoints),
+            "a pending save withholds the waypoints"
+        );
+        // The restore that does finish removes it, and the waypoints follow.
+        app.world_mut().remove_resource::<SavedProgress>();
+        app.update();
+        assert!(
+            app.world()
+                .get::<MoveOrder>(player)
+                .is_some_and(MoveOrder::has_waypoints),
+            "and they are given once the load has"
         );
     }
 
@@ -367,20 +499,28 @@ mod tests {
     /// aboard, so a walk can stand it on an anomaly instead of driving there.
     #[test]
     fn a_placed_galosh_moves_and_seats_the_stalker() {
+        use std::time::Duration;
+
         use crate::player::vehicle::{Driving, Seat};
-        use crate::player::{DECK, Galosh, Locomotion, Player};
+        use crate::player::{DECK, Galosh, Locomotion, Player, fly_galosh};
         use crate::story::{BERTH, ChapterGalosh};
         use crate::world::Terrain;
 
         let at = Vec2::new(252.0, -88.8);
         let mut app = aid_app();
-        app.insert_resource(Terrain::new()).insert_resource(Aid {
-            places: vec![Placement {
-                kind: PlaceKind::Galosh,
-                at,
-            }],
-            ..default()
-        });
+        app.insert_resource(Terrain::new())
+            // Everything `add_after_the_load` registers reads these: the galosh
+            // fixture its `Aid`, the scripted orders their waypoints (none
+            // here), and the flight update below its keys.
+            .insert_resource(ScriptedOrders::new(Vec::new()))
+            .insert_resource(ButtonInput::<KeyCode>::default())
+            .insert_resource(Aid {
+                places: vec![Placement {
+                    kind: PlaceKind::Galosh,
+                    at,
+                }],
+                ..default()
+            });
         let ground = app.world().resource::<Terrain>().mesh_height_at(BERTH);
         let galosh = app
             .world_mut()
@@ -438,6 +578,39 @@ mod tests {
             Some(&Visibility::Hidden),
             "aboard, the rig is not drawn walking"
         );
+        // The next frame is the galosh's own: `fly_galosh` re-derives its pose
+        // from its altitude, so the staging has to survive it. (The story's
+        // re-berth, `story::berth_on_restore`, is private and not in this app;
+        // the fixture's `SETTLE_FRAMES` wait is what the walk proves.)
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_secs(1));
+        app.world_mut()
+            .run_system_cached(fly_galosh)
+            .expect("the galosh flies");
+        let flown = app
+            .world()
+            .get::<Transform>(galosh)
+            .expect("the galosh stands")
+            .translation;
+        assert!(
+            (flown.x - at.x).abs() < 0.01 && (flown.z - at.y).abs() < 0.01,
+            "still where asked after a frame of its own: {flown}"
+        );
+        assert_eq!(
+            app.world().get::<Driving>(player).map(|driving| driving.0),
+            Some(galosh),
+            "and the stalker still aboard"
+        );
+        let seat = app
+            .world()
+            .get::<Transform>(player)
+            .expect("the stalker")
+            .translation;
+        assert!(
+            (seat.y - (flown.y + DECK)).abs() < 1e-3,
+            "seated on the deck the flight update put it at: {seat} over {flown}"
+        );
     }
 
     #[test]
@@ -465,6 +638,39 @@ mod tests {
     fn orders_keep_their_order_across_repeats() {
         let aid = parse(&["--orders", "1,1 2,2", "--orders", "3,3"]).expect("valid");
         assert_eq!(aid.orders, [Vec2::ONE, Vec2::splat(2.0), Vec2::splat(3.0)]);
+    }
+
+    /// Boarding the galosh drops the stalker's order (`player/orders.rs`
+    /// `sync_order_markers` cancels it the frame `Driving` appears), so a route
+    /// asked for with the fixture would be lost: the flag pair is refused.
+    #[test]
+    fn orders_are_refused_with_a_staged_galosh() {
+        for args in [
+            &["--place", "galosh", "252", "-88.8", "--orders", "5,6"][..],
+            &["--orders", "5,6", "--place", "galosh", "252", "-88.8"],
+        ] {
+            let err = parse(args).expect_err("boarding drops the order");
+            assert!(err.contains("--orders") && err.contains("galosh"), "{err}");
+        }
+        // Either alone is asked for.
+        assert!(parse(&["--place", "galosh", "252", "-88.8"]).is_ok());
+        assert!(parse(&["--orders", "5,6"]).is_ok());
+    }
+
+    /// What a fixture fills or stages is not the run's progress: the plugin
+    /// inserts `save::SavesOff` for the survey and the staged galosh, so no
+    /// writer (the autosave, an F5 slot, F12) saves it, even in the player's
+    /// own save folder.
+    #[test]
+    fn a_staged_fixture_turns_the_saves_off() {
+        assert!(parse(&["--survey-all"]).expect("opt-in").turns_saves_off());
+        let galosh = parse(&["--place", "galosh", "252", "-88.8"]).expect("valid");
+        assert!(galosh.turns_saves_off());
+        assert!(
+            !parse(&["--orders", "5,6"])
+                .expect("valid")
+                .turns_saves_off()
+        );
     }
 
     #[test]

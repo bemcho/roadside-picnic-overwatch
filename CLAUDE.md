@@ -190,13 +190,19 @@ add a new key there.
   when placed and when its lure ends: taken by which anomaly and body kept, reached
   the centre alive, or downed; a placed Mutt has a spare spawn slot, so its body is a
   `carcass` like a Zone Mutt's), `gun-lock` is a Mutt standing
-  still in a Perimeter gun's sight, `galosh` moves the real Chapter 1 galosh to
-  (x, z) and seats the stalker aboard as if F had been pressed (one `Playtest aid:`
-  line; refused with a logged error before the story spawns it, or while the
-  stalker is dead or in a cut scene), and `--orders` queues world waypoints for the
-  stalker as if Shift-clicked, the first at once. Both fixtures that a load would
-  undo wait for it (`add_after_the_load`): the waypoints are planned from where the
-  save puts the stalker, and the galosh is staged after the story re-berths it.
+  still in a Perimeter gun's sight, `galosh` puts the real Chapter 1 galosh at
+  (x, z) **standing** (keel on the ground, not at its flying altitude) and seats
+  the stalker aboard as if F had been pressed (one `Playtest aid:` line; refused
+  with a logged error before the story spawns it, or while the stalker is dead or
+  in a cut scene; it cannot ride with `--orders`, which boarding drops, and it
+  turns the run's saves off as `--survey-all` does), and `--orders` queues world
+  waypoints for the stalker as if Shift-clicked, the first at once. Both fixtures
+  that a load would undo wait for it (`add_after_the_load`, only in the Zone and
+  only once `save::SavedProgress` is gone): the waypoints are planned from where
+  the save puts the stalker, and the galosh is staged after the story re-berths
+  it. A walk that boards in an unfinished Chapter 1 puts `chapter1 done` in its
+  scratch save (`--extra 'chapter1 done|finished 1'`), or waits the boarding's
+  Outbound cut scene out.
   `--carry-load 0|0.5|1` is a
   native playtest fixture overriding the real inventory's current load. Each
   small item contributes one quarter and a large item gives full load; normal
@@ -207,7 +213,8 @@ add a new key there.
   near) without walking the Zone: it fills `Explored` (so the shroud lifts with
   it) and leaves `SitesFound` alone, so the site covers stay. Saves are off for
   the run (`save::SavesOff`, one `info!` line says so): no writer persists that
-  survey, not the autosave, an F5 slot or F12, though the run still loads.
+  survey or a staged galosh, not the autosave, an F5 slot or F12, though the run
+  still loads.
   `walk.sh` passes them after `--`.
 
 ## Local avatar collision bridge (native)

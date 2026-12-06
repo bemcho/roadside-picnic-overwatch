@@ -68,6 +68,13 @@ suggested fix.
 - **Where / when:** `src/zone/footprint_bake.rs`; found 2026-12-04 by the zone-saturation re-bake.
 - **Fix:** make the bake refuse a table whose row count or digest does not match the scatter rows, or state the truncation step in `doc/world-reference.md`.
 
+## The galosh-on-a-heat-patch walk is still to be run, now that the aid stages it
+
+- **What:** Round 3's task a2-galosh-heat could not prove the galosh's heat rule in a walk: a walk that must show the galosh standing on an anomaly had to drive there from the yard berth (805, -75) and none reached the authored heat patch (252, -88.8), so the rule is proven by world-level tests and reviews only.
+- **How it shows:** walk 8b45d2bc gave no drive order (its steps pressed the keyboard digit 1; the mouse click is `click:1`); walks c68596c8 and 22c3435b ran into a Mosquito bald (death splash, respawn at the hangar); 650d6ff0 died in baldes about 150 m out on the straight line west. The K view at whole-map zoom is too dense to pick a heat ring by eye.
+- **Where:** `src/playtest_aid/galosh.rs` (2026-12-07) now stages it: `--place galosh <x> <z>` moves the real Chapter 1 galosh there **standing** (keel on the ground, not at its flying altitude) and seats the stalker aboard as if F had been pressed, after a load and the story's re-berth, with the run's saves off. It cannot ride with `--orders` (boarding drops the order). Bulk recipe: `rpq walk -x 252 -z -78 --hour 12 --extra 'chapter1 done|finished 1' --inputs 'sleep:12 shot:aboard key:f:0.2 sleep:4 shot:stepped-off sleep:3 shot:scorched' --gaps '' -- --continue --place galosh 252 -88.8`. `chapter1 done` keeps the boarding from firing the Outbound story step and its cut scene (or wait it out); the heat does not depend on `phase.calm`.
+- **Fix:** run that walk; `scorched` must show the heat death within ~3 s of stepping off. Delete this entry once it does.
+
 # Game items carried over from `doc/to-do.txt`
 
 Moved here on 2026-12-01 when `doc/to-do.txt` was dropped for `todo-new.md`;

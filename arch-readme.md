@@ -61,12 +61,14 @@ or to queue waypoints for the stalker (`player/orders.rs`, `ScriptedOrders`), or
 `--survey-all` asks it to survey every cell of the map (`world/places.rs`,
 `Explored::survey_all`), so a walk can judge the whole sheet by eye; the
 fixtures a save's load would undo are staged after it (`add_after_the_load`,
-PostUpdate after `save::RestoreProgress`), so the waypoints are planned from
+PostUpdate after `save::RestoreProgress`, only in `AppState::InGame` and only
+while no `save::SavedProgress` is pending), so the waypoints are planned from
 where the save puts the stalker and the galosh is moved after the story
 re-berths it. It leaves
 `SitesFound` alone, so the sites the stalker has not come near stay covered,
-and it puts the run's saves off (`save::SavesOff`), so the fixture survey never
-reaches a save file.
+and it puts the run's saves off (`save::SavesOff`) for the flags that fill or
+stage a fixture (`--survey-all`, `--place galosh`), so the fixture survey or
+staged galosh never reaches a save file.
 
 World dumps for the offline Julia tools are ignored tests, not game code
 (`src/dump.rs`, `world/dump.rs`, `player/vehicle/dump.rs`, `zone/dump.rs`,
