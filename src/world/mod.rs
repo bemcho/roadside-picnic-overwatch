@@ -110,8 +110,8 @@ pub(crate) use sites::{borscht, garage_pose, golden_sphere_spot};
 #[cfg(test)]
 pub(crate) use sites::{crater_ramp, cut_scan, quarry_ramp};
 pub use strokes::{
-    MapStrokes, STROKE_CAP, STROKE_COLOURS, STROKE_POINTS, STROKE_TOTAL_POINTS, Stroke,
-    point_to_segment, simplify, spaced,
+    MapStrokes, STROKE_COLOURS, STROKE_POINTS, STROKE_TOTAL_POINTS, Stroke, point_to_segment,
+    simplify, spaced,
 };
 pub(crate) use terrain::BASE;
 pub(crate) use terrain::lattice_hash;

@@ -134,13 +134,13 @@ impl MapStrokes {
                 continue;
             }
             let values: Vec<&str> = words.collect();
-            if values.len() % 2 != 0 {
+            if !values.len().is_multiple_of(2) {
                 warn!("a stroke line with an odd count of coordinates, dropped");
                 continue;
             }
             let mut points = Vec::with_capacity(values.len() / 2);
             let mut damaged = false;
-            for pair in values.chunks_exact(2) {
+            for pair in values.as_chunks::<2>().0 {
                 match (pair[0].parse::<f32>(), pair[1].parse::<f32>()) {
                     (Ok(x), Ok(z)) if x.is_finite() && z.is_finite() => {
                         points.push(Vec2::new(x, z));
@@ -188,7 +188,7 @@ pub fn point_to_segment(point: Vec2, from: Vec2, to: Vec2) -> f32 {
 /// points it drops, its two ends always kept. A tolerance that is not a
 /// positive number simplifies nothing.
 pub fn simplify(points: &[Vec2], tolerance: f32) -> Vec<Vec2> {
-    if points.len() <= 2 || !(tolerance > 0.0) || !tolerance.is_finite() {
+    if points.len() <= 2 || tolerance <= 0.0 || !tolerance.is_finite() {
         return points.to_vec();
     }
     let mut keep = vec![false; points.len()];

@@ -16,9 +16,7 @@
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
-use bevy::input::mouse::{
-    AccumulatedMouseMotion, AccumulatedMouseScroll, MouseButtonInput, MouseScrollUnit,
-};
+use bevy::input::mouse::{AccumulatedMouseScroll, MouseButtonInput, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 
@@ -26,7 +24,7 @@ use super::map::{MapFrame, MapHint, MapOverlay, MapSheet, on_map, spawn_bright_l
 use super::map_pen::{self, MapPen, PenStep, STROKE_REACH};
 use super::map_view::MapView;
 use super::text;
-use crate::world::{MAP_SIZE, METERS_PER_PIXEL, MapMarks, MapStrokes, NOTE_CHARS, SHEET_SIZE};
+use crate::world::{MAP_SIZE, METERS_PER_PIXEL, MapMarks, MapStrokes, NOTE_CHARS};
 
 /// A pin's size on screen, in pixels, and how close the pointer must be to
 /// count as on it.
@@ -109,6 +107,16 @@ fn edit_note(draft: &mut Draft, presses: &[KeyboardInput], marks: &mut MapMarks)
 type Pointer<'w, 's> =
     Query<'w, 's, (&'static RelativeCursorPosition, &'static ComputedNode), With<MapFrame>>;
 
+/// The map's own state, taken together by `map_input`: its view, the player's
+/// pins, the note being typed, the pen and its strokes.
+type MapState<'w> = (
+    ResMut<'w, MapView>,
+    ResMut<'w, MapMarks>,
+    ResMut<'w, MapDraft>,
+    ResMut<'w, MapPen>,
+    ResMut<'w, MapStrokes>,
+);
+
 /// Runs before the game reads its input: while the pointer is over the open
 /// map, takes the wheel and the clicks (`capture_note_keys` takes the keys).
 /// A left press on a pin takes that pin for a drag; anywhere else on the sheet
@@ -120,17 +128,11 @@ type Pointer<'w, 's> =
 /// stroke or a pin drag is gated the same way.
 pub(super) fn map_input(
     mut mouse: ResMut<ButtonInput<MouseButton>>,
-    (mut scroll, motion): (ResMut<AccumulatedMouseScroll>, Res<AccumulatedMouseMotion>),
+    mut scroll: ResMut<AccumulatedMouseScroll>,
     mut buttons: MessageReader<MouseButtonInput>,
     maps: Query<&Visibility, With<MapOverlay>>,
     frames: Pointer,
-    (mut view, mut marks, mut draft, mut pen, mut strokes): (
-        ResMut<MapView>,
-        ResMut<MapMarks>,
-        ResMut<MapDraft>,
-        ResMut<MapPen>,
-        ResMut<MapStrokes>,
-    ),
+    (mut view, mut marks, mut draft, mut pen, mut strokes): MapState,
     mut drag: Local<Option<usize>>,
 ) {
     // The frame's size in logical pixels, for the pen's spacing and release
@@ -414,7 +416,9 @@ mod tests {
     use crate::ui::map::{FOG_SMOKE, KEYLINE, NOTE_FILL, PIN_FILL, ink};
     use crate::ui::map_view::{arrow_slide, scroll_map};
     use crate::ui::tests::hud_app;
-    use crate::world::{MARK_CAP, STROKE_POINTS, STROKE_TOTAL_POINTS, WorldClock, map};
+    use bevy::input::mouse::AccumulatedMouseMotion;
+
+    use crate::world::{MARK_CAP, SHEET_SIZE, STROKE_POINTS, STROKE_TOTAL_POINTS, WorldClock, map};
     use crate::zone::collect::{Collectible, Hoard};
     use crate::zone::dropped::DropItem;
     use crate::zone::inventory::Inventory;

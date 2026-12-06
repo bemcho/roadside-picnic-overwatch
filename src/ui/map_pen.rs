@@ -99,9 +99,9 @@ impl MapPen {
     }
 
     /// Starts a stroke at `at` in the world's metres, unless the map's stroke
-    /// room is already spent: at [`super::super::world::STROKE_CAP`] strokes or
-    /// when the whole point budget has room for fewer than a stroke's two
-    /// points, the player must undo or rub one out.
+    /// room is already spent: at the stroke cap (`world::strokes::STROKE_CAP`,
+    /// 64) or when the whole point budget has room for fewer than a stroke's
+    /// two points, the player must undo or rub one out.
     pub fn begin(&mut self, at: Vec2, strokes: &MapStrokes) -> bool {
         if strokes.is_full() || strokes.points() + 2 > STROKE_TOTAL_POINTS || !at.is_finite() {
             return false;
@@ -164,7 +164,7 @@ impl MapPen {
 /// frame's width, zoom included; a frame that is not laid out yet has no
 /// scale, and answers zero.
 pub(super) fn metres_per_px(view: &MapView, width: f32) -> f32 {
-    if !(width > 0.0) || !width.is_finite() || !view.zoom.is_finite() || view.zoom <= 0.0 {
+    if !width.is_finite() || width <= 0.0 || !view.zoom.is_finite() || view.zoom <= 0.0 {
         return 0.0;
     }
     MAP_SIZE.x * METERS_PER_PIXEL / (width * view.zoom)

@@ -1,10 +1,10 @@
 //! How much of the M map shows: the wheel zooms around the pointer, from the
 //! whole world (the sheet, taller than the frame) in through the painted map
-//! (zoom 1, the default view) to a quarter of its width; a drag and the arrow
-//! keys slide the view anywhere on the sheet, the arrows half the visible sheet
-//! a second and three times that with Shift. The map is one sheet inside a
-//! clipping frame (`map::MapSheet`); scaling and sliding that sheet keeps
-//! everything on it aligned.
+//! (zoom 1, the default view) to a quarter of its width; the arrow keys slide
+//! the view anywhere on the sheet, half the visible sheet a second and three
+//! times that with Shift. The map is one sheet inside a clipping frame
+//! (`map::MapSheet`); scaling and sliding that sheet keeps everything on it
+//! aligned.
 
 use bevy::prelude::*;
 
@@ -86,15 +86,6 @@ impl MapView {
         Self {
             zoom,
             center: kept - (around - 0.5) * FRAME_SPAN / zoom,
-        }
-        .clamped()
-    }
-
-    /// Slid so the map follows a drag of `by` (a share of the frame).
-    pub fn dragged(self, by: Vec2) -> Self {
-        Self {
-            center: self.center - by * FRAME_SPAN / self.zoom,
-            ..self
         }
         .clamped()
     }
@@ -277,28 +268,25 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_slides_the_view_anywhere_in_the_world_but_never_off_it() {
+    fn a_slide_moves_the_view_anywhere_in_the_world_but_never_off_it() {
         let view = MapView::default().zoomed(5.0, Vec2::splat(0.5));
-        let moved = view.dragged(Vec2::new(-0.1, 0.0));
+        let moved = view.slid(Vec2::new(0.1, 0.0));
+        assert!(moved.center.x > view.center.x, "east");
+        let far = view.slid(Vec2::splat(50.0));
         assert!(
-            moved.center.x > view.center.x,
-            "the map follows the pointer"
-        );
-        let far = view.dragged(Vec2::splat(50.0));
-        assert!(
-            (far.to_map(Vec2::ZERO) - Vec2::ZERO).length() < 1e-5,
-            "far north west"
-        );
-        let farther = view.dragged(Vec2::splat(-50.0));
-        assert!(
-            (farther.to_map(Vec2::ONE) - Vec2::ONE).length() < 1e-5,
+            (far.to_map(Vec2::ONE) - Vec2::ONE).length() < 1e-5,
             "far south east"
+        );
+        let farther = view.slid(Vec2::splat(-50.0));
+        assert!(
+            (farther.to_map(Vec2::ZERO) - Vec2::ZERO).length() < 1e-5,
+            "far north west"
         );
         // At the default zoom the world is taller than the frame: it slides
         // north and south to the sheet's edges, but not sideways (the painted
         // width is the sheet's, bar its 15 px margins).
         let default = MapView::default();
-        let north = default.dragged(Vec2::new(0.0, 5.0));
+        let north = default.slid(Vec2::new(0.0, -5.0));
         assert!(
             north.to_map(Vec2::ZERO).y.abs() < 1e-5,
             "the sheet's top edge"
@@ -306,7 +294,7 @@ mod tests {
         assert!((north.center.x - default.center.x).abs() < 0.02);
         // Whole world in view: nothing to slide.
         let wide = default.zoomed(-50.0, EDGE);
-        assert_eq!(wide.dragged(Vec2::splat(0.3)), wide);
+        assert_eq!(wide.slid(Vec2::splat(0.3)), wide);
     }
 
     /// A view zoomed in from the default, centred.
@@ -416,24 +404,23 @@ mod tests {
     }
 
     #[test]
-    fn a_slide_is_a_drag_of_the_same_share_and_stops_where_a_drag_stops() {
+    fn a_slide_moves_the_centre_by_the_share_unless_an_edge_stops_it() {
         let view = MapView {
             zoom: 2.5,
             center: Vec2::new(0.3, 0.7),
         };
-        for by in [
-            Vec2::new(0.1, -0.05),
-            Vec2::new(0.4, -0.9),
-            Vec2::splat(2.0),
-        ] {
-            let slid = view.slid(by);
-            let dragged = view.dragged(-by * view.zoom / FRAME_SPAN);
-            assert!(
-                (slid.center - dragged.center).abs().max_element() < 1e-5,
-                "{by}: {slid:?} against {dragged:?}"
-            );
-            assert_eq!(slid.zoom, dragged.zoom);
-        }
+        let across = view.slid(Vec2::new(0.1, -0.05));
+        assert!(
+            (across.center - (view.center + Vec2::new(0.1, -0.05)))
+                .abs()
+                .max_element()
+                < 1e-5
+        );
+        assert_eq!(across.zoom, view.zoom);
+        // A slide that runs off the sheet stops on its edge.
+        let far = view.slid(Vec2::splat(2.0));
+        assert!((far.to_map(Vec2::ONE) - Vec2::ONE).length() < 1e-5);
+        assert_eq!(far.zoom, view.zoom);
     }
 
     #[test]
