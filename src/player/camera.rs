@@ -1,7 +1,7 @@
 //! Tactical orbit camera: scroll zooms from over the shoulder out to the whole
 //! map (pitch steepens with the zoom), right-drag rotates, and the arrow keys,
-//! middle-drag or the screen edges roam freely; P toggles the free camera, and C
-//! always finds the stalker again.
+//! middle-drag or the screen edges roam freely while the M map is closed; P
+//! toggles the free camera, and C always finds the stalker again.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -13,6 +13,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::render::{BALANCED, GpuQuality, LADDER};
 use crate::states::InGamePhase;
+use crate::ui::{MapOverlay, map_is_open};
 use crate::world::{CAMERA_FAR, StreamAnchor, TERRAIN_HALF_SIZE, Terrain, ViewFocus};
 
 use super::{Player, response, vehicle::Driving};
@@ -181,6 +182,16 @@ fn zoom_pitch(distance: f32) -> f32 {
     } else {
         tactical + (overview - tactical) * along(TACTICAL_DISTANCE, DISTANCE_LIMITS.1)
     }
+}
+
+/// The open map owns the arrow keys (M, `ui/map_view.rs::scroll_map`), so the
+/// roam stands down behind it: this is `pan_camera`'s run condition, and it is
+/// half of the one rule that keeps a held arrow from moving both the map and
+/// the camera; the other half is `pan_camera`'s ordering after the map's own
+/// key systems (`ui::MapArrows`), so both read the open state the M toggle has
+/// just settled in the same frame.
+pub(super) fn map_closed(maps: Query<&Visibility, With<MapOverlay>>) -> bool {
+    !map_is_open(maps)
 }
 
 /// Roams the view with the arrow keys, a middle-button drag or the window edges.
@@ -354,8 +365,13 @@ pub(super) fn grab_cursor_while_orbiting(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
+    use crate::states::CutScene;
+    use crate::ui::map_view::MapView;
     use crate::world::BASE;
+    use bevy::time::TimeUpdateStrategy;
 
     #[test]
     fn vehicle_alignment_eases_along_the_short_arc() {
@@ -434,6 +450,192 @@ mod tests {
         assert!(offset.z > 0.0 && offset.y > 0.0, "offset {offset}");
         assert!(offset.x.abs() < 1e-5);
         assert!((offset.length() - START_DISTANCE).abs() < 1e-4);
+    }
+
+    /// The game's own map -- `UiPlugin`'s real M toggle and real arrow slide --
+    /// with the camera's real `pan_camera` behind its real `map_closed` gate,
+    /// ordered after the map's own key systems exactly as `PlayPlugin`
+    /// registers it (`ui::MapArrows`). A tenth of a second a frame, so a held
+    /// arrow moves a measurable step.
+    ///
+    /// `hud_app` already holds the three things `pan_camera` needs, so this
+    /// fixture spawns none of them again: its `PlayerCamera` requires the one
+    /// `OrbitCamera` (a second one makes `cameras.single_mut()` fail and the
+    /// roam returns at its first line without moving anything), the `Player`
+    /// whose `Transform` is the roam's origin while no free focus is set, and
+    /// the `PrimaryWindow` (`Single<&Window, With<PrimaryWindow>>`: no window at
+    /// all silently skips the system). That window is `Window::default()`, which
+    /// is focused; it is its absent cursor that keeps the window-edge push off.
+    fn map_and_roam_app() -> (App, Entity) {
+        let mut app = crate::ui::tests::hud_app();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .add_systems(
+            Update,
+            pan_camera
+                .run_if(in_state(CutScene::Off))
+                .run_if(in_state(InGamePhase::Running))
+                .run_if(map_closed)
+                .after(crate::ui::MapArrows),
+        );
+        let mut orbits = app
+            .world_mut()
+            .query_filtered::<Entity, With<OrbitCamera>>();
+        let camera = orbits
+            .single(app.world())
+            .expect("the player camera's orbit, and no second one");
+        app.update();
+        (app, camera)
+    }
+
+    fn free_focus(app: &App, camera: Entity) -> Option<Vec2> {
+        app.world()
+            .get::<OrbitCamera>(camera)
+            .expect("the orbit camera")
+            .free_focus
+    }
+
+    fn map_open(app: &mut App) -> bool {
+        let world = app.world_mut();
+        let mut maps = world.query_filtered::<&Visibility, With<MapOverlay>>();
+        maps.single(world)
+            .is_ok_and(|shown| *shown != Visibility::Hidden)
+    }
+
+    /// Holds the key down, as the keyboard's repeat keeps it.
+    fn hold(app: &mut App, key: KeyCode) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+    }
+
+    /// Lets the key go and forgets the press with it, as `keyboard_input_system`
+    /// does on its own frame.
+    fn let_go(app: &mut App, key: KeyCode) {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(key);
+        keys.clear();
+    }
+
+    /// One frame of that app, saying who moved: the map's view, and the camera's
+    /// roam (`free_focus`). The frame's new presses are forgotten afterwards, as
+    /// `keyboard_input_system` does, so a held key stays held and a tapped one
+    /// is tapped once.
+    fn map_or_roam_frame(
+        (app, camera): (&mut App, Entity),
+        view: &mut MapView,
+        roam: &mut Option<Vec2>,
+    ) -> (bool, bool) {
+        app.update();
+        let now = *app.world().resource::<MapView>();
+        let slid = now != *view;
+        *view = now;
+        let now = free_focus(app, camera);
+        let roamed = now != *roam;
+        *roam = now;
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+        (slid, roamed)
+    }
+
+    /// A view zoomed in from the painted map and centred, away from the sheet's
+    /// edges, so a few frames of slide have room to move.
+    fn centred_zoom() -> MapView {
+        MapView {
+            zoom: 2.0,
+            center: Vec2::splat(0.5),
+        }
+    }
+
+    #[test]
+    fn a_held_arrow_slides_the_map_opening_and_roams_the_frame_it_closes_but_never_both() {
+        let (mut app, camera) = map_and_roam_app();
+        let mut view = centred_zoom();
+        app.insert_resource(view);
+        let mut roam = None;
+        assert!(!map_open(&mut app), "the map starts closed");
+        hold(&mut app, KeyCode::ArrowRight);
+        // Closed: the roam has the arrow, the hidden map slides nothing.
+        for frame in 0..3 {
+            let (slid, roamed) = map_or_roam_frame((&mut app, camera), &mut view, &mut roam);
+            assert!(roamed, "the closed map roams, frame {frame}");
+            assert!(!slid, "the hidden map slides nothing, frame {frame}");
+        }
+        let stopped = roam;
+        // M opens the map with the arrow still held: the opening frame is the
+        // map's, because the toggle settles the open state before the slide and
+        // the roam read it.
+        hold(&mut app, KeyCode::KeyM);
+        let (slid, roamed) = map_or_roam_frame((&mut app, camera), &mut view, &mut roam);
+        let_go(&mut app, KeyCode::KeyM);
+        assert!(map_open(&mut app), "M opened the map");
+        assert!(slid, "the opening frame slides the view");
+        assert!(!roamed, "and the camera stays");
+        assert_eq!(
+            roam, stopped,
+            "the opening frame left the camera where it was"
+        );
+        // Open: every frame is the map's.
+        for frame in 0..4 {
+            let (slid, roamed) = map_or_roam_frame((&mut app, camera), &mut view, &mut roam);
+            assert!(slid, "the open map slides, frame {frame}");
+            assert!(!roamed, "behind it the camera stays, frame {frame}");
+        }
+        // M closes it with the arrow still held: that frame is the camera's, and
+        // the view stays exactly where the last slide left it.
+        let rested = view;
+        hold(&mut app, KeyCode::KeyM);
+        let (slid, roamed) = map_or_roam_frame((&mut app, camera), &mut view, &mut roam);
+        let_go(&mut app, KeyCode::KeyM);
+        assert!(!map_open(&mut app), "M closed the map");
+        assert!(!slid, "the closing frame slides nothing");
+        assert!(roamed, "the closing frame roams");
+        assert_eq!(view, rested, "the closing frame left the view where it was");
+        // And the frames after it: the roam, nothing else.
+        for frame in 0..3 {
+            let (slid, roamed) = map_or_roam_frame((&mut app, camera), &mut view, &mut roam);
+            assert!(roamed, "the closed map roams again, frame {frame}");
+            assert!(!slid, "and the map stays still, frame {frame}");
+        }
+    }
+
+    #[test]
+    fn a_pause_freezes_the_open_maps_slide_and_resuming_carries_it_on() {
+        let (mut app, camera) = map_and_roam_app();
+        let mut view = centred_zoom();
+        app.insert_resource(view);
+        let mut roam = None;
+        hold(&mut app, KeyCode::ArrowRight);
+        hold(&mut app, KeyCode::KeyM);
+        let (slid, _) = map_or_roam_frame((&mut app, camera), &mut view, &mut roam);
+        let_go(&mut app, KeyCode::KeyM);
+        assert!(map_open(&mut app), "the map is open");
+        assert!(slid, "the opening frame slides");
+        let rested = view;
+        // Pausing on a map-open frame: the slide stops where it was, and the
+        // roam waits with it.
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Paused);
+        for frame in 0..3 {
+            let (slid, roamed) = map_or_roam_frame((&mut app, camera), &mut view, &mut roam);
+            assert!(!slid, "the paused map slides nothing, frame {frame}");
+            assert!(!roamed, "nor does the camera roam, frame {frame}");
+        }
+        assert_eq!(view, rested, "the paused map stayed where it was");
+        // Resumed, the held arrow slides it again from there.
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Running);
+        let (slid, roamed) = map_or_roam_frame((&mut app, camera), &mut view, &mut roam);
+        assert!(slid, "the resumed map slides again");
+        assert!(!roamed, "still behind the open map");
+        assert!(
+            view.center.x > rested.center.x,
+            "east, from {rested:?} to {view:?}"
+        );
     }
 
     #[test]

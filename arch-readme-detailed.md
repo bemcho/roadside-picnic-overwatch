@@ -1141,6 +1141,18 @@ flowchart LR
   `default` and `from_cells`, marks every cell from the Perimeter wall's
   column (`PERIMETER_X` 700 m) east, so a new game and a save from before
   that rule both open with the home side clear and only the Zone shrouded.
+- The native `--survey-all` playtest aid fills every cell (`Explored::survey_all`,
+  `survey_all_cells` in `playtest_aid.rs`, PostUpdate after `RestoreProgress`, so
+  a `--continue` or a load in place cannot undo it; `resource_exists_and_changed`
+  is its one survey condition, because Bevy runs every `run_if` and
+  `resource_changed` alone panics while the game is Loading and `Explored` does
+  not exist yet). It writes only the survey: `SitesFound` stays, so the map's
+  site covers do. The shroud, the map's fog and the tooltips all follow
+  `Explored`, so one flag clears the whole Zone's smoke. The aid also inserts
+  `save::SavesOff`, which `SavePlugin`'s one writer registration
+  (`add_progress_writers`) checks, so no save file takes the fixture survey:
+  neither the autosave's minute, danger or quit request, nor an F5 slot, nor
+  F12. Loading is untouched (`src/save/mod.rs`).
 - `paint_shroud_mask` (`shroud.rs:114-136`, InGame, also while paused) repaints
   the R8 mask only when `Explored` or the `Shroud` state changed.
 - The fog pass draws the smoke (section 8.4). Drawing it there, after
@@ -2158,7 +2170,16 @@ nose, and needs the car on the ground. Respawning while seated parks the car.
   interpolated through 0.3, 0.98 and 1.4 rad, so zooming out also tilts toward
   a map view. Right drag rotates.
 - `pan_camera`: arrow keys, middle drag and screen edges roam; P holds the view
-  (`roaming`), C returns to the stalker.
+  (`roaming`), C returns to the stalker. Its run condition `map_closed` stops it
+  whole while the M map is open, which owns the arrows
+  (`ui/map_view.rs::scroll_map`), and it is ordered after the map's own key
+  systems (`ui::MapArrows`) so both read the open state the M toggle just
+  settled: the opening frame slides the map, the closing one roams the camera.
+  `MapArrows` itself stands down for a whole cut scene
+  (`in_state(CutScene::Off)`), its first frame and the pause-and-resume frame
+  within it included: there the scene's own `PreUpdate` swallow has not run, so
+  a held M or arrow could reopen and slide the map
+  `OnEnter(CutScene::Playing)` had just closed.
 - `follow_player`: follow rate 22 on foot; (12, 7, 12) while driving; the lag is
   capped at 1.4 m. It also poses `Ears` at the focus.
 - `fit_view_to_zoom`: far plane `max(CAMERA_FAR, 2.5 d + 800)`, sun shadow
@@ -2785,13 +2806,27 @@ not pause the game. Everything on it lies on one `MapSheet` node in a clipping
 `MapFrame`; `MapView` (`ui/map_view.rs`) is the zoom (`ZOOM_MIN` 0.53, the whole world, to 4;
 1 is the painted map filling the frame) and the centre as a share of the sheet, and
 `apply_view` turns it into the sheet's size and offset, so zoom keeps the fog,
-pencil loops, birds and pins aligned. `map_pins::map_input` runs in `PreUpdate`
+pencil loops, birds and pins aligned. `map_view::scroll_map`, in `Update` inside
+`ui::MapArrows` right after the M toggle, is where the arrows become the map's:
+with the map open and no note being typed it slides the view half the visible
+sheet a second (three times that with Shift, `arrow_slide`; `MapView::slid`
+clamps it exactly as `dragged` does, and the frame's delta is capped at 0.1 s),
+writing the view only when it moves. It takes no key -- nothing else reads an
+arrow's `just_pressed` while the map is open in `Running` -- so the map never
+touches `ButtonInput`. The camera's roam stands down behind the open map
+(`camera::map_closed`, `pan_camera`'s run condition) and is ordered after the
+same `MapArrows`, so the same held arrow never does both, and the toggle, the
+slide and the roam agree on the open state in every frame. `map_pins::map_input`
+runs in
+`PreUpdate`
 after `InputSystems`: with the pointer over the open map it takes the wheel and
 the clicks (clearing them from the game's inputs); `capture_note_keys`, chained
 right after it, takes every key while a pin's note is open, including the keys of
 the frame the click opened it, and takes the draft mutably only when a press
 arrives, so an idle open note marks nothing changed and the pins are not rebuilt
-every frame. A drag held still writes neither the view nor the pin. The
+every frame. A note being typed holds the pointer as it holds the keys: a left
+drag slides neither the sheet nor a pin until the note is kept or dropped. A
+drag held still writes neither the view nor the pin. The
 player's pins are `world::MapMarks` (saved as `mark`
 lines). Each painted Zone site (icon and name) wears a smoke `MapSiteCover`
 node, sized from the baked `SITE_COVERS` rectangles
