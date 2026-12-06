@@ -91,6 +91,14 @@ pub struct Describe {
 }
 
 const HALL_HALF_EXTENTS: Vec2 = Vec2::new(19.0, 21.0);
+
+/// Whether `at` lies under the hangar's roof: the hall's footprint on its
+/// levelled pad. `place_at` names this ground the hall, so the tooltip's
+/// "the stalker is inside the hangar" test and the ground naming agree. (The
+/// cutaway cuts at these extents too, but only while the camera is close.)
+pub fn inside_hall(at: Vec2) -> bool {
+    (at - Vec2::from(BASE)).abs().cmple(HALL_HALF_EXTENTS).all()
+}
 /// The hall's walls as the tactical view shows them, with the roof cut away.
 const HALL_HEIGHT: f32 = 7.0;
 const CHECKPOINT_RADIUS: f32 = 7.0;
@@ -104,7 +112,7 @@ pub(super) const SURVEY_CELLS: usize = (2.0 * HALF_SIZE / SURVEY_CELL) as usize 
 
 /// The named place on the ground at `at`.
 pub fn place_at(at: Vec2) -> Option<Place> {
-    if (at - Vec2::from(BASE)).abs().cmple(HALL_HALF_EXTENTS).all() {
+    if inside_hall(at) {
         return Some(Place::Hangar);
     }
     if CHECKPOINTS
@@ -417,6 +425,18 @@ mod tests {
         assert!(!SitesFound::surveyed(&explored).0.contains(&index));
         explored.survey(center);
         assert!(SitesFound::surveyed(&explored).0.contains(&index));
+    }
+
+    #[test]
+    fn the_hall_footprint_names_the_inside_and_nothing_beyond_it() {
+        assert!(inside_hall(Vec2::from(BASE)));
+        assert!(
+            inside_hall(Vec2::from(terrain::SPAWN)),
+            "the run starts inside"
+        );
+        let outside = Vec2::from(terrain::SPAWN) + Vec2::new(25.0, 0.0);
+        assert!(!inside_hall(outside));
+        assert_ne!(place_at(outside), Some(Place::Hangar));
     }
 
     #[test]

@@ -22,6 +22,13 @@ The hangar's pendant lamps and cords (`RoofFixture`) hide with the roof.
 Hover descriptions (`ui/tooltip.rs`) pick, in order, a `Describe`d entity
 (creatures, the car, exhibits), a site/building outline, then the named ground
 (`world/places.rs`: water from the hydrology profiles, quarry, bald hill, yard).
+The hall's own balloon is withheld while the stalker stands inside its
+footprint (`places::inside_hall`; `ui/tooltip.rs` `HIDDEN_WHILE_INSIDE`, today
+the hangar alone): from within it would only name the building they are already
+in. The things inside it (the exhibits, the locker, the car, the loose props)
+keep their tooltips, another building's is never hidden by the rule, and from
+outside the hall names itself as before. The rule is a table, so a building
+added to it hides its own balloon from inside.
 Anomalies have none, found or not: the stalker reads them from their tells
 and his map.
 The stalker surveys an `Explored` grid within 150 m as they travel.
@@ -46,7 +53,7 @@ and cost one cell read).
 Esc pauses the game. Click Quit, then confirm with a second click to autosave and exit.
 Cancel or Esc in the confirmation returns to the pause menu. Native automated walks
 can use F12 to autosave and exit when launched with `--agent-playtest`.
-V (or F7) lifts the shroud for testing. The bottom-left controls hint (`ui/text.rs::controls_hint`) names every key without a prompt of its own, by mode: on foot adds G, R, I (U, J), driving drops them, Chapter 4's walk adds X and Z; a new key goes there. M opens the Harmont map (`ui/map.rs`):
+V (or F7) lifts the shroud for testing. The bottom-left controls hint (`ui/text.rs::controls_hint`) names every key without a prompt of its own, by mode: on foot adds G, R, I (U, J), driving drops them, Chapter 4's walk adds X and Z; a new key goes there. The bottom-centre notices (`ui/mod.rs`: "Taken: ...", "Threw: ...", a refusal, "Progress saved") sit above the whole hint block and above the bottom-centre prompt stack (`SAVED_NOTICE_BOTTOM` 24%, `TAKEN_NOTICE_BOTTOM` 28% of the window's height, over the vehicle prompt at 14% and the rescue panel at 19%), never over the hint's lines or those prompts. M opens the Harmont map (`ui/map.rs`):
 the world map sheet (`textures/ui/roadside_map_world.png`, see below) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
 Only the stalker's own acts find an anomaly for the map (see below; a death in it, a thing they threw or laid coming down in it, or their passage through it: `find_passage` tests the path travelled since the last frame against every `Footprint` through `AnomalyField::swept`, on foot or in the hull of a vehicle they drive while it is under way, including autopilot, click orders and the final braking step, but not in a parked car, a wreck, one slung under the helicopter, or the cobweb's footprint, and not across a jump such as a load; the passage is not an anomaly going off, so `Anomalies triggered` ignores it); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
@@ -1969,7 +1976,9 @@ the stalker stands still.
   lines are shader constants: move them with the exhibit rows. A stronger
   local light probe and broad warm pendants keep the interior readable without
   changing outdoor lighting. Prop and artifact spotlights add focused task and
-  exhibit light on top of that soft fill.
+  exhibit light on top of that soft fill. The hall's own hover balloon is
+  hidden while the stalker stands under its roof (`places::inside_hall`) and
+  shows from outside as before; the things inside it keep their tooltips.
   The stash locker (`zone/locker.rs`, `Locker`): a pale enamelled steel cabinet with dark door pulls
   (a placeholder; the Tripo model is queued in `todo-tripo3d.md`) against the
   south wall just west of the field-notes poster (see **Artifact showcase**), hangar

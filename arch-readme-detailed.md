@@ -2793,7 +2793,16 @@ flowchart TD
 
 "A described thing first (even inside a building's outline), then the nearest
 building or site, then named ground" (`tooltip.rs:148-149`). "Places outside
-the surveyed land show only what kind of place they are" (`:3`).
+the surveyed land show only what kind of place they are" (`:3`). The chosen
+place is then passed through `tooltip_wanted`: the hall's own balloon hides
+while the stalker stands inside its footprint (`places::inside_hall`; the
+table `HIDDEN_WHILE_INSIDE`, today the hangar alone), while things inside it
+(exhibits, the locker, the car) keep theirs and another building's is never
+hidden. The bottom-centre notices (`show_saved_notice`, `show_taken_notice`)
+sit above the whole controls hint block and above the bottom-centre prompt
+stack, never over the hint's lines or those prompts (`SAVED_NOTICE_BOTTOM` 24%
+and `TAKEN_NOTICE_BOTTOM` 28% of the window's height, the vehicle prompt at
+14% and the rescue panel at 19%; a test checks 720p and 1080p).
 
 **The map** (M, `ui/map.rs`): a UI overlay over the baked world sheet
 (`textures/ui/roadside_map_world.png`: 1440 px square, the painted

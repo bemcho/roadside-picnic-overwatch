@@ -84,7 +84,8 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **P** — toggle the free camera (hold the view where it is) and following the stalker
 - **C** — find the stalker: the camera returns to following them from wherever it roams
 - **Mouse pointer** — hover over a site, landmark, building, water, creature,
-  the car or an exhibit for its description (unsurveyed places show only their kind)
+  the car or an exhibit for its description (unsurveyed places show only their
+  kind; the hangar says nothing while you stand inside it)
 - **T** (hold) — time-lapse the day/night cycle (40× speed)
 - **Esc** — pause / resume. To exit, click **Quit**, then **Quit** again to confirm; during a Chapter 1 or 4 cut scene, **Esc** or
   **Enter** skips it

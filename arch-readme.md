@@ -1200,7 +1200,10 @@ Useful query relationships:
   a `Describe`d entity (creatures, the car, exhibits), a site or building
   outline (`places::structure_on_ray`; the hall uses its cut-away box), then the
   named ground under it (`places::place_at`). Places outside the `Explored`
-  survey grid show only their kind.
+  survey grid show only their kind. The hall's own tooltip is withheld while
+  the stalker stands inside its footprint (`places::inside_hall`, the table
+  `tooltip::HIDDEN_WHILE_INSIDE`, today the hangar alone); things standing
+  inside it keep theirs.
 - the map overlay (`ui/map.rs`, M) stretches `assets::UI_MAP`, the baked square
   sheet of the whole world (`tools/bake_world_map.py`: the painted map at
   `world::PAINTED_AT` and terrain-drawn ground around it), over a frame with the

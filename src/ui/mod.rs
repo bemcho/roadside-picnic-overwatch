@@ -113,6 +113,42 @@ struct HudTaken {
 
 const TAKEN_NOTICE_SECONDS: f32 = 3.0;
 
+// HUD layout: the bottom controls hint, the bottom-centre prompt stack and the
+// notice lines above it.
+/// The hint's margin off the screen's bottom and left edges, and its font.
+const HINT_BOTTOM: f32 = 12.0;
+const HINT_LEFT: f32 = 12.0;
+const HINT_FONT: f32 = 16.0;
+/// The tallest the hint gets: on foot during Chapter 4's walk, movement and
+/// rolls, the items line, the camera line, the aids line, then X and Z.
+#[cfg(test)]
+const HINT_LINES: usize = 6;
+/// Bevy's default line height, a multiple of the font size.
+#[cfg(test)]
+const LINE_HEIGHT: f32 = 1.2;
+/// The bottom-centre prompt stack: the vehicle prompt and the rescue panel,
+/// as shares of the window's height, and their fonts.
+const VEHICLE_PROMPT_BOTTOM: f32 = 14.0;
+const VEHICLE_PROMPT_FONT: f32 = 22.0;
+const RESCUE_PANEL_BOTTOM: f32 = 19.0;
+const RESCUE_FONT: f32 = 20.0;
+/// The two notices' fonts.
+const SAVED_FONT: f32 = 18.0;
+const TAKEN_FONT: f32 = 20.0;
+/// The notices sit above the whole hint block and above the prompt stack: the
+/// rescue panel's one call line reaches about `RESCUE_PANEL_BOTTOM`% + 24 px,
+/// so 24% and 28% leave 12 px of air at 720p and 30 px at 1080p, and they
+/// share the prompts' shares of the window's height, staying clear as it grows.
+const SAVED_NOTICE_BOTTOM: Val = Val::Percent(24.0);
+const TAKEN_NOTICE_BOTTOM: Val = Val::Percent(28.0);
+/// Clear air between the notice block and what is below it, and between the
+/// two notice lines; the notice offsets are shares of the window's height, so
+/// the test checks them (and this air) at 720p and 1080p.
+#[cfg(test)]
+const NOTICE_GAP: f32 = 12.0;
+#[cfg(test)]
+const NOTICE_SPACING: f32 = 4.0;
+
 #[derive(Component, Default)]
 struct HudPouch {
     seconds_left: f32,
@@ -423,15 +459,15 @@ fn spawn_hud(mut commands: Commands) {
             },
             Text::new(text::controls_hint(false, false, false)),
             TextFont {
-                font_size: FontSize::Px(16.0),
+                font_size: FontSize::Px(HINT_FONT),
                 ..default()
             },
             TextColor(Color::srgb(0.94, 0.94, 0.88)),
             TextShadow::default(),
             Node {
                 position_type: PositionType::Absolute,
-                bottom: Val::Px(12.0),
-                left: Val::Px(12.0),
+                bottom: Val::Px(HINT_BOTTOM),
+                left: Val::Px(HINT_LEFT),
                 ..default()
             },
         ));
@@ -463,7 +499,7 @@ fn spawn_hud(mut commands: Commands) {
             Text::new(text::PROGRESS_SAVED),
             Visibility::Hidden,
             TextFont {
-                font_size: FontSize::Px(18.0),
+                font_size: FontSize::Px(SAVED_FONT),
                 ..default()
             },
             TextColor(Color::srgb(0.85, 0.85, 0.8)),
@@ -475,7 +511,7 @@ fn spawn_hud(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
-                bottom: Val::Px(64.0),
+                bottom: SAVED_NOTICE_BOTTOM,
                 ..default()
             },
         ));
@@ -485,7 +521,7 @@ fn spawn_hud(mut commands: Commands) {
             Text::default(),
             Visibility::Hidden,
             TextFont {
-                font_size: FontSize::Px(20.0),
+                font_size: FontSize::Px(TAKEN_FONT),
                 ..default()
             },
             TextColor(Color::srgb(0.97, 0.9, 0.66)),
@@ -497,7 +533,7 @@ fn spawn_hud(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
-                bottom: Val::Px(90.0),
+                bottom: TAKEN_NOTICE_BOTTOM,
                 ..default()
             },
         ));
@@ -527,7 +563,7 @@ fn spawn_hud(mut commands: Commands) {
             VehiclePrompt,
             Text::default(),
             TextFont {
-                font_size: FontSize::Px(22.0),
+                font_size: FontSize::Px(VEHICLE_PROMPT_FONT),
                 ..default()
             },
             TextColor(Color::srgb(0.97, 0.9, 0.66)),
@@ -535,7 +571,7 @@ fn spawn_hud(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
-                bottom: Val::Percent(14.0),
+                bottom: Val::Percent(VEHICLE_PROMPT_BOTTOM),
                 ..default()
             },
         ));
@@ -544,7 +580,7 @@ fn spawn_hud(mut commands: Commands) {
             RescuePanel,
             Text::default(),
             TextFont {
-                font_size: FontSize::Px(20.0),
+                font_size: FontSize::Px(RESCUE_FONT),
                 ..default()
             },
             TextColor(Color::srgb(0.97, 0.9, 0.66)),
@@ -556,7 +592,7 @@ fn spawn_hud(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
-                bottom: Val::Percent(19.0),
+                bottom: Val::Percent(RESCUE_PANEL_BOTTOM),
                 ..default()
             },
         ));
@@ -1168,6 +1204,66 @@ pub(crate) mod tests {
             .single(world)
             .expect("one UI root");
         displayed(world, entity)
+    }
+
+    #[test]
+    fn the_bottom_notices_sit_clear_above_the_hint_and_the_prompts() {
+        fn bottom<T: Component>(app: &mut App) -> Val {
+            let world = app.world_mut();
+            let (_, node) = world
+                .query_filtered::<(Entity, &Node), With<T>>()
+                .single(world)
+                .expect("one HUD node");
+            node.bottom
+        }
+        fn pixels(value: Val, window_height: f32) -> f32 {
+            match value {
+                Val::Px(px) => px,
+                Val::Percent(share) => share / 100.0 * window_height,
+                other => panic!("not a bottom offset: {other:?}"),
+            }
+        }
+        let mut app = hud_app();
+        // The hint's tallest mode: the walk's extra X and Z line on foot.
+        let tallest = [false, true]
+            .into_iter()
+            .flat_map(|driving| [false, true].map(|walking| (driving, walking)))
+            .map(|(driving, walking)| text::controls_hint(driving, false, walking).lines().count())
+            .max()
+            .expect("a hint");
+        assert_eq!(
+            tallest, HINT_LINES,
+            "the hint grew: move the notice lines up with it"
+        );
+        let hint_bottom = bottom::<HudControls>(&mut app);
+        let vehicle = bottom::<VehiclePrompt>(&mut app);
+        let rescue = bottom::<RescuePanel>(&mut app);
+        let saved = bottom::<HudSaved>(&mut app);
+        let taken = bottom::<HudTaken>(&mut app);
+        for height in [720.0, 1080.0] {
+            let hint_bottom = pixels(hint_bottom, height);
+            let hint_top = hint_bottom + tallest as f32 * HINT_FONT * LINE_HEIGHT;
+            let vehicle_top = pixels(vehicle, height) + VEHICLE_PROMPT_FONT * LINE_HEIGHT;
+            let rescue_top = pixels(rescue, height) + RESCUE_FONT * LINE_HEIGHT;
+            let saved = pixels(saved, height);
+            assert!(
+                saved >= hint_top + NOTICE_GAP,
+                "the saved line overlaps the controls hint at {height}"
+            );
+            assert!(
+                saved >= vehicle_top + NOTICE_GAP,
+                "the saved line overlaps the vehicle prompt at {height}"
+            );
+            assert!(
+                saved >= rescue_top + NOTICE_GAP,
+                "the saved line overlaps the rescue line at {height}"
+            );
+            let taken = pixels(taken, height);
+            assert!(
+                taken >= saved + SAVED_FONT * LINE_HEIGHT + NOTICE_SPACING,
+                "the taken line overlaps the saved one at {height}"
+            );
+        }
     }
 
     #[test]
