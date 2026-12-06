@@ -91,7 +91,7 @@ impl MapView {
     }
 
     /// Slid so the view moves `by` across the sheet, a share of its width and
-    /// height (east and south positive), clamped to its edges as a drag is.
+    /// height (east and south positive), clamped to its edges.
     pub fn slid(self, by: Vec2) -> Self {
         Self {
             center: self.center + by,
