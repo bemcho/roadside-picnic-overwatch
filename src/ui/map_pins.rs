@@ -842,9 +842,20 @@ mod tests {
 
     fn touch_map_resources(
         mut touched: ResMut<Touched>,
-        (view, marks, draft): (Res<MapView>, Res<MapMarks>, Res<MapDraft>),
+        (view, marks, draft, pen, strokes): (
+            Res<MapView>,
+            Res<MapMarks>,
+            Res<MapDraft>,
+            Res<MapPen>,
+            Res<MapStrokes>,
+        ),
     ) {
-        if view.is_changed() || marks.is_changed() || draft.is_changed() {
+        if view.is_changed()
+            || marks.is_changed()
+            || draft.is_changed()
+            || pen.is_changed()
+            || strokes.is_changed()
+        {
             touched.0 += 1;
         }
     }
@@ -852,7 +863,8 @@ mod tests {
     #[test]
     fn a_held_still_drag_marks_nothing_changed() {
         // Holding the button without moving the pointer must not report the
-        // view or the pin changed: there is nothing new to draw.
+        // view, the pin, the pen or the strokes changed: there is nothing new
+        // to draw.
         let mut app = app();
         app.init_resource::<Touched>();
         app.add_systems(Update, touch_map_resources.after(capture_note_keys));
