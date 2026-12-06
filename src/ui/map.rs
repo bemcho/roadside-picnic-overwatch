@@ -252,6 +252,7 @@ pub(super) fn spawn_map(
     mut commands: Commands,
     server: Res<AssetServer>,
     mut images: ResMut<Assets<Image>>,
+    pen: Res<map_pen::MapPen>,
 ) {
     let size = fog_size();
     let mut fog = Image::new_fill(
@@ -323,7 +324,7 @@ pub(super) fn spawn_map(
                         .with_children(|sheet| spawn_sheet(sheet, &fill, &server, pencil, fog));
                     // The pen's five colours, over the sheet, at the frame's
                     // bottom-left: a click on one picks it (`map_pen`).
-                    map_pen::spawn_swatches(frame);
+                    map_pen::spawn_swatches(frame, pen.colour());
                 });
             overlay.spawn((MapHint, label(text::MAP_HINT, 16.0)));
         });

@@ -311,10 +311,11 @@ pub(super) struct Swatch(u8);
 pub(super) struct StrokeSegment;
 
 /// The five colour swatches in the map frame, along its bottom-left, the
-/// selected one ringed.
-pub(super) fn spawn_swatches(frame: &mut ChildSpawnerCommands) {
+/// chosen one ringed: `chosen` is the pen's colour, which outlives a map that
+/// is closed and opened again (or a new game) while the pen keeps it.
+pub(super) fn spawn_swatches(frame: &mut ChildSpawnerCommands, chosen: u8) {
     for index in 0..STROKE_COLOURS.len() as u8 {
-        let selected = index == 0;
+        let selected = index == chosen;
         frame.spawn((
             Swatch(index),
             Node {
