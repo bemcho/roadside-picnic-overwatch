@@ -310,15 +310,16 @@ that reaches a cap ending there (the button must be released and pressed
 again). Strokes are polylines in the world's metres, so zoom, slide and the
 sheet's own extension keep them aligned: they are drawn as children of the
 sheet's ink layer (`MapInk`, between the fog and the birds), one rounded bar a
-segment, `stroke_px(zoom)` 3.2 px thick at the painted map and 4 at `ZOOM_MAX`
-- about half the marker the pen first drew, and the UI rounds the bar to 3 or 4
-physical px at the painted map - each with a 1 px near-black keyline, the
-smallest that always draws: the UI rounds each border edge to a whole physical
-pixel, so a half-pixel keyline would come and go with where the bar sits. The
-fill is what the two keylines leave of the bar, a whole pixel at the painted map
-and 2 at the closest zoom, and the law keeps the bar at or above 3 px down to
-`ZOOM_MIN` so the keyline never eats the fill whole; the fill is what reads over
-the fog, the keyline what reads over the paper, measured by
+segment, `stroke_px(zoom)` 3.2 logical px thick at the painted map and 4 at
+`ZOOM_MAX` - about half the marker the pen first drew; the display scale
+multiplies it, so the bar is about 5 to 6 physical px at the walk's 1.5x - each
+with a 1 logical px near-black keyline, the smallest that always draws: the UI
+rounds each border edge to a whole physical pixel, so a half-pixel keyline would
+come and go with where the bar sits. The fill is what the two keylines leave of
+the bar, a whole pixel at the painted map and 2 at the closest zoom, and the law
+keeps the bar at or above 3 px down to `ZOOM_MIN` so the keyline never eats the
+fill whole; the fill is what reads over the fog, the keyline what reads over the
+paper, measured by
 `the_pens_five_colours_are_distinct_and_read_on_its_keyline` (every pair at
 least ΔE76 15 apart under the ordinary eye and the three dichromacies; each fill
 at least 5:1 off the keyline and 4.5:1 off the fog; the keyline 8.48:1 off the

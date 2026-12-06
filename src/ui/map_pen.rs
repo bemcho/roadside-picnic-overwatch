@@ -193,12 +193,13 @@ pub(super) fn release_tolerance(view: &MapView, width: f32) -> f32 {
     metres_per_px(view, width) * PEN_SIMPLIFY
 }
 
-/// A stroke's thickness on screen at a zoom, keyline included: 3.2 pixels at
-/// the painted map and 4 at the closest zoom, so it grows gently with the
-/// sheet. The keyline takes a pixel a side, so the fill is 1 px at the painted
-/// map (where the bar rounds to 3 or 4 physical px) and 2 px at the closest
-/// zoom; the law stays at or above 3 px down to `ZOOM_MIN`, so the keyline
-/// never eats the fill whole.
+/// A stroke's thickness on screen at a zoom, keyline included, in logical px
+/// (`Val::Px`, which the display scale multiplies): 3.2 at the painted map and
+/// 4 at the closest zoom, so it grows gently with the sheet - about 5 to 6
+/// physical px at the walk's 1.5x. The keyline takes a logical pixel a side, so
+/// the fill is 1 px at the painted map and 2 at the closest zoom; the law stays
+/// at or above 3 px down to `ZOOM_MIN`, so the keyline never eats the fill
+/// whole.
 pub(super) fn stroke_px(zoom: f32) -> f32 {
     let zoom = zoom.clamp(ZOOM_MIN, ZOOM_MAX);
     STROKE_MIN + (STROKE_MAX - STROKE_MIN) * (zoom - 1.0) / (ZOOM_MAX - 1.0)

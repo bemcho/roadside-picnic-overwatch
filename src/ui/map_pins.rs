@@ -1671,9 +1671,17 @@ mod tests {
     #[test]
     fn both_window_messages_are_taken_in_the_frame_they_arrive() {
         // A focus loss and the cursor leaving in the same frame: a reader that
-        // stops at the focus message leaves the leave unread, and the next
-        // frame's stroke ends before it is drawn.
+        // stops at the focus message leaves the leave unread, and the press
+        // after it draws nothing - the press's own frame reads the leftover,
+        // and a press in a frame that lost the window starts no stroke (B5).
+        // The fresh press is the frame right after the one that took both
+        // messages, with no idle frame between: an idle frame would read the
+        // leftover before the press's frame could.
         let mut app = app();
+        // Time pinned still, so no fixed update ever runs: that is what clears
+        // the messages (`TimePlugin` holds their update until one), and this
+        // leg needs an unread leave to stay in the buffer for the next frame.
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
         start_stroke(&mut app, Vec2::splat(0.0), Vec2::new(0.1, 0.0));
         assert!(app.world().resource::<MapPen>().drawing(), "drawing");
         window_focus(&mut app, false);
@@ -1686,7 +1694,6 @@ mod tests {
         assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 1);
         // A fresh press draws again, and no leftover message ends it.
         point_at(&mut app, Vec2::new(0.1, 0.0));
-        app.update();
         press_left(&mut app);
         assert!(
             app.world().resource::<MapPen>().drawing(),
@@ -1701,11 +1708,42 @@ mod tests {
     }
 
     #[test]
+    fn the_window_streams_are_empty_after_the_frame_has_read_them() {
+        // The belt to the braces above: the reader itself, with no map in the
+        // way. `lost` runs twice in the one frame, as the map runs it in two: a
+        // second look can only find a message if the first left one unread.
+        // No frame runs here at all, so no message update can empty these
+        // buffers: only the reader in the test can, and this is the same on a
+        // slow machine and a fast one.
+        use bevy::ecs::system::SystemState;
+        let mut app = map_world();
+        let mut state = SystemState::<(MapInputEvents,)>::new(app.world_mut());
+        window_focus(&mut app, false);
+        cursor_leaves(&mut app);
+        let (mut events,) = state
+            .get_mut(app.world_mut())
+            .expect("the map's input params");
+        assert!(!events.focus.is_empty(), "the frame's focus loss");
+        assert!(!events.leaving.is_empty(), "the frame's cursor leave");
+        assert!(events.lost(), "the frame lost the window");
+        assert!(events.focus.is_empty(), "the focus stream is read whole");
+        assert!(
+            events.leaving.is_empty(),
+            "the leave is not left for a later frame"
+        );
+        assert!(!events.lost(), "a second look finds nothing");
+    }
+
+    #[test]
     fn window_messages_while_the_map_is_closed_do_not_end_a_later_stroke() {
         // The window's messages are the frame's, not the map's: they are read
         // before the map's open state is known, so a shut map sees them too. A
-        // tail left unread there would end the first stroke drawn after the
-        // map opens.
+        // tail left unread there would make the frame that opens the map look
+        // like one that lost the window, and the press would start nothing.
+        // This leg needs B5's `held && !lost` gate as well as the whole-stream
+        // read: on `8fced00`, without the gate, the leftover leaves the press
+        // there free to begin a stroke, so the test tells the two apart only
+        // with both in place.
         let mut app = app();
         point_at(&mut app, Vec2::splat(0.0));
         show_map(&mut app, false);
