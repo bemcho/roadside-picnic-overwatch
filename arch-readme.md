@@ -1212,7 +1212,13 @@ Useful query relationships:
   second, three times that with Shift, clamped to the sheet's edges;
   `MapArrows` stands down for a whole cut scene, its first frame included),
   `ui/map_pins.rs` takes the open map's clicks and keys for the player's pins
-  (`world::MapMarks`, saved as `mark` lines), and `ui/map_pen.rs` draws the
+  (`world::MapMarks`, saved as `mark` lines). Nine-copy notes wrap to the inner
+  frame width minus two 4 px margins (minimum one em) and clamp in both axes,
+  top-aligned if too tall. `place_notes` persists the placement plus each
+  keyline offset in `UiTransform` before layout, writing only changed
+  transforms; preceding measurements introduce one layout frame of resize lag.
+  Captured digits remain suppressed until physical release even after closing
+  the map. `ui/map_pen.rs` draws the
   player's own strokes with the left button (five swatches or keys 1–5, world-space
   polylines over the sheet's ink layer, `world::MapStrokes`, saved as `stroke`
   lines, rebuilt only on zoom or a change),

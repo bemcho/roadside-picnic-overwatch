@@ -2841,7 +2841,9 @@ Okabe-Ito swatches at the frame's
 bottom-left or keys 1–5 (`MapPen`, default orange, kept across the map's open and close and
 not saved); `capture_note_keys` consumes digits 1–9 while the map is open,
 selecting colours only for 1–5 and only outside a draft (otherwise all digits
-type into the note), so rolls and rescue commands never see them. The pen adds a point only after 4 screen pixels of movement,
+type into the note), and tracks the physical digit releases in
+`KeyboardInput` so repeats remain consumed after map closure until release.
+Rolls and rescue commands never see a captured hold. The pen adds a point only after 4 screen pixels of movement,
 simplifies the release to 1.5 screen pixels (Ramer-Douglas-Peucker in world
 metres), caps at 64 strokes, 256 points a stroke and 4096 in all, and draws the
 strokes as rounded bars in a `MapInk` layer of the sheet, positioned by sheet
@@ -2852,9 +2854,15 @@ the window, the window losing focus (`CursorLeft`/`WindowFocused`: Bevy sends no
 release for a button let go outside), a
 rub-out, a cap, the pause menu, the death splash and a cut scene -- goes
 through `map_pen::end_stroke`, and a held button never resumes one. The player's
-notes are measured against the frame and placed right of the pin, left if
-needed, or clamped and wrapped inside the frame; `place_notes` updates the
-existing nine-copy labels after UI layout without rebuilding them. They are
+notes wrap within the inner frame width minus two 4 px margins (minimum
+one em). They are placed right of the pin, left if needed, or clamped in both
+axes; an over-tall note is top-aligned and clipped. Before UI layout in
+PostUpdate, `place_notes` uses the previous measurements to update each
+existing copy's persistent `UiTransform` (placement plus immutable keyline
+offset) only when different. Layout itself uses that transform, so idle
+placement marks nothing changed. Panning repositions the labels; a resize
+lags by one layout frame, with rewrap placement settling after measurement.
+Off-frame notes are hidden. They are
 lifted one global UI layer above the map overlay
 (`map_pins::NOTE_LAYER`), so the palette's swatches at the frame's bottom-left
 can never hide them; the swatches stay clickable (`swatch_at` takes a left press

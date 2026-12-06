@@ -234,7 +234,10 @@ is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 takes): the camera does not
 zoom and the click gives no order; while no note is open, the map consumes
 top-row digits 1–9 in the same pass: 1–5 select the pen, and none reaches
-the stalker's rolls or the rescue menu. With a note open, `map_pins::capture_note_keys`
+the stalker's rolls or the rescue menu. Captured digits stay consumed until
+their physical `KeyboardInput` release, even after the map closes; OS repeat
+presses cannot start a roll or a rescue command. With a note open,
+`map_pins::capture_note_keys`
 (chained right after it) takes every key press for the note and clears them with
 `reset_all`, so the game sees none of them, and the pointer is the note's too:
 a drag or a stroke already in flight stops when a note opens over it (it is
@@ -256,14 +259,21 @@ the press from the game also clears `pressed`; that is what had stopped every dr
 after one frame). A note is 17 px (`NOTE_SIZE`) bright near-white fill
 (`NOTE_FILL`) over a thick near-black keyline (`KEYLINE`, eight offset copies of
 the text, since a `TextShadow` draws one; all nine copies share one layout and
-are shifted onto their offsets by a post-layout `UiTransform`, so a long note
-wraps on the same word in its outline as in its fill). Notes are measured
-against the visible frame (96% maximum width, wrapping on words or characters
-without dropping the tail). After UI layout, `place_notes` uses `note_origin`
-to position all nine copies to the right of their pin if they fit, otherwise
-to its left or clamped inside the frame; a note at the bottom lifts above the
-pin. Panning and resizing reposition the existing labels, and off-frame pins
-take their notes out of sight. A note lies one layer
+are shifted onto their offsets by `UiTransform`, which does not affect wrapping,
+so a long note wraps on the same word in its outline as in its fill). Notes
+are measured against the visible inner frame (maximum width = frame width
+minus two 4 px `NOTE_EDGE` margins, with a one-em minimum for tiny frames),
+wrapping on words or characters. Before UI layout in PostUpdate, `place_notes`
+uses the preceding layout's frame and label sizes and `note_origin` to position
+all nine copies to the right of their pin if they fit, otherwise to its left
+or clamped in both axes. A note at the bottom lifts above the pin; if its
+wrapped height exceeds the frame, it starts at the top and the excess is
+clipped. Each copy's persistent `UiTransform` is the placement plus its
+immutable keyline offset, updated only when different; Bevy's layout builds
+the global transform from it. Panning and resizing reposition existing labels
+without rewriting idle transforms; a resize lags by one layout frame, and a
+changed wrap settles on the frame following its measurement. Off-frame pins
+hide their notes. A note lies one layer
 above the whole map overlay (`map_pins::NOTE_LAYER`, the overlay's own 10 plus
 one), so the palette's swatches in the frame's bottom-left corner - chrome at
 the overlay's layer - can never hide it; a left press on a swatch is still the
@@ -272,8 +282,8 @@ keyline, not an opaque plate, so a swatch under one is still seen and clicked.
 `draw_pins` redraws only
 when the map opens or the pins or the open note box change, and nothing else
 marks them on an idle frame: `capture_note_keys` takes the draft mutably only
-when a key press arrives (its `reset_all` and its drain of the
-`KeyboardInput` queue stay unconditional while a note is open) and a drag held
+when a key press arrives (its `reset_all` stays unconditional while a note is open, and it drains the
+`KeyboardInput` queue even while the map is closed to catch digit releases) and a drag held
 still writes neither the view nor the pin, so an idle open map rebuilds nothing.
 A found anomaly's pencilled name (13 px, `PENCIL_NAME`) wears
 the same two tones, but it is drawn in the pencil layer under the fog, so it

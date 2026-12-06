@@ -173,7 +173,7 @@ fn keyline_width(size: f32) -> f32 {
 /// All nine copies share one `Node`: the same spot and the same margin, so
 /// every copy is laid out in the same available width and a long note wraps on
 /// the same word in its outline as in its fill. The keyline's offsets are
-/// post-layout `UiTransform` translations, which move a node without changing
+/// `UiTransform` translations applied by layout, which move a node without changing
 /// what it wraps at; a margin per copy would give each a different width.
 pub(super) fn spawn_bright_label<M: Bundle + Clone>(
     commands: &mut Commands,
@@ -193,6 +193,12 @@ pub(super) fn spawn_bright_label<M: Bundle + Clone>(
     };
     spawn_bright_label_layout(commands, parent, layout, content, size, marked)
 }
+
+/// The immutable keyline offset of a label copy, in logical pixels. A
+/// movable label adds its placement to this rather than to last frame's
+/// translation.
+#[derive(Component, Clone, Copy)]
+pub(super) struct LabelOffset(pub Vec2);
 
 /// The same nine-copy label with a caller-supplied common layout.
 pub(super) fn spawn_bright_label_layout<M: Bundle + Clone>(
@@ -221,6 +227,7 @@ pub(super) fn spawn_bright_label_layout<M: Bundle + Clone>(
                 font.clone(),
                 TextColor(ink(rgb)),
                 layout.clone(),
+                LabelOffset(Vec2::new(dx * width, dy * width)),
                 UiTransform {
                     translation: Val2::px(dx * width, dy * width),
                     ..UiTransform::IDENTITY
@@ -922,7 +929,7 @@ mod tests {
         // The outline is nine copies of one text. Each must be laid out in the
         // same available width, or a note near a wrapping threshold wraps
         // differently per copy and the outline drifts off its fill; the copies
-        // are moved by post-layout transforms, which change nothing they wrap
+        // are moved by UI transforms, which change nothing they wrap
         // at.
         use bevy::ecs::system::RunSystemOnce;
         let mut app = App::new();
