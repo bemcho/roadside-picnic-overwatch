@@ -2838,8 +2838,10 @@ lines). The player's pen is `ui/map_pen.rs` with `world::MapStrokes` (saved as
 stroke - only while the button is still down in that frame, so a press and
 release delivered together start nothing - in the colour of one of five
 Okabe-Ito swatches at the frame's
-bottom-left (`MapPen`, default orange, kept across the map's open and close and
-not saved); the pen adds a point only after 4 screen pixels of movement,
+bottom-left or keys 1–5 (`MapPen`, default orange, kept across the map's open and close and
+not saved); `capture_note_keys` consumes digits 1–9 while the map is open,
+selecting colours only for 1–5 and only outside a draft (otherwise all digits
+type into the note), so rolls and rescue commands never see them. The pen adds a point only after 4 screen pixels of movement,
 simplifies the release to 1.5 screen pixels (Ramer-Douglas-Peucker in world
 metres), caps at 64 strokes, 256 points a stroke and 4096 in all, and draws the
 strokes as rounded bars in a `MapInk` layer of the sheet, positioned by sheet
@@ -2850,7 +2852,10 @@ the window, the window losing focus (`CursorLeft`/`WindowFocused`: Bevy sends no
 release for a button let go outside), a
 rub-out, a cap, the pause menu, the death splash and a cut scene -- goes
 through `map_pen::end_stroke`, and a held button never resumes one. The player's
-notes are lifted one global UI layer above the map overlay
+notes are measured against the frame and placed right of the pin, left if
+needed, or clamped and wrapped inside the frame; `place_notes` updates the
+existing nine-copy labels after UI layout without rebuilding them. They are
+lifted one global UI layer above the map overlay
 (`map_pins::NOTE_LAYER`), so the palette's swatches at the frame's bottom-left
 can never hide them; the swatches stay clickable (`swatch_at` takes a left press
 before a pin or the pen) and are only crossed by the note's glyphs and keyline. A right

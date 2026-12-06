@@ -1213,7 +1213,7 @@ Useful query relationships:
   `MapArrows` stands down for a whole cut scene, its first frame included),
   `ui/map_pins.rs` takes the open map's clicks and keys for the player's pins
   (`world::MapMarks`, saved as `mark` lines), and `ui/map_pen.rs` draws the
-  player's own strokes with the left button (five swatches, world-space
+  player's own strokes with the left button (five swatches or keys 1–5, world-space
   polylines over the sheet's ink layer, `world::MapStrokes`, saved as `stroke`
   lines, rebuilt only on zoom or a change),
 - the locator ring (`ui/locator.rs`) is a world-space mesh, not a UI node: each

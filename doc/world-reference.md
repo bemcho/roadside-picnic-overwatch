@@ -225,15 +225,16 @@ after the same `MapArrows` (`player/mod.rs`), so a held arrow
 slides the map and never also pans the camera; the roam's own keys (P, C), the
 middle drag and the edge panning wait with it, and closing the map with an
 arrow still held roams from where the last slide stopped. The hint line under the map
-names it (`text::MAP_HINT`, "arrows: slide | drag: draw | Backspace: undo",
-94 glyphs, about 902 px of the frame's 1030 px at 1280 x 720). The whole map is one sheet
+names it (`text::MAP_HINT`, "arrows: pan | 1-5: ink | drag: draw | Bksp: undo"). The whole map is one sheet
 (`MapSheet`) inside a clipping frame (`MapFrame`) that `apply_view` sizes and
 slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
 scale with it (16 px at least), text and pins keep their size. While the pointer
 is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 `PreUpdate` after `InputSystems` and after `UiSystems::Focus`, clearing what it
 takes): the camera does not
-zoom and the click gives no order; with a note open, `map_pins::capture_note_keys`
+zoom and the click gives no order; while no note is open, the map consumes
+top-row digits 1–9 in the same pass: 1–5 select the pen, and none reaches
+the stalker's rolls or the rescue menu. With a note open, `map_pins::capture_note_keys`
 (chained right after it) takes every key press for the note and clears them with
 `reset_all`, so the game sees none of them, and the pointer is the note's too:
 a drag or a stroke already in flight stops when a note opens over it (it is
@@ -256,7 +257,13 @@ after one frame). A note is 17 px (`NOTE_SIZE`) bright near-white fill
 (`NOTE_FILL`) over a thick near-black keyline (`KEYLINE`, eight offset copies of
 the text, since a `TextShadow` draws one; all nine copies share one layout and
 are shifted onto their offsets by a post-layout `UiTransform`, so a long note
-wraps on the same word in its outline as in its fill). A note lies one layer
+wraps on the same word in its outline as in its fill). Notes are measured
+against the visible frame (96% maximum width, wrapping on words or characters
+without dropping the tail). After UI layout, `place_notes` uses `note_origin`
+to position all nine copies to the right of their pin if they fit, otherwise
+to its left or clamped inside the frame; a note at the bottom lifts above the
+pin. Panning and resizing reposition the existing labels, and off-frame pins
+take their notes out of sight. A note lies one layer
 above the whole map overlay (`map_pins::NOTE_LAYER`, the overlay's own 10 plus
 one), so the palette's swatches in the frame's bottom-left corner - chrome at
 the overlay's layer - can never hide it; a left press on a swatch is still the
@@ -296,7 +303,7 @@ the click) starts a stroke in the pen's colour - only a press whose button is
 still down in that frame, so a press and release delivered together start
 nothing - a drag draws it, and the release
 keeps it. Five swatches at the frame's bottom-left (`SWATCH` 24 px, 6 px apart)
-choose the colour, one of Okabe and Ito's bright set (`world::STROKE_COLOURS`:
+or the keys 1–5 in the same order choose the colour, one of Okabe and Ito's bright set (`world::STROKE_COLOURS`:
 orange #E69F00, sky blue #56B4E9, bluish green #009E73, yellow #F0E442, reddish
 purple #CC79A7); the chosen one wears a 2 px near-white border and a 2 px
 keyline ring, and the choice is a resource (`map_pen::MapPen`) kept across the

@@ -197,6 +197,12 @@ impl Plugin for UiPlugin {
                 .chain()
                 .run_if(in_state(InGamePhase::Running)),
         )
+        .add_systems(
+            PostUpdate,
+            map_pins::place_notes
+                .after(UiSystems::Layout)
+                .before(UiSystems::PostLayout),
+        )
         // A cut scene has the screen, and two frames leave its own input
         // swallow (`story::cutscene::swallow_input`) behind: the frame one
         // begins (its `PreUpdate` still saw `CutScene::Off`) and the frame a

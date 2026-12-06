@@ -19,16 +19,17 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseButtonInput, MouseScrollUnit};
 use bevy::prelude::*;
-use bevy::ui::RelativeCursorPosition;
+use bevy::text::LineBreak;
+use bevy::ui::{RelativeCursorPosition, UiGlobalTransform};
 use bevy::window::{CursorLeft, WindowFocused};
 
 use super::map::{
-    MAP_LAYER, MapFrame, MapHint, MapOverlay, MapSheet, on_map, spawn_bright_label, world_at,
+    MAP_LAYER, MapFrame, MapHint, MapOverlay, MapSheet, on_map, spawn_bright_label_layout, world_at,
 };
 use super::map_pen::{self, MapPen, PenStep, STROKE_REACH};
 use super::map_view::MapView;
 use super::text;
-use crate::world::{MAP_SIZE, METERS_PER_PIXEL, MapMarks, MapStrokes, NOTE_CHARS};
+use crate::world::{MAP_SIZE, METERS_PER_PIXEL, MapMarks, MapStrokes, NOTE_CHARS, STROKE_COLOURS};
 
 /// A pin's size on screen, in pixels, and how close the pointer must be to
 /// count as on it.
@@ -38,6 +39,19 @@ const PIN_REACH: f32 = 11.0;
 /// keyline (`map::KEYLINE`), so it reads over the pale paper and over the
 /// black fog alike.
 const NOTE_SIZE: f32 = 17.0;
+/// Room for the keyline and rounding at the frame's edges.
+const NOTE_EDGE: f32 = 4.0;
+const MAP_DIGITS: [KeyCode; 9] = [
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+];
 /// A note's layer in the UI's global z order: one above the map overlay's own
 /// (`map::MAP_LAYER`), so the palette's swatches at the frame's bottom-left,
 /// which are chrome at that layer, can never hide a note. The swatches stay
@@ -390,34 +404,141 @@ fn spawn_pin(commands: &mut Commands, sheet: Entity, image: Handle<Image>, spot:
     ));
 }
 
-/// Spawns one note beside its pin: the bright fill over a thick dark keyline,
-/// a little larger than the pencilled names so the player's own hand reads at
-/// a glance.
-fn spawn_note(commands: &mut Commands, sheet: Entity, spot: Vec2, note: &str) {
-    spawn_bright_label(
+/// A note's anchor, as a share of the sheet. The nine copies carry the
+/// same anchor and layout; only their keyline translations differ.
+#[derive(Component, Clone, Copy)]
+pub(super) struct PinNote(Vec2);
+
+/// Lay out the note against the visible frame, not the zoomed sheet. The
+/// width limit gives even a long unbroken word room to wrap within the frame.
+fn spawn_note(commands: &mut Commands, frame: Entity, spot: Vec2, note: &str) {
+    spawn_bright_label_layout(
         commands,
-        sheet,
-        spot,
-        Vec2::new(PIN * 0.6, -NOTE_SIZE * 0.6),
+        frame,
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::ZERO,
+            top: Val::ZERO,
+            max_width: Val::Percent(96.0),
+            ..default()
+        },
         note,
         NOTE_SIZE,
-        (PinStroke, GlobalZIndex(NOTE_LAYER)),
+        (
+            PinStroke,
+            PinNote(spot),
+            GlobalZIndex(NOTE_LAYER),
+            TextLayout::linebreak(LineBreak::WordOrCharacter),
+        ),
     );
+}
+
+/// Where the top-left of a measured label goes, in logical frame pixels.
+/// Prefer the right, then the left, and as a last resort clamp to the frame.
+/// Keep the usual baseline beside the pin, or lift the label above it.
+fn note_origin(pin: Vec2, size: Vec2, frame: Vec2) -> Vec2 {
+    let gap = PIN * 0.6;
+    let right = pin.x + gap;
+    let left = pin.x - gap - size.x;
+    let limit = (frame - size - NOTE_EDGE).max(Vec2::splat(NOTE_EDGE));
+    let x = if right <= limit.x || left < NOTE_EDGE {
+        right
+    } else {
+        left
+    };
+    let top = pin.y - NOTE_SIZE * 0.6;
+    let y = if top <= limit.y { top } else { pin.y - size.y };
+    Vec2::new(x, y).clamp(Vec2::splat(NOTE_EDGE), limit)
+}
+
+/// After Bevy has measured and wrapped the text, place each leaf label
+/// before clipping/extraction. This changes only its rendered transform,
+/// never its wrapping width or its entity identity, even when panning or
+/// resizing. The original UiTransform remains the keyline offset.
+pub(super) fn place_notes(
+    maps: Query<&Visibility, With<MapOverlay>>,
+    frame: Query<(&ComputedNode, &UiGlobalTransform), With<MapFrame>>,
+    view: Res<MapView>,
+    mut notes: Query<
+        (
+            &PinNote,
+            &ComputedNode,
+            &UiTransform,
+            &mut UiGlobalTransform,
+        ),
+        Without<MapFrame>,
+    >,
+) {
+    if !super::map::map_is_open(maps) {
+        return;
+    }
+    let Ok((frame, frame_transform)) = frame.single() else {
+        return;
+    };
+    let scale = frame.inverse_scale_factor;
+    let top_left = frame_transform.translation - frame.size() / 2.0 + frame.border.min_inset;
+    let extent = (frame.size() - frame.border.min_inset - frame.border.max_inset) * scale;
+    if extent.min_element() <= 0.0 || scale <= 0.0 {
+        return;
+    }
+    for (note, node, offset, mut transform) in &mut notes {
+        if node.is_empty() {
+            continue;
+        }
+        let share = view.to_screen(note.0);
+        let size = node.size() * scale;
+        // A pin that has slid out of sight must take its note with it.
+        let origin = if on_sheet(share) {
+            note_origin(share * extent, size, extent)
+        } else {
+            -size - Vec2::splat(NOTE_EDGE * 2.0)
+        };
+        let keyline = offset
+            .compute_affine(
+                scale.recip(),
+                node.size(),
+                frame.size(),
+                node.em_size,
+                node.rem_size,
+            )
+            .translation;
+        transform.set_if_neq(UiGlobalTransform::from_translation(
+            top_left + (origin + size / 2.0) / scale + keyline,
+        ));
+    }
 }
 
 /// Runs right after `map_input`, before the game reads its keys: while a note
 /// is open (the click that opened it counts, so its own frame's keys are
 /// already the note's) every key press goes to the note and is hidden from the
 /// game, so I, U, J, G, M and Esc are letters and a cancel, not game keys.
+/// Otherwise the open map captures the digits, with 1-5 selecting ink.
 pub(super) fn capture_note_keys(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut typed: MessageReader<KeyboardInput>,
     (mut draft, mut marks): (ResMut<MapDraft>, ResMut<MapMarks>),
+    maps: Query<&Visibility, With<MapOverlay>>,
+    mut pen: ResMut<MapPen>,
 ) {
     // Always drained, so keys pressed before a note opens are not typed into it.
     let presses: Vec<KeyboardInput> = typed.read().cloned().collect();
     // Checked through `is_none` so `MapDraft` is touched only while a note is open.
     if draft.0.is_none() {
+        // Run after the right click has had its chance to open a note. The
+        // map owns the rescue-menu digits too, though only 1-5 select ink.
+        if super::map::map_is_open(maps) {
+            for (index, digit) in MAP_DIGITS.into_iter().enumerate() {
+                if index < STROKE_COLOURS.len()
+                    && keys.just_pressed(digit)
+                    && pen.colour() != index as u8
+                {
+                    pen.choose(index as u8);
+                }
+                if keys.pressed(digit) || keys.just_pressed(digit) || keys.just_released(digit) {
+                    keys.reset(digit);
+                }
+            }
+        }
         return;
     }
     // Only a key press touches the draft. Merely taking it mutably marks the
@@ -442,11 +563,14 @@ pub(super) fn draw_pins(
     mut commands: Commands,
     maps: Query<Ref<Visibility>, With<MapOverlay>>,
     sheet: Query<(Entity, &MapSheet)>,
+    frames: Query<Entity, With<MapFrame>>,
     drawn: Query<Entity, With<PinStroke>>,
     (marks, draft): (Res<MapMarks>, Res<MapDraft>),
     mut hint: Query<&mut Text, With<MapHint>>,
 ) {
-    let (Ok(shown), Ok((sheet, MapSheet(image)))) = (maps.single(), sheet.single()) else {
+    let (Ok(shown), Ok((sheet, MapSheet(image))), Ok(frame)) =
+        (maps.single(), sheet.single(), frames.single())
+    else {
         return;
     };
     if *shown == Visibility::Hidden
@@ -460,15 +584,15 @@ pub(super) fn draw_pins(
     for mark in marks.marks() {
         let spot = on_map(mark.at) * 100.0;
         spawn_pin(&mut commands, sheet, image.clone(), spot);
-        spawn_note(&mut commands, sheet, spot, &mark.note);
+        spawn_note(&mut commands, frame, spot / 100.0, &mark.note);
     }
     if let Some(Draft { at, note }) = &draft.0 {
         let spot = on_map(*at) * 100.0;
         spawn_pin(&mut commands, sheet, image.clone(), spot);
         spawn_note(
             &mut commands,
-            sheet,
-            spot,
+            frame,
+            spot / 100.0,
             &format!("{note}{}", text::MAP_NOTE_CARET),
         );
     }
@@ -2502,6 +2626,130 @@ mod tests {
     fn note_so_far(app: &App) -> Option<String> {
         let draft = &app.world().resource::<MapDraft>().0;
         draft.as_ref().map(|draft| draft.note.clone())
+    }
+
+    #[test]
+    fn notes_fit_right_left_and_clamped_inside_the_frame() {
+        let frame = Vec2::new(600.0, 300.0);
+        let size = Vec2::new(200.0, 22.0);
+        let pin = Vec2::new(100.0, 100.0);
+        assert!(note_origin(pin, size, frame).x > pin.x);
+        let pin = Vec2::new(590.0, 100.0);
+        assert!(note_origin(pin, size, frame).x + size.x < pin.x);
+        let pin = Vec2::new(300.0, 295.0);
+        let wide = Vec2::new(576.0, 44.0);
+        let origin = note_origin(pin, wide, frame);
+        assert!(origin.cmpge(Vec2::splat(NOTE_EDGE)).all());
+        assert!((origin + wide).cmple(frame - NOTE_EDGE).all());
+        assert!(origin.y + wide.y <= pin.y);
+        let top = note_origin(Vec2::new(100.0, 0.0), size, frame);
+        assert_eq!(top.y, NOTE_EDGE);
+    }
+
+    #[test]
+    fn all_nine_note_copies_have_the_same_layout_and_origin() {
+        let mut app = ui_app();
+        let mut marks = MapMarks::default();
+        let view = *app.world().resource::<MapView>();
+        let share = view.to_map(Vec2::new(0.95, 0.5));
+        marks.place(world_at(share), "the whole note");
+        app.insert_resource(marks);
+        app.update();
+        let entities = {
+            let world = app.world_mut();
+            world
+                .query_filtered::<Entity, With<PinNote>>()
+                .iter(world)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(entities.len(), 9);
+        // hud_app has no layout engine; supply the measured size all copies
+        // would get from their identical Node and TextLayout.
+        for entity in &entities {
+            app.world_mut().entity_mut(*entity).insert(ComputedNode {
+                size: Vec2::new(240.0, 22.0),
+                inverse_scale_factor: 1.0,
+                ..default()
+            });
+        }
+        app.update();
+        let world = app.world_mut();
+        let mut notes = world.query::<(
+            &PinNote,
+            &Node,
+            &TextLayout,
+            &UiTransform,
+            &UiGlobalTransform,
+        )>();
+        let copies = notes.iter(world).collect::<Vec<_>>();
+        assert_eq!(copies.len(), 9);
+        let (pin, layout, _, _, _) = copies[0];
+        let frame = Vec2::new(1000.0, 600.0);
+        let size = Vec2::new(240.0, 22.0);
+        let origin = note_origin(view.to_screen(pin.0) * frame, size, frame);
+        assert!(origin.x + size.x < 950.0);
+        for (other, node, text_layout, offset, transform) in copies {
+            assert_eq!(node, layout);
+            assert_eq!(text_layout.linebreak, LineBreak::WordOrCharacter);
+            assert_eq!(
+                note_origin(view.to_screen(other.0) * frame, size, frame),
+                origin
+            );
+            let keyline = offset
+                .compute_affine(1.0, size, frame, default(), default())
+                .translation;
+            let centre = -frame / 2.0 + origin + size / 2.0;
+            assert!((transform.translation - keyline - centre).length() < 0.01);
+        }
+    }
+
+    #[test]
+    fn map_digits_choose_swatches_and_never_reach_game_input() {
+        let mut app = ui_app();
+        for (index, (digit, letter)) in [
+            (KeyCode::Digit1, "1"),
+            (KeyCode::Digit2, "2"),
+            (KeyCode::Digit3, "3"),
+            (KeyCode::Digit4, "4"),
+            (KeyCode::Digit5, "5"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            play(&mut app, false, &key(digit, letter));
+            assert_eq!(app.world().resource::<MapPen>().colour(), index as u8);
+            let keys = app.world().resource::<ButtonInput<KeyCode>>();
+            assert!(!keys.pressed(digit) && !keys.just_pressed(digit));
+        }
+        for digit in [
+            KeyCode::Digit6,
+            KeyCode::Digit7,
+            KeyCode::Digit8,
+            KeyCode::Digit9,
+        ] {
+            play(&mut app, false, &key(digit, "6"));
+            assert_eq!(app.world().resource::<MapPen>().colour(), 4);
+            let keys = app.world().resource::<ButtonInput<KeyCode>>();
+            assert!(!keys.pressed(digit) && !keys.just_pressed(digit));
+        }
+        play(&mut app, false, &key(KeyCode::KeyM, "m"));
+        assert!(!map_shown(&mut app));
+        play(&mut app, false, &key(KeyCode::Digit2, "2"));
+        assert_eq!(app.world().resource::<MapPen>().colour(), 4);
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        assert!(keys.pressed(KeyCode::Digit2) && keys.just_pressed(KeyCode::Digit2));
+    }
+
+    #[test]
+    fn digits_in_a_note_are_text_even_in_the_opening_frame() {
+        let mut app = ui_app();
+        play(&mut app, false, &key(KeyCode::Digit5, "5"));
+        play(&mut app, true, &key(KeyCode::Digit2, "2"));
+        play(&mut app, false, &key(KeyCode::Digit3, "3"));
+        assert_eq!(note_so_far(&app).as_deref(), Some("23"));
+        assert_eq!(app.world().resource::<MapPen>().colour(), 4);
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        assert!(!keys.pressed(KeyCode::Digit3) && !keys.just_pressed(KeyCode::Digit3));
     }
 
     #[test]

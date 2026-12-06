@@ -129,11 +129,12 @@ add a new key there.
   until it ends; nothing slides while a pin's note is being typed, and a drag
   or stroke in flight stops when a note opens over it), and a **left drag** on
   the sheet draws a free stroke in the chosen colour: five swatches at the
-  frame's bottom-left choose it (orange, sky blue, bluish green, yellow,
+  frame's bottom-left or keys **1–5** choose it (orange, sky blue, bluish green, yellow,
   reddish purple), **Backspace** undoes the last stroke, and **right click**
   on a stroke rubs it out (a pin under the pointer goes first). **Right
   click** on clear paper drops your own pin and opens a one-line note (up to
-  40 characters; **Enter** keeps, **Esc** drops the pin; every key, I, U, J,
+  40 characters; the label flips left or wraps and stays inside the frame;
+  **Enter** keeps, **Esc** drops the pin; every key, including 1–5, I, U, J,
   G, WASD, Q, N and M too, is a note letter while it is open, never a game
   key), right click on a pin rubs it out, and a left drag on one moves it. Up
   to 64 pins and 64 strokes, saved with the game, never revealing anything

@@ -184,11 +184,6 @@ pub(super) fn spawn_bright_label<M: Bundle + Clone>(
     size: f32,
     marked: M,
 ) -> Entity {
-    let font = TextFont {
-        font_size: FontSize::Px(size),
-        ..default()
-    };
-    let width = keyline_width(size);
     let layout = Node {
         position_type: PositionType::Absolute,
         left: Val::Percent(spot.x),
@@ -196,6 +191,23 @@ pub(super) fn spawn_bright_label<M: Bundle + Clone>(
         margin: UiRect::new(Val::Px(offset.x), Val::ZERO, Val::Px(offset.y), Val::ZERO),
         ..default()
     };
+    spawn_bright_label_layout(commands, parent, layout, content, size, marked)
+}
+
+/// The same nine-copy label with a caller-supplied common layout.
+pub(super) fn spawn_bright_label_layout<M: Bundle + Clone>(
+    commands: &mut Commands,
+    parent: Entity,
+    layout: Node,
+    content: &str,
+    size: f32,
+    marked: M,
+) -> Entity {
+    let font = TextFont {
+        font_size: FontSize::Px(size),
+        ..default()
+    };
+    let width = keyline_width(size);
     let parts = KEYLINE_RING
         .into_iter()
         .map(|(dx, dy)| ((dx, dy), KEYLINE, false))
