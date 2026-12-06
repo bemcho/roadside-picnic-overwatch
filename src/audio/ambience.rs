@@ -6,7 +6,8 @@
 //!   metallic pings, smeared by echo so they sound distant (the wind is no
 //!   longer here: `wind.rs` blows it with each gust)
 //! - the birds: sparse distant chirps, alone
-//! - the insects: a soft summer buzz in the grass, well under the drone
+//! - the insects: a soft summer buzz in the grass, well under the drone,
+//!   heard only inside the Zone (`stems.rs` silences them on the safe side)
 //!
 //! Deterministic: the same seed produces the same ambience every run.
 

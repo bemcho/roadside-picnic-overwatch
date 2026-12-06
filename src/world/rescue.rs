@@ -227,6 +227,11 @@ pub(crate) struct RescueMenu {
     pub(crate) errand: Option<Errand>,
 }
 
+impl RescueMenu {
+    /// At most one menu entry per selectable digit.
+    pub(crate) const MAX_OPTIONS: usize = OPTION_KEYS.len();
+}
+
 /// Whether `at` lies on the helipad.
 pub(crate) fn on_pad(at: Vec2) -> bool {
     (at - PAD).abs().max_element() <= PAD_SIDE / 2.0

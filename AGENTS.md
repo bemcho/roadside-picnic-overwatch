@@ -84,7 +84,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - **P** — toggle the free camera (hold the view where it is) and following the stalker
 - **C** — find the stalker: the camera returns to following them from wherever it roams
 - **Mouse pointer** — hover over a site, landmark, building, water, creature,
-  the car or an exhibit for its description (unsurveyed places show only their kind)
+  the car or an exhibit for its description (unsurveyed places show only their kind;
+  the hangar says nothing while you stand inside it);
+  while the map is open, only off its frame: the sheet takes the pointer there
 - **T** (hold) — time-lapse the day/night cycle (40× speed)
 - **Esc** — pause / resume. To exit, click **Quit**, then **Quit** again to confirm; during a Chapter 1 or 4 cut scene, **Esc** or
   **Enter** skips it
@@ -104,11 +106,14 @@ stalker's world position (X, Y, Z in meters; Y is up).
   until it ends; nothing slides while a pin's note is being typed, and a drag
   or stroke in flight stops when a note opens over it), and a **left drag** on
   the sheet draws a free stroke in the chosen colour: five swatches at the
-  frame's bottom-left choose it (orange, sky blue, bluish green, yellow,
-  reddish purple), **Backspace** undoes the last stroke, and **right click**
+  frame's bottom-left or keys **1–5** choose it (orange, sky blue, bluish green, yellow,
+  reddish purple); the map captures digits **1–9** until their physical release,
+  even after closing it. **Backspace** undoes the last stroke, and **right click**
   on a stroke rubs it out (a pin under the pointer goes first). **Right
   click** on clear paper drops your own pin and opens a one-line note (up to
-  40 characters; **Enter** keeps, **Esc** drops the pin; every key, I, U, J,
+  40 characters; the label flips left or wraps within the frame's margins,
+  starting at the top if too tall to fit;
+  **Enter** keeps, **Esc** drops the pin; every key, including 1–5, I, U, J,
   G, WASD, Q, N and M too, is a note letter while it is open, never a game
   key), right click on a pin rubs it out, and a left drag on one moves it. Up
   to 64 pins and 64 strokes, saved with the game, never revealing anything
@@ -292,7 +297,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`, letterbox, shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
 | Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs`, `player/ragdoll/collision.rs` (native local mirrors) |
-| Audio (the one distance law, `Reach` and `gain`; footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies; anomaly voices, cues and fly buzz; the wind heard in rare spells: `spell`, `GustScheduler`) | `audio/`, `audio/{ambience,stems,anomalies,wind,falloff}.rs`, `world/footing.rs`, `zone/senses.rs` |
+| Audio (the one distance law, `Reach` and `gain`; footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies, the insects only in the Zone; anomaly voices, cues and fly buzz; the wind heard in rare spells: `spell`, `GustScheduler`) | `audio/`, `audio/{ambience,stems,anomalies,wind,falloff}.rs`, `world/footing.rs`, `zone/senses.rs` |
 | Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |

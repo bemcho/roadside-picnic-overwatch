@@ -55,7 +55,10 @@ struct Arrived;
 /// The aid's systems: put down what was asked for, walk the lured, then say
 /// how each lure ended.
 pub(crate) fn placing() -> ScheduleConfigs<ScheduleSystem> {
-    (place_requested, walk_placed, report_lures).chain()
+    // Restoration clears marchers; stage new fixtures only after the save lands.
+    (place_requested, walk_placed, report_lures)
+        .chain()
+        .run_if(not(resource_exists::<crate::save::SavedProgress>))
 }
 
 /// Puts down what `--place` asked for, once, when the wildlife and the
@@ -95,7 +98,11 @@ fn place_requested(
                 kind: placement.kind,
             };
             let ground = terrain.mesh_height_at(at);
-            let lure = nearest_anomaly(&field, at, ground);
+            let lure = if placement.kind == PlaceKind::MachineMarch {
+                None
+            } else {
+                nearest_anomaly(&field, at, ground)
+            };
             let route = Route {
                 center: at,
                 radius: Vec2::ZERO,
@@ -123,11 +130,15 @@ fn place_requested(
                         aided,
                     ));
                 }
-                PlaceKind::Machine => {
+                PlaceKind::Machine | PlaceKind::MachineMarch => {
                     let heading = lure
                         .and_then(|lure| (lure - at).try_normalize())
                         .unwrap_or(Vec2::X);
-                    let machine = Machine::marching(heading, MACHINE_SPEED);
+                    let machine = if placement.kind == PlaceKind::Machine {
+                        Machine::lured(heading, MACHINE_SPEED)
+                    } else {
+                        Machine::marching(heading, MACHINE_SPEED)
+                    };
                     spawn_seen(
                         yard,
                         &models,
@@ -225,9 +236,8 @@ mod tests {
 
     use bevy::ecs::system::RunSystemOnce;
 
-    use super::super::machines::march_machines;
     use super::super::mutants::MutantSlot;
-    use super::super::victims::{take_machines, take_mutants};
+    use super::super::victims::take_mutants;
     use super::super::{CreatureSound, Wildlife};
     use super::*;
     use crate::player::Player;
@@ -291,7 +301,7 @@ mod tests {
             .add_message::<CreatureSound>()
             .add_systems(
                 Update,
-                (walk_placed, march_machines, take_mutants, take_machines).chain(),
+                (walk_placed, take_mutants, super::super::machine_steps()).chain(),
             );
         app.world_mut().spawn((
             Anomaly::new(kind, 7),
@@ -336,10 +346,7 @@ mod tests {
                 let machine = spawn(&mut app, Kind::Clawdrone);
                 app.world_mut()
                     .entity_mut(machine)
-                    .insert(Machine::marching(
-                        heading.expect("a heading"),
-                        MACHINE_SPEED,
-                    ));
+                    .insert(Machine::lured(heading.expect("a heading"), MACHINE_SPEED));
             }
         }
         for _ in 0..800 {

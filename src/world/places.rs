@@ -91,6 +91,17 @@ pub struct Describe {
 }
 
 const HALL_HALF_EXTENTS: Vec2 = Vec2::new(19.0, 21.0);
+
+/// Whether `at` lies in the hall's horizontal footprint on its levelled
+/// pad, not whether the stalker is literally enclosed by its walls and roof.
+/// The box includes some ground beyond the doorway and roof edge, and has
+/// no height test. `place_at` names this ground the hall and the tooltip
+/// reads that name. The cutaway (`base/cutaway.rs`) uses the same horizontal
+/// bounds but also tests the camera's distance, a separate view question.
+pub fn inside_hall(at: Vec2) -> bool {
+    (at - Vec2::from(BASE)).abs().cmple(HALL_HALF_EXTENTS).all()
+}
+
 /// The hall's walls as the tactical view shows them, with the roof cut away.
 const HALL_HEIGHT: f32 = 7.0;
 const CHECKPOINT_RADIUS: f32 = 7.0;
@@ -104,7 +115,7 @@ pub(super) const SURVEY_CELLS: usize = (2.0 * HALF_SIZE / SURVEY_CELL) as usize 
 
 /// The named place on the ground at `at`.
 pub fn place_at(at: Vec2) -> Option<Place> {
-    if (at - Vec2::from(BASE)).abs().cmple(HALL_HALF_EXTENTS).all() {
+    if inside_hall(at) {
         return Some(Place::Hangar);
     }
     if CHECKPOINTS
@@ -417,6 +428,27 @@ mod tests {
         assert!(!SitesFound::surveyed(&explored).0.contains(&index));
         explored.survey(center);
         assert!(SitesFound::surveyed(&explored).0.contains(&index));
+    }
+
+    #[test]
+    fn the_hall_footprint_names_the_inside_and_nothing_beyond_it() {
+        assert!(inside_hall(Vec2::from(BASE)));
+        assert!(
+            inside_hall(Vec2::from(terrain::SPAWN)),
+            "the run starts inside"
+        );
+        for (edge, outward) in [
+            (Vec2::new(821.0, -113.0), Vec2::NEG_X),
+            (Vec2::new(859.0, -113.0), Vec2::X),
+            (Vec2::new(840.0, -134.0), Vec2::NEG_Y),
+            (Vec2::new(840.0, -92.0), Vec2::Y),
+        ] {
+            assert!(inside_hall(edge), "the boundary {edge} is included");
+            assert_eq!(place_at(edge), Some(Place::Hangar));
+            let outside = edge + outward * 0.1;
+            assert!(!inside_hall(outside), "{outside} is beyond the footprint");
+            assert_ne!(place_at(outside), Some(Place::Hangar));
+        }
     }
 
     #[test]
