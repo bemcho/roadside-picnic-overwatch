@@ -1133,7 +1133,7 @@ the stalker stands still.
     over it) and is `Unclimbable`: the stalker walks around it and cannot pass
     under the Sphere. Black metal as polished as the Sphere: linear 0.15, 0.15,
     0.165, metallic 1, roughness 0.075. The disc's grid is 2 cm on modest GPUs,
-    1 cm on strong and 5 mm on exceptional ones. Its normals are area-weighted:
+    1 cm on strong and 5 mm on Exceptional and Ultra ones. Its normals are area-weighted:
     Bevy's angle-weighted `compute_smooth_normals` skips corners whose edges'
     squared lengths multiply to under `f32::EPSILON`, which zeroed every normal
     on the 1 cm and 5 mm grids, so the liquid mirrored nothing and read flat
@@ -1206,7 +1206,7 @@ the stalker stands still.
     within 80 m (`UHD_RANGE`, 40 m, plus `UPLOAD_LEAD`, 40 m), and swapped in (mesh
     and gold, rescaled to 1 m from its 0.98 m, centred diameter) within 40 m once
     `scene()` is resident. The medium model comes back when the anchors pass 40 m
-    or the scan is evicted. Only exceptional GPUs list it, last in `UhdFiles`
+    or the scan is evicted. Only Exceptional and Ultra GPUs list it, last in `UhdFiles`
     (`list_uhd_sphere`, at `Startup` once the tier is settled and before the RAM
     fill starts), so the RAM fill and the prefill take it after every scan all
     tiers show, and other tiers never read its 70 MB. The generated scan carries
@@ -3132,7 +3132,7 @@ the stalker stands still.
   shows it once resident, the medium
   preview meanwhile and again when it leaves; the other kinds' medium previews
   already carry their native 4K maps (the Golden Sphere's `uhd/` file is the
-  anomaly's hero scan, listed only on exceptional GPUs, not the artifact's
+  anomaly's hero scan, listed only on Exceptional and Ultra GPUs, not the artifact's
   preview). The ask is a wish ahead, not a showing: a positive distance is
   never stamped as shown (`begin_plan`), so it never makes a scan that shows
   leave (one wanted at 0 m or shown within `KEEP_SECONDS`, or a pin), and it
@@ -4366,7 +4366,7 @@ the stalker stands still.
   Behind the splash the `ram://` asset source reads every streamed UHD scan
   (the 46 in `world::uhd_files`: the three trees, the plants, the sites
   nearest the hangar first, then the showcase's six artifact scans; on
-  exceptional GPUs the Golden Sphere's scan last)
+  Exceptional and Ultra GPUs the Golden Sphere's scan last)
   into RAM, four files at a time, while 4 GiB of
   RAM stay free (`RAM_HEADROOM`: the game grows up to 3.2 GiB after the fill). A file that does not fit stays on disk and
   loads from `assets/` through the same source; the splash waits for the fill.
@@ -4583,8 +4583,18 @@ the stalker stands still.
   bytes for one directional light's D32 maps is 4 × 256 MiB = 1 GiB,
   versus 256 MiB at Extended. The guard requires a live driver reading and
   room for the entire new texture array (including any shadowed spot layers),
-  accounting for the cap, pending scan bytes and the 0.5 GiB margin, so
-  even while the old map is cached it will not deliberately overcommit.
+  accounting for the cap, the 0.5 GiB margin, and scans pending at the
+  reading plus admissions and positive size corrections since then. A scan
+  landing or leaving cannot give that room back against an older reading.
+  On the step up in Update, the governor reserves the full array against
+  the live scan budget (including prefill and the stuck-free retry in Last),
+  bounding even a stale scan budget by the measured headroom. While at
+  Precision it rechecks room every frame, including without fresh GPU
+  timestamps or while paused. If the budget contracts below the reservation,
+  it steps back to Extended and bars Precision with the usual backoff. The
+  reservation stays until a fresh scan budget can account for cached maps;
+  while active, the full reserve is conservative even if the driver's usage
+  and the non-scan peak already include the maps.
   `--gpu-tier` pins the level at the forced tier's start (the governor does
   not run). The log says `GPU: shadows start at Balanced` and each step,
   `GPU: shadows Balanced -> High (frame budget 16.7 ms)`. When the NVIDIA

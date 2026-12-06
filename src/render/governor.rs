@@ -316,7 +316,6 @@ impl Plugin for GpuGovernorPlugin {
                 (
                     govern_gpu_quality
                         .after(read_gpu_frame_time)
-                        .run_if(in_state(InGamePhase::Running))
                         .run_if(governor_unpinned),
                     size_shadow_maps.run_if(resource_changed::<GpuQuality>),
                 )
@@ -368,13 +367,14 @@ fn governor_unpinned(launch: Option<Res<LaunchOptions>>) -> bool {
 struct GovernorInputs<'w, 's> {
     monitors: Query<'w, 's, &'static Monitor, With<PrimaryMonitor>>,
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
-    scans: Option<Res<'w, GpuScans>>,
+    scans: Option<ResMut<'w, GpuScans>>,
+    phase: Option<Res<'w, State<InGamePhase>>>,
     directional: Query<'w, 's, &'static DirectionalLight>,
     spots: Query<'w, 's, &'static SpotLight>,
 }
 
 impl GovernorInputs<'_, '_> {
-    fn has_room(&self, cap: Option<f32>) -> bool {
+    fn shadow_bytes(&self) -> u64 {
         let directional = self
             .directional
             .iter()
@@ -385,22 +385,52 @@ impl GovernorInputs<'_, '_> {
             .iter()
             .filter(|light| light.shadow_maps_enabled)
             .count();
-        self.scans
-            .as_ref()
-            .is_some_and(|scans| scans.allocation_room(large_shadow_bytes(directional, spots), cap))
+        large_shadow_bytes(directional, spots)
     }
 }
 
 /// Feeds each frame's GPU time, once reported, to the governor against the
-/// frame budget, and logs a step.
+/// frame budget, checks Precision memory pressure independently, and logs a step.
 fn govern_gpu_quality(
     gpu: Res<GpuFrameTime>,
     cpu: Res<MainCpuTime>,
     launch: Option<Res<LaunchOptions>>,
     time: Res<Time<Real>>,
     mut quality: ResMut<GpuQuality>,
-    inputs: GovernorInputs,
+    mut inputs: GovernorInputs,
 ) {
+    let now = time.elapsed_secs();
+    let cap = launch.as_ref().and_then(|launch| launch.vram_gb);
+    let shadow_bytes = if quality.ceiling == TOP && quality.level >= EXTENDED {
+        inputs.shadow_bytes()
+    } else {
+        0
+    };
+
+    // Memory pressure is independent of the timestamp feed and the game's
+    // phase. Scan admission in Last must see the reserve, or the downgrade,
+    // even during the settle window or a pause.
+    if quality.level == TOP
+        && !inputs
+            .scans
+            .as_mut()
+            .is_some_and(|scans| scans.reserve_shadows(shadow_bytes, cap))
+    {
+        quality.bar_level(now);
+        quality.step_to(EXTENDED, now);
+        if let Some(scans) = inputs.scans.as_mut() {
+            scans.release_shadows();
+        }
+        info!("GPU: shadows Precision -> Extended (VRAM budget)");
+        return;
+    }
+    if !inputs
+        .phase
+        .as_ref()
+        .is_some_and(|phase| *phase.get() == InGamePhase::Running)
+    {
+        return;
+    }
     let (true, Some(gpu_ms)) = (gpu.fresh, gpu.ms) else {
         return;
     };
@@ -418,16 +448,29 @@ fn govern_gpu_quality(
     let target = launch.as_ref().and_then(|launch| launch.target_fps);
     let room = quality.ceiling == TOP
         && quality.level == EXTENDED
-        && inputs.has_room(launch.as_ref().and_then(|launch| launch.vram_gb));
+        && inputs
+            .scans
+            .as_ref()
+            .is_some_and(|scans| scans.shadow_room(shadow_bytes, cap));
     let budget = frame_budget_ms(refresh, vsync, target, cpu.ms);
     let from = quality.shadows().name;
+    let was_precision = quality.level == TOP;
     if quality.bypass_change_detection().observe(
-        time.elapsed_secs(),
+        now,
         gpu_ms,
         time.delta_secs() * 1000.0,
         budget,
         room,
     ) {
+        if let Some(scans) = inputs.scans.as_mut() {
+            if quality.level == TOP {
+                // Same exclusive resource borrow as the room check above.
+                let reserved = scans.reserve_shadows(shadow_bytes, cap);
+                debug_assert!(reserved);
+            } else if was_precision {
+                scans.release_shadows();
+            }
+        }
         quality.set_changed();
         info!(
             "GPU: shadows {from} -> {} (frame budget {budget:.1} ms)",
@@ -700,6 +743,28 @@ mod tests {
         assert_eq!(quality.level(), EXTENDED);
         assert_eq!(run(&mut quality, &mut now, 2.0, 0.5), [TOP]);
         assert_eq!(run(&mut quality, &mut now, 4.0, 1.3), [EXTENDED]);
+    }
+
+    #[test]
+    fn precision_falls_back_on_a_contracted_budget_without_timing_samples() {
+        let mut world = World::new();
+        let mut quality = GpuQuality::for_tier(TierLevel::Ultra);
+        quality.step_to(TOP, 0.0);
+        world.insert_resource(quality);
+        let mut scans = GpuScans::new(4 << 30);
+        scans.note_usage(10 << 30, 15 << 30);
+        assert!(scans.reserve_shadows(large_shadow_bytes(1, 0), None));
+        // A new reading arrives while an upload is in flight, so the
+        // computed scan budget might still reflect the old ceiling.
+        scans.note_usage(11 << 30, 12 << 30);
+        world.insert_resource(scans);
+        world.init_resource::<GpuFrameTime>();
+        world.init_resource::<MainCpuTime>();
+        world.init_resource::<Time<Real>>();
+        world.run_system_once(govern_gpu_quality).expect("runs");
+        let quality = world.resource::<GpuQuality>();
+        assert_eq!(quality.level(), EXTENDED);
+        assert!(quality.barred_until[TOP] > 0.0);
     }
 
     #[test]

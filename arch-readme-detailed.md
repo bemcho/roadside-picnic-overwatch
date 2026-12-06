@@ -312,7 +312,7 @@ themselves. They *ask* every frame and show what they are given:
 
 | Call | Who | Meaning |
 |---|---|---|
-| `want(path, distance)` (`:342`) | `sites::stream_full_sites`, `plants::stream_full_plants`, `canopy::stream_close_trees`, `golden_sphere::stream_uhd_sphere` (exceptional GPUs only) | Says "I would show this scan"; `distance` is how far the nearest asking anchor is from where it would show (`:336-341`); must be repeated every frame |
+| `want(path, distance)` (`:342`) | `sites::stream_full_sites`, `plants::stream_full_plants`, `canopy::stream_close_trees`, `golden_sphere::stream_uhd_sphere` (Exceptional and Ultra GPUs only) | Says "I would show this scan"; `distance` is how far the nearest asking anchor is from where it would show (`:336-341`); must be repeated every frame |
 | `pin(path)` (`:331`) | `canopy::pin_tree_scans` once | Always keep it; the three tree scans |
 | `prefill(path)` (`:354`) | `prefill_scans` | Nobody asked; load it while there is spare room |
 | `scene()` (`:309`) | callers | `Some` only once the scan is resident on the GPU |
@@ -567,10 +567,12 @@ flowchart LR
 |---|---|---|
 | Measure | `read_gpu_frame_time` (`gpu_time.rs`, Update) | The newest frame's top-level `elapsed_gpu` spans summed, every view's (the Sphere's probes store one value each under the same name at the same instant); `fresh` once per reported frame |
 | Budget | `frame_budget_ms` (`governor.rs`) | `--target-fps` if given; else the primary monitor's refresh interval under vsync, never shorter than 60 FPS's (60 FPS where unknown or without vsync), lengthened to the main app's CPU time up to twice it |
-| Judge | `GpuQuality::observe` via `govern_gpu_quality` (Update, `InGamePhase::Running`, not with `--gpu-tier`) | 1 s windows of GPU time and of the whole frame (`Time<Real>` delta) / budget; 5 under 0.85 with frames on time (within `FRAME_ON_TIME` 1.1) step up, 2 over 1.0 step down; the second after a step is dropped; a failed level is barred 60 s, doubling to 8 min |
+| Judge | `GpuQuality::observe` via `govern_gpu_quality` (Update, timing steps in `InGamePhase::Running`, not with `--gpu-tier`) | 1 s windows of GPU time and of the whole frame (`Time<Real>` delta) / budget; 5 under 0.85 with frames on time (within `FRAME_ON_TIME` 1.1) step up, 2 over 1.0 step down; the second after a step is dropped; a failed level is barred 60 s, doubling to 8 min |
 | Apply | `size_shadow_maps` (on `resource_changed::<GpuQuality>`), `fit_view_to_zoom` (`player/camera.rs`) | The map size; the cascades from `ShadowLevel::cascades_at(distance)` |
 | Start | `start_gpu_quality` (Startup) | `start_level`: Balanced on Modest and Strong, High on Exceptional, Extended on Ultra; Ultra sets 2048 px point maps instead of 1024 |
-| Ceiling | `GpuQuality::for_tier`, `GpuScans::allocation_room` | Extended (4 × 4096, reach 1.5) except Ultra, which may climb to Precision (4 × 8192, reach 2.0) only with live budget for the full D32 array (1 GiB for a sun, 256 MiB for each spot layer), pending scans and margin |
+| Ceiling | `GpuQuality::for_tier`, `GpuScans::shadow_room` | Extended (4 × 4096, reach 1.5) except Ultra, which may climb to Precision (4 × 8192, reach 2.0) only with live budget for the full D32 array (1 GiB for a sun, 256 MiB for each spot layer), scans pending at the reading plus subsequent admissions and size growth, and margin |
+| Reserve | `GpuScans::reserve_shadows`, `resident_budget`, `budget` | Reserve the full Precision array in Update before any scan admission in Last; also constrain a stale scan budget by measured headroom. The reserve applies to prefill, eviction and stuck-free retries. A landing or eviction cannot credit room against an older driver reading. |
+| Memory pressure | `govern_gpu_quality`, `release_shadows` | Recheck the reservation every frame at Precision, even without fresh timing or outside Running. If it no longer fits, return to Extended and bar Precision with the usual backoff. Retain the reserve until a fresh live scan budget is applied after downgrade. While active, conservatively reserve the full array even if it is already included in measured usage and the non-scan peak. |
 
 **Why.**
 
@@ -1196,7 +1198,7 @@ files are all in tests.
 | Full tree scans | 16 m load, 21 m drop | `PlayerCamera` | `canopy.rs:426` |
 | Full plant scans | nearest within 8 m, asked within 40 m | `Player` | `plants.rs:671` |
 | Full artifact scans (six tables) | nearest scan table within 8 m, asked within 48 m | `Player` | `base/artifacts.rs:363` |
-| The Golden Sphere's UHD scan (exceptional GPUs only) | 40 m shown, asked within 80 m | `StreamAnchor` | `golden_sphere/uhd.rs:65` |
+| The Golden Sphere's UHD scan (Exceptional and Ultra GPUs only) | 40 m shown, asked within 80 m | `StreamAnchor` | `golden_sphere/uhd.rs:65` |
 
 **Why visuals are global and collision is local.** "Solid pillars are installed
 only near the player" (`scenery.rs:1-3`); nothing else touches a collider. The
@@ -1500,7 +1502,7 @@ model space, or the swap jumps.
 Unlike the rest of this section, the Sphere has its own plugin,
 `GoldenSpherePlugin` (`golden_sphere.rs:115`, added in `WorldPlugin::build`). It
 owns a `GoldenSphere` entity with a mesh child (the medium preview model), a
-`FerrofluidPool` disc under it and, on strong and exceptional GPUs, six probe
+`FerrofluidPool` disc under it and, on Strong, Exceptional and Ultra GPUs, six probe
 cameras. The numbers are in `doc/world-reference.md`.
 
 ```mermaid
@@ -1680,7 +1682,7 @@ the camera's, and builds cascades for every active camera, so the UHD scan's
 (they sit inside it). This is the reason camera lookups must filter `PlayerCamera`
 (`pose_wildlife`, `stream_wall_view` did not; section 12.1).
 
-**The UHD scan (exceptional GPUs).** `uhd.rs` keeps the medium mesh and paint in
+**The UHD scan (Exceptional and Ultra GPUs).** `uhd.rs` keeps the medium mesh and paint in
 `SphereSkin` and swaps them on the Sphere's child. `stream_uhd_sphere` (`:65`)
 measures the distance to the nearest `StreamAnchor`, calls
 `scans.want(GOLDEN_SPHERE_UHD, distance - UHD_RANGE)` from `UPLOAD_LEAD` short
@@ -3724,7 +3726,7 @@ flowchart TD
         U5["R: patrol, traffic, carrier"]
         U6["R: wake_sleepers, send_shimmers, trigger_anomalies, map, HUD stats"]
         U6c["R: Chapter 4 chain: end_on_restore, advance_walk, enter_leg, keep_arthur, orders, trail, move_arthur, scene cues"]
-        U6b["R: Golden Sphere chain: pose, pull ferrofluid, reflect, stand-ins (modest) or UHD stream (exceptional)"]
+        U6b["R: Golden Sphere chain: pose, pull ferrofluid, reflect, stand-ins (modest) or UHD stream (Exceptional, Ultra)"]
         U7["G: paint_shroud_mask, lift_curtain, restore_progress, HUD fps and position, pause, quit"]
         U8["always: measure_scans, mipmap_filtered_textures, grab_cursor"]
     end
@@ -3746,7 +3748,7 @@ flowchart TD
         R1["Extract: fog uniform, fog field, shroud mask, scan handles"]
         R2["Prepare: specialize fog pipelines, publish_scan_residency"]
         R3["Core3d: main pass, sky, transparents, ground fog, post-process"]
-        R3b["Probe cameras, order -10 to -5, before the main view: awake faces only (strong, exceptional)"]
+        R3b["Probe cameras, order -10 to -5, before the main view: awake faces only (Strong, Exceptional, Ultra)"]
         R4["publish_pipeline_backlog"]
     end
     FIRST --> PRE --> UPD --> POST --> LAST --> RW

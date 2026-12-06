@@ -553,12 +553,22 @@ fn sampler_settings_by_tier() {
         (TierLevel::Exceptional, 1, 8),
         (TierLevel::Ultra, 16, 16),
     ] {
-        assert_eq!(gltf_sampler(level).anisotropy_clamp, gltf);
-        assert_eq!(vehicle_sampler(level).anisotropy_clamp, explicit);
+        let gltf_sampler = gltf_sampler(level);
+        let vehicle_sampler = vehicle_sampler(level);
+        assert_eq!(gltf_sampler.anisotropy_clamp, gltf);
+        assert_eq!(vehicle_sampler.anisotropy_clamp, explicit);
         let repeating = repeating_sampler(level);
         assert_eq!(repeating.anisotropy_clamp, explicit);
         assert_eq!(repeating.address_mode_u, ImageAddressMode::Repeat);
         assert_eq!(repeating.address_mode_v, ImageAddressMode::Repeat);
+        if level == TierLevel::Ultra {
+            use bevy::image::ImageFilterMode;
+            for sampler in [gltf_sampler, vehicle_sampler, repeating] {
+                assert_eq!(sampler.mag_filter, ImageFilterMode::Linear);
+                assert_eq!(sampler.min_filter, ImageFilterMode::Linear);
+                assert_eq!(sampler.mipmap_filter, ImageFilterMode::Linear);
+            }
+        }
     }
 }
 
