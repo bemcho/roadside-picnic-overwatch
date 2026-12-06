@@ -26,6 +26,7 @@ use crate::player::{
     Cause, Died, Driving, Galosh, Locomotion, Maimed, Mortal, Player, Respawn, Stride, Who,
 };
 use crate::save::LoadSave;
+use crate::story::ChapterGaloshRider;
 use crate::world::{Slung, Terrain, map};
 
 /// The kinds of anomaly the Zone holds.
@@ -837,7 +838,7 @@ type Stalkers<'w, 's> = Query<
     With<Player>,
 >;
 
-/// The other mortal bodies: Arthur, unless a scene spares him.
+/// The other mortal bodies: the Chapter 1 crew and Arthur, unless spared.
 type Companions<'w, 's> = Query<
     'w,
     's,
@@ -847,6 +848,7 @@ type Companions<'w, 's> = Query<
         &'static Stride,
         &'static Transform,
         Has<HeartFailure>,
+        Has<ChapterGaloshRider>,
     ),
     (Without<Player>, Without<Spared>),
 >;
@@ -875,7 +877,12 @@ impl Body {
         phase: Phase,
         victim: Victim,
     ) -> Effect {
-        match self.ride {
+        // The scripted Chapter 1 seats share the galosh's heat protection.
+        // Their other encounters retain the companion rules.
+        match self
+            .ride
+            .filter(|_| self.who == Who::Stalker || kind == AnomalyKind::HeatPatch)
+        {
             Some(hull) => occupant_effect(kind, footprint, phase, victim, hull),
             None => effect(kind, footprint, phase, victim),
         }
@@ -897,7 +904,7 @@ type Rides<'w, 's> = Query<
 /// Every body the anomalies act on: the stalker, on foot or at their seat in
 /// whatever they ride (judged there behind its hull's protection, moving as
 /// it moves; aboard a wreck that stranded them, as someone standing where
-/// it stands), and the companions on foot.
+/// it stands), and the companions at their feet or on their galosh seats.
 fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Body> {
     let stalker =
         stalkers
@@ -927,7 +934,7 @@ fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Bo
             });
     let others = companions
         .iter()
-        .map(|(entity, mortal, stride, pose, touched)| Body {
+        .map(|(entity, mortal, stride, pose, touched, seated)| Body {
             who: mortal.0,
             entity,
             at: pose.translation,
@@ -935,9 +942,27 @@ fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Bo
             low: stride.0.is_prone(),
             living: true,
             touched,
-            ride: None,
+            ride: seated.then_some(HullKind::Galosh),
         });
     stalker.into_iter().chain(others).collect()
+}
+
+/// The bodies' hazard judge, after every system that changes who rides what
+/// in the frame it judges: the stalker boards or leaves (`interact_vehicle`)
+/// and the story notes the crew's seats, then walks them. Bevy 0.20's
+/// `AutoInsertApplyDeferredPass` puts a sync point on an ordering edge whose
+/// earlier system has a deferred buffer: `interact_vehicle` and
+/// `note_crew_seats` both carry `Commands`, so their inserts are applied
+/// before the judge. So the judge reads the occupancy of this frame, not the
+/// last one's: the boarding and leaving frame and the frame a companion sits
+/// or steps off are judged as they are. `walk_crew` moves transforms
+/// directly (no deferred buffer), so its edge needs no sync point; one sync
+/// point can be shared by several edges.
+pub(super) fn judge_bodies() -> ScheduleConfigs<ScheduleSystem> {
+    trigger_anomalies
+        .after(crate::player::interact_vehicle)
+        .after(crate::story::crew::note_crew_seats)
+        .after(crate::story::crew::walk_crew)
 }
 
 /// Kills, scorches or marks whoever an anomaly takes. The first death in a
@@ -1169,7 +1194,7 @@ pub(super) fn stop_hearts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::player::Gait;
+    use crate::player::{DeathClock, DeathOutcome, Dying, Gait};
 
     #[test]
     fn a_stalker_who_died_otherwise_wakes_with_a_sound_heart() {
@@ -2021,6 +2046,55 @@ mod tests {
         assert!(world.get::<Maimed>(arthur).is_some());
         assert!(judge_for(&mut world, 1.5).is_empty(), "still in it");
         assert_eq!(judge_for(&mut world, 1.0), [Who::Arthur]);
+    }
+
+    /// Runs the jelly's judging and the death that follows it as the game
+    /// does, for `seconds` in tenths: the motion a `Died` starts, its outcome
+    /// at the beat, and the remains made from it.
+    fn die_for(world: &mut World, seconds: f32) {
+        use crate::player::{report_deaths, start_dying};
+        for _ in 0..(seconds * 10.0).round() as usize {
+            world
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_millis(100));
+            world.resource_mut::<DeathClock>().0 += 0.1;
+            world
+                .run_system_cached(trigger_anomalies)
+                .expect("the system runs");
+            world.run_system_cached(start_dying).expect("it runs");
+            world.run_system_cached(report_deaths).expect("it runs");
+            world
+                .run_system_cached(super::super::remains::record_deaths)
+                .expect("it runs");
+            world.flush();
+        }
+    }
+
+    #[test]
+    // The jelly's maiming hands no outcome on, so it leaves no remains; the
+    // kill that follows leaves its boot, at the row the jelly was placed in.
+    fn a_maiming_leaves_no_remains_but_the_jelly_kill_leaves_a_boot() {
+        use super::super::remains::{self, RemainsKind, RemainsLog};
+        let mut world = zone_with(AnomalyKind::WitchsJelly);
+        renumber(&mut world, 7);
+        world.init_resource::<Messages<DeathOutcome>>();
+        world.init_resource::<DeathClock>();
+        world.init_resource::<RemainsLog>();
+        let arthur = arthur_at(&mut world, 0.5, Gait::Walk);
+        die_for(&mut world, 2.5);
+        assert!(world.get::<Maimed>(arthur).is_some(), "the leg went soft");
+        assert!(world.get::<Dying>(arthur).is_none(), "and no one died");
+        assert!(world.resource::<RemainsLog>().records().is_empty());
+        die_for(&mut world, 1.0);
+        assert!(world.get::<Dying>(arthur).is_some(), "the jelly took him");
+        die_for(&mut world, 2.5);
+        let log = world.resource::<RemainsLog>();
+        let [boot] = log.records() else {
+            panic!("one record for one death: {:?}", log.records());
+        };
+        assert_eq!(boot.kind, RemainsKind::Boot);
+        assert_eq!(boot.of, remains::Victim::Arthur);
+        assert_eq!(boot.anomaly, 7);
     }
 
     #[test]

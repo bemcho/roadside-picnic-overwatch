@@ -2701,16 +2701,24 @@ the stalker stands still.
   | Jelly | sunk, crew aboard | sunk, crew aboard | none | drowns in 3 s unless out (F) / safe |
   | Ghost (active) | flipped | wreck | flipped | safe, set down / dies |
   | Lightning (striking) | wreck | wreck | none | safe (Faraday), set down / dies |
-  | Heat (stopped on it) | wreck, crew aboard | wreck, crew aboard | none | scorched unless out (F) / scorched |
+  | Heat (stopped on it) | wreck, crew aboard | wreck, crew aboard | none | scorched unless out (F) / safe, moving or stopped |
   | Shimmer | none | none | none | safe / dies if moving |
   | Fluff, cobweb, shadow | none | none | none | safe / safe |
 
   Occupant, judged at the seat (car 1.0 m, carrier 1.6 m, galosh deck
   1.25 m): a bald or grinder kills as on foot whatever the hull; heat
-  spares a moving vehicle's crew; the cobweb never reaches a rider; behind a
+  spares a moving vehicle's crew. The galosh's deck hovers over the scalding
+  ground, so it spares the stalker and Chapter 1's seated Kirill and Tender
+  whether it moves or stops. Anyone stepping off onto the patch can scorch.
+  The judge reads who rides what in the frame it changes: boarding or
+  leaving the galosh, and a companion the stage seats or lets off the deck
+  to walk, are judged on that very frame (`judge_bodies` orders the judge
+  after `interact_vehicle` and the crew's seat and walk).
+  The Chapter 1 companions keep their usual reactions to other anomalies.
+  The cobweb never reaches the stalker aboard a vehicle; behind a
   closed hull (the car's Faraday cage) nothing else does; the open galosh's
-  crew is judged as on foot, so the shimmer still takes a moving galosh's
-  crew and spares a still one. A rider is never maimed or shoved: the
+  crew is judged as on foot (heat excepted), so the shimmer still takes a
+  moving galosh's crew and spares a still one. A rider is never maimed or shoved: the
   jelly's soft leg and the ghost's roll are for people on foot, and a whirl
   that meets a crewed galosh turns the hull over with its crew instead. A
   wrecked hull does not by itself kill, except that a wreck that strands its
@@ -4569,12 +4577,21 @@ the stalker stands still.
   anomaly (3 carcasses, 2 wrecks) and in the Zone (48 carcasses, 24 wrecks),
   so they never push out a person's remains. A person's death lays its record
   from the `DeathOutcome` at the motion's beat (`record_deaths`, under
-  `next_id`, at the body's resting `position` and `yaw`, no shape), seconds
-  before the splash's retry or load carries the log on, so it is laid once.
+  `next_id`, at the body's resting `position` and `yaw`, no shape, its anomaly
+  row the one in the `Cause::Anomaly` that killed, never `anomaly_index`),
+  seconds before the splash's retry or load carries the log on, so it is laid
+  once. Each one lays an `info!` line, `Remains laid: <kind> of <victim> at
+  (x, z), anomaly <row>, id <id>`, so a walk can confirm it before the next
+  autosave.
   The cause gives the kind (`anomaly_remains`): bald `silhouette`, grinder
   `candle`, jelly `boot`, ghost `body`, lightning `scorch`, heat `ash`. Arthur
-  leaves that kind (his sacrifice's outcome, normal or skipped, is the only
-  one written, so one record); Red, who wakes at the hangar, leaves `gear`
+  leaves that kind. The first Arthur candle kept for a grinder preserves its
+  original resting position and yaw when Chapter 4 is retried or replayed,
+  even if he falls differently. Loading a save also folds the duplicate
+  candles an old save already holds at one grinder into the first laid, in
+  creation-id order whichever order its `remains` lines stand in and before
+  the caps see them (`RemainsLog::restored`), so the original's pose is the
+  one kept. Red, who wakes at the hangar, leaves `gear`
   alone for those same causes; the shimmer, the cobweb and fluff, a stopped
   heart, mutants, guns and any other death leave nothing, and so does Kirill's
   or Tender's. A jelly's non-fatal maiming (`Maimed`) writes no outcome and

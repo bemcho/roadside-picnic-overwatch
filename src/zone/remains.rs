@@ -206,6 +206,11 @@ pub(crate) struct RemainsRecord {
 }
 
 impl RemainsRecord {
+    /// Arthur's candle at a grinder survives retries even when he falls differently.
+    fn arthur_candle_row(&self) -> Option<usize> {
+        (self.of == Victim::Arthur && self.kind == RemainsKind::Candle).then_some(self.anomaly)
+    }
+
     /// The same remains, whatever id they were given: how a retry knows a
     /// group both logs hold.
     fn same_as(&self, other: &Self) -> bool {
@@ -284,11 +289,19 @@ impl RemainsLog {
         id
     }
 
-    /// Keeps `record` unless its id is already kept, then drops the oldest
-    /// of its class beyond the caps. Whatever the order records come in,
-    /// the youngest of each class are kept, so a group once evicted never
-    /// comes back from an older copy of the log. Returns whether it is kept.
+    /// Keeps `record` if its id is new and it is the first Arthur candle at
+    /// its grinder, then drops the oldest of its class beyond the caps.
+    /// An evicted group never comes back from an older copy of the log.
+    /// Returns whether the record is kept.
     pub fn insert(&mut self, record: RemainsRecord) -> bool {
+        if let Some(row) = record.arthur_candle_row()
+            && self
+                .records
+                .iter()
+                .any(|kept| kept.arthur_candle_row() == Some(row))
+        {
+            return false;
+        }
         let id = record.id;
         let class = record.class();
         let Err(at) = self.records.binary_search_by_key(&id, |kept| kept.id) else {
@@ -309,6 +322,28 @@ impl RemainsLog {
         self.records
             .binary_search_by_key(&id, |kept| kept.id)
             .is_ok()
+    }
+
+    /// The log a save's lines hold, whatever order they stand in: the ids
+    /// normalised to creation order, each grinder's Arthur candle folded into
+    /// the first one laid, and only then the caps, so an old save holding two
+    /// candles at one grinder reads back as the game now keeps it and the cap
+    /// evicts the same groups whichever order the lines came in.
+    pub fn restored(records: impl IntoIterator<Item = RemainsRecord>) -> Self {
+        let mut records: Vec<RemainsRecord> = records.into_iter().collect();
+        // A stable sort: two lines under one id keep the save's order, and
+        // `insert` keeps the first of them.
+        records.sort_by_key(|record| record.id);
+        let mut candle_rows = BTreeSet::new();
+        records.retain(|record| match record.arthur_candle_row() {
+            Some(row) => candle_rows.insert(row),
+            None => true,
+        });
+        let mut log = Self::default();
+        for record in records {
+            log.insert(record);
+        }
+        log
     }
 
     /// Drops the oldest records `of` a class until `cap` are left.
@@ -377,13 +412,17 @@ pub(crate) fn remains_of(who: Who, cause: Cause) -> Option<(RemainsKind, Victim)
 }
 
 /// The record `outcome` leaves under `id`, if its death leaves any: where
-/// the body came to rest, the way it lay.
+/// the body came to rest, the way it lay, and the row of the anomaly that
+/// killed it, as the cause names it.
 pub(crate) fn death_record(outcome: &DeathOutcome, id: u64) -> Option<RemainsRecord> {
     let (kind, of) = remains_of(outcome.who, outcome.cause)?;
+    let Cause::Anomaly { index, .. } = outcome.cause else {
+        return None;
+    };
     Some(RemainsRecord {
         id,
         kind,
-        anomaly: outcome.anomaly_index.map_or(0, usize::from),
+        anomaly: usize::from(index),
         of,
         at: outcome.position.xz(),
         yaw: outcome.yaw,
@@ -400,9 +439,22 @@ pub(crate) fn record_deaths(
 ) {
     for outcome in outcomes.read() {
         let id = log.next_id();
-        if let Some(record) = death_record(outcome, id) {
-            log.insert(record);
+        let Some(record) = death_record(outcome, id) else {
+            continue;
+        };
+        let (kind, of, at, anomaly) = (record.kind, record.of, record.at, record.anomaly);
+        if !log.insert(record) {
+            continue;
         }
+        // The only trace of a laid record before the next autosave.
+        info!(
+            "Remains laid: {} of {} at ({:.1}, {:.1}), anomaly {}, id {id}",
+            kind.word(),
+            of.word(),
+            at.x,
+            at.y,
+            anomaly,
+        );
     }
 }
 
@@ -524,6 +576,64 @@ mod tests {
         assert!(!log.insert(moved), "a kept id is not added twice");
         assert_eq!(log.records().len(), REMAINS_CAP);
         assert_eq!(log.records()[4], sample_record(5));
+    }
+
+    /// Arthur's candle at `row`, laid under `id` at `at` and `yaw`.
+    fn candle(id: u64, row: usize, at: Vec2, yaw: f32) -> RemainsRecord {
+        RemainsRecord {
+            id,
+            kind: RemainsKind::Candle,
+            anomaly: row,
+            of: Victim::Arthur,
+            at,
+            yaw,
+            shape: Vec::new(),
+        }
+    }
+
+    #[test]
+    // An old save may hold a second candle at a grinder, laid before retries
+    // stopped adding one: reading it keeps the first laid, with its pose,
+    // whichever order the lines stand in.
+    fn restored_folds_duplicate_candles_into_the_first_laid_whatever_the_line_order() {
+        let original = candle(3, 41, Vec2::new(12.0, -300.75), -0.25);
+        let retry = candle(9, 41, Vec2::new(13.5, -298.25), 1.0);
+        let gear = sample_record(5);
+        let forward = RemainsLog::restored([gear.clone(), original.clone(), retry.clone()]);
+        let backward = RemainsLog::restored([retry, original.clone(), gear.clone()]);
+        assert_eq!(forward, backward);
+        assert_eq!(forward.records(), [original, gear]);
+        assert_eq!(forward.next_id(), 6, "the ids keep their creation order");
+    }
+
+    #[test]
+    // The pair is folded before the caps see it: the duplicate never fills a
+    // place a real group would hold, and when the cap takes the original laid
+    // candle it leaves none at that grinder, not the retry's.
+    fn restored_folds_candles_before_the_cap_evicts() {
+        let lines: Vec<RemainsRecord> = (0..REMAINS_CAP as u64 + 3)
+            .map(|id| match id {
+                0 => candle(0, 41, Vec2::new(12.0, -300.75), -0.25),
+                id if id == REMAINS_CAP as u64 + 2 => candle(id, 41, Vec2::new(13.5, -298.25), 1.0),
+                id => sample_record(id),
+            })
+            .collect();
+        let mut shuffled = lines.clone();
+        shuffled.rotate_left(11);
+        let restored = RemainsLog::restored(lines);
+        assert_eq!(restored, RemainsLog::restored(shuffled));
+        assert_eq!(
+            ids(&restored),
+            (2..REMAINS_CAP as u64 + 2).collect::<Vec<_>>(),
+            "the two oldest, the candle among them, went first"
+        );
+        assert!(
+            restored
+                .records()
+                .iter()
+                .all(|record| record.arthur_candle_row().is_none()),
+            "the retry laid no candle at an evicted grinder's row"
+        );
     }
 
     fn mutt(slot: u16, anomaly: u16) -> CreatureBody {
@@ -670,7 +780,10 @@ mod tests {
             (BurningFluff, None),
             (Shadow, None),
         ];
-        assert_eq!(table.len(), AnomalyKind::ALL.len());
+        for kind in AnomalyKind::ALL {
+            let rows = table.iter().filter(|(row, _)| *row == kind).count();
+            assert_eq!(rows, 1, "{kind:?} is in the table once");
+        }
         for (kind, expected) in table {
             assert_eq!(anomaly_remains(kind), expected, "{kind:?}");
         }
@@ -707,8 +820,25 @@ mod tests {
             }
         }
         for who in [Who::Kirill, Who::Tender] {
-            let grinder = deadly(AnomalyKind::MeatGrinder);
-            assert_eq!(remains_of(who, grinder), None, "{who:?}");
+            for kind in AnomalyKind::ALL {
+                assert_eq!(remains_of(who, deadly(kind)), None, "{who:?} {kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    // The cause names the killer's row; `anomaly_index` is the game's own
+    // books, and a death without one must not fall back to row 0.
+    fn a_record_takes_its_anomaly_row_from_the_cause() {
+        let mut death = outcome(Who::Arthur, AnomalyKind::MeatGrinder, Vec3::ZERO, 0.0);
+        death.cause = Cause::Anomaly {
+            kind: AnomalyKind::MeatGrinder,
+            index: 31,
+        };
+        for books in [None, Some(5), Some(31)] {
+            death.anomaly_index = books;
+            let record = death_record(&death, 0).expect("a record");
+            assert_eq!(record.anomaly, 31, "books {books:?}");
         }
     }
 
@@ -792,15 +922,21 @@ mod tests {
     }
 
     #[test]
-    fn a_death_that_leaves_nothing_and_a_maiming_write_no_record() {
+    // A maiming hands no outcome on, so it leaves none: that arm is run
+    // against the jelly itself (`zone::anomalies`' tests).
+    fn a_death_that_leaves_nothing_writes_no_record() {
         let mut app = death_app();
         let mut slump = outcome(Who::Stalker, AnomalyKind::Lightning, Vec3::ZERO, 0.0);
         slump.cause = Cause::Gun;
         write(&mut app, slump);
-        // A maiming hands no outcome on: nobody died.
-        app.world_mut().spawn(crate::player::Maimed);
-        app.update();
         assert!(app.world().resource::<RemainsLog>().records().is_empty());
+        // The system is live: the next death, by an anomaly, lays one.
+        let at = Vec3::new(3.0, 0.0, 4.0);
+        write(
+            &mut app,
+            outcome(Who::Stalker, AnomalyKind::Lightning, at, 0.0),
+        );
+        assert_eq!(app.world().resource::<RemainsLog>().records().len(), 1);
     }
 
     #[test]
@@ -820,6 +956,50 @@ mod tests {
         assert_eq!(retried.records()[0].kind, RemainsKind::Silhouette);
         assert_eq!(RemainsLog::merged(&retried, &live), retried);
         assert_eq!(RemainsLog::merged(&retried, &retried), retried);
+    }
+
+    #[test]
+    fn replaying_the_sacrifice_keeps_the_first_arthur_candle_at_each_grinder() {
+        let mut app = death_app();
+        let first = outcome(
+            Who::Arthur,
+            AnomalyKind::MeatGrinder,
+            Vec3::new(7.0, 1.0, 8.0),
+            0.5,
+        );
+        write(&mut app, first);
+        let live = app.world().resource::<RemainsLog>().clone();
+        let retried = RemainsLog::merged(&RemainsLog::default(), &live);
+        app.insert_resource(retried);
+
+        let replay = outcome(
+            Who::Arthur,
+            AnomalyKind::MeatGrinder,
+            Vec3::new(8.0, 1.0, 9.0),
+            1.0,
+        );
+        write(&mut app, replay);
+        let log = app.world().resource::<RemainsLog>();
+        assert_eq!(log.records(), live.records());
+
+        let mut separate_try = death_app();
+        write(&mut separate_try, replay);
+        let separate_log = separate_try.world().resource::<RemainsLog>();
+        assert_eq!(RemainsLog::merged(log, separate_log), live);
+
+        write(
+            &mut app,
+            DeathOutcome {
+                cause: Cause::Anomaly {
+                    kind: AnomalyKind::MeatGrinder,
+                    index: 13,
+                },
+                ..replay
+            },
+        );
+        let log = app.world().resource::<RemainsLog>();
+        assert_eq!(log.records().len(), 2);
+        assert_eq!(log.records()[1].anomaly, 13);
     }
 
     #[test]

@@ -321,6 +321,7 @@ mod tests {
     use crate::world::{Terrain, golden_sphere_spot};
     use crate::zone::AnomalyDischarged;
     use crate::zone::chapter_four::ramp_grinder;
+    use crate::zone::remains::{RemainsKind, RemainsLog, RemainsRecord, Victim, record_deaths};
     use crate::zone::{Anomaly, AnomalyKind, Cycle, GRINDER_REST, Spared};
 
     /// The walk on `leg`, with what its scenes read.
@@ -350,6 +351,7 @@ mod tests {
             .add_message::<AnomalyDischarged>()
             .add_message::<sacrifice::Sacrifice>()
             .init_resource::<DeathClock>()
+            .init_resource::<RemainsLog>()
             .add_systems(PreUpdate, tick_death_clock)
             .add_systems(
                 Update,
@@ -361,6 +363,7 @@ mod tests {
                     sacrifice::reach_grinder,
                     sacrifice::take_sacrifice,
                     report_deaths,
+                    record_deaths,
                 )
                     .chain(),
             )
@@ -422,8 +425,8 @@ mod tests {
     }
 
     /// Arthur's one handoff: the ramp grinder's, at the grinder, and no
-    /// `Died` (so no splash and no retry).
-    fn handed_over_once(written: &Written) {
+    /// `Died` (so no splash and no retry); it lays his one candle there.
+    fn handed_over_once(app: &App, written: &Written) {
         assert!(written.died.is_empty(), "{:?}", written.died);
         let ramp = Cause::Anomaly {
             kind: AnomalyKind::MeatGrinder,
@@ -440,6 +443,17 @@ mod tests {
         );
         assert_eq!(written.discharges.len(), 1, "{:?}", written.discharges);
         assert_eq!(written.discharges[0].index, RAMP_INDEX);
+        let candle = RemainsRecord {
+            id: 0,
+            kind: RemainsKind::Candle,
+            anomaly: usize::from(RAMP_INDEX),
+            of: Victim::Arthur,
+            at: outcome.position.xz(),
+            yaw: outcome.yaw,
+            shape: Vec::new(),
+        };
+        let log = app.world().resource::<RemainsLog>();
+        assert_eq!(log.records(), [candle], "one candle, however it came");
     }
 
     #[test]
@@ -465,7 +479,7 @@ mod tests {
         written.gather(&mut app);
         written.update(&mut app, 4);
         assert!(app.world().get_entity(arthur).is_err(), "gone");
-        handed_over_once(&written);
+        handed_over_once(&app, &written);
         let calm = app.world().get::<Cycle>(pit).map_or(0.0, |c| c.calm_until);
         assert!(
             calm > app.world().resource::<Time>().elapsed_secs(),
@@ -482,7 +496,7 @@ mod tests {
         written.gather(&mut app);
         written.update(&mut app, 6);
         assert!(app.world().get_entity(arthur).is_err(), "gone");
-        handed_over_once(&written);
+        handed_over_once(&app, &written);
     }
 
     #[test]
@@ -500,6 +514,8 @@ mod tests {
         end_scene(&mut app);
         written.gather(&mut app);
         assert!(written.outcomes.is_empty(), "{:?}", written.outcomes);
+        let log = app.world().resource::<RemainsLog>();
+        assert!(log.records().is_empty(), "{:?}", log.records());
     }
 
     #[test]
@@ -515,7 +531,7 @@ mod tests {
         written.gather(&mut app);
         written.update(&mut app, 8);
         assert!(app.world().get_entity(arthur).is_err(), "gone");
-        handed_over_once(&written);
+        handed_over_once(&app, &written);
     }
 
     fn placed(app: &App, at: Vec2) -> Transform {

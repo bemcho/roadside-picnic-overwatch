@@ -68,6 +68,13 @@ suggested fix.
 - **Where / when:** `src/zone/footprint_bake.rs`; found 2026-12-04 by the zone-saturation re-bake.
 - **Fix:** make the bake refuse a table whose row count or digest does not match the scatter rows, or state the truncation step in `doc/world-reference.md`.
 
+## No galosh staging aid: a galosh-on-an-anomaly walk is a 550 m drive through baldes
+
+- **What:** `--place` stages only `mutt`, `machine` and `gun-lock` (`src/playtest_aid.rs`), and the save codec does not restore a galosh's position or `Driving`: a fresh process puts the Chapter 1 galosh at the yard berth (805, -75). So a walk that must show the galosh on a heat patch (or any anomaly) has to drive there.
+- **How it shows:** round 3, 2026-12-06, task a2-galosh-heat: four drives from the berth toward the authored heat patch (252, -88.8) all failed to reach it. Walk 8b45d2bc gave no drive order (my steps `down:1 up:1` pressed the keyboard digit 1, the mouse click is `click:1`); walks c68596c8 and 22c3435b ran into a Mosquito bald (death splash, respawn at the hangar); 650d6ff0 died in baldes about 150 m out on the straight line west. The K view at whole-map zoom is too dense (hundreds of rings and labels) to pick a heat ring by eye. The galosh heat rule is proven by world-level tests and reviews only.
+- **Where:** `src/playtest_aid.rs` (`Aid`, `--place`), `story::BERTH`, `player/vehicle/galosh.rs`; walk grammar in `~/Projects/agentic/agentic-tooling/media/x11-app-screenshot/xinput.py` (`click:BUTTON`; `down:`/`up:` are keys).
+- **Fix:** a `--place galosh <x> <z>` fixture that moves the real galosh and seats the stalker aboard after the restore (the way `--place mutt` is placed), so a walk is `board, wait 12 s, step off, wait 4 s`; pick a heat patch from `anomalies.csv` (the authored one is at (252, -88.8), `zone/anomalies.rs` `OPEN_GROUND`). Then run the walk and delete this entry.
+
 # Game items carried over from `doc/to-do.txt`
 
 Moved here on 2026-12-01 when `doc/to-do.txt` was dropped for `todo-new.md`;
