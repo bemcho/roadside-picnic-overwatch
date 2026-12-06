@@ -97,6 +97,8 @@ line of its own under it).
 - **Mouse pointer** — hover over a site, landmark, building, water, creature,
   the car or an exhibit for its description (unsurveyed places show only their kind;
   the hangar says nothing while you stand inside it);
+  with the map closed, the hover box moves aside or hides for the frame
+  rather than covering a notice, prompt or controls hint;
   while the map is open, only off its frame: the sheet takes the pointer there
 - **T** (hold) — time-lapse the day/night cycle (40× speed)
 - **Esc** — pause / resume. To exit, click **Quit**, then **Quit** again to confirm; during a Chapter 1 or 4 cut scene, **Esc** or

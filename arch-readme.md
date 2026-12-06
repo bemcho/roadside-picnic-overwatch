@@ -1216,9 +1216,11 @@ Useful query relationships:
   survey grid show only their kind. The hall's own tooltip is withheld while
   the stalker stands inside its footprint (`places::inside_hall`, the table
   `tooltip::HIDDEN_WHILE_INSIDE`, today the hangar alone); things standing
-  inside it keep theirs. With the map closed, the hover box steps clear of
-  the current laid-out bottom HUD column, leaving the notices and prompts
-  unchanged. While the map is open the pointer on its
+  inside it keep theirs. With the map closed, the hover box stays on screen
+  and clears the current frame's visible notice, prompt and controls-hint
+  text, not the full-width bottom HUD column. If no clear placement exists,
+  it hides for that frame; the notices and prompts stay unchanged. While
+  the map is open the pointer on its
   frame is the map's, so the description steps aside there and stays off the
   frame (`tooltip_steps_aside`, `map::pointer_over_frame`); a pin's note and
   the map's hint line are the map's own and stay.
