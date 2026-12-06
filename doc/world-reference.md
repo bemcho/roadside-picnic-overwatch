@@ -31,8 +31,13 @@ The things inside it (the exhibits, the locker, the car, the loose props)
 keep their tooltips, another building's is never hidden by the rule, and from
 outside the hall names itself as before. The rule is a table, so a building
 added to it hides its own balloon from inside.
-Anomalies have none, found or not: the stalker reads them from their tells
-and his map. While the map is open, the pointer on its frame is the map's: the
+With the map closed, the hover box steps above the bottom-centre HUD column
+if it would cover a prompt or notice, using the actual panel and column
+rectangles from this frame's UI layout. It keeps an 8 px gap where room
+allows and falls back below the column if necessary; the panel and its text
+move together without moving the notice stack. It returns to the pointer
+when the stack clears. Anomalies have none, found or not: the stalker reads
+them from their tells and his map. While the map is open, the pointer on its frame is the map's: the
 description steps aside there (`tooltip_steps_aside`, over the frame's own
 laid-out rectangle, `map::pointer_over_frame`) and off the frame, on the dark
 bands round it, the world shows as it always did. A pin's own note and the

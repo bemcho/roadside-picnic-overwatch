@@ -2803,6 +2803,7 @@ frame; the precalculate-once inventory lists it as not baked yet.
 | `update_hud_stats`, `update_hud_weather` | Update, Running | Zone counters, clock and weather line |
 | `update_fps`, `update_hud_position` | Update, InGame (also paused) | Upper-right FPS and X/Y/Z |
 | `update_vehicle_prompt`, `hide_hint_under_map`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `show_taken_notice`, `layout_bottom_hud`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, the controls hint's visibility, tooltip panel, ring vertices |
+| `separate_tooltip_from_hud` | PostUpdate, InGame, after UI Layout and visibility propagation, before PostLayout | Tooltip panel and text global UI transforms |
 | `spawn_pause_menu` / `despawn_pause_menu` | OnEnter/OnExit(Paused) | Pause overlay |
 
 Every displayed string lives in `ui/text.rs`: "Kept in one place so they can
@@ -2868,6 +2869,16 @@ measurement (not offset arithmetic) for the nine-entry menu and four-line
 Taken notice, window bounds, one-entry reference positions, lone rescue and
 Saved boxes and hidden-box collapse at 720p and 1080p, plus automatic text
 wrapping in narrow notice boxes.
+With the map closed, `separate_tooltip_from_hud` compares the current
+frame's physical-pixel `ComputedNode` rectangles. If the tooltip overlaps
+`BottomHud`, it prefers the space above the column, then below it if
+necessary, with an 8 logical-pixel gap where it fits. It translates the
+panel and its three text children together after Layout and
+VisibilityPropagate but before PostLayout (clipping); the Node's pointer
+position is unchanged and Bevy recomputes the uncorrected global transforms
+each frame, so the side choice does not oscillate at rest. Text and notice
+layout remain upstream of this correction, and the map's pointer and
+hint-line behaviour is unchanged.
 
 **The map** (M, `ui/map.rs`): a UI overlay over the baked world sheet
 (`textures/ui/roadside_map_world.png`: 1440 px square, the painted

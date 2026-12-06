@@ -266,7 +266,15 @@ impl Plugin for UiPlugin {
                 update_artifact_readout,
                 update_free_camera_banner,
                 show_pouch.run_if(resource_exists::<NutPouch>),
-                tooltip::update_tooltip.before(VisibilitySystems::VisibilityPropagate),
+                tooltip::update_tooltip
+                    .before(VisibilitySystems::VisibilityPropagate)
+                    .before(UiSystems::Prepare),
+                // The current frame's layout is authoritative. Only move
+                // global UI transforms, never Node or Visibility here.
+                tooltip::separate_tooltip_from_hud
+                    .after(VisibilitySystems::VisibilityPropagate)
+                    .after(UiSystems::Layout)
+                    .before(UiSystems::PostLayout),
                 locator::update_locator,
             )
                 .run_if(in_state(AppState::InGame)),
@@ -1466,6 +1474,91 @@ pub(crate) mod tests {
             .expect("laid-out text");
         assert!(!layout.glyphs.is_empty());
         assert!(layout.size.cmple(rect.size() + Vec2::ONE).all());
+    }
+
+    #[test]
+    fn a_new_notice_moves_the_helicopter_tooltip_in_the_same_update() {
+        let mut app = bottom_hud_without_prompts(UVec2::new(1280, 720));
+        // Stage the real tooltip copy after picking: this headless camera
+        // has no world projection, but the production layout and placement run.
+        app.add_systems(
+            PostUpdate,
+            (|mut panel: Single<&mut Visibility, With<tooltip::Tooltip>>,
+              mut lines: Query<(&mut Text, &tooltip::TooltipLine)>| {
+                **panel = Visibility::Inherited;
+                for (mut line, kind) in &mut lines {
+                    let copy = match kind {
+                        tooltip::TooltipLine::Kind => text::KIND_AIRCRAFT.to_uppercase(),
+                        tooltip::TooltipLine::Title => text::RESCUE_HELICOPTER.title.to_owned(),
+                        tooltip::TooltipLine::Body => {
+                            text::RESCUE_HELICOPTER.description.to_owned()
+                        }
+                    };
+                    if line.0 != copy {
+                        line.0 = copy;
+                    }
+                }
+            })
+            .after(tooltip::update_tooltip)
+            .before(VisibilitySystems::VisibilityPropagate)
+            .before(UiSystems::Prepare),
+        );
+        {
+            let world = app.world_mut();
+            *world.resource_mut::<RescueMenu>() = RescueMenu {
+                open: true,
+                options: vec![(Entity::PLACEHOLDER, crate::world::Place::Vehicle)],
+                ..default()
+            };
+            world
+                .query_filtered::<&mut Window, With<PrimaryWindow>>()
+                .single_mut(world)
+                .expect("window")
+                .set_cursor_position(Some(Vec2::new(640.0, 360.0)));
+        }
+        app.update();
+        let original = hud_rect::<tooltip::Tooltip>(&mut app);
+        assert!(shown::<tooltip::Tooltip>(&mut app));
+        let before = hud_rect::<BottomHud>(&mut app);
+        assert!(
+            original.intersect(before).is_empty(),
+            "menu alone clears the panel"
+        );
+        app.world_mut().write_message(Collected {
+            hoard: Hoard::Prop,
+            id: 7,
+            at: Vec3::ZERO,
+        });
+        app.update();
+        assert_eq!(
+            hud_line::<HudTaken>(&mut app),
+            (text::artifact_taken("Boot"), true)
+        );
+        let stack = hud_rect::<BottomHud>(&mut app);
+        let taken = hud_rect::<HudTaken>(&mut app);
+        assert!(
+            !original.intersect(taken).is_empty(),
+            "the new notice would be covered by the preceding frame's panel"
+        );
+        let placed = hud_rect::<tooltip::Tooltip>(&mut app);
+        assert!(shown::<tooltip::Tooltip>(&mut app));
+        assert!(
+            placed.intersect(stack).is_empty(),
+            "{placed:?} covers {stack:?}"
+        );
+        assert!(placed.min.cmpge(Vec2::ZERO).all());
+        assert!(placed.max.cmple(Vec2::new(1280.0, 720.0)).all());
+        // All three lines must move with the panel, not be left behind.
+        let world = app.world_mut();
+        for (node, transform) in world
+            .query_filtered::<(&ComputedNode, &UiGlobalTransform), With<tooltip::TooltipLine>>()
+            .iter(world)
+        {
+            let line = Rect::from_center_size(transform.translation, node.size());
+            assert!(line.min.cmpge(placed.min).all() && line.max.cmple(placed.max).all());
+        }
+        app.update();
+        assert_eq!(hud_rect::<tooltip::Tooltip>(&mut app), placed, "no drift");
     }
 
     #[test]

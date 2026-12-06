@@ -11,6 +11,7 @@ use crate::world::{CreatureKind, Describe, Explored, Place, Terrain, place_at, s
 
 use super::map::{MapFrame, MapOverlay, map_is_open, pointer_over_frame};
 use super::text::{self, Entry};
+use super::{BOTTOM_HUD_GAP, BottomHud};
 
 /// Seconds between looks at what the pointer is over.
 const REFRESH: f32 = 0.08;
@@ -198,6 +199,81 @@ pub(super) fn update_tooltip(
     visibility.set_if_neq(Visibility::Inherited);
 }
 
+/// Translate the laid-out panel, preferring the space above the bottom HUD
+/// (away from the controls hint). If it cannot fit there, try below it.
+fn clear_of_stack(panel: Rect, stack: Rect, screen: Vec2, gap: f32) -> Rect {
+    let size = panel.size();
+    let limit = (screen - size).max(Vec2::ZERO);
+    let mut origin = panel.min.clamp(Vec2::ZERO, limit);
+    let on_screen = Rect::from_corners(origin, origin + size);
+    if !on_screen.intersect(stack).is_empty() {
+        let above = stack.min.y - size.y;
+        let below = stack.max.y;
+        origin.y = if above >= gap {
+            above - gap
+        } else if below + gap <= limit.y {
+            below + gap
+        } else if above >= 0.0 {
+            above
+        } else if below <= limit.y {
+            below
+        } else {
+            // Neither side has room in an extremely short window.
+            0.0
+        };
+    }
+    Rect::from_corners(origin, origin + size)
+}
+
+/// After UI layout, move the panel and its three text children together.
+/// Bevy recomputes these global transforms from the unchanged Node positions
+/// every frame, so the correction is never fed back into the next layout.
+#[allow(clippy::type_complexity)]
+pub(super) fn separate_tooltip_from_hud(
+    window: Single<&Window, With<PrimaryWindow>>,
+    maps: Query<&Visibility, With<MapOverlay>>,
+    stack: Single<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<BottomHud>>,
+    panel: Single<(Entity, &ComputedNode, &InheritedVisibility, &Children), With<Tooltip>>,
+    mut transforms: Query<&mut UiGlobalTransform, Without<BottomHud>>,
+) {
+    let (stack_node, stack_at, stack_visible) = *stack;
+    let (panel_entity, panel_node, panel_visible, children) = *panel;
+    if !panel_visible.get()
+        || !stack_visible.get()
+        || stack_node.size().y <= 0.0
+        || panel_node.size().y <= 0.0
+        || map_is_open(maps)
+    {
+        // The map's own hint and the hover on its dark bands are a separate rule.
+        return;
+    }
+    let Ok(panel_at) = transforms.get(panel_entity) else {
+        return;
+    };
+    let original = Rect::from_center_size(panel_at.translation, panel_node.size());
+    let stack_rect = Rect::from_center_size(stack_at.translation, stack_node.size());
+    let placed = clear_of_stack(
+        original,
+        stack_rect,
+        Vec2::new(
+            window.physical_width() as f32,
+            window.physical_height() as f32,
+        ),
+        BOTTOM_HUD_GAP * window.scale_factor(),
+    );
+    let delta = placed.min - original.min;
+    if delta == Vec2::ZERO {
+        return;
+    }
+    for &entity in std::iter::once(&panel_entity).chain(children) {
+        if let Ok(mut at) = transforms.get_mut(entity) {
+            let mut affine = at.affine();
+            affine.translation += delta;
+            *at = affine.into();
+        }
+    }
+}
+
 /// Whether the world's hover description steps aside: while the map is open
 /// and the pointer lies on its frame, the pointer is the map's, not the
 /// world's. Off the frame the world shows as it always did, and the map's own
@@ -326,6 +402,36 @@ fn describe(place: Place) -> (&'static str, &'static Entry) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn helicopter_tooltip_clears_notices_at_both_window_sizes() {
+        // The helicopter sits at the followed camera's centre. The body
+        // wraps to about 151 px in the original helipad capture, not HEIGHT.
+        for (screen, stack) in [
+            (
+                Vec2::new(1280.0, 720.0),
+                Rect::new(0.0, 415.0, 1280.0, 584.0),
+            ),
+            (
+                Vec2::new(1920.0, 1080.0),
+                Rect::new(0.0, 635.0, 1920.0, 929.0),
+            ),
+        ] {
+            let origin = screen * 0.5 + OFFSET;
+            let panel = Rect::from_corners(origin, origin + Vec2::new(WIDTH, 151.0));
+            assert!(!panel.intersect(stack).is_empty(), "reproduce the overlap");
+            let placed = clear_of_stack(panel, stack, screen, 8.0);
+            assert!(
+                placed.intersect(stack).is_empty(),
+                "{placed:?} covers {stack:?}"
+            );
+            assert!(placed.min.cmpge(Vec2::ZERO).all() && placed.max.cmple(screen).all());
+            assert!((placed.size() - panel.size()).abs().cmple(Vec2::ONE).all());
+            assert_eq!(placed.min.x, panel.min.x);
+            assert_eq!(clear_of_stack(panel, stack, screen, 8.0), placed);
+            assert_eq!(clear_of_stack(placed, stack, screen, 8.0), placed);
+        }
+    }
 
     #[test]
     fn the_open_maps_frame_is_not_the_worlds_to_describe() {
