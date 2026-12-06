@@ -40,6 +40,14 @@ const RING_MAX: f32 = 8.0;
 /// Gap between the marker's base and the sampled surface.
 const PREVIEW_LIFT: f32 = 0.02;
 const HELD_PALE: Color = Color::srgb(0.55, 0.53, 0.48);
+/// How far ahead of showing the aim asks `GpuScans` for an artifact's scan. A
+/// positive distance is a wish, not a showing: `begin_plan` never stamps the
+/// scan as shown, so it loads only into room nothing else needs, never makes a
+/// scan that shows leave (`making_way` lets a nearer ask win), and is the
+/// first to leave (never shown) when a site scan needs its room. The aim is
+/// one scan at a time and nothing when nothing is aimed, so the marker never
+/// holds a scan against the Zone.
+const AIM_SCAN_AHEAD: f32 = 1.0;
 
 pub(in crate::zone) struct AimPlugin;
 
@@ -53,12 +61,15 @@ impl Plugin for AimPlugin {
         .add_systems(
             Update,
             (
-                (place_aim_marker, swap_preview_model)
-                    .chain()
-                    .run_if(marker_is_drawn),
-                // Whenever the marker is not drawn, its model goes too.
+                place_aim_marker.run_if(marker_is_drawn),
+                // Whenever the marker is not drawn, its model goes too: this
+                // clears what it shows, and `swap_preview_model` (which runs
+                // whether or not the marker is drawn) drops the child and the
+                // scan handle with it.
                 hide_aim_preview.run_if(not(marker_is_drawn)),
+                swap_preview_model,
             )
+                .chain()
                 .run_if(in_state(AppState::InGame)),
         );
     }
@@ -220,20 +231,22 @@ fn tier_for(preview: Preview, scans: &GpuScans) -> Tier {
     }
 }
 
-/// Asks `GpuScans` for the marker's scan this frame, so it is admitted at once
-/// while the marker shows; a scan nothing wants leaves after `KEEP_SECONDS`.
+/// Asks `GpuScans` for the marker's scan this frame, so it is admitted into
+/// room nothing else needs while the marker shows; a scan nothing wants leaves
+/// after `KEEP_SECONDS`. The distance is positive (`AIM_SCAN_AHEAD`), so the
+/// ask is never stamped as a showing and never holds the scan against a site's.
 fn want_scan(scans: &mut GpuScans, preview: Preview) {
     if let Some(path) = scan_for(preview) {
-        scans.want(path, 0.0);
+        scans.want(path, AIM_SCAN_AHEAD);
     }
 }
 
 /// Sets what the marker shows, touching the component only when it differs, so
-/// `swap_preview_model` runs once per change, never per frame.
-fn show(shown: &mut Option<Shown>, next: Shown) {
-    if *shown != Some(next) {
-        *shown = Some(next);
-    }
+/// `swap_preview_model` runs once per change, never per frame. `None` while
+/// nothing is aimed drops the model child, and with it the scene handle (a
+/// held `uhd/` scan) and the ghost materials.
+fn show(shown: &mut Mut<AimPreview>, next: Option<Shown>) {
+    shown.set_if_neq(AimPreview(next));
 }
 
 /// The marker's inputs, built once: the nut's mesh, a stand-in sphere, one
@@ -256,8 +269,9 @@ struct AimLook {
 
 /// The one reused marker entity and what it shows now. Its model is a child,
 /// replaced whenever `Shown` changes: a fresh mesh entity brings a fresh `Aabb`,
-/// where a swapped `Mesh3d` would keep the old mesh's box.
-#[derive(Component)]
+/// where a swapped `Mesh3d` would keep the old mesh's box. `None` while nothing
+/// is aimed, so no model (and no scan handle) is held by a hidden marker.
+#[derive(Component, Debug, PartialEq)]
 struct AimPreview(Option<Shown>);
 
 fn prepare_aim_look(
@@ -278,7 +292,7 @@ fn prepare_aim_look(
     let look = AimLook {
         // The hex nut's own mesh, in a translucent material of its own.
         nut: nuts.heap().0,
-        nut_paint: paints(Color::srgb(0.75, 0.76, 0.8)),
+        nut_paint: paints(NEUTRAL_PAINT),
         sphere: meshes.add(Sphere::new(0.5)),
         hoards: Hoard::ALL.map(|hoard| paints(hoard_tint(hoard))),
         artifacts: ARTIFACT_PREVIEWS
@@ -327,9 +341,11 @@ fn marker_is_drawn(
 }
 
 /// The marker is not shown while it is not drawn (paused, dead, a cut scene,
-/// the map open).
-fn hide_aim_preview(mut previews: Query<&mut Visibility, With<AimPreview>>) {
-    for mut visibility in &mut previews {
+/// the map open): its visibility goes and what it shows is cleared, so
+/// `swap_preview_model` drops the model child and the scene handle it holds.
+fn hide_aim_preview(mut previews: Query<(&mut AimPreview, &mut Visibility)>) {
+    for (mut shown, mut visibility) in &mut previews {
+        show(&mut shown, None);
         visibility.set_if_neq(Visibility::Hidden);
     }
 }
@@ -503,11 +519,15 @@ struct GhostStyle(Style);
 
 /// Once an artifact's scene is in, gives every mesh a translucent copy of its
 /// own paint (one per source material), so the marker is the model seen through
-/// a ghost, not a flat blob; past the range the copy is dimmed and paled.
+/// a ghost, not a flat blob; past the range the copy is dimmed and paled. A
+/// mesh with no paint of its own (no `MeshMaterial3d`, or a material not in the
+/// assets) takes the neutral ghost instead, so no part of the marker is ever
+/// left opaque, and nothing in it casts a shadow.
 fn ghost_scene(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
     children: Query<&Children>,
+    meshes: Query<&Mesh3d>,
     painted: Query<&MeshMaterial3d<StandardMaterial>>,
     styles: Query<&GhostStyle>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -515,30 +535,53 @@ fn ghost_scene(
     let Ok(style) = styles.get(ready.entity).map(|style| style.0) else {
         return;
     };
+    let mut fallback: Option<Handle<StandardMaterial>> = None;
     let mut ghosts: HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>> =
         HashMap::default();
     for entity in children.iter_descendants(ready.entity) {
-        let Ok(MeshMaterial3d(source)) = painted.get(entity) else {
+        // Painted or not, nothing of the marker casts a shadow.
+        commands.entity(entity).insert(NotShadowCaster);
+        if meshes.get(entity).is_err() {
             continue;
+        }
+        let ghost = match painted.get(entity) {
+            Ok(MeshMaterial3d(source)) => match ghosts.get(&source.id()) {
+                Some(ghost) => ghost.clone(),
+                None => match materials.get(source).map(|paint| ghosted(paint, style)) {
+                    Some(copy) => {
+                        let ghost = materials.add(copy);
+                        ghosts.insert(source.id(), ghost.clone());
+                        ghost
+                    }
+                    None => fallback
+                        .get_or_insert_with(|| materials.add(ghost_fallback(style)))
+                        .clone(),
+                },
+            },
+            Err(_) => fallback
+                .get_or_insert_with(|| materials.add(ghost_fallback(style)))
+                .clone(),
         };
-        let ghost = match ghosts.get(&source.id()) {
-            Some(ghost) => ghost.clone(),
-            None => {
-                let Some(copy) = materials.get(source).map(|paint| ghosted(paint, style)) else {
-                    continue;
-                };
-                let ghost = materials.add(copy);
-                ghosts.insert(source.id(), ghost.clone());
-                ghost
-            }
-        };
-        commands
-            .entity(entity)
-            .insert((MeshMaterial3d(ghost), NotShadowCaster));
+        commands.entity(entity).insert(MeshMaterial3d(ghost));
     }
 }
 
-/// How many screen pixels one metre spans at `at`, along the camera's right.
+/// The neutral paint of the marker's stand-in parts: the nut's mesh and a
+/// scene mesh that brings no material of its own.
+const NEUTRAL_PAINT: Color = Color::srgb(0.75, 0.76, 0.8);
+
+/// The paint of a mesh with no material of its own in the marker's scene:
+/// translucent, so an unresolved material never draws opaque and white over
+/// the ghost.
+fn ghost_fallback(style: Style) -> StandardMaterial {
+    StandardMaterial {
+        base_color: shaded(NEUTRAL_PAINT, style),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        ..default()
+    }
+}
+
 fn pixels_per_metre(camera: &Camera, eye: &GlobalTransform, at: Vec3) -> Option<f32> {
     let here = camera.world_to_viewport(eye, at).ok()?;
     let aside = camera.world_to_viewport(eye, at + eye.right() * 1.0).ok()?;
@@ -616,28 +659,30 @@ fn place_aim_marker(
         let Some(kind) = preview_for(usize::from(pouch.remaining()), thing) else {
             break 'marker None;
         };
-        // The crispest tier there is: ask for the artifact's `uhd/` scan while
-        // it shows, and keep the medium preview until it is on the GPU.
-        want_scan(&mut scans, kind);
-        let tier = tier_for(kind, &scans);
-        // Only a change touches the component, so `swap_preview_model` runs
-        // once per change, never per frame.
-        show(
-            &mut shown.0,
-            Shown {
-                preview: kind,
-                tier,
-                style: marker.style,
-            },
-        );
-        Some(marker)
+        Some((marker, kind))
     };
     match placed {
-        Some(marker) => {
+        Some((marker, kind)) => {
+            // The crispest tier there is: ask for the artifact's `uhd/` scan
+            // while it shows, and keep the medium preview until it is on the GPU.
+            want_scan(&mut scans, kind);
+            let tier = tier_for(kind, &scans);
+            // Only a change touches the component, so `swap_preview_model` runs
+            // once per change, never per frame.
+            show(
+                shown,
+                Some(Shown {
+                    preview: kind,
+                    tier,
+                    style: marker.style,
+                }),
+            );
             place_marker(&terrain, pose, &marker);
             visibility.set_if_neq(Visibility::Inherited);
         }
         None => {
+            // Nothing is aimed: the model and any held scan go with it.
+            show(shown, None);
             visibility.set_if_neq(Visibility::Hidden);
         }
     }
@@ -668,11 +713,92 @@ fn place_marker(terrain: &Terrain, pose: &mut Transform, marker: &Marker) {
 
 #[cfg(test)]
 mod tests {
+    use bevy::asset::AssetPlugin;
     use bevy::gizmos::config::GizmoConfigStore;
 
     use super::super::{GRAVITY, lob};
     use super::*;
     use crate::zone::artifacts::ArtifactKind;
+
+    /// What the marker shows while a nut is in the pouch.
+    fn nut_shown() -> Shown {
+        Shown {
+            preview: Preview::Nut,
+            tier: Tier::Medium,
+            style: marker_style(false),
+        }
+    }
+
+    /// The next `Shown` a test hands to the marker.
+    #[derive(Resource, Default, Clone, Copy)]
+    struct Next(Option<Shown>);
+
+    /// What `place_aim_marker` writes while a throw is possible, through the
+    /// same `show` the system calls, with the same `Mut`: a write that reads
+    /// the component through `DerefMut` would touch it every frame, and the
+    /// change counter below would see it.
+    fn show_next_marker(mut markers: Query<(&mut AimPreview, &mut Visibility)>, next: Res<Next>) {
+        for (mut marker, mut visibility) in &mut markers {
+            show(&mut marker, next.0);
+            visibility.set_if_neq(match next.0 {
+                Some(_) => Visibility::Inherited,
+                None => Visibility::Hidden,
+            });
+        }
+    }
+
+    /// How many times `AimPreview` was touched since the counter was cleared.
+    #[derive(Resource, Default)]
+    struct Touches(usize);
+
+    fn count_touches(markers: Query<(), Changed<AimPreview>>, mut touches: ResMut<Touches>) {
+        touches.0 += markers.iter().count();
+    }
+
+    /// The marker's real system chain over a real app (the plugin's order: show
+    /// or hide, then the model swap), with the marker entity and an `AimLook`
+    /// of default handles: showing builds a model child, hiding clears the
+    /// component so the child, its scene handle and its materials go.
+    fn marker_app() -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .add_plugins(bevy::state::app::StatesPlugin)
+            .init_state::<AppState>()
+            .add_sub_state::<InGamePhase>()
+            .add_sub_state::<CutScene>()
+            .insert_resource(look_without_models())
+            .init_resource::<Next>()
+            .init_resource::<Touches>()
+            .add_systems(
+                Update,
+                (
+                    show_next_marker.run_if(marker_is_drawn),
+                    hide_aim_preview.run_if(not(marker_is_drawn)),
+                    swap_preview_model,
+                    count_touches,
+                )
+                    .chain(),
+            );
+        let marker = app
+            .world_mut()
+            .spawn((AimPreview(None), Transform::default(), Visibility::Hidden))
+            .id();
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::InGame);
+        app.update();
+        app.update();
+        (app, marker)
+    }
+
+    fn model_children(app: &App, marker: Entity) -> Vec<Entity> {
+        app.world()
+            .get::<Children>(marker)
+            .map(|children| children.to_vec())
+            .unwrap_or_default()
+    }
 
     #[test]
     fn a_base_origin_scene_stands_on_the_ground_not_half_a_model_above_it() {
@@ -1146,15 +1272,19 @@ mod tests {
 
     #[test]
     fn the_marker_asks_for_the_artifact_scans_and_no_other_model() {
+        assert!(
+            AIM_SCAN_AHEAD > 0.0,
+            "the aim must ask ahead of showing, never as a showing"
+        );
         let mut scans = GpuScans::new(1 << 30);
         let path = assets::ARTIFACT_SCANS[0];
         scans.estimate(path, 10 << 20);
         want_scan(&mut scans, carried(ArtifactKind::BlackSpark));
-        assert_eq!(scans.plan(3.0).load, [path]);
+        assert_eq!(scans.plan(3.0).load, [path], "into room that is free");
         assert_eq!(
             scans.last_shown(path),
-            Some(3.0),
-            "wanted at once, while it shows"
+            None,
+            "an ask ahead of showing is never stamped as a showing"
         );
 
         let mut nut = GpuScans::new(1 << 30);
@@ -1163,11 +1293,79 @@ mod tests {
     }
 
     #[test]
+    fn a_scan_asked_ahead_makes_way_at_once_for_one_that_shows() {
+        let path = assets::ARTIFACT_SCANS[0];
+        let mut scans = GpuScans::new(300 << 20);
+        // The estimate must fit the budget: admission is sized by the file
+        // times the GPU's expansion until a load measures it.
+        scans.estimate(path, 100 << 20);
+        want_scan(&mut scans, carried(ArtifactKind::BlackSpark));
+        assert_eq!(scans.plan(0.0).load, [path]);
+        scans.measured(path, Some(200 << 20));
+        scans.insert_resident(path, Handle::default());
+
+        // A site scan shows now and needs the same room: the never-shown ask
+        // leaves at once, not after `KEEP_SECONDS`.
+        let site = "site";
+        scans.estimate(site, 100 << 20);
+        scans.want(site, 0.0);
+        let admission = scans.plan(1.0);
+        assert_eq!(
+            (admission.evict, admission.load),
+            (vec![path], vec![site]),
+            "the never-shown ask made way at once"
+        );
+    }
+
+    #[test]
+    fn a_scan_asked_at_zero_is_stamped_and_kept_for_two_minutes() {
+        // The old aim's ask, for contrast: it showed, so it held the room.
+        let path = assets::ARTIFACT_SCANS[0];
+        let mut scans = GpuScans::new(300 << 20);
+        scans.estimate(path, 100 << 20);
+        scans.want(path, 0.0);
+        assert_eq!(scans.plan(0.0).load, [path]);
+        scans.measured(path, Some(200 << 20));
+        scans.insert_resident(path, Handle::default());
+        assert_eq!(scans.last_shown(path), Some(0.0), "stamped as shown");
+
+        let site = "site";
+        scans.estimate(site, 100 << 20);
+        scans.want(site, 0.0);
+        let admission = scans.plan(10.0); // well inside KEEP_SECONDS
+        assert!(
+            admission.evict.is_empty() && admission.load.is_empty(),
+            "a shown scan keeps its room for two minutes"
+        );
+    }
+
+    #[test]
+    fn an_aim_with_no_room_waits_instead_of_making_a_shown_scan_leave() {
+        let site = "site";
+        let mut scans = GpuScans::new(300 << 20);
+        scans.estimate(site, 100 << 20);
+        scans.want(site, 0.0);
+        assert_eq!(scans.plan(0.0).load, [site]);
+        scans.measured(site, Some(250 << 20));
+        scans.insert_resident(site, Handle::default());
+
+        let path = assets::ARTIFACT_SCANS[0];
+        scans.estimate(path, 100 << 20);
+        scans.want(site, 0.0); // it goes on showing
+        want_scan(&mut scans, carried(ArtifactKind::BlackSpark));
+        let admission = scans.plan(5.0);
+        assert!(
+            admission.evict.is_empty() && admission.load.is_empty(),
+            "the aim waits for room; the shown site keeps its own"
+        );
+        assert_eq!(scans.last_shown(site), Some(5.0));
+        assert_eq!(scans.last_shown(path), None);
+    }
+
+    #[test]
     fn what_the_marker_shows_is_written_only_when_it_changes() {
         #[derive(Resource, Default)]
         struct Rebuilds(usize);
-        #[derive(Resource, Default, Clone, Copy)]
-        struct Next(Option<Shown>);
 
         let free = Shown {
             preview: Preview::Thing(Collectible {
@@ -1180,17 +1378,12 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Rebuilds>();
         app.init_resource::<Next>();
-        app.world_mut().spawn(AimPreview(None));
+        app.world_mut()
+            .spawn((AimPreview(None), Visibility::Hidden));
         app.add_systems(
             Update,
             (
-                |mut markers: Query<&mut AimPreview>, next: Res<Next>| {
-                    for mut marker in &mut markers {
-                        if let Some(next) = next.0 {
-                            show(&mut marker.0, next);
-                        }
-                    }
-                },
+                show_next_marker,
                 |markers: Query<&AimPreview, Changed<AimPreview>>, mut count: ResMut<Rebuilds>| {
                     count.0 += markers.iter().count();
                 },
@@ -1225,6 +1418,47 @@ mod tests {
             app.world().resource::<Rebuilds>().0,
             3,
             "the scan landing rebuilds once"
+        );
+    }
+
+    #[test]
+    fn hiding_the_marker_drops_its_model_and_the_scene_it_holds() {
+        let (mut app, marker) = marker_app();
+        // What `place_aim_marker` writes while a throw is possible.
+        app.world_mut().resource_mut::<Next>().0 = Some(nut_shown());
+        app.update();
+        let model = model_children(&app, marker);
+        assert_eq!(model.len(), 1, "one model under the marker");
+        assert!(app.world().get::<Mesh3d>(model[0]).is_some());
+        assert!(app.world().get::<NotShadowCaster>(model[0]).is_some());
+
+        // Paused: not drawn, so the marker clears and the model goes with it.
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Paused);
+        app.update(); // applies the state
+        app.update(); // hides
+        assert_eq!(
+            app.world().get::<AimPreview>(marker),
+            Some(&AimPreview(None)),
+            "nothing is aimed: what it shows is cleared"
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(marker),
+            Some(&Visibility::Hidden)
+        );
+        assert!(
+            model_children(&app, marker).is_empty() && app.world().get_entity(model[0]).is_err(),
+            "the model child and the handles it held are gone"
+        );
+
+        // The clear happened once: a second hidden frame touches nothing.
+        app.world_mut().resource_mut::<Touches>().0 = 0;
+        app.update();
+        assert_eq!(
+            app.world().resource::<Touches>().0,
+            0,
+            "the hidden marker is not rewritten every frame"
         );
     }
 
@@ -1337,7 +1571,8 @@ mod tests {
         assert_eq!(ghost.alpha_mode, AlphaMode::Blend);
         assert_eq!(ghost.base_color.alpha(), PREVIEW_ALPHA);
         assert_eq!(ghost.base_color_texture, Some(texture));
-        assert_eq!(ghost.base_color.to_srgba().red, 0.2);
+        // The sRGB round trip leaves 0.19999999 for 0.2, so compare by value.
+        assert!((ghost.base_color.to_srgba().red - 0.2).abs() < 1e-6);
 
         // Past the range the copy is dimmed by the pale tint and its alpha drops.
         let past = ghosted(&source, marker_style(true));
@@ -1349,6 +1584,85 @@ mod tests {
             (past.blue, in_range.blue),
         ] {
             assert!(dimmed < full, "{dimmed} must be dimmer than {full}");
+        }
+    }
+
+    #[test]
+    fn a_scene_mesh_the_ghost_cannot_paint_is_never_left_opaque_or_casting() {
+        use bevy::world_serialization::{WorldAsset, WorldInstanceSpawner};
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<StandardMaterial>();
+        let texture = Handle::<Image>::default();
+        let source = app
+            .world_mut()
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial {
+                base_color: Color::srgb(0.2, 0.4, 0.6),
+                base_color_texture: Some(texture.clone()),
+                ..default()
+            });
+        // The instantiated scene: one painted mesh, one whose material is not
+        // in the assets, one with no material at all, and a node with no mesh.
+        let painted = app
+            .world_mut()
+            .spawn((Mesh3d(Handle::default()), MeshMaterial3d(source.clone())))
+            .id();
+        let unresolved = app
+            .world_mut()
+            .spawn((
+                Mesh3d(Handle::default()),
+                MeshMaterial3d(Handle::<StandardMaterial>::default()),
+            ))
+            .id();
+        let bare = app.world_mut().spawn(Mesh3d(Handle::default())).id();
+        let node = app.world_mut().spawn(()).id();
+        let mut root = app.world_mut().spawn(GhostStyle(marker_style(false)));
+        root.observe(ghost_scene);
+        let root = root.id();
+        app.world_mut()
+            .entity_mut(root)
+            .add_children(&[painted, unresolved, bare, node]);
+        let instance_id = WorldInstanceSpawner::default().spawn(Handle::<WorldAsset>::default());
+        app.world_mut().trigger(WorldInstanceReady {
+            entity: root,
+            instance_id,
+        });
+        app.world_mut().flush();
+        app.update();
+
+        let ghost_of = |entity: Entity| {
+            app.world()
+                .get::<MeshMaterial3d<StandardMaterial>>(entity)
+                .expect("a painted mesh")
+                .0
+                .clone()
+        };
+        let paint = |ghost: &Handle<StandardMaterial>| {
+            app.world()
+                .resource::<Assets<StandardMaterial>>()
+                .get(ghost)
+                .expect("the ghost paint is in the assets")
+                .clone()
+        };
+        let ghost = paint(&ghost_of(painted));
+        assert_ne!(ghost_of(painted), source, "a copy, not the source");
+        assert_eq!(ghost.alpha_mode, AlphaMode::Blend);
+        assert!((ghost.base_color.alpha() - PREVIEW_ALPHA).abs() < 1e-6);
+        assert_eq!(ghost.base_color_texture, Some(texture), "the paint kept");
+        // A material that is not in the assets, and no material at all, both
+        // take one shared fallback; neither is left opaque or white.
+        assert_eq!(ghost_of(unresolved), ghost_of(bare));
+        assert_ne!(ghost_of(bare), Handle::default());
+        let fallback = paint(&ghost_of(bare));
+        assert_eq!(fallback.alpha_mode, AlphaMode::Blend);
+        assert!((fallback.base_color.alpha() - PREVIEW_ALPHA).abs() < 1e-6);
+        for entity in [painted, unresolved, bare, node] {
+            assert!(
+                app.world().get::<NotShadowCaster>(entity).is_some(),
+                "nothing of the marker casts a shadow"
+            );
         }
     }
 }

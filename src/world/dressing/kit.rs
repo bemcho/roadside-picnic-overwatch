@@ -200,8 +200,7 @@ impl DressingKit {
     }
 
     /// A catalogue prop's near mesh with its paint, for what only needs the
-    /// shape (the throw reticle's miniature); `None` for a look with no
-    /// single mesh.
+    /// shape (the throw aim marker); `None` for a look with no single mesh.
     pub fn prop_mesh(&self, prop: ZoneProp) -> Option<(Handle<Mesh>, Handle<StandardMaterial>)> {
         match &self.look(Look::Prop(prop))?.draw {
             Draw::Mesh { near, material, .. } => Some((near.clone(), material.clone())),

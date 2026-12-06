@@ -3001,13 +3001,25 @@ the stalker stands still.
   (artifact, stash, prop). The artifact's crispest tier: where the medium
   preview is a smaller copy of a native 4K scan (`ArtifactKind::scan`, the six
   of `ARTIFACT_SCANS`), the marker asks `GpuScans` for that `uhd/` scan
-  (`want` at distance 0 while it shows, admitted within the scan budget and
-  never during a relocation) and shows it once resident, the medium preview
-  meanwhile and again when it leaves; the other kinds' medium previews already
-  carry their native 4K maps (the Golden Sphere's `uhd/` file is the anomaly's
-  hero scan, listed only on exceptional GPUs, not the artifact's preview).
+  (`want` at `AIM_SCAN_AHEAD` 1 m ahead of showing; the one thing it shows is
+  the only one asked for, and nothing is asked while nothing is aimed) and
+  shows it once resident, the medium
+  preview meanwhile and again when it leaves; the other kinds' medium previews
+  already carry their native 4K maps (the Golden Sphere's `uhd/` file is the
+  anomaly's hero scan, listed only on exceptional GPUs, not the artifact's
+  preview). The ask is a wish ahead, not a showing: a positive distance is
+  never stamped as shown (`begin_plan`), so it loads only into room that is
+  free, never makes a scan that shows leave, and is the first to leave when a
+  site scan needs its room. When the marker is not drawn (paused, dead, a cut
+  scene, the map open) or nothing can be thrown (no ammo, driving, the pointer
+  off the ground) it is hidden and what it shows is cleared, so the model
+  child, its scene handle and its ghost materials are released rather than
+  held by an invisible marker; the scan itself is no longer asked for and
+  stays only as a never-shown, evictable scan in `GpuScans`.
   Every mesh of a scene gets a translucent copy of its own paint on
-  `WorldInstanceReady` (`ghost_scene`). Every model's base
+  `WorldInstanceReady` (`ghost_scene`); a mesh that brings no material of its
+  own or one not in the assets takes a neutral translucent paint instead, and
+  no part of the marker casts a shadow. Every model's base
   stands on the ground plus a 2 cm lift, or over a pond on the sampled ground height plus the
   water depth (an estimate of the water surface, not the rendered plane) plus that
   lift (`rest_height`); the landing point itself stays on the ground. The height is
