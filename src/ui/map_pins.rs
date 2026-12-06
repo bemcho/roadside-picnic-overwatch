@@ -1977,12 +1977,6 @@ mod tests {
         app.update();
     }
 
-    fn stroke_points(app: &App) -> Vec<Vec2> {
-        app.world().resource::<MapStrokes>().strokes()[0]
-            .points
-            .clone()
-    }
-
     #[test]
     fn a_press_move_release_draws_through_the_real_systems_frame_by_frame() {
         // The map's own `PreUpdate` input and its `Update` chain, in the
@@ -2019,11 +2013,17 @@ mod tests {
         let strokes = app.world().resource::<MapStrokes>();
         assert_eq!(strokes.strokes().len(), 1);
         assert_eq!(strokes.strokes()[0].points.len(), 2, "a straight line");
+        let kept = strokes.strokes()[0].clone();
         let first = ink_segments(&mut app);
         assert_eq!(first.len(), 1, "the kept stroke's one segment");
         for frame in 0..4 {
             app.update();
             assert_eq!(ink_segments(&mut app), first, "idle frame {frame}");
+            assert_eq!(
+                app.world().resource::<MapStrokes>().strokes()[0],
+                kept,
+                "idle frame {frame} kept the stroke"
+            );
         }
     }
 
@@ -2188,7 +2188,7 @@ mod tests {
             assert!(strokes.place(0, &points));
         }
         assert!(strokes.place(0, &points[..STROKE_POINTS - 2]));
-        assert_eq!(strokes.points(), 4094);
+        assert_eq!(strokes.points(), STROKE_TOTAL_POINTS - 2);
         app.insert_resource(strokes);
         point_at(&mut app, Vec2::splat(0.0));
         press_left(&mut app);
@@ -2204,14 +2204,17 @@ mod tests {
         );
         assert_eq!(
             app.world().resource::<MapStrokes>().points(),
-            4096,
+            STROKE_TOTAL_POINTS,
             "the map is at its cap"
         );
         // The button is held: more pointer movement draws nothing new.
         point_at(&mut app, Vec2::new(0.2, 0.0));
         app.update();
         assert!(!app.world().resource::<MapPen>().drawing());
-        assert_eq!(app.world().resource::<MapStrokes>().points(), 4096);
+        assert_eq!(
+            app.world().resource::<MapStrokes>().points(),
+            STROKE_TOTAL_POINTS
+        );
         // A fresh press after the release starts nothing either.
         release_left(&mut app);
         app.update();
