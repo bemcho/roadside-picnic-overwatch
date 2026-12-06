@@ -57,9 +57,12 @@ impl Look {
 /// The looks the baked rows use, each once.
 fn used_looks() -> Vec<Look> {
     let mut looks: Vec<Look> = Vec::new();
-    for row in &ROWS {
-        if !looks.contains(&row.look) {
-            looks.push(row.look);
+    let seeded = crate::zone::remains::seeded::PIECES
+        .iter()
+        .map(|piece| piece.row.look);
+    for look in ROWS.iter().map(|row| row.look).chain(seeded) {
+        if !looks.contains(&look) {
+            looks.push(look);
         }
     }
     looks

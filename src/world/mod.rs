@@ -6,7 +6,7 @@ mod canopy;
 mod collision;
 mod cordon;
 mod crush;
-mod dressing;
+pub(crate) mod dressing;
 #[cfg(test)]
 mod dump;
 mod explosions;

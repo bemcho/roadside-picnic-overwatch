@@ -47,7 +47,6 @@ of `todo-issues.md`, delete that entry there in the same commit.
   (`--check-heap`) also confirmed jelly death and hangar respawn and exited
   0 after Q. This does not identify the original corruption or rule out an
   intermittent fault.
-- [ ] **[agent-1]** **Seed and render anomaly remains.** Extend `src/zone/{remains,tells,mod}.rs` and `src/assets/mod.rs` with deterministic per-kind environmental remains, including jelly gear/canisters, lightning scorches, heat bottles/carcass, fluff gear/wire and cobweb valuables. Adapt the existing six grinder candles rather than duplicating them; allow only documented footprint overlaps. Depends on persistent remains and catalogue assets. **Done when:** seed IDs/placement are stable, walkability exceptions are tested and representative remains render in release. Plan: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/plans/2026-12-01-zone-persistent-remains.md`.
 - [ ] **[agent-1]** **Validate full-route occlusion and dressing performance.** Check actual visibility in-engine across every corridor and both chapters; terrain-only Julia viewshed is not proof of occlusion by buildings, vegetation or fog. Measure same-device frame-time p99 and VRAM. Depends on dressing loader and completed catalogue. **Done when:** actual hazard-tell coverage is at least 0.9, p99 is within 5% of baseline, and current VRAM tiers are respected. Plan: `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/plans/2026-12-01-zone-ambient-saturation.md`.
 
 ### Responsive avatar and selective ragdolls

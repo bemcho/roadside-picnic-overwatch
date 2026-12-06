@@ -7,6 +7,8 @@
 //! Seeded remains, the earlier stalkers' leftovers at each anomaly, come
 //! from the placement table and are never saved.
 
+pub(crate) mod seeded;
+
 use std::collections::BTreeSet;
 
 use bevy::prelude::*;

@@ -37,6 +37,7 @@ use crate::assets::zone::{ZoneDecal, ZoneProp};
 use crate::player::{Mired, Player};
 use crate::states::AppState;
 use crate::zone::inventory::Weight;
+use crate::zone::remains::seeded::{PIECES, SeededPiece};
 
 use super::base::{LOOSE_PROPS, loose_pillars};
 use super::collision::{Collider, Pillar, Unclimbable};
@@ -474,7 +475,6 @@ impl Tile {
 
 /// The streaming tile a point lies in, as the terrain and scenery tile it
 /// (the bake sorts the rows by it).
-#[cfg(test)]
 pub(crate) fn tile_of(at: Vec2) -> IVec2 {
     (at / super::terrain::TILE_SIZE).floor().as_ivec2()
 }
@@ -537,6 +537,7 @@ const STREAM_TILES: i32 = 2;
 struct DressingTiles {
     root: Entity,
     index: HashMap<IVec2, Tile>,
+    seeded: HashMap<IVec2, Vec<(SeededPiece, Transform)>>,
     active: HashMap<IVec2, Entity>,
 }
 
@@ -566,7 +567,7 @@ impl Plugin for DressingPlugin {
 
 /// Builds the looks' meshes and materials and the dressing's root, and says
 /// once which baked items have no model yet.
-fn start_dressing(mut commands: Commands, kit: kit::KitInputs) {
+fn start_dressing(mut commands: Commands, kit: kit::KitInputs, terrain: Res<Terrain>) {
     if !SKIPPED.is_empty() {
         let skipped: Vec<String> = SKIPPED
             .iter()
@@ -598,9 +599,23 @@ fn start_dressing(mut commands: Commands, kit: kit::KitInputs) {
         .id();
     commands.insert_resource(DressingTiles {
         root,
+        seeded: seeded_index(&terrain),
         index: TILES.iter().map(|tile| (tile.key(), *tile)).collect(),
         active: HashMap::default(),
     });
+}
+
+/// Ground and index the immutable table once on Zone entry; it never uses
+/// the saved, movable dressing row IDs, and never joins the victim log.
+pub(crate) fn seeded_index(terrain: &Terrain) -> HashMap<IVec2, Vec<(SeededPiece, Transform)>> {
+    let mut index = HashMap::<_, Vec<_>>::default();
+    for piece in PIECES {
+        index
+            .entry(tile_of(piece.row.at))
+            .or_default()
+            .push((*piece, piece.pose(terrain)));
+    }
+    index
 }
 
 /// Lays the hangar's loose props (`base::LOOSE_PROPS`) once, with the same
@@ -658,8 +673,8 @@ fn stream_dressing(
     });
     let Some(tile) = neighborhoods(&centers, STREAM_TILES)
         .filter(|key| !tiles.active.contains_key(key))
-        .filter_map(|key| tiles.index.get(&key).copied())
-        .min_by_key(|tile| anchor_distance(tile.key(), &centers))
+        .filter(|key| tiles.index.contains_key(key) || tiles.seeded.contains_key(key))
+        .min_by_key(|key| anchor_distance(*key, &centers))
     else {
         return;
     };
@@ -672,22 +687,37 @@ fn stream_dressing(
             ChildOf(tiles.root),
         ))
         .with_children(|items| {
-            for (id, row) in (tile.start..tile.end).zip(tile.rows()) {
-                if let Some(look) = kit.look(row.look) {
-                    let pose = row.pose(&terrain, look.footprint);
-                    let mut item = items.spawn((Name::new("dressing"), pose));
-                    dress_item(&mut item, row, pose, look);
-                    if carryable(id).is_some() {
-                        item.insert(Carryable {
-                            row: id,
-                            placed: false,
-                        });
+            if let Some(tile) = tiles.index.get(&tile) {
+                for (id, row) in (tile.start..tile.end).zip(tile.rows()) {
+                    if let Some(look) = kit.look(row.look) {
+                        let pose = row.pose(&terrain, look.footprint);
+                        let mut item = items.spawn((Name::new("dressing"), pose));
+                        dress_item(&mut item, row, pose, look);
+                        if carryable(id).is_some() {
+                            item.insert(Carryable {
+                                row: id,
+                                placed: false,
+                            });
+                        }
+                    }
+                }
+            }
+            if let Some(pieces) = tiles.seeded.get(&tile) {
+                for (piece, pose) in pieces {
+                    if let Some(look) = kit.look(piece.row.look) {
+                        let mut item =
+                            items.spawn((Name::new("seeded anomaly remains"), *pose, piece.id));
+                        // No Carryable, Collider or saved ID: these are environmental hints.
+                        look.draw(&mut item);
+                        if matches!(piece.row.look, Look::Symbol(_)) {
+                            item.insert(bevy::light::NotShadowCaster);
+                        }
                     }
                 }
             }
         })
         .id();
-    tiles.active.insert(tile.key(), entity);
+    tiles.active.insert(tile, entity);
 }
 
 /// One item standing at `pose`: its near tier, its far tier as a child, and

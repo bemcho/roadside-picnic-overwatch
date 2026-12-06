@@ -320,6 +320,7 @@ mod tests {
             .insert_resource(DressingTiles {
                 root,
                 index: default(),
+                seeded: default(),
                 active: default(),
             })
             .init_resource::<PlacedProps>()

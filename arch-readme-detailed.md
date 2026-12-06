@@ -685,7 +685,8 @@ sequenceDiagram
   `carrier x z yaw`, `found`, any `remains <id> <kind> <anomaly> <of> <x> <z>
   <yaw> [shape...]` (the `RemainsLog` of `zone/remains.rs`, capped at 24
   victim groups, youngest ids kept; the `carcass` and `scrap` bodies of
-  taken mutants and machines capped apart, per anomaly and in the Zone),
+  taken mutants and machines capped apart, per anomaly and in the Zone;
+  seeded environmental hints are never serialized),
   `fallen <slot>...` (mutants taken for good), `chapter1 done`, `chapter4 done` and `finished`,
   and `surveyed` as a 0/1 string. Remains lines are partitioned out before the
   ordered fields and read wherever they stand; a damaged one is dropped alone
@@ -1788,6 +1789,11 @@ flowchart LR
   B --> R[dressing/rows.rs ROWS TILES BOGS]
   B --> S[zone/stash/rows.rs append-only]
   R --> T[stream_dressing per 128 m tile]
+  D --> E[bake_seeded_remains.py + collider sweep]
+  E --> H[zone/remains/seeded_rows.rs]
+  H --> P[seeded_index: grounded poses once at Zone entry]
+  P --> T
+  T --> Q[SeededId + catalogue meshes, no Collider or Carryable]
   T --> I[spawn_row: pose, tiers, Collider, Describe]
   R --> F[Terrain::footing_at mud] --> M[mire_in_bogs: Mired]
   S --> L[spawn_stashes: Collectible Hoard::Stash]
@@ -1803,7 +1809,13 @@ builds every used look once on `OnEnter(InGame)` from files
 `preload_dressing` put in `PreloadedAssets` (the dead grove alone is a
 `Scene0`); grounding and tooltips read the looks' const pillars, not the
 meshes. Colliders spawn with their tile, since the collision check poses
-every pillar of every collider. The stashes' loot spawns once with the Zone
+every pillar of every collider. The 109 seeded environmental groups
+(225 pieces) use the same kit/stream and separate immutable row/slot
+identities, at most six extra pieces per admitted tile. Their poses are
+cached on entry: the loader and respawn only reconcile saved victims and
+movable props; seeded IDs never enter `RemainsLog` or `Hoard`.
+`wildlife/bodies.rs` still reconciles actual victim records separately.
+The stashes' loot spawns once with the Zone
 (not streamed), so `hide_claimed` sees it when a save loads in place.
 
 ## 7. The stalker, orders and vehicles
