@@ -3027,7 +3027,8 @@ the stalker stands still.
   child, its scene handle and its ghost materials are released rather than
   held by an invisible marker; the aim no longer asks for the scan, which
   stays only as an evictable scan in `GpuScans`: the aim never stamps it
-  shown, so it leaves at once unless another ask keeps it.
+  shown, so once nobody asks for it, it is the first to leave when another scan
+  needs the room (it stays cached while there is no pressure).
   Every mesh of a scene gets a translucent copy of its own paint on
   `WorldInstanceReady` (`ghost_scene`); a mesh that brings no material of its
   own or one not in the assets takes a neutral translucent paint instead, and
