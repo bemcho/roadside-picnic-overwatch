@@ -1977,6 +1977,16 @@ mod tests {
         sizes
     }
 
+    /// The fill and keyline of every drawn segment, in a stable order.
+    fn ink_colours(app: &mut App) -> Vec<(BackgroundColor, BorderColor)> {
+        let world = app.world_mut();
+        world
+            .query_filtered::<(&BackgroundColor, &BorderColor), With<crate::ui::map_pen::StrokeSegment>>()
+            .iter(world)
+            .map(|(fill, border)| (*fill, *border))
+            .collect()
+    }
+
     /// Presses at `from` and moves to `to` (normalized frame positions, 0 the
     /// middle), leaving the button down: a stroke in flight.
     fn start_stroke(app: &mut App, from: Vec2, to: Vec2) {
@@ -2013,6 +2023,14 @@ mod tests {
         point_at(&mut app, Vec2::new(0.1, 0.0));
         app.update();
         assert_eq!(ink_segments(&mut app).len(), 1, "the live segment");
+        assert_eq!(
+            ink_colours(&mut app),
+            vec![(
+                BackgroundColor(ink(crate::world::STROKE_COLOURS[0])),
+                BorderColor::all(ink(KEYLINE))
+            )],
+            "the pen's default orange over the keyline"
+        );
         point_at(&mut app, Vec2::new(0.2, 0.0));
         app.update();
         assert_eq!(ink_segments(&mut app).len(), 2, "the second live segment");

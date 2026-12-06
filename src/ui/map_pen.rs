@@ -608,6 +608,17 @@ mod tests {
     }
 
     #[test]
+    fn the_pen_starts_no_stroke_once_the_map_holds_its_sixty_four() {
+        let mut pen = MapPen::default();
+        let mut strokes = MapStrokes::default();
+        for _ in 0..crate::world::STROKE_CAP {
+            assert!(strokes.place(0, &[Vec2::ZERO, Vec2::ONE]));
+        }
+        assert!(!pen.begin(Vec2::ZERO, &strokes), "the stroke cap");
+        assert!(!pen.drawing());
+    }
+
+    #[test]
     fn a_stroke_is_dropped_unless_two_points_survive_simplification() {
         let mut pen = MapPen::default();
         let mut strokes = MapStrokes::default();

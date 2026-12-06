@@ -109,6 +109,8 @@ pub(crate) use site_covers::SITE_LETTERING;
 pub(crate) use sites::{borscht, garage_pose, golden_sphere_spot};
 #[cfg(test)]
 pub(crate) use sites::{crater_ramp, cut_scan, quarry_ramp};
+#[cfg(test)]
+pub use strokes::STROKE_CAP;
 pub use strokes::{
     MapStrokes, STROKE_COLOURS, STROKE_POINTS, STROKE_TOTAL_POINTS, Stroke, point_to_segment,
     simplify, spaced,
