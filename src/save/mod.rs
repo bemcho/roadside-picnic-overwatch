@@ -1316,6 +1316,45 @@ mod tests {
         );
     }
 
+    /// A playtest walk's scratch save (`walk.sh`'s v1 file) is taken as it
+    /// says, however far the line's feet are above or below the ground there:
+    /// no clamp, no snap and no walk back to the hangar. `rpq walk -x 620 -z 92`
+    /// was thought refused; it is not, and its HUD showed the hangar only
+    /// because the walk itself brought the stalker home.
+    #[test]
+    fn a_walks_scratch_save_puts_the_stalker_where_its_line_says() {
+        use crate::player::move_player;
+
+        let scratch = "roadside-picnic progress 1\nhours 12\nstalker 620 1 92\ncar 848.5 0.45 -104.5 0.3\nsurveyed \n";
+        let saved = Progress::from_text(scratch).expect("the walk's save parses");
+        assert_eq!(saved.stalker, Vec3::new(620.0, 1.0, 92.0));
+        let mut world = restorable();
+        world.init_resource::<ButtonInput<KeyCode>>();
+        world.init_resource::<Messages<Respawn>>();
+        let stalker = world
+            .query_filtered::<Entity, With<Player>>()
+            .single(&world)
+            .expect("stalker");
+        let hangar = crate::player::spawn_transform(world.resource::<Terrain>()).translation;
+        restore(&mut world, saved.clone());
+        assert_eq!(
+            world.get::<Transform>(stalker).expect("pose").translation,
+            saved.stalker,
+            "the line's own point, as saved"
+        );
+        // The next update sets the feet on the ground there, not at the hangar.
+        world.run_system_cached(move_player).expect("movement");
+        let at = world.get::<Transform>(stalker).expect("pose").translation;
+        let ground = world
+            .resource::<Terrain>()
+            .mesh_height_at(Vec2::new(620.0, 92.0));
+        assert!(
+            (at.x - 620.0).abs() < 0.01 && (at.z - 92.0).abs() < 0.01,
+            "put where the line says, not at the hangar {hangar}: {at}"
+        );
+        assert!((at.y - ground).abs() < 0.01, "on the ground there: {at}");
+    }
+
     #[test]
     fn restoring_an_unfinished_chapter_starts_it_over() {
         let mut world = restorable();
