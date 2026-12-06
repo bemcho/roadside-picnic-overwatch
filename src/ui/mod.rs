@@ -138,7 +138,9 @@ const TAKEN_FONT: f32 = 20.0;
 /// How many rescue menu lines the notices are laid out to clear: the title
 /// and up to three entries. Today's Zone offers one or two things to fetch;
 /// a longer list (the panel takes up to nine) rises into a notice that shows
-/// at the same moment, and wants the bottom-centre stack as one column.
+/// at the same moment, and wants the bottom-centre stack as one column. Only
+/// the layout test reads it: the offsets below are the numbers it holds to it.
+#[cfg(test)]
 const NOTICE_CLEARS_RESCUE_LINES: usize = 4;
 /// Above the hint, the vehicle prompt and a menu of `NOTICE_CLEARS_RESCUE_LINES`
 /// lines (96 px at the default line height, no padding): 12 px of air above
