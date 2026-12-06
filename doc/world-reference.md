@@ -1886,7 +1886,10 @@ the stalker stands still.
   let go sinks out, a fallen mutant with no body kept is hidden for good
   (`Downed::gone`), and a load from before its fall raises it on its route
   (`downed::rise`). So after a load or a retry each mutant is either alive or
-  lying, never both. *Refill*: the mutants are a fixed set spawned once per
+  lying, never both. The seeded environmental birds, skeletons and other
+  hints described under **Anomalies** are static catalogue models, not
+  slotted wildlife or machine victims: no feed, fallen slot, flies, or
+  retained-body record. *Refill*: the mutants are a fixed set spawned once per
   entry to the Zone (a few dozen patrols from `spawn_routes`: five set
   pieces, one per third landmark in the Zone and a 4 by 9 grid, where a
   route fits); nothing respawns an anomaly victim,
@@ -2396,6 +2399,91 @@ the stalker stands still.
   | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; pillars of vapor on one patch in three, 1-4 small pet clouds hovering at 2 m on the other two (see below), no fog cover; steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
   | Crawling shimmer | a refracting lump of air drifting ±45 m, by its row's size and pace (below) | ticks like a clock, as fast as it drifts | takes whatever moves |
 
+  **Environmental remains** (`zone/remains/seeded.rs`, generated
+  `seeded_rows.rs`): an independent, immutable hint catalogue, not part of
+  a phenomenon's procedural tell or its saved victims. Of the 773 rows,
+  **109 carry 225 pieces**. The kind chooses a recipe; fixed row/slot hashes
+  choose admission (15% candidates for ordinary kinds; all candidates for rare
+  kinds), bearing and yaw. A group is omitted if its whole recipe cannot fit.
+  `tools/bake_seeded_remains.py` bakes once from the save-order world dump
+  (including linked bolt segments), terrain masks and completed collider
+  sweep. Regenerate from a single revision in an exclusively owned build checkout (or the serialized build
+  queue):
+
+  ```sh
+  export WORLD_DUMP_DIR="$PWD/target/world-dump"
+  export CARGO_TARGET_DIR="$PWD/target" CARGO_BUILD_BUILD_DIR="$PWD/target"
+  mkdir -p "$WORLD_DUMP_DIR"
+  cargo test --release dump_ -- --ignored
+  cargo run --profile playtest -- --dump-colliders "$WORLD_DUMP_DIR/colliders.csv"
+  python3 tools/bake_seeded_remains.py "$WORLD_DUMP_DIR" "$WORLD_DUMP_DIR/colliders.csv"
+  ```
+
+  The generator reads the dump's `anomalies.csv`, `masks/{meta.json,field.bin,masks.bin}`,
+  `dressing_pillars.csv` and the specified complete collider sweep. Its
+  generated header records the source revisions and a 64-bit FNV-1a digest
+  of the canonical anomaly CSV data lines (one LF after each row, no
+  header or comments). The live placement test recomputes the same text and
+  digest, so a changed or appended anomaly requires a rebake. The generator
+  refuses a world dump whose files name different revisions and a collider
+  sweep of another revision than the dump (the game writes that revision
+  from `git rev-parse HEAD` in its working directory, so run the sweep from
+  the checkout the dump came from). Bake from a clean checkout: a dirty one is
+  named `SHA-dirty`, which refuses a sweep taken after an untracked file
+  appeared and cannot tell two dirty states apart.
+
+  | Kind | Rows | Pieces per group |
+  |---|---:|---|
+  | Mosquito bald | 45 | Flattened bird, partial skeleton |
+  | Meat grinder | 2 | Six candle figures, existing relative pattern |
+  | Witch's jelly | 4 | Softened boot, lead canister |
+  | Burning fluff | 6 | Rubber suit, metal scrap (wire placeholder) |
+  | Silver cobweb | 1 | Ampoules, ceramic container (valuables placeholder) |
+  | Merry ghost | 20 | Papers and boards, cracked mask |
+  | Shadow | 1 | Boot pair |
+  | Green lightning | 9 | Fern scorch decal on ground, boot pair |
+  | Heat patch | 13 | Burst bottles, bird carcass |
+  | Crawling shimmer | 8 | Metal scrap, cracked mask at home footprint |
+
+  Placement targets 2–4 m radially from the footprint rim; the actual
+  distance to the owning footprint is 1–4 m (linked bolt segments can
+  shorten it), except for the two cases below. Each piece is at least 1 m
+  off every other footprint, away from roads, deep
+  water, woods, the hangar yard and static collider pillars (1.1 m bake
+  buffer). Rare kinds may lie in a site's clearance mask, but not on its
+  solids. The live placement regression checks the Zone/yard and terrain
+  masks, actual linked footprint edges and posed site, scenery, rock and
+  dressing pillars (1.1 m clearance with 1 cm tolerance for dump rounding,
+  without streaming the world).
+  The bake rejects steep or wet terrain using a conservative four-by-four
+  sample neighborhood. The only permitted overlaps with the owning
+  anomaly are:
+
+  | Exception | Placement |
+  |---|---|
+  | Heat patch's bird carcass | Inside at 65% of the directional radius; bottles outside |
+  | Grinder's candle figures | May be inside, but the six-piece historical pattern must stay together and off roads; both baked groups are outside |
+
+  The 2026-12-01 removal of procedural ground marks remains in force.
+  The grinder's old six offsets and turns (row index, 1.9 rad step, hash
+  salt 41) are used as an actual environmental prop cluster, not a second
+  tell. All seven grinders sit on roads: the two groups that pass clearance
+  translate together onto their verges, preserving their pattern; the other
+  five have no clear group within 10 m. No seeded hint has a collider or
+  a collectible ID. The scorch is an atlas quad tilted to local ground,
+  0.08 m up. At Zone entry each baked row samples `Terrain::mesh_height_at`
+  once for its pose and joins the same 128 m tile index as models and
+  particles, including tiles with neither of those. The
+  existing dressing stream admits at most one tile per frame, within two
+  tiles of an anchor: at most six additional pieces, twelve mesh entities
+  (near/far tiers), plus the shared tile parent if new. A single anchor's
+  densest 5×5 neighborhood is centred on tile (-1, -1) and holds 33 pieces
+  (59 mesh entities, regression-tested from the rows); their shared
+  models follow the small-prop catalogue budgets, and no new GLB is loaded.
+  Position and identity are unaffected by death, load, or tile admission,
+  and never use the victim log or its 24-group cap. See **Zone models** and
+  **Saves**.
+
   Walking creatures independently sense the grinder, bald, bolt, jelly,
   heat and ghost in roughly two cases out of three (per creature, not per
   pack or per anomaly). Their footprints' keep-outs beyond the edge are
@@ -2580,8 +2668,8 @@ the stalker stands still.
   bolt's `link` its partner's index); tests pin rows 0-40
   (`the_hand_placed_rows_never_move`) and the batch
   (`the_committed_rows_never_move`), and a saved find in the batch is found
-  again on loading. Each new row takes its seeded remains and sounds from its
-  kind, as every row does. One gap is left: the fluff at index 65 and the heat
+  again on loading. Each row takes its sounds from its kind; the sparse
+  environmental remains are baked separately, as described above. One gap is left: the fluff at index 65 and the heat
   patch at 85, by the railway south of the level crossing and some 290 m off
   Chapter 4's walk, leave 5.5 m between their edges.
   **The maze** (`src/zone/maze.rs`, generated `zone/maze/plugs.rs`; user
@@ -2726,9 +2814,10 @@ the stalker stands still.
   Rust tables, never parsed at runtime (fixed data; no file system on the
   web; type-checked against `ZoneProp`/`ZoneDecal`; `DIGEST`, FNV-1a over
   the rows, fails a test on a hand edit). The rows are sorted by 128 m
-  tile; `DressingPlugin` streams them around every `StreamAnchor` within 2
-  tiles (one tile spawned a frame, nearest first; tiles leaving are
-  despawned), each item grounded on the lowest `mesh_height_at` under its
+  tile; at Zone entry `tile_index` joins their ranges with particle spots
+  and cached seeded remains poses. `DressingPlugin` streams that union
+  around every `StreamAnchor` within 2 tiles (one tile spawned a frame,
+  nearest first; tiles leaving are despawned whole), each model item grounded on the lowest `mesh_height_at` under its
   collider's footprint corners plus its baked rise (quarry machines sunk
   0.8 m, searchlights on the tower roof at 8.76 m, wall marks at 1.6 m;
   any other row's rise is the 8 m dump grid's error and dropped). Tiers by size
@@ -3328,7 +3417,10 @@ the stalker stands still.
   stock, pylons, the watchtower and the lift near ≤ 12,000 (≤ 2048 px), far
   ≤ 1,500; the station wagon near ≤ 48,000 (≤ 2048 px), far ≤ 2,000; the
   warehouse near ≤ 60,000, far ≤ 6,000. No zone model is a
-  landmark, so none has a `uhd/` tier. The sources and uncompressed tiers
+  landmark, so none has a `uhd/` tier. The 225 seeded environmental remains
+  share these small-prop tiers and the existing scorch atlas through
+  `DressingKit`; no additional asset files. Wire and cobweb valuables
+  have catalogue placeholders queued in `todo-tripo3d.md`. The sources and uncompressed tiers
   are in the assets workspace's `models/zone/`.
   - Warehouse: the Tripo shed (open steel frame, gantry, crates) the game
     once loaded, restored from the workspace's grounded medium model by
@@ -4840,7 +4932,9 @@ the stalker stands still.
   the youngest ids (`RemainsLog::insert`, whatever the order they come in, so
   an evicted group never comes back); the bodies are capped apart, per
   anomaly (3 carcasses, 2 wrecks) and in the Zone (48 carcasses, 24 wrecks),
-  so they never push out a person's remains. A person's death lays its record
+  so they never push out a person's remains. The seeded environmental remains
+  are baked separately and never enter `RemainsLog`, its caps, the save
+  text or the load/merge path. A person's death lays its record
   from the `DeathOutcome` at the motion's beat (`record_deaths`, under
   `next_id`, at the body's resting `position` and `yaw`, no shape, its anomaly
   row the one in the `Cause::Anomaly` that killed, never `anomaly_index`),

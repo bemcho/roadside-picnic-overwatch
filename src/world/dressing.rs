@@ -38,6 +38,7 @@ use crate::assets::zone::{ZoneDecal, ZoneProp};
 use crate::player::{Mired, Player};
 use crate::states::AppState;
 use crate::zone::inventory::Weight;
+use crate::zone::remains::seeded::{PIECES, SeededPiece};
 
 use super::base::{LOOSE_PROPS, loose_pillars};
 use super::collision::{Collider, Pillar, Unclimbable};
@@ -533,14 +534,15 @@ pub(crate) fn in_bog(at: Vec2) -> bool {
 /// (`Reach::Large`, 175 m past the 75 m tactical reach) stays inside them.
 const STREAM_TILES: i32 = 2;
 
-/// A tile can contain models, particles, or both.
+/// A tile can contain any combination of models, particles and seeded remains.
 #[derive(Default)]
-struct TileContents {
+pub(crate) struct TileContents {
     models: Option<Tile>,
     particles: Vec<particles::ParticleRow>,
+    pub(crate) seeded: Vec<(SeededPiece, Transform)>,
 }
 
-fn tile_index() -> HashMap<IVec2, TileContents> {
+pub(crate) fn tile_index(terrain: &Terrain) -> HashMap<IVec2, TileContents> {
     let mut index = HashMap::default();
     for tile in TILES {
         index.insert(
@@ -553,6 +555,15 @@ fn tile_index() -> HashMap<IVec2, TileContents> {
     }
     for row in particles::PARTICLES {
         index.entry(row.tile()).or_default().particles.push(row);
+    }
+    // Ground and index the immutable table once on Zone entry; it never uses
+    // the saved, movable dressing row IDs, and never joins the victim log.
+    for piece in PIECES {
+        index
+            .entry(tile_of(piece.row.at))
+            .or_default()
+            .seeded
+            .push((*piece, piece.pose(terrain)));
     }
     index
 }
@@ -606,7 +617,7 @@ impl Plugin for DressingPlugin {
 
 /// Builds the looks' meshes and materials and the dressing's root, and says
 /// once which baked items have no model yet.
-fn start_dressing(mut commands: Commands, kit: kit::KitInputs) {
+fn start_dressing(mut commands: Commands, kit: kit::KitInputs, terrain: Res<Terrain>) {
     let skipped: Vec<_> = remaining_skips().collect();
     if !skipped.is_empty() {
         warn!(
@@ -644,9 +655,73 @@ fn start_dressing(mut commands: Commands, kit: kit::KitInputs) {
         .id();
     commands.insert_resource(DressingTiles {
         root,
-        index: tile_index(),
+        index: tile_index(&terrain),
         active: HashMap::default(),
     });
+}
+
+/// Exercise the real tile admission system in a save-writer test app, with
+/// catalogue handles stubbed so neither a renderer nor asset IO is needed.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn stage_seeded_tile(app: &mut App) -> IVec2 {
+    let piece = PIECES.first().expect("seeded table");
+    let tile = tile_of(piece.row.at);
+    let world = app.world_mut();
+    let index = tile_index(world.resource::<Terrain>());
+    let root = world
+        .spawn((Transform::IDENTITY, Visibility::default()))
+        .id();
+    world.spawn((
+        StreamAnchor,
+        Transform::from_translation(piece.row.at.extend(0.0).xzy()),
+    ));
+    app.insert_resource(DressingKit::test_seeded_kit(std::iter::empty()))
+        .init_resource::<particles::LeafKit>()
+        .insert_resource(DressingTiles {
+            root,
+            index,
+            active: HashMap::default(),
+        })
+        .add_systems(PreUpdate, stream_dressing);
+    tile
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn assert_seeded_tile_inert(world: &mut World, tile: IVec2) {
+    use super::wildlife::{Downed, FallenDogGround, Lies, MutantSlot, Swarm};
+    use crate::zone::{collect::Collectible, remains::seeded::SeededId};
+    let admitted: Vec<_> = world
+        .query::<(Entity, &SeededId)>()
+        .iter(world)
+        .map(|(entity, id)| (entity, *id))
+        .collect();
+    let expected: Vec<_> = PIECES
+        .iter()
+        .filter(|p| tile_of(p.row.at) == tile)
+        .map(|p| p.id)
+        .collect();
+    assert!(!expected.is_empty());
+    assert_eq!(admitted.len(), expected.len());
+    for (entity, id) in admitted {
+        assert!(expected.contains(&id));
+        let item = world.entity(entity);
+        assert!(item.contains::<Mesh3d>(), "admitted {id:?}");
+        let mut stack = vec![entity];
+        while let Some(entity) = stack.pop() {
+            let item = world.entity(entity);
+            assert!(!item.contains::<Collectible>());
+            assert!(!item.contains::<Carryable>());
+            assert!(!item.contains::<Collider>());
+            assert!(!item.contains::<Lies>());
+            assert!(!item.contains::<Downed>());
+            assert!(!item.contains::<FallenDogGround>());
+            assert!(!item.contains::<MutantSlot>());
+            assert!(!item.contains::<Swarm>());
+            if let Some(children) = item.get::<Children>() {
+                stack.extend(children.iter());
+            }
+        }
+    }
 }
 
 /// Lays the hangar's loose props (`base::LOOSE_PROPS`) once, with the same
@@ -687,7 +762,8 @@ fn stop_dressing(mut commands: Commands) {
 
 /// Keeps the dressing's tiles within `STREAM_TILES` of every anchor: drops
 /// the tiles that left, and spawns at most one new tile a frame, nearest an
-/// anchor first (a tile holds at most 160 rows).
+/// anchor first (a tile holds at most 160 model rows, plus particles and
+/// seeded remains).
 fn stream_dressing(
     mut commands: Commands,
     anchors: Query<&Transform, With<StreamAnchor>>,
@@ -733,6 +809,17 @@ fn stream_dressing(
                                 placed: false,
                             });
                         }
+                    }
+                }
+            }
+            for (piece, pose) in &contents.seeded {
+                if let Some(look) = kit.look(piece.row.look) {
+                    let mut item =
+                        items.spawn((Name::new("seeded anomaly remains"), *pose, piece.id));
+                    // No Carryable, Collider or saved ID: these are environmental hints.
+                    look.draw(&mut item);
+                    if matches!(piece.row.look, Look::Symbol(_)) {
+                        item.insert(bevy::light::NotShadowCaster);
                     }
                 }
             }

@@ -685,7 +685,8 @@ sequenceDiagram
   `carrier x z yaw`, `found`, any `remains <id> <kind> <anomaly> <of> <x> <z>
   <yaw> [shape...]` (the `RemainsLog` of `zone/remains.rs`, capped at 24
   victim groups, youngest ids kept; the `carcass` and `scrap` bodies of
-  taken mutants and machines capped apart, per anomaly and in the Zone),
+  taken mutants and machines capped apart, per anomaly and in the Zone;
+  seeded environmental hints are never serialized),
   `fallen <slot>...` (mutants taken for good), `chapter1 done`, `chapter4 done` and `finished`,
   and `surveyed` as a 0/1 string. Remains lines are partitioned out before the
   ordered fields and read wherever they stand; a damaged one is dropped alone
@@ -1788,9 +1789,14 @@ flowchart LR
   B --> R[dressing/rows.rs ROWS TILES BOGS]
   B --> S[zone/stash/rows.rs append-only]
   B --> P[dressing/particles/rows.rs]
-  R --> T[stream_dressing per 128 m tile]
-  P --> T
+  R --> U[tile_index: union, grounded seeded poses once at Zone entry]
+  P --> U
+  D --> G[bake_seeded_remains.py + collider sweep]
+  G --> H[zone/remains/seeded_rows.rs]
+  H --> U
+  U --> T[stream_dressing per 128 m tile]
   T --> E[LeafKit shared mesh or Swarm::FOREVER]
+  T --> Q[SeededId + catalogue meshes, no Collider or Carryable]
   T --> I[spawn_row: pose, tiers, Collider, Describe]
   R --> F[Terrain::footing_at mud] --> M[mire_in_bogs: Mired]
   S --> L[spawn_stashes: Collectible Hoard::Stash]
@@ -1799,24 +1805,30 @@ flowchart LR
 Why baked: the rows are fixed data, so parsing and checking them on every
 entry would break "precalculate once", and the web build reads no files;
 the generated Rust is type-checked and digest-pinned (`tests.rs`). Why a
-stream of its own and not `scenery`: the dressing's tiles are sparse (123
-of the map's), its items are instanced single-primitive meshes rather than
-scene trees, and its tier bands differ by size (`Reach`). `KitInputs`
+stream of its own and not `scenery`: the dressing's tiles are sparse, its
+items are instanced single-primitive meshes rather than scene trees, and its tier bands differ by size (`Reach`). `KitInputs`
 builds every used look once on `OnEnter(InGame)` from files
 `preload_dressing` put in `PreloadedAssets` (the dead grove alone is a
 `Scene0`); grounding and tooltips read the looks' const pillars, not the
 meshes. Colliders spawn with their tile, since the collision check poses
-every pillar of every collider. `tile_index` joins the model ranges with
-particle spots without changing model row IDs, so even a particle-only
-tile streams. `particles::prepare_leaves` builds one static lit mesh and
-extended material. `leaf_fall.wesl` moves its vertices and normals using
-one shared, fixed-size wind buffer updated by `flutter_leaves` after
+every pillar of every collider. `tile_index` joins the model ranges,
+particle spots and cached seeded poses without changing model row IDs.
+Even a particle-only or seeded-only tile streams, with one admission per
+frame across the union. `particles::prepare_leaves` builds one static lit
+mesh and extended material. `leaf_fall.wesl` moves its vertices and normals
+using one shared, fixed-size wind buffer updated by `flutter_leaves` after
 `blow_wind`; pause holds the running wind clock and settles motion
 vectors. No mesh updates. A fly row uses `Swarm::FOREVER` and the wildlife
 `dress_swarms` / `buzz_swarms` systems plus the existing audio voice
-selector, without a carcass or persistent remains. Hierarchical tile
-despawn removes both effects and the flies' children. The stashes' loot spawns once with the Zone
-(not streamed), so `hide_claimed` sees it when a save loads in place.
+selector, without a carcass or persistent remains. The 109 seeded
+environmental groups (225 pieces) use the same kit/stream and separate
+immutable row/slot identities, at most six extra pieces per admitted tile.
+Their poses are cached on entry: the loader and respawn only reconcile
+saved victims and movable props; seeded IDs never enter `RemainsLog` or
+`Hoard`. `wildlife/bodies.rs` still reconciles actual victim records
+separately. Hierarchical tile despawn removes models, seeded pieces,
+both particle effects and the flies' children. The stashes' loot spawns
+once with the Zone (not streamed), so `hide_claimed` sees it when a save loads in place.
 
 ## 7. The stalker, orders and vehicles
 

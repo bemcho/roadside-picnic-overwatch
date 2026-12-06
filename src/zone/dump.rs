@@ -22,7 +22,7 @@ const PROP_HEADER: &str = "prop,near,far,scale,origin,near_bytes,far_bytes";
 /// linked bolt's partner row (empty when alone), then its outline: the
 /// farthest it reaches and the harmonics (`Footprint`: the reach toward
 /// bearing θ, from +X toward +Z, is radius·(1 + Σ a_k·cos(kθ + p_k)).
-fn anomaly_rows(all: &[Placement]) -> Vec<String> {
+pub(super) fn anomaly_rows(all: &[Placement]) -> Vec<String> {
     all.iter()
         .enumerate()
         .map(|(index, placement)| {

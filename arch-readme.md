@@ -540,9 +540,11 @@ Horizon sample grid: 16 m
 
 The async landscape build prepares coarse scenic terrain and all site/scenery
 layouts up front. Nearby ground tiles swap to their detailed mesh on demand.
-Collision, imported trees, plants and the Zone's dressing (`world::dressing`,
-baked from DressingLab into `dressing/rows.rs`, two tiles around each anchor) stream around the player in a 3x3 tile
-neighborhood rather than following the distant visual range. Every streamed
+Collision, imported trees and plants stream around the player in a 3x3 tile
+neighborhood rather than following the distant visual range. The Zone's
+dressing (`world::dressing`) streams a single index of baked model ranges,
+particle spots and cached seeded remains poses within two tiles of each
+anchor, admitting at most one tile per frame. Every streamed
 system caps its work per frame, so crossing into a new tile never stalls one:
 `stream_scenery` spawns at most one new tile per frame, nearest an anchor
 first, and marks tiles that left `Unloading`; `unload_stale_tiles` despawns

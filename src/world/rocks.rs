@@ -217,6 +217,16 @@ fn country(terrain: &Terrain, placed: &mut Vec<Placed>) {
     }
 }
 
+#[cfg(test)]
+pub(super) fn posed_rock_pillars(terrain: &Terrain) -> Vec<Pillar> {
+    let mut pillars = Vec::new();
+    for placed in scatter(terrain) {
+        pillars
+            .extend(Collider(KIT[placed.rock].pillars).posed(&GlobalTransform::from(placed.pose)));
+    }
+    pillars
+}
+
 /// Every rock on the map, roadside ones first.
 fn scatter(terrain: &Terrain) -> Vec<Placed> {
     let mut placed = Vec::new();

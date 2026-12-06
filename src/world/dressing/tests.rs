@@ -6,6 +6,37 @@ use crate::zone::field::footprint_offset;
 use crate::zone::placements;
 
 #[test]
+fn seeded_streaming_neighborhood_budget() {
+    let mut tiles = HashMap::<IVec2, (usize, usize)>::default();
+    for piece in PIECES {
+        let (pieces, meshes) = tiles.entry(tile_of(piece.row.at)).or_default();
+        *pieces += 1;
+        *meshes += match piece.row.look {
+            Look::Prop(prop) => 1 + usize::from(prop.model().far.is_some()),
+            Look::Symbol(_) => 1,
+            _ => panic!("unexpected seeded look"),
+        };
+    }
+    let centers: Vec<_> = tiles.keys().copied().collect();
+    let mut max_pieces = 0;
+    let mut max_meshes = 0;
+    let mut documented_center = (0, 0);
+    for center in neighborhoods(&centers, STREAM_TILES) {
+        let (pieces, meshes) = neighborhoods(&[center], STREAM_TILES)
+            .filter_map(|tile| tiles.get(&tile))
+            .fold((0, 0), |(p, m), (pieces, meshes)| (p + pieces, m + meshes));
+        max_pieces = max_pieces.max(pieces);
+        max_meshes = max_meshes.max(meshes);
+        if center == IVec2::new(-1, -1) {
+            documented_center = (pieces, meshes);
+        }
+    }
+    assert_eq!(tiles.values().map(|&(pieces, _)| pieces).max(), Some(6));
+    assert_eq!((max_pieces, max_meshes), (33, 59));
+    assert_eq!(documented_center, (33, 59));
+}
+
+#[test]
 fn the_baked_rows_match_their_digest() {
     assert_ne!(rows::SOURCE, "", "baked from a DressingLab run");
     assert_eq!(bake::digest(&ROWS), rows::DIGEST, "rows.rs was hand-edited");
@@ -251,7 +282,7 @@ fn particle_rows_match_their_digest_and_current_static_world() {
 
 #[test]
 fn particle_tiles_index_each_row_once_in_its_own_tile() {
-    let index = tile_index();
+    let index = tile_index(&Terrain::new());
     let mut indexed = 0;
     for (key, contents) in &index {
         for row in &contents.particles {
@@ -316,6 +347,7 @@ fn particle_tiles_stream_unload_and_readmit_models_and_fly_children() {
                     TileContents {
                         models,
                         particles: vec![leaf, fly],
+                        ..default()
                     },
                 )]),
                 active: default(),
@@ -376,5 +408,125 @@ fn particle_tiles_stream_unload_and_readmit_models_and_fly_children() {
         assert_ne!(new_tile, tile);
         app.update();
         assert_eq!(inspect(app.world()).0, new_tile, "no duplicate admission");
+    }
+}
+
+#[test]
+fn union_tiles_admit_evict_and_readmit_all_three_kinds() {
+    use crate::world::{Swarm, wildlife::dress_swarms};
+    use crate::zone::remains::seeded::SeededId;
+    use bevy::render::storage::ShaderBuffer;
+
+    let terrain = Terrain::new();
+    let index = tile_index(&terrain);
+    let keys = [
+        (false, false, true),
+        (false, true, false),
+        (true, true, true),
+    ]
+    .map(|kinds| {
+        *index
+            .iter()
+            .filter(|(_, tile)| {
+                (
+                    tile.models.is_some(),
+                    !tile.particles.is_empty(),
+                    !tile.seeded.is_empty(),
+                ) == kinds
+            })
+            .min_by_key(|(key, _)| (key.x, key.y))
+            .expect("a baked tile of each composition")
+            .0
+    });
+
+    let mut app = App::new();
+    let root = app
+        .world_mut()
+        .spawn((Transform::IDENTITY, Visibility::default()))
+        .id();
+    app.init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .init_resource::<Assets<particles::LeafMaterial>>()
+        .init_resource::<Assets<ShaderBuffer>>()
+        .insert_resource(terrain)
+        .insert_resource(DressingKit::test_seeded_kit(
+            ROWS.iter().map(|row| row.look),
+        ))
+        .insert_resource(DressingTiles {
+            root,
+            index,
+            active: default(),
+        })
+        .add_systems(Startup, particles::prepare_leaves)
+        .add_systems(Update, (stream_dressing, dress_swarms).chain());
+
+    for key in keys {
+        let at = (key.as_vec2() + Vec2::splat(0.5)) * crate::world::terrain::TILE_SIZE;
+        let anchor = app
+            .world_mut()
+            .spawn((StreamAnchor, Transform::from_xyz(at.x, 0.0, at.y)))
+            .id();
+        let inspect = |world: &World| {
+            let tiles = world.resource::<DressingTiles>();
+            assert_eq!(tiles.active.len(), 1, "one tile per frame");
+            let tile = tiles.active[&key];
+            let contents = &tiles.index[&key];
+            let children = world.get::<Children>(tile).expect("tile children").to_vec();
+            let models = contents.models.map_or(0, |model| model.rows().len());
+            assert_eq!(
+                children.len(),
+                models + contents.particles.len() + contents.seeded.len()
+            );
+            for (piece, pose) in &contents.seeded {
+                let entity = children
+                    .iter()
+                    .copied()
+                    .find(|&entity| world.get::<SeededId>(entity) == Some(&piece.id))
+                    .expect("seeded piece");
+                assert_eq!(world.get::<Transform>(entity), Some(pose));
+            }
+            assert_eq!(
+                children
+                    .iter()
+                    .copied()
+                    .filter(|&entity| world.get::<Swarm>(entity).is_some()
+                        || world
+                            .get::<MeshMaterial3d<particles::LeafMaterial>>(entity)
+                            .is_some())
+                    .count(),
+                contents.particles.len()
+            );
+            let mut entities = vec![tile];
+            let mut next = 0;
+            while next < entities.len() {
+                if let Some(children) = world.get::<Children>(entities[next]) {
+                    entities.extend(children.iter());
+                }
+                next += 1;
+            }
+            entities
+        };
+        app.update();
+        let first = inspect(app.world());
+        app.world_mut().despawn(anchor);
+        app.update();
+        assert!(app.world().resource::<DressingTiles>().active.is_empty());
+        assert!(
+            first
+                .iter()
+                .all(|&entity| app.world().get_entity(entity).is_err()),
+            "all descendants evicted"
+        );
+        let anchor = app
+            .world_mut()
+            .spawn((StreamAnchor, Transform::from_xyz(at.x, 0.0, at.y)))
+            .id();
+        app.update();
+        let second = inspect(app.world());
+        assert_ne!(first[0], second[0]);
+        assert_eq!(first.len(), second.len(), "same composition on readmission");
+        app.world_mut().despawn(anchor);
+        app.update();
+        assert!(app.world().resource::<DressingTiles>().active.is_empty());
     }
 }

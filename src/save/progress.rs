@@ -837,6 +837,18 @@ mod tests {
     }
 
     #[test]
+    fn seeded_remains_old_save_round_trips() {
+        let old = Progress::from_text(V2_WITHOUT_REMAINS).expect("an old save");
+        assert_eq!(
+            old.to_text(),
+            V2_WITHOUT_REMAINS
+                .replace("chapter1", "sites\nchapter1")
+                .replace("surveyed ", "nuts 60\nsurveyed "),
+        );
+        assert_eq!(Progress::from_text(&old.to_text()), Some(old));
+    }
+
+    #[test]
     fn a_persons_death_record_reads_back_from_the_save() {
         use crate::player::{Cause, DeathMotion, DeathOutcome, Who};
         use crate::zone::AnomalyKind;

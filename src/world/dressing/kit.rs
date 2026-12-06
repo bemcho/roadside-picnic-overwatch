@@ -57,9 +57,12 @@ impl Look {
 /// The looks the baked rows use, each once.
 fn used_looks() -> Vec<Look> {
     let mut looks: Vec<Look> = Vec::new();
-    for row in &ROWS {
-        if !looks.contains(&row.look) {
-            looks.push(row.look);
+    let seeded = crate::zone::remains::seeded::PIECES
+        .iter()
+        .map(|piece| piece.row.look);
+    for look in ROWS.iter().map(|row| row.look).chain(seeded) {
+        if !looks.contains(&look) {
+            looks.push(look);
         }
     }
     looks
@@ -192,6 +195,30 @@ impl DressingKit {
                 size: None,
             },
         )]))
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_seeded_kit(extra: impl IntoIterator<Item = Look>) -> Self {
+        Self(
+            crate::zone::remains::seeded::PIECES
+                .iter()
+                .map(|piece| piece.row.look)
+                .chain(extra)
+                .flat_map(|look| {
+                    let mut kit = Self::test_kit(look);
+                    if let Look::Prop(prop) = look
+                        && prop.model().far.is_some()
+                        && let Some(LookKit {
+                            draw: Draw::Mesh { far, .. },
+                            ..
+                        }) = kit.0.get_mut(&look)
+                    {
+                        *far = Some((Handle::default(), Handle::default()));
+                    }
+                    kit.0
+                })
+                .collect(),
+        )
     }
 
     /// The look's kit; `None` when its file failed to load.

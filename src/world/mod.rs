@@ -6,7 +6,7 @@ mod canopy;
 mod collision;
 mod cordon;
 mod crush;
-mod dressing;
+pub(crate) mod dressing;
 #[cfg(test)]
 mod dump;
 mod explosions;
@@ -74,7 +74,8 @@ pub(crate) use dressing::{Carryable, DressingKit, baked_spot, carryable, resolve
 pub(crate) use dressing::{heft, prop_spots, row_count as dressing_row_count};
 #[cfg(test)]
 pub(crate) use dump::{
-    Ground, grade, in_yard, metal_distance, near_site, polyline_distance, zone_footprints,
+    Ground, grade, in_yard, metal_distance, near_site, polyline_distance, seeded_clearance_pillars,
+    zone_footprints,
 };
 pub(crate) use explosions::Blast;
 pub(crate) use footing::contact_under;
