@@ -1,4 +1,4 @@
-//! Sparse, decorative wildlife using shared skinned meshes.
+//! Sparse wildlife using shared skinned meshes, with lethal Zone encounters.
 
 mod bodies;
 mod downed;
@@ -68,7 +68,7 @@ fn machine_steps() -> ScheduleConfigs<ScheduleSystem> {
 pub(super) fn mutant_steps() -> ScheduleConfigs<ScheduleSystem> {
     (
         move_mutants,
-        take_mutants,
+        take_mutants.after(move_wildlife),
         machine_steps(),
         bodies::keep_mutants,
         bodies::keep_wrecks,
@@ -124,6 +124,11 @@ impl Kind {
             self,
             Self::Skyglider | Self::Hawk | Self::Heron | Self::Owl | Self::Raven | Self::Sparrow
         )
+    }
+
+    /// The ordinary walking animals (not perching birds or stationary chameleons).
+    fn is_ground_walker(self) -> bool {
+        matches!(self, Self::Frostwolf | Self::Hexadeer)
     }
 
     /// The Zone's machines, marching on the Perimeter (`machines.rs`).
@@ -295,11 +300,21 @@ pub(super) fn spawn_wildlife(
     commands
         .spawn((WorldRoot, Transform::IDENTITY, Visibility::default()))
         .with_children(|wildlife| {
-            for (kind, route) in ground_routes(&terrain).into_iter().chain([yard_mecha()]) {
-                spawn_creature(wildlife, &models, &terrain, kind, route, None);
+            // Reserve distinct save slots without renumbering any existing mutant.
+            for (slot, (kind, route)) in (1000_u16..).zip(ground_routes(&terrain)) {
+                let mut creature = spawn_creature(wildlife, &models, &terrain, kind, route, None);
+                if zone_walker(kind, route) {
+                    creature.insert(mutants::MutantSlot(slot));
+                }
             }
-            for (kind, route) in perimeter_herd(&terrain) {
-                spawn_seen(wildlife, &models, &terrain, (kind, route, None), HERD_VIEW);
+            let (kind, route) = yard_mecha();
+            spawn_creature(wildlife, &models, &terrain, kind, route, None);
+            for (slot, (kind, route)) in (2000_u16..).zip(perimeter_herd(&terrain)) {
+                let mut creature =
+                    spawn_seen(wildlife, &models, &terrain, (kind, route, None), HERD_VIEW);
+                if zone_walker(kind, route) {
+                    creature.insert(mutants::MutantSlot(slot));
+                }
             }
             for (kind, route, flight) in flight_routes(&terrain) {
                 spawn_creature(wildlife, &models, &terrain, kind, route, Some(flight));
@@ -329,6 +344,12 @@ pub(super) fn spawn_wildlife(
         });
     commands.insert_resource(models);
     commands.insert_resource(Waves::default());
+}
+
+fn zone_walker(kind: Kind, route: Route) -> bool {
+    kind.is_ground_walker()
+        && route.center.abs().max_element() < HALF_SIZE
+        && super::cordon::in_zone(route.center)
 }
 
 fn ground_routes(terrain: &Terrain) -> Vec<(Kind, Route)> {
@@ -921,6 +942,92 @@ pub(in crate::world) mod tests {
                 .any(|child| world.get::<WorldAssetRoot>(child).is_some()),
             "the dog must spawn its own glTF scene"
         );
+    }
+
+    #[test]
+    fn real_zone_walking_creatures_have_a_stable_two_thirds_sensing_split() {
+        let terrain = Terrain::new();
+        let seeds = || {
+            let (routes, anchor) = mutants::spawn_routes(&terrain);
+            let creatures = routes
+                .into_iter()
+                .chain(
+                    ground_routes(&terrain)
+                        .into_iter()
+                        .chain(perimeter_herd(&terrain))
+                        .filter(|&(kind, route)| zone_walker(kind, route)),
+                )
+                .map(|(kind, route)| {
+                    (
+                        kind,
+                        route.center,
+                        route.phase,
+                        Wildlife::new(kind, route, None).senses_anomalies,
+                        route.radius,
+                        route.speed,
+                    )
+                })
+                .collect::<Vec<_>>();
+            (creatures, anchor)
+        };
+        let (creatures, anchor) = seeds();
+        assert_eq!(creatures, seeds().0);
+        let sensing = creatures.iter().filter(|creature| creature.3).count();
+        println!("Zone creatures: {sensing}/{} sense", creatures.len());
+        let fraction = sensing as f32 / creatures.len() as f32;
+        assert!((0.55..=0.78).contains(&fraction), "{fraction}");
+
+        // The production Mutt pack near (0, -240), not a fabricated seed.
+        let anchor = anchor.expect("production Mutt pack anchor");
+        assert!(anchor.center.distance(Vec2::new(5.83, -243.45)) < 1.0);
+        let mut pack: Vec<_> = creatures
+            .iter()
+            .filter(|creature| creature.0 == Kind::Mutt && creature.1 == anchor.center)
+            .map(|creature| (creature.2, creature.3))
+            .collect();
+        pack.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(pack.len(), 3);
+        for ((phase, sensing), (expected_phase, expected_sensing)) in
+            pack.into_iter()
+                .zip([(1.09, false), (3.19, true), (5.28, true)])
+        {
+            assert!((phase - expected_phase).abs() < 0.05, "{phase}");
+            assert_eq!(sensing, expected_sensing, "pack Mutt phase {phase}");
+        }
+        let anomalies = crate::zone::placements(&terrain);
+        for (kind, center, phase, senses, radius, speed) in creatures {
+            let route = Route {
+                center,
+                phase,
+                radius,
+                speed,
+            };
+            let mut closest = None;
+            for at in route.circuit() {
+                for (index, anomaly) in anomalies.iter().enumerate() {
+                    if crate::zone::senses::mutt_sense(
+                        anomaly.kind,
+                        crate::zone::senses::Stir::Armed,
+                    )
+                    .is_none()
+                    {
+                        continue;
+                    }
+                    let edge = anomaly.footprint().edge(at - anomaly.at.xz());
+                    if closest.is_none_or(|(best, _, _)| edge < best) {
+                        closest = Some((edge, index, at));
+                    }
+                }
+            }
+            if let Some((edge, index, at)) = closest {
+                let anomaly = &anomalies[index];
+                println!(
+                    "  {kind:?} home {center:?} phase {phase:.4}: senses={senses}; nearest sensed-kind #{index} {:?} at {:?}; route point {at:?}, {edge:.1} m from edge",
+                    anomaly.kind,
+                    anomaly.at.xz()
+                );
+            }
+        }
     }
 
     #[test]

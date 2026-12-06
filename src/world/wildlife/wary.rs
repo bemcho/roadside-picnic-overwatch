@@ -1,4 +1,4 @@
-//! What a Mutt makes of the anomalies (`zone::senses`): inside an anomaly's
+//! What a sensing creature makes of the anomalies (`zone::senses`): inside an anomaly's
 //! whine radius it whines every 2 to 4 s and slows to a walk, it keeps out of
 //! the smaller keep-out radius unless a chase lures it in, and it bolts with
 //! a yelp from anything going off within `FRIGHT` meters.
@@ -18,6 +18,14 @@ pub(super) const FRIGHT: f32 = 40.0;
 pub(super) const BOLT: f32 = 4.0;
 /// The widest whine radius (a grinder's), and a stride more.
 const WHINE_REACH: f32 = 16.0;
+
+/// Stable individuality, including packmates with different route phases.
+/// The independent salt keeps this apart from route placement and call timing.
+pub(super) fn senses_anomalies(kind: super::Kind, route: super::Route) -> bool {
+    let cell = route.center.as_ivec2();
+    let salt = 0x5E00 + ((route.phase + 10.0) * 247.0) as u32 + kind as u32;
+    lattice_hash(cell.x, cell.y, salt) < 2.0 / 3.0
+}
 
 /// An anomaly's keep-out, in coordinates relative to the creature.
 /// Keep the actual outline and pole segment, not a circular approximation.
@@ -48,9 +56,9 @@ pub(super) fn deeper(fences: &[Fence], delta: Vec2) -> bool {
 
 /// What a Mutt senses of the anomalies around it.
 #[derive(Default)]
-pub(super) struct Wariness {
-    pub whining: bool,
-    pub fences: Vec<Fence>,
+pub(in crate::world) struct Wariness {
+    pub(super) whining: bool,
+    pub(super) fences: Vec<Fence>,
 }
 
 /// What the Mutts read of the Zone: the anomalies near them, and those
@@ -59,6 +67,7 @@ pub(super) struct Wariness {
 pub(in crate::world) struct MuttSenses<'w, 's> {
     senses: Senses<'w, 's>,
     discharges: MessageReader<'w, 's, AnomalyDischarged>,
+    scratch: Local<'s, Wariness>,
 }
 
 impl MuttSenses<'_, '_> {
@@ -68,12 +77,22 @@ impl MuttSenses<'_, '_> {
     }
 
     /// What a Mutt standing at `at` senses.
-    pub(super) fn sense(&self, at: Vec3) -> Wariness {
-        wariness(&self.senses, at)
+    pub(super) fn sense(&mut self, at: Vec3, sensing: bool) -> &Wariness {
+        if sensing {
+            wariness(&self.senses, at, &mut self.scratch);
+        } else {
+            self.scratch.reset();
+        }
+        &self.scratch
     }
 }
 
 impl Wariness {
+    fn reset(&mut self) {
+        self.whining = false;
+        self.fences.clear();
+    }
+
     pub(super) fn clear(&self) -> bool {
         self.fences
             .iter()
@@ -81,9 +100,10 @@ impl Wariness {
     }
 }
 
-/// The same live keep-out for Mutts and marching machines.
-pub(super) fn wariness(senses: &Senses, at: Vec3) -> Wariness {
-    let mut wary = Wariness::default();
+/// Read the live keep-outs into reusable scratch storage. The field drops
+/// distant footprints by their conservative bounds before reading their shape.
+pub(super) fn wariness(senses: &Senses, at: Vec3, wary: &mut Wariness) {
+    wary.reset();
     for near in senses.around(at, WHINE_REACH) {
         let Some(sense) = mutt_sense(near.hit.kind, near.stir) else {
             continue;
@@ -98,7 +118,6 @@ pub(super) fn wariness(senses: &Senses, at: Vec3) -> Wariness {
             });
         }
     }
-    wary
 }
 
 /// Seconds from a Mutt's `count`th whine to its next: 2 to 4, by its home.
@@ -112,7 +131,7 @@ mod tests {
     use std::ops::RangeInclusive;
     use std::time::Duration;
 
-    use super::super::movement::Wildlife;
+    use super::super::movement::{Wildlife, dry_ground, move_wildlife};
     use super::super::mutants::{Mutant, move_mutants, traversable};
     use super::super::{CreatureSound, Cue, Kind, Route, Terrain};
     use super::*;
@@ -124,7 +143,7 @@ mod tests {
 
     /// A Mutt's patrol ground and a heading along which every meter in
     /// `span` is open ground in the Zone.
-    fn open_line(terrain: &Terrain, span: RangeInclusive<i32>) -> (Vec2, Vec2) {
+    fn open_line(terrain: &Terrain, span: RangeInclusive<i32>, walker: bool) -> (Vec2, Vec2) {
         super::super::mutants::routes(terrain)
             .into_iter()
             .filter(|(kind, _)| *kind == Kind::Mutt)
@@ -134,7 +153,7 @@ mod tests {
             .find(|&(origin, heading)| {
                 span.clone().all(|n| {
                     let at = origin + heading * n as f32;
-                    traversable(terrain, at) && in_zone(at)
+                    traversable(terrain, at) && (!walker || dry_ground(terrain, at)) && in_zone(at)
                 })
             })
             .expect("an open line through a Mutt's ground")
@@ -160,16 +179,33 @@ mod tests {
             anomalies: &[(AnomalyKind, f32)],
             stalker: Option<f32>,
         ) -> Self {
+            Self::seeded(kind, at, anomalies, stalker, true)
+        }
+
+        fn seeded(
+            kind: Kind,
+            at: f32,
+            anomalies: &[(AnomalyKind, f32)],
+            stalker: Option<f32>,
+            sensing: bool,
+        ) -> Self {
             let terrain = Terrain::new();
-            let (origin, heading) = open_line(&terrain, -24..=12);
+            let walker = !super::super::mutants::is_mutant(kind);
+            let (origin, heading) = open_line(&terrain, -24..=12.max(at.ceil() as i32), walker);
             let ground = |along: Vec2| along.extend(terrain.mesh_height_at(along)).xzy();
-            let home = Route {
+            let mut home = Route {
                 center: origin,
                 radius: Vec2::ZERO,
                 phase: 0.0,
                 speed: 0.0,
             };
+            home.phase = (0..100)
+                .map(|i| i as f32 * 0.1)
+                .find(|&phase| senses_anomalies(kind, Route { phase, ..home }) == sensing)
+                .expect("a matching stable seed");
             let motion = Wildlife::new(kind, home, None);
+            assert_eq!(motion.senses_anomalies, sensing);
+            assert_eq!(motion.reborn().senses_anomalies, sensing);
             let mut pose = motion.initial_pose(&terrain);
             pose.translation = ground(origin + heading * at);
             let mut app = App::new();
@@ -178,7 +214,7 @@ mod tests {
                 .add_message::<Died>()
                 .add_message::<CreatureSound>()
                 .add_message::<AnomalyDischarged>()
-                .add_systems(Update, move_mutants);
+                .add_systems(Update, (move_mutants, move_wildlife));
             for (index, &(anomaly, along)) in anomalies.iter().enumerate() {
                 app.world_mut().spawn((
                     Anomaly::new(anomaly, index as u16),
@@ -193,10 +229,11 @@ mod tests {
                 Player::default(),
                 Transform::from_translation(ground(stalker)),
             ));
-            let mutant = app
-                .world_mut()
-                .spawn((Mutant::new(kind, home), motion, pose))
-                .id();
+            let mut creature = app.world_mut().spawn((motion, pose));
+            if super::super::mutants::is_mutant(kind) {
+                creature.insert(Mutant::new(kind, home));
+            }
+            let mutant = creature.id();
             Self {
                 app,
                 mutant,
@@ -335,6 +372,239 @@ mod tests {
             assert!(calm.heard(Cue::Yelp).is_empty(), "{kind:?}");
             assert!(calm.along().abs() < 0.5, "{kind:?} moved");
         }
+    }
+
+    #[test]
+    fn sensing_mutants_keep_out_of_all_sensed_kinds() {
+        for (kind, keep) in [
+            (AnomalyKind::MeatGrinder, 6.0),
+            (AnomalyKind::MosquitoBald, 4.0),
+            (AnomalyKind::Lightning, 5.0),
+            (AnomalyKind::WitchsJelly, 2.0),
+            (AnomalyKind::HeatPatch, 3.0),
+            (AnomalyKind::MerryGhost, 4.0),
+        ] {
+            let edge = kind.radius();
+            for species in [Kind::Mutt, Kind::Bovine] {
+                let mut wary = Den::seeded(species, edge + keep + 2.0, &[(kind, 0.0)], None, true);
+                let mut blind =
+                    Den::seeded(species, edge + keep + 2.0, &[(kind, 0.0)], None, false);
+                wary.run(25.0);
+                blind.run(25.0);
+                assert!(
+                    wary.from_home() >= edge + keep - 0.05,
+                    "{species:?} {kind:?}"
+                );
+                assert!(blind.from_home() < edge, "{species:?} {kind:?}");
+                let cue = if species == Kind::Mutt {
+                    Cue::Whine
+                } else {
+                    Cue::Snort
+                };
+                assert!(!wary.heard(cue).is_empty());
+                assert!(blind.heard(cue).is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn oblivious_mutants_leave_carcasses_inside_the_bald() {
+        use super::super::bodies::Lies;
+        use super::super::downed::Downed;
+        use super::super::mutants::MutantSlot;
+        use super::super::victims::take_mutants;
+        use crate::zone::{RemainsLog, senses::WildlifeTaken};
+
+        for species in [Kind::Mutt, Kind::Bovine, Kind::Hexadeer] {
+            for sensing in [true, false] {
+                let mut den = Den::seeded(
+                    species,
+                    10.0,
+                    &[(AnomalyKind::MosquitoBald, 0.0)],
+                    None,
+                    sensing,
+                );
+                den.app
+                    .init_resource::<RemainsLog>()
+                    .add_message::<WildlifeTaken>()
+                    .add_systems(
+                        Update,
+                        take_mutants.after(move_mutants).after(move_wildlife),
+                    );
+                den.app
+                    .world_mut()
+                    .entity_mut(den.mutant)
+                    .insert(MutantSlot(42));
+                let anomaly = den
+                    .app
+                    .world_mut()
+                    .query_filtered::<Entity, With<Anomaly>>()
+                    .single(den.app.world())
+                    .unwrap();
+                den.run(20.0);
+                let world = den.app.world();
+                let log = world.resource::<RemainsLog>();
+                assert!(world.get::<crate::zone::Found>(anomaly).is_none());
+
+                if sensing {
+                    assert!(log.records().is_empty());
+                    assert!(world.get::<Downed>(den.mutant).is_none());
+                    if species == Kind::Hexadeer {
+                        let keep = AnomalyKind::MosquitoBald.radius() + 4.0;
+                        assert!(
+                            (keep - 0.05..=keep + 0.5).contains(&den.from_home()),
+                            "sensing walker stopped at {} m",
+                            den.from_home()
+                        );
+                    }
+                } else {
+                    let [(id, body)] = log.bodies().collect::<Vec<_>>()[..] else {
+                        panic!("one body");
+                    };
+                    assert_eq!(body.species, species);
+                    assert_eq!(body.slot, Some(42));
+                    assert!(body.at.distance(den.origin) <= AnomalyKind::MosquitoBald.radius());
+                    assert_eq!(world.get::<Lies>(den.mutant), Some(&Lies(id)));
+                    assert!(world.get::<Downed>(den.mutant).is_some());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fallen_hexadeer_stays_gone_after_corpse_eviction_and_save_load() {
+        use super::super::bodies::{Lies, keep_mutants};
+        use super::super::downed::{Downed, fell_downed};
+        use super::super::mutants::MutantSlot;
+        use super::super::victims::take_mutants;
+        use crate::world::explosions::Blast;
+        use crate::zone::remains::{CARCASSES_PER_ANOMALY, CreatureBody};
+        use crate::zone::{RemainsLog, senses::WildlifeTaken};
+
+        let mut den = Den::seeded(
+            Kind::Hexadeer,
+            10.0,
+            &[(AnomalyKind::MosquitoBald, 0.0)],
+            None,
+            false,
+        );
+        // Use a production ordinary-animal slot, not a mutant's slot.
+        let slot = (1000_u16..)
+            .zip(super::super::ground_routes(&den.terrain))
+            .chain((2000_u16..).zip(super::super::perimeter_herd(&den.terrain)))
+            .find(|&(_, (kind, route))| {
+                kind == Kind::Hexadeer && super::super::zone_walker(kind, route)
+            })
+            .expect("a slotted Zone Hexadeer")
+            .0;
+        den.app
+            .init_resource::<RemainsLog>()
+            .add_message::<WildlifeTaken>()
+            .add_message::<Blast>()
+            .add_systems(
+                Update,
+                (take_mutants, keep_mutants, fell_downed)
+                    .chain()
+                    .after(move_mutants)
+                    .after(move_wildlife),
+            );
+        den.app
+            .world_mut()
+            .entity_mut(den.mutant)
+            .insert((MutantSlot(slot), Visibility::Inherited));
+        den.run(20.0);
+        {
+            let mut log = den.app.world_mut().resource_mut::<RemainsLog>();
+            let (id, body) = log.bodies().next().expect("fallen Hexadeer");
+            assert_eq!((body.species, body.slot), (Kind::Hexadeer, Some(slot)));
+            // Three newer carcasses at the same anomaly evict the first.
+            for offset in 1..=CARCASSES_PER_ANOMALY as u16 {
+                log.lay(CreatureBody {
+                    slot: Some(slot + offset),
+                    ..body
+                });
+            }
+            assert!(log.bodies().all(|(kept, _)| kept != id));
+            assert!(log.fallen().contains(&slot));
+        }
+        den.run(50.0); // Past both sinking and the ordinary 45 s gun return.
+        let world = den.app.world();
+        assert_eq!(
+            world.get::<Visibility>(den.mutant),
+            Some(&Visibility::Hidden)
+        );
+        assert!(world.get::<Lies>(den.mutant).is_none());
+        assert!(world.get::<Downed>(den.mutant).unwrap().for_good());
+
+        let mut saved = crate::save::new_game(&den.terrain);
+        saved.remains = world.resource::<RemainsLog>().clone();
+        let saved = crate::save::Progress::from_text(&saved.to_text()).expect("saved remains");
+        assert!(saved.remains.fallen().contains(&slot));
+        assert!(
+            saved
+                .remains
+                .bodies()
+                .all(|(_, body)| body.slot != Some(slot))
+        );
+
+        // A freshly spawned walker at the same slot, without an anomaly
+        // that could kill it a second time, must be hidden and stay down.
+        let mut loaded = Den::seeded(Kind::Hexadeer, 10.0, &[], None, false);
+        loaded
+            .app
+            .insert_resource(saved.remains)
+            .add_message::<Blast>()
+            .add_systems(
+                Update,
+                (keep_mutants, fell_downed).chain().before(move_wildlife),
+            );
+        loaded
+            .app
+            .world_mut()
+            .entity_mut(loaded.mutant)
+            .insert((MutantSlot(slot), Visibility::Inherited));
+        loaded.run(50.0);
+        let world = loaded.app.world();
+        assert_eq!(
+            world.get::<Visibility>(loaded.mutant),
+            Some(&Visibility::Hidden)
+        );
+        assert!(world.get::<Lies>(loaded.mutant).is_none());
+        assert!(world.get::<Downed>(loaded.mutant).unwrap().for_good());
+    }
+
+    #[test]
+    fn reusing_wariness_replaces_the_previous_walkers_fences() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.insert_resource(Time::<()>::default());
+        world.spawn((
+            Anomaly::new(AnomalyKind::MosquitoBald, 0),
+            Cycle::default(),
+            GlobalTransform::IDENTITY,
+        ));
+        world
+            .run_system_once(|senses: Senses| {
+                let mut scratch = Wariness::default();
+                let at = Vec3::new(9.0, 0.0, 0.0);
+                wariness(&senses, at, &mut scratch);
+                assert!(scratch.whining);
+                assert!(deeper(&scratch.fences, Vec2::new(-1.0, 0.0)));
+                assert!(!deeper(&scratch.fences, Vec2::X));
+                let capacity = scratch.fences.capacity();
+
+                wariness(&senses, Vec3::X * 100.0, &mut scratch);
+                assert!(!scratch.whining);
+                assert!(scratch.fences.is_empty());
+                assert_eq!(scratch.fences.capacity(), capacity);
+
+                wariness(&senses, at, &mut scratch);
+                assert_eq!(scratch.fences.len(), 1);
+                assert_eq!(scratch.fences.capacity(), capacity);
+                assert!(deeper(&scratch.fences, Vec2::new(-1.0, 0.0)));
+            })
+            .expect("live field");
     }
 
     #[test]

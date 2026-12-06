@@ -1140,10 +1140,16 @@ route rather than relying on accidental grid overlap.
 
 Flying birds read the anomalies through `zone::senses::Senses` (which wraps
 `AnomalyField`): `steer_clear` pushes a bird's next point out of any column
-it would cross, and a hushed perch or bird keeps aloft and silent. Mutts read
-them through `wary::MuttSenses` (senses plus `AnomalyDischarged`): whine,
-keep-out fences fed to `step`, and the `Activity::Flee` bolt. `take_mutants`
-(`victims.rs`) judges mutants with the zone's own `effect`, `take_machines`
+it would cross, and a hushed perch or bird keeps aloft and silent. A stable
+per-creature home/phase/species hash gives about two thirds of Zone walking
+animals and mutants anomaly sense, independent of visual tells. Sensing
+mutants use `wary::MuttSenses` and keep-out fences fed to `step`; Mutts whine
+and other mutants snort/balk. Ordinary walking animals use the same fences
+on patrol. Each mover reuses system-local fence scratch across creatures;
+ordinary pursuit and flight skip the fence read, and the field cuts distant
+footprints by their bounds. Machines always avoid; birds and actual Mutt
+discharge startles are unchanged. `take_mutants` (`victims.rs`) judges mutants and slotted Zone
+ground walkers within 182 m (or an active pack) with the zone's own `effect`, `take_machines`
 judges the marching machines with the hull rules (`hulls::machine_effect`);
 each lays the body for good (`Downed::remains`, posed by
 `zone::remains::Pose`), lays its record in the zone's `RemainsLog`, and

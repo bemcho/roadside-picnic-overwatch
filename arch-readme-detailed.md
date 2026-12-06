@@ -2469,21 +2469,32 @@ stateDiagram-v2
     Flee --> Recover : 4 s at its sprint, away from the blast
 ```
 
-**Mutts and the anomalies** (`wary.rs`). Before `decide`, a Mutt reads
+**Mutts and the anomalies** (`wary.rs`). At spawn, `Wildlife` fixes its
+sensing flag from a salted lattice hash of home cell, route phase and species;
+roughly two thirds of Zone walking animals and mutants sense, including
+packmates individually. No visible-signature or runtime-random dependency.
+Birds retain their avoidance; machines always read the fences.
+Before `decide`, a sensing mutant reads
 `MuttSenses::sense`: `whining` (inside any whine radius) and one `Fence` per
 anomaly within 16 m. `startle` may switch it to `Flee` first, and only when
-it is not already fleeing, so several discharges give one yelp. After
+it is not already fleeing, so several discharges give one yelp, even for
+an oblivious Mutt. Sensing Mutts whine; other mutants snort and balk. After
 `decide`, `walk_warily` caps travel at the walk while whining (not in
 `Attack` or `Flee`), and `step` gets the fences unless `lured()` (`Chase` or
 `Attack`): a candidate step is rejected when `deeper` (it lands farther inside
-a keep-out than the Mutt stands now). The fences approximate each footprint
-by its axis offset, so no field query runs per candidate. **Why a separate
+a keep-out than the creature stands now). Ground walkers share the fences
+on patrol; pursuit or flight from a predator bypasses the fence read.
+Each mover retains its own scratch buffer, clears it before reading a new
+creature, and rejects distant footprints by their live bounds. Fences keep
+the footprint outline and linked pole in creature-relative coordinates,
+so no field query runs per candidate. **Why a separate
 `Flee`:** the plan asked for a Mutt-only state; the fleshdeer's evasion is a
 different path, and `Flee` takes priority over everything in `decide`.
 
 **Mutants as victims** (`victims.rs`). The zone's `bodies()` in
 `anomalies.rs` stays stalker and companions only (other streams edit it);
-`take_mutants` judges mutants itself through `Senses::takes`, which runs the
+`take_mutants` judges mutants and slotted Zone ground walkers within
+182 m or an active pack through `Senses::takes`, which runs the
 same `effect` on a living, upright body; `take_machines` judges the
 marching machines with `Senses::wrecks_machine`, the hull rule for a closed,
 crewed, standing ground hull. The zone side, `feed_on_wildlife`
@@ -2498,7 +2509,10 @@ the moment anything else changed the log. Laying synchronously and binding
 leaves no such frame. **Why mutants are named by slot**: the living entity
 is the body (one per mutant, so a load can never show it lying and walking);
 its place in `spawn_routes` is fixed by the terrain and sites, so a save
-names it without entity ids. Machines come in waves and are not kept
+names it without entity ids. Ground walkers have distinct slots (ground list
+index + 1000; herd list index + 2000). Anomaly victims never refill; a
+pre-fall load restores their seed, and no creature death pencils the map
+or triggers a footprint reveal. Machines come in waves and are not kept
 between runs, so a wreck is respawned from its record (`spawn_wreck`).
 **Why the looks swap handles** (`looks.rs`, `dress_bodies`): a species' meshes
 share one material, so a scorched or jellied body cannot be tinted in place.

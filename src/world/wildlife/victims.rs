@@ -1,4 +1,4 @@
-//! Mutants and machines the anomalies take. A mutant is judged as the
+//! Walking wildlife, mutants and machines the anomalies take. A mutant is judged as the
 //! stalker would be (`Senses::takes`), a machine as a hull
 //! (`Senses::wrecks_machine`). Either lies there for good, posed as its
 //! anomaly leaves it (`zone::remains::Pose`): a mutant as a carcass under
@@ -22,7 +22,7 @@ use crate::zone::field::FieldHit;
 use crate::zone::remains::CreatureBody;
 use crate::zone::senses::{Senses, WildlifeTaken};
 
-/// Mutants still on their feet.
+/// Mutants and slotted Zone walking animals still on their feet.
 type Standing<'w, 's> = Query<
     'w,
     's,
@@ -33,10 +33,14 @@ type Standing<'w, 's> = Query<
         Option<&'static PackMember>,
         Option<&'static MutantSlot>,
     ),
-    (With<Mutant>, Without<Downed>, Without<Player>),
+    (
+        Or<(With<Mutant>, With<MutantSlot>)>,
+        Without<Downed>,
+        Without<Player>,
+    ),
 >;
 
-/// Lays down for good every active mutant that an anomaly takes.
+/// Lays down for good every active walking animal or mutant that an anomaly takes.
 pub(in crate::world) fn take_mutants(
     mut commands: Commands,
     senses: Senses,
