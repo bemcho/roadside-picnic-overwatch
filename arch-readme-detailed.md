@@ -3111,11 +3111,13 @@ the player chain, so a boarding, exit or respawn that frame is already seen. `cr
 where it is, so it never jumps and never crosses again; the stage waits
 until `Drift::past(25 m)`. Kirill and Tender (`crew.rs`) are townsfolk rigs
 with their own idle/walk graph; `walk_crew` walks Kirill on foot in the
-Garage stages, and in `PostUpdate` `seat_crew` puts them on the deck and
-`carry_full_empty` places the empty (floor, between the two, deck, gone).
-Both are `Mortal` with a `Stride` and a `DeathRig`, and both systems skip a
-body with `Dying`; `trigger_anomalies` exempts Kirill alone from the Garage's
-cobweb (`authored_touch`, `GARAGE_COBWEB` row 10), whose touch is the story's.
+Garage stages, and `note_crew_seats` (Update, before it) notes who rides the
+deck from the stage alone; in `PostUpdate` `seat_crew` poses them on the deck
+and `carry_full_empty` places the empty (floor, between the two, deck, gone).
+Both are `Mortal` with a `Stride` and a `DeathRig`, and all three systems
+skip a body with `Dying`; `trigger_anomalies` exempts Kirill alone from the
+Garage's cobweb (`authored_touch`, `GARAGE_COBWEB` row 10), whose touch is
+the story's.
 A `Respawn` restarts the chapter unless it is done; the save keeps only
 `chapter1 done`.
 
@@ -3333,6 +3335,12 @@ body's `moving` is `Gait::is_moving` for both, so lying still (`Prone`, as
 "Down!" leaves Arthur) is not moving and a shimmer spares it;
 `Died { who, cause: Cause::Anomaly { kind, index }, at }` is the first death
 of the frame only, written with an `AnomalyDischarged` for the same anomaly.
+The judge reads who rides what in the same frame it changes: `judge_bodies`
+orders it after `interact_vehicle` (boarding and leaving, whose deferred
+`Driving` Bevy applies at the sync point on that edge) and after the crew's
+`note_crew_seats` and `walk_crew`, so a body the stage just seated is spared
+and one who just stepped off the deck to walk is judged on foot that frame;
+the passengers' marker is `ChapterGaloshRider`.
 The footprint geometry is shared (`zone/field.rs`: `footprint_offset`,
 `footprint_edge`): `effect`'s inside test, the victims' offsets and the
 sleepers' crossing all come from it, and `AnomalyField` serves the same rule

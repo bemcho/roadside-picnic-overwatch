@@ -26,6 +26,7 @@ use crate::player::{
     Cause, Died, Driving, Galosh, Locomotion, Maimed, Mortal, Player, Respawn, Stride, Who,
 };
 use crate::save::LoadSave;
+use crate::story::ChapterGaloshRider;
 use crate::world::{Slung, Terrain, map};
 
 /// The kinds of anomaly the Zone holds.
@@ -837,7 +838,7 @@ type Stalkers<'w, 's> = Query<
     With<Player>,
 >;
 
-/// The other mortal bodies: Arthur, unless a scene spares him.
+/// The other mortal bodies: the Chapter 1 crew and Arthur, unless spared.
 type Companions<'w, 's> = Query<
     'w,
     's,
@@ -847,6 +848,7 @@ type Companions<'w, 's> = Query<
         &'static Stride,
         &'static Transform,
         Has<HeartFailure>,
+        Has<ChapterGaloshRider>,
     ),
     (Without<Player>, Without<Spared>),
 >;
@@ -875,7 +877,12 @@ impl Body {
         phase: Phase,
         victim: Victim,
     ) -> Effect {
-        match self.ride {
+        // The scripted Chapter 1 seats share the galosh's heat protection.
+        // Their other encounters retain the companion rules.
+        match self
+            .ride
+            .filter(|_| self.who == Who::Stalker || kind == AnomalyKind::HeatPatch)
+        {
             Some(hull) => occupant_effect(kind, footprint, phase, victim, hull),
             None => effect(kind, footprint, phase, victim),
         }
@@ -897,7 +904,7 @@ type Rides<'w, 's> = Query<
 /// Every body the anomalies act on: the stalker, on foot or at their seat in
 /// whatever they ride (judged there behind its hull's protection, moving as
 /// it moves; aboard a wreck that stranded them, as someone standing where
-/// it stands), and the companions on foot.
+/// it stands), and the companions at their feet or on their galosh seats.
 fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Body> {
     let stalker =
         stalkers
@@ -927,7 +934,7 @@ fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Bo
             });
     let others = companions
         .iter()
-        .map(|(entity, mortal, stride, pose, touched)| Body {
+        .map(|(entity, mortal, stride, pose, touched, seated)| Body {
             who: mortal.0,
             entity,
             at: pose.translation,
@@ -935,9 +942,27 @@ fn bodies(stalkers: &Stalkers, companions: &Companions, rides: &Rides) -> Vec<Bo
             low: stride.0.is_prone(),
             living: true,
             touched,
-            ride: None,
+            ride: seated.then_some(HullKind::Galosh),
         });
     stalker.into_iter().chain(others).collect()
+}
+
+/// The bodies' hazard judge, after every system that changes who rides what
+/// in the frame it judges: the stalker boards or leaves (`interact_vehicle`)
+/// and the story notes the crew's seats, then walks them. Bevy 0.20's
+/// `AutoInsertApplyDeferredPass` puts a sync point on an ordering edge whose
+/// earlier system has a deferred buffer: `interact_vehicle` and
+/// `note_crew_seats` both carry `Commands`, so their inserts are applied
+/// before the judge. So the judge reads the occupancy of this frame, not the
+/// last one's: the boarding and leaving frame and the frame a companion sits
+/// or steps off are judged as they are. `walk_crew` moves transforms
+/// directly (no deferred buffer), so its edge needs no sync point; one sync
+/// point can be shared by several edges.
+pub(super) fn judge_bodies() -> ScheduleConfigs<ScheduleSystem> {
+    trigger_anomalies
+        .after(crate::player::interact_vehicle)
+        .after(crate::story::crew::note_crew_seats)
+        .after(crate::story::crew::walk_crew)
 }
 
 /// Kills, scorches or marks whoever an anomaly takes. The first death in a

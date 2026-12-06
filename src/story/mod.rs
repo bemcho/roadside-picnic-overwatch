@@ -11,7 +11,7 @@
 //! keeps only whether it is done.
 
 mod borscht;
-mod crew;
+pub(crate) mod crew;
 mod cutscene;
 #[cfg(test)]
 mod dump;
@@ -235,7 +235,9 @@ impl Plugin for StoryPlugin {
                 borscht::raise_evening,
                 hold_clock,
                 scene::cross_shimmer,
-                crew::walk_crew,
+                // The stage seats the crew, then the walk steps whoever is on
+                // foot, both before the anomalies' judge (see `judge_bodies`).
+                crew::walk_systems(),
                 (hud::note_ride_asked, hud::update_story_hud)
                     .chain()
                     .run_if(in_state(CutScene::Off)),
@@ -276,6 +278,10 @@ pub(crate) struct StoryRoot;
 /// The galosh of Chapter 1.
 #[derive(Component)]
 pub(crate) struct ChapterGalosh;
+
+/// A Chapter 1 companion seated on the galosh's deck.
+#[derive(Component)]
+pub(crate) struct ChapterGaloshRider;
 
 fn spawn_story(
     mut commands: Commands,
