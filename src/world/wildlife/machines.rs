@@ -207,8 +207,7 @@ fn wave_room(marching: usize) -> usize {
 /// Sends a wave from the middle of the Zone every `WAVE_HOURS` of the clock.
 pub(in crate::world) fn launch_machines(
     mut commands: Commands,
-    clock: Res<WorldClock>,
-    terrain: Res<Terrain>,
+    (clock, terrain): (Res<WorldClock>, Res<Terrain>),
     models: Option<Res<WildlifeModels>>,
     yard: Query<Entity, With<MachineYard>>,
     machines: Query<(), (With<Machine>, Without<Downed>)>,
