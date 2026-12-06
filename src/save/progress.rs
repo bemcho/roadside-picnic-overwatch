@@ -934,6 +934,13 @@ mod tests {
     fn pen_strokes_round_trip_in_a_save_and_old_saves_read_without_them() {
         let mut saved = progress();
         assert!(!saved.to_text().contains("stroke"), "none written for none");
+        // A mark too, so the order below is really compared: with no `mark`
+        // line in the save, `find("\nmark ")` is `None` and any stroke line
+        // passes.
+        assert!(
+            saved.marks.place(Vec2::new(-512.0, 80.0), "camp"),
+            "a mark to order the strokes against"
+        );
         saved
             .strokes
             .place(0, &[Vec2::new(-512.5, 80.25), Vec2::new(-500.0, 90.0)]);
@@ -942,6 +949,7 @@ mod tests {
             .place(4, &[Vec2::new(30.0, -7.0), Vec2::new(1.0, 2.0)]);
         let text = saved.to_text();
         assert_eq!(text.matches("\nstroke ").count(), 2, "one line each");
+        assert_eq!(text.matches("\nmark ").count(), 1, "and the mark's own");
         assert!(
             text.find("\nstroke ").unwrap_or(0) > text.find("\nmark ").unwrap_or(0),
             "the strokes follow the marks"

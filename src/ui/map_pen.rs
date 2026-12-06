@@ -8,12 +8,13 @@
 //!
 //! The gesture is one state machine, [`MapPen`], and every way a stroke can end
 //! goes through [`end_stroke`]: the button's release, the map closing, a note
-//! opening, the pointer leaving the sheet, a pin or stroke being rubbed out and
-//! the point caps. A held button never resumes a stroke once it has ended; only
-//! a fresh press starts one. The pen rides the sheet's own scale and slide:
-//! `draw_strokes` rebuilds the stroke's nodes only when a stroke changes, the
-//! map opens or the zoom (or the frame's size) changes, never on a slide or an
-//! idle frame.
+//! opening, the pointer leaving the sheet or the window, the window losing
+//! focus (no release is synthesized for a button let go outside it), a pin or
+//! stroke being rubbed out and the point caps. A held button never resumes a
+//! stroke once it has ended; only a fresh press starts one. The pen rides the
+//! sheet's own scale and slide: `draw_strokes` rebuilds the stroke's nodes only
+//! when a stroke changes, the map opens or the zoom (or the frame's size)
+//! changes, never on a slide or an idle frame.
 
 use bevy::prelude::*;
 
@@ -50,7 +51,8 @@ const STROKE_MAX: f32 = 8.0;
 const STROKE_KEYLINE: f32 = 1.0;
 /// A segment shorter than this on screen is not drawn: at the caps the sheet
 /// holds at most 4096 points, so the most nodes it can ask for is one per
-/// segment (4096 - 64 = 4032 at 64 strokes), before this skip.
+/// segment. The fewest strokes that can hold 4096 points is 16 (256 points a
+/// stroke), so there are at most 4096 - 16 = 4080 segments, before this skip.
 const MIN_SEGMENT: f32 = 1.0;
 
 /// The pen's chosen colour and the stroke being drawn, if any. The colour is a
@@ -572,8 +574,12 @@ mod tests {
 
     #[test]
     fn the_pen_steps_a_screen_distance_at_every_zoom_and_ends_at_the_caps() {
-        // A world step of four screen pixels at zoom 1, and the same world step
-        // at zoom 4, where four pixels are a quarter of the world distance.
+        // The pen's step is four logical pixels on screen at every zoom, so the
+        // world step it takes shrinks as the sheet is magnified: a move that is
+        // four pixels at zoom 1 is sixteen at zoom 4, and one that is four at
+        // zoom 4 is a quarter of the world distance it would be at zoom 1. The
+        // spacing rule is right and this test's old arithmetic was wrong: the
+        // same world move that is accepted at 1x is more than enough at 4x.
         let width = 1000.0;
         let one = view(1.0);
         let four = view(4.0);
@@ -585,10 +591,22 @@ mod tests {
             Vec2::new(step, 0.0),
             pen_spacing(&one, width)
         ));
+        assert!(
+            spaced(Vec2::ZERO, Vec2::new(step, 0.0), pen_spacing(&four, width)),
+            "four screen pixels at 1x are sixteen at 4x: still a point"
+        );
+        // Four pixels at 4x is a quarter of that world step; anything shorter
+        // is a still pointer to the pen at 4x, though it moved at 1x.
+        let four_px_at_four = pen_spacing(&four, width);
         assert!(!spaced(
             Vec2::ZERO,
-            Vec2::new(step, 0.0),
-            pen_spacing(&four, width)
+            Vec2::new(four_px_at_four * 0.9, 0.0),
+            four_px_at_four
+        ));
+        assert!(!spaced(
+            Vec2::ZERO,
+            Vec2::new(four_px_at_four, 0.0),
+            pen_spacing(&one, width)
         ));
         // An unmeasurable frame adds a point on any move but never on a still
         // pointer, and simplifies nothing on release.
