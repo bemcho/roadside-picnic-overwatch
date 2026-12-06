@@ -2588,9 +2588,9 @@ the stalker stands still.
   stalker faces without one), turned that way, as `PlacedProps` (oldest
   first, at most `MAX_PLACED` 64: past it the oldest goes back to its baked
   row). A cairn stone is the exception: with the pointer more than 1 m
-  away R throws it, and it lies where the nuts' aim ring lies
+  away R throws it, and it lies where the aim marker stands
   (`aim::landing_point`, held to the nuts' `RANGE` of 12 m, on the drawn
-  ground); the ring shows for it as for a nut (see the aim reticle, Nuts).
+  ground); the marker shows for it as for a nut (see the aim marker, Nuts).
   The throw frees the slot and records the mark at once. `Landed` marks an
   anomaly at the spot as `Found` without triggering it. R and J both send a
   placed stone along the same arc (`StoneThrown`, from the hand at 1.5 m
@@ -2973,40 +2973,52 @@ the stalker stands still.
   Settled probes magnify to aim for an 11-pixel rag at tactical zoom,
   limited to 6× so they do not intrude into the whole-map view. In flight
   a 1.8 m streak trails the nut.
-  The aim reticle (`nuts/aim.rs`, formerly the aim cross): while a throw is possible (on foot or on the
+  The aim marker (`nuts/aim.rs`, formerly the aim ring and side miniature):
+  while a throw is possible (on foot or on the
   galosh's deck, a nut in the pouch or any small thing carried (`has_ammo`; a big thing alone shows none), the pointer over the ground, the game
-  running, no cut scene, the map closed) a ring with a small centre dot lies
-  on the ground at the nut's landing point: the pointer's ground point held to 12 m
-  along the line from the stalker, on the rendered ground (`mesh_height_at`,
-  where the nut comes down). Each of the ring's 36 points is lifted from its own
-  `mesh_height_at`, so it hugs a slope. Its radius is chosen so its radius is about 24
-  screen pixels (`ring_radius`, from the pixels one metre spans at the landing
-  point), clamped to 0.3-8 m: the same size from over the shoulder to the
-  tactical zoom, growing no further on the whole map. Past the range
-  (`is_held`: the pointer more than 12 m off, so the landing is held at the
-  limit) the ring tightens to 70% (the clamp does not apply again), dims and goes dashed in 3-segment dashes (`reticle_style`).
-  Beside the ring, on the camera's right, rests a small translucent
-  miniature (one reused entity, `AimPreview`, its model a child replaced when
-  what it shows changes, so a fresh `Aabb` comes with it; `AimLook` is built
-  once in `prepare_aim_look`): the nut's own hex mesh (`NutLook::heap`, laid flat) while the pouch has a
-  nut (G; so J's or R's thing shows only with an empty pouch), else the real model of the
-  small thing J would throw, fitted to one unit and scaled to the ring: an artifact's medium
-  scene (`ARTIFACT_PREVIEWS`, one handle per kind, never a 4K scan; every mesh gets a translucent
-  copy of its own paint on `WorldInstanceReady`: `ghost_scene`), a prop's
-  kit mesh and paint (`DressingKit::prop_mesh`), the stash loot's flask (the lead
-  canister), else a sphere tinted by hoard (artifact, stash, prop). Every model's base
+  running, no cut scene, the map closed) the thing that would be thrown
+  itself stands on the ground at the nut's landing point: the pointer's
+  ground point held to 12 m along the line from the stalker, on the rendered
+  ground (`mesh_height_at`, where the nut comes down). No ring and no centre
+  dot are drawn; what the pointer will do is read off the model's position.
+  Its size follows the old ring's size law (`size_reference`), kept as the
+  size reference: the old radius was about 24 screen pixels (from the pixels
+  one metre spans at the landing point), clamped to 0.3-8 m, and the marker
+  is half of the side miniature that law sized, which was one radius across
+  (about 12 px at the default camera, growing no further on the whole map).
+  Past the range (`is_held`: the pointer more than 12 m off, so the landing is
+  held at the limit) it shrinks to 70% (`HELD_TIGHTEN`), its alpha drops from
+  0.55 to 0.275 (`PREVIEW_ALPHA`, `HELD_ALPHA`) and its own paint is
+  multiplied by a pale, darker tint (`HELD_PALE`), so the marker still says
+  the landing is clamped. One reused entity (`AimPreview`, its model a child
+  replaced when what it shows changes, so a fresh `Aabb` comes with it;
+  `AimLook` is built once in `prepare_aim_look`): the nut's own hex mesh
+  (`NutLook::heap`, laid flat) while the pouch has a nut (G; so J's or R's
+  thing shows only with an empty pouch), else the real model of the small
+  thing J would throw, fitted to one unit and scaled to the marker: an
+  artifact's scene, a prop's kit mesh and paint (`DressingKit::prop_mesh`),
+  the stash loot's flask (the lead canister), else a sphere tinted by hoard
+  (artifact, stash, prop). The artifact's crispest tier: where the medium
+  preview is a smaller copy of a native 4K scan (`ArtifactKind::scan`, the six
+  of `ARTIFACT_SCANS`), the marker asks `GpuScans` for that `uhd/` scan
+  (`want` at distance 0 while it shows, admitted within the scan budget and
+  never during a relocation) and shows it once resident, the medium preview
+  meanwhile and again when it leaves; the other kinds' medium previews already
+  carry their native 4K maps (the Golden Sphere's `uhd/` file is the anomaly's
+  hero scan, listed only on exceptional GPUs, not the artifact's preview).
+  Every mesh of a scene gets a translucent copy of its own paint on
+  `WorldInstanceReady` (`ghost_scene`). Every model's base
   stands on the ground plus a 2 cm lift, or over a pond on the sampled ground height plus the
   water depth (an estimate of the water surface, not the rendered plane) plus that
-  lift (`rest_height`; the ring stays on the ground). The height is
-  sampled at the miniature's centre and does not account for its footprint
+  lift (`rest_height`); the landing point itself stays on the ground. The height is
+  sampled at the marker's centre and does not account for its footprint
   crossing a slope or shoreline. Artifact scenes are normalized by their
   longest side, not necessarily one unit tall. It follows the list's Tab
   choice, else the last one taken (`ui::thing_to_throw`); none for a big thing.
-  Gizmo lines at the near plane like K's outlines (a dark stroke under a pale
-  one); the miniature itself allocates nothing per frame while its model is
-  unchanged. Its look is a function of the range alone: it marks nothing in
-  the world, never changes over a hidden anomaly, water or jelly,
-  and shows no arc.
+  The marker allocates nothing per frame while its model is
+  unchanged, and adds no gizmo lines. Its look is a function of the range
+  alone: it marks nothing in the world, never changes over a hidden anomaly,
+  water or jelly, and shows no arc.
   Landing sends `NutLanded` (`Landing::Ground`, `Water` over 5 cm of water or
   the jelly, `Bald`): `audio/nuts.rs` plays a synthesized clink and bounce
   (heard to 45 m), a plop, or for a bald a crack, a deep pressure thump and

@@ -3036,7 +3036,7 @@ Why it is built this way:
   its dropped spot (grounded) or back to its `Home` (the baked transform
   `note_homes` keeps), so a load in place needs no entity bookkeeping; the
   save's `dropped` lines restore `Dropped`. J (`ThrowItem`, `zone/thrown.rs`)
-  takes the same `lay_down` path at the aim reticle's landing point, with a
+  takes the same `lay_down` path at the aim marker's landing point, with a
   cosmetic `Flight` arc on the entity that `place_dropped` skips. `Grace` holds a just-dropped
   thing out of `collect_on_foot` until the stalker steps out of its reach once;
   a thing a wet or off-map throw sent home is held for `RETURN_SETTLE_SECONDS`

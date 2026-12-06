@@ -1,7 +1,7 @@
 //! Throwing a carried thing: J (the list on I picks which, `ui/inventory.rs`)
 //! sends it flying toward the pointer, up to the nuts' `RANGE`, on foot or
 //! from the galosh's deck. The thing settles exactly as a dropped one does
-//! (`dropped::lay_down`), but where the aim ring lies, and the record is
+//! (`dropped::lay_down`), but where the aim marker stands, and the record is
 //! written at the throw so a save made in flight is already right; the arc
 //! on the thing's own entity is only for the eye. A big thing is not thrown.
 //! One that lands inside an anomaly gives it away as a nut does and lies in

@@ -6,7 +6,7 @@
 //! lets it pass. The nuts stay where they fall, as the novel's did, a
 //! breadcrumb trail of the way tried.
 //!
-//! A cross on the ground shows where a throw would land (`aim.rs`).
+//! The thing to be thrown stands on the ground where it would land (`aim.rs`).
 //! A white rag shows where a nut lies, and it trails a streak in flight.
 //! It clinks down (`NutLanded`, heard in
 //! `audio/nuts.rs`); a bald slams it flat and leaves a lasting mud impact.

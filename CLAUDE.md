@@ -52,16 +52,15 @@ add a new key there.
   can interrupt before contact. The HUD names it and the count
   rises. They lie just outside the edge of the anomalies that bred them, within
   reach from outside: nuts still read where the edge is
-- **G** — throw a nut toward the pointer (on foot or from the galosh's deck); a
-  ring with a centre dot on the ground shows where it will land (12 m at
-  most; past that it tightens, dims and goes dashed; a small translucent
-  miniature of the nut, or the model of the small thing J would throw, sits beside it;
-  it shows too while any small thing is carried, for J or a stone's R): an
-  anomaly under it gives itself away
+- **G** — throw a nut toward the pointer (on foot or from the galosh's deck); the
+  thing thrown itself stands on the ground where it will land (12 m at most;
+  past that it shrinks, dims and pales; the nut, or the crispest model of the
+  small thing J would throw, and it shows too while any small thing is
+  carried, for J or a stone's R): an anomaly under it gives itself away
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
   mask; a lead canister or boards need a helper), or with none there put the
   last one taken down a step ahead, toward the pointer, to mark an anomaly; a
-  stone is thrown instead, in an arc, to where the pointer's aim ring lies (12 m at most)
+  stone is thrown instead, in an arc, to where the aim marker stands (12 m at most)
 - **Ctrl** (hold) — crawl prone
 - **F** — enter or exit the armored vehicle, the galosh while it stands, or the
   Institute carrier while it stands still; get out of a wreck the jelly sank or heat
@@ -103,7 +102,7 @@ add a new key there.
   yard (a lead canister or boards need a helper). Dying drops it all where you fall
 - **J** — throw a small carried thing toward the pointer (on foot or from the
   galosh's deck; the list's Tab choice, else the last one taken). It comes
-  down at the aim ring (12 m at most), with a visible arc for collectibles
+  down at the aim marker (12 m at most), with a visible arc for collectibles
   and cairn stones. A big thing is too heavy (U sets it down). A landing in
   an anomaly reveals it. Deep water or an off-map landing sends the item
   back to its baked spot, where a collectible settles for 3 s before pickup.
