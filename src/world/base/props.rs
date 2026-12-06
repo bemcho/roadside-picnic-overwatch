@@ -246,9 +246,20 @@ const fn loose(prop: ZoneProp, x: f32, z: f32, rise: f32, yaw: f32) -> Row {
     Row::new(Look::Prop(prop), BASE.0 + x, BASE.1 + z, rise, yaw, 1.0)
 }
 
-/// The height of the lab table's top in meters: its pillars' 0.51 model
-/// units at the table's 1.81 scale.
-const TABLE_TOP: f32 = 0.51 * 1.81;
+/// The lab table's plank top in its model's units, measured from
+/// `assets/models/props/medium/table.glb` under the two props that stand on
+/// it: the plank surface lies at y 0.4999-0.5004 (the raised rim at the
+/// table's middle reaches 0.5067). Its collision pillars stop at 0.51, a
+/// few millimetres above the planks.
+const TABLE_MODEL_TOP: f32 = 0.50;
+
+/// The height of the lab table's top above the terrain pad the hall stands
+/// on (not above the rendered floor plate) in meters: the table's own `SLAB`
+/// lift and the planks at the table's 1.81 scale. A loose row's `rise` is
+/// measured from the ground under it, so the table's lift is part of it;
+/// reading the height from the pillars alone left both props sunk in the
+/// top.
+const TABLE_TOP: f32 = SLAB + TABLE_MODEL_TOP * 1.81;
 
 /// The loose props of the hangar floor, its table and the west yard, which
 /// the stalker takes with R and throws with J like a Zone prop
@@ -936,16 +947,37 @@ mod tests {
     }
 
     #[test]
-    // The props on the lab table lie on its top, at its height.
-    fn the_props_on_the_table_lie_on_its_top() {
+    // The two props on the lab table stand ON its rendered top, not inside
+    // it: a loose row's rise is from the floor under it, so it is the table's
+    // own lift (`SLAB`) plus the model's plank top at the table's 1.81 scale.
+    // Reading the height from the collision pillars' 0.51 model units alone
+    // (0.9231 m above the floor) left both bases 12 mm under the planks.
+    fn the_props_on_the_table_stand_on_its_rendered_top() {
         let table = FURNITURE
             .iter()
             .find(|prop| prop.model == assets::HANGAR_TABLE)
             .expect("the hangar has a table");
+        let pose = table.pose();
+        // The rendered top in the hangar frame, from the same pose the game
+        // draws the table with and the model's measured plank top.
+        let top = pose.translation.y + TABLE_MODEL_TOP * pose.scale.y;
+        assert!(
+            (TABLE_TOP - top).abs() < 1e-4,
+            "TABLE_TOP {TABLE_TOP} is not the rendered top {top}"
+        );
+        let terrain = crate::world::terrain::Terrain::new();
+        // The hall stands on the terrain at `BASE`; a row's base in the hall
+        // frame is the ground under it plus its rise.
+        let floor = terrain.height_at(BASE.0, BASE.1);
         let mut on_it = 0;
         for row in LOOSE_PROPS.iter().filter(|row| row.rise > 0.0) {
             on_it += 1;
-            assert!((row.rise - TABLE_TOP).abs() < 1e-4);
+            let base = terrain.mesh_height_at(row.at) - floor + row.rise;
+            assert!(
+                (base - top).abs() < 0.002,
+                "{}: base {base} is not on the top {top}",
+                row.at
+            );
             let rel = Quat::from_rotation_y(table.yaw).inverse()
                 * (hall_at(row) - table.at.xz()).extend(0.0).xzy();
             assert!(rel.x.abs() < 0.35 && rel.z.abs() < 0.8, "{rel} off the top");
