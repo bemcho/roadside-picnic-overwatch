@@ -236,7 +236,10 @@ zoom and the click gives no order; while no note is open, the map consumes
 top-row digits 1–9 in the same pass: 1–5 select the pen, and none reaches
 the stalker's rolls or the rescue menu. Captured digits stay consumed until
 their physical `KeyboardInput` release, even after the map closes; OS repeat
-presses cannot start a roll or a rescue command. With a note open,
+presses cannot start a roll or a rescue command. A release the window
+never delivered (Bevy skips its synthesized releases when focus returns in
+the same batch) is forgiven by the next non-repeat press of that digit, which
+starts a new hold and belongs to the game once the map is closed. With a note open,
 `map_pins::capture_note_keys`
 (chained right after it) takes every key press for the note and clears them with
 `reset_all`, so the game sees none of them, and the pointer is the note's too:

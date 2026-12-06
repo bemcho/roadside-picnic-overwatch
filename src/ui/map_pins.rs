@@ -554,7 +554,15 @@ pub(super) fn capture_note_keys(
         match event.state {
             ButtonState::Pressed => {
                 digits.held[index] = true;
-                digits.owned[index] |= open;
+                // A press that is not the OS repeat starts a new hold, so a
+                // release the window lost (Bevy skips its synthesized ones when
+                // focus returns in the same batch) cannot leave the old hold's
+                // ownership swallowing this press.
+                digits.owned[index] = if event.repeat {
+                    digits.owned[index] || open
+                } else {
+                    open
+                };
                 // A fresh press after a release in the same closed-map frame
                 // belongs to the game, not the previous captured hold.
                 suppress[index] = digits.owned[index];
@@ -2966,6 +2974,47 @@ mod tests {
         app.update();
         let keys = app.world().resource::<ButtonInput<KeyCode>>();
         assert!(keys.just_pressed(KeyCode::Digit2) && keys.pressed(KeyCode::Digit2));
+    }
+
+    #[test]
+    fn a_release_lost_with_the_window_does_not_swallow_the_next_press() {
+        let mut app = ui_app();
+        app.init_resource::<ButtonInput<Key>>()
+            .add_message::<KeyboardFocusLost>()
+            .add_systems(
+                PreUpdate,
+                keyboard_input_system.in_set(bevy::input::InputSystems),
+            );
+        let two = |app: &mut App, repeat| {
+            key_down(
+                app,
+                KeyCode::Digit2,
+                Key::Character("2".into()),
+                Some("2"),
+                repeat,
+            );
+            app.update();
+        };
+        two(&mut app, false);
+        assert_eq!(app.world().resource::<MapPen>().colour(), 1);
+        key_down(
+            &mut app,
+            KeyCode::KeyM,
+            Key::Character("m".into()),
+            Some("m"),
+            false,
+        );
+        app.update();
+        assert!(!map_shown(&mut app));
+        // The release never arrives: the hold is still the map's while it repeats.
+        two(&mut app, true);
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        assert!(!keys.just_pressed(KeyCode::Digit2) && !keys.pressed(KeyCode::Digit2));
+        // A genuine new press belongs to the game again.
+        two(&mut app, false);
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        assert!(keys.just_pressed(KeyCode::Digit2) && keys.pressed(KeyCode::Digit2));
+        assert_eq!(app.world().resource::<MapPen>().colour(), 1);
     }
 
     #[test]
