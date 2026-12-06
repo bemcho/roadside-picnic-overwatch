@@ -8,7 +8,8 @@
 //! `--dump-colliders`; without the flags the plugin adds nothing.
 //!
 //! Kinds: `mutt` and `machine` are lured to the nearest anomaly and enter it,
-//! so it judges them and keeps their bodies (`zone::remains`); `gun-lock` is a
+//! so it judges them and keeps their bodies (`zone::remains`); `machine-march`
+//! starts an ordinary eastbound machine (saves off) to show its avoidance; `gun-lock` is a
 //! Mutt standing still, for a Perimeter gun to lock (put it in the guns' sight,
 //! within 400 m of the wall); `galosh` moves the real Chapter 1 galosh to
 //! (x, z) **standing** (not at its flying altitude) and seats the stalker
@@ -45,6 +46,7 @@ use crate::world::{Explored, placing};
 pub enum PlaceKind {
     Mutt,
     Machine,
+    MachineMarch,
     GunLock,
     Galosh,
 }
@@ -54,6 +56,7 @@ impl PlaceKind {
         match word {
             "mutt" => Some(Self::Mutt),
             "machine" => Some(Self::Machine),
+            "machine-march" => Some(Self::MachineMarch),
             "gun-lock" => Some(Self::GunLock),
             "galosh" => Some(Self::Galosh),
             _ => None,
@@ -141,7 +144,12 @@ impl Aid {
     /// Whether the run's saves must stay off: what a fixture fills or stages is
     /// not the run's progress, so no writer may save it (`save::SavesOff`).
     fn turns_saves_off(&self) -> bool {
-        self.survey_all || self.stages_galosh()
+        self.survey_all
+            || self.stages_galosh()
+            || self
+                .places
+                .iter()
+                .any(|place| place.kind == PlaceKind::MachineMarch)
     }
 
     fn is_empty(&self) -> bool {
@@ -156,10 +164,11 @@ impl Aid {
 
 fn place(words: &[String]) -> Result<Placement, String> {
     let [kind, x, z] = words else {
-        return Err("--place needs <mutt|machine|gun-lock|galosh> <x> <z>".into());
+        return Err("--place needs <mutt|machine|machine-march|gun-lock|galosh> <x> <z>".into());
     };
-    let kind = PlaceKind::parse(kind)
-        .ok_or_else(|| format!("--place: '{kind}' is not mutt, machine, gun-lock or galosh"))?;
+    let kind = PlaceKind::parse(kind).ok_or_else(|| {
+        format!("--place: '{kind}' is not mutt, machine, machine-march, gun-lock or galosh")
+    })?;
     let at = point(&format!("{x},{z}"))
         .ok_or_else(|| format!("--place: '{x} {z}' is not a position in meters"))?;
     Ok(Placement { kind, at })
@@ -772,6 +781,9 @@ mod tests {
         assert!(parse(&["--survey-all"]).expect("opt-in").turns_saves_off());
         let galosh = parse(&["--place", "galosh", "252", "-88.8"]).expect("valid");
         assert!(galosh.turns_saves_off());
+        let marcher = parse(&["--place", "machine-march", "-200", "10"]).expect("valid");
+        assert_eq!(marcher.places[0].kind, PlaceKind::MachineMarch);
+        assert!(marcher.turns_saves_off());
         assert!(
             !parse(&["--orders", "5,6"])
                 .expect("valid")

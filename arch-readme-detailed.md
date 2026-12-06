@@ -2401,7 +2401,7 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 
 | Group | Schedule, gate | Order |
 |---|---|---|
-| `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> fell_downed), march_machines, dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, and `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
+| `reset_waves` (after `RestoreProgress`, before `launch_machines`) -> `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> (march_machines -> take_machines -> power_down_machines) -> keep_* -> fell_downed), dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, a machine is marched, then judged by the anomalies (`take_machines`), then stopped at the wall or when boxed in (`power_down_machines`) so a wreck an anomaly made wins over an ordinary stop (`machine_steps`, `world/wildlife.rs`), and `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
 | `animate_dogs` -> Bevy `AnimationSystems` -> `pose_dogs` -> `ground_fallen_dogs` | PostUpdate, InGame, before transform propagation | After mutant movement and downing: playback follows accepted travel; living and frozen fallen skins are grounded after the clip is evaluated |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
 | `patrol_guards -> animate_guards`; townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running | chains as listed (`world/mod.rs:247-264`) |
@@ -2410,7 +2410,7 @@ Creatures run in `PostUpdate`, after the stalker has moved in `Update`, so they
 react to this frame's position, and before transform propagation, so their
 pose is drawn this frame. Mutant movement, anomaly casualties and falling are
 ordered with deferred insertions applied between them; the other motion systems
-remain independent. A machine sent by
+remain independent, except the machines' own three steps (march, judge, power down), which are ordered. A machine sent by
 `launch_machines` this frame joins the march next frame (its spawn is a command).
 
 ### 9.2 Wildlife rigs
@@ -2532,10 +2532,13 @@ spawn long after the Zone opens.
 
 ```mermaid
 flowchart LR
-    CL["WorldClock hours"] --> LA["launch_machines: Waves::due, every 12 h, first on entry"]
+    CL["WorldClock hours"] --> LA["launch_machines: Waves::due, every 3 h, first on entry, six per wave"]
     LA -->|"wave(n): lattice_hash kind, start, heading, speed"| SP["spawn_seen under MachineYard + Machine"]
-    SP --> MA["march_machines: one heading, apply_travel, MotionSound"]
-    MA -->|"x >= PERIMETER_X - 4"| DW["Downed (powers down)"]
+    SP --> MA["march_machines: shared keep-out, eastward legs, apply_travel, MotionSound"]
+    MA --> TK["take_machines: anomaly judges the new pose"]
+    TK --> PD["power_down_machines: wall or boxed in, only if not already Downed"]
+    PD -->|"x >= PERIMETER_X - 4 or boxed in"| DW["Downed (powers down)"]
+    TK -->|"taken"| DW
     GUN["fire_turrets"] -->|"hit"| DW
     DW --> FD["fell_downed: fall, lie, sink, despawn"]
     FD -->|"Downed::shot, first frame"| BL["Blast message"]
@@ -2568,12 +2571,26 @@ flowchart LR
 - **Why it waits for `SavedProgress`.** The restore jumps the clock on the
   first in-game frame; a wave sent before it would be followed at once by a
   second.
-- **Why one heading.** The machines are blind: no routing, no collision,
-  water beds walked like dry ground. `wave` only starts them on dry ground
-  (`dry_ground`) and aims every heading (±0.17 rad of east from about x -510)
-  at the guns' stretch, which a test checks with `guarded_span`.
-- **Why `MOST` 15.** The T time-lapse runs the clock 40 times faster, a wave
-  every 18 s; the cap keeps a held key from filling the Zone.
+- **Why `reset_waves` clears the machines.** A load in place (the pause
+  menu's L, the splash list, a respawn after death) writes `SaveRestored`
+  after `RestoreProgress`; the marchers belong to the timeline being left, so
+  `reset_waves` despawns them, resets the unsaved `Waves` resource to wave
+  zero due `WAVE_HOURS` after the restored clock (a fresh entry launches at
+  once, a restore waits three game hours) and `keep_wrecks` rebuilds the saved
+  scrap from the remains log. It runs before `launch_machines`, so the new
+  timeline can never be launched into from the old one.
+- **Why march, judge, power down.** An anomaly takes a machine from the pose it
+  just moved to; had the wall stop come first, `take_machines`' `Without<Downed>`
+  would skip a machine the anomaly should have taken. The order is the only
+  thing that keeps a wreck an anomaly made from becoming an ordinary stop.
+- **Why eastward legs.** Machines share the Mutts' `wary` keep-outs, read
+  the actual footprints and steer in half-meter legs with a 4 m look-ahead.
+  The seeded heading breaks ties; travel never turns west. A boxed-in or
+  sideways-stalled machine powers down. They still walk water beds like dry
+  ground and head to the guns' stretch, tested against `guarded_span`.
+- **Why `MOST` 36.** Six machines every 3 real minutes (every 4.5 s holding
+  T) means roughly six waves can march at once. Only the ones within 450 m
+  show; the distant ones still simulate and can leave scrap.
 - `preload_wildlife` preloads each creature's whole `Gltf` too: the machines'
   texture is an external KTX2 shared by three files, and a material's
   dependency state does not wait for it.
