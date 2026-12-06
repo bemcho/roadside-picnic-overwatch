@@ -7,6 +7,7 @@ use super::downed::Downed;
 use super::machines::Machine;
 use super::mutants::Mutant;
 use super::sound::MotionSound;
+use super::wary::{Fence, Wariness, deeper, senses_anomalies, wariness};
 use super::{BASE, CreatureSound, Cue, HALF_SIZE, Kind, Route, Terrain};
 
 const REACH: f32 = 2.15;
@@ -66,6 +67,7 @@ impl Hunt {
 #[derive(Component)]
 pub(in crate::world) struct Wildlife {
     pub(super) kind: Kind,
+    pub(super) senses_anomalies: bool,
     route: Route,
     flight: Option<Flight>,
     hunt: Hunt,
@@ -84,6 +86,8 @@ impl Wildlife {
     pub(super) fn new(kind: Kind, route: Route, flight: Option<Flight>) -> Self {
         Self {
             kind,
+            senses_anomalies: (super::mutants::is_mutant(kind) || super::zone_walker(kind, route))
+                && senses_anomalies(kind, route),
             route,
             flight,
             hunt: Hunt::Recover {
@@ -171,7 +175,12 @@ impl Wildlife {
             let travel = at - from;
             (at, if at == patrol { tangent } else { travel })
         } else {
-            self.step_ground(entity, terrain, from, patrol, dt, nearby)
+            let sensed = if self.senses_anomalies {
+                wariness(senses, pose.translation)
+            } else {
+                Wariness::default()
+            };
+            self.step_ground(entity, (terrain, &sensed.fences), from, patrol, dt, nearby)
         };
         self.apply_travel(pose, terrain, at, facing, dt);
     }
@@ -217,7 +226,7 @@ impl Wildlife {
     fn step_ground(
         &mut self,
         entity: Entity,
-        terrain: &Terrain,
+        (terrain, fences): (&Terrain, &[Fence]),
         from: Vec2,
         patrol: Vec2,
         dt: f32,
@@ -255,10 +264,10 @@ impl Wildlife {
         }
         let delta = (patrol - from).clamp_length_max(1.8 * dt);
         // The prechecked orbit is safe even on the scenic side of the border.
-        let at = if (patrol - from).length() < 1.8 * dt {
+        let at = if (patrol - from).length() < 1.8 * dt && !deeper(fences, delta) {
             patrol
         } else {
-            land_step(terrain, from, delta)
+            land_step_warily(terrain, from, delta, fences)
         };
         (at, at - from)
     }
@@ -438,10 +447,14 @@ pub(super) fn dry_ground(terrain: &Terrain, at: Vec2) -> bool {
 }
 
 fn land_step(terrain: &Terrain, from: Vec2, delta: Vec2) -> Vec2 {
+    land_step_warily(terrain, from, delta, &[])
+}
+
+fn land_step_warily(terrain: &Terrain, from: Vec2, delta: Vec2, fences: &[Fence]) -> Vec2 {
     [0.0, 0.72, -0.72, 1.25, -1.25]
         .into_iter()
         .map(|turn| from + Vec2::from_angle(turn).rotate(delta))
-        .find(|&at| dry_ground(terrain, at))
+        .find(|&at| dry_ground(terrain, at) && !deeper(fences, at - from))
         .unwrap_or(from)
 }
 

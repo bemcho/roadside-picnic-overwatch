@@ -1774,22 +1774,30 @@ the stalker stands still.
   mutant patrols use the same pad, water, road, spacing, and leash checks. A landed
   strike respawns the stalker. Mutants keep to the Zone: Harmont, the cordoned
   hangar yard and the occupied vehicle are safe.
-  *Mutts and the anomalies* (`wary.rs`, the radii in `zone/senses.rs`
-  `mutt_sense`): inside an anomaly's whine radius (grinder 15 m, bald 10,
-  bolt 12, jelly 6, heat 8, ghost 10, measured across the ground from its
-  edge; a sleeper not yet woken gives none) a Mutt whines (`Cue::Whine`) at
-  once and then every 2 to 4 s (`whine_gap`, seeded by its home), never calls,
-  and slows to its 1.25 m/s walk unless striking or bolting. While it
-  patrols, returns or bolts, `step` rejects any step that lands deeper inside
-  a keep-out (grinder 6 m, bald 4, bolt 5, jelly 2, heat 3, ghost 4); one
-  already inside may step out or along. A chase or strike lifts that, so the
-  stalker can lure a Mutt in. An `AnomalyDischarged` within `FRIGHT` 40 m sends
-  it bolting away from the blast at its sprint for `BOLT` 4 s with one yelp
-  (`Cue::Yelp`), however many go off meanwhile; then it recovers home. Other
-  mutants pay no heed.
+  *Mutts and the anomalies* (`wary.rs`, `zone/senses.rs` `mutt_sense`):
+  about two in three Zone walking animals and mutants sense anomalies.
+  `Wildlife::senses_anomalies` is fixed at spawn by a salted lattice hash of
+  its home cell, route phase and species, independent of visible tells;
+  packmates roll individually, and a load or return retains the same seed.
+  Sensing Mutts whine (`Cue::Whine`) at once and every 2 to 4 s
+  (`whine_gap`, seeded by home) inside a cue radius (grinder 15 m, bald 10,
+  bolt 12, jelly 6, heat 8, ghost 10, from the footprint edge; an unwoken
+  sleeper gives none). Other sensing mutants snort (`Cue::Snort`) on the
+  same clock and balk/look when blocked. All sensing mutants slow to their
+  species' walk unless striking or bolting. On patrol, return or bolt,
+  `step` rejects steps deeper inside the keep-out (grinder 6 m, bald 4,
+  bolt 5, jelly 2, heat 3, ghost 4); one inside may step out or along.
+  Ordinary Zone frostwolves and hexadeer use the same fences on patrol.
+  The oblivious third receive neither premonition cue nor keep-out.
+  A chase, strike or flight from a predator can override avoidance; the
+  existing placement lure walks straight in regardless of the seed.
+  An actual `AnomalyDischarged` within `FRIGHT` 40 m sends any Mutt bolting
+  at its sprint for `BOLT` 4 s with one yelp (`Cue::Yelp`); this reaction
+  is not premonition. Birds still steer clear; machines always read the
+  avoidance fences, never the animal split.
   *Taken by the anomalies* (`victims.rs`): every standing solitary mutant
-  within `ROAM` 182 m of the stalker, and every member of an active Mutt
-  pack, is judged as a living body by `effect`
+  or slotted Zone walking animal within `ROAM` 182 m of the stalker, and
+  every member of an active Mutt pack, is judged as a living body by `effect`
   (`Senses::takes`): moving if its pace is above 0.05; a cobweb's touch and a
   heat patch's scorch leave it be. One taken lies there for good
   (`Downed::remains`), posed as its anomaly leaves it (`zone::remains::Pose::of`,
@@ -1821,11 +1829,11 @@ the stalker stands still.
   `WildlifeTaken { index, kind, species, at }` tells the Zone
   (`feed_on_wildlife`): a grinder lies spent `GRINDER_REST`, a woken sleeper
   sleeps again, and it writes `AnomalyDischarged` (which startles the Mutts
-  near it). The anomaly is not marked found; the carcass is its tell, and K's
-  outlines are unchanged. *The bodies kept* (`bodies.rs`, design ruling
+  near it). The anomaly is not marked found or briefly revealed; the carcass is its
+  tell, and K's outlines are unchanged. *The bodies kept* (`bodies.rs`, design ruling
   2026-12-02): every take lays a `CreatureBody` in the remains log
-  (`RemainsLog::lay`, see **Saves**), naming the mutant by its `MutantSlot`
-  (its place in `spawn_routes`) and marking it `fallen` for good. At most
+  (`RemainsLog::lay`, see **Saves**), naming the creature by its `MutantSlot`
+  (its place in `spawn_routes`, or ground/herd route index plus 1000/2000) and marking it `fallen` for good. At most
   `CARCASSES_PER_ANOMALY` 3 carcasses lie in one anomaly and `CARCASS_CAP` 48
   in the Zone; past either the oldest sinks out (`Downed::sink_out`, 2.5 s)
   with its flies and the mutant stays fallen. `keep_mutants`, `keep_wrecks`
@@ -1838,9 +1846,10 @@ the stalker stands still.
   lying, never both. *Refill*: the mutants are a fixed set spawned once per
   entry to the Zone (a few dozen patrols from `spawn_routes`: five set
   pieces, one per third landmark in the Zone and a 4 by 9 grid, where a
-  route fits); nothing respawns one,
-  so a fallen mutant is a lasting loss and the Zone empties slowly as the
-  anomalies take them. The machines' waves (below) refill at 6 per 3
+  route fits); nothing respawns an anomaly victim,
+  including the slotted ground walkers: fallen creatures are lasting losses.
+  Ordinary non-remains knockdowns return in 45 s. The sensing majority and
+  local 182 m judgment limit natural attrition; no new refill is introduced. The machines' waves (below) refill at 6 per 3
   in-game hours, never more than `MOST` 36 marching, and their wrecks do not
   count toward it. A mutant is judged as a person would be (`Senses::takes`),
   but the jelly, which only softens a person's leg (`Effect::Maim`), takes an
@@ -1944,7 +1953,8 @@ the stalker stands still.
   sleepers are awake. This checkout uses the Mutt's kind/stir gate, not a
   separate per-machine probability: both machines and Mutts call the same
   `wariness` function and its `zone::senses::mutt_sense` predicate, so the
-  separately planned perception change belongs in the shared gate.
+  machines remain fully wary: the two-thirds split is for walking animals
+  and mutants only, never machines.
   Only machines within 450 m show
   (`spawn_seen`); distant ones still march and are judged, so simulation
   cost is not bounded by the number visible.
@@ -2338,6 +2348,15 @@ the stalker stands still.
   | Green lightning | lilac sparks for 1.5 s, then a bolt; scorched glassy streaks across a linked pair's gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
   | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; pillars of vapor on one patch in three, 1-4 small pet clouds hovering at 2 m on the other two (see below), no fog cover; steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
   | Crawling shimmer | a refracting lump of air drifting ±45 m, by its row's size and pace (below) | ticks like a clock, as fast as it drifts | takes whatever moves |
+
+  Walking creatures independently sense the grinder, bald, bolt, jelly,
+  heat and ghost in roughly two cases out of three (per creature, not per
+  pack or per anomaly). Their footprints' keep-outs beyond the edge are
+  respectively 6, 4, 5, 2, 3 and 4 m. The other kinds have no such keep-out.
+  A sensing mutant whines (Mutt) or snorts (other species); an oblivious
+  victim leaves its body without pencilling or briefly revealing the
+  anomaly. See **Mutts and the anomalies**. Machines retain all six
+  keep-outs and birds still steer around anomaly columns.
 
   **Pillars of vapor** (`zone/tells/vapor.rs`): burning fluff and one heat
   patch in three each stand up to 3 (Modest), 5 (Strong) or 7 (Exceptional) soft,

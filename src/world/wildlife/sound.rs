@@ -15,6 +15,8 @@ pub(crate) enum Cue {
     Land,
     /// A Mutt uneasy by an anomaly.
     Whine,
+    /// A sensing mutant balking by an anomaly.
+    Snort,
     /// A Mutt bolting from one going off.
     Yelp,
 }

@@ -63,7 +63,7 @@ impl PackPatrol {
 #[derive(Component, Clone, Copy)]
 pub(in crate::world) struct PackMember(pub Entity);
 
-/// A mutant's place in `spawn_routes`, fixed by the terrain and the sites:
+/// A creature's fixed place in the mutant, ground or herd route list:
 /// how the remains log (`fallen`) names it across saves.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::world) struct MutantSlot(pub u16);
@@ -426,6 +426,7 @@ fn step(
             && clear.distance_squared(from) < 1.5_f32.powi(2)
             && clear.distance_squared(home) <= (LEASH + 2.0).powi(2)
             && traversable(terrain, clear)
+            && !deeper(fences, clear - from)
         {
             return clear;
         }
@@ -450,6 +451,7 @@ fn step(
             obstacles.iter().copied(),
         );
         if at.distance_squared(home) <= (LEASH + 2.0).powi(2)
+            && !deeper(fences, at - from)
             && (at == point
                 || (at.distance_squared(from) <= (reach + 0.04).powi(2)
                     && (at - from).dot(delta) > reach * reach * 0.16
@@ -563,7 +565,7 @@ pub(in crate::world) fn move_mutants(
         });
         let before = MotionSound::before(pose.translation, &animation);
         let mutt = animation.kind == Kind::Mutt;
-        let sensed = if mutt {
+        let sensed = if animation.senses_anomalies {
             wary.sense(pose.translation)
         } else {
             Wariness::default()
@@ -604,7 +606,8 @@ pub(in crate::world) fn move_mutants(
             sounds.write(CreatureSound::new(animation.kind, Cue::Yelp, voice));
         }
         if mutant.whine(sensed.whining, dt) {
-            sounds.write(CreatureSound::new(animation.kind, Cue::Whine, voice));
+            let cue = if mutt { Cue::Whine } else { Cue::Snort };
+            sounds.write(CreatureSound::new(animation.kind, cue, voice));
         }
         match (prior, mutant.activity) {
             (Activity::Patrol, Activity::Chase(_)) => {
@@ -636,8 +639,9 @@ pub(in crate::world) fn move_mutants(
         };
         let blend = 1.0 - (-5.0 * dt).exp();
         animation.look += (gaze - animation.look) * blend;
+        let balk = !mutt && sensed.whining && !mutant.lured() && at.distance(from) < dt * 0.4;
         animation.attention +=
-            (if intent.inspect { 1.0 } else { 0.0 } - animation.attention) * blend;
+            (if intent.inspect || balk { 1.0 } else { 0.0 } - animation.attention) * blend;
         if let Some((aim, reach)) = intent.impact
             && lands_hit(
                 &terrain,
