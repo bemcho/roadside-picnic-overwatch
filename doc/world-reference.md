@@ -4582,11 +4582,17 @@ the stalker stands still.
   (1024 px otherwise). Only Ultra may climb to Precision: 4 × 8192² × 4
   bytes for one directional light's D32 maps is 4 × 256 MiB = 1 GiB,
   versus 256 MiB at Extended. The guard requires a live driver reading and
-  room for the entire new texture array (including any shadowed spot layers),
-  accounting for the cap, the 0.5 GiB margin, and scans pending at the
-  reading plus admissions and positive size corrections since then. A scan
+  room for overlapping 8192 px texture arrays: Bevy caches distinct layer
+  counts for three frames, so the largest possible array and the next two
+  smaller layer counts may coexist. Count all shadow-enabled spots (even
+  hidden ones) and at least one directional light; each layer costs 256 MiB.
+  With six shadow-capable spots, this reserves 10 + 9 + 8 layers (6.75 GiB),
+  rather than 2.5 GiB for one array. This covers the headlamp switching
+  immediately after promotion, before either new array is in a reading.
+  The guard also accounts for the cap, the 0.5 GiB margin, and scans pending
+  at the reading plus admissions and positive size corrections since then. A scan
   landing or leaving cannot give that room back against an older reading.
-  On the step up in Update, the governor reserves the full array against
+  On the step up in Update, the governor reserves that overlap against
   the live scan budget (including prefill and the stuck-free retry in Last),
   bounding even a stale scan budget by the measured headroom. While at
   Precision it rechecks room every frame, including without fresh GPU

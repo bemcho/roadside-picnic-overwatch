@@ -77,10 +77,21 @@ const TOP: usize = LADDER.len() - 1;
 const EXTENDED: usize = TOP - 1;
 
 /// Bevy allocates one D32 texture array shared across views, including spot
-/// maps. Budget the full new allocation (the old array may still be cached).
+/// maps.
 fn large_shadow_bytes(directional_lights: usize, spot_lights: usize) -> u64 {
     let layers = (directional_lights * LADDER[TOP].cascades + spot_lights).max(1);
     layers as u64 * LADDER[TOP].map_size as u64 * LADDER[TOP].map_size as u64 * 4
+}
+
+/// Distinct layer counts produce distinct texture cache entries. Bevy's
+/// Cleanup ages entries out after three frames, so a new count can coexist
+/// with the two previous counts. Identical counts reuse the same array.
+fn precision_shadow_reservation(directional_lights: usize, spot_lights: usize) -> u64 {
+    // The sun and moon hand off shadows: allow for one even if neither
+    // casts them at this instant. Include hidden spotlights in the cap.
+    let largest = large_shadow_bytes(directional_lights.max(1), spot_lights);
+    let layer = large_shadow_bytes(0, 1);
+    largest + largest.saturating_sub(layer) + largest.saturating_sub(2 * layer)
 }
 
 /// GPU time, as a share of the frame budget, under which a window counts as
@@ -385,7 +396,7 @@ impl GovernorInputs<'_, '_> {
             .iter()
             .filter(|light| light.shadow_maps_enabled)
             .count();
-        large_shadow_bytes(directional, spots)
+        precision_shadow_reservation(directional, spots)
     }
 }
 
@@ -765,6 +776,71 @@ mod tests {
         let quality = world.resource::<GpuQuality>();
         assert_eq!(quality.level(), EXTENDED);
         assert!(quality.barred_until[TOP] > 0.0);
+    }
+
+    #[test]
+    fn precision_reserves_overlapping_arrays_before_a_headlamp_toggle() {
+        let mut world = World::new();
+        let mut quality = GpuQuality::for_tier(TierLevel::Ultra);
+        // Close the fifth under-budget window on the next governor call.
+        quality.under = UP_WINDOWS - 1;
+        quality.window = Samples {
+            start: 0.0,
+            sum: 0.5,
+            frame_sum: 1.0,
+            count: 1,
+        };
+        world.insert_resource(quality);
+        world.insert_resource(State::new(InGamePhase::Running));
+        let mut time = Time::<Real>::default();
+        time.advance_by(std::time::Duration::from_secs(1));
+        world.insert_resource(time);
+        let mut gpu = GpuFrameTime::default();
+        gpu.ms = Some(8.0);
+        gpu.fresh = true;
+        world.insert_resource(gpu);
+        world.init_resource::<MainCpuTime>();
+
+        const GIB: u64 = 1 << 30;
+        let usage = 7 * GIB;
+        let budget = 15 * GIB;
+        let mut scans = GpuScans::new(budget - usage - GIB / 2);
+        scans.note_usage(usage, budget);
+        world.insert_resource(scans);
+        world.spawn(DirectionalLight {
+            shadow_maps_enabled: true,
+            ..default()
+        });
+        // Two lit carrier floods; the headlamp and the three remaining
+        // shadow-capable vehicle lamps exist but are initially hidden.
+        let spot = || SpotLight {
+            shadow_maps_enabled: true,
+            ..default()
+        };
+        for _ in 0..2 {
+            world.spawn((spot(), Visibility::Inherited));
+        }
+        let headlamp = world.spawn((spot(), Visibility::Hidden)).id();
+        for _ in 0..3 {
+            world.spawn((spot(), Visibility::Hidden));
+        }
+
+        world.run_system_once(govern_gpu_quality).expect("promotes");
+        assert_eq!(world.resource::<GpuQuality>().level(), TOP);
+
+        // A second descriptor is allocated before the driver can measure
+        // the first. Last may spend the entire remaining scan budget.
+        world.entity_mut(headlamp).insert(Visibility::Inherited);
+        world.run_system_once(govern_gpu_quality).expect("rechecks");
+        assert_eq!(world.resource::<GpuQuality>().level(), TOP);
+        let scan_room = world.resource::<GpuScans>().budget();
+        let overlap = large_shadow_bytes(1, 2) + large_shadow_bytes(1, 3);
+        assert!(usage + scan_room + overlap + GIB / 2 <= budget);
+
+        // Three different descriptors can coexist until Bevy's cache cleanup.
+        let worst_overlap =
+            large_shadow_bytes(1, 6) + large_shadow_bytes(1, 5) + large_shadow_bytes(1, 4);
+        assert!(usage + scan_room + worst_overlap + GIB / 2 <= budget);
     }
 
     #[test]

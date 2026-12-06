@@ -253,8 +253,8 @@ pub struct GpuScans {
     /// Pending scans at the last reading plus admissions and size increases
     /// since then. Landing or eviction cannot give this room back until read.
     unread_scan_bytes: u64,
-    /// Full Precision shadow array, reserved against scan admission even
-    /// before it appears in a reading (conservatively also after it appears).
+    /// Overlapping Precision shadow arrays, reserved against scan admission
+    /// before they appear in a reading (conservatively also afterward).
     shadow_reservation: u64,
     /// A stepped-down map may still be cached: release the reservation only
     /// once a new live scan budget has accounted for the rest of the game.
@@ -436,7 +436,7 @@ impl GpuScans {
             .is_some_and(|headroom| headroom >= bytes)
     }
 
-    /// Whether the full Precision array fits without taking room from
+    /// Whether the Precision overlap fits without taking room from
     /// already admitted scans. Retain the larger reservation if lights leave.
     pub fn shadow_room(&self, bytes: u64, cap_gb: Option<f32>) -> bool {
         let bytes = bytes.max(self.shadow_reservation);
