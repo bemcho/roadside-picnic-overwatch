@@ -60,16 +60,17 @@ V (or F7) lifts the shroud for testing. The bottom-left controls hint
 mode: on foot adds G, R, I (U, J), driving drops them, Chapter 4's walk adds X
 and Z; a new key goes there.
 The centre-aligned notices (`ui/mod.rs`: "Taken: ...", "Threw: ...", a refusal,
-"Progress saved") use distinct bottom offsets, `SAVED_NOTICE_BOTTOM` 54% and
-`TAKEN_NOTICE_BOTTOM` 59% of the window's height. They account for the
+"Progress saved") use distinct bottom offsets, `SAVED_NOTICE_BOTTOM` 34% and
+`TAKEN_NOTICE_BOTTOM` 39% of the window's height. They account for the
 five-line foot, three-line driving and six-line Chapter 4 hints, the vehicle
-prompt at 14%, and the rescue panel at 19% (two lines when empty, up to ten
-with the title and nine selectable entries; 20 px font, 1.2 line height,
-no padding). At 1280×720 and 1920×1080 respectively, the saved notice
-clears the tallest hint by 261.6/456 px, the vehicle prompt by 261.6/405.6 px,
-and the full rescue menu by 12/138 px. The taken notice sits a further
-36/54 px higher, leaving 14.4/32.4 px above the saved line even if both show.
-These are explicit-line estimates (at least 8 px of clearance), not a guarantee
+prompt at 14%, and the rescue panel at 19% laid out for its title and three
+entries (`NOTICE_CLEARS_RESCUE_LINES`; 20 px font, 1.2 line height, no
+padding; today's Zone offers one or two things to fetch, and a longer list
+rises into a notice that shows at the same moment). At 1280×720 and 1920×1080
+respectively, the saved notice clears the tallest hint by 117.6/240 px, the
+vehicle prompt by 117.6/189.6 px, and that menu by 12/66 px. The taken notice
+sits a further 36/54 px higher, leaving 14.4/32.4 px above the saved line even
+if both show. These are explicit-line estimates (at least 8 px of clearance), not a guarantee
 against text wrapping; playtests must check the actual rendering.
 M opens the Harmont map (`ui/map.rs`):
 the world map sheet (`textures/ui/roadside_map_world.png`, see below) with the stalker's

@@ -135,13 +135,18 @@ const RESCUE_FONT: f32 = 20.0;
 /// The two notices' fonts.
 const SAVED_FONT: f32 = 18.0;
 const TAKEN_FONT: f32 = 20.0;
-/// Above the hint and vehicle prompt, even above the full rescue menu
-/// (title plus nine selectable entries, 240 px at the default line height,
-/// no padding). Leaves 12 px of air above that menu at 720p, 138 px at 1080p.
-const SAVED_NOTICE_BOTTOM: Val = Val::Percent(54.0);
+/// How many rescue menu lines the notices are laid out to clear: the title
+/// and up to three entries. Today's Zone offers one or two things to fetch;
+/// a longer list (the panel takes up to nine) rises into a notice that shows
+/// at the same moment, and wants the bottom-centre stack as one column.
+const NOTICE_CLEARS_RESCUE_LINES: usize = 4;
+/// Above the hint, the vehicle prompt and a menu of `NOTICE_CLEARS_RESCUE_LINES`
+/// lines (96 px at the default line height, no padding): 12 px of air above
+/// that menu at 720p, 66 px at 1080p.
+const SAVED_NOTICE_BOTTOM: Val = Val::Percent(34.0);
 /// The notices have independent timers and may coexist: this upper slot
 /// clears the saved line by 14.4 px at 720p and 32.4 px at 1080p.
-const TAKEN_NOTICE_BOTTOM: Val = Val::Percent(59.0);
+const TAKEN_NOTICE_BOTTOM: Val = Val::Percent(39.0);
 /// Minimum clear air above the prompts and between the notices at both sizes.
 #[cfg(test)]
 const NOTICE_GAP: f32 = 8.0;
@@ -1253,7 +1258,7 @@ pub(crate) mod tests {
         let full_lines = rescue_lines(&full_menu).lines().count();
         assert_eq!(empty_lines, 2);
         assert_eq!(full_lines, 1 + RescueMenu::MAX_OPTIONS);
-        let rescue_line_count = empty_lines.max(full_lines);
+        let rescue_line_count = NOTICE_CLEARS_RESCUE_LINES;
 
         let hint_bottom = node::<HudControls>(&mut app).bottom;
         let vehicle = node::<VehiclePrompt>(&mut app).bottom;
@@ -1279,7 +1284,7 @@ pub(crate) mod tests {
             );
             assert!(
                 saved >= rescue_top + NOTICE_GAP,
-                "the saved line is too close to the full rescue menu at {height}"
+                "the saved line is too close to the rescue menu at {height}"
             );
             let taken = pixels(taken, height);
             assert!(

@@ -2800,16 +2800,17 @@ table `HIDDEN_WHILE_INSIDE`, today the hangar alone), while things inside it
 (exhibits, the locker, the car) keep theirs and another building's is never
 hidden. The centre-aligned notices (`show_saved_notice`, `show_taken_notice`)
 have independent timers and may coexist. Their bottom offsets are
-`SAVED_NOTICE_BOTTOM` 54% and `TAKEN_NOTICE_BOTTOM` 59% of the window's
-height. The rescue panel at 19% includes its title and either an empty-menu
-line or up to nine selectable entries (ten lines maximum, 20 px font,
-1.2 line height, zero padding). At 1280×720 / 1920×1080 the saved line
-clears the tallest controls hint (six lines) by 261.6 / 456 px, the
-vehicle prompt at 14% by 261.6 / 405.6 px, and the full rescue menu by
-12 / 138 px. The taken line is another 36 / 54 px above the saved line's
-bottom, leaving 14.4 / 32.4 px above its top. A layout test requires at
-least 8 px of clearance at both sizes, counting explicit lines, not text
-wrapping; playtests must check the rendered result.
+`SAVED_NOTICE_BOTTOM` 34% and `TAKEN_NOTICE_BOTTOM` 39% of the window's
+height. The rescue panel at 19% holds its title and either an empty-menu
+line or the entries (20 px font, 1.2 line height, zero padding); the
+notices are laid out to clear a menu of `NOTICE_CLEARS_RESCUE_LINES` (four)
+lines, today's Zone offering one or two things to fetch, so a longer list
+rises into a notice showing at the same moment. At 1280×720 / 1920×1080 the
+saved line clears the tallest controls hint (six lines) by 117.6 / 240 px,
+the vehicle prompt at 14% by 117.6 / 189.6 px, and that menu by 12 / 66 px.
+The taken line is another 36 / 54 px above the saved line's bottom, leaving
+14.4 / 32.4 px above its top. A layout test requires at least 8 px of
+clearance at both sizes, counting explicit lines, not text wrapping; playtests must check the rendered result.
 
 **The map** (M, `ui/map.rs`): a UI overlay over the baked world sheet
 (`textures/ui/roadside_map_world.png`: 1440 px square, the painted
