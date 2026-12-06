@@ -42,11 +42,16 @@ const PREVIEW_LIFT: f32 = 0.02;
 const HELD_PALE: Color = Color::srgb(0.55, 0.53, 0.48);
 /// How far ahead of showing the aim asks `GpuScans` for an artifact's scan. A
 /// positive distance is a wish, not a showing: `begin_plan` never stamps the
-/// scan as shown, so it loads only into room nothing else needs, never makes a
-/// scan that shows leave (`making_way` lets a nearer ask win), and is the
-/// first to leave (never shown) when a site scan needs its room. The aim is
-/// one scan at a time and nothing when nothing is aimed, so the marker never
-/// holds a scan against the Zone.
+/// scan as shown, so it never makes a scan that shows leave (a scan wanted at
+/// 0 m or shown within `KEEP_SECONDS`, or a pin), and it takes spare room or,
+/// nearer than another ask, room from an eligible scan wanted further from
+/// showing than this ask (`making_way`: unpinned, not shown for `KEEP_SECONDS`)
+/// -- the normal queue discipline, not a held room. While the aim goes on
+/// asking, its scan queues among the wanted by distance; once it stops asking
+/// (the marker not drawn, nothing aimed) the scan is wanted by nobody and
+/// never shown, so it is the first to leave. The aim is one scan at a time and
+/// nothing when nothing is aimed, so it never holds a scan against the Zone
+/// past the frame it stops asking.
 const AIM_SCAN_AHEAD: f32 = 1.0;
 
 pub(in crate::zone) struct AimPlugin;
@@ -70,6 +75,14 @@ impl Plugin for AimPlugin {
                 swap_preview_model,
             )
                 .chain()
+                // The map's own M toggle and arrow slide (`ui::MapArrows`)
+                // settle the map's visibility before the marker's run
+                // conditions read it (`marker_is_drawn`), so the frame the
+                // map opens the marker is already not drawn -- and the frame
+                // it closes, drawn -- with nothing held for one frame: no
+                // model child, no scene handle, no scan ask. Nothing in the
+                // map's set is ordered after this chain, so there is no cycle.
+                .after(crate::ui::MapArrows)
                 .run_if(in_state(AppState::InGame)),
         );
     }
@@ -232,9 +245,12 @@ fn tier_for(preview: Preview, scans: &GpuScans) -> Tier {
 }
 
 /// Asks `GpuScans` for the marker's scan this frame, so it is admitted into
-/// room nothing else needs while the marker shows; a scan nothing wants leaves
-/// after `KEEP_SECONDS`. The distance is positive (`AIM_SCAN_AHEAD`), so the
-/// ask is never stamped as a showing and never holds the scan against a site's.
+/// spare room while the marker shows, and made to leave by a nearer ask. The
+/// distance is positive (`AIM_SCAN_AHEAD`), so the ask is never stamped as a
+/// showing and never makes a scan that shows leave; it may drop an eligible
+/// scan wanted further from showing than 1 m, which is the normal queue
+/// discipline. Being never shown, its scan is the first to leave once the aim
+/// stops asking.
 fn want_scan(scans: &mut GpuScans, preview: Preview) {
     if let Some(path) = scan_for(preview) {
         scans.want(path, AIM_SCAN_AHEAD);
@@ -733,6 +749,10 @@ mod tests {
     #[derive(Resource, Default, Clone, Copy)]
     struct Next(Option<Shown>);
 
+    /// Whether the test's map is to be open, read by its M toggle's stand-in.
+    #[derive(Resource, Default)]
+    struct MapWanted(bool);
+
     /// What `place_aim_marker` writes while a throw is possible, through the
     /// same `show` the system calls, with the same `Mut`: a write that reads
     /// the component through `DerefMut` would touch it every frame, and the
@@ -756,10 +776,20 @@ mod tests {
     }
 
     /// The marker's real system chain over a real app (the plugin's order: show
-    /// or hide, then the model swap), with the marker entity and an `AimLook`
-    /// of default handles: showing builds a model child, hiding clears the
-    /// component so the child, its scene handle and its materials go.
+    /// or hide, then the model swap), with the marker entity, an `AimLook` of
+    /// default handles and a hidden map: showing builds a model child, hiding
+    /// clears the component so the child, its scene handle and its materials
+    /// go.
+    ///
+    /// The frame is built with ambiguity detection at `Error`, which the game
+    /// itself leaves off: the map's toggle and the marker's chain both write
+    /// `Visibility`, so a chain not ordered after the map's set (`ui::MapArrows`,
+    /// the plugin's own `.after`) would make this app refuse to build at all.
+    /// The ordering is therefore proven by the schedule, not by a lucky run
+    /// order.
     fn marker_app() -> (App, Entity) {
+        use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings};
+
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Mesh>()
@@ -771,6 +801,8 @@ mod tests {
             .insert_resource(look_without_models())
             .init_resource::<Next>()
             .init_resource::<Touches>()
+            .init_resource::<MapWanted>()
+            .add_systems(Update, toggle_map_overlay.in_set(crate::ui::MapArrows))
             .add_systems(
                 Update,
                 (
@@ -779,18 +811,50 @@ mod tests {
                     swap_preview_model,
                     count_touches,
                 )
-                    .chain(),
-            );
+                    .chain()
+                    .after(crate::ui::MapArrows),
+            )
+            .edit_schedule(Update, |schedule| {
+                schedule.set_build_settings(ScheduleBuildSettings {
+                    ambiguity_detection: LogLevel::Error,
+                    ..default()
+                });
+            });
         let marker = app
             .world_mut()
             .spawn((AimPreview(None), Transform::default(), Visibility::Hidden))
             .id();
+        app.world_mut().spawn((MapOverlay, Visibility::Hidden));
         app.world_mut()
             .resource_mut::<NextState<AppState>>()
             .set(AppState::InGame);
         app.update();
         app.update();
         (app, marker)
+    }
+
+    /// Whether the test's map is open, as `map_is_open` reads it.
+    fn map_open(app: &mut App) -> bool {
+        let world = app.world_mut();
+        let mut maps = world.query_filtered::<&Visibility, With<MapOverlay>>();
+        maps.single(world)
+            .is_ok_and(|shown| *shown != Visibility::Hidden)
+    }
+
+    /// The test's stand-in for the M key: the real toggle's one write (the map
+    /// overlay's `Visibility`), in the real map set, so the frame it opens is
+    /// the frame the marker's chain must read it in.
+    fn toggle_map_overlay(
+        wanted: Res<MapWanted>,
+        mut maps: Query<&mut Visibility, With<MapOverlay>>,
+    ) {
+        for mut visibility in &mut maps {
+            visibility.set_if_neq(if wanted.0 {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            });
+        }
     }
 
     fn model_children(app: &App, marker: Entity) -> Vec<Entity> {
@@ -1293,7 +1357,11 @@ mod tests {
     }
 
     #[test]
-    fn a_scan_asked_ahead_makes_way_at_once_for_one_that_shows() {
+    fn a_scan_asked_ahead_makes_way_while_wanted_and_is_first_to_leave_once_released() {
+        // Leg 1: while the aim goes on asking (it asks every frame it is drawn,
+        // at 1 m), a scan that shows now (0 m) is nearer, so the aim's scan --
+        // never shown, so never inside its `KEEP_SECONDS` -- leaves at once,
+        // not after that hold.
         let path = assets::ARTIFACT_SCANS[0];
         let mut scans = GpuScans::new(300 << 20);
         // The estimate must fit the budget: admission is sized by the file
@@ -1304,16 +1372,84 @@ mod tests {
         scans.measured(path, Some(200 << 20));
         scans.insert_resident(path, Handle::default());
 
-        // A site scan shows now and needs the same room: the never-shown ask
-        // leaves at once, not after `KEEP_SECONDS`.
         let site = "site";
         scans.estimate(site, 100 << 20);
         scans.want(site, 0.0);
+        // The aim asks again this frame, as `place_aim_marker` does while the
+        // marker is drawn: dropped while still actively wanted, not released.
+        want_scan(&mut scans, carried(ArtifactKind::BlackSpark));
         let admission = scans.plan(1.0);
         assert_eq!(
             (admission.evict, admission.load),
             (vec![path], vec![site]),
-            "the never-shown ask made way at once"
+            "leg 1: the scan wanted at 1 m made way at once for one that shows now"
+        );
+        assert_eq!(
+            scans.last_shown(path),
+            None,
+            "leg 1: the aim's ask was a wish, never stamped as shown"
+        );
+
+        // Leg 2: while the aim asks, its scan queues as wanted, not as a scan
+        // nobody wants: an eligible scan that is nobody's and has shown goes
+        // first, and the aim keeps its room. Without this frame's ask the aim's
+        // scan (never shown, so the oldest) would be the one to go.
+        let mut scans = GpuScans::new(300 << 20);
+        let idle = "idle";
+        scans.estimate(idle, 100 << 20);
+        scans.want(idle, 0.0);
+        assert_eq!(scans.plan(0.0).load, [idle]);
+        scans.measured(idle, Some(100 << 20));
+        scans.insert_resident(idle, Handle::default());
+        scans.estimate(path, 100 << 20);
+        want_scan(&mut scans, carried(ArtifactKind::BlackSpark));
+        assert_eq!(scans.plan(1.0).load, [path]);
+        scans.measured(path, Some(100 << 20));
+        scans.insert_resident(path, Handle::default());
+
+        scans.estimate(site, 70 << 20);
+        scans.want(site, 0.0);
+        // The aim asks again in this frame, so its scan is still wanted.
+        want_scan(&mut scans, carried(ArtifactKind::BlackSpark));
+        let admission = scans.plan(130.0);
+        assert_eq!(
+            (admission.evict, admission.load),
+            (vec![idle], vec![site]),
+            "leg 2: the aim's scan, still wanted at 1 m, was not the first to leave"
+        );
+
+        // Leg 3: once the aim stops asking (the marker hidden or nothing aimed),
+        // its scan is wanted by nobody and never shown, so it is the first to
+        // leave: before an unwanted scan that has shown and is past
+        // `KEEP_SECONDS`, even though both are eligible.
+        let mut scans = GpuScans::new(300 << 20);
+        let old = "old";
+        scans.estimate(old, 100 << 20);
+        scans.want(old, 0.0);
+        assert_eq!(scans.plan(0.0).load, [old]);
+        scans.measured(old, Some(100 << 20));
+        scans.insert_resident(old, Handle::default());
+        scans.estimate(path, 100 << 20);
+        want_scan(&mut scans, carried(ArtifactKind::BlackSpark));
+        assert_eq!(scans.plan(1.0).load, [path]);
+        scans.measured(path, Some(100 << 20));
+        scans.insert_resident(path, Handle::default());
+
+        // A site scan that shows now (its file sized so only one scan need go)
+        // needs room, two minutes past the other one's showing: both are
+        // eligible, and the never-shown aim's scan goes first.
+        scans.estimate(site, 70 << 20);
+        scans.want(site, 0.0);
+        let admission = scans.plan(130.0);
+        assert_eq!(
+            (admission.evict, admission.load),
+            (vec![path], vec![site]),
+            "leg 3: once it stops asking, the never-shown aim's scan leaves first"
+        );
+        assert_eq!(
+            scans.last_shown(old),
+            Some(0.0),
+            "leg 3: the ever-shown scan kept its room"
         );
     }
 
@@ -1459,6 +1595,56 @@ mod tests {
             app.world().resource::<Touches>().0,
             0,
             "the hidden marker is not rewritten every frame"
+        );
+    }
+
+    #[test]
+    fn opening_the_map_clears_the_marker_and_its_model_in_the_same_frame() {
+        // The marker's chain is ordered after the map's own set in `marker_app`
+        // exactly as the plugin orders it, and that app refuses a schedule in
+        // which the map's toggle and the marker's systems are unordered (both
+        // write `Visibility`): without the ordering this test cannot even
+        // build its frame, so the same-frame reads below are not a lucky run
+        // order. It is the frame the map opens that is checked: the marker, its
+        // preview and the model (and scan handle) it holds go with it.
+        let (mut app, marker) = marker_app();
+        app.world_mut().resource_mut::<Next>().0 = Some(nut_shown());
+        app.update();
+        assert!(!map_open(&mut app), "the map starts shut");
+        assert_eq!(visibility(&app, marker), Visibility::Inherited, "drawn");
+        assert_eq!(model_children(&app, marker).len(), 1, "with its model");
+
+        app.world_mut().resource_mut::<MapWanted>().0 = true;
+        app.update();
+        assert!(map_open(&mut app), "the map opens in this frame");
+        assert_eq!(
+            visibility(&app, marker),
+            Visibility::Hidden,
+            "the marker hides in it"
+        );
+        assert_eq!(
+            app.world().get::<AimPreview>(marker),
+            Some(&AimPreview(None)),
+            "and what it shows is cleared in it"
+        );
+        assert!(
+            model_children(&app, marker).is_empty(),
+            "so its model child and the scan handle it held are dropped in it"
+        );
+
+        // And the frame the map shuts, the marker comes back in that frame.
+        app.world_mut().resource_mut::<MapWanted>().0 = false;
+        app.update();
+        assert!(!map_open(&mut app), "the map shuts in this frame");
+        assert_eq!(
+            visibility(&app, marker),
+            Visibility::Inherited,
+            "the marker is drawn again in it"
+        );
+        assert_eq!(
+            model_children(&app, marker).len(),
+            1,
+            "with its model back in it"
         );
     }
 

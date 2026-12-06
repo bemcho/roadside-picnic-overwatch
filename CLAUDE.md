@@ -57,9 +57,10 @@ add a new key there.
   past that it shrinks, dims and pales; the nut, or the crispest model of the
   small thing J would throw, and it shows too while any small thing is
   carried, for J or a stone's R): an anomaly under it gives itself away;
-  an artifact's `uhd/` scan is asked a metre ahead of showing, so the marker
-  never holds room a scan that shows needs, and it stops asking (and releases
-  its model) when nothing is aimed
+  an artifact's `uhd/` scan is asked a metre ahead of showing (a wish, never a
+  showing: it never makes a scan that shows leave, and is the first to leave
+  once the aim stops asking), and it stops asking (and releases its model) when
+  nothing is aimed
 - **R** — on foot: take the loose prop at your feet (a stone, a boot, a gas
   mask; a lead canister or boards need a helper), or with none there put the
   last one taken down a step ahead, toward the pointer, to mark an anomaly; a

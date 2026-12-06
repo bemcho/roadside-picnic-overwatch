@@ -3008,11 +3008,18 @@ the stalker stands still.
   already carry their native 4K maps (the Golden Sphere's `uhd/` file is the
   anomaly's hero scan, listed only on exceptional GPUs, not the artifact's
   preview). The ask is a wish ahead, not a showing: a positive distance is
-  never stamped as shown (`begin_plan`), so it loads only into room that is
-  free, never makes a scan that shows leave, and is the first to leave when a
-  site scan needs its room. When the marker is not drawn (paused, dead, a cut
-  scene, the map open) or nothing can be thrown (no ammo, driving, the pointer
-  off the ground) it is hidden and what it shows is cleared, so the model
+  never stamped as shown (`begin_plan`), so it never makes a scan that shows
+  leave (one wanted at 0 m or shown within `KEEP_SECONDS`, or a pin), and it
+  takes spare room or, nearer than another ask, room from an eligible scan
+  wanted further from showing than its own 1 m (`making_way`: unpinned, not
+  shown for `KEEP_SECONDS`) -- the normal queue discipline, so a site's
+  prefetch wanted at 5 m may give way to it. While the aim goes on asking, its
+  scan queues among the wanted by distance; once the aim stops asking, the
+  scan is wanted by nobody and never shown, so it is the first to leave. When
+  the marker is not drawn (paused, dead, a cut scene, the map open -- the frame
+  its toggle opens or shuts it, as the marker's chain is ordered after
+  `ui::MapArrows`) or nothing can be thrown (no ammo, driving, the pointer off
+  the ground) it is hidden and what it shows is cleared, so the model
   child, its scene handle and its ghost materials are released rather than
   held by an invisible marker; the scan itself is no longer asked for and
   stays only as a never-shown, evictable scan in `GpuScans`.
