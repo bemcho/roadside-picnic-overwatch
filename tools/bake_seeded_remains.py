@@ -13,7 +13,9 @@ From the repository root, in an exclusively owned build checkout:
     python3 tools/bake_seeded_remains.py "$WORLD_DUMP_DIR" "$WORLD_DUMP_DIR/colliders.csv"
 
 Use that checkout's private Cargo target/build directories (or the project's
-serialized build queue). The anomaly digest is FNV-1a over the canonical
+serialized build queue). The dump and the sweep must name the same revision
+(the game writes it from `git rev-parse HEAD` in its working directory): a
+sweep of another revision is refused. The anomaly digest is FNV-1a over the canonical
 CSV data rows, including one LF per row, excluding header and comments.
 Uses numpy for the dumped terrain planes (no game/build needed).
 """
@@ -216,7 +218,7 @@ def main():
     mask_source = json.loads((args.dump / "masks/meta.json").read_text())["source"]
     assert source(anomaly_path) == source(dressing) == mask_source, "world dump inputs must share a revision"
     if source(anomaly_path) != source(args.colliders):
-        print("WARNING: collider sweep revision differs from anomaly dump; rebake from matching current inputs")
+        parser.error("collider sweep revision differs from anomaly dump; rebake from matching current inputs")
     rows = read_csv(anomaly_path)
     assert all(int(r["index"]) == i for i, r in enumerate(rows)), "save-order anomaly rows required"
     pieces = bake(rows, Ground(args.dump, args.colliders))

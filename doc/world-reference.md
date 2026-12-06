@@ -2424,7 +2424,11 @@ the stalker stands still.
   generated header records the source revisions and a 64-bit FNV-1a digest
   of the canonical anomaly CSV data lines (one LF after each row, no
   header or comments). The live placement test recomputes the same text and
-  digest, so a changed or appended anomaly requires a rebake.
+  digest, so a changed or appended anomaly requires a rebake. The generator
+  refuses a world dump whose files name different revisions and a collider
+  sweep of another revision than the dump (the game writes that revision
+  from `git rev-parse HEAD` in its working directory, so run the sweep from
+  the checkout the dump came from).
 
   | Kind | Rows | Pieces per group |
   |---|---:|---|
