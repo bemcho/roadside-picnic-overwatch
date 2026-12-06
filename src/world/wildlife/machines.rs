@@ -10,6 +10,7 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 
+use crate::save::SaveRestored;
 use crate::world::WorldClock;
 use crate::world::cordon::PERIMETER_X;
 use crate::world::explosions::Smoulder;
@@ -63,6 +64,7 @@ pub(in crate::world) struct Machine {
     remaining: f32,
     stalled: f32,
     lured: bool,
+    power_down: Option<f32>,
 }
 
 impl Machine {
@@ -74,6 +76,7 @@ impl Machine {
             remaining: 0.0,
             stalled: 0.0,
             lured: false,
+            power_down: None,
         }
     }
 
@@ -113,18 +116,22 @@ impl Machine {
         })
     }
 
-    /// Move by distance rather than frame count; a failed plan powers down.
-    fn advance(&mut self, mut at: Vec2, mut distance: f32, senses: &Senses) -> Option<Vec2> {
+    /// Move by distance rather than frame count. Return the reached position
+    /// and whether the machine can keep marching, even if a replan fails.
+    fn advance(&mut self, mut at: Vec2, mut distance: f32, senses: &Senses) -> (Vec2, bool) {
         if self.lured {
-            return Some(at + self.heading * distance);
+            return (at + self.heading * distance, true);
         }
         while distance > 1e-5 {
             if self.remaining <= 1e-5 {
-                self.leg = self.steer(at, senses)?;
+                let Some(leg) = self.steer(at, senses) else {
+                    return (at, false);
+                };
+                self.leg = leg;
                 if self.leg.x < 0.05 {
                     self.stalled += STRIDE;
                     if self.stalled >= STALL_DISTANCE {
-                        return None;
+                        return (at, false);
                     }
                 } else {
                     self.stalled = 0.0;
@@ -136,7 +143,7 @@ impl Machine {
             self.remaining -= step;
             distance -= step;
         }
-        Some(at)
+        (at, true)
     }
 }
 
@@ -182,7 +189,7 @@ fn wave(number: u32, terrain: &Terrain, senses: &Senses) -> Vec<Marcher> {
 }
 
 /// When the next wave is due, and how many have set out.
-#[derive(Default)]
+#[derive(Resource, Default)]
 pub(in crate::world) struct Waves {
     due: Option<f32>,
     sent: u32,
@@ -200,6 +207,27 @@ impl Waves {
     }
 }
 
+/// A restored clock starts a new cadence. Rebuild the saved wrecks from
+/// the restored remains log instead of retaining bodies from another timeline.
+pub(in crate::world) fn reset_waves(
+    mut commands: Commands,
+    mut restored: MessageReader<SaveRestored>,
+    clock: Res<WorldClock>,
+    mut waves: ResMut<Waves>,
+    machines: Query<Entity, With<Machine>>,
+) {
+    if restored.read().last().is_none() {
+        return;
+    }
+    *waves = Waves {
+        due: Some(clock.hours() + WAVE_HOURS),
+        ..default()
+    };
+    for entity in &machines {
+        commands.entity(entity).despawn();
+    }
+}
+
 fn wave_room(marching: usize) -> usize {
     MOST.saturating_sub(marching).min(WAVE_SIZE as usize)
 }
@@ -211,7 +239,7 @@ pub(in crate::world) fn launch_machines(
     models: Option<Res<WildlifeModels>>,
     yard: Query<Entity, With<MachineYard>>,
     machines: Query<(), (With<Machine>, Without<Downed>)>,
-    mut waves: Local<Waves>,
+    mut waves: ResMut<Waves>,
     senses: Senses,
 ) {
     let (Some(models), Ok(yard)) = (models, yard.single()) else {
@@ -299,7 +327,6 @@ type Marchers<'w, 's> = Query<
     'w,
     's,
     (
-        Entity,
         &'static mut Transform,
         &'static mut Wildlife,
         &'static mut Machine,
@@ -309,7 +336,6 @@ type Marchers<'w, 's> = Query<
 
 /// March east around sensed keep-outs, powering down at the wall or if boxed in.
 pub(in crate::world) fn march_machines(
-    mut commands: Commands,
     time: Res<Time>,
     terrain: Res<Terrain>,
     mut machines: Marchers,
@@ -320,22 +346,32 @@ pub(in crate::world) fn march_machines(
     if dt <= 0.0 {
         return;
     }
-    for (entity, mut pose, mut motion, mut machine) in &mut machines {
+    for (mut pose, mut motion, mut machine) in &mut machines {
         let before = MotionSound::before(pose.translation, &motion);
         motion.age += dt;
         let distance = machine.speed * dt;
-        let Some(at) = machine.advance(pose.translation.xz(), distance, &senses) else {
-            commands
-                .entity(entity)
-                .try_insert(Downed::new(machine.leg.y.signum()));
-            continue;
-        };
-        motion.apply_travel(&mut pose, &terrain, at, machine.leg, dt);
-        before.emit(pose.translation, &motion, false, &mut sounds);
-        if at.x >= WALL_STOP {
-            commands
-                .entity(entity)
-                .try_insert(Downed::new(machine.heading.y.signum()));
+        let from = pose.translation.xz();
+        let (at, marching) = machine.advance(from, distance, &senses);
+        if marching || at != from {
+            motion.apply_travel(&mut pose, &terrain, at, machine.leg, dt);
+            before.emit(pose.translation, &motion, false, &mut sounds);
+        }
+        if !marching {
+            machine.power_down = Some(machine.leg.y.signum());
+        } else if at.x >= WALL_STOP {
+            machine.power_down = Some(machine.heading.y.signum());
+        }
+    }
+}
+
+/// Commit an ordinary stop only if anomaly judgement did not take the machine.
+pub(super) fn power_down_machines(
+    mut commands: Commands,
+    machines: Query<(Entity, &Machine), Without<Downed>>,
+) {
+    for (entity, machine) in &machines {
+        if let Some(side) = machine.power_down {
+            commands.entity(entity).try_insert(Downed::new(side));
         }
     }
 }
@@ -419,6 +455,7 @@ mod tests {
         world
             .run_system_once(move |senses: Senses| {
                 let mut waves_reaching_east = 0;
+                let mut machines_reaching_east = 0;
                 for number in 0..6 {
                     let mut reached = false;
                     let mut marchers = wave(number, &terrain, &senses);
@@ -428,13 +465,13 @@ mod tests {
                         let mut at = marcher.start;
                         let mut finished = false;
                         for _ in 0..6000 {
-                            let step = marcher.machine.advance(at, STRIDE, &senses);
-                            assert_eq!(step, twin.advance(at, STRIDE, &senses));
-                            let Some(next) = step else {
+                            let (next, marching) = marcher.machine.advance(at, STRIDE, &senses);
+                            assert_eq!((next, marching), twin.advance(at, STRIDE, &senses));
+                            if !marching {
                                 // Box-in is a legitimate outcome in the baked maze.
                                 finished = true;
                                 break;
-                            };
+                            }
                             assert!(next.x + 1e-4 >= at.x, "machine turned west");
                             at = next;
                             assert!(
@@ -447,6 +484,7 @@ mod tests {
                                 let (south, north) = guarded_span();
                                 assert!((south..north).contains(&at.y));
                                 reached = true;
+                                machines_reaching_east += 1;
                                 finished = true;
                                 break;
                             }
@@ -458,6 +496,10 @@ mod tests {
                 assert!(
                     waves_reaching_east >= 3,
                     "only {waves_reaching_east} seeded waves reached east"
+                );
+                assert!(
+                    machines_reaching_east >= 6,
+                    "only {machines_reaching_east} of 36 machines reached east"
                 );
             })
             .expect("the field reads");
@@ -479,9 +521,214 @@ mod tests {
         world
             .run_system_once(|senses: Senses| {
                 let mut machine = Machine::marching(Vec2::X, 1.3);
-                assert!(machine.advance(Vec2::ZERO, STRIDE, &senses).is_none());
+                assert_eq!(
+                    machine.advance(Vec2::ZERO, STRIDE, &senses),
+                    (Vec2::ZERO, false)
+                );
             })
             .expect("the field reads");
+    }
+
+    #[test]
+    fn a_narrow_passage_allows_a_short_leg_when_every_long_preview_is_blocked() {
+        use crate::zone::{Anomaly, AnomalyKind, Cycle};
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(Time::<()>::default());
+        // The two side keep-outs leave a 20 cm gap; the third closes it
+        // 1.5 m ahead, so a four-meter preview cannot find a direction.
+        for (index, at) in [
+            Vec2::new(0.0, -8.6),
+            Vec2::new(0.0, 8.6),
+            Vec2::new(10.0, 0.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            world.spawn((
+                Anomaly::new(AnomalyKind::MosquitoBald, index as u16),
+                Cycle::default(),
+                GlobalTransform::from_translation(at.extend(0.0).xzy()),
+            ));
+        }
+        world
+            .run_system_once(|senses: Senses| {
+                let mut machine = Machine::marching(Vec2::X, 1.3);
+                assert_eq!(
+                    machine.advance(Vec2::ZERO, STRIDE, &senses),
+                    (Vec2::X * STRIDE, true)
+                );
+            })
+            .expect("the field reads");
+    }
+
+    #[test]
+    fn restore_restarts_the_clock_and_clears_machines() {
+        let mut app = App::new();
+        app.insert_resource(WorldClock::at(27.0))
+            .insert_resource(Waves {
+                due: Some(90.0),
+                sent: 17,
+                settled: true,
+            })
+            .add_message::<crate::save::SaveRestored>()
+            .add_systems(PostUpdate, reset_waves);
+        let yard = app.world_mut().spawn(MachineYard).id();
+        for hours in [27.0, 120.0] {
+            let marcher = app.world_mut().spawn(Machine::marching(Vec2::X, 1.3)).id();
+            let wreck = app
+                .world_mut()
+                .spawn((Machine::marching(Vec2::X, 0.0), Downed::new(1.0), Lies(1)))
+                .id();
+            app.world_mut().insert_resource(WorldClock::at(hours));
+            app.world_mut().write_message(crate::save::SaveRestored);
+            app.update();
+            assert!(app.world().get_entity(marcher).is_err());
+            assert!(app.world().get_entity(wreck).is_err());
+            assert!(app.world().get::<MachineYard>(yard).is_some());
+            {
+                let mut waves = app.world_mut().resource_mut::<Waves>();
+                assert_eq!(waves.sent, 0);
+                assert_eq!(waves.due, Some(hours + WAVE_HOURS));
+                assert!(!waves.due(hours));
+                assert!(!waves.due(hours + WAVE_HOURS - 0.01));
+                assert!(waves.due(hours + WAVE_HOURS));
+                waves.sent = 1;
+            }
+            // No restoration signal on an ordinary frame: keep the new deadline.
+            app.update();
+            assert_eq!(app.world().resource::<Waves>().sent, 1);
+            assert_eq!(
+                app.world().resource::<Waves>().due,
+                Some(hours + 2.0 * WAVE_HOURS)
+            );
+        }
+    }
+
+    /// Use the same system configuration as the world's PostUpdate.
+    fn machine_app(terrain: Terrain) -> App {
+        use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings};
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .insert_resource(terrain)
+            .init_resource::<crate::zone::RemainsLog>()
+            .add_message::<crate::zone::senses::WildlifeTaken>()
+            .add_message::<CreatureSound>()
+            .add_systems(PostUpdate, super::super::machine_steps())
+            .edit_schedule(PostUpdate, |schedule| {
+                schedule.set_build_settings(ScheduleBuildSettings {
+                    ambiguity_detection: LogLevel::Error,
+                    ..default()
+                });
+            });
+        app
+    }
+
+    #[test]
+    fn anomaly_judgement_wins_over_same_frame_wall_power_down() {
+        use crate::zone::senses::WildlifeTaken;
+        use crate::zone::{Anomaly, AnomalyKind, Cycle, RemainsLog};
+        let terrain = Terrain::new();
+        let start = Vec2::new(WALL_STOP - 0.25, 40.0);
+        let center = Vec2::new(WALL_STOP + 4.5, 40.0);
+        let motion = Wildlife::new(
+            Kind::Clawdrone,
+            Route {
+                center: start,
+                radius: Vec2::ZERO,
+                phase: 0.0,
+                speed: 0.0,
+            },
+            None,
+        );
+        let pose = motion.initial_pose(&terrain);
+        // A previously planned leg can become unsafe when a sleeper wakes.
+        // The machine crosses both the wall stop and the bald's edge in this frame.
+        let mut machine = Machine::marching(Vec2::X, 2.0);
+        machine.remaining = STRIDE;
+        let mut app = machine_app(terrain.clone());
+        app.world_mut().spawn((
+            Anomaly::new(AnomalyKind::MosquitoBald, 7),
+            Cycle::default(),
+            GlobalTransform::from_translation(center.extend(terrain.mesh_height_at(center)).xzy()),
+        ));
+        let id = app.world_mut().spawn((pose, motion, machine)).id();
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_millis(250));
+        app.update();
+        assert!(app.world().get::<Transform>(id).unwrap().translation.x >= WALL_STOP);
+        assert!(app.world().get::<Downed>(id).is_some());
+        assert!(app.world().get::<Smoulder>(id).is_some());
+        let log = app.world().resource::<RemainsLog>();
+        let [(wreck, body)] = log.bodies().collect::<Vec<_>>()[..] else {
+            panic!("one wreck in the log")
+        };
+        assert_eq!(body.anomaly, 7);
+        assert_eq!(app.world().get::<Lies>(id), Some(&Lies(wreck)));
+        assert_eq!(
+            app.world_mut()
+                .resource_mut::<Messages<WildlifeTaken>>()
+                .drain()
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn an_awakened_bald_wrecks_a_boxed_in_machine_before_it_powers_down() {
+        use crate::zone::{Anomaly, AnomalyKind, Cycle, RemainsLog};
+        let terrain = Terrain::new();
+        let start = Vec2::new(-400.0, 40.0);
+        let motion = Wildlife::new(
+            Kind::Clawdrone,
+            Route {
+                center: start,
+                radius: Vec2::ZERO,
+                phase: 0.0,
+                speed: 0.0,
+            },
+            None,
+        );
+        let pose = motion.initial_pose(&terrain);
+        let mut app = machine_app(terrain);
+        // A cached eastbound leg enters the third bald, then the overlapping
+        // keep-outs leave no further leg. The first half-meter must not be
+        // discarded when the replan fails.
+        for (index, delta) in [
+            Vec2::new(4.0, 4.0),
+            Vec2::new(4.0, -4.0),
+            Vec2::new(4.75, 0.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let at = start + delta;
+            app.world_mut().spawn((
+                Anomaly::new(AnomalyKind::MosquitoBald, index as u16),
+                Cycle::default(),
+                GlobalTransform::from_translation(at.extend(pose.translation.y).xzy()),
+            ));
+        }
+        let mut machine = Machine::marching(Vec2::X, 1.3);
+        machine.remaining = STRIDE;
+        let id = app.world_mut().spawn((pose, motion, machine)).id();
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_millis(500));
+        app.update();
+        assert!(app.world().get::<Machine>(id).unwrap().power_down.is_some());
+        assert_eq!(
+            app.world().get::<Transform>(id).unwrap().translation.xz(),
+            start + Vec2::X * STRIDE
+        );
+        assert!(app.world().get::<Downed>(id).is_some());
+        assert!(app.world().get::<Smoulder>(id).is_some());
+        let log = app.world().resource::<RemainsLog>();
+        let [(_, body)] = log.bodies().collect::<Vec<_>>()[..] else {
+            panic!("one wreck in the log");
+        };
+        assert_eq!(body.anomaly, 2);
     }
 
     #[test]
@@ -503,7 +750,8 @@ mod tests {
             .run_system_once(move |senses: Senses| {
                 let mut machine = Machine::marching(Vec2::X, 1.3);
                 assert!(wariness(&senses, at.extend(0.0).xzy()).clear());
-                let inside = machine.advance(at, 2.0, &senses).expect("dormant");
+                let (inside, marching) = machine.advance(at, 2.0, &senses);
+                assert!(marching, "dormant");
                 assert!(senses.wrecks_machine(inside.extend(0.0).xzy()).is_none());
                 inside
             })
@@ -533,11 +781,7 @@ mod tests {
         };
         let motion = Wildlife::new(Kind::Clawdrone, route, None);
         let machine = Machine::marching(Vec2::X, 1.5);
-        let mut app = App::new();
-        app.insert_resource(Time::<()>::default())
-            .insert_resource(terrain.clone())
-            .add_message::<CreatureSound>()
-            .add_systems(Update, march_machines);
+        let mut app = machine_app(terrain.clone());
         let pose = motion.initial_pose(&terrain);
         let id = app.world_mut().spawn((pose, motion, machine)).id();
         let mut track = Vec::new();

@@ -413,9 +413,10 @@ Update, only while InGamePhase::Running
 PostUpdate, before Transform propagation
   player clips -> soft-leg wobble -> planted-foot/pose handoff -> death-pose
     capture and overrides (`DeathPoseSystems`) -> read-only displayed-pose record
-  machine waves set out; wildlife route/mutant AI and the machines' eastward avoidance march
-  (Downed creatures skip them), downed creatures fall (machines despawn; a
-  shot one sends a Blast first)
+  restored saves reset machine waves; waves set out; wildlife route/mutant AI
+  and machine avoidance march -> machine anomaly judgement -> ordinary power-down
+  (Downed creatures skip the march), downed creatures fall (machines despawn;
+  a shot one sends a Blast first)
   shared creature rig pose
   blasts set off -> particles burn out
   trample plants, knock down lighter solids
@@ -1102,11 +1103,16 @@ frozen skin is grounded against the rendered terrain through its fall and sink.
 
 `world/wildlife/machines.rs` owns the Zone's machines (mecha stag, claw drone,
 disc walker): `launch_machines` sends a wave of six from the Zone's middle on
-entry and every 3 in-game hours (cap 36) (`WorldClock`, after a save is restored), kept
-under one `MachineYard` root with the shared `WildlifeModels` resource;
+fresh entry and every 3 in-game hours (cap 36), kept
+under one `MachineYard` root with the shared `WildlifeModels` resource.
+After `RestoreProgress`, `reset_waves` consumes `SaveRestored`, clears
+the old machine entities and resets the unsaved `Waves` resource to wave zero
+due 3 hours after the restored `WorldClock`; `keep_wrecks` rebuilds saved scrap.
 `march_machines` steers each east around the shared Mutt keep-outs, with `apply_travel`
 and `MotionSound`, until the guns down it or it meets the wall or is boxed in and powers down
-(`Downed`). `fell_downed` despawns a machine once it has sunk; one the guns
+(`Downed`). The ordered machine steps march, judge the new pose with
+`take_machines`, then apply ordinary stops with `power_down_machines` so
+anomaly wrecks take precedence. `fell_downed` despawns a machine once it has sunk; one the guns
 shot (`Downed::shot`) writes a `Blast` as it starts to fall, which
 `world/explosions.rs` turns into particles and `audio/blasts.rs` into a boom.
 `yard_mecha` adds one mecha stag on an ordinary wildlife `Route` in the hangar
