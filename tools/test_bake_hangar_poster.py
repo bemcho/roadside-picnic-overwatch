@@ -6,7 +6,7 @@ import io
 from pathlib import Path
 import unittest
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +47,26 @@ class HangarPosterBakeTests(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
+
+    def test_every_cell_of_the_real_copy_wraps_inside_its_row(self):
+        """The committed copy must not overrun a row at the baker's own wrap rule."""
+        baker = self.baker()
+        data = baker.read_copy(TEXT)
+        draw = ImageDraw.Draw(Image.new("RGB", baker.SIZE))
+        body = baker.font("LiberationMono-Regular.ttf", 32)
+        for row in data["rows"]:
+            self.assertIn("its edge", row["sound"], f"{row['name']} must name its hush")
+            cursor = 52
+            for key in ("look", "sound", "behaviour"):
+                lines = baker.wrap(draw, row[key], body, 775)
+                self.assertTrue(lines, f"{row['name']} {key} is empty")
+                cursor += 36 * len(lines)
+                self.assertLessEqual(
+                    cursor,
+                    248,
+                    f"{row['name']} {key} wraps to {len(lines)} lines and overruns its card",
+                )
+                cursor += 5
 
     def test_committed_texture_matches_the_current_poster_copy(self):
         baker = self.baker()

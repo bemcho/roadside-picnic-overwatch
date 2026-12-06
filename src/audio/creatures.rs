@@ -20,6 +20,7 @@ pub(super) struct CreatureSounds {
     wings: Handle<AudioSource>,
     land: Handle<AudioSource>,
     whine: Handle<AudioSource>,
+    snort: Handle<AudioSource>,
     yelp: Handle<AudioSource>,
 }
 
@@ -39,6 +40,7 @@ pub(super) fn load_creature_sounds(mut commands: Commands, mut bank: ResMut<Asse
         wings: clip(effects::wing_rustle()),
         land: clip(effects::step(0x1A2D, 0.14, 191.0, 0.40)),
         whine: clip(effects::mutt_whine()),
+        snort: clip(effects::creature_snort()),
         yelp: clip(effects::mutt_yelp()),
     });
 }
@@ -68,6 +70,7 @@ impl CreatureSounds {
             Cue::Wings => &self.wings,
             Cue::Land => &self.land,
             Cue::Whine => &self.whine,
+            Cue::Snort => &self.snort,
             Cue::Yelp => &self.yelp,
         }
     }
@@ -93,6 +96,7 @@ fn settings(sound: CreatureSound, distance: f32, mode: &AudioMode) -> Option<Pla
         Cue::Impact => (Reach::Impact, 1.05),
         Cue::Wings | Cue::Land => (Reach::Wings, 0.77),
         Cue::Whine => (Reach::Whine, 0.62),
+        Cue::Snort => (Reach::Whine, 0.7),
         Cue::Yelp => (Reach::Yelp, 0.92),
     };
     let loudness = falloff::gain(distance, reach);
@@ -121,7 +125,7 @@ fn priority(cue: Cue) -> u8 {
     match cue {
         Cue::Impact | Cue::Strike => 0,
         Cue::Growl | Cue::Alarm | Cue::Yelp => 1,
-        Cue::Call | Cue::Wings | Cue::Land | Cue::Whine => 2,
+        Cue::Call | Cue::Wings | Cue::Land | Cue::Whine | Cue::Snort => 2,
         Cue::Step(_) => 3,
     }
 }

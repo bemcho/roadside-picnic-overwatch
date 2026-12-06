@@ -22,7 +22,7 @@ use super::bodies::{Lies, rest_of};
 use super::downed::Downed;
 use super::movement::{Wildlife, dry_ground, heading};
 use super::sound::MotionSound;
-use super::wary::{deeper, wariness};
+use super::wary::{Wariness, deeper, wariness};
 use super::{
     CreatureSound, HALF_SIZE, HERD_VIEW, Kind, Route, Terrain, WildlifeModels, spawn_seen,
 };
@@ -91,8 +91,8 @@ impl Machine {
 
     /// Look in angular order away from the original heading, never west.
     /// A short safe leg is enough to commit; the next leg reads the live field.
-    fn steer(&self, at: Vec2, senses: &Senses) -> Option<Vec2> {
-        let wary = wariness(senses, at.extend(0.0).xzy());
+    fn steer(&self, at: Vec2, senses: &Senses, wary: &mut Wariness) -> Option<Vec2> {
+        wariness(senses, at.extend(0.0).xzy(), wary);
         let (south, north) = guarded_span();
         let angle = self.heading.y.atan2(self.heading.x);
         let limit = std::f32::consts::FRAC_PI_2;
@@ -118,13 +118,19 @@ impl Machine {
 
     /// Move by distance rather than frame count. Return the reached position
     /// and whether the machine can keep marching, even if a replan fails.
-    fn advance(&mut self, mut at: Vec2, mut distance: f32, senses: &Senses) -> (Vec2, bool) {
+    fn advance(
+        &mut self,
+        mut at: Vec2,
+        mut distance: f32,
+        senses: &Senses,
+        wary: &mut Wariness,
+    ) -> (Vec2, bool) {
         if self.lured {
             return (at + self.heading * distance, true);
         }
         while distance > 1e-5 {
             if self.remaining <= 1e-5 {
-                let Some(leg) = self.steer(at, senses) else {
+                let Some(leg) = self.steer(at, senses, wary) else {
                     return (at, false);
                 };
                 self.leg = leg;
@@ -161,6 +167,7 @@ struct Marcher {
 
 /// Wave `number`'s machines: fixed by the number, so every run sends the same ones.
 fn wave(number: u32, terrain: &Terrain, senses: &Senses) -> Vec<Marcher> {
+    let mut wary = Wariness::default();
     (0..WAVE_SIZE)
         .filter_map(|i| {
             let roll = |salt: u32| lattice_hash(number as i32, i as i32, 0x3AC4 + salt);
@@ -173,7 +180,11 @@ fn wave(number: u32, terrain: &Terrain, senses: &Senses) -> Vec<Marcher> {
                         .map(move |z| ZONE_MIDDLE + around + Vec2::new(step as f32 * 2.0, z))
                 })
                 .find(|&at| {
-                    dry_ground(terrain, at) && wariness(senses, at.extend(0.0).xzy()).clear()
+                    if !dry_ground(terrain, at) {
+                        return false;
+                    }
+                    wariness(senses, at.extend(0.0).xzy(), &mut wary);
+                    wary.clear()
                 })?;
             Some(Marcher {
                 kind: MODELS[(roll(3) * MODELS.len() as f32) as usize % MODELS.len()],
@@ -341,6 +352,7 @@ pub(in crate::world) fn march_machines(
     mut machines: Marchers,
     mut sounds: MessageWriter<CreatureSound>,
     senses: Senses,
+    mut wary: Local<Wariness>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -351,7 +363,7 @@ pub(in crate::world) fn march_machines(
         motion.age += dt;
         let distance = machine.speed * dt;
         let from = pose.translation.xz();
-        let (at, marching) = machine.advance(from, distance, &senses);
+        let (at, marching) = machine.advance(from, distance, &senses, &mut wary);
         if marching || at != from {
             motion.apply_travel(&mut pose, &terrain, at, machine.leg, dt);
             before.emit(pose.translation, &motion, false, &mut sounds);
@@ -454,6 +466,7 @@ mod tests {
         }
         world
             .run_system_once(move |senses: Senses| {
+                let mut wary = Wariness::default();
                 let mut waves_reaching_east = 0;
                 let mut machines_reaching_east = 0;
                 for number in 0..6 {
@@ -465,8 +478,12 @@ mod tests {
                         let mut at = marcher.start;
                         let mut finished = false;
                         for _ in 0..6000 {
-                            let (next, marching) = marcher.machine.advance(at, STRIDE, &senses);
-                            assert_eq!((next, marching), twin.advance(at, STRIDE, &senses));
+                            let (next, marching) =
+                                marcher.machine.advance(at, STRIDE, &senses, &mut wary);
+                            assert_eq!(
+                                (next, marching),
+                                twin.advance(at, STRIDE, &senses, &mut wary)
+                            );
                             if !marching {
                                 // Box-in is a legitimate outcome in the baked maze.
                                 finished = true;
@@ -521,8 +538,9 @@ mod tests {
         world
             .run_system_once(|senses: Senses| {
                 let mut machine = Machine::marching(Vec2::X, 1.3);
+                let mut wary = Wariness::default();
                 assert_eq!(
-                    machine.advance(Vec2::ZERO, STRIDE, &senses),
+                    machine.advance(Vec2::ZERO, STRIDE, &senses, &mut wary),
                     (Vec2::ZERO, false)
                 );
             })
@@ -554,8 +572,9 @@ mod tests {
         world
             .run_system_once(|senses: Senses| {
                 let mut machine = Machine::marching(Vec2::X, 1.3);
+                let mut wary = Wariness::default();
                 assert_eq!(
-                    machine.advance(Vec2::ZERO, STRIDE, &senses),
+                    machine.advance(Vec2::ZERO, STRIDE, &senses, &mut wary),
                     (Vec2::X * STRIDE, true)
                 );
             })
@@ -749,8 +768,10 @@ mod tests {
         let inside = world
             .run_system_once(move |senses: Senses| {
                 let mut machine = Machine::marching(Vec2::X, 1.3);
-                assert!(wariness(&senses, at.extend(0.0).xzy()).clear());
-                let (inside, marching) = machine.advance(at, 2.0, &senses);
+                let mut wary = Wariness::default();
+                wariness(&senses, at.extend(0.0).xzy(), &mut wary);
+                assert!(wary.clear());
+                let (inside, marching) = machine.advance(at, 2.0, &senses, &mut wary);
                 assert!(marching, "dormant");
                 assert!(senses.wrecks_machine(inside.extend(0.0).xzy()).is_none());
                 inside

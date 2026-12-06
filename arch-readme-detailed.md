@@ -2474,21 +2474,32 @@ stateDiagram-v2
     Flee --> Recover : 4 s at its sprint, away from the blast
 ```
 
-**Mutts and the anomalies** (`wary.rs`). Before `decide`, a Mutt reads
+**Mutts and the anomalies** (`wary.rs`). At spawn, `Wildlife` fixes its
+sensing flag from a salted lattice hash of home cell, route phase and species;
+roughly two thirds of Zone walking animals and mutants sense, including
+packmates individually. No visible-signature or runtime-random dependency.
+Birds retain their avoidance; machines always read the fences.
+Before `decide`, a sensing mutant reads
 `MuttSenses::sense`: `whining` (inside any whine radius) and one `Fence` per
 anomaly within 16 m. `startle` may switch it to `Flee` first, and only when
-it is not already fleeing, so several discharges give one yelp. After
+it is not already fleeing, so several discharges give one yelp, even for
+an oblivious Mutt. Sensing Mutts whine; other mutants snort and balk. After
 `decide`, `walk_warily` caps travel at the walk while whining (not in
 `Attack` or `Flee`), and `step` gets the fences unless `lured()` (`Chase` or
 `Attack`): a candidate step is rejected when `deeper` (it lands farther inside
-a keep-out than the Mutt stands now). The fences approximate each footprint
-by its axis offset, so no field query runs per candidate. **Why a separate
+a keep-out than the creature stands now). Ground walkers share the fences
+on patrol; pursuit or flight from a predator bypasses the fence read.
+Each mover retains its own scratch buffer, clears it before reading a new
+creature, and rejects distant footprints by their live bounds. Fences keep
+the footprint outline and linked pole in creature-relative coordinates,
+so no field query runs per candidate. **Why a separate
 `Flee`:** the plan asked for a Mutt-only state; the fleshdeer's evasion is a
 different path, and `Flee` takes priority over everything in `decide`.
 
 **Mutants as victims** (`victims.rs`). The zone's `bodies()` in
 `anomalies.rs` stays stalker and companions only (other streams edit it);
-`take_mutants` judges mutants itself through `Senses::takes`, which runs the
+`take_mutants` judges mutants and slotted Zone ground walkers within
+182 m or an active pack through `Senses::takes`, which runs the
 same `effect` on a living, upright body; `take_machines` judges the
 marching machines with `Senses::wrecks_machine`, the hull rule for a closed,
 crewed, standing ground hull. The zone side, `feed_on_wildlife`
@@ -2503,7 +2514,10 @@ the moment anything else changed the log. Laying synchronously and binding
 leaves no such frame. **Why mutants are named by slot**: the living entity
 is the body (one per mutant, so a load can never show it lying and walking);
 its place in `spawn_routes` is fixed by the terrain and sites, so a save
-names it without entity ids. Machines come in waves and are not kept
+names it without entity ids. Ground walkers have distinct slots (ground list
+index + 1000; herd list index + 2000). Anomaly victims never refill; a
+pre-fall load restores their seed, and no creature death pencils the map
+or triggers a footprint reveal. Machines come in waves and are not kept
 between runs, so a wreck is respawned from its record (`spawn_wreck`).
 **Why the looks swap handles** (`looks.rs`, `dress_bodies`): a species' meshes
 share one material, so a scorched or jellied body cannot be tinted in place.
@@ -2788,7 +2802,7 @@ frame; the precalculate-once inventory lists it as not baked yet.
 | `toggle_map` -> `update_map` -> `fly_map_birds` | Update, Running | Map marker and fog texture |
 | `update_hud_stats`, `update_hud_weather` | Update, Running | Zone counters, clock and weather line |
 | `update_fps`, `update_hud_position` | Update, InGame (also paused) | Upper-right FPS and X/Y/Z |
-| `update_vehicle_prompt`, `hide_hint_under_map`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, the controls hint's visibility, tooltip panel, ring vertices |
+| `update_vehicle_prompt`, `hide_hint_under_map`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `show_taken_notice`, `layout_bottom_hud`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, the controls hint's visibility, tooltip panel, ring vertices |
 | `spawn_pause_menu` / `despawn_pause_menu` | OnEnter/OnExit(Paused) | Pause overlay |
 
 Every displayed string lives in `ui/text.rs`: "Kept in one place so they can
@@ -2831,19 +2845,29 @@ the panel must hide before it: a resize with the map open tests one old
 rectangle for one frame). Off the
 frame, on the dark bands round it, the world is described as before; a pin's
 note and the map's hint line are the map's own writing and are untouched.
-The centre-aligned notices (`show_saved_notice`, `show_taken_notice`)
-have independent timers and may coexist. Their bottom offsets are
-`SAVED_NOTICE_BOTTOM` 34% and `TAKEN_NOTICE_BOTTOM` 39% of the window's
-height. The rescue panel at 19% holds its title and either an empty-menu
-line or the entries (20 px font, 1.2 line height, zero padding); the
-notices are laid out to clear a menu of `NOTICE_CLEARS_RESCUE_LINES` (four)
-lines, today's Zone offering one or two things to fetch, so a longer list
-rises into a notice showing at the same moment. At 1280×720 / 1920×1080 the
-saved line clears the tallest controls hint (six lines) by 117.6 / 240 px,
-the vehicle prompt at 14% by 117.6 / 189.6 px, and that menu by 12 / 66 px.
-The taken line is another 36 / 54 px above the saved line's bottom, leaving
-14.4 / 32.4 px above its top. A layout test requires at least 8 px of
-clearance at both sizes, counting explicit lines, not text wrapping; playtests must check the rendered result.
+The bottom-centre HUD is one absolute `BottomHud` flex column
+(`ColumnReverse`) containing four relative `BottomHudBox` text nodes, from
+bottom to top: vehicle prompt, rescue panel, Saved, Taken. The notice systems
+retain their independent timers and text; `layout_bottom_hud` follows the
+four text/timer systems and runs before both visibility propagation and UI
+preparation. Empty prompts and hidden notices use `Display::None`: the box
+and its margin disappear from layout. The column's bottom is
+max(14% of the window height, 136 px); the six-line 16 px controls hint
+with a 12 px bottom margin tops out at 127.2 px, so it stays clear across
+its full width. Responsive top margins on the lower boxes preserve the
+one-entry composition, with at least 8 px between boxes. At 720p the
+reference bottom offsets (all boxes showing) are 136, 170.4, 244.8 and
+280.8 px; the first two rise 35.2 and 33.6 px from the old positions to
+clear the hint. At 1080p the offsets remain 151.2, 205.2, 367.2 and
+421.2 px. Only the all-four-visible reference composition preserves the
+old positions (subject to hint clearance); a hidden box collapses the space
+above it downwards, and a lone box sits at the column bottom. Extra lines,
+including width-wrapped text, grow the flex layout rather than colliding
+with a fixed slot. The regression tests use real Bevy UI layout and text
+measurement (not offset arithmetic) for the nine-entry menu and four-line
+Taken notice, window bounds, one-entry reference positions, lone rescue and
+Saved boxes and hidden-box collapse at 720p and 1080p, plus automatic text
+wrapping in narrow notice boxes.
 
 **The map** (M, `ui/map.rs`): a UI overlay over the baked world sheet
 (`textures/ui/roadside_map_world.png`: 1440 px square, the painted

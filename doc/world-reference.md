@@ -59,7 +59,7 @@ and cost one cell read).
 Esc pauses the game. Click Quit, then confirm with a second click to autosave and exit.
 Cancel or Esc in the confirmation returns to the pause menu. Native automated walks
 can use F12 to autosave and exit when launched with `--agent-playtest`.
-V (or F7) lifts the shroud for testing. The bottom-left controls hint (`ui/text.rs::controls_hint`) names every key without a prompt of its own, by mode: on foot adds G, R, I (U, J), driving drops them, Chapter 4's walk adds X and Z; a new key goes there. It stands aside while the map is open (`hide_hint_under_map`), whose own hint line (`text::MAP_HINT`) takes that corner, and returns the frame the map closes; only the map moves it, so the pause menu, a cut scene and the splash keep their own behaviour. The centre-aligned notices (`ui/mod.rs`: "Taken: ...", "Threw: ...", a refusal, "Progress saved") use distinct bottom offsets, `SAVED_NOTICE_BOTTOM` 34% and `TAKEN_NOTICE_BOTTOM` 39% of the window's height. They account for the five-line foot, three-line driving and six-line Chapter 4 hints, the vehicle prompt at 14%, and the rescue panel at 19% laid out for its title and three entries (`NOTICE_CLEARS_RESCUE_LINES`; 20 px font, 1.2 line height, no padding; today's Zone offers one or two things to fetch, and a longer list rises into a notice that shows at the same moment). At 1280×720 and 1920×1080 respectively, the saved notice clears the tallest hint by 117.6/240 px, the vehicle prompt by 117.6/189.6 px, and that menu by 12/66 px. The taken notice sits a further 36/54 px higher, leaving 14.4/32.4 px above the saved line even if both show. These are explicit-line estimates (at least 8 px of clearance), not a guarantee against text wrapping; playtests must check the actual rendering. M opens the Harmont map (`ui/map.rs`):
+V (or F7) lifts the shroud for testing. The bottom-left controls hint (`ui/text.rs::controls_hint`) names every key without a prompt of its own, by mode: on foot adds G, R, I (U, J), driving drops them, Chapter 4's walk adds X and Z; a new key goes there. It stands aside while the map is open (`hide_hint_under_map`), whose own hint line (`text::MAP_HINT`) takes that corner, and returns the frame the map closes; only the map moves it, so the pause menu, a cut scene and the splash keep their own behaviour. The centre-aligned vehicle prompt, rescue panel, Saved and Taken notices (`ui/mod.rs`) share one bottom-centre flex column, in that bottom-to-top order. `layout_bottom_hud` runs after the text/timer systems and before visibility propagation and UI preparation; blank prompts and expired notices use `Display::None`, so neither their text nor their margins occupy a slot. The controls hint stays bottom-left: the column begins at max(14% of the window height, 136 px), above the six-line Chapter 4 hint (12 px + 6 × 16 × 1.2 = 127.2 px from the bottom), even across its widest line. Gaps are at least 8 px, with responsive margins preserving the previous one-entry composition when all four boxes show. At 1280×720 the reference bottoms measured upwards from the window edge are 136/170.4/244.8/280.8 px (vehicle/rescue move up by 35.2/33.6 px to clear the hint; Saved/Taken keep their old positions); at 1920×1080 they are 151.2/205.2/367.2/421.2 px, unchanged. Positions equal the old fixed offsets only in that all-four-visible reference composition (subject to the 720p hint clearance); an absent box moves the boxes above it down to close the gap, and a box shown alone sits at the column bottom (136 px at 720p, 151.2 px at 1080p). Any additional lines, including lines wrapped to fit the box width, push all visible boxes above them upwards, including a nine-entry rescue menu (ten lines with its title) alongside both notices. The notice texts and independent timers (2.5 s Saved, 3 s Taken) are unchanged. Layout regression tests inspect the actual Bevy text-node rectangles at both window sizes, including a four-line Taken notice, a rescue menu or Saved notice alone, and notices wrapped by a narrow box width; they require clearance and window bounds. M opens the Harmont map (`ui/map.rs`):
 the world map sheet (`textures/ui/roadside_map_world.png`, see below) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
 Only the stalker's own acts find an anomaly for the map (see below; a death in it, a thing they threw or laid coming down in it, or their passage through it: `find_passage` tests the path travelled since the last frame against every `Footprint` through `AnomalyField::swept`, on foot or in the hull of a vehicle they drive while it is under way, including autopilot, click orders and the final braking step, but not in a parked car, a wreck, one slung under the helicopter, or the cobweb's footprint, and not across a jump such as a load; the passage is not an anomaly going off, so `Anomalies triggered` ignores it); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
@@ -1652,8 +1652,29 @@ the stalker stands still.
   tracers and hit wait, and it fires again once clear. A target that is the stalker is
   never his own blocker. Only the target's `hits` ever kill, so a tracer already in
   flight cannot kill a body that stepped in after it left (tracers are looks).
+  The scan beam ends at the target's feet; the nominal tracer and body-block
+  line instead ends at its middle, with the tracers' intentional spread about
+  that line. Only the bodies described above block fire; environmental cover
+  (terrain, walls and scenery) is not tested as an obstruction.
+  Because the segment falls from the muzzle (about 11 m up) to the target's
+  middle, on flat ground with a Mutt target a standing stalker (1.8 m)
+  reaches it over approximately the last 12% of the line. Uneven terrain
+  changes where the segment intersects a body; a crawler (0.5 m) reaches
+  it only where the ground itself rises into the rounds; a crewed
+  hull (2.44 m from its 3.5 cm clearance) over the longest stretch.
   Tests `a_body_on_the_line_of_fire_blocks_it_beside_or_behind_the_target_does_not`,
-  `a_gun_holds_fire_while_blocked_and_fires_again_once_clear`. A gun lets go of a
+  `a_gun_holds_fire_while_blocked_and_fires_again_once_clear`,
+  `on_a_gun_s_line_only_a_body_the_rounds_come_down_to_blocks_it` (the rule on a
+  gun's real line) and the full-app proofs
+  `a_gun_brings_a_creature_down_with_a_standing_body_on_the_line_or_two_metres_off_it`
+  and `a_body_the_rounds_come_down_to_holds_the_fire_until_it_steps_two_metres_aside`.
+  `the_full_app_draws_the_beam_to_the_feet_and_tracers_from_the_muzzle_to_the_middle`
+  checks the respective effect geometry, and
+  `a_creature_outside_the_scan_sector_or_beyond_its_reach_is_never_engaged`
+  checks that an unacquired target clearly outside the scan's nominal ±60° sector or beyond
+  its nominal maximum reach is not engaged (the scan's detection margin at the
+  boundary is not exercised).
+  A gun lets go of a
   target that leaves the Zone, falls, goes beyond 450 m or 75° off the Zone's
   heading; the barrels spin down over 1.6 s and the scan resumes from where the
   gun points.
@@ -1700,9 +1721,11 @@ the stalker stands still.
   (`perimeter_herd`: hexadeer, frostwolves and chameleons, two every 150 m)
   grazes 100 to 400 m west of the Perimeter along the guns' stretch, shown
   from 450 m (others 100 m) so they can be seen from the wall; the Perimeter
-  guns shoot them, and a `Downed` creature stops moving and posing until it
-  returns (a machine does not return; see Mutants). Wildlife is otherwise
-  decorative and has no collision.
+  guns shoot them, and a gun-downed creature stops moving and posing
+  until it returns (a machine does not return; see Mutants). Zone frostwolves
+  and hexadeer can also be taken by lethal anomalies: their carcasses persist
+  under the remains caps and their fallen slots never return, even after the
+  corpses sink or the game is saved and loaded. Wildlife has no collision.
   *Birds and the anomalies* (`movement.rs`, `zone/senses.rs`): a flying bird
   whose next point lies within `BIRD_MARGIN` 3 m of an anomaly's footprint,
   and no more than its reach plus 3 m above it (`AnomalyField::near`), is
@@ -1724,14 +1747,23 @@ the stalker stands still.
   its light also reaches the stash locker standing just west of the poster).
   Its original
   ink sketches and typewritten look, sound and behaviour of all ten anomalies
-  are baked into one image on a static mesh. The field notes warn that some
-  anomalies give no sign before something falls in. The frame sits within the wall's existing collision clearance, and
-  the aisle, exhibits and vehicle route stay open. The copy is
+  are baked into one image on a static mesh. Every row's SOUND cell gives the
+  hush radius `zone::senses::hush` makes, measured from the anomaly's edge,
+  naming the birds as well for the grinder, the bald and a bolt (30 m in its
+  1.5 s warning and the 5 s after a strike), and the grinder hushes on while
+  it settles; the subtitle keeps the insects to the Zone. The four pale
+  kinds (cobweb, merry ghost, shadow, crawling shimmer) open their LOOK with
+  "Some", because `tells::shows_tell` hides two rows in three, and the footer
+  warns that some anomalies give no sign before something falls in. The frame
+  sits within the wall's existing collision clearance, and the aisle, exhibits
+  and vehicle route stay open. The copy is
   `ui::text::ANOMALY_POSTER`; after editing it, run
   `python3 tools/bake_hangar_poster.py` (Pillow and Liberation Mono) and
   `python3 tools/bake_hangar_poster.py --check`. A JPEG comment fingerprints
   the copy so the Rust tests catch a stale image; the bake check also compares
-  the rendered image. The preloaded 2400 × 1600 sRGB JPEG gets clamped
+  the rendered image, and `python3 tools/test_bake_hangar_poster.py` wraps
+  every cell by the baker's own 775 px rule and fails one that would overrun
+  its card. The preloaded 2400 × 1600 sRGB JPEG gets clamped
   anisotropic sampling and a mip chain once on load. With a free GPU slot,
   `cargo test world::base::poster_visual::capture_hangar_poster_without_a_window
   -- --ignored --nocapture` captures the real poster, shell and exhibit rows,
@@ -1774,22 +1806,33 @@ the stalker stands still.
   mutant patrols use the same pad, water, road, spacing, and leash checks. A landed
   strike respawns the stalker. Mutants keep to the Zone: Harmont, the cordoned
   hangar yard and the occupied vehicle are safe.
-  *Mutts and the anomalies* (`wary.rs`, the radii in `zone/senses.rs`
-  `mutt_sense`): inside an anomaly's whine radius (grinder 15 m, bald 10,
-  bolt 12, jelly 6, heat 8, ghost 10, measured across the ground from its
-  edge; a sleeper not yet woken gives none) a Mutt whines (`Cue::Whine`) at
-  once and then every 2 to 4 s (`whine_gap`, seeded by its home), never calls,
-  and slows to its 1.25 m/s walk unless striking or bolting. While it
-  patrols, returns or bolts, `step` rejects any step that lands deeper inside
-  a keep-out (grinder 6 m, bald 4, bolt 5, jelly 2, heat 3, ghost 4); one
-  already inside may step out or along. A chase or strike lifts that, so the
-  stalker can lure a Mutt in. An `AnomalyDischarged` within `FRIGHT` 40 m sends
-  it bolting away from the blast at its sprint for `BOLT` 4 s with one yelp
-  (`Cue::Yelp`), however many go off meanwhile; then it recovers home. Other
-  mutants pay no heed.
+  *Mutts and the anomalies* (`wary.rs`, `zone/senses.rs` `mutt_sense`):
+  about two in three Zone walking animals and mutants sense anomalies.
+  `Wildlife::senses_anomalies` is fixed at spawn by a salted lattice hash of
+  its home cell, route phase and species, independent of visible tells;
+  packmates roll individually, and a load or return retains the same seed.
+  Sensing Mutts whine (`Cue::Whine`) at once and every 2 to 4 s
+  (`whine_gap`, seeded by home) inside a cue radius (grinder 15 m, bald 10,
+  bolt 12, jelly 6, heat 8, ghost 10, from the footprint edge; an unwoken
+  sleeper gives none). Other sensing mutants snort (`Cue::Snort`) on the
+  same clock and balk/look when blocked. All sensing mutants slow to their
+  species' walk unless striking or bolting. On patrol, return or bolt,
+  `step` rejects steps deeper inside the keep-out (grinder 6 m, bald 4,
+  bolt 5, jelly 2, heat 3, ghost 4); one inside may step out or along.
+  Ordinary Zone frostwolves and hexadeer use the same fences on patrol.
+  Each movement system reuses its own fence scratch storage, cleared before
+  a read, with distant footprints rejected by their live bounds. Ordinary
+  hunters and fleeing prey skip the fence read on those overriding paths.
+  The oblivious third receive neither premonition cue nor keep-out.
+  A chase, strike or flight from a predator can override avoidance; the
+  existing placement lure walks straight in regardless of the seed.
+  An actual `AnomalyDischarged` within `FRIGHT` 40 m sends any Mutt bolting
+  at its sprint for `BOLT` 4 s with one yelp (`Cue::Yelp`); this reaction
+  is not premonition. Birds still steer clear; machines always read the
+  avoidance fences, never the animal split.
   *Taken by the anomalies* (`victims.rs`): every standing solitary mutant
-  within `ROAM` 182 m of the stalker, and every member of an active Mutt
-  pack, is judged as a living body by `effect`
+  or slotted Zone walking animal within `ROAM` 182 m of the stalker, and
+  every member of an active Mutt pack, is judged as a living body by `effect`
   (`Senses::takes`): moving if its pace is above 0.05; a cobweb's touch and a
   heat patch's scorch leave it be. One taken lies there for good
   (`Downed::remains`), posed as its anomaly leaves it (`zone::remains::Pose::of`,
@@ -1821,11 +1864,11 @@ the stalker stands still.
   `WildlifeTaken { index, kind, species, at }` tells the Zone
   (`feed_on_wildlife`): a grinder lies spent `GRINDER_REST`, a woken sleeper
   sleeps again, and it writes `AnomalyDischarged` (which startles the Mutts
-  near it). The anomaly is not marked found; the carcass is its tell, and K's
-  outlines are unchanged. *The bodies kept* (`bodies.rs`, design ruling
+  near it). The anomaly is not marked found or briefly revealed; the carcass is its
+  tell, and K's outlines are unchanged. *The bodies kept* (`bodies.rs`, design ruling
   2026-12-02): every take lays a `CreatureBody` in the remains log
-  (`RemainsLog::lay`, see **Saves**), naming the mutant by its `MutantSlot`
-  (its place in `spawn_routes`) and marking it `fallen` for good. At most
+  (`RemainsLog::lay`, see **Saves**), naming the creature by its `MutantSlot`
+  (its place in `spawn_routes`, or ground/herd route index plus 1000/2000) and marking it `fallen` for good. At most
   `CARCASSES_PER_ANOMALY` 3 carcasses lie in one anomaly and `CARCASS_CAP` 48
   in the Zone; past either the oldest sinks out (`Downed::sink_out`, 2.5 s)
   with its flies and the mutant stays fallen. `keep_mutants`, `keep_wrecks`
@@ -1838,9 +1881,10 @@ the stalker stands still.
   lying, never both. *Refill*: the mutants are a fixed set spawned once per
   entry to the Zone (a few dozen patrols from `spawn_routes`: five set
   pieces, one per third landmark in the Zone and a 4 by 9 grid, where a
-  route fits); nothing respawns one,
-  so a fallen mutant is a lasting loss and the Zone empties slowly as the
-  anomalies take them. The machines' waves (below) refill at 6 per 3
+  route fits); nothing respawns an anomaly victim,
+  including the slotted ground walkers: fallen creatures are lasting losses.
+  Ordinary non-remains knockdowns return in 45 s. The sensing majority and
+  local 182 m judgment limit natural attrition; no new refill is introduced. The machines' waves (below) refill at 6 per 3
   in-game hours, never more than `MOST` 36 marching, and their wrecks do not
   count toward it. A mutant is judged as a person would be (`Senses::takes`),
   but the jelly, which only softens a person's leg (`Effect::Maim`), takes an
@@ -1944,7 +1988,8 @@ the stalker stands still.
   sleepers are awake. This checkout uses the Mutt's kind/stir gate, not a
   separate per-machine probability: both machines and Mutts call the same
   `wariness` function and its `zone::senses::mutt_sense` predicate, so the
-  separately planned perception change belongs in the shared gate.
+  machines remain fully wary: the two-thirds split is for walking animals
+  and mutants only, never machines.
   Only machines within 450 m show
   (`spawn_seen`); distant ones still march and are judged, so simulation
   cost is not bounded by the number visible.
@@ -2052,7 +2097,11 @@ the stalker stands still.
   user request 2026-12-05): 28 Zone-model props lie on the hangar floor
   (west strip, between the artifact tables, along the back wall, two on the
   lab table), and in the yard west of the hangar, taken with R, thrown with J
-  and put down with U exactly as a Zone prop. 24 are small (boots, boot
+  and put down with U exactly as a Zone prop. The two on the lab table stand
+  on its rendered plank top, not inside it: `TABLE_TOP` is the table's own
+  0.03 m slab lift plus the model's 0.50 plank top at its 1.81 scale (0.935 m
+  above the floor; its collision pillars stop at 0.51 model units, above the
+  planks), so their bases rest on the planks. 24 are small (boots, boot
   pairs, gas masks, ceramic containers, ampoule bundles: stepped through,
   no collider) and 4 big (two lead canisters, two boards: a helper is needed,
   the HUD refusal line applies; `loose_pillars` gives them a post and a low
@@ -2329,7 +2378,7 @@ the stalker stands still.
   | Kind | Look | Sound | Behaviour |
   |---|---|---|---|
   | Bald | weeds, grass and reeds pressed outwards; metal scraps squashed thin | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach; its thrum is heard 3 to 15 m from its edge by its size |
-  | Grinder | stems bent into a spiral, wrung sheet metal; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
+  | Grinder | stems bent into a spiral, wrung sheet metal; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; a hush in the ambience armed or spent | lets a nut pass; wrings the living, then lies spent 600 s |
   | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
   | Burning fluff | 18 white tufts drifting on the `Wind`; pillars of vapor rising from the patch (see below) | silent | burns the unsuited |
   | Silver cobweb | threads that show after 1.5 s within 6 m in the dim | a dry crackle when torn | the heart stops later |
@@ -2338,6 +2387,15 @@ the stalker stands still.
   | Green lightning | lilac sparks for 1.5 s, then a bolt; scorched glassy streaks across a linked pair's gap | a buzz rising to the crack and thunder | strikes every 9 s, a nut too; the prone are spared |
   | Heat patch | dry, brown, cracked soil; 2-6 pockets of heat haze rising 1.4 m and thinning every 6.5 s, inside its own outline; pillars of vapor on one patch in three, 1-4 small pet clouds hovering at 2 m on the other two (see below), no fog cover; steam after rain | a whine; heat-dried grass crackling underfoot | a nut glows; scorches after 2.5 s |
   | Crawling shimmer | a refracting lump of air drifting ±45 m, by its row's size and pace (below) | ticks like a clock, as fast as it drifts | takes whatever moves |
+
+  Walking creatures independently sense the grinder, bald, bolt, jelly,
+  heat and ghost in roughly two cases out of three (per creature, not per
+  pack or per anomaly). Their footprints' keep-outs beyond the edge are
+  respectively 6, 4, 5, 2, 3 and 4 m. The other kinds have no such keep-out.
+  A sensing mutant whines (Mutt) or snorts (other species); an oblivious
+  victim leaves its body without pencilling or briefly revealing the
+  anomaly. See **Mutts and the anomalies**. Machines retain all six
+  keep-outs and birds still steer around anomaly columns.
 
   **Pillars of vapor** (`zone/tells/vapor.rs`): burning fluff and one heat
   patch in three each stand up to 3 (Modest), 5 (Strong) or 7 (Exceptional or Ultra) soft,
