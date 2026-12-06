@@ -576,6 +576,17 @@ mod tests {
         }
     }
 
+    /// The poster's ten rows as (kind, name, look, sound, behaviour).
+    fn poster_rows() -> Vec<[&'static str; 5]> {
+        crate::ui::text::ANOMALY_POSTER
+            .lines()
+            .filter_map(|line| {
+                let fields: Vec<_> = line.split('|').collect();
+                <[&str; 5]>::try_from(fields).ok()
+            })
+            .collect()
+    }
+
     #[test]
     fn anomaly_poster_table_covers_every_kind_once_with_all_three_tells() {
         let rows: Vec<_> = crate::ui::text::ANOMALY_POSTER
@@ -592,6 +603,85 @@ mod tests {
                 matches[0][1..].iter().all(|field| !field.trim().is_empty()),
                 "{kind:?} needs a name, look, sound and behaviour"
             );
+        }
+    }
+
+    /// The poster names the hush `zone::senses::hush` really makes: every
+    /// kind's insects radius, from its edge, with the birds added for the
+    /// grinder, the bald and a bolt, and the insects' Zone-only home in the
+    /// subtitle.
+    #[test]
+    fn anomaly_poster_hush_lines_quote_the_code() {
+        use crate::zone::AnomalyKind;
+        use crate::zone::senses::{Stir, hush};
+
+        let poster = crate::ui::text::ANOMALY_POSTER;
+        assert!(
+            poster.contains("BIRDS AND INSECTS HUSH NEAR AN ANOMALY")
+                && poster.contains("INSECTS IN THE ZONE ONLY"),
+            "the poster must say which stems hush, and that the insects are the Zone's"
+        );
+        for kind in AnomalyKind::ALL {
+            let stir = match kind {
+                AnomalyKind::Lightning => Stir::Warning { left: 1.0 },
+                AnomalyKind::MerryGhost => Stir::Active,
+                _ => Stir::Armed,
+            };
+            let hush = hush(kind, stir);
+            let row = poster_rows()
+                .into_iter()
+                .find(|fields| fields[0] == format!("{kind:?}"))
+                .expect("every kind has a poster row");
+            let sound = row[3].to_lowercase();
+            assert!(
+                sound.contains(&format!("{:.0} m from its edge", hush.insects)),
+                "{kind:?}'s sound must give the insects' {:.0} m hush, got {sound:?}",
+                hush.insects
+            );
+            if hush.birds > 0.0 {
+                assert!(
+                    sound.contains("both hush"),
+                    "{kind:?} hushes the birds too; its sound must say both, got {sound:?}"
+                );
+            } else {
+                assert!(
+                    sound.contains("insects hush") && !sound.contains("both"),
+                    "{kind:?} hushes only the insects; its sound must say so, got {sound:?}"
+                );
+            }
+        }
+    }
+
+    /// Only the four pale kinds are gated per row (`tells::shows_tell`):
+    /// two rows in three show no look at all, so their poster entries say
+    /// "Some"; the forces and the jelly always show theirs and do not hedge.
+    #[test]
+    fn anomaly_poster_says_no_more_than_the_eye_is_shown() {
+        use crate::zone::AnomalyKind;
+
+        let pale = [
+            AnomalyKind::SilverCobweb,
+            AnomalyKind::MerryGhost,
+            AnomalyKind::Shadow,
+            AnomalyKind::CrawlingShimmer,
+        ];
+        for kind in AnomalyKind::ALL {
+            let row = poster_rows()
+                .into_iter()
+                .find(|fields| fields[0] == format!("{kind:?}"))
+                .expect("every kind has a poster row");
+            let look = row[2];
+            if pale.contains(&kind) {
+                assert!(
+                    look.starts_with("Some "),
+                    "{kind:?} hides in two rows of three; its look must say so, got {look:?}"
+                );
+            } else {
+                assert!(
+                    !look.contains("Some "),
+                    "{kind:?} always shows its tell; its look must not hedge, got {look:?}"
+                );
+            }
         }
     }
 

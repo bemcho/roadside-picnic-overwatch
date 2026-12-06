@@ -1724,14 +1724,21 @@ the stalker stands still.
   its light also reaches the stash locker standing just west of the poster).
   Its original
   ink sketches and typewritten look, sound and behaviour of all ten anomalies
-  are baked into one image on a static mesh. The field notes warn that some
-  anomalies give no sign before something falls in. The frame sits within the wall's existing collision clearance, and
+  are baked into one image on a static mesh. Every row's SOUND cell gives the
+  hush radius `zone::senses::hush` makes, measured from the anomaly's edge,
+  naming the birds as well for the grinder, the bald and a bolt (30 m only as
+  it strikes); the subtitle keeps the insects to the Zone. The four pale
+  kinds (cobweb, merry ghost, shadow, crawling shimmer) open their LOOK with
+  "Some", because `tells::shows_tell` hides two rows in three, and the footer
+  warns that some anomalies give no sign before something falls in. The frame sits within the wall's existing collision clearance, and
   the aisle, exhibits and vehicle route stay open. The copy is
   `ui::text::ANOMALY_POSTER`; after editing it, run
   `python3 tools/bake_hangar_poster.py` (Pillow and Liberation Mono) and
   `python3 tools/bake_hangar_poster.py --check`. A JPEG comment fingerprints
   the copy so the Rust tests catch a stale image; the bake check also compares
-  the rendered image. The preloaded 2400 × 1600 sRGB JPEG gets clamped
+  the rendered image, and `python3 tools/test_bake_hangar_poster.py` wraps
+  every cell by the baker's own 775 px rule and fails one that would overrun
+  its card. The preloaded 2400 × 1600 sRGB JPEG gets clamped
   anisotropic sampling and a mip chain once on load. With a free GPU slot,
   `cargo test world::base::poster_visual::capture_hangar_poster_without_a_window
   -- --ignored --nocapture` captures the real poster, shell and exhibit rows,
