@@ -15,13 +15,28 @@ const READ_EVERY: f32 = 1.0;
 /// Seconds between two readings while a Precision shadow reserve is held: at
 /// 60 FPS the six Golden Sphere probe faces refresh in 0.84 s, so a second's
 /// wait could let more shadow arrays be allocated than the reserve covers.
+/// A faster burst still can; the out-of-memory recovery (`recovery.rs`) is
+/// the net under that.
 const READ_EVERY_RESERVED: f32 = 0.25;
+
+/// Whether the driver is read now: `last` is when it was read (`None`
+/// before the first reading), and a held reserve shortens the wait at once,
+/// so a reading just before Precision began is not followed by a second's
+/// silence.
+fn reading_due(now: f32, last: Option<f32>, reserved: bool) -> bool {
+    let every = if reserved {
+        READ_EVERY_RESERVED
+    } else {
+        READ_EVERY
+    };
+    last.is_none_or(|last| now - last >= every)
+}
 
 /// What `track_vram_budget` has read and said so far.
 #[derive(Default)]
 pub struct VramLog {
-    /// When to read the driver next.
-    next: f32,
+    /// When the driver was last read.
+    last: Option<f32>,
     /// A reading came, and was logged.
     read: bool,
     /// A reading came back empty before any came, and was warned about.
@@ -43,15 +58,10 @@ pub fn track_vram_budget(
     mut log: Local<VramLog>,
 ) {
     let now = time.elapsed_secs();
-    if now < log.next {
+    if !reading_due(now, log.last, scans.shadows_reserved()) {
         return;
     }
-    let every = if scans.shadows_reserved() {
-        READ_EVERY_RESERVED
-    } else {
-        READ_EVERY
-    };
-    log.next = now + every;
+    log.last = Some(now);
     let Some(reading) = read_vram(&device) else {
         if !log.read && !log.warned {
             log.warned = true;
@@ -233,6 +243,21 @@ fn shares_system_memory(_adapter: &RenderAdapterInfo) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_held_reserve_shortens_the_wait_at_once() {
+        // Entering Precision 0.9 s after a reading reads on the next frame,
+        // not 0.1 s later: the wait is measured from the last reading.
+        assert!(!reading_due(0.9, Some(0.0), false));
+        assert!(reading_due(0.9, Some(0.0), true));
+        // Leaving it gives the 1 s wait back, and a fresh reading is not due.
+        assert!(!reading_due(10.2, Some(10.0), true));
+        assert!(reading_due(10.3, Some(10.0), true));
+        assert!(!reading_due(10.3, Some(10.0), false));
+        assert!(reading_due(11.0, Some(10.0), false));
+        // The first reading comes at once.
+        assert!(reading_due(0.0, None, false));
+    }
 
     /// GiB as bytes, independent of the production conversion.
     fn gib(gb: f32) -> u64 {

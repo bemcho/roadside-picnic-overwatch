@@ -4582,9 +4582,8 @@ the stalker stands still.
   (1024 px otherwise). Only Ultra may climb to Precision: 4 × 8192² × 4
   bytes for one directional light's D32 maps is 4 × 256 MiB = 1 GiB,
   versus 256 MiB at Extended. The guard requires a live driver reading and
-  room for growth between readings (a second apart, a quarter of a second while
-  the reserve is held, so six probe faces cannot add more than two arrays between
-  two readings): one new
+  room for growth between readings (a second apart, a quarter of a second from
+  the last reading while the reserve is held, `reading_due`): one new
   8192 px array plus another for a descriptor change such as a headlamp
   toggle. Count all shadow-enabled spots (even hidden ones) and at least
   one directional light; each layer costs 256 MiB. With six shadow-capable
@@ -4606,8 +4605,12 @@ the stalker stands still.
   back to Extended and bars Precision with the usual 60–480 s backoff.
   The existing contraction path evicts unwanted resident scans as needed.
   The reserve stays until a fresh scan budget accounts for retained maps;
-  repeated descriptor allocations can still overshoot before a reading,
-  so this recovery is not an out-of-memory guarantee.
+  repeated descriptor allocations can still overshoot before a reading
+  (a probe face refreshes every frame when the stalker stands close, and
+  the head lamp can be toggled faster than a reading), so this recovery is
+  not an out-of-memory guarantee: the net under it is the out-of-memory
+  recovery (`recovery.rs`), which clears Bevy's texture cache, drops the UHD
+  scans and renders on (three recoveries a minute at most).
   `--gpu-tier` pins the level at the forced tier's start (the governor does
   not run). The log says `GPU: shadows start at Balanced` and each step,
   `GPU: shadows Balanced -> High (frame budget 16.7 ms)`. When the NVIDIA
