@@ -3740,7 +3740,7 @@ the stalker stands still.
   yard and the town keep the drone and the birds, and the drone still plays
   everywhere. The fade keeps a crossing of the gate's road or the crawl hole
   from popping in one step; the hush, the night and the place multiply,
-  every factor a gain in 0..=1, so the quietest of them wins. The stems keep
+  every factor a gain in 0..=1, so the result is never louder than the quietest of them. The stems keep
   playing while paused, as the single loop did. The base and the birds play
   at the fixed `MIX_GAIN` 7.4689, the gain that once brought their mix (with
   the wind in it) to RMS 0.19, so each layer is as loud as it was: their mix

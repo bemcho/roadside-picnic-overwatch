@@ -56,6 +56,8 @@ pub use collision::{
 };
 #[cfg(test)]
 pub(crate) use cordon::PERIMETER_X;
+#[cfg(test)]
+pub(crate) use cordon::ZONE_DEPTH_FADE;
 pub(crate) use cordon::{Boom, InstitutePass, PATROL_RADIUS, PATROL_TURNS};
 #[cfg(test)]
 pub(crate) use cordon::{CRAWL_HOLE, PERIMETER_GATE};

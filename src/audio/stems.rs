@@ -86,9 +86,10 @@ pub(super) fn sync_ambience_stems(
             match layer.stem {
                 Stem::Base => 1.0,
                 Stem::Birds => quiet.birds,
-                // The quietest of the hush, the night and the far side of the
-                // Perimeter wins: the product is the same as taking the
-                // quietest, every factor being a gain in 0..=1.
+                // The hush, the night and the far side of the Perimeter
+                // multiply: every factor is a gain in 0..=1, so the insects
+                // are never louder than the quietest of them (two half gains
+                // give a quarter).
                 Stem::Insects => quiet.insects * day * place,
             }
         } else {
@@ -410,6 +411,17 @@ mod tests {
         assert_eq!(base, 1.0);
         assert!(birds > 0.99, "{birds}");
         assert!(insects > 0.99, "{insects}");
+        // Halfway through the fade (`ZONE_DEPTH_FADE` deep, the smoothstep's
+        // middle) they are neither off nor full: the fade is a ramp, not a gate.
+        let halfway = Vec3::new(
+            crate::world::PERIMETER_X - crate::world::ZONE_DEPTH_FADE / 2.0,
+            1.7,
+            0.0,
+        );
+        let mut app = stems_at_ear(halfway, 12.0);
+        settle(&mut app);
+        let insects = gains(&mut app)[2];
+        assert!((0.35..0.65).contains(&insects), "{insects}");
         // And still off there at night.
         let mut app = stems_at_ear(zone, 0.5);
         settle(&mut app);
