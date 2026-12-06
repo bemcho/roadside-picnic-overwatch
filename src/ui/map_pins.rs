@@ -245,7 +245,7 @@ pub(super) fn map_input(
                 }
             } else if let Some(index) = pin {
                 *drag = Some(index);
-            } else if on_sheet(share) {
+            } else if on_sheet(share) && map_pen::on_paper(at * size, size) {
                 pen.begin(spot, &strokes);
             }
         }

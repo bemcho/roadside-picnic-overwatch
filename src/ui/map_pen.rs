@@ -271,6 +271,13 @@ pub(super) fn undo_stroke(
     strokes.undo();
 }
 
+/// Whether a point of the frame (pixels from its outer top-left) lies on the
+/// sheet's paper rather than on the frame's own border, which is chrome: a
+/// press there starts no stroke.
+pub(super) fn on_paper(at: Vec2, size: Vec2) -> bool {
+    at.cmpge(Vec2::splat(FRAME_BORDER)).all() && at.cmple(size - Vec2::splat(FRAME_BORDER)).all()
+}
+
 /// The swatch under a point of the frame (pixels from its outer top-left), if
 /// any: five squares in a row along the frame's bottom-left, inside its
 /// border's padding box. Pure, so the click and the drawn nodes agree.
@@ -496,6 +503,20 @@ mod tests {
             zoom,
             center: Vec2::splat(0.5),
         }
+    }
+
+    #[test]
+    fn the_frames_own_border_is_chrome_and_not_paper() {
+        let size = Vec2::new(1000.0, 600.0);
+        assert!(on_paper(Vec2::new(2.0, 2.0), size), "the inner edge");
+        assert!(on_paper(Vec2::new(500.0, 300.0), size));
+        assert!(!on_paper(Vec2::new(1.0, 300.0), size), "the left border");
+        assert!(
+            !on_paper(Vec2::new(500.0, 599.0), size),
+            "the bottom border"
+        );
+        assert!(!on_paper(Vec2::new(1000.0, 300.0), size), "outside");
+        assert!(!on_paper(Vec2::new(500.0, 300.0), Vec2::ZERO), "no frame");
     }
 
     #[test]
