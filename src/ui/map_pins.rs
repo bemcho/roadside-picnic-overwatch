@@ -2913,6 +2913,12 @@ mod tests {
     }
 
     fn release_digit_two(app: &mut App) {
+        // The game's `PreUpdate` clears the one-frame states; this app has no input
+        // plugin, so a latched `just_pressed(M)` would toggle the map again on the
+        // update that follows.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
         app.world_mut().write_message(KeyboardInput {
             key_code: KeyCode::Digit2,
             logical_key: Key::Character("2".into()),
