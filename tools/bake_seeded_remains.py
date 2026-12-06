@@ -15,7 +15,9 @@ From the repository root, in an exclusively owned build checkout:
 Use that checkout's private Cargo target/build directories (or the project's
 serialized build queue). The dump and the sweep must name the same revision
 (the game writes it from `git rev-parse HEAD` in its working directory): a
-sweep of another revision is refused. The anomaly digest is FNV-1a over the canonical
+sweep of another revision is refused. Bake from a clean checkout: a dirty one is
+named `SHA-dirty`, so a new untracked file between the dump and the sweep refuses
+them, and two different dirty states share one name. The anomaly digest is FNV-1a over the canonical
 CSV data rows, including one LF per row, excluding header and comments.
 Uses numpy for the dumped terrain planes (no game/build needed).
 """

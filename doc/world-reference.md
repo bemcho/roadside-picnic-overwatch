@@ -2428,7 +2428,9 @@ the stalker stands still.
   refuses a world dump whose files name different revisions and a collider
   sweep of another revision than the dump (the game writes that revision
   from `git rev-parse HEAD` in its working directory, so run the sweep from
-  the checkout the dump came from).
+  the checkout the dump came from). Bake from a clean checkout: a dirty one is
+  named `SHA-dirty`, which refuses a sweep taken after an untracked file
+  appeared and cannot tell two dirty states apart.
 
   | Kind | Rows | Pieces per group |
   |---|---:|---|
