@@ -467,7 +467,9 @@ impl GpuScans {
 
     /// Whether a Precision reserve is held. The driver is then read four
     /// times as often (`READ_EVERY_RESERVED`), so the growth it covers (two
-    /// new shadow arrays) is seen before more than that can be allocated.
+    /// new shadow arrays) is usually seen before more is allocated; a faster
+    /// burst can still overshoot, and the out-of-memory recovery
+    /// (`gpu_scans/recovery.rs`) is the net under that.
     pub fn shadows_reserved(&self) -> bool {
         self.shadow_reservation > 0
     }
