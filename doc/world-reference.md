@@ -4522,12 +4522,21 @@ the stalker stands still.
   anomaly (3 carcasses, 2 wrecks) and in the Zone (48 carcasses, 24 wrecks),
   so they never push out a person's remains. A person's death lays its record
   from the `DeathOutcome` at the motion's beat (`record_deaths`, under
-  `next_id`, at the body's resting `position` and `yaw`, no shape), seconds
-  before the splash's retry or load carries the log on, so it is laid once.
+  `next_id`, at the body's resting `position` and `yaw`, no shape, its anomaly
+  row the one in the `Cause::Anomaly` that killed, never `anomaly_index`),
+  seconds before the splash's retry or load carries the log on, so it is laid
+  once. Each one lays an `info!` line, `Remains laid: <kind> of <victim> at
+  (x, z), anomaly <row>, id <id>`, so a walk can confirm it before the next
+  autosave.
   The cause gives the kind (`anomaly_remains`): bald `silhouette`, grinder
   `candle`, jelly `boot`, ghost `body`, lightning `scorch`, heat `ash`. Arthur
-  leaves that kind (his sacrifice's outcome, normal or skipped, is the only
-  one written, so one record); Red, who wakes at the hangar, leaves `gear`
+  leaves that kind. The first Arthur candle kept for a grinder preserves its
+  original resting position and yaw when Chapter 4 is retried or replayed,
+  even if he falls differently. Loading a save also folds the duplicate
+  candles an old save already holds at one grinder into the first laid, in
+  creation-id order whichever order its `remains` lines stand in and before
+  the caps see them (`RemainsLog::restored`), so the original's pose is the
+  one kept. Red, who wakes at the hangar, leaves `gear`
   alone for those same causes; the shimmer, the cobweb and fluff, a stopped
   heart, mutants, guns and any other death leave nothing, and so does Kirill's
   or Tender's. A jelly's non-fatal maiming (`Maimed`) writes no outcome and

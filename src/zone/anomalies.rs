@@ -1194,7 +1194,7 @@ pub(super) fn stop_hearts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::player::Gait;
+    use crate::player::{DeathClock, DeathOutcome, Dying, Gait};
 
     #[test]
     fn a_stalker_who_died_otherwise_wakes_with_a_sound_heart() {
@@ -2046,6 +2046,55 @@ mod tests {
         assert!(world.get::<Maimed>(arthur).is_some());
         assert!(judge_for(&mut world, 1.5).is_empty(), "still in it");
         assert_eq!(judge_for(&mut world, 1.0), [Who::Arthur]);
+    }
+
+    /// Runs the jelly's judging and the death that follows it as the game
+    /// does, for `seconds` in tenths: the motion a `Died` starts, its outcome
+    /// at the beat, and the remains made from it.
+    fn die_for(world: &mut World, seconds: f32) {
+        use crate::player::{report_deaths, start_dying};
+        for _ in 0..(seconds * 10.0).round() as usize {
+            world
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_millis(100));
+            world.resource_mut::<DeathClock>().0 += 0.1;
+            world
+                .run_system_cached(trigger_anomalies)
+                .expect("the system runs");
+            world.run_system_cached(start_dying).expect("it runs");
+            world.run_system_cached(report_deaths).expect("it runs");
+            world
+                .run_system_cached(super::super::remains::record_deaths)
+                .expect("it runs");
+            world.flush();
+        }
+    }
+
+    #[test]
+    // The jelly's maiming hands no outcome on, so it leaves no remains; the
+    // kill that follows leaves its boot, at the row the jelly was placed in.
+    fn a_maiming_leaves_no_remains_but_the_jelly_kill_leaves_a_boot() {
+        use super::super::remains::{self, RemainsKind, RemainsLog};
+        let mut world = zone_with(AnomalyKind::WitchsJelly);
+        renumber(&mut world, 7);
+        world.init_resource::<Messages<DeathOutcome>>();
+        world.init_resource::<DeathClock>();
+        world.init_resource::<RemainsLog>();
+        let arthur = arthur_at(&mut world, 0.5, Gait::Walk);
+        die_for(&mut world, 2.5);
+        assert!(world.get::<Maimed>(arthur).is_some(), "the leg went soft");
+        assert!(world.get::<Dying>(arthur).is_none(), "and no one died");
+        assert!(world.resource::<RemainsLog>().records().is_empty());
+        die_for(&mut world, 1.0);
+        assert!(world.get::<Dying>(arthur).is_some(), "the jelly took him");
+        die_for(&mut world, 2.5);
+        let log = world.resource::<RemainsLog>();
+        let [boot] = log.records() else {
+            panic!("one record for one death: {:?}", log.records());
+        };
+        assert_eq!(boot.kind, RemainsKind::Boot);
+        assert_eq!(boot.of, remains::Victim::Arthur);
+        assert_eq!(boot.anomaly, 7);
     }
 
     #[test]
