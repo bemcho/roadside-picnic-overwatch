@@ -274,7 +274,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
 | RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, the GPU governor and `--target-fps`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/{mod,rigs,gpu_time,governor}.rs`, `frame_trace.rs` |
 | Entering the Zone (curtain) | `ui/curtain.rs` |
-| Saves (slots, format, the remains, claimed, wreck and damage lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
+| Saves (slots, format, the remains, claimed, wreck and damage lines, mark and stroke lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
 | Death splash (the beat, gray-out, titles by cause, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
 
 Rules that hold everywhere:
@@ -480,7 +480,7 @@ The world is rebuilt deterministically from fixed seeds and placements.
 Ordinary gameplay uses its pillar queries; native avatar collision mirrors
 use Avian 0.8 locally, and there is no networking. `save/` keeps the player's progress: the
 `Explored` survey, the clock, where the stalker, their car and (once taken)
-the Institute carrier stand, the anomalies found, the artifacts taken and the chapters finished, in
+the Institute carrier stand, the anomalies found, the artifacts taken, the map pins and pen strokes and the chapters finished, in
 seven plain text slots (`saves/autosave.txt`, `save-1.txt` to `save-6.txt` under
 `$XDG_DATA_HOME/roadside-picnic`, `~/.local/share/roadside-picnic`, `%APPDATA%`
 or `~/Library/Application Support`), each written atomically. The autosave
