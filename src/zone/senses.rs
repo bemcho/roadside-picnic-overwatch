@@ -99,7 +99,9 @@ pub(crate) struct Hush {
     pub insects: f32,
 }
 
-/// Where `kind`, doing `stir`, hushes birdsong and insects.
+/// Where `kind`, doing `stir`, hushes birdsong and insects: every kind
+/// hushes the insects while it is not dormant, and only the grinder, the
+/// bald and a bolt about to strike or just done hush the birds too.
 pub(crate) fn hush(kind: AnomalyKind, stir: Stir) -> Hush {
     let both = |radius| Hush {
         birds: radius,
@@ -117,6 +119,11 @@ pub(crate) fn hush(kind: AnomalyKind, stir: Stir) -> Hush {
         (AnomalyKind::Lightning, Stir::Struck { ago }) if ago < STRUCK_HUSH => both(30.0),
         (AnomalyKind::WitchsJelly, _) => insects(8.0),
         (AnomalyKind::HeatPatch, _) => insects(12.0),
+        (AnomalyKind::MerryGhost, _) => insects(12.0),
+        (AnomalyKind::SilverCobweb, _) => insects(6.0),
+        (AnomalyKind::BurningFluff, _) => insects(8.0),
+        (AnomalyKind::Shadow, _) => insects(8.0),
+        (AnomalyKind::CrawlingShimmer, _) => insects(10.0),
         _ => Hush::default(),
     }
 }
@@ -409,19 +416,100 @@ mod tests {
         assert_eq!(shimmer(&sent, 10_000.0), Stir::Armed, "stopped beyond");
     }
 
+    /// A stir in which `kind` is up, and so not dormant.
+    fn stirring(kind: AnomalyKind) -> Stir {
+        match kind {
+            AnomalyKind::Lightning => Stir::Warning { left: 1.0 },
+            AnomalyKind::MerryGhost => Stir::Active,
+            _ => Stir::Armed,
+        }
+    }
+
     #[test]
-    fn birds_and_insects_hush_by_kind_and_a_bolt_only_around_its_strike() {
-        let armed = Stir::Armed;
-        assert_eq!(hush(AnomalyKind::MeatGrinder, armed).birds, 20.0);
-        assert_eq!(hush(AnomalyKind::MosquitoBald, armed).insects, 15.0);
-        let jelly = hush(AnomalyKind::WitchsJelly, armed);
-        assert_eq!((jelly.birds, jelly.insects), (0.0, 8.0));
-        assert_eq!(hush(AnomalyKind::HeatPatch, armed).insects, 12.0);
-        assert_eq!(hush(AnomalyKind::MerryGhost, Stir::Active), Hush::default());
+    // Every kind hushes the insects; only the kinds that always did hush
+    // the birds, and a bolt only around its strike.
+    fn every_kind_hushes_the_insects_and_some_the_birds_too() {
+        let expected = [
+            (AnomalyKind::MosquitoBald, 15.0),
+            (AnomalyKind::MeatGrinder, 20.0),
+            (AnomalyKind::WitchsJelly, 8.0),
+            (AnomalyKind::BurningFluff, 8.0),
+            (AnomalyKind::SilverCobweb, 6.0),
+            (AnomalyKind::MerryGhost, 12.0),
+            (AnomalyKind::Shadow, 8.0),
+            (AnomalyKind::HeatPatch, 12.0),
+            (AnomalyKind::CrawlingShimmer, 10.0),
+            (AnomalyKind::Lightning, 30.0),
+        ];
+        for (kind, radius) in expected {
+            let hush = hush(kind, stirring(kind));
+            assert_eq!(hush.insects, radius, "{kind:?}");
+            let birds = matches!(
+                kind,
+                AnomalyKind::MosquitoBald | AnomalyKind::MeatGrinder | AnomalyKind::Lightning
+            );
+            assert_eq!(hush.birds, if birds { radius } else { 0.0 }, "{kind:?}");
+        }
         let bolt = AnomalyKind::Lightning;
-        assert_eq!(hush(bolt, Stir::Warning { left: 1.0 }).birds, 30.0);
-        assert_eq!(hush(bolt, Stir::Struck { ago: 4.0 }).birds, 30.0);
+        assert_eq!(hush(bolt, Stir::Struck { ago: 4.0 }).insects, 30.0);
         assert_eq!(hush(bolt, Stir::Struck { ago: 6.0 }), Hush::default());
+    }
+
+    #[test]
+    // Silent out to its radius, half way back half a fade beyond, and full a
+    // fade beyond, on whichever stem the kind hushes.
+    fn every_hush_is_silent_inside_and_returns_over_the_fade() {
+        for kind in AnomalyKind::ALL {
+            let stir = stirring(kind);
+            let hushed = hush(kind, stir);
+            let at = |across: f32| quiet([(kind, stir, across)]);
+            assert_eq!(at(hushed.insects).insects, 0.0, "{kind:?}");
+            assert_eq!(at(hushed.insects + FADE * 0.5).insects, 0.5, "{kind:?}");
+            assert_eq!(at(hushed.insects + FADE).insects, 1.0, "{kind:?}");
+            if hushed.birds > 0.0 {
+                assert_eq!(at(hushed.birds).birds, 0.0, "{kind:?}");
+                assert_eq!(at(hushed.birds + FADE * 0.5).birds, 0.5, "{kind:?}");
+                assert_eq!(at(hushed.birds + FADE).birds, 1.0, "{kind:?}");
+            } else {
+                assert_eq!(at(hushed.insects).birds, 1.0, "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    // `Senses::quiet` looks only `HUSH_REACH` across the ground, so a hush
+    // whose radius plus fade ran past that would never be found at all.
+    fn every_hush_lies_inside_the_senses_reach() {
+        for kind in AnomalyKind::ALL {
+            let hushed = hush(kind, stirring(kind));
+            assert!(
+                hushed.insects + FADE <= HUSH_REACH,
+                "{kind:?}: {} + {FADE} past {HUSH_REACH}",
+                hushed.insects
+            );
+            assert!(
+                hushed.birds + FADE <= HUSH_REACH,
+                "{kind:?}: {} + {FADE} past {HUSH_REACH}",
+                hushed.birds
+            );
+        }
+    }
+
+    #[test]
+    // A sleeper no body has woken stays undetected by ear: nothing it could
+    // do once awake hushes anything yet.
+    fn every_dormant_anomaly_hushes_nothing() {
+        for kind in AnomalyKind::ALL {
+            assert_eq!(hush(kind, Stir::Dormant), Hush::default(), "{kind:?}");
+            assert_eq!(
+                quiet([(kind, Stir::Dormant, 0.0)]),
+                Quiet {
+                    birds: 1.0,
+                    insects: 1.0
+                },
+                "{kind:?}"
+            );
+        }
     }
 
     #[test]

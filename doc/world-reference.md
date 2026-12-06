@@ -3724,10 +3724,14 @@ the stalker stands still.
   `sync_ambience_stems` sets each from the listener's ear: the base stays at
   1; the birds and the insects take the quietest any anomaly makes them
   (`zone::senses::quiet`): 0 within its hush, measured across the ground from
-  its edge, back to 1 over `FADE` 6 m, eased over about a second. Hushes:
-  grinder 20 m and bald 15 m (both stems), a bolt 30 m only in its 1.5 s
-  warning and for `STRUCK_HUSH` 5 s after a strike, jelly 8 m and heat 12 m
-  (insects only); a sleeper not yet woken hushes nothing. These distances
+  its edge, back to 1 over `FADE` 6 m, eased over about a second. Every kind
+  hushes the insects while it is not a sleeper (a bolt only around its strike,
+  so the insects come back for about 2.7 s between strikes): the grinder (20 m) and the
+  bald (15 m) hush the birds too, a bolt (30 m, only in its 1.5 s warning and
+  for `STRUCK_HUSH` 5 s after a strike) as well; the ghost and the heat patch
+  hush the insects over 12 m, the shimmer 10 m, the jelly, burning fluff and
+  shadow 8 m, and the cobweb 6 m. A sleeper not yet woken hushes nothing at
+  all: it stays undetected by ear until a body wakes it. These distances
   are not class-scaled: the hush is an absence of ambience, not an anomaly voice. The insects play
   by day only (times `WorldClock::daylight`). The stems keep playing while
   paused, as the single loop did. The base and the birds play at the fixed

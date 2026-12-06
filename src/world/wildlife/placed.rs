@@ -84,6 +84,11 @@ fn place_requested(
     *done = true;
     commands.entity(yard).with_children(|yard| {
         for (number, placement) in aid.places.iter().enumerate() {
+            // The galosh is no creature of the Zone: `playtest_aid::galosh`
+            // stages it, with the stalker aboard.
+            if placement.kind == PlaceKind::Galosh {
+                continue;
+            }
             let at = placement.at;
             let aided = Aided {
                 number,
@@ -132,6 +137,8 @@ fn place_requested(
                     )
                     .insert((machine, aided));
                 }
+                // Skipped above: no creature to put down.
+                PlaceKind::Galosh => {}
             }
         }
     });

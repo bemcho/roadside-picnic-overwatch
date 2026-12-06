@@ -92,8 +92,8 @@ mod tests {
     use bevy::audio::PlaybackSettings;
 
     use super::*;
-    use crate::zone::senses::{FADE, Stir, quiet};
-    use crate::zone::{Anomaly, AnomalyKind, Cycle};
+    use crate::zone::senses::{FADE, STRIKE_WARNING, Stir, quiet};
+    use crate::zone::{Anomaly, AnomalyKind, Cycle, Sleep};
 
     #[test]
     fn the_outdoor_stems_fade_inside_and_return_after_the_cut() {
@@ -128,6 +128,15 @@ mod tests {
 
     fn armed(kind: AnomalyKind, across: f32) -> (AnomalyKind, Stir, f32) {
         (kind, Stir::Armed, across)
+    }
+
+    /// A stir in which `kind` is up, and so not dormant.
+    fn stirring(kind: AnomalyKind) -> Stir {
+        match kind {
+            AnomalyKind::Lightning => Stir::Warning { left: 1.0 },
+            AnomalyKind::MerryGhost => Stir::Active,
+            _ => Stir::Armed,
+        }
     }
 
     #[test]
@@ -167,16 +176,26 @@ mod tests {
 
     #[test]
     // A nearer anomaly that hushes nothing does not mask a farther one that
-    // does, and each stem keeps to the kinds that hush it.
+    // does, each stem keeps to the kinds that hush it, every kind but a
+    // sleeper silences the insects at its edge, and a sleeper silences
+    // nothing at all.
     fn every_hushing_anomaly_counts_and_only_for_its_own_stems() {
-        let ghost_and_grinder = quiet([
-            armed(AnomalyKind::MerryGhost, 1.0),
+        let sleeper_and_grinder = quiet([
+            (AnomalyKind::MerryGhost, Stir::Dormant, 1.0),
             armed(AnomalyKind::MeatGrinder, 18.0),
         ]);
         assert_eq!(
-            ghost_and_grinder,
+            sleeper_and_grinder,
             Quiet {
                 birds: 0.0,
+                insects: 0.0
+            }
+        );
+        let ghost = quiet([(AnomalyKind::MerryGhost, Stir::Active, 2.0)]);
+        assert_eq!(
+            ghost,
+            Quiet {
+                birds: 1.0,
                 insects: 0.0
             }
         );
@@ -204,6 +223,23 @@ mod tests {
                 insects: 0.0
             }
         );
+        for kind in AnomalyKind::ALL {
+            let edge = quiet([(kind, stirring(kind), 0.0)]);
+            assert_eq!(edge.insects, 0.0, "{kind:?}");
+            let birds = matches!(
+                kind,
+                AnomalyKind::MosquitoBald | AnomalyKind::MeatGrinder | AnomalyKind::Lightning
+            );
+            assert_eq!(edge.birds, if birds { 0.0 } else { 1.0 }, "{kind:?}");
+            assert_eq!(
+                quiet([(kind, Stir::Dormant, 0.0)]),
+                Quiet {
+                    birds: 1.0,
+                    insects: 1.0
+                },
+                "{kind:?} asleep"
+            );
+        }
     }
 
     #[test]
@@ -216,18 +252,28 @@ mod tests {
         assert_eq!(ease(0.3, 0.3, 0.5), 0.3);
     }
 
-    /// The three stems at a listener by a bald, at `hour`.
-    fn stems_by_bald(hour: f32, across: f32) -> App {
+    /// The three stems at a listener `across` meters past an anomaly's edge
+    /// at `hour`, the anomaly on `cycle`; `sleep` makes it a sleeper.
+    fn stems_by(
+        kind: AnomalyKind,
+        cycle: Cycle,
+        hour: f32,
+        across: f32,
+        sleep: Option<Sleep>,
+    ) -> App {
         let mut app = App::new();
         app.insert_resource(Time::<()>::default())
             .insert_resource(WorldClock::at(hour))
             .add_systems(Update, sync_ambience_stems);
-        app.world_mut().spawn((
-            Anomaly::new(AnomalyKind::MosquitoBald, 0),
-            Cycle::default(),
-            GlobalTransform::IDENTITY,
-        ));
-        let ear = Vec3::new(4.5 + across, 1.7, 0.0);
+        {
+            let mut anomaly =
+                app.world_mut()
+                    .spawn((Anomaly::new(kind, 0), cycle, GlobalTransform::IDENTITY));
+            if let Some(sleep) = sleep {
+                anomaly.insert(sleep);
+            }
+        }
+        let ear = Vec3::new(kind.radius() + across, 1.7, 0.0);
         app.world_mut().spawn((
             SpatialListener::default(),
             GlobalTransform::from_translation(ear),
@@ -243,6 +289,17 @@ mod tests {
             app.update();
         }
         app
+    }
+
+    /// The three stems at a listener by a bald, at `hour`.
+    fn stems_by_bald(hour: f32, across: f32) -> App {
+        stems_by(
+            AnomalyKind::MosquitoBald,
+            Cycle::default(),
+            hour,
+            across,
+            None,
+        )
     }
 
     fn gains(app: &mut App) -> [f32; 3] {
@@ -267,5 +324,40 @@ mod tests {
         assert!(birds > 0.99 && insects > 0.95, "{birds} {insects}");
         let [_, birds, insects] = gains(&mut stems_by_bald(0.5, 40.0));
         assert!(birds > 0.99 && insects < 0.01, "{birds} {insects}");
+    }
+
+    #[test]
+    // Every kind silences the insects at the ear by day, the birds too only
+    // where it hushes them, while the drone plays on; a sleeper no body has
+    // woken hushes nothing at all.
+    fn every_kind_hushes_the_insects_and_a_sleeper_hushes_nothing() {
+        for kind in AnomalyKind::ALL {
+            // A bolt warns at once and strikes 1.2 s in, hushing the whole run.
+            let cycle = if kind == AnomalyKind::Lightning {
+                Cycle {
+                    calm_until: 0.0,
+                    next_strike: STRIKE_WARNING * 0.8,
+                }
+            } else {
+                Cycle::default()
+            };
+            let [base, birds, insects] = gains(&mut stems_by(kind, cycle, 12.0, 2.0, None));
+            assert_eq!(base, 1.0, "{kind:?}");
+            assert!(insects < 0.01, "{kind:?}: insects {insects}");
+            let birds_too = matches!(
+                kind,
+                AnomalyKind::MosquitoBald | AnomalyKind::MeatGrinder | AnomalyKind::Lightning
+            );
+            assert_eq!(birds > 0.99, !birds_too, "{kind:?}: birds {birds}");
+        }
+        let [base, birds, insects] = gains(&mut stems_by(
+            AnomalyKind::MosquitoBald,
+            Cycle::default(),
+            12.0,
+            2.0,
+            Some(Sleep::Dormant),
+        ));
+        assert_eq!(base, 1.0);
+        assert!(birds > 0.99 && insects > 0.95, "{birds} {insects}");
     }
 }
