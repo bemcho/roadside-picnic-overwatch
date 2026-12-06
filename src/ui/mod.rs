@@ -940,10 +940,11 @@ fn layout_bottom_hud(
     };
     let height = window.height();
     let bottom = (height * 0.14).max(BOTTOM_HUD_MIN);
-    // Preserve the old composition for one vehicle line, a two-line rescue
-    // menu and one saved line. Only the hint clearance can move the first
-    // two up at 720p. Real text heights, not these reference heights, drive
-    // the flex layout; extra lines never consume another box's clearance.
+    // Positions equal the old fixed offsets only with all four boxes visible
+    // in the one-entry composition (except hint clearance at 720p).
+    // Alone, a box sits at the column bottom; hiding a box moves those above
+    // it down. Real text heights, not these reference heights, drive the
+    // flex layout; extra lines never consume another box's clearance.
     let vehicle_gap =
         (height * 0.19 - bottom - VEHICLE_PROMPT_FONT * LINE_HEIGHT).max(BOTTOM_HUD_GAP);
     let rescue_gap = (height * 0.34
@@ -1415,6 +1416,152 @@ pub(crate) mod tests {
             hud_rect::<HudSaved>(app),
             hud_rect::<HudTaken>(app),
         ]
+    }
+
+    fn bottom_hud_without_prompts(size: UVec2) -> App {
+        let mut app = hud_app_with_layout(Some(size));
+        let world = app.world_mut();
+        let seat = world
+            .query_filtered::<Entity, With<Seat>>()
+            .single(world)
+            .expect("one seat");
+        world.despawn(seat);
+        *world.resource_mut::<RescueMenu>() = RescueMenu::default();
+        app.update();
+        app
+    }
+
+    /// Count the lines Bevy actually shaped, not the newlines in the string.
+    fn hud_text_lines<T: Component>(app: &mut App) -> usize {
+        let world = app.world_mut();
+        let layout = world
+            .query_filtered::<&bevy::text::TextLayoutInfo, With<T>>()
+            .single(world)
+            .expect("laid-out text");
+        layout
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.line_index as usize + 1)
+            .max()
+            .unwrap_or(0)
+    }
+
+    fn assert_lone_bottom_box<T: Component>(app: &mut App, size: UVec2, bottom: f32) {
+        assert!(hud_line::<T>(app).1);
+        let rect = hud_rect::<T>(app);
+        let column = hud_rect::<BottomHud>(app);
+        let hint = hud_rect::<HudControls>(app);
+        assert!(rect.width() > 0.0 && rect.height() > 0.0);
+        assert!((size.y as f32 - rect.max.y - bottom).abs() <= 2.0);
+        assert!((rect.max.y - column.max.y).abs() <= 1.0);
+        assert!(
+            hint.min.y - rect.max.y >= 6.0,
+            "{rect:?} lacks clearance from {hint:?} at {size:?}"
+        );
+        assert!(rect.min.cmpge(Vec2::ZERO).all() && rect.max.cmple(size.as_vec2()).all());
+        let world = app.world_mut();
+        let layout = world
+            .query_filtered::<&bevy::text::TextLayoutInfo, With<T>>()
+            .single(world)
+            .expect("laid-out text");
+        assert!(!layout.glyphs.is_empty());
+        assert!(layout.size.cmple(rect.size() + Vec2::ONE).all());
+    }
+
+    #[test]
+    fn rescue_menu_alone_sits_at_column_bottom() {
+        for (size, bottom) in [
+            (UVec2::new(1280, 720), 136.0),
+            (UVec2::new(1920, 1080), 151.2),
+        ] {
+            let mut app = bottom_hud_without_prompts(size);
+            *app.world_mut().resource_mut::<RescueMenu>() = RescueMenu {
+                open: true,
+                options: vec![(Entity::PLACEHOLDER, crate::world::Place::Vehicle)],
+                ..default()
+            };
+            app.update();
+            assert_eq!(hud_text_lines::<RescuePanel>(&mut app), 2);
+            assert_eq!(hud_rect::<VehiclePrompt>(&mut app).size(), Vec2::ZERO);
+            assert_eq!(hud_rect::<HudSaved>(&mut app).size(), Vec2::ZERO);
+            assert_eq!(hud_rect::<HudTaken>(&mut app).size(), Vec2::ZERO);
+            assert_lone_bottom_box::<RescuePanel>(&mut app, size, bottom);
+        }
+    }
+
+    #[test]
+    fn saved_notice_alone_sits_at_column_bottom() {
+        for (size, bottom) in [
+            (UVec2::new(1280, 720), 136.0),
+            (UVec2::new(1920, 1080), 151.2),
+        ] {
+            let mut app = bottom_hud_without_prompts(size);
+            app.world_mut().write_message(ProgressSaved);
+            app.update();
+            assert_eq!(hud_line::<HudSaved>(&mut app).0, text::PROGRESS_SAVED);
+            assert_eq!(hud_text_lines::<HudSaved>(&mut app), 1);
+            assert_eq!(hud_rect::<VehiclePrompt>(&mut app).size(), Vec2::ZERO);
+            assert_eq!(hud_rect::<RescuePanel>(&mut app).size(), Vec2::ZERO);
+            assert_eq!(hud_rect::<HudTaken>(&mut app).size(), Vec2::ZERO);
+            assert_lone_bottom_box::<HudSaved>(&mut app, size, bottom);
+        }
+    }
+
+    #[test]
+    fn width_wrapped_notices_grow_by_lines_and_push_higher_boxes_up() {
+        let size = UVec2::new(1280, 720);
+        let notice = "Taken: a boot, a gas mask, a handful of nuts and a strange artifact";
+        let mut app = bottom_hud_app(size, 1, notice);
+        // Taken is the topmost box. Give the lower Saved slot the same
+        // test-only text so wrapping there must also move a visible sibling.
+        let world = app.world_mut();
+        world
+            .query_filtered::<&mut Text, With<HudSaved>>()
+            .single_mut(world)
+            .expect("saved notice")
+            .0 = notice.to_owned();
+        app.update();
+        assert_eq!(hud_text_lines::<HudSaved>(&mut app), 1);
+        assert_eq!(hud_text_lines::<HudTaken>(&mut app), 1);
+        let before = bottom_hud_rects(&mut app);
+
+        let world = app.world_mut();
+        // Constrain only these boxes, keeping the window and hint unchanged.
+        world
+            .query_filtered::<&mut Node, With<HudSaved>>()
+            .single_mut(world)
+            .expect("saved node")
+            .width = Val::Px(260.0);
+        world
+            .query_filtered::<&mut Node, With<HudTaken>>()
+            .single_mut(world)
+            .expect("taken node")
+            .width = Val::Px(260.0);
+        app.update();
+        let after = bottom_hud_rects(&mut app);
+        let saved_lines = hud_text_lines::<HudSaved>(&mut app);
+        let taken_lines = hud_text_lines::<HudTaken>(&mut app);
+        assert!(saved_lines > 1 && taken_lines > 1);
+        assert!(hud_line::<HudSaved>(&mut app).1 && hud_line::<HudTaken>(&mut app).1);
+        let saved_growth = after[3].height() - before[3].height();
+        let taken_growth = after[4].height() - before[4].height();
+        // An extra line at 18/20 px font size uses 21.6/24 px, allowing
+        // for the rounding of both the original and the wrapped rectangle.
+        assert!((saved_growth - (saved_lines - 1) as f32 * 21.6).abs() <= 2.0);
+        assert!((taken_growth - (taken_lines - 1) as f32 * 24.0).abs() <= 2.0);
+        for (old, new) in before[..3].iter().zip(&after[..3]) {
+            assert!((old.min - new.min).abs().cmple(Vec2::ONE).all());
+            assert!((old.max - new.max).abs().cmple(Vec2::ONE).all());
+        }
+        assert!((after[3].max.y - before[3].max.y).abs() <= 1.0);
+        assert!((before[4].max.y - after[4].max.y - saved_growth).abs() <= 1.0);
+        assert!((before[4].min.y - after[4].min.y - saved_growth - taken_growth).abs() <= 1.0);
+        for rect in after {
+            assert!(rect.min.cmpge(Vec2::ZERO).all() && rect.max.cmple(size.as_vec2()).all());
+        }
+        for pair in after.windows(2) {
+            assert!(pair[0].min.y - pair[1].max.y >= 6.0, "{pair:?}");
+        }
     }
 
     #[test]

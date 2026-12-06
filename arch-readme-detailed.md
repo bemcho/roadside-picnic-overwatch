@@ -2840,11 +2840,15 @@ one-entry composition, with at least 8 px between boxes. At 720p the
 reference bottom offsets (all boxes showing) are 136, 170.4, 244.8 and
 280.8 px; the first two rise 35.2 and 33.6 px from the old positions to
 clear the hint. At 1080p the offsets remain 151.2, 205.2, 367.2 and
-421.2 px. Extra lines grow the flex layout rather than colliding with a
-fixed slot. The regression tests use real Bevy UI layout and text
+421.2 px. Only the all-four-visible reference composition preserves the
+old positions (subject to hint clearance); a hidden box collapses the space
+above it downwards, and a lone box sits at the column bottom. Extra lines,
+including width-wrapped text, grow the flex layout rather than colliding
+with a fixed slot. The regression tests use real Bevy UI layout and text
 measurement (not offset arithmetic) for the nine-entry menu and four-line
-Taken notice, window bounds, one-entry reference positions and hidden-box
-collapse at 720p and 1080p.
+Taken notice, window bounds, one-entry reference positions, lone rescue and
+Saved boxes and hidden-box collapse at 720p and 1080p, plus automatic text
+wrapping in narrow notice boxes.
 
 **The map** (M, `ui/map.rs`): a UI overlay over the baked world sheet
 (`textures/ui/roadside_map_world.png`: 1440 px square, the painted
