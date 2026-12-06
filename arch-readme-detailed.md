@@ -2854,8 +2854,10 @@ four text/timer systems and runs before both visibility propagation and UI
 preparation. Empty prompts and hidden notices use `Display::None`: the box
 and its margin disappear from layout. The column's bottom is
 max(14% of the window height, 136 px); the six-line 16 px controls hint
-with a 12 px bottom margin tops out at 127.2 px, so it stays clear across
-its full width. Responsive top margins on the lower boxes preserve the
+with a 12 px bottom margin tops out at 127.2 px when unwrapped, so it
+stays clear at the reference sizes. At 640×360 logical pixels (200% scaling
+at 720p), the wrapped hint can overlap the rescue menu or notices despite
+the tooltip hiding; responsive hint reservation is tracked in `todo-new.md`. Responsive top margins on the lower boxes preserve the
 one-entry composition, with at least 8 px between boxes. At 720p the
 reference bottom offsets (all boxes showing) are 136, 170.4, 244.8 and
 280.8 px; the first two rise 35.2 and 33.6 px from the old positions to
@@ -2881,7 +2883,9 @@ PostLayout after Bevy's text system and before clipping, using this frame's
 Layout and VisibilityPropagate results. It translates the panel and its
 children together, leaving the Node's pointer position unchanged; Bevy
 recomputes the uncorrected global transforms each frame, so placement does
-not oscillate at rest. The map's pointer and hint-line behaviour is unchanged.
+not oscillate at rest. This correction prevents only tooltip occlusion; it
+does not resolve overlaps among the HUD texts themselves. The map's pointer
+and hint-line behaviour is unchanged.
 
 **The map** (M, `ui/map.rs`): a UI overlay over the baked world sheet
 (`textures/ui/roadside_map_world.png`: 1440 px square, the painted

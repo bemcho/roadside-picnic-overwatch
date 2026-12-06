@@ -528,15 +528,15 @@ mod tests {
 
     #[test]
     fn constrained_helicopter_balloon_yields_to_menu_notices_and_hint() {
-        // 1280x720 physical pixels at 200% scaling. The centered menu
-        // and two notices fill Y=114..224; the hint occupies the bottom.
+        // Synthetic obstacles in a 640x360 logical viewport. The wrapped
+        // hint may overlap the menu; only the tooltip must clear both.
         let screen = Vec2::new(640.0, 360.0);
         let panel = Rect::new(0.0, 200.0, 320.0, 351.0);
         let occupied = [
             Rect::new(260.0, 114.0, 380.0, 138.0), // Taken
             Rect::new(245.0, 146.0, 395.0, 168.0), // Saved
             Rect::new(200.0, 176.0, 440.0, 224.0), // rescue menu
-            Rect::new(12.0, 240.0, 605.0, 348.0),  // controls
+            Rect::new(12.0, 194.0, 605.0, 348.0),  // controls
         ];
         assert_eq!(clear_of_notices(panel, &occupied, screen, 8.0), None);
         // With the notices gone, the same balloon can be shown again.
@@ -570,6 +570,69 @@ mod tests {
             clear_of_notices(panel, &[], Vec2::new(1280.0, 720.0), 8.0),
             Some(Rect::new(658.0, 569.0, 978.0, 720.0))
         );
+    }
+
+    #[test]
+    fn separation_clamps_the_panel_and_child_with_no_visible_hud_text() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.spawn((
+            Window {
+                resolution: bevy::window::WindowResolution::new(1280, 720)
+                    .with_scale_factor_override(1.0),
+                ..default()
+            },
+            PrimaryWindow,
+        ));
+        // A laid-out panel goes 11 pixels below the screen. No notices
+        // or controls hint exist, so an empty-stack early return is a bug.
+        let panel = world
+            .spawn((
+                Tooltip,
+                ComputedNode {
+                    size: Vec2::new(320.0, 151.0),
+                    ..default()
+                },
+                UiGlobalTransform::from_xy(818.0, 655.5),
+                Visibility::Inherited,
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        let line = world
+            .spawn((
+                TooltipLine::Body,
+                UiGlobalTransform::from_xy(818.0, 700.0),
+                Visibility::Inherited,
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        world.entity_mut(panel).add_child(line);
+
+        world
+            .run_system_once(separate_tooltip_from_hud)
+            .expect("run HUD separation");
+        assert_eq!(
+            world
+                .get::<UiGlobalTransform>(panel)
+                .expect("panel")
+                .translation,
+            Vec2::new(818.0, 644.5)
+        );
+        assert_eq!(
+            world
+                .get::<UiGlobalTransform>(line)
+                .expect("line")
+                .translation,
+            Vec2::new(818.0, 689.0)
+        );
+        assert!(
+            world
+                .get::<InheritedVisibility>(panel)
+                .expect("panel")
+                .get()
+        );
+        assert!(world.get::<InheritedVisibility>(line).expect("line").get());
     }
 
     #[test]

@@ -1489,8 +1489,10 @@ pub(crate) mod tests {
     }
 
     fn stage_helicopter_tooltip(app: &mut App, cursor: Vec2) {
-        // Stage the real tooltip copy after picking: this headless camera
-        // has no world projection, but the production layout and placement run.
+        // Freeze the picker's refresh clock: the headless camera has no
+        // world projection. Stage the copy and desired visibility only once,
+        // leaving subsequent frames' visibility retry to the real correction.
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
         app.add_systems(
             PostUpdate,
             (|mut panel: Single<&mut Visibility, With<tooltip::Tooltip>>,
@@ -1509,6 +1511,7 @@ pub(crate) mod tests {
                     }
                 }
             })
+            .run_if(run_once)
             .after(tooltip::update_tooltip)
             .before(VisibilitySystems::VisibilityPropagate)
             .before(UiSystems::Prepare),
@@ -1600,7 +1603,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn scaled_helicopter_tooltip_hides_when_rescue_saved_and_taken_cannot_all_fit() {
+    fn scaled_helicopter_tooltip_hides_when_it_cannot_clear_visible_hud_text() {
         let mut app = bottom_hud_without_prompts_scaled(UVec2::new(1280, 720), 2.0);
         stage_helicopter_tooltip(&mut app, Vec2::new(320.0, 180.0));
         app.world_mut().write_message(ProgressSaved);
@@ -1621,6 +1624,8 @@ pub(crate) mod tests {
             (text::artifact_taken("Boot"), true)
         );
         assert!(shown::<HudControls>(&mut app));
+        // These four texts are obstacles for the tooltip, not a guarantee
+        // of mutual clearance: the wrapped hint can overlap the menu here.
         assert_eq!(visible_hud_text_rects(&mut app).len(), 4);
         assert!(hud_rect::<tooltip::Tooltip>(&mut app).height() > 280.0);
         for _ in 0..2 {
@@ -1649,6 +1654,13 @@ pub(crate) mod tests {
         }
         app.update();
         assert!(shown::<tooltip::Tooltip>(&mut app));
+        let world = app.world_mut();
+        assert!(
+            world
+                .query_filtered::<&InheritedVisibility, With<tooltip::TooltipLine>>()
+                .iter(world)
+                .all(|visible| visible.get())
+        );
         let placed = hud_rect::<tooltip::Tooltip>(&mut app);
         for rect in visible_hud_text_rects(&mut app) {
             assert!(placed.intersect(rect).is_empty());
