@@ -6,7 +6,7 @@
 //!   metallic pings, smeared by echo so they sound distant (the wind is no
 //!   longer here: `wind.rs` blows it with each gust)
 //! - the birds: sparse distant chirps, alone
-//! - the insects: a soft summer buzz in the grass, the quietest layer
+//! - the insects: a soft summer buzz in the grass, well under the drone
 //!
 //! Deterministic: the same seed produces the same ambience every run.
 
@@ -49,8 +49,7 @@ impl XorShift64 {
 /// times, so it loops seamlessly.
 const INSECT_LOOP: f32 = 12.0;
 /// The insects are a soft bed under the drone: the loop is normalised to
-/// this RMS, well under the base and the birds (about a sixth of the
-/// base's).
+/// this RMS, about a sixth of the base's.
 const INSECT_RMS: f32 = 0.02;
 
 /// The insects: (pulses a second, whole swells in the loop, swell phase, tone).
@@ -339,7 +338,7 @@ mod tests {
     // The base and the birds together play at RMS 0.13: the drone, moans,
     // pings and birds as loud as they were, without the rushing water that
     // brought the old loop to 0.19. The birds alone are sparse chirps, the
-    // insects (RMS 0.02) a soft bed well under both.
+    // insects (RMS 0.02) a soft bed well under the base.
     fn ambience_is_loud_enough_to_hear() {
         let [base, birds, insects] = synth_ambience_stems();
         let (base, birds) = (samples(&base), samples(&birds));
