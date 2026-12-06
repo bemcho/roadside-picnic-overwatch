@@ -209,3 +209,89 @@ fn a_hangar_prop_can_be_placed_and_a_big_one_is_solid() {
     assert!(row_pillars(big).is_some(), "a big one stands solid");
     assert!(placed.lift(big) && !placed.contains(big));
 }
+
+#[test]
+fn particle_rows_and_remaining_skips_match_the_bake() {
+    use particles::{Kind, PARTICLES};
+
+    let count = |kind| PARTICLES.iter().filter(|row| row.kind == kind).count();
+    assert_eq!(count(Kind::Leaves), 40);
+    assert_eq!(count(Kind::Flies), 7);
+    // The pinned model bake recorded these as skips before particle spots
+    // had their own table. A combined rebake will omit them from SKIPPED.
+    for &(name, rows) in SKIPPED {
+        if let Some(kind) = Kind::from_item(name) {
+            assert_eq!(count(kind), usize::from(rows));
+        }
+    }
+    assert_eq!(
+        remaining_skips().collect::<Vec<_>>(),
+        [("crow_perch", 16), ("living_dead", 4)]
+    );
+    for row in PARTICLES {
+        assert!(in_zone(row.at), "{row:?}");
+        assert_eq!(row.tile(), tile_of(row.at));
+    }
+}
+
+#[test]
+fn particle_tiles_include_rows_even_without_a_model_row() {
+    let index = tile_index();
+    for row in particles::PARTICLES {
+        assert!(index[&row.tile()].particles.contains(&row));
+    }
+}
+
+#[test]
+fn particle_only_tiles_stream_and_despawn_with_their_children() {
+    use crate::world::Swarm;
+    let mut app = App::new();
+    let root = app
+        .world_mut()
+        .spawn((Transform::IDENTITY, Visibility::default()))
+        .id();
+    let leaf = particles::ParticleRow::new(particles::Kind::Leaves, -10.0, -12.0);
+    let fly = particles::ParticleRow::new(particles::Kind::Flies, -10.5, -12.0);
+    let key = leaf.tile();
+    app.init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .insert_resource(Terrain::new())
+        .insert_resource(DressingKit::test_kit(Look::Nut))
+        .insert_resource(DressingTiles {
+            root,
+            index: HashMap::from_iter([(
+                key,
+                TileContents {
+                    models: None,
+                    particles: vec![leaf, fly],
+                },
+            )]),
+            active: default(),
+        })
+        .add_systems(Startup, particles::prepare_leaves)
+        .add_systems(Update, stream_dressing);
+    let anchor = app
+        .world_mut()
+        .spawn((StreamAnchor, Transform::from_xyz(-10.0, 0.0, -12.0)))
+        .id();
+    app.update();
+    let world = app.world_mut();
+    let tile = world.resource::<DressingTiles>().active[&key];
+    let children: Vec<_> = world
+        .get::<Children>(tile)
+        .expect("particle children")
+        .to_vec();
+    assert_eq!(children.len(), 2);
+    assert!(world.get::<Mesh3d>(children[0]).is_some());
+    assert!(world.get::<Swarm>(children[1]).is_some());
+    world
+        .get_mut::<Transform>(anchor)
+        .expect("anchor")
+        .translation
+        .x += 1024.0;
+    app.update();
+    assert!(app.world().get_entity(tile).is_err());
+    for child in children {
+        assert!(app.world().get_entity(child).is_err());
+    }
+}

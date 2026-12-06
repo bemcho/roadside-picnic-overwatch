@@ -162,7 +162,7 @@ impl LookKit {
 
 /// A tier's distance band past the tactical reach: from `start` (none for
 /// the nearest tier) to `end`, each with a fade.
-fn band(start: Option<f32>, end: f32) -> VisibilityRange {
+pub(super) fn band(start: Option<f32>, end: f32) -> VisibilityRange {
     let reach = |distance: f32| distance + STRATEGY_REACH;
     VisibilityRange {
         start_margin: start.map_or(0.0..0.0, |start| reach(start) - FADE..reach(start)),

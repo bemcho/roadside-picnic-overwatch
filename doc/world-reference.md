@@ -2711,8 +2711,8 @@ the stalker stands still.
   `dressing:<look>`, collider = row). The dressing streams by tile like the
   colliders, so a `--dump-colliders` file older than the dressing misses it;
   MazeLab reads both.
-- **Zone dressing** (`src/world/dressing.rs`, `dressing/{kit,bake}.rs`,
-  generated `dressing/rows.rs`; `src/zone/stash.rs`, generated
+- **Zone dressing** (`src/world/dressing.rs`, `dressing/{kit,bake,particles}.rs`,
+  generated `dressing/rows.rs` and `dressing/particles/rows.rs`; `src/zone/stash.rs`, generated
   `zone/stash/rows.rs`; design 8, plan `2026-12-01-zone-ambient-saturation`,
   task 3): the Zone's ambient items as DressingLab placed them, baked into
   Rust tables, never parsed at runtime (fixed data; no file system on the
@@ -2742,9 +2742,26 @@ the stalker stands still.
   `text::DRESSING_COPY`). Glassy trees are the dead tree with a clear-coated
   glass paint, nuts of old trails rusted dull, marks the decal atlas's
   arrow and danger cells (no drawn outline marks an anomaly: the tells are
-  remains, gear, wrecks and carcasses). Items with no model yet (crows,
-  the living dead, leaf and fly particles) are listed in `SKIPPED` and
-  warned of once on entering; a look whose file fails to load is an
+  remains, gear, wrecks and carcasses). **Particles:** 40 leaf falls and 7 fly swarms stream under the same tile
+  parents, including tiles that have no models; no collider, tooltip or
+  saved prop ID. Leaf patches are ten lit ochre quads, looping down from
+  3.1 m to 0.3 m over rendered ground with bounded horizontal `Wind`
+  drift and tumbling. One shared mesh (60 vertices, 20 triangles) and
+  one double-sided material, no texture or shadows; one entity and one
+  mesh instance per row at the small reach. One running-only system
+  updates the shared vertices/normals; no individual leaf entities.
+  Fly rows attach the existing `Swarm::FOREVER` to a grounded entity
+  (daytime only, twelve shared ico specks and the same spatial buzz as
+  carcasses). Per fly row: 13 entities, 12 mesh instances, 960 triangles.
+  The busiest particle tiles (3,-3 and 1,-8) each add 14 entities, 13
+  mesh instances (at most 13 primary-pass draws before batching), 980
+  triangles. No new GPU-tier setting; both effects stop moving on pause.
+  The particle table is extracted from the saturation CSV (seed 1,
+  120000 iterations, source 590351485d38); the pinned model table's later
+  400000-iteration bake retained only skip counts, not particle coordinates.
+  A combined rebake from the same CSV will synchronize their sources.
+  The model row IDs are unchanged. Only the remaining 16 crows and 4
+  living dead rows warn once on entering; a look whose file fails to load is an
   `error!` naming the file, and its rows do not spawn. **Bogs:** each mud
   or oil bog row is a disc in `BOGS` (0.42 of the stand's footprint);
   inside it `footing_at` is mud (muddy steps) and the stalker is `Mired`:

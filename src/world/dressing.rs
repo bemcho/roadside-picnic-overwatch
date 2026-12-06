@@ -15,6 +15,7 @@
 
 mod kit;
 mod moved;
+mod particles;
 // Generated: kept as the bake writes it; a yaw near pi is DressingLab's
 // angle, not an approximated constant.
 #[rustfmt::skip]
@@ -35,7 +36,7 @@ use bevy::prelude::*;
 
 use crate::assets::zone::{ZoneDecal, ZoneProp};
 use crate::player::{Mired, Player};
-use crate::states::AppState;
+use crate::states::{AppState, InGamePhase};
 use crate::zone::inventory::Weight;
 
 use super::base::{LOOSE_PROPS, loose_pillars};
@@ -474,7 +475,6 @@ impl Tile {
 
 /// The streaming tile a point lies in, as the terrain and scenery tile it
 /// (the bake sorts the rows by it).
-#[cfg(test)]
 pub(crate) fn tile_of(at: Vec2) -> IVec2 {
     (at / super::terrain::TILE_SIZE).floor().as_ivec2()
 }
@@ -532,11 +532,42 @@ pub(crate) fn in_bog(at: Vec2) -> bool {
 /// (`Reach::Large`, 175 m past the 75 m tactical reach) stays inside them.
 const STREAM_TILES: i32 = 2;
 
+/// A tile can contain models, particles, or both.
+#[derive(Default)]
+struct TileContents {
+    models: Option<Tile>,
+    particles: Vec<particles::ParticleRow>,
+}
+
+fn tile_index() -> HashMap<IVec2, TileContents> {
+    let mut index = HashMap::default();
+    for tile in TILES {
+        index.insert(
+            tile.key(),
+            TileContents {
+                models: Some(tile),
+                ..default()
+            },
+        );
+    }
+    for row in particles::PARTICLES {
+        index.entry(row.tile()).or_default().particles.push(row);
+    }
+    index
+}
+
+fn remaining_skips() -> impl Iterator<Item = (&'static str, u16)> {
+    SKIPPED
+        .iter()
+        .copied()
+        .filter(|(name, _)| particles::Kind::from_item(name).is_none())
+}
+
 /// The dressing's root and the tiles spawned under it.
 #[derive(Resource)]
 struct DressingTiles {
     root: Entity,
-    index: HashMap<IVec2, Tile>,
+    index: HashMap<IVec2, TileContents>,
     active: HashMap<IVec2, Entity>,
 }
 
@@ -547,7 +578,7 @@ impl Plugin for DressingPlugin {
         app.add_systems(Startup, kit::preload_dressing)
             .add_systems(
                 OnEnter(AppState::InGame),
-                (start_dressing, spawn_loose_props).chain(),
+                (start_dressing, particles::prepare_leaves, spawn_loose_props).chain(),
             )
             .add_systems(
                 PreUpdate,
@@ -559,6 +590,13 @@ impl Plugin for DressingPlugin {
                     .before(crate::player::move_player)
                     .run_if(in_state(AppState::InGame)),
             )
+            .add_systems(
+                Update,
+                particles::flutter_leaves
+                    .after(super::weather::blow_wind)
+                    .run_if(in_state(InGamePhase::Running))
+                    .run_if(resource_exists::<particles::LeafKit>),
+            )
             .add_systems(OnExit(AppState::InGame), stop_dressing);
         moved::add_systems(app);
     }
@@ -567,20 +605,26 @@ impl Plugin for DressingPlugin {
 /// Builds the looks' meshes and materials and the dressing's root, and says
 /// once which baked items have no model yet.
 fn start_dressing(mut commands: Commands, kit: kit::KitInputs) {
-    if !SKIPPED.is_empty() {
-        let skipped: Vec<String> = SKIPPED
-            .iter()
-            .map(|(item, rows)| format!("{item} {rows}"))
-            .collect();
+    let skipped: Vec<_> = remaining_skips().collect();
+    if !skipped.is_empty() {
         warn!(
             "zone dressing: {} rows have no model yet and are skipped: {}",
-            SKIPPED
+            skipped
                 .iter()
                 .map(|(_, rows)| usize::from(*rows))
                 .sum::<usize>(),
-            skipped.join(", ")
+            skipped
+                .iter()
+                .map(|(item, rows)| format!("{item} {rows}"))
+                .collect::<Vec<_>>()
+                .join(", ")
         );
     }
+    info!(
+        "zone dressing: {} particle rows from {}",
+        particles::PARTICLES.len(),
+        particles::SOURCE
+    );
     info!(
         "zone dressing: {} rows in {} tiles, from {}",
         ROWS.len(),
@@ -598,7 +642,7 @@ fn start_dressing(mut commands: Commands, kit: kit::KitInputs) {
         .id();
     commands.insert_resource(DressingTiles {
         root,
-        index: TILES.iter().map(|tile| (tile.key(), *tile)).collect(),
+        index: tile_index(),
         active: HashMap::default(),
     });
 }
@@ -636,6 +680,7 @@ fn spawn_loose_props(
 fn stop_dressing(mut commands: Commands) {
     commands.remove_resource::<DressingTiles>();
     commands.remove_resource::<DressingKit>();
+    commands.remove_resource::<particles::LeafKit>();
 }
 
 /// Keeps the dressing's tiles within `STREAM_TILES` of every anchor: drops
@@ -647,6 +692,7 @@ fn stream_dressing(
     terrain: Res<Terrain>,
     kit: Res<DressingKit>,
     mut tiles: ResMut<DressingTiles>,
+    leaves: Res<particles::LeafKit>,
 ) {
     let centers = anchor_tiles(anchors);
     tiles.active.retain(|tile, entity| {
@@ -656,13 +702,14 @@ fn stream_dressing(
         }
         near
     });
-    let Some(tile) = neighborhoods(&centers, STREAM_TILES)
+    let Some(key) = neighborhoods(&centers, STREAM_TILES)
         .filter(|key| !tiles.active.contains_key(key))
-        .filter_map(|key| tiles.index.get(&key).copied())
-        .min_by_key(|tile| anchor_distance(tile.key(), &centers))
+        .filter(|key| tiles.index.contains_key(key))
+        .min_by_key(|key| anchor_distance(*key, &centers))
     else {
         return;
     };
+    let contents = &tiles.index[&key];
     let entity = commands
         .spawn((
             Name::new("dressing tile"),
@@ -672,22 +719,32 @@ fn stream_dressing(
             ChildOf(tiles.root),
         ))
         .with_children(|items| {
-            for (id, row) in (tile.start..tile.end).zip(tile.rows()) {
-                if let Some(look) = kit.look(row.look) {
-                    let pose = row.pose(&terrain, look.footprint);
-                    let mut item = items.spawn((Name::new("dressing"), pose));
-                    dress_item(&mut item, row, pose, look);
-                    if carryable(id).is_some() {
-                        item.insert(Carryable {
-                            row: id,
-                            placed: false,
-                        });
+            if let Some(tile) = contents.models {
+                for (id, row) in (tile.start..tile.end).zip(tile.rows()) {
+                    if let Some(look) = kit.look(row.look) {
+                        let pose = row.pose(&terrain, look.footprint);
+                        let mut item = items.spawn((Name::new("dressing"), pose));
+                        dress_item(&mut item, row, pose, look);
+                        if carryable(id).is_some() {
+                            item.insert(Carryable {
+                                row: id,
+                                placed: false,
+                            });
+                        }
                     }
                 }
             }
+            for row in &contents.particles {
+                let mut item = items.spawn(Transform::from_xyz(
+                    row.at.x,
+                    terrain.mesh_height_at(row.at),
+                    row.at.y,
+                ));
+                row.draw(&mut item, &leaves);
+            }
         })
         .id();
-    tiles.active.insert(tile.key(), entity);
+    tiles.active.insert(key, entity);
 }
 
 /// One item standing at `pose`: its near tier, its far tier as a child, and
