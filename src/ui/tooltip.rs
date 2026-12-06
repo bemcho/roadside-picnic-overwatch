@@ -68,6 +68,9 @@ type TooltipPanel<'w, 's> = (
     Query<'w, 's, (&'static mut Text, &'static TooltipLine)>,
 );
 
+/// Reads the pointer, the camera, the world it points at and the stalker the
+/// hall's own balloon must not name from within; a Bevy system's arguments.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn update_tooltip(
     (time, phase, mouse): (
         Res<Time>,
@@ -76,11 +79,8 @@ pub(super) fn update_tooltip(
     ),
     window: Single<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
-    (terrain, explored, stalker): (
-        Res<Terrain>,
-        Option<Res<Explored>>,
-        Query<&Transform, With<Player>>,
-    ),
+    (terrain, explored): (Res<Terrain>, Option<Res<Explored>>),
+    stalker: Query<&Transform, With<Player>>,
     things: Query<(&Describe, &GlobalTransform, &InheritedVisibility)>,
     (mut tooltip, mut lines): TooltipPanel,
     mut since: Local<f32>,
