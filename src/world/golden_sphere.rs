@@ -18,7 +18,7 @@ use bevy::prelude::*;
 
 use crate::assets;
 use crate::assets::UhdFiles;
-use crate::assets::gpu_scans::{GpuTier, TierLevel, settle_gpu_tier};
+use crate::assets::gpu_scans::{GpuTier, TierLevel};
 use crate::assets::ram_source::start_ram_fill;
 use crate::player::vehicle::{Carrier, Driving, Seat};
 use crate::player::{Locomotion, Player, PlayerCamera};
@@ -131,12 +131,7 @@ impl Plugin for GoldenSpherePlugin {
             MaterialPlugin::<MirrorMaterial>::default(),
         ))
         .init_resource::<HoverClock>()
-        .add_systems(
-            Startup,
-            list_uhd_sphere
-                .after(settle_gpu_tier)
-                .before(start_ram_fill),
-        )
+        .add_systems(Startup, list_uhd_sphere.before(start_ram_fill))
         .add_systems(
             OnEnter(AppState::InGame),
             (
@@ -238,7 +233,7 @@ fn spawn_golden_sphere(
 /// only ones that show it, so the RAM fill reads it and `GpuScans` can
 /// prefill it after the scans every tier shows; other tiers never read it.
 fn list_uhd_sphere(tier: Option<Res<GpuTier>>, mut files: ResMut<UhdFiles>) {
-    if tier.is_some_and(|tier| tier.level() == TierLevel::Exceptional) {
+    if tier.is_some_and(|tier| tier.level() >= TierLevel::Exceptional) {
         files.0.push(assets::GOLDEN_SPHERE_UHD);
     }
 }
@@ -489,6 +484,7 @@ mod tests {
             (TierLevel::Modest, false),
             (TierLevel::Strong, false),
             (TierLevel::Exceptional, true),
+            (TierLevel::Ultra, true),
         ] {
             let mut app = App::new();
             app.insert_resource(UhdFiles(vec!["tree", "site"]))

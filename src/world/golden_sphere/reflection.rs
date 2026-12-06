@@ -115,6 +115,15 @@ pub(super) fn faces_to_render(level: TierLevel, frame: u32, watch: Watch) -> &'s
     }
 }
 
+fn face_size(level: TierLevel) -> Option<u32> {
+    match level {
+        TierLevel::Modest => None,
+        TierLevel::Strong => Some(STRONG_FACE),
+        // Ultra keeps the same reflection effect.
+        TierLevel::Exceptional | TierLevel::Ultra => Some(EXCEPTIONAL_FACE),
+    }
+}
+
 /// The probe's faces at the size the GPU's tier asks, made the first time the
 /// Zone is entered, and its six cameras, made each time. Modest GPUs get none.
 pub(super) fn spawn_reflection_probe(
@@ -123,10 +132,8 @@ pub(super) fn spawn_reflection_probe(
     probe: Option<Res<ReflectionProbe>>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    let size = match tier.map_or(TierLevel::default(), |tier| tier.level()) {
-        TierLevel::Modest => return,
-        TierLevel::Strong => STRONG_FACE,
-        TierLevel::Exceptional => EXCEPTIONAL_FACE,
+    let Some(size) = face_size(tier.map_or(TierLevel::default(), |tier| tier.level())) else {
+        return;
     };
     let faces = match probe {
         Some(probe) => probe.faces.clone(),
@@ -211,8 +218,16 @@ mod tests {
     use crate::states::AppState;
 
     #[test]
+    fn probe_face_sizes_keep_the_existing_effect() {
+        assert_eq!(face_size(TierLevel::Modest), None);
+        assert_eq!(face_size(TierLevel::Strong), Some(256));
+        assert_eq!(face_size(TierLevel::Exceptional), Some(1024));
+        assert_eq!(face_size(TierLevel::Ultra), Some(1024));
+    }
+
+    #[test]
     fn the_probe_renders_one_face_a_frame_on_strong_and_exceptional_cards() {
-        for level in [TierLevel::Strong, TierLevel::Exceptional] {
+        for level in [TierLevel::Strong, TierLevel::Exceptional, TierLevel::Ultra] {
             let mut seen = Vec::new();
             for frame in 0..6 {
                 let faces = faces_to_render(level, frame, Watch::Close);
@@ -226,7 +241,7 @@ mod tests {
 
     #[test]
     fn a_resting_probe_refreshes_a_face_now_and_then_so_the_cube_never_goes_stale() {
-        for level in [TierLevel::Strong, TierLevel::Exceptional] {
+        for level in [TierLevel::Strong, TierLevel::Exceptional, TierLevel::Ultra] {
             let mut seen = Vec::new();
             for frame in 0..6 * RESTING_EVERY {
                 seen.extend_from_slice(faces_to_render(level, frame, Watch::Resting));

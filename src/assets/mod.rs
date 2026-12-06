@@ -8,12 +8,13 @@
 //! starts using one, the compiler will demand the attribute be removed.
 
 use bevy::asset::AssetPath;
-use bevy::gltf::{GltfLoaderSettings, GltfMaterial};
+use bevy::gltf::{DefaultGltfImageSampler, GltfLoaderSettings, GltfMaterial};
 use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::shader::Shader;
 
 pub mod gpu_scans;
+use gpu_scans::{GpuTier, TierLevel};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ram_source;
 
@@ -289,7 +290,39 @@ pub fn uhd(path: &'static str) -> AssetPath<'static> {
     AssetPath::from(path)
 }
 
-pub(crate) fn preload_game_assets(server: Res<AssetServer>, mut assets: ResMut<PreloadedAssets>) {
+/// Set before any Startup asset loads: glTF samplers are fixed when loaded.
+pub(super) fn configure_gltf_sampler(
+    tier: Res<GpuTier>,
+    sampler: Option<Res<DefaultGltfImageSampler>>,
+) {
+    if tier.level() == TierLevel::Ultra
+        && let Some(sampler) = sampler
+    {
+        sampler.set(&gltf_sampler(tier.level()));
+    }
+}
+
+fn gltf_sampler(level: TierLevel) -> ImageSamplerDescriptor {
+    ImageSamplerDescriptor {
+        anisotropy_clamp: anisotropy(level, 1),
+        ..ImageSamplerDescriptor::linear()
+    }
+}
+
+fn anisotropy(level: TierLevel, existing: u16) -> u16 {
+    if level == TierLevel::Ultra {
+        16
+    } else {
+        existing
+    }
+}
+
+pub(crate) fn preload_game_assets(
+    server: Res<AssetServer>,
+    mut assets: ResMut<PreloadedAssets>,
+    tier: Res<GpuTier>,
+) {
+    let level = tier.level();
     let scenes = [
         STALKER_MODEL,
         VEGETATION_DEAD_FOREST,
@@ -370,20 +403,20 @@ pub(crate) fn preload_game_assets(server: Res<AssetServer>, mut assets: ResMut<P
     ] {
         assets
             .0
-            .push(load_vehicle_scene(&server, vehicle).untyped());
+            .push(load_vehicle_scene_with_tier(&server, vehicle, level).untyped());
     }
     assets
         .0
-        .push(load_vehicle_atlas(&server, TRAFFIC_EMERGENCY_ATLAS).untyped());
+        .push(load_vehicle_atlas(&server, TRAFFIC_EMERGENCY_ATLAS, level).untyped());
     assets.0.push(server.load::<Image>(UN_DECAL).untyped());
     assets.0.push(server.load::<Image>(UI_MAP).untyped());
     assets.0.push(load_hangar_poster(&server).untyped());
     assets
         .0
-        .extend(albedo.map(|path| load_repeating(&server, path, true).untyped()));
-    assets
-        .0
-        .extend(data_maps.map(|path| load_repeating(&server, path, false).untyped()));
+        .extend(albedo.map(|path| load_repeating_with_tier(&server, path, true, level).untyped()));
+    assets.0.extend(
+        data_maps.map(|path| load_repeating_with_tier(&server, path, false, level).untyped()),
+    );
     assets.0.extend([
         server.load::<Image>(SPLASH_HANGAR).untyped(),
         server.load::<Shader>(TERRAIN_SHADER).untyped(),
@@ -400,17 +433,26 @@ pub(crate) fn preload_game_assets(server: Res<AssetServer>, mut assets: ResMut<P
 }
 
 pub(crate) fn load_vehicle_scene(server: &AssetServer, path: &'static str) -> Handle<WorldAsset> {
+    // The PreStartup preload holds the scene and establishes its sampler.
+    load_vehicle_scene_with_tier(server, path, TierLevel::default())
+}
+
+fn load_vehicle_scene_with_tier(
+    server: &AssetServer,
+    path: &'static str,
+    level: TierLevel,
+) -> Handle<WorldAsset> {
     server
         .load_builder()
-        .with_settings(|settings: &mut GltfLoaderSettings| {
-            settings.default_sampler = Some(vehicle_sampler());
+        .with_settings(move |settings: &mut GltfLoaderSettings| {
+            settings.default_sampler = Some(vehicle_sampler(level));
         })
         .load(GltfAssetLabel::Scene(0).from_asset(path))
 }
 
-fn vehicle_sampler() -> ImageSamplerDescriptor {
+fn vehicle_sampler(level: TierLevel) -> ImageSamplerDescriptor {
     ImageSamplerDescriptor {
-        anisotropy_clamp: 8,
+        anisotropy_clamp: anisotropy(level, 8),
         ..ImageSamplerDescriptor::linear()
     }
 }
@@ -419,15 +461,15 @@ fn vehicle_sampler() -> ImageSamplerDescriptor {
 /// their glTF loads give it (the vehicle sampler, repeating as glTF does by
 /// default): the asset server keeps the first load's settings, so either
 /// way the vehicles get the same single image.
-fn load_vehicle_atlas(server: &AssetServer, path: &'static str) -> Handle<Image> {
+fn load_vehicle_atlas(server: &AssetServer, path: &'static str, level: TierLevel) -> Handle<Image> {
     server
         .load_builder()
-        .with_settings(|settings: &mut ImageLoaderSettings| {
+        .with_settings(move |settings: &mut ImageLoaderSettings| {
             settings.is_srgb = true;
             settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
                 address_mode_u: ImageAddressMode::Repeat,
                 address_mode_v: ImageAddressMode::Repeat,
-                ..vehicle_sampler()
+                ..vehicle_sampler(level)
             });
         })
         .load(path)
@@ -476,18 +518,74 @@ pub(crate) fn load_repeating(
     path: &'static str,
     is_srgb: bool,
 ) -> Handle<Image> {
+    // The retained preload has already selected the tier's sampler.
+    load_repeating_with_tier(server, path, is_srgb, TierLevel::default())
+}
+
+fn load_repeating_with_tier(
+    server: &AssetServer,
+    path: &'static str,
+    is_srgb: bool,
+    level: TierLevel,
+) -> Handle<Image> {
     server
         .load_builder()
         .with_settings(move |settings: &mut ImageLoaderSettings| {
             settings.is_srgb = is_srgb;
-            settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-                address_mode_u: ImageAddressMode::Repeat,
-                address_mode_v: ImageAddressMode::Repeat,
-                anisotropy_clamp: 8,
-                ..ImageSamplerDescriptor::linear()
-            });
+            settings.sampler = ImageSampler::Descriptor(repeating_sampler(level));
         })
         .load(path)
+}
+
+fn repeating_sampler(level: TierLevel) -> ImageSamplerDescriptor {
+    ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        ..vehicle_sampler(level)
+    }
+}
+
+#[test]
+fn sampler_settings_by_tier() {
+    for (level, gltf, explicit) in [
+        (TierLevel::Modest, 1, 8),
+        (TierLevel::Strong, 1, 8),
+        (TierLevel::Exceptional, 1, 8),
+        (TierLevel::Ultra, 16, 16),
+    ] {
+        assert_eq!(gltf_sampler(level).anisotropy_clamp, gltf);
+        assert_eq!(vehicle_sampler(level).anisotropy_clamp, explicit);
+        let repeating = repeating_sampler(level);
+        assert_eq!(repeating.anisotropy_clamp, explicit);
+        assert_eq!(repeating.address_mode_u, ImageAddressMode::Repeat);
+        assert_eq!(repeating.address_mode_v, ImageAddressMode::Repeat);
+    }
+}
+
+#[test]
+fn only_ultra_replaces_the_default_gltf_sampler() {
+    use bevy::ecs::system::RunSystemOnce;
+
+    for level in [
+        TierLevel::Modest,
+        TierLevel::Strong,
+        TierLevel::Exceptional,
+        TierLevel::Ultra,
+    ] {
+        let mut world = World::new();
+        world.insert_resource(GpuTier::fallback(6.0, Some(level)));
+        let original = ImageSamplerDescriptor {
+            anisotropy_clamp: 4,
+            ..ImageSamplerDescriptor::linear()
+        };
+        world.insert_resource(DefaultGltfImageSampler::new(&original));
+        world.run_system_once(configure_gltf_sampler).expect("runs");
+        let actual = world.resource::<DefaultGltfImageSampler>().get();
+        assert_eq!(
+            actual.anisotropy_clamp,
+            if level == TierLevel::Ultra { 16 } else { 4 }
+        );
+    }
 }
 
 pub mod zone;

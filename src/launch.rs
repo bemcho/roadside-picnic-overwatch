@@ -2,7 +2,7 @@
 //!
 //! `--new` starts a new game and `--continue` loads the newest save, both
 //! without the splash's load list; `--vram <GB>` caps the GPU memory the
-//! game may use; `--gpu-tier modest|strong|exceptional` forces the GPU level
+//! game may use; `--gpu-tier modest|strong|exceptional|ultra` forces the GPU level
 //! effects scale to and pins the GPU governor, for testing; `--target-fps <N>`
 //! sets the frame rate the governor keeps GPU time within; `--trace-frames
 //! <FILE>` writes one CSV row per frame for hitch hunts (`frame_trace`);
@@ -68,7 +68,7 @@ impl LaunchOptions {
                     let value = args.next_if(|next| !next.starts_with("--"));
                     options.gpu_tier = value.as_deref().and_then(TierLevel::parse);
                     if options.gpu_tier.is_none() {
-                        warn!("--gpu-tier needs modest, strong or exceptional; ignoring it");
+                        warn!("--gpu-tier needs modest, strong, exceptional or ultra; ignoring it");
                     }
                 }
                 "--trace-frames" => {
@@ -265,6 +265,10 @@ mod tests {
         assert_eq!(
             parse(&["--gpu-tier", "exceptional"]).gpu_tier,
             Some(TierLevel::Exceptional)
+        );
+        assert_eq!(
+            parse(&["--gpu-tier", "ultra"]).gpu_tier,
+            Some(TierLevel::Ultra)
         );
         assert_eq!(parse(&["--gpu-tier", "huge", "--new"]).gpu_tier, None);
         assert!(parse(&["--gpu-tier", "huge", "--new"]).new);

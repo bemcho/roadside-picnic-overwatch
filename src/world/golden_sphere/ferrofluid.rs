@@ -157,16 +157,21 @@ impl Ferrofluid {
         Some(Aabb::from_min_max(low, high.with_y(high.y.max(TALLEST))))
     }
 
+    fn grid_step(level: TierLevel) -> f32 {
+        match level {
+            TierLevel::Modest => 0.02,
+            TierLevel::Strong => 0.01,
+            // Ultra sharpens sampling, not the Sphere effects.
+            TierLevel::Exceptional | TierLevel::Ultra => 0.005,
+        }
+    }
+
     /// The pool: a disc of `SPHERE_POOL_RADIUS` about its centre at the
     /// liquid's level, on a grid fine enough for the spikes (half as fine on
     /// modest GPUs, twice on exceptional ones), its rim bent down to the floor:
     /// `floor` gives the floor's height under a point, relative to the liquid.
     pub fn pool_mesh(level: TierLevel, floor: impl Fn(Vec2) -> f32) -> Mesh {
-        let step = match level {
-            TierLevel::Modest => 0.02,
-            TierLevel::Strong => 0.01,
-            TierLevel::Exceptional => 0.005,
-        };
+        let step = Self::grid_step(level);
         let cells = (2.0 * SPHERE_POOL_RADIUS / step).ceil() as usize;
         let corner = |i: usize, j: usize| {
             Vec2::new(i as f32, j as f32) * step - Vec2::splat(SPHERE_POOL_RADIUS)
@@ -292,11 +297,18 @@ mod tests {
     }
 
     #[test]
+    fn ultra_keeps_exceptional_pool_grid_spacing() {
+        assert_eq!(Ferrofluid::grid_step(TierLevel::Exceptional), 0.005);
+        assert_eq!(Ferrofluid::grid_step(TierLevel::Ultra), 0.005);
+    }
+
+    #[test]
     fn the_pool_mesh_is_a_disc_dense_enough_for_its_spikes() {
         for (level, longest_mean) in [
             (TierLevel::Modest, 0.024),
             (TierLevel::Strong, 0.012),
             (TierLevel::Exceptional, 0.006),
+            (TierLevel::Ultra, 0.006),
         ] {
             let mesh = Ferrofluid::pool_mesh(level, |_| -0.1);
             let points = positions(&mesh);
@@ -320,7 +332,12 @@ mod tests {
 
     #[test]
     fn the_pools_liquid_faces_up_on_every_tier() {
-        for level in [TierLevel::Modest, TierLevel::Strong, TierLevel::Exceptional] {
+        for level in [
+            TierLevel::Modest,
+            TierLevel::Strong,
+            TierLevel::Exceptional,
+            TierLevel::Ultra,
+        ] {
             let mesh = Ferrofluid::pool_mesh(level, |_| -0.1);
             let Some(VertexAttributeValues::Float32x3(normals)) =
                 mesh.attribute(Mesh::ATTRIBUTE_NORMAL)

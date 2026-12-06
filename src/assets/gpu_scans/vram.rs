@@ -90,9 +90,16 @@ pub fn settle_gpu_tier(
         ray_tracing,
     );
     let level = tier.level();
-    if ray_tracing && level == TierLevel::Exceptional && launch.gpu_tier.is_none() {
+    if launch.gpu_tier == Some(TierLevel::Ultra)
+        && reading.is_some_and(|reading| reading.card < gib(15.0))
+    {
+        warn!(
+            "GPU: Ultra forced on a card below 15 GiB; fixture only, live VRAM budget still applies"
+        );
+    }
+    if ray_tracing && level >= TierLevel::Exceptional && launch.gpu_tier.is_none() {
         info!(
-            "GPU: effects at the Exceptional tier for a ray-tracing card; `--gpu-tier strong` if the Golden Sphere runs slow"
+            "GPU: effects at the {level:?} tier for a ray-tracing card; `--gpu-tier strong` if the Golden Sphere runs slow"
         );
     } else {
         info!("GPU: effects at the {level:?} tier");

@@ -24,7 +24,6 @@ use streaming::ScanHandles;
 pub(crate) use streaming::admit_scans;
 pub use streaming::{GpuScansPlugin, ScanTraffic};
 pub use tier::{GpuTier, TierLevel};
-pub use vram::settle_gpu_tier;
 
 /// Seconds a scan stays on the GPU after it last showed, whatever other scans
 /// want (only a budget shrunk below the resident scans drops it sooner).
@@ -402,6 +401,22 @@ impl GpuScans {
             (Some(usage), Some(budget)) => budget.saturating_sub(usage) >= gib(RESPAWN_FREE_GB),
             _ => true,
         }
+    }
+
+    /// Room for a new allocation on top of the last measured usage, allowing
+    /// for scans not yet confirmed resident and the normal VRAM margin.
+    /// Without a live reading, do not attempt optional large allocations.
+    pub fn allocation_room(&self, bytes: u64, cap_gb: Option<f32>) -> bool {
+        let (Some(usage), Some(budget)) = (self.usage, self.driver_budget) else {
+            return false;
+        };
+        let ceiling = cap_gb.map_or(budget, |cap| budget.min(gib(cap)));
+        let pending = self.used().saturating_sub(self.resident_bytes());
+        ceiling
+            .saturating_sub(usage)
+            .saturating_sub(pending)
+            .saturating_sub(gib(MARGIN_GB))
+            >= bytes
     }
 
     /// The game's VRAM use at the last driver reading; `None` before one, and
@@ -1068,6 +1083,45 @@ mod tests {
             gib(3.5 - 2.5 - MARGIN_GB)
         );
         assert_eq!(live_scan_budget(reading, gib(3.6), None), 0);
+    }
+
+    #[test]
+    fn large_allocations_require_live_headroom_and_respect_the_cap() {
+        let mut scans = GpuScans::new(gib(12.0));
+        assert!(!scans.allocation_room(gib(1.0), None));
+        scans.note_usage(gib(10.0), gib(15.0));
+        assert!(scans.allocation_room(gib(1.0), None));
+        assert!(!scans.allocation_room(gib(1.0), Some(11.0)));
+        assert!(scans.allocation_room(gib(1.0), Some(11.5)));
+        assert!(!scans.allocation_room(gib(5.0), None));
+        scans.estimate_exact("pending", gib(1.0));
+        scans.want("pending", 0.0);
+        assert_eq!(scans.plan(0.0).load, ["pending"]);
+        assert!(!scans.allocation_room(gib(1.0), Some(11.5)));
+        assert!(scans.allocation_room(gib(1.0), Some(12.5)));
+    }
+
+    #[test]
+    fn the_scan_budget_path_is_independent_of_effects_tier() {
+        let reading = VramReading {
+            budget: gib(15.0),
+            usage: gib(3.0),
+            card: gib(16.0),
+        };
+        assert_eq!(live_scan_budget(reading, gib(2.5), None), gib(12.0));
+        assert_eq!(
+            live_scan_budget(reading, gib(2.5), Some(gib(6.0))),
+            gib(3.0)
+        );
+        let small = VramReading {
+            budget: gib(5.75),
+            card: gib(6.0),
+            ..reading
+        };
+        assert_eq!(
+            live_scan_budget(small, gib(2.5), Some(gib(12.0))),
+            gib(2.75)
+        );
     }
 
     #[test]
