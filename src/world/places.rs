@@ -93,12 +93,15 @@ pub struct Describe {
 const HALL_HALF_EXTENTS: Vec2 = Vec2::new(19.0, 21.0);
 
 /// Whether `at` lies under the hangar's roof: the hall's footprint on its
-/// levelled pad. `place_at` names this ground the hall, so the tooltip's
-/// "the stalker is inside the hangar" test and the ground naming agree. (The
-/// cutaway cuts at these extents too, but only while the camera is close.)
+/// levelled pad. It is the one "inside the hangar" test: `place_at` names this
+/// ground the hall, and `ui/tooltip.rs` reads that name. The roof cutaway
+/// (`base/cutaway.rs`) cuts a box of the same size in the hall's frame, but
+/// only while the camera is close to its focus, which is a view question
+/// rather than a place one.
 pub fn inside_hall(at: Vec2) -> bool {
     (at - Vec2::from(BASE)).abs().cmple(HALL_HALF_EXTENTS).all()
 }
+
 /// The hall's walls as the tactical view shows them, with the roof cut away.
 const HALL_HEIGHT: f32 = 7.0;
 const CHECKPOINT_RADIUS: f32 = 7.0;
