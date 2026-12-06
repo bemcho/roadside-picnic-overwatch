@@ -2061,7 +2061,11 @@ the stalker stands still.
   user request 2026-12-05): 28 Zone-model props lie on the hangar floor
   (west strip, between the artifact tables, along the back wall, two on the
   lab table), and in the yard west of the hangar, taken with R, thrown with J
-  and put down with U exactly as a Zone prop. 24 are small (boots, boot
+  and put down with U exactly as a Zone prop. The two on the lab table stand
+  on its rendered plank top, not inside it: `TABLE_TOP` is the table's own
+  0.03 m slab lift plus the model's 0.50 plank top at its 1.81 scale (0.935 m
+  above the floor; its collision pillars stop at 0.51 model units, above the
+  planks), so their bases rest on the planks. 24 are small (boots, boot
   pairs, gas masks, ceramic containers, ampoule bundles: stepped through,
   no collider) and 4 big (two lead canisters, two boards: a helper is needed,
   the HUD refusal line applies; `loose_pillars` gives them a post and a low
