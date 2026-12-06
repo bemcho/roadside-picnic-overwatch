@@ -43,6 +43,10 @@ const FOG: [u8; 3] = [9, 10, 12];
 pub(super) const FOG_SMOKE: [u8; 3] = [22, 24, 28];
 const BIRDS: usize = 7;
 const MARKER: f32 = 12.0;
+/// The map overlay's own layer in the UI's global z order. The pause menu sits
+/// at 16, the carried list at 15 and the save list at 20, so the overlay (and a
+/// note lifted one layer above it, `map_pins::NOTE_LAYER`) stays under them.
+pub(super) const MAP_LAYER: i32 = 10;
 
 #[derive(Component)]
 pub(crate) struct MapOverlay;
@@ -300,7 +304,7 @@ pub(super) fn spawn_map(
                 ..default()
             },
             BackgroundColor(Color::srgba(0.01, 0.012, 0.015, 0.82)),
-            GlobalZIndex(10),
+            GlobalZIndex(MAP_LAYER),
             Visibility::Hidden,
         ))
         .with_children(|overlay| {

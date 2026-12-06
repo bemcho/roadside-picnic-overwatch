@@ -231,7 +231,8 @@ names it (`text::MAP_HINT`, "arrows: slide | drag: draw | Backspace: undo",
 slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
 scale with it (16 px at least), text and pins keep their size. While the pointer
 is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
-`PreUpdate` after `InputSystems`, clearing what it takes): the camera does not
+`PreUpdate` after `InputSystems` and after `UiSystems::Focus`, clearing what it
+takes): the camera does not
 zoom and the click gives no order; with a note open, `map_pins::capture_note_keys`
 (chained right after it) takes every key press for the note and clears them with
 `reset_all`, so the game sees none of them, and the pointer is the note's too:
@@ -255,7 +256,13 @@ after one frame). A note is 17 px (`NOTE_SIZE`) bright near-white fill
 (`NOTE_FILL`) over a thick near-black keyline (`KEYLINE`, eight offset copies of
 the text, since a `TextShadow` draws one; all nine copies share one layout and
 are shifted onto their offsets by a post-layout `UiTransform`, so a long note
-wraps on the same word in its outline as in its fill). `draw_pins` redraws only
+wraps on the same word in its outline as in its fill). A note lies one layer
+above the whole map overlay (`map_pins::NOTE_LAYER`, the overlay's own 10 plus
+one), so the palette's swatches in the frame's bottom-left corner - chrome at
+the overlay's layer - can never hide it; a left press on a swatch is still the
+swatch's (`swatch_at` runs before a pin or the pen), and a note is glyphs with a
+keyline, not an opaque plate, so a swatch under one is still seen and clicked.
+`draw_pins` redraws only
 when the map opens or the pins or the open note box change, and nothing else
 marks them on an idle frame: `capture_note_keys` takes the draft mutably only
 when a key press arrives (its `reset_all` and its drain of the
@@ -285,7 +292,9 @@ ground (they lie over the fog) and reveal nothing. They are saved (see Saves,
 `mark` lines) and a load in place restores them; a full map says so in the hint
 line. The player's own pen (`ui/map_pen.rs`, `world::MapStrokes`): a left
 press on the sheet (not on a pin, a swatch or the black bars: any of those takes
-the click) starts a stroke in the pen's colour, a drag draws it, and the release
+the click) starts a stroke in the pen's colour - only a press whose button is
+still down in that frame, so a press and release delivered together start
+nothing - a drag draws it, and the release
 keeps it. Five swatches at the frame's bottom-left (`SWATCH` 24 px, 6 px apart)
 choose the colour, one of Okabe and Ito's bright set (`world::STROKE_COLOURS`:
 orange #E69F00, sky blue #56B4E9, bluish green #009E73, yellow #F0E442, reddish
@@ -308,7 +317,8 @@ keyline what reads over the paper, measured by
 least ΔE76 15 apart under the ordinary eye and the three dichromacies; each fill
 at least 5:1 off the keyline and 4.5:1 off the fog; the keyline 8.48:1 off the
 sampled paper). A segment shorter than a pixel on screen is skipped, so the
-caps can ask for at most one node a segment (4032 at 64 strokes), and in
+caps can ask for at most one node a segment (at most 4096 - 16 = 4080: 16 is
+the fewest strokes that can hold 4096 points at 256 a stroke), and in
 practice fewer. `draw_strokes` rebuilds only when a stroke changes, the map
 opens or the zoom or the frame's size changes, never on a slide or an idle
 frame; the stroke being drawn is shown live, rebuilt as it grows. A right click
@@ -317,10 +327,12 @@ point-to-segment distance in screen pixels; a pin within its 11 px wins), and
 Backspace undoes the last stroke while the map is open and no note is open (a
 note owns Backspace, and no other system reads it). The gesture is one small
 state machine (`map_pen::MapPen`): every end - the release, the map closing, a
-note opening, the pointer leaving the sheet, a pin or stroke rubbed out, the
-caps, the pause menu, the death splash and a cut scene (`end_pen` in `Update`
-right after the M toggle, `end_stroke_any` on the `OnEnter`s) - commits the
-stroke if two points survive and drops it otherwise, and a held button never
+note opening, the pointer leaving the sheet, the pointer leaving the window or
+the window losing focus (`CursorLeft` and `WindowFocused`, since Bevy
+synthesizes no release for a button let go outside it), a pin or stroke rubbed
+out, the caps, the pause menu, the death splash and a cut scene (`end_pen` in
+`Update` right after the M toggle, `end_stroke_any` on the `OnEnter`s) - commits
+the stroke if two points survive and drops it otherwise, and a held button never
 resumes it. Strokes reveal nothing and give no order; they are saved (see
 Saves, `stroke` lines) and a load in place restores them. Tests in
 `ui/map_view.rs`, `ui/map_pen.rs`, `world/strokes.rs`, `ui/map_pins.rs` and

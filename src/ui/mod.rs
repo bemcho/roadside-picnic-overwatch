@@ -157,6 +157,13 @@ impl Plugin for UiPlugin {
         .init_resource::<MapStrokes>()
         // The pointer and the note's keys, before anything in `Update` reads
         // them; the slide follows the toggle in `Update` (`MapArrows`).
+        // Ordered after `UiSystems::Focus` as well as the input: that is where
+        // `bevy_ui` writes `RelativeCursorPosition` from this frame's mouse
+        // position, and the map reads the pointer through it - an order that
+        // let a click land in the frame before the move would judge the
+        // pointer where it was last frame (onto a swatch and off a stroke). No
+        // cycle: `ui_focus_system` is only `.after(InputSystems)` and reads
+        // nothing the map writes.
         .add_systems(
             PreUpdate,
             (
@@ -165,6 +172,7 @@ impl Plugin for UiPlugin {
             )
                 .chain()
                 .after(InputSystems)
+                .after(UiSystems::Focus)
                 .run_if(in_state(InGamePhase::Running)),
         )
         .add_systems(
@@ -1076,6 +1084,11 @@ pub(crate) mod tests {
         .init_resource::<bevy::input::mouse::AccumulatedMouseMotion>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_message::<bevy::input::mouse::MouseButtonInput>()
+        // The window's own messages the map's input reads: it ends a stroke or
+        // a pin drag when the window loses focus or the cursor leaves it, since
+        // no mouse release is synthesized then (`bevy_window`).
+        .add_message::<bevy::window::WindowFocused>()
+        .add_message::<bevy::window::CursorLeft>()
         .init_resource::<AudioMode>()
         .init_resource::<ZoneRun>()
         .init_resource::<Terrain>()
