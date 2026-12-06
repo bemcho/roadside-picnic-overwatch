@@ -7,7 +7,7 @@
 //! `gpu_ms` is the GPU time of the newest frame the timestamp queries
 //! reported (a few frames back; empty when none came this frame), `vram_mb`
 //! the game's VRAM use at the driver's last reading (once a second),
-//! `shadows` the GPU governor's shadow level (0 Low to 4 Ultra).
+//! `shadows` the GPU governor's shadow level (0 Low to 5 Precision).
 
 use std::fs::File;
 use std::io::{BufWriter, Write};

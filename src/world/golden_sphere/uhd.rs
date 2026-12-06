@@ -28,7 +28,7 @@ pub(super) enum Detail {
 /// The model to show `distance` metres from the nearest anchor, on a card at
 /// `level`, with the UHD scan `resident` on the GPU or not.
 pub(super) fn sphere_detail(level: TierLevel, distance: f32, resident: bool) -> Detail {
-    if level == TierLevel::Exceptional && distance <= UHD_RANGE && resident {
+    if level >= TierLevel::Exceptional && distance <= UHD_RANGE && resident {
         Detail::Uhd
     } else {
         Detail::Medium
@@ -56,7 +56,7 @@ impl SphereSkin {
 }
 
 pub(super) fn on_exceptional_gpu(tier: Option<Res<GpuTier>>) -> bool {
-    tier.is_some_and(|tier| tier.level() == TierLevel::Exceptional)
+    tier.is_some_and(|tier| tier.level() >= TierLevel::Exceptional)
 }
 
 /// Asks for the UHD scan near the Sphere and swaps it in once resident; the
@@ -164,6 +164,15 @@ mod tests {
             Detail::Medium,
             "modest card"
         );
+    }
+
+    #[test]
+    fn exceptional_and_ultra_have_the_same_40_m_range() {
+        for level in [TierLevel::Exceptional, TierLevel::Ultra] {
+            assert_eq!(sphere_detail(level, 40.0, true), Detail::Uhd);
+            assert_eq!(sphere_detail(level, 40.01, true), Detail::Medium);
+            assert_eq!(sphere_detail(level, 10.0, false), Detail::Medium);
+        }
     }
 
     #[test]

@@ -630,7 +630,8 @@ fn bent_air(level: TierLevel) -> StandardMaterial {
             reflectance: 0.0,
             ..default()
         },
-        TierLevel::Strong | TierLevel::Exceptional => StandardMaterial {
+        // Ultra keeps the same haze look.
+        TierLevel::Strong | TierLevel::Exceptional | TierLevel::Ultra => StandardMaterial {
             base_color: Color::WHITE,
             specular_transmission: 1.0,
             thickness: HAZE_THICKNESS,
@@ -1273,9 +1274,22 @@ mod tests {
     }
 
     #[test]
+    fn exceptional_and_ultra_bend_air_identically() {
+        for level in [TierLevel::Exceptional, TierLevel::Ultra] {
+            let material = bent_air(level);
+            assert_eq!(material.base_color, Color::WHITE);
+            assert_eq!(material.specular_transmission, 1.0);
+            assert_eq!(material.thickness, 0.8);
+            assert_eq!(material.ior, 1.12);
+            assert_eq!(material.reflectance, 0.0);
+            assert_eq!(material.perceptual_roughness, 0.0);
+        }
+    }
+
+    #[test]
     fn on_a_modest_gpu_the_air_is_a_faint_alpha_haze() {
         for kind in [AnomalyKind::HeatPatch, AnomalyKind::MeatGrinder] {
-            for level in [TierLevel::Strong, TierLevel::Exceptional] {
+            for level in [TierLevel::Strong, TierLevel::Exceptional, TierLevel::Ultra] {
                 let (mut app, anomaly) = dressed(kind, kind.radius(), Some(level));
                 assert!(
                     looks(&mut app, anomaly)

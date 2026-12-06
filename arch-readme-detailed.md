@@ -188,18 +188,16 @@ Two consequences follow everywhere in the code:
 
 ### 2.3 Startup to the load list
 
-1. `Startup` runs, unordered:
-   - `preload_game_assets` (`assets/mod.rs:288`): the scenes, artifact previews,
+1. `PreStartup` first settles `GpuTier`, configures the Ultra-only glTF
+   sampler, then runs `preload_game_assets` (`assets/mod.rs:288`): the scenes, artifact previews,
      primitives, vehicle scenes, atlas, decals, map, terrain and hangar textures,
-     splash image and shaders;
+     splash image and shaders. `Startup` then runs:
    - every `WorldPlugin` preloader (`world/mod.rs:133-149`). `prepare_landscape`
      starts the whole distant landscape as one async asset (`server.add_async`,
      `landscape.rs:127-185`) and pushes its handle into `PreloadedAssets`, so the
      splash waits for it like any file;
    - `canopy::pin_tree_scans` pins the three tree scans in `GpuScans`
      (`canopy.rs:345-349`);
-   - `settle_gpu_tier` (`gpu_scans/vram.rs:69`) decides the `GpuTier`, so the
-     pool and the probe built on entering the Zone already know it (section 3.6);
    - `prepare_saves` (`save/mod.rs`: moves a pre-slot `progress.txt` into the
      autosave slot) and `start_ram_fill` (`ram_source.rs:229`).
 2. `OnEnter(AppState::Loading)` spawns the hangar backdrop, titles and an idle
@@ -314,7 +312,7 @@ themselves. They *ask* every frame and show what they are given:
 
 | Call | Who | Meaning |
 |---|---|---|
-| `want(path, distance)` (`:342`) | `sites::stream_full_sites`, `plants::stream_full_plants`, `canopy::stream_close_trees`, `golden_sphere::stream_uhd_sphere` (exceptional GPUs only) | Says "I would show this scan"; `distance` is how far the nearest asking anchor is from where it would show (`:336-341`); must be repeated every frame |
+| `want(path, distance)` (`:342`) | `sites::stream_full_sites`, `plants::stream_full_plants`, `canopy::stream_close_trees`, `golden_sphere::stream_uhd_sphere` (Exceptional and Ultra GPUs only) | Says "I would show this scan"; `distance` is how far the nearest asking anchor is from where it would show (`:336-341`); must be repeated every frame |
 | `pin(path)` (`:331`) | `canopy::pin_tree_scans` once | Always keep it; the three tree scans |
 | `prefill(path)` (`:354`) | `prefill_scans` | Nobody asked; load it while there is spare room |
 | `scene()` (`:309`) | callers | `Some` only once the scan is resident on the GPU |
@@ -420,7 +418,9 @@ is full" (`streaming.rs:163-165`).
 ### 3.3 The live budget
 
 `track_vram_budget` (`gpu_scans/vram.rs:30`) reads the driver once a second
-(`READ_EVERY`, on `Time<Real>`):
+(`READ_EVERY`, on `Time<Real>`; every 0.25 s, `READ_EVERY_RESERVED`, while a
+Precision shadow reserve is held, so the growth the reserve covers is seen in
+time):
 
 1. `read_vram` (`:90`) reaches into wgpu's Vulkan HAL and calls
    `get_physical_device_memory_properties2` with
@@ -491,19 +491,19 @@ copied by a growth and is freed exactly when it unloads.
 ### 3.6 The GPU tier
 
 Effects that scale with the GPU (so far the Golden Sphere's, section 6.9) read
-one `TierLevel`: `Modest`, `Strong` or `Exceptional`. `GpuTier`
+one `TierLevel`: `Modest`, `Strong`, `Exceptional` or `Ultra`. `GpuTier`
 (`gpu_scans/tier.rs:55`) holds the level and a `settled` flag.
 
 | Step | Code | What happens |
 |---|---|---|
 | Assume | `GpuScansPlugin::build` (`streaming.rs:43`) → `GpuTier::fallback` (`tier.rs:62`) | Before any reading: `--gpu-tier` if given, else the level of `--vram` (6 GB without it, `Strong`) |
-| Settle | `settle_gpu_tier` (`vram.rs:69`, `Startup`) → `GpuTier::settle_with` (`tier.rs:76`) | The first call only: a forced tier wins; else the card's size from the driver's reading (`VramReading::card`, the largest device-local heap), capped by `--vram`, with the adapter's ray-query feature (`WgpuFeatures::EXPERIMENTAL_RAY_QUERY` on `RenderAdapter`); else the fallback stays. Logs `GPU: effects at the Strong tier` |
+| Settle | `settle_gpu_tier` (`vram.rs:69`, `PreStartup`) → `GpuTier::settle_with` (`tier.rs:76`) | The first call only: a forced tier wins; else the card's size from the driver's reading (`VramReading::card`, the largest device-local heap), capped by `--vram`, with the adapter's ray-query feature (`WgpuFeatures::EXPERIMENTAL_RAY_QUERY` on `RenderAdapter`); else the fallback stays. Logs `GPU: effects at the Strong tier` |
 | Read | `GpuTier::level` | `OnEnter(InGame)` builds what the level sizes; `Update` systems pick their branch by `run_if` |
 | Say | `track_vram_budget` (`vram.rs:62`) | With the first reading: `GPU: a N GB card, effects at the X tier` |
 
 `tier_for` (`tier.rs:41`) maps a size to a level: under `STRONG_GB` 4.75 GiB is
 Modest, from there to under `EXCEPTIONAL_GB` 15 GiB Strong, above Exceptional;
-a card with hardware ray tracing is Exceptional from `EXCEPTIONAL_RT_GB` 5.75 GiB.
+a card with hardware ray tracing is Exceptional from `EXCEPTIONAL_RT_GB` 5.75 GiB and Ultra from 15 GiB. A 16 GB card without ray queries remains Exceptional.
 
 **Why.**
 
@@ -517,7 +517,7 @@ a card with hardware ray tracing is Exceptional from `EXCEPTIONAL_RT_GB` 5.75 Gi
 - **Thresholds in reported GiB.** "Drivers report a little under the size
   sold" (`tier.rs:11-13`): a 5 GB card reports about 4.9 GiB, hence 4.75; a
   16 GB card, 15. The user chose the sizes (a 5 GB card is the first Strong
-  one, a 16 GB card the first Exceptional one).
+  one, a 16 GB card without ray queries is Exceptional and with them Ultra).
 - **Ray tracing as the class marker.** Exceptional costs no more than Strong
   where it matters: on the 6 GB RTX 2060 at the Sphere, 42 FPS against 38
   (one probe face a frame, the Sphere's shadow from its medium model). Hardware
@@ -529,15 +529,17 @@ a card with hardware ray tracing is Exceptional from `EXCEPTIONAL_RT_GB` 5.75 Gi
   tracing decided.
 - **`--vram` caps the tier too.** Someone who limits the game to leave room for
   other programs gets the effects of that smaller card (`--vram 4` on a 16 GB
-  card is Modest).
+  card is Modest; `--vram 6` on a 16 GB RTX card is Exceptional).
 - **`--gpu-tier` is for testing.** It forces the level whatever the card, so
-  the Exceptional path can be run on a 6 GB card (and measured: section 6.9).
-- **Startup, before the Zone.** `settle_gpu_tier` runs before `OnEnter(InGame)`
+  the Exceptional or Ultra path can be run on a 6 GB card. A forced tier does not enlarge the driver budget.
+- **PreStartup, before the asset loads.** `settle_gpu_tier` runs before `OnEnter(InGame)`
   builds anything the level sizes. It takes `RenderDevice` as an `Option`, so an
-  app without one settles on the fallback.
+  app without one settles on the fallback. Before Startup preloads, Ultra sets
+  DefaultGltfImageSampler to 16x and the retained vehicle/repeating preloads
+  request 16x instead of 8x; lower tiers keep the existing settings.
 - **What the tiers cost** (RTX 2060, 1440p, end of the gpu-optimal-usage
   branch):
-  - Away from the Sphere the three tiers draw the same frame: GPU 20-22 ms at
+  - Away from the Sphere the three original tiers draw the same frame: GPU 20-22 ms at
     the crater junction at full clocks, the CPU's main app 11-13 ms.
   - At the Sphere, on the real display: Strong 38 FPS, Exceptional 42.
   - Measuring note: the log (`LogDiagnosticsPlugin`) keeps one view's value
@@ -567,9 +569,12 @@ flowchart LR
 |---|---|---|
 | Measure | `read_gpu_frame_time` (`gpu_time.rs`, Update) | The newest frame's top-level `elapsed_gpu` spans summed, every view's (the Sphere's probes store one value each under the same name at the same instant); `fresh` once per reported frame |
 | Budget | `frame_budget_ms` (`governor.rs`) | `--target-fps` if given; else the primary monitor's refresh interval under vsync, never shorter than 60 FPS's (60 FPS where unknown or without vsync), lengthened to the main app's CPU time up to twice it |
-| Judge | `GpuQuality::observe` via `govern_gpu_quality` (Update, `InGamePhase::Running`, not with `--gpu-tier`) | 1 s windows of GPU time and of the whole frame (`Time<Real>` delta) / budget; 5 under 0.85 with frames on time (within `FRAME_ON_TIME` 1.1) step up, 2 over 1.0 step down; the second after a step is dropped; a failed level is barred 60 s, doubling to 8 min |
+| Judge | `GpuQuality::observe` via `govern_gpu_quality` (Update, timing steps in `InGamePhase::Running`, not with `--gpu-tier`) | 1 s windows of GPU time and of the whole frame (`Time<Real>` delta) / budget; 5 under 0.85 with frames on time (within `FRAME_ON_TIME` 1.1) step up, 2 over 1.0 step down; the second after a step is dropped; a failed level is barred 60 s, doubling to 8 min |
 | Apply | `size_shadow_maps` (on `resource_changed::<GpuQuality>`), `fit_view_to_zoom` (`player/camera.rs`) | The map size; the cascades from `ShadowLevel::cascades_at(distance)` |
-| Start | `start_gpu_quality` (Startup, after `settle_gpu_tier`) | `start_level`: Balanced on Modest and Strong, High on Exceptional |
+| Start | `start_gpu_quality` (Startup) | `start_level`: Balanced on Modest and Strong, High on Exceptional, Extended on Ultra; Ultra sets 2048 px point maps instead of 1024 |
+| Ceiling | `GpuQuality::for_tier`, `GpuScans::shadow_room` | Extended (4 × 4096, reach 1.5) except Ultra, which may climb to Precision (4 × 8192, reach 2.0) only with live budget for growth of D32 arrays (256 MiB per layer, four layers per directional light), scans pending at the reading plus subsequent admissions and size growth, and margin |
+| Reserve | `GpuScans::reserve_shadows`, `resident_budget`, `budget` | Reserve growth between readings in Update before any scan admission in Last: twice the largest possible array, for a new array and another descriptor allocation (e.g. headlamp toggle). Include hidden shadow-enabled spots and at least one directional light (sun/moon handoff), e.g. six spots need 10 + 10 layers = 5 GiB. Sleeping probe cameras may retain expired arrays; the reserve does not bound all live allocations. Constrain even a stale scan budget by measured headroom; apply the reserve to prefill, eviction and stuck-free retries. A landing or eviction cannot credit room against an older reading. |
+| Memory pressure | `GpuScans::apply_reading`, `live_scan_budget`, `govern_gpu_quality`, `release_shadows` | Driver usage includes retained arrays; the measured non-scan peak contracts the scan budget and the existing eviction path frees unwanted resident scans. Recheck growth room every frame at Precision, even without fresh timing or outside Running. If it no longer fits (including measured use plus margin exceeding the budget), return to Extended and bar Precision for 60–480 s. Keep the reserve until a fresh live scan budget is applied after downgrade. More allocations before a reading can still cause an overshoot. |
 
 **Why.**
 
@@ -599,7 +604,7 @@ flowchart LR
 - **The tier stays.** The Sphere's effects spawn cameras and pipelines on
   entering the Zone; switching tier mid-run is the hitch the governor avoids.
 - **Pinning for A/B.** `--gpu-tier` both forces the tier and stops the
-  governor, so a forced run draws exactly the tier's starting look.
+  governor, so a forced run draws exactly the tier's starting look. Ultra only sharpens: its Sphere and anomaly effects are identical to Exceptional.
 
 ### 3.7 Constants
 
@@ -617,7 +622,7 @@ flowchart LR
 | `PREFILL_LEAD` | 500 m | `gpu_scans.rs:61` |
 | `FREE_WAIT_SECONDS` | 30 | `gpu_scans.rs:53` |
 | `OOM_SQUEEZE_GB` | 0.5 | `gpu_scans.rs:56` |
-| `READ_EVERY` | 1 s | `vram.rs:12` |
+| `READ_EVERY` / `READ_EVERY_RESERVED` | 1 s / 0.25 s | `vram.rs:12-18` |
 | `STRONG_GB` / `EXCEPTIONAL_GB` / `EXCEPTIONAL_RT_GB` | 4.75 / 15 / 5.75 GiB | `tier.rs:14-19` |
 | `MAX_RECOVERIES` / `TROUBLE_SECONDS` / `ECHO_SECONDS` | 3 / 60 / 2 | `recovery.rs:20-24` |
 | `UP_BELOW` / `DOWN_ABOVE` (share of the frame budget) | 0.85 / 1.0 | `render/governor.rs` |
@@ -1195,7 +1200,7 @@ files are all in tests.
 | Full tree scans | 16 m load, 21 m drop | `PlayerCamera` | `canopy.rs:426` |
 | Full plant scans | nearest within 8 m, asked within 40 m | `Player` | `plants.rs:671` |
 | Full artifact scans (six tables) | nearest scan table within 8 m, asked within 48 m | `Player` | `base/artifacts.rs:363` |
-| The Golden Sphere's UHD scan (exceptional GPUs only) | 40 m shown, asked within 80 m | `StreamAnchor` | `golden_sphere/uhd.rs:65` |
+| The Golden Sphere's UHD scan (Exceptional and Ultra GPUs only) | 40 m shown, asked within 80 m | `StreamAnchor` | `golden_sphere/uhd.rs:65` |
 
 **Why visuals are global and collision is local.** "Solid pillars are installed
 only near the player" (`scenery.rs:1-3`); nothing else touches a collider. The
@@ -1499,7 +1504,7 @@ model space, or the swap jumps.
 Unlike the rest of this section, the Sphere has its own plugin,
 `GoldenSpherePlugin` (`golden_sphere.rs:115`, added in `WorldPlugin::build`). It
 owns a `GoldenSphere` entity with a mesh child (the medium preview model), a
-`FerrofluidPool` disc under it and, on strong and exceptional GPUs, six probe
+`FerrofluidPool` disc under it and, on Strong, Exceptional and Ultra GPUs, six probe
 cameras. The numbers are in `doc/world-reference.md`.
 
 ```mermaid
@@ -1509,9 +1514,9 @@ flowchart LR
     HOV --> PULL["pull_ferrofluid<br/>field, rings, probe centre"]
     PULL --> VS["ferrofluid.wesl vertex<br/>crown + three rings"]
     TIER["GpuTier"] --> GRID["pool grid<br/>2 / 1 / 0.5 cm"]
-    TIER -->|"Strong, Exceptional"| PROBE["six probe cameras<br/>256 / 1024 px faces"]
+    TIER -->|"Strong, Exceptional, Ultra"| PROBE["six probe cameras<br/>256 / 1024 px faces"]
     TIER -->|"Modest"| SI["gather_stand_ins<br/>capsule + boxes"]
-    TIER -->|"Exceptional"| UHD["stream_uhd_sphere<br/>GpuScans"]
+    TIER -->|"Exceptional, Ultra"| UHD["stream_uhd_sphere<br/>GpuScans"]
     PROBE -->|"cube faces"| MIR["golden_sphere.wesl<br/>the Sphere's mirror"]
     PROBE -->|"cube faces + Sphere ray"| FF["ferrofluid.wesl fragment<br/>the pool's mirror"]
     SI --> MIR
@@ -1602,7 +1607,7 @@ move and leaves the six bound faces alone (`:282`). In `ferrofluid.wesl`:
 |---|---|---|---|
 | Modest | up to three stand-ins ray-traced in its fragment shader: the stalker as a capsule, the car and carrier as boxes, within `REACH` 15 m (`mirror.rs:113`) | plain PBR, no Sphere | a few uniforms |
 | Strong | the probe's cube faces (256 px), one face a frame while someone is within 15 m | the Sphere, traced analytically, and the faces; gold shows in the black metal | one extra view |
-| Exceptional | the probe at 1024 px, one face a frame, and the UHD scan within 40 m | as Strong, at 1024 px | one extra view |
+| Exceptional / Ultra | the probe at 1024 px, one face a frame, and the UHD scan within 40 m | as Strong, at 1024 px | one extra view |
 
 The reasons, where the code gives them:
 
@@ -1679,12 +1684,12 @@ the camera's, and builds cascades for every active camera, so the UHD scan's
 (they sit inside it). This is the reason camera lookups must filter `PlayerCamera`
 (`pose_wildlife`, `stream_wall_view` did not; section 12.1).
 
-**The UHD scan (exceptional GPUs).** `uhd.rs` keeps the medium mesh and paint in
+**The UHD scan (Exceptional and Ultra GPUs).** `uhd.rs` keeps the medium mesh and paint in
 `SphereSkin` and swaps them on the Sphere's child. `stream_uhd_sphere` (`:65`)
 measures the distance to the nearest `StreamAnchor`, calls
 `scans.want(GOLDEN_SPHERE_UHD, distance - UHD_RANGE)` from `UPLOAD_LEAD` short
 of 40 m (and at 0 or less while it is shown, so it counts as on screen), and
-`sphere_detail` (`:30`) picks `Uhd` only for an Exceptional card, within 40 m,
+`sphere_detail` (`:30`) picks `Uhd` only for an Exceptional or Ultra card, within 40 m,
 with the scan resident (`scene()` is `Some`). It reads the mesh and gold from
 the loaded glTF by handle without loading anything (`uhd_parts`, `:124`: "`GpuScans`
 alone loads scans"), and writes the Sphere's material only when the detail
@@ -1693,9 +1698,9 @@ changes. The scan is centred and 0.98 m across, so the child's scale becomes
 40 m or the scan is evicted, and the hold on its GPU copy is dropped with it. The
 file (`GOLDEN_SPHERE_UHD`, with the generated scan's four knobs laid back onto
 the ball by `tools/smooth_golden_sphere.py`, 1.97 M triangles, one 8192 px BC7 KTX2 texture, 70 MB,
-138 MB measured on the GPU) is listed only on exceptional GPUs, last in
+138 MB measured on the GPU) is listed only on Exceptional and Ultra GPUs, last in
 `UhdFiles` (`list_uhd_sphere`): the list is built with the plugin, before the
-tier is known, so a `Startup` system ordered after `settle_gpu_tier` and before
+tier is known, so after PreStartup settles it, a `Startup` system ordered before
 `start_ram_fill` appends it. Last, because `prefill_scans` takes the first file
 that fits: the scans every tier shows come first.
 
@@ -3747,7 +3752,7 @@ flowchart TD
         U5["R: patrol, traffic, carrier"]
         U6["R: wake_sleepers, send_shimmers, trigger_anomalies, map, HUD stats"]
         U6c["R: Chapter 4 chain: end_on_restore, advance_walk, enter_leg, keep_arthur, orders, trail, move_arthur, scene cues"]
-        U6b["R: Golden Sphere chain: pose, pull ferrofluid, reflect, stand-ins (modest) or UHD stream (exceptional)"]
+        U6b["R: Golden Sphere chain: pose, pull ferrofluid, reflect, stand-ins (modest) or UHD stream (Exceptional, Ultra)"]
         U7["G: paint_shroud_mask, lift_curtain, restore_progress, HUD fps and position, pause, quit"]
         U8["always: measure_scans, mipmap_filtered_textures, grab_cursor"]
     end
@@ -3769,7 +3774,7 @@ flowchart TD
         R1["Extract: fog uniform, fog field, shroud mask, scan handles"]
         R2["Prepare: specialize fog pipelines, publish_scan_residency"]
         R3["Core3d: main pass, sky, transparents, ground fog, post-process"]
-        R3b["Probe cameras, order -10 to -5, before the main view: awake faces only (strong, exceptional)"]
+        R3b["Probe cameras, order -10 to -5, before the main view: awake faces only (Strong, Exceptional, Ultra)"]
         R4["publish_pipeline_backlog"]
     end
     FIRST --> PRE --> UPD --> POST --> LAST --> RW
@@ -3901,7 +3906,7 @@ so the next change in the area can fix it.
 | **Explored** | The 108 x 108 survey grid of 32 m cells |
 | **Full scan** | A site's, plant's, tree's or artifact's `uhd/` model, streamed near and swapped for its stand-in |
 | **GpuScans** | The resource that admits UHD scans to the GPU within a budget |
-| **GpuTier** | The session's GPU level (`Modest`, `Strong`, `Exceptional`), decided once from the card's size and its ray tracing; forced by `--gpu-tier` |
+| **GpuTier** | The session's GPU level (`Modest`, `Strong`, `Exceptional`, `Ultra`), decided once from the card's size and its ray tracing; forced by `--gpu-tier` |
 | **Leg** | A road segment (`roads.rs`), a carrier route phase (`carrier.rs`) or a stage of Chapter 4's walk (`expedition::Leg`); context tells which |
 | **Mobility** | A mover's radius, deepest water and steepest grade for route planning |
 | **Mortal** | A body the anomalies and the guns may kill (`Mortal(Who)`: the stalker, or Arthur); its gait for them is `Stride` |

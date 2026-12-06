@@ -107,7 +107,10 @@ fn main() -> AppExit {
         .add_sub_state::<Expedition>()
         .add_sub_state::<InventoryView>()
         .init_resource::<PreloadedAssets>()
-        .add_systems(Startup, preload_game_assets)
+        .add_systems(
+            PreStartup,
+            preload_game_assets.after(assets::configure_gltf_sampler),
+        )
         .add_plugins((
             audio::GameAudioPlugin,
             WorldPlugin,

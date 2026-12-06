@@ -178,7 +178,7 @@ flowchart LR
 
     SCENERY -->|"want / pin UHD scans"| SCANS
     SITES -->|"want UHD scans"| SCANS
-    SPHERE -->|"want UHD scan (exceptional GPUs)"| SCANS
+    SPHERE -->|"want UHD scan (Exceptional and Ultra GPUs)"| SCANS
     SCANS -->|"GpuTier"| SPHERE
     SCANS -->|"settled"| UI
     SCANS -->|"ScanTraffic"| TRACE["frame_trace\n--trace-frames CSV"]
@@ -198,15 +198,15 @@ flowchart LR
 | States | `src/states.rs` | `AppState::Loading/InGame`, `InGamePhase::Running/Paused/Dead`, `CutScene::Off/Playing`, `Expedition::Off/UnderWay` |
 | Asset paths | `src/assets/` | Canonical paths, preload handles, shared GLB loader helpers |
 | Zone models | `src/assets/zone.rs` | The catalogue the remains, wrecks and ambient dressing spawn from: `ZoneProp::model()` (reused model, own `models/zone/` file, or a stand-in while one is awaited), `ZoneDecal` atlas cells, `zone::preload` |
-| Render tuning | `src/render/mod.rs`, `rigs.rs`, `gpu_time.rs`, `governor.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility); `RenderDiagnosticsPlugin`'s timestamps summed into `GpuFrameTime` (`read_gpu_frame_time`), and `GpuGovernorPlugin` stepping the sun's shadow level (`GpuQuality`, `LADDER`) with GPU time against the frame budget (`govern_gpu_quality -> size_shadow_maps`, Update; `fit_view_to_zoom` refits the cascades), pinned by `--gpu-tier`, budget set by `--target-fps` |
+| Render tuning | `src/render/mod.rs`, `rigs.rs`, `gpu_time.rs`, `governor.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility); `RenderDiagnosticsPlugin`'s timestamps summed into `GpuFrameTime` (`read_gpu_frame_time`), and `GpuGovernorPlugin` stepping the sun's shadow level (`GpuQuality`, `LADDER`) with GPU time against the frame budget (`govern_gpu_quality -> size_shadow_maps`, Update; `fit_view_to_zoom` refits the cascades), pinned by `--gpu-tier`, budget set by `--target-fps`; Ultra starts at Extended with 2048 px point maps and alone may climb to Precision (4 × 8192, reach 2.0, 1 GiB D32 per sun) if live VRAM permits; reserves two new shadow arrays for growth between driver readings against scan admission; measured retained arrays contract the scan budget, and memory pressure falls back to Extended |
 | GPU check | `src/gpu_check.rs` | `GpuCheckPlugin` (native): `check_gpu` in `PreStartup` logs the chosen adapter and the sysfs display devices and applies `verdict` (CPU rasterizer, or integrated while an NVIDIA device is unmatched: `AppExit::error()` with a message on stderr and the desktop; `--allow-slow-gpu` runs on) |
-| RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,upload,residency,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScans` budget, admission, prefill and eviction, paced upload (`UploadQueue`), render-world residency, live `VK_EXT_memory_budget` reading, `GpuTier` (modest, strong or exceptional from the card's size, or forced by `--gpu-tier`), the `ScanTraffic` message and the `--trace-frames` CSV (`FrameTracePlugin`) |
+| RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,upload,residency,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScans` budget, admission, prefill and eviction, paced upload (`UploadQueue`), render-world residency, live `VK_EXT_memory_budget` reading, `GpuTier` (modest, strong, exceptional or ultra from the card's size, or forced by `--gpu-tier`), Ultra keeps Exceptional effects and raises glTF and explicit 8x samplers to 16x before Startup; the `ScanTraffic` message and the `--trace-frames` CSV (`FrameTracePlugin`) |
 | Player | `src/player/` | Stalker, camera, input, gravity, crawling, vehicle interaction, night lamps (`lamps.rs`: head lamp with the **O** key's automatic/on/off toggle, galosh bow lamp) |
 | Vehicle | `src/player/vehicle.rs`, `vehicle/contact.rs` | Throttle/steer, traction, four-tire terrain fit, wheels, spotlight |
 | World | `src/world/mod.rs` | World plugin, terrain/material setup, sky, fog, spawn and teardown |
 | Terrain | `src/world/terrain.rs`, `hydrology.rs`, `roads.rs` | Deterministic heights, water, road grading and masks |
 | Quarry ramp | `src/world/quarry_ramp.rs`, `ramp_cut.rs`, `assets/shaders/ramp_cut.wesl` | The haul roads down the Quarry rim's pit and the Golden Sphere's crater: per cut scan (`CutScan`), the pillars dropped from its cut corridor (`CutScan::pillars`), and its cut image and `RampCutMaterial` that hide the scan's stone over the road (and, in the core, over its dark generated backdrop) |
-| Golden Sphere | `src/world/golden_sphere.rs`, `golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `assets/shaders/{ferrofluid,golden_sphere}.wesl` | `GoldenSpherePlugin`: the hovering Sphere and its `HoverClock`, the ferrofluid pool (vertex-shader spikes, `Collider`), the six-camera reflection probe (strong and exceptional GPUs), ray-traced stand-ins (modest GPUs), the streamed UHD scan (exceptional GPUs), `SPHERE_LAYER` |
+| Golden Sphere | `src/world/golden_sphere.rs`, `golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `assets/shaders/{ferrofluid,golden_sphere}.wesl` | `GoldenSpherePlugin`: the hovering Sphere and its `HoverClock`, the ferrofluid pool (vertex-shader spikes, `Collider`), the six-camera reflection probe (Strong, Exceptional and Ultra GPUs), ray-traced stand-ins (modest GPUs), the streamed UHD scan (Exceptional and Ultra GPUs), `SPHERE_LAYER` |
 | Day/night and weather | `src/world/weather.rs` | `WorldClock`, daily `Weather` (temperature, humidity, fog tendency), sun/moon, exposure |
 | Ground fog | `src/world/ground_fog.rs`, `ground_fog/{field,render}.rs` | Fog field texture, terrain-hugging raymarch pass with the clouds, the Zone mist on the Zone's map edges and the shroud's smoke, regional distance fog |
 | Places | `src/world/places.rs` | Named places at a point or along a ray, `Describe`, the `Explored` survey grid, `SitesFound` (the Zone sites the stalker came within 10 m of; the map's `SITE_COVERS` hide the rest, never the base map's own marks, `AUTHORED_MARKS`, and every cover must hide all of a painted site's lettering, `SITE_LETTERING`; the Ridge's mark covers its peaks, hill body and foothills to the drawing's last stroke) |
@@ -246,7 +246,7 @@ systems:
 1. `src/assets/mod.rs` puts the critical file and scene handles into
    `PreloadedAssets`, and `assets/ram_source.rs` starts reading every file of
    `UhdFiles` (the trees, the plants, the sites nearest the hangar, the
-   showcase's six artifact scans, then on exceptional GPUs the Golden Sphere's) into the `ram://` source, four at a time, while 4 GiB of
+   showcase's six artifact scans, then on Exceptional and Ultra GPUs the Golden Sphere's) into the `ram://` source, four at a time, while 4 GiB of
    RAM stay free; a file left out loads from `assets/` through the same source.
 2. `world/landscape.rs` starts an asynchronous CPU task that builds the distant
    terrain, water, scenery layout, and streamed site data.
@@ -408,7 +408,7 @@ Update, only while InGamePhase::Running
     -> beams, spots, muzzle flashes + head yaw / barrel spin
   Golden Sphere: pose_golden_sphere -> pull_ferrofluid -> light_probe_faces
     -> reflect_surroundings
-    -> gather_stand_ins (modest GPUs) -> stream_uhd_sphere (exceptional GPUs)
+    -> gather_stand_ins (modest GPUs) -> stream_uhd_sphere (Exceptional and Ultra GPUs)
 
 PostUpdate, before Transform propagation
   player clips -> soft-leg wobble -> planted-foot/pose handoff -> death-pose
@@ -799,16 +799,16 @@ floor. The numbers are in `doc/world-reference.md`.
   material's `prepass_vertex_shader`, so the shadow pass raises the same spikes.
 - **`GpuTier` decides the rest** (cost on a 2060 at 1440p: the same frame on
   every tier away from the Sphere; at it, Strong 38 FPS, Exceptional 42). It
-  is settled once at `Startup` from the
+  is settled once at `PreStartup` from the
   card's size (`--gpu-tier` forces it) and read through `Option<Res<GpuTier>>`,
   with `Strong` where it is missing (tests). Modest GPUs get no live map: the
   Sphere's fragment shader traces stand-ins for the stalker (a capsule) and the
-  vehicles (boxes) that `gather_stand_ins` hands it. Strong and exceptional ones
+  vehicles (boxes) that `gather_stand_ins` hands it. Strong, Exceptional and Ultra ones
   get the probe: six cameras at the Sphere (`reflection.rs`), rendering cube
   faces that the Sphere and the pool sample, one face a frame (256 px on strong
-  GPUs, 1024 px on exceptional ones), only while someone is within 15 m. The faces
+  GPUs, 1024 px on Exceptional and Ultra ones), only while someone is within 15 m. The faces
   share the player's camera's exposure and sky light (`light_probe_faces`), or the
-  shaded crater renders black in them. Exceptional
+  shaded crater renders black in them. Exceptional and Ultra
   GPUs also stream the Sphere's UHD scan through `GpuScans` (`uhd.rs`) and swap
   it for the medium model while the stalker is near and the scan is resident.
 - **The Sphere is alone on `SPHERE_LAYER`.** The player's camera sees it; the
@@ -1488,7 +1488,7 @@ Important paths:
     add cameras sparingly and wake them only when something can show in them.
 
 29. **Scale effects to the GPU through `GpuTier`, not the live VRAM budget.**
-    `GpuTier` is decided once at `Startup` from the card's size and its
+    `GpuTier` is decided once at `PreStartup` from the card's size and its
     hardware ray tracing (capped by `--vram`, forced by `--gpu-tier`) and does not change in a session. The
     live budget falls whenever another program holds VRAM and would flip an
     effect between tiers. Read the tier through `Option<Res<GpuTier>>` and fall

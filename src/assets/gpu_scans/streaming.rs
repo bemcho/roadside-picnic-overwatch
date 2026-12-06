@@ -64,7 +64,10 @@ impl Plugin for GpuScansPlugin {
                 First,
                 (track_vram_budget, note_resident_scans).run_if(in_state(AppState::InGame)),
             )
-            .add_systems(Startup, settle_gpu_tier)
+            .add_systems(
+                PreStartup,
+                (settle_gpu_tier, crate::assets::configure_gltf_sampler).chain(),
+            )
             .add_systems(Update, (measure_scans, release_scan_parts).chain());
         register_scan_admission(app, admit_scans);
         #[cfg(not(target_arch = "wasm32"))]

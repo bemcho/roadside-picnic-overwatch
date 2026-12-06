@@ -1133,7 +1133,7 @@ the stalker stands still.
     over it) and is `Unclimbable`: the stalker walks around it and cannot pass
     under the Sphere. Black metal as polished as the Sphere: linear 0.15, 0.15,
     0.165, metallic 1, roughness 0.075. The disc's grid is 2 cm on modest GPUs,
-    1 cm on strong and 5 mm on exceptional ones. Its normals are area-weighted:
+    1 cm on strong and 5 mm on Exceptional and Ultra ones. Its normals are area-weighted:
     Bevy's angle-weighted `compute_smooth_normals` skips corners whose edges'
     squared lengths multiply to under `f32::EPSILON`, which zeroed every normal
     on the 1 cm and 5 mm grids, so the liquid mirrored nothing and read flat
@@ -1195,7 +1195,7 @@ the stalker stands still.
     Without it the shaded crater, lit by the sky alone, rendered black in the faces
     and the Sphere's shaded half mirrored black. HDR, no tonemapping or deband and no MSAA, no atmosphere or fog, and
     `ClusterConfig::Single` (one cluster for the whole view).
-  - *Exceptional GPUs:* the faces are 1024 x 1024, rendered one a frame in turn
+  - *Exceptional and Ultra GPUs:* the faces are 1024 x 1024, rendered one a frame in turn
     with someone within 15 m and one every 10 frames otherwise, as on Strong
     (each face is a full view with its own sun cascades, about 7 ms on a 2060:
     all six a frame held 17 FPS, one a frame 42), and the Sphere's UHD scan replaces the medium
@@ -1206,7 +1206,7 @@ the stalker stands still.
     within 80 m (`UHD_RANGE`, 40 m, plus `UPLOAD_LEAD`, 40 m), and swapped in (mesh
     and gold, rescaled to 1 m from its 0.98 m, centred diameter) within 40 m once
     `scene()` is resident. The medium model comes back when the anchors pass 40 m
-    or the scan is evicted. Only exceptional GPUs list it, last in `UhdFiles`
+    or the scan is evicted. Only Exceptional and Ultra GPUs list it, last in `UhdFiles`
     (`list_uhd_sphere`, at `Startup` once the tier is settled and before the RAM
     fill starts), so the RAM fill and the prefill take it after every scan all
     tiers show, and other tiers never read its 70 MB. The generated scan carries
@@ -2398,7 +2398,7 @@ the stalker stands still.
   keep-outs and birds still steer around anomaly columns.
 
   **Pillars of vapor** (`zone/tells/vapor.rs`): burning fluff and one heat
-  patch in three each stand up to 3 (Modest), 5 (Strong) or 7 (Exceptional) soft,
+  patch in three each stand up to 3 (Modest), 5 (Strong) or 7 (Exceptional or Ultra) soft,
   widening columns of vapor (one shared mesh and material, alpha-blended,
   fading at foot and top, leaning with the wind, kept inside the footprint
   and hidden while the patch is calm). `plumes(radius, humidity, cap)` says
@@ -3190,7 +3190,7 @@ the stalker stands still.
   shows it once resident, the medium
   preview meanwhile and again when it leaves; the other kinds' medium previews
   already carry their native 4K maps (the Golden Sphere's `uhd/` file is the
-  anomaly's hero scan, listed only on exceptional GPUs, not the artifact's
+  anomaly's hero scan, listed only on Exceptional and Ultra GPUs, not the artifact's
   preview). The ask is a wish ahead, not a showing: a positive distance is
   never stamped as shown (`begin_plan`), so it never makes a scan that shows
   leave (one wanted at 0 m or shown within `KEEP_SECONDS`, or a pin), and it
@@ -4424,7 +4424,7 @@ the stalker stands still.
   Behind the splash the `ram://` asset source reads every streamed UHD scan
   (the 46 in `world::uhd_files`: the three trees, the plants, the sites
   nearest the hangar first, then the showcase's six artifact scans; on
-  exceptional GPUs the Golden Sphere's scan last)
+  Exceptional and Ultra GPUs the Golden Sphere's scan last)
   into RAM, four files at a time, while 4 GiB of
   RAM stay free (`RAM_HEADROOM`: the game grows up to 3.2 GiB after the fill). A file that does not fit stays on disk and
   loads from `assets/` through the same source; the splash waits for the fill.
@@ -4538,7 +4538,7 @@ the stalker stands still.
   a larger card.
   Known limit: a stale driver reading can persist indefinitely, causing extra eviction or waiting, or premature waking.
   *GPU tier* (`GpuTier`, `gpu_scans/tier.rs`): effects that scale with the GPU
-  read one level, `Modest`, `Strong` or `Exceptional`, decided once at `Startup`
+  read one level, `Modest`, `Strong`, `Exceptional` or `Ultra`, decided once at `PreStartup`
   (`settle_gpu_tier`, before the Zone spawns them) and fixed for the session.
   It is the starting point for the *GPU governor* below, which moves the
   shadows with the measured GPU time. It follows the card's size as the driver reports it (the largest device-local
@@ -4547,27 +4547,44 @@ the stalker stands still.
   4 GB one. Under 4.75 GiB is Modest (4 GB cards), 4.75 GiB and up Strong (a
   5 GB card as the driver reports it, 6 GB, and so on; drivers report a little
   under the size sold) and 15 GiB and up Exceptional (16 GB cards), or 5.75 GiB
-  and up with hardware ray tracing (the adapter's ray queries: a 6 GB RTX 2060,
-  RX 6000 or newer; a 6 GB GTX 1660 stays Strong). The 2060 holds 42 FPS at
+  and up with hardware ray tracing (15 GiB and up with ray queries is Ultra; without them remains Exceptional). The adapter's ray queries mark cards such as the 6 GB RTX 2060 or
+  RX 6000 or newer; a 6 GB GTX 1660 stays Strong. The 2060 holds 42 FPS at
   the Golden Sphere on Exceptional (Strong: 38). Ray queries are only a
   heuristic for that class: slower cards report them too (an RTX 3050 6 GB, an
   RX 6500 XT, an Arc A380), so when they decide the tier the log says so and
   names `--gpu-tier strong`. `--vram`
-  caps the size judged (`--vram 4` on a 16 GB card gives Modest). Where the
+  caps the size judged (`--vram 4` on a 16 GB card gives Modest; `--vram 6`
+  on a 16 GB RTX card gives Exceptional). Where the
   driver reports no heap (the web, macOS), the fallback is judged from `--vram`,
   or 6 GB without it: Strong. An integrated GPU (or a CPU renderer, as wgpu's
   adapter reports it) is Modest whatever it reports, since its "device-local"
-  heap is the system's RAM (15+ GiB on a 32 GB laptop). `--gpu-tier modest|strong|exceptional` forces the
+  heap is the system's RAM (15+ GiB on a 32 GB laptop). `--gpu-tier modest|strong|exceptional|ultra` forces the
   tier whatever the card, for testing (a missing or unknown value is warned
   about and ignored). The log says `GPU: effects at the Strong tier` at startup
-  and `GPU: a N GB card, effects at the Strong tier` with the first reading. Only
-  the Golden Sphere reads it so far: its pool's grid, its reflections and its
-  UHD scan (see **Golden Sphere**); that scan is the one streamed scan wanted
-  only on Exceptional GPUs. Tests: `the_tier_follows_the_cards_size_capped_by_vram`,
+  and `GPU: a N GB card, effects at the Strong tier` with the first reading.
+  Ultra logs `Ultra` instead. A forced Ultra with `--vram 12` is accepted even
+  on a 6 GB card, but the live scan budget still obeys the smaller driver budget.
+
+  | Tier | Reported GiB / ray queries | Initial shadows | Explicit 8x samplers |
+  |---|---|---|---|
+  | Modest | <4.75, or integrated | Balanced | 8x |
+  | Strong | >=4.75, below Exceptional | Balanced | 8x |
+  | Exceptional | >=15 without ray queries, or >=5.75 with them below Ultra | High | 8x |
+  | Ultra | >=15 with ray queries, discrete | Extended | 16x |
+
+  The Sphere's grid, reflection faces and UHD range, vapour pillar cap and
+  tells materials are identical on Exceptional and Ultra. The scan budget
+  path is unchanged. No new models, colours, effects, AA, SSAO or terrain
+  material. Tests: `the_tier_follows_the_cards_size_capped_by_vram`,
   `a_six_gb_rtx_card_runs_exceptional_effects`,
   `the_tier_is_decided_once`,
   `without_a_reading_the_fallback_settles_and_a_forced_tier_wins`,
   `an_integrated_gpu_stays_modest_unless_forced` (`tier.rs`), `a_gpu_tier_can_be_forced` (`launch.rs`).
+  Ultra only sharpens: the default glTF sampler is set to 16x anisotropy,
+  and the vehicle and repeating-texture samplers go from 8x to 16x.
+  Tier settlement, glTF sampler configuration and retained explicit preloads
+  run in that order in PreStartup, before any Startup asset loads. Lower tiers
+  retain their original settings; the 4x poster and scenery samplers are unchanged.
   *Frame trace* (`src/frame_trace.rs`, native only): `--trace-frames <FILE>`
   writes one CSV row per in-game frame, flushed at once so a killed run keeps
   it, with no header:
@@ -4579,7 +4596,7 @@ the stalker stands still.
   over the frames since it was measured). `gpu_ms` is the GPU time of the
   newest frame Bevy's timestamp queries reported (a few frames behind; empty
   in frames where none arrived), `vram_mb` the game's VRAM use at the
-  driver's last reading, `shadows` the governor's level (0 Low to 4 Ultra). TraceLab
+  driver's last reading, `shadows` the governor's level (0 Low to 5 Precision). TraceLab
   (`~/Projects/Hobby/julia-projects`, `--frames`) reads the first five
   columns. On the RTX 2060 by the hangar a landing was a 115-200 ms gap at
   full clocks and 1.1-2.4 s while the driver held the GPU at P3/P5, before
@@ -4611,13 +4628,47 @@ the stalker stands still.
   each time it fails again (back to 60 s if it had held over 8 min). The
   levels are the sun's shadows, `LADDER`: Low (2 cascades, 1024 px, 0.6 of
   the zoom-fitted reach), Reduced (3, 2048, 0.8), Balanced (4, 2048, 1.0: the
-  look before the governor), High (4, 4096, 1.0) and Ultra (4, 4096, 1.5).
+  look before the governor), High (4, 4096, 1.0), Extended (4, 4096, 1.5,
+  formerly named Ultra), and Ultra-only Precision (4, 8192, 2.0).
   They change without compiling a pipeline: cascades are uniforms
   (`fit_view_to_zoom` refits them on a step), the map size is a texture in
   Bevy's per-frame cache (`size_shadow_maps`). Filtering, MSAA and HDR would
   recompile every material and are not knobs; the tier's own effects (the
   Golden Sphere's) are built on entering the Zone and stay as settled. Modest
-  and Strong start at Balanced, Exceptional at High (`start_level`);
+  and Strong start at Balanced, Exceptional at High, Ultra at Extended
+  (`start_level`). Ultra also starts with 2048 px point-light shadow maps
+  (1024 px otherwise). Only Ultra may climb to Precision: 4 × 8192² × 4
+  bytes for one directional light's D32 maps is 4 × 256 MiB = 1 GiB,
+  versus 256 MiB at Extended. The guard requires a live driver reading and
+  room for growth between readings (a second apart, a quarter of a second from
+  the last reading while the reserve is held, `reading_due`): one new
+  8192 px array plus another for a descriptor change such as a headlamp
+  toggle. Count all shadow-enabled spots (even hidden ones) and at least
+  one directional light; each layer costs 256 MiB. With six shadow-capable
+  spots, reserve twice the largest array (10 + 10 layers = 5 GiB).
+  Bevy can allocate the same descriptor again after cache expiry, and
+  sleeping reflection cameras can hold old arrays indefinitely. The
+  reserve is not a bound on live arrays: the driver reading counts those
+  retained allocations in the rest of the game, reducing the live scan
+  budget. The guard also accounts for the cap, the 0.5 GiB margin, and
+  scans pending at the reading plus admissions and positive size
+  corrections since then. A scan landing or leaving cannot give that
+  room back against an older reading.
+  On the step up in Update, the governor reserves the growth against
+  the live scan budget (including prefill and the stuck-free retry in Last),
+  bounding even a stale scan budget by the measured headroom. While at
+  Precision it rechecks room every frame, including without fresh GPU
+  timestamps or while paused. If the reserve no longer fits (including
+  when measured usage plus margin exceeds the live budget), it steps
+  back to Extended and bars Precision with the usual 60–480 s backoff.
+  The existing contraction path evicts unwanted resident scans as needed.
+  The reserve stays until a fresh scan budget accounts for retained maps;
+  repeated descriptor allocations can still overshoot before a reading
+  (a probe face refreshes every frame when the stalker stands close, and
+  the head lamp can be toggled faster than a reading), so this recovery is
+  not an out-of-memory guarantee: the net under it is the out-of-memory
+  recovery (`recovery.rs`), which clears Bevy's texture cache, drops the UHD
+  scans and renders on (three recoveries a minute at most).
   `--gpu-tier` pins the level at the forced tier's start (the governor does
   not run). The log says `GPU: shadows start at Balanced` and each step,
   `GPU: shadows Balanced -> High (frame budget 16.7 ms)`. When the NVIDIA
@@ -4642,10 +4693,10 @@ the stalker stands still.
   `gpu_time.rs` and `a_target_frame_rate_parses_and_a_bad_one_is_ignored`
   (`launch.rs`). Measured on the T1200 proxy (RTX 2060, `--vram 4`,
   `vram-hog --leave 4`, the junction walk in the playtest window, 2026-12-01):
-  GPU time at Low 10.4 ms, Balanced 10.5, Ultra 10.6 (median; the main
+  GPU time at Low 10.4 ms, Balanced 10.5, Extended 10.6 (median; the main
   opaque pass dominates, so the shadows' range is small at this size); a
   step costs no frame gap; with `--target-fps 30` the governor climbed
-  Balanced to Ultra in 12 s, +50 MB of VRAM; no out-of-memory error, no gap
+  Balanced to Extended in 12 s, +50 MB of VRAM; no out-of-memory error, no gap
   over 41 ms against 54 ms on main.
   *Light clustering* (`src/render/mod.rs`): `RenderTuningPlugin` sets Bevy's
   `GlobalClusterSettings::gpu_clustering` to `None` in its `finish`, after
@@ -4676,7 +4727,7 @@ the stalker stands still.
   `a_seen_far_model_keeps_its_near_rig_running`.
   *Final numbers* (RTX 2060 at 1440p, end of the gpu-optimal-usage branch):
   - The CPU's main app takes 10-13 ms a frame on every tier (p95 under 15 ms).
-  - GPU time away from the Sphere is the same on all three tiers: 20-22 ms at
+  - GPU time away from the Sphere was the same on all three original tiers: 20-22 ms at
     the crater junction at full clocks and 22-24 ms on a drive (mixed clocks).
     That misses the 16.7 ms target but holds the 30 FPS floor. The main opaque
     pass and the sun's shadow cascades dominate.

@@ -29,8 +29,17 @@ const fn pillar_cap(level: TierLevel) -> usize {
     match level {
         TierLevel::Modest => 3,
         TierLevel::Strong => 5,
-        TierLevel::Exceptional => 7,
+        // Ultra keeps the existing effect.
+        TierLevel::Exceptional | TierLevel::Ultra => 7,
     }
+}
+
+#[test]
+fn pillar_caps_preserve_the_existing_effect() {
+    assert_eq!(pillar_cap(TierLevel::Modest), 3);
+    assert_eq!(pillar_cap(TierLevel::Strong), 5);
+    assert_eq!(pillar_cap(TierLevel::Exceptional), 7);
+    assert_eq!(pillar_cap(TierLevel::Ultra), 7);
 }
 
 /// How the pillars of one patch stand: how many show, how tall and how
