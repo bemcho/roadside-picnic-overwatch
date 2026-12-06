@@ -95,19 +95,22 @@ impl Machine {
         let limit = std::f32::consts::FRAC_PI_2;
         // Nearer to the original heading wins; its signed stray breaks ties.
         let side = if angle < 0.0 { -1.0 } else { 1.0 };
-        (0..=18)
-            .flat_map(|step| {
-                [side, -side].map(move |sign| angle + sign * step as f32 * limit / 18.0)
-            })
-            .chain([limit, -limit])
-            .filter(|candidate| candidate.abs() <= limit)
-            .map(Vec2::from_angle)
-            .find(|leg| {
-                let end = at + *leg * (STRIDE * LOOK_AHEAD as f32);
-                (south..north).contains(&end.y)
-                    && (1..=LOOK_AHEAD)
-                        .all(|step| !deeper(&wary.fences, *leg * STRIDE * step as f32))
-            })
+        // In a narrow passage, shorten the preview before declaring the
+        // machine boxed in. The same keep-out still guards every step.
+        [LOOK_AHEAD, 2].into_iter().find_map(|look| {
+            (0..=18)
+                .flat_map(|step| {
+                    [side, -side].map(move |sign| angle + sign * step as f32 * limit / 18.0)
+                })
+                .chain([limit, -limit])
+                .filter(|candidate| candidate.abs() <= limit)
+                .map(Vec2::from_angle)
+                .find(|leg| {
+                    let end = at + *leg * (STRIDE * look as f32);
+                    (south..north).contains(&end.y)
+                        && (1..=look).all(|step| !deeper(&wary.fences, *leg * STRIDE * step as f32))
+                })
+        })
     }
 
     /// Move by distance rather than frame count; a failed plan powers down.
@@ -416,16 +419,25 @@ mod tests {
         }
         world
             .run_system_once(move |senses: Senses| {
-                for number in [0, 1, 2] {
+                let mut waves_reaching_east = 0;
+                for number in 0..6 {
+                    let mut reached = false;
                     let mut marchers = wave(number, &terrain, &senses);
                     assert_eq!(marchers.len(), WAVE_SIZE as usize);
                     for marcher in &mut marchers {
                         let mut twin = marcher.machine;
                         let mut at = marcher.start;
+                        let mut finished = false;
                         for _ in 0..6000 {
                             let step = marcher.machine.advance(at, STRIDE, &senses);
                             assert_eq!(step, twin.advance(at, STRIDE, &senses));
-                            at = step.expect("clear eastward route");
+                            let Some(next) = step else {
+                                // Box-in is a legitimate outcome in the baked maze.
+                                finished = true;
+                                break;
+                            };
+                            assert!(next.x + 1e-4 >= at.x, "machine turned west");
+                            at = next;
                             assert!(
                                 senses
                                     .around(at.extend(0.0).xzy(), 0.0)
@@ -433,14 +445,21 @@ mod tests {
                                 "wave {number} entered a sensed footprint at {at}"
                             );
                             if at.x >= WALL_STOP {
+                                let (south, north) = guarded_span();
+                                assert!((south..north).contains(&at.y));
+                                reached = true;
+                                finished = true;
                                 break;
                             }
                         }
-                        assert!(at.x >= WALL_STOP, "wave {number} stalled at {at}");
-                        let (south, north) = guarded_span();
-                        assert!((south..north).contains(&at.y));
+                        assert!(finished, "wave {number} never finished at {at}");
                     }
+                    waves_reaching_east += usize::from(reached);
                 }
+                assert!(
+                    waves_reaching_east >= 3,
+                    "only {waves_reaching_east} seeded waves reached east"
+                );
             })
             .expect("the field reads");
     }

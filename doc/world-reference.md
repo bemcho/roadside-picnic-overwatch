@@ -1895,8 +1895,8 @@ the stalker stands still.
   small lateral offsets, for clear dry ground. They walk over water beds,
   slopes and ruins alike, but share the Mutts' live `wariness` / `deeper`
   keep-out (the actual footprint, including linked bolts and its edge margin).
-  Each half-meter leg looks 4 m ahead, choosing the safe direction closest to
-  the seeded east heading. It must stay inside the guns' z span and cannot
+  Each half-meter leg looks 4 m ahead (1 m in a narrow passage), choosing
+  the safe direction closest to the seeded east heading. It must stay inside the guns' z span and cannot
   travel west; no safe direction, or 6 m of nearly sideways travel, powers it
   down rather than looping. A dormant sleeper is unsensed. On this baked
   table 683 of 773 anomalies (88.4%) are sensed initially; 687 if all four
