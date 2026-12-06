@@ -829,7 +829,7 @@ pub(super) fn controls_hint_shows(map_open: bool) -> bool {
 /// Shows the HUD's controls hint, and hides it under the open map.
 fn hide_hint_under_map(
     maps: Query<&Visibility, With<MapOverlay>>,
-    mut hint: Query<&mut Visibility, With<HudControls>>,
+    mut hint: Query<&mut Visibility, (With<HudControls>, Without<MapOverlay>)>,
 ) {
     let wanted = if controls_hint_shows(map_is_open(maps)) {
         Visibility::Inherited

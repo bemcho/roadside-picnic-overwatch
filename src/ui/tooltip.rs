@@ -65,7 +65,13 @@ pub(super) fn spawn_tooltip(hud: &mut ChildSpawnerCommands) {
 }
 
 type TooltipPanel<'w, 's> = (
-    Single<'w, 's, (&'static mut Node, &'static mut Visibility), With<Tooltip>>,
+    // `Without<MapOverlay>` keeps this write disjoint from the map's read in `MapPointer`.
+    Single<
+        'w,
+        's,
+        (&'static mut Node, &'static mut Visibility),
+        (With<Tooltip>, Without<MapOverlay>),
+    >,
     Query<'w, 's, (&'static mut Text, &'static TooltipLine)>,
 );
 
