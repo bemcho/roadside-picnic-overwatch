@@ -56,7 +56,12 @@ and `ColliderDumpPlugin` (`src/collider_dump.rs`), which does nothing unless
 and `PlaytestAidPlugin` (`src/playtest_aid.rs`), which does nothing unless
 `--place <kind> <x> <z>` or `--orders "x,z ..."` asks it to put a lured Mutt or
 machine (`world/wildlife/placed.rs`) or a still one for the guns down, or to
-queue waypoints for the stalker (`player/orders.rs`, `ScriptedOrders`).
+queue waypoints for the stalker (`player/orders.rs`, `ScriptedOrders`), or
+`--survey-all` asks it to survey every cell of the map (`world/places.rs`,
+`Explored::survey_all`), so a walk can judge the whole sheet by eye; it leaves
+`SitesFound` alone, so the sites the stalker has not come near stay covered,
+and it puts the run's saves off (`save::SavesOff`), so the fixture survey never
+reaches a save file.
 
 World dumps for the offline Julia tools are ignored tests, not game code
 (`src/dump.rs`, `world/dump.rs`, `player/vehicle/dump.rs`, `zone/dump.rs`,
@@ -1193,7 +1198,10 @@ Useful query relationships:
   fog texture of one texel per survey cell is redrawn only when the map opens
   or `Explored` changes; `ui/map_view.rs` (`MapView`: zoom `ZOOM_MIN` whole
   world to 4, 1 the painted map) scales and slides the whole
-  sheet for the wheel zoom and drag, and `ui/map_pins.rs` takes the open map's
+  sheet for the wheel zoom, the drag and the arrow keys (half the visible sheet
+  a second, three times that with Shift, clamped as a drag is; `MapArrows`
+  stands down for a whole cut scene, its first frame included), and
+  `ui/map_pins.rs` takes the open map's
   clicks and keys for the player's pins (`world::MapMarks`, saved as `mark`
   lines),
 - the locator ring (`ui/locator.rs`) is a world-space mesh, not a UI node: each

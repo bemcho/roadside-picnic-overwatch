@@ -70,7 +70,8 @@ stalker's world position (X, Y, Z in meters; Y is up).
   restarts from Arthur
 - **Mouse wheel** — zoom from over the shoulder out to the whole map; pitch steepens with zoom
 - **Right mouse drag** — rotate the camera
-- **Arrow keys / middle drag / screen edges** — roam the camera freely
+- **Arrow keys / middle drag / screen edges** — roam the camera freely, except
+  with the map open: then the arrows slide the map and the roam stands down
 - **P** — toggle the free camera (hold the view where it is) and following the stalker
 - **C** — find the stalker: the camera returns to following them from wherever it roams
 - **Mouse pointer** — hover over a site, landmark, building, water, creature,
@@ -88,7 +89,11 @@ stalker's world position (X, Y, Z in meters; Y is up).
   lightning triangle, "THE QUARRY" and the Ridge's peaks and foothills -- are painted from
   the first frame. Over
   the open map: **mouse wheel** zooms it around the pointer (whole map to a
-  quarter of its width), a **left drag** slides it, **right click** drops your
+  quarter of its width), a **left drag** or the **arrow keys** slides it (the
+  arrows half the visible sheet a second, three times that with **Shift**; a
+  cut scene takes the arrows and M until it ends; nothing slides while a pin's
+  note is being typed, and a drag in flight stops when a note opens over it),
+  **right click** drops your
   own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
   **Esc** drops the pin; WASD, Q, N and M are note letters while it is open),
   right click on a pin rubs it out, a left drag on one moves it. Up to 64
@@ -141,7 +146,14 @@ stalker's world position (X, Y, Z in meters; Y is up).
   still in a Perimeter gun's sight; `--orders` queues world waypoints for the
   stalker as if Shift-clicked, the first at once. `--carry-load 0|0.5|1` is a
   native playtest fixture overriding the current carried-capacity policy;
-  it logs actual footstep sinks and action changes for measurement.
+  it logs actual footstep sinks and action changes for measurement. `--survey-all`
+  surveys every cell of the map, so a walk can judge the whole sheet by eye (its
+  paper, its own painted marks, and the smoke left over the sites the stalker has
+  not come near) without walking the Zone: it fills `Explored` (so the shroud
+  lifts with it) and leaves `SitesFound` alone, so the site covers stay. Saves
+  are off for the run (`save::SavesOff`, one `info!` line says so): no writer
+  persists that survey, not the autosave, an F5 slot or F12, though the run
+  still loads.
   `walk.sh` passes them after `--`.
 
 ## Local avatar collision bridge (native)
@@ -438,7 +450,7 @@ src/
 ├── save/            # seven save slots, their text format, loading in place, the autosave
 ├── frame_trace.rs   # --trace-frames: one CSV row per frame (native only)
 ├── collider_dump.rs # --dump-colliders: sweep the map, write every collider (native only)
-├── playtest_aid.rs  # --place / --orders: stage creatures and waypoints for playtests (native only)
+├── playtest_aid.rs  # --place / --orders / --survey-all: stage creatures, waypoints and a full survey (native only)
 ├── dump.rs          # world dumps for the offline tools (ignored tests; tests only)
 ├── assets/          # asset path constants + startup preload handles
 ├── audio/           # synthesized ambience, effects, positional creature cues
