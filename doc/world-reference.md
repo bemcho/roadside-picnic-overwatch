@@ -1724,14 +1724,23 @@ the stalker stands still.
   its light also reaches the stash locker standing just west of the poster).
   Its original
   ink sketches and typewritten look, sound and behaviour of all ten anomalies
-  are baked into one image on a static mesh. The field notes warn that some
-  anomalies give no sign before something falls in. The frame sits within the wall's existing collision clearance, and
-  the aisle, exhibits and vehicle route stay open. The copy is
+  are baked into one image on a static mesh. Every row's SOUND cell gives the
+  hush radius `zone::senses::hush` makes, measured from the anomaly's edge,
+  naming the birds as well for the grinder, the bald and a bolt (30 m in its
+  1.5 s warning and the 5 s after a strike), and the grinder hushes on while
+  it settles; the subtitle keeps the insects to the Zone. The four pale
+  kinds (cobweb, merry ghost, shadow, crawling shimmer) open their LOOK with
+  "Some", because `tells::shows_tell` hides two rows in three, and the footer
+  warns that some anomalies give no sign before something falls in. The frame
+  sits within the wall's existing collision clearance, and the aisle, exhibits
+  and vehicle route stay open. The copy is
   `ui::text::ANOMALY_POSTER`; after editing it, run
   `python3 tools/bake_hangar_poster.py` (Pillow and Liberation Mono) and
   `python3 tools/bake_hangar_poster.py --check`. A JPEG comment fingerprints
   the copy so the Rust tests catch a stale image; the bake check also compares
-  the rendered image. The preloaded 2400 × 1600 sRGB JPEG gets clamped
+  the rendered image, and `python3 tools/test_bake_hangar_poster.py` wraps
+  every cell by the baker's own 775 px rule and fails one that would overrun
+  its card. The preloaded 2400 × 1600 sRGB JPEG gets clamped
   anisotropic sampling and a mip chain once on load. With a free GPU slot,
   `cargo test world::base::poster_visual::capture_hangar_poster_without_a_window
   -- --ignored --nocapture` captures the real poster, shell and exhibit rows,
@@ -2333,7 +2342,7 @@ the stalker stands still.
   | Kind | Look | Sound | Behaviour |
   |---|---|---|---|
   | Bald | weeds, grass and reeds pressed outwards; metal scraps squashed thin | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach; its thrum is heard 3 to 15 m from its edge by its size |
-  | Grinder | stems bent into a spiral, wrung sheet metal; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
+  | Grinder | stems bent into a spiral, wrung sheet metal; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; a hush in the ambience armed or spent | lets a nut pass; wrings the living, then lies spent 600 s |
   | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
   | Burning fluff | 18 white tufts drifting on the `Wind`; pillars of vapor rising from the patch (see below) | silent | burns the unsuited |
   | Silver cobweb | threads that show after 1.5 s within 6 m in the dim | a dry crackle when torn | the heart stops later |

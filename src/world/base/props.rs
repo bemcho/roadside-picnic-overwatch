@@ -587,6 +587,37 @@ mod tests {
         }
     }
 
+    /// The poster's ten rows as (kind, name, look, sound, behaviour).
+    fn poster_rows() -> Vec<[&'static str; 5]> {
+        crate::ui::text::ANOMALY_POSTER
+            .lines()
+            .filter_map(|line| {
+                let fields: Vec<_> = line.split('|').collect();
+                <[&str; 5]>::try_from(fields).ok()
+            })
+            .collect()
+    }
+
+    /// Whether `sound` gives `radius` as a whole number of metres from the
+    /// anomaly's edge: the digits right before the phrase, read as one token,
+    /// so an 18 m never passes for an 8 m.
+    fn quotes_edge_radius(sound: &str, radius: f32) -> bool {
+        let digits = format!("{radius:.0}");
+        sound.match_indices(" m from its edge").any(|(at, _)| {
+            sound[..at]
+                .split(|c: char| !c.is_ascii_digit())
+                .next_back()
+                .is_some_and(|token| token == digits)
+        })
+    }
+
+    /// Whether `kind`'s tell can be hidden at all, read from the predicate the
+    /// Zone really uses: a kind is pale when `tells::shows_tell` shows nothing
+    /// on some row of it.
+    fn pale(kind: crate::zone::AnomalyKind) -> bool {
+        (0..=u16::MAX).any(|index| !crate::zone::shows_tell(kind, index))
+    }
+
     #[test]
     fn anomaly_poster_table_covers_every_kind_once_with_all_three_tells() {
         let rows: Vec<_> = crate::ui::text::ANOMALY_POSTER
@@ -603,6 +634,108 @@ mod tests {
                 matches[0][1..].iter().all(|field| !field.trim().is_empty()),
                 "{kind:?} needs a name, look, sound and behaviour"
             );
+        }
+    }
+
+    /// The poster names the hush `zone::senses::hush` really makes: every
+    /// kind's insects radius, from its edge, with the birds added for the
+    /// grinder, the bald and a bolt, and the insects' Zone-only home in the
+    /// subtitle. A hush that outlives the moment it starts is not worded as
+    /// that moment's own.
+    #[test]
+    fn anomaly_poster_hush_lines_quote_the_code() {
+        use crate::zone::AnomalyKind;
+        use crate::zone::senses::{Stir, hush};
+
+        let poster = crate::ui::text::ANOMALY_POSTER;
+        assert!(
+            poster.contains("BIRDS AND INSECTS HUSH NEAR AN ANOMALY")
+                && poster.contains("INSECTS IN THE ZONE ONLY"),
+            "the poster must say which stems hush, and that the insects are the Zone's"
+        );
+        for kind in AnomalyKind::ALL {
+            let stir = match kind {
+                AnomalyKind::Lightning => Stir::Warning { left: 1.0 },
+                AnomalyKind::MerryGhost => Stir::Active,
+                _ => Stir::Armed,
+            };
+            let hush = hush(kind, stir);
+            let row = poster_rows()
+                .into_iter()
+                .find(|fields| fields[0] == format!("{kind:?}"))
+                .expect("every kind has a poster row");
+            let sound = row[3].to_lowercase();
+            assert!(
+                quotes_edge_radius(&sound, hush.insects),
+                "{kind:?}'s sound must give the insects' {:.0} m hush, got {sound:?}",
+                hush.insects
+            );
+            if hush.birds > 0.0 {
+                assert!(
+                    sound.contains("both hush"),
+                    "{kind:?} hushes the birds too; its sound must say both, got {sound:?}"
+                );
+            } else {
+                assert!(
+                    sound.contains("insects hush") && !sound.contains("both"),
+                    "{kind:?} hushes only the insects; its sound must say so, got {sound:?}"
+                );
+            }
+        }
+        // The grinder hushes on while it settles, and a bolt's 30 m covers
+        // its 1.5 s warning and the 5 s after it strikes.
+        let sound = |kind: AnomalyKind| {
+            poster_rows()
+                .into_iter()
+                .find(|fields| fields[0] == format!("{kind:?}"))
+                .expect("every kind has a poster row")[3]
+                .to_lowercase()
+        };
+        assert_eq!(
+            hush(AnomalyKind::MeatGrinder, Stir::Fed { ago: 1.0 }),
+            hush(AnomalyKind::MeatGrinder, Stir::Armed),
+            "the grinder hushes the same while it settles"
+        );
+        assert!(
+            !sound(AnomalyKind::MeatGrinder).contains("when armed"),
+            "the grinder hushes on while it settles, so its sound must not gate the hush on being armed"
+        );
+        assert_eq!(
+            hush(AnomalyKind::Lightning, Stir::Warning { left: 1.0 }),
+            hush(AnomalyKind::Lightning, Stir::Struck { ago: 1.0 }),
+            "a bolt hushes before and after it strikes"
+        );
+        assert!(
+            sound(AnomalyKind::Lightning).contains("around each strike"),
+            "a bolt hushes before and after it strikes, so its sound must say around each strike"
+        );
+    }
+
+    /// A kind is hedged on the poster ("Some") exactly when
+    /// `tells::shows_tell` can hide its tell: two rows in three of the pale
+    /// kinds show no look at all, while the forces and the jelly always show
+    /// theirs.
+    #[test]
+    fn anomaly_poster_says_no_more_than_the_eye_is_shown() {
+        use crate::zone::AnomalyKind;
+
+        for kind in AnomalyKind::ALL {
+            let row = poster_rows()
+                .into_iter()
+                .find(|fields| fields[0] == format!("{kind:?}"))
+                .expect("every kind has a poster row");
+            let look = row[2];
+            if pale(kind) {
+                assert!(
+                    look.starts_with("Some "),
+                    "{kind:?} can hide its tell; its look must say so, got {look:?}"
+                );
+            } else {
+                assert!(
+                    !look.contains("Some "),
+                    "{kind:?} always shows its tell; its look must not hedge, got {look:?}"
+                );
+            }
         }
     }
 
