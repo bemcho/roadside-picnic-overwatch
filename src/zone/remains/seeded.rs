@@ -80,11 +80,19 @@ mod tests {
     #[test]
     fn seeded_remains_ids_and_placements_are_stable() {
         let terrain = Terrain::new();
-        let a = crate::world::dressing::seeded_index(&terrain);
-        let b = crate::world::dressing::seeded_index(&terrain);
-        assert_eq!(a, b);
-        assert_eq!(a.values().map(Vec::len).sum::<usize>(), 225);
-        assert_eq!(a.values().map(Vec::len).max(), Some(6));
+        let a = crate::world::dressing::tile_index(&terrain);
+        let b = crate::world::dressing::tile_index(&terrain);
+        assert_eq!(a.len(), b.len());
+        for (key, tile) in &a {
+            assert_eq!(tile.seeded, b[key].seeded);
+            assert!(
+                tile.seeded
+                    .iter()
+                    .all(|(piece, _)| crate::world::dressing::tile_of(piece.row.at) == *key)
+            );
+        }
+        assert_eq!(a.values().map(|tile| tile.seeded.len()).sum::<usize>(), 225);
+        assert_eq!(a.values().map(|tile| tile.seeded.len()).max(), Some(6));
         let mut ids = HashSet::new();
         let anomalies = placements(&terrain);
         for piece in PIECES {

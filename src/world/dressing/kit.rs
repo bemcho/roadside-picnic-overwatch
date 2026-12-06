@@ -197,13 +197,14 @@ impl DressingKit {
         )]))
     }
 
-    #[cfg(all(test, not(target_arch = "wasm32")))]
-    pub(super) fn test_seeded_kit() -> Self {
+    #[cfg(test)]
+    pub(super) fn test_seeded_kit(extra: impl IntoIterator<Item = Look>) -> Self {
         Self(
             crate::zone::remains::seeded::PIECES
                 .iter()
-                .flat_map(|piece| {
-                    let look = piece.row.look;
+                .map(|piece| piece.row.look)
+                .chain(extra)
+                .flat_map(|look| {
                     let mut kit = Self::test_kit(look);
                     if let Look::Prop(prop) = look
                         && prop.model().far.is_some()

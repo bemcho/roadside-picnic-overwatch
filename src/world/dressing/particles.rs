@@ -132,6 +132,7 @@ impl MaterialExtension for LeafWind {
 }
 
 #[derive(Resource)]
+#[cfg_attr(test, derive(Default))]
 pub(super) struct LeafKit {
     mesh: Handle<Mesh>,
     material: Handle<LeafMaterial>,

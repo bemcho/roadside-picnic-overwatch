@@ -2472,7 +2472,8 @@ the stalker stands still.
   five have no clear group within 10 m. No seeded hint has a collider or
   a collectible ID. The scorch is an atlas quad tilted to local ground,
   0.08 m up. At Zone entry each baked row samples `Terrain::mesh_height_at`
-  once for its pose and joins the dressing index by 128 m tile. The
+  once for its pose and joins the same 128 m tile index as models and
+  particles, including tiles with neither of those. The
   existing dressing stream admits at most one tile per frame, within two
   tiles of an anchor: at most six additional pieces, twelve mesh entities
   (near/far tiers), plus the shared tile parent if new. A single anchor's
@@ -2813,9 +2814,10 @@ the stalker stands still.
   Rust tables, never parsed at runtime (fixed data; no file system on the
   web; type-checked against `ZoneProp`/`ZoneDecal`; `DIGEST`, FNV-1a over
   the rows, fails a test on a hand edit). The rows are sorted by 128 m
-  tile; `DressingPlugin` streams them around every `StreamAnchor` within 2
-  tiles (one tile spawned a frame, nearest first; tiles leaving are
-  despawned), each item grounded on the lowest `mesh_height_at` under its
+  tile; at Zone entry `tile_index` joins their ranges with particle spots
+  and cached seeded remains poses. `DressingPlugin` streams that union
+  around every `StreamAnchor` within 2 tiles (one tile spawned a frame,
+  nearest first; tiles leaving are despawned whole), each model item grounded on the lowest `mesh_height_at` under its
   collider's footprint corners plus its baked rise (quarry machines sunk
   0.8 m, searchlights on the tower roof at 8.76 m, wall marks at 1.6 m;
   any other row's rise is the 8 m dump grid's error and dropped). Tiers by size

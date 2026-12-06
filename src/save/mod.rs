@@ -1118,6 +1118,7 @@ mod tests {
             log
         );
 
+        // Admit through the union loader (models, particles and seeded remains).
         let tile = crate::world::dressing::stage_seeded_tile(&mut app);
         app.world_mut()
             .resource_mut::<Messages<ProgressSaved>>()
