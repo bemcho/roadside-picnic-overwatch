@@ -2783,7 +2783,7 @@ frame; the precalculate-once inventory lists it as not baked yet.
 | `toggle_map` -> `update_map` -> `fly_map_birds` | Update, Running | Map marker and fog texture |
 | `update_hud_stats`, `update_hud_weather` | Update, Running | Zone counters, clock and weather line |
 | `update_fps`, `update_hud_position` | Update, InGame (also paused) | Upper-right FPS and X/Y/Z |
-| `update_vehicle_prompt`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, tooltip panel, ring vertices |
+| `update_vehicle_prompt`, `hide_hint_under_map`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, the controls hint's visibility, tooltip panel, ring vertices |
 | `spawn_pause_menu` / `despawn_pause_menu` | OnEnter/OnExit(Paused) | Pause overlay |
 
 Every displayed string lives in `ui/text.rs`: "Kept in one place so they can
@@ -2810,7 +2810,16 @@ flowchart TD
 
 "A described thing first (even inside a building's outline), then the nearest
 building or site, then named ground" (`tooltip.rs:148-149`). "Places outside
-the surveyed land show only what kind of place they are" (`:3`).
+the surveyed land show only what kind of place they are" (`:3`). The open map
+is not the world: `tooltip_steps_aside` hides the panel while the map is open
+and the pointer lies on its frame (`map::pointer_over_frame` over the frame's
+laid-out `ComputedNode` size and `UiGlobalTransform` centre, so the frame the
+map opens is right and no stale `RelativeCursorPosition` is read; it is the
+previous frame's layout, because UI layout runs after `VisibilityPropagate` and
+the panel must hide before it: a resize with the map open tests one old
+rectangle for one frame). Off the
+frame, on the dark bands round it, the world is described as before; a pin's
+note and the map's hint line are the map's own writing and are untouched.
 
 **The map** (M, `ui/map.rs`): a UI overlay over the baked world sheet
 (`textures/ui/roadside_map_world.png`: 1440 px square, the painted

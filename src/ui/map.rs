@@ -271,6 +271,18 @@ pub(super) fn world_at(map_share: Vec2) -> Vec2 {
     sheet_world(map_share * SHEET_SIZE)
 }
 
+/// Whether the window's pointer lies on the map's frame, from the frame's
+/// laid-out size and its centre on the window (physical pixels, as `bevy_ui`
+/// lays them out). The frame is never rotated or scaled, so the rectangle round
+/// it is its whole shape; a frame not laid out yet (a zero size) holds nothing.
+/// The world's hover description gives that ground up while the map is open
+/// (`ui/tooltip.rs`), so it asks this rather than reading
+/// `RelativeCursorPosition`: that is written only for visible nodes, and is a
+/// frame stale on the frame the map opens.
+pub(crate) fn pointer_over_frame(size: Vec2, centre: Vec2, pointer: Vec2) -> bool {
+    size.min_element() > 0.0 && (pointer - centre).abs().cmple(size / 2.0).all()
+}
+
 pub(super) fn spawn_map(
     mut commands: Commands,
     server: Res<AssetServer>,
@@ -759,6 +771,39 @@ pub(super) fn fly_map_birds(time: Res<Time>, mut birds: Query<(&MapBird, &mut No
 mod tests {
     use super::*;
     use crate::world::map;
+
+    #[test]
+    fn a_pointer_lies_on_the_frame_only_inside_its_laid_out_rectangle() {
+        let size = Vec2::new(1030.0, 620.0);
+        let centre = Vec2::new(640.0, 360.0);
+        // The middle, and a pixel inside every corner.
+        assert!(pointer_over_frame(size, centre, centre));
+        for inside in [
+            centre + Vec2::new(-size.x / 2.0 + 1.0, -size.y / 2.0 + 1.0),
+            centre + Vec2::new(size.x / 2.0 - 1.0, -size.y / 2.0 + 1.0),
+            centre + Vec2::new(-size.x / 2.0 + 1.0, size.y / 2.0 - 1.0),
+            centre + Vec2::new(size.x / 2.0 - 1.0, size.y / 2.0 - 1.0),
+        ] {
+            assert!(
+                pointer_over_frame(size, centre, inside),
+                "{inside} is on it"
+            );
+        }
+        // A pixel beyond any edge is the world's again.
+        for outside in [
+            centre + Vec2::new(-size.x / 2.0 - 1.0, 0.0),
+            centre + Vec2::new(size.x / 2.0 + 1.0, 0.0),
+            centre + Vec2::new(0.0, -size.y / 2.0 - 1.0),
+            centre + Vec2::new(0.0, size.y / 2.0 + 1.0),
+        ] {
+            assert!(
+                !pointer_over_frame(size, centre, outside),
+                "{outside} is off it"
+            );
+        }
+        // A frame `bevy_ui` has not laid out yet covers no pointer at all.
+        assert!(!pointer_over_frame(Vec2::ZERO, centre, centre));
+    }
 
     #[test]
     fn the_map_projection_round_trips_and_spans_the_sheet() {

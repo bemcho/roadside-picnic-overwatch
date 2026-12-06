@@ -25,7 +25,8 @@ Themes: exploration, survival, anomaly physics, artifact hunting, atmospheric dr
 The upper-right in-game HUD shows the smoothed frame rate and, under it, the
 stalker's world position (X, Y, Z in meters; Y is up). The bottom-left hint
 (`controls_hint` in `ui/text.rs`) names every key that has no prompt of its own:
-add a new key there.
+add a new key there. It stands aside while the map is open (the map has a hint
+line of its own under it).
 
 ## Controls
 
@@ -94,7 +95,8 @@ add a new key there.
 - **P** — toggle the free camera (hold the view where it is) and following the stalker
 - **C** — find the stalker: the camera returns to following them from wherever it roams
 - **Mouse pointer** — hover over a site, landmark, building, water, creature,
-  the car or an exhibit for its description (unsurveyed places show only their kind)
+  the car or an exhibit for its description (unsurveyed places show only their kind);
+  while the map is open, only off its frame: the sheet takes the pointer there
 - **T** (hold) — time-lapse the day/night cycle (40× speed)
 - **Esc** — pause / resume. To exit, click **Quit**, then **Quit** again to confirm; during a Chapter 1 or 4 cut scene, **Esc** or
   **Enter** skips it
