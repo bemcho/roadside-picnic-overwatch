@@ -2398,7 +2398,25 @@ the stalker stands still.
   choose admission (15% candidates for ordinary kinds; all candidates for rare
   kinds), bearing and yaw. A group is omitted if its whole recipe cannot fit.
   `tools/bake_seeded_remains.py` bakes once from the save-order world dump
-  (including linked bolt segments), terrain masks and completed collider sweep:
+  (including linked bolt segments), terrain masks and completed collider
+  sweep. Regenerate from a single revision in an exclusively owned build checkout (or the serialized build
+  queue):
+
+  ```sh
+  export WORLD_DUMP_DIR="$PWD/target/world-dump"
+  export CARGO_TARGET_DIR="$PWD/target" CARGO_BUILD_BUILD_DIR="$PWD/target"
+  mkdir -p "$WORLD_DUMP_DIR"
+  cargo test --release dump_ -- --ignored
+  cargo run --profile playtest -- --dump-colliders "$WORLD_DUMP_DIR/colliders.csv"
+  python3 tools/bake_seeded_remains.py "$WORLD_DUMP_DIR" "$WORLD_DUMP_DIR/colliders.csv"
+  ```
+
+  The generator reads the dump's `anomalies.csv`, `masks/{meta.json,field.bin,masks.bin}`,
+  `dressing_pillars.csv` and the specified complete collider sweep. Its
+  generated header records the source revisions and a 64-bit FNV-1a digest
+  of the canonical anomaly CSV data lines (one LF after each row, no
+  header or comments). The live placement test recomputes the same text and
+  digest, so a changed or appended anomaly requires a rebake.
 
   | Kind | Rows | Pieces per group |
   |---|---:|---|
@@ -2413,9 +2431,16 @@ the stalker stands still.
   | Heat patch | 13 | Burst bottles, bird carcass |
   | Crawling shimmer | 8 | Metal scrap, cracked mask at home footprint |
 
-  Placement is 2–4 m beyond the footprint edge (or a translated grinder
-  cluster), at least 1 m off every other footprint, away from roads, deep
-  water, woods, the base and static collider pillars (1.1 m buffer).
+  Placement targets 2–4 m radially from the footprint rim; the actual
+  distance to the owning footprint is 1–4 m (linked bolt segments can
+  shorten it), except for the two cases below. Each piece is at least 1 m
+  off every other footprint, away from roads, deep
+  water, woods, the hangar yard and static collider pillars (1.1 m bake
+  buffer). Rare kinds may lie in a site's clearance mask, but not on its
+  solids. The live placement regression checks the Zone/yard and terrain
+  masks, actual linked footprint edges and posed site, scenery, rock and
+  dressing pillars (1.1 m clearance with 1 cm tolerance for dump rounding,
+  without streaming the world).
   The bake rejects steep or wet terrain using a conservative four-by-four
   sample neighborhood. The only permitted overlaps with the owning
   anomaly are:
@@ -2432,12 +2457,13 @@ the stalker stands still.
   translate together onto their verges, preserving their pattern; the other
   five have no clear group within 10 m. No seeded hint has a collider or
   a collectible ID. The scorch is an atlas quad tilted to local ground,
-  0.06 m up. At Zone entry each baked row samples `Terrain::mesh_height_at`
+  0.08 m up. At Zone entry each baked row samples `Terrain::mesh_height_at`
   once for its pose and joins the dressing index by 128 m tile. The
   existing dressing stream admits at most one tile per frame, within two
   tiles of an anchor: at most six additional pieces, twelve mesh entities
   (near/far tiers), plus the shared tile parent if new. A single anchor's
-  densest 5×5 neighborhood holds 29 pieces (at most 58 meshes); their shared
+  densest 5×5 neighborhood is centred on tile (-1, -1) and holds 33 pieces
+  (59 mesh entities, regression-tested from the rows); their shared
   models follow the small-prop catalogue budgets, and no new GLB is loaded.
   Position and identity are unaffected by death, load, or tile admission,
   and never use the victim log or its 24-group cap. See **Zone models** and

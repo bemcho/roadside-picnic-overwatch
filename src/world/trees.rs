@@ -158,6 +158,16 @@ fn footprint_base(
     (high - low <= MAX_FOOTPRINT_RISE).then_some(low)
 }
 
+#[cfg(test)]
+pub(super) fn posed_tree_pillars(terrain: &Terrain, tile: IVec2) -> Vec<Pillar> {
+    let mut pillars = Vec::new();
+    for site in tree_sites(terrain, tile) {
+        pillars
+            .extend(Collider(MODELS[site.model].1).posed(&GlobalTransform::from(site.transform)));
+    }
+    pillars
+}
+
 /// Spawns every vegetation cluster as a child of `parent`, sharing one scene and
 /// using its pillars for collision.
 pub(super) fn spawn_trees(

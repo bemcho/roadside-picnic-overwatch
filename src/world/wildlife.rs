@@ -34,6 +34,9 @@ use super::{WorldRoot, detail_range};
 
 const SKY_FLOCK_MULTIPLIER: usize = 5;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(super) use {bodies::Lies, feral_dog::FallenDogGround, mutants::MutantSlot};
+
 pub(super) use downed::{Downed, fell_downed};
 pub(super) use feral_dog::{
     animate_dogs, ground_fallen_dogs, pose_dogs, preload_dog, prepare_dog, wring_dogs,

@@ -197,6 +197,29 @@ impl DressingKit {
         )]))
     }
 
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    pub(super) fn test_seeded_kit() -> Self {
+        Self(
+            crate::zone::remains::seeded::PIECES
+                .iter()
+                .flat_map(|piece| {
+                    let look = piece.row.look;
+                    let mut kit = Self::test_kit(look);
+                    if let Look::Prop(prop) = look
+                        && prop.model().far.is_some()
+                        && let Some(LookKit {
+                            draw: Draw::Mesh { far, .. },
+                            ..
+                        }) = kit.0.get_mut(&look)
+                    {
+                        *far = Some((Handle::default(), Handle::default()));
+                    }
+                    kit.0
+                })
+                .collect(),
+        )
+    }
+
     /// The look's kit; `None` when its file failed to load.
     pub fn look(&self, look: Look) -> Option<&LookKit> {
         self.0.get(&look)

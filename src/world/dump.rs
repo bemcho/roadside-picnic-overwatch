@@ -64,6 +64,30 @@ impl Ground {
     }
 }
 
+/// Posed static clearance available without loading scenes or streaming models.
+pub(crate) fn seeded_clearance_pillars(
+    terrain: &Terrain,
+    spots: impl Iterator<Item = Vec2>,
+) -> Vec<super::collision::Pillar> {
+    let mut pillars = sites::posed_site_pillars();
+    pillars.extend(super::rocks::posed_rock_pillars(terrain));
+    pillars.extend(
+        dressing::posed_rows(terrain)
+            .into_iter()
+            .flat_map(|(_, pillars)| pillars),
+    );
+    let tiles: std::collections::HashSet<_> = spots
+        .flat_map(|at| {
+            let tile = dressing::tile_of(at);
+            (-1..=1).flat_map(move |z| (-1..=1).map(move |x| tile + IVec2::new(x, z)))
+        })
+        .collect();
+    for tile in tiles {
+        pillars.extend(super::scenery::posed_scenery_pillars(terrain, tile));
+    }
+    pillars
+}
+
 /// The rendered ground's slope (rise over run) at `at`.
 pub(crate) fn grade(terrain: &Terrain, at: Vec2) -> f32 {
     let rise = |step: Vec2| terrain.mesh_height_at(at + step) - terrain.mesh_height_at(at - step);

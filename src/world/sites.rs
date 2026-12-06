@@ -1190,6 +1190,16 @@ fn reveal_full_site(
     }
 }
 
+#[cfg(test)]
+pub(super) fn posed_site_pillars() -> Vec<Pillar> {
+    let mut pillars = Vec::new();
+    for site in LANDMARKS {
+        pillars.extend(Collider(site.solids()).posed(&GlobalTransform::from(site.pose())));
+    }
+    pillars.extend(Collider(TRAIN_PILLARS).posed(&GlobalTransform::from(train_pose())));
+    pillars
+}
+
 pub(super) fn spawn_solids(parent: &mut ChildSpawnerCommands, tile: IVec2) {
     for site in LANDMARKS {
         if (site.center / TILE_SIZE).floor().as_ivec2() == tile {

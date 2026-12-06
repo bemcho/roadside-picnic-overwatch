@@ -6,6 +6,37 @@ use crate::zone::field::footprint_offset;
 use crate::zone::placements;
 
 #[test]
+fn seeded_streaming_neighborhood_budget() {
+    let mut tiles = HashMap::<IVec2, (usize, usize)>::default();
+    for piece in PIECES {
+        let (pieces, meshes) = tiles.entry(tile_of(piece.row.at)).or_default();
+        *pieces += 1;
+        *meshes += match piece.row.look {
+            Look::Prop(prop) => 1 + usize::from(prop.model().far.is_some()),
+            Look::Symbol(_) => 1,
+            _ => panic!("unexpected seeded look"),
+        };
+    }
+    let centers: Vec<_> = tiles.keys().copied().collect();
+    let mut max_pieces = 0;
+    let mut max_meshes = 0;
+    let mut documented_center = (0, 0);
+    for center in neighborhoods(&centers, STREAM_TILES) {
+        let (pieces, meshes) = neighborhoods(&[center], STREAM_TILES)
+            .filter_map(|tile| tiles.get(&tile))
+            .fold((0, 0), |(p, m), (pieces, meshes)| (p + pieces, m + meshes));
+        max_pieces = max_pieces.max(pieces);
+        max_meshes = max_meshes.max(meshes);
+        if center == IVec2::new(-1, -1) {
+            documented_center = (pieces, meshes);
+        }
+    }
+    assert_eq!(tiles.values().map(|&(pieces, _)| pieces).max(), Some(6));
+    assert_eq!((max_pieces, max_meshes), (33, 59));
+    assert_eq!(documented_center, (33, 59));
+}
+
+#[test]
 fn the_baked_rows_match_their_digest() {
     assert_ne!(rows::SOURCE, "", "baked from a DressingLab run");
     assert_eq!(bake::digest(&ROWS), rows::DIGEST, "rows.rs was hand-edited");

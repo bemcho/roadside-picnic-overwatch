@@ -618,6 +618,70 @@ pub(crate) fn seeded_index(terrain: &Terrain) -> HashMap<IVec2, Vec<(SeededPiece
     index
 }
 
+/// Exercise the real tile admission system in a save-writer test app, with
+/// catalogue handles stubbed so neither a renderer nor asset IO is needed.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn stage_seeded_tile(app: &mut App) -> IVec2 {
+    let piece = PIECES.first().expect("seeded table");
+    let tile = tile_of(piece.row.at);
+    let world = app.world_mut();
+    let seeded = seeded_index(world.resource::<Terrain>());
+    let root = world
+        .spawn((Transform::IDENTITY, Visibility::default()))
+        .id();
+    world.spawn((
+        StreamAnchor,
+        Transform::from_translation(piece.row.at.extend(0.0).xzy()),
+    ));
+    app.insert_resource(DressingKit::test_seeded_kit())
+        .insert_resource(DressingTiles {
+            root,
+            index: TILES.iter().map(|tile| (tile.key(), *tile)).collect(),
+            seeded,
+            active: HashMap::default(),
+        })
+        .add_systems(PreUpdate, stream_dressing);
+    tile
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn assert_seeded_tile_inert(world: &mut World, tile: IVec2) {
+    use super::wildlife::{Downed, FallenDogGround, Lies, MutantSlot, Swarm};
+    use crate::zone::{collect::Collectible, remains::seeded::SeededId};
+    let admitted: Vec<_> = world
+        .query::<(Entity, &SeededId)>()
+        .iter(world)
+        .map(|(entity, id)| (entity, *id))
+        .collect();
+    let expected: Vec<_> = PIECES
+        .iter()
+        .filter(|p| tile_of(p.row.at) == tile)
+        .map(|p| p.id)
+        .collect();
+    assert!(!expected.is_empty());
+    assert_eq!(admitted.len(), expected.len());
+    for (entity, id) in admitted {
+        assert!(expected.contains(&id));
+        let item = world.entity(entity);
+        assert!(item.contains::<Mesh3d>(), "admitted {id:?}");
+        let mut stack = vec![entity];
+        while let Some(entity) = stack.pop() {
+            let item = world.entity(entity);
+            assert!(!item.contains::<Collectible>());
+            assert!(!item.contains::<Carryable>());
+            assert!(!item.contains::<Collider>());
+            assert!(!item.contains::<Lies>());
+            assert!(!item.contains::<Downed>());
+            assert!(!item.contains::<FallenDogGround>());
+            assert!(!item.contains::<MutantSlot>());
+            assert!(!item.contains::<Swarm>());
+            if let Some(children) = item.get::<Children>() {
+                stack.extend(children.iter());
+            }
+        }
+    }
+}
+
 /// Lays the hangar's loose props (`base::LOOSE_PROPS`) once, with the same
 /// look, tooltip and `Carryable` a baked row gets; a big one stands solid.
 /// A look the kit lacks is skipped, as in the tiles.

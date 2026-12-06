@@ -1096,6 +1096,58 @@ mod tests {
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
+    fn admitting_seeded_remains_keeps_the_save_unchanged() {
+        let _turn = saves_folder();
+        let folder = test_folder();
+        let _ = std::fs::remove_dir_all(&folder);
+        let _saves = TestSaves(folder.clone());
+        let slot = Slot::Player(6);
+        let file = folder.join("saves").join(slot.file_name());
+
+        let mut app = saving_app();
+        let mut log = progress_sample().remains;
+        log.fall(17);
+        app.insert_resource(log.clone());
+        app.world_mut().write_message(SaveTo(slot));
+        app.update();
+        let before = std::fs::read_to_string(&file).expect("baseline save");
+        assert_eq!(
+            Progress::from_text(&before)
+                .expect("baseline progress")
+                .remains,
+            log
+        );
+
+        let tile = crate::world::dressing::stage_seeded_tile(&mut app);
+        app.world_mut()
+            .resource_mut::<Messages<ProgressSaved>>()
+            .clear();
+        app.world_mut().write_message(SaveTo(slot));
+        app.update();
+        crate::world::dressing::assert_seeded_tile_inert(app.world_mut(), tile);
+        assert!(
+            !app.world().resource::<Messages<ProgressSaved>>().is_empty(),
+            "save written after admission"
+        );
+        assert_eq!(*app.world().resource::<RemainsLog>(), log);
+        let after = std::fs::read_to_string(&file).expect("save after streaming");
+        // The writer stamps wall-clock seconds; every other byte must match.
+        let without_timestamp = |text: &str| {
+            text.split_inclusive('\n')
+                .filter(|line| !line.starts_with("saved "))
+                .collect::<String>()
+        };
+        assert_eq!(without_timestamp(&before), without_timestamp(&after));
+        assert_eq!(
+            Progress::from_text(&after)
+                .expect("streamed progress")
+                .remains,
+            log
+        );
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
     fn saves_off_writes_no_file_until_the_aid_is_gone() {
         let _turn = saves_folder();
         let folder = test_folder();

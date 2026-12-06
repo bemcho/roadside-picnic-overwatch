@@ -17,6 +17,8 @@ pub(crate) struct SeededPiece {
     pub row: Row,
 }
 
+const SCORCH_LIFT: f32 = 0.08;
+
 impl SeededPiece {
     pub const fn new(index: u16, slot: u8, look: Look, x: f32, z: f32, yaw: f32) -> Self {
         Self {
@@ -38,7 +40,7 @@ impl SeededPiece {
             pose.rotation = Quat::from_rotation_arc(Vec3::Y, normal)
                 * pose.rotation
                 * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
-            pose.translation.y += 0.06;
+            pose.translation.y += SCORCH_LIFT;
             pose.scale *= 2.0;
         }
         pose
@@ -55,6 +57,25 @@ mod tests {
     use crate::zone::anomalies::{AnomalyKind, placements};
     use crate::zone::field::footprint_offset;
     use std::collections::HashSet;
+
+    #[test]
+    fn seeded_remains_match_current_anomaly_dump() {
+        let rows = crate::zone::dump::anomaly_rows(&placements(&Terrain::new()));
+        let digest = rows.iter().fold(0xcbf29ce484222325_u64, |digest, row| {
+            row.bytes().chain([b'\n']).fold(digest, |digest, byte| {
+                (digest ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+            })
+        });
+        let baked = include_str!("seeded_rows.rs")
+            .lines()
+            .find_map(|line| line.strip_prefix("// Anomaly digest: "))
+            .expect("generated anomaly digest");
+        assert_eq!(
+            format!("{digest:016x}"),
+            baked,
+            "stale seeded remains: regenerate from a fresh world dump"
+        );
+    }
 
     #[test]
     fn seeded_remains_ids_and_placements_are_stable() {
@@ -85,25 +106,40 @@ mod tests {
     fn seeded_remains_respect_footprints_and_walkable_ground() {
         let terrain = Terrain::new();
         let anomalies = placements(&terrain);
-        let pillars: Vec<_> = crate::world::dressing::posed_rows(&terrain)
-            .into_iter()
-            .flat_map(|(_, pillars)| pillars)
-            .collect();
+        let pillars =
+            crate::world::seeded_clearance_pillars(&terrain, PIECES.iter().map(|p| p.row.at));
         for piece in PIECES {
             let at = piece.row.at;
-            assert!(terrain.road_mask(at.x, at.y) < 0.01, "{piece:?}");
-            assert!(terrain.water_depth_at(at.x, at.y) < 0.6, "{piece:?}");
+            assert!(crate::world::in_zone(at), "{piece:?} outside Zone");
+            let ground = crate::world::Ground::at(&terrain, at);
+            let kind = anomalies[usize::from(piece.id.0)].kind;
+            let rare = matches!(
+                kind,
+                AnomalyKind::Shadow
+                    | AnomalyKind::SilverCobweb
+                    | AnomalyKind::BurningFluff
+                    | AnomalyKind::MeatGrinder
+                    | AnomalyKind::Lightning
+            );
+            assert!(
+                !crate::world::in_yard(at) && ground.base_mask <= 0.01,
+                "{piece:?} in yard"
+            );
+            assert!(ground.wood <= 0.1, "{piece:?} in woods");
+            assert!(rare || !ground.in_site, "{piece:?} in site");
+            assert!(ground.road_mask < 0.01, "{piece:?}");
+            assert!(ground.water_depth < 0.6, "{piece:?}");
             assert!(terrain.mesh_patch(at, at).grade_at(at) < 1.0, "{piece:?}");
             assert!(piece.row.look.solid().is_none(), "{piece:?}");
             assert!(
                 pillars
                     .iter()
-                    .all(|p| at.distance(Vec2::new(p.x, p.z)) > p.radius + 0.4),
+                    .all(|p| at.distance(Vec2::new(p.x, p.z)) > p.radius + 1.09),
                 "{piece:?}"
             );
             let pose = piece.pose(&terrain);
             let lift = if matches!(piece.row.look, Look::Symbol(_)) {
-                0.06
+                SCORCH_LIFT
             } else {
                 0.0
             };
@@ -119,7 +155,16 @@ mod tests {
                 let link = anomaly.link.map(|i| anomalies[usize::from(i)].at.xz());
                 let (offset, _) = footprint_offset(anomaly.at, link, at.extend(0.0).xzy());
                 let edge = anomaly.footprint().edge(offset);
-                assert!(exception || edge > 0.0, "{piece:?} in row {index}");
+                assert!(
+                    exception || edge >= 0.99,
+                    "{piece:?} edge {edge} from row {index}"
+                );
+                if own && !exception {
+                    assert!(
+                        edge <= 4.01,
+                        "{piece:?} too far from owning footprint: {edge}"
+                    );
+                }
                 if own && anomaly.kind == AnomalyKind::HeatPatch && exception {
                     assert!(edge < 0.0, "heat carcass must lie inside: {piece:?}");
                 }
@@ -131,17 +176,13 @@ mod tests {
     fn seeded_grinders_keep_six_candles() {
         let terrain = Terrain::new();
         let anomalies = placements(&terrain);
-        for (index, anomaly) in anomalies.iter().enumerate() {
-            if anomaly.kind != AnomalyKind::MeatGrinder {
-                continue;
-            }
+        for index in [2, 15] {
+            let anomaly = &anomalies[index];
+            assert_eq!(anomaly.kind, AnomalyKind::MeatGrinder);
             let candles: Vec<_> = PIECES
                 .iter()
                 .filter(|p| usize::from(p.id.0) == index)
                 .collect();
-            if candles.is_empty() {
-                continue;
-            }
             assert_eq!(candles.len(), 6);
             let offset = |slot: usize| {
                 let angle = slot as f32 * 1.9 + index as f32;

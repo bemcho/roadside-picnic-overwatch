@@ -210,6 +210,23 @@ pub(super) fn build_tile(
     (sites, reeds.finish(true), stone.finish(false))
 }
 
+#[cfg(test)]
+pub(super) fn posed_scenery_pillars(terrain: &Terrain, tile: IVec2) -> Vec<Pillar> {
+    let mut pillars = trees::posed_tree_pillars(terrain, tile);
+    for site in sites_for_tile(terrain, tile, 16.0, Kind::Rock) {
+        pillars.extend(site.solid().posed(&GlobalTransform::from(site.pose)));
+    }
+    let canopies = canopy::belt_trees(terrain, tile).into_iter().chain(
+        sites_for_tile(terrain, tile, 8.0, Kind::Tree)
+            .into_iter()
+            .filter_map(|site| ForestTree::at_tree_spot(terrain, site.pose, site.seed)),
+    );
+    for tree in canopies {
+        pillars.extend(tree.collider().posed(&GlobalTransform::from(tree.pose)));
+    }
+    pillars
+}
+
 /// Children despawned per frame from tiles that left range.
 const UNLOADS_PER_FRAME: usize = 300;
 
