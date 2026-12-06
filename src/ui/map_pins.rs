@@ -1973,7 +1973,7 @@ mod tests {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        sizes.sort_by(|a, b| a.total_cmp(b));
+        sizes.sort_by(|a, b| a.0.total_cmp(&b.0));
         sizes
     }
 
