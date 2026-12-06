@@ -381,7 +381,7 @@ mod tests {
 
     /// The bug this pins: `--orders` was planned before `save::restore_progress`
     /// (PostUpdate) put the save's stalker back, so the leg came from the
-    /// hangar spawn the load replaced (`rpq walk -x 620 -z 92 --orders
+    /// hangar spawn the load replaced (`pwq walk -x 620 -z 92 --orders
     /// 605.5,92` walked off toward the hangar instead). The probe here walks
     /// one frame of the real `move_player` and reads the pace the plan asked
     /// for: `MoveOrder::give` makes any leg past 9 m a run, so a waypoint 6.5 m

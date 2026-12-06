@@ -1318,7 +1318,7 @@ mod tests {
 
     /// A playtest walk's scratch save (`walk.sh`'s v1 file) is taken as it
     /// says, however far the line's feet are above or below the ground there:
-    /// no clamp, no snap and no walk back to the hangar. `rpq walk -x 620 -z 92`
+    /// no clamp, no snap and no walk back to the hangar. `pwq walk -x 620 -z 92`
     /// was thought refused; it is not, and its HUD showed the hangar only
     /// because the walk itself brought the stalker home.
     #[test]

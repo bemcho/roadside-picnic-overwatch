@@ -60,7 +60,7 @@ suggested fix.
 
 - **What:** The gate runs `cargo clippy --release -- -D warnings` (no `--tests`), so test code is never linted; adding `--tests` shows errors that were already there (`src/zone/wreck.rs:591`, `chunks_exact`, `from_home`, and others).
 - **Where / when:** `src/zone/wreck.rs` and other test modules; found 2026-12-04 by the zone-saturation worker.
-- **Fix:** fix the existing errors, then add `--tests` to the gate in agentic-tooling `testing/roadside-queue/rpq`.
+- **Fix:** fix the existing errors, then add `--tests` to the gate in dark-factory `integrations/roadside/pwq`.
 
 ## The footprint bake silently keeps a stale committed table when the row set is re-ordered
 
