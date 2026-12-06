@@ -1538,11 +1538,18 @@ pub(crate) mod tests {
         app.update();
         let original = hud_rect::<tooltip::Tooltip>(&mut app);
         assert!(shown::<tooltip::Tooltip>(&mut app));
-        let before = hud_rect::<BottomHud>(&mut app);
-        assert!(
-            original.intersect(before).is_empty(),
-            "menu alone clears the panel"
-        );
+        assert!(!original.is_empty());
+        assert_eq!(hud_text_lines::<RescuePanel>(&mut app), 2);
+        // The full-width flex column includes the rescue menu's empty top
+        // margin. Only rendered text (menu and hint) obstructs the tooltip.
+        let before = visible_hud_text_rects(&mut app);
+        assert_eq!(before.len(), 2);
+        for rect in before {
+            assert!(
+                original.intersect(rect).is_empty(),
+                "menu-only panel {original:?} covers text {rect:?}"
+            );
+        }
         app.world_mut().write_message(Collected {
             hoard: Hoard::Prop,
             id: 7,
@@ -1553,14 +1560,18 @@ pub(crate) mod tests {
             hud_line::<HudTaken>(&mut app),
             (text::artifact_taken("Boot"), true)
         );
-        let taken = hud_rect::<HudTaken>(&mut app);
+        let taken = visible_text_rects::<With<HudTaken>>(&mut app);
+        assert_eq!(taken.len(), 1, "the new notice has shaped glyphs");
         assert!(
-            !original.intersect(taken).is_empty(),
-            "the new notice would be covered by the preceding frame's panel"
+            !original.intersect(taken[0]).is_empty(),
+            "the preceding frame's panel {original:?} would cover the new notice {taken:?}"
         );
         let placed = hud_rect::<tooltip::Tooltip>(&mut app);
         assert!(shown::<tooltip::Tooltip>(&mut app));
-        for rect in visible_hud_text_rects(&mut app) {
+        assert_ne!(placed, original);
+        let after = visible_hud_text_rects(&mut app);
+        assert_eq!(after.len(), 3);
+        for rect in after {
             assert!(
                 placed.intersect(rect).is_empty(),
                 "{placed:?} covers {rect:?}"
@@ -1582,6 +1593,10 @@ pub(crate) mod tests {
     }
 
     fn visible_hud_text_rects(app: &mut App) -> Vec<Rect> {
+        visible_text_rects::<Or<(With<BottomHudBox>, With<HudControls>)>>(app)
+    }
+
+    fn visible_text_rects<F: bevy::ecs::query::QueryFilter>(app: &mut App) -> Vec<Rect> {
         let world = app.world_mut();
         world
             .query_filtered::<(
@@ -1590,7 +1605,7 @@ pub(crate) mod tests {
                 &bevy::text::TextLayoutInfo,
                 &InheritedVisibility,
                 Option<&TextShadow>,
-            ), Or<(With<BottomHudBox>, With<HudControls>)>>()
+            ), F>()
             .iter(world)
             .filter_map(|(node, at, layout, visible, shadow)| {
                 if visible.get() {
