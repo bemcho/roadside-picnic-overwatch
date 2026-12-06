@@ -3733,11 +3733,18 @@ the stalker stands still.
   shadow 8 m, and the cobweb 6 m. A sleeper not yet woken hushes nothing at
   all: it stays undetected by ear until a body wakes it. These distances
   are not class-scaled: the hush is an absence of ambience, not an anomaly voice. The insects play
-  by day only (times `WorldClock::daylight`). The stems keep playing while
-  paused, as the single loop did. The base and the birds play at the fixed
-  `MIX_GAIN` 7.4689, the gain that once brought their mix (with the wind in
-  it) to RMS 0.19, so each layer is as loud as it was: their mix is now RMS
-  0.13, peak 0.68 (was 0.80), and the base has no noise bed (sample
+  by day only (times `WorldClock::daylight`), and only in the Zone: they
+  are silent at the Perimeter and everywhere on its Harmont side (the
+  hangar yard, Harmont, the checkpoints) and rise smoothly to full 40 m
+  inside it (`world::zone_depth_gain`, from the same ear), so the hangar
+  yard and the town keep the drone and the birds, and the drone still plays
+  everywhere. The fade keeps a crossing of the gate's road or the crawl hole
+  from popping in one step; the hush, the night and the place multiply,
+  every factor a gain in 0..=1, so the quietest of them wins. The stems keep
+  playing while paused, as the single loop did. The base and the birds play
+  at the fixed `MIX_GAIN` 7.4689, the gain that once brought their mix (with
+  the wind in it) to RMS 0.19, so each layer is as loud as it was: their mix
+  is now RMS 0.13, peak 0.68 (was 0.80), and the base has no noise bed (sample
   roughness RMS(diff)/RMS 0.054, was 0.49). The old base wind, one-pole
   low-passed noise at ~350 Hz with a brown rumble, sounded like falling
   water and masked the Zone; it is kept, unplayed, as `add_rushing_water`

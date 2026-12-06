@@ -2691,7 +2691,7 @@ flowchart TD
         TM["toggle_mute, no state gate"] --> GROUP["InGame only, unordered among themselves"]
         GROUP --> PA["play_actions: steps and landings by footing_under, jump, doors"]
         GROUP --> SE["sync_engine"]
-        GROUP --> SS["sync_ambience_stems: birds and insects hushed by zone::senses::quiet at the ear"]
+        GROUP --> SS["sync_ambience_stems: birds and insects hushed by zone::senses::quiet at the ear; the insects only in the Zone"]
         GROUP --> PC["play_creature_sounds"]
         GROUP --> PG["play_gun_sounds"]
         GROUP --> SR["sync_rotor_sounds"]
@@ -2712,7 +2712,7 @@ flowchart TD
 
 | Path | How |
 |---|---|
-| Ambience | Three stems (`synth_ambience_stems`): base (drone, moans, pings) and birds, 150 s each at 22,050 Hz from one seeded `XorShift64` in the old layer order (the removed wind's draws are skipped, so each layer is unchanged), 0.5 s edge fades, times `MIX_GAIN` 7.4689 (the gain the old mix's normalization to RMS 0.19 gave, with the wind in it, so every layer keeps its loudness; now RMS 0.13), `tanh` soft clip; insects, a 12 s loop of whole buzz cycles at RMS 0.02 (a soft bed under the base). Each looped from `OnEnter(InGame)` as a `Layer`; `sync_ambience_stems` (`stems.rs`) eases the birds and insects (1 s time constant) to `zone::senses::quiet` at the listener's ear, the insects times `WorldClock::daylight`; it runs while paused, as the old loop played on |
+| Ambience | Three stems (`synth_ambience_stems`): base (drone, moans, pings) and birds, 150 s each at 22,050 Hz from one seeded `XorShift64` in the old layer order (the removed wind's draws are skipped, so each layer is unchanged), 0.5 s edge fades, times `MIX_GAIN` 7.4689 (the gain the old mix's normalization to RMS 0.19 gave, with the wind in it, so every layer keeps its loudness; now RMS 0.13), `tanh` soft clip; insects, a 12 s loop of whole buzz cycles at RMS 0.02 (a soft bed under the base). Each looped from `OnEnter(InGame)` as a `Layer`; `sync_ambience_stems` (`stems.rs`) eases the birds and insects (1 s time constant) to `zone::senses::quiet` at the listener's ear, the insects times `WorldClock::daylight` and `world::zone_depth_gain` (0 at the Perimeter and on its Harmont side, 1 from 40 m inside the Zone: the insects, and so their cicada-like rasp, are silent over the hangar yard and Harmont, while the drone plays everywhere); it runs while paused, as the old loop played on |
 | Hangar hum, ready chime | 8 s loop on `OnEnter(Loading)`, two notes on `OnEnter(SplashPhase::Ready)`; both `DespawnOnExit(Loading)` |
 | Footsteps | `StepClock::advance` (`audio/mod.rs:179`) counts planar travel: a step every 0.64 m walking, 1.20 running, 0.39 crawling; pitch cycles 0.93/1.06/0.98/1.11; smoothed effort shortens stride up to 10% (matching animation) and lowers pitch up to 12%; over 1.5 m in one frame counts as a teleport and resets. Each step plays the clip for `footing_under` (`world/footing.rs`): the solid's `Underfoot` tag when the feet are 8 cm or more above the ground, else `Terrain::footing_at`; a landing plays the running clip at 0.86 speed |
 | Engine | `sync_engine` (`:269`): speed `0.82 + 0.95 load`, volume `0.30 + 0.45 load`; paused with the game |

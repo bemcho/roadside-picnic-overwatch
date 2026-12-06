@@ -2,13 +2,16 @@
 //! (the drone and the far-off moans and pings), the birds, and the
 //! insects. The birds and the insects fall silent near the anomalies that
 //! hush them (`zone::senses::hush`), over `FADE` meters, easing over about a
-//! second; the insects buzz by day only. Going indoors fades all three stems.
+//! second; the insects buzz by day only, and only in the Zone: they are
+//! silent over the hangar yard and Harmont and rise across the Perimeter
+//! (`world::zone_depth_gain`); the base plays everywhere. Going indoors fades
+//! all three stems.
 
 use bevy::audio::{AudioSink, AudioSinkPlayback, SpatialListener, Volume};
 use bevy::prelude::*;
 
 use crate::player::PlayerCamera;
-use crate::world::{Indoors, WorldClock};
+use crate::world::{Indoors, WorldClock, zone_depth_gain};
 use crate::zone::senses::{Quiet, Senses};
 
 /// Seconds a stem takes to ease about two thirds of the way to its gain.
@@ -49,8 +52,9 @@ fn ease(gain: f32, target: f32, dt: f32) -> f32 {
 }
 
 /// Sets each stem's gain from the anomalies hushing it at the listener's
-/// ear and, for the insects, the daylight. It runs while paused too, as the
-/// ambience plays on.
+/// ear, and for the insects the daylight and the place (`zone_depth_gain`:
+/// they play only in the Zone). It runs while paused too, as the ambience
+/// plays on.
 pub(super) fn sync_ambience_stems(
     time: Res<Time>,
     clock: Option<Res<WorldClock>>,
@@ -59,12 +63,21 @@ pub(super) fn sync_ambience_stems(
     interior: Query<(), (With<Indoors>, With<PlayerCamera>)>,
     mut layers: Query<(&mut Layer, Option<&mut AudioSink>)>,
 ) {
-    let quiet = listener.single().map_or(
-        Quiet {
-            birds: 1.0,
-            insects: 1.0,
+    let (quiet, place) = listener.single().map_or(
+        // No ears yet: there is nowhere to measure the hush or the place
+        // from, so the insects fail closed rather than play everywhere (the
+        // loops are not spatial).
+        (
+            Quiet {
+                birds: 1.0,
+                insects: 1.0,
+            },
+            0.0,
+        ),
+        |ear| {
+            let at = ear.translation();
+            (senses.quiet(at), zone_depth_gain(at))
         },
-        |ear| senses.quiet(ear.translation()),
     );
     let day = clock.map_or(1.0, |clock| clock.daylight());
     let dt = time.delta_secs();
@@ -73,7 +86,10 @@ pub(super) fn sync_ambience_stems(
             match layer.stem {
                 Stem::Base => 1.0,
                 Stem::Birds => quiet.birds,
-                Stem::Insects => quiet.insects * day,
+                // The quietest of the hush, the night and the far side of the
+                // Perimeter wins: the product is the same as taking the
+                // quietest, every factor being a gain in 0..=1.
+                Stem::Insects => quiet.insects * day * place,
             }
         } else {
             0.0
@@ -261,10 +277,7 @@ mod tests {
         across: f32,
         sleep: Option<Sleep>,
     ) -> App {
-        let mut app = App::new();
-        app.insert_resource(Time::<()>::default())
-            .insert_resource(WorldClock::at(hour))
-            .add_systems(Update, sync_ambience_stems);
+        let mut app = stems_at_ear(Vec3::new(kind.radius() + across, 1.7, 0.0), hour);
         {
             let mut anomaly =
                 app.world_mut()
@@ -273,7 +286,17 @@ mod tests {
                 anomaly.insert(sleep);
             }
         }
-        let ear = Vec3::new(kind.radius() + across, 1.7, 0.0);
+        settle(&mut app);
+        app
+    }
+
+    /// The three stems and a listener at `ear`, the clock at `hour`, not yet
+    /// eased.
+    fn stems_at_ear(ear: Vec3, hour: f32) -> App {
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .insert_resource(WorldClock::at(hour))
+            .add_systems(Update, sync_ambience_stems);
         app.world_mut().spawn((
             SpatialListener::default(),
             GlobalTransform::from_translation(ear),
@@ -282,13 +305,17 @@ mod tests {
             app.world_mut()
                 .spawn((Layer::new(stem), PlaybackSettings::LOOP));
         }
+        app
+    }
+
+    /// Six seconds, so the stems have all but settled on their gains.
+    fn settle(app: &mut App) {
         for _ in 0..60 {
             app.world_mut()
                 .resource_mut::<Time>()
                 .advance_by(Duration::from_millis(100));
             app.update();
         }
-        app
     }
 
     /// The three stems at a listener by a bald, at `hour`.
@@ -359,5 +386,44 @@ mod tests {
         ));
         assert_eq!(base, 1.0);
         assert!(birds > 0.99 && insects > 0.95, "{birds} {insects}");
+    }
+
+    #[test]
+    // The insects play only inside the Zone: silent over the hangar yard
+    // while the drone and the birds play on, as loud as ever deep in the
+    // Zone; going indoors still fades every stem.
+    fn the_insects_play_only_inside_the_zone() {
+        // The hangar's berth, where the user stood: the safe side.
+        let yard = Vec3::new(crate::world::SPAWN.0, 1.7, crate::world::SPAWN.1);
+        let mut app = stems_at_ear(yard, 12.0);
+        settle(&mut app);
+        let [base, birds, insects] = gains(&mut app);
+        assert_eq!(base, 1.0);
+        assert!(birds > 0.99, "{birds}");
+        assert!(insects < 0.01, "{insects}");
+        // The Zone's middle, by day: the insects as loud as they were
+        // before the gate.
+        let zone = Vec3::new(-510.0, 1.7, 0.0);
+        let mut app = stems_at_ear(zone, 12.0);
+        settle(&mut app);
+        let [base, birds, insects] = gains(&mut app);
+        assert_eq!(base, 1.0);
+        assert!(birds > 0.99, "{birds}");
+        assert!(insects > 0.99, "{insects}");
+        // And still off there at night.
+        let mut app = stems_at_ear(zone, 0.5);
+        settle(&mut app);
+        assert!(gains(&mut app)[2] < 0.01);
+        // Indoors still fades all three, wherever the ear is.
+        let mut app = stems_at_ear(yard, 12.0);
+        app.world_mut().spawn((
+            crate::player::PlayerCamera,
+            crate::world::Indoors {
+                layer: 3,
+                ev100: 9.0,
+            },
+        ));
+        settle(&mut app);
+        assert!(gains(&mut app).into_iter().all(|gain| gain < 0.02));
     }
 }

@@ -59,7 +59,7 @@ pub(crate) use cordon::PERIMETER_X;
 pub(crate) use cordon::{Boom, InstitutePass, PATROL_RADIUS, PATROL_TURNS};
 #[cfg(test)]
 pub(crate) use cordon::{CRAWL_HOLE, PERIMETER_GATE};
-pub(crate) use cordon::{in_zone, inside_yard};
+pub(crate) use cordon::{in_zone, inside_yard, zone_depth_gain};
 #[cfg(any(
     test,
     all(feature = "experimental-ragdoll", not(target_arch = "wasm32"))
