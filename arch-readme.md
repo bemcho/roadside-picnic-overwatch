@@ -1203,7 +1203,7 @@ Useful query relationships:
   named ground under it (`places::place_at`). Places outside the `Explored`
   survey grid show only their kind. While the map is open the pointer on its
   frame is the map's, so the description steps aside there and stays off the
-  frame (`tooltip_steps_aside`, `map::pointer_over_frame`); a pin's note and
+  frame (`tooltip::hide_tooltip_under_map`, after the UI layout; `tooltip_steps_aside`, `map::pointer_over_frame`); a pin's note and
   the map's hint line are the map's own and stay.
 - the map overlay (`ui/map.rs`, M) stretches `assets::UI_MAP`, the baked square
   sheet of the whole world (`tools/bake_world_map.py`: the painted map at

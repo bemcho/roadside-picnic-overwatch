@@ -237,6 +237,14 @@ impl Plugin for UiPlugin {
         )
         .add_systems(
             PostUpdate,
+            tooltip::hide_tooltip_under_map
+                .after(UiSystems::PostLayout)
+                .after(tooltip::update_tooltip)
+                .before(VisibilitySystems::VisibilityPropagate)
+                .run_if(in_state(AppState::InGame)),
+        )
+        .add_systems(
+            PostUpdate,
             hide_other_ui
                 .before(UiSystems::Prepare)
                 .run_if(in_state(InGamePhase::Dead)),
@@ -1427,6 +1435,12 @@ pub(crate) mod tests {
         press_key(&mut app, KeyCode::KeyM);
         app.update();
         assert!(map_open(&mut app), "M opened the map again");
+        // The game clears `just_pressed` every frame (`PreUpdate`); this app has no
+        // input plugin, so left latched it would toggle the map again once the
+        // scene's frames let `toggle_map` run.
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
         app.world_mut()
             .resource_mut::<NextState<CutScene>>()
             .set(CutScene::Playing);
