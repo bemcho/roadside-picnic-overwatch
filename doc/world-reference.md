@@ -4582,7 +4582,9 @@ the stalker stands still.
   (1024 px otherwise). Only Ultra may climb to Precision: 4 × 8192² × 4
   bytes for one directional light's D32 maps is 4 × 256 MiB = 1 GiB,
   versus 256 MiB at Extended. The guard requires a live driver reading and
-  room for growth between readings (about one second apart): one new
+  room for growth between readings (a second apart, a quarter of a second while
+  the reserve is held, so six probe faces cannot add more than two arrays between
+  two readings): one new
   8192 px array plus another for a descriptor change such as a headlamp
   toggle. Count all shadow-enabled spots (even hidden ones) and at least
   one directional light; each layer costs 256 MiB. With six shadow-capable

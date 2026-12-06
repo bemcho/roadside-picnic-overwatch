@@ -418,7 +418,9 @@ is full" (`streaming.rs:163-165`).
 ### 3.3 The live budget
 
 `track_vram_budget` (`gpu_scans/vram.rs:30`) reads the driver once a second
-(`READ_EVERY`, on `Time<Real>`):
+(`READ_EVERY`, on `Time<Real>`; every 0.25 s, `READ_EVERY_RESERVED`, while a
+Precision shadow reserve is held, so the growth the reserve covers is seen in
+time):
 
 1. `read_vram` (`:90`) reaches into wgpu's Vulkan HAL and calls
    `get_physical_device_memory_properties2` with
@@ -620,7 +622,7 @@ flowchart LR
 | `PREFILL_LEAD` | 500 m | `gpu_scans.rs:61` |
 | `FREE_WAIT_SECONDS` | 30 | `gpu_scans.rs:53` |
 | `OOM_SQUEEZE_GB` | 0.5 | `gpu_scans.rs:56` |
-| `READ_EVERY` | 1 s | `vram.rs:12` |
+| `READ_EVERY` / `READ_EVERY_RESERVED` | 1 s / 0.25 s | `vram.rs:12-18` |
 | `STRONG_GB` / `EXCEPTIONAL_GB` / `EXCEPTIONAL_RT_GB` | 4.75 / 15 / 5.75 GiB | `tier.rs:14-19` |
 | `MAX_RECOVERIES` / `TROUBLE_SECONDS` / `ECHO_SECONDS` | 3 / 60 / 2 | `recovery.rs:20-24` |
 | `UP_BELOW` / `DOWN_ABOVE` (share of the frame budget) | 0.85 / 1.0 | `render/governor.rs` |

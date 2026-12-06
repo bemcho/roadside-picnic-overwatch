@@ -465,6 +465,13 @@ impl GpuScans {
         fits
     }
 
+    /// Whether a Precision reserve is held. The driver is then read four
+    /// times as often (`READ_EVERY_RESERVED`), so the growth it covers (two
+    /// new shadow arrays) is seen before more than that can be allocated.
+    pub fn shadows_reserved(&self) -> bool {
+        self.shadow_reservation > 0
+    }
+
     /// Keep the reserve through the downgrade frame: the old texture
     /// allocation may still be there until the next driver reading.
     pub fn release_shadows(&mut self) {
@@ -1213,7 +1220,9 @@ pub(crate) mod tests {
         // The scan budget may still be stale while the driver has less room.
         let mut scans = GpuScans::new(gib(4.0));
         scans.note_usage(gib(10.0), gib(12.5));
+        assert!(!scans.shadows_reserved());
         assert!(scans.reserve_shadows(gib(1.0), None));
+        assert!(scans.shadows_reserved());
         assert_eq!(scans.budget(), gib(1.0));
 
         scans.estimate_exact("scan", gib(1.5));

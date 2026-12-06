@@ -12,6 +12,11 @@ use super::{GpuScans, GpuTier, TierLevel, VramReading, gb, gib};
 /// Seconds between two readings of the driver's budget.
 const READ_EVERY: f32 = 1.0;
 
+/// Seconds between two readings while a Precision shadow reserve is held: at
+/// 60 FPS the six Golden Sphere probe faces refresh in 0.84 s, so a second's
+/// wait could let more shadow arrays be allocated than the reserve covers.
+const READ_EVERY_RESERVED: f32 = 0.25;
+
 /// What `track_vram_budget` has read and said so far.
 #[derive(Default)]
 pub struct VramLog {
@@ -23,7 +28,8 @@ pub struct VramLog {
     warned: bool,
 }
 
-/// About once a second, sets the scan budget from the driver's live reading,
+/// About once a second (four times a second while Precision holds a shadow
+/// reserve), sets the scan budget from the driver's live reading,
 /// capped by `--vram`, unless a scan is still uploading (`apply_reading`).
 /// Where the driver cannot report one, the fallback `GpuScansPlugin` set
 /// stays. The first reading taken in is logged whenever it comes; an empty
@@ -40,7 +46,12 @@ pub fn track_vram_budget(
     if now < log.next {
         return;
     }
-    log.next = now + READ_EVERY;
+    let every = if scans.shadows_reserved() {
+        READ_EVERY_RESERVED
+    } else {
+        READ_EVERY
+    };
+    log.next = now + every;
     let Some(reading) = read_vram(&device) else {
         if !log.read && !log.warned {
             log.warned = true;
