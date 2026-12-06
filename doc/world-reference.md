@@ -3682,7 +3682,8 @@ the stalker stands still.
   *Ambience stems* (`audio/{ambience,stems}.rs`): the base (drone, the far
   moans and pings; 150 s), the birds (the old loop's chirps alone, 150 s)
   and the insects
-  (a soft rasping buzz of four voices, a 12 s seamless loop, RMS 0.045).
+  (a soft rasping buzz of four voices, a 12 s seamless loop, RMS 0.02,
+  quiet under the base).
   `sync_ambience_stems` sets each from the listener's ear: the base stays at
   1; the birds and the insects take the quietest any anomaly makes them
   (`zone::senses::quiet`): 0 within its hush, measured across the ground from
