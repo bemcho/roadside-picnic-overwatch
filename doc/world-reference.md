@@ -4582,25 +4582,30 @@ the stalker stands still.
   (1024 px otherwise). Only Ultra may climb to Precision: 4 × 8192² × 4
   bytes for one directional light's D32 maps is 4 × 256 MiB = 1 GiB,
   versus 256 MiB at Extended. The guard requires a live driver reading and
-  room for overlapping 8192 px texture arrays: Bevy caches distinct layer
-  counts for three frames, so the largest possible array and the next two
-  smaller layer counts may coexist. Count all shadow-enabled spots (even
-  hidden ones) and at least one directional light; each layer costs 256 MiB.
-  With six shadow-capable spots, this reserves 10 + 9 + 8 layers (6.75 GiB),
-  rather than 2.5 GiB for one array. This covers the headlamp switching
-  immediately after promotion, before either new array is in a reading.
-  The guard also accounts for the cap, the 0.5 GiB margin, and scans pending
-  at the reading plus admissions and positive size corrections since then. A scan
-  landing or leaving cannot give that room back against an older reading.
-  On the step up in Update, the governor reserves that overlap against
+  room for growth between readings (about one second apart): one new
+  8192 px array plus another for a descriptor change such as a headlamp
+  toggle. Count all shadow-enabled spots (even hidden ones) and at least
+  one directional light; each layer costs 256 MiB. With six shadow-capable
+  spots, reserve twice the largest array (10 + 10 layers = 5 GiB).
+  Bevy can allocate the same descriptor again after cache expiry, and
+  sleeping reflection cameras can hold old arrays indefinitely. The
+  reserve is not a bound on live arrays: the driver reading counts those
+  retained allocations in the rest of the game, reducing the live scan
+  budget. The guard also accounts for the cap, the 0.5 GiB margin, and
+  scans pending at the reading plus admissions and positive size
+  corrections since then. A scan landing or leaving cannot give that
+  room back against an older reading.
+  On the step up in Update, the governor reserves the growth against
   the live scan budget (including prefill and the stuck-free retry in Last),
   bounding even a stale scan budget by the measured headroom. While at
   Precision it rechecks room every frame, including without fresh GPU
-  timestamps or while paused. If the budget contracts below the reservation,
-  it steps back to Extended and bars Precision with the usual backoff. The
-  reservation stays until a fresh scan budget can account for cached maps;
-  while active, the full reserve is conservative even if the driver's usage
-  and the non-scan peak already include the maps.
+  timestamps or while paused. If the reserve no longer fits (including
+  when measured usage plus margin exceeds the live budget), it steps
+  back to Extended and bars Precision with the usual 60–480 s backoff.
+  The existing contraction path evicts unwanted resident scans as needed.
+  The reserve stays until a fresh scan budget accounts for retained maps;
+  repeated descriptor allocations can still overshoot before a reading,
+  so this recovery is not an out-of-memory guarantee.
   `--gpu-tier` pins the level at the forced tier's start (the governor does
   not run). The log says `GPU: shadows start at Balanced` and each step,
   `GPU: shadows Balanced -> High (frame budget 16.7 ms)`. When the NVIDIA

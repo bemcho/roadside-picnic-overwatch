@@ -83,15 +83,16 @@ fn large_shadow_bytes(directional_lights: usize, spot_lights: usize) -> u64 {
     layers as u64 * LADDER[TOP].map_size as u64 * LADDER[TOP].map_size as u64 * 4
 }
 
-/// Distinct layer counts produce distinct texture cache entries. Bevy's
-/// Cleanup ages entries out after three frames, so a new count can coexist
-/// with the two previous counts. Identical counts reuse the same array.
+/// Reserve growth between driver readings: one new array and room for
+/// another if the descriptor changes again (e.g. a headlamp toggle).
+/// Sleeping cameras can retain expired cached arrays; the driver measures
+/// those allocations, not this reservation.
 fn precision_shadow_reservation(directional_lights: usize, spot_lights: usize) -> u64 {
     // The sun and moon hand off shadows: allow for one even if neither
     // casts them at this instant. Include hidden spotlights in the cap.
     let largest = large_shadow_bytes(directional_lights.max(1), spot_lights);
-    let layer = large_shadow_bytes(0, 1);
-    largest + largest.saturating_sub(layer) + largest.saturating_sub(2 * layer)
+    // Even an identical descriptor may need a new array after cache expiry.
+    2 * largest
 }
 
 /// GPU time, as a share of the frame budget, under which a window counts as
@@ -837,10 +838,106 @@ mod tests {
         let overlap = large_shadow_bytes(1, 2) + large_shadow_bytes(1, 3);
         assert!(usage + scan_room + overlap + GIB / 2 <= budget);
 
-        // Three different descriptors can coexist until Bevy's cache cleanup.
-        let worst_overlap =
-            large_shadow_bytes(1, 6) + large_shadow_bytes(1, 5) + large_shadow_bytes(1, 4);
-        assert!(usage + scan_room + worst_overlap + GIB / 2 <= budget);
+        // Budget for two new arrays between readings, not all live arrays.
+        assert_eq!(
+            usage + scan_room + 2 * large_shadow_bytes(1, 6) + GIB / 2,
+            budget
+        );
+    }
+
+    #[test]
+    fn retained_precision_arrays_contract_scan_budget_and_step_down() {
+        use crate::assets::gpu_scans::{VramReading, tests::fake_loaded};
+
+        const GIB: u64 = 1 << 30;
+        let mut world = World::new();
+        let mut quality = GpuQuality::for_tier(TierLevel::Ultra);
+        quality.step_to(TOP, 0.0);
+        world.insert_resource(quality);
+        world.init_resource::<GpuFrameTime>();
+        world.init_resource::<MainCpuTime>();
+        world.init_resource::<Time<Real>>();
+        world.init_resource::<DirectionalLightShadowMap>();
+        world.spawn(DirectionalLight {
+            shadow_maps_enabled: true,
+            ..default()
+        });
+        for _ in 0..6 {
+            world.spawn(SpotLight {
+                shadow_maps_enabled: true,
+                ..default()
+            });
+        }
+
+        let mut scans = GpuScans::new(9 * GIB);
+        for path in ["a", "b", "c"] {
+            fake_loaded(&mut scans, path, GIB, 0.0);
+        }
+        let first = VramReading {
+            usage: 8 * GIB + GIB / 2,
+            budget: 15 * GIB,
+            card: 16 * GIB,
+        };
+        scans.note_usage(first.usage, first.budget);
+        assert!(scans.apply_reading(first, None, 0.0));
+        world.insert_resource(scans);
+        world.run_system_once(govern_gpu_quality).expect("reserves");
+        assert_eq!(world.resource::<GpuQuality>().level(), TOP);
+        assert_eq!(world.resource::<GpuScans>().budget(), 4 * GIB);
+        world
+            .run_system_once(size_shadow_maps)
+            .expect("sizes Precision maps");
+        assert_eq!(
+            world.resource::<DirectionalLightShadowMap>().size,
+            LADDER[TOP].map_size
+        );
+
+        // The next reading sees the new 8192 px array and two extra arrays
+        // still held by sleeping probe cameras. No scans landed in between.
+        let retained = VramReading {
+            usage: first.usage
+                + large_shadow_bytes(1, 4)
+                + large_shadow_bytes(1, 5)
+                + large_shadow_bytes(1, 6),
+            ..first
+        };
+        assert!(retained.usage + GIB / 2 > retained.budget);
+        {
+            let mut scans = world.resource_mut::<GpuScans>();
+            scans.note_usage(retained.usage, retained.budget);
+            assert!(scans.apply_reading(retained, None, 1.0));
+            assert_eq!(scans.budget(), 0);
+        }
+        world
+            .resource_mut::<Time<Real>>()
+            .advance_by(std::time::Duration::from_secs(1));
+        world
+            .run_system_once(govern_gpu_quality)
+            .expect("steps down");
+        world
+            .run_system_once(size_shadow_maps)
+            .expect("shrinks maps");
+        let quality = world.resource::<GpuQuality>();
+        assert_eq!(quality.level(), EXTENDED);
+        assert_eq!(quality.barred_until[TOP], 1.0 + RETRY_SECONDS);
+        assert_eq!(quality.backoff[TOP], 2.0 * RETRY_SECONDS);
+        assert_eq!(
+            world.resource::<DirectionalLightShadowMap>().size,
+            LADDER[EXTENDED].map_size
+        );
+
+        let mut scans = world.resource_mut::<GpuScans>();
+        let admission = scans.plan(1.0);
+        assert_eq!(admission.evict, ["a"]);
+        assert!(admission.load.is_empty());
+        assert_eq!(scans.resident_bytes(), 2 * GIB);
+
+        // Even when the growth reserve is released on the following reading,
+        // the retained arrays are part of the measured non-scan peak. The
+        // evicted scan's bytes may still be in usage, as they are here.
+        scans.note_usage(retained.usage, retained.budget);
+        assert!(scans.apply_reading(retained, None, 2.0));
+        assert_eq!(scans.budget(), 2 * GIB + GIB / 4);
     }
 
     #[test]

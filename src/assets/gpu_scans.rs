@@ -253,8 +253,8 @@ pub struct GpuScans {
     /// Pending scans at the last reading plus admissions and size increases
     /// since then. Landing or eviction cannot give this room back until read.
     unread_scan_bytes: u64,
-    /// Overlapping Precision shadow arrays, reserved against scan admission
-    /// before they appear in a reading (conservatively also afterward).
+    /// Precision shadow growth reserved against scan admission between driver
+    /// readings. The measured non-scan peak accounts for retained arrays.
     shadow_reservation: u64,
     /// A stepped-down map may still be cached: release the reservation only
     /// once a new live scan budget has accounted for the rest of the game.
@@ -363,7 +363,8 @@ impl GpuScans {
     /// whether it did.
     ///
     /// The reading's usage beyond the resident scans is the rest of the game
-    /// plus the scans dropped that the driver has not freed yet (`frees`).
+    /// (including shadow arrays retained by sleeping views) plus the scans
+    /// dropped that the driver has not freed yet (`frees`).
     /// The budget leaves room for the most the rest of the game has held
     /// (`rest_peak`), so a scan leaving never shrinks it. Frees the reading
     /// no longer holds, freed or reused by a scan loaded since, are forgotten,
@@ -436,7 +437,7 @@ impl GpuScans {
             .is_some_and(|headroom| headroom >= bytes)
     }
 
-    /// Whether the Precision overlap fits without taking room from
+    /// Whether the Precision growth reserve fits without taking room from
     /// already admitted scans. Retain the larger reservation if lights leave.
     pub fn shadow_room(&self, bytes: u64, cap_gb: Option<f32>) -> bool {
         let bytes = bytes.max(self.shadow_reservation);
@@ -1001,7 +1002,7 @@ impl GpuScans {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::launch::DEFAULT_VRAM_GB;
 
     use super::*;
@@ -1022,7 +1023,7 @@ mod tests {
 
     /// Wants the scan, plans it in with room to spare, reports its size, and
     /// confirms it on the GPU.
-    fn fake_loaded(scans: &mut GpuScans, path: &'static str, bytes: u64, shown: f32) {
+    pub(crate) fn fake_loaded(scans: &mut GpuScans, path: &'static str, bytes: u64, shown: f32) {
         scans.want(path, 0.0);
         assert_eq!(scans.plan(shown).load, [path], "{path} needs room");
         scans.measured(path, Some(bytes));
