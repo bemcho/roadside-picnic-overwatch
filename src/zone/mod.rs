@@ -161,7 +161,7 @@ impl Plugin for ZonePlugin {
                     tells::drift_shimmers,
                     anomalies::wake_sleepers,
                     hulls::judge_hulls,
-                    anomalies::trigger_anomalies,
+                    anomalies::judge_bodies(),
                     anomalies::throw_shoved.after(crate::player::move_player),
                     (wreckage::wreck_hulls, wreckage::escape_wrecks).chain(),
                     anomalies::heal_on_respawn,

@@ -374,12 +374,14 @@ Update, only while InGamePhase::Running
   stalker named-clip graph preparation, accepted-distance animation, body
     pitch, coat swing
   anomaly checks (`wake_sleepers`, `send_shimmers`, then `trigger_anomalies`
-  judging every `Mortal` body: `Died` / HeartFailure, `AnomalyDischarged`), nuts, finds,
+  judging every `Mortal` body: `Died` / HeartFailure, `AnomalyDischarged`; it runs
+  after vehicle enter/exit and after the story has noted the crew's seats
+  and walked them), nuts, finds,
   then `collect_on_foot` (after movement, begins a stationary reach and validates its contact before `Collected`)
   Chapter 1, after the player chain: restart on Respawn -> advance_chapter ->
   enter_stage (course recorder, the clock's jump; StageBegan) ->
-  cue_cutscene -> raise_evening (the Borscht set, on Done) -> hold_clock -> cross_shimmer -> walk_crew -> HUD (not
-  during a cut scene); PostUpdate seats the crew and carries the full empty
+  cue_cutscene -> raise_evening (the Borscht set, on Done) -> hold_clock -> cross_shimmer -> note_crew_seats -> walk_crew -> HUD (not
+  during a cut scene); PostUpdate poses the seated crew on the deck and carries the full empty
   Chapter 4 (ExpeditionPlugin, one chain): end_on_restore -> advance_walk ->
   enter_leg (the clock, Expedition; LegBegan) -> keep_arthur -> order_arthur (X, Z)
   -> record_trail -> startle_arthur -> move_arthur -> cue_leg_scene ->

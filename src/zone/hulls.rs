@@ -2,12 +2,21 @@
 //! wrecked"): what an anomaly does to a hull, and, separately, to whoever
 //! rides in it. A wrecked hull does not by itself kill its crew; each
 //! occupant is judged at their own seat, behind the protection the hull
-//! gives (a closed car is a Faraday cage, the open galosh is not).
+//! gives (a closed car is a Faraday cage, the open galosh is not, though its
+//! deck hovers clear of a heat patch's scalding ground, so heat spares it).
 //!
 //! The two rules are pure (`hull_effect`, `occupant_effect`) so the whole
 //! table is tested without a world. `judge_hulls` applies the hull rule to
 //! the stalker's vehicles once per trigger and sends [`HullStruck`];
-//! `trigger_anomalies` applies the occupant rule to the stalker at the wheel.
+//! `trigger_anomalies` applies the occupant rule to the stalker at the wheel
+//! and the galosh's heat protection to the seated Chapter 1 crew.
+//!
+//! The occupant judge reads who rides what in the same frame it changes:
+//! boarding and leaving (`interact_vehicle`) and the crew's seats
+//! (`note_crew_seats`, before the walk) are ordered before it
+//! (`anomalies::judge_bodies`) with the sync points Bevy inserts for their
+//! deferred commands; `walk_crew` moves transforms directly, so its edge
+//! needs only the order.
 
 use std::collections::HashMap;
 
@@ -179,6 +188,11 @@ pub(crate) fn occupant_effect(
         judged => judged,
     };
     match kind {
+        // The galosh's deck hovers over the scalding ground, moving or
+        // standing: whoever rides it is unhurt, the stalker at its controls
+        // and the Chapter 1 companions its seat marker holds (`ride: Some`
+        // in `bodies`). A companion on foot in the patch scorches like anyone.
+        AnomalyKind::HeatPatch if hull == HullKind::Galosh => Effect::None,
         // The heat reaches only a crew that stops on it.
         AnomalyKind::HeatPatch if victim.moving => Effect::None,
         // Its threads hang in dim corners at a walker's height, not over a deck.
@@ -525,6 +539,32 @@ mod tests {
     }
 
     #[test]
+    // The galosh's deck hovers over scalding ground: its crew is unhurt
+    // whether it stands or moves. A stopped car's or carrier's crew is still
+    // judged, and so is a person on foot (also one who stepped off the galosh).
+    fn heat_spares_the_galosh_crew_and_still_scorches_the_rest() {
+        let heat = AnomalyKind::HeatPatch;
+        let judge =
+            |hull, moving| occupant_effect(heat, heat.radius(), ACTIVE, seated(hull, moving), hull);
+        for moving in [false, true] {
+            assert_eq!(judge(HullKind::Galosh, moving), Effect::None, "{moving}");
+        }
+        for hull in [HullKind::Car, HullKind::Carrier] {
+            assert_eq!(judge(hull, false), Effect::Scorch, "{hull:?} stopped");
+            assert_eq!(judge(hull, true), Effect::None, "{hull:?} moving");
+        }
+        let on_foot = Victim {
+            height: 0.0,
+            ..seated(HullKind::Car, false)
+        };
+        assert_eq!(
+            effect(heat, heat.radius(), ACTIVE, on_foot),
+            Effect::Scorch,
+            "a person on foot"
+        );
+    }
+
+    #[test]
     fn only_the_colloid_and_scalding_ground_keep_a_crew_aboard_their_wreck() {
         for kind in AnomalyKind::ALL {
             let strands = matches!(kind, AnomalyKind::WitchsJelly | AnomalyKind::HeatPatch);
@@ -565,8 +605,9 @@ mod tests {
                 [E::None, E::None, E::Kill],
                 [E::None, E::None, E::Kill],
             ),
-            // The heat reaches a crew that stops on it, not one driving on.
-            (HeatPatch, [E::Scorch; 3], [E::None; 3]),
+            // The heat reaches a crew that stops on it, not one driving on,
+            // and never the galosh's, whose deck hovers over the ground.
+            (HeatPatch, [E::Scorch, E::Scorch, E::None], [E::None; 3]),
             // The shimmer takes a moving galosh's crew, as before.
             (CrawlingShimmer, [E::None; 3], [E::None, E::None, E::Kill]),
             (BurningFluff, [E::None; 3], [E::None; 3]),
@@ -793,6 +834,454 @@ mod tests {
                 "{hull:?}"
             );
         }
+    }
+
+    #[test]
+    // The galosh's deck hovers over the patch: stopped on it well past the
+    // 2.5 s scorch, its crew lives and its hull is left whole. The car, which
+    // has its tyres burst, then scorches its driver aboard, as before.
+    fn a_galosh_stopped_on_heat_spares_its_crew_and_a_car_does_not() {
+        use crate::player::Who;
+
+        let (mut world, ..) = zone_with(AnomalyKind::HeatPatch, HullKind::Galosh, 1.0);
+        run(&mut world, 40);
+        assert!(drained::<crate::player::Died>(&mut world).is_empty());
+        assert!(drained::<HullStruck>(&mut world).is_empty());
+        let (mut world, car, _) = zone_with(AnomalyKind::HeatPatch, HullKind::Car, 1.0);
+        run(&mut world, 40);
+        let struck = drained::<HullStruck>(&mut world);
+        assert_eq!(
+            struck.iter().map(|s| (s.vehicle, s.effect)).next(),
+            Some((car, HullEffect::Wreck))
+        );
+        let deaths = drained::<crate::player::Died>(&mut world);
+        assert!(
+            !deaths.is_empty()
+                && deaths
+                    .iter()
+                    .all(|death| (death.who, death.cause) == (Who::Stalker, heat_cause())),
+            "the car's driver, scorched aboard the stopped hull: {deaths:?}"
+        );
+    }
+
+    #[test]
+    // Stepping off the galosh onto the patch is on foot again: it scorches.
+    fn the_stalker_who_steps_off_the_galosh_onto_heat_scorches() {
+        use crate::player::Who;
+
+        let (mut world, _, stalker) = zone_with(AnomalyKind::HeatPatch, HullKind::Galosh, 1.0);
+        world.entity_mut(stalker).remove::<Driving>();
+        run(&mut world, 40);
+        let deaths = drained::<crate::player::Died>(&mut world);
+        assert!(
+            !deaths.is_empty()
+                && deaths
+                    .iter()
+                    .all(|death| (death.who, death.cause) == (Who::Stalker, heat_cause())),
+            "the stalker on foot on the patch: {deaths:?}"
+        );
+    }
+
+    #[test]
+    fn seated_chapter_crew_survive_heat_until_they_step_off() {
+        use crate::player::{Died, Mortal, Stride, Who};
+        use crate::story::ChapterGaloshRider;
+
+        let (mut world, ..) = zone_with(AnomalyKind::HeatPatch, HullKind::Galosh, 1.0);
+        let crew = [(Who::Kirill, 1.0), (Who::Tender, -1.9)].map(|(who, z)| {
+            world
+                .spawn((
+                    Mortal(who),
+                    Stride::default(),
+                    Transform::from_xyz(1.0, HullKind::Galosh.seat_height(), z),
+                    ChapterGaloshRider,
+                ))
+                .id()
+        });
+        run(&mut world, 40);
+        assert!(drained::<Died>(&mut world).is_empty());
+
+        world.entity_mut(crew[0]).remove::<ChapterGaloshRider>();
+        run(&mut world, 40);
+        let deaths = drained::<Died>(&mut world);
+        assert!(!deaths.is_empty());
+        assert!(
+            deaths
+                .iter()
+                .all(|death| (death.who, death.cause) == (Who::Kirill, heat_cause())),
+            "only the companion who stepped off, scorched by the heat: {deaths:?}"
+        );
+    }
+
+    /// The row the fixtures' one heat patch claims; `zone_with` and
+    /// `riding_app` both put it in row 7, and a death's cause carries the row.
+    const HEAT_ROW: u16 = 7;
+
+    fn heat_cause() -> crate::player::Cause {
+        crate::player::Cause::Anomaly {
+            kind: AnomalyKind::HeatPatch,
+            index: HEAT_ROW,
+        }
+    }
+
+    /// A headless app over one heat patch at the hangar yard's berth (dry
+    /// ground, on the map, so the galosh's door spots are reachable). It adds
+    /// the body judge through `anomalies::judge_bodies`, the configuration the
+    /// Zone plugin itself adds, so the test and the game cannot drift on its
+    /// order. `riding_app` is the stalker's app; `riding_app_with_crew` adds
+    /// the stage's crew for the tests that judge companions.
+    struct Riding {
+        app: App,
+        stalker: Entity,
+        galosh: Entity,
+        /// Whether the crew's notes and walk are registered, which only the
+        /// companions' tests need (`add_crew` refuses an app without them).
+        crew_wired: bool,
+        /// Every death the frames wrote: the app rotates its message buffers
+        /// on every update, so a death is only readable for a frame or two.
+        deaths: Vec<crate::player::Died>,
+    }
+
+    /// The stalker's app: `interact_vehicle` and the bodies' judge, and
+    /// nothing else that could apply their commands. Both are the real
+    /// systems, the judge in `judge_bodies`' production configuration, whose
+    /// `.after(interact_vehicle)` edge Bevy's `AutoInsertApplyDeferredPass`
+    /// turns into the sync point that lets the judge read this frame's
+    /// boarding or leaving.
+    ///
+    /// The crew's chain is deliberately absent. `note_crew_seats` carries
+    /// `Commands` too, so its own sync point (on the judge's
+    /// `.after(note_crew_seats)` edge) would flush the vehicle's commands
+    /// ahead of the judge, and a fixture that dropped the
+    /// `.after(interact_vehicle)` edge would still pass. With only these two
+    /// systems in `Update`, deleting that edge leaves the judge reading last
+    /// frame's occupancy.
+    fn riding_app(stage: crate::story::Stage) -> Riding {
+        riding_app_with(stage, false)
+    }
+
+    /// The companions' app: the same, plus the stage's seat notes and the walk
+    /// (`walk_systems`, which production runs after the stalker's boarding,
+    /// its chain following `fly_galosh`) and `seat_crew`'s pose, for the tests
+    /// that judge companions. A stalker-only claim must not use it: the crew
+    /// chain syncs the judge for the reason above.
+    fn riding_app_with_crew(stage: crate::story::Stage) -> Riding {
+        riding_app_with(stage, true)
+    }
+
+    fn riding_app_with(stage: crate::story::Stage, crew: bool) -> Riding {
+        use crate::player::Player;
+        use crate::player::vehicle::Seat;
+        use crate::story::{BERTH, Chapter, ChapterGalosh};
+
+        let terrain = crate::world::Terrain::new();
+        let ground = terrain.mesh_height_at(BERTH);
+        let at = |x: f32| Vec3::new(BERTH.x + x, ground, BERTH.y);
+
+        let mut app = App::new();
+        app.add_message::<crate::player::Died>()
+            .add_message::<AnomalyDischarged>()
+            .add_message::<crate::player::Respawn>()
+            .add_message::<crate::save::LoadSave>()
+            .init_resource::<super::super::ZoneRun>()
+            .insert_resource(Time::<()>::default())
+            .insert_resource(terrain)
+            .insert_resource(ButtonInput::<KeyCode>::default());
+        let mut chapter = Chapter::starting(0.0);
+        chapter.stage = stage;
+        app.insert_resource(chapter);
+        app.add_systems(
+            Update,
+            (
+                crate::player::interact_vehicle,
+                super::super::anomalies::judge_bodies(),
+            ),
+        );
+        if crew {
+            app.add_systems(
+                Update,
+                crate::story::crew::walk_systems().after(crate::player::interact_vehicle),
+            )
+            .add_systems(PostUpdate, crate::story::crew::seat_crew);
+        }
+
+        let world = app.world_mut();
+        world.spawn((
+            Anomaly::new(AnomalyKind::HeatPatch, HEAT_ROW),
+            Cycle::default(),
+            GlobalTransform::from_translation(at(0.0)),
+        ));
+        let galosh = world
+            .spawn((
+                Galosh::default(),
+                // The galosh's own footprint (`galosh::HALF_EXTENTS`) and deck.
+                Seat::new(Vec2::new(1.0, 3.5), crate::player::DECK),
+                ChapterGalosh,
+                Transform::from_translation(at(1.0)),
+                GlobalTransform::from_translation(at(1.0)),
+            ))
+            .id();
+        let stalker = world
+            .spawn((
+                Player::default(),
+                crate::player::vehicle::grounded_idle(),
+                Transform::from_translation(at(1.0)),
+                GlobalTransform::from_translation(at(1.0)),
+                Visibility::Inherited,
+            ))
+            .id();
+        Riding {
+            app,
+            stalker,
+            galosh,
+            crew_wired: crew,
+            deaths: Vec::new(),
+        }
+    }
+
+    impl Riding {
+        /// The two companions where `spawn_crew` leaves them, on their feet at
+        /// `crew::waiting_spot` beside the galosh: inside the fixture's patch,
+        /// so the real stage systems have to save them or leave them to the
+        /// heat. `note_crew_seats`, `walk_crew` and `seat_crew` then move them
+        /// as the stage says, from the first frame on; the test places nobody.
+        fn add_crew(&mut self) -> (Entity, Entity) {
+            assert!(
+                self.crew_wired,
+                "the companions' tests need `riding_app_with_crew`"
+            );
+            use crate::player::{Mortal, Stride, Who};
+            use crate::story::BERTH;
+            use crate::story::crew::{Kirill, Tender, Walker};
+
+            let ground = self
+                .app
+                .world()
+                .resource::<crate::world::Terrain>()
+                .mesh_height_at(BERTH);
+            let mut spawn = |kirill: bool| {
+                let beside = BERTH + Vec2::new(-2.6, if kirill { 1.2 } else { -1.4 });
+                let mut member = self.app.world_mut().spawn((
+                    Walker::default(),
+                    Stride::default(),
+                    Transform::from_translation(beside.extend(ground).xzy()),
+                    Visibility::Inherited,
+                ));
+                if kirill {
+                    member.insert((Kirill, Mortal(Who::Kirill)));
+                } else {
+                    member.insert((Tender, Mortal(Who::Tender)));
+                }
+                member.id()
+            };
+            (spawn(true), spawn(false))
+        }
+
+        /// One tenth of a second of game time: a real frame (`Main` runs the
+        /// sub-schedules, each applying the commands of its last systems), then
+        /// whatever the very last of them left. Every death is kept as it is
+        /// written: the app's message update rotates the buffers on each frame,
+        /// so a death from an earlier frame would be gone by the assertion.
+        fn frame(&mut self) {
+            self.app
+                .world_mut()
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_millis(100));
+            self.app.update();
+            self.app.world_mut().flush();
+            self.deaths
+                .extend(drained::<crate::player::Died>(self.app.world_mut()));
+            // The next frame's input starts clean, as the input system leaves it.
+            self.app
+                .world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .reset_all();
+        }
+
+        fn frames(&mut self, count: usize) {
+            for _ in 0..count {
+                self.frame();
+            }
+        }
+
+        fn press_f(&mut self) {
+            self.app
+                .world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::KeyF);
+        }
+
+        /// Every death since the last call, in the order the frames wrote them.
+        fn deaths(&mut self) -> Vec<crate::player::Died> {
+            std::mem::take(&mut self.deaths)
+        }
+
+        fn scorched(&self, entity: Entity) -> Option<f32> {
+            self.app
+                .world()
+                .get::<super::super::anomalies::Scorched>(entity)
+                .map(|scorched| scorched.0)
+        }
+    }
+
+    #[test]
+    // B1: the judge reads the boarding the frame it happens. One frame short
+    // of the 2.5 s scorch, a judge that still saw the stalker on foot would
+    // kill them there; aboard, the deck spares them and the exposure cools.
+    fn boarding_the_galosh_over_heat_is_judged_the_same_frame() {
+        use super::super::anomalies::Scorched;
+        use crate::player::Driving;
+        use crate::story::Stage;
+
+        let mut ride = riding_app(Stage::Briefing);
+        ride.app
+            .world_mut()
+            .entity_mut(ride.stalker)
+            .insert(Scorched(2.45));
+        ride.press_f();
+        ride.frame();
+        assert!(
+            ride.app.world().get::<Driving>(ride.stalker).is_some(),
+            "the F did not board"
+        );
+        assert!(
+            ride.deaths().is_empty(),
+            "the judge killed the stalker on the boarding frame"
+        );
+        assert!(
+            ride.scorched(ride.stalker)
+                .is_none_or(|exposure| exposure < 2.45),
+            "still judged on foot after boarding"
+        );
+        ride.frames(40);
+        assert!(
+            ride.deaths().is_empty(),
+            "the deck spares its crew, standing or moving"
+        );
+    }
+
+    #[test]
+    // B1 the other way: stepping off is judged the frame it happens, so heat
+    // starts to work on the stalker at once, and kills as it always has.
+    fn leaving_the_galosh_over_heat_burns_from_the_same_frame() {
+        use crate::player::{Driving, Who};
+        use crate::story::Stage;
+
+        let mut ride = riding_app(Stage::Briefing);
+        ride.app
+            .world_mut()
+            .entity_mut(ride.stalker)
+            .insert(Driving(ride.galosh));
+        ride.frames(40);
+        assert!(
+            ride.deaths().is_empty(),
+            "aboard the standing galosh over the patch"
+        );
+        ride.press_f();
+        ride.frame();
+        assert!(
+            ride.app.world().get::<Driving>(ride.stalker).is_none(),
+            "the F did not step off"
+        );
+        assert!(
+            ride.scorched(ride.stalker)
+                .is_some_and(|exposure| exposure > 0.0),
+            "still judged aboard on the frame they stepped off"
+        );
+        ride.frames(40);
+        let deaths = ride.deaths();
+        assert_eq!(
+            deaths
+                .iter()
+                .map(|death| (death.who, death.cause))
+                .collect::<Vec<_>>(),
+            [(Who::Stalker, heat_cause())],
+            "an on-foot stalker on the patch scorches as before: {deaths:?}"
+        );
+    }
+
+    #[test]
+    // B2: the stage lets Kirill off the deck to walk, and the judge has to see
+    // him on foot that frame, not the next.
+    fn a_companion_who_walks_off_the_deck_scorches_the_same_frame() {
+        use crate::player::Who;
+        use crate::story::Stage;
+
+        let mut ride = riding_app_with_crew(Stage::Landing);
+        let (kirill, tender) = ride.add_crew();
+        // Red at the controls, so only the companion who steps off is judged.
+        ride.app
+            .world_mut()
+            .entity_mut(ride.stalker)
+            .insert(crate::player::Driving(ride.galosh));
+        ride.frames(2);
+        assert!(
+            ride.scorched(kirill).is_none(),
+            "aboard the deck over the patch"
+        );
+        assert!(ride.scorched(tender).is_none(), "Tender sits it out astern");
+        // The stage lets Kirill off the deck, to walk at Red's elbow.
+        ride.app
+            .world_mut()
+            .resource_mut::<crate::story::Chapter>()
+            .stage = Stage::Garage;
+        ride.frame();
+        assert!(
+            ride.scorched(kirill).is_some(),
+            "a walking companion still treated as seated"
+        );
+        assert!(
+            ride.scorched(tender).is_none(),
+            "Tender keeps the seat the stage left her"
+        );
+        assert!(ride.deaths().is_empty(), "far short of the scorch limit");
+        assert!(
+            ride.scorched(ride.stalker).is_none(),
+            "the galosh still spares its stalker"
+        );
+        ride.frames(40);
+        let deaths = ride.deaths();
+        assert_eq!(
+            deaths
+                .iter()
+                .map(|death| (death.who, death.cause))
+                .collect::<Vec<_>>(),
+            [(Who::Kirill, heat_cause())],
+            "Kirill walks the patch on foot and scorches: {deaths:?}"
+        );
+    }
+
+    #[test]
+    // B2 the other way: a companion the stage seats is spared from that frame.
+    // At the scorch limit on foot, a judge still reading them on foot kills
+    // them there.
+    fn a_companion_who_sits_is_spared_the_same_frame() {
+        use crate::story::Stage;
+
+        let mut ride = riding_app_with_crew(Stage::Garage);
+        let (kirill, tender) = ride.add_crew();
+        ride.app
+            .world_mut()
+            .entity_mut(kirill)
+            .insert(super::super::anomalies::Scorched(2.45));
+        ride.app
+            .world_mut()
+            .resource_mut::<crate::story::Chapter>()
+            .stage = Stage::Return;
+        ride.frame();
+        assert!(
+            ride.deaths().is_empty(),
+            "seated for the frame, but still judged on foot"
+        );
+        assert!(
+            ride.scorched(kirill)
+                .is_some_and(|exposure| exposure < 2.45),
+            "a seated companion's exposure cools, not grows"
+        );
+        assert!(
+            ride.scorched(tender).is_none(),
+            "Tender sits in the patch unhurt"
+        );
     }
 
     #[test]
