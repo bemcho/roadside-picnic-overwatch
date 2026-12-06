@@ -32,7 +32,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
   the save under the cursor (it asks first)
 - **Left click** — move the stalker there (pathfinding around obstacles and deep
   water; long trips run). While driving, click to drive there (as near as the
-  vehicle can get, where it stops).
+  vehicle can get, where it stops). With the map open the left button is the
+  map's: a press on a pin moves it, anywhere else on the sheet draws with the
+  pen.
 - **Shift + left click** — add a waypoint after the orders already given; a pulsing
   ring marks each one until it is reached and a thin line traces the route. A
   route started with Shift-clicks waits until Shift is released
@@ -88,16 +90,21 @@ stalker's world position (X, Y, Z in meters; Y is up).
   but the sheet's own painted annotations -- the Meat Grinder label, the
   lightning triangle, "THE QUARRY" and the Ridge's peaks and foothills -- are painted from
   the first frame. Over
-  the open map: **mouse wheel** zooms it around the pointer (whole map to a
-  quarter of its width), a **left drag** or the **arrow keys** slides it (the
-  arrows half the visible sheet a second, three times that with **Shift**; a
-  cut scene takes the arrows and M until it ends; nothing slides while a pin's
-  note is being typed, and a drag in flight stops when a note opens over it),
-  **right click** drops your
-  own pin and opens a one-line note (up to 40 characters; **Enter** keeps,
-  **Esc** drops the pin; WASD, Q, N and M are note letters while it is open),
-  right click on a pin rubs it out, a left drag on one moves it. Up to 64
-  pins, saved with the game, never revealing anything
+  the open map: **mouse wheel** zooms it around the pointer (the whole world
+  out to a quarter of the painted map's width; it opens at the painted map),
+  the **arrow keys** slide it anywhere in the world (half the visible sheet a
+  second, three times that with **Shift**; a cut scene takes the arrows and M
+  until it ends; nothing slides while a pin's note is being typed, and a drag
+  or stroke in flight stops when a note opens over it), and a **left drag** on
+  the sheet draws a free stroke in the chosen colour: five swatches at the
+  frame's bottom-left choose it (orange, sky blue, bluish green, yellow,
+  reddish purple), **Backspace** undoes the last stroke, and **right click**
+  on a stroke rubs it out (a pin under the pointer goes first). **Right
+  click** on clear paper drops your own pin and opens a one-line note (up to
+  40 characters; **Enter** keeps, **Esc** drops the pin; every key, I, U, J,
+  G, WASD, Q, N and M too, is a note letter while it is open, never a game
+  key), right click on a pin rubs it out, and a left drag on one moves it. Up
+  to 64 pins and 64 strokes, saved with the game, never revealing anything
 - **N** — mute / unmute game audio
 - **O** — toggle the stalker's head lamp on and off (automatic night lighting
   is the default; the choice holds until the next press). Only a genuine
@@ -251,7 +258,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 
 | Section | Code |
 |---|---|
-| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places}.rs`, `ui/{tooltip,map,map_view,map_pins,locator}.rs`, `world/marks.rs` |
+| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places}.rs`, `ui/{tooltip,map,map_view,map_pins,map_pen,locator}.rs`, `world/{marks,strokes}.rs` |
 | Terrain, roads, ground LODs, terrain textures; Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material}.rs`, `shaders/terrain.wesl`, `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
@@ -284,7 +291,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
 | RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, the GPU governor and `--target-fps`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/{mod,rigs,gpu_time,governor}.rs`, `frame_trace.rs` |
 | Entering the Zone (curtain) | `ui/curtain.rs` |
-| Saves (slots, format, the remains, claimed, wreck and damage lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
+| Saves (slots, format, the remains, claimed, wreck and damage lines, mark and stroke lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
 | Death splash (the beat, gray-out, titles by cause, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
 
 Rules that hold everywhere:
@@ -490,7 +497,7 @@ The world is rebuilt deterministically from fixed seeds and placements.
 Ordinary gameplay uses its pillar queries; native avatar collision mirrors
 use Avian 0.8 locally, and there is no networking. `save/` keeps the player's progress: the
 `Explored` survey, the clock, where the stalker, their car and (once taken)
-the Institute carrier stand, the anomalies found, the artifacts taken and the chapters finished, in
+the Institute carrier stand, the anomalies found, the artifacts taken, the map pins and pen strokes and the chapters finished, in
 seven plain text slots (`saves/autosave.txt`, `save-1.txt` to `save-6.txt` under
 `$XDG_DATA_HOME/roadside-picnic`, `~/.local/share/roadside-picnic`, `%APPDATA%`
 or `~/Library/Application Support`), each written atomically. The autosave

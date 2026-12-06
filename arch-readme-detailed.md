@@ -2810,25 +2810,53 @@ pencil loops, birds and pins aligned. `map_view::scroll_map`, in `Update` inside
 `ui::MapArrows` right after the M toggle, is where the arrows become the map's:
 with the map open and no note being typed it slides the view half the visible
 sheet a second (three times that with Shift, `arrow_slide`; `MapView::slid`
-clamps it exactly as `dragged` does, and the frame's delta is capped at 0.1 s),
+clamps it to the sheet's edges, and the frame's delta is capped at 0.1 s),
 writing the view only when it moves. It takes no key -- nothing else reads an
 arrow's `just_pressed` while the map is open in `Running` -- so the map never
-touches `ButtonInput`. The camera's roam stands down behind the open map
+touches `ButtonInput`. A left drag on the sheet no longer slides it; it draws
+with the pen (`ui/map_pen.rs`, below). The camera's roam stands down behind the open map
 (`camera::map_closed`, `pan_camera`'s run condition) and is ordered after the
 same `MapArrows`, so the same held arrow never does both, and the toggle, the
 slide and the roam agree on the open state in every frame. `map_pins::map_input`
 runs in
 `PreUpdate`
-after `InputSystems`: with the pointer over the open map it takes the wheel and
+after `InputSystems` and after `UiSystems::Focus` (where `bevy_ui` writes this
+frame's `RelativeCursorPosition`, which the map reads the pointer through; the
+focus system itself only depends on `InputSystems`, so the order is acyclic):
+with the pointer over the open map it takes the wheel and
 the clicks (clearing them from the game's inputs); `capture_note_keys`, chained
 right after it, takes every key while a pin's note is open, including the keys of
 the frame the click opened it, and takes the draft mutably only when a press
 arrives, so an idle open note marks nothing changed and the pins are not rebuilt
 every frame. A note being typed holds the pointer as it holds the keys: a left
-drag slides neither the sheet nor a pin until the note is kept or dropped. A
-drag held still writes neither the view nor the pin. The
+press neither starts a stroke nor takes a pin until the note is kept or
+dropped, and a drag or stroke already in flight is dropped where the click
+opens the note. A drag or pen held still writes nothing. The
 player's pins are `world::MapMarks` (saved as `mark`
-lines). Each painted Zone site (icon and name) wears a smoke `MapSiteCover`
+lines). The player's pen is `ui/map_pen.rs` with `world::MapStrokes` (saved as
+`stroke` lines): a left press on the sheet (not on a pin or a swatch) starts a
+stroke - only while the button is still down in that frame, so a press and
+release delivered together start nothing - in the colour of one of five
+Okabe-Ito swatches at the frame's
+bottom-left (`MapPen`, default orange, kept across the map's open and close and
+not saved); the pen adds a point only after 4 screen pixels of movement,
+simplifies the release to 1.5 screen pixels (Ramer-Douglas-Peucker in world
+metres), caps at 64 strokes, 256 points a stroke and 4096 in all, and draws the
+strokes as rounded bars in a `MapInk` layer of the sheet, positioned by sheet
+share so the slide and the zoom move them with it, rebuilt only when a stroke,
+the zoom or the frame's size changes (`draw_strokes`). Every end of a stroke --
+the release, the map closing, a note opening, the pointer leaving the sheet or
+the window, the window losing focus (`CursorLeft`/`WindowFocused`: Bevy sends no
+release for a button let go outside), a
+rub-out, a cap, the pause menu, the death splash and a cut scene -- goes
+through `map_pen::end_stroke`, and a held button never resumes one. The player's
+notes are lifted one global UI layer above the map overlay
+(`map_pins::NOTE_LAYER`), so the palette's swatches at the frame's bottom-left
+can never hide them; the swatches stay clickable (`swatch_at` takes a left press
+before a pin or the pen) and are only crossed by the note's glyphs and keyline. A right
+click within 8 screen pixels of a stroke rubs it out (a pin under the pointer
+wins), and Backspace undoes the last stroke while the map is open and no note is
+open. Each painted Zone site (icon and name) wears a smoke `MapSiteCover`
 node, sized from the baked `SITE_COVERS` rectangles
 (`tools/bake_site_covers.py` -> `world/site_covers.rs`; two rows where one box
 would cut a neighbouring label, as for the Golden Sphere, the Marsh and the

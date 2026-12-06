@@ -1208,12 +1208,14 @@ Useful query relationships:
   fog texture of one texel per survey cell is redrawn only when the map opens
   or `Explored` changes; `ui/map_view.rs` (`MapView`: zoom `ZOOM_MIN` whole
   world to 4, 1 the painted map) scales and slides the whole
-  sheet for the wheel zoom, the drag and the arrow keys (half the visible sheet
-  a second, three times that with Shift, clamped as a drag is; `MapArrows`
-  stands down for a whole cut scene, its first frame included), and
-  `ui/map_pins.rs` takes the open map's
-  clicks and keys for the player's pins (`world::MapMarks`, saved as `mark`
-  lines),
+  sheet for the wheel zoom and the arrow keys (half the visible sheet a
+  second, three times that with Shift, clamped to the sheet's edges;
+  `MapArrows` stands down for a whole cut scene, its first frame included),
+  `ui/map_pins.rs` takes the open map's clicks and keys for the player's pins
+  (`world::MapMarks`, saved as `mark` lines), and `ui/map_pen.rs` draws the
+  player's own strokes with the left button (five swatches, world-space
+  polylines over the sheet's ink layer, `world::MapStrokes`, saved as `stroke`
+  lines, rebuilt only on zoom or a change),
 - the locator ring (`ui/locator.rs`) is a world-space mesh, not a UI node: each
   frame `update_locator` lays its vertices on the rendered ground, read from a
   `MeshPatch` of the 2 m vertices under it (`Terrain::small_mesh_patch`), plus
