@@ -1788,11 +1788,14 @@ flowchart LR
   J --> B[bake_dressing ignored test]
   B --> R[dressing/rows.rs ROWS TILES BOGS]
   B --> S[zone/stash/rows.rs append-only]
-  R --> T[stream_dressing per 128 m tile]
-  D --> E[bake_seeded_remains.py + collider sweep]
-  E --> H[zone/remains/seeded_rows.rs]
-  H --> P[seeded_index: grounded poses once at Zone entry]
-  P --> T
+  B --> P[dressing/particles/rows.rs]
+  R --> U[tile_index: union, grounded seeded poses once at Zone entry]
+  P --> U
+  D --> G[bake_seeded_remains.py + collider sweep]
+  G --> H[zone/remains/seeded_rows.rs]
+  H --> U
+  U --> T[stream_dressing per 128 m tile]
+  T --> E[LeafKit shared mesh or Swarm::FOREVER]
   T --> Q[SeededId + catalogue meshes, no Collider or Carryable]
   T --> I[spawn_row: pose, tiers, Collider, Describe]
   R --> F[Terrain::footing_at mud] --> M[mire_in_bogs: Mired]
@@ -1802,21 +1805,30 @@ flowchart LR
 Why baked: the rows are fixed data, so parsing and checking them on every
 entry would break "precalculate once", and the web build reads no files;
 the generated Rust is type-checked and digest-pinned (`tests.rs`). Why a
-stream of its own and not `scenery`: the dressing's tiles are sparse (123
-of the map's), its items are instanced single-primitive meshes rather than
-scene trees, and its tier bands differ by size (`Reach`). `KitInputs`
+stream of its own and not `scenery`: the dressing's tiles are sparse, its
+items are instanced single-primitive meshes rather than scene trees, and its tier bands differ by size (`Reach`). `KitInputs`
 builds every used look once on `OnEnter(InGame)` from files
 `preload_dressing` put in `PreloadedAssets` (the dead grove alone is a
 `Scene0`); grounding and tooltips read the looks' const pillars, not the
 meshes. Colliders spawn with their tile, since the collision check poses
-every pillar of every collider. The 109 seeded environmental groups
-(225 pieces) use the same kit/stream and separate immutable row/slot
-identities, at most six extra pieces per admitted tile. Their poses are
-cached on entry: the loader and respawn only reconcile saved victims and
-movable props; seeded IDs never enter `RemainsLog` or `Hoard`.
-`wildlife/bodies.rs` still reconciles actual victim records separately.
-The stashes' loot spawns once with the Zone
-(not streamed), so `hide_claimed` sees it when a save loads in place.
+every pillar of every collider. `tile_index` joins the model ranges,
+particle spots and cached seeded poses without changing model row IDs.
+Even a particle-only or seeded-only tile streams, with one admission per
+frame across the union. `particles::prepare_leaves` builds one static lit
+mesh and extended material. `leaf_fall.wesl` moves its vertices and normals
+using one shared, fixed-size wind buffer updated by `flutter_leaves` after
+`blow_wind`; pause holds the running wind clock and settles motion
+vectors. No mesh updates. A fly row uses `Swarm::FOREVER` and the wildlife
+`dress_swarms` / `buzz_swarms` systems plus the existing audio voice
+selector, without a carcass or persistent remains. The 109 seeded
+environmental groups (225 pieces) use the same kit/stream and separate
+immutable row/slot identities, at most six extra pieces per admitted tile.
+Their poses are cached on entry: the loader and respawn only reconcile
+saved victims and movable props; seeded IDs never enter `RemainsLog` or
+`Hoard`. `wildlife/bodies.rs` still reconciles actual victim records
+separately. Hierarchical tile despawn removes models, seeded pieces,
+both particle effects and the flies' children. The stashes' loot spawns
+once with the Zone (not streamed), so `hide_claimed` sees it when a save loads in place.
 
 ## 7. The stalker, orders and vehicles
 
@@ -2815,6 +2827,7 @@ frame; the precalculate-once inventory lists it as not baked yet.
 | `update_hud_stats`, `update_hud_weather` | Update, Running | Zone counters, clock and weather line |
 | `update_fps`, `update_hud_position` | Update, InGame (also paused) | Upper-right FPS and X/Y/Z |
 | `update_vehicle_prompt`, `hide_hint_under_map`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `show_taken_notice`, `layout_bottom_hud`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, the controls hint's visibility, tooltip panel, ring vertices |
+| `separate_tooltip_from_hud` | PostUpdate, InGame, UI PostLayout after text shaping and visibility propagation, before clipping | Tooltip panel and text global UI transforms and inherited visibility |
 | `spawn_pause_menu` / `despawn_pause_menu` | OnEnter/OnExit(Paused) | Pause overlay |
 
 Every displayed string lives in `ui/text.rs`: "Kept in one place so they can
@@ -2865,8 +2878,10 @@ four text/timer systems and runs before both visibility propagation and UI
 preparation. Empty prompts and hidden notices use `Display::None`: the box
 and its margin disappear from layout. The column's bottom is
 max(14% of the window height, 136 px); the six-line 16 px controls hint
-with a 12 px bottom margin tops out at 127.2 px, so it stays clear across
-its full width. Responsive top margins on the lower boxes preserve the
+with a 12 px bottom margin tops out at 127.2 px when unwrapped, so it
+stays clear at the reference sizes. At 640×360 logical pixels (200% scaling
+at 720p), the wrapped hint can overlap the rescue menu or notices despite
+the tooltip hiding; responsive hint reservation is tracked in `todo-new.md`. Responsive top margins on the lower boxes preserve the
 one-entry composition, with at least 8 px between boxes. At 720p the
 reference bottom offsets (all boxes showing) are 136, 170.4, 244.8 and
 280.8 px; the first two rise 35.2 and 33.6 px from the old positions to
@@ -2880,6 +2895,21 @@ measurement (not offset arithmetic) for the nine-entry menu and four-line
 Taken notice, window bounds, one-entry reference positions, lone rescue and
 Saved boxes and hidden-box collapse at 720p and 1080p, plus automatic text
 wrapping in narrow notice boxes.
+With the map closed, `separate_tooltip_from_hud` clamps the balloon's
+current physical-pixel bounds to the window and tests the shaped glyph
+bounds (including shadows) of each visible bottom HUD box and the controls
+hint. If it overlaps, the nearest clear placement is chosen deterministically,
+preferring an 8 logical-pixel gap, including beside or between boxes. If no
+placement fits, the panel and its three text children are hidden for that
+frame through inherited visibility; the picker's desired visibility stays
+unchanged and propagation retries the next frame. The correction runs in
+PostLayout after Bevy's text system and before clipping, using this frame's
+Layout and VisibilityPropagate results. It translates the panel and its
+children together, leaving the Node's pointer position unchanged; Bevy
+recomputes the uncorrected global transforms each frame, so placement does
+not oscillate at rest. This correction prevents only tooltip occlusion; it
+does not resolve overlaps among the HUD texts themselves. The map's pointer
+and hint-line behaviour is unchanged.
 
 **The map** (M, `ui/map.rs`): a UI overlay over the baked world sheet
 (`textures/ui/roadside_map_world.png`: 1440 px square, the painted

@@ -240,3 +240,172 @@ fn a_hangar_prop_can_be_placed_and_a_big_one_is_solid() {
     assert!(row_pillars(big).is_some(), "a big one stands solid");
     assert!(placed.lift(big) && !placed.contains(big));
 }
+
+#[test]
+fn particle_rows_and_remaining_skips_match_the_bake() {
+    use particles::{Kind, PARTICLES};
+
+    let count = |kind| PARTICLES.iter().filter(|row| row.kind == kind).count();
+    assert_eq!(count(Kind::Leaves), 40);
+    assert_eq!(count(Kind::Flies), 7);
+    // The pinned model bake recorded these as skips before particle spots
+    // had their own table. A combined rebake will omit them from SKIPPED.
+    for &(name, rows) in SKIPPED {
+        if let Some(kind) = Kind::from_item(name) {
+            assert_eq!(count(kind), usize::from(rows));
+        }
+    }
+    assert_eq!(
+        remaining_skips().collect::<Vec<_>>(),
+        [("crow_perch", 16), ("living_dead", 4)]
+    );
+}
+
+#[test]
+fn particle_rows_match_their_digest_and_current_static_world() {
+    use particles::{DIGEST, PARTICLES};
+    assert_eq!(
+        bake::particle_digest(&PARTICLES),
+        DIGEST,
+        "particle table changed"
+    );
+    let terrain = Terrain::new();
+    let solids = bake::particle_solids(&terrain, &ROWS);
+    for row in PARTICLES {
+        assert_eq!(
+            bake::particle_rejection(row, &terrain, &solids),
+            None,
+            "invalid ambient anchor {row:?}"
+        );
+    }
+}
+
+#[test]
+fn particle_tiles_index_each_row_once_in_its_own_tile() {
+    let index = tile_index();
+    let mut indexed = 0;
+    for (key, contents) in &index {
+        for row in &contents.particles {
+            assert_eq!(row.tile(), *key, "{row:?} indexed in the wrong tile");
+            assert!(particles::PARTICLES.contains(row));
+            indexed += 1;
+        }
+    }
+    assert_eq!(indexed, particles::PARTICLES.len());
+    for row in particles::PARTICLES {
+        assert_eq!(
+            index[&row.tile()]
+                .particles
+                .iter()
+                .filter(|&&r| r == row)
+                .count(),
+            1,
+            "{row:?} missing or duplicated"
+        );
+    }
+}
+
+#[test]
+fn particle_tiles_stream_unload_and_readmit_models_and_fly_children() {
+    use crate::world::{Swarm, wildlife::dress_swarms};
+    use bevy::render::storage::ShaderBuffer;
+
+    // A real model row, so stream_dressing exercises its ordinary model
+    // path as well as the particle path; the kit contains only this look.
+    let (id, model) = ROWS
+        .iter()
+        .enumerate()
+        .find(|(_, row)| row.look == Look::Nut)
+        .expect("a baked nut");
+    let key = tile_of(model.at);
+    let at = (key.as_vec2() + Vec2::splat(0.5)) * crate::world::terrain::TILE_SIZE;
+    let leaf = particles::ParticleRow::new(particles::Kind::Leaves, at.x, at.y);
+    let fly = particles::ParticleRow::new(particles::Kind::Flies, at.x + 1.0, at.y);
+    let tile_row = Tile {
+        x: key.x as i16,
+        z: key.y as i16,
+        start: id as u16,
+        end: id as u16 + 1,
+    };
+
+    for models in [None, Some(tile_row)] {
+        let mut app = App::new();
+        let root = app
+            .world_mut()
+            .spawn((Transform::IDENTITY, Visibility::default()))
+            .id();
+        app.init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<Assets<particles::LeafMaterial>>()
+            .init_resource::<Assets<ShaderBuffer>>()
+            .insert_resource(Terrain::new())
+            .insert_resource(DressingKit::test_kit(Look::Nut))
+            .insert_resource(DressingTiles {
+                root,
+                index: HashMap::from_iter([(
+                    key,
+                    TileContents {
+                        models,
+                        particles: vec![leaf, fly],
+                    },
+                )]),
+                active: default(),
+            })
+            .add_systems(Startup, particles::prepare_leaves)
+            .add_systems(Update, (stream_dressing, dress_swarms).chain());
+        let anchor = app
+            .world_mut()
+            .spawn((StreamAnchor, Transform::from_xyz(at.x, 0.0, at.y)))
+            .id();
+        app.update();
+        let inspect = |world: &World| {
+            let tile = world.resource::<DressingTiles>().active[&key];
+            let children = world.get::<Children>(tile).expect("tile children").to_vec();
+            assert_eq!(children.len(), 2 + usize::from(models.is_some()));
+            assert_eq!(
+                children
+                    .iter()
+                    .filter(|&&child| world
+                        .get::<MeshMaterial3d<particles::LeafMaterial>>(child)
+                        .is_some())
+                    .count(),
+                1
+            );
+            let swarm = children
+                .iter()
+                .copied()
+                .find(|&child| world.get::<Swarm>(child).is_some())
+                .expect("swarm");
+            let flies = world.get::<Children>(swarm).expect("actual flies").to_vec();
+            assert_eq!(flies.len(), 12);
+            assert!(flies.iter().all(|&fly| world.get::<Mesh3d>(fly).is_some()));
+            (tile, children, flies)
+        };
+        let (tile, children, flies) = inspect(app.world());
+        app.world_mut()
+            .get_mut::<Transform>(anchor)
+            .expect("anchor")
+            .translation
+            .x += 1024.0;
+        app.update();
+        assert!(
+            !app.world()
+                .resource::<DressingTiles>()
+                .active
+                .contains_key(&key)
+        );
+        for entity in std::iter::once(tile).chain(children).chain(flies) {
+            assert!(app.world().get_entity(entity).is_err());
+        }
+        app.world_mut()
+            .get_mut::<Transform>(anchor)
+            .expect("anchor")
+            .translation
+            .x = at.x;
+        app.update();
+        let (new_tile, _, _) = inspect(app.world());
+        assert_ne!(new_tile, tile);
+        app.update();
+        assert_eq!(inspect(app.world()).0, new_tile, "no duplicate admission");
+    }
+}

@@ -15,6 +15,7 @@
 
 mod kit;
 mod moved;
+mod particles;
 // Generated: kept as the bake writes it; a yaw near pi is DressingLab's
 // angle, not an approximated constant.
 #[rustfmt::skip]
@@ -510,16 +511,17 @@ impl Bog {
 #[cfg(test)]
 pub(crate) fn posed_rows(terrain: &Terrain) -> Vec<(&'static Row, Vec<Pillar>)> {
     ROWS.iter()
-        .map(|row| {
-            let solid = row.look.solid();
-            let footprint = solid.map(|solid| kit::footprint(solid.pillars));
-            let pose = GlobalTransform::from(row.pose(terrain, footprint));
-            let pillars = solid.map_or_else(Vec::new, |solid| {
-                Collider(solid.pillars).posed(&pose).collect()
-            });
-            (row, pillars)
-        })
+        .map(|row| (row, posed_row_pillars(terrain, row)))
         .collect()
+}
+
+#[cfg(test)]
+fn posed_row_pillars(terrain: &Terrain, row: &Row) -> Vec<Pillar> {
+    let Some(solid) = row.look.solid() else {
+        return Vec::new();
+    };
+    let pose = GlobalTransform::from(row.pose(terrain, Some(kit::footprint(solid.pillars))));
+    Collider(solid.pillars).posed(&pose).collect()
 }
 
 /// Whether `at` lies in a bog's mire.
@@ -532,12 +534,52 @@ pub(crate) fn in_bog(at: Vec2) -> bool {
 /// (`Reach::Large`, 175 m past the 75 m tactical reach) stays inside them.
 const STREAM_TILES: i32 = 2;
 
+/// A tile can contain any combination of models, particles and seeded remains.
+#[derive(Default)]
+pub(crate) struct TileContents {
+    models: Option<Tile>,
+    particles: Vec<particles::ParticleRow>,
+    pub(crate) seeded: Vec<(SeededPiece, Transform)>,
+}
+
+pub(crate) fn tile_index(terrain: &Terrain) -> HashMap<IVec2, TileContents> {
+    let mut index = HashMap::default();
+    for tile in TILES {
+        index.insert(
+            tile.key(),
+            TileContents {
+                models: Some(tile),
+                ..default()
+            },
+        );
+    }
+    for row in particles::PARTICLES {
+        index.entry(row.tile()).or_default().particles.push(row);
+    }
+    // Ground and index the immutable table once on Zone entry; it never uses
+    // the saved, movable dressing row IDs, and never joins the victim log.
+    for piece in PIECES {
+        index
+            .entry(tile_of(piece.row.at))
+            .or_default()
+            .seeded
+            .push((*piece, piece.pose(terrain)));
+    }
+    index
+}
+
+fn remaining_skips() -> impl Iterator<Item = (&'static str, u16)> {
+    SKIPPED
+        .iter()
+        .copied()
+        .filter(|(name, _)| particles::Kind::from_item(name).is_none())
+}
+
 /// The dressing's root and the tiles spawned under it.
 #[derive(Resource)]
 struct DressingTiles {
     root: Entity,
-    index: HashMap<IVec2, Tile>,
-    seeded: HashMap<IVec2, Vec<(SeededPiece, Transform)>>,
+    index: HashMap<IVec2, TileContents>,
     active: HashMap<IVec2, Entity>,
 }
 
@@ -545,10 +587,11 @@ pub(super) struct DressingPlugin;
 
 impl Plugin for DressingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, kit::preload_dressing)
+        app.add_plugins(bevy::pbr::MaterialPlugin::<particles::LeafMaterial>::default())
+            .add_systems(Startup, kit::preload_dressing)
             .add_systems(
                 OnEnter(AppState::InGame),
-                (start_dressing, spawn_loose_props).chain(),
+                (start_dressing, particles::prepare_leaves, spawn_loose_props).chain(),
             )
             .add_systems(
                 PreUpdate,
@@ -560,6 +603,13 @@ impl Plugin for DressingPlugin {
                     .before(crate::player::move_player)
                     .run_if(in_state(AppState::InGame)),
             )
+            .add_systems(
+                Update,
+                particles::flutter_leaves
+                    .after(super::weather::blow_wind)
+                    .run_if(in_state(AppState::InGame))
+                    .run_if(resource_exists::<particles::LeafKit>),
+            )
             .add_systems(OnExit(AppState::InGame), stop_dressing);
         moved::add_systems(app);
     }
@@ -568,20 +618,26 @@ impl Plugin for DressingPlugin {
 /// Builds the looks' meshes and materials and the dressing's root, and says
 /// once which baked items have no model yet.
 fn start_dressing(mut commands: Commands, kit: kit::KitInputs, terrain: Res<Terrain>) {
-    if !SKIPPED.is_empty() {
-        let skipped: Vec<String> = SKIPPED
-            .iter()
-            .map(|(item, rows)| format!("{item} {rows}"))
-            .collect();
+    let skipped: Vec<_> = remaining_skips().collect();
+    if !skipped.is_empty() {
         warn!(
             "zone dressing: {} rows have no model yet and are skipped: {}",
-            SKIPPED
+            skipped
                 .iter()
                 .map(|(_, rows)| usize::from(*rows))
                 .sum::<usize>(),
-            skipped.join(", ")
+            skipped
+                .iter()
+                .map(|(item, rows)| format!("{item} {rows}"))
+                .collect::<Vec<_>>()
+                .join(", ")
         );
     }
+    info!(
+        "zone dressing: {} particle rows from {}",
+        particles::PARTICLES.len(),
+        particles::SOURCE
+    );
     info!(
         "zone dressing: {} rows in {} tiles, from {}",
         ROWS.len(),
@@ -599,23 +655,9 @@ fn start_dressing(mut commands: Commands, kit: kit::KitInputs, terrain: Res<Terr
         .id();
     commands.insert_resource(DressingTiles {
         root,
-        seeded: seeded_index(&terrain),
-        index: TILES.iter().map(|tile| (tile.key(), *tile)).collect(),
+        index: tile_index(&terrain),
         active: HashMap::default(),
     });
-}
-
-/// Ground and index the immutable table once on Zone entry; it never uses
-/// the saved, movable dressing row IDs, and never joins the victim log.
-pub(crate) fn seeded_index(terrain: &Terrain) -> HashMap<IVec2, Vec<(SeededPiece, Transform)>> {
-    let mut index = HashMap::<_, Vec<_>>::default();
-    for piece in PIECES {
-        index
-            .entry(tile_of(piece.row.at))
-            .or_default()
-            .push((*piece, piece.pose(terrain)));
-    }
-    index
 }
 
 /// Exercise the real tile admission system in a save-writer test app, with
@@ -625,7 +667,7 @@ pub(crate) fn stage_seeded_tile(app: &mut App) -> IVec2 {
     let piece = PIECES.first().expect("seeded table");
     let tile = tile_of(piece.row.at);
     let world = app.world_mut();
-    let seeded = seeded_index(world.resource::<Terrain>());
+    let index = tile_index(world.resource::<Terrain>());
     let root = world
         .spawn((Transform::IDENTITY, Visibility::default()))
         .id();
@@ -633,11 +675,11 @@ pub(crate) fn stage_seeded_tile(app: &mut App) -> IVec2 {
         StreamAnchor,
         Transform::from_translation(piece.row.at.extend(0.0).xzy()),
     ));
-    app.insert_resource(DressingKit::test_seeded_kit())
+    app.insert_resource(DressingKit::test_seeded_kit(std::iter::empty()))
+        .init_resource::<particles::LeafKit>()
         .insert_resource(DressingTiles {
             root,
-            index: TILES.iter().map(|tile| (tile.key(), *tile)).collect(),
-            seeded,
+            index,
             active: HashMap::default(),
         })
         .add_systems(PreUpdate, stream_dressing);
@@ -715,17 +757,20 @@ fn spawn_loose_props(
 fn stop_dressing(mut commands: Commands) {
     commands.remove_resource::<DressingTiles>();
     commands.remove_resource::<DressingKit>();
+    commands.remove_resource::<particles::LeafKit>();
 }
 
 /// Keeps the dressing's tiles within `STREAM_TILES` of every anchor: drops
 /// the tiles that left, and spawns at most one new tile a frame, nearest an
-/// anchor first (a tile holds at most 160 rows).
+/// anchor first (a tile holds at most 160 model rows, plus particles and
+/// seeded remains).
 fn stream_dressing(
     mut commands: Commands,
     anchors: Query<&Transform, With<StreamAnchor>>,
     terrain: Res<Terrain>,
     kit: Res<DressingKit>,
     mut tiles: ResMut<DressingTiles>,
+    leaves: Res<particles::LeafKit>,
 ) {
     let centers = anchor_tiles(anchors);
     tiles.active.retain(|tile, entity| {
@@ -735,13 +780,14 @@ fn stream_dressing(
         }
         near
     });
-    let Some(tile) = neighborhoods(&centers, STREAM_TILES)
+    let Some(key) = neighborhoods(&centers, STREAM_TILES)
         .filter(|key| !tiles.active.contains_key(key))
-        .filter(|key| tiles.index.contains_key(key) || tiles.seeded.contains_key(key))
+        .filter(|key| tiles.index.contains_key(key))
         .min_by_key(|key| anchor_distance(*key, &centers))
     else {
         return;
     };
+    let contents = &tiles.index[&key];
     let entity = commands
         .spawn((
             Name::new("dressing tile"),
@@ -751,7 +797,7 @@ fn stream_dressing(
             ChildOf(tiles.root),
         ))
         .with_children(|items| {
-            if let Some(tile) = tiles.index.get(&tile) {
+            if let Some(tile) = contents.models {
                 for (id, row) in (tile.start..tile.end).zip(tile.rows()) {
                     if let Some(look) = kit.look(row.look) {
                         let pose = row.pose(&terrain, look.footprint);
@@ -766,22 +812,28 @@ fn stream_dressing(
                     }
                 }
             }
-            if let Some(pieces) = tiles.seeded.get(&tile) {
-                for (piece, pose) in pieces {
-                    if let Some(look) = kit.look(piece.row.look) {
-                        let mut item =
-                            items.spawn((Name::new("seeded anomaly remains"), *pose, piece.id));
-                        // No Carryable, Collider or saved ID: these are environmental hints.
-                        look.draw(&mut item);
-                        if matches!(piece.row.look, Look::Symbol(_)) {
-                            item.insert(bevy::light::NotShadowCaster);
-                        }
+            for (piece, pose) in &contents.seeded {
+                if let Some(look) = kit.look(piece.row.look) {
+                    let mut item =
+                        items.spawn((Name::new("seeded anomaly remains"), *pose, piece.id));
+                    // No Carryable, Collider or saved ID: these are environmental hints.
+                    look.draw(&mut item);
+                    if matches!(piece.row.look, Look::Symbol(_)) {
+                        item.insert(bevy::light::NotShadowCaster);
                     }
                 }
             }
+            for row in &contents.particles {
+                let mut item = items.spawn(Transform::from_xyz(
+                    row.at.x,
+                    terrain.mesh_height_at(row.at),
+                    row.at.y,
+                ));
+                row.draw(&mut item, &leaves);
+            }
         })
         .id();
-    tiles.active.insert(tile, entity);
+    tiles.active.insert(key, entity);
 }
 
 /// One item standing at `pose`: its near tier, its far tier as a child, and

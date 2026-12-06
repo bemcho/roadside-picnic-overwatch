@@ -27,6 +27,7 @@ pub const COLLOID_SHADER: &str = "shaders/colloid.wesl";
 pub const CUTAWAY_SHADER: &str = "shaders/cutaway.wesl";
 pub const RAMP_CUT_SHADER: &str = "shaders/ramp_cut.wesl";
 pub const GROUND_FOG_SHADER: &str = "shaders/ground_fog.wesl";
+pub const LEAF_FALL_SHADER: &str = "shaders/leaf_fall.wesl";
 pub const PLANT_WIND_SHADER: &str = "shaders/plant_wind.wesl";
 pub const LASER_BEAM_SHADER: &str = "shaders/laser_beam.wesl";
 pub const FERROFLUID_SHADER: &str = "shaders/ferrofluid.wesl";
@@ -426,6 +427,7 @@ pub(crate) fn preload_game_assets(
         server.load::<Shader>(RAMP_CUT_SHADER).untyped(),
         server.load::<Shader>(GROUND_FOG_SHADER).untyped(),
         server.load::<Shader>(PLANT_WIND_SHADER).untyped(),
+        server.load::<Shader>(LEAF_FALL_SHADER).untyped(),
         server.load::<Shader>(LASER_BEAM_SHADER).untyped(),
         server.load::<Shader>(FERROFLUID_SHADER).untyped(),
         server.load::<Shader>(GOLDEN_SPHERE_SHADER).untyped(),

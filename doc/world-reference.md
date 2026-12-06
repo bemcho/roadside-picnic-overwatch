@@ -31,8 +31,16 @@ The things inside it (the exhibits, the locker, the car, the loose props)
 keep their tooltips, another building's is never hidden by the rule, and from
 outside the hall names itself as before. The rule is a table, so a building
 added to it hides its own balloon from inside.
-Anomalies have none, found or not: the stalker reads them from their tells
-and his map. While the map is open, the pointer on its frame is the map's: the
+With the map closed, the hover box is clamped to the window and stays
+at the pointer when it clears the visible prompt, notice and controls-hint
+text (including shadows). Otherwise it moves to the nearest clear position,
+preferring an 8 logical-pixel gap where room allows. It can fit beside or
+between notices without moving them. If no on-screen position clears all
+that text, the hover box is hidden for that frame and tries again on the
+next; it returns to the pointer when there is room. This protects only
+against tooltip occlusion: the HUD texts themselves can still overlap at
+640×360 logical pixels. Anomalies have none, found or not: the stalker reads
+them from their tells and his map. While the map is open, the pointer on its frame is the map's: the
 description steps aside there (`tooltip_steps_aside`, over the frame's own
 laid-out rectangle, `map::pointer_over_frame`) and off the frame, on the dark
 bands round it, the world shows as it always did. A pin's own note and the
@@ -59,7 +67,7 @@ and cost one cell read).
 Esc pauses the game. Click Quit, then confirm with a second click to autosave and exit.
 Cancel or Esc in the confirmation returns to the pause menu. Native automated walks
 can use F12 to autosave and exit when launched with `--agent-playtest`.
-V (or F7) lifts the shroud for testing. The bottom-left controls hint (`ui/text.rs::controls_hint`) names every key without a prompt of its own, by mode: on foot adds G, R, I (U, J), driving drops them, Chapter 4's walk adds X and Z; a new key goes there. It stands aside while the map is open (`hide_hint_under_map`), whose own hint line (`text::MAP_HINT`) takes that corner, and returns the frame the map closes; only the map moves it, so the pause menu, a cut scene and the splash keep their own behaviour. The centre-aligned vehicle prompt, rescue panel, Saved and Taken notices (`ui/mod.rs`) share one bottom-centre flex column, in that bottom-to-top order. `layout_bottom_hud` runs after the text/timer systems and before visibility propagation and UI preparation; blank prompts and expired notices use `Display::None`, so neither their text nor their margins occupy a slot. The controls hint stays bottom-left: the column begins at max(14% of the window height, 136 px), above the six-line Chapter 4 hint (12 px + 6 × 16 × 1.2 = 127.2 px from the bottom), even across its widest line. Gaps are at least 8 px, with responsive margins preserving the previous one-entry composition when all four boxes show. At 1280×720 the reference bottoms measured upwards from the window edge are 136/170.4/244.8/280.8 px (vehicle/rescue move up by 35.2/33.6 px to clear the hint; Saved/Taken keep their old positions); at 1920×1080 they are 151.2/205.2/367.2/421.2 px, unchanged. Positions equal the old fixed offsets only in that all-four-visible reference composition (subject to the 720p hint clearance); an absent box moves the boxes above it down to close the gap, and a box shown alone sits at the column bottom (136 px at 720p, 151.2 px at 1080p). Any additional lines, including lines wrapped to fit the box width, push all visible boxes above them upwards, including a nine-entry rescue menu (ten lines with its title) alongside both notices. The notice texts and independent timers (2.5 s Saved, 3 s Taken) are unchanged. Layout regression tests inspect the actual Bevy text-node rectangles at both window sizes, including a four-line Taken notice, a rescue menu or Saved notice alone, and notices wrapped by a narrow box width; they require clearance and window bounds. M opens the Harmont map (`ui/map.rs`):
+V (or F7) lifts the shroud for testing. The bottom-left controls hint (`ui/text.rs::controls_hint`) names every key without a prompt of its own, by mode: on foot adds G, R, I (U, J), driving drops them, Chapter 4's walk adds X and Z; a new key goes there. It stands aside while the map is open (`hide_hint_under_map`), whose own hint line (`text::MAP_HINT`) takes that corner, and returns the frame the map closes; only the map moves it, so the pause menu, a cut scene and the splash keep their own behaviour. The centre-aligned vehicle prompt, rescue panel, Saved and Taken notices (`ui/mod.rs`) share one bottom-centre flex column, in that bottom-to-top order. `layout_bottom_hud` runs after the text/timer systems and before visibility propagation and UI preparation; blank prompts and expired notices use `Display::None`, so neither their text nor their margins occupy a slot. The controls hint stays bottom-left: the column begins at max(14% of the window height, 136 px), above the unwrapped six-line Chapter 4 hint (12 px + 6 × 16 × 1.2 = 127.2 px from the bottom) at the reference sizes. At 640×360 logical pixels (200% scaling at 720p), the eight-line wrapped on-foot hint can overlap the rescue menu and notices; the fixed reservation is a known limitation tracked in `todo-new.md`. Gaps are at least 8 px, with responsive margins preserving the previous one-entry composition when all four boxes show. At 1280×720 the reference bottoms measured upwards from the window edge are 136/170.4/244.8/280.8 px (vehicle/rescue move up by 35.2/33.6 px to clear the hint; Saved/Taken keep their old positions); at 1920×1080 they are 151.2/205.2/367.2/421.2 px, unchanged. Positions equal the old fixed offsets only in that all-four-visible reference composition (subject to the 720p hint clearance); an absent box moves the boxes above it down to close the gap, and a box shown alone sits at the column bottom (136 px at 720p, 151.2 px at 1080p). Any additional lines, including lines wrapped to fit the box width, push all visible boxes above them upwards, including a nine-entry rescue menu (ten lines with its title) alongside both notices. The notice texts and independent timers (2.5 s Saved, 3 s Taken) are unchanged. Layout regression tests inspect the actual Bevy text-node rectangles at both window sizes, including a four-line Taken notice, a rescue menu or Saved notice alone, and notices wrapped by a narrow box width; they require clearance and window bounds. M opens the Harmont map (`ui/map.rs`):
 the world map sheet (`textures/ui/roadside_map_world.png`, see below) with the stalker's
 marker, opaque near-black smoke over unsurveyed cells and a few birds wheeling over it.
 Only the stalker's own acts find an anomaly for the map (see below; a death in it, a thing they threw or laid coming down in it, or their passage through it: `find_passage` tests the path travelled since the last frame against every `Footprint` through `AnomalyField::swept`, on foot or in the hull of a vehicle they drive while it is under way, including autopilot, click orders and the final braking step, but not in a parked car, a wreck, one slung under the helicopter, or the cobweb's footprint, and not across a jump such as a load; the passage is not an anomaly going off, so `Anomalies triggered` ignores it); every `Found` anomaly is pencilled on it by hand (`pencil_found`, `MapPencil`): a
@@ -2792,8 +2800,8 @@ the stalker stands still.
   `dressing:<look>`, collider = row). The dressing streams by tile like the
   colliders, so a `--dump-colliders` file older than the dressing misses it;
   MazeLab reads both.
-- **Zone dressing** (`src/world/dressing.rs`, `dressing/{kit,bake}.rs`,
-  generated `dressing/rows.rs`; `src/zone/stash.rs`, generated
+- **Zone dressing** (`src/world/dressing.rs`, `dressing/{kit,bake,particles}.rs`,
+  generated `dressing/rows.rs` and `dressing/particles/rows.rs`; `src/zone/stash.rs`, generated
   `zone/stash/rows.rs`; design 8, plan `2026-12-01-zone-ambient-saturation`,
   task 3): the Zone's ambient items as DressingLab placed them, baked into
   Rust tables, never parsed at runtime (fixed data; no file system on the
@@ -2823,9 +2831,36 @@ the stalker stands still.
   `text::DRESSING_COPY`). Glassy trees are the dead tree with a clear-coated
   glass paint, nuts of old trails rusted dull, marks the decal atlas's
   arrow and danger cells (no drawn outline marks an anomaly: the tells are
-  remains, gear, wrecks and carcasses). Items with no model yet (crows,
-  the living dead, leaf and fly particles) are listed in `SKIPPED` and
-  warned of once on entering; a look whose file fails to load is an
+  remains, gear, wrecks and carcasses). **Particles:** 40 leaf falls and 7 fly swarms stream under the same tile
+  parents, including tiles that have no models; no collider, tooltip or
+  saved prop ID. Leaf patches are ten lit ochre quads, looping down from
+  3.1 m to 0.3 m over rendered ground with bounded horizontal `Wind`
+  drift and tumbling. One shared mesh (60 vertices, 20 triangles) and
+  one double-sided material, no texture or shadows; one entity and one
+  mesh instance per row at the small reach. The static mesh stores scatter,
+  phase and corner offsets; `shaders/leaf_fall.wesl` computes motion and
+  normals in the vertex shader. One shared 32-byte wind/time buffer is
+  updated in place, never the mesh. Like plants, the updater runs while
+  paused to settle motion vectors, but the running-only wind clock holds
+  both time and velocity still. No individual leaf entities.
+  Fly rows attach the existing `Swarm::FOREVER` to a grounded entity
+  (daytime only, twelve shared ico specks and the same spatial buzz as
+  carcasses). Per fly row: 13 entities, 12 mesh instances, 960 triangles.
+  The busiest particle tiles (3,-3 and 1,-8) each add 14 entities, 13
+  mesh instances (at most 13 primary-pass draws before batching), 980
+  triangles. No new GPU-tier setting; both effects stop moving on pause.
+  The particle table is extracted from the saturation CSV (seed 1,
+  120000 iterations, source 590351485d38); the pinned model table's later
+  400000-iteration bake retained only skip counts, not particle coordinates.
+  A combined rebake from the same CSV will synchronize their sources.
+  The particle digest pins kind and coordinate bits. The bake rejects and
+  counts anchors outside the playable map/Zone, in water deeper than 1.05 m,
+  at cordons, or inside posed static site/train/dressing pillars at effect
+  height; the pinned import is tested against the current world by the
+  same rule. This does not check each drifting particle, procedural
+  scenery or moving/streamed-only colliders.
+  The model row IDs are unchanged. Only the remaining 16 crows and 4
+  living dead rows warn once on entering; a look whose file fails to load is an
   `error!` naming the file, and its rows do not spawn. **Bogs:** each mud
   or oil bog row is a disc in `BOGS` (0.42 of the stand's footprint);
   inside it `footing_at` is mud (muddy steps) and the stalker is `Mired`:
@@ -2880,7 +2915,8 @@ the stalker stands still.
   <dir>/dressing --seed 1` and check its `report.md` (coverage at least 0.9,
   no short item without a reason); (3) `WORLD_DUMP_DIR=<dir> cargo test
   --release bake_dressing -- --ignored --nocapture` (it clears any row
-  within 1 m of a baked artifact, which DressingLab does not know); (4)
+  within 1 m of a baked artifact, which DressingLab does not know, and
+  drops/counts invalid particle anchors as above); (4)
   `cargo test --release -- dressing stash` (digest, zone, tiles, caps,
   artifacts clear, out of every anomaly, bogs). **Footprints:** DressingLab
   reads each anomaly's baked outline from `anomalies.csv` (`extent_m`, the
@@ -3472,7 +3508,7 @@ the stalker stands still.
     | Vitreous trees; pale weeds; mud and oil bogs; dead groves; slime ditches | material variants of `tree_dead`/`tree_birch` and the weed species; `mud_bog`, `dead_forest`, `slime_ditch` as they are |
     | Pine | generated by Tripo (task 79e2c12a); its scan and middle tier wait in the workspace's `models/trees/{uhd,medium}/pine.glb` for the tree pipeline (crown cards, colliders, `canopy.rs`); `tree_dead` stands in until then |
     | Feral dog; crows; living dead | the rigged Tripo feral dog on the existing `Mutt` routes; `raven`; a townsfolk rig with a desiccated material |
-    | Leaves in mid-air, insects | particles built in Rust |
+    | Leaves in mid-air, insects | static Rust mesh with vertex-shader leaf motion; shared wildlife swarms |
 - **Chapter 1** (`src/story/`): the novel's first run, for the full empty.
   `Chapter` moves through `Stage`s on a pure rule (`next_stage`, tested):
   Briefing (Kirill and Tender wait beside the galosh at `BERTH`, 805, -75 in

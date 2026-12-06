@@ -1,5 +1,6 @@
 //! Bakes DressingLab's `dressing.csv` into the generated tables the game
-//! reads: `dressing/rows.rs` (every drawn row, by tile) and the stashes'
+//! reads: `dressing/rows.rs` (models, by tile), `dressing/particles/rows.rs`
+//! (the ambient particle spots), and the stashes'
 //! append-only `zone/stash/rows.rs`.
 //!
 //! Why bake rather than parse at runtime: the rows are fixed data, so the
@@ -23,6 +24,7 @@ use crate::assets::zone::{ZoneDecal, ZoneProp};
 use crate::world::Terrain;
 use crate::zone::artifacts::ARTIFACTS;
 
+use super::particles::{Kind, ParticleRow};
 use super::{Bog, Look, Row, tile_of};
 
 /// How near a drawn row may lie to a baked artifact: DressingLab does not
@@ -54,7 +56,8 @@ enum Item {
         row: Row,
         key: String,
     },
-    /// An item with no model yet (crows, the living dead, particles).
+    Particle(ParticleRow),
+    /// An item with no model yet (crows, the living dead).
     Skipped(String),
 }
 
@@ -158,6 +161,9 @@ fn parse(line: &str, ground: impl Fn(Vec2) -> f32) -> Result<Item, String> {
     if tile_of(at) != fields.tile {
         return Err(format!("tile {} is not where it lies: {line}", fields.tile));
     }
+    if let Some(kind) = Kind::from_item(fields.item) {
+        return Ok(Item::Particle(ParticleRow::new(kind, fields.x, fields.z)));
+    }
     let Some(look) = look(fields.item, fields.variant) else {
         return Ok(Item::Skipped(fields.item.to_string()));
     };
@@ -186,6 +192,95 @@ pub(super) fn digest<'a>(rows: impl IntoIterator<Item = &'a Row>) -> u64 {
         }
     }
     hash
+}
+
+/// FNV-1a over kind bytes and the little-endian IEEE-754 coordinate bits.
+/// Unlike formatting a float, this is independent of decimal spelling.
+pub(super) fn particle_digest(rows: &[ParticleRow]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for row in rows {
+        let kind = match row.kind {
+            Kind::Leaves => 0,
+            Kind::Flies => 1,
+        };
+        for byte in std::iter::once(kind)
+            .chain(row.at.x.to_le_bytes())
+            .chain(row.at.y.to_le_bytes())
+        {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    hash
+}
+
+/// Current static geometry available without spawning a streamed world.
+/// Include the models from the CSV being baked (or the pinned model table
+/// for the import test), and the sites' actual cut-aware solid pillars.
+pub(super) fn particle_solids(terrain: &Terrain, rows: &[Row]) -> Vec<super::Pillar> {
+    let mut pillars = crate::world::sites::posed_site_pillars();
+    pillars.extend(
+        rows.iter()
+            .flat_map(|row| super::posed_row_pillars(terrain, row)),
+    );
+    pillars
+}
+
+/// Reject anchors outside playable land, in water too deep to wade, or
+/// inside a known solid at the effect's height. This tests the anchor, not
+/// each moving leaf/fly; streamed/dynamic collision isn't available here.
+pub(super) fn particle_rejection(
+    row: ParticleRow,
+    terrain: &Terrain,
+    pillars: &[super::Pillar],
+) -> Option<&'static str> {
+    let at = row.at;
+    if !at.is_finite() || at.abs().max_element() > crate::world::terrain::HALF_SIZE {
+        return Some("outside map");
+    }
+    if !crate::world::in_zone(at) {
+        return Some("outside Zone");
+    }
+    // Same depth as the on-foot traversal limit (WADE_DEPTH).
+    if terrain.water_depth_at(at.x, at.y) > 1.05 {
+        return Some("deep water");
+    }
+    // A positive clearance: the checkpoint test compares strictly, so zero
+    // would pass a point lying inside a checkpoint's rectangle.
+    if crate::world::cordon::near_wall_or_checkpoint(at, 0.01) {
+        return Some("cordon");
+    }
+    let ground = terrain.mesh_height_at(at);
+    let height = match row.kind {
+        Kind::Leaves => 3.5,
+        Kind::Flies => 0.8,
+    };
+    if pillars.iter().any(|p| {
+        p.bottom < ground + height
+            && p.top > ground
+            && at.distance_squared(p.xz()) < p.radius.powi(2)
+    }) {
+        return Some("solid");
+    }
+    None
+}
+
+/// Keep accepted anchors exactly as imported; count every rejected row.
+fn retain_particle_anchors(
+    particles: &mut Vec<ParticleRow>,
+    terrain: &Terrain,
+    solids: &[super::Pillar],
+) -> BTreeMap<&'static str, usize> {
+    let mut dropped = BTreeMap::<&str, usize>::new();
+    particles.retain(|&row| {
+        if let Some(reason) = particle_rejection(row, terrain, solids) {
+            println!("drop particle {row:?}: {reason}");
+            *dropped.entry(reason).or_default() += 1;
+            false
+        } else {
+            true
+        }
+    });
+    dropped
 }
 
 /// A stash row of the append-only table: key, x, z, yaw.
@@ -308,6 +403,23 @@ fn write_stashes(stashes: &[StashLine]) -> String {
     out
 }
 
+fn write_particles(source: &str, particles: &[ParticleRow]) -> String {
+    let mut out = format!(
+        "// Generated by bake_dressing; source: {source}. Do not hand-edit.\n\nuse super::{{Kind, ParticleRow}};\n\npub(in crate::world::dressing) const SOURCE: &str = {source:?};\n#[cfg(test)]\npub(in crate::world::dressing) const DIGEST: u64 = {:#018x};\n\npub(in crate::world::dressing) const PARTICLES: [ParticleRow; {}] = [\n",
+        particle_digest(particles),
+        particles.len()
+    );
+    for row in particles {
+        let _ = writeln!(
+            out,
+            "    ParticleRow::new(Kind::{:?}, {:?}, {:?}),",
+            row.kind, row.at.x, row.at.y
+        );
+    }
+    out.push_str("];\n");
+    out
+}
+
 #[test]
 #[ignore = "bakes the dressing tables from DressingLab's CSV"]
 fn bake_dressing() {
@@ -324,6 +436,7 @@ fn bake_dressing() {
     let ground = |at: Vec2| terrain.mesh_height_at(at);
     let mut rows = Vec::new();
     let mut stashes = Vec::new();
+    let mut particles = Vec::new();
     let mut skipped: BTreeMap<String, u16> = BTreeMap::new();
     let mut cleared = 0;
     for line in lines.filter(|line| !line.is_empty()) {
@@ -334,6 +447,7 @@ fn bake_dressing() {
                 stashes.push((key, row.at.x, row.at.y, row.yaw));
                 rows.push(row);
             }
+            Item::Particle(row) => particles.push(row),
             Item::Skipped(item) => *skipped.entry(item).or_default() += 1,
         }
     }
@@ -342,17 +456,23 @@ fn bake_dressing() {
         (tile.x, tile.y)
     };
     rows.sort_by_key(key);
+    let solids = particle_solids(&terrain, &rows);
+    let dropped = retain_particle_anchors(&mut particles, &terrain, &solids);
+    println!("particle rows dropped: {dropped:?}");
     let rows_path = manifest.join("src/world/dressing/rows.rs");
     fs::write(&rows_path, write_rows(source, &rows, &skipped)).expect("write rows.rs");
+    let particle_path = manifest.join("src/world/dressing/particles/rows.rs");
+    fs::write(particle_path, write_particles(source, &particles)).expect("write particle rows");
     let stash_path = manifest.join("src/zone/stash/rows.rs");
     let old =
         fs::read_to_string(&stash_path).map_or_else(|_| Vec::new(), |text| read_stashes(&text));
     let merged = merge_stashes(old, &stashes);
     fs::write(&stash_path, write_stashes(&merged)).expect("write the stash rows");
     println!(
-        "baked {} rows in {} tiles, {} stashes ({} kept), {cleared} cleared off artifacts, skipped {skipped:?}",
+        "baked {} rows in {} tiles, {} particle rows, {} stashes ({} kept), {cleared} cleared off artifacts, skipped {skipped:?}",
         rows.len(),
         tiles(&rows).len(),
+        particles.len(),
         merged.len(),
         merged.len() - stashes.len().min(merged.len()),
     );
@@ -407,6 +527,39 @@ mod tests {
         ));
         let crow = "crow_perch/x/1,crow_perch,-10.0,2.0,-10.0,0.0,1.0,raven,x,-1,-1";
         assert_eq!(parse(crow, FLAT), Ok(Item::Skipped("crow_perch".into())));
+    }
+
+    #[test]
+    fn particle_bake_drops_and_counts_bad_anchors_without_moving_good_ones() {
+        let terrain = Terrain::new();
+        let good = super::super::particles::PARTICLES[4];
+        let blocked = super::super::particles::PARTICLES[41];
+        let ground = terrain.mesh_height_at(blocked.at);
+        let solid = super::super::Pillar {
+            x: blocked.at.x,
+            z: blocked.at.y,
+            radius: 0.5,
+            bottom: ground,
+            top: ground + 2.0,
+        };
+        let mut particles = vec![good, blocked, ParticleRow::new(Kind::Leaves, f32::MAX, 0.0)];
+        let dropped = retain_particle_anchors(&mut particles, &terrain, &[solid]);
+        assert_eq!(particles, [good]);
+        assert_eq!(dropped, BTreeMap::from([("outside map", 1), ("solid", 1)]));
+    }
+
+    #[test]
+    fn particles_keep_their_baked_spot_and_are_not_model_skips() {
+        for (name, kind) in [
+            ("suspended_leaves", Kind::Leaves),
+            ("insect_swarm", Kind::Flies),
+        ] {
+            let line = format!("particle/a/1,{name},-10.0,2.0,-12.0,0.0,1.0,particle,a,-1,-1");
+            assert_eq!(
+                parse(&line, FLAT),
+                Ok(Item::Particle(ParticleRow::new(kind, -10.0, -12.0)))
+            );
+        }
     }
 
     #[test]
