@@ -1671,8 +1671,9 @@ the stalker stands still.
   `the_full_app_draws_the_beam_to_the_feet_and_tracers_from_the_muzzle_to_the_middle`
   checks the respective effect geometry, and
   `a_creature_outside_the_scan_sector_or_beyond_its_reach_is_never_engaged`
-  checks that an unacquired target outside the scan's ±60° sector or beyond
-  its maximum reach is not engaged.
+  checks that an unacquired target clearly outside the scan's nominal ±60° sector or beyond
+  its nominal maximum reach is not engaged (the scan's detection margin at the
+  boundary is not exercised).
   A gun lets go of a
   target that leaves the Zone, falls, goes beyond 450 m or 75° off the Zone's
   heading; the barrels spin down over 1.6 s and the scan resumes from where the

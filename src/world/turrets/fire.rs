@@ -827,6 +827,9 @@ mod tests {
                     world.get::<Visibility>(entity),
                     Some(&Visibility::Inherited)
                 );
+                // A zero-scale tracer would pass every pose check below
+                // while staying invisible.
+                assert!(pose.scale.min_element() > 0.0);
                 // fly_tracers already advanced the freshly spawned tracer
                 // one frame. Recover its origin, to within a centimetre.
                 let origin = pose.translation - tracer.velocity * STEP.as_secs_f32();
