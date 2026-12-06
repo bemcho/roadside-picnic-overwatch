@@ -528,7 +528,9 @@ fn fallen_line(log: &RemainsLog) -> String {
 /// name; a line that doesn't read is dropped, as is a second group under an
 /// id already read, and a word that isn't a slot. The groups are normalised
 /// to creation order and one Arthur candle per grinder first
-/// (`RemainsLog::restored`), so the lines' order never changes the log.
+/// (`RemainsLog::restored`), so the lines' order never changes the log of a
+/// valid save; only a save that repeats an id is order-dependent, as the
+/// first group under an id is the one kept.
 fn read_remains(lines: &[&str], fallen: &[&str]) -> RemainsLog {
     let mut records = Vec::with_capacity(lines.len());
     for line in lines {
