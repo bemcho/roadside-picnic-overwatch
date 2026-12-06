@@ -1961,6 +1961,22 @@ mod tests {
         segments
     }
 
+    /// The drawn segments' pixel lengths and thicknesses, which a zoom
+    /// changes even when the number of nodes stays the same.
+    fn ink_sizes(app: &mut App) -> Vec<(f32, f32)> {
+        let world = app.world_mut();
+        let mut sizes = world
+            .query_filtered::<&Node, With<crate::ui::map_pen::StrokeSegment>>()
+            .iter(world)
+            .filter_map(|node| match (node.width, node.height) {
+                (Val::Px(width), Val::Px(height)) => Some((width, height)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        sizes.sort_by(|a, b| a.total_cmp(b));
+        sizes
+    }
+
     /// Presses at `from` and moves to `to` (normalized frame positions, 0 the
     /// middle), leaving the button down: a stroke in flight.
     fn start_stroke(app: &mut App, from: Vec2, to: Vec2) {
@@ -2036,10 +2052,12 @@ mod tests {
         draw_stroke(&mut app, Vec2::splat(0.0), Vec2::new(0.1, 0.0));
         app.update();
         let first = ink_segments(&mut app);
+        let first_sizes = ink_sizes(&mut app);
         assert_eq!(first.len(), 1);
         for frame in 0..5 {
             app.update();
             assert_eq!(ink_segments(&mut app), first, "idle frame {frame}");
+            assert_eq!(ink_sizes(&mut app), first_sizes, "idle frame {frame}");
         }
         let view = *app.world().resource::<MapView>();
         app.insert_resource(MapView {
@@ -2052,6 +2070,7 @@ mod tests {
             first,
             "a slide at one zoom redraws nothing"
         );
+        assert_eq!(ink_sizes(&mut app), first_sizes);
         app.insert_resource(MapView {
             zoom: (view.zoom * 2.0).min(4.0),
             ..view
@@ -2063,7 +2082,11 @@ mod tests {
             first.len(),
             "the same stroke, the same one bar"
         );
-        assert_ne!(zoomed, first, "a zoom rebuilds the pixels");
+        assert_ne!(
+            ink_sizes(&mut app),
+            first_sizes,
+            "a zoom rebuilds the pixels longer"
+        );
     }
 
     #[test]
@@ -2136,8 +2159,9 @@ mod tests {
         assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 2);
         let last = app.world().resource::<MapStrokes>().strokes()[1].clone();
         // A note's Backspace pops its letter and takes no stroke back, even in
-        // the frame the key arrives with the key in `ButtonInput` as well.
-        point_at(&mut app, Vec2::new(0.3, 0.3));
+        // the frame the key arrives with the key in `ButtonInput` as well. The
+        // click lands on clear paper, away from both strokes.
+        point_at(&mut app, Vec2::new(-0.3, 0.3));
         play(&mut app, true, &[]);
         assert!(app.world().resource::<MapDraft>().typing());
         play(&mut app, false, &key(KeyCode::KeyA, "a"));

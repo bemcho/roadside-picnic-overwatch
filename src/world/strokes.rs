@@ -169,6 +169,9 @@ impl MapStrokes {
 /// `spacing` is the smallest step on screen, converted to metres at the
 /// current zoom. A still pointer never adds a point, whatever the spacing.
 pub fn spaced(last: Vec2, at: Vec2, spacing: f32) -> bool {
+    if !spacing.is_finite() {
+        return false;
+    }
     let moved = last.distance(at);
     moved > 0.0 && moved >= spacing.max(0.0)
 }
@@ -268,9 +271,10 @@ mod tests {
         // applies to a save that holds more than the map ever writes.
         let mut many = MapStrokes::default();
         for index in 0..40u8 {
-            assert!(many.place(index % 5, &long[..]));
+            many.place(index % 5, &long[..]);
         }
-        assert!(many.points() <= STROKE_TOTAL_POINTS);
+        assert_eq!(many.points(), STROKE_TOTAL_POINTS, "the whole budget");
+        assert_eq!(many.strokes().len(), STROKE_TOTAL_POINTS / STROKE_POINTS);
         assert!(
             many.strokes()
                 .iter()
