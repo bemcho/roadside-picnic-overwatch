@@ -48,10 +48,13 @@ const HELD_PALE: Color = Color::srgb(0.55, 0.53, 0.48);
 /// showing than this ask (`making_way`: unpinned, not shown for `KEEP_SECONDS`)
 /// -- the normal queue discipline, not a held room. While the aim goes on
 /// asking, its scan queues among the wanted by distance; once it stops asking
-/// (the marker not drawn, nothing aimed) the scan is wanted by nobody and
-/// never shown, so it is the first to leave. The aim is one scan at a time and
-/// nothing when nothing is aimed, so it never holds a scan against the Zone
-/// past the frame it stops asking.
+/// (the marker not drawn, nothing aimed) it asks for the scan no more, and a
+/// scan nothing else wants and nothing ever stamped as showing is then the
+/// first to leave (another world artifact or a hangar display can ask for the
+/// same scan at 0 m, which stamps it shown and keeps it). The aim's own ask is
+/// always ahead of showing, so it never stamps its own scan. The aim is one
+/// scan at a time and nothing when nothing is aimed, so it never holds a scan
+/// against the Zone past the frame it stops asking.
 const AIM_SCAN_AHEAD: f32 = 1.0;
 
 pub(in crate::zone) struct AimPlugin;
@@ -62,30 +65,44 @@ impl Plugin for AimPlugin {
             OnEnter(AppState::InGame),
             prepare_aim_look.after(prepare_nuts),
         )
-        .add_systems(OnExit(AppState::InGame), clear_aim_look)
-        .add_systems(
-            Update,
-            (
-                place_aim_marker.run_if(marker_is_drawn),
-                // Whenever the marker is not drawn, its model goes too: this
-                // clears what it shows, and `swap_preview_model` (which runs
-                // whether or not the marker is drawn) drops the child and the
-                // scan handle with it.
-                hide_aim_preview.run_if(not(marker_is_drawn)),
-                swap_preview_model,
-            )
-                .chain()
-                // The map's own M toggle and arrow slide (`ui::MapArrows`)
-                // settle the map's visibility before the marker's run
-                // conditions read it (`marker_is_drawn`), so the frame the
-                // map opens the marker is already not drawn -- and the frame
-                // it closes, drawn -- with nothing held for one frame: no
-                // model child, no scene handle, no scan ask. Nothing in the
-                // map's set is ordered after this chain, so there is no cycle.
-                .after(crate::ui::MapArrows)
-                .run_if(in_state(AppState::InGame)),
-        );
+        .add_systems(OnExit(AppState::InGame), clear_aim_look);
+        add_aim_systems(app, place_aim_marker);
     }
+}
+
+/// Adds the aim's frame chain to `Update`: the game's one copy of it, and the
+/// marker tests'. `shows` is the system that writes the marker
+/// (`place_aim_marker` in the game, a stand-in in the marker tests); the
+/// `marker_is_drawn` condition it runs under, the hide, the model swap, their
+/// order, the map ordering and the game's guard are here.
+///
+/// The marker tests add the chain through this same function, so their app
+/// builds the frame the game really runs: without the ordering below their
+/// schedule refuses to build (the map's toggle and the marker's systems both
+/// write `Visibility`).
+fn add_aim_systems<M>(app: &mut App, shows: impl IntoSystem<(), (), M>) {
+    app.add_systems(
+        Update,
+        (
+            shows.run_if(marker_is_drawn),
+            // Whenever the marker is not drawn, its model goes too: this
+            // clears what it shows, and `swap_preview_model` (which runs
+            // whether or not the marker is drawn) drops the child and the
+            // scan handle with it.
+            hide_aim_preview.run_if(not(marker_is_drawn)),
+            swap_preview_model,
+        )
+            .chain()
+            // The map's own M toggle and arrow slide (`ui::MapArrows`)
+            // settle the map's visibility before the marker's run
+            // conditions read it (`marker_is_drawn`), so the frame the
+            // map opens the marker is already not drawn -- and the frame
+            // it closes, drawn -- with nothing held for one frame: no
+            // model child, no scene handle, no scan ask. Nothing in the
+            // map's set is ordered after this chain, so there is no cycle.
+            .after(crate::ui::MapArrows)
+            .run_if(in_state(AppState::InGame)),
+    );
 }
 
 /// The horizontal way a throw from `from` toward `to` covers: no farther than `RANGE`.
@@ -249,8 +266,10 @@ fn tier_for(preview: Preview, scans: &GpuScans) -> Tier {
 /// distance is positive (`AIM_SCAN_AHEAD`), so the ask is never stamped as a
 /// showing and never makes a scan that shows leave; it may drop an eligible
 /// scan wanted further from showing than 1 m, which is the normal queue
-/// discipline. Being never shown, its scan is the first to leave once the aim
-/// stops asking.
+/// discipline. Once the aim stops asking, its scan is the first to leave only
+/// if nothing else wants it and it was never stamped as showing: another world
+/// artifact or a hangar display can ask for the same scan at 0 m, which stamps
+/// it shown and keeps it. The aim's own ask never stamps it.
 fn want_scan(scans: &mut GpuScans, preview: Preview) {
     if let Some(path) = scan_for(preview) {
         scans.want(path, AIM_SCAN_AHEAD);
@@ -775,18 +794,20 @@ mod tests {
         touches.0 += markers.iter().count();
     }
 
-    /// The marker's real system chain over a real app (the plugin's order: show
-    /// or hide, then the model swap), with the marker entity, an `AimLook` of
-    /// default handles and a hidden map: showing builds a model child, hiding
+    /// The marker's real system chain over a real app: the plugin's own
+    /// `add_aim_systems` (the `marker_is_drawn` gate, the show-or-hide, the
+    /// model swap, their order, the `ui::MapArrows` ordering and the game's
+    /// guard), with a stand-in for `place_aim_marker` as the one system it
+    /// takes -- that one needs the terrain, the camera and the look, and
+    /// nothing else in the chain does. Showing builds a model child, hiding
     /// clears the component so the child, its scene handle and its materials
     /// go.
     ///
     /// The frame is built with ambiguity detection at `Error`, which the game
-    /// itself leaves off: the map's toggle and the marker's chain both write
-    /// `Visibility`, so a chain not ordered after the map's set (`ui::MapArrows`,
-    /// the plugin's own `.after`) would make this app refuse to build at all.
-    /// The ordering is therefore proven by the schedule, not by a lucky run
-    /// order.
+    /// itself leaves off: the map's toggle and the marker's systems both write
+    /// `Visibility`, so the schedule refuses to build if the chain stops being
+    /// ordered after the map's set (`ui::MapArrows`). The ordering is therefore
+    /// proven by the schedule, not by a lucky run order.
     fn marker_app() -> (App, Entity) {
         use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings};
 
@@ -802,24 +823,16 @@ mod tests {
             .init_resource::<Next>()
             .init_resource::<Touches>()
             .init_resource::<MapWanted>()
-            .add_systems(Update, toggle_map_overlay.in_set(crate::ui::MapArrows))
-            .add_systems(
-                Update,
-                (
-                    show_next_marker.run_if(marker_is_drawn),
-                    hide_aim_preview.run_if(not(marker_is_drawn)),
-                    swap_preview_model,
-                    count_touches,
-                )
-                    .chain()
-                    .after(crate::ui::MapArrows),
-            )
-            .edit_schedule(Update, |schedule| {
-                schedule.set_build_settings(ScheduleBuildSettings {
-                    ambiguity_detection: LogLevel::Error,
-                    ..default()
-                });
+            .add_systems(Update, toggle_map_overlay.in_set(crate::ui::MapArrows));
+        add_aim_systems(&mut app, show_next_marker);
+        // After the frame's writes, whichever way the chain was ordered.
+        app.add_systems(PostUpdate, count_touches);
+        app.edit_schedule(Update, |schedule| {
+            schedule.set_build_settings(ScheduleBuildSettings {
+                ambiguity_detection: LogLevel::Error,
+                ..default()
             });
+        });
         let marker = app
             .world_mut()
             .spawn((AimPreview(None), Transform::default(), Visibility::Hidden))
@@ -1600,13 +1613,13 @@ mod tests {
 
     #[test]
     fn opening_the_map_clears_the_marker_and_its_model_in_the_same_frame() {
-        // The marker's chain is ordered after the map's own set in `marker_app`
-        // exactly as the plugin orders it, and that app refuses a schedule in
-        // which the map's toggle and the marker's systems are unordered (both
-        // write `Visibility`): without the ordering this test cannot even
-        // build its frame, so the same-frame reads below are not a lucky run
-        // order. It is the frame the map opens that is checked: the marker, its
-        // preview and the model (and scan handle) it holds go with it.
+        // The marker's chain comes from the plugin's own `add_aim_systems` in
+        // `marker_app`, and that app refuses a schedule in which the map's
+        // toggle and the marker's systems are unordered (both write
+        // `Visibility`): without the ordering the frame cannot even build, so
+        // the same-frame reads below are not a lucky run order. It is the
+        // frame the map opens that is checked: the marker, its preview and the
+        // model (and scan handle) it holds go with it.
         let (mut app, marker) = marker_app();
         app.world_mut().resource_mut::<Next>().0 = Some(nut_shown());
         app.update();

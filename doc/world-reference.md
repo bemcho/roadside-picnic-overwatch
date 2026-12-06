@@ -3014,15 +3014,20 @@ the stalker stands still.
   wanted further from showing than its own 1 m (`making_way`: unpinned, not
   shown for `KEEP_SECONDS`) -- the normal queue discipline, so a site's
   prefetch wanted at 5 m may give way to it. While the aim goes on asking, its
-  scan queues among the wanted by distance; once the aim stops asking, the
-  scan is wanted by nobody and never shown, so it is the first to leave. When
+  scan queues among the wanted by distance; once the aim stops asking it asks
+  for the scan no more, and a scan nothing else wants and nothing ever stamped
+  as showing is then the first to leave (another world artifact or a hangar
+  display can ask for the same scan at 0 m, which stamps it shown and keeps
+  it; the aim's own ask is always ahead of showing, so it never stamps its own
+  scan). When
   the marker is not drawn (paused, dead, a cut scene, the map open -- the frame
   its toggle opens or shuts it, as the marker's chain is ordered after
   `ui::MapArrows`) or nothing can be thrown (no ammo, driving, the pointer off
   the ground) it is hidden and what it shows is cleared, so the model
   child, its scene handle and its ghost materials are released rather than
-  held by an invisible marker; the scan itself is no longer asked for and
-  stays only as a never-shown, evictable scan in `GpuScans`.
+  held by an invisible marker; the aim no longer asks for the scan, which
+  stays only as an evictable scan in `GpuScans`: the aim never stamps it
+  shown, so it leaves at once unless another ask keeps it.
   Every mesh of a scene gets a translucent copy of its own paint on
   `WorldInstanceReady` (`ghost_scene`); a mesh that brings no material of its
   own or one not in the assets takes a neutral translucent paint instead, and
