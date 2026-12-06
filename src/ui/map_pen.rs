@@ -43,11 +43,22 @@ const SWATCH_MARGIN: f32 = 8.0;
 const FRAME_BORDER: f32 = 2.0;
 /// A stroke's thickness on screen, keyline included, at the painted map's zoom
 /// and at the closest zoom: it grows gently, so a zoomed-in stroke covers no
-/// more map than a zoomed-out one.
-const STROKE_MIN: f32 = 5.0;
-const STROKE_MAX: f32 = 8.0;
+/// more map than a zoomed-out one. A pencil's line, not the marker it first
+/// was: 3.2 px at the painted map and 4 at the closest zoom, against 5 and 8,
+/// and the fill between the keylines - the coloured ink - a third of its old
+/// width. 3.2 is the thinnest law that keeps a pixel of fill at every zoom (see
+/// [`STROKE_KEYLINE`]): the law falls to 3.08 px at `ZOOM_MIN`, and a bar under
+/// 3 px can round to a 2 px row that a 1 px keyline on each side would eat
+/// whole.
+const STROKE_MIN: f32 = 3.2;
+const STROKE_MAX: f32 = 4.0;
 /// The near-black keyline around a stroke, in pixels: the fill is what reads on
-/// the fog, the keyline what reads on the pale paper.
+/// the fog, the keyline what reads on the pale paper. It stays a whole pixel:
+/// `bevy_ui` lays a border out from taffy's rounded layout, which rounds each
+/// border edge to a whole physical pixel (`round(cum + edge) - round(cum)`), so
+/// a half-pixel keyline would come and go, edge by edge and bar by bar, with
+/// where the segment happens to sit. One pixel is the smallest that always
+/// draws.
 const STROKE_KEYLINE: f32 = 1.0;
 /// A segment shorter than this on screen is not drawn: at the caps the sheet
 /// holds at most 4096 points, so the most nodes it can ask for is one per
@@ -182,9 +193,12 @@ pub(super) fn release_tolerance(view: &MapView, width: f32) -> f32 {
     metres_per_px(view, width) * PEN_SIMPLIFY
 }
 
-/// A stroke's thickness on screen at a zoom, keyline included: five pixels at
-/// the painted map and eight at the closest zoom, so it grows gently with the
-/// sheet.
+/// A stroke's thickness on screen at a zoom, keyline included: 3.2 pixels at
+/// the painted map and 4 at the closest zoom, so it grows gently with the
+/// sheet. The keyline takes a pixel a side, so the fill is 1 px at the painted
+/// map (where the bar rounds to 3 or 4 physical px) and 2 px at the closest
+/// zoom; the law stays at or above 3 px down to `ZOOM_MIN`, so the keyline
+/// never eats the fill whole.
 pub(super) fn stroke_px(zoom: f32) -> f32 {
     let zoom = zoom.clamp(ZOOM_MIN, ZOOM_MAX);
     STROKE_MIN + (STROKE_MAX - STROKE_MIN) * (zoom - 1.0) / (ZOOM_MAX - 1.0)
@@ -752,6 +766,41 @@ mod tests {
         assert!(stroke_px(2.0) > stroke_px(1.0) && stroke_px(2.0) < stroke_px(ZOOM_MAX));
         assert_eq!(stroke_px(100.0), STROKE_MAX, "never past its widest");
         assert_eq!(stroke_px(-3.0), stroke_px(ZOOM_MIN));
+    }
+
+    #[test]
+    fn the_ink_keeps_a_pixel_of_fill_at_every_zoom() {
+        // The pen is a pencil now, not the marker it was (5 px at the painted
+        // map, 8 at the closest zoom). The keyline stays a whole pixel - taffy
+        // rounds each border edge to a physical pixel, so a half-pixel keyline
+        // would drop off some bars - which leaves the fill two pixels narrower
+        // than the bar, and no thinner than a pixel: a bar under 3 px can
+        // round to 2 px and lose its fill to the keyline entirely. The law's
+        // own value at the whole-world zoom (ZOOM_MIN, 768/1440) has to clear
+        // 3 px too, which is what makes the painted map 3.2 rather than 3.
+        for step in 0..=1000 {
+            let zoom = ZOOM_MIN + (ZOOM_MAX - ZOOM_MIN) * step as f32 / 1000.0;
+            let thickness = stroke_px(zoom);
+            assert!(
+                thickness - 2.0 * STROKE_KEYLINE >= 1.0,
+                "the fill thins to {} px at zoom {zoom}",
+                thickness - 2.0 * STROKE_KEYLINE
+            );
+            assert!(
+                thickness >= 3.0,
+                "{thickness} px at zoom {zoom} can round to a bar whose keyline eats the fill"
+            );
+            assert!(
+                thickness <= STROKE_MAX,
+                "{thickness} px at zoom {zoom} is a marker again"
+            );
+        }
+        assert_eq!(stroke_px(1.0), 3.2, "the painted map's half-marker line");
+        assert_eq!(stroke_px(ZOOM_MAX), 4.0, "the closest zoom's");
+        let painted_fill = stroke_px(1.0) - 2.0 * STROKE_KEYLINE;
+        let closest_fill = stroke_px(ZOOM_MAX) - 2.0 * STROKE_KEYLINE;
+        assert!((painted_fill - 1.2).abs() < 1e-6, "a pixel of ink at 1x");
+        assert!((closest_fill - 2.0).abs() < 1e-6, "two at the closest zoom");
     }
 
     #[test]
