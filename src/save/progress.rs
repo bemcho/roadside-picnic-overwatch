@@ -5,7 +5,7 @@ use std::fmt::Write;
 
 use bevy::prelude::*;
 
-use crate::world::{Explored, MapMarks, SitesFound, baked_spot, resolve_prop};
+use crate::world::{Explored, MapMarks, MapStrokes, SitesFound, baked_spot, resolve_prop};
 use crate::zone::carry::{Placed, PlacedProps};
 use crate::zone::collect::{Claimed, Collectible, Hoard};
 use crate::zone::dropped::Dropped;
@@ -57,6 +57,10 @@ const DAMAGE: &str = "damage";
 /// put on the M map (`world::MapMarks`), written after the damage lines. The
 /// note is the rest of the line, with `\\`, newline and carriage return escaped.
 const MARK: &str = "mark";
+/// The key of a pen stroke's line, `stroke <colour> <x> <z> <x> <z>...`, one
+/// per stroke the player drew on the M map (`world::MapStrokes`), written
+/// after the marks.
+const STROKE: &str = "stroke";
 /// The key of the line listing the Zone sites the stalker has come near,
 /// `sites <index>...` (`world::SitesFound`), written after the marks. Always
 /// written, even empty; a save without it is from before the rule and shows
@@ -114,6 +118,9 @@ pub(crate) struct Progress {
     /// The player's own pins on the M map (`mark` lines); none in a save from
     /// before them.
     pub marks: MapMarks,
+    /// The players' own pen strokes on the M map (`stroke` lines); none in a
+    /// save from before them.
+    pub strokes: MapStrokes,
     /// The Zone sites on the map (`sites` line); a save from before the line
     /// shows those in its surveyed cells.
     pub sites: SitesFound,
@@ -160,6 +167,7 @@ impl Progress {
         let wrecks: String = self.wrecks.records().iter().map(wreck_line).collect();
         let damage = damage_lines(&self.fleet);
         let marks = self.marks.to_lines();
+        let strokes = self.strokes.to_lines();
         let sites: Vec<String> = self.sites.0.iter().map(u8::to_string).collect();
         let sites = format!("{SITES} {}\n", sites.join(" ")).replace(" \n", "\n");
         let chapter = if self.chapter_one {
@@ -179,7 +187,7 @@ impl Progress {
             format!("finished {}\n", chapters.join(" "))
         };
         format!(
-            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{stashed}{placed}{dropped}{wrecks}{damage}{marks}{sites}{chapter}{chapter_four}{finished}{NUTS} {nuts}\nsurveyed {surveyed}\n",
+            "{HEADER}\nsaved {}\nhours {}\nstalker {x} {y} {z}\ncar {cx} {cy} {cz} {}\n{carrier}{found}{remains}{impacts}{claimed}{carried}{stashed}{placed}{dropped}{wrecks}{damage}{marks}{strokes}{sites}{chapter}{chapter_four}{finished}{NUTS} {nuts}\nsurveyed {surveyed}\n",
             self.saved_at, self.hours, self.car_yaw
         )
     }
@@ -214,6 +222,8 @@ impl Progress {
             lines.into_iter().partition(|line| key(line) == DAMAGE);
         let (marks, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == MARK);
+        let (strokes, lines): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|line| key(line) == STROKE);
         let (sites, lines): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|line| key(line) == SITES);
         let mut lines = lines.into_iter().peekable();
@@ -335,6 +345,7 @@ impl Progress {
             wrecks: read_wrecks(&wrecks),
             fleet: read_damage(&damage),
             marks: MapMarks::from_lines(&marks),
+            strokes: MapStrokes::from_lines(&strokes),
             sites,
         })
     }
@@ -708,6 +719,7 @@ pub(crate) fn sample() -> Progress {
         wrecks: sample_wrecks(),
         fleet: sample_fleet(),
         marks: MapMarks::default(),
+        strokes: MapStrokes::default(),
         sites: SitesFound([2, 5].into()),
     }
 }
@@ -919,6 +931,47 @@ mod tests {
         // A save from before the marks has none and reads as ever.
         let old = Progress::from_text(V2_WITHOUT_REMAINS).expect("an old save");
         assert!(old.marks.marks().is_empty());
+        assert_eq!(old.found, vec![3, 9, 12]);
+    }
+
+    #[test]
+    fn pen_strokes_round_trip_in_a_save_and_old_saves_read_without_them() {
+        let mut saved = progress();
+        assert!(!saved.to_text().contains("stroke"), "none written for none");
+        // A mark too, so the order below is really compared: with no `mark`
+        // line in the save, `find("\nmark ")` is `None` and any stroke line
+        // passes.
+        assert!(
+            saved.marks.place(Vec2::new(-512.0, 80.0), "camp"),
+            "a mark to order the strokes against"
+        );
+        saved
+            .strokes
+            .place(0, &[Vec2::new(-512.5, 80.25), Vec2::new(-500.0, 90.0)]);
+        saved
+            .strokes
+            .place(4, &[Vec2::new(30.0, -7.0), Vec2::new(1.0, 2.0)]);
+        let text = saved.to_text();
+        assert_eq!(text.matches("\nstroke ").count(), 2, "one line each");
+        assert_eq!(text.matches("\nmark ").count(), 1, "and the mark's own");
+        assert!(
+            text.find("\nstroke ").unwrap_or(0) > text.find("\nmark ").unwrap_or(0),
+            "the strokes follow the marks"
+        );
+        let read = Progress::from_text(&text).expect("a save");
+        assert_eq!(read.strokes, saved.strokes, "the same strokes");
+        assert_eq!(read, saved);
+        // A damaged stroke line is dropped alone: the save still reads.
+        let damaged = text.replace(
+            "stroke 0 -512.5 80.25 -500 90",
+            "stroke 0 -512.5 80.25 NaN 90",
+        );
+        assert_ne!(damaged, text, "the line was there to damage");
+        let read = Progress::from_text(&damaged).expect("the save still reads");
+        assert_eq!(read.strokes.strokes().len(), 1, "the sound one stays");
+        // A save from before the strokes has none and reads as ever.
+        let old = Progress::from_text(V2_WITHOUT_REMAINS).expect("an old save");
+        assert!(old.strokes.is_empty());
         assert_eq!(old.found, vec![3, 9, 12]);
     }
 
