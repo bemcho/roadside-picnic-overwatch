@@ -266,7 +266,18 @@ impl Plugin for UiPlugin {
                 update_artifact_readout,
                 update_free_camera_banner,
                 show_pouch.run_if(resource_exists::<NutPouch>),
-                tooltip::update_tooltip.before(VisibilitySystems::VisibilityPropagate),
+                tooltip::update_tooltip
+                    .before(VisibilitySystems::VisibilityPropagate)
+                    .before(UiSystems::Prepare),
+                // Glyph bounds become current in PostLayout's text_system.
+                // Correct after shaping but before clipping/render extraction;
+                // never rewrite a Node or the picker's desired Visibility.
+                tooltip::separate_tooltip_from_hud
+                    .after(VisibilitySystems::VisibilityPropagate)
+                    .after(UiSystems::Layout)
+                    .after(bevy::ui::widget::text_system)
+                    .before(bevy::ui::update::update_clipping_system)
+                    .in_set(UiSystems::PostLayout),
                 locator::update_locator,
             )
                 .run_if(in_state(AppState::InGame)),
@@ -1214,6 +1225,10 @@ pub(crate) mod tests {
     }
 
     fn hud_app_with_layout(size: Option<UVec2>) -> App {
+        hud_app_with_scaled_layout(size, 1.0)
+    }
+
+    fn hud_app_with_scaled_layout(size: Option<UVec2>, scale_factor: f32) -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -1306,9 +1321,10 @@ pub(crate) mod tests {
         if let Some(size) = size {
             camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
                 physical_size: size,
-                scale_factor: 1.0,
+                scale_factor,
             });
-            window.resolution = bevy::window::WindowResolution::new(size.x, size.y);
+            window.resolution = bevy::window::WindowResolution::new(size.x, size.y)
+                .with_scale_factor_override(scale_factor);
         }
         app.world_mut().spawn((
             PlayerCamera,
@@ -1419,7 +1435,11 @@ pub(crate) mod tests {
     }
 
     fn bottom_hud_without_prompts(size: UVec2) -> App {
-        let mut app = hud_app_with_layout(Some(size));
+        bottom_hud_without_prompts_scaled(size, 1.0)
+    }
+
+    fn bottom_hud_without_prompts_scaled(size: UVec2, scale: f32) -> App {
+        let mut app = hud_app_with_scaled_layout(Some(size), scale);
         let world = app.world_mut();
         let seat = world
             .query_filtered::<Entity, With<Seat>>()
@@ -1466,6 +1486,202 @@ pub(crate) mod tests {
             .expect("laid-out text");
         assert!(!layout.glyphs.is_empty());
         assert!(layout.size.cmple(rect.size() + Vec2::ONE).all());
+    }
+
+    fn stage_helicopter_tooltip(app: &mut App, cursor: Vec2) {
+        // Freeze the picker's refresh clock: the headless camera has no
+        // world projection. Stage the copy and desired visibility only once,
+        // leaving subsequent frames' visibility retry to the real correction.
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+        app.add_systems(
+            PostUpdate,
+            (|mut panel: Single<&mut Visibility, With<tooltip::Tooltip>>,
+              mut lines: Query<(&mut Text, &tooltip::TooltipLine)>| {
+                panel.set_if_neq(Visibility::Inherited);
+                for (mut line, kind) in &mut lines {
+                    let copy = match kind {
+                        tooltip::TooltipLine::Kind => text::KIND_AIRCRAFT.to_uppercase(),
+                        tooltip::TooltipLine::Title => text::RESCUE_HELICOPTER.title.to_owned(),
+                        tooltip::TooltipLine::Body => {
+                            text::RESCUE_HELICOPTER.description.to_owned()
+                        }
+                    };
+                    if line.0 != copy {
+                        line.0 = copy;
+                    }
+                }
+            })
+            .run_if(run_once)
+            .after(tooltip::update_tooltip)
+            .before(VisibilitySystems::VisibilityPropagate)
+            .before(UiSystems::Prepare),
+        );
+        {
+            let world = app.world_mut();
+            *world.resource_mut::<RescueMenu>() = RescueMenu {
+                open: true,
+                options: vec![(Entity::PLACEHOLDER, crate::world::Place::Vehicle)],
+                ..default()
+            };
+            world
+                .query_filtered::<&mut Window, With<PrimaryWindow>>()
+                .single_mut(world)
+                .expect("window")
+                .set_cursor_position(Some(cursor));
+        }
+    }
+
+    #[test]
+    fn a_new_notice_moves_the_helicopter_tooltip_in_the_same_update() {
+        let mut app = bottom_hud_without_prompts(UVec2::new(1280, 720));
+        stage_helicopter_tooltip(&mut app, Vec2::new(640.0, 360.0));
+        app.update();
+        let original = hud_rect::<tooltip::Tooltip>(&mut app);
+        assert!(shown::<tooltip::Tooltip>(&mut app));
+        assert!(!original.is_empty());
+        assert_eq!(hud_text_lines::<RescuePanel>(&mut app), 2);
+        // The full-width flex column includes the rescue menu's empty top
+        // margin. Only rendered text (menu and hint) obstructs the tooltip.
+        let before = visible_hud_text_rects(&mut app);
+        assert_eq!(before.len(), 2);
+        for rect in before {
+            assert!(
+                original.intersect(rect).is_empty(),
+                "menu-only panel {original:?} covers text {rect:?}"
+            );
+        }
+        app.world_mut().write_message(Collected {
+            hoard: Hoard::Prop,
+            id: 7,
+            at: Vec3::ZERO,
+        });
+        app.update();
+        assert_eq!(
+            hud_line::<HudTaken>(&mut app),
+            (text::artifact_taken("Boot"), true)
+        );
+        let taken = visible_text_rects::<With<HudTaken>>(&mut app);
+        assert_eq!(taken.len(), 1, "the new notice has shaped glyphs");
+        assert!(
+            !original.intersect(taken[0]).is_empty(),
+            "the preceding frame's panel {original:?} would cover the new notice {taken:?}"
+        );
+        let placed = hud_rect::<tooltip::Tooltip>(&mut app);
+        assert!(shown::<tooltip::Tooltip>(&mut app));
+        assert_ne!(placed, original);
+        let after = visible_hud_text_rects(&mut app);
+        assert_eq!(after.len(), 3);
+        for rect in after {
+            assert!(
+                placed.intersect(rect).is_empty(),
+                "{placed:?} covers {rect:?}"
+            );
+        }
+        assert!(placed.min.cmpge(Vec2::ZERO).all());
+        assert!(placed.max.cmple(Vec2::new(1280.0, 720.0)).all());
+        // All three lines must move with the panel, not be left behind.
+        let world = app.world_mut();
+        for (node, transform) in world
+            .query_filtered::<(&ComputedNode, &UiGlobalTransform), With<tooltip::TooltipLine>>()
+            .iter(world)
+        {
+            let line = Rect::from_center_size(transform.translation, node.size());
+            assert!(line.min.cmpge(placed.min).all() && line.max.cmple(placed.max).all());
+        }
+        app.update();
+        assert_eq!(hud_rect::<tooltip::Tooltip>(&mut app), placed, "no drift");
+    }
+
+    fn visible_hud_text_rects(app: &mut App) -> Vec<Rect> {
+        visible_text_rects::<Or<(With<BottomHudBox>, With<HudControls>)>>(app)
+    }
+
+    fn visible_text_rects<F: bevy::ecs::query::QueryFilter>(app: &mut App) -> Vec<Rect> {
+        let world = app.world_mut();
+        world
+            .query_filtered::<(
+                &ComputedNode,
+                &UiGlobalTransform,
+                &bevy::text::TextLayoutInfo,
+                &InheritedVisibility,
+                Option<&TextShadow>,
+            ), F>()
+            .iter(world)
+            .filter_map(|(node, at, layout, visible, shadow)| {
+                if visible.get() {
+                    tooltip::occupied_text_rect(node, at, layout, shadow)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn scaled_helicopter_tooltip_hides_when_it_cannot_clear_visible_hud_text() {
+        let mut app = bottom_hud_without_prompts_scaled(UVec2::new(1280, 720), 2.0);
+        stage_helicopter_tooltip(&mut app, Vec2::new(320.0, 180.0));
+        app.world_mut().write_message(ProgressSaved);
+        app.world_mut().write_message(Collected {
+            hoard: Hoard::Prop,
+            id: 7,
+            at: Vec3::ZERO,
+        });
+        app.update();
+        assert_eq!(hud_text_lines::<RescuePanel>(&mut app), 2);
+        assert!(hud_line::<RescuePanel>(&mut app).1);
+        assert_eq!(
+            hud_line::<HudSaved>(&mut app),
+            (text::PROGRESS_SAVED.to_owned(), true)
+        );
+        assert_eq!(
+            hud_line::<HudTaken>(&mut app),
+            (text::artifact_taken("Boot"), true)
+        );
+        assert!(shown::<HudControls>(&mut app));
+        // These four texts are obstacles for the tooltip, not a guarantee
+        // of mutual clearance: the wrapped hint can overlap the menu here.
+        assert_eq!(visible_hud_text_rects(&mut app).len(), 4);
+        assert!(hud_rect::<tooltip::Tooltip>(&mut app).height() > 280.0);
+        for _ in 0..2 {
+            assert!(!shown::<tooltip::Tooltip>(&mut app));
+            let world = app.world_mut();
+            let mut lines =
+                world.query_filtered::<&InheritedVisibility, With<tooltip::TooltipLine>>();
+            assert_eq!(lines.iter(world).count(), 3);
+            assert!(lines.iter(world).all(|visible| !visible.get()));
+            app.update();
+        }
+        // Remove the menu and expire the notices while the pointer rests.
+        {
+            let world = app.world_mut();
+            *world.resource_mut::<RescueMenu>() = RescueMenu::default();
+            world
+                .query::<&mut HudSaved>()
+                .single_mut(world)
+                .expect("saved timer")
+                .seconds_left = 0.0;
+            world
+                .query::<&mut HudTaken>()
+                .single_mut(world)
+                .expect("taken timer")
+                .seconds_left = 0.0;
+        }
+        app.update();
+        assert!(shown::<tooltip::Tooltip>(&mut app));
+        let world = app.world_mut();
+        assert!(
+            world
+                .query_filtered::<&InheritedVisibility, With<tooltip::TooltipLine>>()
+                .iter(world)
+                .all(|visible| visible.get())
+        );
+        let placed = hud_rect::<tooltip::Tooltip>(&mut app);
+        for rect in visible_hud_text_rects(&mut app) {
+            assert!(placed.intersect(rect).is_empty());
+        }
+        app.update();
+        assert_eq!(hud_rect::<tooltip::Tooltip>(&mut app), placed);
     }
 
     #[test]

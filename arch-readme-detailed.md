@@ -2803,6 +2803,7 @@ frame; the precalculate-once inventory lists it as not baked yet.
 | `update_hud_stats`, `update_hud_weather` | Update, Running | Zone counters, clock and weather line |
 | `update_fps`, `update_hud_position` | Update, InGame (also paused) | Upper-right FPS and X/Y/Z |
 | `update_vehicle_prompt`, `hide_hint_under_map`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `show_taken_notice`, `layout_bottom_hud`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, the controls hint's visibility, tooltip panel, ring vertices |
+| `separate_tooltip_from_hud` | PostUpdate, InGame, UI PostLayout after text shaping and visibility propagation, before clipping | Tooltip panel and text global UI transforms and inherited visibility |
 | `spawn_pause_menu` / `despawn_pause_menu` | OnEnter/OnExit(Paused) | Pause overlay |
 
 Every displayed string lives in `ui/text.rs`: "Kept in one place so they can
@@ -2853,8 +2854,10 @@ four text/timer systems and runs before both visibility propagation and UI
 preparation. Empty prompts and hidden notices use `Display::None`: the box
 and its margin disappear from layout. The column's bottom is
 max(14% of the window height, 136 px); the six-line 16 px controls hint
-with a 12 px bottom margin tops out at 127.2 px, so it stays clear across
-its full width. Responsive top margins on the lower boxes preserve the
+with a 12 px bottom margin tops out at 127.2 px when unwrapped, so it
+stays clear at the reference sizes. At 640×360 logical pixels (200% scaling
+at 720p), the wrapped hint can overlap the rescue menu or notices despite
+the tooltip hiding; responsive hint reservation is tracked in `todo-new.md`. Responsive top margins on the lower boxes preserve the
 one-entry composition, with at least 8 px between boxes. At 720p the
 reference bottom offsets (all boxes showing) are 136, 170.4, 244.8 and
 280.8 px; the first two rise 35.2 and 33.6 px from the old positions to
@@ -2868,6 +2871,21 @@ measurement (not offset arithmetic) for the nine-entry menu and four-line
 Taken notice, window bounds, one-entry reference positions, lone rescue and
 Saved boxes and hidden-box collapse at 720p and 1080p, plus automatic text
 wrapping in narrow notice boxes.
+With the map closed, `separate_tooltip_from_hud` clamps the balloon's
+current physical-pixel bounds to the window and tests the shaped glyph
+bounds (including shadows) of each visible bottom HUD box and the controls
+hint. If it overlaps, the nearest clear placement is chosen deterministically,
+preferring an 8 logical-pixel gap, including beside or between boxes. If no
+placement fits, the panel and its three text children are hidden for that
+frame through inherited visibility; the picker's desired visibility stays
+unchanged and propagation retries the next frame. The correction runs in
+PostLayout after Bevy's text system and before clipping, using this frame's
+Layout and VisibilityPropagate results. It translates the panel and its
+children together, leaving the Node's pointer position unchanged; Bevy
+recomputes the uncorrected global transforms each frame, so placement does
+not oscillate at rest. This correction prevents only tooltip occlusion; it
+does not resolve overlaps among the HUD texts themselves. The map's pointer
+and hint-line behaviour is unchanged.
 
 **The map** (M, `ui/map.rs`): a UI overlay over the baked world sheet
 (`textures/ui/roadside_map_world.png`: 1440 px square, the painted
