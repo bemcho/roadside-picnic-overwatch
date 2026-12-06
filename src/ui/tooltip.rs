@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::player::{PlayerCamera, cast_to_ground};
+use crate::player::{Player, PlayerCamera, cast_to_ground};
 use crate::states::InGamePhase;
 use crate::world::{CreatureKind, Describe, Explored, Place, Terrain, place_at, structure_on_ray};
 
@@ -87,6 +87,16 @@ type MapPointer<'w, 's> = (
     Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform), With<MapFrame>>,
 );
 
+/// The ground the pointer's ray meets (heights, what is surveyed) and the
+/// stalker, whose place decides whether the hall's own balloon shows.
+type GroundAndStalker<'w, 's> = (
+    Res<'w, Terrain>,
+    Option<Res<'w, Explored>>,
+    Query<'w, 's, &'static Transform, With<Player>>,
+);
+
+/// Reads the pointer, the camera, the world it points at and the stalker the
+/// hall's own balloon must not name from within; a Bevy system's arguments.
 pub(super) fn update_tooltip(
     (time, phase, mouse): (
         Res<Time>,
@@ -95,7 +105,7 @@ pub(super) fn update_tooltip(
     ),
     (window, cameras): PointerView,
     (maps, frames): MapPointer,
-    (terrain, explored): (Res<Terrain>, Option<Res<Explored>>),
+    (terrain, explored, stalker): GroundAndStalker,
     things: Query<(&Describe, &GlobalTransform, &InheritedVisibility)>,
     (mut tooltip, mut lines): TooltipPanel,
     mut since: Local<f32>,
@@ -160,6 +170,14 @@ pub(super) fn update_tooltip(
         visibility.set_if_neq(Visibility::Hidden);
         return;
     };
+    let standing_in = stalker
+        .iter()
+        .next()
+        .and_then(|pose| place_at(pose.translation.xz()));
+    if !tooltip_wanted(place, standing_in) {
+        visibility.set_if_neq(Visibility::Hidden);
+        return;
+    }
     let (kind, entry) = describe(place);
     let surveyed = explored.is_some_and(|explored| explored.contains(at));
     let (title, body) = if surveyed {
@@ -186,6 +204,19 @@ pub(super) fn update_tooltip(
 /// writing (a pin's note, its hint line) is not this panel and never goes.
 pub(super) fn tooltip_steps_aside(map_open: bool, pointer_on_frame: bool) -> bool {
     map_open && pointer_on_frame
+}
+
+/// Places whose own hover balloon hides while the stalker stands inside them:
+/// from within, it would only name the building they are already in. Things
+/// that stand inside keep their tooltips (an exhibit, the locker, the car:
+/// their places are never the building's). Only the hangar is in the table
+/// today; add a place here once `place_at` names its inside by it.
+const HIDDEN_WHILE_INSIDE: &[Place] = &[Place::Hangar];
+
+/// Whether the tooltip for `hovered` shows, given the place `standing_in` that
+/// the stalker stands on (`None` on unnamed ground).
+fn tooltip_wanted(hovered: Place, standing_in: Option<Place>) -> bool {
+    !HIDDEN_WHILE_INSIDE.contains(&hovered) || standing_in != Some(hovered)
 }
 
 /// What the ray points at, and where: a described thing first (even inside a
@@ -339,6 +370,30 @@ mod tests {
             pointed_at(&terrain, ray, std::iter::empty()).map(|(_, place)| place),
             Some(Place::Yard)
         );
+    }
+
+    #[test]
+    fn the_hangars_own_balloon_hides_only_from_inside_the_hall() {
+        let inside = place_at(Vec2::from(crate::world::SPAWN));
+        assert_eq!(inside, Some(Place::Hangar), "the stalker starts inside");
+        // Inside, with the pointer on the hall: hidden.
+        assert!(!tooltip_wanted(Place::Hangar, inside));
+        // Outside, the same pointer names the hall as before.
+        let outside = place_at(Vec2::from(crate::world::SPAWN) + Vec2::new(25.0, 0.0));
+        assert_ne!(outside, Some(Place::Hangar));
+        assert!(tooltip_wanted(Place::Hangar, outside));
+        // The things standing inside the hall keep their own tooltips.
+        for thing in [
+            Place::Artifact(0),
+            Place::ZoneArtifact(3),
+            Place::Locker,
+            Place::Vehicle,
+        ] {
+            assert!(tooltip_wanted(thing, inside), "{thing:?} lost its tooltip");
+        }
+        // Another building's tooltip is never hidden by the hangar's rule.
+        assert!(tooltip_wanted(Place::Checkpoint, inside));
+        assert!(tooltip_wanted(Place::Checkpoint, Some(Place::Checkpoint)));
     }
 
     #[test]

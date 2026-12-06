@@ -114,6 +114,46 @@ struct HudTaken {
 
 const TAKEN_NOTICE_SECONDS: f32 = 3.0;
 
+// HUD layout: the bottom controls hint, the bottom-centre prompt stack and the
+// notice lines above it.
+/// The hint's margin off the screen's bottom and left edges, and its font.
+const HINT_BOTTOM: f32 = 12.0;
+const HINT_LEFT: f32 = 12.0;
+const HINT_FONT: f32 = 16.0;
+/// The tallest the hint gets: on foot during Chapter 4's walk, movement and
+/// rolls, the items line, the camera line, the aids line, then X and Z.
+#[cfg(test)]
+const HINT_LINES: usize = 6;
+/// Bevy's default line height, a multiple of the font size.
+#[cfg(test)]
+const LINE_HEIGHT: f32 = 1.2;
+/// The bottom-centre prompt stack: the vehicle prompt and the rescue panel,
+/// as shares of the window's height, and their fonts.
+const VEHICLE_PROMPT_BOTTOM: f32 = 14.0;
+const VEHICLE_PROMPT_FONT: f32 = 22.0;
+const RESCUE_PANEL_BOTTOM: f32 = 19.0;
+const RESCUE_FONT: f32 = 20.0;
+/// The two notices' fonts.
+const SAVED_FONT: f32 = 18.0;
+const TAKEN_FONT: f32 = 20.0;
+/// How many rescue menu lines the notices are laid out to clear: the title
+/// and up to three entries. Today's Zone offers one or two things to fetch;
+/// a longer list (the panel takes up to nine) rises into a notice that shows
+/// at the same moment, and wants the bottom-centre stack as one column. Only
+/// the layout test reads it: the offsets below are the numbers it holds to it.
+#[cfg(test)]
+const NOTICE_CLEARS_RESCUE_LINES: usize = 4;
+/// Above the hint, the vehicle prompt and a menu of `NOTICE_CLEARS_RESCUE_LINES`
+/// lines (96 px at the default line height, no padding): 12 px of air above
+/// that menu at 720p, 66 px at 1080p.
+const SAVED_NOTICE_BOTTOM: Val = Val::Percent(34.0);
+/// The notices have independent timers and may coexist: this upper slot
+/// clears the saved line by 14.4 px at 720p and 32.4 px at 1080p.
+const TAKEN_NOTICE_BOTTOM: Val = Val::Percent(39.0);
+/// Minimum clear air above the prompts and between the notices at both sizes.
+#[cfg(test)]
+const NOTICE_GAP: f32 = 8.0;
+
 #[derive(Component, Default)]
 struct HudPouch {
     seconds_left: f32,
@@ -433,15 +473,15 @@ fn spawn_hud(mut commands: Commands) {
             },
             Text::new(text::controls_hint(false, false, false)),
             TextFont {
-                font_size: FontSize::Px(16.0),
+                font_size: FontSize::Px(HINT_FONT),
                 ..default()
             },
             TextColor(Color::srgb(0.94, 0.94, 0.88)),
             TextShadow::default(),
             Node {
                 position_type: PositionType::Absolute,
-                bottom: Val::Px(12.0),
-                left: Val::Px(12.0),
+                bottom: Val::Px(HINT_BOTTOM),
+                left: Val::Px(HINT_LEFT),
                 ..default()
             },
         ));
@@ -473,7 +513,7 @@ fn spawn_hud(mut commands: Commands) {
             Text::new(text::PROGRESS_SAVED),
             Visibility::Hidden,
             TextFont {
-                font_size: FontSize::Px(18.0),
+                font_size: FontSize::Px(SAVED_FONT),
                 ..default()
             },
             TextColor(Color::srgb(0.85, 0.85, 0.8)),
@@ -485,7 +525,7 @@ fn spawn_hud(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
-                bottom: Val::Px(64.0),
+                bottom: SAVED_NOTICE_BOTTOM,
                 ..default()
             },
         ));
@@ -495,7 +535,7 @@ fn spawn_hud(mut commands: Commands) {
             Text::default(),
             Visibility::Hidden,
             TextFont {
-                font_size: FontSize::Px(20.0),
+                font_size: FontSize::Px(TAKEN_FONT),
                 ..default()
             },
             TextColor(Color::srgb(0.97, 0.9, 0.66)),
@@ -507,7 +547,7 @@ fn spawn_hud(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
-                bottom: Val::Px(90.0),
+                bottom: TAKEN_NOTICE_BOTTOM,
                 ..default()
             },
         ));
@@ -537,7 +577,7 @@ fn spawn_hud(mut commands: Commands) {
             VehiclePrompt,
             Text::default(),
             TextFont {
-                font_size: FontSize::Px(22.0),
+                font_size: FontSize::Px(VEHICLE_PROMPT_FONT),
                 ..default()
             },
             TextColor(Color::srgb(0.97, 0.9, 0.66)),
@@ -545,7 +585,7 @@ fn spawn_hud(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
-                bottom: Val::Percent(14.0),
+                bottom: Val::Percent(VEHICLE_PROMPT_BOTTOM),
                 ..default()
             },
         ));
@@ -554,7 +594,7 @@ fn spawn_hud(mut commands: Commands) {
             RescuePanel,
             Text::default(),
             TextFont {
-                font_size: FontSize::Px(20.0),
+                font_size: FontSize::Px(RESCUE_FONT),
                 ..default()
             },
             TextColor(Color::srgb(0.97, 0.9, 0.66)),
@@ -566,7 +606,7 @@ fn spawn_hud(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
-                bottom: Val::Percent(19.0),
+                bottom: Val::Percent(RESCUE_PANEL_BOTTOM),
                 ..default()
             },
         ));
@@ -708,6 +748,7 @@ fn rescue_lines(menu: &RescueMenu) -> String {
         lines.extend(
             menu.options
                 .iter()
+                .take(RescueMenu::MAX_OPTIONS)
                 .enumerate()
                 .map(|(i, &(_, place))| text::rescue_option(i + 1, tooltip::title(place))),
         );
@@ -1219,6 +1260,91 @@ pub(crate) mod tests {
                     .get::<InheritedVisibility>(note)
                     .is_some_and(|visible| visible.get())
             })
+    }
+
+    #[test]
+    fn the_bottom_notices_sit_clear_above_the_hint_and_the_prompts() {
+        fn node<T: Component>(app: &mut App) -> Node {
+            let world = app.world_mut();
+            world
+                .query_filtered::<&Node, With<T>>()
+                .single(world)
+                .expect("one HUD node")
+                .clone()
+        }
+        fn pixels(value: Val, extent: f32) -> f32 {
+            match value {
+                Val::Px(px) => px,
+                Val::Percent(share) => share / 100.0 * extent,
+                other => panic!("not a bottom offset: {other:?}"),
+            }
+        }
+        let mut app = hud_app();
+        // Count explicit lines, not additional visual lines from text wrapping.
+        // The hint's tallest mode: the walk's extra X and Z line on foot.
+        let tallest = [false, true]
+            .into_iter()
+            .flat_map(|driving| [false, true].map(|walking| (driving, walking)))
+            .map(|(driving, walking)| text::controls_hint(driving, false, walking).lines().count())
+            .max()
+            .expect("a hint");
+        assert_eq!(
+            tallest, HINT_LINES,
+            "the hint grew: move the notice lines up with it"
+        );
+        // Even the empty menu includes its title and a second line. Exercise
+        // the actual formatter with every selectable entry, plus one that
+        // cannot be selected by a digit and must not add another line.
+        let empty_menu = RescueMenu {
+            open: true,
+            ..default()
+        };
+        let full_menu = RescueMenu {
+            open: true,
+            options: vec![
+                (Entity::PLACEHOLDER, crate::world::Place::Vehicle);
+                RescueMenu::MAX_OPTIONS + 1
+            ],
+            ..default()
+        };
+        let empty_lines = rescue_lines(&empty_menu).lines().count();
+        let full_lines = rescue_lines(&full_menu).lines().count();
+        assert_eq!(empty_lines, 2);
+        assert_eq!(full_lines, 1 + RescueMenu::MAX_OPTIONS);
+        let rescue_line_count = NOTICE_CLEARS_RESCUE_LINES;
+
+        let hint_bottom = node::<HudControls>(&mut app).bottom;
+        let vehicle = node::<VehiclePrompt>(&mut app).bottom;
+        let rescue = node::<RescuePanel>(&mut app);
+        let saved = node::<HudSaved>(&mut app).bottom;
+        let taken = node::<HudTaken>(&mut app).bottom;
+        for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0)] {
+            let hint_bottom = pixels(hint_bottom, height);
+            let hint_top = hint_bottom + tallest as f32 * HINT_FONT * LINE_HEIGHT;
+            let vehicle_top = pixels(vehicle, height) + VEHICLE_PROMPT_FONT * LINE_HEIGHT;
+            let rescue_top = pixels(rescue.bottom, height)
+                + rescue_line_count as f32 * RESCUE_FONT * LINE_HEIGHT
+                + pixels(rescue.padding.top, width)
+                + pixels(rescue.padding.bottom, width);
+            let saved = pixels(saved, height);
+            assert!(
+                saved >= hint_top + NOTICE_GAP,
+                "the saved line overlaps the controls hint at {height}"
+            );
+            assert!(
+                saved >= vehicle_top + NOTICE_GAP,
+                "the saved line overlaps the vehicle prompt at {height}"
+            );
+            assert!(
+                saved >= rescue_top + NOTICE_GAP,
+                "the saved line is too close to the rescue menu at {height}"
+            );
+            let taken = pixels(taken, height);
+            assert!(
+                taken >= saved + SAVED_FONT * LINE_HEIGHT + NOTICE_GAP,
+                "the taken line overlaps the saved one at {height}"
+            );
+        }
     }
 
     #[test]

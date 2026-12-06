@@ -2810,7 +2810,13 @@ flowchart TD
 
 "A described thing first (even inside a building's outline), then the nearest
 building or site, then named ground" (`tooltip.rs:148-149`). "Places outside
-the surveyed land show only what kind of place they are" (`:3`). The open map
+the surveyed land show only what kind of place they are" (`:3`). The chosen
+place is then passed through `tooltip_wanted`: the hall's own balloon hides
+while the stalker stands inside its footprint (`places::inside_hall`; the
+table `HIDDEN_WHILE_INSIDE`, today the hangar alone), while things inside it
+(exhibits, the locker, the car) keep theirs and another building's is never
+hidden.
+The open map
 is not the world: `tooltip_steps_aside` hides the panel while the map is open
 and the pointer lies on its frame (`map::pointer_over_frame` over the frame's
 laid-out `ComputedNode` size and `UiGlobalTransform` centre, so the frame the
@@ -2820,6 +2826,19 @@ the panel must hide before it: a resize with the map open tests one old
 rectangle for one frame). Off the
 frame, on the dark bands round it, the world is described as before; a pin's
 note and the map's hint line are the map's own writing and are untouched.
+The centre-aligned notices (`show_saved_notice`, `show_taken_notice`)
+have independent timers and may coexist. Their bottom offsets are
+`SAVED_NOTICE_BOTTOM` 34% and `TAKEN_NOTICE_BOTTOM` 39% of the window's
+height. The rescue panel at 19% holds its title and either an empty-menu
+line or the entries (20 px font, 1.2 line height, zero padding); the
+notices are laid out to clear a menu of `NOTICE_CLEARS_RESCUE_LINES` (four)
+lines, today's Zone offering one or two things to fetch, so a longer list
+rises into a notice showing at the same moment. At 1280×720 / 1920×1080 the
+saved line clears the tallest controls hint (six lines) by 117.6 / 240 px,
+the vehicle prompt at 14% by 117.6 / 189.6 px, and that menu by 12 / 66 px.
+The taken line is another 36 / 54 px above the saved line's bottom, leaving
+14.4 / 32.4 px above its top. A layout test requires at least 8 px of
+clearance at both sizes, counting explicit lines, not text wrapping; playtests must check the rendered result.
 
 **The map** (M, `ui/map.rs`): a UI overlay over the baked world sheet
 (`textures/ui/roadside_map_world.png`: 1440 px square, the painted
