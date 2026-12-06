@@ -1808,9 +1808,11 @@ builds every used look once on `OnEnter(InGame)` from files
 meshes. Colliders spawn with their tile, since the collision check poses
 every pillar of every collider. `tile_index` joins the model ranges with
 particle spots without changing model row IDs, so even a particle-only
-tile streams. `particles::prepare_leaves` builds one lit mesh/material;
-`flutter_leaves` changes its vertices/normals after `blow_wind` only
-while Running. A fly row uses `Swarm::FOREVER` and the wildlife
+tile streams. `particles::prepare_leaves` builds one static lit mesh and
+extended material. `leaf_fall.wesl` moves its vertices and normals using
+one shared, fixed-size wind buffer updated by `flutter_leaves` after
+`blow_wind`; pause holds the running wind clock and settles motion
+vectors. No mesh updates. A fly row uses `Swarm::FOREVER` and the wildlife
 `dress_swarms` / `buzz_swarms` systems plus the existing audio voice
 selector, without a carcass or persistent remains. Hierarchical tile
 despawn removes both effects and the flies' children. The stashes' loot spawns once with the Zone

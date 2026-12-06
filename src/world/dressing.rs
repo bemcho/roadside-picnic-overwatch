@@ -36,7 +36,7 @@ use bevy::prelude::*;
 
 use crate::assets::zone::{ZoneDecal, ZoneProp};
 use crate::player::{Mired, Player};
-use crate::states::{AppState, InGamePhase};
+use crate::states::AppState;
 use crate::zone::inventory::Weight;
 
 use super::base::{LOOSE_PROPS, loose_pillars};
@@ -510,16 +510,17 @@ impl Bog {
 #[cfg(test)]
 pub(crate) fn posed_rows(terrain: &Terrain) -> Vec<(&'static Row, Vec<Pillar>)> {
     ROWS.iter()
-        .map(|row| {
-            let solid = row.look.solid();
-            let footprint = solid.map(|solid| kit::footprint(solid.pillars));
-            let pose = GlobalTransform::from(row.pose(terrain, footprint));
-            let pillars = solid.map_or_else(Vec::new, |solid| {
-                Collider(solid.pillars).posed(&pose).collect()
-            });
-            (row, pillars)
-        })
+        .map(|row| (row, posed_row_pillars(terrain, row)))
         .collect()
+}
+
+#[cfg(test)]
+fn posed_row_pillars(terrain: &Terrain, row: &Row) -> Vec<Pillar> {
+    let Some(solid) = row.look.solid() else {
+        return Vec::new();
+    };
+    let pose = GlobalTransform::from(row.pose(terrain, Some(kit::footprint(solid.pillars))));
+    Collider(solid.pillars).posed(&pose).collect()
 }
 
 /// Whether `at` lies in a bog's mire.
@@ -575,7 +576,8 @@ pub(super) struct DressingPlugin;
 
 impl Plugin for DressingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, kit::preload_dressing)
+        app.add_plugins(bevy::pbr::MaterialPlugin::<particles::LeafMaterial>::default())
+            .add_systems(Startup, kit::preload_dressing)
             .add_systems(
                 OnEnter(AppState::InGame),
                 (start_dressing, particles::prepare_leaves, spawn_loose_props).chain(),
@@ -594,7 +596,7 @@ impl Plugin for DressingPlugin {
                 Update,
                 particles::flutter_leaves
                     .after(super::weather::blow_wind)
-                    .run_if(in_state(InGamePhase::Running))
+                    .run_if(in_state(AppState::InGame))
                     .run_if(resource_exists::<particles::LeafKit>),
             )
             .add_systems(OnExit(AppState::InGame), stop_dressing);
