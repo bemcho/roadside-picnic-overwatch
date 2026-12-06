@@ -6,7 +6,7 @@
 //!   metallic pings, smeared by echo so they sound distant (the wind is no
 //!   longer here: `wind.rs` blows it with each gust)
 //! - the birds: sparse distant chirps, alone
-//! - the insects: a soft summer buzz in the grass
+//! - the insects: a soft summer buzz in the grass, the quietest layer
 //!
 //! Deterministic: the same seed produces the same ambience every run.
 
@@ -48,8 +48,10 @@ impl XorShift64 {
 /// The insects' loop in seconds: every buzz in it repeats a whole number of
 /// times, so it loops seamlessly.
 const INSECT_LOOP: f32 = 12.0;
-/// The insects are a soft bed under the drone.
-const INSECT_RMS: f32 = 0.045;
+/// The insects are a soft bed under the drone: the loop is normalised to
+/// this RMS, well under the base and the birds (about a sixth of the
+/// base's).
+const INSECT_RMS: f32 = 0.02;
 
 /// The insects: (pulses a second, whole swells in the loop, swell phase, tone).
 const INSECT_VOICES: [(f32, f32, f32, f32); 4] = [
@@ -337,7 +339,7 @@ mod tests {
     // The base and the birds together play at RMS 0.13: the drone, moans,
     // pings and birds as loud as they were, without the rushing water that
     // brought the old loop to 0.19. The birds alone are sparse chirps, the
-    // insects a soft bed.
+    // insects (RMS 0.02) a soft bed well under both.
     fn ambience_is_loud_enough_to_hear() {
         let [base, birds, insects] = synth_ambience_stems();
         let (base, birds) = (samples(&base), samples(&birds));
@@ -347,7 +349,9 @@ mod tests {
         assert!(rms(&birds) < 0.2 * rms(&base), "birds {}", rms(&birds));
         assert!(birds.iter().filter(|s| s.abs() > 1e-3).count() < birds.len() / 4);
         let insects = rms(&samples(&insects));
-        assert!((0.03..0.06).contains(&insects), "insects RMS {insects}");
+        assert!((0.015..0.03).contains(&insects), "insects RMS {insects}");
+        // The insects stay a soft bed: under a fifth of the base's level.
+        assert!(insects < 0.2 * rms(&base), "insects {insects} vs base");
     }
 
     /// Sample-to-sample roughness, RMS(diff) / RMS: near 0.8 for a noise
