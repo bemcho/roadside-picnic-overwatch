@@ -244,7 +244,9 @@ pub(super) fn particle_rejection(
     if terrain.water_depth_at(at.x, at.y) > 1.05 {
         return Some("deep water");
     }
-    if crate::world::cordon::near_wall_or_checkpoint(at, 0.0) {
+    // A positive clearance: the checkpoint test compares strictly, so zero
+    // would pass a point lying inside a checkpoint's rectangle.
+    if crate::world::cordon::near_wall_or_checkpoint(at, 0.01) {
         return Some("cordon");
     }
     let ground = terrain.mesh_height_at(at);
