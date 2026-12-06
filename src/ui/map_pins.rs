@@ -462,6 +462,22 @@ fn note_origin(pin: Vec2, size: Vec2, frame: Vec2) -> Vec2 {
     Vec2::new(x, y).clamp(edge, limit)
 }
 
+/// The note labels `place_notes` moves: the frame and the map's own root are
+/// excluded so the visibility write stays disjoint from the map's read.
+type PlacedNotes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static PinNote,
+        &'static LabelOffset,
+        &'static ComputedNode,
+        &'static mut Node,
+        &'static mut UiTransform,
+        &'static mut Visibility,
+    ),
+    (Without<MapFrame>, Without<MapOverlay>),
+>;
+
 /// Before Bevy's layout, persist each leaf's placement in UiTransform. Layout
 /// folds that translation into UiGlobalTransform itself; writing the global
 /// transform afterward would invalidate all nine copies again every frame.
@@ -471,17 +487,7 @@ pub(super) fn place_notes(
     maps: Query<&Visibility, With<MapOverlay>>,
     frame: Query<&ComputedNode, With<MapFrame>>,
     view: Res<MapView>,
-    mut notes: Query<
-        (
-            &PinNote,
-            &LabelOffset,
-            &ComputedNode,
-            &mut Node,
-            &mut UiTransform,
-            &mut Visibility,
-        ),
-        (Without<MapFrame>, Without<MapOverlay>),
-    >,
+    mut notes: PlacedNotes,
 ) {
     if !super::map::map_is_open(maps) {
         return;
