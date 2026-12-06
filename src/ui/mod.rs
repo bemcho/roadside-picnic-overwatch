@@ -237,14 +237,6 @@ impl Plugin for UiPlugin {
         )
         .add_systems(
             PostUpdate,
-            tooltip::hide_tooltip_under_map
-                .after(UiSystems::PostLayout)
-                .after(tooltip::update_tooltip)
-                .before(VisibilitySystems::VisibilityPropagate)
-                .run_if(in_state(AppState::InGame)),
-        )
-        .add_systems(
-            PostUpdate,
             hide_other_ui
                 .before(UiSystems::Prepare)
                 .run_if(in_state(InGamePhase::Dead)),

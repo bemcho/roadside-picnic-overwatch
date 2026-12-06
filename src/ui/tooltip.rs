@@ -65,7 +65,13 @@ pub(super) fn spawn_tooltip(hud: &mut ChildSpawnerCommands) {
 }
 
 type TooltipPanel<'w, 's> = (
-    Single<'w, 's, (&'static mut Node, &'static mut Visibility), With<Tooltip>>,
+    // `Without<MapOverlay>` keeps this write disjoint from the map's read in `MapPointer`.
+    Single<
+        'w,
+        's,
+        (&'static mut Node, &'static mut Visibility),
+        (With<Tooltip>, Without<MapOverlay>),
+    >,
     Query<'w, 's, (&'static mut Text, &'static TooltipLine)>,
 );
 
@@ -75,6 +81,12 @@ type PointerView<'w, 's> = (
     Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<PlayerCamera>>,
 );
 
+/// The open map and the frame whose ground it covers.
+type MapPointer<'w, 's> = (
+    Query<'w, 's, &'static Visibility, With<MapOverlay>>,
+    Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform), With<MapFrame>>,
+);
+
 pub(super) fn update_tooltip(
     (time, phase, mouse): (
         Res<Time>,
@@ -82,6 +94,7 @@ pub(super) fn update_tooltip(
         Res<ButtonInput<MouseButton>>,
     ),
     (window, cameras): PointerView,
+    (maps, frames): MapPointer,
     (terrain, explored): (Res<Terrain>, Option<Res<Explored>>),
     things: Query<(&Describe, &GlobalTransform, &InheritedVisibility)>,
     (mut tooltip, mut lines): TooltipPanel,
@@ -98,6 +111,22 @@ pub(super) fn update_tooltip(
         visibility.set_if_neq(Visibility::Hidden);
         return;
     };
+    // The open map covers the world under the pointer with a sheet and pins of
+    // its own: the pointer there is the map's, so the world's description steps
+    // aside. Off the frame, on the dark bands round it, the world shows as it
+    // always did.
+    // The frame's rectangle is the previous frame's layout: UI layout runs after
+    // `VisibilityPropagate`, so ordering this after `UiSystems::PostLayout` and
+    // before the propagation is a schedule cycle (the game aborts at start). A
+    // resize with the map open therefore tests one old rectangle, for one frame.
+    let on_frame = frames.single().is_ok_and(|(frame, at)| {
+        let pointer = window.physical_cursor_position().unwrap_or_default();
+        pointer_over_frame(frame.size(), at.translation, pointer)
+    });
+    if tooltip_steps_aside(map_is_open(maps), on_frame) {
+        visibility.set_if_neq(Visibility::Hidden);
+        return;
+    }
     let size = window.size();
     let left = if cursor.x + OFFSET.x + WIDTH > size.x {
         cursor.x - OFFSET.x - WIDTH
@@ -157,27 +186,6 @@ pub(super) fn update_tooltip(
 /// writing (a pin's note, its hint line) is not this panel and never goes.
 pub(super) fn tooltip_steps_aside(map_open: bool, pointer_on_frame: bool) -> bool {
     map_open && pointer_on_frame
-}
-
-/// Hides the world's description under the open map's frame. Runs after the
-/// frame's layout, so the rectangle it tests the pointer against is this
-/// frame's (a resize does not leave one frame of the old one), and after
-/// `update_tooltip`, whose show it overrides, before visibility propagates.
-pub(super) fn hide_tooltip_under_map(
-    window: Single<&Window, With<PrimaryWindow>>,
-    maps: Query<&Visibility, With<MapOverlay>>,
-    frames: Query<(&ComputedNode, &UiGlobalTransform), With<MapFrame>>,
-    mut tooltip: Query<&mut Visibility, (With<Tooltip>, Without<MapOverlay>)>,
-) {
-    let on_frame = frames.single().is_ok_and(|(frame, at)| {
-        let pointer = window.physical_cursor_position().unwrap_or_default();
-        pointer_over_frame(frame.size(), at.translation, pointer)
-    });
-    if tooltip_steps_aside(map_is_open(maps), on_frame) {
-        for mut visibility in &mut tooltip {
-            visibility.set_if_neq(Visibility::Hidden);
-        }
-    }
 }
 
 /// What the ray points at, and where: a described thing first (even inside a

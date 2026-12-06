@@ -2794,10 +2794,13 @@ flowchart TD
 "A described thing first (even inside a building's outline), then the nearest
 building or site, then named ground" (`tooltip.rs:148-149`). "Places outside
 the surveyed land show only what kind of place they are" (`:3`). The open map
-is not the world: `hide_tooltip_under_map` (after `UiSystems::PostLayout` and `update_tooltip`, before visibility propagates, so the frame's rectangle is this frame's) hides the panel while the map is open
+is not the world: `tooltip_steps_aside` hides the panel while the map is open
 and the pointer lies on its frame (`map::pointer_over_frame` over the frame's
 laid-out `ComputedNode` size and `UiGlobalTransform` centre, so the frame the
-map opens is right and no stale `RelativeCursorPosition` is read). Off the
+map opens is right and no stale `RelativeCursorPosition` is read; it is the
+previous frame's layout, because UI layout runs after `VisibilityPropagate` and
+the panel must hide before it: a resize with the map open tests one old
+rectangle for one frame). Off the
 frame, on the dark bands round it, the world is described as before; a pin's
 note and the map's hint line are the map's own writing and are untouched.
 
