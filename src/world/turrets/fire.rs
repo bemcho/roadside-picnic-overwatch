@@ -769,14 +769,6 @@ mod tests {
             }
         }
 
-        fn advance(&mut self, frames: usize) -> News {
-            let mut news = News::default();
-            for _ in 0..frames {
-                news = news.and(self.step());
-            }
-            news
-        }
-
         /// Steps until the creature lies down or `seconds` pass.
         fn run_until_down(&mut self, seconds: f32) -> News {
             let frames = (seconds / STEP.as_secs_f32()) as usize;
@@ -795,6 +787,106 @@ mod tests {
         fn gun_state(&self) -> (f32, bool, bool) {
             let turret = self.app.world().get::<Turret>(self.gun).expect("the gun");
             (turret.spin, turret.lock.is_some(), turret.flash)
+        }
+    }
+
+    #[test]
+    fn the_full_app_draws_the_beam_to_the_feet_and_tracers_from_the_muzzle_to_the_middle() {
+        let mut scene = Scene::new();
+        for _ in 0..120 {
+            if !scene.step().flight {
+                continue;
+            }
+            let world = scene.app.world();
+            let gun = world.get::<Turret>(scene.gun).expect("the gun");
+            assert!(
+                gun.lock.is_some(),
+                "the first tracer leaves during the lock"
+            );
+            let muzzle = scene.line.muzzle;
+            let aim = scene.line.aim();
+            // The scan beam ends at the Mutt's FEET, while Body::blocks
+            // tests the segment to its middle. They have a common muzzle,
+            // not a common end. Check the drawn unit cylinder's two ends.
+            let beam = world
+                .get::<Transform>(gun.effects.beam)
+                .expect("the scan beam");
+            assert!(beam.transform_point(-Vec3::Y * 0.5).distance(muzzle) < 0.01);
+            assert!(
+                beam.transform_point(Vec3::Y * 0.5)
+                    .distance(scene.line.feet)
+                    < 0.01
+            );
+            for &entity in &scene.tracers {
+                let tracer = world.get::<Tracer>(entity).expect("pooled tracer");
+                if tracer.life <= 0.0 {
+                    continue;
+                }
+                let pose = world.get::<Transform>(entity).expect("tracer pose");
+                assert_eq!(
+                    world.get::<Visibility>(entity),
+                    Some(&Visibility::Inherited)
+                );
+                // fly_tracers already advanced the freshly spawned tracer
+                // one frame. Recover its origin, to within a centimetre.
+                let origin = pose.translation - tracer.velocity * STEP.as_secs_f32();
+                assert!(origin.distance(muzzle) < 0.01, "tracer origin: {origin}");
+                let forward = tracer.velocity.normalize();
+                assert!((pose.rotation * Vec3::NEG_Z).distance(forward) < 0.001);
+                // The nominal line is to the middle, with intentional spread
+                // (up to 0.010 rad on each axis). The direction may differ
+                // by 0.015 rad; the nominal travel length must still agree
+                // within a centimetre.
+                let nominal = aim - muzzle;
+                assert!(forward.angle_between(nominal) < 0.015);
+                let landing = pose.translation + tracer.velocity * tracer.life;
+                assert!(
+                    (landing.distance(origin) - nominal.length()).abs() < 0.01,
+                    "tracer travel length disagrees with the firing segment"
+                );
+                assert!(
+                    landing.distance(aim) < nominal.length() * 0.015 + 0.01,
+                    "tracer ends outside the nominal line's spread: {landing}"
+                );
+            }
+            return;
+        }
+        panic!("no tracer in flight");
+    }
+
+    #[test]
+    fn a_creature_outside_the_scan_sector_or_beyond_its_reach_is_never_engaged() {
+        // scan::sweep scans +/-60 degrees about -X and reaches at most
+        // 400 m (with the body's catch margin). These Mutts are both still
+        // in the Zone, but one is well outside the angle at a valid radius,
+        // the other straight ahead beyond even the 450 m lock-retention range.
+        // This pins acquisition, not release of an existing lock.
+        for offset in [Vec2::new(-50.0, 200.0), Vec2::new(-500.0, 0.0)] {
+            let mut scene = Scene::new();
+            let at = scene.line.post.base.xz() + offset;
+            let feet = Vec3::new(at.x, scene.line.terrain.mesh_height_at(at), at.y);
+            scene
+                .app
+                .world_mut()
+                .get_mut::<Transform>(scene.creature)
+                .expect("the Mutt")
+                .translation = feet;
+            // 37 seconds covers one full reach cycle and more than a full
+            // heading sweep, rather than just the first scan frame.
+            for frame in 0..740 {
+                let news = scene.step();
+                let (_, locked, flash) = scene.gun_state();
+                assert!(!locked && !flash, "{offset:?}, frame {frame}: engaged");
+                let gun = scene.app.world().get::<Turret>(scene.gun).expect("the gun");
+                let span = (gun.end - gun.base).xz();
+                assert!(span.normalize().dot(Vec2::NEG_X) >= 0.5 - 1e-4);
+                assert!(span.length() <= 400.01);
+                assert_eq!(
+                    (news.bursts, news.flight, news.downed, news.deaths),
+                    (0, false, false, 0),
+                    "{offset:?}, frame {frame}: {news:?}"
+                );
+            }
         }
     }
 
@@ -823,16 +915,25 @@ mod tests {
         let stalker = scene.stand_stalker(blocked);
         // Two seconds: the barrels spin up to firing speed and the lock holds,
         // but nothing leaves the gun and the Mutt stays on its feet.
-        let held = scene.advance(40);
-        assert_eq!(
-            (held.bursts, held.flight, held.downed, held.deaths),
-            (0, false, false, 0),
-            "the gun fired through the body: {held:?}"
-        );
-        let (spin, locked, flash) = scene.gun_state();
+        for frame in 0..40 {
+            let held = scene.step();
+            assert_eq!(
+                (held.bursts, held.flight, held.downed, held.deaths),
+                (0, false, false, 0),
+                "frame {frame}: the gun fired through the body: {held:?}"
+            );
+            let (_, _, flash) = scene.gun_state();
+            assert!(!flash, "frame {frame}: no muzzle flash while blocked");
+            let world = scene.app.world();
+            let gun = world.get::<Turret>(scene.gun).expect("the gun");
+            assert_eq!(
+                world.get::<Visibility>(gun.effects.flash),
+                Some(&Visibility::Hidden)
+            );
+        }
+        let (spin, locked, _) = scene.gun_state();
         assert!(spin >= 1.0, "the barrels keep spinning: {spin}");
         assert!(locked, "the lock holds");
-        assert!(!flash, "no muzzle flash while blocked");
         // Two metres aside the whole body clears the line: the burst starts.
         let aside = scene.line.beside(1.0, 2.0);
         scene.move_stalker(stalker, aside);

@@ -1652,10 +1652,15 @@ the stalker stands still.
   tracers and hit wait, and it fires again once clear. A target that is the stalker is
   never his own blocker. Only the target's `hits` ever kill, so a tracer already in
   flight cannot kill a body that stepped in after it left (tracers are looks).
+  The scan beam ends at the target's feet; the nominal tracer and body-block
+  line instead ends at its middle, with the tracers' intentional spread about
+  that line. Only the bodies described above block fire; environmental cover
+  (terrain, walls and scenery) is not tested as an obstruction.
   Because the segment falls from the muzzle (about 11 m up) to the target's
-  middle, a standing stalker (1.8 m) reaches it only near the target: at most
-  the last ~12% of the line, less where the ground rises toward the target; a
-  crawler (0.5 m) only where the ground itself rises into the rounds; a crewed
+  middle, on flat ground with a Mutt target a standing stalker (1.8 m)
+  reaches it over approximately the last 12% of the line. Uneven terrain
+  changes where the segment intersects a body; a crawler (0.5 m) reaches
+  it only where the ground itself rises into the rounds; a crewed
   hull (2.44 m from its 3.5 cm clearance) over the longest stretch.
   Tests `a_body_on_the_line_of_fire_blocks_it_beside_or_behind_the_target_does_not`,
   `a_gun_holds_fire_while_blocked_and_fires_again_once_clear`,
@@ -1663,6 +1668,11 @@ the stalker stands still.
   gun's real line) and the full-app proofs
   `a_gun_brings_a_creature_down_with_a_standing_body_on_the_line_or_two_metres_off_it`
   and `a_body_the_rounds_come_down_to_holds_the_fire_until_it_steps_two_metres_aside`.
+  `the_full_app_draws_the_beam_to_the_feet_and_tracers_from_the_muzzle_to_the_middle`
+  checks the respective effect geometry, and
+  `a_creature_outside_the_scan_sector_or_beyond_its_reach_is_never_engaged`
+  checks that an unacquired target outside the scan's ±60° sector or beyond
+  its maximum reach is not engaged.
   A gun lets go of a
   target that leaves the Zone, falls, goes beyond 450 m or 75° off the Zone's
   heading; the barrels spin down over 1.6 s and the scan resumes from where the
