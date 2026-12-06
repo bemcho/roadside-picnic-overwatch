@@ -1652,8 +1652,29 @@ the stalker stands still.
   tracers and hit wait, and it fires again once clear. A target that is the stalker is
   never his own blocker. Only the target's `hits` ever kill, so a tracer already in
   flight cannot kill a body that stepped in after it left (tracers are looks).
+  The scan beam ends at the target's feet; the nominal tracer and body-block
+  line instead ends at its middle, with the tracers' intentional spread about
+  that line. Only the bodies described above block fire; environmental cover
+  (terrain, walls and scenery) is not tested as an obstruction.
+  Because the segment falls from the muzzle (about 11 m up) to the target's
+  middle, on flat ground with a Mutt target a standing stalker (1.8 m)
+  reaches it over approximately the last 12% of the line. Uneven terrain
+  changes where the segment intersects a body; a crawler (0.5 m) reaches
+  it only where the ground itself rises into the rounds; a crewed
+  hull (2.44 m from its 3.5 cm clearance) over the longest stretch.
   Tests `a_body_on_the_line_of_fire_blocks_it_beside_or_behind_the_target_does_not`,
-  `a_gun_holds_fire_while_blocked_and_fires_again_once_clear`. A gun lets go of a
+  `a_gun_holds_fire_while_blocked_and_fires_again_once_clear`,
+  `on_a_gun_s_line_only_a_body_the_rounds_come_down_to_blocks_it` (the rule on a
+  gun's real line) and the full-app proofs
+  `a_gun_brings_a_creature_down_with_a_standing_body_on_the_line_or_two_metres_off_it`
+  and `a_body_the_rounds_come_down_to_holds_the_fire_until_it_steps_two_metres_aside`.
+  `the_full_app_draws_the_beam_to_the_feet_and_tracers_from_the_muzzle_to_the_middle`
+  checks the respective effect geometry, and
+  `a_creature_outside_the_scan_sector_or_beyond_its_reach_is_never_engaged`
+  checks that an unacquired target clearly outside the scan's nominal ±60° sector or beyond
+  its nominal maximum reach is not engaged (the scan's detection margin at the
+  boundary is not exercised).
+  A gun lets go of a
   target that leaves the Zone, falls, goes beyond 450 m or 75° off the Zone's
   heading; the barrels spin down over 1.6 s and the scan resumes from where the
   gun points.
@@ -1724,14 +1745,23 @@ the stalker stands still.
   its light also reaches the stash locker standing just west of the poster).
   Its original
   ink sketches and typewritten look, sound and behaviour of all ten anomalies
-  are baked into one image on a static mesh. The field notes warn that some
-  anomalies give no sign before something falls in. The frame sits within the wall's existing collision clearance, and
-  the aisle, exhibits and vehicle route stay open. The copy is
+  are baked into one image on a static mesh. Every row's SOUND cell gives the
+  hush radius `zone::senses::hush` makes, measured from the anomaly's edge,
+  naming the birds as well for the grinder, the bald and a bolt (30 m in its
+  1.5 s warning and the 5 s after a strike), and the grinder hushes on while
+  it settles; the subtitle keeps the insects to the Zone. The four pale
+  kinds (cobweb, merry ghost, shadow, crawling shimmer) open their LOOK with
+  "Some", because `tells::shows_tell` hides two rows in three, and the footer
+  warns that some anomalies give no sign before something falls in. The frame
+  sits within the wall's existing collision clearance, and the aisle, exhibits
+  and vehicle route stay open. The copy is
   `ui::text::ANOMALY_POSTER`; after editing it, run
   `python3 tools/bake_hangar_poster.py` (Pillow and Liberation Mono) and
   `python3 tools/bake_hangar_poster.py --check`. A JPEG comment fingerprints
   the copy so the Rust tests catch a stale image; the bake check also compares
-  the rendered image. The preloaded 2400 × 1600 sRGB JPEG gets clamped
+  the rendered image, and `python3 tools/test_bake_hangar_poster.py` wraps
+  every cell by the baker's own 775 px rule and fails one that would overrun
+  its card. The preloaded 2400 × 1600 sRGB JPEG gets clamped
   anisotropic sampling and a mip chain once on load. With a free GPU slot,
   `cargo test world::base::poster_visual::capture_hangar_poster_without_a_window
   -- --ignored --nocapture` captures the real poster, shell and exhibit rows,
@@ -2052,7 +2082,11 @@ the stalker stands still.
   user request 2026-12-05): 28 Zone-model props lie on the hangar floor
   (west strip, between the artifact tables, along the back wall, two on the
   lab table), and in the yard west of the hangar, taken with R, thrown with J
-  and put down with U exactly as a Zone prop. 24 are small (boots, boot
+  and put down with U exactly as a Zone prop. The two on the lab table stand
+  on its rendered plank top, not inside it: `TABLE_TOP` is the table's own
+  0.03 m slab lift plus the model's 0.50 plank top at its 1.81 scale (0.935 m
+  above the floor; its collision pillars stop at 0.51 model units, above the
+  planks), so their bases rest on the planks. 24 are small (boots, boot
   pairs, gas masks, ceramic containers, ampoule bundles: stepped through,
   no collider) and 4 big (two lead canisters, two boards: a helper is needed,
   the HUD refusal line applies; `loose_pillars` gives them a post and a low
@@ -2329,7 +2363,7 @@ the stalker stands still.
   | Kind | Look | Sound | Behaviour |
   |---|---|---|---|
   | Bald | weeds, grass and reeds pressed outwards; metal scraps squashed thin | thrum and hiss | yanks a nut down, slams it flat and leaves a mud impact; crushes anything under its 25 m reach; its thrum is heard 3 to 15 m from its edge by its size |
-  | Grinder | stems bent into a spiral, wrung sheet metal; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; while armed, a hush in the ambience | lets a nut pass; wrings the living, then lies spent 600 s |
+  | Grinder | stems bent into a spiral, wrung sheet metal; a slow twisting column of bent air, 3.5 m, still while spent; carcasses and flies of what it took | creaks as it settles after feeding; a hush in the ambience armed or spent | lets a nut pass; wrings the living, then lies spent 600 s |
   | Witch's jelly | a dark lumpy skin heaving (0.09 m, ±40% every 4.5 s), three bubbles swelling and bursting (3.7 s), cold blue flames at night (outside 05:30-20:30) | fizz, bubbles popping | swallows a nut; softens a leg |
   | Burning fluff | 18 white tufts drifting on the `Wind`; pillars of vapor rising from the patch (see below) | silent | burns the unsuited |
   | Silver cobweb | threads that show after 1.5 s within 6 m in the dim | a dry crackle when torn | the heart stops later |

@@ -246,9 +246,20 @@ const fn loose(prop: ZoneProp, x: f32, z: f32, rise: f32, yaw: f32) -> Row {
     Row::new(Look::Prop(prop), BASE.0 + x, BASE.1 + z, rise, yaw, 1.0)
 }
 
-/// The height of the lab table's top in meters: its pillars' 0.51 model
-/// units at the table's 1.81 scale.
-const TABLE_TOP: f32 = 0.51 * 1.81;
+/// The lab table's plank top in its model's units, measured from
+/// `assets/models/props/medium/table.glb` under the two props that stand on
+/// it: the plank surface lies at y 0.4999-0.5004 (the raised rim at the
+/// table's middle reaches 0.5067). Its collision pillars stop at 0.51, a
+/// few millimetres above the planks.
+const TABLE_MODEL_TOP: f32 = 0.50;
+
+/// The height of the lab table's top above the terrain pad the hall stands
+/// on (not above the rendered floor plate) in meters: the table's own `SLAB`
+/// lift and the planks at the table's 1.81 scale. A loose row's `rise` is
+/// measured from the ground under it, so the table's lift is part of it;
+/// reading the height from the pillars alone left both props sunk in the
+/// top.
+const TABLE_TOP: f32 = SLAB + TABLE_MODEL_TOP * 1.81;
 
 /// The loose props of the hangar floor, its table and the west yard, which
 /// the stalker takes with R and throws with J like a Zone prop
@@ -576,6 +587,37 @@ mod tests {
         }
     }
 
+    /// The poster's ten rows as (kind, name, look, sound, behaviour).
+    fn poster_rows() -> Vec<[&'static str; 5]> {
+        crate::ui::text::ANOMALY_POSTER
+            .lines()
+            .filter_map(|line| {
+                let fields: Vec<_> = line.split('|').collect();
+                <[&str; 5]>::try_from(fields).ok()
+            })
+            .collect()
+    }
+
+    /// Whether `sound` gives `radius` as a whole number of metres from the
+    /// anomaly's edge: the digits right before the phrase, read as one token,
+    /// so an 18 m never passes for an 8 m.
+    fn quotes_edge_radius(sound: &str, radius: f32) -> bool {
+        let digits = format!("{radius:.0}");
+        sound.match_indices(" m from its edge").any(|(at, _)| {
+            sound[..at]
+                .split(|c: char| !c.is_ascii_digit())
+                .next_back()
+                .is_some_and(|token| token == digits)
+        })
+    }
+
+    /// Whether `kind`'s tell can be hidden at all, read from the predicate the
+    /// Zone really uses: a kind is pale when `tells::shows_tell` shows nothing
+    /// on some row of it.
+    fn pale(kind: crate::zone::AnomalyKind) -> bool {
+        (0..=u16::MAX).any(|index| !crate::zone::shows_tell(kind, index))
+    }
+
     #[test]
     fn anomaly_poster_table_covers_every_kind_once_with_all_three_tells() {
         let rows: Vec<_> = crate::ui::text::ANOMALY_POSTER
@@ -592,6 +634,108 @@ mod tests {
                 matches[0][1..].iter().all(|field| !field.trim().is_empty()),
                 "{kind:?} needs a name, look, sound and behaviour"
             );
+        }
+    }
+
+    /// The poster names the hush `zone::senses::hush` really makes: every
+    /// kind's insects radius, from its edge, with the birds added for the
+    /// grinder, the bald and a bolt, and the insects' Zone-only home in the
+    /// subtitle. A hush that outlives the moment it starts is not worded as
+    /// that moment's own.
+    #[test]
+    fn anomaly_poster_hush_lines_quote_the_code() {
+        use crate::zone::AnomalyKind;
+        use crate::zone::senses::{Stir, hush};
+
+        let poster = crate::ui::text::ANOMALY_POSTER;
+        assert!(
+            poster.contains("BIRDS AND INSECTS HUSH NEAR AN ANOMALY")
+                && poster.contains("INSECTS IN THE ZONE ONLY"),
+            "the poster must say which stems hush, and that the insects are the Zone's"
+        );
+        for kind in AnomalyKind::ALL {
+            let stir = match kind {
+                AnomalyKind::Lightning => Stir::Warning { left: 1.0 },
+                AnomalyKind::MerryGhost => Stir::Active,
+                _ => Stir::Armed,
+            };
+            let hush = hush(kind, stir);
+            let row = poster_rows()
+                .into_iter()
+                .find(|fields| fields[0] == format!("{kind:?}"))
+                .expect("every kind has a poster row");
+            let sound = row[3].to_lowercase();
+            assert!(
+                quotes_edge_radius(&sound, hush.insects),
+                "{kind:?}'s sound must give the insects' {:.0} m hush, got {sound:?}",
+                hush.insects
+            );
+            if hush.birds > 0.0 {
+                assert!(
+                    sound.contains("both hush"),
+                    "{kind:?} hushes the birds too; its sound must say both, got {sound:?}"
+                );
+            } else {
+                assert!(
+                    sound.contains("insects hush") && !sound.contains("both"),
+                    "{kind:?} hushes only the insects; its sound must say so, got {sound:?}"
+                );
+            }
+        }
+        // The grinder hushes on while it settles, and a bolt's 30 m covers
+        // its 1.5 s warning and the 5 s after it strikes.
+        let sound = |kind: AnomalyKind| {
+            poster_rows()
+                .into_iter()
+                .find(|fields| fields[0] == format!("{kind:?}"))
+                .expect("every kind has a poster row")[3]
+                .to_lowercase()
+        };
+        assert_eq!(
+            hush(AnomalyKind::MeatGrinder, Stir::Fed { ago: 1.0 }),
+            hush(AnomalyKind::MeatGrinder, Stir::Armed),
+            "the grinder hushes the same while it settles"
+        );
+        assert!(
+            !sound(AnomalyKind::MeatGrinder).contains("when armed"),
+            "the grinder hushes on while it settles, so its sound must not gate the hush on being armed"
+        );
+        assert_eq!(
+            hush(AnomalyKind::Lightning, Stir::Warning { left: 1.0 }),
+            hush(AnomalyKind::Lightning, Stir::Struck { ago: 1.0 }),
+            "a bolt hushes before and after it strikes"
+        );
+        assert!(
+            sound(AnomalyKind::Lightning).contains("around each strike"),
+            "a bolt hushes before and after it strikes, so its sound must say around each strike"
+        );
+    }
+
+    /// A kind is hedged on the poster ("Some") exactly when
+    /// `tells::shows_tell` can hide its tell: two rows in three of the pale
+    /// kinds show no look at all, while the forces and the jelly always show
+    /// theirs.
+    #[test]
+    fn anomaly_poster_says_no_more_than_the_eye_is_shown() {
+        use crate::zone::AnomalyKind;
+
+        for kind in AnomalyKind::ALL {
+            let row = poster_rows()
+                .into_iter()
+                .find(|fields| fields[0] == format!("{kind:?}"))
+                .expect("every kind has a poster row");
+            let look = row[2];
+            if pale(kind) {
+                assert!(
+                    look.starts_with("Some "),
+                    "{kind:?} can hide its tell; its look must say so, got {look:?}"
+                );
+            } else {
+                assert!(
+                    !look.contains("Some "),
+                    "{kind:?} always shows its tell; its look must not hedge, got {look:?}"
+                );
+            }
         }
     }
 
@@ -936,16 +1080,37 @@ mod tests {
     }
 
     #[test]
-    // The props on the lab table lie on its top, at its height.
-    fn the_props_on_the_table_lie_on_its_top() {
+    // The two props on the lab table stand ON its rendered top, not inside
+    // it: a loose row's rise is from the floor under it, so it is the table's
+    // own lift (`SLAB`) plus the model's plank top at the table's 1.81 scale.
+    // Reading the height from the collision pillars' 0.51 model units alone
+    // (0.9231 m above the floor) left both bases 12 mm under the planks.
+    fn the_props_on_the_table_stand_on_its_rendered_top() {
         let table = FURNITURE
             .iter()
             .find(|prop| prop.model == assets::HANGAR_TABLE)
             .expect("the hangar has a table");
+        let pose = table.pose();
+        // The rendered top in the hangar frame, from the same pose the game
+        // draws the table with and the model's measured plank top.
+        let top = pose.translation.y + TABLE_MODEL_TOP * pose.scale.y;
+        assert!(
+            (TABLE_TOP - top).abs() < 1e-4,
+            "TABLE_TOP {TABLE_TOP} is not the rendered top {top}"
+        );
+        let terrain = crate::world::terrain::Terrain::new();
+        // The hall stands on the terrain at `BASE`; a row's base in the hall
+        // frame is the ground under it plus its rise.
+        let floor = terrain.height_at(BASE.0, BASE.1);
         let mut on_it = 0;
         for row in LOOSE_PROPS.iter().filter(|row| row.rise > 0.0) {
             on_it += 1;
-            assert!((row.rise - TABLE_TOP).abs() < 1e-4);
+            let base = terrain.mesh_height_at(row.at) - floor + row.rise;
+            assert!(
+                (base - top).abs() < 0.002,
+                "{}: base {base} is not on the top {top}",
+                row.at
+            );
             let rel = Quat::from_rotation_y(table.yaw).inverse()
                 * (hall_at(row) - table.at.xz()).extend(0.0).xzy();
             assert!(rel.x.abs() < 0.35 && rel.z.abs() < 0.8, "{rel} off the top");
