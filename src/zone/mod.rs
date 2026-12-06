@@ -48,8 +48,6 @@ pub(crate) mod thrown;
 mod wreck;
 mod wreckage;
 
-#[cfg(test)]
-pub(crate) use anomalies::{Sleep, Temper};
 pub(crate) use anomalies::barring_bald;
 #[cfg(test)]
 pub(crate) use anomalies::record_found;
@@ -58,6 +56,8 @@ pub(crate) use anomalies::{Cycle, GRINDER_REST, Spared, drift_pace};
 pub(crate) use anomalies::{Found, Link};
 #[cfg(test)]
 pub(crate) use anomalies::{RAMP_GRINDER_RADIUS, placements};
+#[cfg(test)]
+pub(crate) use anomalies::{Sleep, Temper};
 pub(crate) use highlight::footprint_outline;
 pub(crate) use hulls::{Condition, Fleet, HullKind};
 pub(crate) use nuts::impact::{BaldImpacts, Impact as BaldImpact};
