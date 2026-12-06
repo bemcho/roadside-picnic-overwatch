@@ -147,8 +147,8 @@ stalker's world position (X, Y, Z in meters; Y is up).
   still in a Perimeter gun's sight, `galosh` puts the real Chapter 1 galosh at
   (x, z) **standing** (keel on the ground, not at its flying altitude) and seats
   the stalker aboard as if F had been pressed (one `Playtest aid:` line; refused
-  with a logged error before the story spawns it, or while the stalker is dead or
-  in a cut scene; it cannot ride with `--orders`, which boarding drops, and it
+  with a logged error before the story spawns it, or while the stalker is dying
+  or in a cut scene; it cannot ride with `--orders`, which boarding drops, and it
   turns the run's saves off as `--survey-all` does), and `--orders` queues world
   waypoints for the stalker as if Shift-clicked, the first at once. Both fixtures
   that a load would undo wait for it (`add_after_the_load`, only in the Zone and
@@ -157,6 +157,10 @@ stalker's world position (X, Y, Z in meters; Y is up).
   it. A walk that boards in an unfinished Chapter 1 puts `chapter1 done` in its
   scratch save (`--extra 'chapter1 done|finished 1'`), or waits the boarding's
   Outbound cut scene out.
+  The galosh-on-a-heat-patch walk is `--inputs 'sleep:12 shot:aboard key:f:0.2
+  shot:stepped-off sleep:4 shot:after-heat'`: heat kills in 2.5 s, so the live
+  stalker on the patch is shot at once after F (`stepped-off` may land 1-2 s
+  after it, the capture taking frames) and the death is shot separately.
   `--carry-load 0|0.5|1` is a
   native playtest fixture overriding the current carried-capacity policy;
   it logs actual footstep sinks and action changes for measurement. `--survey-all`

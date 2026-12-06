@@ -56,16 +56,19 @@ and `ColliderDumpPlugin` (`src/collider_dump.rs`), which does nothing unless
 and `PlaytestAidPlugin` (`src/playtest_aid.rs`), which does nothing unless
 `--place <kind> <x> <z>` or `--orders "x,z ..."` asks it to put a lured Mutt or
 machine (`world/wildlife/placed.rs`) or a still one for the guns down, or to
-move the Chapter 1 galosh and seat the stalker aboard (`playtest_aid/galosh.rs`),
+move the Chapter 1 galosh **standing** (its keel on the ground, not at its
+flying altitude) and seat the stalker aboard (`playtest_aid/galosh.rs`),
 or to queue waypoints for the stalker (`player/orders.rs`, `ScriptedOrders`), or
 `--survey-all` asks it to survey every cell of the map (`world/places.rs`,
 `Explored::survey_all`), so a walk can judge the whole sheet by eye; the
 fixtures a save's load would undo are staged after it (`add_after_the_load`,
 PostUpdate after `save::RestoreProgress`, only in `AppState::InGame` and only
-while no `save::SavedProgress` is pending), so the waypoints are planned from
+while no `save::SavedProgress` is pending; the galosh fixture counts its settle
+frames only where the game runs, `InGamePhase::Running`, as the story's
+re-berth does), so the waypoints are planned from
 where the save puts the stalker and the galosh is moved after the story
-re-berths it. It leaves
-`SitesFound` alone, so the sites the stalker has not come near stay covered,
+re-berths it. It leaves `SitesFound` alone, so the sites the stalker has not
+come near stay covered,
 and it puts the run's saves off (`save::SavesOff`) for the flags that fill or
 stage a fixture (`--survey-all`, `--place galosh`), so the fixture survey or
 staged galosh never reaches a save file.

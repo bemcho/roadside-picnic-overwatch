@@ -38,7 +38,7 @@ use bevy::prelude::*;
 
 use crate::player::{Player, ScriptedOrders, effort::CarryLoad, move_player, scripted_orders};
 use crate::save::{RestoreProgress, SavedProgress, SavesOff};
-use crate::states::AppState;
+use crate::states::{AppState, InGamePhase};
 use crate::world::{Explored, placing};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -283,13 +283,16 @@ impl Plugin for PlaytestAidPlugin {
 /// the game cannot take the save yet. Both also run only in `AppState::InGame`
 /// (as the other aids do): registered without it, the galosh fixture burned
 /// its settle frames while the game was still `Loading` and then refused for
-/// the rest of the run.
+/// the rest of the run. The galosh fixture counts its settle frames only where
+/// the game runs (`InGamePhase::Running`, as the story's re-berth does): a
+/// pause must not spend the wait while that re-berthing is suspended.
 fn add_after_the_load(app: &mut App) {
     app.add_systems(
         PostUpdate,
         galosh::place_galosh
             .after(RestoreProgress)
-            .run_if(in_state(AppState::InGame)),
+            .run_if(in_state(AppState::InGame))
+            .run_if(in_state(InGamePhase::Running)),
     )
     .add_systems(
         PostUpdate,
@@ -610,6 +613,109 @@ mod tests {
         assert!(
             (seat.y - (flown.y + DECK)).abs() < 1e-3,
             "seated on the deck the flight update put it at: {seat} over {flown}"
+        );
+    }
+
+    /// The fixture's settle wait counts frames where the game runs, as the
+    /// story's re-berth does (`InGamePhase::Running`): a pause right after
+    /// entering the Zone must not spend the wait while the re-berthing is
+    /// suspended and leave the galosh berthed back under the staged one.
+    #[test]
+    fn paused_frames_do_not_spend_the_galosh_settle_wait() {
+        use crate::player::vehicle::{Driving, Seat};
+        use crate::player::{DECK, Galosh, Locomotion, Player};
+        use crate::states::InGamePhase;
+        use crate::story::{BERTH, ChapterGalosh};
+        use crate::world::Terrain;
+
+        let at = Vec2::new(252.0, -88.8);
+        let mut app = aid_app();
+        app.insert_resource(Terrain::new())
+            .insert_resource(ScriptedOrders::new(Vec::new()))
+            .insert_resource(ButtonInput::<KeyCode>::default())
+            .insert_resource(Aid {
+                places: vec![Placement {
+                    kind: PlaceKind::Galosh,
+                    at,
+                }],
+                ..default()
+            });
+        let ground = app.world().resource::<Terrain>().mesh_height_at(BERTH);
+        let galosh = app
+            .world_mut()
+            .spawn((
+                ChapterGalosh,
+                Galosh::default(),
+                Seat::new(Vec2::new(1.0, 3.5), DECK),
+                Transform::from_xyz(BERTH.x, ground + 0.6, BERTH.y),
+            ))
+            .id();
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Locomotion::default(),
+                Visibility::Inherited,
+                Transform::from_xyz(840.0, ground, -108.0),
+            ))
+            .id();
+        // The plugin's own registration: the test cannot drift from it.
+        add_after_the_load(&mut app);
+        // Ten paused frames are none of the three the wait asks for.
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Paused);
+        for _ in 0..10 {
+            app.update();
+        }
+        let berthed = app
+            .world()
+            .get::<Transform>(galosh)
+            .expect("the galosh stands")
+            .translation;
+        assert!(
+            (berthed.x - BERTH.x).abs() < 0.01 && (berthed.z - BERTH.y).abs() < 0.01,
+            "paused frames spend none of the wait: still berthed at {berthed}"
+        );
+        assert!(
+            app.world().get::<Driving>(player).is_none(),
+            "and the stalker stays off a galosh that is not staged"
+        );
+        // Running again, the count starts at one: two frames are short of the
+        // wait the ten paused ones would have finished on their own.
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Running);
+        for _ in 0..2 {
+            app.update();
+        }
+        let berthed = app
+            .world()
+            .get::<Transform>(galosh)
+            .expect("the galosh stands")
+            .translation;
+        assert!(
+            berthed.xz().distance(BERTH) < 0.01,
+            "two running frames are short of the three-frame wait: {berthed}"
+        );
+        assert!(
+            app.world().get::<Driving>(player).is_none(),
+            "and the stalker is still off it"
+        );
+        app.update();
+        let staged = app
+            .world()
+            .get::<Transform>(galosh)
+            .expect("the galosh stands")
+            .translation;
+        assert!(
+            staged.xz().distance(at) < 0.01,
+            "the third running frame stages it where asked: {staged}"
+        );
+        assert_eq!(
+            app.world().get::<Driving>(player).map(|driving| driving.0),
+            Some(galosh),
+            "with the stalker aboard"
         );
     }
 

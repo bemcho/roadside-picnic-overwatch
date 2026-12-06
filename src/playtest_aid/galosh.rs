@@ -10,11 +10,13 @@
 //! folder never autosaves or F12-saves it.
 //!
 //! Staged after a load has settled (`playtest_aid::add_after_the_load`, only in
-//! `AppState::InGame`): the save's galosh is re-berthed by the story on the
-//! Update after `save::restore_progress`, and a galosh moved before that goes
-//! back. It also waits while a `save::SavedProgress` is pending, so a restore
-//! that could not finish (it returns early) does not let the fixture burn its
-//! frames.
+//! `AppState::InGame` and only while the game runs, `InGamePhase::Running`,
+//! as the story's re-berth does): the save's galosh is re-berthed by the story
+//! on the Update after `save::restore_progress`, and a galosh moved before that
+//! goes back. It also waits while a `save::SavedProgress` is pending, so a
+//! restore that could not finish (it returns early) does not let the fixture
+//! burn its frames; a pause spends none of them either, since the re-berthing
+//! is suspended while paused.
 //!
 //! Boarding in an unfinished Chapter 1 fires the story's Outbound step and its
 //! cut scene a frame or two later; a walk that boards should put
@@ -29,7 +31,7 @@ use crate::player::vehicle::{Driving, Seat, grounded_idle};
 use crate::player::{DECK, Dying, Locomotion, Player};
 use crate::playtest_aid::{Aid, PlaceKind};
 use crate::save::SavedProgress;
-use crate::states::{CutScene, InGamePhase};
+use crate::states::CutScene;
 use crate::story::ChapterGalosh;
 use crate::world::Terrain;
 
@@ -42,13 +44,13 @@ const SETTLE_FRAMES: u8 = 3;
 /// so a walk's log gets one line and not one per frame.
 const STAGED: u8 = u8::MAX;
 
-/// The load being restored and the run's two states, as the fixture reads
-/// them: a load withholds staging, and a dead stalker or a cut scene refuses
-/// it.
+/// The load being restored and the run's scene, as the fixture reads them: a
+/// load withholds staging, and a dying stalker or a cut scene refuses it. The
+/// game's own phase is the run condition (`add_after_the_load`), so a paused
+/// or dead frame never reaches it.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct Staging<'w> {
     saved: Option<Res<'w, SavedProgress>>,
-    phase: Option<Res<'w, State<InGamePhase>>>,
     scene: Option<Res<'w, State<CutScene>>>,
 }
 
@@ -78,7 +80,7 @@ type Berth<'w, 's> = Query<
 
 /// The `--place galosh` fixture: the galosh at (x, z), standing, with the
 /// stalker aboard at its deck. Where the galosh cannot be put down (the story
-/// has not spawned it yet) or the stalker cannot be seated (dead, in a cut
+/// has not spawned it yet) or the stalker cannot be seated (dying, in a cut
 /// scene), it logs why and leaves the game alone.
 pub(super) fn place_galosh(
     mut commands: Commands,
@@ -121,11 +123,7 @@ pub(super) fn place_galosh(
         error!("Playtest aid: --place galosh: no stalker to seat; ignored");
         return;
     };
-    let dead = dying.is_some()
-        || staging
-            .phase
-            .as_ref()
-            .is_some_and(|phase| *phase.get() == InGamePhase::Dead);
+    let dead = dying.is_some();
     let in_a_scene = staging
         .scene
         .as_ref()
