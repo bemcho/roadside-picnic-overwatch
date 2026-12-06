@@ -7,12 +7,15 @@
 //! per-frame texture cache). The card's size still decides the starting level
 //! (`GpuTier`), and `--gpu-tier` pins it there.
 
-use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap};
+use bevy::ecs::system::SystemParam;
+use bevy::light::{
+    CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap, PointLightShadowMap,
+};
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use bevy::window::{Monitor, PresentMode, PrimaryMonitor, PrimaryWindow};
 
-use crate::assets::gpu_scans::{GpuTier, TierLevel, settle_gpu_tier};
+use crate::assets::gpu_scans::{GpuScans, GpuTier, TierLevel};
 use crate::launch::LaunchOptions;
 use crate::states::InGamePhase;
 
@@ -31,7 +34,7 @@ pub struct ShadowLevel {
 
 /// The ladder, cheapest first. `BALANCED` is the game's look before the
 /// governor (Bevy's four 2048 px cascades).
-pub const LADDER: [ShadowLevel; 5] = [
+pub const LADDER: [ShadowLevel; 6] = [
     ShadowLevel {
         name: "Low",
         cascades: 2,
@@ -57,14 +60,40 @@ pub const LADDER: [ShadowLevel; 5] = [
         reach: 1.0,
     },
     ShadowLevel {
-        name: "Ultra",
+        name: "Extended",
         cascades: 4,
         map_size: 4096,
         reach: 1.5,
     },
+    ShadowLevel {
+        name: "Precision",
+        cascades: 4,
+        map_size: 8192,
+        reach: 2.0,
+    },
 ];
 pub const BALANCED: usize = 2;
 const TOP: usize = LADDER.len() - 1;
+const EXTENDED: usize = TOP - 1;
+
+/// Bevy allocates one D32 texture array shared across views, including spot
+/// maps.
+fn large_shadow_bytes(directional_lights: usize, spot_lights: usize) -> u64 {
+    let layers = (directional_lights * LADDER[TOP].cascades + spot_lights).max(1);
+    layers as u64 * LADDER[TOP].map_size as u64 * LADDER[TOP].map_size as u64 * 4
+}
+
+/// Reserve growth between driver readings: one new array and room for
+/// another if the descriptor changes again (e.g. a headlamp toggle).
+/// Sleeping cameras can retain expired cached arrays; the driver measures
+/// those allocations, not this reservation.
+fn precision_shadow_reservation(directional_lights: usize, spot_lights: usize) -> u64 {
+    // The sun and moon hand off shadows: allow for one even if neither
+    // casts them at this instant. Include hidden spotlights in the cap.
+    let largest = large_shadow_bytes(directional_lights.max(1), spot_lights);
+    // Even an identical descriptor may need a new array after cache expiry.
+    2 * largest
+}
 
 /// GPU time, as a share of the frame budget, under which a window counts as
 /// headroom, and over which as an overrun. Between them the level holds.
@@ -108,11 +137,12 @@ impl ShadowLevel {
 }
 
 /// The level a tier starts at: today's look on Modest and Strong cards, one
-/// rung up on Exceptional ones.
+/// rung up on Exceptional ones and the previous ceiling on Ultra.
 pub fn start_level(tier: TierLevel) -> usize {
     match tier {
         TierLevel::Modest | TierLevel::Strong => BALANCED,
         TierLevel::Exceptional => BALANCED + 1,
+        TierLevel::Ultra => EXTENDED,
     }
 }
 
@@ -150,6 +180,7 @@ struct Samples {
 #[derive(Resource, Debug)]
 pub struct GpuQuality {
     level: usize,
+    ceiling: usize,
     window: Samples,
     under: u32,
     over: u32,
@@ -170,7 +201,8 @@ impl Default for GpuQuality {
 impl GpuQuality {
     pub fn starting_at(level: usize) -> Self {
         Self {
-            level: level.min(TOP),
+            level: level.min(EXTENDED),
+            ceiling: EXTENDED,
             window: Samples::default(),
             under: 0,
             over: 0,
@@ -179,6 +211,14 @@ impl GpuQuality {
             barred_until: [0.0; LADDER.len()],
             backoff: [RETRY_SECONDS; LADDER.len()],
         }
+    }
+
+    fn for_tier(tier: TierLevel) -> Self {
+        let mut quality = Self::starting_at(start_level(tier));
+        if tier == TierLevel::Ultra {
+            quality.ceiling = TOP;
+        }
+        quality
     }
 
     pub fn level(&self) -> usize {
@@ -191,7 +231,14 @@ impl GpuQuality {
 
     /// Takes one frame's `gpu_ms` and whole `frame_ms` against `budget_ms` at
     /// `now` seconds, and says whether the level changed.
-    pub fn observe(&mut self, now: f32, gpu_ms: f32, frame_ms: f32, budget_ms: f32) -> bool {
+    pub fn observe(
+        &mut self,
+        now: f32,
+        gpu_ms: f32,
+        frame_ms: f32,
+        budget_ms: f32,
+        large_shadow_room: bool,
+    ) -> bool {
         if now < self.settle_until || budget_ms <= 0.0 {
             return false;
         }
@@ -204,7 +251,7 @@ impl GpuQuality {
                 start: now,
                 ..default()
             };
-            if self.judge(now, gpu, frame <= FRAME_ON_TIME) {
+            if self.judge(now, gpu, frame <= FRAME_ON_TIME, large_shadow_room) {
                 return true;
             }
         }
@@ -218,7 +265,7 @@ impl GpuQuality {
     /// and steps when enough in a row say so. Headroom counts only while the
     /// frames came `on_time`: when something else makes them late, more
     /// shadows cost it too (their casters are culled and queued on the CPU).
-    fn judge(&mut self, now: f32, gpu: f32, on_time: bool) -> bool {
+    fn judge(&mut self, now: f32, gpu: f32, on_time: bool, large_shadow_room: bool) -> bool {
         (self.under, self.over) = if gpu < UP_BELOW && on_time {
             (self.under + 1, 0)
         } else if gpu > DOWN_ABOVE {
@@ -231,7 +278,8 @@ impl GpuQuality {
             self.step_to(self.level - 1, now);
             true
         } else if self.under >= UP_WINDOWS
-            && self.level < TOP
+            && self.level < self.ceiling
+            && (self.level < EXTENDED || large_shadow_room)
             && now >= self.barred_until[self.level + 1]
         {
             self.step_to(self.level + 1, now);
@@ -272,7 +320,7 @@ impl Plugin for GpuGovernorPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GpuQuality>()
             .init_resource::<MainCpuTime>()
-            .add_systems(Startup, start_gpu_quality.after(settle_gpu_tier))
+            .add_systems(Startup, start_gpu_quality)
             .add_systems(First, note_main_frame_start)
             .add_systems(Last, note_main_cpu_time)
             .add_systems(
@@ -280,7 +328,6 @@ impl Plugin for GpuGovernorPlugin {
                 (
                     govern_gpu_quality
                         .after(read_gpu_frame_time)
-                        .run_if(in_state(InGamePhase::Running))
                         .run_if(governor_unpinned),
                     size_shadow_maps.run_if(resource_changed::<GpuQuality>),
                 )
@@ -309,8 +356,17 @@ fn note_main_cpu_time(mut cpu: ResMut<MainCpuTime>) {
 }
 
 /// Starts the shadows at the settled tier's level.
-fn start_gpu_quality(tier: Res<GpuTier>, mut quality: ResMut<GpuQuality>) {
-    *quality = GpuQuality::starting_at(start_level(tier.level()));
+fn start_gpu_quality(
+    tier: Res<GpuTier>,
+    mut quality: ResMut<GpuQuality>,
+    points: Option<ResMut<PointLightShadowMap>>,
+) {
+    *quality = GpuQuality::for_tier(tier.level());
+    if tier.level() == TierLevel::Ultra
+        && let Some(mut points) = points
+    {
+        points.size = 2048;
+    }
     info!("GPU: shadows start at {}", quality.shadows().name);
 }
 
@@ -319,39 +375,114 @@ fn governor_unpinned(launch: Option<Res<LaunchOptions>>) -> bool {
     launch.is_none_or(|launch| launch.gpu_tier.is_none())
 }
 
+#[derive(SystemParam)]
+struct GovernorInputs<'w, 's> {
+    monitors: Query<'w, 's, &'static Monitor, With<PrimaryMonitor>>,
+    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    scans: Option<ResMut<'w, GpuScans>>,
+    phase: Option<Res<'w, State<InGamePhase>>>,
+    directional: Query<'w, 's, &'static DirectionalLight>,
+    spots: Query<'w, 's, &'static SpotLight>,
+}
+
+impl GovernorInputs<'_, '_> {
+    fn shadow_bytes(&self) -> u64 {
+        let directional = self
+            .directional
+            .iter()
+            .filter(|light| light.shadow_maps_enabled)
+            .count();
+        let spots = self
+            .spots
+            .iter()
+            .filter(|light| light.shadow_maps_enabled)
+            .count();
+        precision_shadow_reservation(directional, spots)
+    }
+}
+
 /// Feeds each frame's GPU time, once reported, to the governor against the
-/// frame budget, and logs a step.
+/// frame budget, checks Precision memory pressure independently, and logs a step.
 fn govern_gpu_quality(
     gpu: Res<GpuFrameTime>,
     cpu: Res<MainCpuTime>,
     launch: Option<Res<LaunchOptions>>,
-    monitors: Query<&Monitor, With<PrimaryMonitor>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
     time: Res<Time<Real>>,
     mut quality: ResMut<GpuQuality>,
+    mut inputs: GovernorInputs,
 ) {
+    let now = time.elapsed_secs();
+    let cap = launch.as_ref().and_then(|launch| launch.vram_gb);
+    let shadow_bytes = if quality.ceiling == TOP && quality.level >= EXTENDED {
+        inputs.shadow_bytes()
+    } else {
+        0
+    };
+
+    // Memory pressure is independent of the timestamp feed and the game's
+    // phase. Scan admission in Last must see the reserve, or the downgrade,
+    // even during the settle window or a pause.
+    if quality.level == TOP
+        && !inputs
+            .scans
+            .as_mut()
+            .is_some_and(|scans| scans.reserve_shadows(shadow_bytes, cap))
+    {
+        quality.bar_level(now);
+        quality.step_to(EXTENDED, now);
+        if let Some(scans) = inputs.scans.as_mut() {
+            scans.release_shadows();
+        }
+        info!("GPU: shadows Precision -> Extended (VRAM budget)");
+        return;
+    }
+    if !inputs
+        .phase
+        .as_ref()
+        .is_some_and(|phase| *phase.get() == InGamePhase::Running)
+    {
+        return;
+    }
     let (true, Some(gpu_ms)) = (gpu.fresh, gpu.ms) else {
         return;
     };
-    let refresh = monitors
+    let refresh = inputs
+        .monitors
         .iter()
         .next()
         .and_then(|monitor| monitor.refresh_rate_millihertz);
-    let vsync = windows.single().is_ok_and(|window| {
+    let vsync = inputs.windows.single().is_ok_and(|window| {
         matches!(
             window.present_mode,
             PresentMode::AutoVsync | PresentMode::Fifo | PresentMode::FifoRelaxed
         )
     });
-    let target = launch.and_then(|launch| launch.target_fps);
+    let target = launch.as_ref().and_then(|launch| launch.target_fps);
+    let room = quality.ceiling == TOP
+        && quality.level == EXTENDED
+        && inputs
+            .scans
+            .as_ref()
+            .is_some_and(|scans| scans.shadow_room(shadow_bytes, cap));
     let budget = frame_budget_ms(refresh, vsync, target, cpu.ms);
     let from = quality.shadows().name;
+    let was_precision = quality.level == TOP;
     if quality.bypass_change_detection().observe(
-        time.elapsed_secs(),
+        now,
         gpu_ms,
         time.delta_secs() * 1000.0,
         budget,
+        room,
     ) {
+        if let Some(scans) = inputs.scans.as_mut() {
+            if quality.level == TOP {
+                // Same exclusive resource borrow as the room check above.
+                let reserved = scans.reserve_shadows(shadow_bytes, cap);
+                debug_assert!(reserved);
+            } else if was_precision {
+                scans.release_shadows();
+            }
+        }
         quality.set_changed();
         info!(
             "GPU: shadows {from} -> {} (frame budget {budget:.1} ms)",
@@ -380,7 +511,7 @@ mod tests {
         let mut steps = Vec::new();
         let end = *now + seconds;
         while *now < end {
-            if quality.observe(*now, share * 16.7, 16.7, 16.7) {
+            if quality.observe(*now, share * 16.7, 16.7, 16.7, true) {
                 steps.push(quality.level());
             }
             *now += 1.0 / 60.0;
@@ -396,7 +527,7 @@ mod tests {
         let mut now = 0.0;
         let mut stepped = false;
         while now < 30.0 {
-            stepped |= quality.observe(now, 0.5 * 16.7, 33.4, 16.7);
+            stepped |= quality.observe(now, 0.5 * 16.7, 33.4, 16.7, true);
             now += 1.0 / 30.0;
         }
         assert!(!stepped, "now at {}", quality.shadows().name);
@@ -415,7 +546,7 @@ mod tests {
         let mut now = 0.0;
         let mut steps = Vec::new();
         while now < 6.5 {
-            if quality.observe(now, 0.5 * 16.7, 17.5, 16.7) {
+            if quality.observe(now, 0.5 * 16.7, 17.5, 16.7, true) {
                 steps.push(quality.level());
             }
             now += 1.0 / 60.0;
@@ -567,6 +698,7 @@ mod tests {
         assert_eq!(start_level(TierLevel::Modest), BALANCED);
         assert_eq!(start_level(TierLevel::Strong), BALANCED);
         assert_eq!(start_level(TierLevel::Exceptional), BALANCED + 1);
+        assert_eq!(start_level(TierLevel::Ultra), EXTENDED);
     }
 
     #[test]
@@ -594,9 +726,242 @@ mod tests {
             "{:?}",
             low.bounds
         );
-        let ultra = LADDER[TOP].cascades_at(400.0);
-        assert_eq!(ultra.bounds.len(), 4);
-        assert!((ultra.bounds[3] - 1500.0).abs() < 0.5, "{:?}", ultra.bounds);
+        let extended = LADDER[EXTENDED].cascades_at(400.0);
+        assert_eq!(extended.bounds.len(), 4);
+        assert!((extended.bounds[3] - 1500.0).abs() < 0.5);
+        assert_eq!(LADDER[EXTENDED].map_size, 4096);
+        let precision = LADDER[TOP].cascades_at(400.0);
+        assert_eq!(precision.bounds.len(), 4);
+        assert!((precision.bounds[3] - 2000.0).abs() < 0.5);
+        assert_eq!(LADDER[TOP].map_size, 8192);
+        assert_eq!(large_shadow_bytes(1, 0), 1 << 30);
+        assert_eq!(large_shadow_bytes(1, 1), 5 * (1 << 28));
+    }
+
+    #[test]
+    fn only_ultra_with_memory_headroom_can_climb_to_precision() {
+        for tier in [TierLevel::Modest, TierLevel::Strong, TierLevel::Exceptional] {
+            let mut quality = GpuQuality::for_tier(tier);
+            let mut now = 0.0;
+            run(&mut quality, &mut now, 60.0, 0.5);
+            assert_eq!(quality.level(), EXTENDED);
+        }
+        let mut quality = GpuQuality::for_tier(TierLevel::Ultra);
+        let mut now = 0.0;
+        while now < 30.0 {
+            assert!(!quality.observe(now, 8.0, 16.7, 16.7, false));
+            now += 1.0 / 60.0;
+        }
+        assert_eq!(quality.level(), EXTENDED);
+        assert_eq!(run(&mut quality, &mut now, 2.0, 0.5), [TOP]);
+        assert_eq!(run(&mut quality, &mut now, 4.0, 1.3), [EXTENDED]);
+    }
+
+    #[test]
+    fn precision_falls_back_on_a_contracted_budget_without_timing_samples() {
+        let mut world = World::new();
+        let mut quality = GpuQuality::for_tier(TierLevel::Ultra);
+        quality.step_to(TOP, 0.0);
+        world.insert_resource(quality);
+        let mut scans = GpuScans::new(4 << 30);
+        scans.note_usage(10 << 30, 15 << 30);
+        assert!(scans.reserve_shadows(large_shadow_bytes(1, 0), None));
+        // A new reading arrives while an upload is in flight, so the
+        // computed scan budget might still reflect the old ceiling.
+        scans.note_usage(11 << 30, 12 << 30);
+        world.insert_resource(scans);
+        world.init_resource::<GpuFrameTime>();
+        world.init_resource::<MainCpuTime>();
+        world.init_resource::<Time<Real>>();
+        world.run_system_once(govern_gpu_quality).expect("runs");
+        let quality = world.resource::<GpuQuality>();
+        assert_eq!(quality.level(), EXTENDED);
+        assert!(quality.barred_until[TOP] > 0.0);
+    }
+
+    #[test]
+    fn precision_reserves_overlapping_arrays_before_a_headlamp_toggle() {
+        let mut world = World::new();
+        let mut quality = GpuQuality::for_tier(TierLevel::Ultra);
+        // Close the fifth under-budget window on the next governor call.
+        quality.under = UP_WINDOWS - 1;
+        quality.window = Samples {
+            start: 0.0,
+            sum: 0.5,
+            frame_sum: 1.0,
+            count: 1,
+        };
+        world.insert_resource(quality);
+        world.insert_resource(State::new(InGamePhase::Running));
+        let mut time = Time::<Real>::default();
+        time.advance_by(std::time::Duration::from_secs(1));
+        world.insert_resource(time);
+        let mut gpu = GpuFrameTime::default();
+        gpu.ms = Some(8.0);
+        gpu.fresh = true;
+        world.insert_resource(gpu);
+        world.init_resource::<MainCpuTime>();
+
+        const GIB: u64 = 1 << 30;
+        let usage = 7 * GIB;
+        let budget = 15 * GIB;
+        let mut scans = GpuScans::new(budget - usage - GIB / 2);
+        scans.note_usage(usage, budget);
+        world.insert_resource(scans);
+        world.spawn(DirectionalLight {
+            shadow_maps_enabled: true,
+            ..default()
+        });
+        // Two lit carrier floods; the headlamp and the three remaining
+        // shadow-capable vehicle lamps exist but are initially hidden.
+        let spot = || SpotLight {
+            shadow_maps_enabled: true,
+            ..default()
+        };
+        for _ in 0..2 {
+            world.spawn((spot(), Visibility::Inherited));
+        }
+        let headlamp = world.spawn((spot(), Visibility::Hidden)).id();
+        for _ in 0..3 {
+            world.spawn((spot(), Visibility::Hidden));
+        }
+
+        world.run_system_once(govern_gpu_quality).expect("promotes");
+        assert_eq!(world.resource::<GpuQuality>().level(), TOP);
+
+        // A second descriptor is allocated before the driver can measure
+        // the first. Last may spend the entire remaining scan budget.
+        world.entity_mut(headlamp).insert(Visibility::Inherited);
+        world.run_system_once(govern_gpu_quality).expect("rechecks");
+        assert_eq!(world.resource::<GpuQuality>().level(), TOP);
+        let scan_room = world.resource::<GpuScans>().budget();
+        let overlap = large_shadow_bytes(1, 2) + large_shadow_bytes(1, 3);
+        assert!(usage + scan_room + overlap + GIB / 2 <= budget);
+
+        // Budget for two new arrays between readings, not all live arrays.
+        assert_eq!(
+            usage + scan_room + 2 * large_shadow_bytes(1, 6) + GIB / 2,
+            budget
+        );
+    }
+
+    #[test]
+    fn retained_precision_arrays_contract_scan_budget_and_step_down() {
+        use crate::assets::gpu_scans::{VramReading, tests::fake_loaded};
+
+        const GIB: u64 = 1 << 30;
+        let mut world = World::new();
+        let mut quality = GpuQuality::for_tier(TierLevel::Ultra);
+        quality.step_to(TOP, 0.0);
+        world.insert_resource(quality);
+        world.init_resource::<GpuFrameTime>();
+        world.init_resource::<MainCpuTime>();
+        world.init_resource::<Time<Real>>();
+        world.init_resource::<DirectionalLightShadowMap>();
+        world.spawn(DirectionalLight {
+            shadow_maps_enabled: true,
+            ..default()
+        });
+        for _ in 0..6 {
+            world.spawn(SpotLight {
+                shadow_maps_enabled: true,
+                ..default()
+            });
+        }
+
+        let mut scans = GpuScans::new(9 * GIB);
+        for path in ["a", "b", "c"] {
+            fake_loaded(&mut scans, path, GIB, 0.0);
+        }
+        let first = VramReading {
+            usage: 8 * GIB + GIB / 2,
+            budget: 15 * GIB,
+            card: 16 * GIB,
+        };
+        scans.note_usage(first.usage, first.budget);
+        assert!(scans.apply_reading(first, None, 0.0));
+        world.insert_resource(scans);
+        world.run_system_once(govern_gpu_quality).expect("reserves");
+        assert_eq!(world.resource::<GpuQuality>().level(), TOP);
+        assert_eq!(world.resource::<GpuScans>().budget(), 4 * GIB);
+        world
+            .run_system_once(size_shadow_maps)
+            .expect("sizes Precision maps");
+        assert_eq!(
+            world.resource::<DirectionalLightShadowMap>().size,
+            LADDER[TOP].map_size
+        );
+
+        // The next reading sees the new 8192 px array and two extra arrays
+        // still held by sleeping probe cameras. No scans landed in between.
+        let retained = VramReading {
+            usage: first.usage
+                + large_shadow_bytes(1, 4)
+                + large_shadow_bytes(1, 5)
+                + large_shadow_bytes(1, 6),
+            ..first
+        };
+        assert!(retained.usage + GIB / 2 > retained.budget);
+        {
+            let mut scans = world.resource_mut::<GpuScans>();
+            scans.note_usage(retained.usage, retained.budget);
+            assert!(scans.apply_reading(retained, None, 1.0));
+            assert_eq!(scans.budget(), 0);
+        }
+        world
+            .resource_mut::<Time<Real>>()
+            .advance_by(std::time::Duration::from_secs(1));
+        world
+            .run_system_once(govern_gpu_quality)
+            .expect("steps down");
+        world
+            .run_system_once(size_shadow_maps)
+            .expect("shrinks maps");
+        let quality = world.resource::<GpuQuality>();
+        assert_eq!(quality.level(), EXTENDED);
+        assert_eq!(quality.barred_until[TOP], 1.0 + RETRY_SECONDS);
+        assert_eq!(quality.backoff[TOP], 2.0 * RETRY_SECONDS);
+        assert_eq!(
+            world.resource::<DirectionalLightShadowMap>().size,
+            LADDER[EXTENDED].map_size
+        );
+
+        let mut scans = world.resource_mut::<GpuScans>();
+        let admission = scans.plan(1.0);
+        assert_eq!(admission.evict, ["a"]);
+        assert!(admission.load.is_empty());
+        assert_eq!(scans.resident_bytes(), 2 * GIB);
+
+        // Even when the growth reserve is released on the following reading,
+        // the retained arrays are part of the measured non-scan peak. The
+        // evicted scan's bytes may still be in usage, as they are here.
+        scans.note_usage(retained.usage, retained.budget);
+        assert!(scans.apply_reading(retained, None, 2.0));
+        assert_eq!(scans.budget(), 2 * GIB + GIB / 4);
+    }
+
+    #[test]
+    fn point_maps_only_grow_on_ultra() {
+        for level in [
+            TierLevel::Modest,
+            TierLevel::Strong,
+            TierLevel::Exceptional,
+            TierLevel::Ultra,
+        ] {
+            let mut world = World::new();
+            world.insert_resource(GpuTier::fallback(6.0, Some(level)));
+            world.init_resource::<GpuQuality>();
+            world.init_resource::<PointLightShadowMap>();
+            world.run_system_once(start_gpu_quality).expect("runs");
+            assert_eq!(
+                world.resource::<PointLightShadowMap>().size,
+                if level == TierLevel::Ultra {
+                    2048
+                } else {
+                    1024
+                }
+            );
+        }
     }
 
     #[test]

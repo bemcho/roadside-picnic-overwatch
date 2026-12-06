@@ -179,7 +179,7 @@ line of its own under it).
   the driver's budget allows); where the driver can't report VRAM, it is the
   card size the fallback budget assumes (6 GB without it). See **RAM and
   GPU** in `doc/world-reference.md`.
-- `cargo run --release -- --gpu-tier <modest|strong|exceptional>` forces the
+- `cargo run --release -- --gpu-tier <modest|strong|exceptional|ultra>` forces the
   effects tier (normally decided from the card's size, and on 6 GB+ cards
   whether it has hardware ray tracing) and pins the sun's shadows at its
   starting level; otherwise the GPU governor steps them with the GPU time
@@ -332,7 +332,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | New Harmont; Railway (and the planned pylon line); Marsh props; Rocks | `world/{town,railway,pylons,marsh,rocks}.rs` |
 | Guards; UN patrol; Harmont traffic; Institute carrier; Institute helicopters; Rescue helicopter (helipad, pad lights, extraction, rotor sound) | `world/{guards,helicopters,rescue}.rs`, `world/rescue/lights.rs`, `audio/rotors.rs`, `tools/bake_helipad.py`, `player/vehicle/{patrol,traffic,carrier,carrier_track,track_loop}.rs` |
 | Townsfolk (New Harmont pedestrians, scientists at the Institute) | `world/townsfolk.rs` |
-| Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, Mutts' whine, keep-out and bolt, anomaly carcasses, machine wrecks and flies kept for good, their scorched and jelly looks) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,feral_dog,movement,mutants,wary,victims,bodies,swarm,machines,downed,looks}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
+| Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, seeded walking-creature anomaly sense, Mutts' whine and bolt, other mutants' snort and keep-out, anomaly carcasses, machine wrecks and flies kept for good, their scorched and jelly looks) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,feral_dog,movement,mutants,wary,victims,bodies,swarm,machines,downed,looks}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
 | Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows; the maze's walls and their plugs, pinned; the saturation wave, its ghost classes, shimmer sizes and bolts); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,tells/vapor,highlight,nuts,nuts/aim,markers,garage,bake,scatter,maze,saturation}.rs`, generated `zone/footprint/rows.rs`, `zone/maze/plugs.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |

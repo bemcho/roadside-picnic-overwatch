@@ -352,10 +352,16 @@ pub(super) fn fly_tracers(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::super::super::cordon::PERIMETER_X;
-    use super::super::{Effects, ZONE_HEADING};
+    use super::super::{Effects, Post, ZONE_HEADING, draw_beams, pose_turret_parts, posts, scan};
     use super::*;
-    use crate::player::{Cause, Who};
+    use crate::player::{Cause, Respawn, Who};
+    use crate::world::CreatureKind;
+    use crate::world::places::{Describe, Place};
+    use crate::world::terrain::Terrain;
+    use crate::world::weather::{Weather, WorldClock};
 
     fn locked_gun(gun: Gun, stalker: bool) -> Turret {
         let effects = Effects {
@@ -522,5 +528,488 @@ mod tests {
         let mut stalker = body_at(150.0, 0.0);
         stalker.entity = target.entity;
         assert!(!stalker.blocks(gun.muzzle_at(), &target));
+    }
+
+    /// The full game's gun systems, stepping at 20 Hz as `TurretPlugin` chains
+    /// them (`turrets.rs`).
+    const STEP: Duration = Duration::from_millis(50);
+
+    /// A Mutt's targeting hull, as `wildlife::spawn_seen` sets it: the radius
+    /// and height a gun judges it by.
+    const MUTT: (f32, f32) = (0.90, 1.15);
+
+    /// A gun on the wall locked on a creature, and the line its rounds take:
+    /// from the muzzle to the creature's middle.
+    struct Line {
+        terrain: Terrain,
+        post: Post,
+        muzzle: Vec3,
+        feet: Vec3,
+    }
+
+    impl Line {
+        /// The gun-lock walk's scene (`--place gun-lock 600 92`): the post
+        /// nearest z 92, the one the Institute gate pushed clear, with a Mutt
+        /// where its beam will meet the ground on the first step.
+        fn walk() -> Self {
+            let terrain = Terrain::new();
+            let post = posts(&terrain)
+                .min_by(|a, b| (a.base.z - 92.0).abs().total_cmp(&(b.base.z - 92.0).abs()))
+                .expect("the Perimeter has guns");
+            let none = Entity::PLACEHOLDER;
+            let effects = Effects {
+                beam: none,
+                spot: none,
+                flash: none,
+            };
+            let mut probe = Turret::new(post.gun, post.base, post.phase, effects);
+            probe.sweep(&terrain, STEP.as_secs_f32());
+            let feet = probe.end;
+            // The muzzle once the locked head has turned onto the creature.
+            probe.yaw = (feet.x - post.base.x).atan2(feet.z - post.base.z);
+            let muzzle = probe.muzzle_at();
+            Self {
+                terrain,
+                post,
+                muzzle,
+                feet,
+            }
+        }
+
+        /// What the gun aims at: the creature's middle.
+        fn aim(&self) -> Vec3 {
+            self.feet + Vec3::Y * MUTT.1 * 0.5
+        }
+
+        fn target(&self, entity: Entity) -> Target {
+            Target {
+                entity,
+                feet: self.feet,
+                radius: MUTT.0,
+                height: MUTT.1,
+                facing: Quat::IDENTITY,
+                who: None,
+            }
+        }
+
+        /// Where the line passes `above` meters over the ground, bisected
+        /// between the muzzle and the creature's middle.
+        fn over(&self, above: f32) -> Vec3 {
+            let (muzzle, aim) = (self.muzzle, self.aim());
+            let height = |t: f32| {
+                let at = muzzle.lerp(aim, t);
+                at.y - self.terrain.mesh_height_at(at.xz())
+            };
+            let (mut low, mut high) = (0.0, 1.0);
+            assert!(
+                height(low) > above && height(high) < above,
+                "the line does not pass {above} m over the ground"
+            );
+            for _ in 0..40 {
+                let mid = (low + high) * 0.5;
+                if height(mid) > above {
+                    low = mid;
+                } else {
+                    high = mid;
+                }
+            }
+            let at = muzzle.lerp(aim, (low + high) * 0.5);
+            Vec3::new(at.x, self.terrain.mesh_height_at(at.xz()), at.z)
+        }
+
+        /// `over`'s spot moved `across` meters to one side of the line: a body
+        /// standing there is that far off the rounds' path.
+        fn beside(&self, above: f32, across: f32) -> Vec3 {
+            let at = self.over(above);
+            let along = (self.feet.xz() - self.muzzle.xz()).normalize_or(Vec2::NEG_X);
+            let moved = at.xz() + Vec2::new(-along.y, along.x) * across;
+            Vec3::new(moved.x, self.terrain.mesh_height_at(moved), moved.y)
+        }
+    }
+
+    /// What one frame told: the bursts heard, a tracer in flight, the creature
+    /// lying down, and the deaths sent.
+    #[derive(Clone, Copy, Debug, Default)]
+    struct News {
+        bursts: usize,
+        flight: bool,
+        downed: bool,
+        deaths: usize,
+    }
+
+    impl News {
+        fn and(self, next: Self) -> Self {
+            Self {
+                bursts: self.bursts + next.bursts,
+                flight: self.flight || next.flight,
+                downed: self.downed || next.downed,
+                deaths: self.deaths + next.deaths,
+            }
+        }
+    }
+
+    /// A full app running the real gun systems: the scan, fire and tracer
+    /// systems, one gun locked on one Mutt, and the tracer pool.
+    struct Scene {
+        app: App,
+        line: Line,
+        creature: Entity,
+        gun: Entity,
+        tracers: Vec<Entity>,
+    }
+
+    impl Scene {
+        fn new() -> Self {
+            let line = Line::walk();
+            let mut app = App::new();
+            let noon = WorldClock::at(12.0);
+            app.insert_resource(Time::<()>::default())
+                .insert_resource(noon)
+                // A clear noon: no ground fog to hide the Mutt.
+                .insert_resource(Weather {
+                    fog: 0.0,
+                    ..Weather::at(noon)
+                })
+                .insert_resource(line.terrain.clone())
+                .add_message::<Died>()
+                .add_message::<Respawn>()
+                .add_message::<GunSound>()
+                .add_systems(
+                    Update,
+                    (
+                        scan::mark_trespassers,
+                        scan::aim_turrets,
+                        fire_turrets,
+                        fly_tracers,
+                        (draw_beams, pose_turret_parts),
+                    )
+                        .chain(),
+                );
+            let world = app.world_mut();
+            let mut effect = || {
+                world
+                    .spawn((Transform::default(), Visibility::default()))
+                    .id()
+            };
+            let effects = Effects {
+                beam: effect(),
+                spot: effect(),
+                flash: effect(),
+            };
+            world
+                .entity_mut(effects.flash)
+                .insert((Visibility::Hidden, PointLight::default()));
+            let tracers = (0..8)
+                .map(|_| {
+                    world
+                        .spawn((Tracer::default(), Transform::default(), Visibility::Hidden))
+                        .id()
+                })
+                .collect();
+            let gun = world
+                .spawn(Turret::new(
+                    line.post.gun,
+                    line.post.base,
+                    line.post.phase,
+                    effects,
+                ))
+                .id();
+            let creature = world
+                .spawn((
+                    Transform::from_translation(line.feet),
+                    Describe {
+                        place: Place::Creature(CreatureKind::Mutt),
+                        radius: MUTT.0,
+                        height: MUTT.1,
+                    },
+                ))
+                .id();
+            Self {
+                app,
+                line,
+                creature,
+                gun,
+                tracers,
+            }
+        }
+
+        /// A standing stalker at `feet`: a body in the line of fire, and no
+        /// target (a restored save is no trespasser).
+        fn stand_stalker(&mut self, feet: Vec3) -> Entity {
+            self.app
+                .world_mut()
+                .spawn((Player::default(), Transform::from_translation(feet)))
+                .id()
+        }
+
+        fn move_stalker(&mut self, stalker: Entity, feet: Vec3) {
+            if let Some(mut pose) = self.app.world_mut().get_mut::<Transform>(stalker) {
+                pose.translation = feet;
+            }
+        }
+
+        /// One game frame, at the step the app's clock took.
+        fn step(&mut self) -> News {
+            self.app.world_mut().resource_mut::<Time>().advance_by(STEP);
+            self.app.update();
+            let world = self.app.world_mut();
+            let bursts = world.resource_mut::<Messages<GunSound>>().drain().count();
+            let deaths = world.resource_mut::<Messages<Died>>().drain().count();
+            let flight = self.tracers.iter().any(|&tracer| {
+                world
+                    .get::<Tracer>(tracer)
+                    .is_some_and(|tracer| tracer.life > 0.0)
+            });
+            let downed = world.get::<Downed>(self.creature).is_some();
+            News {
+                bursts,
+                flight,
+                downed,
+                deaths,
+            }
+        }
+
+        /// Steps until the creature lies down or `seconds` pass.
+        fn run_until_down(&mut self, seconds: f32) -> News {
+            let frames = (seconds / STEP.as_secs_f32()) as usize;
+            let mut news = News::default();
+            for _ in 0..frames {
+                news = news.and(self.step());
+                if news.downed {
+                    break;
+                }
+            }
+            news
+        }
+
+        /// The gun's own state: how far the barrels have spun up, whether the
+        /// lock holds and whether the muzzle flashes this frame.
+        fn gun_state(&self) -> (f32, bool, bool) {
+            let turret = self.app.world().get::<Turret>(self.gun).expect("the gun");
+            (turret.spin, turret.lock.is_some(), turret.flash)
+        }
+    }
+
+    #[test]
+    fn the_full_app_draws_the_beam_to_the_feet_and_tracers_from_the_muzzle_to_the_middle() {
+        let mut scene = Scene::new();
+        for _ in 0..120 {
+            if !scene.step().flight {
+                continue;
+            }
+            let world = scene.app.world();
+            let gun = world.get::<Turret>(scene.gun).expect("the gun");
+            assert!(
+                gun.lock.is_some(),
+                "the first tracer leaves during the lock"
+            );
+            let muzzle = scene.line.muzzle;
+            let aim = scene.line.aim();
+            // The scan beam ends at the Mutt's FEET, while Body::blocks
+            // tests the segment to its middle. They have a common muzzle,
+            // not a common end. Check the drawn unit cylinder's two ends.
+            let beam = world
+                .get::<Transform>(gun.effects.beam)
+                .expect("the scan beam");
+            assert!(beam.transform_point(-Vec3::Y * 0.5).distance(muzzle) < 0.01);
+            assert!(
+                beam.transform_point(Vec3::Y * 0.5)
+                    .distance(scene.line.feet)
+                    < 0.01
+            );
+            for &entity in &scene.tracers {
+                let tracer = world.get::<Tracer>(entity).expect("pooled tracer");
+                if tracer.life <= 0.0 {
+                    continue;
+                }
+                let pose = world.get::<Transform>(entity).expect("tracer pose");
+                assert_eq!(
+                    world.get::<Visibility>(entity),
+                    Some(&Visibility::Inherited)
+                );
+                // A zero-scale tracer would pass every pose check below
+                // while staying invisible.
+                assert!(pose.scale.min_element() > 0.0);
+                // fly_tracers already advanced the freshly spawned tracer
+                // one frame. Recover its origin, to within a centimetre.
+                let origin = pose.translation - tracer.velocity * STEP.as_secs_f32();
+                assert!(origin.distance(muzzle) < 0.01, "tracer origin: {origin}");
+                let forward = tracer.velocity.normalize();
+                assert!((pose.rotation * Vec3::NEG_Z).distance(forward) < 0.001);
+                // The nominal line is to the middle, with intentional spread
+                // (up to 0.010 rad on each axis). The direction may differ
+                // by 0.015 rad; the nominal travel length must still agree
+                // within a centimetre.
+                let nominal = aim - muzzle;
+                assert!(forward.angle_between(nominal) < 0.015);
+                let landing = pose.translation + tracer.velocity * tracer.life;
+                assert!(
+                    (landing.distance(origin) - nominal.length()).abs() < 0.01,
+                    "tracer travel length disagrees with the firing segment"
+                );
+                assert!(
+                    landing.distance(aim) < nominal.length() * 0.015 + 0.01,
+                    "tracer ends outside the nominal line's spread: {landing}"
+                );
+            }
+            return;
+        }
+        panic!("no tracer in flight");
+    }
+
+    #[test]
+    fn a_creature_outside_the_scan_sector_or_beyond_its_reach_is_never_engaged() {
+        // scan::sweep scans +/-60 degrees about -X and reaches at most
+        // 400 m (with the body's catch margin). These Mutts are both still
+        // in the Zone, but one is well outside the angle at a valid radius,
+        // the other straight ahead beyond even the 450 m lock-retention range.
+        // This pins acquisition, not release of an existing lock.
+        for offset in [Vec2::new(-50.0, 200.0), Vec2::new(-500.0, 0.0)] {
+            let mut scene = Scene::new();
+            let at = scene.line.post.base.xz() + offset;
+            let feet = Vec3::new(at.x, scene.line.terrain.mesh_height_at(at), at.y);
+            scene
+                .app
+                .world_mut()
+                .get_mut::<Transform>(scene.creature)
+                .expect("the Mutt")
+                .translation = feet;
+            // 37 seconds covers one full reach cycle and more than a full
+            // heading sweep, rather than just the first scan frame.
+            for frame in 0..740 {
+                let news = scene.step();
+                let (_, locked, flash) = scene.gun_state();
+                assert!(!locked && !flash, "{offset:?}, frame {frame}: engaged");
+                let gun = scene.app.world().get::<Turret>(scene.gun).expect("the gun");
+                let span = (gun.end - gun.base).xz();
+                assert!(span.normalize().dot(Vec2::NEG_X) >= 0.5 - 1e-4);
+                assert!(span.length() <= 400.01);
+                assert_eq!(
+                    (news.bursts, news.flight, news.downed, news.deaths),
+                    (0, false, false, 0),
+                    "{offset:?}, frame {frame}: {news:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_gun_brings_a_creature_down_with_a_standing_body_on_the_line_or_two_metres_off_it() {
+        // On the line where the rounds pass 2.5 m up, over a standing
+        // stalker's head; and on the spot where they come down to 1 m — which
+        // blocks — moved 2 m aside.
+        for (above, across) in [(2.5, 0.0), (1.0, 2.0)] {
+            let mut scene = Scene::new();
+            let feet = scene.line.beside(above, across);
+            scene.stand_stalker(feet);
+            let news = scene.run_until_down(6.0);
+            assert!(
+                news.bursts >= 1 && news.flight && news.downed,
+                "{across} m off the line: the Mutt did not fall ({news:?})"
+            );
+            assert_eq!(news.deaths, 0, "the stalker is not a target");
+        }
+    }
+
+    #[test]
+    fn a_body_the_rounds_come_down_to_holds_the_fire_until_it_steps_two_metres_aside() {
+        let mut scene = Scene::new();
+        let blocked = scene.line.over(1.0);
+        let stalker = scene.stand_stalker(blocked);
+        // Two seconds: the barrels spin up to firing speed and the lock holds,
+        // but nothing leaves the gun and the Mutt stays on its feet.
+        for frame in 0..40 {
+            let held = scene.step();
+            assert_eq!(
+                (held.bursts, held.flight, held.downed, held.deaths),
+                (0, false, false, 0),
+                "frame {frame}: the gun fired through the body: {held:?}"
+            );
+            let (_, _, flash) = scene.gun_state();
+            assert!(!flash, "frame {frame}: no muzzle flash while blocked");
+            let world = scene.app.world();
+            let gun = world.get::<Turret>(scene.gun).expect("the gun");
+            assert_eq!(
+                world.get::<Visibility>(gun.effects.flash),
+                Some(&Visibility::Hidden)
+            );
+        }
+        let (spin, locked, _) = scene.gun_state();
+        assert!(spin >= 1.0, "the barrels keep spinning: {spin}");
+        assert!(locked, "the lock holds");
+        // Two metres aside the whole body clears the line: the burst starts.
+        let aside = scene.line.beside(1.0, 2.0);
+        scene.move_stalker(stalker, aside);
+        let news = scene.run_until_down(6.0);
+        assert!(
+            news.bursts >= 1 && news.flight && news.downed,
+            "once clear: no burst, tracer or fall ({news:?})"
+        );
+        assert_eq!(news.deaths, 0);
+    }
+
+    #[test]
+    fn on_a_gun_s_line_only_a_body_the_rounds_come_down_to_blocks_it() {
+        let line = Line::walk();
+        let muzzle = line.muzzle;
+        let creature = line.target(Entity::from_raw_u32(9).expect("a valid index"));
+        // The muzzle stands about 11 m over the ground at the wall.
+        assert!(
+            muzzle.y - line.terrain.mesh_height_at(muzzle.xz()) > 10.0,
+            "muzzle {} m up",
+            muzzle.y - line.terrain.mesh_height_at(muzzle.xz())
+        );
+        let stalker = |feet: Vec3, height: f32| Body {
+            entity: Entity::from_raw_u32(7).expect("a valid index"),
+            feet,
+            radius: STALKER_RADIUS,
+            height,
+        };
+        // Standing, 1.8 m: the rounds come down through them only near the
+        // creature, not where they pass overhead or 2 m aside.
+        assert!(
+            stalker(line.over(1.0), STANDING).blocks(muzzle, &creature),
+            "standing where the line is 1 m up"
+        );
+        assert!(
+            !stalker(line.beside(1.0, 2.0), STANDING).blocks(muzzle, &creature),
+            "2 m aside"
+        );
+        assert!(
+            !stalker(line.over(2.5), STANDING).blocks(muzzle, &creature),
+            "the rounds pass over their head"
+        );
+        // A crawler, 0.5 m, is under them even where the line comes down to
+        // 0.6 m over the ground: only the ground's own dip just short of the
+        // creature can bring the rounds into a crawler.
+        assert!(
+            !stalker(line.over(0.6), PRONE).blocks(muzzle, &creature),
+            "a crawler is under the rounds"
+        );
+        assert!(
+            stalker(line.over(0.6), STANDING).blocks(muzzle, &creature),
+            "a standing body still reaches them where they are 0.6 m up"
+        );
+        // The armored car's hull: `Seat::CAR`'s half hull, from 3.5 cm over
+        // the ground, so it reaches the line where a standing body does and
+        // higher, up to its 2.44 m roof.
+        let car = |ground: Vec3| {
+            let half = Seat::CAR.half_hull();
+            let hull = crate::player::vehicle::parked_vehicle(ground);
+            Body {
+                entity: Entity::from_raw_u32(8).expect("a valid index"),
+                feet: Vec3::new(ground.x, hull.translation.y, ground.z),
+                radius: half.x.max(half.z),
+                height: half.y * 2.0,
+            }
+        };
+        assert!(
+            car(line.over(1.0)).blocks(muzzle, &creature),
+            "the car's hull reaches the line"
+        );
+        assert!(
+            !car(line.over(3.0)).blocks(muzzle, &creature),
+            "the rounds pass over the car's roof"
+        );
     }
 }

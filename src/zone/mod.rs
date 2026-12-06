@@ -64,6 +64,8 @@ pub(crate) use nuts::impact::{BaldImpacts, Impact as BaldImpact};
 pub(crate) use nuts::pouch::{NutPouch, PouchAction, PouchChanged};
 pub(crate) use nuts::{Landing, NutLanded, ThrowNut};
 pub(crate) use remains::RemainsLog;
+#[cfg(test)]
+pub(crate) use tells::shows_tell;
 pub(crate) use tells::{Brushes, Drift};
 #[cfg(test)]
 pub(crate) use wreckage::sample_wreck;

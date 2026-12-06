@@ -24,7 +24,6 @@ use streaming::ScanHandles;
 pub(crate) use streaming::admit_scans;
 pub use streaming::{GpuScansPlugin, ScanTraffic};
 pub use tier::{GpuTier, TierLevel};
-pub use vram::settle_gpu_tier;
 
 /// Seconds a scan stays on the GPU after it last showed, whatever other scans
 /// want (only a budget shrunk below the resident scans drops it sooner).
@@ -251,6 +250,15 @@ pub struct GpuScans {
     usage: Option<u64>,
     /// The driver's budget at its last reading (`note_usage`).
     driver_budget: Option<u64>,
+    /// Pending scans at the last reading plus admissions and size increases
+    /// since then. Landing or eviction cannot give this room back until read.
+    unread_scan_bytes: u64,
+    /// Precision shadow growth reserved against scan admission between driver
+    /// readings. The measured non-scan peak accounts for retained arrays.
+    shadow_reservation: u64,
+    /// A stepped-down map may still be cached: release the reservation only
+    /// once a new live scan budget has accounted for the rest of the game.
+    release_shadow_after_reading: bool,
     // Ordered, so equal distances and ages resolve the same way every run.
     scans: BTreeMap<&'static str, Scan>,
     warned: HashSet<&'static str>,
@@ -355,7 +363,8 @@ impl GpuScans {
     /// whether it did.
     ///
     /// The reading's usage beyond the resident scans is the rest of the game
-    /// plus the scans dropped that the driver has not freed yet (`frees`).
+    /// (including shadow arrays retained by sleeping views) plus the scans
+    /// dropped that the driver has not freed yet (`frees`).
     /// The budget leaves room for the most the rest of the game has held
     /// (`rest_peak`), so a scan leaving never shrinks it. Frees the reading
     /// no longer holds, freed or reused by a scan loaded since, are forgotten,
@@ -377,6 +386,10 @@ impl GpuScans {
         self.note_stuck_frees(now);
         self.judge_try(now);
         self.set_budget(live_scan_budget(reading, peak, cap).saturating_sub(self.squeeze));
+        if self.release_shadow_after_reading {
+            self.shadow_reservation = 0;
+            self.release_shadow_after_reading = false;
+        }
         debug!(
             "VRAM: usage {} MB, scans {} MB, rest of the game {} MB at most, freeing {} MB ({} MB stuck); budget {} MB",
             reading.usage >> 20,
@@ -393,6 +406,7 @@ impl GpuScans {
     pub fn note_usage(&mut self, usage: u64, driver_budget: u64) {
         self.usage = Some(usage);
         self.driver_budget = Some(driver_budget);
+        self.unread_scan_bytes = self.used().saturating_sub(self.resident_bytes());
     }
 
     /// Whether `RESPAWN_FREE_GB` of the driver's budget showed free at the last
@@ -402,6 +416,73 @@ impl GpuScans {
             (Some(usage), Some(budget)) => budget.saturating_sub(usage) >= gib(RESPAWN_FREE_GB),
             _ => true,
         }
+    }
+
+    /// Conservative free room at the last reading: do not credit any
+    /// pending scan, new admission or size growth until the next reading.
+    fn allocation_headroom(&self, cap_gb: Option<f32>) -> Option<u64> {
+        let (usage, budget) = (self.usage?, self.driver_budget?);
+        let ceiling = cap_gb.map_or(budget, |cap| budget.min(gib(cap)));
+        Some(
+            ceiling
+                .saturating_sub(usage)
+                .saturating_sub(self.unread_scan_bytes)
+                .saturating_sub(gib(MARGIN_GB)),
+        )
+    }
+
+    /// Without a live reading, do not attempt optional large allocations.
+    pub fn allocation_room(&self, bytes: u64, cap_gb: Option<f32>) -> bool {
+        self.allocation_headroom(cap_gb)
+            .is_some_and(|headroom| headroom >= bytes)
+    }
+
+    /// Whether the Precision growth reserve fits without taking room from
+    /// already admitted scans. Retain the larger reservation if lights leave.
+    pub fn shadow_room(&self, bytes: u64, cap_gb: Option<f32>) -> bool {
+        let bytes = bytes.max(self.shadow_reservation);
+        self.allocation_room(bytes, cap_gb)
+            && self
+                .budget
+                .saturating_sub(self.stuck)
+                .saturating_sub(self.used())
+                >= bytes
+    }
+
+    /// Reserve before the frame's scan admission. The normal scan budget
+    /// can be older than the latest usage (while uploads are in flight), so
+    /// also bound it by the conservative headroom from the new usage.
+    pub fn reserve_shadows(&mut self, bytes: u64, cap_gb: Option<f32>) -> bool {
+        let fits = self.shadow_room(bytes, cap_gb);
+        if fits || self.shadow_reservation > 0 {
+            let headroom = self.allocation_headroom(cap_gb).unwrap_or(0);
+            self.budget = self.budget.min(self.used().saturating_add(headroom));
+        }
+        if fits {
+            self.shadow_reservation = bytes.max(self.shadow_reservation);
+            self.release_shadow_after_reading = false;
+        }
+        fits
+    }
+
+    /// Whether a Precision reserve is held. The driver is then read four
+    /// times as often (`READ_EVERY_RESERVED`), so the growth it covers (two
+    /// new shadow arrays) is usually seen before more is allocated; a faster
+    /// burst can still overshoot, and the out-of-memory recovery
+    /// (`gpu_scans/recovery.rs`) is the net under that.
+    pub fn shadows_reserved(&self) -> bool {
+        self.shadow_reservation > 0
+    }
+
+    /// Keep the reserve through the downgrade frame: the old texture
+    /// allocation may still be there until the next driver reading.
+    pub fn release_shadows(&mut self) {
+        self.release_shadow_after_reading = self.shadow_reservation > 0;
+    }
+
+    /// Live budget including stuck frees, but not the optional shadow room.
+    fn resident_budget(&self) -> u64 {
+        self.budget.saturating_sub(self.shadow_reservation)
     }
 
     /// The game's VRAM use at the last driver reading; `None` before one, and
@@ -430,13 +511,14 @@ impl GpuScans {
         dropped
     }
 
-    /// What scans may fill: the live budget less the bytes of dropped scans
-    /// the driver has held for `FREE_WAIT_SECONDS`, which may never come free.
+    /// What scans may fill: the live budget less the shadow reserve and the
+    /// bytes of dropped scans the driver has held for `FREE_WAIT_SECONDS`,
+    /// which may never come free.
     /// Those still count as scan memory for the resident scans, though, as
     /// dropping another scan for them would free nothing either, and a wanted
     /// scan may still try that room (`try_stuck_room`).
     pub fn budget(&self) -> u64 {
-        self.budget.saturating_sub(self.stuck)
+        self.resident_budget().saturating_sub(self.stuck)
     }
 
     /// Bytes of the scans the render world confirmed on the GPU: what the
@@ -513,7 +595,14 @@ impl GpuScans {
     pub fn estimate(&mut self, path: &'static str, file_len: u64) {
         let scan = self.scan_mut(path);
         if !scan.is_measured {
-            scan.bytes = (file_len as f32 * GPU_BYTES_PER_FILE_BYTE) as u64;
+            let bytes = (file_len as f32 * GPU_BYTES_PER_FILE_BYTE) as u64;
+            let growth = if scan.state != State::Off {
+                bytes.saturating_sub(scan.bytes)
+            } else {
+                0
+            };
+            scan.bytes = bytes;
+            self.unread_scan_bytes = self.unread_scan_bytes.saturating_add(growth);
         }
     }
 
@@ -525,8 +614,14 @@ impl GpuScans {
             scan.state = State::Loaded;
         }
         if let Some(bytes) = bytes {
+            let growth = if scan.state != State::Off {
+                bytes.saturating_sub(scan.bytes)
+            } else {
+                0
+            };
             scan.bytes = bytes;
             scan.is_measured = true;
+            self.unread_scan_bytes = self.unread_scan_bytes.saturating_add(growth);
         }
     }
 
@@ -546,9 +641,10 @@ impl GpuScans {
         self.expire_relocation(now);
         let relocating = !matches!(self.relocation, RelocationHold::Idle);
         let limit = if relocating {
-            self.budget.saturating_sub(gib(PREFILL_HEADROOM_GB))
+            self.resident_budget()
+                .saturating_sub(gib(PREFILL_HEADROOM_GB))
         } else {
-            self.budget
+            self.resident_budget()
         };
         // Through the relocation, scans go on leaving while the reading shows too
         // little free (the death's own growth, bytes freed late).
@@ -773,8 +869,7 @@ impl GpuScans {
             // Only prefilled: no eviction, no stamp, and no waiting, which a
             // real ask does.
             if self.fits_prefill(bytes) {
-                self.scan_mut(path).state = State::Loading;
-                admission.load.push(path);
+                self.start_admission(path, bytes, admission);
             }
             return;
         }
@@ -784,13 +879,18 @@ impl GpuScans {
                     || self.try_stuck_room(path, bytes, now)
             });
         if fits {
-            self.scan_mut(path).state = State::Loading;
-            admission.load.push(path);
+            self.start_admission(path, bytes, admission);
         } else if pinned {
             self.warn_pinned_waits(path, bytes);
         } else {
             self.scan_mut(path).waiting = true;
         }
+    }
+
+    fn start_admission(&mut self, path: &'static str, bytes: u64, admission: &mut Admission) {
+        self.scan_mut(path).state = State::Loading;
+        self.unread_scan_bytes = self.unread_scan_bytes.saturating_add(bytes);
+        admission.load.push(path);
     }
 
     /// Drops the scans that make way for one wanted at `distance`, in their
@@ -848,7 +948,7 @@ impl GpuScans {
     /// a time, within the live budget; if it went to a new block instead, the
     /// driver's usage rises by at most that scan, inside `MARGIN_GB`.
     fn try_stuck_room(&mut self, path: &'static str, bytes: u64, now: f32) -> bool {
-        let fits_live = self.used() + bytes + self.reserve() <= self.budget;
+        let fits_live = self.used() + bytes + self.reserve() <= self.resident_budget();
         let may = self.trying.is_none() && now >= self.next_try && bytes <= self.stuck;
         if may && fits_live {
             self.trying = Some((path, self.stuck));
@@ -911,7 +1011,7 @@ impl GpuScans {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::launch::DEFAULT_VRAM_GB;
 
     use super::*;
@@ -932,7 +1032,7 @@ mod tests {
 
     /// Wants the scan, plans it in with room to spare, reports its size, and
     /// confirms it on the GPU.
-    fn fake_loaded(scans: &mut GpuScans, path: &'static str, bytes: u64, shown: f32) {
+    pub(crate) fn fake_loaded(scans: &mut GpuScans, path: &'static str, bytes: u64, shown: f32) {
         scans.want(path, 0.0);
         assert_eq!(scans.plan(shown).load, [path], "{path} needs room");
         scans.measured(path, Some(bytes));
@@ -1068,6 +1168,108 @@ mod tests {
             gib(3.5 - 2.5 - MARGIN_GB)
         );
         assert_eq!(live_scan_budget(reading, gib(3.6), None), 0);
+    }
+
+    #[test]
+    fn large_allocations_require_live_headroom_and_respect_the_cap() {
+        let mut scans = GpuScans::new(gib(12.0));
+        assert!(!scans.allocation_room(gib(1.0), None));
+        scans.note_usage(gib(10.0), gib(15.0));
+        assert!(scans.allocation_room(gib(1.0), None));
+        assert!(!scans.allocation_room(gib(1.0), Some(11.0)));
+        assert!(scans.allocation_room(gib(1.0), Some(11.5)));
+        assert!(!scans.allocation_room(gib(5.0), None));
+        scans.estimate_exact("pending", gib(1.0));
+        scans.want("pending", 0.0);
+        assert_eq!(scans.plan(0.0).load, ["pending"]);
+        assert!(!scans.allocation_room(gib(1.0), Some(11.5)));
+        assert!(scans.allocation_room(gib(1.0), Some(12.5)));
+    }
+
+    #[test]
+    fn a_scan_landing_after_the_reading_still_holds_allocation_room() {
+        let mut scans = GpuScans::new(gib(12.0));
+        scans.estimate_exact("scan", gib(1.0));
+        scans.want("scan", 0.0);
+        assert_eq!(scans.plan(0.0).load, ["scan"]);
+        scans.note_usage(gib(10.0), gib(12.0));
+        assert!(!scans.allocation_room(gib(1.0), None));
+
+        scans.measured("scan", Some(gib(1.0)));
+        confirm(&mut scans, "scan");
+        assert!(!scans.allocation_room(gib(1.0), None));
+
+        scans.note_usage(gib(11.0), gib(12.0));
+        assert!(!scans.allocation_room(gib(1.0), None));
+        scans.note_usage(gib(11.0), gib(13.0));
+        assert!(scans.allocation_room(gib(1.0), None));
+    }
+
+    #[test]
+    fn a_scan_admitted_and_landed_after_the_reading_keeps_its_measured_growth() {
+        let mut scans = GpuScans::new(gib(12.0));
+        scans.note_usage(gib(10.0), gib(12.5));
+        scans.estimate_exact("scan", gib(0.5));
+        scans.want("scan", 0.0);
+        assert_eq!(scans.plan(0.0).load, ["scan"]);
+        scans.measured("scan", Some(gib(1.25)));
+        confirm(&mut scans, "scan");
+        assert!(!scans.allocation_room(gib(1.0), None));
+    }
+
+    #[test]
+    fn precision_reserves_the_room_before_scan_admission() {
+        // The scan budget may still be stale while the driver has less room.
+        let mut scans = GpuScans::new(gib(4.0));
+        scans.note_usage(gib(10.0), gib(12.5));
+        assert!(!scans.shadows_reserved());
+        assert!(scans.reserve_shadows(gib(1.0), None));
+        assert!(scans.shadows_reserved());
+        assert_eq!(scans.budget(), gib(1.0));
+
+        scans.estimate_exact("scan", gib(1.5));
+        scans.want("scan", 0.0);
+        assert!(scans.plan(0.0).load.is_empty());
+
+        scans.release_shadows();
+        // Do not promise the old map's room before a fresh budget reading.
+        scans.want("scan", 0.0);
+        assert!(scans.plan(1.0).load.is_empty());
+        assert!(scans.apply_reading(
+            VramReading {
+                budget: gib(12.5),
+                usage: gib(10.0),
+                card: gib(16.0)
+            },
+            None,
+            2.0,
+        ));
+        assert_eq!(scans.budget(), gib(2.0));
+        scans.want("scan", 0.0);
+        assert_eq!(scans.plan(2.0).load, ["scan"]);
+    }
+
+    #[test]
+    fn the_scan_budget_path_is_independent_of_effects_tier() {
+        let reading = VramReading {
+            budget: gib(15.0),
+            usage: gib(3.0),
+            card: gib(16.0),
+        };
+        assert_eq!(live_scan_budget(reading, gib(2.5), None), gib(12.0));
+        assert_eq!(
+            live_scan_budget(reading, gib(2.5), Some(gib(6.0))),
+            gib(3.0)
+        );
+        let small = VramReading {
+            budget: gib(5.75),
+            card: gib(6.0),
+            ..reading
+        };
+        assert_eq!(
+            live_scan_budget(small, gib(2.5), Some(gib(12.0))),
+            gib(2.75)
+        );
     }
 
     #[test]

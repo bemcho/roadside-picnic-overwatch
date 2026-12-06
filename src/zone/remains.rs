@@ -121,7 +121,7 @@ pub(crate) struct CreatureBody {
     /// 1 lies on its right side (model +X), -1 on its left.
     pub side: f32,
     pub pose: Pose,
-    /// A mutant's spawn slot, the one it never comes back to; a machine,
+    /// A walking creature's spawn slot, the one it never comes back to; a machine,
     /// sent in a wave, has none.
     pub slot: Option<u16>,
 }

@@ -19,7 +19,7 @@ const EXCEPTIONAL_GB: f32 = 15.0;
 /// an Arc A380), so the log names `--gpu-tier strong` when it decides.
 const EXCEPTIONAL_RT_GB: f32 = 5.75;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TierLevel {
     /// Under 5 GB (a 4 GB laptop card).
     Modest,
@@ -28,6 +28,8 @@ pub enum TierLevel {
     Strong,
     /// 16 GB and above, or 6 GB and above with hardware ray tracing.
     Exceptional,
+    /// 16 GB-class discrete cards with hardware ray queries.
+    Ultra,
 }
 
 impl TierLevel {
@@ -37,6 +39,7 @@ impl TierLevel {
             "modest" => Some(Self::Modest),
             "strong" => Some(Self::Strong),
             "exceptional" => Some(Self::Exceptional),
+            "ultra" => Some(Self::Ultra),
             _ => None,
         }
     }
@@ -46,7 +49,9 @@ impl TierLevel {
 /// that has hardware `ray_tracing` or not.
 pub fn tier_for(card_bytes: u64, cap: Option<u64>, ray_tracing: bool) -> TierLevel {
     let card = cap.map_or(card_bytes, |cap| cap.min(card_bytes));
-    if card >= gib(EXCEPTIONAL_GB) || (ray_tracing && card >= gib(EXCEPTIONAL_RT_GB)) {
+    if ray_tracing && card >= gib(EXCEPTIONAL_GB) {
+        TierLevel::Ultra
+    } else if card >= gib(EXCEPTIONAL_GB) || (ray_tracing && card >= gib(EXCEPTIONAL_RT_GB)) {
         TierLevel::Exceptional
     } else if card >= gib(STRONG_GB) {
         TierLevel::Strong
@@ -56,7 +61,7 @@ pub fn tier_for(card_bytes: u64, cap: Option<u64>, ray_tracing: bool) -> TierLev
 }
 
 /// The session's GPU level: assumed from `--vram` (or the 6 GB fallback) until
-/// `settle_gpu_tier` settles it at `Startup`.
+/// `settle_gpu_tier` settles it at `PreStartup`.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GpuTier {
     level: TierLevel,
@@ -133,6 +138,21 @@ mod tests {
             tier_for(gib(16.0), Some(gib(4.0)), false),
             TierLevel::Modest
         );
+    }
+
+    #[test]
+    fn ultra_needs_ray_queries_and_fifteen_gib_after_the_cap() {
+        assert_eq!(tier_for(gib(15.0), None, true), TierLevel::Ultra);
+        assert_eq!(tier_for(gib(14.99), None, true), TierLevel::Exceptional);
+        assert_eq!(
+            tier_for(gib(16.0), Some(gib(6.0)), true),
+            TierLevel::Exceptional
+        );
+        assert_eq!(tier_for(gib(16.0), None, false), TierLevel::Exceptional);
+        assert!(TierLevel::Ultra > TierLevel::Exceptional);
+        let mut tier = GpuTier::fallback(16.0, None);
+        tier.settle_with(reading(16.0), None, None, true, true);
+        assert_eq!(tier.level(), TierLevel::Modest);
     }
 
     #[test]

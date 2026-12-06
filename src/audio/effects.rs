@@ -236,6 +236,11 @@ pub(super) fn mutt_whine() -> Arc<[u8]> {
     )
 }
 
+/// A short, rough nasal warning distinct from a Mutt's whine.
+pub(super) fn creature_snort() -> Arc<[u8]> {
+    voice(0x5E11, &[(0.0, 0.28, 240.0, 105.0)], 0.92, 19.0)
+}
+
 /// A Mutt bolting: two sharp, high yelps.
 pub(super) fn mutt_yelp() -> Arc<[u8]> {
     voice(

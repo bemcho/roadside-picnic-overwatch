@@ -71,7 +71,7 @@ type Mutants<'w, 's> = Query<
         Entity,
         &'static MutantSlot,
         &'static mut Wildlife,
-        &'static mut Mutant,
+        Option<&'static mut Mutant>,
         Option<&'static PackMember>,
         Option<&'static Lies>,
         Option<&'static mut Downed>,
@@ -80,7 +80,7 @@ type Mutants<'w, 's> = Query<
     ),
 >;
 
-/// Lays, lets go, keeps out of sight or raises each mutant as the log says.
+/// Lays, lets go, hides or raises each slotted creature as the log says.
 pub(in crate::world) fn keep_mutants(
     mut commands: Commands,
     log: Res<RemainsLog>,
@@ -127,7 +127,13 @@ pub(in crate::world) fn keep_mutants(
                 let time = member
                     .and_then(|member| packs.get(member.0).ok())
                     .map_or(0.0, PackPatrol::time);
-                rise(&mut motion, Some(&mut *mutant), &mut pose, &terrain, time);
+                rise(
+                    &mut motion,
+                    mutant.as_deref_mut(),
+                    &mut pose,
+                    &terrain,
+                    time,
+                );
                 *shown = Visibility::Inherited;
                 commands.entity(entity).remove::<(Downed, Lies)>();
             }
