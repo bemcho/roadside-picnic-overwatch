@@ -24,6 +24,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::RelativeCursorPosition;
 
+use super::map_pen;
 use super::text;
 use crate::assets;
 use crate::player::Player;
@@ -68,6 +69,12 @@ pub(super) struct MapHint;
 
 #[derive(Component)]
 pub(super) struct MapFog;
+
+/// The sheet's ink layer, between the fog and the birds: the player's own
+/// strokes are its children, so they lie over the fog and the pencilled marks
+/// and under the pins and their notes.
+#[derive(Component)]
+pub(super) struct MapInk;
 
 #[derive(Component)]
 pub(super) struct MapStalker;
@@ -235,6 +242,12 @@ pub(super) fn on_map(at: Vec2) -> Vec2 {
     sheet_pixel(at) / SHEET_SIZE
 }
 
+/// The world position (x, z) of a point of the sheet, a share of it: the pins
+/// and the pen both read the pointer through it.
+pub(super) fn world_at(map_share: Vec2) -> Vec2 {
+    sheet_world(map_share * SHEET_SIZE)
+}
+
 pub(super) fn spawn_map(
     mut commands: Commands,
     server: Res<AssetServer>,
@@ -308,6 +321,9 @@ pub(super) fn spawn_map(
                     frame
                         .spawn((MapSheet(pin), fill.clone()))
                         .with_children(|sheet| spawn_sheet(sheet, &fill, &server, pencil, fog));
+                    // The pen's five colours, over the sheet, at the frame's
+                    // bottom-left: a click on one picks it (`map_pen`).
+                    map_pen::spawn_swatches(frame);
                 });
             overlay.spawn((MapHint, label(text::MAP_HINT, 16.0)));
         });
@@ -348,6 +364,8 @@ fn spawn_sheet(
     }
     sheet.spawn((MapPencils(pencil), fill.clone()));
     sheet.spawn((MapFog, fill.clone(), stretched(fog)));
+    // The player's own hand, over the fog and the pencil, under the pins.
+    sheet.spawn((MapInk, fill.clone()));
     for index in 0..BIRDS {
         sheet.spawn((
             MapBird(index),
