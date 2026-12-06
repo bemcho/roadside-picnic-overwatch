@@ -135,19 +135,16 @@ const RESCUE_FONT: f32 = 20.0;
 /// The two notices' fonts.
 const SAVED_FONT: f32 = 18.0;
 const TAKEN_FONT: f32 = 20.0;
-/// The notices sit above the whole hint block and above the prompt stack: the
-/// rescue panel's one call line reaches about `RESCUE_PANEL_BOTTOM`% + 24 px,
-/// so 24% and 28% leave 12 px of air at 720p and 30 px at 1080p, and they
-/// share the prompts' shares of the window's height, staying clear as it grows.
-const SAVED_NOTICE_BOTTOM: Val = Val::Percent(24.0);
-const TAKEN_NOTICE_BOTTOM: Val = Val::Percent(28.0);
-/// Clear air between the notice block and what is below it, and between the
-/// two notice lines; the notice offsets are shares of the window's height, so
-/// the test checks them (and this air) at 720p and 1080p.
+/// Above the hint and vehicle prompt, even above the full rescue menu
+/// (title plus nine selectable entries, 240 px at the default line height,
+/// no padding). Leaves 12 px of air above that menu at 720p, 138 px at 1080p.
+const SAVED_NOTICE_BOTTOM: Val = Val::Percent(54.0);
+/// The notices have independent timers and may coexist: this upper slot
+/// clears the saved line by 14.4 px at 720p and 32.4 px at 1080p.
+const TAKEN_NOTICE_BOTTOM: Val = Val::Percent(59.0);
+/// Minimum clear air above the prompts and between the notices at both sizes.
 #[cfg(test)]
-const NOTICE_GAP: f32 = 12.0;
-#[cfg(test)]
-const NOTICE_SPACING: f32 = 4.0;
+const NOTICE_GAP: f32 = 8.0;
 
 #[derive(Component, Default)]
 struct HudPouch {
@@ -734,6 +731,7 @@ fn rescue_lines(menu: &RescueMenu) -> String {
         lines.extend(
             menu.options
                 .iter()
+                .take(RescueMenu::MAX_OPTIONS)
                 .enumerate()
                 .map(|(i, &(_, place))| text::rescue_option(i + 1, tooltip::title(place))),
         );
@@ -1208,22 +1206,23 @@ pub(crate) mod tests {
 
     #[test]
     fn the_bottom_notices_sit_clear_above_the_hint_and_the_prompts() {
-        fn bottom<T: Component>(app: &mut App) -> Val {
+        fn node<T: Component>(app: &mut App) -> Node {
             let world = app.world_mut();
-            let (_, node) = world
-                .query_filtered::<(Entity, &Node), With<T>>()
+            world
+                .query_filtered::<&Node, With<T>>()
                 .single(world)
-                .expect("one HUD node");
-            node.bottom
+                .expect("one HUD node")
+                .clone()
         }
-        fn pixels(value: Val, window_height: f32) -> f32 {
+        fn pixels(value: Val, extent: f32) -> f32 {
             match value {
                 Val::Px(px) => px,
-                Val::Percent(share) => share / 100.0 * window_height,
+                Val::Percent(share) => share / 100.0 * extent,
                 other => panic!("not a bottom offset: {other:?}"),
             }
         }
         let mut app = hud_app();
+        // Count explicit lines, not additional visual lines from text wrapping.
         // The hint's tallest mode: the walk's extra X and Z line on foot.
         let tallest = [false, true]
             .into_iter()
@@ -1235,16 +1234,40 @@ pub(crate) mod tests {
             tallest, HINT_LINES,
             "the hint grew: move the notice lines up with it"
         );
-        let hint_bottom = bottom::<HudControls>(&mut app);
-        let vehicle = bottom::<VehiclePrompt>(&mut app);
-        let rescue = bottom::<RescuePanel>(&mut app);
-        let saved = bottom::<HudSaved>(&mut app);
-        let taken = bottom::<HudTaken>(&mut app);
-        for height in [720.0, 1080.0] {
+        // Even the empty menu includes its title and a second line. Exercise
+        // the actual formatter with every selectable entry, plus one that
+        // cannot be selected by a digit and must not add another line.
+        let empty_menu = RescueMenu {
+            open: true,
+            ..default()
+        };
+        let full_menu = RescueMenu {
+            open: true,
+            options: vec![
+                (Entity::PLACEHOLDER, crate::world::Place::Vehicle);
+                RescueMenu::MAX_OPTIONS + 1
+            ],
+            ..default()
+        };
+        let empty_lines = rescue_lines(&empty_menu).lines().count();
+        let full_lines = rescue_lines(&full_menu).lines().count();
+        assert_eq!(empty_lines, 2);
+        assert_eq!(full_lines, 1 + RescueMenu::MAX_OPTIONS);
+        let rescue_line_count = empty_lines.max(full_lines);
+
+        let hint_bottom = node::<HudControls>(&mut app).bottom;
+        let vehicle = node::<VehiclePrompt>(&mut app).bottom;
+        let rescue = node::<RescuePanel>(&mut app);
+        let saved = node::<HudSaved>(&mut app).bottom;
+        let taken = node::<HudTaken>(&mut app).bottom;
+        for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0)] {
             let hint_bottom = pixels(hint_bottom, height);
             let hint_top = hint_bottom + tallest as f32 * HINT_FONT * LINE_HEIGHT;
             let vehicle_top = pixels(vehicle, height) + VEHICLE_PROMPT_FONT * LINE_HEIGHT;
-            let rescue_top = pixels(rescue, height) + RESCUE_FONT * LINE_HEIGHT;
+            let rescue_top = pixels(rescue.bottom, height)
+                + rescue_line_count as f32 * RESCUE_FONT * LINE_HEIGHT
+                + pixels(rescue.padding.top, width)
+                + pixels(rescue.padding.bottom, width);
             let saved = pixels(saved, height);
             assert!(
                 saved >= hint_top + NOTICE_GAP,
@@ -1256,11 +1279,11 @@ pub(crate) mod tests {
             );
             assert!(
                 saved >= rescue_top + NOTICE_GAP,
-                "the saved line overlaps the rescue line at {height}"
+                "the saved line is too close to the full rescue menu at {height}"
             );
             let taken = pixels(taken, height);
             assert!(
-                taken >= saved + SAVED_FONT * LINE_HEIGHT + NOTICE_SPACING,
+                taken >= saved + SAVED_FONT * LINE_HEIGHT + NOTICE_GAP,
                 "the taken line overlaps the saved one at {height}"
             );
         }

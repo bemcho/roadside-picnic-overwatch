@@ -92,12 +92,12 @@ pub struct Describe {
 
 const HALL_HALF_EXTENTS: Vec2 = Vec2::new(19.0, 21.0);
 
-/// Whether `at` lies under the hangar's roof: the hall's footprint on its
-/// levelled pad. It is the one "inside the hangar" test: `place_at` names this
-/// ground the hall, and `ui/tooltip.rs` reads that name. The roof cutaway
-/// (`base/cutaway.rs`) cuts a box of the same size in the hall's frame, but
-/// only while the camera is close to its focus, which is a view question
-/// rather than a place one.
+/// Whether `at` lies in the hall's horizontal footprint on its levelled
+/// pad, not whether the stalker is literally enclosed by its walls and roof.
+/// The box includes some ground beyond the doorway and roof edge, and has
+/// no height test. `place_at` names this ground the hall and the tooltip
+/// reads that name. The cutaway (`base/cutaway.rs`) uses the same horizontal
+/// bounds but also tests the camera's distance, a separate view question.
 pub fn inside_hall(at: Vec2) -> bool {
     (at - Vec2::from(BASE)).abs().cmple(HALL_HALF_EXTENTS).all()
 }
@@ -437,9 +437,18 @@ mod tests {
             inside_hall(Vec2::from(terrain::SPAWN)),
             "the run starts inside"
         );
-        let outside = Vec2::from(terrain::SPAWN) + Vec2::new(25.0, 0.0);
-        assert!(!inside_hall(outside));
-        assert_ne!(place_at(outside), Some(Place::Hangar));
+        for (edge, outward) in [
+            (Vec2::new(821.0, -113.0), Vec2::NEG_X),
+            (Vec2::new(859.0, -113.0), Vec2::X),
+            (Vec2::new(840.0, -134.0), Vec2::NEG_Y),
+            (Vec2::new(840.0, -92.0), Vec2::Y),
+        ] {
+            assert!(inside_hall(edge), "the boundary {edge} is included");
+            assert_eq!(place_at(edge), Some(Place::Hangar));
+            let outside = edge + outward * 0.1;
+            assert!(!inside_hall(outside), "{outside} is beyond the footprint");
+            assert_ne!(place_at(outside), Some(Place::Hangar));
+        }
     }
 
     #[test]

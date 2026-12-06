@@ -2798,11 +2798,18 @@ place is then passed through `tooltip_wanted`: the hall's own balloon hides
 while the stalker stands inside its footprint (`places::inside_hall`; the
 table `HIDDEN_WHILE_INSIDE`, today the hangar alone), while things inside it
 (exhibits, the locker, the car) keep theirs and another building's is never
-hidden. The bottom-centre notices (`show_saved_notice`, `show_taken_notice`)
-sit above the whole controls hint block and above the bottom-centre prompt
-stack, never over the hint's lines or those prompts (`SAVED_NOTICE_BOTTOM` 24%
-and `TAKEN_NOTICE_BOTTOM` 28% of the window's height, the vehicle prompt at
-14% and the rescue panel at 19%; a test checks 720p and 1080p).
+hidden. The centre-aligned notices (`show_saved_notice`, `show_taken_notice`)
+have independent timers and may coexist. Their bottom offsets are
+`SAVED_NOTICE_BOTTOM` 54% and `TAKEN_NOTICE_BOTTOM` 59% of the window's
+height. The rescue panel at 19% includes its title and either an empty-menu
+line or up to nine selectable entries (ten lines maximum, 20 px font,
+1.2 line height, zero padding). At 1280×720 / 1920×1080 the saved line
+clears the tallest controls hint (six lines) by 261.6 / 456 px, the
+vehicle prompt at 14% by 261.6 / 405.6 px, and the full rescue menu by
+12 / 138 px. The taken line is another 36 / 54 px above the saved line's
+bottom, leaving 14.4 / 32.4 px above its top. A layout test requires at
+least 8 px of clearance at both sizes, counting explicit lines, not text
+wrapping; playtests must check the rendered result.
 
 **The map** (M, `ui/map.rs`): a UI overlay over the baked world sheet
 (`textures/ui/roadside_map_world.png`: 1440 px square, the painted
