@@ -136,15 +136,22 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - `cargo run --profile playtest -- --dump-colliders <FILE>` enters the Zone on
   its own, sweeps a stream anchor over the whole map, writes every posed
   collider pillar to a CSV and quits, leaving the save alone. See **Collision**.
-- `cargo run --profile playtest -- --continue --place <mutt|machine|gun-lock> <x> <z>`
+- `cargo run --profile playtest -- --continue --place <mutt|machine|gun-lock|galosh> <x> <z>`
   (repeatable) and `--orders "x,z x,z ..."` are the playtest-only scene aid
   (`src/playtest_aid.rs`, native only, nothing without the flags): `mutt` and
   `machine` are put down at (x, z) and lured straight into the nearest anomaly
   (it judges them, the remains log keeps the body; each logs a `Playtest aid:` line
   when placed and when its lure ends: taken by which anomaly and body kept, reached
-  the centre alive, or downed), `gun-lock` is a Mutt standing
-  still in a Perimeter gun's sight; `--orders` queues world waypoints for the
-  stalker as if Shift-clicked, the first at once. `--carry-load 0|0.5|1` is a
+  the centre alive, or downed; a placed Mutt has a spare spawn slot, so its body is a
+  `carcass` like a Zone Mutt's), `gun-lock` is a Mutt standing
+  still in a Perimeter gun's sight, `galosh` moves the real Chapter 1 galosh to
+  (x, z) and seats the stalker aboard as if F had been pressed (one `Playtest aid:`
+  line; refused with a logged error before the story spawns it, or while the
+  stalker is dead or in a cut scene), and `--orders` queues world waypoints for the
+  stalker as if Shift-clicked, the first at once. Both fixtures that a load would
+  undo wait for it (`add_after_the_load`): the waypoints are planned from where the
+  save puts the stalker, and the galosh is staged after the story re-berths it.
+  `--carry-load 0|0.5|1` is a
   native playtest fixture overriding the current carried-capacity policy;
   it logs actual footstep sinks and action changes for measurement. `--survey-all`
   surveys every cell of the map, so a walk can judge the whole sheet by eye (its

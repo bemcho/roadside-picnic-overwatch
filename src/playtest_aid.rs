@@ -10,9 +10,19 @@
 //! Kinds: `mutt` and `machine` are lured to the nearest anomaly and enter it,
 //! so it judges them and keeps their bodies (`zone::remains`); `gun-lock` is a
 //! Mutt standing still, for a Perimeter gun to lock (put it in the guns' sight,
-//! within 400 m of the wall). A malformed flag is logged and ignored.
-//! `--stage-knockdown` enables opt-in staged impacts on the normal avatar.
+//! within 400 m of the wall); `galosh` moves the real Chapter 1 galosh to
+//! (x, z) and seats the stalker aboard, as if F had been pressed, so a walk
+//! that must show the galosh on an anomaly is one step and not a drive there.
+//! A malformed flag is logged and ignored. `--stage-knockdown` enables opt-in
+//! staged impacts on the normal avatar.
+//!
+//! The fixtures that a save's load would undo are staged after it
+//! (`add_after_the_load`): `save::restore_progress` puts the save's stalker
+//! back in PostUpdate, and the story re-berths its galosh on the next Update;
+//! an order planned before them is planned from the hangar spawn the load is
+//! about to replace, and walks the stalker home instead of to its waypoint.
 
+mod galosh;
 mod knockdown;
 mod natural_impact;
 
@@ -28,6 +38,7 @@ pub enum PlaceKind {
     Mutt,
     Machine,
     GunLock,
+    Galosh,
 }
 
 impl PlaceKind {
@@ -36,6 +47,7 @@ impl PlaceKind {
             "mutt" => Some(Self::Mutt),
             "machine" => Some(Self::Machine),
             "gun-lock" => Some(Self::GunLock),
+            "galosh" => Some(Self::Galosh),
             _ => None,
         }
     }
@@ -113,10 +125,10 @@ impl Aid {
 
 fn place(words: &[String]) -> Result<Placement, String> {
     let [kind, x, z] = words else {
-        return Err("--place needs <mutt|machine|gun-lock> <x> <z>".into());
+        return Err("--place needs <mutt|machine|gun-lock|galosh> <x> <z>".into());
     };
     let kind = PlaceKind::parse(kind)
-        .ok_or_else(|| format!("--place: '{kind}' is not mutt, machine or gun-lock"))?;
+        .ok_or_else(|| format!("--place: '{kind}' is not mutt, machine, gun-lock or galosh"))?;
     let at = point(&format!("{x},{z}"))
         .ok_or_else(|| format!("--place: '{x} {z}' is not a position in meters"))?;
     Ok(Placement { kind, at })
@@ -216,14 +228,26 @@ impl Plugin for PlaytestAidPlugin {
             .insert_resource(aid)
             .add_systems(
                 Update,
-                (
-                    placing(),
-                    scripted_orders(),
-                    apply_carry_load.before(move_player),
-                )
+                (placing(), apply_carry_load.before(move_player))
                     .run_if(in_state(AppState::InGame)),
             );
+        add_after_the_load(app);
     }
+}
+
+/// The fixtures a save's load would undo, registered after it: the waypoints
+/// of `--orders` are planned from where the save puts the stalker, and the
+/// `--place galosh` fixture is staged once the story has re-berthed its galosh
+/// (`story::berth_on_restore`, the Update after `save::restore_progress`).
+/// Staged sooner, the order came from the hangar spawn the load replaced (the
+/// walk then walked home instead of to its waypoint) and the galosh went back
+/// to its berth.
+fn add_after_the_load(app: &mut App) {
+    app.add_systems(
+        PostUpdate,
+        galosh::place_galosh.after(crate::save::RestoreProgress),
+    )
+    .add_systems(PostUpdate, scripted_orders().after(galosh::place_galosh));
 }
 
 fn agent_quit(
@@ -267,6 +291,152 @@ mod tests {
                 kind: PlaceKind::Mutt,
                 at: Vec2::new(-17.5, 11.0)
             }]
+        );
+        // The galosh is staged alike; the walk's own F steps the stalker off.
+        let aid = parse(&["--place", "galosh", "252", "-88.8"]).expect("valid");
+        assert_eq!(
+            aid.places,
+            [Placement {
+                kind: PlaceKind::Galosh,
+                at: Vec2::new(252.0, -88.8)
+            }]
+        );
+    }
+
+    /// An app with the states the aid's systems ask for, in the Zone.
+    fn aid_app() -> App {
+        use bevy::state::app::StatesPlugin;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<AppState>()
+            .add_sub_state::<crate::states::InGamePhase>();
+        let mut next = app.world_mut().resource_mut::<NextState<AppState>>();
+        next.set(AppState::InGame);
+        app.update();
+        app
+    }
+
+    /// The bug this pins: `--orders` was queued in Update, before
+    /// `save::restore_progress` (PostUpdate) put the save's stalker back, so
+    /// the leg was planned from the hangar spawn and the walk walked home
+    /// (`rpq walk -x 620 -z 92 --orders 605.5,92` ended at X 840 Z -108). The
+    /// probe below records whether an order exists while the load restores.
+    #[test]
+    fn the_waypoints_wait_for_the_load_to_put_the_stalker_back() {
+        use crate::player::{MoveOrder, Player};
+        use crate::world::Terrain;
+
+        #[derive(Resource, Default)]
+        struct Probe(Vec<bool>);
+
+        let mut app = aid_app();
+        app.insert_resource(Terrain::new())
+            .insert_resource(ScriptedOrders::new(vec![Vec2::new(605.5, 92.0)]))
+            .insert_resource(Probe::default());
+        let player = app
+            .world_mut()
+            .spawn((Player::default(), Transform::from_xyz(840.0, 1.0, -108.0)))
+            .id();
+        // The load, as `save::restore_progress` is registered: the same
+        // schedule and set, putting the save's own spot back.
+        app.add_systems(
+            PostUpdate,
+            (|mut probe: ResMut<Probe>, orders: Query<&MoveOrder>| {
+                probe.0.push(orders.iter().any(MoveOrder::has_waypoints));
+            })
+            .in_set(crate::save::RestoreProgress),
+        );
+        // The plugin's own registration: the test cannot drift from it.
+        add_after_the_load(&mut app);
+        app.update();
+        assert_eq!(
+            app.world().resource::<Probe>().0,
+            [false],
+            "no order may be planned before the load puts the stalker back"
+        );
+        assert!(
+            app.world()
+                .get::<MoveOrder>(player)
+                .is_some_and(MoveOrder::has_waypoints),
+            "and the waypoint is given once the load has"
+        );
+    }
+
+    /// `--place galosh` moves the real Chapter 1 galosh and seats the stalker
+    /// aboard, so a walk can stand it on an anomaly instead of driving there.
+    #[test]
+    fn a_placed_galosh_moves_and_seats_the_stalker() {
+        use crate::player::vehicle::{Driving, Seat};
+        use crate::player::{DECK, Galosh, Locomotion, Player};
+        use crate::story::{BERTH, ChapterGalosh};
+        use crate::world::Terrain;
+
+        let at = Vec2::new(252.0, -88.8);
+        let mut app = aid_app();
+        app.insert_resource(Terrain::new()).insert_resource(Aid {
+            places: vec![Placement {
+                kind: PlaceKind::Galosh,
+                at,
+            }],
+            ..default()
+        });
+        let ground = app.world().resource::<Terrain>().mesh_height_at(BERTH);
+        let galosh = app
+            .world_mut()
+            .spawn((
+                ChapterGalosh,
+                Galosh::default(),
+                Seat::new(Vec2::new(1.0, 3.5), DECK),
+                Transform::from_xyz(BERTH.x, ground + 0.6, BERTH.y),
+            ))
+            .id();
+        let player = app
+            .world_mut()
+            .spawn((
+                Player::default(),
+                Locomotion::default(),
+                Visibility::Inherited,
+                Transform::from_xyz(840.0, ground, -108.0),
+            ))
+            .id();
+        // The plugin's own registration: the test cannot drift from it.
+        add_after_the_load(&mut app);
+        for _ in 0..4 {
+            app.update();
+        }
+        let hull = app
+            .world()
+            .get::<Transform>(galosh)
+            .expect("the galosh stands")
+            .translation;
+        assert!(
+            (hull.x - at.x).abs() < 0.01 && (hull.z - at.y).abs() < 0.01,
+            "the galosh stands where asked: {hull}"
+        );
+        let there = app.world().resource::<Terrain>().mesh_height_at(at);
+        assert!(
+            (hull.y - (there + 0.6)).abs() < 0.05,
+            "at the height it stood at over the ground: {hull} over {there}"
+        );
+        assert_eq!(
+            app.world().get::<Driving>(player).map(|driving| driving.0),
+            Some(galosh),
+            "the stalker is aboard"
+        );
+        let feet = app
+            .world()
+            .get::<Transform>(player)
+            .expect("the stalker")
+            .translation;
+        assert!(
+            (feet.y - (hull.y + DECK)).abs() < 1e-3,
+            "on its deck: {feet} over {hull}"
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(player),
+            Some(&Visibility::Hidden),
+            "aboard, the rig is not drawn walking"
         );
     }
 

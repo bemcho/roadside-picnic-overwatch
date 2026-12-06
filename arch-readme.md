@@ -56,9 +56,14 @@ and `ColliderDumpPlugin` (`src/collider_dump.rs`), which does nothing unless
 and `PlaytestAidPlugin` (`src/playtest_aid.rs`), which does nothing unless
 `--place <kind> <x> <z>` or `--orders "x,z ..."` asks it to put a lured Mutt or
 machine (`world/wildlife/placed.rs`) or a still one for the guns down, or to
-queue waypoints for the stalker (`player/orders.rs`, `ScriptedOrders`), or
+move the Chapter 1 galosh and seat the stalker aboard (`playtest_aid/galosh.rs`),
+or to queue waypoints for the stalker (`player/orders.rs`, `ScriptedOrders`), or
 `--survey-all` asks it to survey every cell of the map (`world/places.rs`,
-`Explored::survey_all`), so a walk can judge the whole sheet by eye; it leaves
+`Explored::survey_all`), so a walk can judge the whole sheet by eye; the
+fixtures a save's load would undo are staged after it (`add_after_the_load`,
+PostUpdate after `save::RestoreProgress`), so the waypoints are planned from
+where the save puts the stalker and the galosh is moved after the story
+re-berths it. It leaves
 `SitesFound` alone, so the sites the stalker has not come near stay covered,
 and it puts the run's saves off (`save::SavesOff`), so the fixture survey never
 reaches a save file.
