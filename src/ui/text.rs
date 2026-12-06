@@ -109,18 +109,18 @@ pub struct Entry {
 /// kind | name | look | sound | behaviour; rebake with
 /// `python3 tools/bake_hangar_poster.py` after editing.
 pub const ANOMALY_POSTER: &str = r#"ANOMALY FIELD NOTES
-HARMONT  /  THE ZONE  /  FIELD REFERENCE
+HARMONT  /  THE ZONE  /  FIELD REFERENCE  /  BIRDS AND INSECTS HUSH NEAR AN ANOMALY; INSECTS IN THE ZONE ONLY
 LOOK|SOUND|BEHAVIOUR
-MosquitoBald|MOSQUITO BALD|Flattened stems; often little else shows.|A low thrum and hiss.|Yanks and flattens nuts; crushes up to 25 m high.
-MeatGrinder|MEAT GRINDER|Twisting air, spiral stems, carcasses and flies.|Hush when armed; creaks after feeding.|Nut passes. Wrings the living; rests 600 seconds.
-WitchsJelly|WITCH'S JELLY|Dark heaving skin, bubbles, blue night flames.|Fizz and popping bubbles.|Swallows a nut; softens a leg. Stay in and it kills.
-BurningFluff|BURNING FLUFF|White tufts drifting on the wind.|Silent.|Burns the unsuited; a suit protects.
-SilverCobweb|SILVER COBWEB|Threads show after 1.5 s within 6 m in dim light.|Dry crackle when torn.|Touch stops the heart 180 seconds later.
-MerryGhost|MERRY GHOST|Dust devil over planks while playing; calm after.|Rising whistle and a gust.|Tosses nuts; kills standing, flings the prone clear.
-Shadow|SHADOW|A tyre shadow points toward the sun.|Silent.|Harmless.
-Lightning|GREEN LIGHTNING|Lilac sparks precede bolts; linked arcs leave glass streaks.|Rising buzz, crack and thunder.|Strikes every 9 s, even nuts; the prone are safe.
-HeatPatch|HEAT PATCH|Wavering air over cracked, dry soil.|A whine; dry grass crackles underfoot.|A nut glows. Flesh scorches after 2.5 seconds.
-CrawlingShimmer|CRAWLING SHIMMER|A drifting, refracting lump of air.|Ticks like a clock.|Takes whatever moves; hold perfectly still.
+MosquitoBald|MOSQUITO BALD|Flattened stems; little else shows.|A low thrum and hiss. Both hush 15 m from its edge.|Yanks and flattens nuts; crushes up to 25 m high.
+MeatGrinder|MEAT GRINDER|Spiral stems; carcasses and flies.|Both hush 20 m from its edge even at rest; creaks after feeding.|Nut passes. Wrings the living; rests 600 seconds.
+WitchsJelly|WITCH'S JELLY|Dark heaving skin; blue night flames.|Bubbles fizz and pop. Insects hush 8 m from its edge.|Swallows a nut; softens a leg. Stay in and it kills.
+BurningFluff|BURNING FLUFF|White tufts drifting on the wind.|Silent. Insects hush 8 m from its edge.|Burns the unsuited; a suit protects.
+SilverCobweb|SILVER COBWEB|Some show their threads after 1.5 s within 6 m in dim light.|Dry crackle when torn. Insects hush 6 m from its edge.|Touch stops the heart 180 seconds later.
+MerryGhost|MERRY GHOST|Some show a dust devil; calm after.|Rising whistle and a gust. Insects hush 12 m from its edge.|Tosses nuts; kills standing, flings the prone clear.
+Shadow|SHADOW|Some cast a tyre's shadow toward the sun.|Silent. Insects hush 8 m from its edge.|Harmless.
+Lightning|GREEN LIGHTNING|Lilac sparks, then bolts; glass streaks.|Rising buzz, crack, thunder. Around each strike, both hush 30 m from its edge.|Strikes every 9 s, even nuts; the prone are safe.
+HeatPatch|HEAT PATCH|Wavering air over cracked, dry soil.|A whine; grass crackles underfoot. Insects hush 12 m from its edge.|A nut glows. Flesh scorches after 2.5 seconds.
+CrawlingShimmer|CRAWLING SHIMMER|Some drift as a refracting lump of air.|Ticks like a clock. Insects hush 10 m from its edge.|Takes whatever moves; hold perfectly still.
 SOME GIVE NO SIGN UNTIL SOMETHING FALLS IN.  WATCH THE GROUND.  TEST WITH A NUT.  COME BACK ALIVE."#;
 
 pub const ARTIFACT_READOUT_LABEL: &str = "RECOVERED ARTIFACT";
