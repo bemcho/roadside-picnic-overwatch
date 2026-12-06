@@ -1,29 +1,34 @@
 //! The player's own pins on the M map: right click drops a pin and opens a
 //! one-line note (Enter keeps it, Esc drops the pin), right click on a pin
-//! rubs it out, and a left drag on one moves it. While the pointer is over the
-//! map it belongs to the map: the wheel zooms it (not the camera), clicks and
-//! drags never reach the stalker's orders or the camera. While a note is
-//! typed the keyboard and the pointer are the note's: every key (WASD, Q, N,
-//! M, I, U, J, G) is a letter and Esc a cancel, none a game key, even in the
-//! frame the click opens the note, and a left drag already in flight stops when
-//! a note opens over it (dropped, not paused: keeping the note with the button
-//! still down hands back no drag), so it slides neither the sheet nor a pin
-//! until the note is kept or dropped. The drop belongs to the opening click
-//! itself, so a note kept or dropped in that same frame (`capture_note_keys`
-//! reads Enter or Esc after this system) leaves no drag behind either.
+//! rubs it out, and a left drag on one moves it. A left press anywhere else on
+//! the sheet draws with the pen (`map_pen`), not the sheet: the arrows slide
+//! the map now. While the pointer is over the map it belongs to the map: the
+//! wheel zooms it (not the camera), and clicks and drags never reach the
+//! stalker's orders or the camera. While a note is typed the keyboard and the
+//! pointer are the note's: every key (WASD, Q, N, M, I, U, J, G) is a letter
+//! and Esc a cancel, none a game key, even in the frame the click opens the
+//! note, and a drag or stroke already in flight stops when a note opens over
+//! it (dropped, not paused: keeping the note with the button still down hands
+//! back neither), so neither moves a pin nor draws until the note is kept or
+//! dropped. The drop belongs to the opening click itself, so a note kept or
+//! dropped in that same frame (`capture_note_keys` reads Enter or Esc after
+//! this system) leaves no drag or stroke behind either.
 
+use bevy::ecs::system::SystemParam;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
-use bevy::input::mouse::{
-    AccumulatedMouseMotion, AccumulatedMouseScroll, MouseButtonInput, MouseScrollUnit,
-};
+use bevy::input::mouse::{AccumulatedMouseScroll, MouseButtonInput, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
+use bevy::window::{CursorLeft, WindowFocused};
 
-use super::map::{MapFrame, MapHint, MapOverlay, MapSheet, on_map, spawn_bright_label};
+use super::map::{
+    MAP_LAYER, MapFrame, MapHint, MapOverlay, MapSheet, on_map, spawn_bright_label, world_at,
+};
+use super::map_pen::{self, MapPen, PenStep, STROKE_REACH};
 use super::map_view::MapView;
 use super::text;
-use crate::world::{MAP_SIZE, METERS_PER_PIXEL, MapMarks, NOTE_CHARS, SHEET_SIZE, sheet_world};
+use crate::world::{MAP_SIZE, METERS_PER_PIXEL, MapMarks, MapStrokes, NOTE_CHARS};
 
 /// A pin's size on screen, in pixels, and how close the pointer must be to
 /// count as on it.
@@ -33,6 +38,14 @@ const PIN_REACH: f32 = 11.0;
 /// keyline (`map::KEYLINE`), so it reads over the pale paper and over the
 /// black fog alike.
 const NOTE_SIZE: f32 = 17.0;
+/// A note's layer in the UI's global z order: one above the map overlay's own
+/// (`map::MAP_LAYER`), so the palette's swatches at the frame's bottom-left,
+/// which are chrome at that layer, can never hide a note. The swatches stay
+/// usable: a left press on one is taken by `swatch_at` before a pin or the pen,
+/// and a note is glyphs with a keyline, not an opaque plate, so a swatch under
+/// one is still seen and clicked. Everything that may cover the map (`ui/mod.rs`:
+/// the pause menu 16, the carried list 15, the save list 20) stays above it.
+const NOTE_LAYER: i32 = MAP_LAYER + 1;
 
 /// A pin being placed: where, and the note typed so far. While it is open
 /// [`capture_note_keys`] takes the keyboard and clears `ButtonInput`; the
@@ -55,21 +68,9 @@ struct Draft {
     note: String,
 }
 
-/// What a left drag moves.
-#[derive(Clone, Copy)]
-pub(super) enum Drag {
-    Sheet,
-    Pin(usize),
-}
-
 /// A pin or the note being drawn, rubbed out together when they change.
 #[derive(Component, Clone)]
 pub(super) struct PinStroke;
-
-/// The world position (x, z) of a point of the sheet, a share of it.
-fn world_at(map_share: Vec2) -> Vec2 {
-    sheet_world(map_share * SHEET_SIZE)
-}
 
 /// Whether a point of the map (a share of the sheet) lies on the sheet: zoomed
 /// out, the frame's black bars beside it are not map.
@@ -118,29 +119,111 @@ fn edit_note(draft: &mut Draft, presses: &[KeyboardInput], marks: &mut MapMarks)
 type Pointer<'w, 's> =
     Query<'w, 's, (&'static RelativeCursorPosition, &'static ComputedNode), With<MapFrame>>;
 
+/// The input messages [`map_input`] reads: the left button's press and release
+/// (the press is hidden from the game, so the release is only here) and the
+/// window taking the pointer away - losing focus, or the cursor leaving it.
+/// No release is sent when the button is let go outside the window, so those
+/// two are the only sign a stroke's or a drag's button is no longer held.
+///
+/// Every reader is taken whole, every frame, even with the map closed: a
+/// `MessageReader` hands out only what is read, and a reader that stops at its
+/// first match leaves the rest of the frame's messages for the next frame,
+/// where a stale release or leave ends the gesture that frame has begun.
+#[derive(SystemParam)]
+pub(super) struct MapInputEvents<'w, 's> {
+    buttons: MessageReader<'w, 's, MouseButtonInput>,
+    focus: MessageReader<'w, 's, WindowFocused>,
+    leaving: MessageReader<'w, 's, CursorLeft>,
+}
+
+impl MapInputEvents<'_, '_> {
+    /// Whether the left button was released this frame, over every release the
+    /// frame carries: a hitch's backlog can hold more than one.
+    fn let_go(&mut self) -> bool {
+        let mut let_go = false;
+        for button in self.buttons.read() {
+            let_go |= button.button == MouseButton::Left && button.state == ButtonState::Released;
+        }
+        let_go
+    }
+
+    /// Whether the window took the pointer away this frame, both ways and both
+    /// read to the end: `||` would leave the second stream unread once the
+    /// first matched.
+    fn lost(&mut self) -> bool {
+        let mut lost = false;
+        for event in self.focus.read() {
+            lost |= !event.focused;
+        }
+        for _ in self.leaving.read() {
+            lost = true;
+        }
+        lost
+    }
+}
+
+/// The map's own state, taken together by `map_input`: its view, the player's
+/// pins, the note being typed, the pen and its strokes.
+type MapState<'w> = (
+    ResMut<'w, MapView>,
+    ResMut<'w, MapMarks>,
+    ResMut<'w, MapDraft>,
+    ResMut<'w, MapPen>,
+    ResMut<'w, MapStrokes>,
+);
+
 /// Runs before the game reads its input: while the pointer is over the open
 /// map, takes the wheel and the clicks (`capture_note_keys` takes the keys).
-/// It runs BEFORE `capture_note_keys`: a key action added here would act while
-/// a note is open, so gate it on `draft.0.is_none()`; a drag is gated the same
-/// way.
+/// A left press on a pin takes that pin for a drag; anywhere else on the sheet
+/// it starts a stroke in the pen's colour (`map_pen`), and the press never
+/// reaches the stalker's orders or the camera either way. The right click
+/// drops a pin and opens its note, rubs out a pin or a stroke, and ends a
+/// stroke in flight. A stroke or a pin drag also ends in the frame the window
+/// loses focus or the cursor leaves it: the release of a button let go outside
+/// the window never arrives. A press in that same frame starts nothing, since
+/// the pointer it would follow is gone with the window. It runs BEFORE
+/// `capture_note_keys`: a key action
+/// added here would act while a note is open, so gate it on
+/// `draft.0.is_none()`; a stroke or a pin drag is gated the same way.
 pub(super) fn map_input(
     mut mouse: ResMut<ButtonInput<MouseButton>>,
-    (mut scroll, motion): (ResMut<AccumulatedMouseScroll>, Res<AccumulatedMouseMotion>),
-    mut buttons: MessageReader<MouseButtonInput>,
+    mut scroll: ResMut<AccumulatedMouseScroll>,
+    mut events: MapInputEvents,
     maps: Query<&Visibility, With<MapOverlay>>,
     frames: Pointer,
-    (mut view, mut marks, mut draft): (ResMut<MapView>, ResMut<MapMarks>, ResMut<MapDraft>),
-    mut drag: Local<Option<Drag>>,
+    (mut view, mut marks, mut draft, mut pen, mut strokes): MapState,
+    mut drag: Local<Option<usize>>,
 ) {
+    // The frame's size in logical pixels, for the pen's spacing and release
+    // and for the swatches' own boxes; none before it is laid out.
+    let frame = || {
+        frames
+            .single()
+            .ok()
+            .map(|(_, node)| node.size() * node.inverse_scale_factor)
+            .filter(|size| size.min_element() > 0.0)
+    };
     // The press is hidden from the game below (`reset`), which also clears
     // `pressed`, so the release is read from the button events instead.
-    let let_go = buttons
-        .read()
-        .any(|b| b.button == MouseButton::Left && b.state == ButtonState::Released);
+    let let_go = events.let_go();
+    // Alt-Tab while drawing, or letting go outside the window, sends the game
+    // no release (Bevy does not synthesize one), so a stroke or a pin drag in
+    // flight must end on the frame's own message or it would follow a pointer
+    // whose button is up, on and on. Both are `bevy_window` messages, sent
+    // before the frame's systems run.
+    let lost = events.lost();
     let open = maps
         .single()
         .is_ok_and(|shown| *shown != Visibility::Hidden);
     if !open {
+        // A stroke never outlives the map it was drawn on: one still in flight
+        // when the map closes is committed where it stands (see also
+        // `map_pen::end_pen`, which runs in the frame the M toggle closes it).
+        // Only a stroke in flight is ended: an idle closed map must not report
+        // the pen or the strokes changed by a no-op end.
+        if pen.drawing() {
+            map_pen::end_stroke(&mut pen, &mut strokes, &view, frame());
+        }
         *drag = None;
         if draft.0.is_some() {
             draft.0 = None;
@@ -153,39 +236,49 @@ pub(super) fn map_input(
     let size = node.size() * node.inverse_scale_factor;
     let over = cursor.cursor_over;
     let at = cursor.normalized.map(|n| n + 0.5);
-    // A note being typed has the pointer as it has the keys: neither the sheet
-    // nor a pin follows a drag, and a press starts none, until the note is kept
-    // or dropped. A drag already in flight is dropped with it, not paused: a
-    // note kept while the button is still down hands back no half-finished
-    // drag to slide the sheet or shove the pin wherever the pointer went. The
-    // click is still the map's (`reset` below).
+    // A note being typed has the pointer as it has the keys: neither a pin nor
+    // the sheet follows a drag, and no stroke goes on. A stroke already in
+    // flight is committed here, where the note opens or is found open, not on
+    // a later frame: a note kept with the button still down - or opened and
+    // closed in the same frame - hands back no half-drawn stroke. The click is
+    // still the map's (`reset` below).
     let typing = draft.0.is_some();
-    if typing {
+    if typing || let_go || lost {
+        // Guarded: `end_stroke` takes both resources mutably, and taking them
+        // for nothing marks them changed, which rebuilds every stroke segment
+        // (`draw_strokes`) on a frame with nothing to end - the idle frames of
+        // an open note would redraw all the ink.
+        if pen.drawing() {
+            map_pen::end_stroke(&mut pen, &mut strokes, &view, frame());
+        }
         *drag = None;
     }
-    if let (Some(grab), Some(at), false) = (*drag, at, let_go) {
+    if let (Some(index), Some(at), false) = (*drag, at, let_go) {
         // A held but still pointer moves nothing: writing the same value would
-        // mark the view or the pin changed and redraw the whole map for an
-        // unchanged picture.
-        match grab {
-            Drag::Sheet if size.min_element() > 0.0 => {
-                let slid = view.dragged(motion.delta / size);
-                if slid != *view {
-                    *view = slid;
-                }
-            }
-            Drag::Pin(index) => {
-                let share = view.to_map(at).clamp(Vec2::ZERO, Vec2::ONE);
-                let spot = world_at(share);
-                if marks.marks().get(index).map(|mark| mark.at) != Some(spot) {
-                    marks.move_to(index, spot);
-                }
-            }
-            Drag::Sheet => {}
+        // mark the pin changed and redraw the map for an unchanged picture.
+        let share = view.to_map(at).clamp(Vec2::ZERO, Vec2::ONE);
+        let spot = world_at(share);
+        if marks.marks().get(index).map(|mark| mark.at) != Some(spot) {
+            marks.move_to(index, spot);
         }
     }
-    if let_go {
-        *drag = None;
+    // The pen follows the pointer while the button is down. A pointer that
+    // leaves the sheet ends the stroke where it was drawn: a stroke never
+    // reaches past the sheet's edge.
+    if pen.drawing() && !typing && !let_go {
+        let share = over.then_some(at).flatten().map(|at| view.to_map(at));
+        match share {
+            Some(share) if on_sheet(share) => {
+                let spot = world_at(share);
+                let spacing = map_pen::pen_spacing(&view, size.x);
+                if pen.needs_point(spot, spacing)
+                    && pen.extend(spot, strokes.points()) == PenStep::Ended
+                {
+                    map_pen::end_stroke(&mut pen, &mut strokes, &view, frame());
+                }
+            }
+            _ => map_pen::end_stroke(&mut pen, &mut strokes, &view, frame()),
+        }
     }
     let (true, Some(at)) = (over, at) else {
         return;
@@ -206,37 +299,70 @@ pub(super) fn map_input(
         None
     };
     if mouse.just_pressed(MouseButton::Left) {
+        // A press and a release delivered in the same frame (a click shorter
+        // than a frame, or a hitch's backlog) leave `just_pressed` set after
+        // the release has cleared `pressed`. Such a click may pick a swatch,
+        // but must start neither a stroke nor a pin drag: both would then
+        // follow the pointer with the button already up. The same goes for a
+        // press in the frame the window takes the pointer away: Bevy keeps the
+        // pointer where it was, so a gesture begun here would run on with no
+        // release and no further window message ever coming to end it.
+        let held = mouse.pressed(MouseButton::Left);
         if !typing {
-            *drag = match (pin, let_go) {
-                (_, true) => None,
-                (Some(index), _) => Some(Drag::Pin(index)),
-                (None, _) => Some(Drag::Sheet),
-            };
+            if let Some(colour) = map_pen::swatch_at(at * size, size) {
+                // A swatch is the map's chrome, not its paper: it takes the
+                // click and starts no stroke. A stroke already in flight (a
+                // chord put it down) keeps the colour it began in.
+                if pen.colour() != colour {
+                    pen.choose(colour);
+                }
+            } else if held && !lost {
+                if let Some(index) = pin {
+                    *drag = Some(index);
+                } else if on_sheet(share) && map_pen::on_paper(at * size, size) {
+                    pen.begin(spot, &strokes);
+                }
+            }
         }
+        // Even a press with no gesture behind it is the map's: it never
+        // reaches the stalker's orders or the camera.
         mouse.reset(MouseButton::Left);
     }
     if mouse.just_pressed(MouseButton::Right) {
-        match pin {
-            // The pin goes, and the drag on it with it: a stale index would
-            // shove whichever pin is later placed at it.
-            Some(index) => {
-                marks.remove(index);
-                *drag = None;
-            }
-            None if draft.0.is_none() && !marks.is_full() && on_sheet(share) => {
-                // The note takes the pointer from this click on, so a drag in
-                // flight ends here, not when a later frame notices the note:
-                // `capture_note_keys` runs next and Enter or Esc can close the
-                // note again in this same frame, after which no frame ever sees
-                // `typing` and the drag would slide the sheet or shove the pin
-                // as if the note had never opened.
-                *drag = None;
-                draft.0 = Some(Draft {
-                    at: spot,
-                    note: String::new(),
-                });
-            }
-            None => {}
+        // The stroke under the pointer, for the right click: a pin wins when
+        // both are there. Read before the stroke in flight ends, so a right
+        // click while drawing rubs out a stroke already on the map, never the
+        // one it is about to commit.
+        let stroke = if pin.is_none() && on_sheet(share) {
+            map_pen::stroke_near(&strokes, &view, size, at * size, STROKE_REACH)
+        } else {
+            None
+        };
+        // Any right click ends the stroke in flight: a note that may open takes
+        // the pointer, and a rub-out is the map's act too. The pin goes, with
+        // the drag on it (a stale index would shove whichever pin is later
+        // placed at it); with no pin under the pointer, a stroke goes; with
+        // neither, the click opens a note.
+        if pen.drawing() {
+            map_pen::end_stroke(&mut pen, &mut strokes, &view, frame());
+        }
+        if let Some(index) = pin {
+            marks.remove(index);
+            *drag = None;
+        } else if let Some(index) = stroke {
+            strokes.remove(index);
+        } else if draft.0.is_none() && !marks.is_full() && on_sheet(share) {
+            // The note takes the pointer from this click on, so a drag in
+            // flight ends here, not when a later frame notices the note:
+            // `capture_note_keys` runs next and Enter or Esc can close the note
+            // again in this same frame, after which no frame ever sees
+            // `typing` and the pointer would go back to the map as if the note
+            // had never opened.
+            *drag = None;
+            draft.0 = Some(Draft {
+                at: spot,
+                note: String::new(),
+            });
         }
         mouse.reset(MouseButton::Right);
     }
@@ -275,7 +401,7 @@ fn spawn_note(commands: &mut Commands, sheet: Entity, spot: Vec2, note: &str) {
         Vec2::new(PIN * 0.6, -NOTE_SIZE * 0.6),
         note,
         NOTE_SIZE,
-        PinStroke,
+        (PinStroke, GlobalZIndex(NOTE_LAYER)),
     );
 }
 
@@ -372,12 +498,13 @@ mod tests {
     use crate::player::lamps::{
         HeadLampMode, HeadLampPress, capture_head_lamp_press, head_lamp, toggle_head_lamp,
     };
-    use crate::states::InGamePhase;
-    use crate::states::InventoryView;
+    use crate::states::{CutScene, InGamePhase, InventoryView};
     use crate::ui::map::{FOG_SMOKE, KEYLINE, NOTE_FILL, PIN_FILL, ink};
     use crate::ui::map_view::{arrow_slide, scroll_map};
     use crate::ui::tests::hud_app;
-    use crate::world::{MARK_CAP, WorldClock, map};
+    use bevy::input::mouse::AccumulatedMouseMotion;
+
+    use crate::world::{MARK_CAP, SHEET_SIZE, STROKE_POINTS, STROKE_TOTAL_POINTS, WorldClock, map};
     use crate::zone::collect::{Collectible, Hoard};
     use crate::zone::dropped::DropItem;
     use crate::zone::inventory::Inventory;
@@ -394,9 +521,15 @@ mod tests {
             .init_resource::<AccumulatedMouseMotion>()
             .add_message::<KeyboardInput>()
             .add_message::<MouseButtonInput>()
+            // The window's own messages: the map ends a stroke or a drag on a
+            // focus loss or a cursor leaving the window (`bevy_window`).
+            .add_message::<WindowFocused>()
+            .add_message::<CursorLeft>()
             .init_resource::<MapView>()
             .init_resource::<MapMarks>()
-            .init_resource::<MapDraft>();
+            .init_resource::<MapDraft>()
+            .init_resource::<MapPen>()
+            .init_resource::<MapStrokes>();
         let world = app.world_mut();
         world.spawn((MapOverlay, Visibility::Inherited));
         world.spawn((
@@ -799,9 +932,20 @@ mod tests {
 
     fn touch_map_resources(
         mut touched: ResMut<Touched>,
-        (view, marks, draft): (Res<MapView>, Res<MapMarks>, Res<MapDraft>),
+        (view, marks, draft, pen, strokes): (
+            Res<MapView>,
+            Res<MapMarks>,
+            Res<MapDraft>,
+            Res<MapPen>,
+            Res<MapStrokes>,
+        ),
     ) {
-        if view.is_changed() || marks.is_changed() || draft.is_changed() {
+        if view.is_changed()
+            || marks.is_changed()
+            || draft.is_changed()
+            || pen.is_changed()
+            || strokes.is_changed()
+        {
             touched.0 += 1;
         }
     }
@@ -809,13 +953,14 @@ mod tests {
     #[test]
     fn a_held_still_drag_marks_nothing_changed() {
         // Holding the button without moving the pointer must not report the
-        // view or the pin changed: there is nothing new to draw.
+        // view, the pin, the pen or the strokes changed: there is nothing new
+        // to draw.
         let mut app = app();
         app.init_resource::<Touched>();
         app.add_systems(Update, touch_map_resources.after(capture_note_keys));
         app.update();
         zoom_in(&mut app);
-        // The press lands on the map with no pin under it: a sheet drag.
+        // The press lands on the map with no pin under it: a stroke.
         press_left(&mut app);
         app.world_mut().resource_mut::<Touched>().0 = 0;
         for frame in 0..3 {
@@ -845,6 +990,48 @@ mod tests {
         }
         let at = app.world().resource::<MapMarks>().marks()[0].at;
         assert_eq!(at, world_at(view.to_map(Vec2::splat(0.5))));
+    }
+
+    #[test]
+    fn an_idle_frame_with_a_note_open_and_a_stroke_marks_and_spawns_nothing() {
+        // `map_input` ended the stroke on every frame a note was open, by taking
+        // the pen and the strokes mutably for nothing: with ink on the map, an
+        // idle frame with a note open rebuilt every segment and every pin.
+        let mut app = ui_app();
+        app.init_resource::<Touched>();
+        app.add_systems(Update, touch_map_resources);
+        let mut strokes = MapStrokes::default();
+        strokes.place(
+            0,
+            &[world_at(Vec2::new(0.2, 0.4)), world_at(Vec2::new(0.3, 0.4))],
+        );
+        app.insert_resource(strokes);
+        // A note on clear paper, away from the stroke.
+        point_at(&mut app, Vec2::new(-0.3, 0.3));
+        play(&mut app, true, &[]);
+        assert!(
+            app.world().resource::<MapDraft>().typing(),
+            "the note is open"
+        );
+        let ink = ink_segments(&mut app);
+        assert_eq!(ink.len(), 1, "the stroke's one segment");
+        let pins = drawn(&mut app);
+        assert_eq!(pins.len(), 1 + 9, "the open note's pin and note");
+        app.world_mut().resource_mut::<Touched>().0 = 0;
+        for frame in 0..5 {
+            app.update();
+            assert_eq!(
+                app.world().resource::<Touched>().0,
+                0,
+                "idle frame {frame} reported the map changed"
+            );
+            assert_eq!(
+                ink_segments(&mut app),
+                ink,
+                "idle frame {frame} rebuilt the ink"
+            );
+            assert_eq!(drawn(&mut app), pins, "idle frame {frame} rebuilt the pins");
+        }
     }
 
     #[test]
@@ -1058,11 +1245,74 @@ mod tests {
         app.update();
     }
 
+    /// The left button's press as `bevy_input`'s own system forwards it: the
+    /// `ButtonInput` state the press branch reads, and the message, so the
+    /// frame's backlog holds what a real one would.
+    fn press_message(app: &mut App) {
+        app.world_mut().write_message(MouseButtonInput {
+            button: MouseButton::Left,
+            state: ButtonState::Pressed,
+            window: Entity::PLACEHOLDER,
+        });
+    }
+
     fn press_left(app: &mut App) {
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .press(MouseButton::Left);
         app.update();
+    }
+
+    /// A left press and the window taking the pointer away in the same frame:
+    /// `ButtonInput` reads down and the window's message is written before the
+    /// frame runs, as after a hitch or an Alt-Tab mid-click.
+    fn press_and_lose_in_one_frame(app: &mut App, lose: impl FnOnce(&mut App)) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        lose(app);
+        app.update();
+    }
+
+    /// A press and its release delivered together, as a click shorter than a
+    /// frame (or a hitch's backlog) arrives: `ButtonInput` keeps `just_pressed`
+    /// after the release has cleared `pressed`, and the release event is in the
+    /// same frame's messages. Runs that frame.
+    fn click_in_one_frame(app: &mut App) {
+        {
+            let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            mouse.clear();
+            mouse.press(MouseButton::Left);
+            mouse.release(MouseButton::Left);
+        }
+        release_left(app);
+        app.update();
+    }
+
+    /// The window gained or lost focus (`bevy_window`'s own message).
+    fn window_focus(app: &mut App, focused: bool) {
+        app.world_mut().write_message(WindowFocused {
+            window: Entity::PLACEHOLDER,
+            focused,
+        });
+    }
+
+    /// The pointer left the window (`bevy_window`'s own message).
+    fn cursor_leaves(app: &mut App) {
+        app.world_mut().write_message(CursorLeft {
+            window: Entity::PLACEHOLDER,
+        });
+    }
+
+    /// The sheet's own node as `apply_view` writes it: where and how large the
+    /// map is drawn in the frame.
+    fn sheet_node(app: &mut App) -> (Val, Val, Val, Val) {
+        let world = app.world_mut();
+        let node = world
+            .query_filtered::<&Node, With<MapSheet>>()
+            .single(world)
+            .expect("the sheet");
+        (node.left, node.top, node.width, node.height)
     }
 
     fn zoom_in(app: &mut App) {
@@ -1073,10 +1323,14 @@ mod tests {
     }
 
     #[test]
-    fn a_left_drag_slides_the_zoomed_map_until_the_button_is_let_go() {
+    fn a_left_drag_on_the_sheet_draws_and_no_longer_slides_it() {
+        // The sheet's left drag is gone: the arrows slide it now, and a press
+        // on the sheet is the pen's. The press is still hidden from the
+        // stalker's orders, and the drag moves neither the view nor a pin.
         let mut app = app();
         zoom_in(&mut app);
         let start = *app.world().resource::<MapView>();
+        point_at(&mut app, Vec2::splat(0.0));
         press_left(&mut app);
         assert!(
             !app.world()
@@ -1084,21 +1338,556 @@ mod tests {
                 .just_pressed(MouseButton::Left),
             "the press never reaches the stalker's orders"
         );
-        // Frames of holding the button: no new press event arrives.
-        slide(&mut app, Vec2::new(-100.0, 0.0));
-        slide(&mut app, Vec2::new(-100.0, 60.0));
-        let held = *app.world().resource::<MapView>();
-        let expected = start.dragged(Vec2::new(-0.2, 0.1));
-        assert!((held.center - expected.center).length() < 1e-5, "{held:?}");
         assert!(
-            held.center.x > start.center.x,
-            "the map follows the pointer"
+            app.world().resource::<MapPen>().drawing(),
+            "a press on the paper starts a stroke"
+        );
+        // The pointer moves across the frame: a live point joins the stroke.
+        point_at(&mut app, Vec2::new(0.1, 0.0));
+        slide(&mut app, Vec2::ZERO);
+        assert_eq!(
+            app.world()
+                .resource::<MapPen>()
+                .stroke()
+                .map(|stroke| stroke.points.len()),
+            Some(2),
+            "the stroke follows the pointer"
+        );
+        assert_eq!(
+            *app.world().resource::<MapView>(),
+            start,
+            "drawing leaves the view where it was"
         );
         release_left(&mut app);
         slide(&mut app, Vec2::new(-100.0, 0.0));
-        assert_eq!(*app.world().resource::<MapView>(), held, "let go");
-        slide(&mut app, Vec2::new(-100.0, 0.0));
-        assert_eq!(*app.world().resource::<MapView>(), held, "stays let go");
+        let strokes = app.world().resource::<MapStrokes>().strokes().len();
+        assert_eq!(strokes, 1, "the release kept the stroke");
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "and ended the pen"
+        );
+        assert_eq!(
+            *app.world().resource::<MapView>(),
+            start,
+            "not even a late motion slides it"
+        );
+    }
+
+    #[test]
+    fn a_left_drag_across_the_paper_moves_the_sheet_by_nothing() {
+        // The user's rule (2026-12-06): only the arrows slide the map; a left
+        // drag draws and must move no part of the sheet. The real UI chain: the
+        // sheet's own node (what `apply_view` writes) and the view stay exactly
+        // as they were through the drag and its release, while the pen takes
+        // the pointer's points. Each move carries the motion a real one
+        // accumulates, the input a slide-on-drag path would read: the removed
+        // `Drag::Sheet` fed `AccumulatedMouseMotion` to the view's drag
+        // arithmetic (now `MapView::slid`, for the arrows), and `apply_view`
+        // (`map_view.rs`) moved the sheet's node with the new view - so a slide
+        // that came back would go unexercised without it.
+        let mut app = ui_app();
+        zoom_in(&mut app);
+        app.update();
+        let view = *app.world().resource::<MapView>();
+        assert!(view.zoom > 1.0, "a zoomed sheet, where a slide would show");
+        let sheet = sheet_node(&mut app);
+        let size = Vec2::new(1000.0, 600.0);
+        let mut from = Vec2::new(-0.2, -0.1);
+        point_at(&mut app, from);
+        press_left(&mut app);
+        assert!(
+            app.world().resource::<MapPen>().drawing(),
+            "the press on the paper draws"
+        );
+        for at in [Vec2::new(0.0, 0.0), Vec2::new(0.2, 0.1)] {
+            point_at(&mut app, at);
+            slide(&mut app, (at - from) * size);
+            from = at;
+            assert_eq!(sheet_node(&mut app), sheet, "the drag moved the sheet");
+            assert_eq!(
+                *app.world().resource::<MapView>(),
+                view,
+                "the drag moved the view"
+            );
+        }
+        assert_eq!(
+            app.world()
+                .resource::<MapPen>()
+                .stroke()
+                .map(|stroke| stroke.points.len()),
+            Some(3),
+            "the pointer's moves are the stroke's points"
+        );
+        // The release frame brings no motion of its own.
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseMotion>()
+            .delta = Vec2::ZERO;
+        release_left(&mut app);
+        app.update();
+        assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 1);
+        assert_eq!(sheet_node(&mut app), sheet, "the release moved the sheet");
+        assert_eq!(
+            *app.world().resource::<MapView>(),
+            view,
+            "the release moved the view"
+        );
+    }
+
+    #[test]
+    fn a_press_and_release_in_one_frame_starts_no_stroke_and_takes_no_pin() {
+        // A click shorter than a frame (or a hitch's backlog) arrives as a
+        // press and a release together: `ButtonInput` keeps `just_pressed` set
+        // after the release cleared `pressed`, so a gesture started on
+        // `just_pressed` alone would then follow a pointer whose button is up.
+        // Two rigs, built together before the local `app` shadows the helper:
+        // the click's own, and the control's at the end.
+        let (mut app, mut held) = (app(), app());
+        click_in_one_frame(&mut app);
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "no stroke starts with the button already up"
+        );
+        point_at(&mut app, Vec2::new(0.2, 0.0));
+        app.update();
+        assert!(!app.world().resource::<MapPen>().drawing());
+        assert!(app.world().resource::<MapStrokes>().is_empty());
+        // The same for a pin under the pointer: such a click takes no pin, so
+        // the move after it drags nothing. The click is judged at the pointer
+        // the frame reads, so the move onto the pin settles in a frame of its
+        // own first.
+        let view = *app.world().resource::<MapView>();
+        let at = world_at(view.to_map(Vec2::splat(0.5)));
+        let mut marks = MapMarks::default();
+        marks.place(at, "p");
+        app.insert_resource(marks);
+        point_at(&mut app, Vec2::splat(0.0));
+        app.update();
+        click_in_one_frame(&mut app);
+        point_at(&mut app, Vec2::new(0.2, 0.0));
+        app.update();
+        assert_eq!(
+            app.world().resource::<MapMarks>().marks()[0].at,
+            at,
+            "a press and release in one frame takes no pin"
+        );
+        assert!(!app.world().resource::<MapPen>().drawing());
+        // The control: the same setup with the button held does take the pin
+        // and drag it, so the check above could fail.
+        let view = *held.world().resource::<MapView>();
+        let at = world_at(view.to_map(Vec2::splat(0.5)));
+        let mut marks = MapMarks::default();
+        marks.place(at, "p");
+        held.insert_resource(marks);
+        point_at(&mut held, Vec2::splat(0.0));
+        held.update();
+        press_left(&mut held);
+        assert!(
+            !held.world().resource::<MapPen>().drawing(),
+            "the held press is the pin's, not the pen's"
+        );
+        point_at(&mut held, Vec2::new(0.2, 0.0));
+        held.update();
+        assert_ne!(
+            held.world().resource::<MapMarks>().marks()[0].at,
+            at,
+            "a held press does take the pin, so the check above can fail"
+        );
+    }
+
+    #[test]
+    fn losing_the_window_ends_the_stroke_and_the_button_it_left_held_draws_nothing() {
+        // Alt-Tab while drawing, or letting go outside the window: the game gets
+        // no release (Bevy does not synthesize one), so only the window's own
+        // `WindowFocused` message can end the stroke; without it the pen would
+        // follow the pointer with no button down, on and on.
+        let mut app = app();
+        start_stroke(&mut app, Vec2::splat(0.0), Vec2::new(0.1, 0.0));
+        assert!(app.world().resource::<MapPen>().drawing(), "drawing");
+        window_focus(&mut app, false);
+        app.update();
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "the focus loss ended the stroke"
+        );
+        assert_eq!(
+            app.world().resource::<MapStrokes>().strokes().len(),
+            1,
+            "what was drawn is kept"
+        );
+        let kept = app.world().resource::<MapStrokes>().points();
+        // Focus returns with a left button that still reads down but has no
+        // fresh press behind it: moving the pointer starts nothing.
+        window_focus(&mut app, true);
+        app.update();
+        {
+            let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            mouse.press(MouseButton::Left);
+            mouse.clear_just_pressed(MouseButton::Left);
+        }
+        point_at(&mut app, Vec2::new(0.3, 0.2));
+        app.update();
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "a button state left held starts no stroke"
+        );
+        assert_eq!(app.world().resource::<MapStrokes>().points(), kept);
+    }
+
+    #[test]
+    fn the_cursor_leaving_the_window_ends_the_stroke() {
+        // A pointer that leaves the window (to another monitor, or out of the
+        // game) has no sheet position and no release: the stroke ends where it
+        // was drawn.
+        let mut app = app();
+        start_stroke(&mut app, Vec2::splat(0.0), Vec2::new(0.1, 0.0));
+        assert!(app.world().resource::<MapPen>().drawing(), "drawing");
+        cursor_leaves(&mut app);
+        app.update();
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "the cursor's leaving ended the stroke"
+        );
+        assert_eq!(
+            app.world().resource::<MapStrokes>().strokes().len(),
+            1,
+            "what was drawn is kept"
+        );
+    }
+
+    #[test]
+    fn losing_the_window_takes_a_pin_drag_with_it() {
+        // The same missed release would leave a pin following the pointer with
+        // no button down once the window is focused again.
+        let mut app = app();
+        let start = world_at(MapView::default().to_map(Vec2::splat(0.5)));
+        let mut marks = MapMarks::default();
+        marks.place(start, "p");
+        app.insert_resource(marks);
+        point_at(&mut app, Vec2::splat(0.0));
+        press_left(&mut app);
+        point_at(&mut app, Vec2::new(0.1, 0.0));
+        app.update();
+        assert_ne!(
+            app.world().resource::<MapMarks>().marks()[0].at,
+            start,
+            "the drag moves the pin"
+        );
+        window_focus(&mut app, false);
+        app.update();
+        let moved = app.world().resource::<MapMarks>().marks()[0].at;
+        window_focus(&mut app, true);
+        app.update();
+        point_at(&mut app, Vec2::new(0.3, 0.2));
+        app.update();
+        assert_eq!(
+            app.world().resource::<MapMarks>().marks()[0].at,
+            moved,
+            "the drag ended with the focus"
+        );
+    }
+
+    #[test]
+    fn a_press_and_a_window_loss_in_one_frame_start_no_gesture() {
+        // Alt-Tab (or the pointer leaving the window) in the very frame of a
+        // left press: the window's message ends the gesture in flight and the
+        // press must not start a new one in its place. Bevy keeps the pointer
+        // where it was when the window loses focus, so a stroke or a drag
+        // begun here would follow a pointer whose button is gone, with no
+        // release and no further window message ever coming to end it.
+        let losers: [fn(&mut App); 2] = [|app| window_focus(app, false), cursor_leaves];
+        for lose in losers {
+            // Over the paper: no stroke, on that frame or after the move.
+            let mut app = app();
+            point_at(&mut app, Vec2::splat(0.0));
+            app.update();
+            press_and_lose_in_one_frame(&mut app, lose);
+            assert!(
+                !app.world().resource::<MapPen>().drawing(),
+                "no stroke starts with the window gone"
+            );
+            assert!(app.world().resource::<MapStrokes>().is_empty());
+            point_at(&mut app, Vec2::new(0.2, 0.0));
+            app.update();
+            assert!(
+                !app.world().resource::<MapPen>().drawing(),
+                "no stroke after the move either"
+            );
+            assert!(app.world().resource::<MapStrokes>().is_empty());
+            // Over a pin: no drag, so the move takes nothing with it.
+            let view = *app.world().resource::<MapView>();
+            let at = world_at(view.to_map(Vec2::splat(0.5)));
+            let mut marks = MapMarks::default();
+            marks.place(at, "p");
+            app.insert_resource(marks);
+            point_at(&mut app, Vec2::splat(0.0));
+            app.update();
+            press_and_lose_in_one_frame(&mut app, lose);
+            assert!(!app.world().resource::<MapPen>().drawing());
+            point_at(&mut app, Vec2::new(0.2, 0.0));
+            app.update();
+            assert_eq!(
+                app.world().resource::<MapMarks>().marks()[0].at,
+                at,
+                "the press lost with the window takes no pin"
+            );
+        }
+    }
+
+    #[test]
+    fn a_backlog_of_button_messages_is_drained_in_one_frame() {
+        // A hitch's backlog can deliver two releases and a fresh press in one
+        // frame. A reader that stops at its first match leaves the second
+        // release unread, and the next frame reads it and ends the stroke the
+        // press had just begun.
+        let mut app = app();
+        start_stroke(&mut app, Vec2::splat(0.0), Vec2::new(0.1, 0.0));
+        assert!(app.world().resource::<MapPen>().drawing(), "drawing");
+        {
+            let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            mouse.clear();
+            mouse.press(MouseButton::Left);
+        }
+        release_left(&mut app);
+        release_left(&mut app);
+        press_message(&mut app);
+        app.update();
+        assert_eq!(
+            app.world().resource::<MapStrokes>().strokes().len(),
+            1,
+            "the first release kept the stroke it ended"
+        );
+        assert!(
+            app.world().resource::<MapPen>().drawing(),
+            "the press began the next stroke"
+        );
+        app.update();
+        assert!(
+            app.world().resource::<MapPen>().drawing(),
+            "no release is left over to end it a frame late"
+        );
+        assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 1);
+    }
+
+    #[test]
+    fn both_window_messages_are_taken_in_the_frame_they_arrive() {
+        // A focus loss and the cursor leaving in the same frame: a reader that
+        // stops at the focus message leaves the leave unread, and the press
+        // after it draws nothing - the press's own frame reads the leftover,
+        // and a press in a frame that lost the window starts no stroke (B5).
+        // The fresh press is the frame right after the one that took both
+        // messages, with no idle frame between: an idle frame would read the
+        // leftover before the press's frame could.
+        let mut app = app();
+        // Time pinned still, so no fixed update ever runs: that is what clears
+        // the messages (`TimePlugin` holds their update until one), and this
+        // leg needs an unread leave to stay in the buffer for the next frame.
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+        start_stroke(&mut app, Vec2::splat(0.0), Vec2::new(0.1, 0.0));
+        assert!(app.world().resource::<MapPen>().drawing(), "drawing");
+        window_focus(&mut app, false);
+        cursor_leaves(&mut app);
+        app.update();
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "the window ended the stroke"
+        );
+        assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 1);
+        // A fresh press draws again, and no leftover message ends it.
+        point_at(&mut app, Vec2::new(0.1, 0.0));
+        press_left(&mut app);
+        assert!(
+            app.world().resource::<MapPen>().drawing(),
+            "the new stroke draws"
+        );
+        app.update();
+        assert!(
+            app.world().resource::<MapPen>().drawing(),
+            "the cursor's leave was read with the focus loss"
+        );
+        assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 1);
+    }
+
+    #[test]
+    fn the_window_streams_are_empty_after_the_frame_has_read_them() {
+        // The belt to the braces above: the reader itself, with no map in the
+        // way. `lost` runs twice in the one frame, as the map runs it in two: a
+        // second look can only find a message if the first left one unread.
+        // No frame runs here at all, so no message update can empty these
+        // buffers: only the reader in the test can, and this is the same on a
+        // slow machine and a fast one.
+        use bevy::ecs::system::SystemState;
+        let mut app = map_world();
+        let mut state = SystemState::<(MapInputEvents,)>::new(app.world_mut());
+        window_focus(&mut app, false);
+        cursor_leaves(&mut app);
+        let (mut events,) = state
+            .get_mut(app.world_mut())
+            .expect("the map's input params");
+        assert!(!events.focus.is_empty(), "the frame's focus loss");
+        assert!(!events.leaving.is_empty(), "the frame's cursor leave");
+        assert!(events.lost(), "the frame lost the window");
+        assert!(events.focus.is_empty(), "the focus stream is read whole");
+        assert!(
+            events.leaving.is_empty(),
+            "the leave is not left for a later frame"
+        );
+        assert!(!events.lost(), "a second look finds nothing");
+    }
+
+    #[test]
+    fn window_messages_while_the_map_is_closed_do_not_end_a_later_stroke() {
+        // The window's messages are the frame's, not the map's: they are read
+        // before the map's open state is known, so a shut map sees them too. A
+        // tail left unread there would make the frame that opens the map look
+        // like one that lost the window, and the press would start nothing.
+        // This leg needs B5's `held && !lost` gate as well as the whole-stream
+        // read: on `8fced00`, without the gate, the leftover leaves the press
+        // there free to begin a stroke, so the test tells the two apart only
+        // with both in place.
+        let mut app = app();
+        point_at(&mut app, Vec2::splat(0.0));
+        show_map(&mut app, false);
+        window_focus(&mut app, false);
+        cursor_leaves(&mut app);
+        app.update();
+        show_map(&mut app, true);
+        // The frame the map opens is the one that would read a leftover.
+        press_left(&mut app);
+        assert!(
+            app.world().resource::<MapPen>().drawing(),
+            "a press on the newly opened map draws"
+        );
+        app.update();
+        assert!(
+            app.world().resource::<MapPen>().drawing(),
+            "nothing from the closed map's frames ended it"
+        );
+        assert!(app.world().resource::<MapStrokes>().is_empty());
+    }
+
+    #[test]
+    fn a_note_lies_above_the_swatches() {
+        // The palette sits over the sheet's bottom-left corner, so a pin there
+        // would put its note under a swatch. The notes are lifted one layer
+        // above the whole map overlay instead; a left press on a swatch is
+        // still the swatch's (`swatch_at` runs before a pin or the pen), and a
+        // note is glyphs with a keyline, not an opaque plate.
+        let mut app = ui_app();
+        play(&mut app, true, &[]);
+        assert!(
+            app.world().resource::<MapDraft>().typing(),
+            "the note is open"
+        );
+        let world = app.world_mut();
+        let lifted: Vec<i32> = world
+            .query_filtered::<&GlobalZIndex, With<PinStroke>>()
+            .iter(world)
+            .map(|layer| layer.0)
+            .collect();
+        assert_eq!(lifted.len(), 9, "the note's nine text parts are drawn");
+        assert!(
+            lifted.iter().all(|layer| *layer > MAP_LAYER),
+            "the notes lie above the map overlay and its swatches: {lifted:?}"
+        );
+    }
+
+    #[test]
+    fn a_swatch_click_picks_the_colour_and_starts_no_stroke() {
+        let mut app = app();
+        // Swatch 2's middle, from the frame's outer bottom-left corner (the
+        // frame is 1000 x 600 in this rig; see `map_pen::swatch_at`).
+        let size = Vec2::new(1000.0, 600.0);
+        let at = Vec2::new(2.0 + 8.0 + 2.0 * 30.0 + 12.0, 600.0 - 2.0 - 8.0 - 12.0);
+        point_at(&mut app, at / size - Vec2::splat(0.5));
+        press_left(&mut app);
+        assert_eq!(app.world().resource::<MapPen>().colour(), 2);
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "a swatch is chrome, not paper"
+        );
+        release_left(&mut app);
+        app.update();
+        assert!(
+            app.world().resource::<MapStrokes>().is_empty(),
+            "no stroke from a swatch"
+        );
+    }
+
+    #[test]
+    fn a_left_press_on_a_pin_takes_the_pin_not_the_pen() {
+        let mut app = app();
+        zoom_in(&mut app);
+        let view = *app.world().resource::<MapView>();
+        let pinned = world_at(view.to_map(Vec2::splat(0.5)));
+        let mut marks = MapMarks::default();
+        marks.place(pinned, "p");
+        app.insert_resource(marks);
+        point_at(&mut app, Vec2::ZERO);
+        press_left(&mut app);
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "the pin took the press"
+        );
+        point_at(&mut app, Vec2::new(0.05, 0.0));
+        slide(&mut app, Vec2::ZERO);
+        assert!(
+            app.world().resource::<MapMarks>().marks()[0].at != pinned,
+            "the pin follows the pointer"
+        );
+        assert!(
+            app.world().resource::<MapStrokes>().is_empty(),
+            "and no stroke is drawn under it"
+        );
+        release_left(&mut app);
+        app.update();
+    }
+
+    #[test]
+    fn a_right_click_rubs_out_a_stroke_and_a_pin_under_the_pointer_wins() {
+        let mut app = app();
+        let view = *app.world().resource::<MapView>();
+        // Draw a stroke across the frame's middle, then release it.
+        point_at(&mut app, Vec2::splat(0.0));
+        press_left(&mut app);
+        point_at(&mut app, Vec2::new(0.1, 0.0));
+        slide(&mut app, Vec2::ZERO);
+        release_left(&mut app);
+        app.update();
+        assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 1);
+        // A right click on the stroke's first point rubs it out, and drops no
+        // note there either.
+        point_at(&mut app, Vec2::splat(0.0));
+        right_click(&mut app);
+        assert!(
+            app.world().resource::<MapStrokes>().is_empty(),
+            "the stroke under the pointer goes"
+        );
+        assert_eq!(app.world().resource::<MapDraft>().0, None, "no note");
+        // A fresh stroke across the same spot, then a pin right on it: the
+        // pin wins the right click, so it goes and the stroke stays.
+        point_at(&mut app, Vec2::splat(0.0));
+        press_left(&mut app);
+        point_at(&mut app, Vec2::new(0.1, 0.0));
+        slide(&mut app, Vec2::ZERO);
+        release_left(&mut app);
+        app.update();
+        assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 1);
+        let pinned = world_at(view.to_map(Vec2::splat(0.5)));
+        let mut marks = MapMarks::default();
+        marks.place(pinned, "p");
+        app.insert_resource(marks);
+        point_at(&mut app, Vec2::splat(0.0));
+        right_click(&mut app);
+        assert!(
+            app.world().resource::<MapMarks>().marks().is_empty(),
+            "the pin goes first"
+        );
+        assert_eq!(
+            app.world().resource::<MapStrokes>().strokes().len(),
+            1,
+            "and the stroke under it stays"
+        );
+        assert_eq!(app.world().resource::<MapDraft>().0, None, "no note");
     }
 
     /// The map's own arrow slide in the schedules the game puts it in: the
@@ -1221,7 +2010,7 @@ mod tests {
     }
 
     #[test]
-    fn a_note_being_typed_holds_the_sheet_and_the_pins_still() {
+    fn a_note_being_typed_holds_the_pins_and_the_pen_still() {
         let mut app = app();
         zoom_in(&mut app);
         let view = *app.world().resource::<MapView>();
@@ -1230,21 +2019,23 @@ mod tests {
             app.world().resource::<MapDraft>().typing(),
             "the note is open"
         );
-        // A drag over empty paper slides nothing while the note is typed. The
-        // pointer really moves, and the sheet would follow it if the press were
-        // taken for a drag.
-        press_left(&mut app);
+        // A press on the paper starts no stroke while the note is typed, and
+        // the pointer's move adds nothing.
         point_at(&mut app, Vec2::new(0.2, 0.1));
+        press_left(&mut app);
+        assert!(!app.world().resource::<MapPen>().drawing());
+        point_at(&mut app, Vec2::new(0.4, 0.2));
         slide(&mut app, Vec2::new(-120.0, 80.0));
+        assert!(!app.world().resource::<MapPen>().drawing());
         assert_eq!(
             *app.world().resource::<MapView>(),
             view,
-            "no drag into a note"
+            "no drawing into a note"
         );
         release_left(&mut app);
         app.update();
-        // Nor does a drag that starts on a pin move it (or slide the sheet):
-        // the pointer leaves the pin's spot and the pin stays where it was.
+        // Nor does a press that lands on a pin move it: the pointer leaves the
+        // pin's spot and the pin stays where it was.
         let mut marks = MapMarks::default();
         let pinned = world_at(view.to_map(Vec2::splat(0.5)));
         marks.place(pinned, "p");
@@ -1256,110 +2047,118 @@ mod tests {
         assert_eq!(
             *app.world().resource::<MapView>(),
             view,
-            "no slide from a pin either"
+            "no drag from a pin either"
         );
-        let marks = app.world().resource::<MapMarks>();
-        assert_eq!(marks.marks()[0].at, pinned, "the pin stays put");
+        assert_eq!(
+            app.world().resource::<MapMarks>().marks()[0].at,
+            pinned,
+            "the pin stays put"
+        );
         release_left(&mut app);
         app.update();
         // The note is dropped: the pointer is the map's again.
         type_key(&mut app, Key::Escape, None);
         app.update();
         assert!(!app.world().resource::<MapDraft>().typing());
-        // A sheet drag already moving stops the moment a note opens over it,
+        // A stroke already in flight stops the moment a note opens over it,
         // rather than waiting under the note to be handed back.
         point_at(&mut app, Vec2::new(0.1, 0.1));
         press_left(&mut app);
-        slide(&mut app, Vec2::new(-40.0, 0.0));
-        let dragging = *app.world().resource::<MapView>();
-        assert_ne!(dragging, view, "the drag moves the sheet");
+        assert!(app.world().resource::<MapPen>().drawing());
+        point_at(&mut app, Vec2::new(0.2, 0.1));
+        slide(&mut app, Vec2::ZERO);
+        assert_eq!(
+            app.world()
+                .resource::<MapPen>()
+                .stroke()
+                .map(|stroke| stroke.points.len()),
+            Some(2),
+            "the stroke is live before the note"
+        );
         right_click(&mut app);
         assert!(
             app.world().resource::<MapDraft>().typing(),
-            "the right click opened a note over the drag"
+            "the right click opened a note over the stroke"
         );
-        let rested = *app.world().resource::<MapView>();
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "the stroke ended with the note"
+        );
+        assert_eq!(
+            app.world().resource::<MapStrokes>().strokes().len(),
+            1,
+            "what was drawn is kept"
+        );
+        let kept = app.world().resource::<MapStrokes>().strokes()[0]
+            .points
+            .len();
+        // Keeping it with the button still down hands the stroke back to
+        // nothing: it stopped when the note opened, it was not paused.
+        point_at(&mut app, Vec2::new(0.3, 0.1));
         slide(&mut app, Vec2::new(-200.0, 120.0));
         assert_eq!(
-            *app.world().resource::<MapView>(),
-            rested,
-            "no slide once the note opens over the drag"
+            app.world().resource::<MapStrokes>().strokes().len(),
+            1,
+            "no second stroke under the note"
         );
-        // Keeping it with the button still down hands the drag back to
-        // nothing: it stopped when the note opened, it was not paused.
+        assert_eq!(
+            app.world().resource::<MapStrokes>().strokes()[0]
+                .points
+                .len(),
+            kept,
+            "and no point joins the first"
+        );
         type_key(&mut app, Key::Escape, None);
         app.update();
         assert!(!app.world().resource::<MapDraft>().typing());
-        let closed = *app.world().resource::<MapView>();
+        point_at(&mut app, Vec2::new(0.4, 0.1));
         slide(&mut app, Vec2::new(-200.0, 120.0));
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "the stroke did not come back when the note closed"
+        );
         assert_eq!(
-            *app.world().resource::<MapView>(),
-            closed,
-            "the drag did not come back when the note closed"
+            app.world().resource::<MapStrokes>().strokes()[0]
+                .points
+                .len(),
+            kept
         );
         release_left(&mut app);
         app.update();
-        // The same for a pin drag. A real right click over the dragged pin
-        // rubs it out instead (the pin follows the pointer), so the note is put
-        // on the draft directly: what is tested is the drag, not the click.
-        let live = *app.world().resource::<MapView>();
-        let mut marks = MapMarks::default();
-        let pinned = world_at(live.to_map(Vec2::splat(0.5)));
-        marks.place(pinned, "p");
-        app.insert_resource(marks);
-        point_at(&mut app, Vec2::ZERO);
-        press_left(&mut app);
-        point_at(&mut app, Vec2::new(-0.1, -0.1));
-        slide(&mut app, Vec2::new(10.0, 10.0));
-        let dragged = app.world().resource::<MapMarks>().marks()[0].at;
-        assert!(
-            dragged.distance(pinned) > 10.0,
-            "the pin drag moves the pin, from {pinned:?} to {dragged:?}"
-        );
-        app.world_mut().resource_mut::<MapDraft>().0 = Some(Draft {
-            at: dragged,
-            note: String::new(),
-        });
-        let before = app.world().resource::<MapMarks>().marks()[0].at;
-        point_at(&mut app, Vec2::new(-0.3, -0.2));
-        slide(&mut app, Vec2::new(-10.0, -10.0));
-        assert_eq!(
-            app.world().resource::<MapMarks>().marks()[0].at,
-            before,
-            "no pin move while the note is typed"
-        );
-        type_key(&mut app, Key::Escape, None);
-        app.update();
-        assert!(!app.world().resource::<MapDraft>().typing());
-        let after_note = app.world().resource::<MapMarks>().marks()[0].at;
+        // A fresh press is a fresh stroke.
         point_at(&mut app, Vec2::new(-0.4, -0.3));
-        slide(&mut app, Vec2::new(-10.0, -10.0));
-        assert_eq!(
-            app.world().resource::<MapMarks>().marks()[0].at,
-            after_note,
-            "the pin drag did not come back when the note closed"
+        press_left(&mut app);
+        assert!(
+            app.world().resource::<MapPen>().drawing(),
+            "a new press draws again"
         );
         release_left(&mut app);
         app.update();
     }
 
     #[test]
-    fn a_note_kept_in_the_frame_it_opens_ends_the_drag_in_flight() {
-        // A sheet drag is live and a right click opens a note with Enter in the
+    fn a_note_kept_in_the_frame_it_opens_ends_the_stroke_in_flight() {
+        // A stroke is live and a right click opens a note with Enter in the
         // same frame: the note is kept before any later frame can see it open.
-        // Ending the drag only on a frame that finds `typing()` would let it
-        // outlive the note and slide the sheet from the very next frame, as if
+        // Ending the stroke only on a frame that finds `typing()` would let it
+        // outlive the note and go on drawing from the very next frame, as if
         // the note had never taken the pointer.
         let mut app = app();
-        zoom_in(&mut app);
-        let start = *app.world().resource::<MapView>();
+        let view = *app.world().resource::<MapView>();
         point_at(&mut app, Vec2::new(0.2, 0.2));
         press_left(&mut app);
-        slide(&mut app, Vec2::new(-100.0, 0.0));
-        let dragging = *app.world().resource::<MapView>();
-        assert_ne!(dragging, start, "the drag slides the sheet");
-        // The chord frame itself has a still pointer, so it moves nothing on
-        // its own; the frames after it are where a surviving drag would show.
+        point_at(&mut app, Vec2::new(0.3, 0.2));
+        slide(&mut app, Vec2::ZERO);
+        assert_eq!(
+            app.world()
+                .resource::<MapPen>()
+                .stroke()
+                .map(|stroke| stroke.points.len()),
+            Some(2),
+            "the stroke is live"
+        );
+        // The chord frame itself has a still pointer, so it adds nothing on its
+        // own; the frames after it are where a surviving stroke would show.
         right_click_and_enter(&mut app);
         assert!(!app.world().resource::<MapDraft>().typing());
         assert_eq!(
@@ -1367,36 +2166,95 @@ mod tests {
             1,
             "Enter kept the pin in the frame the click opened it"
         );
-        assert_eq!(
-            *app.world().resource::<MapView>(),
-            dragging,
-            "a still pointer moves nothing on the chord frame"
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "the stroke ended with the note"
         );
-        // No release is sent: the button is still held. The drag the note ended
-        // must not come back now that the note is gone.
-        slide(&mut app, Vec2::new(-100.0, 0.0));
         assert_eq!(
-            *app.world().resource::<MapView>(),
-            dragging,
-            "the drag is gone with the note it opened"
+            app.world().resource::<MapStrokes>().strokes().len(),
+            1,
+            "the stroke the note interrupted is kept"
         );
-        slide(&mut app, Vec2::new(-100.0, 0.0));
+        let kept = app.world().resource::<MapStrokes>().strokes()[0]
+            .points
+            .len();
+        assert_eq!(*app.world().resource::<MapView>(), view);
+        // No release is sent: the button is still held. The stroke the note
+        // ended must not come back now that the note is gone.
+        point_at(&mut app, Vec2::new(0.4, 0.2));
+        slide(&mut app, Vec2::ZERO);
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "the stroke is gone with the note it opened"
+        );
         assert_eq!(
-            *app.world().resource::<MapView>(),
-            dragging,
+            app.world().resource::<MapStrokes>().strokes().len(),
+            1,
             "and it stays gone while the button is held"
         );
-        // A fresh press is a fresh drag: let go, press again away from the pin
-        // the kept note left behind (its spot is where the pointer was).
+        assert_eq!(
+            app.world().resource::<MapStrokes>().strokes()[0]
+                .points
+                .len(),
+            kept
+        );
+        // A fresh press draws again: let go, press again away from the pin the
+        // kept note left behind (its spot is where the pointer was).
         release_left(&mut app);
         app.update();
-        point_at(&mut app, Vec2::new(0.15, 0.15));
+        point_at(&mut app, Vec2::new(-0.3, 0.3));
         press_left(&mut app);
-        slide(&mut app, Vec2::new(-100.0, 0.0));
-        assert_ne!(
-            *app.world().resource::<MapView>(),
-            dragging,
-            "a new press starts a new drag"
+        assert!(
+            app.world().resource::<MapPen>().drawing(),
+            "a new press starts a new stroke"
+        );
+        release_left(&mut app);
+        app.update();
+    }
+
+    /// Leaves the pointer over the frame or off it, where a test needs it.
+    fn hover(app: &mut App, over: bool, normalized: Vec2) {
+        let mut cursors = app.world_mut().query::<&mut RelativeCursorPosition>();
+        for mut cursor in cursors.iter_mut(app.world_mut()) {
+            cursor.cursor_over = over;
+            cursor.normalized = Some(normalized);
+        }
+    }
+
+    #[test]
+    fn a_stroke_ends_where_the_pointer_leaves_the_sheet() {
+        let mut app = app();
+        point_at(&mut app, Vec2::splat(0.0));
+        press_left(&mut app);
+        point_at(&mut app, Vec2::new(0.1, 0.0));
+        slide(&mut app, Vec2::ZERO);
+        assert_eq!(
+            app.world()
+                .resource::<MapPen>()
+                .stroke()
+                .map(|stroke| stroke.points.len()),
+            Some(2)
+        );
+        // The pointer leaves the frame: the stroke is kept where it was drawn.
+        hover(&mut app, false, Vec2::new(0.4, 0.0));
+        app.update();
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "a stroke never reaches outside the sheet"
+        );
+        assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 1);
+        let kept = app.world().resource::<MapStrokes>().strokes()[0]
+            .points
+            .len();
+        // Back over the sheet with the button still down: nothing extends.
+        hover(&mut app, true, Vec2::new(0.3, 0.0));
+        app.update();
+        assert!(!app.world().resource::<MapPen>().drawing());
+        assert_eq!(
+            app.world().resource::<MapStrokes>().strokes()[0]
+                .points
+                .len(),
+            kept
         );
     }
 
@@ -1439,30 +2297,37 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_stays_inside_the_map_and_a_pin_drag_moves_only_the_pin() {
+    fn a_pin_drag_moves_only_the_pin() {
         let mut app = app();
         zoom_in(&mut app);
-        press_left(&mut app);
-        slide(&mut app, Vec2::new(-1.0e6, 1.0e6));
         let view = *app.world().resource::<MapView>();
-        let (low, high) = (view.to_map(Vec2::ZERO), view.to_map(Vec2::ONE));
-        assert!(low.min_element() >= -1e-5 && high.max_element() <= 1.0 + 1e-5);
-        release_left(&mut app);
-        app.update();
-        // A pin under the pointer (the frame's middle): the drag takes it.
+        // A pin under the pointer (the frame's middle): the press takes it.
         let mut marks = MapMarks::default();
         marks.place(world_at(view.to_map(Vec2::splat(0.5))), "p");
         app.insert_resource(marks);
         press_left(&mut app);
-        let mut cursors = app.world_mut().query::<&mut RelativeCursorPosition>();
-        for mut cursor in cursors.iter_mut(app.world_mut()) {
-            cursor.normalized = Some(Vec2::new(0.2, 0.1));
-        }
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "the pin took the press, not the pen"
+        );
+        hover(&mut app, true, Vec2::new(0.2, 0.1));
         slide(&mut app, Vec2::new(50.0, 50.0));
         assert_eq!(*app.world().resource::<MapView>(), view, "the map stays");
         let moved = app.world().resource::<MapMarks>().marks()[0].at;
         let target = world_at(view.to_map(Vec2::new(0.7, 0.6)));
         assert!(moved.distance(target) < 1e-2, "the pin follows the pointer");
+        assert!(app.world().resource::<MapStrokes>().is_empty());
+        release_left(&mut app);
+        app.update();
+        // The pin drag clamps to the sheet: dragged into the black bars it
+        // stops on the sheet's edge.
+        press_left(&mut app);
+        hover(&mut app, true, Vec2::new(-0.45, 0.0));
+        slide(&mut app, Vec2::new(1.0, 0.0));
+        let at = app.world().resource::<MapMarks>().marks()[0].at;
+        assert!(on_sheet(on_map(at)), "the pin stays on the sheet: {at}");
+        release_left(&mut app);
+        app.update();
     }
 
     fn point_at(app: &mut App, normalized: Vec2) {
@@ -1708,5 +2573,398 @@ mod tests {
         play(&mut app, false, &key(KeyCode::KeyM, "m"));
         assert!(!map_shown(&mut app), "M closes the map");
         assert_eq!(note_so_far(&app), None);
+    }
+    /// The ink the map has drawn: one node per stroke segment, in a stable
+    /// order.
+    fn ink_segments(app: &mut App) -> Vec<Entity> {
+        let world = app.world_mut();
+        let mut segments = world
+            .query_filtered::<Entity, With<crate::ui::map_pen::StrokeSegment>>()
+            .iter(world)
+            .collect::<Vec<_>>();
+        segments.sort_unstable();
+        segments
+    }
+
+    /// The drawn segments' pixel lengths and thicknesses, which a zoom
+    /// changes even when the number of nodes stays the same.
+    fn ink_sizes(app: &mut App) -> Vec<(f32, f32)> {
+        let world = app.world_mut();
+        let mut sizes = world
+            .query_filtered::<&Node, With<crate::ui::map_pen::StrokeSegment>>()
+            .iter(world)
+            .filter_map(|node| match (node.width, node.height) {
+                (Val::Px(width), Val::Px(height)) => Some((width, height)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        sizes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        sizes
+    }
+
+    /// The fill and keyline of every drawn segment, in a stable order.
+    fn ink_colours(app: &mut App) -> Vec<(BackgroundColor, BorderColor)> {
+        let world = app.world_mut();
+        world
+            .query_filtered::<(&BackgroundColor, &BorderColor), With<crate::ui::map_pen::StrokeSegment>>()
+            .iter(world)
+            .map(|(fill, border)| (*fill, *border))
+            .collect()
+    }
+
+    /// Presses at `from` and moves to `to` (normalized frame positions, 0 the
+    /// middle), leaving the button down: a stroke in flight.
+    fn start_stroke(app: &mut App, from: Vec2, to: Vec2) {
+        point_at(app, from);
+        press_left(app);
+        point_at(app, to);
+        app.update();
+    }
+
+    /// A whole stroke: press, move, release, a frame at each.
+    fn draw_stroke(app: &mut App, from: Vec2, to: Vec2) {
+        start_stroke(app, from, to);
+        release_left(app);
+        app.update();
+    }
+
+    #[test]
+    fn a_press_move_release_draws_through_the_real_systems_frame_by_frame() {
+        // The map's own `PreUpdate` input and its `Update` chain, in the
+        // game's order, with the ink on the sheet: the live stroke is shown as
+        // it grows, the release keeps it, and the frames after it are idle.
+        let mut app = ui_app();
+        assert!(
+            ink_segments(&mut app).is_empty(),
+            "no strokes to begin with"
+        );
+        point_at(&mut app, Vec2::splat(0.0));
+        press_left(&mut app);
+        assert!(
+            app.world().resource::<MapPen>().drawing(),
+            "the press started a stroke"
+        );
+        assert!(ink_segments(&mut app).is_empty(), "one point is no segment");
+        point_at(&mut app, Vec2::new(0.1, 0.0));
+        app.update();
+        assert_eq!(ink_segments(&mut app).len(), 1, "the live segment");
+        assert_eq!(
+            ink_colours(&mut app),
+            vec![(
+                BackgroundColor(ink(crate::world::STROKE_COLOURS[0])),
+                BorderColor::all(ink(KEYLINE))
+            )],
+            "the pen's default orange over the keyline"
+        );
+        point_at(&mut app, Vec2::new(0.2, 0.0));
+        app.update();
+        assert_eq!(ink_segments(&mut app).len(), 2, "the second live segment");
+        assert!(
+            app.world().resource::<MapStrokes>().is_empty(),
+            "not kept before the release"
+        );
+        release_left(&mut app);
+        app.update();
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "the release ends the pen"
+        );
+        let strokes = app.world().resource::<MapStrokes>();
+        assert_eq!(strokes.strokes().len(), 1);
+        assert_eq!(strokes.strokes()[0].points.len(), 2, "a straight line");
+        let kept = strokes.strokes()[0].clone();
+        let first = ink_segments(&mut app);
+        assert_eq!(first.len(), 1, "the kept stroke's one segment");
+        for frame in 0..4 {
+            app.update();
+            assert_eq!(ink_segments(&mut app), first, "idle frame {frame}");
+            assert_eq!(
+                app.world().resource::<MapStrokes>().strokes()[0],
+                kept,
+                "idle frame {frame} kept the stroke"
+            );
+        }
+    }
+
+    #[test]
+    fn an_idle_map_and_a_slide_draw_no_new_stroke_nodes_but_a_zoom_does() {
+        // The ink is rebuilt when a stroke changes, the map opens or the zoom
+        // changes; a slide at a constant zoom moves the sheet, and the stroke
+        // with it, without redrawing a single node.
+        let mut app = ui_app();
+        draw_stroke(&mut app, Vec2::splat(0.0), Vec2::new(0.1, 0.0));
+        app.update();
+        let first = ink_segments(&mut app);
+        let first_sizes = ink_sizes(&mut app);
+        assert_eq!(first.len(), 1);
+        for frame in 0..5 {
+            app.update();
+            assert_eq!(ink_segments(&mut app), first, "idle frame {frame}");
+            assert_eq!(ink_sizes(&mut app), first_sizes, "idle frame {frame}");
+        }
+        let view = *app.world().resource::<MapView>();
+        app.insert_resource(MapView {
+            center: (view.center + Vec2::new(0.01, 0.0)).clamp(Vec2::ZERO, Vec2::ONE),
+            ..view
+        });
+        app.update();
+        assert_eq!(
+            ink_segments(&mut app),
+            first,
+            "a slide at one zoom redraws nothing"
+        );
+        assert_eq!(ink_sizes(&mut app), first_sizes);
+        app.insert_resource(MapView {
+            zoom: (view.zoom * 2.0).min(4.0),
+            ..view
+        });
+        app.update();
+        let zoomed = ink_segments(&mut app);
+        assert_eq!(
+            zoomed.len(),
+            first.len(),
+            "the same stroke, the same one bar"
+        );
+        assert_ne!(
+            ink_sizes(&mut app),
+            first_sizes,
+            "a zoom rebuilds the pixels longer"
+        );
+    }
+
+    #[test]
+    fn the_map_closing_with_the_button_held_keeps_the_stroke_and_ends_the_pen() {
+        let mut app = ui_app();
+        start_stroke(&mut app, Vec2::splat(0.0), Vec2::new(0.1, 0.0));
+        assert!(app.world().resource::<MapPen>().drawing());
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyM);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset(KeyCode::KeyM);
+        assert!(!map_shown(&mut app), "M closed the map");
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "the closing frame ended the stroke"
+        );
+        let strokes = app.world().resource::<MapStrokes>();
+        assert_eq!(strokes.strokes().len(), 1, "what was drawn is kept");
+        let kept = strokes.points();
+        // The button is still down as far as anything can tell: moving the
+        // pointer adds no point and starts no stroke.
+        point_at(&mut app, Vec2::new(0.3, 0.1));
+        app.update();
+        assert!(!app.world().resource::<MapPen>().drawing());
+        assert_eq!(app.world().resource::<MapStrokes>().points(), kept);
+        assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 1);
+    }
+
+    #[test]
+    fn the_pause_the_death_splash_and_a_cut_scene_end_the_stroke_in_flight() {
+        for phase in [InGamePhase::Paused, InGamePhase::Dead] {
+            let mut app = ui_app();
+            start_stroke(&mut app, Vec2::splat(0.0), Vec2::new(0.1, 0.0));
+            assert!(app.world().resource::<MapPen>().drawing(), "drawing");
+            app.world_mut()
+                .resource_mut::<NextState<InGamePhase>>()
+                .set(phase.clone());
+            app.update();
+            assert!(
+                !app.world().resource::<MapPen>().drawing(),
+                "{phase:?} ended the stroke"
+            );
+            assert_eq!(
+                app.world().resource::<MapStrokes>().strokes().len(),
+                1,
+                "{phase:?} kept what was drawn"
+            );
+        }
+        // A cut scene takes the screen the same way (`OnEnter`, before its
+        // first `Update`).
+        let mut app = ui_app();
+        start_stroke(&mut app, Vec2::splat(0.0), Vec2::new(0.1, 0.0));
+        assert!(app.world().resource::<MapPen>().drawing(), "drawing");
+        app.world_mut()
+            .resource_mut::<NextState<CutScene>>()
+            .set(CutScene::Playing);
+        app.update();
+        assert!(!app.world().resource::<MapPen>().drawing());
+        assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 1);
+    }
+
+    #[test]
+    fn backspace_takes_back_the_last_stroke_and_a_note_owns_it() {
+        let mut app = ui_app();
+        draw_stroke(&mut app, Vec2::splat(0.0), Vec2::new(0.1, 0.0));
+        draw_stroke(&mut app, Vec2::new(-0.2, -0.2), Vec2::new(-0.1, -0.2));
+        assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 2);
+        let last = app.world().resource::<MapStrokes>().strokes()[1].clone();
+        // A note's Backspace pops its letter and takes no stroke back, even in
+        // the frame the key arrives with the key in `ButtonInput` as well. The
+        // click lands on clear paper, away from both strokes.
+        point_at(&mut app, Vec2::new(-0.3, 0.3));
+        play(&mut app, true, &[]);
+        assert!(app.world().resource::<MapDraft>().typing());
+        play(&mut app, false, &key(KeyCode::KeyA, "a"));
+        play(&mut app, false, &[(KeyCode::Backspace, Key::Backspace)]);
+        assert_eq!(note_so_far(&app).as_deref(), Some(""), "Backspace popped");
+        assert_eq!(
+            app.world().resource::<MapStrokes>().strokes().len(),
+            2,
+            "the note owns the key"
+        );
+        play(&mut app, false, &[(KeyCode::Escape, Key::Escape)]);
+        assert!(!app.world().resource::<MapDraft>().typing());
+        // With no note open, Backspace undoes the last stroke.
+        play(&mut app, false, &[(KeyCode::Backspace, Key::Backspace)]);
+        let strokes = app.world().resource::<MapStrokes>();
+        assert_eq!(strokes.strokes().len(), 1);
+        assert_eq!(strokes.strokes()[0].points.len(), 2);
+        assert_ne!(strokes.strokes()[0], last, "the newest went, not the first");
+        // The frame M closes the map with Backspace: nothing is taken back.
+        play(
+            &mut app,
+            false,
+            &[
+                (KeyCode::KeyM, Key::Character("m".into())),
+                (KeyCode::Backspace, Key::Backspace),
+            ],
+        );
+        assert!(!map_shown(&mut app), "M closed the map");
+        assert_eq!(
+            app.world().resource::<MapStrokes>().strokes().len(),
+            1,
+            "the closing frame takes nothing back"
+        );
+        // Closed, Backspace reaches no stroke either.
+        play(&mut app, false, &[(KeyCode::Backspace, Key::Backspace)]);
+        assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 1);
+    }
+
+    #[test]
+    fn a_stroke_ended_at_the_per_stroke_cap_does_not_resume_while_the_button_is_held() {
+        // The stroke's own cap (256 points) ends it with the map's whole budget
+        // (4096) still nearly all free, unlike the last-two-points test: a held
+        // button must still not resume it, and the next press must start a
+        // fresh stroke.
+        let mut app = app();
+        point_at(&mut app, Vec2::splat(0.0));
+        press_left(&mut app);
+        assert!(
+            app.world().resource::<MapPen>().drawing(),
+            "the press started a stroke"
+        );
+        // Back and forth across a frame-tenth of a percent, past the pen's
+        // four-screen-pixel step at this zoom: a point a frame.
+        for step in 0..STROKE_POINTS {
+            let x = if step % 2 == 0 { 0.01 } else { 0.0 };
+            point_at(&mut app, Vec2::new(x, 0.0));
+            app.update();
+            if !app.world().resource::<MapPen>().drawing() {
+                break;
+            }
+        }
+        assert!(
+            !app.world().resource::<MapPen>().drawing(),
+            "the per-stroke cap ended the stroke"
+        );
+        assert_eq!(
+            app.world().resource::<MapStrokes>().strokes().len(),
+            1,
+            "and kept it"
+        );
+        let kept = app.world().resource::<MapStrokes>().points();
+        assert!(
+            kept + STROKE_POINTS <= STROKE_TOTAL_POINTS,
+            "the whole budget is far from spent: {kept} points"
+        );
+        // The button is held: more movement draws nothing.
+        point_at(&mut app, Vec2::new(0.02, 0.0));
+        app.update();
+        assert!(!app.world().resource::<MapPen>().drawing());
+        assert_eq!(app.world().resource::<MapStrokes>().points(), kept);
+        // Released and pressed again, a fresh stroke starts: there is room.
+        release_left(&mut app);
+        app.update();
+        point_at(&mut app, Vec2::new(-0.2, -0.2));
+        press_left(&mut app);
+        assert!(
+            app.world().resource::<MapPen>().drawing(),
+            "a fresh press starts another stroke"
+        );
+        release_left(&mut app);
+        app.update();
+        assert_eq!(
+            app.world().resource::<MapStrokes>().points(),
+            kept,
+            "a one-point stroke is dropped"
+        );
+    }
+
+    /// A colour as CIELAB, for the pen palette's distances.
+    fn lab(colour: Vec3) -> Vec3 {
+        let (x, y, z) = (
+            0.412_456_4 * colour.x + 0.357_576_1 * colour.y + 0.180_437_5 * colour.z,
+            0.212_672_9 * colour.x + 0.715_152_2 * colour.y + 0.072_175_0 * colour.z,
+            0.019_333_9 * colour.x + 0.119_192_0 * colour.y + 0.950_304_1 * colour.z,
+        );
+        let f = |t: f32| {
+            let limit = (6.0_f32 / 29.0).powi(3);
+            if t > limit {
+                t.cbrt()
+            } else {
+                t / (3.0 * (6.0_f32 / 29.0).powi(2)) + 4.0 / 29.0
+            }
+        };
+        let (fx, fy, fz) = (f(x / 0.950_47), f(y), f(z / 1.088_83));
+        Vec3::new(116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz))
+    }
+
+    /// How far apart two colours look to a colour vision, as CIE76 ΔE.
+    fn delta_e76(a: Color, b: Color, vision: [[f32; 3]; 3]) -> f32 {
+        (lab(seen(a, vision)) - lab(seen(b, vision))).length()
+    }
+
+    #[test]
+    fn the_pens_five_colours_are_distinct_and_read_on_its_keyline() {
+        // The five fills, measured under the ordinary eye and the three
+        // dichromacies: every pair is at least ΔE76 15 apart (the worst is sky
+        // blue against bluish green under tritanopia, 16.05). Each fill reads
+        // at least 5:1 off the near-black keyline (the worst is bluish green
+        // under deuteranopia, 5.42:1) and at least 4.5:1 off the fog (the worst
+        // is bluish green under deuteranopia, 4.87:1); the keyline itself is
+        // 8.48:1 off the sampled pale paper. The numbers were measured offline
+        // before the thresholds were chosen.
+        let keyline = ink(KEYLINE);
+        let paper = ink(PAPER);
+        let fog = ink(FOG_SMOKE);
+        assert!(contrast(keyline, paper, VISION[0].1) >= READABLE);
+        for (vision_name, vision) in VISION {
+            for (index, &fill) in crate::world::STROKE_COLOURS.iter().enumerate() {
+                let fill = ink(fill);
+                let on_keyline = contrast(fill, keyline, vision);
+                assert!(
+                    on_keyline >= 5.0,
+                    "colour {index} against the keyline: {on_keyline:.2}:1 under {vision_name}"
+                );
+                let on_fog = contrast(fill, fog, vision);
+                assert!(
+                    on_fog >= 4.5,
+                    "colour {index} over the fog: {on_fog:.2}:1 under {vision_name}"
+                );
+            }
+            let colours = crate::world::STROKE_COLOURS;
+            for (first, a) in colours.iter().enumerate() {
+                for (second, b) in colours.iter().enumerate().skip(first + 1) {
+                    let apart = delta_e76(ink(*a), ink(*b), vision);
+                    assert!(
+                        apart >= 15.0,
+                        "colours {first} and {second} look alike: ΔE76 {apart:.2} under {vision_name}"
+                    );
+                }
+            }
+        }
     }
 }
