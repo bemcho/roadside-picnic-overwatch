@@ -95,7 +95,11 @@ fn place_requested(
                 kind: placement.kind,
             };
             let ground = terrain.mesh_height_at(at);
-            let lure = nearest_anomaly(&field, at, ground);
+            let lure = if placement.kind == PlaceKind::MachineMarch {
+                None
+            } else {
+                nearest_anomaly(&field, at, ground)
+            };
             let route = Route {
                 center: at,
                 radius: Vec2::ZERO,
@@ -123,11 +127,15 @@ fn place_requested(
                         aided,
                     ));
                 }
-                PlaceKind::Machine => {
+                PlaceKind::Machine | PlaceKind::MachineMarch => {
                     let heading = lure
                         .and_then(|lure| (lure - at).try_normalize())
                         .unwrap_or(Vec2::X);
-                    let machine = Machine::marching(heading, MACHINE_SPEED);
+                    let machine = if placement.kind == PlaceKind::Machine {
+                        Machine::lured(heading, MACHINE_SPEED)
+                    } else {
+                        Machine::marching(heading, MACHINE_SPEED)
+                    };
                     spawn_seen(
                         yard,
                         &models,
@@ -336,10 +344,7 @@ mod tests {
                 let machine = spawn(&mut app, Kind::Clawdrone);
                 app.world_mut()
                     .entity_mut(machine)
-                    .insert(Machine::marching(
-                        heading.expect("a heading"),
-                        MACHINE_SPEED,
-                    ));
+                    .insert(Machine::lured(heading.expect("a heading"), MACHINE_SPEED));
             }
         }
         for _ in 0..800 {

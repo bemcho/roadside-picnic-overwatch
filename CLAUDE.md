@@ -191,14 +191,16 @@ add a new key there.
 - `cargo run --profile playtest -- --dump-colliders <FILE>` enters the Zone on
   its own, sweeps a stream anchor over the whole map, writes every posed
   collider pillar to a CSV and quits, leaving the save alone. See **Collision**.
-- `cargo run --profile playtest -- --continue --place <mutt|machine|gun-lock|galosh> <x> <z>`
+- `cargo run --profile playtest -- --continue --place <mutt|machine|machine-march|gun-lock|galosh> <x> <z>`
   (repeatable) and `--orders "x,z x,z ..."` are the playtest-only scene aid
   (`src/playtest_aid.rs`, native only, nothing without the flags): `mutt` and
   `machine` are put down at (x, z) and lured straight into the nearest anomaly
+  (a lured machine bypasses ordinary keep-out steering)
   (it judges them, the remains log keeps the body; each logs a `Playtest aid:` line
   when placed and when its lure ends: taken by which anomaly and body kept, reached
   the centre alive, or downed; a placed Mutt has a spare spawn slot, so its body is a
-  `carcass` like a Zone Mutt's), `gun-lock` is a Mutt standing
+  `carcass` like a Zone Mutt's), `machine-march` stages an ordinary eastbound
+  machine at (x, z) using the shared anomaly avoidance (saves off), `gun-lock` is a Mutt standing
   still in a Perimeter gun's sight, `galosh` puts the real Chapter 1 galosh at
   (x, z) **standing** (keel on the ground, not at its flying altitude) and seats
   the stalker aboard as if F had been pressed (one `Playtest aid:` line; refused

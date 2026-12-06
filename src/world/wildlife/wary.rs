@@ -8,6 +8,8 @@ use bevy::prelude::*;
 
 use crate::world::terrain::lattice_hash;
 use crate::zone::AnomalyDischarged;
+use crate::zone::field::footprint_offset;
+use crate::zone::footprint::Footprint;
 use crate::zone::senses::{Senses, mutt_sense};
 
 /// How near an anomaly going off sends a Mutt bolting, in meters.
@@ -17,34 +19,31 @@ pub(super) const BOLT: f32 = 4.0;
 /// The widest whine radius (a grinder's), and a stride more.
 const WHINE_REACH: f32 = 16.0;
 
-/// An anomaly's keep-out round a Mutt: the Mutt `offset` from the
-/// footprint's axis, which reaches `radius` across the ground and is kept
-/// `keep` meters clear of.
+/// An anomaly's keep-out, in coordinates relative to the creature.
+/// Keep the actual outline and pole segment, not a circular approximation.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Fence {
-    pub offset: Vec2,
-    pub radius: f32,
-    pub keep: f32,
+    center: Vec3,
+    link: Option<Vec2>,
+    footprint: Footprint,
+    keep: f32,
 }
 
 impl Fence {
     /// How deep inside the keep-out a step of `delta` lands (below 0: out).
     fn depth(&self, delta: Vec2) -> f32 {
-        self.radius + self.keep - (self.offset + delta).length()
+        let (offset, _) = footprint_offset(self.center, self.link, delta.extend(0.0).xzy());
+        self.keep - self.footprint.edge(offset)
     }
 }
 
 /// Whether a step of `delta` lands deeper inside a keep-out than the Mutt
 /// stands now: one already inside may step out or along, never in.
 pub(super) fn deeper(fences: &[Fence], delta: Vec2) -> bool {
-    let depth = |delta| {
-        fences
-            .iter()
-            .map(|fence| fence.depth(delta))
-            .fold(0.0, f32::max)
-    };
-    let after = depth(delta);
-    after > 0.0 && after > depth(Vec2::ZERO) + 1e-4
+    fences.iter().any(|fence| {
+        let after = fence.depth(delta);
+        after > 0.0 && after > fence.depth(Vec2::ZERO) + 1e-4
+    })
 }
 
 /// What a Mutt senses of the anomalies around it.
@@ -70,20 +69,36 @@ impl MuttSenses<'_, '_> {
 
     /// What a Mutt standing at `at` senses.
     pub(super) fn sense(&self, at: Vec3) -> Wariness {
-        let mut wary = Wariness::default();
-        for near in self.senses.around(at, WHINE_REACH) {
-            let Some(sense) = mutt_sense(near.hit.kind, near.stir) else {
-                continue;
-            };
-            wary.whining |= near.hit.across < sense.whine;
+        wariness(&self.senses, at)
+    }
+}
+
+impl Wariness {
+    pub(super) fn clear(&self) -> bool {
+        self.fences
+            .iter()
+            .all(|fence| fence.depth(Vec2::ZERO) <= 0.0)
+    }
+}
+
+/// The same live keep-out for Mutts and marching machines.
+pub(super) fn wariness(senses: &Senses, at: Vec3) -> Wariness {
+    let mut wary = Wariness::default();
+    for near in senses.around(at, WHINE_REACH) {
+        let Some(sense) = mutt_sense(near.hit.kind, near.stir) else {
+            continue;
+        };
+        wary.whining |= near.hit.across < sense.whine;
+        if let Some((center, link, footprint)) = senses.field().geometry(near.hit.entity) {
             wary.fences.push(Fence {
-                offset: near.hit.offset,
-                radius: near.hit.offset.length() - near.hit.across,
+                center: center - at,
+                link: link.map(|partner| partner - at.xz()),
+                footprint,
                 keep: sense.keep_out,
             });
         }
-        wary
     }
+    wary
 }
 
 /// Seconds from a Mutt's `count`th whine to its next: 2 to 4, by its home.
@@ -326,8 +341,9 @@ mod tests {
     fn a_step_into_a_keep_out_is_deeper_only_toward_the_anomaly() {
         // A bald 4.5 m across, its keep-out 4 m beyond, the Mutt 9 m out.
         let fences = [Fence {
-            offset: Vec2::new(9.0, 0.0),
-            radius: 4.5,
+            center: Vec3::new(-9.0, 0.0, 0.0),
+            link: None,
+            footprint: Footprint::round(4.5),
             keep: 4.0,
         }];
         assert!(deeper(&fences, Vec2::new(-1.0, 0.0)));
@@ -335,7 +351,7 @@ mod tests {
         assert!(!deeper(&fences, Vec2::new(1.0, 0.0)));
         // Already inside: stepping out, or along, is allowed.
         let inside = [Fence {
-            offset: Vec2::new(6.0, 0.0),
+            center: Vec3::new(-6.0, 0.0, 0.0),
             ..fences[0]
         }];
         assert!(!deeper(&inside, Vec2::new(0.5, 0.0)));

@@ -72,6 +72,16 @@ pub(crate) struct AnomalyField<'w, 's> {
 }
 
 impl AnomalyField<'_, '_> {
+    /// Live footprint geometry, including a linked bolt's partner.
+    pub(crate) fn geometry(&self, entity: Entity) -> Option<(Vec3, Option<Vec2>, Footprint)> {
+        let (_, anomaly, center, link) = self.anomalies.get(entity).ok()?;
+        Some((
+            center.translation(),
+            link.map(|link| link.0),
+            anomaly.footprint(),
+        ))
+    }
+
     /// The anomaly whose edge is nearest `point`, if the Zone holds any.
     #[cfg_attr(
         target_arch = "wasm32",

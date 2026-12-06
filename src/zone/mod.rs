@@ -49,7 +49,7 @@ mod wreck;
 mod wreckage;
 
 #[cfg(test)]
-pub(crate) use anomalies::Sleep;
+pub(crate) use anomalies::{Sleep, Temper};
 pub(crate) use anomalies::barring_bald;
 #[cfg(test)]
 pub(crate) use anomalies::record_found;

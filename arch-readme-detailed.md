@@ -2532,10 +2532,10 @@ spawn long after the Zone opens.
 
 ```mermaid
 flowchart LR
-    CL["WorldClock hours"] --> LA["launch_machines: Waves::due, every 12 h, first on entry"]
+    CL["WorldClock hours"] --> LA["launch_machines: Waves::due, every 3 h, first on entry, six per wave"]
     LA -->|"wave(n): lattice_hash kind, start, heading, speed"| SP["spawn_seen under MachineYard + Machine"]
-    SP --> MA["march_machines: one heading, apply_travel, MotionSound"]
-    MA -->|"x >= PERIMETER_X - 4"| DW["Downed (powers down)"]
+    SP --> MA["march_machines: shared keep-out, eastward legs, apply_travel, MotionSound"]
+    MA -->|"x >= PERIMETER_X - 4 or boxed in"| DW["Downed (powers down)"]
     GUN["fire_turrets"] -->|"hit"| DW
     DW --> FD["fell_downed: fall, lie, sink, despawn"]
     FD -->|"Downed::shot, first frame"| BL["Blast message"]
@@ -2568,12 +2568,14 @@ flowchart LR
 - **Why it waits for `SavedProgress`.** The restore jumps the clock on the
   first in-game frame; a wave sent before it would be followed at once by a
   second.
-- **Why one heading.** The machines are blind: no routing, no collision,
-  water beds walked like dry ground. `wave` only starts them on dry ground
-  (`dry_ground`) and aims every heading (±0.17 rad of east from about x -510)
-  at the guns' stretch, which a test checks with `guarded_span`.
-- **Why `MOST` 15.** The T time-lapse runs the clock 40 times faster, a wave
-  every 18 s; the cap keeps a held key from filling the Zone.
+- **Why eastward legs.** Machines share the Mutts' `wary` keep-outs, read
+  the actual footprints and steer in half-meter legs with a 4 m look-ahead.
+  The seeded heading breaks ties; travel never turns west. A boxed-in or
+  sideways-stalled machine powers down. They still walk water beds like dry
+  ground and head to the guns' stretch, tested against `guarded_span`.
+- **Why `MOST` 36.** Six machines every 3 real minutes (every 4.5 s holding
+  T) means roughly six waves can march at once. Only the ones within 450 m
+  show; the distant ones still simulate and can leave scrap.
 - `preload_wildlife` preloads each creature's whole `Gltf` too: the machines'
   texture is an external KTX2 shared by three files, and a material's
   dependency state does not wait for it.
