@@ -225,15 +225,22 @@ after the same `MapArrows` (`player/mod.rs`), so a held arrow
 slides the map and never also pans the camera; the roam's own keys (P, C), the
 middle drag and the edge panning wait with it, and closing the map with an
 arrow still held roams from where the last slide stopped. The hint line under the map
-names it (`text::MAP_HINT`, "arrows: slide | drag: draw | Backspace: undo",
-94 glyphs, about 902 px of the frame's 1030 px at 1280 x 720). The whole map is one sheet
+names it (`text::MAP_HINT`, "arrows: pan | 1-5: ink | drag: draw | Bksp: undo"). The whole map is one sheet
 (`MapSheet`) inside a clipping frame (`MapFrame`) that `apply_view` sizes and
 slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
 scale with it (16 px at least), text and pins keep their size. While the pointer
 is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
 `PreUpdate` after `InputSystems` and after `UiSystems::Focus`, clearing what it
 takes): the camera does not
-zoom and the click gives no order; with a note open, `map_pins::capture_note_keys`
+zoom and the click gives no order; while no note is open, the map consumes
+top-row digits 1–9 in the same pass: 1–5 select the pen, and none reaches
+the stalker's rolls or the rescue menu. Captured digits stay consumed until
+their physical `KeyboardInput` release, even after the map closes; OS repeat
+presses cannot start a roll or a rescue command. A release the window
+never delivered (Bevy skips its synthesized releases when focus returns in
+the same batch) is forgiven by the next non-repeat press of that digit, which
+starts a new hold and belongs to the game once the map is closed. With a note open,
+`map_pins::capture_note_keys`
 (chained right after it) takes every key press for the note and clears them with
 `reset_all`, so the game sees none of them, and the pointer is the note's too:
 a drag or a stroke already in flight stops when a note opens over it (it is
@@ -255,8 +262,21 @@ the press from the game also clears `pressed`; that is what had stopped every dr
 after one frame). A note is 17 px (`NOTE_SIZE`) bright near-white fill
 (`NOTE_FILL`) over a thick near-black keyline (`KEYLINE`, eight offset copies of
 the text, since a `TextShadow` draws one; all nine copies share one layout and
-are shifted onto their offsets by a post-layout `UiTransform`, so a long note
-wraps on the same word in its outline as in its fill). A note lies one layer
+are shifted onto their offsets by `UiTransform`, which does not affect wrapping,
+so a long note wraps on the same word in its outline as in its fill). Notes
+are measured against the visible inner frame (maximum width = frame width
+minus two 4 px `NOTE_EDGE` margins, with a one-em minimum for tiny frames),
+wrapping on words or characters. Before UI layout in PostUpdate, `place_notes`
+uses the preceding layout's frame and label sizes and `note_origin` to position
+all nine copies to the right of their pin if they fit, otherwise to its left
+or clamped in both axes. A note at the bottom lifts above the pin; if its
+wrapped height exceeds the frame, it starts at the top and the excess is
+clipped. Each copy's persistent `UiTransform` is the placement plus its
+immutable keyline offset, updated only when different; Bevy's layout builds
+the global transform from it. Panning and resizing reposition existing labels
+without rewriting idle transforms; a resize lags by one layout frame, and a
+changed wrap settles on the frame following its measurement. Off-frame pins
+hide their notes. A note lies one layer
 above the whole map overlay (`map_pins::NOTE_LAYER`, the overlay's own 10 plus
 one), so the palette's swatches in the frame's bottom-left corner - chrome at
 the overlay's layer - can never hide it; a left press on a swatch is still the
@@ -265,8 +285,8 @@ keyline, not an opaque plate, so a swatch under one is still seen and clicked.
 `draw_pins` redraws only
 when the map opens or the pins or the open note box change, and nothing else
 marks them on an idle frame: `capture_note_keys` takes the draft mutably only
-when a key press arrives (its `reset_all` and its drain of the
-`KeyboardInput` queue stay unconditional while a note is open) and a drag held
+when a key press arrives (its `reset_all` stays unconditional while a note is open, and it drains the
+`KeyboardInput` queue even while the map is closed to catch digit releases) and a drag held
 still writes neither the view nor the pin, so an idle open map rebuilds nothing.
 A found anomaly's pencilled name (13 px, `PENCIL_NAME`) wears
 the same two tones, but it is drawn in the pencil layer under the fog, so it
@@ -296,7 +316,7 @@ the click) starts a stroke in the pen's colour - only a press whose button is
 still down in that frame, so a press and release delivered together start
 nothing - a drag draws it, and the release
 keeps it. Five swatches at the frame's bottom-left (`SWATCH` 24 px, 6 px apart)
-choose the colour, one of Okabe and Ito's bright set (`world::STROKE_COLOURS`:
+or the keys 1–5 in the same order choose the colour, one of Okabe and Ito's bright set (`world::STROKE_COLOURS`:
 orange #E69F00, sky blue #56B4E9, bluish green #009E73, yellow #F0E442, reddish
 purple #CC79A7); the chosen one wears a 2 px near-white border and a 2 px
 keyline ring, and the choice is a resource (`map_pen::MapPen`) kept across the
