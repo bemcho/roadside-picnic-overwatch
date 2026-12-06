@@ -225,15 +225,6 @@ pub(super) fn map_input(
     } else {
         None
     };
-    // The stroke under the pointer, for the right click: a pin wins when both
-    // are there. Read before the stroke in flight ends, so a right click while
-    // drawing rubs out a stroke already on the map, never the one it is about
-    // to commit.
-    let stroke = if pin.is_none() && on_sheet(share) {
-        map_pen::stroke_near(&strokes, &view, size, at * size, STROKE_REACH)
-    } else {
-        None
-    };
     if mouse.just_pressed(MouseButton::Left) {
         if !typing {
             if let Some(colour) = map_pen::swatch_at(at * size, size) {
@@ -252,6 +243,15 @@ pub(super) fn map_input(
         mouse.reset(MouseButton::Left);
     }
     if mouse.just_pressed(MouseButton::Right) {
+        // The stroke under the pointer, for the right click: a pin wins when
+        // both are there. Read before the stroke in flight ends, so a right
+        // click while drawing rubs out a stroke already on the map, never the
+        // one it is about to commit.
+        let stroke = if pin.is_none() && on_sheet(share) {
+            map_pen::stroke_near(&strokes, &view, size, at * size, STROKE_REACH)
+        } else {
+            None
+        };
         // Any right click ends the stroke in flight: a note that may open takes
         // the pointer, and a rub-out is the map's act too. The pin goes, with
         // the drag on it (a stale index would shove whichever pin is later
