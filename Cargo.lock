@@ -3237,7 +3237,7 @@ dependencies = [
 [[package]]
 name = "gt_gpu"
 version = "0.1.0"
-source = "git+file:///home/bemcho/Projects/RustWorld/rust-game-template?rev=8d352397488a65964543b38e4b90729f22f72606#8d352397488a65964543b38e4b90729f22f72606"
+source = "git+https://github.com/bemcho/rust-game-template?rev=8d352397488a65964543b38e4b90729f22f72606#8d352397488a65964543b38e4b90729f22f72606"
 dependencies = [
  "bevy",
  "wgpu-types",
@@ -3246,7 +3246,7 @@ dependencies = [
 [[package]]
 name = "gt_playtest"
 version = "0.1.0"
-source = "git+file:///home/bemcho/Projects/RustWorld/rust-game-template?rev=8d352397488a65964543b38e4b90729f22f72606#8d352397488a65964543b38e4b90729f22f72606"
+source = "git+https://github.com/bemcho/rust-game-template?rev=8d352397488a65964543b38e4b90729f22f72606#8d352397488a65964543b38e4b90729f22f72606"
 dependencies = [
  "bevy",
 ]
@@ -3254,7 +3254,7 @@ dependencies = [
 [[package]]
 name = "gt_save"
 version = "0.1.0"
-source = "git+file:///home/bemcho/Projects/RustWorld/rust-game-template?rev=8d352397488a65964543b38e4b90729f22f72606#8d352397488a65964543b38e4b90729f22f72606"
+source = "git+https://github.com/bemcho/rust-game-template?rev=8d352397488a65964543b38e4b90729f22f72606#8d352397488a65964543b38e4b90729f22f72606"
 dependencies = [
  "bevy",
  "ron",
