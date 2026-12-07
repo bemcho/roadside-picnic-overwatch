@@ -17,7 +17,7 @@ of `todo-issues.md`, delete that entry there in the same commit.
   **Evidence (2026-12-02 and 2026-12-05):**
   - 2026-12-02 (`8695370`, playtest build, RTX 2060/Vulkan, NVIDIA 595.99): five scratch-save runs (a temporary F10 hook put the seated car within 0.32 m of the original wreck, jelly row 9 killed it, respawn at `(840, -108)`, quit with Q), a seated no-death control, an instrumented control and one run under glibc's debug allocator all exited 0. Their scripts and logs were in that worktree's ignored `target/playtest/quit-repro/` and may be gone.
   - 2026-12-05 (`4948807`): of the 93 queue walks that left a `walk/game.log` (`~/.local/state/roadside-queue/*/walk/game.log`; glibc writes its abort message to stderr, which `walk.sh` redirects there, and `walk.sh` fails a walk whose game exits non-zero), none holds a glibc message, and every walk that reached the F12 quit exited 0. Among them are 4 that hit the respawn OOM burst and `gpu_scans::recovery` ("dropped N UHD scans") and 3 that held the scans from a death to its respawn (walk ids `e9b9d1a1`, `e1c18053`, `94f6bd63`, `e4e434e6`, then `8e85ffe1`, `04c8913a`, `a10933ea`). So the render-error recovery is not sufficient on its own.
-  - The two walks of this round (playtest `f5c2a377`, release `85f16bad`, both `--car` at the Garage apron facing the jelly pit, F, hold W, stay) quit with exit 0 but staged **no death**: from two different starts the car stopped at exactly (-215.7, 184.5), about 1.5 m short of the pit (the original wreck lay at (-214.4, 185.2)), so a solid stops it (probably the Garage scan's pillars, `world/pillars/uhd_landmark_garage.rs`; unchecked). The jelly-stay death cannot be staged by driving from the west on this main; use a hook, or another approach. The car death at bald 0 stages fine (the `oom-respawn` report's bulk recipe, `/home/bemcho/Projects/Hobby/rp-wt/reports/oom-respawn.md`). A walk's `game.log` has no death or respawn line: read the PNGs or the `frames.csv` camera height to see one.
+  - The two walks of this round (playtest `f5c2a377`, release `85f16bad`, both `--car` at the Garage apron facing the jelly pit, F, hold W, stay) quit with exit 0 but staged **no death**: from two different starts the car stopped at exactly (-215.7, 184.5), about 1.5 m short of the pit (the original wreck lay at (-214.4, 185.2)), so a solid stops it (probably the Garage scan's pillars, `world/pillars/uhd_landmark_garage.rs`; unchecked). The jelly-stay death cannot be staged by driving from the west on this main; use a hook, or another approach. The car death at bald 0 stages fine (the `oom-respawn` report's bulk recipe, `~/Projects/Hobby/rp-wt/reports/oom-respawn.md`). A walk's `game.log` has no death or respawn line: read the PNGs or the `frames.csv` camera height to see one.
   - Code, excluded by reading: the game's only `unsafe` is `src/assets/gpu_scans/vram.rs` (two read-only Vulkan memory-budget queries, repeated every `READ_EVERY` seconds on the main thread while the render thread runs; thread-safe per the Vulkan spec, and its writes land in stack structs with the count clamped to `MAX_MEMORY_HEAPS`); there is no `extern`, `transmute`, raw allocation, custom allocator or `Drop` impl in the game, and no thread of its own, so a heap overrun by game code is out unless a dependency is unsound. The quit is stock Bevy (`AppExit`, then the App and World drop); the one game-side exit hook is the autosave on `AppExit` (`save/mod.rs`, safe Rust).
   - Not excluded: the audio backend at drop (cpal 0.17.3, alsa 0.11, rodio 0.22.2), the NVIDIA driver at device teardown after heavy allocation churn (deaths, respawns, scan eviction), winit/X11 teardown.
   **Next, when it shows again:** keep `game.log` and get a backtrace (a hand run of `target/playtest/roadside-picnic` under `gdb -batch -ex run -ex bt`, or `ulimit -c unlimited` with a core pattern that writes a file: this machine's pipes cores to apport, which kept nothing for the game); repeat at least ten death, respawn, quit runs with `MALLOC_CHECK_=3` and `MALLOC_PERTURB_` set (the queue's walks cannot pass environment variables to the game); try one run with a silent or absent audio device. If ten such runs stay clean and nothing aborts for a month, close the item.
@@ -53,28 +53,28 @@ of `todo-issues.md`, delete that entry there in the same commit.
 
 **Agent 2:** A1–A6 are verified; A5's controlled roll and A6's interruptible
 pickup evidence are in
-`/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A5-A6-factory/`.
+`~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A5-A6-factory/`.
 A4's headroom/crouch, responsive jump and scratch-save restore evidence is in
-`/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A4/README.md`;
+`~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A4/README.md`;
 A3's paired gait/audio proof is under the 2026-12-04 Avatar A3 review.
 **A12** is complete as an opt-in sandbox only; its recorded evidence and
 limitations are in
-`/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A12/report.md`.
+`~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A12/report.md`.
 A8's native playable-world collision bridge is implemented; its targeted tests
 exercise actual terrain and thin-pillar contacts, moving sources and retention
 through the scenery streamer. A8 evidence:
-`/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A8-factory/`.
+`~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A8-factory/`.
 A9's explicit native playable knockdown and supported recovery now use
 the shared A12 rig and A8 collision. Its staged evidence is in
-`/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A9-factory/`.
+`~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A9-factory/`.
 A10's native automatic vehicle/landing impact and lifecycle integration uses
 the normal movement controllers, bounded autonomous yielding/clearance and
 the existing save format. Its evidence and retained iterations are in
-`/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A10-factory/`.
+`~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A10-factory/`.
 A11 completed integrated acceptance on 2026-12-05: the strict project
 gate and 21 stock release matrix scenes passed; the matched performance
 comparison, scope limits and actual inventory proof are recorded in
-`/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-05-avatar-A11-factory/`.
+`~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-05-avatar-A11-factory/`.
 
 Approved direction (2026-12-01): **very crisp, responsive controls first**; animation follows accepted movement, physical ragdolls only for involuntary knockdowns/falls. Mud changes capability and visible effort. Use the separately delivered carried inventory as the load input; **do not add inventory, hiding/stashes, trading or upgrades in the avatar work**. The stock capacity is four small and one large slot; mixed inventory is supported. Missing inventory means empty load, and the opt-in normalized load fixture is for measurement only. Ragdolls do not depend on inventory, and nothing automatically unloads at the Institute: illegal expeditions, guards and guns remain dangerous. Keep the existing bog task's 0.5x walking/no-run rule in one shared effort policy, not a second stacked slowdown.
 
@@ -122,7 +122,7 @@ the technical reference for the shared rig and the impact adapters.
 
 - [ ] **[agent-1]** **A rendering Out-of-Memory at a close zoom just after entering the Zone (intermittent).** Found 2026-12-06 in a round 7 walk (round7 `51d65d6`, pwq walk `38d67cb0a46447c5887621f7815a3a6d`): `-x -912 -z -656.5 --hour 12 --extra 'chapter1 done|finished 1' -- --continue --survey-all`, inputs `sleep:12 scroll:7 sleep:2 shot:a ...`; the first close shot logged one `Caught rendering error: Out of Memory` and a run of `Validation Error` lines with 5607 MiB in use, the frames stayed fine. Not reproduced: the same walk passed on round 7 (`f5645dc7e42e4d5eb1b5cef678c0c1a8`) and on main (`230067e24ccc440bb2a307310098ee1a`), so 1 in 3. Unlike the respawn burst above there is no death or teleport: the zoom-in right after the load admits the near scans. Read the failed run's `frames.csv` around 17:31:55 (admissions and vram_mb) before guessing. **Check:** ten runs of that walk log no render error.
 
-- [ ] **[agent-1]** **A direct test for the particle anchors' checkpoint clearance.** The round 7 integration review (2026-12-06, `/home/bemcho/Projects/Hobby/rp-wt/reports/launch-anomaly-remains-attempt1-194046-x68a17aj/result.md`, N2) found that `src/world/dressing/tests.rs` cannot tell `near_wall_or_checkpoint(at, 0.0)` from `0.01` (`src/world/dressing/bake.rs`, round7 `035e230`): the nearest real anchor is 22.1 m from the Perimeter. Add a test with an anchor inside a checkpoint that fails with 0.0 and passes the check with 0.01.
+- [ ] **[agent-1]** **A direct test for the particle anchors' checkpoint clearance.** The round 7 integration review (2026-12-06, `~/Projects/Hobby/rp-wt/reports/launch-anomaly-remains-attempt1-194046-x68a17aj/result.md`, N2) found that `src/world/dressing/tests.rs` cannot tell `near_wall_or_checkpoint(at, 0.0)` from `0.01` (`src/world/dressing/bake.rs`, round7 `035e230`): the nearest real anchor is 22.1 m from the Perimeter. Add a test with an anchor inside a checkpoint that fails with 0.0 and passes the check with 0.01.
 
 ## Very low priority
 
