@@ -618,9 +618,12 @@ rust-game-template repo, each in `Cargo.toml` as
 - **Bumping:** commit in the template and merge to its main (its gate), change
   all three `rev`s together, run `cargo update -p gt_gpu -p gt_save -p gt_playtest`,
   then the Roadside gate.
-- **Working on both repos at once:** add this to `.cargo/config.toml`, one path
-  entry per crate you are changing. Never commit it (nor the `Cargo.lock` change
-  it makes), and never put a path dependency in `Cargo.toml`.
+- **Working on both repos at once:** put this patch in a file outside git, such
+  as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
+  pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
+  committed `.cargo/config.toml`: a dirty checkout is refused by `pwq` and the
+  patch could slip into a commit. Never commit the `Cargo.lock` change it makes,
+  and never put a path dependency in `Cargo.toml`.
 
 ```toml
 [patch."file:///home/bemcho/Projects/RustWorld/rust-game-template"]
