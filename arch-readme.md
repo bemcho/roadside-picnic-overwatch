@@ -139,13 +139,13 @@ and writes nothing.
 
 `gt_playtest`, `gt_gpu` and `gt_save` come from the
 rust-game-template repo, each in `Cargo.toml` as
-`git = "file:///home/bemcho/Projects/RustWorld/rust-game-template"` at
+`git = "https://github.com/bemcho/rust-game-template"` at
 `rev = "8d352397488a65964543b38e4b90729f22f72606"` (tagged
 `roadside-pin-2026-12-07` there, so it stays reachable).
 
-- **Bumping:** commit in the template and merge to its main (its gate), change
-  all three `rev`s together, run `cargo update -p gt_gpu -p gt_save -p gt_playtest`,
-  then the Roadside gate.
+- **Bumping:** commit in the template, merge to its main (its gate) and push it,
+  so GitHub has the commit; change all three `rev`s together, run
+  `cargo update -p gt_gpu -p gt_save -p gt_playtest`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -154,10 +154,10 @@ rust-game-template repo, each in `Cargo.toml` as
   and never put a path dependency in `Cargo.toml`.
 
 ```toml
-[patch."file:///home/bemcho/Projects/RustWorld/rust-game-template"]
-gt_gpu = { path = "/home/bemcho/Projects/RustWorld/rust-game-template/crates/gt_gpu" }
-gt_playtest = { path = "/home/bemcho/Projects/RustWorld/rust-game-template/crates/gt_playtest" }
-gt_save = { path = "/home/bemcho/Projects/RustWorld/rust-game-template/crates/gt_save" }
+[patch."https://github.com/bemcho/rust-game-template"]
+gt_gpu = { path = "/path/to/rust-game-template/crates/gt_gpu" }
+gt_playtest = { path = "/path/to/rust-game-template/crates/gt_playtest" }
+gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
 ```
 
 ## Bird's-eye runtime graph
