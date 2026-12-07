@@ -4533,8 +4533,9 @@ the stalker stands still.
   (`ctt_arguments("depth")`), full mip chains; their PNG sources stay in the
   assets workspace.
 - **RAM and GPU** (`src/assets/ram_source.rs`, `src/assets/gpu_scans.rs`,
-  `gpu_scans/{vram,tier}.rs`, `src/launch.rs`, `src/gpu_check.rs`):
-  at start (`PreStartup`, native only) `gpu_check` logs one `GPU: using <adapter>
+  `gpu_scans/{vram,tier}.rs`, `src/launch.rs`, `src/render/mod.rs`):
+  at start (`PreStartup`, native only) the GPU check (`gt_gpu::GpuCheckPlugin`
+  with the game's texts, `render::gpu_check`) logs one `GPU: using <adapter>
   (<type>); the machine's display devices: ...` line, the adapter wgpu chose
   next to the display-class PCI devices in `/sys/bus/pci/devices` (independent
   of any driver, so an NVIDIA card whose Vulkan driver is broken still shows).
@@ -4543,12 +4544,12 @@ the stalker stands still.
   adapter (the message names both GPUs and says to try `nvidia-smi`; a "version
   mismatch" means reboot after a driver update); a non-discrete adapter alone
   runs with a logged warning (Modest tier); a discrete adapter runs. A bail
-  prints the message to stderr and the log, shows it with `zenity`, `kdialog`
+  prints the message to stderr and the log, shows it on Linux with `zenity`, `kdialog`
   or `notify-send` (best effort; the first that starts is left running) and
   quits after that first update with an error code, before the Zone is built.
   `--allow-slow-gpu` or `ROADSIDE_ALLOW_SLOW_GPU=1` turns the bail into a
   warning. There is no FPS backstop or benchmark, and no check on macOS or the
-  web build (the module follows the cfg of the direct `wgpu` dependency).
+  web build (the check follows the cfg of the direct `wgpu` dependency).
   Behind the splash the `ram://` asset source reads every streamed UHD scan
   (the 46 in `world::uhd_files`: the three trees, the plants, the sites
   nearest the hangar first, then the showcase's six artifact scans; on
@@ -4734,18 +4735,19 @@ the stalker stands still.
   `a_quiet_frame_leaves_the_scan_columns_empty`,
   `the_camera_cell_reads_nan_without_a_camera` (`frame_trace.rs`); the file
   and the flag are tested in `gt_playtest`.
-  *GPU governor* (`src/render/{gpu_time,governor}.rs`): the card's size picks
+  *GPU governor* (`gt_gpu`'s `GpuGovernorPlugin`, on Roadside's ladder and
+  glue in `src/render/governor.rs`): the card's size picks
   where quality starts; the time the GPU actually spends per frame moves it.
   `RenderDiagnosticsPlugin` stays on for its timestamp queries (pipeline
-  statistics are disabled in `main.rs`), and `read_gpu_frame_time` sums the
+  statistics are disabled in `main.rs`), and `gt_gpu` sums the
   newest frame's top-level `render/<pass>/elapsed_gpu` spans, every view's
-  (`GpuFrameTime`). GPU utilization cannot judge headroom: under vsync a frame
+  (`gt_gpu::GpuFrameTime`). GPU utilization cannot judge headroom: under vsync a frame
   that needs 20 ms of a 16.7 ms refresh waits for the next one and the GPU
-  idles 40% of the time. `govern_gpu_quality` (in game, `InGamePhase::Running`)
+  idles 40% of the time. The governor (in game, `InGamePhase::Running`)
   judges each 1 s window's mean GPU time against the frame budget: the
   primary monitor's refresh interval, never shorter than 60 FPS's (a 144 Hz
   panel is judged at 60) and 60 FPS where unknown or without vsync,
-  lengthened to the main app's own CPU time per frame (`MainCpuTime`, First
+  lengthened to the main app's own CPU time per frame (First
   to Last) up to twice that interval, since GPU work inside a CPU-bound frame
   costs no frame rate; `--target-fps <N>` replaces all of that (30 on a weak
   card spends its GPU on quality at 30 FPS). Five windows in a row under 85%
@@ -4762,11 +4764,11 @@ the stalker stands still.
   formerly named Ultra), and Ultra-only Precision (4, 8192, 2.0).
   They change without compiling a pipeline: cascades are uniforms
   (`fit_view_to_zoom` refits them on a step), the map size is a texture in
-  Bevy's per-frame cache (`size_shadow_maps`). Filtering, MSAA and HDR would
+  Bevy's per-frame cache (sized by `gt_gpu` from the rung's `shadow_map_size`). Filtering, MSAA and HDR would
   recompile every material and are not knobs; the tier's own effects (the
   Golden Sphere's) are built on entering the Zone and stay as settled. Modest
   and Strong start at Balanced, Exceptional at High, Ultra at Extended
-  (`start_level`). Ultra also starts with 2048 px point-light shadow maps
+  (`start_level`; `start_shadows` hands it to `gt_gpu` as `QualityStart`). Ultra also starts with 2048 px point-light shadow maps
   (1024 px otherwise). Only Ultra may climb to Precision: 4 × 8192² × 4
   bytes for one directional light's D32 maps is 4 × 256 MiB = 1 GiB,
   versus 256 MiB at Extended. The guard requires a live driver reading and
@@ -4784,13 +4786,21 @@ the stalker stands still.
   scans pending at the reading plus admissions and positive size
   corrections since then. A scan landing or leaving cannot give that
   room back against an older reading.
-  On the step up in Update, the governor reserves the growth against
+  `cap_shadows` (PreUpdate, every frame, any phase) keeps `gt_gpu`'s
+  `QualityCeiling` at Precision only on Ultra while that room holds, else at
+  Extended, writing it only when it changes.
+  On the step up (`QualityStepped`, PostUpdate, the step's frame)
+  `hold_precision_room` reserves the growth against
   the live scan budget (including prefill and the stuck-free retry in Last),
-  bounding even a stale scan budget by the measured headroom. While at
-  Precision it rechecks room every frame, including without fresh GPU
+  bounding even a stale scan budget by the measured headroom. If that reserve
+  fails (a scan measured larger since `cap_shadows` found the room), it lowers
+  the ceiling to Extended at once and `gt_gpu` steps back the next frame.
+  While at
+  Precision `cap_shadows` renews the reserve every frame, including without fresh GPU
   timestamps or while paused. If the reserve no longer fits (including
-  when measured usage plus margin exceeds the live budget), it steps
-  back to Extended and bars Precision with the usual 60–480 s backoff.
+  when measured usage plus margin exceeds the live budget), it lowers the
+  ceiling to Extended: `gt_gpu` steps back that frame and bars Precision with the
+  usual 60–480 s backoff, and `hold_precision_room` releases the reserve.
   The existing contraction path evicts unwanted resident scans as needed.
   The reserve stays until a fresh scan budget accounts for retained maps;
   repeated descriptor allocations can still overshoot before a reading
@@ -4799,29 +4809,30 @@ the stalker stands still.
   not an out-of-memory guarantee: the net under it is the out-of-memory
   recovery (`recovery.rs`), which clears Bevy's texture cache, drops the UHD
   scans and renders on (three recoveries a minute at most).
-  `--gpu-tier` pins the level at the forced tier's start (the governor does
-  not run). The log says `GPU: shadows start at Balanced` and each step,
-  `GPU: shadows Balanced -> High (frame budget 16.7 ms)`. When the NVIDIA
+  `--gpu-tier` pins the level at the forced tier's start (`gt_gpu`'s `pin`:
+  the governor, the ceiling and the reserve do not run; `gt_gpu`'s
+  `--gpu-quality <N>` pin is accepted but replaced by this one, so it has no
+  effect). The log says
+  `GPU: shadows start at Balanced` and each step,
+  `GPU: shadows Balanced -> High (frame budget 16.7 ms)`; a VRAM step down
+  logs the reason, `GPU: VRAM budget lowers the shadows ceiling to Extended`,
+  and then the one step line, `gt_gpu`'s
+  `GPU: shadows Precision -> Extended (shadows ceiling 4)`. When the NVIDIA
   driver holds low clocks (P3/P5) GPU times read 25-40% higher and the
   governor steps down; "Prefer Maximum Performance" is the remedy. Tests:
-  `sustained_headroom_steps_up_one_level_at_a_time`,
-  `between_the_thresholds_the_level_holds`,
-  `sustained_overrun_steps_down_to_low_and_no_further`,
-  `a_frame_late_for_another_reason_does_not_step_up`,
-  `a_frame_a_little_late_still_has_headroom`,
-  `a_single_window_over_between_headroom_resets_the_count`,
-  `samples_right_after_a_step_are_dropped`,
-  `a_level_that_failed_is_barred_and_backs_off`,
-  `a_level_that_held_long_before_failing_is_barred_the_least`,
-  `the_budget_is_the_refresh_interval_but_never_past_60_fps`,
-  `a_target_frame_rate_replaces_the_display_and_the_cpu_frame`,
-  `a_cpu_bound_frame_lends_the_gpu_its_time_down_to_30_fps`,
+  the governor's thresholds, bars, budget, GPU time and flags are tested in
+  `gt_gpu`; Roadside's in `governor.rs`:
   `each_tier_starts_at_its_level`,
+  `the_shadows_start_at_the_tiers_level_without_a_climb`,
   `balanced_shadows_are_the_games_look_before_the_governor`,
-  `the_level_sets_the_cascade_count_and_reach`, `a_forced_tier_pins_the_level`,
-  `the_shadows_start_at_the_tiers_level` (`governor.rs`), the four in
-  `gpu_time.rs` and `a_target_frame_rate_parses_and_a_bad_one_is_ignored`
-  (`launch.rs`). Measured on the T1200 proxy (RTX 2060, `--vram 4`,
+  `the_level_sets_the_cascade_count_and_reach`,
+  `only_ultra_with_memory_headroom_can_climb_to_precision`,
+  `precision_is_reserved_with_the_step_up_and_released_with_the_step_down`,
+  `a_failed_reserve_on_the_step_up_lowers_the_ceiling`,
+  `precision_falls_back_on_a_contracted_budget_without_timing_samples`,
+  `precision_reserves_overlapping_arrays_before_a_headlamp_toggle`,
+  `retained_precision_arrays_contract_scan_budget_and_step_down`,
+  `point_maps_only_grow_on_ultra` and `a_forced_tier_pins_the_level`. Measured on the T1200 proxy (RTX 2060, `--vram 4`,
   `vram-hog --leave 4`, the junction walk in the playtest window, 2026-12-01):
   GPU time at Low 10.4 ms, Balanced 10.5, Extended 10.6 (median; the main
   opaque pass dominates, so the shadows' range is small at this size); a

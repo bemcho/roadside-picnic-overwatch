@@ -11,11 +11,11 @@
 //! `shadows` the GPU governor's shadow level (0 Low to 5 Precision).
 
 use bevy::prelude::*;
+use gt_gpu::{GpuFrameTime, GpuQuality};
 use gt_playtest::{FrameTracePlugin, FrameTraceSystems, TraceColumns};
 
 use crate::assets::gpu_scans::{GpuScans, ScanTraffic, admit_scans};
 use crate::player::PlayerCamera;
-use crate::render::{GpuFrameTime, GpuQuality};
 use crate::states::AppState;
 
 /// The columns after `frame_index,elapsed_s`, which `gt_playtest` fills.
@@ -65,7 +65,7 @@ fn fill_frame_columns(
         &traffic,
         gpu.ms.filter(|_| gpu.fresh),
         scans.driver_usage().map(|bytes| bytes >> 20),
-        quality.level(),
+        quality.level,
     );
     for (name, cell) in COLUMNS.into_iter().zip(cells) {
         columns.set(name, cell);

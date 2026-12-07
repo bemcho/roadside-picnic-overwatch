@@ -3235,6 +3235,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gt_gpu"
+version = "0.1.0"
+source = "git+file:///home/bemcho/Projects/RustWorld/rust-game-template?rev=8d352397488a65964543b38e4b90729f22f72606#8d352397488a65964543b38e4b90729f22f72606"
+dependencies = [
+ "bevy",
+ "wgpu-types",
+]
+
+[[package]]
 name = "gt_playtest"
 version = "0.1.0"
 source = "git+file:///home/bemcho/Projects/RustWorld/rust-game-template?rev=8d352397488a65964543b38e4b90729f22f72606#8d352397488a65964543b38e4b90729f22f72606"
@@ -5315,6 +5324,7 @@ dependencies = [
  "ash",
  "avian3d",
  "bevy",
+ "gt_gpu",
  "gt_playtest",
  "naga",
  "rustix 1.1.6",
