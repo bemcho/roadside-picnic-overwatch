@@ -72,6 +72,9 @@ pub const LADDER: [ShadowLevel; 6] = [
 pub const BALANCED: usize = 2;
 const TOP: usize = LADDER.len() - 1;
 const EXTENDED: usize = TOP - 1;
+/// Why the ceiling drops under Precision. `gt_gpu` logs the step itself, so
+/// this line must not read like one (`GPU: shadows A -> B`).
+const NO_PRECISION_ROOM: &str = "GPU: VRAM budget lowers the shadows ceiling to Extended";
 
 /// Bevy allocates one D32 texture array shared across views, including spot
 /// maps.
@@ -250,19 +253,23 @@ fn cap_shadows(
             scans.shadow_room(bytes, cap)
         }
     });
-    if quality.level == TOP && !room {
-        info!("GPU: shadows Precision -> Extended (VRAM budget)");
+    let changed = ceiling.set_if_neq(QualityCeiling(if room { TOP } else { EXTENDED }));
+    if changed && quality.level == TOP {
+        info!("{NO_PRECISION_ROOM}");
     }
-    ceiling.set_if_neq(QualityCeiling(if room { TOP } else { EXTENDED }));
 }
 
 /// Takes Precision's room in the frame the governor steps up to it, and lets
-/// it go on the step down, before that frame's scan admission (`Last`).
+/// it go on the step down, before that frame's scan admission (`Last`). A
+/// scan measured larger since `cap_shadows` found the room (or a light
+/// switched on) can leave none: the ceiling then drops at once, and the
+/// governor steps back next frame.
 fn hold_precision_room(
     mut steps: MessageReader<QualityStepped>,
     launch: Option<Res<LaunchOptions>>,
     casters: ShadowCasters,
     mut scans: Option<ResMut<GpuScans>>,
+    mut ceiling: ResMut<QualityCeiling>,
 ) {
     let cap = launch.and_then(|launch| launch.vram_gb);
     for step in steps.read() {
@@ -270,9 +277,11 @@ fn hold_precision_room(
             continue;
         };
         if step.to == TOP {
-            // `cap_shadows` found the room this frame. Should a light switched
-            // on since need more, the next frame's renewal fails and steps down.
-            scans.reserve_shadows(casters.precision_bytes(), cap);
+            if !scans.reserve_shadows(casters.precision_bytes(), cap)
+                && ceiling.set_if_neq(QualityCeiling(EXTENDED))
+            {
+                warn!("{NO_PRECISION_ROOM}");
+            }
         } else if step.from == TOP {
             scans.release_shadows();
         }
@@ -288,6 +297,7 @@ mod tests {
     use bevy::platform::time::Instant;
     use bevy::state::app::StatesPlugin;
     use bevy::time::TimeUpdateStrategy;
+    use gt_gpu::GovernorSystems;
 
     use super::*;
     use crate::assets::gpu_scans::{VramReading, tests::fake_loaded};
@@ -419,9 +429,12 @@ mod tests {
                 EXTENDED
             };
             assert_eq!(ceiling(&app), allowed, "{tier:?}");
-            assert!(
-                run(&mut app, 3.0, Some(HEADROOM_MS)).is_empty(),
-                "{tier:?} holds its start for the first seconds"
+            // Headroom earns the first step after five seconds, one rung up
+            // from the start: a start that had already climbed would not.
+            assert_eq!(
+                run(&mut app, 8.0, Some(HEADROOM_MS)),
+                [start_level(tier) + 1],
+                "{tier:?}"
             );
         }
     }
@@ -509,6 +522,34 @@ mod tests {
             }
         }
         assert!(released, "now at {}", level(&app));
+    }
+
+    #[test]
+    fn a_failed_reserve_on_the_step_up_lowers_the_ceiling() {
+        let mut card_scans = roomy_scans();
+        fake_loaded(&mut card_scans, "a", GIB, 0.0);
+        let mut app = game_on(TierLevel::Ultra, false, card_scans);
+        // `cap_shadows` found the room in PreUpdate; between the governor's
+        // step and the reserve in PostUpdate the scan measures larger, as
+        // `measure_scans` can find it.
+        app.add_systems(
+            Update,
+            (|quality: Res<GpuQuality>, mut scans: ResMut<GpuScans>| {
+                if quality.level == TOP {
+                    scans.measured("a", Some(3 * GIB));
+                }
+            })
+            .after(GovernorSystems),
+        );
+        assert!(!climb_to_precision(&mut app), "no room left to reserve");
+        assert_eq!((level(&app), ceiling(&app)), (TOP, EXTENDED));
+        frame(&mut app, None);
+        assert_eq!(level(&app), EXTENDED);
+        assert!(!scans_of(&mut app).shadows_reserved());
+        assert_eq!(
+            app.world().resource::<DirectionalLightShadowMap>().size,
+            LADDER[EXTENDED].map_size
+        );
     }
 
     #[test]

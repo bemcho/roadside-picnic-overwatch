@@ -187,6 +187,9 @@ line of its own under it).
   whether it has hardware ray tracing) and pins the sun's shadows at its
   starting level; otherwise the GPU governor steps them with the GPU time
   each frame takes. See **RAM and GPU**.
+- `cargo run --release -- --gpu-quality <N>` is `gt_gpu`'s level pin: accepted
+  (a bad value warns) but without effect here, as `--gpu-tier`'s pin replaces
+  it, and without `--gpu-tier` nothing is pinned. Use `--gpu-tier`.
 - `cargo run --release -- --allow-slow-gpu` (or `ROADSIDE_ALLOW_SLOW_GPU=1`)
   runs although the game would otherwise refuse to start: on a CPU renderer, or
   on an integrated GPU while the machine has an NVIDIA card Vulkan cannot use

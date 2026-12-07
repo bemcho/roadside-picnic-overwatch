@@ -4792,7 +4792,10 @@ the stalker stands still.
   On the step up (`QualityStepped`, PostUpdate, the step's frame)
   `hold_precision_room` reserves the growth against
   the live scan budget (including prefill and the stuck-free retry in Last),
-  bounding even a stale scan budget by the measured headroom. While at
+  bounding even a stale scan budget by the measured headroom. If that reserve
+  fails (a scan measured larger since `cap_shadows` found the room), it lowers
+  the ceiling to Extended at once and `gt_gpu` steps back the next frame.
+  While at
   Precision `cap_shadows` renews the reserve every frame, including without fresh GPU
   timestamps or while paused. If the reserve no longer fits (including
   when measured usage plus margin exceeds the live budget), it lowers the
@@ -4807,10 +4810,13 @@ the stalker stands still.
   recovery (`recovery.rs`), which clears Bevy's texture cache, drops the UHD
   scans and renders on (three recoveries a minute at most).
   `--gpu-tier` pins the level at the forced tier's start (`gt_gpu`'s `pin`:
-  the governor, the ceiling and the reserve do not run). The log says
+  the governor, the ceiling and the reserve do not run; `gt_gpu`'s
+  `--gpu-quality <N>` pin is accepted but replaced by this one, so it has no
+  effect). The log says
   `GPU: shadows start at Balanced` and each step,
   `GPU: shadows Balanced -> High (frame budget 16.7 ms)`; a VRAM step down
-  logs `GPU: shadows Precision -> Extended (VRAM budget)` and then `gt_gpu`'s
+  logs the reason, `GPU: VRAM budget lowers the shadows ceiling to Extended`,
+  and then the one step line, `gt_gpu`'s
   `GPU: shadows Precision -> Extended (shadows ceiling 4)`. When the NVIDIA
   driver holds low clocks (P3/P5) GPU times read 25-40% higher and the
   governor steps down; "Prefer Maximum Performance" is the remedy. Tests:
@@ -4822,6 +4828,7 @@ the stalker stands still.
   `the_level_sets_the_cascade_count_and_reach`,
   `only_ultra_with_memory_headroom_can_climb_to_precision`,
   `precision_is_reserved_with_the_step_up_and_released_with_the_step_down`,
+  `a_failed_reserve_on_the_step_up_lowers_the_ceiling`,
   `precision_falls_back_on_a_contracted_budget_without_timing_samples`,
   `precision_reserves_overlapping_arrays_before_a_headlamp_toggle`,
   `retained_precision_arrays_contract_scan_budget_and_step_down`,

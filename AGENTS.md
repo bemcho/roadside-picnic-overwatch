@@ -146,6 +146,9 @@ stalker's world position (X, Y, Z in meters; Y is up).
   whether it has hardware ray tracing) and pins the sun's shadows at its
   starting level; otherwise the GPU governor steps them with the GPU time
   each frame takes. See **RAM and GPU**.
+- `cargo run --release -- --gpu-quality <N>` is `gt_gpu`'s level pin: accepted
+  (a bad value warns) but without effect here, as `--gpu-tier`'s pin replaces
+  it, and without `--gpu-tier` nothing is pinned. Use `--gpu-tier`.
 - `cargo run --release -- --target-fps <N>` sets the frame rate the GPU
   governor keeps the GPU's time within (normally the display's refresh, at
   most 60): 30 on a weak card spends its GPU on quality at 30 FPS.
