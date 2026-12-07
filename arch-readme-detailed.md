@@ -121,12 +121,12 @@ messages.
 | 2 | `DefaultPlugins.set(RenderPlugin { memory_hints: MemoryHints::Manual { 32-128 MiB } })` (`main.rs:45-59`) | wgpu's default 256 MiB blocks left ~1.2 GB of a 6 GB card reserved but unused, and a dropped scan freed nothing while its block held anything else; `MemoryUsage` (8-64 MiB, host 4-32 MiB) made 5 of 8 runs crawl at ~620 ms a frame with the GPU idle (staging blocks allocated and freed by the paced uploads); 32-128 MiB ran 5 of 5 at speed, ~0.1 GB above it (comment at `main.rs:45-51`, measured on the RTX 2060) |
 | 3 | `insert_resource(LaunchOptions::from_env())` (`main.rs:51`) | Parsed once the log is up, so a bad `--vram` or `--gpu-tier` is reported |
 | 4 | `GpuScansPlugin` (`main.rs:53`) | After the options (its fallback budget reads `--vram`, its fallback `GpuTier` reads `--gpu-tier` too) and after `DefaultPlugins` (it needs the render sub-app) |
-| 4a | `render::RenderTuningPlugin` (`main.rs:55`) | After `DefaultPlugins`: its `finish` runs after `PbrPlugin`'s, which inserts the `GlobalClusterSettings` it switches to CPU clustering; its `build` adds `SeenRigs` and the unseen-rig systems (`render/rigs.rs`), `RenderDiagnosticsPlugin` (needs the render sub-app) with `read_gpu_frame_time`, and `GpuGovernorPlugin` (its `start_gpu_quality` runs after `GpuScansPlugin`'s `settle_gpu_tier`) |
+| 4a | `render::RenderTuningPlugin` (`main.rs:55`) | After `DefaultPlugins`: its `finish` runs after `PbrPlugin`'s, which inserts the `GlobalClusterSettings` it switches to CPU clustering; its `build` adds `SeenRigs` and the unseen-rig systems (`render/rigs.rs`) and `ShadowGovernorPlugin` (after `LaunchOptions`, for `--gpu-tier`'s pin), which adds `gt_gpu::GpuGovernorPlugin` (it adds `RenderDiagnosticsPlugin`) and `start_shadows`, run after `GpuScansPlugin`'s `settle_gpu_tier` |
 | 5 | `init_state::<AppState>`, `add_sub_state::<SplashPhase>`, `add_sub_state::<InGamePhase>` (`main.rs:56-58`) | States before any plugin that uses `in_state` |
 | 6 | `PreloadedAssets` + `Startup: preload_game_assets` (`main.rs:59-60`) | The splash's readiness list |
 | 7 | the seven project plugins (`main.rs`) | Audio, World, Player, Zone, Story, Ui, Save |
 | 8 | `toggle_pause` in `Update` while `InGame`, plus the quit confirmation in `ui/pause.rs` | App-wide keys |
-| 9 | `RamSourcePlugin`, `FrameColumnsPlugin` and `gt_playtest`'s `AgentPlaytestPlugin` (native only, `main.rs`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `AgentPlaytestPlugin` adds F12 only with `--agent-playtest`; `FrameColumnsPlugin` does nothing without `--trace-frames`, and otherwise reads `GpuScansPlugin`'s `ScanTraffic` (and `GpuScans`' driver reading), `RenderTuningPlugin`'s `GpuFrameTime` and `GpuQuality`, and fills its columns in `Last` after `admit_scans`, before `gt_playtest`'s `FrameTraceSystems` |
+| 9 | `RamSourcePlugin`, `FrameColumnsPlugin` and `gt_playtest`'s `AgentPlaytestPlugin` (native only, `main.rs`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `AgentPlaytestPlugin` adds F12 only with `--agent-playtest`; `FrameColumnsPlugin` does nothing without `--trace-frames`, and otherwise reads `GpuScansPlugin`'s `ScanTraffic` (and `GpuScans`' driver reading), `gt_gpu`'s `GpuFrameTime` and `GpuQuality`, and fills its columns in `Last` after `admit_scans`, before `gt_playtest`'s `FrameTraceSystems` |
 
 ```mermaid
 flowchart LR
@@ -550,31 +550,36 @@ a card with hardware ray tracing is Exceptional from `EXCEPTIONAL_RT_GB` 5.75 Gi
 ### 3.6a The GPU governor
 
 The tier says where quality starts; the GPU's measured time moves it. Code:
-`render/gpu_time.rs` and `render/governor.rs` (`GpuGovernorPlugin`, added by
-`RenderTuningPlugin`).
+the template crate `gt_gpu` (`GpuGovernorPlugin`: measuring, the budget, the
+judging and the map size) and Roadside's `render/governor.rs`
+(`ShadowGovernorPlugin`, added by `RenderTuningPlugin`: the ladder, the start,
+the Precision ceiling and reserve). The thresholds and bars below are
+`gt_gpu`'s (`governor.rs` there).
 
 ```mermaid
 flowchart LR
     TS["RenderDiagnosticsPlugin<br/>pass timestamps"] --> STORE["DiagnosticsStore<br/>render/&lt;pass&gt;/elapsed_gpu"]
-    STORE -->|"read_gpu_frame_time<br/>(Update)"| GFT["GpuFrameTime<br/>ms, fresh"]
-    CPU["MainCpuTime<br/>First..Last"] --> BUD["frame_budget_ms"]
+    STORE -->|"gt_gpu<br/>(Update)"| GFT["GpuFrameTime<br/>ms, fresh"]
+    CPU["main app CPU time<br/>First..Last"] --> BUD["frame_budget_ms"]
     MON["Monitor refresh,<br/>PresentMode, --target-fps"] --> BUD
-    GFT --> GOV["govern_gpu_quality<br/>GpuQuality::observe"]
+    GFT --> GOV["gt_gpu governor<br/>GpuQuality"]
+    CAP["cap_shadows (PreUpdate)<br/>QualityCeiling"] --> GOV
+    GOV -->|"QualityStepped"| RES["hold_precision_room<br/>(PostUpdate)"]
     BUD --> GOV
-    GOV -->|"level changed"| MAP["size_shadow_maps<br/>DirectionalLightShadowMap"]
+    GOV -->|"level changed"| MAP["gt_gpu sizes<br/>DirectionalLightShadowMap"]
     GOV -->|"level changed"| FIT["fit_view_to_zoom<br/>ShadowLevel::cascades_at"]
 ```
 
 | Step | Code | What happens |
 |---|---|---|
-| Measure | `read_gpu_frame_time` (`gpu_time.rs`, Update) | The newest frame's top-level `elapsed_gpu` spans summed, every view's (the Sphere's probes store one value each under the same name at the same instant); `fresh` once per reported frame |
-| Budget | `frame_budget_ms` (`governor.rs`) | `--target-fps` if given; else the primary monitor's refresh interval under vsync, never shorter than 60 FPS's (60 FPS where unknown or without vsync), lengthened to the main app's CPU time up to twice it |
-| Judge | `GpuQuality::observe` via `govern_gpu_quality` (Update, timing steps in `InGamePhase::Running`, not with `--gpu-tier`) | 1 s windows of GPU time and of the whole frame (`Time<Real>` delta) / budget; 5 under 0.85 with frames on time (within `FRAME_ON_TIME` 1.1) step up, 2 over 1.0 step down; the second after a step is dropped; a failed level is barred 60 s, doubling to 8 min |
-| Apply | `size_shadow_maps` (on `resource_changed::<GpuQuality>`), `fit_view_to_zoom` (`player/camera.rs`) | The map size; the cascades from `ShadowLevel::cascades_at(distance)` |
-| Start | `start_gpu_quality` (Startup) | `start_level`: Balanced on Modest and Strong, High on Exceptional, Extended on Ultra; Ultra sets 2048 px point maps instead of 1024 |
-| Ceiling | `GpuQuality::for_tier`, `GpuScans::shadow_room` | Extended (4 × 4096, reach 1.5) except Ultra, which may climb to Precision (4 × 8192, reach 2.0) only with live budget for growth of D32 arrays (256 MiB per layer, four layers per directional light), scans pending at the reading plus subsequent admissions and size growth, and margin |
-| Reserve | `GpuScans::reserve_shadows`, `resident_budget`, `budget` | Reserve growth between readings in Update before any scan admission in Last: twice the largest possible array, for a new array and another descriptor allocation (e.g. headlamp toggle). Include hidden shadow-enabled spots and at least one directional light (sun/moon handoff), e.g. six spots need 10 + 10 layers = 5 GiB. Sleeping probe cameras may retain expired arrays; the reserve does not bound all live allocations. Constrain even a stale scan budget by measured headroom; apply the reserve to prefill, eviction and stuck-free retries. A landing or eviction cannot credit room against an older reading. |
-| Memory pressure | `GpuScans::apply_reading`, `live_scan_budget`, `govern_gpu_quality`, `release_shadows` | Driver usage includes retained arrays; the measured non-scan peak contracts the scan budget and the existing eviction path frees unwanted resident scans. Recheck growth room every frame at Precision, even without fresh timing or outside Running. If it no longer fits (including measured use plus margin exceeding the budget), return to Extended and bar Precision for 60–480 s. Keep the reserve until a fresh live scan budget is applied after downgrade. More allocations before a reading can still cause an overshoot. |
+| Measure | `gt_gpu`'s `GpuFrameTime` (Update, `GovernorSystems`) | The newest frame's top-level `elapsed_gpu` spans summed, every view's (the Sphere's probes store one value each under the same name at the same instant); `fresh` once per reported frame |
+| Budget | `gt_gpu::frame_budget_ms` | `--target-fps` if given; else the primary monitor's refresh interval under vsync, never shorter than 60 FPS's (60 FPS where unknown or without vsync), lengthened to the main app's CPU time up to twice it |
+| Judge | `gt_gpu`'s governor (Update, `run_in` `InGamePhase::Running`, not with `--gpu-tier`'s `pin`) | 1 s windows of GPU time and of the whole frame (`Time<Real>` delta) / budget; 5 under 0.85 with frames on time (within `FRAME_ON_TIME` 1.1) step up, 2 over 1.0 step down; the second after a step is dropped; a failed level is barred 60 s, doubling to 8 min |
+| Apply | `gt_gpu` (PostUpdate, on `resource_changed::<GpuQuality>`), `fit_view_to_zoom` (`player/camera.rs`) | The map size (the rung's `shadow_map_size`); the cascades from `LADDER[level].cascades_at(distance)` |
+| Start | `start_shadows` (Startup) inserts `QualityStart` (`quality_start`), applied by `gt_gpu` in `PostStartup`; `grow_point_maps_on_ultra` (Startup) | `start_level`: Balanced on Modest and Strong, High on Exceptional, Extended on Ultra; Ultra sets 2048 px point maps instead of 1024. No start is Precision, so no reserve is owed at start |
+| Ceiling | `quality_start`, `cap_shadows` (PreUpdate, any phase; writes `QualityCeiling` only on a change), `GpuScans::shadow_room` | Extended (4 × 4096, reach 1.5) except Ultra, which may climb to Precision (4 × 8192, reach 2.0) only with live budget for growth of D32 arrays (256 MiB per layer, four layers per directional light), scans pending at the reading plus subsequent admissions and size growth, and margin |
+| Reserve | `hold_precision_room` (PostUpdate, on `QualityStepped`), `GpuScans::reserve_shadows`, `resident_budget`, `budget` | Reserve growth between readings in the step's frame before any scan admission in Last: twice the largest possible array, for a new array and another descriptor allocation (e.g. headlamp toggle). Include hidden shadow-enabled spots and at least one directional light (sun/moon handoff), e.g. six spots need 10 + 10 layers = 5 GiB. Sleeping probe cameras may retain expired arrays; the reserve does not bound all live allocations. Constrain even a stale scan budget by measured headroom; apply the reserve to prefill, eviction and stuck-free retries. A landing or eviction cannot credit room against an older reading. |
+| Memory pressure | `GpuScans::apply_reading`, `live_scan_budget`, `cap_shadows`, `hold_precision_room`, `release_shadows` | Driver usage includes retained arrays; the measured non-scan peak contracts the scan budget and the existing eviction path frees unwanted resident scans. Recheck growth room every frame at Precision, even without fresh timing or outside Running. If it no longer fits (including measured use plus margin exceeding the budget), lower the ceiling to Extended: `gt_gpu` steps down that frame and bars Precision for 60–480 s. Keep the reserve until a fresh live scan budget is applied after downgrade. More allocations before a reading can still cause an overshoot. |
 
 **Why.**
 
@@ -583,7 +588,7 @@ flowchart LR
   and utilization reads 60% on a GPU with no time to spare. The timestamps
   say how long the GPU worked.
 - **Only top-level spans.** Nested spans sit inside their parent; counting
-  both would double them (`a_frame_sums_its_top_level_passes_gpu_time`).
+  both would double them (`gt_gpu`'s `a_frame_sums_its_top_level_passes_gpu_time`).
   Passes Bevy does not time (the game's own fog and cut passes) are left out,
   one reason the up threshold is 85% and not 100%.
 - **The CPU's frame lends the GPU its time.** With pipelined rendering the
@@ -595,7 +600,7 @@ flowchart LR
   The budget already stretches to the main app's CPU time, so frames later
   than it are held up by the render thread or presenting, which more shadows
   would only load further. A window with GPU headroom but late frames holds
-  the level (`a_frame_late_for_another_reason_does_not_step_up`). Under the
+  the level (`gt_gpu`'s `a_frame_late_for_another_reason_does_not_step_up`). Under the
   playtest X server (frames paced at about 30 ms) this keeps the default
   60 FPS budget at the starting level; `--target-fps 30` shows the climb.
 - **Knobs without pipelines.** The cascades are uniforms and the map a
@@ -625,11 +630,11 @@ flowchart LR
 | `READ_EVERY` / `READ_EVERY_RESERVED` | 1 s / 0.25 s | `vram.rs:12-18` |
 | `STRONG_GB` / `EXCEPTIONAL_GB` / `EXCEPTIONAL_RT_GB` | 4.75 / 15 / 5.75 GiB | `tier.rs:14-19` |
 | `MAX_RECOVERIES` / `TROUBLE_SECONDS` / `ECHO_SECONDS` | 3 / 60 / 2 | `recovery.rs:20-24` |
-| `UP_BELOW` / `DOWN_ABOVE` (share of the frame budget) | 0.85 / 1.0 | `render/governor.rs` |
-| `WINDOW_SECONDS` / `UP_WINDOWS` / `DOWN_WINDOWS` | 1 s / 5 / 2 | `render/governor.rs` |
-| `FRAME_ON_TIME` (share of the frame budget) | 1.1 | `render/governor.rs` |
-| `SETTLE_SECONDS` / `RETRY_SECONDS` / `RETRY_MAX_SECONDS` | 1 / 60 / 480 | `render/governor.rs` |
-| `DEFAULT_TARGET_FPS` | 60 | `render/governor.rs:87` |
+| `UP_BELOW` / `DOWN_ABOVE` (share of the frame budget) | 0.85 / 1.0 | `gt_gpu` `governor.rs` |
+| `WINDOW_SECONDS` / `UP_WINDOWS` / `DOWN_WINDOWS` | 1 s / 5 / 2 | `gt_gpu` `governor.rs` |
+| `FRAME_ON_TIME` (share of the frame budget) | 1.1 | `gt_gpu` `governor.rs` |
+| `SETTLE_SECONDS` / `RETRY_SECONDS` / `RETRY_MAX_SECONDS` | 1 / 60 / 480 | `gt_gpu` `governor.rs` |
+| `DEFAULT_TARGET_FPS` | 60 | `gt_gpu` `governor.rs` |
 
 ### 3.8 Invariants
 

@@ -893,7 +893,7 @@ pub const SCENE_THE_EMPTY: &str = "And three steps from the canisters: a full em
 /// Shown in the letterbox while a cut scene plays.
 pub const SCENE_SKIP: &str = "Esc / Enter: skip";
 
-/// `gpu_check`: the game refuses to crawl on the wrong GPU. `{chosen}` and
+/// `render::gpu_check`: the game refuses to crawl on the wrong GPU. `{chosen}` and
 /// `{installed}` are filled with the adapter's and the machine's NVIDIA GPU's names.
 pub const GPU_BAIL_CPU: &str = "Roadside Picnic found only a software renderer ({chosen}) and would run at about 1 frame per second.\nCheck the graphics driver (for NVIDIA: run nvidia-smi in a terminal; a \"version mismatch\" means reboot after a driver update).\nStart with --allow-slow-gpu (or ROADSIDE_ALLOW_SLOW_GPU=1) to run anyway.";
 pub const GPU_BAIL_UNUSABLE_NVIDIA: &str = "Roadside Picnic would run on {chosen}, but this machine has an NVIDIA GPU ({installed}) that Vulkan cannot use, so the game would crawl at about 1 frame per second.\nTry nvidia-smi in a terminal: a \"Driver/library version mismatch\" means reboot after a driver update.\nStart with --allow-slow-gpu (or ROADSIDE_ALLOW_SLOW_GPU=1) to run anyway.";

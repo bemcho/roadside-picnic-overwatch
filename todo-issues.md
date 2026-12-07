@@ -27,8 +27,9 @@ suggested fix.
 - **Suggested fix:** Add a backward-compatible opt-in CPU trace (or a separate
   versioned file/explicit flag), with timestamps at the actual frame
   boundary and named CPU metric and units. Keep the existing nine columns
-  unchanged for TraceLab and current readers. If exposing `MainCpuTime`
-  and process CPU, distinguish those measurements and retain the existing
+  unchanged for TraceLab and current readers. If exposing the main app's
+  CPU time (private `MainCpuTime` in `gt_gpu` since 2026-12-07: that needs a
+  template hook) and process CPU, distinguish those measurements and retain the existing
   elapsed and GPU timings. Test inactive/default behavior and verify paired
   captures on the same exact executable.
 

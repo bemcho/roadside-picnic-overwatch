@@ -1,19 +1,16 @@
 //! Render tuning that keeps the CPU from holding the GPU back, rigs out of
-//! sight from costing bone animation, and the sun's shadows within the time
-//! the GPU has per frame (`governor`).
+//! sight from costing bone animation, the sun's shadows within the time the
+//! GPU has per frame (`governor`, on `gt_gpu`), and the start-up GPU check.
 
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::light::SimulationLightSystems;
 use bevy::light::cluster::GlobalClusterSettings;
 use bevy::prelude::*;
-use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 
 mod governor;
-mod gpu_time;
 mod rigs;
 
-pub(crate) use governor::{BALANCED, GpuGovernorPlugin, GpuQuality, LADDER};
-pub(crate) use gpu_time::{GpuFrameTime, read_gpu_frame_time};
+pub(crate) use governor::{BALANCED, LADDER, ShadowGovernorPlugin};
 pub(crate) use rigs::{SeenRigs, freeze_unseen_rigs, note_seen_rigs};
 
 /// Tunes Bevy's renderer once its plugins are built.
@@ -21,10 +18,9 @@ pub struct RenderTuningPlugin;
 
 impl Plugin for RenderTuningPlugin {
     fn build(&self, app: &mut App) {
-        // GPU timestamps per render pass: the GPU time each frame takes.
-        app.add_plugins((RenderDiagnosticsPlugin, GpuGovernorPlugin))
-            .init_resource::<GpuFrameTime>()
-            .add_systems(Update, read_gpu_frame_time);
+        // The governor adds `RenderDiagnosticsPlugin`: GPU timestamps per
+        // render pass, the GPU time each frame takes (`gt_gpu::GpuFrameTime`).
+        app.add_plugins(ShadowGovernorPlugin);
         // Once every view, the shadow cascades included, has marked what it sees.
         app.init_resource::<SeenRigs>().add_systems(
             PostUpdate,
@@ -39,6 +35,33 @@ impl Plugin for RenderTuningPlugin {
     // inserted the cluster settings by now.
     fn finish(&self, app: &mut App) {
         use_cpu_clustering(app.world_mut());
+    }
+}
+
+/// Refuses to start on the wrong GPU (`gt_gpu::GpuCheckPlugin`), with the
+/// game's texts. `--allow-slow-gpu` or `ROADSIDE_ALLOW_SLOW_GPU=1` turns the
+/// refusal into a warning.
+#[cfg(any(
+    windows,
+    target_os = "linux",
+    target_os = "android",
+    target_os = "freebsd"
+))]
+pub fn gpu_check() -> gt_gpu::GpuCheckPlugin {
+    use crate::ui::text::{
+        GPU_BAIL_CPU, GPU_BAIL_TITLE, GPU_BAIL_UNUSABLE_NVIDIA, GPU_WARN_INTEGRATED,
+    };
+
+    let allow_slow = gt_gpu::GpuCheckPlugin::from_args(std::env::args()).allow_slow
+        || std::env::var("ROADSIDE_ALLOW_SLOW_GPU").is_ok_and(|value| value == "1");
+    gt_gpu::GpuCheckPlugin {
+        allow_slow,
+        messages: gt_gpu::CheckMessages {
+            cpu: GPU_BAIL_CPU.into(),
+            unusable_nvidia: GPU_BAIL_UNUSABLE_NVIDIA.into(),
+            integrated: GPU_WARN_INTEGRATED.into(),
+            bail_title: GPU_BAIL_TITLE.into(),
+        },
     }
 }
 
@@ -79,6 +102,36 @@ mod tests {
             settings.supports_storage_buffers,
             "the rest stays as Bevy chose"
         );
+    }
+
+    #[cfg(any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_os = "freebsd"
+    ))]
+    #[test]
+    fn the_gpu_check_speaks_the_games_text() {
+        use gt_gpu::{Adapter, Kind, PciGpu, Verdict, verdict};
+
+        let intel = Adapter {
+            name: "Intel(R) UHD Graphics 630".into(),
+            vendor: 0x8086,
+            device: 0x3e9b,
+            kind: Kind::Integrated,
+        };
+        let nvidia = PciGpu {
+            vendor: 0x10de,
+            device: 0x1f95,
+        };
+        let messages = gpu_check().messages;
+        let Verdict::Bail(message) = verdict(&intel, &[nvidia], false, &messages) else {
+            panic!("an unusable NVIDIA card bails");
+        };
+        assert!(message.starts_with("Roadside Picnic would run on Intel(R) UHD Graphics 630"));
+        assert!(message.contains("(NVIDIA GPU, PCI 10de:1f95)"), "{message}");
+        assert!(message.contains("ROADSIDE_ALLOW_SLOW_GPU=1"), "{message}");
+        assert_eq!(messages.bail_title, "Roadside Picnic cannot start");
     }
 
     #[test]

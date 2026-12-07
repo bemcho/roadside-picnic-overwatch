@@ -3,11 +3,11 @@
 //! `--new` starts a new game and `--continue` loads the newest save, both
 //! without the splash's load list; `--vram <GB>` caps the GPU memory the
 //! game may use; `--gpu-tier modest|strong|exceptional|ultra` forces the GPU level
-//! effects scale to and pins the GPU governor, for testing; `--target-fps <N>`
-//! sets the frame rate the governor keeps GPU time within;
+//! effects scale to and pins the GPU governor, for testing;
 //! `--dump-colliders <FILE>` sweeps the world, writes every collider to a CSV
-//! and quits (`collider_dump`); `--allow-slow-gpu` runs on a weak GPU where a
-//! stronger one is installed (`gpu_check`).
+//! and quits (`collider_dump`). `gt_gpu` reads its own flags: `--target-fps
+//! <N>` (the frame rate the governor keeps GPU time within) and
+//! `--allow-slow-gpu` (run on a weak GPU where a stronger one is installed).
 //! Unknown arguments are ignored.
 
 use std::path::PathBuf;
@@ -37,12 +37,6 @@ pub struct LaunchOptions {
     pub gpu_tier: Option<TierLevel>,
     /// `--dump-colliders`: the CSV to write every collider to, before quitting.
     pub dump_colliders: Option<PathBuf>,
-    /// `--target-fps`: the frame rate the GPU governor keeps the GPU's time
-    /// within, instead of the display's refresh rate.
-    pub target_fps: Option<f32>,
-    /// `--allow-slow-gpu`: run on a CPU or integrated GPU although a faster
-    /// NVIDIA card is installed (`gpu_check`).
-    pub allow_slow_gpu: bool,
 }
 
 impl LaunchOptions {
@@ -53,7 +47,6 @@ impl LaunchOptions {
             match arg.as_str() {
                 "--experimental-ragdoll" => options.experimental_ragdoll = true,
                 "--trace-avatar-proxies" => options.trace_avatar_proxies = true,
-                "--allow-slow-gpu" => options.allow_slow_gpu = true,
                 "--new" => options.new = true,
                 "--continue" => options.continue_game = true,
                 "--vram" => {
@@ -67,10 +60,6 @@ impl LaunchOptions {
                     if options.gpu_tier.is_none() {
                         warn!("--gpu-tier needs modest, strong, exceptional or ultra; ignoring it");
                     }
-                }
-                "--target-fps" => {
-                    let value = args.next_if(|next| !next.starts_with("--"));
-                    options.target_fps = target_fps(value.as_deref());
                 }
                 "--dump-colliders" => {
                     let value = args.next_if(|next| !next.starts_with("--"));
@@ -116,17 +105,6 @@ fn vram_gb(value: Option<&str>) -> Option<f32> {
     parsed
 }
 
-/// A positive, finite frame rate; anything else warns and gives `None`.
-fn target_fps(value: Option<&str>) -> Option<f32> {
-    let parsed = value
-        .and_then(|value| value.parse::<f32>().ok())
-        .filter(|fps| fps.is_finite() && *fps > 0.0);
-    if parsed.is_none() {
-        warn!("--target-fps needs a positive frame rate; ignoring it");
-    }
-    parsed
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,8 +144,6 @@ mod tests {
                 vram_gb: None,
                 gpu_tier: None,
                 dump_colliders: None,
-                target_fps: None,
-                allow_slow_gpu: false,
             }
         );
     }
@@ -184,8 +160,6 @@ mod tests {
                 vram_gb: Some(12.0),
                 gpu_tier: None,
                 dump_colliders: None,
-                target_fps: None,
-                allow_slow_gpu: false,
             }
         );
         assert_eq!(
@@ -198,8 +172,6 @@ mod tests {
                 vram_gb: Some(7.5),
                 gpu_tier: None,
                 dump_colliders: None,
-                target_fps: None,
-                allow_slow_gpu: false,
             }
         );
     }
@@ -229,16 +201,8 @@ mod tests {
                 vram_gb: None,
                 gpu_tier: None,
                 dump_colliders: None,
-                target_fps: None,
-                allow_slow_gpu: false,
             }
         );
-    }
-
-    #[test]
-    fn allow_slow_gpu_is_a_plain_flag() {
-        assert!(!parse(&[]).allow_slow_gpu);
-        assert!(parse(&["--allow-slow-gpu", "--new"]).allow_slow_gpu);
     }
 
     #[test]
@@ -258,21 +222,6 @@ mod tests {
         );
         assert_eq!(parse(&["--gpu-tier", "huge", "--new"]).gpu_tier, None);
         assert!(parse(&["--gpu-tier", "huge", "--new"]).new);
-    }
-
-    #[test]
-    fn a_target_frame_rate_parses_and_a_bad_one_is_ignored() {
-        assert_eq!(parse(&["--target-fps", "30"]).target_fps, Some(30.0));
-        for args in [
-            &["--target-fps", "fast"][..],
-            &["--target-fps"],
-            &["--target-fps", "0"],
-            &["--target-fps", "inf"],
-        ] {
-            assert_eq!(parse(args).target_fps, None, "{args:?}");
-        }
-        let missing = parse(&["--target-fps", "--new"]);
-        assert!(missing.new && missing.target_fps.is_none());
     }
 
     #[test]

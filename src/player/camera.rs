@@ -10,8 +10,9 @@ use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseSc
 use bevy::light::CascadeShadowConfig;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
+use gt_gpu::GpuQuality;
 
-use crate::render::{BALANCED, GpuQuality, LADDER};
+use crate::render::{BALANCED, LADDER};
 use crate::states::InGamePhase;
 use crate::ui::{MapOverlay, map_is_open};
 use crate::world::{CAMERA_FAR, StreamAnchor, TERRAIN_HALF_SIZE, Terrain, ViewFocus};
@@ -328,7 +329,7 @@ pub(super) fn fit_view_to_zoom(
     if let Projection::Perspective(perspective) = &mut *projection {
         perspective.far = CAMERA_FAR.max(distance * 2.5 + 800.0);
     }
-    let shadows = quality.map_or(LADDER[BALANCED], |quality| quality.shadows());
+    let shadows = LADDER[quality.map_or(BALANCED, |quality| quality.level)];
     for mut cascades in &mut suns {
         *cascades = shadows.cascades_at(distance);
     }
