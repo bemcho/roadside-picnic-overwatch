@@ -80,12 +80,19 @@ impl Plugin for SavePlugin {
 /// folder, six player slots, the text format of `progress.rs`, the autosave
 /// every minute and on quitting while in the Zone. Not `from_args`: the
 /// splash's menu (`ui/saves.rs`) reads `--new` and `--continue` and puts the
-/// chosen save in `SavedProgress` before the Zone is entered.
+/// chosen save in `SavedProgress` before the Zone is entered. Under test the
+/// folder is a temporary one, so no test reaches the player's slots.
 fn progress_slots() -> gt_save::SavePlugin<Progress, ProgressCodec, AppState> {
-    gt_save::SavePlugin {
+    let slots = gt_save::SavePlugin {
         player_slots: PLAYER_SLOTS,
         autosave_every: Some(AUTOSAVE_EVERY),
         ..gt_save::SavePlugin::new(slots::GAME_ID, ProgressCodec, snapshot, AppState::InGame)
+    };
+    if cfg!(test) {
+        let dir = format!("rp-test-saves-{}", std::process::id());
+        slots.with_dir(std::env::temp_dir().join(dir))
+    } else {
+        slots
     }
 }
 
@@ -897,6 +904,16 @@ mod tests {
         app.world_mut()
             .resource_mut::<Time<Virtual>>()
             .set_max_delta(Duration::from_secs(120));
+    }
+
+    #[test]
+    fn a_test_that_names_no_folder_saves_in_the_temp_folder() {
+        let dir = progress_slots().dir;
+        assert!(
+            dir.as_ref()
+                .is_some_and(|dir| dir.starts_with(std::env::temp_dir())),
+            "{dir:?}"
+        );
     }
 
     #[test]

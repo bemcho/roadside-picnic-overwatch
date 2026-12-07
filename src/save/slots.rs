@@ -91,6 +91,7 @@ pub(crate) fn migrate() {
 #[cfg(not(target_arch = "wasm32"))]
 fn migrate_in(data: &Path) {
     let old = data.join("progress.txt");
+    // Must match the folder `gt_save`'s `SaveStore::for_game` joins.
     let saves = data.join("saves");
     if !old.exists() || saves.join(Slot::Autosave.file_name()).exists() {
         return;

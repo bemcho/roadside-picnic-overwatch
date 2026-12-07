@@ -4829,6 +4829,7 @@ the stalker stands still.
   `only_ultra_with_memory_headroom_can_climb_to_precision`,
   `precision_is_reserved_with_the_step_up_and_released_with_the_step_down`,
   `a_failed_reserve_on_the_step_up_lowers_the_ceiling`,
+  `only_the_lowered_ceiling_is_logged_not_its_return`,
   `precision_falls_back_on_a_contracted_budget_without_timing_samples`,
   `precision_reserves_overlapping_arrays_before_a_headlamp_toggle`,
   `retained_precision_arrays_contract_scan_budget_and_step_down`,

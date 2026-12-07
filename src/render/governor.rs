@@ -254,7 +254,7 @@ fn cap_shadows(
         }
     });
     let changed = ceiling.set_if_neq(QualityCeiling(if room { TOP } else { EXTENDED }));
-    if changed && quality.level == TOP {
+    if changed && !room && quality.level == TOP {
         info!("{NO_PRECISION_ROOM}");
     }
 }
@@ -280,7 +280,7 @@ fn hold_precision_room(
             if !scans.reserve_shadows(casters.precision_bytes(), cap)
                 && ceiling.set_if_neq(QualityCeiling(EXTENDED))
             {
-                warn!("{NO_PRECISION_ROOM}");
+                info!("{NO_PRECISION_ROOM}");
             }
         } else if step.from == TOP {
             scans.release_shadows();
@@ -290,10 +290,14 @@ fn hold_precision_room(
 
 #[cfg(test)]
 mod tests {
+    use std::io;
+    use std::sync::{Arc, Mutex, PoisonError};
     use std::time::Duration;
 
     use bevy::diagnostic::{Diagnostic, DiagnosticMeasurement, DiagnosticPath, DiagnosticsStore};
+    use bevy::ecs::schedule::{ScheduleLabel, SingleThreadedExecutor};
     use bevy::light::DirectionalLightShadowMap;
+    use bevy::log::tracing_subscriber::{self, util::SubscriberInitExt};
     use bevy::platform::time::Instant;
     use bevy::state::app::StatesPlugin;
     use bevy::time::TimeUpdateStrategy;
@@ -394,6 +398,44 @@ mod tests {
             }
         }
         false
+    }
+
+    /// What the game logged, as text.
+    #[derive(Clone, Default)]
+    struct LogText(Arc<Mutex<Vec<u8>>>);
+
+    impl LogText {
+        /// The text logged since the last call.
+        fn take(&self) -> String {
+            let mut bytes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            String::from_utf8_lossy(&std::mem::take(&mut *bytes)).into_owned()
+        }
+    }
+
+    impl io::Write for LogText {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            let mut bytes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            bytes.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A scan measures larger between the governor's step up and the reserve
+    /// in `PostUpdate`, as `measure_scans` can find it.
+    fn grow_scan_at_precision(app: &mut App) {
+        app.add_systems(
+            Update,
+            (|quality: Res<GpuQuality>, mut scans: ResMut<GpuScans>| {
+                if quality.level == TOP {
+                    scans.measured("a", Some(3 * GIB));
+                }
+            })
+            .after(GovernorSystems),
+        );
     }
 
     #[test]
@@ -529,18 +571,8 @@ mod tests {
         let mut card_scans = roomy_scans();
         fake_loaded(&mut card_scans, "a", GIB, 0.0);
         let mut app = game_on(TierLevel::Ultra, false, card_scans);
-        // `cap_shadows` found the room in PreUpdate; between the governor's
-        // step and the reserve in PostUpdate the scan measures larger, as
-        // `measure_scans` can find it.
-        app.add_systems(
-            Update,
-            (|quality: Res<GpuQuality>, mut scans: ResMut<GpuScans>| {
-                if quality.level == TOP {
-                    scans.measured("a", Some(3 * GIB));
-                }
-            })
-            .after(GovernorSystems),
-        );
+        // `cap_shadows` finds the room in PreUpdate, then it is gone.
+        grow_scan_at_precision(&mut app);
         assert!(!climb_to_precision(&mut app), "no room left to reserve");
         assert_eq!((level(&app), ceiling(&app)), (TOP, EXTENDED));
         frame(&mut app, None);
@@ -550,6 +582,40 @@ mod tests {
             app.world().resource::<DirectionalLightShadowMap>().size,
             LADDER[EXTENDED].map_size
         );
+    }
+
+    #[test]
+    fn only_the_lowered_ceiling_is_logged_not_its_return() {
+        // A second subscriber: with only one, `tracing` may cache a log
+        // line as unwanted when another test's thread reaches it first.
+        let _other = tracing_subscriber::registry().set_default();
+        let log = LogText::default();
+        let writer = log.clone();
+        let _capture = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .finish()
+            .set_default();
+        let mut card_scans = roomy_scans();
+        fake_loaded(&mut card_scans, "a", GIB, 0.0);
+        let mut app = game_on(TierLevel::Ultra, false, card_scans);
+        // The capture hears this thread only.
+        for schedule in [PreUpdate.intern(), PostUpdate.intern()] {
+            app.edit_schedule(schedule, |schedule| {
+                schedule.set_executor(SingleThreadedExecutor::new());
+            });
+        }
+        grow_scan_at_precision(&mut app);
+
+        assert!(!climb_to_precision(&mut app), "no room left to reserve");
+        assert_eq!(log.take().matches(NO_PRECISION_ROOM).count(), 1);
+        // The room is back before the governor steps down: the reserve is
+        // renewed and the ceiling returns to Precision.
+        scans_of(&mut app).measured("a", Some(GIB));
+        frame(&mut app, None);
+        assert_eq!((level(&app), ceiling(&app)), (TOP, TOP));
+        assert!(scans_of(&mut app).shadows_reserved());
+        let logged = log.take();
+        assert!(!logged.contains(NO_PRECISION_ROOM), "{logged}");
     }
 
     #[test]

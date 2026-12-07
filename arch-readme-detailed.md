@@ -763,8 +763,10 @@ sequenceDiagram
   place at 22:30 for a replay from the load list (section 10.3a).
 - **Why a stalker saved at the wheel comes back on foot** (`Seat::beside`):
   "the stalker comes back standing beside what they drove".
-- **Why write-then-rename**: "a crash never leaves half a file". There is no
-  fsync, so this guards against the game crashing, not the machine (inferred).
+- **Why write-then-rename**: "a crash never leaves half a file". `gt_save`
+  syncs the new file to disk before the rename, so a power cut also leaves the
+  old text or the new; the folder is not synced, so one just after saving may
+  still bring back the old save.
 - `--new` starts a new game without reading any save; the next autosave
   overwrites the autosave slot. Quitting from the splash never saves. The web
   build saves nothing (`Unsupported`).

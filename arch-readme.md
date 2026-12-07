@@ -135,6 +135,28 @@ the ensuing respawn, without changing the live fleet or removing the wreck;
 Chapter 4's checkpoint retry retains its walk-save policy. The web build reads
 and writes nothing.
 
+### Template crates
+
+`gt_playtest`, `gt_gpu` and `gt_save` come from the
+rust-game-template repo, each in `Cargo.toml` as
+`git = "file:///home/bemcho/Projects/RustWorld/rust-game-template"` at
+`rev = "8d352397488a65964543b38e4b90729f22f72606"` (tagged
+`roadside-pin-2026-12-07` there, so it stays reachable).
+
+- **Bumping:** commit in the template and merge to its main (its gate), change
+  all three `rev`s together, run `cargo update -p gt_gpu -p gt_save -p gt_playtest`,
+  then the Roadside gate.
+- **Working on both repos at once:** add this to `.cargo/config.toml`, one path
+  entry per crate you are changing. Never commit it (nor the `Cargo.lock` change
+  it makes), and never put a path dependency in `Cargo.toml`.
+
+```toml
+[patch."file:///home/bemcho/Projects/RustWorld/rust-game-template"]
+gt_gpu = { path = "/home/bemcho/Projects/RustWorld/rust-game-template/crates/gt_gpu" }
+gt_playtest = { path = "/home/bemcho/Projects/RustWorld/rust-game-template/crates/gt_playtest" }
+gt_save = { path = "/home/bemcho/Projects/RustWorld/rust-game-template/crates/gt_save" }
+```
+
 ## Bird's-eye runtime graph
 
 ```mermaid
