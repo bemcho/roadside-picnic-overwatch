@@ -1757,7 +1757,8 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
 - `GunSound`: written when a Perimeter gun starts a burst, read by the audio plugin.
 - `TreeBreak`: read by tree-fall systems.
 - `ScanTraffic`: written by `admit_scans` and `note_resident_scans` as UHD
-  scans start loading, leave the GPU or land on it; read by `trace_frame`.
+  scans start loading, leave the GPU or land on it; read by `fill_frame_columns`
+  (`src/frame_trace.rs`) for the `--trace-frames` CSV.
 
 Rules:
 
