@@ -18,7 +18,7 @@ suggested fix.
   intervals also include waiting and scheduling.
 - **Where / when:** 2026-12-05, Avatar A11's matched before/after acceptance.
   The worker used the external observer
-  `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-05-avatar-A11-factory/measurements/sample_frame_cpu.py`.
+  `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-05-avatar-A11-factory/measurements/sample_frame_cpu.py`.
   It samples Linux's cumulative game-process CPU clock on trace flush
   notifications, records coalesced rows, and only attributes CPU deltas to
   adjacent frame indices. This approximates total process CPU across
@@ -96,8 +96,8 @@ suggested fix.
   the core limit was zero. `RUST_BACKTRACE=1` and an unlimited core limit
   on the identical repeat produced exit 0, so no new core was available.
   Both raw runs are retained at
-  `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A4/verified-restore/`
-  and `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A4/verified-restore-retry/`.
+  `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A4/verified-restore/`
+  and `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A4/verified-restore-retry/`.
 - **Fix:** capture a core or debugger backtrace on a reproducing quit, isolate
   the crashing layer (graphics, audio or game teardown) before changing
   code, and verify repeated clean exits on unchanged inputs.

@@ -4403,7 +4403,7 @@ the stalker stands still.
 - **Integrated native avatar acceptance (A11):** A11 retains measured
   input/surface/load, action and physical recovery evidence (commands,
   exact binaries, traces, regression checks and release recordings) in
-  `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-05-avatar-A11-factory/`.
+  `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-05-avatar-A11-factory/`.
   The real load provider is ordinary inventory (four small and one large
   slots, including mixed collections); the native carry-load override is
   a measurement aid, not additional inventory. Chapter 1 full-empty lift
@@ -4493,7 +4493,7 @@ the stalker stands still.
   lab scene and automatic crossing/landing fixtures remain separate from the stock avatar. The verified
   A12 experiment is documented with exact binary, replay commands, footage,
   headless tests and stock comparison in
-  `/home/bemcho/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A12/report.md`.
+  `~/Projects/agentic/superpowers-docs/roadside-picnic-overwatch/reviews/2026-12-04-avatar-A12/report.md`.
   The final fixture run completes five clear recoveries, keeps the obstructed
   body down, and exits with no physical proxies. The deliberately small
   authored get-ups and skin/car proxy overlap are not production IK/collision
