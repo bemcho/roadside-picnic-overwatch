@@ -4713,7 +4713,8 @@ the stalker stands still.
   Tier settlement, glTF sampler configuration and retained explicit preloads
   run in that order in PreStartup, before any Startup asset loads. Lower tiers
   retain their original settings; the 4x poster and scenery samplers are unchanged.
-  *Frame trace* (`src/frame_trace.rs`, native only): `--trace-frames <FILE>`
+  *Frame trace* (`src/frame_trace.rs` fills the columns, the template crate
+  `gt_playtest` writes the file; native only): `--trace-frames <FILE>`
   writes one CSV row per in-game frame, flushed at once so a killed run keeps
   it, with no header:
   `frame_index,elapsed_s,camera_height_y,admitted,evicted,landed,gpu_ms,vram_mb,shadows`.
@@ -4730,8 +4731,9 @@ the stalker stands still.
   full clocks and 1.1-2.4 s while the driver held the GPU at P3/P5, before
   uploads were paced; it is now at most about 80 ms. Tests:
   `a_row_lists_each_kind_of_scan_traffic_in_its_column`,
-  `a_quiet_frame_leaves_the_scan_columns_empty` (`frame_trace.rs`),
-  `frames_trace_to_the_named_file` (`launch.rs`).
+  `a_quiet_frame_leaves_the_scan_columns_empty`,
+  `the_camera_cell_reads_nan_without_a_camera` (`frame_trace.rs`); the file
+  and the flag are tested in `gt_playtest`.
   *GPU governor* (`src/render/{gpu_time,governor}.rs`): the card's size picks
   where quality starts; the time the GPU actually spends per frame moves it.
   `RenderDiagnosticsPlugin` stays on for its timestamp queries (pipeline

@@ -536,7 +536,7 @@ src/
 ├── main.rs          # App entry point: default plugins + state setup
 ├── states.rs        # AppState + InGamePhase + CutScene + Expedition, pause toggle
 ├── save/            # seven save slots, their text format, loading in place, the autosave
-├── frame_trace.rs   # --trace-frames: one CSV row per frame (native only)
+├── frame_trace.rs   # --trace-frames columns; gt_playtest writes the CSV (native only)
 ├── collider_dump.rs # --dump-colliders: sweep the map, write every collider (native only)
 ├── playtest_aid.rs  # --place / --orders / --survey-all: stage creatures, waypoints and a full survey (native only)
 ├── dump.rs          # world dumps for the offline tools (ignored tests; tests only)

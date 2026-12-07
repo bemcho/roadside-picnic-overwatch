@@ -72,7 +72,7 @@ cannot add or reshape components, resources, messages, or system signatures.
 
 `src/main.rs` composes Bevy with `GameAudioPlugin`, `WorldPlugin`,
 `PlayerPlugin`, `ZonePlugin`, `UiPlugin`, and `SavePlugin` (plus, on native
-builds, `FrameTracePlugin` for `--trace-frames`).
+builds, `FrameColumnsPlugin` for `--trace-frames`).
 
 - `AppState::Loading -> AppState::InGame` is the world lifecycle.
 - `InGamePhase::Running/Paused/Dead` is an overlay substate (`Dead` while the

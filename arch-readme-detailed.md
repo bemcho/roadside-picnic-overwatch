@@ -126,7 +126,7 @@ messages.
 | 6 | `PreloadedAssets` + `Startup: preload_game_assets` (`main.rs:59-60`) | The splash's readiness list |
 | 7 | the seven project plugins (`main.rs`) | Audio, World, Player, Zone, Story, Ui, Save |
 | 8 | `toggle_pause` in `Update` while `InGame`, plus the quit confirmation in `ui/pause.rs` | App-wide keys |
-| 9 | `RamSourcePlugin` and `FrameTracePlugin` (native only, `main.rs:73-74`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `FrameTracePlugin` does nothing without `--trace-frames`, and otherwise reads `GpuScansPlugin`'s `ScanTraffic` (and `GpuScans`' driver reading), `RenderTuningPlugin`'s `GpuFrameTime` and `GpuQuality`, and runs after `admit_scans` in `Last` |
+| 9 | `RamSourcePlugin`, `FrameColumnsPlugin` and `gt_playtest`'s `AgentPlaytestPlugin` (native only, `main.rs`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `AgentPlaytestPlugin` adds F12 only with `--agent-playtest`; `FrameColumnsPlugin` does nothing without `--trace-frames`, and otherwise reads `GpuScansPlugin`'s `ScanTraffic` (and `GpuScans`' driver reading), `RenderTuningPlugin`'s `GpuFrameTime` and `GpuQuality`, and fills its columns in `Last` after `admit_scans`, before `gt_playtest`'s `FrameTraceSystems` |
 
 ```mermaid
 flowchart LR
@@ -3719,8 +3719,8 @@ production (test-only `add_message` calls left out):
 | `ProgressSaved` | `save/mod.rs` | `SavePlugin` | `save_progress` | `show_saved_notice` (`ui/mod.rs:466`) |
 | `SaveTo` | `save/mod.rs` | `SavePlugin` | `request_autosave`, the F5 list (`ui/saves.rs`) | `save_progress` |
 | `LoadSave` | `save/mod.rs` | `SavePlugin` | the load list in the Zone (`ui/saves.rs`); `mourn`, a death on Chapter 4's walk, with the newest save | `begin_load` |
-| `ScanTraffic` | `gpu_scans/streaming.rs` | `GpuScansPlugin` | `admit_scans` (`Loading`, `Left`), `note_resident_scans` (`Landed`) | `trace_frame` (`frame_trace.rs`, only with `--trace-frames`) |
-| `AppExit` (Bevy) | | Bevy | pause-menu confirmation (`ui/pause.rs`), opt-in F12 (`playtest_aid.rs`), GPU recovery (`gpu_scans/recovery.rs:66`) | `request_autosave` (`save/mod.rs`) |
+| `ScanTraffic` | `gpu_scans/streaming.rs` | `GpuScansPlugin` | `admit_scans` (`Loading`, `Left`), `note_resident_scans` (`Landed`) | `fill_frame_columns` (`frame_trace.rs`, only with `--trace-frames`) |
+| `AppExit` (Bevy) | | Bevy | pause-menu confirmation (`ui/pause.rs`), opt-in F12 (`gt_playtest`'s `AgentPlaytestPlugin`), GPU recovery (`gpu_scans/recovery.rs:66`) | `request_autosave` (`save/mod.rs`) |
 
 ```mermaid
 flowchart LR
@@ -3747,7 +3747,7 @@ flowchart LR
     PS --> SN["show_saved_notice"]
     AS["admit_scans"] --> ST(["ScanTraffic"])
     NR["note_resident_scans"] --> ST
-    ST --> TF["trace_frame"]
+    ST --> TF["fill_frame_columns"]
     Q["Confirmed Quit or agent F12"] --> AX(["AppExit"])
     AX --> SD["request_autosave"]
 ```
@@ -3761,8 +3761,8 @@ the write:
 - `move_mutants` writes `Respawn` in `PostUpdate`; `respawn_player` reads it in
   the next frame's `Update`;
 - `ProgressSaved` is written in `Last` and read in the next `PostUpdate`;
-- `ScanTraffic` is written in `First` and `Last` and read by `trace_frame` in
-  `Last` after `admit_scans`, so each frame's row holds that frame's traffic.
+- `ScanTraffic` is written in `First` and `Last` and read by
+  `fill_frame_columns` in `Last` after `admit_scans`, so each frame's row holds that frame's traffic.
 
 **Lopsided registration.** `CreatureSound` is registered only by the audio
 plugin, `Respawn` only by the player plugin, while other plugins write them. An
@@ -3809,7 +3809,7 @@ flowchart TD
     end
     subgraph LAST["Last"]
         L1["toggle_mute -> G: actions, engine, creatures, guns"]
-        L2["G: admit_scans -> prefill_scans; trace_frame after admit_scans (--trace-frames only)"]
+        L2["G: admit_scans -> prefill_scans; fill_frame_columns after admit_scans (--trace-frames only)"]
         L3["save_progress when due"]
     end
     subgraph RW["Render world"]

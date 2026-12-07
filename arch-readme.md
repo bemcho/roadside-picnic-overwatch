@@ -49,7 +49,9 @@ state machine, shared asset preloading, and seven project plugins:
 - `UiPlugin`: splash, the save menu (`ui/saves.rs`, `SaveMenu` state), loading state, entry curtain, death splash, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
 - `SavePlugin` (`src/save/`): seven save slots (survey, clock, stalker, car, a taken carrier, the anomalies found, the Zone sites come near, the victim remains and the chapters finished), loading in place and the danger autosave.
 
-Native builds also add `FrameTracePlugin` (`src/frame_trace.rs`), which does
+Native builds also add `gt_playtest`'s `AgentPlaytestPlugin` (`main.rs`: F12
+quits a run launched with `--agent-playtest`) and `FrameColumnsPlugin`
+(`src/frame_trace.rs`), which adds `gt_playtest`'s `FrameTracePlugin` and does
 nothing unless `--trace-frames <FILE>` names a CSV to log every frame to,
 and `ColliderDumpPlugin` (`src/collider_dump.rs`), which does nothing unless
 `--dump-colliders <FILE>` asks it to sweep the map and write every collider,
@@ -181,7 +183,7 @@ flowchart LR
     SPHERE -->|"want UHD scan (Exceptional and Ultra GPUs)"| SCANS
     SCANS -->|"GpuTier"| SPHERE
     SCANS -->|"settled"| UI
-    SCANS -->|"ScanTraffic"| TRACE["frame_trace\n--trace-frames CSV"]
+    SCANS -->|"ScanTraffic"| TRACE["frame_trace columns\ngt_playtest --trace-frames CSV"]
 
     PLAYER --> UI
     PLAYER --> AUDIO
@@ -200,7 +202,7 @@ flowchart LR
 | Zone models | `src/assets/zone.rs` | The catalogue the remains, wrecks and ambient dressing spawn from: `ZoneProp::model()` (reused model, own `models/zone/` file, or a stand-in while one is awaited), `ZoneDecal` atlas cells, `zone::preload` |
 | Render tuning | `src/render/mod.rs`, `rigs.rs`, `gpu_time.rs`, `governor.rs` | `RenderTuningPlugin`: lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility); `RenderDiagnosticsPlugin`'s timestamps summed into `GpuFrameTime` (`read_gpu_frame_time`), and `GpuGovernorPlugin` stepping the sun's shadow level (`GpuQuality`, `LADDER`) with GPU time against the frame budget (`govern_gpu_quality -> size_shadow_maps`, Update; `fit_view_to_zoom` refits the cascades), pinned by `--gpu-tier`, budget set by `--target-fps`; Ultra starts at Extended with 2048 px point maps and alone may climb to Precision (4 × 8192, reach 2.0, 1 GiB D32 per sun) if live VRAM permits; reserves two new shadow arrays for growth between driver readings against scan admission; measured retained arrays contract the scan budget, and memory pressure falls back to Extended |
 | GPU check | `src/gpu_check.rs` | `GpuCheckPlugin` (native): `check_gpu` in `PreStartup` logs the chosen adapter and the sysfs display devices and applies `verdict` (CPU rasterizer, or integrated while an NVIDIA device is unmatched: `AppExit::error()` with a message on stderr and the desktop; `--allow-slow-gpu` runs on) |
-| RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,upload,residency,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScans` budget, admission, prefill and eviction, paced upload (`UploadQueue`), render-world residency, live `VK_EXT_memory_budget` reading, `GpuTier` (modest, strong, exceptional or ultra from the card's size, or forced by `--gpu-tier`), Ultra keeps Exceptional effects and raises glTF and explicit 8x samplers to 16x before Startup; the `ScanTraffic` message and the `--trace-frames` CSV (`FrameTracePlugin`) |
+| RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,upload,residency,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScans` budget, admission, prefill and eviction, paced upload (`UploadQueue`), render-world residency, live `VK_EXT_memory_budget` reading, `GpuTier` (modest, strong, exceptional or ultra from the card's size, or forced by `--gpu-tier`), Ultra keeps Exceptional effects and raises glTF and explicit 8x samplers to 16x before Startup; the `ScanTraffic` message and the `--trace-frames` CSV's columns (`FrameColumnsPlugin`; `gt_playtest` writes the file) |
 | Player | `src/player/` | Stalker, camera, input, gravity, crawling, vehicle interaction, night lamps (`lamps.rs`: head lamp with the **O** key's automatic/on/off toggle, galosh bow lamp) |
 | Vehicle | `src/player/vehicle.rs`, `vehicle/contact.rs` | Throttle/steer, traction, four-tire terrain fit, wheels, spotlight |
 | World | `src/world/mod.rs` | World plugin, terrain/material setup, sky, fog, spawn and teardown |
@@ -435,7 +437,7 @@ Last
   spatial creature sounds, Perimeter gunfire
   request_autosave (every 60 s, danger, AppExit) -> save_progress (each SaveTo slot)
   admit_scans -> prefill_scans (after every want this frame; ScanTraffic::Loading
-    and Left), then trace_frame (only with --trace-frames)
+    and Left), then fill_frame_columns -> FrameTraceSystems (only with --trace-frames)
 ```
 
 The transform-changing creature, tree, artifact, and player chains intentionally
@@ -466,7 +468,7 @@ flowchart TB
         STATE["StateTransition\nLoading / InGame, Running / Paused / Dead"]
         UPD["Update\nmeasure_scans, player chain, atmosphere, guns, Golden Sphere scan\n(gameplay only while Running)"]
         POST["PostUpdate\ncreature, crush, tree and artifact transforms, plant, tree and artifact scan wants\nthen TransformSystems::Propagate, visibility, cull_shrouded"]
-        LAST["Last\naudio, save_progress\nadmit_scans, prefill_scans (ScanTraffic::Loading / Left)\ntrace_frame (--trace-frames)"]
+        LAST["Last\naudio, save_progress\nadmit_scans, prefill_scans (ScanTraffic::Loading / Left)\nfill_frame_columns -> FrameTraceSystems (--trace-frames)"]
         FIRST --> PRE --> STATE --> UPD --> POST --> LAST
     end
     EXTRACT{{"Extract: the sync point\nwaits for the render thread to finish frame N-1,\nthen copies frame N into the render world"}}
@@ -1755,7 +1757,8 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
 - `GunSound`: written when a Perimeter gun starts a burst, read by the audio plugin.
 - `TreeBreak`: read by tree-fall systems.
 - `ScanTraffic`: written by `admit_scans` and `note_resident_scans` as UHD
-  scans start loading, leave the GPU or land on it; read by `trace_frame`.
+  scans start loading, leave the GPU or land on it; read by `fill_frame_columns`
+  (`src/frame_trace.rs`) for the `--trace-frames` CSV.
 
 Rules:
 
