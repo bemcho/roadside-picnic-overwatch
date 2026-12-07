@@ -691,6 +691,21 @@ fn finite(text: &str) -> Option<f32> {
     text.parse().ok().filter(|value: &f32| value.is_finite())
 }
 
+/// The save's text format as `gt_save` writes and reads it: the same
+/// `key values` lines, so every save written before still loads.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ProgressCodec;
+
+impl gt_save::SaveCodec<Progress> for ProgressCodec {
+    fn encode(&self, progress: &Progress) -> Result<String, String> {
+        Ok(progress.to_text())
+    }
+
+    fn decode(&self, text: &str) -> Result<Progress, String> {
+        Progress::from_text(text).ok_or_else(|| "a damaged save".to_owned())
+    }
+}
+
 #[cfg(test)]
 /// A representative save with wrecks, remains, and a finished Chapter 1.
 pub(crate) fn sample() -> Progress {
@@ -834,6 +849,20 @@ mod tests {
 
     fn remains_ids(progress: &Progress) -> Vec<u64> {
         progress.remains.records().iter().map(|r| r.id).collect()
+    }
+
+    #[test]
+    fn the_codec_writes_and_reads_the_same_text_format() {
+        use gt_save::SaveCodec;
+
+        let progress = progress();
+        let text = ProgressCodec.encode(&progress).expect("written");
+        assert_eq!(text, progress.to_text(), "the file format is unchanged");
+        assert_eq!(ProgressCodec.decode(&text), Ok(progress));
+        let v1 =
+            "roadside-picnic progress 1\nhours 9\nstalker 1 2 3\ncar 4 5 6 0.5\nsurveyed 0101\n";
+        assert!(ProgressCodec.decode(v1).is_ok(), "a v1 save still loads");
+        assert!(ProgressCodec.decode("garbage").is_err());
     }
 
     #[test]

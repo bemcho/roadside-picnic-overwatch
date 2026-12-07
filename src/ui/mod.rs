@@ -31,7 +31,7 @@ use crate::player::{
     Locomotion, OrbitCamera, Player,
     vehicle::{Driving, Seat},
 };
-use crate::save::ProgressSaved;
+use crate::save::Saved;
 use crate::states::{AppState, CutScene, InGamePhase, InputCapture};
 use crate::world::{
     ArtifactDisplay, Errand, MapMarks, MapStrokes, RescueMenu, Sky, Weather, WorldClock,
@@ -1001,7 +1001,7 @@ fn layout_bottom_hud(
 
 fn show_saved_notice(
     time: Res<Time>,
-    mut saves: MessageReader<ProgressSaved>,
+    mut saves: MessageReader<Saved>,
     notice: Single<(&mut HudSaved, &mut Visibility)>,
 ) {
     let (mut notice, mut visibility) = notice.into_inner();
@@ -1276,7 +1276,7 @@ pub(crate) mod tests {
         .add_message::<Died>()
         .add_message::<Respawn>()
         .add_message::<LoadSave>()
-        .add_message::<ProgressSaved>()
+        .add_message::<Saved>()
         .add_message::<Collected>()
         .add_message::<crate::zone::collect::PickupRefused>()
         .add_message::<Laid>()
@@ -1418,7 +1418,7 @@ pub(crate) mod tests {
             .single_mut(world)
             .expect("taken timer")
             .seconds_left = TAKEN_NOTICE_SECONDS;
-        world.write_message(ProgressSaved);
+        world.write_message(Saved(crate::save::Slot::Autosave));
         app.update();
         app.update();
         app
@@ -1621,7 +1621,8 @@ pub(crate) mod tests {
     fn scaled_helicopter_tooltip_hides_when_it_cannot_clear_visible_hud_text() {
         let mut app = bottom_hud_without_prompts_scaled(UVec2::new(1280, 720), 2.0);
         stage_helicopter_tooltip(&mut app, Vec2::new(320.0, 180.0));
-        app.world_mut().write_message(ProgressSaved);
+        app.world_mut()
+            .write_message(Saved(crate::save::Slot::Autosave));
         app.world_mut().write_message(Collected {
             hoard: Hoard::Prop,
             id: 7,
@@ -1712,7 +1713,8 @@ pub(crate) mod tests {
             (UVec2::new(1920, 1080), 151.2),
         ] {
             let mut app = bottom_hud_without_prompts(size);
-            app.world_mut().write_message(ProgressSaved);
+            app.world_mut()
+                .write_message(Saved(crate::save::Slot::Autosave));
             app.update();
             assert_eq!(hud_line::<HudSaved>(&mut app).0, text::PROGRESS_SAVED);
             assert_eq!(hud_text_lines::<HudSaved>(&mut app), 1);

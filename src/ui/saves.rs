@@ -6,8 +6,8 @@ use bevy::prelude::*;
 
 use crate::launch::LaunchOptions;
 use crate::save::{
-    LoadSave, PLAYER_SLOTS, Progress, SaveTo, SavedProgress, Slot, SlotInfo, chapter_start,
-    new_game, slots,
+    LoadSave, PLAYER_SLOTS, Progress, SaveSlots, SaveTo, SavedProgress, Slot, SlotInfo,
+    chapter_start, new_game, slots,
 };
 use crate::states::{AppState, CutScene, InGamePhase, SaveMenu, SplashPhase};
 use crate::story::Chapter;
@@ -235,6 +235,7 @@ struct MenuRow(usize);
 fn offer_saves(
     mut commands: Commands,
     launch: Res<LaunchOptions>,
+    save_slots: Res<SaveSlots>,
     mut menu: ResMut<NextState<SaveMenu>>,
     mut app: ResMut<NextState<AppState>>,
 ) {
@@ -248,7 +249,7 @@ fn offer_saves(
     // With no save yet, `--continue` starts a new game.
     if launch.continue_game
         && launch.keeps_progress()
-        && let Some(newest) = slots::newest()
+        && let Some(newest) = slots::newest(&save_slots)
     {
         commands.insert_resource(SavedProgress(newest));
     }
@@ -287,11 +288,16 @@ fn open_load_menu(
     }
 }
 
-fn open_menu(mut commands: Commands, mode: Res<State<SaveMenu>>, chapter: Option<Res<Chapter>>) {
+fn open_menu(
+    mut commands: Commands,
+    mode: Res<State<SaveMenu>>,
+    save_slots: Res<SaveSlots>,
+    chapter: Option<Res<Chapter>>,
+) {
     let mode = *mode.get();
     commands.insert_resource(Menu {
         mode,
-        rows: rows(mode, &slots::list()),
+        rows: rows(mode, &slots::list(&save_slots)),
         confirm: None,
         chapter_under_way: chapter.is_some_and(|chapter| chapter.in_progress()),
     });
@@ -335,6 +341,7 @@ struct MenuEffects<'w, 's> {
     save_list_from: Option<Res<'w, SaveListFrom>>,
     loads: MessageWriter<'w, LoadSave>,
     saves: MessageWriter<'w, SaveTo>,
+    slots: Res<'w, SaveSlots>,
 }
 
 impl MenuEffects<'_, '_> {
@@ -455,10 +462,10 @@ fn answer(confirm: Confirm, menu: &mut Menu, cursor: &mut Cursor, effects: &mut 
         Confirm::Overwrite(slot) => effects.save(slot),
         Confirm::NewGame => effects.load(None),
         Confirm::Delete(slot) => {
-            if let Err(error) = slots::delete(slot) {
+            if let Err(error) = effects.slots.delete(slot) {
                 warn!("Could not delete the save: {error}");
             }
-            menu.rows = rows(menu.mode, &slots::list());
+            menu.rows = rows(menu.mode, &slots::list(&effects.slots));
             cursor.0 = cursor.0.min(menu.rows.len().saturating_sub(1));
         }
     }
@@ -790,6 +797,7 @@ mod tests {
 
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, SavesPlugin))
+            .insert_resource(crate::save::no_saves())
             .init_state::<AppState>()
             .init_state::<SaveMenu>()
             .add_sub_state::<SplashPhase>()
@@ -819,6 +827,7 @@ mod tests {
 
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatesPlugin, SavesPlugin))
+            .insert_resource(crate::save::no_saves())
             .init_state::<AppState>()
             .init_state::<SaveMenu>()
             .add_sub_state::<SplashPhase>()
@@ -843,6 +852,7 @@ mod tests {
         fn zone() -> App {
             let mut app = App::new();
             app.add_plugins((MinimalPlugins, StatesPlugin, SavesPlugin))
+                .insert_resource(crate::save::no_saves())
                 .init_state::<AppState>()
                 .init_state::<SaveMenu>()
                 .add_sub_state::<SplashPhase>()

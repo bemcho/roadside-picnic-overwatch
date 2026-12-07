@@ -16,6 +16,10 @@ bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui", "
 # The GPU check, the GPU time each frame takes and the governor that steps the
 # sun's shadows with it (rust-game-template); Roadside keeps its own ladder.
 gt_gpu = { git = "file:///home/bemcho/Projects/RustWorld/rust-game-template", rev = "8d352397488a65964543b38e4b90729f22f72606" }
+# The save slots: their files written atomically, the minute's autosave and the
+# quit save (rust-game-template); Roadside keeps its text format, menus, danger
+# autosave and load pipeline.
+gt_save = { git = "file:///home/bemcho/Projects/RustWorld/rust-game-template", rev = "8d352397488a65964543b38e4b90729f22f72606" }
 
 [dev-dependencies]
 # Isolated headless ragdoll feasibility example; not part of the game.
