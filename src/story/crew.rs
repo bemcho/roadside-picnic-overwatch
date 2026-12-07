@@ -17,7 +17,7 @@ use bevy::world_serialization::WorldInstanceReady;
 use super::{BERTH, Chapter, ChapterGalosh, ChapterGaloshRider, Stage, StoryRoot, scene};
 use crate::assets::{PreloadedAssets, TOWNSFOLK};
 use crate::player::{DECK, DeathRig, Dying, Gait, Mortal, Player, Rig, Stride, Who};
-use crate::world::{Describe, Place, Terrain};
+use crate::world::{Describe, InstitutePass, Place, Terrain};
 use crate::zone::inventory::Helper;
 use crate::zone::{Brushes, garage};
 
@@ -401,6 +401,14 @@ pub(crate) fn seat_crew(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_crew_is_on_institute_business() {
+        let mut world = World::new();
+        for member in [world.spawn(Kirill).id(), world.spawn(Tender).id()] {
+            assert!(world.get::<InstitutePass>(member).is_some());
+        }
+    }
 
     #[test]
     fn the_heat_protection_follows_the_chapter_crew_seats() {
