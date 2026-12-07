@@ -10,7 +10,7 @@ use bevy::render::view::ColorGrading;
 
 use crate::assets::gpu_scans::{GpuScans, RESPAWN_WAIT_SECONDS};
 use crate::player::{Cause, DeathMotion, Died, PlayerCamera, Respawn, Who, motion};
-use crate::save::{LoadSave, NewestSave, Progress, retry};
+use crate::save::{LoadSave, NewestSave, Progress, SaveSlots, retry};
 use crate::states::{Expedition, InGamePhase};
 use crate::world::{Explored, SitesFound};
 use crate::zone::{Discoveries, RemainsLog};
@@ -169,6 +169,7 @@ fn veil(age: f32) -> Color {
 type WalkLost<'w> = (
     Option<Res<'w, State<Expedition>>>,
     Option<Res<'w, NewestSave>>,
+    Option<Res<'w, SaveSlots>>,
     Option<Res<'w, Discoveries>>,
     Option<Res<'w, Explored>>,
     Option<Res<'w, SitesFound>>,
@@ -178,10 +179,14 @@ type WalkLost<'w> = (
 /// The save a death loads: on the walk, the newest, keeping its killer
 /// marked; `None` off the walk, or with no save, and the stalker wakes at
 /// the hangar instead.
-fn walk_retry((expedition, newest, found, explored, sites, remains): WalkLost) -> Option<Progress> {
+fn walk_retry(
+    (expedition, newest, slots, found, explored, sites, remains): WalkLost,
+) -> Option<Progress> {
     let walking = expedition.is_some_and(|walk| *walk.get() == Expedition::UnderWay);
     let (found, explored) = found.zip(explored)?;
-    let newest = newest.filter(|_| walking).and_then(|newest| (newest.0)())?;
+    let newest = newest
+        .filter(|_| walking)
+        .and_then(|newest| newest.read(slots.as_deref()))?;
     let none = RemainsLog::default();
     Some(retry(
         newest,
@@ -264,22 +269,22 @@ mod tests {
     use bevy::state::app::StatesPlugin;
 
     use super::*;
-    use crate::save::{LoadSave, NewestSave, Progress, progress_sample};
+    use crate::save::{LoadSave, NewestSave, Progress, SaveSlots, progress_sample};
     use crate::states::AppState;
     use crate::world::Explored;
     use crate::zone::Discoveries;
 
-    fn a_save() -> Option<Progress> {
+    fn a_save(_: &SaveSlots) -> Option<Progress> {
         Some(progress_sample())
     }
 
-    fn no_save() -> Option<Progress> {
+    fn no_save(_: &SaveSlots) -> Option<Progress> {
         None
     }
 
     /// A Zone where the stalker can die and wake: on the walk or not, with
     /// `newest` standing in for the newest save on disk.
-    fn dying_app(walking: bool, newest: fn() -> Option<Progress>) -> App {
+    fn dying_app(walking: bool, newest: fn(&SaveSlots) -> Option<Progress>) -> App {
         let mut app = App::new();
         app.add_plugins(StatesPlugin)
             .insert_resource(Time::<()>::default())
@@ -291,6 +296,7 @@ mod tests {
             .add_message::<Respawn>()
             .add_message::<LoadSave>()
             .insert_resource(NewestSave(newest))
+            .insert_resource(crate::save::no_saves())
             .insert_resource(Discoveries([27].into()))
             .insert_resource(Explored::default())
             .add_systems(Update, die.run_if(in_state(InGamePhase::Running)))

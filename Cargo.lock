@@ -3252,6 +3252,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gt_save"
+version = "0.1.0"
+source = "git+file:///home/bemcho/Projects/RustWorld/rust-game-template?rev=8d352397488a65964543b38e4b90729f22f72606#8d352397488a65964543b38e4b90729f22f72606"
+dependencies = [
+ "bevy",
+ "ron",
+ "serde",
+]
+
+[[package]]
 name = "guillotiere"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5326,6 +5336,7 @@ dependencies = [
  "bevy",
  "gt_gpu",
  "gt_playtest",
+ "gt_save",
  "naga",
  "rustix 1.1.6",
  "wesl",

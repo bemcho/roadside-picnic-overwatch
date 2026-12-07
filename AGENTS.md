@@ -149,6 +149,10 @@ stalker's world position (X, Y, Z in meters; Y is up).
 - `cargo run --release -- --gpu-quality <N>` is `gt_gpu`'s level pin: accepted
   (a bad value warns) but without effect here, as `--gpu-tier`'s pin replaces
   it, and without `--gpu-tier` nothing is pinned. Use `--gpu-tier`.
+- `cargo run --release -- --allow-slow-gpu` (or `ROADSIDE_ALLOW_SLOW_GPU=1`)
+  runs although the game would otherwise refuse to start: on a CPU renderer, or
+  on an integrated GPU while the machine has an NVIDIA card Vulkan cannot use
+  (`gt_gpu`'s check, set up by `render::gpu_check`; see **RAM and GPU**).
 - `cargo run --release -- --target-fps <N>` sets the frame rate the GPU
   governor keeps the GPU's time within (normally the display's refresh, at
   most 60): 30 on a weak card spends its GPU on quality at 30 FPS.
@@ -486,7 +490,8 @@ This project follows idiomatic Bevy ECS. Read these before adding code:
 src/
 ├── main.rs          # App entry point: default plugins + state setup
 ├── states.rs        # AppState + InGamePhase + CutScene + Expedition, pause toggle
-├── save/            # seven save slots, their text format, loading in place, the autosave
+├── save/            # seven save slots (files and timed/quit autosave via gt_save), their
+│                    #   text format, loading in place, the danger autosave
 ├── frame_trace.rs   # --trace-frames columns; gt_playtest writes the CSV (native only)
 ├── collider_dump.rs # --dump-colliders: sweep the map, write every collider (native only)
 ├── playtest_aid.rs  # --place / --orders / --survey-all: stage creatures, waypoints and a full survey (native only)
@@ -515,8 +520,9 @@ use Avian 0.8 locally, and there is no networking. `save/` keeps the player's pr
 the Institute carrier stand, the anomalies found, the artifacts taken, the map pins and pen strokes and the chapters finished, in
 seven plain text slots (`saves/autosave.txt`, `save-1.txt` to `save-6.txt` under
 `$XDG_DATA_HOME/roadside-picnic`, `~/.local/share/roadside-picnic`, `%APPDATA%`
-or `~/Library/Application Support`), each written atomically. The autosave
-writes every minute, after danger and on quitting; the player saves from the
+or `~/Library/Application Support`), each written atomically by the template's
+`gt_save` crate. The autosave writes every minute, after danger and on quitting
+(a closed window too); the player saves from the
 F5 list and loads from the splash's list or the pause menu (L), in place over
 the running Zone. The web build keeps none. Playtests should set
 `XDG_DATA_HOME` to a scratch folder so they neither load nor overwrite the
@@ -602,6 +608,26 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 - **Bevy is the only engine.** Do not add another engine or framework.
 - Plugin choices should be minimal and justified — each added crate increases compile time.
 - Keep Cargo.toml organized with comments grouping `[dependencies]`.
+
+**Template crates:** `gt_playtest`, `gt_gpu` and `gt_save` come from the
+rust-game-template repo, each in `Cargo.toml` as
+`git = "file:///home/bemcho/Projects/RustWorld/rust-game-template"` at
+`rev = "8d352397488a65964543b38e4b90729f22f72606"` (tagged
+`roadside-pin-2026-12-07` there, so it stays reachable).
+
+- **Bumping:** commit in the template and merge to its main (its gate), change
+  all three `rev`s together, run `cargo update -p gt_gpu -p gt_save -p gt_playtest`,
+  then the Roadside gate.
+- **Working on both repos at once:** add this to `.cargo/config.toml`, one path
+  entry per crate you are changing. Never commit it (nor the `Cargo.lock` change
+  it makes), and never put a path dependency in `Cargo.toml`.
+
+```toml
+[patch."file:///home/bemcho/Projects/RustWorld/rust-game-template"]
+gt_gpu = { path = "/home/bemcho/Projects/RustWorld/rust-game-template/crates/gt_gpu" }
+gt_playtest = { path = "/home/bemcho/Projects/RustWorld/rust-game-template/crates/gt_playtest" }
+gt_save = { path = "/home/bemcho/Projects/RustWorld/rust-game-template/crates/gt_save" }
+```
 
 ## Testing
 

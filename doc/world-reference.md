@@ -4829,6 +4829,7 @@ the stalker stands still.
   `only_ultra_with_memory_headroom_can_climb_to_precision`,
   `precision_is_reserved_with_the_step_up_and_released_with_the_step_down`,
   `a_failed_reserve_on_the_step_up_lowers_the_ceiling`,
+  `only_the_lowered_ceiling_is_logged_not_its_return`,
   `precision_falls_back_on_a_contracted_budget_without_timing_samples`,
   `precision_reserves_overlapping_arrays_before_a_headlamp_toggle`,
   `retained_precision_arrays_contract_scan_budget_and_step_down`,
@@ -4916,9 +4917,11 @@ the stalker stands still.
 - **Saves** (`src/save/`, `src/ui/saves.rs`): seven slot files under
   `<data>/roadside-picnic/saves/` (`$XDG_DATA_HOME`, `%APPDATA%` or
   `~/Library/Application Support`; the web build keeps none):
-  `autosave.txt` and `save-1.txt` to `save-6.txt`, each written atomically
-  (`.tmp`, then renamed). A pre-slot `progress.txt` moves into the autosave
-  on startup. The text format (`save/progress.rs`) is
+  `autosave.txt` and `save-1.txt` to `save-6.txt`, kept by the template's
+  `gt_save` crate, each written atomically (`.tmp`, synced, then renamed). A
+  pre-slot `progress.txt` moves into the autosave on startup, before `gt_save`
+  first reads or writes a slot. The lists show each save by the date written
+  in it, newest first, unreadable ones last. The text format (`save/progress.rs`) is
   `roadside-picnic progress 2`, then `saved <unix seconds>` and the old
   lines (hours, stalker, car, an optional carrier, found anomalies,
   `chapter1 done`, `chapter4 done`, `finished <chapters ever finished>`, surveyed);
@@ -5080,8 +5083,9 @@ the stalker stands still.
     way is taken from its start: Red at the Borscht's door, the walk not done, the
     clock's hour kept (`on_the_walk`); one made during Red's last words from the
     scene's end, Red at the hangar the next morning (`woken_after_the_walk`).
-  - **The autosave** writes every 60 s of play, on quitting and after danger
-    (`save/autosave.rs`): an anomaly passed within twice its radius and
+  - **The autosave** writes every 60 s of play and on quitting (`gt_save`; a
+    closed window too), never while a load waits or is being put back, and
+    after danger (`save/autosave.rs`): an anomaly passed within twice its radius and
     then left 30 m beyond it (a cluster counts once), the Perimeter crossed
     either way (`in_zone`), a chapter finished. The first two don't count
     while a chapter (Chapter 1, or Chapter 4's walk) is under way; a trigger

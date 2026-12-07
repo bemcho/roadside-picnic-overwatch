@@ -2,15 +2,20 @@
 //! where the stalker and their car stand, and the Institute's carrier once
 //! they have taken it, the anomalies found, the remains the Zone keeps
 //! (`zone/remains.rs`) and the chapters finished.
-//! Seven slots (`slots.rs`): the autosave, written every minute, after
-//! danger (`autosave.rs`) and on quitting, and six the player saves into
-//! from the F5 list (`ui/saves.rs`). A save is restored on entering the
-//! Zone from the splash's load list, or loaded in place over the Zone under
-//! way. Each is a small text file (`progress.rs`) in the platform's data
-//! folder; the web build keeps none.
+//! Seven slots, kept by `gt_save` (`slots.rs` is the menus' view of them):
+//! the autosave, written every minute and on quitting (`gt_save`) and after
+//! danger (`autosave.rs`), and six the player saves into from the F5 list
+//! (`ui/saves.rs`). A save is restored on entering the Zone from the splash's
+//! load list, or loaded in place over the Zone under way. Each is a small
+//! text file (`progress.rs`) in the platform's data folder; the web build
+//! keeps none.
 
+use std::time::Duration;
+
+use bevy::app::OnAppExitSystems;
 use bevy::prelude::*;
 use bevy::state::state::StateTransitionSystems;
+use gt_save::{AutosaveHold, SaveFailed};
 
 use crate::launch::LaunchOptions;
 use crate::player::vehicle::{Carrier, Driving, Seat, Vehicle};
@@ -33,26 +38,21 @@ mod autosave;
 mod progress;
 pub(crate) mod slots;
 
-pub(crate) use progress::Progress;
+/// `gt_save`'s messages and resources, as the game names them: `SaveTo` asks
+/// for a slot to be written at the end of the frame, `Saved` says it was (for
+/// the HUD), and `SavesOff` turns every write off for the run (a dump run, and
+/// the playtest aids that stage fixtures, `src/playtest_aid.rs`, insert it, so
+/// an artificial survey or a staged galosh never reaches a save file; loading
+/// is untouched).
+pub(crate) use gt_save::{SaveSlots, SaveTo, Saved, SavesOff, Slot};
 #[cfg(test)]
 pub(crate) use progress::sample as progress_sample;
-pub(crate) use slots::{PLAYER_SLOTS, Slot, SlotInfo};
+pub(crate) use progress::{Progress, ProgressCodec};
+pub(crate) use slots::{PLAYER_SLOTS, SlotInfo};
 
-const AUTOSAVE_SECONDS: f32 = 60.0;
+const AUTOSAVE_EVERY: Duration = Duration::from_secs(60);
 
 pub struct SavePlugin;
-
-/// Sent when progress has been written, for the HUD to say so.
-#[derive(Message)]
-pub struct ProgressSaved;
-
-/// Saving is off for this run: the `--survey-all` playtest aid
-/// (`src/playtest_aid.rs`) inserts this, so the artificial survey it fills
-/// never reaches a save file, whether the autosave, an F5 slot or F12 writes
-/// it. Loading is untouched: the run still reads the scratch save it starts
-/// from.
-#[derive(Resource)]
-pub(crate) struct SavesOff;
 
 /// A save has been put back into the Zone (`restore_progress`), for what
 /// the save does not record to settle: the rescue helicopter lets go and
@@ -64,40 +64,93 @@ pub(crate) struct SaveRestored;
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct RestoreProgress;
 
-/// Save the game into this slot at the end of the frame.
-#[derive(Message, Clone, Copy)]
-pub(crate) struct SaveTo(pub Slot);
-
 impl Plugin for SavePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<NewestSave>()
-            .add_message::<ProgressSaved>()
             .add_message::<LoadSave>()
-            .add_message::<SaveTo>()
             .add_message::<SaveRestored>()
             .add_systems(Startup, prepare_saves);
         add_load_systems(app);
         autosave::add_autosave_systems(app);
-        add_progress_writers(app);
+        add_progress_writers(app, progress_slots());
     }
 }
 
-/// Every write of a save file: the autosave's minute, danger and quit
-/// requests and the F5 and F12 slots all arrive as a `SaveTo` that
-/// `save_progress` drains into `slots::write`. One registration, so a gate at
-/// its edge cannot miss a writer: `SavesOff` keeps `--survey-all`'s artificial
-/// survey out of every file.
-fn add_progress_writers(app: &mut App) {
-    app.add_systems(
-        Last,
-        (request_autosave, save_progress.run_if(on_message::<SaveTo>))
-            .chain()
-            .run_if(in_state(AppState::InGame))
-            .run_if(|launch: Res<LaunchOptions>| launch.keeps_progress())
-            .run_if(not(resource_exists::<SavedProgress>))
-            .run_if(not(resource_exists::<PendingLoad>))
-            .run_if(not(resource_exists::<SavesOff>)),
-    );
+/// The slots as `gt_save` keeps them: `roadside-picnic/saves/` in the data
+/// folder, six player slots, the text format of `progress.rs`, the autosave
+/// every minute and on quitting while in the Zone. Not `from_args`: the
+/// splash's menu (`ui/saves.rs`) reads `--new` and `--continue` and puts the
+/// chosen save in `SavedProgress` before the Zone is entered. Under test the
+/// folder is a temporary one, so no test reaches the player's slots.
+fn progress_slots() -> gt_save::SavePlugin<Progress, ProgressCodec, AppState> {
+    let slots = gt_save::SavePlugin {
+        player_slots: PLAYER_SLOTS,
+        autosave_every: Some(AUTOSAVE_EVERY),
+        ..gt_save::SavePlugin::new(slots::GAME_ID, ProgressCodec, snapshot, AppState::InGame)
+    };
+    if cfg!(test) {
+        let dir = format!("rp-test-saves-{}", std::process::id());
+        slots.with_dir(std::env::temp_dir().join(dir))
+    } else {
+        slots
+    }
+}
+
+/// Every write of a save file goes through `gt_save`: its minute and quit
+/// autosaves, the danger autosave and the F5 slots all arrive as a `SaveTo`
+/// that its `save` drains through `snapshot`. A run that keeps no progress
+/// (a dump) has `SavesOff` from the start; while a load is pending or being
+/// restored, `AutosaveHold` stops the minute and the quit save, and the
+/// snapshot declines any other request, as the old writer's gates did.
+fn add_progress_writers(
+    app: &mut App,
+    slots: gt_save::SavePlugin<Progress, ProgressCodec, AppState>,
+) {
+    let keeps_progress = app
+        .world()
+        .get_resource::<LaunchOptions>()
+        .is_none_or(LaunchOptions::keeps_progress);
+    if !keeps_progress {
+        app.insert_resource(SavesOff);
+    }
+    app.add_plugins(slots)
+        .add_systems(
+            Last,
+            (
+                hold_autosave_while_loading,
+                request_danger_autosave
+                    .run_if(in_state(AppState::InGame))
+                    .run_if(not(resource_exists::<SavedProgress>))
+                    .run_if(not(resource_exists::<PendingLoad>))
+                    .run_if(not(resource_exists::<SavesOff>)),
+            )
+                // Before `gt_save`'s timer, quit request and write.
+                .before(OnAppExitSystems),
+        )
+        .add_systems(Last, report_failed_saves.after(OnAppExitSystems));
+}
+
+/// Keeps `AutosaveHold` present exactly while a load waits (`PendingLoad`)
+/// or is being put back (`SavedProgress`): the minute and the quit save must
+/// not write the Zone the load is about to replace. Exclusive, so the hold
+/// is in place for `gt_save`'s timer later this frame. Never for death or a
+/// cut scene: the minute and the quit save still write then.
+fn hold_autosave_while_loading(world: &mut World) {
+    let loading =
+        world.contains_resource::<PendingLoad>() || world.contains_resource::<SavedProgress>();
+    match (loading, world.contains_resource::<AutosaveHold>()) {
+        (true, false) => world.insert_resource(AutosaveHold),
+        (false, true) => {
+            world.remove_resource::<AutosaveHold>();
+        }
+        _ => {}
+    }
+}
+
+fn report_failed_saves(mut failed: MessageReader<SaveFailed>) {
+    for failed in failed.read() {
+        warn!("Could not save progress: {}", failed.error);
+    }
 }
 
 /// Load this progress over the Zone under way (from the pause menu, or
@@ -105,15 +158,30 @@ fn add_progress_writers(app: &mut App) {
 #[derive(Message)]
 pub(crate) struct LoadSave(pub Progress);
 
-/// Where a death on Chapter 4's walk finds the save it loads: the newest on
-/// disk (tests stand one in).
+/// Where a death on Chapter 4's walk finds the save it loads: the newest in
+/// the slots (tests stand one in).
 #[derive(Resource)]
-pub(crate) struct NewestSave(pub fn() -> Option<Progress>);
+pub(crate) struct NewestSave(pub fn(&SaveSlots) -> Option<Progress>);
 
 impl Default for NewestSave {
     fn default() -> Self {
         Self(slots::newest)
     }
+}
+
+impl NewestSave {
+    /// The newest save, if the game has save slots and one holds a save.
+    pub(crate) fn read(&self, slots: Option<&SaveSlots>) -> Option<Progress> {
+        slots.and_then(self.0)
+    }
+}
+
+/// Slots in a folder that is never made: no save, for tests that need the
+/// resource but must not touch a file.
+#[cfg(test)]
+pub(crate) fn no_saves() -> SaveSlots {
+    let dir = std::env::temp_dir().join(format!("rp-no-saves-{}", std::process::id()));
+    SaveSlots::new(gt_save::SaveStore::new(dir, PLAYER_SLOTS))
 }
 
 /// The walk tried again after a death: `newest`, keeping what the fatal try
@@ -215,7 +283,8 @@ fn apply_load(
 pub(crate) struct SavedProgress(pub Progress);
 
 /// Moves a save from before the slots into the autosave. The save menu,
-/// not startup, picks what to load.
+/// not startup, picks what to load. `Startup` runs before `gt_save` first
+/// touches a slot (its systems run from the first `PreUpdate` on).
 fn prepare_saves(launch: Res<LaunchOptions>) {
     if launch.keeps_progress() {
         slots::migrate();
@@ -379,33 +448,24 @@ fn restore_progress(
     commands.remove_resource::<SavedProgress>();
 }
 
-/// Asks for the autosave every `AUTOSAVE_SECONDS`, after danger (held
-/// while the stalker is dead or a cut scene plays) and when the game
-/// quits (the plugin holds it back until a save being loaded is restored).
-fn request_autosave(
-    time: Res<Time>,
-    mut exits: MessageReader<AppExit>,
-    mut since: Local<f32>,
+/// Asks for the autosave after danger, once the moment allows it (the
+/// stalker alive, no cut scene playing). `gt_save` asks for the minute's and
+/// the quit's; any autosave restarts its minute, and only one the moment
+/// allows pays a held trigger (one written mid-scene still owes one after).
+fn request_danger_autosave(
     mut danger: ResMut<autosave::Autosave>,
     phase: Option<Res<State<InGamePhase>>>,
     scene: Option<Res<State<CutScene>>>,
     mut saves: MessageWriter<SaveTo>,
 ) {
-    *since += time.delta_secs();
-    let quitting = exits.read().count() > 0;
     let allowed = match (phase, scene) {
         (Some(phase), Some(scene)) => {
             autosave::autosave_allowed(&danger, phase.get().clone(), scene.get().clone())
         }
         _ => false,
     };
-    if quitting || allowed || *since >= AUTOSAVE_SECONDS {
-        // Any write restarts the minute; only one the moment allows pays a
-        // held trigger (written mid-scene, it still owes one after).
-        *since = 0.0;
-        if allowed {
-            danger.written();
-        }
+    if allowed {
+        danger.written();
         saves.write(SaveTo(Slot::Autosave));
     }
 }
@@ -596,10 +656,34 @@ type SavedStates<'w> = (
     Option<Res<'w, State<Expedition>>>,
     Option<Res<'w, WalkScene>>,
     Option<Res<'w, NewestSave>>,
+    Option<Res<'w, SaveSlots>>,
 );
 
-fn save_progress(
-    (terrain, (phase, expedition, walk_scene, newest)): (Res<Terrain>, SavedStates),
+/// The game's progress for `gt_save` to write, when it is asked for a slot.
+/// `None` writes nothing, in every slot asked: outside the Zone, while a load
+/// waits or is being put back (`PendingLoad`, `SavedProgress`), and before
+/// the Zone has its stalker, car, survey and clock (`take_snapshot`).
+fn snapshot(world: &mut World) -> Option<Progress> {
+    let in_zone = world
+        .get_resource::<State<AppState>>()
+        .is_some_and(|state| *state.get() == AppState::InGame);
+    let loading =
+        world.contains_resource::<PendingLoad>() || world.contains_resource::<SavedProgress>();
+    if !in_zone || loading {
+        return None;
+    }
+    world
+        .run_system_cached(take_snapshot)
+        .unwrap_or_else(|error| {
+            warn!("Could not save progress: {error}");
+            None
+        })
+}
+
+/// What the save holds, read from the Zone; `None` until the Zone has a
+/// stalker, the car, the survey and the clock.
+fn take_snapshot(
+    (terrain, (phase, expedition, walk_scene, newest, save_slots)): (Res<Terrain>, SavedStates),
     (
         explored,
         clock,
@@ -627,8 +711,7 @@ fn save_progress(
     cars: Query<(&Transform, Has<Slung>), With<Vehicle>>,
     seats: Query<(&Transform, &Seat, Has<Slung>), Without<Player>>,
     carriers: Query<&Carrier>,
-    (mut requests, mut saved): (MessageReader<SaveTo>, MessageWriter<ProgressSaved>),
-) {
+) -> Option<Progress> {
     let (
         Some(explored),
         Some(clock),
@@ -636,7 +719,7 @@ fn save_progress(
         Ok((car, slung)),
     ) = (explored, clock, stalkers.single(), cars.single())
     else {
-        return;
+        return None;
     };
     // Whatever the rescue helicopter has in hand is saved where it brings it.
     let car_at = if slung {
@@ -653,7 +736,7 @@ fn save_progress(
     let retrying_walk = dead
         && walking
         && discoveries.is_some()
-        && newest.is_some_and(|newest| (newest.0)().is_some());
+        && newest.is_some_and(|newest| newest.read(save_slots.as_deref()).is_some());
     let stalker_returns = dead
         || chapter
             .as_ref()
@@ -733,16 +816,7 @@ fn save_progress(
         progress.car_yaw = forward.x.atan2(forward.z);
         progress.fleet.car = Default::default();
     }
-    let mut slots_asked: Vec<Slot> = requests.read().map(|SaveTo(slot)| *slot).collect();
-    slots_asked.dedup();
-    for slot in slots_asked {
-        match slots::write(slot, &progress) {
-            Ok(()) => {
-                saved.write(ProgressSaved);
-            }
-            Err(error) => warn!("Could not save progress: {error}"),
-        }
-    }
+    Some(progress)
 }
 
 #[cfg(test)]
@@ -750,75 +824,128 @@ mod tests {
     use super::*;
     use crate::zone::collect::{Collectible, Hoard};
 
-    /// The tests that write real saves share one folder per process
-    /// (`slots::data_folder`), so they take turns.
+    /// A save folder of the test's own, removed when the test ends.
     #[cfg(not(target_arch = "wasm32"))]
-    static SAVES_FOLDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    struct Scratch(std::path::PathBuf);
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn saves_folder() -> std::sync::MutexGuard<'static, ()> {
-        SAVES_FOLDER
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("rp-save-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            Self(dir)
+        }
+
+        fn file(&self, slot: Slot) -> std::path::PathBuf {
+            self.0.join(slot.file_name())
+        }
+
+        /// `SavePlugin`'s own registration of the writers, saving here: the
+        /// tests cannot drift from it.
+        fn writers(&self, app: &mut App) {
+            add_progress_writers(app, progress_slots().with_dir(&self.0));
+            app.init_resource::<Written>()
+                .add_systems(Last, note_writes.after(OnAppExitSystems));
+        }
     }
 
-    /// Where `slots.rs` writes a real save in tests.
     #[cfg(not(target_arch = "wasm32"))]
-    fn test_folder() -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("rp-test-data-{}", std::process::id()))
-    }
-
-    /// Wipes the shared test folder when the test ends.
-    #[cfg(not(target_arch = "wasm32"))]
-    struct TestSaves(std::path::PathBuf);
-
-    #[cfg(not(target_arch = "wasm32"))]
-    impl Drop for TestSaves {
+    impl Drop for Scratch {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
-    #[test]
-    fn a_timer_save_in_a_cut_scene_keeps_the_danger_save_owed() {
+    /// Every `Saved` and `SaveFailed` `gt_save` sent, in order.
+    #[derive(Resource, Default)]
+    struct Written {
+        saved: Vec<Slot>,
+        failed: usize,
+    }
+
+    fn note_writes(
+        mut written: ResMut<Written>,
+        mut saved: MessageReader<Saved>,
+        mut failed: MessageReader<SaveFailed>,
+    ) {
+        written.saved.extend(saved.read().map(|Saved(slot)| *slot));
+        written.failed += failed.read().count();
+    }
+
+    fn written(app: &App) -> &Written {
+        app.world().resource::<Written>()
+    }
+
+    /// The progress in `slot`, read as the menus read it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn slot_progress(app: &App, slot: Slot) -> Option<Progress> {
+        slots::list(app.world().resource::<SaveSlots>())
+            .into_iter()
+            .find(|info| info.slot == slot)
+            .and_then(|info| info.progress)
+    }
+
+    /// The newest save in the app's slots.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn newest(app: &App) -> Option<Progress> {
+        slots::newest(app.world().resource::<SaveSlots>())
+    }
+
+    /// Frames of `seconds` each, from the next on (the first frame of an app
+    /// takes no time).
+    fn frames_of(app: &mut App, seconds: u64) {
         use std::time::Duration;
 
-        use bevy::state::app::StatesPlugin;
         use bevy::time::TimeUpdateStrategy;
 
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin))
-            .init_state::<AppState>()
-            .add_sub_state::<InGamePhase>()
-            .add_sub_state::<CutScene>()
-            .add_message::<SaveTo>()
-            .init_resource::<autosave::Autosave>()
-            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(61)))
-            .add_systems(Update, request_autosave);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(
+            seconds,
+        )));
         app.world_mut()
             .resource_mut::<Time<Virtual>>()
             .set_max_delta(Duration::from_secs(120));
-        app.world_mut()
-            .resource_mut::<NextState<AppState>>()
-            .set(AppState::InGame);
+    }
+
+    #[test]
+    fn a_test_that_names_no_folder_saves_in_the_temp_folder() {
+        let dir = progress_slots().dir;
+        assert!(
+            dir.as_ref()
+                .is_some_and(|dir| dir.starts_with(std::env::temp_dir())),
+            "{dir:?}"
+        );
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn a_timer_save_in_a_cut_scene_keeps_the_danger_save_owed() {
+        let scratch = Scratch::new("cut-scene");
+        let mut app = saving_app(&scratch);
+        frames_of(&mut app, 61);
         app.update();
         app.world_mut().resource_mut::<autosave::Autosave>().pending = true;
         app.world_mut()
             .resource_mut::<NextState<CutScene>>()
             .set(CutScene::Playing);
         app.update();
-        app.update();
-        let writes = |app: &App| app.world().resource::<Messages<SaveTo>>().len();
-        assert!(writes(&app) > 0, "the minute still saves");
+        assert_eq!(
+            written(&app).saved,
+            [Slot::Autosave],
+            "the minute still saves"
+        );
+        assert!(scratch.file(Slot::Autosave).exists());
         assert!(app.world().resource::<autosave::Autosave>().pending);
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-            16,
-        )));
+        frames_of(&mut app, 0);
         app.world_mut()
             .resource_mut::<NextState<CutScene>>()
             .set(CutScene::Off);
         app.update();
         assert!(!app.world().resource::<autosave::Autosave>().pending);
+        assert_eq!(
+            written(&app).saved,
+            [Slot::Autosave, Slot::Autosave],
+            "the danger save is paid once the scene ends"
+        );
     }
 
     #[test]
@@ -829,10 +956,7 @@ mod tests {
         use crate::story::Stage;
         use crate::zone::{AnomalyKind, Condition, HullKind, Stranded, WreckRecord, Wrecked};
 
-        let _turn = saves_folder();
-        let folder = test_folder();
-        let _ = std::fs::remove_dir_all(&folder);
-        let _saves = TestSaves(folder);
+        let scratch = Scratch::new("death-quit");
         let mut fixture = progress();
         fixture.surveyed = Explored::default().cells().collect();
         fixture.surveyed[7] = true;
@@ -907,8 +1031,6 @@ mod tests {
             .add_sub_state::<Expedition>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<autosave::Autosave>()
-            .add_message::<SaveTo>()
-            .add_message::<ProgressSaved>()
             .insert_resource(terrain)
             .insert_resource(Explored::from_cells(fixture.surveyed.clone()).expect("a survey"))
             .insert_resource(WorldClock::at(fixture.hours))
@@ -922,11 +1044,8 @@ mod tests {
             .insert_resource(fixture.placed.clone())
             .insert_resource(fixture.dropped.clone())
             .insert_resource(fixture.wrecks.clone())
-            .insert_resource(fixture.fleet)
-            .add_systems(
-                Last,
-                (request_autosave, save_progress.run_if(on_message::<SaveTo>)).chain(),
-            );
+            .insert_resource(fixture.fleet);
+        scratch.writers(&mut app);
         let car = app
             .world_mut()
             .spawn((
@@ -951,11 +1070,7 @@ mod tests {
         app.world_mut().resource_mut::<Chapter>().stage = Stage::Outbound;
         app.world_mut().write_message(SaveTo(Slot::Autosave));
         app.update();
-        let alive = slots::list()
-            .into_iter()
-            .find(|info| info.slot == Slot::Autosave)
-            .and_then(|info| info.progress)
-            .expect("the living save was written");
+        let alive = slot_progress(&app, Slot::Autosave).expect("the living save was written");
         assert_eq!(alive.car, fixture.car);
         assert!(alive.fleet.car.wrecked);
         assert_eq!(alive.wrecks, fixture.wrecks);
@@ -967,11 +1082,7 @@ mod tests {
         app.update();
         app.world_mut().write_message(AppExit::Success);
         app.update();
-        let saved = slots::list()
-            .into_iter()
-            .find(|info| info.slot == Slot::Autosave)
-            .and_then(|info| info.progress)
-            .expect("quitting wrote the autosave");
+        let saved = slot_progress(&app, Slot::Autosave).expect("quitting wrote the autosave");
 
         // An intact car on the rescue cable still saves where it is set down.
         app.world_mut().resource_mut::<Fleet>().car = Condition::default();
@@ -981,7 +1092,7 @@ mod tests {
             .insert((Seat::CAR, Slung, Visibility::Inherited));
         app.world_mut().write_message(AppExit::Success);
         app.update();
-        let intact = slots::newest().expect("the intact car was saved");
+        let intact = newest(&app).expect("the intact car was saved");
         assert_eq!(intact.car, drop_spot(app.world().resource::<Terrain>()));
         assert!(!intact.fleet.car.wrecked);
         assert_eq!(intact.wrecks, fixture.wrecks);
@@ -993,13 +1104,13 @@ mod tests {
             .entity_mut(car)
             .remove::<(Seat, Slung)>()
             .insert((Wrecked, Stranded(AnomalyKind::WitchsJelly)));
-        app.insert_resource(NewestSave(|| Some(progress())));
+        app.insert_resource(NewestSave(|_| Some(progress())));
         app.world_mut()
             .resource_mut::<NextState<Expedition>>()
             .set(Expedition::UnderWay);
         app.world_mut().write_message(AppExit::Success);
         app.update();
-        let checkpointed = slots::newest().expect("the walk was saved");
+        let checkpointed = newest(&app).expect("the walk was saved");
         assert!(checkpointed.fleet.car.wrecked);
         assert_eq!(checkpointed.car, fixture.car);
         assert_eq!(checkpointed.carried, fixture.carried);
@@ -1007,10 +1118,10 @@ mod tests {
         assert!(checkpointed.stalker.xz().distance(borscht_door()) < 1e-3);
 
         // With no checkpoint, the walk's death falls back to a normal respawn.
-        app.insert_resource(NewestSave(|| None));
+        app.insert_resource(NewestSave(|_| None));
         app.world_mut().write_message(AppExit::Success);
         app.update();
-        let no_checkpoint = slots::newest().expect("the fallback was saved");
+        let no_checkpoint = newest(&app).expect("the fallback was saved");
         assert!(
             !saved.fleet.car.wrecked && !no_checkpoint.fleet.car.wrecked,
             "normal death wrecked={}, walk fallback wrecked={}",
@@ -1065,11 +1176,10 @@ mod tests {
         assert!(cars[0].1.is_some(), "the replacement has its seat");
     }
 
-    /// The writer chain as `SavePlugin` registers it, over the least the
-    /// world needs to write a save: a stalker, the car, the survey and the
-    /// clock.
+    /// The writers over a Zone with nothing in it yet: no stalker, car,
+    /// survey or clock.
     #[cfg(not(target_arch = "wasm32"))]
-    fn saving_app() -> App {
+    fn empty_zone(scratch: &Scratch) -> App {
         use bevy::state::app::StatesPlugin;
 
         let mut app = App::new();
@@ -1080,31 +1190,33 @@ mod tests {
             .add_sub_state::<Expedition>()
             .init_resource::<autosave::Autosave>()
             .insert_resource(LaunchOptions::default())
-            .add_message::<SaveTo>()
-            .add_message::<ProgressSaved>()
-            .insert_resource(Terrain::new())
-            .insert_resource(Explored::default())
+            .insert_resource(Terrain::new());
+        scratch.writers(&mut app);
+        app
+    }
+
+    /// The writers over the least the world needs to write a save: a
+    /// stalker, the car, the survey and the clock.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn saving_app(scratch: &Scratch) -> App {
+        let mut app = empty_zone(scratch);
+        app.insert_resource(Explored::default())
             .insert_resource(WorldClock::default());
         app.world_mut()
             .spawn((Player::default(), Transform::default()));
         app.world_mut()
             .spawn((Vehicle::default(), Transform::default()));
-        // The plugin's own registration: the test cannot drift from it.
-        add_progress_writers(&mut app);
         app
     }
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
     fn admitting_seeded_remains_keeps_the_save_unchanged() {
-        let _turn = saves_folder();
-        let folder = test_folder();
-        let _ = std::fs::remove_dir_all(&folder);
-        let _saves = TestSaves(folder.clone());
+        let scratch = Scratch::new("seeded-remains");
         let slot = Slot::Player(6);
-        let file = folder.join("saves").join(slot.file_name());
+        let file = scratch.file(slot);
 
-        let mut app = saving_app();
+        let mut app = saving_app(&scratch);
         let mut log = progress_sample().remains;
         log.fall(17);
         app.insert_resource(log.clone());
@@ -1120,16 +1232,11 @@ mod tests {
 
         // Admit through the union loader (models, particles and seeded remains).
         let tile = crate::world::dressing::stage_seeded_tile(&mut app);
-        app.world_mut()
-            .resource_mut::<Messages<ProgressSaved>>()
-            .clear();
+        app.world_mut().resource_mut::<Written>().saved.clear();
         app.world_mut().write_message(SaveTo(slot));
         app.update();
         crate::world::dressing::assert_seeded_tile_inert(app.world_mut(), tile);
-        assert!(
-            !app.world().resource::<Messages<ProgressSaved>>().is_empty(),
-            "save written after admission"
-        );
+        assert_eq!(written(&app).saved, [slot], "save written after admission");
         assert_eq!(*app.world().resource::<RemainsLog>(), log);
         let after = std::fs::read_to_string(&file).expect("save after streaming");
         // The writer stamps wall-clock seconds; every other byte must match.
@@ -1150,24 +1257,19 @@ mod tests {
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
     fn saves_off_writes_no_file_until_the_aid_is_gone() {
-        let _turn = saves_folder();
-        let folder = test_folder();
-        let _ = std::fs::remove_dir_all(&folder);
-        let _saves = TestSaves(folder.clone());
+        let scratch = Scratch::new("saves-off");
         let slot = Slot::Player(6);
-        let file = folder.join("saves").join(slot.file_name());
+        let file = scratch.file(slot);
 
-        let mut app = saving_app();
+        let mut app = saving_app(&scratch);
         // What `--survey-all` leaves behind: the survey a fixture, no writer
-        // may persist it.
+        // may persist it, not even the quit save.
         app.insert_resource(SavesOff);
         app.world_mut().write_message(SaveTo(slot));
+        app.world_mut().write_message(AppExit::Success);
         app.update();
-        assert!(!file.exists(), "--survey-all writes no save file");
-        assert!(
-            app.world().resource::<Messages<ProgressSaved>>().is_empty(),
-            "and nothing reports a save"
-        );
+        assert!(!scratch.0.exists(), "--survey-all writes no save file");
+        assert_eq!(written(&app).saved, [], "and nothing reports a save");
 
         // The same registration without the aid's resource writes as before:
         // the gate, not a broken writer, is what the test above sees.
@@ -1175,10 +1277,96 @@ mod tests {
         app.world_mut().write_message(SaveTo(slot));
         app.update();
         assert!(file.exists(), "an ordinary run still saves");
-        assert!(
-            !app.world().resource::<Messages<ProgressSaved>>().is_empty(),
-            "and reports the save"
-        );
+        assert!(written(&app).saved.contains(&slot), "and reports the save");
+        assert_eq!(written(&app).failed, 0);
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn a_run_that_keeps_no_progress_starts_with_saves_off() {
+        use bevy::state::app::StatesPlugin;
+
+        let scratch = Scratch::new("dump-run");
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(AppState::InGame)
+            .insert_resource(LaunchOptions::parse(
+                ["--dump-colliders", "colliders.csv"].map(String::from),
+            ));
+        scratch.writers(&mut app);
+        assert!(app.world().contains_resource::<SavesOff>());
+    }
+
+    /// Review focus 1: a load waiting (`PendingLoad`) or being put back
+    /// (`SavedProgress`) is never overwritten: the minute and the quit save
+    /// fall in it and write nothing, nor does a slot asked for then.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn a_pending_load_takes_no_timer_or_quit_save() {
+        let scratch = Scratch::new("pending-load");
+        let mut app = saving_app(&scratch);
+        frames_of(&mut app, 61);
+        app.update();
+
+        app.insert_resource(PendingLoad(progress()));
+        app.world_mut().write_message(AppExit::Success);
+        app.update();
+        assert!(app.world().contains_resource::<AutosaveHold>());
+        assert!(!scratch.0.exists(), "the minute and the quit wrote nothing");
+
+        app.world_mut().remove_resource::<PendingLoad>();
+        app.insert_resource(SavedProgress(progress()));
+        app.world_mut().write_message(AppExit::Success);
+        app.world_mut().write_message(SaveTo(Slot::Player(1)));
+        app.update();
+        assert!(!scratch.0.exists(), "nor while the load is put back");
+        assert_eq!(written(&app).saved, []);
+        assert_eq!(written(&app).failed, 0);
+
+        // Restored: the hold lifts and the minute writes again.
+        app.world_mut().remove_resource::<SavedProgress>();
+        app.update();
+        assert!(!app.world().contains_resource::<AutosaveHold>());
+        assert!(scratch.file(Slot::Autosave).exists());
+    }
+
+    /// Review focus 2: before the Zone has its stalker, car, survey and
+    /// clock, a save asked for writes nothing and reports nothing.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn an_empty_zone_writes_no_save() {
+        let scratch = Scratch::new("empty-zone");
+        let mut app = empty_zone(&scratch);
+        app.world_mut().write_message(SaveTo(Slot::Autosave));
+        app.update();
+        app.update();
+        assert!(!scratch.0.exists(), "no file");
+        assert_eq!(written(&app).saved, [], "no Saved");
+        assert_eq!(written(&app).failed, 0, "no SaveFailed");
+    }
+
+    /// The window's close button sends `AppExit` in `Last`, before
+    /// `OnAppExitSystems`: the quit save still sees it and writes.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn closing_the_window_writes_the_quit_save() {
+        #[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+        struct WindowClosed;
+
+        let scratch = Scratch::new("window-close");
+        let mut app = saving_app(&scratch);
+        app.configure_sets(Last, WindowClosed.before(OnAppExitSystems))
+            .add_systems(
+                Last,
+                (|mut exits: MessageWriter<AppExit>| {
+                    exits.write(AppExit::Success);
+                })
+                .in_set(WindowClosed),
+            );
+        // The app ends after this frame.
+        app.update();
+        assert!(slot_progress(&app, Slot::Autosave).is_some());
+        assert_eq!(written(&app).saved, [Slot::Autosave]);
     }
 
     fn progress() -> Progress {

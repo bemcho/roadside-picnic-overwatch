@@ -47,7 +47,7 @@ state machine, shared asset preloading, and seven project plugins:
   `trail.rs`), and its cut scenes (`shots.rs`, played by Chapter 1's
   `cutscene.rs`). The `Expedition` sub-state is what the other plugins read.
 - `UiPlugin`: splash, the save menu (`ui/saves.rs`, `SaveMenu` state), loading state, entry curtain, death splash, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
-- `SavePlugin` (`src/save/`): seven save slots (survey, clock, stalker, car, a taken carrier, the anomalies found, the Zone sites come near, the victim remains and the chapters finished), loading in place and the danger autosave.
+- `SavePlugin` (`src/save/`): seven save slots (survey, clock, stalker, car, a taken carrier, the anomalies found, the Zone sites come near, the victim remains and the chapters finished), loading in place and the danger autosave; the slot files, their atomic writes and the minute's and quit autosave come from the template's `gt_save` crate.
 
 Native builds also add `gt_playtest`'s `AgentPlaytestPlugin` (`main.rs`: F12
 quits a run launched with `--agent-playtest`) and `FrameColumnsPlugin`
@@ -101,7 +101,10 @@ anchor over the map and records what spawns (groups spawned by tile carry the
 There is deliberately no separate engine, physics crate or networking layer.
 Most runtime state is local ECS data, and the world is rebuilt
 deterministically from fixed seeds and placements. Only the player's progress
-is saved, in seven slot files (`save/slots.rs`: the autosave and Save 1 to 6).
+is saved, in seven slot files (the autosave and Save 1 to 6), which
+`gt_save::SavePlugin` keeps (`SaveSlots`; `save/slots.rs` is the menus'
+decoded view, sorted by the date written in each save, and the old
+`progress.txt` migration, run in `Startup` before `gt_save` touches a slot).
 The splash's load list (`ui/saves.rs`, `SaveMenu::Load`) puts the chosen save
 into `SavedProgress` before entering the Zone (`--continue` takes the newest,
 `--new` none); `restore_progress` (PostUpdate, `RestoreProgress` set) applies it (the `Explored` grid,
@@ -112,17 +115,47 @@ Zone is a respawn with the save on top: `LoadSave` -> `begin_load`
 resume and before Update, so the old game runs no frame in between: `Respawn`,
 so every reader clears what the save replaces, then `SavedProgress`) ->
 `restore_progress`. Dressing reconciles the restored placed props in the same
-PostUpdate before transform propagation. Saving goes through
-`SaveTo(Slot)`: the F5 list writes a player slot, and `request_autosave`
-(`Last`) the autosave every 60 s, after danger (`save/autosave.rs`) and on an
-`AppExit` message; `save_progress` writes each slot atomically (temporary
-file, then rename) and sends `ProgressSaved` for the HUD notice. A stalker saved at the wheel is restored
+PostUpdate before transform propagation. Saving goes through `gt_save`'s
+`SaveTo(Slot)`: the F5 list writes a player slot, `request_danger_autosave`
+(`Last`) the autosave after danger (`save/autosave.rs`), and `gt_save` itself
+the autosave every 60 s in the Zone and on an `AppExit` (in `Last`'s
+`OnAppExitSystems`, so a closed window's exit is seen too). `gt_save`'s
+`save` takes one `snapshot` (Roadside's `take_snapshot`, run as a one-shot
+system; `None` outside the Zone, while a load is pending or restored, or
+before the stalker, car, survey and clock exist), writes each slot
+atomically (temporary file, synced, then renamed) and sends `Saved` for the
+HUD notice (`SaveFailed` logs `Could not save progress`). While `PendingLoad`
+or `SavedProgress` exists, `hold_autosave_while_loading` keeps `AutosaveHold`
+on (no minute, no quit save); `SavesOff` (a dump run, the staging playtest
+aids) writes nothing at all. A stalker saved at the wheel is restored
 on foot beside the car; what the rescue helicopter holds (`Slung`) is saved
 where it takes it (`rescue::drop_spot`, `rescue::landing_spot`). A save during
 an ordinary death splash records the same yard replacement of a wrecked car as
 the ensuing respawn, without changing the live fleet or removing the wreck;
 Chapter 4's checkpoint retry retains its walk-save policy. The web build reads
 and writes nothing.
+
+### Template crates
+
+`gt_playtest`, `gt_gpu` and `gt_save` come from the
+rust-game-template repo, each in `Cargo.toml` as
+`git = "file:///home/bemcho/Projects/RustWorld/rust-game-template"` at
+`rev = "8d352397488a65964543b38e4b90729f22f72606"` (tagged
+`roadside-pin-2026-12-07` there, so it stays reachable).
+
+- **Bumping:** commit in the template and merge to its main (its gate), change
+  all three `rev`s together, run `cargo update -p gt_gpu -p gt_save -p gt_playtest`,
+  then the Roadside gate.
+- **Working on both repos at once:** add this to `.cargo/config.toml`, one path
+  entry per crate you are changing. Never commit it (nor the `Cargo.lock` change
+  it makes), and never put a path dependency in `Cargo.toml`.
+
+```toml
+[patch."file:///home/bemcho/Projects/RustWorld/rust-game-template"]
+gt_gpu = { path = "/home/bemcho/Projects/RustWorld/rust-game-template/crates/gt_gpu" }
+gt_playtest = { path = "/home/bemcho/Projects/RustWorld/rust-game-template/crates/gt_playtest" }
+gt_save = { path = "/home/bemcho/Projects/RustWorld/rust-game-template/crates/gt_save" }
+```
 
 ## Bird's-eye runtime graph
 
@@ -435,7 +468,8 @@ Last
   mute processing
   footsteps / door / engine
   spatial creature sounds, Perimeter gunfire
-  request_autosave (every 60 s, danger, AppExit) -> save_progress (each SaveTo slot)
+  hold_autosave_while_loading, request_danger_autosave -> OnAppExitSystems: gt_save's
+    request_autosave (every 60 s, AppExit) -> save (one snapshot, each SaveTo slot)
   admit_scans -> prefill_scans (after every want this frame; ScanTraffic::Loading
     and Left), then fill_frame_columns -> FrameTraceSystems (only with --trace-frames)
 ```
@@ -468,7 +502,7 @@ flowchart TB
         STATE["StateTransition\nLoading / InGame, Running / Paused / Dead"]
         UPD["Update\nmeasure_scans, player chain, atmosphere, guns, Golden Sphere scan\n(gameplay only while Running)"]
         POST["PostUpdate\ncreature, crush, tree and artifact transforms, plant, tree and artifact scan wants\nthen TransformSystems::Propagate, visibility, cull_shrouded"]
-        LAST["Last\naudio, save_progress\nadmit_scans, prefill_scans (ScanTraffic::Loading / Left)\nfill_frame_columns -> FrameTraceSystems (--trace-frames)"]
+        LAST["Last\naudio, gt_save's save\nadmit_scans, prefill_scans (ScanTraffic::Loading / Left)\nfill_frame_columns -> FrameTraceSystems (--trace-frames)"]
         FIRST --> PRE --> STATE --> UPD --> POST --> LAST
     end
     EXTRACT{{"Extract: the sync point\nwaits for the render thread to finish frame N-1,\nthen copies frame N into the render world"}}
@@ -2017,7 +2051,7 @@ car's type exactly, so grep for `Vehicle` and `Carrier` to find each place:
 | Mass | a `Crusher` constant, like `CAR` | it flattens plants and knocks down anything lighter (`world/crush.rs`); without a `Weight` it never moves when hit |
 | Click-to-drive footprint | its arm in the router choice in `player/orders.rs` (`CAR` or `CARRIER_ROUTING`) | the A* grid depends on the hull's width and turning |
 | Engine sound | its arm in `sync_engine` (`src/audio/mod.rs`) and an `engine_load` | the engine loop pitches with load |
-| Saving | a field in `Progress` (`src/save/progress.rs`), optional like `carrier` | the save holds only poses; `save_progress` expects exactly one `Vehicle`, so a second wheeled car needs its own marker or a list |
+| Saving | a field in `Progress` (`src/save/progress.rs`), optional like `carrier` | the save holds only poses; `take_snapshot` expects exactly one `Vehicle`, so a second wheeled car needs its own marker or a list |
 | Rescue | `Recoverable` and a `Describe` on the entity (`world/rescue.rs`) | the helicopter lists every `Recoverable` on its 1-9 menu, named by its `Describe`, and winches it with `Slung` |
 | Hover text | `Place` variant, text in `ui/text.rs`, arm in `ui/tooltip.rs` | localization; the compiler finds the missing arm |
 

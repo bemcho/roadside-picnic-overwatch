@@ -105,7 +105,7 @@ messages.
 | **Pause is an overlay** | `InGamePhase` sub-state; Running gates simulation, InGame gates streaming | Nothing despawns on pause; the view stays complete (`states.rs:28-31`) |
 | **States, not booleans** | `AppState`, `SplashPhase`, `InGamePhase`, `Shroud`, enums for every mode | CLAUDE.md; run conditions stay declarative |
 | **Collision is pillars** | Upright cylinders, `Weight`, `Crusher`, `Unclimbable` | Answers block, step, pass under, stand on, climb and crush directly. Native avatar collision uses a local Avian mirror (section 7.4) |
-| **Messages are events** | `Respawn`, `TreeBreak`, `CreatureSound`, `GunSound`, `Blast`, `ProgressSaved` | "A message is an event, not storage" (`arch-readme.md`) |
+| **Messages are events** | `Respawn`, `TreeBreak`, `CreatureSound`, `GunSound`, `Blast`, `Saved` | "A message is an event, not storage" (`arch-readme.md`) |
 | **Text in one place** | `ui/text.rs` | Localization later (`ui/text.rs:3-4`) |
 | **WASM stays possible** | No threads or sockets in game code; native-only paths are `cfg`-gated | Project goal (CLAUDE.md); the RAM source and VRAM probe are native-only |
 
@@ -669,7 +669,7 @@ sequenceDiagram
     participant P as StateTransition / PostUpdate
     participant L as Last (InGame)
     participant F as saves/*.txt
-    M->>F: slots::list (newest first, unreadable last)
+    M->>F: slots::list over gt_save's SaveSlots (newest saved first, unreadable last)
     M->>U: splash: SavedProgress, then AppState::InGame
     M->>U: in the Zone: LoadSave(Progress)
     P->>P: begin_load (PostUpdate): PendingLoad, InGamePhase::Running
@@ -677,14 +677,22 @@ sequenceDiagram
     U->>U: every Respawn reader clears what the save replaces
     P->>P: restore_progress (PostUpdate): survey, clock, stalker, car, carrier, found, remains, Chapter, Finished
     M->>L: SaveTo(Player(n)) from the F5 list
-    L->>L: request_autosave: SaveTo(Autosave) every 60 s, after danger, on AppExit
-    L->>F: save_progress: write slot.tmp, rename over the slot
-    L-->>U: ProgressSaved message, HUD notice
+    L->>L: request_danger_autosave: SaveTo(Autosave) after danger
+    L->>L: gt_save request_autosave (OnAppExitSystems): SaveTo(Autosave) every 60 s, on AppExit
+    L->>F: gt_save save: snapshot (take_snapshot), write slot.tmp, sync, rename over the slot
+    L-->>U: Saved(slot) message, HUD notice
 ```
 
-- **Slots** (`save/slots.rs`): `autosave.txt` and `save-1.txt` to `save-6.txt`
-  in `<data>/roadside-picnic/saves/`; `list`, `write`, `delete`, `newest` and
-  `migrate` (the old single `progress.txt` becomes the autosave).
+- **Slots**: `autosave.txt` and `save-1.txt` to `save-6.txt` in
+  `<data>/roadside-picnic/saves/`, kept by the template's `gt_save`
+  (`SavePlugin::new("roadside-picnic", ProgressCodec, snapshot, AppState::InGame)`
+  with `autosave_every` 60 s, not `from_args`: the splash's menu reads `--new`
+  and `--continue`). `gt_save::SaveSlots` lists (by file time) and deletes;
+  `save/slots.rs` is Roadside's view: `list` decodes each file and sorts by
+  the date written in it (ties in slot order), `newest`, and `migrate` (the
+  old single `progress.txt` becomes the autosave; `Startup`, before `gt_save`
+  first touches a slot). `ProgressCodec` (`save/progress.rs`) is the
+  `SaveCodec` over `to_text` / `from_text`.
 - **Format** (`save/progress.rs`): header `roadside-picnic progress 2`, then
   `saved <unix seconds>`, `hours`, `stalker x y z`, `car x y z yaw`, optional
   `carrier x z yaw`, `found`, any `remains <id> <kind> <anomaly> <of> <x> <z>
@@ -700,7 +708,7 @@ sequenceDiagram
   reads, dated in the lists by its modification time (`slots::dated`), as
   does a v2 one from before Chapter 4 (no `chapter4 done`, so not done); a chapter that stands done is inserted into `finished` on reading. A wrong
   header, a non-finite number or a parse error, like a file that is not UTF-8
-  or can't be read at all, makes the slot "Unreadable save" (`read_slot`),
+  or can't be read at all, makes the slot "Unreadable save" (`slots::decoded`),
   listed but not loadable; only a missing file leaves the slot out.
 - **Why a load is a respawn**: "every `Respawn` reader (most run only in
   `InGamePhase::Running`) clears what the load replaces in the same frame";
@@ -716,12 +724,15 @@ sequenceDiagram
   reader must run in Update. Anomalies found after the save are unfound
   (`restore_discoveries`, guarded by `Ref::is_added` against a find made
   that frame), and the map rubs out their pencil marks (`pencil_found`).
-- **Why saving waits for a restore**: `request_autosave` and `save_progress`
-  don't run while `SavedProgress` or `PendingLoad` exists; an early save or
-  quit would otherwise overwrite a slot with a fresh world.
+- **Why saving waits for a restore**: while `SavedProgress` or `PendingLoad`
+  exists, `hold_autosave_while_loading` keeps `gt_save::AutosaveHold` on (no
+  minute, no quit save), `request_danger_autosave` does not run, and
+  `snapshot` declines any other `SaveTo`; an early save or quit would
+  otherwise overwrite a slot with a fresh world. The hold is never used for
+  death or a cut scene: the minute and the quit save still write then.
 - **Why a dead car's save looks ahead**: the quit autosave runs in `Last`
   during the splash, before an ordinary `Respawn` replaces a wrecked car at
-  the hangar. `save_progress` records that same yard pose and intact car
+  the hangar. `take_snapshot` records that same yard pose and intact car
   condition without changing the live fleet or its `WreckLog`. A Chapter 4
   death with a retry save follows the walk-save policy instead; without one,
   the walk falls back to the ordinary respawn.
@@ -729,7 +740,7 @@ sequenceDiagram
   Running) sets `Autosave.pending` on a close pass (`close_pass`: within twice
   an anomaly's radius, then 30 m beyond it, a cluster once), a Perimeter
   crossing (`crossed`, by `in_zone`), neither while `Chapter::in_progress`,
-  and on `Chapter::done` turning true. `request_autosave` writes when
+  and on `Chapter::done` turning true. `request_danger_autosave` writes when
   `autosave_allowed` (not `Dead`, `CutScene::Off`); a write made while blocked
   leaves the trigger owed. A move of over 50 m in one frame
   (`TELEPORT_METERS`: a respawn, a load) starts the watch over. **Why by
@@ -752,8 +763,10 @@ sequenceDiagram
   place at 22:30 for a replay from the load list (section 10.3a).
 - **Why a stalker saved at the wheel comes back on foot** (`Seat::beside`):
   "the stalker comes back standing beside what they drove".
-- **Why write-then-rename**: "a crash never leaves half a file". There is no
-  fsync, so this guards against the game crashing, not the machine (inferred).
+- **Why write-then-rename**: "a crash never leaves half a file". `gt_save`
+  syncs the new file to disk before the rename, so a power cut also leaves the
+  old text or the new; the folder is not synced, so one just after saving may
+  still bring back the old save.
 - `--new` starts a new game without reading any save; the next autosave
   overwrites the autosave slot. Quitting from the splash never saves. The web
   build saves nothing (`Unsupported`).
@@ -1160,8 +1173,8 @@ flowchart LR
   not exist yet). It writes only the survey: `SitesFound` stays, so the map's
   site covers do. The shroud, the map's fog and the tooltips all follow
   `Explored`, so one flag clears the whole Zone's smoke. The aid also inserts
-  `save::SavesOff`, which `SavePlugin`'s one writer registration
-  (`add_progress_writers`) checks, so no save file takes the fixture survey:
+  `save::SavesOff` (`gt_save`'s), which its one writer, `gt_save`'s `save`,
+  checks, so no save file takes the fixture survey:
   neither the autosave's minute, danger or quit request, nor an F5 slot, nor
   F12. Loading is untouched (`src/save/mod.rs`).
 - `paint_shroud_mask` (`shroud.rs:114-136`, InGame, also while paused) repaints
@@ -3629,7 +3642,7 @@ stops the Zone; the splash names who and, with `Expedition::UnderWay`, says "The
 walk is lost."; at 4.5 s `mourn` is ready to wake, but waits up to another
 5 virtual seconds for 0.6 GiB free in the last driver reading (no reading
 does not delay it). It then asks `walk_retry`. On the walk with a save
-(`NewestSave`, `slots::newest`, a resource so a test can stand one in) and with
+(`NewestSave`, `slots::newest` over `SaveSlots`, a resource so a test can stand one in) and with
 `Discoveries` and `Explored` present it writes `LoadSave(retry(newest, found,
 explored))`, otherwise `Respawn` as ever. `retry` keeps what the fatal try found
 and surveyed (the union of the two `found` lists and survey grids) over the
@@ -3721,11 +3734,12 @@ production (test-only `add_message` calls left out):
 | `CreatureSound` | `wildlife/sound.rs:18-23` | `GameAudioPlugin` (`audio/mod.rs:41`) | `move_wildlife` (`wildlife/movement.rs:323`), `move_mutants`, via `MotionSound::emit` (`sound.rs:48`) | `play_creature_sounds` (`audio/creatures.rs:129`) |
 | `GunSound` | `turrets/fire.rs:30-34` | Audio (`audio/mod.rs:42`) and turrets (`turrets.rs:82`) | `fire_turrets` | `play_gun_sounds` (`audio/guns.rs:85`) |
 | `TreeBreak` | `tree_fall.rs:46-52` | `WorldPlugin` (`world/mod.rs:131`) | `pick_tree_to_break` (`tree_fall.rs:54`), `knock_down_light_solids` (`crush.rs:73`) | `break_selected_trees` (`tree_fall.rs:104`) |
-| `ProgressSaved` | `save/mod.rs` | `SavePlugin` | `save_progress` | `show_saved_notice` (`ui/mod.rs:466`) |
-| `SaveTo` | `save/mod.rs` | `SavePlugin` | `request_autosave`, the F5 list (`ui/saves.rs`) | `save_progress` |
+| `Saved` | `gt_save` | `gt_save::SavePlugin` | `gt_save`'s `save` | `show_saved_notice` (`ui/mod.rs`) |
+| `SaveFailed` | `gt_save` | `gt_save::SavePlugin` | `gt_save`'s `save` | `report_failed_saves` (`save/mod.rs`) |
+| `SaveTo` | `gt_save` | `gt_save::SavePlugin` | `gt_save`'s `request_autosave`, `request_danger_autosave`, the F5 list (`ui/saves.rs`) | `gt_save`'s `save` |
 | `LoadSave` | `save/mod.rs` | `SavePlugin` | the load list in the Zone (`ui/saves.rs`); `mourn`, a death on Chapter 4's walk, with the newest save | `begin_load` |
 | `ScanTraffic` | `gpu_scans/streaming.rs` | `GpuScansPlugin` | `admit_scans` (`Loading`, `Left`), `note_resident_scans` (`Landed`) | `fill_frame_columns` (`frame_trace.rs`, only with `--trace-frames`) |
-| `AppExit` (Bevy) | | Bevy | pause-menu confirmation (`ui/pause.rs`), opt-in F12 (`gt_playtest`'s `AgentPlaytestPlugin`), GPU recovery (`gpu_scans/recovery.rs:66`) | `request_autosave` (`save/mod.rs`) |
+| `AppExit` (Bevy) | | Bevy | pause-menu confirmation (`ui/pause.rs`), opt-in F12 (`gt_playtest`'s `AgentPlaytestPlugin`), GPU recovery (`gpu_scans/recovery.rs:66`) | `gt_save`'s `request_autosave` (in `OnAppExitSystems`) |
 
 ```mermaid
 flowchart LR
@@ -3748,13 +3762,13 @@ flowchart LR
     KD["knock_down_light_solids"] --> TB(["TreeBreak"])
     PT["pick_tree_to_break"] --> TB
     TB --> BT["break_selected_trees"]
-    SP["save_progress"] --> PS(["ProgressSaved"])
+    SP["gt_save save"] --> PS(["Saved"])
     PS --> SN["show_saved_notice"]
     AS["admit_scans"] --> ST(["ScanTraffic"])
     NR["note_resident_scans"] --> ST
     ST --> TF["fill_frame_columns"]
     Q["Confirmed Quit or agent F12"] --> AX(["AppExit"])
-    AX --> SD["request_autosave"]
+    AX --> SD["gt_save request_autosave"]
 ```
 
 **Timing.** Messages live two frames, so a reader must run within one frame of
@@ -3765,7 +3779,7 @@ the write:
 - `TreeBreak` is written and read in one `PostUpdate` chain;
 - `move_mutants` writes `Respawn` in `PostUpdate`; `respawn_player` reads it in
   the next frame's `Update`;
-- `ProgressSaved` is written in `Last` and read in the next `PostUpdate`;
+- `Saved` is written in `Last` and read in the next `PostUpdate`;
 - `ScanTraffic` is written in `First` and `Last` and read by
   `fill_frame_columns` in `Last` after `admit_scans`, so each frame's row holds that frame's traffic.
 
@@ -3815,7 +3829,7 @@ flowchart TD
     subgraph LAST["Last"]
         L1["toggle_mute -> G: actions, engine, creatures, guns"]
         L2["G: admit_scans -> prefill_scans; fill_frame_columns after admit_scans (--trace-frames only)"]
-        L3["save_progress when due"]
+        L3["gt_save save when asked"]
     end
     subgraph RW["Render world"]
         R1["Extract: fog uniform, fog field, shroud mask, scan handles"]
