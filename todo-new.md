@@ -126,6 +126,14 @@ the technical reference for the shared rig and the impact adapters.
 
 ## Very low priority
 
+- [ ] **A test that adds the whole `SavePlugin` would migrate the developer's real save.** `src/save/slots.rs`
+  `migrate()` (called by `prepare_saves` in `Startup`) still resolves the real data folder under `cfg(test)`, although
+  the slot store (`progress_slots`, `src/save/mod.rs`) defaults to a temp folder there since the `gt_save` adoption
+  (phase 1b, 2026-12-07). No current test reaches it; the migration tests call `migrate_in` on scratch folders.
+  Fix: return early from `migrate()` when `cfg!(test)` (or resolve its folder the way `progress_slots` does).
+  Check: a test that builds an App with `SavePlugin` leaves `~/.local/share/roadside-picnic` untouched.
+  Found by the phase 1b final re-review (`final-review-2.md` in superpowers-docs rust-game-template).
+
 - [ ] **[agent-1]** **Cut the K view's cost at 773 anomalies.** With the saturated table K (every anomaly highlighted and named) holds about 12-13 FPS where the same walk holds about 30 FPS with K off, because every anomaly gets its own label node (~700 of them) and its own highlight. K is a testing toggle, so this only matters when it is used to review a dense stretch. Options: label and highlight only the anomalies within a radius of the stalker (or the camera focus), pool the label nodes, or draw the labels as one text batch. **Check:** `--trace-frames` walk with K on across the densest stretch of the Zone stays within ~5 FPS of K off, and every anomaly in view still reads. Found 2026-12-04 by the wave-2 K walk (`zone/highlight.rs`).
 
 - [ ] **[agent-1]** **Question: should the Zone's ambience beds (`audio/ambience.rs` stems, wind) also need an emitting entity?** The 2026-12-03 hangar ruling (a sound is artificial when no entity emanates it) was applied to the splash only; decide whether the in-Zone beds follow it.
