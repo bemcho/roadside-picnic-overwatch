@@ -4,8 +4,7 @@
 //! without the splash's load list; `--vram <GB>` caps the GPU memory the
 //! game may use; `--gpu-tier modest|strong|exceptional|ultra` forces the GPU level
 //! effects scale to and pins the GPU governor, for testing; `--target-fps <N>`
-//! sets the frame rate the governor keeps GPU time within; `--trace-frames
-//! <FILE>` writes one CSV row per frame for hitch hunts (`frame_trace`);
+//! sets the frame rate the governor keeps GPU time within;
 //! `--dump-colliders <FILE>` sweeps the world, writes every collider to a CSV
 //! and quits (`collider_dump`); `--allow-slow-gpu` runs on a weak GPU where a
 //! stronger one is installed (`gpu_check`).
@@ -36,8 +35,6 @@ pub struct LaunchOptions {
     pub vram_gb: Option<f32>,
     /// `--gpu-tier`: the GPU level to assume, whatever the card.
     pub gpu_tier: Option<TierLevel>,
-    /// `--trace-frames`: the CSV file to log every in-game frame to.
-    pub trace_frames: Option<PathBuf>,
     /// `--dump-colliders`: the CSV to write every collider to, before quitting.
     pub dump_colliders: Option<PathBuf>,
     /// `--target-fps`: the frame rate the GPU governor keeps the GPU's time
@@ -69,13 +66,6 @@ impl LaunchOptions {
                     options.gpu_tier = value.as_deref().and_then(TierLevel::parse);
                     if options.gpu_tier.is_none() {
                         warn!("--gpu-tier needs modest, strong, exceptional or ultra; ignoring it");
-                    }
-                }
-                "--trace-frames" => {
-                    let value = args.next_if(|next| !next.starts_with("--"));
-                    options.trace_frames = value.map(PathBuf::from);
-                    if options.trace_frames.is_none() {
-                        warn!("--trace-frames needs a file to write; ignoring it");
                     }
                 }
                 "--target-fps" => {
@@ -175,7 +165,6 @@ mod tests {
                 continue_game: false,
                 vram_gb: None,
                 gpu_tier: None,
-                trace_frames: None,
                 dump_colliders: None,
                 target_fps: None,
                 allow_slow_gpu: false,
@@ -194,7 +183,6 @@ mod tests {
                 continue_game: false,
                 vram_gb: Some(12.0),
                 gpu_tier: None,
-                trace_frames: None,
                 dump_colliders: None,
                 target_fps: None,
                 allow_slow_gpu: false,
@@ -209,7 +197,6 @@ mod tests {
                 continue_game: false,
                 vram_gb: Some(7.5),
                 gpu_tier: None,
-                trace_frames: None,
                 dump_colliders: None,
                 target_fps: None,
                 allow_slow_gpu: false,
@@ -241,7 +228,6 @@ mod tests {
                 continue_game: false,
                 vram_gb: None,
                 gpu_tier: None,
-                trace_frames: None,
                 dump_colliders: None,
                 target_fps: None,
                 allow_slow_gpu: false,
@@ -272,17 +258,6 @@ mod tests {
         );
         assert_eq!(parse(&["--gpu-tier", "huge", "--new"]).gpu_tier, None);
         assert!(parse(&["--gpu-tier", "huge", "--new"]).new);
-    }
-
-    #[test]
-    fn frames_trace_to_the_named_file() {
-        assert_eq!(
-            parse(&["--trace-frames", "frames.csv"]).trace_frames,
-            Some(PathBuf::from("frames.csv"))
-        );
-        let missing = parse(&["--trace-frames", "--new"]);
-        assert_eq!(missing.trace_frames, None);
-        assert!(missing.new);
     }
 
     #[test]

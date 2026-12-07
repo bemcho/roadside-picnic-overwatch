@@ -33,6 +33,8 @@ mod zone;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::settings::{MemoryHints, WgpuFeatures, WgpuSettings};
+#[cfg(not(target_arch = "wasm32"))]
+use gt_playtest::AgentPlaytestPlugin;
 
 use assets::gpu_scans::GpuScansPlugin;
 #[cfg(not(target_arch = "wasm32"))]
@@ -126,9 +128,15 @@ fn main() -> AppExit {
         RamSourcePlugin,
         player::ragdoll::RagdollCollisionPlugin,
         player::ragdoll::RagdollRecoveryPlugin,
-        frame_trace::FrameTracePlugin,
+        frame_trace::FrameColumnsPlugin,
         collider_dump::ColliderDumpPlugin,
         playtest_aid::PlaytestAidPlugin,
+        // `--agent-playtest`: F12 quits. No ready line: walks wait for the
+        // game's own "Entered the Zone".
+        AgentPlaytestPlugin {
+            ready_line: None,
+            ..AgentPlaytestPlugin::from_args(std::env::args(), AppState::InGame)
+        },
     ));
     #[cfg(any(
         windows,
