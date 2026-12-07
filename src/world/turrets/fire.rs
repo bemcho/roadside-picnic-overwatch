@@ -359,6 +359,7 @@ mod tests {
     use super::*;
     use crate::player::{Cause, Respawn, Who};
     use crate::world::CreatureKind;
+    use crate::world::InstitutePass;
     use crate::world::places::{Describe, Place};
     use crate::world::terrain::Terrain;
     use crate::world::weather::{Weather, WorldClock};
@@ -946,6 +947,37 @@ mod tests {
             "once clear: no burst, tracer or fall ({news:?})"
         );
         assert_eq!(news.deaths, 0);
+    }
+
+    #[test]
+    fn the_guns_leave_anyone_on_institute_business_alone() {
+        // Chapter 1's Kirill, standing where the beam comes down: shot without
+        // the pass (the control), never even locked on with it.
+        for (pass, dies) in [(false, true), (true, false)] {
+            let mut scene = Scene::new();
+            let feet = scene.line.feet;
+            let world = scene.app.world_mut();
+            world.despawn(scene.creature);
+            let kirill = world
+                .spawn((
+                    Mortal(Who::Kirill),
+                    Stride::default(),
+                    Transform::from_translation(feet),
+                ))
+                .id();
+            if pass {
+                world.entity_mut(kirill).insert(InstitutePass);
+            }
+            let (mut locked, mut deaths) = (false, 0);
+            for _ in 0..(6.0 / STEP.as_secs_f32()) as usize {
+                deaths += scene.step().deaths;
+                locked |= scene.gun_state().1;
+                if deaths > 0 {
+                    break;
+                }
+            }
+            assert_eq!((locked, deaths > 0), (dies, dies), "pass: {pass}");
+        }
     }
 
     #[test]

@@ -17,7 +17,7 @@ use bevy::world_serialization::WorldInstanceReady;
 use super::{BERTH, Chapter, ChapterGalosh, ChapterGaloshRider, Stage, StoryRoot, scene};
 use crate::assets::{PreloadedAssets, TOWNSFOLK};
 use crate::player::{DECK, DeathRig, Dying, Gait, Mortal, Player, Rig, Stride, Who};
-use crate::world::{Describe, Place, Terrain};
+use crate::world::{Describe, InstitutePass, Place, Terrain};
 use crate::zone::inventory::Helper;
 use crate::zone::{Brushes, garage};
 
@@ -43,13 +43,14 @@ const ROUND_EMPTY: f32 = 1.0;
 const KIRILL_SEAT: Vec3 = Vec3::new(-0.3, DECK, 1.0);
 const TENDER_SEAT: Vec3 = Vec3::new(0.3, DECK, -1.9);
 
-/// A crew mate helps lift what a stalker cannot lift alone.
+/// A crew mate helps lift what a stalker cannot lift alone. The crew goes
+/// into the Zone on Institute business, so the cordon lets them be.
 #[derive(Component)]
-#[require(Helper)]
+#[require(Helper, InstitutePass)]
 pub(crate) struct Kirill;
 
 #[derive(Component)]
-#[require(Helper)]
+#[require(Helper, InstitutePass)]
 pub(crate) struct Tender;
 
 /// A crew member on foot: where they walk to next.
@@ -401,6 +402,14 @@ pub(crate) fn seat_crew(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_crew_is_on_institute_business() {
+        let mut world = World::new();
+        for member in [world.spawn(Kirill).id(), world.spawn(Tender).id()] {
+            assert!(world.get::<InstitutePass>(member).is_some());
+        }
+    }
 
     #[test]
     fn the_heat_protection_follows_the_chapter_crew_seats() {

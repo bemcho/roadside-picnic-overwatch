@@ -5,7 +5,8 @@
 //! Each sweeps the Zone with a green laser (`scan.rs`). Whatever the beam
 //! touches that has no business there, a ground creature or a stalker who came
 //! in through the crawl hole, the gun locks onto: it turns after it, spins up
-//! and fires tracer bursts until it brings it down (`fire.rs`). The beam is the
+//! and fires tracer bursts until it brings it down (`fire.rs`). Nobody on
+//! Institute business (`InstitutePass`) is ever a target. The beam is the
 //! only eye the gun has, so it can be avoided: near the wall it passes
 //! overhead, and further out a crawling stalker slips under it.
 //!

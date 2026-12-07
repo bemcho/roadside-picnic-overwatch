@@ -256,8 +256,8 @@ pub(super) fn hole_depth(at: Vec2) -> f32 {
 }
 
 /// Someone on official Institute business: the boom at the Institute gate
-/// lifts for them.
-#[derive(Component)]
+/// lifts for them and the Perimeter guns never take them as a target.
+#[derive(Component, Default)]
 pub(crate) struct InstitutePass;
 
 /// The gates closed by a boom.
