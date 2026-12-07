@@ -1883,7 +1883,7 @@ reuses their message and damage contracts.
 | Ballistics: traverse, rounds per second, speed, spread, barrel spin, tracer size | the per-gun stats in `src/world/turrets/fire.rs` | balance changes touch one table |
 | Placement | `stations()` in `turrets.rs` (`GUNS`, alternating types, stepping clear of the Institute gate) | positions derive from the wall and the gate, so the guns follow if either moves |
 | Collider | `PILLARS` in `turrets.rs` (hand-measured) | the gun blocks walkers on the wall |
-| Who it sees and locks onto | `src/world/turrets/scan.rs` (`creature_target`, `stalker_target`, `companion_target`, `Trespasser`) | detection is the laser's swept ground track, not a raycast, so fog and the sweep decide it |
+| Who it sees and locks onto | `src/world/turrets/scan.rs` (`creature_target`, `stalker_target`, `companion_target`, `Trespasser`); never anyone with an `InstitutePass` (`world/cordon.rs`) | detection is the laser's swept ground track, not a raycast, so fog and the sweep decide it |
 | Hits | `fire.rs` writes `Died { who, cause: Cause::Gun, at }` for the stalker or Arthur and inserts `Downed::shot` on a creature (`wildlife/downed.rs`) | death and the fall stay with their owners |
 | Sound | a clip per `Gun` in `src/audio/guns.rs`, played from `GunSound` | audio stays in `GameAudioPlugin`, and mute works for free |
 | Hover text | `Place::Turret` and `TURRET` in `src/ui/text.rs` | localization |
@@ -1913,6 +1913,8 @@ Characters are rigged GLBs that share one clip set. Pick the case first:
   with `Mortal(Who)` and a `Stride`, not a second `Player`; Chapter 4's
   (`story/expedition/arthur.rs`) follows the stalker's recorded footstep trail
   (`Trail`) instead of pathfinding, so a line safe for Red is safe for him.
+  A companion who goes in on Institute business also takes `InstitutePass`
+  (Chapter 1's crew, `story/crew.rs`), and the guns leave them alone.
 - **A playable type** is not a second `Player`. Well over a dozen systems take
   `Query<…, With<Player>>::single()`: the camera, orders, save, trespass and
   the vehicle. The save also holds one stalker position. Vary the one stalker

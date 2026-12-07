@@ -358,8 +358,8 @@ mod tests {
     use super::super::{Effects, Post, ZONE_HEADING, draw_beams, pose_turret_parts, posts, scan};
     use super::*;
     use crate::player::{Cause, Respawn, Who};
-    use crate::world::InstitutePass;
     use crate::world::CreatureKind;
+    use crate::world::InstitutePass;
     use crate::world::places::{Describe, Place};
     use crate::world::terrain::Terrain;
     use crate::world::weather::{Weather, WorldClock};

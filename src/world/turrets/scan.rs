@@ -8,7 +8,7 @@ use bevy::prelude::*;
 
 use crate::player::{Gait, Locomotion, Mortal, Player, Respawn, Stride, Who, vehicle::Driving};
 
-use super::super::cordon::{CRAWL_HOLE, in_zone};
+use super::super::cordon::{CRAWL_HOLE, InstitutePass, in_zone};
 use super::super::ground_fog::{fog_tendency, in_ground_fog};
 use super::super::places::{Describe, Place};
 use super::super::rescue::Slung;
@@ -160,9 +160,9 @@ fn stalker_target(
     })
 }
 
-/// Another mortal body as a target: anyone on foot in the Zone, since only
-/// the crawl hole lets one in (Arthur, on Chapter 4's walk); lower while
-/// crawling or prone.
+/// Another mortal body as a target, anywhere in the Zone: one without an
+/// `InstitutePass` (the query leaves holders out) came in through the crawl
+/// hole (Arthur, on Chapter 4's walk); lower while crawling or prone.
 fn companion_target(entity: Entity, pose: &Transform, who: Who, gait: Gait) -> Option<Target> {
     in_zone(pose.translation.xz()).then_some(Target {
         entity,
@@ -239,9 +239,15 @@ type Stalkers<'w, 's> = Query<
     (With<Player>, Without<Slung>),
 >;
 
-/// The other mortal bodies: Arthur.
-type Companions<'w, 's> =
-    Query<'w, 's, (Entity, &'static Transform, &'static Mortal, &'static Stride), Without<Player>>;
+/// The other mortal bodies the guns may take: Arthur. Never anyone on
+/// Institute business (Chapter 1's crew); their bodies still block a gun's
+/// line of fire (`fire.rs`).
+type Companions<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Transform, &'static Mortal, &'static Stride),
+    (Without<Player>, Without<InstitutePass>),
+>;
 
 /// Sweeps each gun's beam, locks onto what it touches and turns locked guns after their target.
 pub(super) fn aim_turrets(
