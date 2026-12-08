@@ -46,7 +46,7 @@ state machine, shared asset preloading, and seven project plugins:
   (`legs.rs`, a pure `next_leg`), Arthur and the trail he follows (`arthur.rs`,
   `trail.rs`), and its cut scenes (`shots.rs`, played through Chapter 1's
   `cutscene.rs`). The `Expedition` sub-state is what the other plugins read.
-- `UiPlugin`: splash, the save menu (`ui/saves.rs`, `SaveMenu` state), loading state, entry curtain, death splash, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
+- `UiPlugin`: the dialogs' shared keys (`ui/menu_keys.rs`), splash, the save menu (`ui/saves.rs`, `SaveMenu` state), loading state, entry curtain, death splash, HUD, vehicle prompt, pause list, FPS and the stalker's x, y, z.
 - `SavePlugin` (`src/save/`): seven save slots (survey, clock, stalker, car, a taken carrier, the anomalies found, the Zone sites come near, the victim remains and the chapters finished), loading in place and the danger autosave; the slot files, their atomic writes and the minute's and quit autosave come from the template's `gt_save` crate.
 
 Native builds also add `gt_playtest`'s `AgentPlaytestPlugin` (`main.rs`: F12

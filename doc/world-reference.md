@@ -64,8 +64,11 @@ visible lists after Bevy's own culling, so it costs no draws or shadow passes.
 Bevy refills those lists every frame, so the filter runs every frame too: 0.24-0.43
 ms on a Zone walk and in the hangar yard (most entities stand on surveyed ground
 and cost one cell read).
-Esc pauses the game. Click Quit, then confirm with a second click to autosave and exit.
-Cancel or Esc in the confirmation returns to the pause menu. Native automated walks
+Esc pauses the game: a list (`ui/pause.rs`) of Resume, Save, Load and Quit (no Save or
+Load on the web, which keeps no saves), moved through with Up/Down and picked with Enter or
+a click. Quit asks first, starting on Cancel (Left/Right, then Enter; or a click), and its
+Quit autosaves and exits. Cancel or Esc there returns to the list. Every dialog of
+Roadside's own reads its keys through `ui/menu_keys.rs`; the map keeps its own. Native automated walks
 can use F12 to autosave and exit when launched with `--agent-playtest`.
 V (or F7) lifts the shroud for testing. The bottom-left controls hint (`ui/text.rs::controls_hint`) names every key without a prompt of its own, by mode: on foot adds G, R, I (U, J), driving drops them, Chapter 4's walk adds X and Z; a new key goes there. It stands aside while the map is open (`hide_hint_under_map`), whose own hint line (`text::MAP_HINT`) takes that corner, and returns the frame the map closes; only the map moves it, so the pause menu, a cut scene and the splash keep their own behaviour. The centre-aligned vehicle prompt, rescue panel, Saved and Taken notices (`ui/mod.rs`) share one bottom-centre flex column, in that bottom-to-top order. `layout_bottom_hud` runs after the text/timer systems and before visibility propagation and UI preparation; blank prompts and expired notices use `Display::None`, so neither their text nor their margins occupy a slot. The controls hint stays bottom-left: the column begins at max(14% of the window height, 136 px), above the unwrapped six-line Chapter 4 hint (12 px + 6 × 16 × 1.2 = 127.2 px from the bottom) at the reference sizes. At 640×360 logical pixels (200% scaling at 720p), the eight-line wrapped on-foot hint can overlap the rescue menu and notices; the fixed reservation is a known limitation tracked in `todo-new.md`. Gaps are at least 8 px, with responsive margins preserving the previous one-entry composition when all four boxes show. At 1280×720 the reference bottoms measured upwards from the window edge are 136/170.4/244.8/280.8 px (vehicle/rescue move up by 35.2/33.6 px to clear the hint; Saved/Taken keep their old positions); at 1920×1080 they are 151.2/205.2/367.2/421.2 px, unchanged. Positions equal the old fixed offsets only in that all-four-visible reference composition (subject to the 720p hint clearance); an absent box moves the boxes above it down to close the gap, and a box shown alone sits at the column bottom (136 px at 720p, 151.2 px at 1080p). Any additional lines, including lines wrapped to fit the box width, push all visible boxes above them upwards, including a nine-entry rescue menu (ten lines with its title) alongside both notices. The notice texts and independent timers (2.5 s Saved, 3 s Taken) are unchanged. Layout regression tests inspect the actual Bevy text-node rectangles at both window sizes, including a four-line Taken notice, a rescue menu or Saved notice alone, and notices wrapped by a narrow box width; they require clearance and window bounds. M opens the Harmont map (`ui/map.rs`):
 the world map sheet (`textures/ui/roadside_map_world.png`, see below) with the stalker's
@@ -3159,7 +3162,8 @@ the stalker stands still.
   HUD's notice line say why (`text::pickup_refused`), once per thing, not every
   frame the stalker stands over it. R puts a prop down (**Carried props**
   under Zone dressing); **U** lets go of anything (`zone/dropped.rs`): with the
-  list closed the last thing taken, with it open the thing chosen by **Tab**
+  list closed the last thing taken, with it open the thing chosen by
+  **Up/Down** or **Tab/Shift+Tab**
   (small ones first, then the big; the chosen row is lit). `DropItem` is read
   by `drop_carried` on foot only (not at the wheel): a carried thing leaves
   its slot (a big one needs no helper) and `lay_down` lays it at the stalker's
@@ -3254,7 +3258,10 @@ the stalker stands still.
   on a 0.6 m ring), so a save keeps it there. I opens the list (`InventoryView::Open`, sub-state of
   `InGame`, so the game does not pause): a panel at the right, four small
   rows and one big, each the carried thing's title or "-", the footer naming
-  Tab, U and J; I or Esc closes it
+  Up/Down or Tab, U and J. While it is open the arrows
+  choose in it and do not roam the camera (`pan_camera`; the middle drag and
+  the screen edges still do); over the open map they stay the map's and only
+  Tab chooses. I or Esc closes it
   (`toggle_pause` leaves Esc to it), and a pause, death or cut scene shuts it. Artifacts do not regrow yet (queued very low:
   after an emission).
 - **Nuts** (`src/zone/nuts.rs`; J throws any small carried thing on the
@@ -3347,7 +3354,7 @@ the stalker stands still.
   lift (`rest_height`); the landing point itself stays on the ground. The height is
   sampled at the marker's centre and does not account for its footprint
   crossing a slope or shoreline. Artifact scenes are normalized by their
-  longest side, not necessarily one unit tall. It follows the list's Tab
+  longest side, not necessarily one unit tall. It follows the list's
   choice, else the last one taken (`ui::thing_to_throw`); none for a big thing.
   The marker allocates nothing per frame while its model is
   unchanged, and adds no gizmo lines. Its look is a function of the range
@@ -5076,9 +5083,13 @@ the stalker stands still.
     Chapter 1 under way the title warns it is saved from its start; Chapter 4's
     walk is saved from its start without the note); L in
     the pause menu opens the load list; Esc goes back to the pause menu;
-    Del (or the Delete button) asks, then deletes the slot. Up/Down and
-    Enter or the mouse choose; a question takes Enter or Yes, Esc or No, and
-    a click on a row says no. `--new` and `--continue` (the newest save)
+    Del (or the Delete button) asks, then deletes the slot. Up/Down (wrapping)
+    and Enter or the mouse choose; a question starts on Yes, Left lights Yes
+    and Right No, Enter gives the lit answer, Esc says no, the buttons
+    answer as labelled and a click on a row says no. Up/Down, Del and row
+    hover leave the row, the question and its lit answer unchanged until
+    the question closes. The splash's list ends
+    with Quit, and a splash that failed to load quits on Enter or Esc. `--new` and `--continue` (the newest save)
     skip the splash's list, as does `--dump-colliders`.
   - **Loading in place** (`save/mod.rs`): `begin_load` (PostUpdate, so in
     the frame the load is chosen) sets `PendingLoad` and resumes;
