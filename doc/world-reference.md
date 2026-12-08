@@ -3572,7 +3572,8 @@ the stalker stands still.
   writes `StageBegan` once per stage change (a restored finished chapter
   raises none unless its epilogue is owed), and
   `cue_cutscene` plays that stage's scene (`shots::scene`, a pure function of
-  the stage and a `Cast` of who stands where). Shots are in-engine over the
+  the stage and a `Cast` of who stands where) through the template's
+  `gt_cutscene` (reel, marks, letterbox; `cutscene.rs` is the game's side). Shots are in-engine over the
   running world: the camera eases (smoothstep) between two eye and two look
   `Mark`s, each a point or an offset kept on a moving entity, at least 0.4 m
   above the ground; a shot can be a black card with its caption centred, and
@@ -3622,7 +3623,7 @@ the stalker stands still.
   hanging, so it falls over her back in Asleep; `--drape`
   hands aprons, coat tails and scarf ends below the hips to the thighs and,
   past the knees, the shins, so they lie on the lap when seated) follow `Beat`s on
-  the reel's clock (`Reel::elapsed`): a place in the hall or in the street
+  the reel's clock (`CutscenePlaying::elapsed`): a place in the hall or in the street
   (meters from the Borscht's middle toward its junction), a rise (0.27 m on
   a stool), a facing and a clip looked up by name (Sit, SitTalk, SitDrink,
   Asleep, Wipe, Pour, Lean, Idle, Walk; a `--tavern` rig's clip indices
