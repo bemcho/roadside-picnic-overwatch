@@ -1918,7 +1918,7 @@ mod tests {
         let retried = crate::save::retry(
             crate::save::new_game(&Terrain::new()),
             discoveries,
-            &crate::world::Explored::default(),
+            &crate::world::new_survey(),
             &crate::world::SitesFound::default(),
             &crate::zone::RemainsLog::default(),
         );
@@ -2436,7 +2436,7 @@ mod tests {
         let retried = crate::save::retry(
             crate::save::new_game(&Terrain::new()),
             app.world().resource::<Discoveries>(),
-            &crate::world::Explored::default(),
+            &crate::world::new_survey(),
             &crate::world::SitesFound::default(),
             &crate::zone::RemainsLog::default(),
         );

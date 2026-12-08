@@ -2571,14 +2571,14 @@ mod tests {
 
     #[test]
     fn a_pin_leaves_what_the_stalker_has_surveyed_alone() {
-        use crate::world::Explored;
-        let mut explored = Explored::default();
+        use crate::world::{SURVEY_RANGE, new_survey};
+        let mut explored = new_survey();
         let far = Vec2::new(-1400.0, 500.0);
-        assert!(!explored.contains(far));
+        assert!(!explored.contains(far.to_array()));
         let mut marks = MapMarks::default();
         marks.place(far, "unsurveyed");
-        assert!(!explored.contains(far), "a pin reveals nothing");
-        explored.survey(Vec2::new(840.0, -113.0));
+        assert!(!explored.contains(far.to_array()), "a pin reveals nothing");
+        explored.reveal_around([840.0, -113.0], SURVEY_RANGE);
         assert_eq!(marks.marks().len(), 1);
     }
 

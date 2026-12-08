@@ -25,7 +25,7 @@ use crate::story::expedition::{Leg, MORNING, Walk, WalkScene, borscht_door};
 use crate::story::{Chapter, Epilogue, Finished};
 use crate::world::{
     Collider, Explored, Helicopter, MapMarks, MapStrokes, SitesFound, Slung, Terrain, Unclimbable,
-    Weight, WorldClock, drop_spot, landing_spot, parked_car,
+    Weight, WorldClock, drop_spot, landing_spot, new_survey, parked_car, survey_from_cells,
 };
 use crate::zone::carry::PlacedProps;
 use crate::zone::collect::Claimed;
@@ -366,7 +366,7 @@ fn restore_progress(
         return;
     };
     let progress = &saved.0;
-    if let Some(survey) = Explored::from_cells(progress.surveyed.clone()) {
+    if let Some(survey) = survey_from_cells(progress.surveyed.clone()) {
         *explored = survey;
     }
     *clock = WorldClock::at(progress.hours);
@@ -544,7 +544,7 @@ pub(crate) fn new_game(terrain: &Terrain) -> Progress {
         chapter_four: false,
         finished: Default::default(),
         saved_at: 0,
-        surveyed: Explored::default().cells().collect(),
+        surveyed: new_survey().cells().collect(),
         remains: RemainsLog::default(),
         bald_impacts: BaldImpacts::default(),
         nuts: NutPouch::default(),
@@ -971,7 +971,7 @@ mod tests {
 
         let scratch = Scratch::new("death-quit");
         let mut fixture = progress();
-        fixture.surveyed = Explored::default().cells().collect();
+        fixture.surveyed = new_survey().cells().collect();
         fixture.surveyed[7] = true;
         fixture.fleet.carrier = Condition { wrecked: true };
         fixture.claimed = [(Hoard::Artifact, 2), (Hoard::Stash, 3)]
@@ -1045,7 +1045,7 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<autosave::Autosave>()
             .insert_resource(terrain)
-            .insert_resource(Explored::from_cells(fixture.surveyed.clone()).expect("a survey"))
+            .insert_resource(survey_from_cells(fixture.surveyed.clone()).expect("a survey"))
             .insert_resource(WorldClock::at(fixture.hours))
             .insert_resource(Discoveries(fixture.found.iter().copied().collect()))
             .insert_resource(Chapter::finished())
@@ -1213,7 +1213,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     fn saving_app(scratch: &Scratch) -> App {
         let mut app = empty_zone(scratch);
-        app.insert_resource(Explored::default())
+        app.insert_resource(new_survey())
             .insert_resource(WorldClock::default());
         app.world_mut()
             .spawn((Player::default(), Transform::default()));
@@ -1391,7 +1391,7 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(Terrain::new());
         world.insert_resource(Time::<()>::default());
-        world.insert_resource(Explored::default());
+        world.insert_resource(new_survey());
         world.insert_resource(WorldClock::default());
         world.insert_resource(Discoveries::default());
         world.insert_resource(Chapter::default());
@@ -1475,7 +1475,7 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(Terrain::new());
         world.insert_resource(Time::<()>::default());
-        world.insert_resource(Explored::default());
+        world.insert_resource(new_survey());
         world.insert_resource(WorldClock::default());
         world.insert_resource(Discoveries::default());
         world.insert_resource(Chapter::default());
@@ -1767,13 +1767,7 @@ mod tests {
         assert_eq!(fresh.claimed, Claimed::default());
         assert_eq!(fresh.stashed, Stored::default(), "the locker starts empty");
         // Only Harmont is known; the Zone's corner cell is not.
-        assert!(
-            fresh
-                .surveyed
-                .iter()
-                .copied()
-                .eq(Explored::default().cells())
-        );
+        assert!(fresh.surveyed.iter().copied().eq(new_survey().cells()));
         assert!(!fresh.surveyed[0]);
         assert_eq!(fresh.hours, WorldClock::default().hours());
         assert_eq!(fresh.stalker, spawn_transform(&terrain).translation);
@@ -1825,7 +1819,7 @@ mod tests {
         newest.surveyed[5] = true;
         let mut explored: Vec<bool> = progress().surveyed;
         explored[8] = true;
-        let explored = Explored::from_cells(explored).expect("a survey");
+        let explored = survey_from_cells(explored).expect("a survey");
         // The fatal try left a carcass the newest save never saw.
         let mut live = newest.remains.clone();
         let body = crate::zone::remains::CreatureBody {
@@ -1976,7 +1970,7 @@ mod tests {
             .add_message::<LoadSave>()
             .add_message::<SaveRestored>()
             .insert_resource(Terrain::new())
-            .insert_resource(Explored::default())
+            .insert_resource(new_survey())
             .insert_resource(WorldClock::at(22.0))
             .insert_resource(Discoveries([1, 2].into()))
             .insert_resource(Chapter::starting(0.0))

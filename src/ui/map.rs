@@ -729,7 +729,7 @@ fn draw_fog(data: &mut [u8], explored: &Explored) {
         let cell = UVec2::new(index as u32 % size.x, index as u32 / size.x);
         let pixel = (cell.as_vec2() + 0.5) / size.as_vec2() * SHEET_SIZE;
         let patch = lattice_hash(cell.x as i32, cell.y as i32, 0x3F09);
-        let alpha = if explored.contains(sheet_world(pixel)) {
+        let alpha = if explored.contains(sheet_world(pixel).to_array()) {
             0
         } else {
             255
@@ -770,7 +770,7 @@ pub(super) fn fly_map_birds(time: Res<Time>, mut birds: Query<(&MapBird, &mut No
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::map;
+    use crate::world::{SURVEY_RANGE, map, new_survey, survey_from_cells};
 
     #[test]
     fn a_pointer_lies_on_the_frame_only_inside_its_laid_out_rectangle() {
@@ -838,8 +838,8 @@ mod tests {
     fn fog_lifts_only_over_surveyed_ground() {
         let size = fog_size();
         let mut data = vec![0; (size.x * size.y * 4) as usize];
-        let mut explored = Explored::default();
-        explored.survey(Vec2::new(840.0, -113.0));
+        let mut explored = new_survey();
+        explored.reveal_around([840.0, -113.0], SURVEY_RANGE);
         draw_fog(&mut data, &explored);
         let alpha = |at: Vec2| {
             let cell = (on_map(at) * size.as_vec2()).as_uvec2();
@@ -872,12 +872,12 @@ mod tests {
         // before the sheet grew restores to the same fog, and the extension
         // beyond the painted frame follows the same rule: Harmont's side
         // (east of the Perimeter) clear, the Zone's black until surveyed.
-        let mut seen = Explored::default();
-        seen.survey(Vec2::new(-600.0, 40.0));
+        let mut seen = new_survey();
+        seen.reveal_around([-600.0, 40.0], SURVEY_RANGE);
         let saved: Vec<bool> = seen.cells().collect();
         // What a save written before the sheet grew holds: 108 x 108 cells.
         assert_eq!(saved.len(), 108 * 108);
-        let restored = Explored::from_cells(saved).expect("an old save's survey");
+        let restored = survey_from_cells(saved).expect("an old save's survey");
         let fog = |explored: &Explored| {
             let size = fog_size();
             let mut data = vec![0; (size.x * size.y * 4) as usize];

@@ -181,7 +181,7 @@ pub(super) fn update_tooltip(
         return;
     }
     let (kind, entry) = describe(place);
-    let surveyed = explored.is_some_and(|explored| explored.contains(at));
+    let surveyed = explored.is_some_and(|explored| explored.contains(at.to_array()));
     let (title, body) = if surveyed {
         (entry.title.to_owned(), entry.description)
     } else {

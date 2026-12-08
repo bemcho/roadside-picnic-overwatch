@@ -34,7 +34,10 @@ use super::map_pins::MapDraft;
 use super::map_view::MapView;
 use crate::player::Player;
 use crate::states::{CutScene, InGamePhase};
-use crate::world::{Explored, MAP_SIZE, MapMarks, MapStrokes, SHEET_SIZE, SitesFound, sheet_pixel};
+use crate::world::{
+    Explored, MAP_SIZE, MapMarks, MapStrokes, SHEET_SIZE, SURVEY_RANGE, SitesFound, new_survey,
+    sheet_pixel,
+};
 
 /// The frame the script runs at, the game's 1/60 s.
 const FRAME: Duration = Duration::from_nanos(16_666_667);
@@ -101,7 +104,7 @@ fn fog_bytes(world: &mut World) -> Option<Vec<u8>> {
 
 /// The survey as a new game starts it.
 fn start_survey(world: &mut World) {
-    world.insert_resource(Explored::default());
+    world.insert_resource(new_survey());
 }
 
 /// The stalker at `at`, who surveys around there (the world plugin's own
@@ -110,7 +113,9 @@ fn reveal(world: &mut World, at: Vec2) {
     let mut stalkers = world.query_filtered::<&mut Transform, With<Player>>();
     let mut stalker = stalkers.single_mut(world).expect("the stalker");
     stalker.translation = Vec3::new(at.x, 0.0, at.y);
-    world.resource_mut::<Explored>().survey(at);
+    world
+        .resource_mut::<Explored>()
+        .reveal_around(at.to_array(), SURVEY_RANGE);
 }
 
 // --- the script ---
