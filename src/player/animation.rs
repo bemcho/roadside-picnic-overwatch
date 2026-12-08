@@ -1324,10 +1324,10 @@ mod tests {
                 )
                     .chain(),
             );
-        app.world_mut().spawn(super::super::OrbitCamera {
-            yaw: std::f32::consts::PI,
-            ..default()
-        });
+        app.world_mut().spawn(super::super::camera::stalker_orbit(
+            std::f32::consts::PI,
+            Vec3::ZERO,
+        ));
         let owner = app
             .world_mut()
             .spawn((

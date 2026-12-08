@@ -1853,23 +1853,36 @@ once with the Zone (not streamed), so `hide_claimed` sees it when a save loads i
 
 ### 7.1 One chain for everything the player controls
 
-`PlayerPlugin::build` (`player/mod.rs:147-204`) puts the player's frame in
-**one `.chain()` of 17 systems** in `Update`, under `InGamePhase::Running`
-(`mod.rs:166-182`):
+`PlayerPlugin::build` (`player/mod.rs`) puts the player's frame in
+**one `.chain()` of 14 systems** in `Update`, under `InGamePhase::Running`:
 
 ```mermaid
 flowchart LR
-    A["orbit_camera"] --> B["pan_camera"] --> C["issue_move_order"] --> D["replan_order"]
-    D --> E["respawn_player"] --> F["interact_vehicle"] --> G["move_player"]
-    G --> H["drive_vehicle"] --> I["steer_carrier"] --> J["pose_wheels"]
-    J --> K["sync_spotlight"] --> L["follow_player"] --> M["fit_view_to_zoom"]
-    M --> N["sync_order_markers"] --> O["animate_stalker"] --> P["pose_stalker_body"] --> Q["swing_coat"]
+    A["issue_move_order"] --> B["replan_order"]
+    B --> C["respawn_player"] --> D["interact_vehicle"] --> E["move_player"]
+    E --> F["drive_vehicle"] --> G["steer_carrier"] --> H["pose_wheels"]
+    H --> I["sync_spotlight"] --> J["sync_order_markers"]
+    J --> K["animate_stalker"] --> L["pose_stalker_body"] --> M["swing_coat"]
 ```
 
-Read the chain as input, then orders, then motion, then the camera that
-follows the motion, then the markers and the body pose that follow the camera.
-Any reordering changes one frame of lag somewhere, which is why it is one chain
-and not a set of `.after()` pairs.
+Read the chain as orders, then motion, then the markers and the body pose that
+follow them. Any reordering changes one frame of lag somewhere, which is why it
+is one chain and not a set of `.after()` pairs.
+
+The camera is `gt_camera`'s rig, wired by `camera::add_camera` in the same
+`Update`: `OrbitCameraMouse` (the right drag and the wheel) → `aim_focus` →
+`OrbitCameraPan` (the arrows, the middle drag and the window's edge, behind the
+closed map) → `settle_roam` (`OrbitCameraAdjust`) → `aim_view`, which runs after
+`move_player`, `drive_vehicle`, `steer_carrier` and `fly_galosh` and after the
+adjust hook → `OrbitCameraPlace` (the crate's shown view, then `floor_under_eye`
+in `OrbitCameraFloor`, then the placement) → `place_ears` → `fit_view_to_zoom`.
+The drags and the roam run before `issue_move_order`, so the stalker walks and
+steers by this frame's view; the aim runs after they move, so the view is on
+them the same frame. `OrbitCameraSystems` is held with `InGamePhase::Running`;
+`OrbitCameraMouse`, `OrbitCameraPan` and `OrbitCameraPlace` also with
+`CutScene::Off`, so a cut scene leaves the camera where it is. The crate's
+cursor system runs after the rig and outside its conditions, so a held rig frees
+the cursor.
 
 Outside the chain:
 
@@ -1879,7 +1892,7 @@ Outside the chain:
 | `drive_carrier` | Running | `.after(steer_carrier)` | The carrier's autopilot yields to a frame the stalker steered |
 | `run_carrier_tracks` | Running | `.after(drive_carrier)` | Tracks scroll from the frame's final speed |
 | `draw_order_route` | InGame | | The route line stays visible under the pause menu |
-| `grab_cursor_while_orbiting` | InGame | | |
+| `add_camera`'s rig (`gt_camera`), `aim_focus`, `settle_roam`, `aim_view`, `floor_under_eye`, `place_ears` | Running, and the input and placement sets `CutScene::Off` | the sets above, and the aim `.after(move_player, drive_vehicle, steer_carrier, fly_galosh)` | The view reads the stalker's move of this frame; the rig's own cursor system frees the cursor whenever the rig is held |
 | `despawn_player` | OnExit(InGame) | | Despawns Player, Camera, `Ears` and the Patrol only |
 
 ### 7.2 Core types
@@ -2214,13 +2227,33 @@ nose, and needs the car on the ground. Respawning while seated parks the car.
 
 ### 7.6 The camera
 
-- `orbit_camera`: wheel zoom x0.84 per notch, 6 m to 4,600 m; pitch log-
-  interpolated through 0.3, 0.98 and 1.4 rad, so zooming out also tilts toward
-  a map view. Right drag rotates.
-- `pan_camera`: arrow keys, middle drag and screen edges roam; P holds the view
-  (`roaming`), C returns to the stalker. Its run condition `map_closed` stops it
-  whole while the M map is open, which owns the arrows
-  (`ui/map_view.rs::scroll_map`), and it is ordered after the map's own key
+The input, the zoom pitch, the pans, the cursor grab, the follow lag and the
+ground clearance are `gt_camera`'s, set on the camera by `stalker_orbit`,
+`stalker_controls` and `stalker_view`; the crate's `arch-readme.md` has its
+settings. Roadside's own half:
+
+- `aim_focus` (after the mouse, before the pans, behind the closed map): the
+  orbit's focus starts at the roam point or the stalker's feet, and P/C work
+  here — P holds the view where it stands (`ViewRoam::free_focus`, the HUD's
+  free-camera banner reads it), C returns to the stalker. `ViewRoam::aimed`
+  records the point the pans started from, so `settle_roam` (in
+  `OrbitCameraAdjust`) can tell their move from the stalker's: a focus that
+  left the aim becomes the new roam point (the crate's `focus_bounds` already
+  clamped it to `TERRAIN_HALF_SIZE`).
+- `aim_view` (after the stalker's move): the focus is the roam point at
+  `mesh_height_at + 1.6`, or the stalker + 1.6 (2.1 seated); the lag is
+  `Lag { focus_rate: [22; 3], max_lag: 1.4, distance_rate: 14 }` on foot and
+  `[12, 7, 12]` seated.
+- `floor_under_eye` (`OrbitCameraFloor`): the terrain under `OrbitView::eye()`,
+  over its rendered surface; the view's clearance (0.5 m) lifts the eye.
+- `place_ears` (after the placement): `Ears` at `OrbitView::focus()` with the
+  camera's rotation.
+- `hold_arrows_for_inventory` takes the arrows out of the camera's `PanKeys`
+  while the carried list is open (the list has them then), and gives them back
+  when it closes; the middle drag and the edge pan still roam meanwhile, as
+  before. The pans' run condition `map_closed` stops them whole while the M map
+  is open, which owns the arrows
+  (`ui/map_view.rs::scroll_map`), and they are ordered after the map's own key
   systems (`ui::MapArrows`) so both read the open state the M toggle just
   settled: the opening frame slides the map, the closing one roams the camera.
   `MapArrows` itself stands down for a whole cut scene
@@ -2228,12 +2261,11 @@ nose, and needs the car on the ground. Respawning while seated parks the car.
   within it included: there the scene's own `PreUpdate` swallow has not run, so
   a held M or arrow could reopen and slide the map
   `OnEnter(CutScene::Playing)` had just closed.
-- `follow_player`: follow rate 22 on foot; (12, 7, 12) while driving; the lag is
-  capped at 1.4 m. It also poses `Ears` at the focus.
 - `fit_view_to_zoom`: far plane `max(CAMERA_FAR, 2.5 d + 800)`, sun shadow
   distance `clamp(2.5 d, 150, 3000)`.
 
-**Golden trace.** `src/player/camera_trace.rs` (test only) drives these systems
+**Golden trace.** `src/player/camera_trace.rs` (test only) drives `add_camera`'s
+rig and Roadside's aim
 through the input plugin's own resources — wheel lines and pixels, a right drag
 with its press frame, a middle drag, both buttons at once, Shift on a right
 drag, arrows with the pointer in the window's edge, the map open and closed, a
@@ -2241,12 +2273,14 @@ cut scene, a pause, P, C, a seated turn and a reset — with Red walking a fixed
 line under the camera, and records one row a frame (the orbit, the roam, the
 cursor, the placed camera and the ears) into
 `tests/fixtures/camera_trace.csv`: `record_camera_trace` writes it,
-`camera_trace_matches_the_fixture` reads it. It is the baseline the `gt_camera`
-swap must reproduce.
+`camera_trace_matches_the_fixture` reads it. The `gt_camera` swap reproduces
+it, save the one difference the design accepts: on the 30 frames a cut scene
+holds the rig (`CURSOR_FREED_FRAMES`, 237 to 266) the cursor is free, where the
+old code kept the right button's grab.
 
 **Why the ears are at the focus.** "Hears the Zone from the camera's focus, not
-from the raised camera itself" (`camera.rs:120`): zoomed out to the map, the
-camera is kilometres up.
+from the raised camera itself" (`Ears` in `camera.rs`): zoomed out to the map,
+the camera is kilometres up.
 
 ### 7.7 The Institute carrier
 
@@ -2988,7 +3022,7 @@ writing the view only when it moves. It takes no key -- nothing else reads an
 arrow's `just_pressed` while the map is open in `Running` -- so the map never
 touches `ButtonInput`. A left drag on the sheet no longer slides it; it draws
 with the pen (`ui/map_pen.rs`, below). The camera's roam stands down behind the open map
-(`camera::map_closed`, `pan_camera`'s run condition) and is ordered after the
+(`camera::map_closed`, `OrbitCameraPan`'s run condition) and is ordered after the
 same `MapArrows`, so the same held arrow never does both, and the toggle, the
 slide and the roam agree on the open state in every frame. `map_pins::map_input`
 runs in
@@ -3261,8 +3295,8 @@ Why it is built this way:
   `solidify_landed_stones`).
   The list (`ui/inventory.rs`) is `InventoryView`, a sub-state of
   `InGame` apart from `InGamePhase` so the game runs on under it;
-  `toggle_pause` ignores an Esc while it is open, and `pan_camera` leaves it
-  the arrows. The save's `carried` line
+  `toggle_pause` ignores an Esc while it is open, and
+  `hold_arrows_for_inventory` keeps it the arrows. The save's `carried` line
   restores through `FromIterator<Collectible>`, which re-checks the slots.
   The hangar's stash (`zone/locker.rs`) holds a second list, `Stored` (64 at
   most, the `stashed` line); F at the locker moves things between it and
@@ -3361,9 +3395,10 @@ draws the letterbox and writes `CutsceneEnded`. The game's `Shot` wraps the
 reel's with `drain` and `indoors`. For the bald it
 also writes `ThrowNut`; for the epilogue it surveys the Borscht, so the fog of
 war does not hide it. `CutScene` is a state, not a flag, because three
-plugins gate on it: `PlayerPlugin` runs `orbit_camera`, `pan_camera` and
-`follow_player` only while `Off`, so the reel and then `film` alone write the
-camera and `ViewFocus` transforms; `UiPlugin` hides and shows `UiRoot` on its
+plugins gate on it: the camera's input sets (`OrbitCameraMouse`,
+`OrbitCameraPan`), `aim_focus` and its placement (`OrbitCameraPlace`, with
+`aim_view` and `place_ears`) run only while `Off`, so the reel and then `film`
+alone write the camera and `ViewFocus` transforms; `UiPlugin` hides and shows `UiRoot` on its
 transitions; the story panel hides on entry and `update_story_hud` waits for
 `Off`. `swallow_input` runs in `PreUpdate` after `InputSystems` and resets
 every pressed key but F12, N, F5 (and all mouse buttons), so the game's

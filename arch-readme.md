@@ -426,14 +426,15 @@ Update, only while InGamePhase::Running
   ground-fog uniforms, terrain fog ceiling, distance-fog range, cutaway
   shroud toggle (V or F7)
   map overlay toggle (M), marker, fog and birds
-  player/camera input
+  player/camera input (gt_camera's drags, wheel and pans; `aim_focus` aims the
+    roam's start before them, `settle_roam` takes their move)
   click orders (Shift holds a new route), leg replanning
   respawn handling
   vehicle enter/exit
   on-foot motion + collision
   vehicle simulation
   wheel pose + spotlight
-  camera follow
+  camera aim (after the stalker's move; gt_camera trails it), floor, placement
   order rings (pulsing) and route line
   stalker named-clip graph preparation, accepted-distance animation, body
     pitch, coat swing
@@ -1267,8 +1268,8 @@ Useful query relationships:
   map is open (`hide_hint_under_map`; the map's own hint line has that corner),
 - pause UI follows `InGamePhase`, not the world lifetime,
 - the weather line reads `WorldClock` and `Weather`,
-- the free-camera banner reads `OrbitCamera::roaming` (P toggles it in
-  `pan_camera`, C always clears it to follow the stalker again),
+- the free-camera banner reads `ViewRoam::roaming` (P toggles it in
+  `aim_focus`, C always clears it to follow the stalker again),
 - hover tooltips (`ui/tooltip.rs`) cast the pointer's ray and choose, in order,
   a `Describe`d entity (creatures, the car, exhibits), a site or building
   outline (`places::structure_on_ray`; the hall uses its cut-away box), then the

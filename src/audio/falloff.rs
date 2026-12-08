@@ -226,7 +226,7 @@ mod tests {
     fn a_sound_right_of_the_view_is_louder_on_the_right() {
         let focus = Vec3::new(840.0, 1.6, -108.0);
         for (yaw, pitch) in [(0.7, 0.98), (-2.4, 0.3), (3.0, 1.4)] {
-            // The camera as `OrbitCamera::offset` and `follow_player` place it,
+            // The camera as `gt_camera`'s orbit and `aim_view` place it,
             // the ears at its focus facing as it does.
             let orbit = Quat::from_euler(EulerRot::YXZ, yaw, -pitch, 0.0);
             let camera = Transform::from_translation(focus + orbit * Vec3::Z * 40.0)

@@ -1,9 +1,9 @@
 //! A golden trace of the tactical camera, recorded on today's code before the
 //! `gt_camera` swap and compared frame by frame after it.
 //!
-//! [`recording`] drives the game's real camera systems — `orbit_camera`,
-//! `pan_camera`, `follow_player` and `grab_cursor_while_orbiting`, registered
-//! exactly as `PlayerPlugin` registers them — through a scripted session and
+//! [`recording`] drives the game's real camera — `add_camera`'s rig, its roam
+//! and its ground clearance, registered exactly as `PlayerPlugin` registers
+//! them — through a scripted session and
 //! records one [`Row`] per frame: the orbit's yaw, pitch and distance, the roam
 //! point, the cursor (grab mode and visibility, exactly as the code leaves
 //! them), the placed camera and the ears. The script covers every input the
@@ -37,8 +37,8 @@ use bevy::window::{CursorOptions, PrimaryWindow, WindowResolution};
 
 use super::Player;
 use super::camera::{
-    Ears, OrbitCamera, follow_player, grab_cursor_while_orbiting, map_closed, orbit_camera,
-    pan_camera,
+    Ears, LOOK_HEIGHT, OrbitCamera, OrbitView, ViewRoam, add_camera, reset_heading,
+    stalker_controls, stalker_orbit, stalker_view,
 };
 use super::vehicle::Driving;
 use crate::states::{AppState, CutScene, InGamePhase};
@@ -368,25 +368,11 @@ fn camera_app() -> App {
         .init_resource::<AccumulatedMouseScroll>()
         .insert_resource(Terrain::new())
         .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
-    // As `PlayerPlugin` registers them: the three camera systems in one chain
-    // under `InGamePhase::Running`, each gated on the cut scene as the game
-    // gates it, the roam also behind the closed map and ordered after the
-    // map's own key systems; and the cursor system ungated.
+    // The set the camera's pans are ordered after; the map's own key systems
+    // are not part of this app.
     app.configure_sets(Update, crate::ui::MapArrows);
-    app.add_systems(
-        Update,
-        (
-            orbit_camera.run_if(in_state(CutScene::Off)),
-            pan_camera
-                .run_if(in_state(CutScene::Off))
-                .run_if(map_closed)
-                .after(crate::ui::MapArrows),
-            follow_player.run_if(in_state(CutScene::Off)),
-        )
-            .chain()
-            .run_if(in_state(InGamePhase::Running)),
-    );
-    app.add_systems(Update, grab_cursor_while_orbiting);
+    // Exactly as `PlayerPlugin` wires the camera.
+    add_camera(&mut app);
 
     let start = {
         let terrain = app.world().resource::<Terrain>();
@@ -396,10 +382,10 @@ fn camera_app() -> App {
     app.world_mut()
         .spawn((Player::default(), Transform::from_translation(start)));
     app.world_mut().spawn((
-        OrbitCamera {
-            yaw: PI,
-            ..default()
-        },
+        stalker_orbit(PI, start + Vec3::Y * LOOK_HEIGHT),
+        stalker_controls(),
+        stalker_view(),
+        ViewRoam::default(),
         Transform::IDENTITY,
     ));
     app.world_mut().spawn((Ears, Transform::IDENTITY));
@@ -534,18 +520,20 @@ fn act(world: &mut World, cast: &Cast, action: Action) {
         }
         Action::FaceVehicle(forward) => {
             if let Some(mut orbit) = world.get_mut::<OrbitCamera>(cast.camera) {
-                orbit.face_vehicle(forward);
+                orbit.0.turn_to((-forward.x).atan2(-forward.z));
             }
         }
         Action::RecordTurn(turn) => {
             if let Some(mut orbit) = world.get_mut::<OrbitCamera>(cast.camera) {
-                orbit.record_turn(turn);
+                orbit.0.add_turn(turn);
             }
         }
         Action::ResetHeading(yaw) => {
-            if let Some(mut orbit) = world.get_mut::<OrbitCamera>(cast.camera) {
-                orbit.reset_heading(yaw);
-            }
+            let mut cameras = world.query::<(&mut OrbitCamera, &mut ViewRoam, &mut OrbitView)>();
+            let (mut orbit, mut roam, mut view) = cameras
+                .single_mut(world)
+                .expect("the camera's orbit, roam and view");
+            reset_heading(&mut roam, &mut orbit.0, &mut view, yaw);
         }
     }
 }
@@ -556,6 +544,9 @@ fn row(app: &App, cast: &Cast, frame: usize) -> Row {
     let orbit = world
         .get::<OrbitCamera>(cast.camera)
         .expect("the orbit camera");
+    let roam = world
+        .get::<ViewRoam>(cast.camera)
+        .expect("the camera's roam");
     let pose = world
         .get::<Transform>(cast.camera)
         .expect("the camera's pose");
@@ -565,10 +556,10 @@ fn row(app: &App, cast: &Cast, frame: usize) -> Row {
         .expect("the window's cursor");
     Row {
         frame,
-        yaw: orbit.yaw,
-        pitch: orbit.pitch,
-        distance: orbit.distance,
-        roam: orbit.free_focus,
+        yaw: orbit.0.yaw,
+        pitch: orbit.0.pitch,
+        distance: orbit.0.distance,
+        roam: roam.free_focus,
         grab: format!("{:?}", cursor.grab_mode),
         visible: cursor.visible,
         eye: pose.translation,
@@ -604,6 +595,15 @@ fn recording() -> (Vec<Row>, Vec<(&'static str, usize)>) {
 fn trace() -> Vec<Row> {
     recording().0
 }
+
+/// The frames of the `cut scene` phase, 237 to 266, in which the design
+/// accepts a difference ("Behaviour at risk"): the old `grab_cursor_while_orbiting`
+/// checked only `InGamePhase`, so it kept the right button's grab through the
+/// scene (`Locked`, hidden), while `gt_camera` frees the cursor whenever its
+/// rig is held. The scene's last two frames (the `Off` frame with the button
+/// still held, and the release) agree again, and nothing else in the comparison
+/// changes.
+const CURSOR_FREED_FRAMES: std::ops::RangeInclusive<usize> = 237..=266;
 
 /// Compares a replayed row with the recording.
 ///
@@ -736,7 +736,14 @@ fn camera_trace_matches_the_fixture() {
         "frames replayed against the recording at {path}"
     );
     for (golden, replayed) in recorded.iter().zip(&replayed) {
-        if let Err(difference) = compare(golden, replayed) {
+        // The one accepted difference: the cursor is free while the cut scene
+        // holds the rig (see [`CURSOR_FREED_FRAMES`]).
+        let mut golden = golden.clone();
+        if CURSOR_FREED_FRAMES.contains(&golden.frame) {
+            golden.grab = "None".to_string();
+            golden.visible = true;
+        }
+        if let Err(difference) = compare(&golden, replayed) {
             panic!("camera trace differs from {path}: {difference}");
         }
     }

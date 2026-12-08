@@ -546,7 +546,7 @@ pub(crate) fn interact_vehicle(
             *visibility = Visibility::Inherited;
             commands.entity(player).remove::<Driving>();
             if let Ok(mut orbit) = cameras.single_mut() {
-                orbit.cancel_assist();
+                orbit.0.cancel_turn();
             }
         }
     } else if let Some((entity, _, at, _)) = seats
@@ -563,7 +563,7 @@ pub(crate) fn interact_vehicle(
         commands.entity(player).insert(Driving(entity));
         if let Ok(mut orbit) = cameras.single_mut() {
             let forward = at.rotation * FORWARD;
-            orbit.face_vehicle(forward);
+            orbit.0.turn_to((-forward.x).atan2(-forward.z));
         }
     }
 }
@@ -740,7 +740,7 @@ pub(crate) fn drive_vehicle(
             if autopilot.is_none()
                 && let Ok(mut orbit) = cameras.single_mut()
             {
-                orbit.record_turn(turned);
+                orbit.0.add_turn(turned);
             }
         }
     }

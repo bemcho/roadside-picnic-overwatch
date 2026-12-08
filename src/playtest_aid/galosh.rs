@@ -22,7 +22,7 @@
 //! cut scene a frame or two later; a walk that boards should put
 //! `chapter1 done` in its scratch save (`--extra 'chapter1 done|finished 1'`)
 //! or wait the cut scene out. The camera is not turned onto the galosh as a
-//! real boarding does: `OrbitCamera::face_vehicle` is private to `player`, so
+//! real boarding does: the camera's yaw assist is `player::vehicle`'s own, so
 //! the walk frames the galosh with its own drag.
 
 use bevy::prelude::*;

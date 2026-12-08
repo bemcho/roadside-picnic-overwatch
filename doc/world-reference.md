@@ -250,8 +250,9 @@ all: nothing else reads an arrow's `just_pressed` while the map is open in
 only outside `Running`), so the map never touches `ButtonInput` and a press
 meant for a menu cannot be swallowed. The
 camera's own roam stands down behind the open map
-(`player/camera.rs::map_closed`, `pan_camera`'s run condition) and is ordered
-after the same `MapArrows` (`player/mod.rs`), so a held arrow
+(`player/camera.rs::map_closed`, the `OrbitCameraPan` run condition in
+`add_camera`) and is ordered
+after the same `MapArrows`, so a held arrow
 slides the map and never also pans the camera; the roam's own keys (P, C), the
 middle drag and the edge panning wait with it, and closing the map with an
 arrow still held roams from where the last slide stopped. The hint line under the map
@@ -3265,7 +3266,8 @@ the stalker stands still.
   `InGame`, so the game does not pause): a panel at the right, four small
   rows and one big, each the carried thing's title or "-", the footer naming
   Up/Down or Tab, U and J. While it is open the arrows
-  choose in it and do not roam the camera (`pan_camera`; the middle drag and
+  choose in it and do not roam the camera (`hold_arrows_for_inventory` takes
+  them out of the camera's controls; the middle drag and
   the screen edges still do); over the open map they stay the map's and only
   Tab chooses. I or Esc closes it
   (`toggle_pause` leaves Esc to it), and a pause, death or cut scene shuts it. Artifacts do not regrow yet (queued very low:

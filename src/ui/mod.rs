@@ -33,7 +33,7 @@ use gt_cutscene::CutsceneSystems;
 
 use crate::audio::AudioMode;
 use crate::player::{
-    Locomotion, OrbitCamera, Player,
+    Locomotion, Player, ViewRoam,
     vehicle::{Driving, Seat},
 };
 use crate::save::Saved;
@@ -1113,10 +1113,10 @@ fn show_taken_notice(
 }
 
 fn update_free_camera_banner(
-    cameras: Query<&OrbitCamera>,
+    roams: Query<&ViewRoam>,
     mut banner: Single<&mut Visibility, With<HudFreeCamera>>,
 ) {
-    let roaming = cameras.single().is_ok_and(OrbitCamera::roaming);
+    let roaming = roams.single().is_ok_and(ViewRoam::roaming);
     banner.set_if_neq(if roaming {
         Visibility::Inherited
     } else {
