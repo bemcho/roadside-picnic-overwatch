@@ -19,6 +19,10 @@ gt_cutscene = { git = "https://github.com/bemcho/rust-game-template", rev = "03a
 # The GPU check, the GPU time each frame takes and the governor that steps the
 # sun's shadows with it (rust-game-template); Roadside keeps its own ladder.
 gt_gpu = { git = "https://github.com/bemcho/rust-game-template", rev = "03adb40c8b1abcd9eab3648619176d72f74c957a" }
+# Whether the world (not a UI layer) gets the keys and the pointer this frame
+# (rust-game-template); Roadside gates the keys that also mean something while
+# paused or on the start screen, and keeps its own HUD.
+gt_hud = { git = "https://github.com/bemcho/rust-game-template", rev = "03adb40c8b1abcd9eab3648619176d72f74c957a" }
 # The save slots: their files written atomically, the minute's autosave and the
 # quit save (rust-game-template); Roadside keeps its text format, menus, danger
 # autosave and load pipeline.

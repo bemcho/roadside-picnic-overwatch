@@ -165,7 +165,9 @@ impl Plugin for GameAudioPlugin {
             .add_systems(
                 Last,
                 (
-                    toggle_mute,
+                    // Not while the settings screen or a menu has the keys: N
+                    // there is the screen's own.
+                    toggle_mute.run_if(gt_hud::keys_on_world()),
                     (
                         play_actions,
                         report_effort_steps,
@@ -593,6 +595,8 @@ mod tests {
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
             .init_resource::<Assets<AudioSource>>()
             .init_resource::<ButtonInput<KeyCode>>()
+            // `toggle_mute`'s condition (N is not the settings screen's).
+            .init_resource::<gt_hud::WorldInput>()
             .init_state::<AppState>()
             .add_sub_state::<SplashPhase>()
             .add_sub_state::<InGamePhase>()

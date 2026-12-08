@@ -24,6 +24,8 @@ pub(super) struct SavesPlugin;
 impl Plugin for SavesPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<MenuInput>()
+            // The settings screen this list opens, and the pause list's too.
+            .add_message::<gt_settings::OpenSettings>()
             .add_systems(OnEnter(SplashPhase::Ready), offer_saves)
             .add_systems(OnEnter(SaveMenu::Load), open_menu)
             .add_systems(OnEnter(SaveMenu::Save), open_menu)
@@ -36,12 +38,14 @@ impl Plugin for SavesPlugin {
                     .run_if(not(in_state(crate::states::PausePage::ConfirmQuit)))
                     .run_if(in_state(SaveMenu::Closed))
                     .run_if(in_state(AppState::InGame))
-                    .run_if(in_state(CutScene::Off)),
+                    .run_if(in_state(CutScene::Off))
+                    .run_if(gt_hud::keys_on_world()),
             )
             .add_systems(
                 Update,
                 (
-                    read_menu_keys,
+                    // Not while the settings screen over the list has the keys.
+                    read_menu_keys.run_if(gt_hud::keys_on_world()),
                     act_on_menu,
                     draw_menu.run_if(resource_exists_and_changed::<Menu>),
                     style_rows,
@@ -64,6 +68,8 @@ enum Row {
     NewGame,
     /// An empty player slot in the save list.
     EmptySlot(Slot),
+    /// The settings screen, on the start screen only.
+    Settings,
     /// The way out of the start screen.
     Quit,
 }
@@ -114,7 +120,7 @@ fn rows(mode: SaveMenu, slots: &[SlotInfo], on_splash: bool) -> Vec<Row> {
     }
     rows.push(Row::NewGame);
     if on_splash {
-        rows.push(Row::Quit);
+        rows.extend([Row::Settings, Row::Quit]);
     }
     rows
 }
@@ -145,6 +151,7 @@ fn columns(row: &Row) -> (String, String) {
         ),
         Row::NewGame => (text::SAVE_NEW_GAME.to_owned(), String::new()),
         Row::EmptySlot(slot) => (slot_name(*slot), text::SAVE_EMPTY.to_owned()),
+        Row::Settings => (text::PAUSE_SETTINGS.to_owned(), String::new()),
         Row::Quit => (text::PAUSE_QUIT.to_owned(), String::new()),
     }
 }
@@ -366,6 +373,7 @@ struct MenuEffects<'w, 's> {
     save_list_from: Option<Res<'w, SaveListFrom>>,
     loads: MessageWriter<'w, LoadSave>,
     saves: MessageWriter<'w, SaveTo>,
+    opens_settings: MessageWriter<'w, gt_settings::OpenSettings>,
     slots: Res<'w, SaveSlots>,
     exits: MessageWriter<'w, AppExit>,
 }
@@ -405,6 +413,11 @@ impl MenuEffects<'_, '_> {
         if !self.on_splash() {
             self.next_menu.set(SaveMenu::Closed);
         }
+    }
+
+    /// The settings screen over the list; the list stays as it is under it.
+    fn open_settings(&mut self) {
+        self.opens_settings.write(gt_settings::OpenSettings);
     }
 }
 
@@ -498,6 +511,7 @@ fn pick(row: usize, menu: &mut Menu, effects: &mut MenuEffects) {
         }
         Row::NewGame if effects.on_splash() => effects.load(None),
         Row::NewGame => menu.ask(Confirm::NewGame),
+        Row::Settings => effects.open_settings(),
         Row::Quit => quit("the start screen", &mut effects.exits),
         Row::Saved(_) | Row::EmptySlot(_) => {}
     }
@@ -839,17 +853,21 @@ mod tests {
     }
 
     #[test]
-    fn the_splash_list_ends_with_quit_and_no_other_list_does() {
+    fn the_splash_list_ends_with_settings_quit_and_no_other_list_does() {
         assert!(matches!(
             rows(SaveMenu::Load, &[], true)[..],
-            [Row::NewGame, Row::Quit]
+            [Row::NewGame, Row::Settings, Row::Quit]
         ));
         assert!(matches!(
             rows(SaveMenu::Load, &[], false)[..],
             [Row::NewGame]
         ));
         let save_rows = rows(SaveMenu::Save, &[], true);
-        assert!(!save_rows.iter().any(|row| matches!(row, Row::Quit)));
+        assert!(
+            !save_rows
+                .iter()
+                .any(|row| matches!(row, Row::Settings | Row::Quit))
+        );
     }
 
     #[test]
@@ -870,6 +888,8 @@ mod tests {
             .init_state::<SaveMenu>()
             .add_sub_state::<SplashPhase>()
             .init_resource::<ButtonInput<KeyCode>>()
+            // `gt_hud`'s keys condition; the HUD plugin is not in this app.
+            .init_resource::<gt_hud::WorldInput>()
             .insert_resource(Terrain::new())
             .insert_resource(LaunchOptions::parse(["--new".to_owned()]));
         app.update();
@@ -900,6 +920,7 @@ mod tests {
             .init_state::<SaveMenu>()
             .add_sub_state::<SplashPhase>()
             .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<gt_hud::WorldInput>()
             .insert_resource(Terrain::new());
         app.update();
         app.update();
@@ -922,6 +943,7 @@ mod tests {
             .add_message::<LoadSave>()
             .add_message::<SaveTo>()
             .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<gt_hud::WorldInput>()
             .insert_resource(Terrain::new())
             .insert_resource(LaunchOptions::default());
         app.update();
@@ -961,6 +983,7 @@ mod tests {
                 .add_message::<LoadSave>()
                 .add_message::<SaveTo>()
                 .init_resource::<ButtonInput<KeyCode>>()
+                .init_resource::<gt_hud::WorldInput>()
                 .insert_resource(Terrain::new())
                 .add_systems(Update, toggle_pause.run_if(in_state(AppState::InGame)));
             app.world_mut()

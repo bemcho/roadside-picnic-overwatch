@@ -46,7 +46,7 @@ state machine, shared asset preloading, and seven project plugins:
   (`legs.rs`, a pure `next_leg`), Arthur and the trail he follows (`arthur.rs`,
   `trail.rs`), and its cut scenes (`shots.rs`, played through Chapter 1's
   `cutscene.rs`). The `Expedition` sub-state is what the other plugins read.
-- `UiPlugin`: the dialogs' shared keys (`ui/menu_keys.rs`), splash, the save menu (`ui/saves.rs`, `SaveMenu` state), loading state, entry curtain, death splash, HUD, vehicle prompt, pause list, FPS and the stalker's x, y, z.
+- `UiPlugin`: the dialogs' shared keys (`ui/menu_keys.rs`), splash, the save menu (`ui/saves.rs`, `SaveMenu` state, which ends with Settings and Quit on the splash), the settings screen (`ui/settings.rs`: `gt_settings::SettingsPlugin` with the `effects` channel, the graphics presets and the save list's colours, opened by `OpenSettings` from the pause list or the start screen), loading state, entry curtain, death splash, HUD, vehicle prompt, pause list (Resume, Save, Load, Settings, Quit), FPS and the stalker's x, y, z.
 - `SavePlugin` (`src/save/`): seven save slots (survey, clock, stalker, car, a taken carrier, the anomalies found, the Zone sites come near, the victim remains and the chapters finished), loading in place and the danger autosave; the slot files, their atomic writes and the minute's and quit autosave come from the template's `gt_save` crate.
 
 Native builds also add `gt_playtest`'s `AgentPlaytestPlugin` (`main.rs`: F12
@@ -137,15 +137,20 @@ and writes nothing.
 
 ### Template crates
 
-`gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save` and `gt_sound` come from the
+`gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`, `gt_settings` and
+`gt_hud` come from the
 rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "2e3d17714708d661934e8827bf87c97ea0198199"` (tagged
-`roadside-pin-2026-12-08` there, so it stays reachable).
+`rev = "03adb40c8b1abcd9eab3648619176d72f74c957a"` (tagged
+`roadside-pin-2026-12-08-2` there, so it stays reachable). `gt_settings` owns
+the settings file, the window it starts, the volume channels and the settings
+screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
+Esc that closes the settings screen from also resuming the game. The template
+also has `gt_camera` and `gt_npc`; Roadside uses neither yet.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all five `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound`, then the Roadside gate.
+  so GitHub has the commit; change all seven `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -157,8 +162,10 @@ rust-game-template repo, each in `Cargo.toml` as
 [patch."https://github.com/bemcho/rust-game-template"]
 gt_cutscene = { path = "/path/to/rust-game-template/crates/gt_cutscene" }
 gt_gpu = { path = "/path/to/rust-game-template/crates/gt_gpu" }
+gt_hud = { path = "/path/to/rust-game-template/crates/gt_hud" }
 gt_playtest = { path = "/path/to/rust-game-template/crates/gt_playtest" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
+gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }
 gt_sound = { path = "/path/to/rust-game-template/crates/gt_sound" }
 ```
 

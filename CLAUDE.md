@@ -32,7 +32,8 @@ line of its own under it).
 
 - **Up/Down, Enter** (or the mouse) — on the hangar splash, once loading finishes,
   choose a save to load, a finished chapter to replay or a new game; **Del** deletes
-  the save under the cursor (it asks first). The list wraps and ends with **Quit**.
+  the save under the cursor (it asks first). The list wraps and ends with
+  **Settings**, then **Quit**.
   Here and in the in-game save and load lists a question starts on **Yes**:
   **Left** is Yes, **Right** No, **Enter** answers, **Esc** says no. Up/Down,
   Del and row hover do nothing until the question closes. A splash that failed
@@ -107,11 +108,20 @@ line of its own under it).
   fix the HUD texts' own overlap at 640×360 logical pixels);
   while the map is open, only off its frame: the sheet takes the pointer there
 - **T** (hold) — time-lapse the day/night cycle (40× speed)
-- **Esc** — pause / resume. The pause list (Resume, Save, Load, Quit) is moved
-  through with **Up/Down** and picked with **Enter** (or the mouse). **Quit** asks
-  first, starting on **Cancel**: **Left/Right** choose, **Enter** answers, **Esc**
-  goes back to the list. During a Chapter 1 or 4 cut scene, **Esc** or **Enter**
-  skips it
+- **Esc** — pause / resume. The pause list (Resume, Save, Load, Settings, Quit) is
+  moved through with **Up/Down** and picked with **Enter** (or the mouse). **Quit**
+  asks first, starting on **Cancel**: **Left/Right** choose, **Enter** answers,
+  **Esc** goes back to the list. During a Chapter 1 or 4 cut scene, **Esc** or
+  **Enter** skips it
+- **Settings** (the pause list's, and the start screen's own row) — the settings
+  screen, over the game and paused: **Display** (window mode, resolution, VSync),
+  **Audio** (Master and Effects volume; the ambience beds follow Master alone),
+  **Graphics** (the preset: Auto, Low, Medium and High, each capping the shadow
+  ladder at once, Auto leaving the card's own limits). **Tab/Shift+Tab** switch
+  tabs, **Up/Down** move, **Left/Right** change a value, **Enter** picks **Apply**
+  (a display change asks **Keep** within 10 s, else it reverts) or **Back**, and
+  **Esc** closes the screen without resuming the game; nothing is written unless
+  **Apply** is chosen. **N** is not the screen's: it stays the quick mute.
 - **I** — open / close the list of what the stalker carries (four small things and
   one big; the game goes on). A big thing (a death lamp, a full empty) is lifted
   only with a helper within 4 m (Kirill, Tender or the galosh); a full pocket
@@ -542,7 +552,9 @@ This project follows idiomatic Bevy ECS. Read these before adding code:
 ### Module layout
 
 `src/main.rs` composes Bevy with seven project plugins: `GameAudioPlugin`,
-`WorldPlugin`, `PlayerPlugin`, `ZonePlugin`, `StoryPlugin`, `UiPlugin` and `SavePlugin`.
+`WorldPlugin`, `PlayerPlugin`, `ZonePlugin`, `StoryPlugin`, `UiPlugin` and `SavePlugin`,
+plus the template's `gt_settings` screen (through `ui::settings_plugin`) and
+`gt_hud`'s keys condition.
 
 ```
 src/
@@ -568,7 +580,8 @@ src/
 ├── world/           # terrain, water, roads, scenery, base, sites, wildlife, weather, fog
 │   └── pillars/     # generated collision and relief data (tools/trim_tree_base.py,
 │                    #   tools/sample_landmark_ground.py) — regenerate, don't hand-edit
-└── ui/              # splash, save menu, curtain, death splash, HUD, tooltips; ui/text.rs holds display strings
+└── ui/              # splash, save menu, settings screen, curtain, death splash, HUD, tooltips;
+                     #   ui/text.rs holds display strings
 ```
 
 The world is rebuilt deterministically from fixed seeds and placements.
@@ -584,7 +597,9 @@ or `~/Library/Application Support`), each written atomically by the template's
 F5 list and loads from the splash's list or the pause menu (L), in place over
 the running Zone. The web build keeps none. Playtests should set
 `XDG_DATA_HOME` to a scratch folder so they neither load nor overwrite the
-player's saves (`walk.sh` does, and enters with `--continue`). See **Saves** in
+player's saves (`walk.sh` does, and enters with `--continue`); the settings
+screen's own file (`settings.txt`, or `--settings FILE`) lives in the same data
+folder, and a walk that keeps nothing writes none. See **Saves** in
 `doc/world-reference.md`.
 
 ### Asset tiers
@@ -667,15 +682,21 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 - Plugin choices should be minimal and justified — each added crate increases compile time.
 - Keep Cargo.toml organized with comments grouping `[dependencies]`.
 
-**Template crates:** `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save` and `gt_sound` come from the
+**Template crates:** `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`,
+`gt_settings` and `gt_hud` come from the
 rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "2e3d17714708d661934e8827bf87c97ea0198199"` (tagged
-`roadside-pin-2026-12-08` there, so it stays reachable).
+`rev = "03adb40c8b1abcd9eab3648619176d72f74c957a"` (tagged
+`roadside-pin-2026-12-08-2` there, so it stays reachable). `gt_settings` owns the
+settings file, the window, the volume channels and the settings screen
+(`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer
+holds the keys (`keys_on_world`, over `ui/pause.rs`, `ui/saves.rs`,
+`audio::toggle_mute` and `states::toggle_pause`). `gt_camera` and `gt_npc`
+exist in the template too; Roadside does not use them yet.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all five `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound`, then the Roadside gate.
+  so GitHub has the commit; change all seven `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -687,8 +708,10 @@ rust-game-template repo, each in `Cargo.toml` as
 [patch."https://github.com/bemcho/rust-game-template"]
 gt_cutscene = { path = "/path/to/rust-game-template/crates/gt_cutscene" }
 gt_gpu = { path = "/path/to/rust-game-template/crates/gt_gpu" }
+gt_hud = { path = "/path/to/rust-game-template/crates/gt_hud" }
 gt_playtest = { path = "/path/to/rust-game-template/crates/gt_playtest" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
+gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }
 gt_sound = { path = "/path/to/rust-game-template/crates/gt_sound" }
 ```
 

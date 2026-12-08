@@ -4936,7 +4936,10 @@ the stalker stands still.
   keeps the walk's existing save policy.
 - **Saves** (`src/save/`, `src/ui/saves.rs`): seven slot files under
   `<data>/roadside-picnic/saves/` (`$XDG_DATA_HOME`, `%APPDATA%` or
-  `~/Library/Application Support`; the web build keeps none):
+  `~/Library/Application Support`; the web build keeps none; the settings
+  screen writes `<data>/roadside-picnic/settings.txt` beside them, or the file
+  `--settings FILE` names, through `gt_settings`, and only when something is
+  applied):
   `autosave.txt` and `save-1.txt` to `save-6.txt`, kept by the template's
   `gt_save` crate, each written atomically (`.tmp`, synced, then renamed). A
   pre-slot `progress.txt` moves into the autosave on startup, before `gt_save`
