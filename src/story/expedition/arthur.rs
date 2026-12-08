@@ -505,16 +505,15 @@ pub(super) fn draw_trail(
     if *expedition.get() != Expedition::UnderWay {
         return;
     }
-    let Some(follow) = follow else {
-        return;
-    };
+    // No follow yet (its first frame, or just after a load) is an empty trail.
+    let points = || follow.into_iter().flat_map(Follow::trail);
     let lay = |at: Vec2| at.extend(terrain.mesh_height_at(at) + TRAIL_LIFT).xzy();
     // The follower's trail has no length accessor: its first point, its last
     // and its count are the cache's key, read once a frame.
     let mut count = 0;
     let mut first = None;
     let mut last = None;
-    for point in follow.trail() {
+    for point in points() {
         first.get_or_insert(point);
         last = Some(point);
         count += 1;
@@ -524,10 +523,7 @@ pub(super) fn draw_trail(
         .map(|(first, last)| (count, Vec2::from_array(first), Vec2::from_array(last)));
     if cache.ends != key {
         cache.ends = key;
-        cache.line = follow
-            .trail()
-            .map(|point| lay(Vec2::from_array(point)))
-            .collect();
+        cache.line = points().map(|point| lay(Vec2::from_array(point))).collect();
     }
     let line = [lay(arthur.translation.xz())]
         .into_iter()

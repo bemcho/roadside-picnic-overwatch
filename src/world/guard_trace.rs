@@ -182,29 +182,22 @@ impl Stand {
 }
 
 /// The stretches of frames one guard stood through, in order, from rows kept
-/// every tenth frame and on every frame its walking changes: a run's first and
-/// last frame are always kept.
+/// every tenth frame and on every frame its walking changes. A run's first
+/// frame is kept, and so is the first step after it, which puts its last frame
+/// just before. One still open when the window ends is cut and not compared.
 fn stands(rows: &[Row], guard: usize) -> Vec<Stand> {
-    let mut stands: Vec<Stand> = Vec::new();
-    let mut standing: Option<Stand> = None;
+    let mut stands = Vec::new();
+    let mut standing: Option<(usize, Vec2)> = None;
     for row in rows.iter().filter(|row| row.guard == guard) {
         if row.moved {
-            stands.extend(standing.take());
-        } else if let Some(stand) = standing.as_mut() {
-            stand.end = row.frame;
-            stand.at = row.at;
+            if let Some((start, at)) = standing.take() {
+                let end = row.frame - 1;
+                stands.push(Stand { start, end, at });
+            }
         } else {
-            standing = Some(Stand {
-                start: row.frame,
-                end: row.frame,
-                at: row.at,
-            });
+            let start = standing.map_or(row.frame, |(start, _)| start);
+            standing = Some((start, row.at));
         }
-    }
-    stands.extend(standing);
-    // One cut by the window's end is no rest to compare.
-    if stands.last().is_some_and(|stand| stand.end == FRAMES - 1) {
-        stands.pop();
     }
     stands
 }
@@ -276,6 +269,29 @@ fn compare(beats: &[Beat], golden: &[Row], replayed: &[Row]) -> Result<(), Strin
         }
     }
     Ok(())
+}
+
+#[test]
+fn a_stand_ends_the_frame_before_the_first_step() {
+    let row = |frame, moved| Row {
+        frame,
+        guard: 0,
+        at: Vec2::ZERO,
+        moved,
+    };
+    // Stood to frame 375, walked from 376, stood again to the window's end.
+    let rows = [
+        row(0, false),
+        row(370, false),
+        row(376, true),
+        row(677, false),
+        row(3590, false),
+    ];
+    let found: Vec<_> = stands(&rows, 0)
+        .iter()
+        .map(|stand| (stand.start, stand.end))
+        .collect();
+    assert_eq!(found, [(0, 375)]);
 }
 
 /// Prints the fixture: the header and every row, each on a `TRACE guard` line

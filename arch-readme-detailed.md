@@ -2232,10 +2232,10 @@ ground clearance are `gt_camera`'s, set on the camera by `stalker_orbit`,
 `stalker_controls` and `stalker_view`; the crate's `arch-readme.md` has its
 settings. Roadside's own half:
 
-- `aim_focus` (after the mouse, before the pans, behind the closed map): the
-  orbit's focus starts at the roam point or the stalker's feet, and P/C work
-  here — P holds the view where it stands (`ViewRoam::free_focus`, the HUD's
-  free-camera banner reads it), C returns to the stalker. `ViewRoam::aimed`
+- `aim_focus` (after the mouse and the map's keys, before the pans, behind the
+  closed map): the orbit's focus starts at the roam point or the stalker's feet,
+  and P/C work here — P holds the view where it stands (`ViewRoam::free_focus`,
+  the HUD's free-camera banner reads it), C returns to the stalker. `ViewRoam::aimed`
   records the point the pans started from, so `settle_roam` (in
   `OrbitCameraAdjust`) can tell their move from the stalker's: a focus that
   left the aim becomes the new roam point (the crate's `focus_bounds` already
@@ -2497,7 +2497,7 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 | `reset_waves` (after `RestoreProgress`, before `launch_machines`) -> `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> (march_machines -> take_machines -> power_down_machines) -> keep_* -> fell_downed), dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, a machine is marched, then judged by the anomalies (`take_machines`), then stopped at the wall or when boxed in (`power_down_machines`) so a wreck an anomaly made wins over an ordinary stop (`machine_steps`, `world/wildlife.rs`), and `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
 | `animate_dogs` -> Bevy `AnimationSystems` -> `pose_dogs` -> `ground_fallen_dogs` | PostUpdate, InGame, before transform propagation | After mutant movement and downing: playback follows accepted travel; living and frozen fallen skins are grounded after the clip is evaluated |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
-| `move_guards -> animate_guards` (`guards::add_guards`), after `NpcSystems`; townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running (`NpcSystems` and `guards::GuardSystems` both) | the guards' motor and clips run after `gt_npc` steered their beats this frame (`world/mod.rs`, `guards.rs`) |
+| `move_guards` (`guards::add_guards`, after `NpcSystems`) -> `animate_guards` (`WorldPlugin`); townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running (`NpcSystems` and `guards::GuardSystems` both) | the guards' motor and clips run after `gt_npc` steered their beats this frame (`world/mod.rs`, `guards.rs`) |
 
 Creatures run in `PostUpdate`, after the stalker has moved in `Update`, so they
 react to this frame's position, and before transform propagation, so their
@@ -3620,10 +3620,10 @@ every gait, Wait and the cut, Down, and a heeded bolt at the first panic beat �
 and records Arthur's place and gait every frame
 (`tests/fixtures/arthur_trace.csv`, written by `record_arthur_trace` and read
 by `arthur_trace_matches_the_fixture`). The comparison is the design's
-allowance: Arthur within 1 cm every frame, and the same gait save a frame where
-the old Arthur's step was under 1 mm and one of the two gaits is a still one
-(the crate keeps the trail's length as a running sum where Roadside summed it
-afresh). Red's move is the script system after `move_arthur`, in
+allowance: Arthur within 1 cm every frame, and the same gait, save one way
+round: where the old Arthur showed a walking gait while stepping under 1 mm (a
+rounding error short of the gap), the crate counts him caught up and he stands
+`Idle`. Red's move is the script system after `move_arthur`, in
 `PlayerMotion`, so the trail records where he stood the frame before — the
 order the crate keeps.
 

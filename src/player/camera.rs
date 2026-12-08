@@ -232,7 +232,9 @@ pub(super) fn add_camera(app: &mut App) {
     .add_systems(
         Update,
         // A pause holds it with the pans: it is not in the rig's own sets.
+        // After the map's keys like them, so it reads this frame's M toggle.
         aim_focus
+            .after(MapArrows)
             .after(OrbitCameraMouse)
             .before(OrbitCameraPan)
             .run_if(in_state(CutScene::Off))
@@ -272,9 +274,9 @@ pub(super) fn add_camera(app: &mut App) {
 /// The open map owns the arrow keys (M, `ui/map_view.rs::scroll_map`), so the
 /// roam stands down behind it: this is the pans' run condition, and it is half
 /// of the one rule that keeps a held arrow from moving both the map and the
-/// camera; the other half is the pans' ordering after the map's own key systems
-/// (`ui::MapArrows`), so both read the open state the M toggle has just settled
-/// in the same frame.
+/// camera; the other half is the ordering of the pans and `aim_focus` after the
+/// map's own key systems (`ui::MapArrows`), so all read the open state the M
+/// toggle has just settled in the same frame.
 pub(super) fn map_closed(maps: Query<&Visibility, With<MapOverlay>>) -> bool {
     !map_is_open(maps)
 }

@@ -420,6 +420,12 @@ impl Plugin for WorldPlugin {
             guards::GuardSystems.run_if(in_state(InGamePhase::Running)),
         );
         guards::add_guards(app);
+        app.add_systems(
+            Update,
+            guards::animate_guards
+                .after(guards::move_guards)
+                .in_set(guards::GuardSystems),
+        );
     }
 }
 

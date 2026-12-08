@@ -206,14 +206,7 @@ pub(super) fn spawn_guards(
                 },
                 GuardModel(model),
                 Guard { watch: beat.watch },
-                Npc {
-                    // Reaches each end as today: a guard came within a step of
-                    // it and stood on it, never short by its body's radius.
-                    arrival: Some(0.005),
-                    // Never waits for anyone: it has a beat to pace.
-                    stop_gap: 0.0,
-                    ..Npc::new(WALK_SPEED, WALK_SPEED)
-                },
+                guard_npc(),
                 Body {
                     radius: BODY[0].radius,
                     tags: 0,
@@ -226,18 +219,25 @@ pub(super) fn spawn_guards(
     }
 }
 
-/// The guards' walking: `gt_npc` steers each beat, and these move them and
-/// cross-fade their clips. Kept apart from `WorldPlugin` so the golden trace
-/// runs them without the world it builds; the game holds `NpcSystems` and
-/// [`GuardSystems`] with `InGamePhase::Running` there.
+/// The guards' walking: `gt_npc` steers each beat and the motor moves them.
+/// Kept apart from `WorldPlugin` so the golden trace runs it without the world
+/// and the rigs; the clips are registered there, and so is holding
+/// `NpcSystems` and [`GuardSystems`] with `InGamePhase::Running`.
 pub(super) fn add_guards(app: &mut App) {
-    app.add_plugins(NpcPlugin::new()).add_systems(
-        Update,
-        (move_guards, animate_guards)
-            .chain()
-            .after(NpcSystems)
-            .in_set(GuardSystems),
-    );
+    app.add_plugins(NpcPlugin::new())
+        .add_systems(Update, move_guards.after(NpcSystems).in_set(GuardSystems));
+}
+
+/// How a guard is steered along its beat.
+fn guard_npc() -> Npc {
+    Npc {
+        // Reaches each end as today: a guard came within a step of it and
+        // stood on it, never short by its body's radius.
+        arrival: Some(0.005),
+        // Never waits for anyone: it has a beat to pace.
+        stop_gap: 0.0,
+        ..Npc::new(WALK_SPEED, WALK_SPEED)
+    }
 }
 
 /// Which rig a guard wears.
@@ -410,7 +410,7 @@ mod tests {
             .world_mut()
             .spawn((
                 Guard { watch: beat.watch },
-                Npc::new(WALK_SPEED, WALK_SPEED),
+                guard_npc(),
                 Body {
                     radius: BODY[0].radius,
                     tags: 0,

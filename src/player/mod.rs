@@ -1417,8 +1417,11 @@ mod tests {
             .insert_resource(terrain)
             .init_resource::<ButtonInput<KeyCode>>()
             .add_systems(Update, move_player);
-        app.world_mut()
-            .spawn((Transform::default(), camera::stalker_orbit(0.0, Vec3::ZERO)));
+        app.world_mut().spawn((
+            PlayerCamera,
+            Transform::default(),
+            camera::stalker_orbit(0.0, Vec3::ZERO),
+        ));
         let player = app
             .world_mut()
             .spawn((

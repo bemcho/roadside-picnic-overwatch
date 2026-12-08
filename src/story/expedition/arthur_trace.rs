@@ -386,8 +386,7 @@ fn trace() -> Vec<Row> {
 
 /// How near Arthur must stand to the recording, in metres.
 const NEAR: f32 = 0.01;
-/// A step shorter than this is standing still, in metres: on such a frame the
-/// two may disagree about which still gait shows.
+/// A step shorter than this is standing still, in metres.
 const STILL_STEP: f32 = 0.001;
 
 /// Whether `gait` is one of the standing still poses.
@@ -396,12 +395,12 @@ fn still(gait: Gait) -> bool {
 }
 
 /// Compares a replay with the recording, by the design's allowance for the
-/// `gt_npc` swap: Arthur within [`NEAR`] every frame, and the same gait, save a
-/// frame where the old Arthur's step was under [`STILL_STEP`] and one of the
-/// two is a still gait (the crate keeps the trail's length as a running sum,
-/// Roadside summed it afresh, and the two round apart at the caught-up
-/// boundary). No frame offset is allowed: the trace already records the frame
-/// before.
+/// `gt_npc` swap: Arthur within [`NEAR`] every frame, and the same gait, with
+/// one exception. Roadside could leave him a rounding error short of the gap,
+/// showing a walking gait while his step was under [`STILL_STEP`]; the crate
+/// counts that as caught up and he stands `Idle`. Only that way round: where
+/// the old Arthur stood still in a still gait, the same gait must show. No
+/// frame offset is allowed: the trace already records the frame before.
 fn compare(golden: &[Row], replayed: &[Row]) -> Result<(), String> {
     if golden.len() != replayed.len() {
         return Err(format!(
@@ -429,10 +428,9 @@ fn compare(golden: &[Row], replayed: &[Row]) -> Result<(), String> {
                 Some(previous) => previous.at.distance(before.at),
                 None => 0.0,
             };
-            let at_the_boundary = step < STILL_STEP
-                && (still(before.gait) != still(after.gait))
-                && (still(before.gait) || still(after.gait));
-            if !at_the_boundary {
+            let walked_on_the_spot =
+                step < STILL_STEP && !still(before.gait) && after.gait == Gait::Idle;
+            if !walked_on_the_spot {
                 return Err(format!(
                     "frame {}: Arthur is {:?} where the recording has {:?}",
                     after.frame, after.gait, before.gait
@@ -441,6 +439,27 @@ fn compare(golden: &[Row], replayed: &[Row]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn only_a_walk_on_the_spot_may_become_idle() {
+    let rows = |gait| {
+        [0, 1].map(|frame| Row {
+            frame,
+            at: Vec2::ZERO,
+            gait,
+        })
+    };
+    assert!(compare(&rows(Gait::Walk), &rows(Gait::Idle)).is_ok());
+    for (old, new) in [
+        (Gait::Prone, Gait::Crawl),
+        (Gait::Prone, Gait::Walk),
+        (Gait::Prone, Gait::Idle),
+        (Gait::Idle, Gait::Walk),
+        (Gait::Walk, Gait::Prone),
+    ] {
+        assert!(compare(&rows(old), &rows(new)).is_err(), "{old:?} {new:?}");
+    }
 }
 
 /// Prints the fixture: the header and every row, each on a `TRACE arthur` line
