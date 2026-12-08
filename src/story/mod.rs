@@ -35,6 +35,7 @@ use crate::player::{
 };
 use crate::save::SaveRestored;
 use crate::states::{AppState, CutScene, InGamePhase};
+use crate::ui::EntryCurtain;
 use crate::world::{Explored, Terrain, WorldClock, borscht};
 use crate::zone::{
     Anomaly, AnomalyKind, Condition, Fleet, ThrowNut, barring_bald, garage, markers,
@@ -132,7 +133,6 @@ impl Chapter {
     }
 
     /// Done, with `enter_stage` still to open the epilogue.
-    #[cfg(test)]
     pub(crate) fn epilogue_ahead(&self) -> bool {
         self.done() && self.entered != Some(Stage::Done)
     }
@@ -401,15 +401,18 @@ fn advance_chapter(
 }
 
 /// What a stage does as it begins: the morning the run sets off in, setting
-/// the course recorder, and the clock's jump at the end.
+/// the course recorder, and the clock's jump at the end. A loaded save's
+/// epilogue waits for the entry curtain to lift, so every card is seen.
 fn enter_stage(
     mut chapter: ResMut<Chapter>,
     mut finished: ResMut<Finished>,
     mut clock: ResMut<WorldClock>,
     mut galoshes: Query<&mut Galosh, With<ChapterGalosh>>,
     mut began: MessageWriter<StageBegan>,
+    curtains: Query<(), With<EntryCurtain>>,
 ) {
-    if chapter.entered == Some(chapter.stage) {
+    let curtained = chapter.done() && !curtains.is_empty();
+    if chapter.entered == Some(chapter.stage) || curtained {
         return;
     }
     chapter.entered = Some(chapter.stage);
@@ -772,21 +775,25 @@ mod tests {
     }
 
     #[test]
-    fn a_chapter_home_from_a_save_opens_the_epilogue_and_marks_it() {
+    fn a_chapter_home_from_a_save_opens_the_epilogue_once_the_curtain_lifts() {
         let mut app = App::new();
         app.add_message::<StageBegan>()
             .insert_resource(Chapter::home(0.0))
             .init_resource::<Finished>()
             .insert_resource(WorldClock::at(19.5))
             .add_systems(Update, enter_stage);
-        let mut begun = || {
+        let curtain = app.world_mut().spawn(EntryCurtain::default()).id();
+        let begun = |app: &mut App| {
             app.update();
             let mut began = app.world_mut().resource_mut::<Messages<StageBegan>>();
             let stages: Vec<Stage> = began.drain().map(|began| began.0).collect();
             (stages, app.world().resource::<WorldClock>().hours())
         };
-        assert_eq!(begun(), (vec![Stage::Done], 19.5));
-        assert_eq!(begun(), (Vec::new(), 19.5), "only once");
+        assert_eq!(begun(&mut app), (Vec::new(), 19.5), "curtain up");
+        assert!(app.world().resource::<Chapter>().epilogue_ahead());
+        app.world_mut().despawn(curtain);
+        assert_eq!(begun(&mut app), (vec![Stage::Done], 19.5));
+        assert_eq!(begun(&mut app), (Vec::new(), 19.5), "only once");
     }
 
     #[test]

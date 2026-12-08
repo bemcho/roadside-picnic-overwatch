@@ -3562,7 +3562,8 @@ the stalker stands still.
   mid-run puts the stalker back at the hangar spawn. A save written between
   the epilogue's cue and its reel's end (the `Epilogue` resource) says
   `chapter1 epilogue` instead, and loading it plays the epilogue again from
-  its first card (`Chapter::home`); a skip or the reel's end makes the next
+  its first card (`Chapter::home`), once the entry curtain has lifted (a save
+  written before then still owes it); a skip or the reel's end makes the next
   save `chapter1 done`. Saves written mid-epilogue before this look like any
   `chapter1 done` and load as finished (replay Chapter 1 from the load list).
   The story's systems

@@ -3299,7 +3299,9 @@ A `Respawn` restarts the chapter unless it is done; the save keeps only
 so the `Last` writers see it) and `close_epilogue` removes it on
 `OnExit(CutScene::Playing)`, however the reel ended. Loading an owed save
 restores `Chapter::home` (`Done`, not yet entered), so `enter_stage` opens the
-epilogue again; its clock release is a no-op, since the restored clock is not
+epilogue again, but not while the `EntryCurtain` is up, so every card is seen;
+until then `take_snapshot` still writes it as owed
+(`Chapter::epilogue_ahead`). Its clock release is a no-op, since the restored clock is not
 held. The epilogue's saves are not held back (`AutosaveHold`): a game closed
 mid-reel would then fall back to a mid-chapter save and restart the chapter.
 
