@@ -11,7 +11,7 @@ use crate::states::{AppState, InGamePhase};
 use crate::world::Blast;
 
 use super::falloff::{self, Reach};
-use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
+use super::{AudioMode, EFFECTS, SAMPLE_RATE, ambience::XorShift64, encode_wav, on_channel};
 
 const LENGTH: f32 = 2.6;
 
@@ -83,7 +83,7 @@ pub(super) fn play_blast_sounds(
         };
         commands.spawn((
             AudioPlayer(sound.0.clone()),
-            playback,
+            on_channel(playback, EFFECTS),
             Transform::from_translation(blast.at),
             DespawnOnExit(AppState::InGame),
         ));

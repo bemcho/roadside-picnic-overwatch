@@ -2812,6 +2812,23 @@ through the sink API (so their gain is untouched), sets `PlaybackSettings.muted`
 on entities without a sink yet, and every later spawn goes through
 `AudioMode::settings`. Creature and gun cues are dropped while muted.
 
+**Volumes (`gt_settings`).** Every sound carries its volume where the crate
+finds it. `on_channel(playback, EFFECTS)` makes the playback volume a
+`BaseVolume` and puts the sound on the declared `effects` channel: the ready
+chime, steps and doors, creatures, guns, blasts, nut landings and pouch, and
+the anomalies' one-shots (`cue`). `manual(...)` does the same times
+the channel's gain now, with `ManualVolume` so the crate leaves the sink to the
+game, for the loops the game re-sets every frame: the engine, the rotors and
+the anomaly hums on `effects` (`now.gain * gain(EFFECTS)`), the stems and the
+wind on `ambience`, which is never declared so the crate plays it at master
+(the stems write `layer.gain * gain(AMBIENCE)`, `mix_wind_cues` the same). A
+`Volumes` system parameter reads `gt_settings::Settings`, 1.0 without it (the
+tests, and any build without the plugin). `report_unvolumed_sounds`, last in
+the `Last` chain after every spawner, logs an ERROR for an `AudioPlayer` with
+neither marker: it would play at full volume whatever the player chose, and a
+walk fails on a logged ERROR. `assert_volumed` pins the same rule in the
+spawning tests. The crate never writes `muted`: N stays the game's own.
+
 **Why steps follow distance.** A key held against a wall would otherwise tap
 forever; a respawn would play a burst. The test name says it:
 `steps_follow_distance_instead_of_keys_and_do_not_play_on_teleport`

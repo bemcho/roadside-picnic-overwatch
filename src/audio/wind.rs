@@ -33,7 +33,7 @@ use crate::player::{Driving, Galosh, Player, PlayerCamera};
 use crate::states::{AppState, InGamePhase};
 use crate::world::{Indoors, Wind, lattice_hash};
 
-use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
+use super::{AMBIENCE, AudioMode, SAMPLE_RATE, Volumes, ambience::XorShift64, encode_wav, manual};
 
 /// The generator's seed for the first gust; every gust takes its own.
 const GUST_SEED: u64 = 0x6057_3D00;
@@ -710,7 +710,7 @@ pub(super) fn clear_outdoor_wind(
 /// Plays the heard gust's one-shots and the coat's slaps out in the open.
 pub(super) fn play_wind_gusts(
     mut commands: Commands,
-    (sounds, mode, time): (Res<WindSounds>, Res<AudioMode>, Res<Time>),
+    (sounds, mode, time, volumes): (Res<WindSounds>, Res<AudioMode>, Res<Time>, Volumes),
     wind: Option<Res<Wind>>,
     interior: Interior,
     stalker: Query<Option<&Driving>, With<Player>>,
@@ -731,7 +731,11 @@ pub(super) fn play_wind_gusts(
         commands.spawn((
             WindCue(peak),
             AudioPlayer(clip.clone()),
-            mode.settings(PlaybackSettings::DESPAWN.with_volume(Volume::Linear(peak))),
+            manual(
+                mode.settings(PlaybackSettings::DESPAWN.with_volume(Volume::Linear(peak))),
+                AMBIENCE,
+                &volumes,
+            ),
             DespawnOnExit(AppState::InGame),
         ));
     }
@@ -741,11 +745,13 @@ pub(super) fn play_wind_gusts(
 /// budget because any of their normalized WAVs can peak at the same time.
 pub(super) fn mix_wind_cues(
     mut cues: Query<(&WindCue, &mut PlaybackSettings, Option<&mut AudioSink>)>,
+    volumes: Volumes,
 ) {
     let peak: f32 = cues.iter().map(|(cue, ..)| cue.0).sum();
     let scale = if peak > 0.30 { 0.30 / peak } else { 1.0 };
+    let master = volumes.gain(AMBIENCE);
     for (cue, mut settings, sink) in &mut cues {
-        let volume = Volume::Linear(cue.0 * scale);
+        let volume = Volume::Linear(cue.0 * scale * master);
         if settings.volume != volume {
             settings.volume = volume;
             if let Some(mut sink) = sink {
@@ -1231,6 +1237,7 @@ mod tests {
             .map(|leaves| leaves.0.clone())
             .collect::<Vec<_>>();
         assert!(leaving.len() > 1 && leaving.iter().all(|s| *s == AppState::InGame));
+        super::super::assert_volumed(gusty.world_mut());
     }
 
     #[test]
@@ -1252,6 +1259,7 @@ mod tests {
         app.insert_resource(AudioMode::Audible);
         step(&mut app, 2.0);
         assert!(cue_settings(&mut app).iter().any(|s| !s.muted));
+        super::super::assert_volumed(app.world_mut());
     }
 
     #[test]
@@ -1284,6 +1292,7 @@ mod tests {
             .map(|settings| settings.volume.to_linear())
             .sum();
         assert!(peak_bound <= 0.301, "wind peaks can add to {peak_bound}");
+        super::super::assert_volumed(app.world_mut());
     }
 
     #[test]
@@ -1300,6 +1309,7 @@ mod tests {
                 app.world_mut().entity_mut(stalker).insert(Driving(seat));
             }
             step(&mut app, 20.0);
+            super::super::assert_volumed(app.world_mut());
             let flap_clips = app.world().resource::<WindSounds>().flaps.clone();
             // Without an audio device no one-shot ends, so all are still here.
             let world = app.world_mut();

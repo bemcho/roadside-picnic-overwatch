@@ -33,7 +33,9 @@ use crate::zone::{AnomalyDischarged, AnomalyKind, Landing, NutLanded, drift_pace
 
 use super::falloff::{self, Reach};
 use super::nuts::NutSounds;
-use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
+use super::{
+    AudioMode, EFFECTS, SAMPLE_RATE, Volumes, ambience::XorShift64, encode_wav, manual, on_channel,
+};
 
 /// No anomaly is heard farther than this from its edge, in meters: the
 /// reach of an xxl one's main voice (`SizeClass::sound_reach`).
@@ -272,6 +274,7 @@ pub(super) fn sync_anomaly_voices(
     (senses, listener): (Senses, Query<&GlobalTransform, With<SpatialListener>>),
     places: Query<&GlobalTransform>,
     swarms: Query<(Entity, &GlobalTransform), With<Swarm>>,
+    volumes: Volumes,
     mut voices: Query<(
         Entity,
         &AnomalyVoice,
@@ -307,7 +310,7 @@ pub(super) fn sync_anomaly_voices(
         };
         pose.translation = now.at;
         if let Some(mut sink) = sink {
-            sink.set_volume(Volume::Linear(now.gain));
+            sink.set_volume(Volume::Linear(now.gain * volumes.gain(EFFECTS)));
             sink.set_speed(now.speed);
         }
     }
@@ -324,13 +327,17 @@ pub(super) fn sync_anomaly_voices(
                 hum: now.hum,
             },
             AudioPlayer(sounds.hums[now.hum as usize].clone()),
-            mode.settings(
-                PlaybackSettings::LOOP
-                    .with_spatial(true)
-                    // Full within the pan reach: the gain above does the fading.
-                    .with_spatial_scale(SpatialScale::new(1.0 / PAN_REACH))
-                    .with_volume(Volume::Linear(now.gain))
-                    .with_speed(now.speed),
+            manual(
+                mode.settings(
+                    PlaybackSettings::LOOP
+                        .with_spatial(true)
+                        // Full within the pan reach: the gain above does the fading.
+                        .with_spatial_scale(SpatialScale::new(1.0 / PAN_REACH))
+                        .with_volume(Volume::Linear(now.gain))
+                        .with_speed(now.speed),
+                ),
+                EFFECTS,
+                &volumes,
             ),
             Transform::from_translation(now.at),
             DespawnOnExit(AppState::InGame),
@@ -382,10 +389,13 @@ fn cue(
     commands.spawn((
         AnomalyCue,
         AudioPlayer(clip.clone()),
-        PlaybackSettings::DESPAWN
-            .with_spatial(true)
-            .with_spatial_scale(SpatialScale::new(1.0 / PAN_REACH))
-            .with_volume(Volume::Linear(volume * loudness)),
+        on_channel(
+            PlaybackSettings::DESPAWN
+                .with_spatial(true)
+                .with_spatial_scale(SpatialScale::new(1.0 / PAN_REACH))
+                .with_volume(Volume::Linear(volume * loudness)),
+            EFFECTS,
+        ),
         Transform::from_translation(at),
         DespawnOnExit(AppState::InGame),
     ));
@@ -737,6 +747,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::audio::assert_volumed;
     use crate::player::Player;
     use crate::world::{CreatureCue, CreatureKind, CreatureSound, Swarm, WorldClock};
     use crate::zone::senses::{Bubble, Torn};
@@ -976,6 +987,7 @@ mod tests {
             .map(|(_, player)| player.0.id())
             .collect();
         assert_eq!(hums, [bald, bald]);
+        assert_volumed(app.world_mut());
     }
 
     #[test]
@@ -1053,6 +1065,7 @@ mod tests {
                 .iter(world)
                 .all(|settings| settings.muted)
         );
+        assert_volumed(app.world_mut());
     }
 
     #[test]
@@ -1098,6 +1111,7 @@ mod tests {
         discharge(&mut taken, AnomalyKind::MosquitoBald, 4.0, Vec3::X * 10.0);
         step(&mut taken, 0.05);
         assert_eq!(cues(&mut taken), [slam]);
+        assert_volumed(taken.world_mut());
 
         let mut ghost = ear(AudioMode::Audible);
         ghost.update();
@@ -1116,6 +1130,7 @@ mod tests {
         step(&mut ghost, 0.05);
         let gust = ghost.world().resource::<AnomalySounds>().gust.id();
         assert_eq!(cues(&mut ghost), [gust]);
+        assert_volumed(ghost.world_mut());
         let flushed: Vec<_> = ghost
             .world_mut()
             .resource_mut::<Messages<CreatureSound>>()
@@ -1173,13 +1188,16 @@ mod tests {
                 });
             step(&mut app, 0.05);
             let slam = app.world().resource::<NutSounds>().slam.id();
-            let world = app.world_mut();
-            let slams = world
-                .query::<&AudioPlayer>()
-                .iter(world)
-                .filter(|player| player.0.id() == slam)
-                .count();
+            let slams = {
+                let world = app.world_mut();
+                world
+                    .query::<&AudioPlayer>()
+                    .iter(world)
+                    .filter(|player| player.0.id() == slam)
+                    .count()
+            };
             assert_eq!(slams, usize::from(heard), "{across} m past the edge");
+            assert_volumed(app.world_mut());
         }
     }
 

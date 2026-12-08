@@ -12,7 +12,7 @@ use crate::states::{AppState, InGamePhase};
 use crate::world::Helicopter;
 
 use super::falloff::{self, Reach};
-use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
+use super::{AudioMode, EFFECTS, SAMPLE_RATE, Volumes, ambience::XorShift64, encode_wav, manual};
 
 /// Seconds in the loop: whole cycles of every tone in it, so it repeats seamlessly.
 const LOOP: f32 = 2.0;
@@ -77,6 +77,7 @@ pub(super) fn sync_rotor_sounds(
     (mode, phase): (Res<AudioMode>, Res<State<InGamePhase>>),
     helicopters: Query<(Entity, &Helicopter)>,
     listener: Query<&GlobalTransform, With<SpatialListener>>,
+    volumes: Volumes,
     mut voices: Query<(
         Entity,
         &RotorVoice,
@@ -104,7 +105,7 @@ pub(super) fn sync_rotor_sounds(
         pose.translation = at;
         if let Some(mut sink) = sink {
             sink.set_speed(pitch(rotor));
-            sink.set_volume(Volume::Linear(heard(rotor, at)));
+            sink.set_volume(Volume::Linear(heard(rotor, at) * volumes.gain(EFFECTS)));
             if running { sink.play() } else { sink.pause() }
         }
     }
@@ -116,12 +117,16 @@ pub(super) fn sync_rotor_sounds(
         commands.spawn((
             RotorVoice(entity),
             AudioPlayer(sound.0.clone()),
-            mode.settings(
-                PlaybackSettings::LOOP
-                    .with_spatial(true)
-                    .with_spatial_scale(falloff::engine_scale(Reach::Rotor))
-                    .with_volume(Volume::Linear(heard(rotor, at)))
-                    .with_speed(pitch(rotor)),
+            manual(
+                mode.settings(
+                    PlaybackSettings::LOOP
+                        .with_spatial(true)
+                        .with_spatial_scale(falloff::engine_scale(Reach::Rotor))
+                        .with_volume(Volume::Linear(heard(rotor, at)))
+                        .with_speed(pitch(rotor)),
+                ),
+                EFFECTS,
+                &volumes,
             ),
             Transform::from_translation(at),
             DespawnOnExit(AppState::InGame),
