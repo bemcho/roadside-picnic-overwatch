@@ -19,6 +19,7 @@ mod saves;
 mod splash;
 pub mod text;
 mod tooltip;
+pub(crate) use curtain::EntryCurtain;
 
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::diagnostic::{Diagnostic, DiagnosticsStore, FrameTimeDiagnosticsPlugin};

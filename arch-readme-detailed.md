@@ -700,7 +700,7 @@ sequenceDiagram
   victim groups, youngest ids kept; the `carcass` and `scrap` bodies of
   taken mutants and machines capped apart, per anomaly and in the Zone;
   seeded environmental hints are never serialized),
-  `fallen <slot>...` (mutants taken for good), `chapter1 done`, `chapter4 done` and `finished`,
+  `fallen <slot>...` (mutants taken for good), `chapter1 done|epilogue`, `chapter4 done` and `finished`,
   and `surveyed` as a 0/1 string. Remains lines are partitioned out before the
   ordered fields and read wherever they stand; a damaged one is dropped alone
   (a lost group of remains must not cost the save), so it never makes the slot
@@ -3294,10 +3294,20 @@ skip a body with `Dying`; `trigger_anomalies` exempts Kirill alone from the
 Garage's cobweb (`authored_touch`, `GARAGE_COBWEB` row 10), whose touch is
 the story's.
 A `Respawn` restarts the chapter unless it is done; the save keeps only
-`chapter1 done`.
+`chapter1 done`, or `chapter1 epilogue` while the `Epilogue` resource exists.
+`cue_cutscene` inserts it with the epilogue's reel (in the same `Update` chain,
+so the `Last` writers see it) and `close_epilogue` removes it on
+`OnExit(CutScene::Playing)`, however the reel ended. Loading an owed save
+restores `Chapter::home` (`Done`, not yet entered), so `enter_stage` opens the
+epilogue again, but not while the `EntryCurtain` is up, so every card is seen;
+until then `take_snapshot` still writes it as owed
+(`Chapter::epilogue_ahead`). Its clock release is a no-op, since the restored clock is not
+held. The epilogue's saves are not held back (`AutosaveHold`): a game closed
+mid-reel would then fall back to a mid-chapter save and restart the chapter.
 
 **Cut scenes.** `enter_stage` writes `StageBegan(stage)` when it acts, so a
-restored save (which sets `entered`) never replays one. `cue_cutscene` reads
+restored finished chapter (which sets `entered`) replays none unless its
+epilogue is owed. `cue_cutscene` reads
 it, gathers a `shots::Cast` through the `Casting` system param (stalker,
 galosh, Kirill, the nearest crawling shimmer, the crossing, marker 1, the
 bald, the Borscht, all grounded on `Terrain`) and calls the pure
