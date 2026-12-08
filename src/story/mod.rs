@@ -15,6 +15,10 @@ mod borscht;
 pub(crate) mod crew;
 mod cutscene;
 #[cfg(test)]
+mod cutscene_legacy;
+#[cfg(test)]
+mod cutscene_trace;
+#[cfg(test)]
 mod dump;
 mod evening;
 pub(crate) mod expedition;

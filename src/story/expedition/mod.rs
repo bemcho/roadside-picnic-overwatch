@@ -12,7 +12,7 @@
 mod arthur;
 mod legs;
 mod sacrifice;
-mod shots;
+pub(super) mod shots;
 mod trail;
 
 pub(crate) use arthur::Arthur;

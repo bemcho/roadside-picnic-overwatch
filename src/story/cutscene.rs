@@ -31,8 +31,8 @@ const CLEARANCE: f32 = 0.4;
 /// someone as they move.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Mark {
-    on: Option<Entity>,
-    offset: Vec3,
+    pub(super) on: Option<Entity>,
+    pub(super) offset: Vec3,
 }
 
 impl Mark {
