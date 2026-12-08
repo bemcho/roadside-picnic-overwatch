@@ -784,7 +784,12 @@ fn take_snapshot(
             .map(|found| found.0.iter().copied().collect())
             .unwrap_or_default(),
         chapter_one,
-        epilogue_owed: chapter_one && epilogue.is_some(),
+        // A restored chapter is owed before `enter_stage` has cued it.
+        epilogue_owed: chapter_one
+            && (epilogue.is_some()
+                || chapter
+                    .as_ref()
+                    .is_some_and(|chapter| chapter.epilogue_ahead())),
         chapter_four: walk.is_some_and(|walk| walk.leg == Leg::Done),
         finished: finished
             .map(|finished| finished.0.clone())
@@ -1649,6 +1654,21 @@ mod tests {
     }
 
     #[test]
+    fn a_save_before_the_owed_epilogue_is_cued_still_owes_it() {
+        let mut world = restorable();
+        restore(
+            &mut world,
+            Progress {
+                chapter_one: true,
+                epilogue_owed: true,
+                ..progress()
+            },
+        );
+        let (saved, _) = saved_and_reloaded(&mut world);
+        assert!(saved.epilogue_owed);
+    }
+
+    #[test]
     fn an_owed_epilogue_restores_the_saved_hour() {
         let mut world = restorable();
         restore(
@@ -1846,9 +1866,11 @@ mod tests {
         let newest = Progress {
             chapter_four: true,
             finished: [1, 4].into(),
+            epilogue_owed: true,
             ..progress()
         };
         let start = chapter_start(4, &newest, &terrain);
+        assert!(!start.epilogue_owed, "a replay owes no epilogue");
         assert!(start.stalker.xz().distance(borscht_door()) < 1e-3);
         assert_eq!(start.hours, 22.5);
         assert!(start.chapter_one && !start.chapter_four);
