@@ -52,6 +52,8 @@ mod wildlife;
 
 pub(crate) use base::{ArtifactDisplay, parked_car};
 pub(crate) use collision::STEP_HEIGHT;
+#[cfg(test)]
+pub(crate) use collision::support;
 pub use collision::{
     Body, Collider, Crusher, Pillar, Unclimbable, Weight, climb_top, fence_out, push_out,
     support_height,
