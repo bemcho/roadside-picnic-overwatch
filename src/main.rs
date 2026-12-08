@@ -25,6 +25,7 @@ mod zone;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::settings::{MemoryHints, WgpuFeatures, WgpuSettings};
+use bevy::window::WindowPlugin;
 #[cfg(not(target_arch = "wasm32"))]
 use gt_playtest::AgentPlaytestPlugin;
 
@@ -86,7 +87,19 @@ fn main() -> AppExit {
         .into(),
         ..default()
     };
-    app.add_plugins(DefaultPlugins.set(render))
+    // The window the player kept (`settings.txt`, `--settings FILE`): today's
+    // 1280x720 windowed, vsync on, when nothing is stored.
+    let window = WindowPlugin {
+        primary_window: Some(gt_settings::startup_window(
+            save::slots::GAME_ID,
+            Window::default(),
+        )),
+        ..default()
+    };
+    app.add_plugins(DefaultPlugins.set(render).set(window))
+        // The settings file, the window, the volumes and the screen, and
+        // whether a UI layer holds the keys (its Esc must not resume).
+        .add_plugins((ui::settings_plugin(std::env::args()), gt_hud::HudPlugin))
         // Parsed once the log is up, so a bad `--vram` value is reported.
         .insert_resource(LaunchOptions::from_env())
         // After the options: its fallback budget follows `--vram`.
@@ -114,7 +127,14 @@ fn main() -> AppExit {
             UiPlugin,
             SavePlugin,
         ))
-        .add_systems(Update, toggle_pause.run_if(in_state(AppState::InGame)));
+        .add_systems(
+            Update,
+            // The keys are the game's only while no UI layer covers the window:
+            // the Esc that closes the settings screen must not also resume.
+            toggle_pause
+                .run_if(in_state(AppState::InGame))
+                .run_if(gt_hud::keys_on_world()),
+        );
     #[cfg(not(target_arch = "wasm32"))]
     app.add_plugins((
         RamSourcePlugin,

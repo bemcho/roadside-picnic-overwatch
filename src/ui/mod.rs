@@ -17,10 +17,12 @@ pub(crate) use map::{MapOverlay, map_is_open};
 pub(crate) use map_pins::MapDraft;
 mod pause;
 mod saves;
+mod settings;
 mod splash;
 pub mod text;
 mod tooltip;
 pub(crate) use curtain::EntryCurtain;
+pub(crate) use settings::settings_plugin;
 
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::diagnostic::{Diagnostic, DiagnosticsStore, FrameTimeDiagnosticsPlugin};
@@ -1260,6 +1262,9 @@ pub(crate) mod tests {
         .init_resource::<crate::zone::locker::Stored>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
+        // The keys condition of the pause list and the save menu; the HUD
+        // plugin that keeps it current is not part of these apps.
+        .init_resource::<gt_hud::WorldInput>()
         // The open map takes the wheel, the pointer's motion and typed notes.
         .init_resource::<bevy::input::mouse::AccumulatedMouseScroll>()
         .init_resource::<bevy::input::mouse::AccumulatedMouseMotion>()

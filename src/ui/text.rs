@@ -557,10 +557,18 @@ pub const MAP_BIRD: [&str; 2] = ["v", "-"];
 pub const PAUSE_RESUME: &str = "Resume";
 pub const PAUSE_SAVE: &str = "Save";
 pub const PAUSE_LOAD: &str = "Load";
+pub const PAUSE_SETTINGS: &str = "Settings";
 pub const PAUSE_QUIT: &str = "Quit";
 pub const PAUSE_CONFIRM: &str = "Are you sure you want to quit?";
 pub const PAUSE_CANCEL: &str = "Cancel";
 pub const PAUSE_HINT: &str = "Up/Down: choose | Enter: select | Esc: resume | L load | F5 save\nClick to move | Shift+click to queue | Wheel to zoom\nArrows / middle drag to pan | H rescue | Hold T for time-lapse";
+
+// The settings screen (`ui/settings.rs`): its own words are `gt_settings`'.
+/// The volume channel of everything the world does, under Master.
+pub const VOLUME_EFFECTS: &str = "Effects";
+/// The graphics presets, after the crate's own `Auto`; each caps the shadow
+/// ladder (`render::governor::PRESET_CAPS`).
+pub const GRAPHICS_PRESETS: [&str; 3] = ["Low", "Medium", "High"];
 
 // The save menu (`ui/saves.rs`).
 pub const SAVE_LOAD_TITLE: &str = "LOAD GAME";

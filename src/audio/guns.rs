@@ -11,7 +11,7 @@ use crate::states::{AppState, InGamePhase};
 use crate::world::{Gun, GunSound};
 
 use super::falloff::{self, Reach};
-use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
+use super::{AudioMode, EFFECTS, SAMPLE_RATE, ambience::XorShift64, encode_wav, on_channel};
 
 /// Seconds of fire in a burst (as `world::turrets` fires them) and of the whole clip.
 const FIRING: f32 = 0.6;
@@ -101,7 +101,7 @@ pub(super) fn play_gun_sounds(
         };
         commands.spawn((
             AudioPlayer(clip.clone()),
-            playback,
+            on_channel(playback, EFFECTS),
             Transform::from_translation(sound.at),
             DespawnOnExit(AppState::InGame),
         ));

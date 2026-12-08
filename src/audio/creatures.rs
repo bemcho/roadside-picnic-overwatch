@@ -5,7 +5,7 @@ use crate::states::{AppState, InGamePhase};
 use crate::world::{CreatureCue as Cue, CreatureKind as Kind, CreatureSound};
 
 use super::falloff::{self, Reach};
-use super::{AudioMode, effects};
+use super::{AudioMode, EFFECTS, effects, on_channel};
 
 const VOICES: usize = 20;
 const STEP_BUDGET: usize = 11;
@@ -177,7 +177,7 @@ pub(super) fn play_creature_sounds(
         commands.spawn((
             CreatureVoice(now + 2.4),
             AudioPlayer(bank.clip(sound.kind, sound.cue).clone()),
-            playback,
+            on_channel(playback, EFFECTS),
             Transform::from_translation(sound.at),
             DespawnOnExit(AppState::InGame),
         ));
@@ -264,6 +264,7 @@ mod tests {
         let world = app.world();
         assert_eq!(query.iter(world).count(), STEP_BUDGET);
         assert!(query.iter(world).all(|(_, settings)| settings.muted));
+        super::super::assert_volumed(app.world_mut());
         let world = app.world_mut();
         world.insert_resource(State::new(InGamePhase::Paused));
         app.update();

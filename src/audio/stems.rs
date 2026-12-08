@@ -14,6 +14,8 @@ use crate::player::PlayerCamera;
 use crate::world::{Indoors, WorldClock, zone_depth_gain};
 use crate::zone::senses::{Quiet, Senses};
 
+use super::{AMBIENCE, Volumes};
+
 /// Seconds a stem takes to ease about two thirds of the way to its gain.
 const SMOOTHING: f32 = 1.0;
 
@@ -61,6 +63,7 @@ pub(super) fn sync_ambience_stems(
     senses: Senses,
     listener: Query<&GlobalTransform, With<SpatialListener>>,
     interior: Query<(), (With<Indoors>, With<PlayerCamera>)>,
+    volumes: Volumes,
     mut layers: Query<(&mut Layer, Option<&mut AudioSink>)>,
 ) {
     let (quiet, place) = listener.single().map_or(
@@ -81,6 +84,7 @@ pub(super) fn sync_ambience_stems(
     );
     let day = clock.map_or(1.0, |clock| clock.daylight());
     let dt = time.delta_secs();
+    let master = volumes.gain(AMBIENCE);
     for (mut layer, sink) in &mut layers {
         let target = if interior.is_empty() {
             match layer.stem {
@@ -97,7 +101,7 @@ pub(super) fn sync_ambience_stems(
         };
         layer.gain = ease(layer.gain, target, dt);
         if let Some(mut sink) = sink {
-            sink.set_volume(Volume::Linear(layer.gain));
+            sink.set_volume(Volume::Linear(layer.gain * master));
         }
     }
 }

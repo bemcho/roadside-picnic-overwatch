@@ -20,6 +20,7 @@ use std::sync::Arc;
 use bevy::audio::{AudioSink, AudioSinkPlayback, PlaybackSettings, SpatialAudioSink, Volume};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use gt_settings::{BaseVolume, ManualVolume, VolumeChannel};
 
 use crate::player::{
     Gait, Locomotion, Player, Solids, supporting_solids,
@@ -44,6 +45,102 @@ impl AudioMode {
     fn settings(&self, mut settings: PlaybackSettings) -> PlaybackSettings {
         settings.muted = *self == Self::Muted;
         settings
+    }
+}
+
+/// The volume channel of everything the world does, which the player turns
+/// down under Master: steps, guns, creatures, the anomalies, the engine and
+/// the rotors. Declared to `gt_settings` in `ui::settings`.
+pub(crate) const EFFECTS: &str = "effects";
+/// The ambience's own channel: the stems and the wind, which follow Master
+/// alone. Never declared, so the crate plays it at master, as it should.
+const AMBIENCE: &str = "ambience";
+
+/// A sound the crate sets: `playback`'s volume becomes its `BaseVolume` (one
+/// value, so the two cannot drift apart), and it plays on `channel`.
+fn on_channel(
+    playback: PlaybackSettings,
+    channel: &str,
+) -> (PlaybackSettings, BaseVolume, VolumeChannel) {
+    let base = BaseVolume(playback.volume.to_linear());
+    (playback, base, VolumeChannel(channel.to_owned()))
+}
+
+/// The player's volumes for the sounds Roadside sets itself. 1.0 with no
+/// `Settings` (tests, and a build without the settings plugin).
+#[derive(SystemParam)]
+struct Volumes<'w> {
+    settings: Option<Res<'w, gt_settings::Settings>>,
+}
+
+impl Volumes<'_> {
+    /// Master times `channel`'s own volume, the gain `gt_settings` applies.
+    fn gain(&self, channel: &str) -> f32 {
+        self.settings
+            .as_ref()
+            .map_or(1.0, |settings| settings.gain(channel))
+    }
+}
+
+/// A sound whose sink Roadside sets every frame (a fade, a falloff, an engine
+/// load): `playback`'s volume times `channel`'s gain now, and `ManualVolume`
+/// so the crate leaves the sink to the game.
+fn manual(
+    playback: PlaybackSettings,
+    channel: &str,
+    volumes: &Volumes,
+) -> (PlaybackSettings, ManualVolume, VolumeChannel) {
+    let volume = Volume::Linear(playback.volume.to_linear() * volumes.gain(channel));
+    (
+        playback.with_volume(volume),
+        ManualVolume,
+        VolumeChannel(channel.to_owned()),
+    )
+}
+
+/// What a spawner has to give its sound: one of the two markers, or neither.
+type Marked<'a> = (Entity, Option<&'a BaseVolume>, Option<&'a ManualVolume>);
+
+/// Fails a walk on a sound no volume reaches: one spawned without
+/// `BaseVolume` or `ManualVolume` plays at master times 1.0, whatever the
+/// player chose. Every spawner runs earlier in `Last`.
+fn report_unvolumed_sounds(sounds: Query<Marked, Added<AudioPlayer>>) {
+    for (sound, base, manual) in &sounds {
+        if base.is_none() && manual.is_none() {
+            error!(
+                "Audio: sound {sound} has no BaseVolume or ManualVolume; the player's volumes cannot reach it"
+            );
+        }
+    }
+}
+
+/// Every system that starts a sound; `report_unvolumed_sounds` runs after them.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct SoundSpawners;
+
+/// Every sound the crate may set carries its volume: a `BaseVolume` equal to
+/// its `PlaybackSettings` volume, or `ManualVolume` for the game's own.
+#[cfg(test)]
+fn assert_volumed(world: &mut World) {
+    type Sound<'a> = (
+        &'a PlaybackSettings,
+        Option<&'a BaseVolume>,
+        Option<&'a ManualVolume>,
+    );
+    let mut sounds = world.query_filtered::<Sound, With<AudioPlayer>>();
+    for (playback, base, manual) in sounds.iter(world) {
+        if manual.is_some() {
+            continue;
+        }
+        let base = base.map_or_else(
+            || panic!("a sound without ManualVolume and without a BaseVolume"),
+            |base| base.0,
+        );
+        assert!(
+            (base - playback.volume.to_linear()).abs() < 1e-6,
+            "BaseVolume {base} is not the playback volume {}",
+            playback.volume.to_linear()
+        );
     }
 }
 
@@ -72,24 +169,31 @@ impl Plugin for GameAudioPlugin {
             .add_systems(
                 Last,
                 (
-                    toggle_mute,
+                    // Not while the settings screen or a menu has the keys: N
+                    // there is the screen's own.
+                    toggle_mute.run_if(gt_hud::keys_on_world()),
                     (
-                        play_actions,
-                        report_effort_steps,
-                        sync_engine,
-                        stems::sync_ambience_stems,
-                        creatures::play_creature_sounds,
-                        guns::play_gun_sounds,
-                        rotors::sync_rotor_sounds,
-                        blasts::play_blast_sounds,
-                        nuts::play_nut_sounds,
-                        anomalies::sync_anomaly_voices,
-                        anomalies::play_discharges,
-                        anomalies::play_whirls,
-                        anomalies::play_tells,
-                        wind::clear_outdoor_wind,
-                        wind::play_wind_gusts.run_if(in_state(InGamePhase::Running)),
-                        wind::mix_wind_cues.after(wind::play_wind_gusts),
+                        (
+                            play_actions,
+                            report_effort_steps,
+                            sync_engine,
+                            stems::sync_ambience_stems,
+                            creatures::play_creature_sounds,
+                            guns::play_gun_sounds,
+                            rotors::sync_rotor_sounds,
+                            blasts::play_blast_sounds,
+                            nuts::play_nut_sounds,
+                            anomalies::sync_anomaly_voices,
+                            anomalies::play_discharges,
+                            anomalies::play_whirls,
+                            anomalies::play_tells,
+                            wind::clear_outdoor_wind,
+                            wind::play_wind_gusts.run_if(in_state(InGamePhase::Running)),
+                            wind::mix_wind_cues.after(wind::play_wind_gusts),
+                        )
+                            .in_set(SoundSpawners),
+                        // After every spawner: a sound no volume reaches is a bug.
+                        report_unvolumed_sounds.after(SoundSpawners),
                     )
                         .run_if(in_state(AppState::InGame)),
                 )
@@ -125,7 +229,7 @@ fn play_ready_signal(
         AudioPlayer(bank.add(AudioSource {
             bytes: effects::ready_signal(),
         })),
-        mode.settings(PlaybackSettings::DESPAWN),
+        on_channel(mode.settings(PlaybackSettings::DESPAWN), EFFECTS),
         DespawnOnExit(AppState::Loading),
     ));
 }
@@ -144,7 +248,12 @@ fn load_sounds(mut commands: Commands, mut bank: ResMut<Assets<AudioSource>>) {
     });
 }
 
-fn start_ambience(mut commands: Commands, sounds: Res<Sounds>, mode: Res<AudioMode>) {
+fn start_ambience(
+    mut commands: Commands,
+    sounds: Res<Sounds>,
+    mode: Res<AudioMode>,
+    volumes: Volumes,
+) {
     for (stem, sound) in stems::Stem::ALL.into_iter().zip(&sounds.ambience) {
         let layer = stems::Layer::new(stem);
         let gain = Volume::Linear(layer.gain);
@@ -152,7 +261,11 @@ fn start_ambience(mut commands: Commands, sounds: Res<Sounds>, mode: Res<AudioMo
             Ambience,
             layer,
             AudioPlayer(sound.clone()),
-            mode.settings(PlaybackSettings::LOOP.with_volume(gain)),
+            manual(
+                mode.settings(PlaybackSettings::LOOP.with_volume(gain)),
+                AMBIENCE,
+                &volumes,
+            ),
             DespawnOnExit(AppState::InGame),
         ));
     }
@@ -306,8 +419,7 @@ fn report_effort_steps(time: Res<Time>, steps: Query<&EffortStep, Added<AudioSin
 
 fn play_actions(
     mut commands: Commands,
-    sounds: Res<Sounds>,
-    mode: Res<AudioMode>,
+    (sounds, mode): (Res<Sounds>, Res<AudioMode>),
     phase: Res<State<InGamePhase>>,
     ambience: Query<(), (With<Ambience>, With<AudioSink>)>,
     walker: Walker,
@@ -323,7 +435,10 @@ fn play_actions(
     let mut one_shot = |sound: &Handle<AudioSource>, speed, trace: Option<EffortStep>| {
         let mut entity = commands.spawn((
             AudioPlayer(sound.clone()),
-            mode.settings(PlaybackSettings::DESPAWN.with_speed(speed)),
+            on_channel(
+                mode.settings(PlaybackSettings::DESPAWN.with_speed(speed)),
+                EFFECTS,
+            ),
             DespawnOnExit(AppState::InGame),
         ));
         if let Some(step) = trace {
@@ -365,8 +480,7 @@ fn play_actions(
 
 fn sync_engine(
     mut commands: Commands,
-    sounds: Res<Sounds>,
-    mode: Res<AudioMode>,
+    (sounds, mode, volumes): (Res<Sounds>, Res<AudioMode>, Volumes),
     phase: Res<State<InGamePhase>>,
     driver: Query<&Driving, With<Player>>,
     vehicles: Query<AnyOf<(&Vehicle, &Carrier)>>,
@@ -385,14 +499,18 @@ fn sync_engine(
     match (load, engine.single_mut().ok()) {
         (Some(load), Some((_, Some(mut sink)))) => {
             sink.set_speed(0.82 + load * 0.95);
-            sink.set_volume(Volume::Linear(0.30 + load * 0.45));
+            sink.set_volume(Volume::Linear((0.30 + load * 0.45) * volumes.gain(EFFECTS)));
             if running { sink.play() } else { sink.pause() }
         }
         (Some(_), None) => {
             commands.spawn((
                 Engine,
                 AudioPlayer(sounds.engine.clone()),
-                mode.settings(PlaybackSettings::LOOP.with_volume(Volume::Linear(0.25))),
+                manual(
+                    mode.settings(PlaybackSettings::LOOP.with_volume(Volume::Linear(0.25))),
+                    EFFECTS,
+                    &volumes,
+                ),
                 DespawnOnExit(AppState::InGame),
             ));
         }
@@ -484,6 +602,8 @@ mod tests {
         app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
             .init_resource::<Assets<AudioSource>>()
             .init_resource::<ButtonInput<KeyCode>>()
+            // `toggle_mute`'s condition (N is not the settings screen's).
+            .init_resource::<gt_hud::WorldInput>()
             .init_state::<AppState>()
             .add_sub_state::<SplashPhase>()
             .add_sub_state::<InGamePhase>()
@@ -509,18 +629,141 @@ mod tests {
             .add_systems(Startup, load_sounds)
             .add_systems(Update, start_ambience);
         app.update();
-        let world = app.world_mut();
-        let mut stems =
-            world.query::<(&stems::Layer, &PlaybackSettings, &DespawnOnExit<AppState>)>();
-        let mut started: Vec<_> = stems
-            .iter(world)
-            .map(|(layer, settings, leaves)| {
-                assert!(settings.muted && leaves.0 == AppState::InGame);
-                layer.stem as usize
-            })
-            .collect();
-        started.sort_unstable();
+        let started = {
+            let world = app.world_mut();
+            let mut stems =
+                world.query::<(&stems::Layer, &PlaybackSettings, &DespawnOnExit<AppState>)>();
+            let mut started: Vec<_> = stems
+                .iter(world)
+                .map(|(layer, settings, leaves)| {
+                    assert!(settings.muted && leaves.0 == AppState::InGame);
+                    layer.stem as usize
+                })
+                .collect();
+            started.sort_unstable();
+            started
+        };
         assert_eq!(started, [0, 1, 2]);
+        assert_volumed(app.world_mut());
+    }
+
+    #[test]
+    fn on_channel_keeps_the_volume_it_was_given() {
+        let playback = PlaybackSettings::DESPAWN.with_volume(Volume::Linear(0.37));
+        let (playback, base, channel) = on_channel(playback, EFFECTS);
+        assert_eq!(base, BaseVolume(0.37));
+        assert_eq!(channel, VolumeChannel(EFFECTS.to_owned()));
+        assert_eq!(playback.volume.to_linear(), 0.37);
+    }
+
+    /// One of the test's sounds, to report where it started.
+    #[derive(Component, Clone, Copy, Debug, PartialEq)]
+    enum Played {
+        OneShot,
+        MutedOneShot,
+        Ambience,
+        ManualEffects,
+    }
+
+    /// Where Bevy would start each waiting sound: the volume, before the sink.
+    #[derive(Component)]
+    struct StartsAt(Played, f32, bool);
+
+    fn read_pending(mut commands: Commands, pending: Query<(Entity, &PlaybackSettings, &Played)>) {
+        for (sound, settings, played) in &pending {
+            commands.entity(sound).insert(StartsAt(
+                *played,
+                settings.volume.to_linear(),
+                settings.muted,
+            ));
+        }
+    }
+
+    /// The four kinds of sound the game spawns, as `gt_settings` sees them.
+    fn spawn_sounds(mut commands: Commands, mode: Res<AudioMode>, volumes: Volumes) {
+        let song = || AudioPlayer::<AudioSource>(Handle::default());
+        let at = |volume: f32| PlaybackSettings::ONCE.with_volume(Volume::Linear(volume));
+        commands.spawn((Played::OneShot, song(), on_channel(at(0.8), EFFECTS)));
+        commands.spawn((
+            Played::MutedOneShot,
+            song(),
+            on_channel(mode.settings(at(0.8)), EFFECTS),
+        ));
+        commands.spawn((
+            Played::Ambience,
+            song(),
+            manual(at(0.4), AMBIENCE, &volumes),
+        ));
+        commands.spawn((
+            Played::ManualEffects,
+            song(),
+            manual(at(0.4), EFFECTS, &volumes),
+        ));
+    }
+
+    /// The settings file hands the crate 0.5 master and 0.5 effects.
+    fn quiet_settings_file() -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!(
+            "roadside-audio-volumes-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("a scratch folder");
+        let file = folder.join("settings.txt");
+        std::fs::write(&file, "volume.master = 0.50\nvolume.effects = 0.50\n").expect("written");
+        file
+    }
+
+    #[test]
+    // gt_settings multiplies what the game gave it: BaseVolume times master
+    // times the channel; the game's own loops multiply its gain in itself.
+    fn the_players_volumes_reach_one_shots_and_loops() {
+        let file = quiet_settings_file();
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::input::InputPlugin))
+            .add_plugins(
+                gt_settings::SettingsPlugin::<()>::new("roadside-picnic-test")
+                    .file(&file)
+                    .volume_channel(EFFECTS, "Effects")
+                    .no_screen(),
+            )
+            // The player has muted with N: the crate may give a waiting sound
+            // its volume, and must leave its `muted` alone.
+            .insert_resource(AudioMode::Muted)
+            .add_systems(Update, spawn_sounds)
+            .add_systems(
+                PostUpdate,
+                read_pending.after(bevy::transform::TransformSystems::Propagate),
+            );
+        app.update();
+        let mut starts: Vec<(Played, f32, bool)> = {
+            let world = app.world_mut();
+            world
+                .query::<&StartsAt>()
+                .iter(world)
+                .map(|start| (start.0, start.1, start.2))
+                .collect()
+        };
+        starts.sort_by_key(|(played, ..)| *played as u8);
+        let expected = [
+            (Played::OneShot, 0.2, false),
+            (Played::MutedOneShot, 0.2, true),
+            (Played::Ambience, 0.2, false),
+            (Played::ManualEffects, 0.1, false),
+        ];
+        assert_eq!(starts.len(), expected.len());
+        for ((played, volume, muted), (wanted, wanted_volume, wanted_muted)) in
+            starts.iter().zip(expected)
+        {
+            assert_eq!(*played, wanted);
+            assert!(
+                (volume - wanted_volume).abs() < 1e-6,
+                "{played:?} starts at {volume}, not {wanted_volume}"
+            );
+            assert_eq!(*muted, wanted_muted, "{played:?}");
+        }
+        let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
     }
 
     #[test]

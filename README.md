@@ -84,7 +84,8 @@ This is an active prototype rather than a finished campaign.
 | `C` | Find the stalker (the camera follows them again) |
 | Mouse pointer | Hover over a place, creature or vehicle for its description |
 | `T` | Hold to time-lapse the day/night cycle |
-| `Esc` | Pause/resume. In the pause list, `Up`/`Down` and `Enter` (or the mouse) choose Resume, Save, Load or Quit. Quit asks first: `Left`/`Right` and `Enter` answer, `Esc` goes back. |
+| `Esc` | Pause/resume. In the pause list, `Up`/`Down` and `Enter` (or the mouse) choose Resume, Save, Load, Settings or Quit. Quit asks first: `Left`/`Right` and `Enter` answer, `Esc` goes back. |
+| Settings (pause list, start screen) | The settings screen: Display (window mode, resolution, VSync), Audio (Master and Effects volume) and Graphics (the preset, which caps the shadows at once). `Tab`/`Shift+Tab` switch tabs, `Up`/`Down` move, `Left`/`Right` change a value, `Enter` applies or goes back, and `Esc` closes it without resuming the game. |
 | `M` | Open/close the map |
 | `N` | Mute/unmute audio |
 | `V` / `F7` | Lift/restore the fog of war: reveal everything (for testing) |

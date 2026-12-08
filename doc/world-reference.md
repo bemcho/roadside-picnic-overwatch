@@ -64,9 +64,15 @@ visible lists after Bevy's own culling, so it costs no draws or shadow passes.
 Bevy refills those lists every frame, so the filter runs every frame too: 0.24-0.43
 ms on a Zone walk and in the hangar yard (most entities stand on surveyed ground
 and cost one cell read).
-Esc pauses the game: a list (`ui/pause.rs`) of Resume, Save, Load and Quit (no Save or
+Esc pauses the game: a list (`ui/pause.rs`) of Resume, Save, Load, Settings and Quit (no Save or
 Load on the web, which keeps no saves), moved through with Up/Down and picked with Enter or
-a click. Quit asks first, starting on Cancel (Left/Right, then Enter; or a click), and its
+a click. Settings opens the settings screen (`ui/settings.rs`, through `gt_settings`) over the
+paused game: Display, Audio (Master and Effects) and Graphics, its volumes live and written at
+once while the display, the preset and the bindings wait for Apply; Esc closes it to the pause
+list without resuming. While it is up the pause list's words and buttons, and the start screen's
+list when it is opened from there, are hidden under it from the frame the screen opens and come
+back as they were, the row that opened it still lit, on the frame it closes; the pause's dim
+behind stays. Quit asks first, starting on Cancel (Left/Right, then Enter; or a click), and its
 Quit autosaves and exits. Cancel or Esc there returns to the list. Every dialog of
 Roadside's own reads its keys through `ui/menu_keys.rs`; the map keeps its own. Native automated walks
 can use F12 to autosave and exit when launched with `--agent-playtest`.
@@ -4806,9 +4812,16 @@ the stalker stands still.
   scans pending at the reading plus admissions and positive size
   corrections since then. A scan landing or leaving cannot give that
   room back against an older reading.
-  `cap_shadows` (PreUpdate, every frame, any phase) keeps `gt_gpu`'s
-  `QualityCeiling` at Precision only on Ultra while that room holds, else at
-  Extended, writing it only when it changes.
+  The ceiling has two limits, `render::governor`'s `ShadowCaps { room, preset }`.
+  `cap_shadows` (PreUpdate, every frame, any phase) keeps `room` at Precision
+  only on Ultra while that room holds, else at Extended. `read_preset`
+  (PreUpdate, after `gt_settings`' `Apply`) keeps `preset` from each
+  `PresetChanged`: the settings screen's Graphics preset, `PRESET_CAPS` =
+  Low (rung 0), Medium (Balanced) and High, and Auto caps nothing.
+  `apply_shadow_ceiling` writes `gt_gpu`'s `QualityCeiling` as `room.min(preset)`
+  only when one of them changes, so a preset or a memory reading steps the
+  shadows the same frame. A pinned `--gpu-tier` level is capped by the preset
+  too.
   On the step up (`QualityStepped`, PostUpdate, the step's frame)
   `hold_precision_room` reserves the growth against
   the live scan budget (including prefill and the stuck-free retry in Last),
@@ -4830,9 +4843,9 @@ the stalker stands still.
   recovery (`recovery.rs`), which clears Bevy's texture cache, drops the UHD
   scans and renders on (three recoveries a minute at most).
   `--gpu-tier` pins the level at the forced tier's start (`gt_gpu`'s `pin`:
-  the governor, the ceiling and the reserve do not run; `gt_gpu`'s
-  `--gpu-quality <N>` pin is accepted but replaced by this one, so it has no
-  effect). The log says
+  the governor, the room and the reserve do not run - the settings preset still
+  caps the pin - and `gt_gpu`'s `--gpu-quality <N>` pin is accepted but replaced
+  by this one, so it has no effect). The log says
   `GPU: shadows start at Balanced` and each step,
   `GPU: shadows Balanced -> High (frame budget 16.7 ms)`; a VRAM step down
   logs the reason, `GPU: VRAM budget lowers the shadows ceiling to Extended`,
@@ -4853,7 +4866,10 @@ the stalker stands still.
   `precision_falls_back_on_a_contracted_budget_without_timing_samples`,
   `precision_reserves_overlapping_arrays_before_a_headlamp_toggle`,
   `retained_precision_arrays_contract_scan_budget_and_step_down`,
-  `point_maps_only_grow_on_ultra` and `a_forced_tier_pins_the_level`. Measured on the T1200 proxy (RTX 2060, `--vram 4`,
+  `point_maps_only_grow_on_ultra`, `a_forced_tier_pins_the_level`,
+  `preset_caps_match_the_labels`, `a_preset_caps_the_shadows_at_once`,
+  `a_pinned_tier_stays_under_the_preset` and
+  `precision_needs_the_preset_and_the_room`. Measured on the T1200 proxy (RTX 2060, `--vram 4`,
   `vram-hog --leave 4`, the junction walk in the playtest window, 2026-12-01):
   GPU time at Low 10.4 ms, Balanced 10.5, Extended 10.6 (median; the main
   opaque pass dominates, so the shadows' range is small at this size); a
@@ -4936,7 +4952,10 @@ the stalker stands still.
   keeps the walk's existing save policy.
 - **Saves** (`src/save/`, `src/ui/saves.rs`): seven slot files under
   `<data>/roadside-picnic/saves/` (`$XDG_DATA_HOME`, `%APPDATA%` or
-  `~/Library/Application Support`; the web build keeps none):
+  `~/Library/Application Support`; the web build keeps none; the settings
+  screen writes `<data>/roadside-picnic/settings.txt` beside them, or the file
+  `--settings FILE` names, through `gt_settings`, whenever something is applied:
+  a volume step at once, a kept display change, a preset or binding on Apply):
   `autosave.txt` and `save-1.txt` to `save-6.txt`, kept by the template's
   `gt_save` crate, each written atomically (`.tmp`, synced, then renamed). A
   pre-slot `progress.txt` moves into the autosave on startup, before `gt_save`
@@ -5091,7 +5110,8 @@ the stalker stands still.
     answer as labelled and a click on a row says no. Up/Down, Del and row
     hover leave the row, the question and its lit answer unchanged until
     the question closes. The splash's list ends
-    with Quit, and a splash that failed to load quits on Enter or Esc. `--new` and `--continue` (the newest save)
+    with Settings, then Quit, and a splash that failed to load quits on Enter or
+    Esc. `--new` and `--continue` (the newest save)
     skip the splash's list, as does `--dump-colliders`.
   - **Loading in place** (`save/mod.rs`): `begin_load` (PostUpdate, so in
     the frame the load is chosen) sets `PendingLoad` and resumes;

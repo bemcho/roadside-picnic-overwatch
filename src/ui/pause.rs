@@ -2,6 +2,7 @@
 //! Quit) and the question Quit asks first. The mouse picks too. Esc is
 //! `states::toggle_pause`'s: back from the question, else back to the Zone.
 
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::ecs::system::SystemParam;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
@@ -14,7 +15,8 @@ pub(super) struct PausePlugin;
 
 impl Plugin for PausePlugin {
     fn build(&self, app: &mut App) {
-        app.add_sub_state::<PausePage>()
+        app.add_message::<gt_settings::OpenSettings>()
+            .add_sub_state::<PausePage>()
             .init_resource::<PauseCursor>()
             .add_systems(OnEnter(InGamePhase::Paused), reset_menu_cursor)
             .add_systems(OnEnter(PausePage::Menu), spawn_pause_menu)
@@ -25,11 +27,25 @@ impl Plugin for PausePlugin {
             .add_systems(
                 Update,
                 (
-                    // A save or load list over the pause has the keys.
-                    read_pause_keys.run_if(in_state(SaveMenu::Closed)),
+                    // A save or load list over the pause has the keys, and so
+                    // does the settings screen, which covers the window.
+                    read_pause_keys
+                        .run_if(in_state(SaveMenu::Closed))
+                        .run_if(gt_hud::keys_on_world()),
                     style_pause_items,
                 )
                     .chain()
+                    .run_if(in_state(InGamePhase::Paused)),
+            )
+            .add_systems(
+                // `gt_settings` opens and closes its screen with `Commands` in
+                // `Update`, so `SettingsOpen` is there for a reader only once
+                // `Update` has finished; read before visibility propagates in
+                // `PostUpdate`, the list goes on the frame the panel is drawn,
+                // not a frame later.
+                PostUpdate,
+                hide_pause_contents
+                    .before(VisibilitySystems::VisibilityPropagate)
                     .run_if(in_state(InGamePhase::Paused)),
             );
     }
@@ -41,6 +57,7 @@ pub(super) enum PauseItem {
     Resume,
     Save,
     Load,
+    Settings,
     Quit,
     Cancel,
     Exit,
@@ -52,11 +69,18 @@ impl PauseItem {
             PauseItem::Resume => text::PAUSE_RESUME,
             PauseItem::Save => text::PAUSE_SAVE,
             PauseItem::Load => text::PAUSE_LOAD,
+            PauseItem::Settings => text::PAUSE_SETTINGS,
             PauseItem::Quit | PauseItem::Exit => text::PAUSE_QUIT,
             PauseItem::Cancel => text::PAUSE_CANCEL,
         }
     }
 }
+
+/// The list's heading, hint and buttons, as one thing to hide: the settings
+/// screen covers the window around its own small panel, so the list under it
+/// would show at the edges.
+#[derive(Component)]
+pub(super) struct PauseContents;
 
 /// A page's buttons in the order the keys move through them.
 pub(super) fn items(page: PausePage) -> Vec<PauseItem> {
@@ -67,7 +91,7 @@ pub(super) fn items(page: PausePage) -> Vec<PauseItem> {
             if cfg!(not(target_arch = "wasm32")) {
                 items.extend([PauseItem::Save, PauseItem::Load]);
             }
-            items.push(PauseItem::Quit);
+            items.extend([PauseItem::Settings, PauseItem::Quit]);
             items
         }
         PausePage::ConfirmQuit => vec![PauseItem::Cancel, PauseItem::Exit],
@@ -119,6 +143,7 @@ struct PauseEffects<'w> {
     page: ResMut<'w, NextState<PausePage>>,
     save_menu: ResMut<'w, NextState<SaveMenu>>,
     scene: Option<Res<'w, State<CutScene>>>,
+    opens_settings: MessageWriter<'w, gt_settings::OpenSettings>,
     exits: MessageWriter<'w, AppExit>,
 }
 
@@ -134,6 +159,11 @@ impl PauseEffects<'_> {
             PauseItem::Save | PauseItem::Load if in_scene => {}
             PauseItem::Save => self.save_menu.set(SaveMenu::Save),
             PauseItem::Load => self.save_menu.set(SaveMenu::Load),
+            // The screen has the keys while it is up; the Esc that closes it
+            // is not a resume (`gt_hud::keys_on_world`).
+            PauseItem::Settings => {
+                self.opens_settings.write(gt_settings::OpenSettings);
+            }
             PauseItem::Quit => self.page.set(PausePage::ConfirmQuit),
             PauseItem::Cancel => self.page.set(PausePage::Menu),
             PauseItem::Exit => quit("the pause menu", &mut self.exits),
@@ -187,6 +217,25 @@ fn style_pause_items(
     }
 }
 
+/// The settings screen's panel is small and the pause list's root is a dim
+/// backdrop, not a covering panel: the list's words and buttons are hidden
+/// while the screen is up and come back as they were, the same cursor lit
+/// (Settings, which opened it), once it closes. In `PostUpdate`, before
+/// visibility propagates: see its registration.
+fn hide_pause_contents(
+    settings: Option<Res<gt_settings::SettingsOpen>>,
+    mut contents: Query<&mut Visibility, With<PauseContents>>,
+) {
+    let wanted = if settings.is_some() {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    };
+    for mut visibility in &mut contents {
+        visibility.set_if_neq(wanted);
+    }
+}
+
 pub(super) fn spawn_pause_menu(mut commands: Commands) {
     draw(&mut commands, PausePage::Menu);
 }
@@ -221,6 +270,7 @@ fn draw(commands: &mut Commands, page: PausePage) {
     };
     commands.spawn((
         ChildOf(root),
+        PauseContents,
         Text::new(heading),
         TextFont {
             font_size: FontSize::Px(32.0),
@@ -231,6 +281,7 @@ fn draw(commands: &mut Commands, page: PausePage) {
     if page == PausePage::Menu {
         commands.spawn((
             ChildOf(root),
+            PauseContents,
             Text::new(text::PAUSE_HINT),
             TextLayout::justify(Justify::Center),
             TextFont {
@@ -242,6 +293,7 @@ fn draw(commands: &mut Commands, page: PausePage) {
     let list = commands
         .spawn((
             ChildOf(root),
+            PauseContents,
             Node {
                 flex_direction: direction,
                 row_gap: px(8),
@@ -330,6 +382,9 @@ mod tests {
             .add_sub_state::<CutScene>()
             .init_state::<SaveMenu>()
             .init_resource::<ButtonInput<KeyCode>>()
+            // The settings screen's focus condition (`keys_on_world`); the HUD
+            // plugin that keeps it current is not part of this app.
+            .init_resource::<gt_hud::WorldInput>()
             .add_plugins(PausePlugin)
             .add_systems(Update, toggle_pause);
         app.update();
@@ -404,7 +459,7 @@ mod tests {
         assert_eq!(phase(&app), InGamePhase::Paused);
         assert_eq!(cursor(&app).menu, 0);
         key(&mut app, KeyCode::ArrowUp);
-        assert_eq!(cursor(&app).menu, 3);
+        assert_eq!(cursor(&app).menu, 4);
         key(&mut app, KeyCode::ArrowDown);
         assert_eq!(cursor(&app).menu, 0);
         key(&mut app, KeyCode::Enter);
@@ -420,7 +475,7 @@ mod tests {
         assert_eq!(cursor(&app).question, 0);
         key(&mut app, KeyCode::Enter);
         assert_eq!(page(&app), PausePage::Menu);
-        assert_eq!(cursor(&app).menu, 3);
+        assert_eq!(cursor(&app).menu, 4);
         key(&mut app, KeyCode::Enter);
         for (code, lit) in [
             (KeyCode::ArrowRight, 1),

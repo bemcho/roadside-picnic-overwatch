@@ -14,7 +14,7 @@ use crate::zone::{Landing, NutLanded, PouchAction, PouchChanged};
 
 use super::anomalies::{PAN_REACH, slam_heard};
 use super::falloff::{self, Reach};
-use super::{AudioMode, SAMPLE_RATE, ambience::XorShift64, encode_wav};
+use super::{AudioMode, EFFECTS, SAMPLE_RATE, ambience::XorShift64, encode_wav, on_channel};
 
 #[derive(Resource)]
 pub(super) struct NutSounds {
@@ -179,7 +179,7 @@ pub(super) fn play_nut_sounds(
         };
         commands.spawn((
             AudioPlayer(sound.clone()),
-            playback,
+            on_channel(playback, EFFECTS),
             Transform::from_translation(nut.at),
             DespawnOnExit(AppState::InGame),
         ));
@@ -192,10 +192,13 @@ pub(super) fn play_nut_sounds(
         };
         commands.spawn((
             AudioPlayer(sound.clone()),
-            mode.settings(
-                PlaybackSettings::DESPAWN
-                    .with_spatial(true)
-                    .with_volume(Volume::Linear(gain)),
+            on_channel(
+                mode.settings(
+                    PlaybackSettings::DESPAWN
+                        .with_spatial(true)
+                        .with_volume(Volume::Linear(gain)),
+                ),
+                EFFECTS,
             ),
             Transform::from_translation(event.at),
             DespawnOnExit(AppState::InGame),
