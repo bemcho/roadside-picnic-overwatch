@@ -8,7 +8,7 @@ use super::{
 };
 use crate::player::{Driving, Locomotion, STALKER};
 use crate::states::InGamePhase;
-use crate::world::{Collider, Slung, Terrain, Unclimbable, Weight, support_height};
+use crate::world::{Collider, PILLARS, Slung, Terrain, Unclimbable, Weight};
 
 const CONTACT_RADIUS: f32 = 0.04;
 const MAX_CORRECTION: f32 = 0.18;
@@ -246,7 +246,7 @@ pub(super) fn support_at<'a>(
         collider: None,
     };
     for (entity, collider, pose) in colliders {
-        if let Some(top) = support_height(at, feet_y, CONTACT_RADIUS, [(collider, pose)])
+        if let Some(top) = PILLARS.support_height(at, feet_y, CONTACT_RADIUS, collider.posed(pose))
             && top > best.height
         {
             best = Support {
@@ -365,7 +365,8 @@ fn planted_pose(
         .compute_global_transform(entity)
         .unwrap_or(*previous_pose);
     let mut contact = pose.transform_point(plant.point);
-    let top = support_height(contact.xz(), feet_y, CONTACT_RADIUS, [(collider, &pose)])?;
+    let top =
+        PILLARS.support_height(contact.xz(), feet_y, CONTACT_RADIUS, collider.posed(&pose))?;
     if top < terrain.mesh_height_at(contact.xz()) {
         return None;
     }

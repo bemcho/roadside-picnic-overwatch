@@ -493,7 +493,7 @@ mod tests {
 
     use super::*;
     use crate::player::Player;
-    use crate::world::collision::{Body, push_out};
+    use crate::world::collision::{Body, PILLARS};
 
     #[test]
     fn every_tree_is_an_imported_model_near_a_landmark_with_a_solid_trunk() {
@@ -516,14 +516,14 @@ mod tests {
                 assert_eq!(terrain.water_depth_at(at.x, at.z), 0.0);
                 assert!(terrain.road_mask(at.x, at.z) <= 0.02);
                 assert_ne!(
-                    push_out(
+                    PILLARS.push_out(
                         at.xz(),
                         ground,
                         Body {
                             radius: 0.35,
                             height: 0.5,
                         },
-                        [(&collider, &GlobalTransform::from(pose))],
+                        collider.posed(&GlobalTransform::from(pose)),
                     ),
                     at.xz()
                 );
@@ -580,14 +580,14 @@ mod tests {
         let ground = terrain.height_at(p.x, p.z);
         assert!(p.y <= ground);
         assert_ne!(
-            push_out(
+            PILLARS.push_out(
                 p.xz(),
                 ground,
                 Body {
                     radius: 0.35,
                     height: 1.8
                 },
-                [(&boulder.solid(), &GlobalTransform::from(boulder.pose))]
+                boulder.solid().posed(&GlobalTransform::from(boulder.pose))
             ),
             p.xz()
         );

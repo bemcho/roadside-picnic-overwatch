@@ -547,6 +547,6 @@ mod tests {
 
     fn push_free(at: Vec2, collider: &Collider, wall: &GlobalTransform, body: Body) -> Vec2 {
         let feet = wall.translation().y;
-        crate::world::push_out(at, feet, body, [(collider, wall)])
+        crate::world::PILLARS.push_out(at, feet, body, collider.posed(wall))
     }
 }

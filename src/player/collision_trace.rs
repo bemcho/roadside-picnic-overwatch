@@ -38,10 +38,8 @@ type Scene<'a> = [(&'a Collider, &'a GlobalTransform, u8)];
 mod adapter {
     use bevy::prelude::*;
 
-    use super::super::STANDING;
-    use super::super::actions::{body_fits, ceiling_feet, headroom_obstruction};
     use super::Scene;
-    use crate::world::{Body, Collider, Pillar};
+    use crate::world::{Body, Collider, PILLARS, Pillar, posed_pillars};
 
     fn solids<'a>(
         scene: &'a Scene<'a>,
@@ -50,23 +48,26 @@ mod adapter {
     }
 
     fn posed<'a>(scene: &'a Scene<'a>) -> impl Iterator<Item = Pillar> + 'a {
-        solids(scene).flat_map(|(collider, pose)| collider.posed(pose))
+        posed_pillars(solids(scene))
     }
 
     pub fn push_out(scene: &Scene, point: Vec2, feet: f32, body: Body) -> Vec2 {
-        crate::world::push_out(point, feet, body, solids(scene))
+        PILLARS.push_out(point, feet, body, posed(scene))
     }
 
     pub fn fence_out(scene: &Scene, point: Vec2, feet: f32, body: Body) -> Vec2 {
-        crate::world::fence_out(point, feet, body, solids(scene))
+        PILLARS.fence_out(point, feet, body, posed(scene))
     }
 
     pub fn support_height(scene: &Scene, point: Vec2, feet: f32, radius: f32) -> Option<f32> {
-        crate::world::support_height(point, feet, radius, solids(scene))
+        PILLARS.support_height(point, feet, radius, posed(scene))
     }
 
     pub fn support(scene: &Scene, point: Vec2, feet: f32, radius: f32) -> Option<(f32, u8)> {
-        crate::world::support(point, feet, radius, scene.iter().copied())
+        let tagged = scene.iter().flat_map(|&(collider, pose, tag)| {
+            collider.posed(pose).map(move |pillar| (pillar, tag))
+        });
+        PILLARS.support(point, feet, radius, tagged)
     }
 
     pub fn climb_top(
@@ -76,24 +77,19 @@ mod adapter {
         body: Body,
         toward: Vec2,
     ) -> Option<f32> {
-        crate::world::climb_top(point, feet, body, toward, solids(scene))
+        PILLARS.climb_top(point, feet, body, toward, posed(scene))
     }
 
     pub fn fits(scene: &Scene, feet: Vec3, body: Body) -> bool {
-        body_fits(feet, body, posed(scene))
+        PILLARS.fits(feet, body, posed(scene))
     }
 
-    /// Today's query knows only the standing body.
     pub fn obstruction(scene: &Scene, feet: Vec3, body: Body) -> Option<Pillar> {
-        assert_eq!(
-            (body.radius, body.height),
-            (STANDING.radius, STANDING.height)
-        );
-        headroom_obstruction(feet, posed(scene))
+        PILLARS.obstruction(feet, body, posed(scene))
     }
 
     pub fn ceiling(scene: &Scene, feet: Vec3, body: Body) -> Option<f32> {
-        ceiling_feet(feet, body, posed(scene))
+        PILLARS.ceiling(feet, body, posed(scene))
     }
 }
 

@@ -434,7 +434,7 @@ mod tests {
     use bevy::world_serialization::WorldAsset;
 
     use super::*;
-    use crate::world::{Body, push_out};
+    use crate::world::{Body, PILLARS, posed_pillars};
 
     #[test]
     fn anomaly_poster_is_a_readable_wall_prop_with_a_clear_approach() {
@@ -563,7 +563,7 @@ mod tests {
             let x = min.x + (max.x - min.x) * step as f32 / 50.0;
             let at = Vec2::new(x, min.z);
             assert_ne!(
-                push_out(at, 0.0, body, [(&wall, &wall_pose)]),
+                PILLARS.push_out(at, 0.0, body, wall.posed(&wall_pose)),
                 at,
                 "the poster must stay within the existing wall's collision"
             );
@@ -579,11 +579,17 @@ mod tests {
         for step in 0..=40 {
             let x = -1.0 + (reading_x + 1.0) * step as f32 / 40.0;
             let at = Vec2::new(x, -15.0);
-            assert_eq!(push_out(at, 0.0, body, obstacles()), at);
+            assert_eq!(
+                PILLARS.push_out(at, 0.0, body, posed_pillars(obstacles())),
+                at
+            );
         }
         for step in 0..=18 {
             let at = Vec2::new(reading_x, -15.0 - step as f32 * 0.1);
-            assert_eq!(push_out(at, 0.0, body, obstacles()), at);
+            assert_eq!(
+                PILLARS.push_out(at, 0.0, body, posed_pillars(obstacles())),
+                at
+            );
         }
     }
 
@@ -880,7 +886,10 @@ mod tests {
             .chain(super::super::artifacts::colliders())
             .collect();
         let obstacles = fixtures.iter().map(|(collider, pose)| (collider, pose));
-        assert_eq!(push_out(front, 0.0, body, obstacles), front);
+        assert_eq!(
+            PILLARS.push_out(front, 0.0, body, posed_pillars(obstacles)),
+            front
+        );
         assert!(front.distance(pose.translation.xz()) <= crate::zone::locker::REACH);
     }
 
@@ -931,14 +940,14 @@ mod tests {
         let collider = Collider(table.pillars);
         let transform = GlobalTransform::from(pose);
         let push = |at, height| {
-            push_out(
+            PILLARS.push_out(
                 at,
                 0.0,
                 Body {
                     radius: 0.35,
                     height,
                 },
-                [(&collider, &transform)],
+                collider.posed(&transform),
             )
         };
         let center = pose.translation.xz();

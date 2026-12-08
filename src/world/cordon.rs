@@ -1309,7 +1309,7 @@ mod tests {
     use super::*;
     use crate::player::Player;
     use crate::player::vehicle::{Driving, Vehicle, blocked, drive_vehicle};
-    use crate::world::{Body, fence_out, push_out};
+    use crate::world::{Body, PILLARS, posed_pillars};
 
     const STANDING: Body = Body {
         radius: 0.35,
@@ -1729,7 +1729,10 @@ mod tests {
             prior = Some(y);
             for dx in [-2.2, 0.0, 2.2] {
                 let at = Vec2::new(gate.x + dx, z);
-                assert_eq!(push_out(at, y, body, obstacles()), at);
+                assert_eq!(
+                    PILLARS.push_out(at, y, body, posed_pillars(obstacles())),
+                    at
+                );
                 assert!(!blocked(
                     &Transform::from_xyz(at.x, y + 0.03, at.y),
                     obstacles()
@@ -1881,20 +1884,31 @@ mod tests {
         for i in -60..=60 {
             let at = CRAWL_HOLE + Vec2::new(i as f32 * 0.1, 0.0);
             let feet = terrain.mesh_height_at(at);
-            assert_eq!(fence_out(at, feet, PRONE, obstacles()), at, "stuck at {at}");
-            assert_eq!(push_out(at, feet, PRONE, obstacles()), at, "stuck at {at}");
+            assert_eq!(
+                PILLARS.fence_out(at, feet, PRONE, posed_pillars(obstacles())),
+                at,
+                "stuck at {at}"
+            );
+            assert_eq!(
+                PILLARS.push_out(at, feet, PRONE, posed_pillars(obstacles())),
+                at,
+                "stuck at {at}"
+            );
         }
         let feet = terrain.mesh_height_at(CRAWL_HOLE);
         let dug = floor_point(&terrain, CRAWL_HOLE).x - feet;
         assert!((0.9..1.1).contains(&dug), "dug {dug} m");
         assert_ne!(
-            push_out(CRAWL_HOLE, feet, STANDING, obstacles()),
+            PILLARS.push_out(CRAWL_HOLE, feet, STANDING, posed_pillars(obstacles())),
             CRAWL_HOLE
         );
         // Beside the hole the wall's foot reaches into the ground again.
         let beside = CRAWL_HOLE + Vec2::Y * 6.0;
         let feet = terrain.mesh_height_at(beside);
-        assert_ne!(fence_out(beside, feet, PRONE, obstacles()), beside);
+        assert_ne!(
+            PILLARS.fence_out(beside, feet, PRONE, posed_pillars(obstacles())),
+            beside
+        );
         // The wall keeps a level foot across the hole: its base is the undug ground.
         let floor = floor_point(&terrain, CRAWL_HOLE).x;
         let either_side = [5.0, -5.0].map(|z| floor_point(&terrain, CRAWL_HOLE + Vec2::Y * z).x);
@@ -1911,8 +1925,8 @@ mod tests {
             (-60..=60).all(|i| {
                 let at = CRAWL_HOLE + Vec2::new(i as f32 * 0.1, along);
                 let feet = terrain.mesh_height_at(at);
-                fence_out(at, feet, PRONE, obstacles()) == at
-                    && push_out(at, feet, PRONE, obstacles()) == at
+                PILLARS.fence_out(at, feet, PRONE, posed_pillars(obstacles())) == at
+                    && PILLARS.push_out(at, feet, PRONE, posed_pillars(obstacles())) == at
             })
         };
         // The wall's whole thickness stands over the hole's floor, and the posts there
