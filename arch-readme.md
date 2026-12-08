@@ -151,9 +151,11 @@ and edge pans with their sets, the follow lag, the ground-clearance hook and the
 yaw easing; `player/camera.rs` keeps what the view follows and when (`ViewRoam`,
 `aim_view`, `floor_under_eye`). `gt_npc` owns the guards' beats and Arthur's
 trail (`WalkRoute`, `Follow`, `NpcSystems`); Roadside keeps their motors, gaits,
-orders and panic beats. `gt_map` and `gt_collision` are pinned but not used
-yet: they are to take over the map's view, overlay, survey and fog, and the
-pillar queries.
+orders and panic beats. `gt_collision` owns the upright-pillar model and its
+queries; Roadside keeps the step height, what gives way (`Weight`, `Crusher`,
+`Unclimbable`), the generated pillar files, streaming and the motors. `gt_map`
+is pinned but not used yet: it is to take over the map's view, overlay, survey
+and fog.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all eleven `rev`s together, run
@@ -284,7 +286,7 @@ flowchart LR
 | Wildlife | `src/world/wildlife/` | Shared rigs, gaits, flyers, predator/mutant AI, spatial cues, the Perimeter herd, the machine waves, the yard's mecha stag, `Downed` creatures |
 | Explosions | `src/world/explosions.rs` | A shot machine's `Blast` message: flash light, fireballs, sparks, debris and smoke as entity particles from a shared `BlastKit`; `set_off_blasts` → `burn_blasts` in PostUpdate after the wildlife |
 | Perimeter guns | `src/world/turrets.rs`, `turrets/{scan,fire,beam}.rs` | `TurretPlugin`: twelve guns on the Perimeter wall, Lissajous green laser scan (`LaserMaterial`), beam-touch detection (60% in ground fog), `Trespasser` marking, lock/spin/burst fire, pooled tracers, `GunSound` |
-| Collision | `src/world/collision.rs`, `world/pillars/` | Static `Pillar` colliders, push-out, climbing, `Weight`/`Crusher`/`Unclimbable` |
+| Collision | `src/world/collision.rs`, `world/pillars/` | `gt_collision`'s pillar colliders and queries under Roadside's names, `STEP_HEIGHT`/`PILLARS`, `Weight`/`Crusher`/`Unclimbable` |
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast`, `wind.rs` sounds each gust of `Wind`; every sound carries `gt_settings`' `BaseVolume` on the `effects` channel, or `ManualVolume` for the loops the game re-sets each frame on `effects` and on the undeclared `ambience` channel (master only), and `report_unvolumed_sounds` (last in `Last`) logs an ERROR for one that carries neither |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD (one bottom-centre flex column for vehicle/rescue prompts and Saved/Taken notices, collapsing hidden boxes), FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
@@ -1059,7 +1061,12 @@ Renaming these nodes breaks wheel attachment without changing the Rust types.
 
 ## Collision model
 
-Collision is intentionally small and bespoke:
+Collision is intentionally small and without physics. The pillar model and its
+queries are `gt_collision`'s; `world/collision.rs` re-exports them under
+Roadside's names (`Collider` is the crate's `Pillars`, `Body` its `Upright`)
+and holds `STEP_HEIGHT`, `PILLARS` (the `PillarRules` with that step) and what
+gives way. The queries are methods on `PILLARS` and take posed pillars, met in
+the order given (`posed_pillars` turns collider/transform pairs into them):
 
 - a `Collider` is a static slice of upright `Pillar` values,
 - a `Pillar` has local `x`, `z`, radius, bottom, and top,
@@ -1133,7 +1140,7 @@ changes the box or the sandbags.
 
 ### Collision limitation
 
-The solver assumes upright pillars. Yaw is supported because pillar centers are
+The solver (`gt_collision`'s, see the `Pillars` doc there) assumes upright pillars. Yaw is supported because pillar centers are
 transformed, but arbitrary pitch/roll is not mathematically folded into
 `bottom`/`top`. A strongly tilted solid should use a conservative upright
 footprint or be decorative rather than blocking movement.

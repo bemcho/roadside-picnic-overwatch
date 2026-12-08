@@ -1369,22 +1369,28 @@ flowchart TD
 
 | Type | Where | Meaning |
 |---|---|---|
-| `Pillar { x, z, radius, bottom, top }` | `collision.rs:19` | Upright cylinder in the collider's local space; x/z/radius scale with the transform's x/z, bottom/top with y |
-| `Collider(&'static [Pillar])` | `:47` | A static slice posed by `GlobalTransform` through `Collider::posed` (`:53`), which every query below and `--dump-colliders` read it by; `lift_booms` swaps the slice (`cordon.rs:690-692`) |
-| `Weight(f32)` | `:73` | Kilograms; a collider without it is anchored |
-| `Crusher { mass, half_size }` | `:84` | `blocked_by(weight)` (`:91`): blocked by no weight or a weight at or above the mass; `reaches` (`:97`): oriented box vs circle |
-| `Unclimbable` | `:78` | `fence_out` blocks it at any height unless the body fits under its bottom |
-| `Body { radius, height }` | `:111` | Stalker 0.35 x 1.8 standing, 0.35 x 0.5 prone |
-| `STEP_HEIGHT` | `:15` | 0.4 m |
+| `Pillar { x, z, radius, bottom, top }` | `gt_collision` | Upright cylinder in the collider's local space; x/z/radius scale with the transform's x/z, bottom/top with y |
+| `Collider(&'static [Pillar])` | `gt_collision::Pillars` | A static slice posed by `GlobalTransform` through `Collider::posed` (`posed_pillars` for several), which every query below and `--dump-colliders` read it by; `lift_booms` swaps the slice (`cordon.rs`) |
+| `Body { radius, height }` | `gt_collision::Upright` | Stalker 0.35 x 1.8 standing, 0.35 x 0.5 prone |
+| `PILLARS`, `STEP_HEIGHT` | `world/collision.rs` | The `PillarRules` every query is a method of, with the 0.4 m step |
+| `Weight(f32)` | `world/collision.rs` | Kilograms; a collider without it is anchored |
+| `Crusher { mass, half_size }` | `world/collision.rs` | `blocked_by(weight)`: blocked by no weight or a weight at or above the mass; `reaches`: oriented box vs circle |
+| `Unclimbable` | `world/collision.rs` | `fence_out` blocks it at any height unless the body fits under its bottom |
 
-- `push_out` (`:118`) ignores a pillar whose top is within a step of the feet
-  or whose bottom is above the head, otherwise pushes the point out to
-  `radius x scale.x + body.radius` (`separate`, `:214`).
-- `fence_out` (`:138`) ignores a fence only when the body fits under it; that
-  is how a prone stalker crawls through the cordon's hole (its pillar bottom is
-  -0.05 m, `cordon.rs:165-171`).
-- `support_height` (`:158`) and `climb_top` (`:192`, a pillar ahead within ~45
-  deg of travel) let the stalker stand on and climb solids.
+The queries are `gt_collision`'s. They take posed pillars and meet them in the
+order given, so the game's selectors (`solids`, `posed_solids`,
+`supporting_solids`, `other_colliders`) decide which colliders a query sees.
+
+- `push_out` ignores a pillar whose top is within a step of the feet or whose
+  bottom is above the head, otherwise pushes the point out to
+  `radius x scale.x + body.radius`.
+- `fence_out` ignores a fence only when the body fits under it; that is how a
+  prone stalker crawls through the cordon's hole (its pillar bottom is -0.05 m,
+  `cordon.rs`).
+- `support_height` (`support` carries a tag, for footsteps) and `climb_top` (a
+  pillar ahead within ~45 deg of travel) let the stalker stand on and climb
+  solids.
+- `fits`, `obstruction` and `ceiling` answer for posture, rolling and rising.
 - Vehicles use a yaw-rotated hull box against pillar discs (`hull_blocked`,
   `vehicle.rs:873-899`); route planning grows pillars by the mover's radius
   (section 7.3).

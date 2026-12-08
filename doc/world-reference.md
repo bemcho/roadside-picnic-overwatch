@@ -3898,9 +3898,10 @@ the stalker stands still.
     anywhere in the Zone. Once the grinder and the bald are found, a foot click order no
     longer walks down the road (what routes is a scramble steeper than 45°); the car's and
     the carrier's still drive it (`click_orders_reach_the_crater_floor`).
-- **Collision** (`src/world/collision.rs`): every solid model carries a `Collider`, a
-  set of upright `Pillar`s posed by its `GlobalTransform`; `push_out` moves bodies out
-  of them. Pillars under `STEP_HEIGHT` are stepped over, ones above the body are passed
+- **Collision** (`src/world/collision.rs`; the pillar model and its queries are
+  `gt_collision`'s, called as `PILLARS.push_out` and so on): every solid model carries
+  a `Collider`, a set of upright `Pillar`s posed by its `GlobalTransform`; `push_out`
+  moves bodies out of them. Pillars under `STEP_HEIGHT` are stepped over, ones above the body are passed
   under (standing body 1.8 m, crouching 1.15 m, prone 0.5 m; radius 0.35 m).
   `player/actions.rs` permits lowering immediately, but raising only if the
   posed pillars have headroom at the feet, including raised unclimbable

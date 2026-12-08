@@ -377,7 +377,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, U's drop and J's throw and where dropped things lie, the hangar stash locker (E), the list on I) | `zone/{artifacts,collect,inventory,dropped,thrown,locker,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`; `gt_cutscene`'s reel and letterbox, `story/cutscene.rs` the game's side; shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
-| Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs`, `collider_dump.rs`, `player/ragdoll/collision.rs` (native local mirrors) |
+| Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs` (pillar model and queries: `gt_collision`), `collider_dump.rs`, `player/ragdoll/collision.rs` (native local mirrors) |
 | Audio (the one distance law, `Reach` and `gain`; footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies, the insects only in the Zone; anomaly voices, cues and fly buzz; the wind heard in rare spells: `spell`, `GustScheduler`; the listener's ear swap: `listener`) | `audio/`, `audio/{ambience,stems,anomalies,wind,falloff}.rs`, `world/footing.rs`, `zone/senses.rs` |
 | Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
@@ -703,9 +703,11 @@ holds the keys (`keys_on_world`, over `ui/pause.rs`, `ui/saves.rs`,
 `audio::toggle_mute` and `states::toggle_pause`); `gt_camera` owns the orbit
 camera's input (`player/camera.rs` keeps `ViewRoam`, `aim_view` and the floor it
 writes); `gt_npc` steers the guards' beats and Arthur's trail
-(`player/` keeps their motors, gaits and orders). `gt_map` and `gt_collision`
-are pinned but not used yet: they are to take over the map's view, overlay,
-survey and fog, and the pillar queries.
+(`player/` keeps their motors, gaits and orders); `gt_collision` owns the
+upright-pillar model and its queries (`world/collision.rs` keeps `STEP_HEIGHT` as
+`PILLARS`, `Weight`/`Crusher`/`Unclimbable` and the pillar-file tests). `gt_map`
+is pinned but not used yet: it is to take over the map's view, overlay, survey
+and fog.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all eleven `rev`s together, run
