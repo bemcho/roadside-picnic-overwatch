@@ -32,7 +32,10 @@ line of its own under it).
 
 - **Up/Down, Enter** (or the mouse) — on the hangar splash, once loading finishes,
   choose a save to load, a finished chapter to replay or a new game; **Del** deletes
-  the save under the cursor (it asks first)
+  the save under the cursor (it asks first). The list wraps and ends with **Quit**.
+  Here and in the in-game save and load lists a question starts on **Yes**:
+  **Left/Right** choose, **Enter** answers, **Esc** says no. A splash that failed
+  to load quits on **Enter** or **Esc**
 - **Left click** — move the stalker there (pathfinding around obstacles and deep
   water; long trips run). While driving, click to drive there (as near as the
   vehicle can get, where it stops). With the map open the left button is the

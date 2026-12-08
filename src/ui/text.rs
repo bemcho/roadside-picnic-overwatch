@@ -11,7 +11,8 @@ pub const SPLASH_LOADING: &str = "Loading the Zone...";
 pub const SPLASH_READY: &str = "Press any key to continue";
 /// The splash's status once the save menu is up.
 pub const SPLASH_CHOOSE: &str = "Choose a game";
-pub const SPLASH_FAILED: &str = "Could not load the Zone. Close the game and try again.";
+pub const SPLASH_FAILED: &str =
+    "Could not load the Zone. Press Enter or Esc to quit, then try again.";
 pub const ENTERING_ZONE: &str = "Entering the Zone...";
 /// The death splash.
 pub const DEATH_TITLE: &str = "THE ZONE TOOK YOU";
@@ -563,7 +564,7 @@ pub const SAVE_LOAD_TITLE: &str = "LOAD GAME";
 pub const SAVE_SAVE_TITLE: &str = "SAVE GAME";
 pub const SAVE_LOAD_HINT: &str = "Up/Down: choose | Enter: load | Del: delete | Esc: back";
 pub const SAVE_SAVE_HINT: &str = "Up/Down: choose | Enter: save | Del: delete | Esc: back";
-pub const SAVE_CONFIRM_HINT: &str = "Enter: yes | Esc: no";
+pub const SAVE_CONFIRM_HINT: &str = "Left/Right: yes or no | Enter: answer | Esc: no";
 pub const SAVE_DELETE: &str = "Delete";
 pub const SAVE_YES: &str = "Yes";
 pub const SAVE_NO: &str = "No";

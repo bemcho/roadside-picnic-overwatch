@@ -16,6 +16,7 @@ use crate::world::{Terrain, in_zone, place_at};
 #[cfg(test)]
 use crate::world::BASE;
 
+use super::menu_keys::{LIT_BACKGROUND, MenuKey, menu_keys, quit, step};
 use super::{text, tooltip};
 
 pub(super) struct SavesPlugin;
@@ -63,6 +64,8 @@ enum Row {
     NewGame,
     /// An empty player slot in the save list.
     EmptySlot(Slot),
+    /// The way out of the start screen.
+    Quit,
 }
 
 impl Row {
@@ -80,8 +83,9 @@ impl Row {
 /// The chapters a finished one can be replayed from (`chapter_start`).
 const REPLAYABLE: [u8; 2] = [1, 4];
 
-/// The rows of the load or save list, given the slots newest first.
-fn rows(mode: SaveMenu, slots: &[SlotInfo]) -> Vec<Row> {
+/// The rows of the load or save list, given the slots newest first. The load
+/// list on the start screen ends with Quit.
+fn rows(mode: SaveMenu, slots: &[SlotInfo], on_splash: bool) -> Vec<Row> {
     if mode == SaveMenu::Save {
         return (1..=PLAYER_SLOTS)
             .map(Slot::Player)
@@ -109,6 +113,9 @@ fn rows(mode: SaveMenu, slots: &[SlotInfo]) -> Vec<Row> {
         }
     }
     rows.push(Row::NewGame);
+    if on_splash {
+        rows.push(Row::Quit);
+    }
     rows
 }
 
@@ -138,6 +145,7 @@ fn columns(row: &Row) -> (String, String) {
         ),
         Row::NewGame => (text::SAVE_NEW_GAME.to_owned(), String::new()),
         Row::EmptySlot(slot) => (slot_name(*slot), text::SAVE_EMPTY.to_owned()),
+        Row::Quit => (text::PAUSE_QUIT.to_owned(), String::new()),
     }
 }
 
@@ -191,7 +199,12 @@ fn civil_date(days: u64) -> (i64, u32, u32) {
 enum MenuInput {
     Up,
     Down,
+    Left,
+    Right,
+    /// Enter: picks the row, or gives a waiting question the lit answer.
     Pick,
+    /// The Yes button: yes, whichever answer is lit.
+    Yes,
     Delete,
     Back,
     Hover(usize),
@@ -214,8 +227,17 @@ struct Menu {
     mode: SaveMenu,
     rows: Vec<Row>,
     confirm: Option<Confirm>,
+    /// The answer to it that is lit: Yes, until Left or Right chooses No.
+    yes: bool,
     /// A chapter under way: a save made now restarts it.
     chapter_under_way: bool,
+}
+
+impl Menu {
+    fn ask(&mut self, question: Confirm) {
+        self.confirm = Some(question);
+        self.yes = true;
+    }
 }
 
 /// The row under the cursor, kept apart from [`Menu`] so moving it restyles
@@ -291,14 +313,17 @@ fn open_load_menu(
 fn open_menu(
     mut commands: Commands,
     mode: Res<State<SaveMenu>>,
+    app: Res<State<AppState>>,
     save_slots: Res<SaveSlots>,
     chapter: Option<Res<Chapter>>,
 ) {
     let mode = *mode.get();
+    let on_splash = *app.get() == AppState::Loading;
     commands.insert_resource(Menu {
         mode,
-        rows: rows(mode, &slots::list(&save_slots)),
+        rows: rows(mode, &slots::list(&save_slots), on_splash),
         confirm: None,
+        yes: true,
         chapter_under_way: chapter.is_some_and(|chapter| chapter.in_progress()),
     });
     commands.insert_resource(Cursor::default());
@@ -314,18 +339,18 @@ fn close_menu(mut commands: Commands, roots: Query<Entity, With<MenuRoot>>) {
 }
 
 fn read_menu_keys(keys: Res<ButtonInput<KeyCode>>, mut input: MessageWriter<MenuInput>) {
-    let bindings = [
-        (KeyCode::ArrowUp, MenuInput::Up),
-        (KeyCode::ArrowDown, MenuInput::Down),
-        (KeyCode::Enter, MenuInput::Pick),
-        (KeyCode::NumpadEnter, MenuInput::Pick),
-        (KeyCode::Delete, MenuInput::Delete),
-        (KeyCode::Escape, MenuInput::Back),
-    ];
-    for (key, step) in bindings {
-        if keys.just_pressed(key) {
-            input.write(step);
-        }
+    for key in menu_keys(&keys) {
+        input.write(match key {
+            MenuKey::Up => MenuInput::Up,
+            MenuKey::Down => MenuInput::Down,
+            MenuKey::Left => MenuInput::Left,
+            MenuKey::Right => MenuInput::Right,
+            MenuKey::Confirm => MenuInput::Pick,
+            MenuKey::Back => MenuInput::Back,
+            MenuKey::Delete => MenuInput::Delete,
+            // One list: no tabs to switch.
+            MenuKey::Next | MenuKey::Previous => continue,
+        });
     }
 }
 
@@ -342,6 +367,7 @@ struct MenuEffects<'w, 's> {
     loads: MessageWriter<'w, LoadSave>,
     saves: MessageWriter<'w, SaveTo>,
     slots: Res<'w, SaveSlots>,
+    exits: MessageWriter<'w, AppExit>,
 }
 
 impl MenuEffects<'_, '_> {
@@ -388,11 +414,17 @@ fn act_on_menu(
     mut cursor: ResMut<Cursor>,
     mut effects: MenuEffects,
 ) {
-    for &step in input.read() {
-        let last = menu.rows.len().saturating_sub(1);
-        match step {
-            MenuInput::Up => cursor.0 = cursor.0.saturating_sub(1),
-            MenuInput::Down => cursor.0 = (cursor.0 + 1).min(last),
+    for &asked in input.read() {
+        let count = menu.rows.len();
+        let last = count.saturating_sub(1);
+        match asked {
+            MenuInput::Up => cursor.0 = step(cursor.0, count, false),
+            MenuInput::Down => cursor.0 = step(cursor.0, count, true),
+            MenuInput::Left | MenuInput::Right => {
+                if menu.confirm.is_some() {
+                    menu.yes = !menu.yes;
+                }
+            }
             MenuInput::Hover(row) => {
                 if cursor.0 != row && row <= last {
                     cursor.0 = row;
@@ -408,13 +440,22 @@ fn act_on_menu(
             MenuInput::Back => effects.back(),
             MenuInput::Delete => {
                 if let Some(Row::Saved(info)) = menu.rows.get(cursor.0) {
-                    menu.confirm = Some(Confirm::Delete(info.slot));
+                    let slot = info.slot;
+                    menu.ask(Confirm::Delete(slot));
                 }
             }
             MenuInput::Pick => match menu.confirm.take() {
-                Some(confirm) => answer(confirm, &mut menu, &mut cursor, &mut effects),
+                Some(question) if menu.yes => {
+                    answer(question, &mut menu, &mut cursor, &mut effects);
+                }
+                Some(_) => {}
                 None => pick(cursor.0, &mut menu, &mut effects),
             },
+            MenuInput::Yes => {
+                if let Some(question) = menu.confirm.take() {
+                    answer(question, &mut menu, &mut cursor, &mut effects);
+                }
+            }
         }
     }
 }
@@ -427,7 +468,7 @@ fn pick(row: usize, menu: &mut Menu, effects: &mut MenuEffects) {
     if menu.mode == SaveMenu::Save {
         match picked {
             Row::EmptySlot(slot) => effects.save(slot),
-            Row::Saved(info) => menu.confirm = Some(Confirm::Overwrite(info.slot)),
+            Row::Saved(info) => menu.ask(Confirm::Overwrite(info.slot)),
             _ => {}
         }
         return;
@@ -451,12 +492,13 @@ fn pick(row: usize, menu: &mut Menu, effects: &mut MenuEffects) {
             }
         }
         Row::NewGame if effects.on_splash() => effects.load(None),
-        Row::NewGame => menu.confirm = Some(Confirm::NewGame),
+        Row::NewGame => menu.ask(Confirm::NewGame),
+        Row::Quit => quit("the start screen", &mut effects.exits),
         Row::Saved(_) | Row::EmptySlot(_) => {}
     }
 }
 
-/// Enter on a question: yes.
+/// Yes to a question.
 fn answer(confirm: Confirm, menu: &mut Menu, cursor: &mut Cursor, effects: &mut MenuEffects) {
     match confirm {
         Confirm::Overwrite(slot) => effects.save(slot),
@@ -465,7 +507,8 @@ fn answer(confirm: Confirm, menu: &mut Menu, cursor: &mut Cursor, effects: &mut 
             if let Err(error) = effects.slots.delete(slot) {
                 warn!("Could not delete the save: {error}");
             }
-            menu.rows = rows(menu.mode, &slots::list(&effects.slots));
+            let saved = slots::list(&effects.slots);
+            menu.rows = rows(menu.mode, &saved, effects.on_splash());
             cursor.0 = cursor.0.min(menu.rows.len().saturating_sub(1));
         }
     }
@@ -474,7 +517,6 @@ fn answer(confirm: Confirm, menu: &mut Menu, cursor: &mut Cursor, effects: &mut 
 pub(super) const ROW_COLOR: Color = Color::srgb(0.85, 0.84, 0.80);
 pub(super) const CHOSEN_COLOR: Color = Color::srgb(1.0, 0.89, 0.63);
 pub(super) const DIM_COLOR: Color = Color::srgb(0.55, 0.54, 0.50);
-const CHOSEN_BACKGROUND: Color = Color::srgba(0.61, 0.48, 0.27, 0.35);
 
 /// The menu's title line: the mode, a question waiting, or the chapter note.
 fn heading(menu: &Menu) -> (String, &'static str) {
@@ -566,15 +608,21 @@ fn draw_menu(mut commands: Commands, menu: Res<Menu>, roots: Query<Entity, With<
         ))
         .id();
     if menu.confirm.is_some() {
-        spawn_button(&mut commands, buttons, text::SAVE_YES, MenuInput::Pick);
-        spawn_button(&mut commands, buttons, text::SAVE_NO, MenuInput::Back);
+        for (word, input, lit) in [
+            (text::SAVE_YES, MenuInput::Yes, menu.yes),
+            (text::SAVE_NO, MenuInput::Back, !menu.yes),
+        ] {
+            spawn_button(&mut commands, buttons, word, input, lit);
+        }
     } else if menu.rows.iter().any(|row| matches!(row, Row::Saved(_))) {
-        spawn_button(&mut commands, buttons, text::SAVE_DELETE, MenuInput::Delete);
+        let delete = MenuInput::Delete;
+        spawn_button(&mut commands, buttons, text::SAVE_DELETE, delete, false);
     }
 }
 
-/// A framed word that asks `input` of the menu when clicked.
-fn spawn_button(commands: &mut Commands, parent: Entity, word: &str, input: MenuInput) {
+/// A framed word that asks `input` of the menu when clicked, `lit` when Enter
+/// would give the same answer.
+fn spawn_button(commands: &mut Commands, parent: Entity, word: &str, input: MenuInput, lit: bool) {
     commands
         .spawn((
             Node {
@@ -583,6 +631,7 @@ fn spawn_button(commands: &mut Commands, parent: Entity, word: &str, input: Menu
                 ..default()
             },
             BorderColor::all(DIM_COLOR),
+            BackgroundColor(if lit { LIT_BACKGROUND } else { Color::NONE }),
             ChildOf(parent),
         ))
         .with_child(label(word, 2.2, ROW_COLOR))
@@ -639,7 +688,7 @@ fn spawn_row(commands: &mut Commands, panel: Entity, index: usize, row: &Row, mo
 fn style_rows(cursor: Res<Cursor>, mut rows: Query<(&MenuRow, &mut BackgroundColor)>) {
     for (row, mut background) in &mut rows {
         let lit = if row.0 == cursor.0 {
-            CHOSEN_BACKGROUND
+            LIT_BACKGROUND
         } else {
             Color::NONE
         };
@@ -677,7 +726,7 @@ mod tests {
             info(Slot::Autosave, 30, &[1]),
             info(Slot::Player(2), 10, &[]),
         ];
-        let rows = rows(SaveMenu::Load, &slots);
+        let rows = rows(SaveMenu::Load, &slots, false);
         assert!(matches!(&rows[0], Row::Continue(p, Slot::Autosave) if p.saved_at == 30));
         assert!(matches!(&rows[1], Row::Saved(i) if i.slot == Slot::Autosave));
         assert!(matches!(&rows[2], Row::Saved(i) if i.slot == Slot::Player(2)));
@@ -688,7 +737,7 @@ mod tests {
 
     #[test]
     fn no_saves_leave_only_new_game() {
-        let rows = rows(SaveMenu::Load, &[]);
+        let rows = rows(SaveMenu::Load, &[], false);
         assert!(matches!(rows[..], [Row::NewGame]));
     }
 
@@ -698,14 +747,14 @@ mod tests {
             info(Slot::Player(1), 30, &[]),
             info(Slot::Player(2), 10, &[]),
         ];
-        let after = rows(SaveMenu::Load, &slots[1..]);
+        let after = rows(SaveMenu::Load, &slots[1..], false);
         assert!(matches!(&after[0], Row::Continue(p, _) if p.saved_at == 10));
     }
 
     #[test]
     fn a_damaged_save_is_listed_but_not_loadable() {
         let slots = [damaged(Slot::Player(3))];
-        let rows = rows(SaveMenu::Load, &slots);
+        let rows = rows(SaveMenu::Load, &slots, false);
         assert!(matches!(&rows[0], Row::Saved(i) if i.slot == Slot::Player(3)));
         assert!(!rows[0].pickable(SaveMenu::Load));
         assert!(matches!(rows[1], Row::NewGame));
@@ -714,7 +763,7 @@ mod tests {
             ("Save 3".into(), text::SAVE_UNREADABLE.into())
         );
         // The save list shows it too, so saving over it asks first.
-        let save_rows = super::rows(SaveMenu::Save, &slots);
+        let save_rows = super::rows(SaveMenu::Save, &slots, false);
         assert!(matches!(&save_rows[2], Row::Saved(i) if i.progress.is_none()));
     }
 
@@ -724,7 +773,7 @@ mod tests {
             info(Slot::Autosave, 30, &[]),
             info(Slot::Player(4), 10, &[]),
         ];
-        let rows = rows(SaveMenu::Save, &slots);
+        let rows = rows(SaveMenu::Save, &slots, false);
         assert_eq!(rows.len(), 6);
         assert!(matches!(rows[0], Row::EmptySlot(Slot::Player(1))));
         assert!(matches!(&rows[3], Row::Saved(i) if i.slot == Slot::Player(4)));
@@ -765,7 +814,7 @@ mod tests {
             info(Slot::Autosave, 30, &[1]),
             info(Slot::Player(2), 10, &[1, 4]),
         ];
-        let chapters: Vec<u8> = rows(SaveMenu::Load, &slots)
+        let chapters: Vec<u8> = rows(SaveMenu::Load, &slots, false)
             .iter()
             .filter_map(|row| match row {
                 Row::Chapter(number) => Some(*number),
@@ -773,15 +822,29 @@ mod tests {
             })
             .collect();
         assert_eq!(chapters, [1, 4]);
-        let only_one = rows(SaveMenu::Load, &slots[..1]);
+        let only_one = rows(SaveMenu::Load, &slots[..1], false);
         assert!(!only_one.iter().any(|row| matches!(row, Row::Chapter(4))));
     }
 
     #[test]
     fn the_chapter_entry_needs_a_finished_save() {
         let unfinished = [info(Slot::Autosave, 30, &[])];
-        let rows = rows(SaveMenu::Load, &unfinished);
+        let rows = rows(SaveMenu::Load, &unfinished, false);
         assert!(!rows.iter().any(|row| matches!(row, Row::Chapter(_))));
+    }
+
+    #[test]
+    fn the_splash_list_ends_with_quit_and_no_other_list_does() {
+        assert!(matches!(
+            rows(SaveMenu::Load, &[], true)[..],
+            [Row::NewGame, Row::Quit]
+        ));
+        assert!(matches!(
+            rows(SaveMenu::Load, &[], false)[..],
+            [Row::NewGame]
+        ));
+        let save_rows = rows(SaveMenu::Save, &[], true);
+        assert!(!save_rows.iter().any(|row| matches!(row, Row::Quit)));
     }
 
     #[test]
@@ -839,6 +902,38 @@ mod tests {
             *app.world().resource::<State<SaveMenu>>().get(),
             SaveMenu::Closed
         );
+    }
+
+    #[test]
+    fn quit_on_the_start_screen_exits() {
+        use bevy::state::app::StatesPlugin;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, SavesPlugin))
+            .insert_resource(crate::save::no_saves())
+            .init_state::<AppState>()
+            .init_state::<SaveMenu>()
+            .add_sub_state::<SplashPhase>()
+            .add_message::<LoadSave>()
+            .add_message::<SaveTo>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(Terrain::new())
+            .insert_resource(LaunchOptions::default());
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<SplashPhase>>()
+            .set(SplashPhase::Ready);
+        app.update();
+        app.update();
+        // Up from the first row wraps to the last: Quit.
+        for key in [KeyCode::ArrowUp, KeyCode::Enter] {
+            assert!(app.should_exit().is_none());
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.clear();
+            keys.press(key);
+            app.update();
+        }
+        assert_eq!(app.should_exit(), Some(AppExit::Success));
     }
 
     mod in_game {
@@ -967,6 +1062,70 @@ mod tests {
                 .map(|save| save.0)
                 .collect();
             assert_eq!(saved, [Slot::Player(1)]);
+        }
+
+        fn saved(app: &App) -> Vec<Slot> {
+            app.world()
+                .resource::<Messages<SaveTo>>()
+                .iter_current_update_messages()
+                .map(|save| save.0)
+                .collect()
+        }
+
+        /// The save list over one used slot, asked whether to overwrite it.
+        fn asked_to_overwrite() -> App {
+            let mut app = zone();
+            tap(&mut app, KeyCode::F5);
+            app.world_mut().resource_mut::<Menu>().rows =
+                vec![Row::Saved(info(Slot::Player(1), 30, &[]))];
+            tap(&mut app, KeyCode::Enter);
+            assert!(app.world().resource::<Menu>().confirm.is_some());
+            assert!(app.world().resource::<Menu>().yes);
+            app
+        }
+
+        /// One frame with `key` newly pressed, so its messages can be read.
+        fn press(app: &mut App, key: KeyCode) {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(key);
+            keys.clear();
+            keys.press(key);
+            app.update();
+        }
+
+        #[test]
+        fn up_and_down_wrap_round_the_list() {
+            let mut app = zone();
+            tap(&mut app, KeyCode::F5);
+            tap(&mut app, KeyCode::ArrowUp);
+            assert_eq!(app.world().resource::<Cursor>().0, 5);
+            tap(&mut app, KeyCode::ArrowDown);
+            assert_eq!(app.world().resource::<Cursor>().0, 0);
+        }
+
+        #[test]
+        fn left_and_right_choose_the_answer() {
+            let mut app = asked_to_overwrite();
+            tap(&mut app, KeyCode::ArrowRight);
+            press(&mut app, KeyCode::Enter);
+            assert!(app.world().resource::<Menu>().confirm.is_none());
+            assert!(saved(&app).is_empty(), "No writes nothing");
+            // Asked again, it starts on Yes again.
+            press(&mut app, KeyCode::Enter);
+            assert!(app.world().resource::<Menu>().yes);
+            tap(&mut app, KeyCode::ArrowRight);
+            tap(&mut app, KeyCode::ArrowLeft);
+            press(&mut app, KeyCode::Enter);
+            assert_eq!(saved(&app), [Slot::Player(1)]);
+        }
+
+        #[test]
+        fn the_yes_button_says_yes_whichever_answer_is_lit() {
+            let mut app = asked_to_overwrite();
+            tap(&mut app, KeyCode::ArrowRight);
+            app.world_mut().write_message(MenuInput::Yes);
+            app.update();
+            assert_eq!(saved(&app), [Slot::Player(1)]);
         }
 
         /// Saves into an empty Save 1 from the open save list.
