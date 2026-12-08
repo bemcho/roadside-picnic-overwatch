@@ -2497,7 +2497,7 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 | `reset_waves` (after `RestoreProgress`, before `launch_machines`) -> `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> (march_machines -> take_machines -> power_down_machines) -> keep_* -> fell_downed), dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, a machine is marched, then judged by the anomalies (`take_machines`), then stopped at the wall or when boxed in (`power_down_machines`) so a wreck an anomaly made wins over an ordinary stop (`machine_steps`, `world/wildlife.rs`), and `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
 | `animate_dogs` -> Bevy `AnimationSystems` -> `pose_dogs` -> `ground_fallen_dogs` | PostUpdate, InGame, before transform propagation | After mutant movement and downing: playback follows accepted travel; living and frozen fallen skins are grounded after the clip is evaluated |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
-| `patrol_guards -> animate_guards`; townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running | chains as listed (`world/mod.rs:247-264`) |
+| `move_guards -> animate_guards` (`guards::add_guards`), after `NpcSystems`; townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running (`NpcSystems` and `guards::GuardSystems` both) | the guards' motor and clips run after `gt_npc` steered their beats this frame (`world/mod.rs`, `guards.rs`) |
 
 Creatures run in `PostUpdate`, after the stalker has moved in `Update`, so they
 react to this frame's position, and before transform propagation, so their
@@ -2506,13 +2506,28 @@ ordered with deferred insertions applied between them; the other motion systems
 remain independent, except the machines' own three steps (march, judge, power down), which are ordered. A machine sent by
 `launch_machines` this frame joins the march next frame (its spawn is a command).
 
+**The guards on `gt_npc`.** Each guard spawns with a `WalkRoute` over its beat
+(`Route::new(ends, Ends::BackAndForth)` with a rest at each end from `rests(i)`,
+the same `lattice_hash` per guard and per end as before, started resting at the
+first end with `pause`), an `Npc { arrival: Some(0.005), stop_gap: 0.0,
+..Npc::new(1.2, 1.2) }` (it reaches each end to within 5 mm, never waits) and a
+`Body` of its collider's radius. `Guard` keeps only `watch`. `move_guards`
+takes `NpcMove::velocity × dt` at `mesh_height_at` and turns toward `toward`
+while `NpcState::Walking`, else to watch; `animate_guards` and
+`attach_guard_animator` read `NpcState::Walking` for the walk clip.
+
 **The guards' golden trace.** `src/world/guard_trace.rs` (test only) spawns the
-real guards through `spawn_guards` and runs `patrol_guards` for 3600 frames,
-recording where each guard stands and whether it moved on every tenth frame and
-on every frame it starts or stops walking
+real guards through `spawn_guards` and runs `add_guards`' walking for 3600
+frames, recording where each guard stands and whether it moved on every tenth
+frame and on every frame it starts or stops walking
 (`tests/fixtures/guard_trace.csv`, written by `record_guard_trace` and read by
-`guard_trace_matches_the_fixture`): the baseline the `gt_npc` swap must
-reproduce.
+`guard_trace_matches_the_fixture`). The comparison is the design's allowance for
+the swap: the same number of stands in order, each stand's spot within 1 cm of
+the old one's, its length within 2 frames, the k-th stand's first and last frame
+within k frames (k counts the beat ends reached before it), and every frame
+within 1 cm of the guard's beat. The crate takes a point the frame after a step
+lands on it, so a rest is a frame or two longer; a 0.005 m `arrival` keeps the
+guards reaching the very ends of their beats.
 
 ### 9.2 Wildlife rigs
 

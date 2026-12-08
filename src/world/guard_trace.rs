@@ -1,18 +1,21 @@
 //! A golden trace of the guards' beats, recorded on today's code before the
 //! `gt_npc` swap and compared after it.
 //!
-//! [`trace`] spawns the real guards through [`spawn_guards`] and runs
-//! [`patrol_guards`] for a minute of the game's 1/60 s frames. Guards are
+//! [`trace`] spawns the real guards through [`spawn_guards`] and runs their
+//! walking (`add_guards`: `gt_npc` steering their beats, the motor moving them)
+//! for a minute of the game's 1/60 s frames. Guards are
 //! numbered by where they stood at frame 0, sorted by (x, z); a row says where
 //! one stands at the end of a frame and whether it moved more than a
 //! micrometre in it. Rows are kept every tenth frame and on every frame where
 //! a guard starts or stops walking, which is what the beat's rests are made of.
 //!
-//! The controller records the fixture with
+//! The controller recorded the fixture on the old code with
 //! `pwq test --ignored --nocapture record_guard_trace` and compares it with
 //! `pwq test guard_trace_matches_the_fixture`; see the report for the exact
-//! commands. Only [`guard_app`] and [`compare`] change when Task 5 puts the
-//! guards on `gt_npc`.
+//! commands. The comparison allows what the design allows the `gt_npc` swap:
+//! the crate takes a point the frame after a step lands on it, so each end
+//! reached may add one standing frame, and the k-th stand may start and end up
+//! to k frames later.
 
 use std::time::Duration;
 
@@ -23,7 +26,7 @@ use bevy::time::TimeUpdateStrategy;
 use bevy::world_serialization::WorldAsset;
 
 use super::Terrain;
-use super::guards::{Guard, patrol_guards, spawn_guards};
+use super::guards::{Beat, Guard, add_guards, guards, spawn_guards};
 
 /// The frames the trace runs: a minute at the game's 1/60 s.
 const FRAMES: usize = 3600;
@@ -33,6 +36,10 @@ const FRAME: Duration = Duration::from_nanos(16_666_667);
 const MOVED: f32 = 1e-6;
 /// Every this many frames every guard gets a row.
 const SAMPLE: usize = 10;
+/// How near a stand's spot the new code's stand must be, in metres.
+const SPOT: f32 = 0.01;
+/// How many frames longer or shorter a stand may be, the design's allowance.
+const STAND_SLACK: usize = 2;
 
 /// One guard at the end of one frame.
 struct Row {
@@ -78,13 +85,19 @@ impl Row {
 /// An app with the real guard systems and the ground they pace.
 fn guard_app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-        // The guards' rigs are loaded, never watched: the trace reads their
-        // transforms, not their models.
-        .init_asset::<WorldAsset>()
-        .insert_resource(Terrain::new())
-        .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
-        .add_systems(Update, patrol_guards);
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        // `gt_npc` reads each guard's `GlobalTransform`, which only a
+        // transform plugin propagates from where the motor moved it.
+        TransformPlugin,
+    ))
+    // The guards' rigs are loaded, never watched: the trace reads their
+    // transforms, not their models.
+    .init_asset::<WorldAsset>()
+    .insert_resource(Terrain::new())
+    .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
+    add_guards(&mut app);
     app.world_mut()
         .run_system_once(spawn_guards)
         .expect("the guards spawn");
@@ -152,26 +165,115 @@ fn trace() -> Vec<Row> {
     rows
 }
 
-/// Compares a replayed row with the recording; today's code against its own
-/// recording is exact, so Task 4's baseline asks for equality.
-fn compare(golden: &Row, replayed: &Row) -> Result<(), String> {
-    if golden.frame != replayed.frame || golden.guard != replayed.guard {
-        return Err(format!(
-            "frame {} guard {} where the recording has frame {} guard {}",
-            replayed.frame, replayed.guard, golden.frame, golden.guard
-        ));
+/// One stretch of frames in which a guard stood: the first and last of them,
+/// and where it stood.
+#[derive(Clone, Copy, Debug)]
+struct Stand {
+    start: usize,
+    end: usize,
+    at: Vec2,
+}
+
+impl Stand {
+    /// How many frames it lasted, at the trace's frame rate.
+    fn frames(&self) -> usize {
+        self.end - self.start
     }
-    if golden.at != replayed.at {
-        return Err(format!(
-            "frame {} guard {}: at {:?} where the recording has {:?}",
-            replayed.frame, replayed.guard, replayed.at, golden.at
-        ));
+}
+
+/// The stretches of frames one guard stood through, in order, from rows kept
+/// every tenth frame and on every frame its walking changes: a run's first and
+/// last frame are always kept.
+fn stands(rows: &[Row], guard: usize) -> Vec<Stand> {
+    let mut stands: Vec<Stand> = Vec::new();
+    let mut standing: Option<Stand> = None;
+    for row in rows.iter().filter(|row| row.guard == guard) {
+        if row.moved {
+            stands.extend(standing.take());
+        } else if let Some(stand) = standing.as_mut() {
+            stand.end = row.frame;
+            stand.at = row.at;
+        } else {
+            standing = Some(Stand {
+                start: row.frame,
+                end: row.frame,
+                at: row.at,
+            });
+        }
     }
-    if golden.moved != replayed.moved {
-        return Err(format!(
-            "frame {} guard {}: moved {} where the recording has {}",
-            replayed.frame, replayed.guard, replayed.moved, golden.moved
-        ));
+    stands.extend(standing);
+    // One cut by the window's end is no rest to compare.
+    if stands.last().is_some_and(|stand| stand.end == FRAMES - 1) {
+        stands.pop();
+    }
+    stands
+}
+
+/// How far `at` lies from the line through `ends`, in metres.
+fn off_beat(ends: [Vec2; 2], at: Vec2) -> f32 {
+    let [a, b] = ends;
+    let along = b - a;
+    let length = along.length_squared();
+    if length == 0.0 {
+        return at.distance(a);
+    }
+    let t = ((at - a).dot(along) / length).clamp(0.0, 1.0);
+    at.distance(a + along * t)
+}
+
+/// Compares a replay with the recording, by the design's allowance for the
+/// `gt_npc` swap ("Proof of equality"): the same number of stands, in order;
+/// one stand's spot within [`SPOT`]; its length within [`STAND_SLACK`] frames;
+/// the k-th stand's first and last frame within k frames (k counts the beat
+/// ends reached before it); and every frame's spot within [`SPOT`] of the
+/// guard's beat. The crate takes a point the frame after a step lands on it and
+/// rests a frame longer, which is exactly this allowance.
+fn compare(beats: &[Beat], golden: &[Row], replayed: &[Row]) -> Result<(), String> {
+    for (guard, beat) in beats.iter().enumerate() {
+        let old = stands(golden, guard);
+        let new = stands(replayed, guard);
+        if old.len() != new.len() {
+            return Err(format!(
+                "guard {guard}: {} stands where the recording has {}",
+                new.len(),
+                old.len()
+            ));
+        }
+        for (k, (before, after)) in old.iter().zip(&new).enumerate() {
+            let spot = before.at.distance(after.at);
+            if spot > SPOT {
+                return Err(format!(
+                    "guard {guard} stand {k}: it stands at {:?} where the recording has {:?} ({spot} m)",
+                    after.at, before.at
+                ));
+            }
+            if before.frames().abs_diff(after.frames()) > STAND_SLACK {
+                return Err(format!(
+                    "guard {guard} stand {k}: {} frames where the recording has {}",
+                    after.frames(),
+                    before.frames()
+                ));
+            }
+            let late = after
+                .start
+                .abs_diff(before.start)
+                .max(after.end.abs_diff(before.end));
+            if late > k {
+                return Err(format!(
+                    "guard {guard} stand {k}: frames {}..{} where the recording has {}..{}",
+                    after.start, after.end, before.start, before.end
+                ));
+            }
+        }
+        for row in replayed.iter().filter(|row| row.guard == guard) {
+            let off = off_beat(beat.ends, row.at);
+            if off > SPOT {
+                return Err(format!(
+                    "guard {guard} at frame {}: {:?} is {off} m off its beat from {:?} to {:?}",
+                    row.frame, row.at, beat.ends[0], beat.ends[1]
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -217,14 +319,16 @@ fn guard_trace_matches_the_fixture() {
         })
         .collect();
     let replayed = trace();
-    assert_eq!(
-        recorded.len(),
-        replayed.len(),
-        "rows replayed against the recording at {path}"
-    );
-    for (golden, replayed) in recorded.iter().zip(&replayed) {
-        if let Err(difference) = compare(golden, replayed) {
-            panic!("guard trace differs from {path}: {difference}");
-        }
+    // The guards' beats, numbered as the trace numbers them: by their first
+    // end's (x, z), which is where each stood at frame 0.
+    let mut beats: Vec<Beat> = guards().collect();
+    beats.sort_by(|a, b| {
+        a.ends[0]
+            .x
+            .total_cmp(&b.ends[0].x)
+            .then(a.ends[0].y.total_cmp(&b.ends[0].y))
+    });
+    if let Err(difference) = compare(&beats, &recorded, &replayed) {
+        panic!("guard trace differs from {path}: {difference}");
     }
 }

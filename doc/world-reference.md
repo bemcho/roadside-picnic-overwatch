@@ -1425,7 +1425,11 @@ the stalker stands still.
   `--walk-arms` sets the walk clip's arm swing, `--armature` keeps a Tripo
   rig's own skeleton): two at each gate (the hangar yard's and the Institute's)
   pace a short beat beside the opening (the yard's whole gap, checkpoint and
-  lane), and five sentries walk short beats beside the two checkpoints. Each idles watching at either end of its beat.
+  lane), and five sentries walk short beats beside the two checkpoints. Each
+  idles watching at either end of its beat: a `WalkRoute` (`gt_npc`) that
+  rests 3-9 s at each end, chosen per guard and per end, walking at 1.2 m/s
+  and reaching every end to within 5 mm (`Npc::arrival`), its motor
+  (`move_guards`) ordered after the crate's steering.
 - **Townsfolk** (`src/world/townsfolk.rs`): fifteen New Harmont pedestrians
   (`assets/models/townsfolk/medium/`: a scientist, a factory worker and a
   construction worker, rigged like the guards; Idle is clip 1, Walk clip 4).
