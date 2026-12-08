@@ -18,7 +18,9 @@ use gt_cutscene::{
     CutsceneSystems, Outcome, PlayCutscene, SkipCutscene, StopCutscene,
 };
 
-use crate::player::{MoveOrder, OrbitCamera, Player, PlayerCamera, Respawn};
+use crate::player::{
+    MoveOrder, OrbitCamera, OrbitView, Player, PlayerCamera, Respawn, ViewRoam, recall,
+};
 use crate::states::{CutScene, InGamePhase, InputCapture};
 use crate::ui::text;
 use crate::world::{Indoors, Terrain, ViewFocus};
@@ -236,14 +238,20 @@ fn begin_cutscene(
 fn end_cutscene(
     mut commands: Commands,
     mut stops: MessageWriter<StopCutscene>,
-    mut cameras: Query<(Entity, &mut OrbitCamera, Option<&mut ColorGrading>)>,
+    mut cameras: Query<(
+        Entity,
+        &mut OrbitCamera,
+        &mut ViewRoam,
+        &mut OrbitView,
+        Option<&mut ColorGrading>,
+    )>,
 ) {
     // For a state left any other way than by the reel's end.
     stops.write(StopCutscene);
     commands.remove_resource::<Takes>();
-    for (camera, mut orbit, grading) in &mut cameras {
+    for (camera, mut orbit, mut roam, mut view, grading) in &mut cameras {
         commands.entity(camera).remove::<Indoors>();
-        orbit.recall();
+        recall(&mut roam, &mut orbit.0, &mut view);
         if let Some(mut grading) = grading {
             grading.global.post_saturation = 1.0;
             grading.global.exposure = 0.0;

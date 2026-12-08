@@ -114,3 +114,21 @@ suggested fix.
   by reading the code only; not reproduced.
 - **Fix:** set the rest only on the Rim scene's `CutsceneEnded` with `Finished`
   or `Skipped`.
+
+## `AGENTS.md` and `CLAUDE.md` have drifted apart
+
+- **What and how it shows:** the two agent guides differ by well over a hundred
+  lines, so an agent reading one misses rules or facts the other has.
+- **Where:** `AGENTS.md`, `CLAUDE.md`.
+- **Found:** 2026-12-08, moving the camera, guards and Arthur onto the template
+  crates (only `CLAUDE.md` was updated).
+- **Fix:** bring them in step, or make one point at the other.
+
+## Arthur's trace comparison would also accept a crawl turning into a stand
+
+- **What:** where the old Arthur's step was under 1 mm, any moving gait may
+  become `Idle`. Today's fixture only has `Walk` there; after a re-recording,
+  `Crawl` becoming `Idle` would pass.
+- **Where:** `src/story/expedition/arthur_trace.rs`, `compare`.
+- **Found:** 2026-12-08, review of the `gt_npc` swap.
+- **Fix:** allow only `Walk` to become `Idle`.

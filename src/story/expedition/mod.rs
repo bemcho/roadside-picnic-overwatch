@@ -10,10 +10,11 @@
 //! wakes at the hangar the next morning.
 
 mod arthur;
+#[cfg(test)]
+mod arthur_trace;
 mod legs;
 mod sacrifice;
 mod shots;
-mod trail;
 
 pub(crate) use arthur::Arthur;
 pub(crate) use legs::{Leg, Walk, borscht_door};
@@ -23,6 +24,7 @@ use bevy::gizmos::AppGizmoBuilder;
 use bevy::gizmos::config::{GizmoConfig, GizmoLineConfig};
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
+use gt_npc::Follow;
 
 use crate::player::{DeathPoseSystems, Player, Respawn};
 use crate::save::SaveRestored;
@@ -33,7 +35,6 @@ use crate::zone::{Anomaly, Cycle, GRINDER_REST, Spared};
 
 use super::{Chapter, Finished, cutscene};
 use legs::{WalkFacts, hour, next_leg};
-use trail::Trail;
 
 pub(crate) struct ExpeditionPlugin;
 
@@ -56,7 +57,6 @@ const TRAIL_DEPTH_BIAS: f32 = -0.01;
 impl Plugin for ExpeditionPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Walk>()
-            .init_resource::<Trail>()
             .add_message::<LegBegan>()
             .add_message::<sacrifice::Sacrifice>()
             .insert_gizmo_config(
@@ -71,27 +71,36 @@ impl Plugin for ExpeditionPlugin {
                 },
             )
             .add_systems(Startup, arthur::preload_arthur)
+            // His walking is `add_arthur`'s, held with the walk's own systems.
+            .configure_sets(
+                Update,
+                arthur::ArthurOrders.run_if(in_state(InGamePhase::Running)),
+            )
+            .configure_sets(
+                Update,
+                arthur::ArthurMotion.run_if(in_state(InGamePhase::Running)),
+            )
             .add_systems(
                 OnExit(CutScene::Playing),
                 (sacrifice::end_sacrifice, close_walk_scene).chain(),
             )
             .add_systems(
                 Update,
+                (end_on_restore, advance_walk, enter_leg, arthur::keep_arthur)
+                    .chain()
+                    .before(arthur::ArthurOrders)
+                    .run_if(in_state(InGamePhase::Running)),
+            )
+            .add_systems(
+                Update,
                 (
-                    end_on_restore,
-                    advance_walk,
-                    enter_leg,
-                    arthur::keep_arthur,
-                    arthur::order_arthur,
-                    arthur::record_trail,
-                    arthur::startle_arthur,
-                    arthur::move_arthur,
                     cue_leg_scene,
                     cue_sacrifice,
                     sacrifice::reach_grinder,
                     sacrifice::take_sacrifice,
                 )
                     .chain()
+                    .after(arthur::ArthurMotion)
                     .run_if(in_state(InGamePhase::Running)),
             )
             // Not only while running: under the pause menu he keeps his pose
@@ -107,6 +116,7 @@ impl Plugin for ExpeditionPlugin {
                     .before(TransformSystems::Propagate)
                     .run_if(in_state(AppState::InGame)),
             );
+        arthur::add_arthur(app);
     }
 }
 
@@ -173,7 +183,8 @@ fn enter_leg(
 fn end_on_restore(
     (mut restored, mut respawns): (MessageReader<SaveRestored>, MessageReader<Respawn>),
     mut walk: ResMut<Walk>,
-    mut trail: ResMut<Trail>,
+    mut commands: Commands,
+    arthurs: Query<Entity, With<Arthur>>,
     mut next: ResMut<NextState<Expedition>>,
 ) {
     let respawned = respawns.read().count() > 0;
@@ -183,7 +194,11 @@ fn end_on_restore(
     if respawned && walk.under_way() {
         *walk = Walk::starting();
     }
-    trail.cut();
+    // The trail goes with the follow: a load drops it, and `keep_follow` gives
+    // him a fresh one when the walk is followed again.
+    for arthur in &arthurs {
+        commands.entity(arthur).remove::<Follow>();
+    }
     next.set(Expedition::Off);
 }
 

@@ -250,8 +250,9 @@ all: nothing else reads an arrow's `just_pressed` while the map is open in
 only outside `Running`), so the map never touches `ButtonInput` and a press
 meant for a menu cannot be swallowed. The
 camera's own roam stands down behind the open map
-(`player/camera.rs::map_closed`, `pan_camera`'s run condition) and is ordered
-after the same `MapArrows` (`player/mod.rs`), so a held arrow
+(`player/camera.rs::map_closed`, the `OrbitCameraPan` run condition in
+`add_camera`) and is ordered
+after the same `MapArrows`, so a held arrow
 slides the map and never also pans the camera; the roam's own keys (P, C), the
 middle drag and the edge panning wait with it, and closing the map with an
 arrow still held roams from where the last slide stopped. The hint line under the map
@@ -1424,7 +1425,11 @@ the stalker stands still.
   `--walk-arms` sets the walk clip's arm swing, `--armature` keeps a Tripo
   rig's own skeleton): two at each gate (the hangar yard's and the Institute's)
   pace a short beat beside the opening (the yard's whole gap, checkpoint and
-  lane), and five sentries walk short beats beside the two checkpoints. Each idles watching at either end of its beat.
+  lane), and five sentries walk short beats beside the two checkpoints. Each
+  idles watching at either end of its beat: a `WalkRoute` (`gt_npc`) that
+  rests 3-9 s at each end, chosen per guard and per end, walking at 1.2 m/s
+  and reaching every end to within 5 mm (`Npc::arrival`), its motor
+  (`move_guards`) ordered after the crate's steering.
 - **Townsfolk** (`src/world/townsfolk.rs`): fifteen New Harmont pedestrians
   (`assets/models/townsfolk/medium/`: a scientist, a factory worker and a
   construction worker, rigged like the guards; Idle is clip 1, Walk clip 4).
@@ -3265,7 +3270,8 @@ the stalker stands still.
   `InGame`, so the game does not pause): a panel at the right, four small
   rows and one big, each the carried thing's title or "-", the footer naming
   Up/Down or Tab, U and J. While it is open the arrows
-  choose in it and do not roam the camera (`pan_camera`; the middle drag and
+  choose in it and do not roam the camera (`hold_arrows_for_inventory` takes
+  them out of the camera's controls; the middle drag and
   the screen edges still do); over the open map they stay the map's and only
   Tab chooses. I or Esc closes it
   (`toggle_pause` leaves Esc to it), and a pause, death or cut scene shuts it. Artifacts do not regrow yet (queued very low:
@@ -3707,29 +3713,34 @@ the stalker stands still.
     door on every `SaveRestored`, so he does not loiter at the Borscht through Chapter 1's
     evening scenes. He does no pathfinding and no climbing of his own: he stands on the
     rendered mesh or the top of whatever solid Red climbed (`support_height`).
-  - *Trail* (`trail.rs`): while `Walk::followed` (the briefing to the rim, while Arthur
-    walks behind Red) Red's ground position and gait are recorded every `STEP` 0.5 m into
-    a queue (`Trail`), forgotten after: down to the Sphere nobody is left to spend it
-    (test `the_trail_is_kept_only_while_arthur_follows`). Arthur walks it in order, keeping `FOLLOW_GAP` 10 m of it between himself
-    and Red (the distance to its first point plus its length) and stopping where he has
-    caught up; the points he passes are spent. He takes each point's gait (`follow_gait`:
-    crawling or prone is a crawl, running a run, walking, jumping and climbing a walk), at
-    Red's speed for it but at most `CATCH_UP` 4 m/s (crawl 0.7, walk 1.8, run 4.0, so a
-    running Red at 4.5 draws away). A safe line for Red is safe for Arthur but for the two
-    deliberate exceptions (the sleepers and the sent shimmer, below). The line
-    (`draw_trail`) is a gizmo linestrip from Arthur along the trail to Red (`TrailGizmos`:
+  - *Trail* (`gt_npc`'s `Follow`, `keep_follow`): while `Walk::followed` (the briefing
+    to the rim, while Arthur walks behind Red) Arthur follows Red with a
+    `Follow::new(red, FOLLOW_GAP 10).keep_to_trail().with_max_trail(f32::MAX)`, and it is
+    removed after: down to the Sphere nobody is left to spend it (test
+    `the_trail_is_kept_only_while_arthur_follows`). The crate records Red's ground
+    position every `STEP` 0.5 m and, with it, Red's `TrailMark` (`mark_red_trail` writes
+    his gait where he is now, before the crate reads his `GlobalTransform` and mark, so a
+    point and its mark come from the same frame). Keeping to the trail, Arthur walks
+    along its polyline by at most his pace times `dt`, never off it, and stands with the
+    10 m of it ahead (`CATCH_UP` `CLOSE_ENOUGH` 1 mm); the points he passes are spent. He
+    takes each point's gait (`Gait::from_mark`, then `follow_gait`: crawling or prone is a
+    crawl, running a run, walking, jumping and climbing a walk), at Red's speed for it but
+    at most `CATCH_UP` 4 m/s (crawl 0.7, walk 1.8, run 4.0, so a running Red at 4.5
+    draws away). A safe line for Red is safe for Arthur but for the two deliberate
+    exceptions (the sleepers and the sent shimmer, below). The line (`draw_trail`) is a
+    gizmo linestrip from Arthur along the follower's own trail to Red (`TrailGizmos`:
     1.5 px, depth bias -0.01, a faint warm white, srgba(0.9, 0.88, 0.7, 0.35), 0.1 m over
     `mesh_height_at`), drawn while `UnderWay`; its draped points are rebuilt only when the
-    trail gains or spends a point, as the order route's are. Tests
-    `the_trail_keeps_ten_metres_between_them`, `arthur_takes_the_gait_red_had_there`,
-    `he_stops_when_he_catches_up`, `arthur_walks_red_s_trail_in_the_world`.
+    trail gains or spends a point, as the order route's are. Test
+    `arthur_walks_red_s_trail_in_the_world`.
   - *Orders* (`order_arthur`, only while `UnderWay`): **X**, "Down!": he drops prone where
     he stands for `DOWN_SECONDS` 4 s, whatever the trail says, or gets up at a second X.
     **Z**, "Wait": he holds where he stands until Z again; while he waits, Red coming back
     within `CUT_REACH` 2 m of him cuts the trail, so it restarts from where he stands and
     Red can lead him a new line round a hazard that woke or drifted onto the old one
-    (`Trail::cut`; he stays waiting until Z). Z is ignored while he bolts. Test
-    `a_cut_trail_starts_again_from_him`.
+    (a fresh `Follow`; he stays waiting until Z). Both orders hold the follower
+    (`Follow::hold`), so his trail goes on growing while he stands and his stuck clock
+    does not run. Z is ignored while he bolts.
   - *Panic beats* (`PANIC_BEATS` in `zone/chapter_four.rs`, two, on the Ridge leg): once
     Arthur comes within `PANIC_REACH` 3 m of a beat's spot on the trail he bolts for its
     mark at `PANIC_SPEED` 4.5 m/s, leaving the trail: at 1900 m, into the heat patch's

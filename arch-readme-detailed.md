@@ -1853,23 +1853,36 @@ once with the Zone (not streamed), so `hide_claimed` sees it when a save loads i
 
 ### 7.1 One chain for everything the player controls
 
-`PlayerPlugin::build` (`player/mod.rs:147-204`) puts the player's frame in
-**one `.chain()` of 17 systems** in `Update`, under `InGamePhase::Running`
-(`mod.rs:166-182`):
+`PlayerPlugin::build` (`player/mod.rs`) puts the player's frame in
+**one `.chain()` of 14 systems** in `Update`, under `InGamePhase::Running`:
 
 ```mermaid
 flowchart LR
-    A["orbit_camera"] --> B["pan_camera"] --> C["issue_move_order"] --> D["replan_order"]
-    D --> E["respawn_player"] --> F["interact_vehicle"] --> G["move_player"]
-    G --> H["drive_vehicle"] --> I["steer_carrier"] --> J["pose_wheels"]
-    J --> K["sync_spotlight"] --> L["follow_player"] --> M["fit_view_to_zoom"]
-    M --> N["sync_order_markers"] --> O["animate_stalker"] --> P["pose_stalker_body"] --> Q["swing_coat"]
+    A["issue_move_order"] --> B["replan_order"]
+    B --> C["respawn_player"] --> D["interact_vehicle"] --> E["move_player"]
+    E --> F["drive_vehicle"] --> G["steer_carrier"] --> H["pose_wheels"]
+    H --> I["sync_spotlight"] --> J["sync_order_markers"]
+    J --> K["animate_stalker"] --> L["pose_stalker_body"] --> M["swing_coat"]
 ```
 
-Read the chain as input, then orders, then motion, then the camera that
-follows the motion, then the markers and the body pose that follow the camera.
-Any reordering changes one frame of lag somewhere, which is why it is one chain
-and not a set of `.after()` pairs.
+Read the chain as orders, then motion, then the markers and the body pose that
+follow them. Any reordering changes one frame of lag somewhere, which is why it
+is one chain and not a set of `.after()` pairs.
+
+The camera is `gt_camera`'s rig, wired by `camera::add_camera` in the same
+`Update`: `OrbitCameraMouse` (the right drag and the wheel) → `aim_focus` →
+`OrbitCameraPan` (the arrows, the middle drag and the window's edge, behind the
+closed map) → `settle_roam` (`OrbitCameraAdjust`) → `aim_view`, which runs after
+`move_player`, `drive_vehicle`, `steer_carrier` and `fly_galosh` and after the
+adjust hook → `OrbitCameraPlace` (the crate's shown view, then `floor_under_eye`
+in `OrbitCameraFloor`, then the placement) → `place_ears` → `fit_view_to_zoom`.
+The drags and the roam run before `issue_move_order`, so the stalker walks and
+steers by this frame's view; the aim runs after they move, so the view is on
+them the same frame. `OrbitCameraSystems` is held with `InGamePhase::Running`;
+`OrbitCameraMouse`, `OrbitCameraPan` and `OrbitCameraPlace` also with
+`CutScene::Off`, so a cut scene leaves the camera where it is. The crate's
+cursor system runs after the rig and outside its conditions, so a held rig frees
+the cursor.
 
 Outside the chain:
 
@@ -1879,7 +1892,7 @@ Outside the chain:
 | `drive_carrier` | Running | `.after(steer_carrier)` | The carrier's autopilot yields to a frame the stalker steered |
 | `run_carrier_tracks` | Running | `.after(drive_carrier)` | Tracks scroll from the frame's final speed |
 | `draw_order_route` | InGame | | The route line stays visible under the pause menu |
-| `grab_cursor_while_orbiting` | InGame | | |
+| `add_camera`'s rig (`gt_camera`), `aim_focus`, `settle_roam`, `aim_view`, `floor_under_eye`, `place_ears` | Running, and the input and placement sets `CutScene::Off` | the sets above, and the aim `.after(move_player, drive_vehicle, steer_carrier, fly_galosh)` | The view reads the stalker's move of this frame; the rig's own cursor system frees the cursor whenever the rig is held |
 | `despawn_player` | OnExit(InGame) | | Despawns Player, Camera, `Ears` and the Patrol only |
 
 ### 7.2 Core types
@@ -2214,13 +2227,33 @@ nose, and needs the car on the ground. Respawning while seated parks the car.
 
 ### 7.6 The camera
 
-- `orbit_camera`: wheel zoom x0.84 per notch, 6 m to 4,600 m; pitch log-
-  interpolated through 0.3, 0.98 and 1.4 rad, so zooming out also tilts toward
-  a map view. Right drag rotates.
-- `pan_camera`: arrow keys, middle drag and screen edges roam; P holds the view
-  (`roaming`), C returns to the stalker. Its run condition `map_closed` stops it
-  whole while the M map is open, which owns the arrows
-  (`ui/map_view.rs::scroll_map`), and it is ordered after the map's own key
+The input, the zoom pitch, the pans, the cursor grab, the follow lag and the
+ground clearance are `gt_camera`'s, set on the camera by `stalker_orbit`,
+`stalker_controls` and `stalker_view`; the crate's `arch-readme.md` has its
+settings. Roadside's own half:
+
+- `aim_focus` (after the mouse and the map's keys, before the pans, behind the
+  closed map): the orbit's focus starts at the roam point or the stalker's feet,
+  and P/C work here — P holds the view where it stands (`ViewRoam::free_focus`,
+  the HUD's free-camera banner reads it), C returns to the stalker. `ViewRoam::aimed`
+  records the point the pans started from, so `settle_roam` (in
+  `OrbitCameraAdjust`) can tell their move from the stalker's: a focus that
+  left the aim becomes the new roam point (the crate's `focus_bounds` already
+  clamped it to `TERRAIN_HALF_SIZE`).
+- `aim_view` (after the stalker's move): the focus is the roam point at
+  `mesh_height_at + 1.6`, or the stalker + 1.6 (2.1 seated); the lag is
+  `Lag { focus_rate: [22; 3], max_lag: 1.4, distance_rate: 14 }` on foot and
+  `[12, 7, 12]` seated.
+- `floor_under_eye` (`OrbitCameraFloor`): the terrain under `OrbitView::eye()`,
+  over its rendered surface; the view's clearance (0.5 m) lifts the eye.
+- `place_ears` (after the placement): `Ears` at `OrbitView::focus()` with the
+  camera's rotation.
+- `hold_arrows_for_inventory` takes the arrows out of the camera's `PanKeys`
+  while the carried list is open (the list has them then), and gives them back
+  when it closes; the middle drag and the edge pan still roam meanwhile, as
+  before. The pans' run condition `map_closed` stops them whole while the M map
+  is open, which owns the arrows
+  (`ui/map_view.rs::scroll_map`), and they are ordered after the map's own key
   systems (`ui::MapArrows`) so both read the open state the M toggle just
   settled: the opening frame slides the map, the closing one roams the camera.
   `MapArrows` itself stands down for a whole cut scene
@@ -2228,14 +2261,26 @@ nose, and needs the car on the ground. Respawning while seated parks the car.
   within it included: there the scene's own `PreUpdate` swallow has not run, so
   a held M or arrow could reopen and slide the map
   `OnEnter(CutScene::Playing)` had just closed.
-- `follow_player`: follow rate 22 on foot; (12, 7, 12) while driving; the lag is
-  capped at 1.4 m. It also poses `Ears` at the focus.
 - `fit_view_to_zoom`: far plane `max(CAMERA_FAR, 2.5 d + 800)`, sun shadow
   distance `clamp(2.5 d, 150, 3000)`.
 
+**Golden trace.** `src/player/camera_trace.rs` (test only) drives `add_camera`'s
+rig and Roadside's aim
+through the input plugin's own resources — wheel lines and pixels, a right drag
+with its press frame, a middle drag, both buttons at once, Shift on a right
+drag, arrows with the pointer in the window's edge, the map open and closed, a
+cut scene, a pause, P, C, a seated turn and a reset — with Red walking a fixed
+line under the camera, and records one row a frame (the orbit, the roam, the
+cursor, the placed camera and the ears) into
+`tests/fixtures/camera_trace.csv`: `record_camera_trace` writes it,
+`camera_trace_matches_the_fixture` reads it. The `gt_camera` swap reproduces
+it, save the one difference the design accepts: on the 30 frames a cut scene
+holds the rig (`CURSOR_FREED_FRAMES`, 237 to 266) the cursor is free, where the
+old code kept the right button's grab.
+
 **Why the ears are at the focus.** "Hears the Zone from the camera's focus, not
-from the raised camera itself" (`camera.rs:120`): zoomed out to the map, the
-camera is kilometres up.
+from the raised camera itself" (`Ears` in `camera.rs`): zoomed out to the map,
+the camera is kilometres up.
 
 ### 7.7 The Institute carrier
 
@@ -2452,7 +2497,7 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 | `reset_waves` (after `RestoreProgress`, before `launch_machines`) -> `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> (march_machines -> take_machines -> power_down_machines) -> keep_* -> fell_downed), dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, a machine is marched, then judged by the anomalies (`take_machines`), then stopped at the wall or when boxed in (`power_down_machines`) so a wreck an anomaly made wins over an ordinary stop (`machine_steps`, `world/wildlife.rs`), and `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
 | `animate_dogs` -> Bevy `AnimationSystems` -> `pose_dogs` -> `ground_fallen_dogs` | PostUpdate, InGame, before transform propagation | After mutant movement and downing: playback follows accepted travel; living and frozen fallen skins are grounded after the clip is evaluated |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
-| `patrol_guards -> animate_guards`; townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running | chains as listed (`world/mod.rs:247-264`) |
+| `move_guards` (`guards::add_guards`, after `NpcSystems`) -> `animate_guards` (`WorldPlugin`); townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running (`NpcSystems` and `guards::GuardSystems` both) | the guards' motor and clips run after `gt_npc` steered their beats this frame (`world/mod.rs`, `guards.rs`) |
 
 Creatures run in `PostUpdate`, after the stalker has moved in `Update`, so they
 react to this frame's position, and before transform propagation, so their
@@ -2460,6 +2505,29 @@ pose is drawn this frame. Mutant movement, anomaly casualties and falling are
 ordered with deferred insertions applied between them; the other motion systems
 remain independent, except the machines' own three steps (march, judge, power down), which are ordered. A machine sent by
 `launch_machines` this frame joins the march next frame (its spawn is a command).
+
+**The guards on `gt_npc`.** Each guard spawns with a `WalkRoute` over its beat
+(`Route::new(ends, Ends::BackAndForth)` with a rest at each end from `rests(i)`,
+the same `lattice_hash` per guard and per end as before, started resting at the
+first end with `pause`), an `Npc { arrival: Some(0.005), stop_gap: 0.0,
+..Npc::new(1.2, 1.2) }` (it reaches each end to within 5 mm, never waits) and a
+`Body` of its collider's radius. `Guard` keeps only `watch`. `move_guards`
+takes `NpcMove::velocity × dt` at `mesh_height_at` and turns toward `toward`
+while `NpcState::Walking`, else to watch; `animate_guards` and
+`attach_guard_animator` read `NpcState::Walking` for the walk clip.
+
+**The guards' golden trace.** `src/world/guard_trace.rs` (test only) spawns the
+real guards through `spawn_guards` and runs `add_guards`' walking for 3600
+frames, recording where each guard stands and whether it moved on every tenth
+frame and on every frame it starts or stops walking
+(`tests/fixtures/guard_trace.csv`, written by `record_guard_trace` and read by
+`guard_trace_matches_the_fixture`). The comparison is the design's allowance for
+the swap: the same number of stands in order, each stand's spot within 1 cm of
+the old one's, its length within 2 frames, the k-th stand's first and last frame
+within k frames (k counts the beat ends reached before it), and every frame
+within 1 cm of the guard's beat. The crate takes a point the frame after a step
+lands on it, so a rest is a frame or two longer; a 0.005 m `arrival` keeps the
+guards reaching the very ends of their beats.
 
 ### 9.2 Wildlife rigs
 
@@ -2969,7 +3037,7 @@ writing the view only when it moves. It takes no key -- nothing else reads an
 arrow's `just_pressed` while the map is open in `Running` -- so the map never
 touches `ButtonInput`. A left drag on the sheet no longer slides it; it draws
 with the pen (`ui/map_pen.rs`, below). The camera's roam stands down behind the open map
-(`camera::map_closed`, `pan_camera`'s run condition) and is ordered after the
+(`camera::map_closed`, `OrbitCameraPan`'s run condition) and is ordered after the
 same `MapArrows`, so the same held arrow never does both, and the toggle, the
 slide and the roam agree on the open state in every frame. `map_pins::map_input`
 runs in
@@ -3242,8 +3310,8 @@ Why it is built this way:
   `solidify_landed_stones`).
   The list (`ui/inventory.rs`) is `InventoryView`, a sub-state of
   `InGame` apart from `InGamePhase` so the game runs on under it;
-  `toggle_pause` ignores an Esc while it is open, and `pan_camera` leaves it
-  the arrows. The save's `carried` line
+  `toggle_pause` ignores an Esc while it is open, and
+  `hold_arrows_for_inventory` keeps it the arrows. The save's `carried` line
   restores through `FromIterator<Collectible>`, which re-checks the slots.
   The hangar's stash (`zone/locker.rs`) holds a second list, `Stored` (64 at
   most, the `stashed` line); F at the locker moves things between it and
@@ -3342,9 +3410,10 @@ draws the letterbox and writes `CutsceneEnded`. The game's `Shot` wraps the
 reel's with `drain` and `indoors`. For the bald it
 also writes `ThrowNut`; for the epilogue it surveys the Borscht, so the fog of
 war does not hide it. `CutScene` is a state, not a flag, because three
-plugins gate on it: `PlayerPlugin` runs `orbit_camera`, `pan_camera` and
-`follow_player` only while `Off`, so the reel and then `film` alone write the
-camera and `ViewFocus` transforms; `UiPlugin` hides and shows `UiRoot` on its
+plugins gate on it: the camera's input sets (`OrbitCameraMouse`,
+`OrbitCameraPan`), `aim_focus` and its placement (`OrbitCameraPlace`, with
+`aim_view` and `place_ears`) run only while `Off`, so the reel and then `film`
+alone write the camera and `ViewFocus` transforms; `UiPlugin` hides and shows `UiRoot` on its
 transitions; the story panel hides on entry and `update_story_hud` waits for
 `Off`. `swallow_input` runs in `PreUpdate` after `InputSystems` and resets
 every pressed key but F12, N, F5 (and all mouse buttons), so the game's
@@ -3438,12 +3507,13 @@ flowchart TD
         RM -->|"scene over and Arthur gone"| SP["Sphere<br/>clock released"]
         SP -->|"within 6 m of the pool"| DN["Done<br/>last words, Finished gains 4,<br/>Expedition::Off, then Respawn at 08:00"]
     end
-    subgraph FOLLOW["Each Running frame: Arthur follows Red"]
+    subgraph FOLLOW["Each Running frame: Arthur follows Red through gt_npc"]
         direction LR
-        OA["order_arthur<br/>X: Down 4 s, Z: Wait,<br/>Red within 2 m of a waiting Arthur: cut"] --> TR[("Trail<br/>Red's xz and gait<br/>every 0.5 m")]
-        RT["record_trail"] --> TR
-        TR --> MV["move_arthur<br/>a bolt, else the order, else take_step:<br/>keep 10 m of trail, at most 4 m/s"]
+        OA["order_arthur<br/>X: Down 4 s, Z: Wait,<br/>Red within 2 m of a waiting Arthur: a fresh Follow"] --> TR[("Follow<br/>Red's xz and TrailMark<br/>every 0.5 m")]
+        RT["mark_red_trail"] --> TR
+        TR --> MV["move_arthur<br/>a bolt, else NpcMove: on the trail,<br/>10 m behind, at most 4 m/s"]
         SA["startle_arthur<br/>a beat's spot on the Ridge"] --> MV
+        ST2["steer_arthur<br/>hold on Wait, Down or a bolt;<br/>walk = run = pace(gait ahead)"] --> TR
     end
     subgraph LOSS["A death on the walk"]
         direction LR
@@ -3476,18 +3546,25 @@ boolean resource. It begins in `enter_leg(Staging)` and ends in
 `enter_leg(Done)` or `end_on_restore`, never by a timer. (Commits `14dc45b`,
 `7b1f6fa`.)
 
-**One chain, in this order** (`ExpeditionPlugin::build`, `.chain()` in
-`Running`): `end_on_restore` first, so a load or a respawn clears `UnderWay`
-and cuts the trail before the walk reads anything (a load puts Red at the door,
-so the walk re-enters `Staging` within a frame and `record_trail`, which cuts
-only while Arthur is not following, would otherwise keep the fatal try's points for the new
-Arthur to walk to; a respawn with no save to load also sets `Walk::starting()`); `advance_walk` (the pure `next_leg` over `WalkFacts`: Red's
-position, Arthur's if he is there, whether Chapter 1 is done, whether the leg's
-scene is over); `enter_leg` (once per leg, keyed by `Walk::entered`, so a
-restored save never replays a scene: `Walk::finished()` sets `entered`);
-`keep_arthur`; `order_arthur`; `record_trail`; `startle_arthur`; `move_arthur`
-(after `record_trail`, so he sees Red's newest point); `cue_leg_scene` (reads
-`LegBegan`, written by `enter_leg` the same frame) and `cue_sacrifice`.
+**Two groups around `gt_npc`** (`ExpeditionPlugin::build`, all in `Running`).
+First, chained: `end_on_restore`, so a load or a respawn clears `UnderWay` and
+drops Arthur's follow before the walk reads anything (a load puts Red at the
+door, so the walk re-enters `Staging` within a frame; a respawn with no save to
+load also sets `Walk::starting()`); `advance_walk` (the pure `next_leg` over
+`WalkFacts`: Red's position, Arthur's if he is there, whether Chapter 1 is done,
+whether the leg's scene is over); `enter_leg` (once per leg, keyed by
+`Walk::entered`, so a restored save never replays a scene: `Walk::finished()`
+sets `entered`); `keep_arthur`. Then `arthur::add_arthur`'s two sets,
+`ArthurOrders` before `NpcSystems` and `ArthurMotion` after it: `keep_follow`
+(a `Follow` only while `Walk::followed`), `order_arthur`, `startle_arthur`,
+`steer_arthur` (the hold, the pace of the gait ahead) and `mark_red_trail`
+(Red's `TrailMark` from his gait) before the crate steers and records the
+crate's trail; `move_arthur` after it, so his motor reads this frame's
+`NpcMove` and state. Then `cue_leg_scene` (reads `LegBegan`, written by
+`enter_leg` the same frame) and `cue_sacrifice`, after `move_arthur`.
+`NpcSystems` itself is held with `Running` and ordered before
+`player::PlayerMotion` (`move_player`), so the crate reads Red's
+`GlobalTransform` and mark from the frame before his move.
 `animate_arthur` and `draw_trail` run in any `InGame` phase, so a pause keeps
 his pose and the trail its line; `pose_arthur` writes his local transforms in
 `PostUpdate` before `Propagate`, as every rendered child does.
@@ -3512,25 +3589,43 @@ resource, not the `Expedition` state: `enter_leg` holds the clock and sets
 `StateTransition`, and an unordered `hold_clock` reading `Off` in between
 released the briefing's hold for the whole Staging leg.
 
-**Arthur follows a recorded trail, not a path.** `record_trail` appends Red's xz
-and gait every `STEP` 0.5 m while `Walk::followed` (Staging to Rim, while Arthur
-walks behind Red) and clears it otherwise, so the Sphere leg, with Arthur gone,
-grows no trail nobody spends.
-`Trail::take_step` moves Arthur along the queue by at most `pace(gait) * dt` and
-only while `distance to the first point + length` exceeds `FOLLOW_GAP` 10 m,
-spending the points he passes; the gait is the one Red had at that point
-(`follow_gait`), his speed Red's for it capped at `CATCH_UP` 4 m/s, so a running
-Red (4.5) draws away and Arthur never catches up by cheating. No pathfinding is
-the point: the trail is ground Red's body stood on, so a line safe for Red is
-safe for Arthur with no search of his own, and the player sees exactly what he
-will walk (`draw_trail`, a gizmo line rebuilt only when the trail gains or
-spends a point). `move_arthur` grounds him on `mesh_height_at` or the top of
-whatever solid Red climbed (`support_height`). `Order::Wait` and `Trail::cut`
-are the recovery for a hazard that woke or drifted onto the old trail:
-`order_arthur` cuts the trail while he waits and Red is within `CUT_REACH` 2 m,
-and the next recorded point starts it again from where he stands.
-(`a_cut_trail_starts_again_from_him`, `arthur_walks_red_s_trail_in_the_world`,
-commit `5dfd21b`.)
+**Arthur follows a recorded trail, not a path.** `gt_npc`'s `Follow`
+(`keep_follow`: `Follow::new(red, FOLLOW_GAP 10).keep_to_trail().with_max_trail(f32::MAX)`)
+exists only while `Walk::followed` (Staging to Rim, while Arthur walks behind
+Red), so the Sphere leg, with Arthur gone, grows no trail nobody spends. The
+crate records Red's xz every `STEP` 0.5 m with the `TrailMark` beside it —
+Red's gait, written by `mark_red_trail` before the crate reads his
+`GlobalTransform`, so a point and its mark come from the same frame.
+`Trail::walk` moves Arthur along the polyline by at most `pace(gait) * dt`,
+never off it, and only while more than `FOLLOW_GAP` 10 m of it lies ahead,
+spending the points it passes; the gait is the one Red had at the point he heads
+for (`Gait::from_mark` then `follow_gait`), his speed Red's for it capped at
+`CATCH_UP` 4 m/s, so a running Red (4.5) draws away and Arthur never catches up
+by cheating. No pathfinding is the point: the trail is ground Red's body stood
+on, so a line safe for Red is safe for Arthur with no search of his own, and the
+player sees exactly what he will walk (`draw_trail`, a gizmo line rebuilt only
+when the trail gains or spends a point). `move_arthur` grounds him on
+`mesh_height_at` or the top of whatever solid Red climbed (`support_height`).
+`Order::Wait` and the cut are the recovery for a hazard that woke or drifted
+onto the old trail: both orders hold him (`Follow::hold`, which keeps the trail
+growing and his stuck clock stopped), and `order_arthur` inserts a fresh
+`Follow` while he waits and Red is within `CUT_REACH` 2 m, so it starts again
+from where Red stands. He has no stuck end (`Npc::stuck_s = f32::MAX`) and no
+trail limit (`with_max_trail(f32::MAX)`), the design's "no behaviour change".
+(`arthur_walks_red_s_trail_in_the_world`, commit `5dfd21b`.)
+
+**Arthur's golden trace.** `src/story/expedition/arthur_trace.rs` (test only)
+runs `add_arthur`'s systems around `gt_npc`'s steering over a scripted walk —
+every gait, Wait and the cut, Down, and a heeded bolt at the first panic beat —
+and records Arthur's place and gait every frame
+(`tests/fixtures/arthur_trace.csv`, written by `record_arthur_trace` and read
+by `arthur_trace_matches_the_fixture`). The comparison is the design's
+allowance: Arthur within 1 cm every frame, and the same gait, save one way
+round: where the old Arthur showed a walking gait while stepping under 1 mm (a
+rounding error short of the gap), the crate counts him caught up and he stands
+`Idle`. Red's move is the script system after `move_arthur`, in
+`PlayerMotion`, so the trail records where he stood the frame before — the
+order the crate keeps.
 
 **The panic beats are certain death unless heeded.** At each of `PANIC_BEATS`
 (two, on the Ridge; spots on the track, marks 1.5 m inside a hazard) Arthur
@@ -3746,7 +3841,7 @@ footprints.)
 
 | Constant | Value | Where | Why |
 |---|---|---|---|
-| `STEP`, `FOLLOW_GAP` | 0.5 m, 10 m | `trail.rs` | ten steps behind, a point every half metre |
+| `STEP`, `FOLLOW_GAP` | 0.5 m, 10 m | `gt_npc`'s `Trail`, `arthur.rs` | ten steps behind, a point every half metre |
 | `CATCH_UP` | 4 m/s | `arthur.rs` | no catch-up beyond it, so a running Red (4.5) draws away |
 | `CUT_REACH`, `DOWN_SECONDS` | 2 m, 4 s | `arthur.rs` | the trail restarts only when Red comes back; "Down!" is short |
 | `HEED_SECONDS`, `PANIC_SPEED`, `PANIC_REACH` | 1.5 s, 4.5 m/s, 3 m | `arthur.rs` | 6.75 m of run the player can stop; the beat fires within 3 m of its spot |

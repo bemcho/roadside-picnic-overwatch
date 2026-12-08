@@ -1035,7 +1035,7 @@ pub(crate) fn steer_carrier(
     if autopilot.is_none()
         && let Ok(mut orbit) = cameras.single_mut()
     {
-        orbit.record_turn(turned);
+        orbit.0.add_turn(turned);
     }
 }
 

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
+use gt_npc::{Body, Ends, Npc, NpcMove, NpcPlugin, NpcState, NpcSystems, Route, WalkRoute};
 
 use crate::assets::{GUARDS, PreloadedAssets};
 
@@ -53,22 +54,22 @@ const BODY: &[Pillar] = &[Pillar {
 #[derive(Component, Debug)]
 #[require(Unclimbable)]
 pub(super) struct Guard {
-    beat: [Vec2; 2],
-    /// The end it walks toward, or stands at while resting.
-    toward: usize,
-    /// Seconds left to stand still.
-    rest: f32,
-    /// How long it stands at each end.
-    rests: [f32; 2],
     /// Where it looks while standing: across the opening.
     watch: Vec2,
 }
 
-impl Guard {
-    fn walking(&self) -> bool {
-        self.rest <= 0.0
-    }
+/// One soldier's beat: the two ends it paces between, and where it looks while
+/// standing at them.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Beat {
+    pub(super) ends: [Vec2; 2],
+    watch: Vec2,
 }
+
+/// The guards' motor and clips, held with `gt_npc`'s steering: a motor that
+/// stops while the crate runs would walk them through a pause.
+#[derive(SystemSet, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) struct GuardSystems;
 
 /// Each rig's animation graph, with its idle and walk nodes.
 #[derive(Resource)]
@@ -83,14 +84,11 @@ pub(super) struct GuardAnimator {
 
 /// Two guards for an opening `half` meters wide either side of `center` in a
 /// wall running `along`: their beats lie on the `out` side, one either side.
-fn post(center: Vec2, half: f32, along: Vec2, out: Vec2) -> [Guard; 2] {
+fn post(center: Vec2, half: f32, along: Vec2, out: Vec2) -> [Beat; 2] {
     [-1.0, 1.0].map(|side| {
         let start = center + along * side * (half + BEAT_START) + out * BEAT_OUT;
-        Guard {
-            beat: [start, start + along * side * BEAT_LENGTH],
-            toward: 1,
-            rest: 0.0,
-            rests: [REST.0; 2],
+        Beat {
+            ends: [start, start + along * side * BEAT_LENGTH],
             watch: -along * side,
         }
     })
@@ -98,19 +96,16 @@ fn post(center: Vec2, half: f32, along: Vec2, out: Vec2) -> [Guard; 2] {
 
 /// A sentry pacing `SENTRY_BEAT` from `at` along `along`, watching `watch`
 /// from either end.
-fn sentry(at: Vec2, along: Vec2, watch: Vec2) -> Guard {
-    Guard {
-        beat: [at, at + along * SENTRY_BEAT],
-        toward: 1,
-        rest: 0.0,
-        rests: [REST.0; 2],
+fn sentry(at: Vec2, along: Vec2, watch: Vec2) -> Beat {
+    Beat {
+        ends: [at, at + along * SENTRY_BEAT],
         watch,
     }
 }
 
 /// Every guard: outside the yard's gate, on Harmont's side of the Perimeter
 /// gate, and the sentries by the two checkpoints, clear of the patrol's lanes.
-fn guards() -> impl Iterator<Item = Guard> {
+pub(super) fn guards() -> impl Iterator<Item = Beat> {
     let posts = [
         post(YARD_GAP.0, YARD_GAP.1, Vec2::X, Vec2::Y),
         post(PERIMETER_GATE, PERIMETER_GATE_HALF, Vec2::Y, Vec2::X),
@@ -133,6 +128,12 @@ fn guards() -> impl Iterator<Item = Guard> {
         sentry(CHECKPOINT + Vec2::new(7.5, -5.0), Vec2::NEG_Y, Vec2::NEG_X),
     ];
     posts.into_iter().flatten().chain(sentries)
+}
+
+/// How long guard `i` stands at each end of its beat, in seconds: each guard
+/// keeps its own time, so the two at a post fall out of step.
+fn rests(i: usize) -> [f32; 2] {
+    [1, 2].map(|n| lerp(REST.0, REST.1, lattice_hash(i as i32, n, 0x6A4D)))
 }
 
 fn heading(direction: Vec2) -> Quat {
@@ -173,18 +174,28 @@ pub(super) fn spawn_guards(
     server: Res<AssetServer>,
     terrain: Res<Terrain>,
 ) {
-    for (i, mut guard) in guards().enumerate() {
-        let at = guard.beat[0];
-        // Each guard keeps its own time, so the two at a post fall out of step.
-        guard.rests = [1, 2].map(|n| lerp(REST.0, REST.1, lattice_hash(i as i32, n, 0x6A4D)));
-        guard.rest = guard.rests[0];
+    for (i, beat) in guards().enumerate() {
+        let at = beat.ends[0];
+        let [first, last] = rests(i);
+        let route = Route::new(
+            beat.ends.iter().map(|end| end.to_array()).collect(),
+            Ends::BackAndForth,
+        )
+        .and_then(|route| route.with_rest_at(0, first))
+        .and_then(|route| route.with_rest_at(1, last))
+        .expect("a guard's beat is two points with a rest at each");
+        // Today's start: resting at the beat's first end.
+        let (mut walk, _) = WalkRoute::part_way(route, 0.0);
+        walk.pause(first);
+        let pose = Transform::from_xyz(at.x, terrain.mesh_height_at(at), at.y)
+            .with_rotation(heading(beat.watch))
+            .with_scale(Vec3::splat(MODEL_SCALE));
         let model = i % GUARDS.len();
         commands
             .spawn((
                 Name::new("Guard"),
-                Transform::from_xyz(at.x, terrain.mesh_height_at(at), at.y)
-                    .with_rotation(heading(guard.watch))
-                    .with_scale(Vec3::splat(MODEL_SCALE)),
+                pose,
+                GlobalTransform::from(pose),
                 WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(GUARDS[model]))),
                 detail_range(150.0, 20.0),
                 Collider(BODY),
@@ -194,11 +205,38 @@ pub(super) fn spawn_guards(
                     height: 1.9,
                 },
                 GuardModel(model),
-                guard,
+                Guard { watch: beat.watch },
+                guard_npc(),
+                Body {
+                    radius: BODY[0].radius,
+                    tags: 0,
+                },
+                walk,
                 WorldRoot,
             ))
             .observe(range_scene_meshes)
             .observe(attach_guard_animator);
+    }
+}
+
+/// The guards' walking: `gt_npc` steers each beat and the motor moves them.
+/// Kept apart from `WorldPlugin` so the golden trace runs it without the world
+/// and the rigs; the clips are registered there, and so is holding
+/// `NpcSystems` and [`GuardSystems`] with `InGamePhase::Running`.
+pub(super) fn add_guards(app: &mut App) {
+    app.add_plugins(NpcPlugin::new())
+        .add_systems(Update, move_guards.after(NpcSystems).in_set(GuardSystems));
+}
+
+/// How a guard is steered along its beat.
+fn guard_npc() -> Npc {
+    Npc {
+        // Reaches each end as today: a guard came within a step of it and
+        // stood on it, never short by its body's radius.
+        arrival: Some(0.005),
+        // Never waits for anyone: it has a beat to pace.
+        stop_gap: 0.0,
+        ..Npc::new(WALK_SPEED, WALK_SPEED)
     }
 }
 
@@ -211,11 +249,11 @@ fn attach_guard_animator(
     ready: On<WorldInstanceReady>,
     mut commands: Commands,
     animations: Res<GuardAnimations>,
-    guards: Query<(&Guard, &GuardModel)>,
+    guards: Query<(&Guard, &GuardModel, Option<&NpcState>)>,
     children: Query<&Children>,
     mut players: Query<&mut AnimationPlayer>,
 ) {
-    let Ok((guard, model)) = guards.get(ready.entity) else {
+    let Ok((_, model, state)) = guards.get(ready.entity) else {
         return;
     };
     let Some((graph, [idle, walk])) = animations.0.get(model.0) else {
@@ -226,7 +264,7 @@ fn attach_guard_animator(
             continue;
         };
         let mut transitions = AnimationTransitions::new();
-        let walking = guard.walking();
+        let walking = state.is_some_and(|state| *state == NpcState::Walking);
         let node = if walking { *walk } else { *idle };
         transitions
             .play(&mut animation_player, node, Duration::ZERO)
@@ -243,34 +281,27 @@ fn attach_guard_animator(
     }
 }
 
-/// Walks each guard along its beat over the rendered ground, turning at the
-/// ends to watch the opening for a while.
-pub(super) fn patrol_guards(
+/// Walks each guard where `gt_npc` steered it this frame, over the rendered
+/// ground, turning toward the point it heads for while walking and to watch
+/// the opening while it stands.
+pub(super) fn move_guards(
     time: Res<Time>,
     terrain: Res<Terrain>,
-    mut guards: Query<(&mut Guard, &mut Transform)>,
+    mut guards: Query<(&Guard, &NpcMove, &NpcState, &mut Transform)>,
 ) {
     let dt = time.delta_secs();
     let turn = 1.0 - (-TURN_RATE * dt).exp();
-    for (mut guard, mut transform) in &mut guards {
+    for (guard, wanted, state, mut transform) in &mut guards {
         let at = transform.translation.xz();
-        let facing = if guard.walking() {
-            let target = guard.beat[guard.toward];
-            let to = target - at;
-            let step = WALK_SPEED * dt;
-            let next = if to.length() <= step {
-                guard.rest = guard.rests[guard.toward];
-                guard.toward = 1 - guard.toward;
-                target
-            } else {
-                at + to.normalize() * step
-            };
-            transform.translation = next.extend(terrain.mesh_height_at(next)).xzy();
-            to
+        let facing = if *state == NpcState::Walking {
+            wanted.toward.map_or(guard.watch, |toward| toward - at)
         } else {
-            guard.rest -= dt;
             guard.watch
         };
+        let next = at + wanted.velocity * dt;
+        if next != at {
+            transform.translation = next.extend(terrain.mesh_height_at(next)).xzy();
+        }
         if let Some(direction) = facing.try_normalize() {
             transform.rotation = transform.rotation.slerp(heading(direction), turn);
         }
@@ -280,7 +311,7 @@ pub(super) fn patrol_guards(
 /// Cross-fades each guard between standing and walking.
 pub(super) fn animate_guards(
     animations: Res<GuardAnimations>,
-    guards: Query<(&Guard, &GuardModel)>,
+    guards: Query<(&GuardModel, &NpcState)>,
     mut animators: Query<(
         &mut GuardAnimator,
         &mut AnimationPlayer,
@@ -288,10 +319,10 @@ pub(super) fn animate_guards(
     )>,
 ) {
     for (mut animator, mut animation_player, mut transitions) in &mut animators {
-        let Ok((guard, model)) = guards.get(animator.guard) else {
+        let Ok((model, state)) = guards.get(animator.guard) else {
             continue;
         };
-        let walking = guard.walking();
+        let walking = *state == NpcState::Walking;
         if walking == animator.walking {
             continue;
         }
@@ -323,7 +354,7 @@ mod tests {
         for (checkpoint, count) in [(PERIMETER_CHECKPOINT, 3), (CHECKPOINT, 2)] {
             let near = all[4..]
                 .iter()
-                .filter(|guard| guard.beat[0].distance(checkpoint) < 12.0)
+                .filter(|guard| guard.ends[0].distance(checkpoint) < 12.0)
                 .count();
             assert_eq!(near, count, "sentries at {checkpoint}");
         }
@@ -331,7 +362,7 @@ mod tests {
             let near: Vec<_> = all[..4]
                 .iter()
                 .filter(|guard| {
-                    guard.beat[0].distance(opening) < half + BEAT_START + BEAT_OUT + 1.0
+                    guard.ends[0].distance(opening) < half + BEAT_START + BEAT_OUT + 1.0
                 })
                 .collect();
             assert_eq!(near.len(), 2, "guards at {opening}");
@@ -345,7 +376,7 @@ mod tests {
         let terrain = Terrain::new();
         for guard in guards() {
             for i in 0..=10 {
-                let at = guard.beat[0].lerp(guard.beat[1], i as f32 / 10.0);
+                let at = guard.ends[0].lerp(guard.ends[1], i as f32 / 10.0);
                 assert!(!in_zone(at), "guard in the Zone at {at}");
                 assert!(!near_wall_or_checkpoint(at, 0.5), "guard in a wall at {at}");
                 assert!(!sites::clear_footprint(at, 0.5), "guard on a site at {at}");
@@ -357,18 +388,37 @@ mod tests {
     #[test]
     fn a_guard_paces_its_beat_and_rests_at_the_ends() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, bevy::transform::TransformPlugin))
             .insert_resource(Terrain::new())
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 20,
-            )))
-            .add_systems(Update, patrol_guards);
-        let [mut guard, _] = post(YARD_GAP.0, YARD_GAP.1, Vec2::X, Vec2::Y);
-        let start = guard.beat[0];
-        guard.rest = 0.0;
+            )));
+        add_guards(&mut app);
+        let [beat, _] = post(YARD_GAP.0, YARD_GAP.1, Vec2::X, Vec2::Y);
+        let start = beat.ends[0];
+        // The ends' own rests, but walking at once: today's start is resting at
+        // the first end, and this test wants the walk to begin on frame 0.
+        let route = Route::new(
+            beat.ends.iter().map(|end| end.to_array()).collect(),
+            Ends::BackAndForth,
+        )
+        .and_then(|route| route.resting(REST.0))
+        .expect("a guard's beat is two points with a rest at each");
+        let (walk, _) = WalkRoute::part_way(route, 0.0);
+        let pose = Transform::from_translation(start.extend(0.0).xzy());
         let id = app
             .world_mut()
-            .spawn((guard, Transform::from_translation(start.extend(0.0).xzy())))
+            .spawn((
+                Guard { watch: beat.watch },
+                guard_npc(),
+                Body {
+                    radius: BODY[0].radius,
+                    tags: 0,
+                },
+                walk,
+                pose,
+                GlobalTransform::from(pose),
+            ))
             .id();
         let mut rested = false;
         let mut farthest = 0.0_f32;
@@ -377,7 +427,7 @@ mod tests {
             let world = app.world();
             let at = world.get::<Transform>(id).expect("guard").translation.xz();
             farthest = farthest.max(at.distance(start));
-            rested |= !world.get::<Guard>(id).expect("guard").walking();
+            rested |= *world.get::<NpcState>(id).expect("guard") == NpcState::Resting;
         }
         assert!(rested);
         assert!((farthest - BEAT_LENGTH).abs() < 0.1, "walked {farthest} m");

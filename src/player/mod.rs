@@ -3,6 +3,8 @@
 pub(crate) mod actions;
 mod animation;
 mod camera;
+#[cfg(test)]
+mod camera_trace;
 mod death;
 pub(crate) mod effort;
 pub(crate) mod lamps;
@@ -31,6 +33,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureUsages;
 use gt_cutscene::CutsceneCamera;
+use gt_npc::TrailMark;
 
 use crate::assets::STALKER_MODEL;
 use crate::states::{AppState, CutScene, InGamePhase, InputCapture};
@@ -50,11 +53,11 @@ use animation::{
     prepare_stalker_animations, remember_stalker_pose, resume_stalker_animation, swing_coat,
     synchronize_stalker_transitions, tag_death_rig,
 };
-pub(crate) use camera::OrbitCamera;
 use camera::{
-    Ears, LOOK_HEIGHT, fit_view_to_zoom, follow_player, grab_cursor_while_orbiting, map_closed,
-    orbit_camera, pan_camera,
+    Ears, LOOK_HEIGHT, add_camera, heading as camera_heading, reset_heading, stalker_controls,
+    stalker_orbit, stalker_view,
 };
+pub(crate) use camera::{OrbitCamera, OrbitView, ViewRoam, recall};
 pub(crate) use death::{DeathOutcome, Maimed, Unreported, begin_dying, dying, motion, outcome};
 #[cfg(test)]
 pub(crate) use death::{recover_the_dead, report_deaths, start_dying, tick_death_clock};
@@ -272,9 +275,14 @@ pub struct Died {
 #[derive(Message)]
 pub struct Respawn;
 
+/// The stalker's own move, in `Update`: `gt_npc` steers the walkers before it,
+/// so a trail point and the mark beside it come from the same frame.
+#[derive(SystemSet, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct PlayerMotion;
+
 /// Tags the camera that follows the stalker.
 #[derive(Component)]
-#[require(OrbitCamera, CutsceneCamera)]
+#[require(OrbitCamera, ViewRoam, CutsceneCamera)]
 pub struct PlayerCamera;
 
 /// Everything spawned by [`spawn_player`] and torn down by [`despawn_player`].
@@ -304,29 +312,17 @@ impl Plugin for PlayerPlugin {
             .add_systems(
                 Update,
                 (
-                    orbit_camera.run_if(in_state(CutScene::Off)),
-                    // The open map owns the arrows (`camera::map_closed`),
-                    // and the slide and this roam are ordered after the same
-                    // toggle (`ui::MapArrows`), so a held arrow slides the map
-                    // or roams the camera in a frame, never both and never
-                    // neither.
-                    pan_camera
-                        .run_if(in_state(CutScene::Off))
-                        .run_if(map_closed)
-                        .after(crate::ui::MapArrows),
                     issue_move_order,
                     replan_order,
                     respawn_player,
                     interact_vehicle,
-                    move_player,
+                    move_player.in_set(PlayerMotion),
                     drive_vehicle,
                     steer_carrier,
                     fly_galosh,
                     pose_wheels,
                     sync_spotlight,
                     lamps::light_night_lamps,
-                    follow_player.run_if(in_state(CutScene::Off)),
-                    fit_view_to_zoom,
                     sync_order_markers,
                     prepare_stalker_animations,
                     animate_stalker.after(crate::zone::PickupSystems),
@@ -426,8 +422,8 @@ impl Plugin for PlayerPlugin {
             .add_systems(OnEnter(InGamePhase::Paused), pause_stalker_animation)
             .add_systems(OnExit(InGamePhase::Paused), resume_stalker_animation)
             .add_systems(OnEnter(InGamePhase::Dead), pause_stalker_animation)
-            .add_systems(OnExit(InGamePhase::Dead), resume_stalker_animation)
-            .add_systems(Update, grab_cursor_while_orbiting);
+            .add_systems(OnExit(InGamePhase::Dead), resume_stalker_animation);
+        add_camera(app);
     }
 }
 
@@ -454,6 +450,8 @@ fn spawn_player(mut commands: Commands, asset_server: Res<AssetServer>, terrain:
                 grounded: true,
                 ..default()
             },
+            // Red's gait at each point of his trail (`mark_red_trail`).
+            TrailMark::default(),
             STALKER,
             start,
             children![lamps::head_lamp()],
@@ -471,40 +469,40 @@ fn spawn_player(mut commands: Commands, asset_server: Res<AssetServer>, terrain:
 
     // Camera orbiting behind the stalker. The sky and haze come from the
     // world's atmosphere, which needs HDR at sunlight exposure.
-    let orbit = OrbitCamera {
-        yaw: SPAWN_YAW,
-        ..default()
-    };
     let focus = spawn + Vec3::Y * LOOK_HEIGHT;
-    commands.spawn((
-        PlayerCamera,
-        // The ground fog pass reads the depth buffer.
-        Camera3d {
-            depth_texture_usages: (TextureUsages::RENDER_ATTACHMENT
-                | TextureUsages::TEXTURE_BINDING)
-                .into(),
-            ..default()
-        },
-        Projection::Perspective(PerspectiveProjection {
-            far: CAMERA_FAR,
-            ..default()
-        }),
-        camera_fog(),
-        camera_distance_fog(),
-        Transform::from_translation(focus + orbit.offset()).looking_at(focus, Vec3::Y),
-        orbit,
-        AtmosphereSettings::default(),
-        AtmosphereEnvironmentMapLight::default(),
-        Exposure { ev100: 13.0 },
-        // The Golden Sphere is alone on its own layer, out of its probe's sight.
-        RenderLayers::from_layers(&[0, SPHERE_LAYER]),
-        Tonemapping::AcesFitted,
-        Bloom::NATURAL,
-        // The crawling shimmer bends the view behind it; without this the
-        // transmissive air renders opaque black. Bevy copies the frame for it
-        // only while a transmissive object is in view.
-        ScreenSpaceTransmission::default(),
-    ));
+    let orbit = stalker_orbit(SPAWN_YAW, focus);
+    commands
+        .spawn((
+            PlayerCamera,
+            // The ground fog pass reads the depth buffer.
+            Camera3d {
+                depth_texture_usages: (TextureUsages::RENDER_ATTACHMENT
+                    | TextureUsages::TEXTURE_BINDING)
+                    .into(),
+                ..default()
+            },
+            Projection::Perspective(PerspectiveProjection {
+                far: CAMERA_FAR,
+                ..default()
+            }),
+            camera_fog(),
+            camera_distance_fog(),
+            Transform::from_translation(Vec3::from_array(orbit.0.eye())).looking_at(focus, Vec3::Y),
+            orbit,
+            stalker_controls(),
+            AtmosphereSettings::default(),
+            AtmosphereEnvironmentMapLight::default(),
+            Exposure { ev100: 13.0 },
+            // The Golden Sphere is alone on its own layer, out of its probe's sight.
+            RenderLayers::from_layers(&[0, SPHERE_LAYER]),
+            Tonemapping::AcesFitted,
+            Bloom::NATURAL,
+            // The crawling shimmer bends the view behind it; without this the
+            // transmissive air renders opaque black. Bevy copies the frame for it
+            // only while a transmissive object is in view.
+            ScreenSpaceTransmission::default(),
+        ))
+        .insert((stalker_view(), ViewRoam::default()));
     commands.spawn((Ears, Transform::from_translation(focus)));
 }
 
@@ -521,7 +519,7 @@ pub(crate) fn respawn_player(
     terrain: Res<Terrain>,
     mut players: Driver,
     mut vehicles: Query<&mut Vehicle>,
-    mut cameras: Query<&mut OrbitCamera>,
+    mut cameras: Query<(&mut OrbitCamera, &mut ViewRoam, &mut OrbitView)>,
     mut orders: Query<&mut MoveOrder>,
 ) {
     if respawns.read().count() == 0 {
@@ -544,8 +542,8 @@ pub(crate) fn respawn_player(
             ..default()
         };
     }
-    for mut orbit in &mut cameras {
-        orbit.reset_heading(SPAWN_YAW);
+    for (mut orbit, mut roam, mut view) in &mut cameras {
+        reset_heading(&mut roam, &mut orbit.0, &mut view, SPAWN_YAW);
     }
 }
 
@@ -639,7 +637,7 @@ pub(crate) fn move_player(
     }
     let heading = cameras
         .single()
-        .map_or(Quat::IDENTITY, OrbitCamera::heading);
+        .map_or(Quat::IDENTITY, |orbit| camera_heading(&orbit.0));
 
     let mut input = Vec3::ZERO;
     if keys.pressed(KeyCode::KeyW) {
@@ -1051,23 +1049,29 @@ mod tests {
         use bevy::time::TimeUpdateStrategy;
 
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_sub_state::<InGamePhase>()
+            .add_sub_state::<CutScene>()
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 50,
             )))
             .insert_resource(Terrain::new())
             .init_resource::<ButtonInput<KeyCode>>()
-            .add_systems(Update, (move_player, follow_player).chain());
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<bevy::input::mouse::AccumulatedMouseMotion>()
+            .init_resource::<bevy::input::mouse::AccumulatedMouseScroll>()
+            .add_systems(Update, move_player);
+        add_camera(&mut app);
 
         // Camera swung round so W walks toward +X, over the hills and down
         // into the quarry.
         app.world_mut().spawn((
             PlayerCamera,
             Transform::default(),
-            OrbitCamera {
-                yaw: -std::f32::consts::FRAC_PI_2,
-                ..default()
-            },
+            camera::stalker_orbit(-std::f32::consts::FRAC_PI_2, Vec3::ZERO),
+            camera::stalker_controls(),
+            camera::stalker_view(),
         ));
         let player = app
             .world_mut()
@@ -1129,8 +1133,11 @@ mod tests {
             .insert_resource(Terrain::new())
             .init_resource::<ButtonInput<KeyCode>>()
             .add_systems(Update, move_player);
-        app.world_mut()
-            .spawn((PlayerCamera, Transform::default(), OrbitCamera::default()));
+        app.world_mut().spawn((
+            PlayerCamera,
+            Transform::default(),
+            camera::stalker_orbit(0.0, Vec3::ZERO),
+        ));
         let start = ground_position(&Terrain::new(), Vec3::new(40.0, 0.0, -60.0));
         let player = app
             .world_mut()
@@ -1174,8 +1181,11 @@ mod tests {
             .insert_resource(Terrain::new())
             .init_resource::<ButtonInput<KeyCode>>()
             .add_systems(Update, move_player);
-        app.world_mut()
-            .spawn((PlayerCamera, Transform::default(), OrbitCamera::default()));
+        app.world_mut().spawn((
+            PlayerCamera,
+            Transform::default(),
+            camera::stalker_orbit(0.0, Vec3::ZERO),
+        ));
         let start = ground_position(&Terrain::new(), Vec3::new(40.0, 0.0, -60.0));
         let player = app
             .world_mut()
@@ -1308,7 +1318,7 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .add_systems(Update, move_player);
         app.world_mut()
-            .spawn((Transform::default(), OrbitCamera::default()));
+            .spawn((Transform::default(), camera::stalker_orbit(0.0, Vec3::ZERO)));
         let player = app
             .world_mut()
             .spawn((
@@ -1407,8 +1417,11 @@ mod tests {
             .insert_resource(terrain)
             .init_resource::<ButtonInput<KeyCode>>()
             .add_systems(Update, move_player);
-        app.world_mut()
-            .spawn((Transform::default(), OrbitCamera::default()));
+        app.world_mut().spawn((
+            PlayerCamera,
+            Transform::default(),
+            camera::stalker_orbit(0.0, Vec3::ZERO),
+        ));
         let player = app
             .world_mut()
             .spawn((
@@ -1539,10 +1552,10 @@ mod tests {
         let start = feet(&app, player);
         {
             let world = app.world_mut();
-            let mut cameras = world.query::<&mut OrbitCamera>();
-            let mut camera = cameras.single_mut(world).unwrap();
-            camera.yaw = PI / 2.0;
-            camera.free_focus = Some(Vec2::new(5.0, 5.0));
+            let mut cameras = world.query::<(&mut OrbitCamera, &mut ViewRoam)>();
+            let (mut camera, mut roam) = cameras.single_mut(world).unwrap();
+            camera.0.yaw = PI / 2.0;
+            roam.free_focus = Some(Vec2::new(5.0, 5.0));
         }
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
         keys.press(KeyCode::KeyW);

@@ -32,24 +32,45 @@ pub(super) use feet::{plant_stalker_feet, remember_stalker_pose};
 pub(super) use pickup::pose_pickup_hand;
 
 /// How the stalker is moving; selects the animation clip.
+///
+/// The discriminants are the marks a trail point carries (`TrailMark`), so they
+/// are part of the save-free wire between Red and his follower: keep them when
+/// adding a gait.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Gait {
     #[default]
-    Idle,
-    Walk,
-    Run,
-    CrouchIdle,
-    CrouchWalk,
-    Jump,
+    Idle = 0,
+    Walk = 1,
+    Run = 2,
+    CrouchIdle = 3,
+    CrouchWalk = 4,
+    Jump = 5,
     /// Crawling along the ground.
-    Crawl,
+    Crawl = 6,
     /// Lying still, ready to crawl.
-    Prone,
+    Prone = 7,
     /// Scrambling up a solid: the crawl clip, upright.
-    Climb,
+    Climb = 8,
 }
 
 impl Gait {
+    /// The gait a trail point's mark names: `gait as u32` where Red's gait is
+    /// written, and `Walk` for a mark that names none.
+    pub(crate) fn from_mark(mark: u32) -> Gait {
+        match mark {
+            0 => Self::Idle,
+            1 => Self::Walk,
+            2 => Self::Run,
+            3 => Self::CrouchIdle,
+            4 => Self::CrouchWalk,
+            5 => Self::Jump,
+            6 => Self::Crawl,
+            7 => Self::Prone,
+            8 => Self::Climb,
+            _ => Self::Walk,
+        }
+    }
+
     pub(crate) fn is_prone(self) -> bool {
         matches!(self, Self::Crawl | Self::Prone)
     }
@@ -1324,10 +1345,10 @@ mod tests {
                 )
                     .chain(),
             );
-        app.world_mut().spawn(super::super::OrbitCamera {
-            yaw: std::f32::consts::PI,
-            ..default()
-        });
+        app.world_mut().spawn(super::super::camera::stalker_orbit(
+            std::f32::consts::PI,
+            Vec3::ZERO,
+        ));
         let owner = app
             .world_mut()
             .spawn((

@@ -13,6 +13,8 @@ mod explosions;
 mod footing;
 mod golden_sphere;
 mod ground_fog;
+#[cfg(test)]
+mod guard_trace;
 mod guards;
 mod helicopters;
 mod hydrology;
@@ -383,7 +385,6 @@ impl Plugin for WorldPlugin {
         .add_systems(
             Update,
             (
-                (guards::patrol_guards, guards::animate_guards).chain(),
                 (
                     townsfolk::watch_the_way,
                     townsfolk::walk_townsfolk,
@@ -403,7 +404,28 @@ impl Plugin for WorldPlugin {
                 .after(render::note_seen_rigs)
                 .before(render::freeze_unseen_rigs),
         )
-        .add_systems(OnExit(AppState::InGame), despawn_world);
+        .add_systems(OnExit(AppState::InGame), despawn_world)
+        // The guards' beats and their motor, held with the game's pause.
+        .configure_sets(
+            Update,
+            gt_npc::NpcSystems
+                .run_if(in_state(InGamePhase::Running))
+                // Before the stalker's own move: the crate reads Red's
+                // `GlobalTransform` and mark from the frame before, which is
+                // what `mark_red_trail` and `move_player` write.
+                .before(crate::player::PlayerMotion),
+        )
+        .configure_sets(
+            Update,
+            guards::GuardSystems.run_if(in_state(InGamePhase::Running)),
+        );
+        guards::add_guards(app);
+        app.add_systems(
+            Update,
+            guards::animate_guards
+                .after(guards::move_guards)
+                .in_set(guards::GuardSystems),
+        );
     }
 }
 
