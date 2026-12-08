@@ -137,15 +137,15 @@ and writes nothing.
 
 ### Template crates
 
-`gt_cutscene`, `gt_playtest`, `gt_gpu` and `gt_save` come from the
+`gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save` and `gt_sound` come from the
 rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
 `rev = "2e3d17714708d661934e8827bf87c97ea0198199"` (tagged
 `roadside-pin-2026-12-08` there, so it stays reachable).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all four `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest`, then the Roadside gate.
+  so GitHub has the commit; change all five `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -159,6 +159,7 @@ gt_cutscene = { path = "/path/to/rust-game-template/crates/gt_cutscene" }
 gt_gpu = { path = "/path/to/rust-game-template/crates/gt_gpu" }
 gt_playtest = { path = "/path/to/rust-game-template/crates/gt_playtest" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
+gt_sound = { path = "/path/to/rust-game-template/crates/gt_sound" }
 ```
 
 ## Bird's-eye runtime graph
@@ -1328,6 +1329,10 @@ Important paths:
   come from `AnomalyDischarged`, `Stir` changes and the tells' `Bubble` and
   `Torn`, and a bald discharge reuses the nut slam's clip unless a nut
   slammed there that frame,
+- positional sounds are heard by the one `SpatialListener` on `Ears` (camera
+  focus, camera rotation); `audio::listener()` is `gt_sound::ears`, which swaps
+  the ear offsets because rodio 0.22 pans toward the far ear (`falloff.rs`
+  tests pin both the direction and rodio's swap),
 - `N` mutes live `AudioSink`/`SpatialAudioSink` values and pending playback
   settings,
 - one-shot sounds are despawned through `DespawnOnExit(AppState::InGame)`.

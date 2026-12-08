@@ -1893,7 +1893,7 @@ Outside the chain:
 | `Seat` | | `can_enter`, the door point |
 | `Vehicle`, `Carrier` | `player/vehicle.rs`, `vehicle/carrier.rs` | Separate types: the carrier is **not** a `Vehicle` |
 | `OrbitCamera` | `player/camera.rs` | Zoom, yaw, pitch, focus, `roaming` |
-| `Ears` | `camera.rs:121-123` | `SpatialListener::new(0.85)`, `ViewFocus`, and `StreamAnchor` only while zoom < 250 m |
+| `Ears` | `camera.rs:130-133` | `SpatialListener` from `audio::listener()`, `ViewFocus`, and `StreamAnchor` only while zoom < 250 m |
 
 | Mobility | Radius | Max water | Max grade | Notes |
 |---|---|---|---|---|
@@ -2795,7 +2795,7 @@ flowchart TD
 | Footsteps | `StepClock::advance` (`audio/mod.rs:179`) counts planar travel: a step every 0.64 m walking, 1.20 running, 0.39 crawling; pitch cycles 0.93/1.06/0.98/1.11; smoothed effort shortens stride up to 10% (matching animation) and lowers pitch up to 12%; over 1.5 m in one frame counts as a teleport and resets. Each step plays the clip for `footing_under` (`world/footing.rs`): the solid's `Underfoot` tag when the feet are 8 cm or more above the ground, else `Terrain::footing_at`; a landing plays the running clip at 0.86 speed |
 | Engine | `sync_engine` (`:269`): speed `0.82 + 0.95 load`, volume `0.30 + 0.45 load`; paused with the game |
 | Creatures | `CreatureSound` cues, sorted by (priority, distance), at most 20 voices and 11 of them steps, each alive 2.4 s (`audio/creatures.rs:9-10, 156-172`) |
-| Distance law | `audio/falloff.rs`: `Reach` (per sound class, metres) and the pure `gain(distance, reach)` (inverse distance past a floor of reach/8, smoothstep cut over the last 30%), with `distance(ears, at)` from the `Ears` and `engine_scale(reach)` as the `SpatialScale` so rodio only pans |
+| Distance law | `audio/falloff.rs`: `Reach` (per sound class, metres) and the pure `gain(distance, reach)` (inverse distance past a floor of reach/8, smoothstep cut over the last 30%), with `distance(ears, at)` from the `Ears` and `engine_scale(reach)` as the `SpatialScale` so rodio only pans. `listener()` (the `Ears`' `SpatialListener`) is `gt_sound::ears(0.85)`, its ear offsets swapped because rodio 0.22 pans toward the far ear; tests pin the direction and the swap |
 | Guns | `GunSound` at each burst; heard to 650 m by `falloff::gain(_, Reach::Gun)` (`audio/guns.rs`, `audio/falloff.rs`) |
 | Rotors | `sync_rotor_sounds` (`audio/rotors.rs`): one looping spatial voice per `Helicopter` whose `rotor()` is above 0, moved onto it each frame; speed `0.35 + 0.65 r`, volume `r^0.7`; despawned when the rotor rests; paused with the game. The 2 s loop holds whole blade passes (11/s) and pre-warms its filters, so it repeats without a click |
 | Blasts | `play_blast_sounds` (`audio/blasts.rs`) on each `Blast`: a 2.6 s boom, `Reach::Blast` (full within 112 m, gone by 900 m) |

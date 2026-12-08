@@ -4109,7 +4109,11 @@ the stalker stands still.
   height difference from the audio `Ears` (the camera's `ViewFocus`), never the
   camera's height, so the shoulder view and the zoom hear alike. Each sound's
   `SpatialScale` is `1/reach` (`engine_scale`), so rodio's own 1/d^2 attenuation
-  stays off and only pans. Reaches (m): creature step 38, impact 40, nut clink
+  stays off and only pans. The pan is the one
+  listener's on `Ears` (`audio::listener()`, the template's `gt_sound::ears`,
+  ears 0.85 m apart): rodio 0.22 gives the louder channel to the farther ear, so
+  its ear offsets are swapped and a sound right of the view is heard on the
+  right, at most 2:1 over the other channel. Reaches (m): creature step 38, impact 40, nut clink
   45, wings 51, whine 62, call 76, yelp 96, growl/alarm/strike
   108, bird call 155, rotor 400, gun 650, blast 900; every anomaly voice
   (hums, a bald's slam, a ghost's gust, a bolt's crack, the tells' pops and
