@@ -10,6 +10,8 @@
 //! wakes at the hangar the next morning.
 
 mod arthur;
+#[cfg(test)]
+mod arthur_trace;
 mod legs;
 mod sacrifice;
 mod shots;

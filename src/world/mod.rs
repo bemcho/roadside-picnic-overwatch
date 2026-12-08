@@ -13,6 +13,8 @@ mod explosions;
 mod footing;
 mod golden_sphere;
 mod ground_fog;
+#[cfg(test)]
+mod guard_trace;
 mod guards;
 mod helicopters;
 mod hydrology;

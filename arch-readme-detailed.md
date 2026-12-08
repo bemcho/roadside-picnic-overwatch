@@ -2472,6 +2472,14 @@ ordered with deferred insertions applied between them; the other motion systems
 remain independent, except the machines' own three steps (march, judge, power down), which are ordered. A machine sent by
 `launch_machines` this frame joins the march next frame (its spawn is a command).
 
+**The guards' golden trace.** `src/world/guard_trace.rs` (test only) spawns the
+real guards through `spawn_guards` and runs `patrol_guards` for 3600 frames,
+recording where each guard stands and whether it moved on every tenth frame and
+on every frame it starts or stops walking
+(`tests/fixtures/guard_trace.csv`, written by `record_guard_trace` and read by
+`guard_trace_matches_the_fixture`): the baseline the `gt_npc` swap must
+reproduce.
+
 ### 9.2 Wildlife rigs
 
 - `Kind` has 16 species (13 creatures and 3 machines); for the unrigged scans,
@@ -3542,6 +3550,15 @@ are the recovery for a hazard that woke or drifted onto the old trail:
 and the next recorded point starts it again from where he stands.
 (`a_cut_trail_starts_again_from_him`, `arthur_walks_red_s_trail_in_the_world`,
 commit `5dfd21b`.)
+
+**Arthur's golden trace.** `src/story/expedition/arthur_trace.rs` (test only)
+runs `order_arthur`, `record_trail`, `startle_arthur` and `move_arthur` over a
+scripted walk — every gait, Wait and the cut, Down, and a heeded bolt at the
+first panic beat — and records Arthur's place and gait every frame
+(`tests/fixtures/arthur_trace.csv`, written by `record_arthur_trace` and read
+by `arthur_trace_matches_the_fixture`): the baseline the `gt_npc` swap must
+reproduce. Red's move is the script system after `move_arthur`, so the trail
+records where he stood the frame before — the order the crate keeps.
 
 **The panic beats are certain death unless heeded.** At each of `PANIC_BEATS`
 (two, on the Ridge; spots on the track, marks 1.5 m inside a hazard) Arthur
