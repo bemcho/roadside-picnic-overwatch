@@ -13,13 +13,16 @@ license = "MIT"
 # on this machine. `ktx2` + `zstd_rust` load the GLB textures that
 # tools/compress_glb_textures.py precompiles to BC7/BC5 with mip chains.
 bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui", "audio", "wav", "jpeg", "ktx2", "zstd_rust"] }
+# Cut scenes: the reel, its marks and the letterbox (rust-game-template);
+# Roadside keeps its shots, input, drain, interiors and death.
+gt_cutscene = { git = "https://github.com/bemcho/rust-game-template", rev = "2e3d17714708d661934e8827bf87c97ea0198199" }
 # The GPU check, the GPU time each frame takes and the governor that steps the
 # sun's shadows with it (rust-game-template); Roadside keeps its own ladder.
-gt_gpu = { git = "https://github.com/bemcho/rust-game-template", rev = "8d352397488a65964543b38e4b90729f22f72606" }
+gt_gpu = { git = "https://github.com/bemcho/rust-game-template", rev = "2e3d17714708d661934e8827bf87c97ea0198199" }
 # The save slots: their files written atomically, the minute's autosave and the
 # quit save (rust-game-template); Roadside keeps its text format, menus, danger
 # autosave and load pipeline.
-gt_save = { git = "https://github.com/bemcho/rust-game-template", rev = "8d352397488a65964543b38e4b90729f22f72606" }
+gt_save = { git = "https://github.com/bemcho/rust-game-template", rev = "2e3d17714708d661934e8827bf87c97ea0198199" }
 
 [dev-dependencies]
 # Isolated headless ragdoll feasibility example; not part of the game.
@@ -42,7 +45,7 @@ wgpu = { version = "30", default-features = false, features = ["vulkan"] }
 avian3d = { version = "=0.8.0", default-features = false, features = ["3d", "parry-f32", "xpbd_joints"] }
 # The agent playtest contract (rust-game-template): the F12 quit key and the
 # `--trace-frames` CSV, both native only.
-gt_playtest = { git = "https://github.com/bemcho/rust-game-template", rev = "8d352397488a65964543b38e4b90729f22f72606" }
+gt_playtest = { git = "https://github.com/bemcho/rust-game-template", rev = "2e3d17714708d661934e8827bf87c97ea0198199" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Process CPU time for the optional experimental avatar measurements.
