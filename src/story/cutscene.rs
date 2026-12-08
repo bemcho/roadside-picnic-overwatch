@@ -150,7 +150,6 @@ impl Plugin for ScenesPlugin {
         })
         // Paused or dead, the reel stands still.
         .configure_sets(PostUpdate, CutsceneSystems::Roll.run_if(running()))
-        .add_observer(let_picking_through)
         .add_systems(
             PreUpdate,
             (
@@ -173,6 +172,7 @@ impl Plugin for ScenesPlugin {
                     .run_if(playing())
                     .before(CutsceneSystems::Control),
                 (
+                    let_picking_through,
                     film.run_if(running()).before(TransformSystems::Propagate),
                     end_on_message,
                     close_epilogue,
@@ -183,10 +183,18 @@ impl Plugin for ScenesPlugin {
     }
 }
 
-/// The letterbox never takes the pointer.
-fn let_picking_through(added: On<Add<CutsceneOverlay>>, mut commands: Commands) {
-    // The scene may already be over: a skip can come the frame it starts.
-    commands.entity(added.entity).try_insert(Pickable::IGNORE);
+/// No part of the letterbox takes the pointer: its root and all under it, once
+/// the roll has spawned them.
+fn let_picking_through(
+    mut commands: Commands,
+    overlays: Query<Entity, Added<CutsceneOverlay>>,
+    children: Query<&Children>,
+) {
+    for root in &overlays {
+        for part in std::iter::once(root).chain(children.iter_descendants(root)) {
+            commands.entity(part).try_insert(Pickable::IGNORE);
+        }
+    }
 }
 
 /// Hands the cued scene to the reel, the frame after its cue.
@@ -577,6 +585,28 @@ mod tests {
         assert_eq!(scene_state(&app), CutScene::Playing);
         assert_eq!(app.world().resource::<CutscenePlaying>().name, "second");
         assert_eq!(letterboxes(&mut app), 1);
+    }
+
+    #[test]
+    fn no_part_of_the_letterbox_takes_the_pointer() {
+        let mut app = scene_app();
+        cue(&mut app);
+        app.update();
+        app.update();
+        let prompt = skip_prompt(&mut app);
+        let world = app.world_mut();
+        let parts: Vec<Option<Pickable>> = world
+            .query_filtered::<Option<&Pickable>, With<Node>>()
+            .iter(world)
+            .map(|pickable| pickable.copied())
+            .collect();
+        assert!(parts.len() > 1, "the root and what is under it");
+        assert!(parts.iter().all(|part| *part == Some(Pickable::IGNORE)));
+        assert_eq!(
+            world.get::<Pickable>(prompt),
+            Some(&Pickable::IGNORE),
+            "the words too"
+        );
     }
 
     #[test]
