@@ -692,7 +692,7 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 - Keep Cargo.toml organized with comments grouping `[dependencies]`.
 
 **Template crates:** `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`,
-`gt_settings` and `gt_hud` come from the
+`gt_settings`, `gt_hud`, `gt_camera` and `gt_npc` come from the
 rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
 `rev = "62bb70471230418f162682abdc03a43fada13784"` (tagged
@@ -700,12 +700,14 @@ rust-game-template repo, each in `Cargo.toml` as
 settings file, the window, the volume channels and the settings screen
 (`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer
 holds the keys (`keys_on_world`, over `ui/pause.rs`, `ui/saves.rs`,
-`audio::toggle_mute` and `states::toggle_pause`). `gt_camera` and `gt_npc`
-exist in the template too; Roadside does not use them yet.
+`audio::toggle_mute` and `states::toggle_pause`); `gt_camera` owns the orbit
+camera's input (`player/camera.rs` keeps `ViewRoam`, `aim_view` and the floor it
+writes); `gt_npc` steers the guards' beats and Arthur's trail
+(`player/` keeps their motors, gaits and orders).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all seven `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud`, then the Roadside gate.
+  so GitHub has the commit; change all nine `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -715,9 +717,11 @@ exist in the template too; Roadside does not use them yet.
 
 ```toml
 [patch."https://github.com/bemcho/rust-game-template"]
+gt_camera = { path = "/path/to/rust-game-template/crates/gt_camera" }
 gt_cutscene = { path = "/path/to/rust-game-template/crates/gt_cutscene" }
 gt_gpu = { path = "/path/to/rust-game-template/crates/gt_gpu" }
 gt_hud = { path = "/path/to/rust-game-template/crates/gt_hud" }
+gt_npc = { path = "/path/to/rust-game-template/crates/gt_npc" }
 gt_playtest = { path = "/path/to/rust-game-template/crates/gt_playtest" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
 gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }

@@ -13,6 +13,9 @@ license = "MIT"
 # on this machine. `ktx2` + `zstd_rust` load the GLB textures that
 # tools/compress_glb_textures.py precompiles to BC7/BC5 with mip chains.
 bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui", "audio", "wav", "jpeg", "ktx2", "zstd_rust"] }
+# The orbit camera rig: drags, the wheel, key and edge pans, the cursor grab
+# (rust-game-template); Roadside keeps what it follows, when, and its floor.
+gt_camera = { git = "https://github.com/bemcho/rust-game-template", rev = "62bb70471230418f162682abdc03a43fada13784" }
 # Cut scenes: the reel, its marks and the letterbox (rust-game-template);
 # Roadside keeps its shots, input, drain, interiors and death.
 gt_cutscene = { git = "https://github.com/bemcho/rust-game-template", rev = "62bb70471230418f162682abdc03a43fada13784" }
@@ -23,6 +26,9 @@ gt_gpu = { git = "https://github.com/bemcho/rust-game-template", rev = "62bb7047
 # (rust-game-template); Roadside gates the keys that also mean something while
 # paused or on the start screen, and keeps its own HUD.
 gt_hud = { git = "https://github.com/bemcho/rust-game-template", rev = "62bb70471230418f162682abdc03a43fada13784" }
+# Routes and trails for the game's NPCs, and who they wait for
+# (rust-game-template); Roadside keeps the motors, gaits and orders.
+gt_npc = { git = "https://github.com/bemcho/rust-game-template", rev = "62bb70471230418f162682abdc03a43fada13784" }
 # The save slots: their files written atomically, the minute's autosave and the
 # quit save (rust-game-template); Roadside keeps its text format, menus, danger
 # autosave and load pipeline.
