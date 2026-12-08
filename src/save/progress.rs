@@ -80,6 +80,9 @@ pub(crate) struct Progress {
     pub found: Vec<u16>,
     /// Chapter 1 stands finished now (a replay under way does not).
     pub chapter_one: bool,
+    /// Chapter 1 came home, but its epilogue had not run to its end when
+    /// saved (`chapter1 epilogue`); only with `chapter_one`.
+    pub epilogue_owed: bool,
     /// Chapter 4 stands finished now (`chapter4 done`; a save under way,
     /// or one from before Chapter 4, has no such line).
     pub chapter_four: bool,
@@ -170,10 +173,10 @@ impl Progress {
         let strokes = self.strokes.to_lines();
         let sites: Vec<String> = self.sites.0.iter().map(u8::to_string).collect();
         let sites = format!("{SITES} {}\n", sites.join(" ")).replace(" \n", "\n");
-        let chapter = if self.chapter_one {
-            "chapter1 done\n"
-        } else {
-            ""
+        let chapter = match (self.chapter_one, self.epilogue_owed) {
+            (true, false) => "chapter1 done\n",
+            (true, true) => "chapter1 epilogue\n",
+            (false, _) => "",
         };
         let chapter_four = if self.chapter_four {
             "chapter4 done\n"
@@ -263,9 +266,11 @@ impl Progress {
                 .collect::<Option<_>>()?,
             None => Vec::new(),
         };
-        let chapter_one = match field("chapter1", true).flatten() {
-            Some(value) => (value == "done").then_some(true)?,
-            None => false,
+        let (chapter_one, epilogue_owed) = match field("chapter1", true).flatten() {
+            Some("done") => (true, false),
+            Some("epilogue") => (true, true),
+            Some(_) => return None,
+            None => (false, false),
         };
         let chapter_four = match field("chapter4", true).flatten() {
             Some(value) => (value == "done").then_some(true)?,
@@ -311,6 +316,7 @@ impl Progress {
             carrier,
             found,
             chapter_one,
+            epilogue_owed,
             chapter_four,
             finished,
             saved_at,
@@ -717,6 +723,7 @@ pub(crate) fn sample() -> Progress {
         carrier: Some((Vec2::new(-356.0, -588.5), 4.75)),
         found: vec![3, 9, 12],
         chapter_one: true,
+        epilogue_owed: false,
         chapter_four: false,
         finished: [1].into(),
         saved_at: 1_764_500_000,
@@ -919,6 +926,31 @@ mod tests {
         let text = saved.to_text();
         assert!(!text.contains("found") && !text.contains("chapter1"));
         assert_eq!(Progress::from_text(&text), Some(saved));
+    }
+
+    #[test]
+    fn an_owed_epilogue_round_trips_and_a_done_chapter_owes_none() {
+        let mut saved = Progress {
+            chapter_one: true,
+            epilogue_owed: true,
+            ..progress()
+        };
+        let owed = saved.to_text();
+        assert!(owed.contains("\nchapter1 epilogue\n"));
+        assert!(!owed.contains("chapter1 done"));
+        assert_eq!(Progress::from_text(&owed), Some(saved.clone()));
+        saved.epilogue_owed = false;
+        let done = saved.to_text();
+        assert!(done.contains("\nchapter1 done\n"));
+        assert_eq!(Progress::from_text(&done), Some(saved));
+        let bare = owed.replace("finished 1\n", "");
+        let read = Progress::from_text(&bare).expect("reads");
+        assert!(
+            read.finished.contains(&1),
+            "an owed chapter has been finished"
+        );
+        let unknown = owed.replace("chapter1 epilogue", "chapter1 later");
+        assert_eq!(Progress::from_text(&unknown), None);
     }
 
     #[test]

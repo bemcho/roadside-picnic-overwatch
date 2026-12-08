@@ -12,7 +12,7 @@
 mod arthur;
 mod legs;
 mod sacrifice;
-mod shots;
+pub(super) mod shots;
 mod trail;
 
 pub(crate) use arthur::Arthur;
@@ -222,7 +222,7 @@ fn play_walk_scene(
     let shots = shots::scene(leg, cast);
     if !shots.is_empty() {
         commands.insert_resource(WalkScene(leg));
-        cutscene::play(commands, next, shots);
+        cutscene::play(commands, next, format!("chapter4 {leg:?}"), shots);
     }
 }
 

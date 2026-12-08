@@ -101,3 +101,16 @@ suggested fix.
 - **Fix:** capture a core or debugger backtrace on a reproducing quit, isolate
   the crashing layer (graphics, audio or game teardown) before changing
   code, and verify repeated clean exits on unchanged inputs.
+
+## The ramp grinder rests 600 s after a Rim scene cut short by a respawn
+
+- **What:** every close of the Rim's cut scene rests the ramp grinder for 600 s,
+  also when a respawn cut the scene and the walk's handover was skipped.
+- **Where:** `close_walk_scene` sets `calm_until` on any Rim close
+  (`src/story/expedition/mod.rs`); `end_sacrifice` skips the handover on a
+  respawn (`src/story/expedition/sacrifice.rs`). A game bug, queued here until it
+  has an item in `todo-new.md`.
+- **Found:** 2026-12-08, surveying the cut scenes for the `gt_cutscene` adoption,
+  by reading the code only; not reproduced.
+- **Fix:** set the rest only on the Rim scene's `CutsceneEnded` with `Finished`
+  or `Skipped`.

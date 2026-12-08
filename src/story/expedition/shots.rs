@@ -12,7 +12,7 @@ use crate::story::cutscene::{Mark, Shot};
 use crate::ui::text;
 
 /// Who is where as a scene begins, and the spots it looks at.
-pub(super) struct WalkCast {
+pub(in crate::story) struct WalkCast {
     pub red: (Entity, Vec3),
     /// Arthur, until the grinder has him.
     pub arthur: Option<(Entity, Vec3)>,
@@ -35,7 +35,7 @@ fn heading(from: Vec3, to: Vec3) -> (Vec3, Vec3) {
 
 /// The cut scene a leg opens with, if any. The Rim's plays not on arriving
 /// but once Red nears the grinder (`cue_sacrifice`).
-pub(super) fn scene(leg: Leg, cast: &WalkCast) -> Vec<Shot> {
+pub(in crate::story) fn scene(leg: Leg, cast: &WalkCast) -> Vec<Shot> {
     match leg {
         Leg::Staging => the_briefing(cast),
         Leg::Marsh => vec![Shot::card(3.5, text::DAWN, cast.red.1)],

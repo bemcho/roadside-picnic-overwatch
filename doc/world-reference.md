@@ -3559,13 +3559,22 @@ the stalker stands still.
   clear of the jelly pit (`kirill_s_way_round_the_empty_keeps_out_of_the_jelly_pit`).
   Dying restarts the chapter from the yard;
   the save keeps only whether it is done (`chapter1 done`), so a save made
-  mid-run puts the stalker back at the hangar spawn. The story's systems
+  mid-run puts the stalker back at the hangar spawn. A save written between
+  the epilogue's cue and its reel's end (the `Epilogue` resource) says
+  `chapter1 epilogue` instead, and loading it plays the epilogue again from
+  its first card (`Chapter::home`), once the entry curtain has lifted (a save
+  written before then still owes it); a skip or the reel's end makes the next
+  save `chapter1 done`. Saves written mid-epilogue before this look like any
+  `chapter1 done` and load as finished (replay Chapter 1 from the load list).
+  The story's systems
   run after the player chain (`.after(fly_galosh)`), so a boarding, exit
   or respawn is seen the frame it happens.
 - **Chapter 1 cut scenes** (`src/story/{cutscene,shots,evening,borscht}.rs`, `src/world/indoors.rs`): `enter_stage`
-  writes `StageBegan` once per stage change (never for a restored save), and
+  writes `StageBegan` once per stage change (a restored finished chapter
+  raises none unless its epilogue is owed), and
   `cue_cutscene` plays that stage's scene (`shots::scene`, a pure function of
-  the stage and a `Cast` of who stands where). Shots are in-engine over the
+  the stage and a `Cast` of who stands where) through the template's
+  `gt_cutscene` (reel, marks, letterbox; `cutscene.rs` is the game's side). Shots are in-engine over the
   running world: the camera eases (smoothstep) between two eye and two look
   `Mark`s, each a point or an offset kept on a moving entity, at least 0.4 m
   above the ground; a shot can be a black card with its caption centred, and
@@ -3615,7 +3624,7 @@ the stalker stands still.
   hanging, so it falls over her back in Asleep; `--drape`
   hands aprons, coat tails and scarf ends below the hips to the thighs and,
   past the knees, the shins, so they lie on the lap when seated) follow `Beat`s on
-  the reel's clock (`Reel::elapsed`): a place in the hall or in the street
+  the reel's clock (`CutscenePlaying::elapsed`): a place in the hall or in the street
   (meters from the Borscht's middle toward its junction), a rise (0.27 m on
   a stool), a facing and a clip looked up by name (Sit, SitTalk, SitDrink,
   Asleep, Wipe, Pour, Lean, Idle, Walk; a `--tavern` rig's clip indices
@@ -4924,7 +4933,7 @@ the stalker stands still.
   in it, newest first, unreadable ones last. The text format (`save/progress.rs`) is
   `roadside-picnic progress 2`, then `saved <unix seconds>` and the old
   lines (hours, stalker, car, an optional carrier, found anomalies,
-  `chapter1 done`, `chapter4 done`, `finished <chapters ever finished>`, surveyed);
+  `chapter1 done|epilogue`, `chapter4 done`, `finished <chapters ever finished>`, surveyed);
   a v1 file still reads (no date: the lists show and sort it by the
   file's modification time), as does a v2 one from before Chapter 4 (no
   `chapter4 done`: not done). A chapter that stands done is always among those
@@ -5091,5 +5100,7 @@ the stalker stands still.
     while a chapter (Chapter 1, or Chapter 4's walk) is under way; a trigger
     while the stalker is dead or a
     cut scene plays is held until it ends. Any write restarts the minute.
+    The minute's and the quit's saves still write during a cut scene; one
+    during Chapter 1's epilogue says `chapter1 epilogue`, so it plays again.
     A stalker moved over 50 m in one frame (a respawn, a load) passed
     nothing: the watch starts over from there.

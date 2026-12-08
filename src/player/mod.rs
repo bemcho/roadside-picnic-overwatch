@@ -30,6 +30,7 @@ use bevy::pbr::{AtmosphereSettings, ScreenSpaceTransmission};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureUsages;
+use gt_cutscene::CutsceneCamera;
 
 use crate::assets::STALKER_MODEL;
 use crate::states::{AppState, CutScene, InGamePhase, InputCapture};
@@ -273,7 +274,7 @@ pub struct Respawn;
 
 /// Tags the camera that follows the stalker.
 #[derive(Component)]
-#[require(OrbitCamera)]
+#[require(OrbitCamera, CutsceneCamera)]
 pub struct PlayerCamera;
 
 /// Everything spawned by [`spawn_player`] and torn down by [`despawn_player`].
