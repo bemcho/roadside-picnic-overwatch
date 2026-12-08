@@ -692,22 +692,24 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 - Keep Cargo.toml organized with comments grouping `[dependencies]`.
 
 **Template crates:** `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`,
-`gt_settings`, `gt_hud`, `gt_camera` and `gt_npc` come from the
-rust-game-template repo, each in `Cargo.toml` as
+`gt_settings`, `gt_hud`, `gt_camera`, `gt_npc`, `gt_map` and `gt_collision`
+come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "62bb70471230418f162682abdc03a43fada13784"` (tagged
-`roadside-pin-2026-12-08-3` there, so it stays reachable). `gt_settings` owns the
+`rev = "380eed3bcc54112d200e1822e77e86a67bb0b177"` (tagged
+`roadside-pin-2026-12-09` there, so it stays reachable). `gt_settings` owns the
 settings file, the window, the volume channels and the settings screen
 (`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer
 holds the keys (`keys_on_world`, over `ui/pause.rs`, `ui/saves.rs`,
 `audio::toggle_mute` and `states::toggle_pause`); `gt_camera` owns the orbit
 camera's input (`player/camera.rs` keeps `ViewRoam`, `aim_view` and the floor it
 writes); `gt_npc` steers the guards' beats and Arthur's trail
-(`player/` keeps their motors, gaits and orders).
+(`player/` keeps their motors, gaits and orders). `gt_map` and `gt_collision`
+are pinned but not used yet: they are to take over the map's view, overlay,
+survey and fog, and the pillar queries.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all nine `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc`, then the Roadside gate.
+  so GitHub has the commit; change all eleven `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -718,9 +720,11 @@ writes); `gt_npc` steers the guards' beats and Arthur's trail
 ```toml
 [patch."https://github.com/bemcho/rust-game-template"]
 gt_camera = { path = "/path/to/rust-game-template/crates/gt_camera" }
+gt_collision = { path = "/path/to/rust-game-template/crates/gt_collision" }
 gt_cutscene = { path = "/path/to/rust-game-template/crates/gt_cutscene" }
 gt_gpu = { path = "/path/to/rust-game-template/crates/gt_gpu" }
 gt_hud = { path = "/path/to/rust-game-template/crates/gt_hud" }
+gt_map = { path = "/path/to/rust-game-template/crates/gt_map" }
 gt_npc = { path = "/path/to/rust-game-template/crates/gt_npc" }
 gt_playtest = { path = "/path/to/rust-game-template/crates/gt_playtest" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }

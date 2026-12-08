@@ -138,11 +138,11 @@ and writes nothing.
 ### Template crates
 
 `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`, `gt_settings`,
-`gt_hud`, `gt_camera` and `gt_npc` come from the
+`gt_hud`, `gt_camera`, `gt_npc`, `gt_map` and `gt_collision` come from the
 rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "62bb70471230418f162682abdc03a43fada13784"` (tagged
-`roadside-pin-2026-12-08-3` there, so it stays reachable). `gt_settings` owns
+`rev = "380eed3bcc54112d200e1822e77e86a67bb0b177"` (tagged
+`roadside-pin-2026-12-09` there, so it stays reachable). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
@@ -151,11 +151,13 @@ and edge pans with their sets, the follow lag, the ground-clearance hook and the
 yaw easing; `player/camera.rs` keeps what the view follows and when (`ViewRoam`,
 `aim_view`, `floor_under_eye`). `gt_npc` owns the guards' beats and Arthur's
 trail (`WalkRoute`, `Follow`, `NpcSystems`); Roadside keeps their motors, gaits,
-orders and panic beats.
+orders and panic beats. `gt_map` and `gt_collision` are pinned but not used
+yet: they are to take over the map's view, overlay, survey and fog, and the
+pillar queries.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all nine `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc`, then the Roadside gate.
+  so GitHub has the commit; change all eleven `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -166,9 +168,11 @@ orders and panic beats.
 ```toml
 [patch."https://github.com/bemcho/rust-game-template"]
 gt_camera = { path = "/path/to/rust-game-template/crates/gt_camera" }
+gt_collision = { path = "/path/to/rust-game-template/crates/gt_collision" }
 gt_cutscene = { path = "/path/to/rust-game-template/crates/gt_cutscene" }
 gt_gpu = { path = "/path/to/rust-game-template/crates/gt_gpu" }
 gt_hud = { path = "/path/to/rust-game-template/crates/gt_hud" }
+gt_map = { path = "/path/to/rust-game-template/crates/gt_map" }
 gt_npc = { path = "/path/to/rust-game-template/crates/gt_npc" }
 gt_playtest = { path = "/path/to/rust-game-template/crates/gt_playtest" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
