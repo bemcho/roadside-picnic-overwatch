@@ -23,6 +23,9 @@ gt_gpu = { git = "https://github.com/bemcho/rust-game-template", rev = "2e3d1771
 # quit save (rust-game-template); Roadside keeps its text format, menus, danger
 # autosave and load pipeline.
 gt_save = { git = "https://github.com/bemcho/rust-game-template", rev = "2e3d17714708d661934e8827bf87c97ea0198199" }
+# `ears`, the listener that undoes rodio's mirrored pan (rust-game-template);
+# Roadside keeps its own distance law and voices (src/audio/).
+gt_sound = { git = "https://github.com/bemcho/rust-game-template", rev = "2e3d17714708d661934e8827bf87c97ea0198199" }
 
 [dev-dependencies]
 # Isolated headless ragdoll feasibility example; not part of the game.
@@ -31,6 +34,10 @@ avian3d = { version = "=0.8.0", default-features = false, features = ["3d", "par
 # and naga validator Bevy and wgpu already build, with no new features.
 wesl = "0.6.0"
 naga = { version = "30.0.2", features = ["wgsl-in"] }
+# The panner bevy_audio plays positional sounds through: src/audio/falloff.rs's
+# tests pin its pan direction. The version bevy_audio already builds, no new
+# features, so nothing new is compiled.
+rodio = { version = "0.22", default-features = false }
 
 # Where wgpu builds its Vulkan backend (the same cfg as `read_vram`): the
 # driver's live VRAM budget, read through that backend

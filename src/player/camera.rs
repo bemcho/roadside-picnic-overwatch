@@ -129,7 +129,7 @@ impl OrbitCamera {
 
 /// Hears the Zone from the camera's focus, not from the raised camera itself.
 #[derive(Component)]
-#[require(SpatialListener::new(0.85), Transform, ViewFocus)]
+#[require(SpatialListener = crate::audio::listener(), Transform, ViewFocus)]
 pub(super) struct Ears;
 
 type EarsPose<'w, 's> =
@@ -446,6 +446,42 @@ mod tests {
         let follow = app.world().get::<CameraFollow>(camera).expect("follow");
         assert_eq!(follow.focus, base + Vec3::Y * LOOK_HEIGHT);
         assert_eq!(follow.distance, 12.0);
+    }
+
+    #[test]
+    fn the_ears_hear_from_the_focus_facing_as_the_camera_does() {
+        let terrain = Terrain::new();
+        let base = Vec3::new(BASE.0, terrain.height_at(BASE.0, BASE.1), BASE.1);
+        let mut app = App::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(Duration::from_secs_f32(0.05));
+        app.insert_resource(time)
+            .insert_resource(terrain)
+            .add_systems(Update, follow_player);
+        let world = app.world_mut();
+        world.spawn((Player::default(), Transform::from_translation(base)));
+        let orbit = OrbitCamera {
+            yaw: 0.7,
+            ..default()
+        };
+        let camera = world.spawn((orbit, Transform::IDENTITY)).id();
+        let ears = world.spawn((Ears, Transform::IDENTITY)).id();
+        app.update();
+
+        let world = app.world();
+        let follow = world.get::<CameraFollow>(camera).expect("follow");
+        let camera_pose = world.get::<Transform>(camera).expect("camera pose");
+        let ears_pose = world.get::<Transform>(ears).expect("ears pose");
+        assert_eq!(ears_pose.translation, follow.focus);
+        // Not `angle_between`: its arc cosine turns one ulp into 7e-4 rad.
+        assert!(ears_pose.rotation.abs_diff_eq(camera_pose.rotation, 1e-5));
+        assert!((ears_pose.right().as_vec3() - camera_pose.right().as_vec3()).length() < 1e-5);
+        let heard = world
+            .get::<SpatialListener>(ears)
+            .expect("Ears carry the listener");
+        let wanted = crate::audio::listener();
+        assert_eq!(heard.right_ear_offset, wanted.right_ear_offset);
+        assert_eq!(heard.left_ear_offset, wanted.left_ear_offset);
     }
 
     #[test]
