@@ -2233,6 +2233,17 @@ nose, and needs the car on the ground. Respawning while seated parks the car.
 - `fit_view_to_zoom`: far plane `max(CAMERA_FAR, 2.5 d + 800)`, sun shadow
   distance `clamp(2.5 d, 150, 3000)`.
 
+**Golden trace.** `src/player/camera_trace.rs` (test only) drives these systems
+through the input plugin's own resources — wheel lines and pixels, a right drag
+with its press frame, a middle drag, both buttons at once, Shift on a right
+drag, arrows with the pointer in the window's edge, the map open and closed, a
+cut scene, a pause, P, C, a seated turn and a reset — with Red walking a fixed
+line under the camera, and records one row a frame (the orbit, the roam, the
+cursor, the placed camera and the ears) into
+`tests/fixtures/camera_trace.csv`: `record_camera_trace` writes it,
+`camera_trace_matches_the_fixture` reads it. It is the baseline the `gt_camera`
+swap must reproduce.
+
 **Why the ears are at the focus.** "Hears the Zone from the camera's focus, not
 from the raised camera itself" (`camera.rs:120`): zoomed out to the map, the
 camera is kilometres up.

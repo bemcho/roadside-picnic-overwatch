@@ -3,6 +3,8 @@
 pub(crate) mod actions;
 mod animation;
 mod camera;
+#[cfg(test)]
+mod camera_trace;
 mod death;
 pub(crate) mod effort;
 pub(crate) mod lamps;
