@@ -17,8 +17,9 @@ use bevy::gltf::Gltf;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
+use gt_cutscene::CutscenePlaying;
 
-use super::cutscene::Reel;
+use super::cutscene::Takes;
 use super::evening::{self, Beat};
 use super::{Chapter, Stage, StageBegan};
 use crate::assets::gpu_scans::GpuScans;
@@ -210,13 +211,13 @@ pub(super) struct PaneGlow(Handle<StandardMaterial>);
 pub(super) fn raise_evening(
     mut commands: Commands,
     mut began: MessageReader<StageBegan>,
-    (server, terrain, reel): (Res<AssetServer>, Res<Terrain>, Option<Res<Reel>>),
+    (server, terrain, takes): (Res<AssetServer>, Res<Terrain>, Option<Res<Takes>>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let done = began.read().any(|&StageBegan(stage)| stage == Stage::Done);
     // Only under a reel: its end is what strikes the set.
-    if !done || reel.is_none() {
+    if !done || takes.is_none() {
         return;
     }
     let ground = |at: Vec2| at.extend(terrain.mesh_height_at(at)).xzy();
@@ -501,7 +502,7 @@ fn attach_regular_animator(
 
 /// Places everyone where their beats have them at this moment of the reel.
 pub(super) fn follow_beats(
-    reel: Option<Res<Reel>>,
+    reel: Option<Res<CutscenePlaying>>,
     evening: Option<Res<Evening>>,
     terrain: Res<Terrain>,
     mut regulars: Query<(&mut Regular, &mut Transform, &mut Visibility)>,
@@ -509,7 +510,7 @@ pub(super) fn follow_beats(
     let (Some(reel), Some(evening)) = (reel, evening) else {
         return;
     };
-    let now = reel.elapsed();
+    let now = reel.elapsed;
     for (mut regular, mut transform, mut visibility) in &mut regulars {
         let Some(pose) = evening::pose_at(regular.beats, now) else {
             visibility.set_if_neq(Visibility::Hidden);
@@ -566,7 +567,7 @@ pub(super) fn animate_regulars(
 /// The afternoon sun through the windows giving way to the bulbs, and the
 /// cobweb showing at the news.
 pub(super) fn light_the_set(
-    reel: Option<Res<Reel>>,
+    reel: Option<Res<CutscenePlaying>>,
     glow: Option<Res<PaneGlow>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut bulbs: Query<(&SetLamp, &mut PointLight)>,
@@ -576,7 +577,7 @@ pub(super) fn light_the_set(
     let (Some(reel), Some(glow)) = (reel, glow) else {
         return;
     };
-    let now = reel.elapsed();
+    let now = reel.elapsed;
     let (sun, lamps) = evening::light(now);
     for (_, mut bulb) in bulbs
         .iter_mut()

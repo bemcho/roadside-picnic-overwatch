@@ -7,7 +7,7 @@
 //! the crew (`crew.rs`), the Garage's props and the full empty (`scene.rs`)
 //! and the HUD lines (`hud.rs`) follow the stage, and the stages that open
 //! on danger, Kirill's moment and the epilogue open with a cut scene
-//! (`shots.rs`, played by `cutscene.rs`). Dying starts it over; the save
+//! (`shots.rs`, played through `cutscene.rs`). Dying starts it over; the save
 //! keeps only whether it is done, and whether its epilogue is still owed
 //! (`Epilogue`).
 
@@ -28,10 +28,11 @@ mod shots;
 
 use std::collections::BTreeSet;
 
-use bevy::app::HierarchyPropagatePlugin;
+use bevy::app::{AnimationSystems, HierarchyPropagatePlugin};
 use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use gt_cutscene::CutsceneSystems;
 
 use crate::player::{
     Driving, ExclusiveAvatarPose, Galosh, Player, Respawn, fly_galosh, interact_vehicle,
@@ -211,7 +212,7 @@ pub(crate) fn next_stage(stage: Stage, facts: Facts) -> Option<Stage> {
 impl Plugin for StoryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            cutscene::CutscenePlugin,
+            cutscene::ScenesPlugin,
             expedition::ExpeditionPlugin,
             // Puts the Borscht's set, its lamps and its people on the set's layer.
             HierarchyPropagatePlugin::<RenderLayers>::new(PostUpdate),
@@ -242,10 +243,7 @@ impl Plugin for StoryPlugin {
             ),
         )
         .add_systems(OnEnter(CutScene::Playing), hud::hide_story_hud)
-        .add_systems(
-            OnExit(CutScene::Playing),
-            (borscht::strike_evening, close_epilogue),
-        )
+        .add_systems(OnExit(CutScene::Playing), borscht::strike_evening)
         .add_systems(
             Update,
             claim_lift
@@ -260,7 +258,7 @@ impl Plugin for StoryPlugin {
                 berth_on_restore,
                 advance_chapter,
                 enter_stage,
-                cue_cutscene.after(cutscene::roll_cutscene),
+                cue_cutscene,
                 borscht::raise_evening,
                 hold_clock,
                 scene::cross_shimmer,
@@ -278,17 +276,21 @@ impl Plugin for StoryPlugin {
         )
         .add_systems(
             Update,
+            crew::animate_crew.run_if(in_state(InGamePhase::Running)),
+        )
+        // After the reel has moved on, so the set follows this frame's clock.
+        .add_systems(
+            PostUpdate,
             (
-                crew::animate_crew,
-                (
-                    borscht::dress_set,
-                    borscht::follow_beats,
-                    borscht::light_the_set,
-                    borscht::animate_regulars,
-                )
-                    .chain()
-                    .after(cutscene::roll_cutscene),
+                borscht::dress_set,
+                borscht::follow_beats,
+                borscht::light_the_set,
+                borscht::animate_regulars,
             )
+                .chain()
+                .after(CutsceneSystems::Roll)
+                .before(AnimationSystems)
+                .before(TransformSystems::Propagate)
                 .run_if(in_state(InGamePhase::Running)),
         )
         .add_systems(
@@ -485,7 +487,7 @@ impl Casting<'_, '_> {
 
 /// Opens a stage with its cut scene. At the bald, Red throws the nut; for
 /// the epilogue he spends the evening at the Borscht, so it is surveyed, and
-/// a save owes the epilogue until its reel ends (`close_epilogue`).
+/// a save owes the epilogue until its reel ends (`cutscene::close_epilogue`).
 fn cue_cutscene(
     mut commands: Commands,
     mut began: MessageReader<StageBegan>,
@@ -512,13 +514,9 @@ fn cue_cutscene(
             }
             _ => {}
         }
-        cutscene::play(&mut commands, &mut next, shots::scene(stage, &cast));
+        let name = format!("chapter1 {stage:?}");
+        cutscene::play(&mut commands, &mut next, name, shots::scene(stage, &cast));
     }
-}
-
-/// A reel's end, run out, skipped or cut by a respawn, settles the epilogue.
-fn close_epilogue(mut commands: Commands) {
-    commands.remove_resource::<Epilogue>();
 }
 
 /// Holds the clock from boarding to decontamination, as the novel tells the
@@ -602,8 +600,10 @@ fn restart_on_respawn(
 #[cfg(test)]
 mod tests {
     use bevy::state::app::StatesPlugin;
+    use gt_cutscene::{CutsceneEnded, Outcome, SkipCutscene};
 
     use super::*;
+    use crate::player::PlayerCamera;
 
     #[test]
     fn a_save_restored_before_the_chapter_ends_berths_its_galosh() {
@@ -802,11 +802,15 @@ mod tests {
             .add_sub_state::<CutScene>()
             .add_message::<StageBegan>()
             .add_message::<ThrowNut>()
+            .add_message::<Respawn>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
             .insert_resource(Terrain::new())
             .init_resource::<Explored>()
-            .add_systems(Update, cue_cutscene)
-            .add_systems(OnExit(CutScene::Playing), close_epilogue);
+            .add_plugins(cutscene::ScenesPlugin)
+            .add_systems(Update, cue_cutscene);
         let world = app.world_mut();
+        world.spawn((PlayerCamera, Transform::default()));
         world.spawn((Player::default(), GlobalTransform::default()));
         world.spawn((ChapterGalosh, GlobalTransform::default()));
         world.spawn((crew::Kirill, GlobalTransform::default()));
@@ -820,10 +824,21 @@ mod tests {
         let scene = app.world().resource::<State<CutScene>>();
         assert_eq!(*scene.get(), CutScene::Playing);
         assert!(app.world().contains_resource::<Epilogue>());
-        // Run out or skipped, the reel ends by leaving the state.
-        app.world_mut()
-            .resource_mut::<NextState<CutScene>>()
-            .set(CutScene::Off);
+        app.world_mut().write_message(CutsceneEnded {
+            name: "chapter1 Bald".into(),
+            outcome: Outcome::Replaced,
+        });
+        app.update();
+        assert!(
+            app.world().contains_resource::<Epilogue>(),
+            "another scene's end"
+        );
+        // Cued again over itself, as a load can: still owed.
+        app.world_mut().write_message(StageBegan(Stage::Done));
+        app.update();
+        app.update();
+        assert!(app.world().contains_resource::<Epilogue>());
+        app.world_mut().write_message(SkipCutscene);
         app.update();
         assert!(!app.world().contains_resource::<Epilogue>());
     }

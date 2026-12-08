@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
+use gt_cutscene::CutscenePlaying;
 
 use crate::player::{Player, PlayerCamera, Respawn};
 use crate::states::{AppState, CutScene, InGamePhase};
@@ -16,14 +17,15 @@ use crate::world::{Indoors, Terrain, ViewFocus, borscht, golden_sphere_spot};
 use crate::zone::chapter_four::ramp_grinder;
 use crate::zone::{barring_bald, garage, markers};
 
-use super::cutscene::{Mark, Shot};
+use super::cutscene::{self, Mark, Shot};
 use super::cutscene_legacy as legacy;
 use super::expedition::Leg;
 use super::expedition::shots::{self as walk_shots, WalkCast};
 use super::shots::{self, Cast};
 use super::{BERTH, SHIMMER_MARKER, Stage};
 
-/// The letterbox's global z index, which is how a trace finds it.
+/// The letterbox's global z index in both engines, which is how a trace
+/// finds it.
 const LETTERBOX_Z: i32 = 40;
 /// One frame at 60 fps.
 const FRAME: Duration = Duration::from_nanos(16_666_667);
@@ -60,7 +62,7 @@ pub(super) enum Poke {
 
 pub(super) struct Cue {
     pub name: &'static str,
-    pub shots: Vec<legacy::Shot>,
+    pub shots: Vec<Shot>,
 }
 
 /// The galosh's speed along +X, so a mark has someone moving to follow.
@@ -128,15 +130,17 @@ fn to_legacy(shot: &Shot) -> legacy::Shot {
         None => legacy::Mark::at(mark.offset),
     };
     let (eye, look) = (shot.eye.map(mark), shot.look.map(mark));
+    // The old engine's captions were constants; a test may leak its copies.
+    let caption: &'static str = shot.caption.clone().leak();
     let built = if shot.card {
         // Built by the copy's own card, so its framing is compared too.
-        legacy::Shot::card(shot.seconds, shot.caption, shot.look[0].offset)
+        legacy::Shot::card(shot.seconds, caption, shot.look[0].offset)
     } else if eye[0] == eye[1] && look[0] == look[1] {
         legacy::Shot::held(shot.seconds, eye[0], look[0])
     } else {
         legacy::Shot::moving(shot.seconds, eye, look)
     };
-    let built = built.saying(shot.caption).drained(shot.drain);
+    let built = built.saying(caption).drained(shot.drain);
     match shot.indoors {
         Some(set) => built.inside(set),
         None => built,
@@ -145,10 +149,7 @@ fn to_legacy(shot: &Shot) -> legacy::Shot {
 
 /// The ten scenes, and the shimmer's with no shimmer about.
 pub(super) fn cues(cast: &Cast, walk: &WalkCast) -> Vec<Cue> {
-    let cue = |name, shots: Vec<Shot>| Cue {
-        name,
-        shots: shots.iter().map(to_legacy).collect(),
-    };
+    let cue = |name, shots| Cue { name, shots };
     let dry = Cast {
         shimmer: None,
         ..*cast
@@ -323,12 +324,23 @@ fn record(app: &mut App, seconds: f32, poke: Poke, elapsed: fn(&World) -> Option
     rows
 }
 
-/// Shots waiting for the `Update` in which they are cued.
-#[derive(Resource, Default)]
-struct Cued(Option<Vec<legacy::Shot>>);
+/// Shots waiting for the `Update` in which they are cued, for the engine
+/// whose shots they are.
+#[derive(Resource)]
+struct Cued<S>(Option<Vec<S>>);
+
+fn cue_crate(
+    mut cued: ResMut<Cued<Shot>>,
+    mut commands: Commands,
+    mut next: ResMut<NextState<CutScene>>,
+) {
+    if let Some(shots) = cued.0.take() {
+        cutscene::play(&mut commands, &mut next, "traced", shots);
+    }
+}
 
 fn cue_legacy(
-    mut cued: ResMut<Cued>,
+    mut cued: ResMut<Cued<legacy::Shot>>,
     mut commands: Commands,
     mut next: ResMut<NextState<CutScene>>,
 ) {
@@ -342,17 +354,37 @@ pub(super) fn trace_legacy(name: &str, poke: Poke, galosh_speed: f32) -> Vec<Row
     let (mut app, cast, walk) = base_app(galosh_speed);
     let cue = cue_named(name, &cast, &walk);
     let seconds: f32 = cue.shots.iter().map(|shot| shot.seconds).sum();
+    let shots: Vec<legacy::Shot> = cue.shots.iter().map(to_legacy).collect();
     app.add_plugins(legacy::CutscenePlugin)
-        .init_resource::<Cued>()
+        .insert_resource(Cued::<legacy::Shot>(None))
         .add_systems(Update, cue_legacy);
+    // Bevy's first update only starts the clock.
+    app.update();
+    app.update();
+    app.insert_resource(Cued(Some(shots)));
+    record(&mut app, seconds, poke, |world| {
+        world
+            .get_resource::<legacy::Reel>()
+            .map(legacy::Reel::elapsed)
+    })
+}
+
+/// The named scene through `gt_cutscene` and the game's glue.
+pub(super) fn trace_crate(name: &str, poke: Poke, galosh_speed: f32) -> Vec<Row> {
+    let (mut app, cast, walk) = base_app(galosh_speed);
+    let cue = cue_named(name, &cast, &walk);
+    let seconds: f32 = cue.shots.iter().map(|shot| shot.seconds).sum();
+    app.add_plugins(cutscene::ScenesPlugin)
+        .insert_resource(Cued::<Shot>(None))
+        .add_systems(Update, cue_crate);
     // Bevy's first update only starts the clock.
     app.update();
     app.update();
     app.insert_resource(Cued(Some(cue.shots)));
     record(&mut app, seconds, poke, |world| {
         world
-            .get_resource::<legacy::Reel>()
-            .map(legacy::Reel::elapsed)
+            .get_resource::<CutscenePlaying>()
+            .map(|playing| playing.elapsed)
     })
 }
 
@@ -386,4 +418,70 @@ fn legacy_traces_end() {
         respawn: 240,
     };
     assert_eq!(ends_at(&trace_legacy("chapter1 Outbound", died, 0.0)), 241);
+}
+
+fn close(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-5
+}
+
+/// What differs between two frames that both show a scene, if anything.
+fn difference(old: &Row, new: &Row) -> Option<&'static str> {
+    let camera = (old.camera.translation, new.camera.translation);
+    // By component: an arc cosine cannot tell equal rotations apart finely.
+    let turned = !old.camera.rotation.abs_diff_eq(new.camera.rotation, 1e-5);
+    [
+        (camera.0.distance(camera.1) > 1e-4, "camera place"),
+        (turned, "camera turn"),
+        (!close(old.saturation, new.saturation), "saturation"),
+        (!close(old.exposure, new.exposure), "exposure"),
+        (old.indoors != new.indoors, "indoors"),
+        (old.focus.distance(new.focus) > 1e-4, "view focus"),
+        (!close(old.card, new.card), "card"),
+        (old.subtitle.0 != new.subtitle.0, "subtitle"),
+        (!close(old.subtitle.1, new.subtitle.1), "subtitle alpha"),
+        (old.card_text.0 != new.card_text.0, "card text"),
+        (!close(old.card_text.1, new.card_text.1), "card text alpha"),
+        (old.hint != new.hint, "skip hint"),
+        (old.elapsed != new.elapsed, "reel clock"),
+    ]
+    .into_iter()
+    .find_map(|(differs, what)| differs.then_some(what))
+}
+
+/// The same start and end, the same picture on every frame both draw, and
+/// the old letterbox alone only on the end frame, which the reel no longer
+/// draws (after a death, that is the respawn's).
+fn assert_plays_alike(name: &str, poke: Poke, galosh_speed: f32) {
+    let old = trace_legacy(name, poke, galosh_speed);
+    let new = trace_crate(name, poke, galosh_speed);
+    let case = format!("{name}, {poke:?}, {galosh_speed} m/s");
+    let playing = |rows: &[Row]| rows.iter().map(|row| row.playing).collect::<Vec<_>>();
+    assert_eq!(playing(&old), playing(&new), "{case}: start and end");
+    let end = ends_at(&old) - 1;
+    for (frame, (old, new)) in old.iter().zip(&new).enumerate() {
+        match (old.letterbox, new.letterbox) {
+            (true, true) => assert_eq!(
+                difference(old, new),
+                None,
+                "{case}, frame {frame}:\n{old:?}\n{new:?}"
+            ),
+            (true, false) => assert_eq!(frame, end, "{case}: letterbox gone early"),
+            (false, true) => panic!("{case}, frame {frame}: a letterbox of its own"),
+            (false, false) => {}
+        }
+    }
+}
+
+#[test]
+fn every_scene_plays_as_before() {
+    for (name, _) in catalogue() {
+        assert_plays_alike(name, Poke::None, 0.0);
+    }
+    assert_plays_alike("chapter1 Outbound", Poke::None, 5.0);
+    assert_plays_alike("chapter1 Outbound", Poke::SkipAt(120), 0.0);
+    let died = Poke::DieAt {
+        dead: 120,
+        respawn: 240,
+    };
+    assert_plays_alike("chapter1 Outbound", died, 0.0);
 }
