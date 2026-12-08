@@ -114,6 +114,10 @@ fn report_unvolumed_sounds(sounds: Query<Marked, Added<AudioPlayer>>) {
     }
 }
 
+/// Every system that starts a sound; `report_unvolumed_sounds` runs after them.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct SoundSpawners;
+
 /// Every sound the crate may set carries its volume: a `BaseVolume` equal to
 /// its `PlaybackSettings` volume, or `ManualVolume` for the game's own.
 #[cfg(test)]
@@ -169,24 +173,27 @@ impl Plugin for GameAudioPlugin {
                     // there is the screen's own.
                     toggle_mute.run_if(gt_hud::keys_on_world()),
                     (
-                        play_actions,
-                        report_effort_steps,
-                        sync_engine,
-                        stems::sync_ambience_stems,
-                        creatures::play_creature_sounds,
-                        guns::play_gun_sounds,
-                        rotors::sync_rotor_sounds,
-                        blasts::play_blast_sounds,
-                        nuts::play_nut_sounds,
-                        anomalies::sync_anomaly_voices,
-                        anomalies::play_discharges,
-                        anomalies::play_whirls,
-                        anomalies::play_tells,
-                        wind::clear_outdoor_wind,
-                        wind::play_wind_gusts.run_if(in_state(InGamePhase::Running)),
-                        wind::mix_wind_cues.after(wind::play_wind_gusts),
+                        (
+                            play_actions,
+                            report_effort_steps,
+                            sync_engine,
+                            stems::sync_ambience_stems,
+                            creatures::play_creature_sounds,
+                            guns::play_gun_sounds,
+                            rotors::sync_rotor_sounds,
+                            blasts::play_blast_sounds,
+                            nuts::play_nut_sounds,
+                            anomalies::sync_anomaly_voices,
+                            anomalies::play_discharges,
+                            anomalies::play_whirls,
+                            anomalies::play_tells,
+                            wind::clear_outdoor_wind,
+                            wind::play_wind_gusts.run_if(in_state(InGamePhase::Running)),
+                            wind::mix_wind_cues.after(wind::play_wind_gusts),
+                        )
+                            .in_set(SoundSpawners),
                         // After every spawner: a sound no volume reaches is a bug.
-                        report_unvolumed_sounds,
+                        report_unvolumed_sounds.after(SoundSpawners),
                     )
                         .run_if(in_state(AppState::InGame)),
                 )
@@ -721,7 +728,9 @@ mod tests {
                     .volume_channel(EFFECTS, "Effects")
                     .no_screen(),
             )
-            .init_resource::<AudioMode>()
+            // The player has muted with N: the crate may give a waiting sound
+            // its volume, and must leave its `muted` alone.
+            .insert_resource(AudioMode::Muted)
             .add_systems(Update, spawn_sounds)
             .add_systems(
                 PostUpdate,
