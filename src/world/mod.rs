@@ -408,7 +408,12 @@ impl Plugin for WorldPlugin {
         // The guards' beats and their motor, held with the game's pause.
         .configure_sets(
             Update,
-            gt_npc::NpcSystems.run_if(in_state(InGamePhase::Running)),
+            gt_npc::NpcSystems
+                .run_if(in_state(InGamePhase::Running))
+                // Before the stalker's own move: the crate reads Red's
+                // `GlobalTransform` and mark from the frame before, which is
+                // what `mark_red_trail` and `move_player` write.
+                .before(crate::player::PlayerMotion),
         )
         .configure_sets(
             Update,

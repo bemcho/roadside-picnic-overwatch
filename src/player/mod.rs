@@ -33,6 +33,7 @@ use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureUsages;
 use gt_cutscene::CutsceneCamera;
+use gt_npc::TrailMark;
 
 use crate::assets::STALKER_MODEL;
 use crate::states::{AppState, CutScene, InGamePhase, InputCapture};
@@ -274,6 +275,11 @@ pub struct Died {
 #[derive(Message)]
 pub struct Respawn;
 
+/// The stalker's own move, in `Update`: `gt_npc` steers the walkers before it,
+/// so a trail point and the mark beside it come from the same frame.
+#[derive(SystemSet, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct PlayerMotion;
+
 /// Tags the camera that follows the stalker.
 #[derive(Component)]
 #[require(OrbitCamera, ViewRoam, CutsceneCamera)]
@@ -310,7 +316,7 @@ impl Plugin for PlayerPlugin {
                     replan_order,
                     respawn_player,
                     interact_vehicle,
-                    move_player,
+                    move_player.in_set(PlayerMotion),
                     drive_vehicle,
                     steer_carrier,
                     fly_galosh,
@@ -444,6 +450,8 @@ fn spawn_player(mut commands: Commands, asset_server: Res<AssetServer>, terrain:
                 grounded: true,
                 ..default()
             },
+            // Red's gait at each point of his trail (`mark_red_trail`).
+            TrailMark::default(),
             STALKER,
             start,
             children![lamps::head_lamp()],

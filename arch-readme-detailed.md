@@ -3507,12 +3507,13 @@ flowchart TD
         RM -->|"scene over and Arthur gone"| SP["Sphere<br/>clock released"]
         SP -->|"within 6 m of the pool"| DN["Done<br/>last words, Finished gains 4,<br/>Expedition::Off, then Respawn at 08:00"]
     end
-    subgraph FOLLOW["Each Running frame: Arthur follows Red"]
+    subgraph FOLLOW["Each Running frame: Arthur follows Red through gt_npc"]
         direction LR
-        OA["order_arthur<br/>X: Down 4 s, Z: Wait,<br/>Red within 2 m of a waiting Arthur: cut"] --> TR[("Trail<br/>Red's xz and gait<br/>every 0.5 m")]
-        RT["record_trail"] --> TR
-        TR --> MV["move_arthur<br/>a bolt, else the order, else take_step:<br/>keep 10 m of trail, at most 4 m/s"]
+        OA["order_arthur<br/>X: Down 4 s, Z: Wait,<br/>Red within 2 m of a waiting Arthur: a fresh Follow"] --> TR[("Follow<br/>Red's xz and TrailMark<br/>every 0.5 m")]
+        RT["mark_red_trail"] --> TR
+        TR --> MV["move_arthur<br/>a bolt, else NpcMove: on the trail,<br/>10 m behind, at most 4 m/s"]
         SA["startle_arthur<br/>a beat's spot on the Ridge"] --> MV
+        ST2["steer_arthur<br/>hold on Wait, Down or a bolt;<br/>walk = run = pace(gait ahead)"] --> TR
     end
     subgraph LOSS["A death on the walk"]
         direction LR
@@ -3545,18 +3546,25 @@ boolean resource. It begins in `enter_leg(Staging)` and ends in
 `enter_leg(Done)` or `end_on_restore`, never by a timer. (Commits `14dc45b`,
 `7b1f6fa`.)
 
-**One chain, in this order** (`ExpeditionPlugin::build`, `.chain()` in
-`Running`): `end_on_restore` first, so a load or a respawn clears `UnderWay`
-and cuts the trail before the walk reads anything (a load puts Red at the door,
-so the walk re-enters `Staging` within a frame and `record_trail`, which cuts
-only while Arthur is not following, would otherwise keep the fatal try's points for the new
-Arthur to walk to; a respawn with no save to load also sets `Walk::starting()`); `advance_walk` (the pure `next_leg` over `WalkFacts`: Red's
-position, Arthur's if he is there, whether Chapter 1 is done, whether the leg's
-scene is over); `enter_leg` (once per leg, keyed by `Walk::entered`, so a
-restored save never replays a scene: `Walk::finished()` sets `entered`);
-`keep_arthur`; `order_arthur`; `record_trail`; `startle_arthur`; `move_arthur`
-(after `record_trail`, so he sees Red's newest point); `cue_leg_scene` (reads
-`LegBegan`, written by `enter_leg` the same frame) and `cue_sacrifice`.
+**Two groups around `gt_npc`** (`ExpeditionPlugin::build`, all in `Running`).
+First, chained: `end_on_restore`, so a load or a respawn clears `UnderWay` and
+drops Arthur's follow before the walk reads anything (a load puts Red at the
+door, so the walk re-enters `Staging` within a frame; a respawn with no save to
+load also sets `Walk::starting()`); `advance_walk` (the pure `next_leg` over
+`WalkFacts`: Red's position, Arthur's if he is there, whether Chapter 1 is done,
+whether the leg's scene is over); `enter_leg` (once per leg, keyed by
+`Walk::entered`, so a restored save never replays a scene: `Walk::finished()`
+sets `entered`); `keep_arthur`. Then `arthur::add_arthur`'s two sets,
+`ArthurOrders` before `NpcSystems` and `ArthurMotion` after it: `keep_follow`
+(a `Follow` only while `Walk::followed`), `order_arthur`, `startle_arthur`,
+`steer_arthur` (the hold, the pace of the gait ahead) and `mark_red_trail`
+(Red's `TrailMark` from his gait) before the crate steers and records the
+crate's trail; `move_arthur` after it, so his motor reads this frame's
+`NpcMove` and state. Then `cue_leg_scene` (reads `LegBegan`, written by
+`enter_leg` the same frame) and `cue_sacrifice`, after `move_arthur`.
+`NpcSystems` itself is held with `Running` and ordered before
+`player::PlayerMotion` (`move_player`), so the crate reads Red's
+`GlobalTransform` and mark from the frame before his move.
 `animate_arthur` and `draw_trail` run in any `InGame` phase, so a pause keeps
 his pose and the trail its line; `pose_arthur` writes his local transforms in
 `PostUpdate` before `Propagate`, as every rendered child does.
@@ -3581,34 +3589,43 @@ resource, not the `Expedition` state: `enter_leg` holds the clock and sets
 `StateTransition`, and an unordered `hold_clock` reading `Off` in between
 released the briefing's hold for the whole Staging leg.
 
-**Arthur follows a recorded trail, not a path.** `record_trail` appends Red's xz
-and gait every `STEP` 0.5 m while `Walk::followed` (Staging to Rim, while Arthur
-walks behind Red) and clears it otherwise, so the Sphere leg, with Arthur gone,
-grows no trail nobody spends.
-`Trail::take_step` moves Arthur along the queue by at most `pace(gait) * dt` and
-only while `distance to the first point + length` exceeds `FOLLOW_GAP` 10 m,
-spending the points he passes; the gait is the one Red had at that point
-(`follow_gait`), his speed Red's for it capped at `CATCH_UP` 4 m/s, so a running
-Red (4.5) draws away and Arthur never catches up by cheating. No pathfinding is
-the point: the trail is ground Red's body stood on, so a line safe for Red is
-safe for Arthur with no search of his own, and the player sees exactly what he
-will walk (`draw_trail`, a gizmo line rebuilt only when the trail gains or
-spends a point). `move_arthur` grounds him on `mesh_height_at` or the top of
-whatever solid Red climbed (`support_height`). `Order::Wait` and `Trail::cut`
-are the recovery for a hazard that woke or drifted onto the old trail:
-`order_arthur` cuts the trail while he waits and Red is within `CUT_REACH` 2 m,
-and the next recorded point starts it again from where he stands.
-(`a_cut_trail_starts_again_from_him`, `arthur_walks_red_s_trail_in_the_world`,
-commit `5dfd21b`.)
+**Arthur follows a recorded trail, not a path.** `gt_npc`'s `Follow`
+(`keep_follow`: `Follow::new(red, FOLLOW_GAP 10).keep_to_trail().with_max_trail(f32::MAX)`)
+exists only while `Walk::followed` (Staging to Rim, while Arthur walks behind
+Red), so the Sphere leg, with Arthur gone, grows no trail nobody spends. The
+crate records Red's xz every `STEP` 0.5 m with the `TrailMark` beside it —
+Red's gait, written by `mark_red_trail` before the crate reads his
+`GlobalTransform`, so a point and its mark come from the same frame.
+`Trail::walk` moves Arthur along the polyline by at most `pace(gait) * dt`,
+never off it, and only while more than `FOLLOW_GAP` 10 m of it lies ahead,
+spending the points it passes; the gait is the one Red had at the point he heads
+for (`Gait::from_mark` then `follow_gait`), his speed Red's for it capped at
+`CATCH_UP` 4 m/s, so a running Red (4.5) draws away and Arthur never catches up
+by cheating. No pathfinding is the point: the trail is ground Red's body stood
+on, so a line safe for Red is safe for Arthur with no search of his own, and the
+player sees exactly what he will walk (`draw_trail`, a gizmo line rebuilt only
+when the trail gains or spends a point). `move_arthur` grounds him on
+`mesh_height_at` or the top of whatever solid Red climbed (`support_height`).
+`Order::Wait` and the cut are the recovery for a hazard that woke or drifted
+onto the old trail: both orders hold him (`Follow::hold`, which keeps the trail
+growing and his stuck clock stopped), and `order_arthur` inserts a fresh
+`Follow` while he waits and Red is within `CUT_REACH` 2 m, so it starts again
+from where Red stands. He has no stuck end (`Npc::stuck_s = f32::MAX`) and no
+trail limit (`with_max_trail(f32::MAX)`), the design's "no behaviour change".
+(`arthur_walks_red_s_trail_in_the_world`, commit `5dfd21b`.)
 
 **Arthur's golden trace.** `src/story/expedition/arthur_trace.rs` (test only)
-runs `order_arthur`, `record_trail`, `startle_arthur` and `move_arthur` over a
-scripted walk — every gait, Wait and the cut, Down, and a heeded bolt at the
-first panic beat — and records Arthur's place and gait every frame
+runs `add_arthur`'s systems around `gt_npc`'s steering over a scripted walk —
+every gait, Wait and the cut, Down, and a heeded bolt at the first panic beat —
+and records Arthur's place and gait every frame
 (`tests/fixtures/arthur_trace.csv`, written by `record_arthur_trace` and read
-by `arthur_trace_matches_the_fixture`): the baseline the `gt_npc` swap must
-reproduce. Red's move is the script system after `move_arthur`, so the trail
-records where he stood the frame before — the order the crate keeps.
+by `arthur_trace_matches_the_fixture`). The comparison is the design's
+allowance: Arthur within 1 cm every frame, and the same gait save a frame where
+the old Arthur's step was under 1 mm and one of the two gaits is a still one
+(the crate keeps the trail's length as a running sum where Roadside summed it
+afresh). Red's move is the script system after `move_arthur`, in
+`PlayerMotion`, so the trail records where he stood the frame before — the
+order the crate keeps.
 
 **The panic beats are certain death unless heeded.** At each of `PANIC_BEATS`
 (two, on the Ridge; spots on the track, marks 1.5 m inside a hazard) Arthur
@@ -3824,7 +3841,7 @@ footprints.)
 
 | Constant | Value | Where | Why |
 |---|---|---|---|
-| `STEP`, `FOLLOW_GAP` | 0.5 m, 10 m | `trail.rs` | ten steps behind, a point every half metre |
+| `STEP`, `FOLLOW_GAP` | 0.5 m, 10 m | `gt_npc`'s `Trail`, `arthur.rs` | ten steps behind, a point every half metre |
 | `CATCH_UP` | 4 m/s | `arthur.rs` | no catch-up beyond it, so a running Red (4.5) draws away |
 | `CUT_REACH`, `DOWN_SECONDS` | 2 m, 4 s | `arthur.rs` | the trail restarts only when Red comes back; "Down!" is short |
 | `HEED_SECONDS`, `PANIC_SPEED`, `PANIC_REACH` | 1.5 s, 4.5 m/s, 3 m | `arthur.rs` | 6.75 m of run the player can stop; the beat fires within 3 m of its spot |

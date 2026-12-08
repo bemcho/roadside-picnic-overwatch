@@ -44,7 +44,7 @@ state machine, shared asset preloading, and seven project plugins:
   (`src/story/expedition/`), added by `StoryPlugin` and run beside Chapter 1's
   machinery rather than through it: its own `Walk` resource and `Leg` stages
   (`legs.rs`, a pure `next_leg`), Arthur and the trail he follows (`arthur.rs`,
-  `trail.rs`), and its cut scenes (`shots.rs`, played through Chapter 1's
+  `gt_npc`'s `Follow`), and its cut scenes (`shots.rs`, played through Chapter 1's
   `cutscene.rs`). The `Expedition` sub-state is what the other plugins read.
 - `UiPlugin`: the dialogs' shared keys (`ui/menu_keys.rs`), splash, the save menu (`ui/saves.rs`, `SaveMenu` state, which ends with Settings and Quit on the splash), the settings screen (`ui/settings.rs`: `gt_settings::SettingsPlugin` with the `effects` channel, the graphics presets and the save list's colours, opened by `OpenSettings` from the pause list or the start screen), loading state, entry curtain, death splash, HUD, vehicle prompt, pause list (Resume, Save, Load, Settings, Quit; its words and buttons, and the start screen's list, hide under the settings screen and come back as they were), FPS and the stalker's x, y, z.
 - `SavePlugin` (`src/save/`): seven save slots (survey, clock, stalker, car, a taken carrier, the anomalies found, the Zone sites come near, the victim remains and the chapters finished), loading in place and the danger autosave; the slot files, their atomic writes and the minute's and quit autosave come from the template's `gt_save` crate.
@@ -286,7 +286,7 @@ flowchart LR
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD (one bottom-centre flex column for vehicle/rescue prompts and Saved/Taken notices, collapsing hidden boxes), FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
 | Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals (`Haze`), `Drift`; K's testing highlight and `footprint_outline` (`highlight.rs`); `tells::shows_tell` (one in three of the pale kinds keeps a tell) and the brief reveal of an interacted anomaly's limits (`reveal.rs`: `Reveal`); sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`; rows 87-152 are the maze's walls, tests only in `maze.rs`, plugs in generated `maze/plugs.rs`; rows 153 on the saturation wave, tests only in `saturation.rs`; a ghost's or shimmer's size sets its tell, whirl or drift, sound: `Anomaly::variety`, `whirl_pace`, `drift_pace`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring; `nuts/aim.rs`: the aim marker, the thrown thing itself at the landing point), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, the artifacts (`artifacts.rs`, generated `artifacts/rows.rs`, baked offline by `artifact_bake.rs`, which also lays rows 168 on by the Zone's sites, wrecks, buildings and stashes: `sited`, `lie_by`, `ArtifactRow::sited`; the 4K swap `stream_artifact_scan`) and collectibles (`collect.rs`: `Collectible`, `Claimed`, `Collected`, `PickupRefused`, `collect_on_foot`, `hide_claimed`), the carried things (`inventory.rs`: `Inventory`, `Weight`, `Refusal`, `Helper`, `drop_on_death`; `dropped.rs`: U's `DropItem`, `Dropped`, `Grace`, `Home`, `place_dropped`; `thrown.rs`: J's `ThrowItem`, `ThrowAt`, `Thrown`, `ThrowRefused`, `Flight` (cleared by `clear_flights` on `SaveRestored`), landing by `nuts::landing_on`, the nut's rule for what a landing gives away; `locker.rs`: F's `use_locker`, `Stored`; the list on I in `ui/inventory.rs`), props carried off as markers (`carry.rs`: R's `carry_props`, `PlacedProps`, `MAX_PLACED`, `Hoard::Prop`; drawn by `world/dressing/moved.rs`), run counters (`count_artifacts` sets the artifacts' from `Claimed`) |
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut scenes' glue over `gt_cutscene`'s reel, marks and letterbox (`cutscene.rs`: the game's `Shot` with drain and interiors, `play`, input, the camera's finish) and each stage's shots (`shots.rs`) |
-| Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur, his orders (X, Z) and the trail line (`arthur.rs`, `arthur/look.rs`), the recorded `Trail` (`trail.rs`), the walk's shots (`shots.rs`) |
+| Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur on `gt_npc`'s `Follow`, his orders (X, Z), pace and the trail line (`arthur.rs`, `arthur/look.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
 | Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points |
 
@@ -447,10 +447,12 @@ Update, only while InGamePhase::Running
   enter_stage (course recorder, the clock's jump; StageBegan) ->
   cue_cutscene -> raise_evening (the Borscht set, on Done) -> hold_clock -> cross_shimmer -> note_crew_seats -> walk_crew -> HUD (not
   during a cut scene); PostUpdate poses the seated crew on the deck and carries the full empty
-  Chapter 4 (ExpeditionPlugin, one chain): end_on_restore -> advance_walk ->
-  enter_leg (the clock, Expedition; LegBegan) -> keep_arthur -> order_arthur (X, Z)
-  -> record_trail -> startle_arthur -> move_arthur -> cue_leg_scene ->
-  cue_sacrifice -> reach_grinder -> take_sacrifice (the Sacrifice cue);
+  Chapter 4 (ExpeditionPlugin): end_on_restore -> advance_walk ->
+  enter_leg (the clock, Expedition; LegBegan) -> keep_arthur, then Arthur's
+  ArthurOrders: keep_follow -> order_arthur (X, Z) -> startle_arthur ->
+  steer_arthur -> mark_red_trail, then gt_npc's NpcSystems, then ArthurMotion:
+  move_arthur -> cue_leg_scene -> cue_sacrifice -> reach_grinder ->
+  take_sacrifice (the Sacrifice cue);
   animate_arthur and draw_trail run in any InGame phase;
   PostUpdate pose_arthur before Propagate; OnExit(CutScene::Playing)
   end_sacrifice -> close_walk_scene

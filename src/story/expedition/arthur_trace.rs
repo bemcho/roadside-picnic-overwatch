@@ -1,24 +1,25 @@
 //! A golden trace of Arthur on Red's trail, recorded on today's code before the
 //! `gt_npc` swap and compared after it.
 //!
-//! [`trace`] runs the chapter's real systems — `order_arthur`, `record_trail`,
-//! `startle_arthur` and `move_arthur`, chained as `ExpeditionPlugin` chains
-//! them — with a script that walks Red through every gait, orders Arthur to
+//! [`trace`] runs the chapter's real systems — `add_arthur`'s orders, hold and
+//! pace around `gt_npc`'s steering, and `move_arthur` — with a script that
+//! walks Red through every gait, orders Arthur to
 //! wait and follow again, comes back to cut the trail, orders him down, and
 //! finally walks him to the Ridge's first panic beat and shouts the bolt down
 //! inside the heed window. One [`Row`] a frame: Arthur's place and gait.
 //!
-//! Red's move is the script system after `move_arthur`: each frame records
-//! where Red stood the frame before. Today the player's chain and the
-//! expedition's are unordered, so either order can run; this is the one Task 6
-//! keeps (the crate reads Red's transform before his move), and the trace
-//! records it that way.
+//! Red's move is the script system after `move_arthur`, in `PlayerMotion`:
+//! each frame records where Red stood the frame before, which is where the
+//! crate reads his `GlobalTransform` and mark (`NpcSystems` runs before
+//! `PlayerMotion`).
 //!
-//! The controller records the fixture with
+//! The controller recorded the fixture on the old code with
 //! `pwq test --ignored --nocapture record_arthur_trace` and compares it with
 //! `pwq test arthur_trace_matches_the_fixture`; see the report for the exact
-//! commands. Only [`arthur_app`], the script's taps and the comparison change
-//! when Task 6 puts Arthur on `gt_npc`.
+//! commands. The comparison allows what the design allows the `gt_npc` swap:
+//! Arthur within a centimetre every frame, and the still gait on the frames
+//! where the old Arthur's step was under a millimetre (the crate sums the
+//! trail's length as it goes, so the two part at the caught-up boundary).
 
 use std::time::Duration;
 
@@ -26,12 +27,13 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 
-use super::arthur::{Arthur, move_arthur, order_arthur, record_trail, startle_arthur};
-use super::trail::Trail;
+use gt_npc::{Body, Npc, TrailMark};
+
+use super::arthur::{Arthur, add_arthur, move_arthur, pace};
 use super::{Leg, Walk};
-use crate::player::{Gait, Locomotion, Player, Stride};
+use crate::player::{Gait, Locomotion, Player, PlayerMotion, Stride};
 use crate::states::{AppState, Expedition};
-use crate::world::Terrain;
+use crate::world::{TOWNSFOLK_BODY, Terrain};
 use crate::zone::chapter_four::PANIC_BEATS;
 
 /// The frame the script runs at, the game's 1/60 s.
@@ -219,34 +221,52 @@ fn script() -> Script {
 /// An app with the chapter's systems and the ground they walk.
 fn arthur_app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, StatesPlugin))
-        .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<Trail>()
-        .insert_resource(Walk {
-            leg: Leg::Ridge,
-            ..Walk::starting()
-        })
-        .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
-        .insert_state(AppState::InGame)
-        .add_sub_state::<Expedition>()
-        .insert_resource(script())
-        .add_systems(
-            Update,
-            (order_arthur, record_trail, startle_arthur, move_arthur).chain(),
-        )
-        .add_systems(Update, run_script.after(move_arthur));
+    app.add_plugins((
+        MinimalPlugins,
+        StatesPlugin,
+        // The crate reads each guard's `GlobalTransform`, which only a
+        // transform plugin propagates from where the motor moved it.
+        bevy::transform::TransformPlugin,
+        gt_npc::NpcPlugin::new(),
+    ))
+    .init_resource::<ButtonInput<KeyCode>>()
+    .insert_resource(Walk {
+        leg: Leg::Ridge,
+        ..Walk::starting()
+    })
+    .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
+    .insert_state(AppState::InGame)
+    .add_sub_state::<Expedition>()
+    .insert_resource(script())
+    .add_systems(Update, run_script.after(move_arthur).in_set(PlayerMotion));
+    add_arthur(&mut app);
 
     let terrain = Terrain::new();
     let (start, _) = red_line();
     let spot = start.extend(terrain.mesh_height_at(start)).xzy();
     app.insert_resource(terrain);
-    // Red and Arthur start together at the line's beginning.
-    app.world_mut()
-        .spawn((Player::default(), Transform::from_translation(spot)));
+    // Red and Arthur start together at the line's beginning. Red's mark is
+    // what `mark_red_trail` writes and the crate records with each point.
+    let pose = Transform::from_translation(spot);
+    app.world_mut().spawn((
+        Player::default(),
+        TrailMark::default(),
+        pose,
+        GlobalTransform::from(pose),
+    ));
     app.world_mut().spawn((
         Arthur::new(),
         Stride::default(),
-        Transform::from_translation(spot),
+        Npc {
+            stuck_s: f32::MAX,
+            ..Npc::new(pace(Gait::Walk), pace(Gait::Walk))
+        },
+        Body {
+            radius: TOWNSFOLK_BODY[0].radius,
+            tags: 0,
+        },
+        pose,
+        GlobalTransform::from(pose),
     ));
     // The walk is under way on the ridge before the first frame, so every
     // traced frame runs `order_arthur` (it stands aside otherwise).
@@ -364,28 +384,61 @@ fn trace() -> Vec<Row> {
     recording().0
 }
 
-/// Compares a replayed row with the recording; today's code against its own
-/// recording is exact, so Task 4's baseline asks for equality. Task 6 replaces
-/// this with the allowances the design gives Arthur (1 cm, and the still gait
-/// where the old step was under a millimetre).
-fn compare(golden: &Row, replayed: &Row) -> Result<(), String> {
-    if golden.frame != replayed.frame {
+/// How near Arthur must stand to the recording, in metres.
+const NEAR: f32 = 0.01;
+/// A step shorter than this is standing still, in metres: on such a frame the
+/// two may disagree about which still gait shows.
+const STILL_STEP: f32 = 0.001;
+
+/// Whether `gait` is one of the standing still poses.
+fn still(gait: Gait) -> bool {
+    matches!(gait, Gait::Idle | Gait::CrouchIdle | Gait::Prone)
+}
+
+/// Compares a replay with the recording, by the design's allowance for the
+/// `gt_npc` swap: Arthur within [`NEAR`] every frame, and the same gait, save a
+/// frame where the old Arthur's step was under [`STILL_STEP`] and one of the
+/// two is a still gait (the crate keeps the trail's length as a running sum,
+/// Roadside summed it afresh, and the two round apart at the caught-up
+/// boundary). No frame offset is allowed: the trace already records the frame
+/// before.
+fn compare(golden: &[Row], replayed: &[Row]) -> Result<(), String> {
+    if golden.len() != replayed.len() {
         return Err(format!(
-            "frame {} where the recording has {}",
-            replayed.frame, golden.frame
+            "{} frames where the recording has {}",
+            replayed.len(),
+            golden.len()
         ));
     }
-    if golden.at != replayed.at {
-        return Err(format!(
-            "frame {}: Arthur is at {:?} where the recording has {:?}",
-            replayed.frame, replayed.at, golden.at
-        ));
-    }
-    if golden.gait != replayed.gait {
-        return Err(format!(
-            "frame {}: Arthur is {:?} where the recording has {:?}",
-            replayed.frame, replayed.gait, golden.gait
-        ));
+    for (i, (before, after)) in golden.iter().zip(replayed).enumerate() {
+        if before.frame != after.frame {
+            return Err(format!(
+                "frame {} where the recording has {}",
+                after.frame, before.frame
+            ));
+        }
+        let moved = before.at.distance(after.at);
+        if moved > NEAR {
+            return Err(format!(
+                "frame {}: Arthur is at {:?} where the recording has {:?} ({moved} m)",
+                after.frame, after.at, before.at
+            ));
+        }
+        if before.gait != after.gait {
+            let step = match i.checked_sub(1).map(|was| &golden[was]) {
+                Some(previous) => previous.at.distance(before.at),
+                None => 0.0,
+            };
+            let at_the_boundary = step < STILL_STEP
+                && (still(before.gait) != still(after.gait))
+                && (still(before.gait) || still(after.gait));
+            if !at_the_boundary {
+                return Err(format!(
+                    "frame {}: Arthur is {:?} where the recording has {:?}",
+                    after.frame, after.gait, before.gait
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -434,14 +487,7 @@ fn arthur_trace_matches_the_fixture() {
         })
         .collect();
     let replayed = trace();
-    assert_eq!(
-        recorded.len(),
-        replayed.len(),
-        "frames replayed against the recording at {path}"
-    );
-    for (golden, replayed) in recorded.iter().zip(&replayed) {
-        if let Err(difference) = compare(golden, replayed) {
-            panic!("Arthur trace differs from {path}: {difference}");
-        }
+    if let Err(difference) = compare(&recorded, &replayed) {
+        panic!("Arthur trace differs from {path}: {difference}");
     }
 }
