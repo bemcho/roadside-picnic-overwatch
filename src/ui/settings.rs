@@ -200,29 +200,44 @@ mod tests {
 
     #[test]
     fn the_start_screen_list_hides_under_the_settings_too() {
-        let mut app = start_screen();
+        let scratch = Scratch::new("splash_list_hidden");
+        let mut app = start_screen(Some(&scratch.file()));
         assert_eq!(
             list_visibility(&mut app),
             Some(Visibility::Inherited),
             "the load list is up on the ready splash"
         );
 
-        // The screen's own resource; this app has no screen plugin to write it.
-        app.world_mut().insert_resource(gt_settings::SettingsOpen);
-        app.update();
+        // Up from New game wraps to Quit, Up again lands on Settings; Enter
+        // opens the real screen, through `gt_settings`' own plugin as the
+        // player's would, and not a resource planted here: a planted one sits
+        // in the world a frame before its screen could.
+        tap(&mut app, KeyCode::ArrowUp);
+        tap(&mut app, KeyCode::ArrowUp);
+        tap(&mut app, KeyCode::Enter);
+        assert!(
+            app.world().contains_resource::<gt_settings::SettingsOpen>(),
+            "Enter on Settings opened the screen"
+        );
         assert_eq!(
             list_visibility(&mut app),
             Some(Visibility::Hidden),
-            "the list goes under the screen"
+            "the list goes under the screen on the frame its panel is drawn"
         );
 
-        app.world_mut()
-            .remove_resource::<gt_settings::SettingsOpen>();
-        app.update();
+        tap(&mut app, KeyCode::Escape);
+        assert!(
+            !app.world().contains_resource::<gt_settings::SettingsOpen>(),
+            "Esc closed the screen"
+        );
         assert_eq!(
             list_visibility(&mut app),
             Some(Visibility::Inherited),
-            "and comes back"
+            "and the list comes back the frame it goes"
+        );
+        assert!(
+            !scratch.file().exists(),
+            "closing without Apply writes no file"
         );
     }
 
@@ -277,11 +292,21 @@ mod tests {
     }
 
     /// The start screen, as the splash offers it: the load list on the ready
-    /// splash, with `New game`, `Settings` and `Quit`.
-    fn start_screen() -> App {
+    /// splash, with `New game`, `Settings` and `Quit`. With a `file`, the real
+    /// settings screen sits over it too, `gt_settings`' plugin and its keys, and
+    /// the focus that decides who has them.
+    fn start_screen(file: Option<&Path>) -> App {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, InputPlugin, SavesPlugin))
-            .insert_resource(no_saves())
+        app.add_plugins((MinimalPlugins, StatesPlugin, InputPlugin, SavesPlugin));
+        if let Some(file) = file {
+            app.add_plugins((
+                InputFocusPlugin,
+                InputDispatchPlugin,
+                gt_hud::HudPlugin,
+                settings_plugin(args(file)),
+            ));
+        }
+        app.insert_resource(no_saves())
             .init_state::<AppState>()
             .init_state::<SaveMenu>()
             .add_sub_state::<SplashPhase>()
@@ -307,7 +332,7 @@ mod tests {
         // menu's own tests pin that order (`the_splash_list_ends_with_settings_
         // quit_and_no_other_list_does`). Up from New game wraps to Quit, and Up
         // again lands on Settings.
-        let mut app = start_screen();
+        let mut app = start_screen(None);
         tap(&mut app, KeyCode::ArrowUp);
         tap(&mut app, KeyCode::ArrowUp);
         tap(&mut app, KeyCode::Enter);
@@ -319,7 +344,12 @@ mod tests {
         assert!(app.should_exit().is_none(), "not Quit");
 
         // The screen covers the window: its layer holds the keys, so the list
-        // under it hears nothing while it is up.
+        // under it hears nothing while it is up. Written here as the condition
+        // the list reads (`gt_hud::WorldInput`), which is what this test is
+        // about; that the real focus sets it is `gt_hud`'s own test and the
+        // paused list's test above, and this app keeps the screen's plugin out
+        // because it counts the `OpenSettings` requests the real screen would
+        // answer.
         app.world_mut().resource_mut::<gt_hud::WorldInput>().keys = false;
         tap(&mut app, KeyCode::ArrowDown);
         // Once the screen closes and gives the keys back, the list is still on

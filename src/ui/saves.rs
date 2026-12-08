@@ -1,6 +1,7 @@
 //! The save menu: the load list on the splash and in the pause menu, and
 //! the save list on F5. One list of rows, driven by the `SaveMenu` state.
 
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
@@ -49,10 +50,18 @@ impl Plugin for SavesPlugin {
                     act_on_menu,
                     draw_menu.run_if(resource_exists_and_changed::<Menu>),
                     style_rows,
-                    hide_menu_under_settings,
                 )
                     .chain()
                     .run_if(resource_exists::<Menu>),
+            )
+            .add_systems(
+                // `gt_settings` opens and closes its screen with `Commands` in
+                // `Update`, so `SettingsOpen` is there for a reader only once
+                // `Update` has finished; read before visibility propagates in
+                // `PostUpdate`, the list goes under the panel on the frame it
+                // is drawn, not a frame later.
+                PostUpdate,
+                hide_menu_under_settings.before(VisibilitySystems::VisibilityPropagate),
             );
     }
 }
@@ -720,8 +729,9 @@ fn style_rows(cursor: Res<Cursor>, mut rows: Query<(&MenuRow, &mut BackgroundCol
 /// The panel is a covering box, not a backdrop: the settings screen's own
 /// panel would leave this one's title, rows and hint showing at the edges.
 /// The list goes under the screen and comes back as it was, its row still
-/// lit, once the screen closes. Hidden on the frame it is drawn too, so a
-/// list rebuilt while the screen is up never shows for a frame.
+/// lit, once the screen closes. Read in `PostUpdate`, before visibility
+/// propagates, it also catches a list rebuilt while the screen is up, so such
+/// a list never shows for a frame.
 fn hide_menu_under_settings(
     settings: Option<Res<gt_settings::SettingsOpen>>,
     mut roots: Query<&mut Visibility, With<MenuRoot>>,

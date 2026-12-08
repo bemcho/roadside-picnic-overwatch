@@ -2,6 +2,7 @@
 //! Quit) and the question Quit asks first. The mouse picks too. Esc is
 //! `states::toggle_pause`'s: back from the question, else back to the Zone.
 
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::ecs::system::SystemParam;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
@@ -32,9 +33,19 @@ impl Plugin for PausePlugin {
                         .run_if(in_state(SaveMenu::Closed))
                         .run_if(gt_hud::keys_on_world()),
                     style_pause_items,
-                    hide_pause_contents,
                 )
                     .chain()
+                    .run_if(in_state(InGamePhase::Paused)),
+            )
+            .add_systems(
+                // `gt_settings` opens and closes its screen with `Commands` in
+                // `Update`, so `SettingsOpen` is there for a reader only once
+                // `Update` has finished; read before visibility propagates in
+                // `PostUpdate`, the list goes on the frame the panel is drawn,
+                // not a frame later.
+                PostUpdate,
+                hide_pause_contents
+                    .before(VisibilitySystems::VisibilityPropagate)
                     .run_if(in_state(InGamePhase::Paused)),
             );
     }
@@ -209,7 +220,8 @@ fn style_pause_items(
 /// The settings screen's panel is small and the pause list's root is a dim
 /// backdrop, not a covering panel: the list's words and buttons are hidden
 /// while the screen is up and come back as they were, the same cursor lit
-/// (Settings, which opened it), once it closes.
+/// (Settings, which opened it), once it closes. In `PostUpdate`, before
+/// visibility propagates: see its registration.
 fn hide_pause_contents(
     settings: Option<Res<gt_settings::SettingsOpen>>,
     mut contents: Query<&mut Visibility, With<PauseContents>>,

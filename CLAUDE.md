@@ -121,8 +121,9 @@ line of its own under it).
   tabs, **Up/Down** move, **Left/Right** change a value, **Enter** picks **Apply**
   (a display change asks **Keep** within 10 s, else it reverts) or **Back**, and
   **Esc** closes the screen without resuming the game. While it is up the pause list
-  (or the start screen's list) is hidden under it and comes back as it was, the
-  row that opened it still lit. A volume change is live and
+  (or the start screen's list) is hidden under it from the frame the screen opens and
+  comes back, as it was, the row that opened it still lit, on the frame it closes. A
+  volume change is live and
   stored at once (the settings pass right after the press writes `settings.txt`, so a
   game killed mid-edit keeps the stepped volume); **Back**/Esc puts the volumes back
   to what they were when the screen opened, or last applied, and only the preset,
