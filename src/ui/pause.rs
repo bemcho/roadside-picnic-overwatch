@@ -32,6 +32,7 @@ impl Plugin for PausePlugin {
                         .run_if(in_state(SaveMenu::Closed))
                         .run_if(gt_hud::keys_on_world()),
                     style_pause_items,
+                    hide_pause_contents,
                 )
                     .chain()
                     .run_if(in_state(InGamePhase::Paused)),
@@ -63,6 +64,12 @@ impl PauseItem {
         }
     }
 }
+
+/// The list's heading, hint and buttons, as one thing to hide: the settings
+/// screen covers the window around its own small panel, so the list under it
+/// would show at the edges.
+#[derive(Component)]
+pub(super) struct PauseContents;
 
 /// A page's buttons in the order the keys move through them.
 pub(super) fn items(page: PausePage) -> Vec<PauseItem> {
@@ -199,6 +206,24 @@ fn style_pause_items(
     }
 }
 
+/// The settings screen's panel is small and the pause list's root is a dim
+/// backdrop, not a covering panel: the list's words and buttons are hidden
+/// while the screen is up and come back as they were, the same cursor lit
+/// (Settings, which opened it), once it closes.
+fn hide_pause_contents(
+    settings: Option<Res<gt_settings::SettingsOpen>>,
+    mut contents: Query<&mut Visibility, With<PauseContents>>,
+) {
+    let wanted = if settings.is_some() {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    };
+    for mut visibility in &mut contents {
+        visibility.set_if_neq(wanted);
+    }
+}
+
 pub(super) fn spawn_pause_menu(mut commands: Commands) {
     draw(&mut commands, PausePage::Menu);
 }
@@ -233,6 +258,7 @@ fn draw(commands: &mut Commands, page: PausePage) {
     };
     commands.spawn((
         ChildOf(root),
+        PauseContents,
         Text::new(heading),
         TextFont {
             font_size: FontSize::Px(32.0),
@@ -243,6 +269,7 @@ fn draw(commands: &mut Commands, page: PausePage) {
     if page == PausePage::Menu {
         commands.spawn((
             ChildOf(root),
+            PauseContents,
             Text::new(text::PAUSE_HINT),
             TextLayout::justify(Justify::Center),
             TextFont {
@@ -254,6 +281,7 @@ fn draw(commands: &mut Commands, page: PausePage) {
     let list = commands
         .spawn((
             ChildOf(root),
+            PauseContents,
             Node {
                 flex_direction: direction,
                 row_gap: px(8),

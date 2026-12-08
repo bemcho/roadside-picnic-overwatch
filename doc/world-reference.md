@@ -69,7 +69,9 @@ Load on the web, which keeps no saves), moved through with Up/Down and picked wi
 a click. Settings opens the settings screen (`ui/settings.rs`, through `gt_settings`) over the
 paused game: Display, Audio (Master and Effects) and Graphics, its volumes live and written at
 once while the display, the preset and the bindings wait for Apply; Esc closes it to the pause
-list without resuming. Quit asks first, starting on Cancel (Left/Right, then Enter; or a click), and its
+list without resuming. While it is up the pause list's words and buttons, and the start screen's
+list when it is opened from there, are hidden under it and the dim behind stays; they come back as
+they were, the row that opened it still lit. Quit asks first, starting on Cancel (Left/Right, then Enter; or a click), and its
 Quit autosaves and exits. Cancel or Esc there returns to the list. Every dialog of
 Roadside's own reads its keys through `ui/menu_keys.rs`; the map keeps its own. Native automated walks
 can use F12 to autosave and exit when launched with `--agent-playtest`.

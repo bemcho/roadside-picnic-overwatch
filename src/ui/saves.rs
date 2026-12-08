@@ -49,6 +49,7 @@ impl Plugin for SavesPlugin {
                     act_on_menu,
                     draw_menu.run_if(resource_exists_and_changed::<Menu>),
                     style_rows,
+                    hide_menu_under_settings,
                 )
                     .chain()
                     .run_if(resource_exists::<Menu>),
@@ -253,7 +254,7 @@ impl Menu {
 struct Cursor(usize);
 
 #[derive(Component)]
-struct MenuRoot;
+pub(super) struct MenuRoot;
 
 #[derive(Component)]
 struct MenuRow(usize);
@@ -713,6 +714,25 @@ fn style_rows(cursor: Res<Cursor>, mut rows: Query<(&MenuRow, &mut BackgroundCol
             Color::NONE
         };
         background.set_if_neq(BackgroundColor(lit));
+    }
+}
+
+/// The panel is a covering box, not a backdrop: the settings screen's own
+/// panel would leave this one's title, rows and hint showing at the edges.
+/// The list goes under the screen and comes back as it was, its row still
+/// lit, once the screen closes. Hidden on the frame it is drawn too, so a
+/// list rebuilt while the screen is up never shows for a frame.
+fn hide_menu_under_settings(
+    settings: Option<Res<gt_settings::SettingsOpen>>,
+    mut roots: Query<&mut Visibility, With<MenuRoot>>,
+) {
+    let wanted = if settings.is_some() {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    };
+    for mut visibility in &mut roots {
+        visibility.set_if_neq(wanted);
     }
 }
 

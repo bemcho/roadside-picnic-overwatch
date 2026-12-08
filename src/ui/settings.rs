@@ -141,6 +141,91 @@ mod tests {
             .get()
     }
 
+    /// The pause list's heading, hint and buttons.
+    fn pause_contents(app: &mut App) -> Vec<Visibility> {
+        let world = app.world_mut();
+        let mut query =
+            world.query_filtered::<&Visibility, With<crate::ui::pause::PauseContents>>();
+        query.iter(world).copied().collect()
+    }
+
+    /// The start screen's list, if it is up.
+    fn list_visibility(app: &mut App) -> Option<Visibility> {
+        let world = app.world_mut();
+        let mut query = world.query_filtered::<&Visibility, With<crate::ui::saves::MenuRoot>>();
+        query.iter(world).next().copied()
+    }
+
+    #[test]
+    fn the_pause_list_hides_under_the_settings_and_comes_back_lit() {
+        let scratch = Scratch::new("pause_list_hidden");
+        let mut app = paused_game(&scratch.file());
+        tap(&mut app, KeyCode::Escape);
+        assert_eq!(phase(&app), InGamePhase::Paused, "Esc pauses");
+        assert_eq!(
+            pause_contents(&mut app),
+            [Visibility::Inherited; 3],
+            "the heading, the hint and the list are drawn"
+        );
+
+        // Resume, Save, Load, Settings: three rows down is Settings.
+        for _ in 0..3 {
+            tap(&mut app, KeyCode::ArrowDown);
+        }
+        tap(&mut app, KeyCode::Enter);
+        assert!(
+            app.world().contains_resource::<gt_settings::SettingsOpen>(),
+            "the screen is up"
+        );
+        assert_eq!(
+            pause_contents(&mut app),
+            [Visibility::Hidden; 3],
+            "the pause list's words and buttons are hidden under the screen"
+        );
+
+        tap(&mut app, KeyCode::Escape);
+        assert!(!app.world().contains_resource::<gt_settings::SettingsOpen>());
+        assert_eq!(
+            pause_contents(&mut app),
+            [Visibility::Inherited; 3],
+            "and they come back"
+        );
+        assert_eq!(
+            app.world().resource::<crate::ui::pause::PauseCursor>().menu,
+            3,
+            "still on Settings, the fourth row"
+        );
+        assert_eq!(phase(&app), InGamePhase::Paused, "and still paused");
+    }
+
+    #[test]
+    fn the_start_screen_list_hides_under_the_settings_too() {
+        let mut app = start_screen();
+        assert_eq!(
+            list_visibility(&mut app),
+            Some(Visibility::Inherited),
+            "the load list is up on the ready splash"
+        );
+
+        // The screen's own resource; this app has no screen plugin to write it.
+        app.world_mut().insert_resource(gt_settings::SettingsOpen);
+        app.update();
+        assert_eq!(
+            list_visibility(&mut app),
+            Some(Visibility::Hidden),
+            "the list goes under the screen"
+        );
+
+        app.world_mut()
+            .remove_resource::<gt_settings::SettingsOpen>();
+        app.update();
+        assert_eq!(
+            list_visibility(&mut app),
+            Some(Visibility::Inherited),
+            "and comes back"
+        );
+    }
+
     #[test]
     fn esc_that_closes_the_settings_does_not_resume() {
         let scratch = Scratch::new("esc_does_not_resume");
