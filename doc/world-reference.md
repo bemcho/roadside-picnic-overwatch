@@ -5080,8 +5080,8 @@ the stalker stands still.
     walk is saved from its start without the note); L in
     the pause menu opens the load list; Esc goes back to the pause menu;
     Del (or the Delete button) asks, then deletes the slot. Up/Down (wrapping)
-    and Enter or the mouse choose; a question starts on Yes, Left/Right move
-    between Yes and No, Enter gives the lit answer, Esc says no, the buttons
+    and Enter or the mouse choose; a question starts on Yes, Left lights Yes
+    and Right No, Enter gives the lit answer, Esc says no, the buttons
     answer as labelled and a click on a row says no. The splash's list ends
     with Quit, and a splash that failed to load quits on Enter or Esc. `--new` and `--continue` (the newest save)
     skip the splash's list, as does `--dump-colliders`.

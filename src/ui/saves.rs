@@ -227,7 +227,7 @@ struct Menu {
     mode: SaveMenu,
     rows: Vec<Row>,
     confirm: Option<Confirm>,
-    /// The answer to it that is lit: Yes, until Left or Right chooses No.
+    /// The answer to it that is lit: Yes (the left button) until Right.
     yes: bool,
     /// A chapter under way: a save made now restarts it.
     chapter_under_way: bool,
@@ -420,9 +420,11 @@ fn act_on_menu(
         match asked {
             MenuInput::Up => cursor.0 = step(cursor.0, count, false),
             MenuInput::Down => cursor.0 = step(cursor.0, count, true),
+            // By side, not a toggle: pressing Right again must not come back
+            // round to Yes and delete a save.
             MenuInput::Left | MenuInput::Right => {
                 if menu.confirm.is_some() {
-                    menu.yes = !menu.yes;
+                    menu.yes = matches!(asked, MenuInput::Left);
                 }
             }
             MenuInput::Hover(row) => {
@@ -1106,6 +1108,8 @@ mod tests {
         #[test]
         fn left_and_right_choose_the_answer() {
             let mut app = asked_to_overwrite();
+            // Twice: No stays lit.
+            tap(&mut app, KeyCode::ArrowRight);
             tap(&mut app, KeyCode::ArrowRight);
             press(&mut app, KeyCode::Enter);
             assert!(app.world().resource::<Menu>().confirm.is_none());
