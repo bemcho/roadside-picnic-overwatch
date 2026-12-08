@@ -606,6 +606,7 @@ fn draw_menu(mut commands: Commands, menu: Res<Menu>, roots: Query<Entity, With<
     let buttons = commands
         .spawn((
             Node {
+                justify_content: JustifyContent::Center,
                 column_gap: Val::VMin(1.6),
                 ..default()
             },
@@ -722,6 +723,51 @@ mod tests {
         SlotInfo {
             slot,
             progress: None,
+        }
+    }
+
+    #[test]
+    fn the_save_and_load_action_buttons_are_centred() {
+        for mode in [SaveMenu::Save, SaveMenu::Load] {
+            for confirm in [None, Some(Confirm::Delete(Slot::Player(1)))] {
+                let mut app = App::new();
+                app.add_plugins(MinimalPlugins)
+                    .add_message::<MenuInput>()
+                    .insert_resource(Menu {
+                        mode,
+                        rows: rows(mode, &[damaged(Slot::Player(1))], false),
+                        confirm,
+                        yes: true,
+                        chapter_under_way: false,
+                    })
+                    .add_systems(Update, draw_menu);
+                app.update();
+                let world = app.world_mut();
+                let root = world
+                    .query_filtered::<Entity, With<MenuRoot>>()
+                    .single(world)
+                    .expect("menu root");
+                let panel = world.get::<Children>(root).expect("menu panel")[0];
+                let buttons = *world
+                    .get::<Children>(panel)
+                    .expect("panel children")
+                    .last()
+                    .expect("button row");
+                assert_eq!(
+                    world
+                        .get::<Node>(buttons)
+                        .expect("button layout")
+                        .justify_content,
+                    JustifyContent::Center
+                );
+                assert_eq!(
+                    world
+                        .get::<Children>(buttons)
+                        .expect("action buttons")
+                        .len(),
+                    if confirm.is_some() { 2 } else { 1 }
+                );
+            }
         }
     }
 

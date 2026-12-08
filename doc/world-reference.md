@@ -5079,7 +5079,9 @@ the stalker stands still.
     Chapter 1 under way the title warns it is saved from its start; Chapter 4's
     walk is saved from its start without the note); L in
     the pause menu opens the load list; Esc goes back to the pause menu;
-    Del (or the Delete button) asks, then deletes the slot. Up/Down (wrapping)
+    Del (or the Delete button) asks, then deletes the slot. Delete and the
+    Yes/No pair are centred in the panel; the slot rows stay left-aligned.
+    Up/Down (wrapping)
     and Enter or the mouse choose; a question starts on Yes, Left lights Yes
     and Right No, Enter gives the lit answer, Esc says no, the buttons
     answer as labelled and a click on a row says no. Up/Down, Del and row
