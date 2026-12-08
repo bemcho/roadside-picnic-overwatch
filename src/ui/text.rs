@@ -620,7 +620,8 @@ pub fn nuts_left(count: u8) -> String {
 
 /// The carried list (I): its title, hint, slot names and an empty slot.
 pub const INVENTORY_TITLE: &str = "CARRIED";
-pub const INVENTORY_HINT: &str = "Tab: choose   U: put it down   J: throw it   I or Esc: close";
+pub const INVENTORY_HINT: &str =
+    "Up/Down or Tab: choose   U: put it down   J: throw it   I or Esc: close";
 pub const INVENTORY_SMALL: &str = "Small";
 pub const INVENTORY_BIG: &str = "Big";
 pub const INVENTORY_EMPTY_SLOT: &str = "-";

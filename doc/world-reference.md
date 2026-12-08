@@ -3162,7 +3162,8 @@ the stalker stands still.
   HUD's notice line say why (`text::pickup_refused`), once per thing, not every
   frame the stalker stands over it. R puts a prop down (**Carried props**
   under Zone dressing); **U** lets go of anything (`zone/dropped.rs`): with the
-  list closed the last thing taken, with it open the thing chosen by **Tab**
+  list closed the last thing taken, with it open the thing chosen by
+  **Up/Down** or **Tab/Shift+Tab**
   (small ones first, then the big; the chosen row is lit). `DropItem` is read
   by `drop_carried` on foot only (not at the wheel): a carried thing leaves
   its slot (a big one needs no helper) and `lay_down` lays it at the stalker's
@@ -3257,7 +3258,10 @@ the stalker stands still.
   on a 0.6 m ring), so a save keeps it there. I opens the list (`InventoryView::Open`, sub-state of
   `InGame`, so the game does not pause): a panel at the right, four small
   rows and one big, each the carried thing's title or "-", the footer naming
-  Tab, U and J; I or Esc closes it
+  Up/Down or Tab, U and J. While it is open the arrows
+  choose in it and do not roam the camera (`pan_camera`; the middle drag and
+  the screen edges still do); over the open map they stay the map's and only
+  Tab chooses. I or Esc closes it
   (`toggle_pause` leaves Esc to it), and a pause, death or cut scene shuts it. Artifacts do not regrow yet (queued very low:
   after an emission).
 - **Nuts** (`src/zone/nuts.rs`; J throws any small carried thing on the
@@ -3350,7 +3354,7 @@ the stalker stands still.
   lift (`rest_height`); the landing point itself stays on the ground. The height is
   sampled at the marker's centre and does not account for its footprint
   crossing a slope or shoreline. Artifact scenes are normalized by their
-  longest side, not necessarily one unit tall. It follows the list's Tab
+  longest side, not necessarily one unit tall. It follows the list's
   choice, else the last one taken (`ui::thing_to_throw`); none for a big thing.
   The marker allocates nothing per frame while its model is
   unchanged, and adds no gizmo lines. Its look is a function of the range

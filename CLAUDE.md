@@ -94,7 +94,8 @@ line of its own under it).
 - **Mouse wheel** — zoom from over the shoulder out to the whole map; pitch steepens with zoom
 - **Right mouse drag** — rotate the camera
 - **Arrow keys / middle drag / screen edges** — roam the camera freely, except
-  with the map open: then the arrows slide the map and the roam stands down
+  with the map open (then the arrows slide the map and the roam stands down) or
+  the carried list open (the arrows choose in it; drag and edges still roam)
 - **P** — toggle the free camera (hold the view where it is) and following the stalker
 - **C** — find the stalker: the camera returns to following them from wherever it roams
 - **Mouse pointer** — hover over a site, landmark, building, water, creature,
@@ -113,14 +114,16 @@ line of its own under it).
 - **I** — open / close the list of what the stalker carries (four small things and
   one big; the game goes on). A big thing (a death lamp, a full empty) is lifted
   only with a helper within 4 m (Kirill, Tender or the galosh); a full pocket
-  leaves the artifact lying and says so. **Tab** (list open) chooses a thing, **U**
-  puts it down where you stand and **J** throws it (see below); list closed: the
-  last one taken. You take a thing back by stepping away and walking onto it; the
+  leaves the artifact lying and says so. **Tab** or **Up/Down** (list open) choose
+  a thing, **Shift+Tab** goes back; the open list holds the arrows from the camera
+  (over the open map they stay the map's, and Tab chooses). **U** puts the choice
+  down where you stand and **J** throws it (see below); list closed: the last one
+  taken. You take a thing back by stepping away and walking onto it; the
   hangar's stash locker (**E**) is the other place to leave things; loose boots,
   gas masks and the like lie about the hangar floor, its lab table and the west
   yard (a lead canister or boards need a helper). Dying drops it all where you fall
 - **J** — throw a small carried thing toward the pointer (on foot or from the
-  galosh's deck; the list's Tab choice, else the last one taken). It comes
+  galosh's deck; the list's choice, else the last one taken). It comes
   down at the aim marker (12 m at most), with a visible arc for collectibles
   and cairn stones. A big thing is too heavy (U sets it down). A landing in
   an anomaly reveals it. Deep water or an off-map landing sends the item

@@ -3223,7 +3223,8 @@ Why it is built this way:
   `solidify_landed_stones`).
   The list (`ui/inventory.rs`) is `InventoryView`, a sub-state of
   `InGame` apart from `InGamePhase` so the game runs on under it;
-  `toggle_pause` ignores an Esc while it is open. The save's `carried` line
+  `toggle_pause` ignores an Esc while it is open, and `pan_camera` leaves it
+  the arrows. The save's `carried` line
   restores through `FromIterator<Collectible>`, which re-checks the slots.
   The hangar's stash (`zone/locker.rs`) holds a second list, `Stored` (64 at
   most, the `stashed` line); F at the locker moves things between it and
