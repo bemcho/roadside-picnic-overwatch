@@ -22,7 +22,7 @@ use crate::player::vehicle::{Carrier, Driving, Seat, Vehicle};
 use crate::player::{Dying, ExclusiveAvatarPose, Player, Respawn, spawn_transform};
 use crate::states::{AppState, CutScene, Expedition, InGamePhase};
 use crate::story::expedition::{Leg, MORNING, Walk, WalkScene, borscht_door};
-use crate::story::{Chapter, Finished};
+use crate::story::{Chapter, Epilogue, Finished};
 use crate::world::{
     Collider, Explored, Helicopter, MapMarks, MapStrokes, SitesFound, Slung, Terrain, Unclimbable,
     Weight, WorldClock, drop_spot, landing_spot, parked_car,
@@ -383,10 +383,10 @@ fn restore_progress(
         discoveries.0 = progress.found.iter().copied().collect();
     }
     if let Some(mut chapter) = chapter {
-        *chapter = if progress.chapter_one {
-            Chapter::finished()
-        } else {
-            Chapter::starting(time.elapsed_secs())
+        *chapter = match (progress.chapter_one, progress.epilogue_owed) {
+            (true, true) => Chapter::home(time.elapsed_secs()),
+            (true, false) => Chapter::finished(),
+            (false, _) => Chapter::starting(time.elapsed_secs()),
         };
     }
     if let Some(mut finished) = finished {
@@ -540,6 +540,7 @@ pub(crate) fn new_game(terrain: &Terrain) -> Progress {
         carrier: None,
         found: Vec::new(),
         chapter_one: false,
+        epilogue_owed: false,
         chapter_four: false,
         finished: Default::default(),
         saved_at: 0,
@@ -650,13 +651,15 @@ type SavedResources<'w> = (
     ),
 );
 
-/// The states the save reads, and the checkpoint a lost walk would retry.
+/// The states the save reads, the checkpoint a lost walk would retry and
+/// whether Chapter 1's epilogue is still owed.
 type SavedStates<'w> = (
     Option<Res<'w, State<InGamePhase>>>,
     Option<Res<'w, State<Expedition>>>,
     Option<Res<'w, WalkScene>>,
     Option<Res<'w, NewestSave>>,
     Option<Res<'w, SaveSlots>>,
+    Option<Res<'w, Epilogue>>,
 );
 
 /// The game's progress for `gt_save` to write, when it is asked for a slot.
@@ -683,7 +686,10 @@ fn snapshot(world: &mut World) -> Option<Progress> {
 /// What the save holds, read from the Zone; `None` until the Zone has a
 /// stalker, the car, the survey and the clock.
 fn take_snapshot(
-    (terrain, (phase, expedition, walk_scene, newest, save_slots)): (Res<Terrain>, SavedStates),
+    (terrain, (phase, expedition, walk_scene, newest, save_slots, epilogue)): (
+        Res<Terrain>,
+        SavedStates,
+    ),
     (
         explored,
         clock,
@@ -767,6 +773,7 @@ fn take_snapshot(
         None => stalker.translation,
     };
     let forward = car.rotation * Vec3::Z;
+    let chapter_one = chapter.as_ref().is_some_and(|chapter| chapter.done());
     let progress = Progress {
         hours: clock.hours(),
         stalker,
@@ -776,7 +783,8 @@ fn take_snapshot(
         found: discoveries
             .map(|found| found.0.iter().copied().collect())
             .unwrap_or_default(),
-        chapter_one: chapter.as_ref().is_some_and(|chapter| chapter.done()),
+        chapter_one,
+        epilogue_owed: chapter_one && epilogue.is_some(),
         chapter_four: walk.is_some_and(|walk| walk.leg == Leg::Done),
         finished: finished
             .map(|finished| finished.0.clone())
@@ -1609,6 +1617,52 @@ mod tests {
         );
         let chapter = world.resource::<Chapter>();
         assert!(!chapter.done() && !chapter.in_progress());
+    }
+
+    /// The world's save, written to text and loaded into a fresh world.
+    fn saved_and_reloaded(world: &mut World) -> (Progress, World) {
+        let saved = world
+            .run_system_cached(take_snapshot)
+            .expect("the system runs")
+            .expect("a Zone to save");
+        let read = Progress::from_text(&saved.to_text()).expect("the save reads");
+        let mut loaded = restorable();
+        restore(&mut loaded, read);
+        (saved, loaded)
+    }
+
+    #[test]
+    fn a_save_written_during_the_epilogue_shows_it_again() {
+        let mut world = restorable();
+        world.insert_resource(Chapter::finished());
+        world.insert_resource(Epilogue);
+        let (saved, loaded) = saved_and_reloaded(&mut world);
+        assert!(saved.chapter_one && saved.epilogue_owed);
+        let chapter = loaded.resource::<Chapter>();
+        assert!(chapter.done() && chapter.epilogue_ahead());
+        // Once the reel has ended, nothing is owed.
+        world.remove_resource::<Epilogue>();
+        let (saved, loaded) = saved_and_reloaded(&mut world);
+        assert!(saved.chapter_one && !saved.epilogue_owed);
+        let chapter = loaded.resource::<Chapter>();
+        assert!(chapter.done() && !chapter.epilogue_ahead());
+    }
+
+    #[test]
+    fn an_owed_epilogue_restores_the_saved_hour() {
+        let mut world = restorable();
+        restore(
+            &mut world,
+            Progress {
+                chapter_one: true,
+                epilogue_owed: true,
+                hours: 19.5,
+                ..progress()
+            },
+        );
+        let clock = world.resource::<WorldClock>();
+        assert_eq!(clock.hours(), 19.5);
+        assert!(!clock.held(), "so the epilogue's start skips no hours");
     }
 
     #[test]
