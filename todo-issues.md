@@ -132,3 +132,17 @@ suggested fix.
 - **Where:** `src/story/expedition/arthur_trace.rs`, `compare`.
 - **Found:** 2026-12-08, review of the `gt_npc` swap.
 - **Fix:** allow only `Walk` to become `Idle`.
+
+## The map reads the pointer on the frame's border box, the sheet lies inside it
+
+- **What and how it shows:** the pointer's share of the map is measured over the
+  frame's outer box (`RelativeCursorPosition`), while the sheet is laid out
+  inside the frame's 2 px border. At the frame's edges the world point under a
+  click, a pin, a stroke or the wheel's anchor is up to 2 px off; none in the
+  middle.
+- **Where:** `src/ui/map.rs` (`spawn_map`, the frame's `border`),
+  `src/ui/map_pins.rs` (`map_input`, `cursor.normalized`).
+- **Found:** 2026-12-09, planning the `gt_map` swap, which keeps the offset
+  (the controller's ruling).
+- **Fix:** measure the pointer over the padding box, and give
+  `src/ui/map_trace.rs`'s comparison an allowance for the shift.

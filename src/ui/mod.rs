@@ -10,6 +10,8 @@ mod locator;
 mod map;
 mod map_pen;
 mod map_pins;
+#[cfg(test)]
+mod map_trace;
 pub(crate) mod map_view;
 mod menu_keys;
 pub(crate) use inventory::{Chosen, thing_to_throw};
