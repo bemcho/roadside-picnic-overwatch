@@ -120,8 +120,12 @@ line of its own under it).
   ladder at once, Auto leaving the card's own limits). **Tab/Shift+Tab** switch
   tabs, **Up/Down** move, **Left/Right** change a value, **Enter** picks **Apply**
   (a display change asks **Keep** within 10 s, else it reverts) or **Back**, and
-  **Esc** closes the screen without resuming the game; nothing is written unless
-  **Apply** is chosen. **N** is not the screen's: it stays the quick mute.
+  **Esc** closes the screen without resuming the game. A volume change is live and
+  stored at once (the settings pass right after the press writes `settings.txt`, so a
+  game killed mid-edit keeps the stepped volume); **Back**/Esc puts the volumes back
+  to what they were when the screen opened, or last applied, and only the preset,
+  the bindings and the display wait for **Apply**. **N** does nothing while the
+  screen is open: it is the game's quick mute.
 - **I** — open / close the list of what the stalker carries (four small things and
   one big; the game goes on). A big thing (a death lamp, a full empty) is lifted
   only with a helper within 4 m (Kirill, Tender or the galosh); a full pocket
@@ -688,8 +692,8 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 `gt_settings` and `gt_hud` come from the
 rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "03adb40c8b1abcd9eab3648619176d72f74c957a"` (tagged
-`roadside-pin-2026-12-08-2` there, so it stays reachable). `gt_settings` owns the
+`rev = "62bb70471230418f162682abdc03a43fada13784"` (tagged
+`roadside-pin-2026-12-08-3` there, so it stays reachable). `gt_settings` owns the
 settings file, the window, the volume channels and the settings screen
 (`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer
 holds the keys (`keys_on_world`, over `ui/pause.rs`, `ui/saves.rs`,

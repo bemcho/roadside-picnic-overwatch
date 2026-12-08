@@ -64,9 +64,12 @@ visible lists after Bevy's own culling, so it costs no draws or shadow passes.
 Bevy refills those lists every frame, so the filter runs every frame too: 0.24-0.43
 ms on a Zone walk and in the hangar yard (most entities stand on surveyed ground
 and cost one cell read).
-Esc pauses the game: a list (`ui/pause.rs`) of Resume, Save, Load and Quit (no Save or
+Esc pauses the game: a list (`ui/pause.rs`) of Resume, Save, Load, Settings and Quit (no Save or
 Load on the web, which keeps no saves), moved through with Up/Down and picked with Enter or
-a click. Quit asks first, starting on Cancel (Left/Right, then Enter; or a click), and its
+a click. Settings opens the settings screen (`ui/settings.rs`, through `gt_settings`) over the
+paused game: Display, Audio (Master and Effects) and Graphics, its volumes live and written at
+once while the display, the preset and the bindings wait for Apply; Esc closes it to the pause
+list without resuming. Quit asks first, starting on Cancel (Left/Right, then Enter; or a click), and its
 Quit autosaves and exits. Cancel or Esc there returns to the list. Every dialog of
 Roadside's own reads its keys through `ui/menu_keys.rs`; the map keeps its own. Native automated walks
 can use F12 to autosave and exit when launched with `--agent-playtest`.
@@ -4948,8 +4951,8 @@ the stalker stands still.
   `<data>/roadside-picnic/saves/` (`$XDG_DATA_HOME`, `%APPDATA%` or
   `~/Library/Application Support`; the web build keeps none; the settings
   screen writes `<data>/roadside-picnic/settings.txt` beside them, or the file
-  `--settings FILE` names, through `gt_settings`, and only when something is
-  applied):
+  `--settings FILE` names, through `gt_settings`, whenever something is applied:
+  a volume step at once, a kept display change, a preset or binding on Apply):
   `autosave.txt` and `save-1.txt` to `save-6.txt`, kept by the template's
   `gt_save` crate, each written atomically (`.tmp`, synced, then renamed). A
   pre-slot `progress.txt` moves into the autosave on startup, before `gt_save`
@@ -5104,7 +5107,8 @@ the stalker stands still.
     answer as labelled and a click on a row says no. Up/Down, Del and row
     hover leave the row, the question and its lit answer unchanged until
     the question closes. The splash's list ends
-    with Quit, and a splash that failed to load quits on Enter or Esc. `--new` and `--continue` (the newest save)
+    with Settings, then Quit, and a splash that failed to load quits on Enter or
+    Esc. `--new` and `--continue` (the newest save)
     skip the splash's list, as does `--dump-colliders`.
   - **Loading in place** (`save/mod.rs`): `begin_load` (PostUpdate, so in
     the frame the load is chosen) sets `PendingLoad` and resumes;

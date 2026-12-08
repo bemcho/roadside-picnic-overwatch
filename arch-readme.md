@@ -141,8 +141,8 @@ and writes nothing.
 `gt_hud` come from the
 rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "03adb40c8b1abcd9eab3648619176d72f74c957a"` (tagged
-`roadside-pin-2026-12-08-2` there, so it stays reachable). `gt_settings` owns
+`rev = "62bb70471230418f162682abdc03a43fada13784"` (tagged
+`roadside-pin-2026-12-08-3` there, so it stays reachable). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. The template
