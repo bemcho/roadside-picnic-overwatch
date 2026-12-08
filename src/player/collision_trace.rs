@@ -535,20 +535,22 @@ fn the_course_meets_every_obstacle() {
     );
     let ground = Terrain::new().height_at(0.0, ROOF_Z);
     let head_room = ground + ROOF_BOTTOM - STANDING.height;
+    // A clamped jump stops a hair under the underside.
     assert!(
         steps
             .iter()
             .filter(|step| !step.grounded && near(step, ROOF_Z, 1.5))
-            .any(|step| step.at.y > head_room - 0.2 && step.at.y <= head_room),
+            .any(|step| (head_room - step.at.y).abs() < 0.01),
         "jumps into the roof"
     );
-    let rolls: Vec<&Step> = steps
+    let rolled = steps
         .iter()
-        .filter(|step| step.action == AvatarAction::Roll)
-        .collect();
-    assert!(!rolls.is_empty(), "rolls");
+        .rposition(|step| step.action == AvatarAction::Roll)
+        .expect("rolls");
+    // The step after the last rolling one is where the post left the stalker;
+    // a free tap roll would carry on past it.
     assert!(
-        rolls.iter().all(|step| step.at.z > -22.0),
+        near(&steps[rolled + 1], -21.75, 0.25),
         "the post stops the roll"
     );
     // The fence's line, and the side of it the course starts on.
