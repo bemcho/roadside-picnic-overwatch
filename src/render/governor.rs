@@ -72,6 +72,36 @@ pub const LADDER: [ShadowLevel; 6] = [
 pub const BALANCED: usize = 2;
 const TOP: usize = LADDER.len() - 1;
 const EXTENDED: usize = TOP - 1;
+
+/// The rung each graphics preset caps the ladder at, after Auto: Low, Medium
+/// (`BALANCED`) and High.
+pub const PRESET_CAPS: [usize; 3] = [0, BALANCED, BALANCED + 1];
+
+/// The highest rung a preset allows: 0 (Auto), and any index past the list,
+/// cap nothing; Low is the bottom rung.
+pub fn preset_cap(preset: usize) -> usize {
+    preset
+        .checked_sub(1)
+        .and_then(|index| PRESET_CAPS.get(index))
+        .copied()
+        .unwrap_or(TOP)
+}
+
+/// The two limits on the governor's ceiling: what the card and VRAM allow
+/// (`room`, written by `start_shadows` and `cap_shadows`), and the player's
+/// preset (`preset`, `read_preset`). The lower one wins.
+#[derive(Resource)]
+struct ShadowCaps {
+    room: usize,
+    preset: usize,
+}
+
+impl ShadowCaps {
+    fn ceiling(&self) -> QualityCeiling {
+        QualityCeiling(self.room.min(self.preset))
+    }
+}
+
 /// Why the ceiling drops under Precision. `gt_gpu` logs the step itself, so
 /// this line must not read like one (`GPU: shadows A -> B`).
 const NO_PRECISION_ROOM: &str = "GPU: VRAM budget lowers the shadows ceiling to Extended";
@@ -180,12 +210,44 @@ fn add_shadow_governor(
         log_noun_plural: true,
         ..GpuGovernorPlugin::from_args(args, InGamePhase::Running)
     })
-    .add_systems(Startup, grow_point_maps_on_ultra);
+    .insert_resource(ShadowCaps {
+        room: EXTENDED,
+        preset: TOP,
+    })
+    .add_systems(Startup, grow_point_maps_on_ultra)
+    // The preset reaches the shadows the frame `gt_settings` takes it, before
+    // the governor's `Update` reads the ceiling. Both run whatever the phase.
+    .add_systems(
+        PreUpdate,
+        (read_preset, apply_shadow_ceiling)
+            .chain()
+            .after(gt_settings::SettingsSystems::Apply),
+    );
     if pin.is_none() {
         app.add_systems(Startup, start_shadows)
-            .add_systems(PreUpdate, cap_shadows)
+            .add_systems(PreUpdate, cap_shadows.before(read_preset))
             .add_systems(PostUpdate, hold_precision_room);
     }
+}
+
+/// The player's preset, as a cap on the ladder. A pinned `--gpu-tier` level is
+/// capped too, and Auto gives the room's own limit back.
+fn read_preset(
+    mut changes: MessageReader<gt_settings::PresetChanged>,
+    mut caps: ResMut<ShadowCaps>,
+) {
+    for changed in changes.read() {
+        let cap = preset_cap(changed.0);
+        if caps.preset != cap {
+            caps.preset = cap;
+        }
+    }
+}
+
+/// The ceiling the two limits leave. Only ever written when they change: the
+/// governor takes each write for a new ceiling.
+fn apply_shadow_ceiling(caps: Res<ShadowCaps>, mut ceiling: ResMut<QualityCeiling>) {
+    ceiling.set_if_neq(caps.ceiling());
 }
 
 /// Ultra cards draw the lamps' shadows at twice Bevy's size.
@@ -197,9 +259,12 @@ fn grow_point_maps_on_ultra(tier: Res<GpuTier>, points: Option<ResMut<PointLight
     }
 }
 
-/// Starts the governor at the settled tier's level (`PreStartup` settles it).
-fn start_shadows(tier: Res<GpuTier>, mut commands: Commands) {
-    commands.insert_resource(quality_start(tier.level()));
+/// Starts the governor at the settled tier's level (`PreStartup` settles it),
+/// with the room that tier's ceiling leaves.
+fn start_shadows(tier: Res<GpuTier>, mut caps: ResMut<ShadowCaps>, mut commands: Commands) {
+    let start = quality_start(tier.level());
+    caps.room = start.ceiling.unwrap_or(TOP);
+    commands.insert_resource(start);
 }
 
 /// The lights whose shadows share Bevy's one shadow texture array.
@@ -239,7 +304,7 @@ fn cap_shadows(
     quality: Res<GpuQuality>,
     casters: ShadowCasters,
     mut scans: Option<ResMut<GpuScans>>,
-    mut ceiling: ResMut<QualityCeiling>,
+    mut caps: ResMut<ShadowCaps>,
 ) {
     if tier.level() != TierLevel::Ultra || quality.level < EXTENDED {
         return;
@@ -253,9 +318,12 @@ fn cap_shadows(
             scans.shadow_room(bytes, cap)
         }
     });
-    let changed = ceiling.set_if_neq(QualityCeiling(if room { TOP } else { EXTENDED }));
-    if changed && !room && quality.level == TOP {
-        info!("{NO_PRECISION_ROOM}");
+    let room = if room { TOP } else { EXTENDED };
+    if caps.room != room {
+        caps.room = room;
+        if room == EXTENDED && quality.level == TOP {
+            info!("{NO_PRECISION_ROOM}");
+        }
     }
 }
 
@@ -269,6 +337,7 @@ fn hold_precision_room(
     launch: Option<Res<LaunchOptions>>,
     casters: ShadowCasters,
     mut scans: Option<ResMut<GpuScans>>,
+    mut caps: ResMut<ShadowCaps>,
     mut ceiling: ResMut<QualityCeiling>,
 ) {
     let cap = launch.and_then(|launch| launch.vram_gb);
@@ -277,10 +346,13 @@ fn hold_precision_room(
             continue;
         };
         if step.to == TOP {
-            if !scans.reserve_shadows(casters.precision_bytes(), cap)
-                && ceiling.set_if_neq(QualityCeiling(EXTENDED))
-            {
-                info!("{NO_PRECISION_ROOM}");
+            if !scans.reserve_shadows(casters.precision_bytes(), cap) {
+                // At once: the ceiling drops here, not one frame later.
+                caps.room = EXTENDED;
+                let wanted = caps.ceiling();
+                if ceiling.set_if_neq(wanted) {
+                    info!("{NO_PRECISION_ROOM}");
+                }
             }
         } else if step.from == TOP {
             scans.release_shadows();
@@ -339,6 +411,10 @@ mod tests {
             shadow_maps_enabled: true,
             ..default()
         });
+        // The crate's preset message and its `Apply` set: the real app's
+        // `settings_plugin` adds them, and the ceiling is ordered after them.
+        app.add_message::<gt_settings::PresetChanged>()
+            .configure_sets(PreUpdate, gt_settings::SettingsSystems::Apply);
         add_shadow_governor(&mut app, forced.then_some(tier), Vec::<String>::new());
         app.update();
         app
@@ -436,6 +512,62 @@ mod tests {
             })
             .after(GovernorSystems),
         );
+    }
+
+    /// Sends a preset, as `gt_settings` does when the player picks one, and
+    /// runs one frame.
+    fn send_preset(app: &mut App, preset: usize) {
+        app.world_mut()
+            .write_message(gt_settings::PresetChanged(preset));
+        app.update();
+    }
+
+    #[test]
+    fn preset_caps_match_the_labels() {
+        assert_eq!(
+            PRESET_CAPS.len(),
+            crate::ui::text::GRAPHICS_PRESETS.len(),
+            "one cap per preset after Auto"
+        );
+        assert_eq!(preset_cap(0), TOP, "Auto caps nothing");
+        assert_eq!(preset_cap(1), 0, "Low is the bottom rung");
+        assert_eq!(preset_cap(2), BALANCED, "Medium is Balanced");
+        assert_eq!(preset_cap(3), BALANCED + 1, "High");
+        assert_eq!(preset_cap(9), TOP, "past the list, as Auto");
+    }
+
+    #[test]
+    fn a_preset_caps_the_shadows_at_once() {
+        let mut app = game_on(TierLevel::Strong, false, roomy_scans());
+        assert_eq!(level(&app), BALANCED);
+        send_preset(&mut app, 1);
+        assert_eq!(level(&app), 0, "Low, the same frame");
+        assert_eq!(ceiling(&app), 0);
+        send_preset(&mut app, 0);
+        assert_eq!(ceiling(&app), EXTENDED, "Auto gives the room back");
+    }
+
+    #[test]
+    fn a_pinned_tier_stays_under_the_preset() {
+        let mut app = game_on(TierLevel::Exceptional, true, roomy_scans());
+        assert_eq!(level(&app), BALANCED + 1);
+        send_preset(&mut app, 2);
+        assert_eq!(level(&app), BALANCED, "Medium under the pin");
+        send_preset(&mut app, 0);
+        assert_eq!(level(&app), BALANCED + 1, "Auto back to the pin");
+    }
+
+    #[test]
+    fn precision_needs_the_preset_and_the_room() {
+        let mut app = game_on(TierLevel::Ultra, false, roomy_scans());
+        send_preset(&mut app, 3);
+        assert_eq!(
+            ceiling(&app),
+            BALANCED + 1,
+            "High holds under the room's Precision"
+        );
+        send_preset(&mut app, 0);
+        assert_eq!(ceiling(&app), TOP, "Auto leaves the room's own limit");
     }
 
     #[test]

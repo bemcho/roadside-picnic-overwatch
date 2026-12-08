@@ -206,7 +206,9 @@ line of its own under it).
   effects tier (normally decided from the card's size, and on 6 GB+ cards
   whether it has hardware ray tracing) and pins the sun's shadows at its
   starting level; otherwise the GPU governor steps them with the GPU time
-  each frame takes. See **RAM and GPU**.
+  each frame takes. The settings screen's graphics preset caps that level
+  either way (Low, Medium, High; Auto leaves the pin and the card's own
+  limits). See **RAM and GPU**.
 - `cargo run --release -- --gpu-quality <N>` is `gt_gpu`'s level pin: accepted
   (a bad value warns) but without effect here, as `--gpu-tier`'s pin replaces
   it, and without `--gpu-tier` nothing is pinned. Use `--gpu-tier`.

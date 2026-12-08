@@ -4806,9 +4806,16 @@ the stalker stands still.
   scans pending at the reading plus admissions and positive size
   corrections since then. A scan landing or leaving cannot give that
   room back against an older reading.
-  `cap_shadows` (PreUpdate, every frame, any phase) keeps `gt_gpu`'s
-  `QualityCeiling` at Precision only on Ultra while that room holds, else at
-  Extended, writing it only when it changes.
+  The ceiling has two limits, `render::governor`'s `ShadowCaps { room, preset }`.
+  `cap_shadows` (PreUpdate, every frame, any phase) keeps `room` at Precision
+  only on Ultra while that room holds, else at Extended. `read_preset`
+  (PreUpdate, after `gt_settings`' `Apply`) keeps `preset` from each
+  `PresetChanged`: the settings screen's Graphics preset, `PRESET_CAPS` =
+  Low (rung 0), Medium (Balanced) and High, and Auto caps nothing.
+  `apply_shadow_ceiling` writes `gt_gpu`'s `QualityCeiling` as `room.min(preset)`
+  only when one of them changes, so a preset or a memory reading steps the
+  shadows the same frame. A pinned `--gpu-tier` level is capped by the preset
+  too.
   On the step up (`QualityStepped`, PostUpdate, the step's frame)
   `hold_precision_room` reserves the growth against
   the live scan budget (including prefill and the stuck-free retry in Last),
@@ -4830,9 +4837,9 @@ the stalker stands still.
   recovery (`recovery.rs`), which clears Bevy's texture cache, drops the UHD
   scans and renders on (three recoveries a minute at most).
   `--gpu-tier` pins the level at the forced tier's start (`gt_gpu`'s `pin`:
-  the governor, the ceiling and the reserve do not run; `gt_gpu`'s
-  `--gpu-quality <N>` pin is accepted but replaced by this one, so it has no
-  effect). The log says
+  the governor, the room and the reserve do not run - the settings preset still
+  caps the pin - and `gt_gpu`'s `--gpu-quality <N>` pin is accepted but replaced
+  by this one, so it has no effect). The log says
   `GPU: shadows start at Balanced` and each step,
   `GPU: shadows Balanced -> High (frame budget 16.7 ms)`; a VRAM step down
   logs the reason, `GPU: VRAM budget lowers the shadows ceiling to Extended`,
@@ -4853,7 +4860,10 @@ the stalker stands still.
   `precision_falls_back_on_a_contracted_budget_without_timing_samples`,
   `precision_reserves_overlapping_arrays_before_a_headlamp_toggle`,
   `retained_precision_arrays_contract_scan_budget_and_step_down`,
-  `point_maps_only_grow_on_ultra` and `a_forced_tier_pins_the_level`. Measured on the T1200 proxy (RTX 2060, `--vram 4`,
+  `point_maps_only_grow_on_ultra`, `a_forced_tier_pins_the_level`,
+  `preset_caps_match_the_labels`, `a_preset_caps_the_shadows_at_once`,
+  `a_pinned_tier_stays_under_the_preset` and
+  `precision_needs_the_preset_and_the_room`. Measured on the T1200 proxy (RTX 2060, `--vram 4`,
   `vram-hog --leave 4`, the junction walk in the playtest window, 2026-12-01):
   GPU time at Low 10.4 ms, Balanced 10.5, Extended 10.6 (median; the main
   opaque pass dominates, so the shadows' range is small at this size); a
