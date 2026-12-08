@@ -27,8 +27,9 @@ pub(super) struct CurtainPlugin;
 #[derive(Resource, Clone, Default)]
 struct PipelineBacklog(Arc<AtomicUsize>);
 
+/// The loading screen, up while this exists.
 #[derive(Component, Default)]
-struct EntryCurtain {
+pub(crate) struct EntryCurtain {
     shown: f32,
     settled: f32,
 }

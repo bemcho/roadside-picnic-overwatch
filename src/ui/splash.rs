@@ -15,6 +15,7 @@ use crate::assets::ram_source::RamFill;
 use crate::assets::{PreloadedAssets, SPLASH_HANGAR};
 use crate::states::{AppState, SplashPhase};
 
+use super::menu_keys::{MenuKey, menu_keys, quit};
 use super::text;
 
 pub(super) struct SplashPlugin;
@@ -47,6 +48,7 @@ impl Plugin for SplashPlugin {
                 continue_from_splash
                     .run_if(in_state(SplashPhase::Ready))
                     .run_if(|| cfg!(target_arch = "wasm32")),
+                quit_failed_splash.run_if(in_state(SplashPhase::Failed)),
             ),
         )
         .add_systems(OnEnter(SplashPhase::Ready), show_ready)
@@ -266,6 +268,14 @@ fn show_failure(mut status: Single<&mut Text, With<SplashStatus>>) {
     status.0 = text::SPLASH_FAILED.to_owned();
 }
 
+/// A splash that failed to load has one thing left to offer: the way out.
+fn quit_failed_splash(keys: Res<ButtonInput<KeyCode>>, mut exits: MessageWriter<AppExit>) {
+    let asked = menu_keys(&keys);
+    if asked.contains(&MenuKey::Confirm) || asked.contains(&MenuKey::Back) {
+        quit("the start screen", &mut exits);
+    }
+}
+
 fn continue_from_splash(
     keys: Res<ButtonInput<KeyCode>>,
     mut next_state: ResMut<NextState<AppState>>,
@@ -346,6 +356,44 @@ mod tests {
         app.update();
         app.update();
         assert_eq!(splash_phase(&app), SplashPhase::Failed);
+    }
+
+    /// A failed splash with `key` pressed on it for one frame.
+    fn failed_splash_after(key: KeyCode) -> App {
+        let mut app = App::new();
+        app.add_plugins(StatesPlugin)
+            .init_state::<AppState>()
+            .add_sub_state::<SplashPhase>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_systems(
+                Update,
+                quit_failed_splash.run_if(in_state(SplashPhase::Failed)),
+            );
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<SplashPhase>>()
+            .set(SplashPhase::Failed);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        app.update();
+        app
+    }
+
+    #[test]
+    fn a_failed_splash_quits_on_enter_or_escape() {
+        for key in [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Escape] {
+            let app = failed_splash_after(key);
+            assert_eq!(app.should_exit(), Some(AppExit::Success), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn other_keys_leave_a_failed_splash_open() {
+        for key in [KeyCode::Space, KeyCode::KeyQ] {
+            assert_eq!(failed_splash_after(key).should_exit(), None, "{key:?}");
+        }
     }
 
     #[test]

@@ -11,6 +11,7 @@ mod map;
 mod map_pen;
 mod map_pins;
 pub(crate) mod map_view;
+mod menu_keys;
 pub(crate) use inventory::{Chosen, thing_to_throw};
 pub(crate) use map::{MapOverlay, map_is_open};
 pub(crate) use map_pins::MapDraft;
@@ -19,12 +20,14 @@ mod saves;
 mod splash;
 pub mod text;
 mod tooltip;
+pub(crate) use curtain::EntryCurtain;
 
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::diagnostic::{Diagnostic, DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
+use gt_cutscene::CutsceneSystems;
 
 use crate::audio::AudioMode;
 use crate::player::{
@@ -285,6 +288,9 @@ impl Plugin for UiPlugin {
         .add_systems(
             PostUpdate,
             hide_other_ui
+                // A cut scene starting as the stalker dies draws its
+                // letterbox here in `PostUpdate`; it is hidden too.
+                .after(CutsceneSystems::Control)
                 .before(UiSystems::Prepare)
                 .run_if(in_state(InGamePhase::Dead)),
         )

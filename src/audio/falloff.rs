@@ -6,7 +6,7 @@
 //! distance, never the camera's height: the shoulder view and the zoom hear the
 //! same sound at the same distance alike.
 
-use bevy::audio::SpatialScale;
+use bevy::audio::{SpatialListener, SpatialScale};
 use bevy::prelude::*;
 
 /// How far a class of sound carries, in meters from its source.
@@ -93,6 +93,17 @@ pub(super) fn engine_scale(reach: Reach) -> SpatialScale {
     SpatialScale::new(1.0 / reach.metres())
 }
 
+/// Meters between the ears of the game's listener.
+const EAR_GAP: f32 = 0.85;
+
+/// The game's one listener, which hears a sound on its +X (the screen's right)
+/// louder on the right. The template's `ears` swaps the ear offsets for that:
+/// rodio 0.22 gives the louder channel to the ear farther from the source
+/// (`rodio_pans_toward_the_far_ear`).
+pub(crate) fn listener() -> SpatialListener {
+    gt_sound::ears(EAR_GAP)
+}
+
 /// How far `at` lies from the ears: along the ground plus the height
 /// difference. The camera's own height is not a part of it.
 pub(super) fn distance(ears: Vec3, at: Vec3) -> f32 {
@@ -101,6 +112,8 @@ pub(super) fn distance(ears: Vec3, at: Vec3) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZero;
+
     use super::*;
     use crate::zone::footprint::SizeClass;
 
@@ -179,6 +192,84 @@ mod tests {
     fn a_guns_reach_is_far_longer_than_a_footsteps() {
         assert!(gain(100.0, Reach::Gun) > 0.3);
         assert_eq!(gain(100.0, Reach::Footstep), 0.0);
+    }
+
+    /// The (left, right) gain rodio 0.22's panner, `rodio::source::Spatial`,
+    /// gives a sound at `at` heard by `listener` posed at `pose`, fed as
+    /// bevy_audio 0.20 feeds it: each ear is the listener's offset through its
+    /// `GlobalTransform`, everything times the sound's `SpatialScale`.
+    fn channel_gains(
+        listener: &SpatialListener,
+        pose: Transform,
+        at: Vec3,
+        scale: SpatialScale,
+    ) -> (f32, f32) {
+        let pose = GlobalTransform::from(pose);
+        let scaled = |point: Vec3| (point * scale.0).to_array();
+        let one = rodio::buffer::SamplesBuffer::new(
+            NonZero::<u16>::MIN,
+            NonZero::new(48_000).expect("a non-zero rate"),
+            vec![1.0; 2],
+        );
+        let mut panned = rodio::source::Spatial::new(
+            one,
+            scaled(at),
+            scaled(pose.transform_point(listener.left_ear_offset)),
+            scaled(pose.transform_point(listener.right_ear_offset)),
+        );
+        let left = panned.next().expect("a left sample");
+        let right = panned.next().expect("a right sample");
+        (left, right)
+    }
+
+    #[test]
+    fn a_sound_right_of_the_view_is_louder_on_the_right() {
+        let focus = Vec3::new(840.0, 1.6, -108.0);
+        for (yaw, pitch) in [(0.7, 0.98), (-2.4, 0.3), (3.0, 1.4)] {
+            // The camera as `OrbitCamera::offset` and `follow_player` place it,
+            // the ears at its focus facing as it does.
+            let orbit = Quat::from_euler(EulerRot::YXZ, yaw, -pitch, 0.0);
+            let camera = Transform::from_translation(focus + orbit * Vec3::Z * 40.0)
+                .looking_at(focus, Vec3::Y);
+            let ears = Transform::from_translation(focus).with_rotation(camera.rotation);
+            let side = camera.right() * 10.0;
+            for reach in CLASSES {
+                let heard = |at: Vec3| channel_gains(&listener(), ears, at, engine_scale(reach));
+                let (left, right) = heard(focus + side);
+                assert!(
+                    right > 1.5 * left,
+                    "{reach:?} yaw {yaw}: a sound right of the view is L {left} R {right}"
+                );
+                let (left, right) = heard(focus - side);
+                assert!(
+                    left > 1.5 * right,
+                    "{reach:?} yaw {yaw}: a sound left of the view is L {left} R {right}"
+                );
+                let (left, right) = heard(focus + camera.forward() * 10.0);
+                assert!(
+                    (left - right).abs() < 1e-3,
+                    "{reach:?} yaw {yaw}: a sound ahead is L {left} R {right}"
+                );
+            }
+        }
+    }
+
+    /// Why `listener` has its ears swapped.
+    #[test]
+    fn rodio_pans_toward_the_far_ear() {
+        let stock = SpatialListener::new(EAR_GAP);
+        let (left, right) = channel_gains(
+            &stock,
+            Transform::IDENTITY,
+            Vec3::X * 10.0,
+            engine_scale(Reach::Footstep),
+        );
+        assert!(
+            left > 1.5 * right,
+            "rodio no longer swaps the channels (L {left} R {right} for a source on the right \
+             ear's side): make `gt_sound::ears` (rust-game-template) return \
+             `SpatialListener::new(gap)`, bump the rev and delete this test"
+        );
     }
 
     #[test]

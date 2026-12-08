@@ -13,7 +13,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use gt_gpu::GpuQuality;
 
 use crate::render::{BALANCED, LADDER};
-use crate::states::InGamePhase;
+use crate::states::{InGamePhase, InventoryView};
 use crate::ui::{MapOverlay, map_is_open};
 use crate::world::{CAMERA_FAR, StreamAnchor, TERRAIN_HALF_SIZE, Terrain, ViewFocus};
 
@@ -129,7 +129,7 @@ impl OrbitCamera {
 
 /// Hears the Zone from the camera's focus, not from the raised camera itself.
 #[derive(Component)]
-#[require(SpatialListener::new(0.85), Transform, ViewFocus)]
+#[require(SpatialListener = crate::audio::listener(), Transform, ViewFocus)]
 pub(super) struct Ears;
 
 type EarsPose<'w, 's> =
@@ -196,16 +196,17 @@ pub(super) fn map_closed(maps: Query<&Visibility, With<MapOverlay>>) -> bool {
 }
 
 /// Roams the view with the arrow keys, a middle-button drag or the window edges.
+/// While the carried list is open the arrows are its own (`ui/inventory.rs`).
 /// P toggles between the free camera (held where it is) and following the
 /// stalker; C always brings the view back to the stalker.
 pub(super) fn pan_camera(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    motion: Res<AccumulatedMouseMotion>,
+    (mouse, motion): (Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>),
     window: Single<&Window, With<PrimaryWindow>>,
     players: Query<&Transform, With<Player>>,
     mut cameras: Query<&mut OrbitCamera>,
+    list: Option<Res<State<InventoryView>>>,
 ) {
     let Ok(mut orbit) = cameras.single_mut() else {
         return;
@@ -225,8 +226,10 @@ pub(super) fn pan_camera(
     let heading = orbit.heading();
     let right = (heading * Vec3::X).xz();
     let up = (heading * Vec3::NEG_Z).xz();
+    let listing = list.is_some_and(|view| *view.get() == InventoryView::Open);
     let axis = |positive: KeyCode, negative: KeyCode| {
-        f32::from(keys.pressed(positive)) - f32::from(keys.pressed(negative))
+        f32::from(!listing && keys.pressed(positive))
+            - f32::from(!listing && keys.pressed(negative))
     };
     let mut push = right * axis(KeyCode::ArrowRight, KeyCode::ArrowLeft)
         + up * axis(KeyCode::ArrowUp, KeyCode::ArrowDown);
@@ -446,6 +449,42 @@ mod tests {
     }
 
     #[test]
+    fn the_ears_hear_from_the_focus_facing_as_the_camera_does() {
+        let terrain = Terrain::new();
+        let base = Vec3::new(BASE.0, terrain.height_at(BASE.0, BASE.1), BASE.1);
+        let mut app = App::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(Duration::from_secs_f32(0.05));
+        app.insert_resource(time)
+            .insert_resource(terrain)
+            .add_systems(Update, follow_player);
+        let world = app.world_mut();
+        world.spawn((Player::default(), Transform::from_translation(base)));
+        let orbit = OrbitCamera {
+            yaw: 0.7,
+            ..default()
+        };
+        let camera = world.spawn((orbit, Transform::IDENTITY)).id();
+        let ears = world.spawn((Ears, Transform::IDENTITY)).id();
+        app.update();
+
+        let world = app.world();
+        let follow = world.get::<CameraFollow>(camera).expect("follow");
+        let camera_pose = world.get::<Transform>(camera).expect("camera pose");
+        let ears_pose = world.get::<Transform>(ears).expect("ears pose");
+        assert_eq!(ears_pose.translation, follow.focus);
+        // Not `angle_between`: its arc cosine turns one ulp into 7e-4 rad.
+        assert!(ears_pose.rotation.abs_diff_eq(camera_pose.rotation, 1e-5));
+        assert!((ears_pose.right().as_vec3() - camera_pose.right().as_vec3()).length() < 1e-5);
+        let heard = world
+            .get::<SpatialListener>(ears)
+            .expect("Ears carry the listener");
+        let wanted = crate::audio::listener();
+        assert_eq!(heard.right_ear_offset, wanted.right_ear_offset);
+        assert_eq!(heard.left_ear_offset, wanted.left_ear_offset);
+    }
+
+    #[test]
     fn default_orbit_sits_behind_and_above_the_stalker() {
         let offset = OrbitCamera::default().offset();
         assert!(offset.z > 0.0 && offset.y > 0.0, "offset {offset}");
@@ -600,6 +639,27 @@ mod tests {
             assert!(roamed, "the closed map roams again, frame {frame}");
             assert!(!slid, "and the map stays still, frame {frame}");
         }
+    }
+
+    #[test]
+    fn the_open_carried_list_keeps_the_arrows() {
+        let (mut app, camera) = map_and_roam_app();
+        let list = |app: &mut App, view: InventoryView| {
+            app.world_mut()
+                .resource_mut::<NextState<InventoryView>>()
+                .set(view);
+            app.update();
+        };
+        list(&mut app, InventoryView::Open);
+        hold(&mut app, KeyCode::ArrowRight);
+        hold(&mut app, KeyCode::ArrowUp);
+        for frame in 0..5 {
+            app.update();
+            assert_eq!(free_focus(&app, camera), None, "frame {frame}");
+        }
+        let_go(&mut app, KeyCode::ArrowUp);
+        list(&mut app, InventoryView::Closed);
+        assert!(free_focus(&app, camera).is_some(), "the closed list roams");
     }
 
     #[test]

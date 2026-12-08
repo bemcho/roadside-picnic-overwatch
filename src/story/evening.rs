@@ -474,7 +474,7 @@ mod tests {
         let shots = shots(&cast());
         let first_grey = shots.iter().position(|shot| shot.drain > 0.0);
         assert_eq!(
-            first_grey.map(|i| shots[i].caption),
+            first_grey.map(|i| shots[i].caption.as_str()),
             Some(text::BORSCHT_EVENING[11])
         );
     }
