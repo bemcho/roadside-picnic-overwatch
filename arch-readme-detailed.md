@@ -166,7 +166,7 @@ stateDiagram-v2
 | `AppState {Loading, InGame}` | `states.rs:11` | `continue_from_splash` (`ui/splash.rs:260`) |
 | `SplashPhase {Loading, Ready, Failed}`, a sub-state of `Loading` | `states.rs:21` | `finish_loading` (`ui/splash.rs:217`) |
 | `InGamePhase {Running, Paused, Dead}`, a sub-state of `InGame` | `states.rs:34` | `toggle_pause` (`states.rs`; Esc does nothing while `Dead`), `die` and `mourn` (`ui/death.rs`) |
-| `CutScene {Off, Playing}`, a sub-state of `InGame` | `states.rs` | `cutscene::play` (from `cue_cutscene`, `story/mod.rs`); `roll_cutscene` (reel over or skipped) and `cut_on_respawn` set it back (`story/cutscene.rs`) |
+| `CutScene {Off, Playing}`, a sub-state of `InGame` | `states.rs` | `cutscene::play` (from `cue_cutscene`, `story/mod.rs`); `end_on_message` sets it back on `gt_cutscene`'s `CutsceneEnded` (reel over, skipped, or stopped by `stop_on_respawn`) (`story/cutscene.rs`) |
 | `Expedition {Off, UnderWay}`, a sub-state of `InGame` | `states.rs` | `enter_leg` (`UnderWay` on the briefing, `Off` on `Leg::Done`) and `end_on_restore` (any `SaveRestored` or `Respawn`) (`story/expedition/mod.rs`); section 10.3a |
 
 **Why sub-states.** Pausing is an overlay: "world, player, and HUD stay spawned
@@ -3296,8 +3296,9 @@ the story's.
 A `Respawn` restarts the chapter unless it is done; the save keeps only
 `chapter1 done`, or `chapter1 epilogue` while the `Epilogue` resource exists.
 `cue_cutscene` inserts it with the epilogue's reel (in the same `Update` chain,
-so the `Last` writers see it) and `close_epilogue` removes it on
-`OnExit(CutScene::Playing)`, however the reel ended. Loading an owed save
+so the `Last` writers see it) and `close_epilogue` (`story/cutscene.rs`)
+removes it on the epilogue's `CutsceneEnded`, whatever the outcome, unless
+another showing of the epilogue takes over. Loading an owed save
 restores `Chapter::home` (`Done`, not yet entered), so `enter_stage` opens the
 epilogue again, but not while the `EntryCurtain` is up, so every card is seen;
 until then `take_snapshot` still writes it as owed
@@ -3311,13 +3312,18 @@ epilogue is owed. `cue_cutscene` reads
 it, gathers a `shots::Cast` through the `Casting` system param (stalker,
 galosh, Kirill, the nearest crawling shimmer, the crossing, marker 1, the
 bald, the Borscht, all grounded on `Terrain`) and calls the pure
-`shots::scene(stage, &cast)`, then `cutscene::play`, which inserts a `Reel`
-and sets `CutScene::Playing`; an empty scene plays nothing. For the bald it
+`shots::scene(stage, &cast)`, then `cutscene::play`, which puts the named
+shots in `Takes` and sets `CutScene::Playing`; an empty scene plays nothing.
+The reel itself is the template's `gt_cutscene`: `send_takes` hands it the
+scene (`PlayCutscene`) in the next `PreUpdate`, and in `PostUpdate`
+(`CutsceneSystems::Control`, then `Roll`) it eases the camera along the shot,
+draws the letterbox and writes `CutsceneEnded`. The game's `Shot` wraps the
+reel's with `drain` and `indoors`. For the bald it
 also writes `ThrowNut`; for the epilogue it surveys the Borscht, so the fog of
 war does not hide it. `CutScene` is a state, not a flag, because three
 plugins gate on it: `PlayerPlugin` runs `orbit_camera`, `pan_camera` and
-`follow_player` only while `Off`, so `roll_cutscene` alone writes the camera
-and `ViewFocus` transforms; `UiPlugin` hides and shows `UiRoot` on its
+`follow_player` only while `Off`, so the reel and then `film` alone write the
+camera and `ViewFocus` transforms; `UiPlugin` hides and shows `UiRoot` on its
 transitions; the story panel hides on entry and `update_story_hud` waits for
 `Off`. `swallow_input` runs in `PreUpdate` after `InputSystems` and resets
 every pressed key but F12, N, F5 (and all mouse buttons), so the game's
@@ -3342,23 +3348,27 @@ unread press cannot wait for a later read. `MapDraft::typing` is asked by name
 too, so the note rule stands even if that ordering is ever changed. The
 lighting (`light_night_lamps`) stays in the `Update` chain and reads only the
 mode; it no longer reads keys. Esc or Enter just
-pressed sets `Reel.skipped` first. A scene begins a frame after it is cued (the
-transition runs after `PreUpdate`), so `begin_cutscene` takes that frame's
-input too, or a click there would give an order the scene never cancels.
-`swallow_input`, `roll_cutscene` and `show_letterbox` run only in
+pressed makes `swallow_input` write `SkipCutscene` first. A scene begins a
+frame after it is cued (the transition runs after `PreUpdate`), so
+`begin_cutscene` takes that frame's input too, or a click there would give an
+order the scene never cancels.
+`swallow_input`, `film` and `CutsceneSystems::Roll` run only in
 `InGamePhase::Running`: a scene holds while paused, and Esc still resumes a
 game paused the frame a scene was cued (swallowing it while paused would lock
-the pause). `play` uses `set_if_different` and `cue_cutscene` runs after
-`roll_cutscene`, because re-entering `Playing` would run `OnExit` and drop
-the new `Reel`. An open map closes on entry (`close_map`). On exit `end_cutscene`
-removes the `Reel`, despawns the letterbox, restores `post_saturation` and
+the pause). `play` uses `set_if_different`, because re-entering `Playing`
+would run `OnExit` and drop the new scene, and `end_on_message` leaves the
+state alone when the ended scene was replaced or another waits in `Takes`.
+`stop_on_respawn` writes `StopCutscene` and `SkipCutscene`, the skip for a
+scene handed to the reel that same frame (the reel applies stop, play, then
+skip). An open map closes on entry (`close_map`). On exit `end_cutscene`
+writes `StopCutscene`, removes `Takes`, restores `post_saturation` and
 `exposure`, takes `Indoors` off the camera, and `OrbitCamera::recall` snaps
 the follow camera back.
 
 **The Borscht evening.** The epilogue's reel is `evening::shots(cast)`; the
 same file holds every person's `Beat`s, the cobweb's threads and the light
-curve, all on the reel's clock (`Reel::elapsed`: the finished shots' seconds
-plus the current shot's age), so a shot and the beat it films change on the
+curve, all on the reel's clock (`CutscenePlaying::elapsed`: the finished
+shots' seconds plus the current shot's age), so a shot and the beat it films change on the
 same second (`each_part_of_the_evening_begins_on_a_cut`). `borscht.rs` builds
 the set: `raise_evening` reads `StageBegan(Done)` on its own reader and spawns
 an `EveningRoot` 60 m under the Borscht with `Propagate(RenderLayers::layer(3))`
@@ -3370,8 +3380,10 @@ and faces everyone (the rigs face +Z), `light_the_set` sets the lamps, the
 pane glow and the threads' visibility, `animate_regulars` cross-fades to the
 beat's clip (a graph built by clip name from the `Gltf` in
 `attach_regular_animator`); `strike_evening` runs `OnExit(CutScene::Playing)`
-and `OnExit(AppState::InGame)`. A shot built with `.inside(INDOORS)` makes
-`roll_cutscene` skip the terrain clamp and the `ViewFocus`, and insert
+and `OnExit(AppState::InGame)`. These run in `PostUpdate` after
+`CutsceneSystems::Roll` and before the animation systems, so the beats read
+this frame's clock. A shot built with `.inside(INDOORS)` makes
+`film` skip the terrain clamp and the `ViewFocus`, and insert
 `world::Indoors { layer, ev100 }` on the camera; its observers
 (`world/indoors.rs`) stash the camera's layers and fogs in `Outdoors`, switch
 the layers, set the exposure and clear the fogs in place, and give everything
@@ -3735,7 +3747,7 @@ production (test-only `add_message` calls left out):
 | `Collected { hoard, id, at }` | `zone/collect.rs` | `ZonePlugin` | `collect_on_foot` | `show_taken_notice` (`ui/mod.rs`): "Taken: <title>" for 3 s |
 | `PickupRefused { item, reason }` | `zone/collect.rs` | `ZonePlugin` | `collect_on_foot` (once per thing it turns away) | `show_taken_notice`: why it stays (`text::pickup_refused`) |
 | `AnomalyDischarged { index, kind, at }` | `zone/anomalies.rs` | `ZonePlugin` | `trigger_anomalies` (a body or galosh taken), `fly_nuts` (a bald's slam), `cycle_anomalies` (each pole as a bolt strikes) | none yet (wildlife and sound, plans 04-05) |
-| `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends off the walk (or on it with no save); `apply_load` (`save/mod.rs`), a save loaded in place; `close_walk_scene` (`story/expedition/mod.rs`), after the last words | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` and `send_shimmers` (`zone/`), `cut_on_respawn` (`story/cutscene.rs`) |
+| `Respawn` | `player/mod.rs` | `PlayerPlugin` | `mourn` (`ui/death.rs`), when the death splash ends off the walk (or on it with no save); `apply_load` (`save/mod.rs`), a save loaded in place; `close_walk_scene` (`story/expedition/mod.rs`), after the last words | `respawn_player` (`player/mod.rs`), `mark_trespassers` (`turrets/scan.rs`), `run_rescue` (`world/rescue.rs`), `restart_on_respawn` (`story/mod.rs`), `mend_cobwebs` and `send_shimmers` (`zone/`), `stop_on_respawn` (`story/cutscene.rs`) |
 | `SaveRestored` | `save/mod.rs` | `SavePlugin` | `restore_progress` | `run_rescue` (`world/rescue.rs`), `berth_on_restore` (`story/mod.rs`), `end_on_restore` and `keep_arthur` (`story/expedition/`) |
 | `StageBegan` | `story/mod.rs` | `StoryPlugin` | `enter_stage`, once per stage change | `cue_cutscene` (`story/mod.rs`), `raise_evening` (`story/borscht.rs`) |
 | `LegBegan` | `story/expedition/mod.rs` | `ExpeditionPlugin` | `enter_leg`, once per leg change | `cue_leg_scene` (plays the leg's scene; the Rim's waits for `cue_sacrifice`) |

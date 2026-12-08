@@ -36,15 +36,15 @@ state machine, shared asset preloading, and seven project plugins:
   `Chapter` resource moved through `Stage`s by a pure rule (`next_stage`), the
   galosh in the yard, Kirill and Tender, the full empty and canisters, the
   shimmer's crossing, the clock hold, its HUD lines, and the cut scenes that
-  open its stages (`CutScene` sub-state, `cutscene.rs` plays, `shots.rs`
-  frames each scene; the epilogue's evening at the Borscht is scripted in
+  open its stages (`CutScene` sub-state; the template's `gt_cutscene` plays
+  them, `cutscene.rs` is the game's side, `shots.rs` frames each scene; the epilogue's evening at the Borscht is scripted in
   `evening.rs` and filmed on a hidden set, `borscht.rs`, on its own render
   layer, with the camera switched in by `world::Indoors`). Chapter 4, the last
   walk to the Golden Sphere with Arthur, is `ExpeditionPlugin`
   (`src/story/expedition/`), added by `StoryPlugin` and run beside Chapter 1's
   machinery rather than through it: its own `Walk` resource and `Leg` stages
   (`legs.rs`, a pure `next_leg`), Arthur and the trail he follows (`arthur.rs`,
-  `trail.rs`), and its cut scenes (`shots.rs`, played by Chapter 1's
+  `trail.rs`), and its cut scenes (`shots.rs`, played through Chapter 1's
   `cutscene.rs`). The `Expedition` sub-state is what the other plugins read.
 - `UiPlugin`: splash, the save menu (`ui/saves.rs`, `SaveMenu` state), loading state, entry curtain, death splash, HUD, vehicle prompt, pause menu, FPS and the stalker's x, y, z.
 - `SavePlugin` (`src/save/`): seven save slots (survey, clock, stalker, car, a taken carrier, the anomalies found, the Zone sites come near, the victim remains and the chapters finished), loading in place and the danger autosave; the slot files, their atomic writes and the minute's and quit autosave come from the template's `gt_save` crate.
@@ -137,15 +137,15 @@ and writes nothing.
 
 ### Template crates
 
-`gt_playtest`, `gt_gpu` and `gt_save` come from the
+`gt_cutscene`, `gt_playtest`, `gt_gpu` and `gt_save` come from the
 rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "8d352397488a65964543b38e4b90729f22f72606"` (tagged
-`roadside-pin-2026-12-07` there, so it stays reachable).
+`rev = "2e3d17714708d661934e8827bf87c97ea0198199"` (tagged
+`roadside-pin-2026-12-08` there, so it stays reachable).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all three `rev`s together, run
-  `cargo update -p gt_gpu -p gt_save -p gt_playtest`, then the Roadside gate.
+  so GitHub has the commit; change all four `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -155,6 +155,7 @@ rust-game-template repo, each in `Cargo.toml` as
 
 ```toml
 [patch."https://github.com/bemcho/rust-game-template"]
+gt_cutscene = { path = "/path/to/rust-game-template/crates/gt_cutscene" }
 gt_gpu = { path = "/path/to/rust-game-template/crates/gt_gpu" }
 gt_playtest = { path = "/path/to/rust-game-template/crates/gt_playtest" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
@@ -269,7 +270,7 @@ flowchart LR
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast`, `wind.rs` sounds each gust of `Wind` |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD (one bottom-centre flex column for vehicle/rescue prompts and Saved/Taken notices, collapsing hidden boxes), FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
 | Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals (`Haze`), `Drift`; K's testing highlight and `footprint_outline` (`highlight.rs`); `tells::shows_tell` (one in three of the pale kinds keeps a tell) and the brief reveal of an interacted anomaly's limits (`reveal.rs`: `Reveal`); sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`; rows 87-152 are the maze's walls, tests only in `maze.rs`, plugs in generated `maze/plugs.rs`; rows 153 on the saturation wave, tests only in `saturation.rs`; a ghost's or shimmer's size sets its tell, whirl or drift, sound: `Anomaly::variety`, `whirl_pace`, `drift_pace`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring; `nuts/aim.rs`: the aim marker, the thrown thing itself at the landing point), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, the artifacts (`artifacts.rs`, generated `artifacts/rows.rs`, baked offline by `artifact_bake.rs`, which also lays rows 168 on by the Zone's sites, wrecks, buildings and stashes: `sited`, `lie_by`, `ArtifactRow::sited`; the 4K swap `stream_artifact_scan`) and collectibles (`collect.rs`: `Collectible`, `Claimed`, `Collected`, `PickupRefused`, `collect_on_foot`, `hide_claimed`), the carried things (`inventory.rs`: `Inventory`, `Weight`, `Refusal`, `Helper`, `drop_on_death`; `dropped.rs`: U's `DropItem`, `Dropped`, `Grace`, `Home`, `place_dropped`; `thrown.rs`: J's `ThrowItem`, `ThrowAt`, `Thrown`, `ThrowRefused`, `Flight` (cleared by `clear_flights` on `SaveRestored`), landing by `nuts::landing_on`, the nut's rule for what a landing gives away; `locker.rs`: F's `use_locker`, `Stored`; the list on I in `ui/inventory.rs`), props carried off as markers (`carry.rs`: R's `carry_props`, `PlacedProps`, `MAX_PLACED`, `Hoard::Prop`; drawn by `world/dressing/moved.rs`), run counters (`count_artifacts` sets the artifacts' from `Claimed`) |
-| Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut-scene player (`cutscene.rs`: `Reel`, `Shot`, `Mark`, letterbox) and each stage's shots (`shots.rs`) |
+| Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut scenes' glue over `gt_cutscene`'s reel, marks and letterbox (`cutscene.rs`: the game's `Shot` with drain and interiors, `play`, input, the camera's finish) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur, his orders (X, Z) and the trail line (`arthur.rs`, `arthur/look.rs`), the recorded `Trail` (`trail.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
 | Shaders | `assets/shaders/` | Terrain, water, hangar cutaway and floor/wall paint, quarry ramp cut, plant wind, ground fog, the Golden Sphere's mirror and its ferrofluid WESL entry points |
@@ -437,10 +438,13 @@ Update, only while InGamePhase::Running
   animate_arthur and draw_trail run in any InGame phase;
   PostUpdate pose_arthur before Propagate; OnExit(CutScene::Playing)
   end_sacrifice -> close_walk_scene
-  Cut scene (CutScene::Playing): PreUpdate swallows input; roll_cutscene
-    (camera, ViewFocus, colour drain, Indoors for set shots) -> show_letterbox;
-    the follow camera systems stand aside; the Borscht evening: dress_set ->
-    follow_beats -> light_the_set -> animate_regulars, struck on exit
+  Cut scene (CutScene::Playing): PreUpdate send_takes (the cued scene to
+    gt_cutscene), swallow_input; PostUpdate stop_on_respawn -> CutsceneSystems
+    Control, Roll (camera pose, letterbox) -> film (ground clearance, ViewFocus,
+    colour drain, Indoors for set shots), end_on_message, close_epilogue;
+    the follow camera systems stand aside; the Borscht evening, after Roll and
+    before AnimationSystems: dress_set -> follow_beats -> light_the_set ->
+    animate_regulars, struck on exit
   Perimeter guns: mark trespassers -> sweep beams / lock on -> spin, fire
     bursts (tracers, Downed, Respawn, GunSound) -> fly tracers
     -> beams, spots, muzzle flashes + head yaw / barrel spin

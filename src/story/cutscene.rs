@@ -1,65 +1,49 @@
-//! Cut scenes: a reel of camera shots over the running Zone, letterboxed and
-//! captioned. While one plays (`CutScene::Playing`) the follow camera stands
-//! aside, the stalker's keys and clicks are swallowed (all but the playtest shortcut, mute and
-//! save) and any click order is dropped, so the galosh settles and the stalker
-//! stands; Esc or Enter skips. The world goes on: a shimmer still crawls,
-//! Kirill still walks. A shot can be a black card, and can drain the colour.
-//! The view's focus moves with the shot, so detail streams in where it looks.
+//! Cut scenes: Roadside's side of `gt_cutscene`, whose reel moves the camera
+//! shot by shot and draws the letterbox and its captions. While a scene plays
+//! (`CutScene::Playing`) the follow camera stands aside, the stalker's keys
+//! and clicks are swallowed (all but the playtest shortcut, mute and save) and
+//! any click order is dropped, so the galosh settles and the stalker stands;
+//! Esc or Enter skips. The world goes on: a shimmer still crawls, Kirill still
+//! walks. A shot can also drain the colour or be filmed in an interior set,
+//! the camera keeps above the ground, and the view's focus moves with the
+//! shot, so detail streams in where it looks.
+
+use std::ops::Deref;
 
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
+use gt_cutscene::{
+    Cutscene, CutsceneEnded, CutsceneOverlay, CutscenePlaying, CutscenePlugin, CutsceneStyle,
+    CutsceneSystems, Outcome, PlayCutscene, SkipCutscene, StopCutscene,
+};
 
 use crate::player::{MoveOrder, OrbitCamera, Player, PlayerCamera, Respawn};
 use crate::states::{CutScene, InGamePhase, InputCapture};
 use crate::ui::text;
 use crate::world::{Indoors, Terrain, ViewFocus};
 
+use super::Epilogue;
+
+pub(super) use gt_cutscene::Mark;
+
 /// Keys a cut scene leaves to the player: playtest quit, mute, save.
 const KEPT: [KeyCode; 3] = [KeyCode::F12, KeyCode::KeyN, KeyCode::F5];
-/// How fast a card blacks out and the colour drains, per second.
-const CARD_RATE: f32 = 4.0;
+/// How fast the colour drains, per second.
 const DRAIN_RATE: f32 = 1.2;
 /// How far the view dims once fully drained, in stops.
 const DIM: f32 = -0.8;
-/// A caption fades in over this, from its shot's start.
-const CAPTION_FADE: f32 = 0.5;
 /// The camera keeps this far above the ground.
 const CLEARANCE: f32 = 0.4;
+/// The letterbox's place among the game's screens.
+const LETTERBOX_Z: i32 = 40;
+/// The name of Chapter 1's epilogue, whose end the save waits for.
+pub(super) const EPILOGUE: &str = "chapter1 Done";
 
-/// Where a shot's camera stands or looks: a point, or a spot kept beside
-/// someone as they move.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Mark {
-    on: Option<Entity>,
-    offset: Vec3,
-}
-
-impl Mark {
-    pub(super) fn at(point: Vec3) -> Self {
-        Self {
-            on: None,
-            offset: point,
-        }
-    }
-
-    pub(super) fn on(entity: Entity, offset: Vec3) -> Self {
-        Self {
-            on: Some(entity),
-            offset,
-        }
-    }
-}
-
-/// One shot: the camera eases from the first eye and look to the second.
+/// One shot: the reel's camera move and caption, and what the game adds.
 #[derive(Clone, Debug)]
 pub(super) struct Shot {
-    pub seconds: f32,
-    pub eye: [Mark; 2],
-    pub look: [Mark; 2],
-    pub caption: &'static str,
-    /// A black card over the view, its caption in the middle.
-    pub card: bool,
+    take: gt_cutscene::Shot,
     /// How much of the colour drains out of the view, 0 to 1.
     pub drain: f32,
     /// Filmed in an interior set: the camera sees only the set, ignores the
@@ -67,14 +51,18 @@ pub(super) struct Shot {
     pub indoors: Option<Indoors>,
 }
 
+impl Deref for Shot {
+    type Target = gt_cutscene::Shot;
+
+    fn deref(&self) -> &Self::Target {
+        &self.take
+    }
+}
+
 impl Shot {
     pub(super) fn moving(seconds: f32, eye: [Mark; 2], look: [Mark; 2]) -> Self {
         Self {
-            seconds,
-            eye,
-            look,
-            caption: "",
-            card: false,
+            take: gt_cutscene::Shot::moving(seconds, eye, look),
             drain: 0.0,
             indoors: None,
         }
@@ -86,19 +74,23 @@ impl Shot {
 
     /// A black card, the camera meanwhile over `over` so its detail streams in.
     pub(super) fn card(seconds: f32, caption: &'static str, over: Vec3) -> Self {
+        let framed = Self::held(
+            seconds,
+            Mark::at(over + Vec3::new(0.0, 12.0, 12.0)),
+            Mark::at(over),
+        );
         Self {
-            card: true,
-            caption,
-            ..Self::held(
-                seconds,
-                Mark::at(over + Vec3::new(0.0, 12.0, 12.0)),
-                Mark::at(over),
-            )
+            take: framed.take.card(),
+            ..framed
         }
+        .saying(caption)
     }
 
     pub(super) fn saying(self, caption: &'static str) -> Self {
-        Self { caption, ..self }
+        Self {
+            take: self.take.saying(caption),
+            ..self
+        }
     }
 
     pub(super) fn drained(self, drain: f32) -> Self {
@@ -113,127 +105,114 @@ impl Shot {
     }
 }
 
-/// The cut scene playing: its shots, where it is, and the card's and the
-/// drain's eased amounts.
-#[derive(Resource, Debug)]
-pub(super) struct Reel {
-    shots: Vec<Shot>,
-    index: usize,
-    age: f32,
-    skipped: bool,
-    card: f32,
+/// The scenes on their way through the reel, while `CutScene` is `Playing`.
+#[derive(Resource, Default)]
+pub(super) struct Takes {
+    /// Cued, not yet handed to the reel.
+    pending: Option<(String, Vec<Shot>)>,
+    /// The shots of the scene the reel plays now. A scene cued over it waits
+    /// in `pending`, so it never lends its drain or interiors to this one.
+    playing: Vec<Shot>,
+    /// The drain's eased amount.
     drain: f32,
 }
 
-impl Reel {
-    fn new(shots: Vec<Shot>) -> Self {
-        Self {
-            shots,
-            index: 0,
-            age: 0.0,
-            skipped: false,
-            card: 0.0,
-            drain: 0.0,
-        }
-    }
-
-    fn shot(&self) -> Option<&Shot> {
-        self.shots.get(self.index)
-    }
-
-    /// Seconds since the reel began.
-    pub(super) fn elapsed(&self) -> f32 {
-        self.shots[..self.index.min(self.shots.len())]
-            .iter()
-            .map(|shot| shot.seconds)
-            .sum::<f32>()
-            + self.age
-    }
-
-    /// Moves `dt` seconds on; false once the reel has run out or was skipped.
-    fn advance(&mut self, dt: f32) -> bool {
-        self.age += dt;
-        while let Some(shot) = self.shot()
-            && self.age >= shot.seconds
-        {
-            self.age -= shot.seconds;
-            self.index += 1;
-        }
-        let Some(shot) = self.shot() else {
-            return false;
-        };
-        let (card, drain) = (f32::from(u8::from(shot.card)), shot.drain);
-        self.card += (card - self.card) * response(CARD_RATE, dt);
-        self.drain += (drain - self.drain) * response(DRAIN_RATE, dt);
-        !self.skipped
-    }
-
-    /// How far through its shot the camera has eased, 0 to 1.
-    fn progress(&self) -> f32 {
-        self.shot().map_or(1.0, |shot| {
-            let t = (self.age / shot.seconds).clamp(0.0, 1.0);
-            t * t * (3.0 - 2.0 * t)
-        })
-    }
-}
-
-fn response(rate: f32, dt: f32) -> f32 {
-    1.0 - (-rate * dt).exp()
-}
-
-/// Starts a cut scene (an empty one is none).
-pub(super) fn play(commands: &mut Commands, next: &mut NextState<CutScene>, shots: Vec<Shot>) {
+/// Starts a cut scene (an empty one is none). It rolls from the next frame.
+pub(super) fn play(
+    commands: &mut Commands,
+    next: &mut NextState<CutScene>,
+    name: impl Into<String>,
+    shots: Vec<Shot>,
+) {
     if shots.is_empty() {
         return;
     }
-    commands.insert_resource(Reel::new(shots));
-    // Never re-entered: that would run OnExit, dropping the new reel.
+    let cued = (name.into(), shots);
+    commands.queue(move |world: &mut World| {
+        world.get_resource_or_init::<Takes>().pending = Some(cued);
+    });
+    // Never re-entered: that would run OnExit, dropping the new scene.
     next.set_if_different(CutScene::Playing);
 }
 
-pub(super) struct CutscenePlugin;
+pub(super) struct ScenesPlugin;
 
-impl Plugin for CutscenePlugin {
+impl Plugin for ScenesPlugin {
     fn build(&self, app: &mut App) {
         let playing = || in_state(CutScene::Playing);
-        app.add_systems(
+        let running = || in_state(InGamePhase::Running);
+        app.add_plugins(CutscenePlugin {
+            style: CutsceneStyle {
+                z: LETTERBOX_Z,
+                hint_text: text::SCENE_SKIP.into(),
+                ..default()
+            },
+        })
+        // Paused or dead, the reel stands still.
+        .configure_sets(PostUpdate, CutsceneSystems::Roll.run_if(running()))
+        .add_systems(
             PreUpdate,
-            // Not while paused, so Esc can still resume a game paused
-            // just as a scene began.
-            swallow_input
-                .after(InputSystems)
-                .in_set(InputCapture)
-                .run_if(playing())
-                .run_if(in_state(InGamePhase::Running)),
+            (
+                send_takes,
+                // Not while paused, so Esc can still resume a game paused
+                // just as a scene began.
+                swallow_input
+                    .after(InputSystems)
+                    .in_set(InputCapture)
+                    .run_if(playing())
+                    .run_if(running()),
+            ),
         )
         .add_systems(OnEnter(CutScene::Playing), begin_cutscene)
         .add_systems(OnExit(CutScene::Playing), end_cutscene)
         .add_systems(
-            Update,
-            (roll_cutscene, show_letterbox)
-                .chain()
-                .run_if(playing())
-                .run_if(in_state(InGamePhase::Running)),
-        )
-        .add_systems(Update, cut_on_respawn.run_if(playing()));
+            PostUpdate,
+            (
+                stop_on_respawn
+                    .run_if(playing())
+                    .before(CutsceneSystems::Control),
+                (
+                    let_picking_through,
+                    film.run_if(running()).before(TransformSystems::Propagate),
+                    end_on_message,
+                    close_epilogue,
+                )
+                    .after(CutsceneSystems::Roll),
+            ),
+        );
     }
 }
 
-#[derive(Component)]
-struct Letterbox;
+/// No part of the letterbox takes the pointer: its root and all under it, once
+/// the roll has spawned them.
+fn let_picking_through(
+    mut commands: Commands,
+    overlays: Query<Entity, Added<CutsceneOverlay>>,
+    children: Query<&Children>,
+) {
+    for root in &overlays {
+        for part in std::iter::once(root).chain(children.iter_descendants(root)) {
+            commands.entity(part).try_insert(Pickable::IGNORE);
+        }
+    }
+}
 
-#[derive(Component)]
-struct Subtitle;
-
-#[derive(Component)]
-struct Card;
-
-#[derive(Component)]
-struct CardText;
+/// Hands the cued scene to the reel, the frame after its cue.
+fn send_takes(takes: Option<ResMut<Takes>>, mut plays: MessageWriter<PlayCutscene>) {
+    let Some(mut takes) = takes else {
+        return;
+    };
+    let Some((name, shots)) = takes.pending.take() else {
+        return;
+    };
+    let reel = shots.iter().map(|shot| shot.take.clone()).collect();
+    takes.playing = shots;
+    takes.drain = 0.0;
+    plays.write(PlayCutscene(Cutscene { name, shots: reel }));
+}
 
 /// Takes the controls: drops the stalker's order and this frame's input
-/// (the scene began after `swallow_input` ran), readies the colour grading
-/// and draws the letterbox.
+/// (the scene began after `swallow_input` ran) and readies the colour grading.
 fn begin_cutscene(
     mut commands: Commands,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -250,85 +229,18 @@ fn begin_cutscene(
             .entity(camera)
             .insert_if_new(ColorGrading::default());
     }
-    let bar = |height: f32| Node {
-        width: Val::Percent(100.0),
-        height: Val::Percent(height),
-        justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
-        padding: UiRect::horizontal(Val::Percent(12.0)),
-        ..default()
-    };
-    let words = |text: &'static str, size: f32, color: Color| {
-        (
-            Text::new(text),
-            TextFont {
-                font_size: FontSize::VMin(size),
-                ..default()
-            },
-            TextColor(color),
-            TextLayout::justify(Justify::Center),
-        )
-    };
-    commands
-        .spawn((
-            Letterbox,
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::SpaceBetween,
-                ..default()
-            },
-            GlobalZIndex(40),
-            Pickable::IGNORE,
-        ))
-        .with_children(|frame| {
-            frame
-                .spawn((
-                    Card,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: Val::Percent(100.0),
-                        height: Val::Percent(100.0),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        padding: UiRect::horizontal(Val::Percent(18.0)),
-                        ..default()
-                    },
-                    BackgroundColor(Color::NONE),
-                    ZIndex(1),
-                ))
-                .with_child((CardText, words("", 3.2, Color::NONE)));
-            frame.spawn((bar(11.0), BackgroundColor(Color::BLACK)));
-            frame
-                .spawn((bar(15.0), BackgroundColor(Color::BLACK)))
-                .with_children(|bottom| {
-                    bottom.spawn((Subtitle, words("", 2.9, Color::NONE)));
-                    bottom.spawn((
-                        words(text::SCENE_SKIP, 1.6, Color::srgba(0.6, 0.6, 0.6, 0.7)),
-                        Node {
-                            position_type: PositionType::Absolute,
-                            right: Val::Percent(2.0),
-                            bottom: Val::Percent(12.0),
-                            ..default()
-                        },
-                    ));
-                });
-        });
 }
 
-/// Gives the controls back: the letterbox goes, the colour returns and the
-/// camera snaps back to the stalker.
+/// Gives the controls back: the colour returns and the camera snaps back to
+/// the stalker.
 fn end_cutscene(
     mut commands: Commands,
-    boxes: Query<Entity, With<Letterbox>>,
+    mut stops: MessageWriter<StopCutscene>,
     mut cameras: Query<(Entity, &mut OrbitCamera, Option<&mut ColorGrading>)>,
 ) {
-    commands.remove_resource::<Reel>();
-    for frame in &boxes {
-        commands.entity(frame).despawn();
-    }
+    // For a state left any other way than by the reel's end.
+    stops.write(StopCutscene);
+    commands.remove_resource::<Takes>();
     for (camera, mut orbit, grading) in &mut cameras {
         commands.entity(camera).remove::<Indoors>();
         orbit.recall();
@@ -343,12 +255,10 @@ fn end_cutscene(
 fn swallow_input(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
-    reel: Option<ResMut<Reel>>,
+    mut skips: MessageWriter<SkipCutscene>,
 ) {
-    if keys.any_just_pressed([KeyCode::Escape, KeyCode::Enter])
-        && let Some(mut reel) = reel
-    {
-        reel.skipped = true;
+    if keys.any_just_pressed([KeyCode::Escape, KeyCode::Enter]) {
+        skips.write(SkipCutscene);
     }
     take_input(&mut keys, &mut mouse);
 }
@@ -375,110 +285,164 @@ type FilmingCamera = (
     Option<&'static Indoors>,
 );
 
-/// Rolls the reel: moves the camera and the view's focus along the shot,
-/// takes the camera in and out of interior sets and grades the colour; ends
-/// the scene when it runs out.
-pub(super) fn roll_cutscene(
+/// The drain's exponential approach to its shot's amount over `dt` seconds.
+fn ease(drain: f32, target: f32, dt: f32) -> f32 {
+    drain + (target - drain) * (1.0 - (-DRAIN_RATE * dt).exp())
+}
+
+/// Finishes the pose the reel has just placed: keeps the camera above the
+/// ground, takes it in and out of interior sets, grades the colour and moves
+/// the view's focus along the shot.
+fn film(
     mut commands: Commands,
     (time, terrain): (Res<Time>, Res<Terrain>),
-    mut reel: ResMut<Reel>,
-    marks: Query<&GlobalTransform>,
+    playing: Option<Res<CutscenePlaying>>,
+    takes: Option<ResMut<Takes>>,
     mut cameras: Query<FilmingCamera, With<PlayerCamera>>,
     mut focus: Query<&mut Transform, (With<ViewFocus>, Without<PlayerCamera>)>,
-    mut next: ResMut<NextState<CutScene>>,
 ) {
-    if !reel.advance(time.delta_secs()) {
-        next.set(CutScene::Off);
-        return;
-    }
-    let Some(shot) = reel.shot() else {
+    let (Some(playing), Some(mut takes)) = (playing, takes) else {
         return;
     };
-    let place = |mark: Mark| {
-        let base = mark
-            .on
-            .and_then(|entity| marks.get(entity).ok())
-            .map_or(Vec3::ZERO, GlobalTransform::translation);
-        base + mark.offset
+    let Some(&Shot {
+        drain: target,
+        indoors,
+        ..
+    }) = takes.playing.get(playing.shot)
+    else {
+        return;
     };
-    let t = reel.progress();
-    let mut eye = place(shot.eye[0]).lerp(place(shot.eye[1]), t);
-    let look = place(shot.look[0]).lerp(place(shot.look[1]), t);
-    if shot.indoors.is_none() {
+    takes.drain = ease(takes.drain, target, time.delta_secs());
+    let mut eye = playing.eye;
+    if indoors.is_none() {
         eye.y = eye.y.max(terrain.mesh_height_at(eye.xz()) + CLEARANCE);
     }
-    for (entity, mut camera, grading, indoors) in &mut cameras {
-        match shot.indoors {
-            Some(set) if indoors != Some(&set) => {
+    for (entity, mut camera, grading, inside) in &mut cameras {
+        match indoors {
+            Some(set) if inside != Some(&set) => {
                 commands.entity(entity).insert(set);
             }
-            None if indoors.is_some() => {
+            None if inside.is_some() => {
                 commands.entity(entity).remove::<Indoors>();
             }
             _ => {}
         }
-        *camera = Transform::from_translation(eye).looking_at(look, Vec3::Y);
+        *camera = Transform::from_translation(eye).looking_at(playing.look, Vec3::Y);
         if let Some(mut grading) = grading {
-            grading.global.post_saturation = 1.0 - reel.drain;
-            grading.global.exposure = DIM * reel.drain;
+            grading.global.post_saturation = 1.0 - takes.drain;
+            grading.global.exposure = DIM * takes.drain;
         }
     }
-    if shot.indoors.is_none() {
+    if indoors.is_none() {
         for mut focus in &mut focus {
-            focus.translation = look;
+            focus.translation = playing.look;
         }
     }
 }
 
-/// A caption's words and colour.
-type Captions<'w, 's, A, B> = Query<'w, 's, (&'static mut Text, &'static mut TextColor), (A, B)>;
-
-/// Shows the shot's caption, under the picture or on its card.
-fn show_letterbox(
-    reel: Res<Reel>,
-    mut cards: Query<&mut BackgroundColor, With<Card>>,
-    mut subtitles: Captions<With<Subtitle>, Without<CardText>>,
-    mut card_texts: Captions<With<CardText>, Without<Subtitle>>,
+/// A death or a load during a scene ends it: the stalker wakes in the hangar,
+/// not in it. The skip is for a scene handed to the reel this very frame,
+/// which the stop, applied before it, would miss.
+fn stop_on_respawn(
+    mut respawns: MessageReader<Respawn>,
+    mut stops: MessageWriter<StopCutscene>,
+    mut skips: MessageWriter<SkipCutscene>,
 ) {
-    let Some(shot) = reel.shot() else {
-        return;
-    };
-    let shown = (reel.age / CAPTION_FADE).clamp(0.0, 1.0);
-    for mut card in &mut cards {
-        card.0 = Color::BLACK.with_alpha(reel.card);
-    }
-    let (on_card, under) = if shot.card {
-        (shot.caption, "")
-    } else {
-        ("", shot.caption)
-    };
-    for (mut text, mut color) in &mut subtitles {
-        set_caption(&mut text, under);
-        color.0 = Color::srgb(0.93, 0.92, 0.86).with_alpha(shown);
-    }
-    for (mut text, mut color) in &mut card_texts {
-        set_caption(&mut text, on_card);
-        color.0 = Color::srgb(0.85, 0.84, 0.8).with_alpha(shown);
-    }
-}
-
-fn set_caption(text: &mut Text, caption: &str) {
-    if text.0 != caption {
-        caption.clone_into(&mut text.0);
-    }
-}
-
-/// A death during a scene ends it: the stalker wakes in the hangar, not in it.
-fn cut_on_respawn(mut respawns: MessageReader<Respawn>, mut next: ResMut<NextState<CutScene>>) {
     if respawns.read().count() > 0 {
+        stops.write(StopCutscene);
+        skips.write(SkipCutscene);
+    }
+}
+
+/// A scene over, however it ended, gives the view back, unless another has
+/// taken its place or is cued to.
+fn end_on_message(
+    mut ended: MessageReader<CutsceneEnded>,
+    takes: Option<Res<Takes>>,
+    mut next: ResMut<NextState<CutScene>>,
+) {
+    let over = ended
+        .read()
+        .filter(|end| end.outcome != Outcome::Replaced)
+        .count()
+        > 0;
+    if over && takes.is_none_or(|takes| takes.pending.is_none()) {
         next.set(CutScene::Off);
+    }
+}
+
+/// The epilogue's reel ending, however it ends, settles it, unless another
+/// showing of it takes over, as a load can cue.
+fn close_epilogue(
+    mut commands: Commands,
+    mut ended: MessageReader<CutsceneEnded>,
+    playing: Option<Res<CutscenePlaying>>,
+    takes: Option<Res<Takes>>,
+) {
+    if ended.read().filter(|end| end.name == EPILOGUE).count() == 0 {
+        return;
+    }
+    let again = playing.is_some_and(|playing| playing.name == EPILOGUE)
+        || takes.is_some_and(|takes| {
+            let pending = takes.pending.as_ref();
+            pending.is_some_and(|(name, _)| name == EPILOGUE)
+        });
+    if !again {
+        commands.remove_resource::<Epilogue>();
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use bevy::state::app::StatesPlugin;
+
     use super::*;
+    use crate::states::AppState;
     use crate::ui::tests::{displayed, hud_app};
+
+    fn still(seconds: f32) -> Shot {
+        Shot::held(seconds, Mark::at(Vec3::Y), Mark::at(Vec3::ZERO))
+    }
+
+    /// Cues a minute's scene, as the story does.
+    fn cue(app: &mut App) {
+        app.world_mut()
+            .run_system_cached(
+                |mut commands: Commands, mut next: ResMut<NextState<CutScene>>| {
+                    play(&mut commands, &mut next, "test", vec![still(60.0)]);
+                },
+            )
+            .expect("the system runs");
+    }
+
+    /// The glue over the real reel, with one camera and no scene yet.
+    fn scene_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_sub_state::<InGamePhase>()
+            .add_sub_state::<CutScene>()
+            .insert_resource(Terrain::new())
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_message::<Respawn>()
+            .add_plugins(ScenesPlugin);
+        app.world_mut().spawn((PlayerCamera, Transform::default()));
+        app.update();
+        app
+    }
+
+    fn scene_state(app: &App) -> CutScene {
+        app.world().resource::<State<CutScene>>().get().clone()
+    }
+
+    fn letterboxes(app: &mut App) -> usize {
+        let world = app.world_mut();
+        world
+            .query_filtered::<(), With<CutsceneOverlay>>()
+            .iter(world)
+            .count()
+    }
 
     fn skip_prompt(app: &mut App) -> Entity {
         let world = app.world_mut();
@@ -492,11 +456,9 @@ mod tests {
     #[test]
     fn death_hides_scene_skip_until_running_again() {
         let mut app = hud_app();
-        app.add_plugins(CutscenePlugin)
-            .insert_resource(Reel::new(vec![still(60.0)]));
-        app.world_mut()
-            .resource_mut::<NextState<CutScene>>()
-            .set(CutScene::Playing);
+        app.add_plugins(ScenesPlugin);
+        cue(&mut app);
+        app.update();
         app.update();
         let prompt = skip_prompt(&mut app);
         assert!(displayed(app.world(), prompt));
@@ -523,16 +485,14 @@ mod tests {
             .resource_mut::<NextState<InGamePhase>>()
             .set(InGamePhase::Dead);
         app.update();
-        app.world_mut()
-            .resource_mut::<NextState<CutScene>>()
-            .set(CutScene::Playing);
+        cue(&mut app);
+        app.update();
         app.update();
         let prompt = skip_prompt(&mut app);
         assert!(
             !displayed(app.world(), prompt),
             "a scene starting during death must also stay hidden"
         );
-        app.insert_resource(Reel::new(vec![still(60.0)]));
         app.world_mut()
             .resource_mut::<NextState<InGamePhase>>()
             .set(InGamePhase::Running);
@@ -540,36 +500,135 @@ mod tests {
         assert!(displayed(app.world(), prompt));
     }
 
-    fn still(seconds: f32) -> Shot {
-        Shot::held(seconds, Mark::at(Vec3::Y), Mark::at(Vec3::ZERO))
+    #[test]
+    fn the_drain_eases_in_slowly() {
+        let drain = (0..60).fold(0.0, |drain, _| ease(drain, 1.0, 1.0 / 30.0));
+        assert!(drain > 0.85 && drain < 0.95, "draining slowly: {drain}");
     }
 
     #[test]
-    fn a_reel_runs_its_shots_in_turn_and_then_ends() {
-        let mut reel = Reel::new(vec![still(2.0), still(3.0).saying("second")]);
-        assert!(reel.advance(1.0));
-        assert_eq!(reel.index, 0);
-        assert!((reel.progress() - 0.5).abs() < 1e-6, "eased halfway");
-        assert!(reel.advance(1.5));
-        assert_eq!(reel.shot().map(|shot| shot.caption), Some("second"));
-        assert!(!reel.advance(3.0), "over");
-    }
-
-    #[test]
-    fn a_skipped_reel_ends_and_a_card_and_drain_ease_in() {
-        let card = Shot::card(4.0, "card", Vec3::ZERO).drained(1.0);
-        let mut reel = Reel::new(vec![card]);
-        for _ in 0..60 {
-            reel.advance(1.0 / 30.0);
+    fn esc_or_enter_skips_and_f5_stays() {
+        let mut app = App::new();
+        app.add_message::<SkipCutscene>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_systems(Update, swallow_input);
+        for skip in [KeyCode::Escape, KeyCode::Enter] {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(skip);
+            keys.press(KeyCode::F5);
+            keys.press(KeyCode::KeyW);
+            app.update();
+            let keys = app.world().resource::<ButtonInput<KeyCode>>();
+            assert!(keys.pressed(KeyCode::F5), "kept");
+            assert!(!keys.pressed(KeyCode::KeyW) && !keys.pressed(skip));
+            let mut skips = app.world_mut().resource_mut::<Messages<SkipCutscene>>();
+            assert_eq!(skips.drain().count(), 1, "{skip:?}");
         }
-        assert!(reel.card > 0.99, "black after two seconds: {}", reel.card);
-        assert!(
-            reel.drain > 0.85 && reel.drain < 0.95,
-            "draining slowly: {}",
-            reel.drain
+    }
+
+    #[test]
+    fn every_end_but_replace_turns_the_scene_off() {
+        let mut app = scene_app();
+        for outcome in [
+            Outcome::Finished,
+            Outcome::Skipped,
+            Outcome::Stopped,
+            Outcome::Replaced,
+            Outcome::LostCamera,
+            Outcome::Refused,
+        ] {
+            app.world_mut()
+                .resource_mut::<NextState<CutScene>>()
+                .set(CutScene::Playing);
+            app.update();
+            app.world_mut().write_message(CutsceneEnded {
+                name: "test".into(),
+                outcome,
+            });
+            app.update();
+            app.update();
+            let expected = if outcome == Outcome::Replaced {
+                CutScene::Playing
+            } else {
+                CutScene::Off
+            };
+            assert_eq!(scene_state(&app), expected, "{outcome:?}");
+        }
+    }
+
+    #[test]
+    // A stage can cue its scene on the very frame the last one ends.
+    fn a_scene_cued_as_another_ends_keeps_the_view() {
+        #[derive(Resource)]
+        struct Again;
+
+        fn cue_again(
+            again: Option<Res<Again>>,
+            mut commands: Commands,
+            mut next: ResMut<NextState<CutScene>>,
+        ) {
+            if again.is_some() {
+                commands.remove_resource::<Again>();
+                play(&mut commands, &mut next, "second", vec![still(60.0)]);
+            }
+        }
+
+        let mut app = scene_app();
+        app.add_systems(Update, cue_again);
+        cue(&mut app);
+        app.update();
+        app.insert_resource(Again);
+        app.world_mut().write_message(SkipCutscene);
+        app.update();
+        app.update();
+        assert_eq!(scene_state(&app), CutScene::Playing);
+        assert_eq!(app.world().resource::<CutscenePlaying>().name, "second");
+        assert_eq!(letterboxes(&mut app), 1);
+    }
+
+    #[test]
+    fn no_part_of_the_letterbox_takes_the_pointer() {
+        let mut app = scene_app();
+        cue(&mut app);
+        app.update();
+        app.update();
+        let prompt = skip_prompt(&mut app);
+        let world = app.world_mut();
+        let parts: Vec<Option<Pickable>> = world
+            .query_filtered::<Option<&Pickable>, With<Node>>()
+            .iter(world)
+            .map(|pickable| pickable.copied())
+            .collect();
+        assert!(parts.len() > 1, "the root and what is under it");
+        assert!(parts.iter().all(|part| *part == Some(Pickable::IGNORE)));
+        assert_eq!(
+            world.get::<Pickable>(prompt),
+            Some(&Pickable::IGNORE),
+            "the words too"
         );
-        reel.skipped = true;
-        assert!(!reel.advance(0.0));
+    }
+
+    #[test]
+    fn a_respawn_stops_the_scene_without_a_letterbox_frame() {
+        let mut app = scene_app();
+        cue(&mut app);
+        app.update();
+        app.update();
+        assert_eq!(letterboxes(&mut app), 1);
+        app.world_mut().write_message(Respawn);
+        app.update();
+        assert_eq!(letterboxes(&mut app), 0, "gone in the respawn's frame");
+        app.update();
+        assert_eq!(scene_state(&app), CutScene::Off);
+
+        // And one that arrives as the scene is handed to the reel.
+        cue(&mut app);
+        app.world_mut().write_message(Respawn);
+        app.update();
+        assert_eq!(letterboxes(&mut app), 0);
+        app.update();
+        assert_eq!(scene_state(&app), CutScene::Off);
     }
 
     /// A press the scene took never switches the head lamp, and it does not

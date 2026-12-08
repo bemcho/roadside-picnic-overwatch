@@ -26,6 +26,7 @@ use bevy::diagnostic::{Diagnostic, DiagnosticsStore, FrameTimeDiagnosticsPlugin}
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
+use gt_cutscene::CutsceneSystems;
 
 use crate::audio::AudioMode;
 use crate::player::{
@@ -286,6 +287,9 @@ impl Plugin for UiPlugin {
         .add_systems(
             PostUpdate,
             hide_other_ui
+                // A cut scene starting as the stalker dies draws its
+                // letterbox here in `PostUpdate`; it is hidden too.
+                .after(CutsceneSystems::Control)
                 .before(UiSystems::Prepare)
                 .run_if(in_state(InGamePhase::Dead)),
         )
