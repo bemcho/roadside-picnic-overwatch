@@ -105,8 +105,11 @@ line of its own under it).
   fix the HUD texts' own overlap at 640×360 logical pixels);
   while the map is open, only off its frame: the sheet takes the pointer there
 - **T** (hold) — time-lapse the day/night cycle (40× speed)
-- **Esc** — pause / resume. To exit, click **Quit**, then **Quit** again to confirm; during a Chapter 1 or 4 cut scene, **Esc** or
-  **Enter** skips it
+- **Esc** — pause / resume. The pause list (Resume, Save, Load, Quit) is moved
+  through with **Up/Down** and picked with **Enter** (or the mouse). **Quit** asks
+  first, starting on **Cancel**: **Left/Right** choose, **Enter** answers, **Esc**
+  goes back to the list. During a Chapter 1 or 4 cut scene, **Esc** or **Enter**
+  skips it
 - **I** — open / close the list of what the stalker carries (four small things and
   one big; the game goes on). A big thing (a death lamp, a full empty) is lifted
   only with a helper within 4 m (Kirill, Tender or the galosh); a full pocket

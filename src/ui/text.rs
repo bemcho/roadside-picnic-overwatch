@@ -554,10 +554,13 @@ pub const MAP_NOTE_CARET: &str = "_";
 pub const MAP_BIRD: [&str; 2] = ["v", "-"];
 
 /// Hint shown in the pause menu.
+pub const PAUSE_RESUME: &str = "Resume";
+pub const PAUSE_SAVE: &str = "Save";
+pub const PAUSE_LOAD: &str = "Load";
 pub const PAUSE_QUIT: &str = "Quit";
 pub const PAUSE_CONFIRM: &str = "Are you sure you want to quit?";
 pub const PAUSE_CANCEL: &str = "Cancel";
-pub const PAUSE_HINT: &str = "Esc resume | L load | F5 save\nClick to move | Shift+click to queue | Wheel to zoom\nArrows / middle drag to pan | H rescue | Hold T for time-lapse";
+pub const PAUSE_HINT: &str = "Up/Down: choose | Enter: select | Esc: resume | L load | F5 save\nClick to move | Shift+click to queue | Wheel to zoom\nArrows / middle drag to pan | H rescue | Hold T for time-lapse";
 
 // The save menu (`ui/saves.rs`).
 pub const SAVE_LOAD_TITLE: &str = "LOAD GAME";
