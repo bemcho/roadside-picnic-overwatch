@@ -13,6 +13,8 @@ mod rotors;
 mod stems;
 mod wind;
 
+pub(crate) use falloff::listener;
+
 use std::sync::Arc;
 
 use bevy::audio::{AudioSink, AudioSinkPlayback, PlaybackSettings, SpatialAudioSink, Volume};
