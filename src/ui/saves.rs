@@ -213,7 +213,7 @@ enum MenuInput {
 }
 
 /// What an Enter now would confirm.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Confirm {
     Delete(Slot),
     Overwrite(Slot),
@@ -418,6 +418,9 @@ fn act_on_menu(
         let count = menu.rows.len();
         let last = count.saturating_sub(1);
         match asked {
+            // Keep the row and the pending answer until the question closes.
+            MenuInput::Up | MenuInput::Down | MenuInput::Delete | MenuInput::Hover(_)
+                if menu.confirm.is_some() => {}
             MenuInput::Up => cursor.0 = step(cursor.0, count, false),
             MenuInput::Down => cursor.0 = step(cursor.0, count, true),
             // By side, not a toggle: pressing Right again must not come back
@@ -969,10 +972,7 @@ mod tests {
 
         /// Presses `key` for one frame, then lets the states settle.
         fn tap(app: &mut App, key: KeyCode) {
-            app.world_mut()
-                .resource_mut::<ButtonInput<KeyCode>>()
-                .press(key);
-            app.update();
+            press(app, key);
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             keys.release(key);
             keys.clear();
@@ -1089,8 +1089,9 @@ mod tests {
         /// One frame with `key` newly pressed, so its messages can be read.
         fn press(app: &mut App, key: KeyCode) {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            keys.release(key);
-            keys.clear();
+            // No InputPlugin in this app: clear both held keys and last
+            // frame's presses before simulating the next independent tap.
+            keys.reset_all();
             keys.press(key);
             app.update();
         }
@@ -1116,11 +1117,55 @@ mod tests {
             assert!(saved(&app).is_empty(), "No writes nothing");
             // Asked again, it starts on Yes again.
             press(&mut app, KeyCode::Enter);
+            assert_eq!(
+                app.world().resource::<Menu>().confirm,
+                Some(Confirm::Overwrite(Slot::Player(1)))
+            );
             assert!(app.world().resource::<Menu>().yes);
             tap(&mut app, KeyCode::ArrowRight);
+            assert!(!app.world().resource::<Menu>().yes);
             tap(&mut app, KeyCode::ArrowLeft);
+            assert!(app.world().resource::<Menu>().yes);
             press(&mut app, KeyCode::Enter);
             assert_eq!(saved(&app), [Slot::Player(1)]);
+        }
+
+        #[test]
+        fn a_question_holds_its_row_target_and_answer() {
+            for (opener, question) in [
+                (KeyCode::Enter, Confirm::Overwrite(Slot::Player(2))),
+                (KeyCode::Delete, Confirm::Delete(Slot::Player(2))),
+            ] {
+                let mut app = zone();
+                tap(&mut app, KeyCode::F5);
+                app.world_mut().resource_mut::<Menu>().rows = (1..=3)
+                    .map(|number| Row::Saved(info(Slot::Player(number), 30, &[])))
+                    .collect();
+                tap(&mut app, KeyCode::ArrowDown);
+                tap(&mut app, opener);
+                assert_eq!(app.world().resource::<Menu>().confirm, Some(question));
+                assert!(app.world().resource::<Menu>().yes);
+                tap(&mut app, KeyCode::ArrowRight);
+
+                let assert_unchanged = |app: &App| {
+                    let menu = app.world().resource::<Menu>();
+                    assert_eq!(app.world().resource::<Cursor>().0, 1);
+                    assert_eq!(menu.confirm, Some(question));
+                    assert!(!menu.yes);
+                };
+                for key in [KeyCode::ArrowUp, KeyCode::ArrowDown, KeyCode::Delete] {
+                    tap(&mut app, key);
+                    assert_unchanged(&app);
+                }
+                app.world_mut().write_message(MenuInput::Hover(2));
+                app.update();
+                assert_unchanged(&app);
+
+                tap(&mut app, KeyCode::Escape);
+                assert!(app.world().resource::<Menu>().confirm.is_none());
+                tap(&mut app, KeyCode::ArrowDown);
+                assert_eq!(app.world().resource::<Cursor>().0, 2);
+            }
         }
 
         #[test]

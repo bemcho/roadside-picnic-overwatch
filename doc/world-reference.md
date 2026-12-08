@@ -5086,7 +5086,9 @@ the stalker stands still.
     Del (or the Delete button) asks, then deletes the slot. Up/Down (wrapping)
     and Enter or the mouse choose; a question starts on Yes, Left lights Yes
     and Right No, Enter gives the lit answer, Esc says no, the buttons
-    answer as labelled and a click on a row says no. The splash's list ends
+    answer as labelled and a click on a row says no. Up/Down, Del and row
+    hover leave the row, the question and its lit answer unchanged until
+    the question closes. The splash's list ends
     with Quit, and a splash that failed to load quits on Enter or Esc. `--new` and `--continue` (the newest save)
     skip the splash's list, as does `--dump-colliders`.
   - **Loading in place** (`save/mod.rs`): `begin_load` (PostUpdate, so in

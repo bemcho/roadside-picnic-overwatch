@@ -34,7 +34,8 @@ line of its own under it).
   choose a save to load, a finished chapter to replay or a new game; **Del** deletes
   the save under the cursor (it asks first). The list wraps and ends with **Quit**.
   Here and in the in-game save and load lists a question starts on **Yes**:
-  **Left** is Yes, **Right** No, **Enter** answers, **Esc** says no. A splash that failed
+  **Left** is Yes, **Right** No, **Enter** answers, **Esc** says no. Up/Down,
+  Del and row hover do nothing until the question closes. A splash that failed
   to load quits on **Enter** or **Esc**
 - **Left click** — move the stalker there (pathfinding around obstacles and deep
   water; long trips run). While driving, click to drive there (as near as the
