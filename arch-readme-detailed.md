@@ -125,7 +125,7 @@ messages.
 | 5 | `init_state::<AppState>`, `add_sub_state::<SplashPhase>`, `add_sub_state::<InGamePhase>` (`main.rs:56-58`) | States before any plugin that uses `in_state` |
 | 6 | `PreloadedAssets` + `Startup: preload_game_assets` (`main.rs:59-60`) | The splash's readiness list |
 | 7 | the seven project plugins (`main.rs`) | Audio, World, Player, Zone, Story, Ui, Save |
-| 8 | `toggle_pause` in `Update` while `InGame`, plus the quit confirmation in `ui/pause.rs` | App-wide keys |
+| 8 | `toggle_pause` in `Update` while `InGame`, plus the pause list and quit question in `ui/pause.rs` (keys read through `ui/menu_keys.rs`) | App-wide keys |
 | 9 | `RamSourcePlugin`, `FrameColumnsPlugin` and `gt_playtest`'s `AgentPlaytestPlugin` (native only, `main.rs`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `AgentPlaytestPlugin` adds F12 only with `--agent-playtest`; `FrameColumnsPlugin` does nothing without `--trace-frames`, and otherwise reads `GpuScansPlugin`'s `ScanTraffic` (and `GpuScans`' driver reading), `gt_gpu`'s `GpuFrameTime` and `GpuQuality`, and fills its columns in `Last` after `admit_scans`, before `gt_playtest`'s `FrameTraceSystems` |
 
 ```mermaid
@@ -2846,7 +2846,8 @@ frame; the precalculate-once inventory lists it as not baked yet.
 | `update_fps`, `update_hud_position` | Update, InGame (also paused) | Upper-right FPS and X/Y/Z |
 | `update_vehicle_prompt`, `hide_hint_under_map`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `show_taken_notice`, `layout_bottom_hud`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, the controls hint's visibility, tooltip panel, ring vertices |
 | `separate_tooltip_from_hud` | PostUpdate, InGame, UI PostLayout after text shaping and visibility propagation, before clipping | Tooltip panel and text global UI transforms and inherited visibility |
-| `spawn_pause_menu` / `despawn_pause_menu` | OnEnter/OnExit(Paused) | Pause overlay |
+| `spawn_pause_menu`, `spawn_confirmation` | OnEnter(`PausePage`), gone with `DespawnOnExit` | The pause list or the quit question |
+| `read_pause_keys` -> `style_pause_items` | Update, Paused (the keys only with no save list open) | The lit button and what it does |
 
 Every displayed string lives in `ui/text.rs`: "Kept in one place so they can
 move into a localization table later" (`ui/text.rs:3-4`).
@@ -3222,7 +3223,8 @@ Why it is built this way:
   `solidify_landed_stones`).
   The list (`ui/inventory.rs`) is `InventoryView`, a sub-state of
   `InGame` apart from `InGamePhase` so the game runs on under it;
-  `toggle_pause` ignores an Esc while it is open. The save's `carried` line
+  `toggle_pause` ignores an Esc while it is open, and `pan_camera` leaves it
+  the arrows. The save's `carried` line
   restores through `FromIterator<Collectible>`, which re-checks the slots.
   The hangar's stash (`zone/locker.rs`) holds a second list, `Stored` (64 at
   most, the `stashed` line); F at the locker moves things between it and
@@ -3761,7 +3763,7 @@ production (test-only `add_message` calls left out):
 | `SaveTo` | `gt_save` | `gt_save::SavePlugin` | `gt_save`'s `request_autosave`, `request_danger_autosave`, the F5 list (`ui/saves.rs`) | `gt_save`'s `save` |
 | `LoadSave` | `save/mod.rs` | `SavePlugin` | the load list in the Zone (`ui/saves.rs`); `mourn`, a death on Chapter 4's walk, with the newest save | `begin_load` |
 | `ScanTraffic` | `gpu_scans/streaming.rs` | `GpuScansPlugin` | `admit_scans` (`Loading`, `Left`), `note_resident_scans` (`Landed`) | `fill_frame_columns` (`frame_trace.rs`, only with `--trace-frames`) |
-| `AppExit` (Bevy) | | Bevy | pause-menu confirmation (`ui/pause.rs`), opt-in F12 (`gt_playtest`'s `AgentPlaytestPlugin`), GPU recovery (`gpu_scans/recovery.rs:66`) | `gt_save`'s `request_autosave` (in `OnAppExitSystems`) |
+| `AppExit` (Bevy) | | Bevy | `ui::menu_keys::quit` (the pause list's question, the start screen's Quit row, the failed splash), opt-in F12 (`gt_playtest`'s `AgentPlaytestPlugin`), GPU recovery (`gpu_scans/recovery.rs:66`) | `gt_save`'s `request_autosave` (in `OnAppExitSystems`) |
 
 ```mermaid
 flowchart LR

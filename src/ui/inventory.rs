@@ -1,14 +1,16 @@
 //! The carried list: I opens a panel of what the stalker carries (four
 //! small slots and one big), I or Esc closes it. It does not pause the Zone,
-//! and it redraws when the carried things change (a pickup, a load). Tab
-//! chooses a thing in it and U puts it down where the stalker stands, J
-//! throws it toward the pointer; with the list closed they act on the last
-//! thing taken (`zone/dropped.rs`, `zone/thrown.rs`).
+//! and it redraws when the carried things change (a pickup, a load). Up/Down
+//! or Tab/Shift+Tab choose a thing in it and U puts it down where the stalker
+//! stands, J throws it toward the pointer; with the list closed they act on
+//! the last thing taken (`zone/dropped.rs`, `zone/thrown.rs`). The open list
+//! holds the arrows from the camera (`player/camera.rs`), not from the map.
 
 use bevy::prelude::*;
 
+use super::menu_keys::{MenuKey, menu_keys, step};
 use super::saves::{CHOSEN_COLOR, DIM_COLOR, ROW_COLOR, label};
-use super::{item_title, text};
+use super::{MapOverlay, item_title, map_is_open, text};
 use crate::states::{AppState, CutScene, InGamePhase, InventoryView};
 use crate::zone::collect::Collectible;
 use crate::zone::dropped::DropItem;
@@ -74,15 +76,29 @@ fn listed(carried: &Inventory) -> Vec<Collectible> {
         .collect()
 }
 
-/// Tab moves the choice to the next carried thing, round to the first.
+/// Down or Tab moves the choice to the next carried thing, Up or Shift+Tab to
+/// the one before, round both ways. Over the open map the arrows are the map's
+/// (they slide it), so only Tab chooses.
 fn choose_thing(
     keys: Res<ButtonInput<KeyCode>>,
+    maps: Query<&Visibility, With<MapOverlay>>,
     carried: Res<Inventory>,
     mut chosen: ResMut<Chosen>,
 ) {
     let count = carried.carried().len();
-    if keys.just_pressed(KeyCode::Tab) && count > 0 {
-        chosen.0 = (chosen.0 + 1) % count;
+    if count == 0 {
+        return;
+    }
+    let map_open = map_is_open(maps);
+    for key in menu_keys(&keys) {
+        let forward = match key {
+            MenuKey::Next => true,
+            MenuKey::Previous => false,
+            MenuKey::Down if !map_open => true,
+            MenuKey::Up if !map_open => false,
+            _ => continue,
+        };
+        chosen.0 = step(chosen.0, count, forward);
     }
 }
 
@@ -478,6 +494,54 @@ mod tests {
         tap(&mut app, KeyCode::Tab);
         tap(&mut app, KeyCode::KeyJ);
         assert_eq!(thrown(&mut app), [things[1]], "the second listed");
+    }
+
+    /// Three things carried and the list open, nothing pressed yet.
+    fn open_with_three() -> App {
+        let mut app = app();
+        carry(
+            &mut app,
+            &[
+                ArtifactKind::DeathLamp,
+                ArtifactKind::SoSo,
+                ArtifactKind::Bracelet,
+            ],
+        );
+        app.world_mut()
+            .resource_mut::<NextState<InventoryView>>()
+            .set(InventoryView::Open);
+        app.update();
+        app
+    }
+
+    fn chosen_after(app: &mut App, key: KeyCode) -> usize {
+        tap(app, key);
+        app.world().resource::<Chosen>().0
+    }
+
+    #[test]
+    fn up_down_and_shift_tab_choose_both_ways() {
+        let mut app = open_with_three();
+        assert_eq!(chosen_after(&mut app, KeyCode::ArrowDown), 1);
+        assert_eq!(chosen_after(&mut app, KeyCode::ArrowUp), 0);
+        assert_eq!(chosen_after(&mut app, KeyCode::ArrowUp), 2);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ShiftLeft);
+        assert_eq!(chosen_after(&mut app, KeyCode::Tab), 1);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::ShiftLeft);
+        assert_eq!(chosen_after(&mut app, KeyCode::Tab), 2);
+    }
+
+    #[test]
+    fn over_the_open_map_the_arrows_choose_nothing() {
+        let mut app = open_with_three();
+        app.world_mut().spawn((MapOverlay, Visibility::Inherited));
+        assert_eq!(chosen_after(&mut app, KeyCode::ArrowDown), 0);
+        assert_eq!(chosen_after(&mut app, KeyCode::ArrowUp), 0);
+        assert_eq!(chosen_after(&mut app, KeyCode::Tab), 1);
     }
 
     #[test]

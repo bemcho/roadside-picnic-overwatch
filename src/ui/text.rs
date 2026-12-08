@@ -11,7 +11,8 @@ pub const SPLASH_LOADING: &str = "Loading the Zone...";
 pub const SPLASH_READY: &str = "Press any key to continue";
 /// The splash's status once the save menu is up.
 pub const SPLASH_CHOOSE: &str = "Choose a game";
-pub const SPLASH_FAILED: &str = "Could not load the Zone. Close the game and try again.";
+pub const SPLASH_FAILED: &str =
+    "Could not load the Zone. Press Enter or Esc to quit, then try again.";
 pub const ENTERING_ZONE: &str = "Entering the Zone...";
 /// The death splash.
 pub const DEATH_TITLE: &str = "THE ZONE TOOK YOU";
@@ -553,17 +554,20 @@ pub const MAP_NOTE_CARET: &str = "_";
 pub const MAP_BIRD: [&str; 2] = ["v", "-"];
 
 /// Hint shown in the pause menu.
+pub const PAUSE_RESUME: &str = "Resume";
+pub const PAUSE_SAVE: &str = "Save";
+pub const PAUSE_LOAD: &str = "Load";
 pub const PAUSE_QUIT: &str = "Quit";
 pub const PAUSE_CONFIRM: &str = "Are you sure you want to quit?";
 pub const PAUSE_CANCEL: &str = "Cancel";
-pub const PAUSE_HINT: &str = "Esc resume | L load | F5 save\nClick to move | Shift+click to queue | Wheel to zoom\nArrows / middle drag to pan | H rescue | Hold T for time-lapse";
+pub const PAUSE_HINT: &str = "Up/Down: choose | Enter: select | Esc: resume | L load | F5 save\nClick to move | Shift+click to queue | Wheel to zoom\nArrows / middle drag to pan | H rescue | Hold T for time-lapse";
 
 // The save menu (`ui/saves.rs`).
 pub const SAVE_LOAD_TITLE: &str = "LOAD GAME";
 pub const SAVE_SAVE_TITLE: &str = "SAVE GAME";
 pub const SAVE_LOAD_HINT: &str = "Up/Down: choose | Enter: load | Del: delete | Esc: back";
 pub const SAVE_SAVE_HINT: &str = "Up/Down: choose | Enter: save | Del: delete | Esc: back";
-pub const SAVE_CONFIRM_HINT: &str = "Enter: yes | Esc: no";
+pub const SAVE_CONFIRM_HINT: &str = "Left: yes | Right: no | Enter: answer | Esc: no";
 pub const SAVE_DELETE: &str = "Delete";
 pub const SAVE_YES: &str = "Yes";
 pub const SAVE_NO: &str = "No";
@@ -616,7 +620,8 @@ pub fn nuts_left(count: u8) -> String {
 
 /// The carried list (I): its title, hint, slot names and an empty slot.
 pub const INVENTORY_TITLE: &str = "CARRIED";
-pub const INVENTORY_HINT: &str = "Tab: choose   U: put it down   J: throw it   I or Esc: close";
+pub const INVENTORY_HINT: &str =
+    "Up/Down or Tab: choose   U: put it down   J: throw it   I or Esc: close";
 pub const INVENTORY_SMALL: &str = "Small";
 pub const INVENTORY_BIG: &str = "Big";
 pub const INVENTORY_EMPTY_SLOT: &str = "-";

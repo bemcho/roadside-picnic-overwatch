@@ -13,7 +13,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use gt_gpu::GpuQuality;
 
 use crate::render::{BALANCED, LADDER};
-use crate::states::InGamePhase;
+use crate::states::{InGamePhase, InventoryView};
 use crate::ui::{MapOverlay, map_is_open};
 use crate::world::{CAMERA_FAR, StreamAnchor, TERRAIN_HALF_SIZE, Terrain, ViewFocus};
 
@@ -196,16 +196,17 @@ pub(super) fn map_closed(maps: Query<&Visibility, With<MapOverlay>>) -> bool {
 }
 
 /// Roams the view with the arrow keys, a middle-button drag or the window edges.
+/// While the carried list is open the arrows are its own (`ui/inventory.rs`).
 /// P toggles between the free camera (held where it is) and following the
 /// stalker; C always brings the view back to the stalker.
 pub(super) fn pan_camera(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    motion: Res<AccumulatedMouseMotion>,
+    (mouse, motion): (Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>),
     window: Single<&Window, With<PrimaryWindow>>,
     players: Query<&Transform, With<Player>>,
     mut cameras: Query<&mut OrbitCamera>,
+    list: Option<Res<State<InventoryView>>>,
 ) {
     let Ok(mut orbit) = cameras.single_mut() else {
         return;
@@ -225,8 +226,10 @@ pub(super) fn pan_camera(
     let heading = orbit.heading();
     let right = (heading * Vec3::X).xz();
     let up = (heading * Vec3::NEG_Z).xz();
+    let listing = list.is_some_and(|view| *view.get() == InventoryView::Open);
     let axis = |positive: KeyCode, negative: KeyCode| {
-        f32::from(keys.pressed(positive)) - f32::from(keys.pressed(negative))
+        f32::from(!listing && keys.pressed(positive))
+            - f32::from(!listing && keys.pressed(negative))
     };
     let mut push = right * axis(KeyCode::ArrowRight, KeyCode::ArrowLeft)
         + up * axis(KeyCode::ArrowUp, KeyCode::ArrowDown);
@@ -600,6 +603,27 @@ mod tests {
             assert!(roamed, "the closed map roams again, frame {frame}");
             assert!(!slid, "and the map stays still, frame {frame}");
         }
+    }
+
+    #[test]
+    fn the_open_carried_list_keeps_the_arrows() {
+        let (mut app, camera) = map_and_roam_app();
+        let list = |app: &mut App, view: InventoryView| {
+            app.world_mut()
+                .resource_mut::<NextState<InventoryView>>()
+                .set(view);
+            app.update();
+        };
+        list(&mut app, InventoryView::Open);
+        hold(&mut app, KeyCode::ArrowRight);
+        hold(&mut app, KeyCode::ArrowUp);
+        for frame in 0..5 {
+            app.update();
+            assert_eq!(free_focus(&app, camera), None, "frame {frame}");
+        }
+        let_go(&mut app, KeyCode::ArrowUp);
+        list(&mut app, InventoryView::Closed);
+        assert!(free_focus(&app, camera).is_some(), "the closed list roams");
     }
 
     #[test]
