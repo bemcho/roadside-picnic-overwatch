@@ -540,6 +540,7 @@ pub(crate) fn new_game(terrain: &Terrain) -> Progress {
         carrier: None,
         found: Vec::new(),
         chapter_one: false,
+        epilogue_owed: false,
         chapter_four: false,
         finished: Default::default(),
         saved_at: 0,
@@ -777,6 +778,7 @@ fn take_snapshot(
             .map(|found| found.0.iter().copied().collect())
             .unwrap_or_default(),
         chapter_one: chapter.as_ref().is_some_and(|chapter| chapter.done()),
+        epilogue_owed: false,
         chapter_four: walk.is_some_and(|walk| walk.leg == Leg::Done),
         finished: finished
             .map(|finished| finished.0.clone())
