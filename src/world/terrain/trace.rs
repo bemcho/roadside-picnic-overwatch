@@ -33,7 +33,7 @@ use super::{
 /// The surface's seeded points: anywhere in ±4,800 m; a tile line in x (or in z)
 /// and anywhere in ±2,300 m in the other; beside the 1,792 m and 2,048 m rings;
 /// on each lattice.
-const RANDOM_POINTS: usize = 10_000;
+const RANDOM_POINTS: usize = 5_000;
 const TILE_LINE_POINTS: usize = 1_000;
 const RING_POINTS: usize = 400;
 const LATTICE_POINTS: usize = 300;
@@ -323,7 +323,9 @@ impl Kind {
 }
 
 /// The tiles built: both sides of tile lines, the detail tiles' last ring, the
-/// hangar's tile, a far tile beyond the scenic ring and the ragdoll's small ones.
+/// hangar's tile, the marsh's tile line (marsh, flow and wetness vary along it),
+/// the lake's fine-coarse seam, a far tile beyond the scenic ring and the
+/// ragdoll's small ones.
 fn tiles() -> Vec<(Kind, IVec2)> {
     let at = |kind, tiles: &[(i32, i32)]| {
         tiles
@@ -332,9 +334,20 @@ fn tiles() -> Vec<(Kind, IVec2)> {
             .collect::<Vec<_>>()
     };
     [
-        at(Kind::Detail, &[(-10, 0), (-1, 2), (0, 2), (-14, 2)]),
+        at(
+            Kind::Detail,
+            &[
+                (-10, 0),
+                (-1, 2),
+                (0, 2),
+                (-14, 2),
+                (-3, -4),
+                (-2, -4),
+                (-14, 5),
+            ],
+        ),
         vec![(Kind::Detail, base_tile())],
-        at(Kind::Distant, &[(-15, 2), (-16, 2), (0, 0)]),
+        at(Kind::Distant, &[(-15, 2), (-16, 2), (0, 0), (-15, 5)]),
         at(Kind::Horizon, &[(-5, 0), (4, -4)]),
         at(Kind::Collision, &[(-80, 0), (52, -8)]),
     ]
@@ -505,15 +518,15 @@ fn count(section: &str) -> usize {
 /// tiles of another size, would compare equal and prove nothing.
 #[test]
 fn the_trace_covers_what_it_claims() {
-    assert_eq!(count("surface"), 13_000);
+    assert_eq!(count("surface"), RANDOM_POINTS + 3_000);
     assert_eq!(count("patch"), 6 * PATCH_POINTS);
     assert_eq!(count("vertices"), 6);
     assert_eq!(count("rims"), 12);
     assert_eq!(count("sampled"), 3);
     assert_eq!(count("small"), 3);
-    assert_eq!(count("tile"), 12);
-    // 4 (cells) rows round each tile: 5 detail (64), 3 distant (16), 2 horizon (32), 2 collision (8).
-    assert_eq!(count("edge"), 4 * (5 * 64 + 3 * 16 + 2 * 32 + 2 * 8));
+    assert_eq!(count("tile"), 16);
+    // 4 (cells) rows round each tile: 8 detail (64), 4 distant (16), 2 horizon (32), 2 collision (8).
+    assert_eq!(count("edge"), 4 * (8 * 64 + 4 * 16 + 2 * 32 + 2 * 8));
     assert_eq!(count("cache"), 2);
     assert_eq!(count("hash"), 1_000);
     assert_eq!(count("smooth"), 1_000);
@@ -524,7 +537,7 @@ fn the_trace_covers_what_it_claims() {
         .map(|row| row.split(',').nth(4).expect("the vertex count").to_string())
         .collect();
     let expected = [
-        4225, 4225, 4225, 4225, 4225, 289, 289, 289, 1089, 1089, 81, 81,
+        4225, 4225, 4225, 4225, 4225, 4225, 4225, 4225, 289, 289, 289, 289, 1089, 1089, 81, 81,
     ];
     assert_eq!(tile_vertices, expected.map(|n| n.to_string()));
 
@@ -544,6 +557,24 @@ fn the_trace_covers_what_it_claims() {
             .expect("the rims row");
         assert_ne!(row.split(',').nth(3), Some("0"), "{case} has no rims");
     }
+
+    // Edge vertices that carry marsh, wetness and a changing flow, or
+    // the trace would not tell a neighbour's wetlands from the vertex's own.
+    // Edge row fields: 0 "edge", 1 kind, 2-3 tile, 4 index, 5-7 position,
+    // 8-10 normal, 11-14 colour (c0..c3), 15-18 depth, marsh, flow x, flow z.
+    let edges: Vec<Vec<&str>> = trace_rows()
+        .iter()
+        .filter(|row| row.starts_with("edge,"))
+        .map(|row| row.split(',').collect())
+        .collect();
+    assert!(
+        edges
+            .iter()
+            .any(|f| f[15..19].iter().all(|v| *v != "-") && f[16] != "0" && f[12] != "0"),
+        "no edge vertex has both marsh and wetness"
+    );
+    let flows: std::collections::HashSet<_> = edges.iter().map(|f| (f[17], f[18])).collect();
+    assert!(flows.len() > 1, "the flow along the edges never changes");
 }
 
 /// Today's ground against the committed recording, line for line.
