@@ -1816,10 +1816,11 @@ test, `bake_surface_maps`, like the world dumps) writes each set as float
 `.npy` arrays; `tools/encode_surface_maps.py` turns them into three KTX2 maps
 a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
 AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
-chain, BC7) in `assets/textures/surface/` (Git LFS). Five sets so far; the
-hangar floor reads `steel_plate`, the hangar walls `painted_steel`, the hangar
-apron `concrete` (the helipad's maps are baked from it, `tools/bake_helipad.py`)
-and the terrain `soil` and `grass`:
+chain, BC7; a `Recipe`'s `size`, 1024 for the mud) in `assets/textures/surface/`
+(Git LFS). Seven sets so far; the hangar floor reads `steel_plate`, the hangar
+walls `painted_steel`, the hangar apron `concrete` (the helipad's maps are baked
+from it, `tools/bake_helipad.py`) and the terrain `soil`, `grass`, `mud` and
+`asphalt` (the crack decal keeps today's file):
 
 | Set | Tile | Texel | A holds |
 |---|---|---|---|
@@ -1829,11 +1830,17 @@ and the terrain `soil` and `grass`:
 | `soil` (open ground, in place of `earth_*`) | 3 m | 1.46 mm | the stone share |
 | `grass` (open ground, in place of `grass_*`) | 3 m | 1.46 mm | the moss |
 
+| `mud` (the balds) | 3 m, 1024 px | 2.9 mm | the troughs' water film |
+| `asphalt` (roads, streets, plaza) | 2 m | 0.98 mm | the polished aggregate tops |
+
 The terrain takes its six grass and earth maps by detail: `assets::ground_maps`
 names the swatches in classic and the baked sets otherwise, `GroundLayers::draw_ground_at`
 loads them and sets the detail (the same bindings 100-106 either way; classic
 loads none of the new maps, procedural preloads them), and `sync_surface_detail`
-calls it again when the detail changes. `terrain.wesl`'s `ground_scale()` (a
+calls `GroundLayers::set_detail` when the detail changes, which loads every map
+that follows the detail (`DetailMaps`: grass, earth, the asphalt, and the mud in
+bindings 126-128, none in classic) and loads nothing when procedural and
+unfiltered switch. `terrain.wesl`'s `ground_scale()` (a
 whole-function pair) gives the tiles, the warp and the parallax slide for the
 variant, and `ground_gradient` has a procedural variant that flips the normal's
 y (the baked sets are y up the texture, the swatches' normals are read as they

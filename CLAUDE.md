@@ -222,8 +222,11 @@ line of its own under it).
   shimmer measurement's control). Procedural so far: the wet ground, the hangar floor
   (the baked `steel_plate` maps worn by live layers, `floor_surface` in
   `cutaway.wesl`; wet by the rain blown in at the door), the hangar walls (the
-  `painted_steel` set, `wall_surface`) and the apron (the shell's flat faces past
-  the door, poured from the baked `concrete` set, `apron_over`).
+  `painted_steel` set, `wall_surface`), the apron (the shell's flat faces past
+  the door, poured from the baked `concrete` set, `apron_over`) and the terrain
+  (`soil` and `grass` in place of the earth and grass swatches, `mud` on the
+  balds, `asphalt` on the roads; classic loads none of them; the bake and
+  encoder commands are in `arch-readme.md`).
   `playtest/settings-4k.txt` is the 4K window for surface walks (`--settings`).
   See **RAM and GPU**. The procedural hangar walls also read `assets/textures/hangar/shell_grime.ktx2`, baked from the
   shell's own base colour (`python3 tools/prepare_hangar_textures.py

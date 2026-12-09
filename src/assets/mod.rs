@@ -123,6 +123,15 @@ pub const SURFACE_CONCRETE_SURFACE: &str = "textures/surface/concrete_surface.kt
 /// The hangar shell's grime in its own UVs: its base colour's luminance, blurred and normalised
 /// (`tools/prepare_hangar_textures.py --shell-grime`), read by the procedural walls.
 pub const HANGAR_SHELL_GRIME: &str = "textures/hangar/shell_grime.ktx2";
+
+/// The balds' mud (1K maps) and the roads' asphalt (the crack decal stays
+/// `TERRAIN_ASPHALT_CRACK`); loaded only by the procedural surfaces.
+pub const SURFACE_MUD_ALBEDO: &str = "textures/surface/mud_albedo.ktx2";
+pub const SURFACE_MUD_NORMAL: &str = "textures/surface/mud_normal.ktx2";
+pub const SURFACE_MUD_SURFACE: &str = "textures/surface/mud_surface.ktx2";
+pub const SURFACE_ASPHALT_ALBEDO: &str = "textures/surface/asphalt_albedo.ktx2";
+pub const SURFACE_ASPHALT_NORMAL: &str = "textures/surface/asphalt_normal.ktx2";
+pub const SURFACE_ASPHALT_SURFACE: &str = "textures/surface/asphalt_surface.ktx2";
 /// Typewritten anomaly field notes, baked by `tools/bake_hangar_poster.py`.
 pub const HANGAR_ANOMALY_POSTER: &str = "textures/hangar/anomaly_signatures.jpg";
 pub const VEGETATION_DEAD_FOREST: &str = "models/vegetation/medium/dead_forest.glb";
