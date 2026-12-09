@@ -409,6 +409,7 @@ mod tests {
             .init_resource::<HeadLampPress>()
             .add_message::<KeyboardFocusLost>()
             .insert_resource(State::new(InGamePhase::Running))
+            .init_resource::<gt_atmos::Atmos>()
             .insert_resource(WorldClock::at(0.0)) // midnight: the lamp is on
             .add_systems(
                 PreUpdate,

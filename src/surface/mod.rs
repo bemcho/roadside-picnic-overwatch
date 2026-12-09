@@ -1,10 +1,9 @@
 //! Roadside's side of the procedural surfaces; the bake, the WESL library, the detail key and the
-//! wetness input are `gt_surface`'s. Here: the water ramps (until `gt_atmos` takes them), the bake's
-//! entry and the tests that pin Roadside's shaders to the crate's sets, and the golden trace.
+//! wetness input are `gt_surface`'s, and the water ramps are `gt_atmos`'s. Here: the bake's entry
+//! and the tests that pin Roadside's shaders to the crate's sets, and the golden trace.
 
 #[cfg(test)]
 mod trace;
-pub(crate) mod water;
 
 /// The numbers of `const NAME: type = value;` in a shader's source: one for a
 /// scalar, a vector's components for `vecN<f32>(a, b, c)`. For the tests that

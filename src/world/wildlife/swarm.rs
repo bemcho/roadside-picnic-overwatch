@@ -4,6 +4,7 @@
 //! show by day only; `audio/anomalies.rs` gives them their buzz.
 
 use bevy::prelude::*;
+use gt_atmos::Atmos;
 
 use crate::world::WorldClock;
 
@@ -89,11 +90,12 @@ pub(in crate::world) fn buzz_swarms(
     mut commands: Commands,
     time: Res<Time>,
     clock: Res<WorldClock>,
+    atmos: Res<Atmos>,
     mut swarms: Query<(Entity, &mut Swarm, &mut Visibility)>,
     mut flies: Query<(&Fly, &mut Transform)>,
 ) {
     let dt = time.delta_secs();
-    let shown = if clock.daylight() > FLY_DAYLIGHT {
+    let shown = if atmos.daylight(&clock) > FLY_DAYLIGHT {
         Visibility::Inherited
     } else {
         Visibility::Hidden
@@ -123,6 +125,7 @@ mod tests {
     fn swarm_at(hour: f32, swarm: Swarm) -> (App, Entity) {
         let mut app = App::new();
         app.insert_resource(Time::<()>::default())
+            .init_resource::<gt_atmos::Atmos>()
             .insert_resource(WorldClock::at(hour))
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()

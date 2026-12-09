@@ -9,6 +9,7 @@
 
 use bevy::audio::{AudioSink, AudioSinkPlayback, SpatialListener, Volume};
 use bevy::prelude::*;
+use gt_atmos::Atmos;
 
 use crate::player::PlayerCamera;
 use crate::world::{Indoors, WorldClock, zone_depth_gain};
@@ -59,7 +60,7 @@ fn ease(gain: f32, target: f32, dt: f32) -> f32 {
 /// plays on.
 pub(super) fn sync_ambience_stems(
     time: Res<Time>,
-    clock: Option<Res<WorldClock>>,
+    (clock, atmos): (Option<Res<WorldClock>>, Res<Atmos>),
     senses: Senses,
     listener: Query<&GlobalTransform, With<SpatialListener>>,
     interior: Query<(), (With<Indoors>, With<PlayerCamera>)>,
@@ -82,7 +83,7 @@ pub(super) fn sync_ambience_stems(
             (senses.quiet(at), zone_depth_gain(at))
         },
     );
-    let day = clock.map_or(1.0, |clock| clock.daylight());
+    let day = clock.map_or(1.0, |clock| atmos.daylight(&clock));
     let dt = time.delta_secs();
     let master = volumes.gain(AMBIENCE);
     for (mut layer, sink) in &mut layers {
@@ -300,6 +301,7 @@ mod tests {
     fn stems_at_ear(ear: Vec3, hour: f32) -> App {
         let mut app = App::new();
         app.insert_resource(Time::<()>::default())
+            .init_resource::<gt_atmos::Atmos>()
             .insert_resource(WorldClock::at(hour))
             .add_systems(Update, sync_ambience_stems);
         app.world_mut().spawn((

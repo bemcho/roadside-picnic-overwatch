@@ -13,8 +13,8 @@ use super::super::ground_fog::{fog_tendency, in_ground_fog};
 use super::super::places::{Describe, Place};
 use super::super::rescue::Slung;
 use super::super::terrain::{Terrain, lattice_hash};
-use super::super::weather::{Weather, WorldClock};
 use super::super::wildlife::Downed;
+use super::super::{Weather, WorldClock};
 use super::fire::Lock;
 use super::{Turret, ZONE_HEADING};
 

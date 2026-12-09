@@ -9,7 +9,7 @@ use bevy::render::render_resource::AsBindGroup;
 use bevy::render::storage::ShaderBuffer;
 use bevy::shader::ShaderRef;
 
-use crate::world::{Swarm, weather::Wind};
+use crate::world::{Swarm, Wind};
 
 use super::{Reach, kit, tile_of};
 

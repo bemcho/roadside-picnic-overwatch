@@ -373,7 +373,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs` (the trip search and the waypoint order: `gt_path`), `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_input,locator}.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
 | Terrain, roads, ground LODs, terrain textures (the open ground's grass and earth: the swatches in `classic`, the baked `grass` and `soil` sets in `procedural`: `GroundLayers::draw_ground_at`, `assets::ground_maps`, `ground_scale`, `gt_surface`'s stock sets); Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material,surface_sync}.rs` (`terrain.rs` keeps the height function, water, colours and `build_grid`'s vertex data; `gt_terrain`'s open ground draws the surface, the patches and the tile geometry), `shaders/terrain.wesl`, `src/surface/mod.rs` (the bake's entry), `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
-| Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
+| Day/night and weather; Wind; Sky & lighting | `world/sky.rs` (and `gt_atmos`), `world/mod.rs` |
 | Ground fog and clouds | `world/ground_fog.rs`, `ground_fog/`, `shaders/ground_fog.wesl` |
 | Scenery (trees, rocks, reeds, tile streaming), tree falls | `world/{scenery,canopy,tree_fall}.rs` |
 | Plants (weeds, bushes, three LOD tiers) | `world/plants.rs`, `shaders/plant_wind.wesl`, `tools/build_far_plant_lods.py` |
@@ -598,7 +598,7 @@ src/
 ├── audio/           # synthesized ambience, effects, positional creature cues
 ├── player/          # stalker, animation, camera, orders/pathfinding, vehicle
 ├── render/          # renderer tuning (CPU light clustering, unseen rigs' animation)
-├── surface/         # Roadside's side of the surfaces: the water ramps (until `gt_atmos`), the bake's
+├── surface/         # Roadside's side of the surfaces: the bake's
 │                    #   entry, the pins of its shaders to `gt_surface`'s sets, the golden trace
 ├── zone/            # anomalies and their tells, nuts, the marked road, the Garage's
 │                    #   spots, Chapter 4's hazards and the crater seal, the saved
@@ -719,13 +719,16 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 (`Cargo.toml` is the one place the value lives; the template tags each pin
 `roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-09-9`).
 The pin also carries `gt_anim`, `gt_atmos`, `gt_surface` and `gt_vfx` (in `[dependencies]`, not
-native-only): Roadside has not adopted `gt_anim`, `gt_atmos` and `gt_surface` yet. `gt_vfx` owns the
+native-only): `gt_vfx` owns the
 blast's parts, kit and motion (`VfxPlugin`) and the bends that wreck a mesh (`squash`, `twist`, `sag`,
 `scorch`, `Deformation`, `VertexData`); Roadside keeps who sets a blast off (`Blast`), its sound
 (`audio/blasts.rs`), its order and gate (`VfxSystems` after `fell_downed`, before `pose_wildlife`, while
 running), the ground (a clone of `Terrain`, its drawn surface), which bend each anomaly gives
 (`zone/wreck.rs` `choose`) and the wreck lifecycle; `world/blast_trace.rs` and `zone/wreck_trace.rs` are
 the golden traces that prove the move bit for bit.
+`gt_atmos` owns the clock, the sun and moon, the climate, the wind, the water on the
+ground and the sky's light (`world/sky.rs` keeps the numbers, the sky's spawn and
+the T key; `world/atmos_trace.rs` is the golden trace that proves the swap bit for bit).
 `gt_settings` owns the
 settings file, the window, the volume channels and the settings screen
 (`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer

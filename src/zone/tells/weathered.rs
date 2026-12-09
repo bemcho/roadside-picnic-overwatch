@@ -7,6 +7,7 @@ use bevy::gltf::GltfMaterial;
 use bevy::light::NotShadowCaster;
 use bevy::pbr::gltf::standard_material_from_gltf_material;
 use bevy::prelude::*;
+use gt_atmos::Atmos;
 
 use super::{Anomaly, AnomalyKind, Cycle, air_lump, phase, smooth_mesh};
 use crate::assets::zone::ZoneProp;
@@ -265,11 +266,12 @@ pub(in crate::zone) fn animate_weathered(
     time: Res<Time>,
     weather: Res<Weather>,
     clock: Res<WorldClock>,
+    atmos: Res<Atmos>,
     anomalies: Query<&Cycle>,
     mut particles: Query<(&Particle, &ChildOf, &mut Transform, &mut Visibility)>,
 ) {
     let now = time.elapsed_secs();
-    let wetness = weather.ground_wetness(*clock);
+    let wetness = atmos.ground_wetness(&weather, &clock);
     for (&particle, parent, mut pose, mut visibility) in &mut particles {
         let active = matches!(particle, Particle::Leaf { .. })
             && anomalies

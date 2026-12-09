@@ -572,7 +572,12 @@ fn spawn_player(mut commands: Commands, asset_server: Res<AssetServer>, terrain:
             // only while a transmissive object is in view.
             ScreenSpaceTransmission::default(),
         ))
-        .insert((stalker_view(), ViewRoam::default()));
+        .insert((
+            stalker_view(),
+            ViewRoam::default(),
+            // The sky's light sets its exposure and haze (not indoors).
+            gt_atmos::SkyCamera,
+        ));
     commands.spawn((Ears, Transform::from_translation(focus)));
 }
 

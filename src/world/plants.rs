@@ -23,6 +23,7 @@ use crate::assets::gpu_scans::{GpuScans, UPLOAD_LEAD};
 use crate::assets::{self, PlantModel, PreloadedAssets};
 use crate::zone::influence::GroundInfluence;
 
+use super::Wind;
 use super::cordon::{
     CRAWL_HOLE, PERIMETER_BELT, PERIMETER_X, bushy, near_wall_or_checkpoint, reserve_scenery,
     shelterbelt, thicket,
@@ -33,7 +34,6 @@ use super::scenery::forest_density;
 use super::terrain::{
     BASE, HALF_SIZE, TILE_SIZE, Terrain, lattice_hash, lerp, smoothstep, value_noise,
 };
-use super::weather::Wind;
 use super::{StreamAnchor, anchor_distance, anchor_tiles, detail_range, range_scene_meshes};
 
 const CELL: f32 = 8.0;

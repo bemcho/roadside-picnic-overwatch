@@ -64,7 +64,7 @@ flowchart TD
         TE["Terrain, RoadNetwork, Wetlands"]
         SI["sites::LANDMARKS, MODELS"]
         PI["world/pillars: generated colliders, reliefs, ramp paths"]
-        WE["Weather::at clock"]
+        WE["Atmos::weather clock"]
     end
     subgraph GPU["Custom render pieces"]
         MAT["Terrain, water, cutaway, ramp-cut, plant, ferrofluid, Sphere mirror materials"]
@@ -1752,7 +1752,7 @@ The reasons, where the code gives them:
   once, later *(inferred)*. Hence `Tonemapping::None`, `DebandDither::Disabled`,
   `Msaa::Off`, and the player's camera's `Exposure`, copied each frame by
   `steer_reflection_probe`: the player's exposure follows the clock and the
-  clouds (EV 9 at night to 13 by day, `weather.rs`), and faces baked at a fixed
+  clouds (EV 9 at night to 13 by day, `gt_atmos`), and faces baked at a fixed
   EV 13 would mirror the night up to 16 times too dark. The cameras have no `Atmosphere` or fog, are
   cleared to `Color::NONE`, and so leave alpha 0 where nothing was drawn: the
   shaders mix the faces over the lit surface by that alpha, and the environment
@@ -2496,21 +2496,26 @@ without directly emitting an impact.
 
 ### 8.1 The atmosphere chain
 
-`WorldPlugin` runs one `Update` chain under Running:
+`gt_atmos`'s `AtmosSystems::Sky` set (`advance_clock`, `blow_wind`,
+`light_the_sky`, chained) runs under Running, after `sky::set_clock_rate`
+(the T key). `WorldPlugin` runs one `Update` chain under Running after the set:
 
 ```mermaid
 flowchart LR
-    C["advance_clock"] --> W["blow_wind"] --> PL["bend_plants and canopy motion"]
-    PL --> L["light_the_sky"] --> SV["survey_around_stalker"] --> OR["offer_rescue"]
+    R["set_clock_rate"] --> C["advance_clock"] --> W["blow_wind"] --> L["light_the_sky"]
+    L --> PL["sway_full_plants"] --> SV["survey_around_stalker"] --> OR["offer_rescue"]
     OR --> GF["update_ground_fog"] --> TF["follow_terrain_fog"] --> DF["update_distance_fog"] --> CU["update_cutaway"]
 ```
 
-`update_ground_fog` must follow `light_the_sky`: it reads the exposure the sky
-just set, so the fog is lit for the same frame as everything else.
+`bend_plants` runs after the set too, but paused as well. `update_ground_fog`
+must follow `light_the_sky`: it reads the exposure the sky just set, so the fog
+is lit for the same frame as everything else. `light_the_sky` lights only the
+cameras marked `SkyCamera`: the player's camera has it, `world/indoors.rs` takes
+it off in an interior and gives it back on leaving.
 
 ### 8.2 Weather is a function of the clock
 
-- `WorldClock` holds hours. `Weather::at(clock)` is rebuilt **every frame** as a
+- `WorldClock` holds hours. `Atmos::weather(&clock)` is rebuilt **every frame** as a
   pure function of the day number and the hour, so the save only stores hours
   (section 4) and a reload shows the same sky.
 - The first day is forced `Humid`; a new run starts at 06:15, so the first
@@ -2518,7 +2523,7 @@ just set, so the fog is lit for the same frame as everything else.
 - Humidity follows the Magnus formula from the day's temperature and dew point;
   fog density is `smoothstep(0.84, 0.995, humidity)`.
 - Two days blend across midnight, so the weather never jumps.
-- **Wind** (`blow_wind`): `velocity = veer.rotate(weather.wind) x (1 + 2.5 x
+- **Wind** (`gt_atmos::blow_wind`): `velocity = veer.rotate(weather.wind) x (1 + 2.5 x
   gust)`, with the gust and veer redrawn in 24 s slots and eased between them.
   `Wind` feeds the plants' `ShaderBuffer`, the crowns, the stalker's coat, the
   fog drift and the clouds.
@@ -2529,7 +2534,7 @@ can't drift or desynchronise between systems, and time-lapse (T, 40x) is free.
 ### 8.3 `light_the_sky`
 
 - The sun runs along a latitude of 50 deg. `RAW_SUNLIGHT` scales by elevation,
-  cloud cover and haze. The moon is `MOON_LUX` 1,800, much brighter than a real
+  cloud cover and haze. The moon is `sky.rs`'s `MOON_LUX` 1,800, much brighter than a real
   moon, so that nights stay playable.
 - Only one shadow-casting directional light at a time: the sun by day, the moon
   by night.
