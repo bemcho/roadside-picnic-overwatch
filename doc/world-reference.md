@@ -1351,7 +1351,7 @@ the stalker stands still.
   The mips are the distance versions; there is no second set (classic: the
   procedural detail reads the baked `asphalt` set, `assets/textures/surface/asphalt_{albedo,normal,surface}.ktx2`,
   in the same bindings 110-112: a 2 m tile (`ASPHALT_TILE`) at 1 mm a texel,
-  binder, three sizes of aggregate (stones of 2 to 26 mm, packed close, from
+  binder, three sizes of aggregate (stones of 1.5 to 26 mm, packed close, from
   near-black to pale, so a pixel of 8 or 16 mm still sees the coarse ones) with polished tops (surface A, which the
   rain turns to mirrors at roughness 0.1, `wet_road`), a 6.8 mm relief
   (`GRAIN_DEPTH`), roughness stored as roughness and widened by the normals'
@@ -4880,7 +4880,7 @@ the stalker stands still.
   by its own hashed angle and turns the normal's xy back, so no ridge or rut runs
   the world's way on every bald. `SURFACE_UNFILTERED` makes `shows` always 1: the feature fade by
   pixel footprint off. `tests/surface_check.wesl` is a test-only harness (kept out of
-  `assets/`) that calls every library function; `tests/terrain_shader.rs` compiles terrain, cutaway
+  `assets/`) that calls the library functions (all but the lattice helpers `lattice_weights`, `lattice_offset` and `stochastic_turned`, which terrain.wesl reaches); `tests/terrain_shader.rs` compiles terrain, cutaway
   and the harness in every variant (`cargo test --release --test terrain_shader
   -- --ignored`). The wet model skips any road (`WetCover.road` is gravel or tar,
   `max(road.r, road.b)`; gravel still drinks, only tar sets the porosity; tar's own rain, ruts and cracks filling, is `wet_road`), and
@@ -4996,7 +4996,7 @@ the stalker stands still.
   0.34 and 1 to 0.98; a mean near 0.29 for soil and 0.38 for grass) and B (height)
   near 0.35 in the classic maps, which the patch blend and the slide read; the
   procedural terrain's relief is 0, so B there only feeds the shader's blends. `soil` is `soil_micro`'s
-  pebbles in a dark bed, grit and grain, under 3 to 18 cm clods (`ground_clods`,
+  pebbles in a dark bed, grit and grain, under 6 to 18 cm clods (`ground_clods`,
   one to a 10 cm cell) and gravel patches (a broad noise, dirt to gravel); a
   clod's rim melts into the dirt (`CLOD_RIM_RISE`), its tone varies in brightness
   with a hair of warm or cool (about 3 % in R against B, so the hue stays the
@@ -5004,7 +5004,7 @@ the stalker stands still.
   `grass` (`grass_micro`) is short
   blades lying every which way, fallen leaves and moss patches
   (`flat_things`: capsules, one to a Worley cell, turned and narrowing toward
-  their ends), under 3 to 18 cm litter clumps (the dark ones are dead leaves
+  their ends), under 5 to 16 cm litter clumps (the dark ones are dead leaves
   heaped). Neither goes darker than `GROUND_SHADE_FLOOR` (0.12) of its set's
   colour, which the spans of the clods and patches would otherwise reach near
   black; a pixel of 12 mm still sees their contrast (`luminance_cv` at least 0.4). Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake

@@ -238,7 +238,7 @@ fn concrete(sample: &Sample) -> Texel {
 /// spans below, a deep cavity is near black otherwise.
 const GROUND_SHADE_FLOOR: f32 = 0.12;
 
-/// Clods, gravel patches and litter clumps: 3 to 15 cm things, one to a cell,
+/// Clods, gravel patches and litter clumps: 6 to 18 cm things, one to a cell,
 /// that a pixel of 12 mm still sees (the pebbles and blades alone average out
 /// there).
 fn ground_clods(sample: &Sample, cell_m: f32, share: f32, salt: u32) -> Stone {
@@ -693,7 +693,7 @@ mod tests {
     #[test]
     fn the_ground_sets_keep_their_contrast_at_a_pixel_of_twelve_millimeters() {
         // The 4K walk reads the ground at its 12 mm mip, where the pebbles and
-        // blades have averaged out: the 3 to 15 cm clods, patches and clumps
+        // blades have averaged out: the 6 to 18 cm clods, patches and clumps
         // carry the contrast, as the classic swatches' (0.6 to 0.8) does. 512
         // texels over 3 m are 5.9 mm each, so two are a pixel of 11.7 mm. The
         // soil and grass had 0.12 before the layer.

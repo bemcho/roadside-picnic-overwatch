@@ -1,5 +1,5 @@
 // Test only (tests/terrain_shader.rs), never loaded by the game, so it lives here and not
-// in assets/: calls every function of the surface library, so each is type-checked
+// in assets/: calls the surface library's functions (the lattice helpers are reached through terrain.wesl), so each is type-checked
 // even before a material uses it.
 import package::shaders::surface::filter::{
     band, dome, grating, groove, inside, line_cover, roughen, shows, specular_aa, stripes,
