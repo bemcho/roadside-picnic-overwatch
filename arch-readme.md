@@ -138,11 +138,11 @@ and writes nothing.
 ### Template crates
 
 `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`, `gt_settings`,
-`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream`, `gt_terrain` and
+`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth` and
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "53e8edd074812d8a9bbe2068b4536216cf6c9df6"` (tagged
-`roadside-pin-2026-12-09-6` there, so it stays reachable). `gt_settings` owns
+`rev = "0b89c5a330a44b92f45e91db0c0005e03bee3f67"` (tagged
+`roadside-pin-2026-12-09-7` there, so it stays reachable). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
@@ -177,10 +177,15 @@ stand-in, `GpuTier`, the death wiring (`note_respawn_coming`) and `--vram`
 (`Rings`, `OpenGround`, `GroundPatch`: the drawn surface, vertex patches and tile geometry from a
 live height function; Roadside keeps the height function, water, colours, streaming and
 `terrain.wesl`; `world/terrain/trace.rs` is the golden trace that proves the swap bit for bit).
+`gt_synth` (std only) owns the sound clips made in code: the WAV encoder, the seeded noise, the render
+helpers, the footsteps by `Surface` and `Tread`, the step, door, engine, ready chime, call voice, blast, bursts of
+fire, the rotor loop and the wind's gust one-shots with their `GustScheduler`; Roadside keeps its creature, anomaly,
+nut and ambience content, every playback rule and the `Footing` to `Surface` map (`audio/`), and
+`audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events. `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all fifteen `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain`, then the Roadside gate.
+  so GitHub has the commit; change all sixteen `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain -p gt_synth`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -204,6 +209,7 @@ gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
 gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }
 gt_sound = { path = "/path/to/rust-game-template/crates/gt_sound" }
 gt_stream = { path = "/path/to/rust-game-template/crates/gt_stream" }
+gt_synth = { path = "/path/to/rust-game-template/crates/gt_synth" }
 gt_terrain = { path = "/path/to/rust-game-template/crates/gt_terrain" }
 ```
 
