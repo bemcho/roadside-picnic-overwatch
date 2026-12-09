@@ -36,6 +36,8 @@
 //! [`Row`], the CSV form and the comparison stay put through the swap: only the
 //! functions in the "adapters" section are ported.
 
+use std::iter;
+use std::path::Path;
 use std::time::Duration;
 
 use bevy::input::ButtonState;
@@ -50,6 +52,7 @@ use gt_map::{
     MapInkLayer, MapPen, MapPin, MapPinLayer, MapPinNote, MapPins, MapStrokes, MapSwatch, Pins,
     SheetLayer, Strokes,
 };
+use gt_playtest::golden::{assert_rows_match, fnv1a, parse_rows, print_recording, read_fixture};
 
 use super::map::{MapHint, MapStalker, ZOOM_MAX, ZOOM_MIN};
 use super::text;
@@ -1324,13 +1327,6 @@ impl Row {
     }
 }
 
-/// FNV-1a, 64 bit.
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
-    })
-}
-
 /// The state after `frame` ran.
 fn row(world: &mut World, frame: usize) -> Row {
     let open = open_state(world);
@@ -1635,12 +1631,10 @@ fn near(frame: usize, what: &str, old: &[f32], new: &[f32], tolerance: f32) -> R
 #[ignore = "records the fixture; the controller runs it"]
 fn record_map_trace() {
     let (rows, phases) = recording();
-    // The harness may have left its own words on the line.
-    println!();
-    println!("TRACE map {HEADER}");
-    for row in &rows {
-        println!("TRACE map {}", row.csv());
-    }
+    print_recording(
+        "map",
+        iter::once(HEADER.to_string()).chain(rows.iter().map(Row::csv)),
+    );
     println!("TRACE map-frames {}", rows.len());
     for (name, first) in phases {
         println!("TRACE map-steps {name} {first}");
@@ -1877,31 +1871,20 @@ fn new_phases_reach_what_they_script(rows: &[Row], first: impl Fn(&str) -> usize
 /// tolerances.
 #[test]
 fn map_trace_matches_the_fixture() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/map_trace.csv");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|error| {
-        panic!(
-            "no map trace at {path} ({error}). Record it with:\n\
-             pwq test --single \"golden baseline before the gt_map swap\" --nocapture --ignored \
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/map_trace.csv"
+    ));
+    let recorded = parse_rows(
+        "map_trace.csv",
+        &read_fixture(
+            path,
+            "pwq test --single \"golden baseline before the gt_map swap\" --nocapture --ignored \
              record_map_trace\n\
-             grep -h '^TRACE map ' <job log> | cut -d' ' -f3- > tests/fixtures/map_trace.csv"
-        )
-    });
-    let mut lines = text.lines().filter(|line| !line.is_empty());
-    assert_eq!(lines.next(), Some(HEADER), "the header line, at {path}");
-    let recorded: Vec<Row> = lines
-        .map(|line| {
-            Row::from_csv(line).unwrap_or_else(|| panic!("a malformed map trace row: {line:?}"))
-        })
-        .collect();
-    let replayed = trace();
-    assert_eq!(
-        recorded.len(),
-        replayed.len(),
-        "frames replayed against the recording at {path}"
+             grep -h '^TRACE map ' <job log> | cut -d' ' -f3- > tests/fixtures/map_trace.csv",
+        ),
+        HEADER,
+        Row::from_csv,
     );
-    for (golden, replayed) in recorded.iter().zip(&replayed) {
-        if let Err(difference) = compare(golden, replayed) {
-            panic!("map trace differs from {path}: {difference}");
-        }
-    }
+    assert_rows_match("map_trace.csv", &recorded, &trace(), compare);
 }
