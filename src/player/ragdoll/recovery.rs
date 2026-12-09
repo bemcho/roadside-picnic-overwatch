@@ -1001,15 +1001,11 @@ mod tests {
                 crate::player::ragdoll::RagdollCollisionPlugin,
                 crate::player::ragdoll::RagdollRecoveryPlugin,
             ))
-            .init_resource::<crate::render::SeenRigs>()
+            .init_resource::<gt_anim::SeenRigs>()
             .init_resource::<ResumeProbe>()
             .add_systems(
                 Update,
-                (
-                    crate::render::note_seen_rigs,
-                    crate::render::freeze_unseen_rigs,
-                )
-                    .chain(),
+                (gt_anim::note_seen_rigs, gt_anim::freeze_unseen_rigs).chain(),
             )
             .add_systems(OnEnter(InGamePhase::Running), load_style_respawn)
             .add_systems(

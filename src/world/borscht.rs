@@ -4,10 +4,10 @@
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
+use gt_atmos::Atmos;
 
-use super::WorldRoot;
 use super::sites::borscht_pose;
-use super::weather::{WorldClock, daylight};
+use super::{WorldClock, WorldRoot};
 
 /// The front's window glass in the scan's model units (x, y centre and its
 /// width, height), measured from `models/landmarks/uhd/tavern-harmont.glb`
@@ -72,6 +72,7 @@ fn window_glow(daylight: f32) -> f32 {
 /// glow has moved.
 pub(super) fn light_borscht_windows(
     clock: Res<WorldClock>,
+    atmos: Res<Atmos>,
     glow: Option<Res<BorschtGlow>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut was: Local<Option<f32>>,
@@ -79,7 +80,7 @@ pub(super) fn light_borscht_windows(
     let Some(glow) = glow else {
         return;
     };
-    let now = window_glow(daylight(clock.hour()));
+    let now = window_glow(atmos.daylight(&clock));
     if was.is_some_and(|was| (was - now).abs() < 0.02) {
         return;
     }
@@ -95,7 +96,8 @@ mod tests {
 
     #[test]
     fn the_windows_are_dark_at_noon_and_lit_at_midnight() {
-        assert!(window_glow(daylight(12.0)) < 0.05);
-        assert!(window_glow(daylight(0.0)) > 0.95);
+        let sun = Atmos::default().sun;
+        assert!(window_glow(sun.daylight(12.0)) < 0.05);
+        assert!(window_glow(sun.daylight(0.0)) > 0.95);
     }
 }

@@ -2,34 +2,24 @@
 //! step with the game.
 
 use bevy::prelude::*;
+use gt_atmos::{Atmos, GroundWater};
 
 use crate::render::SurfaceDetail;
 
 use super::base::CutawayMaterial;
 use super::terrain_material::TerrainMaterial;
-use super::weather::{Weather, WorldClock};
+use super::{Weather, WorldClock};
 
-/// A change of the weather's water under this shows nowhere, so the material
-/// is not rewritten (and prepared again) for it. A game hour is a minute, so
-/// even at this step the rise to wet (30 s) writes about 17 times a second,
-/// the puddles filling (2 h) about 4 and draining (4 h) about 2, and the
-/// time-lapse (T) many times that; a write a frame would be 60.
-const WEATHER_EPSILON: f32 = 1.0 / 512.0;
-
-/// Whether a lane of the uniform must be written: it has moved by a step, or
-/// it should be exactly dry (0) or full (1) and is not, so the last small
-/// step is never left in the uniform (the shader's early out tests for 0).
-fn lane_stale(current: f32, target: f32) -> bool {
-    let moved = (current - target).abs();
-    moved > WEATHER_EPSILON || (moved > 0.0 && (target == 0.0 || target == 1.0))
-}
-
-fn water_stale(current: Vec4, target: Vec4) -> bool {
-    current
-        .to_array()
-        .into_iter()
-        .zip(target.to_array())
-        .any(|(current, target)| lane_stale(current, target))
+/// The water the weather has put on the ground, as the crate's input. A game hour is a minute, so
+/// even at the crate's step (`gt_surface::WATER_STEP`) the rise to wet (30 s) writes about 17 times
+/// a second, the puddles filling (2 h) about 4 and draining (4 h) about 2, and the time-lapse (T)
+/// many times that; a write a frame would be 60.
+fn surface_water(water: GroundWater) -> gt_surface::SurfaceWater {
+    gt_surface::SurfaceWater {
+        wet: water.wet,
+        puddles: water.puddles,
+        raining: water.raining,
+    }
 }
 
 /// Draws both materials at the `SurfaceDetail` in force, the shell with the
@@ -64,21 +54,32 @@ pub(super) fn sync_surface_weather(
     detail: Res<SurfaceDetail>,
     clock: Res<WorldClock>,
     weather: Res<Weather>,
+    atmos: Res<Atmos>,
     mut terrains: ResMut<Assets<TerrainMaterial>>,
     mut shells: ResMut<Assets<CutawayMaterial>>,
 ) {
     if *detail == SurfaceDetail::Classic {
         return;
     }
-    let water = weather.ground_water(*clock).uniform();
+    let water = Vec4::from_array(surface_water(atmos.ground_water(&weather, &clock)).lanes());
     update_where(
         &mut terrains,
-        |material| water_stale(material.extension.surface_weather, water),
+        |material| {
+            gt_surface::water_stale(
+                material.extension.surface_weather.to_array(),
+                water.to_array(),
+            )
+        },
         |material| material.extension.surface_weather = water,
     );
     update_where(
         &mut shells,
-        |material| water_stale(material.extension.surface_weather, water),
+        |material| {
+            gt_surface::water_stale(
+                material.extension.surface_weather.to_array(),
+                water.to_array(),
+            )
+        },
         |material| material.extension.surface_weather = water,
     );
 }
@@ -106,7 +107,8 @@ fn update_where<A: Asset>(
 mod tests {
     use bevy::asset::AssetPlugin;
 
-    use super::super::weather::Sky;
+    use gt_atmos::Sky;
+
     use super::*;
 
     /// The sync on a terrain and a shell material, and how often each was
@@ -119,6 +121,7 @@ mod tests {
             .init_asset::<CutawayMaterial>()
             .insert_resource(SurfaceDetail::Classic)
             .init_resource::<Modified>()
+            .init_resource::<Atmos>()
             .add_systems(
                 Update,
                 sync_surface_detail.run_if(resource_changed::<SurfaceDetail>),
@@ -313,22 +316,13 @@ mod tests {
 
     #[test]
     fn a_lane_that_should_be_exactly_dry_or_full_is_snapped() {
-        // A step under the epsilon is not worth a write...
-        assert!(!lane_stale(0.5, 0.5 + WEATHER_EPSILON / 2.0));
-        // ...unless the target is the end of the range, where the shader's
-        // early out and its full-strength cover wait for the exact value.
-        assert!(lane_stale(WEATHER_EPSILON / 2.0, 0.0));
-        assert!(lane_stale(1.0 - WEATHER_EPSILON / 2.0, 1.0));
-        assert!(!lane_stale(0.0, 0.0) && !lane_stale(1.0, 1.0));
-        assert!(water_stale(Vec4::new(0.0, 0.001, 0.0, 0.0), Vec4::ZERO));
-
         // And in the sync: a material left a hair off dry is made dry.
         let (mut app, terrain, shell) = rainy_app();
         app.insert_resource(Weather {
             sky: Sky::Clear,
             ..default()
         });
-        let hair = Vec4::new(0.0, WEATHER_EPSILON / 2.0, 0.0, 0.0);
+        let hair = Vec4::new(0.0, gt_surface::WATER_STEP / 2.0, 0.0, 0.0);
         app.world_mut()
             .resource_mut::<Assets<TerrainMaterial>>()
             .get_mut(&terrain)
@@ -352,14 +346,18 @@ mod tests {
     fn puddles_are_still_carried_after_the_ground_has_dried() {
         let rain_day = (1..400)
             .find(|&day| {
-                let sky_at = |day: i32| Weather::at(WorldClock::at(day as f32 * 24.0 + 12.0)).sky;
+                let sky_at = |day: i32| {
+                    Atmos::default()
+                        .weather(&WorldClock::at(day as f32 * 24.0 + 12.0))
+                        .sky
+                };
                 sky_at(day) == Sky::Rain && sky_at(day + 1) != Sky::Rain
             })
             .expect("the rain lets up");
         let clock = WorldClock::at((rain_day + 1) as f32 * 24.0 + 3.0);
         let (mut app, terrain, shell) = rainy_app();
         app.insert_resource(clock)
-            .insert_resource(Weather::at(clock));
+            .insert_resource(Atmos::default().weather(&clock));
         settle(&mut app);
         let [water, _] = drawn_water(&app, &terrain, &shell);
         assert_eq!(water.x, 0.0, "the ground is dry");

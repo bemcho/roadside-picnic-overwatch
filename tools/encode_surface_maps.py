@@ -1,6 +1,6 @@
 """Encode the baked surface sets into the game's KTX2 maps (requires Pillow, numpy and the ctt CLI).
 
-The sets are generated, not photographed: `src/surface/bake` writes each as float arrays
+The sets are generated, not photographed: `gt_surface::bake` writes each as float arrays
 (`.npy`) with a `<set>.json` giving its tile's width and its height map's span in meters,
 from the ignored test `bake_surface_maps`. Every set found there becomes three maps in the
 layout the shaders already read, each KTX2 with a full mip chain; the PNGs they were

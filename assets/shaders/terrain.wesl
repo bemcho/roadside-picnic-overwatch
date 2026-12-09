@@ -6,10 +6,10 @@ import bevy_pbr::render::{
 @if(DISTANCE_FOG) import bevy_pbr::render::mesh_view_bindings::{fog, view};
 // The deferred prepass binds the globals elsewhere, so only the forward pass reads them.
 @if(!PREPASS_PIPELINE) import bevy_pbr::render::mesh_view_bindings::globals;
-import package::shaders::surface::filter::roughen;
-import package::shaders::surface::layers::{map_mean, stochastic, stochastic_turned};
-import package::shaders::surface::noise::patch_hash;
-import package::shaders::surface::wet::{
+import gt_surface::plugin::filter::roughen;
+import gt_surface::plugin::layers::{map_mean, stochastic, stochastic_turned};
+import gt_surface::plugin::noise::patch_hash;
+import gt_surface::plugin::wet::{
     Wetted, hollow_at, puddle_cover, puddle_rim, ripples, wet_surface,
 };
 
@@ -59,7 +59,7 @@ const TAU: f32 = 6.2831855;
 // scattered over it, one decal at most per cell. The maps' mip chains are the distance
 // versions, so only the cracks and the relief are faded out by hand.
 // Metres one repeat of the grain maps covers: the photo's 1.2 m, or the baked set's 2 m
-// (src/surface/bake/sets.rs ASPHALT, 1 mm a texel).
+// (`gt_surface::bake` sets, ASPHALT, 1 mm a texel).
 @if(SURFACE_PROCEDURAL)
 const ASPHALT_TILE: f32 = 2.0;
 @else
@@ -114,7 +114,7 @@ const ROCK_FULL: f32 = 0.42;
 // The open ground's grass and earth maps. Metres one repeat of each covers, how far (m) the
 // patch noise bends each one's coordinates so the repeats do not line up, and how far (m) the
 // relief slide moves a pixel at the map's top (see `fragment`). Classic: today's 128 px
-// swatches. Procedural: the baked `grass` and `soil` sets (src/surface/bake/sets.rs), 3 m
+// swatches. Procedural: the baked `grass` and `soil` sets (`gt_surface::bake` sets), 3 m
 // tiles at 1.5 mm a texel, whose own pebbles and blades are real size, so they have no
 // relief slide at all (a slide read from a 1.5 mm height field changes from pixel to pixel
 // and the implicit derivatives of the sample that follows drop mips along the view: a

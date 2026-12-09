@@ -21,10 +21,14 @@
 //! `f32`s, to the last bit. Only the [`adapter`] module is ported.
 
 use std::f32::consts::FRAC_PI_4;
+use std::path::Path;
 use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
+use gt_playtest::golden::{
+    FNV_OFFSET, assert_lines_match, fnv1a_from, print_recording, read_fixture,
+};
 
 use super::actions::{AvatarAction, ROLL_BODY};
 use super::camera::stalker_orbit;
@@ -274,13 +278,6 @@ impl Query {
     }
 }
 
-/// FNV-1a, 64 bit, carried on from `hash`.
-fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {
-    bytes.iter().fold(hash, |hash, &byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    })
-}
-
 /// The sweep: a digest line per query, body and feet over every probe's row,
 /// and the telling rows on the kept lattice.
 fn query_rows() -> (Vec<String>, Vec<String>) {
@@ -305,12 +302,12 @@ fn query_rows() -> (Vec<String>, Vec<String>) {
         for &(body_name, body) in asked {
             for feet in FEET {
                 let name = query.name();
-                let mut hash = 0xcbf2_9ce4_8422_2325;
+                let mut hash = FNV_OFFSET;
                 for probe in &probes {
                     let (answer, telling) = query.ask(&scene, probe.at, feet, body);
                     let Vec2 { x, y: z } = probe.at;
                     let row = format!("{name},{body_name},{x},{z},{feet},{answer}");
-                    hash = fnv1a(fnv1a(hash, row.as_bytes()), b"\n");
+                    hash = fnv1a_from(fnv1a_from(hash, row.as_bytes()), b"\n");
                     if probe.kept && telling {
                         rows.push(row);
                     }
@@ -504,14 +501,8 @@ fn stalker_rows() -> Vec<String> {
 #[ignore = "records the fixtures; the controller runs it"]
 fn record_collision_traces() {
     let (digests, rows) = query_rows();
-    // The harness may have left its own words on the line.
-    println!();
-    for line in digests.iter().chain(&rows) {
-        println!("TRACE query {line}");
-    }
-    for line in stalker_rows() {
-        println!("TRACE stalker {line}");
-    }
+    print_recording("query", digests.iter().chain(&rows));
+    print_recording("stalker", stalker_rows());
 }
 
 /// The course meets what it was laid out to meet: a trace that walked past an
@@ -575,18 +566,14 @@ fn collision_traces_match_the_fixtures() {
         ("collision_query_trace.csv", queries),
         ("stalker_trace.csv", stalker_rows()),
     ] {
-        let path = format!("{}/tests/fixtures/{file}", env!("CARGO_MANIFEST_DIR"));
-        let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-            panic!(
-                "no collision trace at {path} ({error}). Record it with:\n\
-                 pwq test --single \"golden baseline before the gt_collision swap\" --nocapture \
-                 --ignored record_collision_traces"
-            )
-        });
-        let recorded: Vec<&str> = text.lines().collect();
-        for (line, (golden, new)) in recorded.iter().zip(&replayed).enumerate() {
-            assert_eq!(new, golden, "{file}, line {}", line + 1);
-        }
-        assert_eq!(replayed.len(), recorded.len(), "the lines of {file}");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(file);
+        let recorded = read_fixture(
+            &path,
+            "pwq test --single \"golden baseline before the gt_collision swap\" --nocapture \
+             --ignored record_collision_traces",
+        );
+        assert_lines_match(file, &recorded, &replayed);
     }
 }

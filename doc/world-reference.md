@@ -486,7 +486,7 @@ the route (turns adding up to 20° within 8 m of path; `bend_limit`): 8 m/s for
 the car, which turns an 8.7 m circle there and no tighter than 24 m at its top
 speed, and 5 m/s for the carrier (8.3 m at its 0.6 rad/s). The stop
 rings pulse (1.4 s, swelling 25%). A thin line (`player/route.rs`: a gizmo group 2 px wide with a
-small depth bias, in the rings' colour) traces the exact route from the stalker, or
+small depth bias, in the rings' colour; the line itself is laid by `gt_path::RouteLine`) traces the exact route from the stalker, or
 the car they drive, through every pathfound waypoint still ahead to the last ring:
 points every 2 m (at most 64 steps a leg) laid on the ground, or on the water where
 the stalker wades. It shrinks as waypoints are reached and goes with the order (WASD,
@@ -587,7 +587,7 @@ the stalker stands still.
   where `Wetlands::deepest` (the deepest water any ground there could hold)
   is not positive, so it is cheap everywhere but the pools, the lake and the
   coast.
-- **Day/night and weather** (`src/world/weather.rs`): a 24-minute day (hold T to
+- **Day/night and weather** (`gt_atmos`; `src/world/sky.rs` gives it this game's numbers, spawns the sun, the moon and the atmosphere, and sets the T key's rate): a 24-minute day (hold T to
   time-lapse) moves the sun and a full moon (a second, dim `DirectionalLight` with
   its own disk) by solar geometry; whichever is up casts shadows, and exposure
   eases from EV 13 by day to EV 9 at night. Every week (days 7w to 7w+6 of the
@@ -599,12 +599,12 @@ the stalker stands still.
   are clear (60%) or humid; the first day is always humid. Temperature follows the sun (coldest at 05:00); relative humidity
   comes from the day's dew point (Magnus), so it peaks late at night and at dawn,
   or stays high on humid and rainy days. The HUD shows time, temperature,
-  humidity and sky. *Ground water* (`Weather::ground_water`, `GroundWater`):
+  humidity and sky. *Ground water* (`Atmos::ground_water`, `GroundWater`):
   what the surfaces draw of the rain. A rain day starts at midnight; `wet`
   rises over its first 0.5 h and, once the rain stops, is `ground_wetness`
   (which is unchanged: the Zone's tells read it); `puddles` fill over 2 h of
-  rain and drain over 4 h after it (the ramps are `surface::water`, plain
-  Rust: `Ramp { rise_h, drain_h }` and `level`); `raining` is 1 while the sky
+  rain and drain over 4 h after it (the ramps are `gt_atmos`'s,
+  `Ramp { rise_h, drain_h }` and `level`); `raining` is 1 while the sky
   is rain (rain days are on or off for now). A rain day that follows another
   starts wet and full. `world/surface_sync.rs` writes them as `surface_weather`
   (wet, puddles, raining) on the terrain and the hangar shell's materials in
@@ -697,7 +697,7 @@ the stalker stands still.
   (`scenery::unload_stale_tiles`), so crossings don't stall a frame.
   Camera frusta and distance ranges cull scenery detail independently of
   collision and leave the terrain skyline visible.
-- **Wind** (`src/world/weather.rs`, `Wind`): the day's breeze with gusts of
+- **Wind** (`gt_atmos`, `Wind`): the day's breeze with gusts of
   4–10 s that come and go. It leans and stirs the trees, bends the imported weeds and
   bushes in `shaders/plant_wind.wesl` (each vertex by its height above the
   instance's root), sways the nearest plant's full scan from the root, drifts and churns the ground fog,
@@ -2014,7 +2014,7 @@ the stalker stands still.
   radius and 1.15 m high; sampled walk, sprint, brace and strike poses on a
   23.4° slope fit inside it. Mutant movement, anomaly detection and the fall
   run in that order, with the downed insertion applied before the fall.
-  `render/rigs.rs` freezes its unseen skeleton. On death the dog keeps its
+  `gt_anim`'s unseen-rig freeze (`UnseenRigPlugin`) freezes its unseen skeleton. On death the dog keeps its
   frozen bones. A grinder bends the native spine and rear limb roots before
   `ground_fallen_dogs` captures the skinned surface. The grounding uses a
   small directly sampled patch of the rendered terrain, and keeps its lowest
@@ -2086,13 +2086,13 @@ the stalker stands still.
   an ordinary eastbound walker (saves off); both wait for save restoration.
   One taken (`take_machines`) stays there for good as
   scrap, posed by the same `Pose` as a carcass, and smoulders
-  (`explosions::Smoulder`): every 7 to 19 s, fixed by its remains id, three
+  (`gt_vfx::Smoulder`): every 7 to 19 s, fixed by its remains id, three
   sparks hop and a puff of smoke rises from the blast kit. Its record is
   laid in the remains log; `SCRAP_PER_ANOMALY` 2 lie in one anomaly and
   `SCRAP_CAP` 24 in the Zone, the oldest sinking out and despawning past
   either. A load puts back the kept wrecks (`machines::spawn_wreck`), even
   before the next wave. One the guns shoot (`Downed::shot`) blows up as it falls
-  (`src/world/explosions.rs`, a `Blast` message): a flash light (fading in
+  (`gt_vfx`'s blast, set off by a `Blast` message): a flash light (fading in
   0.7 s), 16 fireballs that swell and cool from white to deep orange, 28
   sparks that arc and streak, 9 tumbling metal shards that bounce and settle,
   and 14 smoke puffs that rise and thin for up to 9.5 s; all of it is
@@ -3113,17 +3113,17 @@ the stalker stands still.
   bad line dropped with a warning; a save without them reads and writes back
   byte for byte. Not yet: glass and shards, wheels torn off, the wreck's
   tooltip, scorch on a live hull, the patrol's next-day wrecks.
-- **Vehicle wreck deformation** (`src/zone/wreck.rs`; design 4, plan
+- **Vehicle wreck deformation** (`gt_vfx`'s bends; `src/zone/wreck.rs` keeps `choose` and `Encounter`; design 4, plan
   `2026-12-01-zone-vehicle-wrecks`, task 1, run by `wreckage.rs`): the bends that wreck a hull's own mesh, in the vehicle's local space
   (+Z front, +Y up), with no ECS and no shared asset written. Four per-point
-  primitives: `squash` (everything above a descending gravity plane is pressed
+  primitives (`gt_vfx`'s, moved from Roadside bit for bit, proved by `zone/wreck_trace.rs`): `squash` (everything above a descending gravity plane is pressed
   to 12% of its height inside the footprint, easing back to full over 2.5 m
   past the edge, the hook; takes the point's signed distance from the footprint
   edge, not design 4's bool `inside`), `twist` (about an axis, none at its
   origin, `turns` full turns `len` along, held beyond), `sag` (a wheel's
   neighbourhood sinks, fading over 3 m, so the hull lists) and `scorch` (a
-  per-vertex colour, blotches 0.6 m across, soot at worst 0.1). `Deformation::choose(kind,
-  &Encounter)` picks one per `AnomalyKind` (no catch-all arm): bald squash,
+  per-vertex colour, blotches 0.6 m across, soot at worst 0.1). `wreck::choose(kind,
+  &Encounter)` (Roadside's) picks one per `AnomalyKind` (no catch-all arm): bald squash,
   grinder twist of 1.0-1.5 turns from the seed, with the end farther from the anomaly held, jelly sag of 0.5 m,
   lightning and heat scorch (0.7-1.0 and 0.4-0.8), and ghost twist of
   0.10-0.16 turns, either way from the seed, about the vertical axis from the
@@ -3699,7 +3699,8 @@ the stalker stands still.
   (`Shot::inside`) put `world::Indoors` on the camera: only layer 3 (the
   sun, the moon and the town stay out, as Bevy keeps a view's lights to its
   layers), EV 5, no terrain clamp, the `ViewFocus` left outdoors so Harmont
-  keeps streaming, and the fogs kept on but cleared (`light_the_sky`,
+  keeps streaming, and the fogs kept on but cleared (`light_the_sky`
+  (through `SkyCamera`, which `indoors.rs` takes off and gives back),
   `update_ground_fog` and `update_distance_fog` skip an `Indoors` camera; a
   view that lost its `DistanceFog` mid-scene failed pipeline validation).
   The eight people (`models/borscht/medium/*.glb`, Tripo models rigged by
@@ -4324,8 +4325,10 @@ the stalker stands still.
   only, each created footstep audio sink logs its footing, gait, pitch, effort,
   accepted position and simulation time (`Playtest aid: footstep`), so actual
   emitted gait/audio events can be aligned to a game-only WAV and footage.
-  **Foot placement** (`player/animation/feet.rs`): after Bevy's animation and the
-  soft-leg wobble, each stance foot retains its contact point on rendered terrain
+  **Foot placement** (`player/animation/feet.rs`; the two-bone solver and its
+  joint write, the stride curves and the leg binding are `gt_anim`'s, which
+  Roadside calls with its own stances, reach and bone names): after Bevy's
+  animation and the soft-leg wobble, each stance foot retains its contact point on rendered terrain
   or a supporting posed collider, following that collider if it moves. The
   two-bone correction is limited to 18 cm and the leg's reachable length; the
   ankle's retained orientation is bounded too. When walking or running stops,
@@ -4610,11 +4613,11 @@ the stalker stands still.
   rendered CPU measurements compare two separate scene workloads, not the
   cost of injecting ragdolls into the stock Zone.
 
-- **Sky & lighting** (`src/world/mod.rs`, `weather.rs`) use Bevy's physical `Atmosphere` with
-  a `SunDisk` lit at `lux::RAW_SUNLIGHT` and a moon at `MOON_LUX`; the camera runs HDR at
-  `Exposure { ev100: 13.0 }` by day, eased toward 9.0 at night by `light_the_sky`. Tune light
+- **Sky & lighting** (`src/world/sky.rs`, `gt_atmos`) use Bevy's physical `Atmosphere` with
+  a `SunDisk` lit at `lux::RAW_SUNLIGHT` and a moon at the sky's `moon_lux` (1,800); the camera runs HDR at
+  `Exposure { ev100: 13.0 }` by day, eased toward 9.0 at night by `gt_atmos::light_the_sky`. Tune light
   and emissive values in physical units for the daytime exposure, and steer the look with the
-  clock, `HAZE` and the weather rather than adding ambient light.
+  clock, the sky's `density` (`HAZE`) and the weather rather than adding ambient light.
 - **Precompiled textures**: every GLB the game loads embeds GPU block-compressed
   KTX2 textures with full mip chains (sRGB BC7 color, BC5 normals, linear BC7
   data maps), loaded through Bevy's `ktx2` + `zstd_rust` features. Finish every
@@ -4639,7 +4642,7 @@ the stalker stands still.
   the colour, linear BC7 for the data maps and BC4 for the one-channel wall depth
   (`ctt_arguments("depth")`), full mip chains; their PNG sources stay in the
   assets workspace.
-- **RAM and GPU** (`src/assets/ram_source.rs`, `src/assets/gpu_scans.rs`,
+- **RAM and GPU** (`src/assets/mod.rs`: `ram_fill`, `uhd`, `UhdFiles`; the `ram://` fill is `gt_stream`'s `RamFillPlugin`; `src/assets/gpu_scans.rs`,
   `gpu_scans/{streaming,vram,tier}.rs`, `src/launch.rs`, `src/render/mod.rs`;
   the scan books, loads, paced upload, residency, live VRAM reading and
   out-of-memory recovery are `gt_stream`'s, `GpuScans` being its
@@ -4665,7 +4668,7 @@ the stalker stands still.
   nearest the hangar first, then the showcase's six artifact scans; on
   Exceptional and Ultra GPUs the Golden Sphere's scan last)
   into RAM, four files at a time, while 4 GiB of
-  RAM stay free (`RAM_HEADROOM`: the game grows up to 3.2 GiB after the fill). A file that does not fit stays on disk and
+  RAM stay free (`RamFillPlugin::headroom_bytes`, 4 GiB: the game grows up to 3.2 GiB after the fill). A file that does not fit stays on disk and
   loads from `assets/` through the same source; the splash waits for the fill.
   Every streamed UHD scan loads through `assets::uhd(path)` (`ram://`
   natively, `assets/` on the web) and only through `GpuScans`, never straight
@@ -4856,7 +4859,7 @@ the stalker stands still.
   without the fade by pixel footprint, the shimmer measurement's control).
   Chosen in `PreStartup` after the tier settles, again on each preset change,
   and logged as `Surfaces: <detail> (tier <tier>)`. The detail is part of both
-  surface materials' pipeline key (`SurfaceKey`, `#[bind_group_data]` on
+  surface materials' pipeline key (`gt_surface::SurfaceKey`, `#[bind_group_data]` on
   `GroundLayers` and `Cutaway`; `specialize` sets the shader defs
   `SURFACE_PROCEDURAL` and `SURFACE_UNFILTERED`), each built with the detail of
   the day, and `world/surface_sync.rs` sets it again when the resource changes,
@@ -4868,8 +4871,8 @@ the stalker stands still.
   `wet_ground` darkens the ground by its porosity, glosses it, stands puddles
   in the hollows of level ground (`hollow_at`, 1-2.4 m noise, fuller hollows
   as `puddles` rise) and rings them while it rains (`ripples`). The shader
-  library is `assets/shaders/surface/{noise,filter,layers,wet}.wesl`, imported
-  as `package::shaders::surface::<module>`; the shaders' own functions
+  library is `gt_surface`'s (`gt_surface::plugin::{noise,filter,layers,wet}`, registered
+  by `gt_surface::SurfacePlugin`), imported as `gt_surface::plugin::<module>`; the shaders' own functions
   (`band`, `stripes`, `grating`, `stochastic`, `map_mean`, `patch_hash`) moved
   there. `stochastic` takes its four lattice weights from `lattice_weights`:
   classic's are bilinear, the procedural ones are raised to the fourth power and
@@ -4880,10 +4883,10 @@ the stalker stands still.
   `stochastic_turned` (procedural mud only) also turns each lattice point's copy
   by its own hashed angle and turns the normal's xy back, so no ridge or rut runs
   the world's way on every bald. `SURFACE_UNFILTERED` makes `shows` always 1: the feature fade by
-  pixel footprint off. `tests/surface_check.wesl` is a test-only harness (kept out of
-  `assets/`) that calls the library functions (all but the lattice helpers `lattice_weights`, `lattice_offset` and `stochastic_turned`, which terrain.wesl reaches); `tests/terrain_shader.rs` compiles terrain, cutaway
-  and the harness in every variant (`cargo test --release --test terrain_shader
-  -- --ignored`). The wet model skips any road (`WetCover.road` is gravel or tar,
+  pixel footprint off. The crate compiles its own library in every variant (its `tests/library.wesl`);
+  `tests/terrain_shader.rs` compiles terrain and cutaway in every variant, serving the
+  library from `gt_surface::SHADER_LIBRARY` (`cargo test --release --test terrain_shader
+  -- --ignored`), and pins their composed text in `tests/fixtures/surface_shader_trace.csv`. The wet model skips any road (`WetCover.road` is gravel or tar,
   `max(road.r, road.b)`; gravel still drinks, only tar sets the porosity; tar's own rain, ruts and cracks filling, is `wet_road`), and
   heat patches and bolt glass (`dry`, `glass`) like snow, mud and the marsh. It
   returns early when both `surface_weather.x` (wet) and `.y` (puddles) are 0, the
@@ -4965,7 +4968,7 @@ the stalker stands still.
   shell holds the set's maps only in a procedural detail (bindings 130-133),
   loaded and dropped with the detail, preloaded at start-up when procedural.
   Walk: V4 dry and rain (`-x 845 -z -85`).
-  *Surface maps* (the bake; `src/surface/bake/`, `tools/encode_surface_maps.py`,
+  *Surface maps* (the bake; `gt_surface::bake`, run by `bake_surface_maps` in `src/surface/mod.rs`, `tools/encode_surface_maps.py`,
   `assets/textures/surface/`): seven generated sets, `steel_plate` (3 m tile,
   1.46 mm texel, A the raised tread), `painted_steel` (2 m, 0.98 mm, A the chip
   field), `concrete` (4 m, 1.95 mm, A the crack depth), `soil` (3 m, 1.46 mm,
@@ -5139,7 +5142,7 @@ the stalker stands still.
   "Prefer Maximum Performance" in the NVIDIA PowerMizer setting is the
   user-side remedy to try. Tests: `bevy_is_switched_to_cpu_light_clustering`,
   `without_a_renderer_the_switch_does_nothing`.
-  *Unseen rigs* (`src/render/rigs.rs`): Bevy evaluates every bone of every
+  *Unseen rigs* (`gt_anim::UnseenRigPlugin`, added by `src/render/mod.rs`): Bevy evaluates every bone of every
   rig each frame (1.7 ms on a Zone walk, mostly guards and townsfolk out of
   sight) and skips one only when its player has no animation graph. After the
   visibility checks, `note_seen_rigs` maps each skinned mesh's first animated
@@ -5150,10 +5153,8 @@ the stalker stands still.
   copies its near rig's player, so `share_sight_with_leaders` keeps that near
   rig running while the far one is seen. Bone animation then cost 0.10 ms
   (plus 0.035 ms for the three systems). A rig coming into view shows its last
-  pose for one frame. Tests: `an_unseen_rig_freezes_and_thaws_when_seen`,
-  `a_player_without_a_known_mesh_keeps_running`,
-  `one_seen_mesh_keeps_its_rig_running`,
-  `a_seen_far_model_keeps_its_near_rig_running`.
+  pose for one frame. Tests: `a_seen_far_model_keeps_its_near_rig_running` here, the freeze's own in
+  `gt_anim`, and the `rigs` section of `player/animation/anim_trace.rs`.
   *Final numbers* (RTX 2060 at 1440p, end of the gpu-optimal-usage branch):
   - The CPU's main app takes 10-13 ms a frame on every tier (p95 under 15 ms).
   - GPU time away from the Sphere was the same on all three original tiers: 20-22 ms at
@@ -5166,7 +5167,8 @@ the stalker stands still.
   - The numbers and their caveats are in the GPU findings
     (`~/Projects/agentic/roadside-picnic-overwatch/reviews/`).
 - **Entering the Zone** (`src/ui/curtain.rs`): an "Entering the Zone" curtain
-  covers the freshly spawned world until the render pipeline queue has stayed
+  covers the freshly spawned world (`gt_gpu::WarmUp` with the curtain's numbers: 0.4 s quiet, 12 s at most; the pipeline
+  queue is `gt_gpu::PipelineBacklog`) until the render pipeline queue has stayed
   empty, every streamed plant has spawned (`world::PlantsGrowing`) and the
   UHD scans have settled on the GPU (`GpuScans::settled`: every pinned tree
   scan that fits resident, nothing loading or uploading) for a moment (at most

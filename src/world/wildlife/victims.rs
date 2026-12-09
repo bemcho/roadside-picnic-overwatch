@@ -16,7 +16,7 @@ use super::machines::Machine;
 use super::movement::Wildlife;
 use super::mutants::{Mutant, MutantSlot, PackMember, PackPatrol, ROAM};
 use crate::player::Player;
-use crate::world::explosions::Smoulder;
+use crate::world::Smoulder;
 use crate::zone::RemainsLog;
 use crate::zone::field::FieldHit;
 use crate::zone::remains::CreatureBody;

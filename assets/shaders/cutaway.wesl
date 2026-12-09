@@ -2,11 +2,11 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
 };
-import package::shaders::surface::filter::{
+import gt_surface::plugin::filter::{
     band, grating, groove, inside, line_cover, roughen, shows, specular_aa, stripes,
 };
-import package::shaders::surface::noise::{fbm, hash2, worley};
-import package::shaders::surface::wet::{hollow_at, puddle_cover, puddle_rim, ripples, wet_surface};
+import gt_surface::plugin::noise::{fbm, hash2, worley};
+import gt_surface::plugin::wet::{hollow_at, puddle_cover, puddle_rim, ripples, wet_surface};
 // The deferred prepass binds the globals elsewhere, so only the forward pass reads them.
 @if(!PREPASS_PIPELINE) import bevy_pbr::render::mesh_view_bindings::globals;
 
@@ -71,7 +71,7 @@ const HAZARD: vec2<f32> = vec2<f32>(13.3, 14.2);
 // The walls' hazard band at their foot, in meters.
 const KICK_BAND: f32 = 0.35;
 
-// The procedural floor (the `steel_plate` set, src/surface/bake: the plates'
+// The procedural floor (the `steel_plate` set, `gt_surface::bake`: the plates'
 // layout is pinned to `PLATE_M` and `PLATE_STAGGER_M` there by a test). The
 // tile holds three columns of plates one meter wide and 1.5 m long; the middle
 // column is shifted along z by PLATE_STAGGER.

@@ -137,12 +137,11 @@ pub(in crate::player) fn pose_pickup_hand(
         let Ok([mut upper, mut lower]) = poses.get_many_mut([arm.upper, arm.lower]) else {
             continue;
         };
-        let upper_parent = upper_rotation * upper.rotation.inverse();
-        let lower_parent = upper_turn * lower_rotation * lower.rotation.inverse();
-        let upper_goal =
-            (upper_parent.inverse() * upper_turn * upper_parent * upper.rotation).normalize();
-        let lower_goal =
-            (lower_parent.inverse() * lower_turn * lower_parent * lower.rotation).normalize();
+        let [upper_goal, lower_goal] = gt_anim::turn_joints(
+            [upper_rotation, lower_rotation],
+            [upper.rotation, lower.rotation],
+            (upper_turn, lower_turn),
+        );
         let joint_weight = if hand_gesture { weight } else { 1.0 };
         upper.rotation = upper.rotation.slerp(upper_goal, joint_weight);
         lower.rotation = lower.rotation.slerp(lower_goal, joint_weight);

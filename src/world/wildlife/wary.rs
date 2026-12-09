@@ -477,7 +477,7 @@ mod tests {
         use super::super::downed::{Downed, fell_downed};
         use super::super::mutants::MutantSlot;
         use super::super::victims::take_mutants;
-        use crate::world::explosions::Blast;
+        use crate::world::Blast;
         use crate::zone::remains::{CARCASSES_PER_ANOMALY, CreatureBody};
         use crate::zone::{RemainsLog, senses::WildlifeTaken};
 

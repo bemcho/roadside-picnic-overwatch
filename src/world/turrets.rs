@@ -616,8 +616,8 @@ mod tests {
 
         use crate::player::{Died, Respawn};
         use crate::world::CreatureKind;
-        use crate::world::weather::{Weather, WorldClock};
         use crate::world::wildlife::Downed;
+        use crate::world::{Weather, WorldClock};
 
         const STEP: Duration = Duration::from_millis(50);
         let terrain = Terrain::new();
@@ -628,7 +628,7 @@ mod tests {
             .insert_resource(noon)
             .insert_resource(Weather {
                 fog: 0.0,
-                ..Weather::at(noon)
+                ..gt_atmos::Atmos::default().weather(&noon)
             })
             .insert_resource(terrain.clone())
             .add_message::<Died>()

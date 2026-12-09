@@ -142,7 +142,12 @@ and writes nothing.
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
 `rev = "dacdda78d6a3f8a92114567263d4670ad4ab3a9c"` (tagged
-`roadside-pin-2026-12-09-9` there, so it stays reachable; `gt_anim`, `gt_atmos`, `gt_surface` and `gt_vfx` are pinned but not adopted yet). `gt_settings` owns
+`roadside-pin-2026-12-09-9` there, so it stays reachable; all twenty are adopted). `gt_anim` owns the leg IK,
+the stride curves, the bone roles, the leg binding and the unseen-rig freeze; `gt_atmos` owns the clock, the
+sun and moon, the climate, the wind, the water on the ground and the sky's light (`world/sky.rs` keeps
+the numbers, the sky's spawn and the T key); `gt_surface` the surfaces' bake, WESL library, `SurfaceDetail` and
+the wetness input (Roadside keeps the materials, the tier policy and `surface_water`); `gt_vfx` the blast and the
+wreck bends (Roadside keeps who sets a blast off, its sound and `zone/wreck.rs` `choose`). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
@@ -171,7 +176,8 @@ the GPU (`GpuScans` is its `StreamedModels`, `ScanTraffic` its `StreamTraffic`),
 the live VRAM budget, the held-back glTF loads, the paced upload, residency and
 out-of-memory recovery, on the crate's default `StreamRules`, which are Roadside's
 numbers (`assets/gpu_scans.rs` pins them); Roadside keeps which files are scans
-(`assets::uhd`, `UhdFiles`), the `ram://` fill, every caller's distance and
+(`assets::uhd`, `UhdFiles`; `gt_stream` also owns the `ram://` fill behind the
+splash, `assets::ram_fill` setting its words), every caller's distance and
 stand-in, `GpuTier`, the death wiring (`note_respawn_coming`) and `--vram`
 (`assets/gpu_scans/` keeps the plugin's values). `gt_terrain` owns open ground
 (`Rings`, `OpenGround`, `GroundPatch`: the drawn surface, vertex patches and tile geometry from a
@@ -293,16 +299,16 @@ flowchart LR
 | States | `src/states.rs` | `AppState::Loading/InGame`, `InGamePhase::Running/Paused/Dead`, `CutScene::Off/Playing`, `Expedition::Off/UnderWay` |
 | Asset paths | `src/assets/` | Canonical paths, preload handles, shared GLB loader helpers |
 | Zone models | `src/assets/zone.rs` | The catalogue the remains, wrecks and ambient dressing spawn from: `ZoneProp::model()` (reused model, own `models/zone/` file, or a stand-in while one is awaited), `ZoneDecal` atlas cells, `zone::preload` |
-| Render tuning | `src/render/mod.rs`, `rigs.rs`, `governor.rs`, `surfaces.rs` | `RenderTuningPlugin`: `SurfaceDetailPlugin` inserts `SurfaceDetail` (`classic`, `procedural` or `unfiltered`, from the tier and the graphics preset, or `--surfaces`) in PreStartup after `settle_gpu_tier` and again on each `PresetChanged`; lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility); `ShadowGovernorPlugin` puts Roadside's shadow `LADDER` on `gt_gpu::GpuGovernorPlugin`, which sums `RenderDiagnosticsPlugin`'s timestamps into `gt_gpu::GpuFrameTime` and steps `gt_gpu::GpuQuality` with GPU time against the frame budget (`--target-fps`), sizing the sun's map (`fit_view_to_zoom` maps the level through `LADDER` for the cascades); `start_shadows` (Startup) inserts `QualityStart` from the settled `GpuTier`, `--gpu-tier` pins the level (no governor, no ceiling or reserve systems); Ultra starts at Extended with 2048 px point maps and alone may climb to Precision (4 × 8192, reach 2.0, 1 GiB D32 per sun). The ceiling has two limits, `ShadowCaps { room, preset }`: `cap_shadows` (PreUpdate, every frame) writes `room` Precision only while `GpuScans::extra_room` holds and renews the reserve at Precision; `read_preset` (PreUpdate, after `gt_settings`' `Apply`) turns each `PresetChanged` into `preset` (`PRESET_CAPS`: Auto caps nothing, Low is rung 0, Medium Balanced, High BALANCED+1 — a pinned `--gpu-tier` level included); `apply_shadow_ceiling` writes `QualityCeiling(room.min(preset))` only when either changed, so a preset, a memory reading or a driver report steps the shadows the same frame. `hold_precision_room` (PostUpdate, on `QualityStepped`) reserves two new shadow arrays on the step up and releases on the step down, before scan admission, and a failed reserve sets `room` to Extended and the ceiling at once; measured retained arrays contract the scan budget, and memory pressure drops the room to Extended |
+| Render tuning | `src/render/mod.rs`, `governor.rs`, `surfaces.rs` | `RenderTuningPlugin`: `gt_surface::SurfacePlugin` registers the WESL surface library (without it the surfaces draw black or magenta); `SurfaceDetailPlugin` inserts `SurfaceDetail` (`classic`, `procedural` or `unfiltered`, from the tier and the graphics preset, or `--surfaces`) in PreStartup after `settle_gpu_tier` and again on each `PresetChanged`; lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`gt_anim::UnseenRigPlugin`: `UnseenRigSystems::Note -> Freeze`, PostUpdate after visibility); `ShadowGovernorPlugin` puts Roadside's shadow `LADDER` on `gt_gpu::GpuGovernorPlugin`, which sums `RenderDiagnosticsPlugin`'s timestamps into `gt_gpu::GpuFrameTime` and steps `gt_gpu::GpuQuality` with GPU time against the frame budget (`--target-fps`), sizing the sun's map (`fit_view_to_zoom` maps the level through `LADDER` for the cascades); `start_shadows` (Startup) inserts `QualityStart` from the settled `GpuTier`, `--gpu-tier` pins the level (no governor, no ceiling or reserve systems); Ultra starts at Extended with 2048 px point maps and alone may climb to Precision (4 × 8192, reach 2.0, 1 GiB D32 per sun). The ceiling has two limits, `ShadowCaps { room, preset }`: `cap_shadows` (PreUpdate, every frame) writes `room` Precision only while `GpuScans::extra_room` holds and renews the reserve at Precision; `read_preset` (PreUpdate, after `gt_settings`' `Apply`) turns each `PresetChanged` into `preset` (`PRESET_CAPS`: Auto caps nothing, Low is rung 0, Medium Balanced, High BALANCED+1 — a pinned `--gpu-tier` level included); `apply_shadow_ceiling` writes `QualityCeiling(room.min(preset))` only when either changed, so a preset, a memory reading or a driver report steps the shadows the same frame. `hold_precision_room` (PostUpdate, on `QualityStepped`) reserves two new shadow arrays on the step up and releases on the step down, before scan admission, and a failed reserve sets `room` to Extended and the ceiling at once; measured retained arrays contract the scan budget, and memory pressure drops the room to Extended |
 | GPU check | `src/render/mod.rs` (`gpu_check`) | `gt_gpu::GpuCheckPlugin` (native, the cfg of the direct `wgpu` dependency) with the game's texts from `ui/text.rs`: in `PreStartup` it logs the chosen adapter and the sysfs display devices and applies `verdict` (CPU rasterizer, or integrated while an NVIDIA device is unmatched: `AppExit::error()` with a message on stderr and the desktop; `--allow-slow-gpu` or `ROADSIDE_ALLOW_SLOW_GPU=1` runs on) |
-| RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScansPlugin` (Roadside's values for `gt_stream`'s `StreamPlugin`, `note_respawn_coming`, the fill's sizes and the prefill over `UhdFiles`); `gt_stream` holds `GpuScans`' budget, admission, prefill and eviction, the held-back loads, paced upload (`UploadQueue`), render-world residency, the live `VK_EXT_memory_budget` reading and the out-of-memory recovery; `GpuTier` (modest, strong, exceptional or ultra from the card's size, or forced by `--gpu-tier`), Ultra keeps Exceptional effects and raises glTF and explicit 8x samplers to 16x before Startup; the `ScanTraffic` message and the `--trace-frames` CSV's columns (`FrameColumnsPlugin`; `gt_playtest` writes the file) |
+| RAM and GPU | `src/assets/mod.rs` (`ram_fill`, `uhd`, `UhdFiles`), `assets/gpu_scans.rs`, `gpu_scans/{streaming,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash (`gt_stream`'s `RamFillPlugin` with the game's words), `assets::uhd` (`gt_stream::from_ram`), `GpuScansPlugin` (Roadside's values for `gt_stream`'s `StreamPlugin`, `note_respawn_coming`, the fill's sizes and the prefill over `UhdFiles`); `gt_stream` holds `GpuScans`' budget, admission, prefill and eviction, the held-back loads, paced upload (`UploadQueue`), render-world residency, the live `VK_EXT_memory_budget` reading and the out-of-memory recovery; `GpuTier` (modest, strong, exceptional or ultra from the card's size, or forced by `--gpu-tier`), Ultra keeps Exceptional effects and raises glTF and explicit 8x samplers to 16x before Startup; the `ScanTraffic` message and the `--trace-frames` CSV's columns (`FrameColumnsPlugin`; `gt_playtest` writes the file) |
 | Player | `src/player/` | Stalker, camera, input, gravity, crawling, vehicle interaction, night lamps (`lamps.rs`: head lamp with the **O** key's automatic/on/off toggle, galosh bow lamp) |
 | Vehicle | `src/player/vehicle.rs`, `vehicle/contact.rs` | Throttle/steer, traction, four-tire terrain fit, wheels, spotlight |
 | World | `src/world/mod.rs` | World plugin, terrain/material setup, sky, fog, spawn and teardown |
 | Terrain | `src/world/terrain.rs`, `hydrology.rs`, `roads.rs` | Deterministic heights, water, road grading and masks |
 | Quarry ramp | `src/world/quarry_ramp.rs`, `ramp_cut.rs`, `assets/shaders/ramp_cut.wesl` | The haul roads down the Quarry rim's pit and the Golden Sphere's crater: per cut scan (`CutScan`), the pillars dropped from its cut corridor (`CutScan::pillars`), and its cut image and `RampCutMaterial` that hide the scan's stone over the road (and, in the core, over its dark generated backdrop) |
 | Golden Sphere | `src/world/golden_sphere.rs`, `golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `assets/shaders/{ferrofluid,golden_sphere}.wesl` | `GoldenSpherePlugin`: the hovering Sphere and its `HoverClock`, the ferrofluid pool (vertex-shader spikes, `Collider`), the six-camera reflection probe (Strong, Exceptional and Ultra GPUs), ray-traced stand-ins (modest GPUs), the streamed UHD scan (Exceptional and Ultra GPUs), `SPHERE_LAYER` |
-| Day/night and weather | `src/world/weather.rs` | `WorldClock`, daily `Weather` (temperature, humidity, fog tendency), sun/moon, exposure |
+| Day/night and weather | `gt_atmos` (the crate), `src/world/sky.rs` (the numbers, the spawn, the T key) | `WorldClock`, daily `Weather` (temperature, humidity, fog tendency), sun/moon, exposure |
 | Ground fog | `src/world/ground_fog.rs`, `ground_fog/{field,render}.rs` | Fog field texture, terrain-hugging raymarch pass with the clouds, the Zone mist on the Zone's map edges and the shroud's smoke, regional distance fog |
 | Places | `src/world/places.rs` | Named places at a point or along a ray, `Describe`, the `Explored` survey grid, `SitesFound` (the Zone sites the stalker came within 10 m of; the map's `SITE_COVERS` hide the rest, never the base map's own marks, `AUTHORED_MARKS`, and every cover must hide all of a painted site's lettering, `SITE_LETTERING`; the Ridge's mark covers its peaks, hill body and foothills to the drawing's last stroke) |
 | Fog of war | `src/world/shroud.rs` | `Shroud` state (V or F7), survey mask texture for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
@@ -319,13 +325,13 @@ flowchart LR
 | Institute helicopters | `src/world/helicopters.rs` | Two helicopters: rotor spin-up, climb from the Institute's roof pads, survey passes over the Zone, landing; `fly_helicopters` → `run_rescue` → `spin_rotors` in PostUpdate before propagation |
 | Rescue helicopter | `src/world/rescue.rs` | The yard's helipad and an on-call `Helicopter` (`on_call`, `fly_to`, `Hover`): `offer_rescue` (Update) fills `RescueMenu` for the HUD and dispatches on 1-9 or H; `run_rescue` works the winch, carries a `Slung` load (the `Recoverable` car, with or without the stalker at its wheel, or the stalker) and sets it down, retargeting the helicopter (`Helicopter::retarget`) while the stalker or their car moves before the lift. `Slung` keeps the stalker's movement, orders, F, the car's driving and the guns off the load; `save.rs` saves it where it is taken. `rescue/lights.rs`: the pad's green studs, flashing corner beacons (`flash_pad_beacons`, Update) and floodlight |
 | Wildlife | `src/world/wildlife/` | Shared rigs, gaits, flyers, predator/mutant AI, spatial cues, the Perimeter herd, the machine waves, the yard's mecha stag, `Downed` creatures |
-| Explosions | `src/world/explosions.rs` | A shot machine's `Blast` message: flash light, fireballs, sparks, debris and smoke as entity particles from a shared `BlastKit`; `set_off_blasts` → `burn_blasts` in PostUpdate after the wildlife |
+| Explosions | `gt_vfx` (`VfxPlugin`, wired in `world/mod.rs`) | A shot machine's `Blast` message: flash light, fireballs, sparks, debris and smoke as entity particles from a shared kit; `VfxSystems` (`set_off_blasts` → `give_off_wisps` → `burn_blasts`) in PostUpdate after `fell_downed`, before `pose_wildlife`, while `InGamePhase::Running`; the ground is Roadside's drawn surface |
 | Perimeter guns | `src/world/turrets.rs`, `turrets/{scan,fire,beam}.rs` | `TurretPlugin`: twelve guns on the Perimeter wall, Lissajous green laser scan (`LaserMaterial`), beam-touch detection (60% in ground fog), `Trespasser` marking, lock/spin/burst fire, pooled tracers, `GunSound` |
 | Collision | `src/world/collision.rs`, `world/pillars/` | `gt_collision`'s pillar colliders and queries under Roadside's names, `STEP_HEIGHT`/`PILLARS`, `Weight`/`Crusher`/`Unclimbable` |
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast`, `wind.rs` sounds each gust of `Wind`; the clips are made by `gt_synth` (the `Footing` to `Surface` map is `footsteps.rs`); every sound carries `gt_settings`' `BaseVolume` on the `effects` channel, or `ManualVolume` for the loops the game re-sets each frame on `effects` and on the undeclared `ambience` channel (master only), and `report_unvolumed_sounds` (last in `Last`) logs an ERROR for one that carries neither |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD (one bottom-centre flex column for vehicle/rescue prompts and Saved/Taken notices, collapsing hidden boxes), FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
-| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals (`Haze`), `Drift`; K's testing highlight and `footprint_outline` (`highlight.rs`); `tells::shows_tell` (one in three of the pale kinds keeps a tell) and the brief reveal of an interacted anomaly's limits (`reveal.rs`: `Reveal`); sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`; rows 87-152 are the maze's walls, tests only in `maze.rs`, plugs in generated `maze/plugs.rs`; rows 153 on the saturation wave, tests only in `saturation.rs`; a ghost's or shimmer's size sets its tell, whirl or drift, sound: `Anomaly::variety`, `whirl_pace`, `drift_pace`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring; `nuts/aim.rs`: the aim marker, the thrown thing itself at the landing point), the marked road (`markers.rs`), Garage spots (`garage.rs`), the pure vehicle-wreck deformations (`wreck.rs`: `squash`, `twist`, `sag`, `scorch`, `Deformation::choose` per `AnomalyKind`), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, the artifacts (`artifacts.rs`, generated `artifacts/rows.rs`, baked offline by `artifact_bake.rs`, which also lays rows 168 on by the Zone's sites, wrecks, buildings and stashes: `sited`, `lie_by`, `ArtifactRow::sited`; the 4K swap `stream_artifact_scan`) and collectibles (`collect.rs`: `Collectible`, `Claimed`, `Collected`, `PickupRefused`, `collect_on_foot`, `hide_claimed`), the carried things (`inventory.rs`: `Inventory`, `Weight`, `Refusal`, `Helper`, `drop_on_death`; `dropped.rs`: U's `DropItem`, `Dropped`, `Grace`, `Home`, `place_dropped`; `thrown.rs`: J's `ThrowItem`, `ThrowAt`, `Thrown`, `ThrowRefused`, `Flight` (cleared by `clear_flights` on `SaveRestored`), landing by `nuts::landing_on`, the nut's rule for what a landing gives away; `locker.rs`: F's `use_locker`, `Stored`; the list on I in `ui/inventory.rs`), props carried off as markers (`carry.rs`: R's `carry_props`, `PlacedProps`, `MAX_PLACED`, `Hoard::Prop`; drawn by `world/dressing/moved.rs`), run counters (`count_artifacts` sets the artifacts' from `Claimed`) |
+| Zone | `src/zone/` | Anomalies (`anomalies.rs` table and `effect`, `tells.rs` visuals (`Haze`), `Drift`; K's testing highlight and `footprint_outline` (`highlight.rs`); `tells::shows_tell` (one in three of the pale kinds keeps a tell) and the brief reveal of an interacted anomaly's limits (`reveal.rs`: `Reveal`); sleepers, linked bolts, a grinder with its own radius, sent shimmers), Chapter 4's hazard table (`chapter_four.rs`: `ROWS`, `OPENINGS`, `PANIC_BEATS`, the ramp grinder and its excavator) and the crater's seal (`crater_seal.rs`), the scatter's appended rows (`scatter.rs`, generated `scatter/rows.rs`, chosen offline by `bake.rs`; rows 87-152 are the maze's walls, tests only in `maze.rs`, plugs in generated `maze/plugs.rs`; rows 153 on the saturation wave, tests only in `saturation.rs`; a ghost's or shimmer's size sets its tell, whirl or drift, sound: `Anomaly::variety`, `whirl_pace`, `drift_pace`), nuts (`nuts.rs`: glint, streak, `NutLanded`, the bald's slam ring; `nuts/aim.rs`: the aim marker, the thrown thing itself at the landing point), the marked road (`markers.rs`), Garage spots (`garage.rs`), which bend each `AnomalyKind` gives a vehicle wreck (`wreck.rs`: `choose`, `Encounter`; the bends themselves are `gt_vfx`'s), vehicles judged apart from their crews (`hulls.rs`: `hull_effect`, `occupant_effect`, `Fleet`, `HullStruck`) and the wrecks they leave (`wreckage.rs`: `WreckLog`, placeholder, bent wreck entity, morph-target crumple), `Discoveries`, the artifacts (`artifacts.rs`, generated `artifacts/rows.rs`, baked offline by `artifact_bake.rs`, which also lays rows 168 on by the Zone's sites, wrecks, buildings and stashes: `sited`, `lie_by`, `ArtifactRow::sited`; the 4K swap `stream_artifact_scan`) and collectibles (`collect.rs`: `Collectible`, `Claimed`, `Collected`, `PickupRefused`, `collect_on_foot`, `hide_claimed`), the carried things (`inventory.rs`: `Inventory`, `Weight`, `Refusal`, `Helper`, `drop_on_death`; `dropped.rs`: U's `DropItem`, `Dropped`, `Grace`, `Home`, `place_dropped`; `thrown.rs`: J's `ThrowItem`, `ThrowAt`, `Thrown`, `ThrowRefused`, `Flight` (cleared by `clear_flights` on `SaveRestored`), landing by `nuts::landing_on`, the nut's rule for what a landing gives away; `locker.rs`: F's `use_locker`, `Stored`; the list on I in `ui/inventory.rs`), props carried off as markers (`carry.rs`: R's `carry_props`, `PlacedProps`, `MAX_PLACED`, `Hoard::Prop`; drawn by `world/dressing/moved.rs`), run counters (`count_artifacts` sets the artifacts' from `Claimed`) |
 | Story | `src/story/` | Chapter 1: `Chapter`/`Stage` and `next_stage` (`mod.rs`), Kirill and Tender (`crew.rs`), the full empty, canisters and shimmer crossing (`scene.rs`), objective and Red's lines (`hud.rs`), the cut scenes' glue over `gt_cutscene`'s reel, marks and letterbox (`cutscene.rs`: the game's `Shot` with drain and interiors, `play`, input, the camera's finish) and each stage's shots (`shots.rs`) |
 | Chapter 4 | `src/story/expedition/` | `ExpeditionPlugin`: `Walk`/`Leg` and `next_leg` (`legs.rs`), the leg driver, scene cues and `close_walk_scene` (`mod.rs`), Arthur on `gt_npc`'s `Follow`, his orders (X, Z), pace and the trail line (`arthur.rs`, `arthur/look.rs`), the walk's shots (`shots.rs`) |
 | Asset tooling | `tools/` | Texture/GLB preparation, grounding, rigging, collision generation |
@@ -339,7 +345,7 @@ Startup work is split between `preload_game_assets` and `WorldPlugin`'s startup
 systems:
 
 1. `src/assets/mod.rs` puts the critical file and scene handles into
-   `PreloadedAssets`, and `assets/ram_source.rs` starts reading every file of
+   `PreloadedAssets`, and `gt_stream`'s `RamFillPlugin` (`assets::ram_fill`) starts reading every file of
    `UhdFiles` (the trees, the plants, the sites nearest the hangar, the
    showcase's six artifact scans, then on Exceptional and Ultra GPUs the Golden Sphere's) into the `ram://` source, four at a time, while 4 GiB of
    RAM stay free; a file left out loads from `assets/` through the same source.
@@ -357,12 +363,12 @@ systems:
    `--continue` and `--dump-colliders` skip the list; the web build still
    enters on any key).
 7. `ui/curtain.rs` covers the new world with an "Entering the Zone" screen. A
-   render-world system publishes `PipelineCache::waiting_pipelines().count()`
-   through a shared atomic, and the world publishes `PlantsGrowing` while any
+   `gt_gpu`'s `PipelineBacklog` (published from the render world's
+   `PipelineCache::waiting_pipelines().count()`) holds the pipeline count, and the world publishes `PlantsGrowing` while any
    streamed tile still has plants to grow or spawn, and `GpuScans::settled`
    stays false while a UHD scan is loading or a pinned one (the three trees,
    pinned by `canopy::pin_tree_scans`) is not yet on the GPU; the curtain
-   lifts after all stay idle for 0.4 s (12 s cap) and logs `Entered the
+   lifts after all stay idle for 0.4 s (12 s cap: `gt_gpu::WarmUp` with the curtain's `WARM_UP` numbers) and logs `Entered the
    Zone`, hiding shader compilation, first-frame spawn hitches, the trees'
    scan uploads and the plants filling in around the stalker. Until it lifts
    (`GpuScans::entered`), every scan admission leaves `StreamRules::headroom_gb`
@@ -703,7 +709,7 @@ tile edge; keep pits and steep relief back from the road (see the quarry rim).
 
 ## Fog and draw distance
 
-`world/weather.rs` runs a 24-minute day. It places the sun and a full moon by
+`gt_atmos` runs a 24-minute day (`world/sky.rs` gives it the numbers). It places the sun and a full moon by
 solar geometry, and hands shadow maps to whichever is above the horizon.
 Exposure eases from EV 13 by day to EV 9 at night. Each day rolls a sky
 (clear, humid, overcast, rain) with its own temperature curve and dew point.
@@ -972,8 +978,8 @@ Planning ignores a `Boom` that opens for the mover
 an `InstitutePass`. `sync_order_markers` keeps one ground ring per stop,
 spawning more from `OrderMarkerLook` as needed, and `route::draw_order_route`
 draws a thin gizmo line (`RouteGizmos`) from the player through
-`MoveOrder::waypoints`, keeping the draped line in a `RouteCache` until the
-waypoints change. `move_player` reads camera-relative WASD input (which cancels
+`MoveOrder::waypoints`, keeping the draped line in `gt_path`'s `RouteLine` (laid over
+`route::surface`, with Roadside's `ROUTE` numbers) until the waypoints change. `move_player` reads camera-relative WASD input (which cancels
 an order), otherwise steers toward the order's next waypoint; it builds one
 `WalkIntent` (that direction, the requested posture, run, jump, the roll key
 pressed and the four roll keys' held state, the next waypoint), one `WalkLimits`
@@ -1014,7 +1020,8 @@ loaded `Gltf` and resolves Crawl, Idle, Jump, Run, Walk, CrouchIdle, CrouchWalk,
 JumpFall, JumpLand, Roll, RollBack, RollLeft, RollRight and Pickup by name, refreshing
 the graph after a reload; absent names disable it with an error, not fallback
 indices. Walk/run/crouch phase follows accepted body travel
-and reverses on backward movement. The two-leg solver in `player/animation/feet.rs`
+and reverses on backward movement. The two-leg solver in `player/animation/feet.rs` (the maths and the leg
+binding are `gt_anim`'s; the file keeps the plants)
 holds stance feet on terrain or posed supports after clips and before death poses.
 Stride anchors fade out before idle anchors are acquired. Pause and the initial
 death handoff retain the last displayed planted pose without advancing clip or
@@ -1226,8 +1233,8 @@ rig samples the terrain under each foot and keeps the body and head off slopes.
 Mutts instead keep the Tripo feral dog's authored skin and in-place walk
 (`wildlife/feral_dog.rs`): the existing `Kind::Mutt` routes and AI spawn its
 scene, bind the named clip to an `AnimationGraph`, and scale its playback to
-accepted travel. Their graph participates in `render/rigs.rs` visibility
-freezing; standing, downed and paused dogs hold their pose. A fallen dog's
+accepted travel. Their graph participates in `gt_anim`'s visibility
+freezing (`UnseenRigPlugin`); standing, downed and paused dogs hold their pose. A fallen dog's
 frozen skin is grounded against the rendered terrain through its fall and sink.
 
 `world/wildlife/mutants.rs` owns the gameplay temperaments:
@@ -1249,7 +1256,7 @@ and `MotionSound`, until the guns down it or it meets the wall or is boxed in an
 `take_machines`, then apply ordinary stops with `power_down_machines` so
 anomaly wrecks take precedence. `fell_downed` despawns a machine once it has sunk; one the guns
 shot (`Downed::shot`) writes a `Blast` as it starts to fall, which
-`world/explosions.rs` turns into particles and `audio/blasts.rs` into a boom.
+`gt_vfx` turns into particles and `audio/blasts.rs` into a boom.
 `yard_mecha` adds one mecha stag on an ordinary wildlife `Route` in the hangar
 yard, outside the guns' reach.
 
@@ -1301,7 +1308,7 @@ strike, alarm, and impact cues without tying the AI directly to an audio sink.
 
 ## Wind
 
-`weather::Wind` is the day's breeze (`Weather::wind`) with gusts of 4-10 s in
+`gt_atmos::Wind` is the day's breeze (`Weather::wind`) with gusts of 4-10 s in
 about two of every three 24 s slots, veering it a little while they blow.
 `Wind::strength` (about 0.1-0.3 in a breeze, near 1 in a gust) and
 `Wind::seconds` (the flutter clock) drive every consumer:
@@ -1815,15 +1822,16 @@ preloaded and verify that the wall and approach stay clear.
 ## How to add a shader or material feature
 
 The game's two surface materials (the terrain's `GroundLayers` and the hangar
-shell's `Cutaway`) share a library, `assets/shaders/surface/{noise,filter,layers,wet}.wesl`
-(`import package::shaders::surface::filter::{band};`), and a key: their `detail`
-(`render::SurfaceDetail`) is `#[bind_group_data(SurfaceKey)]`, so `specialize`
+shell's `Cutaway`) share `gt_surface`'s library, `gt_surface::plugin::{noise,filter,layers,wet}`
+(`import gt_surface::plugin::filter::{band};`), and its key: their `detail`
+(`gt_surface::SurfaceDetail`) is `#[bind_group_data(gt_surface::SurfaceKey)]`, so `specialize`
 defines `SURFACE_PROCEDURAL` and `SURFACE_UNFILTERED` and a change of detail
 specializes them again (`world/surface_sync.rs`). Put procedural code in
 whole functions chosen at module level by `@if(SURFACE_PROCEDURAL) fn ...
 @else fn ...` (a statement-level `@if` block is flattened and its `let`s
-collide), take derivatives at the top of the fragment, and add each new
-library function to `tests/surface_check.wesl` so the offline test type-checks it.
+collide), take derivatives at the top of the fragment. A new library function is
+added in the template, with the crate's `tests/library.wesl`, so its offline test
+type-checks it; bump the pin to get it.
 The weather's water reaches the terrain and the hangar shell as the
 `surface_weather` uniform (`world/surface_sync.rs`; the shell's floor takes the
 rain blown in at the door, its walls the rain on their outer faces, its apron the
@@ -1842,8 +1850,8 @@ baked `concrete` set over them past the door (`apron_concrete`; classic returns
 in a procedural detail (`Cutaway::set_detail`, `preload_concrete`); a classic
 shell binds the fallback image.
 
-The surface maps are baked, not photographed. `src/surface/bake/` (an ignored
-test, `bake_surface_maps`, like the world dumps) writes each set as float
+The surface maps are baked, not photographed. `gt_surface::bake` (run by the ignored
+test `bake_surface_maps` in `src/surface/mod.rs`, like the world dumps) writes each set as float
 `.npy` arrays; `tools/encode_surface_maps.py` turns them into three KTX2 maps
 a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
 AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
@@ -1883,8 +1891,9 @@ SURFACE_BAKE_DIR=$PWD/target/surface-bake cargo test --profile playtest bake_sur
 python3 tools/encode_surface_maps.py target/surface-bake assets/textures/surface --sources <png dir>
 ```
 
-A new set is one `Recipe` in `src/surface/bake/sets.rs`; the bake is
-deterministic (one seed) and its tiles are seamless (tested).
+A new set is one `Recipe`: the crate's stock `RECIPES`, or a `Recipe` of Roadside's
+own passed to `write_set` in `bake_surface_maps`; the bake is deterministic (one seed)
+and its tiles are seamless (tested in the crate).
 
 1. Keep runtime image paths in `src/assets/mod.rs`.
 2. Load file shaders through `AssetServer`.
@@ -2113,7 +2122,7 @@ Characters are rigged GLBs that share one clip set. Pick the case first:
 | NPC model paths | `GUARDS` or `TOWNSFOLK`/`TOWNSFOLK_FAR` in `src/assets/mod.rs` (the far tier shares the near clips) | preload and the far swap iterate these tables |
 | NPC role or post | `Role` and `WALKERS` in `townsfolk.rs`, or the posts and sentries in `guards.rs` | one table per population keeps placement deterministic |
 | NPC marker | `#[derive(Component)] #[require(Unclimbable)]`, a `Collider` with a thin body pillar, a `Describe` | walkers can't climb people, and a person blocks without a generated pillar file |
-| A rig that copies another's `AnimationPlayer` | mark the source seen in `SeenRigs` while the copy is, as `townsfolk::share_sight_with_leaders` does | `render/rigs.rs` freezes a rig none of whose own meshes is in view; any other rig needs nothing |
+| A rig that copies another's `AnimationPlayer` | mark the source seen in `gt_anim::SeenRigs` (`mark_seen`) while the copy is, between `UnseenRigSystems::Note` and `Freeze`, as `townsfolk::share_sight_with_leaders` does | `gt_anim::UnseenRigPlugin` (added by `RenderTuningPlugin`) freezes a rig none of whose own meshes is in view; any other rig needs nothing |
 | NPC hover text | a `Place` variant (`world/places.rs`), its text in `ui/text.rs`, its arm in `describe` (`ui/tooltip.rs`) | the tooltip match is exhaustive, so the compiler finds the missing arm |
 | NPC systems | preload in `Startup`, spawn in `OnEnter(AppState::InGame)`, walk and animate in `Update` with `run_if(in_state(InGamePhase::Running))`, all registered in `world/mod.rs` | pause freezes them; despawn on exit comes from the world's ownership |
 | Playable look | `STALKER_MODEL` (`src/assets/mod.rs`) and `MODEL_SCALE` (`player/mod.rs`) | one model per stalker |
@@ -2165,19 +2174,21 @@ near and far, and update New Harmont in `doc/world-reference.md`.
 
 ## How to add an environment quantity (pressure, radiation, …)
 
-Weather is a pure function of the clock: `Weather::at(clock)` derives the day
+Weather is a pure function of the clock: `Atmos::weather(&clock)` derives the day
 from a seeded hash and the hour from smooth curves, and only `WorldClock.hours`
 is saved. A new quantity follows the same path, so it is deterministic, needs
-no save change and freezes with the pause.
+no save change and freezes with the pause. A quantity of the day is a field on
+`gt_atmos`'s climate, so it is a change in the template; a quantity of the place
+is a Roadside function of `(Weather, position)`.
 
 | What | Where | Why |
 |---|---|---|
-| The day's setting (a mean, a swing, a seeded offset) | a field on `Day`, set in `Day::of` (per sky like `cloud`, or from a new salt with `lattice_hash`) in `src/world/weather.rs` | days differ from each other but each day replays the same |
-| The value at an hour | `Day::weather` | one formula per quantity, beside temperature and humidity |
-| Midnight blend | the same `lerp` in `Weather::at`'s 22:00-02:00 blend | without it the value jumps at midnight |
+| The day's setting (a mean, a swing, a seeded offset) | a field on the climate's private `Day`, set where it rolls the day (per sky like `cloud`, or from a new salt with `lattice_hash`), in `gt_atmos`'s `climate.rs` (a template change) | days differ from each other but each day replays the same |
+| The value at an hour | the climate's `Day::weather` | one formula per quantity, beside temperature and humidity |
+| Midnight blend | the same `lerp` in `Climate::conditions`'s 22:00-02:00 blend | without it the value jumps at midnight |
 | The current value | a field on `Weather`, documented with its unit | systems already read `Res<Weather>`; a new resource would duplicate the clock |
 | HUD label and units | constants in `src/ui/text.rs` beside `SKY_*`, and an argument to `hud_weather` | localization; `update_hud_weather` (`src/ui/mod.rs`) passes it |
-| Its effects | the consumer's own module: `ground_fog.rs` (fog), `light_the_sky` (light), `turrets/scan.rs` (what the guns see), an anomaly in `src/zone/` | the quantity says nothing about its effects; each owner reads `Weather` |
+| Its effects | the consumer's own module: `ground_fog.rs` (fog), `gt_atmos::light_the_sky` (light), `turrets/scan.rs` (what the guns see), an anomaly in `src/zone/` | the quantity says nothing about its effects; each owner reads `Weather` |
 | A quantity that varies by place, not only time | a pure function of `(Weather, position)` in the module that uses it, like `fog_tendency` | keeps `Weather` one value for the whole map |
 
 Don't:
@@ -2188,8 +2199,9 @@ Don't:
 - brighten the scene with ambient light: steer it with the clock, `HAZE` and
   the weather.
 
-Check with `cargo test world::weather`. Add a test for the new curve, and
-extend `weather_changes_smoothly_across_midnight` to cover it.
+Check with `cargo test -p gt_atmos` in the template and `cargo test world::sky`
+here. Add a test for the new curve, and extend `weather_changes_smoothly_across_midnight`
+(in `gt_atmos`) to cover it.
 Update Day/night and weather in `doc/world-reference.md` and §8.2 of
 `arch-readme-detailed.md`.
 

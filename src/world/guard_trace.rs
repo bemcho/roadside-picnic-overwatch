@@ -17,6 +17,8 @@
 //! reached may add one standing frame, and the k-th stand may start and end up
 //! to k frames later.
 
+use std::iter;
+use std::path::Path;
 use std::time::Duration;
 
 use bevy::asset::AssetPlugin;
@@ -24,6 +26,7 @@ use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::world_serialization::WorldAsset;
+use gt_playtest::golden::{parse_rows, print_recording, read_fixture};
 
 use super::Terrain;
 use super::guards::{Beat, Guard, add_guards, guards, spawn_guards};
@@ -300,10 +303,10 @@ fn a_stand_ends_the_frame_before_the_first_step() {
 #[ignore = "records the fixture; the controller runs it"]
 fn record_guard_trace() {
     let rows = trace();
-    println!("TRACE guard {HEADER}");
-    for row in &rows {
-        println!("TRACE guard {}", row.csv());
-    }
+    print_recording(
+        "guard",
+        iter::once(HEADER.to_string()).chain(rows.iter().map(Row::csv)),
+    );
     println!("TRACE guard-rows {}", rows.len());
 }
 
@@ -311,29 +314,21 @@ fn record_guard_trace() {
 /// code must match it, which is what makes the recording a baseline at all.
 #[test]
 fn guard_trace_matches_the_fixture() {
-    let path = concat!(
+    let path = Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/guard_trace.csv"
-    );
-    let text = std::fs::read_to_string(path).unwrap_or_else(|error| {
-        panic!(
-            "no guard trace at {path} ({error}). Record it with:\n\
-             pwq test --single \"golden baseline before the gt_npc swap\" --nocapture --ignored \
+    ));
+    let recorded = parse_rows(
+        "guard_trace.csv",
+        &read_fixture(
+            path,
+            "pwq test --single \"golden baseline before the gt_npc swap\" --nocapture --ignored \
              record_guard_trace\n\
-             grep -h '^TRACE guard ' <job log> | cut -d' ' -f3- > tests/fixtures/guard_trace.csv"
-        )
-    });
-    let mut lines = text.lines().filter(|line| !line.trim().is_empty());
-    assert_eq!(
-        lines.next(),
-        Some(HEADER),
-        "the fixture's header line, at {path}"
+             grep -h '^TRACE guard ' <job log> | cut -d' ' -f3- > tests/fixtures/guard_trace.csv",
+        ),
+        HEADER,
+        Row::from_csv,
     );
-    let recorded: Vec<Row> = lines
-        .map(|line| {
-            Row::from_csv(line).unwrap_or_else(|| panic!("a malformed guard trace row: {line:?}"))
-        })
-        .collect();
     let replayed = trace();
     // The guards' beats, numbered as the trace numbers them: by their first
     // end's (x, z), which is where each stood at frame 0.
@@ -345,6 +340,6 @@ fn guard_trace_matches_the_fixture() {
             .then(a.ends[0].y.total_cmp(&b.ends[0].y))
     });
     if let Err(difference) = compare(&beats, &recorded, &replayed) {
-        panic!("guard trace differs from {path}: {difference}");
+        panic!("guard trace differs from {}: {difference}", path.display());
     }
 }

@@ -46,6 +46,8 @@ pub(crate) mod stash;
 mod tells;
 pub(crate) mod thrown;
 mod wreck;
+#[cfg(test)]
+mod wreck_trace;
 mod wreckage;
 
 pub(crate) use anomalies::barring_bald;

@@ -57,14 +57,14 @@ flowchart TD
     end
     subgraph INFRA["Asset infrastructure: assets/"]
         GS["GpuScansPlugin: VRAM budget, scan streaming, recovery"]
-        RS["RamSourcePlugin: ram:// source"]
+        RS["RamFillPlugin (gt_stream): ram:// source"]
         PA["PreloadedAssets, path constants"]
     end
     subgraph PURE["Pure, deterministic data"]
         TE["Terrain, RoadNetwork, Wetlands"]
         SI["sites::LANDMARKS, MODELS"]
         PI["world/pillars: generated colliders, reliefs, ramp paths"]
-        WE["Weather::at clock"]
+        WE["Atmos::weather clock"]
     end
     subgraph GPU["Custom render pieces"]
         MAT["Terrain, water, cutaway, ramp-cut, plant, ferrofluid, Sphere mirror materials"]
@@ -117,28 +117,27 @@ messages.
 
 | Step | Code | Why this position |
 |---|---|---|
-| 1 | `register_ram_source(&mut app, "assets")` (`main.rs:34-35`) | Asset sources are built by `AssetPlugin`, so the `ram` source must exist before `DefaultPlugins` |
+| 1 | `assets::ram_fill()`, `gt_stream`'s `RamFillPlugin` (`main.rs`; its `build` registers the source) | Asset sources are built by `AssetPlugin`, so the `ram` source must exist before `DefaultPlugins` |
 | 2 | `DefaultPlugins.set(RenderPlugin { memory_hints: MemoryHints::Manual { 32-128 MiB } }).set(WindowPlugin { primary_window: gt_settings::startup_window(GAME_ID, Window::default()) })` (`main.rs:45-59`) | The window the player kept (`settings.txt` or `--settings FILE`, read here because `WindowPlugin` builds the window from it); with no file, `Window::default()`: 1280x720, windowed, vsync. The memory hints: wgpu's default 256 MiB blocks left ~1.2 GB of a 6 GB card reserved but unused, and a dropped scan freed nothing while its block held anything else; `MemoryUsage` (8-64 MiB, host 4-32 MiB) made 5 of 8 runs crawl at ~620 ms a frame with the GPU idle (staging blocks allocated and freed by the paced uploads); 32-128 MiB ran 5 of 5 at speed, ~0.1 GB above it (comment at `main.rs:45-51`, measured on the RTX 2060) |
 | 2a | `(ui::settings_plugin(std::env::args()), gt_hud::HudPlugin)` (`main.rs`) | `gt_settings` owns the settings file, the volumes and the screen (`ui/settings.rs` declares the `effects` channel and the presets); `gt_hud` keeps `WorldInput` from picking and input focus. Added before the project plugins so a walk's `--settings FILE` is read before anything plays |
 | 3 | `insert_resource(LaunchOptions::from_env())` (`main.rs:51`) | Parsed once the log is up, so a bad `--vram` or `--gpu-tier` is reported |
 | 4 | `GpuScansPlugin` (`main.rs:53`) | After the options (its fallback budget reads `--vram`, its fallback `GpuTier` reads `--gpu-tier` too) and after `DefaultPlugins` (it needs the render sub-app) |
-| 4a | `render::RenderTuningPlugin` (`main.rs:55`) | After `DefaultPlugins`: its `finish` runs after `PbrPlugin`'s, which inserts the `GlobalClusterSettings` it switches to CPU clustering; its `build` adds `SeenRigs` and the unseen-rig systems (`render/rigs.rs`) and `ShadowGovernorPlugin` (after `LaunchOptions`, for `--gpu-tier`'s pin), which adds `gt_gpu::GpuGovernorPlugin` (it adds `RenderDiagnosticsPlugin`) and `start_shadows`, run after `GpuScansPlugin`'s `settle_gpu_tier` |
+| 4a | `render::RenderTuningPlugin` (`main.rs:55`) | After `DefaultPlugins`: its `finish` runs after `PbrPlugin`'s, which inserts the `GlobalClusterSettings` it switches to CPU clustering; its `build` adds `gt_anim::UnseenRigPlugin` (`SeenRigs` and the unseen-rig systems) and `ShadowGovernorPlugin` (after `LaunchOptions`, for `--gpu-tier`'s pin), which adds `gt_gpu::GpuGovernorPlugin` (it adds `RenderDiagnosticsPlugin`) and `start_shadows`, run after `GpuScansPlugin`'s `settle_gpu_tier` |
 | 5 | `init_state::<AppState>`, `add_sub_state::<SplashPhase>`, `add_sub_state::<InGamePhase>` (`main.rs:56-58`) | States before any plugin that uses `in_state` |
 | 6 | `PreloadedAssets` + `Startup: preload_game_assets` (`main.rs:59-60`) | The splash's readiness list |
 | 7 | the seven project plugins (`main.rs`) | Audio, World, Player, Zone, Story, Ui, Save |
 | 8 | `toggle_pause` in `Update` while `InGame` and `run_if(gt_hud::keys_on_world())`, plus the pause list and quit question in `ui/pause.rs` (keys read through `ui/menu_keys.rs`; the list's `read_pause_keys` and the save menu's readers carry the same condition) | App-wide keys, and never the ones a covering UI layer (the settings screen) has: the Esc that closes it does not resume. `toggle_mute` (N) carries it too |
-| 9 | `RamSourcePlugin`, `FrameColumnsPlugin` and `gt_playtest`'s `AgentPlaytestPlugin` (native only, `main.rs`) | Its `start_ram_fill` needs `UhdFiles`, which `WorldPlugin::build` inserts; `AgentPlaytestPlugin` adds F12 only with `--agent-playtest`; `FrameColumnsPlugin` does nothing without `--trace-frames`, and otherwise reads `gt_stream`'s `StreamTraffic` (Roadside's `ScanTraffic`; and `GpuScans`' driver reading), `gt_gpu`'s `GpuFrameTime` and `GpuQuality`, and fills its columns in `Last` after `StreamSystems`, before `gt_playtest`'s `FrameTraceSystems` |
+| 9 | `FrameColumnsPlugin` and `gt_playtest`'s `AgentPlaytestPlugin` (native only, `main.rs`) | `AgentPlaytestPlugin` adds F12 only with `--agent-playtest`; `FrameColumnsPlugin` does nothing without `--trace-frames`, and otherwise reads `gt_stream`'s `StreamTraffic` (Roadside's `ScanTraffic`; and `GpuScans`' driver reading), `gt_gpu`'s `GpuFrameTime` and `GpuQuality`, and fills its columns in `Last` after `StreamSystems`, before `gt_playtest`'s `FrameTraceSystems` |
 
 ```mermaid
 flowchart LR
-    RAMSRC["register_ram_source"] --> DEF["DefaultPlugins + 32-128 MiB blocks"]
+    RAMSRC["RamFillPlugin"] --> DEF["DefaultPlugins + 32-128 MiB blocks"]
     DEF --> OPT["LaunchOptions"]
     OPT --> GPU["GpuScansPlugin"]
     GPU --> RT["RenderTuningPlugin"]
     RT --> ST["states + PreloadedAssets"]
     ST --> SIX["Audio, World, Player, Zone, Ui, Save"]
     SIX --> KEYS["toggle_pause, pause menu"]
-    KEYS --> RAMPL["RamSourcePlugin"]
 ```
 
 ### 2.2 The state machine
@@ -200,7 +199,7 @@ Two consequences follow everywhere in the code:
    - `canopy::pin_tree_scans` pins the three tree scans in `GpuScans`
      (`canopy.rs:345-349`);
    - `prepare_saves` (`save/mod.rs`: moves a pre-slot `progress.txt` into the
-     autosave slot) and `start_ram_fill` (`ram_source.rs:229`).
+     autosave slot) and `gt_stream`'s `start_ram_fill` (it reads `UhdFiles`, which `WorldPlugin::build` inserts).
 2. `OnEnter(AppState::Loading)` spawns the hangar backdrop, titles and an idle
    stalker (`ui/splash.rs:33-36`); the splash is silent (no entity sounds yet).
 3. Every Loading frame `finish_loading` (`ui/splash.rs:217`):
@@ -231,25 +230,25 @@ the landscape (`world/mod.rs:413-415`).
 2. `OnExit(Loading)` despawns everything tagged `DespawnOnExit(Loading)`.
 3. `OnEnter(InGame)` runs the world, player, zone, ambience and HUD spawns,
    `estimate_scans` (`gpu_scans/streaming.rs`, every scan sized as its file
-   length x `StreamRules::bytes_per_file_byte` 1.65 until measured) and `spawn_curtain` (`ui/curtain.rs:56`), a
+   length x `StreamRules::bytes_per_file_byte` 1.65 until measured) and `spawn_curtain` (`ui/curtain.rs`), a
    full-screen node at `GlobalZIndex(i32::MAX)`.
-4. The curtain (`lift_curtain`, `ui/curtain.rs:93`) stays while any of these is
-   busy (`:111`):
-   - **the pipeline backlog**: a render-world system,
-     `publish_pipeline_backlog` (`curtain.rs:42-50`), writes
-     `PipelineCache::waiting_pipelines().count()` into an `Arc<AtomicUsize>`
-     the main world reads;
+4. The curtain (`lift_curtain`, `ui/curtain.rs`) stays while any of these is
+   busy:
+   - **the pipeline backlog**: `gt_gpu`'s `PipelineBacklogPlugin`
+     (added by `CurtainPlugin`; its render-world system writes
+     `PipelineCache::waiting_pipelines().count()` into a shared atomic) gives
+     the main world `PipelineBacklog::pending()`;
    - **`PlantsGrowing`** (`world/plants.rs:551`), true while a streamed tile
      still has plants to grow or spawn;
    - **`!GpuScans::settled()`**: a scan loading, or a pinned tree not yet on
      the GPU.
-5. Once all have been idle for `SETTLE_SECONDS` 0.4 s, or the curtain has shown
-   `MAX_SECONDS` 12 s, it despawns, calls `GpuScans::entered()` and logs
-   `Entered the Zone` (`:113-117`).
+5. Once all have been idle for `WARM_UP.settle_s` 0.4 s, or the curtain has shown
+   `WARM_UP.max_s` 12 s (`gt_gpu::WarmUp::step`), it despawns, calls
+   `GpuScans::entered()` and logs `Entered the Zone`.
 
 **Why a curtain.** It hides shader compilation, first-frame spawn hitches, the
-trees' scan uploads and the plants filling in (`curtain.rs:1-4`); the 12 s cap
-means "never hold the player longer than this" (`:21-22`). `entered()` also
+trees' scan uploads and the plants filling in (`curtain.rs`'s module doc); the 12 s cap
+means "never hold the player longer than this" (`WARM_UP`). `entered()` also
 ends the cautious admission mode (section 3.3): only `lift_curtain` calls it.
 
 ## 3. Memory: RAM fill, GPU scan budget, recovery, GPU tier
@@ -273,36 +272,36 @@ flowchart LR
 
 | Step | Code | What happens |
 |---|---|---|
-| Register | `register_ram_source` (`assets/ram_source/reader.rs:23`) | Makes a `Dir`, registers source `ram` backed by `RamOrDisk`, inserts `RamDir` |
-| Measure | `start_ram_fill` → `RamFill::start` (`ram_source.rs:229, 92`) → `measure_files` on the IO pool (`:291`) | Every file of `UhdFiles` is opened and seeked to its end; reads start only once every length is known (`:90-91`) |
-| Read | `collect_ram_files` (`:235`, Update while Loading) → `start_reads` (`:132`) | Up to `READS_IN_FLIGHT` = 4 reads; each must pass `fits_in_ram(available, in_flight, len)` (`:254`) |
-| Stop | `leave_rest_on_disk` (`:164`) | The first file that does not fit ends the fill; the rest is logged as left on disk |
-| Insert | `read_file` (`:326`) | Exact-size `Vec`, `read_exact`, `Dir::insert_asset` without a copy |
-| Done | `is_full()` (`:99`) | Logs `Read N UHD files (X GB) into RAM in S s`; the splash waits for it |
-| Serve | `RamOrDisk::reader_for` (`reader.rs:54`) | RAM if the file is there, otherwise `assets/`; a RAM file takes its `.meta` from RAM too |
+| Register | `RamFillPlugin::build` (`gt_stream`, `plugin/ram/reader.rs`) | Makes a `Dir`, registers source `ram` backed by `RamOrDisk`, inserts `RamDir` |
+| Measure | `start_ram_fill` → `RamFill::start` (`gt_stream`, `plugin/ram.rs`) → `measure_files` on the IO pool | Every file of `UhdFiles` is opened and seeked to its end; reads start only once every length is known |
+| Read | `collect_ram_files` (Update while Loading) → `start_reads` | Up to `reads_in_flight` = 4 reads; each must pass `fits_in_ram(available, in_flight, len, headroom)` |
+| Stop | `leave_rest_on_disk` | The first file that does not fit ends the fill; the rest is logged as left on disk |
+| Insert | `read_file` | Exact-size `Vec`, `read_exact`, `Dir::insert_asset` without a copy |
+| Done | `is_full()` | Logs `Read N UHD files (X GB) into RAM in S s`; the splash waits for it |
+| Serve | `RamOrDisk::reader_for` (`reader.rs`) | RAM if the file is there, otherwise `assets/`; a RAM file takes its `.meta` from RAM too |
 
 **Why.**
 
 - **No file is opened during play.** UHD files are "read from `assets/` once
   behind the splash while the machine has RAM to spare, so later loads decode
-  from memory" (`ram_source.rs:1-3`).
-- **4 GiB headroom** (`RAM_HEADROOM`, `:34-39`). The game's RAM grows up to
+  from memory" (`gt_stream`'s `plugin/ram.rs`).
+- **4 GiB headroom** (`RamFillPlugin::headroom_bytes`). The game's RAM grows up to
   3.2 GiB after the fill (peak RSS 11.7 GiB after a fill that ended near
   8.5 GiB); less headroom would push a tight host into swap or the OOM killer.
-- **Linux only checks `MemAvailable`** (`:258-274`). Linux kills a process that
+- **Linux only checks `MemAvailable`** (`available_ram`). Linux kills a process that
   runs out of memory; Windows and macOS page out, so the fill reads everything
   there.
 - **Four reads at once**, because each open file holds an 8 MiB read pipe
-  (`:31`).
+  (`reads_in_flight`).
 - **Exact-size buffers**, because `read_to_end` could keep up to twice the
-  file's size in RAM (`:323-325`).
+  file's size in RAM (`read_file`).
 - **`RamOrDisk` falls back to disk**, so a `ram://` path loads whether or not
-  the fill reached it (`reader.rs:1-4, 50-53`).
+  the fill reached it (`reader.rs`).
 
 **Fill order is gameplay order.** `UhdFiles` (`world/mod.rs:322-333`) lists
 the trees, then the plants, then the sites nearest the hangar, and the fill
 stops at the first file that does not fit. A missing file fails the whole
-fill and with it the splash (`measure_files` uses `?`, `ram_source.rs:296`).
+fill and with it the splash (`measure_files` uses `?`).
 
 ### 3.2 `GpuScans`: which scans may be on the GPU
 
@@ -623,8 +622,8 @@ flowchart LR
 | Constant | Value | Where |
 |---|---|---|
 | `DEFAULT_VRAM_GB` | 6.0 | `launch.rs:10` |
-| `READS_IN_FLIGHT` | 4 | `ram_source.rs:32` |
-| `RAM_HEADROOM` | 4 GiB | `ram_source.rs:39` |
+| `RamFillPlugin::reads_in_flight` | 4 | `gt_stream` `plugin/ram.rs` (default) |
+| `RamFillPlugin::headroom_bytes` | 4 GiB | `gt_stream` `plugin/ram.rs` (default) |
 | `StreamRules::keep_seconds` | 120 | `gt_stream` `ledger.rs` (defaults; pinned by `gpu_scans.rs`) |
 | `UPLOAD_LEAD` | 40 m | `gpu_scans.rs` |
 | `StreamRules::margin_gb` | 0.5 | `gt_stream` `ledger.rs` |
@@ -1125,7 +1124,7 @@ The fragment (`terrain.wesl:615-825`):
 **Why a masked distance fog.** It rolls the low ground into a cloud shelf while
 the ridges stay crisp; re-enabling the material's own fog bypasses the mask and
 washes the ridges out. `map_mean` reads each map's 1x1 mip, so "no per-map
-constant has to be kept in step with the bake" (`layers.wesl:31-33`).
+constant has to be kept in step with the bake" (`gt_surface`'s `plugin/layers.wesl:31-33`).
 
 ### 5.9 The pit roads and the cut scans
 
@@ -1752,7 +1751,7 @@ The reasons, where the code gives them:
   once, later *(inferred)*. Hence `Tonemapping::None`, `DebandDither::Disabled`,
   `Msaa::Off`, and the player's camera's `Exposure`, copied each frame by
   `steer_reflection_probe`: the player's exposure follows the clock and the
-  clouds (EV 9 at night to 13 by day, `weather.rs`), and faces baked at a fixed
+  clouds (EV 9 at night to 13 by day, `gt_atmos`), and faces baked at a fixed
   EV 13 would mirror the night up to 16 times too dark. The cameras have no `Atmosphere` or fog, are
   cleared to `Color::NONE`, and so leave alpha 0 where nothing was drawn: the
   shaders mix the faces over the lit surface by that alpha, and the environment
@@ -1824,8 +1823,8 @@ file (`GOLDEN_SPHERE_UHD`, with the generated scan's four knobs laid back onto
 the ball by `tools/smooth_golden_sphere.py`, 1.97 M triangles, one 8192 px BC7 KTX2 texture, 70 MB,
 138 MB measured on the GPU) is listed only on Exceptional and Ultra GPUs, last in
 `UhdFiles` (`list_uhd_sphere`): the list is built with the plugin, before the
-tier is known, so after PreStartup settles it, a `Startup` system ordered before
-`start_ram_fill` appends it. Last, because `prefill_scans` takes the first file
+tier is known, so after PreStartup settles it, a `PreStartup` system ordered after
+`settle_gpu_tier` appends it, before `gt_stream`'s `Startup` fill reads the list. Last, because `prefill_scans` takes the first file
 that fits: the scans every tier shows come first.
 
 **What it costs.** Measured beside the Sphere on the 6 GB RTX 2060 (playtest
@@ -1840,12 +1839,12 @@ frame) and Strong measures 26 to 28 at full clocks; the numbers are in
 Bone animation was the next CPU cost: `animate_targets` evaluated every bone
 of every rig each frame, 1.7 ms on a Zone walk, though the guards and
 townsfolk were out of sight. It skips a bone only when its player lacks an
-`AnimationGraphHandle`, so `render/rigs.rs` takes that handle away while none
-of the rig's skinned meshes is in a view: `note_seen_rigs` (PostUpdate, after
+`AnimationGraphHandle`, so `gt_anim::UnseenRigPlugin` takes that handle away while none
+of the rig's skinned meshes is in a view: `note_seen_rigs` (`UnseenRigSystems::Note`, PostUpdate, after
 `CheckVisibility` and `CheckLightVisibility`, so a rig whose shadow shows still
 counts) reads each mesh's first joint's `AnimatedBy`, then
 `townsfolk::share_sight_with_leaders` marks the near rig a seen far model
-copies, then `freeze_unseen_rigs` swaps the handle into `UnseenRig` and back.
+copies (between the two sets), then `freeze_unseen_rigs` (`UnseenRigSystems::Freeze`) swaps the handle into `UnseenRig` and back.
 The change takes effect at the next frame's animation, so a rig entering view
 holds its last pose for one frame. A player no skinned mesh maps to always
 runs. 0.10 ms after (2026-11-30).
@@ -2161,7 +2160,7 @@ backward travel. A large teleport does not become a stride. After
 stalker-only spine and preserves its raw clip rotation for paused/culled
 frames; then `plant_stalker_feet` follows each stance ankle's contact
 on terrain or the posed, possibly moving, supporting collider. Its two-bone
-solve limits correction and reach, and adds a phase-bounded 7 cm maximum
+solve (`gt_anim::solve_leg` and `turn_joints`, with Roadside's 18 cm reach) limits correction and reach, and adds a phase-bounded 7 cm maximum
 mud lift to the swing foot without changing stance anchors. A stop fades stride anchors across the clip
 blend before replanting from settled idle; a new stride likewise waits for its
 blend before acquiring anchors. It stands aside for prone, crawl, jump, climb,
@@ -2496,21 +2495,26 @@ without directly emitting an impact.
 
 ### 8.1 The atmosphere chain
 
-`WorldPlugin` runs one `Update` chain under Running:
+`gt_atmos`'s `AtmosSystems::Sky` set (`advance_clock`, `blow_wind`,
+`light_the_sky`, chained) runs under Running, after `sky::set_clock_rate`
+(the T key). `WorldPlugin` runs one `Update` chain under Running after the set:
 
 ```mermaid
 flowchart LR
-    C["advance_clock"] --> W["blow_wind"] --> PL["bend_plants and canopy motion"]
-    PL --> L["light_the_sky"] --> SV["survey_around_stalker"] --> OR["offer_rescue"]
+    R["set_clock_rate"] --> C["advance_clock"] --> W["blow_wind"] --> L["light_the_sky"]
+    L --> PL["sway_full_plants"] --> SV["survey_around_stalker"] --> OR["offer_rescue"]
     OR --> GF["update_ground_fog"] --> TF["follow_terrain_fog"] --> DF["update_distance_fog"] --> CU["update_cutaway"]
 ```
 
-`update_ground_fog` must follow `light_the_sky`: it reads the exposure the sky
-just set, so the fog is lit for the same frame as everything else.
+`bend_plants` runs after the set too, but paused as well. `update_ground_fog`
+must follow `light_the_sky`: it reads the exposure the sky just set, so the fog
+is lit for the same frame as everything else. `light_the_sky` lights only the
+cameras marked `SkyCamera`: the player's camera has it, `world/indoors.rs` takes
+it off in an interior and gives it back on leaving.
 
 ### 8.2 Weather is a function of the clock
 
-- `WorldClock` holds hours. `Weather::at(clock)` is rebuilt **every frame** as a
+- `WorldClock` holds hours. `Atmos::weather(&clock)` is rebuilt **every frame** as a
   pure function of the day number and the hour, so the save only stores hours
   (section 4) and a reload shows the same sky.
 - The first day is forced `Humid`; a new run starts at 06:15, so the first
@@ -2518,7 +2522,7 @@ just set, so the fog is lit for the same frame as everything else.
 - Humidity follows the Magnus formula from the day's temperature and dew point;
   fog density is `smoothstep(0.84, 0.995, humidity)`.
 - Two days blend across midnight, so the weather never jumps.
-- **Wind** (`blow_wind`): `velocity = veer.rotate(weather.wind) x (1 + 2.5 x
+- **Wind** (`gt_atmos::blow_wind`): `velocity = veer.rotate(weather.wind) x (1 + 2.5 x
   gust)`, with the gust and veer redrawn in 24 s slots and eased between them.
   `Wind` feeds the plants' `ShaderBuffer`, the crowns, the stalker's coat, the
   fog drift and the clouds.
@@ -2529,7 +2533,7 @@ can't drift or desynchronise between systems, and time-lapse (T, 40x) is free.
 ### 8.3 `light_the_sky`
 
 - The sun runs along a latitude of 50 deg. `RAW_SUNLIGHT` scales by elevation,
-  cloud cover and haze. The moon is `MOON_LUX` 1,800, much brighter than a real
+  cloud cover and haze. The moon is `sky.rs`'s `MOON_LUX` 1,800, much brighter than a real
   moon, so that nights stay playable.
 - Only one shadow-casting directional light at a time: the sun by day, the moon
   by night.
@@ -2617,7 +2621,7 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 
 | Group | Schedule, gate | Order |
 |---|---|---|
-| `reset_waves` (after `RestoreProgress`, before `launch_machines`) -> `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> (march_machines -> take_machines -> power_down_machines) -> keep_* -> fell_downed), dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, a machine is marched, then judged by the anomalies (`take_machines`), then stopped at the wall or when boxed in (`power_down_machines`) so a wreck an anomaly made wins over an ordinary stop (`machine_steps`, `world/wildlife.rs`), and `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
+| `reset_waves` (after `RestoreProgress`, before `launch_machines`) -> `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> (march_machines -> take_machines -> power_down_machines) -> keep_* -> fell_downed), dress_swarms -> buzz_swarms)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, a machine is marched, then judged by the anomalies (`take_machines`), then stopped at the wall or when boxed in (`power_down_machines`) so a wreck an anomaly made wins over an ordinary stop (`machine_steps`, `world/wildlife.rs`), and `launch_machines` waits for `SavedProgress` to be gone; the blasts (`gt_vfx`'s `VfxSystems`: `set_off_blasts -> give_off_wisps -> burn_blasts`, a set ordered `.after(fell_downed).before(pose_wildlife)` in `world/mod.rs` and gated on `Running`) read this frame's `Blast` messages from `fell_downed` |
 | `animate_dogs` -> Bevy `AnimationSystems` -> `pose_dogs` -> `ground_fallen_dogs` | PostUpdate, InGame, before transform propagation | After mutant movement and downing: playback follows accepted travel; living and frozen fallen skins are grounded after the clip is evaluated |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
 | `move_guards` (`guards::add_guards`, after `NpcSystems`) -> `animate_guards` (`WorldPlugin`); townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running (`NpcSystems` and `guards::GuardSystems` both) | the guards' motor and clips run after `gt_npc` steered their beats this frame (`world/mod.rs`, `guards.rs`) |
@@ -2795,8 +2799,8 @@ flowchart LR
     GUN["fire_turrets"] -->|"hit"| DW
     DW --> FD["fell_downed: fall, lie, sink, despawn"]
     FD -->|"Downed::shot, first frame"| BL["Blast message"]
-    BL --> SO["set_off_blasts: flash + particles under a BlastRoot"]
-    SO --> BU["burn_blasts: age, swap stage materials, despawn at 9.5 s"]
+    BL --> SO["gt_vfx set_off_blasts: flash + particles under a BlastRoot"]
+    SO --> BU["gt_vfx burn_blasts: age, swap stage materials, despawn at 9.5 s"]
     BL --> BOOM["audio/blasts.rs: play_blast_sounds"]
 ```
 
@@ -2806,10 +2810,10 @@ flowchart LR
   come to rest.
 - **Why entity particles from one `BlastKit`.** Bevy 0.20 has no built-in
   particle system and the project adds no crates for one. About 70 parts per
-  blast share two meshes and a handful of materials (`prepare_blast_kit` on
-  entering the game), so a blast adds no assets; a fireball or smoke puff
+  blast share two meshes and a handful of materials (`gt_vfx`'s kit, made at
+  `Startup`), so a blast adds no assets; a fireball or smoke puff
   changes look by swapping to the next stage's material as it ages. The parts
-  are rolled from the blast's position with `lattice_hash`, deterministic like
+  are rolled from the blast's position with `gt_vfx`'s copy of `lattice_hash`, deterministic like
   everything else in the world.
 - **Why glow is lit black with additive blending.** An unlit material shows
   its black base colour alone; a lit, black, matte one with an emissive adds
@@ -3611,8 +3615,9 @@ the layers, set the exposure and clear the fogs in place, and give everything
 back on removal. The fogs stay on the camera because the fog pass's
 pipelines are specialised to the view's bind group layout: removing
 `DistanceFog` mid-scene drew `ground_fog_pipeline` against a layout without
-it and failed validation. `light_the_sky`, `update_ground_fog` and
-`update_distance_fog` filter `Without<Indoors>`.
+it and failed validation. `light_the_sky` lights only the `SkyCamera`
+camera (`world/indoors.rs` takes the marker off and gives it back);
+`update_ground_fog` and `update_distance_fog` filter `Without<Indoors>`.
 
 The collectible spheres are not the hangar showcase (section 6.8): don't
 conflate them. `ZoneRun.artifacts_collected` is still never incremented.
@@ -3808,10 +3813,12 @@ The guns do the same through `companion_target`: Arthur is a `Target` with `who:
 Some(Who::Arthur)` anywhere in the Zone on foot (commit `532669f`).
 
 **Vehicle wreck deformation is pure math over cloned vertex data.**
-`zone/wreck.rs` (plan `2026-12-01-zone-vehicle-wrecks`, task 1; run by
-`wreckage.rs` since task 3) holds the four primitives of design 4 (`squash`, `twist`, `sag`, `scorch`),
-`Deformation::choose(kind, &Encounter)` (an exhaustive match over
-`AnomalyKind`, so a new kind must decide) and `VertexData`. Every deformation
+`gt_vfx` (plan `2026-12-01-zone-vehicle-wrecks`, task 1, moved there by
+`2026-12-09-vfx-from-roadside`; run by `wreckage.rs` since task 3) holds the four primitives of design 4
+(`squash`, `twist`, `sag`, `scorch`), `Deformation` and `VertexData`; `zone/wreck.rs` keeps
+`choose(kind, &Encounter)` (an exhaustive match over
+`AnomalyKind`, so a new kind must decide) and `Encounter`, and `zone/wreck_trace.rs` is the golden
+trace that proves the move. Every deformation
 is a function of one point and a `progress` from 0 to 1 (the gravity plane
 descends, the twist angle and sag depth grow linearly, the scorch fades in), so
 the animation and the final wreck are the same call. Normals and tangents are
@@ -3824,9 +3831,9 @@ leaves alone is returned bit for bit, positions, normals and tangents, which is
 what lets a static wreck share its untouched parts and lets a test assert
 "unchanged outside the footprint" with `==`. `deformed_mesh(&Mesh, ..)` takes
 the shared source by reference and returns a clone, so two vehicles of one
-model never write through the loaded asset (test
-`two_vehicles_sharing_a_source_mesh_leave_it_as_loaded`). The mesh's own
-transform under the vehicle root is passed as `to_hull`, because a child mesh's
+model never write through the loaded asset (`gt_vfx`'s test
+`two_copies_of_one_source_mesh_leave_it_as_loaded`). The mesh's own
+transform under the vehicle root is passed as `to_bounds`, because a child mesh's
 vertices are not in hull space (wheels sit at their axle centres). The same seed
 bends the same way, so a save keeps the encounter, never vertices. Cost, for
 the later tasks: about seven evaluations of the deformation per vertex.

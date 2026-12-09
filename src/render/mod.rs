@@ -1,21 +1,18 @@
 //! Render tuning that keeps the CPU from holding the GPU back, rigs out of
-//! sight from costing bone animation, the sun's shadows within the time the
-//! GPU has per frame (`governor`, on `gt_gpu`), how finely the ground's and
-//! hangar's surfaces are drawn (`surfaces`), and the start-up GPU check.
+//! sight from costing bone animation (`gt_anim::UnseenRigPlugin`), the sun's
+//! shadows within the time the GPU has per frame (`governor`, on `gt_gpu`),
+//! how finely the ground's and hangar's surfaces are drawn (`surfaces`), and
+//! the start-up GPU check.
 
-use bevy::camera::visibility::VisibilitySystems;
-use bevy::light::SimulationLightSystems;
 use bevy::light::cluster::GlobalClusterSettings;
 use bevy::prelude::*;
 
 mod governor;
-mod rigs;
 mod surfaces;
 
 pub(crate) use governor::{BALANCED, LADDER, ShadowGovernorPlugin};
-pub(crate) use rigs::{SeenRigs, freeze_unseen_rigs, note_seen_rigs};
+pub use gt_surface::{SurfaceDetail, SurfaceKey};
 pub(crate) use surfaces::choose_surfaces;
-pub use surfaces::{SurfaceDetail, SurfaceKey};
 
 /// Tunes Bevy's renderer once its plugins are built.
 pub struct RenderTuningPlugin;
@@ -24,15 +21,13 @@ impl Plugin for RenderTuningPlugin {
     fn build(&self, app: &mut App) {
         // The governor adds `RenderDiagnosticsPlugin`: GPU timestamps per
         // render pass, the GPU time each frame takes (`gt_gpu::GpuFrameTime`).
-        app.add_plugins((ShadowGovernorPlugin, surfaces::SurfaceDetailPlugin));
-        // Once every view, the shadow cascades included, has marked what it sees.
-        app.init_resource::<SeenRigs>().add_systems(
-            PostUpdate,
-            (note_seen_rigs, freeze_unseen_rigs)
-                .chain()
-                .after(VisibilitySystems::CheckVisibility)
-                .after(SimulationLightSystems::CheckLightVisibility),
-        );
+        app.add_plugins((
+            ShadowGovernorPlugin,
+            surfaces::SurfaceDetailPlugin,
+            // Rigs no view sees (the shadow cascades included) lend their graphs aside.
+            gt_anim::UnseenRigPlugin,
+            gt_surface::SurfacePlugin,
+        ));
     }
 
     // Plugins finish in the order they were added, so `PbrPlugin::finish` has

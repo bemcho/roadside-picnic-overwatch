@@ -1,6 +1,10 @@
 //! World environment: terrain, lighting, atmosphere, ambience.
 
+#[cfg(test)]
+mod atmos_trace;
 mod base;
+#[cfg(test)]
+mod blast_trace;
 mod borscht;
 mod canopy;
 mod collision;
@@ -9,7 +13,6 @@ mod crush;
 pub(crate) mod dressing;
 #[cfg(test)]
 mod dump;
-mod explosions;
 mod footing;
 mod golden_sphere;
 mod ground_fog;
@@ -37,6 +40,7 @@ mod scenery;
 mod shroud;
 mod site_covers;
 mod sites;
+mod sky;
 mod surface_sync;
 mod terrain;
 mod terrain_material;
@@ -46,7 +50,6 @@ mod tree_fall;
 mod trees;
 mod turrets;
 mod water;
-mod weather;
 mod wildlife;
 
 pub(crate) use base::{ArtifactDisplay, parked_car};
@@ -75,13 +78,15 @@ pub(crate) use dump::{
     Ground, grade, in_yard, metal_distance, near_site, polyline_distance, seeded_clearance_pillars,
     zone_footprints,
 };
-pub(crate) use explosions::Blast;
 pub(crate) use footing::contact_under;
 pub use footing::{Footing, Underfoot, footing_under};
 pub(crate) use golden_sphere::{SPHERE_LAYER, SPHERE_SHADOW_LAYER};
 pub(crate) use ground_fog::{
     CAMERA_FAR, VAPOR_SOURCES, VaporFog, camera_distance_fog, camera_fog, fog_tendency,
 };
+pub(crate) use gt_atmos::SkySun as Sun;
+pub use gt_atmos::{Sky, Weather, Wind, WorldClock};
+pub(crate) use gt_vfx::{Blast, Smoulder};
 pub(crate) use helicopters::Helicopter;
 #[cfg(test)]
 pub(crate) use hydrology::SWAMP;
@@ -118,16 +123,13 @@ pub(crate) use terrain::{MeshPatch, TILE_RADIUS, TILE_SIZE};
 pub(crate) use townsfolk::BODY as TOWNSFOLK_BODY;
 pub(crate) use townsfolk::Pedestrian;
 pub(crate) use turrets::{Gun, GunSound};
-pub use weather::{Sky, Weather, Wind, WorldClock};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use wildlife::placing;
 pub(crate) use wildlife::{CreatureSound, Cue as CreatureCue, Kind as CreatureKind};
 pub(crate) use wildlife::{FLY_DAYLIGHT, Swarm};
 
 use bevy::app::AnimationSystems;
-use bevy::camera::visibility::{RenderLayers, VisibilityRange};
-use bevy::light::atmosphere::ScatteringMedium;
-use bevy::light::{Atmosphere, SunDisk, light_consts::lux};
+use bevy::camera::visibility::VisibilityRange;
 use bevy::prelude::*;
 use bevy::render::RenderApp;
 use bevy::render::mesh::allocator::MeshAllocatorSettings;
@@ -136,7 +138,6 @@ use bevy::transform::TransformSystems;
 use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets::UhdFiles;
-use crate::render;
 use crate::render::SurfaceDetail;
 use crate::states::{AppState, InGamePhase};
 
@@ -145,9 +146,6 @@ use landscape::{Landscape, LandscapeSource, prepare_landscape, stream_ground_det
 use scenery::{Scenery, stream_scenery};
 use terrain_material::{TerrainMaterial, load_terrain_material, mipmap_filtered_textures};
 use water::WaterMaterial;
-
-/// Atmosphere density relative to Earth; thicker air reads as Zone haze.
-const HAZE: f32 = 2.5;
 
 const MIB: u64 = 1024 * 1024;
 
@@ -158,14 +156,6 @@ pub struct WorldPlugin;
 /// Root marker for everything spawned by this plugin's OnEnter.
 #[derive(Component)]
 struct WorldRoot;
-
-/// Directional light standing in for the sun; its translation points at it.
-#[derive(Component)]
-pub(crate) struct Sun;
-
-/// Dim, cool directional light for the full moon, opposite the sun.
-#[derive(Component)]
-struct Moon;
 
 #[derive(Resource)]
 struct LandscapeMaterials {
@@ -179,6 +169,7 @@ impl Plugin for WorldPlugin {
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
             render_app.insert_resource(mesh_allocator_settings());
         }
+        let terrain = Terrain::new();
         app.add_plugins((
             MaterialPlugin::<TerrainMaterial>::default(),
             MaterialPlugin::<WaterMaterial>::default(),
@@ -186,6 +177,7 @@ impl Plugin for WorldPlugin {
             MaterialPlugin::<ramp_cut::RampCutMaterial>::default(),
             MaterialPlugin::<plants::PlantMaterial>::default(),
             MaterialPlugin::<wildlife::ColloidMaterial>::default(),
+            gt_atmos::AtmosPlugin::new(sky::atmos()),
             ground_fog::GroundFogRenderPlugin,
             shroud::ShroudPlugin,
             turrets::TurretPlugin,
@@ -195,14 +187,18 @@ impl Plugin for WorldPlugin {
         .add_observer(indoors::go_indoors)
         .add_observer(indoors::go_outdoors)
         .init_asset::<Landscape>()
-        .init_resource::<Terrain>()
+        .insert_resource(terrain.clone())
+        // The ground a blast's sparks and shards meet is the drawn surface; the clone shares
+        // the open ground's caches.
+        .add_plugins(gt_vfx::VfxPlugin::new(move |[x, z]| {
+            terrain.mesh_height_at(Vec2::new(x, z))
+        }))
         .init_resource::<crush::Trampled>()
         .init_resource::<PlantsGrowing>()
         .init_resource::<VaporFog>()
         .init_resource::<RescueMenu>()
         .insert_resource(UhdFiles(uhd_files()))
         .add_message::<tree_fall::TreeBreak>()
-        .add_message::<Blast>()
         .add_systems(
             Startup,
             (
@@ -227,7 +223,7 @@ impl Plugin for WorldPlugin {
             OnEnter(AppState::InGame),
             (
                 (canopy::prepare_canopy_materials, spawn_world).chain(),
-                (weather::start_clock, spawn_sky).chain(),
+                (gt_atmos::start_clock, sky::spawn_sky).chain(),
                 places::start_survey,
                 base::spawn_base,
                 (
@@ -247,7 +243,6 @@ impl Plugin for WorldPlugin {
                 rocks::spawn_rocks,
                 guards::spawn_guards,
                 (helicopters::spawn_helicopters, rescue::spawn_rescue),
-                explosions::prepare_blast_kit,
                 townsfolk::spawn_townsfolk,
             ),
         )
@@ -266,16 +261,13 @@ impl Plugin for WorldPlugin {
         .add_systems(
             Update,
             plants::bend_plants
-                .after(weather::blow_wind)
+                .after(gt_atmos::AtmosSystems::Sky)
                 .run_if(in_state(AppState::InGame)),
         )
         .add_systems(
             Update,
             (
-                weather::advance_clock,
-                weather::blow_wind,
                 plants::sway_full_plants,
-                weather::light_the_sky,
                 places::survey_around_stalker,
                 places::find_sites.run_if(resource_exists::<places::SitesFound>),
                 rescue::offer_rescue.before(crate::player::move_player),
@@ -287,6 +279,19 @@ impl Plugin for WorldPlugin {
                 base::update_cutaway,
             )
                 .chain()
+                .after(gt_atmos::AtmosSystems::Sky)
+                .run_if(in_state(InGamePhase::Running)),
+        )
+        // The clock, the weather, the wind and the sky's light run while the
+        // game does, the T key's rate first.
+        .configure_sets(
+            Update,
+            gt_atmos::AtmosSystems::Sky.run_if(in_state(InGamePhase::Running)),
+        )
+        .add_systems(
+            Update,
+            sky::set_clock_rate
+                .before(gt_atmos::AtmosSystems::Sky)
                 .run_if(in_state(InGamePhase::Running)),
         )
         .add_systems(
@@ -330,12 +335,6 @@ impl Plugin for WorldPlugin {
                     wildlife::mutant_steps(),
                     (wildlife::dress_swarms, wildlife::buzz_swarms).chain(),
                 ),
-                (
-                    explosions::set_off_blasts,
-                    explosions::smoulder_wrecks,
-                    explosions::burn_blasts,
-                )
-                    .chain(),
                 wildlife::pose_wildlife,
                 (
                     helicopters::fly_helicopters,
@@ -346,6 +345,14 @@ impl Plugin for WorldPlugin {
             )
                 .chain()
                 .before(TransformSystems::Propagate)
+                .run_if(in_state(InGamePhase::Running)),
+        )
+        // Blasts after the creatures a gun brings down, before they are posed.
+        .configure_sets(
+            PostUpdate,
+            gt_vfx::VfxSystems
+                .after(wildlife::fell_downed)
+                .before(wildlife::pose_wildlife)
                 .run_if(in_state(InGamePhase::Running)),
         )
         .add_systems(
@@ -403,10 +410,13 @@ impl Plugin for WorldPlugin {
         .add_systems(
             PostUpdate,
             townsfolk::share_sight_with_leaders
-                .after(render::note_seen_rigs)
-                .before(render::freeze_unseen_rigs),
+                .after(gt_anim::UnseenRigSystems::Note)
+                .before(gt_anim::UnseenRigSystems::Freeze),
         )
-        .add_systems(OnExit(AppState::InGame), despawn_world)
+        .add_systems(
+            OnExit(AppState::InGame),
+            (despawn_world, gt_vfx::clear_blasts),
+        )
         // The guards' beats and their motor, held with the game's pause.
         .configure_sets(
             Update,
@@ -605,51 +615,6 @@ fn spawn_world(
             &canopies,
         );
     });
-}
-
-fn spawn_sky(mut commands: Commands, mut mediums: ResMut<Assets<ScatteringMedium>>) {
-    // Earth-like sky, thickened so the Zone sits in a dusty haze.
-    let medium = mediums.add(ScatteringMedium::earth(256, 256).with_density_multiplier(HAZE));
-    let atmosphere = Atmosphere::earth(medium);
-    let planet_center = Transform::from_xyz(0.0, -atmosphere.inner_radius, 0.0);
-
-    commands
-        .spawn((WorldRoot, Transform::IDENTITY, Visibility::default()))
-        .with_children(|world| {
-            world.spawn((atmosphere, planet_center));
-
-            // Raw (unscattered) sunlight is the input the atmosphere expects;
-            // it reddens and fades both lights near the horizon.
-            let hour = WorldClock::default().hour();
-            world.spawn((
-                Sun,
-                // The Golden Sphere's shadow caster's layer too.
-                RenderLayers::from_layers(&[0, SPHERE_SHADOW_LAYER]),
-                DirectionalLight {
-                    illuminance: lux::RAW_SUNLIGHT,
-                    shadow_maps_enabled: true,
-                    ..default()
-                },
-                SunDisk::EARTH,
-                Transform::from_translation(weather::sun_direction(hour))
-                    .looking_at(Vec3::ZERO, Vec3::Y),
-            ));
-            world.spawn((
-                Moon,
-                DirectionalLight {
-                    illuminance: weather::MOON_LUX,
-                    color: Color::linear_rgb(0.62, 0.74, 1.0),
-                    shadow_maps_enabled: false,
-                    ..default()
-                },
-                SunDisk {
-                    angular_size: 0.0125,
-                    intensity: 1.0,
-                },
-                Transform::from_translation(weather::moon_direction(hour))
-                    .looking_at(Vec3::ZERO, Vec3::Y),
-            ));
-        });
 }
 
 fn despawn_world(mut commands: Commands, roots: Query<Entity, With<WorldRoot>>) {

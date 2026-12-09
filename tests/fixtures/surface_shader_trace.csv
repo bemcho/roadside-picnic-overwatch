@@ -1,0 +1,12 @@
+shader,variant,declarations,fnv64
+terrain,forward,266,77f0b4d14873e39f
+terrain,forward+fog,281,3dc237961368d437
+terrain,prepass,162,8813e79d57ab5642
+terrain,procedural,328,8e45031e61b07cb2
+terrain,procedural prepass,209,53bdb0af29c7e1af
+terrain,unfiltered,328,a7997c96134a9ca3
+cutaway,forward,209,d049d5983afef27e
+cutaway,prepass,105,b462e05f4b0d5eab
+cutaway,procedural,307,fb3f6ace91af64de
+cutaway,procedural prepass,203,c5007563b7bffc8d
+cutaway,unfiltered,307,29561c134a323917

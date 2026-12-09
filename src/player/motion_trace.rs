@@ -25,9 +25,11 @@
 //! comparison is of strings, exact by design: the walker must give the same
 //! `f32`s, to the last bit. Only the [`adapter`] module is ported.
 
+use std::path::Path;
 use std::time::Duration;
 
 use bevy::prelude::*;
+use gt_playtest::golden::{assert_lines_match, print_recording, read_fixture};
 
 use super::camera::stalker_orbit;
 use super::effort::CarryLoad;
@@ -614,37 +616,19 @@ fn scenes() -> Vec<String> {
 #[test]
 #[ignore = "records the fixture; the controller runs it"]
 fn record_motion_trace() {
-    // The harness may have left its own words on the line.
-    println!();
-    for row in scenes() {
-        println!("TRACE motion {row}");
-    }
+    print_recording("motion", scenes());
 }
 
 /// Today's motor against the committed recording, line for line.
 #[test]
 fn motion_trace_matches_the_fixture() {
-    let path = format!(
-        "{}/tests/fixtures/motion_trace.csv",
-        env!("CARGO_MANIFEST_DIR")
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/motion_trace.csv");
+    let recorded = read_fixture(
+        &path,
+        "pwq test --single \"golden baseline before the walker swap\" --nocapture \
+         --ignored record_motion_trace",
     );
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-        panic!(
-            "no motion trace at {path} ({error}). Record it with:\n\
-             pwq test --single \"golden baseline before the walker swap\" --nocapture \
-             --ignored record_motion_trace"
-        )
-    });
-    let recorded: Vec<&str> = text.lines().collect();
-    let replayed = scenes();
-    for (line, (golden, new)) in recorded.iter().zip(&replayed).enumerate() {
-        assert_eq!(new, golden, "motion_trace.csv, line {}", line + 1);
-    }
-    assert_eq!(
-        replayed.len(),
-        recorded.len(),
-        "the lines of motion_trace.csv"
-    );
+    assert_lines_match("motion_trace.csv", &recorded, &scenes());
 }
 
 fn find<'a>(scenes: &'a [Scene], name: &str) -> &'a Scene {

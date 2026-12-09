@@ -27,6 +27,8 @@
 //! [`camera_app`] and [`act`] are ported.
 
 use std::f32::consts::PI;
+use std::iter;
+use std::path::Path;
 use std::time::Duration;
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
@@ -35,6 +37,7 @@ use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorOptions, PrimaryWindow, WindowResolution};
 use gt_map::FullMapOpen;
+use gt_playtest::golden::{assert_rows_match, parse_rows, print_recording, read_fixture};
 
 use super::Player;
 use super::camera::{
@@ -686,10 +689,10 @@ fn near(what: &str, frame: usize, old: f32, new: f32, tolerance: f32) -> Result<
 #[ignore = "records the fixture; the controller runs it"]
 fn record_camera_trace() {
     let (rows, phases) = recording();
-    println!("TRACE camera {HEADER}");
-    for row in &rows {
-        println!("TRACE camera {}", row.csv());
-    }
+    print_recording(
+        "camera",
+        iter::once(HEADER.to_string()).chain(rows.iter().map(Row::csv)),
+    );
     println!("TRACE camera-frames {}", rows.len());
     for (name, first) in phases {
         println!("TRACE camera-step {first} {name}");
@@ -701,45 +704,34 @@ fn record_camera_trace() {
 /// must stay within [`compare`]'s tolerances.
 #[test]
 fn camera_trace_matches_the_fixture() {
-    let path = concat!(
+    let path = Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/camera_trace.csv"
-    );
-    let text = std::fs::read_to_string(path).unwrap_or_else(|error| {
-        panic!(
-            "no camera trace at {path} ({error}). Record it with:\n\
-             pwq test --single \"golden baseline before the gt_camera swap\" --nocapture --ignored \
+    ));
+    let recorded = parse_rows(
+        "camera_trace.csv",
+        &read_fixture(
+            path,
+            "pwq test --single \"golden baseline before the gt_camera swap\" --nocapture --ignored \
              record_camera_trace\n\
-             grep -h '^TRACE camera ' <job log> | cut -d' ' -f3- > tests/fixtures/camera_trace.csv"
-        )
-    });
-    let mut lines = text.lines().filter(|line| !line.trim().is_empty());
-    assert_eq!(
-        lines.next(),
-        Some(HEADER),
-        "the fixture's header line, at {path}"
+             grep -h '^TRACE camera ' <job log> | cut -d' ' -f3- > tests/fixtures/camera_trace.csv",
+        ),
+        HEADER,
+        Row::from_csv,
     );
-    let recorded: Vec<Row> = lines
-        .map(|line| {
-            Row::from_csv(line).unwrap_or_else(|| panic!("a malformed camera trace row: {line:?}"))
-        })
-        .collect();
-    let replayed = trace();
-    assert_eq!(
-        recorded.len(),
-        replayed.len(),
-        "frames replayed against the recording at {path}"
+    assert_rows_match(
+        "camera_trace.csv",
+        &recorded,
+        &trace(),
+        |golden, replayed| {
+            // The one accepted difference: the cursor is free while the cut scene
+            // holds the rig (see [`CURSOR_FREED_FRAMES`]).
+            let mut golden = golden.clone();
+            if CURSOR_FREED_FRAMES.contains(&golden.frame) {
+                golden.grab = "None".to_string();
+                golden.visible = true;
+            }
+            compare(&golden, replayed)
+        },
     );
-    for (golden, replayed) in recorded.iter().zip(&replayed) {
-        // The one accepted difference: the cursor is free while the cut scene
-        // holds the rig (see [`CURSOR_FREED_FRAMES`]).
-        let mut golden = golden.clone();
-        if CURSOR_FREED_FRAMES.contains(&golden.frame) {
-            golden.grab = "None".to_string();
-            golden.visible = true;
-        }
-        if let Err(difference) = compare(&golden, replayed) {
-            panic!("camera trace differs from {path}: {difference}");
-        }
-    }
 }
