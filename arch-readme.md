@@ -138,11 +138,11 @@ and writes nothing.
 ### Template crates
 
 `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`, `gt_settings`,
-`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path` and
+`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream` and
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "41130bcc2d184e5dff8fcbce6fea5986ce1c734c"` (tagged
-`roadside-pin-2026-12-09-3` there, so it stays reachable). `gt_settings` owns
+`rev = "351d1d0802d276040ad8556e58b508401dadda40"` (tagged
+`roadside-pin-2026-12-09-4` there, so it stays reachable). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
@@ -164,11 +164,15 @@ the stalker's ragdoll body: its parts and joints, the bounded hit, rest, the
 get-up and its ground fit, on the crate's humanoid and default rules;
 `player/ragdoll/` keeps the knockdown lifecycle, the collision mirror, the
 impacts, where the stalker may stand and the vehicle back-off, and
-`player/ragdoll_experiment/` the lab.
+`player/ragdoll_experiment/` the lab. `gt_stream` owns the books of big models on
+the GPU, the live VRAM budget, the held-back glTF loads, the paced upload,
+residency and out-of-memory recovery (not yet used here: the scan swap follows);
+Roadside keeps which files are scans, the RAM fill, every caller's distance and
+stand-in, `GpuTier` and the death wiring.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all thirteen `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll`, then the Roadside gate.
+  so GitHub has the commit; change all fourteen `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -191,6 +195,7 @@ gt_ragdoll = { path = "/path/to/rust-game-template/crates/gt_ragdoll" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
 gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }
 gt_sound = { path = "/path/to/rust-game-template/crates/gt_sound" }
+gt_stream = { path = "/path/to/rust-game-template/crates/gt_stream" }
 ```
 
 ## Bird's-eye runtime graph
