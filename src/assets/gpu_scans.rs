@@ -15,6 +15,9 @@ pub mod tier;
 mod upload;
 mod vram;
 
+#[cfg(test)]
+mod trace;
+
 use std::collections::{BTreeMap, HashSet};
 
 use bevy::log::warn;
