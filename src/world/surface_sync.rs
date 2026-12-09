@@ -54,7 +54,8 @@ pub(super) fn sync_surface_detail(
 }
 
 /// Gives the terrain and the hangar shell the water the weather has put on
-/// the ground (the shell's floor takes the rain blown in at the door).
+/// the ground (the shell's floor takes the rain blown in at the door, its
+/// apron the rain on the concrete).
 /// Classic draws none, so it writes nothing then: the first frame of a
 /// procedural detail catches the uniforms up.
 pub(super) fn sync_surface_weather(
@@ -191,6 +192,17 @@ mod tests {
             floor_albedo(&app),
             path(crate::assets::SURFACE_STEEL_PLATE_ALBEDO)
         );
+        let apron_loaded = |app: &App| {
+            app.world()
+                .resource::<Assets<CutawayMaterial>>()
+                .get(&shell)
+                .map(|material| material.extension.concrete_albedo.path().is_some())
+        };
+        assert_eq!(
+            apron_loaded(&app),
+            Some(true),
+            "the apron's maps come with it"
+        );
 
         // Set again to the same: nothing to prepare.
         app.insert_resource(SurfaceDetail::Procedural);
@@ -199,6 +211,8 @@ mod tests {
         app.insert_resource(SurfaceDetail::Classic);
         assert_eq!(settle(&mut app), 4);
         assert_eq!(floor_albedo(&app), path(crate::assets::HANGAR_FLOOR_ALBEDO));
+        // And the shell lets the apron's maps go.
+        assert_eq!(apron_loaded(&app), Some(false));
     }
 
     /// The weather sync on one material of each kind, in a sky at an hour, at
@@ -312,14 +326,21 @@ mod tests {
             sky: Sky::Clear,
             ..default()
         });
+        let hair = Vec4::new(0.0, WEATHER_EPSILON / 2.0, 0.0, 0.0);
         app.world_mut()
             .resource_mut::<Assets<TerrainMaterial>>()
             .get_mut(&terrain)
             .expect("the terrain material is alive")
             .extension
-            .surface_weather = Vec4::new(0.0, WEATHER_EPSILON / 2.0, 0.0, 0.0);
+            .surface_weather = hair;
+        app.world_mut()
+            .resource_mut::<Assets<CutawayMaterial>>()
+            .get_mut(&shell)
+            .expect("the shell material is alive")
+            .extension
+            .surface_weather = hair;
         settle(&mut app);
-        assert_eq!(drawn_water(&app, &terrain, &shell)[0], Vec4::ZERO);
+        assert_eq!(drawn_water(&app, &terrain, &shell), [Vec4::ZERO; 2]);
     }
 
     /// The hollows drain over four hours from midnight after the rain, and the

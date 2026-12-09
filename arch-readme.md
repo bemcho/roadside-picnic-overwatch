@@ -1795,7 +1795,8 @@ collide), take derivatives at the top of the fragment, and add each new
 library function to `tests/surface_check.wesl` so the offline test type-checks it.
 The weather's water reaches the terrain and the hangar shell as the
 `surface_weather` uniform (`world/surface_sync.rs`; the shell's floor takes the
-rain blown in at the door, its walls the rain on their outer faces). A material
+rain blown in at the door, its walls the rain on their outer faces, its apron the
+rain on the concrete). A material
 whose maps depend on the detail swaps them in its `set_detail` (`Cutaway`: the
 floor's three plate bindings hold the baked `steel_plate` set or today's swatch,
 `assets::hangar_floor_maps`; the wall bindings 110-115 load `painted_steel` and
@@ -1803,7 +1804,12 @@ the shell grime the first time a procedural detail asks), which the sync calls,
 and `preload_game_assets` loads the procedural ones for a procedural start. The
 shell's `floor_surface` and `wall_surface` (`cutaway.wesl`) are the model: a whole
 classic function and a whole procedural one behind one call site, derivatives
-first.
+first. The apron is a third layer on the floor: `apron_over(deck, ...)` takes
+the floor's layers (`FloorSurface`) and, from `SURFACE_PROCEDURAL` on, lays the
+baked `concrete` set over them past the door (`apron_concrete`; classic returns
+`deck` untouched). The shell holds the set's three maps (bindings 130-133) only
+in a procedural detail (`Cutaway::set_detail`, `preload_concrete`); a classic
+shell binds the fallback image.
 
 The surface maps are baked, not photographed. `src/surface/bake/` (an ignored
 test, `bake_surface_maps`, like the world dumps) writes each set as float
@@ -1811,8 +1817,9 @@ test, `bake_surface_maps`, like the world dumps) writes each set as float
 a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
 AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
 chain, BC7) in `assets/textures/surface/` (Git LFS). Three sets so far; the
-hangar floor reads `steel_plate` and the hangar walls `painted_steel`, the
-others none yet:
+hangar floor reads `steel_plate`, the hangar walls `painted_steel` and the
+hangar apron `concrete` (the helipad's maps are baked from it,
+`tools/bake_helipad.py`):
 
 | Set | Tile | Texel | A holds |
 |---|---|---|---|

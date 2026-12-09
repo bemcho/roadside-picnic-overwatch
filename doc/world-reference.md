@@ -592,7 +592,8 @@ the stalker stands still.
   (wet, puddles, raining) on the terrain and the hangar shell's materials in
   `InGame`, paused too, only in `Procedural`/`Unfiltered`, when a lane moved by
   more than 1/512 or should be exactly dry (0) or full (1) and is not (the shell's
-  floor reads them for the rain blown in at the door).
+  floor reads them for the rain blown in at the door, its apron for the rain on
+  the concrete).
 - **Ground fog and clouds** (`src/world/ground_fog.rs`, `ground_fog/{field,render}.rs`,
   `assets/shaders/ground_fog.wesl`): a custom render pass (after the main pass)
   raymarches a thin layer that follows the terrain or open water. Its top sits
@@ -1573,10 +1574,15 @@ the stalker stands still.
   and its bottom under the lowest, so no edge shows a gap; it is metal
   underfoot (`Terrain::footing_at`) and its own tooltip (`Place::Helipad`).
   Its maps, `textures/helipad/pad_{albedo,normal,surface}.png`, are the
-  hangar floor's plates tiled 8 by 8 into 1024 px with worn paint baked on (a
-  white border, a yellow touchdown ring and a white H, matte, chipped by seeded
-  wear): `python3 tools/bake_helipad.py assets/textures/hangar
-  assets/textures/helipad`.
+  `concrete` set's tile (4 m, from its source PNGs) filtered to the pad's 12.7
+  mm texel in linear light (normals averaged and renormalized) and tiled 6.5
+  times over 2048 px, with worn paint baked on (a white border, a yellow
+  touchdown ring and a white H, matte, chipped by seeded wear); the surface map
+  keeps the concrete's AO and roughness and has no metal (the pad's material
+  multiplies it): `python3 tools/bake_helipad.py
+  ~/Projects/agentic/archive/RoadSide-Picnic/textures/surface
+  assets/textures/helipad`. The pad stays a `StandardMaterial` until the scan
+  overlay takes it.
   The helicopter (`RESCUE_HELICOPTER`, 22 m per model unit: a 19 m fuselage
   under a 21 m rotor) faces north on the pad. It flies with the Institute
   helicopters' model (`Helicopter::on_call`): no survey, it waits on its pad
@@ -4827,7 +4833,7 @@ the stalker stands still.
   returns early when both `surface_weather.x` (wet) and `.y` (puddles) are 0, the
   puddles draining past the ground's drying; the sync writes only in a
   procedural detail, snaps a lane that should be exactly 0 or 1, and writes the
-  hangar shell's uniform the same way.
+  hangar shell's uniform the same way (its floor and apron read it).
   *The hangar floor* (`floor_surface` in `cutaway.wesl`, two whole functions
   chosen by `SURFACE_PROCEDURAL`; classic is today's code moved there
   unchanged). In the procedural detail the plate bindings (102-107) hold the
@@ -4889,15 +4895,28 @@ the stalker stands still.
   (decodes the GLB's BC7 base colour itself; needs numpy and `ctt`; tests
   `tools/test_prepare_hangar_textures.py`). The chip, damp and streak constants
   are first values to tune by eye at the walls (V2, V0).
+  *Apron* (`cutaway.wesl`, procedural detail; classic keeps the plates):
+  the shell's flat faces past the door (hall-local z over 14.25, about 4.5 m deep
+  and 34 m wide) are poured concrete from the `concrete` set at 4 m a slab:
+  every slab reads its own random offset of the tile, joints (18 mm wide, 7 mm
+  deep) every 4 m (x at -2 + 4n, z from the door), the set's cracks where a
+  macro layer lets them show, dark smooth tyre tracks continuing the car's
+  from its bay, a few oil drips (about a seventh of the 1.1 m cells by the door
+  in clusters), dirt along the front wall's foot, and in rain strong darkening
+  (porosity 1), puddles in the hollows and the joints first, and ripples. The
+  shell holds the set's maps only in a procedural detail (bindings 130-133),
+  loaded and dropped with the detail, preloaded at start-up when procedural.
+  Walk: V4 dry and rain (`-x 845 -z -85`).
   *Surface maps* (the bake; `src/surface/bake/`, `tools/encode_surface_maps.py`,
   `assets/textures/surface/`): three generated sets, `steel_plate` (3 m tile,
   1.46 mm texel, A the raised tread), `painted_steel` (2 m, 0.98 mm, A the chip
   field) and `concrete` (4 m, 1.95 mm, A the crack depth), each an albedo, a
   normal and a surface map (R AO, G roughness, B height, A the set's own
   channel) of 2048 squared in KTX2 with 12 levels, in Git LFS. The hangar
-  floor loads `steel_plate` and the hangar walls `painted_steel` from the
-  procedural detail on (see *The hangar floor* and *Hangar walls*); `concrete`
-  is not read by a material yet. Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
+  floor loads `steel_plate`, the hangar walls `painted_steel` and the apron
+  `concrete` from the procedural detail on (see *The hangar floor*, *Hangar
+  walls* and *Apron*); the helipad's maps are baked from `concrete`'s sources
+  (`tools/bake_helipad.py`). Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
   cargo test --profile playtest bake_surface_maps -- --ignored --nocapture`,
   then `python3 tools/encode_surface_maps.py target/surface-bake
   assets/textures/surface --sources <png dir>`.

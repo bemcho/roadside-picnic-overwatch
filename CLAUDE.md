@@ -221,14 +221,19 @@ line of its own under it).
   cards and the graphics preset Low, else `procedural`; `unfiltered` is the
   shimmer measurement's control). Procedural so far: the wet ground, the hangar floor
   (the baked `steel_plate` maps worn by live layers, `floor_surface` in
-  `cutaway.wesl`; wet by the rain blown in at the door) and the hangar walls (the
-  `painted_steel` set, `wall_surface`). `playtest/settings-4k.txt` is the 4K window
-  for surface walks (`--settings`). See **RAM and GPU**. The procedural hangar
-  walls also read `assets/textures/hangar/shell_grime.ktx2`, baked from the
+  `cutaway.wesl`; wet by the rain blown in at the door), the hangar walls (the
+  `painted_steel` set, `wall_surface`) and the apron (the shell's flat faces past
+  the door, poured from the baked `concrete` set, `apron_over`).
+  `playtest/settings-4k.txt` is the 4K window for surface walks (`--settings`).
+  See **RAM and GPU**. The procedural hangar walls also read `assets/textures/hangar/shell_grime.ktx2`, baked from the
   shell's own base colour (`python3 tools/prepare_hangar_textures.py
   --shell-grime assets/models/hangar/medium/hangar.glb
   assets/textures/hangar/shell_grime.ktx2`; rerun it if the shell's texture
   changes).
+  The helipad's maps are rebaked from the `concrete` set's PNG sources:
+  `python3 tools/bake_helipad.py
+  ~/Projects/agentic/archive/RoadSide-Picnic/textures/surface assets/textures/helipad`
+  (tests: `python3 -m unittest tools/test_bake_helipad.py`).
 - `cargo run --release -- --gpu-quality <N>` is `gt_gpu`'s level pin: accepted
   (a bad value warns) but without effect here, as `--gpu-tier`'s pin replaces
   it, and without `--gpu-tier` nothing is pinned. Use `--gpu-tier`.

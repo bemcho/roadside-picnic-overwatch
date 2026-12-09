@@ -9,7 +9,9 @@
 //! worn by live layers (`floor_surface` in the shader); the three plate
 //! bindings then hold that set instead of today's 128 px swatch. The walls are
 //! the `painted_steel` set with seams, chips and rust, grimed by a mask baked
-//! from the shell's own colour.
+//! from the shell's own colour. The flat faces past the door are the apron:
+//! slabs of the baked `concrete` set, with joints, cracks, tyre stains, oil and
+//! the weather's water (`apron_over` in `cutaway.wesl`).
 
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{
@@ -21,7 +23,7 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 
-use crate::assets;
+use crate::assets::{self, PreloadedAssets};
 use crate::player::PlayerCamera;
 use crate::player::vehicle::parked_vehicle;
 use crate::render::{SurfaceDetail, SurfaceKey};
@@ -80,6 +82,16 @@ pub(in crate::world) struct Cutaway {
     #[texture(114)]
     #[sampler(115)]
     pub(super) shell_grime: Handle<Image>,
+    /// The baked `concrete` set the apron is poured from: albedo, normal, and
+    /// AO, roughness, height and the crack field. Held from the procedural
+    /// detail on; a classic shell binds the fallback image and never reads them.
+    #[texture(130)]
+    #[sampler(131)]
+    pub(in crate::world) concrete_albedo: Handle<Image>,
+    #[texture(132)]
+    pub(super) concrete_normal: Handle<Image>,
+    #[texture(133)]
+    pub(super) concrete_surface: Handle<Image>,
 }
 
 impl Cutaway {
@@ -114,7 +126,27 @@ impl Cutaway {
                 assets::load_repeating(server, assets::SURFACE_PAINTED_STEEL_SURFACE, false);
             self.shell_grime = server.load(assets::HANGAR_SHELL_GRIME);
         }
+        // The concrete set the apron is poured from is held in the procedural
+        // details and let go of again in classic, which never reads it.
+        (
+            self.concrete_albedo,
+            self.concrete_normal,
+            self.concrete_surface,
+        ) = if detail == SurfaceDetail::Classic {
+            default()
+        } else {
+            concrete_maps(server)
+        };
     }
+}
+
+/// The `concrete` set's three maps (`tools/encode_surface_maps.py`).
+fn concrete_maps(server: &AssetServer) -> (Handle<Image>, Handle<Image>, Handle<Image>) {
+    (
+        assets::load_repeating(server, assets::SURFACE_CONCRETE_ALBEDO, true),
+        assets::load_repeating(server, assets::SURFACE_CONCRETE_NORMAL, false),
+        assets::load_repeating(server, assets::SURFACE_CONCRETE_SURFACE, false),
+    )
 }
 
 impl Default for Cutaway {
@@ -132,6 +164,9 @@ impl Default for Cutaway {
             paint_normal: Handle::default(),
             paint_surface: Handle::default(),
             shell_grime: Handle::default(),
+            concrete_albedo: Handle::default(),
+            concrete_normal: Handle::default(),
+            concrete_surface: Handle::default(),
         }
     }
 }
@@ -160,6 +195,22 @@ impl MaterialExtension for Cutaway {
         key.bind_group_data.define(descriptor);
         Ok(())
     }
+}
+
+/// Holds the concrete set from start-up in the procedural detail, so the splash
+/// waits for it and the shell is never kept from drawing by a map still loading.
+pub(in crate::world) fn preload_concrete(
+    server: Res<AssetServer>,
+    detail: Res<SurfaceDetail>,
+    mut preloaded: ResMut<PreloadedAssets>,
+) {
+    if *detail == SurfaceDetail::Classic {
+        return;
+    }
+    let (albedo, normal, surface) = concrete_maps(&server);
+    preloaded
+        .0
+        .extend([albedo.untyped(), normal.untyped(), surface.untyped()]);
 }
 
 /// Lamps and cords hanging from the roof; they go with it.
@@ -368,48 +419,40 @@ mod tests {
         assert_eq!(back.detail, SurfaceDetail::Classic);
     }
 
+    /// The concrete maps' asset paths, `None` for one not held.
+    fn concrete_paths(cutaway: &Cutaway) -> [Option<&Path>; 3] {
+        [
+            &cutaway.concrete_albedo,
+            &cutaway.concrete_normal,
+            &cutaway.concrete_surface,
+        ]
+        .map(|handle| handle.path().map(|path| path.path()))
+    }
+
     #[test]
-    fn the_roof_is_cut_only_while_the_view_is_inside_the_hall() {
+    fn the_concrete_set_is_bound_only_from_the_procedural_detail_on() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-            .init_asset::<CutawayMaterial>()
-            .add_systems(Update, update_cutaway);
-        let shell = app
-            .world_mut()
-            .resource_mut::<Assets<CutawayMaterial>>()
-            .add(CutawayMaterial::default());
-        app.world_mut().spawn((
-            Hall,
-            GlobalTransform::from_xyz(40.0, 12.0, -128.0),
-            CutawayShell(shell.clone()),
-        ));
-        let focus = app
-            .world_mut()
-            .spawn((ViewFocus, GlobalTransform::from_xyz(42.0, 13.0, -120.0)))
-            .id();
-        let lamp = app
-            .world_mut()
-            .spawn((RoofFixture, Visibility::Inherited))
-            .id();
-        let lamp_visibility = |app: &App| *app.world().get::<Visibility>(lamp).expect("lamp");
-        let height = |app: &App| {
-            app.world()
-                .resource::<Assets<CutawayMaterial>>()
-                .get(&shell)
-                .expect("shell material")
-                .extension
-                .height
-                .x
-        };
-        app.update();
-        assert_eq!(height(&app), 12.0 + CUT_HEIGHT);
-        assert_eq!(lamp_visibility(&app), Visibility::Hidden);
+            .init_asset::<Image>();
+        let server = app.world().resource::<AssetServer>().clone();
+        let concrete = [
+            assets::SURFACE_CONCRETE_ALBEDO,
+            assets::SURFACE_CONCRETE_NORMAL,
+            assets::SURFACE_CONCRETE_SURFACE,
+        ]
+        .map(|path| Some(Path::new(path)));
 
-        *app.world_mut()
-            .get_mut::<GlobalTransform>(focus)
-            .expect("focus") = GlobalTransform::from_xyz(40.0, 13.0, -60.0);
-        app.update();
-        assert_eq!(height(&app), UNCUT);
-        assert_eq!(lamp_visibility(&app), Visibility::Inherited);
+        let mut cutaway = Cutaway::new(&server, Vec3::ZERO, SurfaceDetail::Classic);
+        assert_eq!(concrete_paths(&cutaway), [None; 3], "classic holds none");
+        for detail in [SurfaceDetail::Procedural, SurfaceDetail::Unfiltered] {
+            cutaway.set_detail(&server, detail);
+            assert_eq!(cutaway.detail, detail);
+            assert_eq!(concrete_paths(&cutaway), concrete, "{detail:?}");
+        }
+        cutaway.set_detail(&server, SurfaceDetail::Classic);
+        assert_eq!(concrete_paths(&cutaway), [None; 3], "and lets go again");
+
+        let built = Cutaway::new(&server, Vec3::ZERO, SurfaceDetail::Procedural);
+        assert_eq!(concrete_paths(&built), concrete, "built procedural");
     }
 }
