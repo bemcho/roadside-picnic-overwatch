@@ -12,24 +12,33 @@
 //! letter of a painted name. The fog covers the pencil too, over ground not
 //! surveyed.
 //!
-//! The fog is a small texture, one texel per survey cell, stretched over the
-//! map; linear filtering softens its edges. It is redrawn only when the map
-//! opens or the survey grows.
+//! The overlay, its view (wheel and arrows) and the fog of war are `gt_map`'s,
+//! set up here by [`add_map`]; the map's own content is hung on the crate's
+//! nodes once, on entering the game ([`dress_map`]). The pins and the pen are
+//! `map_pins` and `map_pen`.
 
 use std::f32::consts::TAU;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::image::ImageSampler;
+use bevy::ecs::schedule::ScheduleLabel;
+use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::ui::RelativeCursorPosition;
+use bevy::ui::UiSystems;
+use gt_map::{
+    CloseFullMap, FogStyle, FullMap, FullMapChrome, FullMapFrame, FullMapKeys, FullMapOpen,
+    KeySlide, Layers, MapAnchor, MapArea, MapBackground, MapHit, MapPlugin, MapStyle, MapSystems,
+    MapView, OpenFullMap, SetMapBackground, SheetLayer,
+};
 
-use super::map_pen;
-use super::text;
+use super::map_pen::{self, MapPen, StrokeSegment};
+use super::map_pins::{self, MapDraft, MapHand, PinStroke};
+use super::{MapArrows, text};
 use crate::assets;
 use crate::player::Player;
+use crate::states::{AppState, CutScene, InGamePhase, InputCapture};
 use crate::world::{
-    Explored, MAP_SIZE, METERS_PER_PIXEL, PAINTED_AT, SHEET_SIZE, SITE_COVERS, SURVEY_CELL,
+    MAP_SIZE, METERS_PER_PIXEL, MapMarks, MapStrokes, PAINTED_AT, SHEET_SIZE, SITE_COVERS,
     SitesFound, lattice_hash, sheet_pixel, sheet_world,
 };
 use crate::zone::{Anomaly, Found, Link, footprint_outline};
@@ -48,31 +57,206 @@ const MARKER: f32 = 12.0;
 /// note lifted one layer above it, `map_pins::NOTE_LAYER`) stays under them.
 pub(super) const MAP_LAYER: i32 = 10;
 
-#[derive(Component)]
-pub(crate) struct MapOverlay;
+/// The side of the painted sheet in the world, in metres.
+pub(crate) const SHEET_METRES: f32 = SHEET_SIZE.x * METERS_PER_PIXEL;
+/// The world square the sheet covers, centred on the origin and seen turned
+/// half round: +X (Harmont) on the left, +Z up (`world::sheet_pixel`).
+pub(crate) const MAP_AREA: MapArea = MapArea {
+    min: [-SHEET_METRES / 2.0; 2],
+    size: SHEET_METRES,
+    turned: true,
+};
+/// The share of the sheet the frame shows at zoom 1: the painted image.
+pub(super) const SPAN: [f32; 2] = [MAP_SIZE.x / SHEET_SIZE.x, MAP_SIZE.y / SHEET_SIZE.y];
+/// The most the map zooms in: a quarter of the painted map's width (and height) shows.
+pub(super) const ZOOM_MAX: f32 = 4.0;
+/// The most the map zooms out: the whole world fits the frame.
+pub(super) const ZOOM_MIN: f32 = SPAN[1];
 
 /// Whether the Harmont map is open (M), as a run condition for what the map covers.
-pub(crate) fn map_is_open(maps: Query<&Visibility, With<MapOverlay>>) -> bool {
-    maps.iter()
-        .any(|visibility| *visibility != Visibility::Hidden)
+pub(crate) fn map_is_open(open: Option<Res<FullMapOpen>>) -> bool {
+    open.is_some()
 }
 
-/// The window the map shows through: it clips the sheet and reads the pointer.
-#[derive(Component)]
-pub(super) struct MapFrame;
+/// `gt_map` set up as the Harmont map. The arrows slide it and nothing drags
+/// it; the keys stay the game's (M, Esc), and the pointer is the frame's
+/// rectangle, so no HUD line over it takes the map's clicks.
+pub(super) fn map_plugin() -> MapPlugin {
+    // The crate's dot and outline images, which this map never paints on.
+    let unused = Layers { pixels: 16, dot: 1 };
+    MapPlugin {
+        minimap: unused,
+        full_map: unused,
+        zoom_max: ZOOM_MAX,
+        style: MapStyle {
+            backdrop: Color::srgba(0.01, 0.012, 0.015, 0.82),
+            frame: Color::srgb(0.66, 0.52, 0.30),
+            ..default()
+        },
+        full: FullMap {
+            span: SPAN,
+            // It opens on the painted map.
+            home: Some(sheet_world(PAINTED_AT + MAP_SIZE / 2.0).to_array()),
+            height: Val::Percent(HEIGHT),
+            gap: 8.0,
+            z: MAP_LAYER,
+            keys: FullMapKeys::Pass,
+            drag_pan: None,
+            slide: Some(KeySlide::arrows()),
+        },
+        hit: MapHit::Bounds,
+        fog: Some(FogStyle {
+            dark: FOG,
+            light: FOG_SMOKE,
+            seed: 0x3F09,
+        }),
+        // The camera, the aim marker and the slide read the open state in the
+        // frame M changes it.
+        open_schedule: Update.intern(),
+        ..MapPlugin::new(MAP_AREA)
+    }
+}
 
-/// The map as one sheet inside the frame, scaled and slid by `MapView` so
-/// that everything on it (the fog, the pencil loops, the birds, the pins)
-/// stays aligned. It holds the pencilled pin's image.
+/// The slide stands down outside the running game, and while a note being typed
+/// has the arrows.
+pub(super) fn hold_slide(app: &mut App) {
+    app.configure_sets(
+        Update,
+        MapSystems::Slide
+            .run_if(in_state(InGamePhase::Running))
+            .run_if(|draft: Res<MapDraft>| !draft.typing()),
+    );
+}
+
+/// The map's wiring: the crate, the pointer and the note's keys, the toggle,
+/// what is drawn on the sheet, and what ends a stroke.
+pub(super) fn add_map(app: &mut App) {
+    app.add_plugins(map_plugin())
+        .init_resource::<MapDraft>()
+        .init_resource::<MapHand>()
+        .init_resource::<MapMarks>()
+        .init_resource::<MapPen>()
+        .init_resource::<MapStrokes>()
+        .add_systems(OnEnter(AppState::InGame), dress_map)
+        .add_systems(OnExit(AppState::InGame), undress_map);
+    add_map_input(app);
+    add_map_keys(app);
+    add_map_drawing(app);
+}
+
+/// The pointer and the note's keys, before anything in `Update` reads them.
+fn add_map_input(app: &mut App) {
+    // Ordered after `UiSystems::Focus` as well as the input: that is where
+    // `bevy_ui` writes `RelativeCursorPosition` from this frame's mouse
+    // position, and the map reads the pointer through it - an order that let a
+    // click land in the frame before the move would judge the pointer where it
+    // was last frame (onto a swatch and off a stroke). The crate's own input,
+    // the wheel's zoom, runs between the two: drags and strokes follow the view
+    // as it was, presses land on the zoomed one.
+    app.configure_sets(
+        PreUpdate,
+        MapSystems::Input.run_if(in_state(InGamePhase::Running)),
+    )
+    .add_systems(
+        PreUpdate,
+        (
+            map_pins::map_follow
+                .before(MapSystems::Input)
+                .run_if(in_state(InGamePhase::Running)),
+            map_pins::map_press
+                .after(MapSystems::Input)
+                .run_if(in_state(InGamePhase::Running)),
+            // Drain physical digit releases even during a pause or load.
+            map_pins::capture_note_keys
+                .in_set(InputCapture)
+                .after(map_pins::map_press),
+        )
+            .after(InputSystems)
+            .after(UiSystems::Focus),
+    );
+}
+
+/// M, then the crate's open or close, then the arrows' slide (`MapArrows`).
+fn add_map_keys(app: &mut App) {
+    app.add_systems(
+        Update,
+        toggle_map
+            .in_set(MapArrows)
+            .run_if(in_state(InGamePhase::Running)),
+    )
+    .configure_sets(
+        Update,
+        (
+            MapSystems::Open.after(toggle_map),
+            MapSystems::Slide.in_set(MapArrows),
+        ),
+    )
+    // A cut scene has the screen, and two frames leave its own input swallow
+    // (`story::cutscene::swallow_input`) behind: the frame one begins (its
+    // `PreUpdate` still saw `CutScene::Off`) and the frame a paused one resumes
+    // (the swallow does not run while paused). In both, M and a held arrow
+    // reach `Update`, after `OnEnter(CutScene::Playing)` has asked the map to
+    // close (`close_map`). Gated here, exactly the M toggle and the arrow slide
+    // stand down for the whole scene -- the toggle could otherwise reopen the
+    // map during it and the slide would carry a held arrow through it. The
+    // crate's `MapSystems::Open` is not in the set: the close goes through.
+    .configure_sets(Update, MapArrows.run_if(in_state(CutScene::Off)));
+    hold_slide(app);
+}
+
+/// What is drawn on the sheet, and what ends a stroke.
+fn add_map_drawing(app: &mut App) {
+    app.add_systems(
+        Update,
+        (
+            // First after the toggle: the frame the map closes commits the
+            // stroke it interrupted, and Backspace takes back the last kept
+            // one. Both read the open state this frame settled.
+            map_pen::end_pen,
+            map_pen::undo_stroke,
+            update_map,
+            cover_sites,
+            pencil_found,
+            fly_map_birds,
+            map_pen::draw_strokes,
+            map_pins::draw_pins,
+            map_pen::draw_swatches,
+        )
+            .chain()
+            .after(MapArrows)
+            .run_if(in_state(InGamePhase::Running)),
+    )
+    .add_systems(
+        PostUpdate,
+        map_pins::place_notes
+            .before(UiSystems::Layout)
+            .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+    )
+    .add_systems(
+        OnEnter(CutScene::Playing),
+        (close_map, map_pen::end_stroke_any),
+    )
+    // The pause menu and the death splash take the screen from the map, which
+    // may still show underneath: a stroke in flight ends there, with the button
+    // still down, never to be resumed by it.
+    .add_systems(OnEnter(InGamePhase::Paused), map_pen::end_stroke_any)
+    .add_systems(OnEnter(InGamePhase::Dead), map_pen::end_stroke_any);
+}
+
+/// A node Roadside hangs on the crate's map.
 #[derive(Component)]
-pub(super) struct MapSheet(pub Handle<Image>);
+pub(super) struct MapDressing;
+
+/// The pencil's loop and the player's pin, drawn once.
+#[derive(Resource)]
+pub(super) struct MapMarkImages {
+    pencil: Handle<Image>,
+    pub(super) pin: Handle<Image>,
+}
 
 /// The hint line under the map.
 #[derive(Component)]
 pub(super) struct MapHint;
-
-#[derive(Component)]
-pub(super) struct MapFog;
 
 /// The sheet's ink layer, between the fog and the birds: the player's own
 /// strokes are its children, so they lie over the fog and the pencilled marks
@@ -86,10 +270,9 @@ pub(super) struct MapStalker;
 #[derive(Component)]
 pub(super) struct MapBird(usize);
 
-/// The layer between the map and its fog that the stalker pencils on, and
-/// his pencil loop.
+/// The layer between the map and its fog that the stalker pencils on.
 #[derive(Component)]
-pub(super) struct MapPencils(Handle<Image>);
+pub(super) struct MapPencils;
 
 /// A found anomaly pencilled on the map: which, and where and how large the
 /// stalker drew it, in the world's metres.
@@ -163,22 +346,23 @@ fn keyline_width(size: f32) -> f32 {
     (size * 0.11).max(1.0)
 }
 
-/// Spawns `content` at `spot` (percent of `parent`, which must be a sized
-/// layer: the sheet or the pencil layer) as one readable label: the bright
-/// fill over a thick dark keyline, eight offset copies of the same text (a
-/// `TextShadow` draws one), so it reads over the pale paper and the black fog
-/// alike. `offset` is where the label sits from its spot, in pixels. Returns
-/// the fill, the one part a caller can tag further.
+/// Spawns `content` at the world point `at` of `parent` (a layer covering the
+/// sheet: the pencil's) as one readable label: the bright fill over a thick
+/// dark keyline, eight offset copies of the same text (a `TextShadow` draws
+/// one), so it reads over the pale paper and the black fog alike. `offset` is
+/// where the label sits from its spot, in pixels. Returns the fill, the one
+/// part a caller can tag further.
 ///
-/// All nine copies share one `Node`: the same spot and the same margin, so
-/// every copy is laid out in the same available width and a long note wraps on
-/// the same word in its outline as in its fill. The keyline's offsets are
-/// `UiTransform` translations applied by layout, which move a node without changing
-/// what it wraps at; a margin per copy would give each a different width.
+/// All nine copies share one `Node` and one anchor: the same spot and the same
+/// margin, so every copy is laid out in the same available width and a long
+/// note wraps on the same word in its outline as in its fill. The keyline's
+/// offsets are `UiTransform` translations applied by layout, which move a node
+/// without changing what it wraps at; a margin per copy would give each a
+/// different width.
 pub(super) fn spawn_bright_label<M: Bundle + Clone>(
     commands: &mut Commands,
     parent: Entity,
-    spot: Vec2,
+    at: Vec2,
     offset: Vec2,
     content: &str,
     size: f32,
@@ -186,12 +370,11 @@ pub(super) fn spawn_bright_label<M: Bundle + Clone>(
 ) -> Entity {
     let layout = Node {
         position_type: PositionType::Absolute,
-        left: Val::Percent(spot.x),
-        top: Val::Percent(spot.y),
         margin: UiRect::new(Val::Px(offset.x), Val::ZERO, Val::Px(offset.y), Val::ZERO),
         ..default()
     };
-    spawn_bright_label_layout(commands, parent, layout, content, size, marked)
+    let anchored = (marked, MapAnchor(at));
+    spawn_bright_label_layout(commands, parent, layout, content, size, anchored)
 }
 
 /// The immutable keyline offset of a label copy, in logical pixels. A
@@ -242,15 +425,6 @@ pub(super) fn spawn_bright_label_layout<M: Bundle + Clone>(
     fill
 }
 
-/// The fog texture's size: one texel per survey cell across the sheet. The sheet is exactly
-/// 108 cells wide, but `1440 * 2.4f32` rounds a hair above 3456 m, and a plain `ceil` would
-/// make a 109th texel and so shrink every texel to 31.7 m, a cell of drift at the far edge.
-fn fog_size() -> UVec2 {
-    (SHEET_SIZE * METERS_PER_PIXEL / SURVEY_CELL - Vec2::splat(1e-3))
-        .ceil()
-        .as_uvec2()
-}
-
 /// A baked cover rectangle (painted-image pixels) as its corners on the
 /// sheet, in percent of it: the sheet carries the image's offset.
 fn cover_box([x0, y0, x1, y1]: [f32; 4]) -> (Vec2, Vec2) {
@@ -271,6 +445,18 @@ pub(super) fn world_at(map_share: Vec2) -> Vec2 {
     sheet_world(map_share * SHEET_SIZE)
 }
 
+/// Where the view shows a point of the sheet (a share of it), as a share of the
+/// frame.
+pub(super) fn to_frame(view: MapView, share: Vec2) -> Vec2 {
+    Vec2::from_array(view.to_frame(share.to_array()))
+}
+
+/// The point of the sheet (a share of it) at a place in the frame (a share of
+/// the frame): the inverse of [`to_frame`].
+pub(super) fn to_map(view: MapView, frame: Vec2) -> Vec2 {
+    Vec2::from_array(view.to_map(frame.to_array()))
+}
+
 /// Whether the window's pointer lies on the map's frame, from the frame's
 /// laid-out size and its centre on the window (physical pixels, as `bevy_ui`
 /// lays them out). The frame is never rotated or scaled, so the rectangle round
@@ -283,109 +469,86 @@ pub(crate) fn pointer_over_frame(size: Vec2, centre: Vec2, pointer: Vec2) -> boo
     size.min_element() > 0.0 && (pointer - centre).abs().cmple(size / 2.0).all()
 }
 
-pub(super) fn spawn_map(
-    mut commands: Commands,
-    server: Res<AssetServer>,
-    mut images: ResMut<Assets<Image>>,
-    pen: Res<map_pen::MapPen>,
-) {
-    let size = fog_size();
-    let mut fog = Image::new_fill(
-        Extent3d {
-            width: size.x,
-            height: size.y,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        &[0, 0, 0, 0],
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    );
-    fog.sampler = ImageSampler::linear();
-    let fog = images.add(fog);
-    let pencil = images.add(pencil_loop());
-    let pin = images.add(pin_mark());
-    let fill = Node {
+/// A node over all of its parent.
+fn fill() -> Node {
+    Node {
         position_type: PositionType::Absolute,
         width: Val::Percent(100.0),
         height: Val::Percent(100.0),
         ..default()
-    };
-    let label = |content: &'static str, size: f32| {
-        (
-            Text::new(content),
-            TextFont {
-                font_size: FontSize::Px(size),
-                ..default()
-            },
-            TextColor(Color::srgb(0.88, 0.86, 0.80)),
-        )
-    };
-    commands
-        .spawn((
-            MapOverlay,
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                row_gap: Val::Px(8.0),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.01, 0.012, 0.015, 0.82)),
-            GlobalZIndex(MAP_LAYER),
-            Visibility::Hidden,
-        ))
-        .with_children(|overlay| {
-            overlay.spawn(label(text::MAP_TITLE, 26.0));
-            overlay
-                .spawn((
-                    MapFrame,
-                    RelativeCursorPosition::default(),
-                    Node {
-                        height: Val::Percent(HEIGHT),
-                        aspect_ratio: Some(MAP_SIZE.x / MAP_SIZE.y),
-                        border: UiRect::all(Val::Px(2.0)),
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
-                    BorderColor::all(Color::srgb(0.66, 0.52, 0.30)),
-                ))
-                .with_children(|frame| {
-                    frame
-                        .spawn((MapSheet(pin), fill.clone()))
-                        .with_children(|sheet| spawn_sheet(sheet, &fill, &server, pencil, fog));
-                    // The pen's five colours, over the sheet, at the frame's
-                    // bottom-left: a click on one picks it (`map_pen`).
-                    map_pen::spawn_swatches(frame, pen.colour());
-                });
-            overlay.spawn((MapHint, label(text::MAP_HINT, 16.0)));
-        });
+    }
 }
 
-/// What lies on the sheet, bottom to top: the map, the pencil's layer, the
-/// fog, the birds and the stalker.
-fn spawn_sheet(
-    sheet: &mut ChildSpawnerCommands,
-    fill: &Node,
-    server: &AssetServer,
-    pencil: Handle<Image>,
-    fog: Handle<Image>,
+/// A line of the map's own chrome, above or below the frame.
+fn label(content: &'static str, size: f32) -> impl Bundle {
+    (
+        MapDressing,
+        Text::new(content),
+        TextFont {
+            font_size: FontSize::Px(size),
+            ..default()
+        },
+        TextColor(Color::srgb(0.88, 0.86, 0.80)),
+    )
+}
+
+/// The crate's nodes the map's content is hung on.
+type CrateNodes<'w, 's> = (
+    Query<'w, 's, Entity, With<FullMapFrame>>,
+    Query<'w, 's, (Entity, &'static FullMapChrome)>,
+    Query<'w, 's, (Entity, &'static SheetLayer)>,
+);
+
+/// Hangs the map's content on `gt_map`'s nodes: the title and hint round the
+/// frame, the pen's swatches in it, and on the sheet what lies under the fog
+/// and over it; and gives the crate the painted map.
+pub(super) fn dress_map(
+    mut commands: Commands,
+    server: Res<AssetServer>,
+    mut images: ResMut<Assets<Image>>,
+    pen: Res<MapPen>,
+    (frames, chrome, layers): CrateNodes,
+    mut background: MessageWriter<SetMapBackground>,
 ) {
-    let stretched = |image| ImageNode {
-        image_mode: NodeImageMode::Stretch,
-        ..ImageNode::new(image)
+    let slot = |wanted| chrome.iter().find(|(_, slot)| **slot == wanted);
+    let layer = |wanted| layers.iter().find(|(_, layer)| **layer == wanted);
+    let (Ok(frame), Some((top, _)), Some((bottom, _)), Some((under_fog, _)), Some((over_fog, _))) = (
+        frames.single(),
+        slot(FullMapChrome::Top),
+        slot(FullMapChrome::Bottom),
+        layer(SheetLayer::UnderFog),
+        layer(SheetLayer::OverFog),
+    ) else {
+        return;
     };
-    sheet.spawn((fill.clone(), stretched(server.load(assets::UI_MAP))));
+    commands.spawn((label(text::MAP_TITLE, 26.0), ChildOf(top)));
+    commands.spawn((MapHint, label(text::MAP_HINT, 16.0), ChildOf(bottom)));
+    // The pen's five colours, over the sheet, at the frame's bottom-left: a
+    // click on one picks it (`map_pen`).
+    commands
+        .entity(frame)
+        .with_children(|frame| map_pen::spawn_swatches(frame, pen.colour()));
+    dress_under_fog(&mut commands, under_fog);
+    dress_over_fog(&mut commands, over_fog);
+    background.write(SetMapBackground(MapBackground::Image(
+        server.load(assets::UI_MAP),
+    )));
+    commands.insert_resource(MapMarkImages {
+        pencil: images.add(pencil_loop()),
+        pin: images.add(pin_mark()),
+    });
+}
+
+/// Under the fog: the site covers, then the pencil's layer.
+fn dress_under_fog(commands: &mut Commands, layer: Entity) {
     // Each painted site (icon and name) under smoke, from the baked rectangles. The covers are
     // square-cornered: a rounded corner a few screen pixels across is a dozen map pixels, and the
     // Marsh's tight box over the end of its name (892-917, 517-534) is only 25 by 17 -- rounding it
     // would leave the letters at its corners showing, which is what the boxes are measured to hide.
     for &(index, [x0, y0, x1, y1]) in SITE_COVERS {
         let (low, high) = cover_box([x0, y0, x1, y1]);
-        sheet.spawn((
+        commands.spawn((
+            MapDressing,
             MapSiteCover(index),
             Node {
                 position_type: PositionType::Absolute,
@@ -396,14 +559,20 @@ fn spawn_sheet(
                 ..default()
             },
             BackgroundColor(Color::srgb_u8(FOG_SMOKE[0], FOG_SMOKE[1], FOG_SMOKE[2])),
+            ChildOf(layer),
         ));
     }
-    sheet.spawn((MapPencils(pencil), fill.clone()));
-    sheet.spawn((MapFog, fill.clone(), stretched(fog)));
+    commands.spawn((MapDressing, MapPencils, fill(), ChildOf(layer)));
+}
+
+/// Over the fog, bottom to top: the ink, the birds and the stalker. The pins
+/// join them as they are drawn (`map_pins::draw_pins`).
+fn dress_over_fog(commands: &mut Commands, layer: Entity) {
     // The player's own hand, over the fog and the pencil, under the pins.
-    sheet.spawn((MapInk, fill.clone()));
+    commands.spawn((MapDressing, MapInk, fill(), ChildOf(layer)));
     for index in 0..BIRDS {
-        sheet.spawn((
+        commands.spawn((
+            MapDressing,
             MapBird(index),
             Text::new(text::MAP_BIRD[0]),
             TextFont {
@@ -415,10 +584,13 @@ fn spawn_sheet(
                 position_type: PositionType::Absolute,
                 ..default()
             },
+            ChildOf(layer),
         ));
     }
-    sheet.spawn((
+    commands.spawn((
+        MapDressing,
         MapStalker,
+        MapAnchor(Vec2::ZERO),
         Node {
             position_type: PositionType::Absolute,
             width: Val::Px(MARKER),
@@ -435,70 +607,64 @@ fn spawn_sheet(
         },
         BackgroundColor(Color::srgb(1.0, 0.85, 0.1)),
         BorderColor::all(Color::srgb(0.1, 0.08, 0.02)),
+        ChildOf(layer),
     ));
 }
 
-pub(super) fn despawn_map(mut commands: Commands, maps: Query<Entity, With<MapOverlay>>) {
-    for map in &maps {
-        commands.entity(map).despawn();
+/// Everything Roadside has drawn on the crate's map.
+type Dressed = Or<(
+    With<MapDressing>,
+    With<PencilStroke>,
+    With<PinStroke>,
+    With<StrokeSegment>,
+)>;
+
+/// Leaving the game takes the map's content with it and closes the map.
+pub(super) fn undress_map(
+    mut commands: Commands,
+    dressed: Query<Entity, Dressed>,
+    mut close: MessageWriter<CloseFullMap>,
+) {
+    for entity in &dressed {
+        // Some go with their parent first.
+        commands.entity(entity).try_despawn();
     }
+    close.write(CloseFullMap);
 }
 
 /// M opens and closes the map.
 pub(super) fn toggle_map(
     keys: Res<ButtonInput<KeyCode>>,
-    mut maps: Query<&mut Visibility, With<MapOverlay>>,
+    open: Option<Res<FullMapOpen>>,
+    mut opens: MessageWriter<OpenFullMap>,
+    mut closes: MessageWriter<CloseFullMap>,
 ) {
     if !keys.just_pressed(KeyCode::KeyM) {
         return;
     }
-    for mut visibility in &mut maps {
-        *visibility = match *visibility {
-            Visibility::Hidden => Visibility::Inherited,
-            _ => Visibility::Hidden,
-        };
+    if map_is_open(open) {
+        closes.write(CloseFullMap);
+    } else {
+        opens.write(OpenFullMap);
     }
 }
 
 /// A cut scene has the screen: an open map closes.
-pub(super) fn close_map(mut maps: Query<&mut Visibility, With<MapOverlay>>) {
-    for mut map in &mut maps {
-        map.set_if_neq(Visibility::Hidden);
-    }
+pub(super) fn close_map(mut close: MessageWriter<CloseFullMap>) {
+    close.write(CloseFullMap);
 }
 
-/// Moves the stalker's marker and redraws the fog when the map has just opened
-/// or the survey has grown.
+/// Moves the stalker's marker while the map is open.
 pub(super) fn update_map(
-    explored: Option<Res<Explored>>,
-    maps: Query<Ref<Visibility>, With<MapOverlay>>,
+    open: Option<Res<FullMapOpen>>,
     player: Query<&Transform, With<Player>>,
-    fog: Query<&ImageNode, With<MapFog>>,
-    mut marker: Query<&mut Node, With<MapStalker>>,
-    mut images: ResMut<Assets<Image>>,
+    mut marker: Query<&mut MapAnchor, With<MapStalker>>,
 ) {
-    let Ok(shown) = maps.single() else {
-        return;
-    };
-    if *shown == Visibility::Hidden {
+    if open.is_none() {
         return;
     }
-    if let (Ok(player), Ok(mut node)) = (player.single(), marker.single_mut()) {
-        let at = on_map(player.translation.xz()) * 100.0;
-        node.left = Val::Percent(at.x);
-        node.top = Val::Percent(at.y);
-    }
-    let Some(explored) = explored else {
-        return;
-    };
-    if !shown.is_changed() && !explored.is_changed() {
-        return;
-    }
-    let Some(mut image) = fog.single().ok().and_then(|fog| images.get_mut(&fog.image)) else {
-        return;
-    };
-    if let Some(data) = image.data.as_mut() {
-        draw_fog(data, &explored);
+    if let (Ok(player), Ok(mut anchor)) = (player.single(), marker.single_mut()) {
+        anchor.set_if_neq(MapAnchor(player.translation.xz()));
     }
 }
 
@@ -657,18 +823,18 @@ type Pencilled = (&'static Anomaly, &'static Transform, Option<&'static Link>);
 /// and rubs out those a load has unfound.
 pub(super) fn pencil_found(
     mut commands: Commands,
-    maps: Query<Ref<Visibility>, With<MapOverlay>>,
-    layers: Query<(Entity, &MapPencils)>,
+    open: Option<Res<FullMapOpen>>,
+    (layers, images): (Query<Entity, With<MapPencils>>, Option<Res<MapMarkImages>>),
     drawn: Query<Entity, With<PencilStroke>>,
     found: Query<Pencilled, With<Found>>,
     newly: Query<(), Added<Found>>,
     mut unfound: RemovedComponents<Found>,
 ) {
     let lost = unfound.read().count() > 0;
-    let (Ok(shown), Ok((layer, pencil))) = (maps.single(), layers.single()) else {
+    let (Some(open), Some(images), Ok(layer)) = (open, images, layers.single()) else {
         return;
     };
-    if *shown == Visibility::Hidden || !(shown.is_changed() || lost || !newly.is_empty()) {
+    if !(open.is_added() || lost || !newly.is_empty()) {
         return;
     }
     for mark in &drawn {
@@ -683,8 +849,7 @@ pub(super) fn pencil_found(
             .map(|p| p.distance(middle))
             .fold(0.0, f32::max);
         let (mark, radius) = pencil_mark(anomaly.index, at + middle, reach);
-        let spot = on_map(mark) * 100.0;
-        let across = 2.0 * radius / (SHEET_SIZE.x * METERS_PER_PIXEL) * 100.0;
+        let across = 2.0 * radius / SHEET_METRES * 100.0;
         commands.spawn((
             PencilStroke,
             MapPencil {
@@ -692,11 +857,10 @@ pub(super) fn pencil_found(
                 at: mark,
                 radius,
             },
-            ImageNode::new(pencil.0.clone()),
+            ImageNode::new(images.pencil.clone()),
+            MapAnchor(mark),
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Percent(spot.x),
-                top: Val::Percent(spot.y),
                 width: Val::Percent(across),
                 min_width: Val::Px(PENCIL_MIN),
                 aspect_ratio: Some(1.0),
@@ -712,33 +876,13 @@ pub(super) fn pencil_found(
         let fill = spawn_bright_label(
             &mut commands,
             layer,
-            spot,
+            mark,
             Vec2::new(PENCIL_MIN * 0.6, -6.0),
             text::ANOMALY_NAMES[anomaly.kind as usize],
             PENCIL_NAME,
             PencilStroke,
         );
         commands.entity(fill).insert(MapPencilNote);
-    }
-}
-
-/// Paints smoke over every texel whose middle lies on unsurveyed ground.
-fn draw_fog(data: &mut [u8], explored: &Explored) {
-    let size = fog_size();
-    for (index, texel) in data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let cell = UVec2::new(index as u32 % size.x, index as u32 / size.x);
-        let pixel = (cell.as_vec2() + 0.5) / size.as_vec2() * SHEET_SIZE;
-        let patch = lattice_hash(cell.x as i32, cell.y as i32, 0x3F09);
-        let alpha = if explored.contains(sheet_world(pixel).to_array()) {
-            0
-        } else {
-            255
-        };
-        let shade = |channel: usize| {
-            let (dark, light) = (FOG[channel] as f32, FOG_SMOKE[channel] as f32);
-            (dark + (light - dark) * patch * patch) as u8
-        };
-        *texel = [shade(0), shade(1), shade(2), alpha];
     }
 }
 
@@ -767,10 +911,60 @@ pub(super) fn fly_map_birds(time: Res<Time>, mut birds: Query<(&MapBird, &mut No
     }
 }
 
+/// What `gt_map`'s systems read, for a test app without the input, picking and
+/// focus plugins; the wheel's pixels to a line as the game's camera sets them.
+#[cfg(test)]
+pub(super) fn add_map_needs(app: &mut App) {
+    use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollPixelsPerLine};
+
+    let mut wheel = MouseScrollPixelsPerLine::default();
+    *wheel = 40.0;
+    app.init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<AccumulatedMouseScroll>()
+        .init_resource::<bevy::picking::hover::HoverMap>()
+        .init_resource::<bevy::input_focus::InputFocus>()
+        .insert_resource(wheel);
+}
+
 #[cfg(test)]
 mod tests {
+    use gt_map::MapFogLayer;
+
     use super::*;
-    use crate::world::{SURVEY_RANGE, map, new_survey, survey_from_cells};
+    use crate::world::{Explored, SURVEY_CELL, SURVEY_RANGE, map, new_survey, survey_from_cells};
+
+    /// The fog's texels across: one per survey cell across the sheet.
+    const FOG_SIDE: u32 = 108;
+
+    /// The fog `gt_map` paints over `survey` on the opened map: its side and
+    /// its bytes.
+    fn crate_fog(survey: Explored) -> (u32, Vec<u8>) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>();
+        add_map_needs(&mut app);
+        app.add_plugins(map_plugin()).insert_resource(survey);
+        app.update();
+        app.world_mut().write_message(OpenFullMap);
+        app.update();
+        let world = app.world_mut();
+        let fog = world
+            .query_filtered::<&ImageNode, With<MapFogLayer>>()
+            .single(world)
+            .expect("the fog")
+            .image
+            .clone();
+        let images = world.resource::<Assets<Image>>();
+        let image = images.get(&fog).expect("the fog's image");
+        (image.width(), image.data.clone().expect("its bytes"))
+    }
+
+    /// Whether the fog's texel over a world point is smoke (255) or clear (0).
+    fn alpha(data: &[u8], at: Vec2) -> u8 {
+        let cell = (on_map(at) * FOG_SIDE as f32).as_uvec2();
+        data[((cell.y * FOG_SIDE + cell.x) * 4 + 3) as usize]
+    }
 
     #[test]
     fn a_pointer_lies_on_the_frame_only_inside_its_laid_out_rectangle() {
@@ -828,42 +1022,144 @@ mod tests {
 
     #[test]
     fn the_fog_covers_the_whole_sheet_one_texel_per_survey_cell() {
-        let size = fog_size();
-        assert_eq!(size, UVec2::splat(108));
-        // Covers the sheet to within the f32 noise of 1440 * 2.4 (see `fog_size`).
-        assert!(size.x as f32 * SURVEY_CELL >= SHEET_SIZE.x * METERS_PER_PIXEL - 0.01);
+        let (side, _) = crate_fog(new_survey());
+        assert_eq!(side, FOG_SIDE);
+        // Covers the sheet to within the f32 noise of 1440 * 2.4.
+        assert!(side as f32 * SURVEY_CELL >= SHEET_METRES - 0.01);
     }
 
     #[test]
     fn fog_lifts_only_over_surveyed_ground() {
-        let size = fog_size();
-        let mut data = vec![0; (size.x * size.y * 4) as usize];
         let mut explored = new_survey();
         explored.reveal_around([840.0, -113.0], SURVEY_RANGE);
-        draw_fog(&mut data, &explored);
-        let alpha = |at: Vec2| {
-            let cell = (on_map(at) * size.as_vec2()).as_uvec2();
-            data[((cell.y * size.x + cell.x) * 4 + 3) as usize]
-        };
-        assert_eq!(alpha(Vec2::new(840.0, -113.0)), 0);
+        let (_, data) = crate_fog(explored);
+        assert_eq!(alpha(&data, Vec2::new(840.0, -113.0)), 0);
         assert_eq!(
-            alpha(Vec2::new(-1200.0, 400.0)),
+            alpha(&data, Vec2::new(-1200.0, 400.0)),
             255,
             "the smoke hides the map"
         );
     }
 
-    #[test]
-    fn a_site_cover_lies_where_the_painted_site_lies_on_the_sheet() {
-        for &(index, rect) in SITE_COVERS {
-            let (low, high) = cover_box(rect);
-            let (top_left, bottom_right) = (
-                on_map(map(rect[0], rect[1])) * 100.0,
-                on_map(map(rect[2], rect[3])) * 100.0,
-            );
-            assert!(low.distance(top_left) < 1e-3, "cover {index} corner");
-            assert!(high.distance(bottom_right) < 1e-3, "cover {index} corner");
+    /// The fog as the game painted it before it moved to `gt_map`.
+    fn old_fog(explored: &Explored) -> Vec<u8> {
+        let size = UVec2::splat(FOG_SIDE);
+        let mut data = vec![0; (size.x * size.y * 4) as usize];
+        for (index, texel) in data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let cell = UVec2::new(index as u32 % size.x, index as u32 / size.x);
+            let pixel = (cell.as_vec2() + 0.5) / size.as_vec2() * SHEET_SIZE;
+            let patch = lattice_hash(cell.x as i32, cell.y as i32, 0x3F09);
+            let alpha = if explored.contains(sheet_world(pixel).to_array()) {
+                0
+            } else {
+                255
+            };
+            let shade = |channel: usize| {
+                let (dark, light) = (FOG[channel] as f32, FOG_SMOKE[channel] as f32);
+                (dark + (light - dark) * patch * patch) as u8
+            };
+            *texel = [shade(0), shade(1), shade(2), alpha];
         }
+        data
+    }
+
+    #[test]
+    fn the_crates_fog_is_the_old_fog() {
+        let mut explored = new_survey();
+        for at in [[-500.0, 0.0], [-900.0, 300.0], [-1300.0, -200.0]] {
+            explored.reveal_around(at, SURVEY_RANGE);
+        }
+        let old = old_fog(&explored);
+        assert_eq!(crate_fog(explored), (FOG_SIDE, old));
+    }
+
+    #[test]
+    fn the_crates_area_is_the_sheet() {
+        for index in 0..15 * 15 {
+            let at = Vec2::new((index % 15) as f32, (index / 15) as f32) / 14.0 * 3600.0
+                - Vec2::splat(1800.0);
+            let share = Vec2::from_array(MAP_AREA.to_share(at.to_array()));
+            assert!(
+                (share * SHEET_SIZE - sheet_pixel(at)).abs().max_element() < 1e-3,
+                "{at} on the sheet"
+            );
+            let back = Vec2::from_array(MAP_AREA.to_world(share.to_array()));
+            assert!(back.distance(at) < 1e-3, "{at} from the crate");
+            assert!(world_at(share).distance(at) < 1e-3, "{at} from the pins");
+        }
+    }
+
+    #[test]
+    fn the_crate_is_configured_with_roadsides_values() {
+        let plugin = map_plugin();
+        assert_eq!(plugin.area, MAP_AREA);
+        assert_eq!(plugin.zoom_max, 4.0);
+        assert_eq!(
+            plugin.full,
+            FullMap {
+                span: [1408.0 / 1440.0, 768.0 / 1440.0],
+                home: Some([2.4, -2.4]),
+                drag_pan: None,
+                height: Val::Percent(78.0),
+                gap: 8.0,
+                z: 10,
+                keys: FullMapKeys::Pass,
+                slide: Some(KeySlide::arrows()),
+            }
+        );
+        assert_eq!(plugin.hit, MapHit::Bounds);
+        assert_eq!(
+            plugin.fog,
+            Some(FogStyle {
+                dark: [9, 10, 12],
+                light: [22, 24, 28],
+                seed: 0x3F09,
+            })
+        );
+        assert_eq!(plugin.open_schedule, Update.intern());
+        assert_eq!(plugin.validate(), Ok(()));
+    }
+
+    #[test]
+    fn the_map_opens_on_the_painted_map_filling_the_frame() {
+        let view = map_plugin().home_view();
+        assert_eq!(view.zoom, 1.0);
+        let frame = |share: Vec2| Vec2::from_array(view.to_frame(share.to_array()));
+        let (low, high) = (
+            PAINTED_AT / SHEET_SIZE,
+            (PAINTED_AT + MAP_SIZE) / SHEET_SIZE,
+        );
+        assert!(frame(low).abs().max_element() < 1e-4, "top left");
+        assert!((frame(high) - Vec2::ONE).abs().max_element() < 1e-4);
+        assert_eq!(view, view.on_map(), "the home view is a legal view");
+    }
+
+    #[test]
+    fn the_widest_view_holds_the_whole_world_and_the_closest_a_quarter_of_the_painted_map() {
+        const EDGE: [f32; 2] = [0.9, 0.2];
+        let mut view: MapView = map_plugin().home_view().zoomed(-50.0, EDGE, ZOOM_MAX);
+        assert_eq!(view.zoom, ZOOM_MIN, "no zooming out past the whole world");
+        let (low, high) = (view.to_frame([0.0; 2]), view.to_frame([1.0; 2]));
+        assert!(
+            (low[1] - 0.0).abs() < 1e-4 && (high[1] - 1.0).abs() < 1e-4,
+            "fits the height"
+        );
+        assert!(
+            low[0] > 0.0 && high[0] < 1.0,
+            "narrower than the frame, centred"
+        );
+        assert!((low[0] + high[0] - 1.0).abs() < 1e-4);
+        for _ in 0..50 {
+            view = view.zoomed(1.0, EDGE, ZOOM_MAX);
+        }
+        assert_eq!(view.zoom, ZOOM_MAX);
+        let (low, high) = (
+            Vec2::from_array(view.to_map([0.0; 2])),
+            Vec2::from_array(view.to_map([1.0; 2])),
+        );
+        let quarter = Vec2::from_array(SPAN) / 4.0;
+        assert!((high - low - quarter).abs().max_element() < 1e-5);
+        assert!(low.min_element() >= -1e-5 && high.max_element() <= 1.0 + 1e-5);
     }
 
     #[test]
@@ -878,30 +1174,32 @@ mod tests {
         // What a save written before the sheet grew holds: 108 x 108 cells.
         assert_eq!(saved.len(), 108 * 108);
         let restored = survey_from_cells(saved).expect("an old save's survey");
-        let fog = |explored: &Explored| {
-            let size = fog_size();
-            let mut data = vec![0; (size.x * size.y * 4) as usize];
-            draw_fog(&mut data, explored);
-            data
-        };
-        assert_eq!(fog(&seen), fog(&restored));
-        let size = fog_size();
-        let data = fog(&restored);
-        let alpha = |at: Vec2| {
-            let cell = (on_map(at) * size.as_vec2()).as_uvec2();
-            data[((cell.y * size.x + cell.x) * 4 + 3) as usize]
-        };
-        assert_eq!(alpha(Vec2::new(-600.0, 40.0)), 0, "what it surveyed");
+        let (_, data) = crate_fog(restored);
+        assert_eq!(crate_fog(seen).1, data);
+        assert_eq!(alpha(&data, Vec2::new(-600.0, 40.0)), 0, "what it surveyed");
         assert_eq!(
-            alpha(Vec2::new(1500.0, 1600.0)),
+            alpha(&data, Vec2::new(1500.0, 1600.0)),
             0,
             "Harmont north of the painted frame"
         );
         assert_eq!(
-            alpha(Vec2::new(-1500.0, 1600.0)),
+            alpha(&data, Vec2::new(-1500.0, 1600.0)),
             255,
             "the Zone's far corner"
         );
+    }
+
+    #[test]
+    fn a_site_cover_lies_where_the_painted_site_lies_on_the_sheet() {
+        for &(index, rect) in SITE_COVERS {
+            let (low, high) = cover_box(rect);
+            let (top_left, bottom_right) = (
+                on_map(map(rect[0], rect[1])) * 100.0,
+                on_map(map(rect[2], rect[3])) * 100.0,
+            );
+            assert!(low.distance(top_left) < 1e-3, "cover {index} corner");
+            assert!(high.distance(bottom_right) < 1e-3, "cover {index} corner");
+        }
     }
 
     #[test]
@@ -930,9 +1228,13 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_systems(Update, pencil_found);
+        app.insert_resource(FullMapOpen)
+            .insert_resource(MapMarkImages {
+                pencil: Handle::default(),
+                pin: Handle::default(),
+            });
         let world = app.world_mut();
-        let overlay = world.spawn((MapOverlay, Visibility::Inherited)).id();
-        world.spawn((MapPencils(Handle::default()), ChildOf(overlay)));
+        world.spawn(MapPencils);
         let at = Vec2::new(-500.0, 40.0);
         let found = world
             .spawn((

@@ -17,18 +17,18 @@
 use bevy::ecs::system::SystemParam;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
-use bevy::input::mouse::{AccumulatedMouseScroll, MouseButtonInput, MouseScrollUnit};
+use bevy::input::mouse::{AccumulatedMouseScroll, MouseButtonInput};
 use bevy::prelude::*;
 use bevy::text::LineBreak;
 use bevy::ui::RelativeCursorPosition;
 use bevy::window::{CursorLeft, WindowFocused};
+use gt_map::{FullMapFrame, FullMapOpen, FullMapView, MapAnchor, MapView, SheetLayer};
 
 use super::map::{
-    LabelOffset, MAP_LAYER, MapFrame, MapHint, MapOverlay, MapSheet, on_map,
-    spawn_bright_label_layout, world_at,
+    LabelOffset, MAP_LAYER, MapHint, MapMarkImages, map_is_open, on_map, spawn_bright_label_layout,
+    to_frame, to_map, world_at,
 };
 use super::map_pen::{self, MapPen, PenStep, STROKE_REACH};
-use super::map_view::MapView;
 use super::text;
 use crate::states::InGamePhase;
 use crate::world::{MAP_SIZE, METERS_PER_PIXEL, MapMarks, MapStrokes, NOTE_CHARS, STROKE_COLOURS};
@@ -133,9 +133,9 @@ fn edit_note(draft: &mut Draft, presses: &[KeyboardInput], marks: &mut MapMarks)
 }
 
 type Pointer<'w, 's> =
-    Query<'w, 's, (&'static RelativeCursorPosition, &'static ComputedNode), With<MapFrame>>;
+    Query<'w, 's, (&'static RelativeCursorPosition, &'static ComputedNode), With<FullMapFrame>>;
 
-/// The input messages [`map_input`] reads: the left button's press and release
+/// The input messages [`map_follow`] reads: the left button's press and release
 /// (the press is hidden from the game, so the release is only here) and the
 /// window taking the pointer away - losing focus, or the cursor leaving it.
 /// No release is sent when the button is let go outside the window, so those
@@ -178,69 +178,68 @@ impl MapInputEvents<'_, '_> {
     }
 }
 
-/// The map's own state, taken together by `map_input`: its view, the player's
-/// pins, the note being typed, the pen and its strokes.
+/// What the map's pointer writes: the player's pins, the note being typed, the
+/// pen and its strokes.
 type MapState<'w> = (
-    ResMut<'w, MapView>,
     ResMut<'w, MapMarks>,
     ResMut<'w, MapDraft>,
     ResMut<'w, MapPen>,
     ResMut<'w, MapStrokes>,
 );
 
-/// Runs before the game reads its input: while the pointer is over the open
-/// map, takes the wheel and the clicks (`capture_note_keys` takes the keys).
-/// A left press on a pin takes that pin for a drag; anywhere else on the sheet
-/// it starts a stroke in the pen's colour (`map_pen`), and the press never
-/// reaches the stalker's orders or the camera either way. The right click
-/// drops a pin and opens its note, rubs out a pin or a stroke, and ends a
-/// stroke in flight. A stroke or a pin drag also ends in the frame the window
+/// What [`map_follow`] leaves for [`map_press`], which runs after `gt_map`'s
+/// wheel.
+#[derive(Resource, Default)]
+pub(super) struct MapHand {
+    /// The pin a left drag is moving.
+    drag: Option<usize>,
+    /// Whether the window took the pointer away this frame.
+    lost: bool,
+}
+
+/// The frame's size in logical pixels, for the pen's spacing and release and
+/// for the swatches' own boxes; none before it is laid out.
+fn frame_size(frames: &Pointer) -> Option<Vec2> {
+    frames
+        .single()
+        .ok()
+        .map(|(_, node)| node.size() * node.inverse_scale_factor)
+        .filter(|size| size.min_element() > 0.0)
+}
+
+/// Runs before `gt_map`'s wheel, on the view as the pointer last saw it: the
+/// drag of a pin and the stroke in flight follow the pointer, or end. A stroke
+/// or a pin drag ends on the button's release, and in the frame the window
 /// loses focus or the cursor leaves it: the release of a button let go outside
-/// the window never arrives. A press in that same frame starts nothing, since
-/// the pointer it would follow is gone with the window. It runs BEFORE
-/// `capture_note_keys`: a key action
-/// added here would act while a note is open, so gate it on
-/// `draft.0.is_none()`; a stroke or a pin drag is gated the same way.
-pub(super) fn map_input(
-    mut mouse: ResMut<ButtonInput<MouseButton>>,
-    mut scroll: ResMut<AccumulatedMouseScroll>,
+/// the window never arrives.
+pub(super) fn map_follow(
     mut events: MapInputEvents,
-    maps: Query<&Visibility, With<MapOverlay>>,
+    open: Option<Res<FullMapOpen>>,
     frames: Pointer,
-    (mut view, mut marks, mut draft, mut pen, mut strokes): MapState,
-    mut drag: Local<Option<usize>>,
+    view: Res<FullMapView>,
+    (mut marks, mut draft, mut pen, mut strokes): MapState,
+    mut hand: ResMut<MapHand>,
 ) {
-    // The frame's size in logical pixels, for the pen's spacing and release
-    // and for the swatches' own boxes; none before it is laid out.
-    let frame = || {
-        frames
-            .single()
-            .ok()
-            .map(|(_, node)| node.size() * node.inverse_scale_factor)
-            .filter(|size| size.min_element() > 0.0)
-    };
-    // The press is hidden from the game below (`reset`), which also clears
-    // `pressed`, so the release is read from the button events instead.
+    let view = view.0;
+    // The press is hidden from the game by `map_press` (`reset`), which also
+    // clears `pressed`, so the release is read from the button events instead.
     let let_go = events.let_go();
     // Alt-Tab while drawing, or letting go outside the window, sends the game
     // no release (Bevy does not synthesize one), so a stroke or a pin drag in
     // flight must end on the frame's own message or it would follow a pointer
     // whose button is up, on and on. Both are `bevy_window` messages, sent
     // before the frame's systems run.
-    let lost = events.lost();
-    let open = maps
-        .single()
-        .is_ok_and(|shown| *shown != Visibility::Hidden);
-    if !open {
+    hand.lost = events.lost();
+    if open.is_none() {
         // A stroke never outlives the map it was drawn on: one still in flight
         // when the map closes is committed where it stands (see also
         // `map_pen::end_pen`, which runs in the frame the M toggle closes it).
         // Only a stroke in flight is ended: an idle closed map must not report
         // the pen or the strokes changed by a no-op end.
         if pen.drawing() {
-            map_pen::end_stroke(&mut pen, &mut strokes, &view, frame());
+            map_pen::end_stroke(&mut pen, &mut strokes, &view, frame_size(&frames));
         }
-        *drag = None;
+        hand.drag = None;
         if draft.0.is_some() {
             draft.0 = None;
         }
@@ -254,25 +253,25 @@ pub(super) fn map_input(
     let at = cursor.normalized.map(|n| n + 0.5);
     // A note being typed has the pointer as it has the keys: neither a pin nor
     // the sheet follows a drag, and no stroke goes on. A stroke already in
-    // flight is committed here, where the note opens or is found open, not on
-    // a later frame: a note kept with the button still down - or opened and
-    // closed in the same frame - hands back no half-drawn stroke. The click is
-    // still the map's (`reset` below).
+    // flight is committed here, where the note is found open, not on a later
+    // frame: a note kept with the button still down - or opened and closed in
+    // the same frame - hands back no half-drawn stroke. The click is still the
+    // map's (`map_press` resets it).
     let typing = draft.0.is_some();
-    if typing || let_go || lost {
+    if typing || let_go || hand.lost {
         // Guarded: `end_stroke` takes both resources mutably, and taking them
         // for nothing marks them changed, which rebuilds every stroke segment
         // (`draw_strokes`) on a frame with nothing to end - the idle frames of
         // an open note would redraw all the ink.
         if pen.drawing() {
-            map_pen::end_stroke(&mut pen, &mut strokes, &view, frame());
+            map_pen::end_stroke(&mut pen, &mut strokes, &view, frame_size(&frames));
         }
-        *drag = None;
+        hand.drag = None;
     }
-    if let (Some(index), Some(at), false) = (*drag, at, let_go) {
+    if let (Some(index), Some(at), false) = (hand.drag, at, let_go) {
         // A held but still pointer moves nothing: writing the same value would
         // mark the pin changed and redraw the map for an unchanged picture.
-        let share = view.to_map(at).clamp(Vec2::ZERO, Vec2::ONE);
+        let share = to_map(view, at).clamp(Vec2::ZERO, Vec2::ONE);
         let spot = world_at(share);
         if marks.marks().get(index).map(|mark| mark.at) != Some(spot) {
             marks.move_to(index, spot);
@@ -282,7 +281,7 @@ pub(super) fn map_input(
     // leaves the sheet ends the stroke where it was drawn: a stroke never
     // reaches past the sheet's edge.
     if pen.drawing() && !typing && !let_go {
-        let share = over.then_some(at).flatten().map(|at| view.to_map(at));
+        let share = over.then_some(at).flatten().map(|at| to_map(view, at));
         match share {
             Some(share) if on_sheet(share) => {
                 let spot = world_at(share);
@@ -290,24 +289,51 @@ pub(super) fn map_input(
                 if pen.needs_point(spot, spacing)
                     && pen.extend(spot, strokes.points()) == PenStep::Ended
                 {
-                    map_pen::end_stroke(&mut pen, &mut strokes, &view, frame());
+                    map_pen::end_stroke(&mut pen, &mut strokes, &view, frame_size(&frames));
                 }
             }
-            _ => map_pen::end_stroke(&mut pen, &mut strokes, &view, frame()),
+            _ => map_pen::end_stroke(&mut pen, &mut strokes, &view, frame_size(&frames)),
         }
     }
-    let (true, Some(at)) = (over, at) else {
+}
+
+/// Runs after `gt_map`'s wheel and before the game reads its input: while the
+/// pointer is over the open map, takes the wheel and the clicks
+/// (`capture_note_keys` takes the keys). A left press on a pin takes that pin
+/// for a drag; anywhere else on the sheet it starts a stroke in the pen's
+/// colour (`map_pen`), and the press never reaches the stalker's orders or the
+/// camera either way. The right click drops a pin and opens its note, rubs out
+/// a pin or a stroke, and ends a stroke in flight. A press in the frame the
+/// window takes the pointer away starts nothing, since the pointer it would
+/// follow is gone with the window. It runs BEFORE `capture_note_keys`: a key
+/// action added here would act while a note is open, so gate it on
+/// `draft.0.is_none()`; a stroke or a pin drag is gated the same way.
+pub(super) fn map_press(
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
+    mut scroll: ResMut<AccumulatedMouseScroll>,
+    open: Option<Res<FullMapOpen>>,
+    frames: Pointer,
+    view: Res<FullMapView>,
+    (mut marks, mut draft, mut pen, mut strokes): MapState,
+    mut hand: ResMut<MapHand>,
+) {
+    if open.is_none() {
+        return;
+    }
+    let Ok((cursor, node)) = frames.single() else {
         return;
     };
-    let notches = match scroll.unit {
-        MouseScrollUnit::Line => scroll.delta.y,
-        MouseScrollUnit::Pixel => scroll.delta.y / 40.0,
+    let (true, Some(at)) = (cursor.cursor_over, cursor.normalized.map(|n| n + 0.5)) else {
+        return;
     };
-    if notches != 0.0 {
-        *view = view.zoomed(notches, at);
+    let size = node.size() * node.inverse_scale_factor;
+    let view = view.0;
+    let typing = draft.0.is_some();
+    // The map has zoomed by the wheel: the camera sees none of it.
+    if scroll.delta.y != 0.0 {
         scroll.delta = Vec2::ZERO;
     }
-    let share = view.to_map(at);
+    let share = to_map(view, at);
     let spot = world_at(share);
     let pin = if on_sheet(share) {
         marks.nearest(spot, reach_metres(&view, size.x))
@@ -332,9 +358,9 @@ pub(super) fn map_input(
                 if pen.colour() != colour {
                     pen.choose(colour);
                 }
-            } else if held && !lost {
+            } else if held && !hand.lost {
                 if let Some(index) = pin {
-                    *drag = Some(index);
+                    hand.drag = Some(index);
                 } else if on_sheet(share) && map_pen::on_paper(at * size, size) {
                     pen.begin(spot, &strokes);
                 }
@@ -360,11 +386,11 @@ pub(super) fn map_input(
         // placed at it); with no pin under the pointer, a stroke goes; with
         // neither, the click opens a note.
         if pen.drawing() {
-            map_pen::end_stroke(&mut pen, &mut strokes, &view, frame());
+            map_pen::end_stroke(&mut pen, &mut strokes, &view, frame_size(&frames));
         }
         if let Some(index) = pin {
             marks.remove(index);
-            *drag = None;
+            hand.drag = None;
         } else if let Some(index) = stroke {
             strokes.remove(index);
         } else if draft.0.is_none() && !marks.is_full() && on_sheet(share) {
@@ -374,7 +400,7 @@ pub(super) fn map_input(
             // again in this same frame, after which no frame ever sees
             // `typing` and the pointer would go back to the map as if the note
             // had never opened.
-            *drag = None;
+            hand.drag = None;
             draft.0 = Some(Draft {
                 at: spot,
                 note: String::new(),
@@ -384,16 +410,15 @@ pub(super) fn map_input(
     }
 }
 
-/// Spawns the player's pin at `spot`, a share of the sheet's width and height:
-/// the palette's cross on its diamond plate.
-fn spawn_pin(commands: &mut Commands, sheet: Entity, image: Handle<Image>, spot: Vec2) {
+/// Spawns the player's pin at the world point `at`: the palette's cross on its
+/// diamond plate.
+fn spawn_pin(commands: &mut Commands, sheet: Entity, image: Handle<Image>, at: Vec2) {
     commands.spawn((
         PinStroke,
         ImageNode::new(image),
+        MapAnchor(at),
         Node {
             position_type: PositionType::Absolute,
-            left: Val::Percent(spot.x),
-            top: Val::Percent(spot.y),
             width: Val::Px(PIN),
             height: Val::Px(PIN),
             ..default()
@@ -462,8 +487,7 @@ fn note_origin(pin: Vec2, size: Vec2, frame: Vec2) -> Vec2 {
     Vec2::new(x, y).clamp(edge, limit)
 }
 
-/// The note labels `place_notes` moves: the frame and the map's own root are
-/// excluded so the visibility write stays disjoint from the map's read.
+/// The note labels `place_notes` moves.
 type PlacedNotes<'w, 's> = Query<
     'w,
     's,
@@ -475,7 +499,6 @@ type PlacedNotes<'w, 's> = Query<
         &'static mut UiTransform,
         &'static mut Visibility,
     ),
-    (Without<MapFrame>, Without<MapOverlay>),
 >;
 
 /// Before Bevy's layout, persist each leaf's placement in UiTransform. Layout
@@ -484,12 +507,12 @@ type PlacedNotes<'w, 's> = Query<
 /// Measurements are from the previous layout, so a new label or a resize
 /// (including any resulting rewrap) settles one frame after measurement.
 pub(super) fn place_notes(
-    maps: Query<&Visibility, With<MapOverlay>>,
-    frame: Query<&ComputedNode, With<MapFrame>>,
-    view: Res<MapView>,
+    open: Option<Res<FullMapOpen>>,
+    frame: Query<&ComputedNode, With<FullMapFrame>>,
+    view: Res<FullMapView>,
     mut notes: PlacedNotes,
 ) {
-    if !super::map::map_is_open(maps) {
+    if !map_is_open(open) {
         return;
     }
     let Ok(frame) = frame.single() else {
@@ -505,7 +528,7 @@ pub(super) fn place_notes(
         if node.max_width != width {
             node.max_width = width;
         }
-        let share = view.to_screen(note.0);
+        let share = to_frame(view.0, note.0);
         // A pin that has slid out of sight must take its note with it.
         // Visibility hides even an unmeasured or newly rewrapped box.
         if !on_sheet(share) {
@@ -530,7 +553,7 @@ pub(super) struct CapturedDigits {
     owned: [bool; MAP_DIGITS.len()],
 }
 
-/// Runs right after `map_input`, before the game reads its keys: while a note
+/// Runs right after `map_press`, before the game reads its keys: while a note
 /// is open (the click that opened it counts, so its own frame's keys are
 /// already the note's) every key press goes to the note and is hidden from the
 /// game, so I, U, J, G, M and Esc are letters and a cancel, not game keys.
@@ -539,7 +562,7 @@ pub(super) fn capture_note_keys(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut typed: MessageReader<KeyboardInput>,
     (mut draft, mut marks): (ResMut<MapDraft>, ResMut<MapMarks>),
-    maps: Query<&Visibility, With<MapOverlay>>,
+    map: Option<Res<FullMapOpen>>,
     mut pen: ResMut<MapPen>,
     mut digits: Local<CapturedDigits>,
     phase: Option<Res<State<InGamePhase>>>,
@@ -550,7 +573,7 @@ pub(super) fn capture_note_keys(
     let open = phase
         .as_ref()
         .is_none_or(|phase| *phase.get() == InGamePhase::Running)
-        && super::map::map_is_open(maps);
+        && map_is_open(map);
     let typing = open && draft.typing();
     let mut suppress = digits.owned;
     for event in &presses {
@@ -626,38 +649,40 @@ pub(super) fn capture_note_keys(
 /// opens, and sets the hint under the map to match.
 pub(super) fn draw_pins(
     mut commands: Commands,
-    maps: Query<Ref<Visibility>, With<MapOverlay>>,
-    sheet: Query<(Entity, &MapSheet)>,
-    frames: Query<Entity, With<MapFrame>>,
+    open: Option<Res<FullMapOpen>>,
+    (layers, frames): (
+        Query<(Entity, &SheetLayer)>,
+        Query<Entity, With<FullMapFrame>>,
+    ),
+    images: Option<Res<MapMarkImages>>,
     drawn: Query<Entity, With<PinStroke>>,
     (marks, draft): (Res<MapMarks>, Res<MapDraft>),
     mut hint: Query<&mut Text, With<MapHint>>,
 ) {
-    let (Ok(shown), Ok((sheet, MapSheet(image))), Ok(frame)) =
-        (maps.single(), sheet.single(), frames.single())
+    let sheet = layers
+        .iter()
+        .find(|(_, layer)| **layer == SheetLayer::OverFog);
+    let (Some(open), Some(images), Some((sheet, _)), Ok(frame)) =
+        (open, images, sheet, frames.single())
     else {
         return;
     };
-    if *shown == Visibility::Hidden
-        || !(shown.is_changed() || marks.is_changed() || draft.is_changed())
-    {
+    if !(open.is_added() || marks.is_changed() || draft.is_changed()) {
         return;
     }
     for stroke in &drawn {
         commands.entity(stroke).despawn();
     }
     for mark in marks.marks() {
-        let spot = on_map(mark.at) * 100.0;
-        spawn_pin(&mut commands, sheet, image.clone(), spot);
-        spawn_note(&mut commands, frame, spot / 100.0, &mark.note);
+        spawn_pin(&mut commands, sheet, images.pin.clone(), mark.at);
+        spawn_note(&mut commands, frame, on_map(mark.at), &mark.note);
     }
     if let Some(Draft { at, note }) = &draft.0 {
-        let spot = on_map(*at) * 100.0;
-        spawn_pin(&mut commands, sheet, image.clone(), spot);
+        spawn_pin(&mut commands, sheet, images.pin.clone(), *at);
         spawn_note(
             &mut commands,
             frame,
-            spot / 100.0,
+            on_map(*at),
             &format!("{note}{}", text::MAP_NOTE_CARET),
         );
     }
@@ -688,10 +713,13 @@ mod tests {
         HeadLampMode, HeadLampPress, capture_head_lamp_press, head_lamp, toggle_head_lamp,
     };
     use crate::states::{CutScene, InventoryView};
-    use crate::ui::map::{FOG_SMOKE, KEYLINE, NOTE_FILL, PIN_FILL, ink};
-    use crate::ui::map_view::{arrow_slide, scroll_map};
+    use crate::ui::map::{
+        FOG_SMOKE, KEYLINE, NOTE_FILL, PIN_FILL, SPAN, ZOOM_MAX, add_map_needs, hold_slide, ink,
+        map_plugin,
+    };
     use crate::ui::tests::hud_app;
     use bevy::input::mouse::AccumulatedMouseMotion;
+    use gt_map::{MapSystems, OpenFullMap};
 
     use crate::world::{MARK_CAP, SHEET_SIZE, STROKE_POINTS, STROKE_TOTAL_POINTS, WorldClock, map};
     use crate::zone::collect::{Collectible, Hoard};
@@ -699,30 +727,42 @@ mod tests {
     use crate::zone::inventory::Inventory;
     use crate::zone::thrown::ThrowItem;
 
-    /// The map's resources, the overlay and the frame it covers, without its
-    /// systems: a rig puts them in the schedule the game uses.
+    /// The crate's map, open, with the pointer over its frame, and the game's
+    /// map resources without its systems: a rig puts them in the schedule the
+    /// game uses.
     fn map_world() -> App {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
-            .init_resource::<ButtonInput<MouseButton>>()
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<AccumulatedMouseScroll>()
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
             .init_resource::<AccumulatedMouseMotion>()
             .add_message::<KeyboardInput>()
             .add_message::<MouseButtonInput>()
             // The window's own messages: the map ends a stroke or a drag on a
             // focus loss or a cursor leaving the window (`bevy_window`).
             .add_message::<WindowFocused>()
-            .add_message::<CursorLeft>()
-            .init_resource::<MapView>()
+            .add_message::<CursorLeft>();
+        add_map_needs(&mut app);
+        app.add_plugins(map_plugin())
             .init_resource::<MapMarks>()
             .init_resource::<MapDraft>()
+            .init_resource::<MapHand>()
             .init_resource::<MapPen>()
             .init_resource::<MapStrokes>();
+        app.update();
+        over_the_frame(&mut app);
+        app.world_mut().write_message(OpenFullMap);
+        app.update();
+        app
+    }
+
+    /// Lays the map's frame out at 1000x600 with the pointer at its middle.
+    fn over_the_frame(app: &mut App) {
         let world = app.world_mut();
-        world.spawn((MapOverlay, Visibility::Inherited));
-        world.spawn((
-            MapFrame,
+        let frame = world
+            .query_filtered::<Entity, With<FullMapFrame>>()
+            .single(world)
+            .expect("the map's frame");
+        world.entity_mut(frame).insert((
             RelativeCursorPosition {
                 cursor_over: true,
                 normalized: Some(Vec2::ZERO),
@@ -733,13 +773,30 @@ mod tests {
                 ..default()
             },
         ));
-        app
+    }
+
+    /// The pointer's two halves round the crate's wheel, and the note's keys,
+    /// as the game orders them.
+    fn add_pointer(app: &mut App) {
+        app.add_systems(
+            PreUpdate,
+            (
+                map_follow.before(MapSystems::Input),
+                map_press.after(MapSystems::Input),
+                capture_note_keys.after(map_press),
+            ),
+        );
     }
 
     fn app() -> App {
         let mut app = map_world();
-        app.add_systems(Update, (map_input, capture_note_keys).chain());
+        add_pointer(&mut app);
         app
+    }
+
+    /// The view at `zoom`, the sheet centred.
+    fn view_at(zoom: f32) -> FullMapView {
+        FullMapView(MapView::new(SPAN, zoom, [0.5; 2]))
     }
 
     fn type_key(app: &mut App, key: Key, text: Option<&str>) {
@@ -763,7 +820,7 @@ mod tests {
 
     /// One frame with the pointer still: a right click and Enter arrive
     /// together, as they can after a hitch (`capture_note_keys` runs right
-    /// after `map_input`, so Enter closes in the frame the click opened).
+    /// after `map_press`, so Enter closes in the frame the click opened).
     fn right_click_and_enter(app: &mut App) {
         app.world_mut()
             .resource_mut::<AccumulatedMouseMotion>()
@@ -807,7 +864,7 @@ mod tests {
     /// and only then the lamp's capture reads what is left of them; `Update`
     /// takes the recorded press and applies it.
     fn lamp_app() -> (App, Entity) {
-        let mut app = map_world();
+        let mut app = app();
         app.init_resource::<ButtonInput<Key>>()
             .init_resource::<HeadLampPress>()
             .add_message::<KeyboardFocusLost>()
@@ -816,12 +873,9 @@ mod tests {
             .add_systems(
                 PreUpdate,
                 (
-                    keyboard_input_system,
-                    map_input,
-                    capture_note_keys,
-                    capture_head_lamp_press,
-                )
-                    .chain(),
+                    keyboard_input_system.before(map_follow),
+                    capture_head_lamp_press.after(capture_note_keys),
+                ),
             )
             .add_systems(Update, toggle_head_lamp);
         let player = app.world_mut().spawn(Player::default()).id();
@@ -1087,7 +1141,7 @@ mod tests {
         // every pin and note every frame.
         //
         // This is the game's own UI, so the chain is the integrated one:
-        // `map_input` then `capture_note_keys` in `PreUpdate`, `draw_pins` in
+        // `map_follow`, `map_press` then `capture_note_keys` in `PreUpdate`, `draw_pins` in
         // `Update`. `capture_note_keys` took the draft mutably every frame a
         // note is open; that alone marks `MapDraft` changed, so the open-note
         // and typed-letter assertions below are the regression.
@@ -1122,7 +1176,7 @@ mod tests {
     fn touch_map_resources(
         mut touched: ResMut<Touched>,
         (view, marks, draft, pen, strokes): (
-            Res<MapView>,
+            Res<FullMapView>,
             Res<MapMarks>,
             Res<MapDraft>,
             Res<MapPen>,
@@ -1146,7 +1200,7 @@ mod tests {
         // to draw.
         let mut app = app();
         app.init_resource::<Touched>();
-        app.add_systems(Update, touch_map_resources.after(capture_note_keys));
+        app.add_systems(Update, touch_map_resources);
         app.update();
         zoom_in(&mut app);
         // The press lands on the map with no pin under it: a stroke.
@@ -1163,9 +1217,9 @@ mod tests {
         release_left(&mut app);
         app.update();
         // The same for a pin held under the pointer: it stays where it is.
-        let view = *app.world().resource::<MapView>();
+        let view = app.world().resource::<FullMapView>().0;
         let mut marks = MapMarks::default();
-        marks.place(world_at(view.to_map(Vec2::splat(0.5))), "p");
+        marks.place(world_at(to_map(view, Vec2::splat(0.5))), "p");
         app.insert_resource(marks);
         press_left(&mut app);
         app.world_mut().resource_mut::<Touched>().0 = 0;
@@ -1178,12 +1232,12 @@ mod tests {
             );
         }
         let at = app.world().resource::<MapMarks>().marks()[0].at;
-        assert_eq!(at, world_at(view.to_map(Vec2::splat(0.5))));
+        assert_eq!(at, world_at(to_map(view, Vec2::splat(0.5))));
     }
 
     #[test]
     fn an_idle_frame_with_a_note_open_and_a_stroke_marks_and_spawns_nothing() {
-        // `map_input` ended the stroke on every frame a note was open, by taking
+        // The map ended the stroke on every frame a note was open, by taking
         // the pen and the strokes mutably for nothing: with ink on the map, an
         // idle frame with a note open rebuilt every segment and every pin.
         let mut app = ui_app();
@@ -1230,7 +1284,7 @@ mod tests {
             .resource_mut::<AccumulatedMouseScroll>()
             .delta = Vec2::new(0.0, 2.0);
         app.update();
-        assert!(app.world().resource::<MapView>().zoom > 1.0);
+        assert!(app.world().resource::<FullMapView>().0.zoom > 1.0);
         assert_eq!(
             app.world().resource::<AccumulatedMouseScroll>().delta,
             Vec2::ZERO,
@@ -1240,12 +1294,12 @@ mod tests {
         for mut cursor in cursors.iter_mut(app.world_mut()) {
             cursor.cursor_over = false;
         }
-        let zoom = app.world().resource::<MapView>().zoom;
+        let zoom = app.world().resource::<FullMapView>().0.zoom;
         app.world_mut()
             .resource_mut::<AccumulatedMouseScroll>()
             .delta = Vec2::new(0.0, 2.0);
         app.update();
-        assert_eq!(app.world().resource::<MapView>().zoom, zoom);
+        assert_eq!(app.world().resource::<FullMapView>().0.zoom, zoom);
     }
 
     /// The contrast a mark or a label must reach against whatever it lies on.
@@ -1493,14 +1547,17 @@ mod tests {
         });
     }
 
-    /// The sheet's own node as `apply_view` writes it: where and how large the
+    /// The sheet's own node as the crate places it: where and how large the
     /// map is drawn in the frame.
     fn sheet_node(app: &mut App) -> (Val, Val, Val, Val) {
         let world = app.world_mut();
-        let node = world
-            .query_filtered::<&Node, With<MapSheet>>()
-            .single(world)
-            .expect("the sheet");
+        let sheet = world
+            .query::<(&ChildOf, &SheetLayer)>()
+            .iter(world)
+            .find(|(_, layer)| **layer == SheetLayer::OverFog)
+            .map(|(sheet, _)| sheet.parent())
+            .expect("the sheet's layers");
+        let node = world.get::<Node>(sheet).expect("the sheet");
         (node.left, node.top, node.width, node.height)
     }
 
@@ -1518,7 +1575,7 @@ mod tests {
         // stalker's orders, and the drag moves neither the view nor a pin.
         let mut app = app();
         zoom_in(&mut app);
-        let start = *app.world().resource::<MapView>();
+        let start = app.world().resource::<FullMapView>().0;
         point_at(&mut app, Vec2::splat(0.0));
         press_left(&mut app);
         assert!(
@@ -1543,7 +1600,7 @@ mod tests {
             "the stroke follows the pointer"
         );
         assert_eq!(
-            *app.world().resource::<MapView>(),
+            app.world().resource::<FullMapView>().0,
             start,
             "drawing leaves the view where it was"
         );
@@ -1556,7 +1613,7 @@ mod tests {
             "and ended the pen"
         );
         assert_eq!(
-            *app.world().resource::<MapView>(),
+            app.world().resource::<FullMapView>().0,
             start,
             "not even a late motion slides it"
         );
@@ -1566,18 +1623,18 @@ mod tests {
     fn a_left_drag_across_the_paper_moves_the_sheet_by_nothing() {
         // The user's rule (2026-12-06): only the arrows slide the map; a left
         // drag draws and must move no part of the sheet. The real UI chain: the
-        // sheet's own node (what `apply_view` writes) and the view stay exactly
+        // sheet's own node (what the crate's `place_sheet` writes) and the view stay exactly
         // as they were through the drag and its release, while the pen takes
         // the pointer's points. Each move carries the motion a real one
         // accumulates, the input a slide-on-drag path would read: the removed
         // `Drag::Sheet` fed `AccumulatedMouseMotion` to the view's drag
-        // arithmetic (now `MapView::slid`, for the arrows), and `apply_view`
-        // (`map_view.rs`) moved the sheet's node with the new view - so a slide
+        // arithmetic (now `MapView::slid`, for the arrows), and the sheet's
+        // placing moved its node with the new view - so a slide
         // that came back would go unexercised without it.
         let mut app = ui_app();
         zoom_in(&mut app);
         app.update();
-        let view = *app.world().resource::<MapView>();
+        let view = app.world().resource::<FullMapView>().0;
         assert!(view.zoom > 1.0, "a zoomed sheet, where a slide would show");
         let sheet = sheet_node(&mut app);
         let size = Vec2::new(1000.0, 600.0);
@@ -1594,7 +1651,7 @@ mod tests {
             from = at;
             assert_eq!(sheet_node(&mut app), sheet, "the drag moved the sheet");
             assert_eq!(
-                *app.world().resource::<MapView>(),
+                app.world().resource::<FullMapView>().0,
                 view,
                 "the drag moved the view"
             );
@@ -1616,7 +1673,7 @@ mod tests {
         assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 1);
         assert_eq!(sheet_node(&mut app), sheet, "the release moved the sheet");
         assert_eq!(
-            *app.world().resource::<MapView>(),
+            app.world().resource::<FullMapView>().0,
             view,
             "the release moved the view"
         );
@@ -1644,8 +1701,8 @@ mod tests {
         // the move after it drags nothing. The click is judged at the pointer
         // the frame reads, so the move onto the pin settles in a frame of its
         // own first.
-        let view = *app.world().resource::<MapView>();
-        let at = world_at(view.to_map(Vec2::splat(0.5)));
+        let view = app.world().resource::<FullMapView>().0;
+        let at = world_at(to_map(view, Vec2::splat(0.5)));
         let mut marks = MapMarks::default();
         marks.place(at, "p");
         app.insert_resource(marks);
@@ -1662,8 +1719,8 @@ mod tests {
         assert!(!app.world().resource::<MapPen>().drawing());
         // The control: the same setup with the button held does take the pin
         // and drag it, so the check above could fail.
-        let view = *held.world().resource::<MapView>();
-        let at = world_at(view.to_map(Vec2::splat(0.5)));
+        let view = held.world().resource::<FullMapView>().0;
+        let at = world_at(to_map(view, Vec2::splat(0.5)));
         let mut marks = MapMarks::default();
         marks.place(at, "p");
         held.insert_resource(marks);
@@ -1748,7 +1805,7 @@ mod tests {
         // The same missed release would leave a pin following the pointer with
         // no button down once the window is focused again.
         let mut app = app();
-        let start = world_at(MapView::default().to_map(Vec2::splat(0.5)));
+        let start = world_at(to_map(map_plugin().home_view(), Vec2::splat(0.5)));
         let mut marks = MapMarks::default();
         marks.place(start, "p");
         app.insert_resource(marks);
@@ -1803,8 +1860,8 @@ mod tests {
             );
             assert!(app.world().resource::<MapStrokes>().is_empty());
             // Over a pin: no drag, so the move takes nothing with it.
-            let view = *app.world().resource::<MapView>();
-            let at = world_at(view.to_map(Vec2::splat(0.5)));
+            let view = app.world().resource::<FullMapView>().0;
+            let at = world_at(to_map(view, Vec2::splat(0.5)));
             let mut marks = MapMarks::default();
             marks.place(at, "p");
             app.insert_resource(marks);
@@ -2006,8 +2063,8 @@ mod tests {
     fn a_left_press_on_a_pin_takes_the_pin_not_the_pen() {
         let mut app = app();
         zoom_in(&mut app);
-        let view = *app.world().resource::<MapView>();
-        let pinned = world_at(view.to_map(Vec2::splat(0.5)));
+        let view = app.world().resource::<FullMapView>().0;
+        let pinned = world_at(to_map(view, Vec2::splat(0.5)));
         let mut marks = MapMarks::default();
         marks.place(pinned, "p");
         app.insert_resource(marks);
@@ -2034,7 +2091,7 @@ mod tests {
     #[test]
     fn a_right_click_rubs_out_a_stroke_and_a_pin_under_the_pointer_wins() {
         let mut app = app();
-        let view = *app.world().resource::<MapView>();
+        let view = app.world().resource::<FullMapView>().0;
         // Draw a stroke across the frame's middle, then release it.
         point_at(&mut app, Vec2::splat(0.0));
         press_left(&mut app);
@@ -2061,7 +2118,7 @@ mod tests {
         release_left(&mut app);
         app.update();
         assert_eq!(app.world().resource::<MapStrokes>().strokes().len(), 1);
-        let pinned = world_at(view.to_map(Vec2::splat(0.5)));
+        let pinned = world_at(to_map(view, Vec2::splat(0.5)));
         let mut marks = MapMarks::default();
         marks.place(pinned, "p");
         app.insert_resource(marks);
@@ -2084,27 +2141,21 @@ mod tests {
     /// the M toggle. A fixed clock, a tenth of a second a frame, so one held
     /// frame of a slide is measurable.
     fn arrow_app() -> App {
-        let mut app = map_world();
-        app.add_systems(PreUpdate, (map_input, capture_note_keys).chain())
-            .add_systems(Update, scroll_map)
+        let mut app = app();
+        app.insert_resource(State::new(InGamePhase::Running))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
                 100,
             )));
+        hold_slide(&mut app);
         app.update();
         app
     }
 
     fn show_map(app: &mut App, shown: bool) {
-        let visibility = if shown {
-            Visibility::Inherited
+        if shown {
+            app.world_mut().insert_resource(FullMapOpen);
         } else {
-            Visibility::Hidden
-        };
-        let mut maps = app
-            .world_mut()
-            .query_filtered::<&mut Visibility, With<MapOverlay>>();
-        for mut map in maps.iter_mut(app.world_mut()) {
-            *map = visibility;
+            app.world_mut().remove_resource::<FullMapOpen>();
         }
     }
 
@@ -2119,19 +2170,16 @@ mod tests {
     #[test]
     fn the_arrows_slide_the_open_map_and_do_nothing_while_a_note_is_typed() {
         let mut app = arrow_app();
-        app.insert_resource(MapView {
-            zoom: 2.0,
-            center: Vec2::splat(0.5),
-        });
-        let start = *app.world().resource::<MapView>();
+        app.insert_resource(view_at(2.0));
+        let start = app.world().resource::<FullMapView>().0;
         hold_arrow(&mut app, KeyCode::ArrowRight);
-        let slid = *app.world().resource::<MapView>();
-        let step = arrow_slide(&start, Vec2::X, false, 0.1);
+        let slid = app.world().resource::<FullMapView>().0;
+        let step = start.slide_step([1.0, 0.0], 0.5, 0.1, 0.1);
         assert!(
-            (slid.center.x - start.center.x - step.x).abs() < 1e-5,
+            (slid.centre[0] - start.centre[0] - step[0]).abs() < 1e-5,
             "east by a frame's tenth: {slid:?} from {start:?}"
         );
-        assert_eq!(slid.center.y, start.center.y, "the other axis stays");
+        assert_eq!(slid.centre[1], start.centre[1], "the other axis stays");
         // The map takes no press at all: nothing reads an arrow's `just_pressed`
         // while it is open (`capture_note_keys` reads the messages, not the
         // keys), so the save and load menus keep every press they are given --
@@ -2147,7 +2195,7 @@ mod tests {
             .resource_mut::<ButtonInput<KeyCode>>()
             .reset(KeyCode::ArrowRight);
         app.update();
-        assert_eq!(*app.world().resource::<MapView>(), slid);
+        assert_eq!(app.world().resource::<FullMapView>().0, slid);
         // A note being typed owns the keyboard, the arrows with it.
         right_click(&mut app);
         assert!(
@@ -2156,7 +2204,7 @@ mod tests {
         );
         hold_arrow(&mut app, KeyCode::ArrowRight);
         assert_eq!(
-            *app.world().resource::<MapView>(),
+            app.world().resource::<FullMapView>().0,
             slid,
             "no slide into a note"
         );
@@ -2166,7 +2214,7 @@ mod tests {
         assert!(!app.world().resource::<MapDraft>().typing());
         hold_arrow(&mut app, KeyCode::ArrowRight);
         assert!(
-            app.world().resource::<MapView>().center.x > slid.center.x,
+            app.world().resource::<FullMapView>().0.centre[0] > slid.centre[0],
             "and slide again after it"
         );
     }
@@ -2174,11 +2222,8 @@ mod tests {
     #[test]
     fn a_closed_map_slides_nowhere() {
         let mut app = arrow_app();
-        app.insert_resource(MapView {
-            zoom: 2.0,
-            center: Vec2::splat(0.5),
-        });
-        let view = *app.world().resource::<MapView>();
+        app.insert_resource(view_at(2.0));
+        let view = app.world().resource::<FullMapView>().0;
         show_map(&mut app, false);
         // Checked after every frame, not at the end: the four arrows are held
         // together by the last frame and their displacements cancel there even
@@ -2191,7 +2236,7 @@ mod tests {
         ] {
             hold_arrow(&mut app, key);
             assert_eq!(
-                *app.world().resource::<MapView>(),
+                app.world().resource::<FullMapView>().0,
                 view,
                 "{key:?} moved a hidden map"
             );
@@ -2202,7 +2247,7 @@ mod tests {
     fn a_note_being_typed_holds_the_pins_and_the_pen_still() {
         let mut app = app();
         zoom_in(&mut app);
-        let view = *app.world().resource::<MapView>();
+        let view = app.world().resource::<FullMapView>().0;
         right_click(&mut app);
         assert!(
             app.world().resource::<MapDraft>().typing(),
@@ -2217,7 +2262,7 @@ mod tests {
         slide(&mut app, Vec2::new(-120.0, 80.0));
         assert!(!app.world().resource::<MapPen>().drawing());
         assert_eq!(
-            *app.world().resource::<MapView>(),
+            app.world().resource::<FullMapView>().0,
             view,
             "no drawing into a note"
         );
@@ -2226,7 +2271,7 @@ mod tests {
         // Nor does a press that lands on a pin move it: the pointer leaves the
         // pin's spot and the pin stays where it was.
         let mut marks = MapMarks::default();
-        let pinned = world_at(view.to_map(Vec2::splat(0.5)));
+        let pinned = world_at(to_map(view, Vec2::splat(0.5)));
         marks.place(pinned, "p");
         app.insert_resource(marks);
         point_at(&mut app, Vec2::ZERO);
@@ -2234,7 +2279,7 @@ mod tests {
         point_at(&mut app, Vec2::new(0.3, 0.2));
         slide(&mut app, Vec2::new(60.0, 40.0));
         assert_eq!(
-            *app.world().resource::<MapView>(),
+            app.world().resource::<FullMapView>().0,
             view,
             "no drag from a pin either"
         );
@@ -2333,7 +2378,7 @@ mod tests {
         // outlive the note and go on drawing from the very next frame, as if
         // the note had never taken the pointer.
         let mut app = app();
-        let view = *app.world().resource::<MapView>();
+        let view = app.world().resource::<FullMapView>().0;
         point_at(&mut app, Vec2::new(0.2, 0.2));
         press_left(&mut app);
         point_at(&mut app, Vec2::new(0.3, 0.2));
@@ -2367,7 +2412,7 @@ mod tests {
         let kept = app.world().resource::<MapStrokes>().strokes()[0]
             .points
             .len();
-        assert_eq!(*app.world().resource::<MapView>(), view);
+        assert_eq!(app.world().resource::<FullMapView>().0, view);
         // No release is sent: the button is still held. The stroke the note
         // ended must not come back now that the note is gone.
         point_at(&mut app, Vec2::new(0.4, 0.2));
@@ -2454,9 +2499,9 @@ mod tests {
         // at that index next.
         let mut app = app();
         zoom_in(&mut app);
-        let view = *app.world().resource::<MapView>();
+        let view = app.world().resource::<FullMapView>().0;
         let mut marks = MapMarks::default();
-        marks.place(world_at(view.to_map(Vec2::splat(0.5))), "held");
+        marks.place(world_at(to_map(view, Vec2::splat(0.5))), "held");
         app.insert_resource(marks);
         press_left(&mut app);
         // The pin follows the pointer: move it off the frame's middle and then
@@ -2464,7 +2509,7 @@ mod tests {
         point_at(&mut app, Vec2::new(-0.1, -0.1));
         slide(&mut app, Vec2::new(10.0, 10.0));
         let dragged = app.world().resource::<MapMarks>().marks()[0].at;
-        assert!(dragged.distance(world_at(view.to_map(Vec2::splat(0.5)))) > 0.0);
+        assert!(dragged.distance(world_at(to_map(view, Vec2::splat(0.5)))) > 0.0);
         right_click(&mut app);
         assert!(
             app.world().resource::<MapMarks>().marks().is_empty(),
@@ -2472,8 +2517,8 @@ mod tests {
         );
         // The next pin takes the removed one's index. It is far from the
         // pointer, so a drag still holding that index would pull it there.
-        let view = *app.world().resource::<MapView>();
-        let fresh = world_at(view.to_map(Vec2::new(0.1, 0.1)));
+        let view = app.world().resource::<FullMapView>().0;
+        let fresh = world_at(to_map(view, Vec2::new(0.1, 0.1)));
         app.world_mut()
             .resource_mut::<MapMarks>()
             .place(fresh, "fresh");
@@ -2489,10 +2534,10 @@ mod tests {
     fn a_pin_drag_moves_only_the_pin() {
         let mut app = app();
         zoom_in(&mut app);
-        let view = *app.world().resource::<MapView>();
+        let view = app.world().resource::<FullMapView>().0;
         // A pin under the pointer (the frame's middle): the press takes it.
         let mut marks = MapMarks::default();
-        marks.place(world_at(view.to_map(Vec2::splat(0.5))), "p");
+        marks.place(world_at(to_map(view, Vec2::splat(0.5))), "p");
         app.insert_resource(marks);
         press_left(&mut app);
         assert!(
@@ -2501,9 +2546,13 @@ mod tests {
         );
         hover(&mut app, true, Vec2::new(0.2, 0.1));
         slide(&mut app, Vec2::new(50.0, 50.0));
-        assert_eq!(*app.world().resource::<MapView>(), view, "the map stays");
+        assert_eq!(
+            app.world().resource::<FullMapView>().0,
+            view,
+            "the map stays"
+        );
         let moved = app.world().resource::<MapMarks>().marks()[0].at;
-        let target = world_at(view.to_map(Vec2::new(0.7, 0.6)));
+        let target = world_at(to_map(view, Vec2::new(0.7, 0.6)));
         assert!(moved.distance(target) < 1e-2, "the pin follows the pointer");
         assert!(app.world().resource::<MapStrokes>().is_empty());
         release_left(&mut app);
@@ -2529,11 +2578,11 @@ mod tests {
     #[test]
     fn zoomed_out_the_black_bars_beside_the_sheet_take_no_pin() {
         let mut app = app();
-        let out = MapView::default().zoomed(-50.0, Vec2::splat(0.5));
+        let out = map_plugin().home_view().zoomed(-50.0, [0.5; 2], ZOOM_MAX);
         app.insert_resource(out);
         // Left of the sheet (it spans about 0.23..0.77 of the frame's width).
         point_at(&mut app, Vec2::new(-0.45, 0.0));
-        assert!(!on_sheet(out.to_map(Vec2::new(0.05, 0.5))));
+        assert!(!on_sheet(to_map(out, Vec2::new(0.05, 0.5))));
         right_click(&mut app);
         assert_eq!(
             app.world().resource::<MapDraft>().0,
@@ -2551,10 +2600,10 @@ mod tests {
     #[test]
     fn a_pin_dragged_into_the_bars_stays_on_the_world() {
         let mut app = app();
-        let out = MapView::default().zoomed(-50.0, Vec2::splat(0.5));
+        let out = map_plugin().home_view().zoomed(-50.0, [0.5; 2], ZOOM_MAX);
         app.insert_resource(out);
         let mut marks = MapMarks::default();
-        marks.place(world_at(out.to_map(Vec2::splat(0.5))), "p");
+        marks.place(world_at(to_map(out, Vec2::splat(0.5))), "p");
         app.insert_resource(marks);
         press_left(&mut app);
         point_at(&mut app, Vec2::new(-0.45, 0.0));
@@ -2593,22 +2642,8 @@ mod tests {
     /// thing carried.
     fn ui_app() -> App {
         let mut app = hud_app();
+        over_the_frame(&mut app);
         let world = app.world_mut();
-        let frame = world
-            .query_filtered::<Entity, With<MapFrame>>()
-            .single(world)
-            .expect("the map's frame");
-        world.entity_mut(frame).insert((
-            RelativeCursorPosition {
-                cursor_over: true,
-                normalized: Some(Vec2::ZERO),
-            },
-            ComputedNode {
-                size: Vec2::new(1000.0, 600.0),
-                inverse_scale_factor: 1.0,
-                ..default()
-            },
-        ));
         world
             .resource_mut::<Inventory>()
             .take(THING, true)
@@ -2677,11 +2712,7 @@ mod tests {
     }
 
     fn map_shown(app: &mut App) -> bool {
-        let world = app.world_mut();
-        world
-            .query_filtered::<&Visibility, With<MapOverlay>>()
-            .single(world)
-            .is_ok_and(|shown| *shown != Visibility::Hidden)
+        app.world().contains_resource::<FullMapOpen>()
     }
 
     fn list_open(app: &App) -> bool {
@@ -2763,8 +2794,8 @@ mod tests {
     fn all_nine_note_copies_have_the_same_layout_and_origin() {
         let mut app = ui_app();
         let mut marks = MapMarks::default();
-        let view = *app.world().resource::<MapView>();
-        let share = view.to_map(Vec2::new(0.95, 0.5));
+        let view = app.world().resource::<FullMapView>().0;
+        let share = to_map(view, Vec2::new(0.95, 0.5));
         marks.place(world_at(share), "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM");
         app.insert_resource(marks);
         app.update();
@@ -2777,14 +2808,14 @@ mod tests {
         assert_eq!(copies.len(), 9);
         let (pin, layout, _, _, _) = copies[0];
         let frame = Vec2::new(1000.0, 600.0);
-        let origin = note_origin(view.to_screen(pin.0) * frame, size, frame);
+        let origin = note_origin(to_frame(view, pin.0) * frame, size, frame);
         assert!(origin.x + size.x < 950.0);
         for (other, node, text_layout, offset, transform) in copies {
             assert_eq!(node, layout);
             assert_eq!(node.max_width, Val::Px(992.0));
             assert_eq!(text_layout.linebreak, LineBreak::WordOrCharacter);
             assert_eq!(
-                note_origin(view.to_screen(other.0) * frame, size, frame),
+                note_origin(to_frame(view, other.0) * frame, size, frame),
                 origin
             );
             assert_eq!(
@@ -2814,12 +2845,12 @@ mod tests {
         let mut app = ui_app();
         app.init_resource::<ChangedNotes>()
             .add_systems(PostUpdate, record_note_changes.after(place_notes));
-        let mut view = *app.world().resource::<MapView>();
+        let mut view = app.world().resource::<FullMapView>().0;
         view.zoom = 2.0;
-        app.insert_resource(view);
+        app.insert_resource(FullMapView(view));
         let mut marks = MapMarks::default();
-        marks.place(world_at(view.to_map(Vec2::new(0.95, 0.5))), "visible");
-        marks.place(world_at(view.to_map(Vec2::new(1.2, 0.5))), "off frame");
+        marks.place(world_at(to_map(view, Vec2::new(0.95, 0.5))), "visible");
+        marks.place(world_at(to_map(view, Vec2::new(1.2, 0.5))), "off frame");
         app.insert_resource(marks);
         app.update();
         measured_notes(&mut app, Vec2::new(100.0, 22.0));
@@ -2828,7 +2859,7 @@ mod tests {
         let mut visible = world
             .query::<(Entity, &PinNote)>()
             .iter(world)
-            .filter_map(|(entity, pin)| on_sheet(view.to_screen(pin.0)).then_some(entity))
+            .filter_map(|(entity, pin)| on_sheet(to_frame(view, pin.0)).then_some(entity))
             .collect::<Vec<_>>();
         visible.sort_unstable();
         assert_eq!(visible.len(), 9);
@@ -2852,16 +2883,16 @@ mod tests {
     #[test]
     fn panning_and_resizing_change_only_the_affected_note_transforms() {
         let (mut app, visible) = note_change_app();
-        let mut view = *app.world().resource::<MapView>();
-        view.center.x += 0.02;
-        app.insert_resource(view);
+        let mut view = app.world().resource::<FullMapView>().0;
+        view.centre[0] += 0.02;
+        app.insert_resource(FullMapView(view));
         app.update();
         assert_eq!(app.world().resource::<ChangedNotes>().0, visible);
         app.update();
         assert!(app.world().resource::<ChangedNotes>().0.is_empty());
         let world = app.world_mut();
         let frame = world
-            .query_filtered::<Entity, With<MapFrame>>()
+            .query_filtered::<Entity, With<FullMapFrame>>()
             .single(world)
             .expect("frame");
         world
@@ -3239,11 +3270,10 @@ mod tests {
             assert_eq!(ink_segments(&mut app), first, "idle frame {frame}");
             assert_eq!(ink_sizes(&mut app), first_sizes, "idle frame {frame}");
         }
-        let view = *app.world().resource::<MapView>();
-        app.insert_resource(MapView {
-            center: (view.center + Vec2::new(0.01, 0.0)).clamp(Vec2::ZERO, Vec2::ONE),
-            ..view
-        });
+        let view = app.world().resource::<FullMapView>().0;
+        let mut slid = view;
+        slid.centre[0] = (slid.centre[0] + 0.01).clamp(0.0, 1.0);
+        app.insert_resource(FullMapView(slid));
         app.update();
         assert_eq!(
             ink_segments(&mut app),
@@ -3251,10 +3281,9 @@ mod tests {
             "a slide at one zoom redraws nothing"
         );
         assert_eq!(ink_sizes(&mut app), first_sizes);
-        app.insert_resource(MapView {
-            zoom: (view.zoom * 2.0).min(4.0),
-            ..view
-        });
+        let mut closer = view;
+        closer.zoom = (view.zoom * 2.0).min(4.0);
+        app.insert_resource(FullMapView(closer));
         app.update();
         let zoomed = ink_segments(&mut app);
         assert_eq!(

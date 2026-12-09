@@ -13,13 +13,14 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
+use gt_map::FullMapOpen;
 
 use super::{Aim, NUT_SIZE, NUT_THICKNESS, NutLook, NutPouch, RANGE, Thrower, prepare_nuts};
 use crate::assets::gpu_scans::GpuScans;
 use crate::assets::{self, ARTIFACT_PREVIEWS, zone::ZoneProp};
 use crate::player::{Driving, Galosh, Player, cast_to_ground};
 use crate::states::{AppState, CutScene, InGamePhase, InventoryView};
-use crate::ui::{Chosen, MapOverlay, map_is_open, thing_to_throw};
+use crate::ui::{Chosen, map_is_open, thing_to_throw};
 use crate::world::{DressingKit, Terrain, carryable};
 use crate::zone::artifacts::ARTIFACTS;
 use crate::zone::collect::{Collectible, Hoard};
@@ -367,12 +368,12 @@ fn clear_aim_look(mut commands: Commands, previews: Query<Entity, With<AimPrevie
 fn marker_is_drawn(
     phase: Option<Res<State<InGamePhase>>>,
     scene: Option<Res<State<CutScene>>>,
-    maps: Query<&Visibility, With<MapOverlay>>,
+    open: Option<Res<FullMapOpen>>,
 ) -> bool {
     let (Some(phase), Some(scene)) = (phase, scene) else {
         return false;
     };
-    *phase.get() == InGamePhase::Running && *scene.get() == CutScene::Off && !map_is_open(maps)
+    *phase.get() == InGamePhase::Running && *scene.get() == CutScene::Off && !map_is_open(open)
 }
 
 /// The marker is not shown while it is not drawn (paused, dead, a cut scene,
@@ -837,7 +838,6 @@ mod tests {
             .world_mut()
             .spawn((AimPreview(None), Transform::default(), Visibility::Hidden))
             .id();
-        app.world_mut().spawn((MapOverlay, Visibility::Hidden));
         app.world_mut()
             .resource_mut::<NextState<AppState>>()
             .set(AppState::InGame);
@@ -848,25 +848,17 @@ mod tests {
 
     /// Whether the test's map is open, as `map_is_open` reads it.
     fn map_open(app: &mut App) -> bool {
-        let world = app.world_mut();
-        let mut maps = world.query_filtered::<&Visibility, With<MapOverlay>>();
-        maps.single(world)
-            .is_ok_and(|shown| *shown != Visibility::Hidden)
+        app.world().contains_resource::<FullMapOpen>()
     }
 
-    /// The test's stand-in for the M key: the real toggle's one write (the map
-    /// overlay's `Visibility`), in the real map set, so the frame it opens is
-    /// the frame the marker's chain must read it in.
-    fn toggle_map_overlay(
-        wanted: Res<MapWanted>,
-        mut maps: Query<&mut Visibility, With<MapOverlay>>,
-    ) {
-        for mut visibility in &mut maps {
-            visibility.set_if_neq(if wanted.0 {
-                Visibility::Inherited
-            } else {
-                Visibility::Hidden
-            });
+    /// The test's stand-in for the M key: the open state the crate writes, in
+    /// the real map set, so the frame it opens is the frame the marker's chain
+    /// must read it in.
+    fn toggle_map_overlay(wanted: Res<MapWanted>, mut commands: Commands) {
+        if wanted.0 {
+            commands.insert_resource(FullMapOpen);
+        } else {
+            commands.remove_resource::<FullMapOpen>();
         }
     }
 
@@ -1228,17 +1220,14 @@ mod tests {
             .insert(Visibility::Inherited);
         settle(&mut app);
         assert_eq!(visibility(&app, preview), Visibility::Inherited);
-        let map = app
-            .world_mut()
-            .spawn((MapOverlay, Visibility::Visible))
-            .id();
+        app.world_mut().insert_resource(FullMapOpen);
         settle(&mut app);
         assert_eq!(
             visibility(&app, preview),
             Visibility::Hidden,
             "the map open"
         );
-        app.world_mut().entity_mut(map).insert(Visibility::Hidden);
+        app.world_mut().remove_resource::<FullMapOpen>();
         app.world_mut()
             .entity_mut(preview)
             .insert(Visibility::Inherited);

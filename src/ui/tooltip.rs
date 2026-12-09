@@ -5,12 +5,13 @@
 use bevy::prelude::*;
 use bevy::text::TextLayoutInfo;
 use bevy::window::PrimaryWindow;
+use gt_map::{FullMapFrame, FullMapOpen};
 
 use crate::player::{Player, PlayerCamera, cast_to_ground};
 use crate::states::InGamePhase;
 use crate::world::{CreatureKind, Describe, Explored, Place, Terrain, place_at, structure_on_ray};
 
-use super::map::{MapFrame, MapOverlay, map_is_open, pointer_over_frame};
+use super::map::{map_is_open, pointer_over_frame};
 use super::text::{self, Entry};
 use super::{BOTTOM_HUD_GAP, BottomHudBox, HudControls};
 
@@ -67,13 +68,7 @@ pub(super) fn spawn_tooltip(hud: &mut ChildSpawnerCommands) {
 }
 
 type TooltipPanel<'w, 's> = (
-    // `Without<MapOverlay>` keeps this write disjoint from the map's read in `MapPointer`.
-    Single<
-        'w,
-        's,
-        (&'static mut Node, &'static mut Visibility),
-        (With<Tooltip>, Without<MapOverlay>),
-    >,
+    Single<'w, 's, (&'static mut Node, &'static mut Visibility), With<Tooltip>>,
     Query<'w, 's, (&'static mut Text, &'static TooltipLine)>,
 );
 
@@ -85,8 +80,8 @@ type PointerView<'w, 's> = (
 
 /// The open map and the frame whose ground it covers.
 type MapPointer<'w, 's> = (
-    Query<'w, 's, &'static Visibility, With<MapOverlay>>,
-    Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform), With<MapFrame>>,
+    Option<Res<'w, FullMapOpen>>,
+    Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform), With<FullMapFrame>>,
 );
 
 /// The ground the pointer's ray meets (heights, what is surveyed) and the
@@ -106,7 +101,7 @@ pub(super) fn update_tooltip(
         Res<ButtonInput<MouseButton>>,
     ),
     (window, cameras): PointerView,
-    (maps, frames): MapPointer,
+    (open, frames): MapPointer,
     (terrain, explored, stalker): GroundAndStalker,
     things: Query<(&Describe, &GlobalTransform, &InheritedVisibility)>,
     (mut tooltip, mut lines): TooltipPanel,
@@ -135,7 +130,7 @@ pub(super) fn update_tooltip(
         let pointer = window.physical_cursor_position().unwrap_or_default();
         pointer_over_frame(frame.size(), at.translation, pointer)
     });
-    if tooltip_steps_aside(map_is_open(maps), on_frame) {
+    if tooltip_steps_aside(map_is_open(open), on_frame) {
         visibility.set_if_neq(Visibility::Hidden);
         return;
     }
@@ -291,7 +286,7 @@ pub(super) fn occupied_text_rect(
 #[allow(clippy::type_complexity)]
 pub(super) fn separate_tooltip_from_hud(
     window: Single<&Window, With<PrimaryWindow>>,
-    maps: Query<&Visibility, With<MapOverlay>>,
+    open: Option<Res<FullMapOpen>>,
     notices: Query<
         (
             &ComputedNode,
@@ -313,7 +308,6 @@ pub(super) fn separate_tooltip_from_hud(
             Or<(With<Tooltip>, With<TooltipLine>)>,
             Without<BottomHudBox>,
             Without<HudControls>,
-            Without<MapOverlay>,
         ),
     >,
     mut occupied: Local<Vec<Rect>>,
@@ -322,7 +316,7 @@ pub(super) fn separate_tooltip_from_hud(
     let Ok((panel_at, panel_visible, _)) = tooltip_nodes.get(panel_entity) else {
         return;
     };
-    if !panel_visible.get() || panel_node.is_empty() || map_is_open(maps) {
+    if !panel_visible.get() || panel_node.is_empty() || map_is_open(open) {
         // The map's own hint and the hover on its dark bands are a separate rule.
         return;
     }
