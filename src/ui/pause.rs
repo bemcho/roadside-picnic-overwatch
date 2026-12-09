@@ -82,8 +82,7 @@ pub(super) fn items(page: PausePage) -> Vec<PauseItem> {
 }
 
 /// The list's last picked row, so it comes back lit when the question is
-/// answered with Cancel. The question always starts on Cancel, so a second
-/// Enter does not quit.
+/// answered with Cancel.
 #[derive(Resource, Default)]
 pub(super) struct PauseLit(usize);
 
