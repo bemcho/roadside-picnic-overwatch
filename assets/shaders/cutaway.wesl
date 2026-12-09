@@ -717,22 +717,6 @@ fn apron_over(
     return deck;
 }
 
-// A line along z at x = line.x, from z = line.y to line.z.
-fn walkway(p: vec2<f32>, line: vec3<f32>) -> f32 {
-    let along = band(p.y - 0.5 * (line.y + line.z), 0.5 * (line.z - line.y));
-    return band(p.x - line.x, LINE_HALF) * along;
-}
-
-// The outline of the parked car's bay.
-fn bay(p: vec2<f32>) -> f32 {
-    let d = p - bay_pose.xy;
-    let yaw = bay_pose.z;
-    let q = vec2<f32>(d.x * cos(yaw) - d.y * sin(yaw), d.x * sin(yaw) + d.y * cos(yaw));
-    let outside = abs(q) - BAY_HALF;
-    let edge = length(max(outside, vec2<f32>(0.0))) + min(max(outside.x, outside.y), 0.0);
-    return band(edge, LINE_HALF);
-}
-
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     if in.world_position.y > cutaway.x {
