@@ -55,6 +55,27 @@ pub const TERRAIN_ROCK_SURFACE: &str = "textures/terrain/rock_surface.ktx2";
 pub const HANGAR_FLOOR_ALBEDO: &str = "textures/hangar/floor_albedo.png";
 pub const HANGAR_FLOOR_NORMAL: &str = "textures/hangar/floor_normal.png";
 pub const HANGAR_FLOOR_SURFACE: &str = "textures/hangar/floor_surface.png";
+// The baked surface sets (`src/surface/bake`, `tools/encode_surface_maps.py`):
+// albedo, normal, and a surface map packing AO, roughness, height and the set's
+// own channel (the plates' tread, the paint's chip field, the concrete's cracks).
+#[expect(dead_code)]
+pub const SURFACE_STEEL_PLATE_ALBEDO: &str = "textures/surface/steel_plate_albedo.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_STEEL_PLATE_NORMAL: &str = "textures/surface/steel_plate_normal.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_STEEL_PLATE_SURFACE: &str = "textures/surface/steel_plate_surface.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_PAINTED_STEEL_ALBEDO: &str = "textures/surface/painted_steel_albedo.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_PAINTED_STEEL_NORMAL: &str = "textures/surface/painted_steel_normal.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_PAINTED_STEEL_SURFACE: &str = "textures/surface/painted_steel_surface.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_CONCRETE_ALBEDO: &str = "textures/surface/concrete_albedo.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_CONCRETE_NORMAL: &str = "textures/surface/concrete_normal.ktx2";
+#[expect(dead_code)]
+pub const SURFACE_CONCRETE_SURFACE: &str = "textures/surface/concrete_surface.ktx2";
 /// Typewritten anomaly field notes, baked by `tools/bake_hangar_poster.py`.
 pub const HANGAR_ANOMALY_POSTER: &str = "textures/hangar/anomaly_signatures.jpg";
 pub const VEGETATION_DEAD_FOREST: &str = "models/vegetation/medium/dead_forest.glb";

@@ -4,6 +4,8 @@
 //! without the splash's load list; `--vram <GB>` caps the GPU memory the
 //! game may use; `--gpu-tier modest|strong|exceptional|ultra` forces the GPU level
 //! effects scale to and pins the GPU governor, for testing;
+//! `--surfaces classic|procedural|unfiltered` forces how the ground and the
+//! hangar's surfaces are drawn (`render::surfaces`);
 //! `--dump-colliders <FILE>` sweeps the world, writes every collider to a CSV
 //! and quits (`collider_dump`). `gt_gpu` reads its own flags: `--target-fps
 //! <N>` (the frame rate the governor keeps GPU time within) and
@@ -15,6 +17,7 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 
 use crate::assets::gpu_scans::TierLevel;
+use crate::render::SurfaceDetail;
 
 /// GB of GPU memory the game assumes where the driver cannot report it and
 /// `--vram` is not given.
@@ -35,6 +38,8 @@ pub struct LaunchOptions {
     pub vram_gb: Option<f32>,
     /// `--gpu-tier`: the GPU level to assume, whatever the card.
     pub gpu_tier: Option<TierLevel>,
+    /// `--surfaces`: the surface detail, whatever the card and preset.
+    pub surfaces: Option<SurfaceDetail>,
     /// `--dump-colliders`: the CSV to write every collider to, before quitting.
     pub dump_colliders: Option<PathBuf>,
 }
@@ -59,6 +64,13 @@ impl LaunchOptions {
                     options.gpu_tier = value.as_deref().and_then(TierLevel::parse);
                     if options.gpu_tier.is_none() {
                         warn!("--gpu-tier needs modest, strong, exceptional or ultra; ignoring it");
+                    }
+                }
+                "--surfaces" => {
+                    let value = args.next_if(|next| !next.starts_with("--"));
+                    options.surfaces = value.as_deref().and_then(SurfaceDetail::parse);
+                    if options.surfaces.is_none() {
+                        warn!("--surfaces needs classic, procedural or unfiltered; ignoring it");
                     }
                 }
                 "--dump-colliders" => {
@@ -143,6 +155,7 @@ mod tests {
                 continue_game: false,
                 vram_gb: None,
                 gpu_tier: None,
+                surfaces: None,
                 dump_colliders: None,
             }
         );
@@ -159,6 +172,7 @@ mod tests {
                 continue_game: false,
                 vram_gb: Some(12.0),
                 gpu_tier: None,
+                surfaces: None,
                 dump_colliders: None,
             }
         );
@@ -171,6 +185,7 @@ mod tests {
                 continue_game: false,
                 vram_gb: Some(7.5),
                 gpu_tier: None,
+                surfaces: None,
                 dump_colliders: None,
             }
         );
@@ -200,6 +215,7 @@ mod tests {
                 continue_game: false,
                 vram_gb: None,
                 gpu_tier: None,
+                surfaces: None,
                 dump_colliders: None,
             }
         );
@@ -222,6 +238,22 @@ mod tests {
         );
         assert_eq!(parse(&["--gpu-tier", "huge", "--new"]).gpu_tier, None);
         assert!(parse(&["--gpu-tier", "huge", "--new"]).new);
+    }
+
+    #[test]
+    fn the_surface_detail_can_be_forced() {
+        assert_eq!(parse(&[]).surfaces, None);
+        for (value, detail) in [
+            ("classic", SurfaceDetail::Classic),
+            ("procedural", SurfaceDetail::Procedural),
+            ("unfiltered", SurfaceDetail::Unfiltered),
+        ] {
+            assert_eq!(parse(&["--surfaces", value]).surfaces, Some(detail));
+        }
+        let unknown = parse(&["--surfaces", "shiny", "--new"]);
+        assert_eq!(unknown.surfaces, None);
+        assert!(unknown.new);
+        assert!(parse(&["--surfaces", "--new"]).new);
     }
 
     #[test]

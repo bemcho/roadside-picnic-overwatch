@@ -232,7 +232,7 @@ pub(super) fn mourn(
     }
     // Wake only once the driver shows room for the destination's uploads
     // and shadow allocations, or after a bounded wait.
-    let room = scans.is_none_or(|scans| scans.respawn_room());
+    let room = scans.is_none_or(|scans| scans.relocation_room());
     if !ready_to_wake(age, room) {
         if age >= MOURNING && !*waiting {
             *waiting = true;
