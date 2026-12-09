@@ -49,9 +49,9 @@ import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
 // x: how wet the ground is, y: how full its hollows are, z: 1 while it rains.
 @group(constants::MATERIAL_BIND_GROUP) @binding(125) var<uniform> surface_weather: vec4<f32>;
 // The balds' mud set (procedural surfaces only; classic binds the default image and never reads it).
-@group(constants::MATERIAL_BIND_GROUP) @binding(126) var mud_albedo: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(127) var mud_normal: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(128) var mud_surface: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(126) var mud_albedo_map: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(127) var mud_normal_map: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(128) var mud_surface_map: texture_2d<f32>;
 
 const TAU: f32 = 6.2831855;
 
@@ -745,11 +745,11 @@ fn mud_ground(
     let grad_x = dx / MUD_TILE;
     let grad_y = dy / MUD_TILE;
     let albedo = max(
-        stochastic(mud_albedo, ground_sampler, uv, grad_x, grad_y, map_mean(mud_albedo, ground_sampler)).rgb,
+        stochastic(mud_albedo_map, ground_sampler, uv, grad_x, grad_y, map_mean(mud_albedo_map, ground_sampler)).rgb,
         vec3<f32>(0.0),
     );
-    let surface = stochastic(mud_surface, ground_sampler, uv, grad_x, grad_y, map_mean(mud_surface, ground_sampler));
-    let n = stochastic(mud_normal, ground_sampler, uv, grad_x, grad_y, map_mean(mud_normal, ground_sampler)).xyz * 2.0 - 1.0;
+    let surface = stochastic(mud_surface_map, ground_sampler, uv, grad_x, grad_y, map_mean(mud_surface_map, ground_sampler));
+    let n = stochastic(mud_normal_map, ground_sampler, uv, grad_x, grad_y, map_mean(mud_normal_map, ground_sampler)).xyz * 2.0 - 1.0;
     // Water stands in the maps' low ground first, and its edge climbs with the puddles' fill.
     let hollow = noise.x * 0.6 + noise.y * 0.3 + surface.b * 0.1;
     let edge = mix(MUD_PUDDLE_DRY, MUD_PUDDLE_FULL, saturate(surface_weather.y));
