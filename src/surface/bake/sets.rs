@@ -365,14 +365,16 @@ fn mud(sample: &Sample) -> Texel {
 }
 
 fn asphalt(sample: &Sample) -> Texel {
-    let layer = |cell_m, share| Stones {
+    let layer = |cell_m, share, radius| Stones {
         cell_m,
         share,
-        radius: [0.2, 0.5],
+        radius,
     };
-    let coarse = stones(sample, layer(0.026, 0.4), 151);
-    let mid = stones(sample, layer(0.011, 0.6), 153);
-    let fines = stones(sample, layer(0.0035, 0.65), 157);
+    // Stones of 2 to 26 mm, packed close, from near-black to pale: a pixel of
+    // 8 or 16 mm still sees the coarse ones as distinct stones.
+    let coarse = stones(sample, layer(0.026, 0.8, [0.25, 0.5]), 151);
+    let mid = stones(sample, layer(0.011, 0.85, [0.2, 0.5]), 153);
+    let fines = stones(sample, layer(0.0035, 0.65, [0.2, 0.5]), 157);
     let binder = sample.fbm(0.02, 3, 0.55, 159);
     let mottle = sample.fbm(0.25, 4, 0.5, 161);
     // The aggregate's rounded tops, worn flat by tyres.
@@ -380,9 +382,9 @@ fn asphalt(sample: &Sample) -> Texel {
     let tops = top(coarse).max(top(mid));
     let stone_h = |stone: Stone, height_m: f32| stone.cover * stone.rise * height_m;
 
-    let mut shade = 1.0 + 0.25 * binder + 0.25 * mottle;
-    shade *= mix(1.0, mix(0.7, 1.5, coarse.tone), coarse.cover * 0.8);
-    shade *= mix(1.0, mix(0.75, 1.35, mid.tone), mid.cover * 0.7);
+    let mut shade = 1.0 + 0.55 * binder + 0.8 * mottle;
+    shade *= mix(1.0, mix(0.25, 2.8, coarse.tone), coarse.cover);
+    shade *= mix(1.0, mix(0.35, 2.4, mid.tone), mid.cover);
     shade *= mix(1.0, mix(0.8, 1.2, fines.tone), fines.cover * 0.5);
     shade *= 1.0 + 0.3 * tops;
     Texel {
@@ -823,6 +825,17 @@ mod tests {
         let high = mean_where(&maps, &maps.height, true, 0.5);
         let low = mean_where(&maps, &maps.height, false, 0.5);
         assert!(high > low + 0.2, "{high} against {low}");
+    }
+
+    #[test]
+    fn the_asphalts_aggregate_stays_distinct_at_a_pixel_of_8_and_16_millimeters() {
+        // 512 texels over 2 m are 3.9 mm each: two make a pixel of 7.8 mm and
+        // four of 15.6 mm. The classic tar has 0.97 and 0.71 at its 6.5 and
+        // 26 mm; the bake had 0.13 and 0.09 at 8 and 16 mm.
+        let maps = ASPHALT.bake(512, 9);
+        let (at_8, at_16) = (luminance_cv(&maps, 2), luminance_cv(&maps, 4));
+        assert!(at_8 >= 0.4, "8 mm: {at_8}");
+        assert!(at_16 >= 0.3, "16 mm: {at_16}");
     }
 
     #[test]
