@@ -3977,7 +3977,7 @@ the stalker stands still.
   audit, then pin the printed hash. `--dump-colliders` has to be re-run before
   the fit's placement counts match again.
   Every query poses pillars through `Collider::posed` and scans every spawned
-  collider; there is no broadphase on purpose. Measured 2026-11-30 (traced playtest
+  collider; there is no broadphase on purpose. Measured 2026-11-30 (before the 2026-12-09 walker swap; traced playtest
   build, RTX 2060 on Xvfb): `move_player` with its four queries costs 0.27 ms a
   frame on a Zone walk and 0.30 ms in the hangar yard, the densest collider area
   (about 3,500 pillars within 60 m), so a grid kept in step with tile streaming,

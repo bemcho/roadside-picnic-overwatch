@@ -141,8 +141,8 @@ and writes nothing.
 `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream` and
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "351d1d0802d276040ad8556e58b508401dadda40"` (tagged
-`roadside-pin-2026-12-09-4` there, so it stays reachable). `gt_settings` owns
+`rev = "ead6979d09a97cb57118f67d24fb6f4f73c0dfce"` (tagged
+`roadside-pin-2026-12-09-5` there, so it stays reachable). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
@@ -154,10 +154,12 @@ trail (`WalkRoute`, `Follow`, `NpcSystems`); Roadside keeps their motors, gaits,
 orders and panic beats. `gt_map` owns the M map's frame, view, open state,
 wheel zoom, arrow slide, fog of war and the survey grid (`Explored` is its
 `MapSurvey`); `ui/map.rs` keeps the sheet, what is drawn on it, the pins and
-the pen. `gt_collision` owns the upright-pillar model and its queries; Roadside
-keeps the step height, what gives way (`Weight`, `Crusher`, `Unclimbable`), the
-generated pillar files, streaming and the motors. `gt_path` owns one mover's
-trip search and waypoint order, which Roadside calls `MoveOrder` and runs on the
+the pen. `gt_collision` owns the upright-pillar model and its queries, and the
+walker (`Walker::step`, the stalker's motor: `move_player` builds its intent,
+limits and posed pillars); Roadside keeps the step height, what gives way
+(`Weight`, `Crusher`, `Unclimbable`), the generated pillar files, streaming,
+the rules (`STALKER_WALK`), the keys, the bodies and the pickup. `gt_path`
+owns one mover's trip search and waypoint order, which Roadside calls `MoveOrder` and runs on the
 crate's default rules (`player/{path,orders}.rs` keep what fills the grid, which
 solids a route sees, the click, the markers and the motors). `gt_ragdoll` owns
 the stalker's ragdoll body: its parts and joints, the bounded hit, rest, the
@@ -911,10 +913,14 @@ floor. The numbers are in `doc/world-reference.md`.
 
 ### On-foot code path
 
-`Player` holds movement speeds. `Locomotion` holds live velocity, vertical
-velocity, grounded state, derived `Gait`, posture, action owner, jump phase,
-and smoothed presentation effort. `player/actions.rs` owns posture clearance
-and action priority; displacement belongs to the existing controller.
+`Player` holds movement speeds and derives the walker's rules from them
+(`Player::walk_rules`: `STALKER_WALK` with those four speeds). `Locomotion`
+wraps `gt_collision`'s `Walker` — planar and vertical velocity, grounded state,
+derived `Gait`, posture, action owner and jump phase — read and written through
+`Deref`, and adds what Roadside keeps: the pickup (`PickupState`) and the
+smoothed presentation effort. `player/actions.rs` keeps the stalker's keys and
+bodies: which key rolls each way, the postures' request, the crouch and roll
+bodies, and the pickup's clock.
 `player/effort.rs` computes immediate capability limits from the shared
 footing/contact query, water and dressing bog marker, and normalized carried
 capacity from `Inventory` (small slots / four, big item = full), with
@@ -945,10 +951,17 @@ an `InstitutePass`. `sync_order_markers` keeps one ground ring per stop,
 spawning more from `OrderMarkerLook` as needed, and `route::draw_order_route`
 draws a thin gizmo line (`RouteGizmos`) from the player through
 `MoveOrder::waypoints`, keeping the draped line in a `RouteCache` until the
-waypoints change. `move_player`:
+waypoints change. `move_player` reads camera-relative WASD input (which cancels
+an order), otherwise steers toward the order's next waypoint; it builds one
+`WalkIntent` (that direction, the requested posture, run, jump, the roll key
+pressed and the four roll keys' held state, the next waypoint), one `WalkLimits`
+(`effort`'s scales and whether the leg may run, `Maimed`'s limp), poses the local
+solids once into the walker's `Surroundings` (`walk_pillars`: solids the 90 kg
+stalker knocks down left out, each marked a fence or not) with
+`Terrain::mesh_height_at` and `water_depth_at`, and calls `Walker::step`, which:
 
-1. reads camera-relative WASD input (which cancels an order), otherwise
-   steers toward the order's next waypoint,
+1. resolves the posture (Ctrl, Left Alt, standing) that fits under the posed
+   solids; a prone request or a soft leg ends a roll,
 2. accelerates or brakes planar velocity every Update toward the selected pace,
    enforcing crawl, bog, injury and water speed limits immediately and limiting
    an order's step to its next waypoint,
@@ -964,12 +977,15 @@ waypoints change. `move_player`:
    airborne action owns the update, otherwise applies jump/gravity,
 8. selects the derived gait including `CrouchIdle/CrouchWalk`, preserving
    prone, moving and airborne semantics. The landing clock is presentation only.
-   Q/E/2/3 start a bounded left/right/forward/back roll (`RollState`, `move_roll`), which
+   Q/E/2/3 start a bounded left/right/forward/back roll (`Roll`), which
    travels at up to 7.5 m/s for 0.8 s relative to starting
    facing without turning the root, then resamples support/collision/water
    every substep and returns immediately
-   when blocked. A later collection update can own a stationary reach
-   (`PickupState`) and commit once at its contact clock.
+   when blocked. What a step did comes back as `Walked`: a roll started this
+   frame cancels the order, and a step tracks the order's progress and eases
+   the effort; the pickup's end test reads the pre-step grounded state. A later collection update can own a
+   stationary reach (`PickupState`, the action `Busy`) and commit once at its
+   contact clock.
 
 The stalker scene is skinned in `player/animation.rs`. Its graph waits for the
 loaded `Gltf` and resolves Crawl, Idle, Jump, Run, Walk, CrouchIdle, CrouchWalk,

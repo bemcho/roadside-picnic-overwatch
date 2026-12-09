@@ -638,7 +638,10 @@ fn stalker_app(terrain: &Terrain) -> (App, Entity) {
         .spawn((
             Player::default(),
             Locomotion {
-                grounded: true,
+                motion: gt_collision::Walker {
+                    grounded: true,
+                    ..default()
+                },
                 ..default()
             },
             Transform::from_xyz(from.x, terrain.height_at(from.x, from.y), from.y),

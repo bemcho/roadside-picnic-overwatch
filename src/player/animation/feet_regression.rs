@@ -165,8 +165,11 @@ impl Fixture {
             .spawn((
                 Player::default(),
                 Locomotion {
-                    grounded: true,
-                    gait: Gait::Walk,
+                    motion: gt_collision::Walker {
+                        grounded: true,
+                        gait: Gait::Walk,
+                        ..default()
+                    },
                     ..default()
                 },
                 root,

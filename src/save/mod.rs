@@ -1995,7 +1995,7 @@ mod tests {
         // Dead on their belly: only the respawn stands them up again.
         if let Some(mut locomotion) = app.world_mut().get_mut::<Locomotion>(stalker) {
             locomotion.gait = Gait::Crawl;
-            locomotion.action = AvatarAction::Pickup;
+            locomotion.action = AvatarAction::Busy;
             locomotion.pickup = Some(PickupState {
                 target: crate::zone::collect::Collectible {
                     hoard: crate::zone::collect::Hoard::Artifact,

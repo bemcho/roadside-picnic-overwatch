@@ -390,7 +390,10 @@ impl Course {
             .spawn((
                 Player::default(),
                 Locomotion {
-                    grounded: true,
+                    motion: gt_collision::Walker {
+                        grounded: true,
+                        ..default()
+                    },
                     ..default()
                 },
                 on_ground(Vec2::ZERO, 0.0).0,

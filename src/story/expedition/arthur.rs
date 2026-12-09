@@ -20,7 +20,9 @@ use gt_npc::{Body, Follow, Npc, NpcMove, NpcState, TrailMark};
 
 use super::legs::borscht_door;
 use super::{Leg, Walk};
-use crate::player::{Dying, Gait, Locomotion, Mortal, Player, Respawn, Stride, Who};
+use crate::player::{
+    Dying, Gait, Locomotion, Mortal, Player, Respawn, Stride, Who, gait_from_mark,
+};
 use crate::save::SaveRestored;
 use crate::states::Expedition;
 use crate::story::{Chapter, Finished, StoryRoot};
@@ -353,7 +355,7 @@ pub(super) fn steer_arthur(
         let gait = follow
             .as_deref()
             .and_then(Follow::mark_ahead)
-            .map_or(Gait::Walk, Gait::from_mark);
+            .map_or(Gait::Walk, gait_from_mark);
         let pace = pace(follow_gait(gait));
         npc.walk = pace;
         npc.run = pace;
@@ -449,7 +451,7 @@ pub(super) fn move_arthur(
                 Order::Follow => match (state, follow) {
                     (NpcState::Following, Some(follow)) => {
                         let mark = follow.mark_ahead().unwrap_or_default();
-                        follow_gait(Gait::from_mark(mark))
+                        follow_gait(gait_from_mark(mark))
                     }
                     _ => still,
                 },
@@ -881,9 +883,9 @@ mod tests {
             Gait::Prone,
             Gait::Climb,
         ] {
-            assert_eq!(Gait::from_mark(gait as u32), gait, "{gait:?}");
+            assert_eq!(gait_from_mark(gait as u32), gait, "{gait:?}");
         }
-        assert_eq!(Gait::from_mark(u32::MAX), Gait::Walk);
+        assert_eq!(gait_from_mark(u32::MAX), Gait::Walk);
     }
 
     #[test]

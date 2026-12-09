@@ -383,7 +383,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Zone artifacts (brood, tiers, the baked rows, glow, 4K swap; the reusable `Collectible` pickup and `Claimed`; the stalker's `Inventory`: slots, helpers, the death drop, U's drop and J's throw and where dropped things lie, the hangar stash locker (E), the list on I) | `zone/{artifacts,collect,inventory,dropped,thrown,locker,artifact_bake}.rs`, `ui/inventory.rs`, generated `zone/artifacts/rows.rs`, `tools/plot_scatter_overlay.py --artifacts` |
 | Chapter 1 (stages, crew, the full empty, clock hold, epilogue); Chapter 1 cut scenes (`CutScene`; `gt_cutscene`'s reel and letterbox, `story/cutscene.rs` the game's side; shots, the Borscht evening set, `Indoors`) | `story/{mod,crew,scene,hud,cutscene,shots,evening,borscht}.rs`, `world/indoors.rs`, `ui/text.rs`, `tools/place_borscht_hall.py` |
 | Chapter 4 (legs, Arthur, the trail, orders, panic beats, death and saves, the two rules, the crater seal) | `story/expedition/`, `zone/{chapter_four,crater_seal}.rs` |
-| Collision, crushing, climbing, `--dump-colliders` | `world/{collision,crush}.rs` (pillar model and queries: `gt_collision`), `collider_dump.rs`, `player/ragdoll/collision.rs` (native local mirrors) |
+| Collision, crushing, climbing, `--dump-colliders`; the stalker's on-foot motion (`gt_collision`'s walker) | `world/{collision,crush}.rs` (pillar model and queries: `gt_collision`), `collider_dump.rs`, `player/ragdoll/collision.rs` (native local mirrors), `player/{mod,actions}.rs` (`STALKER_WALK`, the keys, the bodies, the pickup) |
 | Audio (the one distance law, `Reach` and `gain`; footsteps by ground: `Footing`, `Underfoot`; ambience stems hushed by anomalies, the insects only in the Zone; anomaly voices, cues and fly buzz; the wind heard in rare spells: `spell`, `GustScheduler`; the listener's ear swap: `listener`) | `audio/`, `audio/{ambience,stems,anomalies,wind,falloff}.rs`, `world/footing.rs`, `zone/senses.rs` |
 | Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
@@ -704,8 +704,8 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 `gt_settings`, `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`,
 `gt_path`, `gt_stream` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "351d1d0802d276040ad8556e58b508401dadda40"` (tagged
-`roadside-pin-2026-12-09-4` there, so it stays reachable). `gt_settings` owns the
+`rev = "ead6979d09a97cb57118f67d24fb6f4f73c0dfce"` (tagged
+`roadside-pin-2026-12-09-5` there, so it stays reachable). `gt_settings` owns the
 settings file, the window, the volume channels and the settings screen
 (`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer
 holds the keys (`keys_on_world`, over `ui/pause.rs`, `ui/saves.rs`,
@@ -715,12 +715,15 @@ writes); `gt_npc` steers the guards' beats and Arthur's trail
 (`player/` keeps their motors, gaits and orders); `gt_map` owns the M map's
 view, open state, wheel, arrow slide, fog of war and the survey grid
 (`ui/map.rs` keeps the sheet, what is drawn on it, the pins and the pen);
-`gt_collision` owns the upright-pillar model and its queries
-(`world/collision.rs` keeps `STEP_HEIGHT` as `PILLARS`,
-`Weight`/`Crusher`/`Unclimbable` and the pillar-file tests); `gt_path` owns one
-mover's trip search and waypoint order, which Roadside calls `MoveOrder` and
-runs on the crate's default rules (`player/{path,orders}.rs` keep what fills the
-grid, which solids a route sees, the click, the markers and the motors);
+`gt_collision` owns the upright-pillar model and its queries, and the walker
+(`Walker::step`, the stalker's motor: `move_player` builds the intent, the
+limits and the posed pillars and calls it) (`world/collision.rs` keeps
+`STEP_HEIGHT` as `PILLARS`, `Weight`/`Crusher`/`Unclimbable` and the pillar-file
+tests; `player/{mod,actions}.rs` keep `STALKER_WALK`, the keys, the bodies and
+the pickup); `gt_path` owns one mover's trip search and waypoint order, which
+Roadside calls `MoveOrder` and runs on the crate's default rules
+(`player/{path,orders}.rs` keep what fills the grid, which solids a route sees,
+the click, the markers and the motors);
 `gt_ragdoll` owns the stalker's ragdoll body: its parts and joints, the bounded
 hit, rest, the get-up and its ground fit, on the crate's humanoid and default
 rules (`player/ragdoll/` keeps the knockdown lifecycle, the collision mirror,

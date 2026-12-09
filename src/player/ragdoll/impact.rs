@@ -74,7 +74,7 @@ impl Contacts {
         Some(ActorSample {
             entity,
             at: *at,
-            body: motion.posture.body(),
+            body: crate::player::STALKER_WALK.body(motion.posture),
             grounded: motion.grounded,
             vertical_speed: motion.vertical_speed,
         })
@@ -478,7 +478,10 @@ mod tests {
                 Player::default(),
                 Transform::IDENTITY,
                 Locomotion {
-                    grounded: true,
+                    motion: gt_collision::Walker {
+                        grounded: true,
+                        ..default()
+                    },
                     ..default()
                 },
             ))

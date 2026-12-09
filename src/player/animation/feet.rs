@@ -929,8 +929,11 @@ mod tests {
         let owner = world
             .spawn((
                 Locomotion {
-                    grounded: true,
-                    gait: Gait::Idle,
+                    motion: gt_collision::Walker {
+                        grounded: true,
+                        gait: Gait::Idle,
+                        ..default()
+                    },
                     ..default()
                 },
                 Transform::from_xyz(at.x, ground + 1.0, at.y)
