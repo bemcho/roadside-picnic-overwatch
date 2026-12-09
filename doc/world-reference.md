@@ -286,7 +286,7 @@ neither a drag nor a half-drawn stroke), and a press starts none until the note
 is kept or dropped. The player's own pins (`gt_map`'s `marks`: `MapPins`,
 at most `PIN_CAP` = 64): right click on the sheet (not in the black bars either side of it when zoomed out: `on_sheet`
 drops, hits and clamps a drag to the sheet) drops a
-pin (`gt_map::look::pin_image`: a sky-blue cross on a near-black diamond plate, the diamond so
+pin (gt_map's `look.rs` `pin_image`: a sky-blue cross on a near-black diamond plate, the diamond so
 shape as well as hue says pin) and opens a one-line note (up to `gt_map::NOTE_CHARS` =
 40 characters; Enter keeps, Esc drops the pin, Backspace; the keyboard is the
 note's while it is open, so every key types or does nothing (I, U, J, G, M, WASD,

@@ -360,7 +360,7 @@ mod tests {
 
     /// One frame with the pointer still: a right click and Enter arrive
     /// together, as they can after a hitch (`capture_note_keys` runs right
-    /// after `map_press`, so Enter closes in the frame the click opened).
+    /// after `hide_map_press`, so Enter closes in the frame the click opened).
     fn right_click_and_enter(app: &mut App) {
         app.world_mut()
             .resource_mut::<AccumulatedMouseMotion>()
@@ -1564,7 +1564,9 @@ mod tests {
             );
         }
         // A cut scene takes the screen the same way (`OnEnter`, before its
-        // first `Update`).
+        // first `Update`). This leg does not prove the copy: `close_map` ends
+        // the stroke through the crate's `end_pen_on_close` in the same
+        // update. Only the Paused and Dead legs above need `end_pen_stroke`.
         let mut app = ui_app();
         start_stroke(&mut app, Vec2::splat(0.0), Vec2::new(0.1, 0.0));
         assert!(app.world().resource::<MapPen>().drawing(), "drawing");

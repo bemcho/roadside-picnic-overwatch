@@ -182,7 +182,9 @@ suggested fix.
 - **Fix:** in the template, take the config as a public wrapper the game need
   not name (or make `Config` `pub` and re-exported), add a test that a game adds
   the system by name, tag, bump the pin; then delete `map_input::end_pen_stroke`
-  and its constant here.
+  and its constant here. The template fix (`MapConfig` made public, and the
+  pin drag ended too, as a pause or death leaves it in flight) is on the
+  template branch `map-endpen`; the copy goes when Roadside pins its tag.
 
 ## The map's pointer rests on `ui_focus_system`, which also drives the deprecated `Interaction`
 
