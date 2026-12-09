@@ -20,6 +20,7 @@
 //! to the last bit. The file reads only items that keep their name and signature
 //! through the swap, so it needs no port.
 
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use bevy::mesh::{Indices, MeshVertexAttribute, VertexAttributeValues};
@@ -323,9 +324,14 @@ impl Kind {
 }
 
 /// The tiles built: both sides of tile lines, the detail tiles' last ring, the
-/// hangar's tile, the marsh's tile line (marsh, flow and wetness vary along it),
-/// the lake's fine-coarse seam, a far tile beyond the scenic ring and the
-/// ragdoll's small ones.
+/// hangar's tile, the marsh pair (-3,-4) and (-2,-4), the lake's detail tile
+/// (-14,5) and the distant one beside it (-15,5), a far tile beyond the scenic
+/// ring and the ragdoll's small ones. What the water rows carry: the marsh
+/// pair's shared line (x = -256) is saturated (marsh 1, wetness 1, one flow),
+/// and marsh, flow and wetness vary on (-2,-4)'s other three edges. The lake's
+/// fine-coarse seam (x = -1792, 65 rows) varies only in depth, with wetness 1;
+/// its wetness varies on the tile's three inner tile lines. `Rings::stitch`
+/// treats every tile line alike, so those lines cover the stitch's code.
 fn tiles() -> Vec<(Kind, IVec2)> {
     let at = |kind, tiles: &[(i32, i32)]| {
         tiles
@@ -561,19 +567,29 @@ fn the_trace_covers_what_it_claims() {
     // Edge vertices that carry marsh, wetness and a changing flow, or
     // the trace would not tell a neighbour's wetlands from the vertex's own.
     // Edge row fields: 0 "edge", 1 kind, 2-3 tile, 4 index, 5-7 position,
-    // 8-10 normal, 11-14 colour (c0..c3), 15-18 depth, marsh, flow x, flow z.
+    // 8-10 normal, 11-14 colour (c0..c3), 15-18 depth, marsh, flow x, flow z
+    // (all four "-" on the collision tiles, which carry no water).
     let edges: Vec<Vec<&str>> = trace_rows()
         .iter()
         .filter(|row| row.starts_with("edge,"))
         .map(|row| row.split(',').collect())
         .collect();
+    let wet: Vec<&Vec<&str>> = edges.iter().filter(|f| f[15] != "-").collect();
+    let marsh: HashSet<_> = wet.iter().map(|f| f[16]).filter(|v| *v != "0").collect();
     assert!(
-        edges
-            .iter()
-            .any(|f| f[15..19].iter().all(|v| *v != "-") && f[16] != "0" && f[12] != "0"),
-        "no edge vertex has both marsh and wetness"
+        marsh.len() > 1,
+        "the marsh along the edges is one value or none"
     );
-    let flows: std::collections::HashSet<_> = edges.iter().map(|f| (f[17], f[18])).collect();
+    let wetness: HashSet<_> = wet
+        .iter()
+        .map(|f| f[12])
+        .filter(|v| v.parse::<f32>().is_ok_and(|c1| c1 > 0.0 && c1 < 1.0))
+        .collect();
+    assert!(
+        wetness.len() > 1,
+        "the wetness along the edges is one value or none"
+    );
+    let flows: HashSet<_> = wet.iter().map(|f| (f[17], f[18])).collect();
     assert!(flows.len() > 1, "the flow along the edges never changes");
 }
 
