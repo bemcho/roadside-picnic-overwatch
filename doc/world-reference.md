@@ -3351,10 +3351,10 @@ the stalker stands still.
   anomaly's hero scan, listed only on Exceptional and Ultra GPUs, not the artifact's
   preview). The ask is a wish ahead, not a showing: a positive distance is
   never stamped as shown (`begin_plan`), so it never makes a scan that shows
-  leave (one wanted at 0 m or shown within `KEEP_SECONDS`, or a pin), and it
+  leave (one wanted at 0 m or shown within `StreamRules::keep_seconds`, or a pin), and it
   takes spare room or, nearer than another ask, room from an eligible scan
   wanted further from showing than its own 1 m (`making_way`: unpinned, not
-  shown for `KEEP_SECONDS`) -- the normal queue discipline, so a site's
+  shown for `StreamRules::keep_seconds`) -- the normal queue discipline, so a site's
   prefetch wanted at 5 m may give way to it. While the aim goes on asking, its
   scan queues among the wanted by distance; once the aim stops asking it asks
   for the scan no more, and a scan nothing else wants and nothing ever stamped
@@ -4587,7 +4587,10 @@ the stalker stands still.
   (`ctt_arguments("depth")`), full mip chains; their PNG sources stay in the
   assets workspace.
 - **RAM and GPU** (`src/assets/ram_source.rs`, `src/assets/gpu_scans.rs`,
-  `gpu_scans/{vram,tier}.rs`, `src/launch.rs`, `src/render/mod.rs`):
+  `gpu_scans/{streaming,vram,tier}.rs`, `src/launch.rs`, `src/render/mod.rs`;
+  the scan books, loads, paced upload, residency, live VRAM reading and
+  out-of-memory recovery are `gt_stream`'s, `GpuScans` being its
+  `StreamedModels`, on its default `StreamRules`, which are the numbers below):
   at start (`PreStartup`, native only) the GPU check (`gt_gpu::GpuCheckPlugin`
   with the game's texts, `render::gpu_check`) logs one `GPU: using <adapter>
   (<type>); the machine's display devices: ...` line, the adapter wgpu chose
@@ -4622,8 +4625,8 @@ the stalker stands still.
   instance when the scan leaves, since the VRAM is freed only once nothing
   holds the scene. `GpuScans::plan` loads pinned scans first, then the
   nearest wants, then prefills spare room while
-  `PREFILL_HEADROOM_GB` (0.5) stays free: first the scans the stream anchor
-  is nearest to within `PREFILL_LEAD` (500 m; the sites report how far they
+  `StreamRules::headroom_gb` (0.5) stays free: first the scans the stream anchor
+  is nearest to within `StreamRules::prefill_lead` (500 m; the sites report how far they
   are, `GpuScans::near`), nearest first, then the rest in fill order. A
   prefilled scan never makes another leave and, until it shows, is the first
   to leave itself, so spare VRAM is a cache of the scans the player is
@@ -4633,12 +4636,12 @@ the stalker stands still.
   Scans load held back in the main world (`RenderAssetUsages::MAIN_WORLD`)
   and are measured in the frame their load finishes. Bevy's mesh allocator
   writes every mesh extracted in a frame at once (`RenderAssetBytesPerFrame`
-  paces images only), so `release_scan_parts` (`gpu_scans/upload.rs`) hands a
+  paces images only), so `release_parts` (`gt_stream`'s `plugin/upload.rs`) hands a
   scan's meshes and images to the render world in order, up to
-  `UPLOAD_BYTES_PER_FRAME` (12 MB) a frame and at least one part; each turns
+  `StreamRules::upload_bytes_per_frame` (12 MB) a frame and at least one part; each turns
   `RENDER_WORLD` only and leaves the main world as it is extracted. An evicted
   scan's unsent parts leave the queue. The render world reports over
-  `ScanResidency` once every mesh and image of a scan is on the GPU. A part
+  `gt_stream`'s `ModelResidency` once every mesh and image of a scan is on the GPU. A part
   cannot be split at runtime, so no scan primitive is over 8 MB: the eight
   scans that were one 65-72 MB primitive (dry grass, glowweed, hogweed, shrub,
   thornbush, the three trees) are split into nine by
@@ -4651,7 +4654,7 @@ the stalker stands still.
   entering from 1225 ms to 88 ms, none over 100 ms (11 before). The
   budget follows the driver's live reading (`VK_EXT_memory_budget`, each
   second, `gpu_scans/vram.rs`): the game's driver budget, capped by `--vram`,
-  less `MARGIN_GB` (0.5) and the most the rest of the game (all but the
+  less `StreamRules::margin_gb` (0.5) and the most the rest of the game (all but the
   scans) has used this run. A dropped scan's bytes count as scan memory, not
   the rest of the game, until a reading shows them freed or reused (wgpu
   keeps freed memory in blocks until they empty; `main.rs` asks for 32-128 MiB
@@ -4660,12 +4663,12 @@ the stalker stands still.
   the smaller `MemoryUsage` blocks, 8-64 MiB with 4-32 MiB host staging
   blocks, saved ~0.1 GB more but made 5 of 8 runs crawl at ~620 ms a frame
   with the GPU idle, the paced uploads churning the staging blocks);
-  after `FREE_WAIT_SECONDS` (30) they
+  after `StreamRules::free_wait_seconds` (30) they
   stop holding room for new scans, but a wanted scan that finds no other room
   may still load into them, one at a time within the live budget: the reading
   after it lands frees them if it reused them, or else no scan tries again
   for 30 s (its overrun is one scan, inside the margin). A scan stays two minutes after it last
-  showed (`KEEP_SECONDS`); a wanted scan short of room drops scans not shown
+  showed (`StreamRules::keep_seconds`); a wanted scan short of room drops scans not shown
   for that long: those nobody wants, least recently shown first, then those
   wanted further from showing than it, furthest first (never one showing
   now, nor a pin). When the resident scans outgrow a shrunken budget the
@@ -4674,8 +4677,8 @@ the stalker stands still.
   VRAM, the budget is `--vram` (6 GB without it) less `DESKTOP_GB` (0.6),
   `GAME_VRAM_GB` and the margin. If the GPU runs out of memory anyway (a
   spike between two readings), the game does not quit as Bevy would
-  (`gpu_scans/recovery.rs`, the `RenderErrorHandler`): it drops every scan on
-  or bound for the GPU, gives up `OOM_SQUEEZE_GB` (0.5) more of the scan
+  (`gt_stream::recover_from_out_of_memory`, the `RenderErrorHandler`): it drops every scan on
+  or bound for the GPU, gives up `StreamRules::oom_squeeze_gb` (0.5) more of the scan
   budget for the rest of the run, drops the render world's per-frame textures
   (`TextureCache`, where the failed shadow map would otherwise be reused) and
   renders on; the scans come back as the smaller budget allows (`The GPU ran
@@ -4692,22 +4695,22 @@ the stalker stands still.
   cause). During the splash the wanted set also moves and prefill admitted
   about 500 MB of plant scans. So any `Died` starts `GpuScans::relocating`
   (`gpu_scans/streaming.rs` `note_respawn_coming`, in Last before admissions):
-  scans leave `PREFILL_HEADROOM_GB` free and `plan` drops the least recently
+  scans leave `StreamRules::headroom_gb` free and `plan` drops the least recently
   shown unwanted scans down to it (one per frame). The death holds admissions
   until the respawn or load is applied in Running, then for
-  `RESPAWN_SETTLE_SECONDS` (3 real seconds). A load or respawn without a death
+  `StreamRules::settle_seconds` (3 real seconds). A load or respawn without a death
   starts just the settle. Another death starts the death hold again.
-  `ORPHANED_DEATH_SECONDS` (10 real minutes) is a bug safety net: if a death
+  `StreamRules::orphaned_relocation_seconds` (10 real minutes) is a bug safety net: if a death
   is never followed by an applied respawn or load and the death splash is not
   up, it releases the hold and logs a warning once. It ages by the length of
   each frame, capped at one second (`ORPHAN_FRAME_CAP_SECONDS`), so a stall
   of any length counts for at most one second, and every frame the splash (`InGamePhase::Dead`) is
-  up restarts it (`GpuScans::mourning`), so a genuine mourning never does. The splash counts virtual time, which clamps long
+  up restarts it (`GpuScans::still_relocating`), so a genuine mourning never does. The splash counts virtual time, which clamps long
   frames. The death itself raised the driver's usage by 130-570 MB in
   the walks (`vram_mb`), and evicted scans' bytes can stay in the usage for
   seconds (a night walk's stayed 4 s), so scans keep leaving during the hold
-  until the last reading shows `RESPAWN_FREE_GB` (0.6 GiB) free of the
-  driver's budget (`GpuScans::respawn_room`); a shortage with no unwanted
+  until the last reading shows `StreamRules::relocation_free_gb` (0.6 GiB) free of the
+  driver's budget (`GpuScans::relocation_room`); a shortage with no unwanted
   resident to evict is logged. The death splash (`ui/death.rs` `mourn`)
   holds the wake-up or retry for up to `RESPAWN_WAIT_SECONDS` (5 virtual
   seconds) until it does, without waiting if no reading exists
@@ -4913,7 +4916,7 @@ the stalker stands still.
   (a probe face refreshes every frame when the stalker stands close, and
   the head lamp can be toggled faster than a reading), so this recovery is
   not an out-of-memory guarantee: the net under it is the out-of-memory
-  recovery (`recovery.rs`), which clears Bevy's texture cache, drops the UHD
+  recovery (`gt_stream`'s `recover_from_out_of_memory`), which clears Bevy's texture cache, drops the UHD
   scans and renders on (three recoveries a minute at most).
   `--gpu-tier` pins the level at the forced tier's start (`gt_gpu`'s `pin`:
   the governor, the room and the reserve do not run - the settings preset still

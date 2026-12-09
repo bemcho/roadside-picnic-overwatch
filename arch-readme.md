@@ -138,11 +138,11 @@ and writes nothing.
 ### Template crates
 
 `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`, `gt_settings`,
-`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path` and
+`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream` and
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "41130bcc2d184e5dff8fcbce6fea5986ce1c734c"` (tagged
-`roadside-pin-2026-12-09-3` there, so it stays reachable). `gt_settings` owns
+`rev = "351d1d0802d276040ad8556e58b508401dadda40"` (tagged
+`roadside-pin-2026-12-09-4` there, so it stays reachable). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
@@ -164,11 +164,18 @@ the stalker's ragdoll body: its parts and joints, the bounded hit, rest, the
 get-up and its ground fit, on the crate's humanoid and default rules;
 `player/ragdoll/` keeps the knockdown lifecycle, the collision mirror, the
 impacts, where the stalker may stand and the vehicle back-off, and
-`player/ragdoll_experiment/` the lab.
+`player/ragdoll_experiment/` the lab. `gt_stream` owns the books of big models on
+the GPU (`GpuScans` is its `StreamedModels`, `ScanTraffic` its `StreamTraffic`),
+the live VRAM budget, the held-back glTF loads, the paced upload, residency and
+out-of-memory recovery, on the crate's default `StreamRules`, which are Roadside's
+numbers (`assets/gpu_scans.rs` pins them); Roadside keeps which files are scans
+(`assets::uhd`, `UhdFiles`), the `ram://` fill, every caller's distance and
+stand-in, `GpuTier`, the death wiring (`note_respawn_coming`) and `--vram`
+(`assets/gpu_scans/` keeps the plugin's values).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all thirteen `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll`, then the Roadside gate.
+  so GitHub has the commit; change all fourteen `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -191,6 +198,7 @@ gt_ragdoll = { path = "/path/to/rust-game-template/crates/gt_ragdoll" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
 gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }
 gt_sound = { path = "/path/to/rust-game-template/crates/gt_sound" }
+gt_stream = { path = "/path/to/rust-game-template/crates/gt_stream" }
 ```
 
 ## Bird's-eye runtime graph
@@ -269,9 +277,9 @@ flowchart LR
 | States | `src/states.rs` | `AppState::Loading/InGame`, `InGamePhase::Running/Paused/Dead`, `CutScene::Off/Playing`, `Expedition::Off/UnderWay` |
 | Asset paths | `src/assets/` | Canonical paths, preload handles, shared GLB loader helpers |
 | Zone models | `src/assets/zone.rs` | The catalogue the remains, wrecks and ambient dressing spawn from: `ZoneProp::model()` (reused model, own `models/zone/` file, or a stand-in while one is awaited), `ZoneDecal` atlas cells, `zone::preload` |
-| Render tuning | `src/render/mod.rs`, `rigs.rs`, `governor.rs`, `surfaces.rs` | `RenderTuningPlugin`: `SurfaceDetailPlugin` inserts `SurfaceDetail` (`classic`, `procedural` or `unfiltered`, from the tier and the graphics preset, or `--surfaces`) in PreStartup after `settle_gpu_tier` and again on each `PresetChanged`; lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility); `ShadowGovernorPlugin` puts Roadside's shadow `LADDER` on `gt_gpu::GpuGovernorPlugin`, which sums `RenderDiagnosticsPlugin`'s timestamps into `gt_gpu::GpuFrameTime` and steps `gt_gpu::GpuQuality` with GPU time against the frame budget (`--target-fps`), sizing the sun's map (`fit_view_to_zoom` maps the level through `LADDER` for the cascades); `start_shadows` (Startup) inserts `QualityStart` from the settled `GpuTier`, `--gpu-tier` pins the level (no governor, no ceiling or reserve systems); Ultra starts at Extended with 2048 px point maps and alone may climb to Precision (4 × 8192, reach 2.0, 1 GiB D32 per sun). The ceiling has two limits, `ShadowCaps { room, preset }`: `cap_shadows` (PreUpdate, every frame) writes `room` Precision only while `GpuScans::shadow_room` holds and renews the reserve at Precision; `read_preset` (PreUpdate, after `gt_settings`' `Apply`) turns each `PresetChanged` into `preset` (`PRESET_CAPS`: Auto caps nothing, Low is rung 0, Medium Balanced, High BALANCED+1 — a pinned `--gpu-tier` level included); `apply_shadow_ceiling` writes `QualityCeiling(room.min(preset))` only when either changed, so a preset, a memory reading or a driver report steps the shadows the same frame. `hold_precision_room` (PostUpdate, on `QualityStepped`) reserves two new shadow arrays on the step up and releases on the step down, before scan admission, and a failed reserve sets `room` to Extended and the ceiling at once; measured retained arrays contract the scan budget, and memory pressure drops the room to Extended |
+| Render tuning | `src/render/mod.rs`, `rigs.rs`, `governor.rs`, `surfaces.rs` | `RenderTuningPlugin`: `SurfaceDetailPlugin` inserts `SurfaceDetail` (`classic`, `procedural` or `unfiltered`, from the tier and the graphics preset, or `--surfaces`) in PreStartup after `settle_gpu_tier` and again on each `PresetChanged`; lights clustered on the CPU (`use_cpu_clustering`, in `finish` after `PbrPlugin`'s); rigs no view saw lend their `AnimationGraphHandle` to `UnseenRig`, so Bevy skips their bones (`note_seen_rigs -> freeze_unseen_rigs`, PostUpdate after visibility); `ShadowGovernorPlugin` puts Roadside's shadow `LADDER` on `gt_gpu::GpuGovernorPlugin`, which sums `RenderDiagnosticsPlugin`'s timestamps into `gt_gpu::GpuFrameTime` and steps `gt_gpu::GpuQuality` with GPU time against the frame budget (`--target-fps`), sizing the sun's map (`fit_view_to_zoom` maps the level through `LADDER` for the cascades); `start_shadows` (Startup) inserts `QualityStart` from the settled `GpuTier`, `--gpu-tier` pins the level (no governor, no ceiling or reserve systems); Ultra starts at Extended with 2048 px point maps and alone may climb to Precision (4 × 8192, reach 2.0, 1 GiB D32 per sun). The ceiling has two limits, `ShadowCaps { room, preset }`: `cap_shadows` (PreUpdate, every frame) writes `room` Precision only while `GpuScans::extra_room` holds and renews the reserve at Precision; `read_preset` (PreUpdate, after `gt_settings`' `Apply`) turns each `PresetChanged` into `preset` (`PRESET_CAPS`: Auto caps nothing, Low is rung 0, Medium Balanced, High BALANCED+1 — a pinned `--gpu-tier` level included); `apply_shadow_ceiling` writes `QualityCeiling(room.min(preset))` only when either changed, so a preset, a memory reading or a driver report steps the shadows the same frame. `hold_precision_room` (PostUpdate, on `QualityStepped`) reserves two new shadow arrays on the step up and releases on the step down, before scan admission, and a failed reserve sets `room` to Extended and the ceiling at once; measured retained arrays contract the scan budget, and memory pressure drops the room to Extended |
 | GPU check | `src/render/mod.rs` (`gpu_check`) | `gt_gpu::GpuCheckPlugin` (native, the cfg of the direct `wgpu` dependency) with the game's texts from `ui/text.rs`: in `PreStartup` it logs the chosen adapter and the sysfs display devices and applies `verdict` (CPU rasterizer, or integrated while an NVIDIA device is unmatched: `AppExit::error()` with a message on stderr and the desktop; `--allow-slow-gpu` or `ROADSIDE_ALLOW_SLOW_GPU=1` runs on) |
-| RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,upload,residency,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScans` budget, admission, prefill and eviction, paced upload (`UploadQueue`), render-world residency, live `VK_EXT_memory_budget` reading, `GpuTier` (modest, strong, exceptional or ultra from the card's size, or forced by `--gpu-tier`), Ultra keeps Exceptional effects and raises glTF and explicit 8x samplers to 16x before Startup; the `ScanTraffic` message and the `--trace-frames` CSV's columns (`FrameColumnsPlugin`; `gt_playtest` writes the file) |
+| RAM and GPU | `src/assets/ram_source.rs`, `assets/gpu_scans.rs`, `gpu_scans/{streaming,vram,tier}.rs`, `src/launch.rs`, `src/frame_trace.rs` | `ram://` fill behind the splash, `assets::uhd`, `GpuScansPlugin` (Roadside's values for `gt_stream`'s `StreamPlugin`, `note_respawn_coming`, the fill's sizes and the prefill over `UhdFiles`); `gt_stream` holds `GpuScans`' budget, admission, prefill and eviction, the held-back loads, paced upload (`UploadQueue`), render-world residency, the live `VK_EXT_memory_budget` reading and the out-of-memory recovery; `GpuTier` (modest, strong, exceptional or ultra from the card's size, or forced by `--gpu-tier`), Ultra keeps Exceptional effects and raises glTF and explicit 8x samplers to 16x before Startup; the `ScanTraffic` message and the `--trace-frames` CSV's columns (`FrameColumnsPlugin`; `gt_playtest` writes the file) |
 | Player | `src/player/` | Stalker, camera, input, gravity, crawling, vehicle interaction, night lamps (`lamps.rs`: head lamp with the **O** key's automatic/on/off toggle, galosh bow lamp) |
 | Vehicle | `src/player/vehicle.rs`, `vehicle/contact.rs` | Throttle/steer, traction, four-tire terrain fit, wheels, spotlight |
 | World | `src/world/mod.rs` | World plugin, terrain/material setup, sky, fog, spawn and teardown |
@@ -341,16 +349,16 @@ systems:
    lifts after all stay idle for 0.4 s (12 s cap) and logs `Entered the
    Zone`, hiding shader compilation, first-frame spawn hitches, the trees'
    scan uploads and the plants filling in around the stalker. Until it lifts
-   (`GpuScans::entered`), every scan admission leaves `PREFILL_HEADROOM_GB`
+   (`GpuScans::entered`), every scan admission leaves `StreamRules::headroom_gb`
    free, as the world's own uploads still raise the rest of the game's VRAM
    and the live budget shrinks with them. `prefill_scans`
-   (`assets/gpu_scans/streaming.rs`, `Last`, after `admit_scans`) then fills
+   (`assets/gpu_scans/streaming.rs`, `Last`, after `StreamSystems`) then fills
    the scan budget from `UhdFiles` in order, one scan at a time, stopping
-   `PREFILL_HEADROOM_GB` (0.5) short of it so a dip in the live budget does
+   `StreamRules::headroom_gb` (0.5) short of it so a dip in the live budget does
    not evict what was prefilled. A prefill (`GpuScans::prefill`) queues
    after every ask, never evicts anything and is not stamped as shown, so a
    real want or a shrinking budget drops a prefilled scan before a shown one.
-   A `Died` is read in Last before `admit_scans`: admissions stop and
+   A `Died` is read in Last before `StreamSystems` (`note_respawn_coming`): admissions stop and
    unwanted residents leave to reserve 0.5 GiB and seek 0.6 GiB of physical
    driver headroom. The hold lasts until the respawn or load is applied and
    through its 3 s real-time settle. Another death starts the death hold
@@ -418,9 +426,10 @@ it, so Chapter 1's tested stage logic and its save flag stay as they are.
 
 ```text
 First, while InGame (paused too)
-  track_vram_budget (live VRAM reading)
-  note_resident_scans (scans the render world finished: "on the GPU",
+  gt_stream: track_vram (live VRAM reading)
+  gt_stream: note_resident_models (scans the render world finished: "on the GPU",
     ScanTraffic::Landed)
+  log_gpu_card (after StreamSystems, once)
 
 PreUpdate
   stream_scenery -> unload_stale_tiles -> finish_growing_plants
@@ -430,7 +439,8 @@ PreUpdate
   stream_full_sites
 
 Update, always
-  measure_scans (a scan whose load finished, before extract takes its data)
+  gt_stream: measure_models (a scan whose load finished, before extract takes its data),
+    release_parts (paced upload)
   survey mask repaint (paint_shroud_mask)
 
 Update, while InGame (paused too)
@@ -512,8 +522,8 @@ Last
   spatial creature sounds, Perimeter gunfire
   hold_autosave_while_loading, request_danger_autosave -> OnAppExitSystems: gt_save's
     request_autosave (every 60 s, AppExit) -> save (one snapshot, each SaveTo slot)
-  admit_scans -> prefill_scans (after every want this frame; ScanTraffic::Loading
-    and Left), then fill_frame_columns -> FrameTraceSystems (only with --trace-frames)
+  note_respawn_coming -> gt_stream: admit_models -> prefill_scans (after every want
+    this frame; ScanTraffic::Loading and Left), then fill_frame_columns -> FrameTraceSystems (only with --trace-frames)
 ```
 
 The transform-changing creature, tree, artifact, and player chains intentionally
@@ -539,12 +549,12 @@ thread, one frame after the other.
 flowchart TB
     subgraph MAINW["Main thread: main world, frame N"]
         direction TB
-        FIRST["First\nTime advances: a stall in the render thread lands here\ntrack_vram_budget, note_resident_scans (ScanTraffic::Landed)"]
+        FIRST["First\nTime advances: a stall in the render thread lands here\ntrack_vram, note_resident_models (ScanTraffic::Landed), log_gpu_card"]
         PRE["PreUpdate\ninput, then tile, plant, wall and site streaming, site scan wants"]
         STATE["StateTransition\nLoading / InGame, Running / Paused / Dead"]
-        UPD["Update\nmeasure_scans, player chain, atmosphere, guns, Golden Sphere scan\n(gameplay only while Running)"]
+        UPD["Update\nmeasure_models, release_parts, player chain, atmosphere, guns, Golden Sphere scan\n(gameplay only while Running)"]
         POST["PostUpdate\ncreature, crush, tree and artifact transforms, plant, tree and artifact scan wants\nthen TransformSystems::Propagate, visibility, cull_shrouded"]
-        LAST["Last\naudio, gt_save's save\nadmit_scans, prefill_scans (ScanTraffic::Loading / Left)\nfill_frame_columns -> FrameTraceSystems (--trace-frames)"]
+        LAST["Last\naudio, gt_save's save\nnote_respawn_coming, admit_models, prefill_scans (ScanTraffic::Loading / Left)\nfill_frame_columns -> FrameTraceSystems (--trace-frames)"]
         FIRST --> PRE --> STATE --> UPD --> POST --> LAST
     end
     EXTRACT{{"Extract: the sync point\nwaits for the render thread to finish frame N-1,\nthen copies frame N into the render world"}}
@@ -552,7 +562,7 @@ flowchart TB
         direction TB
         PA["PrepareAssets\nallocate_and_free_meshes, prepare_assets (GpuImage)\na UHD scan's parts upload here, paced to 12 MB a frame (was 115-200 ms per scan on the RTX 2060)"]
         QS["Queue, PhaseSort"]
-        PR["PrepareResources, PrepareBindGroups\npublish_scan_residency, fog pipelines"]
+        PR["PrepareResources, PrepareBindGroups\npublish_residency, fog pipelines"]
         RG["Render graph\nprobe cameras, prepass, shadows, main pass, sky,\ntransparents, ground fog, post-process"]
         PRES["Present"]
         PA --> QS --> PR --> RG --> PRES
@@ -560,7 +570,7 @@ flowchart TB
     LAST --> EXTRACT
     EXTRACT -->|"frame N's render data"| PA
     EXTRACT -->|"main frame N+1 starts"| FIRST
-    PR -.->|"ScanResidency: scans fully on the GPU"| FIRST
+    PR -.->|"ModelResidency: scans fully on the GPU"| FIRST
 ```
 
 One UHD scan's trip through that loop (see `arch-readme-detailed.md` §3.2):
@@ -568,19 +578,19 @@ One UHD scan's trip through that loop (see `arch-readme-detailed.md` §3.2):
 1. A caller (`stream_full_sites`, `stream_full_plants`, `stream_close_trees`,
    `stream_uhd_sphere`) calls `GpuScans::want` every frame it would show the
    scan.
-2. `admit_scans` (`Last`) admits it when it fits or can make room:
+2. `admit_models` (`Last`, `gt_stream`) admits it when it fits or can make room:
    `ScanTraffic::Loading`, and the file starts loading from `ram://` on the IO
    threads, seconds of wall time.
-3. `measure_scans` (`Update`) measures it in the frame its load finishes,
+3. `measure_models` (`Update`) measures it in the frame its load finishes,
    before extract hands the vertex data to the render world.
 4. The next render frame uploads every mesh and image of the scan at once in
    `PrepareAssets`. That frame is the hitch: Bevy's mesh allocator ignores
    `RenderAssetBytesPerFrame`, and a multipart plant scan carries 11-78 meshes.
-   `publish_scan_residency` then marks it ready.
-5. `note_resident_scans` (`First`, a frame or two later) logs `UHD scan … on
+   `publish_residency` then marks it ready.
+5. `note_resident_models` (`First`, a frame or two later) logs `UHD scan … on
    the GPU`, sends `ScanTraffic::Landed`, and `GpuScans::scene` starts
    returning the scene, so the caller swaps it in.
-6. When the budget needs the room, `admit_scans` drops it
+6. When the budget needs the room, `admit_models` drops it
    (`ScanTraffic::Left`), and a later want starts the trip again with a fresh
    upload: that churn was the hangar stutter.
 
@@ -1488,7 +1498,7 @@ Important paths:
     hand results over a few per frame; a burst of new meshes also costs a
     long `allocate_and_free_meshes` on the render thread, which writes every
     mesh extracted that frame whatever `RenderAssetBytesPerFrame` says: pace
-    meshes in the main world, as `gpu_scans/upload.rs` does for scans. Bevy's own
+    meshes in the main world, as `gt_stream`'s `upload.rs` does for scans. Bevy's own
     per-entity work (`calculate_bounds`, material specialization, the
     hierarchy observers that fire on every despawned child) made a whole
     tile's plants cost 100+ ms to spawn and 20+ ms to despawn, so spawn and
@@ -1537,12 +1547,12 @@ Important paths:
     reading shows them freed or reused by a later load, and sizes the budget
     by the most the rest of the game has used this run: a scan that leaves
     never shrinks the budget (it did, which emptied the GPU of scans one per
-    second). Bytes still held after `FREE_WAIT_SECONDS` stop holding room for
+    second). Bytes still held after `StreamRules::free_wait_seconds` stop holding room for
     new scans, but never make another scan leave, which would free nothing
     either. Only a reading after a new scan lands can show it reused them, so
     a wanted scan short of other room may try that room, one at a time
     (`try_stuck_room`); a try that does not reuse it pauses the next for
-    `FREE_WAIT_SECONDS`. Without it, one burst of evictions lost that room,
+    `StreamRules::free_wait_seconds`. Without it, one burst of evictions lost that room,
     and the UHD close-ups with it, for the rest of the run.
 
 25. **Mind the shroud when adding meshes or materials.**
@@ -1558,9 +1568,9 @@ Important paths:
     moved out of the main world by render extract instead of cloned. After
     that, `Mesh::attributes()` (and `RenderMesh::byte_len`, which calls it)
     panics on the emptied mesh. UHD scans load `MAIN_WORLD` and turn render-only
-    a few parts a frame (`gpu_scans/upload.rs`), so measure them on load
-    (`gpu_scans::streaming::measure_scans`) and check `Mesh::try_attributes()`
-    first (`residency::scan_bytes`). A part is sent whole: keep scan
+    a few parts a frame (`gt_stream`'s `upload.rs`), so measure them on load
+    (`gt_stream`'s `measure_models`) and check `Mesh::try_attributes()`
+    first (`model_bytes`, its `residency.rs`). A part is sent whole: keep scan
     primitives under 8 MB (`tools/split_scan_meshes.py`).
 
 27. **A scan's images are its materials' five core PBR maps.**
@@ -1879,7 +1889,7 @@ Use Bevy messages for one-shot communication, matching the existing patterns:
 - `CreatureSound`: written by movement/AI, read by the audio plugin.
 - `GunSound`: written when a Perimeter gun starts a burst, read by the audio plugin.
 - `TreeBreak`: read by tree-fall systems.
-- `ScanTraffic`: written by `admit_scans` and `note_resident_scans` as UHD
+- `ScanTraffic` (`gt_stream`'s `StreamTraffic`): written by `admit_models` and `note_resident_models` as UHD
   scans start loading, leave the GPU or land on it; read by `fill_frame_columns`
   (`src/frame_trace.rs`) for the `--trace-frames` CSV.
 

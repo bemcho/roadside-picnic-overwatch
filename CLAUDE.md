@@ -388,7 +388,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Stalker model (rig, named clips, planted feet, death poses, the death clock, `DeathOutcome`, `Maimed`) | `player/animation.rs`, `player/animation/{feet,dying,death_rig}.rs`, `player/death.rs`, `tools/rig_stalker.py` |
 | Zone models (the remains and ambient catalogue, stand-ins, tiers and budgets) | `assets/zone.rs`, `tools/{derive_zone_models,cut_scan_piece,build_zone_props,paint_zone_decals}.py` |
 | Precompiled textures (KTX2, baked tangents) | `tools/compress_glb_textures.py` |
-| RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, `SurfaceDetail` and `--surfaces`, the GPU governor and `--target-fps`, the start-up GPU check and `--allow-slow-gpu`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/` (`tier.rs`), `launch.rs`, `render/{mod,rigs,governor,surfaces}.rs` (on `gt_gpu`), `frame_trace.rs` |
+| RAM and GPU (UHD scans from RAM, GPU scan budget, nearer-first prefill, `--vram`, `GpuTier` and `--gpu-tier`, `SurfaceDetail` and `--surfaces`, the GPU governor and `--target-fps`, the start-up GPU check and `--allow-slow-gpu`, CPU light clustering, unseen rigs, `--trace-frames`) | `assets/{ram_source,gpu_scans}.rs`, `gpu_scans/{streaming,vram,tier}.rs` (on `gt_stream`), `launch.rs`, `render/{mod,rigs,governor,surfaces}.rs` (on `gt_gpu`), `frame_trace.rs` |
 | Entering the Zone (curtain) | `ui/curtain.rs` |
 | Saves (slots, format, the remains, claimed, wreck and damage lines, mark and stroke lines, the load and save menu, loading in place, autosave triggers) | `save/{mod,progress,slots,autosave}.rs`, `zone/remains.rs`, `ui/saves.rs` |
 | Death splash (the beat, gray-out, titles by cause, `InGamePhase::Dead`, `Died`) | `ui/death.rs` |
@@ -702,10 +702,10 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 
 **Template crates:** `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`,
 `gt_settings`, `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`,
-`gt_path` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
+`gt_path`, `gt_stream` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "41130bcc2d184e5dff8fcbce6fea5986ce1c734c"` (tagged
-`roadside-pin-2026-12-09-3` there, so it stays reachable). `gt_settings` owns the
+`rev = "351d1d0802d276040ad8556e58b508401dadda40"` (tagged
+`roadside-pin-2026-12-09-4` there, so it stays reachable). `gt_settings` owns the
 settings file, the window, the volume channels and the settings screen
 (`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer
 holds the keys (`keys_on_world`, over `ui/pause.rs`, `ui/saves.rs`,
@@ -725,11 +725,18 @@ grid, which solids a route sees, the click, the markers and the motors);
 hit, rest, the get-up and its ground fit, on the crate's humanoid and default
 rules (`player/ragdoll/` keeps the knockdown lifecycle, the collision mirror,
 the impacts, where the stalker may stand and the vehicle back-off; the lab is
-`player/ragdoll_experiment/`).
+`player/ragdoll_experiment/`); `gt_stream` owns the books of big models on the GPU
+(`GpuScans` is its `StreamedModels`, `ScanTraffic` its `StreamTraffic`), the live
+VRAM budget, the held-back glTF loads, the paced upload, residency and
+out-of-memory recovery, on the crate's default `StreamRules`, which are Roadside's
+numbers (`assets/gpu_scans.rs` pins them); Roadside keeps which files are scans
+(`assets::uhd`, `UhdFiles`), the `ram://` fill, every caller's distance and
+stand-in, `GpuTier`, the death wiring (`note_respawn_coming`) and `--vram`
+(`assets/gpu_scans/` keeps the plugin's values).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all thirteen `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll`, then the Roadside gate.
+  so GitHub has the commit; change all fourteen `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -752,6 +759,7 @@ gt_ragdoll = { path = "/path/to/rust-game-template/crates/gt_ragdoll" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
 gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }
 gt_sound = { path = "/path/to/rust-game-template/crates/gt_sound" }
+gt_stream = { path = "/path/to/rust-game-template/crates/gt_stream" }
 ```
 
 ## Testing

@@ -5,8 +5,12 @@
 //! that scale with the GPU (the Golden Sphere's reflections) read the level.
 
 use bevy::prelude::*;
+use gt_stream::VramReading;
 
-use super::{VramReading, gib};
+/// GiB as bytes; negative sizes are none.
+pub(super) fn gib(gb: f32) -> u64 {
+    (gb.max(0.0) * (1u64 << 30) as f32) as u64
+}
 
 /// The card sizes, in GiB, from which a GPU counts as strong (5 GB cards, as the
 /// user asked) and exceptional (16 GB cards, or 6 GB ones with hardware ray

@@ -44,9 +44,9 @@ const HELD_PALE: Color = Color::srgb(0.55, 0.53, 0.48);
 /// How far ahead of showing the aim asks `GpuScans` for an artifact's scan. A
 /// positive distance is a wish, not a showing: `begin_plan` never stamps the
 /// scan as shown, so it never makes a scan that shows leave (a scan wanted at
-/// 0 m or shown within `KEEP_SECONDS`, or a pin), and it takes spare room or,
+/// 0 m or shown within `StreamRules::keep_seconds`, or a pin), and it takes spare room or,
 /// nearer than another ask, room from an eligible scan wanted further from
-/// showing than this ask (`making_way`: unpinned, not shown for `KEEP_SECONDS`)
+/// showing than this ask (`making_way`: unpinned, not shown for `StreamRules::keep_seconds`)
 /// -- the normal queue discipline, not a held room. While the aim goes on
 /// asking, its scan queues among the wanted by distance; once it stops asking
 /// (the marker not drawn, nothing aimed) it asks for the scan no more, and a
@@ -1362,7 +1362,7 @@ mod tests {
     fn a_scan_asked_ahead_makes_way_while_wanted_and_is_first_to_leave_once_released() {
         // Leg 1: while the aim goes on asking (it asks every frame it is drawn,
         // at 1 m), a scan that shows now (0 m) is nearer, so the aim's scan --
-        // never shown, so never inside its `KEEP_SECONDS` -- leaves at once,
+        // never shown, so never inside its `StreamRules::keep_seconds` -- leaves at once,
         // not after that hold.
         let path = assets::ARTIFACT_SCANS[0];
         let mut scans = GpuScans::new(300 << 20);
@@ -1423,7 +1423,7 @@ mod tests {
         // Leg 3: once the aim stops asking (the marker hidden or nothing aimed),
         // its scan is wanted by nobody and never shown, so it is the first to
         // leave: before an unwanted scan that has shown and is past
-        // `KEEP_SECONDS`, even though both are eligible.
+        // `StreamRules::keep_seconds`, even though both are eligible.
         let mut scans = GpuScans::new(300 << 20);
         let old = "old";
         scans.estimate(old, 100 << 20);
@@ -1470,7 +1470,7 @@ mod tests {
         let site = "site";
         scans.estimate(site, 100 << 20);
         scans.want(site, 0.0);
-        let admission = scans.plan(10.0); // well inside KEEP_SECONDS
+        let admission = scans.plan(10.0); // well inside StreamRules::keep_seconds
         assert!(
             admission.evict.is_empty() && admission.load.is_empty(),
             "a shown scan keeps its room for two minutes"
