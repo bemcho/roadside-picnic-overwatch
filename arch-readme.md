@@ -138,11 +138,11 @@ and writes nothing.
 ### Template crates
 
 `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`, `gt_settings`,
-`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth` and
+`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx` and
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "35401739e3972d33fddf372ada1e7d0c074f9be2"` (tagged
-`roadside-pin-2026-12-09-8` there, so it stays reachable). `gt_settings` owns
+`rev = "dacdda78d6a3f8a92114567263d4670ad4ab3a9c"` (tagged
+`roadside-pin-2026-12-09-9` there, so it stays reachable; `gt_anim`, `gt_atmos`, `gt_surface` and `gt_vfx` are pinned but not adopted yet). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
@@ -184,8 +184,8 @@ nut and ambience content, every playback rule and the `Footing` to `Surface` map
 `audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events. `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all sixteen `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain -p gt_synth`, then the Roadside gate.
+  so GitHub has the commit; change all twenty `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain -p gt_synth -p gt_anim -p gt_atmos -p gt_surface -p gt_vfx`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -195,6 +195,8 @@ nut and ambience content, every playback rule and the `Footing` to `Surface` map
 
 ```toml
 [patch."https://github.com/bemcho/rust-game-template"]
+gt_anim = { path = "/path/to/rust-game-template/crates/gt_anim" }
+gt_atmos = { path = "/path/to/rust-game-template/crates/gt_atmos" }
 gt_camera = { path = "/path/to/rust-game-template/crates/gt_camera" }
 gt_collision = { path = "/path/to/rust-game-template/crates/gt_collision" }
 gt_cutscene = { path = "/path/to/rust-game-template/crates/gt_cutscene" }
@@ -210,7 +212,9 @@ gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }
 gt_sound = { path = "/path/to/rust-game-template/crates/gt_sound" }
 gt_stream = { path = "/path/to/rust-game-template/crates/gt_stream" }
 gt_synth = { path = "/path/to/rust-game-template/crates/gt_synth" }
+gt_surface = { path = "/path/to/rust-game-template/crates/gt_surface" }
 gt_terrain = { path = "/path/to/rust-game-template/crates/gt_terrain" }
+gt_vfx = { path = "/path/to/rust-game-template/crates/gt_vfx" }
 ```
 
 ## Bird's-eye runtime graph

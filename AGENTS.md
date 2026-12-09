@@ -612,7 +612,7 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 
 **Template crates:** `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`,
 `gt_settings`, `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`,
-`gt_stream` and `gt_ragdoll` (native only) come from the rust-game-template repo, each
+`gt_stream`, `gt_anim`, `gt_atmos`, `gt_surface`, `gt_vfx` and `gt_ragdoll` (native only) come from the rust-game-template repo, each
 in `Cargo.toml` as `git = "https://github.com/bemcho/rust-game-template"` at one shared
 `rev` (`Cargo.toml` is the one place the value lives; the template tags each pin
 `roadside-pin-<date>[-n]`, so it stays reachable). `CLAUDE.md` says what each crate owns.
