@@ -32,15 +32,15 @@ use crate::world::lattice_hash;
 mod adapter {
     // Roadside's own bends before the swap; `gt_vfx`'s since.
     use super::super::AnomalyKind;
-    use super::super::wreck::Footprint;
-    pub(super) use super::super::wreck::{
-        Deformation, Encounter, Hull, VertexData, deformed_mesh, mix, sag, scorch, squash, twist,
-        unit,
+    pub(super) use super::super::wreck::{Encounter, Hull};
+    use gt_vfx::Footprint;
+    pub(super) use gt_vfx::{
+        Deformation, VertexData, deformed_mesh, mix, sag, scorch, squash, twist, unit,
     };
 
     /// Today `Deformation::choose`; after R3 `wreck::choose`.
     pub(super) fn choose(kind: AnomalyKind, at: &Encounter) -> Option<Deformation> {
-        Deformation::choose(kind, at)
+        super::super::wreck::choose(kind, at)
     }
 
     /// The four deformations of today's tests.
@@ -62,7 +62,7 @@ mod adapter {
                 turns: 1.25,
             },
             Deformation::Sag {
-                wheel: Vec3::new(0.9, 0.35, 1.6),
+                center: Vec3::new(0.9, 0.35, 1.6),
                 depth: 0.5,
             },
             Deformation::Scorch {
@@ -93,8 +93,8 @@ mod adapter {
                 "twist {} {} {} {} {} {} {len} {turns}",
                 origin.x, origin.y, origin.z, axis.x, axis.y, axis.z
             ),
-            Deformation::Sag { wheel, depth } => {
-                format!("sag {} {} {} {depth}", wheel.x, wheel.y, wheel.z)
+            Deformation::Sag { center, depth } => {
+                format!("sag {} {} {} {depth}", center.x, center.y, center.z)
             }
             Deformation::Scorch { amount, seed } => format!("scorch {amount} {seed}"),
         }
