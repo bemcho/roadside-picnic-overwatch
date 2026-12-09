@@ -691,6 +691,10 @@ fn report_motion(world: &World, rig: &Rig, context: &str) {
 }
 
 #[cfg(test)]
+#[path = "trace.rs"]
+mod trace;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
