@@ -21,6 +21,8 @@
 //! where the old Arthur's step was under a millimetre (the crate sums the
 //! trail's length as it goes, so the two part at the caught-up boundary).
 
+use std::iter;
+use std::path::Path;
 use std::time::Duration;
 
 use bevy::prelude::*;
@@ -28,6 +30,7 @@ use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 
 use gt_npc::{Body, Npc, TrailMark};
+use gt_playtest::golden::{parse_rows, print_recording, read_fixture};
 
 use super::arthur::{Arthur, add_arthur, move_arthur, pace};
 use super::{Leg, Walk};
@@ -468,10 +471,10 @@ fn only_a_walk_on_the_spot_may_become_idle() {
 #[ignore = "records the fixture; the controller runs it"]
 fn record_arthur_trace() {
     let (rows, starts) = recording();
-    println!("TRACE arthur {HEADER}");
-    for row in &rows {
-        println!("TRACE arthur {}", row.csv());
-    }
+    print_recording(
+        "arthur",
+        iter::once(HEADER.to_string()).chain(rows.iter().map(Row::csv)),
+    );
     println!("TRACE arthur-frames {}", rows.len());
     for (first, name) in starts {
         println!("TRACE arthur-step {first} {name}");
@@ -482,31 +485,23 @@ fn record_arthur_trace() {
 /// code must match it, which is what makes the recording a baseline at all.
 #[test]
 fn arthur_trace_matches_the_fixture() {
-    let path = concat!(
+    let path = Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/arthur_trace.csv"
-    );
-    let text = std::fs::read_to_string(path).unwrap_or_else(|error| {
-        panic!(
-            "no Arthur trace at {path} ({error}). Record it with:\n\
-             pwq test --single \"golden baseline before the gt_npc swap\" --nocapture --ignored \
+    ));
+    let recorded = parse_rows(
+        "arthur_trace.csv",
+        &read_fixture(
+            path,
+            "pwq test --single \"golden baseline before the gt_npc swap\" --nocapture --ignored \
              record_arthur_trace\n\
-             grep -h '^TRACE arthur ' <job log> | cut -d' ' -f3- > tests/fixtures/arthur_trace.csv"
-        )
-    });
-    let mut lines = text.lines().filter(|line| !line.trim().is_empty());
-    assert_eq!(
-        lines.next(),
-        Some(HEADER),
-        "the fixture's header line, at {path}"
+             grep -h '^TRACE arthur ' <job log> | cut -d' ' -f3- > tests/fixtures/arthur_trace.csv",
+        ),
+        HEADER,
+        Row::from_csv,
     );
-    let recorded: Vec<Row> = lines
-        .map(|line| {
-            Row::from_csv(line).unwrap_or_else(|| panic!("a malformed Arthur trace row: {line:?}"))
-        })
-        .collect();
     let replayed = trace();
     if let Err(difference) = compare(&recorded, &replayed) {
-        panic!("Arthur trace differs from {path}: {difference}");
+        panic!("Arthur trace differs from {}: {difference}", path.display());
     }
 }

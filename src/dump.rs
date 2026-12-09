@@ -55,6 +55,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
+use gt_playtest::dump::{csv_with_source, source_commit};
 
 /// The directory dumps go to, created if missing.
 pub(crate) fn out_dir() -> PathBuf {
@@ -69,18 +70,13 @@ pub(crate) fn out_dir() -> PathBuf {
 /// The commit the checkout is at, with `-dirty` when it has uncommitted
 /// changes, or `unknown` without git.
 pub(crate) fn source() -> String {
-    crate::collider_dump::source(Path::new(env!("CARGO_MANIFEST_DIR")))
+    source_commit(Path::new(env!("CARGO_MANIFEST_DIR")))
 }
 
 /// Writes `rows` under a `# source <commit>` line and a header row.
 pub(crate) fn write_csv(name: &str, header: &str, rows: &[String]) -> PathBuf {
     let path = out_dir().join(name);
-    let mut text = format!("# source {}\n{header}\n", source());
-    for row in rows {
-        text.push_str(row);
-        text.push('\n');
-    }
-    fs::write(&path, text).expect("write the dump");
+    fs::write(&path, csv_with_source(&source(), header, rows)).expect("write the dump");
     path
 }
 

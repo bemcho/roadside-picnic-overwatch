@@ -3,12 +3,8 @@
 //! have spawned and the UHD scans are on the GPU (the pinned trees, and any
 //! prefill in flight), so the world appears complete instead of popping in.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use bevy::prelude::*;
-use bevy::render::render_resource::PipelineCache;
-use bevy::render::{Render, RenderApp};
+use gt_gpu::{PipelineBacklog, PipelineBacklogPlugin, WarmUp, WarmUpRules};
 
 use crate::assets::gpu_scans::GpuScans;
 use crate::states::AppState;
@@ -16,42 +12,28 @@ use crate::world::PlantsGrowing;
 
 use super::text;
 
-/// How long the pipeline queue and plant spawning must stay idle before the curtain lifts.
-const SETTLE_SECONDS: f32 = 0.4;
-/// Never hold the player longer than this, even if pipelines keep arriving.
-const MAX_SECONDS: f32 = 12.0;
+/// `settle_s`: how long the pipeline queue and plant spawning must stay idle
+/// before the curtain lifts. `max_s`: never hold the player longer than this,
+/// even if pipelines keep arriving.
+const WARM_UP: WarmUpRules = WarmUpRules {
+    settle_s: 0.4,
+    max_s: 12.0,
+};
 
 pub(super) struct CurtainPlugin;
-
-/// Render pipelines still compiling, published by the render world.
-#[derive(Resource, Clone, Default)]
-struct PipelineBacklog(Arc<AtomicUsize>);
 
 /// The loading screen, up while this exists.
 #[derive(Component, Default)]
 pub(crate) struct EntryCurtain {
-    shown: f32,
-    settled: f32,
+    warm_up: WarmUp,
 }
 
 impl Plugin for CurtainPlugin {
     fn build(&self, app: &mut App) {
-        let backlog = PipelineBacklog::default();
-        app.insert_resource(backlog.clone())
+        app.add_plugins(PipelineBacklogPlugin)
             .add_systems(OnEnter(AppState::InGame), spawn_curtain)
             .add_systems(Update, lift_curtain.run_if(in_state(AppState::InGame)));
-        if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
-            render_app
-                .insert_resource(backlog)
-                .add_systems(Render, publish_pipeline_backlog);
-        }
     }
-}
-
-fn publish_pipeline_backlog(pipelines: Res<PipelineCache>, backlog: Res<PipelineBacklog>) {
-    backlog
-        .0
-        .store(pipelines.waiting_pipelines().count(), Ordering::Relaxed);
 }
 
 fn spawn_curtain(mut commands: Commands) {
@@ -103,15 +85,12 @@ fn lift_curtain(
         return;
     };
     let (entity, mut curtain) = curtain.into_inner();
-    let dt = time.delta_secs();
-    curtain.shown += dt;
     // `settled` is false while any scan loads or uploads, a pinned tree's or a
     // prefill's, and while a pinned one is not yet on the GPU: the curtain
-    // holds until prefill has no more room to fill, but `MAX_SECONDS` caps the
-    // wait, and a tree shows its crown until its scan is resident.
-    let busy = backlog.0.load(Ordering::Relaxed) > 0 || plants.0 || !scans.settled();
-    curtain.settled = if busy { 0.0 } else { curtain.settled + dt };
-    if curtain.settled >= SETTLE_SECONDS || curtain.shown >= MAX_SECONDS {
+    // holds until prefill has no more room to fill, but `WARM_UP.max_s` caps
+    // the wait, and a tree shows its crown until its scan is resident.
+    let busy = backlog.pending() > 0 || plants.0 || !scans.settled();
+    if curtain.warm_up.step(time.delta_secs(), busy, WARM_UP) {
         commands.entity(entity).despawn();
         // The world's own uploads have landed: scans may use the whole budget.
         scans.entered();
@@ -141,7 +120,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<NextState<AppState>>()
             .set(AppState::InGame);
-        let backlog = app.world().resource::<PipelineBacklog>().clone();
+        let backlog = app.world().resource::<gt_gpu::PipelineBacklog>().clone();
         (app, backlog)
     }
 
@@ -155,14 +134,14 @@ mod tests {
     #[test]
     fn curtain_waits_for_compiling_pipelines_then_lifts() {
         let (mut app, backlog) = entered_app();
-        backlog.0.store(3, Ordering::Relaxed);
+        backlog.publish(3);
 
         for _ in 0..10 {
             app.update();
         }
         assert_eq!(curtains(&mut app), 1, "pipelines are still compiling");
 
-        backlog.0.store(0, Ordering::Relaxed);
+        backlog.publish(0);
         for _ in 0..6 {
             app.update();
         }
@@ -244,13 +223,24 @@ mod tests {
     }
 
     #[test]
+    fn the_curtain_waits_with_roadsides_numbers() {
+        assert_eq!(
+            WARM_UP,
+            WarmUpRules {
+                settle_s: 0.4,
+                max_s: 12.0
+            }
+        );
+    }
+
+    #[test]
     fn curtain_lifts_after_the_cap_though_a_pinned_scan_is_still_loading() {
         let (mut app, _) = entered_app();
         app.world_mut()
             .resource_mut::<GpuScans>()
             .pin("models/trees/uhd/tree.glb");
 
-        for _ in 0..(MAX_SECONDS * 10.0) as usize + 2 {
+        for _ in 0..(WARM_UP.max_s * 10.0) as usize + 2 {
             app.update();
         }
         assert_eq!(curtains(&mut app), 0, "the cap lifts it");

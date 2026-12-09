@@ -486,7 +486,7 @@ the route (turns adding up to 20° within 8 m of path; `bend_limit`): 8 m/s for
 the car, which turns an 8.7 m circle there and no tighter than 24 m at its top
 speed, and 5 m/s for the carrier (8.3 m at its 0.6 rad/s). The stop
 rings pulse (1.4 s, swelling 25%). A thin line (`player/route.rs`: a gizmo group 2 px wide with a
-small depth bias, in the rings' colour) traces the exact route from the stalker, or
+small depth bias, in the rings' colour; the line itself is laid by `gt_path::RouteLine`) traces the exact route from the stalker, or
 the car they drive, through every pathfound waypoint still ahead to the last ring:
 points every 2 m (at most 64 steps a leg) laid on the ground, or on the water where
 the stalker wades. It shrinks as waypoints are reached and goes with the order (WASD,
@@ -4641,7 +4641,7 @@ the stalker stands still.
   the colour, linear BC7 for the data maps and BC4 for the one-channel wall depth
   (`ctt_arguments("depth")`), full mip chains; their PNG sources stay in the
   assets workspace.
-- **RAM and GPU** (`src/assets/ram_source.rs`, `src/assets/gpu_scans.rs`,
+- **RAM and GPU** (`src/assets/mod.rs`: `ram_fill`, `uhd`, `UhdFiles`; the `ram://` fill is `gt_stream`'s `RamFillPlugin`; `src/assets/gpu_scans.rs`,
   `gpu_scans/{streaming,vram,tier}.rs`, `src/launch.rs`, `src/render/mod.rs`;
   the scan books, loads, paced upload, residency, live VRAM reading and
   out-of-memory recovery are `gt_stream`'s, `GpuScans` being its
@@ -4667,7 +4667,7 @@ the stalker stands still.
   nearest the hangar first, then the showcase's six artifact scans; on
   Exceptional and Ultra GPUs the Golden Sphere's scan last)
   into RAM, four files at a time, while 4 GiB of
-  RAM stay free (`RAM_HEADROOM`: the game grows up to 3.2 GiB after the fill). A file that does not fit stays on disk and
+  RAM stay free (`RamFillPlugin::headroom_bytes`, 4 GiB: the game grows up to 3.2 GiB after the fill). A file that does not fit stays on disk and
   loads from `assets/` through the same source; the splash waits for the fill.
   Every streamed UHD scan loads through `assets::uhd(path)` (`ram://`
   natively, `assets/` on the web) and only through `GpuScans`, never straight
@@ -5166,7 +5166,8 @@ the stalker stands still.
   - The numbers and their caveats are in the GPU findings
     (`~/Projects/agentic/roadside-picnic-overwatch/reviews/`).
 - **Entering the Zone** (`src/ui/curtain.rs`): an "Entering the Zone" curtain
-  covers the freshly spawned world until the render pipeline queue has stayed
+  covers the freshly spawned world (`gt_gpu::WarmUp` with the curtain's numbers: 0.4 s quiet, 12 s at most; the pipeline
+  queue is `gt_gpu::PipelineBacklog`) until the render pipeline queue has stayed
   empty, every streamed plant has spawned (`world::PlantsGrowing`) and the
   UHD scans have settled on the GPU (`GpuScans::settled`: every pinned tree
   scan that fits resident, nothing loading or uploading) for a moment (at most

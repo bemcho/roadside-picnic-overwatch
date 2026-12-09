@@ -18,8 +18,7 @@ use bevy::prelude::*;
 
 use crate::assets;
 use crate::assets::UhdFiles;
-use crate::assets::gpu_scans::{GpuTier, TierLevel};
-use crate::assets::ram_source::start_ram_fill;
+use crate::assets::gpu_scans::{GpuTier, TierLevel, settle_gpu_tier};
 use crate::player::vehicle::{Carrier, Driving, Seat};
 use crate::player::{Locomotion, Player, PlayerCamera};
 use crate::states::{AppState, InGamePhase};
@@ -131,7 +130,9 @@ impl Plugin for GoldenSpherePlugin {
             MaterialPlugin::<MirrorMaterial>::default(),
         ))
         .init_resource::<HoverClock>()
-        .add_systems(Startup, list_uhd_sphere.before(start_ram_fill))
+        // Before `Startup`, where `gt_stream`'s fill reads the list; the tier it
+        // asks is settled in `PreStartup`.
+        .add_systems(PreStartup, list_uhd_sphere.after(settle_gpu_tier))
         .add_systems(
             OnEnter(AppState::InGame),
             (

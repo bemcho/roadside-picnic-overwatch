@@ -31,8 +31,6 @@ use bevy::window::WindowPlugin;
 use gt_playtest::AgentPlaytestPlugin;
 
 use assets::gpu_scans::GpuScansPlugin;
-#[cfg(not(target_arch = "wasm32"))]
-use assets::ram_source::{RamSourcePlugin, register_ram_source};
 use assets::{PreloadedAssets, preload_game_assets};
 use launch::LaunchOptions;
 use player::PlayerPlugin;
@@ -66,7 +64,7 @@ fn main() -> AppExit {
     let mut app = App::new();
     // Asset sources are built with `AssetPlugin`, so the RAM source comes first.
     #[cfg(not(target_arch = "wasm32"))]
-    register_ram_source(&mut app, "assets");
+    app.add_plugins(assets::ram_fill());
     // wgpu's default 256 MiB memory blocks left ~1.2 GB of a 6 GB card
     // reserved but unused, and a dropped scan freed nothing while its block
     // held anything else. Its smallest (`MemoryUsage`: 8-64 MiB, host 4-32)
@@ -141,7 +139,6 @@ fn main() -> AppExit {
         );
     #[cfg(not(target_arch = "wasm32"))]
     app.add_plugins((
-        RamSourcePlugin,
         player::ragdoll::RagdollCollisionPlugin,
         player::ragdoll::RagdollRecoveryPlugin,
         frame_trace::FrameColumnsPlugin,

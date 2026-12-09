@@ -21,10 +21,14 @@
 //! through the swap, so it needs no port.
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::OnceLock;
 
 use bevy::mesh::{Indices, MeshVertexAttribute, VertexAttributeValues};
 use bevy::prelude::*;
+use gt_playtest::golden::{
+    FNV_OFFSET, assert_lines_match, fnv1a_from, print_recording, read_fixture,
+};
 
 use super::{
     DISTANT_SPACING, MeshPatch, SPACING, TILE_SIZE, Terrain, TerrainGrid, WaterVertex, base_tile,
@@ -85,11 +89,9 @@ impl Lcg {
 
 /// FNV-1a 64 over each value's little-endian bytes; floats by `to_bits()`.
 fn fnv(bits: impl IntoIterator<Item = u32>) -> u64 {
-    bits.into_iter()
-        .flat_map(u32::to_le_bytes)
-        .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        })
+    bits.into_iter().fold(FNV_OFFSET, |hash, value| {
+        fnv1a_from(hash, &value.to_le_bytes())
+    })
 }
 
 fn point(at: Vec2) -> String {
@@ -506,11 +508,7 @@ fn noise_rows() -> Vec<String> {
 #[test]
 #[ignore]
 fn record_terrain_trace() {
-    // The harness may have left its own words on the line.
-    println!();
-    for row in trace_rows() {
-        println!("TRACE terrain {row}");
-    }
+    print_recording("terrain", trace_rows());
 }
 
 fn count(section: &str) -> usize {
@@ -596,25 +594,14 @@ fn the_trace_covers_what_it_claims() {
 /// Today's ground against the committed recording, line for line.
 #[test]
 fn terrain_trace_matches_the_fixture() {
-    let path = concat!(
+    let path = Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/terrain_trace.csv"
+    ));
+    let recorded = read_fixture(
+        path,
+        "pwq test --single \"golden baseline before the gt_terrain swap\" --nocapture \
+         --ignored record_terrain_trace",
     );
-    let text = std::fs::read_to_string(path).unwrap_or_else(|error| {
-        panic!(
-            "no terrain trace at {path} ({error}). Record it with:\n\
-             pwq test --single \"golden baseline before the gt_terrain swap\" --nocapture \
-             --ignored record_terrain_trace"
-        )
-    });
-    let recorded: Vec<&str> = text.lines().collect();
-    let replayed = trace_rows();
-    for (line, (golden, new)) in recorded.iter().zip(replayed).enumerate() {
-        assert_eq!(new, golden, "terrain_trace.csv, line {}", line + 1);
-    }
-    assert_eq!(
-        replayed.len(),
-        recorded.len(),
-        "the lines of terrain_trace.csv"
-    );
+    assert_lines_match("terrain_trace.csv", &recorded, trace_rows());
 }

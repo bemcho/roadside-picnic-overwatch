@@ -4,12 +4,12 @@
 
 use bevy::prelude::*;
 use bevy::render::error_handler::RenderErrorHandler;
+#[cfg(not(target_arch = "wasm32"))]
+use gt_stream::RamFill;
 use gt_stream::{StreamPlugin, StreamSystems, recover_from_out_of_memory};
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::assets::UhdFiles;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::assets::ram_source::RamFill;
 use crate::assets::uhd;
 use crate::launch::{DEFAULT_VRAM_GB, LaunchOptions};
 use crate::player::{Died, Respawn};

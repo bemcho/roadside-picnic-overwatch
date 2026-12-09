@@ -22,6 +22,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
+use std::path::Path;
+
+use gt_playtest::golden::{assert_lines_match, print_recording, read_fixture};
 
 use super::{GpuScans, VramReading};
 
@@ -588,11 +591,7 @@ fn rows() -> Vec<String> {
 #[test]
 #[ignore = "records the fixture; the controller runs it"]
 fn record_stream_trace() {
-    // The harness may have left its own words on the line.
-    println!();
-    for line in rows() {
-        println!("TRACE stream {line}");
-    }
+    print_recording("stream", rows());
 }
 
 /// The trace is as long as it was laid out to be, and reaches what it is
@@ -628,25 +627,14 @@ fn the_trace_reaches_what_it_pins() {
 /// Today's books against the committed recording, line for line.
 #[test]
 fn stream_trace_matches_the_fixture() {
-    let path = concat!(
+    let path = Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/stream_trace.csv"
+    ));
+    let recorded = read_fixture(
+        path,
+        "pwq test --single \"golden baseline before the gt_stream swap\" --nocapture \
+         --ignored record_stream_trace",
     );
-    let text = std::fs::read_to_string(path).unwrap_or_else(|error| {
-        panic!(
-            "no stream trace at {path} ({error}). Record it with:\n\
-             pwq test --single \"golden baseline before the gt_stream swap\" --nocapture \
-             --ignored record_stream_trace"
-        )
-    });
-    let recorded: Vec<&str> = text.lines().collect();
-    let replayed = rows();
-    for (line, (golden, new)) in recorded.iter().zip(&replayed).enumerate() {
-        assert_eq!(new, golden, "stream_trace.csv, line {}", line + 1);
-    }
-    assert_eq!(
-        replayed.len(),
-        recorded.len(),
-        "the lines of stream_trace.csv"
-    );
+    assert_lines_match("stream_trace.csv", &recorded, &rows());
 }

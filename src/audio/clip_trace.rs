@@ -22,11 +22,13 @@
 
 use std::collections::HashSet;
 use std::f32::consts::PI;
+use std::path::Path;
 
 use bevy::asset::AssetId;
 use bevy::audio::AudioSource;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
+use gt_playtest::golden::{assert_lines_match, fnv1a, print_recording, read_fixture};
 
 use super::{AudioMode, anomalies, blasts, creatures, guns, load_sounds, nuts, play_ready_signal};
 use super::{rotors, wind};
@@ -39,13 +41,6 @@ mod adapter {
 
 /// The seconds one scheduler step blows.
 const DT: f32 = 1.0 / 60.0;
-
-/// FNV-1a over `bytes`.
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
-    })
-}
 
 /// One loader, run as a system in the bare world.
 type Loader = fn(&mut World);
@@ -169,32 +164,21 @@ fn gust_rows() -> Vec<String> {
 #[test]
 #[ignore = "records the fixture; the controller runs it"]
 fn record_clip_trace() {
-    // The harness may have left its own words on the line.
-    println!();
-    for line in clip_rows().iter().chain(&gust_rows()) {
-        println!("TRACE clip {line}");
-    }
+    print_recording("clip", clip_rows().into_iter().chain(gust_rows()));
 }
 
 /// Today's clips and gusts against the committed recording, line for line.
 #[test]
 fn clip_trace_matches_the_fixture() {
     let replayed: Vec<String> = clip_rows().into_iter().chain(gust_rows()).collect();
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/clip_trace.csv");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|error| {
-        panic!(
-            "no clip trace at {path} ({error}). Record it with:\n\
-             pwq test --single \"golden baseline before the gt_synth swap\" --nocapture \
-             --ignored record_clip_trace"
-        )
-    });
-    let recorded: Vec<&str> = text.lines().collect();
-    for (line, (golden, new)) in recorded.iter().zip(&replayed).enumerate() {
-        assert_eq!(new, golden, "clip_trace.csv, line {}", line + 1);
-    }
-    assert_eq!(
-        replayed.len(),
-        recorded.len(),
-        "the lines of clip_trace.csv"
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/clip_trace.csv"
+    ));
+    let recorded = read_fixture(
+        path,
+        "pwq test --single \"golden baseline before the gt_synth swap\" --nocapture \
+         --ignored record_clip_trace",
     );
+    assert_lines_match("clip_trace.csv", &recorded, &replayed);
 }
