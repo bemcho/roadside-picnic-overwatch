@@ -1,6 +1,7 @@
 //! Render tuning that keeps the CPU from holding the GPU back, rigs out of
 //! sight from costing bone animation, the sun's shadows within the time the
-//! GPU has per frame (`governor`, on `gt_gpu`), and the start-up GPU check.
+//! GPU has per frame (`governor`, on `gt_gpu`), how finely the ground's and
+//! hangar's surfaces are drawn (`surfaces`), and the start-up GPU check.
 
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::light::SimulationLightSystems;
@@ -9,9 +10,11 @@ use bevy::prelude::*;
 
 mod governor;
 mod rigs;
+mod surfaces;
 
 pub(crate) use governor::{BALANCED, LADDER, ShadowGovernorPlugin};
 pub(crate) use rigs::{SeenRigs, freeze_unseen_rigs, note_seen_rigs};
+pub use surfaces::SurfaceDetail;
 
 /// Tunes Bevy's renderer once its plugins are built.
 pub struct RenderTuningPlugin;
@@ -20,7 +23,7 @@ impl Plugin for RenderTuningPlugin {
     fn build(&self, app: &mut App) {
         // The governor adds `RenderDiagnosticsPlugin`: GPU timestamps per
         // render pass, the GPU time each frame takes (`gt_gpu::GpuFrameTime`).
-        app.add_plugins(ShadowGovernorPlugin);
+        app.add_plugins((ShadowGovernorPlugin, surfaces::SurfaceDetailPlugin));
         // Once every view, the shadow cascades included, has marked what it sees.
         app.init_resource::<SeenRigs>().add_systems(
             PostUpdate,

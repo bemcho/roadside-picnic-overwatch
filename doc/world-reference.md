@@ -4761,23 +4761,34 @@ the stalker stands still.
   `gt_playtest` writes the file; native only): `--trace-frames <FILE>`
   writes one CSV row per in-game frame, flushed at once so a killed run keeps
   it, with no header:
-  `frame_index,elapsed_s,camera_height_y,admitted,evicted,landed,gpu_ms,vram_mb,shadows`.
-  `elapsed_s` is `Time<Real>`. The last three list scan paths (`;`-joined) from
+  `frame_index,elapsed_s,camera_height_y,admitted,evicted,landed,gpu_ms,vram_mb,shadows,opaque_ms`.
+  `elapsed_s` is `Time<Real>`. `admitted`, `evicted` and `landed` list scan paths (`;`-joined) from
   the `ScanTraffic` message: `admitted` started loading this frame, `evicted`
   left the GPU, `landed` showed up on it, so the time gap before a `landed`
   row is the frame that uploaded the scan's last parts (the upload is spread
   over the frames since it was measured). `gpu_ms` is the GPU time of the
   newest frame Bevy's timestamp queries reported (a few frames behind; empty
   in frames where none arrived), `vram_mb` the game's VRAM use at the
-  driver's last reading, `shadows` the governor's level (0 Low to 5 Precision). TraceLab
+  driver's last reading, `shadows` the governor's level (0 Low to 5 Precision),
+  `opaque_ms` the same frame's `render/main_opaque_pass_3d` span (every view
+  that ran it, summed; empty like `gpu_ms`): the ground and the hangar are
+  drawn there, which `gpu_ms` hides among shadows and fog. TraceLab
   (`~/Projects/Hobby/julia-projects`, `--frames`) reads the first five
   columns. On the RTX 2060 by the hangar a landing was a 115-200 ms gap at
   full clocks and 1.1-2.4 s while the driver held the GPU at P3/P5, before
   uploads were paced; it is now at most about 80 ms. Tests:
   `a_row_lists_each_kind_of_scan_traffic_in_its_column`,
   `a_quiet_frame_leaves_the_scan_columns_empty`,
-  `the_camera_cell_reads_nan_without_a_camera` (`frame_trace.rs`); the file
+  `the_camera_cell_reads_nan_without_a_camera`,
+  `opaque_ms_is_the_newest_frames_opaque_pass_once` (`frame_trace.rs`); the file
   and the flag are tested in `gt_playtest`.
+  *Surface detail* (`src/render/surfaces.rs`, `SurfaceDetail`): how the terrain
+  and the hangar shell are drawn. Modest cards and the graphics preset Low get
+  `Classic`, every other card `Procedural`; `--surfaces
+  classic|procedural|unfiltered` overrides both (`unfiltered` is procedural
+  without the fade by pixel footprint, the shimmer measurement's control).
+  Chosen in `PreStartup` after the tier settles, again on each preset change,
+  and logged as `Surfaces: <detail> (tier <tier>)`.
   *GPU governor* (`gt_gpu`'s `GpuGovernorPlugin`, on Roadside's ladder and
   glue in `src/render/governor.rs`): the card's size picks
   where quality starts; the time the GPU actually spends per frame moves it.

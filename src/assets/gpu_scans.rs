@@ -24,6 +24,7 @@ use streaming::ScanHandles;
 pub(crate) use streaming::admit_scans;
 pub use streaming::{GpuScansPlugin, ScanTraffic};
 pub use tier::{GpuTier, TierLevel};
+pub(crate) use vram::settle_gpu_tier;
 
 /// Seconds a scan stays on the GPU after it last showed, whatever other scans
 /// want (only a budget shrunk below the resident scans drops it sooner).
