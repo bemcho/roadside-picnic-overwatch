@@ -23,6 +23,7 @@ impl Plugin for PausePlugin {
             .add_sub_state::<PausePage>()
             .init_resource::<PauseLit>()
             .add_systems(OnExit(InGamePhase::Paused), reset_lit)
+            .add_systems(OnEnter(InGamePhase::Paused), light_resume)
             .add_systems(OnEnter(PausePage::Menu), spawn_pause_menu)
             .add_systems(OnEnter(PausePage::ConfirmQuit), spawn_confirmation)
             .add_systems(
@@ -88,6 +89,18 @@ pub(super) struct PauseLit(usize);
 
 fn reset_lit(mut lit: ResMut<PauseLit>) {
     lit.0 = 0;
+}
+
+/// Entering the pause again while paused (F5, or a save made from its list, sets
+/// the phase to `Paused` over `Paused`) runs `OnEnter` but does not respawn the
+/// list, so the live cursor goes back to Resume here, as `PauseLit` does on
+/// `OnExit`. A first entry finds no list yet: it spawns on `PauseLit`.
+fn light_resume(mut dialogs: Query<(&PauseDialog, &mut DialogCursor)>) {
+    for (&PauseDialog(page), mut cursor) in &mut dialogs {
+        if page == PausePage::Menu {
+            *cursor = DialogCursor::at(0);
+        }
+    }
 }
 
 /// What a pause button can change.
@@ -388,6 +401,43 @@ mod tests {
         key(&mut app, KeyCode::Escape);
         assert_eq!(phase(&app), InGamePhase::Paused);
         assert_eq!(lit(&mut app), 0);
+    }
+
+    /// What F5 in the pause and a save made from its list both do.
+    fn pause_again(app: &mut App) {
+        app.world_mut()
+            .resource_mut::<NextState<InGamePhase>>()
+            .set(InGamePhase::Paused);
+        app.update();
+    }
+
+    #[test]
+    fn pausing_again_while_paused_lights_resume() {
+        let mut app = paused();
+        // Settings lit (Up, Up wraps to the fourth row), then F5's re-entry ...
+        key(&mut app, KeyCode::ArrowUp);
+        key(&mut app, KeyCode::ArrowUp);
+        assert_eq!(lit(&mut app), 3);
+        pause_again(&mut app);
+        assert_eq!(page(&app), PausePage::Menu);
+        assert_eq!(lit(&mut app), 0, "F5 lights Resume again");
+        // ... and the save's, which sets the phase it came from once more.
+        key(&mut app, KeyCode::ArrowUp);
+        assert_eq!(lit(&mut app), 4);
+        pause_again(&mut app);
+        assert_eq!(lit(&mut app), 0, "a save lights Resume again");
+    }
+
+    #[test]
+    fn pausing_again_leaves_the_quit_question_alone() {
+        let mut app = paused();
+        key(&mut app, KeyCode::ArrowUp);
+        key(&mut app, KeyCode::Enter);
+        key(&mut app, KeyCode::ArrowRight);
+        assert_eq!(lit(&mut app), 1);
+        pause_again(&mut app);
+        assert_eq!(page(&app), PausePage::ConfirmQuit);
+        assert_eq!(lit(&mut app), 1);
     }
 
     #[test]
