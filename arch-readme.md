@@ -822,7 +822,8 @@ stash are one spot; the poster's wide warm lamp (`poster_lamp`) lights both.
 Move the locker only with the clearance tests in `props.rs` and `base.rs`.
 The static crawler, quarry truck, sedan, and train are in the level rear yard.
 
-The hall shell's `CutawayMaterial` (`base/cutaway.rs`, `shaders/cutaway.wesl`)
+The hall shell's `CutawayMaterial` (`base/cutaway.rs`, `shaders/cutaway.wesl`;
+its filters, `band`, `stripes` and `grating`, come from the surface library)
 does two jobs: it cuts the roof for the tactical view, and it repaints the
 scan. Fragments are sorted by their geometric normal and height above the
 floor (`Cutaway::floor`). Floor fragments get the tiling steel plates from
@@ -1749,6 +1750,18 @@ preloaded and verify that the wall and approach stay clear.
    edges.
 
 ## How to add a shader or material feature
+
+The game's two surface materials (the terrain's `GroundLayers` and the hangar
+shell's `Cutaway`) share a library, `assets/shaders/surface/{noise,filter,layers,wet}.wesl`
+(`import package::shaders::surface::filter::{band};`), and a key: their `detail`
+(`render::SurfaceDetail`) is `#[bind_group_data(SurfaceKey)]`, so `specialize`
+defines `SURFACE_PROCEDURAL` and `SURFACE_UNFILTERED` and a change of detail
+specializes them again (`world/surface_sync.rs`). Put procedural code in
+whole functions chosen at module level by `@if(SURFACE_PROCEDURAL) fn ...
+@else fn ...` (a statement-level `@if` block is flattened and its `let`s
+collide), take derivatives at the top of the fragment, and add each new
+library function to `surface/check.wesl` so the offline test type-checks it.
+The weather's water reaches both as the `surface_weather` uniform.
 
 1. Keep runtime image paths in `src/assets/mod.rs`.
 2. Load file shaders through `AssetServer`.

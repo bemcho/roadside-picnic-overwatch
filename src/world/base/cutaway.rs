@@ -57,6 +57,9 @@ pub(in crate::world) struct Cutaway {
     /// The parked car's painted bay: x, z and yaw from the floor's middle.
     #[uniform(108)]
     pub(super) bay: Vec4,
+    /// The weather's water: wet, puddles, raining (`surface_sync`).
+    #[uniform(109)]
+    pub(in crate::world) surface_weather: Vec4,
 }
 
 impl Cutaway {
@@ -86,6 +89,7 @@ impl Default for Cutaway {
             plate_normal: Handle::default(),
             plate_surface: Handle::default(),
             bay: Vec4::ZERO,
+            surface_weather: Vec4::ZERO,
         }
     }
 }

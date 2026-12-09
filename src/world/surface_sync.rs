@@ -7,6 +7,12 @@ use crate::render::SurfaceDetail;
 
 use super::base::CutawayMaterial;
 use super::terrain_material::TerrainMaterial;
+use super::weather::{Weather, WorldClock};
+
+/// A change of the weather's water under this shows nowhere, so the materials
+/// are not rewritten (and prepared again) for it: the rise to wet takes 30
+/// real seconds, which would otherwise be one write a frame.
+const WEATHER_EPSILON: f32 = 1.0 / 512.0;
 
 /// Draws both materials at the `SurfaceDetail` in force. Run it when that
 /// changes; each material takes the detail of the day when it is built.
@@ -24,6 +30,27 @@ pub(super) fn sync_surface_detail(
         &mut shells,
         |material| material.extension.detail != *detail,
         |material| material.extension.detail = *detail,
+    );
+}
+
+/// Gives both materials the water the weather has put on the ground.
+pub(super) fn sync_surface_weather(
+    clock: Res<WorldClock>,
+    weather: Res<Weather>,
+    mut terrains: ResMut<Assets<TerrainMaterial>>,
+    mut shells: ResMut<Assets<CutawayMaterial>>,
+) {
+    let water = weather.ground_water(*clock).uniform();
+    let stale = |current: Vec4| (current - water).abs().max_element() > WEATHER_EPSILON;
+    update_where(
+        &mut terrains,
+        |material| stale(material.extension.surface_weather),
+        |material| material.extension.surface_weather = water,
+    );
+    update_where(
+        &mut shells,
+        |material| stale(material.extension.surface_weather),
+        |material| material.extension.surface_weather = water,
     );
 }
 
@@ -50,6 +77,7 @@ fn update_where<A: Asset>(
 mod tests {
     use bevy::asset::AssetPlugin;
 
+    use super::super::weather::Sky;
     use super::*;
 
     /// The sync on a terrain and a shell material, and how often each was
@@ -124,5 +152,62 @@ mod tests {
         // Set again to the same: nothing to prepare.
         app.insert_resource(SurfaceDetail::Procedural);
         assert_eq!(settle(&mut app), 2);
+    }
+
+    /// The weather sync on one material of each kind, in a sky at an hour.
+    fn rainy_app() -> (App, Handle<TerrainMaterial>, Handle<CutawayMaterial>) {
+        let mut app = app();
+        app.insert_resource(WorldClock::at(24.0 * 5.0 + 12.0))
+            .insert_resource(Weather {
+                sky: Sky::Rain,
+                ..default()
+            })
+            .add_systems(Update, sync_surface_weather);
+        let terrain = app
+            .world_mut()
+            .resource_mut::<Assets<TerrainMaterial>>()
+            .add(TerrainMaterial::default());
+        let shell = app
+            .world_mut()
+            .resource_mut::<Assets<CutawayMaterial>>()
+            .add(CutawayMaterial::default());
+        (app, terrain, shell)
+    }
+
+    fn drawn_water(
+        app: &App,
+        terrain: &Handle<TerrainMaterial>,
+        shell: &Handle<CutawayMaterial>,
+    ) -> [Vec4; 2] {
+        let world = app.world();
+        let terrains = world.resource::<Assets<TerrainMaterial>>();
+        let shells = world.resource::<Assets<CutawayMaterial>>();
+        [
+            terrains.get(terrain).map(|m| m.extension.surface_weather),
+            shells.get(shell).map(|m| m.extension.surface_weather),
+        ]
+        .map(Option::unwrap_or_default)
+    }
+
+    #[test]
+    fn the_weathers_water_is_written_once_per_change() {
+        let (mut app, terrain, shell) = rainy_app();
+        // The first frame writes both materials; the frames after it, nothing.
+        assert_eq!(settle(&mut app), 2);
+        assert_eq!(settle(&mut app), 2, "the same weather writes nothing");
+        assert_eq!(
+            drawn_water(&app, &terrain, &shell),
+            [Vec4::new(1.0, 1.0, 1.0, 0.0); 2]
+        );
+
+        // The rain stops at noon of another day: both are dry again.
+        app.insert_resource(WorldClock::at(24.0 * 6.0 + 12.0))
+            .insert_resource(Weather {
+                sky: Sky::Clear,
+                ..default()
+            });
+        assert_eq!(settle(&mut app), 4);
+        assert_eq!(drawn_water(&app, &terrain, &shell), [Vec4::ZERO; 2]);
+        assert_eq!(settle(&mut app), 4, "and then nothing more");
     }
 }

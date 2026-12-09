@@ -346,7 +346,23 @@ mod tests {
     use super::*;
     use crate::player::vehicle::{Seat, blocked};
     use crate::world::cordon::inside_yard;
+    use crate::world::terrain_material::shader_const;
     use crate::world::{Body, PILLARS, SPAWN, posed_pillars};
+
+    #[test]
+    fn the_wet_grounds_box_round_the_shell_holds_every_wall() {
+        // `terrain.wesl` leaves the rain off the ground inside this box (the
+        // shell hides it); a wall outside it would stand on wetted ground.
+        let (half_x, from_z, to_z) = (
+            shader_const("HALL_HALF_X"),
+            shader_const("HALL_FROM_Z"),
+            shader_const("HALL_TO_Z"),
+        );
+        for wall in WALLS.iter() {
+            assert!(wall.x.abs() + wall.radius <= half_x, "{wall:?}");
+            assert!((from_z..=to_z).contains(&wall.z), "{wall:?}");
+        }
+    }
 
     #[test]
     fn imported_walls_block_both_approaches_and_leave_the_door_open() {

@@ -25,6 +25,9 @@ import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
 @group(constants::MATERIAL_BIND_GROUP) @binding(107) var plate_surface_sampler: sampler;
 // The parked car's bay: x, z and yaw from the floor's middle.
 @group(constants::MATERIAL_BIND_GROUP) @binding(108) var<uniform> bay_pose: vec4<f32>;
+// x: how wet the weather leaves the ground, y: how full its hollows are, z: 1 while it rains.
+// The shell's own surfaces read it from the procedural detail on.
+@group(constants::MATERIAL_BIND_GROUP) @binding(109) var<uniform> surface_weather: vec4<f32>;
 
 // The floor paint, in meters from the floor's middle with +Z toward the door.
 // The walkway lines follow the exhibit rows (base/artifacts.rs); move them

@@ -4,8 +4,12 @@ import bevy_pbr::render::{
 };
 @if(DISTANCE_FOG) import bevy_pbr::render::pbr_functions::apply_fog;
 @if(DISTANCE_FOG) import bevy_pbr::render::mesh_view_bindings::{fog, view};
+import bevy_pbr::render::mesh_view_bindings::globals;
 import package::shaders::surface::layers::{map_mean, stochastic};
 import package::shaders::surface::noise::patch_hash;
+import package::shaders::surface::wet::{
+    Wetted, hollow_at, puddle_cover, puddle_rim, ripples, wet_surface,
+};
 
 @if(PREPASS_PIPELINE)
 import bevy_pbr::{
@@ -40,6 +44,8 @@ import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
 @group(constants::MATERIAL_BIND_GROUP) @binding(122) var<uniform> old_road_band: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(123) var influence: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(124) var<uniform> influence_grid: vec4<f32>;
+// x: how wet the ground is, y: how full its hollows are, z: 1 while it rains.
+@group(constants::MATERIAL_BIND_GROUP) @binding(125) var<uniform> surface_weather: vec4<f32>;
 
 const TAU: f32 = 6.2831855;
 
@@ -492,6 +498,64 @@ fn ground_normal(
     return normalize(normal + (gradient - normal * dot(gradient, normal)) * 0.8);
 }
 
+// The hangar's pad (terrain.rs BASE) and the box of its shell round it, which hides the
+// ground: x half-width, z from and to, from the pad's middle. A test keeps them in step.
+const HALL_X: f32 = 840.0;
+const HALL_Z: f32 = -113.0;
+const HALL_HALF_X: f32 = 17.5;
+const HALL_FROM_Z: f32 = -19.0;
+const HALL_TO_Z: f32 = 14.5;
+
+// What dresses the ground already, so rain leaves it alone: road (0 to 1), rock on steep
+// ground, and `taken`, snow, mud or the marsh's own dampness.
+struct WetCover {
+    road: f32,
+    steep: f32,
+    taken: f32,
+}
+
+// How far a world point lies outside the hangar's shell: 0 under it, 1 a metre beyond.
+fn outside_hall(xz: vec2<f32>) -> f32 {
+    let local = xz - vec2<f32>(HALL_X, HALL_Z);
+    let beyond = max(abs(local.x) - HALL_HALF_X, max(local.y - HALL_TO_Z, HALL_FROM_Z - local.y));
+    return smoothstep(0.0, 1.0, beyond);
+}
+
+// The ground in the rain. Classic draws none: the ground comes back as it was.
+@if(SURFACE_PROCEDURAL)
+fn wet_ground(
+    p: vec3<f32>, normal: vec3<f32>, pixel_size: f32, cover: WetCover, ground: Wetted,
+) -> Wetted {
+    let open = (1.0 - cover.taken) * outside_hall(p.xz);
+    if surface_weather.x <= 0.0 || open <= 0.0 {
+        return ground;
+    }
+    // Soil and grass drink most; asphalt and rock less.
+    let porosity = mix(mix(0.85, 0.4, cover.road), 0.5, cover.steep);
+    // Puddles stand on level ground in its hollows, not on roads (their ruts come later) or banks.
+    let level_ground = smoothstep(0.975, 0.995, normal.y) * (1.0 - cover.steep) * (1.0 - cover.road);
+    var puddle = 0.0;
+    var rim = 0.0;
+    if surface_weather.y > 0.0 && level_ground > 0.0 {
+        let depth = hollow_at(p.xz, pixel_size);
+        puddle = puddle_cover(depth, surface_weather.y) * level_ground * open;
+        rim = puddle_rim(depth, surface_weather.y) * level_ground * open;
+    }
+    let wet = max(surface_weather.x * open, rim);
+    var wetted = wet_surface(ground.albedo, ground.roughness, ground.normal, porosity, wet, puddle);
+    if puddle > 0.0 && surface_weather.z > 0.0 {
+        let slope = ripples(p.xz, globals.time, pixel_size) * (surface_weather.z * puddle);
+        wetted.normal = normalize(wetted.normal + vec3<f32>(slope.x, 0.0, slope.y));
+    }
+    return wetted;
+}
+@else
+fn wet_ground(
+    p: vec3<f32>, normal: vec3<f32>, pixel_size: f32, cover: WetCover, ground: Wetted,
+) -> Wetted {
+    return ground;
+}
+
 struct GroundSignature {
     mud: f32,
     heat: f32,
@@ -712,6 +776,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if glass > 0.0 {
         pbr_input.N = normalize(mix(pbr_input.N, normal, glass * 0.75));
     }
+
+    // The weather's water, over everything else the ground is dressed in.
+    let wetted = wet_ground(
+        p, normal, pixel_size,
+        WetCover(road.a, steep, max(snow, max(churn, wetness))),
+        Wetted(pbr_input.material.base_color.rgb, pbr_input.material.perceptual_roughness, pbr_input.N),
+    );
+    pbr_input.material.base_color = vec4<f32>(wetted.albedo, 1.0);
+    pbr_input.material.perceptual_roughness = wetted.roughness;
+    pbr_input.N = wetted.normal;
 
     var out: FragmentOutput;
 @if(PREPASS_PIPELINE) {

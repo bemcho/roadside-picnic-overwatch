@@ -84,6 +84,9 @@ pub(super) struct GroundLayers {
     influence: Handle<Image>,
     #[uniform(124)]
     influence_grid: Vec4,
+    /// The weather's water: wet, puddles, raining (`surface_sync`).
+    #[uniform(125)]
+    pub(super) surface_weather: Vec4,
 }
 
 impl From<&GroundLayers> for SurfaceKey {
@@ -155,6 +158,7 @@ pub(super) fn load_terrain_material(
             old_road_band: old_road_band(),
             influence: influence.image.clone(),
             influence_grid: GroundInfluence::grid(),
+            surface_weather: Vec4::ZERO,
         },
     }
 }
@@ -278,6 +282,22 @@ fn generate_mipmaps(image: &mut Image) {
 }
 
 #[cfg(test)]
+/// A `const NAME: f32 = value;` of the terrain shader.
+pub(in crate::world) fn shader_const(name: &str) -> f32 {
+    let source = include_str!("../../assets/shaders/terrain.wesl");
+    let declaration = format!("const {name}: f32 = ");
+    let value = source
+        .split_once(&declaration)
+        .and_then(|(_, rest)| rest.split_once(';'))
+        .unwrap_or_else(|| panic!("shader constant {name} is missing"))
+        .0;
+    value
+        .trim()
+        .parse()
+        .unwrap_or_else(|_| panic!("shader constant {name} is not a number: {value}"))
+}
+
+#[cfg(test)]
 mod tests {
     use bevy::asset::{AssetPlugin, RenderAssetUsages};
     use bevy::render::render_resource::{Extent3d, TextureDimension};
@@ -294,19 +314,12 @@ mod tests {
         assert_eq!(band.w, 17.8677);
     }
 
-    /// A `const NAME: f32 = value;` of the terrain shader.
-    fn shader_const(name: &str) -> f32 {
-        let source = include_str!("../../assets/shaders/terrain.wesl");
-        let declaration = format!("const {name}: f32 = ");
-        let value = source
-            .split_once(&declaration)
-            .and_then(|(_, rest)| rest.split_once(';'))
-            .unwrap_or_else(|| panic!("shader constant {name} is missing"))
-            .0;
-        value
-            .trim()
-            .parse()
-            .unwrap_or_else(|_| panic!("shader constant {name} is not a number: {value}"))
+    #[test]
+    fn the_wet_ground_leaves_the_hangars_shell_alone() {
+        // The shader's box round the hangar, which hides the ground under it,
+        // is centred on the pad (the walls are checked in `base.rs`).
+        let (x, z) = crate::world::terrain::BASE;
+        assert_eq!((shader_const("HALL_X"), shader_const("HALL_Z")), (x, z));
     }
 
     #[test]

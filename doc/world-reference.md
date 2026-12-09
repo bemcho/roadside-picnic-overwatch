@@ -581,7 +581,16 @@ the stalker stands still.
   are clear (60%) or humid; the first day is always humid. Temperature follows the sun (coldest at 05:00); relative humidity
   comes from the day's dew point (Magnus), so it peaks late at night and at dawn,
   or stays high on humid and rainy days. The HUD shows time, temperature,
-  humidity and sky.
+  humidity and sky. *Ground water* (`Weather::ground_water`, `GroundWater`):
+  what the surfaces draw of the rain. A rain day starts at midnight; `wet`
+  rises over its first 0.5 h and, once the rain stops, is `ground_wetness`
+  (which is unchanged: the Zone's tells read it); `puddles` fill over 2 h of
+  rain and drain over 4 h after it (the ramps are `surface::water`, plain
+  Rust: `Ramp { rise_h, drain_h }` and `level`); `raining` is 1 while the sky
+  is rain (rain days are on or off for now). A rain day that follows another
+  starts wet and full. `world/surface_sync.rs` writes them as `surface_weather`
+  (wet, puddles, raining) on the terrain and hangar materials in `InGame`,
+  paused too, and only when a lane moved by more than 1/512.
 - **Ground fog and clouds** (`src/world/ground_fog.rs`, `ground_fog/{field,render}.rs`,
   `assets/shaders/ground_fog.wesl`): a custom render pass (after the main pass)
   raymarches a thin layer that follows the terrain or open water. Its top sits
@@ -4788,7 +4797,25 @@ the stalker stands still.
   classic|procedural|unfiltered` overrides both (`unfiltered` is procedural
   without the fade by pixel footprint, the shimmer measurement's control).
   Chosen in `PreStartup` after the tier settles, again on each preset change,
-  and logged as `Surfaces: <detail> (tier <tier>)`.
+  and logged as `Surfaces: <detail> (tier <tier>)`. The detail is part of both
+  surface materials' pipeline key (`SurfaceKey`, `#[bind_group_data]` on
+  `GroundLayers` and `Cutaway`; `specialize` sets the shader defs
+  `SURFACE_PROCEDURAL` and `SURFACE_UNFILTERED`), each built with the detail of
+  the day, and `world/surface_sync.rs` sets it again when the resource changes,
+  which specializes them again (a hitch, once). `Classic` runs today's shaders
+  and maps; `Procedural` adds, so far, the wet ground: in the open (not under
+  the hangar's shell, not on snow, mud or the marsh) `terrain.wesl`'s
+  `wet_ground` darkens the ground by its porosity, glosses it, stands puddles
+  in the hollows of level ground (`hollow_at`, 1-2.4 m noise, fuller hollows
+  as `puddles` rise) and rings them while it rains (`ripples`). The shader
+  library is `assets/shaders/surface/{noise,filter,layers,wet}.wesl`, imported
+  as `package::shaders::surface::<module>`; the shaders' own functions
+  (`band`, `stripes`, `grating`, `stochastic`, `map_mean`, `patch_hash`) moved
+  there. `SURFACE_UNFILTERED` makes `shows` always 1: the feature fade by
+  pixel footprint off. `surface/check.wesl` is a test-only harness that calls
+  every library function; `tests/terrain_shader.rs` compiles terrain, cutaway
+  and the harness in every variant (`cargo test --release --test terrain_shader
+  -- --ignored`).
   *GPU governor* (`gt_gpu`'s `GpuGovernorPlugin`, on Roadside's ladder and
   glue in `src/render/governor.rs`): the card's size picks
   where quality starts; the time the GPU actually spends per frame moves it.

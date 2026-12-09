@@ -6,7 +6,9 @@ import package::shaders::surface::filter::{
 };
 import package::shaders::surface::layers::{map_mean, stochastic};
 import package::shaders::surface::noise::{fbm, gnoise, hash2, patch_hash, pcg2d, worley};
-import package::shaders::surface::wet::{ripples, wet_surface};
+import package::shaders::surface::wet::{
+    hollow_at, puddle_cover, puddle_edge, puddle_rim, ripples, wet_surface,
+};
 
 @group(0) @binding(0) var map: texture_2d<f32>;
 @group(0) @binding(1) var map_sampler: sampler;
@@ -26,5 +28,7 @@ fn fragment(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     sum += stochastic(map, map_sampler, uv, dpdx(uv), dpdy(uv), mean).x;
     let wetted = wet_surface(mean.rgb, uv.x, vec3<f32>(0.0, 1.0, 0.0), 0.5, uv.y, uv.x);
     sum += wetted.roughness + wetted.albedo.x + wetted.normal.y + ripples(uv, 1.0, w).x;
+    let depth = hollow_at(uv, w);
+    sum += puddle_edge(uv.x) + puddle_cover(depth, uv.y) + puddle_rim(depth, uv.y);
     return vec4<f32>(sum);
 }

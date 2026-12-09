@@ -267,6 +267,11 @@ impl Plugin for WorldPlugin {
             Update,
             surface_sync::sync_surface_detail.run_if(resource_exists_and_changed::<SurfaceDetail>),
         )
+        // Paused too: a load while paused changes the clock.
+        .add_systems(
+            Update,
+            surface_sync::sync_surface_weather.run_if(in_state(AppState::InGame)),
+        )
         // Paused too: the plants' motion vectors settle with the wind.
         .add_systems(
             Update,
