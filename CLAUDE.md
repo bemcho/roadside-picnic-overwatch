@@ -50,10 +50,7 @@ line of its own under it).
 - Walk into a rock, building or other solid to **climb** onto it; the cordon walls,
   checkpoints, trees and guards can't be climbed
 - **Space** — jump when standing, with immediate takeoff and no ordinary landing lock
-- **Q / E / 2 / 3** — Roll left / right / forward / back relative to the stalker’s facing. Rolls start immediately. Tap for 2 m on firm ground without a load, or hold the same key to extend up to 6 m at two seconds. WASD steers during travel.
-  sideways relative to the stalker's starting facing. Input stays camera-relative
-  and the roll retains that facing. Steer lightly during the roll (no queued
-  airborne roll).
+- **Q / E / 2 / 3** — Roll left / right / forward / back relative to the stalker’s facing. Rolls start immediately. Tap for 2 m on firm ground without a load, or hold the same key to extend up to 6 m at two seconds. WASD steers during travel: input stays camera-relative and the roll keeps its starting facing, so steer lightly. No airborne roll is queued.
 - **Left Alt** (hold) — crouch; release to stand when there is enough headroom.
   Ctrl takes precedence and still crawls prone.
 - Stop within reach of an artifact on your feet to bend and take it; movement
@@ -703,9 +700,9 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 **Template crates:** `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`,
 `gt_settings`, `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`,
 `gt_path`, `gt_stream` and `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
-`git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "ead6979d09a97cb57118f67d24fb6f4f73c0dfce"` (tagged
-`roadside-pin-2026-12-09-5` there, so it stays reachable). `gt_settings` owns the
+`git = "https://github.com/bemcho/rust-game-template"` at one shared `rev`
+(`Cargo.toml` is the one place the value lives; the template tags each pin
+`roadside-pin-<date>[-n]`, so it stays reachable). `gt_settings` owns the
 settings file, the window, the volume channels and the settings screen
 (`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer
 holds the keys (`keys_on_world`, over `ui/pause.rs`, `ui/saves.rs`,
@@ -738,7 +735,7 @@ stand-in, `GpuTier`, the death wiring (`note_respawn_coming`) and `--vram`
 (`assets/gpu_scans/` keeps the plugin's values).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all fourteen `rev`s together, run
+  so GitHub has the commit; change every `gt_*` `rev` together, run
   `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
