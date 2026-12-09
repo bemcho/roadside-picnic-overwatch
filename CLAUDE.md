@@ -220,7 +220,12 @@ line of its own under it).
   the ground and the hangar's surfaces are drawn (normally `classic` on Modest
   cards and the graphics preset Low, else `procedural`; `unfiltered` is the
   shimmer measurement's control). `playtest/settings-4k.txt` is the 4K window
-  for surface walks (`--settings`). See **RAM and GPU**.
+  for surface walks (`--settings`). See **RAM and GPU**. The procedural hangar
+  walls also read `assets/textures/hangar/shell_grime.ktx2`, baked from the
+  shell's own base colour (`python3 tools/prepare_hangar_textures.py
+  --shell-grime assets/models/hangar/medium/hangar.glb
+  assets/textures/hangar/shell_grime.ktx2`; rerun it if the shell's texture
+  changes).
 - `cargo run --release -- --gpu-quality <N>` is `gt_gpu`'s level pin: accepted
   (a bad value warns) but without effect here, as `--gpu-tier`'s pin replaces
   it, and without `--gpu-tier` nothing is pinned. Use `--gpu-tier`.

@@ -5,6 +5,8 @@
 //! The same shader repaints the shell as an industrial hall: steel floor
 //! plates with yellow walkway lines, the parked car's bay, a trench grate and
 //! a hazard band at the door, and painted-steel walls with a hazard kick band.
+//! From the procedural detail on the walls are the `painted_steel` set with
+//! seams, chips and rust, grimed by a mask baked from the shell's own colour.
 
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{
@@ -60,6 +62,21 @@ pub(in crate::world) struct Cutaway {
     /// The weather's water: wet, puddles, raining (`surface_sync`).
     #[uniform(109)]
     pub(in crate::world) surface_weather: Vec4,
+    /// The wall paint (the `painted_steel` set): colour, tangent normal, then AO,
+    /// roughness, height and the chip field. Loaded from the procedural detail
+    /// on; classic binds the default image and never reads it.
+    #[texture(110)]
+    #[sampler(111)]
+    pub(super) paint_albedo: Handle<Image>,
+    #[texture(112)]
+    pub(super) paint_normal: Handle<Image>,
+    #[texture(113)]
+    pub(super) paint_surface: Handle<Image>,
+    /// The shell's grime in its own UVs (`tools/prepare_hangar_textures.py
+    /// --shell-grime`), with the same rule.
+    #[texture(114)]
+    #[sampler(115)]
+    pub(super) shell_grime: Handle<Image>,
 }
 
 impl Cutaway {
@@ -67,14 +84,30 @@ impl Cutaway {
     pub(super) fn new(server: &AssetServer, floor: Vec3, detail: SurfaceDetail) -> Self {
         let parked = parked_vehicle(Vec3::ZERO);
         let (yaw, _, _) = parked.rotation.to_euler(EulerRot::YXZ);
-        Self {
-            detail,
+        let mut shell = Self {
             floor: floor.extend(0.0),
             bay: Vec4::new(parked.translation.x, parked.translation.z, yaw, 0.0),
             plate_albedo: assets::load_repeating(server, assets::HANGAR_FLOOR_ALBEDO, true),
             plate_normal: assets::load_repeating(server, assets::HANGAR_FLOOR_NORMAL, false),
             plate_surface: assets::load_repeating(server, assets::HANGAR_FLOOR_SURFACE, false),
             ..default()
+        };
+        shell.set_detail(server, detail);
+        shell
+    }
+
+    /// Draws the shell at `detail`, loading the wall maps the first time a
+    /// procedural one asks for them (classic never loads them).
+    pub(in crate::world) fn set_detail(&mut self, server: &AssetServer, detail: SurfaceDetail) {
+        self.detail = detail;
+        if detail != SurfaceDetail::Classic && self.paint_albedo == Handle::default() {
+            self.paint_albedo =
+                assets::load_repeating(server, assets::SURFACE_PAINTED_STEEL_ALBEDO, true);
+            self.paint_normal =
+                assets::load_repeating(server, assets::SURFACE_PAINTED_STEEL_NORMAL, false);
+            self.paint_surface =
+                assets::load_repeating(server, assets::SURFACE_PAINTED_STEEL_SURFACE, false);
+            self.shell_grime = server.load(assets::HANGAR_SHELL_GRIME);
         }
     }
 }
@@ -90,6 +123,10 @@ impl Default for Cutaway {
             plate_surface: Handle::default(),
             bay: Vec4::ZERO,
             surface_weather: Vec4::ZERO,
+            paint_albedo: Handle::default(),
+            paint_normal: Handle::default(),
+            paint_surface: Handle::default(),
+            shell_grime: Handle::default(),
         }
     }
 }
@@ -184,9 +221,59 @@ pub(in crate::world) fn update_cutaway(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use bevy::asset::AssetPlugin;
 
     use super::*;
+
+    fn wall_maps(shell: &Cutaway) -> [&Handle<Image>; 4] {
+        [
+            &shell.paint_albedo,
+            &shell.paint_normal,
+            &shell.paint_surface,
+            &shell.shell_grime,
+        ]
+    }
+
+    #[test]
+    fn the_wall_maps_are_bound_only_from_the_procedural_detail_on() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>();
+        let server = app.world().resource::<AssetServer>().clone();
+
+        let classic = Cutaway::new(&server, Vec3::ZERO, SurfaceDetail::Classic);
+        assert!(
+            wall_maps(&classic)
+                .into_iter()
+                .all(|map| *map == Handle::default())
+        );
+
+        let mut shell = classic;
+        shell.set_detail(&server, SurfaceDetail::Procedural);
+        let paths = wall_maps(&shell).map(|map| map.path().map(|path| path.path().to_owned()));
+        let expected = [
+            assets::SURFACE_PAINTED_STEEL_ALBEDO,
+            assets::SURFACE_PAINTED_STEEL_NORMAL,
+            assets::SURFACE_PAINTED_STEEL_SURFACE,
+            assets::HANGAR_SHELL_GRIME,
+        ]
+        .map(|path| Some(Path::new(path).to_owned()));
+        assert_eq!(paths, expected);
+
+        // A shell built procedural has them at once, and falling back to
+        // classic keeps what is loaded (the pipeline just stops reading it).
+        let built = Cutaway::new(&server, Vec3::ZERO, SurfaceDetail::Unfiltered);
+        assert!(
+            wall_maps(&built)
+                .into_iter()
+                .all(|map| *map != Handle::default())
+        );
+        let mut back = built;
+        back.set_detail(&server, SurfaceDetail::Classic);
+        assert_eq!(back.detail, SurfaceDetail::Classic);
+    }
 
     #[test]
     fn the_roof_is_cut_only_while_the_view_is_inside_the_hall() {

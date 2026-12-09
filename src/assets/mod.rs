@@ -64,11 +64,8 @@ pub const SURFACE_STEEL_PLATE_ALBEDO: &str = "textures/surface/steel_plate_albed
 pub const SURFACE_STEEL_PLATE_NORMAL: &str = "textures/surface/steel_plate_normal.ktx2";
 #[expect(dead_code)]
 pub const SURFACE_STEEL_PLATE_SURFACE: &str = "textures/surface/steel_plate_surface.ktx2";
-#[expect(dead_code)]
 pub const SURFACE_PAINTED_STEEL_ALBEDO: &str = "textures/surface/painted_steel_albedo.ktx2";
-#[expect(dead_code)]
 pub const SURFACE_PAINTED_STEEL_NORMAL: &str = "textures/surface/painted_steel_normal.ktx2";
-#[expect(dead_code)]
 pub const SURFACE_PAINTED_STEEL_SURFACE: &str = "textures/surface/painted_steel_surface.ktx2";
 #[expect(dead_code)]
 pub const SURFACE_CONCRETE_ALBEDO: &str = "textures/surface/concrete_albedo.ktx2";
@@ -76,6 +73,9 @@ pub const SURFACE_CONCRETE_ALBEDO: &str = "textures/surface/concrete_albedo.ktx2
 pub const SURFACE_CONCRETE_NORMAL: &str = "textures/surface/concrete_normal.ktx2";
 #[expect(dead_code)]
 pub const SURFACE_CONCRETE_SURFACE: &str = "textures/surface/concrete_surface.ktx2";
+/// The hangar shell's grime in its own UVs: its base colour's luminance, blurred and normalised
+/// (`tools/prepare_hangar_textures.py --shell-grime`), read by the procedural walls.
+pub const HANGAR_SHELL_GRIME: &str = "textures/hangar/shell_grime.ktx2";
 /// Typewritten anomaly field notes, baked by `tools/bake_hangar_poster.py`.
 pub const HANGAR_ANOMALY_POSTER: &str = "textures/hangar/anomaly_signatures.jpg";
 pub const VEGETATION_DEAD_FOREST: &str = "models/vegetation/medium/dead_forest.glb";

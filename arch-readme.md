@@ -840,8 +840,11 @@ does two jobs: it cuts the roof for the tactical view, and it repaints the
 scan. Fragments are sorted by their geometric normal and height above the
 floor (`Cutaway::floor`). Floor fragments get the tiling steel plates from
 `textures/hangar/` and procedural paint. Wall fragments keep the scan's
-luminance under steel-grey paint. The paint is antialiased with `fwidth` and
-computed for every fragment, so derivatives stay in uniform control flow.
+luminance under steel-grey paint (from the procedural detail on, `wall_surface`
+draws them from the `painted_steel` set, seams, chips and rust, grimed by
+`textures/hangar/shell_grime.ktx2`, a mask baked from the shell's own colour by
+`tools/prepare_hangar_textures.py --shell-grime`). The paint is antialiased with
+`fwidth` and computed for every fragment, so derivatives stay in uniform control flow.
 The car's bay comes from `parked_vehicle` as a uniform. The walkway lines,
 grate and door band are shader constants in hall meters (+Z toward the door),
 so moving the exhibit rows or the door means moving them too.
@@ -1788,15 +1791,15 @@ whole functions chosen at module level by `@if(SURFACE_PROCEDURAL) fn ...
 collide), take derivatives at the top of the fragment, and add each new
 library function to `tests/surface_check.wesl` so the offline test type-checks it.
 The weather's water reaches the terrain as the `surface_weather` uniform
-(`world/surface_sync.rs`; the hangar shell's own is written once its surfaces read it).
+(`world/surface_sync.rs` writes the hangar shell's too; its walls read it on their outer faces).
 
 The surface maps are baked, not photographed. `src/surface/bake/` (an ignored
 test, `bake_surface_maps`, like the world dumps) writes each set as float
 `.npy` arrays; `tools/encode_surface_maps.py` turns them into three KTX2 maps
 a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
 AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
-chain, BC7) in `assets/textures/surface/` (Git LFS). Three sets so far, none
-read by a material yet:
+chain, BC7) in `assets/textures/surface/` (Git LFS). Three sets so far; only
+`painted_steel` is read by a material (the hangar walls, procedural detail):
 
 | Set | Tile | Texel | A holds |
 |---|---|---|---|

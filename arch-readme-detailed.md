@@ -1529,7 +1529,23 @@ model space, or the swap jumps.
   fragments by normal into floor and wall, paints plates, walkway lines, the
   car's bay, the door band and grate on the floor and steel-grey paint on the
   walls, and computes every branch so `fwidth` stays in uniform control flow
-  (`cutaway.wesl:92-153`). Only the main and deferred passes cut: "shadows still
+  (`cutaway.wesl:92-153`). The walls are one call, `wall_surface(in, local,
+  normal, lit_normal, base) -> Wall`, with a classic `@else` twin that is the
+  old code verbatim; `with_wall_detail` and `wall_occlusion` are paired the
+  same way so classic's arithmetic is untouched. Procedurally it samples the
+  `painted_steel` maps (bindings 110-113, one repeating sampler, wall meters
+  `(along, -y) / 2` so the map's up is the wall's up) and the shell grime
+  (114-115, the shell's own `in.uv` through `shell_uv`), builds panel seams
+  (`line_cover`, `groove`), the chip cover (`chip_chance` above the baked
+  field `a`, edges by `fwidth(field)`, averaged to the share when finer than
+  6 mm), primer ring, bare steel and rust, the paint-layer edge normal (the
+  surface gradient of the cover's screen derivatives), rust streaks
+  (`rust_streaks`) and the outer faces' rain (`wet_surface`). Why not
+  stochastic tiling: it would blend the chip field and lose the edges the
+  threshold makes. Why the mask is baked: the scan's blotches are chart-sized
+  lumps of colour; its blur keeps the panels' slow shading only. The mask
+  comes from `prepare_hangar_textures.py --shell-grime` (the runtime GLB's
+  base colour is a BC7 KTX2, which the tool decodes through a DDS header). Only the main and deferred passes cut: "shadows still
   use the whole shell, keeping the hall dim" (`cutaway.rs:2-3`).
 - **Props** (`base/props.rs:14`): hangar-local position, yaw, scale and
   hand-measured pillars. The anomaly field-notes poster is a static, lit

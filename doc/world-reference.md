@@ -4825,15 +4825,47 @@ the stalker stands still.
   heat patches and bolt glass (`dry`, `glass`) like snow, mud and the marsh. It
   returns early when both `surface_weather.x` (wet) and `.y` (puddles) are 0, the
   puddles draining past the ground's drying; the sync writes only in a
-  procedural detail, snaps a lane that should be exactly 0 or 1, and leaves the
-  hangar shell's uniform alone until its surfaces read it.
+  procedural detail, snaps a lane that should be exactly 0 or 1, and writes the
+  hangar shell's uniform the same way.
+  *Hangar walls* (`Procedural` and `Unfiltered`; `cutaway.wesl`'s `wall_surface`,
+  one call from `fragment`; classic keeps the old code in its `@else`
+  twin, and `with_wall_detail` and `wall_occlusion` return what the scan had):
+  the walls (`on_wall`) are the `painted_steel` set (2 m tile on the wall's own
+  (along, up) meters, not stochastic: the chip field must keep its edges) under
+  a grime read from `textures/hangar/shell_grime.ktx2` (BC4, 512 px, in the
+  shell's UVs) instead of `0.5 + 2 * luma(scan)`: the scan's tone survives only
+  as a slow shading of plus or minus 15 % (`GRIME_RANGE`; the mask is stretched
+  so its 98th percentile of deviation spans 0 to 1, 0.5 the average). Panel seams
+  lie on a 2.4 x 2.1 m grid (`PANEL`) as filtered lines (`line_cover`) with a groove
+  (`groove`) in the normal. A chip is where `chip_chance` (macro: a few percent
+  baseline, up to about a third by seams, in the kick zone, round the door frame
+  and where `dampness` is high, times a 0.35 m scatter, with rare large ones in its
+  peaks) is above the baked chip field (`paint_surface.a`), its edge antialiased by
+  `fwidth` of the field and, finer than `CHIP_GRAIN` (6 mm), averaged to the share
+  chipped. Inside: a primer ring (`PRIMER_RING` in field units; grey or oxide by
+  0.6 m cell), bare steel, rust only in large chips of damp spots. The paint's
+  layer edge is a normal step (`PAINT_THICKNESS`) from the screen derivatives of
+  the chip cover (`surface_gradient`, Mikkelsen); the kick band is chipped by the
+  same mask; rust streaks run in 5 cm columns below damp seam stretches and damp
+  chip-prone spots (`rust_streaks`, a few columns by hash). The shell's outer faces
+  (normal away from the hall's middle) darken and gloss in rain through
+  `wet_surface` (`PAINT_POROSITY` 0.2); the hall stays dry. Roughness gets
+  `specular_aa` from the final normal. Bindings 110-115 of `Cutaway`
+  (`paint_albedo/normal/surface`, `shell_grime`) hold the default image in
+  classic and load on the first procedural detail (`Cutaway::set_detail`).
+  Rebake the mask with `python3 tools/prepare_hangar_textures.py --shell-grime
+  assets/models/hangar/medium/hangar.glb assets/textures/hangar/shell_grime.ktx2`
+  (decodes the GLB's BC7 base colour itself; needs numpy and `ctt`; tests
+  `tools/test_prepare_hangar_textures.py`). The chip, damp and streak constants
+  are first values to tune by eye at the walls (V2, V0).
   *Surface maps* (the bake; `src/surface/bake/`, `tools/encode_surface_maps.py`,
   `assets/textures/surface/`): three generated sets, `steel_plate` (3 m tile,
   1.46 mm texel, A the raised tread), `painted_steel` (2 m, 0.98 mm, A the chip
   field) and `concrete` (4 m, 1.95 mm, A the crack depth), each an albedo, a
   normal and a surface map (R AO, G roughness, B height, A the set's own
-  channel) of 2048 squared in KTX2 with 12 levels, in Git LFS. No material
-  loads them yet. Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
+  channel) of 2048 squared in KTX2 with 12 levels, in Git LFS. The hangar walls
+  load `painted_steel` from the procedural detail on (see *Hangar walls*); the
+  other sets are not read by a material yet. Rebake with `SURFACE_BAKE_DIR=$PWD/target/surface-bake
   cargo test --profile playtest bake_surface_maps -- --ignored --nocapture`,
   then `python3 tools/encode_surface_maps.py target/surface-bake
   assets/textures/surface --sources <png dir>`.
