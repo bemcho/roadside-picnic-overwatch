@@ -149,6 +149,11 @@ impl GroundLayers {
         if DetailMaps::of(self.detail) == DetailMaps::of(detail) {
             self.detail = detail;
         } else {
+            // The new maps are not preloaded on a switch at run time: the terrain waits
+            // for them (a material with an unloaded image is not drawn).
+            info!(
+                "Surfaces: loading the {detail:?} ground maps; the ground draws once they are in"
+            );
             self.draw_ground_at(server, detail);
         }
     }
