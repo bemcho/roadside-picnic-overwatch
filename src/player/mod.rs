@@ -5,6 +5,8 @@ mod animation;
 mod camera;
 #[cfg(test)]
 mod camera_trace;
+#[cfg(test)]
+mod collision_trace;
 mod death;
 pub(crate) mod effort;
 pub(crate) mod lamps;
@@ -38,9 +40,8 @@ use gt_npc::TrailMark;
 use crate::assets::STALKER_MODEL;
 use crate::states::{AppState, CutScene, InGamePhase, InputCapture};
 use crate::world::{
-    Body, CAMERA_FAR, Collider, Crusher, Pillar, SPAWN, SPHERE_LAYER, Slung, StreamAnchor,
+    Body, CAMERA_FAR, Collider, Crusher, PILLARS, Pillar, SPAWN, SPHERE_LAYER, Slung, StreamAnchor,
     TERRAIN_HALF_SIZE, Terrain, Unclimbable, Underfoot, Weight, camera_distance_fog, camera_fog,
-    climb_top, fence_out, push_out, support_height,
 };
 
 use actions::{AvatarAction, JumpPose, PickupState, Posture, RollState};
@@ -133,16 +134,13 @@ pub(crate) type Solids<'w, 's> = Query<
     ),
 >;
 
-fn solids<'a>(
-    colliders: &'a Solids,
-    fence: bool,
-) -> impl Iterator<Item = (&'a Collider, &'a GlobalTransform)> {
+fn solids<'a>(colliders: &'a Solids, fence: bool) -> impl Iterator<Item = Pillar> + 'a {
     colliders
         .iter()
         .filter(move |&(_, _, weight, unclimbable, _)| {
             unclimbable == fence && STALKER.blocked_by(weight)
         })
-        .map(|(collider, transform, ..)| (collider, transform))
+        .flat_map(|(collider, transform, ..)| collider.posed(transform))
 }
 
 /// Only solids that support the stalker also contribute their footstep tag.
@@ -613,7 +611,9 @@ pub(crate) fn move_player(
     let before_phase = std::mem::discriminant(&locomotion.jump_pose);
     let old_feet = transform.translation;
     if locomotion.grounded {
-        let obstruction = actions::headroom_obstruction(old_feet, posed_solids(&colliders));
+        // All stock postures have the same radius: pose the local solids once
+        // and keep the lowest obstruction that can limit any of them.
+        let obstruction = PILLARS.obstruction(old_feet, STANDING, posed_solids(&colliders));
         let requested = Posture::requested(&keys);
         if requested == Posture::Prone || maimed {
             locomotion.roll = None;
@@ -625,9 +625,9 @@ pub(crate) fn move_player(
         };
         locomotion.posture = locomotion.posture.resolve(requested, |body| {
             if body.height == STANDING.height {
-                actions::can_stand(old_feet, obstruction.into_iter())
+                actions::can_stand(old_feet, obstruction)
             } else {
-                actions::body_fits(old_feet, body, obstruction.into_iter())
+                PILLARS.fits(old_feet, body, obstruction)
             }
         });
     }
@@ -683,7 +683,7 @@ pub(crate) fn move_player(
         && !jump
         && posture != Posture::Prone
         && locomotion.grounded
-        && actions::body_fits(old_feet, actions::ROLL_BODY, posed_solids(&colliders))
+        && PILLARS.fits(old_feet, actions::ROLL_BODY, posed_solids(&colliders))
     {
         locomotion.roll = Some(pose.start((transform.rotation * Vec3::Z).xz()));
         order.cancel();
@@ -773,8 +773,8 @@ pub(crate) fn move_player(
     let mut probe = target.xz();
     for _ in 0..pieces {
         probe = clear + stride;
-        let pushed = push_out(probe, feet, body, solids(&colliders, false));
-        let pushed = fence_out(pushed, feet, body, solids(&colliders, true));
+        let pushed = PILLARS.push_out(probe, feet, body, solids(&colliders, false));
+        let pushed = PILLARS.fence_out(pushed, feet, body, solids(&colliders, true));
         if !terrain.can_wade(clear, pushed, limit) {
             break;
         }
@@ -786,7 +786,7 @@ pub(crate) fn move_player(
     let climb = (posture == Posture::Standing
         && locomotion.action == AvatarAction::Free
         && toward != Vec2::ZERO)
-        .then(|| climb_top(probe, feet, body, toward, solids(&colliders, false)))
+        .then(|| PILLARS.climb_top(probe, feet, body, toward, solids(&colliders, false)))
         .flatten();
     // Query overhead only if this update can rise. A planar clearance at the
     // old feet cannot admit an uphill step into a roof. Reject the step or
@@ -797,10 +797,10 @@ pub(crate) fn move_player(
         || locomotion.vertical_speed > 0.0
         || climb.is_some()
     {
-        ceiling = actions::ceiling_feet(ground.with_y(feet), body, posed_solids(&colliders));
+        ceiling = PILLARS.ceiling(ground.with_y(feet), body, posed_solids(&colliders));
         if ceiling.is_some_and(|limit| ground.y > limit + 1e-4) {
             ground = supported_ground(&terrain, &colliders, from, feet, body);
-            ceiling = actions::ceiling_feet(ground.with_y(feet), body, posed_solids(&colliders));
+            ceiling = PILLARS.ceiling(ground.with_y(feet), body, posed_solids(&colliders));
         }
     }
     if dt > 0.0 && ground.xz().distance_squared(target.xz()) > 1e-8 {
@@ -923,14 +923,14 @@ fn move_roll(
     let mut blocked = false;
     for _ in 0..pieces {
         let next = at.xz() + stride;
-        let pushed = push_out(next, at.y, body, solids(colliders, false));
-        let pushed = fence_out(pushed, at.y, body, solids(colliders, true));
+        let pushed = PILLARS.push_out(next, at.y, body, solids(colliders, false));
+        let pushed = PILLARS.fence_out(pushed, at.y, body, solids(colliders, true));
         let support = supported_ground(terrain, colliders, next, at.y, Posture::Crouching.body());
         if pushed.distance_squared(next) > 1e-8
             || support.xz().distance_squared(next) > 1e-8
             || !terrain.can_wade(at.xz(), next, 0.28)
             || (support.y - at.y).abs() > crate::world::STEP_HEIGHT
-            || !actions::body_fits(support, body, posed_solids(colliders))
+            || !PILLARS.fits(support, body, posed_solids(colliders))
         {
             blocked = true;
             break;
@@ -983,7 +983,7 @@ fn supported_ground(
     body: Body,
 ) -> Vec3 {
     let ground = ground_position(terrain, Vec3::new(point.x, feet, point.y));
-    let top = support_height(ground.xz(), feet, body.radius, solids(colliders, false));
+    let top = PILLARS.support_height(ground.xz(), feet, body.radius, solids(colliders, false));
     ground.with_y(top.map_or(ground.y, |top| top.max(ground.y)))
 }
 

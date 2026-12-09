@@ -7,10 +7,11 @@
 //! holds the arrows from the camera (`player/camera.rs`), not from the map.
 
 use bevy::prelude::*;
+use gt_map::FullMapOpen;
 
 use super::menu_keys::{MenuKey, menu_keys, step};
 use super::saves::{CHOSEN_COLOR, DIM_COLOR, ROW_COLOR, label};
-use super::{MapOverlay, item_title, map_is_open, text};
+use super::{item_title, map_is_open, text};
 use crate::states::{AppState, CutScene, InGamePhase, InventoryView};
 use crate::zone::collect::Collectible;
 use crate::zone::dropped::DropItem;
@@ -81,7 +82,7 @@ fn listed(carried: &Inventory) -> Vec<Collectible> {
 /// (they slide it), so only Tab chooses.
 fn choose_thing(
     keys: Res<ButtonInput<KeyCode>>,
-    maps: Query<&Visibility, With<MapOverlay>>,
+    open: Option<Res<FullMapOpen>>,
     carried: Res<Inventory>,
     mut chosen: ResMut<Chosen>,
 ) {
@@ -89,7 +90,7 @@ fn choose_thing(
     if count == 0 {
         return;
     }
-    let map_open = map_is_open(maps);
+    let map_open = map_is_open(open);
     for key in menu_keys(&keys) {
         let forward = match key {
             MenuKey::Next => true,
@@ -538,7 +539,7 @@ mod tests {
     #[test]
     fn over_the_open_map_the_arrows_choose_nothing() {
         let mut app = open_with_three();
-        app.world_mut().spawn((MapOverlay, Visibility::Inherited));
+        app.world_mut().insert_resource(FullMapOpen);
         assert_eq!(chosen_after(&mut app, KeyCode::ArrowDown), 0);
         assert_eq!(chosen_after(&mut app, KeyCode::ArrowUp), 0);
         assert_eq!(chosen_after(&mut app, KeyCode::Tab), 1);

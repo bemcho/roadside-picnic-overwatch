@@ -37,7 +37,7 @@ use crate::player::{
 use crate::save::SaveRestored;
 use crate::states::{AppState, CutScene, InGamePhase};
 use crate::ui::EntryCurtain;
-use crate::world::{Explored, Terrain, WorldClock, borscht};
+use crate::world::{Explored, SURVEY_RANGE, Terrain, WorldClock, borscht};
 use crate::zone::{
     Anomaly, AnomalyKind, Condition, Fleet, ThrowNut, barring_bald, garage, markers,
 };
@@ -507,8 +507,8 @@ fn cue_cutscene(
                 });
             }
             Stage::Done => {
-                explored.survey(cast.borscht.0.xz());
-                explored.survey(cast.borscht.1.xz());
+                explored.reveal_around(cast.borscht.0.xz().to_array(), SURVEY_RANGE);
+                explored.reveal_around(cast.borscht.1.xz().to_array(), SURVEY_RANGE);
                 commands.insert_resource(Epilogue);
             }
             _ => {}
@@ -809,7 +809,7 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
             .insert_resource(Terrain::new())
-            .init_resource::<Explored>()
+            .insert_resource(crate::world::new_survey())
             .add_plugins(cutscene::ScenesPlugin)
             .add_systems(Update, cue_cutscene);
         let world = app.world_mut();

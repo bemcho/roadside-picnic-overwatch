@@ -30,8 +30,8 @@ use bevy::world_serialization::{WorldAsset, WorldInstanceReady};
 use crate::assets;
 use crate::states::Expedition;
 use crate::world::{
-    Collider, Crusher, Describe, Footing, InstitutePass, Pillar, Place, Recoverable, STEP_HEIGHT,
-    Slung, TERRAIN_HALF_SIZE, Terrain, Underfoot, Weight, push_out, support_height,
+    Collider, Crusher, Describe, Footing, InstitutePass, PILLARS, Pillar, Place, Recoverable,
+    STEP_HEIGHT, Slung, TERRAIN_HALF_SIZE, Terrain, Underfoot, Weight, posed_pillars,
 };
 use crate::zone::{HullKind, Wrecked};
 
@@ -307,11 +307,11 @@ pub(crate) fn clear_exit(
 ) -> Option<Vec3> {
     let free = |point: Vec3| {
         clear(point)
-            && push_out(
+            && PILLARS.push_out(
                 point.xz(),
                 point.y,
                 STANDING,
-                other_colliders(colliders, vehicle, STALKER),
+                posed_pillars(other_colliders(colliders, vehicle, STALKER)),
             ) == point.xz()
     };
     exit_position(at, seat.half_extents, terrain, None, free)
@@ -530,11 +530,11 @@ pub(crate) fn interact_vehicle(
         if seat.open
             && vehicle.as_ref().is_none_or(|vehicle| vehicle.grounded)
             && let Some(exit) = exit_position(at, seat.half_extents, &terrain, roof, |point| {
-                push_out(
+                PILLARS.push_out(
                     point.xz(),
                     point.y,
                     STANDING,
-                    other_colliders(&colliders, entity, STALKER),
+                    posed_pillars(other_colliders(&colliders, entity, STALKER)),
                 ) == point.xz()
             })
         {
@@ -608,7 +608,13 @@ fn exit_position(
 fn roof_spot(at: &Transform, collider: &Collider) -> Option<Vec3> {
     let middle = at.translation.xz();
     let pose = GlobalTransform::from(*at);
-    support_height(middle, f32::INFINITY, STANDING.radius, [(collider, &pose)])
+    PILLARS
+        .support_height(
+            middle,
+            f32::INFINITY,
+            STANDING.radius,
+            collider.posed(&pose),
+        )
         .map(|top| Vec3::new(middle.x, top, middle.y))
 }
 

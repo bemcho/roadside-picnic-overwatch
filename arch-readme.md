@@ -138,11 +138,11 @@ and writes nothing.
 ### Template crates
 
 `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`, `gt_settings`,
-`gt_hud`, `gt_camera` and `gt_npc` come from the
+`gt_hud`, `gt_camera`, `gt_npc`, `gt_map` and `gt_collision` come from the
 rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "62bb70471230418f162682abdc03a43fada13784"` (tagged
-`roadside-pin-2026-12-08-3` there, so it stays reachable). `gt_settings` owns
+`rev = "380eed3bcc54112d200e1822e77e86a67bb0b177"` (tagged
+`roadside-pin-2026-12-09` there, so it stays reachable). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
@@ -151,11 +151,16 @@ and edge pans with their sets, the follow lag, the ground-clearance hook and the
 yaw easing; `player/camera.rs` keeps what the view follows and when (`ViewRoam`,
 `aim_view`, `floor_under_eye`). `gt_npc` owns the guards' beats and Arthur's
 trail (`WalkRoute`, `Follow`, `NpcSystems`); Roadside keeps their motors, gaits,
-orders and panic beats.
+orders and panic beats. `gt_map` owns the M map's frame, view, open state,
+wheel zoom, arrow slide, fog of war and the survey grid (`Explored` is its
+`MapSurvey`); `ui/map.rs` keeps the sheet, what is drawn on it, the pins and
+the pen. `gt_collision` owns the upright-pillar model and its queries; Roadside
+keeps the step height, what gives way (`Weight`, `Crusher`, `Unclimbable`), the
+generated pillar files, streaming and the motors.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all nine `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc`, then the Roadside gate.
+  so GitHub has the commit; change all eleven `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -166,9 +171,11 @@ orders and panic beats.
 ```toml
 [patch."https://github.com/bemcho/rust-game-template"]
 gt_camera = { path = "/path/to/rust-game-template/crates/gt_camera" }
+gt_collision = { path = "/path/to/rust-game-template/crates/gt_collision" }
 gt_cutscene = { path = "/path/to/rust-game-template/crates/gt_cutscene" }
 gt_gpu = { path = "/path/to/rust-game-template/crates/gt_gpu" }
 gt_hud = { path = "/path/to/rust-game-template/crates/gt_hud" }
+gt_map = { path = "/path/to/rust-game-template/crates/gt_map" }
 gt_npc = { path = "/path/to/rust-game-template/crates/gt_npc" }
 gt_playtest = { path = "/path/to/rust-game-template/crates/gt_playtest" }
 gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
@@ -280,7 +287,7 @@ flowchart LR
 | Wildlife | `src/world/wildlife/` | Shared rigs, gaits, flyers, predator/mutant AI, spatial cues, the Perimeter herd, the machine waves, the yard's mecha stag, `Downed` creatures |
 | Explosions | `src/world/explosions.rs` | A shot machine's `Blast` message: flash light, fireballs, sparks, debris and smoke as entity particles from a shared `BlastKit`; `set_off_blasts` → `burn_blasts` in PostUpdate after the wildlife |
 | Perimeter guns | `src/world/turrets.rs`, `turrets/{scan,fire,beam}.rs` | `TurretPlugin`: twelve guns on the Perimeter wall, Lissajous green laser scan (`LaserMaterial`), beam-touch detection (60% in ground fog), `Trespasser` marking, lock/spin/burst fire, pooled tracers, `GunSound` |
-| Collision | `src/world/collision.rs`, `world/pillars/` | Static `Pillar` colliders, push-out, climbing, `Weight`/`Crusher`/`Unclimbable` |
+| Collision | `src/world/collision.rs`, `world/pillars/` | `gt_collision`'s pillar colliders and queries under Roadside's names, `STEP_HEIGHT`/`PILLARS`, `Weight`/`Crusher`/`Unclimbable` |
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
 | Audio | `src/audio/` | Synthesized ambience/effects and live audio sinks; `rotors.rs` keeps a rotor loop on each turning `Helicopter`, `blasts.rs` booms on each `Blast`, `wind.rs` sounds each gust of `Wind`; every sound carries `gt_settings`' `BaseVolume` on the `effects` channel, or `ManualVolume` for the loops the game re-sets each frame on `effects` and on the undeclared `ambience` channel (master only), and `report_unvolumed_sounds` (last in `Last`) logs an ERROR for one that carries neither |
 | UI | `src/ui/` | Splash, entry curtain, death splash, HUD (one bottom-centre flex column for vehicle/rescue prompts and Saved/Taken notices, collapsing hidden boxes), FPS and position, weather line, controls, hover tooltips, stalker locator ring, map overlay (M), pause |
@@ -1055,7 +1062,12 @@ Renaming these nodes breaks wheel attachment without changing the Rust types.
 
 ## Collision model
 
-Collision is intentionally small and bespoke:
+Collision is intentionally small and without physics. The pillar model and its
+queries are `gt_collision`'s; `world/collision.rs` re-exports them under
+Roadside's names (`Collider` is the crate's `Pillars`, `Body` its `Upright`)
+and holds `STEP_HEIGHT`, `PILLARS` (the `PillarRules` with that step) and what
+gives way. The queries are methods on `PILLARS` and take posed pillars, met in
+the order given (`posed_pillars` turns collider/transform pairs into them):
 
 - a `Collider` is a static slice of upright `Pillar` values,
 - a `Pillar` has local `x`, `z`, radius, bottom, and top,
@@ -1129,7 +1141,7 @@ changes the box or the sandbags.
 
 ### Collision limitation
 
-The solver assumes upright pillars. Yaw is supported because pillar centers are
+The solver (`gt_collision`'s, see the `Pillars` doc there) assumes upright pillars. Yaw is supported because pillar centers are
 transformed, but arbitrary pitch/roll is not mathematically folded into
 `bottom`/`top`. A strongly tilted solid should use a conservative upright
 footprint or be decorative rather than blocking movement.
@@ -1289,16 +1301,17 @@ Useful query relationships:
   frame is the map's, so the description steps aside there and stays off the
   frame (`tooltip_steps_aside`, `map::pointer_over_frame`); a pin's note and
   the map's hint line are the map's own and stay.
-- the map overlay (`ui/map.rs`, M) stretches `assets::UI_MAP`, the baked square
-  sheet of the whole world (`tools/bake_world_map.py`: the painted map at
-  `world::PAINTED_AT` and terrain-drawn ground around it), over a frame with the
-  painted map's aspect; `world::sheet_pixel` places the stalker's marker, and a
-  fog texture of one texel per survey cell is redrawn only when the map opens
-  or `Explored` changes; `ui/map_view.rs` (`MapView`: zoom `ZOOM_MIN` whole
-  world to 4, 1 the painted map) scales and slides the whole
-  sheet for the wheel zoom and the arrow keys (half the visible sheet a
+- the M map is `gt_map`'s full map as `ui/map.rs` configures it (`map_plugin`):
+  `assets::UI_MAP`, the baked square sheet of the whole world
+  (`tools/bake_world_map.py`: the painted map at `world::PAINTED_AT` and
+  terrain-drawn ground around it), in a frame with the painted map's aspect; the
+  crate places the stalker's marker (`MapAnchor`) and repaints a fog texture of
+  one texel per survey cell only when the map opens or `Explored` changes; its
+  `FullMapView` (zoom whole world to 4, 1 the painted map) scales and slides the
+  whole sheet for the wheel zoom and the arrow keys (half the visible sheet a
   second, three times that with Shift, clamped to the sheet's edges;
-  `MapArrows` stands down for a whole cut scene, its first frame included),
+  `MapArrows` stands down for a whole cut scene, its first frame included).
+  `dress_map` hangs the game's own layers on the crate's nodes.
   `ui/map_pins.rs` takes the open map's clicks and keys for the player's pins
   (`world::MapMarks`, saved as `mark` lines). Nine-copy notes wrap to the inner
   frame width minus two 4 px margins (minimum one em) and clamp in both axes,

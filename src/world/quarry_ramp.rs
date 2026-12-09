@@ -143,7 +143,7 @@ fn past_polygon(polygon: &[Vec2], at: Vec2) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{Body, Collider, Terrain, push_out};
+    use crate::world::{Body, Collider, PILLARS, Terrain};
 
     /// The Institute carrier's routing body (`CARRIER_ROUTING`, its radius and
     /// `HULL_HEIGHT` rounded up), the widest and tallest mover.
@@ -260,7 +260,7 @@ mod tests {
                 let at = from.lerp(*to, i as f32 / steps as f32);
                 let feet = terrain.mesh_height_at(at);
                 assert_eq!(
-                    push_out(at, feet, CARRIER, [(&collider, &transform)]),
+                    PILLARS.push_out(at, feet, CARRIER, collider.posed(&transform)),
                     at,
                     "the scan's collision stands on the ramp at {at}"
                 );

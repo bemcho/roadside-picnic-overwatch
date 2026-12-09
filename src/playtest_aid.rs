@@ -208,7 +208,7 @@ fn survey_all_cells(explored: Option<ResMut<Explored>>) {
     if explored.cells().all(|seen| seen) {
         return;
     }
-    explored.survey_all();
+    explored.reveal_all();
 }
 
 /// The fill as the plugin registers it, and as its schedule test registers it:
@@ -311,7 +311,7 @@ fn add_after_the_load(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::SitesFound;
+    use crate::world::{SitesFound, new_survey};
 
     fn parse(args: &[&str]) -> Result<Aid, String> {
         Aid::parse(args.iter().map(|arg| arg.to_string()))
@@ -811,7 +811,7 @@ mod tests {
     #[test]
     fn the_survey_fills_every_cell_and_leaves_the_sites_found_alone() {
         let mut world = World::new();
-        world.insert_resource(Explored::default());
+        world.insert_resource(new_survey());
         world.insert_resource(SitesFound::default());
         let covered = |world: &World| world.resource::<SitesFound>().covered().count();
         let untouched = covered(&world);
@@ -863,7 +863,7 @@ mod tests {
         assert!(covered > 0, "a fresh game covers every Zone site");
 
         // Entering the Zone inserts the survey; the fill takes it whole.
-        app.world_mut().insert_resource(Explored::default());
+        app.world_mut().insert_resource(new_survey());
         app.world_mut()
             .resource_mut::<NextState<AppState>>()
             .set(AppState::InGame);
@@ -877,7 +877,7 @@ mod tests {
 
         // A load in place replaces the survey with the save's own, in the same
         // resource: a change, not an insert, so the fill runs again.
-        *app.world_mut().resource_mut::<Explored>() = Explored::default();
+        *app.world_mut().resource_mut::<Explored>() = new_survey();
         app.update();
         assert!(
             app.world().resource::<Explored>().cells().all(|seen| seen),

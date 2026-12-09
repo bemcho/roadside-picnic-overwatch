@@ -345,7 +345,7 @@ mod tests {
     use super::*;
     use crate::player::vehicle::{Seat, blocked};
     use crate::world::cordon::inside_yard;
-    use crate::world::{Body, SPAWN, push_out};
+    use crate::world::{Body, PILLARS, SPAWN, posed_pillars};
 
     #[test]
     fn imported_walls_block_both_approaches_and_leave_the_door_open() {
@@ -356,7 +356,7 @@ mod tests {
                 radius: 0.35,
                 height,
             };
-            let push = |p: Vec2| push_out(p * MODEL_SCALE, 0.0, body, [(&walls, &at)]);
+            let push = |p: Vec2| PILLARS.push_out(p * MODEL_SCALE, 0.0, body, walls.posed(&at));
             for p in [
                 Vec2::new(0.375, 0.0),
                 Vec2::new(-0.425, 0.0),
@@ -434,7 +434,10 @@ mod tests {
         };
         let mut walk = spawn;
         while walk.y <= DOOR_Z * MODEL_SCALE + 1.0 {
-            assert_eq!(push_out(walk, 0.0, body, obstacles()), walk);
+            assert_eq!(
+                PILLARS.push_out(walk, 0.0, body, posed_pillars(obstacles())),
+                walk
+            );
             walk.y += 0.2;
         }
         // From beside the car's bay to the poster's reading spot, then on to
@@ -448,7 +451,11 @@ mod tests {
             let steps = (leg[0].distance(leg[1]) / 0.2).ceil() as u32;
             for step in 0..=steps {
                 let at = leg[0].lerp(leg[1], step as f32 / steps as f32);
-                assert_eq!(push_out(at, 0.0, body, obstacles()), at, "blocked at {at}");
+                assert_eq!(
+                    PILLARS.push_out(at, 0.0, body, posed_pillars(obstacles())),
+                    at,
+                    "blocked at {at}"
+                );
             }
         }
         let forward = vehicle.rotation * Vec3::Z;

@@ -152,7 +152,7 @@ fn shrouded(explored: &Explored, center: Vec2, radius: f32) -> bool {
         Vec2::new(-1.0, 1.0),
     ]
     .iter()
-    .all(|&corner| explored.hides(center + corner * reach))
+    .all(|&corner| explored.hides((center + corner * reach).to_array()))
 }
 
 /// What the shroud may hide: not what frustum culling skips, nor the ground
@@ -198,13 +198,14 @@ fn cull_shrouded(
 
 #[cfg(test)]
 mod tests {
+    use super::super::places::{SURVEY_RANGE, new_survey};
     use super::*;
 
     #[test]
     fn the_shroud_hides_only_what_stands_wholly_on_unsurveyed_ground() {
-        let mut explored = Explored::default();
+        let mut explored = new_survey();
         let seen = Vec2::new(840.0, -113.0);
-        explored.survey(seen);
+        explored.reveal_around(seen.to_array(), SURVEY_RANGE);
         assert!(!shrouded(&explored, seen, 2.0));
         assert!(shrouded(&explored, Vec2::new(-1200.0, 400.0), 2.0));
         // A big model reaching onto surveyed ground stays.

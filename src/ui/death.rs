@@ -271,7 +271,6 @@ mod tests {
     use super::*;
     use crate::save::{LoadSave, NewestSave, Progress, SaveSlots, progress_sample};
     use crate::states::AppState;
-    use crate::world::Explored;
     use crate::zone::Discoveries;
 
     fn a_save(_: &SaveSlots) -> Option<Progress> {
@@ -298,7 +297,7 @@ mod tests {
             .insert_resource(NewestSave(newest))
             .insert_resource(crate::save::no_saves())
             .insert_resource(Discoveries([27].into()))
-            .insert_resource(Explored::default())
+            .insert_resource(crate::world::new_survey())
             .add_systems(Update, die.run_if(in_state(InGamePhase::Running)))
             .add_systems(OnEnter(InGamePhase::Dead), spawn_death_splash)
             .add_systems(Update, mourn.run_if(in_state(InGamePhase::Dead)))

@@ -218,39 +218,40 @@ world's edge. Rebake after a terrain change: `cargo test --release dump_masks
 saves already spanned the whole world, so old saves load and show what they
 showed. The birds circle over the painted part, the site covers' baked boxes
 (painted pixels) are offset by `PAINTED_AT` when their nodes are spawned.
-The wheel zooms the map around the pointer (`ui/map_view.rs`: `MapView`, a
+The frame, view, open state, wheel, arrow slide and fog are `gt_map`'s,
+configured in `ui/map.rs` (`map_plugin`); `dress_map` hangs the game's own
+layers on its nodes. The wheel zooms the map around the pointer (`MapView`, a
 centre as a share of the sheet; zoom 1.0, the default view, is the painted map
 filling the frame as before; out to `ZOOM_MIN` = 768/1440 = 0.53, the whole
 world fitting the frame's height, the narrower sheet then centred on the dark
 frame; in to `ZOOM_MAX` 4, a quarter of the painted map's width; 1.3x a notch)
 and the four arrows slide it anywhere on the sheet; a left drag on the sheet no
 longer slides the view, it draws with the pen (see the pins paragraph). The
-arrows slide it (`map_view::scroll_map` reads them and `arrow_slide` steps the view, which
-`MapView::slid` applies): half of the visible sheet a second, three times that
+arrows slide it (the crate's `KeySlide::arrows`): half of the visible sheet a second, three times that
 with Shift, a diagonal covered at a straight slide's speed across the frame (its
 two axes normalised first, so a corner is not 1.4x faster), at every zoom and
-clamped to the sheet's edges by `MapView::clamped`, so an axis the
+clamped to the sheet's edges, so an axis the
 sheet already fills does not slide at all (the whole world in view slides
-nowhere). The frame's delta is capped at 0.1 s (`SLIDE_MAX_STEP`), so a
+nowhere). The frame's delta is capped at 0.1 s, so a
 one-second hitch cannot throw the view across the world, and a step that would
 not move the view writes nothing, so an idle map redraws nothing. The slide runs
-in `Update` in `MapArrows`, chained right after the M toggle and before
-`apply_view` (`ui/mod.rs`), so the toggle, the slide and the camera's roam all
+in `Update` in `MapArrows`, right after the M toggle and the crate's open or
+close (`add_map_keys`), so the toggle, the slide and the camera's roam all
 read the open state settled in their own frame: the frame the map opens slides,
 the frame it closes roams, and no frame does both or neither. The set stands
 down for a whole cut scene (`MapArrows.run_if(in_state(CutScene::Off))`,
-`ui/mod.rs`), the frame a scene begins included, and the pause-and-resume frame
+`ui/map.rs`), the frame a scene begins included, and the pause-and-resume frame
 within one too: `begin_cutscene` takes the entry frame's input, but not the
 frame a pause resumes, where the scene's `PreUpdate` swallow has not run either,
 so a held M or arrow could otherwise reopen and slide the map that
-`OnEnter(CutScene::Playing)` had just closed. It does
+`OnEnter(CutScene::Playing)` had just asked to close. It does
 nothing while a note is being typed (the keyboard is the note's). It takes no key at
 all: nothing else reads an arrow's `just_pressed` while the map is open in
 `Running` (the roam reads the hold and is gated; the save and load menus open
 only outside `Running`), so the map never touches `ButtonInput` and a press
 meant for a menu cannot be swallowed. The
 camera's own roam stands down behind the open map
-(`player/camera.rs::map_closed`, the `OrbitCameraPan` run condition in
+(`gt_map::map_closed`, the `OrbitCameraPan` run condition in
 `add_camera`) and is ordered
 after the same `MapArrows`, so a held arrow
 slides the map and never also pans the camera; the roam's own keys (P, C), the
@@ -260,12 +261,12 @@ names it (`text::MAP_HINT`, "M: close | wheel: zoom | arrows: pan | 1-5: ink | d
 90 glyphs, about 864 px of the frame's 1030 px at 1280 x 720 at the 9.6 px a glyph the earlier line measured); it is the map's
 own, and the HUD's controls hint stands aside under the open map, so the two
 never print over each other. The whole map is one sheet
-(`MapSheet`) inside a clipping frame (`MapFrame`) that `apply_view` sizes and
+inside the crate's clipping frame (`FullMapFrame`), which the crate sizes and
 slides, so the marker, fog, pencil loops, birds and pins stay aligned; the loops
 scale with it (16 px at least), text and pins keep their size. While the pointer
-is over the open map it owns the wheel and the clicks (`map_pins::map_input`, in
-`PreUpdate` after `InputSystems` and after `UiSystems::Focus`, clearing what it
-takes): the camera does not
+is over the open map it owns the wheel and the clicks (`map_pins::map_follow`,
+then the crate's wheel zoom, then `map_pins::map_press`, in `PreUpdate` after
+`InputSystems` and after `UiSystems::Focus`, clearing what it takes): the camera does not
 zoom and the click gives no order; while no note is open, the map consumes
 top-row digits 1–9 in the same pass: 1–5 select the pen, and none reaches
 the stalker's rolls or the rescue menu. Captured digits stay consumed until
@@ -396,7 +397,7 @@ out, the caps, the pause menu, the death splash and a cut scene (`end_pen` in
 the stroke if two points survive and drops it otherwise, and a held button never
 resumes it. Strokes reveal nothing and give no order; they are saved (see
 Saves, `stroke` lines) and a load in place restores them. Tests in
-`ui/map_view.rs`, `ui/map_pen.rs`, `world/strokes.rs`, `ui/map_pins.rs` and
+`ui/map.rs`, `ui/map_pen.rs`, `world/strokes.rs`, `ui/map_pins.rs` and
 `world/marks.rs`.
 K (`zone/highlight.rs`, state `Highlight`, like V's `Shroud`) highlights every
 anomaly, found or not, for testing: its true footprint (a linked bolt's whole
@@ -3898,9 +3899,10 @@ the stalker stands still.
     anywhere in the Zone. Once the grinder and the bald are found, a foot click order no
     longer walks down the road (what routes is a scramble steeper than 45°); the car's and
     the carrier's still drive it (`click_orders_reach_the_crater_floor`).
-- **Collision** (`src/world/collision.rs`): every solid model carries a `Collider`, a
-  set of upright `Pillar`s posed by its `GlobalTransform`; `push_out` moves bodies out
-  of them. Pillars under `STEP_HEIGHT` are stepped over, ones above the body are passed
+- **Collision** (`src/world/collision.rs`; the pillar model and its queries are
+  `gt_collision`'s, called as `PILLARS.push_out` and so on): every solid model carries
+  a `Collider`, a set of upright `Pillar`s posed by its `GlobalTransform`; `push_out`
+  moves bodies out of them. Pillars under `STEP_HEIGHT` are stepped over, ones above the body are passed
   under (standing body 1.8 m, crouching 1.15 m, prone 0.5 m; radius 0.35 m).
   `player/actions.rs` permits lowering immediately, but raising only if the
   posed pillars have headroom at the feet, including raised unclimbable

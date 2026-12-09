@@ -15,31 +15,38 @@ license = "MIT"
 bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui", "audio", "wav", "jpeg", "ktx2", "zstd_rust"] }
 # The orbit camera rig: drags, the wheel, key and edge pans, the cursor grab
 # (rust-game-template); Roadside keeps what it follows, when, and its floor.
-gt_camera = { git = "https://github.com/bemcho/rust-game-template", rev = "62bb70471230418f162682abdc03a43fada13784" }
+gt_camera = { git = "https://github.com/bemcho/rust-game-template", rev = "380eed3bcc54112d200e1822e77e86a67bb0b177" }
+# Upright pillars with heights: push out, fence, climb, stand on, ceiling
+# (rust-game-template); Roadside keeps its colliders' content, weights,
+# streaming and motors.
+gt_collision = { git = "https://github.com/bemcho/rust-game-template", rev = "380eed3bcc54112d200e1822e77e86a67bb0b177" }
 # Cut scenes: the reel, its marks and the letterbox (rust-game-template);
 # Roadside keeps its shots, input, drain, interiors and death.
-gt_cutscene = { git = "https://github.com/bemcho/rust-game-template", rev = "62bb70471230418f162682abdc03a43fada13784" }
+gt_cutscene = { git = "https://github.com/bemcho/rust-game-template", rev = "380eed3bcc54112d200e1822e77e86a67bb0b177" }
 # The GPU check, the GPU time each frame takes and the governor that steps the
 # sun's shadows with it (rust-game-template); Roadside keeps its own ladder.
-gt_gpu = { git = "https://github.com/bemcho/rust-game-template", rev = "62bb70471230418f162682abdc03a43fada13784" }
+gt_gpu = { git = "https://github.com/bemcho/rust-game-template", rev = "380eed3bcc54112d200e1822e77e86a67bb0b177" }
 # Whether the world (not a UI layer) gets the keys and the pointer this frame
 # (rust-game-template); Roadside gates the keys that also mean something while
 # paused or on the start screen, and keeps its own HUD.
-gt_hud = { git = "https://github.com/bemcho/rust-game-template", rev = "62bb70471230418f162682abdc03a43fada13784" }
+gt_hud = { git = "https://github.com/bemcho/rust-game-template", rev = "380eed3bcc54112d200e1822e77e86a67bb0b177" }
+# The full map: its view, overlay, sheet layers and fog of war
+# (rust-game-template); Roadside keeps its sheet, marks, pins, pen and keys.
+gt_map = { git = "https://github.com/bemcho/rust-game-template", rev = "380eed3bcc54112d200e1822e77e86a67bb0b177" }
 # Routes and trails for the game's NPCs, and who they wait for
 # (rust-game-template); Roadside keeps the motors, gaits and orders.
-gt_npc = { git = "https://github.com/bemcho/rust-game-template", rev = "62bb70471230418f162682abdc03a43fada13784" }
+gt_npc = { git = "https://github.com/bemcho/rust-game-template", rev = "380eed3bcc54112d200e1822e77e86a67bb0b177" }
 # The save slots: their files written atomically, the minute's autosave and the
 # quit save (rust-game-template); Roadside keeps its text format, menus, danger
 # autosave and load pipeline.
-gt_save = { git = "https://github.com/bemcho/rust-game-template", rev = "62bb70471230418f162682abdc03a43fada13784" }
+gt_save = { git = "https://github.com/bemcho/rust-game-template", rev = "380eed3bcc54112d200e1822e77e86a67bb0b177" }
 # Settings: the file, the window, the volume channels, the graphics preset and
 # the settings screen (rust-game-template); Roadside declares its channels and
 # presets and makes every sound carry its volume (src/audio/).
-gt_settings = { git = "https://github.com/bemcho/rust-game-template", rev = "62bb70471230418f162682abdc03a43fada13784" }
+gt_settings = { git = "https://github.com/bemcho/rust-game-template", rev = "380eed3bcc54112d200e1822e77e86a67bb0b177" }
 # `ears`, the listener that undoes rodio's mirrored pan (rust-game-template);
 # Roadside keeps its own distance law and voices (src/audio/).
-gt_sound = { git = "https://github.com/bemcho/rust-game-template", rev = "62bb70471230418f162682abdc03a43fada13784" }
+gt_sound = { git = "https://github.com/bemcho/rust-game-template", rev = "380eed3bcc54112d200e1822e77e86a67bb0b177" }
 
 [dev-dependencies]
 # Isolated headless ragdoll feasibility example; not part of the game.
@@ -66,7 +73,7 @@ wgpu = { version = "30", default-features = false, features = ["vulkan"] }
 avian3d = { version = "=0.8.0", default-features = false, features = ["3d", "parry-f32", "xpbd_joints"] }
 # The agent playtest contract (rust-game-template): the F12 quit key and the
 # `--trace-frames` CSV, both native only.
-gt_playtest = { git = "https://github.com/bemcho/rust-game-template", rev = "62bb70471230418f162682abdc03a43fada13784" }
+gt_playtest = { git = "https://github.com/bemcho/rust-game-template", rev = "380eed3bcc54112d200e1822e77e86a67bb0b177" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Process CPU time for the optional experimental avatar measurements.

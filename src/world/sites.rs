@@ -1240,8 +1240,8 @@ fn train_pose() -> Transform {
 mod tests {
     use super::*;
     use crate::world::{
-        AUTHORED_MARKS, Body, MAP_SIZE, SITE_COVERS, SITE_LETTERING, STEP_HEIGHT,
-        TERRAIN_HALF_SIZE, Terrain, push_out,
+        AUTHORED_MARKS, Body, MAP_SIZE, PILLARS, SITE_COVERS, SITE_LETTERING, STEP_HEIGHT,
+        TERRAIN_HALF_SIZE, Terrain,
     };
 
     // The baked covers key on the index in LANDMARKS, so a reorder must not slip by.
@@ -1600,7 +1600,7 @@ mod tests {
                 let at = pose
                     .transform_point(Vec3::new(pillar.x, 0.0, pillar.z))
                     .xz();
-                push_out(at, feet, body, [(&collider, &global)]) != at
+                PILLARS.push_out(at, feet, body, collider.posed(&global)) != at
             });
             assert!(blocked, "{:?} lets the stalker walk through", site.kind);
         }
