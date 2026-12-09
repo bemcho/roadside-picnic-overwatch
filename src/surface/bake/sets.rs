@@ -1,0 +1,365 @@
+//! One recipe per surface set: what each point of its tile is made of, and the
+//! maps baked from that.
+
+use std::num::NonZero;
+
+use super::patterns::{Sample, Stones, crack_field, saturate, stones, tread_plate, trowel};
+use super::torus::{Field, mix};
+
+/// One point of a surface.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Texel {
+    /// Linear colour, before the set's mean is matched.
+    pub albedo: [f32; 3],
+    pub height_m: f32,
+    pub roughness: f32,
+    /// The set's own fourth channel.
+    pub extra: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Recipe {
+    /// The maps' file names start with it.
+    pub name: &'static str,
+    pub tile_m: f32,
+    /// The lowest and highest height: 0 and 1 in the height map.
+    pub relief_m: [f32; 2],
+    /// The mean linear colour the albedo is scaled to.
+    pub albedo: [f32; 3],
+    /// How far a point lies below its surroundings to be fully occluded.
+    cavity_m: f32,
+    /// Spread `extra` evenly over 0 to 1, so the share of it under a
+    /// threshold is the threshold.
+    even_extra: bool,
+    texel: fn(&Sample) -> Texel,
+}
+
+/// The sets baked, in the order they were added.
+pub const RECIPES: [Recipe; 3] = [STEEL_PLATE, PAINTED_STEEL, CONCRETE];
+
+/// The hangar's floor. Extra: the raised tread. The mean is today's
+/// `textures/hangar/floor_albedo.png`.
+const STEEL_PLATE: Recipe = Recipe {
+    name: "steel_plate",
+    tile_m: 3.0,
+    relief_m: [-0.0045, 0.0065],
+    albedo: [0.123, 0.102, 0.085],
+    cavity_m: 0.002,
+    even_extra: false,
+    texel: steel_plate,
+};
+
+/// The hangar's walls: the paint only. Extra: the chip field, chipped where a
+/// chance of chipping is above it. The mean is `WALL_PAINT` (cutaway.wesl).
+const PAINTED_STEEL: Recipe = Recipe {
+    name: "painted_steel",
+    tile_m: 2.0,
+    relief_m: [-0.0005, 0.0002],
+    albedo: [0.20, 0.23, 0.25],
+    cavity_m: 0.0002,
+    even_extra: true,
+    texel: painted_steel,
+};
+
+/// The apron and the helipad. Extra: the crack field (depth), which shows only
+/// where the shader lets it, so neither colour nor height holds it.
+const CONCRETE: Recipe = Recipe {
+    name: "concrete",
+    tile_m: 4.0,
+    relief_m: [-0.002, 0.001],
+    albedo: [0.165, 0.155, 0.14],
+    cavity_m: 0.0008,
+    even_extra: false,
+    texel: concrete,
+};
+
+fn shaded(color: [f32; 3], shade: f32) -> [f32; 3] {
+    color.map(|channel| channel * shade.max(0.05))
+}
+
+fn steel_plate(sample: &Sample) -> Texel {
+    let plate = tread_plate(sample);
+    let grain = sample.fbm(0.012, 3, 0.6, 51);
+    let mottle = sample.fbm(0.25, 4, 0.5, 53);
+    let shade = 1.0 + 0.5 * grain + 0.35 * mottle + 0.35 * plate.tread + 0.25 * plate.bolt;
+    Texel {
+        albedo: shaded(STEEL_PLATE.albedo, mix(shade, 0.15, plate.gap)),
+        height_m: plate.height_m + 0.0002 * grain,
+        roughness: 0.55 + 0.1 * grain - 0.1 * plate.tread - 0.1 * plate.bolt + 0.3 * plate.gap,
+        extra: plate.tread,
+    }
+}
+
+fn painted_steel(sample: &Sample) -> Texel {
+    let peel = sample.fbm(0.007, 2, 0.5, 61);
+    let brush = sample.streaks(0.004, 0.15, 63);
+    let pits = Stones {
+        cell_m: 0.006,
+        share: 0.18,
+        radius: [0.15, 0.45],
+    };
+    let pit = stones(sample, pits, 67);
+    let pitted = pit.cover * pit.rise;
+    let shade = 1.0 + 0.08 * peel + 0.04 * brush - 0.2 * pitted;
+    Texel {
+        albedo: shaded(PAINTED_STEEL.albedo, shade),
+        height_m: 0.00012 * peel + 0.00004 * brush - 0.00025 * pitted,
+        roughness: 0.48 + 0.08 * peel + 0.04 * brush,
+        extra: sample.fbm(0.15, 7, 0.65, 69),
+    }
+}
+
+fn concrete(sample: &Sample) -> Texel {
+    let layer = |cell_m, share, radius| Stones {
+        cell_m,
+        share,
+        radius,
+    };
+    let aggregate = stones(sample, layer(0.028, 0.55, [0.18, 0.5]), 71);
+    let fines = stones(sample, layer(0.009, 0.6, [0.2, 0.45]), 73);
+    let pore = stones(sample, layer(0.022, 0.12, [0.05, 0.16]), 79);
+    let pores = pore.cover * pore.rise;
+    let grain = sample.fbm(0.008, 2, 0.5, 83);
+    let mottle = sample.fbm(0.3, 4, 0.55, 89);
+    let arcs = trowel(sample, 97);
+
+    let mut shade = 1.0 + 0.35 * grain + 0.25 * mottle + 0.04 * arcs;
+    shade *= mix(1.0, mix(0.55, 1.6, aggregate.tone), aggregate.cover * 0.75);
+    shade *= mix(1.0, mix(0.7, 1.35, fines.tone), fines.cover * 0.6);
+    shade *= 1.0 - 0.6 * pores;
+    Texel {
+        albedo: shaded(CONCRETE.albedo, shade),
+        height_m: 0.0004 * aggregate.rise * aggregate.cover + 0.00015 * fines.rise * fines.cover
+            - 0.0015 * pores
+            + 0.00015 * grain
+            + 0.0001 * arcs,
+        roughness: saturate(0.83 + 0.18 * grain - 0.06 * arcs.abs() - 0.08 * aggregate.cover),
+        extra: crack_field(sample, 101),
+    }
+}
+
+/// A set's maps, each `size` x `size`, row by row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Maps {
+    pub size: usize,
+    /// Linear, three values a texel.
+    pub albedo: Vec<f32>,
+    /// 0 to 1 over the recipe's relief.
+    pub height: Field,
+    pub roughness: Field,
+    pub occlusion: Field,
+    pub extra: Field,
+}
+
+impl Recipe {
+    /// The recipe's value at a point of its tile.
+    pub fn at(&self, at: [f32; 2], texel_m: f32, seed: u32) -> Texel {
+        (self.texel)(&Sample {
+            tile_m: self.tile_m,
+            at,
+            texel_m,
+            seed,
+        })
+    }
+
+    pub fn bake(&self, size: usize, seed: u32) -> Maps {
+        let texel_m = self.tile_m / size as f32;
+        let texels = on_every_texel(size, |x, y| {
+            let at = [x, y].map(|i| (i as f32 + 0.5) * texel_m);
+            self.at(at, texel_m, seed)
+        });
+        let field = |read: &dyn Fn(&Texel) -> f32| Field {
+            size,
+            data: texels.iter().map(read).collect(),
+        };
+        let [low, high] = self.relief_m;
+        let height = field(&|t| saturate((t.height_m - low) / (high - low)));
+        let extra = field(&|t| t.extra);
+        Maps {
+            size,
+            albedo: match_mean(&texels, self.albedo),
+            occlusion: self.occlusion(&height),
+            height,
+            roughness: field(&|t| saturate(t.roughness)),
+            extra: if self.even_extra {
+                spread_evenly(extra)
+            } else {
+                extra
+            },
+        }
+    }
+
+    /// Darker where a point lies below what surrounds it within 6 mm.
+    fn occlusion(&self, height: &Field) -> Field {
+        let texel_m = self.tile_m / height.size as f32;
+        let around = height.blurred((0.006 / texel_m).round().max(1.0) as usize);
+        let span = self.relief_m[1] - self.relief_m[0];
+        let data = around
+            .data
+            .iter()
+            .zip(&height.data)
+            .map(|(around, here)| 1.0 - 0.7 * saturate((around - here) * span / self.cavity_m))
+            .collect();
+        Field {
+            size: height.size,
+            data,
+        }
+    }
+}
+
+/// `texel` of every (x, y), row by row, the rows shared out among the cores: an
+/// offline bake in test builds only, never game code.
+fn on_every_texel(size: usize, texel: impl Fn(usize, usize) -> Texel + Sync) -> Vec<Texel> {
+    let mut texels = vec![Texel::default(); size * size];
+    let cores = std::thread::available_parallelism().map_or(1, NonZero::get);
+    let rows = size.div_ceil(cores);
+    std::thread::scope(|scope| {
+        for (band, chunk) in texels.chunks_mut(rows * size).enumerate() {
+            let texel = &texel;
+            scope.spawn(move || {
+                for (i, slot) in chunk.iter_mut().enumerate() {
+                    *slot = texel(i % size, band * rows + i / size);
+                }
+            });
+        }
+    });
+    texels
+}
+
+/// The texels' colours, each channel scaled so that its mean is `target`.
+fn match_mean(texels: &[Texel], target: [f32; 3]) -> Vec<f32> {
+    let mut sum = [0.0_f64; 3];
+    for texel in texels {
+        for (sum, channel) in sum.iter_mut().zip(texel.albedo) {
+            *sum += f64::from(channel);
+        }
+    }
+    let scale: [f32; 3] =
+        std::array::from_fn(|i| (f64::from(target[i]) * texels.len() as f64 / sum[i]) as f32);
+    texels
+        .iter()
+        .flat_map(|t| std::array::from_fn::<_, 3, _>(|i| saturate(t.albedo[i] * scale[i])))
+        .collect()
+}
+
+/// Each value replaced by its rank, from 0 to 1.
+fn spread_evenly(mut field: Field) -> Field {
+    let mut order: Vec<usize> = (0..field.data.len()).collect();
+    order.sort_unstable_by(|&a, &b| field.data[a].total_cmp(&field.data[b]));
+    let last = (order.len() - 1).max(1) as f32;
+    for (rank, index) in order.into_iter().enumerate() {
+        field.data[index] = rank as f32 / last;
+    }
+    field
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: usize = 64;
+
+    /// Points all over a tile.
+    fn points(tile_m: f32) -> impl Iterator<Item = [f32; 2]> {
+        (0..2000).map(move |k| {
+            let k = k as f32;
+            [(k * 0.618_034).fract(), (k * 0.414_214).fract()].map(|v| v * tile_m)
+        })
+    }
+
+    #[test]
+    fn every_set_repeats_with_its_tile() {
+        for recipe in RECIPES {
+            let tile = recipe.tile_m;
+            let at = |p| recipe.at(p, tile / 2048.0, 9);
+            let span = recipe.relief_m[1] - recipe.relief_m[0];
+            // A stone's edge can land either side of a tile's border by a
+            // rounding error: a few steps may differ, a seam makes most.
+            let (mut steps, mut seams) = (0, 0);
+            for [x, y] in points(tile).take(150) {
+                for shifted in [[x + tile, y], [x, y + tile]] {
+                    let (here, there) = (at([x, y]), at(shifted));
+                    let differences = [
+                        here.albedo[0] - there.albedo[0],
+                        (here.height_m - there.height_m) / span,
+                        here.roughness - there.roughness,
+                        here.extra - there.extra,
+                    ];
+                    steps += 1;
+                    seams += usize::from(differences.iter().any(|d| d.abs() > 0.01));
+                }
+            }
+            assert!(seams * 50 <= steps, "{}: {seams} of {steps}", recipe.name);
+        }
+    }
+
+    #[test]
+    fn the_relief_holds_every_height() {
+        for recipe in RECIPES {
+            let [low, high] = recipe.relief_m;
+            for p in points(recipe.tile_m) {
+                let height = recipe.at(p, recipe.tile_m / 2048.0, 9).height_m;
+                assert!(
+                    (low..=high).contains(&height),
+                    "{}: {height} at {p:?}",
+                    recipe.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_same_seed_bakes_the_same_maps() {
+        for recipe in RECIPES {
+            let first = recipe.bake(SIZE, 9);
+            assert_eq!(first, recipe.bake(SIZE, 9), "{}", recipe.name);
+            assert_ne!(first, recipe.bake(SIZE, 10), "{}", recipe.name);
+        }
+    }
+
+    #[test]
+    fn every_map_is_in_range() {
+        for recipe in RECIPES {
+            let maps = recipe.bake(SIZE, 9);
+            assert_eq!(maps.albedo.len(), SIZE * SIZE * 3);
+            for (map, values) in [
+                ("albedo", &maps.albedo),
+                ("height", &maps.height.data),
+                ("roughness", &maps.roughness.data),
+                ("occlusion", &maps.occlusion.data),
+                ("extra", &maps.extra.data),
+            ] {
+                assert!(
+                    values.iter().all(|v| (0.0..=1.0).contains(v)),
+                    "{} {map}",
+                    recipe.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn each_sets_mean_colour_is_its_target() {
+        for recipe in RECIPES {
+            let maps = recipe.bake(SIZE, 9);
+            for (channel, target) in recipe.albedo.into_iter().enumerate() {
+                let mean =
+                    maps.albedo.iter().skip(channel).step_by(3).sum::<f32>() / (SIZE * SIZE) as f32;
+                assert!(
+                    (mean / target - 1.0).abs() < 0.02,
+                    "{} channel {channel}: {mean} for {target}",
+                    recipe.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_chip_chance_is_the_share_of_paint_it_takes() {
+        let chips = PAINTED_STEEL.bake(SIZE, 9).extra;
+        for chance in [0.05, 0.25, 0.7] {
+            let taken = chips.data.iter().filter(|&&v| v < chance).count();
+            assert!((taken as f32 / chips.data.len() as f32 - chance).abs() < 0.01);
+        }
+    }
+}

@@ -1,3 +1,4 @@
 *.glb filter=lfs diff=lfs merge=lfs -text
 *.png filter=lfs diff=lfs merge=lfs -text
 assets/models/**/*.ktx2 filter=lfs diff=lfs merge=lfs -text
+assets/textures/surface/*.ktx2 filter=lfs diff=lfs merge=lfs -text
