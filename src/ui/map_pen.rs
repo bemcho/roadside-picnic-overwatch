@@ -17,9 +17,11 @@
 //! changes, never on a slide or an idle frame.
 
 use bevy::prelude::*;
+use gt_map::{FullMapFrame, FullMapOpen, FullMapView, MapView};
 
-use super::map::{KEYLINE, MapFrame, MapInk, MapOverlay, NOTE_FILL, ink, on_map};
-use super::map_view::{MapView, ZOOM_MAX, ZOOM_MIN};
+use super::map::{
+    KEYLINE, MapDressing, MapInk, NOTE_FILL, ZOOM_MAX, ZOOM_MIN, ink, on_map, to_frame,
+};
 use crate::world::{
     MAP_SIZE, METERS_PER_PIXEL, MapStrokes, STROKE_COLOURS, STROKE_POINTS, STROKE_TOTAL_POINTS,
     Stroke, point_to_segment, simplify, spaced,
@@ -38,7 +40,7 @@ pub(super) const STROKE_REACH: f32 = 8.0;
 const SWATCH: f32 = 24.0;
 const SWATCH_GAP: f32 = 6.0;
 const SWATCH_MARGIN: f32 = 8.0;
-/// The frame's border, in pixels (`map::spawn_map`), between the frame's outer
+/// The frame's border, in pixels (`gt_map`'s `FullMapFrame`), between the frame's outer
 /// edge - where the pointer's share is measured - and the swatches' box.
 const FRAME_BORDER: f32 = 2.0;
 /// A stroke's thickness on screen, keyline included, at the painted map's zoom
@@ -227,36 +229,33 @@ pub(super) fn end_stroke(
 /// with the button still down. The other closes (a cut scene, the pause menu,
 /// the death splash) have their own `OnEnter` runs of [`end_stroke_any`].
 pub(super) fn end_pen(
-    maps: Query<&Visibility, With<MapOverlay>>,
-    frames: Query<&ComputedNode, With<MapFrame>>,
-    view: Res<MapView>,
+    open: Option<Res<FullMapOpen>>,
+    frames: Query<&ComputedNode, With<FullMapFrame>>,
+    view: Res<FullMapView>,
     (mut pen, mut strokes): (ResMut<MapPen>, ResMut<MapStrokes>),
 ) {
-    let open = maps
-        .single()
-        .is_ok_and(|shown| *shown != Visibility::Hidden);
-    if open || !pen.drawing() {
+    if open.is_some() || !pen.drawing() {
         return;
     }
-    end_stroke(&mut pen, &mut strokes, &view, frame_px(&frames));
+    end_stroke(&mut pen, &mut strokes, &view.0, frame_px(&frames));
 }
 
 /// Ends a stroke because the screen was taken from the map (the pause menu,
 /// the death splash, a cut scene): the map may still be open underneath, so
 /// this does not ask whether it shows.
 pub(super) fn end_stroke_any(
-    frames: Query<&ComputedNode, With<MapFrame>>,
-    view: Res<MapView>,
+    frames: Query<&ComputedNode, With<FullMapFrame>>,
+    view: Res<FullMapView>,
     (mut pen, mut strokes): (ResMut<MapPen>, ResMut<MapStrokes>),
 ) {
     if !pen.drawing() {
         return;
     }
-    end_stroke(&mut pen, &mut strokes, &view, frame_px(&frames));
+    end_stroke(&mut pen, &mut strokes, &view.0, frame_px(&frames));
 }
 
 /// The map frame's size in logical pixels, when it has been laid out.
-fn frame_px(frames: &Query<&ComputedNode, With<MapFrame>>) -> Option<Vec2> {
+fn frame_px(frames: &Query<&ComputedNode, With<FullMapFrame>>) -> Option<Vec2> {
     frames
         .single()
         .ok()
@@ -272,15 +271,13 @@ fn frame_px(frames: &Query<&ComputedNode, With<MapFrame>>) -> Option<Vec2> {
 /// the map undoes nothing.
 pub(super) fn undo_stroke(
     keys: Res<ButtonInput<KeyCode>>,
-    maps: Query<&Visibility, With<MapOverlay>>,
+    open: Option<Res<FullMapOpen>>,
     draft: Res<super::map_pins::MapDraft>,
     mut strokes: ResMut<MapStrokes>,
 ) {
     if !keys.just_pressed(KeyCode::Backspace)
         || draft.typing()
-        || !maps
-            .single()
-            .is_ok_and(|shown| *shown != Visibility::Hidden)
+        || open.is_none()
         || strokes.is_empty()
     {
         return;
@@ -334,6 +331,7 @@ pub(super) fn spawn_swatches(frame: &mut ChildSpawnerCommands, chosen: u8) {
     for index in 0..STROKE_COLOURS.len() as u8 {
         let selected = index == chosen;
         frame.spawn((
+            MapDressing,
             Swatch(index),
             Node {
                 position_type: PositionType::Absolute,
@@ -395,19 +393,16 @@ pub(super) fn draw_swatches(
 /// frame nothing at all.
 pub(super) fn draw_strokes(
     mut commands: Commands,
-    maps: Query<Ref<Visibility>, With<MapOverlay>>,
-    frames: Query<&ComputedNode, With<MapFrame>>,
+    open: Option<Res<FullMapOpen>>,
+    frames: Query<&ComputedNode, With<FullMapFrame>>,
     ink_layers: Query<Entity, With<MapInk>>,
     drawn: Query<Entity, With<StrokeSegment>>,
-    (strokes, pen, view): (Res<MapStrokes>, Res<MapPen>, Res<MapView>),
+    (strokes, pen, view): (Res<MapStrokes>, Res<MapPen>, Res<FullMapView>),
     mut built: Local<Option<(f32, Vec2)>>,
 ) {
-    let Ok(shown) = maps.single() else {
+    let Some(open) = open else {
         return;
     };
-    if *shown == Visibility::Hidden {
-        return;
-    }
     let Ok(frame) = frames.single() else {
         return;
     };
@@ -415,8 +410,9 @@ pub(super) fn draw_strokes(
     if size.min_element() <= 0.0 {
         return;
     }
+    let view = view.0;
     let now = (view.zoom, size);
-    if *built == Some(now) && !(shown.is_changed() || strokes.is_changed() || pen.is_changed()) {
+    if *built == Some(now) && !(open.is_added() || strokes.is_changed() || pen.is_changed()) {
         return;
     }
     *built = Some(now);
@@ -449,7 +445,7 @@ fn spawn_stroke(
     };
     for pair in stroke.points.windows(2) {
         let (from, to) = (on_map(pair[0]), on_map(pair[1]));
-        let across = (view.to_screen(to) - view.to_screen(from)) * frame;
+        let across = (to_frame(*view, to) - to_frame(*view, from)) * frame;
         let length = across.length();
         if length < MIN_SEGMENT || !length.is_finite() {
             continue;
@@ -493,7 +489,7 @@ pub(super) fn stroke_near(
     if frame.min_element() <= 0.0 || !at.is_finite() {
         return None;
     }
-    let screen = |point: Vec2| view.to_screen(on_map(point)) * frame;
+    let screen = |point: Vec2| to_frame(*view, on_map(point)) * frame;
     let mut nearest: Option<(f32, usize)> = None;
     for (index, stroke) in strokes.strokes().iter().enumerate() {
         let points: Vec<Vec2> = stroke.points.iter().map(|point| screen(*point)).collect();
@@ -514,13 +510,11 @@ pub(super) fn stroke_near(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::map::{SPAN, map_plugin, to_map};
 
     /// A view at `zoom`, the sheet centred.
     fn view(zoom: f32) -> MapView {
-        MapView {
-            zoom,
-            center: Vec2::splat(0.5),
-        }
+        MapView::new(SPAN, zoom, [0.5; 2])
     }
 
     #[test]
@@ -703,7 +697,7 @@ mod tests {
         let left = crate::world::map(600.0, 383.0);
         let right = crate::world::map(800.0, 383.0);
         strokes.place(0, &[left, right]);
-        let middle = view.to_screen(on_map((left + right) / 2.0)) * frame;
+        let middle = to_frame(view, on_map((left + right) / 2.0)) * frame;
         assert_eq!(
             stroke_near(&strokes, &view, frame, middle, STROKE_REACH),
             Some(0)
@@ -757,7 +751,7 @@ mod tests {
 
     /// The world position under a point of the frame, for a test's stroke.
     fn middle_world(view: &MapView, frame: &Vec2, at: Vec2) -> Vec2 {
-        crate::world::sheet_world(view.to_map(at / *frame) * crate::world::SHEET_SIZE)
+        crate::world::sheet_world(to_map(*view, at / *frame) * crate::world::SHEET_SIZE)
     }
 
     #[test]
@@ -808,12 +802,12 @@ mod tests {
     fn a_right_click_on_a_pointer_dot_finds_its_stroke() {
         // One point next to the pointer in world metres, at the middle of the
         // frame: the dot's screen position is where the pen drew it.
-        let view = MapView::default();
+        let view = map_plugin().home_view();
         let frame = Vec2::new(1029.6, 561.6);
         let world = Vec2::ZERO;
         let mut strokes = MapStrokes::default();
         strokes.place(3, &[world, world + Vec2::new(1.0, 0.0)]);
-        let across = view.to_screen(on_map(world)) * frame;
+        let across = to_frame(view, on_map(world)) * frame;
         assert_eq!(
             stroke_near(&strokes, &view, frame, across, STROKE_REACH),
             Some(0)

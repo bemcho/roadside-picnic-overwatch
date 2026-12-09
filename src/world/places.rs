@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 
 use bevy::prelude::*;
+use gt_map::{MapSurvey, Survey};
 
 use crate::player::Player;
 
@@ -229,81 +230,38 @@ fn enter_cylinder(ray: Ray3d, base: Vec3, radius: f32, height: f32) -> Option<f3
     nearest
 }
 
-/// The parts of the map the stalker has seen up close, on a coarse grid.
-/// Harmont, their home side of the Perimeter, is always known; only the Zone
-/// starts unsurveyed.
-#[derive(Resource)]
-pub struct Explored {
-    seen: Vec<bool>,
+/// The parts of the map the stalker has seen up close, on a coarse grid
+/// (`gt_map`'s survey, which also paints the M map's fog from it). Harmont,
+/// their home side of the Perimeter, is always known; only the Zone starts
+/// unsurveyed.
+pub type Explored = MapSurvey;
+
+/// A new game's survey: Harmont alone.
+pub(crate) fn new_survey() -> Explored {
+    let mut survey = blank_survey();
+    see_harmont(&mut survey);
+    MapSurvey(survey)
 }
 
-impl Default for Explored {
-    fn default() -> Self {
-        Self::with_harmont(vec![false; SURVEY_CELLS * SURVEY_CELLS])
-    }
+/// The survey from its cells, row by row from the map's -X, -Z corner, as a
+/// save holds them; `None` if they don't cover the grid.
+pub(crate) fn survey_from_cells(seen: Vec<bool>) -> Option<Explored> {
+    let mut survey = blank_survey().with_cells(seen)?;
+    see_harmont(&mut survey);
+    Some(MapSurvey(survey))
 }
 
-impl Explored {
-    fn cell(at: Vec2) -> Option<usize> {
-        let cell = ((at + HALF_SIZE) / SURVEY_CELL).floor();
-        (cell.min_element() >= 0.0 && cell.max_element() < SURVEY_CELLS as f32)
-            .then(|| cell.y as usize * SURVEY_CELLS + cell.x as usize)
-    }
+fn blank_survey() -> Survey {
+    Survey::new([-HALF_SIZE; 2], SURVEY_CELL, SURVEY_CELLS).expect("the world's grid is usable")
+}
 
-    pub fn contains(&self, at: Vec2) -> bool {
-        Self::cell(at).is_some_and(|index| self.seen[index])
-    }
-
-    /// Whether `at` lies on the map but has not been surveyed.
-    pub(super) fn hides(&self, at: Vec2) -> bool {
-        Self::cell(at).is_some_and(|index| !self.seen[index])
-    }
-
-    /// Every cell, row by row from the map's -X, -Z corner: surveyed or not.
-    pub(crate) fn cells(&self) -> impl Iterator<Item = bool> + '_ {
-        self.seen.iter().copied()
-    }
-
-    /// The survey from its cells, as [`Self::cells`] lists them; `None` if
-    /// they don't cover the grid.
-    pub(crate) fn from_cells(seen: Vec<bool>) -> Option<Self> {
-        (seen.len() == SURVEY_CELLS * SURVEY_CELLS).then(|| Self::with_harmont(seen))
-    }
-
-    /// `seen` with every cell reaching onto Harmont surveyed, the column the
-    /// Perimeter wall stands in included, so saves from before Harmont was
-    /// known load with it too.
-    fn with_harmont(mut seen: Vec<bool>) -> Self {
-        let first = ((cordon::PERIMETER_X + HALF_SIZE) / SURVEY_CELL).floor() as usize;
-        for row in seen.chunks_mut(SURVEY_CELLS) {
-            row[first.min(SURVEY_CELLS)..].fill(true);
-        }
-        Self { seen }
-    }
-
-    /// Every cell surveyed, nothing left under the fog: the `--survey-all`
-    /// playtest aid (`src/playtest_aid.rs`), so a walk can judge the whole map
-    /// sheet by eye. Only the survey: the sites the stalker has not come near
-    /// stay covered on the map, which follows `SitesFound`, not this grid.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn survey_all(&mut self) {
-        self.seen.fill(true);
-    }
-
-    pub(crate) fn survey(&mut self, at: Vec2) {
-        let reach = (SURVEY_RANGE / SURVEY_CELL).ceil() as i32;
-        let center = ((at + HALF_SIZE) / SURVEY_CELL).floor().as_ivec2();
-        for z in -reach..=reach {
-            for x in -reach..=reach {
-                let middle = (center + IVec2::new(x, z)).as_vec2() * SURVEY_CELL
-                    + SURVEY_CELL * 0.5
-                    - HALF_SIZE;
-                if middle.distance(at) <= SURVEY_RANGE
-                    && let Some(index) = Self::cell(middle)
-                {
-                    self.seen[index] = true;
-                }
-            }
+/// Surveys every cell reaching onto Harmont, the column the Perimeter wall
+/// stands in included, so saves from before Harmont was known load with it too.
+fn see_harmont(survey: &mut Survey) {
+    let first = ((cordon::PERIMETER_X + HALF_SIZE) / SURVEY_CELL).floor() as usize;
+    for row in 0..SURVEY_CELLS {
+        for column in first.min(SURVEY_CELLS)..SURVEY_CELLS {
+            survey.reveal_cell(column, row);
         }
     }
 }
@@ -324,7 +282,7 @@ impl SitesFound {
     pub fn surveyed(explored: &Explored) -> Self {
         Self(
             sites::zone_spots()
-                .filter(|&(_, center, _)| explored.contains(center))
+                .filter(|&(_, center, _)| explored.contains(center.to_array()))
                 .map(|(index, ..)| index)
                 .collect(),
         )
@@ -346,7 +304,7 @@ impl SitesFound {
 }
 
 pub(super) fn start_survey(mut commands: Commands) {
-    commands.insert_resource(Explored::default());
+    commands.insert_resource(new_survey());
     commands.insert_resource(SitesFound::default());
 }
 
@@ -377,7 +335,7 @@ pub(super) fn survey_around_stalker(
         return;
     }
     *last = Some(cell);
-    explored.survey(at);
+    explored.reveal_around(at.to_array(), SURVEY_RANGE);
 }
 
 #[cfg(test)]
@@ -424,9 +382,9 @@ mod tests {
     // map-site-tests: a save from before the rule shows the sites it surveyed.
     fn an_old_save_shows_the_sites_in_its_surveyed_cells() {
         let (index, center, _) = sites::zone_spots().next().expect("a Zone site");
-        let mut explored = Explored::default();
+        let mut explored = new_survey();
         assert!(!SitesFound::surveyed(&explored).0.contains(&index));
-        explored.survey(center);
+        explored.reveal_around(center.to_array(), SURVEY_RANGE);
         assert!(SitesFound::surveyed(&explored).0.contains(&index));
     }
 
@@ -482,25 +440,70 @@ mod tests {
         let behind_the_hangar = Vec2::new(1500.0, -900.0);
         let over_the_perimeter = Vec2::new(cordon::PERIMETER_X - 40.0, -113.0);
         for explored in [
-            Explored::default(),
-            Explored::from_cells(vec![false; SURVEY_CELLS * SURVEY_CELLS]).expect("a survey"),
+            new_survey(),
+            survey_from_cells(vec![false; SURVEY_CELLS * SURVEY_CELLS]).expect("a survey"),
         ] {
-            assert!(explored.contains(behind_the_hangar));
-            assert!(explored.contains(Vec2::new(cordon::PERIMETER_X + 1.0, 600.0)));
-            assert!(!explored.contains(over_the_perimeter));
-            assert!(!explored.contains(SWAMP));
+            assert!(explored.contains(behind_the_hangar.to_array()));
+            assert!(explored.contains([cordon::PERIMETER_X + 1.0, 600.0]));
+            assert!(!explored.contains(over_the_perimeter.to_array()));
+            assert!(!explored.contains(SWAMP.to_array()));
         }
     }
 
     #[test]
     fn the_stalker_surveys_only_the_land_around_them() {
-        let mut explored = Explored::default();
+        let mut explored = new_survey();
         let start = Vec2::from(terrain::SPAWN);
-        explored.survey(start);
-        assert!(explored.contains(Vec2::from(BASE)));
+        explored.reveal_around(start.to_array(), SURVEY_RANGE);
+        assert!(explored.contains(Vec2::from(BASE).to_array()));
         // Toward the Zone: Harmont, behind the stalker, is known anyway.
-        assert!(explored.contains(start - Vec2::new(SURVEY_RANGE * 0.8, 0.0)));
-        assert!(!explored.contains(start - Vec2::new(SURVEY_RANGE * 1.5, 0.0)));
-        assert!(!explored.contains(SWAMP));
+        assert!(explored.contains((start - Vec2::new(SURVEY_RANGE * 0.8, 0.0)).to_array()));
+        assert!(!explored.contains((start - Vec2::new(SURVEY_RANGE * 1.5, 0.0)).to_array()));
+        assert!(!explored.contains(SWAMP.to_array()));
+    }
+
+    /// The survey's own loop before it moved to `gt_map`, kept to compare with.
+    fn old_survey(seen: &mut [bool], at: Vec2) {
+        let cell = |at: Vec2| {
+            let cell = ((at + HALF_SIZE) / SURVEY_CELL).floor();
+            (cell.min_element() >= 0.0 && cell.max_element() < SURVEY_CELLS as f32)
+                .then(|| cell.y as usize * SURVEY_CELLS + cell.x as usize)
+        };
+        let reach = (SURVEY_RANGE / SURVEY_CELL).ceil() as i32;
+        let center = ((at + HALF_SIZE) / SURVEY_CELL).floor().as_ivec2();
+        for z in -reach..=reach {
+            for x in -reach..=reach {
+                let middle = (center + IVec2::new(x, z)).as_vec2() * SURVEY_CELL
+                    + SURVEY_CELL * 0.5
+                    - HALF_SIZE;
+                if middle.distance(at) <= SURVEY_RANGE
+                    && let Some(index) = cell(middle)
+                {
+                    seen[index] = true;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn reveal_around_marks_what_the_old_survey_marked() {
+        // A 20 x 20 grid over +-1800 m (off the survey too) and 40 points on
+        // cell edges and corners.
+        let grid = (0..400).map(|i| {
+            Vec2::new((i % 20) as f32, (i / 20) as f32) / 19.0 * 3600.0 - Vec2::splat(1800.0)
+        });
+        let edges = (0..40).map(|i| {
+            let corner = Vec2::new((i * 3) as f32, (i * 5 % 109) as f32) * SURVEY_CELL
+                - Vec2::splat(HALF_SIZE);
+            // Every other point half a cell along, on an edge and not a corner.
+            corner + Vec2::X * (i % 2) as f32 * SURVEY_CELL * 0.5
+        });
+        for at in grid.chain(edges) {
+            let mut old = vec![false; SURVEY_CELLS * SURVEY_CELLS];
+            old_survey(&mut old, at);
+            let mut survey = blank_survey();
+            survey.reveal_around(at.to_array(), SURVEY_RANGE);
+            assert!(survey.cells().eq(old), "around {at}");
+        }
     }
 }

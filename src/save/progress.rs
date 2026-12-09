@@ -5,7 +5,7 @@ use std::fmt::Write;
 
 use bevy::prelude::*;
 
-use crate::world::{Explored, MapMarks, MapStrokes, SitesFound, baked_spot, resolve_prop};
+use crate::world::{MapMarks, MapStrokes, SitesFound, baked_spot, resolve_prop, survey_from_cells};
 use crate::zone::carry::{Placed, PlacedProps};
 use crate::zone::collect::{Claimed, Collectible, Hoard};
 use crate::zone::dropped::Dropped;
@@ -304,7 +304,7 @@ impl Progress {
                     .filter_map(|index| index.parse().ok())
                     .collect(),
             ),
-            None => Explored::from_cells(surveyed.clone())
+            None => survey_from_cells(surveyed.clone())
                 .map(|explored| SitesFound::surveyed(&explored))
                 .unwrap_or_default(),
         };
@@ -727,7 +727,7 @@ pub(crate) fn sample() -> Progress {
         chapter_four: false,
         finished: [1].into(),
         saved_at: 1_764_500_000,
-        surveyed: Explored::default().cells().map(|_| false).collect(),
+        surveyed: crate::world::new_survey().cells().map(|_| false).collect(),
         remains: sample_remains(),
         bald_impacts: BaldImpacts::default(),
         nuts: NutPouch::default(),
@@ -968,7 +968,7 @@ mod tests {
         let old = saved.to_text().replace("sites\n", "");
         assert!(!old.contains("sites"));
         let read = Progress::from_text(&old).expect("an old save loads");
-        let all = SitesFound::surveyed(&Explored::from_cells(saved.surveyed).expect("a survey"));
+        let all = SitesFound::surveyed(&survey_from_cells(saved.surveyed).expect("a survey"));
         assert!(!all.0.is_empty());
         assert_eq!(read.sites, all);
     }
@@ -983,7 +983,7 @@ mod tests {
         assert!(Progress::from_text(&text.replace("surveyed 0", "surveyed x")).is_none());
         let cut = &text[..text.len() / 2];
         let restored = Progress::from_text(cut).map(|progress| progress.surveyed);
-        assert!(restored.is_none_or(|cells| Explored::from_cells(cells).is_none()));
+        assert!(restored.is_none_or(|cells| survey_from_cells(cells).is_none()));
     }
 
     #[test]

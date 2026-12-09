@@ -21,10 +21,11 @@ use gt_camera::{
     OrbitCameraPlace, OrbitCameraPlugin, OrbitCameraSystems, OrbitControls, PanKeys, ZoomPitch,
 };
 use gt_gpu::GpuQuality;
+use gt_map::map_closed;
 
 use crate::render::{BALANCED, LADDER};
 use crate::states::{CutScene, InGamePhase, InventoryView};
-use crate::ui::{MapArrows, MapOverlay, map_is_open};
+use crate::ui::MapArrows;
 use crate::world::{CAMERA_FAR, StreamAnchor, TERRAIN_HALF_SIZE, Terrain, ViewFocus};
 
 use super::move_player;
@@ -208,14 +209,15 @@ pub(super) fn add_camera(app: &mut App) {
         OrbitCameraSystems.run_if(in_state(InGamePhase::Running)),
     )
     .configure_sets(Update, OrbitCameraMouse.run_if(in_state(CutScene::Off)))
-    // The open map owns the arrows (`map_closed`), and the slide and this
-    // roam are ordered after the same toggle (`ui::MapArrows`), so a held
-    // arrow slides the map or roams the camera in a frame, never both.
+    // The open map owns the arrows (`map_closed`), and its slide and this
+    // roam are ordered after the same toggle (`ui::MapArrows`, as `aim_focus`
+    // is below), so all read the open state M has just settled: a held arrow
+    // slides the map or roams the camera in a frame, never both.
     .configure_sets(
         Update,
         OrbitCameraPan
             .run_if(in_state(CutScene::Off))
-            .run_if(map_closed)
+            .run_if(map_closed())
             .after(MapArrows),
     )
     .configure_sets(Update, OrbitCameraPlace.run_if(in_state(CutScene::Off)))
@@ -239,7 +241,7 @@ pub(super) fn add_camera(app: &mut App) {
             .before(OrbitCameraPan)
             .run_if(in_state(CutScene::Off))
             .run_if(in_state(InGamePhase::Running))
-            .run_if(map_closed),
+            .run_if(map_closed()),
     )
     .add_systems(Update, settle_roam.in_set(OrbitCameraAdjust))
     .add_systems(
@@ -269,16 +271,6 @@ pub(super) fn add_camera(app: &mut App) {
             .after(OrbitCameraPlace)
             .run_if(in_state(InGamePhase::Running)),
     );
-}
-
-/// The open map owns the arrow keys (M, `ui/map_view.rs::scroll_map`), so the
-/// roam stands down behind it: this is the pans' run condition, and it is half
-/// of the one rule that keeps a held arrow from moving both the map and the
-/// camera; the other half is the ordering of the pans and `aim_focus` after the
-/// map's own key systems (`ui::MapArrows`), so all read the open state the M
-/// toggle has just settled in the same frame.
-pub(super) fn map_closed(maps: Query<&Visibility, With<MapOverlay>>) -> bool {
-    !map_is_open(maps)
 }
 
 /// Keeps the arrow keys to the carried list while it is open (`ui/inventory.rs`
@@ -447,9 +439,9 @@ mod tests {
 
     use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
     use bevy::time::TimeUpdateStrategy;
+    use gt_map::{FullMapOpen, FullMapView, MapView};
 
     use super::*;
-    use crate::ui::map_view::MapView;
     use crate::world::BASE;
 
     /// A minimum app for the camera's own systems: the crate's rig, the ground,
@@ -641,10 +633,7 @@ mod tests {
     }
 
     fn map_open(app: &mut App) -> bool {
-        let world = app.world_mut();
-        let mut maps = world.query_filtered::<&Visibility, With<MapOverlay>>();
-        maps.single(world)
-            .is_ok_and(|shown| *shown != Visibility::Hidden)
+        app.world().contains_resource::<FullMapOpen>()
     }
 
     /// Holds the key down, as the keyboard's repeat keeps it.
@@ -672,7 +661,7 @@ mod tests {
         roam: &mut Option<Vec2>,
     ) -> (bool, bool) {
         app.update();
-        let now = *app.world().resource::<MapView>();
+        let now = app.world().resource::<FullMapView>().0;
         let slid = now != *view;
         *view = now;
         let now = free_focus(app, camera);
@@ -686,18 +675,18 @@ mod tests {
 
     /// A view zoomed in from the painted map and centred, away from the sheet's
     /// edges, so a few frames of slide have room to move.
-    fn centred_zoom() -> MapView {
-        MapView {
-            zoom: 2.0,
-            center: Vec2::splat(0.5),
-        }
+    fn centred_zoom(app: &App) -> MapView {
+        let mut view = app.world().resource::<FullMapView>().0;
+        view.zoom = 2.0;
+        view.centre = [0.5; 2];
+        view
     }
 
     #[test]
     fn a_held_arrow_slides_the_map_opening_and_roams_the_frame_it_closes_but_never_both() {
         let (mut app, camera) = map_and_roam_app();
-        let mut view = centred_zoom();
-        app.insert_resource(view);
+        let mut view = centred_zoom(&app);
+        app.insert_resource(FullMapView(view));
         let mut roam = None;
         assert!(!map_open(&mut app), "the map starts closed");
         hold(&mut app, KeyCode::ArrowRight);
@@ -769,8 +758,8 @@ mod tests {
     #[test]
     fn a_pause_freezes_the_open_maps_slide_and_resuming_carries_it_on() {
         let (mut app, camera) = map_and_roam_app();
-        let mut view = centred_zoom();
-        app.insert_resource(view);
+        let mut view = centred_zoom(&app);
+        app.insert_resource(FullMapView(view));
         let mut roam = None;
         hold(&mut app, KeyCode::ArrowRight);
         hold(&mut app, KeyCode::KeyM);
@@ -798,7 +787,7 @@ mod tests {
         assert!(slid, "the resumed map slides again");
         assert!(!roamed, "still behind the open map");
         assert!(
-            view.center.x > rested.center.x,
+            view.centre[0] > rested.centre[0],
             "east, from {rested:?} to {view:?}"
         );
     }

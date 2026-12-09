@@ -1160,13 +1160,13 @@ flowchart LR
 ```
 
 - `survey_around_stalker` (`places.rs:289-304`, Running) re-surveys when the
-  stalker enters a new 32 m cell; `Explored::survey` (`:267`) marks cells
-  within `SURVEY_RANGE` 150 m.
-- Harmont is always surveyed: `Explored::with_harmont` (`:259`), called by
-  `default` and `from_cells`, marks every cell from the Perimeter wall's
+  stalker enters a new 32 m cell; `Explored` is `gt_map`'s `MapSurvey`, and its
+  `reveal_around` marks cells within `SURVEY_RANGE` 150 m.
+- Harmont is always surveyed: `see_harmont`, called by `new_survey` and
+  `survey_from_cells`, marks every cell from the Perimeter wall's
   column (`PERIMETER_X` 700 m) east, so a new game and a save from before
   that rule both open with the home side clear and only the Zone shrouded.
-- The native `--survey-all` playtest aid fills every cell (`Explored::survey_all`,
+- The native `--survey-all` playtest aid fills every cell (`MapSurvey::reveal_all`,
   `survey_all_cells` in `playtest_aid.rs`, PostUpdate after `RestoreProgress`, so
   a `--continue` or a load in place cannot undo it; `resource_exists_and_changed`
   is its one survey condition, because Bevy runs every `run_if` and
@@ -2253,7 +2253,7 @@ settings. Roadside's own half:
   when it closes; the middle drag and the edge pan still roam meanwhile, as
   before. The pans' run condition `map_closed` stops them whole while the M map
   is open, which owns the arrows
-  (`ui/map_view.rs::scroll_map`), and they are ordered after the map's own key
+  (`gt_map`'s slide), and they are ordered after the map's own key
   systems (`ui::MapArrows`) so both read the open state the M toggle just
   settled: the opening frame slides the map, the closing one roams the camera.
   `MapArrows` itself stands down for a whole cut scene
@@ -2926,8 +2926,8 @@ frame; the precalculate-once inventory lists it as not baked yet.
 
 | System | Schedule, gate | Writes |
 |---|---|---|
-| `spawn_hud`, `spawn_locator`, `spawn_map` | OnEnter(InGame) | HUD nodes, the ring mesh, the map overlay |
-| `toggle_map` -> `update_map` -> `fly_map_birds` | Update, Running | Map marker and fog texture |
+| `spawn_hud`, `spawn_locator`, `dress_map` | OnEnter(InGame) | HUD nodes, the ring mesh, the game's layers on `gt_map`'s full map |
+| `toggle_map` -> `update_map` -> `fly_map_birds` | Update, Running | Map open state, marker and birds |
 | `update_hud_stats`, `update_hud_weather` | Update, Running | Zone counters, clock and weather line |
 | `update_fps`, `update_hud_position` | Update, InGame (also paused) | Upper-right FPS and X/Y/Z |
 | `update_vehicle_prompt`, `hide_hint_under_map`, `update_rescue_panel`, `update_artifact_readout`, `update_free_camera_banner`, `show_saved_notice`, `show_taken_notice`, `layout_bottom_hud`, `update_tooltip`, `update_locator` | PostUpdate, InGame | Prompts, readouts, the controls hint's visibility, tooltip panel, ring vertices |
@@ -3022,30 +3022,32 @@ and hint-line behaviour is unchanged.
 `doc/Roadside_map.jpg` carried at `PAINTED_AT` and the rest drawn from the
 terrain dump by `tools/bake_world_map.py`) with a
 108 x 108 fog image, one texel per 32 m survey cell, "redrawn only when the map
-opens or the survey grows" (`map.rs:5-7`); opaque because "the UI blends in
-linear light" and any transparency shows the paper (`:23-25`). Opening it does
-not pause the game. Everything on it lies on one `MapSheet` node in a clipping
-`MapFrame`; `MapView` (`ui/map_view.rs`) is the zoom (`ZOOM_MIN` 0.53, the whole world, to 4;
-1 is the painted map filling the frame) and the centre as a share of the sheet, and
-`apply_view` turns it into the sheet's size and offset, so zoom keeps the fog,
-pencil loops, birds and pins aligned. `map_view::scroll_map`, in `Update` inside
-`ui::MapArrows` right after the M toggle, is where the arrows become the map's:
-with the map open and no note being typed it slides the view half the visible
-sheet a second (three times that with Shift, `arrow_slide`; `MapView::slid`
-clamps it to the sheet's edges, and the frame's delta is capped at 0.1 s),
-writing the view only when it moves. It takes no key -- nothing else reads an
+opens or the survey grows"; opaque because "the UI blends in linear light" and
+any transparency shows the paper. Opening it does not pause the game. The map is
+`gt_map`'s full map, configured by `map_plugin` (`ui/map.rs`): everything lies on
+one sheet node in the crate's clipping `FullMapFrame`; its `FullMapView` is the
+zoom (`ZOOM_MIN` 0.53, the whole world, to 4; 1 is the painted map filling the
+frame) and the centre as a share of the sheet, which the crate turns into the
+sheet's size and offset, so zoom keeps the fog, pencil loops, birds and pins
+aligned. The game dresses the crate's nodes (`dress_map`: `FullMapChrome`,
+`SheetLayer`, `MapAnchor`). The crate's slide, in `Update` inside
+`ui::MapArrows` right after the M toggle and the crate's open or close, is where
+the arrows become the map's: with the map open and no note being typed
+(`hold_slide`) it slides the view half the visible sheet a second (three times
+that with Shift, clamped to the sheet's edges, the frame's delta capped at
+0.1 s), writing the view only when it moves. It takes no key -- nothing else reads an
 arrow's `just_pressed` while the map is open in `Running` -- so the map never
 touches `ButtonInput`. A left drag on the sheet no longer slides it; it draws
 with the pen (`ui/map_pen.rs`, below). The camera's roam stands down behind the open map
-(`camera::map_closed`, `OrbitCameraPan`'s run condition) and is ordered after the
+(`gt_map::map_closed`, `OrbitCameraPan`'s run condition) and is ordered after the
 same `MapArrows`, so the same held arrow never does both, and the toggle, the
-slide and the roam agree on the open state in every frame. `map_pins::map_input`
-runs in
-`PreUpdate`
+slide and the roam agree on the open state in every frame. `map_pins::map_follow`
+(drags and the stroke in flight, on the view as the pointer last saw it), the
+crate's wheel zoom and `map_pins::map_press` run in that order in `PreUpdate`
 after `InputSystems` and after `UiSystems::Focus` (where `bevy_ui` writes this
 frame's `RelativeCursorPosition`, which the map reads the pointer through; the
 focus system itself only depends on `InputSystems`, so the order is acyclic):
-with the pointer over the open map it takes the wheel and
+with the pointer over the open map the map takes the wheel and
 the clicks (clearing them from the game's inputs); `capture_note_keys`, chained
 right after it, takes every key while a pin's note is open, including the keys of
 the frame the click opened it, and takes the draft mutably only when a press

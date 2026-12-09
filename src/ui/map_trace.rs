@@ -28,13 +28,16 @@ use bevy::input::mouse::{AccumulatedMouseScroll, MouseButtonInput, MouseScrollUn
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::RelativeCursorPosition;
+use gt_map::{FullMapFrame, FullMapOpen, FullMapView, MapFogLayer, SheetLayer};
 
-use super::map::{MapFog, MapFrame, MapOverlay, MapSheet, MapStalker};
+use super::map::MapStalker;
 use super::map_pins::MapDraft;
-use super::map_view::MapView;
 use crate::player::Player;
 use crate::states::{CutScene, InGamePhase};
-use crate::world::{Explored, MAP_SIZE, MapMarks, MapStrokes, SHEET_SIZE, SitesFound, sheet_pixel};
+use crate::world::{
+    Explored, MAP_SIZE, MapMarks, MapStrokes, SHEET_SIZE, SURVEY_RANGE, SitesFound, new_survey,
+    sheet_pixel,
+};
 
 /// The frame the script runs at, the game's 1/60 s.
 const FRAME: Duration = Duration::from_nanos(16_666_667);
@@ -50,7 +53,7 @@ fn map_app() -> App {
     let world = app.world_mut();
     start_survey(world);
     let frame = world
-        .query_filtered::<Entity, With<MapFrame>>()
+        .query_filtered::<Entity, With<FullMapFrame>>()
         .single(world)
         .expect("the map's frame");
     world.entity_mut(frame).insert((
@@ -67,7 +70,7 @@ fn map_app() -> App {
 /// Puts the pointer on the map's frame at `share` of it (0..1 across and
 /// down), or off it.
 fn point(world: &mut World, share: Option<Vec2>) {
-    let mut cursors = world.query_filtered::<&mut RelativeCursorPosition, With<MapFrame>>();
+    let mut cursors = world.query_filtered::<&mut RelativeCursorPosition, With<FullMapFrame>>();
     let mut cursor = cursors.single_mut(world).expect("the map's pointer");
     cursor.cursor_over = share.is_some();
     // Bevy measures it from the node's middle.
@@ -76,32 +79,37 @@ fn point(world: &mut World, share: Option<Vec2>) {
 
 /// Whether the map is open.
 fn open_state(world: &mut World) -> bool {
-    let mut maps = world.query_filtered::<&Visibility, With<MapOverlay>>();
-    *maps.single(world).expect("the map") != Visibility::Hidden
+    world.contains_resource::<FullMapOpen>()
 }
 
 /// The view: the zoom, and the sheet's share at the frame's middle.
 fn view_of(world: &mut World) -> (f32, Vec2) {
-    let view = world.resource::<MapView>();
-    (view.zoom, view.center)
+    let view = world.resource::<FullMapView>().0;
+    (view.zoom, Vec2::from_array(view.centre))
 }
 
 /// The sheet's node, scaled and slid inside the frame.
 fn sheet_node(world: &mut World) -> Node {
-    let mut sheets = world.query_filtered::<&Node, With<MapSheet>>();
-    sheets.single(world).expect("the map's sheet").clone()
+    // The crate's sheet is the parent of the layers the game draws on.
+    let sheet = world
+        .query::<(&ChildOf, &SheetLayer)>()
+        .iter(world)
+        .find(|(_, layer)| **layer == SheetLayer::OverFog)
+        .map(|(sheet, _)| sheet.parent())
+        .expect("the sheet's layers");
+    world.get::<Node>(sheet).expect("the map's sheet").clone()
 }
 
 /// The fog image's bytes.
 fn fog_bytes(world: &mut World) -> Option<Vec<u8>> {
-    let mut fogs = world.query_filtered::<&ImageNode, With<MapFog>>();
+    let mut fogs = world.query_filtered::<&ImageNode, With<MapFogLayer>>();
     let fog = fogs.single(world).ok()?.image.clone();
     world.resource::<Assets<Image>>().get(&fog)?.data.clone()
 }
 
 /// The survey as a new game starts it.
 fn start_survey(world: &mut World) {
-    world.insert_resource(Explored::default());
+    world.insert_resource(new_survey());
 }
 
 /// The stalker at `at`, who surveys around there (the world plugin's own
@@ -110,7 +118,9 @@ fn reveal(world: &mut World, at: Vec2) {
     let mut stalkers = world.query_filtered::<&mut Transform, With<Player>>();
     let mut stalker = stalkers.single_mut(world).expect("the stalker");
     stalker.translation = Vec3::new(at.x, 0.0, at.y);
-    world.resource_mut::<Explored>().survey(at);
+    world
+        .resource_mut::<Explored>()
+        .reveal_around(at.to_array(), SURVEY_RANGE);
 }
 
 // --- the script ---

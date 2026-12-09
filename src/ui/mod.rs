@@ -12,10 +12,9 @@ mod map_pen;
 mod map_pins;
 #[cfg(test)]
 mod map_trace;
-pub(crate) mod map_view;
 mod menu_keys;
 pub(crate) use inventory::{Chosen, thing_to_throw};
-pub(crate) use map::{MapOverlay, map_is_open};
+pub(crate) use map::map_is_open;
 pub(crate) use map_pins::MapDraft;
 mod pause;
 mod saves;
@@ -28,10 +27,10 @@ pub(crate) use settings::settings_plugin;
 
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::diagnostic::{Diagnostic, DiagnosticsStore, FrameTimeDiagnosticsPlugin};
-use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
 use gt_cutscene::CutsceneSystems;
+use gt_map::FullMapOpen;
 
 use crate::audio::AudioMode;
 use crate::player::{
@@ -39,10 +38,8 @@ use crate::player::{
     vehicle::{Driving, Seat},
 };
 use crate::save::Saved;
-use crate::states::{AppState, CutScene, InGamePhase, InputCapture};
-use crate::world::{
-    ArtifactDisplay, Errand, MapMarks, MapStrokes, RescueMenu, Sky, Weather, WorldClock,
-};
+use crate::states::{AppState, CutScene, InGamePhase};
+use crate::world::{ArtifactDisplay, Errand, RescueMenu, Sky, Weather, WorldClock};
 use crate::zone::artifacts::ARTIFACTS;
 use crate::zone::collect::{Collected, Collectible, Hoard, PickupRefused};
 use crate::zone::dropped::Laid;
@@ -55,11 +52,11 @@ const ARTIFACT_READ_RANGE: f32 = 3.2;
 
 /// The keyboard the open map owns: the M toggle, then the arrows' slide, in
 /// that order. The camera's roam is ordered after the set
-/// (`player::camera::map_closed` gates it as well), so the toggle, the slide
+/// (`gt_map::map_closed` gates it as well), so the toggle, the slide
 /// and the roam all read the same open state in one frame: the frame the map
 /// opens slides, the frame it closes roams, and no frame does both or neither.
 /// The set stands down for a whole cut scene (`MapArrows.run_if`,
-/// `UiPlugin::build`), the frame one begins and the frame a paused one is
+/// `map::add_map`), the frame one begins and the frame a paused one is
 /// resumed included: in both, the scene's `PreUpdate` swallow has not run, so
 /// its M and arrows would otherwise reach `Update`.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
@@ -179,73 +176,9 @@ impl Plugin for UiPlugin {
         ))
         .add_systems(
             OnEnter(AppState::InGame),
-            (spawn_hud, locator::spawn_locator, map::spawn_map),
+            (spawn_hud, locator::spawn_locator),
         )
-        .add_systems(OnExit(AppState::InGame), (despawn_hud, map::despawn_map))
-        .init_resource::<map_view::MapView>()
-        .init_resource::<map_pins::MapDraft>()
-        .init_resource::<MapMarks>()
-        .init_resource::<map_pen::MapPen>()
-        .init_resource::<MapStrokes>()
-        // The pointer and the note's keys, before anything in `Update` reads
-        // them; the slide follows the toggle in `Update` (`MapArrows`).
-        // Ordered after `UiSystems::Focus` as well as the input: that is where
-        // `bevy_ui` writes `RelativeCursorPosition` from this frame's mouse
-        // position, and the map reads the pointer through it - an order that
-        // let a click land in the frame before the move would judge the
-        // pointer where it was last frame (onto a swatch and off a stroke). No
-        // cycle: `ui_focus_system` is only `.after(InputSystems)` and reads
-        // nothing the map writes.
-        .add_systems(
-            PreUpdate,
-            (
-                map_pins::map_input.run_if(in_state(InGamePhase::Running)),
-                // Drain physical digit releases even during a pause or load.
-                map_pins::capture_note_keys.in_set(InputCapture),
-            )
-                .chain()
-                .after(InputSystems)
-                .after(UiSystems::Focus),
-        )
-        .add_systems(
-            Update,
-            (
-                map::toggle_map.in_set(MapArrows),
-                map_view::scroll_map.in_set(MapArrows),
-                // Right after the toggle: the frame the map closes commits the
-                // stroke it interrupted, and Backspace takes back the last
-                // kept one. Both read the open state this frame settled.
-                map_pen::end_pen,
-                map_pen::undo_stroke,
-                map::update_map,
-                map::cover_sites,
-                map::pencil_found,
-                map::fly_map_birds,
-                map_view::apply_view,
-                map_pen::draw_strokes,
-                map_pins::draw_pins,
-                map_pen::draw_swatches,
-            )
-                .chain()
-                .run_if(in_state(InGamePhase::Running)),
-        )
-        .add_systems(
-            PostUpdate,
-            map_pins::place_notes
-                .before(UiSystems::Layout)
-                .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
-        )
-        // A cut scene has the screen, and two frames leave its own input
-        // swallow (`story::cutscene::swallow_input`) behind: the frame one
-        // begins (its `PreUpdate` still saw `CutScene::Off`) and the frame a
-        // paused one resumes (the swallow does not run while paused). In both,
-        // M and a held arrow reach `Update`, after `OnEnter(CutScene::Playing)`
-        // has closed the map (`map::close_map`). Gated here, exactly the M
-        // toggle and the arrow slide stand down for the whole scene -- the
-        // toggle could otherwise reopen the map during it (older than the
-        // slide) and the slide would carry a held arrow through it -- and
-        // nothing else about the map changes.
-        .configure_sets(Update, MapArrows.run_if(in_state(CutScene::Off)))
+        .add_systems(OnExit(AppState::InGame), despawn_hud)
         .add_systems(
             Update,
             (update_hud_stats, update_hud_weather).run_if(in_state(InGamePhase::Running)),
@@ -306,16 +239,9 @@ impl Plugin for UiPlugin {
             OnExit(InGamePhase::Dead),
             (death::restore_colour, restore_other_ui),
         )
-        .add_systems(
-            OnEnter(CutScene::Playing),
-            (hide_hud, map::close_map, map_pen::end_stroke_any),
-        )
-        .add_systems(OnExit(CutScene::Playing), show_hud)
-        // The pause menu and the death splash take the screen from the map,
-        // which may still show underneath: a stroke in flight ends there, with
-        // the button still down, never to be resumed by it.
-        .add_systems(OnEnter(InGamePhase::Paused), map_pen::end_stroke_any)
-        .add_systems(OnEnter(InGamePhase::Dead), map_pen::end_stroke_any);
+        .add_systems(OnEnter(CutScene::Playing), hide_hud)
+        .add_systems(OnExit(CutScene::Playing), show_hud);
+        map::add_map(app);
     }
 }
 
@@ -904,10 +830,10 @@ pub(super) fn controls_hint_shows(map_open: bool) -> bool {
 
 /// Shows the HUD's controls hint, and hides it under the open map.
 fn hide_hint_under_map(
-    maps: Query<&Visibility, With<MapOverlay>>,
-    mut hint: Query<&mut Visibility, (With<HudControls>, Without<MapOverlay>)>,
+    open: Option<Res<FullMapOpen>>,
+    mut hint: Query<&mut Visibility, With<HudControls>>,
 ) {
-    let wanted = if controls_hint_shows(map_is_open(maps)) {
+    let wanted = if controls_hint_shows(map_is_open(open)) {
         Visibility::Inherited
     } else {
         Visibility::Hidden
@@ -1222,6 +1148,7 @@ pub(crate) mod tests {
     use bevy::time::TimeUpdateStrategy;
     use bevy::ui::{CalculatedClip, UiSystems, update::update_clipping_system};
     use bevy::window::PrimaryWindow;
+    use gt_map::{FullMapFrame, FullMapView, MapView};
 
     use super::*;
     use crate::assets::gpu_scans::GpuScans;
@@ -1297,8 +1224,9 @@ pub(crate) mod tests {
         .add_message::<ThrowRefused>()
         .add_message::<Unloaded>()
         .add_message::<Retrieved>()
-        .add_message::<LockerFull>()
-        .add_plugins(UiPlugin);
+        .add_message::<LockerFull>();
+        map::add_map_needs(&mut app);
+        app.add_plugins(UiPlugin);
 
         if size.is_some() {
             // Actual Bevy UI/text layout, without a renderer or OS window.
@@ -1346,7 +1274,13 @@ pub(crate) mod tests {
             GlobalTransform::IDENTITY,
         ));
         app.world_mut().spawn((window, PrimaryWindow));
-        for _ in 0..4 {
+        app.update();
+        // This app starts in the game, so the map was dressed before the
+        // crate's `Startup` spawned it; the game starts on the loading screen.
+        app.world_mut()
+            .run_system_once(map::dress_map)
+            .expect("the map's dressing");
+        for _ in 0..3 {
             app.update();
         }
         app
@@ -1927,7 +1861,7 @@ pub(crate) mod tests {
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .reset(KeyCode::KeyM);
-        assert!(shown::<map::MapOverlay>(&mut app), "map opened");
+        assert!(shown::<FullMapFrame>(&mut app), "map opened");
 
         app.world_mut().write_message(Died {
             who: Who::Stalker,
@@ -1943,7 +1877,7 @@ pub(crate) mod tests {
         assert!(!hud_line::<RescuePanel>(&mut app).1, "no rescue prompt");
         assert!(!hud_line::<VehiclePrompt>(&mut app).1, "no vehicle prompt");
         assert!(!hud_line::<HudControls>(&mut app).1, "no controls prompt");
-        assert!(!shown::<map::MapOverlay>(&mut app), "map steps aside");
+        assert!(!shown::<FullMapFrame>(&mut app), "map steps aside");
         assert!(!displayed(app.world(), grid), "other UI steps aside");
         assert!(
             shown::<death::DeathSplash>(&mut app),
@@ -1974,7 +1908,7 @@ pub(crate) mod tests {
             !hud_line::<HudControls>(&mut app).1,
             "the hint stays under the map the respawn reopened"
         );
-        assert!(shown::<map::MapOverlay>(&mut app), "map can be used again");
+        assert!(shown::<FullMapFrame>(&mut app), "map can be used again");
         assert!(displayed(app.world(), grid));
         assert_eq!(
             app.world().get::<Node>(grid).expect("grid").display,
@@ -2028,17 +1962,14 @@ pub(crate) mod tests {
         assert!(hud_line::<RescuePanel>(&mut app).1, "scene ended");
     }
 
-    /// Whether the Harmont map shows, read straight from its own visibility.
+    /// Whether the Harmont map is open.
     fn map_open(app: &mut App) -> bool {
-        let world = app.world_mut();
-        let mut maps = world.query_filtered::<&Visibility, With<map::MapOverlay>>();
-        maps.single(world)
-            .is_ok_and(|shown| *shown != Visibility::Hidden)
+        app.world().contains_resource::<FullMapOpen>()
     }
 
     /// Where the map's view looks: a share of the whole sheet.
-    fn map_view_state(app: &App) -> map_view::MapView {
-        *app.world().resource::<map_view::MapView>()
+    fn map_view_state(app: &App) -> MapView {
+        app.world().resource::<FullMapView>().0
     }
 
     /// A fresh press of `key` as the frame's only new one: nothing here clears
@@ -2135,10 +2066,7 @@ pub(crate) mod tests {
         // This app has the real `UiPlugin` and no `swallow_input` at all,
         // which is that frame at its worst.
         let mut app = hud_app();
-        app.insert_resource(map_view::MapView {
-            zoom: 2.0,
-            center: Vec2::splat(0.5),
-        });
+        app.insert_resource(FullMapView(MapView::new(map::SPAN, 2.0, [0.5; 2])));
         let start = map_view_state(&app);
         press_key(&mut app, KeyCode::ArrowRight);
         press_key(&mut app, KeyCode::KeyM);
@@ -2211,7 +2139,7 @@ pub(crate) mod tests {
             "the map opens again once the scene ends"
         );
         assert!(
-            map_view_state(&app).center.x > rested.center.x,
+            map_view_state(&app).centre[0] > rested.centre[0],
             "and the held arrow slides it again, from {rested:?} to {:?}",
             map_view_state(&app)
         );

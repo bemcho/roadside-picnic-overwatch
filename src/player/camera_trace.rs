@@ -34,6 +34,7 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorOptions, PrimaryWindow, WindowResolution};
+use gt_map::FullMapOpen;
 
 use super::Player;
 use super::camera::{
@@ -42,7 +43,6 @@ use super::camera::{
 };
 use super::vehicle::Driving;
 use crate::states::{AppState, CutScene, InGamePhase};
-use crate::ui::MapOverlay;
 use crate::world::{BASE, Terrain};
 
 /// The frame the script runs at, the game's 1/60 s.
@@ -352,7 +352,6 @@ struct Cast {
     camera: Entity,
     ears: Entity,
     window: Entity,
-    map: Entity,
 }
 
 /// An app with the camera's real systems and the world they run in.
@@ -398,7 +397,6 @@ fn camera_app() -> App {
         PrimaryWindow,
         CursorOptions::default(),
     ));
-    app.world_mut().spawn((MapOverlay, Visibility::Hidden));
     app
 }
 
@@ -409,7 +407,6 @@ fn cast(world: &mut World) -> Cast {
         camera: single_entity::<OrbitCamera>(world, "the orbit camera"),
         ears: single_entity::<Ears>(world, "the ears"),
         window: single_entity::<PrimaryWindow>(world, "the primary window"),
-        map: single_entity::<MapOverlay>(world, "the map"),
     }
 }
 
@@ -481,12 +478,10 @@ fn apply_input(world: &mut World, cast: &Cast, plan: &Plan) {
     {
         window.set_cursor_position(Some(at));
     }
-    if let Some(mut visibility) = world.get_mut::<Visibility>(cast.map) {
-        *visibility = if plan.map {
-            Visibility::Visible
-        } else {
-            Visibility::Hidden
-        };
+    if plan.map {
+        world.insert_resource(FullMapOpen);
+    } else {
+        world.remove_resource::<FullMapOpen>();
     }
 }
 
