@@ -57,8 +57,8 @@ mod adapter {
         bind_feet, contact_weight, solve_leg, solve_two_link, swing_lift,
     };
     use crate::player::animation::{Gait, Rig, advance_stride_phase};
-    pub(crate) use crate::render::SeenRigs;
-    use crate::render::{freeze_unseen_rigs, note_seen_rigs};
+    pub(crate) use gt_anim::SeenRigs;
+    use gt_anim::{freeze_unseen_rigs, note_seen_rigs};
 
     pub fn advance(phase: f32, gait: Gait, displacement: Vec2, forward: Vec2) -> f32 {
         advance_stride_phase(phase, gait, displacement, forward)
@@ -126,11 +126,11 @@ mod adapter {
     }
 
     pub fn is_seen(rigs: &SeenRigs, player: Entity) -> bool {
-        rigs.seen.contains(&player)
+        rigs.is_seen(player)
     }
 
     pub fn mark_seen(rigs: &mut SeenRigs, player: Entity) {
-        rigs.seen.insert(player);
+        rigs.mark_seen(player);
     }
 }
 

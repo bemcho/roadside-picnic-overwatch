@@ -12,10 +12,10 @@ use bevy::gltf::GltfMaterial;
 use bevy::pbr::gltf::standard_material_from_gltf_material;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
+use gt_anim::SeenRigs;
 
 use crate::assets::{PreloadedAssets, TOWNSFOLK, TOWNSFOLK_FAR};
 use crate::player::Player;
-use crate::render::SeenRigs;
 
 use super::collision::{Collider, Pillar, Unclimbable};
 use super::places::{Describe, Place};
@@ -729,14 +729,14 @@ pub(crate) fn share_sight_with_leaders(
     mut rigs: ResMut<SeenRigs>,
 ) {
     for (follower, far) in &followers {
-        if !rigs.seen.contains(&follower) {
+        if !rigs.is_seen(follower) {
             continue;
         }
         let lead = leaders
             .iter()
             .find(|(_, near)| near.pedestrian == far.pedestrian);
         if let Some((leader, _)) = lead {
-            rigs.seen.insert(leader);
+            rigs.mark_seen(leader);
         }
     }
 }
@@ -762,12 +762,12 @@ mod tests {
         let (leader, follower) = pair(&mut world, seen);
         let (hidden_leader, _) = pair(&mut world, unseen);
         let mut rigs = SeenRigs::default();
-        rigs.seen.insert(follower);
+        rigs.mark_seen(follower);
         world.insert_resource(rigs);
         world.run_system_cached(share_sight_with_leaders).unwrap();
         let rigs = world.resource::<SeenRigs>();
-        assert!(rigs.seen.contains(&leader));
-        assert!(!rigs.seen.contains(&hidden_leader));
+        assert!(rigs.is_seen(leader));
+        assert!(!rigs.is_seen(hidden_leader));
     }
     use crate::world::cordon::in_zone;
     use crate::world::{sites, town, traffic_routes};
