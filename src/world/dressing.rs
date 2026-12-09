@@ -606,7 +606,7 @@ impl Plugin for DressingPlugin {
             .add_systems(
                 Update,
                 particles::flutter_leaves
-                    .after(super::weather::blow_wind)
+                    .after(gt_atmos::AtmosSystems::Sky)
                     .run_if(in_state(AppState::InGame))
                     .run_if(resource_exists::<particles::LeafKit>),
             )

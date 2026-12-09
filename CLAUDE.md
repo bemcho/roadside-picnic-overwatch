@@ -373,7 +373,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs` (the trip search and the waypoint order: `gt_path`), `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_input,locator}.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
 | Terrain, roads, ground LODs, terrain textures (the open ground's grass and earth: the swatches in `classic`, the baked `grass` and `soil` sets in `procedural`: `GroundLayers::draw_ground_at`, `assets::ground_maps`, `ground_scale`, `src/surface/bake/sets.rs`); Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material,surface_sync}.rs` (`terrain.rs` keeps the height function, water, colours and `build_grid`'s vertex data; `gt_terrain`'s open ground draws the surface, the patches and the tile geometry), `shaders/terrain.wesl`, `surface/bake/`, `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
-| Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
+| Day/night and weather; Wind; Sky & lighting | `world/sky.rs` (and `gt_atmos`), `world/mod.rs` |
 | Ground fog and clouds | `world/ground_fog.rs`, `ground_fog/`, `shaders/ground_fog.wesl` |
 | Scenery (trees, rocks, reeds, tile streaming), tree falls | `world/{scenery,canopy,tree_fall}.rs` |
 | Plants (weeds, bushes, three LOD tiers) | `world/plants.rs`, `shaders/plant_wind.wesl`, `tools/build_far_plant_lods.py` |
@@ -598,8 +598,8 @@ src/
 ├── audio/           # synthesized ambience, effects, positional creature cues
 ├── player/          # stalker, animation, camera, orders/pathfinding, vehicle
 ├── render/          # renderer tuning (CPU light clustering, unseen rigs' animation)
-├── surface/         # procedural surfaces: the wet model's ramps (water.rs: `Ramp`, `level`) and,
-│                    #   in assets/shaders/surface/wet.wesl, its hollows; as an ignored test only, the
+├── surface/         # procedural surfaces: the wet model's hollows (assets/shaders/surface/wet.wesl; its
+│                    #   ramps are `gt_atmos`'s `Ramp`, `level`); as an ignored test only, the
 │                    #   bake of the surface maps (bake/; tools/encode_surface_maps.py)
 ├── zone/            # anomalies and their tells, nuts, the marked road, the Garage's
 │                    #   spots, Chapter 4's hazards and the crater seal, the saved
@@ -719,8 +719,11 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 `git = "https://github.com/bemcho/rust-game-template"` at one shared `rev`
 (`Cargo.toml` is the one place the value lives; the template tags each pin
 `roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-09-9`).
-The pin also carries `gt_anim`, `gt_atmos`, `gt_surface` and `gt_vfx` (in `[dependencies]`, not
+The pin also carries `gt_anim`, `gt_surface` and `gt_vfx` (in `[dependencies]`, not
 native-only): Roadside has not adopted them yet and uses none of them.
+`gt_atmos` owns the clock, the sun and moon, the climate, the wind, the water on the
+ground and the sky's light (`world/sky.rs` keeps the numbers, the sky's spawn and
+the T key; `world/atmos_trace.rs` is the golden trace that proves the swap bit for bit).
 `gt_settings` owns the
 settings file, the window, the volume channels and the settings screen
 (`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer

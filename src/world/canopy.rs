@@ -903,10 +903,7 @@ mod tests {
             .insert_resource(crate::world::Weather::default())
             .init_resource::<Wind>()
             .init_resource::<gt_atmos::Atmos>()
-            .add_systems(
-                Update,
-                (super::super::weather::blow_wind, update_canopy_motion).chain(),
-            );
+            .add_systems(Update, (gt_atmos::blow_wind, update_canopy_motion).chain());
         let camera = app
             .world_mut()
             .spawn((PlayerCamera, Transform::IDENTITY))

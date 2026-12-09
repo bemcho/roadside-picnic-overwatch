@@ -47,13 +47,13 @@ mod adapter {
     use bevy::pbr::DistanceFog;
     use bevy::prelude::*;
     use bevy::time::TimeUpdateStrategy;
+    use gt_atmos::{AtmosPlugin, AtmosSystems, SkyCamera, SkyMoon, SkySun};
 
     use crate::player::PlayerCamera;
 
     use super::super::ground_fog::camera_distance_fog;
-    use super::super::sky::atmos;
-    use super::super::weather;
-    use super::super::{Moon, Sun, Weather, Wind, WorldClock, indoors, spawn_sky};
+    use super::super::sky::{self, atmos};
+    use super::super::{Weather, Wind, WorldClock, indoors};
     use super::{Conditions, FRAME, LightRow, Snapshot, Water};
 
     /// The weather a `weather` resource holds, as plain numbers.
@@ -114,34 +114,29 @@ mod adapter {
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<ScatteringMedium>()
             .init_resource::<ButtonInput<KeyCode>>()
-            .insert_resource(atmos())
             .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
+            .add_plugins(AtmosPlugin::new(atmos()))
             .add_observer(indoors::go_indoors)
             .add_observer(indoors::go_outdoors)
-            .add_systems(
-                Update,
-                (
-                    weather::advance_clock,
-                    weather::blow_wind,
-                    weather::light_the_sky,
-                )
-                    .chain(),
-            );
+            .add_systems(Update, sky::set_clock_rate.before(AtmosSystems::Sky));
         app
     }
 
     /// Starts the clock and spawns the sun and the moon, as entering the game does.
     pub(super) fn start(world: &mut World) {
         world
-            .run_system_once(weather::start_clock)
+            .run_system_once(gt_atmos::start_clock)
             .expect("the clock starts");
-        world.run_system_once(spawn_sky).expect("the sky spawns");
+        world
+            .run_system_once(sky::spawn_sky)
+            .expect("the sky spawns");
     }
 
     /// The camera the sky lights.
     pub(super) fn camera() -> impl Bundle {
         (
             PlayerCamera,
+            SkyCamera,
             Exposure { ev100: 13.0 },
             camera_distance_fog(),
             Transform::default(),
@@ -210,8 +205,8 @@ mod adapter {
             seconds: wind.seconds,
             water: water_of(&weather, clock),
             daylight: atmos().daylight(&clock),
-            sun: lamp::<Sun>(world),
-            moon: lamp::<Moon>(world),
+            sun: lamp::<SkySun>(world),
+            moon: lamp::<SkyMoon>(world),
             ev100,
             fog: [haze.red, haze.green, haze.blue, haze.alpha],
             glow: [glow.red, glow.green, glow.blue, glow.alpha],

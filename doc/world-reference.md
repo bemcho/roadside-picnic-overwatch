@@ -587,7 +587,7 @@ the stalker stands still.
   where `Wetlands::deepest` (the deepest water any ground there could hold)
   is not positive, so it is cheap everywhere but the pools, the lake and the
   coast.
-- **Day/night and weather** (`src/world/weather.rs`): a 24-minute day (hold T to
+- **Day/night and weather** (`gt_atmos`; `src/world/sky.rs` gives it this game's numbers, spawns the sun, the moon and the atmosphere, and sets the T key's rate): a 24-minute day (hold T to
   time-lapse) moves the sun and a full moon (a second, dim `DirectionalLight` with
   its own disk) by solar geometry; whichever is up casts shadows, and exposure
   eases from EV 13 by day to EV 9 at night. Every week (days 7w to 7w+6 of the
@@ -599,12 +599,12 @@ the stalker stands still.
   are clear (60%) or humid; the first day is always humid. Temperature follows the sun (coldest at 05:00); relative humidity
   comes from the day's dew point (Magnus), so it peaks late at night and at dawn,
   or stays high on humid and rainy days. The HUD shows time, temperature,
-  humidity and sky. *Ground water* (`Weather::ground_water`, `GroundWater`):
+  humidity and sky. *Ground water* (`Atmos::ground_water`, `GroundWater`):
   what the surfaces draw of the rain. A rain day starts at midnight; `wet`
   rises over its first 0.5 h and, once the rain stops, is `ground_wetness`
   (which is unchanged: the Zone's tells read it); `puddles` fill over 2 h of
-  rain and drain over 4 h after it (the ramps are `surface::water`, plain
-  Rust: `Ramp { rise_h, drain_h }` and `level`); `raining` is 1 while the sky
+  rain and drain over 4 h after it (the ramps are `gt_atmos`'s,
+  `Ramp { rise_h, drain_h }` and `level`); `raining` is 1 while the sky
   is rain (rain days are on or off for now). A rain day that follows another
   starts wet and full. `world/surface_sync.rs` writes them as `surface_weather`
   (wet, puddles, raining) on the terrain and the hangar shell's materials in
@@ -697,7 +697,7 @@ the stalker stands still.
   (`scenery::unload_stale_tiles`), so crossings don't stall a frame.
   Camera frusta and distance ranges cull scenery detail independently of
   collision and leave the terrain skyline visible.
-- **Wind** (`src/world/weather.rs`, `Wind`): the day's breeze with gusts of
+- **Wind** (`gt_atmos`, `Wind`): the day's breeze with gusts of
   4–10 s that come and go. It leans and stirs the trees, bends the imported weeds and
   bushes in `shaders/plant_wind.wesl` (each vertex by its height above the
   instance's root), sways the nearest plant's full scan from the root, drifts and churns the ground fog,
@@ -4610,11 +4610,11 @@ the stalker stands still.
   rendered CPU measurements compare two separate scene workloads, not the
   cost of injecting ragdolls into the stock Zone.
 
-- **Sky & lighting** (`src/world/mod.rs`, `weather.rs`) use Bevy's physical `Atmosphere` with
-  a `SunDisk` lit at `lux::RAW_SUNLIGHT` and a moon at `MOON_LUX`; the camera runs HDR at
-  `Exposure { ev100: 13.0 }` by day, eased toward 9.0 at night by `light_the_sky`. Tune light
+- **Sky & lighting** (`src/world/sky.rs`, `gt_atmos`) use Bevy's physical `Atmosphere` with
+  a `SunDisk` lit at `lux::RAW_SUNLIGHT` and a moon at the sky's `moon_lux` (1,800); the camera runs HDR at
+  `Exposure { ev100: 13.0 }` by day, eased toward 9.0 at night by `gt_atmos::light_the_sky`. Tune light
   and emissive values in physical units for the daytime exposure, and steer the look with the
-  clock, `HAZE` and the weather rather than adding ambient light.
+  clock, the sky's `density` (`HAZE`) and the weather rather than adding ambient light.
 - **Precompiled textures**: every GLB the game loads embeds GPU block-compressed
   KTX2 textures with full mip chains (sRGB BC7 color, BC5 normals, linear BC7
   data maps), loaded through Bevy's `ktx2` + `zstd_rust` features. Finish every

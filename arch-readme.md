@@ -142,7 +142,9 @@ and writes nothing.
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
 `rev = "dacdda78d6a3f8a92114567263d4670ad4ab3a9c"` (tagged
-`roadside-pin-2026-12-09-9` there, so it stays reachable; `gt_anim`, `gt_atmos`, `gt_surface` and `gt_vfx` are pinned but not adopted yet). `gt_settings` owns
+`roadside-pin-2026-12-09-9` there, so it stays reachable; `gt_anim`, `gt_surface` and `gt_vfx` are pinned but not adopted yet). `gt_atmos` owns the clock, the
+sun and moon, the climate, the wind, the water on the ground and the sky's light (`world/sky.rs` keeps
+the numbers, the sky's spawn and the T key). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
@@ -302,7 +304,7 @@ flowchart LR
 | Terrain | `src/world/terrain.rs`, `hydrology.rs`, `roads.rs` | Deterministic heights, water, road grading and masks |
 | Quarry ramp | `src/world/quarry_ramp.rs`, `ramp_cut.rs`, `assets/shaders/ramp_cut.wesl` | The haul roads down the Quarry rim's pit and the Golden Sphere's crater: per cut scan (`CutScan`), the pillars dropped from its cut corridor (`CutScan::pillars`), and its cut image and `RampCutMaterial` that hide the scan's stone over the road (and, in the core, over its dark generated backdrop) |
 | Golden Sphere | `src/world/golden_sphere.rs`, `golden_sphere/{ferrofluid,mirror,reflection,uhd}.rs`, `assets/shaders/{ferrofluid,golden_sphere}.wesl` | `GoldenSpherePlugin`: the hovering Sphere and its `HoverClock`, the ferrofluid pool (vertex-shader spikes, `Collider`), the six-camera reflection probe (Strong, Exceptional and Ultra GPUs), ray-traced stand-ins (modest GPUs), the streamed UHD scan (Exceptional and Ultra GPUs), `SPHERE_LAYER` |
-| Day/night and weather | `src/world/weather.rs` | `WorldClock`, daily `Weather` (temperature, humidity, fog tendency), sun/moon, exposure |
+| Day/night and weather | `gt_atmos` (the crate), `src/world/sky.rs` (the numbers, the spawn, the T key) | `WorldClock`, daily `Weather` (temperature, humidity, fog tendency), sun/moon, exposure |
 | Ground fog | `src/world/ground_fog.rs`, `ground_fog/{field,render}.rs` | Fog field texture, terrain-hugging raymarch pass with the clouds, the Zone mist on the Zone's map edges and the shroud's smoke, regional distance fog |
 | Places | `src/world/places.rs` | Named places at a point or along a ray, `Describe`, the `Explored` survey grid, `SitesFound` (the Zone sites the stalker came within 10 m of; the map's `SITE_COVERS` hide the rest, never the base map's own marks, `AUTHORED_MARKS`, and every cover must hide all of a painted site's lettering, `SITE_LETTERING`; the Ridge's mark covers its peaks, hill body and foothills to the drawing's last stroke) |
 | Fog of war | `src/world/shroud.rs` | `Shroud` state (V or F7), survey mask texture for the ground fog pass (opaque drifting black smoke, drawn after the sky), culling of shrouded entities |
@@ -703,7 +705,7 @@ tile edge; keep pits and steep relief back from the road (see the quarry rim).
 
 ## Fog and draw distance
 
-`world/weather.rs` runs a 24-minute day. It places the sun and a full moon by
+`gt_atmos` runs a 24-minute day (`world/sky.rs` gives it the numbers). It places the sun and a full moon by
 solar geometry, and hands shadow maps to whichever is above the horizon.
 Exposure eases from EV 13 by day to EV 9 at night. Each day rolls a sky
 (clear, humid, overcast, rain) with its own temperature curve and dew point.
@@ -1301,7 +1303,7 @@ strike, alarm, and impact cues without tying the AI directly to an audio sink.
 
 ## Wind
 
-`weather::Wind` is the day's breeze (`Weather::wind`) with gusts of 4-10 s in
+`gt_atmos::Wind` is the day's breeze (`Weather::wind`) with gusts of 4-10 s in
 about two of every three 24 s slots, veering it a little while they blow.
 `Wind::strength` (about 0.1-0.3 in a breeze, near 1 in a gust) and
 `Wind::seconds` (the flutter clock) drive every consumer:
@@ -2165,19 +2167,21 @@ near and far, and update New Harmont in `doc/world-reference.md`.
 
 ## How to add an environment quantity (pressure, radiation, …)
 
-Weather is a pure function of the clock: `Weather::at(clock)` derives the day
+Weather is a pure function of the clock: `Atmos::weather(&clock)` derives the day
 from a seeded hash and the hour from smooth curves, and only `WorldClock.hours`
 is saved. A new quantity follows the same path, so it is deterministic, needs
-no save change and freezes with the pause.
+no save change and freezes with the pause. A quantity of the day is a field on
+`gt_atmos`'s climate, so it is a change in the template; a quantity of the place
+is a Roadside function of `(Weather, position)`.
 
 | What | Where | Why |
 |---|---|---|
-| The day's setting (a mean, a swing, a seeded offset) | a field on `Day`, set in `Day::of` (per sky like `cloud`, or from a new salt with `lattice_hash`) in `src/world/weather.rs` | days differ from each other but each day replays the same |
-| The value at an hour | `Day::weather` | one formula per quantity, beside temperature and humidity |
-| Midnight blend | the same `lerp` in `Weather::at`'s 22:00-02:00 blend | without it the value jumps at midnight |
+| The day's setting (a mean, a swing, a seeded offset) | a field on the climate's private `Day`, set where it rolls the day (per sky like `cloud`, or from a new salt with `lattice_hash`), in `gt_atmos`'s `climate.rs` (a template change) | days differ from each other but each day replays the same |
+| The value at an hour | the climate's `Day::weather` | one formula per quantity, beside temperature and humidity |
+| Midnight blend | the same `lerp` in `Climate::conditions`'s 22:00-02:00 blend | without it the value jumps at midnight |
 | The current value | a field on `Weather`, documented with its unit | systems already read `Res<Weather>`; a new resource would duplicate the clock |
 | HUD label and units | constants in `src/ui/text.rs` beside `SKY_*`, and an argument to `hud_weather` | localization; `update_hud_weather` (`src/ui/mod.rs`) passes it |
-| Its effects | the consumer's own module: `ground_fog.rs` (fog), `light_the_sky` (light), `turrets/scan.rs` (what the guns see), an anomaly in `src/zone/` | the quantity says nothing about its effects; each owner reads `Weather` |
+| Its effects | the consumer's own module: `ground_fog.rs` (fog), `gt_atmos::light_the_sky` (light), `turrets/scan.rs` (what the guns see), an anomaly in `src/zone/` | the quantity says nothing about its effects; each owner reads `Weather` |
 | A quantity that varies by place, not only time | a pure function of `(Weather, position)` in the module that uses it, like `fog_tendency` | keeps `Weather` one value for the whole map |
 
 Don't:
@@ -2188,8 +2192,9 @@ Don't:
 - brighten the scene with ambient light: steer it with the clock, `HAZE` and
   the weather.
 
-Check with `cargo test world::weather`. Add a test for the new curve, and
-extend `weather_changes_smoothly_across_midnight` to cover it.
+Check with `cargo test -p gt_atmos` in the template and `cargo test world::sky`
+here. Add a test for the new curve, and extend `weather_changes_smoothly_across_midnight`
+(in `gt_atmos`) to cover it.
 Update Day/night and weather in `doc/world-reference.md` and §8.2 of
 `arch-readme-detailed.md`.
 

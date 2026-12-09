@@ -49,7 +49,6 @@ mod tree_fall;
 mod trees;
 mod turrets;
 mod water;
-mod weather;
 mod wildlife;
 
 pub(crate) use base::{ArtifactDisplay, parked_car};
@@ -85,6 +84,7 @@ pub(crate) use golden_sphere::{SPHERE_LAYER, SPHERE_SHADOW_LAYER};
 pub(crate) use ground_fog::{
     CAMERA_FAR, VAPOR_SOURCES, VaporFog, camera_distance_fog, camera_fog, fog_tendency,
 };
+pub(crate) use gt_atmos::SkySun as Sun;
 pub use gt_atmos::{Sky, Weather, Wind, WorldClock};
 pub(crate) use helicopters::Helicopter;
 #[cfg(test)]
@@ -128,9 +128,7 @@ pub(crate) use wildlife::{CreatureSound, Cue as CreatureCue, Kind as CreatureKin
 pub(crate) use wildlife::{FLY_DAYLIGHT, Swarm};
 
 use bevy::app::AnimationSystems;
-use bevy::camera::visibility::{RenderLayers, VisibilityRange};
-use bevy::light::atmosphere::ScatteringMedium;
-use bevy::light::{Atmosphere, SunDisk, light_consts::lux};
+use bevy::camera::visibility::VisibilityRange;
 use bevy::prelude::*;
 use bevy::render::RenderApp;
 use bevy::render::mesh::allocator::MeshAllocatorSettings;
@@ -159,14 +157,6 @@ pub struct WorldPlugin;
 #[derive(Component)]
 struct WorldRoot;
 
-/// Directional light standing in for the sun; its translation points at it.
-#[derive(Component)]
-pub(crate) struct Sun;
-
-/// Dim, cool directional light for the full moon, opposite the sun.
-#[derive(Component)]
-struct Moon;
-
 #[derive(Resource)]
 struct LandscapeMaterials {
     terrain: Handle<TerrainMaterial>,
@@ -186,6 +176,7 @@ impl Plugin for WorldPlugin {
             MaterialPlugin::<ramp_cut::RampCutMaterial>::default(),
             MaterialPlugin::<plants::PlantMaterial>::default(),
             MaterialPlugin::<wildlife::ColloidMaterial>::default(),
+            gt_atmos::AtmosPlugin::new(sky::atmos()),
             ground_fog::GroundFogRenderPlugin,
             shroud::ShroudPlugin,
             turrets::TurretPlugin,
@@ -194,7 +185,6 @@ impl Plugin for WorldPlugin {
         ))
         .add_observer(indoors::go_indoors)
         .add_observer(indoors::go_outdoors)
-        .insert_resource(sky::atmos())
         .init_asset::<Landscape>()
         .init_resource::<Terrain>()
         .init_resource::<crush::Trampled>()
@@ -228,7 +218,7 @@ impl Plugin for WorldPlugin {
             OnEnter(AppState::InGame),
             (
                 (canopy::prepare_canopy_materials, spawn_world).chain(),
-                (weather::start_clock, spawn_sky).chain(),
+                (gt_atmos::start_clock, sky::spawn_sky).chain(),
                 places::start_survey,
                 base::spawn_base,
                 (
@@ -267,16 +257,13 @@ impl Plugin for WorldPlugin {
         .add_systems(
             Update,
             plants::bend_plants
-                .after(weather::blow_wind)
+                .after(gt_atmos::AtmosSystems::Sky)
                 .run_if(in_state(AppState::InGame)),
         )
         .add_systems(
             Update,
             (
-                weather::advance_clock,
-                weather::blow_wind,
                 plants::sway_full_plants,
-                weather::light_the_sky,
                 places::survey_around_stalker,
                 places::find_sites.run_if(resource_exists::<places::SitesFound>),
                 rescue::offer_rescue.before(crate::player::move_player),
@@ -288,6 +275,19 @@ impl Plugin for WorldPlugin {
                 base::update_cutaway,
             )
                 .chain()
+                .after(gt_atmos::AtmosSystems::Sky)
+                .run_if(in_state(InGamePhase::Running)),
+        )
+        // The clock, the weather, the wind and the sky's light run while the
+        // game does, the T key's rate first.
+        .configure_sets(
+            Update,
+            gt_atmos::AtmosSystems::Sky.run_if(in_state(InGamePhase::Running)),
+        )
+        .add_systems(
+            Update,
+            sky::set_clock_rate
+                .before(gt_atmos::AtmosSystems::Sky)
                 .run_if(in_state(InGamePhase::Running)),
         )
         .add_systems(
@@ -606,60 +606,6 @@ fn spawn_world(
             &canopies,
         );
     });
-}
-
-fn spawn_sky(
-    mut commands: Commands,
-    mut mediums: ResMut<Assets<ScatteringMedium>>,
-    atmos: Res<gt_atmos::Atmos>,
-) {
-    // Earth-like sky, thickened so the Zone sits in a dusty haze.
-    let medium =
-        mediums.add(ScatteringMedium::earth(256, 256).with_density_multiplier(atmos.light.density));
-    let atmosphere = Atmosphere::earth(medium);
-    let planet_center = Transform::from_xyz(0.0, -atmosphere.inner_radius, 0.0);
-
-    commands
-        .spawn((WorldRoot, Transform::IDENTITY, Visibility::default()))
-        .with_children(|world| {
-            world.spawn((atmosphere, planet_center));
-
-            // Raw (unscattered) sunlight is the input the atmosphere expects;
-            // it reddens and fades both lights near the horizon.
-            let hour = WorldClock::at(atmos.start_hour).hour();
-            world.spawn((
-                Sun,
-                // The Golden Sphere's shadow caster's layer too.
-                RenderLayers::from_layers(&[0, SPHERE_SHADOW_LAYER]),
-                DirectionalLight {
-                    illuminance: lux::RAW_SUNLIGHT,
-                    shadow_maps_enabled: true,
-                    ..default()
-                },
-                SunDisk::EARTH,
-                Transform::from_translation(atmos.sun_direction(hour))
-                    .looking_at(Vec3::ZERO, Vec3::Y),
-            ));
-            world.spawn((
-                Moon,
-                DirectionalLight {
-                    illuminance: atmos.light.moon_lux,
-                    color: Color::linear_rgb(
-                        atmos.light.moon_colour[0],
-                        atmos.light.moon_colour[1],
-                        atmos.light.moon_colour[2],
-                    ),
-                    shadow_maps_enabled: false,
-                    ..default()
-                },
-                SunDisk {
-                    angular_size: 0.0125,
-                    intensity: 1.0,
-                },
-                Transform::from_translation(atmos.moon_direction(hour))
-                    .looking_at(Vec3::ZERO, Vec3::Y),
-            ));
-        });
 }
 
 fn despawn_world(mut commands: Commands, roots: Query<Entity, With<WorldRoot>>) {
