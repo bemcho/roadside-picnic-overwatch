@@ -142,9 +142,12 @@ and writes nothing.
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
 `rev = "dacdda78d6a3f8a92114567263d4670ad4ab3a9c"` (tagged
-`roadside-pin-2026-12-09-9` there, so it stays reachable; `gt_atmos` owns the clock, the
+`roadside-pin-2026-12-09-9` there, so it stays reachable; all twenty are adopted). `gt_anim` owns the leg IK,
+the stride curves, the bone roles, the leg binding and the unseen-rig freeze; `gt_atmos` owns the clock, the
 sun and moon, the climate, the wind, the water on the ground and the sky's light (`world/sky.rs` keeps
-the numbers, the sky's spawn and the T key). `gt_settings` owns
+the numbers, the sky's spawn and the T key); `gt_surface` the surfaces' bake, WESL library, `SurfaceDetail` and
+the wetness input (Roadside keeps the materials, the tier policy and `surface_water`); `gt_vfx` the blast and the
+wreck bends (Roadside keeps who sets a blast off, its sound and `zone/wreck.rs` `choose`). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`

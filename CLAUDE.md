@@ -719,16 +719,27 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 (`Cargo.toml` is the one place the value lives; the template tags each pin
 `roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-09-9`).
 The pin also carries `gt_anim`, `gt_atmos`, `gt_surface` and `gt_vfx` (in `[dependencies]`, not
-native-only): `gt_vfx` owns the
+native-only); Roadside has adopted all four, each proved bit for bit by a golden trace.
+`gt_anim` owns the stalker's leg IK (`solve_two_link`, the joint turns), the stride curves and phase,
+the bone roles (`BoneRole`, `RoleNames`), the leg binding and the unseen-rig freeze (`UnseenRigPlugin`,
+`SeenRigs`); Roadside keeps its stances, reach and bone tables (`player/animation/`), who is seen
+(`townsfolk.rs`) and the clips (`player/animation/anim_trace.rs` is the trace).
+`gt_atmos` owns the clock, the sun and moon, the climate, the wind, the water on the
+ground and the sky's light, with the sky's schedule (`AtmosPlugin`, `AtmosSystems::Sky`, `SkyCamera`);
+Roadside keeps its numbers (`world/sky.rs`: `atmos()`), the sky's spawn, the T key's rate, the camera's
+`SkyCamera` (taken off in the Borscht hall, `world/indoors.rs`) and every reader (`world/atmos_trace.rs` is the trace).
+`gt_surface` owns the procedural surfaces' bake (noise, patterns, the seven stock sets, the `.npy` files), the WESL library
+(`gt_surface::plugin::{noise,filter,layers,wet}`), `SurfaceDetail` and its `SurfaceKey`, and the wetness input
+`SurfaceWater` with `water_stale`; Roadside keeps its materials and shaders, the maps and their encoder, the tier
+policy (`render/surfaces.rs`) and `surface_water` (`world/surface_sync.rs`), which turns `gt_atmos`'s ground water into
+the input; `src/surface/trace.rs` and `tests/terrain_shader.rs` hold the golden traces of the bake's files and the composed shaders.
+`gt_vfx` owns the
 blast's parts, kit and motion (`VfxPlugin`) and the bends that wreck a mesh (`squash`, `twist`, `sag`,
 `scorch`, `Deformation`, `VertexData`); Roadside keeps who sets a blast off (`Blast`), its sound
 (`audio/blasts.rs`), its order and gate (`VfxSystems` after `fell_downed`, before `pose_wildlife`, while
 running), the ground (a clone of `Terrain`, its drawn surface), which bend each anomaly gives
 (`zone/wreck.rs` `choose`) and the wreck lifecycle; `world/blast_trace.rs` and `zone/wreck_trace.rs` are
-the golden traces that prove the move bit for bit.
-`gt_atmos` owns the clock, the sun and moon, the climate, the wind, the water on the
-ground and the sky's light (`world/sky.rs` keeps the numbers, the sky's spawn and
-the T key; `world/atmos_trace.rs` is the golden trace that proves the swap bit for bit).
+the golden traces.
 `gt_settings` owns the
 settings file, the window, the volume channels and the settings screen
 (`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer
@@ -771,7 +782,6 @@ helpers, the footsteps by `Surface` and `Tread`, the step, door, engine, ready c
 fire, the rotor loop and the wind's gust one-shots with their `GustScheduler`; Roadside keeps its creature, anomaly,
 nut and ambience content, every playback rule and the `Footing` to `Surface` map (`audio/`), and
 `audio/clip_trace.rs` is the golden trace of every clip and of the scheduler's events. `gt_sound` is `ears` only; the distance law is `audio/falloff.rs`.
-`gt_surface` owns the procedural surfaces' bake (noise, patterns, the seven stock sets, the `.npy` files), the WESL library (`gt_surface::plugin::{noise,filter,layers,wet}`), `SurfaceDetail` and its `SurfaceKey`, and the wetness input `SurfaceWater`; Roadside keeps its materials and shaders, the maps and their encoder, the tier policy (`render/surfaces.rs`) and the weather, and `src/surface/trace.rs` and `tests/terrain_shader.rs` hold the golden traces of the bake's files and the composed shaders.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all twenty `rev`s together, run
