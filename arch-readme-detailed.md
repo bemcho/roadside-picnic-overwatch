@@ -2617,7 +2617,7 @@ terrain applies it itself under its low-ground mask (section 5.8), and
 
 | Group | Schedule, gate | Order |
 |---|---|---|
-| `reset_waves` (after `RestoreProgress`, before `launch_machines`) -> `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> (march_machines -> take_machines -> power_down_machines) -> keep_* -> fell_downed), dress_swarms -> buzz_swarms)` -> `(set_off_blasts -> burn_blasts)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, a machine is marched, then judged by the anomalies (`take_machines`), then stopped at the wall or when boxed in (`power_down_machines`) so a wreck an anomaly made wins over an ordinary stop (`machine_steps`, `world/wildlife.rs`), and `launch_machines` waits for `SavedProgress` to be gone; the blasts read this frame's `Blast` messages from `fell_downed` |
+| `reset_waves` (after `RestoreProgress`, before `launch_machines`) -> `(launch_machines, move_wildlife, (move_mutants -> take_mutants -> (march_machines -> take_machines -> power_down_machines) -> keep_* -> fell_downed), dress_swarms -> buzz_swarms)` -> `pose_wildlife` -> `(fly_helicopters -> run_rescue -> spin_rotors)` | PostUpdate, Running, before `TransformSystems::Propagate` | chain (`world/mod.rs`); a newly taken mutant is downed before the fall, a machine is marched, then judged by the anomalies (`take_machines`), then stopped at the wall or when boxed in (`power_down_machines`) so a wreck an anomaly made wins over an ordinary stop (`machine_steps`, `world/wildlife.rs`), and `launch_machines` waits for `SavedProgress` to be gone; the blasts (`gt_vfx`'s `VfxSystems`: `set_off_blasts -> give_off_wisps -> burn_blasts`, a set ordered `.after(fell_downed).before(pose_wildlife)` in `world/mod.rs` and gated on `Running`) read this frame's `Blast` messages from `fell_downed` |
 | `animate_dogs` -> Bevy `AnimationSystems` -> `pose_dogs` -> `ground_fallen_dogs` | PostUpdate, InGame, before transform propagation | After mutant movement and downing: playback follows accepted travel; living and frozen fallen skins are grounded after the clip is evaluated |
 | `mark_trespassers -> aim_turrets -> fire_turrets -> fly_tracers -> (draw_beams, pose_turret_parts)` | Update, Running | chain (`turrets.rs:84-95`) |
 | `move_guards` (`guards::add_guards`, after `NpcSystems`) -> `animate_guards` (`WorldPlugin`); townsfolk `watch_the_way -> walk -> show -> animate -> follow_near_animators`; `lift_booms`; `notice_crawl_hole` | Update, Running (`NpcSystems` and `guards::GuardSystems` both) | the guards' motor and clips run after `gt_npc` steered their beats this frame (`world/mod.rs`, `guards.rs`) |
@@ -2795,8 +2795,8 @@ flowchart LR
     GUN["fire_turrets"] -->|"hit"| DW
     DW --> FD["fell_downed: fall, lie, sink, despawn"]
     FD -->|"Downed::shot, first frame"| BL["Blast message"]
-    BL --> SO["set_off_blasts: flash + particles under a BlastRoot"]
-    SO --> BU["burn_blasts: age, swap stage materials, despawn at 9.5 s"]
+    BL --> SO["gt_vfx set_off_blasts: flash + particles under a BlastRoot"]
+    SO --> BU["gt_vfx burn_blasts: age, swap stage materials, despawn at 9.5 s"]
     BL --> BOOM["audio/blasts.rs: play_blast_sounds"]
 ```
 
@@ -2806,10 +2806,10 @@ flowchart LR
   come to rest.
 - **Why entity particles from one `BlastKit`.** Bevy 0.20 has no built-in
   particle system and the project adds no crates for one. About 70 parts per
-  blast share two meshes and a handful of materials (`prepare_blast_kit` on
-  entering the game), so a blast adds no assets; a fireball or smoke puff
+  blast share two meshes and a handful of materials (`gt_vfx`'s kit, made at
+  `Startup`), so a blast adds no assets; a fireball or smoke puff
   changes look by swapping to the next stage's material as it ages. The parts
-  are rolled from the blast's position with `lattice_hash`, deterministic like
+  are rolled from the blast's position with `gt_vfx`'s copy of `lattice_hash`, deterministic like
   everything else in the world.
 - **Why glow is lit black with additive blending.** An unlit material shows
   its black base colour alone; a lit, black, matte one with an emissive adds

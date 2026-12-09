@@ -319,7 +319,7 @@ flowchart LR
 | Institute helicopters | `src/world/helicopters.rs` | Two helicopters: rotor spin-up, climb from the Institute's roof pads, survey passes over the Zone, landing; `fly_helicopters` → `run_rescue` → `spin_rotors` in PostUpdate before propagation |
 | Rescue helicopter | `src/world/rescue.rs` | The yard's helipad and an on-call `Helicopter` (`on_call`, `fly_to`, `Hover`): `offer_rescue` (Update) fills `RescueMenu` for the HUD and dispatches on 1-9 or H; `run_rescue` works the winch, carries a `Slung` load (the `Recoverable` car, with or without the stalker at its wheel, or the stalker) and sets it down, retargeting the helicopter (`Helicopter::retarget`) while the stalker or their car moves before the lift. `Slung` keeps the stalker's movement, orders, F, the car's driving and the guns off the load; `save.rs` saves it where it is taken. `rescue/lights.rs`: the pad's green studs, flashing corner beacons (`flash_pad_beacons`, Update) and floodlight |
 | Wildlife | `src/world/wildlife/` | Shared rigs, gaits, flyers, predator/mutant AI, spatial cues, the Perimeter herd, the machine waves, the yard's mecha stag, `Downed` creatures |
-| Explosions | `src/world/explosions.rs` | A shot machine's `Blast` message: flash light, fireballs, sparks, debris and smoke as entity particles from a shared `BlastKit`; `set_off_blasts` → `burn_blasts` in PostUpdate after the wildlife |
+| Explosions | `gt_vfx` (`VfxPlugin`, wired in `world/mod.rs`) | A shot machine's `Blast` message: flash light, fireballs, sparks, debris and smoke as entity particles from a shared kit; `VfxSystems` (`set_off_blasts` → `give_off_wisps` → `burn_blasts`) in PostUpdate after `fell_downed`, before `pose_wildlife`, while `InGamePhase::Running`; the ground is Roadside's drawn surface |
 | Perimeter guns | `src/world/turrets.rs`, `turrets/{scan,fire,beam}.rs` | `TurretPlugin`: twelve guns on the Perimeter wall, Lissajous green laser scan (`LaserMaterial`), beam-touch detection (60% in ground fog), `Trespasser` marking, lock/spin/burst fire, pooled tracers, `GunSound` |
 | Collision | `src/world/collision.rs`, `world/pillars/` | `gt_collision`'s pillar colliders and queries under Roadside's names, `STEP_HEIGHT`/`PILLARS`, `Weight`/`Crusher`/`Unclimbable` |
 | Crushing | `src/world/crush.rs` | Trampled plants, knocking down lighter solids |
@@ -1249,7 +1249,7 @@ and `MotionSound`, until the guns down it or it meets the wall or is boxed in an
 `take_machines`, then apply ordinary stops with `power_down_machines` so
 anomaly wrecks take precedence. `fell_downed` despawns a machine once it has sunk; one the guns
 shot (`Downed::shot`) writes a `Blast` as it starts to fall, which
-`world/explosions.rs` turns into particles and `audio/blasts.rs` into a boom.
+`gt_vfx` turns into particles and `audio/blasts.rs` into a boom.
 `yard_mecha` adds one mecha stag on an ordinary wildlife `Route` in the hangar
 yard, outside the guns' reach.
 

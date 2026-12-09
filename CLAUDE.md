@@ -386,7 +386,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | New Harmont; Railway (and the planned pylon line); Marsh props; Rocks | `world/{town,railway,pylons,marsh,rocks}.rs` |
 | Guards; UN patrol; Harmont traffic; Institute carrier; Institute helicopters; Rescue helicopter (helipad, pad lights, extraction, rotor sound) | `world/{guards,helicopters,rescue}.rs`, `world/rescue/lights.rs`, `audio/rotors.rs`, `tools/bake_helipad.py`, `player/vehicle/{patrol,traffic,carrier,carrier_track,track_loop}.rs` |
 | Townsfolk (New Harmont pedestrians, scientists at the Institute) | `world/townsfolk.rs` |
-| Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, seeded walking-creature anomaly sense, Mutts' whine and bolt, other mutants' snort and keep-out, anomaly carcasses, machine wrecks and flies kept for good, their scorched and jelly looks) | `world/{wildlife,explosions}.rs`, `wildlife/{rig,feral_dog,movement,mutants,wary,victims,bodies,swarm,machines,downed,looks}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
+| Wildlife; Mutants (and the Zone's machines, the yard's mecha stag, blasts; birds round anomaly columns, seeded walking-creature anomaly sense, Mutts' whine and bolt, other mutants' snort and keep-out, anomaly carcasses, machine wrecks and flies kept for good, their scorched and jelly looks) | `world/wildlife.rs`, `wildlife/{rig,feral_dog,movement,mutants,wary,victims,bodies,swarm,machines,downed,looks}.rs`, `zone/senses.rs`, `audio/blasts.rs`, `tools/prepare_zone_machine.py` |
 | Artifact showcase; Base (hangar, props, yard vehicles) | `world/base.rs`, `base/{artifacts,props,cutaway}.rs` |
 | Armored vehicle; Galosh; Night lamps | `player/vehicle.rs`, `player/vehicle/galosh.rs`, `player/lamps.rs` |
 | Anomalies (per-anomaly `Footprint` sizes and outlines; footprint queries: `AnomalyField`; `AnomalyDischarged`; the scatter bake and its appended rows; the maze's walls and their plugs, pinned; the saturation wave, its ghost classes, shimmer sizes and bolts); Nuts (landing sounds, the bald's slam); Marked road | `zone/{anomalies,field,footprint,footprint_bake,tells,tells/vapor,highlight,nuts,nuts/aim,markers,garage,bake,scatter,maze,saturation}.rs`, generated `zone/footprint/rows.rs`, `zone/maze/plugs.rs`, `audio/nuts.rs`, `tools/plot_scatter_overlay.py` |
@@ -720,7 +720,13 @@ asset from, and follow its `AGENTS.md` for where generated files go.
 (`Cargo.toml` is the one place the value lives; the template tags each pin
 `roadside-pin-<date>[-n]`, so it stays reachable; now `roadside-pin-2026-12-09-9`).
 The pin also carries `gt_anim`, `gt_atmos`, `gt_surface` and `gt_vfx` (in `[dependencies]`, not
-native-only): Roadside has not adopted them yet and uses none of them.
+native-only): Roadside has not adopted `gt_anim`, `gt_atmos` and `gt_surface` yet. `gt_vfx` owns the
+blast's parts, kit and motion (`VfxPlugin`) and the bends that wreck a mesh (`squash`, `twist`, `sag`,
+`scorch`, `Deformation`, `VertexData`); Roadside keeps who sets a blast off (`Blast`), its sound
+(`audio/blasts.rs`), its order and gate (`VfxSystems` after `fell_downed`, before `pose_wildlife`, while
+running), the ground (a clone of `Terrain`, its drawn surface), which bend each anomaly gives
+(`zone/wreck.rs` `choose`) and the wreck lifecycle; `world/blast_trace.rs` and `zone/wreck_trace.rs` are
+the golden traces that prove the move bit for bit.
 `gt_settings` owns the
 settings file, the window, the volume channels and the settings screen
 (`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer

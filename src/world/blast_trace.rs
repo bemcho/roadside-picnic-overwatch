@@ -38,22 +38,14 @@ mod adapter {
     use bevy::prelude::*;
 
     use super::super::Terrain;
-    use super::super::explosions::{
-        burn_blasts, prepare_blast_kit, set_off_blasts, smoulder_wrecks,
-    };
     // Roadside's own blasts before the swap; `gt_vfx`'s since.
-    pub(super) use super::super::explosions::{Blast, BlastRoot, Smoulder};
+    pub(super) use gt_vfx::{Blast, BlastRoot, Smoulder};
 
-    /// Today: `terrain` as the resource, `prepare_blast_kit` at `Startup` and
-    /// `(set_off_blasts, smoulder_wrecks, burn_blasts).chain()` in `Update`.
+    /// `gt_vfx`'s plugin on the terrain's drawn surface.
     pub(super) fn add_blasts(app: &mut App, terrain: Terrain) {
-        app.insert_resource(terrain)
-            .add_message::<Blast>()
-            .add_systems(Startup, prepare_blast_kit)
-            .add_systems(
-                Update,
-                (set_off_blasts, smoulder_wrecks, burn_blasts).chain(),
-            );
+        app.add_plugins(gt_vfx::VfxPlugin::new(move |[x, z]| {
+            terrain.mesh_height_at(Vec2::new(x, z))
+        }));
     }
 }
 

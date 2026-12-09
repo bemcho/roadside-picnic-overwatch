@@ -2086,13 +2086,13 @@ the stalker stands still.
   an ordinary eastbound walker (saves off); both wait for save restoration.
   One taken (`take_machines`) stays there for good as
   scrap, posed by the same `Pose` as a carcass, and smoulders
-  (`explosions::Smoulder`): every 7 to 19 s, fixed by its remains id, three
+  (`gt_vfx::Smoulder`): every 7 to 19 s, fixed by its remains id, three
   sparks hop and a puff of smoke rises from the blast kit. Its record is
   laid in the remains log; `SCRAP_PER_ANOMALY` 2 lie in one anomaly and
   `SCRAP_CAP` 24 in the Zone, the oldest sinking out and despawning past
   either. A load puts back the kept wrecks (`machines::spawn_wreck`), even
   before the next wave. One the guns shoot (`Downed::shot`) blows up as it falls
-  (`src/world/explosions.rs`, a `Blast` message): a flash light (fading in
+  (`gt_vfx`'s blast, set off by a `Blast` message): a flash light (fading in
   0.7 s), 16 fireballs that swell and cool from white to deep orange, 28
   sparks that arc and streak, 9 tumbling metal shards that bounce and settle,
   and 14 smoke puffs that rise and thin for up to 9.5 s; all of it is
