@@ -869,6 +869,9 @@ pub(super) fn fbm(x: f32, z: f32, seed: u32, octaves: u32, base_freq: f32) -> f3
 }
 
 #[cfg(test)]
+mod trace;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::world::{roads, sites};
