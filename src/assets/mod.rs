@@ -18,7 +18,6 @@ use crate::render::SurfaceDetail;
 pub mod gpu_scans;
 use gpu_scans::{GpuTier, TierLevel};
 
-use crate::render::SurfaceDetail;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ram_source;
 
