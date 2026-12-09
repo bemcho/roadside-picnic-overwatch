@@ -214,12 +214,8 @@ impl Scene {
             .get::<MoveOrder>(self.stalker)
             .expect("the stalker's order");
         let Vec3 { x, y, z } = pose.translation;
-        let Quat {
-            x: qx,
-            y: qy,
-            z: qz,
-            w: qw,
-        } = pose.rotation;
+        let rotation = pose.rotation;
+        let (qx, qy, qz, qw) = (rotation.x, rotation.y, rotation.z, rotation.w);
         let pickup = locomotion
             .pickup
             .map_or("-".to_string(), |pickup| pickup.elapsed.to_string());
