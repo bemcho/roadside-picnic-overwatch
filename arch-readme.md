@@ -46,7 +46,7 @@ state machine, shared asset preloading, and seven project plugins:
   (`legs.rs`, a pure `next_leg`), Arthur and the trail he follows (`arthur.rs`,
   `gt_npc`'s `Follow`), and its cut scenes (`shots.rs`, played through Chapter 1's
   `cutscene.rs`). The `Expedition` sub-state is what the other plugins read.
-- `UiPlugin`: the dialogs' shared keys (`ui/menu_keys.rs`), splash, the save menu (`ui/saves.rs`, `SaveMenu` state, which ends with Settings and Quit on the splash), the settings screen (`ui/settings.rs`: `gt_settings::SettingsPlugin` with the `effects` channel, the graphics presets and the save list's colours, opened by `OpenSettings` from the pause list or the start screen), loading state, entry curtain, death splash, HUD, vehicle prompt, pause list (Resume, Save, Load, Settings, Quit; its words and buttons, and the start screen's list, hide under the settings screen and come back as they were), FPS and the stalker's x, y, z.
+- `UiPlugin`: the dialogs (`gt_settings`' `DialogPlugin`, added by `add_dialogs` with its keys under `keys_on_world`; the lists below are its dialogs in Roadside's look), splash, the save menu (`ui/saves.rs`, `SaveMenu` state, which ends with Settings and Quit on the splash), the settings screen (`ui/settings.rs`: `gt_settings::SettingsPlugin` with the `effects` channel, the graphics presets and the save list's colours, opened by `OpenSettings` from the pause list or the start screen), loading state, entry curtain, death splash, HUD, vehicle prompt, pause list (Resume, Save, Load, Settings, Quit; its words and buttons, and the start screen's list, hide under the settings screen and come back as they were), FPS and the stalker's x, y, z.
 - `SavePlugin` (`src/save/`): seven save slots (survey, clock, stalker, car, a taken carrier, the anomalies found, the Zone sites come near, the victim remains and the chapters finished), loading in place and the danger autosave; the slot files, their atomic writes and the minute's and quit autosave come from the template's `gt_save` crate.
 
 Native builds also add `gt_playtest`'s `AgentPlaytestPlugin` (`main.rs`: F12
@@ -105,7 +105,7 @@ is saved, in seven slot files (the autosave and Save 1 to 6), which
 `gt_save::SavePlugin` keeps (`SaveSlots`; `save/slots.rs` is the menus'
 decoded view, sorted by the date written in each save, and the old
 `progress.txt` migration, run in `Startup` before `gt_save` touches a slot).
-The splash's load list (`ui/saves.rs`, `SaveMenu::Load`) puts the chosen save
+The splash's load list (`ui/saves.rs`, `SaveMenu::Load`, a `gt_settings` dialog) puts the chosen save
 into `SavedProgress` before entering the Zone (`--continue` takes the newest,
 `--new` none); `restore_progress` (PostUpdate, `RestoreProgress` set) applies it (the `Explored` grid,
 `WorldClock`, the stalker's, car's and carrier's transforms, the found

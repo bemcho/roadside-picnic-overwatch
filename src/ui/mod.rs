@@ -2258,6 +2258,7 @@ pub(crate) mod tests {
     #[test]
     fn the_pause_menu_is_laid_out_as_ui() {
         let mut world = World::new();
+        world.init_resource::<pause::PauseLit>();
         RunSystemOnce::run_system_once(&mut world, pause::spawn_pause_menu)
             .expect("the pause menu spawns");
         let mut roots = world.query_filtered::<Has<Node>, With<PauseMenuRoot>>();

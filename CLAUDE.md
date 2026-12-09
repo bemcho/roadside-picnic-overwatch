@@ -743,9 +743,15 @@ running), the ground (a clone of `Terrain`, its drawn surface), which bend each 
 (`zone/wreck.rs` `choose`) and the wreck lifecycle; `world/blast_trace.rs` and `zone/wreck_trace.rs` are
 the golden traces.
 `gt_settings` owns the
-settings file, the window, the volume channels and the settings screen
-(`ui/settings.rs` declares Roadside's); `gt_hud` answers whether a UI layer
-holds the keys (`keys_on_world`, over `ui/pause.rs`, `ui/saves.rs`,
+settings file, the window, the volume channels, the settings screen
+(`ui/settings.rs` declares Roadside's), the dialogs (`Dialog`, `DialogPlugin`: a
+list of rows, the question a row asks, the cursor, the one menu key scheme and
+the pointer) and the menu keys (`MenuKey`, `menu_keys`, `step`); the save and
+load lists and the pause list with its quit question run on its dialogs
+(`ui/saves.rs` and `ui/pause.rs` keep the rows, the words, the look and what a
+choice does); `gt_save` gives the slot rows (`SlotRow`, `save_rows`,
+`load_rows`) and the dates (`civil_date`); `gt_hud` answers whether a UI layer
+holds the keys (`keys_on_world`, over `DialogSystems::Keys`,
 `audio::toggle_mute` and `states::toggle_pause`); `gt_camera` owns the orbit
 camera's input (`player/camera.rs` keeps `ViewRoam`, `aim_view` and the floor it
 writes); `gt_npc` steers the guards' beats and Arthur's trail

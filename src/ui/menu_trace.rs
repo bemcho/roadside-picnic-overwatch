@@ -98,8 +98,8 @@ mod adapter {
     use crate::launch::LaunchOptions;
     use crate::save::{LoadSave, PLAYER_SLOTS, Progress, SaveSlots, SaveTo, Slot, progress_sample};
     use crate::states::toggle_pause;
-    use crate::states::{AppState, CutScene, InGamePhase, PausePage, SaveMenu, SplashPhase};
-    use crate::ui::pause::{PauseItem, PausePlugin, items};
+    use crate::states::{AppState, CutScene, InGamePhase, SaveMenu, SplashPhase};
+    use crate::ui::pause::PausePlugin;
     use crate::ui::saves::{LIT_BACKGROUND, MenuRoot, SavesPlugin};
     use crate::ui::{PauseMenuRoot, settings_plugin};
     use crate::world::{BASE, Terrain};
@@ -190,10 +190,6 @@ mod adapter {
         world
             .get::<Text>(entity)
             .map_or_else(String::new, |text| text.0.clone())
-    }
-
-    fn is_text(world: &World, entity: Entity) -> bool {
-        world.get::<Text>(entity).is_some()
     }
 
     fn rgba(color: Color) -> [f32; 4] {
@@ -449,18 +445,18 @@ mod adapter {
 
     pub(super) fn pause_cells(world: &mut World) -> Option<Cells> {
         let root = pause_root(world)?;
-        let root_kids = kids(world, root);
-        let title = *root_kids.first()?;
-        let hint = root_kids
+        let panel = list_panel(world, root)?;
+        let panel_kids = kids(world, panel);
+        let title = panel_kids
             .iter()
             .copied()
-            .filter(|&kid| kid != title)
-            .find(|&kid| is_text(world, kid));
-        let list = root_kids
+            .find(|&kid| world.get::<DialogTitle>(kid).is_some())?;
+        let hint = panel_kids
             .iter()
             .copied()
-            .find(|&kid| !is_text(world, kid))?;
-        let item_nodes = kids(world, list);
+            .find(|&kid| world.get::<DialogHint>(kid).is_some());
+        let item_nodes = row_nodes(world, root);
+        let list = world.get::<ChildOf>(*item_nodes.first()?)?.parent();
         let rows: Vec<RowCell> = item_nodes
             .iter()
             .map(|&item| {
@@ -480,18 +476,20 @@ mod adapter {
         let row_look = item_nodes
             .first()
             .map_or_else(|| "row -".to_owned(), |&item| row_look(w, item));
+        // The old list's root was backdrop and holder in one: it reported no
+        // border or fill of its own, and the panel has none to report either.
         let look = format!(
             "{} | flow {:?} lgap {:?} {:?} | {} | title {} | hint {} | {row_look} | name - | buttons -",
             root_look(w, root),
             list_node.flex_direction,
             list_node.row_gap,
             list_node.column_gap,
-            holder_look(w, root, false),
+            holder_look(w, panel, false),
             text_look(w, title),
             hint.map_or_else(|| "-".to_owned(), |hint| text_look(w, hint)),
         );
         Some(Cells {
-            shown: visible(w, title),
+            shown: visible(w, panel),
             title: words(w, title),
             hint: hint.map_or_else(String::new, |hint| words(w, hint)),
             rows,
@@ -511,15 +509,8 @@ mod adapter {
             let root = list_root(world)?;
             return row_nodes(world, root).get(row).copied();
         }
-        let page = world
-            .get_resource::<State<PausePage>>()
-            .map(|page| *page.get())?;
-        let item = items(page).get(row).copied()?;
-        world
-            .query::<(Entity, &PauseItem)>()
-            .iter(world)
-            .find(|(_, other)| **other == item)
-            .map(|(entity, _)| entity)
+        let root = pause_root(world)?;
+        row_nodes(world, root).get(row).copied()
     }
 
     /// The Yes or No button of a question.
