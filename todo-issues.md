@@ -181,3 +181,19 @@ suggested fix.
 - **Fix:** at the Bevy upgrade, check `RelativeCursorPosition` is still written;
   if not, take the frame's pointer from picking or from the window's cursor and
   the node's rectangle, in `gt_map` and the pins.
+
+## `tools/encode_surface_maps.py` is not byte-deterministic, so a re-encode rewrites sets that did not change
+
+- **What and how it shows:** after the surfaces batch 2 re-bake the encoder rewrote the
+  KTX2 maps of `concrete`, `steel_plate` and `painted_steel` although their baked
+  `.npy` arrays are byte-identical to the previous bake (`cmp` on albedo, height and
+  occlusion). Committing the encoder's output would put megabytes of LFS churn into
+  every re-bake commit.
+- **Where:** `tools/encode_surface_maps.py` (its `ctt`/KTX2 step).
+- **Found:** 2026-12-09, the surfaces batch 2 fix round 1 re-bake.
+- **Workaround used:** `git checkout --` the KTX2 files of sets whose recipe did not
+  change, commit only the changed sets.
+- **Fix:** find the nondeterminism (thread order in the BC7 encode, an embedded
+  timestamp or a random seed) and pin it, or skip a set whose `.npy` hash equals the
+  hash stored next to its KTX2; add a test that encodes one small set twice and
+  compares the bytes.
