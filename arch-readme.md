@@ -141,8 +141,8 @@ and writes nothing.
 `gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream`, `gt_terrain`, `gt_synth` and
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "0b89c5a330a44b92f45e91db0c0005e03bee3f67"` (tagged
-`roadside-pin-2026-12-09-7` there, so it stays reachable). `gt_settings` owns
+`rev = "35401739e3972d33fddf372ada1e7d0c074f9be2"` (tagged
+`roadside-pin-2026-12-09-8` there, so it stays reachable). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
