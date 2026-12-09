@@ -28,7 +28,7 @@ mod adapter {
     use std::path::Path;
 
     // Roadside's own bake before the swap; gt_surface's since.
-    use super::super::bake::{RECIPES, write_set};
+    use gt_surface::bake::{RECIPES, write_set};
 
     /// The stock sets' names, in their order.
     pub(super) fn set_names() -> Vec<&'static str> {

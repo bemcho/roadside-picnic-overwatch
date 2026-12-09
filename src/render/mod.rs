@@ -13,9 +13,9 @@ mod rigs;
 mod surfaces;
 
 pub(crate) use governor::{BALANCED, LADDER, ShadowGovernorPlugin};
+pub use gt_surface::{SurfaceDetail, SurfaceKey};
 pub(crate) use rigs::{SeenRigs, freeze_unseen_rigs, note_seen_rigs};
 pub(crate) use surfaces::choose_surfaces;
-pub use surfaces::{SurfaceDetail, SurfaceKey};
 
 /// Tunes Bevy's renderer once its plugins are built.
 pub struct RenderTuningPlugin;
