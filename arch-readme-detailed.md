@@ -782,8 +782,8 @@ sequenceDiagram
 
 ### 5.1 `Terrain` is a function, not a mesh
 
-`Terrain` (`world/terrain.rs:103-107`) holds the `roads: RoadNetwork` and one
-cache, `detail` (below). Every height, depth, slope and mask is evaluated as pure math at
+`Terrain` (`world/terrain.rs`) holds the `roads: RoadNetwork` and one
+cache, `ground: OpenGround` (below). Every height, depth, slope and mask is evaluated as pure math at
 the moment it is asked for: "Pure math until `Terrain::build_grid` is called — insert as
 a resource so any system can sample the ground" (`terrain.rs:97-98`);
 "everything is deterministic — same seed" (`terrain.rs:6`, `SEED` =
@@ -794,10 +794,11 @@ anything to construct (`Terrain::new`, `terrain.rs:105-109`).
 **Why a function.** The same answer is needed by the async landscape build, the
 streamed 2 m tiles, collision, pathfinding, wildlife routes, scenery scatter,
 the ramp cut images and every test, on any thread, with no shared mutable state
-but one write-once cache: `DetailHeights` (`terrain.rs:113`), the 2 m detail
-mesh's vertex heights of each playable tile, a `OnceLock` per tile behind an
-`Arc` that every clone shares. A tile is filled when `build_grid` builds its
-detail mesh (the heights are at hand) or else on the first `mesh_patch` read
+but one write-once cache: `gt_terrain`'s `OpenGround` (`ground`, cut by
+`RINGS`), which keeps the 2 m detail mesh's vertex heights of each playable
+tile, a `OnceLock` per tile behind an `Arc` that every clone shares. A tile is
+filled when `build_grid` builds its detail mesh (`OpenGround::tile` has the
+heights at hand) or else on the first `mesh_patch` read
 (about 10 ms a tile); a click's search reads tens of thousands of these
 vertices, at about 2 µs a sample (precalculate once).
 `Terrain` is `Clone`, so a worker gets its own copy (`landscape.rs:127`) or an
@@ -844,14 +845,14 @@ dioramas or the yard, which come after it in the stack.
 
 | Query | Where | Answers | Use it for |
 |---|---|---|---|
-| `height_at(x, z)` | `terrain.rs:112, 211` | The analytic surface | Building other fields, scatter, tests |
-| `mesh_height_at(at)` | `:117` | The rendered triangles: 2 m inside 1,792 m, 8 m or 16 m beyond, with the same anti-diagonal split as the index buffer (`[a, c, b, b, c, d]`, `:383`) and the same edge stitching (`vertex_height`, `:151`) | Feet, wheels, clicks, the camera, pads, the cut images |
-| `water_depth_at(x, z)` | `:212` | `Wetlands::depth(land_height)`, clamped at 0; 0 without the land's height where `Wetlands::deepest` is not positive (all but the pools, the lake and the coast) | Walking, driving, routes, scatter |
+| `height_at(x, z)` | `terrain.rs` | The analytic surface | Building other fields, scatter, tests |
+| `mesh_height_at(at)` | `terrain.rs` | The rendered triangles: 2 m inside 1,792 m, 8 m or 16 m beyond, with the same anti-diagonal split as the index buffer (`[a, c, b, b, c, d]`, built in `gt_terrain`'s `OpenGround::tile`) and the same edge stitching (`Rings::vertex_height`, in `gt_terrain`) | Feet, wheels, clicks, the camera, pads, the cut images |
+| `water_depth_at(x, z)` | `terrain.rs` | `Wetlands::depth(land_height)`, clamped at 0; 0 without the land's height where `Wetlands::deepest` is not positive (all but the pools, the lake and the coast) | Walking, driving, routes, scatter |
 | `can_wade(from, to, depth)` | | Whether a move stays in shallow enough water | `move_player`, vehicles |
-| `normal_at(x, z)` | `:256` | Central difference, e = 0.25 m | Slope tests, grounding |
-| `mesh_patch(box)` → `MeshPatch` | `:227, 528-620` | The 2 m vertices of a box, read from `DetailHeights`; `grade_at` (`:537`) is the slope of the triangle under a point, `height_at` (`:552`) the rendered height there (what `mesh_height_at` gives, where `covers`, `:545`), `steep_rims` (`:574`) the steep triangles bordering gentle ones | The route planner's per-mover grade limits and its solids' ground; the locator ring |
-| `small_mesh_patch(box, limit)` | `:209` | `mesh_patch`, unless the box holds more than `limit` vertices or leaves the detail tiles | The locator ring (4096 vertices) |
-| `woodland_at`, `surface_weights_at` | `:266, 292` | Masks from roads, base, quarry, ash and slope | Vegetation, terrain vertex colours |
+| `normal_at(x, z)` | `terrain.rs` | Central difference, e = 0.25 m | Slope tests, grounding |
+| `mesh_patch(box)` → `MeshPatch` | `terrain.rs` | The 2 m vertices of a box, read from `OpenGround`'s fine-tile cache (`MeshPatch` wraps `GroundPatch`); `grade_at` is the slope of the triangle under a point, `height_at` the rendered height there (what `mesh_height_at` gives, where `covers`), `steep_rims` the steep triangles bordering gentle ones | The route planner's per-mover grade limits and its solids' ground; the locator ring |
+| `small_mesh_patch(box, limit)` | `terrain.rs` | `mesh_patch`, unless the box holds more than `limit` vertices or leaves the detail tiles | The locator ring (4096 vertices) |
+| `woodland_at`, `surface_weights_at` | `terrain.rs` | Masks from roads, base, quarry, ash and slope | Vegetation, terrain vertex colours |
 | `road_mask` | | The road's blend at a point | Exposure, grading, clearances |
 
 **Why `mesh_height_at` exists.** The movers stand on the rendered mesh, and
@@ -871,22 +872,26 @@ Horizon tiles    512 m at 16 m, -9..9 minus the inner block terrain.rs:24-28
 Detail radius    2 tiles around each anchor                landscape.rs:46
 ```
 
-`build_grid(grid)` (`terrain.rs:322-396`) turns a `TerrainGrid`
-(`detail`/`distant`/`horizon`, `:30-61`) into a mesh:
+`build_grid(grid)` (`terrain.rs`) turns a `TerrainGrid`
+(`detail`/`distant`/`horizon`) into a mesh. `gt_terrain`'s `OpenGround::tile`
+does the geometry and `build_grid` adds the game's own vertex data:
 
-1. sample a (cells+3)² halo (`:328-339`);
-2. call `stitched_sample` per vertex (`:157`): on a tile edge between coarse
-   vertices (`edge_segment`, `:477`) it interpolates the coarser neighbour's two
-   vertices, for height and for water depth, marsh and flow;
+1. `tile` samples a (cells+3)² halo, each sample the height and the vertex's
+   `Wetlands`;
+2. on a tile edge between coarse vertices the vertex comes back with a `Stitch`
+   (the two coarser neighbours' heights and samples): `build_grid` lerps their
+   water depth, marsh and flow the way the height is lerped;
 3. normals from the halo; edge vertices of coarse tiles use 2 m differences, so
-   every LOD agrees on the seam (`:353-360`);
+   every LOD agrees on the seam (both in the crate);
 4. vertex colours `[exposed, wetness, ash, variation]` from
-   `surface_weights_at` (`:371`), "shader data, not a tint" (`:291`);
+   `surface_weights_at`, "shader data, not a tint", with the vertex's own
+   `Wetlands` even where it is stitched, then `into_mesh` and the colour
+   attribute;
 5. `u16` indices, so a grid may not exceed 255 cells a side.
 
 **Why stitch.** "A shared lattice and normal halo make neighboring chunks meet
 exactly" (`:321`); "intermediate land and water vertices share the straight
-segments of the coarser tile" (`:476`). The cost: near tiles stitch their edges
+segments of the coarser tile" (`Rings::stitch`, in `gt_terrain`). The cost: near tiles stitch their edges
 at 8 m, so a narrow road in a deep cut or fill dips where it crosses a tile
 edge. Keep pits and steep relief back from roads.
 

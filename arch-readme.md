@@ -138,11 +138,11 @@ and writes nothing.
 ### Template crates
 
 `gt_cutscene`, `gt_playtest`, `gt_gpu`, `gt_save`, `gt_sound`, `gt_settings`,
-`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream` and
+`gt_hud`, `gt_camera`, `gt_npc`, `gt_map`, `gt_collision`, `gt_path`, `gt_stream`, `gt_terrain` and
 `gt_ragdoll` (native only) come from the rust-game-template repo, each in `Cargo.toml` as
 `git = "https://github.com/bemcho/rust-game-template"` at
-`rev = "ead6979d09a97cb57118f67d24fb6f4f73c0dfce"` (tagged
-`roadside-pin-2026-12-09-5` there, so it stays reachable). `gt_settings` owns
+`rev = "53e8edd074812d8a9bbe2068b4536216cf6c9df6"` (tagged
+`roadside-pin-2026-12-09-6` there, so it stays reachable). `gt_settings` owns
 the settings file, the window it starts, the volume channels and the settings
 screen; `gt_hud` says whether a UI layer holds the keys, which is what keeps the
 Esc that closes the settings screen from also resuming the game. `gt_camera`
@@ -173,11 +173,14 @@ out-of-memory recovery, on the crate's default `StreamRules`, which are Roadside
 numbers (`assets/gpu_scans.rs` pins them); Roadside keeps which files are scans
 (`assets::uhd`, `UhdFiles`), the `ram://` fill, every caller's distance and
 stand-in, `GpuTier`, the death wiring (`note_respawn_coming`) and `--vram`
-(`assets/gpu_scans/` keeps the plugin's values).
+(`assets/gpu_scans/` keeps the plugin's values). `gt_terrain` owns open ground
+(`Rings`, `OpenGround`, `GroundPatch`: the drawn surface, vertex patches and tile geometry from a
+live height function; Roadside keeps the height function, water, colours, streaming and
+`terrain.wesl`; `world/terrain/trace.rs` is the golden trace that proves the swap bit for bit).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
-  so GitHub has the commit; change all fourteen `rev`s together, run
-  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream`, then the Roadside gate.
+  so GitHub has the commit; change all fifteen `rev`s together, run
+  `cargo update -p gt_cutscene -p gt_gpu -p gt_save -p gt_playtest -p gt_sound -p gt_settings -p gt_hud -p gt_camera -p gt_npc -p gt_map -p gt_collision -p gt_path -p gt_ragdoll -p gt_stream -p gt_terrain`, then the Roadside gate.
 - **Working on both repos at once:** put this patch in a file outside git, such
   as `~/.config/rgt/patch.toml` (one path entry per crate you are changing), and
   pass it with `cargo --config ~/.config/rgt/patch.toml <command>`. Not in the
@@ -201,6 +204,7 @@ gt_save = { path = "/path/to/rust-game-template/crates/gt_save" }
 gt_settings = { path = "/path/to/rust-game-template/crates/gt_settings" }
 gt_sound = { path = "/path/to/rust-game-template/crates/gt_sound" }
 gt_stream = { path = "/path/to/rust-game-template/crates/gt_stream" }
+gt_terrain = { path = "/path/to/rust-game-template/crates/gt_terrain" }
 ```
 
 ## Bird's-eye runtime graph
@@ -606,13 +610,15 @@ One UHD scan's trip through that loop (see `arch-readme-detailed.md` §3.2):
   own ground with a blurred margin), the roads graded over that sited land,
   the wetlands, the dioramas reclaiming their footprints, and the hangar yard.
 - `mesh_height_at(point)` follows the rendered triangles, including the 2 m,
-  8 m, and horizon interpolation/stitching rules.
+  8 m, and horizon interpolation/stitching rules: it is `gt_terrain`'s open
+  ground (`Rings::surface_height`) called with `height_at`.
 - `water_depth_at(x, z)` is used by walking, driving, wildlife validation, and
   scenery rejection; it skips the land's height where no water can be.
-- `mesh_patch(box)` reads the 2 m detail mesh's vertices from a per-tile cache
-  shared by every clone of `Terrain`, filled once a session when the tile's
-  detail mesh is built or else on the first read (click orders' searches, the
-  locator ring).
+- `mesh_patch(box)` reads the 2 m detail mesh's vertices from `OpenGround`'s
+  per-tile cache, shared by every clone of `Terrain`, filled once a session
+  when the tile's detail mesh is built or else on the first read (click
+  orders' searches, the locator ring); `MeshPatch` wraps `gt_terrain`'s
+  `GroundPatch`.
 - `normal_at(x, z)` drives slope checks and grounding.
 - `woodland_at` and the site masks decide where vegetation belongs.
 - `road_mask` drives terrain exposure, grading, and scenery clearances.
