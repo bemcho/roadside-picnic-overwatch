@@ -33,6 +33,12 @@ pub struct Recipe {
     pub albedo: [f32; 3],
     /// How far a point lies below its surroundings to be fully occluded.
     cavity_m: f32,
+    /// The mean the surface map's R (occlusion) is scaled to, where the set
+    /// must match a classic map's, whose lit ground is mostly occluded: the
+    /// terrain shader's `mix(1, r, 0.6)` was tuned for those means (about
+    /// 0.45), and the cavities alone leave 0.8 to 0.93, which lifts the
+    /// ambient sky by half and turns the shade blue. `None` keeps the cavities.
+    occlusion_mean: Option<f32>,
     /// Spread `extra` evenly over 0 to 1, so the share of it under a
     /// threshold is the threshold.
     even_extra: bool,
@@ -59,6 +65,7 @@ const STEEL_PLATE: Recipe = Recipe {
     relief_m: [-0.0045, 0.0065],
     albedo: [0.123, 0.102, 0.085],
     cavity_m: 0.002,
+    occlusion_mean: None,
     even_extra: false,
     texel: steel_plate,
 };
@@ -72,6 +79,7 @@ const PAINTED_STEEL: Recipe = Recipe {
     relief_m: [-0.0005, 0.0002],
     albedo: [0.20, 0.23, 0.25],
     cavity_m: 0.0002,
+    occlusion_mean: None,
     even_extra: true,
     texel: painted_steel,
 };
@@ -85,13 +93,15 @@ const CONCRETE: Recipe = Recipe {
     relief_m: [-0.002, 0.001],
     albedo: [0.165, 0.155, 0.14],
     cavity_m: 0.0008,
+    occlusion_mean: None,
     even_extra: false,
     texel: concrete,
 };
 
 /// The open ground's bare soil, in place of `earth_*` under the procedural
 /// detail. Extra: the share that is stone. The mean is today's
-/// `textures/terrain/earth_albedo.png`, and the surface map's G keeps that map's
+/// `textures/terrain/earth_albedo.png`; the surface map's R (occlusion) has about
+/// the classic maps' mean (`occlusion_mean`: 0.41 earth, 0.46 grass); and its G keeps that map's
 /// scale (the terrain shader's `mix(0.34, 0.98, g)`), so the ground's gloss is
 /// today's. B (height) is today's mean too, which the shader's patches read.
 const SOIL: Recipe = Recipe {
@@ -101,13 +111,14 @@ const SOIL: Recipe = Recipe {
     relief_m: [-0.0025, 0.0095],
     albedo: [0.0540, 0.0437, 0.0346],
     cavity_m: 0.002,
+    occlusion_mean: Some(0.45),
     even_extra: false,
     texel: soil,
 };
 
 /// The open ground's short grass, in place of `grass_*`. Extra: the share that
-/// is moss. The mean is today's `textures/terrain/grass_albedo.png`; G and B as
-/// for the soil.
+/// is moss. The mean is today's `textures/terrain/grass_albedo.png`; R, G and B
+/// as for the soil.
 const GRASS: Recipe = Recipe {
     name: "grass",
     tile_m: 3.0,
@@ -115,6 +126,7 @@ const GRASS: Recipe = Recipe {
     relief_m: [-0.0015, 0.0075],
     albedo: [0.0460, 0.0379, 0.0257],
     cavity_m: 0.0012,
+    occlusion_mean: Some(0.45),
     even_extra: false,
     texel: grass,
 };
@@ -136,6 +148,7 @@ const MUD: Recipe = Recipe {
     relief_m: [-0.02, 0.04],
     albedo: [0.047, 0.047, 0.030],
     cavity_m: 0.01,
+    occlusion_mean: None,
     even_extra: false,
     texel: mud,
 };
@@ -149,8 +162,9 @@ const ASPHALT: Recipe = Recipe {
     tile_m: 2.0,
     size: 2048,
     relief_m: [-0.0008, 0.006],
-    albedo: [0.085, 0.085, 0.087],
+    albedo: [0.085; 3],
     cavity_m: 0.0015,
+    occlusion_mean: None,
     even_extra: false,
     texel: asphalt,
 };
@@ -396,17 +410,29 @@ impl Recipe {
         }
     }
 
-    /// Darker where a point lies below what surrounds it within 6 mm.
+    /// Darker where a point lies below what surrounds it within 6 mm; and, where
+    /// the set has an `occlusion_mean`, darker still in the lows, scaled to that
+    /// mean.
     fn occlusion(&self, height: &Field) -> Field {
         let texel_m = self.tile_m / height.size as f32;
         let around = height.blurred((0.006 / texel_m).round().max(1.0) as usize);
         let span = self.relief_m[1] - self.relief_m[0];
-        let data = around
+        let mut data: Vec<f32> = around
             .data
             .iter()
             .zip(&height.data)
             .map(|(around, here)| 1.0 - 0.7 * saturate((around - here) * span / self.cavity_m))
             .collect();
+        if let Some(mean) = self.occlusion_mean {
+            // The cavities cannot reach it alone: a height is on average at
+            // the mean of what surrounds it. Lows lie in the shade of the
+            // highs, so the point's height weighs in, and a scale does the rest.
+            for (occlusion, height) in data.iter_mut().zip(&height.data) {
+                *occlusion *= 0.35 + 0.65 * height;
+            }
+            let scale = mean * data.len() as f32 / data.iter().sum::<f32>();
+            data.iter_mut().for_each(|o| *o = saturate(*o * scale));
+        }
         Field {
             size: height.size,
             data,
@@ -650,6 +676,37 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_ground_sets_occlusion_has_the_classic_maps_mean() {
+        // Today's `earth_surface.png` and `grass_surface.png` have R means of
+        // 0.41 and 0.46; the cavities alone left 0.93 and 0.80, which the
+        // terrain shader's `mix(1, r, 0.6)` turned into +48 % ambient light.
+        for size in [SIZE, 256] {
+            for recipe in [SOIL, GRASS] {
+                let maps = recipe.bake(size, 9);
+                let mean =
+                    maps.occlusion.data.iter().sum::<f32>() / maps.occlusion.data.len() as f32;
+                assert!(
+                    (mean - 0.45).abs() < 0.03,
+                    "{} at {size}: {mean}",
+                    recipe.name
+                );
+                // Still a map: cavities well under the mean, tops over it.
+                let (low, high) = maps
+                    .occlusion
+                    .data
+                    .iter()
+                    .fold((1.0_f32, 0.0_f32), |(l, h), &o| (l.min(o), h.max(o)));
+                assert!(low < 0.25 && high > 0.6, "{} {low} {high}", recipe.name);
+            }
+        }
+    }
+
+    #[test]
+    fn the_asphalts_tar_is_neutral_like_the_classic_one() {
+        assert_eq!(ASPHALT.albedo, [0.085; 3]);
     }
 
     #[test]
