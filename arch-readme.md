@@ -159,10 +159,12 @@ keeps the step height, what gives way (`Weight`, `Crusher`, `Unclimbable`), the
 generated pillar files, streaming and the motors. `gt_path` owns one mover's
 trip search and waypoint order, which Roadside calls `MoveOrder` and runs on the
 crate's default rules (`player/{path,orders}.rs` keep what fills the grid, which
-solids a route sees, the click, the markers and the motors). `gt_ragdoll` is
-pinned for the stalker's ragdoll body (not used yet: `player/ragdoll/rig.rs`
-holds it until the swap); Roadside keeps the knockdown lifecycle, the collision
-mirror, the impacts and where the stalker may stand.
+solids a route sees, the click, the markers and the motors). `gt_ragdoll` owns
+the stalker's ragdoll body: its parts and joints, the bounded hit, rest, the
+get-up and its ground fit, on the crate's humanoid and default rules;
+`player/ragdoll/` keeps the knockdown lifecycle, the collision mirror, the
+impacts, where the stalker may stand and the vehicle back-off, and
+`player/ragdoll_experiment/` the lab.
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all thirteen `rev`s together, run
@@ -1021,7 +1023,8 @@ consumed after animation and all ordinary pose overlays, before transforms
 propagate. Active animation clips stop and the player's exclusive marker
 prevents ordinary movement and bone writers. FixedPostUpdate samples solved
 poses at 120 Hz. PostUpdate reconstructs the skinned pose from interpolated
-bodies on a stable gameplay root tracking the pelvis. The shared rig and
+bodies on a stable gameplay root tracking the pelvis. The rig (`gt_ragdoll`'s
+`Ragdoll` on the crate's humanoid, bound by `player/ragdoll/rig.rs`) and the
 placement helpers are reused by the sandbox. Supported recovery rebases the
 root with the physical skin preserved, removes joints and bodies, and checks
 the authored rise's support and volume samples; then it restores the idle

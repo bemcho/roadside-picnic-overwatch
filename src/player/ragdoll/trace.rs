@@ -38,62 +38,46 @@ const POSE_EVERY: u32 = 120;
 /// Everything the `gt_ragdoll` swap rewrites.
 mod adapter {
     use bevy::prelude::*;
+    use gt_ragdoll::RestRules;
 
     use super::{RestWindow, Rig};
 
     pub fn resolve(world: &World, root: Entity) -> Option<Rig> {
-        Rig::resolve(world, root)
+        crate::player::ragdoll::rig::resolve(world, root)
     }
 
     pub fn metrics(rig: &Rig) -> [f32; 3] {
+        let metrics = rig.metrics();
         [
-            rig.raw_angular_peak,
-            rig.max_joint_gap,
-            rig.max_floor_penetration,
+            metrics.raw_angular_peak,
+            metrics.max_joint_gap,
+            metrics.max_floor_penetration,
         ]
     }
 
-    /// `try_recover`'s face and yaw, copied.
     pub fn facing(basis: Quat) -> (bool, f32) {
-        let front = basis * Vec3::Z;
-        let face_up = front.y > 0.0;
-        let head = (basis * Vec3::Y).xz().normalize_or_zero();
-        let heading = if front.y.abs() > 0.5 {
-            if face_up { -head } else { head }
-        } else {
-            front.xz()
-        };
-        (face_up, heading.x.atan2(heading.y))
+        gt_ragdoll::getup_facing(basis)
     }
 
-    /// `sample_rise`'s ground fit, copied, on `height_at`.
     pub fn fit_to_ground(
         rig: &Rig,
         world: &mut World,
         fraction: f32,
         height_at: fn(Vec2) -> f32,
     ) -> f32 {
-        let correction = rig
-            .recovery_points(world)
-            .iter()
-            .map(|point| height_at(point.xz()) - point.y)
-            .fold(f32::NEG_INFINITY, f32::max);
-        if correction.abs() <= 0.18 {
-            rig.align_recovery_support(world, fraction, correction);
-        }
-        correction
+        rig.align_rise_to_ground(world, fraction, |_, p| height_at(p))
     }
 
     pub fn admits(supported: bool, linear: f32, angular: f32, core: f32, limbs: f32) -> bool {
-        RestWindow::admits(supported, linear, angular, core, limbs)
+        RestRules::default().admits(supported, linear, angular, core, limbs)
     }
 
     pub fn rest_elapsed(rest: &RestWindow) -> f32 {
-        rest.elapsed
+        rest.elapsed()
     }
 
     pub fn rest_anchor(rest: &RestWindow) -> Vec<(Vec3, Quat)> {
-        rest.anchor.clone()
+        rest.anchor().to_vec()
     }
 }
 

@@ -712,10 +712,11 @@ view, open state, wheel, arrow slide, fog of war and the survey grid
 mover's trip search and waypoint order, which Roadside calls `MoveOrder` and
 runs on the crate's default rules (`player/{path,orders}.rs` keep what fills the
 grid, which solids a route sees, the click, the markers and the motors);
-`gt_ragdoll` is pinned for the stalker's ragdoll body (not used yet:
-`player/ragdoll/rig.rs` holds it until the swap), and Roadside keeps the
-knockdown lifecycle, the collision mirror, the impacts and where the stalker may
-stand.
+`gt_ragdoll` owns the stalker's ragdoll body: its parts and joints, the bounded
+hit, rest, the get-up and its ground fit, on the crate's humanoid and default
+rules (`player/ragdoll/` keeps the knockdown lifecycle, the collision mirror,
+the impacts, where the stalker may stand and the vehicle back-off; the lab is
+`player/ragdoll_experiment/`).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all thirteen `rev`s together, run
