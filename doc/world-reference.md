@@ -1655,7 +1655,7 @@ the stalker stands still.
   plates. They burn day and night; the night's lower exposure makes them
   glow.
   *Rotor sound* (`src/audio/rotors.rs`): every `Helicopter` (the Institute's
-  too) carries a synthesized 2 s loop, blade slap at 11 passes a second over
+  too) carries a synthesized 2 s loop (`gt_synth::rotor_loop`), blade slap at 11 passes a second over
   rotor wash, a turbine whine and the tail rotor, while its rotor turns. It
   follows the helicopter, rises in pitch (0.35 to 1 times) and swells as the
   rotor spins up, and stops when it rests; its loudness follows the distance law
@@ -2096,7 +2096,7 @@ the stalker stands still.
   sparks that arc and streak, 9 tumbling metal shards that bounce and settle,
   and 14 smoke puffs that rise and thin for up to 9.5 s; all of it is
   deterministic per blast and shares one `BlastKit` of meshes and materials.
-  The boom (`src/audio/blasts.rs`, a falling thump, roar and crackle) is full
+  The boom (`gt_synth::boom`, played by `src/audio/blasts.rs`; a falling thump, roar and crackle) is full
   within 120 m and fades out by 900 m. One that powers down at the wall does
   not blow up.
   One mecha stag (`yard_mecha`) paces the hangar yard instead: a 10 by 5 m
@@ -4062,7 +4062,7 @@ the stalker stands still.
   from the creature's world position; nearby sounds pan with the camera and fade
   with distance. Footfalls follow accepted travel and attack sounds follow
   chase, lunge, and hit events. Each Perimeter gun burst (`GunSound`) plays a
-  synthesized gatling or naval burst at the muzzle (`audio/guns.rs`), full
+  synthesized gatling or naval burst at the muzzle (`gt_synth::burst` with `Burst::LIGHT` or `Burst::HEAVY`, played by `audio/guns.rs`), full
   within 90 m and fading out by 650 m. Helicopter rotors and machine blasts
   have their own voices (see Rescue helicopter and Machines); a landing nut
   clinks, plops or, in a bald, slams (see Nuts). N mutes both positional and non-positional audio.
@@ -4099,7 +4099,7 @@ the stalker stands still.
   low-passed noise at ~350 Hz with a brown rumble, sounded like falling
   water and masked the Zone; it is kept, unplayed, as `add_rushing_water`
   for a future waterfall or fast river (the map has none).
-  *Wind* (`audio/wind.rs`, all clips made once at startup in `WindSounds`):
+  *Wind* (`audio/wind.rs`, all clips made once at startup in `WindSounds`, from `gt_synth`'s `GustBank`: the banks, voices and `GustScheduler` are the crate's, the spells and playing Roadside's):
   rare, and never a steady bed (a continuous band of noise sounded like
   water, so there is none). The wind is heard in spells (`spell(Wind::
   seconds)`): in each 90 s slot, 60% hold one of 30-60 s at a place the slot's
@@ -4211,7 +4211,7 @@ the stalker stands still.
   crackles) uses `Reach::Within(m)` by its size class, 3 to 25 m from its edge. Before, each
   class had its own near/far and a squared linear fade; pinned in `cargo test`
   (`falloff::tests`).
-  *Footsteps* (`audio/footsteps.rs`) sound the ground underfoot: weeds, earth,
+  *Footsteps* (`audio/footsteps.rs` maps each `Footing` to a stock `gt_synth::Surface`; `gt_synth::footstep` makes the clips) sound the ground underfoot: weeds, earth,
   mud, gravel (crushed stone), asphalt, rock, stepping stones and metal, each
   synthesized for walking, running and crawling (24 clips), half as loud as the
   first design (`MILDNESS` 0.5, -6 dB), through a one-pole low-pass near 2.5 kHz
