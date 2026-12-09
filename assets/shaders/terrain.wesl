@@ -7,7 +7,7 @@ import bevy_pbr::render::{
 // The deferred prepass binds the globals elsewhere, so only the forward pass reads them.
 @if(!PREPASS_PIPELINE) import bevy_pbr::render::mesh_view_bindings::globals;
 import package::shaders::surface::filter::roughen;
-import package::shaders::surface::layers::{map_mean, stochastic};
+import package::shaders::surface::layers::{map_mean, stochastic, stochastic_turned};
 import package::shaders::surface::noise::patch_hash;
 import package::shaders::surface::wet::{
     Wetted, hollow_at, puddle_cover, puddle_rim, ripples, wet_surface,
@@ -211,6 +211,19 @@ fn grain_depth(xz: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, height_mean: f32) ->
     return (1.0 - clamp(height, 0.0, 1.0)) * GRAIN_DEPTH;
 }
 
+// How much wider than the pixel the single step reads the grain's height. The step shifts the
+// lookup by up to GRAIN_DEPTH / 0.32 (the along vector's grazing limit): the procedural grain
+// has 1 mm texels, so a pixel narrower than the shift would read a different pebble per pixel
+// and scramble the aggregate. The height is read at a mip whose texel is at least the shift.
+@if(SURFACE_PROCEDURAL)
+fn single_step_footprint(pixel_size: f32) -> f32 {
+    return max(1.0, GRAIN_DEPTH / 0.32 / pixel_size);
+}
+@else
+fn single_step_footprint(pixel_size: f32) -> f32 {
+    return 1.0;
+}
+
 // Where the view ray meets the asphalt, as how deep it has gone: a march through the grain and
 // crack depths near the camera, a single step on the grain's own height farther out.
 fn asphalt_hit(
@@ -218,7 +231,8 @@ fn asphalt_hit(
     height_mean: f32,
 ) -> f32 {
     if pixel_size >= RELIEF_NEAR {
-        return grain_depth(xz, dx, dy, height_mean);
+        let wide = single_step_footprint(pixel_size);
+        return grain_depth(xz, dx * wide, dy * wide, height_mean);
     }
     // The crack's depth fades out so that the march and the single step meet.
     let relief = 1.0 - smoothstep(0.5 * RELIEF_NEAR, RELIEF_NEAR, pixel_size);
@@ -254,13 +268,16 @@ struct OldAsphalt {
 
 // The grain set's roughness: today's photo maps hold it between 0.34 and 0.98, the baked set
 // holds the roughness itself, and its normals' lost length (`normal`, decoded) widens the
-// highlight (Toksvig) so the aggregate does not sparkle at a distance.
+// highlight (Toksvig) so the aggregate does not sparkle at a distance. The length is read from
+// one plain tap of the normal map at `uv`: the blended normal's length is the blend's loss (the
+// energy rescale), which follows the position in the lattice and not the mip.
 @if(SURFACE_PROCEDURAL)
-fn asphalt_roughness(stored: f32, normal: vec3<f32>) -> f32 {
-    return roughen(stored, 0.5 * saturate(1.0 - length(normal)));
+fn asphalt_roughness(stored: f32, uv: vec2<f32>, grad_x: vec2<f32>, grad_y: vec2<f32>) -> f32 {
+    let plain = textureSampleGrad(asphalt_normal, ground_sampler, uv, grad_x, grad_y).xyz * 2.0 - 1.0;
+    return roughen(stored, 0.5 * saturate(1.0 - length(plain)));
 }
 @else
-fn asphalt_roughness(stored: f32, normal: vec3<f32>) -> f32 {
+fn asphalt_roughness(stored: f32, uv: vec2<f32>, grad_x: vec2<f32>, grad_y: vec2<f32>) -> f32 {
     return mix(0.34, 0.98, stored);
 }
 
@@ -300,7 +317,7 @@ fn old_asphalt(
     var asphalt: OldAsphalt;
     asphalt.albedo = albedo * mix(1.0, CRACK_DARKEST, notch.a);
     asphalt.tilt = mix(asphalt_tilt(normal.xy * 2.0 - 1.0), notch_tilt, notch.a);
-    asphalt.roughness = asphalt_roughness(surface.g, normal.xyz * 2.0 - 1.0);
+    asphalt.roughness = asphalt_roughness(surface.g, uv, grad_x, grad_y);
     asphalt.occlusion = clamp(surface.r, 0.0, 1.0) * mix(1.0, 0.5, notch.a);
     asphalt.crack = notch.a;
     asphalt.polish = asphalt_polish(surface);
@@ -748,12 +765,22 @@ fn mud_ground(
     let uv = p / MUD_TILE;
     let grad_x = dx / MUD_TILE;
     let grad_y = dy / MUD_TILE;
+    // Every lattice point turns the maps by its own angle, so the ridges and ruts do not all run
+    // the world's way; the normal comes back in the ground's frame.
     let albedo = max(
-        stochastic(mud_albedo_map, ground_sampler, uv, grad_x, grad_y, map_mean(mud_albedo_map, ground_sampler)).rgb,
+        stochastic_turned(
+            mud_albedo_map, ground_sampler, uv, grad_x, grad_y, map_mean(mud_albedo_map, ground_sampler), false,
+        ).rgb,
         vec3<f32>(0.0),
     );
-    let surface = stochastic(mud_surface_map, ground_sampler, uv, grad_x, grad_y, map_mean(mud_surface_map, ground_sampler));
-    let n = stochastic(mud_normal_map, ground_sampler, uv, grad_x, grad_y, map_mean(mud_normal_map, ground_sampler)).xyz * 2.0 - 1.0;
+    let surface = stochastic_turned(
+        mud_surface_map, ground_sampler, uv, grad_x, grad_y, map_mean(mud_surface_map, ground_sampler), false,
+    );
+    let n = stochastic_turned(
+        mud_normal_map, ground_sampler, uv, grad_x, grad_y, map_mean(mud_normal_map, ground_sampler), true,
+    ).xyz * 2.0 - 1.0;
+    // The normal's length for the highlight comes from one plain tap, not from the blend's loss.
+    let plain = textureSampleGrad(mud_normal_map, ground_sampler, uv, grad_x, grad_y).xyz * 2.0 - 1.0;
     // Water stands in the maps' low ground first, and its edge climbs with the puddles' fill.
     let hollow = noise.x * 0.6 + noise.y * 0.3 + surface.b * 0.1;
     let edge = mix(MUD_PUDDLE_DRY, MUD_PUDDLE_FULL, saturate(surface_weather.y));
@@ -762,7 +789,7 @@ fn mud_ground(
     mud.albedo = mix(albedo * (0.7 + 0.6 * noise.x), MUD_STANDING, mud.puddle);
     // The troughs hold a film that thickens with the fill; the maps' lost normal length widens the highlight.
     let film = surface.a * mix(0.35, 1.0, saturate(surface_weather.y));
-    mud.roughness = roughen(mix(surface.g, MUD_FILM_ROUGHNESS, film), 0.5 * saturate(1.0 - length(n)));
+    mud.roughness = roughen(mix(surface.g, MUD_FILM_ROUGHNESS, film), 0.5 * saturate(1.0 - length(plain)));
     mud.tilt = asphalt_tilt(n.xy);
     return mud;
 }
