@@ -219,8 +219,24 @@ line of its own under it).
 - `cargo run --release -- --surfaces <classic|procedural|unfiltered>` forces how
   the ground and the hangar's surfaces are drawn (normally `classic` on Modest
   cards and the graphics preset Low, else `procedural`; `unfiltered` is the
-  shimmer measurement's control). `playtest/settings-4k.txt` is the 4K window
-  for surface walks (`--settings`). See **RAM and GPU**.
+  shimmer measurement's control). Procedural so far: the wet ground, the hangar floor
+  (the baked `steel_plate` maps worn by live layers, `floor_surface` in
+  `cutaway.wesl`; wet by the rain blown in at the door), the hangar walls (the
+  `painted_steel` set, `wall_surface`), the apron (the shell's flat faces past
+  the door, poured from the baked `concrete` set, `apron_over`) and the terrain
+  (`soil` and `grass` in place of the earth and grass swatches, `mud` on the
+  balds, `asphalt` on the roads; classic loads none of them; the bake and
+  encoder commands are in `arch-readme.md`).
+  `playtest/settings-4k.txt` is the 4K window for surface walks (`--settings`).
+  See **RAM and GPU**. The procedural hangar walls also read `assets/textures/hangar/shell_grime.ktx2`, baked from the
+  shell's own base colour (`python3 tools/prepare_hangar_textures.py
+  --shell-grime assets/models/hangar/medium/hangar.glb
+  assets/textures/hangar/shell_grime.ktx2`; rerun it if the shell's texture
+  changes).
+  The helipad's maps are rebaked from the `concrete` set's PNG sources:
+  `python3 tools/bake_helipad.py
+  ~/Projects/agentic/archive/RoadSide-Picnic/textures/surface assets/textures/helipad`
+  (tests: `python3 -m unittest tools/test_bake_helipad.py`).
 - `cargo run --release -- --gpu-quality <N>` is `gt_gpu`'s level pin: accepted
   (a bad value warns) but without effect here, as `--gpu-tier`'s pin replaces
   it, and without `--gpu-tier` nothing is pinned. Use `--gpu-tier`.
@@ -358,7 +374,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 | Section | Code |
 |---|---|
 | Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs` (the trip search and the waypoint order: `gt_path`), `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_pins,map_pen,locator}.rs`, `world/{marks,strokes}.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
-| Terrain, roads, ground LODs, terrain textures; Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material}.rs` (`terrain.rs` keeps the height function, water, colours and `build_grid`'s vertex data; `gt_terrain`'s open ground draws the surface, the patches and the tile geometry), `shaders/terrain.wesl`, `tools/bake_road_kit.py` |
+| Terrain, roads, ground LODs, terrain textures (the open ground's grass and earth: the swatches in `classic`, the baked `grass` and `soil` sets in `procedural`: `GroundLayers::draw_ground_at`, `assets::ground_maps`, `ground_scale`, `src/surface/bake/sets.rs`); Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material,surface_sync}.rs` (`terrain.rs` keeps the height function, water, colours and `build_grid`'s vertex data; `gt_terrain`'s open ground draws the surface, the patches and the tile geometry), `shaders/terrain.wesl`, `surface/bake/`, `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
 | Ground fog and clouds | `world/ground_fog.rs`, `ground_fog/`, `shaders/ground_fog.wesl` |

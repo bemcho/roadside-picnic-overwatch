@@ -87,6 +87,105 @@ pub(super) struct GroundLayers {
     /// The weather's water: wet, puddles, raining (`surface_sync`).
     #[uniform(125)]
     pub(super) surface_weather: Vec4,
+    /// The balds' mud: only the procedural surfaces load it (`DetailMaps`).
+    #[texture(126)]
+    mud_albedo: Handle<Image>,
+    #[texture(127)]
+    mud_normal: Handle<Image>,
+    #[texture(128)]
+    mud_surface: Handle<Image>,
+}
+
+/// The files of the maps that change with the `SurfaceDetail`: albedo, normal
+/// and surface of each set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DetailMaps {
+    /// The open ground's grass and earth (`assets::ground_maps`).
+    ground: assets::GroundMaps,
+    asphalt: [&'static str; 3],
+    /// None where the shader has no mud set to read: classic.
+    mud: Option<[&'static str; 3]>,
+}
+
+impl DetailMaps {
+    fn of(detail: SurfaceDetail) -> Self {
+        let ground = assets::ground_maps(detail);
+        if detail == SurfaceDetail::Classic {
+            Self {
+                ground,
+                asphalt: [
+                    assets::TERRAIN_ASPHALT_ALBEDO,
+                    assets::TERRAIN_ASPHALT_NORMAL,
+                    assets::TERRAIN_ASPHALT_SURFACE,
+                ],
+                mud: None,
+            }
+        } else {
+            Self {
+                ground,
+                asphalt: [
+                    assets::SURFACE_ASPHALT_ALBEDO,
+                    assets::SURFACE_ASPHALT_NORMAL,
+                    assets::SURFACE_ASPHALT_SURFACE,
+                ],
+                mud: Some([
+                    assets::SURFACE_MUD_ALBEDO,
+                    assets::SURFACE_MUD_NORMAL,
+                    assets::SURFACE_MUD_SURFACE,
+                ]),
+            }
+        }
+    }
+}
+
+impl GroundLayers {
+    /// Draws the ground at `detail`: loads the maps it reads and lets the
+    /// other detail's go. Does nothing when it is the detail in force, and
+    /// loads nothing when the maps are the same ones (procedural and unfiltered).
+    pub(super) fn set_detail(&mut self, detail: SurfaceDetail, server: &AssetServer) {
+        if self.detail == detail {
+            return;
+        }
+        if DetailMaps::of(self.detail) == DetailMaps::of(detail) {
+            self.detail = detail;
+        } else {
+            self.draw_ground_at(server, detail);
+        }
+    }
+
+    /// Draws the ground at `detail`: the shader's variant and every map that
+    /// follows it (`assets::ground_maps`: today's swatches in classic, else the
+    /// baked `grass` and `soil` sets; the asphalt and the mud). Both the shader's
+    /// tile sizes and these maps follow the detail together, or the ground would
+    /// be drawn at the wrong scale.
+    pub(super) fn draw_ground_at(&mut self, server: &AssetServer, detail: SurfaceDetail) {
+        self.detail = detail;
+        self.load_maps(DetailMaps::of(detail), server);
+    }
+
+    fn load_maps(&mut self, maps: DetailMaps, server: &AssetServer) {
+        let load = |path, is_srgb| assets::load_repeating(server, path, is_srgb);
+        let [albedo, normal, surface] = maps.ground.grass;
+        self.grass_albedo = load(albedo, true);
+        self.grass_normal = load(normal, false);
+        self.grass_surface = load(surface, false);
+        let [albedo, normal, surface] = maps.ground.earth;
+        self.earth_albedo = load(albedo, true);
+        self.earth_normal = load(normal, false);
+        self.earth_surface = load(surface, false);
+        let [albedo, normal, surface] = maps.asphalt;
+        self.asphalt_albedo = load(albedo, true);
+        self.asphalt_normal = load(normal, false);
+        self.asphalt_surface = load(surface, false);
+        // Without a set the bindings hold the default 1 x 1 image, never read.
+        let [albedo, normal, surface] = maps.mud.map_or([None; 3], |paths| paths.map(Some));
+        let load_mud = |path: Option<&'static str>, is_srgb| {
+            path.map_or_else(Handle::default, |path| load(path, is_srgb))
+        };
+        self.mud_albedo = load_mud(albedo, true);
+        self.mud_normal = load_mud(normal, false);
+        self.mud_surface = load_mud(surface, false);
+    }
 }
 
 impl From<&GroundLayers> for SurfaceKey {
@@ -125,7 +224,7 @@ pub(super) fn load_terrain_material(
     let load = |path, is_srgb| load_repeating(server, path, is_srgb);
     let (road_surface, road_bounds) = roads.surface_texture();
     let (road_legs, leg_table) = roads.leg_frame();
-    TerrainMaterial {
+    let mut material = TerrainMaterial {
         base: StandardMaterial {
             // The terrain shader applies distance fog with a low-ground mask.
             fog_enabled: false,
@@ -134,18 +233,18 @@ pub(super) fn load_terrain_material(
         },
         extension: GroundLayers {
             detail,
-            grass_albedo: load(assets::TERRAIN_GRASS_ALBEDO, true),
-            grass_normal: load(assets::TERRAIN_GRASS_NORMAL, false),
-            grass_surface: load(assets::TERRAIN_GRASS_SURFACE, false),
-            earth_albedo: load(assets::TERRAIN_EARTH_ALBEDO, true),
-            earth_normal: load(assets::TERRAIN_EARTH_NORMAL, false),
-            earth_surface: load(assets::TERRAIN_EARTH_SURFACE, false),
+            grass_albedo: Handle::default(),
+            grass_normal: Handle::default(),
+            grass_surface: Handle::default(),
+            earth_albedo: Handle::default(),
+            earth_normal: Handle::default(),
+            earth_surface: Handle::default(),
             road_surface: images.add(road_surface),
             road_bounds,
             fog_settings: Vec4::ZERO,
-            asphalt_albedo: load(assets::TERRAIN_ASPHALT_ALBEDO, true),
-            asphalt_normal: load(assets::TERRAIN_ASPHALT_NORMAL, false),
-            asphalt_surface: load(assets::TERRAIN_ASPHALT_SURFACE, false),
+            asphalt_albedo: Handle::default(),
+            asphalt_normal: Handle::default(),
+            asphalt_surface: Handle::default(),
             asphalt_crack: load(assets::TERRAIN_ASPHALT_CRACK, false),
             rock_albedo: load(assets::TERRAIN_ROCK_ALBEDO, true),
             rock_normal: load(assets::TERRAIN_ROCK_NORMAL, false),
@@ -159,8 +258,13 @@ pub(super) fn load_terrain_material(
             influence: influence.image.clone(),
             influence_grid: GroundInfluence::grid(),
             surface_weather: Vec4::ZERO,
+            mud_albedo: Handle::default(),
+            mud_normal: Handle::default(),
+            mud_surface: Handle::default(),
         },
-    }
+    };
+    material.extension.draw_ground_at(server, detail);
+    material
 }
 
 /// Where the Zone's old road shows, for the shader: the x at which it starts and the
@@ -312,6 +416,125 @@ mod tests {
         // The strip tools/bake_road_kit.py printed: its period along the road and width across.
         assert_eq!(band.z, 60.2789);
         assert_eq!(band.w, 17.8677);
+    }
+
+    /// The path each of the ground's six maps was loaded from.
+    fn ground_paths(layers: &GroundLayers) -> [Option<String>; 6] {
+        [
+            &layers.grass_albedo,
+            &layers.grass_normal,
+            &layers.grass_surface,
+            &layers.earth_albedo,
+            &layers.earth_normal,
+            &layers.earth_surface,
+        ]
+        .map(|handle| handle.path().map(ToString::to_string))
+    }
+
+    #[test]
+    fn the_ground_maps_follow_the_detail() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>();
+        let server = app.world().resource::<AssetServer>().clone();
+        let paths_at = |detail| {
+            let mut layers = GroundLayers::default();
+            layers.draw_ground_at(&server, detail);
+            assert_eq!(layers.detail, detail);
+            ground_paths(&layers)
+        };
+        let classic = paths_at(SurfaceDetail::Classic);
+        assert_eq!(
+            classic[3].as_deref(),
+            Some(assets::TERRAIN_EARTH_ALBEDO),
+            "classic keeps today's swatches"
+        );
+        assert!(
+            classic
+                .iter()
+                .flatten()
+                .all(|path| !path.starts_with("textures/surface/")),
+            "classic loads none of the baked sets: {classic:?}"
+        );
+        for detail in [SurfaceDetail::Procedural, SurfaceDetail::Unfiltered] {
+            let procedural = paths_at(detail);
+            assert_eq!(procedural[0].as_deref(), Some(assets::SURFACE_GRASS_ALBEDO));
+            assert_eq!(
+                procedural[2].as_deref(),
+                Some(assets::SURFACE_GRASS_SURFACE)
+            );
+            assert_eq!(procedural[3].as_deref(), Some(assets::SURFACE_SOIL_ALBEDO));
+            assert_eq!(procedural[4].as_deref(), Some(assets::SURFACE_SOIL_NORMAL));
+        }
+    }
+
+    #[test]
+    fn only_the_procedural_ground_reads_the_mud_and_asphalt_sets() {
+        let classic = DetailMaps::of(SurfaceDetail::Classic);
+        assert_eq!(classic.mud, None);
+        assert!(
+            classic
+                .asphalt
+                .iter()
+                .all(|p| p.starts_with("textures/terrain/asphalt_"))
+        );
+        for detail in [SurfaceDetail::Procedural, SurfaceDetail::Unfiltered] {
+            let maps = DetailMaps::of(detail);
+            assert!(
+                maps.asphalt
+                    .iter()
+                    .all(|p| p.starts_with("textures/surface/asphalt_"))
+            );
+            let mud = maps.mud.expect("the mud set");
+            assert!(mud.iter().all(|p| p.starts_with("textures/surface/mud_")));
+        }
+        // The crack decal is today's, whatever the detail.
+        assert_eq!(
+            assets::TERRAIN_ASPHALT_CRACK,
+            "textures/terrain/asphalt_crack.ktx2"
+        );
+    }
+
+    #[test]
+    fn a_detail_change_swaps_the_maps_it_reads() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>();
+        let server = app.world().resource::<AssetServer>().clone();
+        let path =
+            |handle: &Handle<Image>| server.get_path(handle.id()).map(|path| path.to_string());
+        let nothing = Handle::<Image>::default().id();
+
+        let mut layers = GroundLayers::default();
+        layers.set_detail(SurfaceDetail::Procedural, &server);
+        assert_eq!(
+            path(&layers.asphalt_albedo).as_deref(),
+            Some(assets::SURFACE_ASPHALT_ALBEDO)
+        );
+        assert_eq!(
+            path(&layers.mud_surface).as_deref(),
+            Some(assets::SURFACE_MUD_SURFACE)
+        );
+
+        // The unfiltered control reads the same maps: nothing is loaded again.
+        let before = layers.mud_albedo.id();
+        layers.set_detail(SurfaceDetail::Unfiltered, &server);
+        assert_eq!(layers.mud_albedo.id(), before);
+
+        layers.set_detail(SurfaceDetail::Classic, &server);
+        assert_eq!(
+            path(&layers.asphalt_albedo).as_deref(),
+            Some(assets::TERRAIN_ASPHALT_ALBEDO)
+        );
+        assert_eq!(
+            [
+                layers.mud_albedo.id(),
+                layers.mud_normal.id(),
+                layers.mud_surface.id()
+            ],
+            [nothing; 3],
+            "classic loads no mud"
+        );
     }
 
     #[test]

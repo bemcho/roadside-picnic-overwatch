@@ -117,7 +117,10 @@ fn main() -> AppExit {
         .init_resource::<PreloadedAssets>()
         .add_systems(
             PreStartup,
-            preload_game_assets.after(assets::configure_gltf_sampler),
+            // After the surface detail, which picks the maps it loads.
+            preload_game_assets
+                .after(assets::configure_gltf_sampler)
+                .after(render::choose_surfaces),
         )
         .add_plugins((
             audio::GameAudioPlugin,

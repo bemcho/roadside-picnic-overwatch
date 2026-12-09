@@ -6,6 +6,7 @@ import bevy_pbr::render::{
 @if(DISTANCE_FOG) import bevy_pbr::render::mesh_view_bindings::{fog, view};
 // The deferred prepass binds the globals elsewhere, so only the forward pass reads them.
 @if(!PREPASS_PIPELINE) import bevy_pbr::render::mesh_view_bindings::globals;
+import package::shaders::surface::filter::roughen;
 import package::shaders::surface::layers::{map_mean, stochastic};
 import package::shaders::surface::noise::patch_hash;
 import package::shaders::surface::wet::{
@@ -47,13 +48,21 @@ import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
 @group(constants::MATERIAL_BIND_GROUP) @binding(124) var<uniform> influence_grid: vec4<f32>;
 // x: how wet the ground is, y: how full its hollows are, z: 1 while it rains.
 @group(constants::MATERIAL_BIND_GROUP) @binding(125) var<uniform> surface_weather: vec4<f32>;
+// The balds' mud set (procedural surfaces only; classic binds the default image and never reads it).
+@group(constants::MATERIAL_BIND_GROUP) @binding(126) var mud_albedo_map: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(127) var mud_normal_map: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(128) var mud_surface_map: texture_2d<f32>;
 
 const TAU: f32 = 6.2831855;
 
 // The old asphalt (tools/prepare_asphalt_textures.py): a tiling grain set with crack decals
 // scattered over it, one decal at most per cell. The maps' mip chains are the distance
 // versions, so only the cracks and the relief are faded out by hand.
-// Metres one repeat of the grain maps covers.
+// Metres one repeat of the grain maps covers: the photo's 1.2 m, or the baked set's 2 m
+// (src/surface/bake/sets.rs ASPHALT, 1 mm a texel).
+@if(SURFACE_PROCEDURAL)
+const ASPHALT_TILE: f32 = 2.0;
+@else
 const ASPHALT_TILE: f32 = 1.2;
 // Metres per side of the cells that each may hold one crack decal, the share of cells that do,
 // the decal's largest side and how far its centre may stray from its cell's. A decal turned any
@@ -65,7 +74,11 @@ const CRACK_JITTER: f32 = 2.0;
 // The smallest decal, as a share of CRACK_SIZE, and the factor a crack darkens the grain by.
 const CRACK_SMALLEST: f32 = 0.6;
 const CRACK_DARKEST: f32 = 0.2;
-// Metres the grain's lows lie under its tops, and a crack's bottom under the grain.
+// Metres the grain's lows lie under its tops (the baked set's relief is 6.8 mm), and a crack's
+// bottom under the grain.
+@if(SURFACE_PROCEDURAL)
+const GRAIN_DEPTH: f32 = 0.0068;
+@else
 const GRAIN_DEPTH: f32 = 0.01;
 const CRACK_DEPTH: f32 = 0.03;
 // The relief march's steps, and the ground's pixel size (m per pixel) under which it runs.
@@ -97,6 +110,29 @@ const ROCK_TILE: f32 = 3.5;
 // flips triangle by triangle on rough hillsides, a checkerboard of rock.
 const ROCK_FROM: f32 = 0.3;
 const ROCK_FULL: f32 = 0.42;
+
+// The open ground's grass and earth maps. Metres one repeat of each covers, how far (m) the
+// patch noise bends each one's coordinates so the repeats do not line up, and how far (m) the
+// relief slide moves a pixel at the map's top (see `fragment`). Classic: today's 128 px
+// swatches. Procedural: the baked `grass` and `soil` sets (src/surface/bake/sets.rs), 3 m
+// tiles at 1.5 mm a texel, whose own pebbles and blades are real size, so their relief
+// slides less than the swatches' exaggerated height. The warp keeps its share of the tile.
+struct GroundScale {
+    grass_tile: f32,
+    earth_tile: f32,
+    grass_warp: f32,
+    earth_warp: f32,
+    relief: f32,
+}
+
+@if(SURFACE_PROCEDURAL)
+fn ground_scale() -> GroundScale {
+    return GroundScale(3.0, 3.0, 2.5, 2.8, 0.03);
+}
+@else
+fn ground_scale() -> GroundScale {
+    return GroundScale(2.3, 1.8, 1.9, 1.7, 0.07);
+}
 
 fn patch_noise(p: vec2<f32>) -> f32 {
     let cell = floor(p);
@@ -206,6 +242,32 @@ struct OldAsphalt {
     tilt: vec2<f32>,
     roughness: f32,
     occlusion: f32,
+    // What the rain finds here (procedural surfaces; classic leaves both 0): the share of the
+    // pixel in a crack decal, and the polished tops of the aggregate.
+    crack: f32,
+    polish: f32,
+}
+
+// The grain set's roughness: today's photo maps hold it between 0.34 and 0.98, the baked set
+// holds the roughness itself, and its normals' lost length (`normal`, decoded) widens the
+// highlight (Toksvig) so the aggregate does not sparkle at a distance.
+@if(SURFACE_PROCEDURAL)
+fn asphalt_roughness(stored: f32, normal: vec3<f32>) -> f32 {
+    return roughen(stored, 0.5 * saturate(1.0 - length(normal)));
+}
+@else
+fn asphalt_roughness(stored: f32, normal: vec3<f32>) -> f32 {
+    return mix(0.34, 0.98, stored);
+}
+
+// The share of the pixel that is polished aggregate top: the baked set's own channel.
+@if(SURFACE_PROCEDURAL)
+fn asphalt_polish(surface: vec4<f32>) -> f32 {
+    return saturate(surface.a);
+}
+@else
+fn asphalt_polish(surface: vec4<f32>) -> f32 {
+    return 0.0;
 }
 
 // The old asphalt where the mask holds `old` of it. `along` is how far the view ray shifts over
@@ -226,16 +288,18 @@ fn old_asphalt(
         stochastic(asphalt_albedo, ground_sampler, uv, grad_x, grad_y, albedo_mean).rgb, vec3<f32>(0.0),
     );
     let normal_mean = map_mean(asphalt_normal, ground_sampler);
-    let normal = stochastic(asphalt_normal, ground_sampler, uv, grad_x, grad_y, normal_mean).xy;
-    let surface = stochastic(asphalt_surface, ground_sampler, uv, grad_x, grad_y, surface_mean).rgb;
+    let normal = stochastic(asphalt_normal, ground_sampler, uv, grad_x, grad_y, normal_mean);
+    let surface = stochastic(asphalt_surface, ground_sampler, uv, grad_x, grad_y, surface_mean);
     let notch = crack_at(crack, at, dx, dy);
     // The decal's tilt is in its own turned frame; turn it back into the world's.
     let notch_tilt = transpose(crack.turn) * asphalt_tilt(notch.xy * 2.0 - 1.0);
     var asphalt: OldAsphalt;
     asphalt.albedo = albedo * mix(1.0, CRACK_DARKEST, notch.a);
-    asphalt.tilt = mix(asphalt_tilt(normal * 2.0 - 1.0), notch_tilt, notch.a);
-    asphalt.roughness = mix(0.34, 0.98, surface.g);
+    asphalt.tilt = mix(asphalt_tilt(normal.xy * 2.0 - 1.0), notch_tilt, notch.a);
+    asphalt.roughness = asphalt_roughness(surface.g, normal.xyz * 2.0 - 1.0);
     asphalt.occlusion = clamp(surface.r, 0.0, 1.0) * mix(1.0, 0.5, notch.a);
+    asphalt.crack = notch.a;
+    asphalt.polish = asphalt_polish(surface);
     return asphalt;
 }
 
@@ -422,6 +486,9 @@ fn old_road(
     out.tilt = mix(current.tilt, road.tilt, take);
     out.roughness = mix(current.roughness, road.roughness, take);
     out.occlusion = mix(current.occlusion, road.occlusion, take);
+    // The kit has its own cracks and no aggregate tops: what the grain held under it is gone.
+    out.crack = current.crack * (1.0 - take);
+    out.polish = current.polish * (1.0 - take);
     return out;
 }
 
@@ -478,6 +545,15 @@ fn sample_ground(
         + textureSample(tex, ground_sampler, axes * p.xy).rgb * weights.z;
 }
 
+// The slope a ground normal map gives at a point, in the plane's (u, v). The swatches' normals
+// are used as they are; the baked sets', like the rock's and the asphalt's, have y up the
+// texture, against v (tools/encode_surface_maps.py), so their y is flipped.
+@if(SURFACE_PROCEDURAL)
+fn ground_gradient(tex: texture_2d<f32>, uv: vec2<f32>, axes: mat2x2<f32>) -> vec2<f32> {
+    let n = textureSample(tex, ground_sampler, axes * uv).xyz * 2.0 - 1.0;
+    return transpose(axes) * (vec2<f32>(n.x, -n.y) / max(n.z, 0.3));
+}
+@else
 fn ground_gradient(tex: texture_2d<f32>, uv: vec2<f32>, axes: mat2x2<f32>) -> vec2<f32> {
     let n = textureSample(tex, ground_sampler, axes * uv).xyz * 2.0 - 1.0;
     return transpose(axes) * (n.xy / max(n.z, 0.3));
@@ -570,6 +646,171 @@ fn wet_ground(
     return ground;
 }
 
+// What the rain finds on the road (`wet_road`): the tar's share of the pixel and where its tyre
+// ruts lie (the road mask's blue and green), `crack` and `polish` as `OldAsphalt` has them, and
+// `taken` as `WetCover` has it.
+struct RoadWet {
+    tar: f32,
+    ruts: f32,
+    crack: f32,
+    polish: f32,
+    taken: f32,
+}
+
+// Asphalt darkens a lot (tar is porous at the surface), and its polished aggregate turns
+// glossy at once: the roughness of a wet film, and the share of the aggregate that has it.
+const ROAD_POROSITY: f32 = 0.7;
+const ROAD_FILM_ROUGHNESS: f32 = 0.1;
+// How deep a basin must be (0 to 1: a rut's or a crack's weight) to hold water when the puddles
+// are empty and when they are full, and how soft that edge is. Ruts and cracks, deepest first,
+// fill before anything else on the road.
+const ROAD_BASIN_DRY: f32 = 0.85;
+const ROAD_BASIN_FULL: f32 = 0.3;
+const ROAD_BASIN_SOFT: f32 = 0.15;
+
+// The share of a pixel under water in a road basin of depth `basin`, when the puddles are `fill` full.
+fn road_puddle(basin: f32, fill: f32) -> f32 {
+    let edge = mix(ROAD_BASIN_DRY, ROAD_BASIN_FULL, saturate(fill));
+    return smoothstep(edge, edge + ROAD_BASIN_SOFT, basin) * smoothstep(0.0, 0.1, fill);
+}
+
+// The road in the rain: `dry` is the road as drawn, `ground` what the ground's own wet model
+// made of it. Rain on the paved share of a pixel goes by the road's rules instead: strong
+// darkening, a glossy film on the polished aggregate, and water standing in the ruts and the
+// cracks, ringed while it rains. Classic draws none.
+@if(SURFACE_PROCEDURAL)
+fn wet_road(p: vec3<f32>, pixel_size: f32, road: RoadWet, dry: Wetted, ground: Wetted) -> Wetted {
+    let open = road.tar * (1.0 - road.taken) * outside_hall(p.xz);
+    if max(surface_weather.x, surface_weather.y) <= 0.0 || open <= 0.0 {
+        return ground;
+    }
+    let puddle = road_puddle(max(road.ruts, road.crack), surface_weather.y);
+    let wet = surface_weather.x;
+    var wetted = wet_surface(dry.albedo, dry.roughness, dry.normal, ROAD_POROSITY, wet, puddle);
+    let glossy = road.polish * saturate(wet) * (1.0 - puddle);
+    wetted.roughness = mix(wetted.roughness, min(wetted.roughness, ROAD_FILM_ROUGHNESS), glossy);
+    if puddle > 0.0 && surface_weather.z > 0.0 {
+        let slope = ripples(p.xz, wet_time(), pixel_size) * (surface_weather.z * puddle);
+        wetted.normal = normalize(wetted.normal - vec3<f32>(slope.x, 0.0, slope.y));
+    }
+    return Wetted(
+        mix(ground.albedo, wetted.albedo, open),
+        mix(ground.roughness, wetted.roughness, open),
+        normalize(mix(ground.normal, wetted.normal, open)),
+    );
+}
+@else
+fn wet_road(p: vec3<f32>, pixel_size: f32, road: RoadWet, dry: Wetted, ground: Wetted) -> Wetted {
+    return ground;
+}
+
+// The ground the balds' churn makes of the soil: its colour where the churn is whole, how much
+// of it lies under water, and (procedural) its own roughness and tilt over the ground.
+struct Mud {
+    albedo: vec3<f32>,
+    puddle: f32,
+    roughness: f32,
+    tilt: vec2<f32>,
+}
+
+// Metres one repeat of the mud maps covers, and the hollow depth (the broad and the fine noise
+// and the maps' height) under which water stands in the mud: today's 2 % of it when the puddles
+// are empty, a quarter of it (the hollows' 25th percentile) when they are full.
+const MUD_TILE: f32 = 3.0;
+const MUD_PUDDLE_DRY: f32 = 0.25;
+const MUD_PUDDLE_FULL: f32 = 0.39;
+const MUD_PUDDLE_SOFT: f32 = 0.06;
+const MUD_STANDING: vec3<f32> = vec3<f32>(0.012, 0.014, 0.010);
+// The troughs' water film: the roughness it brings, and how far the puddles' fill carries it.
+const MUD_FILM_ROUGHNESS: f32 = 0.1;
+
+// The two noises that set the mud's broad tone and where its hollows lie; today's.
+fn mud_hollows(p: vec2<f32>) -> vec2<f32> {
+    let turned = rotation(0.87) * p;
+    let broad = patch_noise(turned / 3.3 + 11.0) * 0.6 + patch_noise(p / 9.0 - 41.0) * 0.4;
+    let fine = patch_noise(turned / 0.9 - 7.0);
+    return vec2<f32>(broad, fine);
+}
+
+// A bald's ground is dark, wet, churned olive-black mud: the footprint's taper feathers it out
+// (`churn`), and the heat patch and bolt paint over it. Two broad noises, one turned against the
+// map, set its tone, so the maps' tiles do not repeat across it as scales; finer noise breaks the
+// puddles into small pools in the broad noise's hollows.
+@if(SURFACE_PROCEDURAL)
+fn mud_ground(
+    p: vec2<f32>, churn: f32, earth: vec3<f32>, earth_height: f32, dx: vec2<f32>, dy: vec2<f32>,
+) -> Mud {
+    let noise = mud_hollows(p);
+    let uv = p / MUD_TILE;
+    let grad_x = dx / MUD_TILE;
+    let grad_y = dy / MUD_TILE;
+    let albedo = max(
+        stochastic(mud_albedo_map, ground_sampler, uv, grad_x, grad_y, map_mean(mud_albedo_map, ground_sampler)).rgb,
+        vec3<f32>(0.0),
+    );
+    let surface = stochastic(mud_surface_map, ground_sampler, uv, grad_x, grad_y, map_mean(mud_surface_map, ground_sampler));
+    let n = stochastic(mud_normal_map, ground_sampler, uv, grad_x, grad_y, map_mean(mud_normal_map, ground_sampler)).xyz * 2.0 - 1.0;
+    // Water stands in the maps' low ground first, and its edge climbs with the puddles' fill.
+    let hollow = noise.x * 0.6 + noise.y * 0.3 + surface.b * 0.1;
+    let edge = mix(MUD_PUDDLE_DRY, MUD_PUDDLE_FULL, saturate(surface_weather.y));
+    var mud: Mud;
+    mud.puddle = churn * (1.0 - smoothstep(edge, edge + MUD_PUDDLE_SOFT, hollow));
+    mud.albedo = mix(albedo * (0.7 + 0.6 * noise.x), MUD_STANDING, mud.puddle);
+    // The troughs hold a film that thickens with the fill; the maps' lost normal length widens the highlight.
+    let film = surface.a * mix(0.35, 1.0, saturate(surface_weather.y));
+    mud.roughness = roughen(mix(surface.g, MUD_FILM_ROUGHNESS, film), 0.5 * saturate(1.0 - length(n)));
+    mud.tilt = asphalt_tilt(n.xy);
+    return mud;
+}
+@else
+fn mud_ground(
+    p: vec2<f32>, churn: f32, earth: vec3<f32>, earth_height: f32, dx: vec2<f32>, dy: vec2<f32>,
+) -> Mud {
+    let noise = mud_hollows(p);
+    let hollow = noise.x * 0.6 + noise.y * 0.3 + earth_height * 0.1;
+    let grain = dot(earth, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let tone = 0.5 + noise.x * 0.6 + (earth_height - 0.5) * 0.2 + grain * 0.3;
+    let silt = vec3<f32>(0.047, 0.047, 0.030) * tone;
+    let standing = vec3<f32>(0.012, 0.014, 0.010) * (0.8 + grain * 0.4);
+    var mud: Mud;
+    mud.puddle = churn * (1.0 - smoothstep(0.25, 0.31, hollow));
+    mud.albedo = mix(silt, standing, mud.puddle);
+    return mud;
+}
+
+// How rough the mud is: murky water on its puddles, the glossy patch or the maps' own on the rest.
+@if(SURFACE_PROCEDURAL)
+fn mud_roughness(mud: Mud) -> f32 {
+    return mix(mud.roughness, 0.05, mud.puddle);
+}
+@else
+fn mud_roughness(mud: Mud) -> f32 {
+    return mix(0.6, 0.08, mud.puddle);
+}
+
+// The normal over mud, from `base`, the ground's own, and `normal`, the terrain's. Classic
+// flattens it; the procedural mud keeps its clods and ruts, flattens under the puddles, and rings
+// them while it rains.
+@if(SURFACE_PROCEDURAL)
+fn mud_normal(
+    base: vec3<f32>, normal: vec3<f32>, mud: Mud, churn: f32, p: vec2<f32>, pixel_size: f32,
+) -> vec3<f32> {
+    let tilt = vec3<f32>(mud.tilt.x, 0.0, mud.tilt.y);
+    let clods = normalize(normal + (tilt - normal * dot(tilt, normal)) * 0.8);
+    var n = normalize(mix(clods, normal, mud.puddle * 0.9));
+    if mud.puddle > 0.0 && surface_weather.z > 0.0 {
+        let slope = ripples(p, wet_time(), pixel_size) * (surface_weather.z * mud.puddle);
+        n = normalize(n - vec3<f32>(slope.x, 0.0, slope.y));
+    }
+    return normalize(mix(base, n, churn * 0.95));
+}
+@else
+fn mud_normal(
+    base: vec3<f32>, normal: vec3<f32>, mud: Mud, churn: f32, p: vec2<f32>, pixel_size: f32,
+) -> vec3<f32> {
+    return normalize(mix(base, normal, churn * 0.5 + mud.puddle * 0.45));
+}
+
 struct GroundSignature {
     mud: f32,
     heat: f32,
@@ -646,8 +887,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     ) - 0.5;
     let grass_axes = rotation(0.53);
     let earth_axes = rotation(-0.31);
-    var grass_uv = (p + warp * 1.9) / 2.3;
-    var earth_uv = (p - warp * 1.7) / 1.8;
+    let scale = ground_scale();
+    var grass_uv = (p + warp * scale.grass_warp) / scale.grass_tile;
+    var earth_uv = (p - warp * scale.earth_warp) / scale.earth_tile;
     let grass_height = sample_ground(grass_surface, grass_uv, weights, grass_axes).b;
     let earth_height = sample_ground(earth_surface, earth_uv, weights, earth_axes).b;
     let biome = clamp(in.color.r, 0.0, 1.0);
@@ -660,10 +902,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let facing = dot(normal, pbr_input.V);
     let tangent_view = pbr_input.V - normal * facing;
     let pixel_size = max(length(world_dx), length(world_dy));
-    let relief = (1.0 - smoothstep(0.025, 0.12, pixel_size)) * 0.07;
+    let relief = (1.0 - smoothstep(0.025, 0.12, pixel_size)) * scale.relief;
     let slide = tangent_view * (height - 0.5) * relief / max(facing, 0.32);
-    grass_uv += slide / 2.3;
-    earth_uv += slide / 1.8;
+    grass_uv += slide / scale.grass_tile;
+    earth_uv += slide / scale.earth_tile;
 
     let grass = sample_ground(grass_albedo, grass_uv, weights, grass_axes);
     let earth = sample_ground(earth_albedo, earth_uv, weights, earth_axes);
@@ -713,23 +955,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var glass = 0.0;
     var churn = 0.0;
     var puddle = 0.0;
+    var mud: Mud;
     if mark.mud > 0.0 {
-        // A bald's ground is dark, wet, churned olive-black mud: the footprint's taper feathers
-        // it out, and the heat patch and bolt paint over it. Two broad noises, one turned
-        // against the earth map, set its tone, so the earth map's 1.8 m tiles do not repeat
-        // across it as scales; the earth map adds only fine grain. A finer turned noise breaks
-        // the few puddles (2-5 % of it) into small pools in the broad noise's hollows.
         churn = smoothstep(0.04, 0.7, mark.mud);
-        let turned = rotation(0.87) * p.xz;
-        let broad = patch_noise(turned / 3.3 + 11.0) * 0.6 + patch_noise(p.xz / 9.0 - 41.0) * 0.4;
-        let fine = patch_noise(turned / 0.9 - 7.0);
-        let hollow = broad * 0.6 + fine * 0.3 + earth_height * 0.1;
-        puddle = churn * (1.0 - smoothstep(0.25, 0.31, hollow));
-        let grain = dot(earth, vec3<f32>(0.2126, 0.7152, 0.0722));
-        let tone = 0.5 + broad * 0.6 + (earth_height - 0.5) * 0.2 + grain * 0.3;
-        let silt = vec3<f32>(0.047, 0.047, 0.030) * tone;
-        let standing = vec3<f32>(0.012, 0.014, 0.010) * (0.8 + grain * 0.4);
-        albedo = mix(albedo, mix(silt, standing, puddle), churn * 0.95);
+        mud = mud_ground(p.xz, churn, earth, earth_height, ground_dx, ground_dy);
+        puddle = mud.puddle;
+        albedo = mix(albedo, mud.albedo, churn * 0.95);
     }
     if mark.heat > 0.0 {
         dry = mark.heat * (0.72 + patches * 0.28);
@@ -760,7 +991,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     );
     let roughness = mix(mix(0.34, 0.98, surface.g), asphalt.roughness, road.a);
     let rough_wet = roughness * mix(1.0, 0.65, wetness);
-    let slick = mix(rough_wet, mix(0.6, 0.08, puddle), churn * 0.9);
+    let slick = mix(rough_wet, mud_roughness(mud), churn * 0.9);
     pbr_input.material.perceptual_roughness = mix(mix(slick, 0.96, dry), 0.18, glass);
     pbr_input.material.metallic = 0.0;
     let occlusion = mix(mix(1.0, surface.r, 0.6), mix(1.0, asphalt.occlusion, 0.6), road.a);
@@ -779,7 +1010,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let asphalt_normal_world = normalize(normal + (tilt - normal * dot(tilt, normal)) * 0.8);
     pbr_input.N = normalize(mix(pbr_input.N, asphalt_normal_world, road.a));
     if churn > 0.0 {
-        pbr_input.N = normalize(mix(pbr_input.N, normal, churn * 0.5 + puddle * 0.45));
+        pbr_input.N = mud_normal(pbr_input.N, normal, mud, churn, p.xz, pixel_size);
         // Matte mud would still mirror the pale sky at grazing angles (Fresnel), and read as
         // ice: it keeps a quarter of the sky's reflection there, most of it seen from above.
         // The puddles are murky water: as dark at grazing angles, a little glossier above.
@@ -792,10 +1023,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
 
     // The weather's water, over everything else the ground is dressed in.
-    let wetted = wet_ground(
-        p, normal, pixel_size,
-        WetCover(max(road.r, road.b), road.b, steep, max(max(snow, max(churn, wetness)), max(dry, glass))),
-        Wetted(pbr_input.material.base_color.rgb, pbr_input.material.perceptual_roughness, pbr_input.N),
+    let taken = max(max(snow, max(churn, wetness)), max(dry, glass));
+    let ground_now = Wetted(
+        pbr_input.material.base_color.rgb, pbr_input.material.perceptual_roughness, pbr_input.N,
+    );
+    var wetted = wet_ground(
+        p, normal, pixel_size, WetCover(max(road.r, road.b), road.b, steep, taken), ground_now,
+    );
+    // The road's own rain: ruts and cracks fill, the polished aggregate shines.
+    wetted = wet_road(
+        p, pixel_size, RoadWet(road.b, road.g, asphalt.crack, asphalt.polish, taken), ground_now, wetted,
     );
     pbr_input.material.base_color = vec4<f32>(wetted.albedo, 1.0);
     pbr_input.material.perceptual_roughness = wetted.roughness;

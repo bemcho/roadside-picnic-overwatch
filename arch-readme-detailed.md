@@ -1061,7 +1061,19 @@ The fragment (`terrain.wesl:615-825`):
    on rough hillsides, a checkerboard of rock" (`:96-97`). Triplanar so quarry
    walls do not stretch (`:472`).
 3. **Grass and earth** (`:642-673`) with patch-noise warp, two rotations, a
-   parallax slide and a moss-to-stone mix by exposure.
+   parallax slide and a moss-to-stone mix by exposure. The maps, the tile
+   sizes, the warp and the slide depend on the surface detail: classic samples
+   the 128 px swatches at 2.3 m and 1.8 m a repeat (warp 1.9 m and 1.7 m, slide
+   0.07 m); procedural samples the baked `grass` and `soil` sets (3 m, warp
+   2.5 m and 2.8 m, slide 0.03 m, `ground_scale()`), whose normals have y up the
+   texture, so `ground_gradient` flips it. Same bindings 100-106 either way:
+   `GroundLayers::draw_ground_at` (`terrain_material.rs`) picks the six
+   handles by `assets::ground_maps(detail)`, at build and again from
+   `sync_surface_detail` when the preset moves the detail. Both sets take
+   today's swatch's mean albedo, G scale and B mean (`sets.rs` `SOIL`, `GRASS`),
+   so the patch blend (`earth_height - grass_height`), the gloss and the tone
+   stay. The rest of the fragment (mud, roads, rain) reads `earth` as before; mud
+   gets the soil's pebbles in its grain until its own set (`mud`) comes.
 4. **Roads** (`:677-704`): the world mask at the fragment's xz; old asphalt is
    a stochastic grain, crack decals and a 12-step relief march. In the Zone
    `old_road_wear` (`terrain.wesl:243`) rises from 0 at 20 m inside the
@@ -1075,6 +1087,13 @@ The fragment (`terrain.wesl:615-825`):
    wear lets the kit in, low spots first. Its gaps show the bare ground;
    today's grain modulates it only under 16 mm per pixel. One parallax step
    instead of a march: it looked the same in the playtest for one fetch.
+   Under `SURFACE_PROCEDURAL` the grain maps are the baked `asphalt` set
+   (conditional consts `ASPHALT_TILE` 2 m and `GRAIN_DEPTH` 6.8 mm, kept equal to the
+   recipe by a test; `asphalt_roughness` and `asphalt_polish` read its roughness
+   and its A channel, `OldAsphalt.crack` and `.polish` carry what the rain needs),
+   and the bald's mud is `mud_ground` (`mud` set, bindings 126-128, puddles by
+   `surface_weather.y`; classic keeps its block as the function's other variant).
+   `GroundLayers::set_detail` loads those sets' handles with the detail.
 5. **Climate** (`:705-710`): wetness darkening, alpine tint from 32 to 100 m,
    snow above `112 + noise x 29 + (1 - n.y) x 72`.
 6. **Surface** (`:751-792`): roughness, AO and normals mixed the same way;
@@ -1090,7 +1109,12 @@ The fragment (`terrain.wesl:615-825`):
    or a bank) and ripple while it rains, the ripple's gradient tilting the
    normal. The forward pass reads the clock for the ripples from `globals`; the
    deferred prepass does not bind it there, so `wet_time` is 0 under
-   `PREPASS_PIPELINE`.
+   `PREPASS_PIPELINE`. Right after it `wet_road` (procedural only) redoes the
+   tar's share of the pixel by the road's rules: porosity 0.7, water in the tyre
+   ruts (`road.g`) and decal cracks (`ROAD_BASIN_*`: the deepest fill first as the
+   puddles rise), roughness 0.1 on the polished aggregate, ripples; it blends
+   over the ground's result by the tar share, and leaves snow, mud and heat
+   patches alone (`RoadWet.taken`).
 8. **Fog** (`:809-821`): Bevy's `apply_fog` mixed in by
    `low_ground = 1 - smoothstep(fog_top - 0.7 x height, fog_top, p.y)`.
    `fog_top`/`fog_height` come from `follow_terrain_fog`
@@ -1532,10 +1556,58 @@ model space, or the swap jumps.
   focus or eye is over the hall, hides `RoofFixture`s, and writes the material
   only on a change (`:145-151`). The shader discards above the cut, sorts
   fragments by normal into floor and wall, paints plates, walkway lines, the
-  car's bay, the door band and grate on the floor and steel-grey paint on the
-  walls, and computes every branch so `fwidth` stays in uniform control flow
-  (`cutaway.wesl:92-153`). Only the main and deferred passes cut: "shadows still
+  car's bay, the door band and grate on the floor (`floor_surface`, one call
+  site; a classic and a procedural function) and steel-grey paint on the
+  walls (`wall_surface`, below), and computes every branch so `fwidth` stays in
+  uniform control flow.
+  The procedural floor reads the baked `steel_plate` maps through the same
+  three plate bindings (`Cutaway::set_detail` swaps them with the detail),
+  hashes each plate's cell for tone, wear and newness, and layers polish
+  (`car_tracks`, `walkway_lane`), groove dirt, oil (`oil_spots`), rust, the
+  worn paint and the rain at the door (`wet_surface`) over the map. Order in
+  the function: everything that takes a derivative (maps, `band`, `stripes`,
+  `grating`, the tread normal's `dpdx`) first, then the loops (`fbm`,
+  `worley`), then the water. The walls are one call, `wall_surface(in, local,
+  normal, lit_normal, base) -> Wall`, with a classic `@else` twin that is the
+  old code verbatim; `with_wall_detail` and `wall_occlusion` are paired the
+  same way so classic's arithmetic is untouched. Procedurally it samples the
+  `painted_steel` maps (bindings 110-113, one repeating sampler, wall meters
+  `(along, -y) / 2` so the map's up is the wall's up) and the shell grime
+  (114-115, the shell's own `in.uv` through `shell_uv`), builds panel seams
+  (`line_cover`, `groove`), the chip cover (`chip_chance` above the baked
+  field `a`, edges by `fwidth(field)`, averaged to the share when finer than
+  6 mm), primer ring, bare steel and rust, the paint-layer edge normal (the
+  surface gradient of the cover's screen derivatives), rust streaks
+  (`rust_streaks`) and the outer faces' rain (`wet_surface`). Why not
+  stochastic tiling: it would blend the chip field and lose the edges the
+  threshold makes. Why the mask is baked: the scan's blotches are chart-sized
+  lumps of colour; its blur keeps the panels' slow shading only. The mask
+  comes from `prepare_hangar_textures.py --shell-grime` (the runtime GLB's
+  base colour is a BC7 KTX2, which the tool decodes through a DDS header).
+  Only the main and deferred passes cut: "shadows still
   use the whole shell, keeping the hall dim" (`cutaway.rs:2-3`).
+- **Apron** (`cutaway.wesl`, procedural detail only). The floor's layers are a
+  `FloorSurface` (colour, roughness, metallic, normal, AO); one call,
+  `apron_over(plates, ...)`, returns them unchanged in classic and, in a
+  procedural detail, mixes in `apron_concrete` for the fragments past
+  `APRON_Z` (14.25 m, the door) by a pixel-wide edge. `apron_concrete` reads
+  the baked `concrete` set (albedo, normal, surface R AO, G roughness, B height,
+  A cracks; bindings 130-133, `textureSampleGrad` with the fragment's own
+  derivatives, so it may sit in a branch) laid as 4 m slabs: each slab starts
+  at its own hashed offset into the (torus) tile, so the repeat never lines up
+  and the join falls under a joint, a groove 18 mm wide every 4 m (`groove`,
+  `line_cover`; x at -2 + 4n, z from the door). Cracks are the baked field
+  where a macro `fbm` lets them show (`CRACK_GATE`), leaning the normal by the
+  field's slope; the car's wheel tracks (`apron_tracks`, from `bay_pose`) rub
+  the slabs dark and smooth; `apron_oil` leaves a few clustered drips by the
+  door (one per 1.1 m cell at most); dirt tints the front wall's foot off the
+  door. Rain: the concrete is porous (`wet_surface`, porosity 1), puddles stand
+  in the hollows (`hollow_at`, world position, so they carry on from the
+  terrain's) and fill the joints first, and ripple while it rains
+  (`apron_time` is 0 in the deferred prepass, like the terrain's `wet_time`).
+  `Cutaway::set_detail` loads the three maps for `Procedural`/`Unfiltered` and
+  drops them in classic (`sync_surface_detail` calls it); `preload_concrete`
+  (Startup) holds them for the splash in a procedural detail.
 - **Props** (`base/props.rs:14`): hangar-local position, yaw, scale and
   hand-measured pillars. The anomaly field-notes poster is a static, lit
   wall-backed mesh: its copy comes from `ui/text.rs`, baked with original

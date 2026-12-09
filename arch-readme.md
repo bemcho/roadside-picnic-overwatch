@@ -846,8 +846,14 @@ does two jobs: it cuts the roof for the tactical view, and it repaints the
 scan. Fragments are sorted by their geometric normal and height above the
 floor (`Cutaway::floor`). Floor fragments get the tiling steel plates from
 `textures/hangar/` and procedural paint. Wall fragments keep the scan's
-luminance under steel-grey paint. The paint is antialiased with `fwidth` and
-computed for every fragment, so derivatives stay in uniform control flow.
+luminance under steel-grey paint. In the procedural detail the floor is the
+baked plate set worn by live layers (`floor_surface`: per-plate tone, traffic
+polish, groove dirt, oil, rust, rain at the door; `doc/world-reference.md`,
+**The hangar floor**), and the walls are drawn by `wall_surface` from the
+`painted_steel` set, seams, chips and rust, grimed by
+`textures/hangar/shell_grime.ktx2`, a mask baked from the shell's own colour by
+`tools/prepare_hangar_textures.py --shell-grime`. The paint is antialiased with
+`fwidth` and computed for every fragment, so derivatives stay in uniform control flow.
 The car's bay comes from `parked_vehicle` as a uniform. The walkway lines,
 grate and door band are shader constants in hall meters (+Z toward the door),
 so moving the exhibit rows or the door means moving them too.
@@ -1793,22 +1799,59 @@ whole functions chosen at module level by `@if(SURFACE_PROCEDURAL) fn ...
 @else fn ...` (a statement-level `@if` block is flattened and its `let`s
 collide), take derivatives at the top of the fragment, and add each new
 library function to `tests/surface_check.wesl` so the offline test type-checks it.
-The weather's water reaches the terrain as the `surface_weather` uniform
-(`world/surface_sync.rs`; the hangar shell's own is written once its surfaces read it).
+The weather's water reaches the terrain and the hangar shell as the
+`surface_weather` uniform (`world/surface_sync.rs`; the shell's floor takes the
+rain blown in at the door, its walls the rain on their outer faces, its apron the
+rain on the concrete). A material
+whose maps depend on the detail swaps them in its `set_detail` (`Cutaway`: the
+floor's three plate bindings hold the baked `steel_plate` set or today's swatch,
+`assets::hangar_floor_maps`; the wall bindings 110-115 load `painted_steel` and
+the shell grime the first time a procedural detail asks), which the sync calls,
+and `preload_game_assets` loads the procedural ones for a procedural start. The
+shell's `floor_surface` and `wall_surface` (`cutaway.wesl`) are the model: a whole
+classic function and a whole procedural one behind one call site, derivatives
+first. The apron is a third layer on the floor: `apron_over(deck, ...)` takes
+the floor's layers (`FloorSurface`) and, from `SURFACE_PROCEDURAL` on, lays the
+baked `concrete` set over them past the door (`apron_concrete`; classic returns
+`deck` untouched). The shell holds the set's three maps (bindings 130-133) only
+in a procedural detail (`Cutaway::set_detail`, `preload_concrete`); a classic
+shell binds the fallback image.
 
 The surface maps are baked, not photographed. `src/surface/bake/` (an ignored
 test, `bake_surface_maps`, like the world dumps) writes each set as float
 `.npy` arrays; `tools/encode_surface_maps.py` turns them into three KTX2 maps
 a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
 AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
-chain, BC7) in `assets/textures/surface/` (Git LFS). Three sets so far, none
-read by a material yet:
+chain, BC7; a `Recipe`'s `size`, 1024 for the mud) in `assets/textures/surface/`
+(Git LFS). Seven sets so far; the hangar floor reads `steel_plate`, the hangar
+walls `painted_steel`, the hangar apron `concrete` (the helipad's maps are baked
+from it, `tools/bake_helipad.py`) and the terrain `soil`, `grass`, `mud` and
+`asphalt` (the crack decal keeps today's file):
 
 | Set | Tile | Texel | A holds |
 |---|---|---|---|
 | `steel_plate` (hangar floor) | 3 m | 1.46 mm | the raised tread |
 | `painted_steel` (hangar walls) | 2 m | 0.98 mm | the chip field |
 | `concrete` (apron, helipad) | 4 m | 1.95 mm | the crack depth |
+| `soil` (open ground, in place of `earth_*`) | 3 m | 1.46 mm | the stone share |
+| `grass` (open ground, in place of `grass_*`) | 3 m | 1.46 mm | the moss |
+
+| `mud` (the balds) | 3 m, 1024 px | 2.9 mm | the troughs' water film |
+| `asphalt` (roads, streets, plaza) | 2 m | 0.98 mm | the polished aggregate tops |
+
+The terrain takes its six grass and earth maps by detail: `assets::ground_maps`
+names the swatches in classic and the baked sets otherwise, `GroundLayers::draw_ground_at`
+loads them and sets the detail (the same bindings 100-106 either way; classic
+loads none of the new maps, procedural preloads them), and `sync_surface_detail`
+calls `GroundLayers::set_detail` when the detail changes, which loads every map
+that follows the detail (`DetailMaps`: grass, earth, the asphalt, and the mud in
+bindings 126-128, none in classic) and loads nothing when procedural and
+unfiltered switch. `terrain.wesl`'s `ground_scale()` (a
+whole-function pair) gives the tiles, the warp and the parallax slide for the
+variant, and `ground_gradient` has a procedural variant that flips the normal's
+y (the baked sets are y up the texture, the swatches' normals are read as they
+are). Mean albedo, G's scale and B's mean of a ground set are today's swatch's,
+so the ground's tone, gloss and patches do not jump.
 
 ```bash
 SURFACE_BAKE_DIR=$PWD/target/surface-bake cargo test --profile playtest bake_surface_maps -- --ignored --nocapture
