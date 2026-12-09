@@ -165,8 +165,20 @@ pub(super) struct PauseMenuRoot;
 #[derive(Component)]
 struct BeforeDeathDisplay(Display);
 
+/// `gt_settings`' dialogs, which draw the save, load and pause lists, and
+/// their keys: the game's only while no UI layer covers the window, as the
+/// lists' own key systems were (the Esc that closes the settings screen must
+/// not reach a list).
+pub(super) fn add_dialogs(app: &mut App) {
+    app.add_plugins(gt_settings::DialogPlugin).configure_sets(
+        Update,
+        gt_settings::DialogSystems::Keys.run_if(gt_hud::keys_on_world()),
+    );
+}
+
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
+        add_dialogs(app);
         app.add_plugins((
             splash::SplashPlugin,
             saves::SavesPlugin,

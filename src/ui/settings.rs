@@ -152,8 +152,16 @@ mod tests {
     /// The start screen's list, if it is up.
     fn list_visibility(app: &mut App) -> Option<Visibility> {
         let world = app.world_mut();
-        let mut query = world.query_filtered::<&Visibility, With<crate::ui::saves::MenuRoot>>();
-        query.iter(world).next().copied()
+        let mut query =
+            world.query_filtered::<(&Visibility, &ChildOf), With<gt_settings::DialogPanel>>();
+        let panels: Vec<(Visibility, Entity)> = query
+            .iter(world)
+            .map(|(visibility, parent)| (*visibility, parent.parent()))
+            .collect();
+        panels
+            .into_iter()
+            .find(|(_, root)| world.get::<crate::ui::saves::MenuRoot>(*root).is_some())
+            .map(|(visibility, _)| visibility)
     }
 
     #[test]
@@ -306,6 +314,7 @@ mod tests {
                 settings_plugin(args(file)),
             ));
         }
+        crate::ui::add_dialogs(&mut app);
         app.insert_resource(no_saves())
             .init_state::<AppState>()
             .init_state::<SaveMenu>()

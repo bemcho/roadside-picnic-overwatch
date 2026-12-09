@@ -1,10 +1,13 @@
 //! The save menu: the load list on the splash and in the pause menu, and
 //! the save list on F5. One list of rows, driven by the `SaveMenu` state.
 
-use bevy::camera::visibility::VisibilitySystems;
 use bevy::ecs::system::SystemParam;
-use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
+use gt_save::{SlotRow, civil_date, load_rows, save_rows};
+use gt_settings::{
+    Asked, Dialog, DialogChoice, DialogChosen, DialogDirection, DialogRow, DialogStyle,
+    DialogSystems, Question, TextLook,
+};
 
 use crate::launch::LaunchOptions;
 use crate::save::{
@@ -18,16 +21,13 @@ use crate::world::{Terrain, in_zone, place_at};
 #[cfg(test)]
 use crate::world::BASE;
 
-use gt_save::{SlotRow, civil_date, load_rows, save_rows};
-use gt_settings::{MenuKey, menu_keys, step};
-
 use super::{text, tooltip};
 
 pub(super) struct SavesPlugin;
 
 impl Plugin for SavesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<MenuInput>()
+        app
             // The settings screen this list opens, and the pause list's too.
             .add_message::<gt_settings::OpenSettings>()
             .add_systems(OnEnter(SplashPhase::Ready), offer_saves)
@@ -47,24 +47,11 @@ impl Plugin for SavesPlugin {
             )
             .add_systems(
                 Update,
-                (
-                    // Not while the settings screen over the list has the keys.
-                    read_menu_keys.run_if(gt_hud::keys_on_world()),
-                    act_on_menu,
-                    draw_menu.run_if(resource_exists_and_changed::<Menu>),
-                    style_rows,
-                )
-                    .chain()
-                    .run_if(resource_exists::<Menu>),
-            )
-            .add_systems(
-                // `gt_settings` opens and closes its screen with `Commands` in
-                // `Update`, so `SettingsOpen` is there for a reader only once
-                // `Update` has finished; read before visibility propagates in
-                // `PostUpdate`, the list goes under the panel on the frame it
-                // is drawn, not a frame later.
-                PostUpdate,
-                hide_menu_under_settings.before(VisibilitySystems::VisibilityPropagate),
+                // What the list chose acts in the frame it was chosen, so the
+                // rows it changes are drawn and the cursor fitted in that frame.
+                act_on_save_list
+                    .after(DialogSystems::Input)
+                    .before(DialogSystems::Draw),
             );
     }
 }
@@ -194,62 +181,19 @@ fn detail(progress: &Progress) -> String {
     )
 }
 
-/// A step asked of the menu, by key or by pointer.
-#[derive(Message, Clone, Copy, Debug)]
-enum MenuInput {
-    Up,
-    Down,
-    Left,
-    Right,
-    /// Enter: picks the row, or gives a waiting question the lit answer.
-    Pick,
-    /// The Yes button: yes, whichever answer is lit.
-    Yes,
-    Delete,
-    Back,
-    Hover(usize),
-    /// A row clicked: picks it, or says no to a question waiting.
-    Click(usize),
-}
-
-/// What an Enter now would confirm.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Confirm {
-    Delete(Slot),
-    Overwrite(Slot),
-    NewGame,
-}
-
-/// The open menu: its list, the row under the cursor, a question waiting
-/// for an answer.
+/// The open list: its rows and the mode it opened in. What the player sees of
+/// them, the cursor and a question waiting are the dialog's (`gt_settings`).
 #[derive(Resource)]
-struct Menu {
+struct SaveList {
     mode: SaveMenu,
     rows: Vec<Row>,
-    confirm: Option<Confirm>,
-    /// The answer to it that is lit: Yes (the left button) until Right.
-    yes: bool,
     /// A chapter under way: a save made now restarts it.
     chapter_under_way: bool,
 }
 
-impl Menu {
-    fn ask(&mut self, question: Confirm) {
-        self.confirm = Some(question);
-        self.yes = true;
-    }
-}
-
-/// The row under the cursor, kept apart from [`Menu`] so moving it restyles
-/// the rows without rebuilding them.
-#[derive(Resource, Default)]
-struct Cursor(usize);
-
+/// The save or load list's dialog.
 #[derive(Component)]
 pub(super) struct MenuRoot;
-
-#[derive(Component)]
-struct MenuRow(usize);
 
 /// On the splash, once the Zone is ready: the load list, unless the
 /// command line chose (`--new`, `--continue`, a collider dump), which enters
@@ -319,38 +263,20 @@ fn open_menu(
 ) {
     let mode = *mode.get();
     let on_splash = *app.get() == AppState::Loading;
-    commands.insert_resource(Menu {
+    let list = SaveList {
         mode,
         rows: rows(mode, &slots::list(&save_slots), on_splash),
-        confirm: None,
-        yes: true,
         chapter_under_way: chapter.is_some_and(|chapter| chapter.in_progress()),
-    });
-    commands.insert_resource(Cursor::default());
+    };
+    commands.spawn((list_dialog(&list, on_splash), list_style(), MenuRoot));
+    commands.insert_resource(list);
 }
 
 fn close_menu(mut commands: Commands, roots: Query<Entity, With<MenuRoot>>) {
-    commands.remove_resource::<Menu>();
-    commands.remove_resource::<Cursor>();
+    commands.remove_resource::<SaveList>();
     commands.remove_resource::<SaveListFrom>();
     for root in &roots {
         commands.entity(root).despawn();
-    }
-}
-
-fn read_menu_keys(keys: Res<ButtonInput<KeyCode>>, mut input: MessageWriter<MenuInput>) {
-    for key in menu_keys(&keys) {
-        input.write(match key {
-            MenuKey::Up => MenuInput::Up,
-            MenuKey::Down => MenuInput::Down,
-            MenuKey::Left => MenuInput::Left,
-            MenuKey::Right => MenuInput::Right,
-            MenuKey::Confirm => MenuInput::Pick,
-            MenuKey::Back => MenuInput::Back,
-            MenuKey::Delete => MenuInput::Delete,
-            // One list: no tabs to switch.
-            MenuKey::Next | MenuKey::Previous => continue,
-        });
     }
 }
 
@@ -414,72 +340,56 @@ impl MenuEffects<'_, '_> {
     }
 }
 
-fn act_on_menu(
-    mut input: MessageReader<MenuInput>,
-    mut menu: ResMut<Menu>,
-    mut cursor: ResMut<Cursor>,
+/// What the list's dialog chose, acted on: a pick, a question's yes, Esc.
+fn act_on_save_list(
+    mut chosen: MessageReader<DialogChosen>,
+    roots: Query<(), With<MenuRoot>>,
+    mut dialogs: Query<&mut Dialog, With<MenuRoot>>,
+    list: Option<ResMut<SaveList>>,
     mut effects: MenuEffects,
 ) {
-    for &asked in input.read() {
-        let count = menu.rows.len();
-        let last = count.saturating_sub(1);
-        match asked {
-            // Keep the row and the pending answer until the question closes.
-            MenuInput::Up | MenuInput::Down | MenuInput::Delete | MenuInput::Hover(_)
-                if menu.confirm.is_some() => {}
-            MenuInput::Up => cursor.0 = step(cursor.0, count, false),
-            MenuInput::Down => cursor.0 = step(cursor.0, count, true),
-            // By side, not a toggle: pressing Right again must not come back
-            // round to Yes and delete a save.
-            MenuInput::Left | MenuInput::Right => {
-                if menu.confirm.is_some() {
-                    menu.yes = matches!(asked, MenuInput::Left);
+    let Some(mut list) = list else {
+        // Read them anyway: none may be left for a list opened later.
+        chosen.clear();
+        return;
+    };
+    for &DialogChosen { dialog, choice } in chosen.read() {
+        if !roots.contains(dialog) {
+            continue;
+        }
+        match choice {
+            DialogChoice::Row(row) => pick(row, &list, &mut effects),
+            DialogChoice::Answer {
+                row,
+                asked: Asked::Pick,
+                yes: true,
+            } => confirmed(row, &list, &mut effects),
+            DialogChoice::Answer {
+                row,
+                asked: Asked::Delete,
+                yes: true,
+            } => {
+                delete_saved(row, &mut list, &mut effects);
+                // The crate fits the cursor to the shorter list.
+                if let Ok(mut content) = dialogs.get_mut(dialog) {
+                    content.rows = dialog_rows(&list, effects.on_splash());
                 }
             }
-            MenuInput::Hover(row) => {
-                if cursor.0 != row && row <= last {
-                    cursor.0 = row;
-                }
-            }
-            MenuInput::Click(_) | MenuInput::Back if menu.confirm.is_some() => {
-                menu.confirm = None;
-            }
-            MenuInput::Click(row) => {
-                cursor.0 = row.min(last);
-                pick(cursor.0, &mut menu, &mut effects);
-            }
-            MenuInput::Back => effects.back(),
-            MenuInput::Delete => {
-                if let Some(&Row::Slot(SlotRow::Saved(slot, _))) = menu.rows.get(cursor.0) {
-                    menu.ask(Confirm::Delete(slot));
-                }
-            }
-            MenuInput::Pick => match menu.confirm.take() {
-                Some(question) if menu.yes => {
-                    answer(question, &mut menu, &mut cursor, &mut effects);
-                }
-                Some(_) => {}
-                None => pick(cursor.0, &mut menu, &mut effects),
-            },
-            MenuInput::Yes => {
-                if let Some(question) = menu.confirm.take() {
-                    answer(question, &mut menu, &mut cursor, &mut effects);
-                }
-            }
+            DialogChoice::Answer { yes: false, .. } => {}
+            DialogChoice::Back => effects.back(),
         }
     }
 }
 
-/// Enter on a row: load or save it, or ask first.
-fn pick(row: usize, menu: &mut Menu, effects: &mut MenuEffects) {
-    let Some(picked) = menu.rows.get(row).cloned() else {
+/// Enter on a row the dialog did not ask about: load or save it.
+fn pick(row: usize, list: &SaveList, effects: &mut MenuEffects) {
+    let Some(picked) = list.rows.get(row).cloned() else {
         return;
     };
-    if menu.mode == SaveMenu::Save {
-        match picked {
-            Row::Slot(SlotRow::Empty(slot)) => effects.save(slot),
-            Row::Slot(SlotRow::Saved(slot, _)) => menu.ask(Confirm::Overwrite(slot)),
-            _ => {}
+    if list.mode == SaveMenu::Save {
+        // A used slot asks first (`confirmed`); an empty one saves.
+        if let Row::Slot(SlotRow::Empty(slot)) = picked {
+            effects.save(slot);
         }
         return;
     }
@@ -488,7 +398,7 @@ fn pick(row: usize, menu: &mut Menu, effects: &mut MenuEffects) {
             effects.load(Some(progress));
         }
         Row::Chapter(number) => {
-            let newest = menu.rows.iter().find_map(|row| match row {
+            let newest = list.rows.iter().find_map(|row| match row {
                 Row::Slot(SlotRow::Continue(progress, _)) => Some(progress),
                 _ => None,
             });
@@ -497,28 +407,33 @@ fn pick(row: usize, menu: &mut Menu, effects: &mut MenuEffects) {
                 effects.load(Some(start));
             }
         }
-        Row::NewGame if effects.on_splash() => effects.load(None),
-        Row::NewGame => menu.ask(Confirm::NewGame),
+        Row::NewGame => effects.load(None),
         Row::Settings => effects.open_settings(),
         Row::Quit => quit("the start screen", &mut effects.exits),
         Row::Slot(_) => {}
     }
 }
 
-/// Yes to a question.
-fn answer(confirm: Confirm, menu: &mut Menu, cursor: &mut Cursor, effects: &mut MenuEffects) {
-    match confirm {
-        Confirm::Overwrite(slot) => effects.save(slot),
-        Confirm::NewGame => effects.load(None),
-        Confirm::Delete(slot) => {
-            if let Err(error) = effects.slots.delete(slot) {
-                warn!("Could not delete the save: {error}");
-            }
-            let saved = slots::list(&effects.slots);
-            menu.rows = rows(menu.mode, &saved, effects.on_splash());
-            cursor.0 = cursor.0.min(menu.rows.len().saturating_sub(1));
-        }
+/// Yes to the question a row asked before it was picked: overwrite a slot, or
+/// start a new game.
+fn confirmed(row: usize, list: &SaveList, effects: &mut MenuEffects) {
+    match list.rows.get(row) {
+        Some(&Row::Slot(SlotRow::Saved(slot, _))) => effects.save(slot),
+        Some(Row::NewGame) => effects.load(None),
+        _ => {}
     }
+}
+
+/// Yes to deleting a save: its file goes and the rows are made again.
+fn delete_saved(row: usize, list: &mut SaveList, effects: &mut MenuEffects) {
+    let Some(&Row::Slot(SlotRow::Saved(slot, _))) = list.rows.get(row) else {
+        return;
+    };
+    if let Err(error) = effects.slots.delete(slot) {
+        warn!("Could not delete the save: {error}");
+    }
+    let saved = slots::list(&effects.slots);
+    list.rows = rows(list.mode, &saved, effects.on_splash());
 }
 
 /// The background of the row or button under a menu's cursor.
@@ -535,31 +450,17 @@ pub(super) fn quit(from: &str, exits: &mut MessageWriter<AppExit>) {
     exits.write(AppExit::Success);
 }
 
-/// The menu's title line: the mode, a question waiting, or the chapter note.
-fn heading(menu: &Menu) -> (String, &'static str) {
-    let name = |slot| slot_name(slot);
-    match menu.confirm {
-        Some(Confirm::Delete(slot)) => (
-            text::save_confirm_delete(&name(slot)),
-            text::SAVE_CONFIRM_HINT,
-        ),
-        Some(Confirm::Overwrite(slot)) => (
-            text::save_confirm_overwrite(&name(slot)),
-            text::SAVE_CONFIRM_HINT,
-        ),
-        Some(Confirm::NewGame) => (
-            text::SAVE_CONFIRM_NEW_GAME.to_owned(),
-            text::SAVE_CONFIRM_HINT,
-        ),
-        None if menu.mode == SaveMenu::Save => {
-            let title = if menu.chapter_under_way {
-                format!("{}\n{}", text::SAVE_SAVE_TITLE, text::SAVE_CHAPTER_RESTARTS)
-            } else {
-                text::SAVE_SAVE_TITLE.to_owned()
-            };
-            (title, text::SAVE_SAVE_HINT)
-        }
-        None => (text::SAVE_LOAD_TITLE.to_owned(), text::SAVE_LOAD_HINT),
+/// The list's title and hint: the mode, with the chapter note.
+fn heading(list: &SaveList) -> (String, &'static str) {
+    if list.mode == SaveMenu::Save {
+        let title = if list.chapter_under_way {
+            format!("{}\n{}", text::SAVE_SAVE_TITLE, text::SAVE_CHAPTER_RESTARTS)
+        } else {
+            text::SAVE_SAVE_TITLE.to_owned()
+        };
+        (title, text::SAVE_SAVE_HINT)
+    } else {
+        (text::SAVE_LOAD_TITLE.to_owned(), text::SAVE_LOAD_HINT)
     }
 }
 
@@ -574,172 +475,120 @@ pub(super) fn label(content: impl Into<String>, size: f32, color: Color) -> impl
     )
 }
 
-/// Builds the menu afresh whenever its list or question changes.
-fn draw_menu(mut commands: Commands, menu: Res<Menu>, roots: Query<Entity, With<MenuRoot>>) {
-    for root in &roots {
-        commands.entity(root).despawn();
+/// The list as a dialog: its title and hint, a row each, a Delete button.
+fn list_dialog(list: &SaveList, on_splash: bool) -> Dialog {
+    let (title, hint) = heading(list);
+    Dialog {
+        title,
+        hint: hint.to_owned(),
+        rows: dialog_rows(list, on_splash),
+        direction: DialogDirection::Column,
+        delete_button: Some(text::SAVE_DELETE.to_owned()),
     }
-    let (title, hint) = heading(&menu);
-    let root = commands
-        .spawn((
-            MenuRoot,
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            GlobalZIndex(20),
-        ))
-        .id();
-    let panel = commands
-        .spawn((
-            Node {
-                min_width: Val::VMin(96.0),
-                max_width: Val::Percent(92.0),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::VMin(0.6),
-                padding: UiRect::all(Val::VMin(2.4)),
-                border: UiRect::all(Val::Px(1.0)),
-                ..default()
-            },
-            BorderColor::all(Color::srgb(0.61, 0.48, 0.27)),
-            BackgroundColor(Color::srgb(0.035, 0.04, 0.047)),
-            ChildOf(root),
-        ))
-        .id();
-    commands.spawn((label(title, 3.4, CHOSEN_COLOR), ChildOf(panel)));
-    for (index, row) in menu.rows.iter().enumerate() {
-        spawn_row(&mut commands, panel, index, row, menu.mode);
-    }
-    commands.spawn((label(hint, 2.2, DIM_COLOR), ChildOf(panel)));
-    let buttons = commands
-        .spawn((
-            Node {
-                justify_content: JustifyContent::Center,
-                column_gap: Val::VMin(1.6),
-                ..default()
-            },
-            ChildOf(panel),
-        ))
-        .id();
-    if menu.confirm.is_some() {
-        for (word, input, lit) in [
-            (text::SAVE_YES, MenuInput::Yes, menu.yes),
-            (text::SAVE_NO, MenuInput::Back, !menu.yes),
-        ] {
-            spawn_button(&mut commands, buttons, word, input, lit);
-        }
-    } else if menu
-        .rows
+}
+
+fn dialog_rows(list: &SaveList, on_splash: bool) -> Vec<DialogRow> {
+    list.rows
         .iter()
-        .any(|row| matches!(row, Row::Slot(SlotRow::Saved(..))))
-    {
-        let delete = MenuInput::Delete;
-        spawn_button(&mut commands, buttons, text::SAVE_DELETE, delete, false);
+        .map(|row| row_of(row, list.mode, on_splash))
+        .collect()
+}
+
+/// A yes/no question in the list's words.
+fn question(ask: String) -> Question {
+    Question {
+        text: ask,
+        hint: text::SAVE_CONFIRM_HINT.to_owned(),
+        yes: text::SAVE_YES.to_owned(),
+        no: text::SAVE_NO.to_owned(),
     }
 }
 
-/// A framed word that asks `input` of the menu when clicked, `lit` when Enter
-/// would give the same answer.
-fn spawn_button(commands: &mut Commands, parent: Entity, word: &str, input: MenuInput, lit: bool) {
-    commands
-        .spawn((
-            Node {
-                padding: UiRect::axes(Val::VMin(1.2), Val::VMin(0.3)),
-                border: UiRect::all(Val::Px(1.0)),
-                ..default()
-            },
-            BorderColor::all(DIM_COLOR),
-            BackgroundColor(if lit { LIT_BACKGROUND } else { Color::NONE }),
-            ChildOf(parent),
-        ))
-        .with_child(label(word, 2.2, ROW_COLOR))
-        .observe(
-            // The primary button's, as in the settings screen.
-            move |event: On<PointerClick>, mut menu: MessageWriter<MenuInput>| {
-                if event.button == PointerButton::Primary {
-                    menu.write(input);
-                }
-            },
-        );
-}
-
-fn spawn_row(commands: &mut Commands, panel: Entity, index: usize, row: &Row, mode: SaveMenu) {
+/// A row as the dialog takes it: what it says, whether Enter does anything
+/// with it, the question that comes before a pick (a used slot is overwritten,
+/// a new game in the Zone throws the game away) and before a delete (any file).
+fn row_of(row: &Row, mode: SaveMenu, on_splash: bool) -> DialogRow {
     let (name, detail) = columns(row);
-    let color = if row.pickable(mode) {
-        ROW_COLOR
-    } else {
-        DIM_COLOR
+    let confirm = match row {
+        Row::Slot(SlotRow::Saved(slot, _)) if mode == SaveMenu::Save => {
+            Some(question(text::save_confirm_overwrite(&slot_name(*slot))))
+        }
+        Row::NewGame if !on_splash => Some(question(text::SAVE_CONFIRM_NEW_GAME.to_owned())),
+        _ => None,
     };
-    commands
-        .spawn((
-            MenuRow(index),
-            Node {
-                column_gap: Val::VMin(2.0),
-                padding: UiRect::axes(Val::VMin(1.0), Val::VMin(0.4)),
-                ..default()
-            },
-            BackgroundColor(Color::NONE),
-            ChildOf(panel),
-        ))
-        .with_children(|line| {
-            line.spawn((
-                label(name, 2.8, color),
-                Node {
-                    width: Val::VMin(22.0),
-                    ..default()
-                },
-            ));
-            line.spawn((label(detail, 2.8, color), TextLayout::no_wrap()));
-        })
-        .observe(
-            // On moving, not on entering: a row rebuilt under a resting pointer
-            // must not steal the cursor from the keys.
-            move |_: On<PointerMove>, mut input: MessageWriter<MenuInput>| {
-                input.write(MenuInput::Hover(index));
-            },
-        )
-        .observe(
-            move |event: On<PointerClick>, mut input: MessageWriter<MenuInput>| {
-                if event.button == PointerButton::Primary {
-                    input.write(MenuInput::Click(index));
-                }
-            },
-        );
-}
-
-/// Lights the row under the cursor.
-fn style_rows(cursor: Res<Cursor>, mut rows: Query<(&MenuRow, &mut BackgroundColor)>) {
-    for (row, mut background) in &mut rows {
-        let lit = if row.0 == cursor.0 {
-            LIT_BACKGROUND
-        } else {
-            Color::NONE
-        };
-        background.set_if_neq(BackgroundColor(lit));
+    let delete = match row {
+        Row::Slot(SlotRow::Saved(slot, _)) => {
+            Some(question(text::save_confirm_delete(&slot_name(*slot))))
+        }
+        _ => None,
+    };
+    DialogRow {
+        name,
+        detail,
+        enabled: row.pickable(mode),
+        confirm,
+        delete,
     }
 }
 
-/// The panel is a covering box, not a backdrop: the settings screen's own
-/// panel would leave this one's title, rows and hint showing at the edges.
-/// The list goes under the screen and comes back as it was, its row still
-/// lit, once the screen closes. Read in `PostUpdate`, before visibility
-/// propagates, it also catches a list rebuilt while the screen is up, so such
-/// a list never shows for a frame.
-fn hide_menu_under_settings(
-    settings: Option<Res<gt_settings::SettingsOpen>>,
-    mut roots: Query<&mut Visibility, With<MenuRoot>>,
-) {
-    let wanted = if settings.is_some() {
-        Visibility::Hidden
-    } else {
-        Visibility::Inherited
+/// The list's look: a bordered panel in the middle of the window, over the
+/// game as it is.
+pub(super) fn list_style() -> DialogStyle {
+    let look = |size: f32, color: Color| TextLook {
+        size: FontSize::VMin(size),
+        color,
+        layout: TextLayout::default(),
     };
-    for mut visibility in &mut roots {
-        visibility.set_if_neq(wanted);
+    DialogStyle {
+        z: 20,
+        backdrop: Color::NONE,
+        panel: Node {
+            min_width: Val::VMin(96.0),
+            max_width: Val::Percent(92.0),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::VMin(0.6),
+            padding: UiRect::all(Val::VMin(2.4)),
+            border: UiRect::all(Val::Px(1.0)),
+            ..default()
+        },
+        panel_border: Color::srgb(0.61, 0.48, 0.27),
+        panel_background: Color::srgb(0.035, 0.04, 0.047),
+        font: None,
+        title: look(3.4, CHOSEN_COLOR),
+        hint: look(2.2, DIM_COLOR),
+        hint_under_title: false,
+        list: Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::VMin(0.6),
+            ..default()
+        },
+        row: Node {
+            column_gap: Val::VMin(2.0),
+            padding: UiRect::axes(Val::VMin(1.0), Val::VMin(0.4)),
+            ..default()
+        },
+        row_border: Color::NONE,
+        row_background: Color::NONE,
+        lit_background: LIT_BACKGROUND,
+        row_text: look(2.8, ROW_COLOR),
+        dim: DIM_COLOR,
+        name: Some(Node {
+            width: Val::VMin(22.0),
+            ..default()
+        }),
+        buttons: Node {
+            justify_content: JustifyContent::Center,
+            column_gap: Val::VMin(1.6),
+            ..default()
+        },
+        button: Node {
+            padding: UiRect::axes(Val::VMin(1.2), Val::VMin(0.3)),
+            border: UiRect::all(Val::Px(1.0)),
+            ..default()
+        },
+        button_border: DIM_COLOR,
+        button_background: Color::NONE,
+        button_text: look(2.2, ROW_COLOR),
     }
 }
 
@@ -769,51 +618,6 @@ mod tests {
         SlotInfo {
             slot,
             progress: None,
-        }
-    }
-
-    #[test]
-    fn the_save_and_load_action_buttons_are_centred() {
-        for mode in [SaveMenu::Save, SaveMenu::Load] {
-            for confirm in [None, Some(Confirm::Delete(Slot::Player(1)))] {
-                let mut app = App::new();
-                app.add_plugins(MinimalPlugins)
-                    .add_message::<MenuInput>()
-                    .insert_resource(Menu {
-                        mode,
-                        rows: rows(mode, &[damaged(Slot::Player(1))], false),
-                        confirm,
-                        yes: true,
-                        chapter_under_way: false,
-                    })
-                    .add_systems(Update, draw_menu);
-                app.update();
-                let world = app.world_mut();
-                let root = world
-                    .query_filtered::<Entity, With<MenuRoot>>()
-                    .single(world)
-                    .expect("menu root");
-                let panel = world.get::<Children>(root).expect("menu panel")[0];
-                let buttons = *world
-                    .get::<Children>(panel)
-                    .expect("panel children")
-                    .last()
-                    .expect("button row");
-                assert_eq!(
-                    world
-                        .get::<Node>(buttons)
-                        .expect("button layout")
-                        .justify_content,
-                    JustifyContent::Center
-                );
-                assert_eq!(
-                    world
-                        .get::<Children>(buttons)
-                        .expect("action buttons")
-                        .len(),
-                    if confirm.is_some() { 2 } else { 1 }
-                );
-            }
         }
     }
 
@@ -968,8 +772,9 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_new_game_on_the_command_line_skips_the_menu() {
+    /// The list's plugin on the start screen's states, with the dialogs the
+    /// game draws it with.
+    fn start_screen() -> App {
         use bevy::state::app::StatesPlugin;
 
         let mut app = App::new();
@@ -978,11 +783,20 @@ mod tests {
             .init_state::<AppState>()
             .init_state::<SaveMenu>()
             .add_sub_state::<SplashPhase>()
+            .add_message::<LoadSave>()
+            .add_message::<SaveTo>()
             .init_resource::<ButtonInput<KeyCode>>()
             // `gt_hud`'s keys condition; the HUD plugin is not in this app.
             .init_resource::<gt_hud::WorldInput>()
-            .insert_resource(Terrain::new())
-            .insert_resource(LaunchOptions::parse(["--new".to_owned()]));
+            .insert_resource(Terrain::new());
+        crate::ui::add_dialogs(&mut app);
+        app
+    }
+
+    #[test]
+    fn a_new_game_on_the_command_line_skips_the_menu() {
+        let mut app = start_screen();
+        app.insert_resource(LaunchOptions::parse(["--new".to_owned()]));
         app.update();
         app.world_mut()
             .resource_mut::<NextState<SplashPhase>>()
@@ -1002,17 +816,8 @@ mod tests {
 
     #[test]
     fn the_menu_runs_with_no_menu_open() {
-        use bevy::state::app::StatesPlugin;
-
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, SavesPlugin))
-            .insert_resource(crate::save::no_saves())
-            .init_state::<AppState>()
-            .init_state::<SaveMenu>()
-            .add_sub_state::<SplashPhase>()
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<gt_hud::WorldInput>()
-            .insert_resource(Terrain::new());
+        let mut app = start_screen();
+        app.insert_resource(LaunchOptions::default());
         app.update();
         app.update();
         assert_eq!(
@@ -1023,20 +828,8 @@ mod tests {
 
     #[test]
     fn quit_on_the_start_screen_exits() {
-        use bevy::state::app::StatesPlugin;
-
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatesPlugin, SavesPlugin))
-            .insert_resource(crate::save::no_saves())
-            .init_state::<AppState>()
-            .init_state::<SaveMenu>()
-            .add_sub_state::<SplashPhase>()
-            .add_message::<LoadSave>()
-            .add_message::<SaveTo>()
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<gt_hud::WorldInput>()
-            .insert_resource(Terrain::new())
-            .insert_resource(LaunchOptions::default());
+        let mut app = start_screen();
+        app.insert_resource(LaunchOptions::default());
         app.update();
         app.world_mut()
             .resource_mut::<NextState<SplashPhase>>()
@@ -1054,12 +847,135 @@ mod tests {
         assert_eq!(app.should_exit(), Some(AppExit::Success));
     }
 
+    #[test]
+    fn the_list_wears_roadsides_look() {
+        let style = list_style();
+        let panel = Node {
+            min_width: Val::VMin(96.0),
+            max_width: Val::Percent(92.0),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::VMin(0.6),
+            padding: UiRect::all(Val::VMin(2.4)),
+            border: UiRect::all(Val::Px(1.0)),
+            ..default()
+        };
+        assert_eq!(style.z, 20);
+        assert_eq!(style.backdrop, Color::NONE);
+        assert_eq!(style.panel, panel);
+        assert_eq!(style.panel_border, Color::srgb(0.61, 0.48, 0.27));
+        assert_eq!(style.panel_background, Color::srgb(0.035, 0.04, 0.047));
+        assert!(style.font.is_none());
+        for (look, size, color) in [
+            (&style.title, 3.4, CHOSEN_COLOR),
+            (&style.hint, 2.2, DIM_COLOR),
+            (&style.row_text, 2.8, ROW_COLOR),
+            (&style.button_text, 2.2, ROW_COLOR),
+        ] {
+            assert_eq!(look.size, FontSize::VMin(size));
+            assert_eq!(look.color, color);
+            // `TextLayout` has no `PartialEq`: its `Debug` says all of it.
+            assert_eq!(
+                format!("{:?}", look.layout),
+                format!("{:?}", TextLayout::default())
+            );
+        }
+        assert!(!style.hint_under_title, "the hint is under the list");
+        assert_eq!(
+            style.list,
+            Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::VMin(0.6),
+                ..default()
+            }
+        );
+        assert_eq!(
+            style.row,
+            Node {
+                column_gap: Val::VMin(2.0),
+                padding: UiRect::axes(Val::VMin(1.0), Val::VMin(0.4)),
+                ..default()
+            }
+        );
+        assert_eq!(style.row_border, Color::NONE);
+        assert_eq!(style.row_background, Color::NONE);
+        assert_eq!(style.lit_background, LIT_BACKGROUND);
+        assert_eq!(style.dim, DIM_COLOR);
+        assert_eq!(
+            style.name,
+            Some(Node {
+                width: Val::VMin(22.0),
+                ..default()
+            })
+        );
+        assert_eq!(
+            style.buttons,
+            Node {
+                justify_content: JustifyContent::Center,
+                column_gap: Val::VMin(1.6),
+                ..default()
+            }
+        );
+        assert_eq!(
+            style.button,
+            Node {
+                padding: UiRect::axes(Val::VMin(1.2), Val::VMin(0.3)),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            }
+        );
+        assert_eq!(style.button_border, DIM_COLOR);
+        assert_eq!(style.button_background, Color::NONE);
+    }
+
+    #[test]
+    fn a_used_slot_asks_before_it_is_overwritten_and_any_file_before_it_is_deleted() {
+        let used = saved_row(info(Slot::Player(1), 30, &[]));
+        let row = row_of(&used, SaveMenu::Save, false);
+        assert!(row.enabled);
+        let overwrite = row
+            .confirm
+            .expect("a used slot asks before it is saved over");
+        assert_eq!(overwrite.text, text::save_confirm_overwrite("Save 1"));
+        assert_eq!(overwrite.hint, text::SAVE_CONFIRM_HINT);
+        assert_eq!(
+            (overwrite.yes.as_str(), overwrite.no.as_str()),
+            ("Yes", "No")
+        );
+        let delete = row.delete.expect("any file may be deleted");
+        assert_eq!(delete.text, text::save_confirm_delete("Save 1"));
+        // Loading a readable save asks nothing; a damaged one is dim but may go.
+        let row = row_of(&used, SaveMenu::Load, false);
+        assert!(row.enabled && row.confirm.is_none() && row.delete.is_some());
+        let damaged = saved_row(damaged(Slot::Player(3)));
+        let row = row_of(&damaged, SaveMenu::Load, false);
+        assert!(!row.enabled && row.confirm.is_none() && row.delete.is_some());
+        // An empty slot saves at once and has nothing to delete.
+        let empty = Row::Slot(SlotRow::Empty(Slot::Player(2)));
+        let row = row_of(&empty, SaveMenu::Save, false);
+        assert!(row.enabled && row.confirm.is_none() && row.delete.is_none());
+        // A new game asks only where it throws a game away.
+        let in_zone = row_of(&Row::NewGame, SaveMenu::Load, false);
+        let asked = in_zone.confirm.expect("a new game in the Zone asks first");
+        assert_eq!(asked.text, text::SAVE_CONFIRM_NEW_GAME);
+        let on_splash = row_of(&Row::NewGame, SaveMenu::Load, true);
+        assert!(on_splash.confirm.is_none() && on_splash.delete.is_none());
+        let newest = info(Slot::Autosave, 30, &[]).progress.expect("progress");
+        let row = row_of(
+            &Row::Slot(SlotRow::Continue(newest, Slot::Autosave)),
+            SaveMenu::Load,
+            false,
+        );
+        assert!(row.enabled && row.confirm.is_none() && row.delete.is_none());
+    }
+
     mod in_game {
-        use bevy::state::app::StatesPlugin;
+        use bevy::picking::pointer::PointerButton;
+        use gt_settings::{Asked, DialogCursor, DialogDelete, DialogRowNode};
 
         use super::*;
         use crate::states::{CutScene, toggle_pause};
         use crate::story::Stage;
+        use crate::ui::pointer_test::click;
 
         /// The menu's plugin in the Zone, unpaused, with the pause toggle.
         fn zone() -> App {
@@ -1077,12 +993,15 @@ mod tests {
                 .init_resource::<gt_hud::WorldInput>()
                 .insert_resource(Terrain::new())
                 .add_systems(Update, toggle_pause.run_if(in_state(AppState::InGame)));
+            crate::ui::add_dialogs(&mut app);
             app.world_mut()
                 .resource_mut::<NextState<AppState>>()
                 .set(AppState::InGame);
             app.update();
             app
         }
+
+        use bevy::state::app::StatesPlugin;
 
         /// Presses `key` for one frame, then lets the states settle.
         fn tap(app: &mut App, key: KeyCode) {
@@ -1108,13 +1027,69 @@ mod tests {
             app.world().resource::<State<InGamePhase>>().get().clone()
         }
 
+        /// One frame with `key` newly pressed, so its messages can be read.
+        fn press(app: &mut App, key: KeyCode) {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            // No InputPlugin in this app: clear both held keys and last
+            // frame's presses before simulating the next independent tap.
+            keys.reset_all();
+            keys.press(key);
+            app.update();
+        }
+
+        fn saved(app: &App) -> Vec<Slot> {
+            app.world()
+                .resource::<Messages<SaveTo>>()
+                .iter_current_update_messages()
+                .map(|save| save.0)
+                .collect()
+        }
+
+        /// The open list's cursor and the question it waits on.
+        fn cursor(app: &mut App) -> DialogCursor {
+            let world = app.world_mut();
+            *world
+                .query_filtered::<&DialogCursor, With<MenuRoot>>()
+                .single(world)
+                .expect("the open list")
+        }
+
+        /// Puts `rows` in the open list, and draws them.
+        fn show(app: &mut App, rows: Vec<Row>) {
+            let world = app.world_mut();
+            let mut list = world.resource_mut::<SaveList>();
+            list.rows = rows;
+            let wanted = dialog_rows(&list, false);
+            let mut dialogs = world.query_filtered::<&mut Dialog, With<MenuRoot>>();
+            dialogs.single_mut(world).expect("the open list").rows = wanted;
+            app.update();
+        }
+
+        fn row_node(app: &mut App, index: usize) -> Entity {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &DialogRowNode)>()
+                .iter(world)
+                .find(|(_, node)| node.row == index)
+                .expect("the list draws the row")
+                .0
+        }
+
+        fn delete_node(app: &mut App) -> Entity {
+            let world = app.world_mut();
+            world
+                .query_filtered::<Entity, With<DialogDelete>>()
+                .single(world)
+                .expect("the list draws a Delete button")
+        }
+
         #[test]
         fn f5_opens_the_save_list_paused() {
             let mut app = zone();
             tap(&mut app, KeyCode::F5);
             assert_eq!(menu(&app), SaveMenu::Save);
             assert_eq!(phase(&app), InGamePhase::Paused);
-            assert!(app.world().contains_resource::<Menu>());
+            assert!(app.world().contains_resource::<SaveList>());
         }
 
         #[test]
@@ -1150,152 +1125,26 @@ mod tests {
             tap(&mut app, KeyCode::Escape);
             assert_eq!(menu(&app), SaveMenu::Closed);
             assert_eq!(phase(&app), InGamePhase::Paused);
-            assert!(!app.world().contains_resource::<Menu>());
+            assert!(!app.world().contains_resource::<SaveList>());
         }
 
         #[test]
         fn saving_over_a_slot_asks_first() {
             let mut app = zone();
             tap(&mut app, KeyCode::F5);
-            app.world_mut().resource_mut::<Menu>().rows =
-                vec![saved_row(info(Slot::Player(1), 30, &[]))];
-            app.world_mut()
-                .resource_mut::<ButtonInput<KeyCode>>()
-                .press(KeyCode::Enter);
-            app.update();
-            let asked = app.world().resource::<Menu>().confirm;
-            assert!(matches!(asked, Some(Confirm::Overwrite(Slot::Player(1)))));
-            assert_eq!(app.world().resource::<Messages<SaveTo>>().len(), 0);
-            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            keys.release(KeyCode::Enter);
-            keys.clear();
-            keys.press(KeyCode::Enter);
-            app.update();
-            let saved: Vec<Slot> = app
-                .world()
-                .resource::<Messages<SaveTo>>()
-                .iter_current_update_messages()
-                .map(|save| save.0)
-                .collect();
-            assert_eq!(saved, [Slot::Player(1)]);
-        }
-
-        fn saved(app: &App) -> Vec<Slot> {
-            app.world()
-                .resource::<Messages<SaveTo>>()
-                .iter_current_update_messages()
-                .map(|save| save.0)
-                .collect()
-        }
-
-        /// The save list over one used slot, asked whether to overwrite it.
-        fn asked_to_overwrite() -> App {
-            let mut app = zone();
-            tap(&mut app, KeyCode::F5);
-            app.world_mut().resource_mut::<Menu>().rows =
-                vec![saved_row(info(Slot::Player(1), 30, &[]))];
-            tap(&mut app, KeyCode::Enter);
-            assert!(app.world().resource::<Menu>().confirm.is_some());
-            assert!(app.world().resource::<Menu>().yes);
-            app
-        }
-
-        /// One frame with `key` newly pressed, so its messages can be read.
-        fn press(app: &mut App, key: KeyCode) {
-            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            // No InputPlugin in this app: clear both held keys and last
-            // frame's presses before simulating the next independent tap.
-            keys.reset_all();
-            keys.press(key);
-            app.update();
-        }
-
-        #[test]
-        fn up_and_down_wrap_round_the_list() {
-            let mut app = zone();
-            tap(&mut app, KeyCode::F5);
-            tap(&mut app, KeyCode::ArrowUp);
-            assert_eq!(app.world().resource::<Cursor>().0, 5);
-            tap(&mut app, KeyCode::ArrowDown);
-            assert_eq!(app.world().resource::<Cursor>().0, 0);
-        }
-
-        #[test]
-        fn left_and_right_choose_the_answer() {
-            let mut app = asked_to_overwrite();
-            // Twice: No stays lit.
-            tap(&mut app, KeyCode::ArrowRight);
-            tap(&mut app, KeyCode::ArrowRight);
+            show(&mut app, vec![saved_row(info(Slot::Player(1), 30, &[]))]);
             press(&mut app, KeyCode::Enter);
-            assert!(app.world().resource::<Menu>().confirm.is_none());
-            assert!(saved(&app).is_empty(), "No writes nothing");
-            // Asked again, it starts on Yes again.
+            assert_eq!(cursor(&mut app).asking(), Some((0, Asked::Pick)));
+            assert!(saved(&app).is_empty());
             press(&mut app, KeyCode::Enter);
-            assert_eq!(
-                app.world().resource::<Menu>().confirm,
-                Some(Confirm::Overwrite(Slot::Player(1)))
-            );
-            assert!(app.world().resource::<Menu>().yes);
-            tap(&mut app, KeyCode::ArrowRight);
-            assert!(!app.world().resource::<Menu>().yes);
-            tap(&mut app, KeyCode::ArrowLeft);
-            assert!(app.world().resource::<Menu>().yes);
-            press(&mut app, KeyCode::Enter);
-            assert_eq!(saved(&app), [Slot::Player(1)]);
-        }
-
-        #[test]
-        fn a_question_holds_its_row_target_and_answer() {
-            for (opener, question) in [
-                (KeyCode::Enter, Confirm::Overwrite(Slot::Player(2))),
-                (KeyCode::Delete, Confirm::Delete(Slot::Player(2))),
-            ] {
-                let mut app = zone();
-                tap(&mut app, KeyCode::F5);
-                app.world_mut().resource_mut::<Menu>().rows = (1..=3)
-                    .map(|number| saved_row(info(Slot::Player(number), 30, &[])))
-                    .collect();
-                tap(&mut app, KeyCode::ArrowDown);
-                tap(&mut app, opener);
-                assert_eq!(app.world().resource::<Menu>().confirm, Some(question));
-                assert!(app.world().resource::<Menu>().yes);
-                tap(&mut app, KeyCode::ArrowRight);
-
-                let assert_unchanged = |app: &App| {
-                    let menu = app.world().resource::<Menu>();
-                    assert_eq!(app.world().resource::<Cursor>().0, 1);
-                    assert_eq!(menu.confirm, Some(question));
-                    assert!(!menu.yes);
-                };
-                for key in [KeyCode::ArrowUp, KeyCode::ArrowDown, KeyCode::Delete] {
-                    tap(&mut app, key);
-                    assert_unchanged(&app);
-                }
-                app.world_mut().write_message(MenuInput::Hover(2));
-                app.update();
-                assert_unchanged(&app);
-
-                tap(&mut app, KeyCode::Escape);
-                assert!(app.world().resource::<Menu>().confirm.is_none());
-                tap(&mut app, KeyCode::ArrowDown);
-                assert_eq!(app.world().resource::<Cursor>().0, 2);
-            }
-        }
-
-        #[test]
-        fn the_yes_button_says_yes_whichever_answer_is_lit() {
-            let mut app = asked_to_overwrite();
-            tap(&mut app, KeyCode::ArrowRight);
-            app.world_mut().write_message(MenuInput::Yes);
-            app.update();
             assert_eq!(saved(&app), [Slot::Player(1)]);
         }
 
         /// Saves into an empty Save 1 from the open save list.
         fn save_into_an_empty_slot(app: &mut App) {
-            app.world_mut().resource_mut::<Menu>().rows =
-                vec![Row::Slot(SlotRow::Empty(Slot::Player(1)))];
-            app.world_mut().write_message(MenuInput::Click(0));
+            show(app, vec![Row::Slot(SlotRow::Empty(Slot::Player(1)))]);
+            let row = row_node(app, 0);
+            click(app.world_mut(), row, PointerButton::Primary);
             app.update();
             app.update();
         }
@@ -1326,67 +1175,15 @@ mod tests {
             chapter.stage = Stage::Markers;
             app.insert_resource(chapter);
             tap(&mut app, KeyCode::F5);
-            let (title, _) = heading(app.world().resource::<Menu>());
+            let (title, _) = heading(app.world().resource::<SaveList>());
             assert!(title.contains(text::SAVE_CHAPTER_RESTARTS), "{title}");
         }
 
         #[test]
-        fn clicking_a_row_while_asked_says_no() {
-            let mut app = zone();
-            tap(&mut app, KeyCode::F5);
-            app.world_mut().resource_mut::<Menu>().rows = vec![
-                saved_row(info(Slot::Player(1), 30, &[])),
-                Row::Slot(SlotRow::Empty(Slot::Player(2))),
-            ];
-            app.world_mut().resource_mut::<Menu>().confirm =
-                Some(Confirm::Overwrite(Slot::Player(1)));
-            app.world_mut().write_message(MenuInput::Click(1));
-            app.update();
-            assert!(app.world().resource::<Menu>().confirm.is_none());
-            assert_eq!(app.world().resource::<Messages<SaveTo>>().len(), 0);
-            // With no question, a click picks the row.
-            app.world_mut().write_message(MenuInput::Click(1));
-            app.update();
-            let saved: Vec<Slot> = app
-                .world()
-                .resource::<Messages<SaveTo>>()
-                .iter_current_update_messages()
-                .map(|save| save.0)
-                .collect();
-            assert_eq!(saved, [Slot::Player(2)]);
-        }
-
-        fn row_node(app: &mut App, index: usize) -> Entity {
-            let world = app.world_mut();
-            world
-                .query::<(Entity, &MenuRow)>()
-                .iter(world)
-                .find(|(_, row)| row.0 == index)
-                .expect("the list draws the row")
-                .0
-        }
-
-        /// The framed button whose word is `word`.
-        fn button_node(app: &mut App, word: &str) -> Entity {
-            let world = app.world_mut();
-            world
-                .query::<(&Text, &ChildOf)>()
-                .iter(world)
-                .find(|(text, _)| text.0 == word)
-                .expect("the list draws the button")
-                .1
-                .parent()
-        }
-
-        #[test]
         fn only_the_primary_button_picks_a_row_or_a_button() {
-            use crate::ui::pointer_test::click;
-
             let mut app = zone();
             tap(&mut app, KeyCode::F5);
-            app.world_mut().resource_mut::<Menu>().rows =
-                vec![Row::Slot(SlotRow::Empty(Slot::Player(1)))];
-            app.update();
+            show(&mut app, vec![Row::Slot(SlotRow::Empty(Slot::Player(1)))]);
             let row = row_node(&mut app, 0);
             for button in [PointerButton::Secondary, PointerButton::Middle] {
                 click(app.world_mut(), row, button);
@@ -1395,21 +1192,16 @@ mod tests {
                 assert_eq!(menu(&app), SaveMenu::Save);
             }
             // A used slot's Delete button asks only for the primary button.
-            app.world_mut().resource_mut::<Menu>().rows =
-                vec![saved_row(info(Slot::Player(1), 30, &[]))];
-            app.update();
-            let delete = button_node(&mut app, text::SAVE_DELETE);
+            show(&mut app, vec![saved_row(info(Slot::Player(1), 30, &[]))]);
+            let delete = delete_node(&mut app);
             click(app.world_mut(), delete, PointerButton::Secondary);
             app.update();
-            assert!(app.world().resource::<Menu>().confirm.is_none());
+            assert_eq!(cursor(&mut app).asking(), None);
             click(app.world_mut(), delete, PointerButton::Primary);
             app.update();
-            assert!(app.world().resource::<Menu>().confirm.is_some());
+            assert_eq!(cursor(&mut app).asking(), Some((0, Asked::Delete)));
             // The primary button saves into the empty slot.
-            app.world_mut().resource_mut::<Menu>().confirm = None;
-            app.world_mut().resource_mut::<Menu>().rows =
-                vec![Row::Slot(SlotRow::Empty(Slot::Player(1)))];
-            app.update();
+            show(&mut app, vec![Row::Slot(SlotRow::Empty(Slot::Player(1)))]);
             let row = row_node(&mut app, 0);
             click(app.world_mut(), row, PointerButton::Primary);
             app.update();

@@ -89,6 +89,10 @@ mod adapter {
     use bevy::time::TimeUpdateStrategy;
     use bevy::window::PrimaryWindow;
     use gt_save::SaveStore;
+    use gt_settings::{
+        Asked, DialogAnswer, DialogCursor, DialogDelete, DialogHint, DialogPanel, DialogRowNode,
+        DialogTitle,
+    };
 
     use super::{Cells, FRAME, RowCell, watch};
     use crate::launch::LaunchOptions;
@@ -97,7 +101,7 @@ mod adapter {
     use crate::states::{AppState, CutScene, InGamePhase, PausePage, SaveMenu, SplashPhase};
     use crate::ui::pause::{PauseItem, PausePlugin, items};
     use crate::ui::saves::{LIT_BACKGROUND, MenuRoot, SavesPlugin};
-    use crate::ui::{PauseMenuRoot, settings_plugin, text};
+    use crate::ui::{PauseMenuRoot, settings_plugin};
     use crate::world::{BASE, Terrain};
 
     /// The game's lists on Bevy's input and focus, with the settings screen
@@ -140,6 +144,7 @@ mod adapter {
                 .run_if(in_state(AppState::InGame))
                 .run_if(gt_hud::keys_on_world()),
         );
+        crate::ui::add_dialogs(&mut app);
         watch(&mut app);
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         app.update();
@@ -300,12 +305,6 @@ mod adapter {
 
     // --- the save and load list ---
 
-    /// A row of the list: a child of the panel with its name and its detail.
-    fn is_list_row(world: &World, entity: Entity) -> bool {
-        let kids = kids(world, entity);
-        kids.len() == 2 && kids.iter().all(|&kid| is_text(world, kid))
-    }
-
     fn list_root(world: &mut World) -> Option<Entity> {
         world
             .query_filtered::<Entity, With<MenuRoot>>()
@@ -313,32 +312,46 @@ mod adapter {
             .next()
     }
 
-    /// The panel's children: the title, the rows, the hint, the buttons.
-    fn list_panel(world: &World, root: Entity) -> Option<(Entity, Vec<Entity>)> {
-        let panel = *kids(world, root).first()?;
-        Some((panel, kids(world, panel)))
+    /// The panel the dialog drew under its root.
+    fn list_panel(world: &mut World, root: Entity) -> Option<Entity> {
+        world
+            .query_filtered::<(Entity, &ChildOf), With<DialogPanel>>()
+            .iter(world)
+            .find(|(_, parent)| parent.parent() == root)
+            .map(|(panel, _)| panel)
     }
 
-    /// The node that holds the buttons, when there is one.
-    fn button_holder(world: &World, panel_kids: &[Entity]) -> Option<Entity> {
-        let last = *panel_kids.last()?;
-        (!is_text(world, last) && !is_list_row(world, last)).then_some(last)
+    /// The nodes of the dialog's rows, in order.
+    fn row_nodes(world: &mut World, root: Entity) -> Vec<Entity> {
+        let mut nodes: Vec<(usize, Entity)> = world
+            .query::<(Entity, &DialogRowNode)>()
+            .iter(world)
+            .filter(|(_, node)| node.dialog == root)
+            .map(|(entity, node)| (node.row, entity))
+            .collect();
+        nodes.sort_unstable();
+        nodes.into_iter().map(|(_, entity)| entity).collect()
     }
 
     pub(super) fn list_cells(world: &mut World) -> Option<Cells> {
         let root = list_root(world)?;
-        let (panel, panel_kids) = list_panel(world, root)?;
-        let texts: Vec<Entity> = panel_kids
+        let panel = list_panel(world, root)?;
+        let panel_kids = kids(world, panel);
+        let marked = |world: &World, kid: Entity| {
+            (
+                world.get::<DialogTitle>(kid).is_some(),
+                world.get::<DialogHint>(kid).is_some(),
+            )
+        };
+        let title = panel_kids
             .iter()
             .copied()
-            .filter(|&kid| is_text(world, kid))
-            .collect();
-        let (title, hint) = (*texts.first()?, *texts.last()?);
-        let row_nodes: Vec<Entity> = panel_kids
+            .find(|&kid| marked(world, kid).0)?;
+        let hint = panel_kids
             .iter()
             .copied()
-            .filter(|&kid| is_list_row(world, kid))
-            .collect();
+            .find(|&kid| marked(world, kid).1)?;
+        let row_nodes = row_nodes(world, root);
         let rows: Vec<RowCell> = row_nodes
             .iter()
             .map(|&row| {
@@ -353,7 +366,11 @@ mod adapter {
             .collect();
         let lit_background = rgba(LIT_BACKGROUND);
         let lit = rows.iter().position(|row| row.3 == lit_background);
-        let holder = button_holder(world, &panel_kids);
+        // The buttons are the panel's last child, when the dialog has any.
+        let holder = panel_kids
+            .last()
+            .copied()
+            .filter(|&kid| kid != hint && kid != title);
         let button_nodes = holder.map(|holder| kids(world, holder)).unwrap_or_default();
         let buttons: Vec<(String, [f32; 4])> = button_nodes
             .iter()
@@ -364,11 +381,15 @@ mod adapter {
                 (word, background(world, button))
             })
             .collect();
-        let title_text = words(world, title);
-        let asking = (buttons.len() == 2)
-            .then(|| question_of(&title_text, &rows))
-            .flatten();
-        let yes = asking.is_some() && buttons.first().is_some_and(|b| b.1 == lit_background);
+        let cursor = *world.get::<DialogCursor>(root)?;
+        let asking = cursor.asking().map(|(row, asked)| {
+            let kind = match asked {
+                Asked::Pick => "pick",
+                Asked::Delete => "delete",
+            };
+            (kind, row)
+        });
+        let yes = asking.is_some() && cursor.yes_lit();
         let look = {
             let w = &*world;
             let row_look = row_nodes
@@ -405,8 +426,8 @@ mod adapter {
             )
         };
         Some(Cells {
-            shown: visible(world, root),
-            title: title_text,
+            shown: visible(world, panel),
+            title: words(world, title),
             hint: words(world, hint),
             rows,
             lit,
@@ -415,22 +436,6 @@ mod adapter {
             buttons,
             look,
         })
-    }
-
-    /// The question a title asks and the row it is about: `delete` and `pick`
-    /// (an overwrite or a new game).
-    fn question_of(title: &str, rows: &[RowCell]) -> Option<(&'static str, usize)> {
-        let about = |ask: &dyn Fn(&str) -> String| rows.iter().position(|row| title == ask(&row.0));
-        if let Some(row) = about(&text::save_confirm_delete) {
-            return Some(("delete", row));
-        }
-        if let Some(row) = about(&text::save_confirm_overwrite) {
-            return Some(("pick", row));
-        }
-        let new_game = rows.iter().position(|row| row.0 == text::SAVE_NEW_GAME);
-        new_game
-            .filter(|_| title == text::SAVE_CONFIRM_NEW_GAME)
-            .map(|row| ("pick", row))
     }
 
     // --- the pause list and its question ---
@@ -504,11 +509,7 @@ mod adapter {
     pub(super) fn row_entity(world: &mut World, list: bool, row: usize) -> Option<Entity> {
         if list {
             let root = list_root(world)?;
-            let (_, panel_kids) = list_panel(world, root)?;
-            return panel_kids
-                .into_iter()
-                .filter(|&kid| is_list_row(world, kid))
-                .nth(row);
+            return row_nodes(world, root).get(row).copied();
         }
         let page = world
             .get_resource::<State<PausePage>>()
@@ -521,26 +522,21 @@ mod adapter {
             .map(|(entity, _)| entity)
     }
 
-    /// The button of the save list that says `word`.
-    fn button_entity(world: &mut World, word: &str) -> Option<Entity> {
-        let root = list_root(world)?;
-        let (_, panel_kids) = list_panel(world, root)?;
-        let holder = button_holder(world, &panel_kids)?;
-        kids(world, holder).into_iter().find(|&button| {
-            kids(world, button)
-                .first()
-                .is_some_and(|&label| words(world, label) == word)
-        })
-    }
-
     /// The Yes or No button of a question.
     pub(super) fn answer_entity(world: &mut World, yes: bool) -> Option<Entity> {
-        button_entity(world, if yes { text::SAVE_YES } else { text::SAVE_NO })
+        world
+            .query::<(Entity, &DialogAnswer)>()
+            .iter(world)
+            .find(|(_, answer)| answer.yes == yes)
+            .map(|(entity, _)| entity)
     }
 
     /// The Delete button under the list.
     pub(super) fn delete_entity(world: &mut World) -> Option<Entity> {
-        button_entity(world, text::SAVE_DELETE)
+        world
+            .query_filtered::<Entity, With<DialogDelete>>()
+            .iter(world)
+            .next()
     }
 }
 
