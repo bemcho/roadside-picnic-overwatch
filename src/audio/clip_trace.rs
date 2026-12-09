@@ -33,8 +33,8 @@ use super::{rotors, wind};
 
 /// Everything the `gt_synth` swap rewrites: the gust scheduler.
 mod adapter {
-    // Today: Roadside's own scheduler. After the swap: `gt_synth`'s.
-    pub(super) use super::super::wind::{GustScheduler, Gusted};
+    // Roadside's own scheduler before the swap; `gt_synth`'s since.
+    pub(super) use gt_synth::{GustScheduler, Gusted};
 }
 
 /// The seconds one scheduler step blows.

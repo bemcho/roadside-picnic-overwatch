@@ -23,6 +23,7 @@ use bevy::audio::{
     AudioSinkPlayback, PlaybackSettings, SpatialAudioSink, SpatialListener, SpatialScale, Volume,
 };
 use bevy::prelude::*;
+use gt_synth::{once, seamless};
 
 use crate::player::Player;
 use crate::states::{AppState, InGamePhase};
@@ -33,9 +34,7 @@ use crate::zone::{AnomalyDischarged, AnomalyKind, Landing, NutLanded, drift_pace
 
 use super::falloff::{self, Reach};
 use super::nuts::NutSounds;
-use super::{
-    AudioMode, EFFECTS, SAMPLE_RATE, Volumes, ambience::XorShift64, encode_wav, manual, on_channel,
-};
+use super::{AudioMode, EFFECTS, Volumes, manual, on_channel};
 
 /// No anomaly is heard farther than this from its edge, in meters: the
 /// reach of an xxl one's main voice (`SizeClass::sound_reach`).
@@ -565,36 +564,6 @@ pub(super) fn play_tells(
     }
 }
 
-/// A seamless loop of `seconds`: `sample(t, noise)`, its white noise the
-/// same every pass. Every tone in it must run whole cycles in the loop; it
-/// is run over the loop once first, so the filters it keeps start where
-/// they end.
-fn seamless(seconds: f32, seed: u64, mut sample: impl FnMut(f32, f32) -> f32) -> Arc<[u8]> {
-    let count = (seconds * SAMPLE_RATE as f32) as usize;
-    let mut rng = XorShift64::new(seed);
-    let white: Vec<f32> = (0..count).map(|_| rng.next_f32() * 2.0 - 1.0).collect();
-    let time = |i: usize| i as f32 / SAMPLE_RATE as f32;
-    for (i, &noise) in white.iter().enumerate() {
-        sample(time(i), noise);
-    }
-    let samples: Vec<f32> = white
-        .iter()
-        .enumerate()
-        .map(|(i, &noise)| sample(time(i), noise))
-        .collect();
-    encode_wav(count, samples)
-}
-
-/// A one-shot of `seconds` from `sample(t, noise)`.
-fn once(seconds: f32, seed: u64, mut sample: impl FnMut(f32, f32) -> f32) -> Arc<[u8]> {
-    let count = (seconds * SAMPLE_RATE as f32) as usize;
-    let mut rng = XorShift64::new(seed);
-    let samples: Vec<f32> = (0..count)
-        .map(|i| sample(i as f32 / SAMPLE_RATE as f32, rng.next_f32() * 2.0 - 1.0))
-        .collect();
-    encode_wav(count, samples)
-}
-
 /// A tone with its second and third harmonics.
 fn reed(frequency: f32, t: f32) -> f32 {
     let phase = TAU * frequency * t;
@@ -747,7 +716,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::audio::assert_volumed;
+    use crate::audio::{SAMPLE_RATE, assert_volumed};
     use crate::player::Player;
     use crate::world::{CreatureCue, CreatureKind, CreatureSound, Swarm, WorldClock};
     use crate::zone::senses::{Bubble, Torn};

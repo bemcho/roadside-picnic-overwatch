@@ -2,9 +2,6 @@
 //! that follows each helicopter while its rotor turns, deepening and fading as
 //! it spins down and swelling as it spins up.
 
-use std::f32::consts::TAU;
-use std::sync::Arc;
-
 use bevy::audio::{AudioSinkPlayback, PlaybackSettings, SpatialAudioSink, SpatialListener, Volume};
 use bevy::prelude::*;
 
@@ -12,12 +9,7 @@ use crate::states::{AppState, InGamePhase};
 use crate::world::Helicopter;
 
 use super::falloff::{self, Reach};
-use super::{AudioMode, EFFECTS, SAMPLE_RATE, Volumes, ambience::XorShift64, encode_wav, manual};
-
-/// Seconds in the loop: whole cycles of every tone in it, so it repeats seamlessly.
-const LOOP: f32 = 2.0;
-/// Blade passes a second at full rotor speed.
-const SLAP: f32 = 11.0;
+use super::{AudioMode, EFFECTS, Volumes, manual};
 
 #[derive(Resource)]
 pub(super) struct RotorSound(Handle<AudioSource>);
@@ -28,36 +20,8 @@ pub(super) struct RotorVoice(Entity);
 
 pub(super) fn load_rotor_sound(mut commands: Commands, mut bank: ResMut<Assets<AudioSource>>) {
     commands.insert_resource(RotorSound(bank.add(AudioSource {
-        bytes: rotor_loop(),
+        bytes: gt_synth::rotor_loop(),
     })));
-}
-
-/// One loop of a rotor at full speed: a thump and a burst of wash at each blade
-/// pass over a steady wash, with the turbine and tail rotor above it.
-fn rotor_loop() -> Arc<[u8]> {
-    let count = (LOOP * SAMPLE_RATE as f32) as usize;
-    let mut rng = XorShift64::new(0x4E7A);
-    let white: Vec<f32> = (0..count).map(|_| rng.next_f32() * 2.0 - 1.0).collect();
-    // Run the filters over the loop once first, so they start where they end.
-    let (mut low, mut body) = (0.0, 0.0);
-    for &noise in &white {
-        low += (noise - low) * 0.05;
-        body += (noise - body) * 0.25;
-    }
-    let samples = white.iter().enumerate().map(|(i, &noise)| {
-        let t = i as f32 / SAMPLE_RATE as f32;
-        low += (noise - low) * 0.05;
-        body += (noise - body) * 0.25;
-        // Seconds since the last blade passed.
-        let age = (t * SLAP).fract() / SLAP;
-        let slap = (-age * 36.0).exp();
-        let thump = (TAU * 58.0 * age).sin() * (-age * 20.0).exp();
-        let wash = low * 1.7 * (0.5 + 0.5 * slap) + body * 0.3 * slap;
-        let turbine = (TAU * 1180.0 * t).sin() * 0.03 + (TAU * 2360.0 * t).sin() * 0.012;
-        let tail = (TAU * 66.0 * t).sin() * 0.05 * (0.6 + 0.4 * (TAU * 33.0 * t).sin());
-        (thump * 0.6 + wash + turbine + tail) * 0.75
-    });
-    encode_wav(count, samples.collect::<Vec<_>>())
 }
 
 /// Playback speed and volume for a rotor turning at `rotor` (0 to 1) of full speed.
@@ -145,10 +109,5 @@ mod tests {
         assert!(gain(0.2) < gain(0.5) && gain(0.5) < gain(0.9));
         assert!(pitch(0.0) > 0.0 && pitch(0.0) < pitch(1.0));
         assert_eq!(pitch(1.0), 1.0);
-        let wav = rotor_loop();
-        let samples = (LOOP * SAMPLE_RATE as f32) as usize;
-        assert_eq!(wav.len(), 44 + 2 * samples);
-        // Whole blade passes in the loop, so it repeats without a stumble.
-        assert_eq!((LOOP * SLAP).fract(), 0.0);
     }
 }

@@ -14,6 +14,8 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
+use gt_synth::XorShift64;
+
 use super::{SAMPLE_RATE, encode_wav};
 
 /// Loop length in seconds.
@@ -24,27 +26,6 @@ const DURATION_SECS: u32 = 150;
 /// measured once (mix RMS 0.025438851), so the drone, moans, pings and
 /// birds stay exactly as loud as they were without it.
 const MIX_GAIN: f32 = 7.468_890_7;
-
-/// Deterministic PRNG so the ambience is reproducible.
-pub(super) struct XorShift64(u64);
-
-impl XorShift64 {
-    pub(super) fn new(seed: u64) -> Self {
-        Self(seed.max(1))
-    }
-
-    /// Uniform in `[0, 1)`.
-    pub(super) fn next_f32(&mut self) -> f32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 40) as f32 / (1u64 << 24) as f32
-    }
-
-    pub(super) fn range(&mut self, lo: f32, hi: f32) -> f32 {
-        lo + (hi - lo) * self.next_f32()
-    }
-}
 
 /// The insects' loop in seconds: every buzz in it repeats a whole number of
 /// times, so it loops seamlessly.
@@ -291,18 +272,6 @@ fn add_pings(mix: &mut [f32], rng: &mut XorShift64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn wav_header_is_well_formed() {
-        let wav = encode_wav(1000, [0.0; 1000]);
-        assert_eq!(&wav[0..4], b"RIFF");
-        assert_eq!(&wav[8..12], b"WAVE");
-        assert_eq!(&wav[12..16], b"fmt ");
-        assert_eq!(&wav[36..40], b"data");
-        // Data chunk size must match the declared length.
-        let declared = u32::from_le_bytes(wav[40..44].try_into().expect("4 bytes"));
-        assert_eq!(declared, 2000);
-    }
 
     fn samples(wav: &[u8]) -> Vec<f32> {
         wav[44..]

@@ -29,16 +29,16 @@ pub(super) fn load_creature_sounds(mut commands: Commands, mut bank: ResMut<Asse
     commands.insert_resource(CreatureSounds {
         calls: Kind::ALL.map(|kind| clip(effects::creature_call(kind))),
         steps: [
-            clip(effects::step(0xB12D, 0.095, 246.0, 0.37)),
-            clip(effects::step(0xA908, 0.14, 109.0, 0.57)),
-            clip(effects::step(0xC104, 0.16, 173.0, 0.72)),
+            clip(gt_synth::step(0xB12D, 0.095, 246.0, 0.37)),
+            clip(gt_synth::step(0xA908, 0.14, 109.0, 0.57)),
+            clip(gt_synth::step(0xC104, 0.16, 173.0, 0.72)),
         ],
         predators: [Kind::Frostwolf, Kind::Mutt, Kind::Chimera]
             .map(|kind| [false, true].map(|strike| clip(effects::predator_voice(kind, strike)))),
         alarm: clip(effects::deer_alarm()),
-        impact: clip(effects::step(0xAA54, 0.27, 73.0, 0.85)),
+        impact: clip(gt_synth::step(0xAA54, 0.27, 73.0, 0.85)),
         wings: clip(effects::wing_rustle()),
-        land: clip(effects::step(0x1A2D, 0.14, 191.0, 0.40)),
+        land: clip(gt_synth::step(0x1A2D, 0.14, 191.0, 0.40)),
         whine: clip(effects::mutt_whine()),
         snort: clip(effects::creature_snort()),
         yelp: clip(effects::mutt_yelp()),

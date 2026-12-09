@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use bevy::audio::{PlaybackSettings, SpatialListener, SpatialScale, Volume};
 use bevy::prelude::*;
+use gt_synth::{XorShift64, render};
 
 use crate::states::{AppState, InGamePhase};
 use crate::zone::senses::Senses;
@@ -14,7 +15,7 @@ use crate::zone::{Landing, NutLanded, PouchAction, PouchChanged};
 
 use super::anomalies::{PAN_REACH, slam_heard};
 use super::falloff::{self, Reach};
-use super::{AudioMode, EFFECTS, SAMPLE_RATE, ambience::XorShift64, encode_wav, on_channel};
+use super::{AudioMode, EFFECTS, on_channel};
 
 #[derive(Resource)]
 pub(super) struct NutSounds {
@@ -35,14 +36,6 @@ pub(super) fn load_nut_sounds(mut commands: Commands, mut bank: ResMut<Assets<Au
             (TAU * 1150.0 * t).sin() * (-t / 0.008).exp() * (t / 0.001).min(1.0)
         })),
     });
-}
-
-fn render(duration: f32, mut sample: impl FnMut(f32) -> f32) -> Arc<[u8]> {
-    let count = (duration * SAMPLE_RATE as f32) as usize;
-    encode_wav(
-        count,
-        (0..count).map(|i| sample(i as f32 / SAMPLE_RATE as f32)),
-    )
 }
 
 /// A struck nut's ring: a few inharmonic partials, the highest dying first.
