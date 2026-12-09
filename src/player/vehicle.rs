@@ -805,7 +805,7 @@ fn autopilot(
     }
     let remaining = order.remaining(position);
     let stopping = speed * speed / (2.0 * AUTOPILOT_BRAKING);
-    let bend = bend_limit(position, order.waypoints(), bend_speed);
+    let bend = bend_limit(position, order.waypoint_slice(), bend_speed);
     let brake = remaining < stopping + 1.0 || speed.abs() > bend;
     let corner = if angle.abs() > 1.2 { 0.45 } else { 1.0 };
     Some(DriveInput {
@@ -819,15 +819,15 @@ fn autopilot(
     })
 }
 
-/// The fastest a vehicle at `at` may go along `path` and still slow, at
-/// [`AUTOPILOT_BRAKING`], to `bend_speed` by each bend ahead.
-fn bend_limit(at: Vec2, path: &[Vec2], bend_speed: f32) -> f32 {
+/// The fastest a vehicle at `at` may go along `path` (world x, z) and still
+/// slow, at [`AUTOPILOT_BRAKING`], to `bend_speed` by each bend ahead.
+fn bend_limit(at: Vec2, path: &[[f32; 2]], bend_speed: f32) -> f32 {
     // How far along the route each waypoint lies, and how sharply it turns.
     let mut turns = Vec::with_capacity(path.len());
     let (mut along, mut previous) = (0.0, at);
-    for (i, &corner) in path.iter().enumerate() {
+    for (i, corner) in path.iter().copied().map(Vec2::from).enumerate() {
         along += previous.distance(corner);
-        if let Some(&next) = path.get(i + 1) {
+        if let Some(next) = path.get(i + 1).copied().map(Vec2::from) {
             let (into, out) = (
                 (corner - previous).normalize_or_zero(),
                 (next - corner).normalize_or_zero(),

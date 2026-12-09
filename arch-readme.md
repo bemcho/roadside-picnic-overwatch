@@ -156,10 +156,10 @@ wheel zoom, arrow slide, fog of war and the survey grid (`Explored` is its
 `MapSurvey`); `ui/map.rs` keeps the sheet, what is drawn on it, the pins and
 the pen. `gt_collision` owns the upright-pillar model and its queries; Roadside
 keeps the step height, what gives way (`Weight`, `Crusher`, `Unclimbable`), the
-generated pillar files, streaming and the motors. `gt_path` holds one mover's
-trip search and waypoint order, which Roadside does not call yet
-(`player/{path,orders}.rs` keep their own; Roadside keeps what fills the grid,
-which solids a route sees, the click, the markers and the motors).
+generated pillar files, streaming and the motors. `gt_path` owns one mover's
+trip search and waypoint order, which Roadside calls `MoveOrder` and runs on the
+crate's default rules (`player/{path,orders}.rs` keep what fills the grid, which
+solids a route sees, the click, the markers and the motors).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all twelve `rev`s together, run
@@ -906,12 +906,12 @@ override the wet ground beneath them; mud/water/bog do not stack. The
 animation and footsteps share the stride scale, driven by accepted travel;
 the stalker's extra spine lean and mud swing-foot lift leave stance anchors,
 shared NPC clips and other action owners intact.
-`MoveOrder` holds the waypoints of a
-point-and-click order and its clicked stops: `issue_move_order` ray-casts the
+`MoveOrder` (`gt_path`'s `WaypointOrder` with its default rules) holds the
+waypoints of a point-and-click order and its clicked stops: `issue_move_order` ray-casts the
 click onto the rendered terrain (`orders::cast_to_ground`) and plans the route
 with grid A* around collider pillars, deep water and ground too steep for the
-mover (`player/path.rs`, each mover's own `Mobility`: the stalker, the car and
-the carrier); where no such route joins a foot click's ends, `route` searches
+mover (`find_path` in `player/path.rs` fills `gt_path`'s trip grid by each
+mover's own `Mobility`: the stalker, the car and the carrier); where no such route joins a foot click's ends, `route` searches
 once more over any slope for the stalker alone, as `move_player` has no slope
 limit; a vehicle is routed to the reachable spot nearest the click instead
 (`Reach::Nearest`) and stops there. With Shift held it plans from the last stop

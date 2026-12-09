@@ -1,22 +1,23 @@
-//! Grid A* around solid pillars, deep water and ground too steep to climb for
-//! point-and-click orders.
-
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+//! Point-and-click routes around solid pillars, deep water and ground too steep
+//! to climb. The search is `gt_path`'s; this file fills its trip grid.
 
 use bevy::prelude::*;
+use gt_path::{TripGrid, TripRules};
 
 use crate::world::{Body, Collider, STEP_HEIGHT, Terrain};
 
-/// Finest grid spacing, in meters; coarser for long trips to bound the search.
-const CELL: f32 = 0.5;
-/// Extra room around the trip's bounding box for detours, in meters.
-const MARGIN: f32 = 28.0;
-/// The room searched when no way lies within `MARGIN`: a winding road's laps
-/// (the crater's spiral reaches 44 m past its floor) with room to spare.
-const WIDE_MARGIN: f32 = 3.0 * MARGIN;
-/// Upper bound on searched cells, keeping a click well under a frame.
-const MAX_CELLS: usize = 260_000;
+pub(in crate::player) use gt_path::Reach;
+
+/// How click orders are searched: 0.5 m cells, coarser for long trips so that a
+/// search stays well under a frame; 28 m round the trip for detours, and 84 m
+/// when no way lies within that (the crater's spiral reaches 44 m past its
+/// floor).
+const TRIPS: TripRules = TripRules {
+    cell: 0.5,
+    margin: 28.0,
+    wide_margin: 3.0 * 28.0,
+    max_cells: 260_000,
+};
 /// How far past the search's box the solids' ground is read from one patch,
 /// in meters: where a solid at the box's edge is reached from (any farther
 /// is sampled point by point).
@@ -31,67 +32,21 @@ pub(in crate::player) struct Mobility {
     pub(in crate::player) max_grade: f32,
 }
 
-/// How near a route must come to where it was asked to go.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(in crate::player) enum Reach {
-    /// All the way, or no route.
-    Goal,
-    /// As near as the mover can get, where it stops: a vehicle clicked onto
-    /// ground too steep or deep for it drives to the edge of what it can reach.
-    Nearest,
-}
-
 /// An upright obstacle footprint in world space, already grown by the body radius.
 struct Obstacle {
     center: Vec2,
     reach: f32,
 }
 
-struct Grid {
-    origin: Vec2,
-    cell: f32,
-    size: UVec2,
-    blocked: Vec<bool>,
-}
-
-impl Grid {
-    fn index(&self, cell: IVec2) -> Option<usize> {
-        (cell.cmpge(IVec2::ZERO).all() && cell.cmplt(self.size.as_ivec2()).all())
-            .then(|| (cell.y as u32 * self.size.x + cell.x as u32) as usize)
-    }
-
-    fn cell_of(&self, index: usize) -> IVec2 {
-        let width = self.size.x as usize;
-        IVec2::new((index % width) as i32, (index / width) as i32)
-    }
-
-    fn cell_at(&self, at: Vec2) -> IVec2 {
-        ((at - self.origin) / self.cell).floor().as_ivec2()
-    }
-
-    fn center(&self, cell: IVec2) -> Vec2 {
-        self.origin + (cell.as_vec2() + 0.5) * self.cell
-    }
-
-    fn free(&self, cell: IVec2) -> bool {
-        self.index(cell).is_some_and(|i| !self.blocked[i])
-    }
-
-    /// Whether a straight walk between two points stays on free cells.
-    fn clear_line(&self, from: Vec2, to: Vec2) -> bool {
-        let steps = (from.distance(to) / (self.cell * 0.5)).ceil().max(1.0) as usize;
-        (0..=steps).all(|i| self.free(self.cell_at(from.lerp(to, i as f32 / steps as f32))))
-    }
-}
-
 /// Waypoints from `from` to `to` (excluding the start), or `None` if unreachable;
 /// with `Reach::Nearest`, to the reachable spot nearest `to` instead (`None` only
-/// if the mover can get no nearer than it stands). The whole footprint keeps to rendered ground no steeper than
-/// `mobility.max_grade`, so into a pit the route takes the road graded down
-/// its walls. The search keeps to the trip's box and `MARGIN` around it; should no way
-/// lie in there, it searches once more within `WIDE_MARGIN`, for a road that
-/// winds out of the trip's box, as the crater's spiral does; the nearest spot
-/// comes from that wider search.
+/// if the mover can get no nearer than it stands): a vehicle clicked onto ground
+/// too steep or deep for it drives to the edge of what it can reach. The whole
+/// footprint keeps to rendered ground no steeper than `mobility.max_grade`, so
+/// into a pit the route takes the road graded down its walls. The search keeps to
+/// the trip's box and a margin around it; should no way lie in there, it searches
+/// once more within the wide margin, for a road that winds out of the trip's box,
+/// as the crater's spiral does; the nearest spot comes from that wider search.
 pub(super) fn find_path<'a>(
     terrain: &Terrain,
     colliders: impl IntoIterator<Item = (&'a Collider, &'a GlobalTransform)>,
@@ -101,30 +56,20 @@ pub(super) fn find_path<'a>(
     reach: Reach,
 ) -> Option<Vec<Vec2>> {
     let colliders: Vec<_> = colliders.into_iter().collect();
-    let mut nearest = None;
-    for margin in [MARGIN, WIDE_MARGIN] {
-        let colliders = colliders.iter().copied();
-        match find_path_within(terrain, colliders, from, to, mobility, margin) {
-            Some((path, true)) => return Some(path),
-            found => nearest = found.map(|(path, _)| path),
-        }
-    }
-    nearest.filter(|_| reach == Reach::Nearest)
+    let path = TRIPS.find(from.to_array(), to.to_array(), reach, |grid| {
+        fill(grid, terrain, &colliders, mobility);
+    })?;
+    Some(path.into_iter().map(Vec2::from).collect())
 }
 
-fn find_path_within<'a>(
+/// Blocks on one search's grid what `mobility` cannot cross.
+fn fill(
+    grid: &mut TripGrid,
     terrain: &Terrain,
-    colliders: impl IntoIterator<Item = (&'a Collider, &'a GlobalTransform)>,
-    from: Vec2,
-    to: Vec2,
+    colliders: &[(&Collider, &GlobalTransform)],
     mobility: Mobility,
-    margin: f32,
-) -> Option<(Vec<Vec2>, bool)> {
-    let low = from.min(to) - margin;
-    let high = from.max(to) + margin;
-    let area = (high - low).x * (high - low).y;
-    let cell = CELL.max((area / MAX_CELLS as f32).sqrt());
-    let size = ((high - low) / cell).ceil().as_uvec2().max(UVec2::ONE);
+) {
+    let (low, high) = (Vec2::from(grid.low()), Vec2::from(grid.high()));
     // The ground the solids in the box are reached from, from the detail
     // mesh's heights (`mesh_patch`) rather than a `mesh_height_at` apiece.
     let ground = terrain.mesh_patch(low - GROUND_SLACK, high + GROUND_SLACK);
@@ -135,28 +80,9 @@ fn find_path_within<'a>(
             terrain.mesh_height_at(at)
         }
     };
+    let colliders = colliders.iter().copied();
     let obstacles = obstacles(ground_at, colliders, low, high, mobility.body);
-    let mut grid = Grid {
-        origin: low,
-        cell,
-        size,
-        blocked: vec![false; (size.x * size.y) as usize],
-    };
-    rasterize(&mut grid, terrain, &obstacles, mobility);
-
-    // A mover pressed into a solid (or climbing it, after it stalled there)
-    // sets off from the nearest free spot, as an order ends at one.
-    let start = nearest_free(&grid, grid.cell_at(from))?;
-    let goal = nearest_free(&grid, grid.cell_at(to)).unwrap_or(grid.cell_at(to));
-    let (cells, whole) = search(&grid, start, goal)?;
-    if !whole && cells.len() < 2 {
-        return None;
-    }
-    let mut points: Vec<Vec2> = cells.iter().map(|&c| grid.center(c)).collect();
-    if whole && goal == grid.cell_at(to) {
-        *points.last_mut()? = to;
-    }
-    Some((smooth(&grid, from, points), whole))
+    rasterize(grid, terrain, &obstacles, mobility);
 }
 
 /// The pillars that block `body` in `low..high`, with `ground_at` the
@@ -218,23 +144,18 @@ fn ground_around(
 
 /// Blocks the cells in reach of an obstacle, under deep water, or where the
 /// body would stand partly on rendered ground too steep for it.
-fn rasterize(grid: &mut Grid, terrain: &Terrain, obstacles: &[Obstacle], mobility: Mobility) {
-    let ground = terrain.mesh_patch(grid.origin, grid.center(grid.size.as_ivec2()));
-    for i in 0..grid.blocked.len() {
-        let at = grid.center(grid.cell_of(i));
-        grid.blocked[i] = ground.grade_at(at) > mobility.max_grade
-            || terrain.water_depth_at(at.x, at.y) > mobility.max_depth;
-    }
-    // Grow by half a cell diagonal so every point of a free cell stays clear.
-    let grow = grid.cell * std::f32::consts::FRAC_1_SQRT_2;
+fn rasterize(grid: &mut TripGrid, terrain: &Terrain, obstacles: &[Obstacle], mobility: Mobility) {
+    let size = grid.size();
+    let far = grid.center([size[0] as i32, size[1] as i32]);
+    let ground = terrain.mesh_patch(Vec2::from(grid.low()), Vec2::from(far));
+    // First: this also frees cells.
+    grid.mark_each(|at| {
+        let at = Vec2::from(at);
+        ground.grade_at(at) > mobility.max_grade
+            || terrain.water_depth_at(at.x, at.y) > mobility.max_depth
+    });
     for obstacle in obstacles {
-        let reach = obstacle.reach + grow;
-        block_near(
-            grid,
-            obstacle.center - reach,
-            obstacle.center + reach,
-            |at| at.distance(obstacle.center) < reach,
-        );
+        grid.block_disc(obstacle.center.to_array(), obstacle.reach);
     }
     // Steep ground is measured exactly, from its triangles: growing it too
     // would close a road cut only a little wider than a vehicle (the crater's
@@ -244,124 +165,17 @@ fn rasterize(grid: &mut Grid, terrain: &Terrain, obstacles: &[Obstacle], mobilit
         let (low, high) = rim.iter().fold((rim[0], rim[0]), |(low, high), &corner| {
             (low.min(corner), high.max(corner))
         });
-        block_near(grid, low - reach, high + reach, |at| {
+        let (low, high) = (low - reach, high + reach);
+        grid.block_near(low.to_array(), high.to_array(), |at| {
+            let at = Vec2::from(at);
             (0..3).any(|i| distance_to_segment(at, rim[i], rim[(i + 1) % 3]) < reach)
         });
-    }
-}
-
-/// Blocks every cell between `low` and `high` whose centre is `near`.
-fn block_near(grid: &mut Grid, low: Vec2, high: Vec2, near: impl Fn(Vec2) -> bool) {
-    let (low, high) = (grid.cell_at(low), grid.cell_at(high));
-    for y in low.y..=high.y {
-        for x in low.x..=high.x {
-            let cell = IVec2::new(x, y);
-            if let Some(i) = grid.index(cell)
-                && near(grid.center(cell))
-            {
-                grid.blocked[i] = true;
-            }
-        }
     }
 }
 
 fn distance_to_segment(at: Vec2, a: Vec2, b: Vec2) -> f32 {
     let t = ((at - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
     at.distance(a.lerp(b, t))
-}
-
-/// The free cell closest to `cell`, searching outward ring by ring.
-fn nearest_free(grid: &Grid, cell: IVec2) -> Option<IVec2> {
-    (0..48).find_map(|ring: i32| {
-        (-ring..=ring)
-            .flat_map(|y| (-ring..=ring).map(move |x| IVec2::new(x, y)))
-            .filter(|offset| offset.abs().max_element() == ring)
-            .map(|offset| cell + offset)
-            .filter(|&c| grid.free(c))
-            .min_by_key(|&c| (c - cell).length_squared())
-    })
-}
-
-/// 8-connected A* with an octile heuristic; diagonals may not cut blocked corners.
-/// The cells to `goal` and `true`, or, when it can't be reached, to the reached
-/// cell nearest it (the cheapest of equals) and `false`.
-fn search(grid: &Grid, start: IVec2, goal: IVec2) -> Option<(Vec<IVec2>, bool)> {
-    const STEPS: [(IVec2, f32); 8] = [
-        (IVec2::new(1, 0), 1.0),
-        (IVec2::new(-1, 0), 1.0),
-        (IVec2::new(0, 1), 1.0),
-        (IVec2::new(0, -1), 1.0),
-        (IVec2::new(1, 1), std::f32::consts::SQRT_2),
-        (IVec2::new(1, -1), std::f32::consts::SQRT_2),
-        (IVec2::new(-1, 1), std::f32::consts::SQRT_2),
-        (IVec2::new(-1, -1), std::f32::consts::SQRT_2),
-    ];
-    let heuristic = |cell: IVec2| {
-        let d = (goal - cell).abs().as_vec2();
-        d.max_element() + (std::f32::consts::SQRT_2 - 1.0) * d.min_element()
-    };
-    let start_index = grid.index(start)?;
-    let mut cost = vec![f32::INFINITY; grid.blocked.len()];
-    let mut came_from = vec![usize::MAX; grid.blocked.len()];
-    let mut open = BinaryHeap::new();
-    cost[start_index] = 0.0;
-    open.push((Reverse((heuristic(start) * 1024.0) as u32), start_index));
-    let mut nearest = (heuristic(start), 0.0, start_index);
-    while let Some((_, here)) = open.pop() {
-        let cell = grid.cell_of(here);
-        if cell == goal {
-            return Some((trace(grid, &came_from, here), true));
-        }
-        let left = heuristic(cell);
-        if (left, cost[here]) < (nearest.0, nearest.1) {
-            nearest = (left, cost[here], here);
-        }
-        for (step, length) in STEPS {
-            let next = cell + step;
-            let corners_free = step.x == 0
-                || step.y == 0
-                || grid.free(cell + IVec2::new(step.x, 0))
-                    && grid.free(cell + IVec2::new(0, step.y));
-            let Some(there) = grid.index(next).filter(|&i| !grid.blocked[i]) else {
-                continue;
-            };
-            let through = cost[here] + length;
-            if corners_free && through < cost[there] {
-                cost[there] = through;
-                came_from[there] = here;
-                open.push((
-                    Reverse(((through + heuristic(next)) * 1024.0) as u32),
-                    there,
-                ));
-            }
-        }
-    }
-    Some((trace(grid, &came_from, nearest.2), false))
-}
-
-/// The cells from the search's start to cell `index`, following `came_from`.
-fn trace(grid: &Grid, came_from: &[usize], mut index: usize) -> Vec<IVec2> {
-    let mut path = vec![grid.cell_of(index)];
-    while came_from[index] != usize::MAX {
-        index = came_from[index];
-        path.push(grid.cell_of(index));
-    }
-    path.reverse();
-    path
-}
-
-/// Drops waypoints that a straight walk can skip.
-fn smooth(grid: &Grid, from: Vec2, points: Vec<Vec2>) -> Vec<Vec2> {
-    let mut kept = Vec::new();
-    let mut anchor = from;
-    for (i, &point) in points.iter().enumerate() {
-        let next = points.get(i + 1);
-        if next.is_none_or(|&next| !grid.clear_line(anchor, next)) {
-            kept.push(point);
-            anchor = point;
-        }
-    }
-    kept
 }
 
 #[cfg(test)]

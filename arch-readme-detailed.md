@@ -1907,8 +1907,8 @@ Outside the chain:
 |---|---|---|
 | `Player` | `player/mod.rs` | Requires `Locomotion`, `MoveOrder`, `StreamAnchor`; walk 1.8, run 4.5, crawl 0.7 m/s, jump 3.65 m/s up; crouch 1.0 m/s (`actions.rs`) |
 | `Locomotion` | | Velocity, derived `Gait`, `Posture`, exclusive `AvatarAction` owner, actual grounded/vertical state and cosmetic `JumpPose` |
-| `MoveOrder` | `player/orders.rs` | Waypoints, stops, pass flags, stall tracker; `give`, `append`, `hold`/`release` (Shift), `wants_replan`, `replace_leg`, `steer`, `track_progress`, `Turning{InPlace, Reversing}` |
-| `Mobility` | `player/path.rs:24` | Per-mover radius, deepest water and steepest grade |
+| `MoveOrder` | `gt_path::WaypointOrder`, re-exported by `player/orders.rs` | Waypoints, stops, pass flags, stall tracker, on the default `WaypointRules`; `give`, `append`, `hold`/`release` (Shift), `wants_replan`, `replace_leg`, `steer`, `track_progress`, `Turning{InPlace, Reversing}` |
+| `Mobility` | `player/path.rs:29` | Per-mover radius, deepest water and steepest grade |
 | `Driving(Entity)` | | On the stalker while seated; the vehicle entity |
 | `Seat` | | `can_enter`, the door point |
 | `Vehicle`, `Carrier` | `player/vehicle.rs`, `vehicle/carrier.rs` | Separate types: the carrier is **not** a `Vehicle` |
@@ -1934,7 +1934,7 @@ sequenceDiagram
     participant I as issue_move_order
     participant C as cast_to_ground
     participant R as route
-    participant P as find_path
+    participant P as find_path (fills gt_path's TripGrid)
     participant O as MoveOrder
     participant D as move_player or drive_vehicle
     participant RP as replan_order
@@ -1954,28 +1954,30 @@ sequenceDiagram
     end
 ```
 
-1. **Hit.** `cast_to_ground` (`orders.rs:495`) marches the ray in steps of half
+1. **Hit.** `cast_to_ground` (`orders.rs:368`) marches the ray in steps of half
    its clearance (0.25-64 m), then bisects 24 times against `mesh_height_at`.
    The same function serves the tooltip.
-2. **Route.** `route` (`orders.rs:408`) picks the `Mobility`, whether the mover
+2. **Route.** `route` (`orders.rs:266`) picks the `Mobility`, whether the mover
    holds an Institute pass, and which colliders block it. A collider is skipped
    when the mover could crush it (`Weight` under its mass), when it is the
    mover's own hull, or when it is a boom that would open for this mover.
-3. **Search.** `find_path` (`path.rs:79`) tries a box of the two ends padded by
-   28 m, then by 84 m. `find_path_within`:
+3. **Search.** `find_path` (`path.rs:50`) hands the trip to `gt_path`'s
+   `TripRules::find` (`TRIPS`), which tries a box of the two ends padded by
+   28 m, then by 84 m, calling `fill` on a fresh grid for each:
    - picks a cell of `max(0.5, sqrt(area / 260,000))` m, so a long trip stays
      under about 260k cells;
    - reads the ground each pillar is reached from off one `mesh_patch` of the
      box plus `GROUND_SLACK` (8 m), not nine `mesh_height_at` calls a pillar;
-   - `rasterize`s the box: a cell is blocked by grade (from `MeshPatch`), water
+   - Roadside's `rasterize` marks the box: a cell is blocked by grade (from `MeshPatch`), water
      deeper than the limit, or a pillar grown by the mover's radius; steep rims
      are marked but **not grown**;
-   - moves a blocked start or goal to the `nearest_free` cell within 48 rings;
+   - the crate then moves a blocked start or goal to the nearest free cell
+     within 48 rings;
    - runs 8-connected A* with an octile heuristic and no corner cutting;
-   - string-pulls the result (`smooth`).
+   - string-pulls the result.
 4. **Fallback.** For the stalker only, a failed search retries with grade
    infinity: "a steeper wall is a scramble, taken only when no gentler way joins
-   the trip" (`orders.rs:33-35`). The stalker can scramble; a car cannot. A vehicle
+   the trip" (`orders.rs:38-40`). The stalker can scramble; a car cannot. A vehicle
    is searched with `Reach::Nearest`: when A* exhausts the reachable cells
    without the goal, `search` returns the path to the one nearest it (octile
    distance, the cheapest of equals), from the wider of the two searches, so the
@@ -1985,19 +1987,20 @@ sequenceDiagram
    Shift is released.
 6. **Replan.** `replan_order` re-runs a leg when the mover reaches a stop or
    stalls: "scenery colliders stream in only near the stalker, so a far leg was
-   planned without them" (`orders.rs:98-101`).
+   planned without them" (`gt_path`'s
+   `WaypointOrder::wants_replan`).
 
 **Why a grid A* and not a navmesh.** The ground is a height function, obstacles
 are upright pillars, and every mover has a different radius, grade and water
 limit. A per-request raster over a bounded box needs no baked data that would
 have to follow terrain edits, and the cell size adapts to the trip.
 
-**Why the wide second box.** It covers "a winding road's laps (the crater's
-spiral reaches 44 m past its floor) with room to spare" (`path.rs:15-17`).
+**Why the wide second box.** It covers a winding road's laps: "the crater's
+spiral reaches 44 m past its floor" (`path.rs:11-14`).
 
 **Why rims are not grown.** "Growing it too would close a road cut only a
 little wider than a vehicle (the crater's deep laps leave 6.1 m of passable
-ground for the carrier's 4.6 m)" (`path.rs:197-199`).
+ground for the carrier's 4.6 m)" (`path.rs:160-162`).
 
 ### 7.4 On foot
 
@@ -2220,10 +2223,10 @@ flowchart TD
     (`vehicle.rs:572-574`).
   - **Back-off.** `track_progress` calls a stall when speed stays under 0.15 of
     the intended speed for 0.8 s; the vehicle then reverses (throttle -1) up to
-    6 m and retries the leg. "A car pressed nose-first against a rock cannot turn
+    6 m and retries the leg: a car pressed nose-first against a rock cannot turn
     onto it in place, and needs more than its own length of room to swing
-    round" (`orders.rs:56-58`). An order may spend 18 m of back-off in all,
-    "three full back-offs" (`orders.rs:59-64`).
+    round. An order may spend 18 m of back-off in all, three full back-offs
+    (`gt_path`'s default `WaypointRules`).
 - **Camera.** The camera does not swing behind the car under the autopilot, so
   a tactical view stays put.
 

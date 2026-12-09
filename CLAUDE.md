@@ -351,7 +351,7 @@ assets, and update it in the same change.** Sections are bullets named as here.
 
 | Section | Code |
 |---|---|
-| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs`, `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_pins,map_pen,locator}.rs`, `world/{marks,strokes}.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
+| Tactical view (camera, zoom, cutaway, tooltips, fog of war, map, orders, locator ring) | `player/{camera,orders,path,route}.rs` (the trip search and the waypoint order: `gt_path`), `base/cutaway.rs`, `world/{shroud,places,site_covers}.rs`, `ui/{tooltip,map,map_pins,map_pen,locator}.rs`, `world/{marks,strokes}.rs`, `tools/{bake_site_covers,bake_world_map}.py` |
 | Terrain, roads, ground LODs, terrain textures; Old roads (painted asphalt, the Zone's road kit) | `world/{terrain,roads,terrain_material}.rs`, `shaders/terrain.wesl`, `tools/bake_road_kit.py` |
 | Water | `world/{hydrology,water}.rs` |
 | Day/night and weather; Wind; Sky & lighting | `world/weather.rs`, `world/mod.rs` |
@@ -708,10 +708,10 @@ view, open state, wheel, arrow slide, fog of war and the survey grid
 (`ui/map.rs` keeps the sheet, what is drawn on it, the pins and the pen);
 `gt_collision` owns the upright-pillar model and its queries
 (`world/collision.rs` keeps `STEP_HEIGHT` as `PILLARS`,
-`Weight`/`Crusher`/`Unclimbable` and the pillar-file tests); `gt_path` holds one
-mover's trip search and waypoint order, which Roadside does not call yet
-(`player/{path,orders}.rs` keep their own; Roadside keeps what fills the grid,
-which solids a route sees, the click, the markers and the motors).
+`Weight`/`Crusher`/`Unclimbable` and the pillar-file tests); `gt_path` owns one
+mover's trip search and waypoint order, which Roadside calls `MoveOrder` and
+runs on the crate's default rules (`player/{path,orders}.rs` keep what fills the
+grid, which solids a route sees, the click, the markers and the motors).
 
 - **Bumping:** commit in the template, merge to its main (its gate) and push it,
   so GitHub has the commit; change all twelve `rev`s together, run

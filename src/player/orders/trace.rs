@@ -48,15 +48,15 @@ mod adapter {
     use super::MoveOrder;
 
     pub fn waypoints(order: &MoveOrder) -> Vec<Vec2> {
-        order.waypoints().to_vec()
+        order.waypoints().collect()
     }
 
     pub fn stops(order: &MoveOrder) -> Vec<Vec2> {
-        order.stops.clone()
+        order.stops().collect()
     }
 
     pub fn held(order: &MoveOrder) -> bool {
-        order.held
+        order.is_held()
     }
 
     pub fn target(order: &MoveOrder) -> Option<Vec2> {
