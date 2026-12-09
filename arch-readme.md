@@ -972,7 +972,7 @@ stalker knocks down left out, each marked a fence or not) with
    every substep and returns immediately
    when blocked. What a step did comes back as `Walked`: a roll started this
    frame cancels the order, and a step tracks the order's progress and eases
-   the effort from the pre-step state. A later collection update can own a
+   the effort; the pickup's end test reads the pre-step grounded state. A later collection update can own a
    stationary reach (`PickupState`, the action `Busy`) and commit once at its
    contact clock.
 

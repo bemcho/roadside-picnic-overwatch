@@ -18,7 +18,7 @@ bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui", "
 gt_camera = { git = "https://github.com/bemcho/rust-game-template", rev = "ead6979d09a97cb57118f67d24fb6f4f73c0dfce" }
 # Upright pillars with heights: push out, fence, climb, stand on, ceiling
 # (rust-game-template); Roadside keeps its colliders' content, weights,
-# streaming and motors.
+# streaming, and the motors but the stalker's (the crate's walker).
 gt_collision = { git = "https://github.com/bemcho/rust-game-template", rev = "ead6979d09a97cb57118f67d24fb6f4f73c0dfce" }
 # Cut scenes: the reel, its marks and the letterbox (rust-game-template);
 # Roadside keeps its shots, input, drain, interiors and death.

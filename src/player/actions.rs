@@ -3,6 +3,8 @@
 //! walker, which `move_player` builds a step for.
 
 use bevy::prelude::*;
+use gt_collision::KeyState;
+pub(crate) use gt_collision::{JumpPose, Posture, RollDirection, WalkAction as AvatarAction};
 
 use super::STANDING;
 use crate::world::Body;
@@ -22,9 +24,6 @@ pub(super) const ROLL_BODY: Body = Body {
 };
 pub(crate) const PICKUP_SECONDS: f32 = 0.8;
 pub(crate) const PICKUP_CONTACT: f32 = 0.4;
-
-use gt_collision::KeyState;
-pub(crate) use gt_collision::{JumpPose, Posture, RollDirection, WalkAction as AvatarAction};
 
 /// The key that rolls the stalker each way.
 fn roll_key(direction: RollDirection) -> KeyCode {

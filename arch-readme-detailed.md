@@ -2045,10 +2045,10 @@ ground for the carrier's 4.6 m)" (`path.rs:160-162`).
    steering bends travel but does not change the selected clip.
 10. The step's result comes back as `Walked`: a roll started this frame
    cancels the order, and a step tracks the order's progress and eases the
-   effort from the pre-step grounded state. A collection update can own a
-   stationary reach (`PickupState`); the walker ends it when the body was
-   airborne before the step, is not standing, is asked to move, or has jump or
-   roll pressed, and `move_player` labels a grounded body with a pickup `Busy`.
+   effort. A collection update can own a stationary reach (`PickupState`);
+   `move_player` ends it when the body was airborne before the step (the
+   pre-step grounded state), is not standing, is asked to move, or has jump or
+   roll pressed, and labels a grounded body with a pickup `Busy`.
 11. The walker sets the derived gait for the animation (`animate_stalker`,
    `pose_stalker_body`, `swing_coat`). A stationary crouch is still, but neither
    crouch gait is prone.

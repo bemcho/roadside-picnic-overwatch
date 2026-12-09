@@ -162,16 +162,30 @@ pub(crate) type Solids<'w, 's> = Query<
     ),
 >;
 
+/// The posed pillars that stop the stalker, each marked if it is a fence.
+type WalkPillars = Vec<(Pillar, bool)>;
+
+/// What `move_player` reads besides its queries: the cut scene, the carried things and
+/// the pillar buffer kept between frames.
+type WalkExtras<'w, 's> = (
+    Option<Res<'w, State<CutScene>>>,
+    Option<Res<'w, crate::zone::inventory::Inventory>>,
+    Local<'s, WalkPillars>,
+);
+
 /// The posed pillars that stop the stalker, in the query's order, each marked if it is a
 /// fence: the walker's `Surroundings`. Solids lighter than the stalker are left out.
-fn walk_pillars(colliders: &Solids) -> Vec<(Pillar, bool)> {
-    colliders
-        .iter()
-        .filter(|&(_, _, weight, _, _)| STALKER.blocked_by(weight))
-        .flat_map(|(collider, pose, _, fence, _)| {
-            collider.posed(pose).map(move |pillar| (pillar, fence))
-        })
-        .collect()
+/// `pillars` is the caller's buffer, refilled each frame.
+fn walk_pillars(colliders: &Solids, pillars: &mut WalkPillars) {
+    pillars.clear();
+    pillars.extend(
+        colliders
+            .iter()
+            .filter(|&(_, _, weight, _, _)| STALKER.blocked_by(weight))
+            .flat_map(|(collider, pose, _, fence, _)| {
+                collider.posed(pose).map(move |pillar| (pillar, fence))
+            }),
+    );
 }
 
 /// Only solids that support the stalker also contribute their footstep tag.
@@ -642,10 +656,7 @@ pub(crate) fn move_player(
     colliders: Solids,
     cameras: Query<&OrbitCamera>,
     mut players: Walker,
-    (scene, inventory): (
-        Option<Res<State<CutScene>>>,
-        Option<Res<crate::zone::inventory::Inventory>>,
-    ),
+    (scene, inventory, mut pillars): WalkExtras,
 ) {
     let Ok((player, mut locomotion, mut transform, mut order, maimed, mired, load, dying)) =
         players.single_mut()
@@ -719,7 +730,7 @@ pub(crate) fn move_player(
         can_run: caps.can_run,
         limping: maimed,
     };
-    let pillars = walk_pillars(&colliders);
+    walk_pillars(&colliders, &mut pillars);
     let ground = |at: Vec2| ground_position(&terrain, Vec3::new(at.x, 0.0, at.y));
     let water_depth = |at: Vec2| terrain.water_depth_at(at.x, at.y);
     let around = Surroundings {
@@ -742,7 +753,9 @@ pub(crate) fn move_player(
                     "Avatar roll: t={:.4} at={:?} roll={:?} scale={:.3} owner={:?}",
                     time.elapsed_secs(),
                     transform.translation,
-                    locomotion.roll,
+                    locomotion
+                        .roll
+                        .map(|roll| (roll.pose, roll.direction, roll.clip_time())),
                     caps.roll_scale,
                     locomotion.action,
                 );
