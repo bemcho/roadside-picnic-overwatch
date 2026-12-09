@@ -1,12 +1,18 @@
 //! Tiling ground layers, blended in world space by the terrain shader.
 
 use bevy::image::{ImageAddressMode, ImageSampler};
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, TextureFormat};
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureFormat,
+};
 use bevy::shader::ShaderRef;
 
 use crate::assets::{self, load_repeating};
+use crate::render::{SurfaceDetail, SurfaceKey};
 use crate::zone::influence::GroundInfluence;
 
 use super::cordon::PERIMETER_X;
@@ -25,8 +31,10 @@ const OLD_ROAD_WIDTH: f32 = 17.8677;
 
 const FOG_SETTINGS_EPSILON: f32 = 0.25;
 
-#[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+#[bind_group_data(SurfaceKey)]
 pub(super) struct GroundLayers {
+    pub(super) detail: SurfaceDetail,
     #[texture(100)]
     #[sampler(101)]
     grass_albedo: Handle<Image>,
@@ -78,6 +86,12 @@ pub(super) struct GroundLayers {
     influence_grid: Vec4,
 }
 
+impl From<&GroundLayers> for SurfaceKey {
+    fn from(layers: &GroundLayers) -> Self {
+        layers.detail.into()
+    }
+}
+
 impl MaterialExtension for GroundLayers {
     fn fragment_shader() -> ShaderRef {
         assets::TERRAIN_SHADER.into()
@@ -86,6 +100,16 @@ impl MaterialExtension for GroundLayers {
     fn deferred_fragment_shader() -> ShaderRef {
         assets::TERRAIN_SHADER.into()
     }
+
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        key.bind_group_data.define(descriptor);
+        Ok(())
+    }
 }
 
 pub(super) fn load_terrain_material(
@@ -93,6 +117,7 @@ pub(super) fn load_terrain_material(
     roads: &RoadNetwork,
     influence: &GroundInfluence,
     images: &mut Assets<Image>,
+    detail: SurfaceDetail,
 ) -> TerrainMaterial {
     let load = |path, is_srgb| load_repeating(server, path, is_srgb);
     let (road_surface, road_bounds) = roads.surface_texture();
@@ -105,6 +130,7 @@ pub(super) fn load_terrain_material(
             ..default()
         },
         extension: GroundLayers {
+            detail,
             grass_albedo: load(assets::TERRAIN_GRASS_ALBEDO, true),
             grass_normal: load(assets::TERRAIN_GRASS_NORMAL, false),
             grass_surface: load(assets::TERRAIN_GRASS_SURFACE, false),

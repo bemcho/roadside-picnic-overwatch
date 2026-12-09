@@ -39,6 +39,7 @@ mod shroud;
 mod site_covers;
 mod sites;
 mod strokes;
+mod surface_sync;
 mod terrain;
 mod terrain_material;
 mod town;
@@ -147,6 +148,7 @@ use bevy::world_serialization::WorldInstanceReady;
 
 use crate::assets::UhdFiles;
 use crate::render;
+use crate::render::SurfaceDetail;
 use crate::states::{AppState, InGamePhase};
 
 use canopy::CanopyModels;
@@ -260,6 +262,11 @@ impl Plugin for WorldPlugin {
             ),
         )
         .add_systems(Update, mipmap_filtered_textures)
+        // In any state: the settings screen changes the preset while paused.
+        .add_systems(
+            Update,
+            surface_sync::sync_surface_detail.run_if(resource_exists_and_changed::<SurfaceDetail>),
+        )
         // Paused too: the plants' motion vectors settle with the wind.
         .add_systems(
             Update,
@@ -559,7 +566,7 @@ fn load_landscape_materials(
     mut materials: ResMut<Assets<TerrainMaterial>>,
     mut water_materials: ResMut<Assets<WaterMaterial>>,
     mut standard: ResMut<Assets<StandardMaterial>>,
-    mut images: ResMut<Assets<Image>>,
+    (mut images, detail): (ResMut<Assets<Image>>, Res<SurfaceDetail>),
 ) {
     commands.insert_resource(shroud::ShroudMask(shroud::new_mask(&mut images)));
     let influence = crate::zone::influence::GroundInfluence::new(&terrain, &mut images);
@@ -569,6 +576,7 @@ fn load_landscape_materials(
             &terrain.roads,
             &influence,
             &mut images,
+            *detail,
         )),
         water: water_materials.add(water::material()),
         foliage: standard.add(scenery::foliage_material(&mut images)),

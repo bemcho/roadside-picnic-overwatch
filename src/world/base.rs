@@ -15,6 +15,7 @@ use bevy::prelude::*;
 
 use crate::assets::{self, BASE_HANGAR};
 use crate::player::vehicle::{parked_vehicle, spawn_vehicle};
+use crate::render::SurfaceDetail;
 
 use super::WorldRoot;
 use super::collision::{Collider, Pillar};
@@ -145,7 +146,7 @@ pub(super) fn spawn_base(
         ResMut<Assets<StandardMaterial>>,
         ResMut<Assets<CutawayMaterial>>,
     ),
-    mut images: ResMut<Assets<Image>>,
+    (mut images, detail): (ResMut<Assets<Image>>, Res<SurfaceDetail>),
 ) {
     let pad = Vec3::new(BASE.0, terrain.height_at(BASE.0, BASE.1), BASE.1);
     let (shell_mesh, shell_paint) = assets::load_single_primitive(&server, BASE_HANGAR);
@@ -155,7 +156,7 @@ pub(super) fn spawn_base(
                 .get(&shell_paint)
                 .expect("the hangar finishes preloading before the Zone opens"),
         ),
-        extension: Cutaway::new(&server, pad),
+        extension: Cutaway::new(&server, pad, *detail),
     });
     let hall = commands
         .spawn((

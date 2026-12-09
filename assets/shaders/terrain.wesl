@@ -4,6 +4,8 @@ import bevy_pbr::render::{
 };
 @if(DISTANCE_FOG) import bevy_pbr::render::pbr_functions::apply_fog;
 @if(DISTANCE_FOG) import bevy_pbr::render::mesh_view_bindings::{fog, view};
+import package::shaders::surface::layers::{map_mean, stochastic};
+import package::shaders::surface::noise::patch_hash;
 
 @if(PREPASS_PIPELINE)
 import bevy_pbr::{
@@ -89,12 +91,6 @@ const ROCK_TILE: f32 = 3.5;
 const ROCK_FROM: f32 = 0.3;
 const ROCK_FULL: f32 = 0.42;
 
-fn patch_hash(cell: vec2<f32>) -> f32 {
-    let p = fract(vec3<f32>(cell.xyx) * vec3<f32>(0.1031, 0.1030, 0.0973));
-    let q = p + dot(p, p.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
-}
-
 fn patch_noise(p: vec2<f32>) -> f32 {
     let cell = floor(p);
     let t = fract(p);
@@ -159,44 +155,11 @@ fn asphalt_tilt(xy: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(xy.x, -xy.y) / max(z, 0.3);
 }
 
-// A tiling map without a visible lattice: every lattice point of the tiling has its own random
-// offset into the map, and the four around the pixel blend bilinearly. Independent copies lose
-// contrast where they blend, so the blend is rescaled from the map's average (`mean`) by the
-// weights' energy. The offsets are hashed per pixel because they follow the world position:
-// a baked offset map would be larger than the grain maps themselves.
-fn stochastic(
-    tex: texture_2d<f32>, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, mean: vec4<f32>,
-) -> vec4<f32> {
-    let cell = floor(uv);
-    let t = fract(uv);
-    let w = t * t * (3.0 - 2.0 * t);
-    var blend = vec4<f32>(0.0);
-    var energy = 0.0;
-    for (var j = 0; j < 2; j++) {
-        for (var i = 0; i < 2; i++) {
-            let lattice = cell + vec2<f32>(f32(i), f32(j));
-            let weight = select(1.0 - w.x, w.x, i == 1) * select(1.0 - w.y, w.y, j == 1);
-            let offset = vec2<f32>(
-                patch_hash(lattice + vec2<f32>(7.0, 19.0)), patch_hash(lattice + vec2<f32>(31.0, 2.0)),
-            );
-            blend += textureSampleGrad(tex, ground_sampler, uv + offset, dx, dy) * weight;
-            energy += weight * weight;
-        }
-    }
-    return mean + (blend - mean) / sqrt(energy);
-}
-
-// The averages of the grain maps, from the last mip level. They are not computed here: the shipped KTX2
-// maps already carry each average as their 1 x 1 mip (baked once by `ctt`), so this is one texel fetch,
-// and no per-map constant has to be kept in step with the bake (Precalculate once).
-fn map_mean(tex: texture_2d<f32>) -> vec4<f32> {
-    return textureSampleLevel(tex, ground_sampler, vec2<f32>(0.5), 16.0);
-}
-
 // How far the grain's surface lies under its top at a world point.
 fn grain_depth(xz: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, height_mean: f32) -> f32 {
     let height = stochastic(
-        asphalt_surface, xz / ASPHALT_TILE, dx / ASPHALT_TILE, dy / ASPHALT_TILE, vec4<f32>(height_mean),
+        asphalt_surface, ground_sampler, xz / ASPHALT_TILE, dx / ASPHALT_TILE, dy / ASPHALT_TILE,
+        vec4<f32>(height_mean),
     ).b;
     return (1.0 - clamp(height, 0.0, 1.0)) * GRAIN_DEPTH;
 }
@@ -246,16 +209,18 @@ fn old_asphalt(
     // Cracks keep to the broken middle of the road and fade out with distance.
     let fade = smoothstep(0.6, 1.0, old) * (1.0 - smoothstep(0.08, 0.25, pixel_size));
     let crack = crack_of(xz, fade);
-    let surface_mean = map_mean(asphalt_surface);
+    let surface_mean = map_mean(asphalt_surface, ground_sampler);
     let at = xz + along * asphalt_hit(crack, xz, dx, dy, along, pixel_size, surface_mean.b);
     let uv = at / ASPHALT_TILE;
     let grad_x = dx / ASPHALT_TILE;
     let grad_y = dy / ASPHALT_TILE;
+    let albedo_mean = map_mean(asphalt_albedo, ground_sampler);
     let albedo = max(
-        stochastic(asphalt_albedo, uv, grad_x, grad_y, map_mean(asphalt_albedo)).rgb, vec3<f32>(0.0),
+        stochastic(asphalt_albedo, ground_sampler, uv, grad_x, grad_y, albedo_mean).rgb, vec3<f32>(0.0),
     );
-    let normal = stochastic(asphalt_normal, uv, grad_x, grad_y, map_mean(asphalt_normal)).xy;
-    let surface = stochastic(asphalt_surface, uv, grad_x, grad_y, surface_mean).rgb;
+    let normal_mean = map_mean(asphalt_normal, ground_sampler);
+    let normal = stochastic(asphalt_normal, ground_sampler, uv, grad_x, grad_y, normal_mean).xy;
+    let surface = stochastic(asphalt_surface, ground_sampler, uv, grad_x, grad_y, surface_mean).rgb;
     let notch = crack_at(crack, at, dx, dy);
     // The decal's tilt is in its own turned frame; turn it back into the world's.
     let notch_tilt = transpose(crack.turn) * asphalt_tilt(notch.xy * 2.0 - 1.0);
@@ -435,8 +400,9 @@ fn old_road(
     let take = smoothstep(noise - 0.06, noise + 0.06, wear * 1.2 - 0.1)
         * mix(lows, 1.0, smoothstep(0.35, 0.75, wear));
     let detail = 1.0 - smoothstep(0.5 * OLD_ROAD_TEXEL, OLD_ROAD_TEXEL, pixel_size);
+    let albedo_mean = map_mean(asphalt_albedo, ground_sampler);
     let grain = mix(
-        vec3<f32>(1.0), current.albedo / max(map_mean(asphalt_albedo).rgb, vec3<f32>(1.0e-3)), detail,
+        vec3<f32>(1.0), current.albedo / max(albedo_mean.rgb, vec3<f32>(1.0e-3)), detail,
     );
     let pit = ground * mix(0.45, 0.8, kit.height);
     var road: OldAsphalt;
@@ -466,9 +432,12 @@ fn rock_plane(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, weight: f32) -> Rock 
     if weight <= 0.0 {
         return rock;
     }
-    let albedo = stochastic(rock_albedo, uv, dx, dy, map_mean(rock_albedo)).rgb;
-    let surface = stochastic(rock_surface, uv, dx, dy, map_mean(rock_surface)).rgb;
-    let n = stochastic(rock_normal, uv, dx, dy, map_mean(rock_normal)).xyz * 2.0 - 1.0;
+    let albedo_mean = map_mean(rock_albedo, ground_sampler);
+    let surface_mean = map_mean(rock_surface, ground_sampler);
+    let normal_mean = map_mean(rock_normal, ground_sampler);
+    let albedo = stochastic(rock_albedo, ground_sampler, uv, dx, dy, albedo_mean).rgb;
+    let surface = stochastic(rock_surface, ground_sampler, uv, dx, dy, surface_mean).rgb;
+    let n = stochastic(rock_normal, ground_sampler, uv, dx, dy, normal_mean).xyz * 2.0 - 1.0;
     rock.albedo = max(albedo, vec3<f32>(0.0)) * weight;
     rock.surface = surface * weight;
     rock.tilt = vec3<f32>(n.x, -n.y, 0.0) / max(n.z, 0.3) * weight;
