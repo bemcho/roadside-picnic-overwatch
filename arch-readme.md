@@ -843,8 +843,11 @@ floor (`Cutaway::floor`). Floor fragments get the tiling steel plates from
 luminance under steel-grey paint. In the procedural detail the floor is the
 baked plate set worn by live layers (`floor_surface`: per-plate tone, traffic
 polish, groove dirt, oil, rust, rain at the door; `doc/world-reference.md`,
-**The hangar floor**). The paint is antialiased with `fwidth` and
-computed for every fragment, so derivatives stay in uniform control flow.
+**The hangar floor**), and the walls are drawn by `wall_surface` from the
+`painted_steel` set, seams, chips and rust, grimed by
+`textures/hangar/shell_grime.ktx2`, a mask baked from the shell's own colour by
+`tools/prepare_hangar_textures.py --shell-grime`. The paint is antialiased with
+`fwidth` and computed for every fragment, so derivatives stay in uniform control flow.
 The car's bay comes from `parked_vehicle` as a uniform. The walkway lines,
 grate and door band are shader constants in hall meters (+Z toward the door),
 so moving the exhibit rows or the door means moving them too.
@@ -1791,13 +1794,16 @@ whole functions chosen at module level by `@if(SURFACE_PROCEDURAL) fn ...
 collide), take derivatives at the top of the fragment, and add each new
 library function to `tests/surface_check.wesl` so the offline test type-checks it.
 The weather's water reaches the terrain and the hangar shell as the
-`surface_weather` uniform (`world/surface_sync.rs`). A material whose maps
-depend on the detail swaps them in its `set_detail` (`Cutaway`: the floor's
-three plate bindings hold the baked `steel_plate` set or today's swatch;
-`assets::hangar_floor_maps`), which the sync calls, and `preload_game_assets`
-loads the procedural ones for a procedural start. The shell's `floor_surface`
-(`cutaway.wesl`) is the model: a whole classic function and a whole procedural
-one behind one call site, derivatives first.
+`surface_weather` uniform (`world/surface_sync.rs`; the shell's floor takes the
+rain blown in at the door, its walls the rain on their outer faces). A material
+whose maps depend on the detail swaps them in its `set_detail` (`Cutaway`: the
+floor's three plate bindings hold the baked `steel_plate` set or today's swatch,
+`assets::hangar_floor_maps`; the wall bindings 110-115 load `painted_steel` and
+the shell grime the first time a procedural detail asks), which the sync calls,
+and `preload_game_assets` loads the procedural ones for a procedural start. The
+shell's `floor_surface` and `wall_surface` (`cutaway.wesl`) are the model: a whole
+classic function and a whole procedural one behind one call site, derivatives
+first.
 
 The surface maps are baked, not photographed. `src/surface/bake/` (an ignored
 test, `bake_surface_maps`, like the world dumps) writes each set as float
@@ -1805,7 +1811,8 @@ test, `bake_surface_maps`, like the world dumps) writes each set as float
 a set (`<set>_albedo` sRGB, `<set>_normal` tangent normal, `<set>_surface`: R
 AO, G roughness, B height, A the set's own channel; 2048 squared, full mip
 chain, BC7) in `assets/textures/surface/` (Git LFS). Three sets so far; the
-hangar floor reads `steel_plate`, the others none yet:
+hangar floor reads `steel_plate` and the hangar walls `painted_steel`, the
+others none yet:
 
 | Set | Tile | Texel | A holds |
 |---|---|---|---|

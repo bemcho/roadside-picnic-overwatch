@@ -7,7 +7,9 @@
 //! a hazard band at the door, and painted-steel walls with a hazard kick band.
 //! From the procedural detail on, the floor is the baked `steel_plate` set
 //! worn by live layers (`floor_surface` in the shader); the three plate
-//! bindings then hold that set instead of today's 128 px swatch.
+//! bindings then hold that set instead of today's 128 px swatch. The walls are
+//! the `painted_steel` set with seams, chips and rust, grimed by a mask baked
+//! from the shell's own colour.
 
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{
@@ -63,6 +65,21 @@ pub(in crate::world) struct Cutaway {
     /// The weather's water: wet, puddles, raining (`surface_sync`).
     #[uniform(109)]
     pub(in crate::world) surface_weather: Vec4,
+    /// The wall paint (the `painted_steel` set): colour, tangent normal, then AO,
+    /// roughness, height and the chip field. Loaded from the procedural detail
+    /// on; classic binds the default image and never reads it.
+    #[texture(110)]
+    #[sampler(111)]
+    pub(super) paint_albedo: Handle<Image>,
+    #[texture(112)]
+    pub(super) paint_normal: Handle<Image>,
+    #[texture(113)]
+    pub(super) paint_surface: Handle<Image>,
+    /// The shell's grime in its own UVs (`tools/prepare_hangar_textures.py
+    /// --shell-grime`), with the same rule.
+    #[texture(114)]
+    #[sampler(115)]
+    pub(super) shell_grime: Handle<Image>,
 }
 
 impl Cutaway {
@@ -86,6 +103,17 @@ impl Cutaway {
         self.plate_albedo = assets::load_repeating(server, albedo, true);
         self.plate_normal = assets::load_repeating(server, normal, false);
         self.plate_surface = assets::load_repeating(server, surface, false);
+        // The wall maps load the first time a procedural detail asks for them
+        // (classic never reads them).
+        if detail != SurfaceDetail::Classic && self.paint_albedo == Handle::default() {
+            self.paint_albedo =
+                assets::load_repeating(server, assets::SURFACE_PAINTED_STEEL_ALBEDO, true);
+            self.paint_normal =
+                assets::load_repeating(server, assets::SURFACE_PAINTED_STEEL_NORMAL, false);
+            self.paint_surface =
+                assets::load_repeating(server, assets::SURFACE_PAINTED_STEEL_SURFACE, false);
+            self.shell_grime = server.load(assets::HANGAR_SHELL_GRIME);
+        }
     }
 }
 
@@ -100,6 +128,10 @@ impl Default for Cutaway {
             plate_surface: Handle::default(),
             bay: Vec4::ZERO,
             surface_weather: Vec4::ZERO,
+            paint_albedo: Handle::default(),
+            paint_normal: Handle::default(),
+            paint_surface: Handle::default(),
+            shell_grime: Handle::default(),
         }
     }
 }
@@ -194,6 +226,8 @@ pub(in crate::world) fn update_cutaway(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use bevy::asset::AssetPlugin;
 
     use super::super::{DOOR_Z, MODEL_SCALE};
@@ -239,6 +273,99 @@ mod tests {
         let shader = include_str!("../../../assets/shaders/cutaway.wesl");
         let numbers = |name| crate::surface::shader_numbers(shader, name);
         assert_eq!(numbers("DOOR_Z"), [DOOR_Z * MODEL_SCALE]);
+    }
+
+    #[test]
+    fn the_roof_is_cut_only_while_the_view_is_inside_the_hall() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<CutawayMaterial>()
+            .add_systems(Update, update_cutaway);
+        let shell = app
+            .world_mut()
+            .resource_mut::<Assets<CutawayMaterial>>()
+            .add(CutawayMaterial::default());
+        app.world_mut().spawn((
+            Hall,
+            GlobalTransform::from_xyz(40.0, 12.0, -128.0),
+            CutawayShell(shell.clone()),
+        ));
+        let focus = app
+            .world_mut()
+            .spawn((ViewFocus, GlobalTransform::from_xyz(42.0, 13.0, -120.0)))
+            .id();
+        let lamp = app
+            .world_mut()
+            .spawn((RoofFixture, Visibility::Inherited))
+            .id();
+        let lamp_visibility = |app: &App| *app.world().get::<Visibility>(lamp).expect("lamp");
+        let height = |app: &App| {
+            app.world()
+                .resource::<Assets<CutawayMaterial>>()
+                .get(&shell)
+                .expect("shell material")
+                .extension
+                .height
+                .x
+        };
+        app.update();
+        assert_eq!(height(&app), 12.0 + CUT_HEIGHT);
+        assert_eq!(lamp_visibility(&app), Visibility::Hidden);
+
+        *app.world_mut()
+            .get_mut::<GlobalTransform>(focus)
+            .expect("focus") = GlobalTransform::from_xyz(40.0, 13.0, -60.0);
+        app.update();
+        assert_eq!(height(&app), UNCUT);
+        assert_eq!(lamp_visibility(&app), Visibility::Inherited);
+    }
+
+    fn wall_maps(shell: &Cutaway) -> [&Handle<Image>; 4] {
+        [
+            &shell.paint_albedo,
+            &shell.paint_normal,
+            &shell.paint_surface,
+            &shell.shell_grime,
+        ]
+    }
+
+    #[test]
+    fn the_wall_maps_are_bound_only_from_the_procedural_detail_on() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>();
+        let server = app.world().resource::<AssetServer>().clone();
+
+        let classic = Cutaway::new(&server, Vec3::ZERO, SurfaceDetail::Classic);
+        assert!(
+            wall_maps(&classic)
+                .into_iter()
+                .all(|map| *map == Handle::default())
+        );
+
+        let mut shell = classic;
+        shell.set_detail(&server, SurfaceDetail::Procedural);
+        let paths = wall_maps(&shell).map(|map| map.path().map(|path| path.path().to_owned()));
+        let expected = [
+            assets::SURFACE_PAINTED_STEEL_ALBEDO,
+            assets::SURFACE_PAINTED_STEEL_NORMAL,
+            assets::SURFACE_PAINTED_STEEL_SURFACE,
+            assets::HANGAR_SHELL_GRIME,
+        ]
+        .map(|path| Some(Path::new(path).to_owned()));
+        assert_eq!(paths, expected);
+
+        // A shell built procedural has them at once, and falling back to
+        // classic keeps what is loaded (the pipeline just stops reading it).
+        let built = Cutaway::new(&server, Vec3::ZERO, SurfaceDetail::Unfiltered);
+        assert!(
+            wall_maps(&built)
+                .into_iter()
+                .all(|map| *map != Handle::default())
+        );
+        let mut back = built;
+        back.set_detail(&server, SurfaceDetail::Classic);
+        assert_eq!(back.detail, SurfaceDetail::Classic);
     }
 
     #[test]
