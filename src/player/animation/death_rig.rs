@@ -71,6 +71,11 @@ impl Rig {
         }
     }
 
+    /// The names as `gt_anim` takes them: build them once per scene, not per frame.
+    pub fn names(self) -> gt_anim::RoleNames {
+        gt_anim::RoleNames::new(*self.bones())
+    }
+
     pub fn bone(self, role: BoneRole) -> &'static str {
         self.bones()[role as usize]
     }
@@ -744,5 +749,30 @@ mod tests {
             world.get::<Transform>(other).expect("shin").rotation,
             Quat::IDENTITY
         );
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn the_stalkers_role_names_are_the_ragdoll_bodys() {
+        let ragdoll = gt_ragdoll::RagdollBody::humanoid().bones;
+        for role in BoneRole::ALL {
+            let name = Rig::Stalker.bone(role);
+            assert!(
+                ragdoll.iter().any(|bone| bone == name),
+                "{role:?}: {name} is not a bone of the ragdoll body"
+            );
+        }
+    }
+
+    #[test]
+    fn the_role_tables_name_the_same_bones_as_the_crates_roles() {
+        for rig in [Rig::Stalker, Rig::Humanoid] {
+            let names = rig.names();
+            for role in BoneRole::ALL {
+                assert_eq!(names.name(role), rig.bone(role), "{rig:?} {role:?}");
+                assert_eq!(names.role(rig.bone(role)), Some(role), "{rig:?} {role:?}");
+                assert_eq!(rig.role(rig.bone(role)), Some(role), "{rig:?} {role:?}");
+            }
+        }
     }
 }

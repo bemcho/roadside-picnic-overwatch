@@ -1,9 +1,10 @@
 //! Bounded two-bone corrections for the player's planted feet.
 
 use bevy::prelude::*;
+use gt_anim::{FootCycle, Stance, StrideRules};
 
 use super::{
-    BLEND, Dying, ExclusiveAvatarPose, Gait, Pose, StalkerAnimations, StalkerAnimator,
+    BLEND, Dying, ExclusiveAvatarPose, Gait, Pose, Rig, StalkerAnimations, StalkerAnimator,
     StalkerModel, visual_pose,
 };
 use crate::player::{Driving, Locomotion, STALKER};
@@ -12,6 +13,17 @@ use crate::world::{Collider, PILLARS, Slung, Terrain, Unclimbable, Weight};
 
 const CONTACT_RADIUS: f32 = 0.04;
 const MAX_CORRECTION: f32 = 0.18;
+/// Where the ankle may stand over the sole, in the model's bind pose.
+const MAX_SOLE: f32 = 0.5;
+/// The share of the stride each gait's stance takes (the clips'), left foot first.
+const WALK_STANCE: Stance = Stance {
+    start: 0.25,
+    end: 0.75,
+};
+const RUN_STANCE: Stance = Stance {
+    start: 0.35,
+    end: 0.65,
+};
 const MAX_HOLD: f32 = 0.45;
 const MAX_FOOT_TURN: f32 = 0.6;
 const PLANT_RATE: f32 = 12.0;
@@ -101,56 +113,25 @@ pub(in crate::player) fn bind_feet(
     names: &Query<&Name>,
     transforms: &TransformHelper,
 ) -> Option<FootRig> {
-    let mut parts = [[None; 3]; 2];
-    let mut hips = None;
-    for entity in children.iter_descendants(model) {
-        let Ok(name) = names.get(entity) else {
-            continue;
-        };
-        if name.as_str() == "hips" {
-            hips = Some(entity);
-            continue;
-        }
-        let Some((part, side)) = name.as_str().split_once('.') else {
-            continue;
-        };
-        let side = match side {
-            "L" => 0,
-            "R" => 1,
-            _ => continue,
-        };
-        let part = match part {
-            "thigh" => 0,
-            "shin" => 1,
-            "foot" => 2,
-            _ => continue,
-        };
-        parts[side][part] = Some(entity);
-    }
-    let model_pose = transforms.compute_global_transform(model).ok()?;
-    let (scale, _, _) = model_pose.to_scale_rotation_translation();
-    let model_from_world = model_pose.affine().inverse();
-    let leg = |parts: [Option<Entity>; 3]| {
-        let [Some(thigh), Some(shin), Some(foot)] = parts else {
-            return None;
-        };
-        let ankle = transforms
-            .compute_global_transform(foot)
-            .ok()?
-            .translation();
-        let sole = model_from_world.transform_point3(ankle).y * scale.y.abs();
-        if !sole.is_finite() || !(0.0..0.5).contains(&sole) {
-            return None;
-        }
-        Some(Leg {
-            thigh,
-            shin,
-            foot,
-            sole,
+    let (hips, legs) = gt_anim::bind_legs(
+        model,
+        &Rig::Stalker.names(),
+        MAX_SOLE,
+        children,
+        names,
+        transforms,
+    )?;
+    Some(FootRig::new(
+        model,
+        hips,
+        legs.map(|bones| Leg {
+            thigh: bones.thigh,
+            shin: bones.shin,
+            foot: bones.foot,
+            sole: bones.sole,
             plant: None,
-        })
-    };
-    Some(FootRig::new(model, hips, [leg(parts[0])?, leg(parts[1])?]))
+        }),
+    ))
 }
 
 pub(super) fn plant_enabled(gait: Gait, grounded: bool, exclusive: bool, pitch: f32) -> bool {
@@ -163,6 +144,8 @@ pub(super) fn plant_enabled(gait: Gait, grounded: bool, exclusive: bool, pitch: 
         )
 }
 
+pub(super) use gt_anim::solve_two_link;
+
 /// The two world-space joint turns needed to approach a bounded ankle target.
 pub(super) fn solve_leg(
     hip: Vec3,
@@ -171,61 +154,7 @@ pub(super) fn solve_leg(
     target: Vec3,
     forward: Vec3,
 ) -> Option<(Quat, Quat)> {
-    let target = ankle + (target - ankle).clamp_length_max(MAX_CORRECTION);
-    solve_two_link(hip, knee, ankle, target, forward)
-}
-
-/// Rotate two bones toward a reachable point, keeping both segment lengths.
-pub(super) fn solve_two_link(
-    hip: Vec3,
-    knee: Vec3,
-    ankle: Vec3,
-    target: Vec3,
-    forward: Vec3,
-) -> Option<(Quat, Quat)> {
-    let upper = knee - hip;
-    let lower = ankle - knee;
-    let (a, b) = (upper.length(), lower.length());
-    if !a.is_finite() || !b.is_finite() || a < 1e-4 || b < 1e-4 || !target.is_finite() {
-        return None;
-    }
-    let toward = target - hip;
-    let old_axis = (ankle - hip).try_normalize().unwrap_or(Vec3::NEG_Y);
-    let direction = toward.try_normalize().unwrap_or(old_axis);
-    let minimum = (a - b).abs() + 1e-4;
-    let maximum = a + b - 1e-4;
-    if minimum >= maximum {
-        return None;
-    }
-    let distance = toward.length().clamp(minimum, maximum);
-    let target = hip + direction * distance;
-
-    let mut bend = upper - old_axis * upper.dot(old_axis);
-    bend -= direction * bend.dot(direction);
-    if bend.length_squared() < 1e-8 {
-        bend = forward - direction * forward.dot(direction);
-    }
-    if bend.length_squared() < 1e-8 {
-        let axis = if direction.y.abs() > 0.9 {
-            Vec3::Z
-        } else {
-            Vec3::Y
-        };
-        bend = axis - direction * axis.dot(direction);
-    }
-    if bend.dot(forward) < 0.0 {
-        bend = -bend;
-    }
-    let bend = bend.normalize();
-    let along = (a * a + distance * distance - b * b) / (2.0 * distance);
-    let height = (a * a - along * along).max(0.0).sqrt();
-    let posed_knee = hip + direction * along + bend * height;
-    let thigh = Quat::from_rotation_arc(upper / a, (posed_knee - hip).normalize());
-    let shin = Quat::from_rotation_arc(
-        (thigh * lower).normalize(),
-        (target - posed_knee).normalize(),
-    );
-    Some((thigh, shin))
+    gt_anim::solve_leg(hip, knee, ankle, target, forward, MAX_CORRECTION)
 }
 
 #[derive(Clone, Copy)]
@@ -296,33 +225,28 @@ fn smooth(edge0: f32, edge1: f32, value: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+fn foot_cycle(gait: Gait) -> FootCycle {
+    match gait {
+        Gait::Idle | Gait::CrouchIdle => FootCycle::Planted,
+        Gait::Walk | Gait::CrouchWalk => FootCycle::Stride(WALK_STANCE),
+        Gait::Run => FootCycle::Stride(RUN_STANCE),
+        _ => FootCycle::Lifted,
+    }
+}
+
 fn contact_weight(gait: Gait, phase: f32, side: usize) -> f32 {
-    let (start, end) = match gait {
-        Gait::Idle | Gait::CrouchIdle => return 1.0,
-        Gait::Walk | Gait::CrouchWalk => (0.25, 0.75),
-        Gait::Run => (0.35, 0.65),
-        _ => return 0.0,
-    };
-    let p = (phase + if side == 0 { 0.0 } else { 0.5 }).rem_euclid(1.0);
-    let fade = 0.03;
-    smooth(start - fade, start + fade, p) * (1.0 - smooth(end - fade, end + fade, p))
+    gt_anim::contact_weight(foot_cycle(gait), phase, side, &StrideRules::default())
 }
 
 /// Extra lift for sticky ground, starting gently as the boot extracts.
-/// It is zero through the authored stance and at both swing boundaries.
 fn swing_lift(gait: Gait, phase: f32, side: usize, mud_effort: f32) -> f32 {
-    let (start, end) = match gait {
-        Gait::Walk | Gait::CrouchWalk => (0.25, 0.75),
-        Gait::Run => (0.35, 0.65),
-        _ => return 0.0,
-    };
-    let p = (phase + if side == 0 { 0.0 } else { 0.5 }).rem_euclid(1.0);
-    let swing = ((p - end).rem_euclid(1.0)) / (1.0 - (end - start));
-    if swing >= 1.0 {
-        return 0.0;
-    }
-    let envelope = (std::f32::consts::PI * swing.powf(1.3)).sin().powi(2);
-    0.07 * mud_effort.clamp(0.0, 1.0) * envelope
+    gt_anim::swing_lift(
+        foot_cycle(gait),
+        phase,
+        side,
+        mud_effort,
+        &StrideRules::default(),
+    )
 }
 
 fn new_plant(foot: Vec3, rotation: Quat, support: Support) -> Plant {
@@ -695,14 +619,20 @@ pub(in crate::player) fn plant_stalker_feet(
             else {
                 continue;
             };
-            let thigh_parent = hip_rotation * thigh.rotation.inverse();
-            let shin_parent = thigh_turn * knee_rotation * shin.rotation.inverse();
-            let ankle_parent = shin_turn * thigh_turn * foot_rotation * ankle.rotation.inverse();
-            thigh.rotation =
-                (thigh_parent.inverse() * thigh_turn * thigh_parent * thigh.rotation).normalize();
-            shin.rotation =
-                (shin_parent.inverse() * shin_turn * shin_parent * shin.rotation).normalize();
-            ankle.rotation = (ankle_parent.inverse() * desired_rotation).normalize();
+            let [thigh_rotation, shin_rotation] = gt_anim::turn_joints(
+                [hip_rotation, knee_rotation],
+                [thigh.rotation, shin.rotation],
+                (thigh_turn, shin_turn),
+            );
+            let ankle_rotation = gt_anim::aim_end(
+                (thigh_turn, shin_turn),
+                foot_rotation,
+                ankle.rotation,
+                desired_rotation,
+            );
+            thigh.rotation = thigh_rotation;
+            shin.rotation = shin_rotation;
+            ankle.rotation = ankle_rotation;
         }
     }
 }
@@ -834,6 +764,47 @@ mod tests {
             [(Entity::PLACEHOLDER, &platform, &pose)],
         );
         assert!((top.height - terrain.mesh_height_at(beside)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn roadside_stride_keeps_its_numbers() {
+        assert_eq!(
+            StrideRules::default(),
+            StrideRules {
+                fade: 0.03,
+                lift: 0.07,
+                lift_shape: 1.3
+            }
+        );
+        assert_eq!(
+            WALK_STANCE,
+            Stance {
+                start: 0.25,
+                end: 0.75
+            }
+        );
+        assert_eq!(
+            RUN_STANCE,
+            Stance {
+                start: 0.35,
+                end: 0.65
+            }
+        );
+        assert_eq!(MAX_CORRECTION, 0.18);
+        assert_eq!(MAX_SOLE, 0.5);
+        for (gait, cycle) in [
+            (Gait::Idle, FootCycle::Planted),
+            (Gait::CrouchIdle, FootCycle::Planted),
+            (Gait::Walk, FootCycle::Stride(WALK_STANCE)),
+            (Gait::CrouchWalk, FootCycle::Stride(WALK_STANCE)),
+            (Gait::Run, FootCycle::Stride(RUN_STANCE)),
+            (Gait::Crawl, FootCycle::Lifted),
+            (Gait::Prone, FootCycle::Lifted),
+            (Gait::Jump, FootCycle::Lifted),
+            (Gait::Climb, FootCycle::Lifted),
+        ] {
+            assert_eq!(foot_cycle(gait), cycle, "{gait:?}");
+        }
     }
 
     #[test]

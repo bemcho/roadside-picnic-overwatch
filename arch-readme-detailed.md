@@ -2161,7 +2161,7 @@ backward travel. A large teleport does not become a stride. After
 stalker-only spine and preserves its raw clip rotation for paused/culled
 frames; then `plant_stalker_feet` follows each stance ankle's contact
 on terrain or the posed, possibly moving, supporting collider. Its two-bone
-solve limits correction and reach, and adds a phase-bounded 7 cm maximum
+solve (`gt_anim::solve_leg` and `turn_joints`, with Roadside's 18 cm reach) limits correction and reach, and adds a phase-bounded 7 cm maximum
 mud lift to the swing foot without changing stance anchors. A stop fades stride anchors across the clip
 blend before replanting from settled idle; a new stride likewise waits for its
 blend before acquiring anchors. It stands aside for prone, crawl, jump, climb,

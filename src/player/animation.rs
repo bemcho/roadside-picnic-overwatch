@@ -170,16 +170,7 @@ fn advance_stride_phase(phase: f32, gait: Gait, displacement: Vec2, forward: Vec
         Gait::Crawl => 0.7 * (40.0 / 30.0),
         _ => return phase,
     };
-    let distance = displacement.length();
-    if !distance.is_finite() {
-        return phase;
-    }
-    let direction = if displacement.dot(forward) < 0.0 {
-        -1.0
-    } else {
-        1.0
-    };
-    (phase + direction * distance / cycle).rem_euclid(1.0)
+    gt_anim::advance_phase(phase, cycle, displacement.to_array(), forward.to_array())
 }
 
 /// Forward pitch of the body when prone, short of flat so the crawl pose's

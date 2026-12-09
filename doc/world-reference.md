@@ -4324,8 +4324,10 @@ the stalker stands still.
   only, each created footstep audio sink logs its footing, gait, pitch, effort,
   accepted position and simulation time (`Playtest aid: footstep`), so actual
   emitted gait/audio events can be aligned to a game-only WAV and footage.
-  **Foot placement** (`player/animation/feet.rs`): after Bevy's animation and the
-  soft-leg wobble, each stance foot retains its contact point on rendered terrain
+  **Foot placement** (`player/animation/feet.rs`; the two-bone solver and its
+  joint write, the stride curves and the leg binding are `gt_anim`'s, which
+  Roadside calls with its own stances, reach and bone names): after Bevy's
+  animation and the soft-leg wobble, each stance foot retains its contact point on rendered terrain
   or a supporting posed collider, following that collider if it moves. The
   two-bone correction is limited to 18 cm and the leg's reachable length; the
   ankle's retained orientation is bounded too. When walking or running stops,

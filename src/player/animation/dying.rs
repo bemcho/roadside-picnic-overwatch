@@ -128,60 +128,7 @@ impl DeathMotion {
 }
 
 /// The posable bones every human rig has; `death_rig::Rig` names them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BoneRole {
-    Hips,
-    Spine,
-    Chest,
-    Head,
-    UpperArmL,
-    ForearmL,
-    UpperArmR,
-    ForearmR,
-    ThighL,
-    ShinL,
-    FootL,
-    ThighR,
-    ShinR,
-    FootR,
-}
-
-impl BoneRole {
-    pub const COUNT: usize = 14;
-    pub const ALL: [Self; Self::COUNT] = [
-        Self::Hips,
-        Self::Spine,
-        Self::Chest,
-        Self::Head,
-        Self::UpperArmL,
-        Self::ForearmL,
-        Self::UpperArmR,
-        Self::ForearmR,
-        Self::ThighL,
-        Self::ShinL,
-        Self::FootL,
-        Self::ThighR,
-        Self::ShinR,
-        Self::FootR,
-    ];
-
-    /// The same bone on the body's right side, or left.
-    fn mirror(self) -> Self {
-        match self {
-            Self::UpperArmL => Self::UpperArmR,
-            Self::ForearmL => Self::ForearmR,
-            Self::ThighL => Self::ThighR,
-            Self::ShinL => Self::ShinR,
-            Self::FootL => Self::FootR,
-            Self::UpperArmR => Self::UpperArmL,
-            Self::ForearmR => Self::ForearmL,
-            Self::ThighR => Self::ThighL,
-            Self::ShinR => Self::ShinL,
-            Self::FootR => Self::FootL,
-            middle => middle,
-        }
-    }
-}
+pub use gt_anim::BoneRole;
 
 /// A dying body's pose at one moment, relative to how it stood at death.
 #[derive(Clone, Copy, Debug, PartialEq)]

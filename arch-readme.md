@@ -1014,7 +1014,8 @@ loaded `Gltf` and resolves Crawl, Idle, Jump, Run, Walk, CrouchIdle, CrouchWalk,
 JumpFall, JumpLand, Roll, RollBack, RollLeft, RollRight and Pickup by name, refreshing
 the graph after a reload; absent names disable it with an error, not fallback
 indices. Walk/run/crouch phase follows accepted body travel
-and reverses on backward movement. The two-leg solver in `player/animation/feet.rs`
+and reverses on backward movement. The two-leg solver in `player/animation/feet.rs` (the maths and the leg
+binding are `gt_anim`'s; the file keeps the plants)
 holds stance feet on terrain or posed supports after clips and before death poses.
 Stride anchors fade out before idle anchors are acquired. Pause and the initial
 death handoff retain the last displayed planted pose without advancing clip or
